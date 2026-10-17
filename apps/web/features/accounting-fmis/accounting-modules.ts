@@ -893,7 +893,7 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		coverage: "new",
 		accessCapability: "setup.products_services",
 		capabilities: ["SKU and barcode", "Tax rule", "Sales account mapping"],
-		linkedPages: [],
+		linkedPages: [{ label: "Inventory Listing", href: "/accounting/inventory-listing" }],
 		columns: [
 			column("sku", "SKU", { subKey: "barcode" }),
 			column("itemName", "Item", { subKey: "itemType" }),
@@ -2539,7 +2539,7 @@ export function getAccountingCategoryBySlug(slug: string | null | undefined) {
 }
 
 export function getAccountingModulesByCategory() {
-	const hiddenModuleSlugs = new Set(["branch-setup", "pos-terminals", "users-roles"])
+	const hiddenModuleSlugs = new Set(["branch-setup", "users-roles"])
 	const categories: Record<AccountingModuleCategory, AccountingModuleDefinition[]> = {
 		"Setup": [],
 		"Optional": [],

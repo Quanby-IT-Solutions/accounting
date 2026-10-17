@@ -56,9 +56,9 @@ export function RISForm({
 
 		return (
 			<div className={className}>
-				<label className="mb-1 block text-xs font-medium text-slate-700">
+				<label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
 					{label}
-					{required && <span className="ml-0.5 text-rose-500">*</span>}
+					{required && <span className="ml-0.5 text-rose-500 dark:text-rose-400">*</span>}
 				</label>
 				{type === "textarea" ? (
 					<textarea
@@ -66,14 +66,14 @@ export function RISForm({
 						onChange={e => handleChange(e.target.value)}
 						placeholder={placeholder}
 						rows={2}
-						className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+						className="dark:border-border w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
 					/>
 				) : type === "date" ? (
 					<input
 						type="date"
 						value={fieldValue}
 						onChange={e => handleChange(e.target.value)}
-						className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+						className="dark:border-border w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
 					/>
 				) : (
 					<input
@@ -81,30 +81,36 @@ export function RISForm({
 						value={fieldValue}
 						onChange={e => handleChange(e.target.value)}
 						placeholder={placeholder}
-						className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
+						className="dark:border-border w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none"
 					/>
 				)}
-				{errors?.[field] && <p className="mt-1 text-xs text-rose-500">{errors[field]}</p>}
+				{errors?.[field] && (
+					<p className="mt-1 text-xs text-rose-500 dark:text-rose-400">{errors[field]}</p>
+				)}
 			</div>
 		)
 	}
 
 	const SectionHeader = ({ title }: { title: string }) => (
-		<div className="mb-3 flex items-center gap-2 border-b border-slate-300 pb-2">
-			<h3 className="text-sm font-semibold tracking-wide text-slate-800 uppercase">{title}</h3>
+		<div className="dark:border-border mb-3 flex items-center gap-2 border-b border-slate-300 pb-2">
+			<h3 className="dark:text-foreground text-sm font-semibold tracking-wide text-slate-800 uppercase">
+				{title}
+			</h3>
 		</div>
 	)
 
 	const SubSectionHeader = ({ title }: { title: string }) => (
-		<div className="mb-2 rounded bg-slate-100 px-3 py-1.5">
-			<h4 className="text-xs font-semibold text-slate-700 uppercase">{title}</h4>
+		<div className="dark:bg-muted/65 mb-2 rounded bg-slate-100 px-3 py-1.5">
+			<h4 className="text-xs font-semibold text-slate-700 uppercase dark:text-slate-300">
+				{title}
+			</h4>
 		</div>
 	)
 
 	return (
 		<div className="space-y-5">
 			{/* Section 1: Document Information */}
-			<div className="bg-background rounded-lg border border-slate-300 p-4">
+			<div className="bg-background dark:border-border rounded-lg border border-slate-300 p-4">
 				<SectionHeader title="Document Information" />
 				<div className="grid gap-4 md:grid-cols-3">
 					<InputField
@@ -128,7 +134,7 @@ export function RISForm({
 			</div>
 
 			{/* Section 2: Requesting Office */}
-			<div className="bg-background rounded-lg border border-slate-300 p-4">
+			<div className="bg-background dark:border-border rounded-lg border border-slate-300 p-4">
 				<SectionHeader title="Requesting Office" />
 				<div className="grid gap-4 md:grid-cols-2">
 					<InputField
@@ -147,19 +153,24 @@ export function RISForm({
 			</div>
 
 			{/* Section 3: Item Details (Table) - MOVED BEFORE PURPOSE */}
-			<div className="bg-background rounded-lg border border-slate-300 p-4">
+			<div className="bg-background dark:border-border rounded-lg border border-slate-300 p-4">
 				<SectionHeader title="Item Details" />
 				{tableRows.map((row, rowIndex) => (
-					<div key={rowIndex} className="mb-4 rounded border border-slate-200 last:mb-0">
-						<div className="bg-muted flex items-center justify-between border-b border-slate-200 px-3 py-2">
-							<span className="text-sm font-semibold text-slate-700">Item #{rowIndex + 1}</span>
+					<div
+						key={rowIndex}
+						className="dark:border-border mb-4 rounded border border-slate-200 last:mb-0"
+					>
+						<div className="bg-muted dark:border-border flex items-center justify-between border-b border-slate-200 px-3 py-2">
+							<span className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+								Item #{rowIndex + 1}
+							</span>
 							{tableRows.length > 1 && (
 								<Button
 									type="button"
 									variant="ghost"
 									size="sm"
 									onClick={() => onRemoveRow(rowIndex)}
-									className="h-7 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+									className="h-7 text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:text-rose-400 dark:hover:bg-rose-950/40 dark:hover:text-rose-300"
 								>
 									Remove
 								</Button>
@@ -250,14 +261,14 @@ export function RISForm({
 					type="button"
 					variant="outline"
 					onClick={onAddRow}
-					className="hover:bg-muted mt-3 w-full border-2 border-dashed text-slate-600 hover:text-slate-800"
+					className="hover:bg-muted dark:hover:text-foreground mt-3 w-full border-2 border-dashed text-slate-600 hover:text-slate-800 dark:text-slate-300"
 				>
 					+ Add Item Row
 				</Button>
 			</div>
 
 			{/* Section 4: Purpose */}
-			<div className="bg-background rounded-lg border border-slate-300 p-4">
+			<div className="bg-background dark:border-border rounded-lg border border-slate-300 p-4">
 				<SectionHeader title="Purpose" />
 				<InputField
 					field="purpose"
@@ -269,12 +280,12 @@ export function RISForm({
 			</div>
 
 			{/* Section 5: Signatories */}
-			<div className="bg-background rounded-lg border border-slate-300 p-4">
+			<div className="bg-background dark:border-border rounded-lg border border-slate-300 p-4">
 				<SectionHeader title="Signatories" />
 				<div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
 					{/* Requested By */}
-					<div className="bg-muted rounded-lg border border-slate-200 p-3">
-						<h4 className="mb-2 border-b border-slate-200 pb-1 text-xs font-semibold text-slate-700 uppercase">
+					<div className="bg-muted dark:border-border rounded-lg border border-slate-200 p-3">
+						<h4 className="dark:border-border mb-2 border-b border-slate-200 pb-1 text-xs font-semibold text-slate-700 uppercase dark:text-slate-300">
 							Requested By
 						</h4>
 						<div className="space-y-2">
@@ -285,8 +296,8 @@ export function RISForm({
 					</div>
 
 					{/* Approved By */}
-					<div className="bg-muted rounded-lg border border-slate-200 p-3">
-						<h4 className="mb-2 border-b border-slate-200 pb-1 text-xs font-semibold text-slate-700 uppercase">
+					<div className="bg-muted dark:border-border rounded-lg border border-slate-200 p-3">
+						<h4 className="dark:border-border mb-2 border-b border-slate-200 pb-1 text-xs font-semibold text-slate-700 uppercase dark:text-slate-300">
 							Approved By
 						</h4>
 						<div className="space-y-2">
@@ -297,8 +308,8 @@ export function RISForm({
 					</div>
 
 					{/* Issued By */}
-					<div className="bg-muted rounded-lg border border-slate-200 p-3">
-						<h4 className="mb-2 border-b border-slate-200 pb-1 text-xs font-semibold text-slate-700 uppercase">
+					<div className="bg-muted dark:border-border rounded-lg border border-slate-200 p-3">
+						<h4 className="dark:border-border mb-2 border-b border-slate-200 pb-1 text-xs font-semibold text-slate-700 uppercase dark:text-slate-300">
 							Issued By
 						</h4>
 						<div className="space-y-2">
@@ -309,8 +320,8 @@ export function RISForm({
 					</div>
 
 					{/* Received By */}
-					<div className="bg-muted rounded-lg border border-slate-200 p-3">
-						<h4 className="mb-2 border-b border-slate-200 pb-1 text-xs font-semibold text-slate-700 uppercase">
+					<div className="bg-muted dark:border-border rounded-lg border border-slate-200 p-3">
+						<h4 className="dark:border-border mb-2 border-b border-slate-200 pb-1 text-xs font-semibold text-slate-700 uppercase dark:text-slate-300">
 							Received By
 						</h4>
 						<div className="space-y-2">

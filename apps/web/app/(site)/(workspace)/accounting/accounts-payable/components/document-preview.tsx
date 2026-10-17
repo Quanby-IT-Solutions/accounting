@@ -72,7 +72,7 @@ function SignatureLine({ label }: { label: string }) {
 
 export function POPreview({ draft, poNumber }: { draft: PODraft; poNumber?: string }) {
 	return (
-		<div className="p-6 font-sans text-sm">
+		<div className="document-paper bg-white p-6 font-sans text-sm">
 			<Letterhead />
 			<DocDivider />
 
@@ -171,7 +171,7 @@ export function POPreview({ draft, poNumber }: { draft: PODraft; poNumber?: stri
 
 export function InvoicePreview({ draft, invoiceNo }: { draft: IMDraft; invoiceNo?: string }) {
 	return (
-		<div className="p-6 font-sans text-sm">
+		<div className="document-paper bg-white p-6 font-sans text-sm">
 			<Letterhead />
 			<DocDivider />
 
@@ -251,7 +251,7 @@ export function InvoicePreview({ draft, invoiceNo }: { draft: IMDraft; invoiceNo
 
 export function DVPreview({ draft, dvNumber }: { draft: DVDraft; dvNumber?: string }) {
 	return (
-		<div className="p-6 font-sans text-sm">
+		<div className="document-paper bg-white p-6 font-sans text-sm">
 			<Letterhead />
 			<DocDivider />
 
@@ -344,7 +344,7 @@ export function DVPreview({ draft, dvNumber }: { draft: DVDraft; dvNumber?: stri
 
 export function DiscrepancyPreview({ draft, refNumber }: { draft: DiscDraft; refNumber?: string }) {
 	return (
-		<div className="p-6 font-sans text-sm">
+		<div className="document-paper bg-white p-6 font-sans text-sm">
 			<Letterhead />
 			<DocDivider />
 

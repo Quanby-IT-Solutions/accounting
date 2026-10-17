@@ -1,7 +1,7 @@
 "use client"
 
-import type { GamTableField } from "@/features/gam/components/gam-report-workbench"
 import { Button } from "@/core/components/ui/button"
+import type { GamTableField } from "@/features/gam/components/gam-report-workbench"
 
 type SplcEntryFormProps = {
 	tableFields: GamTableField[]
@@ -14,7 +14,7 @@ type SplcEntryFormProps = {
 		field: GamTableField,
 		value: string,
 		onChange: (value: string) => void,
-		className?: string,
+		className?: string
 	) => React.ReactNode
 	onAddOrSaveEntry: () => void
 	onResetEntryForm: () => void
@@ -34,7 +34,7 @@ export function SplcEntryForm({
 	return (
 		<div className="space-y-4">
 			{activeTableRowIndex !== null && (
-				<p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+				<p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
 					Editing Entry #{activeTableRowIndex + 1}
 				</p>
 			)}
@@ -51,7 +51,9 @@ export function SplcEntryForm({
 					</div>
 				))}
 			</div>
-			{entryFormError && <p className="text-sm text-rose-600">{entryFormError}</p>}
+			{entryFormError && (
+				<p className="text-sm text-rose-600 dark:text-rose-400">{entryFormError}</p>
+			)}
 			<div className="flex flex-wrap gap-2">
 				<Button type="button" onClick={onAddOrSaveEntry} className="shadow-sm">
 					{activeTableRowIndex !== null ? "Save Entry" : "Add Entry"}

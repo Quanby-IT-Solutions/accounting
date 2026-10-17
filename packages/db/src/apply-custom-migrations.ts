@@ -9,6 +9,8 @@ await db.execute(sql.raw(readFileSync(new URL("./migrations/20260916110000_compa
 
 await db.execute(sql.raw(readFileSync(new URL("./migrations/20260916123000_accounting_invoice_optional_pos.sql", import.meta.url), "utf8")))
 
+await db.execute(sql.raw(readFileSync(new URL("./migrations/20261017090000_add_product_inventory_counts.sql", import.meta.url), "utf8")))
+
 // Password expiry has been retired. Clear only records that were created by the
 // former expiry policy; an explicit administrator-set must-change flag with no
 // expiry date remains available for exceptional cases.

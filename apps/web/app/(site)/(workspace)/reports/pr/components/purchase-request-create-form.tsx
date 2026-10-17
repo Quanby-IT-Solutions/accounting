@@ -43,11 +43,11 @@ export function PurchaseRequestCreateForm({
 			</TabsList>
 
 			<TabsContent value="basic" className="mt-4 space-y-3">
-				<div className="rounded-md border border-indigo-200 bg-indigo-50 p-4">
+				<div className="rounded-md border border-indigo-200 bg-indigo-50 p-4 dark:border-indigo-800 dark:bg-indigo-950/40">
 					<div className="flex items-center justify-between">
 						<div>
 							<p className="text-muted-foreground text-xs font-medium">Auto-Generated PR Number</p>
-							<p className="text-3xl font-semibold text-slate-700">{prNo}</p>
+							<p className="text-3xl font-semibold text-slate-700 dark:text-slate-300">{prNo}</p>
 						</div>
 						<button
 							onClick={onRefreshPrNo}
@@ -146,7 +146,7 @@ export function PurchaseRequestCreateForm({
 			<TabsContent value="items" className="mt-4 space-y-3">
 				<div className="overflow-x-auto rounded-md border">
 					<table className="min-w-full border-collapse text-xs">
-						<thead className="bg-gray-50">
+						<thead className="dark:bg-muted/35 bg-gray-50">
 							<tr>
 								<th className="border p-2 text-left">Stock/Property No.</th>
 								<th className="border p-2 text-left">Unit</th>

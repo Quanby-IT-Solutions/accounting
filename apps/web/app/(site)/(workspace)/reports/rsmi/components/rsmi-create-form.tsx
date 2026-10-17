@@ -57,11 +57,13 @@ export function RsmiCreateForm({
 			</TabsList>
 
 			<TabsContent value="basic" className="mt-4 space-y-3">
-				<div className="rounded-md border border-indigo-200 bg-indigo-50 p-4">
+				<div className="rounded-md border border-indigo-200 bg-indigo-50 p-4 dark:border-indigo-800 dark:bg-indigo-950/40">
 					<div className="flex items-center justify-between">
 						<div>
 							<p className="text-muted-foreground text-xs font-medium">Serial Number</p>
-							<p className="text-3xl font-semibold text-slate-700">{basicForm.serialNo || "---"}</p>
+							<p className="text-3xl font-semibold text-slate-700 dark:text-slate-300">
+								{basicForm.serialNo || "---"}
+							</p>
 						</div>
 					</div>
 				</div>
@@ -113,11 +115,11 @@ export function RsmiCreateForm({
 			<TabsContent value="items" className="mt-4 space-y-6">
 				<div className="bg-muted/20 space-y-4 rounded-md border p-4 shadow-sm">
 					<div className="flex items-center justify-between border-b pb-2">
-						<p className="text-sm font-semibold tracking-wider text-slate-700 uppercase">
+						<p className="text-sm font-semibold tracking-wider text-slate-700 uppercase dark:text-slate-300">
 							Line Columns
 						</p>
 						{editingLineId && (
-							<span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+							<span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300">
 								EDITING ROW
 							</span>
 						)}
@@ -226,11 +228,11 @@ export function RsmiCreateForm({
 
 					<div className="mt-6 space-y-4 border-t pt-4">
 						<div className="flex items-center justify-between border-b pb-2">
-							<p className="text-sm font-semibold tracking-wider text-slate-700 uppercase">
+							<p className="text-sm font-semibold tracking-wider text-slate-700 uppercase dark:text-slate-300">
 								Recapitulation Columns
 							</p>
 							{editingLineId && recapItems.find(r => r.lineId === editingLineId) && (
-								<span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+								<span className="dark:bg-muted/65 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700 dark:text-slate-300">
 									UPDATING LINKED RECAP
 								</span>
 							)}

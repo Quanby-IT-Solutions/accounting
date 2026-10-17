@@ -1,5 +1,8 @@
 import { PDFDocument, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
 
+import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
+import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
+
 import {
 	amountValue,
 	calculateAggregatePayable,
@@ -202,8 +205,10 @@ function drawReturnChoices(page: PDFPage, font: PDFFont, data: Bir1701FormData) 
 		II017: [294.2, 307.2, 194],
 		II016: [451.4, 464.4, 194],
 	}
-	const selected = atcBoxes[data.taxpayerAtc]!
-	check(page, font, true, selected[0], selected[1], selected[2])
+	const selected = atcBoxes[data.taxpayerAtc]
+	if (selected) check(page, font, true, selected[0], selected[1], selected[2])
+	else if (data.taxpayerAtc.trim())
+		throw new Error("Select a supported taxpayer ATC before generating Form 1701.")
 }
 
 function drawPageOneAmounts(page: PDFPage, font: PDFFont, data: Bir1701FormData, party: Party) {
@@ -290,7 +295,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 	drawPdfCharacterRows(
 		page,
 		font,
-		data.taxpayerContactNumber,
+		normalizeBirContactNumber(data.taxpayerContactNumber, 12),
 		[{ left: 14.88, right: 192.9, columns: 12, fieldBottom: 344.4 }],
 		{ size: 7, bottomGap: 2.35 }
 	)
@@ -409,8 +414,10 @@ function drawSpouseChoices(page: PDFPage, font: PDFFont, data: Bir1701FormData) 
 		II017: [294.2, 307.2, 164.8],
 		II016: [451.4, 464.4, 164.8],
 	}
-	const atc = atcBoxes[data.spouseAtc]!
-	check(page, font, true, atc[0], atc[1], atc[2])
+	const atc = atcBoxes[data.spouseAtc]
+	if (atc) check(page, font, true, atc[0], atc[1], atc[2])
+	else if (data.spouseAtc.trim())
+		throw new Error("Select a supported spouse ATC before generating Form 1701.")
 }
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
@@ -432,7 +439,7 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 	drawPdfCharacterRows(
 		page,
 		font,
-		data.spouseContactNumber,
+		normalizeBirContactNumber(data.spouseContactNumber, 15),
 		[{ left: 14.88, right: 235.6, columns: 15, fieldBottom: 214 }],
 		{ size: 7, bottomGap: 2.35 }
 	)
@@ -724,6 +731,7 @@ function drawPageFour(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 }
 
 export async function buildFilledBir1701(data: Bir1701FormData, template?: ArrayBuffer) {
+	assertValidBirAmounts(data, true)
 	let bytes: ArrayBuffer
 	if (template) {
 		bytes = template

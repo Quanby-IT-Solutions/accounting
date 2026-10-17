@@ -43,8 +43,8 @@ import {
 	ACCOUNTING_MODULES,
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
+import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
 import { useGlPeriodsQuery } from "@/features/general-ledger/api/use-general-ledger"
 import {
 	useExportTrialBalanceMutation,
@@ -66,9 +66,11 @@ function money(value: string | number) {
 }
 
 function statusClass(status: string) {
-	if (status === "final" || status === "reviewed") return "bg-emerald-100 text-emerald-700"
-	if (status === "variance") return "bg-rose-100 text-rose-700"
-	return "bg-amber-100 text-amber-700"
+	if (status === "final" || status === "reviewed")
+		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+	if (status === "variance")
+		return "bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
+	return "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
 }
 
 function downloadExport(result: {
@@ -217,21 +219,11 @@ export default function TrialBalancePage() {
 			title={accountingModule.title}
 			description="Generate a live trial balance from posted General Journal entries."
 			breadcrumbs={breadcrumbs}
-			headerChildren={<Badge variant="default">Live General Ledger Data</Badge>}
 		>
 			<div className="space-y-4">
-				<div className="grid gap-3 md:grid-cols-4">
-					{metrics.map(metric => (
-						<ModuleMetricCard
-							key={metric.label}
-							label={metric.label}
-							value={metric.value}
-							icon={<HugeiconsIcon icon={metric.icon} className="size-5" />}
-						/>
-					))}
-				</div>
+				<FinanceSummaryStrip items={metrics} />
 
-				<div className="bg-background rounded-lg border p-4">
+				<div className="space-y-4">
 					<div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
 						<div className="flex flex-wrap gap-2">
 							<Select value={periodId} onValueChange={value => setPeriodId(value ?? "")}>
@@ -266,7 +258,7 @@ export default function TrialBalancePage() {
 							<div className="relative">
 								<HugeiconsIcon
 									icon={Search01Icon}
-									className="text-muted-foreground absolute left-3 top-2.5 size-4"
+									className="text-muted-foreground absolute top-2.5 left-3 size-4"
 								/>
 								<Input
 									value={search}
@@ -365,7 +357,7 @@ export default function TrialBalancePage() {
 						</DialogDescription>
 					</DialogHeader>
 					<div className="max-h-[65vh] overflow-auto rounded-lg border">
-						<Table>
+						<Table sizing="natural">
 							<TableHeader>
 								<TableRow>
 									<TableHead>Account</TableHead>

@@ -1,3 +1,13 @@
+import {
+	addTaxAmounts,
+	birAmountValue,
+	manilaFilingDate,
+	normalizeBirAmount,
+	subtractTaxAmounts,
+	validateBirAmounts,
+	validateBirRelationships,
+} from "@/features/bir-compliance/lib/tax-arithmetic"
+
 export type YesNo = "yes" | "no"
 export type Quarter = "1" | "2" | "3" | "4"
 export type WithholdingAgentCategory = "private" | "government"
@@ -64,19 +74,24 @@ export type Bir1601EQFormData = {
 }
 
 export type Bir1601EQValidationErrors = Partial<
-	Record<"year" | "tin" | "rdoCode" | "zipCode", string>
+	Record<
+		| "year"
+		| "tin"
+		| "rdoCode"
+		| "zipCode"
+		| "withholdingAgentName"
+		| "registeredAddress"
+		| "emailAddress",
+		string
+	>
 >
 
 export function moneyValue(value: string) {
-	const amount = Number(value.replaceAll(",", ""))
-	return Number.isFinite(amount) && amount >= 0 ? amount : 0
+	return birAmountValue(value, 2)
 }
 
 export function normalizeAmount(value: string) {
-	const normalized = value.replace(/[^\d.]/g, "")
-	const [integer = "", ...decimalParts] = normalized.split(".")
-	const decimal = decimalParts.join("").slice(0, 2)
-	return decimalParts.length ? `${integer}.${decimal}` : integer
+	return normalizeBirAmount(value, false)
 }
 
 export function digitsOnly(value: string, limit: number) {
@@ -91,98 +106,106 @@ export function formatMoney(value: number) {
 }
 
 export function calculateTotalTaxesWithheld(data: Bir1601EQFormData) {
-	return data.withholdingRows.reduce((sum, row) => sum + moneyValue(row.taxWithheld), 0)
+	return data.withholdingRows.reduce(
+		(sum, row) => addTaxAmounts(sum, moneyValue(row.taxWithheld)),
+		0
+	)
 }
 
 export function calculateTotalRemittances(data: Bir1601EQFormData) {
-	return (
-		moneyValue(data.firstMonthRemittance) +
-		moneyValue(data.secondMonthRemittance) +
-		moneyValue(data.previouslyFiledRemittance) +
-		moneyValue(data.previousQuarterOverRemittance) +
+	return addTaxAmounts(
+		moneyValue(data.firstMonthRemittance),
+		moneyValue(data.secondMonthRemittance),
+		moneyValue(data.previouslyFiledRemittance),
+		moneyValue(data.previousQuarterOverRemittance),
 		moneyValue(data.otherPayments)
 	)
 }
 
 export function calculateTaxDue(data: Bir1601EQFormData) {
-	return calculateTotalTaxesWithheld(data) - calculateTotalRemittances(data)
+	return subtractTaxAmounts(calculateTotalTaxesWithheld(data), calculateTotalRemittances(data))
 }
 
 export function calculateTotalPenalties(data: Bir1601EQFormData) {
-	return moneyValue(data.surcharge) + moneyValue(data.interest) + moneyValue(data.compromise)
+	return addTaxAmounts(
+		moneyValue(data.surcharge),
+		moneyValue(data.interest),
+		moneyValue(data.compromise)
+	)
 }
 
 export function calculateTotalAmountDue(data: Bir1601EQFormData) {
-	return calculateTaxDue(data) + calculateTotalPenalties(data)
+	return addTaxAmounts(calculateTaxDue(data), calculateTotalPenalties(data))
 }
 
 export function createBlankBir1601EQForm(): Bir1601EQFormData {
+	const filingDate = manilaFilingDate()
 	return {
-		year: "2027",
-		quarter: "4",
+		year: String(Number(filingDate.year)),
+		quarter: String(
+			Math.floor((Number(filingDate.month) - 1) / 3) + 1
+		) as Bir1601EQFormData["quarter"],
 		amendedReturn: "no",
-		taxesWithheld: "yes",
-		sheetsAttached: "2",
-		tin: "123456789000",
-		rdoCode: "045",
-		withholdingAgentName: "QUANBY TECHNOLOGIES INC.",
-		registeredAddress: "123 TEST STREET, MAKATI CITY, METRO MANILA",
-		zipCode: "1200",
-		contactNumber: "09171234567",
+		taxesWithheld: "no",
+		sheetsAttached: "0",
+		tin: "",
+		rdoCode: "",
+		withholdingAgentName: "",
+		registeredAddress: "",
+		zipCode: "",
+		contactNumber: "",
 		category: "private",
-		emailAddress: "ACCOUNTING@QUANBY.COM",
-		withholdingRows: [
-			{ atc: "WI010", taxBase: "200000", taxRate: "5", taxWithheld: "10000" },
-			{ atc: "WI120", taxBase: "250000", taxRate: "2", taxWithheld: "5000" },
-			{ atc: "WC100", taxBase: "50000", taxRate: "5", taxWithheld: "2500" },
-			{ atc: "WI158", taxBase: "300000", taxRate: "1", taxWithheld: "3000" },
-			{ atc: "WC157", taxBase: "40000", taxRate: "2", taxWithheld: "800" },
-			{ atc: "WC160", taxBase: "350000", taxRate: "2", taxWithheld: "7000" },
-		],
-		firstMonthRemittance: "10000",
-		secondMonthRemittance: "5000",
-		previouslyFiledRemittance: "1000",
-		previousQuarterOverRemittance: "2000",
-		otherPayments: "1000",
-		surcharge: "250",
-		interest: "125",
-		compromise: "75",
+		emailAddress: "",
+		withholdingRows: Array.from({ length: 6 }, () => ({
+			atc: "",
+			taxBase: "",
+			taxRate: "",
+			taxWithheld: "",
+		})),
+		firstMonthRemittance: "",
+		secondMonthRemittance: "",
+		previouslyFiledRemittance: "",
+		previousQuarterOverRemittance: "",
+		otherPayments: "",
+		surcharge: "",
+		interest: "",
+		compromise: "",
 		overRemittanceDisposition: "carryover",
-		individualSignatoryName: "JUAN DELA CRUZ",
-		individualTitle: "AUTHORIZED REPRESENTATIVE",
-		individualTin: "321654987000",
-		nonIndividualSignatoryName: "MARIA SANTOS",
-		nonIndividualTitle: "VICE PRESIDENT",
-		nonIndividualTin: "987654321000",
-		taxAgentAccreditationNo: "BIR-ACC-1601EQ-001",
-		accreditationDateOfIssue: "2027-01-15",
-		accreditationDateOfExpiry: "2030-01-15",
-		cashBankAgency: "TEST BANK",
-		cashNumber: "BDM1601EQ",
-		cashDate: "2028-01-20",
-		cashAmount: "9750",
-		checkBankAgency: "TEST BANK",
-		checkNumber: "CHK1601EQ",
-		checkDate: "2028-01-20",
-		checkAmount: "9750",
-		taxDebitMemoBankAgency: "BUREAU OF TREASURY",
-		taxDebitMemoNumber: "TDM1601EQ",
-		taxDebitMemoDate: "2028-01-21",
-		taxDebitMemoAmount: "9750",
-		othersParticulars: "ONLINE PAYMENT",
-		othersBankAgency: "OTHER BANK",
-		othersNumber: "OTH1601EQ",
-		othersDate: "2028-01-22",
-		othersAmount: "9750",
-		machineValidationDetails: "TEST BANK BRANCH 001 2028-01-22 PHP 9,750.00 TXN1601EQ",
+		individualSignatoryName: "",
+		individualTitle: "",
+		individualTin: "",
+		nonIndividualSignatoryName: "",
+		nonIndividualTitle: "",
+		nonIndividualTin: "",
+		taxAgentAccreditationNo: "",
+		accreditationDateOfIssue: "",
+		accreditationDateOfExpiry: "",
+		cashBankAgency: "",
+		cashNumber: "",
+		cashDate: "",
+		cashAmount: "",
+		checkBankAgency: "",
+		checkNumber: "",
+		checkDate: "",
+		checkAmount: "",
+		taxDebitMemoBankAgency: "",
+		taxDebitMemoNumber: "",
+		taxDebitMemoDate: "",
+		taxDebitMemoAmount: "",
+		othersParticulars: "",
+		othersBankAgency: "",
+		othersNumber: "",
+		othersDate: "",
+		othersAmount: "",
+		machineValidationDetails: "",
 	}
 }
 
 export function validateBir1601EQForm(data: Bir1601EQFormData): Bir1601EQValidationErrors {
 	const errors: Bir1601EQValidationErrors = {}
 	if (!/^\d{4}$/.test(data.year)) errors.year = "Enter a four-digit year."
-	if (data.tin && !/^(?:\d{12}|\d{14})$/.test(data.tin)) {
-		errors.tin = "Enter a 12- or 14-digit TIN."
+	if (data.tin && !/^(?:\d{9}|\d{12}|\d{14})$/.test(data.tin)) {
+		errors.tin = "Enter a 9-digit TIN with an optional 3- or 5-digit branch code."
 	}
 	if (data.rdoCode && !/^\d{3}$/.test(data.rdoCode)) {
 		errors.rdoCode = "Enter the three-digit RDO code."
@@ -190,7 +213,19 @@ export function validateBir1601EQForm(data: Bir1601EQFormData): Bir1601EQValidat
 	if (data.zipCode && !/^\d{4}$/.test(data.zipCode)) {
 		errors.zipCode = "Enter the four-digit ZIP code."
 	}
-	return errors
+	if (data.withholdingAgentName.trim().length > 40)
+		errors.withholdingAgentName =
+			"The withholding agent's name must fit the 40 characters on the printed form."
+	if (data.registeredAddress.trim().length > 71)
+		errors.registeredAddress =
+			"The registered address must fit the 71 characters on the printed form."
+	if (data.emailAddress.trim().length > 34)
+		errors.emailAddress = "The email address must fit the 34 characters on the printed form."
+	return {
+		...errors,
+		...validateBirAmounts(data, false),
+		...validateBirRelationships(data, "1601-eq"),
+	}
 }
 
 export function quarterLabel(data: Bir1601EQFormData) {

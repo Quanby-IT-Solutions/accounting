@@ -25,9 +25,9 @@ const RECORD_TYPES: {
 		label: "Purchase Order",
 		description: "Create a new AP purchase order for goods or services from a vendor.",
 		badge: "PO",
-		color: "text-indigo-700",
-		border: "border-indigo-300",
-		bg: "bg-indigo-50 hover:bg-indigo-100",
+		color: "text-indigo-700 dark:text-indigo-300",
+		border: "border-indigo-300 dark:border-indigo-800",
+		bg: "bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-950/40",
 		icon: "📋",
 	},
 	{
@@ -35,9 +35,9 @@ const RECORD_TYPES: {
 		label: "Invoice / Receipt Match",
 		description: "Register a supplier invoice and match it to received goods or services.",
 		badge: "INV",
-		color: "text-sky-700",
-		border: "border-sky-300",
-		bg: "bg-sky-50 hover:bg-sky-100",
+		color: "text-sky-700 dark:text-sky-300",
+		border: "border-sky-300 dark:border-sky-800",
+		bg: "bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-950/40",
 		icon: "🧾",
 	},
 	{
@@ -45,9 +45,9 @@ const RECORD_TYPES: {
 		label: "Disbursement Voucher",
 		description: "Create a manual or electronic DV for payment approval and scheduling.",
 		badge: "DV",
-		color: "text-emerald-700",
-		border: "border-emerald-300",
-		bg: "bg-emerald-50 hover:bg-emerald-100",
+		color: "text-emerald-700 dark:text-emerald-300",
+		border: "border-emerald-300 dark:border-emerald-800",
+		bg: "bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-950/40",
 		icon: "💳",
 	},
 	{
@@ -55,9 +55,9 @@ const RECORD_TYPES: {
 		label: "Discrepancy Report",
 		description: "Log a variance or discrepancy found between a PO, invoice, or delivery.",
 		badge: "DISC",
-		color: "text-rose-700",
-		border: "border-rose-300",
-		bg: "bg-rose-50 hover:bg-rose-100",
+		color: "text-rose-700 dark:text-rose-300",
+		border: "border-rose-300 dark:border-rose-800",
+		bg: "bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/40",
 		icon: "⚠️",
 	},
 ]
@@ -89,9 +89,9 @@ export function RecordTypePicker({
 								onOpenChange(false)
 								onSelect(rt.type)
 							}}
-							className={`group flex items-start gap-4 rounded-xl border-2 p-4 text-left transition-all duration-150 ${rt.border} ${rt.bg} focus-visible:ring-primary/40 focus-visible:outline-none focus-visible:ring-2`}
+							className={`group flex items-start gap-4 rounded-xl border-2 p-4 text-left transition-all duration-150 ${rt.border} ${rt.bg} focus-visible:ring-primary/40 focus-visible:ring-2 focus-visible:outline-none`}
 						>
-							<div className="border-current/20 bg-background mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border text-xl shadow-sm">
+							<div className="bg-background mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-current/20 text-xl shadow-sm">
 								{rt.icon}
 							</div>
 							<div className="min-w-0">

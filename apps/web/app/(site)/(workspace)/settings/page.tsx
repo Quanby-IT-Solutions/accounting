@@ -12,6 +12,7 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
@@ -95,13 +96,16 @@ function formatDateTime(value: string | null) {
 }
 
 function getStatusBadgeClass(isActive: boolean) {
-	return isActive ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-700"
+	return isActive
+		? "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+		: "bg-slate-200 dark:bg-muted text-slate-700 dark:text-slate-300"
 }
 
 function getSyncBadgeClass(status: string | null) {
-	if (status === "Success") return "bg-emerald-100 text-emerald-700"
-	if (status === "Failed") return "bg-rose-100 text-rose-700"
-	return "bg-slate-200 text-slate-700"
+	if (status === "Success")
+		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+	if (status === "Failed") return "bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
+	return "bg-slate-200 dark:bg-muted text-slate-700 dark:text-slate-300"
 }
 
 function formatAuthMethodLabel(value: IntegrationConfig["authMethod"]) {
@@ -123,8 +127,8 @@ function SectionCard({
 	return (
 		<div className="bg-background rounded-xl border p-4 shadow-sm">
 			<div className="mb-4 space-y-1">
-				<h3 className="text-base font-semibold text-slate-900">{title}</h3>
-				<p className="text-sm text-slate-500">{description}</p>
+				<h3 className="dark:text-foreground text-base font-semibold text-slate-900">{title}</h3>
+				<p className="text-sm text-slate-500 dark:text-slate-400">{description}</p>
 			</div>
 			{children}
 		</div>
@@ -189,7 +193,7 @@ function SystemConfigEntriesTable({
 	onDelete: (row: SystemConfigEntry) => void
 }) {
 	return (
-		<div className="overflow-x-auto rounded-lg border">
+		<RecordTableViewport className="rounded-lg border">
 			<table className="min-w-full border-collapse text-sm">
 				<thead>
 					<tr className="bg-muted/40 border-b text-left">
@@ -224,7 +228,7 @@ function SystemConfigEntriesTable({
 					)}
 				</tbody>
 			</table>
-		</div>
+		</RecordTableViewport>
 	)
 }
 
@@ -238,7 +242,7 @@ function ReferenceEntriesTable({
 	onDeactivate: (row: ReferenceTableEntry) => void
 }) {
 	return (
-		<div className="overflow-x-auto rounded-lg border">
+		<RecordTableViewport className="rounded-lg border">
 			<table className="min-w-full border-collapse text-sm">
 				<thead>
 					<tr className="bg-muted/40 border-b text-left">
@@ -283,7 +287,7 @@ function ReferenceEntriesTable({
 					)}
 				</tbody>
 			</table>
-		</div>
+		</RecordTableViewport>
 	)
 }
 
@@ -299,7 +303,7 @@ function IntegrationConfigsTable({
 	onTest: (row: IntegrationConfig) => void
 }) {
 	return (
-		<div className="overflow-x-auto rounded-lg border">
+		<RecordTableViewport className="rounded-lg border">
 			<table className="min-w-full border-collapse text-sm">
 				<thead>
 					<tr className="bg-muted/40 border-b text-left">
@@ -354,13 +358,13 @@ function IntegrationConfigsTable({
 					)}
 				</tbody>
 			</table>
-		</div>
+		</RecordTableViewport>
 	)
 }
 
 function IntegrationLogsTable({ rows }: { rows: IntegrationApiLog[] }) {
 	return (
-		<div className="overflow-x-auto rounded-lg border">
+		<RecordTableViewport className="rounded-lg border">
 			<table className="min-w-full border-collapse text-sm">
 				<thead>
 					<tr className="bg-muted/40 border-b text-left">
@@ -393,7 +397,7 @@ function IntegrationLogsTable({ rows }: { rows: IntegrationApiLog[] }) {
 					)}
 				</tbody>
 			</table>
-		</div>
+		</RecordTableViewport>
 	)
 }
 
@@ -727,7 +731,7 @@ export default function SettingsPage() {
 				title="Settings"
 				description="Manage system-level accounting configuration, reference tables, and integration connectors."
 			>
-				<div className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
+				<div className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
 					{getErrorMessage(pageError)}
 				</div>
 			</PsmsModulePage>
@@ -923,7 +927,7 @@ export default function SettingsPage() {
 											}
 											placeholder="Sort order"
 										/>
-										<label className="flex items-center gap-2 text-sm text-slate-600">
+										<label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
 											<input
 												type="checkbox"
 												checked={referenceEntryForm.isActive}
@@ -1040,7 +1044,7 @@ export default function SettingsPage() {
 											placeholder='{"apiKey":"..."}'
 											rows={6}
 										/>
-										<label className="flex items-center gap-2 text-sm text-slate-600">
+										<label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
 											<input
 												type="checkbox"
 												checked={integrationForm.isActive}

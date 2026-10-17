@@ -1,3 +1,16 @@
+import {
+	addTaxAmounts,
+	birAmountValue,
+	blankBirReturn,
+	graduatedIncomeTax,
+	manilaFilingDate,
+	multiplyTaxAmounts,
+	normalizeBirAmount,
+	subtractTaxAmounts,
+	validateBirAmounts,
+	validateBirRelationships,
+} from "@/features/bir-compliance/lib/tax-arithmetic"
+
 export type YesNo = "yes" | "no"
 export type Party = "taxpayer" | "spouse"
 export type TaxpayerType = "single-proprietor" | "professional"
@@ -141,14 +154,11 @@ export type ComputedPartyTax = {
 }
 
 export function amountValue(value: string) {
-	const amount = Number(value.replaceAll(",", ""))
-	return Number.isFinite(amount) ? amount : 0
+	return birAmountValue(value, 0)
 }
 
 export function normalizeWholeAmount(value: string) {
-	const negative = value.trimStart().startsWith("-")
-	const digits = value.replace(/\D/g, "")
-	return negative && digits ? `-${digits}` : digits
+	return normalizeBirAmount(value, true)
 }
 
 export function digitsOnly(value: string, limit: number) {
@@ -160,33 +170,22 @@ export function formatWhole(value: number) {
 }
 
 export function calculateGraduatedTax(taxableIncome: number, year: string) {
-	const income = Math.max(0, taxableIncome)
-	if (Number(year) >= 2023) {
-		if (income <= 250_000) return 0
-		if (income <= 400_000) return (income - 250_000) * 0.15
-		if (income <= 800_000) return 22_500 + (income - 400_000) * 0.2
-		if (income <= 2_000_000) return 102_500 + (income - 800_000) * 0.25
-		if (income <= 8_000_000) return 402_500 + (income - 2_000_000) * 0.3
-		return 2_202_500 + (income - 8_000_000) * 0.35
-	}
-	if (income <= 250_000) return 0
-	if (income <= 400_000) return (income - 250_000) * 0.2
-	if (income <= 800_000) return 30_000 + (income - 400_000) * 0.25
-	if (income <= 2_000_000) return 130_000 + (income - 800_000) * 0.3
-	if (income <= 8_000_000) return 490_000 + (income - 2_000_000) * 0.32
-	return 2_410_000 + (income - 8_000_000) * 0.35
+	return graduatedIncomeTax(taxableIncome, year, 0)
 }
 
 export function calculateGraduatedIncome(
 	input: GraduatedIncomeInput,
 	year: string
 ): ComputedGraduatedIncome {
-	const netSales = amountValue(input.sales) - amountValue(input.returns)
-	const osd = Math.max(0, netSales) * 0.4
-	const netIncome = netSales - osd
-	const totalOtherIncome =
-		amountValue(input.other1Amount) + amountValue(input.other2Amount) + amountValue(input.gppShare)
-	const totalTaxableIncome = netIncome + totalOtherIncome
+	const netSales = subtractTaxAmounts(amountValue(input.sales), amountValue(input.returns))
+	const osd = multiplyTaxAmounts(Math.max(0, netSales), 0.4, 0)
+	const netIncome = subtractTaxAmounts(netSales, osd)
+	const totalOtherIncome = addTaxAmounts(
+		amountValue(input.other1Amount),
+		amountValue(input.other2Amount),
+		amountValue(input.gppShare)
+	)
+	const totalTaxableIncome = addTaxAmounts(netIncome, totalOtherIncome)
 	return {
 		netSales,
 		osd,
@@ -200,29 +199,32 @@ export function calculateGraduatedIncome(
 export function calculateEightPercentIncome(
 	input: EightPercentIncomeInput
 ): ComputedEightPercentIncome {
-	const netSales = amountValue(input.sales) - amountValue(input.returns)
-	const totalOtherIncome = amountValue(input.other1Amount) + amountValue(input.other2Amount)
-	const totalTaxableIncome = netSales + totalOtherIncome
+	const netSales = subtractTaxAmounts(amountValue(input.sales), amountValue(input.returns))
+	const totalOtherIncome = addTaxAmounts(
+		amountValue(input.other1Amount),
+		amountValue(input.other2Amount)
+	)
+	const totalTaxableIncome = addTaxAmounts(netSales, totalOtherIncome)
 	const reduction = 250_000
-	const taxableIncome = totalTaxableIncome - reduction
+	const taxableIncome = subtractTaxAmounts(totalTaxableIncome, reduction)
 	return {
 		netSales,
 		totalOtherIncome,
 		totalTaxableIncome,
 		reduction,
 		taxableIncome,
-		taxDue: Math.max(0, taxableIncome) * 0.08,
+		taxDue: multiplyTaxAmounts(Math.max(0, taxableIncome), 0.08, 0),
 	}
 }
 
 export function calculateCredits(input: CreditsInput) {
-	return (
-		amountValue(input.priorYearExcess) +
-		amountValue(input.firstThreeQuarterPayments) +
-		amountValue(input.firstThreeQuarterWithheld) +
-		amountValue(input.fourthQuarterWithheld) +
-		amountValue(input.previouslyFiled) +
-		amountValue(input.foreignTaxCredits) +
+	return addTaxAmounts(
+		amountValue(input.priorYearExcess),
+		amountValue(input.firstThreeQuarterPayments),
+		amountValue(input.firstThreeQuarterWithheld),
+		amountValue(input.fourthQuarterWithheld),
+		amountValue(input.previouslyFiled),
+		amountValue(input.foreignTaxCredits),
 		amountValue(input.otherAmount)
 	)
 }
@@ -240,13 +242,13 @@ export function calculatePartyTax(data: Bir1701AFormData, party: Party): Compute
 	const taxRate = party === "taxpayer" ? data.taxpayerTaxRate : data.spouseTaxRate
 	const totalCredits = calculateCredits(credits)
 	const selectedTaxDue = taxRate === "graduated" ? graduated.taxDue : eightPercent.taxDue
-	const netTaxPayable = selectedTaxDue - totalCredits
+	const netTaxPayable = subtractTaxAmounts(selectedTaxDue, totalCredits)
 	const secondInstallment = amountValue(payable.secondInstallment)
-	const amountTaxPayable = netTaxPayable - secondInstallment
+	const amountTaxPayable = subtractTaxAmounts(netTaxPayable, secondInstallment)
 	const surcharge = amountValue(payable.surcharge)
 	const interest = amountValue(payable.interest)
 	const compromise = amountValue(payable.compromise)
-	const totalPenalties = surcharge + interest + compromise
+	const totalPenalties = addTaxAmounts(surcharge, interest, compromise)
 	return {
 		graduated,
 		eightPercent,
@@ -259,13 +261,13 @@ export function calculatePartyTax(data: Bir1701AFormData, party: Party): Compute
 		interest,
 		compromise,
 		totalPenalties,
-		totalAmountPayable: amountTaxPayable + totalPenalties,
+		totalAmountPayable: addTaxAmounts(amountTaxPayable, totalPenalties),
 	}
 }
 
 export function calculateAggregatePayable(data: Bir1701AFormData) {
-	return (
-		calculatePartyTax(data, "taxpayer").totalAmountPayable +
+	return addTaxAmounts(
+		calculatePartyTax(data, "taxpayer").totalAmountPayable,
 		calculatePartyTax(data, "spouse").totalAmountPayable
 	)
 }
@@ -308,97 +310,113 @@ function creditsDefaults(prefix: string): CreditsInput {
 }
 
 export function createBlankBir1701AForm(): Bir1701AFormData {
-	return {
-		filingMonth: "12",
-		year: "2027",
-		amendedReturn: "no",
-		shortPeriodReturn: "no",
-		taxpayerTin: "12345678900000",
-		taxpayerRdoCode: "045",
-		taxpayerType: "single-proprietor",
-		taxpayerAtc: "II012",
-		taxpayerName: "JUAN QUANBY DELA CRUZ",
-		taxpayerLastName: "DELA CRUZ",
-		registeredAddress: "123 TEST STREET, MAKATI CITY, METRO MANILA",
-		zipCode: "1200",
-		dateOfBirth: "1990-01-15",
-		emailAddress: "ACCOUNTING@QUANBY.COM",
-		taxpayerCitizenship: "FILIPINO",
-		taxpayerClaimsForeignTaxCredits: "no",
-		taxpayerForeignTaxNumber: "FTN-PH-1701A-001",
-		taxpayerContactNumber: "09171234567",
-		civilStatus: "married",
-		spouseHasIncome: "yes",
-		filingStatus: "joint",
-		taxpayerTaxRate: "graduated",
-		spouseTin: "98765432100000",
-		spouseRdoCode: "045",
-		spouseType: "professional",
-		spouseAtc: "II014",
-		spouseName: "MARIA QUANBY DELA CRUZ",
-		spouseContactNumber: "09179876543",
-		spouseCitizenship: "FILIPINO",
-		spouseClaimsForeignTaxCredits: "no",
-		spouseForeignTaxNumber: "FTN-PH-1701A-002",
-		spouseTaxRate: "graduated",
-		taxpayerGraduated: graduatedDefaults("TAXPAYER"),
-		spouseGraduated: graduatedDefaults("SPOUSE"),
-		taxpayerEightPercent: eightPercentDefaults("TAXPAYER"),
-		spouseEightPercent: eightPercentDefaults("SPOUSE"),
-		taxpayerCredits: creditsDefaults("TAXPAYER"),
-		spouseCredits: creditsDefaults("SPOUSE"),
-		taxpayerPayable: {
-			secondInstallment: "10000",
-			surcharge: "500",
-			interest: "250",
-			compromise: "1000",
+	return blankBirReturn<Bir1701AFormData>(
+		{
+			filingMonth: "12",
+			year: "2027",
+			amendedReturn: "no",
+			shortPeriodReturn: "no",
+			taxpayerTin: "12345678900000",
+			taxpayerRdoCode: "045",
+			taxpayerType: "single-proprietor",
+			taxpayerAtc: "II012",
+			taxpayerName: "JUAN QUANBY DELA CRUZ",
+			taxpayerLastName: "DELA CRUZ",
+			registeredAddress: "123 TEST STREET, MAKATI CITY, METRO MANILA",
+			zipCode: "1200",
+			dateOfBirth: "1990-01-15",
+			emailAddress: "ACCOUNTING@QUANBY.COM",
+			taxpayerCitizenship: "FILIPINO",
+			taxpayerClaimsForeignTaxCredits: "no",
+			taxpayerForeignTaxNumber: "FTN-PH-1701A-001",
+			taxpayerContactNumber: "09171234567",
+			civilStatus: "married",
+			spouseHasIncome: "yes",
+			filingStatus: "joint",
+			taxpayerTaxRate: "graduated",
+			spouseTin: "98765432100000",
+			spouseRdoCode: "045",
+			spouseType: "professional",
+			spouseAtc: "II014",
+			spouseName: "MARIA QUANBY DELA CRUZ",
+			spouseContactNumber: "09179876543",
+			spouseCitizenship: "FILIPINO",
+			spouseClaimsForeignTaxCredits: "no",
+			spouseForeignTaxNumber: "FTN-PH-1701A-002",
+			spouseTaxRate: "graduated",
+			taxpayerGraduated: graduatedDefaults("TAXPAYER"),
+			spouseGraduated: graduatedDefaults("SPOUSE"),
+			taxpayerEightPercent: eightPercentDefaults("TAXPAYER"),
+			spouseEightPercent: eightPercentDefaults("SPOUSE"),
+			taxpayerCredits: creditsDefaults("TAXPAYER"),
+			spouseCredits: creditsDefaults("SPOUSE"),
+			taxpayerPayable: {
+				secondInstallment: "10000",
+				surcharge: "500",
+				interest: "250",
+				compromise: "1000",
+			},
+			spousePayable: {
+				secondInstallment: "5000",
+				surcharge: "300",
+				interest: "150",
+				compromise: "500",
+			},
+			overpaymentChoice: "refund",
+			signatoryName: "AUTHORIZED TAXPAYER",
+			numberOfAttachments: "8",
+			paymentRows: [
+				{
+					draweeBank: "BANK01",
+					number: "1701ACASH001",
+					date: "2027-04-15",
+					amount: "50000",
+				},
+				{
+					draweeBank: "BANK02",
+					number: "1701ACHK0001",
+					date: "2027-04-15",
+					amount: "25000",
+				},
+				{
+					draweeBank: "BIRTDM",
+					number: "1701ATDM001",
+					date: "2027-04-15",
+					amount: "15000",
+				},
+			],
+			otherPaymentParticulars: "ONLINE1",
+			otherPaymentDraweeBank: "BANK04",
+			otherPaymentNumber: "1701AOTH0001",
+			otherPaymentDate: "2027-04-15",
+			otherPaymentAmount: "10000",
+			machineValidationDetails: "REVENUE OFFICIAL RECEIPT ROR-1701A-2027-001",
+			receivingOfficeDetails: "MAKATI RDO RECEIVED 04/15/2027",
 		},
-		spousePayable: {
-			secondInstallment: "5000",
-			surcharge: "300",
-			interest: "150",
-			compromise: "500",
-		},
-		overpaymentChoice: "refund",
-		signatoryName: "AUTHORIZED TAXPAYER",
-		numberOfAttachments: "8",
-		paymentRows: [
-			{
-				draweeBank: "BANK01",
-				number: "1701ACASH001",
-				date: "2027-04-15",
-				amount: "50000",
-			},
-			{
-				draweeBank: "BANK02",
-				number: "1701ACHK0001",
-				date: "2027-04-15",
-				amount: "25000",
-			},
-			{
-				draweeBank: "BIRTDM",
-				number: "1701ATDM001",
-				date: "2027-04-15",
-				amount: "15000",
-			},
-		],
-		otherPaymentParticulars: "ONLINE1",
-		otherPaymentDraweeBank: "BANK04",
-		otherPaymentNumber: "1701AOTH0001",
-		otherPaymentDate: "2027-04-15",
-		otherPaymentAmount: "10000",
-		machineValidationDetails: "REVENUE OFFICIAL RECEIPT ROR-1701A-2027-001",
-		receivingOfficeDetails: "MAKATI RDO RECEIVED 04/15/2027",
-	}
+		{ year: manilaFilingDate().year, filingMonth: "12", civilStatus: "single" }
+	)
 }
 
 export function validateBir1701AForm(data: Bir1701AFormData) {
-	const errors: Partial<Record<"year" | "taxpayerTin" | "taxpayerRdoCode" | "zipCode", string>> = {}
+	const errors: Record<string, string> = {}
 	if (!/^\d{4}$/.test(data.year)) errors.year = "Enter a four-digit year."
-	if (!/^\d{9,14}$/.test(data.taxpayerTin)) errors.taxpayerTin = "Enter a 9 to 14 digit TIN."
+	if (!/^(?:\d{9}|\d{12}|\d{14})$/.test(data.taxpayerTin))
+		errors.taxpayerTin = "Enter a 9-digit TIN with an optional 3- or 5-digit branch code."
 	if (!/^\d{3}$/.test(data.taxpayerRdoCode)) {
 		errors.taxpayerRdoCode = "Enter a three-digit RDO code."
 	}
 	if (!/^\d{4}$/.test(data.zipCode)) errors.zipCode = "Enter a four-digit ZIP code."
-	return errors
+	for (const party of ["taxpayer", "spouse"] as const) {
+		const computed = calculatePartyTax(data, party)
+		const installment = amountValue(data[`${party}Payable`].secondInstallment)
+		if (installment > Math.max(0, Math.min(computed.netTaxPayable, computed.selectedTaxDue / 2)))
+			errors[`${party}Payable.secondInstallment`] =
+				"The second installment cannot exceed the unpaid tax or 50% of income tax due."
+	}
+
+	return {
+		...errors,
+		...validateBirAmounts(data, true),
+		...validateBirRelationships(data, "1701a"),
+	}
 }

@@ -4,20 +4,16 @@ import { promisify } from "node:util"
 import { expect, test, type Page } from "@playwright/test"
 import { PDFDocument } from "pdf-lib"
 
+import { loginToBirWorkspace, openSampleBirForm } from "./fixtures/bir-form-editor"
+
 const execFileAsync = promisify(execFile)
 
 async function loginAsSuperAdministrator(page: Page) {
-	await page.goto("/login")
-	await page.getByRole("button", { name: /complete demo|Super Administrator/i }).click()
-	await page.waitForURL(url => !url.pathname.endsWith("/login"), { timeout: 15_000 })
+	await loginToBirWorkspace(page)
 }
 
 async function openCreateModal(page: Page) {
-	await page.goto("/accounting/bir-forms/1601-fq")
-	await page.getByRole("button", { name: "Create BIR Form 1601-FQ", exact: true }).click()
-	return page.getByRole("dialog", {
-		name: "Create BIR Form No. 1601-FQ - Quarterly Remittance Return",
-	})
+	return openSampleBirForm(page, "1601-fq")
 }
 
 test.beforeEach(async ({ page }) => {
@@ -135,7 +131,9 @@ test("opens a dedicated 1601-FQ editor with every printable field in PDF order",
 	}
 })
 
-test("opens with test data in every printable text, date, and amount control", async ({ page }) => {
+test("restores saved test data in every printable text, date, and amount control", async ({
+	page,
+}) => {
 	const dialog = await openCreateModal(page)
 	const formPanel = dialog.getByTestId("bir-1601-fq-form-panel")
 	const controls = formPanel.locator("input:not([type=checkbox]):not([readonly]), select, textarea")
@@ -187,14 +185,18 @@ test("keeps quarter, yes/no, category, and tax-treaty choices mutually exclusive
 
 	const firstQuarter = dialog.getByRole("checkbox", { name: "1st Quarter", exact: true })
 	const fourthQuarter = dialog.getByRole("checkbox", { name: "4th Quarter", exact: true })
+	if (!(await fourthQuarter.isChecked())) await fourthQuarter.click()
 	await expect(fourthQuarter).toBeChecked()
+	await expect(firstQuarter).not.toBeChecked()
 	await firstQuarter.click()
 	await expect(firstQuarter).toBeChecked()
 	await expect(fourthQuarter).not.toBeChecked()
 
 	const amendedYes = dialog.getByRole("checkbox", { name: "Amended Return - Yes", exact: true })
 	const amendedNo = dialog.getByRole("checkbox", { name: "Amended Return - No", exact: true })
+	if (!(await amendedNo.isChecked())) await amendedNo.click()
 	await expect(amendedNo).toBeChecked()
+	await expect(amendedYes).not.toBeChecked()
 	await amendedYes.click()
 	await expect(amendedYes).toBeChecked()
 	await expect(amendedNo).not.toBeChecked()
@@ -207,7 +209,9 @@ test("keeps quarter, yes/no, category, and tax-treaty choices mutually exclusive
 		name: "Any Taxes Withheld - No",
 		exact: true,
 	})
+	if (!(await taxesYes.isChecked())) await taxesYes.click()
 	await expect(taxesYes).toBeChecked()
+	await expect(taxesNo).not.toBeChecked()
 	await taxesNo.click()
 	await expect(taxesNo).toBeChecked()
 	await expect(taxesYes).not.toBeChecked()
@@ -217,14 +221,18 @@ test("keeps quarter, yes/no, category, and tax-treaty choices mutually exclusive
 		name: "Government",
 		exact: true,
 	})
+	if (!(await privateCategory.isChecked())) await privateCategory.click()
 	await expect(privateCategory).toBeChecked()
+	await expect(governmentCategory).not.toBeChecked()
 	await governmentCategory.click()
 	await expect(governmentCategory).toBeChecked()
 	await expect(privateCategory).not.toBeChecked()
 
 	const treatyYes = dialog.getByRole("checkbox", { name: "Tax Treaty Payees - Yes" })
 	const treatyNo = dialog.getByRole("checkbox", { name: "Tax Treaty Payees - No" })
+	if (!(await treatyYes.isChecked())) await treatyYes.click()
 	await expect(treatyYes).toBeChecked()
+	await expect(treatyNo).not.toBeChecked()
 	await treatyNo.click()
 	await expect(treatyNo).toBeChecked()
 	await expect(treatyYes).not.toBeChecked()

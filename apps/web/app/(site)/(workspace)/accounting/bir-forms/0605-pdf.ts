@@ -1,8 +1,12 @@
 import type { Color, PDFFont, PDFPage } from "pdf-lib"
 
+import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
+import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
+
 import {
 	calculateTotalAmount,
 	calculateTotalPenalties,
+	formatLegacyTin,
 	formatMoney,
 	type Bir0605FormData,
 } from "./0605-model"
@@ -347,6 +351,8 @@ function drawMachineValidationDetails(page: PDFPage, font: PDFFont, value: strin
 }
 
 export async function buildFilledBir0605(data: Bir0605FormData, cachedTemplateBytes?: ArrayBuffer) {
+	assertValidBirAmounts(data, false)
+	const legacyTin = formatLegacyTin(data.tin)
 	const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib")
 	let templateBytes = cachedTemplateBytes
 	if (!templateBytes) {
@@ -369,7 +375,7 @@ export async function buildFilledBir0605(data: Bir0605FormData, cachedTemplateBy
 		bcsNo: data.bcsNo,
 		lineOfBusiness: data.lineOfBusiness,
 		taxpayerName: data.taxpayerName,
-		telephone: data.telephone,
+		telephone: normalizeBirContactNumber(data.telephone, 15),
 		registeredAddress: data.registeredAddress,
 		voluntaryOthersSpecify: data.voluntaryOthersSpecify,
 		installmentNo: data.installmentNo,
@@ -470,7 +476,7 @@ export async function buildFilledBir0605(data: Bir0605FormData, cachedTemplateBy
 		205.56,
 		"alphanumeric"
 	)
-	drawCharactersInCells(page, font, data.tin, SEGMENTED_CELLS.tin, 265.08)
+	drawCharactersInCells(page, font, legacyTin, SEGMENTED_CELLS.tin, 265.08)
 	drawCharactersInCells(page, font, data.rdoCode, SEGMENTED_CELLS.rdoCode, 265.08)
 	drawCharactersInCells(page, font, data.zipCode, SEGMENTED_CELLS.zipCode, 328.08)
 	drawCharactersInCells(page, font, dateDigits(data.checkDate), SEGMENTED_CELLS.checkDate, 746.28)

@@ -14,7 +14,7 @@ export function TodosList() {
 
 	if (isLoading) {
 		return (
-			<div className="mt-4 flex items-center gap-2 text-zinc-600">
+			<div className="mt-4 flex items-center gap-2 text-zinc-600 dark:text-slate-300">
 				<Spinner className="size-4 animate-spin" />
 				Loading todos...
 			</div>
@@ -24,7 +24,10 @@ export function TodosList() {
 	if (error) {
 		return (
 			<Alert variant="destructive" className="mt-4">
-				<HugeiconsIcon icon={AlertCircleIcon} className="size-5 shrink-0 text-red-600" />
+				<HugeiconsIcon
+					icon={AlertCircleIcon}
+					className="size-5 shrink-0 text-red-600 dark:text-red-400"
+				/>
 				<AlertDescription>Failed to load todos. Please try again.</AlertDescription>
 			</Alert>
 		)

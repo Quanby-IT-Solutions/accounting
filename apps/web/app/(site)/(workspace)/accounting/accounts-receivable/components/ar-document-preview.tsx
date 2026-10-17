@@ -80,7 +80,7 @@ export function ARInvoicePreview({
 	invoiceNo?: string
 }) {
 	return (
-		<div className="p-6 font-sans text-sm">
+		<div className="document-paper bg-white p-6 font-sans text-sm">
 			<Letterhead />
 			<DocDivider />
 
@@ -174,7 +174,7 @@ export function ARInvoicePreview({
 
 export function PaymentPreview({ draft, receiptNo }: { draft: PaymentDraft; receiptNo?: string }) {
 	return (
-		<div className="p-6 font-sans text-sm">
+		<div className="document-paper bg-white p-6 font-sans text-sm">
 			<Letterhead />
 			<DocDivider />
 
@@ -257,7 +257,7 @@ export function PaymentPreview({ draft, receiptNo }: { draft: PaymentDraft; rece
 
 export function CreditMemoPreview({ draft, memoNo }: { draft: CreditMemoDraft; memoNo?: string }) {
 	return (
-		<div className="p-6 font-sans text-sm">
+		<div className="document-paper bg-white p-6 font-sans text-sm">
 			<Letterhead />
 			<DocDivider />
 
@@ -338,7 +338,7 @@ export function CreditMemoPreview({ draft, memoNo }: { draft: CreditMemoDraft; m
 
 export function OverduePreview({ draft, refNo }: { draft: OverdueDraft; refNo?: string }) {
 	return (
-		<div className="p-6 font-sans text-sm">
+		<div className="document-paper bg-white p-6 font-sans text-sm">
 			<Letterhead />
 			<DocDivider />
 

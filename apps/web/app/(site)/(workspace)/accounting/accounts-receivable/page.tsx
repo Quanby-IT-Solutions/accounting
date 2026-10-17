@@ -6,6 +6,7 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { authClient } from "@/services/better-auth/auth-client"
 import {
 	useArAgingSummaryQuery,
@@ -306,12 +307,6 @@ export default function AccountsReceivablePage() {
 			title="Accounts Receivable"
 			description="Issue AR invoices, record full/partial collections, apply credit memos, and monitor aging buckets."
 			breadcrumbs={breadcrumbs}
-			headerChildren={
-				<div className="flex flex-wrap items-center gap-2">
-					<Badge variant="default">Live API</Badge>
-					<Badge variant="outline">Route: /accounting/accounts-receivable</Badge>
-				</div>
-			}
 		>
 			<div className="space-y-4">
 				<div className="grid gap-3 md:grid-cols-5">
@@ -425,7 +420,9 @@ export default function AccountsReceivablePage() {
 							value={invoiceForm.notes}
 							onChange={event => setInvoiceForm(prev => ({ ...prev, notes: event.target.value }))}
 						/>
-						{invoiceError ? <p className="text-sm text-rose-600">{invoiceError}</p> : null}
+						{invoiceError ? (
+							<p className="text-sm text-rose-600 dark:text-rose-400">{invoiceError}</p>
+						) : null}
 						<div className="flex gap-2">
 							<Button
 								type="button"
@@ -484,7 +481,9 @@ export default function AccountsReceivablePage() {
 								setPaymentForm(prev => ({ ...prev, receiptNo: event.target.value }))
 							}
 						/>
-						{paymentError ? <p className="text-sm text-rose-600">{paymentError}</p> : null}
+						{paymentError ? (
+							<p className="text-sm text-rose-600 dark:text-rose-400">{paymentError}</p>
+						) : null}
 						<Button type="button" onClick={submitPayment} disabled={recordPayment.isPending}>
 							Record Collection
 						</Button>
@@ -527,195 +526,205 @@ export default function AccountsReceivablePage() {
 								setCreditMemoForm(prev => ({ ...prev, notes: event.target.value }))
 							}
 						/>
-						{creditMemoError ? <p className="text-sm text-rose-600">{creditMemoError}</p> : null}
+						{creditMemoError ? (
+							<p className="text-sm text-rose-600 dark:text-rose-400">{creditMemoError}</p>
+						) : null}
 						<Button type="button" onClick={submitCreditMemo} disabled={createCreditMemo.isPending}>
 							Apply Credit Memo
 						</Button>
 					</div>
 				</div>
 
-				<div className="bg-background overflow-x-auto rounded-lg border p-4">
+				<div className="bg-background min-w-0 rounded-lg border p-4">
 					<div className="mb-2 font-semibold">AR Invoices</div>
-					<table className="w-full min-w-7xl text-sm">
-						<thead>
-							<tr className="bg-muted/60 border-b text-left">
-								<th className="px-3 py-2 font-semibold">Invoice</th>
-								<th className="px-3 py-2 font-semibold">Customer</th>
-								<th className="px-3 py-2 font-semibold">Invoice / Due</th>
-								<th className="px-3 py-2 font-semibold">Terms</th>
-								<th className="px-3 py-2 font-semibold">Amount Due</th>
-								<th className="px-3 py-2 font-semibold">Collected</th>
-								<th className="px-3 py-2 font-semibold">Credit Memo</th>
-								<th className="px-3 py-2 font-semibold">Balance</th>
-								<th className="px-3 py-2 font-semibold">Aging</th>
-								<th className="px-3 py-2 font-semibold">Status</th>
-								<th className="px-3 py-2 font-semibold">Actions</th>
-							</tr>
-						</thead>
-						<tbody>
-							{invoicePagination.pageItems.map(invoice => (
-								<tr key={invoice.id} className="border-b last:border-0">
-									<td className="px-3 py-3 align-top">
-										<div className="font-medium">{invoice.invoiceNo}</div>
-										<div className="text-muted-foreground text-xs">ID #{invoice.id}</div>
-									</td>
-									<td className="px-3 py-3 align-top">
-										<div>{invoice.memberCustomerName}</div>
-										<div className="text-muted-foreground text-xs">
-											Customer #{invoice.customerId ?? "-"}
-										</div>
-									</td>
-									<td className="px-3 py-3 align-top">
-										{toDateOnly(invoice.invoiceDate ?? "")} / {toDateOnly(invoice.dueDate ?? "")}
-									</td>
-									<td className="px-3 py-3 align-top">{invoice.paymentTerms ?? "-"}</td>
-									<td className="px-3 py-3 align-top">{formatPhp(invoice.totalAmount)}</td>
-									<td className="px-3 py-3 align-top">{formatPhp(invoice.amountPaid)}</td>
-									<td className="px-3 py-3 align-top">{formatPhp(invoice.creditMemoAmount)}</td>
-									<td className="px-3 py-3 align-top">{formatPhp(invoice.balance)}</td>
-									<td className="px-3 py-3 align-top">{invoice.agingBucket}</td>
-									<td className="px-3 py-3 align-top">
-										<Badge variant="outline">{invoice.status}</Badge>
-									</td>
-									<td className="px-3 py-3 align-top">
-										<div className="flex flex-wrap gap-1">
-											<Button
-												size="sm"
-												variant="outline"
-												onClick={() => prepareEditInvoice(invoice)}
-											>
-												Edit
-											</Button>
-											{invoice.status === "Draft" ? (
+					<RecordTableViewport>
+						<table className="w-full min-w-7xl text-sm">
+							<thead>
+								<tr className="bg-muted/60 border-b text-left">
+									<th className="px-3 py-2 font-semibold">Invoice</th>
+									<th className="px-3 py-2 font-semibold">Customer</th>
+									<th className="px-3 py-2 font-semibold">Invoice / Due</th>
+									<th className="px-3 py-2 font-semibold">Terms</th>
+									<th className="px-3 py-2 font-semibold">Amount Due</th>
+									<th className="px-3 py-2 font-semibold">Collected</th>
+									<th className="px-3 py-2 font-semibold">Credit Memo</th>
+									<th className="px-3 py-2 font-semibold">Balance</th>
+									<th className="px-3 py-2 font-semibold">Aging</th>
+									<th className="px-3 py-2 font-semibold">Status</th>
+									<th className="px-3 py-2 font-semibold">Actions</th>
+								</tr>
+							</thead>
+							<tbody>
+								{invoicePagination.pageItems.map(invoice => (
+									<tr key={invoice.id} className="border-b last:border-0">
+										<td className="px-3 py-3 align-top">
+											<div className="font-medium">{invoice.invoiceNo}</div>
+											<div className="text-muted-foreground text-xs">ID #{invoice.id}</div>
+										</td>
+										<td className="px-3 py-3 align-top">
+											<div>{invoice.memberCustomerName}</div>
+											<div className="text-muted-foreground text-xs">
+												Customer #{invoice.customerId ?? "-"}
+											</div>
+										</td>
+										<td className="px-3 py-3 align-top">
+											{toDateOnly(invoice.invoiceDate ?? "")} / {toDateOnly(invoice.dueDate ?? "")}
+										</td>
+										<td className="px-3 py-3 align-top">{invoice.paymentTerms ?? "-"}</td>
+										<td className="px-3 py-3 align-top">{formatPhp(invoice.totalAmount)}</td>
+										<td className="px-3 py-3 align-top">{formatPhp(invoice.amountPaid)}</td>
+										<td className="px-3 py-3 align-top">{formatPhp(invoice.creditMemoAmount)}</td>
+										<td className="px-3 py-3 align-top">{formatPhp(invoice.balance)}</td>
+										<td className="px-3 py-3 align-top">{invoice.agingBucket}</td>
+										<td className="px-3 py-3 align-top">
+											<Badge variant="outline">{invoice.status}</Badge>
+										</td>
+										<td className="px-3 py-3 align-top">
+											<div className="flex flex-wrap gap-1">
 												<Button
 													size="sm"
 													variant="outline"
-													onClick={() =>
-														setInvoiceStatus.mutate({ id: invoice.id, status: "Sent" })
-													}
+													onClick={() => prepareEditInvoice(invoice)}
 												>
-													Send
+													Edit
 												</Button>
-											) : null}
-										</div>
-									</td>
-								</tr>
-							))}
-							{invoices.length === 0 ? (
-								<tr>
-									<td className="text-muted-foreground px-3 py-8 text-center" colSpan={11}>
-										No AR invoices found.
-									</td>
-								</tr>
-							) : null}
-						</tbody>
-					</table>
+												{invoice.status === "Draft" ? (
+													<Button
+														size="sm"
+														variant="outline"
+														onClick={() =>
+															setInvoiceStatus.mutate({ id: invoice.id, status: "Sent" })
+														}
+													>
+														Send
+													</Button>
+												) : null}
+											</div>
+										</td>
+									</tr>
+								))}
+								{invoices.length === 0 ? (
+									<tr>
+										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={11}>
+											No AR invoices found.
+										</td>
+									</tr>
+								) : null}
+							</tbody>
+						</table>
+					</RecordTableViewport>
 					<RecordPagination {...invoicePagination} itemLabel="invoices" />
 				</div>
 
 				<div className="grid gap-4 lg:grid-cols-2">
-					<div className="bg-background overflow-x-auto rounded-lg border p-4">
+					<div className="bg-background min-w-0 rounded-lg border p-4">
 						<div className="mb-2 font-semibold">Collections</div>
-						<table className="w-full min-w-3xl text-sm">
-							<thead>
-								<tr className="bg-muted/60 border-b text-left">
-									<th className="px-3 py-2 font-semibold">Receipt</th>
-									<th className="px-3 py-2 font-semibold">Invoice</th>
-									<th className="px-3 py-2 font-semibold">Customer</th>
-									<th className="px-3 py-2 font-semibold">Date</th>
-									<th className="px-3 py-2 font-semibold">Method</th>
-									<th className="px-3 py-2 font-semibold">Amount</th>
-								</tr>
-							</thead>
-							<tbody>
-								{paymentPagination.pageItems.map(row => (
-									<tr key={row.payment.id} className="border-b last:border-0">
-										<td className="px-3 py-3">{row.payment.receiptNo ?? "-"}</td>
-										<td className="px-3 py-3">{row.invoiceNo}</td>
-										<td className="px-3 py-3">{row.customer}</td>
-										<td className="px-3 py-3">{toDateOnly(row.payment.paymentDate ?? "")}</td>
-										<td className="px-3 py-3">{row.payment.paymentMethod ?? "-"}</td>
-										<td className="px-3 py-3">{formatPhp(row.payment.amountPaid)}</td>
+						<RecordTableViewport>
+							<table className="w-full min-w-3xl text-sm">
+								<thead>
+									<tr className="bg-muted/60 border-b text-left">
+										<th className="px-3 py-2 font-semibold">Receipt</th>
+										<th className="px-3 py-2 font-semibold">Invoice</th>
+										<th className="px-3 py-2 font-semibold">Customer</th>
+										<th className="px-3 py-2 font-semibold">Date</th>
+										<th className="px-3 py-2 font-semibold">Method</th>
+										<th className="px-3 py-2 font-semibold">Amount</th>
 									</tr>
-								))}
-								{paymentRows.length === 0 ? (
-									<tr>
-										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={6}>
-											No collections recorded yet.
-										</td>
-									</tr>
-								) : null}
-							</tbody>
-						</table>
+								</thead>
+								<tbody>
+									{paymentPagination.pageItems.map(row => (
+										<tr key={row.payment.id} className="border-b last:border-0">
+											<td className="px-3 py-3">{row.payment.receiptNo ?? "-"}</td>
+											<td className="px-3 py-3">{row.invoiceNo}</td>
+											<td className="px-3 py-3">{row.customer}</td>
+											<td className="px-3 py-3">{toDateOnly(row.payment.paymentDate ?? "")}</td>
+											<td className="px-3 py-3">{row.payment.paymentMethod ?? "-"}</td>
+											<td className="px-3 py-3">{formatPhp(row.payment.amountPaid)}</td>
+										</tr>
+									))}
+									{paymentRows.length === 0 ? (
+										<tr>
+											<td className="text-muted-foreground px-3 py-8 text-center" colSpan={6}>
+												No collections recorded yet.
+											</td>
+										</tr>
+									) : null}
+								</tbody>
+							</table>
+						</RecordTableViewport>
 						<RecordPagination {...paymentPagination} itemLabel="collections" />
 					</div>
 
-					<div className="bg-background overflow-x-auto rounded-lg border p-4">
+					<div className="bg-background min-w-0 rounded-lg border p-4">
 						<div className="mb-2 font-semibold">Credit Memos</div>
-						<table className="w-full min-w-3xl text-sm">
-							<thead>
-								<tr className="bg-muted/60 border-b text-left">
-									<th className="px-3 py-2 font-semibold">Memo No.</th>
-									<th className="px-3 py-2 font-semibold">Invoice ID</th>
-									<th className="px-3 py-2 font-semibold">Date</th>
-									<th className="px-3 py-2 font-semibold">Amount</th>
-									<th className="px-3 py-2 font-semibold">Status</th>
-									<th className="px-3 py-2 font-semibold">Reason</th>
-								</tr>
-							</thead>
-							<tbody>
-								{creditMemoPagination.pageItems.map(memo => (
-									<tr key={memo.id} className="border-b last:border-0">
-										<td className="px-3 py-3">{memo.memoNo}</td>
-										<td className="px-3 py-3">{memo.invoiceId}</td>
-										<td className="px-3 py-3">{toDateOnly(memo.memoDate ?? "")}</td>
-										<td className="px-3 py-3">{formatPhp(memo.amount)}</td>
-										<td className="px-3 py-3">
-											<Badge variant="outline">{memo.status}</Badge>
-										</td>
-										<td className="px-3 py-3">{memo.reason}</td>
+						<RecordTableViewport>
+							<table className="w-full min-w-3xl text-sm">
+								<thead>
+									<tr className="bg-muted/60 border-b text-left">
+										<th className="px-3 py-2 font-semibold">Memo No.</th>
+										<th className="px-3 py-2 font-semibold">Invoice ID</th>
+										<th className="px-3 py-2 font-semibold">Date</th>
+										<th className="px-3 py-2 font-semibold">Amount</th>
+										<th className="px-3 py-2 font-semibold">Status</th>
+										<th className="px-3 py-2 font-semibold">Reason</th>
 									</tr>
-								))}
-								{creditMemos.length === 0 ? (
-									<tr>
-										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={6}>
-											No credit memos yet.
-										</td>
-									</tr>
-								) : null}
-							</tbody>
-						</table>
+								</thead>
+								<tbody>
+									{creditMemoPagination.pageItems.map(memo => (
+										<tr key={memo.id} className="border-b last:border-0">
+											<td className="px-3 py-3">{memo.memoNo}</td>
+											<td className="px-3 py-3">{memo.invoiceId}</td>
+											<td className="px-3 py-3">{toDateOnly(memo.memoDate ?? "")}</td>
+											<td className="px-3 py-3">{formatPhp(memo.amount)}</td>
+											<td className="px-3 py-3">
+												<Badge variant="outline">{memo.status}</Badge>
+											</td>
+											<td className="px-3 py-3">{memo.reason}</td>
+										</tr>
+									))}
+									{creditMemos.length === 0 ? (
+										<tr>
+											<td className="text-muted-foreground px-3 py-8 text-center" colSpan={6}>
+												No credit memos yet.
+											</td>
+										</tr>
+									) : null}
+								</tbody>
+							</table>
+						</RecordTableViewport>
 						<RecordPagination {...creditMemoPagination} itemLabel="credit memos" />
 					</div>
 				</div>
 
-				<div className="bg-background overflow-x-auto rounded-lg border p-4">
+				<div className="bg-background min-w-0 rounded-lg border p-4">
 					<div className="mb-2 font-semibold">Aging Summary</div>
-					<table className="w-full min-w-2xl text-sm">
-						<thead>
-							<tr className="bg-muted/60 border-b text-left">
-								<th className="px-3 py-2 font-semibold">Bucket</th>
-								<th className="px-3 py-2 font-semibold">Invoices</th>
-								<th className="px-3 py-2 font-semibold">Outstanding</th>
-							</tr>
-						</thead>
-						<tbody>
-							{agingSummary.map(row => (
-								<tr key={row.bucket} className="border-b last:border-0">
-									<td className="px-3 py-3">{row.bucket}</td>
-									<td className="px-3 py-3">{row.count}</td>
-									<td className="px-3 py-3">{formatPhp(row.totalOutstanding)}</td>
+					<RecordTableViewport>
+						<table className="w-full min-w-2xl text-sm">
+							<thead>
+								<tr className="bg-muted/60 border-b text-left">
+									<th className="px-3 py-2 font-semibold">Bucket</th>
+									<th className="px-3 py-2 font-semibold">Invoices</th>
+									<th className="px-3 py-2 font-semibold">Outstanding</th>
 								</tr>
-							))}
-							{agingSummary.length === 0 ? (
-								<tr>
-									<td className="text-muted-foreground px-3 py-8 text-center" colSpan={3}>
-										No aging data available.
-									</td>
-								</tr>
-							) : null}
-						</tbody>
-					</table>
+							</thead>
+							<tbody>
+								{agingSummary.map(row => (
+									<tr key={row.bucket} className="border-b last:border-0">
+										<td className="px-3 py-3">{row.bucket}</td>
+										<td className="px-3 py-3">{row.count}</td>
+										<td className="px-3 py-3">{formatPhp(row.totalOutstanding)}</td>
+									</tr>
+								))}
+								{agingSummary.length === 0 ? (
+									<tr>
+										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={3}>
+											No aging data available.
+										</td>
+									</tr>
+								) : null}
+							</tbody>
+						</table>
+					</RecordTableViewport>
 				</div>
 			</div>
 		</PsmsModulePage>

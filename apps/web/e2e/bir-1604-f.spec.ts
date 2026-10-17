@@ -4,20 +4,16 @@ import { promisify } from "node:util"
 import { expect, test, type Page } from "@playwright/test"
 import { PDFDocument } from "pdf-lib"
 
+import { loginToBirWorkspace, openSampleBirForm } from "./fixtures/bir-form-editor"
+
 const execFileAsync = promisify(execFile)
 
 async function loginAsSuperAdministrator(page: Page) {
-	await page.goto("/login")
-	await page.getByRole("button", { name: /complete demo|Super Administrator/i }).click()
-	await page.waitForURL(url => !url.pathname.endsWith("/login"), { timeout: 15_000 })
+	await loginToBirWorkspace(page)
 }
 
 async function openCreateModal(page: Page) {
-	await page.goto("/accounting/bir-forms/1604-f")
-	await page.getByRole("button", { name: "Create BIR Form 1604-F", exact: true }).click()
-	return page.getByRole("dialog", {
-		name: "Create BIR Form No. 1604-F - Annual Information Return",
-	})
+	return openSampleBirForm(page, "1604-f")
 }
 
 test.beforeEach(async ({ page }) => {
@@ -87,7 +83,7 @@ test("opens a dedicated 1604-F editor with every printable section in PDF order"
 	}
 })
 
-test("opens with data in every printable editable control", async ({ page }) => {
+test("restores saved data in every printable editable control", async ({ page }) => {
 	const dialog = await openCreateModal(page)
 	const controls = dialog
 		.getByTestId("bir-1604-f-form-panel")
@@ -140,7 +136,9 @@ test("keeps all printed yes/no and category choices mutually exclusive", async (
 			name: alternative,
 			exact: true,
 		})
+		if (!(await selectedControl.isChecked())) await selectedControl.click()
 		await expect(selectedControl).toBeChecked()
+		await expect(alternativeControl).not.toBeChecked()
 		await alternativeControl.click()
 		await expect(alternativeControl).toBeChecked()
 		await expect(selectedControl).not.toBeChecked()
@@ -170,9 +168,10 @@ test("calculates the three remittance schedules and Part III totals", async ({ p
 		"1,000.00"
 	)
 	await dialog.getByLabel("Schedule 5 - Row 1 - Amount of Fringe Benefit").fill("5000")
+	await dialog.getByLabel("Schedule 5 - Row 1 - Grossed-Up Monetary Value").fill("7692.31")
 	await dialog.getByLabel("Schedule 5 - Row 1 - Tax Rate").fill("35")
 	await expect(dialog.getByLabel("Schedule 5 - Row 1 - Amount of Tax Withheld")).toHaveValue(
-		"1,750.00"
+		"2,692.31"
 	)
 })
 

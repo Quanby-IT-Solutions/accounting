@@ -22,6 +22,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/core/components/ui/dialog"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import {
 	extractAppRoleOrDefault,
@@ -41,7 +42,6 @@ import { ModuleHeaderActions } from "@/features/gam/components/module-header-act
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
-import { UserStoryModal } from "@/features/gam/components/user-story-modal"
 import { usePpelcReportsQuery } from "@/features/gam/ppelc-reports/api/use-ppelc-reports"
 import { usePropertyCardsQuery } from "@/features/gam/property-card/api/use-property-card"
 import { useSplcReportsQuery } from "@/features/gam/splc-reports/use-splc-reports"
@@ -300,57 +300,68 @@ function PickingPlanPanel({
 	if (plans.length === 0) return null
 
 	return (
-		<div className="mt-4 rounded-lg border border-violet-200 bg-violet-50 p-4 text-sm">
+		<div className="mt-4 rounded-lg border border-violet-200 bg-violet-50 p-4 text-sm dark:border-violet-800 dark:bg-violet-950/40">
 			<div className="mb-3 flex items-start justify-between gap-3">
 				<div>
-					<p className="mb-1 font-semibold text-violet-900">📦 Automated Picking Plan</p>
-					<p className="text-xs text-violet-700">
+					<p className="mb-1 font-semibold text-violet-900 dark:text-violet-300">
+						📦 Automated Picking Plan
+					</p>
+					<p className="text-xs text-violet-700 dark:text-violet-300">
 						Batches are automatically allocated based on picking criteria (FIFO/LIFO/FEFO). This
 						plan will be applied when RIS is approved.
 					</p>
 				</div>
-				<span className="rounded-lg bg-violet-100 px-2.5 py-1 text-[10px] font-bold text-violet-700">
+				<span className="rounded-lg bg-violet-100 px-2.5 py-1 text-[10px] font-bold text-violet-700 dark:bg-violet-950/40 dark:text-violet-300">
 					{plans.length} item{plans.length !== 1 ? "s" : ""}
 				</span>
 			</div>
-			<div className="bg-background mb-3 grid gap-2 rounded-md border border-violet-300 p-2.5 text-[10px] sm:grid-cols-3">
+			<div className="bg-background mb-3 grid gap-2 rounded-md border border-violet-300 p-2.5 text-[10px] sm:grid-cols-3 dark:border-violet-800">
 				<div>
-					<span className="font-semibold text-violet-800">FIFO:</span>
-					<span className="ml-1 text-slate-600">Oldest batch first</span>
+					<span className="font-semibold text-violet-800 dark:text-violet-300">FIFO:</span>
+					<span className="ml-1 text-slate-600 dark:text-slate-300">Oldest batch first</span>
 				</div>
 				<div>
-					<span className="font-semibold text-violet-800">LIFO:</span>
-					<span className="ml-1 text-slate-600">Newest batch first</span>
+					<span className="font-semibold text-violet-800 dark:text-violet-300">LIFO:</span>
+					<span className="ml-1 text-slate-600 dark:text-slate-300">Newest batch first</span>
 				</div>
 				<div>
-					<span className="font-semibold text-violet-800">FEFO:</span>
-					<span className="ml-1 text-slate-600">Expires soonest first</span>
+					<span className="font-semibold text-violet-800 dark:text-violet-300">FEFO:</span>
+					<span className="ml-1 text-slate-600 dark:text-slate-300">Expires soonest first</span>
 				</div>
 			</div>
 			<div className="space-y-3">
 				{plans.map(({ item, allocations, policy, available }) => (
-					<div key={item.id} className="bg-background rounded-md border border-violet-200 p-3">
+					<div
+						key={item.id}
+						className="bg-background rounded-md border border-violet-200 p-3 dark:border-violet-800"
+					>
 						<div className="flex items-start justify-between gap-2">
 							<div className="flex-1">
-								<p className="font-medium text-slate-800">{item.description || item.stockNo}</p>
-								<p className="text-xs text-slate-500">
+								<p className="dark:text-foreground font-medium text-slate-800">
+									{item.description || item.stockNo}
+								</p>
+								<p className="text-xs text-slate-500 dark:text-slate-400">
 									Stock No: <span className="font-mono">{item.stockNo}</span>
 									{" · "}Issued: <strong>{item.issuedQty}</strong>
 									{" · "}In stock:{" "}
 									<strong
-										className={available < item.issuedQty ? "text-rose-600" : "text-green-700"}
+										className={
+											available < item.issuedQty
+												? "text-rose-600 dark:text-rose-400"
+												: "text-green-700 dark:text-green-300"
+										}
 									>
 										{available}
 									</strong>
 								</p>
 								{item.pickingCriteria && (
-									<p className="mt-0.5 text-[10px] text-blue-600">
+									<p className="mt-0.5 text-[10px] text-blue-600 dark:text-blue-400">
 										🎯 Item override: {item.pickingCriteria}
 									</p>
 								)}
 							</div>
 							<span
-								className={`flex-shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${policy ? "bg-violet-100 text-violet-800" : "bg-slate-100 text-slate-600"}`}
+								className={`flex-shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${policy ? "bg-violet-100 text-violet-800 dark:bg-violet-950/40 dark:text-violet-300" : "dark:bg-muted/65 bg-slate-100 text-slate-600 dark:text-slate-300"}`}
 							>
 								{policy ?? "No rule"}
 							</span>
@@ -360,10 +371,10 @@ function PickingPlanPanel({
 							<div className="mt-2 space-y-1">
 								{allocations.map((alloc, idx) => (
 									<div key={idx} className="flex items-center gap-2 text-xs">
-										<span className="rounded bg-violet-100 px-1.5 py-0.5 font-mono text-violet-800">
+										<span className="rounded bg-violet-100 px-1.5 py-0.5 font-mono text-violet-800 dark:bg-violet-950/40 dark:text-violet-300">
 											{alloc.batchNo}
 										</span>
-										<span className="text-slate-600">× {alloc.qty}</span>
+										<span className="text-slate-600 dark:text-slate-300">× {alloc.qty}</span>
 										{alloc.expiryDate && (
 											<span className="text-slate-400">exp {alloc.expiryDate}</span>
 										)}
@@ -371,7 +382,7 @@ function PickingPlanPanel({
 								))}
 							</div>
 						) : (
-							<p className="mt-2 text-xs text-rose-500">
+							<p className="mt-2 text-xs text-rose-500 dark:text-rose-400">
 								No batches available — stock insufficient or no lots found.
 							</p>
 						)}
@@ -1226,24 +1237,7 @@ export default function Page() {
 			]}
 		/>
 	) : (
-		<div className="flex flex-wrap items-center justify-end gap-2 md:gap-2.5">
-			<UserStoryModal
-				title="Requisition and Issue Slip User Stories"
-				story="As a Supply Officer, I want to review submitted requisitions, set issued quantities, approve, or return requests with a full document trail."
-				regulatoryBasis="GAM Volume II prescribed Requisition and Issue Slip (RIS) form — Appendix 63."
-				acceptanceChecks={[
-					"Supply cannot create RIS records.",
-					"Supply approves from a modal where issued quantity is editable.",
-					"Supply can return requests and both roles receive notifications.",
-				]}
-				schemaTables={[
-					{
-						name: "requisition_and_issue_slips",
-						columns: ["id", "risNo", "status", "items", "createdAt"],
-					},
-				]}
-			/>
-		</div>
+		<div className="flex flex-wrap items-center justify-end gap-2 md:gap-2.5"></div>
 	)
 
 	if (isHydrating) {
@@ -1316,9 +1310,9 @@ export default function Page() {
 						/>
 					</div>
 
-					<div className="mt-4 overflow-x-auto">
-						<table className="min-w-full divide-y divide-gray-200 text-sm">
-							<thead className="bg-gray-50">
+					<RecordTableViewport className="mt-4">
+						<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+							<thead className="dark:bg-muted/35 bg-gray-50">
 								<tr>
 									<th className="px-3 py-2 text-left">RIS No.</th>
 									<th className="px-3 py-2 text-left">Division / Office</th>
@@ -1349,12 +1343,12 @@ export default function Page() {
 											<span
 												className={`inline-flex rounded-full px-2 py-0.5 text-xs ${
 													record.status === "Approved"
-														? "bg-emerald-100 text-emerald-700"
+														? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
 														: record.status === "Submitted"
-															? "bg-blue-100 text-blue-700"
+															? "bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300"
 															: record.status === "Returned"
-																? "bg-amber-100 text-amber-700"
-																: "bg-slate-100 text-slate-700"
+																? "bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
+																: "dark:bg-muted/65 bg-slate-100 text-slate-700 dark:text-slate-300"
 												}`}
 											>
 												{record.status}
@@ -1390,7 +1384,7 @@ export default function Page() {
 								))}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 					<ModulePagination
 						page={page}
 						totalPages={totalPages}
@@ -1490,11 +1484,13 @@ export default function Page() {
 					{approveRecord ? (
 						<div className="grid max-h-[75vh] min-h-0 gap-0 lg:grid-cols-2">
 							<div className="min-h-0 overflow-y-auto border-r p-6">
-								<p className="mb-3 text-sm font-semibold text-slate-800">{approveRecord.risNo}</p>
+								<p className="dark:text-foreground mb-3 text-sm font-semibold text-slate-800">
+									{approveRecord.risNo}
+								</p>
 								<div className="space-y-3">
 									{approveItems.map(item => (
 										<div key={item.id} className="rounded-md border p-3">
-											<p className="text-sm font-medium text-slate-800">
+											<p className="dark:text-foreground text-sm font-medium text-slate-800">
 												{item.description || item.stockNo}
 											</p>
 											<p className="text-muted-foreground text-xs">
@@ -1545,7 +1541,9 @@ export default function Page() {
 										</div>
 									))}
 								</div>
-								{approveError && <p className="mt-3 text-sm text-rose-600">{approveError}</p>}
+								{approveError && (
+									<p className="mt-3 text-sm text-rose-600 dark:text-rose-400">{approveError}</p>
+								)}
 							</div>
 							<div className="bg-muted min-h-0 overflow-y-auto p-6">
 								<RisDocumentPreview

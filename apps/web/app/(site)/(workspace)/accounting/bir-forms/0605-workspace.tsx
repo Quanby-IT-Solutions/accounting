@@ -7,17 +7,21 @@ import { toast } from "sonner"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/core/components/ui/card"
+import { Card, CardContent } from "@/core/components/ui/card"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/core/components/ui/select"
 import { getBirFormCatalogEntry } from "@/features/accounting-fmis/bir-form-catalog"
+import { useBirReportQuery } from "@/features/bir-compliance/api/use-bir-compliance"
 import { useBirFormWorkspace } from "@/features/bir-compliance/api/use-bir-form-workspace"
+import { useValidatedBirSource } from "@/features/bir-compliance/api/use-validated-bir-source"
 
 import { Bir0605FormModal } from "./0605-form-modal"
 import {
@@ -41,6 +45,9 @@ type PaymentRecord = {
 	data: Bir0605FormData
 	status: string
 	reportRunId: number | null
+	branchId: number | null
+	periodStart: string | null
+	periodEnd: string | null
 }
 
 function asBir0605FormData(value: Record<string, unknown>): Bir0605FormData {
@@ -62,13 +69,21 @@ function asBir0605FormData(value: Record<string, unknown>): Bir0605FormData {
 }
 
 function currentYear(form: Bir0605FormData) {
-	return Number(form.yearEndedYear) || new Date().getFullYear()
+	return (
+		Number(form.yearEndedYear) ||
+		Number(
+			new Intl.DateTimeFormat("en", { timeZone: "Asia/Manila", year: "numeric" }).format(new Date())
+		)
+	)
 }
 
 export function Bir0605Workspace() {
+	const [search, setSearch] = useState("")
+	const [status, setStatus] = useState("all")
 	const meta = getBirFormCatalogEntry("0605")
 	const searchParams = useSearchParams()
 	const linkedReportParam = Number(searchParams.get("reportRunId")) || null
+	const linkedReportQuery = useBirReportQuery(linkedReportParam)
 	const { persistDraft, prefillMutation, persistedRecords, recordsQuery, isSaving } =
 		useBirFormWorkspace("0605")
 	const [form, setForm] = useState<Bir0605FormData>(() => createBlankBir0605Form())
@@ -80,6 +95,7 @@ export function Bir0605Workspace() {
 	const [preview, setPreview] = useState(BIR_0605_TEMPLATE_URL)
 	const [previewError, setPreviewError] = useState<string | null>(null)
 	const attemptedLinkedReport = useRef<number | null>(null)
+	const preparationRequest = useRef(0)
 
 	const records: PaymentRecord[] = persistedRecords.map(record => ({
 		id: record.id,
@@ -87,8 +103,12 @@ export function Bir0605Workspace() {
 		data: asBir0605FormData(record.formData),
 		status: record.status,
 		reportRunId: record.reportRunId,
+		branchId: record.branchId,
+		periodStart: record.periodStart,
+		periodEnd: record.periodEnd,
 	}))
 	const editingRecord = editingId ? records.find(record => record.id === editingId) : undefined
+	const sourceGuard = useValidatedBirSource(open ? linkedReportId : null, "0605")
 
 	useEffect(() => {
 		let active = true
@@ -111,6 +131,10 @@ export function Bir0605Workspace() {
 
 	useEffect(() => {
 		if (!open || !template) return
+		if (!sourceGuard.ready) {
+			setPreview(BIR_0605_TEMPLATE_URL)
+			return
+		}
 		let active = true
 		const timer = window.setTimeout(() => {
 			void buildFilledBir0605(form, template)
@@ -128,36 +152,47 @@ export function Bir0605Workspace() {
 			active = false
 			window.clearTimeout(timer)
 		}
-	}, [form, open, template])
+	}, [form, open, template, sourceGuard.ready])
 
 	useEffect(() => {
-		if (!linkedReportParam || attemptedLinkedReport.current === linkedReportParam) return
+		if (
+			!linkedReportParam ||
+			!linkedReportQuery.data ||
+			attemptedLinkedReport.current === linkedReportParam
+		)
+			return
 		attemptedLinkedReport.current = linkedReportParam
+		const request = ++preparationRequest.current
 		setEditingId(null)
-		setLinkedReportId(linkedReportParam)
-		setOpen(true)
 		void prefillMutation
 			.mutateAsync({
 				formType: "0605",
 				reportRunId: linkedReportParam,
-				periodStart: new Date().toISOString().slice(0, 10),
-				periodEnd: new Date().toISOString().slice(0, 10),
+				periodStart: linkedReportQuery.data.periodStart,
+				periodEnd: linkedReportQuery.data.periodEnd,
+				branchId: linkedReportQuery.data.branchId ?? undefined,
 			})
 			.then(result => {
+				if (request !== preparationRequest.current) return
 				if (!result.supported)
 					throw new Error(result.reason ?? "Unable to prepare the linked payment form.")
 				setForm(asBir0605FormData(result.formData))
+				setLinkedReportId(linkedReportParam)
+				setOpen(true)
 			})
 			.catch(error => {
+				if (request !== preparationRequest.current) return
 				setOpen(false)
 				setLinkedReportId(null)
 				toast.error(
 					error instanceof Error ? error.message : "Unable to prepare the linked payment form."
 				)
 			})
-	}, [linkedReportParam, prefillMutation])
+	}, [linkedReportParam, linkedReportQuery.data, prefillMutation])
 
 	function createManualForm() {
+		preparationRequest.current += 1
+		attemptedLinkedReport.current = linkedReportParam
 		setForm(createBlankBir0605Form())
 		setEditingId(null)
 		setLinkedReportId(null)
@@ -167,6 +202,8 @@ export function Bir0605Workspace() {
 	}
 
 	function editForm(record: PaymentRecord) {
+		preparationRequest.current += 1
+		attemptedLinkedReport.current = linkedReportParam
 		setForm(structuredClone(record.data))
 		setEditingId(record.id)
 		setLinkedReportId(record.reportRunId)
@@ -176,11 +213,26 @@ export function Bir0605Workspace() {
 	}
 
 	async function save() {
+		if (isSaving) return
+		if (editingId && (!editingRecord || !["draft", "generated"].includes(editingRecord.status))) {
+			toast.error("This saved payment form is read-only or unavailable.")
+			return
+		}
 		if (Object.keys(validateBir0605Form(form)).length) {
-			toast.error("Correct the highlighted Form 0605 fields before saving.")
+			toast.error("Correct the highlighted Form 0605 fields before saving.", {
+				position: "top-center",
+			})
 			return
 		}
 		const data = structuredClone(form)
+		const source = linkedReportId
+			? (editingRecord ??
+				(linkedReportQuery.data?.id === linkedReportId ? linkedReportQuery.data : null))
+			: null
+		if (linkedReportId && (!source?.periodStart || !source.periodEnd)) {
+			toast.error("Reload the linked return before saving this payment form.")
+			return
+		}
 		const formNo =
 			editingRecord?.formNo ??
 			(linkedReportId
@@ -191,8 +243,9 @@ export function Bir0605Workspace() {
 			reportRunId: linkedReportId ?? undefined,
 			formNumber: formNo,
 			filingYear: currentYear(form),
-			periodStart: form.returnPeriod || undefined,
-			periodEnd: form.returnPeriod || undefined,
+			periodStart: source?.periodStart ?? (form.returnPeriod || undefined),
+			periodEnd: source?.periodEnd ?? (form.returnPeriod || undefined),
+			branchId: source?.branchId ?? undefined,
 			formData: data as unknown as Record<string, unknown>,
 			templatePath: BIR_0605_TEMPLATE_URL,
 		})
@@ -209,11 +262,14 @@ export function Bir0605Workspace() {
 
 	async function download() {
 		if (Object.keys(validateBir0605Form(form)).length) {
-			toast.error("Correct the highlighted Form 0605 fields before downloading.")
+			toast.error("Correct the highlighted Form 0605 fields before downloading.", {
+				position: "top-center",
+			})
 			return
 		}
 		setGenerating(true)
 		try {
+			if (!(await sourceGuard.verify())) return
 			const bytes = await buildFilledBir0605(form, template ?? undefined)
 			const url = URL.createObjectURL(pdfBlobFromBytes(bytes))
 			const link = document.createElement("a")
@@ -231,10 +287,18 @@ export function Bir0605Workspace() {
 		}
 	}
 
+	const filtered = records.filter(record => {
+		if (status !== "all" && record.status !== status) return false
+		const needle = search.trim().toLowerCase()
+		return (
+			!needle || `${record.formNo} ${JSON.stringify(record.data)}`.toLowerCase().includes(needle)
+		)
+	})
+
 	return (
 		<PsmsModulePage
 			title={meta.title}
-			description="Create an automatic payment form from a finalized 2550Q/2551Q return, or a separate manual payment for another valid purpose."
+			description=""
 			breadcrumbs={[
 				{ label: "Dashboard", href: "/dashboard" },
 				{ label: "Quanby POS + Accounting", href: "/accounting" },
@@ -243,7 +307,6 @@ export function Bir0605Workspace() {
 			]}
 			headerChildren={
 				<div className="flex flex-wrap gap-2">
-					<Badge>Report-linked when applicable</Badge>
 					<Button type="button" variant="outline" onClick={createManualForm}>
 						Manual 0605 payment
 					</Button>
@@ -251,37 +314,53 @@ export function Bir0605Workspace() {
 			}
 		>
 			<div className="space-y-4">
-				<div className="grid gap-3 sm:grid-cols-3">
-					<Card>
-						<CardHeader className="pb-2">
-							<CardDescription>Payment forms</CardDescription>
-							<CardTitle>{records.length}</CardTitle>
-						</CardHeader>
-					</Card>
-					<Card>
-						<CardHeader className="pb-2">
-							<CardDescription>Report-linked</CardDescription>
-							<CardTitle>{records.filter(record => record.reportRunId).length}</CardTitle>
-						</CardHeader>
-					</Card>
-					<Card>
-						<CardHeader className="pb-2">
-							<CardDescription>Manual payments</CardDescription>
-							<CardTitle>{records.filter(record => !record.reportRunId).length}</CardTitle>
-						</CardHeader>
-					</Card>
+				{linkedReportParam && linkedReportQuery.isError && (
+					<div role="alert" className="text-destructive rounded-lg border p-4 text-sm">
+						Unable to load the linked return.{" "}
+						<Button variant="outline" onClick={() => void linkedReportQuery.refetch()}>
+							Retry
+						</Button>
+					</div>
+				)}
+
+				<div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px]">
+					<div className="space-y-1.5">
+						<Label htmlFor="payment-form-search">Search</Label>
+						<Input
+							id="payment-form-search"
+							value={search}
+							onChange={event => setSearch(event.target.value)}
+							placeholder="Search 0605 records"
+						/>
+					</div>
+					<div className="space-y-1.5">
+						<Label>Status</Label>
+						<Select value={status} onValueChange={value => setStatus(value ?? "all")}>
+							<SelectTrigger className="w-full" aria-label="Filter by status">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="all">All statuses</SelectItem>
+								{["draft", "generated", "reviewed", "finalized", "submitted", "voided"].map(
+									value => (
+										<SelectItem key={value} value={value}>
+											{value === "submitted"
+												? "Filed"
+												: value.charAt(0).toUpperCase() + value.slice(1)}
+										</SelectItem>
+									)
+								)}
+							</SelectContent>
+						</Select>
+					</div>
 				</div>
-				<Card className="overflow-hidden">
-					<CardHeader className="border-b">
-						<CardTitle>Form 0605 payment records</CardTitle>
-						<CardDescription>
-							Return-linked values are protected. Payment evidence, penalties, and filing
-							confirmation remain editable.
-						</CardDescription>
-					</CardHeader>
+				<Card className="gap-0 overflow-hidden rounded-lg py-0 shadow-none">
 					<CardContent className="p-0">
-						<div className="overflow-x-auto">
-							<table className="w-full min-w-[940px] text-sm">
+						<RecordTableViewport className="overflow-x-auto">
+							<table
+								className="w-full min-w-[840px] text-sm"
+								aria-label="Form 0605 payment records"
+							>
 								<thead>
 									<tr className="bg-muted/60 border-b text-left">
 										<th className="px-4 py-3 font-semibold">Form no.</th>
@@ -294,7 +373,7 @@ export function Bir0605Workspace() {
 									</tr>
 								</thead>
 								<tbody>
-									{records.map(record => (
+									{filtered.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 font-medium">{record.formNo}</td>
 											<td className="px-4 py-4">
@@ -336,17 +415,18 @@ export function Bir0605Workspace() {
 											</td>
 										</tr>
 									))}
-									{records.length === 0 ? (
+									{filtered.length === 0 ? (
 										<tr>
 											<td colSpan={7} className="text-muted-foreground h-32 text-center">
-												No Form 0605 records yet. Finalize a VAT or percentage-tax return to create
-												its linked payment form.
+												{records.length
+													? "No payment forms match these filters."
+													: "No Form 0605 records yet."}
 											</td>
 										</tr>
 									) : null}
 								</tbody>
 							</table>
-						</div>
+						</RecordTableViewport>
 					</CardContent>
 				</Card>
 			</div>
@@ -355,12 +435,18 @@ export function Bir0605Workspace() {
 				editing={Boolean(editingId)}
 				form={form}
 				onFormChange={setForm}
-				onOpenChange={setOpen}
+				onOpenChange={value => {
+					if (!value) preparationRequest.current += 1
+					setOpen(value)
+				}}
 				onSave={() => void save()}
 				onDownload={() => void download()}
-				isGenerating={generating || isSaving}
+				isGenerating={generating}
+				isSaving={isSaving}
+				readOnly={Boolean(editingRecord && !["draft", "generated"].includes(editingRecord.status))}
 				previewSource={preview}
-				previewError={previewError}
+				downloadDisabled={!sourceGuard.ready}
+				previewError={sourceGuard.reason ?? previewError}
 				isReportLinked={Boolean(linkedReportId)}
 			/>
 		</PsmsModulePage>

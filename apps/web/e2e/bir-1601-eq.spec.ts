@@ -4,20 +4,16 @@ import { promisify } from "node:util"
 import { expect, test, type Page } from "@playwright/test"
 import { PDFDocument } from "pdf-lib"
 
+import { loginToBirWorkspace, openSampleBirForm } from "./fixtures/bir-form-editor"
+
 const execFileAsync = promisify(execFile)
 
 async function loginAsSuperAdministrator(page: Page) {
-	await page.goto("/login")
-	await page.getByRole("button", { name: /complete demo|Super Administrator/i }).click()
-	await page.waitForURL(url => !url.pathname.endsWith("/login"), { timeout: 15_000 })
+	await loginToBirWorkspace(page)
 }
 
 async function openCreateModal(page: Page) {
-	await page.goto("/accounting/bir-forms/1601-eq")
-	await page.getByRole("button", { name: "Create BIR Form 1601-EQ", exact: true }).click()
-	return page.getByRole("dialog", {
-		name: "Create BIR Form No. 1601-EQ - Quarterly Remittance Return",
-	})
+	return openSampleBirForm(page, "1601-eq")
 }
 
 test.beforeEach(async ({ page }) => {
@@ -131,7 +127,9 @@ test("opens a dedicated 1601-EQ editor with every printable field in PDF order",
 	}
 })
 
-test("opens with test data in every printable text, date, and amount control", async ({ page }) => {
+test("restores saved test data in every printable text, date, and amount control", async ({
+	page,
+}) => {
 	const dialog = await openCreateModal(page)
 	const controls = dialog
 		.getByTestId("bir-1601-eq-form-panel")
@@ -187,7 +185,9 @@ test("keeps quarter, yes/no, category, and over-remittance choices mutually excl
 			name: alternative,
 			exact: true,
 		})
+		if (!(await selectedControl.isChecked())) await selectedControl.click()
 		await expect(selectedControl).toBeChecked()
+		await expect(alternativeControl).not.toBeChecked()
 		await alternativeControl.click()
 		await expect(alternativeControl).toBeChecked()
 		await expect(selectedControl).not.toBeChecked()

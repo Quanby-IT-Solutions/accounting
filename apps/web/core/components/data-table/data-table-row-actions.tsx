@@ -15,7 +15,6 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
-import { Button } from "@/core/components/ui/button"
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -70,7 +69,7 @@ export function DataTableRowActions<TData>({
 			<Tooltip>
 				<TooltipTrigger
 					render={
-						<DropdownMenuTrigger className="focus-visible:ring-ring hover:bg-accent hover:text-foreground-foreground data-[state=open]:bg-muted inline-flex h-8 w-8 items-center justify-center gap-2 rounded-md p-0 text-sm font-medium whitespace-nowrap transition-colors focus-visible:ring-1 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0" />
+						<DropdownMenuTrigger className="focus-visible:ring-ring hover:bg-accent hover:text-foreground data-[state=open]:bg-muted relative inline-flex h-8 w-8 items-center justify-center gap-2 rounded-md p-0 text-sm font-medium whitespace-nowrap transition-colors focus-visible:ring-1 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0" />
 					}
 				>
 					<>
@@ -107,7 +106,10 @@ export function DataTableRowActions<TData>({
 				{onDelete && (
 					<>
 						<DropdownMenuSeparator />
-						<DropdownMenuItem onClick={() => onDelete(row)} className="text-red-600">
+						<DropdownMenuItem
+							onClick={() => onDelete(row)}
+							className="text-red-600 dark:text-red-400"
+						>
 							<HugeiconsIcon icon={Trash} className="mr-2 h-4 w-4" />
 							Delete
 						</DropdownMenuItem>

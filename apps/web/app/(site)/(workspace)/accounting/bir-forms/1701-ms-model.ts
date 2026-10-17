@@ -1,3 +1,17 @@
+import {
+	addTaxAmounts,
+	birAmountValue,
+	birRateValue,
+	blankBirReturn,
+	graduatedIncomeTax,
+	manilaFilingDate,
+	multiplyTaxAmounts,
+	normalizeBirAmount,
+	subtractTaxAmounts,
+	validateBirAmounts,
+	validateBirRelationships,
+} from "@/features/bir-compliance/lib/tax-arithmetic"
+
 export type YesNo = "yes" | "no"
 export type Party = "taxpayer" | "spouse"
 export type CivilStatus = "single" | "married" | "legally-separated" | "widowed"
@@ -120,6 +134,8 @@ export type ComputedParty = {
 	netIncome: number
 	taxableBusinessIncome: number
 	totalTaxableIncome: number
+	specialAndCompensationTaxDue: number
+	netSpecialTaxDue: number
 	specialTaxDue: number
 	regularTaxDue: number
 	eightPercentTotalIncome: number
@@ -136,14 +152,11 @@ export type ComputedParty = {
 }
 
 export function amountValue(value: string) {
-	const amount = Number(value.replaceAll(",", ""))
-	return Number.isFinite(amount) ? amount : 0
+	return birAmountValue(value, 0)
 }
 
 export function normalizeWholeAmount(value: string) {
-	const negative = value.trimStart().startsWith("-")
-	const digits = value.replace(/\D/g, "")
-	return negative && digits ? `-${digits}` : digits
+	return normalizeBirAmount(value, true)
 }
 
 export function digitsOnly(value: string, limit: number) {
@@ -155,25 +168,19 @@ export function formatWhole(value: number) {
 }
 
 export function calculateGraduatedTax(taxableIncome: number) {
-	const income = Math.max(0, taxableIncome)
-	if (income <= 250_000) return 0
-	if (income <= 400_000) return (income - 250_000) * 0.15
-	if (income <= 800_000) return 22_500 + (income - 400_000) * 0.2
-	if (income <= 2_000_000) return 102_500 + (income - 800_000) * 0.25
-	if (income <= 8_000_000) return 402_500 + (income - 2_000_000) * 0.3
-	return 2_202_500 + (income - 8_000_000) * 0.35
+	return graduatedIncomeTax(taxableIncome, "2023", 0)
 }
 
 export function calculateCredits(input: CreditsInput) {
-	return (
-		amountValue(input.priorYearExcess) +
-		amountValue(input.firstThreeQuarterPayments) +
-		amountValue(input.firstThreeQuarterWithheld) +
-		amountValue(input.fourthQuarterWithheld) +
-		amountValue(input.form2316Withheld) +
-		amountValue(input.previouslyFiled) +
-		amountValue(input.foreignTaxCredits) +
-		amountValue(input.specialTaxCredits) +
+	return addTaxAmounts(
+		amountValue(input.priorYearExcess),
+		amountValue(input.firstThreeQuarterPayments),
+		amountValue(input.firstThreeQuarterWithheld),
+		amountValue(input.fourthQuarterWithheld),
+		amountValue(input.form2316Withheld),
+		amountValue(input.previouslyFiled),
+		amountValue(input.foreignTaxCredits),
+		amountValue(input.specialTaxCredits),
 		amountValue(input.otherAmount)
 	)
 }
@@ -188,45 +195,73 @@ export function calculateParty(data: Bir1701MsFormData, party: Party): ComputedP
 
 	const taxableCompensation = Math.max(
 		0,
-		amountValue(compensation.grossIncome) - amountValue(compensation.nonTaxableIncome)
+		subtractTaxAmounts(
+			amountValue(compensation.grossIncome),
+			amountValue(compensation.nonTaxableIncome)
+		)
 	)
 	const compensationTaxDue = calculateGraduatedTax(taxableCompensation)
-	const netSales = amountValue(business.sales) - amountValue(business.returns)
-	const grossIncome = netSales - amountValue(business.costOfSales)
-	const totalItemizedDeductions =
-		amountValue(business.ordinaryDeductions) +
-		amountValue(business.specialDeductions) +
+	const netSales = subtractTaxAmounts(amountValue(business.sales), amountValue(business.returns))
+	const grossIncome = subtractTaxAmounts(
+		netSales,
+		information.deductionMethod === "itemized" ? amountValue(business.costOfSales) : 0
+	)
+	const totalItemizedDeductions = addTaxAmounts(
+		amountValue(business.ordinaryDeductions),
+		amountValue(business.specialDeductions),
 		amountValue(business.nolco)
-	const osd = Math.max(0, netSales) * 0.4
+	)
+	const osd = multiplyTaxAmounts(Math.max(0, netSales), 0.4, 0)
 	const deduction = information.deductionMethod === "itemized" ? totalItemizedDeductions : osd
-	const netIncome = grossIncome - deduction
-	const taxableBusinessIncome = netIncome + amountValue(business.otherIncome)
-	const totalTaxableIncome = taxableCompensation + taxableBusinessIncome
+	const netIncome = subtractTaxAmounts(grossIncome, deduction)
+	const taxableBusinessIncome = addTaxAmounts(netIncome, amountValue(business.otherIncome))
+	const totalTaxableIncome = addTaxAmounts(taxableCompensation, taxableBusinessIncome)
 	const specialTaxDue =
 		information.taxRate === "special"
-			? Math.max(0, grossIncome) * (amountValue(business.specialRate) / 100)
+			? multiplyTaxAmounts(Math.max(0, grossIncome), birRateValue(business.specialRate) / 100, 0)
 			: 0
 	const regularTaxDue =
 		information.taxRate === "graduated" ? calculateGraduatedTax(totalTaxableIncome) : 0
 
-	const eightPercentTotalIncome =
-		amountValue(eightPercent.sales) + amountValue(eightPercent.otherIncome)
-	const hasCompensation = information.sourceOfIncome === "mixed"
+	const eightPercentTotalIncome = addTaxAmounts(
+		amountValue(eightPercent.sales),
+		amountValue(eightPercent.otherIncome)
+	)
+	const hasCompensation =
+		information.sourceOfIncome === "mixed" ||
+		information.sourceOfIncome === "compensation" ||
+		amountValue(compensation.grossIncome) > 0
 	const eightPercentReduction = hasCompensation ? 0 : 250_000
-	const eightPercentTaxableIncome = Math.max(0, eightPercentTotalIncome - eightPercentReduction)
-	const eightPercentTaxDue = eightPercentTaxableIncome * 0.08
+	const eightPercentTaxableIncome = Math.max(
+		0,
+		subtractTaxAmounts(eightPercentTotalIncome, eightPercentReduction)
+	)
+	const eightPercentTaxDue = multiplyTaxAmounts(eightPercentTaxableIncome, 0.08, 0)
 	const selectedRegularTaxDue =
 		information.taxRate === "eight-percent"
-			? compensationTaxDue + eightPercentTaxDue
+			? addTaxAmounts(compensationTaxDue, eightPercentTaxDue)
 			: regularTaxDue
-	const netSpecialTaxDue = Math.max(0, specialTaxDue - amountValue(payable.otherAgencyShare))
-	const totalTaxDue = netSpecialTaxDue + selectedRegularTaxDue
+	const specialAndCompensationTaxDue =
+		information.taxRate === "special" || information.taxRate === "exempt"
+			? addTaxAmounts(compensationTaxDue, specialTaxDue)
+			: 0
+	const netSpecialTaxDue = subtractTaxAmounts(
+		specialAndCompensationTaxDue,
+		amountValue(payable.otherAgencyShare)
+	)
+	const totalTaxDue = addTaxAmounts(netSpecialTaxDue, selectedRegularTaxDue)
 	const totalCredits = calculateCredits(credits)
-	const taxPayable = totalTaxDue - totalCredits
-	const amountAfterInstallment = taxPayable - amountValue(payable.secondInstallment)
-	const totalPenalties =
-		amountValue(payable.surcharge) + amountValue(payable.interest) + amountValue(payable.compromise)
-	const totalAmountPayable = amountAfterInstallment + totalPenalties
+	const taxPayable = subtractTaxAmounts(totalTaxDue, totalCredits)
+	const amountAfterInstallment = subtractTaxAmounts(
+		taxPayable,
+		amountValue(payable.secondInstallment)
+	)
+	const totalPenalties = addTaxAmounts(
+		amountValue(payable.surcharge),
+		amountValue(payable.interest),
+		amountValue(payable.compromise)
+	)
+	const totalAmountPayable = addTaxAmounts(amountAfterInstallment, totalPenalties)
 
 	return {
 		taxableCompensation,
@@ -238,6 +273,8 @@ export function calculateParty(data: Bir1701MsFormData, party: Party): ComputedP
 		netIncome,
 		taxableBusinessIncome,
 		totalTaxableIncome,
+		specialAndCompensationTaxDue,
+		netSpecialTaxDue,
 		specialTaxDue,
 		regularTaxDue,
 		eightPercentTotalIncome,
@@ -255,8 +292,8 @@ export function calculateParty(data: Bir1701MsFormData, party: Party): ComputedP
 }
 
 export function calculateAggregatePayable(data: Bir1701MsFormData) {
-	return (
-		calculateParty(data, "taxpayer").totalAmountPayable +
+	return addTaxAmounts(
+		calculateParty(data, "taxpayer").totalAmountPayable,
 		calculateParty(data, "spouse").totalAmountPayable
 	)
 }
@@ -311,88 +348,116 @@ function credits(spouse: boolean): CreditsInput {
 }
 
 export function createBlankBir1701MsForm(): Bir1701MsFormData {
-	return {
-		filingMonth: "12",
-		year: "2026",
-		amendedReturn: "no",
-		shortPeriodReturn: "no",
-		civilStatus: "married",
-		filingStatus: "joint",
-		taxpayer: partyInformation(false),
-		spouse: partyInformation(true),
-		taxpayerCompensation: { grossIncome: "900000", nonTaxableIncome: "100000" },
-		spouseCompensation: { grossIncome: "600000", nonTaxableIncome: "50000" },
-		taxpayerBusiness: business(false),
-		spouseBusiness: business(true),
-		taxpayerEightPercent: { sales: "1100000", otherIncome: "100000" },
-		spouseEightPercent: { sales: "900000", otherIncome: "100000" },
-		taxpayerCredits: credits(false),
-		spouseCredits: credits(true),
-		taxpayerPayable: {
-			otherAgencyShare: "2500",
-			secondInstallment: "10000",
-			surcharge: "1000",
-			interest: "500",
-			compromise: "250",
+	return blankBirReturn<Bir1701MsFormData>(
+		{
+			filingMonth: "12",
+			year: "2026",
+			amendedReturn: "no",
+			shortPeriodReturn: "no",
+			civilStatus: "married",
+			filingStatus: "joint",
+			taxpayer: partyInformation(false),
+			spouse: partyInformation(true),
+			taxpayerCompensation: { grossIncome: "900000", nonTaxableIncome: "100000" },
+			spouseCompensation: { grossIncome: "600000", nonTaxableIncome: "50000" },
+			taxpayerBusiness: business(false),
+			spouseBusiness: business(true),
+			taxpayerEightPercent: { sales: "1100000", otherIncome: "100000" },
+			spouseEightPercent: { sales: "900000", otherIncome: "100000" },
+			taxpayerCredits: credits(false),
+			spouseCredits: credits(true),
+			taxpayerPayable: {
+				otherAgencyShare: "2500",
+				secondInstallment: "10000",
+				surcharge: "1000",
+				interest: "500",
+				compromise: "250",
+			},
+			spousePayable: {
+				otherAgencyShare: "1500",
+				secondInstallment: "5000",
+				surcharge: "500",
+				interest: "250",
+				compromise: "125",
+			},
+			overpaymentChoice: "refund",
+			refundAmount: "10000",
+			tccAmount: "5000",
+			carryoverAmount: "2500",
+			agreed: true,
+			signatoryName: "AUTHORIZED TAXPAYER",
+			authorizedRepresentativeTin: "11122233300000",
+			numberOfAttachments: "8",
+			paymentRows: [
+				{
+					particulars: "CASH / BANK DEBIT ADVICE",
+					draweeBank: "BDO1",
+					number: "17MS0001",
+					date: "2027-04-15",
+					amount: "50000",
+				},
+				{
+					particulars: "CHECK",
+					draweeBank: "BPI1",
+					number: "17MS0002",
+					date: "2027-04-15",
+					amount: "25000",
+				},
+				{
+					particulars: "TAX DEBIT MEMO",
+					draweeBank: "BIR1",
+					number: "17MS0003",
+					date: "2027-04-15",
+					amount: "15000",
+				},
+				{
+					particulars: "ONLINE",
+					draweeBank: "AAB1",
+					number: "17MS0004",
+					date: "2027-04-15",
+					amount: "10000",
+				},
+			],
+			machineValidationDetails: "REVENUE OFFICIAL RECEIPT ROR-1701MS-2026-001",
+			receivingOfficeDetails: "MAKATI RDO RECEIVED 04/15/2027",
+			taxpayerTaxRelief: "15000",
+			spouseTaxRelief: "7500",
 		},
-		spousePayable: {
-			otherAgencyShare: "1500",
-			secondInstallment: "5000",
-			surcharge: "500",
-			interest: "250",
-			compromise: "125",
-		},
-		overpaymentChoice: "refund",
-		refundAmount: "10000",
-		tccAmount: "5000",
-		carryoverAmount: "2500",
-		agreed: true,
-		signatoryName: "AUTHORIZED TAXPAYER",
-		authorizedRepresentativeTin: "11122233300000",
-		numberOfAttachments: "8",
-		paymentRows: [
-			{
-				particulars: "CASH / BANK DEBIT ADVICE",
-				draweeBank: "BDO1",
-				number: "17MS0001",
-				date: "2027-04-15",
-				amount: "50000",
-			},
-			{
-				particulars: "CHECK",
-				draweeBank: "BPI1",
-				number: "17MS0002",
-				date: "2027-04-15",
-				amount: "25000",
-			},
-			{
-				particulars: "TAX DEBIT MEMO",
-				draweeBank: "BIR1",
-				number: "17MS0003",
-				date: "2027-04-15",
-				amount: "15000",
-			},
-			{
-				particulars: "ONLINE",
-				draweeBank: "AAB1",
-				number: "17MS0004",
-				date: "2027-04-15",
-				amount: "10000",
-			},
-		],
-		machineValidationDetails: "REVENUE OFFICIAL RECEIPT ROR-1701MS-2026-001",
-		receivingOfficeDetails: "MAKATI RDO RECEIVED 04/15/2027",
-		taxpayerTaxRelief: "15000",
-		spouseTaxRelief: "7500",
-	}
+		{
+			year: manilaFilingDate().year,
+			filingMonth: "12",
+			civilStatus: "single",
+			filingStatus: "not-applicable",
+			agreed: false,
+		}
+	)
 }
 
 export function validateBir1701MsForm(data: Bir1701MsFormData) {
 	const errors: Partial<Record<string, string>> = {}
 	if (!/^\d{4}$/.test(data.year)) errors.year = "Enter a four-digit year."
 	if (!/^(0[1-9]|1[0-2])$/.test(data.filingMonth)) errors.filingMonth = "Enter MM."
-	if (data.taxpayer.tin.replace(/\D/g, "").length < 9) errors.taxpayerTin = "Enter a valid TIN."
+	if (!/^(?:\d{9}|\d{12}|\d{14})$/.test(data.taxpayer.tin))
+		errors.taxpayerTin = "Enter a valid TIN."
 	if (!data.taxpayer.name.trim()) errors.taxpayerName = "Taxpayer name is required."
 	if (!data.signatoryName.trim()) errors.signatoryName = "Signatory name is required."
-	return errors
+	for (const party of ["taxpayer", "spouse"] as const) {
+		const computed = calculateParty(data, party)
+		const payable = data[`${party}Payable`]
+		if (amountValue(payable.otherAgencyShare) > computed.specialAndCompensationTaxDue)
+			errors[`${party}Payable.otherAgencyShare`] =
+				"The agency share cannot exceed the special/preferential income tax due."
+		if (
+			amountValue(payable.secondInstallment) >
+			Math.max(0, Math.min(computed.taxPayable, computed.totalTaxDue / 2))
+		)
+			errors[`${party}Payable.secondInstallment`] =
+				"The second installment cannot exceed the unpaid tax or 50% of income tax due."
+	}
+
+	return {
+		...errors,
+		...validateBirAmounts(data, true),
+		...validateBirRelationships(data, "1701-ms"),
+	}
 }

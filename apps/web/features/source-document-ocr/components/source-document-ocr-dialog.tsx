@@ -325,7 +325,7 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 							{result.warnings.map(warning => (
 								<div
 									key={warning}
-									className="rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-800"
+									className="rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300"
 								>
 									{warning}
 								</div>

@@ -18,6 +18,7 @@ import * as customers from "./customers"
 import * as dashboard from "./dashboard"
 import * as document_series from "./document-series"
 import * as financial_statement from "./financial-statement"
+import * as inventory_listing from "./inventory-listing"
 import * as issuing_scope from "./issuing-scope"
 import * as pos_terminals from "./pos-terminals"
 import * as products_services from "./products-services"
@@ -182,6 +183,26 @@ export class WorkspaceDataController {
 	) {
 		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
 		return sendResponse(res, await products_services.GET(session))
+	}
+
+	@Get("products-services/inventory-listing")
+	async inventory_listing_GET(
+		@Session() session: UserSession,
+		@Req() req: ExpressRequest,
+		@Res() res: ExpressResponse
+	) {
+		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
+		return sendResponse(res, await inventory_listing.GET(session, toRequest(req)))
+	}
+
+	@Post("products-services/inventory-counts")
+	async inventory_counts_POST(
+		@Session() session: UserSession,
+		@Req() req: ExpressRequest,
+		@Res() res: ExpressResponse
+	) {
+		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
+		return sendResponse(res, await inventory_listing.POST_COUNT(session, toRequest(req)))
 	}
 
 	@Post("products-services")

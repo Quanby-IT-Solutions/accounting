@@ -13,6 +13,7 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { useFinanceModuleRecordsQuery } from "@/features/finance-core/api/use-finance-module"
@@ -44,9 +45,11 @@ function formatDateTime(value: string | null | undefined) {
 function getStatusChipClass(status: string) {
 	const normalized = status.trim().toLowerCase()
 	if (["approved", "released", "audited"].includes(normalized)) return "bg-primary/10 text-primary"
-	if (["for review"].includes(normalized)) return "bg-amber-100 text-amber-700"
-	if (["draft"].includes(normalized)) return "bg-slate-100 text-slate-700"
-	return "bg-emerald-100 text-emerald-700"
+	if (["for review"].includes(normalized))
+		return "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
+	if (["draft"].includes(normalized))
+		return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
+	return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
 }
 
 export default function AuditReportsPage() {
@@ -186,7 +189,7 @@ export default function AuditReportsPage() {
 						<div className="relative w-full md:max-w-sm">
 							<HugeiconsIcon
 								icon={Search01Icon}
-								className="text-muted-foreground absolute left-3 top-2.5 size-4"
+								className="text-muted-foreground absolute top-2.5 left-3 size-4"
 							/>
 							<Input
 								value={search}
@@ -197,7 +200,7 @@ export default function AuditReportsPage() {
 						</div>
 					</div>
 
-					<div className="mt-4 overflow-x-auto">
+					<RecordTableViewport className="mt-4">
 						<table className="w-full min-w-[980px] text-sm">
 							<thead>
 								<tr className="bg-muted/60 border-b text-left">
@@ -249,7 +252,7 @@ export default function AuditReportsPage() {
 								)}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 				</div>
 			</div>
 		</PsmsModulePage>

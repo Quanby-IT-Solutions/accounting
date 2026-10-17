@@ -15,6 +15,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import {
 	extractAppRoleOrDefault,
@@ -95,7 +96,7 @@ function statusClassName(status: WmrStatus) {
 }
 
 const inputCls =
-	"w-full rounded-md border border-gray-300 bg-background px-3 py-2 text-sm text-gray-900 " +
+	"w-full rounded-md border border-gray-300 dark:border-border bg-background px-3 py-2 text-sm text-gray-900 dark:text-foreground " +
 	"placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1 " +
 	"dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500"
 
@@ -816,7 +817,7 @@ export default function Page() {
 							No pending end-user requests requiring WMR creation.
 						</div>
 					) : (
-						<div className="overflow-x-auto">
+						<RecordTableViewport className="">
 							<table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
 								<thead className="bg-gray-50 dark:bg-gray-800/60">
 									<tr>
@@ -852,7 +853,7 @@ export default function Page() {
 												</p>
 											</td>
 											<td className="px-3 py-2">
-												<span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700">
+												<span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
 													<HugeiconsIcon icon={Alert02Icon} className="size-3.5" />
 													{row.endUserActionStatus}
 												</span>
@@ -873,7 +874,7 @@ export default function Page() {
 									))}
 								</tbody>
 							</table>
-						</div>
+						</RecordTableViewport>
 					)}
 				</ModuleSection>
 
@@ -914,155 +915,153 @@ export default function Page() {
 					)}
 
 					<ModuleTableShell>
-						<div className="max-h-[calc(100vh-380px)] overflow-auto">
-							<table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
-								<thead className="bg-gray-50 dark:bg-gray-800/60">
-									<tr>
-										{[
-											"WMR No.",
-											"Name of School Storage",
-											"Date",
-											"Item",
-											"Quantity",
-											"Description",
-											"Record of Sales",
-											"Official Receipt No.",
-											"Date",
-											"Amount",
-											"Status",
-											"Trail",
-											"Actions",
-										].map((h, index) => (
-											<th
-												key={`${h}-${index}`}
-												className="px-3 py-2 text-left text-xs font-semibold whitespace-nowrap text-gray-600 dark:text-gray-300"
-											>
-												{h}
-											</th>
-										))}
-									</tr>
-								</thead>
-								<tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-									{paginatedRecords.length === 0 && (
-										<tr>
-											<td
-												colSpan={13}
-												className="text-muted-foreground px-3 py-8 text-center text-sm dark:text-gray-500"
-											>
-												No records found.
-											</td>
-										</tr>
-									)}
-									{paginatedRecords.map(record => (
-										<tr
-											key={record.id}
-											className="align-top transition-colors hover:bg-gray-50 dark:hover:bg-gray-800/40"
+						<table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
+							<thead className="bg-gray-50 dark:bg-gray-800/60">
+								<tr>
+									{[
+										"WMR No.",
+										"Name of School Storage",
+										"Date",
+										"Item",
+										"Quantity",
+										"Description",
+										"Record of Sales",
+										"Official Receipt No.",
+										"Date",
+										"Amount",
+										"Status",
+										"Trail",
+										"Actions",
+									].map((h, index) => (
+										<th
+											key={`${h}-${index}`}
+											className="px-3 py-2 text-left text-xs font-semibold whitespace-nowrap text-gray-600 dark:text-gray-300"
 										>
-											<td className="px-3 py-2 font-medium whitespace-nowrap text-gray-900 dark:text-gray-100">
-												{record.wmrNo}
-											</td>
-											<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
-												{record.schoolStorageName || "-"}
-											</td>
-											<td className="text-muted-foreground px-3 py-2 text-xs whitespace-nowrap dark:text-gray-400">
-												{formatDate(record.reportDate) || "-"}
-											</td>
-											<td className="px-3 py-2 text-xs dark:text-gray-300">{record.item || "-"}</td>
-											<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
-												{record.quantity || "-"}
-											</td>
-											<td className="text-muted-foreground max-w-[160px] truncate px-3 py-2 text-xs dark:text-gray-400">
-												{record.description || "-"}
-											</td>
-											<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
-												{record.recordOfSales || "-"}
-											</td>
-											<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
-												{record.officialReceiptNo || "-"}
-											</td>
-											<td className="text-muted-foreground px-3 py-2 text-xs whitespace-nowrap dark:text-gray-400">
-												{formatDate(record.saleDate) || "-"}
-											</td>
-											<td className="text-muted-foreground px-3 py-2 text-xs whitespace-nowrap dark:text-gray-400">
-												{record.amount ? formatCurrency(record.amount) : "-"}
-											</td>
-											<td className="px-3 py-2">
-												<span
-													className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${statusClassName(record.status)}`}
-												>
-													{record.status}
-												</span>
-											</td>
-											<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
-												<p>{formatDateTime(record.updatedAt)}</p>
-												<p>{record.updatedBy}</p>
-												{record.note && (
-													<p className="mt-0.5 text-amber-600 dark:text-amber-400">
-														Note: {record.note}
-													</p>
-												)}
-											</td>
-											<td className="px-3 py-2">
-												<DataTableRowActions
-													row={record}
-													onView={target => openEditModal(target)}
-													onEdit={target => openEditModal(target)}
-													onDelete={target => deleteRecord(target.id)}
-													customActions={[
-														...(record.status === "Draft"
-															? [
-																	{
-																		label: "Submit",
-																		onClick: (target: WmrRecord) => {
-																			void updateStatus(target.id, "Submitted")
-																		},
-																	},
-																]
-															: []),
-														{
-															label: "Approve",
-															onClick: (target: WmrRecord) => {
-																void updateStatus(target.id, "Approved")
-															},
-														},
-														{
-															label: "Close",
-															onClick: (target: WmrRecord) => {
-																void updateStatus(target.id, "Closed")
-															},
-														},
-														{
-															label: "Return",
-															onClick: (target: WmrRecord) => {
-																void updateStatus(target.id, "Returned")
-															},
-														},
-														{
-															label: "Cancel",
-															onClick: (target: WmrRecord) => {
-																void updateStatus(target.id, "Cancelled")
-															},
-														},
-														{
-															label: "Download PDF",
-															onClick: (target: WmrRecord) => {
-																void downloadRecordFile(target.id, "pdf", target.wmrNo)
-															},
-														},
-														{
-															label: "Download Excel",
-															onClick: (target: WmrRecord) => {
-																void downloadRecordFile(target.id, "xlsx", target.wmrNo)
-															},
-														},
-													]}
-												/>
-											</td>
-										</tr>
+											{h}
+										</th>
 									))}
-								</tbody>
-							</table>
-						</div>
+								</tr>
+							</thead>
+							<tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+								{paginatedRecords.length === 0 && (
+									<tr>
+										<td
+											colSpan={13}
+											className="text-muted-foreground px-3 py-8 text-center text-sm dark:text-gray-500"
+										>
+											No records found.
+										</td>
+									</tr>
+								)}
+								{paginatedRecords.map(record => (
+									<tr
+										key={record.id}
+										className="align-top transition-colors hover:bg-gray-50 dark:hover:bg-gray-800/40"
+									>
+										<td className="px-3 py-2 font-medium whitespace-nowrap text-gray-900 dark:text-gray-100">
+											{record.wmrNo}
+										</td>
+										<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+											{record.schoolStorageName || "-"}
+										</td>
+										<td className="text-muted-foreground px-3 py-2 text-xs whitespace-nowrap dark:text-gray-400">
+											{formatDate(record.reportDate) || "-"}
+										</td>
+										<td className="px-3 py-2 text-xs dark:text-gray-300">{record.item || "-"}</td>
+										<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+											{record.quantity || "-"}
+										</td>
+										<td className="text-muted-foreground max-w-[160px] truncate px-3 py-2 text-xs dark:text-gray-400">
+											{record.description || "-"}
+										</td>
+										<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+											{record.recordOfSales || "-"}
+										</td>
+										<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+											{record.officialReceiptNo || "-"}
+										</td>
+										<td className="text-muted-foreground px-3 py-2 text-xs whitespace-nowrap dark:text-gray-400">
+											{formatDate(record.saleDate) || "-"}
+										</td>
+										<td className="text-muted-foreground px-3 py-2 text-xs whitespace-nowrap dark:text-gray-400">
+											{record.amount ? formatCurrency(record.amount) : "-"}
+										</td>
+										<td className="px-3 py-2">
+											<span
+												className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${statusClassName(record.status)}`}
+											>
+												{record.status}
+											</span>
+										</td>
+										<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+											<p>{formatDateTime(record.updatedAt)}</p>
+											<p>{record.updatedBy}</p>
+											{record.note && (
+												<p className="mt-0.5 text-amber-600 dark:text-amber-400">
+													Note: {record.note}
+												</p>
+											)}
+										</td>
+										<td className="px-3 py-2">
+											<DataTableRowActions
+												row={record}
+												onView={target => openEditModal(target)}
+												onEdit={target => openEditModal(target)}
+												onDelete={target => deleteRecord(target.id)}
+												customActions={[
+													...(record.status === "Draft"
+														? [
+																{
+																	label: "Submit",
+																	onClick: (target: WmrRecord) => {
+																		void updateStatus(target.id, "Submitted")
+																	},
+																},
+															]
+														: []),
+													{
+														label: "Approve",
+														onClick: (target: WmrRecord) => {
+															void updateStatus(target.id, "Approved")
+														},
+													},
+													{
+														label: "Close",
+														onClick: (target: WmrRecord) => {
+															void updateStatus(target.id, "Closed")
+														},
+													},
+													{
+														label: "Return",
+														onClick: (target: WmrRecord) => {
+															void updateStatus(target.id, "Returned")
+														},
+													},
+													{
+														label: "Cancel",
+														onClick: (target: WmrRecord) => {
+															void updateStatus(target.id, "Cancelled")
+														},
+													},
+													{
+														label: "Download PDF",
+														onClick: (target: WmrRecord) => {
+															void downloadRecordFile(target.id, "pdf", target.wmrNo)
+														},
+													},
+													{
+														label: "Download Excel",
+														onClick: (target: WmrRecord) => {
+															void downloadRecordFile(target.id, "xlsx", target.wmrNo)
+														},
+													},
+												]}
+											/>
+										</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
 					</ModuleTableShell>
 
 					<ModulePagination

@@ -1,3 +1,13 @@
+import {
+	addTaxAmounts,
+	birAmountValue,
+	manilaFilingDate,
+	normalizeBirAmount,
+	subtractTaxAmounts,
+	validateBirAmounts,
+	validateBirRelationships,
+} from "@/features/bir-compliance/lib/tax-arithmetic"
+
 export type YesNo = "yes" | "no"
 export type WithholdingAgentCategory = "private" | "government"
 
@@ -53,53 +63,54 @@ export type Bir0619FFormData = {
 export type Bir0619FValidationErrors = Partial<Record<keyof Bir0619FFormData, string>>
 
 export function createBlankBir0619FForm(): Bir0619FFormData {
+	const filingDate = manilaFilingDate()
 	return {
-		monthOf: "2027-12",
-		dueDate: "2028-01-10",
+		monthOf: `${Number(filingDate.year)}-${String(Number(filingDate.month) - 1 + 1).padStart(2, "0")}`,
+		dueDate: "",
 		amendedForm: "no",
-		taxesWithheld: "yes",
+		taxesWithheld: "no",
 		taxTypeCode: "WF",
-		tin: "123456789000",
-		rdoCode: "045",
-		withholdingAgentName: "QUANBY TECHNOLOGIES INC.",
-		registeredAddress: "123 TEST STREET, MAKATI CITY, METRO MANILA",
-		zipCode: "1200",
-		contactNumber: "09171234567",
+		tin: "",
+		rdoCode: "",
+		withholdingAgentName: "",
+		registeredAddress: "",
+		zipCode: "",
+		contactNumber: "",
 		category: "private",
-		emailAddress: "ACCOUNTING@QUANBY.COM",
-		wmf10Amount: "6000",
-		wmf20Amount: "4000",
-		previouslyRemittedAmount: "1000",
-		surcharge: "250",
-		interest: "125",
-		compromise: "75",
-		individualSignatoryName: "JUAN DELA CRUZ",
-		individualTitle: "AUTHORIZED REPRESENTATIVE",
-		individualTin: "321654987000",
-		nonIndividualSignatoryName: "MARIA SANTOS",
-		nonIndividualTitle: "VICE PRESIDENT",
-		nonIndividualTin: "987654321000",
-		taxAgentAccreditationNo: "BIR-ACC-0619F-001",
-		accreditationDateOfIssue: "2027-01-15",
-		accreditationDateOfExpiry: "2030-01-15",
-		cashBankAgency: "TEST BANK",
-		cashNumber: "BDM0619F",
-		cashDate: "2028-01-08",
-		cashAmount: "9450",
-		checkBankAgency: "TEST BANK",
-		checkNumber: "CHK0619F",
-		checkDate: "2028-01-08",
-		checkAmount: "9450",
-		taxDebitMemoBankAgency: "BUREAU OF TREASURY",
-		taxDebitMemoNumber: "TDM0619F",
-		taxDebitMemoDate: "2028-01-09",
-		taxDebitMemoAmount: "9450",
-		othersParticulars: "ONLINE PAYMENT",
-		othersBankAgency: "OTHER BANK",
-		othersNumber: "OTH0619F",
-		othersDate: "2028-01-10",
-		othersAmount: "9450",
-		machineValidationDetails: "TEST BANK BRANCH 001 2028-01-10 PHP 9,450.00 TXN0619F",
+		emailAddress: "",
+		wmf10Amount: "",
+		wmf20Amount: "",
+		previouslyRemittedAmount: "",
+		surcharge: "",
+		interest: "",
+		compromise: "",
+		individualSignatoryName: "",
+		individualTitle: "",
+		individualTin: "",
+		nonIndividualSignatoryName: "",
+		nonIndividualTitle: "",
+		nonIndividualTin: "",
+		taxAgentAccreditationNo: "",
+		accreditationDateOfIssue: "",
+		accreditationDateOfExpiry: "",
+		cashBankAgency: "",
+		cashNumber: "",
+		cashDate: "",
+		cashAmount: "",
+		checkBankAgency: "",
+		checkNumber: "",
+		checkDate: "",
+		checkAmount: "",
+		taxDebitMemoBankAgency: "",
+		taxDebitMemoNumber: "",
+		taxDebitMemoDate: "",
+		taxDebitMemoAmount: "",
+		othersParticulars: "",
+		othersBankAgency: "",
+		othersNumber: "",
+		othersDate: "",
+		othersAmount: "",
+		machineValidationDetails: "",
 	}
 }
 
@@ -108,31 +119,31 @@ export function digitsOnly(value: string, limit: number) {
 }
 
 export function normalizeAmount(value: string) {
-	const normalized = value.replace(/[^\d.]/g, "")
-	const [integer = "", ...decimalParts] = normalized.split(".")
-	const decimal = decimalParts.join("").slice(0, 2)
-	return decimalParts.length ? `${integer}.${decimal}` : integer
+	return normalizeBirAmount(value, false)
 }
 
 export function moneyValue(value: string) {
-	const amount = Number(value.replaceAll(",", ""))
-	return Number.isFinite(amount) && amount >= 0 ? amount : 0
+	return birAmountValue(value, 2)
 }
 
 export function calculateNetRemittance(data: Bir0619FFormData) {
-	return Math.max(0, calculateAtcTotal(data) - moneyValue(data.previouslyRemittedAmount))
+	return subtractTaxAmounts(calculateAtcTotal(data), moneyValue(data.previouslyRemittedAmount))
 }
 
 export function calculateAtcTotal(data: Bir0619FFormData) {
-	return moneyValue(data.wmf10Amount) + moneyValue(data.wmf20Amount)
+	return addTaxAmounts(moneyValue(data.wmf10Amount), moneyValue(data.wmf20Amount))
 }
 
 export function calculateTotalPenalties(data: Bir0619FFormData) {
-	return moneyValue(data.surcharge) + moneyValue(data.interest) + moneyValue(data.compromise)
+	return addTaxAmounts(
+		moneyValue(data.surcharge),
+		moneyValue(data.interest),
+		moneyValue(data.compromise)
+	)
 }
 
 export function calculateTotalRemittance(data: Bir0619FFormData) {
-	return calculateNetRemittance(data) + calculateTotalPenalties(data)
+	return addTaxAmounts(calculateNetRemittance(data), calculateTotalPenalties(data))
 }
 
 export function formatMoney(value: number) {
@@ -155,8 +166,8 @@ export function validateBir0619FForm(data: Bir0619FFormData): Bir0619FValidation
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(data.dueDate)) {
 		errors.dueDate = "Choose a valid due date."
 	}
-	if (data.tin && !/^(?:\d{12}|\d{14})$/.test(data.tin)) {
-		errors.tin = "Enter a 12- or 14-digit TIN."
+	if (data.tin && !/^(?:\d{9}|\d{12}|\d{14})$/.test(data.tin)) {
+		errors.tin = "Enter a 9-digit TIN with an optional 3- or 5-digit branch code."
 	}
 	if (data.rdoCode && !/^\d{3}$/.test(data.rdoCode)) {
 		errors.rdoCode = "Enter the three-digit RDO code."
@@ -164,5 +175,17 @@ export function validateBir0619FForm(data: Bir0619FFormData): Bir0619FValidation
 	if (data.zipCode && !/^\d{4}$/.test(data.zipCode)) {
 		errors.zipCode = "Enter the four-digit ZIP code."
 	}
-	return errors
+	if (data.withholdingAgentName.trim().length > 40)
+		errors.withholdingAgentName =
+			"The withholding agent's name must fit the 40 characters on the printed form."
+	if (data.registeredAddress.trim().length > 68)
+		errors.registeredAddress =
+			"The registered address must fit the 68 characters on the printed form."
+	if (data.emailAddress.trim().length > 40)
+		errors.emailAddress = "The email address must fit the 40 characters on the printed form."
+	return {
+		...errors,
+		...validateBirAmounts(data, false),
+		...validateBirRelationships(data, "0619-f"),
+	}
 }

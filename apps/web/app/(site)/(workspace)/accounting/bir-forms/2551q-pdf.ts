@@ -1,7 +1,23 @@
 import { PDFDocument, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
 
-import { amountValue, calculateBir2551Q, formatMoney, type Bir2551QFormData } from "./2551q-model"
-import { drawPdfCharacterRows, editableTinDigits } from "./pdf-character-cells"
+import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
+import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
+
+import {
+	amountValue,
+	calculateBir2551Q,
+	calculatePercentageRowTax,
+	formatMoney,
+	type Bir2551QFormData,
+} from "./2551q-model"
+import {
+	assertPdfAmountFits,
+	assertPdfScheduleFits,
+	assertPdfTextFits,
+	drawStrictPdfCharacterRows as drawPdfCharacterRows,
+	pdfSignatoryDetails,
+	pdfTinDigits,
+} from "./pdf-character-cells"
 
 export const BIR_2551Q_TEMPLATE_URL = "/bir-forms/2551Q-Jan-2018-ENCS-final-rev-3.pdf"
 export const BIR_2551Q_OVERLAY_REVISION = "year-ended-lower-row-v1"
@@ -36,11 +52,9 @@ function fit(font: PDFFont, value: string, width: number, preferred: number) {
 	let size = preferred
 	while (size > 3.5 && font.widthOfTextAtSize(normalized, size) > width - 4) size -= 0.25
 	if (font.widthOfTextAtSize(normalized, size) <= width - 4) return { text: normalized, size }
-	let shortened = normalized
-	while (shortened.length > 1 && font.widthOfTextAtSize(`${shortened}...`, size) > width - 4) {
-		shortened = shortened.slice(0, -1)
-	}
-	return { text: `${shortened}...`, size }
+	throw new Error(
+		"The text is too long for the BIR form field. Shorten the value before generating the PDF."
+	)
 }
 
 function baseline(font: PDFFont, size: number, fieldBottom: number, bottomGap = BOTTOM_GAP) {
@@ -86,7 +100,8 @@ function characters(
 	digits = true,
 	bottomGap = BOTTOM_GAP
 ) {
-	const normalized = (digits ? value.replace(/\D/g, "") : clean(value)).slice(0, cells.length)
+	const normalized = digits ? value.replace(/\D/g, "") : clean(value)
+	assertPdfTextFits(normalized, cells.length)
 	const y = baseline(font, size, fieldBottom, bottomGap)
 	for (const [index, character] of [...normalized].entries()) {
 		if (character === " ") continue
@@ -185,6 +200,7 @@ function moneyGrid(
 	const numeric = typeof value === "number" ? value : amountValue(value)
 	const [whole = "0", decimals = "00"] = Math.abs(numeric).toFixed(2).split(".")
 	const signedWhole = numeric < 0 ? `-${whole}` : whole
+	assertPdfAmountFits(signedWhole, 12)
 	charactersRight(page, font, signedWhole, equalCells(wholeLeft, separatorLeft, 12), bottom, 6.7)
 	characters(page, font, decimals, equalCells(decimalLeft, right, 2), bottom, 6.7, false)
 }
@@ -234,9 +250,9 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2551QFormData) {
 	}
 	check(page, font, data.amendedReturn === "yes", 425.64, 439.08, 139.2)
 	check(page, font, data.amendedReturn === "no", 467.4, 480.84, 139.8)
-	characters(page, font, data.numberOfSheets, equalCells(505.3, 561.46, 4), 144.62)
+	characters(page, font, data.numberOfSheets, equalCells(561.94, 589.42, 2), 144.62)
 
-	characters(page, font, editableTinDigits(data.taxpayerTin), PAGE_ONE_TIN_CELLS, 177.86)
+	characters(page, font, pdfTinDigits(data.taxpayerTin), PAGE_ONE_TIN_CELLS, 177.86)
 	characters(page, font, data.rdoCode, equalCells(547.18, 589.42, 3), 177.86)
 	drawPdfCharacterRows(
 		page,
@@ -256,7 +272,15 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2551QFormData) {
 		{ size: 6.8 }
 	)
 	characters(page, font, data.zipCode, equalCells(532.9, 589.42, 4), 254.42)
-	characterGrid(page, font, data.contactNumber, 23.76, 192.14, 12, 284.21)
+	characterGrid(
+		page,
+		font,
+		normalizeBirContactNumber(data.contactNumber, 12),
+		23.76,
+		192.14,
+		12,
+		284.21
+	)
 	characterGrid(page, font, data.emailAddress, 192.62, 589.41, 28, 284.21, 6.1)
 	check(page, font, data.taxRelief === "yes", 191.88, 205.32, 299.28)
 	check(page, font, data.taxRelief === "no", 235.08, 248.4, 299.52)
@@ -290,7 +314,12 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2551QFormData) {
 	text(
 		page,
 		font,
-		`${data.individualSignatory.name} / ${data.individualSignatory.title} / ${data.individualSignatory.tin}`,
+		[
+			data.individualSignatory.name,
+			pdfSignatoryDetails(data.individualSignatory.title, data.individualSignatory.tin),
+		]
+			.filter(Boolean)
+			.join(" / "),
 		24.6,
 		282.05,
 		672.82,
@@ -300,7 +329,12 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2551QFormData) {
 	text(
 		page,
 		font,
-		`${data.nonIndividualSignatory.name} / ${data.nonIndividualSignatory.title} / ${data.nonIndividualSignatory.tin}`,
+		[
+			data.nonIndividualSignatory.name,
+			pdfSignatoryDetails(data.nonIndividualSignatory.title, data.nonIndividualSignatory.tin),
+		]
+			.filter(Boolean)
+			.join(" / "),
 		307.25,
 		282.17,
 		672.82,
@@ -312,7 +346,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2551QFormData) {
 	text(page, font, dateText(data.accreditationDateExpiry), 483.33, 106.09, 718.66, 5.5, "center")
 
 	const paymentBottoms = [768.58, 786.82, 805.06, 835.56]
-	data.paymentRows.slice(0, 4).forEach((row, index) => {
+	data.paymentRows.forEach((row, index) => {
 		const bottom = paymentBottoms[index]!
 		if (index === 3) {
 			drawPdfCharacterRows(
@@ -351,21 +385,31 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2551QFormData) {
 }
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir2551QFormData) {
-	characters(page, font, editableTinDigits(data.taxpayerTin), equalCells(23.76, 221.33, 14), 129.5)
-	characterGrid(page, font, data.taxpayerName, 221.81, 589.42, 26, 129.5, 6.2)
+	characters(page, font, pdfTinDigits(data.taxpayerTin), equalCells(23.76, 221.33, 14), 129.5)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.taxpayerName,
+		[{ left: 221.81, right: 589.42, columns: 26, fieldBottom: 129.5 }],
+		{ size: 6.2, bottomGap: BOTTOM_GAP, overflow: "fit" }
+	)
 
 	const rowBottoms = [180.26, 198.5, 216.74, 234.98, 253.22, 271.49]
-	data.scheduleRows.slice(0, 6).forEach((row, index) => {
+	data.scheduleRows.forEach((row, index) => {
 		const bottom = rowBottoms[index]!
 		text(page, font, row.atc, 36.96, 71.42, bottom, 6.6, "center")
 		moneyGrid(page, font, row.taxableAmount, 108.38, 278.45, 292.13, 320.44, bottom)
 		text(page, font, row.taxRate, 321.05, 28.34, bottom, 6.6, "center")
-		moneyGrid(page, font, row.taxDue, 363.55, 533.74, 547.3, 576.1, bottom)
+		moneyGrid(page, font, calculatePercentageRowTax(row), 363.55, 533.74, 547.3, 576.1, bottom)
 	})
 	moneyGrid(page, font, calculateBir2551Q(data).totalTaxDue, 363.55, 533.74, 547.3, 576.1, 289.73)
 }
 
 export async function buildFilledBir2551Q(data: Bir2551QFormData, templateBytes?: ArrayBuffer) {
+	assertValidBirAmounts(data, false)
+	assertPdfScheduleFits(data.paymentRows.length, 4)
+	assertPdfScheduleFits(data.scheduleRows.length, 6)
+
 	let sourceBytes: ArrayBuffer
 	if (templateBytes) sourceBytes = templateBytes
 	else {

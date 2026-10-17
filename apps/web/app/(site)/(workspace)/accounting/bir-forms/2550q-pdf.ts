@@ -1,8 +1,19 @@
 import fontkit from "@pdf-lib/fontkit"
-import { PDFDocument, type PDFFont, type PDFPage } from "pdf-lib"
+import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib"
+
+import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
+import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
 
 import { amountValue, calculateBir2550Q, formatMoney, type Bir2550QFormData } from "./2550q-model"
-import { drawPdfCharacterRows, editableTinDigits } from "./pdf-character-cells"
+import {
+	assertPdfAmountFits,
+	assertPdfScheduleFits,
+	assertPdfTextFits,
+	drawStrictPdfCharacterRows as drawPdfCharacterRows,
+	drawPdfWrappedText,
+	pdfSignatoryDetails,
+	pdfTinDigits,
+} from "./pdf-character-cells"
 
 export const BIR_2550Q_TEMPLATE_URL = "/bir-forms/2550Q-April-2024-ENCS-Final.pdf"
 const BIR_2550Q_FONT_URL = "/bir-forms/noto-sans-v27-latin-regular.ttf"
@@ -44,11 +55,9 @@ function fit(font: PDFFont, value: string, width: number, preferred: number) {
 	let size = preferred
 	while (size > 3.5 && font.widthOfTextAtSize(normalized, size) > width - 4) size -= 0.25
 	if (font.widthOfTextAtSize(normalized, size) <= width - 4) return { text: normalized, size }
-	let shortened = normalized
-	while (shortened.length > 1 && font.widthOfTextAtSize(`${shortened}...`, size) > width - 4) {
-		shortened = shortened.slice(0, -1)
-	}
-	return { text: `${shortened}...`, size }
+	throw new Error(
+		"The text is too long for the BIR form field. Shorten the value before generating the PDF."
+	)
 }
 
 function baseline(font: PDFFont, size: number, fieldBottom: number) {
@@ -93,7 +102,8 @@ function characters(
 	size = 7.2,
 	digits = true
 ) {
-	const normalized = (digits ? value.replace(/\D/g, "") : clean(value)).slice(0, cells.length)
+	const normalized = digits ? value.replace(/\D/g, "") : clean(value)
+	assertPdfTextFits(normalized, cells.length)
 	const y = baseline(font, size, fieldBottom)
 	for (const [index, character] of [...normalized].entries()) {
 		if (character === " ") continue
@@ -139,18 +149,13 @@ function characterGrid(
 	columns: number,
 	rowBottoms: readonly number[]
 ) {
-	const normalized = clean(value).slice(0, columns * rowBottoms.length)
-	rowBottoms.forEach((bottom, row) => {
-		characters(
-			page,
-			font,
-			normalized.slice(row * columns, (row + 1) * columns),
-			equalCells(left, right, columns),
-			bottom,
-			6.4,
-			false
-		)
-	})
+	drawPdfCharacterRows(
+		page,
+		font,
+		value,
+		rowBottoms.map(fieldBottom => ({ left, right, columns, fieldBottom })),
+		{ size: 6.4, bottomGap: BOTTOM_GAP }
+	)
 }
 
 function check(
@@ -202,6 +207,7 @@ function moneyGrid(
 	const numeric = typeof value === "number" ? value : amountValue(value)
 	const [whole = "0", decimals = "00"] = Math.abs(numeric).toFixed(2).split(".")
 	const signedWhole = numeric < 0 ? `-${whole}` : whole
+	assertPdfAmountFits(signedWhole, 12)
 	charactersRight(page, font, signedWhole, equalCells(wholeLeft, separatorLeft, 12), bottom, 6.7)
 	characters(page, font, decimals, equalCells(decimalLeft, right, 2), bottom, 6.7, false)
 }
@@ -213,12 +219,27 @@ const PAGE_ONE_TIN_CELLS: Cell[] = [
 	...equalCells(404.33, 475.52, 5),
 ]
 
-const PAGE_TWO_TIN_CELLS: Cell[] = [
-	...equalCells(22.05, 64.25, 3),
-	...equalCells(78.53, 120.72, 3),
-	...equalCells(134.83, 177.23, 3),
-	...equalCells(191.33, 262.35, 5),
-]
+const PAGE_TWO_TIN_CELLS = equalCells(22.8, 219.35, 14)
+
+// The official VAT PDF preprints a branch code of 00000. Cover each printed
+// glyph inside its cell before placing the taxpayer's actual branch code.
+function erasePrintedBranchCode(
+	page: PDFPage,
+	lefts: readonly number[],
+	top: number,
+	bottom: number
+) {
+	for (const left of lefts) {
+		page.drawRectangle({
+			x: left - 0.5,
+			y: PAGE_HEIGHT - bottom,
+			width: 7.4,
+			height: bottom - top,
+			color: rgb(1, 1, 1),
+			borderWidth: 0,
+		})
+	}
+}
 
 function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 	const computed = calculateBir2550Q(data)
@@ -248,12 +269,30 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 	check(page, font, data.shortPeriodReturn === "yes", 475.8, 489.5, 151.1)
 	check(page, font, data.shortPeriodReturn === "no", 533.3, 546.9, 151.5)
 
-	characters(page, font, editableTinDigits(data.taxpayerTin), PAGE_ONE_TIN_CELLS, 186.03)
+	erasePrintedBranchCode(page, [406.98, 421.38, 435.57, 449.77, 463.97], 171.1, 185.9)
+	characters(page, font, pdfTinDigits(data.taxpayerTin), PAGE_ONE_TIN_CELLS, 186.03)
 	characters(page, font, data.rdoCode, equalCells(546.85, 592.25, 3), 186.03)
 	characterGrid(page, font, data.taxpayerName, 22.9, 591.6, 40, [214.62])
-	characterGrid(page, font, data.registeredAddress, 22.9, 591.6, 40, [243.23, 261.52])
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.registeredAddress,
+		[
+			{ left: 22.9, right: 591.6, columns: 40, fieldBottom: 243.23 },
+			{ left: 22.9, right: 463.23, columns: 31, fieldBottom: 261.52 },
+		],
+		{ size: 6.4, bottomGap: BOTTOM_GAP }
+	)
 	characters(page, font, data.zipCode, equalCells(532.9, 589.42, 4), 261.52)
-	characterGrid(page, font, data.contactNumber.replace(/\D/g, ""), 22.9, 204.43, 12, [284.33])
+	characterGrid(
+		page,
+		font,
+		normalizeBirContactNumber(data.contactNumber, 12),
+		22.9,
+		204.43,
+		12,
+		[284.33]
+	)
 	characterGrid(page, font, data.emailAddress, 204.73, 591.6, 27, [284.33])
 
 	const classificationBoxes: Record<Bir2550QFormData["classification"], Cell> = {
@@ -286,7 +325,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 	const payableBottoms = [
 		362.62, 391.73, 410.05, 428.25, 446.55, 464.75, 483.05, 501.25, 519.55, 537.75, 556.05, 574.25,
 	]
-	text(page, font, data.otherCreditsDescription, 123, 244, 446.55, 5.5)
+	text(page, font, data.otherCreditsDescription, 173.33, 194.58, 446.55, 5.5)
 	payableRows.forEach((value, index) =>
 		moneyGrid(page, font, value, 375.63, 549.1, 563.4, 592.25, payableBottoms[index]!)
 	)
@@ -296,7 +335,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 	text(
 		page,
 		font,
-		`${data.individualSignatory.title} / ${data.individualSignatory.tin}`,
+		pdfSignatoryDetails(data.individualSignatory.title, data.individualSignatory.tin),
 		22.9,
 		295.75,
 		659,
@@ -306,7 +345,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 	text(
 		page,
 		font,
-		`${data.nonIndividualSignatory.title} / ${data.nonIndividualSignatory.tin}`,
+		pdfSignatoryDetails(data.nonIndividualSignatory.title, data.nonIndividualSignatory.tin),
 		319.15,
 		272.45,
 		659,
@@ -318,7 +357,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 	text(page, font, dateText(data.accreditationDateExpiry), 506, 85.5, 701.58, 5.5, "center")
 
 	const paymentBottoms = [755.37, 772.48, 789.58, 817.58]
-	data.paymentRows.slice(0, 4).forEach((row, index) => {
+	data.paymentRows.forEach((row, index) => {
 		const bottom = paymentBottoms[index]!
 		if (index === 3) {
 			drawPdfCharacterRows(
@@ -359,8 +398,15 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 	const computed = calculateBir2550Q(data)
 
-	characters(page, font, editableTinDigits(data.taxpayerTin), PAGE_TWO_TIN_CELLS, 106.7)
-	characterGrid(page, font, data.taxpayerName, 262.35, 589.85, 23, [106.7])
+	erasePrintedBranchCode(page, [151.43, 165.63, 179.73, 193.83, 208.03], 92, 106.6)
+	characters(page, font, pdfTinDigits(data.taxpayerTin), PAGE_TWO_TIN_CELLS, 106.7)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.taxpayerName,
+		[{ left: 219.85, right: 589.85, columns: 26, fieldBottom: 106.7 }],
+		{ size: 6.4, bottomGap: BOTTOM_GAP, overflow: "fit" }
+	)
 
 	const salesRows = [
 		[data.vatableSales, data.vatableOutputTax, 147.92],
@@ -399,7 +445,14 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 		[data.vatExemptImportations, "", 461.35],
 		[computed.currentPurchases, computed.currentInputTax, 479.65],
 	] as const
-	text(page, font, data.otherCurrentDescription, 109.33, 255.35, 429.45, 5.5)
+	drawPdfWrappedText(page, font, data.otherCurrentDescription, {
+		x: 111.83,
+		y: PAGE_HEIGHT - 429.45 + 9,
+		width: 47.45,
+		size: 4.5,
+		lineHeight: 5,
+		maxLines: 2,
+	})
 	for (const [purchases, tax, bottom] of currentRows) {
 		moneyGrid(page, font, purchases, 162.48, 332.9, 347.6, 376.02, bottom)
 		if (String(tax)) moneyGrid(page, font, tax, 376.02, 546.75, 561.45, 589.85, bottom)
@@ -427,7 +480,7 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 	)
 
 	const capitalBottoms = [727.17, 735.67, 744.28]
-	data.capitalGoodRows.slice(0, 3).forEach((row, index) => {
+	data.capitalGoodRows.forEach((row, index) => {
 		const bottom = capitalBottoms[index]!
 		text(page, font, dateText(row.date), 22.05, 57.83, bottom, 4.6, "center")
 		text(page, font, row.sourceCode, 79.88, 32.99, bottom, 5.2, "center")
@@ -472,7 +525,166 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 	money(page, font, computed.advanceVatPayments, 503.15, 87.3, 917.88, 4.8)
 }
 
+function populatedContinuationRows<T extends Record<string, string>>(rows: T[]) {
+	return rows
+		.slice(2)
+		.filter(row =>
+			Object.values(row).some(value => value.trim() && !/^0(?:\.0+)?$/.test(value.trim()))
+		)
+}
+
+function appendScheduleContinuations(pdf: PDFDocument, font: PDFFont, data: Bir2550QFormData) {
+	const withholdingRows = populatedContinuationRows(data.withholdingRows)
+	const advanceRows = populatedContinuationRows(data.advanceVatRows)
+	if (!withholdingRows.length && !advanceRows.length) return
+
+	const continuedSchedules = [withholdingRows.length ? "3" : "", advanceRows.length ? "4" : ""]
+		.filter(Boolean)
+		.join(" and ")
+	text(
+		pdf.getPage(1),
+		font,
+		`SCHEDULE ${continuedSchedules} CONTINUED ON ATTACHED SUPPORTING PAGES. TOTALS INCLUDE ALL ENTRIES.`,
+		22.05,
+		568.4,
+		940,
+		6
+	)
+	const computed = calculateBir2550Q(data)
+	const schedules = [
+		{
+			title: "Schedule 3 - Creditable VAT Withheld",
+			columns: [32, 137, 352, 462, 580],
+			headings: ["Period covered", "Withholding agent", "Income payment", "Tax withheld"],
+			rows: withholdingRows.map(row => [
+				row.periodCovered,
+				row.agentName,
+				formatMoney(amountValue(row.incomePayment)),
+				formatMoney(amountValue(row.taxWithheld)),
+			]),
+			numericColumns: [2, 3],
+			total: computed.creditableVatWithheld,
+			totalLabel: "Total creditable VAT withheld (official return, Item 16)",
+		},
+		{
+			title: "Schedule 4 - Advance Payment of VAT",
+			columns: [32, 115, 260, 405, 500, 580],
+			headings: ["Period covered", "Miller / company", "Taxpayer", "Receipt number", "Amount paid"],
+			rows: advanceRows.map(row => [
+				row.periodCovered,
+				row.millerName,
+				row.taxpayerName,
+				row.officialReceiptNumber,
+				formatMoney(amountValue(row.amountPaid)),
+			]),
+			numericColumns: [4],
+			total: computed.advanceVatPayments,
+			totalLabel: "Total advance VAT payments (official return, Item 17)",
+		},
+	]
+	for (const schedule of schedules) {
+		for (let offset = 0; offset < schedule.rows.length; offset += 20) {
+			const page = pdf.addPage([612, PAGE_HEIGHT])
+			text(page, font, "BIR FORM 2550Q - SUPPORTING SCHEDULE", 32, 548, 54, 14)
+			text(page, font, `${schedule.title} (continuation)`, 32, 548, 80, 11)
+			text(page, font, `Taxpayer: ${data.taxpayerName}`, 32, 548, 105, 9)
+			text(
+				page,
+				font,
+				`TIN: ${pdfTinDigits(data.taxpayerTin)}    Period: ${dateText(data.periodFrom)} - ${dateText(data.periodTo)}`,
+				32,
+				548,
+				124,
+				8
+			)
+			text(
+				page,
+				font,
+				"Entries 1 and 2 appear on the official return. Additional entries follow below.",
+				32,
+				548,
+				149,
+				8
+			)
+			const rows = schedule.rows.slice(offset, offset + 20)
+			const tableTop = 170
+			const headerHeight = 26
+			const rowHeight = 30
+			page.drawRectangle({
+				x: 32,
+				y: PAGE_HEIGHT - tableTop - headerHeight,
+				width: 548,
+				height: headerHeight,
+				color: rgb(0.91, 0.92, 0.93),
+			})
+			for (const [index, heading] of schedule.headings.entries()) {
+				text(
+					page,
+					font,
+					heading,
+					schedule.columns[index]!,
+					schedule.columns[index + 1]! - schedule.columns[index]!,
+					tableTop + 18,
+					7.5
+				)
+			}
+			for (const [index, row] of rows.entries()) {
+				const bottom = tableTop + headerHeight + (index + 1) * rowHeight
+				for (const [column, value] of row.entries()) {
+					text(
+						page,
+						font,
+						value,
+						schedule.columns[column]!,
+						schedule.columns[column + 1]! - schedule.columns[column]!,
+						bottom - 9,
+						7.5,
+						schedule.numericColumns.includes(column) ? "right" : "left"
+					)
+				}
+			}
+			const tableBottom = tableTop + headerHeight + rows.length * rowHeight
+			for (const x of schedule.columns)
+				page.drawLine({
+					start: { x, y: PAGE_HEIGHT - tableTop },
+					end: { x, y: PAGE_HEIGHT - tableBottom },
+					thickness: 0.5,
+					color: rgb(0.35, 0.35, 0.35),
+				})
+			for (const top of [
+				tableTop,
+				...Array.from(
+					{ length: rows.length + 1 },
+					(_, index) => tableTop + headerHeight + index * rowHeight
+				),
+			]) {
+				page.drawLine({
+					start: { x: 32, y: PAGE_HEIGHT - top },
+					end: { x: 580, y: PAGE_HEIGHT - top },
+					thickness: 0.5,
+					color: rgb(0.35, 0.35, 0.35),
+				})
+			}
+			text(page, font, schedule.totalLabel, 32, 430, tableBottom + 32, 8)
+			text(page, font, formatMoney(schedule.total), 462, 118, tableBottom + 32, 9, "right")
+			text(
+				page,
+				font,
+				`Supporting page ${pdf.getPageCount() - 2} - retain with the completed BIR Form 2550Q`,
+				32,
+				548,
+				974,
+				7
+			)
+		}
+	}
+}
+
 export async function buildFilledBir2550Q(data: Bir2550QFormData, templateBytes?: ArrayBuffer) {
+	assertValidBirAmounts(data, false)
+	assertPdfScheduleFits(data.paymentRows.length, 4)
+	assertPdfScheduleFits(data.capitalGoodRows.length, 3)
+
 	let sourceBytes: ArrayBuffer
 	if (templateBytes) sourceBytes = templateBytes
 	else {
@@ -501,6 +713,7 @@ export async function buildFilledBir2550Q(data: Bir2550QFormData, templateBytes?
 	const font = await output.embedFont(await loadOverlayFont(), { subset: true })
 	drawPageOne(output.getPage(0), font, data)
 	drawPageTwo(output.getPage(1), font, data)
+	appendScheduleContinuations(output, font, data)
 	output.setTitle("BIR Form No. 2550Q - Quarterly Value-Added Tax Return")
 	output.setSubject("April 2024 ENCS")
 	output.setCreator("Quanby Accounting")

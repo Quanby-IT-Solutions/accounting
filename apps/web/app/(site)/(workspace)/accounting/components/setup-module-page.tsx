@@ -8,10 +8,8 @@ import {
 	ArrowLeft01Icon,
 	ArrowRight01Icon,
 	CheckmarkCircle02Icon,
-	File01Icon,
 	LogoutIcon,
 	Search01Icon,
-	TimeQuarterPassIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
@@ -31,15 +29,12 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { useSignOutMutation } from "@/features/auth/api/session.hooks"
-import {
-	ModuleMetricCard,
-	ModulePagination,
-	ModuleTableShell,
-} from "@/features/gam/components/module-primitives"
+import { ModulePagination, ModuleTableShell } from "@/features/gam/components/module-primitives"
 
 import { CompanyLogoUpload } from "./company-logo-upload"
 import { SetupLoadingSkeleton } from "./setup-loading-skeleton"
@@ -127,6 +122,7 @@ export type SetupModulePageProps = {
 	initialLoad?: () => Promise<SetupRecord[]>
 	onSave?: (draft: SetupRecord, mode: "create" | "edit") => Promise<string | null>
 	onArchive?: (record: SetupRecord) => Promise<string | null>
+	onRestore?: (record: SetupRecord) => Promise<string | null>
 	fieldOptions?: Record<string, string[]>
 }
 
@@ -181,7 +177,7 @@ export function SetupOnboardingShell({
 	)
 
 	return (
-		<main className="text-foreground min-h-screen bg-[linear-gradient(135deg,#ffffff_0%,#f5f8fc_52%,#ff4040_180%)] px-4 py-5 md:px-8 md:py-8">
+		<main className="text-foreground min-h-screen bg-[image:var(--setup-background)] px-4 py-5 md:px-8 md:py-8">
 			<div className="mx-auto flex w-full max-w-7xl flex-col gap-5">
 				<header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 					<div className="flex items-center gap-3">
@@ -194,7 +190,10 @@ export function SetupOnboardingShell({
 						</div>
 					</div>
 					<div className="flex w-fit flex-wrap items-center gap-2">
-						<Badge variant="outline" className="bg-background text-foreground border-slate-200">
+						<Badge
+							variant="outline"
+							className="bg-background text-foreground dark:border-border border-slate-200"
+						>
 							Step {activeStepIndex + 1} of {SETUP_FLOW_STEPS.length}
 						</Badge>
 						<Button
@@ -203,7 +202,7 @@ export function SetupOnboardingShell({
 							size="sm"
 							onClick={() => signOutMutation.mutate()}
 							disabled={signOutMutation.isPending}
-							className="border-[#204888]/15 bg-white text-[#204888] shadow-sm hover:border-[#d72f35]/30 hover:bg-[#ff4040]/10 hover:text-[#d72f35]"
+							className="dark:bg-card border-[#204888]/15 bg-white text-[#204888] shadow-sm hover:border-[#d72f35]/30 hover:bg-[#ff4040]/10 hover:text-[#d72f35] dark:text-blue-300 dark:hover:text-rose-400"
 						>
 							<HugeiconsIcon icon={LogoutIcon} className="size-4" />
 							{signOutMutation.isPending ? "Logging out..." : "Log out"}
@@ -211,7 +210,7 @@ export function SetupOnboardingShell({
 					</div>
 				</header>
 
-				<nav className="bg-background/95 overflow-x-auto rounded-2xl border border-slate-200 p-2 shadow-sm backdrop-blur">
+				<nav className="bg-background/95 dark:border-border overflow-x-auto rounded-2xl border border-slate-200 p-2 shadow-sm backdrop-blur">
 					<div className="grid min-w-220 grid-cols-5 gap-2">
 						{SETUP_FLOW_STEPS.map((step, index) => {
 							const isActive = index === activeStepIndex
@@ -224,18 +223,18 @@ export function SetupOnboardingShell({
 										isActive
 											? "border-[#d72f35] bg-[#d72f35] text-white shadow-sm shadow-[#ff4040]/20"
 											: isDone
-												? "border-[#204888]/20 bg-[#204888]/10 text-[#204888]"
-												: "bg-background border-slate-200 text-slate-700 hover:bg-[#204888]/5"
+												? "border-[#204888]/20 bg-[#204888]/10 text-[#204888] dark:text-blue-300"
+												: "bg-background dark:border-border border-slate-200 text-slate-700 hover:bg-[#204888]/5 dark:text-slate-300"
 									}`}
 								>
 									<div className="flex items-center gap-2">
 										<span
 											className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
 												isActive
-													? "bg-white text-[#d72f35]"
+													? "dark:bg-card bg-white text-[#d72f35] dark:text-rose-400"
 													: isDone
 														? "bg-[#204888] text-white"
-														: "bg-slate-100 text-slate-500"
+														: "dark:bg-muted/65 bg-slate-100 text-slate-500 dark:text-slate-400"
 											}`}
 										>
 											{isDone ? (
@@ -248,7 +247,7 @@ export function SetupOnboardingShell({
 									</div>
 									<div
 										className={`mt-1 truncate text-xs ${
-											isActive ? "text-white/85" : "text-slate-500"
+											isActive ? "text-white/85" : "text-slate-500 dark:text-slate-400"
 										}`}
 									>
 										{step.title}
@@ -269,7 +268,9 @@ export function SetupOnboardingShell({
 								<h1 className="text-foreground mt-3 text-2xl font-semibold tracking-tight md:text-3xl">
 									{title}
 								</h1>
-								<p className="mt-2 max-w-2xl text-sm text-slate-600 md:text-base">{description}</p>
+								<p className="mt-2 max-w-2xl text-sm text-slate-600 md:text-base dark:text-slate-300">
+									{description}
+								</p>
 							</div>
 						</div>
 					</div>
@@ -311,15 +312,15 @@ function formatValue(value: string | undefined, format: SetupColumn["format"] = 
 function getStatusChipClass(status: string) {
 	const normalized = status.trim().toLowerCase()
 	if (["active", "complete", "completed", "online", "good standing"].includes(normalized)) {
-		return "bg-emerald-100 text-emerald-700"
+		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
 	}
 	if (["for review", "watchlist", "draft"].includes(normalized)) {
-		return "bg-amber-100 text-amber-800"
+		return "bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300"
 	}
 	if (["archived", "inactive", "blocked", "offline"].includes(normalized)) {
-		return "bg-rose-100 text-rose-700"
+		return "bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
 	}
-	return "bg-slate-100 text-slate-700"
+	return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
 }
 
 function makeEmptyDraft(fields: SetupFormField[], status = "Draft") {
@@ -349,11 +350,6 @@ function categoryHref(category: string) {
 	return `/accounting?category=${category.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`
 }
 
-function MetricIcon({ index }: { index: number }) {
-	const icon = index === 0 ? File01Icon : index === 1 ? CheckmarkCircle02Icon : TimeQuarterPassIcon
-	return <HugeiconsIcon icon={icon} className="size-5" />
-}
-
 export function SetupModulePage({
 	embeddedCreate,
 	title,
@@ -368,8 +364,6 @@ export function SetupModulePage({
 	tabs = [],
 	columnsByTab,
 	fields,
-	metrics,
-	requirements,
 	previewSections,
 	linkedActions = [],
 	formDescription,
@@ -385,6 +379,7 @@ export function SetupModulePage({
 	initialLoad,
 	onSave,
 	onArchive,
+	onRestore,
 	fieldOptions,
 }: SetupModulePageProps) {
 	const { data: session, isPending } = authClient.useSession()
@@ -441,9 +436,6 @@ export function SetupModulePage({
 
 	const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE))
 	const pageRows = filteredRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
-	const metricCards = metrics(rows)
-	const requirementItems = typeof requirements === "function" ? requirements(rows) : requirements
-	const completedRequirements = requirementItems.filter(requirement => requirement.met).length
 	const activeStepIndex = Math.max(
 		0,
 		SETUP_FLOW_STEPS.findIndex(
@@ -604,8 +596,26 @@ export function SetupModulePage({
 		return true
 	}
 
-	function restoreRecord(record: SetupRecord) {
+	async function restoreRecord(record: SetupRecord) {
 		setRowActionError(null)
+		if (onRestore) {
+			try {
+				const error = await onRestore(record)
+				if (error) {
+					setRowActionError(error)
+					return false
+				}
+				if (initialLoad) setRows(await initialLoad())
+				else
+					setRows(current =>
+						current.map(row => (row.id === record.id ? { ...row, status: "Draft" } : row))
+					)
+				return true
+			} catch (error) {
+				setRowActionError(error instanceof Error ? error.message : "Unable to restore this record.")
+				return false
+			}
+		}
 		setRows(current =>
 			current.map(row => (row.id === record.id ? { ...row, status: "Draft" } : row))
 		)
@@ -619,7 +629,7 @@ export function SetupModulePage({
 			const success =
 				pendingRowAction.type === "archive"
 					? await archiveRecord(pendingRowAction.record)
-					: restoreRecord(pendingRowAction.record)
+					: await restoreRecord(pendingRowAction.record)
 			if (success) setPendingRowAction(null)
 		} finally {
 			setIsRowActionSaving(false)
@@ -1090,7 +1100,7 @@ export function SetupModulePage({
 
 	if (isOnboarding) {
 		return (
-			<main className="text-foreground min-h-screen bg-[linear-gradient(135deg,#ffffff_0%,#f5f8fc_52%,#ff4040_180%)] px-4 py-5 md:px-8 md:py-8">
+			<main className="text-foreground min-h-screen bg-[image:var(--setup-background)] px-4 py-5 md:px-8 md:py-8">
 				<div className="mx-auto flex w-full max-w-7xl flex-col gap-5">
 					<header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 						<div className="flex items-center gap-3">
@@ -1099,13 +1109,15 @@ export function SetupModulePage({
 							</div>
 							<div>
 								<div className="text-foreground text-lg font-semibold">Quanby POS + Accounting</div>
-								<div className="text-sm text-slate-600">Initial workspace setup</div>
+								<div className="text-sm text-slate-600 dark:text-slate-300">
+									Initial workspace setup
+								</div>
 							</div>
 						</div>
 						<div className="flex w-fit flex-wrap items-center gap-2">
 							<Badge
 								variant="outline"
-								className="bg-background w-fit border-slate-200 text-slate-700"
+								className="bg-background dark:border-border w-fit border-slate-200 text-slate-700 dark:text-slate-300"
 							>
 								Step {activeStepIndex + 1} of {SETUP_FLOW_STEPS.length}
 							</Badge>
@@ -1115,7 +1127,7 @@ export function SetupModulePage({
 								size="sm"
 								onClick={() => signOutMutation.mutate()}
 								disabled={signOutMutation.isPending}
-								className="border-[#204888]/15 bg-white text-[#204888] shadow-sm hover:border-[#d72f35]/30 hover:bg-[#ff4040]/10 hover:text-[#d72f35]"
+								className="dark:bg-card border-[#204888]/15 bg-white text-[#204888] shadow-sm hover:border-[#d72f35]/30 hover:bg-[#ff4040]/10 hover:text-[#d72f35] dark:text-blue-300 dark:hover:text-rose-400"
 							>
 								<HugeiconsIcon icon={LogoutIcon} className="size-4" />
 								{signOutMutation.isPending ? "Logging out..." : "Log out"}
@@ -1123,7 +1135,7 @@ export function SetupModulePage({
 						</div>
 					</header>
 
-					<nav className="bg-background/95 overflow-x-auto rounded-2xl border border-slate-200 p-2 shadow-sm backdrop-blur">
+					<nav className="bg-background/95 dark:border-border overflow-x-auto rounded-2xl border border-slate-200 p-2 shadow-sm backdrop-blur">
 						<div className="grid min-w-220 grid-cols-5 gap-2">
 							{SETUP_FLOW_STEPS.map((step, index) => {
 								const isActive = index === activeStepIndex
@@ -1136,18 +1148,18 @@ export function SetupModulePage({
 											isActive
 												? "border-[#d72f35] bg-[#d72f35] text-white shadow-sm shadow-[#ff4040]/20"
 												: isDone
-													? "border-[#204888]/20 bg-[#204888]/10 text-[#204888]"
-													: "bg-background border-slate-200 text-slate-700 hover:bg-[#204888]/5"
+													? "border-[#204888]/20 bg-[#204888]/10 text-[#204888] dark:text-blue-300"
+													: "bg-background dark:border-border border-slate-200 text-slate-700 hover:bg-[#204888]/5 dark:text-slate-300"
 										}`}
 									>
 										<div className="flex items-center gap-2">
 											<span
 												className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
 													isActive
-														? "bg-white text-[#d72f35]"
+														? "dark:bg-card bg-white text-[#d72f35] dark:text-rose-400"
 														: isDone
 															? "bg-[#204888] text-white"
-															: "bg-slate-100 text-slate-500"
+															: "dark:bg-muted/65 bg-slate-100 text-slate-500 dark:text-slate-400"
 												}`}
 											>
 												{isDone ? (
@@ -1160,7 +1172,7 @@ export function SetupModulePage({
 										</div>
 										<div
 											className={`mt-1 truncate text-xs ${
-												isActive ? "text-white/85" : "text-slate-500"
+												isActive ? "text-white/85" : "text-slate-500 dark:text-slate-400"
 											}`}
 										>
 											{step.title}
@@ -1181,7 +1193,7 @@ export function SetupModulePage({
 									<h1 className="text-foreground mt-3 text-2xl font-semibold tracking-tight md:text-3xl">
 										{title}
 									</h1>
-									<p className="mt-2 max-w-2xl text-sm text-slate-600 md:text-base">
+									<p className="mt-2 max-w-2xl text-sm text-slate-600 md:text-base dark:text-slate-300">
 										{description}
 									</p>
 								</div>
@@ -1200,7 +1212,7 @@ export function SetupModulePage({
 											>
 												<Label
 													htmlFor={`onboarding-${shortTitle}-${field.key}`}
-													className="text-slate-800"
+													className="dark:text-foreground text-slate-800"
 												>
 													{field.label}
 													{field.required ? <span className="text-destructive"> *</span> : null}
@@ -1222,14 +1234,14 @@ export function SetupModulePage({
 														disabled={field.readOnly}
 														placeholder={field.placeholder}
 														onChange={event => updateDraftValue(field.key, event.target.value)}
-														className="bg-background! text-foreground! mt-1 min-h-20 rounded-2xl border-slate-200 placeholder:text-slate-400"
+														className="bg-background! text-foreground! dark:border-border mt-1 min-h-20 rounded-2xl border-slate-200 placeholder:text-slate-400"
 													/>
 												) : field.type === "select" ? (
 													<select
 														id={`onboarding-${shortTitle}-${field.key}`}
 														value={draft[field.key] ?? ""}
 														onChange={event => updateDraftValue(field.key, event.target.value)}
-														className="bg-background text-foreground mt-1 h-10 w-full rounded-2xl border border-slate-200 px-3 text-sm"
+														className="bg-background text-foreground dark:border-border mt-1 h-10 w-full rounded-2xl border border-slate-200 px-3 text-sm"
 													>
 														<option value="">Select {field.label}</option>
 														{(fieldOptions?.[field.key] ?? field.options)?.map(option => (
@@ -1259,21 +1271,24 @@ export function SetupModulePage({
 														value={draft[field.key] ?? ""}
 														placeholder={field.placeholder}
 														onChange={event => updateDraftValue(field.key, event.target.value)}
-														className="bg-background! text-foreground! mt-1 h-10 rounded-2xl border-slate-200 placeholder:text-slate-400"
+														className="bg-background! text-foreground! dark:border-border mt-1 h-10 rounded-2xl border-slate-200 placeholder:text-slate-400"
 													/>
 												)}
 											</div>
 										))}
 									{setupStep !== "company" && !embeddedCreate ? (
 										<div>
-											<Label htmlFor={`onboarding-${shortTitle}-status`} className="text-slate-800">
+											<Label
+												htmlFor={`onboarding-${shortTitle}-status`}
+												className="dark:text-foreground text-slate-800"
+											>
 												Status
 											</Label>
 											<select
 												id={`onboarding-${shortTitle}-status`}
 												value={draft.status}
 												onChange={event => updateDraftValue("status", event.target.value)}
-												className="bg-background text-foreground mt-1 h-10 w-full rounded-2xl border border-slate-200 px-3 text-sm"
+												className="bg-background text-foreground dark:border-border mt-1 h-10 w-full rounded-2xl border border-slate-200 px-3 text-sm"
 											>
 												{DEFAULT_STATUSES.filter(status => status !== "All").map(status => (
 													<option key={status} value={status}>
@@ -1288,13 +1303,13 @@ export function SetupModulePage({
 						) : null}
 
 						{showOnboardingRecords ? (
-							<div className="border-t border-slate-200 px-5 py-5 md:px-7">
+							<div className="dark:border-border border-t border-slate-200 px-5 py-5 md:px-7">
 								<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 									<div>
 										<h2 className="text-foreground text-base font-semibold">
 											Current {shortTitle} Records
 										</h2>
-										<p className="mt-1 text-sm text-slate-600">
+										<p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
 											Review the records that will be used for this setup step.
 										</p>
 									</div>
@@ -1308,9 +1323,9 @@ export function SetupModulePage({
 									</Button>
 								</div>
 
-								<div className="mt-4 max-h-[60vh] overflow-auto rounded-2xl border border-slate-200">
+								<RecordTableViewport className="dark:border-border mt-4 rounded-2xl border border-slate-200">
 									<table className="w-full min-w-230 text-sm">
-										<thead className="bg-muted text-left text-slate-700">
+										<thead className="bg-muted text-left text-slate-700 dark:text-slate-300">
 											<tr>
 												<th className="px-3 py-2 font-semibold">Reference</th>
 												{columns.map(column => (
@@ -1324,7 +1339,7 @@ export function SetupModulePage({
 										</thead>
 										<tbody className="bg-background text-foreground">
 											{rows.map(row => (
-												<tr key={row.id} className="border-t border-slate-200">
+												<tr key={row.id} className="dark:border-border border-t border-slate-200">
 													<td className="px-3 py-3 align-top font-medium">{row.referenceNo}</td>
 													{columns.map(column => (
 														<td key={column.key} className="px-3 py-3 align-top">
@@ -1332,7 +1347,7 @@ export function SetupModulePage({
 																{formatValue(row[column.key], column.format)}
 															</div>
 															{column.subKey ? (
-																<div className="mt-1 text-xs text-slate-500">
+																<div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
 																	{formatValue(row[column.subKey])}
 																</div>
 															) : null}
@@ -1374,7 +1389,7 @@ export function SetupModulePage({
 												<tr>
 													<td
 														colSpan={columns.length + 3}
-														className="px-3 py-8 text-center text-slate-500"
+														className="px-3 py-8 text-center text-slate-500 dark:text-slate-400"
 													>
 														No records yet.
 													</td>
@@ -1382,7 +1397,7 @@ export function SetupModulePage({
 											) : null}
 										</tbody>
 									</table>
-								</div>
+								</RecordTableViewport>
 							</div>
 						) : null}
 
@@ -1403,7 +1418,9 @@ export function SetupModulePage({
 								Previous
 							</Button>
 							{savedStepAt ? (
-								<div className="text-sm font-medium text-[#204888]">Saved {savedStepAt}</div>
+								<div className="text-sm font-medium text-[#204888] dark:text-blue-300">
+									Saved {savedStepAt}
+								</div>
 							) : null}
 							<Button
 								type="button"
@@ -1434,356 +1451,251 @@ export function SetupModulePage({
 			description={description}
 			breadcrumbs={breadcrumbs}
 			headerChildren={
-				<div className="flex flex-wrap items-center justify-end gap-2">
-					<Badge variant="default">{category}</Badge>
-					<Badge variant="outline">{rows.length} records</Badge>
-					{canCreateRecord ? (
-						<Button type="button" onClick={openCreate}>
-							Add {shortTitle}
-						</Button>
-					) : null}
-				</div>
+				canCreateRecord ? (
+					<Button type="button" onClick={openCreate}>
+						Add {shortTitle}
+					</Button>
+				) : undefined
 			}
 		>
 			<div className="space-y-4">
 				{beforeContent}
+				{!dialogMode && (formError || rowActionError) ? (
+					<div
+						role="alert"
+						className="border-destructive/40 bg-destructive/5 text-destructive rounded-lg border p-3 text-sm"
+					>
+						{formError || rowActionError}
+					</div>
+				) : null}
 
 				{profileLayout && profileRecord ? (
-					<section className="bg-background overflow-hidden rounded-lg border">
-						<div className="bg-muted border-b px-5 py-5">
-							<div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-								<div className="flex min-w-0 items-start gap-4">
-									<div
-										className="bg-background text-foreground flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-lg border text-2xl font-bold shadow-sm"
-										style={{
-											borderColor: profileRecord.profileAccentColor || undefined,
-										}}
-									>
-										{profileRecord.logoUrl ? (
-											<Image
-												src={profileRecord.logoUrl}
-												alt={
-													profileRecord.logoAlt ||
-													`${profileRecord.tradeName || profileRecord.legalName} logo`
-												}
-												width={80}
-												height={80}
-												className="size-full object-contain p-2"
-												unoptimized
-											/>
-										) : (
-											String(profileRecord.tradeName || profileRecord.legalName || shortTitle)
-												.split(/\s+/)
-												.filter(Boolean)
-												.slice(0, 2)
-												.map(word => word[0]?.toUpperCase())
-												.join("") || "CP"
-										)}
-									</div>
-									<div className="min-w-0">
-										<div className="flex flex-wrap items-center gap-2">
-											<h2 className="text-foreground text-2xl font-semibold tracking-normal">
-												{profileRecord.legalName}
-											</h2>
-											{setupStep !== "company" && !embeddedCreate ? (
-												<span
-													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(profileRecord.status)}`}
-												>
-													{profileRecord.status}
-												</span>
-											) : null}
-										</div>
-										<div className="text-muted-foreground mt-1 text-sm">
-											{profileRecord.tradeName} · {profileRecord.businessStyle}
-										</div>
-										<div className="mt-3 flex flex-wrap gap-2 text-xs">
-											<Badge variant="outline">TIN {profileRecord.tin}</Badge>
-											<Badge variant="outline">{profileRecord.rdoCode}</Badge>
-											<Badge variant="outline">{profileRecord.issuingScope}</Badge>
-										</div>
-									</div>
+					<section className="bg-card rounded-lg border p-5 sm:p-6">
+						<div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+							<div className="flex min-w-0 items-center gap-3">
+								<div className="bg-background text-foreground flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border text-lg font-semibold">
+									{profileRecord.logoUrl ? (
+										<Image
+											src={profileRecord.logoUrl}
+											alt={
+												profileRecord.logoAlt ||
+												`${profileRecord.tradeName || profileRecord.legalName} logo`
+											}
+											width={56}
+											height={56}
+											className="size-full object-contain p-1"
+											unoptimized
+										/>
+									) : (
+										String(profileRecord.tradeName || profileRecord.legalName || shortTitle)
+											.split(/\s+/)
+											.filter(Boolean)
+											.slice(0, 2)
+											.map(word => word[0]?.toUpperCase())
+											.join("") || "CP"
+									)}
 								</div>
-								<div className="flex flex-wrap gap-2">
-									<Button type="button" variant="outline" onClick={() => openView(profileRecord)}>
-										View Record
-									</Button>
-									<Button type="button" onClick={() => openEdit(profileRecord)}>
-										Edit Profile
-									</Button>
+								<div className="min-w-0">
+									<div className="flex flex-wrap items-center gap-2">
+										<h2 className="text-foreground text-lg font-semibold break-words">
+											{profileRecord.legalName}
+										</h2>
+										<span
+											className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${getStatusChipClass(profileRecord.status)}`}
+										>
+											{profileRecord.status}
+										</span>
+									</div>
+									<p className="text-muted-foreground mt-1 text-sm break-words">
+										{profileRecord.tradeName}
+									</p>
 								</div>
 							</div>
-						</div>
-
-						<div className="grid gap-0 lg:grid-cols-[minmax(0,1fr)_22rem]">
-							<div className="divide-y">
-								{previewSections.map(section => (
-									<section key={section.title} className="px-5 py-5">
-										<h3 className="text-foreground text-sm font-semibold">{section.title}</h3>
-										<div className="mt-4 grid gap-4 sm:grid-cols-2">
-											{section.fields.map(fieldKey => (
-												<div key={fieldKey} className="min-w-0">
-													<div className="text-muted-foreground text-xs font-medium">
-														{fieldLabel(fieldKey)}
-													</div>
-													<div className="text-foreground mt-1 text-sm font-medium break-words">
-														{profileRecord[fieldKey] || "-"}
-													</div>
-												</div>
-											))}
-										</div>
-									</section>
-								))}
+							<div className="flex shrink-0 flex-wrap gap-2">
+								<Button type="button" variant="outline" onClick={() => openView(profileRecord)}>
+									View Record
+								</Button>
+								<Button type="button" onClick={() => openEdit(profileRecord)}>
+									Edit Profile
+								</Button>
 							</div>
-
-							<aside className="bg-muted border-t p-5 lg:border-t-0 lg:border-l">
-								<div className="space-y-5">
-									<div>
-										<h3 className="text-foreground text-sm font-semibold">BIR Document</h3>
-										<div className="bg-background mt-3 rounded-lg border p-4">
-											<div className="text-muted-foreground text-xs font-medium">Primary Label</div>
-											<div className="mt-1 text-xl font-semibold">
-												{profileRecord.defaultGoodsInvoiceTitle || "Invoice"}
-											</div>
-											<div className="text-muted-foreground mt-2 text-xs">
-												Automatically derived from issuing scope.
-											</div>
-										</div>
-									</div>
-									<div>
-										<h3 className="text-foreground text-sm font-semibold">Profile Summary</h3>
-										<div className="bg-background mt-3 rounded-lg border p-4">
-											<div className="space-y-3 text-sm">
-												<div>
-													<div className="text-muted-foreground text-xs font-medium">Reference</div>
-													<div className="mt-1 font-medium">{profileRecord.referenceNo}</div>
-												</div>
-												<div>
-													<div className="text-muted-foreground text-xs font-medium">Contact</div>
-													<div className="mt-1 font-medium">{profileRecord.registeredEmail}</div>
-													<div className="text-muted-foreground text-xs">
-														{profileRecord.registeredPhone}
-													</div>
-												</div>
-												<div>
-													<div className="text-muted-foreground text-xs font-medium">Software</div>
-													<div className="mt-1 font-medium">{profileRecord.softwareName}</div>
-													<div className="text-muted-foreground text-xs">
-														Version {profileRecord.softwareVersion}
-													</div>
-												</div>
-											</div>
-										</div>
-									</div>
-								</div>
-							</aside>
 						</div>
+						<dl className="mt-6 grid gap-x-8 gap-y-5 border-t pt-5 sm:grid-cols-2 lg:grid-cols-3">
+							{[
+								"tin",
+								"rdoCode",
+								"businessTaxRegime",
+								"issuingScope",
+								"registeredEmail",
+								"businessAddress",
+							].map(fieldKey => (
+								<div key={fieldKey} className="min-w-0">
+									<dt className="text-muted-foreground text-xs">{fieldLabel(fieldKey)}</dt>
+									<dd className="text-foreground mt-1 text-sm break-words">
+										{profileRecord[fieldKey] || "—"}
+									</dd>
+								</div>
+							))}
+						</dl>
 					</section>
 				) : (
-					<>
-						<div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-							{metricCards.map((metric, index) => (
-								<ModuleMetricCard
-									key={metric.label}
-									label={metric.label}
-									value={metric.value}
-									tooltipText={metric.detail}
-									icon={metric.icon ?? <MetricIcon index={index} />}
-								/>
-							))}
-						</div>
-
-						<div className="bg-background rounded-lg border p-4">
-							<div className="mb-4 flex flex-col gap-3 border-b pb-4 lg:flex-row lg:items-end lg:justify-between">
-								<div>
-									<div className="text-foreground text-base font-semibold">
-										{shortTitle} Records
-									</div>
-									<div className="text-muted-foreground mt-1 text-sm">
-										Search and filter the records available for invoicing.
-									</div>
-								</div>
-								<div className="flex w-full flex-col gap-2 sm:flex-row lg:w-auto">
-									<select
-										value={statusFilter}
-										onChange={event => {
-											setStatusFilter(event.target.value as (typeof DEFAULT_STATUSES)[number])
-											setPage(1)
-										}}
-										aria-label="Filter by status"
-										className="border-input bg-background h-9 rounded-lg border px-3 text-sm"
-									>
-										{DEFAULT_STATUSES.map(status => (
-											<option key={status} value={status}>
-												{status === "All" ? "All statuses" : status}
-											</option>
-										))}
-									</select>
-									<div className="relative w-full sm:w-80">
-										<HugeiconsIcon
-											icon={Search01Icon}
-											className="text-muted-foreground absolute top-2.5 left-3 size-4"
-										/>
-										<Input
-											value={search}
-											onChange={event => {
-												setSearch(event.target.value)
+					<div className="bg-card min-w-0 rounded-lg border p-4">
+						<div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+							{tabs.length > 0 ? (
+								<div
+									className="bg-muted flex w-fit max-w-full flex-wrap gap-1 rounded-lg p-1"
+									role="group"
+									aria-label={`${shortTitle} categories`}
+								>
+									{tabs.map(tab => (
+										<button
+											key={tab.value}
+											type="button"
+											aria-pressed={activeTab === tab.value}
+											onClick={() => {
+												setActiveTab(tab.value)
 												setPage(1)
 											}}
-											placeholder={`Search ${shortTitle.toLowerCase()}`}
-											className="pl-9"
-										/>
-									</div>
+											className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${activeTab === tab.value ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"}`}
+										>
+											{tab.label}
+										</button>
+									))}
 								</div>
+							) : null}
+							<div className="flex w-full flex-col gap-2 sm:ml-auto sm:w-auto sm:flex-row">
+								<div className="relative w-full sm:w-64">
+									<HugeiconsIcon
+										icon={Search01Icon}
+										className="text-muted-foreground pointer-events-none absolute top-2.5 left-3 size-4"
+									/>
+									<Input
+										value={search}
+										onChange={event => {
+											setSearch(event.target.value)
+											setPage(1)
+										}}
+										aria-label={`Search ${shortTitle.toLowerCase()}`}
+										placeholder={`Search ${shortTitle.toLowerCase()}`}
+										className="pl-9"
+									/>
+								</div>
+								<select
+									value={statusFilter}
+									onChange={event => {
+										setStatusFilter(event.target.value as (typeof DEFAULT_STATUSES)[number])
+										setPage(1)
+									}}
+									aria-label="Filter by status"
+									className="border-input bg-background h-9 rounded-md border px-3 text-sm"
+								>
+									{DEFAULT_STATUSES.map(status => (
+										<option key={status} value={status}>
+											{status === "All" ? "All statuses" : status}
+										</option>
+									))}
+								</select>
 							</div>
-							{tabs.length > 0 ? (
-								<div className="bg-muted/30 mb-5 flex justify-center rounded-2xl border p-3">
-									<div className="flex w-full max-w-xl items-center justify-center">
-										{tabs.map((tab, index) => {
-											const isActive = activeTab === tab.value
-											const isComplete = tabs.findIndex(item => item.value === activeTab) > index
-											return (
-												<div key={tab.value} className="flex min-w-0 flex-1 items-center">
-													<button
-														type="button"
-														onClick={() => {
-															setActiveTab(tab.value)
-															setPage(1)
-														}}
-														className="group flex min-w-0 flex-1 flex-col items-center gap-2 text-center"
-														aria-current={isActive ? "step" : undefined}
-													>
-														<span
-															className={`flex size-9 items-center justify-center rounded-full border-2 text-sm font-bold transition ${
-																isActive || isComplete
-																	? "border-primary bg-primary text-primary-foreground shadow-sm"
-																	: "border-border bg-background text-muted-foreground group-hover:border-primary/50"
-															}`}
-														>
-															{index + 1}
-														</span>
-														<span
-															className={`truncate text-sm font-semibold ${
-																isActive ? "text-primary" : "text-muted-foreground"
-															}`}
-														>
-															{tab.label}
-														</span>
-													</button>
-													{index < tabs.length - 1 ? (
-														<span
-															className={`mx-2 h-0.5 flex-1 transition ${
-																isComplete ? "bg-primary" : "bg-border"
-															}`}
-														/>
-													) : null}
-												</div>
-											)
-										})}
-									</div>
-								</div>
-							) : null}
-
-							{rowActionError ? (
-								<div className="border-destructive/40 bg-destructive/5 text-destructive mt-3 rounded-lg border p-3 text-sm">
-									{rowActionError}
-								</div>
-							) : null}
-
-							<ModuleTableShell>
-								<table className="w-full min-w-245 text-sm">
-									<thead>
-										<tr className="bg-muted/60 border-b text-left">
-											<th className="px-3 py-2 font-semibold">Reference</th>
-											{visibleColumns.map(column => (
-												<th key={column.key} className="px-3 py-2 font-semibold">
-													{column.label}
-												</th>
-											))}
-											<th className="px-3 py-2 font-semibold">Status</th>
-											<th className="px-3 py-2 text-right font-semibold">Actions</th>
-										</tr>
-									</thead>
-									<tbody>
-										{pageRows.map(row => (
-											<tr key={row.id} className="border-b last:border-0">
-												<td className="px-3 py-3 align-top font-medium">{row.referenceNo}</td>
-												{visibleColumns.map(column => (
-													<td key={column.key} className="px-3 py-3 align-top">
-														<div className="font-medium">
-															{formatValue(row[column.key], column.format)}
-														</div>
-														{column.subKey ? (
-															<div className="text-muted-foreground text-xs">
-																{formatValue(row[column.subKey])}
-															</div>
-														) : null}
-													</td>
-												))}
-												<td className="px-3 py-3 align-top">
-													<span
-														className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(row.status)}`}
-													>
-														{row.status}
-													</span>
-												</td>
-												<td className="px-3 py-3 text-right align-top">
-													<DataTableRowActions
-														row={row}
-														onView={openView}
-														onEdit={openEdit}
-														customActions={
-															row.status === "Archived"
-																? [
-																		{
-																			label: "Restore",
-																			onClick: record =>
-																				setPendingRowAction({ type: "restore", record }),
-																		},
-																	]
-																: [
-																		{
-																			label: "Archive",
-																			onClick: record =>
-																				setPendingRowAction({ type: "archive", record }),
-																		},
-																	]
-														}
-													/>
-												</td>
-											</tr>
-										))}
-										{pageRows.length === 0 ? (
-											<tr>
-												<td
-													colSpan={visibleColumns.length + 3}
-													className="text-muted-foreground px-3 py-8 text-center"
-												>
-													No records match the current filters.
-												</td>
-											</tr>
-										) : null}
-									</tbody>
-								</table>
-							</ModuleTableShell>
-
-							<ModulePagination page={page} totalPages={totalPages} onPageChange={setPage} />
 						</div>
-					</>
+
+						<ModuleTableShell className="mt-0 rounded-none border-0">
+							<table className="w-full min-w-245 text-sm">
+								<thead>
+									<tr className="bg-muted/60 border-b text-left">
+										<th className="px-3 py-2 font-semibold">Reference</th>
+										{visibleColumns.map(column => (
+											<th key={column.key} className="px-3 py-2 font-semibold">
+												{column.label}
+											</th>
+										))}
+										<th className="px-3 py-2 font-semibold">Status</th>
+										<th className="px-3 py-2 text-right font-semibold">Actions</th>
+									</tr>
+								</thead>
+								<tbody>
+									{pageRows.map(row => (
+										<tr key={row.id} className="border-b last:border-0">
+											<td className="px-3 py-3 align-top font-medium">{row.referenceNo}</td>
+											{visibleColumns.map(column => (
+												<td key={column.key} className="px-3 py-3 align-top">
+													<div className="font-medium">
+														{formatValue(row[column.key], column.format)}
+													</div>
+													{column.subKey ? (
+														<div className="text-muted-foreground text-xs">
+															{formatValue(row[column.subKey])}
+														</div>
+													) : null}
+												</td>
+											))}
+											<td className="px-3 py-3 align-top">
+												<span
+													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(row.status)}`}
+												>
+													{row.status}
+												</span>
+											</td>
+											<td className="px-3 py-3 text-right align-top">
+												<DataTableRowActions
+													row={row}
+													onView={openView}
+													onEdit={openEdit}
+													customActions={
+														row.status === "Archived"
+															? [
+																	{
+																		label: "Restore",
+																		onClick: record =>
+																			setPendingRowAction({ type: "restore", record }),
+																	},
+																]
+															: [
+																	{
+																		label: "Archive",
+																		onClick: record =>
+																			setPendingRowAction({ type: "archive", record }),
+																	},
+																]
+													}
+												/>
+											</td>
+										</tr>
+									))}
+									{pageRows.length === 0 ? (
+										<tr>
+											<td
+												colSpan={visibleColumns.length + 3}
+												className="text-muted-foreground px-3 py-8 text-center"
+											>
+												No records match the current filters.
+											</td>
+										</tr>
+									) : null}
+								</tbody>
+							</table>
+						</ModuleTableShell>
+
+						<ModulePagination
+							page={page}
+							totalPages={totalPages}
+							totalItems={filteredRows.length}
+							onPageChange={setPage}
+						/>
+					</div>
 				)}
 
 				{linkedActions.length > 0 ? (
-					<div className="grid gap-3 md:grid-cols-3">
+					<nav aria-label="Related pages" className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
 						{linkedActions.map(action => (
 							<a
 								key={action.href}
 								href={action.href}
-								className="hover:border-primary/50 hover:bg-primary/5 bg-background rounded-lg border p-4 transition"
+								className="text-muted-foreground hover:text-foreground underline-offset-4 hover:underline"
 							>
-								<div className="font-semibold">{action.label}</div>
-								<div className="text-muted-foreground mt-1 text-sm">{action.note}</div>
+								{action.label}
 							</a>
 						))}
-					</div>
+					</nav>
 				) : null}
 			</div>
 

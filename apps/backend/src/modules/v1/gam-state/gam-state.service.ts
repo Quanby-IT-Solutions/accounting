@@ -1,8 +1,13 @@
-import { Injectable } from "@nestjs/common"
+import { ForbiddenException, Injectable } from "@nestjs/common"
 import { and, desc, eq, gte, ilike, lte, or, sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import { gamActivityLogs, gamPageCollections, users } from "@repo/db/schema"
+
+function assertPublicCollection(moduleKey: string) {
+	if (moduleKey.startsWith("offline-sync"))
+		throw new ForbiddenException("Offline sync receipts are managed by the server.")
+}
 
 @Injectable()
 export class GamStateService {
@@ -123,6 +128,7 @@ export class GamStateService {
 	}
 
 	async getCollection(moduleKey: string, collectionKey: string) {
+		assertPublicCollection(moduleKey)
 		const [row] = await this.db
 			.select({
 				payload: gamPageCollections.payload,
@@ -156,6 +162,7 @@ export class GamStateService {
 		description?: string
 		actorId?: string | null
 	}) {
+		assertPublicCollection(params.moduleKey)
 		const now = new Date()
 		const action = params.action?.trim().slice(0, 80) || "upsert"
 		const description = params.description?.slice(0, 500)
@@ -203,6 +210,7 @@ export class GamStateService {
 		description?: string
 		actorId?: string | null
 	}) {
+		assertPublicCollection(params.moduleKey)
 		const now = new Date()
 		const action = params.action?.trim().slice(0, 80) || "delete"
 		const description = params.description?.slice(0, 500)

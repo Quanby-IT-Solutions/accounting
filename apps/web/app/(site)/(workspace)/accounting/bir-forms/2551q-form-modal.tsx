@@ -21,6 +21,8 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { BirValidationSummary } from "@/features/bir-compliance/components/bir-validation-summary"
+import { normalizeBirRate } from "@/features/bir-compliance/lib/tax-arithmetic"
 
 import {
 	calculateBir2551Q,
@@ -44,6 +46,10 @@ type Props = {
 	onSave: () => void
 	onDownload: () => void
 	isGenerating: boolean
+	isSaving?: boolean
+	downloadDisabled?: boolean
+	readOnly?: boolean
+	sourceGenerated?: boolean
 	previewSource: string
 	previewError: string | null
 }
@@ -54,6 +60,7 @@ function Control({
 	value,
 	onChange,
 	type = "text",
+	maxLength,
 	readOnly,
 	error,
 }: {
@@ -62,6 +69,7 @@ function Control({
 	value: string
 	onChange?: (value: string) => void
 	type?: "date" | "email" | "text"
+	maxLength?: number
 	readOnly?: boolean
 	error?: string
 }) {
@@ -72,6 +80,7 @@ function Control({
 				id={id}
 				type={type}
 				value={value}
+				maxLength={maxLength}
 				readOnly={readOnly}
 				onChange={event => onChange?.(event.target.value)}
 				aria-invalid={Boolean(error)}
@@ -130,7 +139,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Group({ title, children }: { title: string; children: ReactNode }) {
 	return (
 		<div className="bg-muted/20 space-y-3 rounded-lg border p-3">
-			<h3 className="text-xs font-semibold uppercase tracking-wide">{title}</h3>
+			<h3 className="text-xs font-semibold tracking-wide uppercase">{title}</h3>
 			{children}
 		</div>
 	)
@@ -145,6 +154,10 @@ export function Bir2551QFormModal({
 	onSave,
 	onDownload,
 	isGenerating,
+	isSaving = false,
+	downloadDisabled = false,
+	readOnly = false,
+	sourceGenerated = false,
 	previewSource,
 	previewError,
 }: Props) {
@@ -153,6 +166,11 @@ export function Bir2551QFormModal({
 	const errors = validateBir2551QForm(form)
 
 	function setField<Key extends keyof Bir2551QFormData>(key: Key, value: Bir2551QFormData[Key]) {
+		if (
+			sourceGenerated &&
+			["periodType", "yearEndedMonth", "yearEndedYear", "quarter", "scheduleRows"].includes(key)
+		)
+			return
 		onFormChange({ ...form, [key]: value })
 	}
 
@@ -208,7 +226,12 @@ export function Bir2551QFormModal({
 	}
 
 	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
+		<Dialog
+			open={open}
+			onOpenChange={nextOpen => {
+				if (!isSaving) onOpenChange(nextOpen)
+			}}
+		>
 			<DialogContent
 				className={
 					fullscreen
@@ -231,377 +254,406 @@ export function Bir2551QFormModal({
 						<CardHeader>
 							<CardTitle>BIR Form No. 2551Q</CardTitle>
 							<CardDescription>
-								Prefilled quarterly percentage tax data follows the printed form order.
+								Review the quarterly percentage tax details in the printed form order.
 							</CardDescription>
 						</CardHeader>
 						<CardContent className="space-y-6">
-							<Section title="Return Details">
-								<Fields>
-									<Group title="For the">
-										<div className="flex gap-4">
-											<Choice
-												id="percentage-period-calendar"
-												label="Calendar"
-												checked={form.periodType === "calendar"}
-												onChange={() => setField("periodType", "calendar")}
+							<BirValidationSummary data={form} errors={errors} />
+							{sourceGenerated && (
+								<p className="bg-muted/50 rounded-md border p-3 text-sm">
+									The return period and Schedule 1 are locked to the posted-book snapshot. Review
+									credits, payments, penalties and taxpayer details before downloading.
+								</p>
+							)}
+							{readOnly ? (
+								<p role="status" className="text-muted-foreground text-sm">
+									This saved return is read-only.
+								</p>
+							) : null}
+							<fieldset disabled={readOnly || isSaving} className="min-w-0 space-y-6">
+								<fieldset disabled={sourceGenerated} className="space-y-4">
+									<Section title="Return Details">
+										<Fields>
+											<Group title="For the">
+												<div className="flex gap-4">
+													<Choice
+														id="percentage-period-calendar"
+														label="Calendar"
+														checked={form.periodType === "calendar"}
+														onChange={() => setField("periodType", "calendar")}
+													/>
+													<Choice
+														id="percentage-period-fiscal"
+														label="Fiscal"
+														checked={form.periodType === "fiscal"}
+														onChange={() => setField("periodType", "fiscal")}
+													/>
+												</div>
+											</Group>
+											<Fields>
+												<Control
+													id="percentage-year-month"
+													label="Year Ended Month"
+													value={form.yearEndedMonth}
+													onChange={value => setField("yearEndedMonth", digitsOnly(value, 2))}
+													error={errors.yearEndedMonth}
+												/>
+												<Control
+													id="percentage-year-year"
+													label="Year Ended Year"
+													value={form.yearEndedYear}
+													onChange={value => setField("yearEndedYear", digitsOnly(value, 4))}
+													error={errors.yearEndedYear}
+												/>
+											</Fields>
+											<Group title="Quarter">
+												<div className="grid grid-cols-2 gap-2">
+													{(["first", "second", "third", "fourth"] as const).map((value, index) => (
+														<Choice
+															key={value}
+															id={`percentage-quarter-${value}`}
+															label={`${index + 1}${index === 0 ? "st" : index === 1 ? "nd" : index === 2 ? "rd" : "th"}`}
+															checked={form.quarter === value}
+															onChange={() => setField("quarter", value)}
+														/>
+													))}
+												</div>
+											</Group>
+											<Group title="Amended Return?">
+												<div className="flex gap-4">
+													<Choice
+														id="percentage-amended-yes"
+														label="Yes"
+														checked={form.amendedReturn === "yes"}
+														onChange={() => setField("amendedReturn", "yes")}
+													/>
+													<Choice
+														id="percentage-amended-no"
+														label="No"
+														checked={form.amendedReturn === "no"}
+														onChange={() => setField("amendedReturn", "no")}
+													/>
+												</div>
+											</Group>
+											<Control
+												id="percentage-sheets"
+												label="Number of Sheet/s Attached"
+												value={form.numberOfSheets}
+												maxLength={2}
+												error={errors.numberOfSheets}
+												onChange={value => setField("numberOfSheets", digitsOnly(value, 2))}
 											/>
-											<Choice
-												id="percentage-period-fiscal"
-												label="Fiscal"
-												checked={form.periodType === "fiscal"}
-												onChange={() => setField("periodType", "fiscal")}
-											/>
-										</div>
-									</Group>
+										</Fields>
+									</Section>
+								</fieldset>
+
+								<Section title="Part I - Background Information">
 									<Fields>
 										<Control
-											id="percentage-year-month"
-											label="Year Ended Month"
-											value={form.yearEndedMonth}
-											onChange={value => setField("yearEndedMonth", digitsOnly(value, 2))}
-											error={errors.yearEndedMonth}
+											id="percentage-tin"
+											label="Taxpayer Identification Number (TIN)"
+											value={form.taxpayerTin}
+											onChange={value => setField("taxpayerTin", digitsOnly(value, 14))}
+											error={errors.taxpayerTin}
 										/>
 										<Control
-											id="percentage-year-year"
-											label="Year Ended Year"
-											value={form.yearEndedYear}
-											onChange={value => setField("yearEndedYear", digitsOnly(value, 4))}
-											error={errors.yearEndedYear}
+											id="percentage-rdo"
+											label="RDO Code"
+											value={form.rdoCode}
+											onChange={value => setField("rdoCode", digitsOnly(value, 3))}
+											error={errors.rdoCode}
+										/>
+										<Control
+											id="percentage-name"
+											label="Taxpayer's Name"
+											value={form.taxpayerName}
+											onChange={value => setField("taxpayerName", value)}
+											error={errors.taxpayerName}
+											maxLength={40}
+										/>
+										<Control
+											id="percentage-address"
+											label="Registered Address"
+											value={form.registeredAddress}
+											onChange={value => setField("registeredAddress", value)}
+											error={errors.registeredAddress}
+											maxLength={70}
+										/>
+										<Control
+											id="percentage-zip"
+											label="ZIP Code"
+											value={form.zipCode}
+											onChange={value => setField("zipCode", digitsOnly(value, 4))}
+											error={errors.zipCode}
+										/>
+										<Control
+											id="percentage-contact"
+											label="Contact Number"
+											value={form.contactNumber}
+											onChange={value => setField("contactNumber", value)}
+											error={errors.contactNumber}
+										/>
+										<Control
+											id="percentage-email"
+											label="Email Address"
+											type="email"
+											value={form.emailAddress}
+											onChange={value => setField("emailAddress", value)}
+											error={errors.emailAddress}
+											maxLength={28}
+										/>
+										<Group title="Tax Relief under Special Law or Treaty">
+											<div className="flex gap-4">
+												<Choice
+													id="percentage-relief-yes"
+													label="Yes"
+													checked={form.taxRelief === "yes"}
+													onChange={() => setField("taxRelief", "yes")}
+												/>
+												<Choice
+													id="percentage-relief-no"
+													label="No"
+													checked={form.taxRelief === "no"}
+													onChange={() => setField("taxRelief", "no")}
+												/>
+											</div>
+										</Group>
+										<Control
+											id="percentage-relief-details"
+											label="Tax Relief Details"
+											value={form.taxReliefDetails}
+											onChange={value => setField("taxReliefDetails", value)}
+										/>
+										<Group title="Income Tax Rate">
+											<div className="space-y-2">
+												<Choice
+													id="percentage-rate-graduated"
+													label="Graduated income tax rate"
+													checked={form.incomeTaxRate === "graduated"}
+													onChange={() => setField("incomeTaxRate", "graduated")}
+												/>
+												<Choice
+													id="percentage-rate-eight"
+													label="8% income tax rate"
+													checked={form.incomeTaxRate === "eightPercent"}
+													onChange={() => setField("incomeTaxRate", "eightPercent")}
+												/>
+											</div>
+										</Group>
+									</Fields>
+								</Section>
+
+								<Section title="Part II - Total Tax Payable">
+									<Fields>
+										{result("percentage-total-tax-due", "14 Total Tax Due", computed.totalTaxDue)}
+										{amountControl(
+											"percentage-withheld",
+											"15 Creditable Percentage Tax Withheld",
+											"creditablePercentageTaxWithheld"
+										)}
+										{amountControl(
+											"percentage-prior-tax",
+											"16 Tax Paid in Return Previously Filed",
+											"taxPaidPreviously"
+										)}
+										<Control
+											id="percentage-other-credit-description"
+											label="17 Other Tax Credit / Payment Description"
+											value={form.otherTaxCreditDescription}
+											onChange={value => setField("otherTaxCreditDescription", value)}
+										/>
+										{amountControl(
+											"percentage-other-credit",
+											"17 Other Tax Credit / Payment Amount",
+											"otherTaxCreditAmount"
+										)}
+										{result(
+											"percentage-total-credits",
+											"18 Total Tax Credits / Payments",
+											computed.totalTaxCredits
+										)}
+										{result(
+											"percentage-tax-payable",
+											"19 Tax Still Payable / (Overpayment)",
+											computed.taxStillPayable
+										)}
+										{amountControl("percentage-surcharge", "20 Surcharge", "surcharge")}
+										{amountControl("percentage-interest", "21 Interest", "interest")}
+										{amountControl("percentage-compromise", "22 Compromise", "compromise")}
+										{result(
+											"percentage-total-penalties",
+											"23 Total Penalties",
+											computed.totalPenalties
+										)}
+										{result(
+											"percentage-total-payable",
+											"24 Total Amount Payable / (Overpayment)",
+											computed.totalAmountPayable
+										)}
+										<Group title="Overpayment Disposition">
+											<div className="space-y-2">
+												<Choice
+													id="percentage-overpayment-refund"
+													label="To be refunded"
+													checked={form.overpaymentOption === "refund"}
+													onChange={() => setField("overpaymentOption", "refund")}
+												/>
+												<Choice
+													id="percentage-overpayment-tcc"
+													label="Tax Credit Certificate"
+													checked={form.overpaymentOption === "taxCreditCertificate"}
+													onChange={() => setField("overpaymentOption", "taxCreditCertificate")}
+												/>
+											</div>
+										</Group>
+									</Fields>
+								</Section>
+
+								<Section title="Declaration and Signatories">
+									{(["individualSignatory", "nonIndividualSignatory"] as const).map(party => (
+										<Group
+											key={party}
+											title={
+												party === "individualSignatory" ? "For Individual" : "For Non-Individual"
+											}
+										>
+											<Fields>
+												{(["name", "title", "tin"] as const).map(key => (
+													<Control
+														key={key}
+														id={`percentage-${party}-${key}`}
+														label={`${party === "individualSignatory" ? "Individual" : "Non-Individual"} ${key === "tin" ? "TIN" : key[0]!.toUpperCase() + key.slice(1)}`}
+														value={form[party][key]}
+														onChange={value =>
+															setSignatory(
+																party,
+																key,
+																key === "tin" ? digitsOnly(value, 14) : value
+															)
+														}
+													/>
+												))}
+											</Fields>
+										</Group>
+									))}
+									<Fields>
+										<Control
+											id="percentage-agent-accreditation"
+											label="Tax Agent Accreditation / Attorney's Roll No."
+											value={form.taxAgentAccreditationNo}
+											onChange={value => setField("taxAgentAccreditationNo", value)}
+										/>
+										<Control
+											id="percentage-accreditation-issued"
+											label="Date of Issue"
+											type="date"
+											value={form.accreditationDateIssued}
+											onChange={value => setField("accreditationDateIssued", value)}
+										/>
+										<Control
+											id="percentage-accreditation-expiry"
+											label="Expiry Date"
+											type="date"
+											value={form.accreditationDateExpiry}
+											onChange={value => setField("accreditationDateExpiry", value)}
 										/>
 									</Fields>
-									<Group title="Quarter">
-										<div className="grid grid-cols-2 gap-2">
-											{(["first", "second", "third", "fourth"] as const).map((value, index) => (
-												<Choice
-													key={value}
-													id={`percentage-quarter-${value}`}
-													label={`${index + 1}${index === 0 ? "st" : index === 1 ? "nd" : index === 2 ? "rd" : "th"}`}
-													checked={form.quarter === value}
-													onChange={() => setField("quarter", value)}
-												/>
-											))}
-										</div>
-									</Group>
-									<Group title="Amended Return?">
-										<div className="flex gap-4">
-											<Choice
-												id="percentage-amended-yes"
-												label="Yes"
-												checked={form.amendedReturn === "yes"}
-												onChange={() => setField("amendedReturn", "yes")}
-											/>
-											<Choice
-												id="percentage-amended-no"
-												label="No"
-												checked={form.amendedReturn === "no"}
-												onChange={() => setField("amendedReturn", "no")}
-											/>
-										</div>
-									</Group>
-									<Control
-										id="percentage-sheets"
-										label="Number of Sheet/s Attached"
-										value={form.numberOfSheets}
-										onChange={value => setField("numberOfSheets", digitsOnly(value, 4))}
-									/>
-								</Fields>
-							</Section>
+								</Section>
 
-							<Section title="Part I - Background Information">
-								<Fields>
-									<Control
-										id="percentage-tin"
-										label="Taxpayer Identification Number (TIN)"
-										value={form.taxpayerTin}
-										onChange={value => setField("taxpayerTin", digitsOnly(value, 14))}
-										error={errors.taxpayerTin}
-									/>
-									<Control
-										id="percentage-rdo"
-										label="RDO Code"
-										value={form.rdoCode}
-										onChange={value => setField("rdoCode", digitsOnly(value, 3))}
-										error={errors.rdoCode}
-									/>
-									<Control
-										id="percentage-name"
-										label="Taxpayer's Name"
-										value={form.taxpayerName}
-										onChange={value => setField("taxpayerName", value)}
-										error={errors.taxpayerName}
-									/>
-									<Control
-										id="percentage-address"
-										label="Registered Address"
-										value={form.registeredAddress}
-										onChange={value => setField("registeredAddress", value)}
-										error={errors.registeredAddress}
-									/>
-									<Control
-										id="percentage-zip"
-										label="ZIP Code"
-										value={form.zipCode}
-										onChange={value => setField("zipCode", digitsOnly(value, 4))}
-										error={errors.zipCode}
-									/>
-									<Control
-										id="percentage-contact"
-										label="Contact Number"
-										value={form.contactNumber}
-										onChange={value => setField("contactNumber", value)}
-										error={errors.contactNumber}
-									/>
-									<Control
-										id="percentage-email"
-										label="Email Address"
-										type="email"
-										value={form.emailAddress}
-										onChange={value => setField("emailAddress", value)}
-										error={errors.emailAddress}
-									/>
-									<Group title="Tax Relief under Special Law or Treaty">
-										<div className="flex gap-4">
-											<Choice
-												id="percentage-relief-yes"
-												label="Yes"
-												checked={form.taxRelief === "yes"}
-												onChange={() => setField("taxRelief", "yes")}
-											/>
-											<Choice
-												id="percentage-relief-no"
-												label="No"
-												checked={form.taxRelief === "no"}
-												onChange={() => setField("taxRelief", "no")}
-											/>
-										</div>
-									</Group>
-									<Control
-										id="percentage-relief-details"
-										label="Tax Relief Details"
-										value={form.taxReliefDetails}
-										onChange={value => setField("taxReliefDetails", value)}
-									/>
-									<Group title="Income Tax Rate">
-										<div className="space-y-2">
-											<Choice
-												id="percentage-rate-graduated"
-												label="Graduated income tax rate"
-												checked={form.incomeTaxRate === "graduated"}
-												onChange={() => setField("incomeTaxRate", "graduated")}
-											/>
-											<Choice
-												id="percentage-rate-eight"
-												label="8% income tax rate"
-												checked={form.incomeTaxRate === "eightPercent"}
-												onChange={() => setField("incomeTaxRate", "eightPercent")}
-											/>
-										</div>
-									</Group>
-								</Fields>
-							</Section>
+								<Section title="Part III - Details of Payment">
+									{form.paymentRows.map((row, index) => (
+										<Group key={index} title={`Payment ${index + 1}`}>
+											<Fields>
+												{(
+													[
+														["particulars", "Particulars"],
+														["draweeBank", "Drawee Bank / Agency"],
+														["number", "Number"],
+														["date", "Date"],
+														["amount", "Amount"],
+													] as const
+												).map(([key, label]) => (
+													<Control
+														key={key}
+														id={`percentage-payment-${index}-${key}`}
+														label={`${label} ${index + 1}`}
+														type={key === "date" ? "date" : "text"}
+														value={row[key]}
+														onChange={value =>
+															setPayment(
+																index,
+																key,
+																key === "amount" ? normalizeAmount(value) : value
+															)
+														}
+													/>
+												))}
+											</Fields>
+										</Group>
+									))}
+									<Fields>
+										<Control
+											id="percentage-machine-validation"
+											label="Machine Validation / Revenue Official Receipt Details"
+											value={form.machineValidationDetails}
+											onChange={value => setField("machineValidationDetails", value)}
+										/>
+										<Control
+											id="percentage-receiving-office"
+											label="Receiving Office / AAB Details"
+											value={form.receivingOfficeDetails}
+											onChange={value => setField("receivingOfficeDetails", value)}
+										/>
+									</Fields>
+								</Section>
 
-							<Section title="Part II - Total Tax Payable">
-								<Fields>
-									{result("percentage-total-tax-due", "14 Total Tax Due", computed.totalTaxDue)}
-									{amountControl(
-										"percentage-withheld",
-										"15 Creditable Percentage Tax Withheld",
-										"creditablePercentageTaxWithheld"
-									)}
-									{amountControl(
-										"percentage-prior-tax",
-										"16 Tax Paid in Return Previously Filed",
-										"taxPaidPreviously"
-									)}
-									<Control
-										id="percentage-other-credit-description"
-										label="17 Other Tax Credit / Payment Description"
-										value={form.otherTaxCreditDescription}
-										onChange={value => setField("otherTaxCreditDescription", value)}
-									/>
-									{amountControl(
-										"percentage-other-credit",
-										"17 Other Tax Credit / Payment Amount",
-										"otherTaxCreditAmount"
-									)}
-									{result(
-										"percentage-total-credits",
-										"18 Total Tax Credits / Payments",
-										computed.totalTaxCredits
-									)}
-									{result(
-										"percentage-tax-payable",
-										"19 Tax Still Payable / (Overpayment)",
-										computed.taxStillPayable
-									)}
-									{amountControl("percentage-surcharge", "20 Surcharge", "surcharge")}
-									{amountControl("percentage-interest", "21 Interest", "interest")}
-									{amountControl("percentage-compromise", "22 Compromise", "compromise")}
-									{result(
-										"percentage-total-penalties",
-										"23 Total Penalties",
-										computed.totalPenalties
-									)}
-									{result(
-										"percentage-total-payable",
-										"24 Total Amount Payable / (Overpayment)",
-										computed.totalAmountPayable
-									)}
-									<Group title="Overpayment Disposition">
-										<div className="space-y-2">
-											<Choice
-												id="percentage-overpayment-refund"
-												label="To be refunded"
-												checked={form.overpaymentOption === "refund"}
-												onChange={() => setField("overpaymentOption", "refund")}
-											/>
-											<Choice
-												id="percentage-overpayment-tcc"
-												label="Tax Credit Certificate"
-												checked={form.overpaymentOption === "taxCreditCertificate"}
-												onChange={() => setField("overpaymentOption", "taxCreditCertificate")}
-											/>
-										</div>
-									</Group>
-								</Fields>
-							</Section>
-
-							<Section title="Declaration and Signatories">
-								{(["individualSignatory", "nonIndividualSignatory"] as const).map(party => (
-									<Group
-										key={party}
-										title={
-											party === "individualSignatory" ? "For Individual" : "For Non-Individual"
-										}
-									>
-										<Fields>
-											{(["name", "title", "tin"] as const).map(key => (
-												<Control
-													key={key}
-													id={`percentage-${party}-${key}`}
-													label={`${party === "individualSignatory" ? "Individual" : "Non-Individual"} ${key === "tin" ? "TIN" : key[0]!.toUpperCase() + key.slice(1)}`}
-													value={form[party][key]}
-													onChange={value =>
-														setSignatory(party, key, key === "tin" ? digitsOnly(value, 14) : value)
-													}
-												/>
-											))}
-										</Fields>
-									</Group>
-								))}
-								<Fields>
-									<Control
-										id="percentage-agent-accreditation"
-										label="Tax Agent Accreditation / Attorney's Roll No."
-										value={form.taxAgentAccreditationNo}
-										onChange={value => setField("taxAgentAccreditationNo", value)}
-									/>
-									<Control
-										id="percentage-accreditation-issued"
-										label="Date of Issue"
-										type="date"
-										value={form.accreditationDateIssued}
-										onChange={value => setField("accreditationDateIssued", value)}
-									/>
-									<Control
-										id="percentage-accreditation-expiry"
-										label="Expiry Date"
-										type="date"
-										value={form.accreditationDateExpiry}
-										onChange={value => setField("accreditationDateExpiry", value)}
-									/>
-								</Fields>
-							</Section>
-
-							<Section title="Part III - Details of Payment">
-								{form.paymentRows.map((row, index) => (
-									<Group key={index} title={`Payment ${index + 1}`}>
-										<Fields>
-											{(
-												[
-													["particulars", "Particulars"],
-													["draweeBank", "Drawee Bank / Agency"],
-													["number", "Number"],
-													["date", "Date"],
-													["amount", "Amount"],
-												] as const
-											).map(([key, label]) => (
-												<Control
-													key={key}
-													id={`percentage-payment-${index}-${key}`}
-													label={`${label} ${index + 1}`}
-													type={key === "date" ? "date" : "text"}
-													value={row[key]}
-													onChange={value =>
-														setPayment(
-															index,
-															key,
-															key === "amount" ? normalizeAmount(value) : value
-														)
-													}
-												/>
-											))}
-										</Fields>
-									</Group>
-								))}
-								<Fields>
-									<Control
-										id="percentage-machine-validation"
-										label="Machine Validation / Revenue Official Receipt Details"
-										value={form.machineValidationDetails}
-										onChange={value => setField("machineValidationDetails", value)}
-									/>
-									<Control
-										id="percentage-receiving-office"
-										label="Receiving Office / AAB Details"
-										value={form.receivingOfficeDetails}
-										onChange={value => setField("receivingOfficeDetails", value)}
-									/>
-								</Fields>
-							</Section>
-
-							<Section title="Schedule 1 - Computation of Tax">
-								{form.scheduleRows.map((row, index) => (
-									<Group key={index} title={`Schedule Row ${index + 1}`}>
-										<Fields>
-											<Control
-												id={`percentage-schedule-${index}-atc`}
-												label={`ATC Row ${index + 1}`}
-												value={row.atc}
-												onChange={value => setSchedule(index, "atc", value)}
-											/>
-											<Control
-												id={`percentage-schedule-${index}-taxable`}
-												label={`Taxable Amount Row ${index + 1}`}
-												value={row.taxableAmount}
-												onChange={value =>
-													setSchedule(index, "taxableAmount", normalizeAmount(value))
-												}
-											/>
-											<Control
-												id={`percentage-schedule-${index}-rate`}
-												label={`Tax Rate Row ${index + 1}`}
-												value={row.taxRate}
-												onChange={value => setSchedule(index, "taxRate", normalizeAmount(value))}
-											/>
-											<Control
-												id={`percentage-schedule-${index}-due`}
-												label={`Tax Due Row ${index + 1}`}
-												value={row.taxDue}
-												onChange={value => setSchedule(index, "taxDue", normalizeAmount(value))}
-											/>
-										</Fields>
-									</Group>
-								))}
-								{errors.scheduleRows ? (
-									<p className="text-destructive text-xs">{errors.scheduleRows}</p>
-								) : null}
-								{result(
-									"percentage-schedule-total",
-									"Schedule 1 Total Tax Due",
-									computed.totalTaxDue
-								)}
-							</Section>
+								<fieldset disabled={sourceGenerated} className="space-y-4">
+									<Section title="Schedule 1 - Computation of Tax">
+										{form.scheduleRows.map((row, index) => (
+											<Group key={index} title={`Schedule Row ${index + 1}`}>
+												<Fields>
+													<Control
+														id={`percentage-schedule-${index}-atc`}
+														label={`ATC Row ${index + 1}`}
+														value={row.atc}
+														onChange={value => setSchedule(index, "atc", value)}
+													/>
+													<Control
+														id={`percentage-schedule-${index}-taxable`}
+														label={`Taxable Amount Row ${index + 1}`}
+														value={row.taxableAmount}
+														onChange={value =>
+															setSchedule(index, "taxableAmount", normalizeAmount(value))
+														}
+													/>
+													<Control
+														id={`percentage-schedule-${index}-rate`}
+														label={`Tax Rate Row ${index + 1}`}
+														value={row.taxRate}
+														onChange={value =>
+															setSchedule(index, "taxRate", normalizeBirRate(value))
+														}
+													/>
+													<Control
+														id={`percentage-schedule-${index}-due`}
+														label={`Tax Due Row ${index + 1}`}
+														value={row.taxDue}
+														onChange={value => setSchedule(index, "taxDue", normalizeAmount(value))}
+													/>
+												</Fields>
+											</Group>
+										))}
+										{errors.scheduleRows ? (
+											<p className="text-destructive text-xs">{errors.scheduleRows}</p>
+										) : null}
+										{result(
+											"percentage-schedule-total",
+											"Schedule 1 Total Tax Due",
+											computed.totalTaxDue
+										)}
+									</Section>
+								</fieldset>
+							</fieldset>
 						</CardContent>
 					</Card>
 
@@ -644,13 +696,27 @@ export function Bir2551QFormModal({
 							Download Blank PDF
 						</Button>
 					</a>
-					<Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+					<Button
+						type="button"
+						variant="outline"
+						onClick={() => onOpenChange(false)}
+						disabled={isSaving}
+					>
 						Cancel
 					</Button>
-					<Button type="button" variant="secondary" onClick={onSave}>
+					<Button
+						type="button"
+						variant="secondary"
+						onClick={onSave}
+						disabled={isSaving || readOnly}
+					>
 						Save Draft
 					</Button>
-					<Button type="button" onClick={onDownload} disabled={isGenerating}>
+					<Button
+						type="button"
+						onClick={onDownload}
+						disabled={isGenerating || isSaving || downloadDisabled}
+					>
 						{isGenerating ? "Generating..." : "Fill & Download PDF"}
 					</Button>
 				</DialogFooter>

@@ -361,7 +361,7 @@ function OverviewProgressChart({ kpis }: { kpis: EnduserKpi[] }) {
 				<div className="h-48 w-full sm:h-52 md:h-56 lg:h-60">
 					<ResponsiveContainer width="100%" height="100%">
 						<LineChart data={chartData}>
-							<CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+							<CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
 							<XAxis
 								dataKey="date"
 								tickLine={false}
@@ -379,8 +379,9 @@ function OverviewProgressChart({ kpis }: { kpis: EnduserKpi[] }) {
 							/>
 							<Tooltip
 								contentStyle={{
-									backgroundColor: "hsl(0 0% 100%)",
-									border: "1px solid hsl(0 0% 88%)",
+									backgroundColor: "var(--popover)",
+									color: "var(--popover-foreground)",
+									border: "1px solid var(--border)",
 									borderRadius: "8px",
 									fontSize: "12px",
 								}}
@@ -469,7 +470,10 @@ function ActionRequiredPanel({ actions, kpis }: { actions: ActionRequired[]; kpi
 							</CardTitle>
 							<CardDescription>Track your items through their journey</CardDescription>
 						</div>
-						<HugeiconsIcon icon={CheckmarkCircle01Icon} className="size-8 text-emerald-500" />
+						<HugeiconsIcon
+							icon={CheckmarkCircle01Icon}
+							className="size-8 text-emerald-500 dark:text-emerald-400"
+						/>
 					</div>
 				</CardHeader>
 				<CardContent className="p-4">
@@ -494,7 +498,7 @@ function ActionRequiredPanel({ actions, kpis }: { actions: ActionRequired[]; kpi
 								</div>
 								<div className="flex-1 px-2">
 									<div className="h-1 w-full bg-gradient-to-r from-emerald-500 to-cyan-500" />
-									<div className="mt-1 flex justify-between text-[10px] text-slate-500">
+									<div className="mt-1 flex justify-between text-[10px] text-slate-500 dark:text-slate-400">
 										<span>→</span>
 									</div>
 								</div>
@@ -906,7 +910,10 @@ function AvailableItemsGrid({ items }: { items: RankedItem[] }) {
 									<p className="text-muted-foreground truncate text-xs">{item.subtitle}</p>
 								)}
 								<div className="mt-2 flex items-center gap-1">
-									<HugeiconsIcon icon={ShoppingCart01Icon} className="size-3 text-emerald-500" />
+									<HugeiconsIcon
+										icon={ShoppingCart01Icon}
+										className="size-3 text-emerald-500 dark:text-emerald-400"
+									/>
 									<span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
 										{item.value} available
 									</span>
@@ -914,7 +921,7 @@ function AvailableItemsGrid({ items }: { items: RankedItem[] }) {
 								<Button
 									size="sm"
 									variant="outline"
-									className="bg-background mt-3 w-full border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 dark:border-emerald-800 dark:bg-slate-800 dark:text-emerald-400 dark:hover:bg-emerald-950/30"
+									className="bg-background mt-3 w-full border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 dark:border-emerald-800 dark:bg-slate-800 dark:text-emerald-400 dark:hover:bg-emerald-950/30 dark:hover:text-emerald-300"
 									onClick={() => router.push("/enduser/request-item" as never)}
 								>
 									Request Item

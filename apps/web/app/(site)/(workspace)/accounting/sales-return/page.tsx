@@ -5,7 +5,6 @@ import { useSearchParams } from "next/navigation"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
-import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import {
 	Dialog,
@@ -17,6 +16,7 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import {
 	Select,
 	SelectContent,
@@ -30,6 +30,7 @@ import {
 	ACCOUNTING_MODULES,
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
+import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { AdjustmentDocumentActions } from "@/features/adjustment-documents/components/adjustment-document-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
@@ -107,11 +108,14 @@ function invoiceDisplayNo(invoice: SalesInvoice) {
 }
 
 function getStatusChipClass(status: string) {
-	if (status === "posted") return "bg-emerald-100 text-emerald-700"
-	if (status === "approved") return "bg-sky-100 text-sky-700"
-	if (status === "pending") return "bg-amber-100 text-amber-700"
-	if (status === "rejected") return "bg-rose-100 text-rose-700"
-	return "bg-slate-100 text-slate-700"
+	if (status === "posted")
+		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+	if (status === "approved") return "bg-sky-100 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300"
+	if (status === "pending")
+		return "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
+	if (status === "rejected")
+		return "bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
+	return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
 }
 
 export default function SalesReturnPage() {
@@ -371,40 +375,28 @@ export default function SalesReturnPage() {
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex flex-wrap items-center justify-end gap-2">
-					<Badge variant="default">Live API</Badge>
-					<Badge variant="outline">{rows.length} records</Badge>
 					<Button type="button" onClick={openCreateDialog}>
 						Add {accountingModule.shortTitle}
 					</Button>
 				</div>
 			}
 		>
-			<div className="space-y-4">
+			<div className="grid w-full max-w-full min-w-0 grid-cols-1 gap-4">
 				{actionError ? (
-					<p className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+					<p className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
 						{actionError}
 					</p>
 				) : null}
-				<div className="grid gap-3 md:grid-cols-4">
-					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">Pending</div>
-						<div className="mt-1 text-lg font-semibold">{pendingCount}</div>
-					</div>
-					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">Approved</div>
-						<div className="mt-1 text-lg font-semibold">{approvedCount}</div>
-					</div>
-					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">Rejected</div>
-						<div className="mt-1 text-lg font-semibold">{rejectedCount}</div>
-					</div>
-					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">Posted</div>
-						<div className="mt-1 text-lg font-semibold">{postedCount}</div>
-					</div>
-				</div>
+				<FinanceSummaryStrip
+					items={[
+						{ label: "Pending", value: pendingCount },
+						{ label: "Approved", value: approvedCount },
+						{ label: "Rejected", value: rejectedCount },
+						{ label: "Posted", value: postedCount },
+					]}
+				/>
 
-				<div className="bg-background rounded-lg border p-4">
+				<div className="bg-card w-full max-w-full min-w-0 overflow-hidden rounded-lg border p-4">
 					<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
 						<div className="flex w-full gap-2 md:max-w-xl">
 							<Input
@@ -415,8 +407,8 @@ export default function SalesReturnPage() {
 						</div>
 					</div>
 
-					<div className="mt-4 overflow-x-auto">
-						<table className="min-w-7xl w-full text-sm">
+					<RecordTableViewport className="mt-4 w-full max-w-full min-w-0">
+						<table className="w-full min-w-7xl text-sm">
 							<thead>
 								<tr className="bg-muted/60 border-b text-left">
 									<th className="px-3 py-2 font-semibold">Return Ref</th>
@@ -518,7 +510,7 @@ export default function SalesReturnPage() {
 								) : null}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 					<RecordPagination {...rowPagination} itemLabel="sales returns" />
 				</div>
 

@@ -1,7 +1,7 @@
 "use client"
 
 import { useMemo } from "react"
-import { Check, Cancel } from "@hugeicons/core-free-icons"
+import { Cancel, Check } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 interface PasswordStrengthProps {
@@ -22,10 +22,10 @@ export function PasswordStrength({ password }: PasswordStrengthProps) {
 	const strength = useMemo(() => {
 		const score = Object.values(checks).filter(Boolean).length
 		if (score === 0) return { label: "", color: "" }
-		if (score <= 2) return { label: "Weak", color: "text-red-500" }
-		if (score <= 3) return { label: "Fair", color: "text-orange-500" }
-		if (score <= 4) return { label: "Good", color: "text-yellow-500" }
-		return { label: "Strong", color: "text-green-500" }
+		if (score <= 2) return { label: "Weak", color: "text-red-500 dark:text-red-400" }
+		if (score <= 3) return { label: "Fair", color: "text-orange-500 dark:text-orange-400" }
+		if (score <= 4) return { label: "Good", color: "text-yellow-500 dark:text-yellow-400" }
+		return { label: "Strong", color: "text-green-500 dark:text-green-400" }
 	}, [checks])
 
 	const allPassed = Object.values(checks).every(Boolean)
@@ -54,9 +54,11 @@ function PasswordCheck({ label, passed }: { label: string; passed: boolean }) {
 		<div className="flex items-center gap-2">
 			<HugeiconsIcon
 				icon={passed ? Check : Cancel}
-				className={`h-4 w-4 ${passed ? "text-green-500" : "text-muted-foreground"}`}
+				className={`h-4 w-4 ${passed ? "text-green-500 dark:text-green-400" : "text-muted-foreground"}`}
 			/>
-			<span className={`text-xs ${passed ? "text-green-700" : "text-muted-foreground"}`}>
+			<span
+				className={`text-xs ${passed ? "text-green-700 dark:text-green-300" : "text-muted-foreground"}`}
+			>
 				{label}
 			</span>
 		</div>

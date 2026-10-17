@@ -1,3 +1,15 @@
+import {
+	addTaxAmounts,
+	birAmountValue,
+	birRateValue,
+	manilaFilingDate,
+	normalizeBirAmount,
+	percentageTax,
+	subtractTaxAmounts,
+	validateBirAmounts,
+	validateBirRelationships,
+} from "@/features/bir-compliance/lib/tax-arithmetic"
+
 export type YesNo = "yes" | "no"
 export type PeriodType = "calendar" | "fiscal"
 export type Quarter = "first" | "second" | "third" | "fourth"
@@ -62,16 +74,11 @@ export type Bir2551QFormData = {
 }
 
 export function amountValue(value: string) {
-	const amount = Number(value.replaceAll(",", ""))
-	return Number.isFinite(amount) ? amount : 0
+	return birAmountValue(value, 2)
 }
 
 export function normalizeAmount(value: string) {
-	const negative = value.trimStart().startsWith("-")
-	const cleaned = value.replace(/[^\d.]/g, "")
-	const [whole = "", ...decimals] = cleaned.split(".")
-	const normalized = decimals.length ? `${whole}.${decimals.join("").slice(0, 2)}` : whole
-	return negative && normalized ? `-${normalized}` : normalized
+	return normalizeBirAmount(value, false)
 }
 
 export function digitsOnly(value: string, limit: number) {
@@ -85,16 +92,27 @@ export function formatMoney(value: number) {
 	})
 }
 
+export function calculatePercentageRowTax(row: PercentageTaxRow) {
+	return percentageTax(amountValue(row.taxableAmount), birRateValue(row.taxRate))
+}
+
 export function calculateBir2551Q(data: Bir2551QFormData) {
-	const totalTaxDue = data.scheduleRows.reduce((sum, row) => sum + amountValue(row.taxDue), 0)
-	const totalTaxCredits =
-		amountValue(data.creditablePercentageTaxWithheld) +
-		amountValue(data.taxPaidPreviously) +
+	const totalTaxDue = data.scheduleRows.reduce(
+		(sum, row) => addTaxAmounts(sum, calculatePercentageRowTax(row)),
+		0
+	)
+	const totalTaxCredits = addTaxAmounts(
+		amountValue(data.creditablePercentageTaxWithheld),
+		amountValue(data.taxPaidPreviously),
 		amountValue(data.otherTaxCreditAmount)
-	const taxStillPayable = totalTaxDue - totalTaxCredits
-	const totalPenalties =
-		amountValue(data.surcharge) + amountValue(data.interest) + amountValue(data.compromise)
-	const totalAmountPayable = taxStillPayable + totalPenalties
+	)
+	const taxStillPayable = subtractTaxAmounts(totalTaxDue, totalTaxCredits)
+	const totalPenalties = addTaxAmounts(
+		amountValue(data.surcharge),
+		amountValue(data.interest),
+		amountValue(data.compromise)
+	)
+	const totalAmountPayable = addTaxAmounts(taxStillPayable, totalPenalties)
 	return { totalTaxDue, totalTaxCredits, taxStillPayable, totalPenalties, totalAmountPayable }
 }
 
@@ -103,100 +121,99 @@ export function quarterLabel(value: Quarter) {
 }
 
 export function createBlankBir2551QForm(): Bir2551QFormData {
+	const filingDate = manilaFilingDate()
 	return {
 		periodType: "calendar",
 		yearEndedMonth: "12",
-		yearEndedYear: "2027",
-		quarter: "first",
+		yearEndedYear: String(Number(filingDate.year)),
+		quarter: (["first", "second", "third", "fourth"] as const)[
+			Math.floor((Number(filingDate.month) - 1) / 3)
+		]!,
 		amendedReturn: "no",
-		numberOfSheets: "02",
-		taxpayerTin: "12345678900000",
-		rdoCode: "045",
-		taxpayerName: "QUANBY TECHNOLOGIES INC.",
-		registeredAddress: "123 TEST STREET, MAKATI CITY, METRO MANILA",
-		zipCode: "1200",
-		contactNumber: "09171234567",
-		emailAddress: "PERCENTAGE-TAX@QUANBY.COM",
-		taxRelief: "yes",
-		taxReliefDetails: "CREATE LAW - SMALL BUSINESS TAX RELIEF",
+		numberOfSheets: "0",
+		taxpayerTin: "",
+		rdoCode: "",
+		taxpayerName: "",
+		registeredAddress: "",
+		zipCode: "",
+		contactNumber: "",
+		emailAddress: "",
+		taxRelief: "no",
+		taxReliefDetails: "",
 		incomeTaxRate: "graduated",
-		creditablePercentageTaxWithheld: "15000.00",
-		taxPaidPreviously: "5000.00",
-		otherTaxCreditDescription: "QUARTERLY PERCENTAGE TAX CREDIT",
-		otherTaxCreditAmount: "2500.00",
-		surcharge: "1000.00",
-		interest: "500.00",
-		compromise: "250.00",
+		creditablePercentageTaxWithheld: "",
+		taxPaidPreviously: "",
+		otherTaxCreditDescription: "",
+		otherTaxCreditAmount: "",
+		surcharge: "",
+		interest: "",
+		compromise: "",
 		overpaymentOption: "taxCreditCertificate",
 		individualSignatory: {
-			name: "JUAN DELA CRUZ",
-			title: "AUTHORIZED REPRESENTATIVE",
-			tin: "11122233300000",
+			name: "",
+			title: "",
+			tin: "",
 		},
 		nonIndividualSignatory: {
-			name: "MARIA SANTOS",
-			title: "PRESIDENT",
-			tin: "44455566600000",
+			name: "",
+			title: "",
+			tin: "",
 		},
-		taxAgentAccreditationNo: "BIR-AN-2027-2551Q",
-		accreditationDateIssued: "2025-01-15",
-		accreditationDateExpiry: "2028-01-15",
-		paymentRows: [
-			{
-				particulars: "CASH/BANK DEBIT MEMO",
-				draweeBank: "BDO",
-				number: "51Q001",
-				date: "2027-04-25",
-				amount: "25000.00",
-			},
-			{
-				particulars: "CHECK",
-				draweeBank: "BPI",
-				number: "51Q002",
-				date: "2027-04-25",
-				amount: "20000.00",
-			},
-			{
-				particulars: "TAX DEBIT MEMO",
-				draweeBank: "LBP1",
-				number: "51Q003",
-				date: "2027-04-25",
-				amount: "15000.00",
-			},
-			{
-				particulars: "ONLINE",
-				draweeBank: "UBP1",
-				number: "51Q004",
-				date: "2027-04-25",
-				amount: "10000.00",
-			},
-		],
-		machineValidationDetails: "REVENUE OFFICIAL RECEIPT ROR-2551Q-2027-001",
-		receivingOfficeDetails: "RDO 045 RECEIVED 04/25/2027",
-		scheduleRows: [
-			{ atc: "PT 010", taxableAmount: "500000.00", taxRate: "3", taxDue: "15000.00" },
-			{ atc: "PT 040", taxableAmount: "300000.00", taxRate: "3", taxDue: "9000.00" },
-			{ atc: "PT 060", taxableAmount: "200000.00", taxRate: "2", taxDue: "4000.00" },
-			{ atc: "PT 090", taxableAmount: "100000.00", taxRate: "10", taxDue: "10000.00" },
-			{ atc: "PT 140", taxableAmount: "50000.00", taxRate: "18", taxDue: "9000.00" },
-			{ atc: "PT 160", taxableAmount: "25000.00", taxRate: "10", taxDue: "2500.00" },
-		],
+		taxAgentAccreditationNo: "",
+		accreditationDateIssued: "",
+		accreditationDateExpiry: "",
+		paymentRows: Array.from({ length: 4 }, () => ({
+			particulars: "",
+			draweeBank: "",
+			number: "",
+			date: "",
+			amount: "",
+		})),
+		machineValidationDetails: "",
+		receivingOfficeDetails: "",
+		scheduleRows: Array.from({ length: 6 }, () => ({
+			atc: "",
+			taxableAmount: "",
+			taxRate: "",
+			taxDue: "",
+		})),
 	}
 }
 
 export function validateBir2551QForm(data: Bir2551QFormData) {
 	const errors: Record<string, string> = {}
-	if (data.yearEndedMonth.length !== 2) errors.yearEndedMonth = "Enter a two-digit month."
-	if (data.yearEndedYear.length !== 4) errors.yearEndedYear = "Enter a four-digit year."
-	if (data.taxpayerTin.length !== 14) errors.taxpayerTin = "Enter the 14-digit TIN and branch code."
-	if (data.rdoCode.length !== 3) errors.rdoCode = "Enter the three-digit RDO code."
+	if (!/^(0[1-9]|1[0-2])$/.test(data.yearEndedMonth))
+		errors.yearEndedMonth = "Enter a two-digit month."
+	if (!/^\d{4}$/.test(data.yearEndedYear)) errors.yearEndedYear = "Enter a four-digit year."
+	if (!/^\d{14}$/.test(data.taxpayerTin))
+		errors.taxpayerTin = "Enter the 14-digit TIN and branch code."
+	if (!/^\d{3}$/.test(data.rdoCode)) errors.rdoCode = "Enter the three-digit RDO code."
 	if (!data.taxpayerName.trim()) errors.taxpayerName = "Taxpayer name is required."
 	if (!data.registeredAddress.trim()) errors.registeredAddress = "Registered address is required."
-	if (data.zipCode.length !== 4) errors.zipCode = "Enter the four-digit ZIP code."
+	if (!/^\d{4}$/.test(data.zipCode)) errors.zipCode = "Enter the four-digit ZIP code."
 	if (!data.contactNumber.trim()) errors.contactNumber = "Contact number is required."
 	if (!data.emailAddress.trim()) errors.emailAddress = "Email address is required."
-	if (data.scheduleRows.some(row => Object.values(row).some(value => !value.trim()))) {
-		errors.scheduleRows = "Complete every Schedule 1 row."
+	if (
+		data.scheduleRows.some(
+			row =>
+				Object.values(row).some(value => value.trim()) &&
+				Object.values(row).some(value => !value.trim())
+		)
+	) {
+		errors.scheduleRows = "Complete each Schedule 1 row you use; unused rows may stay blank."
 	}
-	return errors
+	if (data.taxpayerName.trim().length > 40)
+		errors.taxpayerName = "The taxpayer name must fit the 40 characters on the printed form."
+	if (data.registeredAddress.trim().length > 70)
+		errors.registeredAddress =
+			"The registered address must fit the 70 characters on the printed form."
+	if (data.emailAddress.trim().length > 28)
+		errors.emailAddress = "The email address must fit the 28 characters on the printed form."
+	if (data.numberOfSheets && !/^\d{1,2}$/.test(data.numberOfSheets))
+		errors.numberOfSheets = "Enter at most two digits for attached sheets."
+	return {
+		...errors,
+		...validateBirAmounts(data, false),
+		...validateBirRelationships(data, "2551q"),
+	}
 }

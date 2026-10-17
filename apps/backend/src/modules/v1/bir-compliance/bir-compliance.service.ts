@@ -2,9 +2,12 @@ import { BadRequestException, Injectable, NotFoundException } from "@nestjs/comm
 import { createHash } from "node:crypto"
 import { and, asc, desc, eq, gte, inArray, isNotNull, lte } from "drizzle-orm"
 
+import { toAppRole } from "@repo/contracts"
 import { createDBClient } from "@repo/db/client"
 import {
 	adjustmentDocuments,
+	apSupplierInvoiceLines,
+	apSupplierInvoices,
 	auditLogs,
 	birFormRecords,
 	birReportLines,
@@ -13,6 +16,7 @@ import {
 	companies,
 	looseleafSourceDocuments,
 	salesDiscounts,
+	salesInvoiceLines,
 	salesInvoices,
 	taxConfigurations,
 	users,
@@ -21,14 +25,32 @@ import {
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
 import {
+	SUPPORTED_BIR_FORMS,
+	validateBirFormMetadata,
+	validatePersistedBirData,
+} from "./bir-compliance.form-validation"
+import {
+	assertBirPeriod,
 	automatedBirReturnEligibility,
 	canTransitionBirStatus,
+	cents,
+	centsMoney,
 	compute2550QSummary,
 	compute2551QSummary,
+	decimalUnits,
 	hasBir0605PaymentMapping,
 	isEligibleStatutorySalesStatus,
+	manilaPeriodEnd,
+	manilaPeriodStart,
+	section116Rate,
 	type BirRecordStatus,
+	type BirTaxComponents,
 } from "./bir-compliance.rules"
+import {
+	invoiceTaxComponents,
+	purchaseTaxComponents,
+	reverseTaxComponents,
+} from "./bir-compliance.sources"
 
 type ReportListInput = NonNullable<V1Inputs["birReports"]["list"]>
 type ReportGenerateInput = V1Inputs["birReports"]["generate"]
@@ -46,7 +68,7 @@ type FormPrefillInput = V1Inputs["birForms"]["prefill"]
 type FormOutput = V1Outputs["birForms"]["get"]
 
 type Workspace = { companyId: string; branchId: number | null; userName: string }
-type BookRow = typeof looseleafSourceDocuments.$inferSelect
+type BookRow = typeof looseleafSourceDocuments.$inferSelect & { taxComponents?: BirTaxComponents }
 type AutomatedReturnType = "2550Q" | "2551Q"
 type StatutorySalesReportType =
 	| "bir_sales_summary"
@@ -90,10 +112,25 @@ function startOfDate(value: string) {
 }
 
 function money(value: string | number | null | undefined) {
-	const parsed = Number(value ?? 0)
-	return (
-		Math.round(((Number.isFinite(parsed) ? parsed : 0) + Number.EPSILON) * 100) / 100
-	).toFixed(2)
+	return calculation(() => centsMoney(cents(value ?? "0")))
+}
+
+function validatePeriod(start: string, end: string, quarter = false) {
+	try {
+		assertBirPeriod(start, end, quarter)
+	} catch (error) {
+		throw new BadRequestException(error instanceof Error ? error.message : "Invalid return period.")
+	}
+}
+
+function calculation<T>(compute: () => T): T {
+	try {
+		return compute()
+	} catch (error) {
+		throw new BadRequestException(
+			error instanceof Error ? error.message : "Unable to verify tax computation."
+		)
+	}
 }
 
 function quarterFromMonth(month: number) {
@@ -107,7 +144,7 @@ function toVatTaxpayerClassification(value: string | null | undefined) {
 		value as "micro" | "small" | "medium" | "large"
 	)
 		? (value as "micro" | "small" | "medium" | "large")
-		: "small"
+		: "micro"
 }
 
 function businessTaxRegime(value: string | null | undefined) {
@@ -121,17 +158,19 @@ function returnTaxType(reportType: AutomatedReturnType) {
 function returnLiability(report: Pick<ReportOutput, "reportType" | "summary">) {
 	return money(
 		report.reportType === "2550Q"
-			? Number(report.summary.vatPayable ?? 0)
-			: Number(report.summary.percentageTaxDue ?? 0)
+			? String(report.summary.vatPayable ?? "0")
+			: String(report.summary.percentageTaxDue ?? "0")
 	)
 }
 
 function birTinWithBranch(company: typeof companies.$inferSelect) {
 	const tinDigits = company.tin.replace(/\D/g, "")
 	if (tinDigits.length === 14) return tinDigits
-	const baseTin = tinDigits.slice(0, 9).padEnd(9, "0")
-	const branchCode = company.branchCode.replace(/\D/g, "").padStart(5, "0").slice(-5)
-	return `${baseTin}${branchCode}`
+	if (tinDigits.length === 12) return `${tinDigits.slice(0, 9)}00${tinDigits.slice(9)}`
+	if (tinDigits.length !== 9) return ""
+	const branchDigits = company.branchCode.replace(/\D/g, "")
+	if (!/^\d{1,5}$/.test(branchDigits)) return tinDigits
+	return `${tinDigits}${branchDigits.padStart(5, "0")}`
 }
 
 function csvValue(value: unknown) {
@@ -199,24 +238,26 @@ export class BirComplianceService {
 		input: Preview2550QInput,
 		actorId: string
 	): Promise<V1Outputs["birReports"]["preview2550Q"]> {
-		if (input.periodStart > input.periodEnd)
-			throw new BadRequestException("Period start must not be after period end.")
+		validatePeriod(input.periodStart, input.periodEnd, true)
 		const workspace = await this.resolveWorkspace(actorId)
 		this.assertEligibleTaxRegime(await this.getCompany(workspace.companyId), "2550Q")
-		const branchId = await this.resolveBranch(input.branchId, workspace)
+		const branchId = await this.resolveBranch(input.branchId, { ...workspace, branchId: null })
 		const books = await this.loadPostedBooks(
 			workspace.companyId,
 			branchId,
 			input.periodStart,
 			input.periodEnd
 		)
-		const summary = compute2550QSummary(
-			books.map(row => ({
-				journalKind: row.journalKind,
-				taxTreatment: row.taxTreatment,
-				grossAmount: row.grossAmount,
-				vatRate: row.vatRate,
-			}))
+		const summary = calculation(() =>
+			compute2550QSummary(
+				books.map(row => ({
+					journalKind: row.journalKind,
+					taxTreatment: row.taxTreatment,
+					grossAmount: row.grossAmount,
+					vatRate: row.vatRate,
+					taxComponents: row.taxComponents,
+				}))
+			)
 		)
 
 		return {
@@ -228,8 +269,11 @@ export class BirComplianceService {
 	}
 
 	async generateReport(input: ReportGenerateInput, actorId: string): Promise<ReportDetailOutput> {
-		if (input.periodStart > input.periodEnd)
-			throw new BadRequestException("Period start must not be after period end.")
+		validatePeriod(
+			input.periodStart,
+			input.periodEnd,
+			input.reportType === "2550Q" || input.reportType === "2551Q"
+		)
 		if (STATUTORY_SALES_REPORT_TYPES.has(input.reportType as StatutorySalesReportType)) {
 			return this.generateStatutorySalesReport(input, actorId)
 		}
@@ -239,7 +283,7 @@ export class BirComplianceService {
 		const workspace = await this.resolveWorkspace(actorId)
 		const company = await this.getCompany(workspace.companyId)
 		this.assertEligibleTaxRegime(company, input.reportType)
-		const branchId = await this.resolveBranch(input.branchId, workspace)
+		const branchId = await this.resolveBranch(input.branchId, { ...workspace, branchId: null })
 		const books = await this.loadPostedBooks(
 			workspace.companyId,
 			branchId,
@@ -251,13 +295,18 @@ export class BirComplianceService {
 			taxTreatment: row.taxTreatment,
 			grossAmount: row.grossAmount,
 			vatRate: row.vatRate,
+			taxComponents: row.taxComponents,
 		}))
 
 		let summary: Record<string, unknown> = {}
 		if (input.reportType === "2550Q") {
-			summary = { ...compute2550QSummary(snapshots), sourceCount: books.length }
+			summary = {
+				...calculation(() => compute2550QSummary(snapshots)),
+				sourceCount: books.length,
+				calculationVersion: "exact-cent-v2",
+			}
 		} else if (input.reportType === "2551Q") {
-			const [config] = await this.db
+			const configs = await this.db
 				.select()
 				.from(taxConfigurations)
 				.where(
@@ -267,16 +316,31 @@ export class BirComplianceService {
 						eq(taxConfigurations.isActive, true)
 					)
 				)
-				.orderBy(desc(taxConfigurations.isDefault), desc(taxConfigurations.effectiveFrom))
-				.limit(1)
-			if (!config) {
+			const quarterStart = manilaPeriodStart(input.periodStart)
+			const quarterEnd = manilaPeriodEnd(input.periodEnd)
+			const applicable = configs.filter(
+				config =>
+					config.effectiveFrom <= quarterStart &&
+					(!config.effectiveTo || config.effectiveTo >= quarterEnd)
+			)
+			const preferred = applicable.filter(config => config.isDefault)
+			const candidates = preferred.length ? preferred : applicable
+			if (candidates.length !== 1)
 				throw new BadRequestException(
-					"Form 2551Q requires an active non-VAT percentage-tax configuration."
+					"Form 2551Q requires one unambiguous non-VAT tax configuration effective throughout the selected quarter. Review its effective dates and default setting."
 				)
-			}
+			const config = candidates[0]!
+			const expectedRate = section116Rate(input.periodStart, input.periodEnd)
+			if (calculation(() => decimalUnits(config.rate, 6)) !== decimalUnits(expectedRate, 6))
+				throw new BadRequestException(
+					`Automatic Form 2551Q supports Section 116 (PT010). Configure its verified ${Number(expectedRate) * 100}% rate for the selected quarter; other percentage-tax categories require manual preparation.`
+				)
 			summary = {
-				...compute2551QSummary(snapshots, config.rate),
+				...calculation(() => compute2551QSummary(snapshots, config.rate)),
 				taxConfigurationCode: config.code,
+				taxConfigurationId: config.id,
+				percentageTaxAtc: "PT010",
+				calculationVersion: "exact-cent-v2",
 				sourceCount: books.length,
 			}
 		}
@@ -291,6 +355,10 @@ export class BirComplianceService {
 				row.updatedAt.toISOString(),
 				row.grossAmount,
 				row.postingStatus,
+				row.documentDate.toISOString(),
+				row.taxTreatment,
+				row.vatRate,
+				row.taxComponents ?? null,
 			]),
 			summary,
 		}
@@ -302,7 +370,14 @@ export class BirComplianceService {
 				and(
 					eq(birReportRuns.companyId, workspace.companyId),
 					eq(birReportRuns.reportType, input.reportType),
-					eq(birReportRuns.sourceHash, sourceHash)
+					eq(birReportRuns.sourceHash, sourceHash),
+					inArray(birReportRuns.status, [
+						"draft",
+						"generated",
+						"reviewed",
+						"finalized",
+						"submitted",
+					])
 				)
 			)
 			.limit(1)
@@ -505,7 +580,14 @@ export class BirComplianceService {
 				and(
 					eq(birReportRuns.companyId, workspace.companyId),
 					eq(birReportRuns.reportType, reportType),
-					eq(birReportRuns.sourceHash, sourceHash)
+					eq(birReportRuns.sourceHash, sourceHash),
+					inArray(birReportRuns.status, [
+						"draft",
+						"generated",
+						"reviewed",
+						"finalized",
+						"submitted",
+					])
 				)
 			)
 			.limit(1)
@@ -592,8 +674,8 @@ export class BirComplianceService {
 					and(
 						eq(adjustmentDocuments.companyId, input.companyId),
 						eq(adjustmentDocuments.documentType, documentType),
-						gte(adjustmentDocuments.issuedAt, startOfDate(input.periodStart)),
-						lte(adjustmentDocuments.issuedAt, endOfDate(input.periodEnd)),
+						gte(adjustmentDocuments.issuedAt, manilaPeriodStart(input.periodStart)),
+						lte(adjustmentDocuments.issuedAt, manilaPeriodEnd(input.periodEnd)),
 						input.branchId ? eq(adjustmentDocuments.branchId, input.branchId) : undefined,
 						input.filters.terminalId
 							? eq(adjustmentDocuments.terminalId, Number(input.filters.terminalId))
@@ -645,8 +727,8 @@ export class BirComplianceService {
 							"voided",
 							"refunded",
 						]),
-						gte(salesInvoices.transactionDate, startOfDate(input.periodStart)),
-						lte(salesInvoices.transactionDate, endOfDate(input.periodEnd)),
+						gte(salesInvoices.transactionDate, manilaPeriodStart(input.periodStart)),
+						lte(salesInvoices.transactionDate, manilaPeriodEnd(input.periodEnd)),
 						isNotNull(salesDiscounts.approvedById),
 						input.branchId ? eq(salesInvoices.branchId, input.branchId) : undefined,
 						input.filters.terminalId
@@ -710,8 +792,8 @@ export class BirComplianceService {
 					eq(looseleafSourceDocuments.companyId, input.companyId),
 					eq(looseleafSourceDocuments.journalKind, "sales_book"),
 					eq(looseleafSourceDocuments.postingStatus, "posted"),
-					gte(looseleafSourceDocuments.documentDate, startOfDate(input.periodStart)),
-					lte(looseleafSourceDocuments.documentDate, endOfDate(input.periodEnd)),
+					gte(looseleafSourceDocuments.documentDate, manilaPeriodStart(input.periodStart)),
+					lte(looseleafSourceDocuments.documentDate, manilaPeriodEnd(input.periodEnd)),
 					input.branchId ? eq(looseleafSourceDocuments.branchId, input.branchId) : undefined,
 					input.filters.taxTreatment
 						? eq(
@@ -728,7 +810,12 @@ export class BirComplianceService {
 			)
 			.map(book => Number(book.sourceRecordId))
 		const invoices = invoiceIds.length
-			? await this.db.select().from(salesInvoices).where(inArray(salesInvoices.id, invoiceIds))
+			? await this.db
+					.select()
+					.from(salesInvoices)
+					.where(
+						and(eq(salesInvoices.companyId, input.companyId), inArray(salesInvoices.id, invoiceIds))
+					)
 			: []
 		const invoiceById = new Map(invoices.map(invoice => [invoice.id, invoice]))
 		return books
@@ -751,27 +838,35 @@ export class BirComplianceService {
 		lines: Array<{ category: string; amount: string; snapshot: Record<string, unknown> }>,
 		reportType: StatutorySalesReportType
 	) {
-		const total = lines.reduce((sum, line) => sum + Number(line.amount), 0)
+		const total = lines.reduce((sum, line) => sum + cents(line.amount), 0n)
 		const vat = lines.reduce((sum, line) => {
 			if (line.snapshot.vatReversal !== undefined)
-				return sum + Number(line.snapshot.vatReversal ?? 0)
+				return sum + cents(String(line.snapshot.vatReversal ?? "0"))
 			if (line.snapshot.vatImpactAmount !== undefined)
-				return sum + Number(line.snapshot.vatImpactAmount ?? 0)
+				return sum + cents(String(line.snapshot.vatImpactAmount ?? "0"))
 			if (line.snapshot.taxTreatment !== "vatable") return sum
-			const rate = Number(line.snapshot.vatRate ?? 0.12)
-			return sum + (rate > 0 ? Number(line.amount) - Number(line.amount) / (1 + rate) : 0)
-		}, 0)
+			const summary = compute2550QSummary([
+				{
+					journalKind: "sales_book",
+					taxTreatment: "vatable",
+					grossAmount: line.amount,
+					vatRate: String(line.snapshot.vatRate ?? "0.12"),
+					taxComponents: line.snapshot.taxComponents as BirTaxComponents | undefined,
+				},
+			])
+			return sum + cents(summary.outputVat)
+		}, 0n)
 		const discountTotal = lines.reduce(
-			(sum, line) => sum + Number(line.snapshot.discountAmount ?? 0),
-			0
+			(sum, line) => sum + cents(String(line.snapshot.discountAmount ?? "0")),
+			0n
 		)
 		return {
 			reportLabel: reportType,
 			sourceCount: lines.length,
-			grossTotal: money(total),
-			discountTotal: money(discountTotal),
-			vatTotal: money(Math.abs(vat)),
-			netTotal: money(total - discountTotal),
+			grossTotal: centsMoney(total),
+			discountTotal: centsMoney(discountTotal),
+			vatTotal: centsMoney(vat < 0n ? -vat : vat),
+			netTotal: centsMoney(total - discountTotal),
 		}
 	}
 
@@ -803,6 +898,13 @@ export class BirComplianceService {
 	}
 
 	async saveForm(input: FormSaveInput, actorId: string): Promise<FormOutput> {
+		if (!SUPPORTED_BIR_FORMS.has(input.formType))
+			throw new BadRequestException("Unsupported BIR form type.")
+		if (!Number.isInteger(input.filingYear) || input.filingYear < 1900 || input.filingYear > 9999)
+			throw new BadRequestException("Enter a valid four-digit filing year.")
+		if (Boolean(input.periodStart) !== Boolean(input.periodEnd))
+			throw new BadRequestException("Provide both return period dates.")
+		if (input.periodStart && input.periodEnd) validatePeriod(input.periodStart, input.periodEnd)
 		const workspace = await this.resolveWorkspace(actorId)
 		const company = await this.getCompany(workspace.companyId)
 		let branchId = await this.resolveBranch(input.branchId, workspace)
@@ -810,19 +912,28 @@ export class BirComplianceService {
 		let lockedLinked0605Data: Record<string, unknown> | null = null
 		let lockedVatData: Record<string, unknown> | null = null
 		if (input.reportRunId) {
+			if (!["2550Q", "2551Q", "0605"].includes(input.formType))
+				throw new BadRequestException(
+					"This manually prepared form cannot link to an unrelated sales-tax report."
+				)
 			const report = await this.getReport(input.reportRunId, actorId)
 			if (report.status === "voided")
 				throw new BadRequestException("A form cannot be linked to a voided report.")
-			if (input.formType === "2550Q") {
-				if (report.reportType !== "2550Q")
-					throw new BadRequestException("The report type must match Form 2550Q.")
+			if (
+				(input.periodStart && input.periodStart !== report.periodStart) ||
+				(input.periodEnd && input.periodEnd !== report.periodEnd)
+			)
+				throw new BadRequestException("The form period must match its linked source report.")
+			if (input.formType === "2550Q" || input.formType === "2551Q") {
+				if (report.reportType !== input.formType)
+					throw new BadRequestException("The report type must match the selected tax form.")
 				if (input.branchId && report.branchId !== input.branchId)
 					throw new BadRequestException("The form must use its source report's branch.")
 				linkedReport = report
 				branchId = report.branchId
 				const prefill = await this.prefillForm(
 					{
-						formType: "2550Q",
+						formType: input.formType,
 						reportRunId: report.id,
 						periodStart: report.periodStart,
 						periodEnd: report.periodEnd,
@@ -830,24 +941,27 @@ export class BirComplianceService {
 					actorId
 				)
 				lockedVatData = Object.fromEntries(
-					[
-						"periodType",
-						"yearEndedMonth",
-						"yearEndedYear",
-						"quarter",
-						"periodFrom",
-						"periodTo",
-						"vatableSales",
-						"vatableOutputTax",
-						"zeroRatedSales",
-						"exemptSales",
-						"domesticPurchases",
-						"domesticPurchasesInputTax",
-						"domesticPurchasesNoInputTax",
-						"vatExemptImportations",
-						"exemptSalesForAllocation",
-						"totalSalesForAllocation",
-					].map(key => [key, prefill.formData[key]])
+					(input.formType === "2551Q"
+						? ["periodType", "yearEndedMonth", "yearEndedYear", "quarter", "scheduleRows"]
+						: [
+								"periodType",
+								"yearEndedMonth",
+								"yearEndedYear",
+								"quarter",
+								"periodFrom",
+								"periodTo",
+								"vatableSales",
+								"vatableOutputTax",
+								"zeroRatedSales",
+								"exemptSales",
+								"domesticPurchases",
+								"domesticPurchasesInputTax",
+								"domesticPurchasesNoInputTax",
+								"vatExemptImportations",
+								"exemptSalesForAllocation",
+								"totalSalesForAllocation",
+							]
+					).map(key => [key, prefill.formData[key]])
 				)
 			}
 			if (input.formType === "0605") {
@@ -873,6 +987,17 @@ export class BirComplianceService {
 				? `BIR-0605-${linkedReport.reportType}-${linkedReport.id}`
 				: input.formNumber?.trim() ||
 					`BIR-${input.formType}-${input.filingYear}-${Date.now().toString(36).toUpperCase()}`
+		const formData = lockedLinked0605Data
+			? { ...input.formData, ...lockedLinked0605Data }
+			: { ...input.formData, ...lockedVatData }
+		calculation(() => validatePersistedBirData(input.formType, formData))
+		calculation(() =>
+			validateBirFormMetadata(input.formType, formData, {
+				filingYear: linkedPeriodEnd?.getUTCFullYear() ?? input.filingYear,
+				periodStart: linkedReport?.periodStart ?? input.periodStart,
+				periodEnd: linkedReport?.periodEnd ?? input.periodEnd,
+			})
+		)
 		const values = {
 			branchId,
 			reportRunId: input.reportRunId ?? null,
@@ -893,9 +1018,7 @@ export class BirComplianceService {
 			taxpayerTin: company.tin,
 			taxpayerName: company.legalName,
 			status: requestedStatus,
-			formData: lockedLinked0605Data
-				? { ...input.formData, ...lockedLinked0605Data }
-				: { ...input.formData, ...lockedVatData },
+			formData,
 			templatePath: input.templatePath,
 			outputPath: input.outputPath ?? null,
 			updatedById: actorId,
@@ -938,14 +1061,21 @@ export class BirComplianceService {
 					"Reviewed, finalized, submitted, or voided forms are immutable."
 				)
 			}
-			if (
-				current.formType === "0605" &&
-				current.reportRunId &&
-				current.reportRunId !== input.reportRunId
-			) {
-				throw new BadRequestException(
-					"A report-linked Form 0605 must retain its original tax-return reference."
-				)
+			if (current.formType !== input.formType)
+				throw new BadRequestException("A saved form cannot change its BIR form type.")
+			if (current.reportRunId && current.reportRunId !== input.reportRunId) {
+				const canRefreshSource =
+					["2550Q", "2551Q"].includes(current.formType) &&
+					linkedReport?.reportType === current.formType &&
+					linkedReport.companyId === current.companyId &&
+					linkedReport.branchId === current.branchId &&
+					linkedReport.periodStart === current.periodStart &&
+					linkedReport.periodEnd === current.periodEnd &&
+					linkedReport.summary.calculationVersion === "exact-cent-v2"
+				if (!canRefreshSource)
+					throw new BadRequestException(
+						"A report-linked form can only refresh a validated source for the same company, tax type, branch, and filing period. Linked Form 0605 must retain its original tax-return reference."
+					)
 			}
 			if (!canTransitionBirStatus(current.status as BirRecordStatus, requestedStatus)) {
 				throw new BadRequestException(
@@ -993,6 +1123,8 @@ export class BirComplianceService {
 
 	async setFormStatus(input: FormStatusInput, actorId: string): Promise<FormOutput> {
 		const current = await this.getForm(input.id, actorId)
+		if (input.status !== "voided")
+			calculation(() => validatePersistedBirData(current.formType, current.formData))
 		if (!canTransitionBirStatus(current.status as BirRecordStatus, input.status)) {
 			throw new BadRequestException(
 				`BIR form status cannot change from ${current.status} to ${input.status}.`
@@ -1008,7 +1140,13 @@ export class BirComplianceService {
 				updatedById: actorId,
 				updatedAt: now,
 			})
-			.where(eq(birFormRecords.id, input.id))
+			.where(
+				and(
+					eq(birFormRecords.id, input.id),
+					eq(birFormRecords.companyId, current.companyId),
+					eq(birFormRecords.status, current.status)
+				)
+			)
 		await this.writeAudit(
 			actorId,
 			current.companyId,
@@ -1058,9 +1196,28 @@ export class BirComplianceService {
 		input: FormPrefillInput,
 		actorId: string
 	): Promise<V1Outputs["birForms"]["prefill"]> {
+		if (!SUPPORTED_BIR_FORMS.has(input.formType))
+			throw new BadRequestException("Unsupported BIR form type.")
+		validatePeriod(
+			input.periodStart,
+			input.periodEnd,
+			input.formType === "2550Q" || input.formType === "2551Q"
+		)
 		const workspace = await this.resolveWorkspace(actorId)
 		const company = await this.getCompany(workspace.companyId)
 		let report = input.reportRunId ? await this.getReport(input.reportRunId, actorId) : null
+		if (
+			report &&
+			(report.status === "voided" ||
+				report.periodStart !== input.periodStart ||
+				report.periodEnd !== input.periodEnd ||
+				(input.branchId !== undefined && report.branchId !== input.branchId))
+		)
+			throw new BadRequestException(
+				"Select a non-voided source report matching the requested period and branch."
+			)
+		if (report && !["2550Q", "2551Q", "0605"].includes(input.formType))
+			throw new BadRequestException("This form has no compatible automatic source report.")
 		if (!report && ["2550Q", "2551Q"].includes(input.formType)) {
 			report = await this.generateReport(
 				{
@@ -1093,6 +1250,14 @@ export class BirComplianceService {
 			}
 		}
 		if (!report) throw new BadRequestException("The selected BIR report is unavailable.")
+		if (report.branchId !== null)
+			throw new BadRequestException(
+				"Automatic form preparation requires a consolidated company report. Branch-specific BIR registration details must be verified manually."
+			)
+		if (report.summary.calculationVersion !== "exact-cent-v2")
+			throw new BadRequestException(
+				"Regenerate this return using the current validated tax calculation before preparing a form."
+			)
 		if (input.formType === "0605") {
 			const payment = await this.prepareLinked0605Form(company, report)
 			return {
@@ -1108,13 +1273,14 @@ export class BirComplianceService {
 		const common = this.companyPrefill(company)
 		let formData: Record<string, unknown>
 		if (input.formType === "2550Q") {
-			const purchasesWithoutInputVat = money(
-				Number(report.summary.zeroRatedPurchases ?? 0) + Number(report.summary.exemptPurchases ?? 0)
+			const purchasesWithoutInputVat = centsMoney(
+				cents(String(report.summary.zeroRatedPurchases ?? "0")) +
+					cents(String(report.summary.exemptPurchases ?? "0"))
 			)
-			const totalSalesForAllocation = money(
-				Number(report.summary.vatableSales ?? 0) +
-					Number(report.summary.zeroRatedSales ?? 0) +
-					Number(report.summary.exemptSales ?? 0)
+			const totalSalesForAllocation = centsMoney(
+				cents(String(report.summary.vatableSales ?? "0")) +
+					cents(String(report.summary.zeroRatedSales ?? "0")) +
+					cents(String(report.summary.exemptSales ?? "0"))
 			)
 			formData = {
 				...common,
@@ -1157,12 +1323,14 @@ export class BirComplianceService {
 				contactNumber: company.registeredPhone,
 				emailAddress: company.registeredEmail,
 				rdoCode: company.rdoCode,
-				yearEndedMonth: String(periodEnd.getUTCMonth() + 1).padStart(2, "0"),
+				periodType: "calendar",
+				yearEndedMonth: "12",
 				yearEndedYear: String(periodEnd.getUTCFullYear()),
 				quarter: quarterFromMonth(periodEnd.getUTCMonth() + 1),
+				zipCode: company.zipCode,
 				scheduleRows: [
 					{
-						atc: String(report.summary.taxConfigurationCode ?? "PT010"),
+						atc: String(report.summary.percentageTaxAtc ?? "PT010"),
 						taxableAmount: String(report.summary.grossTaxableSales ?? "0.00"),
 						taxRate: String(report.summary.percentageTaxRate ?? "0.0000"),
 						taxDue: String(report.summary.percentageTaxDue ?? "0.00"),
@@ -1179,6 +1347,13 @@ export class BirComplianceService {
 		company: typeof companies.$inferSelect,
 		report: ReportDetailOutput
 	): Promise<{ supported: boolean; reason: string | null; formData: Record<string, unknown> }> {
+		if (report.branchId !== null || report.summary.calculationVersion !== "exact-cent-v2")
+			return {
+				supported: false,
+				reason:
+					"Regenerate and finalize a consolidated company return with the current validated tax calculation before preparing Form 0605.",
+				formData: this.companyPrefill(company),
+			}
 		if (report.reportType !== "2550Q" && report.reportType !== "2551Q") {
 			return {
 				supported: false,
@@ -1193,8 +1368,14 @@ export class BirComplianceService {
 				formData: this.companyPrefill(company),
 			}
 		}
+		if (calculation(() => cents(returnLiability(report))) <= 0n)
+			return {
+				supported: false,
+				reason: "The finalized return has no positive basic tax liability for Form 0605.",
+				formData: this.companyPrefill(company),
+			}
 		const reportType = report.reportType as AutomatedReturnType
-		const [configuration] = await this.db
+		const configurations = await this.db
 			.select()
 			.from(taxConfigurations)
 			.where(
@@ -1204,8 +1385,17 @@ export class BirComplianceService {
 					eq(taxConfigurations.isActive, true)
 				)
 			)
-			.orderBy(desc(taxConfigurations.isDefault), desc(taxConfigurations.effectiveFrom))
-			.limit(1)
+
+		const applicable = configurations.filter(
+			config =>
+				config.effectiveFrom <= manilaPeriodStart(report.periodStart) &&
+				(!config.effectiveTo || config.effectiveTo >= manilaPeriodEnd(report.periodEnd)) &&
+				(report.summary.taxConfigurationId === undefined ||
+					report.summary.taxConfigurationId === config.id)
+		)
+		const preferred = applicable.filter(config => config.isDefault)
+		const candidates = preferred.length ? preferred : applicable
+		const configuration = candidates.length === 1 ? candidates[0] : undefined
 		const paymentTaxTypeCode = configuration?.birPaymentTaxTypeCode ?? null
 		const paymentAtc = configuration?.birPaymentAtc ?? null
 		if (!hasBir0605PaymentMapping({ taxTypeCode: paymentTaxTypeCode, atc: paymentAtc })) {
@@ -1234,9 +1424,11 @@ export class BirComplianceService {
 				classification: "non-individual",
 				lineOfBusiness: company.businessStyle ?? company.tradeName,
 				returnPeriod: report.periodEnd,
-				yearEndedMonth: String(periodEnd.getUTCMonth() + 1).padStart(2, "0"),
+				calendar: true,
+				fiscal: false,
+				yearEndedMonth: "12",
 				yearEndedYear: String(periodEnd.getUTCFullYear()),
-				quarter: quarterFromMonth(periodEnd.getUTCMonth() + 1),
+				quarter: (["1st", "2nd", "3rd", "4th"] as const)[Math.floor(periodEnd.getUTCMonth() / 3)],
 				taxTypeCode,
 				atc,
 				basicTax: returnLiability(report),
@@ -1259,8 +1451,8 @@ export class BirComplianceService {
 		branchId: number | null,
 		periodStart: string,
 		periodEnd: string
-	) {
-		return this.db
+	): Promise<BookRow[]> {
+		const rows: BookRow[] = await this.db
 			.select()
 			.from(looseleafSourceDocuments)
 			.where(
@@ -1268,12 +1460,145 @@ export class BirComplianceService {
 					eq(looseleafSourceDocuments.companyId, companyId),
 					eq(looseleafSourceDocuments.postingStatus, "posted"),
 					inArray(looseleafSourceDocuments.journalKind, ["sales_book", "purchases_book"]),
-					gte(looseleafSourceDocuments.documentDate, startOfDate(periodStart)),
-					lte(looseleafSourceDocuments.documentDate, endOfDate(periodEnd)),
+					gte(looseleafSourceDocuments.documentDate, manilaPeriodStart(periodStart)),
+					lte(looseleafSourceDocuments.documentDate, manilaPeriodEnd(periodEnd)),
 					branchId ? eq(looseleafSourceDocuments.branchId, branchId) : undefined
 				)
 			)
 			.orderBy(asc(looseleafSourceDocuments.documentDate), asc(looseleafSourceDocuments.id))
+		// The book intentionally has one row per document. Its single tax label
+		// cannot represent a mixed invoice, and its rate may be rounded. Resolve
+		// posted source details instead of dividing the entire document by 1.12.
+		const reversalIds = rows.flatMap(row => (row.reversalOfId ? [row.reversalOfId] : []))
+		const originals: BookRow[] = reversalIds.length
+			? await this.db
+					.select()
+					.from(looseleafSourceDocuments)
+					.where(
+						and(
+							eq(looseleafSourceDocuments.companyId, companyId),
+							inArray(looseleafSourceDocuments.id, reversalIds)
+						)
+					)
+			: []
+		const allRows = [...rows, ...originals]
+		const invoiceIds = allRows
+			.filter(row => row.sourceModule === "sales-invoice" && /^\d+$/.test(row.sourceRecordId ?? ""))
+			.map(row => Number(row.sourceRecordId))
+		const invoiceLines = invoiceIds.length
+			? await this.db
+					.select({
+						invoiceId: salesInvoices.id,
+						netAmount: salesInvoiceLines.netAmount,
+						outputVatAmount: salesInvoiceLines.outputVatAmount,
+						vatInclusive: salesInvoiceLines.vatInclusive,
+						taxType: taxConfigurations.taxType,
+						taxCompanyId: taxConfigurations.companyId,
+					})
+					.from(salesInvoiceLines)
+					.innerJoin(salesInvoices, eq(salesInvoiceLines.salesInvoiceId, salesInvoices.id))
+					.leftJoin(taxConfigurations, eq(salesInvoiceLines.taxConfigId, taxConfigurations.id))
+					.where(and(eq(salesInvoices.companyId, companyId), inArray(salesInvoices.id, invoiceIds)))
+			: []
+		const apIds = allRows
+			.filter(
+				row =>
+					row.sourceModule === "accounts-payable" &&
+					row.journalKind === "purchases_book" &&
+					/^\d+$/.test(row.sourceRecordId ?? "")
+			)
+			.map(row => Number(row.sourceRecordId))
+		const purchases = apIds.length
+			? await this.db
+					.select()
+					.from(apSupplierInvoices)
+					.where(
+						and(eq(apSupplierInvoices.companyId, companyId), inArray(apSupplierInvoices.id, apIds))
+					)
+			: []
+		const purchaseLines = apIds.length
+			? await this.db
+					.select({
+						invoiceId: apSupplierInvoices.id,
+						lineTotal: apSupplierInvoiceLines.lineTotal,
+						taxAmount: apSupplierInvoiceLines.taxAmount,
+					})
+					.from(apSupplierInvoiceLines)
+					.innerJoin(
+						apSupplierInvoices,
+						eq(apSupplierInvoiceLines.supplierInvoiceId, apSupplierInvoices.id)
+					)
+					.where(
+						and(eq(apSupplierInvoices.companyId, companyId), inArray(apSupplierInvoices.id, apIds))
+					)
+			: []
+		const purchaseById = new Map(purchases.map(row => [row.id, row]))
+		const componentByBook = new Map<number, BirTaxComponents>()
+		for (const row of allRows) {
+			if (componentByBook.has(row.id)) continue
+			if (row.sourceModule === "sales-invoice") {
+				const lines = invoiceLines
+					.filter(line => line.invoiceId === Number(row.sourceRecordId))
+					.map(line => ({
+						...line,
+						taxType: line.taxCompanyId === companyId ? line.taxType : null,
+					}))
+				componentByBook.set(
+					row.id,
+					calculation(() => invoiceTaxComponents(lines, row.grossAmount))
+				)
+			} else if (row.sourceModule === "accounts-payable" && row.journalKind === "purchases_book") {
+				const purchase = purchaseById.get(Number(row.sourceRecordId))
+				if (
+					!purchase ||
+					calculation(() => cents(purchase.totalAmount)) !==
+						calculation(() => cents(row.grossAmount))
+				)
+					throw new BadRequestException(
+						`Purchase Book ${row.referenceNo} does not match its company-owned supplier invoice. Review the source before generation.`
+					)
+				componentByBook.set(
+					row.id,
+					calculation(() =>
+						purchaseTaxComponents(
+							purchase.grossAmount,
+							purchase.taxAmount,
+							purchase.totalAmount,
+							purchaseLines.filter(line => line.invoiceId === purchase.id)
+						)
+					)
+				)
+			}
+		}
+		const originalById = new Map(originals.map(row => [row.id, row]))
+		for (const row of rows) {
+			const direct = componentByBook.get(row.id)
+			if (direct) {
+				row.taxComponents = direct
+				continue
+			}
+			if (row.reversalOfId) {
+				const original = originalById.get(row.reversalOfId)
+				const components = componentByBook.get(row.reversalOfId)
+				if (
+					original &&
+					components &&
+					calculation(() => cents(row.grossAmount) === -cents(original.grossAmount))
+				) {
+					row.taxComponents = reverseTaxComponents(components)
+					continue
+				}
+			}
+			if (
+				["sales-returns", "discounts", "void-transactions", "accounts-payable-reversal"].includes(
+					row.sourceModule ?? ""
+				)
+			)
+				throw new BadRequestException(
+					`Book adjustment ${row.referenceNo} has no verified complete tax breakdown. Review and prepare this quarter manually; automatic generation will not estimate its VAT or exemption allocation.`
+				)
+		}
+		return rows
 	}
 
 	private bookSnapshot(row: BookRow): Record<string, unknown> {
@@ -1298,6 +1623,7 @@ export class BirComplianceService {
 			taxTreatment: row.taxTreatment,
 			grossAmount: row.grossAmount,
 			vatRate: row.vatRate,
+			taxComponents: row.taxComponents,
 		}
 	}
 
@@ -1306,6 +1632,7 @@ export class BirComplianceService {
 			taxpayerTin: birTinWithBranch(company),
 			taxpayerName: company.legalName,
 			registeredAddress: company.businessAddress,
+			zipCode: company.zipCode,
 			contactNumber: company.registeredPhone,
 			emailAddress: company.registeredEmail,
 			rdoCode: company.rdoCode,
@@ -1315,7 +1642,12 @@ export class BirComplianceService {
 
 	private async resolveWorkspace(actorId: string): Promise<Workspace> {
 		const [actor] = await this.db
-			.select({ companyId: users.companyId, branchId: users.branchId, userName: users.name })
+			.select({
+				companyId: users.companyId,
+				branchId: users.branchId,
+				userName: users.name,
+				role: users.role,
+			})
 			.from(users)
 			.where(eq(users.id, actorId))
 			.limit(1)
@@ -1325,7 +1657,7 @@ export class BirComplianceService {
 			)
 		return {
 			companyId: actor.companyId,
-			branchId: actor.branchId ?? null,
+			branchId: toAppRole(actor.role) === "super_administrator" ? null : (actor.branchId ?? null),
 			userName: actor.userName,
 		}
 	}

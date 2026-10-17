@@ -13,6 +13,7 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { canAccessRouteUrl } from "@/core/lib/route-access"
 import { authClient } from "@/services/better-auth/auth-client"
@@ -56,9 +57,11 @@ type StatusFilter = (typeof statusOptions)[number]
 function getStatusChipClass(status: string) {
 	const normalized = status.trim().toLowerCase()
 	if (["approved", "closed"].includes(normalized)) return "bg-primary/10 text-primary"
-	if (normalized === "submitted") return "bg-amber-100 text-amber-700"
-	if (["returned", "cancelled"].includes(normalized)) return "bg-rose-100 text-rose-700"
-	return "bg-slate-100 text-slate-700"
+	if (normalized === "submitted")
+		return "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
+	if (["returned", "cancelled"].includes(normalized))
+		return "bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
+	return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
 }
 
 function formatUpdatedAt(index: number) {
@@ -190,7 +193,7 @@ export default function IirupReportPage() {
 						</div>
 					</div>
 
-					<div className="mt-4 overflow-x-auto">
+					<RecordTableViewport className="mt-4">
 						<table className="w-full min-w-[920px] text-sm">
 							<thead>
 								<tr className="bg-muted/60 border-b text-left">
@@ -236,7 +239,7 @@ export default function IirupReportPage() {
 								)}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 				</div>
 
 				<div className="grid gap-4 lg:grid-cols-2">

@@ -16,30 +16,28 @@ interface DataTableSkeletonProps {
 export function DataTableSkeleton({ columnCount, rowCount = 10 }: DataTableSkeletonProps) {
 	return (
 		<div className="space-y-4">
-			<div className="rounded-md border">
-				<Table>
-					<TableHeader>
-						<TableRow>
-							{Array.from({ length: columnCount }).map((_, i) => (
-								<TableHead key={i}>
+			<Table>
+				<TableHeader>
+					<TableRow>
+						{Array.from({ length: columnCount }).map((_, i) => (
+							<TableHead key={i}>
+								<Skeleton className="h-6 w-full" />
+							</TableHead>
+						))}
+					</TableRow>
+				</TableHeader>
+				<TableBody>
+					{Array.from({ length: rowCount }).map((_, i) => (
+						<TableRow key={i}>
+							{Array.from({ length: columnCount }).map((_, j) => (
+								<TableCell key={j}>
 									<Skeleton className="h-6 w-full" />
-								</TableHead>
+								</TableCell>
 							))}
 						</TableRow>
-					</TableHeader>
-					<TableBody>
-						{Array.from({ length: rowCount }).map((_, i) => (
-							<TableRow key={i}>
-								{Array.from({ length: columnCount }).map((_, j) => (
-									<TableCell key={j}>
-										<Skeleton className="h-6 w-full" />
-									</TableCell>
-								))}
-							</TableRow>
-						))}
-					</TableBody>
-				</Table>
-			</div>
+					))}
+				</TableBody>
+			</Table>
 			<div className="flex items-center justify-between px-2">
 				<Skeleton className="h-8 w-40" />
 				<div className="flex items-center space-x-6 lg:space-x-8">

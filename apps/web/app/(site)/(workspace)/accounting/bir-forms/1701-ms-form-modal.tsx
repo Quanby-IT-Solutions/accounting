@@ -21,6 +21,7 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { BirValidationSummary } from "@/features/bir-compliance/components/bir-validation-summary"
 
 import {
 	calculateAggregatePayable,
@@ -50,6 +51,8 @@ type Props = {
 	onSave: () => void
 	onDownload: () => void
 	isGenerating: boolean
+	isSaving?: boolean
+	readOnly?: boolean
 	previewSource: string
 	previewError: string | null
 }
@@ -145,7 +148,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Group({ title, children }: { title: string; children: ReactNode }) {
 	return (
 		<div className="bg-muted/20 space-y-3 rounded-lg border p-3">
-			<h3 className="text-xs font-semibold uppercase tracking-wide">{title}</h3>
+			<h3 className="text-xs font-semibold tracking-wide uppercase">{title}</h3>
 			{children}
 		</div>
 	)
@@ -160,6 +163,8 @@ export function Bir1701MsFormModal({
 	onSave,
 	onDownload,
 	isGenerating,
+	isSaving = false,
+	readOnly = false,
 	previewSource,
 	previewError,
 }: Props) {
@@ -626,7 +631,7 @@ export function Bir1701MsFormModal({
 					{computed(
 						`${party}-special-due`,
 						`${name} - Special / Preferential Income Tax Due`,
-						result.specialTaxDue
+						result.specialAndCompensationTaxDue
 					)}
 					{amount(
 						`${party}-agency-share`,
@@ -937,14 +942,17 @@ export function Bir1701MsFormModal({
 
 	return (
 		<>
-			<Dialog open={open} onOpenChange={onOpenChange}>
-				<DialogContent className="flex h-[94vh] w-[calc(100vw-1rem)] max-w-[96rem] flex-col gap-0 overflow-hidden p-0 sm:w-[calc(100vw-2rem)] sm:max-w-[96rem]">
+			<Dialog open={open} onOpenChange={value => !isSaving && onOpenChange(value)}>
+				<DialogContent
+					showCloseButton={!isSaving}
+					className="flex h-[94vh] w-[calc(100vw-1rem)] max-w-[96rem] flex-col gap-0 overflow-hidden p-0 sm:w-[calc(100vw-2rem)] sm:max-w-[96rem]"
+				>
 					<DialogHeader className="border-b px-6 py-4">
 						<DialogTitle>
 							{editing ? "Edit" : "Create"} BIR Form No. 1701-MS - Annual Income Tax Return
 						</DialogTitle>
 						<DialogDescription>
-							All two-page August 2024 fields are prefilled and overlaid live on the official BIR
+							All two-page August 2024 fields can be entered and overlaid live on the official BIR
 							template.
 						</DialogDescription>
 					</DialogHeader>
@@ -958,9 +966,10 @@ export function Bir1701MsFormModal({
 							</CardHeader>
 							<CardContent
 								ref={setScrollAreaRef}
-								className="h-full overflow-y-auto px-4 pb-32 pt-5"
+								className="h-full overflow-y-auto px-4 pt-5 pb-32"
 							>
-								{fieldContent}
+								<BirValidationSummary data={form} errors={errors} />
+								<fieldset disabled={isSaving || readOnly}>{fieldContent}</fieldset>
 							</CardContent>
 						</Card>
 						<Card
@@ -997,13 +1006,23 @@ export function Bir1701MsFormModal({
 								Download Blank PDF
 							</Button>
 						</a>
-						<Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => onOpenChange(false)}
+							disabled={isSaving}
+						>
 							Cancel
 						</Button>
-						<Button type="button" variant="secondary" onClick={onSave}>
-							Save Draft
+						<Button
+							type="button"
+							variant="secondary"
+							onClick={onSave}
+							disabled={isSaving || readOnly || isGenerating}
+						>
+							{isSaving ? "Saving..." : "Save Draft"}
 						</Button>
-						<Button type="button" onClick={onDownload} disabled={isGenerating}>
+						<Button type="button" onClick={onDownload} disabled={isGenerating || isSaving}>
 							{isGenerating ? "Generating…" : "Fill & Download PDF"}
 						</Button>
 					</DialogFooter>

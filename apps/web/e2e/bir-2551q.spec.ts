@@ -4,26 +4,16 @@ import { promisify } from "node:util"
 import { expect, test, type Page } from "@playwright/test"
 import { PDFDocument } from "pdf-lib"
 
+import { loginToBirWorkspace, openSampleBirForm } from "./fixtures/bir-form-editor"
+
 const execFileAsync = promisify(execFile)
 
 async function login(page: Page) {
-	await page.goto("/login")
-	const apiUrl = new URL(page.url())
-	apiUrl.port = String(Number(apiUrl.port) - 1)
-	apiUrl.pathname = "/api/v1/auth/sign-in/email"
-	const response = await page.request.post(apiUrl.toString(), {
-		data: { email: "admin@quanby.com", password: "password123" },
-	})
-	expect(response.ok()).toBeTruthy()
-	await page.goto("/dashboard")
+	await loginToBirWorkspace(page)
 }
 
 async function openModal(page: Page) {
-	await page.goto("/accounting/bir-forms/2551q")
-	await page.getByRole("button", { name: "Create BIR Form 2551Q", exact: true }).click()
-	return page.getByRole("dialog", {
-		name: "Create BIR Form No. 2551Q - Quarterly Percentage Tax Return",
-	})
+	return openSampleBirForm(page, "2551q")
 }
 
 test.beforeEach(async ({ page }) => login(page))
@@ -192,8 +182,8 @@ test("keeps local 2551Q overlays on their intended bottom baselines", async ({ p
 		{
 			label: "Number of sheets",
 			text: "0",
-			left: 505.3,
-			right: 519.34,
+			left: 561.94,
+			right: 575.68,
 			fieldBottom: 144.62,
 			bottomGap: 2.5,
 		},

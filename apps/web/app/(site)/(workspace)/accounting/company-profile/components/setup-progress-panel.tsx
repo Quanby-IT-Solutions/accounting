@@ -68,7 +68,7 @@ function StepCard({
 			className={[
 				"flex items-start gap-3 rounded-lg border p-4 text-sm transition",
 				step.complete
-					? "border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50"
+					? "border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/50 dark:hover:bg-emerald-950/40"
 					: isNext
 						? "border-primary/40 bg-primary/5 ring-primary/20 hover:bg-primary/10 ring-1"
 						: "hover:border-border hover:bg-muted/40 border bg-transparent",
@@ -76,7 +76,7 @@ function StepCard({
 		>
 			<span className="mt-0.5 shrink-0">
 				{step.complete ? (
-					<span className="flex size-5 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
+					<span className="flex size-5 items-center justify-center rounded-full bg-emerald-100 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400">
 						<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-3.5" strokeWidth={2} />
 					</span>
 				) : isNext ? (
@@ -91,7 +91,12 @@ function StepCard({
 			</span>
 			<div className="min-w-0">
 				<div className="flex items-center gap-1.5">
-					<span className={["font-medium", step.complete ? "text-emerald-700" : ""].join(" ")}>
+					<span
+						className={[
+							"font-medium",
+							step.complete ? "text-emerald-700 dark:text-emerald-300" : "",
+						].join(" ")}
+					>
 						{step.label}
 					</span>
 					{step.isRequired && !step.complete && (
@@ -105,7 +110,7 @@ function StepCard({
 					{step.complete && (
 						<Badge
 							variant="outline"
-							className="h-4 border-emerald-300 px-1 py-0 text-[10px] text-emerald-600"
+							className="h-4 border-emerald-300 px-1 py-0 text-[10px] text-emerald-600 dark:border-emerald-800 dark:text-emerald-400"
 						>
 							Done
 						</Badge>
@@ -142,19 +147,22 @@ function LoadingSkeleton() {
 
 function AllCompleteCard({ totalCount }: { totalCount: number }) {
 	return (
-		<section className="overflow-hidden rounded-lg border border-emerald-200 bg-emerald-50 shadow-sm">
+		<section className="overflow-hidden rounded-lg border border-emerald-200 bg-emerald-50 shadow-sm dark:border-emerald-800 dark:bg-emerald-950/40">
 			<div className="flex items-start gap-4 p-5 md:p-6">
-				<div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
+				<div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400">
 					<HugeiconsIcon icon={CheckmarkBadge04Icon} className="size-6" strokeWidth={1.5} />
 				</div>
 				<div className="min-w-0">
-					<Badge variant="outline" className="border-emerald-300 text-emerald-700">
+					<Badge
+						variant="outline"
+						className="border-emerald-300 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300"
+					>
 						Setup complete
 					</Badge>
-					<h2 className="mt-2 text-xl font-semibold tracking-tight text-emerald-900">
+					<h2 className="mt-2 text-xl font-semibold tracking-tight text-emerald-900 dark:text-emerald-300">
 						Your workspace is fully configured
 					</h2>
-					<p className="mt-1 text-sm text-emerald-700">
+					<p className="mt-1 text-sm text-emerald-700 dark:text-emerald-300">
 						All {totalCount} setup steps are complete. Transaction and operating modules are fully
 						unlocked.
 					</p>

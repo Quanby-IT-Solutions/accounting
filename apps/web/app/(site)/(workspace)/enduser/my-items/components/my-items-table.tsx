@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { Badge } from "@/core/components/ui/badge"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { CentralizedBarcode } from "@/features/gam/components/centralized-barcode"
 
 import type { IssuedItemWithExpiry } from "../types"
@@ -21,9 +22,9 @@ type MyItemsTableProps = {
 
 export function MyItemsTable({ rows, getActions, onView }: MyItemsTableProps) {
 	return (
-		<div className="mt-4 overflow-x-auto">
-			<table className="min-w-full divide-y divide-gray-200 text-sm">
-				<thead className="bg-gray-50">
+		<RecordTableViewport className="mt-4">
+			<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+				<thead className="dark:bg-muted/35 bg-gray-50">
 					<tr>
 						<th className="px-3 py-2 text-left">RIS</th>
 						<th className="px-3 py-2 text-left">Item</th>
@@ -81,10 +82,10 @@ export function MyItemsTable({ rows, getActions, onView }: MyItemsTableProps) {
 														<p
 															className={`text-[11px] ${
 																batchExpiry.risk === "Expired"
-																	? "text-rose-600"
+																	? "text-rose-600 dark:text-rose-400"
 																	: batchExpiry.risk === "Near Expiry"
-																		? "text-amber-600"
-																		: "text-slate-500"
+																		? "text-amber-600 dark:text-amber-400"
+																		: "text-slate-500 dark:text-slate-400"
 															}`}
 														>
 															exp {formatDate(batch.expiryDate)}
@@ -112,10 +113,10 @@ export function MyItemsTable({ rows, getActions, onView }: MyItemsTableProps) {
 										<p
 											className={`text-xs ${
 												row.expirySummary.daysRemaining < 0
-													? "text-rose-600"
+													? "text-rose-600 dark:text-rose-400"
 													: row.expirySummary.daysRemaining <= 30
-														? "text-amber-700"
-														: "text-emerald-700"
+														? "text-amber-700 dark:text-amber-300"
+														: "text-emerald-700 dark:text-emerald-300"
 											}`}
 										>
 											{row.expirySummary.daysRemaining < 0
@@ -124,10 +125,10 @@ export function MyItemsTable({ rows, getActions, onView }: MyItemsTableProps) {
 										</p>
 									)}
 								</td>
-								<td className="px-3 py-2 text-xs text-slate-700">
+								<td className="px-3 py-2 text-xs text-slate-700 dark:text-slate-300">
 									<p>{row.expirySummary.guidance}</p>
 									{row.endUserActionStatus && (
-										<p className="mt-1 font-medium text-blue-700">
+										<p className="mt-1 font-medium text-blue-700 dark:text-blue-300">
 											Request: {row.endUserActionStatus}
 										</p>
 									)}
@@ -153,6 +154,6 @@ export function MyItemsTable({ rows, getActions, onView }: MyItemsTableProps) {
 					})}
 				</tbody>
 			</table>
-		</div>
+		</RecordTableViewport>
 	)
 }

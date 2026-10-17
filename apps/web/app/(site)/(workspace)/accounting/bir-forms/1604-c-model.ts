@@ -1,3 +1,12 @@
+import {
+	addTaxAmounts,
+	birAmountValue,
+	manilaFilingDate,
+	normalizeBirAmount,
+	validateBirAmounts,
+	validateBirRelationships,
+} from "@/features/bir-compliance/lib/tax-arithmetic"
+
 export type YesNo = "yes" | "no"
 export type WithholdingAgentCategory = "private" | "government"
 
@@ -55,21 +64,25 @@ export type Bir1604CFormData = {
 }
 
 export type Bir1604CValidationErrors = Partial<
-	Record<"year" | "tin" | "rdoCode" | "zipCode" | "firstCreditingMonth", string>
+	Record<
+		| "year"
+		| "tin"
+		| "rdoCode"
+		| "zipCode"
+		| "firstCreditingMonth"
+		| "withholdingAgentName"
+		| "registeredAddress"
+		| "emailAddress",
+		string
+	>
 >
 
 export function moneyValue(value: string) {
-	const amount = Number(value.replaceAll(",", ""))
-	return Number.isFinite(amount) ? amount : 0
+	return birAmountValue(value, 2)
 }
 
 export function normalizeAmount(value: string) {
-	const negative = value.trimStart().startsWith("-")
-	const normalized = value.replace(/[^\d.]/g, "")
-	const [integer = "", ...decimalParts] = normalized.split(".")
-	const decimal = decimalParts.join("").slice(0, 2)
-	const unsigned = decimalParts.length ? `${integer}.${decimal}` : integer
-	return negative && unsigned ? `-${unsigned}` : unsigned
+	return normalizeBirAmount(value, false)
 }
 
 export function digitsOnly(value: string, limit: number) {
@@ -84,70 +97,85 @@ export function formatMoney(value: number) {
 }
 
 export function calculateMonthlyAmountRemitted(row: MonthlyRemittanceRow) {
-	return moneyValue(row.taxesWithheld) + moneyValue(row.adjustment) + moneyValue(row.penalties)
+	return addTaxAmounts(
+		moneyValue(row.taxesWithheld),
+		moneyValue(row.adjustment),
+		moneyValue(row.penalties)
+	)
 }
 
 export function calculateTotalTaxesWithheld(data: Bir1604CFormData) {
-	return data.monthlyRemittances.reduce((sum, row) => sum + moneyValue(row.taxesWithheld), 0)
+	return data.monthlyRemittances.reduce(
+		(sum, row) => addTaxAmounts(sum, moneyValue(row.taxesWithheld)),
+		0
+	)
 }
 
 export function calculateTotalAdjustment(data: Bir1604CFormData) {
-	return data.monthlyRemittances.reduce((sum, row) => sum + moneyValue(row.adjustment), 0)
+	return data.monthlyRemittances.reduce(
+		(sum, row) => addTaxAmounts(sum, moneyValue(row.adjustment)),
+		0
+	)
 }
 
 export function calculateTotalPenalties(data: Bir1604CFormData) {
-	return data.monthlyRemittances.reduce((sum, row) => sum + moneyValue(row.penalties), 0)
+	return data.monthlyRemittances.reduce(
+		(sum, row) => addTaxAmounts(sum, moneyValue(row.penalties)),
+		0
+	)
 }
 
 export function calculateTotalAmountRemitted(data: Bir1604CFormData) {
-	return data.monthlyRemittances.reduce((sum, row) => sum + calculateMonthlyAmountRemitted(row), 0)
+	return data.monthlyRemittances.reduce(
+		(sum, row) => addTaxAmounts(sum, calculateMonthlyAmountRemitted(row)),
+		0
+	)
 }
 
 export function createBlankBir1604CForm(): Bir1604CFormData {
-	const monthlyRemittances = MONTH_NAMES.map((month, index) => ({
-		dateOfRemittance: `2027-${String(index + 1).padStart(2, "0")}-15`,
-		bankAgency: `TEST BANK ${String(index + 1).padStart(2, "0")}`,
-		referenceNumber: `${month.slice(0, 3).toUpperCase()}-TRA-1604C`,
-		taxesWithheld: String(10_000 + index * 1_000),
-		adjustment: String((index + 1) * 100),
-		penalties: String((index + 1) * 50),
-	}))
-
+	const filingDate = manilaFilingDate()
 	return {
-		year: "2027",
+		year: String(Number(filingDate.year)),
 		amendedReturn: "no",
-		sheetsAttached: "12",
-		tin: "123456789000",
-		rdoCode: "045",
-		withholdingAgentName: "QUANBY TECHNOLOGIES INC.",
-		registeredAddress: "123 TEST STREET, MAKATI CITY, METRO MANILA",
-		zipCode: "1200",
+		sheetsAttached: "0",
+		tin: "",
+		rdoCode: "",
+		withholdingAgentName: "",
+		registeredAddress: "",
+		zipCode: "",
 		category: "private",
-		topWithholdingAgent: "yes",
-		contactNumber: "09171234567",
-		emailAddress: "ACCOUNTING@QUANBY.COM",
-		releasedRefunds: "yes",
-		refundDate: "2028-01-31",
-		overRemittanceAmount: "5000",
-		firstCreditingMonth: "01",
-		monthlyRemittances,
-		individualSignatoryName: "JUAN DELA CRUZ",
-		individualTitle: "AUTHORIZED REPRESENTATIVE",
-		individualTin: "321654987000",
-		nonIndividualSignatoryName: "MARIA SANTOS",
-		nonIndividualTitle: "VICE PRESIDENT",
-		nonIndividualTin: "987654321000",
-		taxAgentAccreditationNo: "BIR-ACC-1604C-001",
-		accreditationDateOfIssue: "2027-01-15",
-		accreditationDateOfExpiry: "2030-01-15",
+		topWithholdingAgent: "no",
+		contactNumber: "",
+		emailAddress: "",
+		releasedRefunds: "no",
+		refundDate: "",
+		overRemittanceAmount: "",
+		firstCreditingMonth: "",
+		monthlyRemittances: Array.from({ length: 12 }, () => ({
+			dateOfRemittance: "",
+			bankAgency: "",
+			referenceNumber: "",
+			taxesWithheld: "",
+			adjustment: "",
+			penalties: "",
+		})),
+		individualSignatoryName: "",
+		individualTitle: "",
+		individualTin: "",
+		nonIndividualSignatoryName: "",
+		nonIndividualTitle: "",
+		nonIndividualTin: "",
+		taxAgentAccreditationNo: "",
+		accreditationDateOfIssue: "",
+		accreditationDateOfExpiry: "",
 	}
 }
 
 export function validateBir1604CForm(data: Bir1604CFormData): Bir1604CValidationErrors {
 	const errors: Bir1604CValidationErrors = {}
 	if (!/^\d{4}$/.test(data.year)) errors.year = "Enter a four-digit year."
-	if (data.tin && !/^(?:\d{12}|\d{14})$/.test(data.tin)) {
-		errors.tin = "Enter a 12- or 14-digit TIN."
+	if (data.tin && !/^(?:\d{9}|\d{12}|\d{14})$/.test(data.tin)) {
+		errors.tin = "Enter a 9-digit TIN with an optional 3- or 5-digit branch code."
 	}
 	if (data.rdoCode && !/^\d{3}$/.test(data.rdoCode)) {
 		errors.rdoCode = "Enter the three-digit RDO code."
@@ -155,10 +183,22 @@ export function validateBir1604CForm(data: Bir1604CFormData): Bir1604CValidation
 	if (data.zipCode && !/^\d{4}$/.test(data.zipCode)) {
 		errors.zipCode = "Enter the four-digit ZIP code."
 	}
-	if (!/^(?:0[1-9]|1[0-2])$/.test(data.firstCreditingMonth)) {
+	if (data.firstCreditingMonth && !/^(?:0[1-9]|1[0-2])$/.test(data.firstCreditingMonth)) {
 		errors.firstCreditingMonth = "Enter a month from 01 to 12."
 	}
-	return errors
+	if (data.withholdingAgentName.trim().length > 40)
+		errors.withholdingAgentName =
+			"The withholding agent's name must fit the 40 characters on the printed form."
+	if (data.registeredAddress.trim().length > 71)
+		errors.registeredAddress =
+			"The registered address must fit the 71 characters on the printed form."
+	if (data.emailAddress.trim().length > 29)
+		errors.emailAddress = "The email address must fit the 29 characters on the printed form."
+	return {
+		...errors,
+		...validateBirAmounts(data, false),
+		...validateBirRelationships(data, "1604-c"),
+	}
 }
 
 export function yearLabel(data: Bir1604CFormData) {

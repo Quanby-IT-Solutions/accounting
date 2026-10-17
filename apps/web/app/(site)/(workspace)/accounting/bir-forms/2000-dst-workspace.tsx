@@ -6,15 +6,10 @@ import { toast } from "sonner"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/core/components/ui/card"
+import { Card, CardContent } from "@/core/components/ui/card"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import {
 	Select,
 	SelectContent,
@@ -23,7 +18,7 @@ import {
 	SelectValue,
 } from "@/core/components/ui/select"
 import { getBirFormCatalogEntry } from "@/features/accounting-fmis/bir-form-catalog"
-import { useBirFormWorkspace } from "@/features/bir-compliance/api/use-bir-form-workspace"
+import { useManualBirRecords } from "@/features/bir-compliance/api/use-manual-bir-records"
 
 import { Bir2000DstFormModal } from "./2000-dst-form-modal"
 import {
@@ -45,21 +40,14 @@ type Record = {
 	id: string
 	formNo: string
 	data: Bir2000DstFormData
-	status: "Draft" | "Ready for Filing"
+	status: string
 }
 
 export function Bir2000DstWorkspace() {
 	const meta = getBirFormCatalogEntry("2000-dst")
-	const { persistDraft } = useBirFormWorkspace("2000-DST")
+	const manual = useManualBirRecords("2000-DST", createBlankBir2000DstForm)
 	const [form, setForm] = useState(() => createBlankBir2000DstForm())
-	const [records, setRecords] = useState<Record[]>([
-		{
-			id: "bir-2000-dst-2027-01-0001",
-			formNo: "BIR-2000-DST-2027-01-0001",
-			data: createBlankBir2000DstForm(),
-			status: "Draft",
-		},
-	])
+	const records = manual.records
 	const [search, setSearch] = useState("")
 	const [status, setStatus] = useState<"all" | Record["status"]>("all")
 	const [open, setOpen] = useState(false)
@@ -123,42 +111,21 @@ export function Bir2000DstWorkspace() {
 		setOpen(true)
 	}
 
-	function save() {
-		if (Object.keys(validateBir2000DstForm(form)).length) {
-			toast.error("Correct the highlighted 2000-DST fields before saving.")
-			return
-		}
-		const data = structuredClone(form)
-		const month = form.monthOf.slice(0, 7)
-		const formNo = editingId
-			? (records.find(record => record.id === editingId)?.formNo ?? editingId.toUpperCase())
-			: `BIR-2000-DST-${month}-${String(records.length + 1).padStart(4, "0")}`
-		if (editingId) {
-			setRecords(current =>
-				current.map(record =>
-					record.id === editingId ? { ...record, data, status: "Draft" } : record
-				)
-			)
-			toast.success("BIR Form 2000-DST draft updated.")
-		} else {
-			setRecords(current => [
-				...current,
-				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
-			])
-			toast.success("BIR Form 2000-DST draft saved.")
-		}
-		void persistDraft({
-			formNumber: formNo,
-			filingYear: Number(month.slice(0, 4)),
-			formData: data as unknown as { [key: string]: unknown },
+	async function save() {
+		const saved = await manual.save({
+			id: editingId,
+			data: form,
+			errors: validateBir2000DstForm(form),
 			templatePath: BIR_2000_DST_TEMPLATE_URL,
 		})
-		setOpen(false)
+		if (saved) setOpen(false)
 	}
 
 	async function download() {
 		if (Object.keys(validateBir2000DstForm(form)).length) {
-			toast.error("Correct the highlighted 2000-DST fields before downloading.")
+			toast.error("Correct the highlighted 2000-DST fields before downloading.", {
+				position: "top-center",
+			})
 			return
 		}
 		setGenerating(true)
@@ -187,12 +154,11 @@ export function Bir2000DstWorkspace() {
 			!needle || `${record.formNo} ${JSON.stringify(record.data)}`.toLowerCase().includes(needle)
 		)
 	})
-	const ready = records.filter(record => record.status === "Ready for Filing").length
 
 	return (
 		<PsmsModulePage
 			title={meta.title}
-			description={meta.description}
+			description=""
 			breadcrumbs={[
 				{ label: "Dashboard", href: "/dashboard" },
 				{ label: "Quanby POS + Accounting", href: "/accounting" },
@@ -201,32 +167,39 @@ export function Bir2000DstWorkspace() {
 			]}
 			headerChildren={
 				<div className="flex flex-wrap items-center justify-end gap-2">
-					<Badge>2-page PDF template</Badge>
-					<Badge variant="outline">{records.length} records</Badge>
-					<Button type="button" onClick={createForm}>
+					<Button
+						type="button"
+						onClick={createForm}
+						disabled={
+							manual.recordsQuery.isFetching || manual.recordsQuery.isError || manual.isSaving
+						}
+					>
 						Create BIR Form 2000-DST
 					</Button>
 				</div>
 			}
 		>
 			<div className="space-y-4">
-				<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-					{[
-						["Total Records", records.length],
-						["Ready for Filing", ready],
-						["Drafts", records.length - ready],
-						["Template Revision", meta.revision],
-					].map(([label, value]) => (
-						<div key={label} className="bg-card rounded-lg border p-4">
-							<div className="text-muted-foreground text-xs font-medium">{label}</div>
-							<div className="mt-1 text-xl font-semibold">{value}</div>
-						</div>
-					))}
-				</div>
+				{manual.recordsQuery.isError && (
+					<div
+						role="alert"
+						className="border-destructive text-destructive rounded-lg border p-4 text-sm"
+					>
+						Unable to load saved forms.{" "}
+						<Button variant="outline" onClick={() => void manual.recordsQuery.refetch()}>
+							Retry
+						</Button>
+					</div>
+				)}
+				{manual.recordsQuery.isLoading && (
+					<p className="text-muted-foreground text-sm">Loading saved forms...</p>
+				)}
+				<p className="text-muted-foreground text-xs">
+					Manual return. Review supporting schedules before filing.
+				</p>
 
-				<div className="bg-card rounded-lg border p-4">
-					<div className="mb-3 text-sm font-semibold">{meta.shortTitle} Records</div>
-					<div className="grid gap-3 sm:grid-cols-[1fr_220px]">
+				<div className="space-y-3">
+					<div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px]">
 						<div className="space-y-1.5">
 							<Label htmlFor="dst-search">Search</Label>
 							<Input
@@ -245,23 +218,21 @@ export function Bir2000DstWorkspace() {
 								<SelectContent>
 									<SelectItem value="all">All statuses</SelectItem>
 									<SelectItem value="Draft">Draft</SelectItem>
-									<SelectItem value="Ready for Filing">Ready for Filing</SelectItem>
+									{["Generated", "Reviewed", "Finalized", "Filed", "Voided"].map(value => (
+										<SelectItem key={value} value={value}>
+											{value}
+										</SelectItem>
+									))}
 								</SelectContent>
 							</Select>
 						</div>
 					</div>
 				</div>
 
-				<Card className="overflow-hidden">
-					<CardHeader className="border-b">
-						<CardTitle>BIR Form No. 2000 - Monthly DST Return Records</CardTitle>
-						<CardDescription>
-							Monthly documentary stamp tax declarations and remittance schedules.
-						</CardDescription>
-					</CardHeader>
+				<Card className="gap-0 overflow-hidden rounded-lg py-0 shadow-none">
 					<CardContent className="p-0">
-						<div className="overflow-x-auto">
-							<table className="w-full min-w-[980px] text-sm">
+						<RecordTableViewport className="overflow-x-auto">
+							<table className="w-full min-w-[840px] text-sm">
 								<thead>
 									<tr className="bg-muted/60 border-b text-left">
 										{[
@@ -293,7 +264,9 @@ export function Bir2000DstWorkspace() {
 											<td className="px-4 py-3 uppercase">{record.data.affixtureMode}</td>
 											<td className="px-4 py-3">
 												<Badge
-													variant={record.status === "Ready for Filing" ? "default" : "outline"}
+													variant={
+														["Finalized", "Filed"].includes(record.status) ? "default" : "outline"
+													}
 												>
 													{record.status}
 												</Badge>
@@ -307,7 +280,7 @@ export function Bir2000DstWorkspace() {
 									))}
 								</tbody>
 							</table>
-						</div>
+						</RecordTableViewport>
 					</CardContent>
 				</Card>
 			</div>
@@ -321,6 +294,8 @@ export function Bir2000DstWorkspace() {
 				onSave={save}
 				onDownload={download}
 				isGenerating={generating}
+				isSaving={manual.isSaving}
+				readOnly={!manual.canEdit(editingId)}
 				previewSource={preview}
 				previewError={previewError}
 			/>

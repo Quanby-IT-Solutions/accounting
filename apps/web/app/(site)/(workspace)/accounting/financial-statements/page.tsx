@@ -44,6 +44,7 @@ import {
 	ACCOUNTING_MODULES,
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
+import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import {
 	useApproveFinancialStatementMutation,
 	useArchiveFinancialStatementMutation,
@@ -57,7 +58,6 @@ import {
 	type FinancialStatementRun,
 } from "@/features/financial-statements/api/use-financial-statements"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
 import { useGlPeriodsQuery } from "@/features/general-ledger/api/use-general-ledger"
 
 const moduleSlug = "financial-statements"
@@ -90,15 +90,15 @@ function statusChipClass(status: StatementStatus) {
 	switch (status) {
 		case "approved":
 		case "exported":
-			return "bg-emerald-100 text-emerald-700"
+			return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
 		case "reviewed":
 			return "bg-primary/10 text-primary"
 		case "draft":
-			return "bg-amber-100 text-amber-700"
+			return "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
 		case "archived":
-			return "bg-rose-100 text-rose-700"
+			return "bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
 		default:
-			return "bg-slate-100 text-slate-700"
+			return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
 	}
 }
 
@@ -328,7 +328,6 @@ export default function FinancialStatementsPage() {
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
-					<Badge variant="default">{accountingModule.category}</Badge>
 					<Button
 						type="button"
 						size="sm"
@@ -343,19 +342,10 @@ export default function FinancialStatementsPage() {
 			}
 		>
 			<div className="space-y-4">
-				<div className="grid gap-3 md:grid-cols-4">
-					{metrics.map(metric => (
-						<ModuleMetricCard
-							key={metric.label}
-							label={metric.label}
-							value={metric.value}
-							icon={<HugeiconsIcon icon={metric.icon} className="size-5" />}
-						/>
-					))}
-				</div>
+				<FinanceSummaryStrip items={metrics} />
 
 				{/* Generation controls */}
-				<div className="bg-background rounded-lg border p-4">
+				<div className="space-y-4">
 					<div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
 						<div>
 							<label className="text-muted-foreground mb-1 block text-xs font-medium">
@@ -451,15 +441,10 @@ export default function FinancialStatementsPage() {
 					</div>
 				</div>
 
-				<div className="bg-background overflow-hidden rounded-lg border">
-					<div className="flex flex-col gap-1 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-						<div>
-							<h2 className="text-sm font-semibold">Statement runs</h2>
-							<p className="text-muted-foreground text-xs">
-								Review generated reports, balances, and lifecycle status.
-							</p>
-						</div>
-						<Badge variant="outline">{runs.length} records</Badge>
+				<div className="space-y-3">
+					<div className="flex flex-wrap items-center justify-between gap-3">
+						<h2 className="text-sm font-medium">Statement runs</h2>
+						<span className="text-muted-foreground text-sm">{runs.length} statements</span>
 					</div>
 					<div className="overflow-x-auto">
 						{runsQuery.isLoading ? (
@@ -497,12 +482,12 @@ export default function FinancialStatementsPage() {
 											</TableCell>
 											<TableCell>
 												{run.isTrialBalanceBalanced ? (
-													<span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+													<span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
 														<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-4" />
 														Balanced
 													</span>
 												) : (
-													<span className="inline-flex items-center gap-1 text-xs font-medium text-rose-600">
+													<span className="inline-flex items-center gap-1 text-xs font-medium text-rose-600 dark:text-rose-400">
 														<HugeiconsIcon icon={Alert02Icon} className="size-4" />
 														Out of balance
 													</span>
@@ -675,7 +660,7 @@ export default function FinancialStatementsPage() {
 									</div>
 
 									<div className="overflow-x-auto">
-										<Table className="min-w-[640px]">
+										<Table sizing="natural" className="min-w-[640px]">
 											<TableHeader>
 												<TableRow>
 													<TableHead>Section</TableHead>

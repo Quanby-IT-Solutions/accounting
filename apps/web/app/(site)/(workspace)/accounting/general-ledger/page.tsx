@@ -13,7 +13,6 @@ import { toast } from "sonner"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Alert, AlertDescription, AlertTitle } from "@/core/components/ui/alert"
-import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
@@ -38,10 +37,11 @@ import {
 	ACCOUNTING_MODULES,
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
+import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { EJournalExportButton } from "@/features/e-journal/components/e-journal-export-button"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
+import { ModulePagination } from "@/features/gam/components/module-primitives"
 import {
 	useCreateGlJournalEntryMutation,
 	useExportGlLedgerMutation,
@@ -497,7 +497,7 @@ export default function GeneralLedgerPage() {
 		return (
 			<PsmsModulePage
 				title={accountingModule.title}
-				description={accountingModule.description}
+				description="Review account balances and posted transactions."
 				breadcrumbs={breadcrumbs}
 			>
 				<ModuleLoadingSkeleton />
@@ -509,7 +509,7 @@ export default function GeneralLedgerPage() {
 		return (
 			<PsmsModulePage
 				title={accountingModule.title}
-				description={accountingModule.description}
+				description="Review account balances and posted transactions."
 				breadcrumbs={breadcrumbs}
 			>
 				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
@@ -522,11 +522,10 @@ export default function GeneralLedgerPage() {
 	return (
 		<PsmsModulePage
 			title={accountingModule.title}
-			description={accountingModule.description}
+			description="Review account balances and posted transactions."
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
-					<Badge variant="default">{accountingModule.category}</Badge>
 					<EJournalExportButton />
 					<Button
 						type="button"
@@ -552,29 +551,14 @@ export default function GeneralLedgerPage() {
 			}
 		>
 			<div className="space-y-4">
-				<div className="grid gap-3 md:grid-cols-4">
-					{metrics.map(metric => (
-						<ModuleMetricCard
-							key={metric.label}
-							label={metric.label}
-							value={ledger ? metric.value : "—"}
-							icon={<HugeiconsIcon icon={metric.icon} className="size-5" />}
-						/>
-					))}
-				</div>
+				<FinanceSummaryStrip
+					items={metrics.map(metric => ({ ...metric, value: ledger ? metric.value : "—" }))}
+				/>
 
-				<form
-					className="bg-card text-card-foreground rounded-lg border shadow-sm"
-					onSubmit={handleFetchLedger}
-				>
-					<div className="border-b px-4 py-3">
+				<form className="space-y-3" onSubmit={handleFetchLedger}>
+					<div>
 						<div className="flex flex-wrap items-center justify-between gap-3">
-							<div>
-								<h2 className="text-sm font-semibold">Ledger Filters</h2>
-								<p className="text-muted-foreground mt-0.5 text-xs">
-									Choose the account, period, and source scope.
-								</p>
-							</div>
+							<h2 className="text-sm font-medium">Filter ledger</h2>
 							<Button
 								type="submit"
 								className="h-9 rounded-md px-4"
@@ -587,13 +571,13 @@ export default function GeneralLedgerPage() {
 						</div>
 					</div>
 
-					<div className="grid gap-4 p-4 md:grid-cols-2 xl:grid-cols-[minmax(280px,2fr)_minmax(150px,1fr)_minmax(170px,1fr)_minmax(250px,1.2fr)]">
+					<div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[minmax(240px,2fr)_minmax(150px,1fr)_minmax(170px,1fr)_minmax(250px,1.2fr)]">
 						<div className="space-y-2">
 							<Label className="text-xs font-medium">Account</Label>
 							<select
 								value={accountCode}
 								onChange={event => setAccountCode(event.target.value)}
-								className="border-input bg-background text-foreground focus-visible:border-ring focus-visible:ring-ring/50 shadow-xs h-10 w-full rounded-md border px-3 text-sm outline-none transition-[color,box-shadow] focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50"
+								className="border-input bg-background text-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-10 w-full rounded-md border px-3 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50"
 							>
 								<option value={ALL_ACCOUNTS_VALUE}>All Accounts</option>
 								{accounts.map(account => (
@@ -603,8 +587,8 @@ export default function GeneralLedgerPage() {
 								))}
 							</select>
 							{accountsQuery.isError ? (
-								<div className="flex items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2">
-									<div className="flex items-center gap-2 text-xs text-amber-900">
+								<div className="flex items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 dark:border-amber-800 dark:bg-amber-950/40">
+									<div className="flex items-center gap-2 text-xs text-amber-900 dark:text-amber-300">
 										<HugeiconsIcon icon={Alert02Icon} className="size-4 shrink-0" />
 										<span>GL mapping did not load yet. Chart of Accounts is still available.</span>
 									</div>
@@ -627,7 +611,7 @@ export default function GeneralLedgerPage() {
 								value={periodId ? String(periodId) : "all"}
 								onValueChange={value => setPeriodId(value === "all" ? null : Number(value))}
 							>
-								<SelectTrigger className="shadow-xs h-10 w-full">
+								<SelectTrigger className="h-10 w-full shadow-xs">
 									<SelectValue>
 										{(() => {
 											const period = periods.find(p => p.id === periodId)
@@ -648,7 +632,7 @@ export default function GeneralLedgerPage() {
 						<div className="space-y-2">
 							<Label className="text-xs font-medium">Source module</Label>
 							<Select value={sourceModule} onValueChange={value => setSourceModule(value ?? "")}>
-								<SelectTrigger className="shadow-xs h-10 w-full">
+								<SelectTrigger className="h-10 w-full shadow-xs">
 									<SelectValue>{sourceModule === "all" ? "All sources" : sourceModule}</SelectValue>
 								</SelectTrigger>
 								<SelectContent>
@@ -668,7 +652,7 @@ export default function GeneralLedgerPage() {
 									type="date"
 									value={dateFrom}
 									onChange={event => setDateFrom(event.target.value)}
-									className="shadow-xs h-10"
+									className="h-10 shadow-xs"
 								/>
 							</div>
 							<div className="space-y-2">
@@ -677,7 +661,7 @@ export default function GeneralLedgerPage() {
 									type="date"
 									value={dateTo}
 									onChange={event => setDateTo(event.target.value)}
-									className="shadow-xs h-10"
+									className="h-10 shadow-xs"
 								/>
 							</div>
 						</div>
@@ -695,7 +679,7 @@ export default function GeneralLedgerPage() {
 					</Alert>
 				) : null}
 
-				<div className="bg-background rounded-lg border p-4">
+				<div>
 					{!submittedFilters ? (
 						<div className="text-muted-foreground py-12 text-center text-sm">
 							Select an account and fetch the ledger.
@@ -712,7 +696,7 @@ export default function GeneralLedgerPage() {
 						</div>
 					) : ledger && ledger.lines.length > 0 ? (
 						<div className="space-y-5">
-							<div className="overflow-x-auto rounded-lg border">
+							<div className="overflow-x-auto">
 								<Table className="min-w-[1120px]">
 									<TableHeader>
 										<TableRow>
@@ -737,7 +721,7 @@ export default function GeneralLedgerPage() {
 										{pageLines.map(line => {
 											return (
 												<TableRow key={line.lineId}>
-													<TableCell className="whitespace-nowrap align-top">
+													<TableCell className="align-top whitespace-nowrap">
 														{line.entryDate}
 													</TableCell>
 													<TableCell className="align-top">
@@ -751,7 +735,7 @@ export default function GeneralLedgerPage() {
 															</div>
 														) : null}
 													</TableCell>
-													<TableCell className="whitespace-nowrap align-top font-medium">
+													<TableCell className="align-top font-medium whitespace-nowrap">
 														{line.referenceNo}
 													</TableCell>
 													<TableCell className="align-top">

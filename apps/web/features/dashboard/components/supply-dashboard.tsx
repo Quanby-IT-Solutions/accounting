@@ -469,7 +469,10 @@ function ActionQueuePanel({ queues, kpis }: { queues: SupplyQueue[]; kpis: Suppl
 						})}
 						{queues.length === 0 && (
 							<div className="flex flex-col items-center justify-center py-8 text-center">
-								<HugeiconsIcon icon={TaskDone01Icon} className="mb-3 size-12 text-emerald-500" />
+								<HugeiconsIcon
+									icon={TaskDone01Icon}
+									className="mb-3 size-12 text-emerald-500 dark:text-emerald-400"
+								/>
 								<p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
 									All Caught Up!
 								</p>
@@ -499,7 +502,7 @@ function ActionQueuePanel({ queues, kpis }: { queues: SupplyQueue[]; kpis: Suppl
 							<div
 								className="absolute inset-0 rounded-full"
 								style={{
-									background: `conic-gradient(${healthBgColor} ${healthScore}%, #e2e8f0 ${healthScore}% 100%)`,
+									background: `conic-gradient(${healthBgColor} ${healthScore}%, var(--muted) ${healthScore}% 100%)`,
 								}}
 							/>
 							<div className="bg-background relative grid size-20 place-items-center rounded-full shadow-inner dark:bg-slate-800">
@@ -548,10 +551,10 @@ function ExpiryWatchSection({ nearExpiryCount }: { nearExpiryCount: number }) {
 	)
 	const expiryColor =
 		nearExpiryCount > 10
-			? "text-rose-500"
+			? "text-rose-500 dark:text-rose-400"
 			: nearExpiryCount > 5
-				? "text-amber-500"
-				: "text-emerald-500"
+				? "text-amber-500 dark:text-amber-400"
+				: "text-emerald-500 dark:text-emerald-400"
 	const expiryBgColor =
 		nearExpiryCount > 10 ? "#f43f5e" : nearExpiryCount > 5 ? "#f59e0b" : "#10b981"
 
@@ -584,7 +587,7 @@ function ExpiryWatchSection({ nearExpiryCount }: { nearExpiryCount: number }) {
 						<div
 							className="absolute inset-0 rounded-full"
 							style={{
-								background: `conic-gradient(${expiryBgColor} ${expiryPercent}%, #e2e8f0 ${expiryPercent}% 100%)`,
+								background: `conic-gradient(${expiryBgColor} ${expiryPercent}%, var(--muted) ${expiryPercent}% 100%)`,
 							}}
 						/>
 						<div className="bg-background relative grid size-24 place-items-center rounded-full dark:bg-slate-800">
@@ -699,7 +702,7 @@ export function SupplyDashboard({ sessionName }: SupplyDashboardProps) {
 	if (snapshotQuery.error) {
 		return (
 			<PsmsModulePage title="Supply Dashboard" description="Error loading supply snapshot">
-				<div className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
+				<div className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
 					Failed to load supply dashboard: {snapshotQuery.error.message}
 				</div>
 			</PsmsModulePage>

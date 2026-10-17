@@ -15,6 +15,7 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/core/components/ui/card"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { useFinanceModuleRecordsQuery } from "@/features/finance-core/api/use-finance-module"
@@ -254,52 +255,54 @@ export default function Page() {
 					<CardHeader>
 						<CardTitle className="text-base">PPMP and Annual Budget Release Linkage</CardTitle>
 					</CardHeader>
-					<CardContent className="overflow-x-auto">
-						<table className="min-w-full divide-y divide-gray-200 text-sm">
-							<thead className="bg-gray-50">
-								<tr>
-									<th className="px-3 py-2 text-left">Department</th>
-									<th className="px-3 py-2 text-left">PPMP</th>
-									<th className="px-3 py-2 text-left">Annual Budget</th>
-									<th className="px-3 py-2 text-left">Allocation</th>
-									<th className="px-3 py-2 text-left">Fund Release</th>
-									<th className="px-3 py-2 text-right">Released Amount</th>
-								</tr>
-							</thead>
-							<tbody>
-								{planningReleaseRows.length === 0 ? (
+					<CardContent className="min-w-0">
+						<RecordTableViewport>
+							<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+								<thead className="dark:bg-muted/35 bg-gray-50">
 									<tr>
-										<td className="text-muted-foreground px-3 py-6 text-center" colSpan={6}>
-											No APP to PPMP release rows are connected yet.
-										</td>
+										<th className="px-3 py-2 text-left">Department</th>
+										<th className="px-3 py-2 text-left">PPMP</th>
+										<th className="px-3 py-2 text-left">Annual Budget</th>
+										<th className="px-3 py-2 text-left">Allocation</th>
+										<th className="px-3 py-2 text-left">Fund Release</th>
+										<th className="px-3 py-2 text-right">Released Amount</th>
 									</tr>
-								) : (
-									planningReleaseRows.map(row => (
-										<tr key={row.key} className="border-b align-top">
-											<td className="px-3 py-2">{row.department}</td>
-											<td className="px-3 py-2 text-xs">{row.ppmpNos.join(", ") || "—"}</td>
-											<td className="px-3 py-2 text-xs">{row.appNo}</td>
-											<td className="px-3 py-2 text-xs">
-												<p>{row.allocationRef}</p>
-												<p className="text-muted-foreground">{row.allocationStatus}</p>
-											</td>
-											<td className="px-3 py-2 text-xs">
-												<p>{row.fundReleaseRef}</p>
-												<p className="text-muted-foreground">{row.fundReleaseStatus}</p>
-											</td>
-											<td className="px-3 py-2 text-right">
-												{row.releasedAmount > 0
-													? new Intl.NumberFormat("en-PH", {
-															style: "currency",
-															currency: "PHP",
-														}).format(row.releasedAmount)
-													: "—"}
+								</thead>
+								<tbody>
+									{planningReleaseRows.length === 0 ? (
+										<tr>
+											<td className="text-muted-foreground px-3 py-6 text-center" colSpan={6}>
+												No APP to PPMP release rows are connected yet.
 											</td>
 										</tr>
-									))
-								)}
-							</tbody>
-						</table>
+									) : (
+										planningReleaseRows.map(row => (
+											<tr key={row.key} className="border-b align-top">
+												<td className="px-3 py-2">{row.department}</td>
+												<td className="px-3 py-2 text-xs">{row.ppmpNos.join(", ") || "—"}</td>
+												<td className="px-3 py-2 text-xs">{row.appNo}</td>
+												<td className="px-3 py-2 text-xs">
+													<p>{row.allocationRef}</p>
+													<p className="text-muted-foreground">{row.allocationStatus}</p>
+												</td>
+												<td className="px-3 py-2 text-xs">
+													<p>{row.fundReleaseRef}</p>
+													<p className="text-muted-foreground">{row.fundReleaseStatus}</p>
+												</td>
+												<td className="px-3 py-2 text-right">
+													{row.releasedAmount > 0
+														? new Intl.NumberFormat("en-PH", {
+																style: "currency",
+																currency: "PHP",
+															}).format(row.releasedAmount)
+														: "—"}
+												</td>
+											</tr>
+										))
+									)}
+								</tbody>
+							</table>
+						</RecordTableViewport>
 					</CardContent>
 				</Card>
 

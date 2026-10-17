@@ -28,7 +28,7 @@ import {
 
 // ─── Shared text input class ───────────────────────────────────────────────────
 const fieldCls =
-	"w-full rounded-md border border-gray-300 bg-background px-3 py-2 text-sm text-gray-900 " +
+	"w-full rounded-md border border-gray-300 dark:border-border bg-background px-3 py-2 text-sm text-gray-900 dark:text-foreground " +
 	"placeholder:text-gray-400 " +
 	"focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1 " +
 	"dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500"
@@ -55,7 +55,7 @@ function DatePicker({
 					type="button"
 					variant="outline"
 					className={cn(
-						"bg-background w-full justify-start border-gray-300 text-left text-sm font-normal text-gray-900",
+						"bg-background dark:border-border dark:text-foreground w-full justify-start border-gray-300 text-left text-sm font-normal text-gray-900",
 						!value && "text-gray-400",
 						"dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:hover:bg-gray-800",
 						!value && "dark:text-gray-500"
@@ -100,7 +100,7 @@ function FieldSelect({
 		<Select value={value} onValueChange={val => val !== null && onValueChange(val)}>
 			<SelectTrigger
 				className={cn(
-					"bg-background w-full border-gray-300 text-sm text-gray-900",
+					"bg-background dark:border-border dark:text-foreground w-full border-gray-300 text-sm text-gray-900",
 					"dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100",
 					!value && "text-gray-400 dark:text-gray-500"
 				)}
@@ -204,7 +204,7 @@ export function WastematerialReportWmrCreateForm({
 				<div className="grid gap-3 sm:grid-cols-2">
 					<div>
 						<label className={labelCls}>
-							Name of School Storage <span className="text-rose-500">*</span>
+							Name of School Storage <span className="text-rose-500 dark:text-rose-400">*</span>
 						</label>
 						<input
 							value={form.schoolStorageName}
@@ -215,7 +215,7 @@ export function WastematerialReportWmrCreateForm({
 					</div>
 					<div>
 						<label className={labelCls}>
-							Report Date <span className="text-rose-500">*</span>
+							Report Date <span className="text-rose-500 dark:text-rose-400">*</span>
 						</label>
 						<DatePicker
 							value={form.reportDate}
@@ -228,7 +228,7 @@ export function WastematerialReportWmrCreateForm({
 				<div className="grid gap-3 sm:grid-cols-2">
 					<div>
 						<label className={labelCls}>
-							Source Process <span className="text-rose-500">*</span>
+							Source Process <span className="text-rose-500 dark:text-rose-400">*</span>
 						</label>
 						<FieldSelect
 							value={form.sourceProcess}
@@ -239,7 +239,7 @@ export function WastematerialReportWmrCreateForm({
 					</div>
 					<div>
 						<label className={labelCls}>
-							Waste Type <span className="text-rose-500">*</span>
+							Waste Type <span className="text-rose-500 dark:text-rose-400">*</span>
 						</label>
 						<FieldSelect
 							value={form.wasteType}
@@ -259,7 +259,7 @@ export function WastematerialReportWmrCreateForm({
 
 				<div>
 					<label className={labelCls}>
-						Item <span className="text-rose-500">*</span>
+						Item <span className="text-rose-500 dark:text-rose-400">*</span>
 					</label>
 					<input
 						value={form.item}
@@ -283,7 +283,7 @@ export function WastematerialReportWmrCreateForm({
 				<div className="grid gap-3 sm:grid-cols-2">
 					<div>
 						<label className={labelCls}>
-							Quantity <span className="text-rose-500">*</span>
+							Quantity <span className="text-rose-500 dark:text-rose-400">*</span>
 						</label>
 						<input
 							type="number"
@@ -297,7 +297,7 @@ export function WastematerialReportWmrCreateForm({
 					</div>
 					<div>
 						<label className={labelCls}>
-							Assessed Value <span className="text-rose-500">*</span>
+							Assessed Value <span className="text-rose-500 dark:text-rose-400">*</span>
 						</label>
 						<input
 							type="number"
@@ -314,7 +314,7 @@ export function WastematerialReportWmrCreateForm({
 				<div className="grid gap-3 sm:grid-cols-2">
 					<div>
 						<label className={labelCls}>
-							Disposition <span className="text-rose-500">*</span>
+							Disposition <span className="text-rose-500 dark:text-rose-400">*</span>
 						</label>
 						<FieldSelect
 							value={form.disposition}

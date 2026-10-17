@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
-
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import {
 	useAssetAuditTrailQuery,
 	useAssetReferencesQuery,
@@ -203,10 +203,10 @@ export default function AssetAuditTrailPage() {
 				</div>
 
 				<div className="border-border bg-card rounded-2xl border p-4 shadow-sm">
-					<div className="overflow-x-auto">
+					<RecordTableViewport className="">
 						<table className="divide-border min-w-full divide-y text-sm">
 							<thead>
-								<tr className="text-muted-foreground text-left text-xs uppercase tracking-wide">
+								<tr className="text-muted-foreground text-left text-xs tracking-wide uppercase">
 									<th className="px-3 py-3 font-medium">Logged at</th>
 									<th className="px-3 py-3 font-medium">Event</th>
 									<th className="px-3 py-3 font-medium">Asset</th>
@@ -265,7 +265,7 @@ export default function AssetAuditTrailPage() {
 								) : null}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 				</div>
 			</div>
 		</PsmsModulePage>

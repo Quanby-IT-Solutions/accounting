@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
@@ -46,11 +47,14 @@ const INITIAL_ASSETS: AssetRecord[] = []
 const INITIAL_LOGS: LifecycleLog[] = []
 
 function statusClassName(status: AssetStatus) {
-	if (status === "Active") return "bg-emerald-100 text-emerald-700"
-	if (status === "Issued") return "bg-blue-100 text-blue-700"
-	if (status === "In Transit") return "bg-violet-100 text-violet-700"
-	if (status === "Returned") return "bg-slate-100 text-slate-700"
-	return "bg-amber-100 text-amber-700"
+	if (status === "Active")
+		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+	if (status === "Issued") return "bg-blue-100 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300"
+	if (status === "In Transit")
+		return "bg-violet-100 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300"
+	if (status === "Returned")
+		return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
+	return "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
 }
 
 function formatCurrency(value: number) {
@@ -364,7 +368,7 @@ export default function Page() {
 							Apply Lifecycle Action
 						</button>
 					</div>
-					{error && <p className="mt-2 text-sm text-rose-600">{error}</p>}
+					{error && <p className="mt-2 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
 				</div>
 
 				{view === "Registry" && (
@@ -409,53 +413,55 @@ export default function Page() {
 								placeholder="Search property no, asset, class, custodian"
 							/>
 						</div>
-						<div className="overflow-x-auto">
-							<table className="min-w-full divide-y divide-gray-200 text-sm">
-								<thead className="bg-gray-50">
-									<tr>
-										<th className="px-3 py-2 text-left">Asset</th>
-										<th className="px-3 py-2 text-left">Class</th>
-										<th className="px-3 py-2 text-left">Custodian/Location</th>
-										<th className="px-3 py-2 text-right">Cost</th>
-										<th className="px-3 py-2 text-left">Status</th>
-										<th className="px-3 py-2 text-left">Traceability</th>
-									</tr>
-								</thead>
-								<tbody>
-									{paginatedAssets.map(asset => (
-										<tr key={asset.id} className="border-b align-top">
-											<td className="px-3 py-2">
-												<p>{asset.assetName}</p>
-												<p className="text-muted-foreground text-xs">{asset.propertyNo}</p>
-												<p className="text-muted-foreground text-xs">
-													Acquired: {asset.acquiredOn}
-												</p>
-											</td>
-											<td className="px-3 py-2">{asset.assetClass}</td>
-											<td className="px-3 py-2">
-												<p>{asset.custodian}</p>
-												<p className="text-muted-foreground text-xs">{asset.location}</p>
-											</td>
-											<td className="px-3 py-2 text-right">
-												{formatCurrency(asset.acquisitionCost)}
-											</td>
-											<td className="px-3 py-2">
-												<span
-													className={`inline-flex rounded-full px-2 py-0.5 text-xs ${statusClassName(asset.status)}`}
-												>
-													{asset.status}
-												</span>
-											</td>
-											<td className="text-muted-foreground px-3 py-2 text-xs">
-												<p>Source: {asset.sourceDoc}</p>
-												<p>Attachments: {asset.attachments.length}</p>
-												<p>{formatDateTime(asset.updatedAt)}</p>
-												<p>{asset.updatedBy}</p>
-											</td>
+						<div className="min-w-0">
+							<RecordTableViewport>
+								<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+									<thead className="dark:bg-muted/35 bg-gray-50">
+										<tr>
+											<th className="px-3 py-2 text-left">Asset</th>
+											<th className="px-3 py-2 text-left">Class</th>
+											<th className="px-3 py-2 text-left">Custodian/Location</th>
+											<th className="px-3 py-2 text-right">Cost</th>
+											<th className="px-3 py-2 text-left">Status</th>
+											<th className="px-3 py-2 text-left">Traceability</th>
 										</tr>
-									))}
-								</tbody>
-							</table>
+									</thead>
+									<tbody>
+										{paginatedAssets.map(asset => (
+											<tr key={asset.id} className="border-b align-top">
+												<td className="px-3 py-2">
+													<p>{asset.assetName}</p>
+													<p className="text-muted-foreground text-xs">{asset.propertyNo}</p>
+													<p className="text-muted-foreground text-xs">
+														Acquired: {asset.acquiredOn}
+													</p>
+												</td>
+												<td className="px-3 py-2">{asset.assetClass}</td>
+												<td className="px-3 py-2">
+													<p>{asset.custodian}</p>
+													<p className="text-muted-foreground text-xs">{asset.location}</p>
+												</td>
+												<td className="px-3 py-2 text-right">
+													{formatCurrency(asset.acquisitionCost)}
+												</td>
+												<td className="px-3 py-2">
+													<span
+														className={`inline-flex rounded-full px-2 py-0.5 text-xs ${statusClassName(asset.status)}`}
+													>
+														{asset.status}
+													</span>
+												</td>
+												<td className="text-muted-foreground px-3 py-2 text-xs">
+													<p>Source: {asset.sourceDoc}</p>
+													<p>Attachments: {asset.attachments.length}</p>
+													<p>{formatDateTime(asset.updatedAt)}</p>
+													<p>{asset.updatedBy}</p>
+												</td>
+											</tr>
+										))}
+									</tbody>
+								</table>
+							</RecordTableViewport>
 							<ModulePagination
 								page={assetsPage}
 								totalPages={assetsTotalPages}
@@ -474,41 +480,43 @@ export default function Page() {
 
 				{view === "Lifecycle" && (
 					<div className="bg-background rounded-lg border p-4">
-						<div className="overflow-x-auto">
-							<table className="min-w-full divide-y divide-gray-200 text-sm">
-								<thead className="bg-gray-50">
-									<tr>
-										<th className="px-3 py-2 text-left">Log ID</th>
-										<th className="px-3 py-2 text-left">Property / Action</th>
-										<th className="px-3 py-2 text-left">Custody Flow</th>
-										<th className="px-3 py-2 text-left">Reference</th>
-										<th className="px-3 py-2 text-left">Audit</th>
-									</tr>
-								</thead>
-								<tbody>
-									{paginatedLogs.map(log => (
-										<tr key={log.id} className="border-b align-top">
-											<td className="px-3 py-2 font-medium">{log.id}</td>
-											<td className="px-3 py-2">
-												<p>{log.propertyNo}</p>
-												<p className="text-muted-foreground text-xs">{log.action}</p>
-											</td>
-											<td className="text-muted-foreground px-3 py-2 text-xs">
-												<p>From: {log.fromCustodian}</p>
-												<p>To: {log.toCustodian}</p>
-												<p>Reason: {log.reason}</p>
-											</td>
-											<td className="text-muted-foreground px-3 py-2 text-xs">
-												{log.referenceDoc}
-											</td>
-											<td className="text-muted-foreground px-3 py-2 text-xs">
-												<p>Date: {log.actionDate}</p>
-												<p>User: {log.performedBy}</p>
-											</td>
+						<div className="min-w-0">
+							<RecordTableViewport>
+								<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+									<thead className="dark:bg-muted/35 bg-gray-50">
+										<tr>
+											<th className="px-3 py-2 text-left">Log ID</th>
+											<th className="px-3 py-2 text-left">Property / Action</th>
+											<th className="px-3 py-2 text-left">Custody Flow</th>
+											<th className="px-3 py-2 text-left">Reference</th>
+											<th className="px-3 py-2 text-left">Audit</th>
 										</tr>
-									))}
-								</tbody>
-							</table>
+									</thead>
+									<tbody>
+										{paginatedLogs.map(log => (
+											<tr key={log.id} className="border-b align-top">
+												<td className="px-3 py-2 font-medium">{log.id}</td>
+												<td className="px-3 py-2">
+													<p>{log.propertyNo}</p>
+													<p className="text-muted-foreground text-xs">{log.action}</p>
+												</td>
+												<td className="text-muted-foreground px-3 py-2 text-xs">
+													<p>From: {log.fromCustodian}</p>
+													<p>To: {log.toCustodian}</p>
+													<p>Reason: {log.reason}</p>
+												</td>
+												<td className="text-muted-foreground px-3 py-2 text-xs">
+													{log.referenceDoc}
+												</td>
+												<td className="text-muted-foreground px-3 py-2 text-xs">
+													<p>Date: {log.actionDate}</p>
+													<p>User: {log.performedBy}</p>
+												</td>
+											</tr>
+										))}
+									</tbody>
+								</table>
+							</RecordTableViewport>
 							<ModulePagination
 								page={logsPage}
 								totalPages={logsTotalPages}

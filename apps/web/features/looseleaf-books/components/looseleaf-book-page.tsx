@@ -3,16 +3,7 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react"
 import type { Route } from "next"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import {
-	BookOpen01Icon,
-	Calendar03Icon,
-	Delete02Icon,
-	Edit02Icon,
-	File01Icon,
-	Invoice01Icon,
-	PlusSignIcon,
-	ViewIcon,
-} from "@hugeicons/core-free-icons"
+import { Delete02Icon, Edit02Icon, PlusSignIcon, ViewIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
 
@@ -20,7 +11,6 @@ import { LOOSELEAF_BOOK_DEFINITIONS, type LooseleafBookKind } from "@repo/contra
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Alert, AlertDescription, AlertTitle } from "@/core/components/ui/alert"
-import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import {
 	Dialog,
@@ -48,9 +38,10 @@ import {
 	TableRow,
 } from "@/core/components/ui/table"
 import { Textarea } from "@/core/components/ui/textarea"
+import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { EJournalExportButton } from "@/features/e-journal/components/e-journal-export-button"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
+import { ModulePagination } from "@/features/gam/components/module-primitives"
 
 import {
 	useCreateLooseleafSourceDocumentMutation,
@@ -299,8 +290,6 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 			description={definition.description}
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
-					<Badge variant="default">{definition.shortTitle}</Badge>
-					<Badge variant="outline">{records.length} records</Badge>
 					<EJournalExportButton />
 					<Button onClick={openCreate}>
 						<HugeiconsIcon icon={PlusSignIcon} className="mr-2 size-4" />
@@ -317,30 +306,16 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 					</Alert>
 				) : null}
 
-				<div className="grid gap-3 md:grid-cols-4">
-					<ModuleMetricCard
-						label="Records"
-						value={metrics.count}
-						icon={<HugeiconsIcon icon={File01Icon} className="size-5" />}
-					/>
-					<ModuleMetricCard
-						label="Gross Amount"
-						value={currency(metrics.gross)}
-						icon={<HugeiconsIcon icon={Invoice01Icon} className="size-5" />}
-					/>
-					<ModuleMetricCard
-						label="Vatable Amount"
-						value={currency(metrics.vatable)}
-						icon={<HugeiconsIcon icon={BookOpen01Icon} className="size-5" />}
-					/>
-					<ModuleMetricCard
-						label="VAT Amount"
-						value={currency(metrics.vat)}
-						icon={<HugeiconsIcon icon={Calendar03Icon} className="size-5" />}
-					/>
-				</div>
+				<FinanceSummaryStrip
+					items={[
+						{ label: "Records", value: metrics.count },
+						{ label: "Gross Amount", value: currency(metrics.gross) },
+						{ label: "Vatable Amount", value: currency(metrics.vatable) },
+						{ label: "VAT Amount", value: currency(metrics.vat) },
+					]}
+				/>
 
-				<div className="bg-background rounded-lg border p-4">
+				<div className="space-y-4">
 					<div className="grid gap-3 md:grid-cols-4">
 						<div className="md:col-span-1">
 							<Label htmlFor={`${kind}-search`}>Search</Label>
@@ -390,7 +365,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 						</div>
 					</div>
 
-					<div className="mt-4 overflow-x-auto">
+					<div className="overflow-x-auto">
 						<Table className="w-full min-w-[1180px] text-sm">
 							<TableHeader>
 								<TableRow className="bg-muted/60 border-b text-left">
@@ -414,7 +389,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 									<TableRow>
 										<TableCell
 											colSpan={definition.columns.length + 1}
-											className="h-40 text-center text-slate-500"
+											className="h-40 text-center text-slate-500 dark:text-slate-400"
 										>
 											No source documents match the current filters.
 										</TableCell>
@@ -458,7 +433,10 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 														aria-label={`Delete ${record.referenceNo}`}
 														onClick={() => setDeleting(record)}
 													>
-														<HugeiconsIcon icon={Delete02Icon} className="size-4 text-rose-600" />
+														<HugeiconsIcon
+															icon={Delete02Icon}
+															className="size-4 text-rose-600 dark:text-rose-400"
+														/>
 													</Button>
 												</div>
 											</TableCell>
@@ -652,11 +630,14 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 								["VAT Amount", currency(selected.vatAmount)],
 								["Description", selected.description],
 							].map(([label, value]) => (
-								<div key={label} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-									<p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+								<div
+									key={label}
+									className="dark:border-border dark:bg-muted/35 rounded-lg border border-slate-200 bg-slate-50 p-3"
+								>
+									<p className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 										{label}
 									</p>
-									<p className="mt-1 text-sm text-slate-900">{value}</p>
+									<p className="dark:text-foreground mt-1 text-sm text-slate-900">{value}</p>
 								</div>
 							))}
 						</div>

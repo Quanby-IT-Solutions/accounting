@@ -253,7 +253,7 @@ const SPC_ACCEPTANCE_CHECKS = [
 ]
 
 const inputCls =
-	"w-full rounded-md border border-gray-300 bg-background px-3 py-2 text-sm text-gray-900 " +
+	"w-full rounded-md border border-gray-300 dark:border-border bg-background px-3 py-2 text-sm text-gray-900 dark:text-foreground " +
 	"placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1 " +
 	"dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 dark:placeholder:text-gray-500"
 
@@ -818,192 +818,190 @@ export default function Page() {
 					)}
 
 					<ModuleTableShell className="w-full">
-						<div className="overflow-x-auto">
-							<table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
-								<thead className="bg-gray-50 dark:bg-gray-800/60">
+						<table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
+							<thead className="bg-gray-50 dark:bg-gray-800/60">
+								<tr>
+									{[
+										"SPC No.",
+										"Entity Name",
+										"Fund Cluster",
+										"Semi-Expendable Property",
+										"Semi-Expendable Property Number",
+										"Description",
+										"Date",
+										"Reference",
+										"Receipt Qty",
+										"Receipt Unit Cost",
+										"Receipt Total Cost",
+										"Item No.",
+										"Issue / Transfer / Disposal Qty",
+										"Issue / Transfer / Disposal Office / Officer",
+										"Balance Qty",
+										"Amount",
+										"Remarks",
+										"Status",
+										"Trail",
+										"Actions",
+									].map(h => (
+										<th
+											key={h}
+											className="px-3 py-2 text-left text-xs font-semibold whitespace-nowrap text-gray-600 dark:text-gray-300"
+										>
+											{h}
+										</th>
+									))}
+								</tr>
+							</thead>
+							<tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+								{paginatedRecords.length === 0 && (
 									<tr>
-										{[
-											"SPC No.",
-											"Entity Name",
-											"Fund Cluster",
-											"Semi-Expendable Property",
-											"Semi-Expendable Property Number",
-											"Description",
-											"Date",
-											"Reference",
-											"Receipt Qty",
-											"Receipt Unit Cost",
-											"Receipt Total Cost",
-											"Item No.",
-											"Issue / Transfer / Disposal Qty",
-											"Issue / Transfer / Disposal Office / Officer",
-											"Balance Qty",
-											"Amount",
-											"Remarks",
-											"Status",
-											"Trail",
-											"Actions",
-										].map(h => (
-											<th
-												key={h}
-												className="px-3 py-2 text-left text-xs font-semibold whitespace-nowrap text-gray-600 dark:text-gray-300"
-											>
-												{h}
-											</th>
-										))}
+										<td
+											colSpan={20}
+											className="text-muted-foreground px-3 py-8 text-center text-sm dark:text-gray-500"
+										>
+											No records found.
+										</td>
 									</tr>
-								</thead>
-								<tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-									{paginatedRecords.length === 0 && (
-										<tr>
-											<td
-												colSpan={20}
-												className="text-muted-foreground px-3 py-8 text-center text-sm dark:text-gray-500"
-											>
-												No records found.
+								)}
+								{paginatedRecords.map(record => {
+									const e = record.entries?.[0]
+									return (
+										<tr
+											key={record.id}
+											className="align-top transition-colors hover:bg-gray-50 dark:hover:bg-gray-800/40"
+										>
+											<td className="px-3 py-2 font-medium whitespace-nowrap text-gray-900 dark:text-gray-100">
+												{record.spcNo}
+											</td>
+											<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+												{record.entityName || "-"}
+											</td>
+											<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+												{record.fundCluster || "-"}
+											</td>
+											<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+												{record.semiExpendableProperty || "-"}
+											</td>
+											<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+												{record.semiExpendablePropertyNumber || "-"}
+											</td>
+											<td className="text-muted-foreground max-w-[120px] truncate px-3 py-2 text-xs dark:text-gray-400">
+												{record.description || "-"}
+											</td>
+											<td className="text-muted-foreground px-3 py-2 text-xs whitespace-nowrap dark:text-gray-400">
+												{fmtDate(e?.entryDate ?? "")}
+											</td>
+											<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+												{e?.reference || "-"}
+											</td>
+											<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+												{e?.receiptQty || "-"}
+											</td>
+											<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+												{e?.receiptUnitCost || "-"}
+											</td>
+											<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+												{e?.receiptTotalCost || "-"}
+											</td>
+											<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+												{e?.itemNo || "-"}
+											</td>
+											<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+												{e?.issueTransferDisposalQty || "-"}
+											</td>
+											<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+												{e?.issueTransferDisposalOfficeOfficer || "-"}
+											</td>
+											<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+												{e?.balanceQty || "-"}
+											</td>
+											<td className="text-muted-foreground px-3 py-2 text-xs whitespace-nowrap dark:text-gray-400">
+												{e?.amount || "-"}
+											</td>
+											<td className="text-muted-foreground max-w-[120px] truncate px-3 py-2 text-xs dark:text-gray-400">
+												{e?.remarks || "-"}
+											</td>
+											<td className="px-3 py-2">
+												<span
+													className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${statusClassName(record.status)}`}
+												>
+													{record.status}
+												</span>
+											</td>
+											<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
+												<p>{fmtDateTime(record.updatedAt)}</p>
+												<p>{record.updatedBy}</p>
+												{record.note && (
+													<p className="mt-0.5 text-amber-600 dark:text-amber-400">
+														Note: {record.note}
+													</p>
+												)}
+											</td>
+											<td className="px-3 py-2">
+												<DataTableRowActions
+													row={record}
+													onView={target => openViewModal(target)}
+													onEdit={target => openEditModal(target)}
+													onDelete={target => deleteRecord(target.id)}
+													customActions={[
+														...(record.status === "Draft"
+															? [
+																	{
+																		label: "Submit",
+																		onClick: (t: SpcRecord) => {
+																			void updateStatus(t.id, "Submitted")
+																		},
+																	},
+																]
+															: []),
+														{
+															label: "Approve",
+															onClick: (t: SpcRecord) => {
+																void updateStatus(t.id, "Approved")
+															},
+														},
+														{
+															label: "Close",
+															onClick: (t: SpcRecord) => {
+																void updateStatus(t.id, "Closed")
+															},
+														},
+														{
+															label: "Return",
+															onClick: (t: SpcRecord) => {
+																void updateStatus(t.id, "Returned")
+															},
+														},
+														{
+															label: "Cancel",
+															onClick: (t: SpcRecord) => {
+																void updateStatus(t.id, "Cancelled")
+															},
+														},
+														{
+															label: "Download PDF",
+															onClick: (t: SpcRecord) =>
+																triggerDownload(
+																	`${API_BASE}/${t.id}/export/pdf`,
+																	`SPC-${t.spcNo}.pdf`
+																),
+														},
+														{
+															label: "Download Excel",
+															onClick: (t: SpcRecord) =>
+																triggerDownload(
+																	`${API_BASE}/${t.id}/export/excel`,
+																	`SPC-${t.spcNo}.xlsx`
+																),
+														},
+													]}
+												/>
 											</td>
 										</tr>
-									)}
-									{paginatedRecords.map(record => {
-										const e = record.entries?.[0]
-										return (
-											<tr
-												key={record.id}
-												className="align-top transition-colors hover:bg-gray-50 dark:hover:bg-gray-800/40"
-											>
-												<td className="px-3 py-2 font-medium whitespace-nowrap text-gray-900 dark:text-gray-100">
-													{record.spcNo}
-												</td>
-												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
-													{record.entityName || "-"}
-												</td>
-												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
-													{record.fundCluster || "-"}
-												</td>
-												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
-													{record.semiExpendableProperty || "-"}
-												</td>
-												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
-													{record.semiExpendablePropertyNumber || "-"}
-												</td>
-												<td className="text-muted-foreground max-w-[120px] truncate px-3 py-2 text-xs dark:text-gray-400">
-													{record.description || "-"}
-												</td>
-												<td className="text-muted-foreground px-3 py-2 text-xs whitespace-nowrap dark:text-gray-400">
-													{fmtDate(e?.entryDate ?? "")}
-												</td>
-												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
-													{e?.reference || "-"}
-												</td>
-												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
-													{e?.receiptQty || "-"}
-												</td>
-												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
-													{e?.receiptUnitCost || "-"}
-												</td>
-												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
-													{e?.receiptTotalCost || "-"}
-												</td>
-												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
-													{e?.itemNo || "-"}
-												</td>
-												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
-													{e?.issueTransferDisposalQty || "-"}
-												</td>
-												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
-													{e?.issueTransferDisposalOfficeOfficer || "-"}
-												</td>
-												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
-													{e?.balanceQty || "-"}
-												</td>
-												<td className="text-muted-foreground px-3 py-2 text-xs whitespace-nowrap dark:text-gray-400">
-													{e?.amount || "-"}
-												</td>
-												<td className="text-muted-foreground max-w-[120px] truncate px-3 py-2 text-xs dark:text-gray-400">
-													{e?.remarks || "-"}
-												</td>
-												<td className="px-3 py-2">
-													<span
-														className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${statusClassName(record.status)}`}
-													>
-														{record.status}
-													</span>
-												</td>
-												<td className="text-muted-foreground px-3 py-2 text-xs dark:text-gray-400">
-													<p>{fmtDateTime(record.updatedAt)}</p>
-													<p>{record.updatedBy}</p>
-													{record.note && (
-														<p className="mt-0.5 text-amber-600 dark:text-amber-400">
-															Note: {record.note}
-														</p>
-													)}
-												</td>
-												<td className="px-3 py-2">
-													<DataTableRowActions
-														row={record}
-														onView={target => openViewModal(target)}
-														onEdit={target => openEditModal(target)}
-														onDelete={target => deleteRecord(target.id)}
-														customActions={[
-															...(record.status === "Draft"
-																? [
-																		{
-																			label: "Submit",
-																			onClick: (t: SpcRecord) => {
-																				void updateStatus(t.id, "Submitted")
-																			},
-																		},
-																	]
-																: []),
-															{
-																label: "Approve",
-																onClick: (t: SpcRecord) => {
-																	void updateStatus(t.id, "Approved")
-																},
-															},
-															{
-																label: "Close",
-																onClick: (t: SpcRecord) => {
-																	void updateStatus(t.id, "Closed")
-																},
-															},
-															{
-																label: "Return",
-																onClick: (t: SpcRecord) => {
-																	void updateStatus(t.id, "Returned")
-																},
-															},
-															{
-																label: "Cancel",
-																onClick: (t: SpcRecord) => {
-																	void updateStatus(t.id, "Cancelled")
-																},
-															},
-															{
-																label: "Download PDF",
-																onClick: (t: SpcRecord) =>
-																	triggerDownload(
-																		`${API_BASE}/${t.id}/export/pdf`,
-																		`SPC-${t.spcNo}.pdf`
-																	),
-															},
-															{
-																label: "Download Excel",
-																onClick: (t: SpcRecord) =>
-																	triggerDownload(
-																		`${API_BASE}/${t.id}/export/excel`,
-																		`SPC-${t.spcNo}.xlsx`
-																	),
-															},
-														]}
-													/>
-												</td>
-											</tr>
-										)
-									})}
-								</tbody>
-							</table>
-						</div>
+									)
+								})}
+							</tbody>
+						</table>
 					</ModuleTableShell>
 
 					<ModulePagination

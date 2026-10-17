@@ -26,6 +26,7 @@ import {
 	ChartTooltipContent,
 	type ChartConfig,
 } from "@/core/components/ui/chart"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { canAccessAnyCapability, extractAppRole, getAppRoleLabel } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import {
@@ -308,7 +309,7 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 	if (snapshotQuery.error) {
 		return (
 			<PsmsModulePage title={roleLabel} description={roleDescription}>
-				<div className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
+				<div className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
 					Failed to load dashboard snapshot: {snapshotQuery.error.message}
 				</div>
 			</PsmsModulePage>
@@ -331,12 +332,17 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 				<div
 					data-page-enter-item=""
 					data-page-enter-role="card"
-					className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-gradient-to-r from-white via-emerald-50/30 to-cyan-50/40 p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
+					className="dark:from-card flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-gradient-to-r from-white via-emerald-50/30 to-cyan-50/40 p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md dark:via-emerald-950/30 dark:to-cyan-950/40"
 				>
 					<div className="text-muted-foreground flex items-center gap-2 text-sm">
 						{roleIcon(activeRole)}
-						<span className="font-medium text-slate-700">Role: {getAppRoleLabel(activeRole)}</span>
-						<Badge variant="outline" className="border-emerald-300 bg-emerald-50 text-emerald-700">
+						<span className="font-medium text-slate-700 dark:text-slate-300">
+							Role: {getAppRoleLabel(activeRole)}
+						</span>
+						<Badge
+							variant="outline"
+							className="border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+						>
 							Realtime
 						</Badge>
 					</div>
@@ -356,18 +362,20 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 						>
 							<div className="mb-4 flex items-center justify-between gap-3">
 								<div>
-									<p className="text-base font-semibold text-slate-800">Operational Progress</p>
+									<p className="dark:text-foreground text-base font-semibold text-slate-800">
+										Operational Progress
+									</p>
 									<p className="text-muted-foreground text-xs">
 										7-point trend from current KPI and queue signals.
 									</p>
 								</div>
-								<Badge className="bg-slate-100 text-slate-700">
+								<Badge className="dark:bg-muted/65 bg-slate-100 text-slate-700 dark:text-slate-300">
 									<HugeiconsIcon icon={TimeQuarterPassIcon} className="mr-1 size-3.5" />
 									Live
 								</Badge>
 							</div>
 
-							<div className="rounded-xl border bg-gradient-to-b from-slate-50 to-white p-3">
+							<div className="dark:from-muted/35 dark:to-card rounded-xl border bg-gradient-to-b from-slate-50 to-white p-3">
 								<ChartContainer config={chartConfig} className="h-44 w-full">
 									<AreaChart data={trendChartData}>
 										<CartesianGrid vertical={false} />
@@ -395,7 +403,7 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 								{heroKpis.map(kpi => (
 									<div
 										key={kpi.key}
-										className="bg-background rounded-xl border p-3 transition-all duration-200 hover:border-emerald-200 hover:shadow-sm"
+										className="bg-background rounded-xl border p-3 transition-all duration-200 hover:border-emerald-200 hover:shadow-sm dark:hover:border-emerald-800"
 									>
 										<p className="text-muted-foreground text-[11px] tracking-wide uppercase">
 											{kpi.label}
@@ -416,21 +424,23 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 							className="bg-background rounded-lg border p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
 						>
 							<div className="mb-2 flex items-center justify-between">
-								<p className="text-sm font-semibold text-slate-800">Queue Scoreboard</p>
+								<p className="dark:text-foreground text-sm font-semibold text-slate-800">
+									Queue Scoreboard
+								</p>
 								<Badge>{queues.length}</Badge>
 							</div>
 							<div className="space-y-2">
 								{queueRanking.slice(0, 4).map((queue, index) => (
 									<div
 										key={queue.key}
-										className="flex items-center justify-between rounded-lg border p-2.5 transition-all duration-200 hover:border-cyan-200 hover:bg-cyan-50/40"
+										className="flex items-center justify-between rounded-lg border p-2.5 transition-all duration-200 hover:border-cyan-200 hover:bg-cyan-50/40 dark:hover:border-cyan-800 dark:hover:bg-cyan-950/40"
 									>
 										<div className="flex min-w-0 items-center gap-2">
 											<Avatar size="sm">
 												<AvatarFallback>{initials(queue.title)}</AvatarFallback>
 											</Avatar>
 											<div className="min-w-0">
-												<p className="truncate text-xs font-semibold text-slate-800">
+												<p className="dark:text-foreground truncate text-xs font-semibold text-slate-800">
 													{queue.title}
 												</p>
 												<p className="text-muted-foreground text-[11px]">Rank #{index + 1}</p>
@@ -456,7 +466,9 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 							data-page-enter-role="card"
 							className="bg-background rounded-2xl border p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
 						>
-							<p className="mb-3 text-sm font-semibold text-slate-800">Completion Pulse</p>
+							<p className="dark:text-foreground mb-3 text-sm font-semibold text-slate-800">
+								Completion Pulse
+							</p>
 							<div className="flex items-center justify-center py-2">
 								<div
 									className="grid size-36 place-items-center rounded-full"
@@ -465,7 +477,9 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 									}}
 								>
 									<div className="bg-background grid size-28 place-items-center rounded-full">
-										<p className="text-2xl font-bold text-slate-800">{completionPercent}%</p>
+										<p className="dark:text-foreground text-2xl font-bold text-slate-800">
+											{completionPercent}%
+										</p>
 										<p className="text-muted-foreground text-[11px]">completion</p>
 									</div>
 								</div>
@@ -483,7 +497,9 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 							className="bg-background rounded-2xl border p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
 						>
 							<div className="mb-3 flex items-center justify-between">
-								<p className="text-sm font-semibold text-slate-800">Priority Reminders</p>
+								<p className="dark:text-foreground text-sm font-semibold text-slate-800">
+									Priority Reminders
+								</p>
 								<p className="text-muted-foreground text-xs">{queues.length} queue(s)</p>
 							</div>
 							<div className="space-y-2">
@@ -495,10 +511,12 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 									reminderItems.map(queue => (
 										<div
 											key={queue.key}
-											className="bg-muted rounded-xl border p-3 transition-all duration-200 hover:border-emerald-200 hover:bg-emerald-50/30"
+											className="bg-muted rounded-xl border p-3 transition-all duration-200 hover:border-emerald-200 hover:bg-emerald-50/30 dark:hover:border-emerald-800 dark:hover:bg-emerald-950/30"
 										>
 											<div className="mb-1 flex items-center justify-between">
-												<p className="text-sm font-semibold text-slate-800">{queue.title}</p>
+												<p className="dark:text-foreground text-sm font-semibold text-slate-800">
+													{queue.title}
+												</p>
 												<Badge variant={queue.count > 0 ? "default" : "outline"}>
 													{queue.count}
 												</Badge>
@@ -520,7 +538,9 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 							className="bg-background rounded-2xl border p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
 						>
 							<div className="mb-3 flex items-center justify-between">
-								<p className="text-sm font-semibold text-slate-800">Action Board</p>
+								<p className="dark:text-foreground text-sm font-semibold text-slate-800">
+									Action Board
+								</p>
 								<Badge variant="outline">Quick Open</Badge>
 							</div>
 							<div className="space-y-2">
@@ -532,10 +552,10 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 									queueRanking.map(queue => (
 										<div
 											key={queue.key}
-											className="flex items-center justify-between rounded-lg border p-2.5 transition-all duration-200 hover:border-cyan-200 hover:bg-cyan-50/30"
+											className="flex items-center justify-between rounded-lg border p-2.5 transition-all duration-200 hover:border-cyan-200 hover:bg-cyan-50/30 dark:hover:border-cyan-800 dark:hover:bg-cyan-950/30"
 										>
 											<div className="min-w-0">
-												<p className="truncate text-xs font-semibold text-slate-800">
+												<p className="dark:text-foreground truncate text-xs font-semibold text-slate-800">
 													{queue.title}
 												</p>
 												<p className="text-muted-foreground text-[11px]">
@@ -579,10 +599,12 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 							{queues.map(queue => (
 								<div
 									key={queue.key}
-									className="flex items-center justify-between rounded-lg border p-3 transition-all duration-200 hover:border-emerald-200 hover:bg-emerald-50/20"
+									className="flex items-center justify-between rounded-lg border p-3 transition-all duration-200 hover:border-emerald-200 hover:bg-emerald-50/20 dark:hover:border-emerald-800 dark:hover:bg-emerald-950/20"
 								>
 									<div className="min-w-0">
-										<p className="truncate text-sm font-semibold text-slate-800">{queue.title}</p>
+										<p className="dark:text-foreground truncate text-sm font-semibold text-slate-800">
+											{queue.title}
+										</p>
 										<p className="text-muted-foreground truncate text-xs">
 											{queue.description ?? "Open queue details."}
 										</p>
@@ -624,10 +646,10 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 									mostPurchasedItems.map((item, index) => (
 										<div
 											key={item.key}
-											className="flex items-center justify-between rounded-lg border p-2.5 transition-all duration-200 hover:border-emerald-200 hover:bg-emerald-50/20"
+											className="flex items-center justify-between rounded-lg border p-2.5 transition-all duration-200 hover:border-emerald-200 hover:bg-emerald-50/20 dark:hover:border-emerald-800 dark:hover:bg-emerald-950/20"
 										>
 											<div className="min-w-0">
-												<p className="truncate text-sm font-semibold text-slate-800">
+												<p className="dark:text-foreground truncate text-sm font-semibold text-slate-800">
 													#{index + 1} {item.label}
 												</p>
 												{item.subtitle && (
@@ -659,10 +681,10 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 									mostAvailableItems.map((item, index) => (
 										<div
 											key={item.key}
-											className="flex items-center justify-between rounded-lg border p-2.5 transition-all duration-200 hover:border-cyan-200 hover:bg-cyan-50/20"
+											className="flex items-center justify-between rounded-lg border p-2.5 transition-all duration-200 hover:border-cyan-200 hover:bg-cyan-50/20 dark:hover:border-cyan-800 dark:hover:bg-cyan-950/20"
 										>
 											<div className="min-w-0">
-												<p className="truncate text-sm font-semibold text-slate-800">
+												<p className="dark:text-foreground truncate text-sm font-semibold text-slate-800">
 													#{index + 1} {item.label}
 												</p>
 												{item.subtitle && (
@@ -710,10 +732,10 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 								</BarChart>
 							</ChartContainer>
 						</div>
-						<div className="overflow-x-auto">
+						<RecordTableViewport className="">
 							<table className="min-w-full text-xs">
 								<thead>
-									<tr className="border-b text-left text-slate-500">
+									<tr className="border-b text-left text-slate-500 dark:text-slate-400">
 										<th className="px-2 py-2">Month</th>
 										<th className="px-2 py-2 text-right">Item Count</th>
 										<th className="px-2 py-2 text-right">Depreciation Value</th>
@@ -742,7 +764,7 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 									)}
 								</tbody>
 							</table>
-						</div>
+						</RecordTableViewport>
 					</div>
 				)}
 
@@ -760,10 +782,12 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 							{roleSections.map(section => (
 								<div
 									key={section.role}
-									className="rounded-lg border p-3 transition-all duration-200 hover:border-emerald-200 hover:bg-emerald-50/10"
+									className="rounded-lg border p-3 transition-all duration-200 hover:border-emerald-200 hover:bg-emerald-50/10 dark:hover:border-emerald-800 dark:hover:bg-emerald-950/10"
 								>
 									<div className="mb-2 flex items-center justify-between">
-										<p className="text-sm font-semibold text-slate-800">{section.title}</p>
+										<p className="dark:text-foreground text-sm font-semibold text-slate-800">
+											{section.title}
+										</p>
 										<Badge variant="outline">{section.role}</Badge>
 									</div>
 									<div className="mb-2 grid gap-1 sm:grid-cols-2">

@@ -21,6 +21,8 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { BirValidationSummary } from "@/features/bir-compliance/components/bir-validation-summary"
+import { normalizeBirRate } from "@/features/bir-compliance/lib/tax-arithmetic"
 
 import {
 	calculateBir2000Dst,
@@ -46,6 +48,8 @@ type Props = {
 	onSave: () => void
 	onDownload: () => void
 	isGenerating: boolean
+	isSaving?: boolean
+	readOnly?: boolean
 	previewSource: string
 	previewError: string | null
 }
@@ -132,7 +136,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Group({ title, children }: { title: string; children: ReactNode }) {
 	return (
 		<div className="bg-muted/20 space-y-3 rounded-lg border p-3">
-			<h3 className="text-xs font-semibold uppercase tracking-wide">{title}</h3>
+			<h3 className="text-xs font-semibold tracking-wide uppercase">{title}</h3>
 			{children}
 		</div>
 	)
@@ -147,6 +151,8 @@ export function Bir2000DstFormModal({
 	onSave,
 	onDownload,
 	isGenerating,
+	isSaving = false,
+	readOnly = false,
 	previewSource,
 	previewError,
 }: Props) {
@@ -213,8 +219,9 @@ export function Bir2000DstFormModal({
 	}
 
 	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
+		<Dialog open={open} onOpenChange={value => !isSaving && onOpenChange(value)}>
 			<DialogContent
+				showCloseButton={!isSaving}
 				className={
 					fullscreen
 						? "flex h-screen max-h-screen w-screen max-w-none flex-col rounded-none p-0"
@@ -237,326 +244,386 @@ export function Bir2000DstFormModal({
 						<CardHeader>
 							<CardTitle>BIR Form No. 2000</CardTitle>
 							<CardDescription>
-								Prefilled monthly DST return data follows the printed form order.
+								Enter monthly DST details in the printed form order.
 							</CardDescription>
 						</CardHeader>
-						<CardContent className="space-y-6">
-							<Section title="Return Details">
-								<Fields>
-									<Control
-										id="dst-month"
-										label="For the Month Of"
-										type="date"
-										value={form.monthOf}
-										onChange={value => setField("monthOf", value)}
-										error={errors.monthOf}
-									/>
-									<Control
-										id="dst-sheets"
-										label="Number of Sheets Attached"
-										value={form.numberOfSheets}
-										onChange={value => setField("numberOfSheets", digitsOnly(value, 2))}
-									/>
-									<Group title="Amended Return">
-										<div className="flex gap-4">
-											{(["yes", "no"] as const).map(value => (
-												<Choice
-													key={value}
-													id={`dst-amended-${value}`}
-													label={value === "yes" ? "Yes" : "No"}
-													checked={form.amendedReturn === value}
-													onChange={() => setField("amendedReturn", value)}
-												/>
-											))}
-										</div>
-									</Group>
-								</Fields>
-							</Section>
-
-							<Section title="Part I - Background Information">
-								<Fields>
-									<Control
-										id="dst-tin"
-										label="Taxpayer Identification Number"
-										value={form.taxpayerTin}
-										onChange={value => setField("taxpayerTin", digitsOnly(value, 14))}
-										error={errors.taxpayerTin}
-									/>
-									<Control
-										id="dst-rdo"
-										label="RDO Code"
-										value={form.rdoCode}
-										onChange={value => setField("rdoCode", digitsOnly(value, 3))}
-										error={errors.rdoCode}
-									/>
-									<Control
-										id="dst-name"
-										label="Taxpayer's Name"
-										value={form.taxpayerName}
-										onChange={value => setField("taxpayerName", value)}
-										error={errors.taxpayerName}
-									/>
-									<Control
-										id="dst-address"
-										label="Registered Address"
-										value={form.registeredAddress}
-										onChange={value => setField("registeredAddress", value)}
-										error={errors.registeredAddress}
-									/>
-									<Control
-										id="dst-zip"
-										label="ZIP Code"
-										value={form.zipCode}
-										onChange={value => setField("zipCode", digitsOnly(value, 4))}
-										error={errors.zipCode}
-									/>
-									<Control
-										id="dst-contact"
-										label="Contact Number"
-										value={form.contactNumber}
-										onChange={value => setField("contactNumber", value)}
-										error={errors.contactNumber}
-									/>
-									<Control
-										id="dst-email"
-										label="Email Address"
-										type="email"
-										value={form.emailAddress}
-										onChange={value => setField("emailAddress", value)}
-										error={errors.emailAddress}
-									/>
-								</Fields>
-							</Section>
-
-							<Section title="Other Party and Mode of Affixture">
-								<Fields>
-									<Group title="Other Party to the Transaction">
-										<div className="flex flex-wrap gap-4">
-											{(
-												[
-													["creditor", "Creditor / Mortgagor"],
-													["debtor", "Debtor / Mortgagee"],
-													["none", "None"],
-												] as const
-											).map(([value, label]) => (
-												<Choice
-													key={value}
-													id={`dst-party-${value}`}
-													label={label}
-													checked={form.otherPartyType === value}
-													onChange={() => setField("otherPartyType", value)}
-												/>
-											))}
-										</div>
-									</Group>
-									<Group title="Mode of Affixture">
-										<div className="flex flex-wrap gap-4">
-											{(
-												[
-													["edst", "eDST System"],
-													["constructive", "Constructive Affixture"],
-													["loose", "Loose Stamps"],
-												] as const
-											).map(([value, label]) => (
-												<Choice
-													key={value}
-													id={`dst-affixture-${value}`}
-													label={label}
-													checked={form.affixtureMode === value}
-													onChange={() => setField("affixtureMode", value)}
-												/>
-											))}
-										</div>
-									</Group>
-									<Control
-										id="dst-party-name"
-										label="Other Party Name"
-										value={form.otherPartyName}
-										onChange={value => setField("otherPartyName", value)}
-									/>
-									<Control
-										id="dst-party-tin"
-										label="Other Party TIN"
-										value={form.otherPartyTin}
-										onChange={value => setField("otherPartyTin", digitsOnly(value, 14))}
-									/>
-								</Fields>
-							</Section>
-
-							<Section title="Part II - Computation of Payable">
-								<Fields>
-									{result("dst-tax-due", "14 Tax Due for the Month", computed.taxDueForMonth)}
-									<Control
-										id="dst-carryover"
-										label="15A Balance Carried Over"
-										value={form.balanceCarriedOver}
-										onChange={value => setField("balanceCarriedOver", normalizeAmount(value))}
-									/>
-									{result(
-										"dst-constructive-total",
-										"15B Constructive Affixture Payments",
-										computed.constructiveAffixturePayments
-									)}
-									{result("dst-advance-total", "15C Advance Payments", computed.advancePayments)}
-									{result("dst-deductions", "15D Total Deductions", computed.totalDeductions)}
-									{result("dst-net-tax", "16 Net Tax Payable", computed.netTaxPayable)}
-									{(["surcharge", "interest", "compromise"] as const).map((key, index) => (
+						<CardContent>
+							<BirValidationSummary data={form} errors={errors} />
+							<fieldset disabled={isSaving || readOnly} className="space-y-6">
+								<Section title="Return Details">
+									<Fields>
 										<Control
-											key={key}
-											id={`dst-${key}`}
-											label={`17${String.fromCharCode(65 + index)} ${key[0]!.toUpperCase()}${key.slice(1)}`}
-											value={form[key]}
-											onChange={value => setField(key, normalizeAmount(value))}
+											id="dst-month"
+											label="For the Month Of"
+											type="date"
+											value={form.monthOf}
+											onChange={value => setField("monthOf", value)}
+											error={errors.monthOf}
 										/>
-									))}
-									{result("dst-penalties", "17D Total Penalties", computed.totalPenalties)}
-									{result("dst-payable", "18 Total Amount Payable", computed.totalAmountPayable)}
-									{result(
-										"dst-loose-total",
-										"19 Loose Documentary Stamps Sold",
-										computed.looseStampRemittance
-									)}
-								</Fields>
-							</Section>
+										<Control
+											id="dst-sheets"
+											label="Number of Sheets Attached"
+											value={form.numberOfSheets}
+											onChange={value => setField("numberOfSheets", digitsOnly(value, 2))}
+										/>
+										<Group title="Amended Return">
+											<div className="flex gap-4">
+												{(["yes", "no"] as const).map(value => (
+													<Choice
+														key={value}
+														id={`dst-amended-${value}`}
+														label={value === "yes" ? "Yes" : "No"}
+														checked={form.amendedReturn === value}
+														onChange={() => setField("amendedReturn", value)}
+													/>
+												))}
+											</div>
+										</Group>
+									</Fields>
+								</Section>
 
-							<Section title="Declaration and Signatories">
-								{(
-									[
-										["individualSignatory", "Individual / Authorized Representative"],
-										["nonIndividualSignatory", "President / Authorized Officer"],
-									] as const
-								).map(([party, title]) => (
-									<Group key={party} title={title}>
-										<Fields>
-											{(["name", "title", "tin"] as const).map(key => (
-												<Control
-													key={key}
-													id={`dst-${party}-${key}`}
-													label={key === "tin" ? "TIN" : `${key[0]!.toUpperCase()}${key.slice(1)}`}
-													value={form[party][key]}
-													onChange={value =>
-														setSignatory(party, key, key === "tin" ? digitsOnly(value, 14) : value)
-													}
-												/>
-											))}
-										</Fields>
-									</Group>
-								))}
-								<Fields>
-									<Control
-										id="dst-agent-accreditation"
-										label="Tax Agent Accreditation / Attorney's Roll No."
-										value={form.taxAgentAccreditationNo}
-										onChange={value => setField("taxAgentAccreditationNo", value)}
-									/>
-									<Control
-										id="dst-agent-issued"
-										label="Date of Issue"
-										type="date"
-										value={form.accreditationDateIssued}
-										onChange={value => setField("accreditationDateIssued", value)}
-									/>
-									<Control
-										id="dst-agent-expiry"
-										label="Date of Expiry"
-										type="date"
-										value={form.accreditationDateExpiry}
-										onChange={value => setField("accreditationDateExpiry", value)}
-									/>
-								</Fields>
-							</Section>
+								<Section title="Part I - Background Information">
+									<Fields>
+										<Control
+											id="dst-tin"
+											label="Taxpayer Identification Number"
+											value={form.taxpayerTin}
+											onChange={value => setField("taxpayerTin", digitsOnly(value, 14))}
+											error={errors.taxpayerTin}
+										/>
+										<Control
+											id="dst-rdo"
+											label="RDO Code"
+											value={form.rdoCode}
+											onChange={value => setField("rdoCode", digitsOnly(value, 3))}
+											error={errors.rdoCode}
+										/>
+										<Control
+											id="dst-name"
+											label="Taxpayer's Name"
+											value={form.taxpayerName}
+											onChange={value => setField("taxpayerName", value)}
+											error={errors.taxpayerName}
+										/>
+										<Control
+											id="dst-address"
+											label="Registered Address"
+											value={form.registeredAddress}
+											onChange={value => setField("registeredAddress", value)}
+											error={errors.registeredAddress}
+										/>
+										<Control
+											id="dst-zip"
+											label="ZIP Code"
+											value={form.zipCode}
+											onChange={value => setField("zipCode", digitsOnly(value, 4))}
+											error={errors.zipCode}
+										/>
+										<Control
+											id="dst-contact"
+											label="Contact Number"
+											value={form.contactNumber}
+											onChange={value => setField("contactNumber", value)}
+											error={errors.contactNumber}
+										/>
+										<Control
+											id="dst-email"
+											label="Email Address"
+											type="email"
+											value={form.emailAddress}
+											onChange={value => setField("emailAddress", value)}
+											error={errors.emailAddress}
+										/>
+									</Fields>
+								</Section>
 
-							<Section title="Part III - Details of Payment">
-								{form.paymentRows.map((row, index) => (
-									<Group key={index} title={`Payment ${index + 1}`}>
-										<Fields>
-											{(["particulars", "draweeBank", "number", "date", "amount"] as const).map(
-												key => (
+								<Section title="Other Party and Mode of Affixture">
+									<Fields>
+										<Group title="Other Party to the Transaction">
+											<div className="flex flex-wrap gap-4">
+												{(
+													[
+														["creditor", "Creditor / Mortgagor"],
+														["debtor", "Debtor / Mortgagee"],
+														["none", "None"],
+													] as const
+												).map(([value, label]) => (
+													<Choice
+														key={value}
+														id={`dst-party-${value}`}
+														label={label}
+														checked={form.otherPartyType === value}
+														onChange={() => setField("otherPartyType", value)}
+													/>
+												))}
+											</div>
+										</Group>
+										<Group title="Mode of Affixture">
+											<div className="flex flex-wrap gap-4">
+												{(
+													[
+														["edst", "eDST System"],
+														["constructive", "Constructive Affixture"],
+														["loose", "Loose Stamps"],
+													] as const
+												).map(([value, label]) => (
+													<Choice
+														key={value}
+														id={`dst-affixture-${value}`}
+														label={label}
+														checked={form.affixtureMode === value}
+														onChange={() => setField("affixtureMode", value)}
+													/>
+												))}
+											</div>
+										</Group>
+										<Control
+											id="dst-party-name"
+											label="Other Party Name"
+											value={form.otherPartyName}
+											onChange={value => setField("otherPartyName", value)}
+										/>
+										<Control
+											id="dst-party-tin"
+											label="Other Party TIN"
+											value={form.otherPartyTin}
+											onChange={value => setField("otherPartyTin", digitsOnly(value, 14))}
+										/>
+									</Fields>
+								</Section>
+
+								<Section title="Part II - Computation of Payable">
+									<Fields>
+										{result("dst-tax-due", "14 Tax Due for the Month", computed.taxDueForMonth)}
+										<Control
+											id="dst-carryover"
+											label="15A Balance Carried Over"
+											value={form.balanceCarriedOver}
+											onChange={value => setField("balanceCarriedOver", normalizeAmount(value))}
+										/>
+										{result(
+											"dst-constructive-total",
+											"15B Constructive Affixture Payments",
+											computed.constructiveAffixturePayments
+										)}
+										{result("dst-advance-total", "15C Advance Payments", computed.advancePayments)}
+										{result("dst-deductions", "15D Total Deductions", computed.totalDeductions)}
+										{result("dst-net-tax", "16 Net Tax Payable", computed.netTaxPayable)}
+										{(["surcharge", "interest", "compromise"] as const).map((key, index) => (
+											<Control
+												key={key}
+												id={`dst-${key}`}
+												label={`17${String.fromCharCode(65 + index)} ${key[0]!.toUpperCase()}${key.slice(1)}`}
+												value={form[key]}
+												onChange={value => setField(key, normalizeAmount(value))}
+											/>
+										))}
+										{result("dst-penalties", "17D Total Penalties", computed.totalPenalties)}
+										{result("dst-payable", "18 Total Amount Payable", computed.totalAmountPayable)}
+										{result(
+											"dst-loose-total",
+											"19 Loose Documentary Stamps Sold",
+											computed.looseStampRemittance
+										)}
+									</Fields>
+								</Section>
+
+								<Section title="Declaration and Signatories">
+									{(
+										[
+											["individualSignatory", "Individual / Authorized Representative"],
+											["nonIndividualSignatory", "President / Authorized Officer"],
+										] as const
+									).map(([party, title]) => (
+										<Group key={party} title={title}>
+											<Fields>
+												{(["name", "title", "tin"] as const).map(key => (
 													<Control
 														key={key}
-														id={`dst-payment-${index}-${key}`}
-														label={key.replaceAll(/([A-Z])/g, " $1")}
-														type={key === "date" ? "date" : "text"}
-														value={row[key]}
+														id={`dst-${party}-${key}`}
+														label={
+															key === "tin" ? "TIN" : `${key[0]!.toUpperCase()}${key.slice(1)}`
+														}
+														value={form[party][key]}
 														onChange={value =>
-															setPayment(
-																index,
+															setSignatory(
+																party,
 																key,
-																key === "amount" ? normalizeAmount(value) : value
+																key === "tin" ? digitsOnly(value, 14) : value
 															)
 														}
 													/>
-												)
-											)}
-										</Fields>
-									</Group>
-								))}
-								<Fields>
-									<Control
-										id="dst-machine-validation"
-										label="Machine Validation / Revenue Receipt Details"
-										value={form.machineValidationDetails}
-										onChange={value => setField("machineValidationDetails", value)}
-									/>
-									<Control
-										id="dst-receiving-office"
-										label="Receiving Office / AAB Details"
-										value={form.receivingOfficeDetails}
-										onChange={value => setField("receivingOfficeDetails", value)}
-									/>
-								</Fields>
-							</Section>
+												))}
+											</Fields>
+										</Group>
+									))}
+									<Fields>
+										<Control
+											id="dst-agent-accreditation"
+											label="Tax Agent Accreditation / Attorney's Roll No."
+											value={form.taxAgentAccreditationNo}
+											onChange={value => setField("taxAgentAccreditationNo", value)}
+										/>
+										<Control
+											id="dst-agent-issued"
+											label="Date of Issue"
+											type="date"
+											value={form.accreditationDateIssued}
+											onChange={value => setField("accreditationDateIssued", value)}
+										/>
+										<Control
+											id="dst-agent-expiry"
+											label="Date of Expiry"
+											type="date"
+											value={form.accreditationDateExpiry}
+											onChange={value => setField("accreditationDateExpiry", value)}
+										/>
+									</Fields>
+								</Section>
 
-							<Section title="Schedule 1 - Taxes Due for the Month">
-								{form.taxDueRows.map((row, index) => (
-									<Group key={index} title={`Tax Due Row ${index + 1}`}>
-										<Fields>
-											{(["atc", "taxBase", "taxRate", "taxDue"] as const).map(key => (
-												<Control
-													key={key}
-													id={`dst-tax-row-${index}-${key}`}
-													label={key === "atc" ? "ATC" : key.replaceAll(/([A-Z])/g, " $1")}
-													value={row[key]}
-													onChange={value =>
-														setTaxDue(index, key, key === "atc" ? value : normalizeAmount(value))
-													}
-												/>
-											))}
-										</Fields>
-									</Group>
-								))}
-								<Fields>
-									{result("dst-schedule-1-total", "Total Tax Due", computed.taxDueForMonth)}
-								</Fields>
-							</Section>
-
-							{(
-								[
-									[
-										"constructiveAffixtureRows",
-										"Schedule 2 - Constructive Affixture",
-										"Constructive Affixture",
-									],
-									["dstPaymentRows", "Schedule 3 - DST Payments and Purchases", "DST Payment"],
-								] as const
-							).map(([field, title, rowTitle]) => (
-								<Section key={field} title={title}>
-									{form[field].map((row, index) => (
-										<Group key={index} title={`${rowTitle} ${index + 1}`}>
+								<Section title="Part III - Details of Payment">
+									{form.paymentRows.map((row, index) => (
+										<Group key={index} title={`Payment ${index + 1}`}>
 											<Fields>
-												{(["date", "reference", "amount"] as const).map(key => (
+												{(["particulars", "draweeBank", "number", "date", "amount"] as const).map(
+													key => (
+														<Control
+															key={key}
+															id={`dst-payment-${index}-${key}`}
+															label={key.replaceAll(/([A-Z])/g, " $1")}
+															type={key === "date" ? "date" : "text"}
+															value={row[key]}
+															onChange={value =>
+																setPayment(
+																	index,
+																	key,
+																	key === "amount" ? normalizeAmount(value) : value
+																)
+															}
+														/>
+													)
+												)}
+											</Fields>
+										</Group>
+									))}
+									<Fields>
+										<Control
+											id="dst-machine-validation"
+											label="Machine Validation / Revenue Receipt Details"
+											value={form.machineValidationDetails}
+											onChange={value => setField("machineValidationDetails", value)}
+										/>
+										<Control
+											id="dst-receiving-office"
+											label="Receiving Office / AAB Details"
+											value={form.receivingOfficeDetails}
+											onChange={value => setField("receivingOfficeDetails", value)}
+										/>
+									</Fields>
+								</Section>
+
+								<Section title="Schedule 1 - Taxes Due for the Month">
+									{form.taxDueRows.map((row, index) => (
+										<Group key={index} title={`Tax Due Row ${index + 1}`}>
+											<Fields>
+												{(["atc", "taxBase", "taxRate", "taxDue"] as const).map(key => (
 													<Control
 														key={key}
-														id={`dst-${field}-${index}-${key}`}
-														label={key === "reference" ? "Receipt / Reference No." : key}
-														type={key === "date" ? "date" : "text"}
+														id={`dst-tax-row-${index}-${key}`}
+														label={key === "atc" ? "ATC" : key.replaceAll(/([A-Z])/g, " $1")}
 														value={row[key]}
 														onChange={value =>
-															setReceipt(
-																field,
+															setTaxDue(
 																index,
 																key,
-																key === "amount" ? normalizeAmount(value) : value
+																key === "atc"
+																	? value
+																	: key === "taxRate"
+																		? normalizeBirRate(value)
+																		: normalizeAmount(value)
+															)
+														}
+													/>
+												))}
+											</Fields>
+										</Group>
+									))}
+									<Fields>
+										{result("dst-schedule-1-total", "Total Tax Due", computed.taxDueForMonth)}
+									</Fields>
+								</Section>
+
+								{(
+									[
+										[
+											"constructiveAffixtureRows",
+											"Schedule 2 - Constructive Affixture",
+											"Constructive Affixture",
+										],
+										["dstPaymentRows", "Schedule 3 - DST Payments and Purchases", "DST Payment"],
+									] as const
+								).map(([field, title, rowTitle]) => (
+									<Section key={field} title={title}>
+										{form[field].map((row, index) => (
+											<Group key={index} title={`${rowTitle} ${index + 1}`}>
+												<Fields>
+													{(["date", "reference", "amount"] as const).map(key => (
+														<Control
+															key={key}
+															id={`dst-${field}-${index}-${key}`}
+															label={key === "reference" ? "Receipt / Reference No." : key}
+															type={key === "date" ? "date" : "text"}
+															value={row[key]}
+															onChange={value =>
+																setReceipt(
+																	field,
+																	index,
+																	key,
+																	key === "amount" ? normalizeAmount(value) : value
+																)
+															}
+														/>
+													))}
+												</Fields>
+											</Group>
+										))}
+										<Fields>
+											{result(
+												`dst-${field}-total`,
+												"Total Payments",
+												field === "constructiveAffixtureRows"
+													? computed.constructiveAffixturePayments
+													: computed.advancePayments
+											)}
+										</Fields>
+									</Section>
+								))}
+
+								<Section title="Schedule 4 - Loose Documentary Stamps">
+									{form.looseStampRows.map((row, index) => (
+										<Group key={index} title={`Loose Stamp Remittance ${index + 1}`}>
+											<Fields>
+												{(
+													[
+														"rcoCode",
+														"remittanceDate",
+														"authorizedAgentBank",
+														"amountRemitted",
+														"inclusiveFrom",
+														"inclusiveTo",
+													] as const
+												).map(key => (
+													<Control
+														key={key}
+														id={`dst-loose-${index}-${key}`}
+														label={key.replaceAll(/([A-Z])/g, " $1")}
+														type={key === "remittanceDate" ? "date" : "text"}
+														value={row[key]}
+														onChange={value =>
+															setLooseStamp(
+																index,
+																key,
+																key === "amountRemitted" ? normalizeAmount(value) : value
 															)
 														}
 													/>
@@ -566,56 +633,13 @@ export function Bir2000DstFormModal({
 									))}
 									<Fields>
 										{result(
-											`dst-${field}-total`,
-											"Total Payments",
-											field === "constructiveAffixtureRows"
-												? computed.constructiveAffixturePayments
-												: computed.advancePayments
+											"dst-schedule-4-total",
+											"Total Remittance",
+											computed.looseStampRemittance
 										)}
 									</Fields>
 								</Section>
-							))}
-
-							<Section title="Schedule 4 - Loose Documentary Stamps">
-								{form.looseStampRows.map((row, index) => (
-									<Group key={index} title={`Loose Stamp Remittance ${index + 1}`}>
-										<Fields>
-											{(
-												[
-													"rcoCode",
-													"remittanceDate",
-													"authorizedAgentBank",
-													"amountRemitted",
-													"inclusiveFrom",
-													"inclusiveTo",
-												] as const
-											).map(key => (
-												<Control
-													key={key}
-													id={`dst-loose-${index}-${key}`}
-													label={key.replaceAll(/([A-Z])/g, " $1")}
-													type={key === "remittanceDate" ? "date" : "text"}
-													value={row[key]}
-													onChange={value =>
-														setLooseStamp(
-															index,
-															key,
-															key === "amountRemitted" ? normalizeAmount(value) : value
-														)
-													}
-												/>
-											))}
-										</Fields>
-									</Group>
-								))}
-								<Fields>
-									{result(
-										"dst-schedule-4-total",
-										"Total Remittance",
-										computed.looseStampRemittance
-									)}
-								</Fields>
-							</Section>
+							</fieldset>
 						</CardContent>
 					</Card>
 
@@ -658,13 +682,23 @@ export function Bir2000DstFormModal({
 							Download Blank PDF
 						</Button>
 					</a>
-					<Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+					<Button
+						type="button"
+						variant="outline"
+						onClick={() => onOpenChange(false)}
+						disabled={isSaving}
+					>
 						Cancel
 					</Button>
-					<Button type="button" variant="secondary" onClick={onSave}>
-						Save Draft
+					<Button
+						type="button"
+						variant="secondary"
+						onClick={onSave}
+						disabled={isSaving || readOnly || isGenerating}
+					>
+						{isSaving ? "Saving..." : "Save Draft"}
 					</Button>
-					<Button type="button" onClick={onDownload} disabled={isGenerating}>
+					<Button type="button" onClick={onDownload} disabled={isGenerating || isSaving}>
 						{isGenerating ? "Generating…" : "Fill & Download PDF"}
 					</Button>
 				</DialogFooter>

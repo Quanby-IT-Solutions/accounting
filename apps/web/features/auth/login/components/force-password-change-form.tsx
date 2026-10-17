@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
+import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
 import { Button } from "@/core/components/ui/button"
@@ -16,10 +17,15 @@ import { Label } from "@/core/components/ui/label"
 import { isPasswordValid, PasswordStrength } from "@/core/components/ui/password-strength"
 import { authClient } from "@/services/better-auth/auth-client"
 import { PasswordInput } from "@/features/auth/components/password-input"
+import {
+	clearOfflineDataAfterSignOut,
+	confirmOfflineSignOut,
+} from "@/features/offline/components/offline-provider"
 import { useResetPasswordMutation, useUserQuery } from "@/features/users/api/users.hooks"
 
 export function ForcePasswordChangeForm() {
 	const router = useRouter()
+	const queryClient = useQueryClient()
 	const { data: session } = authClient.useSession()
 	const userId = session?.user?.id ?? ""
 	const { data: user, isLoading } = useUserQuery(userId)
@@ -68,9 +74,24 @@ export function ForcePasswordChangeForm() {
 	}
 
 	async function handleSignOut() {
-		await authClient.signOut()
-		router.push("/login")
-		router.refresh()
+		try {
+			if (!(await confirmOfflineSignOut())) return
+			const result = await authClient.signOut()
+			if (result.error) throw new Error(result.error.message || "Failed to sign out")
+			try {
+				await clearOfflineDataAfterSignOut()
+			} catch {
+				toast.error(
+					"Signed out, but saved offline data could not be cleared. Clear this site's browser data on shared devices."
+				)
+			} finally {
+				queryClient.clear()
+			}
+			router.push("/login")
+			router.refresh()
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "Failed to sign out")
+		}
 	}
 
 	return (

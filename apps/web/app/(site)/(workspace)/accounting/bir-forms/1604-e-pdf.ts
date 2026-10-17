@@ -1,5 +1,8 @@
 import { PDFDocument, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
 
+import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
+import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
+
 import {
 	calculateExpandedTaxWithheld,
 	calculateRemittancePenalties,
@@ -11,7 +14,13 @@ import {
 	type Bir1604EFormData,
 	type RemittanceRow,
 } from "./1604-e-model"
-import { drawPdfCharacterRows } from "./pdf-character-cells"
+import {
+	assertPdfScheduleFits,
+	assertPdfTextFits,
+	drawStrictPdfCharacterRows as drawPdfCharacterRows,
+	pdfSignatoryDetails,
+	pdfTinDigits,
+} from "./pdf-character-cells"
 
 export const BIR_1604_E_TEMPLATE_URL = "/bir-forms/1604E-Jan-2018-ENCS-Final2.pdf"
 
@@ -48,11 +57,9 @@ function fitText(font: PDFFont, value: string, width: number, preferredSize: num
 	let size = preferredSize
 	while (size > 3.5 && font.widthOfTextAtSize(text, size) > width - 5) size -= 0.25
 	if (font.widthOfTextAtSize(text, size) <= width - 5) return { text, size }
-	let fitted = text
-	while (fitted.length > 1 && font.widthOfTextAtSize(`${fitted}...`, size) > width - 5) {
-		fitted = fitted.slice(0, -1)
-	}
-	return { text: `${fitted}...`, size }
+	throw new Error(
+		"The text is too long for the BIR form field. Shorten the value before generating the PDF."
+	)
 }
 
 function baselineForFieldBottom(font: PDFFont, size: number, fieldBottom: number) {
@@ -86,7 +93,8 @@ function drawCharactersInCells(
 	cells: readonly CharacterCell[],
 	fieldBottom: number
 ) {
-	const normalized = value.replace(/\D/g, "").slice(0, cells.length)
+	const normalized = value.replace(/\D/g, "")
+	assertPdfTextFits(normalized, cells.length)
 	const size = 7
 	const y = baselineForFieldBottom(font, size, fieldBottom)
 	for (const [index, character] of [...normalized].entries()) {
@@ -197,7 +205,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1604EFormData) {
 	drawCharactersInCells(
 		page,
 		font,
-		data.tin,
+		pdfTinDigits(data.tin),
 		[
 			...equalCells(235.97, 277.97, 3),
 			...equalCells(292.49, 334.51, 3),
@@ -234,7 +242,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1604EFormData) {
 	drawPdfCharacterRows(
 		page,
 		font,
-		data.contactNumber,
+		normalizeBirContactNumber(data.contactNumber, 11),
 		[{ left: 22.8, right: 179.42, columns: 11, fieldBottom: 315.65 }],
 		{ size: 7 }
 	)
@@ -259,28 +267,28 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1604EFormData) {
 	drawPlacedText(page, font, data.individualSignatoryName, {
 		x: 23.28,
 		width: 286.37,
-		fieldBottom: 805.3,
+		fieldBottom: 790,
 		size: 7,
 		align: "center",
 	})
-	drawPlacedText(page, font, `${data.individualTitle} / TIN ${data.individualTin}`, {
+	drawPlacedText(page, font, pdfSignatoryDetails(data.individualTitle, data.individualTin), {
 		x: 23.28,
 		width: 286.37,
-		fieldBottom: 790,
+		fieldBottom: 805.3,
 		size: 5.25,
 		align: "center",
 	})
 	drawPlacedText(page, font, data.nonIndividualSignatoryName, {
 		x: 309.65,
 		width: 282.53,
-		fieldBottom: 805.3,
+		fieldBottom: 790,
 		size: 7,
 		align: "center",
 	})
-	drawPlacedText(page, font, `${data.nonIndividualTitle} / TIN ${data.nonIndividualTin}`, {
+	drawPlacedText(page, font, pdfSignatoryDetails(data.nonIndividualTitle, data.nonIndividualTin), {
 		x: 309.65,
 		width: 282.53,
-		fieldBottom: 790,
+		fieldBottom: 805.3,
 		size: 5.25,
 		align: "center",
 	})
@@ -307,13 +315,13 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1604EFormData) {
 }
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1604EFormData) {
-	drawCharactersInCells(page, font, data.tin, equalCells(23.28, 221.69, 14), 141.98)
+	drawCharactersInCells(page, font, pdfTinDigits(data.tin), equalCells(23.28, 221.69, 14), 141.98)
 	drawPdfCharacterRows(
 		page,
 		font,
 		data.withholdingAgentName,
 		[{ left: 221.69, right: 592.18, columns: 26, fieldBottom: 141.98 }],
-		{ size: 6.5 }
+		{ size: 6.5, overflow: "fit" }
 	)
 
 	for (const [index, row] of data.schedule3.entries()) {
@@ -355,7 +363,7 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1604EFormData) {
 		})
 		drawAmount(page, font, calculateExpandedTaxWithheld(row), 491.38, 100.8, fieldBottom, 5)
 	}
-	drawAmount(page, font, calculateSchedule3Total(data), 491.38, 100.8, 266.5, 5.75)
+	drawAmount(page, font, calculateSchedule3Total(data), 491.38, 100.8, 273.77, 5.75)
 
 	for (const [index, row] of data.schedule4.entries()) {
 		const fieldBottom = [354.53, 367.97, 381.41, 395.81][index]!
@@ -400,6 +408,12 @@ export async function buildFilledBir1604E(
 	data: Bir1604EFormData,
 	cachedTemplateBytes?: ArrayBuffer
 ) {
+	assertValidBirAmounts(data, false)
+	assertPdfScheduleFits(data.schedule1.length, 4)
+	assertPdfScheduleFits(data.schedule2.length, 12)
+	assertPdfScheduleFits(data.schedule3.length, 3)
+	assertPdfScheduleFits(data.schedule4.length, 4)
+
 	let templateBytes = cachedTemplateBytes
 	if (!templateBytes) {
 		const response = await fetch(BIR_1604_E_TEMPLATE_URL)

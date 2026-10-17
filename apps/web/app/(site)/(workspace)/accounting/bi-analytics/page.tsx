@@ -43,6 +43,7 @@ import {
 } from "@/core/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { authClient } from "@/services/better-auth/auth-client"
+import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import {
 	useBiAnnotationsQuery,
 	useBiDashboardQuery,
@@ -65,7 +66,6 @@ import {
 } from "@/features/bi-analytics/api/use-bi-analytics"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
-	ModuleMetricCard,
 	ModuleSearchFilterRow,
 	ModuleTableShell,
 } from "@/features/gam/components/module-primitives"
@@ -287,21 +287,27 @@ function formatKpiTarget(kpi: BiKpiSnapshot) {
 }
 
 function getKpiStatusClass(status: BiKpiSnapshot["status"]) {
-	if (status === "On Track") return "bg-emerald-100 text-emerald-700"
-	if (status === "Watch") return "bg-amber-100 text-amber-800"
-	return "bg-rose-100 text-rose-700"
+	if (status === "On Track")
+		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+	if (status === "Watch")
+		return "bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300"
+	return "bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
 }
 
 function getHealthStatusClass(status: BiDashboard["financialHealth"]["status"]) {
-	if (status === "Healthy") return "bg-emerald-100 text-emerald-700"
-	if (status === "Watch") return "bg-amber-100 text-amber-800"
-	return "bg-rose-100 text-rose-700"
+	if (status === "Healthy")
+		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+	if (status === "Watch")
+		return "bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300"
+	return "bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
 }
 
 function getSignalStatusClass(status: BiDashboard["financialHealth"]["signals"][number]["status"]) {
-	if (status === "good") return "border-emerald-200 bg-emerald-50 text-emerald-700"
-	if (status === "warning") return "border-amber-200 bg-amber-50 text-amber-800"
-	return "border-rose-200 bg-rose-50 text-rose-700"
+	if (status === "good")
+		return "border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+	if (status === "warning")
+		return "border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300"
+	return "border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
 }
 
 function getErrorMessage(error: unknown, fallback: string) {
@@ -678,7 +684,7 @@ export default function BiAnalyticsPage() {
 		return [
 			{
 				label: "Revenue",
-				value: dashboard ? formatCurrency(dashboard.totals.revenueCollected) : "â‚±0.00",
+				value: dashboard ? formatCurrency(dashboard.totals.revenueCollected) : "₱0.00",
 				href: buildDrillDownHref("/accounting/billing-collections", fiscalYear, appliedFilters),
 				available: true,
 			},
@@ -716,7 +722,7 @@ export default function BiAnalyticsPage() {
 			},
 			{
 				label: "AR Exposure",
-				value: dashboard ? formatCurrency(receivableExposure) : "â‚±0.00",
+				value: dashboard ? formatCurrency(receivableExposure) : "₱0.00",
 				href: buildDrillDownHref("/accounting/accounts-receivable", fiscalYear, appliedFilters),
 				available: true,
 			},
@@ -728,7 +734,7 @@ export default function BiAnalyticsPage() {
 			},
 			{
 				label: "Cash",
-				value: dashboard ? formatCurrency(dashboard.totals.availableBalance) : "â‚±0.00",
+				value: dashboard ? formatCurrency(dashboard.totals.availableBalance) : "₱0.00",
 				href: buildDrillDownHref("/accounting/treasury", fiscalYear, appliedFilters),
 				available: true,
 			},
@@ -1160,7 +1166,7 @@ export default function BiAnalyticsPage() {
 	return (
 		<PsmsModulePage
 			title="Business Intelligence & Analytics"
-			description="Real-time monitoring, KPI management, predictive analytics, financial health evaluation, and collaborative annotations for management decision-making."
+			description="Review financial performance, trends, and targets."
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
 					<Select
@@ -1196,19 +1202,16 @@ export default function BiAnalyticsPage() {
 		>
 			<div className="space-y-5">
 				{pageError ? (
-					<div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+					<div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
 						{getErrorMessage(pageError, "Failed to load BI analytics data.")}
 					</div>
 				) : null}
 
-				<Card className="border-border/70">
-					<CardHeader className="pb-4">
-						<CardTitle className="text-base">Executive Filters</CardTitle>
-						<CardDescription>
-							Apply reporting context for the dashboard, exports, and drill-down links.
-						</CardDescription>
-					</CardHeader>
-					<CardContent className="space-y-4">
+				<details className="border-b pb-4">
+					<summary className="text-muted-foreground hover:text-foreground cursor-pointer text-sm font-medium">
+						{hasActiveScopedFilters ? "Filters applied" : "Filters"}
+					</summary>
+					<div className="space-y-4 pt-4">
 						<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
 							<div className="space-y-1.5">
 								<Label>Date From</Label>
@@ -1350,44 +1353,43 @@ export default function BiAnalyticsPage() {
 							<Button variant="outline" onClick={handleResetFilters}>
 								Reset
 							</Button>
-							<Badge variant="outline">
-								{hasActiveScopedFilters
-									? "Filter context is attached to drill-down links."
-									: "Viewing all records in the selected fiscal year."}
-							</Badge>
 						</div>
-					</CardContent>
-				</Card>
+					</div>
+				</details>
 
-				<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-					<ModuleMetricCard
-						label="Available Balance"
-						value={dashboard ? formatCurrency(dashboard.totals.availableBalance) : "â‚±0.00"}
-					/>
-					<ModuleMetricCard
-						label="Budget Utilization"
-						value={dashboard ? formatPercent(dashboard.indicators.budgetUtilizationRate) : "0.00%"}
-					/>
-					<ModuleMetricCard
-						label="Health Score"
-						value={dashboard ? `${dashboard.financialHealth.score}/100` : "0/100"}
-					/>
-					<ModuleMetricCard
-						label="On-Track KPIs"
-						value={`${kpiSummary.onTrack} / ${activeKpis.length}`}
-					/>
-				</div>
+				<FinanceSummaryStrip
+					items={[
+						{
+							label: "Available Balance",
+							value: dashboard ? formatCurrency(dashboard.totals.availableBalance) : "₱0.00",
+						},
+						{
+							label: "Budget Utilization",
+							value: dashboard
+								? formatPercent(dashboard.indicators.budgetUtilizationRate)
+								: "0.00%",
+						},
+						{
+							label: "Health Score",
+							value: dashboard ? `${dashboard.financialHealth.score}/100` : "0/100",
+						},
+						{ label: "On-Track KPIs", value: `${kpiSummary.onTrack} / ${activeKpis.length}` },
+					]}
+				/>
 
 				<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
 					{executiveMetrics.map(metric => (
-						<Card key={metric.label} className="border-border/70">
-							<CardContent className="space-y-3 p-4">
+						<Card
+							key={metric.label}
+							className="rounded-none border-0 border-b bg-transparent shadow-none"
+						>
+							<CardContent className="space-y-3 px-0 py-4">
 								<div className="flex items-start justify-between gap-3">
 									<div>
 										<p className="text-muted-foreground text-sm">{metric.label}</p>
 										<p className="mt-2 text-xl font-semibold tracking-tight">{metric.value}</p>
 									</div>
-									<Badge variant="outline">{metric.available ? "Live" : "Pending source"}</Badge>
+									{!metric.available ? <Badge variant="outline">Pending source</Badge> : null}
 								</div>
 								<Button
 									variant="outline"
@@ -1415,7 +1417,7 @@ export default function BiAnalyticsPage() {
 				) : null}
 
 				<Tabs value={activeTab} onValueChange={value => setActiveTab(value as BiTab)}>
-					<TabsList className="border-border/70 bg-muted/30 flex h-auto flex-wrap gap-1 rounded-xl border p-1.5">
+					<TabsList className="flex h-auto flex-wrap justify-start gap-1 rounded-none border-b bg-transparent p-0 pb-2">
 						<TabsTrigger value="dashboard">Dashboard</TabsTrigger>
 						<TabsTrigger value="kpis">KPI Monitor</TabsTrigger>
 						<TabsTrigger value="predictive">Predictive Analytics</TabsTrigger>
@@ -1741,12 +1743,14 @@ export default function BiAnalyticsPage() {
 					</TabsContent>
 
 					<TabsContent value="kpis" className="space-y-4 pt-3">
-						<div className="grid gap-3 md:grid-cols-3 xl:grid-cols-4">
-							<ModuleMetricCard label="Active KPIs" value={activeKpis.length} />
-							<ModuleMetricCard label="On Track" value={kpiSummary.onTrack} />
-							<ModuleMetricCard label="Watch" value={kpiSummary.watch} />
-							<ModuleMetricCard label="Off Track" value={kpiSummary.offTrack} />
-						</div>
+						<FinanceSummaryStrip
+							items={[
+								{ label: "Active KPIs", value: activeKpis.length },
+								{ label: "On Track", value: kpiSummary.onTrack },
+								{ label: "Watch", value: kpiSummary.watch },
+								{ label: "Off Track", value: kpiSummary.offTrack },
+							]}
+						/>
 
 						<div className="grid gap-4 xl:grid-cols-[1.4fr_0.6fr]">
 							<Card>
@@ -1938,30 +1942,32 @@ export default function BiAnalyticsPage() {
 					</TabsContent>
 
 					<TabsContent value="predictive" className="space-y-4 pt-3">
-						<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-							<ModuleMetricCard
-								label="Projected Revenue"
-								value={dashboard ? formatCurrency(dashboard.forecast.projectedRevenue) : "â‚±0.00"}
-							/>
-							<ModuleMetricCard
-								label="Projected Expenditure"
-								value={
-									dashboard ? formatCurrency(dashboard.forecast.projectedExpenditure) : "â‚±0.00"
-								}
-							/>
-							<ModuleMetricCard
-								label="Projected Collections"
-								value={
-									dashboard ? formatCurrency(dashboard.forecast.projectedCollections) : "â‚±0.00"
-								}
-							/>
-							<ModuleMetricCard
-								label="Projected Ending Cash"
-								value={
-									dashboard ? formatCurrency(dashboard.forecast.projectedEndingCash) : "â‚±0.00"
-								}
-							/>
-						</div>
+						<FinanceSummaryStrip
+							items={[
+								{
+									label: "Projected Revenue",
+									value: dashboard ? formatCurrency(dashboard.forecast.projectedRevenue) : "₱0.00",
+								},
+								{
+									label: "Projected Expenditure",
+									value: dashboard
+										? formatCurrency(dashboard.forecast.projectedExpenditure)
+										: "₱0.00",
+								},
+								{
+									label: "Projected Collections",
+									value: dashboard
+										? formatCurrency(dashboard.forecast.projectedCollections)
+										: "₱0.00",
+								},
+								{
+									label: "Projected Ending Cash",
+									value: dashboard
+										? formatCurrency(dashboard.forecast.projectedEndingCash)
+										: "₱0.00",
+								},
+							]}
+						/>
 
 						<div className="grid gap-4 xl:grid-cols-[1.2fr_0.8fr]">
 							<Card>
@@ -2092,30 +2098,27 @@ export default function BiAnalyticsPage() {
 					</TabsContent>
 
 					<TabsContent value="financial-health" className="space-y-4 pt-3">
-						<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-							<ModuleMetricCard
-								label="Health Score"
-								value={dashboard ? `${dashboard.financialHealth.score}/100` : "0/100"}
-							/>
-							<ModuleMetricCard
-								label="Health Status"
-								value={dashboard?.financialHealth.status ?? "Watch"}
-							/>
-							<ModuleMetricCard
-								label="Cash Runway"
-								value={
-									dashboard
+						<FinanceSummaryStrip
+							items={[
+								{
+									label: "Health Score",
+									value: dashboard ? `${dashboard.financialHealth.score}/100` : "0/100",
+								},
+								{ label: "Health Status", value: dashboard?.financialHealth.status ?? "Watch" },
+								{
+									label: "Cash Runway",
+									value: dashboard
 										? `${dashboard.indicators.cashRunwayMonths.toFixed(2)} months`
-										: "0.00 months"
-								}
-							/>
-							<ModuleMetricCard
-								label="Bank Reconciliation"
-								value={
-									dashboard ? formatPercent(dashboard.indicators.bankReconciliationRate) : "0.00%"
-								}
-							/>
-						</div>
+										: "0.00 months",
+								},
+								{
+									label: "Bank Reconciliation",
+									value: dashboard
+										? formatPercent(dashboard.indicators.bankReconciliationRate)
+										: "0.00%",
+								},
+							]}
+						/>
 
 						<div className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
 							<div className="space-y-4">

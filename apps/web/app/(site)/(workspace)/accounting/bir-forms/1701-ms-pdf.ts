@@ -9,6 +9,9 @@ import {
 	type PDFForm,
 } from "pdf-lib"
 
+import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
+import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
+
 import {
 	amountValue,
 	calculateAggregatePayable,
@@ -74,7 +77,17 @@ function fillPartyInformation(form: PDFForm, data: Bir1701MsFormData, party: Par
 		6.5
 	)
 	text(form, `${prefix}9 Email Address`, info.emailAddress, 6.5)
-	text(form, `${prefix}10 Contact Number LandlineCellphone No`, info.contactNumber)
+	const contactName = `${prefix}10 Contact Number LandlineCellphone No`
+	const contactField = form.getFieldMaybe(contactName)
+	text(
+		form,
+		contactName,
+		normalizeBirContactNumber(
+			info.contactNumber,
+			contactField instanceof PDFTextField ? (contactField.getMaxLength() ?? 15) : 15,
+			taxpayer ? "Contact number" : "Spouse contact number"
+		)
+	)
 
 	const sourceFields = taxpayer
 		? {
@@ -201,9 +214,9 @@ function fillPartTwo(
 				total: "29B TOTAL",
 			}
 	const values: Record<keyof typeof names, number> = {
-		special: computed.specialTaxDue,
+		special: computed.specialAndCompensationTaxDue,
 		agency: amountValue(payable.otherAgencyShare),
-		netSpecial: Math.max(0, computed.specialTaxDue - amountValue(payable.otherAgencyShare)),
+		netSpecial: computed.netSpecialTaxDue,
 		regular: computed.selectedRegularTaxDue,
 		totalDue: computed.totalTaxDue,
 		credits: computed.totalCredits,
@@ -244,7 +257,8 @@ function fillPageTwoParty(
 		[field("P2 5")]: amountValue(business.sales),
 		[field("P2 6")]: amountValue(business.returns),
 		[field("P2 7")]: computed.netSales,
-		[field("P2 8")]: amountValue(business.costOfSales),
+		[field("P2 8")]:
+			data[party].deductionMethod === "itemized" ? amountValue(business.costOfSales) : 0,
 		[field("P2 9")]: computed.grossIncome,
 		[field("P2 10A")]: amountValue(business.ordinaryDeductions),
 		[field("P2 10B")]: amountValue(business.specialDeductions),
@@ -286,6 +300,7 @@ export async function buildFilledBir1701Ms(
 	data: Bir1701MsFormData,
 	templateBytes?: Uint8Array | ArrayBuffer
 ) {
+	assertValidBirAmounts(data, true)
 	const bytes =
 		templateBytes ?? new Uint8Array(await (await fetch(BIR_1701_MS_TEMPLATE_URL)).arrayBuffer())
 	const pdf = await PDFDocument.load(bytes, { ignoreEncryption: true })

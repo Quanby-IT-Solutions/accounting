@@ -18,6 +18,7 @@ import { Button } from "@/core/components/ui/button"
 import { Calendar } from "@/core/components/ui/calendar"
 import { Input } from "@/core/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/core/components/ui/popover"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
@@ -262,11 +263,14 @@ function getEntryTotals(entry: { lines: Array<{ lineType: string; amount: string
 
 function getJEStatusChipClass(status: string) {
 	const n = status.toLowerCase()
-	if (n === "posted") return "bg-emerald-100 text-emerald-700"
-	if (n === "approved") return "bg-sky-100 text-sky-700"
-	if (n === "pending review") return "bg-amber-100 text-amber-700"
-	if (n === "voided") return "bg-slate-200 text-slate-500 line-through"
-	return "bg-slate-100 text-slate-700"
+	if (n === "posted")
+		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+	if (n === "approved") return "bg-sky-100 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300"
+	if (n === "pending review")
+		return "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
+	if (n === "voided")
+		return "bg-slate-200 dark:bg-muted text-slate-500 dark:text-slate-400 line-through"
+	return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
 }
 
 function matchesStatusFilter(status: string, filter: JEStatusFilter): boolean {
@@ -420,13 +424,13 @@ function JournalEntryForm({
 			{/* Client & Date Row */}
 			<div className="grid grid-cols-2 gap-4">
 				<div className="space-y-1">
-					<label className="text-[11px] font-bold tracking-wider text-slate-500 uppercase">
+					<label className="text-[11px] font-bold tracking-wider text-slate-500 uppercase dark:text-slate-400">
 						Business / Client
 					</label>
 					<select
 						value={draft.clientId}
 						onChange={e => handleClientChange(e.target.value)}
-						className="bg-background flex h-9 w-full rounded-md border border-slate-200 px-3 py-1 text-sm shadow-sm transition-colors focus:border-green-500 focus:ring-1 focus:ring-green-500"
+						className="bg-background dark:border-border flex h-9 w-full rounded-md border border-slate-200 px-3 py-1 text-sm shadow-sm transition-colors focus:border-green-500 focus:ring-1 focus:ring-green-500"
 					>
 						<option value="">Select a client...</option>
 						{clients.map(c => (
@@ -437,7 +441,7 @@ function JournalEntryForm({
 					</select>
 				</div>
 				<div className="space-y-1">
-					<label className="text-[11px] font-bold tracking-wider text-slate-500 uppercase">
+					<label className="text-[11px] font-bold tracking-wider text-slate-500 uppercase dark:text-slate-400">
 						Date
 					</label>
 					<DatePicker
@@ -454,15 +458,16 @@ function JournalEntryForm({
 					<div>
 						<label className="text-sm font-medium">Journal Lines</label>
 						<p className="text-muted-foreground text-xs">
-							Click the <span className="font-semibold text-emerald-700">Dr</span> /{" "}
-							<span className="font-semibold text-rose-700">Cr</span> badge on any row to toggle its
-							type.
+							Click the{" "}
+							<span className="font-semibold text-emerald-700 dark:text-emerald-300">Dr</span> /{" "}
+							<span className="font-semibold text-rose-700 dark:text-rose-300">Cr</span> badge on
+							any row to toggle its type.
 						</p>
 					</div>
 					<button
 						type="button"
 						onClick={addLine}
-						className="bg-background hover:bg-muted h-7 rounded border border-slate-300 px-3 text-xs font-medium text-slate-700"
+						className="bg-background hover:bg-muted dark:border-border h-7 rounded border border-slate-300 px-3 text-xs font-medium text-slate-700 dark:text-slate-300"
 					>
 						+ Add Line
 					</button>
@@ -488,8 +493,8 @@ function JournalEntryForm({
 									key={line.id}
 									className={`border-t ${
 										line.lineType === "credit"
-											? "border-l-2 border-l-rose-300 bg-rose-50/40"
-											: "border-l-2 border-l-emerald-300 bg-emerald-50/30"
+											? "border-l-2 border-l-rose-300 bg-rose-50/40 dark:bg-rose-950/40"
+											: "border-l-2 border-l-emerald-300 bg-emerald-50/30 dark:bg-emerald-950/30"
 									}`}
 								>
 									{/* Clickable Dr/Cr toggle — plain button, NOT inside PopoverTrigger */}
@@ -500,8 +505,8 @@ function JournalEntryForm({
 											onClick={() => toggleLineType(line.id)}
 											className={`w-10 rounded px-1.5 py-1 text-xs font-bold transition-colors ${
 												line.lineType === "debit"
-													? "bg-emerald-100 text-emerald-700 hover:bg-emerald-200"
-													: "bg-rose-100 text-rose-700 hover:bg-rose-200"
+													? "bg-emerald-100 text-emerald-700 hover:bg-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+													: "bg-rose-100 text-rose-700 hover:bg-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-950/40"
 											}`}
 										>
 											{line.lineType === "debit" ? "Dr" : "Cr"}
@@ -524,7 +529,7 @@ function JournalEntryForm({
 										<Input
 											value={line.particulars}
 											onChange={e => updateLine(line.id, "particulars", e.target.value)}
-											className="h-6 text-[11px] text-slate-600"
+											className="h-6 text-[11px] text-slate-600 dark:text-slate-300"
 											placeholder="Account title / explanation"
 										/>
 									</td>
@@ -556,7 +561,7 @@ function JournalEntryForm({
 										<button
 											type="button"
 											onClick={() => removeLine(line.id)}
-											className="text-muted-foreground text-base leading-none hover:text-rose-600"
+											className="text-muted-foreground text-base leading-none hover:text-rose-600 dark:hover:text-rose-400"
 										>
 											×
 										</button>
@@ -566,14 +571,17 @@ function JournalEntryForm({
 
 							{/* Totals */}
 							{draft.lines.length > 0 && (
-								<tr className="border-t bg-slate-100 text-xs font-semibold">
-									<td colSpan={2} className="px-2 py-1.5 text-right text-slate-600">
+								<tr className="dark:bg-muted/65 border-t bg-slate-100 text-xs font-semibold">
+									<td
+										colSpan={2}
+										className="px-2 py-1.5 text-right text-slate-600 dark:text-slate-300"
+									>
 										Total
 									</td>
-									<td className="px-2 py-1.5 text-right text-emerald-700">
+									<td className="px-2 py-1.5 text-right text-emerald-700 dark:text-emerald-300">
 										{formatCurrency(debitTotal)}
 									</td>
-									<td className="px-2 py-1.5 text-right text-rose-700">
+									<td className="px-2 py-1.5 text-right text-rose-700 dark:text-rose-300">
 										{formatCurrency(creditTotal)}
 									</td>
 									<td />
@@ -589,10 +597,12 @@ function JournalEntryForm({
 					</p>
 				)}
 				{draft.lines.length > 0 && balanced && (
-					<p className="text-xs font-medium text-emerald-600">✓ Entry is balanced.</p>
+					<p className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+						✓ Entry is balanced.
+					</p>
 				)}
 				{draft.lines.length > 0 && !balanced && (
-					<p className="text-xs font-medium text-rose-600">
+					<p className="text-xs font-medium text-rose-600 dark:text-rose-400">
 						Unbalanced — Debits ({formatCurrency(debitTotal)}) ≠ Credits (
 						{formatCurrency(creditTotal)})
 					</p>
@@ -670,7 +680,7 @@ function JournalEntryPreview({
 
 								return (
 									<tr key={line.id} className="border-t">
-										<td className="px-2 py-1 text-slate-500">
+										<td className="px-2 py-1 text-slate-500 dark:text-slate-400">
 											{index === 0 ? record.date || "—" : ""}
 										</td>
 										<td
@@ -699,14 +709,17 @@ function JournalEntryPreview({
 						)}
 
 						{record.lines.length > 0 && (
-							<tr className="border-t bg-slate-100 font-semibold">
-								<td colSpan={2} className="px-2 py-1.5 text-right text-slate-600">
+							<tr className="dark:bg-muted/65 border-t bg-slate-100 font-semibold">
+								<td
+									colSpan={2}
+									className="px-2 py-1.5 text-right text-slate-600 dark:text-slate-300"
+								>
 									Total
 								</td>
-								<td className="px-2 py-1.5 text-right text-emerald-700">
+								<td className="px-2 py-1.5 text-right text-emerald-700 dark:text-emerald-300">
 									{formatCurrency(debitTotal)}
 								</td>
-								<td className="px-2 py-1.5 text-right text-rose-700">
+								<td className="px-2 py-1.5 text-right text-rose-700 dark:text-rose-300">
 									{formatCurrency(creditTotal)}
 								</td>
 							</tr>
@@ -716,13 +729,15 @@ function JournalEntryPreview({
 			</div>
 
 			<div className="flex items-center justify-between text-[11px]">
-				<span className={`font-medium ${balanced ? "text-emerald-700" : "text-rose-600"}`}>
+				<span
+					className={`font-medium ${balanced ? "text-emerald-700 dark:text-emerald-300" : "text-rose-600 dark:text-rose-400"}`}
+				>
 					{balanced
 						? "✓ Balanced"
 						: `Unbalanced — difference: ${formatCurrency(Math.abs(debitTotal - creditTotal))}`}
 				</span>
 				{record.postedToGL && (
-					<span className="rounded bg-emerald-100 px-2 py-0.5 font-medium text-emerald-700">
+					<span className="rounded bg-emerald-100 px-2 py-0.5 font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
 						Posted to GL
 					</span>
 				)}
@@ -1022,7 +1037,7 @@ export function GeneralJournalWorkbench() {
 	const headerContent = (
 		<div className="flex flex-wrap items-center justify-end gap-2">
 			<select
-				className="bg-background h-9 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-700 shadow-sm focus:border-orange-500 focus:ring-1 focus:ring-orange-500 focus:outline-none"
+				className="bg-background dark:border-border h-9 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-700 shadow-sm focus:border-orange-500 focus:ring-1 focus:ring-orange-500 focus:outline-none dark:text-slate-300"
 				value={clientFilter}
 				onChange={e => {
 					setClientFilter(e.target.value)
@@ -1127,8 +1142,8 @@ export function GeneralJournalWorkbench() {
 						/>
 					</div>
 
-					<div className="mt-4 overflow-x-auto">
-						<table className="min-w-full divide-y divide-gray-200 text-sm">
+					<RecordTableViewport className="mt-4">
+						<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
 							<thead>
 								<tr className="bg-green-700 text-white">
 									<th className="px-3 py-2.5 text-left text-xs font-semibold">No.</th>
@@ -1192,7 +1207,9 @@ export function GeneralJournalWorkbench() {
 												</td>
 												<td className="px-3 py-2 text-xs whitespace-nowrap">{entry.date}</td>
 												<td className="px-3 py-2">
-													<p className="font-medium text-slate-900">{firstDebitName}</p>
+													<p className="dark:text-foreground font-medium text-slate-900">
+														{firstDebitName}
+													</p>
 													{entry.clientName && (
 														<button
 															onClick={() => {
@@ -1201,7 +1218,7 @@ export function GeneralJournalWorkbench() {
 																)
 																if (client) setSelectedClient(client)
 															}}
-															className="mt-0.5 text-[10px] font-bold text-orange-600 hover:text-orange-700 hover:underline"
+															className="mt-0.5 text-[10px] font-bold text-orange-600 hover:text-orange-700 hover:underline dark:text-orange-400 dark:hover:text-orange-300"
 														>
 															{entry.clientName}
 														</button>
@@ -1218,22 +1235,22 @@ export function GeneralJournalWorkbench() {
 													) : null}
 												</td>
 												<td className="px-3 py-2 text-center">
-													<span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
+													<span className="dark:bg-muted/65 rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700 dark:text-slate-300">
 														{entry.lines.length}
 													</span>
 												</td>
-												<td className="px-3 py-2 text-right font-medium text-emerald-700">
+												<td className="px-3 py-2 text-right font-medium text-emerald-700 dark:text-emerald-300">
 													{formatCurrency(debit)}
 												</td>
-												<td className="px-3 py-2 text-right font-medium text-rose-700">
+												<td className="px-3 py-2 text-right font-medium text-rose-700 dark:text-rose-300">
 													{formatCurrency(credit)}
 												</td>
 												<td className="px-3 py-2 text-center">
 													<span
 														className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
 															balanced
-																? "bg-emerald-100 text-emerald-700"
-																: "bg-rose-100 text-rose-700"
+																? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+																: "bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300"
 														}`}
 													>
 														{balanced ? "Yes" : "No"}
@@ -1246,7 +1263,9 @@ export function GeneralJournalWorkbench() {
 														{entry.status}
 													</span>
 													{entry.postedToGL && (
-														<p className="mt-0.5 text-[10px] text-emerald-600">→ GL</p>
+														<p className="mt-0.5 text-[10px] text-emerald-600 dark:text-emerald-400">
+															→ GL
+														</p>
 													)}
 												</td>
 												<td className="px-3 py-2">
@@ -1264,7 +1283,7 @@ export function GeneralJournalWorkbench() {
 								)}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 
 					<ModulePagination
 						page={page}
@@ -1278,7 +1297,7 @@ export function GeneralJournalWorkbench() {
 					/>
 				</div>
 
-				{error ? <p className="text-sm text-rose-600">{error}</p> : null}
+				{error ? <p className="text-sm text-rose-600 dark:text-rose-400">{error}</p> : null}
 			</div>
 
 			<ClientDetailsOverlay

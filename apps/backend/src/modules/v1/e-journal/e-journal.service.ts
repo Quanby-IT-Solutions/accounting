@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from "@nestjs/common"
 import { and, asc, desc, eq, gte, inArray, lte } from "drizzle-orm"
 
+import { toAppRole } from "@repo/contracts"
 import { createDBClient } from "@repo/db/client"
 import {
 	adjustmentDocuments,
@@ -414,7 +415,12 @@ export class EJournalService {
 
 	private async workspace(actorId: string): Promise<Workspace> {
 		const [actor] = await this.db
-			.select({ companyId: users.companyId, branchId: users.branchId, userName: users.name })
+			.select({
+				companyId: users.companyId,
+				branchId: users.branchId,
+				userName: users.name,
+				role: users.role,
+			})
 			.from(users)
 			.where(eq(users.id, actorId))
 			.limit(1)
@@ -424,7 +430,7 @@ export class EJournalService {
 			)
 		return {
 			companyId: actor.companyId,
-			branchId: actor.branchId ?? null,
+			branchId: toAppRole(actor.role) === "super_administrator" ? null : (actor.branchId ?? null),
 			userName: actor.userName,
 		}
 	}

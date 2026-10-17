@@ -9,9 +9,9 @@ type WorkflowRibbonProps = {
 
 export function WorkflowRibbon({ title, description, steps, footerNote }: WorkflowRibbonProps) {
 	return (
-		<div className="rounded-2xl border bg-gradient-to-r from-white via-slate-50 to-emerald-50/50 p-4 shadow-sm">
+		<div className="dark:from-card dark:via-muted/35 rounded-2xl border bg-gradient-to-r from-white via-slate-50 to-emerald-50/50 p-4 shadow-sm dark:to-emerald-950/50">
 			<div className="mb-4">
-				<p className="text-sm font-semibold text-slate-900">{title}</p>
+				<p className="dark:text-foreground text-sm font-semibold text-slate-900">{title}</p>
 				<p className="text-muted-foreground mt-1 text-xs">{description}</p>
 			</div>
 			<div className="grid gap-3 lg:grid-cols-7">
@@ -23,7 +23,7 @@ export function WorkflowRibbon({ title, description, steps, footerNote }: Workfl
 						<div className="bg-primary/10 text-primary mb-2 inline-flex h-6 min-w-6 items-center justify-center rounded-full px-2 text-[11px] font-semibold">
 							{index + 1}
 						</div>
-						<p className="text-sm font-medium text-slate-800">{step}</p>
+						<p className="dark:text-foreground text-sm font-medium text-slate-800">{step}</p>
 					</div>
 				))}
 			</div>

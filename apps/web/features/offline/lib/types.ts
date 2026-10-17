@@ -1,0 +1,63 @@
+export type OfflineContext = {
+	userId: string
+	companyId: string
+	name: string
+	allowedRoutes: string[]
+	expiresAt: string
+}
+
+export type OfflineKind = "sales-draft" | "schedule" | "backup-plan"
+
+export type OfflineMutation = {
+	id: string
+	scope: string
+	kind: OfflineKind
+	payload: Record<string, unknown>
+	title: string
+	createdAt: string
+	status: "pending" | "failed" | "synced"
+	error?: string
+	result?: { recordId: string; referenceNo: string; syncedAt?: string }
+}
+
+export type OfflineSnapshot = {
+	key: string
+	scope: string
+	url: string
+	label: string
+	data: unknown
+	savedAt: string
+}
+
+export type OfflineState = {
+	context: OfflineContext | null
+	online: boolean
+	syncing: boolean
+	pending: number
+	failed: number
+	error: string | null
+	ready: boolean
+}
+
+export type OfflineRuntime = {
+	activate(context: OfflineContext): Promise<void>
+	getState(): Promise<OfflineState>
+	listSnapshots(): Promise<OfflineSnapshot[]>
+	listMutations(): Promise<OfflineMutation[]>
+	enqueue(input: {
+		kind: OfflineKind
+		payload: Record<string, unknown>
+		title: string
+	}): Promise<OfflineMutation>
+	sync(retryFailed?: boolean): Promise<void>
+	discard(id: string): Promise<void>
+	refresh(): Promise<void>
+	clear(): Promise<void>
+	onChange(callback: (state: OfflineState) => void): () => void
+}
+
+declare global {
+	interface Window {
+		qacctgOffline?: OfflineRuntime
+	}
+}

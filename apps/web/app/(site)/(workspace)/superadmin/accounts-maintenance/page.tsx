@@ -12,6 +12,7 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
@@ -98,7 +99,9 @@ function formatDateTime(value: string) {
 }
 
 function getStatusBadgeClass(isActive: boolean) {
-	return isActive ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-700"
+	return isActive
+		? "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+		: "bg-slate-200 dark:bg-muted text-slate-700 dark:text-slate-300"
 }
 
 function SectionCard({
@@ -113,8 +116,8 @@ function SectionCard({
 	return (
 		<div className="bg-background rounded-xl border p-4 shadow-sm">
 			<div className="mb-4 space-y-1">
-				<h3 className="text-base font-semibold text-slate-900">{title}</h3>
-				<p className="text-sm text-slate-500">{description}</p>
+				<h3 className="dark:text-foreground text-base font-semibold text-slate-900">{title}</h3>
+				<p className="text-sm text-slate-500 dark:text-slate-400">{description}</p>
 			</div>
 			{children}
 		</div>
@@ -170,7 +173,7 @@ function ChartAccountsTable({
 	onDeactivate: (row: AccountsMaintenanceChartAccount) => void
 }) {
 	return (
-		<div className="overflow-x-auto rounded-lg border">
+		<RecordTableViewport className="rounded-lg border">
 			<table className="min-w-full border-collapse text-sm">
 				<thead>
 					<tr className="bg-muted/40 border-b text-left">
@@ -215,7 +218,7 @@ function ChartAccountsTable({
 					)}
 				</tbody>
 			</table>
-		</div>
+		</RecordTableViewport>
 	)
 }
 
@@ -229,7 +232,7 @@ function CostCentersTable({
 	onDelete: (row: AccountsMaintenanceCostCenter) => void
 }) {
 	return (
-		<div className="overflow-x-auto rounded-lg border">
+		<RecordTableViewport className="rounded-lg border">
 			<table className="min-w-full border-collapse text-sm">
 				<thead>
 					<tr className="bg-muted/40 border-b text-left">
@@ -260,7 +263,7 @@ function CostCentersTable({
 					)}
 				</tbody>
 			</table>
-		</div>
+		</RecordTableViewport>
 	)
 }
 
@@ -274,7 +277,7 @@ function FiscalYearsTable({
 	onDeactivate: (row: AccountsMaintenanceFiscalYear) => void
 }) {
 	return (
-		<div className="overflow-x-auto rounded-lg border">
+		<RecordTableViewport className="rounded-lg border">
 			<table className="min-w-full border-collapse text-sm">
 				<thead>
 					<tr className="bg-muted/40 border-b text-left">
@@ -319,7 +322,7 @@ function FiscalYearsTable({
 					)}
 				</tbody>
 			</table>
-		</div>
+		</RecordTableViewport>
 	)
 }
 
@@ -333,7 +336,7 @@ function FundSourcesTable({
 	onDeactivate: (row: AccountsMaintenanceFundSource) => void
 }) {
 	return (
-		<div className="overflow-x-auto rounded-lg border">
+		<RecordTableViewport className="rounded-lg border">
 			<table className="min-w-full border-collapse text-sm">
 				<thead>
 					<tr className="bg-muted/40 border-b text-left">
@@ -378,7 +381,7 @@ function FundSourcesTable({
 					)}
 				</tbody>
 			</table>
-		</div>
+		</RecordTableViewport>
 	)
 }
 
@@ -695,7 +698,7 @@ export default function AccountsMaintenancePage() {
 				title="Accounts Maintenance"
 				description="Govern chart accounts, cost centers, fiscal years, and fund sources for downstream FMIS operations."
 			>
-				<div className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
+				<div className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
 					{getErrorMessage(pageError)}
 				</div>
 			</PsmsModulePage>
@@ -785,7 +788,7 @@ export default function AccountsMaintenancePage() {
 											</option>
 										))}
 									</select>
-									<label className="flex items-center gap-2 text-sm text-slate-600">
+									<label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
 										<input
 											type="checkbox"
 											checked={chartAccountForm.isActive}
@@ -955,7 +958,7 @@ export default function AccountsMaintenancePage() {
 										}
 										placeholder="Sort order"
 									/>
-									<label className="flex items-center gap-2 text-sm text-slate-600">
+									<label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
 										<input
 											type="checkbox"
 											checked={fiscalYearForm.isActive}
@@ -1032,7 +1035,7 @@ export default function AccountsMaintenancePage() {
 										}
 										placeholder="Description"
 									/>
-									<label className="flex items-center gap-2 text-sm text-slate-600">
+									<label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
 										<input
 											type="checkbox"
 											checked={fundSourceForm.isActive}

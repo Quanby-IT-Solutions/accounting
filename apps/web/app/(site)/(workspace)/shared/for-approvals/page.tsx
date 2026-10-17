@@ -12,6 +12,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
@@ -264,9 +265,9 @@ export default function Page() {
 						</div>
 						<Badge variant="outline">{pendingPpmpRecords.length} pending</Badge>
 					</div>
-					<div className="overflow-x-auto">
-						<table className="min-w-full divide-y divide-gray-200 text-sm">
-							<thead className="bg-gray-50">
+					<RecordTableViewport className="">
+						<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+							<thead className="dark:bg-muted/35 bg-gray-50">
 								<tr>
 									<th className="px-3 py-2 text-left">PPMP No.</th>
 									<th className="px-3 py-2 text-left">End-User / Unit</th>
@@ -322,7 +323,7 @@ export default function Page() {
 								)}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 				</div>
 
 				<div className="bg-background rounded-lg border p-4">
@@ -335,9 +336,9 @@ export default function Page() {
 						</div>
 						<Badge variant="outline">{pendingAppRecords.length} pending</Badge>
 					</div>
-					<div className="overflow-x-auto">
-						<table className="min-w-full divide-y divide-gray-200 text-sm">
-							<thead className="bg-gray-50">
+					<RecordTableViewport className="">
+						<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+							<thead className="dark:bg-muted/35 bg-gray-50">
 								<tr>
 									<th className="px-3 py-2 text-left">Annual Budget No.</th>
 									<th className="px-3 py-2 text-left">Agency</th>
@@ -394,7 +395,7 @@ export default function Page() {
 								)}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 				</div>
 			</div>
 		</PsmsModulePage>

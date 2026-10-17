@@ -1,0 +1,637 @@
+import { PgDialect } from "drizzle-orm/pg-core"
+
+import { createDBClient } from "@repo/db/client"
+
+import { EJournalService } from "../e-journal/e-journal.service"
+import { BirComplianceService } from "./bir-compliance.service"
+
+jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn() }))
+jest.mock("@repo/contracts", () =>
+	jest.requireActual("../../../../../../packages/contracts/src/app-roles")
+)
+
+function selection(rows: unknown[]) {
+	const result = {
+		from: jest.fn(),
+		where: jest.fn(),
+		orderBy: jest.fn(),
+		limit: jest.fn(),
+		innerJoin: jest.fn(),
+		leftJoin: jest.fn(),
+		then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(rows).then(resolve),
+	}
+	for (const key of ["from", "where", "orderBy", "limit", "innerJoin", "leftJoin"] as const)
+		result[key].mockReturnValue(result)
+	return result
+}
+function fixture(responses: unknown[][] = []) {
+	const selections = responses.map(selection)
+	const select = jest.fn()
+	selections.forEach(value => select.mockReturnValueOnce(value))
+	const updateBuilder = {
+		set: jest.fn(),
+		where: jest.fn(),
+		returning: jest.fn().mockResolvedValue([{ id: 9 }]),
+	}
+	updateBuilder.set.mockReturnValue(updateBuilder)
+	updateBuilder.where.mockReturnValue(updateBuilder)
+	jest.mocked(createDBClient).mockReturnValue({
+		select,
+		update: jest.fn().mockReturnValue(updateBuilder),
+	} as unknown as ReturnType<typeof createDBClient>)
+	return { service: new BirComplianceService(), selections, select, updateBuilder }
+}
+type Internals = {
+	writeAudit: () => Promise<void>
+	resolveWorkspace: () => Promise<{ companyId: string; branchId: null; userName: string }>
+	getCompany: () => Promise<Record<string, unknown>>
+	resolveBranch: () => Promise<null>
+	loadPostedBooks: (
+		companyId: string,
+		branchId: number | null,
+		start: string,
+		end: string
+	) => Promise<Array<Record<string, unknown>>>
+}
+const book = {
+	id: 1,
+	companyId: "company-a",
+	branchId: null,
+	postingStatus: "posted",
+	journalKind: "sales_book",
+	taxTreatment: "vatable",
+	sourceModule: "sales-invoice",
+	sourceRecordId: "11",
+	reversalOfId: null,
+	grossAmount: "412.00",
+	vatRate: "0.120000",
+	documentDate: new Date("2026-01-15T00:00:00Z"),
+	updatedAt: new Date("2026-01-15T00:00:00Z"),
+	referenceNo: "INV-11",
+}
+
+beforeEach(() => jest.clearAllMocks())
+
+describe("company report scope", () => {
+	it.each(["super_administrator", "tax_management_officer"])(
+		"keeps the company and defaults the correct branch scope for %s",
+		async role => {
+			const actor = { companyId: "company-a", branchId: 7, userName: "Actor", role }
+			const { service } = fixture([[actor], [actor]])
+			const workspace = {
+				companyId: "company-a",
+				branchId: role === "super_administrator" ? null : 7,
+				userName: "Actor",
+			}
+			await expect((service as unknown as Internals).resolveWorkspace()).resolves.toEqual(workspace)
+			const journal = new EJournalService() as unknown as {
+				workspace: (id: string) => Promise<unknown>
+			}
+			await expect(journal.workspace("actor")).resolves.toEqual(workspace)
+		}
+	)
+})
+
+describe("BIR automatic source selection", () => {
+	it("selects only company-owned posted book records within Manila quarter boundaries and resolves mixed invoice components", async () => {
+		const { service, selections } = fixture([
+			[book],
+			[
+				{
+					invoiceId: 11,
+					netAmount: "112.00",
+					outputVatAmount: "12.00",
+					vatInclusive: true,
+					taxType: "vatable",
+					taxCompanyId: "company-a",
+				},
+				{
+					invoiceId: 11,
+					netAmount: "100.00",
+					outputVatAmount: "0.00",
+					vatInclusive: true,
+					taxType: "vat_exempt",
+					taxCompanyId: "company-a",
+				},
+				{
+					invoiceId: 11,
+					netAmount: "200.00",
+					outputVatAmount: "0.00",
+					vatInclusive: true,
+					taxType: "zero_rated",
+					taxCompanyId: "company-a",
+				},
+			],
+		])
+		const result = await (service as unknown as Internals).loadPostedBooks(
+			"company-a",
+			null,
+			"2026-01-01",
+			"2026-03-31"
+		)
+		expect(result[0]?.taxComponents).toEqual({
+			vatableNet: "100.00",
+			exempt: "100.00",
+			zeroRated: "200.00",
+			vat: "12.00",
+			percentageTaxable: "0.00",
+		})
+		const dialect = new PgDialect()
+		const filter = dialect.sqlToQuery(selections[0]!.where.mock.calls[0]![0])
+		expect(filter.params).toContain("company-a")
+		expect(filter.params).toContain("posted")
+		expect(filter.params).toContain("sales_book")
+		expect(filter.params).toContain("purchases_book")
+		expect(
+			filter.params.some(
+				value =>
+					String(value) === "2025-12-31T16:00:00.000Z" ||
+					(value instanceof Date && value.toISOString() === "2025-12-31T16:00:00.000Z")
+			)
+		).toBe(true)
+		expect(
+			filter.params.some(
+				value =>
+					String(value) === "2026-03-31T15:59:59.999Z" ||
+					(value instanceof Date && value.toISOString() === "2026-03-31T15:59:59.999Z")
+			)
+		).toBe(true)
+		const invoiceFilter = dialect.sqlToQuery(selections[1]!.where.mock.calls[0]![0])
+		expect(invoiceFilter.sql).toContain('"company_id"')
+		expect(invoiceFilter.params).toContain("company-a")
+	})
+	it("rejects a cross-company tax configuration instead of using its classification", async () => {
+		const { service } = fixture([
+			[{ ...book, grossAmount: "112" }],
+			[
+				{
+					invoiceId: 11,
+					netAmount: "112",
+					outputVatAmount: "12",
+					vatInclusive: true,
+					taxType: "vatable",
+					taxCompanyId: "company-b",
+				},
+			],
+		])
+		await expect(
+			(service as unknown as Internals).loadPostedBooks(
+				"company-a",
+				null,
+				"2026-01-01",
+				"2026-03-31"
+			)
+		).rejects.toThrow(/classification|conflicts/)
+	})
+	it("retains the original and its full reversal in their actual periods", async () => {
+		const reversal = {
+			...book,
+			id: 2,
+			sourceModule: "void-transactions",
+			sourceRecordId: "7",
+			reversalOfId: 1,
+			grossAmount: "-112",
+		}
+		const { service } = fixture([
+			[reversal],
+			[{ ...book, grossAmount: "112" }],
+			[
+				{
+					invoiceId: 11,
+					netAmount: "112",
+					outputVatAmount: "12",
+					vatInclusive: true,
+					taxType: "vatable",
+					taxCompanyId: "company-a",
+				},
+			],
+		])
+		const result = await (service as unknown as Internals).loadPostedBooks(
+			"company-a",
+			null,
+			"2026-01-01",
+			"2026-03-31"
+		)
+		expect(result).toHaveLength(1)
+		expect(result[0]?.taxComponents).toMatchObject({ vatableNet: "-100.00", vat: "-12.00" })
+	})
+	it("fails closed when a partial system adjustment has no verified mixed-tax allocation", async () => {
+		const { service } = fixture([
+			[
+				{
+					...book,
+					id: 2,
+					sourceModule: "sales-returns",
+					sourceRecordId: "7",
+					reversalOfId: 1,
+					grossAmount: "-56",
+				},
+			],
+			[{ ...book, grossAmount: "112" }],
+			[
+				{
+					invoiceId: 11,
+					netAmount: "112",
+					outputVatAmount: "12",
+					vatInclusive: true,
+					taxType: "vatable",
+					taxCompanyId: "company-a",
+				},
+			],
+		])
+		await expect(
+			(service as unknown as Internals).loadPostedBooks(
+				"company-a",
+				null,
+				"2026-01-01",
+				"2026-03-31"
+			)
+		).rejects.toThrow(/no verified complete tax breakdown/)
+	})
+})
+
+describe("BIR generation and prefill validation", () => {
+	const company = {
+		id: "company-a",
+		businessTaxRegime: "non_vat",
+		tin: "123",
+		branchCode: "00000",
+		legalName: "Company A",
+		businessAddress: "Address",
+		zipCode: "1000",
+		rdoCode: "045",
+		registeredPhone: "123",
+		registeredEmail: "company@example.com",
+	}
+	const report = {
+		id: 7,
+		companyId: "company-a",
+		branchId: null,
+		reportType: "2551Q",
+		periodStart: "2026-01-01",
+		periodEnd: "2026-03-31",
+		status: "generated" as const,
+		filters: {},
+		summary: {
+			calculationVersion: "exact-cent-v2",
+			grossTaxableSales: "1000.00",
+			percentageTaxDue: "30.00",
+			percentageTaxRate: "3.0000",
+			percentageTaxAtc: "PT010",
+		},
+		sourceHash: null,
+		outputPath: null,
+		generatedById: "actor",
+		generatedAt: "2026-04-01T00:00:00Z",
+		lines: [],
+	}
+	it("saves a DST date from the official printed field with full-month metadata", async () => {
+		const { service, updateBuilder } = fixture()
+		const internals = service as unknown as Internals
+		jest
+			.spyOn(internals, "resolveWorkspace")
+			.mockResolvedValue({ companyId: "company-a", branchId: null, userName: "Actor" })
+		jest.spyOn(internals, "getCompany").mockResolvedValue(company)
+		jest.spyOn(internals, "resolveBranch").mockResolvedValue(null)
+		jest.spyOn(internals, "writeAudit").mockResolvedValue(undefined)
+		const saved = { id: 9, formType: "2000-DST", reportRunId: null, status: "draft" } as Awaited<
+			ReturnType<BirComplianceService["getForm"]>
+		>
+		jest.spyOn(service, "getForm").mockResolvedValue(saved)
+		await service.saveForm(
+			{
+				id: 9,
+				formType: "2000-DST",
+				filingYear: 2024,
+				formVersion: "2018",
+				formNumber: "DST-LEAP",
+				periodStart: "2024-02-01",
+				periodEnd: "2024-02-29",
+				status: "draft",
+				templatePath: "/bir-forms/2000-DST-Jan-2018-final.pdf",
+				formData: { monthOf: "2024-02-29" },
+			},
+			"actor"
+		)
+		expect(updateBuilder.set.mock.calls[0]?.[0]).toMatchObject({
+			filingYear: 2024,
+			formData: { monthOf: "2024-02-29" },
+		})
+	})
+	it("never fills missing TIN digits or generates withholding amounts from sales", async () => {
+		const { service } = fixture()
+		const internals = service as unknown as Internals
+		jest
+			.spyOn(internals, "resolveWorkspace")
+			.mockResolvedValue({ companyId: "company-a", branchId: null, userName: "Actor" })
+		jest.spyOn(internals, "getCompany").mockResolvedValue(company)
+		const result = await service.prefillForm(
+			{ formType: "1601-C", periodStart: "2026-01-01", periodEnd: "2026-01-31" },
+			"actor"
+		)
+		expect(result.supported).toBe(false)
+		expect(result.formData.taxpayerTin).toBe("")
+		expect(result.formData.totalCompensation).toBeUndefined()
+		expect(result.formData.totalTaxesWithheld).toBeUndefined()
+	})
+	it.each(["0619-E", "0619-F", "1601-C", "1601-EQ", "1601-FQ", "1604-C", "1604-E", "1604-F"])(
+		"preserves the registered company identity and ZIP in the manual %s prefill",
+		async formType => {
+			const { service } = fixture()
+			const internals = service as unknown as Internals
+			jest
+				.spyOn(internals, "resolveWorkspace")
+				.mockResolvedValue({ companyId: "company-a", branchId: null, userName: "Actor" })
+			jest.spyOn(internals, "getCompany").mockResolvedValue({
+				...company,
+				tin: "123-456-789",
+				branchCode: "123",
+				zipCode: "0123",
+				registeredPhone: "+63 2 8000 0000",
+			})
+			const result = await service.prefillForm(
+				{ formType, periodStart: "2026-01-01", periodEnd: "2026-01-31" },
+				"actor"
+			)
+			expect(result.supported).toBe(false)
+			expect(result.formData).toMatchObject({
+				taxpayerTin: "12345678900123",
+				taxpayerName: company.legalName,
+				registeredAddress: company.businessAddress,
+				zipCode: "0123",
+				contactNumber: "+63 2 8000 0000",
+				rdoCode: company.rdoCode,
+			})
+			expect(result.formData.totalCompensation).toBeUndefined()
+			expect(result.formData.totalTaxesWithheld).toBeUndefined()
+		}
+	)
+	it("prefills the calendar year-end and verified ATC instead of an internal tax configuration code", async () => {
+		const { service } = fixture()
+		const internals = service as unknown as Internals
+		jest
+			.spyOn(internals, "resolveWorkspace")
+			.mockResolvedValue({ companyId: "company-a", branchId: null, userName: "Actor" })
+		jest.spyOn(internals, "getCompany").mockResolvedValue(company)
+		jest.spyOn(service, "getReport").mockResolvedValue(report)
+		const result = await service.prefillForm(
+			{ formType: "2551Q", reportRunId: 7, periodStart: "2026-01-01", periodEnd: "2026-03-31" },
+			"actor"
+		)
+		expect(result.formData.yearEndedMonth).toBe("12")
+		expect(result.formData.quarter).toBe("first")
+		expect(result.formData.scheduleRows).toEqual([
+			{ atc: "PT010", taxableAmount: "1000.00", taxRate: "3.0000", taxDue: "30.00" },
+		])
+	})
+	it("rejects a voided or period-mismatched prefill report", async () => {
+		const { service } = fixture()
+		const internals = service as unknown as Internals
+		jest
+			.spyOn(internals, "resolveWorkspace")
+			.mockResolvedValue({ companyId: "company-a", branchId: null, userName: "Actor" })
+		jest.spyOn(internals, "getCompany").mockResolvedValue(company)
+		jest.spyOn(service, "getReport").mockResolvedValue({ ...report, status: "voided" })
+		await expect(
+			service.prefillForm(
+				{ formType: "2551Q", reportRunId: 7, periodStart: "2026-01-01", periodEnd: "2026-03-31" },
+				"actor"
+			)
+		).rejects.toThrow(/non-voided/)
+	})
+	it("overrides forged report-linked 2551Q source amounts with the persisted report values before saving", async () => {
+		const { service, updateBuilder } = fixture()
+		const internals = service as unknown as Internals
+		jest
+			.spyOn(internals, "resolveWorkspace")
+			.mockResolvedValue({ companyId: "company-a", branchId: null, userName: "Actor" })
+		jest.spyOn(internals, "getCompany").mockResolvedValue(company)
+		jest.spyOn(internals, "resolveBranch").mockResolvedValue(null)
+		jest.spyOn(internals, "writeAudit").mockResolvedValue(undefined)
+		jest.spyOn(service, "getReport").mockResolvedValue(report)
+		const canonical = {
+			periodType: "calendar",
+			yearEndedMonth: "12",
+			yearEndedYear: "2026",
+			quarter: "first",
+			scheduleRows: [
+				{ atc: "PT010", taxableAmount: "1000.00", taxRate: "3.0000", taxDue: "30.00" },
+			],
+		}
+		jest
+			.spyOn(service, "prefillForm")
+			.mockResolvedValue({ supported: true, reason: null, reportRun: report, formData: canonical })
+		const saved = { id: 9, formType: "2551Q", reportRunId: 7, status: "generated" } as Awaited<
+			ReturnType<BirComplianceService["getForm"]>
+		>
+		jest.spyOn(service, "getForm").mockResolvedValue(saved)
+		await service.saveForm(
+			{
+				id: 9,
+				formType: "2551Q",
+				reportRunId: 7,
+				filingYear: 2026,
+				formVersion: "2018",
+				formNumber: "TEST",
+				periodStart: "2026-01-01",
+				periodEnd: "2026-03-31",
+				status: "generated",
+				templatePath: "/bir-forms/2551Q.pdf",
+				formData: {
+					scheduleRows: [{ atc: "PT010", taxableAmount: "0", taxRate: "0", taxDue: "0" }],
+				},
+			},
+			"actor"
+		)
+		expect(updateBuilder.set.mock.calls[0]?.[0].formData).toEqual(canonical)
+	})
+	function sourceRefreshFixture(
+		formType = "2551Q",
+		currentOverrides: Record<string, unknown> = {}
+	) {
+		const result = fixture()
+		const { service } = result
+		const internals = service as unknown as Internals
+		jest
+			.spyOn(internals, "resolveWorkspace")
+			.mockResolvedValue({ companyId: "company-a", branchId: null, userName: "Actor" })
+		jest.spyOn(internals, "getCompany").mockResolvedValue(company)
+		jest.spyOn(internals, "resolveBranch").mockResolvedValue(null)
+		jest.spyOn(internals, "writeAudit").mockResolvedValue(undefined)
+		const source = { ...report, reportType: formType }
+		jest.spyOn(service, "getReport").mockResolvedValue(source)
+		const canonical = {
+			periodType: "calendar",
+			yearEndedMonth: "12",
+			yearEndedYear: "2026",
+			quarter: "first",
+			...(formType === "2550Q"
+				? {
+						periodFrom: "2026-01-01",
+						periodTo: "2026-03-31",
+						vatableSales: "100.00",
+						vatableOutputTax: "12.00",
+						zeroRatedSales: "0.00",
+						exemptSales: "0.00",
+						domesticPurchases: "0.00",
+						domesticPurchasesInputTax: "0.00",
+						domesticPurchasesNoInputTax: "0.00",
+						vatExemptImportations: "0.00",
+						exemptSalesForAllocation: "0.00",
+						totalSalesForAllocation: "100.00",
+					}
+				: {
+						scheduleRows: [
+							{ atc: "PT010", taxableAmount: "1000.00", taxRate: "3.0000", taxDue: "30.00" },
+						],
+					}),
+		}
+		jest
+			.spyOn(service, "prefillForm")
+			.mockResolvedValue({ supported: true, reason: null, reportRun: source, formData: canonical })
+		const current = {
+			id: 9,
+			companyId: "company-a",
+			formType,
+			reportRunId: 6,
+			branchId: null,
+			periodStart: report.periodStart,
+			periodEnd: report.periodEnd,
+			status: "generated",
+			...currentOverrides,
+		} as Awaited<ReturnType<BirComplianceService["getForm"]>>
+		jest.spyOn(service, "getForm").mockResolvedValue(current)
+		const input = {
+			id: 9,
+			formType,
+			reportRunId: 7,
+			filingYear: 2026,
+			formVersion: "current",
+			formNumber: "SOURCE-REFRESH",
+			periodStart: report.periodStart,
+			periodEnd: report.periodEnd,
+			status: "generated" as const,
+			templatePath: "/bir-forms/source-refresh.pdf",
+			formData: { ...canonical, taxPaidPreviously: "5.00", amendedReturn: "yes" },
+		}
+		return { ...result, input, internals, source, current }
+	}
+	it.each(["2550Q", "2551Q"])(
+		"refreshes an editable %s source for the identical company/branch/period and retains manual credits",
+		async formType => {
+			const { service, input, updateBuilder } = sourceRefreshFixture(formType)
+			await service.saveForm(input, "actor")
+			expect(updateBuilder.set.mock.calls[0]?.[0]).toMatchObject({
+				reportRunId: 7,
+				formType,
+				formData: { taxPaidPreviously: "5.00", amendedReturn: "yes" },
+			})
+		}
+	)
+	it.each([
+		{ periodStart: "2025-10-01", periodEnd: "2025-12-31" },
+		{ branchId: 12 },
+		{ companyId: "company-b" },
+	])("rejects refreshing a linked return whose original scope differs: %j", async scope => {
+		const { service, input, updateBuilder } = sourceRefreshFixture("2551Q", scope)
+		await expect(service.saveForm(input, "actor")).rejects.toThrow(
+			/same company, tax type, branch, and filing period/
+		)
+		expect(updateBuilder.set).not.toHaveBeenCalled()
+	})
+	it("retains the original return reference on linked Form 0605 even when the period matches", async () => {
+		const { service, input, updateBuilder, internals } = sourceRefreshFixture("0605")
+		const paymentInternals = internals as typeof internals & {
+			prepareLinked0605Form: () => Promise<{
+				supported: boolean
+				reason: null
+				formData: Record<string, unknown>
+			}>
+		}
+		jest.spyOn(paymentInternals, "prepareLinked0605Form").mockResolvedValue({
+			supported: true,
+			reason: null,
+			formData: {
+				yearEndedYear: "2026",
+				yearEndedMonth: "12",
+				returnPeriod: "2026-03-31",
+				basicTax: "30.00",
+			},
+		})
+		await expect(service.saveForm(input, "actor")).rejects.toThrow(/0605 must retain its original/)
+		expect(updateBuilder.set).not.toHaveBeenCalled()
+	})
+	it.each(["reviewed", "finalized", "submitted", "voided"])(
+		"keeps %s returns immutable during a source refresh",
+		async status => {
+			const { service, input, updateBuilder } = sourceRefreshFixture("2551Q", { status })
+			await expect(service.saveForm(input, "actor")).rejects.toThrow(/immutable/)
+			expect(updateBuilder.set).not.toHaveBeenCalled()
+		}
+	)
+	it("rejects impossible and partial quarter dates before any database access", async () => {
+		const { service, select } = fixture()
+		await expect(
+			service.generateReport(
+				{ reportType: "2550Q", periodStart: "2026-01-01", periodEnd: "2026-02-30" },
+				"actor"
+			)
+		).rejects.toThrow(/calendar dates/)
+		await expect(
+			service.preview2550Q({ periodStart: "2026-01-01", periodEnd: "2026-02-28" }, "actor")
+		).rejects.toThrow(/complete calendar quarter/)
+		expect(select).not.toHaveBeenCalled()
+	})
+	it("does not silently apply a present-day tax configuration to a historical quarter", async () => {
+		const { service } = fixture([
+			[
+				{
+					id: 1,
+					rate: "0.0300",
+					isDefault: true,
+					effectiveFrom: new Date("2025-01-01"),
+					effectiveTo: null,
+				},
+			],
+		])
+		const internals = service as unknown as Internals
+		jest
+			.spyOn(internals, "resolveWorkspace")
+			.mockResolvedValue({ companyId: "company-a", branchId: null, userName: "Actor" })
+		jest.spyOn(internals, "getCompany").mockResolvedValue({ businessTaxRegime: "non_vat" })
+		jest.spyOn(internals, "resolveBranch").mockResolvedValue(null)
+		jest.spyOn(internals, "loadPostedBooks").mockResolvedValue([])
+		await expect(
+			service.generateReport(
+				{ reportType: "2551Q", periodStart: "2023-04-01", periodEnd: "2023-06-30" },
+				"actor"
+			)
+		).rejects.toThrow(/effective throughout/)
+	})
+	it("rejects an invalid legal-period percentage-tax rate instead of generating a wrong liability", async () => {
+		const { service } = fixture([
+			[
+				{
+					id: 1,
+					rate: "0.0300",
+					isDefault: true,
+					effectiveFrom: new Date("2020-01-01"),
+					effectiveTo: null,
+				},
+			],
+		])
+		const internals = service as unknown as Internals
+		jest
+			.spyOn(internals, "resolveWorkspace")
+			.mockResolvedValue({ companyId: "company-a", branchId: null, userName: "Actor" })
+		jest.spyOn(internals, "getCompany").mockResolvedValue({ businessTaxRegime: "non_vat" })
+		jest.spyOn(internals, "resolveBranch").mockResolvedValue(null)
+		jest.spyOn(internals, "loadPostedBooks").mockResolvedValue([])
+		await expect(
+			service.generateReport(
+				{ reportType: "2551Q", periodStart: "2023-04-01", periodEnd: "2023-06-30" },
+				"actor"
+			)
+		).rejects.toThrow(/verified 1% rate/)
+	})
+})

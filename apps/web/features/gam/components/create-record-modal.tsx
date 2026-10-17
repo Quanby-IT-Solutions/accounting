@@ -94,8 +94,12 @@ export function CreateRecordModal({
 							<div className="bg-muted/50 min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
 								<div className="bg-background mx-auto w-full rounded-xl border shadow-sm">
 									<div className="border-b px-6 py-4">
-										<h3 className="text-lg font-semibold text-slate-800">Document Details</h3>
-										<p className="text-sm text-slate-500">Review document information.</p>
+										<h3 className="dark:text-foreground text-lg font-semibold text-slate-800">
+											Document Details
+										</h3>
+										<p className="text-sm text-slate-500 dark:text-slate-400">
+											Review document information.
+										</p>
 									</div>
 									<div ref={previewRef} className="p-6">
 										{preview}
@@ -131,7 +135,7 @@ export function CreateRecordModal({
 									>
 										{isLoading ? (
 											<div className="flex items-center gap-2">
-												<span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-slate-600" />
+												<span className="dark:border-border h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-slate-600" />
 												<span>Processing...</span>
 											</div>
 										) : (
@@ -145,7 +149,7 @@ export function CreateRecordModal({
 						<div className="grid h-full min-h-0 grid-cols-1 lg:grid-cols-2">
 							<div className="psms-create-form-pane min-h-0 overflow-y-auto p-6 pb-20 md:p-7 md:pb-24">
 								{form}
-								{error && <p className="mt-3 text-sm text-rose-600">{error}</p>}
+								{error && <p className="mt-3 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
 								<div className="mt-5 flex flex-wrap gap-2">
 									{onReset && (
 										<Button

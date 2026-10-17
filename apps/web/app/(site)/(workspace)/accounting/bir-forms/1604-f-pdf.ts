@@ -1,5 +1,8 @@
 import { PDFDocument, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
 
+import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
+import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
+
 import {
 	calculateFinalTaxWithheld,
 	calculateFringeTaxWithheld,
@@ -14,7 +17,13 @@ import {
 	type Bir1604FFormData,
 	type QuarterlyRemittanceRow,
 } from "./1604-f-model"
-import { drawPdfCharacterRows } from "./pdf-character-cells"
+import {
+	assertPdfScheduleFits,
+	assertPdfTextFits,
+	drawStrictPdfCharacterRows as drawPdfCharacterRows,
+	pdfSignatoryDetails,
+	pdfTinDigits,
+} from "./pdf-character-cells"
 
 export const BIR_1604_F_TEMPLATE_URL = "/bir-forms/1604-F-Jan-2018-Final-2.pdf"
 
@@ -51,11 +60,9 @@ function fitText(font: PDFFont, value: string, width: number, preferredSize: num
 	let size = preferredSize
 	while (size > 3.5 && font.widthOfTextAtSize(text, size) > width - 5) size -= 0.25
 	if (font.widthOfTextAtSize(text, size) <= width - 5) return { text, size }
-	let fitted = text
-	while (fitted.length > 1 && font.widthOfTextAtSize(`${fitted}...`, size) > width - 5) {
-		fitted = fitted.slice(0, -1)
-	}
-	return { text: `${fitted}...`, size }
+	throw new Error(
+		"The text is too long for the BIR form field. Shorten the value before generating the PDF."
+	)
 }
 
 function baselineForFieldBottom(font: PDFFont, size: number, fieldBottom: number) {
@@ -90,9 +97,8 @@ function drawCharactersInCells(
 	fieldBottom: number,
 	digitsOnly = true
 ) {
-	const normalized = (digitsOnly ? value.replace(/\D/g, "") : sanitizePdfText(value))
-		.slice(0, cells.length)
-		.toUpperCase()
+	const normalized = (digitsOnly ? value.replace(/\D/g, "") : sanitizePdfText(value)).toUpperCase()
+	assertPdfTextFits(normalized, cells.length)
 	const size = 7
 	const y = baselineForFieldBottom(font, size, fieldBottom)
 	for (const [index, character] of [...normalized].entries()) {
@@ -202,7 +208,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1604FFormData) {
 	drawCharactersInCells(
 		page,
 		font,
-		data.tin,
+		pdfTinDigits(data.tin),
 		[
 			...equalCells(228.17, 272.69, 3),
 			...equalCells(285.65, 328.99, 3),
@@ -239,7 +245,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1604FFormData) {
 	drawPdfCharacterRows(
 		page,
 		font,
-		data.contactNumber,
+		normalizeBirContactNumber(data.contactNumber, 11),
 		[{ left: 14.8, right: 170.54, columns: 11, fieldBottom: 290.09 }],
 		{ size: 7 }
 	)
@@ -271,7 +277,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1604FFormData) {
 		size: 7,
 		align: "center",
 	})
-	drawPlacedText(page, font, `${data.individualTitle} / TIN ${data.individualTin}`, {
+	drawPlacedText(page, font, pdfSignatoryDetails(data.individualTitle, data.individualTin), {
 		x: 15.36,
 		width: 286.01,
 		fieldBottom: 850,
@@ -285,7 +291,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1604FFormData) {
 		size: 7,
 		align: "center",
 	})
-	drawPlacedText(page, font, `${data.nonIndividualTitle} / TIN ${data.nonIndividualTin}`, {
+	drawPlacedText(page, font, pdfSignatoryDetails(data.nonIndividualTitle, data.nonIndividualTin), {
 		x: 301.37,
 		width: 290.81,
 		fieldBottom: 850,
@@ -315,13 +321,13 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1604FFormData) {
 }
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1604FFormData) {
-	drawCharactersInCells(page, font, data.tin, equalCells(21, 225.65, 14), 121.1)
+	drawCharactersInCells(page, font, pdfTinDigits(data.tin), equalCells(21, 225.65, 14), 121.1)
 	drawPdfCharacterRows(
 		page,
 		font,
 		data.withholdingAgentName,
 		[{ left: 225.65, right: 597.84, columns: 26, fieldBottom: 121.1 }],
-		{ size: 6.5 }
+		{ size: 6.5, overflow: "fit" }
 	)
 
 	for (const [index, row] of data.schedule4.entries()) {
@@ -488,6 +494,14 @@ export async function buildFilledBir1604F(
 	data: Bir1604FFormData,
 	cachedTemplateBytes?: ArrayBuffer
 ) {
+	assertValidBirAmounts(data, false)
+	assertPdfScheduleFits(data.schedule1.length, 4)
+	assertPdfScheduleFits(data.schedule2.length, 4)
+	assertPdfScheduleFits(data.schedule3.length, 4)
+	assertPdfScheduleFits(data.schedule4.length, 3)
+	assertPdfScheduleFits(data.schedule5.length, 3)
+	assertPdfScheduleFits(data.schedule6.length, 3)
+
 	let templateBytes = cachedTemplateBytes
 	if (!templateBytes) {
 		const response = await fetch(BIR_1604_F_TEMPLATE_URL)

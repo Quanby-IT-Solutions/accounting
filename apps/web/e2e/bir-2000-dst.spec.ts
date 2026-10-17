@@ -4,29 +4,15 @@ import { promisify } from "node:util"
 import { expect, test, type Page } from "@playwright/test"
 import { PDFDocument } from "pdf-lib"
 
+import { loginToBirWorkspace, openSampleBirForm } from "./fixtures/bir-form-editor"
+
 const execFileAsync = promisify(execFile)
 
-async function login(page: Page) {
-	await page.goto("/login")
-	const apiUrl = new URL(page.url())
-	apiUrl.port = String(Number(apiUrl.port) - 1)
-	apiUrl.pathname = "/api/v1/auth/sign-in/email"
-	const response = await page.request.post(apiUrl.toString(), {
-		data: { email: "admin@quanby.com", password: "password123" },
-	})
-	expect(response.ok()).toBeTruthy()
-	await page.goto("/dashboard")
-}
-
 async function openModal(page: Page) {
-	await page.goto("/accounting/bir-forms/2000-dst")
-	await page.getByRole("button", { name: "Create BIR Form 2000-DST", exact: true }).click()
-	return page.getByRole("dialog", {
-		name: "Create BIR Form No. 2000 - Monthly Documentary Stamp Tax Declaration/Return",
-	})
+	return openSampleBirForm(page, "2000-dst")
 }
 
-test.beforeEach(async ({ page }) => login(page))
+test.beforeEach(async ({ page }) => loginToBirWorkspace(page))
 
 test("covers every 2000-DST section with prefilled fields and the approved modal layout", async ({
 	page,

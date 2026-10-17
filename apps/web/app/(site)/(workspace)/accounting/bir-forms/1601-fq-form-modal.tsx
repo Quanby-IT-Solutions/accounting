@@ -22,6 +22,8 @@ import {
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { Textarea } from "@/core/components/ui/textarea"
+import { BirValidationSummary } from "@/features/bir-compliance/components/bir-validation-summary"
+import { normalizeBirRate } from "@/features/bir-compliance/lib/tax-arithmetic"
 
 import {
 	calculateRegularTaxes,
@@ -49,6 +51,8 @@ type Bir1601FQFormModalProps = {
 	onSave: () => void
 	onDownload: () => void
 	isGenerating: boolean
+	isSaving?: boolean
+	readOnly?: boolean
 	previewSource: string
 	previewError: string | null
 }
@@ -60,10 +64,10 @@ type TextControlProps = {
 	onChange?: (value: string) => void
 	error?: string
 	inputMode?: "decimal" | "email" | "numeric" | "text" | "tel"
-	maxLength?: number
 	placeholder?: string
 	readOnly?: boolean
 	type?: "date" | "email" | "month" | "text"
+	maxLength?: number
 }
 
 function TextControl({
@@ -153,7 +157,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function PaymentRow({ title, children }: { title: string; children: ReactNode }) {
 	return (
 		<div className="bg-muted/20 space-y-3 rounded-lg border p-3">
-			<h3 className="text-xs font-semibold uppercase tracking-wide">{title}</h3>
+			<h3 className="text-xs font-semibold tracking-wide uppercase">{title}</h3>
 			{children}
 		</div>
 	)
@@ -168,6 +172,8 @@ export function Bir1601FQFormModal({
 	onSave,
 	onDownload,
 	isGenerating,
+	isSaving = false,
+	readOnly = false,
 	previewSource,
 	previewError,
 }: Bir1601FQFormModalProps) {
@@ -239,6 +245,7 @@ export function Bir1601FQFormModal({
 			<Dialog
 				open={open}
 				onOpenChange={nextOpen => {
+					if (isSaving) return
 					if (!nextOpen) setFullscreen(false)
 					onOpenChange(nextOpen)
 				}}
@@ -273,638 +280,652 @@ export function Bir1601FQFormModal({
 									</CardDescription>
 								</CardHeader>
 								<CardContent className="space-y-6">
-									<Section title="Return Details">
-										<div data-bir-1601-fq-fields-grid className="grid gap-3 sm:grid-cols-2">
-											<TextControl
-												id="bir-1601-fq-year"
-												label="For the Year"
-												value={form.year}
-												onChange={value => setField("year", digitsOnly(value, 4))}
-												inputMode="numeric"
-												maxLength={4}
-												error={errors.year}
-											/>
-											<TextControl
-												id="bir-1601-fq-sheets"
-												label="No. of Sheet/s Attached"
-												value={form.sheetsAttached}
-												onChange={value => setField("sheetsAttached", digitsOnly(value, 3))}
-												inputMode="numeric"
-												maxLength={3}
-											/>
-											<ChoiceGroup legend="Quarter">
-												{(["1", "2", "3", "4"] as const).map(quarter => (
-													<Choice
-														key={quarter}
-														id={`bir-1601-fq-quarter-${quarter}`}
-														label={`${quarter}${quarter === "1" ? "st" : quarter === "2" ? "nd" : quarter === "3" ? "rd" : "th"} Quarter`}
-														checked={form.quarter === quarter}
-														onChange={checked => {
-															if (checked) setField("quarter", quarter)
-														}}
-													/>
-												))}
-											</ChoiceGroup>
-											<ChoiceGroup legend="Amended Return?">
-												<Choice
-													id="bir-1601-fq-amended-yes"
-													label="Amended Return - Yes"
-													checked={form.amendedReturn === "yes"}
-													onChange={checked => {
-														if (checked) setField("amendedReturn", "yes")
-													}}
-												/>
-												<Choice
-													id="bir-1601-fq-amended-no"
-													label="Amended Return - No"
-													checked={form.amendedReturn === "no"}
-													onChange={checked => {
-														if (checked) setField("amendedReturn", "no")
-													}}
-												/>
-											</ChoiceGroup>
-											<ChoiceGroup legend="Any Taxes Withheld?">
-												<Choice
-													id="bir-1601-fq-withheld-yes"
-													label="Any Taxes Withheld - Yes"
-													checked={form.taxesWithheld === "yes"}
-													onChange={checked => {
-														if (checked) setField("taxesWithheld", "yes")
-													}}
-												/>
-												<Choice
-													id="bir-1601-fq-withheld-no"
-													label="Any Taxes Withheld - No"
-													checked={form.taxesWithheld === "no"}
-													onChange={checked => {
-														if (checked) setField("taxesWithheld", "no")
-													}}
-												/>
-											</ChoiceGroup>
-										</div>
-									</Section>
-
-									<Section title="Part I - Background Information">
-										<div data-bir-1601-fq-fields-grid className="grid gap-3 sm:grid-cols-2">
-											<TextControl
-												id="bir-1601-fq-tin"
-												label="Taxpayer Identification Number"
-												value={form.tin}
-												onChange={value => setField("tin", digitsOnly(value, 14))}
-												inputMode="numeric"
-												error={errors.tin}
-											/>
-											<TextControl
-												id="bir-1601-fq-rdo"
-												label="RDO Code"
-												value={form.rdoCode}
-												onChange={value => setField("rdoCode", digitsOnly(value, 3))}
-												inputMode="numeric"
-												error={errors.rdoCode}
-											/>
-											<div className="sm:col-span-2">
-												<TextControl
-													id="bir-1601-fq-agent-name"
-													label="Withholding Agent's Name"
-													value={form.withholdingAgentName}
-													onChange={value =>
-														setField("withholdingAgentName", value.toUpperCase().slice(0, 120))
-													}
-													maxLength={120}
-												/>
-											</div>
-											<div className="sm:col-span-2">
-												<TextControl
-													id="bir-1601-fq-address"
-													label="Registered Address"
-													value={form.registeredAddress}
-													onChange={value =>
-														setField("registeredAddress", value.toUpperCase().slice(0, 160))
-													}
-													maxLength={160}
-												/>
-											</div>
-											<TextControl
-												id="bir-1601-fq-zip"
-												label="ZIP Code"
-												value={form.zipCode}
-												onChange={value => setField("zipCode", digitsOnly(value, 4))}
-												inputMode="numeric"
-												error={errors.zipCode}
-											/>
-											<TextControl
-												id="bir-1601-fq-contact"
-												label="Contact Number"
-												value={form.contactNumber}
-												onChange={value => setField("contactNumber", value.slice(0, 24))}
-												inputMode="tel"
-												maxLength={24}
-											/>
-											<ChoiceGroup legend="Category of Withholding Agent">
-												<Choice
-													id="bir-1601-fq-private"
-													label="Private"
-													checked={form.category === "private"}
-													onChange={checked => {
-														if (checked) setField("category", "private")
-													}}
-												/>
-												<Choice
-													id="bir-1601-fq-government"
-													label="Government"
-													checked={form.category === "government"}
-													onChange={checked => {
-														if (checked) setField("category", "government")
-													}}
-												/>
-											</ChoiceGroup>
-											<div className="sm:col-span-2">
-												<TextControl
-													id="bir-1601-fq-email"
-													label="Email Address"
-													type="email"
-													value={form.emailAddress}
-													onChange={value =>
-														setField("emailAddress", value.toUpperCase().slice(0, 100))
-													}
-													inputMode="email"
-													maxLength={100}
-												/>
-											</div>
-											<ChoiceGroup legend="Payees Availing of Tax Relief">
-												<Choice
-													id="bir-1601-fq-treaty-yes"
-													label="Tax Treaty Payees - Yes"
-													checked={form.taxTreatyPayees === "yes"}
-													onChange={checked => {
-														if (checked) setField("taxTreatyPayees", "yes")
-													}}
-												/>
-												<Choice
-													id="bir-1601-fq-treaty-no"
-													label="Tax Treaty Payees - No"
-													checked={form.taxTreatyPayees === "no"}
-													onChange={checked => {
-														if (checked) setField("taxTreatyPayees", "no")
-													}}
-												/>
-											</ChoiceGroup>
-											<TextControl
-												id="bir-1601-fq-tax-relief"
-												label="Tax Relief Specification"
-												value={form.taxReliefSpecification}
-												onChange={value =>
-													setField("taxReliefSpecification", value.toUpperCase().slice(0, 80))
-												}
-											/>
-										</div>
-									</Section>
-
-									<Section title="Part II - Computation of Tax">
-										<div className="space-y-3">
-											{form.regularTaxRows.map((row, index) => (
-												<PaymentRow
-													key={index}
-													title={`${14 + index} - Regular Tax Row ${index + 1}`}
-												>
-													<div data-bir-1601-fq-fields-grid className="grid gap-3 sm:grid-cols-2">
-														<TextControl
-															id={`bir-1601-fq-regular-${index}-atc`}
-															label={`Regular Row ${index + 1} - ATC`}
-															value={row.atc}
-															onChange={value =>
-																setRegularRow(index, "atc", value.toUpperCase().slice(0, 8))
-															}
-														/>
-														<TextControl
-															id={`bir-1601-fq-regular-${index}-base`}
-															label={`Regular Row ${index + 1} - Tax Base`}
-															value={row.taxBase}
-															onChange={value =>
-																setRegularRow(index, "taxBase", normalizeAmount(value))
-															}
-															inputMode="decimal"
-														/>
-														<TextControl
-															id={`bir-1601-fq-regular-${index}-rate`}
-															label={`Regular Row ${index + 1} - Tax Rate`}
-															value={row.taxRate}
-															onChange={value =>
-																setRegularRow(index, "taxRate", normalizeAmount(value))
-															}
-															inputMode="decimal"
-														/>
-														<TextControl
-															id={`bir-1601-fq-regular-${index}-withheld`}
-															label={`Regular Row ${index + 1} - Tax Withheld`}
-															value={row.taxWithheld}
-															onChange={value =>
-																setRegularRow(index, "taxWithheld", normalizeAmount(value))
-															}
-															inputMode="decimal"
-														/>
-													</div>
-												</PaymentRow>
-											))}
-										</div>
-										<div data-bir-1601-fq-fields-grid className="grid gap-3 sm:grid-cols-2">
-											<TextControl
-												id="bir-1601-fq-regular-total"
-												label="Taxes Withheld at Regular Rates"
-												value={formatMoney(regularTaxes)}
-												readOnly
-											/>
-											<TextControl
-												id="bir-1601-fq-treaty-total"
-												label="Taxes Withheld at Tax Treaty Rates"
-												value={formatMoney(treatyTaxes)}
-												readOnly
-											/>
-											<TextControl
-												id="bir-1601-fq-total-taxes"
-												label="Total Taxes Withheld for the Quarter"
-												value={formatMoney(totalTaxes)}
-												readOnly
-											/>
-											<TextControl
-												id="bir-1601-fq-first-remittance"
-												label="First Month Remittance"
-												value={form.firstMonthRemittance}
-												onChange={value => setAmount("firstMonthRemittance", value)}
-												inputMode="decimal"
-											/>
-											<TextControl
-												id="bir-1601-fq-second-remittance"
-												label="Second Month Remittance"
-												value={form.secondMonthRemittance}
-												onChange={value => setAmount("secondMonthRemittance", value)}
-												inputMode="decimal"
-											/>
-											<TextControl
-												id="bir-1601-fq-previous-remittance"
-												label="Previously Filed Return Remittance"
-												value={form.previouslyFiledRemittance}
-												onChange={value => setAmount("previouslyFiledRemittance", value)}
-												inputMode="decimal"
-											/>
-											<TextControl
-												id="bir-1601-fq-total-remittances"
-												label="Total Remittances Made"
-												value={formatMoney(totalRemittances)}
-												readOnly
-											/>
-											<TextControl
-												id="bir-1601-fq-tax-due"
-												label="Tax Still Due / Over-remittance"
-												value={formatMoney(taxDue)}
-												readOnly
-											/>
-											<TextControl
-												id="bir-1601-fq-surcharge"
-												label="Surcharge"
-												value={form.surcharge}
-												onChange={value => setAmount("surcharge", value)}
-												inputMode="decimal"
-											/>
-											<TextControl
-												id="bir-1601-fq-interest"
-												label="Interest"
-												value={form.interest}
-												onChange={value => setAmount("interest", value)}
-												inputMode="decimal"
-											/>
-											<TextControl
-												id="bir-1601-fq-compromise"
-												label="Compromise"
-												value={form.compromise}
-												onChange={value => setAmount("compromise", value)}
-												inputMode="decimal"
-											/>
-											<TextControl
-												id="bir-1601-fq-total-penalties"
-												label="Total Penalties"
-												value={formatMoney(totalPenalties)}
-												readOnly
-											/>
-											<TextControl
-												id="bir-1601-fq-total-amount-due"
-												label="Total Amount Still Due / Over-remittance"
-												value={formatMoney(totalAmountDue)}
-												readOnly
-											/>
-										</div>
-									</Section>
-
-									<Section title="Signatory Information">
-										<div data-bir-1601-fq-fields-grid className="grid gap-3 sm:grid-cols-2">
-											<TextControl
-												id="bir-1601-fq-individual-name"
-												label="Individual Signatory Name"
-												value={form.individualSignatoryName}
-												onChange={value =>
-													setField("individualSignatoryName", value.toUpperCase().slice(0, 100))
-												}
-											/>
-											<TextControl
-												id="bir-1601-fq-individual-title"
-												label="Individual Title / Designation"
-												value={form.individualTitle}
-												onChange={value =>
-													setField("individualTitle", value.toUpperCase().slice(0, 60))
-												}
-											/>
-											<TextControl
-												id="bir-1601-fq-individual-tin"
-												label="Individual TIN"
-												value={form.individualTin}
-												onChange={value => setField("individualTin", digitsOnly(value, 14))}
-												inputMode="numeric"
-											/>
-											<TextControl
-												id="bir-1601-fq-non-individual-name"
-												label="Non-Individual Signatory Name"
-												value={form.nonIndividualSignatoryName}
-												onChange={value =>
-													setField("nonIndividualSignatoryName", value.toUpperCase().slice(0, 100))
-												}
-											/>
-											<TextControl
-												id="bir-1601-fq-non-individual-title"
-												label="Non-Individual Title / Designation"
-												value={form.nonIndividualTitle}
-												onChange={value =>
-													setField("nonIndividualTitle", value.toUpperCase().slice(0, 60))
-												}
-											/>
-											<TextControl
-												id="bir-1601-fq-non-individual-tin"
-												label="Non-Individual TIN"
-												value={form.nonIndividualTin}
-												onChange={value => setField("nonIndividualTin", digitsOnly(value, 14))}
-												inputMode="numeric"
-											/>
-											<TextControl
-												id="bir-1601-fq-accreditation"
-												label="Tax Agent Accreditation No. / Attorney's Roll No."
-												value={form.taxAgentAccreditationNo}
-												onChange={value =>
-													setField("taxAgentAccreditationNo", value.toUpperCase().slice(0, 50))
-												}
-											/>
-											<TextControl
-												id="bir-1601-fq-accreditation-issue"
-												label="Accreditation Date of Issue"
-												type="date"
-												value={form.accreditationDateOfIssue}
-												onChange={value => setField("accreditationDateOfIssue", value)}
-											/>
-											<TextControl
-												id="bir-1601-fq-accreditation-expiry"
-												label="Accreditation Date of Expiry"
-												type="date"
-												value={form.accreditationDateOfExpiry}
-												onChange={value => setField("accreditationDateOfExpiry", value)}
-											/>
-										</div>
-									</Section>
-
-									<Section title="Part III - Details of Payment">
-										<div className="space-y-3">
-											<PaymentRow title="33 - Cash / Bank Debit Memo">
-												<div data-bir-1601-fq-fields-grid className="grid gap-3 sm:grid-cols-2">
-													<TextControl
-														id="bir-1601-fq-cash-bank"
-														label="Cash / Bank Debit Memo - Drawee Bank / Agency"
-														value={form.cashBankAgency}
-														onChange={value =>
-															setField("cashBankAgency", value.toUpperCase().slice(0, 60))
-														}
-													/>
-													<TextControl
-														id="bir-1601-fq-cash-number"
-														label="Cash / Bank Debit Memo - Number"
-														value={form.cashNumber}
-														onChange={value =>
-															setField("cashNumber", value.toUpperCase().slice(0, 30))
-														}
-													/>
-													<TextControl
-														id="bir-1601-fq-cash-date"
-														label="Cash / Bank Debit Memo - Date"
-														type="date"
-														value={form.cashDate}
-														onChange={value => setField("cashDate", value)}
-													/>
-													<TextControl
-														id="bir-1601-fq-cash-amount"
-														label="Cash / Bank Debit Memo - Amount"
-														value={form.cashAmount}
-														onChange={value => setAmount("cashAmount", value)}
-														inputMode="decimal"
-													/>
-												</div>
-											</PaymentRow>
-											<PaymentRow title="34 - Check">
-												<div data-bir-1601-fq-fields-grid className="grid gap-3 sm:grid-cols-2">
-													<TextControl
-														id="bir-1601-fq-check-bank"
-														label="Check - Drawee Bank / Agency"
-														value={form.checkBankAgency}
-														onChange={value =>
-															setField("checkBankAgency", value.toUpperCase().slice(0, 60))
-														}
-													/>
-													<TextControl
-														id="bir-1601-fq-check-number"
-														label="Check - Number"
-														value={form.checkNumber}
-														onChange={value =>
-															setField("checkNumber", value.toUpperCase().slice(0, 30))
-														}
-													/>
-													<TextControl
-														id="bir-1601-fq-check-date"
-														label="Check - Date"
-														type="date"
-														value={form.checkDate}
-														onChange={value => setField("checkDate", value)}
-													/>
-													<TextControl
-														id="bir-1601-fq-check-amount"
-														label="Check - Amount"
-														value={form.checkAmount}
-														onChange={value => setAmount("checkAmount", value)}
-														inputMode="decimal"
-													/>
-												</div>
-											</PaymentRow>
-											<PaymentRow title="35 - Tax Debit Memo">
-												<div data-bir-1601-fq-fields-grid className="grid gap-3 sm:grid-cols-2">
-													<TextControl
-														id="bir-1601-fq-tdm-bank"
-														label="Tax Debit Memo - Drawee Bank / Agency"
-														value={form.taxDebitMemoBankAgency}
-														onChange={value =>
-															setField("taxDebitMemoBankAgency", value.toUpperCase().slice(0, 60))
-														}
-													/>
-													<TextControl
-														id="bir-1601-fq-tdm-number"
-														label="Tax Debit Memo - Number"
-														value={form.taxDebitMemoNumber}
-														onChange={value =>
-															setField("taxDebitMemoNumber", value.toUpperCase().slice(0, 30))
-														}
-													/>
-													<TextControl
-														id="bir-1601-fq-tdm-date"
-														label="Tax Debit Memo - Date"
-														type="date"
-														value={form.taxDebitMemoDate}
-														onChange={value => setField("taxDebitMemoDate", value)}
-													/>
-													<TextControl
-														id="bir-1601-fq-tdm-amount"
-														label="Tax Debit Memo - Amount"
-														value={form.taxDebitMemoAmount}
-														onChange={value => setAmount("taxDebitMemoAmount", value)}
-														inputMode="decimal"
-													/>
-												</div>
-											</PaymentRow>
-											<PaymentRow title="36 - Others">
-												<div data-bir-1601-fq-fields-grid className="grid gap-3 sm:grid-cols-2">
-													<TextControl
-														id="bir-1601-fq-others-particulars"
-														label="Others - Particulars"
-														value={form.othersParticulars}
-														onChange={value =>
-															setField("othersParticulars", value.toUpperCase().slice(0, 60))
-														}
-													/>
-													<TextControl
-														id="bir-1601-fq-others-bank"
-														label="Others - Drawee Bank / Agency"
-														value={form.othersBankAgency}
-														onChange={value =>
-															setField("othersBankAgency", value.toUpperCase().slice(0, 60))
-														}
-													/>
-													<TextControl
-														id="bir-1601-fq-others-number"
-														label="Others - Number"
-														value={form.othersNumber}
-														onChange={value =>
-															setField("othersNumber", value.toUpperCase().slice(0, 30))
-														}
-													/>
-													<TextControl
-														id="bir-1601-fq-others-date"
-														label="Others - Date"
-														type="date"
-														value={form.othersDate}
-														onChange={value => setField("othersDate", value)}
-													/>
-													<TextControl
-														id="bir-1601-fq-others-amount"
-														label="Others - Amount"
-														value={form.othersAmount}
-														onChange={value => setAmount("othersAmount", value)}
-														inputMode="decimal"
-													/>
-												</div>
-											</PaymentRow>
-											<div className="space-y-1.5">
-												<Label htmlFor="bir-1601-fq-machine-validation">
-													Machine Validation / Revenue Official Receipt Details
-												</Label>
-												<Textarea
-													id="bir-1601-fq-machine-validation"
-													value={form.machineValidationDetails}
-													onChange={event =>
-														setField("machineValidationDetails", event.target.value.slice(0, 500))
-													}
-													maxLength={500}
-													rows={4}
-												/>
-											</div>
-										</div>
-									</Section>
-
-									<Section title="Part IV - Schedule 1">
-										<div className="space-y-3">
-											{form.treatyScheduleRows.map((row, index) => (
-												<PaymentRow key={index} title={`Schedule Row ${index + 1}`}>
-													<div data-bir-1601-fq-fields-grid className="grid gap-3 sm:grid-cols-2">
-														<TextControl
-															id={`bir-1601-fq-schedule-${index}-treaty`}
-															label={`Schedule Row ${index + 1} - Treaty Code / Country`}
-															value={row.treatyCodeCountry}
-															onChange={value =>
-																setTreatyRow(
-																	index,
-																	"treatyCodeCountry",
-																	value.toUpperCase().slice(0, 60)
-																)
-															}
-														/>
-														<TextControl
-															id={`bir-1601-fq-schedule-${index}-atc`}
-															label={`Schedule Row ${index + 1} - ATC`}
-															value={row.atc}
-															onChange={value =>
-																setTreatyRow(index, "atc", value.toUpperCase().slice(0, 8))
-															}
-														/>
-														<TextControl
-															id={`bir-1601-fq-schedule-${index}-nature`}
-															label={`Schedule Row ${index + 1} - Nature of Income Payment`}
-															value={row.natureOfIncome}
-															onChange={value =>
-																setTreatyRow(
-																	index,
-																	"natureOfIncome",
-																	value.toUpperCase().slice(0, 100)
-																)
-															}
-														/>
-														<TextControl
-															id={`bir-1601-fq-schedule-${index}-income`}
-															label={`Schedule Row ${index + 1} - Amount of Income Payment`}
-															value={row.incomePayment}
-															onChange={value =>
-																setTreatyRow(index, "incomePayment", normalizeAmount(value))
-															}
-															inputMode="decimal"
-														/>
-														<TextControl
-															id={`bir-1601-fq-schedule-${index}-rate`}
-															label={`Schedule Row ${index + 1} - Tax Rate`}
-															value={row.taxRate}
-															onChange={value =>
-																setTreatyRow(index, "taxRate", normalizeAmount(value))
-															}
-															inputMode="decimal"
-														/>
-														<TextControl
-															id={`bir-1601-fq-schedule-${index}-withheld`}
-															label={`Schedule Row ${index + 1} - Amount of Tax Withheld`}
-															value={formatMoney(calculateTreatyRowTax(row))}
-															readOnly
-														/>
-													</div>
-												</PaymentRow>
-											))}
+									<BirValidationSummary data={form} errors={errors} />
+									{readOnly ? (
+										<p role="status" className="text-muted-foreground text-sm">
+											This saved return is read-only.
+										</p>
+									) : null}
+									<fieldset disabled={readOnly || isSaving} className="min-w-0 space-y-6">
+										<Section title="Return Details">
 											<div data-bir-1601-fq-fields-grid className="grid gap-3 sm:grid-cols-2">
 												<TextControl
-													id="bir-1601-fq-schedule-total"
-													label="Total Tax Treaty Withholding"
+													id="bir-1601-fq-year"
+													label="For the Year"
+													value={form.year}
+													onChange={value => setField("year", digitsOnly(value, 4))}
+													inputMode="numeric"
+													maxLength={4}
+													error={errors.year}
+												/>
+												<TextControl
+													id="bir-1601-fq-sheets"
+													label="No. of Sheet/s Attached"
+													value={form.sheetsAttached}
+													onChange={value => setField("sheetsAttached", digitsOnly(value, 3))}
+													inputMode="numeric"
+													maxLength={3}
+												/>
+												<ChoiceGroup legend="Quarter">
+													{(["1", "2", "3", "4"] as const).map(quarter => (
+														<Choice
+															key={quarter}
+															id={`bir-1601-fq-quarter-${quarter}`}
+															label={`${quarter}${quarter === "1" ? "st" : quarter === "2" ? "nd" : quarter === "3" ? "rd" : "th"} Quarter`}
+															checked={form.quarter === quarter}
+															onChange={checked => {
+																if (checked) setField("quarter", quarter)
+															}}
+														/>
+													))}
+												</ChoiceGroup>
+												<ChoiceGroup legend="Amended Return?">
+													<Choice
+														id="bir-1601-fq-amended-yes"
+														label="Amended Return - Yes"
+														checked={form.amendedReturn === "yes"}
+														onChange={checked => {
+															if (checked) setField("amendedReturn", "yes")
+														}}
+													/>
+													<Choice
+														id="bir-1601-fq-amended-no"
+														label="Amended Return - No"
+														checked={form.amendedReturn === "no"}
+														onChange={checked => {
+															if (checked) setField("amendedReturn", "no")
+														}}
+													/>
+												</ChoiceGroup>
+												<ChoiceGroup legend="Any Taxes Withheld?">
+													<Choice
+														id="bir-1601-fq-withheld-yes"
+														label="Any Taxes Withheld - Yes"
+														checked={form.taxesWithheld === "yes"}
+														onChange={checked => {
+															if (checked) setField("taxesWithheld", "yes")
+														}}
+													/>
+													<Choice
+														id="bir-1601-fq-withheld-no"
+														label="Any Taxes Withheld - No"
+														checked={form.taxesWithheld === "no"}
+														onChange={checked => {
+															if (checked) setField("taxesWithheld", "no")
+														}}
+													/>
+												</ChoiceGroup>
+											</div>
+										</Section>
+
+										<Section title="Part I - Background Information">
+											<div data-bir-1601-fq-fields-grid className="grid gap-3 sm:grid-cols-2">
+												<TextControl
+													id="bir-1601-fq-tin"
+													label="Taxpayer Identification Number"
+													value={form.tin}
+													onChange={value => setField("tin", digitsOnly(value, 14))}
+													inputMode="numeric"
+													error={errors.tin}
+												/>
+												<TextControl
+													id="bir-1601-fq-rdo"
+													label="RDO Code"
+													value={form.rdoCode}
+													onChange={value => setField("rdoCode", digitsOnly(value, 3))}
+													inputMode="numeric"
+													error={errors.rdoCode}
+												/>
+												<div className="sm:col-span-2">
+													<TextControl
+														id="bir-1601-fq-agent-name"
+														label="Withholding Agent's Name"
+														value={form.withholdingAgentName}
+														onChange={value =>
+															setField("withholdingAgentName", value.toUpperCase().slice(0, 40))
+														}
+														maxLength={40}
+														error={errors.withholdingAgentName}
+													/>
+												</div>
+												<div className="sm:col-span-2">
+													<TextControl
+														id="bir-1601-fq-address"
+														label="Registered Address"
+														value={form.registeredAddress}
+														onChange={value =>
+															setField("registeredAddress", value.toUpperCase().slice(0, 71))
+														}
+														maxLength={71}
+														error={errors.registeredAddress}
+													/>
+												</div>
+												<TextControl
+													id="bir-1601-fq-zip"
+													label="ZIP Code"
+													value={form.zipCode}
+													onChange={value => setField("zipCode", digitsOnly(value, 4))}
+													inputMode="numeric"
+													error={errors.zipCode}
+												/>
+												<TextControl
+													id="bir-1601-fq-contact"
+													label="Contact Number"
+													value={form.contactNumber}
+													onChange={value => setField("contactNumber", value.slice(0, 24))}
+													inputMode="tel"
+													maxLength={24}
+												/>
+												<ChoiceGroup legend="Category of Withholding Agent">
+													<Choice
+														id="bir-1601-fq-private"
+														label="Private"
+														checked={form.category === "private"}
+														onChange={checked => {
+															if (checked) setField("category", "private")
+														}}
+													/>
+													<Choice
+														id="bir-1601-fq-government"
+														label="Government"
+														checked={form.category === "government"}
+														onChange={checked => {
+															if (checked) setField("category", "government")
+														}}
+													/>
+												</ChoiceGroup>
+												<div className="sm:col-span-2">
+													<TextControl
+														id="bir-1601-fq-email"
+														label="Email Address"
+														type="email"
+														value={form.emailAddress}
+														onChange={value =>
+															setField("emailAddress", value.toUpperCase().slice(0, 34))
+														}
+														inputMode="email"
+														maxLength={34}
+														error={errors.emailAddress}
+													/>
+												</div>
+												<ChoiceGroup legend="Payees Availing of Tax Relief">
+													<Choice
+														id="bir-1601-fq-treaty-yes"
+														label="Tax Treaty Payees - Yes"
+														checked={form.taxTreatyPayees === "yes"}
+														onChange={checked => {
+															if (checked) setField("taxTreatyPayees", "yes")
+														}}
+													/>
+													<Choice
+														id="bir-1601-fq-treaty-no"
+														label="Tax Treaty Payees - No"
+														checked={form.taxTreatyPayees === "no"}
+														onChange={checked => {
+															if (checked) setField("taxTreatyPayees", "no")
+														}}
+													/>
+												</ChoiceGroup>
+												<TextControl
+													id="bir-1601-fq-tax-relief"
+													label="Tax Relief Specification"
+													value={form.taxReliefSpecification}
+													onChange={value =>
+														setField("taxReliefSpecification", value.toUpperCase().slice(0, 80))
+													}
+												/>
+											</div>
+										</Section>
+
+										<Section title="Part II - Computation of Tax">
+											<div className="space-y-3">
+												{form.regularTaxRows.map((row, index) => (
+													<PaymentRow
+														key={index}
+														title={`${14 + index} - Regular Tax Row ${index + 1}`}
+													>
+														<div data-bir-1601-fq-fields-grid className="grid gap-3 sm:grid-cols-2">
+															<TextControl
+																id={`bir-1601-fq-regular-${index}-atc`}
+																label={`Regular Row ${index + 1} - ATC`}
+																value={row.atc}
+																onChange={value =>
+																	setRegularRow(index, "atc", value.toUpperCase().slice(0, 8))
+																}
+															/>
+															<TextControl
+																id={`bir-1601-fq-regular-${index}-base`}
+																label={`Regular Row ${index + 1} - Tax Base`}
+																value={row.taxBase}
+																onChange={value =>
+																	setRegularRow(index, "taxBase", normalizeAmount(value))
+																}
+																inputMode="decimal"
+															/>
+															<TextControl
+																id={`bir-1601-fq-regular-${index}-rate`}
+																label={`Regular Row ${index + 1} - Tax Rate`}
+																value={row.taxRate}
+																onChange={value =>
+																	setRegularRow(index, "taxRate", normalizeBirRate(value))
+																}
+																inputMode="decimal"
+															/>
+															<TextControl
+																id={`bir-1601-fq-regular-${index}-withheld`}
+																label={`Regular Row ${index + 1} - Tax Withheld`}
+																value={row.taxWithheld}
+																onChange={value =>
+																	setRegularRow(index, "taxWithheld", normalizeAmount(value))
+																}
+																inputMode="decimal"
+															/>
+														</div>
+													</PaymentRow>
+												))}
+											</div>
+											<div data-bir-1601-fq-fields-grid className="grid gap-3 sm:grid-cols-2">
+												<TextControl
+													id="bir-1601-fq-regular-total"
+													label="Taxes Withheld at Regular Rates"
+													value={formatMoney(regularTaxes)}
+													readOnly
+												/>
+												<TextControl
+													id="bir-1601-fq-treaty-total"
+													label="Taxes Withheld at Tax Treaty Rates"
 													value={formatMoney(treatyTaxes)}
 													readOnly
 												/>
+												<TextControl
+													id="bir-1601-fq-total-taxes"
+													label="Total Taxes Withheld for the Quarter"
+													value={formatMoney(totalTaxes)}
+													readOnly
+												/>
+												<TextControl
+													id="bir-1601-fq-first-remittance"
+													label="First Month Remittance"
+													value={form.firstMonthRemittance}
+													onChange={value => setAmount("firstMonthRemittance", value)}
+													inputMode="decimal"
+												/>
+												<TextControl
+													id="bir-1601-fq-second-remittance"
+													label="Second Month Remittance"
+													value={form.secondMonthRemittance}
+													onChange={value => setAmount("secondMonthRemittance", value)}
+													inputMode="decimal"
+												/>
+												<TextControl
+													id="bir-1601-fq-previous-remittance"
+													label="Previously Filed Return Remittance"
+													value={form.previouslyFiledRemittance}
+													onChange={value => setAmount("previouslyFiledRemittance", value)}
+													inputMode="decimal"
+												/>
+												<TextControl
+													id="bir-1601-fq-total-remittances"
+													label="Total Remittances Made"
+													value={formatMoney(totalRemittances)}
+													readOnly
+												/>
+												<TextControl
+													id="bir-1601-fq-tax-due"
+													label="Tax Still Due / Over-remittance"
+													value={formatMoney(taxDue)}
+													readOnly
+												/>
+												<TextControl
+													id="bir-1601-fq-surcharge"
+													label="Surcharge"
+													value={form.surcharge}
+													onChange={value => setAmount("surcharge", value)}
+													inputMode="decimal"
+												/>
+												<TextControl
+													id="bir-1601-fq-interest"
+													label="Interest"
+													value={form.interest}
+													onChange={value => setAmount("interest", value)}
+													inputMode="decimal"
+												/>
+												<TextControl
+													id="bir-1601-fq-compromise"
+													label="Compromise"
+													value={form.compromise}
+													onChange={value => setAmount("compromise", value)}
+													inputMode="decimal"
+												/>
+												<TextControl
+													id="bir-1601-fq-total-penalties"
+													label="Total Penalties"
+													value={formatMoney(totalPenalties)}
+													readOnly
+												/>
+												<TextControl
+													id="bir-1601-fq-total-amount-due"
+													label="Total Amount Still Due / Over-remittance"
+													value={formatMoney(totalAmountDue)}
+													readOnly
+												/>
 											</div>
-										</div>
-									</Section>
+										</Section>
+
+										<Section title="Signatory Information">
+											<div data-bir-1601-fq-fields-grid className="grid gap-3 sm:grid-cols-2">
+												<TextControl
+													id="bir-1601-fq-individual-name"
+													label="Individual Signatory Name"
+													value={form.individualSignatoryName}
+													onChange={value =>
+														setField("individualSignatoryName", value.toUpperCase().slice(0, 100))
+													}
+												/>
+												<TextControl
+													id="bir-1601-fq-individual-title"
+													label="Individual Title / Designation"
+													value={form.individualTitle}
+													onChange={value =>
+														setField("individualTitle", value.toUpperCase().slice(0, 60))
+													}
+												/>
+												<TextControl
+													id="bir-1601-fq-individual-tin"
+													label="Individual TIN"
+													value={form.individualTin}
+													onChange={value => setField("individualTin", digitsOnly(value, 14))}
+													inputMode="numeric"
+												/>
+												<TextControl
+													id="bir-1601-fq-non-individual-name"
+													label="Non-Individual Signatory Name"
+													value={form.nonIndividualSignatoryName}
+													onChange={value =>
+														setField(
+															"nonIndividualSignatoryName",
+															value.toUpperCase().slice(0, 100)
+														)
+													}
+												/>
+												<TextControl
+													id="bir-1601-fq-non-individual-title"
+													label="Non-Individual Title / Designation"
+													value={form.nonIndividualTitle}
+													onChange={value =>
+														setField("nonIndividualTitle", value.toUpperCase().slice(0, 60))
+													}
+												/>
+												<TextControl
+													id="bir-1601-fq-non-individual-tin"
+													label="Non-Individual TIN"
+													value={form.nonIndividualTin}
+													onChange={value => setField("nonIndividualTin", digitsOnly(value, 14))}
+													inputMode="numeric"
+												/>
+												<TextControl
+													id="bir-1601-fq-accreditation"
+													label="Tax Agent Accreditation No. / Attorney's Roll No."
+													value={form.taxAgentAccreditationNo}
+													onChange={value =>
+														setField("taxAgentAccreditationNo", value.toUpperCase().slice(0, 50))
+													}
+												/>
+												<TextControl
+													id="bir-1601-fq-accreditation-issue"
+													label="Accreditation Date of Issue"
+													type="date"
+													value={form.accreditationDateOfIssue}
+													onChange={value => setField("accreditationDateOfIssue", value)}
+												/>
+												<TextControl
+													id="bir-1601-fq-accreditation-expiry"
+													label="Accreditation Date of Expiry"
+													type="date"
+													value={form.accreditationDateOfExpiry}
+													onChange={value => setField("accreditationDateOfExpiry", value)}
+												/>
+											</div>
+										</Section>
+
+										<Section title="Part III - Details of Payment">
+											<div className="space-y-3">
+												<PaymentRow title="33 - Cash / Bank Debit Memo">
+													<div data-bir-1601-fq-fields-grid className="grid gap-3 sm:grid-cols-2">
+														<TextControl
+															id="bir-1601-fq-cash-bank"
+															label="Cash / Bank Debit Memo - Drawee Bank / Agency"
+															value={form.cashBankAgency}
+															onChange={value =>
+																setField("cashBankAgency", value.toUpperCase().slice(0, 60))
+															}
+														/>
+														<TextControl
+															id="bir-1601-fq-cash-number"
+															label="Cash / Bank Debit Memo - Number"
+															value={form.cashNumber}
+															onChange={value =>
+																setField("cashNumber", value.toUpperCase().slice(0, 30))
+															}
+														/>
+														<TextControl
+															id="bir-1601-fq-cash-date"
+															label="Cash / Bank Debit Memo - Date"
+															type="date"
+															value={form.cashDate}
+															onChange={value => setField("cashDate", value)}
+														/>
+														<TextControl
+															id="bir-1601-fq-cash-amount"
+															label="Cash / Bank Debit Memo - Amount"
+															value={form.cashAmount}
+															onChange={value => setAmount("cashAmount", value)}
+															inputMode="decimal"
+														/>
+													</div>
+												</PaymentRow>
+												<PaymentRow title="34 - Check">
+													<div data-bir-1601-fq-fields-grid className="grid gap-3 sm:grid-cols-2">
+														<TextControl
+															id="bir-1601-fq-check-bank"
+															label="Check - Drawee Bank / Agency"
+															value={form.checkBankAgency}
+															onChange={value =>
+																setField("checkBankAgency", value.toUpperCase().slice(0, 60))
+															}
+														/>
+														<TextControl
+															id="bir-1601-fq-check-number"
+															label="Check - Number"
+															value={form.checkNumber}
+															onChange={value =>
+																setField("checkNumber", value.toUpperCase().slice(0, 30))
+															}
+														/>
+														<TextControl
+															id="bir-1601-fq-check-date"
+															label="Check - Date"
+															type="date"
+															value={form.checkDate}
+															onChange={value => setField("checkDate", value)}
+														/>
+														<TextControl
+															id="bir-1601-fq-check-amount"
+															label="Check - Amount"
+															value={form.checkAmount}
+															onChange={value => setAmount("checkAmount", value)}
+															inputMode="decimal"
+														/>
+													</div>
+												</PaymentRow>
+												<PaymentRow title="35 - Tax Debit Memo">
+													<div data-bir-1601-fq-fields-grid className="grid gap-3 sm:grid-cols-2">
+														<TextControl
+															id="bir-1601-fq-tdm-bank"
+															label="Tax Debit Memo - Drawee Bank / Agency"
+															value={form.taxDebitMemoBankAgency}
+															onChange={value =>
+																setField("taxDebitMemoBankAgency", value.toUpperCase().slice(0, 60))
+															}
+														/>
+														<TextControl
+															id="bir-1601-fq-tdm-number"
+															label="Tax Debit Memo - Number"
+															value={form.taxDebitMemoNumber}
+															onChange={value =>
+																setField("taxDebitMemoNumber", value.toUpperCase().slice(0, 30))
+															}
+														/>
+														<TextControl
+															id="bir-1601-fq-tdm-date"
+															label="Tax Debit Memo - Date"
+															type="date"
+															value={form.taxDebitMemoDate}
+															onChange={value => setField("taxDebitMemoDate", value)}
+														/>
+														<TextControl
+															id="bir-1601-fq-tdm-amount"
+															label="Tax Debit Memo - Amount"
+															value={form.taxDebitMemoAmount}
+															onChange={value => setAmount("taxDebitMemoAmount", value)}
+															inputMode="decimal"
+														/>
+													</div>
+												</PaymentRow>
+												<PaymentRow title="36 - Others">
+													<div data-bir-1601-fq-fields-grid className="grid gap-3 sm:grid-cols-2">
+														<TextControl
+															id="bir-1601-fq-others-particulars"
+															label="Others - Particulars"
+															value={form.othersParticulars}
+															onChange={value =>
+																setField("othersParticulars", value.toUpperCase().slice(0, 60))
+															}
+														/>
+														<TextControl
+															id="bir-1601-fq-others-bank"
+															label="Others - Drawee Bank / Agency"
+															value={form.othersBankAgency}
+															onChange={value =>
+																setField("othersBankAgency", value.toUpperCase().slice(0, 60))
+															}
+														/>
+														<TextControl
+															id="bir-1601-fq-others-number"
+															label="Others - Number"
+															value={form.othersNumber}
+															onChange={value =>
+																setField("othersNumber", value.toUpperCase().slice(0, 30))
+															}
+														/>
+														<TextControl
+															id="bir-1601-fq-others-date"
+															label="Others - Date"
+															type="date"
+															value={form.othersDate}
+															onChange={value => setField("othersDate", value)}
+														/>
+														<TextControl
+															id="bir-1601-fq-others-amount"
+															label="Others - Amount"
+															value={form.othersAmount}
+															onChange={value => setAmount("othersAmount", value)}
+															inputMode="decimal"
+														/>
+													</div>
+												</PaymentRow>
+												<div className="space-y-1.5">
+													<Label htmlFor="bir-1601-fq-machine-validation">
+														Machine Validation / Revenue Official Receipt Details
+													</Label>
+													<Textarea
+														id="bir-1601-fq-machine-validation"
+														value={form.machineValidationDetails}
+														onChange={event =>
+															setField("machineValidationDetails", event.target.value.slice(0, 500))
+														}
+														maxLength={500}
+														rows={4}
+													/>
+												</div>
+											</div>
+										</Section>
+
+										<Section title="Part IV - Schedule 1">
+											<div className="space-y-3">
+												{form.treatyScheduleRows.map((row, index) => (
+													<PaymentRow key={index} title={`Schedule Row ${index + 1}`}>
+														<div data-bir-1601-fq-fields-grid className="grid gap-3 sm:grid-cols-2">
+															<TextControl
+																id={`bir-1601-fq-schedule-${index}-treaty`}
+																label={`Schedule Row ${index + 1} - Treaty Code / Country`}
+																value={row.treatyCodeCountry}
+																onChange={value =>
+																	setTreatyRow(
+																		index,
+																		"treatyCodeCountry",
+																		value.toUpperCase().slice(0, 60)
+																	)
+																}
+															/>
+															<TextControl
+																id={`bir-1601-fq-schedule-${index}-atc`}
+																label={`Schedule Row ${index + 1} - ATC`}
+																value={row.atc}
+																onChange={value =>
+																	setTreatyRow(index, "atc", value.toUpperCase().slice(0, 8))
+																}
+															/>
+															<TextControl
+																id={`bir-1601-fq-schedule-${index}-nature`}
+																label={`Schedule Row ${index + 1} - Nature of Income Payment`}
+																value={row.natureOfIncome}
+																onChange={value =>
+																	setTreatyRow(
+																		index,
+																		"natureOfIncome",
+																		value.toUpperCase().slice(0, 100)
+																	)
+																}
+															/>
+															<TextControl
+																id={`bir-1601-fq-schedule-${index}-income`}
+																label={`Schedule Row ${index + 1} - Amount of Income Payment`}
+																value={row.incomePayment}
+																onChange={value =>
+																	setTreatyRow(index, "incomePayment", normalizeAmount(value))
+																}
+																inputMode="decimal"
+															/>
+															<TextControl
+																id={`bir-1601-fq-schedule-${index}-rate`}
+																label={`Schedule Row ${index + 1} - Tax Rate`}
+																value={row.taxRate}
+																onChange={value =>
+																	setTreatyRow(index, "taxRate", normalizeBirRate(value))
+																}
+																inputMode="decimal"
+															/>
+															<TextControl
+																id={`bir-1601-fq-schedule-${index}-withheld`}
+																label={`Schedule Row ${index + 1} - Amount of Tax Withheld`}
+																value={formatMoney(calculateTreatyRowTax(row))}
+																readOnly
+															/>
+														</div>
+													</PaymentRow>
+												))}
+												<div data-bir-1601-fq-fields-grid className="grid gap-3 sm:grid-cols-2">
+													<TextControl
+														id="bir-1601-fq-schedule-total"
+														label="Total Tax Treaty Withholding"
+														value={formatMoney(treatyTaxes)}
+														readOnly
+													/>
+												</div>
+											</div>
+										</Section>
+									</fieldset>
 								</CardContent>
 							</Card>
 
@@ -959,13 +980,23 @@ export function Bir1601FQFormModal({
 						>
 							Download Blank PDF
 						</a>
-						<Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => onOpenChange(false)}
+							disabled={isSaving}
+						>
 							Cancel
 						</Button>
-						<Button type="button" variant="secondary" onClick={onSave}>
-							Save Draft
+						<Button
+							type="button"
+							variant="secondary"
+							onClick={onSave}
+							disabled={isSaving || readOnly}
+						>
+							{isSaving ? "Saving…" : "Save Draft"}
 						</Button>
-						<Button type="button" onClick={onDownload} disabled={isGenerating}>
+						<Button type="button" onClick={onDownload} disabled={isGenerating || isSaving}>
 							{isGenerating ? "Filling PDF..." : "Fill & Download PDF"}
 						</Button>
 					</DialogFooter>

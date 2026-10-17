@@ -117,6 +117,16 @@ function buildSidebarSearchItems(primaryInvoiceTitle: string): SidebarSearchItem
 			searchText: "dashboard workspace home overview",
 			capabilities: ["workspace.dashboard"],
 		},
+		{
+			id: "sidebar-page-inventory-listing",
+			type: "page",
+			title: "Inventory Listing",
+			subtitle: "Reports",
+			description: "Stock counts, valuation, and accounting reconciliation.",
+			href: "/accounting/inventory-listing",
+			searchText: "inventory listing stock counts valuation reconciliation downloads",
+			capabilities: ["setup.products_services"],
+		},
 	]
 
 	for (const [category, modules] of getAccountingModulesByCategory()) {
@@ -285,7 +295,7 @@ export function HeaderSearchCompactTrigger() {
 					<button
 						type="button"
 						onClick={() => window.dispatchEvent(new Event(OPEN_EVENT))}
-						className="border-border/70 bg-card text-muted-foreground inline-flex h-8 w-8 items-center justify-center rounded-full border transition-colors hover:border-[#d72f35]/50 hover:text-[#d72f35]"
+						className="border-border/70 bg-card text-muted-foreground inline-flex h-8 w-8 items-center justify-center rounded-full border transition-colors hover:border-[#d72f35]/50 hover:text-[#d72f35] dark:hover:text-rose-400"
 						aria-label="Open sidebar search"
 					/>
 				}
@@ -415,13 +425,13 @@ export function HeaderSearch() {
 
 	return (
 		<>
-			<div className="hidden md:flex md:flex-1 md:justify-center">
+			<div className="hidden min-w-0 md:flex md:flex-1 md:justify-center">
 				<button
 					type="button"
 					onClick={() => setOpen(true)}
-					className="group border-border/70 bg-card/90 text-muted-foreground hover:bg-card hover:text-foreground flex h-10 w-full max-w-xl items-center gap-3 rounded-full border px-3.5 text-sm shadow-sm transition-all duration-200 hover:border-[#d72f35]/40 hover:shadow-md"
+					className="border-input bg-card text-muted-foreground hover:text-foreground focus-visible:ring-ring flex h-9 w-full max-w-md items-center gap-2 rounded-md border px-3 text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
 				>
-					<span className="inline-flex size-7 items-center justify-center rounded-full bg-[#ff4040]/10 text-[#d72f35] transition-colors group-hover:bg-[#d72f35] group-hover:text-white">
+					<span className="inline-flex items-center justify-center">
 						<HugeiconsIcon icon={SearchIcon} strokeWidth={2} className="size-4 shrink-0" />
 					</span>
 					<span className="truncate">Search pages and data...</span>
@@ -434,7 +444,7 @@ export function HeaderSearch() {
 			<button
 				type="button"
 				onClick={() => setOpen(true)}
-				className="border-border/70 bg-card/85 text-muted-foreground inline-flex h-9 w-9 items-center justify-center rounded-full border hover:border-[#d72f35]/50 hover:text-[#d72f35] md:hidden"
+				className="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex size-9 shrink-0 items-center justify-center rounded-md md:hidden"
 				aria-label="Open sidebar search"
 			>
 				<HugeiconsIcon icon={SearchIcon} strokeWidth={2} className="size-4" />
@@ -477,7 +487,7 @@ export function HeaderSearch() {
 											setOpen(false)
 										}}
 									>
-										<span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#204888]/10 text-[11px] font-bold text-[#204888]">
+										<span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#204888]/10 text-[11px] font-bold text-[#204888] dark:text-blue-300">
 											{item.badge}
 										</span>
 										<div className="flex min-w-0 flex-1 flex-col">
@@ -513,7 +523,7 @@ export function HeaderSearch() {
 											setOpen(false)
 										}}
 									>
-										<span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#ff4040]/10 text-[11px] font-bold text-[#d72f35]">
+										<span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#ff4040]/10 text-[11px] font-bold text-[#d72f35] dark:text-rose-400">
 											{item.badge}
 										</span>
 										<div className="flex min-w-0 flex-1 flex-col">

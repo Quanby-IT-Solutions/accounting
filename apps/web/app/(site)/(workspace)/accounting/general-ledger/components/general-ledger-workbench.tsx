@@ -20,6 +20,7 @@ import { Button } from "@/core/components/ui/button"
 import { Calendar } from "@/core/components/ui/calendar"
 import { Input } from "@/core/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/core/components/ui/popover"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
@@ -236,16 +237,16 @@ function getStatusChipClass(status: string) {
 		return "bg-primary/10 text-primary"
 	}
 	if (["completed", "closed"].includes(normalized)) {
-		return "bg-slate-100 text-slate-700"
+		return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
 	}
 	if (["pending review", "for approval"].includes(normalized)) {
-		return "bg-amber-100 text-amber-700"
+		return "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
 	}
 	if (["in progress", "open"].includes(normalized)) {
-		return "bg-sky-100 text-sky-700"
+		return "bg-sky-100 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300"
 	}
 
-	return "bg-slate-100 text-slate-700"
+	return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
 }
 
 function matchesStatusFilter(status: string, filter: GLStatusFilter): boolean {
@@ -368,9 +369,11 @@ function GLEntryForm({
 	return (
 		<div className="space-y-4">
 			<div className="grid grid-cols-2 gap-4">
-				<div className="rounded-md border border-indigo-200 bg-indigo-50 p-4">
+				<div className="rounded-md border border-indigo-200 bg-indigo-50 p-4 dark:border-indigo-800 dark:bg-indigo-950/40">
 					<p className="text-muted-foreground text-xs font-medium">Reference Number</p>
-					<p className="text-sm text-slate-600 italic">Auto-generated on save</p>
+					<p className="text-sm text-slate-600 italic dark:text-slate-300">
+						Auto-generated on save
+					</p>
 				</div>
 				<div className="space-y-2">
 					<label className="text-sm font-medium">Business / Client</label>
@@ -555,13 +558,17 @@ function GLEntryPreview({
 					</thead>
 					<tbody>
 						<tr className="bg-background border-t">
-							<td className="px-2 py-1.5 text-slate-500">
+							<td className="px-2 py-1.5 text-slate-500 dark:text-slate-400">
 								{record.referenceNo ?? <span className="text-slate-400 italic">Auto</span>}
 							</td>
 							<td className="px-2 py-1.5">{record.date || "___"}</td>
 							<td className="px-2 py-1.5">{record.description || "___"}</td>
-							<td className="px-2 py-1.5 text-right text-emerald-700">{preview.debit}</td>
-							<td className="px-2 py-1.5 text-right text-rose-700">{preview.credit}</td>
+							<td className="px-2 py-1.5 text-right text-emerald-700 dark:text-emerald-300">
+								{preview.debit}
+							</td>
+							<td className="px-2 py-1.5 text-right text-rose-700 dark:text-rose-300">
+								{preview.credit}
+							</td>
 							<td className="px-2 py-1.5 text-right font-semibold">{preview.balance}</td>
 							<td className="px-2 py-1.5 text-center">{record.journalReference || "—"}</td>
 							<td className="px-2 py-1.5">{record.accountCode || "—"}</td>
@@ -572,7 +579,7 @@ function GLEntryPreview({
 
 			<div className="bg-muted mb-3 rounded-md border p-3">
 				<p className="mb-1 font-semibold">Reference</p>
-				<p className="text-slate-700">
+				<p className="text-slate-700 dark:text-slate-300">
 					{record.referenceNo ?? (
 						<span className="text-slate-400 italic">Auto-generated on save</span>
 					)}
@@ -581,7 +588,9 @@ function GLEntryPreview({
 
 			<div className="bg-muted rounded-md border p-3">
 				<p className="mb-1 font-semibold">Notes</p>
-				<p className="leading-5 text-slate-700">{record.notes || "No notes provided."}</p>
+				<p className="leading-5 text-slate-700 dark:text-slate-300">
+					{record.notes || "No notes provided."}
+				</p>
 			</div>
 		</div>
 	)
@@ -971,7 +980,7 @@ export function GeneralLedgerWorkbench() {
 								]}
 							/>
 							<div className="flex items-center gap-2">
-								<span className="text-xs font-semibold text-slate-500 uppercase">
+								<span className="text-xs font-semibold text-slate-500 uppercase dark:text-slate-400">
 									Client Filter:
 								</span>
 								<select
@@ -980,7 +989,7 @@ export function GeneralLedgerWorkbench() {
 										setClientFilter(e.target.value)
 										setPage(1)
 									}}
-									className="bg-muted h-8 rounded-md border border-slate-200 px-2 text-xs font-medium focus:ring-2 focus:ring-green-500 focus:outline-none"
+									className="bg-muted dark:border-border h-8 rounded-md border border-slate-200 px-2 text-xs font-medium focus:ring-2 focus:ring-green-500 focus:outline-none"
 								>
 									<option value="All">All Clients</option>
 									{DEFAULT_TAX_CLIENTS.map(c => (
@@ -1001,8 +1010,8 @@ export function GeneralLedgerWorkbench() {
 						/>
 					</div>
 
-					<div className="mt-4 overflow-x-auto">
-						<table className="min-w-full divide-y divide-gray-200 text-sm">
+					<RecordTableViewport className="mt-4">
+						<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
 							<thead>
 								<tr className="bg-green-700 text-white">
 									<th className="px-3 py-2.5 text-left text-xs font-semibold">No</th>
@@ -1063,7 +1072,7 @@ export function GeneralLedgerWorkbench() {
 																	)
 																	if (client) setSelectedClient(client)
 																}}
-																className="ml-2 inline-flex items-center rounded bg-orange-50 px-1.5 py-0.5 text-[10px] font-bold tracking-tight text-orange-700 uppercase transition-colors hover:bg-orange-100"
+																className="ml-2 inline-flex items-center rounded bg-orange-50 px-1.5 py-0.5 text-[10px] font-bold tracking-tight text-orange-700 uppercase transition-colors hover:bg-orange-100 dark:bg-orange-950/40 dark:text-orange-300 dark:hover:bg-orange-950/40"
 															>
 																{entry.clientName}
 															</button>
@@ -1073,10 +1082,10 @@ export function GeneralLedgerWorkbench() {
 														<p className="text-muted-foreground text-xs">{entry.notes}</p>
 													) : null}
 												</td>
-												<td className="px-3 py-2 text-right font-medium text-emerald-700">
+												<td className="px-3 py-2 text-right font-medium text-emerald-700 dark:text-emerald-300">
 													{entry.debit || "—"}
 												</td>
-												<td className="px-3 py-2 text-right font-medium text-rose-700">
+												<td className="px-3 py-2 text-right font-medium text-rose-700 dark:text-rose-300">
 													{entry.credit || "—"}
 												</td>
 												<td className="px-3 py-2 text-right font-semibold">
@@ -1129,10 +1138,10 @@ export function GeneralLedgerWorkbench() {
 										<td className="px-3 py-2 text-xs" colSpan={3}>
 											Totals
 										</td>
-										<td className="px-3 py-2 text-right text-xs text-emerald-700">
+										<td className="px-3 py-2 text-right text-xs text-emerald-700 dark:text-emerald-300">
 											{formatCurrency(entries.reduce((sum, e) => sum + parseAmount(e.debit), 0))}
 										</td>
-										<td className="px-3 py-2 text-right text-xs text-rose-700">
+										<td className="px-3 py-2 text-right text-xs text-rose-700 dark:text-rose-300">
 											{formatCurrency(entries.reduce((sum, e) => sum + parseAmount(e.credit), 0))}
 										</td>
 										<td className="px-3 py-2 text-right text-xs font-bold">
@@ -1143,7 +1152,7 @@ export function GeneralLedgerWorkbench() {
 								</tfoot>
 							) : null}
 						</table>
-					</div>
+					</RecordTableViewport>
 
 					<ModulePagination
 						page={page}
@@ -1157,7 +1166,7 @@ export function GeneralLedgerWorkbench() {
 					/>
 				</div>
 
-				{error ? <p className="text-sm text-rose-600">{error}</p> : null}
+				{error ? <p className="text-sm text-rose-600 dark:text-rose-400">{error}</p> : null}
 			</div>
 
 			<ClientDetailsOverlay

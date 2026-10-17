@@ -26,8 +26,8 @@ import {
 import { Input } from "@/core/components/ui/input"
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/core/components/ui/input-otp"
 import { Label } from "@/core/components/ui/label"
-import { getApiUrl } from "@/core/lib/utils"
 import { isPasswordValid, PasswordStrength } from "@/core/components/ui/password-strength"
+import { getApiUrl } from "@/core/lib/utils"
 import { authClient } from "@/services/better-auth/auth-client"
 import { PasswordInput } from "@/features/auth/components/password-input"
 import {
@@ -263,7 +263,7 @@ export default function AccountPage() {
 			<PageHeader title="Account" description="Manage your avatar and security settings." />
 
 			{requiresPasswordChange ? (
-				<div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+				<div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
 					Your account is marked for a required password update. Change it below to keep access
 					current.
 				</div>
@@ -377,7 +377,7 @@ export default function AccountPage() {
 							<span
 								className={
 									twoFactorEnabled
-										? "font-semibold text-emerald-500"
+										? "font-semibold text-emerald-500 dark:text-emerald-400"
 										: "text-muted-foreground font-semibold"
 								}
 							>

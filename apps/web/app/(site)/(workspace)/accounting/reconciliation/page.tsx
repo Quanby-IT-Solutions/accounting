@@ -131,21 +131,21 @@ function formatSessionStatus(status: ReconciliationSession["status"]) {
 function getStatusBadgeClass(status: string) {
 	const normalized = status.toLowerCase()
 	if (["closed", "matched", "locked"].includes(normalized)) {
-		return "bg-emerald-100 text-emerald-700"
+		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
 	}
 	if (["inreview", "in review"].includes(normalized)) {
-		return "bg-sky-100 text-sky-700"
+		return "bg-sky-100 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300"
 	}
 	if (["open"].includes(normalized)) {
-		return "bg-indigo-100 text-indigo-700"
+		return "bg-indigo-100 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300"
 	}
 	if (["excepted"].includes(normalized)) {
-		return "bg-violet-100 text-violet-700"
+		return "bg-violet-100 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300"
 	}
 	if (["unmatched"].includes(normalized)) {
-		return "bg-amber-100 text-amber-800"
+		return "bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300"
 	}
-	return "bg-slate-100 text-slate-700"
+	return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
 }
 
 function getErrorMessage(error: unknown, fallback: string) {
@@ -222,8 +222,7 @@ export default function ReconciliationPage() {
 	const sessions = sessionsQuery.data ?? []
 	const bankAccountsQuery = useTreasuryBankAccountsQuery(undefined, true)
 	const bankAccounts = bankAccountsQuery.data ?? []
-	const currentSession =
-		sessions.find(session => session.id === selectedSessionId) ?? null
+	const currentSession = sessions.find(session => session.id === selectedSessionId) ?? null
 	const itemsQuery = useReconciliationItemsQuery(
 		selectedSessionId ? { sessionId: selectedSessionId } : undefined,
 		Boolean(selectedSessionId)
@@ -272,10 +271,7 @@ export default function ReconciliationPage() {
 			closedSessions: closed.length,
 			varianceSessions: variance.length,
 			exceptionHeavySessions: exceptionHeavy.length,
-			unresolvedItems: sessions.reduce(
-				(sum, s) => sum + s.unmatchedItems + s.exceptionItems,
-				0
-			),
+			unresolvedItems: sessions.reduce((sum, s) => sum + s.unmatchedItems + s.exceptionItems, 0),
 		}
 	}, [sessions])
 
@@ -312,8 +308,7 @@ export default function ReconciliationPage() {
 	}, [currentItems, matchingSearch])
 
 	const unmatchedBookItems = useMemo(
-		() =>
-			currentItems.filter(item => item.side === "Book" && item.matchStatus === "Unmatched"),
+		() => currentItems.filter(item => item.side === "Book" && item.matchStatus === "Unmatched"),
 		[currentItems]
 	)
 
@@ -324,12 +319,7 @@ export default function ReconciliationPage() {
 		const search = exceptionSearch.trim().toLowerCase()
 		if (!search) return rows
 		return rows.filter(item =>
-			[
-				item.reference ?? "",
-				item.description ?? "",
-				item.resolutionNotes ?? "",
-				item.exceptionType,
-			]
+			[item.reference ?? "", item.description ?? "", item.resolutionNotes ?? "", item.exceptionType]
 				.join(" ")
 				.toLowerCase()
 				.includes(search)
@@ -341,10 +331,7 @@ export default function ReconciliationPage() {
 		const search = historySearch.trim().toLowerCase()
 		if (!search) return rows
 		return rows.filter(s =>
-			[s.period, s.bankAccountName, s.closedByName ?? ""]
-				.join(" ")
-				.toLowerCase()
-				.includes(search)
+			[s.period, s.bankAccountName, s.closedByName ?? ""].join(" ").toLowerCase().includes(search)
 		)
 	}, [historySearch, sessions])
 
@@ -364,9 +351,8 @@ export default function ReconciliationPage() {
 		setResolveItem(item)
 		setResolveForm({
 			exceptionType:
-				(item.exceptionType === "None"
-					? "Bank Charge"
-					: (item.exceptionType as ExceptionType)) ?? "Bank Charge",
+				(item.exceptionType === "None" ? "Bank Charge" : (item.exceptionType as ExceptionType)) ??
+				"Bank Charge",
 			resolutionNotes: item.resolutionNotes ?? "",
 		})
 		setResolveError(null)
@@ -383,9 +369,7 @@ export default function ReconciliationPage() {
 	function updateManualRow(index: number, field: keyof ManualRowState, value: string) {
 		setImportForm(prev => ({
 			...prev,
-			manualRows: prev.manualRows.map((row, i) =>
-				i === index ? { ...row, [field]: value } : row
-			),
+			manualRows: prev.manualRows.map((row, i) => (i === index ? { ...row, [field]: value } : row)),
 		}))
 	}
 
@@ -446,9 +430,7 @@ export default function ReconciliationPage() {
 			setCreateOpen(false)
 			setActiveTab("matching")
 		} catch (error) {
-			setCreateError(
-				getErrorMessage(error, "Unable to open the reconciliation session.")
-			)
+			setCreateError(getErrorMessage(error, "Unable to open the reconciliation session."))
 		}
 	}
 
@@ -653,7 +635,7 @@ export default function ReconciliationPage() {
 		>
 			<div className="space-y-5">
 				{pageError ? (
-					<div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+					<div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300">
 						{getErrorMessage(pageError, "Unable to load reconciliation data.")}
 					</div>
 				) : null}
@@ -663,10 +645,7 @@ export default function ReconciliationPage() {
 					<ModuleMetricCard label="In Review" value={summaryMetrics.inReviewSessions} />
 					<ModuleMetricCard label="Closed" value={summaryMetrics.closedSessions} />
 					<ModuleMetricCard label="Variance" value={summaryMetrics.varianceSessions} />
-					<ModuleMetricCard
-						label="Exception-Heavy"
-						value={summaryMetrics.exceptionHeavySessions}
-					/>
+					<ModuleMetricCard label="Exception-Heavy" value={summaryMetrics.exceptionHeavySessions} />
 					<ModuleMetricCard label="Open Exceptions" value={summaryMetrics.unresolvedItems} />
 				</div>
 
@@ -689,12 +668,12 @@ export default function ReconciliationPage() {
 									{formatSessionStatus(currentSession.status)}
 								</span>
 								{!currentSession.withinTolerance && currentSession.status !== "Closed" ? (
-									<span className="rounded-full bg-rose-100 px-2 py-1 text-xs font-semibold text-rose-700">
+									<span className="rounded-full bg-rose-100 px-2 py-1 text-xs font-semibold text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
 										Variance &gt; Tolerance
 									</span>
 								) : null}
 								{currentSession.exceptionHeavy ? (
-									<span className="rounded-full bg-violet-100 px-2 py-1 text-xs font-semibold text-violet-700">
+									<span className="rounded-full bg-violet-100 px-2 py-1 text-xs font-semibold text-violet-700 dark:bg-violet-950/40 dark:text-violet-300">
 										Exception-Heavy
 									</span>
 								) : null}
@@ -721,10 +700,7 @@ export default function ReconciliationPage() {
 								label="Unreconciled"
 								value={formatCurrency(currentSession.unreconciledAmount)}
 							/>
-							<ModuleMetricCard
-								label="Variance"
-								value={formatCurrency(currentSession.variance)}
-							/>
+							<ModuleMetricCard label="Variance" value={formatCurrency(currentSession.variance)} />
 						</div>
 					</div>
 				) : null}
@@ -848,120 +824,119 @@ export default function ReconciliationPage() {
 							</ModuleSearchFilterRow>
 
 							<div className="grid gap-4 lg:grid-cols-2">
-								<ModuleTableShell>
-									<div className="border-b px-4 py-2 text-xs font-semibold tracking-wide uppercase">
+								<div className="min-w-0">
+									<div className="px-4 py-2 text-xs font-semibold tracking-wide uppercase">
 										Statement Items
 									</div>
-									<table className="w-full border-collapse text-sm">
-										<thead>
-											<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
-												<th className="px-4 py-3">Date</th>
-												<th className="px-4 py-3">Ref</th>
-												<th className="px-4 py-3">Amount</th>
-												<th className="px-4 py-3">Status</th>
-												<th className="px-4 py-3 text-right">Action</th>
-											</tr>
-										</thead>
-										<tbody>
-											{!currentSession ? (
-												<EmptyRow colSpan={5} message="Select or create a session first." />
-											) : currentItems.filter(i => i.side === "Statement").length === 0 ? (
-												<EmptyRow colSpan={5} message="No statement items imported yet." />
-											) : (
-												currentItems
-													.filter(i => i.side === "Statement")
-													.map(item => (
-														<tr key={item.id} className="border-t">
-															<td className="px-4 py-3">{formatDate(item.transactionDate)}</td>
-															<td className="px-4 py-3 font-mono text-xs">
-																{item.reference ?? "—"}
-															</td>
-															<td className="px-4 py-3 font-semibold">
-																{formatCurrency(item.amount)}
-															</td>
-															<td className="px-4 py-3">
-																<span
-																	className={`rounded-full px-2 py-1 text-xs font-semibold ${getStatusBadgeClass(item.matchStatus)}`}
-																>
-																	{item.matchStatus}
-																</span>
-															</td>
-															<td className="px-4 py-3 text-right">
-																{item.matchStatus === "Unmatched" &&
-																currentSession.status !== "Closed" ? (
-																	<Button
-																		variant="outline"
-																		onClick={() => openManualMatchModal(item)}
+									<ModuleTableShell className="mt-0">
+										<table className="w-full border-collapse text-sm">
+											<thead>
+												<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+													<th className="px-4 py-3">Date</th>
+													<th className="px-4 py-3">Ref</th>
+													<th className="px-4 py-3">Amount</th>
+													<th className="px-4 py-3">Status</th>
+													<th className="px-4 py-3 text-right">Action</th>
+												</tr>
+											</thead>
+											<tbody>
+												{!currentSession ? (
+													<EmptyRow colSpan={5} message="Select or create a session first." />
+												) : currentItems.filter(i => i.side === "Statement").length === 0 ? (
+													<EmptyRow colSpan={5} message="No statement items imported yet." />
+												) : (
+													currentItems
+														.filter(i => i.side === "Statement")
+														.map(item => (
+															<tr key={item.id} className="border-t">
+																<td className="px-4 py-3">{formatDate(item.transactionDate)}</td>
+																<td className="px-4 py-3 font-mono text-xs">
+																	{item.reference ?? "—"}
+																</td>
+																<td className="px-4 py-3 font-semibold">
+																	{formatCurrency(item.amount)}
+																</td>
+																<td className="px-4 py-3">
+																	<span
+																		className={`rounded-full px-2 py-1 text-xs font-semibold ${getStatusBadgeClass(item.matchStatus)}`}
 																	>
-																		Match
-																	</Button>
-																) : item.matchStatus === "Matched" &&
-																	currentSession.status !== "Closed" ? (
-																	<Button
-																		variant="outline"
-																		onClick={() => handleUnmatch(item)}
-																	>
-																		Unmatch
-																	</Button>
-																) : item.matchStatus === "Locked" ? (
-																	<span className="text-muted-foreground text-xs">
-																		Locked
+																		{item.matchStatus}
 																	</span>
-																) : null}
-															</td>
-														</tr>
-													))
-											)}
-										</tbody>
-									</table>
-								</ModuleTableShell>
+																</td>
+																<td className="px-4 py-3 text-right">
+																	{item.matchStatus === "Unmatched" &&
+																	currentSession.status !== "Closed" ? (
+																		<Button
+																			variant="outline"
+																			onClick={() => openManualMatchModal(item)}
+																		>
+																			Match
+																		</Button>
+																	) : item.matchStatus === "Matched" &&
+																	  currentSession.status !== "Closed" ? (
+																		<Button variant="outline" onClick={() => handleUnmatch(item)}>
+																			Unmatch
+																		</Button>
+																	) : item.matchStatus === "Locked" ? (
+																		<span className="text-muted-foreground text-xs">Locked</span>
+																	) : null}
+																</td>
+															</tr>
+														))
+												)}
+											</tbody>
+										</table>
+									</ModuleTableShell>
+								</div>
 
-								<ModuleTableShell>
-									<div className="border-b px-4 py-2 text-xs font-semibold tracking-wide uppercase">
+								<div className="min-w-0">
+									<div className="px-4 py-2 text-xs font-semibold tracking-wide uppercase">
 										Book Items
 									</div>
-									<table className="w-full border-collapse text-sm">
-										<thead>
-											<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
-												<th className="px-4 py-3">Date</th>
-												<th className="px-4 py-3">Source</th>
-												<th className="px-4 py-3">Amount</th>
-												<th className="px-4 py-3">Status</th>
-											</tr>
-										</thead>
-										<tbody>
-											{!currentSession ? (
-												<EmptyRow colSpan={4} message="Select or create a session first." />
-											) : currentItems.filter(i => i.side === "Book").length === 0 ? (
-												<EmptyRow colSpan={4} message="No book-side items loaded." />
-											) : (
-												currentItems
-													.filter(i => i.side === "Book")
-													.map(item => (
-														<tr key={item.id} className="border-t">
-															<td className="px-4 py-3">{formatDate(item.transactionDate)}</td>
-															<td className="px-4 py-3">
-																<div className="font-medium">{item.sourceModule}</div>
-																<div className="text-muted-foreground text-xs">
-																	{item.sourceRef ?? "—"}
-																</div>
-															</td>
-															<td className="px-4 py-3 font-semibold">
-																{formatCurrency(item.amount)}
-															</td>
-															<td className="px-4 py-3">
-																<span
-																	className={`rounded-full px-2 py-1 text-xs font-semibold ${getStatusBadgeClass(item.matchStatus)}`}
-																>
-																	{item.matchStatus}
-																</span>
-															</td>
-														</tr>
-													))
-											)}
-										</tbody>
-									</table>
-								</ModuleTableShell>
+									<ModuleTableShell className="mt-0">
+										<table className="w-full border-collapse text-sm">
+											<thead>
+												<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
+													<th className="px-4 py-3">Date</th>
+													<th className="px-4 py-3">Source</th>
+													<th className="px-4 py-3">Amount</th>
+													<th className="px-4 py-3">Status</th>
+												</tr>
+											</thead>
+											<tbody>
+												{!currentSession ? (
+													<EmptyRow colSpan={4} message="Select or create a session first." />
+												) : currentItems.filter(i => i.side === "Book").length === 0 ? (
+													<EmptyRow colSpan={4} message="No book-side items loaded." />
+												) : (
+													currentItems
+														.filter(i => i.side === "Book")
+														.map(item => (
+															<tr key={item.id} className="border-t">
+																<td className="px-4 py-3">{formatDate(item.transactionDate)}</td>
+																<td className="px-4 py-3">
+																	<div className="font-medium">{item.sourceModule}</div>
+																	<div className="text-muted-foreground text-xs">
+																		{item.sourceRef ?? "—"}
+																	</div>
+																</td>
+																<td className="px-4 py-3 font-semibold">
+																	{formatCurrency(item.amount)}
+																</td>
+																<td className="px-4 py-3">
+																	<span
+																		className={`rounded-full px-2 py-1 text-xs font-semibold ${getStatusBadgeClass(item.matchStatus)}`}
+																	>
+																		{item.matchStatus}
+																	</span>
+																</td>
+															</tr>
+														))
+												)}
+											</tbody>
+										</table>
+									</ModuleTableShell>
+								</div>
 							</div>
 
 							<div className="mt-4">
@@ -995,9 +970,7 @@ export default function ReconciliationPage() {
 																	</div>
 																</td>
 																<td className="px-4 py-3">
-																	<div className="font-medium">
-																		{partner?.sourceModule ?? "—"}
-																	</div>
+																	<div className="font-medium">{partner?.sourceModule ?? "—"}</div>
 																	<div className="text-muted-foreground text-xs">
 																		{partner?.sourceRef ?? partner?.reference ?? "—"}
 																	</div>
@@ -1064,9 +1037,7 @@ export default function ReconciliationPage() {
 													<td className="px-4 py-3 font-mono text-xs">
 														{item.reference ?? item.sourceRef ?? "—"}
 													</td>
-													<td className="px-4 py-3 font-semibold">
-														{formatCurrency(item.amount)}
-													</td>
+													<td className="px-4 py-3 font-semibold">{formatCurrency(item.amount)}</td>
 													<td className="px-4 py-3">
 														<span
 															className={`rounded-full px-2 py-1 text-xs font-semibold ${getStatusBadgeClass(item.matchStatus)}`}
@@ -1075,9 +1046,7 @@ export default function ReconciliationPage() {
 														</span>
 													</td>
 													<td className="px-4 py-3 text-xs">{item.exceptionType}</td>
-													<td className="px-4 py-3 text-sm">
-														{item.resolutionNotes ?? "—"}
-													</td>
+													<td className="px-4 py-3 text-sm">{item.resolutionNotes ?? "—"}</td>
 													<td className="px-4 py-3 text-right">
 														<Button
 															variant="outline"
@@ -1212,9 +1181,8 @@ export default function ReconciliationPage() {
 									<SelectTrigger>
 										<SelectValue>
 											{createForm.bankAccountId
-												? (bankAccounts.find(
-														a => String(a.id) === createForm.bankAccountId
-													)?.accountName ?? "Select a bank account")
+												? (bankAccounts.find(a => String(a.id) === createForm.bankAccountId)
+														?.accountName ?? "Select a bank account")
 												: "Select a bank account"}
 										</SelectValue>
 									</SelectTrigger>
@@ -1286,9 +1254,7 @@ export default function ReconciliationPage() {
 							<Textarea
 								rows={3}
 								value={createForm.notes}
-								onChange={event =>
-									setCreateForm(prev => ({ ...prev, notes: event.target.value }))
-								}
+								onChange={event => setCreateForm(prev => ({ ...prev, notes: event.target.value }))}
 								placeholder="Optional reconciliation notes."
 							/>
 						</div>
@@ -1331,10 +1297,7 @@ export default function ReconciliationPage() {
 								</Button>
 							</div>
 							{importForm.manualRows.map((row, index) => (
-								<div
-									key={`${index}-${row.transactionDate}`}
-									className="grid gap-3 md:grid-cols-4"
-								>
+								<div key={`${index}-${row.transactionDate}`} className="grid gap-3 md:grid-cols-4">
 									<div className="space-y-1.5">
 										<Label>Date</Label>
 										<Input
@@ -1358,9 +1321,7 @@ export default function ReconciliationPage() {
 										<Label>Reference</Label>
 										<Input
 											value={row.reference}
-											onChange={event =>
-												updateManualRow(index, "reference", event.target.value)
-											}
+											onChange={event => updateManualRow(index, "reference", event.target.value)}
 											placeholder="CHK-1042"
 										/>
 									</div>
@@ -1419,9 +1380,8 @@ export default function ReconciliationPage() {
 									<SelectTrigger>
 										<SelectValue>
 											{manualMatchForm.bookItemId
-												? (unmatchedBookItems.find(
-														i => String(i.id) === manualMatchForm.bookItemId
-													)?.sourceModule ?? "Pick a book-side item")
+												? (unmatchedBookItems.find(i => String(i.id) === manualMatchForm.bookItemId)
+														?.sourceModule ?? "Pick a book-side item")
 												: "Pick a book-side item"}
 										</SelectValue>
 									</SelectTrigger>
@@ -1474,7 +1434,8 @@ export default function ReconciliationPage() {
 									onValueChange={value =>
 										setResolveForm(prev => ({
 											...prev,
-											exceptionType: ((value ?? prev.exceptionType) as ExceptionType) ?? prev.exceptionType,
+											exceptionType:
+												((value ?? prev.exceptionType) as ExceptionType) ?? prev.exceptionType,
 										}))
 									}
 								>

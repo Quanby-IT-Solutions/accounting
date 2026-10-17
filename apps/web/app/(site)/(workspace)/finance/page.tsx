@@ -120,8 +120,12 @@ export default function Page() {
 								<p className="text-primary text-xs font-medium tracking-[0.2em] uppercase">
 									{module.prefix}
 								</p>
-								<h3 className="mt-3 text-lg font-semibold text-slate-900">{module.title}</h3>
-								<p className="mt-2 text-sm text-slate-600">{module.description}</p>
+								<h3 className="dark:text-foreground mt-3 text-lg font-semibold text-slate-900">
+									{module.title}
+								</h3>
+								<p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+									{module.description}
+								</p>
 							</Link>
 						))}
 					</div>

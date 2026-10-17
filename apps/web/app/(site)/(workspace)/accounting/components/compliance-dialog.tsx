@@ -176,7 +176,7 @@ export function ComplianceField({
 			<div className="flex items-center justify-between gap-3">
 				<Label htmlFor={htmlFor} className="text-xs font-semibold">
 					{label}
-					{required ? <span className="ml-1 text-rose-500">*</span> : null}
+					{required ? <span className="ml-1 text-rose-500 dark:text-rose-400">*</span> : null}
 				</Label>
 				{hint ? <span className="text-muted-foreground text-[10px]">{hint}</span> : null}
 			</div>
@@ -213,7 +213,7 @@ export function ComplianceError({ message }: { message: string | null }) {
 	return (
 		<div
 			aria-live="polite"
-			className="mt-4 rounded-lg border border-rose-500/25 bg-rose-500/8 px-3 py-2 text-sm text-rose-600"
+			className="mt-4 rounded-lg border border-rose-500/25 bg-rose-500/8 px-3 py-2 text-sm text-rose-600 dark:text-rose-400"
 		>
 			{message}
 		</div>

@@ -26,6 +26,7 @@ import {
 	DialogTitle,
 } from "@/core/components/ui/dialog"
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/core/components/ui/hover-card"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { CentralizedBarcode } from "@/features/gam/components/centralized-barcode"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
@@ -217,33 +218,43 @@ function computeBatchStatus(expiryDate: string | null): BatchStatus {
 }
 
 function stockStatusClass(status: StockStatus) {
-	if (status === "In Stock") return "bg-emerald-100 text-emerald-700"
-	if (status === "Low Stock") return "bg-amber-100 text-amber-700"
-	return "bg-rose-100 text-rose-700"
+	if (status === "In Stock")
+		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+	if (status === "Low Stock")
+		return "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
+	return "bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
 }
 
 function lifecycleClass(status: LifecycleStatus) {
-	if (status === "Active") return "bg-blue-100 text-blue-700"
-	if (status === "Unserviceable") return "bg-orange-100 text-orange-700"
-	if (status === "Disposed") return "bg-slate-200 text-slate-600"
-	return "bg-rose-100 text-rose-700"
+	if (status === "Active") return "bg-blue-100 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300"
+	if (status === "Unserviceable")
+		return "bg-orange-100 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300"
+	if (status === "Disposed") return "bg-slate-200 dark:bg-muted text-slate-600 dark:text-slate-300"
+	return "bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
 }
 
 function unitStatusClass(status: InventoryUnitRecord["status"]) {
-	if (status === "available") return "bg-emerald-100 text-emerald-700"
-	if (status === "issued") return "bg-blue-100 text-blue-700"
-	if (status === "in_transit_return") return "bg-amber-100 text-amber-700"
-	if (status === "received_return") return "bg-violet-100 text-violet-700"
-	if (status === "lost") return "bg-rose-100 text-rose-700"
-	if (status === "damaged") return "bg-orange-100 text-orange-700"
-	return "bg-slate-200 text-slate-700"
+	if (status === "available")
+		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+	if (status === "issued") return "bg-blue-100 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300"
+	if (status === "in_transit_return")
+		return "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
+	if (status === "received_return")
+		return "bg-violet-100 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300"
+	if (status === "lost") return "bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
+	if (status === "damaged")
+		return "bg-orange-100 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300"
+	return "bg-slate-200 dark:bg-muted text-slate-700 dark:text-slate-300"
 }
 
 function batchStatusClass(status: BatchStatus) {
-	if (status === "Healthy") return "bg-emerald-100 text-emerald-700"
-	if (status === "Near Expiry") return "bg-amber-100 text-amber-700"
-	if (status === "Expired") return "bg-rose-100 text-rose-700"
-	return "bg-slate-200 text-slate-700"
+	if (status === "Healthy")
+		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+	if (status === "Near Expiry")
+		return "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
+	if (status === "Expired")
+		return "bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
+	return "bg-slate-200 dark:bg-muted text-slate-700 dark:text-slate-300"
 }
 
 function asNumber(value: string) {
@@ -1075,7 +1086,9 @@ export default function Page() {
 		<div className="space-y-3">
 			<div className="grid gap-3 sm:grid-cols-2">
 				<div>
-					<label className="mb-1 block text-xs font-medium text-slate-600">Item *</label>
+					<label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+						Item *
+					</label>
 					<select
 						value={countForm.itemId}
 						onChange={event => {
@@ -1088,7 +1101,7 @@ export default function Page() {
 								),
 							}))
 						}}
-						className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+						className="bg-background dark:border-border w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 					>
 						<option value="">Select item</option>
 						{items.map(item => (
@@ -1099,43 +1112,51 @@ export default function Page() {
 					</select>
 				</div>
 				<div>
-					<label className="mb-1 block text-xs font-medium text-slate-600">Physical Qty *</label>
+					<label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+						Physical Qty *
+					</label>
 					<input
 						type="number"
 						min={0}
 						value={countForm.physicalQty}
 						onChange={event => setCountForm(prev => ({ ...prev, physicalQty: event.target.value }))}
-						className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+						className="bg-background dark:border-border w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 					/>
 				</div>
 			</div>
 			<div className="grid gap-3 sm:grid-cols-2">
 				<div>
-					<label className="mb-1 block text-xs font-medium text-slate-600">Count Date</label>
+					<label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+						Count Date
+					</label>
 					<input
 						type="date"
 						value={countForm.countDate}
 						onChange={event => setCountForm(prev => ({ ...prev, countDate: event.target.value }))}
-						className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+						className="bg-background dark:border-border w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 					/>
 				</div>
 				<div>
-					<label className="mb-1 block text-xs font-medium text-slate-600">Counted By *</label>
+					<label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+						Counted By *
+					</label>
 					<input
 						value={countForm.countedBy}
 						onChange={event => setCountForm(prev => ({ ...prev, countedBy: event.target.value }))}
 						placeholder="supply.officer"
-						className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+						className="bg-background dark:border-border w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 					/>
 				</div>
 			</div>
 			<div>
-				<label className="mb-1 block text-xs font-medium text-slate-600">Remarks</label>
+				<label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+					Remarks
+				</label>
 				<input
 					value={countForm.remarks}
 					onChange={event => setCountForm(prev => ({ ...prev, remarks: event.target.value }))}
 					placeholder="Optional remarks"
-					className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+					className="bg-background dark:border-border w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 				/>
 			</div>
 		</div>
@@ -1197,7 +1218,7 @@ export default function Page() {
 			/>
 			<Link
 				href={"/supply/audit-trails" as Route}
-				className="hover:bg-muted inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700"
+				className="hover:bg-muted dark:border-border inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 dark:text-slate-300"
 			>
 				<HugeiconsIcon icon={ListViewIcon} className="size-4" />
 				Open Audit Trails
@@ -1246,19 +1267,19 @@ export default function Page() {
 					<TabsList className="h-auto w-full justify-start gap-0 rounded-none border-b bg-transparent p-0">
 						<TabsTrigger
 							value="available"
-							className="data-[state=active]:border-b-primary rounded-none border-b-2 border-b-transparent bg-transparent px-5 pt-2.5 pb-3 text-sm font-medium text-slate-500 data-[state=active]:text-slate-900"
+							className="data-[state=active]:border-b-primary dark:data-[state=active]:text-foreground rounded-none border-b-2 border-b-transparent bg-transparent px-5 pt-2.5 pb-3 text-sm font-medium text-slate-500 data-[state=active]:text-slate-900 dark:text-slate-400"
 						>
 							Available
-							<span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-700">
+							<span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
 								{availableRows.length}
 							</span>
 						</TabsTrigger>
 						<TabsTrigger
 							value="issued"
-							className="data-[state=active]:border-b-primary rounded-none border-b-2 border-b-transparent bg-transparent px-5 pt-2.5 pb-3 text-sm font-medium text-slate-500 data-[state=active]:text-slate-900"
+							className="data-[state=active]:border-b-primary dark:data-[state=active]:text-foreground rounded-none border-b-2 border-b-transparent bg-transparent px-5 pt-2.5 pb-3 text-sm font-medium text-slate-500 data-[state=active]:text-slate-900 dark:text-slate-400"
 						>
 							Issued
-							<span className="ml-2 rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-700">
+							<span className="ml-2 rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
 								{issuedSummaryRows.length}
 							</span>
 						</TabsTrigger>
@@ -1312,8 +1333,8 @@ export default function Page() {
 								</div>
 							</div>
 
-							<div className="overflow-x-auto">
-								<table className="min-w-full divide-y divide-gray-200 text-sm">
+							<RecordTableViewport className="">
+								<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
 									<thead className="bg-muted/80">
 										<tr>
 											<th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase">
@@ -1414,7 +1435,9 @@ export default function Page() {
 																	<span className="inline-flex h-2.5 w-2.5 rounded-full bg-rose-500" />
 																</HoverCardTrigger>
 																<HoverCardContent className="w-72 p-3 text-xs">
-																	<p className="mb-2 font-semibold text-rose-700">Alert reasons</p>
+																	<p className="mb-2 font-semibold text-rose-700 dark:text-rose-300">
+																		Alert reasons
+																	</p>
 																	<ul className="list-disc space-y-1 pl-4">
 																		{alertReasons.map(reason => (
 																			<li key={`${unit.itemCode}-${reason}`}>{reason}</li>
@@ -1506,7 +1529,7 @@ export default function Page() {
 										)}
 									</tbody>
 								</table>
-							</div>
+							</RecordTableViewport>
 							<ModulePagination
 								page={itemsPage}
 								totalPages={availableTotalPages}
@@ -1526,8 +1549,8 @@ export default function Page() {
 									Record Physical Count
 								</Button>
 							</div>
-							<div className="overflow-x-auto">
-								<table className="min-w-full divide-y divide-gray-200 text-sm">
+							<RecordTableViewport className="">
+								<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
 									<thead className="bg-muted">
 										<tr>
 											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">
@@ -1570,7 +1593,7 @@ export default function Page() {
 												<td className="px-3 py-2 text-right">{entry.bookQty}</td>
 												<td className="px-3 py-2 text-right">{entry.physicalQty}</td>
 												<td
-													className={`px-3 py-2 text-right font-medium ${entry.variance === 0 ? "text-emerald-600" : "text-amber-600"}`}
+													className={`px-3 py-2 text-right font-medium ${entry.variance === 0 ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}`}
 												>
 													{entry.variance > 0 ? "+" : ""}
 													{entry.variance}
@@ -1598,7 +1621,7 @@ export default function Page() {
 										))}
 									</tbody>
 								</table>
-							</div>
+							</RecordTableViewport>
 						</div>
 					</TabsContent>
 
@@ -1615,8 +1638,8 @@ export default function Page() {
 									Open Issued Items Tracker
 								</Link>
 							</div>
-							<div className="overflow-x-auto">
-								<table className="min-w-full divide-y divide-gray-200 text-sm">
+							<RecordTableViewport className="">
+								<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
 									<thead className="bg-muted">
 										<tr>
 											<th className="px-3 py-2 text-left text-xs font-semibold uppercase">
@@ -1701,7 +1724,7 @@ export default function Page() {
 										})}
 									</tbody>
 								</table>
-							</div>
+							</RecordTableViewport>
 							<ModulePagination
 								page={issuedPage}
 								totalPages={issuedTotalPages}
@@ -1733,7 +1756,7 @@ export default function Page() {
 							</div>
 							<button
 								onClick={() => setItemModalOpen(false)}
-								className="rounded-md px-2 py-1 text-slate-500 hover:bg-slate-100"
+								className="dark:hover:bg-muted/65 rounded-md px-2 py-1 text-slate-500 hover:bg-slate-100 dark:text-slate-400"
 							>
 								×
 							</button>
@@ -1741,8 +1764,8 @@ export default function Page() {
 
 						<div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
 							{itemModalMode === "create" && (
-								<div className="rounded-lg border border-blue-200 bg-blue-50/70 p-4">
-									<label className="flex items-center gap-2 text-sm font-medium text-blue-800">
+								<div className="rounded-lg border border-blue-200 bg-blue-50/70 p-4 dark:border-blue-800 dark:bg-blue-950/70">
+									<label className="flex items-center gap-2 text-sm font-medium text-blue-800 dark:text-blue-300">
 										<input
 											type="checkbox"
 											checked={iarSource}
@@ -1770,7 +1793,7 @@ export default function Page() {
 													quantity: selected.quantity,
 												}))
 											}}
-											className="bg-background mt-2 w-full rounded-lg border border-blue-200 px-3 py-2 text-sm"
+											className="bg-background mt-2 w-full rounded-lg border border-blue-200 px-3 py-2 text-sm dark:border-blue-800"
 										>
 											<option value="">Select IAR item</option>
 											{iarItemOptions.map(option => (
@@ -1786,7 +1809,7 @@ export default function Page() {
 
 							<div className="grid gap-3 sm:grid-cols-2">
 								<div>
-									<label className="mb-1 block text-xs font-medium text-slate-600">
+									<label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
 										Item Code *
 									</label>
 									<input
@@ -1794,12 +1817,12 @@ export default function Page() {
 										onChange={event =>
 											setItemForm(prev => ({ ...prev, itemCode: event.target.value }))
 										}
-										className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+										className="bg-background dark:border-border w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 										disabled={itemModalMode === "edit"}
 									/>
 								</div>
 								<div>
-									<label className="mb-1 block text-xs font-medium text-slate-600">
+									<label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
 										Category *
 									</label>
 									<select
@@ -1810,7 +1833,7 @@ export default function Page() {
 												category: event.target.value as ItemCategory,
 											}))
 										}
-										className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+										className="bg-background dark:border-border w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 									>
 										<option value="Supplies/Materials">Supplies / Materials</option>
 										<option value="Semi-Expendable">Semi-Expendable</option>
@@ -1820,7 +1843,7 @@ export default function Page() {
 							</div>
 
 							<div>
-								<label className="mb-1 block text-xs font-medium text-slate-600">
+								<label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
 									Description *
 								</label>
 								<input
@@ -1828,21 +1851,25 @@ export default function Page() {
 									onChange={event =>
 										setItemForm(prev => ({ ...prev, description: event.target.value }))
 									}
-									className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+									className="bg-background dark:border-border w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 								/>
 							</div>
 
 							<div className="grid gap-3 sm:grid-cols-3">
 								<div>
-									<label className="mb-1 block text-xs font-medium text-slate-600">UOM *</label>
+									<label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+										UOM *
+									</label>
 									<input
 										value={itemForm.uom}
 										onChange={event => setItemForm(prev => ({ ...prev, uom: event.target.value }))}
-										className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+										className="bg-background dark:border-border w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 									/>
 								</div>
 								<div>
-									<label className="mb-1 block text-xs font-medium text-slate-600">Unit Cost</label>
+									<label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+										Unit Cost
+									</label>
 									<input
 										type="number"
 										min={0}
@@ -1851,11 +1878,13 @@ export default function Page() {
 										onChange={event =>
 											setItemForm(prev => ({ ...prev, unitCost: event.target.value }))
 										}
-										className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+										className="bg-background dark:border-border w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 									/>
 								</div>
 								<div>
-									<label className="mb-1 block text-xs font-medium text-slate-600">Min Stock</label>
+									<label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+										Min Stock
+									</label>
 									<input
 										type="number"
 										min={0}
@@ -1863,14 +1892,14 @@ export default function Page() {
 										onChange={event =>
 											setItemForm(prev => ({ ...prev, minStock: event.target.value }))
 										}
-										className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+										className="bg-background dark:border-border w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 									/>
 								</div>
 							</div>
 
 							<div className="grid gap-3 sm:grid-cols-4">
 								<div>
-									<label className="mb-1 block text-xs font-medium text-slate-600">
+									<label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
 										Fund Cluster *
 									</label>
 									<input
@@ -1878,11 +1907,11 @@ export default function Page() {
 										onChange={event =>
 											setItemForm(prev => ({ ...prev, fundCluster: event.target.value }))
 										}
-										className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+										className="bg-background dark:border-border w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 									/>
 								</div>
 								<div>
-									<label className="mb-1 block text-xs font-medium text-slate-600">
+									<label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
 										Office / Warehouse *
 									</label>
 									<input
@@ -1890,11 +1919,11 @@ export default function Page() {
 										onChange={event =>
 											setItemForm(prev => ({ ...prev, officeWarehouse: event.target.value }))
 										}
-										className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+										className="bg-background dark:border-border w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 									/>
 								</div>
 								<div>
-									<label className="mb-1 block text-xs font-medium text-slate-600">
+									<label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
 										Picking Criteria
 									</label>
 									<select
@@ -1902,7 +1931,7 @@ export default function Page() {
 										onChange={event =>
 											setItemForm(prev => ({ ...prev, pickingCriteria: event.target.value }))
 										}
-										className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+										className="bg-background dark:border-border w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 									>
 										<option value="">Auto (item/rule-based)</option>
 										<option value="FIFO">FIFO - Oldest first</option>
@@ -1912,7 +1941,7 @@ export default function Page() {
 								</div>
 								{itemModalMode === "create" && (
 									<div>
-										<label className="mb-1 block text-xs font-medium text-slate-600">
+										<label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
 											Initial Quantity *
 										</label>
 										<input
@@ -1923,7 +1952,7 @@ export default function Page() {
 												setItemForm(prev => ({ ...prev, quantity: event.target.value }))
 											}
 											disabled={iarSource}
-											className="bg-background disabled:bg-muted w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+											className="bg-background disabled:bg-muted dark:border-border w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 										/>
 									</div>
 								)}
@@ -1932,7 +1961,7 @@ export default function Page() {
 							{needsAccountability && (
 								<div className="grid gap-3 sm:grid-cols-3">
 									<div>
-										<label className="mb-1 block text-xs font-medium text-slate-600">
+										<label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
 											Accountable Officer
 										</label>
 										<input
@@ -1940,11 +1969,11 @@ export default function Page() {
 											onChange={event =>
 												setItemForm(prev => ({ ...prev, accountableOfficer: event.target.value }))
 											}
-											className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+											className="bg-background dark:border-border w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 										/>
 									</div>
 									<div>
-										<label className="mb-1 block text-xs font-medium text-slate-600">
+										<label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
 											Office Assignment
 										</label>
 										<input
@@ -1952,11 +1981,11 @@ export default function Page() {
 											onChange={event =>
 												setItemForm(prev => ({ ...prev, officeAssignment: event.target.value }))
 											}
-											className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+											className="bg-background dark:border-border w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 										/>
 									</div>
 									<div>
-										<label className="mb-1 block text-xs font-medium text-slate-600">
+										<label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
 											ICS/PAR Ref
 										</label>
 										<input
@@ -1964,19 +1993,19 @@ export default function Page() {
 											onChange={event =>
 												setItemForm(prev => ({ ...prev, propertyDocRef: event.target.value }))
 											}
-											className="bg-background w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+											className="bg-background dark:border-border w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
 										/>
 									</div>
 								</div>
 							)}
 
 							{itemModalMode === "create" && (
-								<div className="space-y-3 rounded-lg border border-slate-200 p-4">
+								<div className="dark:border-border space-y-3 rounded-lg border border-slate-200 p-4">
 									<div className="flex items-center justify-between">
-										<p className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+										<p className="text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 											Batch / Lot Tracking
 										</p>
-										<span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-medium text-rose-600">
+										<span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-medium text-rose-600 dark:bg-rose-950/40 dark:text-rose-400">
 											Required
 										</span>
 									</div>
@@ -1987,7 +2016,7 @@ export default function Page() {
 												setBatchDraftForm(prev => ({ ...prev, batchNo: event.target.value }))
 											}
 											placeholder="Batch no"
-											className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+											className="dark:border-border rounded-lg border border-slate-200 px-3 py-2 text-sm"
 										/>
 										<input
 											type="date"
@@ -1995,7 +2024,7 @@ export default function Page() {
 											onChange={event =>
 												setBatchDraftForm(prev => ({ ...prev, mfgDate: event.target.value }))
 											}
-											className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+											className="dark:border-border rounded-lg border border-slate-200 px-3 py-2 text-sm"
 										/>
 										<input
 											type="date"
@@ -2003,7 +2032,7 @@ export default function Page() {
 											onChange={event =>
 												setBatchDraftForm(prev => ({ ...prev, expiryDate: event.target.value }))
 											}
-											className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+											className="dark:border-border rounded-lg border border-slate-200 px-3 py-2 text-sm"
 										/>
 										<div className="flex gap-1">
 											<input
@@ -2014,7 +2043,7 @@ export default function Page() {
 													setBatchDraftForm(prev => ({ ...prev, qty: event.target.value }))
 												}
 												placeholder="Qty"
-												className="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm"
+												className="dark:border-border flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm"
 											/>
 											<button
 												type="button"
@@ -2027,9 +2056,9 @@ export default function Page() {
 									</div>
 
 									{pendingBatches.length > 0 ? (
-										<div className="overflow-hidden rounded-lg border border-teal-200">
+										<div className="overflow-hidden rounded-lg border border-teal-200 dark:border-teal-800">
 											<table className="w-full text-xs">
-												<thead className="bg-teal-50">
+												<thead className="bg-teal-50 dark:bg-teal-950/40">
 													<tr>
 														<th className="px-3 py-1.5 text-left">Batch</th>
 														<th className="px-3 py-1.5 text-left">Mfg Date</th>
@@ -2053,7 +2082,7 @@ export default function Page() {
 																			prev.filter((_, rowIndex) => rowIndex !== index)
 																		)
 																	}
-																	className="text-rose-600 hover:underline"
+																	className="text-rose-600 hover:underline dark:text-rose-400"
 																>
 																	Remove
 																</button>
@@ -2064,10 +2093,12 @@ export default function Page() {
 											</table>
 										</div>
 									) : (
-										<p className="text-xs text-slate-500">At least one batch is required.</p>
+										<p className="text-xs text-slate-500 dark:text-slate-400">
+											At least one batch is required.
+										</p>
 									)}
 
-									<p className="text-xs text-slate-600">
+									<p className="text-xs text-slate-600 dark:text-slate-300">
 										Initial Qty: <strong>{itemForm.quantity || 0}</strong> · Batch total:{" "}
 										<strong>
 											{pendingBatches.reduce(
@@ -2081,7 +2112,7 @@ export default function Page() {
 						</div>
 
 						{itemError && (
-							<div className="border-t border-rose-100 bg-rose-50 px-6 py-3 text-sm text-rose-600">
+							<div className="border-t border-rose-100 bg-rose-50 px-6 py-3 text-sm text-rose-600 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-400">
 								{itemError}
 							</div>
 						)}
@@ -2089,7 +2120,7 @@ export default function Page() {
 						<div className="bg-muted flex items-center justify-end gap-2 border-t px-6 py-4">
 							<button
 								onClick={() => setItemModalOpen(false)}
-								className="hover:bg-background rounded-lg border border-slate-200 px-4 py-2 text-sm text-slate-700"
+								className="hover:bg-background dark:border-border rounded-lg border border-slate-200 px-4 py-2 text-sm text-slate-700 dark:text-slate-300"
 							>
 								Cancel
 							</button>
@@ -2169,7 +2200,7 @@ export default function Page() {
 							</p>
 						</div>
 						<div className="max-h-[60vh] overflow-auto rounded-md border">
-							<table className="min-w-full divide-y divide-gray-200 text-sm">
+							<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
 								<thead className="bg-muted">
 									<tr>
 										<th className="px-3 py-2 text-left text-xs font-semibold uppercase">Unit ID</th>
@@ -2262,7 +2293,9 @@ export default function Page() {
 								height={52}
 								fontSize={10}
 							/>
-							<p className="font-mono text-xs text-slate-700">{selectedLabelUnit.barcode}</p>
+							<p className="font-mono text-xs text-slate-700 dark:text-slate-300">
+								{selectedLabelUnit.barcode}
+							</p>
 							<p className="text-muted-foreground text-xs">
 								Batch: {selectedLabelUnit.batchNo}
 								{selectedLabelUnit.expiryDate
@@ -2291,7 +2324,7 @@ export default function Page() {
 							</div>
 							<button
 								onClick={() => setViewBatchesItem(null)}
-								className="rounded-md px-2 py-1 text-slate-500 hover:bg-slate-100"
+								className="dark:hover:bg-muted/65 rounded-md px-2 py-1 text-slate-500 hover:bg-slate-100 dark:text-slate-400"
 							>
 								×
 							</button>

@@ -21,6 +21,8 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { BirValidationSummary } from "@/features/bir-compliance/components/bir-validation-summary"
+import { normalizeBirRate } from "@/features/bir-compliance/lib/tax-arithmetic"
 
 import {
 	calculateExpandedTaxWithheld,
@@ -52,6 +54,8 @@ type Props = {
 	onSave: () => void
 	onDownload: () => void
 	isGenerating: boolean
+	isSaving?: boolean
+	readOnly?: boolean
 	previewSource: string
 	previewError: string | null
 }
@@ -65,6 +69,7 @@ type TextControlProps = {
 	inputMode?: "decimal" | "email" | "numeric" | "text" | "tel"
 	readOnly?: boolean
 	type?: "date" | "email" | "text"
+	maxLength?: number
 }
 
 function TextControl({
@@ -74,6 +79,7 @@ function TextControl({
 	onChange,
 	error,
 	inputMode,
+	maxLength,
 	readOnly,
 	type = "text",
 }: TextControlProps) {
@@ -86,6 +92,7 @@ function TextControl({
 				inputMode={inputMode}
 				value={value}
 				onChange={event => onChange?.(event.target.value)}
+				maxLength={maxLength}
 				readOnly={readOnly}
 				aria-invalid={Boolean(error)}
 				aria-describedby={error ? `${id}-error` : undefined}
@@ -149,7 +156,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Group({ title, children }: { title: string; children: ReactNode }) {
 	return (
 		<div className="bg-muted/20 space-y-3 rounded-lg border p-3">
-			<h3 className="text-xs font-semibold uppercase tracking-wide">{title}</h3>
+			<h3 className="text-xs font-semibold tracking-wide uppercase">{title}</h3>
 			{children}
 		</div>
 	)
@@ -164,6 +171,8 @@ export function Bir1604EFormModal({
 	onSave,
 	onDownload,
 	isGenerating,
+	isSaving = false,
+	readOnly = false,
 	previewSource,
 	previewError,
 }: Props) {
@@ -316,6 +325,7 @@ export function Bir1604EFormModal({
 			<Dialog
 				open={open}
 				onOpenChange={nextOpen => {
+					if (isSaving) return
 					if (!nextOpen) setFullscreen(false)
 					onOpenChange(nextOpen)
 				}}
@@ -350,350 +360,374 @@ export function Bir1604EFormModal({
 									</CardDescription>
 								</CardHeader>
 								<CardContent className="space-y-6">
-									<Section title="Return Details">
-										<div data-bir-1604-e-fields-grid className="grid gap-3 sm:grid-cols-2">
-											<TextControl
-												id="bir-1604-e-year"
-												label="For the Year"
-												value={form.year}
-												onChange={value => setField("year", digitsOnly(value, 4))}
-												inputMode="numeric"
-												error={errors.year}
-											/>
-											<TextControl
-												id="bir-1604-e-sheets"
-												label="Number of Sheet/s Attached"
-												value={form.sheetsAttached}
-												onChange={value => setField("sheetsAttached", digitsOnly(value, 2))}
-												inputMode="numeric"
-											/>
-											<ChoiceGroup legend="Amended Return?">
-												<Choice
-													id="bir-1604-e-amended-yes"
-													label="Amended Return - Yes"
-													checked={form.amendedReturn === "yes"}
-													onChange={checked => checked && setField("amendedReturn", "yes")}
+									<BirValidationSummary data={form} errors={errors} />
+									{readOnly ? (
+										<p role="status" className="text-muted-foreground text-sm">
+											This saved return is read-only.
+										</p>
+									) : null}
+									<fieldset disabled={readOnly || isSaving} className="min-w-0 space-y-6">
+										<Section title="Return Details">
+											<div data-bir-1604-e-fields-grid className="grid gap-3 sm:grid-cols-2">
+												<TextControl
+													id="bir-1604-e-year"
+													label="For the Year"
+													value={form.year}
+													onChange={value => setField("year", digitsOnly(value, 4))}
+													inputMode="numeric"
+													error={errors.year}
 												/>
-												<Choice
-													id="bir-1604-e-amended-no"
-													label="Amended Return - No"
-													checked={form.amendedReturn === "no"}
-													onChange={checked => checked && setField("amendedReturn", "no")}
+												<TextControl
+													id="bir-1604-e-sheets"
+													label="Number of Sheet/s Attached"
+													value={form.sheetsAttached}
+													onChange={value => setField("sheetsAttached", digitsOnly(value, 2))}
+													inputMode="numeric"
 												/>
-											</ChoiceGroup>
-										</div>
-									</Section>
+												<ChoiceGroup legend="Amended Return?">
+													<Choice
+														id="bir-1604-e-amended-yes"
+														label="Amended Return - Yes"
+														checked={form.amendedReturn === "yes"}
+														onChange={checked => checked && setField("amendedReturn", "yes")}
+													/>
+													<Choice
+														id="bir-1604-e-amended-no"
+														label="Amended Return - No"
+														checked={form.amendedReturn === "no"}
+														onChange={checked => checked && setField("amendedReturn", "no")}
+													/>
+												</ChoiceGroup>
+											</div>
+										</Section>
 
-									<Section title="Part I - Background Information">
-										<div data-bir-1604-e-fields-grid className="grid gap-3 sm:grid-cols-2">
-											<TextControl
-												id="bir-1604-e-tin"
-												label="Taxpayer Identification Number"
-												value={form.tin}
-												onChange={value => setField("tin", digitsOnly(value, 14))}
-												inputMode="numeric"
-												error={errors.tin}
-											/>
-											<TextControl
-												id="bir-1604-e-rdo"
-												label="RDO Code"
-												value={form.rdoCode}
-												onChange={value => setField("rdoCode", digitsOnly(value, 3))}
-												inputMode="numeric"
-												error={errors.rdoCode}
-											/>
-											<TextControl
-												id="bir-1604-e-agent-name"
-												label="Withholding Agent's Name"
-												value={form.withholdingAgentName}
-												onChange={value => setField("withholdingAgentName", value.toUpperCase())}
-											/>
-											<TextControl
-												id="bir-1604-e-address"
-												label="Registered Address"
-												value={form.registeredAddress}
-												onChange={value => setField("registeredAddress", value.toUpperCase())}
-											/>
-											<TextControl
-												id="bir-1604-e-zip"
-												label="ZIP Code"
-												value={form.zipCode}
-												onChange={value => setField("zipCode", digitsOnly(value, 4))}
-												inputMode="numeric"
-												error={errors.zipCode}
-											/>
-											<TextControl
-												id="bir-1604-e-contact"
-												label="Contact Number"
-												value={form.contactNumber}
-												onChange={value => setField("contactNumber", value)}
-												inputMode="tel"
-											/>
-											<TextControl
-												id="bir-1604-e-email"
-												label="Email Address"
-												value={form.emailAddress}
-												onChange={value => setField("emailAddress", value.toUpperCase())}
-												inputMode="email"
-												type="email"
-											/>
-											<ChoiceGroup legend="Category of Withholding Agent">
-												<Choice
-													id="bir-1604-e-category-private"
-													label="Private"
-													checked={form.category === "private"}
-													onChange={checked => checked && setField("category", "private")}
+										<Section title="Part I - Background Information">
+											<div data-bir-1604-e-fields-grid className="grid gap-3 sm:grid-cols-2">
+												<TextControl
+													id="bir-1604-e-tin"
+													label="Taxpayer Identification Number"
+													value={form.tin}
+													onChange={value => setField("tin", digitsOnly(value, 14))}
+													inputMode="numeric"
+													error={errors.tin}
 												/>
-												<Choice
-													id="bir-1604-e-category-government"
-													label="Government"
-													checked={form.category === "government"}
-													onChange={checked => checked && setField("category", "government")}
+												<TextControl
+													id="bir-1604-e-rdo"
+													label="RDO Code"
+													value={form.rdoCode}
+													onChange={value => setField("rdoCode", digitsOnly(value, 3))}
+													inputMode="numeric"
+													error={errors.rdoCode}
 												/>
-											</ChoiceGroup>
-											<ChoiceGroup legend="If private, top withholding agent?">
-												<Choice
-													id="bir-1604-e-top-yes"
-													label="Top Withholding Agent - Yes"
-													checked={form.topWithholdingAgent === "yes"}
-													onChange={checked => checked && setField("topWithholdingAgent", "yes")}
+												<TextControl
+													id="bir-1604-e-agent-name"
+													label="Withholding Agent's Name"
+													value={form.withholdingAgentName}
+													onChange={value => setField("withholdingAgentName", value.toUpperCase())}
+													maxLength={40}
+													error={errors.withholdingAgentName}
 												/>
-												<Choice
-													id="bir-1604-e-top-no"
-													label="Top Withholding Agent - No"
-													checked={form.topWithholdingAgent === "no"}
-													onChange={checked => checked && setField("topWithholdingAgent", "no")}
+												<TextControl
+													id="bir-1604-e-address"
+													label="Registered Address"
+													value={form.registeredAddress}
+													onChange={value => setField("registeredAddress", value.toUpperCase())}
+													maxLength={71}
+													error={errors.registeredAddress}
 												/>
-											</ChoiceGroup>
-										</div>
-									</Section>
+												<TextControl
+													id="bir-1604-e-zip"
+													label="ZIP Code"
+													value={form.zipCode}
+													onChange={value => setField("zipCode", digitsOnly(value, 4))}
+													inputMode="numeric"
+													error={errors.zipCode}
+												/>
+												<TextControl
+													id="bir-1604-e-contact"
+													label="Contact Number"
+													value={form.contactNumber}
+													onChange={value => setField("contactNumber", value)}
+													inputMode="tel"
+												/>
+												<TextControl
+													id="bir-1604-e-email"
+													label="Email Address"
+													value={form.emailAddress}
+													onChange={value => setField("emailAddress", value.toUpperCase())}
+													inputMode="email"
+													type="email"
+													maxLength={29}
+													error={errors.emailAddress}
+												/>
+												<ChoiceGroup legend="Category of Withholding Agent">
+													<Choice
+														id="bir-1604-e-category-private"
+														label="Private"
+														checked={form.category === "private"}
+														onChange={checked => checked && setField("category", "private")}
+													/>
+													<Choice
+														id="bir-1604-e-category-government"
+														label="Government"
+														checked={form.category === "government"}
+														onChange={checked => checked && setField("category", "government")}
+													/>
+												</ChoiceGroup>
+												<ChoiceGroup legend="If private, top withholding agent?">
+													<Choice
+														id="bir-1604-e-top-yes"
+														label="Top Withholding Agent - Yes"
+														checked={form.topWithholdingAgent === "yes"}
+														onChange={checked => checked && setField("topWithholdingAgent", "yes")}
+													/>
+													<Choice
+														id="bir-1604-e-top-no"
+														label="Top Withholding Agent - No"
+														checked={form.topWithholdingAgent === "no"}
+														onChange={checked => checked && setField("topWithholdingAgent", "no")}
+													/>
+												</ChoiceGroup>
+											</div>
+										</Section>
 
-									{renderRemittanceSection(
-										"schedule1",
-										"Part II - Schedule 1 - BIR Form No. 1601-EQ",
-										QUARTER_NAMES
-									)}
-									{renderRemittanceSection(
-										"schedule2",
-										"Part II - Schedule 2 - BIR Form No. 1606",
-										MONTH_NAMES
-									)}
+										{renderRemittanceSection(
+											"schedule1",
+											"Part II - Schedule 1 - BIR Form No. 1601-EQ",
+											QUARTER_NAMES
+										)}
+										{renderRemittanceSection(
+											"schedule2",
+											"Part II - Schedule 2 - BIR Form No. 1606",
+											MONTH_NAMES
+										)}
 
-									<Section title="Signatory Information">
-										<div data-bir-1604-e-fields-grid className="grid gap-3 sm:grid-cols-2">
-											<TextControl
-												id="bir-1604-e-individual-name"
-												label="Individual Signatory Name"
-												value={form.individualSignatoryName}
-												onChange={value => setField("individualSignatoryName", value.toUpperCase())}
-											/>
-											<TextControl
-												id="bir-1604-e-individual-title"
-												label="Individual Title / Designation"
-												value={form.individualTitle}
-												onChange={value => setField("individualTitle", value.toUpperCase())}
-											/>
-											<TextControl
-												id="bir-1604-e-individual-tin"
-												label="Individual TIN"
-												value={form.individualTin}
-												onChange={value => setField("individualTin", digitsOnly(value, 14))}
-											/>
-											<TextControl
-												id="bir-1604-e-non-individual-name"
-												label="Non-Individual Signatory Name"
-												value={form.nonIndividualSignatoryName}
-												onChange={value =>
-													setField("nonIndividualSignatoryName", value.toUpperCase())
-												}
-											/>
-											<TextControl
-												id="bir-1604-e-non-individual-title"
-												label="Non-Individual Title / Designation"
-												value={form.nonIndividualTitle}
-												onChange={value => setField("nonIndividualTitle", value.toUpperCase())}
-											/>
-											<TextControl
-												id="bir-1604-e-non-individual-tin"
-												label="Non-Individual TIN"
-												value={form.nonIndividualTin}
-												onChange={value => setField("nonIndividualTin", digitsOnly(value, 14))}
-											/>
-											<TextControl
-												id="bir-1604-e-accreditation"
-												label="Tax Agent Accreditation No. / Attorney's Roll No."
-												value={form.taxAgentAccreditationNo}
-												onChange={value => setField("taxAgentAccreditationNo", value.toUpperCase())}
-											/>
-											<TextControl
-												id="bir-1604-e-accreditation-issue"
-												label="Accreditation Date of Issue"
-												value={form.accreditationDateOfIssue}
-												onChange={value => setField("accreditationDateOfIssue", value)}
-												type="date"
-											/>
-											<TextControl
-												id="bir-1604-e-accreditation-expiry"
-												label="Accreditation Date of Expiry"
-												value={form.accreditationDateOfExpiry}
-												onChange={value => setField("accreditationDateOfExpiry", value)}
-												type="date"
-											/>
-										</div>
-									</Section>
+										<Section title="Signatory Information">
+											<div data-bir-1604-e-fields-grid className="grid gap-3 sm:grid-cols-2">
+												<TextControl
+													id="bir-1604-e-individual-name"
+													label="Individual Signatory Name"
+													value={form.individualSignatoryName}
+													onChange={value =>
+														setField("individualSignatoryName", value.toUpperCase())
+													}
+												/>
+												<TextControl
+													id="bir-1604-e-individual-title"
+													label="Individual Title / Designation"
+													value={form.individualTitle}
+													onChange={value => setField("individualTitle", value.toUpperCase())}
+												/>
+												<TextControl
+													id="bir-1604-e-individual-tin"
+													label="Individual TIN"
+													value={form.individualTin}
+													onChange={value => setField("individualTin", digitsOnly(value, 14))}
+												/>
+												<TextControl
+													id="bir-1604-e-non-individual-name"
+													label="Non-Individual Signatory Name"
+													value={form.nonIndividualSignatoryName}
+													onChange={value =>
+														setField("nonIndividualSignatoryName", value.toUpperCase())
+													}
+												/>
+												<TextControl
+													id="bir-1604-e-non-individual-title"
+													label="Non-Individual Title / Designation"
+													value={form.nonIndividualTitle}
+													onChange={value => setField("nonIndividualTitle", value.toUpperCase())}
+												/>
+												<TextControl
+													id="bir-1604-e-non-individual-tin"
+													label="Non-Individual TIN"
+													value={form.nonIndividualTin}
+													onChange={value => setField("nonIndividualTin", digitsOnly(value, 14))}
+												/>
+												<TextControl
+													id="bir-1604-e-accreditation"
+													label="Tax Agent Accreditation No. / Attorney's Roll No."
+													value={form.taxAgentAccreditationNo}
+													onChange={value =>
+														setField("taxAgentAccreditationNo", value.toUpperCase())
+													}
+												/>
+												<TextControl
+													id="bir-1604-e-accreditation-issue"
+													label="Accreditation Date of Issue"
+													value={form.accreditationDateOfIssue}
+													onChange={value => setField("accreditationDateOfIssue", value)}
+													type="date"
+												/>
+												<TextControl
+													id="bir-1604-e-accreditation-expiry"
+													label="Accreditation Date of Expiry"
+													value={form.accreditationDateOfExpiry}
+													onChange={value => setField("accreditationDateOfExpiry", value)}
+													type="date"
+												/>
+											</div>
+										</Section>
 
-									<Section title="Part III - Schedule 3 - Expanded Withholding Tax Payees">
-										<div className="space-y-3">
-											{form.schedule3.map((row, index) => {
-												const prefix = `Schedule 3 - Row ${index + 1}`
-												return (
-													<Group key={index} title={`Payee Row ${index + 1}`}>
-														<div data-bir-1604-e-fields-grid className="grid gap-3 sm:grid-cols-2">
-															<TextControl
-																id={`bir-1604-e-s3-${index}-seq`}
-																label={`${prefix} - Sequence No.`}
-																value={row.sequenceNumber}
-																onChange={value =>
-																	setSchedule3Row(index, "sequenceNumber", digitsOnly(value, 3))
-																}
-															/>
-															<TextControl
-																id={`bir-1604-e-s3-${index}-tin`}
-																label={`${prefix} - TIN`}
-																value={row.tin}
-																onChange={value =>
-																	setSchedule3Row(index, "tin", digitsOnly(value, 14))
-																}
-															/>
-															<TextControl
-																id={`bir-1604-e-s3-${index}-name`}
-																label={`${prefix} - Payee Name`}
-																value={row.name}
-																onChange={value =>
-																	setSchedule3Row(index, "name", value.toUpperCase())
-																}
-															/>
-															<TextControl
-																id={`bir-1604-e-s3-${index}-atc`}
-																label={`${prefix} - ATC`}
-																value={row.atc}
-																onChange={value =>
-																	setSchedule3Row(index, "atc", value.toUpperCase())
-																}
-															/>
-															<TextControl
-																id={`bir-1604-e-s3-${index}-income`}
-																label={`${prefix} - Amount of Income Payment`}
-																value={row.amountOfIncomePayment}
-																onChange={value =>
-																	setSchedule3Row(
-																		index,
-																		"amountOfIncomePayment",
-																		normalizeAmount(value)
-																	)
-																}
-																inputMode="decimal"
-															/>
-															<TextControl
-																id={`bir-1604-e-s3-${index}-rate`}
-																label={`${prefix} - Tax Rate`}
-																value={row.taxRate}
-																onChange={value =>
-																	setSchedule3Row(index, "taxRate", normalizeAmount(value))
-																}
-																inputMode="decimal"
-															/>
-															<TextControl
-																id={`bir-1604-e-s3-${index}-withheld`}
-																label={`${prefix} - Amount of Tax Withheld`}
-																value={formatMoney(calculateExpandedTaxWithheld(row))}
-																readOnly
-															/>
-														</div>
-													</Group>
-												)
-											})}
-											<TextControl
-												id="bir-1604-e-s3-total"
-												label="Schedule 3 - Total Amount of Tax Withheld"
-												value={formatMoney(calculateSchedule3Total(form))}
-												readOnly
-											/>
-										</div>
-									</Section>
+										<Section title="Part III - Schedule 3 - Expanded Withholding Tax Payees">
+											<div className="space-y-3">
+												{form.schedule3.map((row, index) => {
+													const prefix = `Schedule 3 - Row ${index + 1}`
+													return (
+														<Group key={index} title={`Payee Row ${index + 1}`}>
+															<div
+																data-bir-1604-e-fields-grid
+																className="grid gap-3 sm:grid-cols-2"
+															>
+																<TextControl
+																	id={`bir-1604-e-s3-${index}-seq`}
+																	label={`${prefix} - Sequence No.`}
+																	value={row.sequenceNumber}
+																	onChange={value =>
+																		setSchedule3Row(index, "sequenceNumber", digitsOnly(value, 3))
+																	}
+																/>
+																<TextControl
+																	id={`bir-1604-e-s3-${index}-tin`}
+																	label={`${prefix} - TIN`}
+																	value={row.tin}
+																	onChange={value =>
+																		setSchedule3Row(index, "tin", digitsOnly(value, 14))
+																	}
+																/>
+																<TextControl
+																	id={`bir-1604-e-s3-${index}-name`}
+																	label={`${prefix} - Payee Name`}
+																	value={row.name}
+																	onChange={value =>
+																		setSchedule3Row(index, "name", value.toUpperCase())
+																	}
+																/>
+																<TextControl
+																	id={`bir-1604-e-s3-${index}-atc`}
+																	label={`${prefix} - ATC`}
+																	value={row.atc}
+																	onChange={value =>
+																		setSchedule3Row(index, "atc", value.toUpperCase())
+																	}
+																/>
+																<TextControl
+																	id={`bir-1604-e-s3-${index}-income`}
+																	label={`${prefix} - Amount of Income Payment`}
+																	value={row.amountOfIncomePayment}
+																	onChange={value =>
+																		setSchedule3Row(
+																			index,
+																			"amountOfIncomePayment",
+																			normalizeAmount(value)
+																		)
+																	}
+																	inputMode="decimal"
+																/>
+																<TextControl
+																	id={`bir-1604-e-s3-${index}-rate`}
+																	label={`${prefix} - Tax Rate`}
+																	value={row.taxRate}
+																	onChange={value =>
+																		setSchedule3Row(index, "taxRate", normalizeBirRate(value))
+																	}
+																	inputMode="decimal"
+																/>
+																<TextControl
+																	id={`bir-1604-e-s3-${index}-withheld`}
+																	label={`${prefix} - Amount of Tax Withheld`}
+																	value={formatMoney(calculateExpandedTaxWithheld(row))}
+																	readOnly
+																/>
+															</div>
+														</Group>
+													)
+												})}
+												<TextControl
+													id="bir-1604-e-s3-total"
+													label="Schedule 3 - Total Amount of Tax Withheld"
+													value={formatMoney(calculateSchedule3Total(form))}
+													readOnly
+												/>
+											</div>
+										</Section>
 
-									<Section title="Part III - Schedule 4 - Other Payees Exempt from Withholding Tax">
-										<div className="space-y-3">
-											{form.schedule4.map((row, index) => {
-												const prefix = `Schedule 4 - Row ${index + 1}`
-												return (
-													<Group key={index} title={`Payee Row ${index + 1}`}>
-														<div data-bir-1604-e-fields-grid className="grid gap-3 sm:grid-cols-2">
-															<TextControl
-																id={`bir-1604-e-s4-${index}-seq`}
-																label={`${prefix} - Sequence No.`}
-																value={row.sequenceNumber}
-																onChange={value =>
-																	setSchedule4Row(index, "sequenceNumber", digitsOnly(value, 3))
-																}
-															/>
-															<TextControl
-																id={`bir-1604-e-s4-${index}-tin`}
-																label={`${prefix} - TIN`}
-																value={row.tin}
-																onChange={value =>
-																	setSchedule4Row(index, "tin", digitsOnly(value, 14))
-																}
-															/>
-															<TextControl
-																id={`bir-1604-e-s4-${index}-name`}
-																label={`${prefix} - Payee Name`}
-																value={row.name}
-																onChange={value =>
-																	setSchedule4Row(index, "name", value.toUpperCase())
-																}
-															/>
-															<TextControl
-																id={`bir-1604-e-s4-${index}-atc`}
-																label={`${prefix} - ATC`}
-																value={row.atc}
-																onChange={value =>
-																	setSchedule4Row(index, "atc", value.toUpperCase())
-																}
-															/>
-															<TextControl
-																id={`bir-1604-e-s4-${index}-nature`}
-																label={`${prefix} - Nature of Income Payment`}
-																value={row.natureOfIncome}
-																onChange={value =>
-																	setSchedule4Row(index, "natureOfIncome", value.toUpperCase())
-																}
-															/>
-															<TextControl
-																id={`bir-1604-e-s4-${index}-income`}
-																label={`${prefix} - Amount of Income Payment`}
-																value={row.amountOfIncomePayment}
-																onChange={value =>
-																	setSchedule4Row(
-																		index,
-																		"amountOfIncomePayment",
-																		normalizeAmount(value)
-																	)
-																}
-																inputMode="decimal"
-															/>
-														</div>
-													</Group>
-												)
-											})}
-											<TextControl
-												id="bir-1604-e-s4-total"
-												label="Schedule 4 - Total Income Payments Exempt from Withholding Tax"
-												value={formatMoney(calculateSchedule4Total(form))}
-												readOnly
-											/>
-										</div>
-									</Section>
+										<Section title="Part III - Schedule 4 - Other Payees Exempt from Withholding Tax">
+											<div className="space-y-3">
+												{form.schedule4.map((row, index) => {
+													const prefix = `Schedule 4 - Row ${index + 1}`
+													return (
+														<Group key={index} title={`Payee Row ${index + 1}`}>
+															<div
+																data-bir-1604-e-fields-grid
+																className="grid gap-3 sm:grid-cols-2"
+															>
+																<TextControl
+																	id={`bir-1604-e-s4-${index}-seq`}
+																	label={`${prefix} - Sequence No.`}
+																	value={row.sequenceNumber}
+																	onChange={value =>
+																		setSchedule4Row(index, "sequenceNumber", digitsOnly(value, 3))
+																	}
+																/>
+																<TextControl
+																	id={`bir-1604-e-s4-${index}-tin`}
+																	label={`${prefix} - TIN`}
+																	value={row.tin}
+																	onChange={value =>
+																		setSchedule4Row(index, "tin", digitsOnly(value, 14))
+																	}
+																/>
+																<TextControl
+																	id={`bir-1604-e-s4-${index}-name`}
+																	label={`${prefix} - Payee Name`}
+																	value={row.name}
+																	onChange={value =>
+																		setSchedule4Row(index, "name", value.toUpperCase())
+																	}
+																/>
+																<TextControl
+																	id={`bir-1604-e-s4-${index}-atc`}
+																	label={`${prefix} - ATC`}
+																	value={row.atc}
+																	onChange={value =>
+																		setSchedule4Row(index, "atc", value.toUpperCase())
+																	}
+																/>
+																<TextControl
+																	id={`bir-1604-e-s4-${index}-nature`}
+																	label={`${prefix} - Nature of Income Payment`}
+																	value={row.natureOfIncome}
+																	onChange={value =>
+																		setSchedule4Row(index, "natureOfIncome", value.toUpperCase())
+																	}
+																/>
+																<TextControl
+																	id={`bir-1604-e-s4-${index}-income`}
+																	label={`${prefix} - Amount of Income Payment`}
+																	value={row.amountOfIncomePayment}
+																	onChange={value =>
+																		setSchedule4Row(
+																			index,
+																			"amountOfIncomePayment",
+																			normalizeAmount(value)
+																		)
+																	}
+																	inputMode="decimal"
+																/>
+															</div>
+														</Group>
+													)
+												})}
+												<TextControl
+													id="bir-1604-e-s4-total"
+													label="Schedule 4 - Total Income Payments Exempt from Withholding Tax"
+													value={formatMoney(calculateSchedule4Total(form))}
+													readOnly
+												/>
+											</div>
+										</Section>
+									</fieldset>
 								</CardContent>
 							</Card>
 
@@ -743,13 +777,23 @@ export function Bir1604EFormModal({
 						>
 							Download Blank PDF
 						</a>
-						<Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => onOpenChange(false)}
+							disabled={isSaving}
+						>
 							Cancel
 						</Button>
-						<Button type="button" variant="secondary" onClick={onSave}>
-							{editing ? "Update Draft" : "Save Draft"}
+						<Button
+							type="button"
+							variant="secondary"
+							onClick={onSave}
+							disabled={isSaving || readOnly}
+						>
+							{isSaving ? "Saving…" : editing ? "Update Draft" : "Save Draft"}
 						</Button>
-						<Button type="button" onClick={onDownload} disabled={isGenerating}>
+						<Button type="button" onClick={onDownload} disabled={isGenerating || isSaving}>
 							{isGenerating ? "Generating..." : "Fill & Download PDF"}
 						</Button>
 					</DialogFooter>

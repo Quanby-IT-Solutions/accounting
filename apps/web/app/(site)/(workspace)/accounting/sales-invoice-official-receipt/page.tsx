@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from "react"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
-import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import {
 	Dialog,
@@ -16,6 +15,7 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import {
@@ -622,8 +622,6 @@ export default function SalesInvoiceOfficialReceiptPage() {
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex flex-wrap items-center justify-end gap-2">
-					<Badge variant="default">Live API</Badge>
-					<Badge variant="outline">{invoices.length} records</Badge>
 					<Button type="button" onClick={openCreateDialog}>
 						Add Sales Invoice
 					</Button>
@@ -674,7 +672,7 @@ export default function SalesInvoiceOfficialReceiptPage() {
 						</div>
 					</div>
 
-					<div className="mt-4 overflow-x-auto">
+					<RecordTableViewport className="mt-4">
 						<table className="w-full min-w-[980px] text-sm">
 							<thead>
 								<tr className="bg-muted/60 border-b text-left">
@@ -759,7 +757,7 @@ export default function SalesInvoiceOfficialReceiptPage() {
 								) : null}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 					<RecordPagination {...invoicePagination} itemLabel="sales invoices" />
 				</div>
 

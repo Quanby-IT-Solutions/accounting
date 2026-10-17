@@ -326,24 +326,24 @@ export const DEFAULT_OVERDUE_ACCOUNTS: OverdueAccount[] = [
 
 export function getARStatusChip(status: string): string {
 	const map: Record<string, string> = {
-		"Draft": "bg-gray-100 text-gray-700",
-		"Sent": "bg-blue-100 text-blue-700",
-		"Partially Paid": "bg-yellow-100 text-yellow-700",
-		"Paid": "bg-green-100 text-green-700",
-		"Overdue": "bg-red-100 text-red-700",
-		"Cancelled": "bg-gray-100 text-gray-500",
-		"Received": "bg-sky-100 text-sky-700",
-		"Cleared": "bg-green-100 text-green-700",
-		"Bounced": "bg-red-100 text-red-700",
-		"Approved": "bg-emerald-100 text-emerald-700",
-		"Applied": "bg-teal-100 text-teal-700",
-		"Void": "bg-gray-100 text-gray-500",
-		"Active": "bg-orange-100 text-orange-700",
-		"Under Follow-up": "bg-yellow-100 text-yellow-700",
-		"Settled": "bg-green-100 text-green-700",
-		"Written Off": "bg-gray-100 text-gray-500",
+		"Draft": "bg-gray-100 dark:bg-muted/65 text-gray-700 dark:text-slate-300",
+		"Sent": "bg-blue-100 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300",
+		"Partially Paid": "bg-yellow-100 dark:bg-yellow-950/40 text-yellow-700 dark:text-yellow-300",
+		"Paid": "bg-green-100 dark:bg-green-950/40 text-green-700 dark:text-green-300",
+		"Overdue": "bg-red-100 dark:bg-red-950/40 text-red-700 dark:text-red-300",
+		"Cancelled": "bg-gray-100 dark:bg-muted/65 text-gray-500 dark:text-slate-400",
+		"Received": "bg-sky-100 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300",
+		"Cleared": "bg-green-100 dark:bg-green-950/40 text-green-700 dark:text-green-300",
+		"Bounced": "bg-red-100 dark:bg-red-950/40 text-red-700 dark:text-red-300",
+		"Approved": "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300",
+		"Applied": "bg-teal-100 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300",
+		"Void": "bg-gray-100 dark:bg-muted/65 text-gray-500 dark:text-slate-400",
+		"Active": "bg-orange-100 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300",
+		"Under Follow-up": "bg-yellow-100 dark:bg-yellow-950/40 text-yellow-700 dark:text-yellow-300",
+		"Settled": "bg-green-100 dark:bg-green-950/40 text-green-700 dark:text-green-300",
+		"Written Off": "bg-gray-100 dark:bg-muted/65 text-gray-500 dark:text-slate-400",
 	}
-	return map[status] ?? "bg-gray-100 text-gray-700"
+	return map[status] ?? "bg-gray-100 dark:bg-muted/65 text-gray-700 dark:text-slate-300"
 }
 
 export function nextInvoiceNo(records: ARInvoice[]): string {

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModulePagination } from "@/features/gam/components/module-primitives"
@@ -306,35 +307,37 @@ export default function Page() {
 							<option value="FEFO">FEFO</option>
 						</select>
 					</div>
-					<div className="mt-4 overflow-x-auto">
-						<table className="min-w-full divide-y divide-gray-200 text-sm">
-							<thead className="bg-gray-50">
-								<tr>
-									<th className="px-3 py-2 text-left">Rule ID</th>
-									<th className="px-3 py-2 text-left">Category</th>
-									<th className="px-3 py-2 text-left">Warehouse</th>
-									<th className="px-3 py-2 text-left">Policy</th>
-									<th className="px-3 py-2 text-left">Version</th>
-									<th className="px-3 py-2 text-left">Effective</th>
-									<th className="px-3 py-2 text-left">Updated</th>
-								</tr>
-							</thead>
-							<tbody>
-								{paginatedRules.map(rule => (
-									<tr key={rule.id} className="border-b">
-										<td className="px-3 py-2 font-medium">{rule.id}</td>
-										<td className="px-3 py-2">{rule.category}</td>
-										<td className="px-3 py-2">{rule.warehouse}</td>
-										<td className="px-3 py-2">{rule.policy}</td>
-										<td className="px-3 py-2">v{rule.version}</td>
-										<td className="px-3 py-2">{rule.effectiveDate}</td>
-										<td className="text-muted-foreground px-3 py-2 text-xs">
-											{formatDateTime(rule.updatedAt)}
-										</td>
+					<div className="mt-4 min-w-0">
+						<RecordTableViewport>
+							<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+								<thead className="dark:bg-muted/35 bg-gray-50">
+									<tr>
+										<th className="px-3 py-2 text-left">Rule ID</th>
+										<th className="px-3 py-2 text-left">Category</th>
+										<th className="px-3 py-2 text-left">Warehouse</th>
+										<th className="px-3 py-2 text-left">Policy</th>
+										<th className="px-3 py-2 text-left">Version</th>
+										<th className="px-3 py-2 text-left">Effective</th>
+										<th className="px-3 py-2 text-left">Updated</th>
 									</tr>
-								))}
-							</tbody>
-						</table>
+								</thead>
+								<tbody>
+									{paginatedRules.map(rule => (
+										<tr key={rule.id} className="border-b">
+											<td className="px-3 py-2 font-medium">{rule.id}</td>
+											<td className="px-3 py-2">{rule.category}</td>
+											<td className="px-3 py-2">{rule.warehouse}</td>
+											<td className="px-3 py-2">{rule.policy}</td>
+											<td className="px-3 py-2">v{rule.version}</td>
+											<td className="px-3 py-2">{rule.effectiveDate}</td>
+											<td className="text-muted-foreground px-3 py-2 text-xs">
+												{formatDateTime(rule.updatedAt)}
+											</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</RecordTableViewport>
 						<ModulePagination
 							page={page}
 							totalPages={totalPages}
@@ -420,7 +423,7 @@ export default function Page() {
 							Log Override
 						</button>
 					</div>
-					{error && <p className="mt-2 text-sm text-rose-600">{error}</p>}
+					{error && <p className="mt-2 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
 					<div className="mt-3 rounded-md border p-3 text-xs">
 						<p className="font-medium">
 							Suggested Pick Order ({applicableRule?.policy ?? "No rule"})

@@ -48,38 +48,38 @@ export function todayDateInput() {
 export function statusTone(status: string) {
 	switch (status) {
 		case "Acquired":
-			return "bg-sky-50 text-sky-700 border-sky-200"
+			return "bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800"
 		case "Issued":
-			return "bg-emerald-50 text-emerald-700 border-emerald-200"
+			return "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800"
 		case "Transferred":
-			return "bg-amber-50 text-amber-700 border-amber-200"
+			return "bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800"
 		case "Returned":
-			return "bg-cyan-50 text-cyan-700 border-cyan-200"
+			return "bg-cyan-50 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-300 border-cyan-200 dark:border-cyan-800"
 		case "PulledOut":
-			return "bg-orange-50 text-orange-700 border-orange-200"
+			return "bg-orange-50 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300 border-orange-200 dark:border-orange-800"
 		case "Disposed":
-			return "bg-rose-50 text-rose-700 border-rose-200"
+			return "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800"
 		default:
-			return "bg-muted text-slate-700 border-slate-200"
+			return "bg-muted text-slate-700 dark:text-slate-300 border-slate-200 dark:border-border"
 	}
 }
 
 export function eventTone(eventType: string) {
 	switch (eventType) {
 		case "Acquisition":
-			return "bg-sky-50 text-sky-700"
+			return "bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300"
 		case "Issuance":
-			return "bg-emerald-50 text-emerald-700"
+			return "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
 		case "Transfer":
-			return "bg-amber-50 text-amber-700"
+			return "bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
 		case "Return":
-			return "bg-cyan-50 text-cyan-700"
+			return "bg-cyan-50 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-300"
 		case "Pullout":
-			return "bg-orange-50 text-orange-700"
+			return "bg-orange-50 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300"
 		case "Disposal":
-			return "bg-rose-50 text-rose-700"
+			return "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
 		default:
-			return "bg-muted text-slate-700"
+			return "bg-muted text-slate-700 dark:text-slate-300"
 	}
 }
 

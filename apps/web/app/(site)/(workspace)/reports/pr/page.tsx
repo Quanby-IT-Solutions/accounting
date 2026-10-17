@@ -21,6 +21,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/core/components/ui/dialog"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import {
@@ -1095,9 +1096,9 @@ export default function Page() {
 						/>
 					</div>
 
-					<div className="mt-4 overflow-x-auto">
-						<table className="min-w-full divide-y divide-gray-200 text-sm">
-							<thead className="bg-gray-50">
+					<RecordTableViewport className="mt-4">
+						<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+							<thead className="dark:bg-muted/35 bg-gray-50">
 								<tr>
 									<th className="px-3 py-2 text-left">PR No.</th>
 									<th className="px-3 py-2 text-left">Project / Purpose</th>
@@ -1135,7 +1136,7 @@ export default function Page() {
 											)}
 										</td>
 										<td className="px-3 py-2">
-											<span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
+											<span className="dark:bg-muted/65 inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700 dark:text-slate-300">
 												{record.status}
 											</span>
 										</td>
@@ -1193,7 +1194,7 @@ export default function Page() {
 								)}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 					<ModulePagination
 						page={page}
 						totalPages={totalPages}
@@ -1228,11 +1229,13 @@ export default function Page() {
 						</TabsList>
 
 						<TabsContent value="basic" className="mt-4 space-y-3">
-							<div className="rounded-md border border-indigo-200 bg-indigo-50 p-4">
+							<div className="rounded-md border border-indigo-200 bg-indigo-50 p-4 dark:border-indigo-800 dark:bg-indigo-950/40">
 								<p className="text-muted-foreground text-xs font-medium">PR Number</p>
-								<p className="text-sm text-slate-600 italic">Auto-generated on save</p>
+								<p className="text-sm text-slate-600 italic dark:text-slate-300">
+									Auto-generated on save
+								</p>
 							</div>
-							<div className="space-y-2 rounded-md border border-emerald-200 bg-emerald-50 p-4">
+							<div className="space-y-2 rounded-md border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-800 dark:bg-emerald-950/40">
 								<label className="text-muted-foreground block text-xs font-medium">
 									Released APP Budget *
 								</label>
@@ -1393,7 +1396,7 @@ export default function Page() {
 						<TabsContent value="items" className="mt-4 space-y-3">
 							<div className="overflow-x-auto rounded-md border">
 								<table className="min-w-full border-collapse text-xs">
-									<thead className="bg-gray-50">
+									<thead className="dark:bg-muted/35 bg-gray-50">
 										<tr>
 											<th className="border p-2 text-left">Stock/Property No.</th>
 											<th className="border p-2 text-left">Unit</th>
@@ -1672,7 +1675,9 @@ export default function Page() {
 							placeholder='Type "Confirm"'
 							className="w-full rounded-md border px-3 py-2 text-sm"
 						/>
-						{approveError ? <p className="text-sm text-rose-600">{approveError}</p> : null}
+						{approveError ? (
+							<p className="text-sm text-rose-600 dark:text-rose-400">{approveError}</p>
+						) : null}
 					</div>
 					<DialogFooter>
 						<Button
@@ -1731,7 +1736,7 @@ export default function Page() {
 						</TabsList>
 
 						<TabsContent value="basic" className="mt-4 space-y-3">
-							<div className="rounded-md border border-indigo-200 bg-indigo-50 p-4">
+							<div className="rounded-md border border-indigo-200 bg-indigo-50 p-4 dark:border-indigo-800 dark:bg-indigo-950/40">
 								<p className="text-muted-foreground text-xs font-medium">PR Number</p>
 								<p className="text-sm font-semibold">{editRecordId ?? ""}</p>
 							</div>
@@ -1843,7 +1848,7 @@ export default function Page() {
 						<TabsContent value="items" className="mt-4 space-y-3">
 							<div className="overflow-x-auto rounded-md border">
 								<table className="min-w-full border-collapse text-xs">
-									<thead className="bg-gray-50">
+									<thead className="dark:bg-muted/35 bg-gray-50">
 										<tr>
 											<th className="border p-2 text-left">Stock/Property No.</th>
 											<th className="border p-2 text-left">Unit</th>

@@ -4,27 +4,58 @@ import { promisify } from "node:util"
 import { expect, test, type Page } from "@playwright/test"
 import { PDFDocument } from "pdf-lib"
 
+import { loginToBirWorkspace, openSampleBirForm } from "./fixtures/bir-form-editor"
+
 const execFileAsync = promisify(execFile)
 
-async function loginAsSuperAdministrator(page: Page) {
-	await page.goto("/login")
-	await page.getByRole("button", { name: /complete demo|Super Administrator/i }).click()
-	await page.waitForURL(url => !url.pathname.endsWith("/login"), { timeout: 15_000 })
-}
-
 async function openCreateModal(page: Page) {
-	await page.goto("/accounting/bir-forms/0605")
-	await page.getByRole("button", { name: "Manual 0605 payment", exact: true }).click()
-	return page.getByRole("dialog", { name: "Create BIR Form No. 0605 - Payment Form" })
+	return openSampleBirForm(page, "0605")
 }
 
 test.beforeEach(async ({ page }) => {
-	await loginAsSuperAdministrator(page)
+	await loginToBirWorkspace(page)
 })
 
 test("locks values brought forward from a finalized tax return", async ({ page }) => {
+	const report = {
+		id: 1,
+		branchId: null,
+		reportType: "2550Q",
+		status: "finalized",
+		periodStart: "2027-01-01",
+		periodEnd: "2027-03-31",
+		summary: { vatPayable: "1000.00", calculationVersion: "exact-cent-v2" },
+	}
+	await page.route("**/api/v1/bir-reports/1", route => route.fulfill({ json: report }))
+	await page.route("**/api/v1/bir-forms/prefill", route =>
+		route.fulfill({
+			json: {
+				supported: true,
+				reason: null,
+				reportRun: report,
+				formData: {
+					tin: "123456789000",
+					taxpayerName: "LINKED RETURN TEST COMPANY",
+					registeredAddress: "123 TEST STREET",
+					rdoCode: "045",
+					zipCode: "1000",
+					atc: "VT010",
+					taxTypeCode: "VAT",
+					basicTax: "1000.00",
+					calendar: true,
+					fiscal: false,
+					quarter: "1st",
+					yearEndedMonth: "12",
+					yearEndedYear: "2027",
+					returnPeriod: "2027-03-31",
+					classification: "non-individual",
+					fullPayment: true,
+				},
+			},
+		})
+	)
 	await page.goto("/accounting/bir-forms/0605?reportRunId=1")
-	const dialog = page.getByRole("dialog", { name: "Create BIR Form No. 0605 - Payment Form" })
+	const dialog = page.getByRole("dialog")
 	await expect(dialog.getByText(/linked to a finalized return/i)).toBeVisible()
 	await expect(dialog.getByLabel("ATC")).toHaveValue("VT010")
 	await expect(dialog.getByLabel("ATC")).toHaveAttribute("readonly", "")

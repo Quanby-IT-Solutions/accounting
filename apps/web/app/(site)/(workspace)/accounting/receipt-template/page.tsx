@@ -486,7 +486,10 @@ export default function ReceiptTemplatePage() {
 								<CardDescription>Configure the saved layout used by this template.</CardDescription>
 							</div>
 							{hasUnsavedChanges ? (
-								<Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-700">
+								<Badge
+									variant="outline"
+									className="border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+								>
 									Unsaved
 								</Badge>
 							) : (

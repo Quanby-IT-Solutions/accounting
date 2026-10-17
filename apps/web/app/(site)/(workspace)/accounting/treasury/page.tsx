@@ -153,15 +153,15 @@ function getErrorMessage(error: unknown, fallback: string) {
 function getStatusBadgeClass(status: string) {
 	const normalized = status.toLowerCase()
 	if (["active", "released", "audited"].includes(normalized)) {
-		return "bg-emerald-100 text-emerald-700"
+		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
 	}
 	if (["approved", "reconciled"].includes(normalized)) {
-		return "bg-sky-100 text-sky-700"
+		return "bg-sky-100 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300"
 	}
 	if (["draft", "for review", "inactive"].includes(normalized)) {
-		return "bg-amber-100 text-amber-800"
+		return "bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300"
 	}
-	return "bg-slate-100 text-slate-700"
+	return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
 }
 
 function buildEmptyAccountForm(defaultCurrency: string) {
@@ -394,7 +394,7 @@ function TransactionFormPanel({
 }) {
 	return (
 		<div className="space-y-4">
-			<div className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-800">
+			<div className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-800 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300">
 				Provide a reference number when possible so Treasury can auto-link the movement to a
 				matching general-ledger account.
 			</div>
@@ -520,7 +520,7 @@ function TransferFormPanel({
 }) {
 	return (
 		<div className="space-y-4">
-			<div className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-800">
+			<div className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-800 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300">
 				A transfer records two linked legs — a debit on the source account and a credit on the
 				destination. Source and destination must be different.
 			</div>
@@ -615,7 +615,7 @@ function StatementImportPanel({
 }) {
 	return (
 		<div className="space-y-4">
-			<div className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-800">
+			<div className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-800 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300">
 				Upload a CSV with columns for <strong>date</strong>, <strong>description</strong>,
 				<strong>debit</strong>, <strong>credit</strong>, and optionally <strong>reference</strong>.
 			</div>
@@ -1251,7 +1251,7 @@ export default function TreasuryPage() {
 		>
 			<div className="space-y-5">
 				{pageError ? (
-					<div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+					<div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300">
 						{getErrorMessage(pageError, "Unable to load Treasury data.")}
 					</div>
 				) : null}
@@ -1281,9 +1281,9 @@ export default function TreasuryPage() {
 									</p>
 								</div>
 								<ModuleTableShell className="mt-0">
-									<table className="min-w-160 w-full border-collapse text-sm">
+									<table className="w-full min-w-160 border-collapse text-sm">
 										<thead>
-											<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
+											<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
 												<th className="px-4 py-3">Bank</th>
 												<th className="px-4 py-3">Account</th>
 												<th className="px-4 py-3">Balance</th>
@@ -1318,9 +1318,9 @@ export default function TreasuryPage() {
 									</p>
 								</div>
 								<ModuleTableShell className="mt-0">
-									<table className="min-w-160 w-full border-collapse text-sm">
+									<table className="w-full min-w-160 border-collapse text-sm">
 										<thead>
-											<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
+											<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
 												<th className="px-4 py-3">Release Ref</th>
 												<th className="px-4 py-3">Fund Source</th>
 												<th className="px-4 py-3">Released</th>
@@ -1361,9 +1361,9 @@ export default function TreasuryPage() {
 								</p>
 							</div>
 							<ModuleTableShell className="mt-0">
-								<table className="min-w-190 w-full border-collapse text-sm">
+								<table className="w-full min-w-190 border-collapse text-sm">
 									<thead>
-										<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
+										<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
 											<th className="px-4 py-3">Date</th>
 											<th className="px-4 py-3">Account</th>
 											<th className="px-4 py-3">Description</th>
@@ -1385,11 +1385,11 @@ export default function TreasuryPage() {
 													<td className="px-4 py-3">{formatCurrency(transaction.creditAmount)}</td>
 													<td className="px-4 py-3">
 														{transaction.glAccountCode ? (
-															<span className="rounded-full bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-700">
+															<span className="rounded-full bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
 																{transaction.glAccountCode}
 															</span>
 														) : (
-															<span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800">
+															<span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
 																Unmatched
 															</span>
 														)}
@@ -1441,9 +1441,9 @@ export default function TreasuryPage() {
 							</ModuleSearchFilterRow>
 
 							<ModuleTableShell>
-								<table className="min-w-215 w-full border-collapse text-sm">
+								<table className="w-full min-w-215 border-collapse text-sm">
 									<thead>
-										<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
+										<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
 											<th className="px-4 py-3">Bank</th>
 											<th className="px-4 py-3">Account</th>
 											<th className="px-4 py-3">Account No.</th>
@@ -1525,7 +1525,7 @@ export default function TreasuryPage() {
 						</div>
 
 						{lastImportResult ? (
-							<div className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800">
+							<div className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300">
 								Imported <strong>{lastImportResult.importedCount}</strong> row(s) from
 								<strong>{lastImportResult.fileName}</strong>. Skipped{" "}
 								{lastImportResult.skippedCount}
@@ -1583,9 +1583,9 @@ export default function TreasuryPage() {
 							</ModuleSearchFilterRow>
 
 							<ModuleTableShell>
-								<table className="min-w-270 w-full border-collapse text-sm">
+								<table className="w-full min-w-270 border-collapse text-sm">
 									<thead>
-										<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
+										<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
 											<th className="px-4 py-3">Date</th>
 											<th className="px-4 py-3">Bank Account</th>
 											<th className="px-4 py-3">Type</th>
@@ -1627,7 +1627,7 @@ export default function TreasuryPage() {
 																</div>
 															</div>
 														) : (
-															<span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800">
+															<span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
 																Awaiting match
 															</span>
 														)}
@@ -1741,9 +1741,9 @@ export default function TreasuryPage() {
 							</ModuleSearchFilterRow>
 
 							<ModuleTableShell>
-								<table className="min-w-280 w-full border-collapse text-sm">
+								<table className="w-full min-w-280 border-collapse text-sm">
 									<thead>
-										<tr className="bg-muted/40 text-muted-foreground text-left text-xs uppercase tracking-wide">
+										<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
 											<th className="px-4 py-3">Fund Release</th>
 											<th className="px-4 py-3">Department</th>
 											<th className="px-4 py-3">Fund Source</th>

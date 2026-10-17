@@ -25,9 +25,9 @@ const AR_RECORD_TYPES: {
 		label: "Billing Invoice",
 		description: "Issue a new accounts receivable billing invoice to a client or member.",
 		badge: "INV",
-		color: "text-sky-700",
-		border: "border-sky-300",
-		bg: "bg-sky-50 hover:bg-sky-100",
+		color: "text-sky-700 dark:text-sky-300",
+		border: "border-sky-300 dark:border-sky-800",
+		bg: "bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-950/40",
 		icon: "🧾",
 	},
 	{
@@ -35,9 +35,9 @@ const AR_RECORD_TYPES: {
 		label: "Payment Collection",
 		description: "Record a payment received from a client and issue an official receipt.",
 		badge: "OR",
-		color: "text-emerald-700",
-		border: "border-emerald-300",
-		bg: "bg-emerald-50 hover:bg-emerald-100",
+		color: "text-emerald-700 dark:text-emerald-300",
+		border: "border-emerald-300 dark:border-emerald-800",
+		bg: "bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-950/40",
 		icon: "💳",
 	},
 	{
@@ -45,9 +45,9 @@ const AR_RECORD_TYPES: {
 		label: "Credit Memo",
 		description: "Issue a credit adjustment for overpayment, cancellation, or rate correction.",
 		badge: "CM",
-		color: "text-purple-700",
-		border: "border-purple-300",
-		bg: "bg-purple-50 hover:bg-purple-100",
+		color: "text-purple-700 dark:text-purple-300",
+		border: "border-purple-300 dark:border-purple-800",
+		bg: "bg-purple-50 dark:bg-purple-950/40 hover:bg-purple-100 dark:hover:bg-purple-950/40",
 		icon: "📝",
 	},
 	{
@@ -55,9 +55,9 @@ const AR_RECORD_TYPES: {
 		label: "Overdue Account",
 		description: "Log and follow up on overdue accounts. Issue demand notices.",
 		badge: "OD",
-		color: "text-orange-700",
-		border: "border-orange-300",
-		bg: "bg-orange-50 hover:bg-orange-100",
+		color: "text-orange-700 dark:text-orange-300",
+		border: "border-orange-300 dark:border-orange-800",
+		bg: "bg-orange-50 dark:bg-orange-950/40 hover:bg-orange-100 dark:hover:bg-orange-950/40",
 		icon: "⚠️",
 	},
 ]
@@ -100,7 +100,7 @@ export function ARRecordPicker({
 								</span>
 							</div>
 							<p className={`text-sm font-semibold ${rt.color}`}>{rt.label}</p>
-							<p className="text-xs text-gray-600">{rt.description}</p>
+							<p className="text-xs text-gray-600 dark:text-slate-300">{rt.description}</p>
 						</button>
 					))}
 				</div>

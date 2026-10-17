@@ -1,20 +1,15 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react"
 import { toast } from "sonner"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/core/components/ui/card"
+import { Card, CardContent } from "@/core/components/ui/card"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import {
 	Select,
 	SelectContent,
@@ -27,6 +22,10 @@ import {
 	type BirFormSlug,
 } from "@/features/accounting-fmis/bir-form-catalog"
 import { useBirFormWorkspace } from "@/features/bir-compliance/api/use-bir-form-workspace"
+import {
+	birFormFilingPeriod,
+	hasInvalidDraftFields,
+} from "@/features/bir-compliance/lib/form-draft"
 
 import { Bir0605FormModal } from "./0605-form-modal"
 import {
@@ -249,116 +248,133 @@ import {
 	pdf1702QDataUrlFromBytes,
 } from "./1702q-pdf"
 
+type BirFormDisplayStatus =
+	| "Draft"
+	| "Generated"
+	| "Reviewed"
+	| "Ready for Filing"
+	| "Filed"
+	| "Voided"
+
+const FORM_STATUS_LABELS: Record<string, BirFormDisplayStatus> = {
+	draft: "Draft",
+	generated: "Generated",
+	reviewed: "Reviewed",
+	finalized: "Ready for Filing",
+	submitted: "Filed",
+	voided: "Voided",
+}
+
 type BirFormRecord = {
 	id: string
 	formNo: string
 	data: Bir0605FormData
-	status: "Draft" | "Ready for Filing"
+	status: BirFormDisplayStatus
 }
 
 type Bir0619ERecord = {
 	id: string
 	formNo: string
 	data: Bir0619EFormData
-	status: "Draft" | "Ready for Filing"
+	status: BirFormDisplayStatus
 }
 
 type Bir0619FRecord = {
 	id: string
 	formNo: string
 	data: Bir0619FFormData
-	status: "Draft" | "Ready for Filing"
+	status: BirFormDisplayStatus
 }
 
 type Bir1601FQRecord = {
 	id: string
 	formNo: string
 	data: Bir1601FQFormData
-	status: "Draft" | "Ready for Filing"
+	status: BirFormDisplayStatus
 }
 
 type Bir1601CRecord = {
 	id: string
 	formNo: string
 	data: Bir1601CFormData
-	status: "Draft" | "Ready for Filing"
+	status: BirFormDisplayStatus
 }
 
 type Bir1601EQRecord = {
 	id: string
 	formNo: string
 	data: Bir1601EQFormData
-	status: "Draft" | "Ready for Filing"
+	status: BirFormDisplayStatus
 }
 
 type Bir1604CRecord = {
 	id: string
 	formNo: string
 	data: Bir1604CFormData
-	status: "Draft" | "Ready for Filing"
+	status: BirFormDisplayStatus
 }
 
 type Bir1604ERecord = {
 	id: string
 	formNo: string
 	data: Bir1604EFormData
-	status: "Draft" | "Ready for Filing"
+	status: BirFormDisplayStatus
 }
 
 type Bir1604FRecord = {
 	id: string
 	formNo: string
 	data: Bir1604FFormData
-	status: "Draft" | "Ready for Filing"
+	status: BirFormDisplayStatus
 }
 
 type Bir1700Record = {
 	id: string
 	formNo: string
 	data: Bir1700FormData
-	status: "Draft" | "Ready for Filing"
+	status: BirFormDisplayStatus
 }
 
 type Bir1701Record = {
 	id: string
 	formNo: string
 	data: Bir1701FormData
-	status: "Draft" | "Ready for Filing"
+	status: BirFormDisplayStatus
 }
 
 type Bir1701MsRecord = {
 	id: string
 	formNo: string
 	data: Bir1701MsFormData
-	status: "Draft" | "Ready for Filing"
+	status: BirFormDisplayStatus
 }
 
 type Bir1701ARecord = {
 	id: string
 	formNo: string
 	data: Bir1701AFormData
-	status: "Draft" | "Ready for Filing"
+	status: BirFormDisplayStatus
 }
 
 type Bir1701QRecord = {
 	id: string
 	formNo: string
 	data: Bir1701QFormData
-	status: "Draft" | "Ready for Filing"
+	status: BirFormDisplayStatus
 }
 
 type Bir1702QRecord = {
 	id: string
 	formNo: string
 	data: Bir1702QFormData
-	status: "Draft" | "Ready for Filing"
+	status: BirFormDisplayStatus
 }
 
 function filterFormRecords<
 	TRecord extends {
 		formNo: string
 		data: unknown
-		status: "Draft" | "Ready for Filing"
+		status: BirFormDisplayStatus
 	},
 >(records: readonly TRecord[], search: string, status: "all" | TRecord["status"]) {
 	const normalizedSearch = search.trim().toLowerCase()
@@ -378,29 +394,115 @@ type SharedBirFormSlug = Exclude<
 
 export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug }) {
 	const formMeta = getBirFormCatalogEntry(formSlug)
-	const { persistDraft, persistedRecords } = useBirFormWorkspace(formMeta.formNo)
-	function persistCurrentDraft(
-		formNumber: string,
-		formData: Record<string, unknown>,
-		templatePath: string
+	const { persistDraft, persistedRecords, recordsQuery, isSaving, prefillMutation } =
+		useBirFormWorkspace(formMeta.formNo, true)
+
+	const companyPrefillRequest = useRef(0)
+
+	async function prefillCompany<TData extends object>(
+		initial: TData,
+		update: Dispatch<SetStateAction<TData>>
 	) {
-		const rawYear =
-			formData.yearEndedYear ?? formData.year ?? formData.taxableYear ?? formData.monthOf
-		const filingYear =
-			Number(String(rawYear ?? new Date().getFullYear()).slice(0, 4)) || new Date().getFullYear()
-		void persistDraft({ formNumber, filingYear, formData, templatePath })
+		const request = ++companyPrefillRequest.current
+		try {
+			const { periodStart, periodEnd } = birFormFilingPeriod(initial as Record<string, unknown>)
+			const result = await prefillMutation.mutateAsync({
+				formType: formMeta.formNo,
+				periodStart,
+				periodEnd,
+			})
+			if (request !== companyPrefillRequest.current) return
+			const company = result.formData
+			const details = {
+				tin: company.taxpayerTin,
+				withholdingAgentName: company.taxpayerName,
+				registeredAddress: company.registeredAddress,
+				zipCode: company.zipCode,
+				contactNumber: company.contactNumber,
+				emailAddress: company.emailAddress,
+				rdoCode: company.rdoCode,
+			}
+			update(current => {
+				const next = { ...current }
+				for (const [key, value] of Object.entries(details)) {
+					const field = key as keyof TData
+					// A late profile response must not replace anything the user has typed.
+					if (field in initial && current[field] === initial[field] && typeof value === "string") {
+						next[field] = value as TData[keyof TData]
+					}
+				}
+				return next
+			})
+		} catch {
+			if (request === companyPrefillRequest.current)
+				toast.error("Company details could not be loaded. Enter the taxpayer details manually.")
+		}
+	}
+
+	function savedRecords<TData extends object>(formType: string, blank: () => TData) {
+		return persistedRecords
+			.filter(record => record.formType === formType)
+			.map(record => ({
+				id: String(record.id),
+				formNo: record.formNumber,
+				data: { ...blank(), ...record.formData } as TData,
+				status: FORM_STATUS_LABELS[record.status] ?? "Draft",
+			}))
+	}
+
+	async function saveCurrentDraft<TData extends object>(
+		data: TData,
+		editingId: string | null,
+		templatePath: string,
+		errors: Partial<Record<keyof TData, string>>,
+		close: () => void
+	) {
+		if (isSaving) return
+		if (hasInvalidDraftFields(data, errors)) {
+			toast.error(`Correct the highlighted ${formMeta.formNo} fields before saving.`, {
+				position: "top-center",
+			})
+			return
+		}
+		const existing = editingId
+			? persistedRecords.find(record => String(record.id) === editingId)
+			: undefined
+		if (editingId && !existing) {
+			toast.error("The saved form could not be found. Reload the records before editing.")
+			return
+		}
+		if (existing && !["draft", "generated"].includes(existing.status)) {
+			toast.error("Reviewed, finalized, filed, and voided forms are read-only.")
+			return
+		}
+		companyPrefillRequest.current += 1
+		let period: ReturnType<typeof birFormFilingPeriod>
+		try {
+			period = birFormFilingPeriod(data as Record<string, unknown>)
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "Enter a valid filing period.")
+			return
+		}
+		const saved = await persistDraft({
+			id: existing?.id,
+			branchId: existing?.branchId ?? undefined,
+			reportRunId: existing?.reportRunId ?? undefined,
+			formNumber:
+				existing?.formNumber ??
+				`BIR-${formMeta.formNo}-${period.filingYear}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+			...period,
+			formData: structuredClone(data) as Record<string, unknown>,
+			templatePath,
+			status: existing?.status === "generated" ? "generated" : "draft",
+		})
+		if (!saved) return
+		toast.success(`BIR Form ${formMeta.formNo} draft ${existing ? "updated" : "saved"}.`)
+		close()
 	}
 	const [search, setSearch] = useState("")
-	const [statusFilter, setStatusFilter] = useState<"all" | "Draft" | "Ready for Filing">("all")
+	const [statusFilter, setStatusFilter] = useState<"all" | BirFormDisplayStatus>("all")
 	const [form, setForm] = useState<Bir0605FormData>(() => createBlankBir0605Form())
-	const [records, setRecords] = useState<BirFormRecord[]>([
-		{
-			id: "bir-0605-2026-0001",
-			formNo: "BIR-0605-2026-0001",
-			data: createBlankBir0605Form(),
-			status: "Draft",
-		},
-	])
+	const records: BirFormRecord[] = savedRecords("0605", createBlankBir0605Form)
 	const [isFormOpen, setIsFormOpen] = useState(false)
 	const [editingRecordId, setEditingRecordId] = useState<string | null>(null)
 	const [isGenerating, setIsGenerating] = useState(false)
@@ -408,14 +510,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	const [previewSource, setPreviewSource] = useState(BIR_0605_TEMPLATE_URL)
 	const [previewError, setPreviewError] = useState<string | null>(null)
 	const [form0619E, setForm0619E] = useState<Bir0619EFormData>(() => createBlankBir0619EForm())
-	const [records0619E, setRecords0619E] = useState<Bir0619ERecord[]>([
-		{
-			id: "bir-0619-e-2027-0001",
-			formNo: "BIR-0619-E-2027-0001",
-			data: createBlankBir0619EForm(),
-			status: "Draft",
-		},
-	])
+	const records0619E: Bir0619ERecord[] = savedRecords("0619-E", createBlankBir0619EForm)
 	const [is0619EOpen, setIs0619EOpen] = useState(false)
 	const [editing0619ERecordId, setEditing0619ERecordId] = useState<string | null>(null)
 	const [is0619EGenerating, setIs0619EGenerating] = useState(false)
@@ -423,14 +518,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	const [preview0619ESource, setPreview0619ESource] = useState(BIR_0619_E_TEMPLATE_URL)
 	const [preview0619EError, setPreview0619EError] = useState<string | null>(null)
 	const [form0619F, setForm0619F] = useState<Bir0619FFormData>(() => createBlankBir0619FForm())
-	const [records0619F, setRecords0619F] = useState<Bir0619FRecord[]>([
-		{
-			id: "bir-0619-f-2027-0001",
-			formNo: "BIR-0619-F-2027-0001",
-			data: createBlankBir0619FForm(),
-			status: "Draft",
-		},
-	])
+	const records0619F: Bir0619FRecord[] = savedRecords("0619-F", createBlankBir0619FForm)
 	const [is0619FOpen, setIs0619FOpen] = useState(false)
 	const [editing0619FRecordId, setEditing0619FRecordId] = useState<string | null>(null)
 	const [is0619FGenerating, setIs0619FGenerating] = useState(false)
@@ -438,14 +526,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	const [preview0619FSource, setPreview0619FSource] = useState(BIR_0619_F_TEMPLATE_URL)
 	const [preview0619FError, setPreview0619FError] = useState<string | null>(null)
 	const [form1601FQ, setForm1601FQ] = useState<Bir1601FQFormData>(() => createBlankBir1601FQForm())
-	const [records1601FQ, setRecords1601FQ] = useState<Bir1601FQRecord[]>([
-		{
-			id: "bir-1601-fq-2027-0001",
-			formNo: "BIR-1601-FQ-2027-0001",
-			data: createBlankBir1601FQForm(),
-			status: "Draft",
-		},
-	])
+	const records1601FQ: Bir1601FQRecord[] = savedRecords("1601-FQ", createBlankBir1601FQForm)
 	const [is1601FQOpen, setIs1601FQOpen] = useState(false)
 	const [editing1601FQRecordId, setEditing1601FQRecordId] = useState<string | null>(null)
 	const [is1601FQGenerating, setIs1601FQGenerating] = useState(false)
@@ -453,14 +534,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	const [preview1601FQSource, setPreview1601FQSource] = useState(BIR_1601_FQ_TEMPLATE_URL)
 	const [preview1601FQError, setPreview1601FQError] = useState<string | null>(null)
 	const [form1601C, setForm1601C] = useState<Bir1601CFormData>(() => createBlankBir1601CForm())
-	const [records1601C, setRecords1601C] = useState<Bir1601CRecord[]>([
-		{
-			id: "bir-1601-c-2027-0001",
-			formNo: "BIR-1601-C-2027-0001",
-			data: createBlankBir1601CForm(),
-			status: "Draft",
-		},
-	])
+	const records1601C: Bir1601CRecord[] = savedRecords("1601-C", createBlankBir1601CForm)
 	const [is1601COpen, setIs1601COpen] = useState(false)
 	const [editing1601CRecordId, setEditing1601CRecordId] = useState<string | null>(null)
 	const [is1601CGenerating, setIs1601CGenerating] = useState(false)
@@ -468,14 +542,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	const [preview1601CSource, setPreview1601CSource] = useState(BIR_1601_C_TEMPLATE_URL)
 	const [preview1601CError, setPreview1601CError] = useState<string | null>(null)
 	const [form1601EQ, setForm1601EQ] = useState<Bir1601EQFormData>(() => createBlankBir1601EQForm())
-	const [records1601EQ, setRecords1601EQ] = useState<Bir1601EQRecord[]>([
-		{
-			id: "bir-1601-eq-2027-0001",
-			formNo: "BIR-1601-EQ-2027-0001",
-			data: createBlankBir1601EQForm(),
-			status: "Draft",
-		},
-	])
+	const records1601EQ: Bir1601EQRecord[] = savedRecords("1601-EQ", createBlankBir1601EQForm)
 	const [is1601EQOpen, setIs1601EQOpen] = useState(false)
 	const [editing1601EQRecordId, setEditing1601EQRecordId] = useState<string | null>(null)
 	const [is1601EQGenerating, setIs1601EQGenerating] = useState(false)
@@ -483,14 +550,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	const [preview1601EQSource, setPreview1601EQSource] = useState(BIR_1601_EQ_TEMPLATE_URL)
 	const [preview1601EQError, setPreview1601EQError] = useState<string | null>(null)
 	const [form1604C, setForm1604C] = useState<Bir1604CFormData>(() => createBlankBir1604CForm())
-	const [records1604C, setRecords1604C] = useState<Bir1604CRecord[]>([
-		{
-			id: "bir-1604-c-2027-0001",
-			formNo: "BIR-1604-C-2027-0001",
-			data: createBlankBir1604CForm(),
-			status: "Draft",
-		},
-	])
+	const records1604C: Bir1604CRecord[] = savedRecords("1604-C", createBlankBir1604CForm)
 	const [is1604COpen, setIs1604COpen] = useState(false)
 	const [editing1604CRecordId, setEditing1604CRecordId] = useState<string | null>(null)
 	const [is1604CGenerating, setIs1604CGenerating] = useState(false)
@@ -498,14 +558,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	const [preview1604CSource, setPreview1604CSource] = useState(BIR_1604_C_TEMPLATE_URL)
 	const [preview1604CError, setPreview1604CError] = useState<string | null>(null)
 	const [form1604E, setForm1604E] = useState<Bir1604EFormData>(() => createBlankBir1604EForm())
-	const [records1604E, setRecords1604E] = useState<Bir1604ERecord[]>([
-		{
-			id: "bir-1604-e-2027-0001",
-			formNo: "BIR-1604-E-2027-0001",
-			data: createBlankBir1604EForm(),
-			status: "Draft",
-		},
-	])
+	const records1604E: Bir1604ERecord[] = savedRecords("1604-E", createBlankBir1604EForm)
 	const [is1604EOpen, setIs1604EOpen] = useState(false)
 	const [editing1604ERecordId, setEditing1604ERecordId] = useState<string | null>(null)
 	const [is1604EGenerating, setIs1604EGenerating] = useState(false)
@@ -513,14 +566,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	const [preview1604ESource, setPreview1604ESource] = useState(BIR_1604_E_TEMPLATE_URL)
 	const [preview1604EError, setPreview1604EError] = useState<string | null>(null)
 	const [form1604F, setForm1604F] = useState<Bir1604FFormData>(() => createBlankBir1604FForm())
-	const [records1604F, setRecords1604F] = useState<Bir1604FRecord[]>([
-		{
-			id: "bir-1604-f-2027-0001",
-			formNo: "BIR-1604-F-2027-0001",
-			data: createBlankBir1604FForm(),
-			status: "Draft",
-		},
-	])
+	const records1604F: Bir1604FRecord[] = savedRecords("1604-F", createBlankBir1604FForm)
 	const [is1604FOpen, setIs1604FOpen] = useState(false)
 	const [editing1604FRecordId, setEditing1604FRecordId] = useState<string | null>(null)
 	const [is1604FGenerating, setIs1604FGenerating] = useState(false)
@@ -528,14 +574,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	const [preview1604FSource, setPreview1604FSource] = useState(BIR_1604_F_TEMPLATE_URL)
 	const [preview1604FError, setPreview1604FError] = useState<string | null>(null)
 	const [form1700, setForm1700] = useState<Bir1700FormData>(() => createBlankBir1700Form())
-	const [records1700, setRecords1700] = useState<Bir1700Record[]>([
-		{
-			id: "bir-1700-2027-0001",
-			formNo: "BIR-1700-2027-0001",
-			data: createBlankBir1700Form(),
-			status: "Draft",
-		},
-	])
+	const records1700: Bir1700Record[] = savedRecords("1700", createBlankBir1700Form)
 	const [is1700Open, setIs1700Open] = useState(false)
 	const [editing1700RecordId, setEditing1700RecordId] = useState<string | null>(null)
 	const [is1700Generating, setIs1700Generating] = useState(false)
@@ -543,14 +582,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	const [preview1700Source, setPreview1700Source] = useState(BIR_1700_TEMPLATE_URL)
 	const [preview1700Error, setPreview1700Error] = useState<string | null>(null)
 	const [form1701, setForm1701] = useState<Bir1701FormData>(() => createBlankBir1701Form())
-	const [records1701, setRecords1701] = useState<Bir1701Record[]>([
-		{
-			id: "bir-1701-2027-0001",
-			formNo: "BIR-1701-2027-0001",
-			data: createBlankBir1701Form(),
-			status: "Draft",
-		},
-	])
+	const records1701: Bir1701Record[] = savedRecords("1701", createBlankBir1701Form)
 	const [is1701Open, setIs1701Open] = useState(false)
 	const [editing1701RecordId, setEditing1701RecordId] = useState<string | null>(null)
 	const [is1701Generating, setIs1701Generating] = useState(false)
@@ -558,14 +590,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	const [preview1701Source, setPreview1701Source] = useState(BIR_1701_TEMPLATE_URL)
 	const [preview1701Error, setPreview1701Error] = useState<string | null>(null)
 	const [form1701Ms, setForm1701Ms] = useState<Bir1701MsFormData>(() => createBlankBir1701MsForm())
-	const [records1701Ms, setRecords1701Ms] = useState<Bir1701MsRecord[]>([
-		{
-			id: "bir-1701-ms-2027-0001",
-			formNo: "BIR-1701-MS-2027-0001",
-			data: createBlankBir1701MsForm(),
-			status: "Draft",
-		},
-	])
+	const records1701Ms: Bir1701MsRecord[] = savedRecords("1701-MS", createBlankBir1701MsForm)
 	const [is1701MsOpen, setIs1701MsOpen] = useState(false)
 	const [editing1701MsRecordId, setEditing1701MsRecordId] = useState<string | null>(null)
 	const [is1701MsGenerating, setIs1701MsGenerating] = useState(false)
@@ -573,14 +598,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	const [preview1701MsSource, setPreview1701MsSource] = useState(BIR_1701_MS_TEMPLATE_URL)
 	const [preview1701MsError, setPreview1701MsError] = useState<string | null>(null)
 	const [form1701A, setForm1701A] = useState<Bir1701AFormData>(() => createBlankBir1701AForm())
-	const [records1701A, setRecords1701A] = useState<Bir1701ARecord[]>([
-		{
-			id: "bir-1701a-2027-0001",
-			formNo: "BIR-1701A-2027-0001",
-			data: createBlankBir1701AForm(),
-			status: "Draft",
-		},
-	])
+	const records1701A: Bir1701ARecord[] = savedRecords("1701A", createBlankBir1701AForm)
 	const [is1701AOpen, setIs1701AOpen] = useState(false)
 	const [editing1701ARecordId, setEditing1701ARecordId] = useState<string | null>(null)
 	const [is1701AGenerating, setIs1701AGenerating] = useState(false)
@@ -588,14 +606,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	const [preview1701ASource, setPreview1701ASource] = useState(BIR_1701A_TEMPLATE_URL)
 	const [preview1701AError, setPreview1701AError] = useState<string | null>(null)
 	const [form1701Q, setForm1701Q] = useState<Bir1701QFormData>(() => createBlankBir1701QForm())
-	const [records1701Q, setRecords1701Q] = useState<Bir1701QRecord[]>([
-		{
-			id: "bir-1701q-2027-q1-0001",
-			formNo: "BIR-1701Q-2027-Q1-0001",
-			data: createBlankBir1701QForm(),
-			status: "Draft",
-		},
-	])
+	const records1701Q: Bir1701QRecord[] = savedRecords("1701Q", createBlankBir1701QForm)
 	const [is1701QOpen, setIs1701QOpen] = useState(false)
 	const [editing1701QRecordId, setEditing1701QRecordId] = useState<string | null>(null)
 	const [is1701QGenerating, setIs1701QGenerating] = useState(false)
@@ -603,14 +614,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	const [preview1701QSource, setPreview1701QSource] = useState(BIR_1701Q_TEMPLATE_URL)
 	const [preview1701QError, setPreview1701QError] = useState<string | null>(null)
 	const [form1702Q, setForm1702Q] = useState<Bir1702QFormData>(() => createBlankBir1702QForm())
-	const [records1702Q, setRecords1702Q] = useState<Bir1702QRecord[]>([
-		{
-			id: "bir-1702q-2026-q3-0001",
-			formNo: "BIR-1702Q-2026-Q3-0001",
-			data: createBlankBir1702QForm(),
-			status: "Draft",
-		},
-	])
+	const records1702Q: Bir1702QRecord[] = savedRecords("1702Q", createBlankBir1702QForm)
 	const [is1702QOpen, setIs1702QOpen] = useState(false)
 	const [editing1702QRecordId, setEditing1702QRecordId] = useState<string | null>(null)
 	const [is1702QGenerating, setIs1702QGenerating] = useState(false)
@@ -1375,7 +1379,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	}
 
 	function openEditForm(record: BirFormRecord) {
-		setForm({ ...record.data })
+		setForm(structuredClone(record.data))
 		setEditingRecordId(record.id)
 		setPreviewSource(BIR_0605_TEMPLATE_URL)
 		setPreviewError(null)
@@ -1391,15 +1395,17 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	}
 
 	function openCreate0619EForm() {
-		setForm0619E(createBlankBir0619EForm())
+		const initial = createBlankBir0619EForm()
+		setForm0619E(initial)
 		setEditing0619ERecordId(null)
 		setPreview0619ESource(BIR_0619_E_TEMPLATE_URL)
 		setPreview0619EError(null)
 		setIs0619EOpen(true)
+		void prefillCompany(initial, setForm0619E)
 	}
 
 	function openEdit0619EForm(record: Bir0619ERecord) {
-		setForm0619E({ ...record.data })
+		setForm0619E(structuredClone(record.data))
 		setEditing0619ERecordId(record.id)
 		setPreview0619ESource(BIR_0619_E_TEMPLATE_URL)
 		setPreview0619EError(null)
@@ -1407,6 +1413,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	}
 
 	function close0619EForm(open: boolean) {
+		if (!open) companyPrefillRequest.current += 1
 		setIs0619EOpen(open)
 		if (!open) {
 			setPreview0619ESource(BIR_0619_E_TEMPLATE_URL)
@@ -1415,15 +1422,17 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	}
 
 	function openCreate0619FForm() {
-		setForm0619F(createBlankBir0619FForm())
+		const initial = createBlankBir0619FForm()
+		setForm0619F(initial)
 		setEditing0619FRecordId(null)
 		setPreview0619FSource(BIR_0619_F_TEMPLATE_URL)
 		setPreview0619FError(null)
 		setIs0619FOpen(true)
+		void prefillCompany(initial, setForm0619F)
 	}
 
 	function openEdit0619FForm(record: Bir0619FRecord) {
-		setForm0619F({ ...record.data })
+		setForm0619F(structuredClone(record.data))
 		setEditing0619FRecordId(record.id)
 		setPreview0619FSource(BIR_0619_F_TEMPLATE_URL)
 		setPreview0619FError(null)
@@ -1431,6 +1440,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	}
 
 	function close0619FForm(open: boolean) {
+		if (!open) companyPrefillRequest.current += 1
 		setIs0619FOpen(open)
 		if (!open) {
 			setPreview0619FSource(BIR_0619_F_TEMPLATE_URL)
@@ -1439,11 +1449,13 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	}
 
 	function openCreate1601FQForm() {
-		setForm1601FQ(createBlankBir1601FQForm())
+		const initial = createBlankBir1601FQForm()
+		setForm1601FQ(initial)
 		setEditing1601FQRecordId(null)
 		setPreview1601FQSource(BIR_1601_FQ_TEMPLATE_URL)
 		setPreview1601FQError(null)
 		setIs1601FQOpen(true)
+		void prefillCompany(initial, setForm1601FQ)
 	}
 
 	function openEdit1601FQForm(record: Bir1601FQRecord) {
@@ -1455,6 +1467,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	}
 
 	function close1601FQForm(open: boolean) {
+		if (!open) companyPrefillRequest.current += 1
 		setIs1601FQOpen(open)
 		if (!open) {
 			setPreview1601FQSource(BIR_1601_FQ_TEMPLATE_URL)
@@ -1463,11 +1476,13 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	}
 
 	function openCreate1601CForm() {
-		setForm1601C(createBlankBir1601CForm())
+		const initial = createBlankBir1601CForm()
+		setForm1601C(initial)
 		setEditing1601CRecordId(null)
 		setPreview1601CSource(BIR_1601_C_TEMPLATE_URL)
 		setPreview1601CError(null)
 		setIs1601COpen(true)
+		void prefillCompany(initial, setForm1601C)
 	}
 
 	function openEdit1601CForm(record: Bir1601CRecord) {
@@ -1479,6 +1494,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	}
 
 	function close1601CForm(open: boolean) {
+		if (!open) companyPrefillRequest.current += 1
 		setIs1601COpen(open)
 		if (!open) {
 			setPreview1601CSource(BIR_1601_C_TEMPLATE_URL)
@@ -1487,11 +1503,13 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	}
 
 	function openCreate1601EQForm() {
-		setForm1601EQ(createBlankBir1601EQForm())
+		const initial = createBlankBir1601EQForm()
+		setForm1601EQ(initial)
 		setEditing1601EQRecordId(null)
 		setPreview1601EQSource(BIR_1601_EQ_TEMPLATE_URL)
 		setPreview1601EQError(null)
 		setIs1601EQOpen(true)
+		void prefillCompany(initial, setForm1601EQ)
 	}
 
 	function openEdit1601EQForm(record: Bir1601EQRecord) {
@@ -1503,6 +1521,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	}
 
 	function close1601EQForm(open: boolean) {
+		if (!open) companyPrefillRequest.current += 1
 		setIs1601EQOpen(open)
 		if (!open) {
 			setPreview1601EQSource(BIR_1601_EQ_TEMPLATE_URL)
@@ -1511,11 +1530,13 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	}
 
 	function openCreate1604CForm() {
-		setForm1604C(createBlankBir1604CForm())
+		const initial = createBlankBir1604CForm()
+		setForm1604C(initial)
 		setEditing1604CRecordId(null)
 		setPreview1604CSource(BIR_1604_C_TEMPLATE_URL)
 		setPreview1604CError(null)
 		setIs1604COpen(true)
+		void prefillCompany(initial, setForm1604C)
 	}
 
 	function openEdit1604CForm(record: Bir1604CRecord) {
@@ -1527,6 +1548,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	}
 
 	function close1604CForm(open: boolean) {
+		if (!open) companyPrefillRequest.current += 1
 		setIs1604COpen(open)
 		if (!open) {
 			setPreview1604CSource(BIR_1604_C_TEMPLATE_URL)
@@ -1535,11 +1557,13 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	}
 
 	function openCreate1604EForm() {
-		setForm1604E(createBlankBir1604EForm())
+		const initial = createBlankBir1604EForm()
+		setForm1604E(initial)
 		setEditing1604ERecordId(null)
 		setPreview1604ESource(BIR_1604_E_TEMPLATE_URL)
 		setPreview1604EError(null)
 		setIs1604EOpen(true)
+		void prefillCompany(initial, setForm1604E)
 	}
 
 	function openEdit1604EForm(record: Bir1604ERecord) {
@@ -1551,6 +1575,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	}
 
 	function close1604EForm(open: boolean) {
+		if (!open) companyPrefillRequest.current += 1
 		setIs1604EOpen(open)
 		if (!open) {
 			setPreview1604ESource(BIR_1604_E_TEMPLATE_URL)
@@ -1559,11 +1584,13 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	}
 
 	function openCreate1604FForm() {
-		setForm1604F(createBlankBir1604FForm())
+		const initial = createBlankBir1604FForm()
+		setForm1604F(initial)
 		setEditing1604FRecordId(null)
 		setPreview1604FSource(BIR_1604_F_TEMPLATE_URL)
 		setPreview1604FError(null)
 		setIs1604FOpen(true)
+		void prefillCompany(initial, setForm1604F)
 	}
 
 	function openEdit1604FForm(record: Bir1604FRecord) {
@@ -1575,6 +1602,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	}
 
 	function close1604FForm(open: boolean) {
+		if (!open) companyPrefillRequest.current += 1
 		setIs1604FOpen(open)
 		if (!open) {
 			setPreview1604FSource(BIR_1604_F_TEMPLATE_URL)
@@ -1726,48 +1754,22 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		}
 	}
 
-	function saveRecord() {
-		const validationErrors = validateBir0605Form(form)
-		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted form fields before saving.")
-			return
-		}
-
-		const data = { ...form }
-		if (editingRecordId) {
-			setRecords(current =>
-				current.map(record =>
-					record.id === editingRecordId ? { ...record, data, status: "Draft" } : record
-				)
-			)
-			persistCurrentDraft(
-				records.find(record => record.id === editingRecordId)?.formNo ??
-					editingRecordId.toUpperCase(),
-				data as unknown as Record<string, unknown>,
-				BIR_0605_TEMPLATE_URL
-			)
-			toast.success("BIR Form 0605 draft updated.")
-		} else {
-			const formNo = `BIR-0605-${new Date().getFullYear()}-${String(records.length + 1).padStart(4, "0")}`
-			setRecords(current => [
-				{
-					id: formNo.toLowerCase(),
-					formNo,
-					data,
-					status: "Draft",
-				},
-				...current,
-			])
-			persistCurrentDraft(formNo, data as unknown as Record<string, unknown>, BIR_0605_TEMPLATE_URL)
-			toast.success("BIR Form 0605 draft saved.")
-		}
-		setIsFormOpen(false)
+	async function saveRecord() {
+		await saveCurrentDraft(
+			form,
+			editingRecordId,
+			BIR_0605_TEMPLATE_URL,
+			validateBir0605Form(form),
+			() => setIsFormOpen(false)
+		)
 	}
 
 	async function downloadFilledPdf() {
 		const validationErrors = validateBir0605Form(form)
 		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted form fields before downloading.")
+			toast.error("Correct the highlighted form fields before downloading.", {
+				position: "top-center",
+			})
 			return
 		}
 
@@ -1781,7 +1783,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 			document.body.appendChild(link)
 			link.click()
 			link.remove()
-			URL.revokeObjectURL(url)
+			window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 			toast.success("Filled BIR Form 0605 downloaded.")
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : "Failed to fill the BIR form.")
@@ -1790,54 +1792,22 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		}
 	}
 
-	function save0619ERecord() {
-		const validationErrors = validateBir0619EForm(form0619E)
-		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 0619-E fields before saving.")
-			return
-		}
-
-		const data = { ...form0619E }
-		if (editing0619ERecordId) {
-			setRecords0619E(current =>
-				current.map(record =>
-					record.id === editing0619ERecordId ? { ...record, data, status: "Draft" } : record
-				)
-			)
-			persistCurrentDraft(
-				records0619E.find(record => record.id === editing0619ERecordId)?.formNo ??
-					editing0619ERecordId.toUpperCase(),
-				data as unknown as Record<string, unknown>,
-				BIR_0619_E_TEMPLATE_URL
-			)
-			toast.success("BIR Form 0619-E draft updated.")
-		} else {
-			const formNo = `BIR-0619-E-${new Date().getFullYear()}-${String(
-				records0619E.length + 1
-			).padStart(4, "0")}`
-			setRecords0619E(current => [
-				{
-					id: formNo.toLowerCase(),
-					formNo,
-					data,
-					status: "Draft",
-				},
-				...current,
-			])
-			persistCurrentDraft(
-				formNo,
-				data as unknown as Record<string, unknown>,
-				BIR_0619_E_TEMPLATE_URL
-			)
-			toast.success("BIR Form 0619-E draft saved.")
-		}
-		setIs0619EOpen(false)
+	async function save0619ERecord() {
+		await saveCurrentDraft(
+			form0619E,
+			editing0619ERecordId,
+			BIR_0619_E_TEMPLATE_URL,
+			validateBir0619EForm(form0619E),
+			() => setIs0619EOpen(false)
+		)
 	}
 
 	async function downloadFilled0619EPdf() {
 		const validationErrors = validateBir0619EForm(form0619E)
 		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 0619-E fields before downloading.")
+			toast.error("Correct the highlighted 0619-E fields before downloading.", {
+				position: "top-center",
+			})
 			return
 		}
 
@@ -1851,7 +1821,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 			document.body.appendChild(link)
 			link.click()
 			link.remove()
-			URL.revokeObjectURL(url)
+			window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 			toast.success("Filled BIR Form 0619-E downloaded.")
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : "Failed to fill BIR Form 0619-E.")
@@ -1860,54 +1830,22 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		}
 	}
 
-	function save0619FRecord() {
-		const validationErrors = validateBir0619FForm(form0619F)
-		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 0619-F fields before saving.")
-			return
-		}
-
-		const data = { ...form0619F }
-		if (editing0619FRecordId) {
-			setRecords0619F(current =>
-				current.map(record =>
-					record.id === editing0619FRecordId ? { ...record, data, status: "Draft" } : record
-				)
-			)
-			persistCurrentDraft(
-				records0619F.find(record => record.id === editing0619FRecordId)?.formNo ??
-					editing0619FRecordId.toUpperCase(),
-				data as unknown as Record<string, unknown>,
-				BIR_0619_F_TEMPLATE_URL
-			)
-			toast.success("BIR Form 0619-F draft updated.")
-		} else {
-			const formNo = `BIR-0619-F-${new Date().getFullYear()}-${String(
-				records0619F.length + 1
-			).padStart(4, "0")}`
-			setRecords0619F(current => [
-				{
-					id: formNo.toLowerCase(),
-					formNo,
-					data,
-					status: "Draft",
-				},
-				...current,
-			])
-			persistCurrentDraft(
-				formNo,
-				data as unknown as Record<string, unknown>,
-				BIR_0619_F_TEMPLATE_URL
-			)
-			toast.success("BIR Form 0619-F draft saved.")
-		}
-		setIs0619FOpen(false)
+	async function save0619FRecord() {
+		await saveCurrentDraft(
+			form0619F,
+			editing0619FRecordId,
+			BIR_0619_F_TEMPLATE_URL,
+			validateBir0619FForm(form0619F),
+			() => setIs0619FOpen(false)
+		)
 	}
 
 	async function downloadFilled0619FPdf() {
 		const validationErrors = validateBir0619FForm(form0619F)
 		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 0619-F fields before downloading.")
+			toast.error("Correct the highlighted 0619-F fields before downloading.", {
+				position: "top-center",
+			})
 			return
 		}
 
@@ -1921,7 +1859,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 			document.body.appendChild(link)
 			link.click()
 			link.remove()
-			URL.revokeObjectURL(url)
+			window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 			toast.success("Filled BIR Form 0619-F downloaded.")
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : "Failed to fill BIR Form 0619-F.")
@@ -1930,54 +1868,22 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		}
 	}
 
-	function save1601FQRecord() {
-		const validationErrors = validateBir1601FQForm(form1601FQ)
-		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 1601-FQ fields before saving.")
-			return
-		}
-
-		const data = structuredClone(form1601FQ)
-		if (editing1601FQRecordId) {
-			setRecords1601FQ(current =>
-				current.map(record =>
-					record.id === editing1601FQRecordId ? { ...record, data, status: "Draft" } : record
-				)
-			)
-			persistCurrentDraft(
-				records1601FQ.find(record => record.id === editing1601FQRecordId)?.formNo ??
-					editing1601FQRecordId.toUpperCase(),
-				data as unknown as Record<string, unknown>,
-				BIR_1601_FQ_TEMPLATE_URL
-			)
-			toast.success("BIR Form 1601-FQ draft updated.")
-		} else {
-			const formNo = `BIR-1601-FQ-${new Date().getFullYear()}-${String(
-				records1601FQ.length + 1
-			).padStart(4, "0")}`
-			setRecords1601FQ(current => [
-				{
-					id: formNo.toLowerCase(),
-					formNo,
-					data,
-					status: "Draft",
-				},
-				...current,
-			])
-			persistCurrentDraft(
-				formNo,
-				data as unknown as Record<string, unknown>,
-				BIR_1601_FQ_TEMPLATE_URL
-			)
-			toast.success("BIR Form 1601-FQ draft saved.")
-		}
-		setIs1601FQOpen(false)
+	async function save1601FQRecord() {
+		await saveCurrentDraft(
+			form1601FQ,
+			editing1601FQRecordId,
+			BIR_1601_FQ_TEMPLATE_URL,
+			validateBir1601FQForm(form1601FQ),
+			() => setIs1601FQOpen(false)
+		)
 	}
 
 	async function downloadFilled1601FQPdf() {
 		const validationErrors = validateBir1601FQForm(form1601FQ)
 		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 1601-FQ fields before downloading.")
+			toast.error("Correct the highlighted 1601-FQ fields before downloading.", {
+				position: "top-center",
+			})
 			return
 		}
 
@@ -1991,7 +1897,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 			document.body.appendChild(link)
 			link.click()
 			link.remove()
-			URL.revokeObjectURL(url)
+			window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 			toast.success("Filled BIR Form 1601-FQ downloaded.")
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : "Failed to fill BIR Form 1601-FQ.")
@@ -2000,49 +1906,22 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		}
 	}
 
-	function save1601CRecord() {
-		const validationErrors = validateBir1601CForm(form1601C)
-		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 1601-C fields before saving.")
-			return
-		}
-
-		const data = structuredClone(form1601C)
-		if (editing1601CRecordId) {
-			setRecords1601C(current =>
-				current.map(record =>
-					record.id === editing1601CRecordId ? { ...record, data, status: "Draft" } : record
-				)
-			)
-			persistCurrentDraft(
-				records1601C.find(record => record.id === editing1601CRecordId)?.formNo ??
-					editing1601CRecordId.toUpperCase(),
-				data as unknown as Record<string, unknown>,
-				BIR_1601_C_TEMPLATE_URL
-			)
-			toast.success("BIR Form 1601-C draft updated.")
-		} else {
-			const formNo = `BIR-1601-C-${new Date().getFullYear()}-${String(
-				records1601C.length + 1
-			).padStart(4, "0")}`
-			setRecords1601C(current => [
-				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
-				...current,
-			])
-			persistCurrentDraft(
-				formNo,
-				data as unknown as Record<string, unknown>,
-				BIR_1601_C_TEMPLATE_URL
-			)
-			toast.success("BIR Form 1601-C draft saved.")
-		}
-		setIs1601COpen(false)
+	async function save1601CRecord() {
+		await saveCurrentDraft(
+			form1601C,
+			editing1601CRecordId,
+			BIR_1601_C_TEMPLATE_URL,
+			validateBir1601CForm(form1601C),
+			() => setIs1601COpen(false)
+		)
 	}
 
 	async function downloadFilled1601CPdf() {
 		const validationErrors = validateBir1601CForm(form1601C)
 		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 1601-C fields before downloading.")
+			toast.error("Correct the highlighted 1601-C fields before downloading.", {
+				position: "top-center",
+			})
 			return
 		}
 
@@ -2056,7 +1935,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 			document.body.appendChild(link)
 			link.click()
 			link.remove()
-			URL.revokeObjectURL(url)
+			window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 			toast.success("Filled BIR Form 1601-C downloaded.")
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : "Failed to fill BIR Form 1601-C.")
@@ -2065,49 +1944,22 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		}
 	}
 
-	function save1601EQRecord() {
-		const validationErrors = validateBir1601EQForm(form1601EQ)
-		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 1601-EQ fields before saving.")
-			return
-		}
-
-		const data = structuredClone(form1601EQ)
-		if (editing1601EQRecordId) {
-			setRecords1601EQ(current =>
-				current.map(record =>
-					record.id === editing1601EQRecordId ? { ...record, data, status: "Draft" } : record
-				)
-			)
-			persistCurrentDraft(
-				records1601EQ.find(record => record.id === editing1601EQRecordId)?.formNo ??
-					editing1601EQRecordId.toUpperCase(),
-				data as unknown as Record<string, unknown>,
-				BIR_1601_EQ_TEMPLATE_URL
-			)
-			toast.success("BIR Form 1601-EQ draft updated.")
-		} else {
-			const formNo = `BIR-1601-EQ-${new Date().getFullYear()}-${String(
-				records1601EQ.length + 1
-			).padStart(4, "0")}`
-			setRecords1601EQ(current => [
-				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
-				...current,
-			])
-			persistCurrentDraft(
-				formNo,
-				data as unknown as Record<string, unknown>,
-				BIR_1601_EQ_TEMPLATE_URL
-			)
-			toast.success("BIR Form 1601-EQ draft saved.")
-		}
-		setIs1601EQOpen(false)
+	async function save1601EQRecord() {
+		await saveCurrentDraft(
+			form1601EQ,
+			editing1601EQRecordId,
+			BIR_1601_EQ_TEMPLATE_URL,
+			validateBir1601EQForm(form1601EQ),
+			() => setIs1601EQOpen(false)
+		)
 	}
 
 	async function downloadFilled1601EQPdf() {
 		const validationErrors = validateBir1601EQForm(form1601EQ)
 		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 1601-EQ fields before downloading.")
+			toast.error("Correct the highlighted 1601-EQ fields before downloading.", {
+				position: "top-center",
+			})
 			return
 		}
 
@@ -2121,7 +1973,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 			document.body.appendChild(link)
 			link.click()
 			link.remove()
-			URL.revokeObjectURL(url)
+			window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 			toast.success("Filled BIR Form 1601-EQ downloaded.")
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : "Failed to fill BIR Form 1601-EQ.")
@@ -2130,49 +1982,22 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		}
 	}
 
-	function save1604CRecord() {
-		const validationErrors = validateBir1604CForm(form1604C)
-		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 1604-C fields before saving.")
-			return
-		}
-
-		const data = structuredClone(form1604C)
-		if (editing1604CRecordId) {
-			setRecords1604C(current =>
-				current.map(record =>
-					record.id === editing1604CRecordId ? { ...record, data, status: "Draft" } : record
-				)
-			)
-			persistCurrentDraft(
-				records1604C.find(record => record.id === editing1604CRecordId)?.formNo ??
-					editing1604CRecordId.toUpperCase(),
-				data as unknown as Record<string, unknown>,
-				BIR_1604_C_TEMPLATE_URL
-			)
-			toast.success("BIR Form 1604-C draft updated.")
-		} else {
-			const formNo = `BIR-1604-C-${new Date().getFullYear()}-${String(
-				records1604C.length + 1
-			).padStart(4, "0")}`
-			setRecords1604C(current => [
-				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
-				...current,
-			])
-			persistCurrentDraft(
-				formNo,
-				data as unknown as Record<string, unknown>,
-				BIR_1604_C_TEMPLATE_URL
-			)
-			toast.success("BIR Form 1604-C draft saved.")
-		}
-		setIs1604COpen(false)
+	async function save1604CRecord() {
+		await saveCurrentDraft(
+			form1604C,
+			editing1604CRecordId,
+			BIR_1604_C_TEMPLATE_URL,
+			validateBir1604CForm(form1604C),
+			() => setIs1604COpen(false)
+		)
 	}
 
 	async function downloadFilled1604CPdf() {
 		const validationErrors = validateBir1604CForm(form1604C)
 		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 1604-C fields before downloading.")
+			toast.error("Correct the highlighted 1604-C fields before downloading.", {
+				position: "top-center",
+			})
 			return
 		}
 
@@ -2186,7 +2011,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 			document.body.appendChild(link)
 			link.click()
 			link.remove()
-			URL.revokeObjectURL(url)
+			window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 			toast.success("Filled BIR Form 1604-C downloaded.")
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : "Failed to fill BIR Form 1604-C.")
@@ -2195,49 +2020,22 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		}
 	}
 
-	function save1604ERecord() {
-		const validationErrors = validateBir1604EForm(form1604E)
-		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 1604-E fields before saving.")
-			return
-		}
-
-		const data = structuredClone(form1604E)
-		if (editing1604ERecordId) {
-			setRecords1604E(current =>
-				current.map(record =>
-					record.id === editing1604ERecordId ? { ...record, data, status: "Draft" } : record
-				)
-			)
-			persistCurrentDraft(
-				records1604E.find(record => record.id === editing1604ERecordId)?.formNo ??
-					editing1604ERecordId.toUpperCase(),
-				data as unknown as Record<string, unknown>,
-				BIR_1604_E_TEMPLATE_URL
-			)
-			toast.success("BIR Form 1604-E draft updated.")
-		} else {
-			const formNo = `BIR-1604-E-${new Date().getFullYear()}-${String(
-				records1604E.length + 1
-			).padStart(4, "0")}`
-			setRecords1604E(current => [
-				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
-				...current,
-			])
-			persistCurrentDraft(
-				formNo,
-				data as unknown as Record<string, unknown>,
-				BIR_1604_E_TEMPLATE_URL
-			)
-			toast.success("BIR Form 1604-E draft saved.")
-		}
-		setIs1604EOpen(false)
+	async function save1604ERecord() {
+		await saveCurrentDraft(
+			form1604E,
+			editing1604ERecordId,
+			BIR_1604_E_TEMPLATE_URL,
+			validateBir1604EForm(form1604E),
+			() => setIs1604EOpen(false)
+		)
 	}
 
 	async function downloadFilled1604EPdf() {
 		const validationErrors = validateBir1604EForm(form1604E)
 		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 1604-E fields before downloading.")
+			toast.error("Correct the highlighted 1604-E fields before downloading.", {
+				position: "top-center",
+			})
 			return
 		}
 
@@ -2251,7 +2049,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 			document.body.appendChild(link)
 			link.click()
 			link.remove()
-			URL.revokeObjectURL(url)
+			window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 			toast.success("Filled BIR Form 1604-E downloaded.")
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : "Failed to fill BIR Form 1604-E.")
@@ -2260,49 +2058,22 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		}
 	}
 
-	function save1604FRecord() {
-		const validationErrors = validateBir1604FForm(form1604F)
-		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 1604-F fields before saving.")
-			return
-		}
-
-		const data = structuredClone(form1604F)
-		if (editing1604FRecordId) {
-			setRecords1604F(current =>
-				current.map(record =>
-					record.id === editing1604FRecordId ? { ...record, data, status: "Draft" } : record
-				)
-			)
-			persistCurrentDraft(
-				records1604F.find(record => record.id === editing1604FRecordId)?.formNo ??
-					editing1604FRecordId.toUpperCase(),
-				data as unknown as Record<string, unknown>,
-				BIR_1604_F_TEMPLATE_URL
-			)
-			toast.success("BIR Form 1604-F draft updated.")
-		} else {
-			const formNo = `BIR-1604-F-${new Date().getFullYear()}-${String(
-				records1604F.length + 1
-			).padStart(4, "0")}`
-			setRecords1604F(current => [
-				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
-				...current,
-			])
-			persistCurrentDraft(
-				formNo,
-				data as unknown as Record<string, unknown>,
-				BIR_1604_F_TEMPLATE_URL
-			)
-			toast.success("BIR Form 1604-F draft saved.")
-		}
-		setIs1604FOpen(false)
+	async function save1604FRecord() {
+		await saveCurrentDraft(
+			form1604F,
+			editing1604FRecordId,
+			BIR_1604_F_TEMPLATE_URL,
+			validateBir1604FForm(form1604F),
+			() => setIs1604FOpen(false)
+		)
 	}
 
 	async function downloadFilled1604FPdf() {
 		const validationErrors = validateBir1604FForm(form1604F)
 		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 1604-F fields before downloading.")
+			toast.error("Correct the highlighted 1604-F fields before downloading.", {
+				position: "top-center",
+			})
 			return
 		}
 
@@ -2316,7 +2087,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 			document.body.appendChild(link)
 			link.click()
 			link.remove()
-			URL.revokeObjectURL(url)
+			window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 			toast.success("Filled BIR Form 1604-F downloaded.")
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : "Failed to fill BIR Form 1604-F.")
@@ -2325,43 +2096,22 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		}
 	}
 
-	function save1700Record() {
-		const validationErrors = validateBir1700Form(form1700)
-		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 1700 fields before saving.")
-			return
-		}
-
-		const data = structuredClone(form1700)
-		if (editing1700RecordId) {
-			setRecords1700(current =>
-				current.map(record =>
-					record.id === editing1700RecordId ? { ...record, data, status: "Draft" } : record
-				)
-			)
-			persistCurrentDraft(
-				records1700.find(record => record.id === editing1700RecordId)?.formNo ??
-					editing1700RecordId.toUpperCase(),
-				data as unknown as Record<string, unknown>,
-				BIR_1700_TEMPLATE_URL
-			)
-			toast.success("BIR Form 1700 draft updated.")
-		} else {
-			const formNo = `BIR-1700-${form1700.year}-${String(records1700.length + 1).padStart(4, "0")}`
-			setRecords1700(current => [
-				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
-				...current,
-			])
-			persistCurrentDraft(formNo, data as unknown as Record<string, unknown>, BIR_1700_TEMPLATE_URL)
-			toast.success("BIR Form 1700 draft saved.")
-		}
-		setIs1700Open(false)
+	async function save1700Record() {
+		await saveCurrentDraft(
+			form1700,
+			editing1700RecordId,
+			BIR_1700_TEMPLATE_URL,
+			validateBir1700Form(form1700),
+			() => setIs1700Open(false)
+		)
 	}
 
 	async function downloadFilled1700Pdf() {
 		const validationErrors = validateBir1700Form(form1700)
 		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 1700 fields before downloading.")
+			toast.error("Correct the highlighted 1700 fields before downloading.", {
+				position: "top-center",
+			})
 			return
 		}
 
@@ -2375,7 +2125,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 			document.body.appendChild(link)
 			link.click()
 			link.remove()
-			URL.revokeObjectURL(url)
+			window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 			toast.success("Filled BIR Form 1700 downloaded.")
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : "Failed to fill BIR Form 1700.")
@@ -2384,43 +2134,22 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		}
 	}
 
-	function save1701Record() {
-		const validationErrors = validateBir1701Form(form1701)
-		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 1701 fields before saving.")
-			return
-		}
-
-		const data = structuredClone(form1701)
-		if (editing1701RecordId) {
-			setRecords1701(current =>
-				current.map(record =>
-					record.id === editing1701RecordId ? { ...record, data, status: "Draft" } : record
-				)
-			)
-			persistCurrentDraft(
-				records1701.find(record => record.id === editing1701RecordId)?.formNo ??
-					editing1701RecordId.toUpperCase(),
-				data as unknown as Record<string, unknown>,
-				BIR_1701_TEMPLATE_URL
-			)
-			toast.success("BIR Form 1701 draft updated.")
-		} else {
-			const formNo = `BIR-1701-${form1701.year}-${String(records1701.length + 1).padStart(4, "0")}`
-			setRecords1701(current => [
-				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
-				...current,
-			])
-			persistCurrentDraft(formNo, data as unknown as Record<string, unknown>, BIR_1701_TEMPLATE_URL)
-			toast.success("BIR Form 1701 draft saved.")
-		}
-		setIs1701Open(false)
+	async function save1701Record() {
+		await saveCurrentDraft(
+			form1701,
+			editing1701RecordId,
+			BIR_1701_TEMPLATE_URL,
+			validateBir1701Form(form1701),
+			() => setIs1701Open(false)
+		)
 	}
 
 	async function downloadFilled1701Pdf() {
 		const validationErrors = validateBir1701Form(form1701)
 		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 1701 fields before downloading.")
+			toast.error("Correct the highlighted 1701 fields before downloading.", {
+				position: "top-center",
+			})
 			return
 		}
 
@@ -2434,7 +2163,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 			document.body.appendChild(link)
 			link.click()
 			link.remove()
-			URL.revokeObjectURL(url)
+			window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 			toast.success("Filled BIR Form 1701 downloaded.")
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : "Failed to fill BIR Form 1701.")
@@ -2443,47 +2172,22 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		}
 	}
 
-	function save1701MsRecord() {
-		const validationErrors = validateBir1701MsForm(form1701Ms)
-		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 1701-MS fields before saving.")
-			return
-		}
-
-		const data = structuredClone(form1701Ms)
-		if (editing1701MsRecordId) {
-			setRecords1701Ms(current =>
-				current.map(record =>
-					record.id === editing1701MsRecordId ? { ...record, data, status: "Draft" } : record
-				)
-			)
-			persistCurrentDraft(
-				records1701Ms.find(record => record.id === editing1701MsRecordId)?.formNo ??
-					editing1701MsRecordId.toUpperCase(),
-				data as unknown as Record<string, unknown>,
-				BIR_1701_MS_TEMPLATE_URL
-			)
-			toast.success("BIR Form 1701-MS draft updated.")
-		} else {
-			const formNo = `BIR-1701-MS-${form1701Ms.year}-${String(records1701Ms.length + 1).padStart(4, "0")}`
-			setRecords1701Ms(current => [
-				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
-				...current,
-			])
-			persistCurrentDraft(
-				formNo,
-				data as unknown as Record<string, unknown>,
-				BIR_1701_MS_TEMPLATE_URL
-			)
-			toast.success("BIR Form 1701-MS draft saved.")
-		}
-		setIs1701MsOpen(false)
+	async function save1701MsRecord() {
+		await saveCurrentDraft(
+			form1701Ms,
+			editing1701MsRecordId,
+			BIR_1701_MS_TEMPLATE_URL,
+			validateBir1701MsForm(form1701Ms),
+			() => setIs1701MsOpen(false)
+		)
 	}
 
 	async function downloadFilled1701MsPdf() {
 		const validationErrors = validateBir1701MsForm(form1701Ms)
 		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 1701-MS fields before downloading.")
+			toast.error("Correct the highlighted 1701-MS fields before downloading.", {
+				position: "top-center",
+			})
 			return
 		}
 
@@ -2497,7 +2201,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 			document.body.appendChild(link)
 			link.click()
 			link.remove()
-			URL.revokeObjectURL(url)
+			window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 			toast.success("Filled BIR Form 1701-MS downloaded.")
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : "Failed to fill BIR Form 1701-MS.")
@@ -2506,47 +2210,22 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		}
 	}
 
-	function save1701ARecord() {
-		const validationErrors = validateBir1701AForm(form1701A)
-		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 1701A fields before saving.")
-			return
-		}
-
-		const data = structuredClone(form1701A)
-		if (editing1701ARecordId) {
-			setRecords1701A(current =>
-				current.map(record =>
-					record.id === editing1701ARecordId ? { ...record, data, status: "Draft" } : record
-				)
-			)
-			persistCurrentDraft(
-				records1701A.find(record => record.id === editing1701ARecordId)?.formNo ??
-					editing1701ARecordId.toUpperCase(),
-				data as unknown as Record<string, unknown>,
-				BIR_1701A_TEMPLATE_URL
-			)
-			toast.success("BIR Form 1701A draft updated.")
-		} else {
-			const formNo = `BIR-1701A-${form1701A.year}-${String(records1701A.length + 1).padStart(4, "0")}`
-			setRecords1701A(current => [
-				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
-				...current,
-			])
-			persistCurrentDraft(
-				formNo,
-				data as unknown as Record<string, unknown>,
-				BIR_1701A_TEMPLATE_URL
-			)
-			toast.success("BIR Form 1701A draft saved.")
-		}
-		setIs1701AOpen(false)
+	async function save1701ARecord() {
+		await saveCurrentDraft(
+			form1701A,
+			editing1701ARecordId,
+			BIR_1701A_TEMPLATE_URL,
+			validateBir1701AForm(form1701A),
+			() => setIs1701AOpen(false)
+		)
 	}
 
 	async function downloadFilled1701APdf() {
 		const validationErrors = validateBir1701AForm(form1701A)
 		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 1701A fields before downloading.")
+			toast.error("Correct the highlighted 1701A fields before downloading.", {
+				position: "top-center",
+			})
 			return
 		}
 
@@ -2560,7 +2239,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 			document.body.appendChild(link)
 			link.click()
 			link.remove()
-			URL.revokeObjectURL(url)
+			window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 			toast.success("Filled BIR Form 1701A downloaded.")
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : "Failed to fill BIR Form 1701A.")
@@ -2569,49 +2248,22 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		}
 	}
 
-	function save1701QRecord() {
-		const validationErrors = validateBir1701QForm(form1701Q)
-		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 1701Q fields before saving.")
-			return
-		}
-
-		const data = structuredClone(form1701Q)
-		if (editing1701QRecordId) {
-			setRecords1701Q(current =>
-				current.map(record =>
-					record.id === editing1701QRecordId ? { ...record, data, status: "Draft" } : record
-				)
-			)
-			persistCurrentDraft(
-				records1701Q.find(record => record.id === editing1701QRecordId)?.formNo ??
-					editing1701QRecordId.toUpperCase(),
-				data as unknown as Record<string, unknown>,
-				BIR_1701Q_TEMPLATE_URL
-			)
-			toast.success("BIR Form 1701Q draft updated.")
-		} else {
-			const quarter =
-				form1701Q.quarter === "first" ? "Q1" : form1701Q.quarter === "second" ? "Q2" : "Q3"
-			const formNo = `BIR-1701Q-${form1701Q.year}-${quarter}-${String(records1701Q.length + 1).padStart(4, "0")}`
-			setRecords1701Q(current => [
-				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
-				...current,
-			])
-			persistCurrentDraft(
-				formNo,
-				data as unknown as Record<string, unknown>,
-				BIR_1701Q_TEMPLATE_URL
-			)
-			toast.success("BIR Form 1701Q draft saved.")
-		}
-		setIs1701QOpen(false)
+	async function save1701QRecord() {
+		await saveCurrentDraft(
+			form1701Q,
+			editing1701QRecordId,
+			BIR_1701Q_TEMPLATE_URL,
+			validateBir1701QForm(form1701Q),
+			() => setIs1701QOpen(false)
+		)
 	}
 
 	async function downloadFilled1701QPdf() {
 		const validationErrors = validateBir1701QForm(form1701Q)
 		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 1701Q fields before downloading.")
+			toast.error("Correct the highlighted 1701Q fields before downloading.", {
+				position: "top-center",
+			})
 			return
 		}
 
@@ -2625,7 +2277,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 			document.body.appendChild(link)
 			link.click()
 			link.remove()
-			URL.revokeObjectURL(url)
+			window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 			toast.success("Filled BIR Form 1701Q downloaded.")
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : "Failed to fill BIR Form 1701Q.")
@@ -2634,49 +2286,22 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		}
 	}
 
-	function save1702QRecord() {
-		const validationErrors = validateBir1702QForm(form1702Q)
-		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 1702Q fields before saving.")
-			return
-		}
-
-		const data = structuredClone(form1702Q)
-		if (editing1702QRecordId) {
-			setRecords1702Q(current =>
-				current.map(record =>
-					record.id === editing1702QRecordId ? { ...record, data, status: "Draft" } : record
-				)
-			)
-			persistCurrentDraft(
-				records1702Q.find(record => record.id === editing1702QRecordId)?.formNo ??
-					editing1702QRecordId.toUpperCase(),
-				data as unknown as Record<string, unknown>,
-				BIR_1702Q_TEMPLATE_URL
-			)
-			toast.success("BIR Form 1702Q draft updated.")
-		} else {
-			const quarter =
-				form1702Q.quarter === "first" ? "Q1" : form1702Q.quarter === "second" ? "Q2" : "Q3"
-			const formNo = `BIR-1702Q-${form1702Q.yearEndedYear}-${quarter}-${String(records1702Q.length + 1).padStart(4, "0")}`
-			setRecords1702Q(current => [
-				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
-				...current,
-			])
-			persistCurrentDraft(
-				formNo,
-				data as unknown as Record<string, unknown>,
-				BIR_1702Q_TEMPLATE_URL
-			)
-			toast.success("BIR Form 1702Q draft saved.")
-		}
-		setIs1702QOpen(false)
+	async function save1702QRecord() {
+		await saveCurrentDraft(
+			form1702Q,
+			editing1702QRecordId,
+			BIR_1702Q_TEMPLATE_URL,
+			validateBir1702QForm(form1702Q),
+			() => setIs1702QOpen(false)
+		)
 	}
 
 	async function downloadFilled1702QPdf() {
 		const validationErrors = validateBir1702QForm(form1702Q)
 		if (Object.keys(validationErrors).length > 0) {
-			toast.error("Correct the highlighted 1702Q fields before downloading.")
+			toast.error("Correct the highlighted 1702Q fields before downloading.", {
+				position: "top-center",
+			})
 			return
 		}
 
@@ -2690,7 +2315,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 			document.body.appendChild(link)
 			link.click()
 			link.remove()
-			URL.revokeObjectURL(url)
+			window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 			toast.success("Filled BIR Form 1702Q downloaded.")
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : "Failed to fill BIR Form 1702Q.")
@@ -2699,10 +2324,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		}
 	}
 
-	const recordsByForm: Record<
-		SharedBirFormSlug,
-		readonly { status: "Draft" | "Ready for Filing" }[]
-	> = {
+	const recordsByForm: Record<SharedBirFormSlug, readonly { status: BirFormDisplayStatus }[]> = {
 		"0605": records,
 		"0619-e": records0619E,
 		"0619-f": records0619F,
@@ -2737,10 +2359,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		"1702q": openCreate1702QForm,
 	}
 	const activeRecords = recordsByForm[formSlug]
-	const readyRecordCount = activeRecords.filter(
-		record => record.status === "Ready for Filing"
-	).length
-	const draftRecordCount = activeRecords.length - readyRecordCount
+
 	const filteredRecords = filterFormRecords(records, search, statusFilter)
 	const filteredRecords0619E = filterFormRecords(records0619E, search, statusFilter)
 	const filteredRecords0619F = filterFormRecords(records0619F, search, statusFilter)
@@ -2777,7 +2396,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	return (
 		<PsmsModulePage
 			title={formMeta.title}
-			description={formMeta.description}
+			description=""
 			breadcrumbs={[
 				{ label: "Dashboard", href: "/dashboard" },
 				{ label: "Quanby POS + Accounting", href: "/accounting" },
@@ -2786,44 +2405,47 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 			]}
 			headerChildren={
 				<div className="flex flex-wrap items-center justify-end gap-2">
-					<Badge variant="default">PDF template</Badge>
-					<Badge variant="outline">{activeRecords.length} records</Badge>
-					<Badge variant="outline">{persistedRecords.length} persisted</Badge>
-					<Button type="button" onClick={createActions[formSlug]}>
+					<Button
+						type="button"
+						onClick={createActions[formSlug]}
+						disabled={
+							recordsQuery.isPending ||
+							recordsQuery.isError ||
+							isSaving ||
+							prefillMutation.isPending
+						}
+					>
 						Create BIR Form {formMeta.formNo}
 					</Button>
 				</div>
 			}
 		>
 			<div className="space-y-4">
-				<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-					<div className="bg-card rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs font-medium">Total Records</div>
-						<div className="mt-1 text-xl font-semibold">{activeRecords.length}</div>
+				{recordsQuery.isError ? (
+					<div
+						role="alert"
+						className="border-destructive text-destructive rounded-lg border p-4 text-sm"
+					>
+						Unable to load saved BIR forms.{" "}
+						<Button variant="outline" size="sm" onClick={() => void recordsQuery.refetch()}>
+							Retry
+						</Button>
 					</div>
-					<div className="bg-card rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs font-medium">Ready for Filing</div>
-						<div className="mt-1 text-xl font-semibold">{readyRecordCount}</div>
-					</div>
-					<div className="bg-card rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs font-medium">Drafts</div>
-						<div className="mt-1 text-xl font-semibold">{draftRecordCount}</div>
-					</div>
-					<div className="bg-card rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs font-medium">Template Revision</div>
-						<div className="mt-1 text-xl font-semibold">{formMeta.revision}</div>
-					</div>
-				</div>
+				) : recordsQuery.isPending ? (
+					<p role="status" className="text-muted-foreground p-4 text-sm">
+						Loading saved forms…
+					</p>
+				) : activeFilteredRecordCount[formSlug] === 0 ? (
+					<p role="status" className="text-muted-foreground rounded-lg border p-4 text-sm">
+						{activeRecords.length
+							? "No forms match these filters."
+							: "No saved forms yet. Create a form to get started."}
+					</p>
+				) : null}
 
-				<div className="bg-card rounded-lg border">
-					<div className="border-b p-4">
+				<div className="space-y-3">
+					<div className="space-y-3">
 						<div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-							<div>
-								<div className="text-sm font-semibold">{formMeta.shortTitle} Records</div>
-								<div className="text-muted-foreground text-xs">
-									Search by form number or entered taxpayer data, then filter by filing status.
-								</div>
-							</div>
 							<div className="flex items-center gap-2">
 								<span className="text-muted-foreground text-xs">
 									Showing {activeFilteredRecordCount[formSlug]} of {activeRecords.length}
@@ -2843,7 +2465,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 								) : null}
 							</div>
 						</div>
-						<div className="grid gap-3 md:grid-cols-[minmax(240px,1fr)_220px]">
+						<div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px]">
 							<div className="space-y-2">
 								<Label htmlFor="bir-form-search">Search</Label>
 								<Input
@@ -2858,7 +2480,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 								<Select
 									value={statusFilter}
 									onValueChange={value =>
-										setStatusFilter((value || "all") as "all" | "Draft" | "Ready for Filing")
+										setStatusFilter((value || "all") as "all" | BirFormDisplayStatus)
 									}
 								>
 									<SelectTrigger id="bir-form-status" className="h-9 w-full">
@@ -2867,7 +2489,11 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									<SelectContent>
 										<SelectItem value="all">All statuses</SelectItem>
 										<SelectItem value="Draft">Draft</SelectItem>
+										<SelectItem value="Generated">Generated</SelectItem>
+										<SelectItem value="Reviewed">Reviewed</SelectItem>
 										<SelectItem value="Ready for Filing">Ready for Filing</SelectItem>
+										<SelectItem value="Filed">Filed</SelectItem>
+										<SelectItem value="Voided">Voided</SelectItem>
 									</SelectContent>
 								</Select>
 							</div>
@@ -2875,20 +2501,17 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					</div>
 				</div>
 
-				<Card className="overflow-hidden" hidden={formSlug !== "0605"}>
-					<CardHeader className="border-b">
-						<CardTitle>BIR Form No. 0605 - Payment Form Records</CardTitle>
-						<CardDescription>
-							Open a record to fill or edit its data, then export the completed fixed PDF template.
-						</CardDescription>
-					</CardHeader>
+				<Card
+					className="gap-0 overflow-hidden rounded-lg py-0 shadow-none"
+					hidden={formSlug !== "0605"}
+				>
 					<CardContent className="p-0">
-						<div className="overflow-x-auto">
-							<table className="w-full min-w-[980px] text-sm">
+						<RecordTableViewport className="overflow-x-auto">
+							<table className="w-full min-w-[840px] text-sm">
 								<thead>
 									<tr className="bg-muted/60 border-b text-left">
 										<th className="px-4 py-3 font-semibold">Form No.</th>
-										<th className="px-4 py-3 font-semibold">Form</th>
+
 										<th className="px-4 py-3 font-semibold">Taxpayer</th>
 										<th className="px-4 py-3 font-semibold">TIN</th>
 										<th className="px-4 py-3 font-semibold">Year Ended</th>
@@ -2901,10 +2524,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									{filteredRecords.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
-											<td className="px-4 py-4 align-top">
-												<div className="font-medium">BIR Form No. 0605</div>
-												<div className="text-muted-foreground text-xs">Payment Form</div>
-											</td>
+
 											<td className="px-4 py-4 align-top">
 												{record.data.taxpayerName || "No taxpayer entered"}
 											</td>
@@ -2932,24 +2552,21 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									))}
 								</tbody>
 							</table>
-						</div>
+						</RecordTableViewport>
 					</CardContent>
 				</Card>
 
-				<Card className="overflow-hidden" hidden={formSlug !== "0619-f"}>
-					<CardHeader className="border-b">
-						<CardTitle>BIR Form No. 0619-F - Monthly Remittance Form Records</CardTitle>
-						<CardDescription>
-							Monthly remittance of final income taxes withheld, January 2018 revision.
-						</CardDescription>
-					</CardHeader>
+				<Card
+					className="gap-0 overflow-hidden rounded-lg py-0 shadow-none"
+					hidden={formSlug !== "0619-f"}
+				>
 					<CardContent className="p-0">
-						<div className="overflow-x-auto">
-							<table className="w-full min-w-[980px] text-sm">
+						<RecordTableViewport className="overflow-x-auto">
+							<table className="w-full min-w-[840px] text-sm">
 								<thead>
 									<tr className="bg-muted/60 border-b text-left">
 										<th className="px-4 py-3 font-semibold">Form No.</th>
-										<th className="px-4 py-3 font-semibold">Form</th>
+
 										<th className="px-4 py-3 font-semibold">Withholding Agent</th>
 										<th className="px-4 py-3 font-semibold">TIN</th>
 										<th className="px-4 py-3 font-semibold">Month</th>
@@ -2962,10 +2579,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									{filteredRecords0619F.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
-											<td className="px-4 py-4 align-top">
-												<div className="font-medium">BIR Form No. 0619-F</div>
-												<div className="text-muted-foreground text-xs">Monthly Remittance Form</div>
-											</td>
+
 											<td className="px-4 py-4 align-top">
 												{record.data.withholdingAgentName || "No withholding agent entered"}
 											</td>
@@ -2993,25 +2607,21 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									))}
 								</tbody>
 							</table>
-						</div>
+						</RecordTableViewport>
 					</CardContent>
 				</Card>
 
-				<Card className="overflow-hidden" hidden={formSlug !== "0619-e"}>
-					<CardHeader className="border-b">
-						<CardTitle>BIR Form No. 0619-E - Monthly Remittance Form Records</CardTitle>
-						<CardDescription>
-							Monthly remittance of creditable income taxes withheld (expanded), January 2018
-							revision.
-						</CardDescription>
-					</CardHeader>
+				<Card
+					className="gap-0 overflow-hidden rounded-lg py-0 shadow-none"
+					hidden={formSlug !== "0619-e"}
+				>
 					<CardContent className="p-0">
-						<div className="overflow-x-auto">
-							<table className="w-full min-w-[980px] text-sm">
+						<RecordTableViewport className="overflow-x-auto">
+							<table className="w-full min-w-[840px] text-sm">
 								<thead>
 									<tr className="bg-muted/60 border-b text-left">
 										<th className="px-4 py-3 font-semibold">Form No.</th>
-										<th className="px-4 py-3 font-semibold">Form</th>
+
 										<th className="px-4 py-3 font-semibold">Withholding Agent</th>
 										<th className="px-4 py-3 font-semibold">TIN</th>
 										<th className="px-4 py-3 font-semibold">Month</th>
@@ -3024,10 +2634,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									{filteredRecords0619E.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
-											<td className="px-4 py-4 align-top">
-												<div className="font-medium">BIR Form No. 0619-E</div>
-												<div className="text-muted-foreground text-xs">Monthly Remittance Form</div>
-											</td>
+
 											<td className="px-4 py-4 align-top">
 												{record.data.withholdingAgentName || "No withholding agent entered"}
 											</td>
@@ -3055,24 +2662,21 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									))}
 								</tbody>
 							</table>
-						</div>
+						</RecordTableViewport>
 					</CardContent>
 				</Card>
 
-				<Card className="overflow-hidden" hidden={formSlug !== "1601-fq"}>
-					<CardHeader className="border-b">
-						<CardTitle>BIR Form No. 1601-FQ - Quarterly Remittance Return Records</CardTitle>
-						<CardDescription>
-							Quarterly remittance return of final income taxes withheld, September 2020 revision.
-						</CardDescription>
-					</CardHeader>
+				<Card
+					className="gap-0 overflow-hidden rounded-lg py-0 shadow-none"
+					hidden={formSlug !== "1601-fq"}
+				>
 					<CardContent className="p-0">
-						<div className="overflow-x-auto">
-							<table className="w-full min-w-[980px] text-sm">
+						<RecordTableViewport className="overflow-x-auto">
+							<table className="w-full min-w-[840px] text-sm">
 								<thead>
 									<tr className="bg-muted/60 border-b text-left">
 										<th className="px-4 py-3 font-semibold">Form No.</th>
-										<th className="px-4 py-3 font-semibold">Form</th>
+
 										<th className="px-4 py-3 font-semibold">Withholding Agent</th>
 										<th className="px-4 py-3 font-semibold">TIN</th>
 										<th className="px-4 py-3 font-semibold">Quarter</th>
@@ -3085,12 +2689,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									{filteredRecords1601FQ.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
-											<td className="px-4 py-4 align-top">
-												<div className="font-medium">BIR Form No. 1601-FQ</div>
-												<div className="text-muted-foreground text-xs">
-													Quarterly Remittance Return
-												</div>
-											</td>
+
 											<td className="px-4 py-4 align-top">
 												{record.data.withholdingAgentName || "No withholding agent entered"}
 											</td>
@@ -3118,25 +2717,21 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									))}
 								</tbody>
 							</table>
-						</div>
+						</RecordTableViewport>
 					</CardContent>
 				</Card>
 
-				<Card className="overflow-hidden" hidden={formSlug !== "1601-c"}>
-					<CardHeader className="border-b">
-						<CardTitle>BIR Form No. 1601-C - Monthly Remittance Return Records</CardTitle>
-						<CardDescription>
-							Monthly remittance return of income taxes withheld on compensation, January 2018
-							revision.
-						</CardDescription>
-					</CardHeader>
+				<Card
+					className="gap-0 overflow-hidden rounded-lg py-0 shadow-none"
+					hidden={formSlug !== "1601-c"}
+				>
 					<CardContent className="p-0">
-						<div className="overflow-x-auto">
-							<table className="w-full min-w-[980px] text-sm">
+						<RecordTableViewport className="overflow-x-auto">
+							<table className="w-full min-w-[840px] text-sm">
 								<thead>
 									<tr className="bg-muted/60 border-b text-left">
 										<th className="px-4 py-3 font-semibold">Form No.</th>
-										<th className="px-4 py-3 font-semibold">Form</th>
+
 										<th className="px-4 py-3 font-semibold">Withholding Agent</th>
 										<th className="px-4 py-3 font-semibold">TIN</th>
 										<th className="px-4 py-3 font-semibold">Month</th>
@@ -3149,12 +2744,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									{filteredRecords1601C.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
-											<td className="px-4 py-4 align-top">
-												<div className="font-medium">BIR Form No. 1601-C</div>
-												<div className="text-muted-foreground text-xs">
-													Monthly Remittance Return
-												</div>
-											</td>
+
 											<td className="px-4 py-4 align-top">
 												{record.data.withholdingAgentName || "No withholding agent entered"}
 											</td>
@@ -3182,25 +2772,21 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									))}
 								</tbody>
 							</table>
-						</div>
+						</RecordTableViewport>
 					</CardContent>
 				</Card>
 
-				<Card className="overflow-hidden" hidden={formSlug !== "1601-eq"}>
-					<CardHeader className="border-b">
-						<CardTitle>BIR Form No. 1601-EQ - Quarterly Remittance Return Records</CardTitle>
-						<CardDescription>
-							Quarterly remittance return of creditable income taxes withheld, January 2019
-							revision.
-						</CardDescription>
-					</CardHeader>
+				<Card
+					className="gap-0 overflow-hidden rounded-lg py-0 shadow-none"
+					hidden={formSlug !== "1601-eq"}
+				>
 					<CardContent className="p-0">
-						<div className="overflow-x-auto">
-							<table className="w-full min-w-[980px] text-sm">
+						<RecordTableViewport className="overflow-x-auto">
+							<table className="w-full min-w-[840px] text-sm">
 								<thead>
 									<tr className="bg-muted/60 border-b text-left">
 										<th className="px-4 py-3 font-semibold">Form No.</th>
-										<th className="px-4 py-3 font-semibold">Form</th>
+
 										<th className="px-4 py-3 font-semibold">Withholding Agent</th>
 										<th className="px-4 py-3 font-semibold">TIN</th>
 										<th className="px-4 py-3 font-semibold">Quarter</th>
@@ -3213,12 +2799,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									{filteredRecords1601EQ.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
-											<td className="px-4 py-4 align-top">
-												<div className="font-medium">BIR Form No. 1601-EQ</div>
-												<div className="text-muted-foreground text-xs">
-													Quarterly Remittance Return
-												</div>
-											</td>
+
 											<td className="px-4 py-4 align-top">
 												{record.data.withholdingAgentName || "No withholding agent entered"}
 											</td>
@@ -3246,25 +2827,21 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									))}
 								</tbody>
 							</table>
-						</div>
+						</RecordTableViewport>
 					</CardContent>
 				</Card>
 
-				<Card className="overflow-hidden" hidden={formSlug !== "1604-c"}>
-					<CardHeader className="border-b">
-						<CardTitle>BIR Form No. 1604-C - Annual Information Return Records</CardTitle>
-						<CardDescription>
-							Annual information return of income taxes withheld on compensation, January 2018
-							revision.
-						</CardDescription>
-					</CardHeader>
+				<Card
+					className="gap-0 overflow-hidden rounded-lg py-0 shadow-none"
+					hidden={formSlug !== "1604-c"}
+				>
 					<CardContent className="p-0">
-						<div className="overflow-x-auto">
-							<table className="w-full min-w-[980px] text-sm">
+						<RecordTableViewport className="overflow-x-auto">
+							<table className="w-full min-w-[840px] text-sm">
 								<thead>
 									<tr className="bg-muted/60 border-b text-left">
 										<th className="px-4 py-3 font-semibold">Form No.</th>
-										<th className="px-4 py-3 font-semibold">Form</th>
+
 										<th className="px-4 py-3 font-semibold">Withholding Agent</th>
 										<th className="px-4 py-3 font-semibold">TIN</th>
 										<th className="px-4 py-3 font-semibold">Year</th>
@@ -3277,12 +2854,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									{filteredRecords1604C.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
-											<td className="px-4 py-4 align-top">
-												<div className="font-medium">BIR Form No. 1604-C</div>
-												<div className="text-muted-foreground text-xs">
-													Annual Information Return
-												</div>
-											</td>
+
 											<td className="px-4 py-4 align-top">
 												{record.data.withholdingAgentName || "No withholding agent entered"}
 											</td>
@@ -3310,25 +2882,21 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									))}
 								</tbody>
 							</table>
-						</div>
+						</RecordTableViewport>
 					</CardContent>
 				</Card>
 
-				<Card className="overflow-hidden" hidden={formSlug !== "1604-e"}>
-					<CardHeader className="border-b">
-						<CardTitle>BIR Form No. 1604-E - Annual Information Return Records</CardTitle>
-						<CardDescription>
-							Annual information return of creditable income taxes withheld and remitted, January
-							2018 revision.
-						</CardDescription>
-					</CardHeader>
+				<Card
+					className="gap-0 overflow-hidden rounded-lg py-0 shadow-none"
+					hidden={formSlug !== "1604-e"}
+				>
 					<CardContent className="p-0">
-						<div className="overflow-x-auto">
-							<table className="w-full min-w-[980px] text-sm">
+						<RecordTableViewport className="overflow-x-auto">
+							<table className="w-full min-w-[840px] text-sm">
 								<thead>
 									<tr className="bg-muted/60 border-b text-left">
 										<th className="px-4 py-3 font-semibold">Form No.</th>
-										<th className="px-4 py-3 font-semibold">Form</th>
+
 										<th className="px-4 py-3 font-semibold">Withholding Agent</th>
 										<th className="px-4 py-3 font-semibold">TIN</th>
 										<th className="px-4 py-3 font-semibold">Year</th>
@@ -3341,12 +2909,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									{filteredRecords1604E.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
-											<td className="px-4 py-4 align-top">
-												<div className="font-medium">BIR Form No. 1604-E</div>
-												<div className="text-muted-foreground text-xs">
-													Annual Information Return
-												</div>
-											</td>
+
 											<td className="px-4 py-4 align-top">
 												{record.data.withholdingAgentName || "No withholding agent entered"}
 											</td>
@@ -3374,25 +2937,21 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									))}
 								</tbody>
 							</table>
-						</div>
+						</RecordTableViewport>
 					</CardContent>
 				</Card>
 
-				<Card className="overflow-hidden" hidden={formSlug !== "1604-f"}>
-					<CardHeader className="border-b">
-						<CardTitle>BIR Form No. 1604-F - Annual Information Return Records</CardTitle>
-						<CardDescription>
-							Annual information return of income payments subjected to final withholding taxes,
-							January 2018 revision.
-						</CardDescription>
-					</CardHeader>
+				<Card
+					className="gap-0 overflow-hidden rounded-lg py-0 shadow-none"
+					hidden={formSlug !== "1604-f"}
+				>
 					<CardContent className="p-0">
-						<div className="overflow-x-auto">
-							<table className="w-full min-w-[980px] text-sm">
+						<RecordTableViewport className="overflow-x-auto">
+							<table className="w-full min-w-[840px] text-sm">
 								<thead>
 									<tr className="bg-muted/60 border-b text-left">
 										<th className="px-4 py-3 font-semibold">Form No.</th>
-										<th className="px-4 py-3 font-semibold">Form</th>
+
 										<th className="px-4 py-3 font-semibold">Withholding Agent</th>
 										<th className="px-4 py-3 font-semibold">TIN</th>
 										<th className="px-4 py-3 font-semibold">Year</th>
@@ -3405,12 +2964,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									{filteredRecords1604F.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
-											<td className="px-4 py-4 align-top">
-												<div className="font-medium">BIR Form No. 1604-F</div>
-												<div className="text-muted-foreground text-xs">
-													Annual Information Return
-												</div>
-											</td>
+
 											<td className="px-4 py-4 align-top">
 												{record.data.withholdingAgentName || "No withholding agent entered"}
 											</td>
@@ -3438,25 +2992,21 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									))}
 								</tbody>
 							</table>
-						</div>
+						</RecordTableViewport>
 					</CardContent>
 				</Card>
 
-				<Card className="overflow-hidden" hidden={formSlug !== "1700"}>
-					<CardHeader className="border-b">
-						<CardTitle>BIR Form No. 1700 - Annual Income Tax Return Records</CardTitle>
-						<CardDescription>
-							Annual income tax return for individuals earning purely compensation income, January
-							2018 ENCS revision.
-						</CardDescription>
-					</CardHeader>
+				<Card
+					className="gap-0 overflow-hidden rounded-lg py-0 shadow-none"
+					hidden={formSlug !== "1700"}
+				>
 					<CardContent className="p-0">
-						<div className="overflow-x-auto">
-							<table className="w-full min-w-[980px] text-sm">
+						<RecordTableViewport className="overflow-x-auto">
+							<table className="w-full min-w-[840px] text-sm">
 								<thead>
 									<tr className="bg-muted/60 border-b text-left">
 										<th className="px-4 py-3 font-semibold">Form No.</th>
-										<th className="px-4 py-3 font-semibold">Form</th>
+
 										<th className="px-4 py-3 font-semibold">Taxpayer</th>
 										<th className="px-4 py-3 font-semibold">TIN</th>
 										<th className="px-4 py-3 font-semibold">Year</th>
@@ -3469,12 +3019,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									{filteredRecords1700.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
-											<td className="px-4 py-4 align-top">
-												<div className="font-medium">BIR Form No. 1700</div>
-												<div className="text-muted-foreground text-xs">
-													Annual Income Tax Return
-												</div>
-											</td>
+
 											<td className="px-4 py-4 align-top">{record.data.taxpayerName}</td>
 											<td className="px-4 py-4 align-top">{record.data.taxpayerTin}</td>
 											<td className="px-4 py-4 align-top">{year1700Label(record.data)}</td>
@@ -3500,25 +3045,21 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									))}
 								</tbody>
 							</table>
-						</div>
+						</RecordTableViewport>
 					</CardContent>
 				</Card>
 
-				<Card className="overflow-hidden" hidden={formSlug !== "1701"}>
-					<CardHeader className="border-b">
-						<CardTitle>BIR Form No. 1701 - Annual Income Tax Return Records</CardTitle>
-						<CardDescription>
-							Four-page annual return for individuals with compensation, business, professional,
-							estate, trust, or mixed income.
-						</CardDescription>
-					</CardHeader>
+				<Card
+					className="gap-0 overflow-hidden rounded-lg py-0 shadow-none"
+					hidden={formSlug !== "1701"}
+				>
 					<CardContent className="p-0">
-						<div className="overflow-x-auto">
-							<table className="w-full min-w-[980px] text-sm">
+						<RecordTableViewport className="overflow-x-auto">
+							<table className="w-full min-w-[840px] text-sm">
 								<thead>
 									<tr className="bg-muted/60 border-b text-left">
 										<th className="px-4 py-3 font-semibold">Form No.</th>
-										<th className="px-4 py-3 font-semibold">Form</th>
+
 										<th className="px-4 py-3 font-semibold">Taxpayer</th>
 										<th className="px-4 py-3 font-semibold">TIN</th>
 										<th className="px-4 py-3 font-semibold">Year</th>
@@ -3531,12 +3072,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									{filteredRecords1701.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
-											<td className="px-4 py-4 align-top">
-												<div className="font-medium">BIR Form No. 1701</div>
-												<div className="text-muted-foreground text-xs">
-													Annual Income Tax Return
-												</div>
-											</td>
+
 											<td className="px-4 py-4 align-top">{record.data.taxpayerName}</td>
 											<td className="px-4 py-4 align-top">{record.data.taxpayerTin}</td>
 											<td className="px-4 py-4 align-top">{record.data.year}</td>
@@ -3562,24 +3098,21 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									))}
 								</tbody>
 							</table>
-						</div>
+						</RecordTableViewport>
 					</CardContent>
 				</Card>
 
-				<Card className="overflow-hidden" hidden={formSlug !== "1701-ms"}>
-					<CardHeader className="border-b">
-						<CardTitle>BIR Form No. 1701-MS - Annual Income Tax Return Records</CardTitle>
-						<CardDescription>
-							August 2024 annual return for individuals classified as MICRO or SMALL taxpayers.
-						</CardDescription>
-					</CardHeader>
+				<Card
+					className="gap-0 overflow-hidden rounded-lg py-0 shadow-none"
+					hidden={formSlug !== "1701-ms"}
+				>
 					<CardContent className="p-0">
-						<div className="overflow-x-auto">
-							<table className="w-full min-w-[980px] text-sm">
+						<RecordTableViewport className="overflow-x-auto">
+							<table className="w-full min-w-[840px] text-sm">
 								<thead>
 									<tr className="bg-muted/60 border-b text-left">
 										<th className="px-4 py-3 font-semibold">Form No.</th>
-										<th className="px-4 py-3 font-semibold">Form</th>
+
 										<th className="px-4 py-3 font-semibold">Taxpayer</th>
 										<th className="px-4 py-3 font-semibold">TIN</th>
 										<th className="px-4 py-3 font-semibold">Year</th>
@@ -3592,12 +3125,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									{filteredRecords1701Ms.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
-											<td className="px-4 py-4 align-top">
-												<div className="font-medium">BIR Form No. 1701-MS</div>
-												<div className="text-muted-foreground text-xs">
-													Annual Income Tax Return
-												</div>
-											</td>
+
 											<td className="px-4 py-4 align-top">{record.data.taxpayer.name}</td>
 											<td className="px-4 py-4 align-top">{record.data.taxpayer.tin}</td>
 											<td className="px-4 py-4 align-top">{record.data.year}</td>
@@ -3623,25 +3151,21 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									))}
 								</tbody>
 							</table>
-						</div>
+						</RecordTableViewport>
 					</CardContent>
 				</Card>
 
-				<Card className="overflow-hidden" hidden={formSlug !== "1701a"}>
-					<CardHeader className="border-b">
-						<CardTitle>BIR Form No. 1701A - Annual Income Tax Return Records</CardTitle>
-						<CardDescription>
-							Annual return for individuals earning purely from business or profession, including
-							graduated-rate OSD and 8% income-tax computations.
-						</CardDescription>
-					</CardHeader>
+				<Card
+					className="gap-0 overflow-hidden rounded-lg py-0 shadow-none"
+					hidden={formSlug !== "1701a"}
+				>
 					<CardContent className="p-0">
-						<div className="overflow-x-auto">
-							<table className="w-full min-w-[980px] text-sm">
+						<RecordTableViewport className="overflow-x-auto">
+							<table className="w-full min-w-[840px] text-sm">
 								<thead>
 									<tr className="bg-muted/60 border-b text-left">
 										<th className="px-4 py-3 font-semibold">Form No.</th>
-										<th className="px-4 py-3 font-semibold">Form</th>
+
 										<th className="px-4 py-3 font-semibold">Taxpayer</th>
 										<th className="px-4 py-3 font-semibold">TIN</th>
 										<th className="px-4 py-3 font-semibold">Year</th>
@@ -3654,12 +3178,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									{filteredRecords1701A.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
-											<td className="px-4 py-4 align-top">
-												<div className="font-medium">BIR Form No. 1701A</div>
-												<div className="text-muted-foreground text-xs">
-													Annual Income Tax Return
-												</div>
-											</td>
+
 											<td className="px-4 py-4 align-top">{record.data.taxpayerName}</td>
 											<td className="px-4 py-4 align-top">{record.data.taxpayerTin}</td>
 											<td className="px-4 py-4 align-top">{record.data.year}</td>
@@ -3685,25 +3204,21 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									))}
 								</tbody>
 							</table>
-						</div>
+						</RecordTableViewport>
 					</CardContent>
 				</Card>
 
-				<Card className="overflow-hidden" hidden={formSlug !== "1701q"}>
-					<CardHeader className="border-b">
-						<CardTitle>BIR Form No. 1701Q - Quarterly Income Tax Return Records</CardTitle>
-						<CardDescription>
-							Quarterly income tax returns for self-employed individuals, estates, and trusts using
-							graduated rates or the 8% income tax rate.
-						</CardDescription>
-					</CardHeader>
+				<Card
+					className="gap-0 overflow-hidden rounded-lg py-0 shadow-none"
+					hidden={formSlug !== "1701q"}
+				>
 					<CardContent className="p-0">
-						<div className="overflow-x-auto">
-							<table className="w-full min-w-[980px] text-sm">
+						<RecordTableViewport className="overflow-x-auto">
+							<table className="w-full min-w-[840px] text-sm">
 								<thead>
 									<tr className="bg-muted/60 border-b text-left">
 										<th className="px-4 py-3 font-semibold">Form No.</th>
-										<th className="px-4 py-3 font-semibold">Form</th>
+
 										<th className="px-4 py-3 font-semibold">Taxpayer</th>
 										<th className="px-4 py-3 font-semibold">TIN</th>
 										<th className="px-4 py-3 font-semibold">Year / Quarter</th>
@@ -3716,12 +3231,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									{filteredRecords1701Q.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
-											<td className="px-4 py-4 align-top">
-												<div className="font-medium">BIR Form No. 1701Q</div>
-												<div className="text-muted-foreground text-xs">
-													Quarterly Income Tax Return
-												</div>
-											</td>
+
 											<td className="px-4 py-4 align-top">{record.data.taxpayer.name}</td>
 											<td className="px-4 py-4 align-top">{record.data.taxpayer.tin}</td>
 											<td className="px-4 py-4 align-top">
@@ -3754,25 +3264,21 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									))}
 								</tbody>
 							</table>
-						</div>
+						</RecordTableViewport>
 					</CardContent>
 				</Card>
 
-				<Card className="overflow-hidden" hidden={formSlug !== "1702q"}>
-					<CardHeader className="border-b">
-						<CardTitle>BIR Form No. 1702Q - Quarterly Income Tax Return Records</CardTitle>
-						<CardDescription>
-							Quarterly corporate income tax returns with regular, special-rate, MCIT, and
-							tax-credit schedules.
-						</CardDescription>
-					</CardHeader>
+				<Card
+					className="gap-0 overflow-hidden rounded-lg py-0 shadow-none"
+					hidden={formSlug !== "1702q"}
+				>
 					<CardContent className="p-0">
-						<div className="overflow-x-auto">
-							<table className="w-full min-w-[980px] text-sm">
+						<RecordTableViewport className="overflow-x-auto">
+							<table className="w-full min-w-[840px] text-sm">
 								<thead>
 									<tr className="bg-muted/60 border-b text-left">
 										<th className="px-4 py-3 font-semibold">Form No.</th>
-										<th className="px-4 py-3 font-semibold">Form</th>
+
 										<th className="px-4 py-3 font-semibold">Taxpayer</th>
 										<th className="px-4 py-3 font-semibold">TIN</th>
 										<th className="px-4 py-3 font-semibold">Year / Quarter</th>
@@ -3785,12 +3291,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									{filteredRecords1702Q.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
-											<td className="px-4 py-4 align-top">
-												<div className="font-medium">BIR Form No. 1702Q</div>
-												<div className="text-muted-foreground text-xs">
-													Quarterly Income Tax Return
-												</div>
-											</td>
+
 											<td className="px-4 py-4 align-top">{record.data.registeredName}</td>
 											<td className="px-4 py-4 align-top">{record.data.taxpayerTin}</td>
 											<td className="px-4 py-4 align-top">
@@ -3823,7 +3324,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									))}
 								</tbody>
 							</table>
-						</div>
+						</RecordTableViewport>
 					</CardContent>
 				</Card>
 
@@ -3836,6 +3337,15 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					onSave={saveRecord}
 					onDownload={() => void downloadFilledPdf()}
 					isGenerating={isGenerating}
+					isSaving={isSaving}
+					readOnly={Boolean(
+						editingRecordId &&
+						!persistedRecords.some(
+							record =>
+								String(record.id) === editingRecordId &&
+								["draft", "generated"].includes(record.status)
+						)
+					)}
 					previewSource={previewSource}
 					previewError={previewError}
 				/>
@@ -3848,6 +3358,15 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					onSave={save0619ERecord}
 					onDownload={() => void downloadFilled0619EPdf()}
 					isGenerating={is0619EGenerating}
+					isSaving={isSaving}
+					readOnly={Boolean(
+						editing0619ERecordId &&
+						!persistedRecords.some(
+							record =>
+								String(record.id) === editing0619ERecordId &&
+								["draft", "generated"].includes(record.status)
+						)
+					)}
 					previewSource={preview0619ESource}
 					previewError={preview0619EError}
 				/>
@@ -3860,6 +3379,15 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					onSave={save0619FRecord}
 					onDownload={() => void downloadFilled0619FPdf()}
 					isGenerating={is0619FGenerating}
+					isSaving={isSaving}
+					readOnly={Boolean(
+						editing0619FRecordId &&
+						!persistedRecords.some(
+							record =>
+								String(record.id) === editing0619FRecordId &&
+								["draft", "generated"].includes(record.status)
+						)
+					)}
 					previewSource={preview0619FSource}
 					previewError={preview0619FError}
 				/>
@@ -3872,6 +3400,15 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					onSave={save1601FQRecord}
 					onDownload={() => void downloadFilled1601FQPdf()}
 					isGenerating={is1601FQGenerating}
+					isSaving={isSaving}
+					readOnly={Boolean(
+						editing1601FQRecordId &&
+						!persistedRecords.some(
+							record =>
+								String(record.id) === editing1601FQRecordId &&
+								["draft", "generated"].includes(record.status)
+						)
+					)}
 					previewSource={preview1601FQSource}
 					previewError={preview1601FQError}
 				/>
@@ -3884,6 +3421,15 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					onSave={save1601CRecord}
 					onDownload={() => void downloadFilled1601CPdf()}
 					isGenerating={is1601CGenerating}
+					isSaving={isSaving}
+					readOnly={Boolean(
+						editing1601CRecordId &&
+						!persistedRecords.some(
+							record =>
+								String(record.id) === editing1601CRecordId &&
+								["draft", "generated"].includes(record.status)
+						)
+					)}
 					previewSource={preview1601CSource}
 					previewError={preview1601CError}
 				/>
@@ -3896,6 +3442,15 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					onSave={save1601EQRecord}
 					onDownload={() => void downloadFilled1601EQPdf()}
 					isGenerating={is1601EQGenerating}
+					isSaving={isSaving}
+					readOnly={Boolean(
+						editing1601EQRecordId &&
+						!persistedRecords.some(
+							record =>
+								String(record.id) === editing1601EQRecordId &&
+								["draft", "generated"].includes(record.status)
+						)
+					)}
 					previewSource={preview1601EQSource}
 					previewError={preview1601EQError}
 				/>
@@ -3908,6 +3463,15 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					onSave={save1604CRecord}
 					onDownload={() => void downloadFilled1604CPdf()}
 					isGenerating={is1604CGenerating}
+					isSaving={isSaving}
+					readOnly={Boolean(
+						editing1604CRecordId &&
+						!persistedRecords.some(
+							record =>
+								String(record.id) === editing1604CRecordId &&
+								["draft", "generated"].includes(record.status)
+						)
+					)}
 					previewSource={preview1604CSource}
 					previewError={preview1604CError}
 				/>
@@ -3920,6 +3484,15 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					onSave={save1604ERecord}
 					onDownload={() => void downloadFilled1604EPdf()}
 					isGenerating={is1604EGenerating}
+					isSaving={isSaving}
+					readOnly={Boolean(
+						editing1604ERecordId &&
+						!persistedRecords.some(
+							record =>
+								String(record.id) === editing1604ERecordId &&
+								["draft", "generated"].includes(record.status)
+						)
+					)}
 					previewSource={preview1604ESource}
 					previewError={preview1604EError}
 				/>
@@ -3932,6 +3505,15 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					onSave={save1604FRecord}
 					onDownload={() => void downloadFilled1604FPdf()}
 					isGenerating={is1604FGenerating}
+					isSaving={isSaving}
+					readOnly={Boolean(
+						editing1604FRecordId &&
+						!persistedRecords.some(
+							record =>
+								String(record.id) === editing1604FRecordId &&
+								["draft", "generated"].includes(record.status)
+						)
+					)}
 					previewSource={preview1604FSource}
 					previewError={preview1604FError}
 				/>
@@ -3944,6 +3526,15 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					onSave={save1700Record}
 					onDownload={() => void downloadFilled1700Pdf()}
 					isGenerating={is1700Generating}
+					isSaving={isSaving}
+					readOnly={Boolean(
+						editing1700RecordId &&
+						!persistedRecords.some(
+							record =>
+								String(record.id) === editing1700RecordId &&
+								["draft", "generated"].includes(record.status)
+						)
+					)}
 					previewSource={preview1700Source}
 					previewError={preview1700Error}
 				/>
@@ -3956,6 +3547,15 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					onSave={save1701Record}
 					onDownload={() => void downloadFilled1701Pdf()}
 					isGenerating={is1701Generating}
+					isSaving={isSaving}
+					readOnly={Boolean(
+						editing1701RecordId &&
+						!persistedRecords.some(
+							record =>
+								String(record.id) === editing1701RecordId &&
+								["draft", "generated"].includes(record.status)
+						)
+					)}
 					previewSource={preview1701Source}
 					previewError={preview1701Error}
 				/>
@@ -3968,6 +3568,15 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					onSave={save1701MsRecord}
 					onDownload={() => void downloadFilled1701MsPdf()}
 					isGenerating={is1701MsGenerating}
+					isSaving={isSaving}
+					readOnly={Boolean(
+						editing1701MsRecordId &&
+						!persistedRecords.some(
+							record =>
+								String(record.id) === editing1701MsRecordId &&
+								["draft", "generated"].includes(record.status)
+						)
+					)}
 					previewSource={preview1701MsSource}
 					previewError={preview1701MsError}
 				/>
@@ -3980,6 +3589,15 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					onSave={save1701ARecord}
 					onDownload={() => void downloadFilled1701APdf()}
 					isGenerating={is1701AGenerating}
+					isSaving={isSaving}
+					readOnly={Boolean(
+						editing1701ARecordId &&
+						!persistedRecords.some(
+							record =>
+								String(record.id) === editing1701ARecordId &&
+								["draft", "generated"].includes(record.status)
+						)
+					)}
 					previewSource={preview1701ASource}
 					previewError={preview1701AError}
 				/>
@@ -3992,6 +3610,15 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					onSave={save1701QRecord}
 					onDownload={() => void downloadFilled1701QPdf()}
 					isGenerating={is1701QGenerating}
+					isSaving={isSaving}
+					readOnly={Boolean(
+						editing1701QRecordId &&
+						!persistedRecords.some(
+							record =>
+								String(record.id) === editing1701QRecordId &&
+								["draft", "generated"].includes(record.status)
+						)
+					)}
 					previewSource={preview1701QSource}
 					previewError={preview1701QError}
 				/>
@@ -4004,6 +3631,15 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					onSave={save1702QRecord}
 					onDownload={() => void downloadFilled1702QPdf()}
 					isGenerating={is1702QGenerating}
+					isSaving={isSaving}
+					readOnly={Boolean(
+						editing1702QRecordId &&
+						!persistedRecords.some(
+							record =>
+								String(record.id) === editing1702QRecordId &&
+								["draft", "generated"].includes(record.status)
+						)
+					)}
 					previewSource={preview1702QSource}
 					previewError={preview1702QError}
 				/>

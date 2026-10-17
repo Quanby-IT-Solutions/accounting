@@ -22,6 +22,7 @@ import {
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { Textarea } from "@/core/components/ui/textarea"
+import { BirValidationSummary } from "@/features/bir-compliance/components/bir-validation-summary"
 
 import {
 	calculateNetRemittance,
@@ -44,6 +45,8 @@ type Bir0619EFormModalProps = {
 	onSave: () => void
 	onDownload: () => void
 	isGenerating: boolean
+	isSaving?: boolean
+	readOnly?: boolean
 	previewSource: string
 	previewError: string | null
 }
@@ -55,10 +58,10 @@ type TextControlProps = {
 	onChange?: (value: string) => void
 	error?: string
 	inputMode?: "decimal" | "email" | "numeric" | "text" | "tel"
-	maxLength?: number
 	placeholder?: string
 	readOnly?: boolean
 	type?: "date" | "email" | "month" | "text"
+	maxLength?: number
 }
 
 function TextControl({
@@ -148,7 +151,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function PaymentRow({ title, children }: { title: string; children: ReactNode }) {
 	return (
 		<div className="bg-muted/20 space-y-3 rounded-lg border p-3">
-			<h3 className="text-xs font-semibold uppercase tracking-wide">{title}</h3>
+			<h3 className="text-xs font-semibold tracking-wide uppercase">{title}</h3>
 			{children}
 		</div>
 	)
@@ -163,6 +166,8 @@ export function Bir0619EFormModal({
 	onSave,
 	onDownload,
 	isGenerating,
+	isSaving = false,
+	readOnly = false,
 	previewSource,
 	previewError,
 }: Bir0619EFormModalProps) {
@@ -207,6 +212,7 @@ export function Bir0619EFormModal({
 			<Dialog
 				open={open}
 				onOpenChange={nextOpen => {
+					if (isSaving) return
 					if (!nextOpen) setFullscreen(false)
 					onOpenChange(nextOpen)
 				}}
@@ -241,468 +247,482 @@ export function Bir0619EFormModal({
 									</CardDescription>
 								</CardHeader>
 								<CardContent className="space-y-6">
-									<Section title="Return Details">
-										<div data-bir-0619-e-fields-grid className="grid gap-3 sm:grid-cols-2">
-											<TextControl
-												id="bir-0619-e-month"
-												label="For the Month of"
-												type="month"
-												value={form.monthOf}
-												onChange={value => setField("monthOf", value)}
-												error={errors.monthOf}
-											/>
-											<TextControl
-												id="bir-0619-e-due-date"
-												label="Due Date"
-												type="date"
-												value={form.dueDate}
-												onChange={value => setField("dueDate", value)}
-												error={errors.dueDate}
-											/>
-											<ChoiceGroup legend="Amended Form?">
-												<Choice
-													id="bir-0619-e-amended-yes"
-													label="Amended Form - Yes"
-													checked={form.amendedForm === "yes"}
-													onChange={checked => {
-														if (checked) setField("amendedForm", "yes")
-													}}
-												/>
-												<Choice
-													id="bir-0619-e-amended-no"
-													label="Amended Form - No"
-													checked={form.amendedForm === "no"}
-													onChange={checked => {
-														if (checked) setField("amendedForm", "no")
-													}}
-												/>
-											</ChoiceGroup>
-											<ChoiceGroup legend="Any Taxes Withheld?">
-												<Choice
-													id="bir-0619-e-withheld-yes"
-													label="Any Taxes Withheld - Yes"
-													checked={form.taxesWithheld === "yes"}
-													onChange={checked => {
-														if (checked) setField("taxesWithheld", "yes")
-													}}
-												/>
-												<Choice
-													id="bir-0619-e-withheld-no"
-													label="Any Taxes Withheld - No"
-													checked={form.taxesWithheld === "no"}
-													onChange={checked => {
-														if (checked) setField("taxesWithheld", "no")
-													}}
-												/>
-											</ChoiceGroup>
-											<TextControl
-												id="bir-0619-e-atc"
-												label="ATC"
-												value={form.atc}
-												onChange={value => setField("atc", value.toUpperCase().slice(0, 5))}
-												maxLength={5}
-											/>
-											<TextControl
-												id="bir-0619-e-tax-type"
-												label="Tax Type Code"
-												value={form.taxTypeCode}
-												onChange={value =>
-													setField(
-														"taxTypeCode",
-														value
-															.replace(/[^a-z]/gi, "")
-															.toUpperCase()
-															.slice(0, 2)
-													)
-												}
-												maxLength={2}
-											/>
-										</div>
-									</Section>
-
-									<Section title="Part I - Background Information">
-										<div data-bir-0619-e-fields-grid className="grid gap-3 sm:grid-cols-2">
-											<TextControl
-												id="bir-0619-e-tin"
-												label="Taxpayer Identification Number"
-												value={form.tin}
-												onChange={value => setField("tin", digitsOnly(value, 14))}
-												inputMode="numeric"
-												error={errors.tin}
-											/>
-											<TextControl
-												id="bir-0619-e-rdo"
-												label="RDO Code"
-												value={form.rdoCode}
-												onChange={value => setField("rdoCode", digitsOnly(value, 3))}
-												inputMode="numeric"
-												error={errors.rdoCode}
-											/>
-											<div className="sm:col-span-2">
+									<BirValidationSummary data={form} errors={errors} />
+									{readOnly ? (
+										<p role="status" className="text-muted-foreground text-sm">
+											This saved return is read-only.
+										</p>
+									) : null}
+									<fieldset disabled={readOnly || isSaving} className="min-w-0 space-y-6">
+										<Section title="Return Details">
+											<div data-bir-0619-e-fields-grid className="grid gap-3 sm:grid-cols-2">
 												<TextControl
-													id="bir-0619-e-agent-name"
-													label="Withholding Agent's Name"
-													value={form.withholdingAgentName}
-													onChange={value =>
-														setField("withholdingAgentName", value.toUpperCase().slice(0, 120))
-													}
-													maxLength={120}
+													id="bir-0619-e-month"
+													label="For the Month of"
+													type="month"
+													value={form.monthOf}
+													onChange={value => setField("monthOf", value)}
+													error={errors.monthOf}
 												/>
-											</div>
-											<div className="sm:col-span-2">
 												<TextControl
-													id="bir-0619-e-address"
-													label="Registered Address"
-													value={form.registeredAddress}
-													onChange={value =>
-														setField("registeredAddress", value.toUpperCase().slice(0, 160))
-													}
-													maxLength={160}
+													id="bir-0619-e-due-date"
+													label="Due Date"
+													type="date"
+													value={form.dueDate}
+													onChange={value => setField("dueDate", value)}
+													error={errors.dueDate}
 												/>
-											</div>
-											<TextControl
-												id="bir-0619-e-zip"
-												label="ZIP Code"
-												value={form.zipCode}
-												onChange={value => setField("zipCode", digitsOnly(value, 4))}
-												inputMode="numeric"
-												error={errors.zipCode}
-											/>
-											<TextControl
-												id="bir-0619-e-contact"
-												label="Contact Number"
-												value={form.contactNumber}
-												onChange={value => setField("contactNumber", value.slice(0, 24))}
-												inputMode="tel"
-												maxLength={24}
-											/>
-											<ChoiceGroup legend="Category of Withholding Agent">
-												<Choice
-													id="bir-0619-e-private"
-													label="Private"
-													checked={form.category === "private"}
-													onChange={checked => {
-														if (checked) setField("category", "private")
-													}}
-												/>
-												<Choice
-													id="bir-0619-e-government"
-													label="Government"
-													checked={form.category === "government"}
-													onChange={checked => {
-														if (checked) setField("category", "government")
-													}}
-												/>
-											</ChoiceGroup>
-											<div className="sm:col-span-2">
+												<ChoiceGroup legend="Amended Form?">
+													<Choice
+														id="bir-0619-e-amended-yes"
+														label="Amended Form - Yes"
+														checked={form.amendedForm === "yes"}
+														onChange={checked => {
+															if (checked) setField("amendedForm", "yes")
+														}}
+													/>
+													<Choice
+														id="bir-0619-e-amended-no"
+														label="Amended Form - No"
+														checked={form.amendedForm === "no"}
+														onChange={checked => {
+															if (checked) setField("amendedForm", "no")
+														}}
+													/>
+												</ChoiceGroup>
+												<ChoiceGroup legend="Any Taxes Withheld?">
+													<Choice
+														id="bir-0619-e-withheld-yes"
+														label="Any Taxes Withheld - Yes"
+														checked={form.taxesWithheld === "yes"}
+														onChange={checked => {
+															if (checked) setField("taxesWithheld", "yes")
+														}}
+													/>
+													<Choice
+														id="bir-0619-e-withheld-no"
+														label="Any Taxes Withheld - No"
+														checked={form.taxesWithheld === "no"}
+														onChange={checked => {
+															if (checked) setField("taxesWithheld", "no")
+														}}
+													/>
+												</ChoiceGroup>
 												<TextControl
-													id="bir-0619-e-email"
-													label="Email Address"
-													type="email"
-													value={form.emailAddress}
+													id="bir-0619-e-atc"
+													label="ATC"
+													value={form.atc}
+													onChange={value => setField("atc", value.toUpperCase().slice(0, 5))}
+													maxLength={5}
+												/>
+												<TextControl
+													id="bir-0619-e-tax-type"
+													label="Tax Type Code"
+													value={form.taxTypeCode}
 													onChange={value =>
-														setField("emailAddress", value.toUpperCase().slice(0, 100))
+														setField(
+															"taxTypeCode",
+															value
+																.replace(/[^a-z]/gi, "")
+																.toUpperCase()
+																.slice(0, 2)
+														)
 													}
-													inputMode="email"
-													maxLength={100}
+													maxLength={2}
 												/>
 											</div>
-										</div>
-									</Section>
+										</Section>
 
-									<Section title="Part II - Tax Remittance">
-										<div data-bir-0619-e-fields-grid className="grid gap-3 sm:grid-cols-2">
-											<TextControl
-												id="bir-0619-e-remittance"
-												label="Amount of Remittance"
-												value={form.amountOfRemittance}
-												onChange={value => setAmount("amountOfRemittance", value)}
-												inputMode="decimal"
-											/>
-											<TextControl
-												id="bir-0619-e-previous-remittance"
-												label="Amount Remitted from Previously Filed Form"
-												value={form.previouslyRemittedAmount}
-												onChange={value => setAmount("previouslyRemittedAmount", value)}
-												inputMode="decimal"
-											/>
-											<TextControl
-												id="bir-0619-e-net-remittance"
-												label="Net Amount of Remittance"
-												value={formatMoney(netRemittance)}
-												readOnly
-											/>
-											<TextControl
-												id="bir-0619-e-surcharge"
-												label="Surcharge"
-												value={form.surcharge}
-												onChange={value => setAmount("surcharge", value)}
-												inputMode="decimal"
-											/>
-											<TextControl
-												id="bir-0619-e-interest"
-												label="Interest"
-												value={form.interest}
-												onChange={value => setAmount("interest", value)}
-												inputMode="decimal"
-											/>
-											<TextControl
-												id="bir-0619-e-compromise"
-												label="Compromise"
-												value={form.compromise}
-												onChange={value => setAmount("compromise", value)}
-												inputMode="decimal"
-											/>
-											<TextControl
-												id="bir-0619-e-total-penalties"
-												label="Total Penalties"
-												value={formatMoney(totalPenalties)}
-												readOnly
-											/>
-											<TextControl
-												id="bir-0619-e-total-remittance"
-												label="Total Amount of Remittance"
-												value={formatMoney(totalRemittance)}
-												readOnly
-											/>
-										</div>
-									</Section>
+										<Section title="Part I - Background Information">
+											<div data-bir-0619-e-fields-grid className="grid gap-3 sm:grid-cols-2">
+												<TextControl
+													id="bir-0619-e-tin"
+													label="Taxpayer Identification Number"
+													value={form.tin}
+													onChange={value => setField("tin", digitsOnly(value, 14))}
+													inputMode="numeric"
+													error={errors.tin}
+												/>
+												<TextControl
+													id="bir-0619-e-rdo"
+													label="RDO Code"
+													value={form.rdoCode}
+													onChange={value => setField("rdoCode", digitsOnly(value, 3))}
+													inputMode="numeric"
+													error={errors.rdoCode}
+												/>
+												<div className="sm:col-span-2">
+													<TextControl
+														id="bir-0619-e-agent-name"
+														label="Withholding Agent's Name"
+														value={form.withholdingAgentName}
+														onChange={value =>
+															setField("withholdingAgentName", value.toUpperCase().slice(0, 40))
+														}
+														maxLength={40}
+														error={errors.withholdingAgentName}
+													/>
+												</div>
+												<div className="sm:col-span-2">
+													<TextControl
+														id="bir-0619-e-address"
+														label="Registered Address"
+														value={form.registeredAddress}
+														onChange={value =>
+															setField("registeredAddress", value.toUpperCase().slice(0, 68))
+														}
+														maxLength={68}
+														error={errors.registeredAddress}
+													/>
+												</div>
+												<TextControl
+													id="bir-0619-e-zip"
+													label="ZIP Code"
+													value={form.zipCode}
+													onChange={value => setField("zipCode", digitsOnly(value, 4))}
+													inputMode="numeric"
+													error={errors.zipCode}
+												/>
+												<TextControl
+													id="bir-0619-e-contact"
+													label="Contact Number"
+													value={form.contactNumber}
+													onChange={value => setField("contactNumber", value.slice(0, 24))}
+													inputMode="tel"
+													maxLength={24}
+												/>
+												<ChoiceGroup legend="Category of Withholding Agent">
+													<Choice
+														id="bir-0619-e-private"
+														label="Private"
+														checked={form.category === "private"}
+														onChange={checked => {
+															if (checked) setField("category", "private")
+														}}
+													/>
+													<Choice
+														id="bir-0619-e-government"
+														label="Government"
+														checked={form.category === "government"}
+														onChange={checked => {
+															if (checked) setField("category", "government")
+														}}
+													/>
+												</ChoiceGroup>
+												<div className="sm:col-span-2">
+													<TextControl
+														id="bir-0619-e-email"
+														label="Email Address"
+														type="email"
+														value={form.emailAddress}
+														onChange={value =>
+															setField("emailAddress", value.toUpperCase().slice(0, 40))
+														}
+														inputMode="email"
+														maxLength={40}
+														error={errors.emailAddress}
+													/>
+												</div>
+											</div>
+										</Section>
 
-									<Section title="Signatory Information">
-										<div data-bir-0619-e-fields-grid className="grid gap-3 sm:grid-cols-2">
-											<TextControl
-												id="bir-0619-e-individual-name"
-												label="Individual Signatory Name"
-												value={form.individualSignatoryName}
-												onChange={value =>
-													setField("individualSignatoryName", value.toUpperCase().slice(0, 100))
-												}
-											/>
-											<TextControl
-												id="bir-0619-e-individual-title"
-												label="Individual Title / Designation"
-												value={form.individualTitle}
-												onChange={value =>
-													setField("individualTitle", value.toUpperCase().slice(0, 60))
-												}
-											/>
-											<TextControl
-												id="bir-0619-e-individual-tin"
-												label="Individual TIN"
-												value={form.individualTin}
-												onChange={value => setField("individualTin", digitsOnly(value, 14))}
-												inputMode="numeric"
-											/>
-											<TextControl
-												id="bir-0619-e-non-individual-name"
-												label="Non-Individual Signatory Name"
-												value={form.nonIndividualSignatoryName}
-												onChange={value =>
-													setField("nonIndividualSignatoryName", value.toUpperCase().slice(0, 100))
-												}
-											/>
-											<TextControl
-												id="bir-0619-e-non-individual-title"
-												label="Non-Individual Title / Designation"
-												value={form.nonIndividualTitle}
-												onChange={value =>
-													setField("nonIndividualTitle", value.toUpperCase().slice(0, 60))
-												}
-											/>
-											<TextControl
-												id="bir-0619-e-non-individual-tin"
-												label="Non-Individual TIN"
-												value={form.nonIndividualTin}
-												onChange={value => setField("nonIndividualTin", digitsOnly(value, 14))}
-												inputMode="numeric"
-											/>
-											<TextControl
-												id="bir-0619-e-accreditation"
-												label="Tax Agent Accreditation No. / Attorney's Roll No."
-												value={form.taxAgentAccreditationNo}
-												onChange={value =>
-													setField("taxAgentAccreditationNo", value.toUpperCase().slice(0, 50))
-												}
-											/>
-											<TextControl
-												id="bir-0619-e-accreditation-issue"
-												label="Accreditation Date of Issue"
-												type="date"
-												value={form.accreditationDateOfIssue}
-												onChange={value => setField("accreditationDateOfIssue", value)}
-											/>
-											<TextControl
-												id="bir-0619-e-accreditation-expiry"
-												label="Accreditation Date of Expiry"
-												type="date"
-												value={form.accreditationDateOfExpiry}
-												onChange={value => setField("accreditationDateOfExpiry", value)}
-											/>
-										</div>
-									</Section>
-
-									<Section title="Part III - Details of Payment">
-										<div className="space-y-3">
-											<PaymentRow title="19 - Cash / Bank Debit Memo">
-												<div data-bir-0619-e-fields-grid className="grid gap-3 sm:grid-cols-2">
-													<TextControl
-														id="bir-0619-e-cash-bank"
-														label="Cash / Bank Debit Memo - Drawee Bank / Agency"
-														value={form.cashBankAgency}
-														onChange={value =>
-															setField("cashBankAgency", value.toUpperCase().slice(0, 60))
-														}
-													/>
-													<TextControl
-														id="bir-0619-e-cash-number"
-														label="Cash / Bank Debit Memo - Number"
-														value={form.cashNumber}
-														onChange={value =>
-															setField("cashNumber", value.toUpperCase().slice(0, 30))
-														}
-													/>
-													<TextControl
-														id="bir-0619-e-cash-date"
-														label="Cash / Bank Debit Memo - Date"
-														type="date"
-														value={form.cashDate}
-														onChange={value => setField("cashDate", value)}
-													/>
-													<TextControl
-														id="bir-0619-e-cash-amount"
-														label="Cash / Bank Debit Memo - Amount"
-														value={form.cashAmount}
-														onChange={value => setAmount("cashAmount", value)}
-														inputMode="decimal"
-													/>
-												</div>
-											</PaymentRow>
-											<PaymentRow title="20 - Check">
-												<div data-bir-0619-e-fields-grid className="grid gap-3 sm:grid-cols-2">
-													<TextControl
-														id="bir-0619-e-check-bank"
-														label="Check - Drawee Bank / Agency"
-														value={form.checkBankAgency}
-														onChange={value =>
-															setField("checkBankAgency", value.toUpperCase().slice(0, 60))
-														}
-													/>
-													<TextControl
-														id="bir-0619-e-check-number"
-														label="Check - Number"
-														value={form.checkNumber}
-														onChange={value =>
-															setField("checkNumber", value.toUpperCase().slice(0, 30))
-														}
-													/>
-													<TextControl
-														id="bir-0619-e-check-date"
-														label="Check - Date"
-														type="date"
-														value={form.checkDate}
-														onChange={value => setField("checkDate", value)}
-													/>
-													<TextControl
-														id="bir-0619-e-check-amount"
-														label="Check - Amount"
-														value={form.checkAmount}
-														onChange={value => setAmount("checkAmount", value)}
-														inputMode="decimal"
-													/>
-												</div>
-											</PaymentRow>
-											<PaymentRow title="21 - Tax Debit Memo">
-												<div data-bir-0619-e-fields-grid className="grid gap-3 sm:grid-cols-2">
-													<TextControl
-														id="bir-0619-e-tdm-bank"
-														label="Tax Debit Memo - Drawee Bank / Agency"
-														value={form.taxDebitMemoBankAgency}
-														onChange={value =>
-															setField("taxDebitMemoBankAgency", value.toUpperCase().slice(0, 60))
-														}
-													/>
-													<TextControl
-														id="bir-0619-e-tdm-number"
-														label="Tax Debit Memo - Number"
-														value={form.taxDebitMemoNumber}
-														onChange={value =>
-															setField("taxDebitMemoNumber", value.toUpperCase().slice(0, 30))
-														}
-													/>
-													<TextControl
-														id="bir-0619-e-tdm-date"
-														label="Tax Debit Memo - Date"
-														type="date"
-														value={form.taxDebitMemoDate}
-														onChange={value => setField("taxDebitMemoDate", value)}
-													/>
-													<TextControl
-														id="bir-0619-e-tdm-amount"
-														label="Tax Debit Memo - Amount"
-														value={form.taxDebitMemoAmount}
-														onChange={value => setAmount("taxDebitMemoAmount", value)}
-														inputMode="decimal"
-													/>
-												</div>
-											</PaymentRow>
-											<PaymentRow title="22 - Others">
-												<div data-bir-0619-e-fields-grid className="grid gap-3 sm:grid-cols-2">
-													<TextControl
-														id="bir-0619-e-others-particulars"
-														label="Others - Particulars"
-														value={form.othersParticulars}
-														onChange={value =>
-															setField("othersParticulars", value.toUpperCase().slice(0, 60))
-														}
-													/>
-													<TextControl
-														id="bir-0619-e-others-bank"
-														label="Others - Drawee Bank / Agency"
-														value={form.othersBankAgency}
-														onChange={value =>
-															setField("othersBankAgency", value.toUpperCase().slice(0, 60))
-														}
-													/>
-													<TextControl
-														id="bir-0619-e-others-number"
-														label="Others - Number"
-														value={form.othersNumber}
-														onChange={value =>
-															setField("othersNumber", value.toUpperCase().slice(0, 30))
-														}
-													/>
-													<TextControl
-														id="bir-0619-e-others-date"
-														label="Others - Date"
-														type="date"
-														value={form.othersDate}
-														onChange={value => setField("othersDate", value)}
-													/>
-													<TextControl
-														id="bir-0619-e-others-amount"
-														label="Others - Amount"
-														value={form.othersAmount}
-														onChange={value => setAmount("othersAmount", value)}
-														inputMode="decimal"
-													/>
-												</div>
-											</PaymentRow>
-											<div className="space-y-1.5">
-												<Label htmlFor="bir-0619-e-machine-validation">
-													Machine Validation / Revenue Official Receipt Details
-												</Label>
-												<Textarea
-													id="bir-0619-e-machine-validation"
-													value={form.machineValidationDetails}
-													onChange={event =>
-														setField("machineValidationDetails", event.target.value.slice(0, 500))
-													}
-													maxLength={500}
-													rows={4}
+										<Section title="Part II - Tax Remittance">
+											<div data-bir-0619-e-fields-grid className="grid gap-3 sm:grid-cols-2">
+												<TextControl
+													id="bir-0619-e-remittance"
+													label="Amount of Remittance"
+													value={form.amountOfRemittance}
+													onChange={value => setAmount("amountOfRemittance", value)}
+													inputMode="decimal"
+												/>
+												<TextControl
+													id="bir-0619-e-previous-remittance"
+													label="Amount Remitted from Previously Filed Form"
+													value={form.previouslyRemittedAmount}
+													onChange={value => setAmount("previouslyRemittedAmount", value)}
+													inputMode="decimal"
+												/>
+												<TextControl
+													id="bir-0619-e-net-remittance"
+													label="Net Amount of Remittance"
+													value={formatMoney(netRemittance)}
+													readOnly
+												/>
+												<TextControl
+													id="bir-0619-e-surcharge"
+													label="Surcharge"
+													value={form.surcharge}
+													onChange={value => setAmount("surcharge", value)}
+													inputMode="decimal"
+												/>
+												<TextControl
+													id="bir-0619-e-interest"
+													label="Interest"
+													value={form.interest}
+													onChange={value => setAmount("interest", value)}
+													inputMode="decimal"
+												/>
+												<TextControl
+													id="bir-0619-e-compromise"
+													label="Compromise"
+													value={form.compromise}
+													onChange={value => setAmount("compromise", value)}
+													inputMode="decimal"
+												/>
+												<TextControl
+													id="bir-0619-e-total-penalties"
+													label="Total Penalties"
+													value={formatMoney(totalPenalties)}
+													readOnly
+												/>
+												<TextControl
+													id="bir-0619-e-total-remittance"
+													label="Total Amount of Remittance"
+													value={formatMoney(totalRemittance)}
+													readOnly
 												/>
 											</div>
-										</div>
-									</Section>
+										</Section>
+
+										<Section title="Signatory Information">
+											<div data-bir-0619-e-fields-grid className="grid gap-3 sm:grid-cols-2">
+												<TextControl
+													id="bir-0619-e-individual-name"
+													label="Individual Signatory Name"
+													value={form.individualSignatoryName}
+													onChange={value =>
+														setField("individualSignatoryName", value.toUpperCase().slice(0, 100))
+													}
+												/>
+												<TextControl
+													id="bir-0619-e-individual-title"
+													label="Individual Title / Designation"
+													value={form.individualTitle}
+													onChange={value =>
+														setField("individualTitle", value.toUpperCase().slice(0, 60))
+													}
+												/>
+												<TextControl
+													id="bir-0619-e-individual-tin"
+													label="Individual TIN"
+													value={form.individualTin}
+													onChange={value => setField("individualTin", digitsOnly(value, 14))}
+													inputMode="numeric"
+												/>
+												<TextControl
+													id="bir-0619-e-non-individual-name"
+													label="Non-Individual Signatory Name"
+													value={form.nonIndividualSignatoryName}
+													onChange={value =>
+														setField(
+															"nonIndividualSignatoryName",
+															value.toUpperCase().slice(0, 100)
+														)
+													}
+												/>
+												<TextControl
+													id="bir-0619-e-non-individual-title"
+													label="Non-Individual Title / Designation"
+													value={form.nonIndividualTitle}
+													onChange={value =>
+														setField("nonIndividualTitle", value.toUpperCase().slice(0, 60))
+													}
+												/>
+												<TextControl
+													id="bir-0619-e-non-individual-tin"
+													label="Non-Individual TIN"
+													value={form.nonIndividualTin}
+													onChange={value => setField("nonIndividualTin", digitsOnly(value, 14))}
+													inputMode="numeric"
+												/>
+												<TextControl
+													id="bir-0619-e-accreditation"
+													label="Tax Agent Accreditation No. / Attorney's Roll No."
+													value={form.taxAgentAccreditationNo}
+													onChange={value =>
+														setField("taxAgentAccreditationNo", value.toUpperCase().slice(0, 50))
+													}
+												/>
+												<TextControl
+													id="bir-0619-e-accreditation-issue"
+													label="Accreditation Date of Issue"
+													type="date"
+													value={form.accreditationDateOfIssue}
+													onChange={value => setField("accreditationDateOfIssue", value)}
+												/>
+												<TextControl
+													id="bir-0619-e-accreditation-expiry"
+													label="Accreditation Date of Expiry"
+													type="date"
+													value={form.accreditationDateOfExpiry}
+													onChange={value => setField("accreditationDateOfExpiry", value)}
+												/>
+											</div>
+										</Section>
+
+										<Section title="Part III - Details of Payment">
+											<div className="space-y-3">
+												<PaymentRow title="19 - Cash / Bank Debit Memo">
+													<div data-bir-0619-e-fields-grid className="grid gap-3 sm:grid-cols-2">
+														<TextControl
+															id="bir-0619-e-cash-bank"
+															label="Cash / Bank Debit Memo - Drawee Bank / Agency"
+															value={form.cashBankAgency}
+															onChange={value =>
+																setField("cashBankAgency", value.toUpperCase().slice(0, 60))
+															}
+														/>
+														<TextControl
+															id="bir-0619-e-cash-number"
+															label="Cash / Bank Debit Memo - Number"
+															value={form.cashNumber}
+															onChange={value =>
+																setField("cashNumber", value.toUpperCase().slice(0, 30))
+															}
+														/>
+														<TextControl
+															id="bir-0619-e-cash-date"
+															label="Cash / Bank Debit Memo - Date"
+															type="date"
+															value={form.cashDate}
+															onChange={value => setField("cashDate", value)}
+														/>
+														<TextControl
+															id="bir-0619-e-cash-amount"
+															label="Cash / Bank Debit Memo - Amount"
+															value={form.cashAmount}
+															onChange={value => setAmount("cashAmount", value)}
+															inputMode="decimal"
+														/>
+													</div>
+												</PaymentRow>
+												<PaymentRow title="20 - Check">
+													<div data-bir-0619-e-fields-grid className="grid gap-3 sm:grid-cols-2">
+														<TextControl
+															id="bir-0619-e-check-bank"
+															label="Check - Drawee Bank / Agency"
+															value={form.checkBankAgency}
+															onChange={value =>
+																setField("checkBankAgency", value.toUpperCase().slice(0, 60))
+															}
+														/>
+														<TextControl
+															id="bir-0619-e-check-number"
+															label="Check - Number"
+															value={form.checkNumber}
+															onChange={value =>
+																setField("checkNumber", value.toUpperCase().slice(0, 30))
+															}
+														/>
+														<TextControl
+															id="bir-0619-e-check-date"
+															label="Check - Date"
+															type="date"
+															value={form.checkDate}
+															onChange={value => setField("checkDate", value)}
+														/>
+														<TextControl
+															id="bir-0619-e-check-amount"
+															label="Check - Amount"
+															value={form.checkAmount}
+															onChange={value => setAmount("checkAmount", value)}
+															inputMode="decimal"
+														/>
+													</div>
+												</PaymentRow>
+												<PaymentRow title="21 - Tax Debit Memo">
+													<div data-bir-0619-e-fields-grid className="grid gap-3 sm:grid-cols-2">
+														<TextControl
+															id="bir-0619-e-tdm-bank"
+															label="Tax Debit Memo - Drawee Bank / Agency"
+															value={form.taxDebitMemoBankAgency}
+															onChange={value =>
+																setField("taxDebitMemoBankAgency", value.toUpperCase().slice(0, 60))
+															}
+														/>
+														<TextControl
+															id="bir-0619-e-tdm-number"
+															label="Tax Debit Memo - Number"
+															value={form.taxDebitMemoNumber}
+															onChange={value =>
+																setField("taxDebitMemoNumber", value.toUpperCase().slice(0, 30))
+															}
+														/>
+														<TextControl
+															id="bir-0619-e-tdm-date"
+															label="Tax Debit Memo - Date"
+															type="date"
+															value={form.taxDebitMemoDate}
+															onChange={value => setField("taxDebitMemoDate", value)}
+														/>
+														<TextControl
+															id="bir-0619-e-tdm-amount"
+															label="Tax Debit Memo - Amount"
+															value={form.taxDebitMemoAmount}
+															onChange={value => setAmount("taxDebitMemoAmount", value)}
+															inputMode="decimal"
+														/>
+													</div>
+												</PaymentRow>
+												<PaymentRow title="22 - Others">
+													<div data-bir-0619-e-fields-grid className="grid gap-3 sm:grid-cols-2">
+														<TextControl
+															id="bir-0619-e-others-particulars"
+															label="Others - Particulars"
+															value={form.othersParticulars}
+															onChange={value =>
+																setField("othersParticulars", value.toUpperCase().slice(0, 60))
+															}
+														/>
+														<TextControl
+															id="bir-0619-e-others-bank"
+															label="Others - Drawee Bank / Agency"
+															value={form.othersBankAgency}
+															onChange={value =>
+																setField("othersBankAgency", value.toUpperCase().slice(0, 60))
+															}
+														/>
+														<TextControl
+															id="bir-0619-e-others-number"
+															label="Others - Number"
+															value={form.othersNumber}
+															onChange={value =>
+																setField("othersNumber", value.toUpperCase().slice(0, 30))
+															}
+														/>
+														<TextControl
+															id="bir-0619-e-others-date"
+															label="Others - Date"
+															type="date"
+															value={form.othersDate}
+															onChange={value => setField("othersDate", value)}
+														/>
+														<TextControl
+															id="bir-0619-e-others-amount"
+															label="Others - Amount"
+															value={form.othersAmount}
+															onChange={value => setAmount("othersAmount", value)}
+															inputMode="decimal"
+														/>
+													</div>
+												</PaymentRow>
+												<div className="space-y-1.5">
+													<Label htmlFor="bir-0619-e-machine-validation">
+														Machine Validation / Revenue Official Receipt Details
+													</Label>
+													<Textarea
+														id="bir-0619-e-machine-validation"
+														value={form.machineValidationDetails}
+														onChange={event =>
+															setField("machineValidationDetails", event.target.value.slice(0, 500))
+														}
+														maxLength={500}
+														rows={4}
+													/>
+												</div>
+											</div>
+										</Section>
+									</fieldset>
 								</CardContent>
 							</Card>
 
@@ -757,13 +777,23 @@ export function Bir0619EFormModal({
 						>
 							Download Blank PDF
 						</a>
-						<Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => onOpenChange(false)}
+							disabled={isSaving}
+						>
 							Cancel
 						</Button>
-						<Button type="button" variant="secondary" onClick={onSave}>
-							Save Draft
+						<Button
+							type="button"
+							variant="secondary"
+							onClick={onSave}
+							disabled={isSaving || readOnly}
+						>
+							{isSaving ? "Saving…" : "Save Draft"}
 						</Button>
-						<Button type="button" onClick={onDownload} disabled={isGenerating}>
+						<Button type="button" onClick={onDownload} disabled={isGenerating || isSaving}>
 							{isGenerating ? "Filling PDF..." : "Fill & Download PDF"}
 						</Button>
 					</DialogFooter>

@@ -16,6 +16,7 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import {
@@ -288,7 +289,7 @@ export default function OpeningTrialBalancePage() {
 							) : null}
 						</div>
 					</div>
-					<div className="overflow-x-auto">
+					<RecordTableViewport className="">
 						<table className="w-full min-w-[920px] text-sm">
 							<thead>
 								<tr className="bg-muted/60 border-b text-left">
@@ -355,7 +356,7 @@ export default function OpeningTrialBalancePage() {
 								</tr>
 							</tfoot>
 						</table>
-					</div>
+					</RecordTableViewport>
 				</div>
 				{finishError ? (
 					<div className="border-destructive/40 bg-destructive/5 text-destructive rounded-lg border p-3 text-sm">

@@ -52,7 +52,6 @@ for (const path of paths) {
 			"/accounting/accounting-engine": "/accounting/general-journal",
 			"/accounting/users-roles": "/accounting/user-management",
 			"/accounting/branch-setup": "/accounting/company-profile",
-			"/accounting/pos-terminals": "/accounting/company-profile",
 		}
 		if (aliases[path]) expect(destination).toBe(aliases[path])
 		else if (isAppRoutePath(path) || path.startsWith("/accounting/bir-forms/")) {

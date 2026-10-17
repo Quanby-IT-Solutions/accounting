@@ -1,3 +1,16 @@
+import {
+	addTaxAmounts,
+	birAmountValue,
+	blankBirReturn,
+	graduatedIncomeTax,
+	manilaFilingDate,
+	multiplyTaxAmounts,
+	normalizeBirAmount,
+	subtractTaxAmounts,
+	validateBirAmounts,
+	validateBirRelationships,
+} from "@/features/bir-compliance/lib/tax-arithmetic"
+
 export type YesNo = "yes" | "no"
 export type Party = "taxpayer" | "spouse"
 export type Quarter = "first" | "second" | "third"
@@ -134,14 +147,11 @@ export type ComputedPartyTax = {
 }
 
 export function amountValue(value: string) {
-	const amount = Number(value.replaceAll(",", ""))
-	return Number.isFinite(amount) ? amount : 0
+	return birAmountValue(value, 0)
 }
 
 export function normalizeWholeAmount(value: string) {
-	const negative = value.trimStart().startsWith("-")
-	const digits = value.replace(/\D/g, "")
-	return negative && digits ? `-${digits}` : digits
+	return normalizeBirAmount(value, true)
 }
 
 export function digitsOnly(value: string, limit: number) {
@@ -153,21 +163,7 @@ export function formatWhole(value: number) {
 }
 
 export function calculateGraduatedTax(taxableIncome: number, year: string) {
-	const income = Math.max(0, taxableIncome)
-	if (Number(year) >= 2023) {
-		if (income <= 250_000) return 0
-		if (income <= 400_000) return (income - 250_000) * 0.15
-		if (income <= 800_000) return 22_500 + (income - 400_000) * 0.2
-		if (income <= 2_000_000) return 102_500 + (income - 800_000) * 0.25
-		if (income <= 8_000_000) return 402_500 + (income - 2_000_000) * 0.3
-		return 2_202_500 + (income - 8_000_000) * 0.35
-	}
-	if (income <= 250_000) return 0
-	if (income <= 400_000) return (income - 250_000) * 0.2
-	if (income <= 800_000) return 30_000 + (income - 400_000) * 0.25
-	if (income <= 2_000_000) return 130_000 + (income - 800_000) * 0.3
-	if (income <= 8_000_000) return 490_000 + (income - 2_000_000) * 0.32
-	return 2_410_000 + (income - 8_000_000) * 0.35
+	return graduatedIncomeTax(taxableIncome, year, 0)
 }
 
 export function calculateGraduatedIncome(
@@ -176,16 +172,20 @@ export function calculateGraduatedIncome(
 	year: string
 ): ComputedGraduatedIncome {
 	const sales = amountValue(input.sales)
-	const grossIncome = sales - amountValue(input.costOfSales)
+	const grossIncome = subtractTaxAmounts(
+		sales,
+		deductionMethod === "itemized" ? amountValue(input.costOfSales) : 0
+	)
 	const itemizedDeductions = amountValue(input.itemizedDeductions)
-	const osd = Math.max(0, sales) * 0.4
+	const osd = multiplyTaxAmounts(Math.max(0, sales), 0.4, 0)
 	const selectedDeductions = deductionMethod === "itemized" ? itemizedDeductions : osd
-	const netIncome = grossIncome - selectedDeductions
-	const totalTaxableIncome =
-		netIncome +
-		amountValue(input.previousQuarterTaxableIncome) +
-		amountValue(input.nonOperatingIncome) +
+	const netIncome = subtractTaxAmounts(grossIncome, selectedDeductions)
+	const totalTaxableIncome = addTaxAmounts(
+		netIncome,
+		amountValue(input.previousQuarterTaxableIncome),
+		amountValue(input.nonOperatingIncome),
 		amountValue(input.gppShare)
+	)
 	return {
 		grossIncome,
 		itemizedDeductions,
@@ -200,28 +200,33 @@ export function calculateGraduatedIncome(
 export function calculateEightPercentIncome(
 	input: EightPercentIncomeInput
 ): ComputedEightPercentIncome {
-	const currentQuarterIncome = amountValue(input.sales) + amountValue(input.nonOperatingIncome)
-	const cumulativeTaxableIncome =
-		currentQuarterIncome + amountValue(input.previousQuarterTaxableIncome)
+	const currentQuarterIncome = addTaxAmounts(
+		amountValue(input.sales),
+		amountValue(input.nonOperatingIncome)
+	)
+	const cumulativeTaxableIncome = addTaxAmounts(
+		currentQuarterIncome,
+		amountValue(input.previousQuarterTaxableIncome)
+	)
 	const allowableReduction = amountValue(input.allowableReduction)
-	const taxableIncome = cumulativeTaxableIncome - allowableReduction
+	const taxableIncome = subtractTaxAmounts(cumulativeTaxableIncome, allowableReduction)
 	return {
 		currentQuarterIncome,
 		cumulativeTaxableIncome,
 		allowableReduction,
 		taxableIncome,
-		taxDue: Math.max(0, taxableIncome) * 0.08,
+		taxDue: multiplyTaxAmounts(Math.max(0, taxableIncome), 0.08, 0),
 	}
 }
 
 export function calculateCredits(input: CreditsInput) {
-	return (
-		amountValue(input.priorYearExcess) +
-		amountValue(input.previousQuarterPayments) +
-		amountValue(input.previousQuarterWithheld) +
-		amountValue(input.currentQuarterWithheld) +
-		amountValue(input.previouslyFiled) +
-		amountValue(input.foreignTaxCredits) +
+	return addTaxAmounts(
+		amountValue(input.priorYearExcess),
+		amountValue(input.previousQuarterPayments),
+		amountValue(input.previousQuarterWithheld),
+		amountValue(input.currentQuarterWithheld),
+		amountValue(input.previouslyFiled),
+		amountValue(input.foreignTaxCredits),
 		amountValue(input.otherAmount)
 	)
 }
@@ -238,11 +243,11 @@ export function calculatePartyTax(data: Bir1701QFormData, party: Party): Compute
 	const selectedTaxDue =
 		information.taxRate === "graduated" ? graduated.taxDue : eightPercent.taxDue
 	const totalCredits = calculateCredits(creditsInput)
-	const taxPayable = selectedTaxDue - totalCredits
+	const taxPayable = subtractTaxAmounts(selectedTaxDue, totalCredits)
 	const surcharge = amountValue(penaltiesInput.surcharge)
 	const interest = amountValue(penaltiesInput.interest)
 	const compromise = amountValue(penaltiesInput.compromise)
-	const totalPenalties = surcharge + interest + compromise
+	const totalPenalties = addTaxAmounts(surcharge, interest, compromise)
 	return {
 		graduated,
 		eightPercent,
@@ -253,13 +258,13 @@ export function calculatePartyTax(data: Bir1701QFormData, party: Party): Compute
 		interest,
 		compromise,
 		totalPenalties,
-		totalAmountPayable: taxPayable + totalPenalties,
+		totalAmountPayable: addTaxAmounts(taxPayable, totalPenalties),
 	}
 }
 
 export function calculateAggregatePayable(data: Bir1701QFormData) {
-	return (
-		calculatePartyTax(data, "taxpayer").totalAmountPayable +
+	return addTaxAmounts(
+		calculatePartyTax(data, "taxpayer").totalAmountPayable,
 		calculatePartyTax(data, "spouse").totalAmountPayable
 	)
 }
@@ -304,99 +309,128 @@ function credits(spouse: boolean): CreditsInput {
 }
 
 export function createBlankBir1701QForm(): Bir1701QFormData {
-	return {
-		year: "2026",
-		quarter: "second",
-		amendedReturn: "no",
-		numberOfAttachments: "08",
-		taxpayer: {
-			tin: "12345678900000",
-			rdoCode: "045",
-			type: "single-proprietor",
-			atc: "II012",
-			name: "JUAN QUANBY DELA CRUZ",
-			registeredAddress: "123 TEST STREET, MAKATI CITY, METRO MANILA",
-			zipCode: "1200",
-			dateOfBirth: "1990-01-15",
-			emailAddress: "TAX@QUANBY.COM",
-			citizenship: "FILIPINO",
-			foreignTaxNumber: "FTAX-1701Q",
-			claimsForeignTaxCredits: "yes",
-			taxRate: "graduated",
-			deductionMethod: "osd",
+	return blankBirReturn<Bir1701QFormData>(
+		{
+			year: "2026",
+			quarter: "second",
+			amendedReturn: "no",
+			numberOfAttachments: "08",
+			taxpayer: {
+				tin: "12345678900000",
+				rdoCode: "045",
+				type: "single-proprietor",
+				atc: "II012",
+				name: "JUAN QUANBY DELA CRUZ",
+				registeredAddress: "123 TEST STREET, MAKATI CITY, METRO MANILA",
+				zipCode: "1200",
+				dateOfBirth: "1990-01-15",
+				emailAddress: "TAX@QUANBY.COM",
+				citizenship: "FILIPINO",
+				foreignTaxNumber: "FTAX-1701Q",
+				claimsForeignTaxCredits: "yes",
+				taxRate: "graduated",
+				deductionMethod: "osd",
+			},
+			spouse: {
+				tin: "98765432100000",
+				rdoCode: "045",
+				type: "professional",
+				atc: "II017",
+				name: "MARIA QUANBY DELA CRUZ",
+				citizenship: "FILIPINO",
+				foreignTaxNumber: "SFTAX-1701Q",
+				claimsForeignTaxCredits: "yes",
+				taxRate: "eight-percent",
+				deductionMethod: "itemized",
+			},
+			taxpayerGraduated: graduated(false),
+			spouseGraduated: graduated(true),
+			taxpayerEightPercent: eightPercent(false),
+			spouseEightPercent: eightPercent(true),
+			taxpayerCredits: credits(false),
+			spouseCredits: credits(true),
+			taxpayerPenalties: { surcharge: "1000", interest: "500", compromise: "250" },
+			spousePenalties: { surcharge: "500", interest: "250", compromise: "125" },
+			signatoryName: "AUTHORIZED TAXPAYER",
+			authorizedRepresentativeTin: "11122233300000",
+			paymentRows: [
+				{
+					particulars: "CASH / BANK DEBIT MEMO",
+					draweeBank: "BDO01",
+					number: "1701QBD001",
+					date: "2026-08-15",
+					amount: "50000",
+				},
+				{
+					particulars: "CHECK",
+					draweeBank: "BPI01",
+					number: "1701QCK002",
+					date: "2026-08-15",
+					amount: "25000",
+				},
+				{
+					particulars: "TAX DEBIT MEMO",
+					draweeBank: "BIR01",
+					number: "1701QTD003",
+					date: "2026-08-15",
+					amount: "15000",
+				},
+				{
+					particulars: "ONLINE",
+					draweeBank: "AAB01",
+					number: "1701QOT004",
+					date: "2026-08-15",
+					amount: "10000",
+				},
+			],
+			machineValidationDetails: "REVENUE OFFICIAL RECEIPT ROR-1701Q-2026-001",
+			receivingOfficeDetails: "MAKATI RDO RECEIVED 08/15/2026",
 		},
-		spouse: {
-			tin: "98765432100000",
-			rdoCode: "045",
-			type: "professional",
-			atc: "II017",
-			name: "MARIA QUANBY DELA CRUZ",
-			citizenship: "FILIPINO",
-			foreignTaxNumber: "SFTAX-1701Q",
-			claimsForeignTaxCredits: "yes",
-			taxRate: "eight-percent",
-			deductionMethod: "itemized",
-		},
-		taxpayerGraduated: graduated(false),
-		spouseGraduated: graduated(true),
-		taxpayerEightPercent: eightPercent(false),
-		spouseEightPercent: eightPercent(true),
-		taxpayerCredits: credits(false),
-		spouseCredits: credits(true),
-		taxpayerPenalties: { surcharge: "1000", interest: "500", compromise: "250" },
-		spousePenalties: { surcharge: "500", interest: "250", compromise: "125" },
-		signatoryName: "AUTHORIZED TAXPAYER",
-		authorizedRepresentativeTin: "11122233300000",
-		paymentRows: [
-			{
-				particulars: "CASH / BANK DEBIT MEMO",
-				draweeBank: "BDO01",
-				number: "1701QBD001",
-				date: "2026-08-15",
-				amount: "50000",
-			},
-			{
-				particulars: "CHECK",
-				draweeBank: "BPI01",
-				number: "1701QCK002",
-				date: "2026-08-15",
-				amount: "25000",
-			},
-			{
-				particulars: "TAX DEBIT MEMO",
-				draweeBank: "BIR01",
-				number: "1701QTD003",
-				date: "2026-08-15",
-				amount: "15000",
-			},
-			{
-				particulars: "ONLINE",
-				draweeBank: "AAB01",
-				number: "1701QOT004",
-				date: "2026-08-15",
-				amount: "10000",
-			},
-		],
-		machineValidationDetails: "REVENUE OFFICIAL RECEIPT ROR-1701Q-2026-001",
-		receivingOfficeDetails: "MAKATI RDO RECEIVED 08/15/2026",
-	}
+		{
+			year: manilaFilingDate().year,
+			quarter: (["first", "second", "third"] as const)[Math.min(manilaFilingDate().quarter, 2)]!,
+		}
+	)
 }
 
 export function validateBir1701QForm(data: Bir1701QFormData) {
 	const errors: Record<string, string> = {}
 	if (!/^\d{4}$/.test(data.year)) errors.year = "Enter a four-digit year."
-	if (!/^\d{9,14}$/.test(data.taxpayer.tin)) errors.taxpayerTin = "Enter a valid TIN."
+	if (!/^(?:\d{9}|\d{12}|\d{14})$/.test(data.taxpayer.tin))
+		errors.taxpayerTin = "Enter a valid TIN."
 	if (!data.taxpayer.name.trim()) errors.taxpayerName = "Taxpayer name is required."
 	if (!data.taxpayer.registeredAddress.trim())
 		errors.registeredAddress = "Registered address is required."
-	if (!/^\d{9,14}$/.test(data.spouse.tin)) errors.spouseTin = "Enter a valid spouse TIN."
-	if (!data.spouse.name.trim()) errors.spouseName = "Spouse name is required."
-	if (!data.signatoryName.trim()) errors.signatoryName = "Printed signatory name is required."
-	for (const [index, row] of data.paymentRows.entries()) {
-		if (!row.particulars.trim()) errors[`payment-${index}-particulars`] = "Required."
-		if (!row.draweeBank.trim()) errors[`payment-${index}-bank`] = "Required."
-		if (!row.number.trim()) errors[`payment-${index}-number`] = "Required."
-		if (!row.date) errors[`payment-${index}-date`] = "Required."
+
+	const hasSpouse =
+		Boolean(data.spouse.tin.trim() || data.spouse.name.trim()) ||
+		[data.spouseGraduated, data.spouseEightPercent, data.spouseCredits, data.spousePenalties].some(
+			input => Object.values(input).some(value => /^-?\d/.test(value) && amountValue(value) !== 0)
+		)
+	if (hasSpouse) {
+		if (!/^(?:\d{9}|\d{12}|\d{14})$/.test(data.spouse.tin))
+			errors.spouseTin = "Enter a valid spouse TIN."
+		if (!data.spouse.name.trim()) errors.spouseName = "Spouse name is required."
 	}
-	return errors
+
+	if (!data.signatoryName.trim()) errors.signatoryName = "Printed signatory name is required."
+
+	for (const [index, row] of data.paymentRows.entries()) {
+		if (
+			![row.draweeBank, row.number, row.date].some(value => value.trim()) &&
+			amountValue(row.amount) === 0
+		)
+			continue
+		for (const key of ["particulars", "draweeBank", "number", "date"] as const) {
+			if (!row[key].trim())
+				errors[`paymentRows[${index}].${key}`] =
+					"Complete the payment details for this populated row."
+		}
+	}
+
+	return {
+		...errors,
+		...validateBirAmounts(data, true),
+		...validateBirRelationships(data, "1701q"),
+	}
 }

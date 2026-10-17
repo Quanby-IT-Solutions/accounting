@@ -21,6 +21,7 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { BirValidationSummary } from "@/features/bir-compliance/components/bir-validation-summary"
 
 import {
 	calculateBir2550Q,
@@ -43,6 +44,7 @@ type Props = {
 	sourceGenerated: boolean
 	readOnly?: boolean
 	isSaving?: boolean
+	downloadDisabled?: boolean
 	form: Bir2550QFormData
 	onFormChange: (form: Bir2550QFormData) => void
 	onOpenChange: (open: boolean) => void
@@ -72,6 +74,7 @@ function Control({
 	value,
 	onChange,
 	type = "text",
+	maxLength,
 	readOnly,
 	error,
 }: {
@@ -80,6 +83,7 @@ function Control({
 	value: string
 	onChange?: (value: string) => void
 	type?: "date" | "email" | "text"
+	maxLength?: number
 	readOnly?: boolean
 	error?: string
 }) {
@@ -90,6 +94,7 @@ function Control({
 				id={id}
 				type={type}
 				value={value}
+				maxLength={maxLength}
 				readOnly={readOnly}
 				onChange={event => onChange?.(event.target.value)}
 				aria-invalid={Boolean(error)}
@@ -168,6 +173,7 @@ export function Bir2550QFormModal({
 	sourceGenerated,
 	readOnly = false,
 	isSaving = false,
+	downloadDisabled = false,
 	form,
 	onFormChange,
 	onOpenChange,
@@ -285,7 +291,12 @@ export function Bir2550QFormModal({
 	}
 
 	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
+		<Dialog
+			open={open}
+			onOpenChange={nextOpen => {
+				if (!isSaving) onOpenChange(nextOpen)
+			}}
+		>
 			<DialogContent
 				className={
 					fullscreen
@@ -312,10 +323,10 @@ export function Bir2550QFormModal({
 						<CardHeader>
 							<CardTitle>BIR Form No. 2550Q</CardTitle>
 							<CardDescription>
-								Prefilled quarterly VAT return data follows the printed form order.
+								Review the quarterly VAT details in the printed form order.
 							</CardDescription>
 							{sourceGenerated ? (
-								<div className="mt-3 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-800">
+								<div className="mt-3 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-800 dark:border-sky-800 dark:bg-sky-950/30 dark:text-sky-100">
 									Book totals are filled from the saved Sales and Purchases Book snapshot. Review
 									purchase classifications, carryovers, credits, adjustments, and filing details
 									against your supporting records.
@@ -323,10 +334,11 @@ export function Bir2550QFormModal({
 							) : null}
 						</CardHeader>
 						<CardContent>
+							<BirValidationSummary data={form} errors={errors} />
 							{form.periodType === "calendar" && form.yearEndedMonth !== "12" && (
 								<div
 									role="alert"
-									className="mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+									className="mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100"
 								>
 									This saved calendar-year return has a year-end month other than December. Review
 									it through your filing process before use; the saved snapshot has not been
@@ -442,6 +454,7 @@ export function Bir2550QFormModal({
 											value={form.taxpayerName}
 											onChange={value => setField("taxpayerName", value)}
 											error={errors.taxpayerName}
+											maxLength={40}
 										/>
 										<Control
 											id="vat-address"
@@ -449,6 +462,7 @@ export function Bir2550QFormModal({
 											value={form.registeredAddress}
 											onChange={value => setField("registeredAddress", value)}
 											error={errors.registeredAddress}
+											maxLength={71}
 										/>
 										<Control
 											id="vat-zip"
@@ -471,6 +485,7 @@ export function Bir2550QFormModal({
 											value={form.emailAddress}
 											onChange={value => setField("emailAddress", value)}
 											error={errors.emailAddress}
+											maxLength={27}
 										/>
 										<Group title="Taxpayer Classification">
 											<div className="flex flex-wrap gap-4">
@@ -1061,7 +1076,12 @@ export function Bir2550QFormModal({
 							Download Blank PDF
 						</Button>
 					</a>
-					<Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+					<Button
+						type="button"
+						variant="outline"
+						onClick={() => onOpenChange(false)}
+						disabled={isSaving}
+					>
 						Cancel
 					</Button>
 					{!readOnly && (
@@ -1069,7 +1089,11 @@ export function Bir2550QFormModal({
 							{isSaving ? "Saving…" : "Save Draft"}
 						</Button>
 					)}
-					<Button type="button" onClick={onDownload} disabled={isGenerating}>
+					<Button
+						type="button"
+						onClick={onDownload}
+						disabled={isGenerating || isSaving || downloadDisabled}
+					>
 						{isGenerating ? "Generating…" : "Fill & Download PDF"}
 					</Button>
 				</DialogFooter>

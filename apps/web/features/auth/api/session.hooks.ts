@@ -2,8 +2,13 @@
 
 import { useRouter } from "next/navigation"
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query"
+import { toast } from "sonner"
 
 import { authClient } from "@/services/better-auth/auth-client"
+import {
+	clearOfflineDataAfterSignOut,
+	confirmOfflineSignOut,
+} from "@/features/offline/components/offline-provider"
 
 /**
  * Centralized query keys for session-related queries.
@@ -50,14 +55,25 @@ export function useSignOutMutation() {
 			},
 		},
 		mutationFn: async () => {
+			if (!(await confirmOfflineSignOut())) {
+				throw new Error("Sign out canceled. Your offline drafts are still saved on this device.")
+			}
 			const result = await authClient.signOut()
 			if (result.error) {
 				throw new Error(result.error.message || "Failed to sign out")
 			}
 			return result
 		},
-		onSuccess: () => {
-			queryClient.invalidateQueries({ queryKey: sessionKeys.all })
+		onSuccess: async () => {
+			try {
+				await clearOfflineDataAfterSignOut()
+			} catch {
+				toast.error(
+					"Signed out, but saved offline data could not be cleared. Clear this site's browser data on shared devices."
+				)
+			} finally {
+				queryClient.clear()
+			}
 			router.push("/login")
 			router.refresh()
 		},

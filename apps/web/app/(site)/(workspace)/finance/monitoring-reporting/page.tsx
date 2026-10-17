@@ -17,6 +17,7 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/core/components/ui/card"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { useFinanceModuleRecordsQuery } from "@/features/finance-core/api/use-finance-module"
@@ -390,55 +391,61 @@ export default function Page() {
 						<CardHeader>
 							<CardTitle className="text-base">Department Budget Utilization</CardTitle>
 						</CardHeader>
-						<CardContent className="overflow-x-auto">
-							<table className="min-w-full divide-y divide-gray-200 text-sm">
-								<thead className="bg-gray-50">
-									<tr>
-										<th className="px-3 py-2 text-left">Department</th>
-										<th className="px-3 py-2 text-left">PPMP</th>
-										<th className="px-3 py-2 text-left">Annual Budget</th>
-										<th className="px-3 py-2 text-left">Allocation Ref</th>
-										<th className="px-3 py-2 text-right">Appropriated</th>
-										<th className="px-3 py-2 text-right">Released</th>
-										<th className="px-3 py-2 text-right">Disbursed</th>
-										<th className="px-3 py-2 text-right">Balance</th>
-										<th className="px-3 py-2 text-right">Utilization</th>
-									</tr>
-								</thead>
-								<tbody>
-									{departmentBudgetRows.length === 0 ? (
+						<CardContent className="min-w-0">
+							<RecordTableViewport>
+								<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+									<thead className="dark:bg-muted/35 bg-gray-50">
 										<tr>
-											<td className="text-muted-foreground px-3 py-6 text-center" colSpan={9}>
-												No released-budget monitoring rows found yet.
-											</td>
+											<th className="px-3 py-2 text-left">Department</th>
+											<th className="px-3 py-2 text-left">PPMP</th>
+											<th className="px-3 py-2 text-left">Annual Budget</th>
+											<th className="px-3 py-2 text-left">Allocation Ref</th>
+											<th className="px-3 py-2 text-right">Appropriated</th>
+											<th className="px-3 py-2 text-right">Released</th>
+											<th className="px-3 py-2 text-right">Disbursed</th>
+											<th className="px-3 py-2 text-right">Balance</th>
+											<th className="px-3 py-2 text-right">Utilization</th>
 										</tr>
-									) : (
-										departmentBudgetRows.map(row => (
-											<tr key={row.referenceNo} className="border-b align-top">
-												<td className="px-3 py-2">
-													<div>{row.department}</div>
-													<div className="text-muted-foreground text-xs">{row.status}</div>
+									</thead>
+									<tbody>
+										{departmentBudgetRows.length === 0 ? (
+											<tr>
+												<td className="text-muted-foreground px-3 py-6 text-center" colSpan={9}>
+													No released-budget monitoring rows found yet.
 												</td>
-												<td className="px-3 py-2 text-xs">{row.ppmpNos.join(", ") || "—"}</td>
-												<td className="px-3 py-2 text-xs">
-													<p>{row.appNo ?? "—"}</p>
-													<p className="text-muted-foreground">
-														{row.plannedBudget > 0 ? formatCurrency(row.plannedBudget) : "—"}
-													</p>
-												</td>
-												<td className="px-3 py-2 text-xs">{row.referenceNo}</td>
-												<td className="px-3 py-2 text-right">{formatCurrency(row.appropriated)}</td>
-												<td className="px-3 py-2 text-right">{formatCurrency(row.released)}</td>
-												<td className="px-3 py-2 text-right">{formatCurrency(row.disbursed)}</td>
-												<td className="px-3 py-2 text-right">
-													{formatCurrency(row.availableBalance)}
-												</td>
-												<td className="px-3 py-2 text-right">{row.utilizationRate.toFixed(1)}%</td>
 											</tr>
-										))
-									)}
-								</tbody>
-							</table>
+										) : (
+											departmentBudgetRows.map(row => (
+												<tr key={row.referenceNo} className="border-b align-top">
+													<td className="px-3 py-2">
+														<div>{row.department}</div>
+														<div className="text-muted-foreground text-xs">{row.status}</div>
+													</td>
+													<td className="px-3 py-2 text-xs">{row.ppmpNos.join(", ") || "—"}</td>
+													<td className="px-3 py-2 text-xs">
+														<p>{row.appNo ?? "—"}</p>
+														<p className="text-muted-foreground">
+															{row.plannedBudget > 0 ? formatCurrency(row.plannedBudget) : "—"}
+														</p>
+													</td>
+													<td className="px-3 py-2 text-xs">{row.referenceNo}</td>
+													<td className="px-3 py-2 text-right">
+														{formatCurrency(row.appropriated)}
+													</td>
+													<td className="px-3 py-2 text-right">{formatCurrency(row.released)}</td>
+													<td className="px-3 py-2 text-right">{formatCurrency(row.disbursed)}</td>
+													<td className="px-3 py-2 text-right">
+														{formatCurrency(row.availableBalance)}
+													</td>
+													<td className="px-3 py-2 text-right">
+														{row.utilizationRate.toFixed(1)}%
+													</td>
+												</tr>
+											))
+										)}
+									</tbody>
+								</table>
+							</RecordTableViewport>
 						</CardContent>
 					</Card>
 
@@ -503,44 +510,46 @@ export default function Page() {
 					<CardHeader>
 						<CardTitle className="text-base">Recent Disbursement Activity</CardTitle>
 					</CardHeader>
-					<CardContent className="overflow-x-auto">
-						<table className="min-w-full divide-y divide-gray-200 text-sm">
-							<thead className="bg-gray-50">
-								<tr>
-									<th className="px-3 py-2 text-left">Expenditure Ref</th>
-									<th className="px-3 py-2 text-left">Department</th>
-									<th className="px-3 py-2 text-left">Source</th>
-									<th className="px-3 py-2 text-left">Fund Release</th>
-									<th className="px-3 py-2 text-right">Amount</th>
-									<th className="px-3 py-2 text-left">Updated</th>
-								</tr>
-							</thead>
-							<tbody>
-								{recentDisbursements.length === 0 ? (
+					<CardContent className="min-w-0">
+						<RecordTableViewport>
+							<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+								<thead className="dark:bg-muted/35 bg-gray-50">
 									<tr>
-										<td className="text-muted-foreground px-3 py-6 text-center" colSpan={6}>
-											No disbursement transactions are available yet.
-										</td>
+										<th className="px-3 py-2 text-left">Expenditure Ref</th>
+										<th className="px-3 py-2 text-left">Department</th>
+										<th className="px-3 py-2 text-left">Source</th>
+										<th className="px-3 py-2 text-left">Fund Release</th>
+										<th className="px-3 py-2 text-right">Amount</th>
+										<th className="px-3 py-2 text-left">Updated</th>
 									</tr>
-								) : (
-									recentDisbursements.map(record => (
-										<tr key={record.referenceNo} className="border-b align-top">
-											<td className="px-3 py-2 text-xs">{record.referenceNo}</td>
-											<td className="px-3 py-2 text-xs">{record.department}</td>
-											<td className="px-3 py-2 text-xs">
-												<p>{record.sourceDocumentType ?? "—"}</p>
-												<p className="text-muted-foreground">{record.sourceDocumentNo ?? "—"}</p>
+								</thead>
+								<tbody>
+									{recentDisbursements.length === 0 ? (
+										<tr>
+											<td className="text-muted-foreground px-3 py-6 text-center" colSpan={6}>
+												No disbursement transactions are available yet.
 											</td>
-											<td className="px-3 py-2 text-xs">{record.linkedFundReleaseRef ?? "—"}</td>
-											<td className="px-3 py-2 text-right">
-												{formatCurrency(Number(record.totalAmount || 0))}
-											</td>
-											<td className="px-3 py-2 text-xs">{formatDateTime(record.updatedAt)}</td>
 										</tr>
-									))
-								)}
-							</tbody>
-						</table>
+									) : (
+										recentDisbursements.map(record => (
+											<tr key={record.referenceNo} className="border-b align-top">
+												<td className="px-3 py-2 text-xs">{record.referenceNo}</td>
+												<td className="px-3 py-2 text-xs">{record.department}</td>
+												<td className="px-3 py-2 text-xs">
+													<p>{record.sourceDocumentType ?? "—"}</p>
+													<p className="text-muted-foreground">{record.sourceDocumentNo ?? "—"}</p>
+												</td>
+												<td className="px-3 py-2 text-xs">{record.linkedFundReleaseRef ?? "—"}</td>
+												<td className="px-3 py-2 text-right">
+													{formatCurrency(Number(record.totalAmount || 0))}
+												</td>
+												<td className="px-3 py-2 text-xs">{formatDateTime(record.updatedAt)}</td>
+											</tr>
+										))
+									)}
+								</tbody>
+							</table>
+						</RecordTableViewport>
 					</CardContent>
 				</Card>
 

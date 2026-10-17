@@ -149,7 +149,7 @@ export default function Page() {
 						onDelete={removeRow}
 					/>
 
-					<div className="mt-4 flex items-center justify-between text-sm text-gray-600">
+					<div className="mt-4 flex items-center justify-between text-sm text-gray-600 dark:text-slate-300">
 						<div>
 							Showing 1 to {filteredRows.length} of {filteredRows.length} entries
 						</div>

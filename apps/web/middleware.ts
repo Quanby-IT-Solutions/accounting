@@ -7,7 +7,6 @@ export function middleware(request: NextRequest) {
 		"/accounting/accounting-engine": "/accounting/general-journal",
 		"/accounting/users-roles": "/accounting/user-management",
 		"/accounting/branch-setup": "/accounting/company-profile",
-		"/accounting/pos-terminals": "/accounting/company-profile",
 	}
 	const canonicalPath = legacyRoutes[request.nextUrl.pathname]
 	if (canonicalPath) {

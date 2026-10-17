@@ -3,8 +3,13 @@
 import { useMemo, useState, type FormEvent } from "react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
-
-import { useAssetReferencesQuery, useAssetsQuery, useCreateAssetMutation } from "@/features/assets/api/use-assets"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import {
+	useAssetReferencesQuery,
+	useAssetsQuery,
+	useCreateAssetMutation,
+} from "@/features/assets/api/use-assets"
+import { AssetModal } from "@/features/assets/components/asset-modal"
 import {
 	formatCount,
 	formatCurrency,
@@ -15,7 +20,6 @@ import {
 	todayDateInput,
 	toPhpNumber,
 } from "@/features/assets/lib/asset-formatters"
-import { AssetModal } from "@/features/assets/components/asset-modal"
 
 type AcquisitionFormState = {
 	assetTag: string
@@ -167,7 +171,7 @@ export default function AssetAcquisitionPage() {
 					</div>
 					<div className="border-border bg-card rounded-2xl border p-4 shadow-sm">
 						<p className="text-muted-foreground text-sm">Still acquired</p>
-						<p className="mt-2 text-2xl font-semibold text-sky-700">
+						<p className="mt-2 text-2xl font-semibold text-sky-700 dark:text-sky-300">
 							{formatCount(statusCounts.acquired)}
 						</p>
 						<p className="text-muted-foreground mt-1 text-xs">
@@ -176,7 +180,7 @@ export default function AssetAcquisitionPage() {
 					</div>
 					<div className="border-border bg-card rounded-2xl border p-4 shadow-sm">
 						<p className="text-muted-foreground text-sm">Currently issued</p>
-						<p className="mt-2 text-2xl font-semibold text-emerald-700">
+						<p className="mt-2 text-2xl font-semibold text-emerald-700 dark:text-emerald-300">
 							{formatCount(statusCounts.issued)}
 						</p>
 						<p className="text-muted-foreground mt-1 text-xs">
@@ -223,10 +227,10 @@ export default function AssetAcquisitionPage() {
 						</div>
 					</div>
 
-					<div className="mt-4 overflow-x-auto">
+					<RecordTableViewport className="mt-4">
 						<table className="divide-border min-w-full divide-y text-sm">
 							<thead>
-								<tr className="text-muted-foreground text-left text-xs uppercase tracking-wide">
+								<tr className="text-muted-foreground text-left text-xs tracking-wide uppercase">
 									<th className="px-3 py-3 font-medium">Asset tag</th>
 									<th className="px-3 py-3 font-medium">Description</th>
 									<th className="px-3 py-3 font-medium">Classification</th>
@@ -280,7 +284,7 @@ export default function AssetAcquisitionPage() {
 								) : null}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 				</div>
 			</div>
 
@@ -467,7 +471,7 @@ export default function AssetAcquisitionPage() {
 					</div>
 
 					{createAssetMutation.error ? (
-						<div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+						<div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
 							{getErrorMessage(createAssetMutation.error)}
 						</div>
 					) : null}

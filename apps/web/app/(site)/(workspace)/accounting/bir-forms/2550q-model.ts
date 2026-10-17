@@ -1,3 +1,14 @@
+import {
+	addTaxAmounts,
+	birAmountValue,
+	manilaFilingDate,
+	normalizeBirAmount,
+	proratedTaxAmount,
+	subtractTaxAmounts,
+	validateBirAmounts,
+	validateBirRelationships,
+} from "@/features/bir-compliance/lib/tax-arithmetic"
+
 export type YesNo = "yes" | "no"
 export type PeriodType = "calendar" | "fiscal"
 export type Quarter = "first" | "second" | "third" | "fourth"
@@ -116,16 +127,11 @@ export type Bir2550QFormData = {
 }
 
 export function amountValue(value: string) {
-	const amount = Number(value.replaceAll(",", ""))
-	return Number.isFinite(amount) ? amount : 0
+	return birAmountValue(value, 2)
 }
 
 export function normalizeAmount(value: string) {
-	const negative = value.trimStart().startsWith("-")
-	const cleaned = value.replace(/[^\d.]/g, "")
-	const [whole = "", ...decimals] = cleaned.split(".")
-	const normalized = decimals.length ? `${whole}.${decimals.join("").slice(0, 2)}` : whole
-	return negative && normalized ? `-${normalized}` : normalized
+	return normalizeBirAmount(value, false)
 }
 
 export function digitsOnly(value: string, limit: number) {
@@ -140,62 +146,82 @@ export function formatMoney(value: number) {
 }
 
 function sum(values: readonly string[]) {
-	return values.reduce((total, value) => total + amountValue(value), 0)
+	return values.reduce((total, value) => addTaxAmounts(total, amountValue(value)), 0)
 }
 
 export function calculateBir2550Q(data: Bir2550QFormData) {
-	const totalSales =
-		amountValue(data.vatableSales) +
-		amountValue(data.zeroRatedSales) +
+	const totalSales = addTaxAmounts(
+		amountValue(data.vatableSales),
+		amountValue(data.zeroRatedSales),
 		amountValue(data.exemptSales)
+	)
 	const totalOutputTax = amountValue(data.vatableOutputTax)
-	const adjustedOutputTax =
-		totalOutputTax - amountValue(data.outputVatUncollected) + amountValue(data.outputVatRecovered)
-	const previousInputTax =
-		amountValue(data.inputTaxCarriedOver) +
-		amountValue(data.inputTaxDeferredPrevious) +
-		amountValue(data.transitionalInputTax) +
-		amountValue(data.presumptiveInputTax) +
+	const adjustedOutputTax = addTaxAmounts(
+		subtractTaxAmounts(totalOutputTax, amountValue(data.outputVatUncollected)),
+		amountValue(data.outputVatRecovered)
+	)
+	const previousInputTax = addTaxAmounts(
+		amountValue(data.inputTaxCarriedOver),
+		amountValue(data.inputTaxDeferredPrevious),
+		amountValue(data.transitionalInputTax),
+		amountValue(data.presumptiveInputTax),
 		amountValue(data.otherPreviousInputTax)
-	const currentPurchases =
-		amountValue(data.domesticPurchases) +
-		amountValue(data.nonResidentServices) +
-		amountValue(data.importations) +
-		amountValue(data.otherCurrentPurchases) +
-		amountValue(data.domesticPurchasesNoInputTax) +
+	)
+	const currentPurchases = addTaxAmounts(
+		amountValue(data.domesticPurchases),
+		amountValue(data.nonResidentServices),
+		amountValue(data.importations),
+		amountValue(data.otherCurrentPurchases),
+		amountValue(data.domesticPurchasesNoInputTax),
 		amountValue(data.vatExemptImportations)
-	const currentInputTax =
-		amountValue(data.domesticPurchasesInputTax) +
-		amountValue(data.nonResidentServicesInputTax) +
-		amountValue(data.importationsInputTax) +
+	)
+	const currentInputTax = addTaxAmounts(
+		amountValue(data.domesticPurchasesInputTax),
+		amountValue(data.nonResidentServicesInputTax),
+		amountValue(data.importationsInputTax),
 		amountValue(data.otherCurrentInputTax)
-	const availableInputTax = previousInputTax + currentInputTax
+	)
+	const availableInputTax = addTaxAmounts(previousInputTax, currentInputTax)
 	const ratableExemptInputTax =
 		amountValue(data.totalSalesForAllocation) === 0
 			? 0
-			: (amountValue(data.exemptSalesForAllocation) / amountValue(data.totalSalesForAllocation)) *
-				amountValue(data.commonInputTax)
-	const exemptInputTax = amountValue(data.exemptDirectInputTax) + ratableExemptInputTax
-	const inputTaxDeductions =
-		amountValue(data.capitalGoodsDeferredCurrent) +
-		exemptInputTax +
-		amountValue(data.vatRefundClaimed) +
-		amountValue(data.inputVatUnpaidPayables) +
+			: proratedTaxAmount(
+					data.exemptSalesForAllocation,
+					data.totalSalesForAllocation,
+					data.commonInputTax
+				)
+	const exemptInputTax = addTaxAmounts(
+		amountValue(data.exemptDirectInputTax),
+		ratableExemptInputTax
+	)
+	const inputTaxDeductions = addTaxAmounts(
+		amountValue(data.capitalGoodsDeferredCurrent),
+		exemptInputTax,
+		amountValue(data.vatRefundClaimed),
+		amountValue(data.inputVatUnpaidPayables),
 		amountValue(data.otherInputDeduction)
-	const adjustedInputTaxDeductions = inputTaxDeductions + amountValue(data.settledUnpaidInputVat)
-	const allowableInputTax = availableInputTax - adjustedInputTaxDeductions
-	const netVatPayable = adjustedOutputTax - allowableInputTax
+	)
+	const adjustedInputTaxDeductions = addTaxAmounts(
+		inputTaxDeductions,
+		amountValue(data.settledUnpaidInputVat)
+	)
+	const allowableInputTax = subtractTaxAmounts(availableInputTax, adjustedInputTaxDeductions)
+	const netVatPayable = subtractTaxAmounts(adjustedOutputTax, allowableInputTax)
 	const creditableVatWithheld = sum(data.withholdingRows.map(row => row.taxWithheld))
 	const advanceVatPayments = sum(data.advanceVatRows.map(row => row.amountPaid))
-	const totalTaxCredits =
-		creditableVatWithheld +
-		advanceVatPayments +
-		amountValue(data.vatPaidPreviously) +
+	const totalTaxCredits = addTaxAmounts(
+		creditableVatWithheld,
+		advanceVatPayments,
+		amountValue(data.vatPaidPreviously),
 		amountValue(data.otherCreditsAmount)
-	const taxStillPayable = netVatPayable - totalTaxCredits
-	const totalPenalties =
-		amountValue(data.surcharge) + amountValue(data.interest) + amountValue(data.compromise)
-	const totalAmountPayable = taxStillPayable + totalPenalties
+	)
+	const taxStillPayable = subtractTaxAmounts(netVatPayable, totalTaxCredits)
+	const totalPenalties = addTaxAmounts(
+		amountValue(data.surcharge),
+		amountValue(data.interest),
+		amountValue(data.compromise)
+	)
+	const totalAmountPayable = addTaxAmounts(taxStillPayable, totalPenalties)
 	const scheduleOnePreviousBalance = sum(
 		data.capitalGoodRows.map(row => row.previousInputTaxBalance)
 	)
@@ -231,187 +257,118 @@ export function quarterLabel(value: Quarter) {
 }
 
 export function createBlankBir2550QForm(): Bir2550QFormData {
+	const filingDate = manilaFilingDate()
+	const quarterStartMonth = Math.floor((Number(filingDate.month) - 1) / 3) * 3
 	return {
 		periodType: "calendar",
 		yearEndedMonth: "12",
-		yearEndedYear: "2027",
-		quarter: "first",
-		periodFrom: "2027-01-01",
-		periodTo: "2027-03-31",
+		yearEndedYear: String(Number(filingDate.year)),
+		quarter: (["first", "second", "third", "fourth"] as const)[
+			Math.floor((Number(filingDate.month) - 1) / 3)
+		]!,
+		periodFrom: new Date(Date.UTC(Number(filingDate.year), quarterStartMonth, 1))
+			.toISOString()
+			.slice(0, 10),
+		periodTo: new Date(Date.UTC(Number(filingDate.year), quarterStartMonth + 3, 0))
+			.toISOString()
+			.slice(0, 10),
 		amendedReturn: "no",
 		shortPeriodReturn: "no",
-		taxpayerTin: "12345678900000",
-		rdoCode: "045",
-		taxpayerName: "QUANBY TECHNOLOGIES INC.",
-		registeredAddress: "123 TEST STREET, MAKATI CITY, METRO MANILA",
-		zipCode: "1200",
-		contactNumber: "09171234567",
-		emailAddress: "VAT@QUANBY.COM",
-		classification: "small",
-		taxRelief: "yes",
-		taxReliefDetails: "CREATE LAW - REDUCED CORPORATE INCOME TAX",
-		vatPaidPreviously: "5000.00",
-		otherCreditsDescription: "PRIOR PERIOD TAX CREDIT CERTIFICATE",
-		otherCreditsAmount: "2500.00",
-		surcharge: "1000.00",
-		interest: "500.00",
-		compromise: "250.00",
+		taxpayerTin: "",
+		rdoCode: "",
+		taxpayerName: "",
+		registeredAddress: "",
+		zipCode: "",
+		contactNumber: "",
+		emailAddress: "",
+		classification: "micro",
+		taxRelief: "no",
+		taxReliefDetails: "",
+		vatPaidPreviously: "",
+		otherCreditsDescription: "",
+		otherCreditsAmount: "",
+		surcharge: "",
+		interest: "",
+		compromise: "",
 		individualSignatory: {
-			name: "JUAN DELA CRUZ",
-			title: "AUTHORIZED REPRESENTATIVE",
-			tin: "11122233300000",
+			name: "",
+			title: "",
+			tin: "",
 		},
 		nonIndividualSignatory: {
-			name: "MARIA SANTOS",
-			title: "PRESIDENT",
-			tin: "44455566600000",
+			name: "",
+			title: "",
+			tin: "",
 		},
-		taxAgentAccreditationNo: "BIR-AN-2027-2550Q",
-		accreditationDateIssued: "2025-01-15",
-		accreditationDateExpiry: "2028-01-15",
-		paymentRows: [
-			{
-				particulars: "CASH/BANK DEBIT ADVICE",
-				draweeBank: "BDO",
-				number: "5Q0001",
-				date: "2027-04-25",
-				amount: "25000.00",
-			},
-			{
-				particulars: "CHECK",
-				draweeBank: "BPI",
-				number: "5Q0002",
-				date: "2027-04-25",
-				amount: "20000.00",
-			},
-			{
-				particulars: "TAX DEBIT MEMO",
-				draweeBank: "LBP01",
-				number: "5Q0003",
-				date: "2027-04-25",
-				amount: "15000.00",
-			},
-			{
-				particulars: "ONLINE",
-				draweeBank: "UBP01",
-				number: "5Q0004",
-				date: "2027-04-25",
-				amount: "10000.00",
-			},
-		],
-		machineValidationDetails: "REVENUE OFFICIAL RECEIPT ROR-2550Q-2027-001",
-		receivingOfficeDetails: "RDO 045 RECEIVED 04/25/2027",
-		vatableSales: "1250000.00",
-		vatableOutputTax: "150000.00",
-		zeroRatedSales: "300000.00",
-		exemptSales: "200000.00",
-		outputVatUncollected: "5000.00",
-		outputVatRecovered: "2500.00",
-		inputTaxCarriedOver: "10000.00",
-		inputTaxDeferredPrevious: "6000.00",
-		transitionalInputTax: "4000.00",
-		presumptiveInputTax: "3000.00",
-		otherPreviousInputDescription: "INPUT TAX ADJUSTMENT",
-		otherPreviousInputTax: "2000.00",
-		domesticPurchases: "500000.00",
-		domesticPurchasesInputTax: "60000.00",
-		nonResidentServices: "100000.00",
-		nonResidentServicesInputTax: "12000.00",
-		importations: "150000.00",
-		importationsInputTax: "18000.00",
-		otherCurrentDescription: "LOCAL OPERATING PURCHASES",
-		otherCurrentPurchases: "50000.00",
-		otherCurrentInputTax: "6000.00",
-		domesticPurchasesNoInputTax: "25000.00",
-		vatExemptImportations: "15000.00",
-		capitalGoodsDeferredCurrent: "4000.00",
-		vatRefundClaimed: "2000.00",
-		inputVatUnpaidPayables: "3000.00",
-		otherInputDeductionDescription: "INPUT TAX RECLASSIFICATION",
-		otherInputDeduction: "1000.00",
-		settledUnpaidInputVat: "1500.00",
-		capitalGoodRows: [
-			{
-				date: "2027-01-10",
-				sourceCode: "D",
-				description: "CAPITAL SERVER",
-				purchaseAmount: "300000.00",
-				previousInputTaxBalance: "36000.00",
-				estimatedLife: "60",
-				remainingLife: "57",
-				allowableInputTax: "1800.00",
-				nextPeriodBalance: "34200.00",
-			},
-			{
-				date: "2027-02-15",
-				sourceCode: "I",
-				description: "IMPORTED PRODUCTION EQUIPMENT",
-				purchaseAmount: "500000.00",
-				previousInputTaxBalance: "60000.00",
-				estimatedLife: "60",
-				remainingLife: "58",
-				allowableInputTax: "3000.00",
-				nextPeriodBalance: "57000.00",
-			},
-			{
-				date: "2027-03-05",
-				sourceCode: "D",
-				description: "DELIVERY VEHICLE",
-				purchaseAmount: "250000.00",
-				previousInputTaxBalance: "30000.00",
-				estimatedLife: "60",
-				remainingLife: "59",
-				allowableInputTax: "1500.00",
-				nextPeriodBalance: "28500.00",
-			},
-		],
-		exemptDirectInputTax: "1000.00",
-		exemptSalesForAllocation: "200000.00",
-		totalSalesForAllocation: "1750000.00",
-		commonInputTax: "35000.00",
-		withholdingRows: [
-			{
-				periodCovered: "01/01/2027-01/31/2027",
-				agentName: "QUANBY RETAIL HOLDINGS",
-				incomePayment: "250000.00",
-				taxWithheld: "12500.00",
-			},
-			{
-				periodCovered: "02/01/2027-02/28/2027",
-				agentName: "METRO BUSINESS SOLUTIONS",
-				incomePayment: "150000.00",
-				taxWithheld: "7500.00",
-			},
-			{
-				periodCovered: "03/01/2027-03/31/2027",
-				agentName: "PACIFIC TRADE CORPORATION",
-				incomePayment: "100000.00",
-				taxWithheld: "5000.00",
-			},
-		],
-		advanceVatRows: [
-			{
-				periodCovered: "01/01/2027-01/31/2027",
-				millerName: "QUANBY MILLING CORPORATION",
-				taxpayerName: "QUANBY TECHNOLOGIES INC.",
-				officialReceiptNumber: "VAT-WH-2027-Q1",
-				amountPaid: "6000.00",
-			},
-			{
-				periodCovered: "02/01/2027-02/28/2027",
-				millerName: "CENTRAL MILLING SERVICES",
-				taxpayerName: "QUANBY TECHNOLOGIES INC.",
-				officialReceiptNumber: "VAT-WH-2027-Q2",
-				amountPaid: "4000.00",
-			},
-			{
-				periodCovered: "03/01/2027-03/31/2027",
-				millerName: "SOUTHERN MILLING WORKS",
-				taxpayerName: "QUANBY TECHNOLOGIES INC.",
-				officialReceiptNumber: "VAT-WH-2027-Q3",
-				amountPaid: "5000.00",
-			},
-		],
+		taxAgentAccreditationNo: "",
+		accreditationDateIssued: "",
+		accreditationDateExpiry: "",
+		paymentRows: Array.from({ length: 4 }, () => ({
+			particulars: "",
+			draweeBank: "",
+			number: "",
+			date: "",
+			amount: "",
+		})),
+		machineValidationDetails: "",
+		receivingOfficeDetails: "",
+		vatableSales: "",
+		vatableOutputTax: "",
+		zeroRatedSales: "",
+		exemptSales: "",
+		outputVatUncollected: "",
+		outputVatRecovered: "",
+		inputTaxCarriedOver: "",
+		inputTaxDeferredPrevious: "",
+		transitionalInputTax: "",
+		presumptiveInputTax: "",
+		otherPreviousInputDescription: "",
+		otherPreviousInputTax: "",
+		domesticPurchases: "",
+		domesticPurchasesInputTax: "",
+		nonResidentServices: "",
+		nonResidentServicesInputTax: "",
+		importations: "",
+		importationsInputTax: "",
+		otherCurrentDescription: "",
+		otherCurrentPurchases: "",
+		otherCurrentInputTax: "",
+		domesticPurchasesNoInputTax: "",
+		vatExemptImportations: "",
+		capitalGoodsDeferredCurrent: "",
+		vatRefundClaimed: "",
+		inputVatUnpaidPayables: "",
+		otherInputDeductionDescription: "",
+		otherInputDeduction: "",
+		settledUnpaidInputVat: "",
+		capitalGoodRows: Array.from({ length: 3 }, () => ({
+			date: "",
+			sourceCode: "",
+			description: "",
+			purchaseAmount: "",
+			previousInputTaxBalance: "",
+			estimatedLife: "",
+			remainingLife: "",
+			allowableInputTax: "",
+			nextPeriodBalance: "",
+		})),
+		exemptDirectInputTax: "",
+		exemptSalesForAllocation: "",
+		totalSalesForAllocation: "",
+		commonInputTax: "",
+		withholdingRows: Array.from({ length: 2 }, () => ({
+			periodCovered: "",
+			agentName: "",
+			incomePayment: "",
+			taxWithheld: "",
+		})),
+		advanceVatRows: Array.from({ length: 2 }, () => ({
+			periodCovered: "",
+			millerName: "",
+			taxpayerName: "",
+			officialReceiptNumber: "",
+			amountPaid: "",
+		})),
 	}
 }
 
@@ -519,8 +476,11 @@ export function createSystemGeneratedBir2550QForm(): Bir2550QFormData {
 export function validateBir2550QForm(data: Bir2550QFormData) {
 	const errors: Record<string, string> = {}
 	if (!data.periodFrom || !data.periodTo) errors.returnPeriod = "Return period is required."
-	if (data.yearEndedMonth.length !== 2) errors.yearEndedMonth = "Enter a 2-digit month."
-	if (data.yearEndedYear.length !== 4) errors.yearEndedYear = "Enter a 4-digit year."
+	else if (data.periodFrom > data.periodTo)
+		errors.returnPeriod = "The period end must be on or after its start."
+	if (!/^(0[1-9]|1[0-2])$/.test(data.yearEndedMonth))
+		errors.yearEndedMonth = "Enter a 2-digit month."
+	if (!/^\d{4}$/.test(data.yearEndedYear)) errors.yearEndedYear = "Enter a 4-digit year."
 	if (data.taxpayerTin.replace(/\D/g, "").length !== 14)
 		errors.taxpayerTin = "Enter the 14-digit TIN including branch code."
 	if (data.rdoCode.replace(/\D/g, "").length !== 3) errors.rdoCode = "Enter a 3-digit RDO code."
@@ -529,5 +489,16 @@ export function validateBir2550QForm(data: Bir2550QFormData) {
 	if (data.zipCode.replace(/\D/g, "").length !== 4) errors.zipCode = "Enter a 4-digit ZIP code."
 	if (!data.contactNumber.trim()) errors.contactNumber = "Contact number is required."
 	if (!data.emailAddress.trim()) errors.emailAddress = "Email address is required."
-	return errors
+	if (data.taxpayerName.trim().length > 40)
+		errors.taxpayerName = "The taxpayer name must fit the 40 characters on the printed form."
+	if (data.registeredAddress.trim().length > 71)
+		errors.registeredAddress =
+			"The registered address must fit the 71 characters on the printed form."
+	if (data.emailAddress.trim().length > 27)
+		errors.emailAddress = "The email address must fit the 27 characters on the printed form."
+	return {
+		...errors,
+		...validateBirAmounts(data, false),
+		...validateBirRelationships(data, "2550q"),
+	}
 }

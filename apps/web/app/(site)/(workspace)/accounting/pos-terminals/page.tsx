@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation"
+import { PosTerminalsManager } from "@/features/pos-terminals/components/pos-terminals-manager"
 
 export default function PosTerminalsPage() {
-	redirect("/accounting/company-profile")
+	return <PosTerminalsManager />
 }

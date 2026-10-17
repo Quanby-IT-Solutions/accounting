@@ -15,6 +15,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/core/components/ui/dialog"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { canAccessRouteUrl } from "@/core/lib/route-access"
@@ -184,9 +185,9 @@ export default function Page() {
 						</div>
 					</div>
 
-					<div className="mt-4 overflow-x-auto">
-						<table className="min-w-full divide-y divide-gray-200 text-sm">
-							<thead className="bg-gray-50">
+					<RecordTableViewport className="mt-4">
+						<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+							<thead className="dark:bg-muted/35 bg-gray-50">
 								<tr>
 									<th className="px-3 py-2 text-left">Date</th>
 									<th className="px-3 py-2 text-left">Item</th>
@@ -238,7 +239,7 @@ export default function Page() {
 								)}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 
 					<div className="mt-3">
 						<ModulePagination

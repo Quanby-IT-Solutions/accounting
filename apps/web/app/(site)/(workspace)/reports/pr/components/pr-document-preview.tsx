@@ -21,7 +21,7 @@ export function PrDocumentPreview({ record }: PrDocumentPreviewProps) {
 	})
 
 	return (
-		<div className="bg-background rounded-md border p-6 text-xs">
+		<div className="document-paper rounded-md border bg-white p-6 text-xs">
 			<p className="text-muted-foreground mb-1 text-right italic">Appendix 60</p>
 			<h4 className="mb-4 text-center text-2xl font-semibold tracking-wide">PURCHASE REQUEST</h4>
 
@@ -130,7 +130,7 @@ export function PrDocumentPreview({ record }: PrDocumentPreviewProps) {
 				<tbody>
 					<tr>
 						<td className="border p-3 align-top" style={{ width: "50%" }}>
-							<p className="mb-1 font-semibold uppercase tracking-wide">Requested by:</p>
+							<p className="mb-1 font-semibold tracking-wide uppercase">Requested by:</p>
 							<p className="mt-6 border-t border-gray-400 pt-1 text-center font-semibold">
 								{record.requestedBy || "END USER"}
 							</p>
@@ -139,7 +139,7 @@ export function PrDocumentPreview({ record }: PrDocumentPreviewProps) {
 							</p>
 						</td>
 						<td className="border p-3 align-top" style={{ width: "50%" }}>
-							<p className="mb-1 font-semibold uppercase tracking-wide">Approved by:</p>
+							<p className="mb-1 font-semibold tracking-wide uppercase">Approved by:</p>
 							<p className="mt-6 border-t border-gray-400 pt-1 text-center font-semibold">
 								{record.approvedBy || "—"}
 							</p>

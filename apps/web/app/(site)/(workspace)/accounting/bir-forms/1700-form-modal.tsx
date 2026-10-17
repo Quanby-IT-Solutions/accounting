@@ -21,6 +21,7 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { BirValidationSummary } from "@/features/bir-compliance/components/bir-validation-summary"
 
 import {
 	calculateAggregatePayable,
@@ -48,6 +49,8 @@ type Props = {
 	onSave: () => void
 	onDownload: () => void
 	isGenerating: boolean
+	isSaving?: boolean
+	readOnly?: boolean
 	previewSource: string
 	previewError: string | null
 }
@@ -153,7 +156,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Group({ title, children }: { title: string; children: ReactNode }) {
 	return (
 		<div className="bg-muted/20 space-y-3 rounded-lg border p-3">
-			<h3 className="text-xs font-semibold uppercase tracking-wide">{title}</h3>
+			<h3 className="text-xs font-semibold tracking-wide uppercase">{title}</h3>
 			{children}
 		</div>
 	)
@@ -185,6 +188,8 @@ export function Bir1700FormModal({
 	onSave,
 	onDownload,
 	isGenerating,
+	isSaving = false,
+	readOnly = false,
 	previewSource,
 	previewError,
 }: Props) {
@@ -954,6 +959,7 @@ export function Bir1700FormModal({
 				</Button>
 			</CardHeader>
 			<CardContent className="min-h-0 flex-1">
+				<BirValidationSummary data={form} errors={errors} />
 				{previewError ? (
 					<div role="alert" className="text-destructive rounded-md border p-4 text-sm">
 						{previewError}
@@ -971,8 +977,9 @@ export function Bir1700FormModal({
 
 	return (
 		<>
-			<Dialog open={open} onOpenChange={onOpenChange}>
+			<Dialog open={open} onOpenChange={value => !isSaving && onOpenChange(value)}>
 				<DialogContent
+					showCloseButton={!isSaving}
 					initialFocus={initialFocusRef}
 					className="flex h-[94vh] max-h-[94vh] w-[calc(100vw-1rem)] max-w-[96rem] flex-col gap-0 overflow-hidden p-0 sm:w-[calc(100vw-2rem)] sm:max-w-[96rem]"
 				>
@@ -1002,7 +1009,9 @@ export function Bir1700FormModal({
 									All fields mirror the supplied two-page January 2018 ENCS template.
 								</CardDescription>
 							</CardHeader>
-							<CardContent>{fieldContent}</CardContent>
+							<CardContent>
+								<fieldset disabled={isSaving || readOnly}>{fieldContent}</fieldset>
+							</CardContent>
 						</Card>
 						<div className="min-h-[720px] xl:sticky xl:top-0 xl:h-[calc(94vh-10rem)]">
 							{previewCard}
@@ -1022,13 +1031,23 @@ export function Bir1700FormModal({
 						>
 							Download Blank PDF
 						</Button>
-						<Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => onOpenChange(false)}
+							disabled={isSaving}
+						>
 							Cancel
 						</Button>
-						<Button type="button" variant="secondary" onClick={onSave}>
-							Save Draft
+						<Button
+							type="button"
+							variant="secondary"
+							onClick={onSave}
+							disabled={isSaving || readOnly || isGenerating}
+						>
+							{isSaving ? "Saving..." : "Save Draft"}
 						</Button>
-						<Button type="button" onClick={onDownload} disabled={isGenerating}>
+						<Button type="button" onClick={onDownload} disabled={isGenerating || isSaving}>
 							{isGenerating ? "Generating..." : "Fill & Download PDF"}
 						</Button>
 					</DialogFooter>

@@ -68,7 +68,7 @@ export function IarPreview({
 		.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 	return (
-		<div className="bg-background mx-auto w-full max-w-[920px] border border-gray-500 p-4 text-[11px] text-black">
+		<div className="document-paper mx-auto w-full max-w-[920px] border border-gray-500 bg-white p-4 text-[11px] text-black">
 			<div className="mb-1 flex justify-between italic">
 				<span> </span>
 				<span>Appendix 62</span>

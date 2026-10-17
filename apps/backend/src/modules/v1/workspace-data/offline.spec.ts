@@ -1,0 +1,152 @@
+import { OfflineService } from "./offline"
+import { findOfflineReceipt } from "./offline-receipts"
+
+jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
+jest.mock("@repo/contracts", () => ({
+	...jest.requireActual("@repo/contracts/src/app-roles"),
+	...jest.requireActual("@repo/contracts/src/app-routes"),
+}))
+jest.mock("../sales-invoice-official-receipt/sales-invoice-official-receipt.service", () => ({
+	SalesInvoiceOfficialReceiptService: class {},
+}))
+jest.mock("./accounting-records", () => ({ SAVE: jest.fn() }))
+jest.mock("./offline-receipts", () => ({ findOfflineReceipt: jest.fn() }))
+
+describe("authenticated offline sync", () => {
+	const mutationId = "b8d1b910-ccf7-41cd-926f-52a376388e11"
+	const body = {
+		companyId: "company",
+		mutationId,
+		kind: "sales-draft",
+		payload: {
+			companyId: "company",
+			customerId: 2,
+			salesType: "cash",
+			transactionDate: "2026-10-17",
+			lineItems: [{ quantity: "1", unitPrice: "100" }],
+		},
+	}
+	const result = {
+		mutationId,
+		kind: "sales-draft" as const,
+		recordId: "71",
+		referenceNo: "000100",
+		syncedAt: "2026-10-17T01:00:00.000Z",
+	}
+	function fixture(routes = ["/accounting/sales-invoice"]) {
+		const create = jest.fn().mockResolvedValue({ id: 71 })
+		const service = new OfflineService({ create } as never)
+		const workspace = jest.spyOn(service as any, "workspace").mockResolvedValue({
+			actor: { id: "user" },
+			companyId: "company",
+			allowedRoutes: routes,
+			role: "super_administrator",
+		})
+		jest.spyOn(service as any, "findSalesDraft").mockResolvedValue(null)
+		return { service, create, workspace }
+	}
+	beforeEach(() => jest.resetAllMocks())
+
+	it("passes verified actor identity and a server-only draft flag for cash sales", async () => {
+		const { service, create } = fixture()
+		jest.mocked(findOfflineReceipt).mockResolvedValueOnce(null).mockResolvedValueOnce(result)
+		expect(await service.sync({ user: { id: "user" } }, body)).toEqual(result)
+		expect(create).toHaveBeenCalledWith(
+			expect.objectContaining({ cashierId: "user", salesType: "cash" }),
+			expect.objectContaining({ draftOnly: true, transactionNo: `OFFLINE-${mutationId}` }),
+			"user"
+		)
+	})
+
+	it("replays committed results without calling invoice create again", async () => {
+		const { service, create } = fixture()
+		jest.mocked(findOfflineReceipt).mockResolvedValue(result)
+		expect(await service.sync({ user: { id: "user" } }, body)).toEqual(result)
+		expect(create).not.toHaveBeenCalled()
+	})
+
+	it("recovers the committed result when the connection is lost after saving", async () => {
+		const { service, create } = fixture()
+		create.mockRejectedValueOnce(new Error("connection closed after COMMIT"))
+		jest.mocked(findOfflineReceipt).mockResolvedValueOnce(null).mockResolvedValueOnce(result)
+		expect(await service.sync({ user: { id: "user" } }, body)).toEqual(result)
+		expect(create).toHaveBeenCalledTimes(1)
+	})
+
+	it("checks current page permissions before any receipt replay", async () => {
+		const { service, create } = fixture([])
+		await expect(service.sync({ user: { id: "user" } }, body)).rejects.toMatchObject({
+			status: 403,
+		})
+		expect(findOfflineReceipt).not.toHaveBeenCalled()
+		expect(create).not.toHaveBeenCalled()
+	})
+
+	it("refuses a switched company and existing-record payloads", async () => {
+		const { service, create } = fixture()
+		await expect(
+			service.sync({ user: { id: "user" } }, { ...body, companyId: "other" })
+		).rejects.toMatchObject({ status: 403 })
+		await expect(
+			service.sync({ user: { id: "user" } }, { ...body, payload: { ...body.payload, id: 71 } })
+		).rejects.toMatchObject({ status: 400 })
+		expect(create).not.toHaveBeenCalled()
+	})
+
+	it("rejects missing sessions, expired sessions, and disabled accounts before issuing an offline context", async () => {
+		const service = new OfflineService({} as never)
+		const limit = jest.fn()
+		const select = jest.fn(() => ({ from: () => ({ where: () => ({ limit }) }) }))
+		Object.defineProperty(service, "db", { value: { select } })
+		await expect(service.context(null)).rejects.toMatchObject({ status: 401 })
+		await expect(
+			service.context({ user: { id: "u" }, session: { expiresAt: new Date(0) } })
+		).rejects.toMatchObject({ status: 401 })
+		expect(select).not.toHaveBeenCalled()
+		limit.mockResolvedValueOnce([
+			{ id: "u", companyId: "c", role: "super_administrator", suspended: true, lockedAt: null },
+		])
+		await expect(service.context({ user: { id: "u" } })).rejects.toMatchObject({ status: 403 })
+		limit.mockResolvedValueOnce([
+			{
+				id: "u",
+				companyId: "c",
+				role: "super_administrator",
+				suspended: false,
+				lockedAt: new Date(),
+			},
+		])
+		await expect(service.context({ user: { id: "u" } })).rejects.toMatchObject({ status: 403 })
+	})
+
+	it("uses current stored page grants for restricted users", async () => {
+		const service = new OfflineService({} as never)
+		const select = jest.fn()
+		select.mockReturnValueOnce({
+			from: () => ({
+				where: () => ({
+					limit: async () => [
+						{
+							id: "u",
+							name: "Accountant",
+							companyId: "c",
+							role: "accounting_officer",
+							suspended: false,
+							lockedAt: null,
+						},
+					],
+				}),
+			}),
+		})
+		select.mockReturnValueOnce({
+			from: () => ({ where: async () => [{ routePath: "/accounting/schedules" }] }),
+		})
+		Object.defineProperty(service, "db", { value: { select } })
+		const context = await service.context({ user: { id: "u" } })
+		expect(context).toEqual(
+			expect.objectContaining({ userId: "u", companyId: "c", name: "Accountant" })
+		)
+		expect(context.allowedRoutes).toContain("/accounting/schedules")
+		expect(context.allowedRoutes).not.toContain("/accounting/sales-invoice")
+	})
+})

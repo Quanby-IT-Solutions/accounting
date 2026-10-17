@@ -9,7 +9,6 @@ import {
 	File01Icon,
 	Invoice01Icon,
 	Store01Icon,
-	TimeQuarterPassIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import { toast } from "sonner"
@@ -18,7 +17,6 @@ import { DataTableRowActions } from "@/core/components/data-table/data-table-row
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
-import { Card, CardContent } from "@/core/components/ui/card"
 import {
 	Dialog,
 	DialogContent,
@@ -29,6 +27,7 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import {
 	Select,
 	SelectContent,
@@ -46,6 +45,10 @@ import {
 	type AccountingModuleField,
 	type AccountingModuleRecord,
 } from "@/features/accounting-fmis/accounting-modules"
+import {
+	isPersistedAccountingModule,
+	usePersistedAccountingRecords,
+} from "@/features/accounting-fmis/api/use-persisted-accounting-records"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	SourceDocumentOcrDialog,
@@ -106,11 +109,6 @@ function formatCellValue(value: string | undefined, format: AccountingColumnForm
 	return value
 }
 
-function formatMetricValue(value: number, format?: "number" | "currency") {
-	if (format === "currency") return formatCurrency(value)
-	return formatNumber(value)
-}
-
 function getStatusChipClass(status: string) {
 	const normalized = status.trim().toLowerCase()
 
@@ -118,7 +116,7 @@ function getStatusChipClass(status: string) {
 		return "bg-primary/10 text-primary"
 	}
 	if (["reviewed", "exported", "closed"].includes(normalized)) {
-		return "bg-accent text-foreground-foreground"
+		return "bg-accent text-accent-foreground"
 	}
 	if (["draft", "queued", "scheduled", "for review"].includes(normalized)) {
 		return "bg-muted text-muted-foreground"
@@ -150,25 +148,32 @@ function renderFieldInput({
 	field,
 	value,
 	onChange,
+	disabled = false,
 }: {
 	field: AccountingModuleField
 	value: string
 	onChange: (value: string) => void
+	disabled?: boolean
 }) {
 	if (field.type === "textarea") {
 		return (
 			<Textarea
+				disabled={disabled}
 				value={value}
 				onChange={event => onChange(event.target.value)}
 				placeholder={field.placeholder}
-				className="min-h-24 border-2"
+				className="min-h-24"
 			/>
 		)
 	}
 
 	if (field.options?.length) {
 		return (
-			<Select value={value} onValueChange={value => value !== null && onChange(value)}>
+			<Select
+				disabled={disabled}
+				value={value}
+				onValueChange={value => value !== null && onChange(value)}
+			>
 				<SelectTrigger className="w-full">
 					<SelectValue placeholder={`Select ${field.label}`} />
 				</SelectTrigger>
@@ -185,11 +190,11 @@ function renderFieldInput({
 
 	return (
 		<Input
+			disabled={disabled}
 			type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
 			value={value}
 			onChange={event => onChange(event.target.value)}
 			placeholder={field.placeholder}
-			className="border-2"
 		/>
 	)
 }
@@ -209,9 +214,11 @@ export function StaticAccountingRecordPage({
 	const searchParams = useSearchParams()
 	const { data: session, isPending } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
-	const [rows, setRows] = useState<AccountingModuleRecord[]>(() =>
-		module.defaultRows.map(row => ({ ...row }))
+	const [localRows, setRows] = useState<AccountingModuleRecord[]>(() =>
+		isPersistedAccountingModule(module.slug) ? [] : module.defaultRows.map(row => ({ ...row }))
 	)
+	const persisted = usePersistedAccountingRecords(module.slug, session?.user.id)
+	const rows = persisted.enabled ? persisted.records : localRows
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState("All")
 	const [selectedRecord, setSelectedRecord] = useState<AccountingModuleRecord | null>(null)
@@ -247,25 +254,6 @@ export function StaticAccountingRecordPage({
 	}, [module.statusTabs, rows, search, statusFilter])
 	const rowPagination = useRecordPagination(visibleRows, `${search}|${statusFilter}`)
 
-	const metricValues = useMemo(
-		() =>
-			module.metrics.slice(0, 4).map(metric => {
-				if (metric.kind === "sum" && metric.field) {
-					const field = metric.field
-					const value = rows.reduce((total, row) => total + parseNumeric(row[field]), 0)
-					return { ...metric, value }
-				}
-
-				if (metric.kind === "status" && metric.statuses) {
-					const allowed = new Set(metric.statuses.map(status => status.toLowerCase()))
-					const value = rows.filter(row => allowed.has(row.status.toLowerCase())).length
-					return { ...metric, value }
-				}
-
-				return { ...metric, value: rows.length }
-			}),
-		[module.metrics, rows]
-	)
 	const displayColumns = module.columns.filter(column => column.key !== "status")
 
 	const breadcrumbs = [
@@ -322,14 +310,27 @@ export function StaticAccountingRecordPage({
 		setIsFormOpen(true)
 	}
 
-	function saveForm() {
+	async function saveForm() {
+		if (persisted.busy) return
 		const missingField = module.formFields.find(field => field.required && !form[field.key]?.trim())
 		if (missingField) {
 			setFormError(`${missingField.label} is required.`)
 			return
 		}
 
-		if (formMode === "edit" && editingRecord) {
+		if (persisted.enabled) {
+			try {
+				await persisted.save.mutateAsync({
+					...form,
+					status: formStatus,
+					...(editingRecord ? { id: editingRecord.id, updatedAt: editingRecord.updatedAt } : {}),
+				})
+				toast.success(`${module.shortTitle} ${editingRecord ? "updated" : "added"}.`)
+			} catch (error) {
+				setFormError(error instanceof Error ? error.message : "Unable to save this record.")
+				return
+			}
+		} else if (formMode === "edit" && editingRecord) {
 			setRows(current =>
 				current.map(row =>
 					row.id === editingRecord.id ? { ...row, ...form, status: formStatus } : row
@@ -353,14 +354,21 @@ export function StaticAccountingRecordPage({
 		setFormError(null)
 	}
 
-	function confirmDelete() {
-		if (!deleteRecord) return
-		setRows(current => current.filter(row => row.id !== deleteRecord.id))
+	async function confirmDelete() {
+		if (!deleteRecord || persisted.busy) return
+		if (persisted.enabled) {
+			try {
+				await persisted.remove.mutateAsync(deleteRecord)
+			} catch (error) {
+				toast.error(error instanceof Error ? error.message : "Unable to delete this record.")
+				return
+			}
+		} else setRows(current => current.filter(row => row.id !== deleteRecord.id))
 		toast.success(`${deleteRecord.referenceNo} deleted.`)
 		setDeleteRecord(null)
 	}
 
-	if (isPending) {
+	if (isPending || (persisted.enabled && persisted.query.isPending)) {
 		return (
 			<PsmsModulePage
 				title={module.title}
@@ -392,83 +400,81 @@ export function StaticAccountingRecordPage({
 			description={module.description}
 			breadcrumbs={breadcrumbs}
 			headerChildren={
-				<div className="flex flex-wrap items-center justify-end gap-2">
-					<Badge variant="default">{module.category}</Badge>
-					<Badge variant="outline">{rows.length} records</Badge>
-					{hideCreate ? null : (
-						<Button type="button" onClick={openCreate}>
-							Create {module.shortTitle}
-						</Button>
-					)}
-				</div>
+				hideCreate ? undefined : (
+					<Button
+						type="button"
+						disabled={persisted.busy || (persisted.enabled && persisted.query.isError)}
+						onClick={openCreate}
+					>
+						Create {module.shortTitle}
+					</Button>
+				)
 			}
 		>
 			<div className="space-y-4">
-				<div className="grid gap-3 md:grid-cols-4">
-					{metricValues.map(metric => (
-						<div key={metric.label} className="bg-card rounded-lg border p-4">
-							<div className="text-muted-foreground text-xs font-medium">{metric.label}</div>
-							<div className="mt-1 text-xl font-semibold">
-								{formatMetricValue(metric.value, metric.format)}
-							</div>
+				{persisted.enabled && persisted.query.isError ? (
+					<div
+						role="alert"
+						className="border-destructive/40 bg-destructive/10 text-destructive flex flex-col items-start justify-between gap-3 rounded-lg border p-4 text-sm sm:flex-row sm:items-center"
+					>
+						<span>{persisted.query.error.message}</span>
+						<Button variant="outline" onClick={() => void persisted.query.refetch()}>
+							Retry loading records
+						</Button>
+					</div>
+				) : null}
+				<div className="bg-card min-w-0 overflow-hidden rounded-lg border">
+					<div className="flex flex-col gap-2 border-b p-4 sm:flex-row sm:items-center">
+						<div className="min-w-0 flex-1 sm:max-w-sm">
+							<Label htmlFor={`${module.slug}-search`} className="sr-only">
+								Search
+							</Label>
+							<Input
+								id={`${module.slug}-search`}
+								value={search}
+								onChange={event => setSearch(event.target.value)}
+								placeholder={`Search ${module.shortTitle.toLowerCase()} records`}
+							/>
 						</div>
-					))}
-				</div>
-
-				<div className="bg-card overflow-hidden rounded-lg border">
-					<div className="border-b p-4">
-						<div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-							<div>
-								<div className="text-sm font-semibold">{module.shortTitle} Records</div>
-								<div className="text-muted-foreground text-xs">{module.description}</div>
-							</div>
-							{search || statusFilter !== "All" ? (
-								<Button
-									type="button"
-									variant="outline"
-									size="sm"
-									onClick={() => {
-										setSearch("")
-										setStatusFilter("All")
-									}}
-								>
-									Reset filters
-								</Button>
-							) : null}
+						<div className="sm:w-44">
+							<Label htmlFor={`${module.slug}-status`} className="sr-only">
+								Status
+							</Label>
+							<Select value={statusFilter} onValueChange={value => setStatusFilter(value ?? "All")}>
+								<SelectTrigger id={`${module.slug}-status`} className="h-9 w-full">
+									<SelectValue>
+										{statusFilter === "All"
+											? "All statuses"
+											: (module.statusTabs.find(tab => tab.value === statusFilter)?.label ??
+												statusFilter)}
+									</SelectValue>
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="All">All statuses</SelectItem>
+									{module.statusTabs.map(tab => (
+										<SelectItem key={tab.value} value={tab.value}>
+											{tab.label}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
 						</div>
-						<div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_220px] md:items-end">
-							<div className="space-y-2">
-								<Label htmlFor={`${module.slug}-search`}>Search</Label>
-								<Input
-									id={`${module.slug}-search`}
-									value={search}
-									onChange={event => setSearch(event.target.value)}
-									placeholder={`Search ${module.shortTitle.toLowerCase()} records`}
-								/>
-							</div>
-							<div className="space-y-2">
-								<Label htmlFor={`${module.slug}-status`}>Status</Label>
-								<Select
-									value={statusFilter}
-									onValueChange={value => setStatusFilter(value ?? "All")}
-								>
-									<SelectTrigger id={`${module.slug}-status`} className="h-9 w-full">
-										<SelectValue placeholder="Status" />
-									</SelectTrigger>
-									<SelectContent>
-										<SelectItem value="All">All statuses</SelectItem>
-										{module.statusTabs.map(tab => (
-											<SelectItem key={tab.value} value={tab.value}>
-												{tab.label}
-											</SelectItem>
-										))}
-									</SelectContent>
-								</Select>
-							</div>
-						</div>
+						{search || statusFilter !== "All" ? (
+							<Button
+								type="button"
+								variant="ghost"
+								size="sm"
+								onClick={() => {
+									setSearch("")
+									setStatusFilter("All")
+								}}
+							>
+								Reset filters
+							</Button>
+						) : null}
 					</div>
 
-					<div className="overflow-x-auto">
+					<RecordTableViewport className="">
 						<table className="w-full min-w-[960px] text-sm">
 							<thead>
 								<tr className="bg-muted/60 border-b text-left">
@@ -525,37 +531,28 @@ export function StaticAccountingRecordPage({
 								) : null}
 							</tbody>
 						</table>
+					</RecordTableViewport>
+					<div className="px-4 pb-4">
+						<RecordPagination {...rowPagination} />
 					</div>
-					<RecordPagination
-						{...rowPagination}
-						itemLabel={`${module.shortTitle.toLowerCase()} records`}
-					/>
 				</div>
 
 				{module.linkedPages.length > 0 ? (
-					<Card>
-						<CardContent>
-							<h3 className="text-sm font-semibold">Linked Pages</h3>
-							<div className="mt-3 grid gap-2 md:grid-cols-2">
-								{module.linkedPages.map(link => (
-									<Link
-										key={link.href}
-										href={link.href as Route}
-										className="hover:bg-muted/60 rounded-md border p-3 text-sm transition"
-									>
-										<div className="font-medium">{link.label}</div>
-										{link.note ? (
-											<div className="text-muted-foreground mt-1 text-xs">{link.note}</div>
-										) : null}
-									</Link>
-								))}
-							</div>
-						</CardContent>
-					</Card>
+					<nav aria-label="Related pages" className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+						{module.linkedPages.map(link => (
+							<Link
+								key={link.href}
+								href={link.href as Route}
+								className="text-muted-foreground hover:text-foreground underline-offset-4 hover:underline"
+							>
+								{link.label}
+							</Link>
+						))}
+					</nav>
 				) : null}
 			</div>
 
-			<Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
+			<Dialog open={isFormOpen} onOpenChange={open => !persisted.busy && setIsFormOpen(open)}>
 				{professionalForm ? (
 					<DialogContent className="flex max-h-[92vh] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] grid-rows-none flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
 						<DialogHeader className="from-primary/10 via-primary/5 shrink-0 flex-row items-start gap-3 border-b bg-gradient-to-r to-transparent px-6 py-5 pr-14">
@@ -621,6 +618,7 @@ export function StaticAccountingRecordPage({
 														field,
 														value: form[field.key] ?? "",
 														onChange: value => updateFormField(field.key, value),
+														disabled: persisted.busy,
 													})}
 												</label>
 											))}
@@ -642,6 +640,7 @@ export function StaticAccountingRecordPage({
 									<span className="text-foreground text-sm font-medium">Status</span>
 									<Select
 										value={formStatus}
+										disabled={persisted.busy}
 										onValueChange={value => value !== null && setFormStatus(value)}
 									>
 										<SelectTrigger className="w-full">
@@ -666,10 +665,15 @@ export function StaticAccountingRecordPage({
 						</div>
 
 						<DialogFooter className="bg-muted/30 mx-0 mb-0 shrink-0 gap-2 rounded-none border-t px-6 py-4">
-							<Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>
+							<Button
+								type="button"
+								disabled={persisted.busy}
+								variant="outline"
+								onClick={() => setIsFormOpen(false)}
+							>
 								Cancel
 							</Button>
-							<Button type="button" onClick={saveForm}>
+							<Button type="button" disabled={persisted.busy} onClick={saveForm}>
 								{formMode === "edit" ? "Save Changes" : "Create Report"}
 							</Button>
 						</DialogFooter>
@@ -684,6 +688,9 @@ export function StaticAccountingRecordPage({
 								{formMode === "edit"
 									? `Update ${editingRecord?.referenceNo ?? module.shortTitle}.`
 									: `Create a new ${module.shortTitle.toLowerCase()} record.`}
+								{module.slug === "backup-disaster-recovery"
+									? " Use Scheduled for planned exercises. Completion requires actual execution evidence."
+									: null}
 							</DialogDescription>
 						</DialogHeader>
 						<div className="grid gap-4 md:grid-cols-2">
@@ -700,6 +707,7 @@ export function StaticAccountingRecordPage({
 										field,
 										value: form[field.key] ?? "",
 										onChange: value => updateFormField(field.key, value),
+										disabled: persisted.busy,
 									})}
 								</label>
 							))}
@@ -707,6 +715,7 @@ export function StaticAccountingRecordPage({
 								<span className="text-sm font-medium">Status</span>
 								<Select
 									value={formStatus}
+									disabled={persisted.busy}
 									onValueChange={value => value !== null && setFormStatus(value)}
 								>
 									<SelectTrigger className="w-full">
@@ -724,11 +733,16 @@ export function StaticAccountingRecordPage({
 						</div>
 						{formError ? <p className="text-destructive text-sm">{formError}</p> : null}
 						<DialogFooter>
-							<Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>
+							<Button
+								type="button"
+								disabled={persisted.busy}
+								variant="outline"
+								onClick={() => setIsFormOpen(false)}
+							>
 								Cancel
 							</Button>
-							<Button type="button" onClick={saveForm}>
-								Save {module.shortTitle}
+							<Button type="button" disabled={persisted.busy} onClick={saveForm}>
+								{persisted.save.isPending ? "Saving…" : `Save ${module.shortTitle}`}
 							</Button>
 						</DialogFooter>
 					</DialogContent>
@@ -790,20 +804,33 @@ export function StaticAccountingRecordPage({
 				</DialogContent>
 			</Dialog>
 
-			<Dialog open={deleteRecord !== null} onOpenChange={open => !open && setDeleteRecord(null)}>
+			<Dialog
+				open={deleteRecord !== null}
+				onOpenChange={open => !persisted.busy && !open && setDeleteRecord(null)}
+			>
 				<DialogContent>
 					<DialogHeader>
 						<DialogTitle>Delete {module.shortTitle}</DialogTitle>
 						<DialogDescription>
 							This removes {deleteRecord?.referenceNo ?? "the selected record"} from this workspace
-							view.
+							{persisted.enabled ? " permanently." : " view."}
 						</DialogDescription>
 					</DialogHeader>
 					<DialogFooter>
-						<Button type="button" variant="outline" onClick={() => setDeleteRecord(null)}>
+						<Button
+							type="button"
+							disabled={persisted.busy}
+							variant="outline"
+							onClick={() => setDeleteRecord(null)}
+						>
 							Cancel
 						</Button>
-						<Button type="button" variant="destructive" onClick={confirmDelete}>
+						<Button
+							type="button"
+							disabled={persisted.busy}
+							variant="destructive"
+							onClick={confirmDelete}
+						>
 							Delete
 						</Button>
 					</DialogFooter>

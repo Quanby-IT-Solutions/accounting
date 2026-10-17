@@ -12,6 +12,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
@@ -493,24 +494,24 @@ export default function Page() {
 					<div className="mb-3 flex items-center justify-between">
 						<div>
 							<h2 className="text-sm font-semibold">Automated Inventory Depreciation</h2>
-							<p className="text-[11px] text-slate-500">
+							<p className="text-[11px] text-slate-500 dark:text-slate-400">
 								Straight-line method — (Acquisition Cost − Residual) ÷ Useful Life Months · GAM
 								Volume II
 							</p>
 						</div>
 						<div className="flex items-center gap-2">
 							{batchesLoading && (
-								<span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] text-blue-600">
+								<span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] text-blue-600 dark:bg-blue-950/40 dark:text-blue-400">
 									Loading…
 								</span>
 							)}
 							{bulkUpdateDepreciation.isPending && (
-								<span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] text-amber-600">
+								<span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] text-amber-600 dark:bg-amber-950/40 dark:text-amber-400">
 									Syncing…
 								</span>
 							)}
 							{batchesAutoRanAt && !bulkUpdateDepreciation.isPending && (
-								<span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] text-emerald-700">
+								<span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
 									Auto-updated {new Date(batchesAutoRanAt).toLocaleTimeString("en-PH")}
 								</span>
 							)}
@@ -537,8 +538,8 @@ export default function Page() {
 					</div>
 
 					{/* Help strip */}
-					<div className="mb-3 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2">
-						<p className="text-[10px] text-blue-700">
+					<div className="mb-3 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 dark:border-blue-800 dark:bg-blue-950/40">
+						<p className="text-[10px] text-blue-700 dark:text-blue-300">
 							💡 Depreciation is automatically calculated each time you open this page.
 							Semi-Expendable and PPE items with a defined useful life are included. Residual value
 							defaults to 10% of acquisition cost per GAM standards.
@@ -553,9 +554,9 @@ export default function Page() {
 					)}
 
 					{computedBatchRecords.length > 0 && (
-						<div className="overflow-x-auto">
-							<table className="min-w-full divide-y divide-gray-200 text-sm">
-								<thead className="bg-gray-50">
+						<RecordTableViewport className="">
+							<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+								<thead className="dark:bg-muted/35 bg-gray-50">
 									<tr>
 										<th className="px-3 py-2 text-left">Item / Batch</th>
 										<th className="px-3 py-2 text-left">Category</th>
@@ -567,7 +568,7 @@ export default function Page() {
 										<th className="px-3 py-2 text-center">Schedule / Trail</th>
 									</tr>
 								</thead>
-								<tbody className="divide-y divide-gray-100">
+								<tbody className="dark:divide-border divide-y divide-gray-100">
 									{computedBatchRecords.map(rec => {
 										const lifeColor = getRemainingLifeColor(rec.remainingMonths)
 										const currentMode =
@@ -586,7 +587,7 @@ export default function Page() {
 											<>
 												<tr
 													key={rec.batchId}
-													className={`border-b ${rec.isFullyDepreciated ? "bg-gray-50" : ""}`}
+													className={`border-b ${rec.isFullyDepreciated ? "dark:bg-muted/35 bg-gray-50" : ""}`}
 												>
 													<td className="px-3 py-2">
 														<p className="font-medium">{rec.description}</p>
@@ -599,7 +600,7 @@ export default function Page() {
 														</p>
 													</td>
 													<td className="px-3 py-2">
-														<span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
+														<span className="dark:bg-muted/65 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300">
 															{rec.category}
 														</span>
 														<p className="mt-1 text-[10px] text-slate-400">
@@ -618,7 +619,7 @@ export default function Page() {
 													<td className="px-3 py-2 text-right font-mono text-xs">
 														{formatCurrency(rec.accumulatedDepreciation)}
 														<div className="mt-1">
-															<div className="h-1.5 w-full rounded-full bg-gray-200">
+															<div className="dark:bg-muted h-1.5 w-full rounded-full bg-gray-200">
 																<div
 																	className={`h-1.5 rounded-full ${rec.isFullyDepreciated ? "bg-gray-400" : "bg-amber-400"}`}
 																	style={{
@@ -646,12 +647,12 @@ export default function Page() {
 													</td>
 													<td className="px-3 py-2 text-center">
 														{rec.isFullyDepreciated ? (
-															<span className="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-medium text-gray-500">
+															<span className="dark:bg-muted/65 rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-medium text-gray-500 dark:text-slate-400">
 																Fully Depreciated
 															</span>
 														) : (
 															<span
-																className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium ${rec.remainingMonths <= 0 ? "bg-red-50 text-red-600" : rec.remainingMonths <= 12 ? "bg-yellow-50 text-yellow-700" : "bg-green-50 text-green-700"}`}
+																className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium ${rec.remainingMonths <= 0 ? "bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-400" : rec.remainingMonths <= 12 ? "bg-yellow-50 text-yellow-700 dark:bg-yellow-950/40 dark:text-yellow-300" : "bg-green-50 text-green-700 dark:bg-green-950/40 dark:text-green-300"}`}
 															>
 																Active
 															</span>
@@ -667,7 +668,7 @@ export default function Page() {
 																			: { batchId: rec.batchId, mode: "schedule" }
 																	)
 																}
-																className={`hover:bg-muted inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium ${currentMode === "schedule" ? "border-blue-400 bg-blue-50 text-blue-700" : ""}`}
+																className={`hover:bg-muted inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium ${currentMode === "schedule" ? "border-blue-400 bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300" : ""}`}
 															>
 																<HugeiconsIcon
 																	icon={currentMode === "schedule" ? ChevronDown : ChevronRight}
@@ -683,7 +684,7 @@ export default function Page() {
 																			: { batchId: rec.batchId, mode: "trail" }
 																	)
 																}
-																className={`hover:bg-muted inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium ${currentMode === "trail" ? "border-emerald-400 bg-emerald-50 text-emerald-700" : ""} ${rec.trail.length === 0 ? "opacity-40" : ""}`}
+																className={`hover:bg-muted inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium ${currentMode === "trail" ? "border-emerald-400 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300" : ""} ${rec.trail.length === 0 ? "opacity-40" : ""}`}
 															>
 																<HugeiconsIcon
 																	icon={currentMode === "trail" ? ChevronDown : ChevronRight}
@@ -701,7 +702,7 @@ export default function Page() {
 															{currentMode === "schedule" && (
 																<>
 																	<div className="mb-2 flex items-center justify-between">
-																		<p className="text-[11px] font-semibold text-slate-600">
+																		<p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
 																			Depreciation Schedule — {rec.description}
 																			<span className="ml-2 font-normal text-slate-400">
 																				({rec.usefulLifeMonths} months · Straight-line · GAM)
@@ -711,7 +712,7 @@ export default function Page() {
 																	<div className="overflow-x-auto">
 																		<table className="min-w-full text-[10px]">
 																			<thead>
-																				<tr className="border-b text-slate-500">
+																				<tr className="border-b text-slate-500 dark:text-slate-400">
 																					<th className="py-1 pr-4 text-left font-medium">
 																						Period
 																					</th>
@@ -737,7 +738,7 @@ export default function Page() {
 																					return (
 																						<tr
 																							key={entry.period}
-																							className={`border-b ${isCurrent ? "bg-blue-50 font-medium" : isPast ? "text-slate-600" : "text-slate-400"}`}
+																							className={`border-b ${isCurrent ? "bg-blue-50 font-medium dark:bg-blue-950/40" : isPast ? "text-slate-600 dark:text-slate-300" : "text-slate-400"}`}
 																						>
 																							<td className="py-1 pr-4 font-mono">
 																								{entry.period}
@@ -763,7 +764,7 @@ export default function Page() {
 															{currentMode === "trail" && (
 																<>
 																	<div className="mb-2">
-																		<p className="text-[11px] font-semibold text-slate-600">
+																		<p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
 																			Depreciation Trail — {rec.description}
 																		</p>
 																		<p className="text-[10px] text-slate-400">
@@ -778,7 +779,7 @@ export default function Page() {
 																		<div className="overflow-x-auto">
 																			<table className="min-w-full text-[10px]">
 																				<thead>
-																					<tr className="border-b text-slate-500">
+																					<tr className="border-b text-slate-500 dark:text-slate-400">
 																						<th className="py-1 pr-4 text-left font-medium">
 																							Period
 																						</th>
@@ -803,12 +804,12 @@ export default function Page() {
 																					{[...rec.trail].reverse().map((entry, idx) => (
 																						<tr
 																							key={entry.period}
-																							className={`border-b ${idx === 0 ? "bg-emerald-50 font-medium" : "text-slate-600"}`}
+																							className={`border-b ${idx === 0 ? "bg-emerald-50 font-medium dark:bg-emerald-950/40" : "text-slate-600 dark:text-slate-300"}`}
 																						>
 																							<td className="py-1 pr-4 font-mono">
 																								{entry.period}
 																								{idx === 0 && (
-																									<span className="ml-1 rounded bg-emerald-100 px-1 py-0.5 text-[9px] font-semibold text-emerald-700">
+																									<span className="ml-1 rounded bg-emerald-100 px-1 py-0.5 text-[9px] font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
 																										latest
 																									</span>
 																								)}
@@ -825,7 +826,7 @@ export default function Page() {
 																							<td className="py-1 pr-4 text-right font-mono font-medium">
 																								{formatCurrency(entry.bookValue)}
 																							</td>
-																							<td className="py-1 text-slate-500">
+																							<td className="py-1 text-slate-500 dark:text-slate-400">
 																								{entry.postedBy}
 																							</td>
 																						</tr>
@@ -844,7 +845,7 @@ export default function Page() {
 									})}
 								</tbody>
 							</table>
-						</div>
+						</RecordTableViewport>
 					)}
 				</div>
 
@@ -865,7 +866,13 @@ export default function Page() {
 						/>
 						<div className="rounded-md border px-3 py-2 text-sm">
 							Period State:{" "}
-							<span className={periodLocked ? "text-emerald-700" : "text-amber-700"}>
+							<span
+								className={
+									periodLocked
+										? "text-emerald-700 dark:text-emerald-300"
+										: "text-amber-700 dark:text-amber-300"
+								}
+							>
 								{periodLocked ? "Locked" : "Open"}
 							</span>
 						</div>
@@ -903,7 +910,7 @@ export default function Page() {
 							Unlock Period
 						</button>
 					</div>
-					{error && <p className="mt-2 text-sm text-rose-600">{error}</p>}
+					{error && <p className="mt-2 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
 				</div>
 
 				<div className="bg-background rounded-lg border p-4">
@@ -965,45 +972,47 @@ export default function Page() {
 				</div>
 
 				<div className="bg-background rounded-lg border p-4">
-					<div className="overflow-x-auto">
-						<table className="min-w-full divide-y divide-gray-200 text-sm">
-							<thead className="bg-gray-50">
-								<tr>
-									<th className="px-3 py-2 text-left">Asset</th>
-									<th className="px-3 py-2 text-left">Method/Life</th>
-									<th className="px-3 py-2 text-right">Acquisition</th>
-									<th className="px-3 py-2 text-right">Accumulated Dep.</th>
-									<th className="px-3 py-2 text-right">Book Value</th>
-									<th className="px-3 py-2 text-left">Monthly Dep.</th>
-								</tr>
-							</thead>
-							<tbody>
-								{paginatedAssets.map(asset => (
-									<tr key={asset.id} className="border-b">
-										<td className="px-3 py-2">
-											<p>{asset.assetName}</p>
-											<p className="text-muted-foreground text-xs">{asset.propertyNo}</p>
-											<p className="text-muted-foreground text-xs">Start: {asset.startDate}</p>
-										</td>
-										<td className="text-muted-foreground px-3 py-2 text-xs">
-											<p>{asset.method}</p>
-											<p>{asset.usefulLifeYears} years</p>
-											<p>{asset.category}</p>
-										</td>
-										<td className="px-3 py-2 text-right">
-											{formatCurrency(asset.acquisitionCost)}
-										</td>
-										<td className="px-3 py-2 text-right">
-											{formatCurrency(asset.accumulatedDepreciation)}
-										</td>
-										<td className="px-3 py-2 text-right">{formatCurrency(asset.bookValue)}</td>
-										<td className="text-muted-foreground px-3 py-2 text-xs">
-											{formatCurrency(getMonthlyDepreciation(asset))}
-										</td>
+					<div className="min-w-0">
+						<RecordTableViewport>
+							<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+								<thead className="dark:bg-muted/35 bg-gray-50">
+									<tr>
+										<th className="px-3 py-2 text-left">Asset</th>
+										<th className="px-3 py-2 text-left">Method/Life</th>
+										<th className="px-3 py-2 text-right">Acquisition</th>
+										<th className="px-3 py-2 text-right">Accumulated Dep.</th>
+										<th className="px-3 py-2 text-right">Book Value</th>
+										<th className="px-3 py-2 text-left">Monthly Dep.</th>
 									</tr>
-								))}
-							</tbody>
-						</table>
+								</thead>
+								<tbody>
+									{paginatedAssets.map(asset => (
+										<tr key={asset.id} className="border-b">
+											<td className="px-3 py-2">
+												<p>{asset.assetName}</p>
+												<p className="text-muted-foreground text-xs">{asset.propertyNo}</p>
+												<p className="text-muted-foreground text-xs">Start: {asset.startDate}</p>
+											</td>
+											<td className="text-muted-foreground px-3 py-2 text-xs">
+												<p>{asset.method}</p>
+												<p>{asset.usefulLifeYears} years</p>
+												<p>{asset.category}</p>
+											</td>
+											<td className="px-3 py-2 text-right">
+												{formatCurrency(asset.acquisitionCost)}
+											</td>
+											<td className="px-3 py-2 text-right">
+												{formatCurrency(asset.accumulatedDepreciation)}
+											</td>
+											<td className="px-3 py-2 text-right">{formatCurrency(asset.bookValue)}</td>
+											<td className="text-muted-foreground px-3 py-2 text-xs">
+												{formatCurrency(getMonthlyDepreciation(asset))}
+											</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</RecordTableViewport>
 						<ModulePagination
 							page={assetsPage}
 							totalPages={assetsTotalPages}
@@ -1035,7 +1044,13 @@ export default function Page() {
 									</p>
 									<p className="text-muted-foreground">Run Date: {formatDateTime(run.runDate)}</p>
 									<p className="text-muted-foreground">Posted By: {run.postedBy}</p>
-									<p className={run.locked ? "text-emerald-700" : "text-amber-700"}>
+									<p
+										className={
+											run.locked
+												? "text-emerald-700 dark:text-emerald-300"
+												: "text-amber-700 dark:text-amber-300"
+										}
+									>
 										{run.locked ? "Locked" : "Open"}
 									</p>
 								</div>

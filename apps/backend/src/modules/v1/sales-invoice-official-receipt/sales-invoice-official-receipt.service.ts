@@ -32,6 +32,9 @@ import {
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 import { PaymentsService } from "@/modules/v1/payments/payments.service"
+import { writeOfflineReceipt } from "@/modules/v1/workspace-data/offline-receipts"
+
+import { shouldAutoPostCashSale, type CreateInvoiceOptions } from "./invoice-create-options"
 
 type SalesInvoiceOutput = V1Outputs["salesInvoices"]["list"][number]
 type SalesInvoiceListInput = NonNullable<V1Inputs["salesInvoices"]["list"]>
@@ -99,11 +102,6 @@ type DocumentSeriesRow = {
 	nextNo: number
 	endNo: number
 	isActive: boolean
-}
-
-type CreateInvoiceOptions = {
-	transactionNo?: string
-	qlegalRequestHash?: string
 }
 
 const DEFAULT_QUANBY_COMPANY_ID = "quanby-company-demo"
@@ -202,7 +200,9 @@ function derivePaymentStatus(amountPaid: string | number, total: string | number
 }
 
 function derivePostingStatus(status: SalesInvoiceStatus) {
-	return status === "posted" || status === "paid" ? ("posted" as const) : ("not_posted" as const)
+	return status === "posted" || status === "paid" || status === "partially_paid"
+		? ("posted" as const)
+		: ("not_posted" as const)
 }
 
 function normalizeSearch(value?: string) {
@@ -384,6 +384,12 @@ export class SalesInvoiceOfficialReceiptService {
 		actorId?: string
 	): Promise<SalesInvoiceOutput> {
 		if (actorId) await this.assertCompany(input.companyId, actorId)
+		if (options.offlineReceipt && (
+			!options.draftOnly ||
+			options.offlineReceipt.userId !== actorId ||
+			options.offlineReceipt.companyId !== input.companyId ||
+			options.offlineReceipt.requestHash !== options.qlegalRequestHash
+		)) throw new BadRequestException("Invalid offline draft context.")
 		if (input.oscaPwdIdNo?.trim()) {
 			if (!input.discountBeneficiaryName?.trim() || !input.discountBeneficiaryAddress?.trim()) {
 				throw new BadRequestException(
@@ -498,12 +504,22 @@ export class SalesInvoiceOfficialReceiptService {
 				}))
 			)
 
+			if (options.offlineReceipt) {
+				await writeOfflineReceipt(tx, options.offlineReceipt, {
+					mutationId: options.offlineReceipt.mutationId,
+					kind: "sales-draft",
+					recordId: String(invoice.id),
+					referenceNo: invoiceNo,
+					syncedAt: now.toISOString(),
+				})
+			}
+
 			return invoice
 		})
 
 		// Cash sales are settled at the time of sale. Post the invoice and let the
 		// payment workflow create the corresponding cash collection record.
-		if (input.salesType === "cash" && actorId) {
+		if (shouldAutoPostCashSale(input.salesType, options) && actorId) {
 			try {
 				return await this.post(created.id, actorId)
 			} catch (error) {

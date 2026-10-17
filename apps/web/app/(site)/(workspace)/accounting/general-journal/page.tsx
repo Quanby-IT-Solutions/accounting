@@ -3,8 +3,6 @@
 import { useEffect, useMemo, useState } from "react"
 import type { Route } from "next"
 import Link from "next/link"
-import { CheckmarkCircle02Icon, File01Icon, TimeQuarterPassIcon } from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
@@ -28,9 +26,10 @@ import {
 } from "@/core/components/ui/table"
 import { extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
+import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { EJournalExportButton } from "@/features/e-journal/components/e-journal-export-button"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
+import { ModulePagination } from "@/features/gam/components/module-primitives"
 import {
 	useCreateGlJournalEntryMutation,
 	useGlChartAccountsQuery,
@@ -134,15 +133,15 @@ function periodIdForDate(date: string, periods: Array<{ id: number; label: strin
 function getStatusBadgeClass(status: string) {
 	switch (status) {
 		case "Posted":
-			return "bg-[#204888]/10 text-[#204888]"
+			return "bg-[#204888]/10 text-[#204888] dark:text-blue-300"
 		case "For Review":
-			return "bg-[#ff4040]/10 text-[#d72f35]"
+			return "bg-[#ff4040]/10 text-[#d72f35] dark:text-rose-400"
 		case "Draft":
-			return "bg-slate-100 text-slate-600"
+			return "bg-slate-100 dark:bg-muted/65 text-slate-600 dark:text-slate-300"
 		case "Reversed":
-			return "bg-rose-100 text-rose-700"
+			return "bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
 		default:
-			return "bg-slate-100 text-slate-700"
+			return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
 	}
 }
 
@@ -467,44 +466,17 @@ export default function GeneralJournalPage() {
 			}
 		>
 			<div className="space-y-4">
-				<div className="psms-stats-grid grid gap-3 md:grid-cols-4">
-					<ModuleMetricCard
-						label="Total Entries"
-						value={metrics.total}
-						icon={<HugeiconsIcon icon={File01Icon} className="size-5" />}
-					/>
-					<ModuleMetricCard
-						label="Posted"
-						value={metrics.posted}
-						icon={<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-5" />}
-					/>
-					<ModuleMetricCard
-						label="Draft / For Review"
-						value={metrics.pending}
-						icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5" />}
-					/>
-					<ModuleMetricCard
-						label="Reversed"
-						value={metrics.reversed}
-						icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5" />}
-					/>
-				</div>
+				<FinanceSummaryStrip
+					items={[
+						{ label: "Total Entries", value: metrics.total },
+						{ label: "Posted", value: metrics.posted },
+						{ label: "Draft / For Review", value: metrics.pending },
+						{ label: "Reversed", value: metrics.reversed },
+					]}
+				/>
 
-				<div className="overflow-hidden rounded-lg border border-[#204888]/10 bg-white shadow-[0_18px_50px_rgba(32,72,136,0.08)]">
-					<div className="border-b border-[#204888]/10 bg-gradient-to-r from-[#204888]/10 via-white to-[#ff4040]/10 px-4 py-4">
-						<div className="flex flex-wrap items-center justify-between gap-3">
-							<div>
-								<h2 className="text-base font-semibold text-[#204888]">Journal Register</h2>
-								<p className="text-muted-foreground mt-1 text-xs">
-									Posted accounting entries from the Quanby sales workflow.
-								</p>
-							</div>
-							<div className="rounded-full bg-[#ff4040]/10 px-3 py-1 text-xs font-semibold text-[#d72f35]">
-								{visibleEntries.length} visible
-							</div>
-						</div>
-					</div>
-					<div className="p-4">
+				<div className="space-y-4">
+					<div>
 						<div className="mb-4 flex flex-wrap items-center gap-2">
 							{STATUS_FILTERS.map(status => (
 								<button
@@ -514,7 +486,7 @@ export default function GeneralJournalPage() {
 									className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
 										statusFilter === status
 											? "border-[#d72f35] bg-[#d72f35] text-white shadow-sm"
-											: "bg-background border-slate-200 text-slate-600 hover:bg-[#ff4040]/5"
+											: "bg-background dark:border-border border-slate-200 text-slate-600 hover:bg-[#ff4040]/5 dark:text-slate-300"
 									}`}
 								>
 									{status} ({statusCount(status)})
@@ -526,10 +498,10 @@ export default function GeneralJournalPage() {
 								className={`ml-2 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
 									generatedOnly
 										? "border-[#204888] bg-[#204888] text-white shadow-sm"
-										: "bg-background border-slate-200 text-slate-600 hover:bg-[#204888]/5"
+										: "bg-background dark:border-border border-slate-200 text-slate-600 hover:bg-[#204888]/5 dark:text-slate-300"
 								}`}
 							>
-								Generated (engine)
+								System entries
 							</button>
 						</div>
 						<div className="mb-4 space-y-2">
@@ -544,26 +516,23 @@ export default function GeneralJournalPage() {
 								value={search}
 								onChange={e => setSearch(e.target.value)}
 								placeholder="Search by reference, period, description, or source…"
-								className="border-[#204888]/15 bg-slate-50/70 focus-visible:ring-[#204888]/30"
+								className="dark:bg-muted/35 border-[#204888]/15 bg-slate-50/70 focus-visible:ring-[#204888]/30"
 							/>
 						</div>
 
-						<Table
-							className="min-w-[1120px] text-xs"
-							containerClassName="border-[#204888]/10 shadow-none"
-						>
-							<TableHeader className="bg-[#204888] text-white">
-								<TableRow className="border-[#204888] hover:bg-[#204888]">
-									<TableHead className="h-10 px-3 text-white">GL DATE</TableHead>
-									<TableHead className="h-10 min-w-72 px-3 text-white">
+						<Table className="min-w-[1120px] text-xs" containerClassName="border-0 shadow-none">
+							<TableHeader className="bg-muted/40">
+								<TableRow className="hover:bg-transparent">
+									<TableHead className="h-10 px-3">GL DATE</TableHead>
+									<TableHead className="h-10 min-w-72 px-3">
 										BRIEF DESCRIPTION / EXPLANATION
 									</TableHead>
-									<TableHead className="h-10 px-3 text-white">REFERENCE</TableHead>
-									<TableHead className="h-10 min-w-64 px-3 text-white">ACCOUNT TITLE</TableHead>
-									<TableHead className="h-10 px-3 text-right text-white">DEBIT</TableHead>
-									<TableHead className="h-10 px-3 text-right text-white">CREDIT</TableHead>
-									<TableHead className="h-10 px-3 text-white">STATUS</TableHead>
-									<TableHead className="h-10 px-3 text-right text-white">ACTIONS</TableHead>
+									<TableHead className="h-10 px-3">REFERENCE</TableHead>
+									<TableHead className="h-10 min-w-64 px-3">ACCOUNT TITLE</TableHead>
+									<TableHead className="h-10 px-3 text-right">DEBIT</TableHead>
+									<TableHead className="h-10 px-3 text-right">CREDIT</TableHead>
+									<TableHead className="h-10 px-3">STATUS</TableHead>
+									<TableHead className="h-10 px-3 text-right">ACTIONS</TableHead>
 								</TableRow>
 							</TableHeader>
 							<TableBody>
@@ -576,16 +545,18 @@ export default function GeneralJournalPage() {
 								) : (
 									pageEntries.map(entry => (
 										<TableRow key={entry.id} className="hover:bg-[#204888]/[0.035]">
-											<TableCell className="px-3 align-top font-medium text-slate-600">
+											<TableCell className="px-3 align-top font-medium text-slate-600 dark:text-slate-300">
 												{formatDate(entry.entryDate)}
 											</TableCell>
-											<TableCell className="min-w-72 whitespace-normal px-3 align-top">
-												<div className="font-semibold text-slate-800">{entry.description}</div>
-												<div className="mt-1 text-[11px] text-slate-500">
+											<TableCell className="min-w-72 px-3 align-top whitespace-normal">
+												<div className="dark:text-foreground font-semibold text-slate-800">
+													{entry.description}
+												</div>
+												<div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
 													{entry.period} ·{" "}
 													{sourceModuleHref(entry.source.sourceModule) ? (
 														<Link
-															className="font-medium text-[#204888] hover:underline"
+															className="font-medium text-[#204888] hover:underline dark:text-blue-300"
 															href={sourceModuleHref(entry.source.sourceModule)!}
 														>
 															{formatSourceModule(entry.source.sourceModule)}
@@ -595,32 +566,35 @@ export default function GeneralJournalPage() {
 													)}
 												</div>
 												{entry.source.sourceReference ? (
-													<div className="mt-1 text-[11px] font-medium text-slate-500">
+													<div className="mt-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
 														{entry.source.sourceReference}
 													</div>
 												) : null}
 											</TableCell>
-											<TableCell className="px-3 align-top font-mono font-semibold text-slate-700">
+											<TableCell className="px-3 align-top font-mono font-semibold text-slate-700 dark:text-slate-300">
 												{entry.referenceNo}
 												<span
-													className={`ml-1 rounded-full px-1.5 py-0.5 font-sans text-[10px] font-medium ${entry.isManual ? "bg-slate-100 text-slate-500" : "bg-sky-100 text-sky-700"}`}
+													className={`ml-1 rounded-full px-1.5 py-0.5 font-sans text-[10px] font-medium ${entry.isManual ? "dark:bg-muted/65 bg-slate-100 text-slate-500 dark:text-slate-400" : "bg-sky-100 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300"}`}
 												>
 													{entry.isManual ? "manual" : "generated"}
 												</span>
 											</TableCell>
-											<TableCell className="min-w-64 whitespace-normal px-3 align-top">
+											<TableCell className="min-w-64 px-3 align-top whitespace-normal">
 												<div className="space-y-1">
 													{entry.lines.map(line => (
-														<div key={line.id} className="font-medium text-slate-700">
+														<div
+															key={line.id}
+															className="font-medium text-slate-700 dark:text-slate-300"
+														>
 															{line.accountCode} · {line.accountTitle}
 														</div>
 													))}
 												</div>
 											</TableCell>
-											<TableCell className="px-3 text-right font-mono font-semibold text-slate-700">
+											<TableCell className="px-3 text-right font-mono font-semibold text-slate-700 dark:text-slate-300">
 												{formatCurrency(entry.totalDebit)}
 											</TableCell>
-											<TableCell className="px-3 text-right font-mono font-semibold text-slate-700">
+											<TableCell className="px-3 text-right font-mono font-semibold text-slate-700 dark:text-slate-300">
 												{formatCurrency(entry.totalCredit)}
 											</TableCell>
 											<TableCell className="px-3">
@@ -686,7 +660,7 @@ export default function GeneralJournalPage() {
 									{detail.isManual ? "Manual entry" : "Generated entry"}
 								</span>
 								{detail.reversedEntryId ? (
-									<span className="text-xs text-rose-600">
+									<span className="text-xs text-rose-600 dark:text-rose-400">
 										Reverses entry #{detail.reversedEntryId}
 									</span>
 								) : null}
@@ -694,8 +668,10 @@ export default function GeneralJournalPage() {
 
 							{/* Source trace + ledger drill links */}
 							<div className="bg-muted rounded-md border p-3 text-xs">
-								<p className="mb-1 font-semibold text-slate-600">Source & Ledger Trace</p>
-								<p className="text-slate-600">
+								<p className="mb-1 font-semibold text-slate-600 dark:text-slate-300">
+									Source & Ledger Trace
+								</p>
+								<p className="text-slate-600 dark:text-slate-300">
 									Source: {formatSourceModule(detail.source.sourceModule)}
 									{detail.source.sourceReference
 										? ` · ${detail.source.sourceReference}`
@@ -723,10 +699,12 @@ export default function GeneralJournalPage() {
 
 							{/* Lines */}
 							<div>
-								<h4 className="mb-1 text-xs font-semibold text-slate-600">Journal Lines</h4>
+								<h4 className="mb-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
+									Journal Lines
+								</h4>
 								<table className="min-w-full text-xs">
 									<thead>
-										<tr className="border-b text-left text-slate-500">
+										<tr className="border-b text-left text-slate-500 dark:text-slate-400">
 											<th className="py-1 pr-2">Account</th>
 											<th className="py-1 pr-2 text-right">Debit</th>
 											<th className="py-1 pr-2 text-right">Credit</th>
@@ -745,7 +723,9 @@ export default function GeneralJournalPage() {
 												<td className="py-1 pr-2 text-right font-mono">
 													{formatCurrency(line.creditAmount)}
 												</td>
-												<td className="py-1 text-slate-500">{line.remarks ?? "—"}</td>
+												<td className="py-1 text-slate-500 dark:text-slate-400">
+													{line.remarks ?? "—"}
+												</td>
 											</tr>
 										))}
 									</tbody>
@@ -765,7 +745,7 @@ export default function GeneralJournalPage() {
 							</div>
 
 							{detail.notes ? (
-								<div className="rounded-md border bg-amber-50 p-3 text-xs text-amber-700">
+								<div className="rounded-md border bg-amber-50 p-3 text-xs text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
 									<p className="mb-0.5 font-semibold">Notes</p>
 									<p>{detail.notes}</p>
 								</div>
@@ -879,7 +859,7 @@ export default function GeneralJournalPage() {
 										</option>
 									))}
 								</select>
-								<p className="text-xs text-slate-500">
+								<p className="text-xs text-slate-500 dark:text-slate-400">
 									Selecting a source preselects the usual debit and credit accounts. You can change
 									either account below.
 								</p>
@@ -910,12 +890,12 @@ export default function GeneralJournalPage() {
 											))}
 										</select>
 										{selectedSourceDocument ? (
-											<p className="text-xs font-medium text-[#204888]">
+											<p className="text-xs font-medium text-[#204888] dark:text-blue-300">
 												{formatCurrency(sourceDocumentAmount(selectedSourceDocument))} was applied
 												to the debit and credit lines.
 											</p>
 										) : null}
-										<p className="text-xs text-slate-500">
+										<p className="text-xs text-slate-500 dark:text-slate-400">
 											The selected record is linked once; you can still edit the preset accounts and
 											amounts.
 										</p>
@@ -951,7 +931,7 @@ export default function GeneralJournalPage() {
 									Add Line
 								</Button>
 							</div>
-							<div className="grid grid-cols-12 gap-1.5 px-1 text-[10px] font-semibold uppercase text-slate-500">
+							<div className="grid grid-cols-12 gap-1.5 px-1 text-[10px] font-semibold text-slate-500 uppercase dark:text-slate-400">
 								<span className="col-span-5">Account Title</span>
 								<span className="col-span-3">Debit</span>
 								<span className="col-span-3">Credit</span>
@@ -1005,7 +985,7 @@ export default function GeneralJournalPage() {
 												prev.length > 2 ? prev.filter((_, i) => i !== index) : prev
 											)
 										}
-										className="col-span-1 text-slate-400 hover:text-rose-600"
+										className="col-span-1 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400"
 										aria-label="Remove line"
 									>
 										×
@@ -1015,13 +995,21 @@ export default function GeneralJournalPage() {
 							<div className="flex justify-end gap-4 text-xs">
 								<span>Debit: {formatCurrency(createTotals.debit)}</span>
 								<span>Credit: {formatCurrency(createTotals.credit)}</span>
-								<span className={createTotals.balanced ? "text-emerald-600" : "text-rose-600"}>
+								<span
+									className={
+										createTotals.balanced
+											? "text-emerald-600 dark:text-emerald-400"
+											: "text-rose-600 dark:text-rose-400"
+									}
+								>
 									{createTotals.balanced ? "Balanced" : "Unbalanced"}
 								</span>
 							</div>
 						</div>
 
-						{createError ? <p className="text-xs text-rose-600">{createError}</p> : null}
+						{createError ? (
+							<p className="text-xs text-rose-600 dark:text-rose-400">{createError}</p>
+						) : null}
 
 						<div className="flex justify-end gap-2 border-t pt-3">
 							<Button variant="outline" onClick={() => setIsCreateOpen(false)}>

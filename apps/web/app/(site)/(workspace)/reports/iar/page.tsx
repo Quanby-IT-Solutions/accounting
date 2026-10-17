@@ -120,16 +120,16 @@ function PostToInventoryModal({
 				{/* Header */}
 				<div className="flex items-start justify-between border-b px-5 py-4">
 					<div>
-						<p className="font-semibold text-slate-900">Post to Inventory</p>
-						<p className="mt-0.5 text-sm text-slate-500">
-							IAR: <span className="font-medium text-slate-700">{iarNo}</span>
+						<p className="dark:text-foreground font-semibold text-slate-900">Post to Inventory</p>
+						<p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
+							IAR: <span className="font-medium text-slate-700 dark:text-slate-300">{iarNo}</span>
 							{" · "}
 							{itemCount} accepted item{itemCount !== 1 ? "s" : ""} will be posted
 						</p>
 					</div>
 					<button
 						onClick={onCancel}
-						className="mt-0.5 text-xl leading-none text-slate-400 hover:text-slate-700"
+						className="mt-0.5 text-xl leading-none text-slate-400 hover:text-slate-700 dark:hover:text-slate-300"
 						aria-label="Close"
 					>
 						&times;
@@ -138,7 +138,7 @@ function PostToInventoryModal({
 
 				{/* Body */}
 				<div className="flex-1 space-y-3 overflow-y-auto p-5">
-					<div className="rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">
+					<div className="rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300">
 						<p className="font-medium">Review before posting</p>
 						<p className="mt-0.5 text-xs leading-relaxed">
 							Each item below will be added to the Inventory page. Select the correct
@@ -152,15 +152,17 @@ function PostToInventoryModal({
 						<div
 							key={index}
 							className={`rounded-md border p-3 text-sm ${
-								item.existingItemId ? "border-amber-300 bg-amber-50" : "bg-muted border-slate-200"
+								item.existingItemId
+									? "border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/40"
+									: "bg-muted dark:border-border border-slate-200"
 							}`}
 						>
 							<div className="flex items-start justify-between gap-3">
 								<div className="min-w-0 flex-1">
-									<p className="truncate font-medium text-slate-800">
+									<p className="dark:text-foreground truncate font-medium text-slate-800">
 										{item.description || "(no description)"}
 									</p>
-									<p className="mt-0.5 text-xs text-slate-500">
+									<p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
 										Stock No: <span className="font-mono">{item.stockNo || "—"}</span>
 										{" · "}
 										{item.quantity} {item.unit || "pc"}
@@ -168,18 +170,20 @@ function PostToInventoryModal({
 										/unit
 									</p>
 									{item.existingItemId && (
-										<p className="mt-1 text-xs text-amber-700">
+										<p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
 											Already in inventory (current qty: <strong>{item.existingQty}</strong>).
 											Posting will add <strong>+{item.quantity}</strong> to existing stock.
 										</p>
 									)}
 								</div>
 								<div className="flex-shrink-0">
-									<label className="mb-1 block text-xs text-slate-500">Category</label>
+									<label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+										Category
+									</label>
 									<select
 										value={item.category}
 										onChange={e => updateCategory(index, e.target.value as ItemCategory)}
-										className="bg-background rounded border border-slate-300 px-2 py-1.5 text-xs"
+										className="bg-background dark:border-border rounded border border-slate-300 px-2 py-1.5 text-xs"
 									>
 										<option value="Supplies/Materials">Supplies / Materials</option>
 										<option value="Semi-Expendable">Semi-Expendable</option>
@@ -191,7 +195,7 @@ function PostToInventoryModal({
 					))}
 
 					{!hasItems && (
-						<div className="bg-muted rounded-md border border-slate-200 p-6 text-center text-sm text-slate-500">
+						<div className="bg-muted dark:border-border rounded-md border border-slate-200 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
 							No items with descriptions found in this IAR.
 						</div>
 					)}
@@ -201,14 +205,14 @@ function PostToInventoryModal({
 				<div className="bg-muted flex items-center justify-between border-t px-5 py-4">
 					<Link
 						href="/supply/inventory-item"
-						className="text-xs text-slate-500 underline hover:text-slate-700"
+						className="text-xs text-slate-500 underline hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-300"
 					>
 						View Inventory page
 					</Link>
 					<div className="flex gap-3">
 						<button
 							onClick={onCancel}
-							className="rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-100"
+							className="dark:border-border dark:hover:bg-muted/65 rounded-md border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-300"
 						>
 							Cancel
 						</button>
@@ -696,32 +700,34 @@ export default function Page() {
 							{isApproved && (
 								<div
 									className={`flex items-center justify-between gap-3 rounded-lg border p-3 text-sm ${
-										alreadyPosted ? "border-green-200 bg-green-50" : "border-blue-200 bg-blue-50"
+										alreadyPosted
+											? "border-green-200 bg-green-50 dark:border-green-800 dark:bg-green-950/40"
+											: "border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/40"
 									}`}
 								>
 									{alreadyPosted ? (
 										<>
-											<div className="flex items-center gap-2 text-green-800">
+											<div className="flex items-center gap-2 text-green-800 dark:text-green-300">
 												<span className="text-base">✓</span>
 												<div>
 													<p className="font-medium">Items already posted to Inventory</p>
-													<p className="text-xs text-green-700">
+													<p className="text-xs text-green-700 dark:text-green-300">
 														Stock balances have been updated from this IAR.
 													</p>
 												</div>
 											</div>
 											<Link
 												href="/supply/inventory-item"
-												className="bg-background flex-shrink-0 rounded-md border border-green-300 px-3 py-1.5 text-xs font-medium text-green-800 hover:bg-green-50"
+												className="bg-background flex-shrink-0 rounded-md border border-green-300 px-3 py-1.5 text-xs font-medium text-green-800 hover:bg-green-50 dark:border-green-800 dark:text-green-300 dark:hover:bg-green-950/40"
 											>
 												View Inventory →
 											</Link>
 										</>
 									) : (
 										<>
-											<div className="text-blue-900">
+											<div className="text-blue-900 dark:text-blue-300">
 												<p className="font-semibold">IAR Approved — ready to post</p>
-												<p className="text-xs text-blue-700">
+												<p className="text-xs text-blue-700 dark:text-blue-300">
 													{validItems.length} item{validItems.length !== 1 ? "s" : ""} accepted.
 													Post to Inventory to update stock balances.
 												</p>

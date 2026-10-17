@@ -13,6 +13,7 @@ import { toast } from "sonner"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { Textarea } from "@/core/components/ui/textarea"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
@@ -78,19 +79,19 @@ function formatDate(value: string | null | undefined) {
 function getStatusBadgeClass(status: string) {
 	switch (status) {
 		case "Paid":
-			return "bg-emerald-100 text-emerald-700"
+			return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
 		case "Filed":
-			return "bg-sky-100 text-sky-700"
+			return "bg-sky-100 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300"
 		case "For Review":
-			return "bg-amber-100 text-amber-700"
+			return "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
 		case "Draft":
-			return "bg-slate-100 text-slate-600"
+			return "bg-slate-100 dark:bg-muted/65 text-slate-600 dark:text-slate-300"
 		case "Amended":
-			return "bg-violet-100 text-violet-700"
+			return "bg-violet-100 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300"
 		case "Archived":
-			return "bg-slate-200 text-slate-500"
+			return "bg-slate-200 dark:bg-muted text-slate-500 dark:text-slate-400"
 		default:
-			return "bg-slate-100 text-slate-600"
+			return "bg-slate-100 dark:bg-muted/65 text-slate-600 dark:text-slate-300"
 	}
 }
 
@@ -369,8 +370,8 @@ export default function TaxManagementPage() {
 							onClick={() => setActiveTab(tab)}
 							className={`-mb-px border-b-2 px-4 pb-2 text-sm font-medium transition-colors ${
 								activeTab === tab
-									? "border-green-700 text-green-700"
-									: "border-transparent text-slate-500 hover:text-slate-700"
+									? "border-green-700 text-green-700 dark:text-green-300"
+									: "border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-300"
 							}`}
 						>
 							{label}
@@ -393,7 +394,7 @@ export default function TaxManagementPage() {
 									className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
 										statusFilter === status
 											? "border-green-600 bg-green-700 text-white"
-											: "bg-background hover:bg-muted border-slate-200 text-slate-600"
+											: "bg-background hover:bg-muted dark:border-border border-slate-200 text-slate-600 dark:text-slate-300"
 									}`}
 								>
 									{status} ({statusCount(status)})
@@ -410,7 +411,7 @@ export default function TaxManagementPage() {
 							className="mb-3"
 						/>
 
-						<div className="overflow-x-auto">
+						<RecordTableViewport className="">
 							<table className="min-w-full text-xs">
 								<thead>
 									<tr className="border-b bg-green-700 text-white">
@@ -438,7 +439,7 @@ export default function TaxManagementPage() {
 												<td className="px-3 py-2 font-mono font-medium">
 													{record.referenceNo}
 													{record.amendedFromId ? (
-														<span className="ml-1 rounded bg-violet-100 px-1 text-[10px] text-violet-700">
+														<span className="ml-1 rounded bg-violet-100 px-1 text-[10px] text-violet-700 dark:bg-violet-950/40 dark:text-violet-300">
 															amends #{record.amendedFromId}
 														</span>
 													) : null}
@@ -448,10 +449,12 @@ export default function TaxManagementPage() {
 												<td className="px-3 py-2 text-right font-mono">
 													{formatCurrency(record.taxableAmount)}
 												</td>
-												<td className="px-3 py-2 text-right font-mono font-medium text-emerald-700">
+												<td className="px-3 py-2 text-right font-mono font-medium text-emerald-700 dark:text-emerald-300">
 													{formatCurrency(record.finalTax)}
 												</td>
-												<td className="px-3 py-2 text-slate-500">{formatDate(record.dueDate)}</td>
+												<td className="px-3 py-2 text-slate-500 dark:text-slate-400">
+													{formatDate(record.dueDate)}
+												</td>
 												<td className="px-3 py-2">
 													<span
 														className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${getStatusBadgeClass(record.status)}`}
@@ -459,7 +462,7 @@ export default function TaxManagementPage() {
 														{record.status}
 													</span>
 												</td>
-												<td className="px-3 py-2 font-mono text-slate-500">
+												<td className="px-3 py-2 font-mono text-slate-500 dark:text-slate-400">
 													{record.paymentReference || record.filingReference || "—"}
 												</td>
 												<td className="px-3 py-2">
@@ -521,7 +524,7 @@ export default function TaxManagementPage() {
 									)}
 								</tbody>
 							</table>
-						</div>
+						</RecordTableViewport>
 
 						<ModulePagination
 							page={page}
@@ -535,7 +538,7 @@ export default function TaxManagementPage() {
 				{/* ── Templates ── */}
 				{activeTab === "templates" && (
 					<div className="bg-background rounded-lg border p-4">
-						<div className="overflow-x-auto">
+						<RecordTableViewport className="">
 							<table className="min-w-full text-xs">
 								<thead>
 									<tr className="border-b bg-green-700 text-white">
@@ -564,13 +567,15 @@ export default function TaxManagementPage() {
 												</td>
 												<td className="px-3 py-2 text-right font-mono">{tpl.taxRate}%</td>
 												<td className="px-3 py-2">{tpl.frequency ?? "—"}</td>
-												<td className="px-3 py-2 text-slate-500">{formatDate(tpl.nextDueDate)}</td>
+												<td className="px-3 py-2 text-slate-500 dark:text-slate-400">
+													{formatDate(tpl.nextDueDate)}
+												</td>
 												<td className="px-3 py-2">
 													<div className="flex flex-wrap gap-1">
 														{tpl.applicableAccountCodes.map(code => (
 															<span
 																key={code}
-																className="rounded bg-slate-100 px-1 py-0.5 text-[10px] text-slate-600"
+																className="dark:bg-muted/65 rounded bg-slate-100 px-1 py-0.5 text-[10px] text-slate-600 dark:text-slate-300"
 															>
 																{code}
 															</span>
@@ -579,7 +584,7 @@ export default function TaxManagementPage() {
 												</td>
 												<td className="px-3 py-2">
 													<span
-														className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${tpl.isActive ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-500"}`}
+														className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${tpl.isActive ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300" : "dark:bg-muted bg-slate-200 text-slate-500 dark:text-slate-400"}`}
 													>
 														{tpl.isActive ? "Active" : "Inactive"}
 													</span>
@@ -589,7 +594,7 @@ export default function TaxManagementPage() {
 									)}
 								</tbody>
 							</table>
-						</div>
+						</RecordTableViewport>
 					</div>
 				)}
 
@@ -597,7 +602,7 @@ export default function TaxManagementPage() {
 				{activeTab === "calendar" && (
 					<div className="bg-background rounded-lg border p-4">
 						<h3 className="mb-3 text-sm font-semibold">Upcoming Filing Schedule</h3>
-						<div className="overflow-x-auto">
+						<RecordTableViewport className="">
 							<table className="min-w-full text-xs">
 								<thead>
 									<tr className="border-b bg-green-700 text-white">
@@ -632,7 +637,7 @@ export default function TaxManagementPage() {
 									)}
 								</tbody>
 							</table>
-						</div>
+						</RecordTableViewport>
 					</div>
 				)}
 			</div>
@@ -710,7 +715,7 @@ export default function TaxManagementPage() {
 				preview={
 					<div className="space-y-2 text-sm">
 						<div className="bg-background rounded-md border p-4">
-							<h3 className="mb-2 text-xs font-semibold tracking-widest text-green-700 uppercase">
+							<h3 className="mb-2 text-xs font-semibold tracking-widest text-green-700 uppercase dark:text-green-300">
 								Computation
 							</h3>
 							<dl className="space-y-1">

@@ -1,5 +1,8 @@
 import type { Color, PDFFont, PDFPage } from "pdf-lib"
 
+import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
+import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
+
 import {
 	calculateRegularTaxes,
 	calculateTaxDue,
@@ -12,7 +15,15 @@ import {
 	formatMoney,
 	type Bir1601FQFormData,
 } from "./1601-fq-model"
-import { drawPdfCharacterRows, drawPdfDecimalAmountCells } from "./pdf-character-cells"
+import {
+	assertPdfScheduleFits,
+	assertPdfTextFits,
+	drawStrictPdfCharacterRows as drawPdfCharacterRows,
+	drawPdfDecimalAmountCells,
+	drawPdfWrappedText,
+	pdfSignatoryDetails,
+	pdfTinDigits,
+} from "./pdf-character-cells"
 
 export const BIR_1601_FQ_TEMPLATE_URL = "/bir-forms/1601-FQ-2020-final.pdf"
 
@@ -180,11 +191,9 @@ function fitText(font: PDFFont, value: string, width: number, preferredSize: num
 	while (size > 4.5 && font.widthOfTextAtSize(text, size) > width - 6) size -= 0.25
 	if (font.widthOfTextAtSize(text, size) <= width - 6) return { text, size }
 
-	let fitted = text
-	while (fitted.length > 1 && font.widthOfTextAtSize(`${fitted}...`, size) > width - 6) {
-		fitted = fitted.slice(0, -1)
-	}
-	return { text: `${fitted}...`, size }
+	throw new Error(
+		"The text is too long for the BIR form field. Shorten the value before generating the PDF."
+	)
 }
 
 function baselineForFieldBottom(font: PDFFont, size: number, fieldBottom: number) {
@@ -218,7 +227,8 @@ function drawCharactersInCells(
 	cells: readonly CharacterCell[],
 	fieldBottom: number
 ) {
-	const normalized = value.replace(/\D/g, "").slice(0, cells.length)
+	const normalized = value.replace(/\D/g, "")
+	assertPdfTextFits(normalized, cells.length)
 	const size = 7
 	const y = baselineForFieldBottom(font, size, fieldBottom)
 	for (const [index, character] of [...normalized].entries()) {
@@ -274,21 +284,14 @@ function drawAmount(page: PDFPage, font: PDFFont, value: string | number, fieldB
 }
 
 function drawMachineValidationDetails(page: PDFPage, font: PDFFont, value: string) {
-	const words = sanitizePdfText(value.trim()).split(/\s+/)
-	const lines: string[] = []
-	let current = ""
-	for (const word of words) {
-		const candidate = current ? `${current} ${word}` : word
-		if (font.widthOfTextAtSize(candidate, 6.5) <= 365) current = candidate
-		else {
-			if (current) lines.push(current)
-			current = word
-		}
-	}
-	if (current) lines.push(current)
-	for (const [index, line] of lines.slice(0, 4).entries()) {
-		page.drawText(line, { x: 20, y: 46 - index * 8, font, size: 6.5, maxWidth: 365 })
-	}
+	drawPdfWrappedText(page, font, value, {
+		x: 20,
+		y: 46,
+		width: 365,
+		size: 6.5,
+		lineHeight: 8,
+		maxLines: 4,
+	})
 }
 
 function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601FQFormData, gray: Color) {
@@ -298,9 +301,9 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601FQFormData, gray
 		sheetsAttached: data.sheetsAttached,
 		taxReliefSpecification: data.taxReliefSpecification,
 		individualSignatoryName: data.individualSignatoryName,
-		individualTitleAndTin: `${data.individualTitle} / TIN ${data.individualTin}`,
+		individualTitleAndTin: pdfSignatoryDetails(data.individualTitle, data.individualTin),
 		nonIndividualSignatoryName: data.nonIndividualSignatoryName,
-		nonIndividualTitleAndTin: `${data.nonIndividualTitle} / TIN ${data.nonIndividualTin}`,
+		nonIndividualTitleAndTin: pdfSignatoryDetails(data.nonIndividualTitle, data.nonIndividualTin),
 		taxAgentAccreditationNo: data.taxAgentAccreditationNo,
 		cashBankAgency: data.cashBankAgency,
 		cashNumber: data.cashNumber,
@@ -336,7 +339,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601FQFormData, gray
 	}
 
 	drawCharactersInCells(page, font, data.year, SEGMENTED_CELLS.year, 133.46)
-	drawCharactersInCells(page, font, data.tin, SEGMENTED_CELLS.tin, 165.98)
+	drawCharactersInCells(page, font, pdfTinDigits(data.tin), SEGMENTED_CELLS.tin, 165.98)
 	drawCharactersInCells(page, font, data.rdoCode, SEGMENTED_CELLS.rdoCode, 165.98)
 	drawCharactersInCells(page, font, data.zipCode, SEGMENTED_CELLS.zipCode, 241.94)
 	drawPdfCharacterRows(
@@ -359,7 +362,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601FQFormData, gray
 	drawPdfCharacterRows(
 		page,
 		font,
-		data.contactNumber,
+		normalizeBirContactNumber(data.contactNumber, 12),
 		[{ left: 103.94, right: 275.84, columns: 12, fieldBottom: 259.7 }],
 		{ size: 7 }
 	)
@@ -457,13 +460,13 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601FQFormData, gray
 }
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1601FQFormData) {
-	drawCharactersInCells(page, font, data.tin, SEGMENTED_CELLS.pageTwoTin, 128.3)
+	drawCharactersInCells(page, font, pdfTinDigits(data.tin), SEGMENTED_CELLS.pageTwoTin, 128.3)
 	drawPdfCharacterRows(
 		page,
 		font,
 		data.withholdingAgentName,
 		[{ left: 218.93, right: 593.76, columns: 26, fieldBottom: 128.3 }],
-		{ size: 6.5 }
+		{ size: 6.5, overflow: "fit" }
 	)
 
 	for (const [index, row] of data.treatyScheduleRows.entries()) {
@@ -501,6 +504,10 @@ export async function buildFilledBir1601FQ(
 	data: Bir1601FQFormData,
 	cachedTemplateBytes?: ArrayBuffer
 ) {
+	assertValidBirAmounts(data, false)
+	assertPdfScheduleFits(data.regularTaxRows.length, 6)
+	assertPdfScheduleFits(data.treatyScheduleRows.length, 5)
+
 	const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib")
 	let templateBytes = cachedTemplateBytes
 	if (!templateBytes) {

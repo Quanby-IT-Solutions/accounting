@@ -1,7 +1,6 @@
 "use client"
 
 import { Button } from "@/core/components/ui/button"
-import { UserStoryModal } from "@/features/gam/components/user-story-modal"
 
 type ModuleHeaderActionsProps = {
 	createLabel: string
@@ -18,29 +17,10 @@ type ModuleHeaderActionsProps = {
 	}>
 }
 
-export function ModuleHeaderActions({
-	createLabel,
-	onCreate,
-	storyTitle,
-	story,
-	regulatoryBasis,
-	acceptanceChecks,
-	schemaReference = "gam_page_collections (module-scoped collection state)",
-	schemaColumns = [],
-	schemaTables,
-}: ModuleHeaderActionsProps) {
+export function ModuleHeaderActions({ createLabel, onCreate }: ModuleHeaderActionsProps) {
 	return (
 		<div className="flex flex-wrap items-center justify-end gap-2 md:gap-2.5">
-			<UserStoryModal
-				title={storyTitle}
-				story={story}
-				regulatoryBasis={regulatoryBasis}
-				acceptanceChecks={acceptanceChecks}
-				schemaReference={schemaReference}
-				schemaColumns={schemaColumns}
-				schemaTables={schemaTables}
-			/>
-			<Button type="button" onClick={onCreate} className="shadow-sm">
+			<Button type="button" onClick={onCreate}>
 				{createLabel}
 			</Button>
 		</div>

@@ -13,6 +13,7 @@ import { toast } from "sonner"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Input } from "@/core/components/ui/input"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
@@ -179,9 +180,9 @@ function SupplyPurchaseOrderFormPanel({
 }) {
 	return (
 		<div className="space-y-4">
-			<div className="rounded-md border border-indigo-200 bg-indigo-50 p-4">
+			<div className="rounded-md border border-indigo-200 bg-indigo-50 p-4 dark:border-indigo-800 dark:bg-indigo-950/40">
 				<p className="text-muted-foreground text-xs font-medium">Supply PO Number</p>
-				<p className="text-sm text-slate-600 italic">Auto-generated on save</p>
+				<p className="text-sm text-slate-600 italic dark:text-slate-300">Auto-generated on save</p>
 			</div>
 
 			<div className="grid gap-3 md:grid-cols-2">
@@ -260,7 +261,7 @@ function SupplyPurchaseOrderFormPanel({
 							Import from the purchase request or add manual supply lines.
 						</p>
 					</div>
-					<p className="text-sm font-semibold text-slate-700">
+					<p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
 						{formatCurrency(computeGrandTotal(form.lineItems))}
 					</p>
 				</div>
@@ -297,7 +298,7 @@ function SupplyPurchaseOrderFormPanel({
 				</div>
 
 				<div className="mt-3 overflow-x-auto">
-					<table className="min-w-full divide-y divide-gray-200 text-sm">
+					<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
 						<thead className="bg-background">
 							<tr>
 								<th className="px-3 py-2 text-left">Description</th>
@@ -327,7 +328,7 @@ function SupplyPurchaseOrderFormPanel({
 											<button
 												type="button"
 												onClick={() => onRemoveLine(index)}
-												className="text-sm text-rose-600"
+												className="text-sm text-rose-600 dark:text-rose-400"
 											>
 												Remove
 											</button>
@@ -789,9 +790,9 @@ export default function Page() {
 						/>
 					</div>
 
-					<div className="mt-4 overflow-x-auto">
-						<table className="min-w-full divide-y divide-gray-200 text-sm">
-							<thead className="bg-gray-50">
+					<RecordTableViewport className="mt-4">
+						<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+							<thead className="dark:bg-muted/35 bg-gray-50">
 								<tr>
 									<th className="px-3 py-2 text-left">PO No.</th>
 									<th className="px-3 py-2 text-left">PR / OBR</th>
@@ -823,7 +824,7 @@ export default function Page() {
 											<td className="px-3 py-2 text-right">{formatCurrency(row.totalAmount)}</td>
 											<td className="px-3 py-2">{row.expectedDeliveryDate || "—"}</td>
 											<td className="px-3 py-2">
-												<span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
+												<span className="dark:bg-muted/65 inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700 dark:text-slate-300">
 													{row.status}
 												</span>
 											</td>
@@ -869,7 +870,7 @@ export default function Page() {
 								)}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 
 					<ModulePagination
 						page={page}
@@ -884,7 +885,9 @@ export default function Page() {
 				</div>
 
 				{query.error ? (
-					<p className="text-sm text-rose-600">Failed to load supply purchase orders.</p>
+					<p className="text-sm text-rose-600 dark:text-rose-400">
+						Failed to load supply purchase orders.
+					</p>
 				) : null}
 			</div>
 

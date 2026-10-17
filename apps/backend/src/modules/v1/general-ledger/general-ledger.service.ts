@@ -5,7 +5,7 @@ import {
 	Injectable,
 	NotFoundException,
 } from "@nestjs/common"
-import { and, asc, desc, eq, gte, ilike, inArray, lt, lte, or } from "drizzle-orm"
+import { and, asc, desc, eq, gte, ilike, inArray, lt, or } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
@@ -268,8 +268,12 @@ export class GeneralLedgerService {
 			input.status ? eq(glJournalEntries.status, input.status) : undefined,
 			input.fiscalYear ? eq(glJournalEntries.fiscalYear, input.fiscalYear) : undefined,
 			periodFilter ? eq(glJournalEntries.period, periodFilter.label) : undefined,
-			input.dateFrom ? gte(glJournalEntries.entryDate, this.parseDate(input.dateFrom)) : undefined,
-			input.dateTo ? lte(glJournalEntries.entryDate, this.parseDate(input.dateTo)) : undefined,
+			input.dateFrom
+				? gte(glJournalEntries.entryDate, this.parseFilterDate(input.dateFrom))
+				: undefined,
+			input.dateTo
+				? lt(glJournalEntries.entryDate, this.parseFilterDate(input.dateTo, true))
+				: undefined,
 			input.sourceModule ? eq(glJournalEntries.sourceModule, input.sourceModule) : undefined,
 			input.branchId ? eq(glJournalEntries.branchId, input.branchId) : undefined,
 			input.terminalId ? eq(glJournalEntries.terminalId, input.terminalId) : undefined,
@@ -926,9 +930,11 @@ export class GeneralLedgerService {
 			eq(glJournalEntries.status, "Posted"),
 			eq(glJournalEntries.companyId, companyId),
 			input.startDate
-				? gte(glJournalEntries.entryDate, this.parseDate(input.startDate))
+				? gte(glJournalEntries.entryDate, this.parseFilterDate(input.startDate))
 				: undefined,
-			input.endDate ? lte(glJournalEntries.entryDate, this.parseDate(input.endDate)) : undefined,
+			input.endDate
+				? lt(glJournalEntries.entryDate, this.parseFilterDate(input.endDate, true))
+				: undefined,
 			input.classification
 				? eq(financeChartAccounts.classification, input.classification)
 				: undefined,
@@ -1059,7 +1065,7 @@ export class GeneralLedgerService {
 					and(
 						eq(glJournalEntryLines.accountId, accountId),
 						eq(glJournalEntries.status, "Posted"),
-						lt(glJournalEntries.entryDate, this.parseDate(input.dateFrom)),
+						lt(glJournalEntries.entryDate, this.parseFilterDate(input.dateFrom)),
 						...dimensionConditions
 					)
 				)
@@ -1072,8 +1078,12 @@ export class GeneralLedgerService {
 		const windowConditions = [
 			eq(glJournalEntryLines.accountId, accountId),
 			eq(glJournalEntries.status, "Posted"),
-			input.dateFrom ? gte(glJournalEntries.entryDate, this.parseDate(input.dateFrom)) : undefined,
-			input.dateTo ? lte(glJournalEntries.entryDate, this.parseDate(input.dateTo)) : undefined,
+			input.dateFrom
+				? gte(glJournalEntries.entryDate, this.parseFilterDate(input.dateFrom))
+				: undefined,
+			input.dateTo
+				? lt(glJournalEntries.entryDate, this.parseFilterDate(input.dateTo, true))
+				: undefined,
 			...dimensionConditions,
 		].filter(Boolean)
 
@@ -1172,8 +1182,12 @@ export class GeneralLedgerService {
 		const conditions = [
 			eq(glJournalEntries.status, "Posted"),
 			eq(glJournalEntries.companyId, companyId),
-			input.dateFrom ? gte(glJournalEntries.entryDate, this.parseDate(input.dateFrom)) : undefined,
-			input.dateTo ? lte(glJournalEntries.entryDate, this.parseDate(input.dateTo)) : undefined,
+			input.dateFrom
+				? gte(glJournalEntries.entryDate, this.parseFilterDate(input.dateFrom))
+				: undefined,
+			input.dateTo
+				? lt(glJournalEntries.entryDate, this.parseFilterDate(input.dateTo, true))
+				: undefined,
 			input.sourceModule ? eq(glJournalEntries.sourceModule, input.sourceModule) : undefined,
 			input.branchId ? eq(glJournalEntries.branchId, input.branchId) : undefined,
 			input.terminalId ? eq(glJournalEntries.terminalId, input.terminalId) : undefined,
@@ -1968,6 +1982,16 @@ export class GeneralLedgerService {
 			throw new BadRequestException(`Invalid date value: ${value}`)
 		}
 		return date
+	}
+
+	/** Date filters cover complete Philippine calendar days, including timed source postings. */
+	private parseFilterDate(value: string, endExclusive = false) {
+		const date = this.parseDate(value)
+		if (date.toISOString().slice(0, 10) !== value) {
+			throw new BadRequestException(`Invalid date value: ${value}`)
+		}
+		const start = new Date(`${value}T00:00:00.000+08:00`)
+		return endExclusive ? new Date(start.getTime() + 86_400_000) : start
 	}
 
 	private formatDate(date: Date) {

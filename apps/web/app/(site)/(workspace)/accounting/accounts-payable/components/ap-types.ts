@@ -486,14 +486,21 @@ export const DEFAULT_DISCREPANCIES: Discrepancy[] = [
 
 export function getStatusChip(status: string) {
 	const s = status.toLowerCase()
-	if (["paid", "approved", "matched"].includes(s)) return "bg-emerald-100 text-emerald-700"
-	if (["for approval", "pending review"].includes(s)) return "bg-amber-100 text-amber-700"
-	if (["draft", "open"].includes(s)) return "bg-slate-100 text-slate-600"
-	if (["with discrepancy", "discrepancy", "partial"].includes(s)) return "bg-red-100 text-red-700"
-	if (["cancelled", "unmatched", "escalated"].includes(s)) return "bg-red-100 text-red-700"
-	if (["under review", "in progress"].includes(s)) return "bg-sky-100 text-sky-700"
-	if (["resolved"].includes(s)) return "bg-emerald-100 text-emerald-700"
-	return "bg-slate-100 text-slate-600"
+	if (["paid", "approved", "matched"].includes(s))
+		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+	if (["for approval", "pending review"].includes(s))
+		return "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
+	if (["draft", "open"].includes(s))
+		return "bg-slate-100 dark:bg-muted/65 text-slate-600 dark:text-slate-300"
+	if (["with discrepancy", "discrepancy", "partial"].includes(s))
+		return "bg-red-100 dark:bg-red-950/40 text-red-700 dark:text-red-300"
+	if (["cancelled", "unmatched", "escalated"].includes(s))
+		return "bg-red-100 dark:bg-red-950/40 text-red-700 dark:text-red-300"
+	if (["under review", "in progress"].includes(s))
+		return "bg-sky-100 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300"
+	if (["resolved"].includes(s))
+		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+	return "bg-slate-100 dark:bg-muted/65 text-slate-600 dark:text-slate-300"
 }
 
 export function nextPoNumber(records: PurchaseOrder[]) {

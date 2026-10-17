@@ -3,6 +3,7 @@
 import { useState } from "react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 
 type ProcStep = {
 	level: number
@@ -36,48 +37,64 @@ export default function Page() {
 					<nav className="-mb-px flex space-x-6">
 						<button
 							onClick={() => setTab("Public")}
-							className={`border-b-2 px-1 py-3 ${tab === "Public" ? "border-primary text-primary" : "border-transparent text-gray-500"}`}
+							className={`border-b-2 px-1 py-3 ${tab === "Public" ? "border-primary text-primary" : "border-transparent text-gray-500 dark:text-slate-400"}`}
 						>
 							Public
 						</button>
 						<button
 							onClick={() => setTab("Alternative")}
-							className={`border-b-2 px-1 py-3 ${tab === "Alternative" ? "border-primary text-primary" : "border-transparent text-gray-500"}`}
+							className={`border-b-2 px-1 py-3 ${tab === "Alternative" ? "border-primary text-primary" : "border-transparent text-gray-500 dark:text-slate-400"}`}
 						>
 							Alternative
 						</button>
 					</nav>
 				</div>
 
-				<div className="mt-4 overflow-x-auto">
-					<table className="min-w-full divide-y divide-gray-200">
+				<RecordTableViewport className="mt-4">
+					<table className="dark:divide-border min-w-full divide-y divide-gray-200">
 						<thead className="bg-background">
 							<tr>
-								<th className="px-6 py-3 text-left text-sm font-medium text-gray-700">&nbsp;</th>
-								<th className="px-6 py-3 text-left text-sm font-medium text-gray-700">Level</th>
-								<th className="px-6 py-3 text-left text-sm font-medium text-gray-700">Name</th>
-								<th className="px-6 py-3 text-center text-sm font-medium text-gray-700">Actions</th>
+								<th className="px-6 py-3 text-left text-sm font-medium text-gray-700 dark:text-slate-300">
+									&nbsp;
+								</th>
+								<th className="px-6 py-3 text-left text-sm font-medium text-gray-700 dark:text-slate-300">
+									Level
+								</th>
+								<th className="px-6 py-3 text-left text-sm font-medium text-gray-700 dark:text-slate-300">
+									Name
+								</th>
+								<th className="px-6 py-3 text-center text-sm font-medium text-gray-700 dark:text-slate-300">
+									Actions
+								</th>
 							</tr>
 						</thead>
 						<tbody className="bg-background">
 							{visible.slice((page - 1) * perPage, page * perPage).map((s, idx) => (
 								<tr key={idx}>
-									<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700">≡</td>
-									<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700">{s.level}</td>
-									<td className="px-6 py-4 text-sm text-gray-700">{s.name}</td>
+									<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700 dark:text-slate-300">
+										≡
+									</td>
+									<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700 dark:text-slate-300">
+										{s.level}
+									</td>
+									<td className="px-6 py-4 text-sm text-gray-700 dark:text-slate-300">{s.name}</td>
 									<td className="px-6 py-4 text-center whitespace-nowrap">
 										<div className="flex items-center justify-center gap-2">
-											<button className="rounded-full border p-2 text-indigo-600">✎</button>
-											<button className="rounded-full border p-2 text-red-600">🗑</button>
+											<button className="rounded-full border p-2 text-indigo-600 dark:text-indigo-400">
+												✎
+											</button>
+											<button className="rounded-full border p-2 text-red-600 dark:text-red-400">
+												🗑
+											</button>
 										</div>
 									</td>
 								</tr>
 							))}
 						</tbody>
 					</table>
-				</div>
+				</RecordTableViewport>
 
-				<div className="mt-4 flex items-center justify-between text-sm text-gray-600">
+				<div className="mt-4 flex items-center justify-between text-sm text-gray-600 dark:text-slate-300">
 					<div>
 						Showing 1 to {visible.length} of {visible.length} entries
 					</div>

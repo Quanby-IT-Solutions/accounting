@@ -1,5 +1,8 @@
 import { PDFDocument, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
 
+import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
+import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
+
 import {
 	calculateAggregatePayable,
 	calculatePartyTax,
@@ -253,7 +256,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1700FormData) {
 	drawPdfCharacterRows(
 		page,
 		font,
-		data.taxpayerContactNumber,
+		normalizeBirContactNumber(data.taxpayerContactNumber, 13),
 		[{ left: 13.58, right: 199.25, columns: 13, fieldBottom: 332.81 }],
 		{ size: 7 }
 	)
@@ -284,7 +287,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1700FormData) {
 	drawPdfCharacterRows(
 		page,
 		font,
-		data.spouseContactNumber,
+		normalizeBirContactNumber(data.spouseContactNumber, 11),
 		[{ left: 98.54, right: 256.61, columns: 11, fieldBottom: 440.69 }],
 		{ size: 7 }
 	)
@@ -524,6 +527,7 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1700FormData) {
 }
 
 export async function buildFilledBir1700(data: Bir1700FormData, cachedTemplateBytes?: ArrayBuffer) {
+	assertValidBirAmounts(data, true)
 	let templateBytes = cachedTemplateBytes
 	if (!templateBytes) {
 		const response = await fetch(BIR_1700_TEMPLATE_URL)

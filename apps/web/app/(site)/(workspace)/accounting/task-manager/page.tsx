@@ -3,15 +3,7 @@
 import { useMemo, useState } from "react"
 import type { Route } from "next"
 import Link from "next/link"
-import {
-	Calendar03Icon,
-	CheckListIcon,
-	Task01Icon,
-	TaskAdd01Icon,
-	TaskDone01Icon,
-	TimeQuarterPassIcon,
-	WorkflowSquare01Icon,
-} from "@hugeicons/core-free-icons"
+import { Calendar03Icon, CheckListIcon, WorkflowSquare01Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { format } from "date-fns"
 import { toast } from "sonner"
@@ -25,14 +17,15 @@ import { Button } from "@/core/components/ui/button"
 import { Calendar } from "@/core/components/ui/calendar"
 import { Input } from "@/core/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/core/components/ui/popover"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
+import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
-import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
-import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
+import { ModulePagination } from "@/features/gam/components/module-primitives"
 import {
 	useArchiveTaskManagerTaskMutation,
 	useCreateTaskManagerTaskMutation,
@@ -498,32 +491,32 @@ function getStatusChipClass(status: TaskStatus | string) {
 	switch (status) {
 		case "Completed":
 		case "Done":
-			return "bg-emerald-100 text-emerald-700"
+			return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
 		case "In Progress":
-			return "bg-sky-100 text-sky-700"
+			return "bg-sky-100 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300"
 		case "Blocked":
-			return "bg-amber-100 text-amber-700"
+			return "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
 		case "Open":
-			return "bg-slate-100 text-slate-600"
+			return "bg-slate-100 dark:bg-muted/65 text-slate-600 dark:text-slate-300"
 		case "Cancelled":
-			return "bg-slate-200 text-slate-500 line-through"
+			return "bg-slate-200 dark:bg-muted text-slate-500 dark:text-slate-400 line-through"
 		case "Archived":
-			return "bg-zinc-100 text-zinc-500"
+			return "bg-zinc-100 dark:bg-muted/65 text-zinc-500 dark:text-slate-400"
 		default:
-			return "bg-slate-100 text-slate-600"
+			return "bg-slate-100 dark:bg-muted/65 text-slate-600 dark:text-slate-300"
 	}
 }
 
 function getPriorityChipClass(priority: TaskPriority) {
 	switch (priority) {
 		case "Critical":
-			return "bg-rose-100 text-rose-700"
+			return "bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
 		case "High":
-			return "bg-orange-100 text-orange-700"
+			return "bg-orange-100 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300"
 		case "Medium":
-			return "bg-amber-100 text-amber-700"
+			return "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
 		case "Low":
-			return "bg-green-100 text-green-600"
+			return "bg-green-100 dark:bg-green-950/40 text-green-600 dark:text-green-400"
 	}
 }
 
@@ -830,7 +823,7 @@ function TaskPreview({ draft }: { draft: TaskDraft }) {
 	return (
 		<div className="space-y-4 text-sm">
 			<div className="bg-background rounded-md border p-4">
-				<h3 className="mb-3 text-xs font-semibold tracking-widest text-sky-700 uppercase">
+				<h3 className="mb-3 text-xs font-semibold tracking-widest text-sky-700 uppercase dark:text-sky-300">
 					Task Preview
 				</h3>
 				<dl className="space-y-2">
@@ -1000,7 +993,7 @@ function TemplatePreview({ draft }: { draft: TemplateDraft }) {
 	return (
 		<div className="space-y-4 text-sm">
 			<div className="bg-background rounded-md border p-4">
-				<h3 className="mb-3 text-xs font-semibold tracking-widest text-violet-700 uppercase">
+				<h3 className="mb-3 text-xs font-semibold tracking-widest text-violet-700 uppercase dark:text-violet-300">
 					Template Preview
 				</h3>
 				<dl className="space-y-2">
@@ -1042,8 +1035,8 @@ function TemplatePreview({ draft }: { draft: TemplateDraft }) {
 							<span
 								className={`rounded px-2 py-0.5 text-xs font-semibold ${
 									draft.status === "Active"
-										? "bg-emerald-100 text-emerald-700"
-										: "bg-slate-100 text-slate-500"
+										? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+										: "dark:bg-muted/65 bg-slate-100 text-slate-500 dark:text-slate-400"
 								}`}
 							>
 								{draft.status}
@@ -1129,7 +1122,7 @@ export default function TaskManagerPage() {
 		return (
 			<PsmsModulePage
 				title="Task Manager"
-				description="Workflow and task management for financial operations. Assign tasks, set deadlines, and track completion across all accounting processes."
+				description="Assign accounting work, track deadlines, and manage workflow templates."
 			>
 				<Alert variant="destructive">
 					<AlertTitle>Failed to load Task Manager data.</AlertTitle>
@@ -1375,61 +1368,28 @@ export default function TaskManagerPage() {
 	return (
 		<PsmsModulePage
 			title="Task Manager"
-			description="Workflow and task management for financial operations. Assign tasks, set deadlines, and track completion across all accounting processes."
+			description="Assign accounting work, track deadlines, and manage workflow templates."
 			headerChildren={
-				<ModuleHeaderActions
-					createLabel="New Task"
-					onCreate={() => {
+				<Button
+					type="button"
+					onClick={() => {
 						setDraft(createEmptyTaskDraft())
 						setFormError(null)
 						setIsCreateOpen(true)
 					}}
-					storyTitle="Task Manager User Stories"
-					story="As a finance manager, I want to create and assign tasks to team members so that financial operations are tracked and completed on schedule."
-					regulatoryBasis="Financial TOR — Task management ensures accountability in financial workflows."
-					schemaReference="task_manager_tasks, task_manager_templates, task_manager_comments, task_manager_audit_events"
-					schemaColumns={[
-						"id",
-						"taskCode",
-						"title",
-						"category",
-						"assignedTo",
-						"priority",
-						"deadline",
-						"status",
-					]}
-					acceptanceChecks={[
-						"Tasks can be created, edited, and deleted.",
-						"Status can be advanced through workflow states.",
-						"Tasks can be marked as completed or cancelled.",
-						"Template-based task creation is supported.",
-					]}
-				/>
+				>
+					New Task
+				</Button>
 			}
 		>
-			{/* ── Metrics ── */}
-			<div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-				<ModuleMetricCard
-					label="Total Tasks"
-					value={totalTasks}
-					icon={<HugeiconsIcon icon={Task01Icon} className="size-5 text-sky-600" />}
-				/>
-				<ModuleMetricCard
-					label="In Progress"
-					value={inProgressCount}
-					icon={<HugeiconsIcon icon={TaskAdd01Icon} className="size-5 text-amber-600" />}
-				/>
-				<ModuleMetricCard
-					label="Overdue"
-					value={overdueCount}
-					icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="size-5 text-rose-600" />}
-				/>
-				<ModuleMetricCard
-					label="Completed"
-					value={completedCount}
-					icon={<HugeiconsIcon icon={TaskDone01Icon} className="size-5 text-emerald-600" />}
-				/>
-			</div>
+			<FinanceSummaryStrip
+				items={[
+					{ label: "Tasks", value: totalTasks },
+					{ label: "In progress", value: inProgressCount },
+					{ label: "Overdue", value: overdueCount },
+					{ label: "Completed", value: completedCount },
+				]}
+			/>
 
 			{/* ── Tab Switcher ── */}
 			<div className="mt-4 flex gap-2 border-b pb-0">
@@ -1438,7 +1398,7 @@ export default function TaskManagerPage() {
 					onClick={() => setActiveTab("tasks")}
 					className={`px-4 py-2 text-sm font-medium transition-colors ${
 						activeTab === "tasks"
-							? "border-b-2 border-sky-600 text-sky-700"
+							? "border-b-2 border-sky-600 text-sky-700 dark:text-sky-300"
 							: "text-muted-foreground hover:text-foreground"
 					}`}
 				>
@@ -1452,7 +1412,7 @@ export default function TaskManagerPage() {
 					onClick={() => setActiveTab("templates")}
 					className={`px-4 py-2 text-sm font-medium transition-colors ${
 						activeTab === "templates"
-							? "border-b-2 border-violet-600 text-violet-700"
+							? "border-b-2 border-violet-600 text-violet-700 dark:text-violet-300"
 							: "text-muted-foreground hover:text-foreground"
 					}`}
 				>
@@ -1481,7 +1441,7 @@ export default function TaskManagerPage() {
 					/>
 
 					{/* Tasks table */}
-					<div className="overflow-x-auto rounded-md border">
+					<RecordTableViewport className="rounded-md border">
 						<table className="w-full text-sm">
 							<thead className="bg-muted/50 text-muted-foreground text-xs tracking-wide uppercase">
 								<tr>
@@ -1508,7 +1468,7 @@ export default function TaskManagerPage() {
 										return (
 											<tr
 												key={task.id}
-												className={`hover:bg-muted/30 transition-colors ${overdue ? "bg-rose-50/40" : ""}`}
+												className={`hover:bg-muted/30 transition-colors ${overdue ? "bg-rose-50/40 dark:bg-rose-950/40" : ""}`}
 											>
 												<td className="px-4 py-3">
 													<span className="font-mono text-xs">{task.taskCode}</span>
@@ -1517,12 +1477,12 @@ export default function TaskManagerPage() {
 													<div className="flex items-start gap-1.5">
 														<span className="leading-snug font-medium">{task.title}</span>
 														{overdue && (
-															<span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 uppercase">
+															<span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 uppercase dark:bg-rose-950/40 dark:text-rose-300">
 																Overdue
 															</span>
 														)}
 														{task.isDueSoon && !overdue && (
-															<span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 uppercase">
+															<span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 uppercase dark:bg-amber-950/40 dark:text-amber-300">
 																Due Soon
 															</span>
 														)}
@@ -1566,7 +1526,7 @@ export default function TaskManagerPage() {
 												</td>
 												<td className="px-4 py-3">
 													<span
-														className={`text-xs ${overdue ? "font-semibold text-rose-700" : "text-muted-foreground"}`}
+														className={`text-xs ${overdue ? "font-semibold text-rose-700 dark:text-rose-300" : "text-muted-foreground"}`}
 													>
 														{task.deadline || "—"}
 													</span>
@@ -1623,7 +1583,7 @@ export default function TaskManagerPage() {
 								)}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 
 					<ModulePagination
 						page={currentPage}
@@ -1654,7 +1614,7 @@ export default function TaskManagerPage() {
 						</Button>
 					</div>
 
-					<div className="overflow-x-auto rounded-md border">
+					<RecordTableViewport className="rounded-md border">
 						<table className="w-full text-sm">
 							<thead className="bg-muted/50 text-muted-foreground text-xs tracking-wide uppercase">
 								<tr>
@@ -1705,8 +1665,8 @@ export default function TaskManagerPage() {
 												<span
 													className={`rounded px-2 py-0.5 text-xs font-semibold ${
 														tpl.status === "Active"
-															? "bg-emerald-100 text-emerald-700"
-															: "bg-slate-100 text-slate-500"
+															? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+															: "dark:bg-muted/65 bg-slate-100 text-slate-500 dark:text-slate-400"
 													}`}
 												>
 													{tpl.status}
@@ -1724,7 +1684,7 @@ export default function TaskManagerPage() {
 								)}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 
 					<ModulePagination
 						page={templatePage}

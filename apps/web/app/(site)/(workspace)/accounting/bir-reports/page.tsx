@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { Download01Icon, File01Icon, Invoice01Icon, ViewIcon } from "@hugeicons/core-free-icons"
+import { Download01Icon, ViewIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
@@ -25,6 +25,7 @@ import {
 	TableRow,
 } from "@/core/components/ui/table"
 import { ACCOUNTING_MODULES } from "@/features/accounting-fmis/accounting-modules"
+import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import {
 	useBirReportQuery,
 	useBirReportsQuery,
@@ -35,7 +36,6 @@ import {
 	useReviewBirReportMutation,
 	useSetBirReportStatusMutation,
 } from "@/features/bir-compliance/api/use-bir-compliance"
-import { ModuleMetricCard } from "@/features/gam/components/module-primitives"
 
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === "bir-reports")!
 type AutomatedReportType = "2550Q" | "2551Q"
@@ -310,35 +310,20 @@ export default function BirReportsPage() {
 	return (
 		<PsmsModulePage
 			title={accountingModule.title}
-			description="Generate reviewable tax returns and retain printable, source-backed statutory POS sales reports."
-			headerChildren={<Badge>Persisted compliance records</Badge>}
+			description="Prepare tax returns and review saved sales reports."
 		>
 			<div className="space-y-4">
-				<div className="grid gap-3 md:grid-cols-4">
-					<ModuleMetricCard
-						label="Report Runs"
-						value={metrics.total}
-						icon={<HugeiconsIcon icon={File01Icon} className="size-5" />}
-					/>
-					<ModuleMetricCard
-						label="Generated"
-						value={metrics.generated}
-						icon={<HugeiconsIcon icon={Invoice01Icon} className="size-5" />}
-					/>
-					<ModuleMetricCard
-						label="Submitted"
-						value={metrics.submitted}
-						icon={<HugeiconsIcon icon={Invoice01Icon} className="size-5" />}
-					/>
-					<ModuleMetricCard
-						label="Source Records"
-						value={metrics.sourceCount}
-						icon={<HugeiconsIcon icon={File01Icon} className="size-5" />}
-					/>
-				</div>
+				<FinanceSummaryStrip
+					items={[
+						{ label: "Report Runs", value: metrics.total },
+						{ label: "Generated", value: metrics.generated },
+						{ label: "Submitted", value: metrics.submitted },
+						{ label: "Source Records", value: metrics.sourceCount },
+					]}
+				/>
 
 				{taxRegime === "unconfigured" ? (
-					<div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+					<div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
 						<strong>Business tax registration is not configured.</strong> Set the company to VAT
 						registered or Non-VAT in{" "}
 						<a className="underline underline-offset-2" href="/accounting/company-profile">
@@ -348,7 +333,7 @@ export default function BirReportsPage() {
 					</div>
 				) : null}
 
-				<div className="bg-background grid gap-3 rounded-lg border p-4 md:grid-cols-4">
+				<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
 					<div>
 						<Label>Automated return</Label>
 						<Select
@@ -401,7 +386,7 @@ export default function BirReportsPage() {
 					{error ? <p className="text-destructive text-sm md:col-span-4">{error}</p> : null}
 				</div>
 
-				<div className="bg-background overflow-x-auto rounded-lg border">
+				<div className="overflow-x-auto">
 					<Table>
 						<TableHeader>
 							<TableRow>
@@ -500,7 +485,7 @@ export default function BirReportsPage() {
 							{reports.length === 0 ? (
 								<TableRow>
 									<TableCell colSpan={6} className="text-muted-foreground h-32 text-center">
-										No persisted BIR return runs yet.
+										No saved tax returns yet.
 									</TableCell>
 								</TableRow>
 							) : null}
@@ -508,23 +493,15 @@ export default function BirReportsPage() {
 					</Table>
 				</div>
 
-				<section className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50/60 shadow-sm">
-					<div className="flex flex-col gap-2 border-b border-slate-200 bg-[linear-gradient(115deg,#102c57,#1d4f91)] px-5 py-4 text-white md:flex-row md:items-end md:justify-between">
-						<div>
-							<p className="text-xs font-semibold tracking-[0.16em] text-blue-100 uppercase">
-								BIR compliance catalogue
-							</p>
-							<h2 className="mt-1 text-lg font-semibold">Source-backed statutory sales reports</h2>
-							<p className="mt-1 text-sm text-blue-100">
-								Each run keeps its filters, totals, source snapshot, hash, and output audit trail.
-							</p>
-						</div>
-						<Badge className="w-fit bg-white/15 text-white hover:bg-white/15">
-							{statutoryRuns.length} saved runs
-						</Badge>
+				<section className="space-y-4 border-t pt-6">
+					<div className="flex flex-wrap items-center justify-between gap-3">
+						<h2 className="text-base font-semibold">Sales reports</h2>
+						<span className="text-muted-foreground text-sm">
+							{statutoryRuns.length} saved reports
+						</span>
 					</div>
 
-					<div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-5">
+					<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
 						<div className="xl:col-span-2">
 							<Label>Report type</Label>
 							<Select
@@ -575,7 +552,7 @@ export default function BirReportsPage() {
 						</div>
 					</div>
 
-					<div className="grid gap-3 border-t bg-white p-4 md:grid-cols-3 xl:grid-cols-6">
+					<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
 						<div>
 							<Label>Branch ID</Label>
 							<Input
@@ -649,7 +626,7 @@ export default function BirReportsPage() {
 						</p>
 					</div>
 
-					<div className="overflow-x-auto bg-white p-4 pt-0">
+					<div className="dark:bg-card overflow-x-auto bg-white p-4 pt-0">
 						<Table>
 							<TableHeader>
 								<TableRow>

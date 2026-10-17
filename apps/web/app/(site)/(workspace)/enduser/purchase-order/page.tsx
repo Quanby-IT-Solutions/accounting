@@ -3,6 +3,7 @@
 import { useState } from "react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 
 type POStatus = "Pending" | "Completed" | "Cancelled"
@@ -61,76 +62,82 @@ export default function Page() {
 							</div>
 						</div>
 
-						<div className="overflow-x-auto">
-							<table className="min-w-full divide-y divide-gray-200">
-								<thead className="bg-gray-50">
+						<RecordTableViewport className="">
+							<table className="dark:divide-border min-w-full divide-y divide-gray-200">
+								<thead className="dark:bg-muted/35 bg-gray-50">
 									<tr>
-										<th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase">
+										<th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-slate-400">
 											PO Number
 										</th>
-										<th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase">
+										<th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-slate-400">
 											Supplier
 										</th>
-										<th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase">
+										<th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-slate-400">
 											Requisition ID
 										</th>
-										<th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase">
+										<th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-slate-400">
 											Date Created
 										</th>
-										<th className="px-6 py-3 text-right text-xs font-medium tracking-wider text-gray-500 uppercase">
+										<th className="px-6 py-3 text-right text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-slate-400">
 											Total Amount
 										</th>
-										<th className="px-6 py-3 text-center text-xs font-medium tracking-wider text-gray-500 uppercase">
+										<th className="px-6 py-3 text-center text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-slate-400">
 											Stocked
 										</th>
-										<th className="px-6 py-3 text-center text-xs font-medium tracking-wider text-gray-500 uppercase">
+										<th className="px-6 py-3 text-center text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-slate-400">
 											Actions
 										</th>
 									</tr>
 								</thead>
-								<tbody className="bg-background divide-y divide-gray-200">
+								<tbody className="bg-background dark:divide-border divide-y divide-gray-200">
 									{filteredRows.slice((page - 1) * perPage, page * perPage).map(row => (
 										<tr key={row.id}>
-											<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700">
+											<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700 dark:text-slate-300">
 												{row.id}
 											</td>
-											<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700">
+											<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700 dark:text-slate-300">
 												{row.supplier}
 											</td>
-											<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700">
+											<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700 dark:text-slate-300">
 												{row.requisitionId}
 											</td>
-											<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700">
+											<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700 dark:text-slate-300">
 												{row.dateCreated}
 											</td>
-											<td className="px-6 py-4 text-right text-sm whitespace-nowrap text-gray-700">
+											<td className="px-6 py-4 text-right text-sm whitespace-nowrap text-gray-700 dark:text-slate-300">
 												{row.totalAmount}
 											</td>
 											<td className="px-6 py-4 text-center whitespace-nowrap">
 												{row.stocked ? (
-													<span className="inline-flex items-center rounded-full bg-green-100 px-2 py-0.5 text-xs text-green-800">
+													<span className="inline-flex items-center rounded-full bg-green-100 px-2 py-0.5 text-xs text-green-800 dark:bg-green-950/40 dark:text-green-300">
 														Yes
 													</span>
 												) : (
-													<span className="inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-xs text-red-800">
+													<span className="inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-xs text-red-800 dark:bg-red-950/40 dark:text-red-300">
 														No
 													</span>
 												)}
 											</td>
 											<td className="px-6 py-4 text-center whitespace-nowrap">
 												<div className="flex items-center justify-center gap-2">
-													<button className="rounded-full border p-2 text-indigo-600">✎</button>
-													<button className="rounded-full border p-2 text-red-600">🗑</button>
+													<button className="rounded-full border p-2 text-indigo-600 dark:text-indigo-400">
+														✎
+													</button>
+													<button className="rounded-full border p-2 text-red-600 dark:text-red-400">
+														🗑
+													</button>
 												</div>
 											</td>
 										</tr>
 									))}
 								</tbody>
 							</table>
-						</div>
+						</RecordTableViewport>
 
 						<div className="mt-4 flex items-center justify-between">
-							<div className="text-sm text-gray-600">Showing {filteredRows.length} entries</div>
+							<div className="text-sm text-gray-600 dark:text-slate-300">
+								Showing {filteredRows.length} entries
+							</div>
 							<div className="flex items-center gap-2">
 								<button className="rounded-md border px-2 py-1">«</button>
 								<div className="bg-primary/10 rounded-full px-3 py-1">1</div>

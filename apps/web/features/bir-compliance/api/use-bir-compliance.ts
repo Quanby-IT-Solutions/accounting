@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
+import { useAuth } from "@/services/better-auth/context/auth-provider"
 import { orpc } from "@/services/orpc/client"
 import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
 
@@ -79,9 +80,15 @@ export function useRecordBirReportOutputMutation() {
 }
 
 export function useBirFormsQuery(input?: V1Inputs["birForms"]["list"], enabled = true) {
-	return useQuery(
-		orpc.birForms.list.queryOptions({ input: input ?? {}, enabled, staleTime: 30_000 })
-	)
+	const { session, isLoading } = useAuth()
+	const actorId = session?.user?.id
+	const options = orpc.birForms.list.queryOptions({ input: input ?? {}, staleTime: 30_000 })
+	return useQuery({
+		...options,
+		// An account change must never briefly render another company's cached forms.
+		queryKey: [...options.queryKey, { actorId: actorId ?? null }],
+		enabled: enabled && !isLoading && Boolean(actorId),
+	})
 }
 
 export function useSaveBirFormMutation(silent = false) {

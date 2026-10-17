@@ -1,3 +1,16 @@
+import {
+	addTaxAmounts,
+	birAmountValue,
+	blankBirReturn,
+	graduatedIncomeTax,
+	manilaFilingDate,
+	multiplyTaxAmounts,
+	normalizeBirAmount,
+	subtractTaxAmounts,
+	validateBirAmounts,
+	validateBirRelationships,
+} from "@/features/bir-compliance/lib/tax-arithmetic"
+
 export type YesNo = "yes" | "no"
 export type Party = "taxpayer" | "spouse"
 export type TaxpayerType =
@@ -203,14 +216,11 @@ export type Bir1701FormData = {
 }
 
 export function amountValue(value: string) {
-	const amount = Number(value.replaceAll(",", ""))
-	return Number.isFinite(amount) ? amount : 0
+	return birAmountValue(value, 0)
 }
 
 export function normalizeWholeAmount(value: string) {
-	const negative = value.trimStart().startsWith("-")
-	const digits = value.replace(/\D/g, "")
-	return negative && digits ? `-${digits}` : digits
+	return normalizeBirAmount(value, true)
 }
 
 export function digitsOnly(value: string, limit: number) {
@@ -222,34 +232,20 @@ export function formatWhole(value: number) {
 }
 
 export function calculateGraduatedTax(taxableIncome: number, year: string) {
-	const income = Math.max(0, taxableIncome)
-	if (Number(year) >= 2023) {
-		if (income <= 250_000) return 0
-		if (income <= 400_000) return (income - 250_000) * 0.15
-		if (income <= 800_000) return 22_500 + (income - 400_000) * 0.2
-		if (income <= 2_000_000) return 102_500 + (income - 800_000) * 0.25
-		if (income <= 8_000_000) return 402_500 + (income - 2_000_000) * 0.3
-		return 2_202_500 + (income - 8_000_000) * 0.35
-	}
-	if (income <= 250_000) return 0
-	if (income <= 400_000) return (income - 250_000) * 0.2
-	if (income <= 800_000) return 30_000 + (income - 400_000) * 0.25
-	if (income <= 2_000_000) return 130_000 + (income - 800_000) * 0.3
-	if (income <= 8_000_000) return 490_000 + (income - 2_000_000) * 0.32
-	return 2_410_000 + (income - 8_000_000) * 0.35
+	return graduatedIncomeTax(taxableIncome, year, 0)
 }
 
 export function calculateCompensation(data: Bir1701FormData, party: Party) {
 	const gross = data.employers
 		.filter(row => row.owner === party)
-		.reduce((sum, row) => sum + amountValue(row.compensationIncome), 0)
+		.reduce((sum, row) => addTaxAmounts(sum, amountValue(row.compensationIncome)), 0)
 	const withheld = data.employers
 		.filter(row => row.owner === party)
-		.reduce((sum, row) => sum + amountValue(row.taxWithheld), 0)
+		.reduce((sum, row) => addTaxAmounts(sum, amountValue(row.taxWithheld)), 0)
 	const nonTaxable = amountValue(
 		party === "taxpayer" ? data.taxpayerNonTaxableCompensation : data.spouseNonTaxableCompensation
 	)
-	const taxable = gross - nonTaxable
+	const taxable = subtractTaxAmounts(gross, nonTaxable)
 	return {
 		gross,
 		withheld,
@@ -262,12 +258,15 @@ export function calculateCompensation(data: Bir1701FormData, party: Party) {
 export function calculateOrdinaryDeductions(data: Bir1701FormData, party: Party) {
 	const deductions =
 		party === "taxpayer" ? data.taxpayerOrdinaryDeductions : data.spouseOrdinaryDeductions
-	return ORDINARY_DEDUCTION_LABELS.reduce((sum, [key]) => sum + amountValue(deductions[key]), 0)
+	return ORDINARY_DEDUCTION_LABELS.reduce(
+		(sum, [key]) => addTaxAmounts(sum, amountValue(deductions[key])),
+		0
+	)
 }
 
 export function calculateSpecialDeductions(data: Bir1701FormData, party: Party) {
 	const rows = party === "taxpayer" ? data.taxpayerSpecialDeductions : data.spouseSpecialDeductions
-	return rows.reduce((sum, row) => sum + amountValue(row.amount), 0)
+	return rows.reduce((sum, row) => addTaxAmounts(sum, amountValue(row.amount)), 0)
 }
 
 export function calculateNolco(data: Bir1701FormData, party: Party) {
@@ -278,7 +277,10 @@ export function calculateNolco(data: Bir1701FormData, party: Party) {
 		const expired = amountValue(row.expired)
 		const appliedCurrent = amountValue(row.appliedCurrent)
 		return {
-			remaining: amount - appliedPrevious - expired - appliedCurrent,
+			remaining: subtractTaxAmounts(
+				subtractTaxAmounts(subtractTaxAmounts(amount, appliedPrevious), expired),
+				appliedCurrent
+			),
 			appliedCurrent,
 		}
 	})
@@ -289,19 +291,27 @@ export function calculateGraduatedBusiness(data: Bir1701FormData, party: Party) 
 	const deductionMethod =
 		party === "taxpayer" ? data.taxpayerDeductionMethod : data.spouseDeductionMethod
 	const compensation = calculateCompensation(data, party)
-	const netSales = amountValue(input.sales) - amountValue(input.returns)
-	const grossIncome = netSales - amountValue(input.costOfSales)
+	const netSales = subtractTaxAmounts(amountValue(input.sales), amountValue(input.returns))
+	const grossIncome = subtractTaxAmounts(netSales, amountValue(input.costOfSales))
 	const ordinaryDeductions = calculateOrdinaryDeductions(data, party)
 	const specialDeductions = calculateSpecialDeductions(data, party)
-	const nolco = calculateNolco(data, party).reduce((sum, row) => sum + row.appliedCurrent, 0)
-	const totalItemizedDeductions = ordinaryDeductions + specialDeductions + nolco
-	const osd = Math.max(0, netSales) * 0.4
+	const nolco = calculateNolco(data, party).reduce(
+		(sum, row) => addTaxAmounts(sum, row.appliedCurrent),
+		0
+	)
+	const totalItemizedDeductions = addTaxAmounts(ordinaryDeductions, specialDeductions, nolco)
+	const osd = multiplyTaxAmounts(Math.max(0, netSales), 0.4, 0)
 	const netIncome =
-		deductionMethod === "itemized" ? grossIncome - totalItemizedDeductions : netSales - osd
-	const totalOtherIncome =
-		amountValue(input.other1Amount) + amountValue(input.other2Amount) + amountValue(input.gppShare)
-	const taxableBusinessIncome = netIncome + totalOtherIncome
-	const totalTaxableIncome = compensation.taxable + taxableBusinessIncome
+		deductionMethod === "itemized"
+			? subtractTaxAmounts(grossIncome, totalItemizedDeductions)
+			: subtractTaxAmounts(netSales, osd)
+	const totalOtherIncome = addTaxAmounts(
+		amountValue(input.other1Amount),
+		amountValue(input.other2Amount),
+		amountValue(input.gppShare)
+	)
+	const taxableBusinessIncome = addTaxAmounts(netIncome, totalOtherIncome)
+	const totalTaxableIncome = addTaxAmounts(compensation.taxable, taxableBusinessIncome)
 	return {
 		netSales,
 		grossIncome,
@@ -321,31 +331,31 @@ export function calculateGraduatedBusiness(data: Bir1701FormData, party: Party) 
 export function calculateEightPercentBusiness(data: Bir1701FormData, party: Party) {
 	const input = party === "taxpayer" ? data.taxpayerEightPercent : data.spouseEightPercent
 	const compensation = calculateCompensation(data, party)
-	const totalIncome = amountValue(input.sales) + amountValue(input.otherAmount)
+	const totalIncome = addTaxAmounts(amountValue(input.sales), amountValue(input.otherAmount))
 	const reduction = compensation.gross > 0 ? 0 : 250_000
-	const taxableIncome = totalIncome - reduction
-	const businessTaxDue = Math.max(0, taxableIncome) * 0.08
+	const taxableIncome = subtractTaxAmounts(totalIncome, reduction)
+	const businessTaxDue = multiplyTaxAmounts(Math.max(0, taxableIncome), 0.08, 0)
 	return {
 		totalIncome,
 		reduction,
 		taxableIncome,
 		businessTaxDue,
-		totalTaxDue: compensation.taxDue + businessTaxDue,
+		totalTaxDue: addTaxAmounts(compensation.taxDue, businessTaxDue),
 	}
 }
 
 export function calculateCredits(data: Bir1701FormData, party: Party) {
 	const input = party === "taxpayer" ? data.taxpayerCredits : data.spouseCredits
 	const compensation = calculateCompensation(data, party)
-	return (
-		amountValue(input.priorYearExcess) +
-		amountValue(input.firstThreeQuarterPayments) +
-		amountValue(input.firstThreeQuarterWithheld) +
-		amountValue(input.fourthQuarterWithheld) +
-		compensation.withheld +
-		amountValue(input.previouslyFiled) +
-		amountValue(input.foreignTaxCredits) +
-		amountValue(input.specialTaxCredit) +
+	return addTaxAmounts(
+		amountValue(input.priorYearExcess),
+		amountValue(input.firstThreeQuarterPayments),
+		amountValue(input.firstThreeQuarterWithheld),
+		amountValue(input.fourthQuarterWithheld),
+		compensation.withheld,
+		amountValue(input.previouslyFiled),
+		amountValue(input.foreignTaxCredits),
+		amountValue(input.specialTaxCredit),
 		amountValue(input.otherAmount)
 	)
 }
@@ -362,13 +372,13 @@ export function calculateSummary(data: Bir1701FormData, party: Party) {
 	const governmentAgencyShare = amountValue(
 		party === "taxpayer" ? data.taxpayerGovernmentAgencyShare : data.spouseGovernmentAgencyShare
 	)
-	const netSpecialRateTaxDue = specialTaxDue - governmentAgencyShare
+	const netSpecialRateTaxDue = subtractTaxAmounts(specialTaxDue, governmentAgencyShare)
 	return {
 		regularTaxDue,
 		specialTaxDue,
 		governmentAgencyShare,
 		netSpecialRateTaxDue,
-		totalIncomeTaxDue: regularTaxDue + netSpecialRateTaxDue,
+		totalIncomeTaxDue: addTaxAmounts(regularTaxDue, netSpecialRateTaxDue),
 	}
 }
 
@@ -376,13 +386,13 @@ export function calculatePayable(data: Bir1701FormData, party: Party) {
 	const summary = calculateSummary(data, party)
 	const credits = calculateCredits(data, party)
 	const payable = party === "taxpayer" ? data.taxpayerPayable : data.spousePayable
-	const taxPayable = summary.totalIncomeTaxDue - credits
+	const taxPayable = subtractTaxAmounts(summary.totalIncomeTaxDue, credits)
 	const secondInstallment = amountValue(payable.secondInstallment)
-	const amountTaxPayable = taxPayable - secondInstallment
+	const amountTaxPayable = subtractTaxAmounts(taxPayable, secondInstallment)
 	const interest = amountValue(payable.interest)
 	const surcharge = amountValue(payable.surcharge)
 	const compromise = amountValue(payable.compromise)
-	const penalties = interest + surcharge + compromise
+	const penalties = addTaxAmounts(interest, surcharge, compromise)
 	return {
 		taxDue: summary.totalIncomeTaxDue,
 		credits,
@@ -393,13 +403,13 @@ export function calculatePayable(data: Bir1701FormData, party: Party) {
 		surcharge,
 		compromise,
 		penalties,
-		totalAmountPayable: amountTaxPayable + penalties,
+		totalAmountPayable: addTaxAmounts(amountTaxPayable, penalties),
 	}
 }
 
 export function calculateAggregatePayable(data: Bir1701FormData) {
-	return (
-		calculatePayable(data, "taxpayer").totalAmountPayable +
+	return addTaxAmounts(
+		calculatePayable(data, "taxpayer").totalAmountPayable,
 		calculatePayable(data, "spouse").totalAmountPayable
 	)
 }
@@ -407,33 +417,43 @@ export function calculateAggregatePayable(data: Bir1701FormData) {
 export function calculateTaxRelief(data: Bir1701FormData, party: Party) {
 	const input = party === "taxpayer" ? data.taxpayerTaxRelief : data.spouseTaxRelief
 	const credits = party === "taxpayer" ? data.taxpayerCredits : data.spouseCredits
-	const specialSubtotal =
-		amountValue(input.specialRegularTaxOtherwiseDue) + amountValue(input.specialDeductionTaxRelief)
-	const specialBeforeCredit = specialSubtotal - amountValue(input.specialIncomeTaxDue)
+	const specialSubtotal = addTaxAmounts(
+		amountValue(input.specialRegularTaxOtherwiseDue),
+		amountValue(input.specialDeductionTaxRelief)
+	)
+	const specialBeforeCredit = subtractTaxAmounts(
+		specialSubtotal,
+		amountValue(input.specialIncomeTaxDue)
+	)
 	const specialCredit = amountValue(credits.specialTaxCredit)
 	return {
 		specialSubtotal,
 		specialBeforeCredit,
 		specialCredit,
-		specialTotal: specialBeforeCredit + specialCredit,
-		exemptTotal:
-			amountValue(input.exemptRegularTaxOtherwiseDue) + amountValue(input.exemptDeductionTaxRelief),
+		specialTotal: addTaxAmounts(specialBeforeCredit, specialCredit),
+		exemptTotal: addTaxAmounts(
+			amountValue(input.exemptRegularTaxOtherwiseDue),
+			amountValue(input.exemptDeductionTaxRelief)
+		),
 	}
 }
 
 export function calculateReconciliation(data: Bir1701FormData, party: Party) {
 	const input = party === "taxpayer" ? data.taxpayerReconciliation : data.spouseReconciliation
-	const additions = input.nonDeductible.reduce((sum, row) => sum + amountValue(row.amount), 0)
-	const totalBeforeDeductions = amountValue(input.netIncomePerBooks) + additions
+	const additions = input.nonDeductible.reduce(
+		(sum, row) => addTaxAmounts(sum, amountValue(row.amount)),
+		0
+	)
+	const totalBeforeDeductions = addTaxAmounts(amountValue(input.netIncomePerBooks), additions)
 	const deductions = [...input.nonTaxable, ...input.specialDeductions].reduce(
-		(sum, row) => sum + amountValue(row.amount),
+		(sum, row) => addTaxAmounts(sum, amountValue(row.amount)),
 		0
 	)
 	return {
 		additions,
 		totalBeforeDeductions,
 		deductions,
-		netTaxableIncome: totalBeforeDeductions - deductions,
+		netTaxableIncome: subtractTaxAmounts(totalBeforeDeductions, deductions),
 	}
 }
 
@@ -495,198 +515,210 @@ function reconciliationDefaults(spouse: boolean): ReconciliationInput {
 }
 
 export function createBlankBir1701Form(): Bir1701FormData {
-	return {
-		year: "2027",
-		amendedReturn: "no",
-		shortPeriodReturn: "no",
-		taxpayerTin: "12345678900000",
-		taxpayerRdoCode: "045",
-		taxpayerType: "single-proprietor",
-		taxpayerAtc: "II012",
-		taxpayerName: "JUAN QUANBY DELA CRUZ",
-		taxpayerLastName: "DELA CRUZ",
-		registeredAddress: "123 TEST STREET, MAKATI CITY, METRO MANILA",
-		zipCode: "1200",
-		dateOfBirth: "1990-01-15",
-		emailAddress: "ACCOUNTING@QUANBY.COM",
-		taxpayerCitizenship: "FILIPINO",
-		taxpayerClaimsForeignTaxCredits: "no",
-		taxpayerForeignTaxNumber: "FTN-PH-1701-001",
-		taxpayerContactNumber: "09171234567",
-		civilStatus: "married",
-		spouseHasIncome: "yes",
-		filingStatus: "joint",
-		taxpayerExemptIncome: "no",
-		taxpayerSpecialRateIncome: "no",
-		taxpayerTaxRate: "graduated",
-		taxpayerDeductionMethod: "osd",
-		spouseTin: "98765432100000",
-		spouseRdoCode: "045",
-		spouseType: "professional",
-		spouseAtc: "II014",
-		spouseName: "MARIA QUANBY DELA CRUZ",
-		spouseContactNumber: "09179876543",
-		spouseCitizenship: "FILIPINO",
-		spouseClaimsForeignTaxCredits: "no",
-		spouseForeignTaxNumber: "FTN-PH-1701-002",
-		spouseExemptIncome: "no",
-		spouseSpecialRateIncome: "no",
-		spouseTaxRate: "graduated",
-		spouseDeductionMethod: "osd",
-		employers: [
-			{
-				owner: "taxpayer",
-				name: "EMPLOYER ALPHA",
-				tin: "11122233300000",
-				compensationIncome: "700000",
-				taxWithheld: "70000",
+	return blankBirReturn<Bir1701FormData>(
+		{
+			year: "2027",
+			amendedReturn: "no",
+			shortPeriodReturn: "no",
+			taxpayerTin: "12345678900000",
+			taxpayerRdoCode: "045",
+			taxpayerType: "single-proprietor",
+			taxpayerAtc: "II012",
+			taxpayerName: "JUAN QUANBY DELA CRUZ",
+			taxpayerLastName: "DELA CRUZ",
+			registeredAddress: "123 TEST STREET, MAKATI CITY, METRO MANILA",
+			zipCode: "1200",
+			dateOfBirth: "1990-01-15",
+			emailAddress: "ACCOUNTING@QUANBY.COM",
+			taxpayerCitizenship: "FILIPINO",
+			taxpayerClaimsForeignTaxCredits: "no",
+			taxpayerForeignTaxNumber: "FTN-PH-1701-001",
+			taxpayerContactNumber: "09171234567",
+			civilStatus: "married",
+			spouseHasIncome: "yes",
+			filingStatus: "joint",
+			taxpayerExemptIncome: "no",
+			taxpayerSpecialRateIncome: "no",
+			taxpayerTaxRate: "graduated",
+			taxpayerDeductionMethod: "osd",
+			spouseTin: "98765432100000",
+			spouseRdoCode: "045",
+			spouseType: "professional",
+			spouseAtc: "II014",
+			spouseName: "MARIA QUANBY DELA CRUZ",
+			spouseContactNumber: "09179876543",
+			spouseCitizenship: "FILIPINO",
+			spouseClaimsForeignTaxCredits: "no",
+			spouseForeignTaxNumber: "FTN-PH-1701-002",
+			spouseExemptIncome: "no",
+			spouseSpecialRateIncome: "no",
+			spouseTaxRate: "graduated",
+			spouseDeductionMethod: "osd",
+			employers: [
+				{
+					owner: "taxpayer",
+					name: "EMPLOYER ALPHA",
+					tin: "11122233300000",
+					compensationIncome: "700000",
+					taxWithheld: "70000",
+				},
+				{
+					owner: "spouse",
+					name: "EMPLOYER BETA",
+					tin: "22233344400000",
+					compensationIncome: "500000",
+					taxWithheld: "50000",
+				},
+			],
+			taxpayerNonTaxableCompensation: "100000",
+			spouseNonTaxableCompensation: "50000",
+			taxpayerGraduated: {
+				sales: "1200000",
+				returns: "100000",
+				costOfSales: "200000",
+				other1Description: "CONSULTING RETAINER",
+				other1Amount: "50000",
+				other2Description: "OTHER PROFESSIONAL FEES",
+				other2Amount: "25000",
+				gppShare: "35000",
 			},
-			{
-				owner: "spouse",
-				name: "EMPLOYER BETA",
-				tin: "22233344400000",
-				compensationIncome: "500000",
-				taxWithheld: "50000",
+			spouseGraduated: {
+				sales: "800000",
+				returns: "50000",
+				costOfSales: "100000",
+				other1Description: "SPOUSE CONSULTING RETAINER",
+				other1Amount: "30000",
+				other2Description: "SPOUSE PROFESSIONAL FEES",
+				other2Amount: "15000",
+				gppShare: "20000",
 			},
-		],
-		taxpayerNonTaxableCompensation: "100000",
-		spouseNonTaxableCompensation: "50000",
-		taxpayerGraduated: {
-			sales: "1200000",
-			returns: "100000",
-			costOfSales: "200000",
-			other1Description: "CONSULTING RETAINER",
-			other1Amount: "50000",
-			other2Description: "OTHER PROFESSIONAL FEES",
-			other2Amount: "25000",
-			gppShare: "35000",
-		},
-		spouseGraduated: {
-			sales: "800000",
-			returns: "50000",
-			costOfSales: "100000",
-			other1Description: "SPOUSE CONSULTING RETAINER",
-			other1Amount: "30000",
-			other2Description: "SPOUSE PROFESSIONAL FEES",
-			other2Amount: "15000",
-			gppShare: "20000",
-		},
-		taxpayerEightPercent: {
-			sales: "1000000",
-			otherDescription: "ONLINE PROFESSIONAL SERVICES",
-			otherAmount: "50000",
-		},
-		spouseEightPercent: {
-			sales: "900000",
-			otherDescription: "SPOUSE ONLINE SERVICES",
-			otherAmount: "50000",
-		},
-		taxpayerOrdinaryDeductions: ordinaryDefaults(false),
-		spouseOrdinaryDeductions: ordinaryDefaults(true),
-		taxpayerSpecialDeductions: [
-			{ description: "INVESTMENT INCENTIVE", legalBasis: "RA 11534", amount: "10000" },
-			{ description: "TRAINING INCENTIVE", legalBasis: "NIRC SEC 34", amount: "5000" },
-		],
-		spouseSpecialDeductions: [
-			{ description: "SPOUSE INVESTMENT INCENTIVE", legalBasis: "RA 11534", amount: "6000" },
-			{ description: "SPOUSE TRAINING INCENTIVE", legalBasis: "NIRC SEC 34", amount: "3000" },
-		],
-		taxpayerNolco: nolcoDefaults(false),
-		spouseNolco: nolcoDefaults(true),
-		taxpayerSpecialRateTaxDue: "0",
-		spouseSpecialRateTaxDue: "0",
-		taxpayerGovernmentAgencyShare: "0",
-		spouseGovernmentAgencyShare: "0",
-		taxpayerCredits: {
-			priorYearExcess: "10000",
-			firstThreeQuarterPayments: "20000",
-			firstThreeQuarterWithheld: "30000",
-			fourthQuarterWithheld: "40000",
-			previouslyFiled: "5000",
-			foreignTaxCredits: "2500",
-			specialTaxCredit: "1500",
-			otherDescription: "CREDITABLE TAX CERTIFICATE",
-			otherAmount: "1000",
-		},
-		spouseCredits: {
-			priorYearExcess: "5000",
-			firstThreeQuarterPayments: "10000",
-			firstThreeQuarterWithheld: "15000",
-			fourthQuarterWithheld: "20000",
-			previouslyFiled: "2500",
-			foreignTaxCredits: "1000",
-			specialTaxCredit: "500",
-			otherDescription: "SPOUSE CREDITABLE TAX CERTIFICATE",
-			otherAmount: "500",
-		},
-		taxpayerTaxRelief: {
-			specialRegularTaxOtherwiseDue: "10000",
-			specialDeductionTaxRelief: "5000",
-			specialIncomeTaxDue: "3000",
-			exemptRegularTaxOtherwiseDue: "8000",
-			exemptDeductionTaxRelief: "2000",
-		},
-		spouseTaxRelief: {
-			specialRegularTaxOtherwiseDue: "5000",
-			specialDeductionTaxRelief: "2500",
-			specialIncomeTaxDue: "1500",
-			exemptRegularTaxOtherwiseDue: "4000",
-			exemptDeductionTaxRelief: "1000",
-		},
-		taxpayerReconciliation: reconciliationDefaults(false),
-		spouseReconciliation: reconciliationDefaults(true),
-		taxpayerPayable: {
-			secondInstallment: "10000",
-			interest: "250",
-			surcharge: "500",
-			compromise: "1000",
-		},
-		spousePayable: {
-			secondInstallment: "5000",
-			interest: "150",
-			surcharge: "300",
-			compromise: "500",
-		},
-		overpaymentChoice: "refund",
-		signatoryName: "AUTHORIZED TAXPAYER",
-		numberOfAttachments: "12",
-		paymentRows: [
-			{
-				draweeBank: "BANK01",
-				number: "1701CASH0001",
-				date: "2028-04-15",
-				amount: "50000",
+			taxpayerEightPercent: {
+				sales: "1000000",
+				otherDescription: "ONLINE PROFESSIONAL SERVICES",
+				otherAmount: "50000",
 			},
-			{
-				draweeBank: "BANK02",
-				number: "1701CHECK001",
-				date: "2028-04-15",
-				amount: "25000",
+			spouseEightPercent: {
+				sales: "900000",
+				otherDescription: "SPOUSE ONLINE SERVICES",
+				otherAmount: "50000",
 			},
-			{
-				draweeBank: "BIRTDM",
-				number: "1701TDM0001",
-				date: "2028-04-15",
-				amount: "15000",
+			taxpayerOrdinaryDeductions: ordinaryDefaults(false),
+			spouseOrdinaryDeductions: ordinaryDefaults(true),
+			taxpayerSpecialDeductions: [
+				{ description: "INVESTMENT INCENTIVE", legalBasis: "RA 11534", amount: "10000" },
+				{ description: "TRAINING INCENTIVE", legalBasis: "NIRC SEC 34", amount: "5000" },
+			],
+			spouseSpecialDeductions: [
+				{ description: "SPOUSE INVESTMENT INCENTIVE", legalBasis: "RA 11534", amount: "6000" },
+				{ description: "SPOUSE TRAINING INCENTIVE", legalBasis: "NIRC SEC 34", amount: "3000" },
+			],
+			taxpayerNolco: nolcoDefaults(false),
+			spouseNolco: nolcoDefaults(true),
+			taxpayerSpecialRateTaxDue: "0",
+			spouseSpecialRateTaxDue: "0",
+			taxpayerGovernmentAgencyShare: "0",
+			spouseGovernmentAgencyShare: "0",
+			taxpayerCredits: {
+				priorYearExcess: "10000",
+				firstThreeQuarterPayments: "20000",
+				firstThreeQuarterWithheld: "30000",
+				fourthQuarterWithheld: "40000",
+				previouslyFiled: "5000",
+				foreignTaxCredits: "2500",
+				specialTaxCredit: "1500",
+				otherDescription: "CREDITABLE TAX CERTIFICATE",
+				otherAmount: "1000",
 			},
-		],
-		otherPaymentParticulars: "ONLINE1",
-		otherPaymentDraweeBank: "BANK04",
-		otherPaymentNumber: "1701OTHER001",
-		otherPaymentDate: "2028-04-15",
-		otherPaymentAmount: "10000",
-		machineValidationDetails: "REVENUE OFFICIAL RECEIPT ROR-1701-2027-001",
-		receivingOfficeDetails: "MAKATI RDO RECEIVED 04/15/2028",
-	}
+			spouseCredits: {
+				priorYearExcess: "5000",
+				firstThreeQuarterPayments: "10000",
+				firstThreeQuarterWithheld: "15000",
+				fourthQuarterWithheld: "20000",
+				previouslyFiled: "2500",
+				foreignTaxCredits: "1000",
+				specialTaxCredit: "500",
+				otherDescription: "SPOUSE CREDITABLE TAX CERTIFICATE",
+				otherAmount: "500",
+			},
+			taxpayerTaxRelief: {
+				specialRegularTaxOtherwiseDue: "10000",
+				specialDeductionTaxRelief: "5000",
+				specialIncomeTaxDue: "3000",
+				exemptRegularTaxOtherwiseDue: "8000",
+				exemptDeductionTaxRelief: "2000",
+			},
+			spouseTaxRelief: {
+				specialRegularTaxOtherwiseDue: "5000",
+				specialDeductionTaxRelief: "2500",
+				specialIncomeTaxDue: "1500",
+				exemptRegularTaxOtherwiseDue: "4000",
+				exemptDeductionTaxRelief: "1000",
+			},
+			taxpayerReconciliation: reconciliationDefaults(false),
+			spouseReconciliation: reconciliationDefaults(true),
+			taxpayerPayable: {
+				secondInstallment: "10000",
+				interest: "250",
+				surcharge: "500",
+				compromise: "1000",
+			},
+			spousePayable: {
+				secondInstallment: "5000",
+				interest: "150",
+				surcharge: "300",
+				compromise: "500",
+			},
+			overpaymentChoice: "refund",
+			signatoryName: "AUTHORIZED TAXPAYER",
+			numberOfAttachments: "12",
+			paymentRows: [
+				{
+					draweeBank: "BANK01",
+					number: "1701CASH0001",
+					date: "2028-04-15",
+					amount: "50000",
+				},
+				{
+					draweeBank: "BANK02",
+					number: "1701CHECK001",
+					date: "2028-04-15",
+					amount: "25000",
+				},
+				{
+					draweeBank: "BIRTDM",
+					number: "1701TDM0001",
+					date: "2028-04-15",
+					amount: "15000",
+				},
+			],
+			otherPaymentParticulars: "ONLINE1",
+			otherPaymentDraweeBank: "BANK04",
+			otherPaymentNumber: "1701OTHER001",
+			otherPaymentDate: "2028-04-15",
+			otherPaymentAmount: "10000",
+			machineValidationDetails: "REVENUE OFFICIAL RECEIPT ROR-1701-2027-001",
+			receivingOfficeDetails: "MAKATI RDO RECEIVED 04/15/2028",
+		},
+		{ year: manilaFilingDate().year, civilStatus: "single" }
+	)
 }
 
 export function validateBir1701Form(data: Bir1701FormData) {
-	const errors: Partial<Record<"year" | "taxpayerTin" | "taxpayerRdoCode" | "zipCode", string>> = {}
+	const errors: Record<string, string> = {}
 	if (!/^\d{4}$/.test(data.year)) errors.year = "Enter a four-digit year."
-	if (!/^\d{9,14}$/.test(data.taxpayerTin)) errors.taxpayerTin = "Enter a 9 to 14 digit TIN."
+	if (!/^(?:\d{9}|\d{12}|\d{14})$/.test(data.taxpayerTin))
+		errors.taxpayerTin = "Enter a 9-digit TIN with an optional 3- or 5-digit branch code."
 	if (!/^\d{3}$/.test(data.taxpayerRdoCode)) {
 		errors.taxpayerRdoCode = "Enter a three-digit RDO code."
 	}
 	if (!/^\d{4}$/.test(data.zipCode)) errors.zipCode = "Enter a four-digit ZIP code."
-	return errors
+	for (const party of ["taxpayer", "spouse"] as const) {
+		const computed = calculatePayable(data, party)
+		const installment = amountValue(data[`${party}Payable`].secondInstallment)
+		if (installment > Math.max(0, Math.min(computed.taxPayable, computed.taxDue / 2)))
+			errors[`${party}Payable.secondInstallment`] =
+				"The second installment cannot exceed the unpaid tax or 50% of income tax due."
+	}
+
+	return { ...errors, ...validateBirAmounts(data, true), ...validateBirRelationships(data, "1701") }
 }

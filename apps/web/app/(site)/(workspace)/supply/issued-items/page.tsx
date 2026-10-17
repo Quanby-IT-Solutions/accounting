@@ -16,6 +16,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/core/components/ui/dialog"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { extractAppRoleOrDefault, extractUserName } from "@/core/lib/app-access"
 import { canAccessRouteUrl } from "@/core/lib/route-access"
@@ -589,9 +590,9 @@ export default function Page() {
 						</div>
 					</div>
 
-					<div className="mt-4 overflow-x-auto">
-						<table className="min-w-full divide-y divide-gray-200 text-sm">
-							<thead className="bg-gray-50">
+					<RecordTableViewport className="mt-4">
+						<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+							<thead className="dark:bg-muted/35 bg-gray-50">
 								<tr>
 									<th className="px-3 py-2 text-left">RIS</th>
 									<th className="px-3 py-2 text-left">Requester</th>
@@ -661,10 +662,10 @@ export default function Page() {
 																<p
 																	className={`text-[11px] ${
 																		computeBatchStatus(batch.expiryDate) === "Expired"
-																			? "text-rose-600"
+																			? "text-rose-600 dark:text-rose-400"
 																			: computeBatchStatus(batch.expiryDate) === "Near Expiry"
-																				? "text-amber-600"
-																				: "text-slate-500"
+																				? "text-amber-600 dark:text-amber-400"
+																				: "text-slate-500 dark:text-slate-400"
 																	}`}
 																>
 																	exp {batch.expiryDate}
@@ -688,7 +689,7 @@ export default function Page() {
 													{row.workflow?.ownerRole ?? "supply"}
 												</p>
 											</td>
-											<td className="px-3 py-2 text-xs text-slate-700">
+											<td className="px-3 py-2 text-xs text-slate-700 dark:text-slate-300">
 												{row.endUserActionStatus ? (
 													<div>
 														<p className="font-medium">{row.endUserActionStatus}</p>
@@ -716,7 +717,7 @@ export default function Page() {
 								})}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 
 					<div className="mt-3">
 						<ModulePagination

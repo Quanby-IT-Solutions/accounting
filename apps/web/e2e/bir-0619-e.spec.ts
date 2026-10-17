@@ -4,20 +4,16 @@ import { promisify } from "node:util"
 import { expect, test, type Page } from "@playwright/test"
 import { PDFDocument } from "pdf-lib"
 
+import { loginToBirWorkspace, openSampleBirForm } from "./fixtures/bir-form-editor"
+
 const execFileAsync = promisify(execFile)
 
 async function loginAsSuperAdministrator(page: Page) {
-	await page.goto("/login")
-	await page.getByRole("button", { name: /complete demo|Super Administrator/i }).click()
-	await page.waitForURL(url => !url.pathname.endsWith("/login"), { timeout: 15_000 })
+	await loginToBirWorkspace(page)
 }
 
 async function openCreateModal(page: Page) {
-	await page.goto("/accounting/bir-forms/0619-e")
-	await page.getByRole("button", { name: "Create BIR Form 0619-E", exact: true }).click()
-	return page.getByRole("dialog", {
-		name: "Create BIR Form No. 0619-E - Monthly Remittance Form",
-	})
+	return openSampleBirForm(page, "0619-e")
 }
 
 test.beforeEach(async ({ page }) => {
@@ -111,7 +107,9 @@ test("opens a dedicated 0619-E editor with every printable field in PDF order", 
 	}
 })
 
-test("opens with test data in every printable text, date, and amount control", async ({ page }) => {
+test("restores saved test data in every printable text, date, and amount control", async ({
+	page,
+}) => {
 	const dialog = await openCreateModal(page)
 	const formPanel = dialog.getByTestId("bir-0619-e-form-panel")
 	const controls = formPanel.locator("input:not([type=checkbox]):not([readonly]), select, textarea")
@@ -161,7 +159,9 @@ test("keeps printed yes/no and category choices mutually exclusive", async ({ pa
 
 	const amendedYes = dialog.getByRole("checkbox", { name: "Amended Form - Yes", exact: true })
 	const amendedNo = dialog.getByRole("checkbox", { name: "Amended Form - No", exact: true })
+	if (!(await amendedNo.isChecked())) await amendedNo.click()
 	await expect(amendedNo).toBeChecked()
+	await expect(amendedYes).not.toBeChecked()
 	await amendedYes.click()
 	await expect(amendedYes).toBeChecked()
 	await expect(amendedNo).not.toBeChecked()
@@ -174,7 +174,9 @@ test("keeps printed yes/no and category choices mutually exclusive", async ({ pa
 		name: "Any Taxes Withheld - No",
 		exact: true,
 	})
+	if (!(await taxesYes.isChecked())) await taxesYes.click()
 	await expect(taxesYes).toBeChecked()
+	await expect(taxesNo).not.toBeChecked()
 	await taxesNo.click()
 	await expect(taxesNo).toBeChecked()
 	await expect(taxesYes).not.toBeChecked()
@@ -184,7 +186,9 @@ test("keeps printed yes/no and category choices mutually exclusive", async ({ pa
 		name: "Government",
 		exact: true,
 	})
+	if (!(await privateCategory.isChecked())) await privateCategory.click()
 	await expect(privateCategory).toBeChecked()
+	await expect(governmentCategory).not.toBeChecked()
 	await governmentCategory.click()
 	await expect(governmentCategory).toBeChecked()
 	await expect(privateCategory).not.toBeChecked()

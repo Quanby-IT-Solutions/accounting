@@ -17,6 +17,7 @@ import {
 	DialogTrigger,
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import {
 	useCreateDepartmentMutation,
 	useDeleteDepartmentMutation,
@@ -239,9 +240,9 @@ export default function Page() {
 						</select>
 					</div>
 
-					<div
+					<RecordTableViewport
 						key={`${codeFilter}-${search}-${page}`}
-						className="animate-in fade-in-0 slide-in-from-bottom-1 overflow-x-auto rounded-lg border duration-200"
+						className="animate-in fade-in-0 slide-in-from-bottom-1 rounded-lg border duration-200"
 					>
 						<table className="min-w-full border-collapse">
 							<thead>
@@ -277,7 +278,7 @@ export default function Page() {
 								)}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 
 					<div className="mt-3 flex items-center justify-between text-sm">
 						<p>

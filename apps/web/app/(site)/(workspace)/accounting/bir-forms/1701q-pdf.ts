@@ -1,5 +1,7 @@
 import { PDFDocument, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
 
+import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
+
 import {
 	amountValue,
 	calculateAggregatePayable,
@@ -407,7 +409,7 @@ function drawScheduleAmounts(
 	const credits = party === "taxpayer" ? data.taxpayerCredits : data.spouseCredits
 	const graduatedValues = [
 		amountValue(grad.sales),
-		amountValue(grad.costOfSales),
+		data[party].deductionMethod === "itemized" ? amountValue(grad.costOfSales) : 0,
 		computed.graduated.grossIncome,
 		computed.graduated.itemizedDeductions,
 		computed.graduated.osd,
@@ -506,6 +508,7 @@ export async function buildFilledBir1701Q(
 	data: Bir1701QFormData,
 	templateBytes?: ArrayBuffer | Uint8Array
 ) {
+	assertValidBirAmounts(data, true)
 	const bytes: ArrayBuffer | Uint8Array =
 		templateBytes ??
 		(await fetch(BIR_1701Q_TEMPLATE_URL).then(response => {

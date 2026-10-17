@@ -251,14 +251,15 @@ export default function Page() {
 					</select>
 				</ModuleSearchFilterRow>
 
-				<ModuleTableShell>
-					{loading ? (
-						<div className="p-3">
-							<DataTableSkeleton columnCount={7} rowCount={10} />
-						</div>
-					) : (
+				{loading ? (
+					<div className="p-3">
+						<DataTableSkeleton columnCount={7} rowCount={10} />
+					</div>
+				) : (
+					<ModuleTableShell>
+						(
 						<table className="min-w-full border-collapse text-[15px]">
-							<thead className="bg-gray-50">
+							<thead className="dark:bg-muted/35 bg-gray-50">
 								<tr className="border-b">
 									<th className="border-r px-4 py-3 text-left font-semibold">Timestamp</th>
 									<th className="border-r px-4 py-3 text-left font-semibold">Actor</th>
@@ -303,8 +304,9 @@ export default function Page() {
 								))}
 							</tbody>
 						</table>
-					)}
-				</ModuleTableShell>
+						)
+					</ModuleTableShell>
+				)}
 
 				<ModulePagination
 					page={page}

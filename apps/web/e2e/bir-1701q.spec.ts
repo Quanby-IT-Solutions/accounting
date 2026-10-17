@@ -4,24 +4,16 @@ import { promisify } from "node:util"
 import { expect, test, type Page } from "@playwright/test"
 import { PDFDocument } from "pdf-lib"
 
+import { loginToBirWorkspace, openSampleBirForm } from "./fixtures/bir-form-editor"
+
 const execFileAsync = promisify(execFile)
 
-async function loginAsSuperAdministrator(page: Page) {
-	await page.goto("/login")
-	await page.getByRole("button", { name: /complete demo|Super Administrator/i }).click()
-	await page.waitForURL(url => !url.pathname.endsWith("/login"), { timeout: 15_000 })
-}
-
 async function openCreateModal(page: Page) {
-	await page.goto("/accounting/bir-forms/1701q")
-	await page.getByRole("button", { name: "Create BIR Form 1701Q", exact: true }).click()
-	return page.getByRole("dialog", {
-		name: "Create BIR Form No. 1701Q - Quarterly Income Tax Return",
-	})
+	return openSampleBirForm(page, "1701q")
 }
 
 test.beforeEach(async ({ page }) => {
-	await loginAsSuperAdministrator(page)
+	await loginToBirWorkspace(page)
 })
 
 test("opens a two-page Form 1701Q editor with every printed section in order", async ({ page }) => {
@@ -119,7 +111,7 @@ test("keeps printed Form 1701Q choices mutually exclusive", async ({ page }) => 
 	const dialog = await openCreateModal(page)
 	for (const [selected, alternative] of [
 		["Quarter - Second", "Quarter - First"],
-		["Amended Return - No", "Amended Return - Yes"],
+		["Amended Return - Yes", "Amended Return - No"],
 		["Taxpayer Type - Single Proprietor", "Taxpayer Type - Estate"],
 		["Taxpayer ATC - II012", "Taxpayer ATC - II015"],
 		["Taxpayer Foreign Tax Credits - Yes", "Taxpayer Foreign Tax Credits - No"],
@@ -147,23 +139,23 @@ test("calculates graduated, 8 percent, credits, penalties, and aggregate payable
 	const dialog = await openCreateModal(page)
 
 	await expect(dialog.getByLabel("Taxpayer - Gross Income / Loss from Operations")).toHaveValue(
-		"1,250,000"
+		"1,500,000"
 	)
 	await expect(dialog.getByLabel("Taxpayer - Optional Standard Deduction")).toHaveValue("600,000")
 	await expect(dialog.getByLabel("Taxpayer - Total Taxable Income / Loss to Date")).toHaveValue(
-		"1,075,000"
+		"1,325,000"
 	)
-	await expect(dialog.getByLabel("Taxpayer - Tax Due at Graduated Rates")).toHaveValue("171,250")
+	await expect(dialog.getByLabel("Taxpayer - Tax Due at Graduated Rates")).toHaveValue("233,750")
 	await expect(dialog.getByLabel("Taxpayer - Total Tax Credits / Payments")).toHaveValue("160,000")
 	await expect(dialog.getByLabel("Taxpayer - Total Penalties")).toHaveValue("1,750")
 	await expect(dialog.getByLabel("Taxpayer - Total Amount Payable / Overpayment")).toHaveValue(
-		"13,000"
+		"75,500"
 	)
 
 	await expect(dialog.getByLabel("Spouse - Cumulative Taxable Income")).toHaveValue("1,200,000")
 	await expect(dialog.getByLabel("Spouse - Taxable Income at 8% Rate")).toHaveValue("950,000")
 	await expect(dialog.getByLabel("Spouse - Tax Due at 8% Rate")).toHaveValue("76,000")
-	await expect(dialog.getByLabel("Aggregate Amount Payable / Overpayment")).toHaveValue("9,875")
+	await expect(dialog.getByLabel("Aggregate Amount Payable / Overpayment")).toHaveValue("72,375")
 })
 
 test("updates the live PDF preview after an editor value changes", async ({ page }) => {

@@ -4,24 +4,16 @@ import { promisify } from "node:util"
 import { expect, test, type Page } from "@playwright/test"
 import { PDFDocument } from "pdf-lib"
 
+import { loginToBirWorkspace, openSampleBirForm } from "./fixtures/bir-form-editor"
+
 const execFileAsync = promisify(execFile)
 
-async function loginAsSuperAdministrator(page: Page) {
-	await page.goto("/login")
-	await page.getByRole("button", { name: /complete demo|Super Administrator/i }).click()
-	await page.waitForURL(url => !url.pathname.endsWith("/login"), { timeout: 15_000 })
-}
-
 async function openCreateModal(page: Page) {
-	await page.goto("/accounting/bir-forms/1701-ms")
-	await page.getByRole("button", { name: "Create BIR Form 1701-MS", exact: true }).click()
-	return page.getByRole("dialog", {
-		name: "Create BIR Form No. 1701-MS - Annual Income Tax Return",
-	})
+	return openSampleBirForm(page, "1701-ms")
 }
 
 test.beforeEach(async ({ page }) => {
-	await loginAsSuperAdministrator(page)
+	await loginToBirWorkspace(page)
 })
 
 test("opens a two-page Form 1701-MS editor with every printed section in order", async ({
@@ -120,7 +112,7 @@ test("uses a 40 percent form panel and at most two editor columns", async ({ pag
 test("keeps printed Form 1701-MS choices mutually exclusive", async ({ page }) => {
 	const dialog = await openCreateModal(page)
 	for (const [selected, alternative] of [
-		["Amended Return - No", "Amended Return - Yes"],
+		["Amended Return - Yes", "Amended Return - No"],
 		["Short Period Return - No", "Short Period Return - Yes"],
 		["Filing Status - Jointly", "Filing Status - Separately"],
 		["Taxpayer Source - Mixed Income", "Taxpayer Source - Business"],

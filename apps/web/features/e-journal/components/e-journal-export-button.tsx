@@ -94,7 +94,7 @@ export function EJournalExportButton() {
 							lines.
 						</DialogDescription>
 					</DialogHeader>
-					<div className="grid gap-3 rounded-lg border bg-slate-50 p-4 md:grid-cols-4">
+					<div className="dark:bg-muted/35 grid gap-3 rounded-lg border bg-slate-50 p-4 md:grid-cols-4">
 						<div>
 							<Label>From</Label>
 							<Input
@@ -138,8 +138,8 @@ export function EJournalExportButton() {
 						<div
 							className={
 								preview.data.issues.length
-									? "rounded-lg border border-red-200 bg-red-50 p-4"
-									: "rounded-lg border border-emerald-200 bg-emerald-50 p-4"
+									? "rounded-lg border border-red-200 bg-red-50 p-4 dark:border-red-800 dark:bg-red-950/40"
+									: "rounded-lg border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-800 dark:bg-emerald-950/40"
 							}
 						>
 							<div className="flex flex-wrap items-center gap-2">

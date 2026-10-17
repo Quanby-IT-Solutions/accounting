@@ -7,6 +7,7 @@ import { APPROVAL_DESIGNATIONS, isSuperAdministrator } from "@repo/contracts"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { APP_ROLE_OPTIONS, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import type { V1Inputs } from "@/services/orpc/contract-types"
@@ -258,9 +259,9 @@ export default function ApprovalSequencePage() {
 						</div>
 					</div>
 
-					<div className="mt-4 overflow-x-auto">
-						<table className="min-w-full divide-y divide-gray-200 text-sm">
-							<thead className="bg-gray-50">
+					<RecordTableViewport className="mt-4">
+						<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+							<thead className="dark:bg-muted/35 bg-gray-50">
 								<tr>
 									<th className="px-3 py-2 text-left">Step</th>
 									<th className="px-3 py-2 text-left">Assignee Role</th>
@@ -271,7 +272,7 @@ export default function ApprovalSequencePage() {
 									<th className="px-3 py-2 text-left">Action</th>
 								</tr>
 							</thead>
-							<tbody className="divide-y divide-gray-100">
+							<tbody className="dark:divide-border divide-y divide-gray-100">
 								{steps.map((step, index) => (
 									<tr key={`step-${index}`}>
 										<td className="px-3 py-2">{index + 1}</td>
@@ -424,7 +425,7 @@ export default function ApprovalSequencePage() {
 								))}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 
 					<div className="mt-3 flex gap-2">
 						<Button type="button" variant="outline" onClick={addStep}>
@@ -442,9 +443,9 @@ export default function ApprovalSequencePage() {
 
 				<div className="bg-background rounded-lg border p-4">
 					<h3 className="mb-3 text-sm font-semibold">Existing Workflows</h3>
-					<div className="overflow-x-auto">
-						<table className="min-w-full divide-y divide-gray-200 text-sm">
-							<thead className="bg-gray-50">
+					<RecordTableViewport className="">
+						<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+							<thead className="dark:bg-muted/35 bg-gray-50">
 								<tr>
 									<th className="px-3 py-2 text-left">Document</th>
 									<th className="px-3 py-2 text-left">Name</th>
@@ -453,7 +454,7 @@ export default function ApprovalSequencePage() {
 									<th className="px-3 py-2 text-left">Action</th>
 								</tr>
 							</thead>
-							<tbody className="divide-y divide-gray-100">
+							<tbody className="dark:divide-border divide-y divide-gray-100">
 								{(sequencesQuery.data ?? []).map(sequence => (
 									<tr key={`workflow-${sequence.id}`}>
 										<td className="px-3 py-2">{sequence.documentType}</td>
@@ -466,11 +467,11 @@ export default function ApprovalSequencePage() {
 										<td className="px-3 py-2">{sequence.steps.length}</td>
 										<td className="px-3 py-2">
 											{sequence.isActive ? (
-												<span className="inline-flex rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-700">
+												<span className="inline-flex rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
 													Active
 												</span>
 											) : (
-												<span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
+												<span className="dark:bg-muted/65 inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700 dark:text-slate-300">
 													Inactive
 												</span>
 											)}
@@ -497,7 +498,7 @@ export default function ApprovalSequencePage() {
 								)}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 				</div>
 			</div>
 		</PsmsModulePage>

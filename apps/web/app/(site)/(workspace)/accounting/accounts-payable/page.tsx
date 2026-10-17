@@ -16,6 +16,7 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import {
 	Select,
 	SelectContent,
@@ -26,6 +27,7 @@ import {
 import { Textarea } from "@/core/components/ui/textarea"
 import { getApiUrl } from "@/core/lib/utils"
 import { authClient } from "@/services/better-auth/auth-client"
+import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import {
 	useApPurchaseOrdersQuery,
 	useApSupplierInvoicesQuery,
@@ -63,11 +65,14 @@ function formatCurrency(value: string | number | undefined) {
 }
 function chip(status: string) {
 	const s = status.toLowerCase()
-	if (["approved", "posted", "paid", "closed"].includes(s)) return "bg-emerald-100 text-emerald-700"
-	if (["pending", "draft", "unposted"].includes(s)) return "bg-amber-100 text-amber-700"
-	if (["disputed", "cancelled", "reversed"].includes(s)) return "bg-rose-100 text-rose-700"
-	if (s !== "none") return "bg-sky-100 text-sky-700"
-	return "bg-slate-100 text-slate-700"
+	if (["approved", "posted", "paid", "closed"].includes(s))
+		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+	if (["pending", "draft", "unposted"].includes(s))
+		return "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
+	if (["disputed", "cancelled", "reversed"].includes(s))
+		return "bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
+	if (s !== "none") return "bg-sky-100 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300"
+	return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
 }
 function paymentStatus(invoice: Pick<ApSupplierInvoice, "paymentStatus">) {
 	return invoice.paymentStatus === "paid" ? "Paid" : "For Payment"
@@ -415,37 +420,23 @@ export default function AccountsPayablePage() {
 			description="Record supplier invoices and track them from payment due to paid."
 			breadcrumbs={breadcrumbs}
 			headerChildren={
-				<div className="flex flex-wrap items-center gap-2">
-					<Badge variant="default">Live API</Badge>
-					<Badge variant="outline">Purchase Invoices</Badge>
-				</div>
+				<Button type="button" onClick={openForm}>
+					Add Purchase Invoice
+				</Button>
 			}
 		>
 			<div className="space-y-4">
-				<div className="grid gap-3 md:grid-cols-3">
-					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">Purchase Invoices</div>
-						<div className="mt-1 text-lg font-semibold">{metrics.invoices}</div>
-					</div>
-					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">For Payment</div>
-						<div className="mt-1 text-lg font-semibold">{metrics.forPayment}</div>
-					</div>
-					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">Open Payable</div>
-						<div className="mt-1 text-lg font-semibold">{formatCurrency(metrics.payable)}</div>
-					</div>
-				</div>
+				<FinanceSummaryStrip
+					className="sm:grid-cols-3"
+					items={[
+						{ label: "Purchase Invoices", value: metrics.invoices },
+						{ label: "For Payment", value: metrics.forPayment },
+						{ label: "Open Payable", value: formatCurrency(metrics.payable) },
+					]}
+				/>
 
-				<div className="bg-background rounded-lg border p-4">
-					<div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-						<div>
-							<div className="text-sm font-semibold">Purchase Invoice Register</div>
-							<div className="text-muted-foreground mt-1 text-xs">
-								Invoices are ready for payment after they are recorded. Payment status updates
-								automatically.
-							</div>
-						</div>
+				<div className="space-y-4">
+					<div>
 						<div className="w-full space-y-2 md:max-w-xl">
 							<label className="text-muted-foreground text-xs font-medium" htmlFor="ap-search">
 								Search accounts payable records
@@ -457,182 +448,185 @@ export default function AccountsPayablePage() {
 									onChange={e => setSearch(e.target.value)}
 									placeholder="Search accounts payable records"
 								/>
-								<Button type="button" onClick={openForm}>
-									Add Purchase Invoice
-								</Button>
 							</div>
 						</div>
 					</div>
 
-					<div className="mt-4 overflow-x-auto">
+					<div className="mt-4">
 						{activeTab === "purchase-orders" ? (
-							<div className="space-y-5">
-								<table className="w-full min-w-5xl text-sm">
-									<thead>
-										<tr className="bg-muted/60 border-b text-left">
-											<th className="px-3 py-2 font-semibold">PO No.</th>
-											<th className="px-3 py-2 font-semibold">Supplier</th>
-											<th className="px-3 py-2 font-semibold">Lines</th>
-											<th className="px-3 py-2 font-semibold">Gross / Tax</th>
-											<th className="px-3 py-2 font-semibold">Total</th>
-											<th className="px-3 py-2 font-semibold">Status</th>
-										</tr>
-									</thead>
-									<tbody>
-										{poPagination.pageItems.map(po => (
-											<tr key={po.id} className="border-b last:border-0">
-												<td className="px-3 py-3 align-top">
-													<div className="font-medium">{po.poNo}</div>
-													<div className="text-muted-foreground text-xs">#{po.id}</div>
-												</td>
-												<td className="px-3 py-3 align-top">
-													<div>{po.supplierName ?? "-"}</div>
-													<div className="text-muted-foreground text-xs">
-														{po.supplierTin ?? ""}
-													</div>
-												</td>
-												<td className="px-3 py-3 align-top">{po.lineCount}</td>
-												<td className="px-3 py-3 align-top">
-													{formatCurrency(po.grossAmount)} / {formatCurrency(po.taxAmount)}
-												</td>
-												<td className="px-3 py-3 align-top">{formatCurrency(po.totalAmount)}</td>
-												<td className="px-3 py-3 align-top">
-													<span
-														className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(po.status)}`}
-													>
-														{po.status}
-													</span>
-												</td>
+							<div className="min-w-0 space-y-5">
+								<RecordTableViewport>
+									<table className="w-full min-w-5xl text-sm">
+										<thead>
+											<tr className="bg-muted/60 border-b text-left">
+												<th className="px-3 py-2 font-semibold">PO No.</th>
+												<th className="px-3 py-2 font-semibold">Supplier</th>
+												<th className="px-3 py-2 font-semibold">Lines</th>
+												<th className="px-3 py-2 font-semibold">Gross / Tax</th>
+												<th className="px-3 py-2 font-semibold">Total</th>
+												<th className="px-3 py-2 font-semibold">Status</th>
 											</tr>
-										))}
-										{pos.length === 0 ? (
-											<tr>
-												<td className="text-muted-foreground px-3 py-8 text-center" colSpan={6}>
-													No purchase orders yet.
-												</td>
-											</tr>
-										) : null}
-									</tbody>
-								</table>
+										</thead>
+										<tbody>
+											{poPagination.pageItems.map(po => (
+												<tr key={po.id} className="border-b last:border-0">
+													<td className="px-3 py-3 align-top">
+														<div className="font-medium">{po.poNo}</div>
+														<div className="text-muted-foreground text-xs">#{po.id}</div>
+													</td>
+													<td className="px-3 py-3 align-top">
+														<div>{po.supplierName ?? "-"}</div>
+														<div className="text-muted-foreground text-xs">
+															{po.supplierTin ?? ""}
+														</div>
+													</td>
+													<td className="px-3 py-3 align-top">{po.lineCount}</td>
+													<td className="px-3 py-3 align-top">
+														{formatCurrency(po.grossAmount)} / {formatCurrency(po.taxAmount)}
+													</td>
+													<td className="px-3 py-3 align-top">{formatCurrency(po.totalAmount)}</td>
+													<td className="px-3 py-3 align-top">
+														<span
+															className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(po.status)}`}
+														>
+															{po.status}
+														</span>
+													</td>
+												</tr>
+											))}
+											{pos.length === 0 ? (
+												<tr>
+													<td className="text-muted-foreground px-3 py-8 text-center" colSpan={6}>
+														No purchase orders yet.
+													</td>
+												</tr>
+											) : null}
+										</tbody>
+									</table>
+								</RecordTableViewport>
 								<RecordPagination {...poPagination} itemLabel="purchase orders" />
 							</div>
 						) : null}
 
 						{activeTab === "invoices" ? (
-							<div className="space-y-5">
-								<table className="w-full min-w-6xl text-sm">
-									<thead>
-										<tr className="bg-muted/60 border-b text-left">
-											<th className="px-3 py-2 font-semibold">Invoice No.</th>
-											<th className="px-3 py-2 font-semibold">Supplier</th>
-											<th className="px-3 py-2 font-semibold">Matched PO</th>
-											<th className="px-3 py-2 font-semibold">Total / Balance</th>
-											<th className="px-3 py-2 font-semibold">Payment Status</th>
-											<th className="px-3 py-2 font-semibold">Actions</th>
-										</tr>
-									</thead>
-									<tbody>
-										{invoicePagination.pageItems.map(inv => (
-											<tr key={inv.id} className="border-b last:border-0">
-												<td className="px-3 py-3 align-top">
-													<div className="font-medium">{inv.invoiceNo}</div>
-													<div className="text-muted-foreground text-xs">#{inv.id}</div>
-												</td>
-												<td className="px-3 py-3 align-top">{inv.supplierName ?? "-"}</td>
-												<td className="px-3 py-3 align-top">{inv.purchaseOrderNo ?? "-"}</td>
-												<td className="px-3 py-3 align-top">
-													{formatCurrency(inv.totalAmount)} / {formatCurrency(inv.balanceDue)}
-												</td>
-												<td className="px-3 py-3 align-top">
-													{paymentStatus(inv) === "Paid" ? (
-														<span className="inline-flex rounded-full bg-emerald-100 px-2 py-1 text-xs font-medium text-emerald-700">
-															Paid
-														</span>
-													) : (
-														<span className="inline-flex rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-700">
-															For Payment
-														</span>
-													)}
-												</td>
-												<td className="px-3 py-3 align-top">
-													<div className="flex flex-wrap gap-1">
-														<Button
-															type="button"
-															size="sm"
-															variant="outline"
-															onClick={() => setViewInvoice(inv)}
-														>
-															View
-														</Button>
-													</div>
-												</td>
+							<div className="min-w-0 space-y-5">
+								<RecordTableViewport>
+									<table className="w-full min-w-6xl text-sm">
+										<thead>
+											<tr className="bg-muted/60 border-b text-left">
+												<th className="px-3 py-2 font-semibold">Invoice No.</th>
+												<th className="px-3 py-2 font-semibold">Supplier</th>
+												<th className="px-3 py-2 font-semibold">Matched PO</th>
+												<th className="px-3 py-2 font-semibold">Total / Balance</th>
+												<th className="px-3 py-2 font-semibold">Payment Status</th>
+												<th className="px-3 py-2 font-semibold">Actions</th>
 											</tr>
-										))}
-										{invoices.length === 0 ? (
-											<tr>
-												<td className="text-muted-foreground px-3 py-8 text-center" colSpan={6}>
-													No purchase invoices yet.
-												</td>
-											</tr>
-										) : null}
-									</tbody>
-								</table>
+										</thead>
+										<tbody>
+											{invoicePagination.pageItems.map(inv => (
+												<tr key={inv.id} className="border-b last:border-0">
+													<td className="px-3 py-3 align-top">
+														<div className="font-medium">{inv.invoiceNo}</div>
+														<div className="text-muted-foreground text-xs">#{inv.id}</div>
+													</td>
+													<td className="px-3 py-3 align-top">{inv.supplierName ?? "-"}</td>
+													<td className="px-3 py-3 align-top">{inv.purchaseOrderNo ?? "-"}</td>
+													<td className="px-3 py-3 align-top">
+														{formatCurrency(inv.totalAmount)} / {formatCurrency(inv.balanceDue)}
+													</td>
+													<td className="px-3 py-3 align-top">
+														{paymentStatus(inv) === "Paid" ? (
+															<span className="inline-flex rounded-full bg-emerald-100 px-2 py-1 text-xs font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+																Paid
+															</span>
+														) : (
+															<span className="inline-flex rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+																For Payment
+															</span>
+														)}
+													</td>
+													<td className="px-3 py-3 align-top">
+														<div className="flex flex-wrap gap-1">
+															<Button
+																type="button"
+																size="sm"
+																variant="outline"
+																onClick={() => setViewInvoice(inv)}
+															>
+																View
+															</Button>
+														</div>
+													</td>
+												</tr>
+											))}
+											{invoices.length === 0 ? (
+												<tr>
+													<td className="text-muted-foreground px-3 py-8 text-center" colSpan={6}>
+														No purchase invoices yet.
+													</td>
+												</tr>
+											) : null}
+										</tbody>
+									</table>
+								</RecordTableViewport>
 								<RecordPagination {...invoicePagination} itemLabel="purchase invoices" />
 							</div>
 						) : null}
 
 						{activeTab === "vouchers" ? (
-							<div className="space-y-5">
-								<table className="w-full min-w-5xl text-sm">
-									<thead>
-										<tr className="bg-muted/60 border-b text-left">
-											<th className="px-3 py-2 font-semibold">Voucher No.</th>
-											<th className="px-3 py-2 font-semibold">Invoice</th>
-											<th className="px-3 py-2 font-semibold">Supplier</th>
-											<th className="px-3 py-2 font-semibold">Amount</th>
-											<th className="px-3 py-2 font-semibold">Payment Journal</th>
-											<th className="px-3 py-2 font-semibold">Status</th>
-											<th className="px-3 py-2 font-semibold">Actions</th>
-										</tr>
-									</thead>
-									<tbody>
-										{voucherPagination.pageItems.map(v => (
-											<tr key={v.id} className="border-b last:border-0">
-												<td className="px-3 py-3 align-top">{v.voucherNo}</td>
-												<td className="px-3 py-3 align-top">{v.supplierInvoiceNo}</td>
-												<td className="px-3 py-3 align-top">{v.supplierName ?? "-"}</td>
-												<td className="px-3 py-3 align-top">{formatCurrency(v.amount)}</td>
-												<td className="px-3 py-3 align-top">{v.paymentJournalRef ?? "-"}</td>
-												<td className="px-3 py-3 align-top">
-													<span
-														className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(v.status)}`}
-													>
-														{v.status}
-													</span>
-												</td>
-												<td className="px-3 py-3 align-top">
-													{v.status === "paid" ? (
-														<Button
-															type="button"
-															size="sm"
-															variant="destructive"
-															onClick={() => handleReverseVoucher(v.id)}
+							<div className="min-w-0 space-y-5">
+								<RecordTableViewport>
+									<table className="w-full min-w-5xl text-sm">
+										<thead>
+											<tr className="bg-muted/60 border-b text-left">
+												<th className="px-3 py-2 font-semibold">Voucher No.</th>
+												<th className="px-3 py-2 font-semibold">Invoice</th>
+												<th className="px-3 py-2 font-semibold">Supplier</th>
+												<th className="px-3 py-2 font-semibold">Amount</th>
+												<th className="px-3 py-2 font-semibold">Payment Journal</th>
+												<th className="px-3 py-2 font-semibold">Status</th>
+												<th className="px-3 py-2 font-semibold">Actions</th>
+											</tr>
+										</thead>
+										<tbody>
+											{voucherPagination.pageItems.map(v => (
+												<tr key={v.id} className="border-b last:border-0">
+													<td className="px-3 py-3 align-top">{v.voucherNo}</td>
+													<td className="px-3 py-3 align-top">{v.supplierInvoiceNo}</td>
+													<td className="px-3 py-3 align-top">{v.supplierName ?? "-"}</td>
+													<td className="px-3 py-3 align-top">{formatCurrency(v.amount)}</td>
+													<td className="px-3 py-3 align-top">{v.paymentJournalRef ?? "-"}</td>
+													<td className="px-3 py-3 align-top">
+														<span
+															className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(v.status)}`}
 														>
-															Reverse
-														</Button>
-													) : null}
-												</td>
-											</tr>
-										))}
-										{vouchers.length === 0 ? (
-											<tr>
-												<td className="text-muted-foreground px-3 py-8 text-center" colSpan={7}>
-													No vouchers yet.
-												</td>
-											</tr>
-										) : null}
-									</tbody>
-								</table>
+															{v.status}
+														</span>
+													</td>
+													<td className="px-3 py-3 align-top">
+														{v.status === "paid" ? (
+															<Button
+																type="button"
+																size="sm"
+																variant="destructive"
+																onClick={() => handleReverseVoucher(v.id)}
+															>
+																Reverse
+															</Button>
+														) : null}
+													</td>
+												</tr>
+											))}
+											{vouchers.length === 0 ? (
+												<tr>
+													<td className="text-muted-foreground px-3 py-8 text-center" colSpan={7}>
+														No vouchers yet.
+													</td>
+												</tr>
+											) : null}
+										</tbody>
+									</table>
+								</RecordTableViewport>
 								<RecordPagination {...voucherPagination} itemLabel="vouchers" />
 							</div>
 						) : null}
@@ -674,7 +668,9 @@ export default function AccountsPayablePage() {
 								placeholder="Notes"
 							/>
 						</div>
-						{formError ? <p className="mt-2 text-sm text-rose-600">{formError}</p> : null}
+						{formError ? (
+							<p className="mt-2 text-sm text-rose-600 dark:text-rose-400">{formError}</p>
+						) : null}
 						<div className="mt-3">
 							<Button type="button" onClick={handleCreatePo} disabled={createPo.isPending}>
 								Create Purchase Order
@@ -707,7 +703,9 @@ export default function AccountsPayablePage() {
 								placeholder="Payment Reference"
 							/>
 						</div>
-						{formError ? <p className="mt-2 text-sm text-rose-600">{formError}</p> : null}
+						{formError ? (
+							<p className="mt-2 text-sm text-rose-600 dark:text-rose-400">{formError}</p>
+						) : null}
 						<div className="mt-3">
 							<Button
 								type="button"
@@ -722,14 +720,14 @@ export default function AccountsPayablePage() {
 			</div>
 
 			<Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
-				<DialogContent className="max-h-[92vh] overflow-hidden border-slate-200 bg-slate-50 p-0 shadow-2xl sm:max-w-4xl">
-					<DialogHeader className="border-b border-slate-200 bg-white px-6 py-5">
+				<DialogContent className="dark:border-border dark:bg-muted/35 max-h-[92vh] overflow-hidden border-slate-200 bg-slate-50 p-0 shadow-2xl sm:max-w-4xl">
+					<DialogHeader className="dark:border-border dark:bg-card border-b border-slate-200 bg-white px-6 py-5">
 						<div className="flex items-start gap-3 pr-8">
 							<div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-lg font-bold text-white shadow-sm">
 								₱
 							</div>
 							<div>
-								<DialogTitle className="text-lg tracking-tight text-slate-950">
+								<DialogTitle className="dark:text-foreground text-lg tracking-tight text-slate-950">
 									Create Purchase Invoice
 								</DialogTitle>
 								<DialogDescription className="mt-1 leading-5">
@@ -741,14 +739,16 @@ export default function AccountsPayablePage() {
 					</DialogHeader>
 					<div className="max-h-[calc(92vh-10rem)] overflow-y-auto px-6 py-5">
 						<div className="space-y-5">
-							<section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+							<section className="dark:border-border dark:bg-card rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
 								<div className="mb-4 flex items-center gap-3">
-									<span className="flex size-6 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700">
+									<span className="flex size-6 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
 										1
 									</span>
 									<div>
-										<h3 className="text-sm font-semibold text-slate-900">Invoice details</h3>
-										<p className="text-xs text-slate-500">
+										<h3 className="dark:text-foreground text-sm font-semibold text-slate-900">
+											Invoice details
+										</h3>
+										<p className="text-xs text-slate-500 dark:text-slate-400">
 											Identify the supplier and source document.
 										</p>
 									</div>
@@ -808,15 +808,17 @@ export default function AccountsPayablePage() {
 								</div>
 							</section>
 
-							<section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-								<div className="flex items-center justify-between gap-4 border-b border-slate-100 px-5 py-4">
+							<section className="dark:border-border dark:bg-card overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+								<div className="dark:border-border flex items-center justify-between gap-4 border-b border-slate-100 px-5 py-4">
 									<div className="flex items-center gap-3">
-										<span className="flex size-6 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700">
+										<span className="flex size-6 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
 											2
 										</span>
 										<div>
-											<h3 className="text-sm font-semibold text-slate-900">Invoice items</h3>
-											<p className="text-xs text-slate-500">
+											<h3 className="dark:text-foreground text-sm font-semibold text-slate-900">
+												Invoice items
+											</h3>
+											<p className="text-xs text-slate-500 dark:text-slate-400">
 												Add every billable item from this supplier invoice.
 											</p>
 										</div>
@@ -827,7 +829,7 @@ export default function AccountsPayablePage() {
 								</div>
 								<div className="overflow-x-auto">
 									<div className="min-w-[640px] px-5 py-4">
-										<div className="grid grid-cols-[minmax(220px,1fr)_100px_130px_120px_36px] gap-3 px-1 pb-2 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+										<div className="grid grid-cols-[minmax(220px,1fr)_100px_130px_120px_36px] gap-3 px-1 pb-2 text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 											<span>Description</span>
 											<span>Qty</span>
 											<span>Unit cost</span>
@@ -840,7 +842,7 @@ export default function AccountsPayablePage() {
 												return (
 													<div
 														key={line.id}
-														className="grid grid-cols-[minmax(220px,1fr)_100px_130px_120px_36px] items-center gap-3 rounded-xl bg-slate-50/80 p-2"
+														className="dark:bg-muted/35 grid grid-cols-[minmax(220px,1fr)_100px_130px_120px_36px] items-center gap-3 rounded-xl bg-slate-50/80 p-2"
 													>
 														<div>
 															<Label
@@ -853,7 +855,7 @@ export default function AccountsPayablePage() {
 																id={`purchase-description-${line.id}`}
 																value={line.description}
 																placeholder="e.g. Office supplies"
-																className="bg-white"
+																className="dark:bg-card bg-white"
 																onChange={event =>
 																	updateInvoiceLine(line.id, "description", event.target.value)
 																}
@@ -869,7 +871,7 @@ export default function AccountsPayablePage() {
 																min="0"
 																step="0.0001"
 																value={line.quantity}
-																className="bg-white"
+																className="dark:bg-card bg-white"
 																onChange={event =>
 																	updateInvoiceLine(line.id, "quantity", event.target.value)
 																}
@@ -885,20 +887,20 @@ export default function AccountsPayablePage() {
 																min="0"
 																step="0.01"
 																value={line.unitCost}
-																className="bg-white"
+																className="dark:bg-card bg-white"
 																onChange={event =>
 																	updateInvoiceLine(line.id, "unitCost", event.target.value)
 																}
 															/>
 														</div>
-														<div className="pr-1 text-right text-sm font-semibold text-slate-800 tabular-nums">
+														<div className="dark:text-foreground pr-1 text-right text-sm font-semibold text-slate-800 tabular-nums">
 															{formatCurrency(lineTotal)}
 														</div>
 														<Button
 															type="button"
 															variant="ghost"
 															size="icon"
-															className="text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+															className="text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
 															disabled={invForm.lines.length === 1}
 															onClick={() => removeInvoiceLine(line.id)}
 															aria-label={`Remove item ${index + 1}`}
@@ -909,21 +911,21 @@ export default function AccountsPayablePage() {
 												)
 											})}
 										</div>
-										<div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-4">
+										<div className="dark:border-border mt-4 flex items-center justify-between border-t border-slate-100 pt-4">
 											<Button
 												type="button"
 												variant="outline"
 												size="sm"
-												className="border-blue-200 text-blue-700 hover:bg-blue-50"
+												className="border-blue-200 text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:text-blue-300 dark:hover:bg-blue-950/40"
 												onClick={addInvoiceLine}
 											>
 												+ Add line item
 											</Button>
 											<div className="flex items-baseline gap-4">
-												<span className="text-xs font-medium tracking-wide text-slate-500 uppercase">
+												<span className="text-xs font-medium tracking-wide text-slate-500 uppercase dark:text-slate-400">
 													Subtotal
 												</span>
-												<span className="text-lg font-bold text-slate-950 tabular-nums">
+												<span className="dark:text-foreground text-lg font-bold text-slate-950 tabular-nums">
 													{formatCurrency(invoiceSubtotal)}
 												</span>
 											</div>
@@ -932,10 +934,10 @@ export default function AccountsPayablePage() {
 								</div>
 							</section>
 
-							<section className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:grid-cols-2">
+							<section className="dark:border-border dark:bg-card grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:grid-cols-2">
 								<div className="md:col-span-2">
 									<div className="flex items-center gap-3">
-										<span className="flex size-6 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700">
+										<span className="flex size-6 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
 											3
 										</span>
 										<Label htmlFor="purchase-notes">Notes</Label>
@@ -953,16 +955,17 @@ export default function AccountsPayablePage() {
 								</div>
 								<div className="space-y-2 md:col-span-2">
 									<Label htmlFor="purchase-invoice-file">
-										Supplier Invoice Document <span className="text-rose-500">*</span>
+										Supplier Invoice Document{" "}
+										<span className="text-rose-500 dark:text-rose-400">*</span>
 									</Label>
 									<label
 										htmlFor="purchase-invoice-file"
-										className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-blue-200 bg-blue-50/40 px-6 py-7 text-center transition-colors hover:border-blue-400 hover:bg-blue-50"
+										className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-blue-200 bg-blue-50/40 px-6 py-7 text-center transition-colors hover:border-blue-400 hover:bg-blue-50 dark:border-blue-800 dark:bg-blue-950/40 dark:hover:bg-blue-950/40"
 									>
-										<span className="text-sm font-semibold text-slate-900">
+										<span className="dark:text-foreground text-sm font-semibold text-slate-900">
 											{supplierInvoiceFile ? supplierInvoiceFile.name : "Upload supplier invoice"}
 										</span>
-										<span className="mt-1 text-xs text-slate-500">
+										<span className="mt-1 text-xs text-slate-500 dark:text-slate-400">
 											PDF, JPG, PNG, WEBP, or other image up to 10 MB
 										</span>
 									</label>
@@ -1006,20 +1009,20 @@ export default function AccountsPayablePage() {
 						</DialogDescription>
 					</DialogHeader>
 					{viewInvoice ? (
-						<div className="grid max-h-[calc(92vh-7rem)] gap-6 overflow-y-auto bg-slate-50/60 px-6 py-6 lg:grid-cols-[minmax(320px,2fr)_minmax(0,3fr)]">
+						<div className="dark:bg-muted/35 grid max-h-[calc(92vh-7rem)] gap-6 overflow-y-auto bg-slate-50/60 px-6 py-6 lg:grid-cols-[minmax(320px,2fr)_minmax(0,3fr)]">
 							<div className="space-y-5">
-								<div className="rounded-2xl border bg-white p-5 text-sm shadow-sm">
+								<div className="dark:bg-card rounded-2xl border bg-white p-5 text-sm shadow-sm">
 									<div className="mb-4 flex items-center justify-between border-b pb-3">
 										<div>
 											<div className="text-xs font-semibold tracking-[0.16em] text-slate-400 uppercase">
 												Invoice summary
 											</div>
-											<div className="mt-1 text-sm font-semibold text-slate-900">
+											<div className="dark:text-foreground mt-1 text-sm font-semibold text-slate-900">
 												{viewInvoice.supplierName || `Supplier #${viewInvoice.supplierId ?? "-"}`}
 											</div>
 										</div>
 										<span
-											className={`rounded-full px-2.5 py-1 text-xs font-medium ${paymentStatus(viewInvoice) === "Paid" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}
+											className={`rounded-full px-2.5 py-1 text-xs font-medium ${paymentStatus(viewInvoice) === "Paid" ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300" : "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300"}`}
 										>
 											{paymentStatus(viewInvoice)}
 										</span>
@@ -1051,8 +1054,8 @@ export default function AccountsPayablePage() {
 										))}
 									</div>
 								</div>
-								<div className="overflow-hidden rounded-2xl border bg-white shadow-sm">
-									<div className="border-b bg-slate-50 px-5 py-4 text-sm font-semibold text-slate-900">
+								<div className="dark:bg-card overflow-hidden rounded-2xl border bg-white shadow-sm">
+									<div className="dark:bg-muted/35 dark:text-foreground border-b bg-slate-50 px-5 py-4 text-sm font-semibold text-slate-900">
 										Invoice Lines
 									</div>
 									{viewInvoice.lines.map(line => (
@@ -1073,29 +1076,29 @@ export default function AccountsPayablePage() {
 									))}
 								</div>
 								{viewInvoice.notes ? (
-									<div className="rounded-2xl border bg-white p-4 text-sm shadow-sm">
+									<div className="dark:bg-card rounded-2xl border bg-white p-4 text-sm shadow-sm">
 										{viewInvoice.notes}
 									</div>
 								) : null}
 							</div>
-							<div className="flex min-h-[620px] flex-col overflow-hidden rounded-2xl border bg-white shadow-sm">
-								<div className="flex items-center justify-between border-b bg-white px-5 py-4">
+							<div className="dark:bg-card flex min-h-[620px] flex-col overflow-hidden rounded-2xl border bg-white shadow-sm">
+								<div className="dark:bg-card flex items-center justify-between border-b bg-white px-5 py-4">
 									<div className="min-w-0">
 										<div className="text-xs font-semibold tracking-[0.16em] text-slate-400 uppercase">
 											Attached document
 										</div>
 										<div
-											className="mt-1 truncate text-sm font-semibold text-slate-900"
+											className="dark:text-foreground mt-1 truncate text-sm font-semibold text-slate-900"
 											title={viewInvoice.attachmentFileName ?? undefined}
 										>
 											{viewInvoice.attachmentFileName || "Supplier invoice document"}
 										</div>
 									</div>
-									<span className="ml-3 shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
+									<span className="dark:bg-muted/65 ml-3 shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600 dark:text-slate-300">
 										{viewInvoice.attachmentMimeType === "application/pdf" ? "PDF" : "Image"}
 									</span>
 								</div>
-								<div className="min-h-0 flex-1 bg-slate-100/70 p-4">
+								<div className="dark:bg-muted/65 min-h-0 flex-1 bg-slate-100/70 p-4">
 									{attachmentPreviewUrl ? (
 										viewInvoice.attachmentMimeType === "application/pdf" ||
 										viewInvoice.attachmentFileName?.toLowerCase().endsWith(".pdf") ? (

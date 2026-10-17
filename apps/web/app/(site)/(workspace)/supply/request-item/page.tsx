@@ -19,10 +19,10 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/core/components/ui/dialog"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
 import { useGamCollectionState } from "@/features/gam/components/use-gam-collection-state"
-import { UserStoryModal } from "@/features/gam/components/user-story-modal"
 
 type RequestStatus = "Draft" | "Submitted" | "Approved" | "Issued" | "Cancelled"
 
@@ -44,11 +44,15 @@ type RequestItemRow = {
 const INITIAL_ROWS: RequestItemRow[] = []
 
 function statusClassName(status: RequestStatus) {
-	if (status === "Issued") return "bg-emerald-100 text-emerald-700"
-	if (status === "Approved") return "bg-amber-100 text-amber-700"
-	if (status === "Submitted") return "bg-blue-100 text-blue-700"
-	if (status === "Cancelled") return "bg-rose-100 text-rose-700"
-	return "bg-slate-100 text-slate-700"
+	if (status === "Issued")
+		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+	if (status === "Approved")
+		return "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
+	if (status === "Submitted")
+		return "bg-blue-100 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300"
+	if (status === "Cancelled")
+		return "bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
+	return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
 }
 
 function formatDateTime(value: string) {
@@ -171,34 +175,7 @@ export default function Page() {
 			title="Issue Slip"
 			description="Supply-side issuance of end-user requisitions."
 			headerChildren={
-				<div className="flex flex-wrap items-center justify-end gap-2 md:gap-2.5">
-					<UserStoryModal
-						title="Issue Slip User Stories"
-						story="As a Supply Officer, I want to see all end-user requisitions and issue submitted requests so stock release is controlled and traceable."
-						regulatoryBasis="GAM Volume II prescribed Requisition and Issue Slip (RIS) issuance workflow."
-						schemaReference="gam_page_collections (moduleKey=enduser-request-item, collectionKey=rows)"
-						schemaColumns={[
-							"id",
-							"department",
-							"requestedBy",
-							"itemDescription",
-							"quantity",
-							"requestedQty",
-							"issuedQty",
-							"requiredDate",
-							"status",
-							"createdAt",
-							"approvedAt",
-							"issuedAt",
-						]}
-						acceptanceChecks={[
-							"Supply page shows all requisitions created by End User.",
-							"Submitted requisitions are approved first before issuing.",
-							"Supply enters issued quantity and system validates it against requested quantity.",
-							"Status changes are reflected back on End User requisition page.",
-						]}
-					/>
-				</div>
+				<div className="flex flex-wrap items-center justify-end gap-2 md:gap-2.5"></div>
 			}
 		>
 			<div className="space-y-4">
@@ -292,14 +269,14 @@ export default function Page() {
 							className="rounded-md border px-3 py-2 text-sm"
 						/>
 					</div>
-					{error && <p className="mt-2 text-sm text-rose-600">{error}</p>}
+					{error && <p className="mt-2 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
 
-					<div
+					<RecordTableViewport
 						key={`${filter}-${search}-${currentPage}`}
-						className="animate-in fade-in-0 slide-in-from-bottom-1 mt-4 overflow-x-auto duration-200"
+						className="animate-in fade-in-0 slide-in-from-bottom-1 mt-4 duration-200"
 					>
-						<table className="min-w-full divide-y divide-gray-200 text-sm">
-							<thead className="bg-gray-50">
+						<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+							<thead className="dark:bg-muted/35 bg-gray-50">
 								<tr>
 									<th className="px-3 py-2 text-left">Requisition No.</th>
 									<th className="px-3 py-2 text-left">Department</th>
@@ -379,7 +356,7 @@ export default function Page() {
 								))}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 
 					<ModulePagination
 						page={currentPage}

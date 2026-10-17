@@ -44,7 +44,7 @@ import {
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { canAccessRouteForUser } from "@/core/lib/route-access"
 import { getAccountingModulesByCategory } from "@/features/accounting-fmis/accounting-modules"
-import { BIR_FORM_CATALOG, birFormAutomation, birFormPath } from "@/features/accounting-fmis/bir-form-catalog"
+import { birFormPath, getBirFormGroups } from "@/features/accounting-fmis/bir-form-catalog"
 
 import { NavMain, type NavMainItem } from "./nav-main"
 import { NavUser } from "./nav-user"
@@ -183,21 +183,34 @@ function getQuanbySections(
 		) ?? placeholderItem("Schedules"),
 	].filter(item => item !== null)
 
-	const birForms = BIR_FORM_CATALOG.filter(
-		form => form.slug !== "2551q" && birFormAutomation(form.formNo) !== "manual_source_required"
-	)
-		.map(form =>
+	const birForms: NavMainItem[] = [
+		...[
 			routeItem(
-				`BIR Form No. ${form.formNo}`,
-				birFormPath(form.slug),
-				`${form.shortTitle}. ${form.description}`
-			)
-		)
-		.filter(item => item !== null)
+				"All BIR Forms",
+				"/accounting/bir-forms",
+				"Browse BIR forms by tax type and filing frequency."
+			),
+		].filter(item => item !== null),
+		...getBirFormGroups().flatMap(category =>
+			category.forms.flatMap(form => {
+				const item = routeItem(
+					`BIR ${form.formNo}`,
+					birFormPath(form.slug),
+					`${category.title}. ${form.frequency}. ${form.description}`
+				)
+				return item ? [{ ...item, badge: form.frequency, sectionTitle: category.shortTitle }] : []
+			})
+		),
+	]
 
 	const birCompliance = [
 		takeModule("company-profile", "Company"),
 		takeModule("products-services", "Products and Services"),
+		routeItem(
+			"Inventory Listing",
+			"/accounting/inventory-listing",
+			"Stock counts, valuation, and reconciliation."
+		),
 		takeModule("customers", "Customers"),
 		takeModule("pos-terminals", "POS Terminals"),
 		takeModule("discounts", "Discounts"),
@@ -256,14 +269,14 @@ function QuickSourceDocumentAction() {
 			description: "Create customer invoices that feed the Sales Book Journal.",
 			manualHref: "/accounting/sales-invoice?create=1",
 			icon: Invoice01Icon,
-			iconClassName: "bg-emerald-100 text-emerald-700",
+			iconClassName: "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300",
 		},
 		{
 			title: "Purchase Invoice",
 			description: "Create supplier invoices that feed the Purchases Book Journal.",
 			manualHref: "/accounting/accounts-payable?tab=invoices&create=1",
 			icon: File01Icon,
-			iconClassName: "bg-amber-100 text-amber-700",
+			iconClassName: "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300",
 		},
 	] as const
 
@@ -276,7 +289,7 @@ function QuickSourceDocumentAction() {
 						onClick={() => setOpen(true)}
 						aria-label="Add source document"
 						tooltip={isCollapsed ? { children: "Add source document" } : undefined}
-						className="bg-primary text-primary-foreground hover:bg-primary/90 h-10 w-full rounded-xl px-3 shadow-sm transition-colors"
+						className="bg-primary text-primary-foreground hover:bg-primary/90 h-9 w-full rounded-md px-3 transition-colors"
 					>
 						<HugeiconsIcon icon={PlusSignIcon} className="size-4 shrink-0" strokeWidth={2.3} />
 						{!isCollapsed ? (

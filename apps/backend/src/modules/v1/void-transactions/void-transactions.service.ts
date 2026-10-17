@@ -18,6 +18,8 @@ import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 import { createPostedAdjustmentDocument } from "@/modules/v1/adjustment-documents/adjustment-document.factory"
 
+import { voidBranchScope, voidInvoiceMatchesWorkspace } from "./void-workspace"
+
 type VoidOutput = V1Outputs["voidTransactions"]["list"][number]
 type VoidListInput = NonNullable<V1Inputs["voidTransactions"]["list"]>
 type VoidRequestInput = V1Inputs["voidTransactions"]["request"]
@@ -578,7 +580,7 @@ export class VoidTransactionsService {
 
 	private async resolveUserWorkspace(actorId: string) {
 		const [actor] = await this.db
-			.select({ companyId: users.companyId, branchId: users.branchId })
+			.select({ companyId: users.companyId, branchId: users.branchId, role: users.role })
 			.from(users)
 			.where(eq(users.id, actorId))
 			.limit(1)
@@ -587,15 +589,15 @@ export class VoidTransactionsService {
 				"The authenticated user is not assigned to a company workspace."
 			)
 		}
-		return { companyId: actor.companyId, branchId: actor.branchId ?? null }
+		return {
+			companyId: actor.companyId,
+			branchId: voidBranchScope(actor.role, actor.branchId ?? null),
+		}
 	}
 
 	private async assertCompany(companyId: string, branchId: number | null, actorId: string) {
 		const workspace = await this.resolveUserWorkspace(actorId)
-		if (
-			workspace.companyId !== companyId ||
-			(workspace.branchId !== null && workspace.branchId !== branchId)
-		) {
+		if (!voidInvoiceMatchesWorkspace(workspace, { companyId, branchId })) {
 			throw new NotFoundException(
 				"The requested void transaction was not found in this company and branch workspace."
 			)

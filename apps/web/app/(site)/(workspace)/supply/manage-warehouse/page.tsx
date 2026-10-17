@@ -3,6 +3,7 @@
 import { useState } from "react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 
 type Warehouse = {
 	id: string
@@ -46,48 +47,56 @@ export default function Page() {
 						</div>
 					</div>
 
-					<div className="overflow-x-auto">
-						<table className="min-w-full divide-y divide-gray-200">
-							<thead className="bg-gray-50">
+					<RecordTableViewport className="">
+						<table className="dark:divide-border min-w-full divide-y divide-gray-200">
+							<thead className="dark:bg-muted/35 bg-gray-50">
 								<tr>
-									<th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase">
+									<th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-slate-400">
 										Warehouse
 									</th>
-									<th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase">
+									<th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-slate-400">
 										Building
 									</th>
-									<th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase">
+									<th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-slate-400">
 										Products
 									</th>
-									<th className="px-6 py-3 text-center text-xs font-medium tracking-wider text-gray-500 uppercase">
+									<th className="px-6 py-3 text-center text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-slate-400">
 										Actions
 									</th>
 								</tr>
 							</thead>
-							<tbody className="bg-background divide-y divide-gray-200">
+							<tbody className="bg-background dark:divide-border divide-y divide-gray-200">
 								{MOCK_WAREHOUSES.slice((page - 1) * perPage, page * perPage).map(w => (
 									<tr key={w.id}>
-										<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700">{w.name}</td>
-										<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700">
+										<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700 dark:text-slate-300">
+											{w.name}
+										</td>
+										<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700 dark:text-slate-300">
 											{w.building}
 										</td>
-										<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700">
+										<td className="px-6 py-4 text-sm whitespace-nowrap text-gray-700 dark:text-slate-300">
 											{w.productsCount} items
 										</td>
 										<td className="px-6 py-4 text-center whitespace-nowrap">
 											<div className="flex items-center justify-center gap-2">
-												<button className="rounded-full border p-2 text-blue-600">👁️</button>
-												<button className="rounded-full border p-2 text-gray-600">✏️</button>
-												<button className="rounded-full border p-2 text-red-600">🗑️</button>
+												<button className="rounded-full border p-2 text-blue-600 dark:text-blue-400">
+													👁️
+												</button>
+												<button className="rounded-full border p-2 text-gray-600 dark:text-slate-300">
+													✏️
+												</button>
+												<button className="rounded-full border p-2 text-red-600 dark:text-red-400">
+													🗑️
+												</button>
 											</div>
 										</td>
 									</tr>
 								))}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 
-					<div className="mt-4 flex items-center justify-center gap-2 text-sm text-gray-600">
+					<div className="mt-4 flex items-center justify-center gap-2 text-sm text-gray-600 dark:text-slate-300">
 						<div>Showing 1 to {MOCK_WAREHOUSES.length} entries</div>
 						<div className="ml-6 flex items-center gap-2">
 							<button className="rounded-md border px-2 py-1">«</button>

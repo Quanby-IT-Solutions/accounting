@@ -26,6 +26,7 @@ import {
 	DialogTitle,
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import {
 	useCreateSupplierMutation,
 	useDeleteSupplierMutation,
@@ -78,9 +79,9 @@ const SUPPLIER_CATEGORIES = [
 ]
 
 const STATUS_COLORS: Record<SupplierStatus, string> = {
-	Active: "bg-emerald-100 text-emerald-800",
-	Inactive: "bg-slate-100 text-slate-600",
-	Blacklisted: "bg-red-100 text-red-800",
+	Active: "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300",
+	Inactive: "bg-slate-100 dark:bg-muted/65 text-slate-600 dark:text-slate-300",
+	Blacklisted: "bg-red-100 dark:bg-red-950/40 text-red-800 dark:text-red-300",
 }
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
@@ -232,14 +233,30 @@ export default function Page() {
 				<div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
 					{(
 						[
-							{ label: "Total Suppliers", value: counts.total, color: "text-slate-700" },
-							{ label: "Active", value: counts.active, color: "text-emerald-600" },
-							{ label: "Inactive", value: counts.inactive, color: "text-slate-500" },
-							{ label: "Blacklisted", value: counts.blacklisted, color: "text-red-600" },
+							{
+								label: "Total Suppliers",
+								value: counts.total,
+								color: "text-slate-700 dark:text-slate-300",
+							},
+							{
+								label: "Active",
+								value: counts.active,
+								color: "text-emerald-600 dark:text-emerald-400",
+							},
+							{
+								label: "Inactive",
+								value: counts.inactive,
+								color: "text-slate-500 dark:text-slate-400",
+							},
+							{
+								label: "Blacklisted",
+								value: counts.blacklisted,
+								color: "text-red-600 dark:text-red-400",
+							},
 						] as const
 					).map(card => (
 						<div key={card.label} className="bg-background rounded-lg border px-4 py-3 shadow-xs">
-							<p className="text-xs text-slate-500">{card.label}</p>
+							<p className="text-xs text-slate-500 dark:text-slate-400">{card.label}</p>
 							<p className={`mt-0.5 text-2xl font-bold tabular-nums ${card.color}`}>{card.value}</p>
 						</div>
 					))}
@@ -273,7 +290,9 @@ export default function Page() {
 									setPage(1)
 								}}
 								className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
-									statusFilter === s ? "bg-primary text-white" : "text-slate-500 hover:bg-slate-100"
+									statusFilter === s
+										? "bg-primary text-white"
+										: "dark:hover:bg-muted/65 text-slate-500 hover:bg-slate-100 dark:text-slate-400"
 								}`}
 							>
 								{s}
@@ -283,7 +302,7 @@ export default function Page() {
 
 					{/* Category filter */}
 					<select
-						className="focus:ring-primary/20 bg-background h-8 rounded-lg border px-2.5 text-sm text-slate-700 outline-none focus:ring-2"
+						className="focus:ring-primary/20 bg-background h-8 rounded-lg border px-2.5 text-sm text-slate-700 outline-none focus:ring-2 dark:text-slate-300"
 						value={categoryFilter}
 						onChange={e => {
 							setCategoryFilter(e.target.value)
@@ -319,35 +338,37 @@ export default function Page() {
 						</div>
 					) : (
 						<>
-							<div className="overflow-x-auto">
+							<RecordTableViewport className="">
 								<table className="min-w-full text-sm">
-									<thead className="border-b bg-gray-50">
+									<thead className="dark:bg-muted/35 border-b bg-gray-50">
 										<tr>
-											<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase">
+											<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 												Supplier
 											</th>
-											<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase">
+											<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 												TIN / PhilGEPS
 											</th>
-											<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase">
+											<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 												Contact
 											</th>
-											<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase">
+											<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 												Category
 											</th>
-											<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase">
+											<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 												Status
 											</th>
-											<th className="px-4 py-3 text-center text-xs font-semibold tracking-wide text-slate-500 uppercase">
+											<th className="px-4 py-3 text-center text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 												Actions
 											</th>
 										</tr>
 									</thead>
-									<tbody className="divide-y divide-gray-100">
+									<tbody className="dark:divide-border divide-y divide-gray-100">
 										{paginated.map(s => (
 											<tr key={s.id} className="hover:bg-muted/60 transition-colors">
 												<td className="px-4 py-3">
-													<p className="font-medium text-slate-800">{s.name}</p>
+													<p className="dark:text-foreground font-medium text-slate-800">
+														{s.name}
+													</p>
 													{s.address && (
 														<p className="mt-0.5 line-clamp-1 text-xs text-slate-400">
 															{s.address}
@@ -356,12 +377,12 @@ export default function Page() {
 												</td>
 												<td className="px-4 py-3">
 													{s.tin && (
-														<p className="text-xs text-slate-600">
+														<p className="text-xs text-slate-600 dark:text-slate-300">
 															<span className="font-medium text-slate-400">TIN</span> {s.tin}
 														</p>
 													)}
 													{s.philgepsNo && (
-														<p className="text-xs text-slate-600">
+														<p className="text-xs text-slate-600 dark:text-slate-300">
 															<span className="font-medium text-slate-400">PhilGEPS</span>{" "}
 															{s.philgepsNo}
 														</p>
@@ -372,7 +393,7 @@ export default function Page() {
 												</td>
 												<td className="px-4 py-3">
 													{s.contactPerson && (
-														<p className="flex items-center gap-1 text-xs text-slate-600">
+														<p className="flex items-center gap-1 text-xs text-slate-600 dark:text-slate-300">
 															<HugeiconsIcon
 																icon={UserAccountIcon}
 																className="size-3 shrink-0 text-slate-400"
@@ -381,7 +402,7 @@ export default function Page() {
 														</p>
 													)}
 													{s.contactNo && (
-														<p className="flex items-center gap-1 text-xs text-slate-600">
+														<p className="flex items-center gap-1 text-xs text-slate-600 dark:text-slate-300">
 															<HugeiconsIcon
 																icon={SmartPhone01Icon}
 																className="size-3 shrink-0 text-slate-400"
@@ -390,7 +411,7 @@ export default function Page() {
 														</p>
 													)}
 													{s.email && (
-														<p className="flex items-center gap-1 text-xs text-slate-600">
+														<p className="flex items-center gap-1 text-xs text-slate-600 dark:text-slate-300">
 															<HugeiconsIcon
 																icon={Mail01Icon}
 																className="size-3 shrink-0 text-slate-400"
@@ -404,7 +425,7 @@ export default function Page() {
 												</td>
 												<td className="px-4 py-3">
 													{s.category ? (
-														<span className="rounded bg-blue-50 px-2 py-0.5 text-xs text-blue-700">
+														<span className="rounded bg-blue-50 px-2 py-0.5 text-xs text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
 															{s.category}
 														</span>
 													) : (
@@ -413,7 +434,7 @@ export default function Page() {
 												</td>
 												<td className="px-4 py-3">
 													<span
-														className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_COLORS[s.status as SupplierStatus] ?? "bg-slate-100 text-slate-600"}`}
+														className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_COLORS[s.status as SupplierStatus] ?? "dark:bg-muted/65 bg-slate-100 text-slate-600 dark:text-slate-300"}`}
 													>
 														{s.status}
 													</span>
@@ -422,14 +443,14 @@ export default function Page() {
 													<div className="flex items-center justify-center gap-1">
 														<button
 															onClick={() => openEdit(s)}
-															className="rounded p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+															className="dark:hover:bg-muted/65 rounded p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:text-slate-300"
 															title="Edit"
 														>
 															<HugeiconsIcon icon={Edit02Icon} className="size-4" />
 														</button>
 														<button
 															onClick={() => openDelete(s.id)}
-															className="rounded p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
+															className="rounded p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
 															title="Delete"
 														>
 															<HugeiconsIcon icon={Delete02Icon} className="size-4" />
@@ -440,12 +461,12 @@ export default function Page() {
 										))}
 									</tbody>
 								</table>
-							</div>
+							</RecordTableViewport>
 
 							{/* Pagination */}
 							{totalPages > 1 && (
 								<div className="flex items-center justify-between border-t px-4 py-2.5">
-									<p className="text-xs text-slate-500">
+									<p className="text-xs text-slate-500 dark:text-slate-400">
 										Showing{" "}
 										<span className="font-medium">
 											{(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, filtered.length)}
@@ -456,7 +477,7 @@ export default function Page() {
 										<button
 											onClick={() => setPage(p => Math.max(1, p - 1))}
 											disabled={page === 1}
-											className="rounded px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 disabled:opacity-40"
+											className="dark:hover:bg-muted/65 rounded px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 disabled:opacity-40 dark:text-slate-400"
 										>
 											← Prev
 										</button>
@@ -465,7 +486,9 @@ export default function Page() {
 												key={p}
 												onClick={() => setPage(p)}
 												className={`rounded px-2 py-1 text-xs font-medium transition-colors ${
-													p === page ? "bg-primary text-white" : "text-slate-500 hover:bg-slate-100"
+													p === page
+														? "bg-primary text-white"
+														: "dark:hover:bg-muted/65 text-slate-500 hover:bg-slate-100 dark:text-slate-400"
 												}`}
 											>
 												{p}
@@ -474,7 +497,7 @@ export default function Page() {
 										<button
 											onClick={() => setPage(p => Math.min(totalPages, p + 1))}
 											disabled={page === totalPages}
-											className="rounded px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 disabled:opacity-40"
+											className="dark:hover:bg-muted/65 rounded px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 disabled:opacity-40 dark:text-slate-400"
 										>
 											Next →
 										</button>
@@ -501,8 +524,8 @@ export default function Page() {
 					<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 						{/* Name */}
 						<div className="sm:col-span-2">
-							<label className="mb-1 block text-xs font-medium text-slate-700">
-								Supplier Name <span className="text-red-500">*</span>
+							<label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+								Supplier Name <span className="text-red-500 dark:text-red-400">*</span>
 							</label>
 							<Input
 								placeholder="e.g. ABC Trading Corporation"
@@ -513,7 +536,7 @@ export default function Page() {
 
 						{/* TIN */}
 						<div>
-							<label className="mb-1 block text-xs font-medium text-slate-700">
+							<label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
 								TIN (Tax ID Number)
 							</label>
 							<Input
@@ -525,7 +548,7 @@ export default function Page() {
 
 						{/* PhilGEPS */}
 						<div>
-							<label className="mb-1 block text-xs font-medium text-slate-700">
+							<label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
 								PhilGEPS Registration No.
 							</label>
 							<Input
@@ -537,7 +560,9 @@ export default function Page() {
 
 						{/* Address */}
 						<div className="sm:col-span-2">
-							<label className="mb-1 block text-xs font-medium text-slate-700">Address</label>
+							<label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+								Address
+							</label>
 							<Input
 								placeholder="e.g. 123 Quezon Ave., Quezon City"
 								value={form.address}
@@ -547,7 +572,7 @@ export default function Page() {
 
 						{/* Contact Person */}
 						<div>
-							<label className="mb-1 block text-xs font-medium text-slate-700">
+							<label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
 								Contact Person
 							</label>
 							<Input
@@ -559,7 +584,7 @@ export default function Page() {
 
 						{/* Contact No */}
 						<div>
-							<label className="mb-1 block text-xs font-medium text-slate-700">
+							<label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
 								Contact Number
 							</label>
 							<Input
@@ -571,7 +596,9 @@ export default function Page() {
 
 						{/* Email */}
 						<div>
-							<label className="mb-1 block text-xs font-medium text-slate-700">Email Address</label>
+							<label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+								Email Address
+							</label>
 							<Input
 								type="email"
 								placeholder="e.g. supplier@company.com"
@@ -582,9 +609,11 @@ export default function Page() {
 
 						{/* Category */}
 						<div>
-							<label className="mb-1 block text-xs font-medium text-slate-700">Category</label>
+							<label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+								Category
+							</label>
 							<select
-								className="border-input focus:ring-primary/20 h-8 w-full rounded-lg border bg-transparent px-2.5 text-sm text-slate-700 outline-none focus:ring-2"
+								className="border-input focus:ring-primary/20 h-8 w-full rounded-lg border bg-transparent px-2.5 text-sm text-slate-700 outline-none focus:ring-2 dark:text-slate-300"
 								value={form.category}
 								onChange={e => setField("category", e.target.value)}
 							>
@@ -599,9 +628,11 @@ export default function Page() {
 
 						{/* Status */}
 						<div>
-							<label className="mb-1 block text-xs font-medium text-slate-700">Status</label>
+							<label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+								Status
+							</label>
 							<select
-								className="border-input focus:ring-primary/20 h-8 w-full rounded-lg border bg-transparent px-2.5 text-sm text-slate-700 outline-none focus:ring-2"
+								className="border-input focus:ring-primary/20 h-8 w-full rounded-lg border bg-transparent px-2.5 text-sm text-slate-700 outline-none focus:ring-2 dark:text-slate-300"
 								value={form.status}
 								onChange={e => setField("status", e.target.value as SupplierStatus)}
 							>
@@ -613,18 +644,20 @@ export default function Page() {
 
 						{/* Notes */}
 						<div className="sm:col-span-2">
-							<label className="mb-1 block text-xs font-medium text-slate-700">Notes</label>
+							<label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+								Notes
+							</label>
 							<textarea
 								rows={2}
 								placeholder="Optional remarks or notes about this supplier."
 								value={form.notes}
 								onChange={e => setField("notes", e.target.value)}
-								className="border-input focus:ring-primary/20 w-full resize-none rounded-lg border bg-transparent px-2.5 py-1.5 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:ring-2"
+								className="border-input focus:ring-primary/20 w-full resize-none rounded-lg border bg-transparent px-2.5 py-1.5 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:ring-2 dark:text-slate-300"
 							/>
 						</div>
 					</div>
 
-					{formError && <p className="text-xs text-red-600">{formError}</p>}
+					{formError && <p className="text-xs text-red-600 dark:text-red-400">{formError}</p>}
 
 					<DialogFooter>
 						<DialogClose

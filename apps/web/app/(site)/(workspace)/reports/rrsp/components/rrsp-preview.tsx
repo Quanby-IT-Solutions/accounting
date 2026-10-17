@@ -34,7 +34,7 @@ export function RrspPreview({
 	items,
 }: RrspPreviewProps) {
 	return (
-		<div className="w-full font-serif text-[11px] leading-tight text-black">
+		<div className="document-paper w-full bg-white font-serif text-[11px] leading-tight text-black">
 			<div className="border border-black">
 				<div className="border-b border-black py-2 text-center text-[12px] font-bold tracking-wide uppercase">
 					Receipt of Returned Semi-Expendable Property

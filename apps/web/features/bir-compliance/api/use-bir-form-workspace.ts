@@ -1,5 +1,6 @@
 "use client"
 
+import { useRef } from "react"
 import { toast } from "sonner"
 
 import {
@@ -10,11 +11,15 @@ import {
 
 export function useBirFormWorkspace(formType: string, silent = false) {
 	const recordsQuery = useBirFormsQuery({ formType })
-	const saveMutation = useSaveBirFormMutation(silent)
+	// This hook handles save errors; suppress the global mutation toast to avoid
+	// reporting both an automatic success and a failed save to the user.
+	const saveMutation = useSaveBirFormMutation(true)
 	const prefillMutation = usePrefillBirFormMutation(silent)
+	const saveInFlight = useRef(false)
 
 	async function persistDraft(input: {
 		id?: number
+		branchId?: number
 		reportRunId?: number
 		formNumber: string
 		filingYear: number
@@ -24,6 +29,8 @@ export function useBirFormWorkspace(formType: string, silent = false) {
 		templatePath: string
 		status?: "draft" | "generated"
 	}) {
+		if (saveInFlight.current) return null
+		saveInFlight.current = true
 		try {
 			return await saveMutation.mutateAsync({
 				formType,
@@ -36,6 +43,8 @@ export function useBirFormWorkspace(formType: string, silent = false) {
 				error instanceof Error ? error.message : `Unable to persist BIR ${formType} draft.`
 			)
 			return null
+		} finally {
+			saveInFlight.current = false
 		}
 	}
 

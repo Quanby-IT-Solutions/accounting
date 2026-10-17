@@ -396,12 +396,17 @@ function getErrorMessage(error: unknown, fallback: string) {
 }
 
 function statusClassName(status: GamStatus) {
-	if (status === "Approved") return "bg-emerald-100 text-emerald-700"
-	if (status === "Submitted") return "bg-blue-100 text-blue-700"
-	if (status === "Closed") return "bg-violet-100 text-violet-700"
-	if (status === "Returned") return "bg-amber-100 text-amber-700"
-	if (status === "Cancelled") return "bg-rose-100 text-rose-700"
-	return "bg-slate-100 text-slate-700"
+	if (status === "Approved")
+		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+	if (status === "Submitted")
+		return "bg-blue-100 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300"
+	if (status === "Closed")
+		return "bg-violet-100 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300"
+	if (status === "Returned")
+		return "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
+	if (status === "Cancelled")
+		return "bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
+	return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
 }
 
 function getFieldById(fields: GamField[], id: string): GamField | undefined {
@@ -1231,7 +1236,7 @@ function renderFieldInput(
 			min={isNumber ? 0 : undefined}
 			step={step}
 			readOnly={isReadonly || undefined}
-			className={`w-full rounded-md border px-3 py-2 text-sm${isReadonly ? "bg-muted text-slate-500" : ""}`}
+			className={`w-full rounded-md border px-3 py-2 text-sm${isReadonly ? "bg-muted text-slate-500 dark:text-slate-400" : ""}`}
 			placeholder={field.placeholder ?? field.label}
 		/>
 	)
@@ -1850,118 +1855,113 @@ export function GamReportWorkbench({
 						</ModuleSearchFilterRow>
 
 						<ModuleTableShell>
-							<div className="mt-4 overflow-x-auto">
-								<table className="min-w-full divide-y divide-gray-200 text-sm">
-									<thead className="bg-gray-50">
-										<tr>
-											<th className="px-3 py-2 text-left">{reportCode} No.</th>
-											{fields.slice(0, 4).map(field => (
-												<th key={`header-${field.id}`} className="px-3 py-2 text-left">
-													{field.label}
-												</th>
-											))}
-											<th className="px-3 py-2 text-left">Status</th>
-											<th className="px-3 py-2 text-left">Actions</th>
-										</tr>
-									</thead>
-									<tbody>
-										{paginatedRows.length === 0 && (
-											<tr>
-												<td
-													colSpan={fields.length + 4}
-													className="text-muted-foreground px-3 py-8 text-center text-sm"
-												>
-													No records found.
-												</td>
-											</tr>
-										)}
-										{paginatedRows.map(row => (
-											<tr key={row.id} className="border-b align-top">
-												<td className="px-3 py-2 font-medium">
-													<p>{row.id}</p>
-													<p className="text-muted-foreground text-xs">
-														{formatDateTime(row.updatedAt)}
-													</p>
-												</td>
-												{fields.slice(0, 4).map(field => (
-													<td
-														key={`${row.id}-${field.id}`}
-														className="text-muted-foreground px-3 py-2 text-xs"
-													>
-														{getRowValues(row)[field.id] || "-"}
-													</td>
-												))}
-												<td className="px-3 py-2">
-													<span
-														className={`inline-flex rounded-full px-2 py-0.5 text-xs ${statusClassName(row.status)}`}
-													>
-														{row.status}
-													</span>
-												</td>
-												<td className="px-3 py-2">
-													<DataTableRowActions
-														row={row}
-														onView={target => openViewModal(target)}
-														onEdit={target => openEditModal(target)}
-														onDelete={target => {
-															if (onDelete) {
-																void (async () => {
-																	const loadingId = toast.loading("Deleting record...")
-																	try {
-																		await onDelete(target.id)
-																		toast.dismiss(loadingId)
-																		toast.success("Record deleted.")
-																	} catch (error) {
-																		const message = getErrorMessage(
-																			error,
-																			"Failed to delete record."
-																		)
-																		toast.dismiss(loadingId)
-																		toast.error(message)
-																	}
-																})()
-																return
-															}
-															setRows(prev => prev.filter(current => current.id !== target.id))
-															toast.success("Record deleted.")
-														}}
-														customActions={[
-															...(row.status === "Draft"
-																? [
-																		{
-																			label: "Submit",
-																			onClick: (target: GamRow) =>
-																				updateStatus(target.id, "Submitted"),
-																		},
-																	]
-																: []),
-															{
-																label: "Export PDF",
-																onClick: (target: GamRow) => logExport("PDF", target.id),
-															},
-															{
-																label: "Export XLSX",
-																onClick: (target: GamRow) => logExport("XLSX", target.id),
-															},
-														]}
-													/>
-												</td>
-											</tr>
+							<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+								<thead className="dark:bg-muted/35 bg-gray-50">
+									<tr>
+										<th className="px-3 py-2 text-left">{reportCode} No.</th>
+										{fields.slice(0, 4).map(field => (
+											<th key={`header-${field.id}`} className="px-3 py-2 text-left">
+												{field.label}
+											</th>
 										))}
-									</tbody>
-								</table>
-							</div>
-							<ModulePagination
-								page={page}
-								totalPages={totalPages}
-								onPageChange={setPage}
-								pageSize={pageSize}
-								onPageSizeChange={size => {
-									setPageSize(size)
-									setPage(1)
-								}}
-							/>
+										<th className="px-3 py-2 text-left">Status</th>
+										<th className="px-3 py-2 text-left">Actions</th>
+									</tr>
+								</thead>
+								<tbody>
+									{paginatedRows.length === 0 && (
+										<tr>
+											<td
+												colSpan={fields.length + 4}
+												className="text-muted-foreground px-3 py-8 text-center text-sm"
+											>
+												No records found.
+											</td>
+										</tr>
+									)}
+									{paginatedRows.map(row => (
+										<tr key={row.id} className="border-b align-top">
+											<td className="px-3 py-2 font-medium">
+												<p>{row.id}</p>
+												<p className="text-muted-foreground text-xs">
+													{formatDateTime(row.updatedAt)}
+												</p>
+											</td>
+											{fields.slice(0, 4).map(field => (
+												<td
+													key={`${row.id}-${field.id}`}
+													className="text-muted-foreground px-3 py-2 text-xs"
+												>
+													{getRowValues(row)[field.id] || "-"}
+												</td>
+											))}
+											<td className="px-3 py-2">
+												<span
+													className={`inline-flex rounded-full px-2 py-0.5 text-xs ${statusClassName(row.status)}`}
+												>
+													{row.status}
+												</span>
+											</td>
+											<td className="px-3 py-2">
+												<DataTableRowActions
+													row={row}
+													onView={target => openViewModal(target)}
+													onEdit={target => openEditModal(target)}
+													onDelete={target => {
+														if (onDelete) {
+															void (async () => {
+																const loadingId = toast.loading("Deleting record...")
+																try {
+																	await onDelete(target.id)
+																	toast.dismiss(loadingId)
+																	toast.success("Record deleted.")
+																} catch (error) {
+																	const message = getErrorMessage(error, "Failed to delete record.")
+																	toast.dismiss(loadingId)
+																	toast.error(message)
+																}
+															})()
+															return
+														}
+														setRows(prev => prev.filter(current => current.id !== target.id))
+														toast.success("Record deleted.")
+													}}
+													customActions={[
+														...(row.status === "Draft"
+															? [
+																	{
+																		label: "Submit",
+																		onClick: (target: GamRow) =>
+																			updateStatus(target.id, "Submitted"),
+																	},
+																]
+															: []),
+														{
+															label: "Export PDF",
+															onClick: (target: GamRow) => logExport("PDF", target.id),
+														},
+														{
+															label: "Export XLSX",
+															onClick: (target: GamRow) => logExport("XLSX", target.id),
+														},
+													]}
+												/>
+											</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
 						</ModuleTableShell>
+						<ModulePagination
+							page={page}
+							totalPages={totalPages}
+							onPageChange={setPage}
+							pageSize={pageSize}
+							onPageSizeChange={size => {
+								setPageSize(size)
+								setPage(1)
+							}}
+						/>
 					</div>
 				</ModuleSection>
 			</div>
@@ -2078,7 +2078,7 @@ export function GamReportWorkbench({
 							{getIirupFieldSections(fields).map(section => (
 								<div key={section.label} className="space-y-3">
 									<div className="border-b border-emerald-500 pb-1">
-										<p className="text-xs font-semibold tracking-wide text-emerald-700">
+										<p className="text-xs font-semibold tracking-wide text-emerald-700 dark:text-emerald-300">
 											{section.label}
 										</p>
 									</div>
@@ -2113,9 +2113,11 @@ export function GamReportWorkbench({
 								{reportCode === "PTR" ? (
 									<>
 										{/* Document Information Section */}
-										<div className="bg-background overflow-hidden rounded-lg border border-slate-200 shadow-sm">
-											<div className="bg-muted border-b border-slate-200 px-6 py-4">
-												<h3 className="text-sm font-medium text-slate-900">Document Information</h3>
+										<div className="bg-background dark:border-border overflow-hidden rounded-lg border border-slate-200 shadow-sm">
+											<div className="bg-muted dark:border-border border-b border-slate-200 px-6 py-4">
+												<h3 className="dark:text-foreground text-sm font-medium text-slate-900">
+													Document Information
+												</h3>
 											</div>
 											<div className="p-6">
 												<div className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
@@ -2135,9 +2137,13 @@ export function GamReportWorkbench({
 
 														return (
 															<div key={field.id} className={isFullWidth ? "md:col-span-2" : ""}>
-																<label className="mb-1.5 block text-sm font-medium text-slate-700">
+																<label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
 																	{field.label}
-																	{field.required ? <span className="text-slate-500"> *</span> : ""}
+																	{field.required ? (
+																		<span className="text-slate-500 dark:text-slate-400"> *</span>
+																	) : (
+																		""
+																	)}
 																</label>
 																{renderFieldInput(field, form[field.id] ?? "", value =>
 																	updateFormField(field.id, value)
@@ -2150,9 +2156,11 @@ export function GamReportWorkbench({
 										</div>
 
 										{/* Transfer Details Section */}
-										<div className="bg-background overflow-hidden rounded-lg border border-slate-200 shadow-sm">
-											<div className="bg-muted border-b border-slate-200 px-6 py-4">
-												<h3 className="text-sm font-medium text-slate-900">Transfer Details</h3>
+										<div className="bg-background dark:border-border overflow-hidden rounded-lg border border-slate-200 shadow-sm">
+											<div className="bg-muted dark:border-border border-b border-slate-200 px-6 py-4">
+												<h3 className="dark:text-foreground text-sm font-medium text-slate-900">
+													Transfer Details
+												</h3>
 											</div>
 											<div className="p-6">
 												<div className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
@@ -2162,9 +2170,13 @@ export function GamReportWorkbench({
 														if (!field) return null
 														return (
 															<div key={field.id}>
-																<label className="mb-1.5 block text-sm font-medium text-slate-700">
+																<label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
 																	{field.label}
-																	{field.required ? <span className="text-slate-500"> *</span> : ""}
+																	{field.required ? (
+																		<span className="text-slate-500 dark:text-slate-400"> *</span>
+																	) : (
+																		""
+																	)}
 																</label>
 																{renderFieldInput(field, form[field.id] ?? "", value =>
 																	updateFormField(field.id, value)
@@ -2180,7 +2192,7 @@ export function GamReportWorkbench({
 															if (!field) return null
 															return (
 																<div key={field.id}>
-																	<label className="mb-1.5 block text-sm font-medium text-slate-700">
+																	<label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
 																		{field.label}
 																	</label>
 																	{renderFieldInput(field, form[field.id] ?? "", value =>
@@ -2199,9 +2211,13 @@ export function GamReportWorkbench({
 														if (!field) return null
 														return (
 															<div key={field.id} className="md:col-span-2">
-																<label className="mb-1.5 block text-sm font-medium text-slate-700">
+																<label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
 																	{field.label}
-																	{field.required ? <span className="text-slate-500"> *</span> : ""}
+																	{field.required ? (
+																		<span className="text-slate-500 dark:text-slate-400"> *</span>
+																	) : (
+																		""
+																	)}
 																</label>
 																{renderFieldInput(field, form[field.id] ?? "", value =>
 																	updateFormField(field.id, value)
@@ -2214,9 +2230,11 @@ export function GamReportWorkbench({
 										</div>
 
 										{/* Signatories Section */}
-										<div className="bg-background overflow-hidden rounded-lg border border-slate-200 shadow-sm">
-											<div className="bg-muted border-b border-slate-200 px-6 py-4">
-												<h3 className="text-sm font-medium text-slate-900">Signatories</h3>
+										<div className="bg-background dark:border-border overflow-hidden rounded-lg border border-slate-200 shadow-sm">
+											<div className="bg-muted dark:border-border border-b border-slate-200 px-6 py-4">
+												<h3 className="dark:text-foreground text-sm font-medium text-slate-900">
+													Signatories
+												</h3>
 											</div>
 											<div className="p-6">
 												<div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
@@ -2251,9 +2269,9 @@ export function GamReportWorkbench({
 													].map(section => (
 														<div
 															key={section.label}
-															className="bg-muted flex flex-col rounded-lg border border-slate-200 p-5 shadow-sm"
+															className="bg-muted dark:border-border flex flex-col rounded-lg border border-slate-200 p-5 shadow-sm"
 														>
-															<h4 className="mb-5 text-xs font-bold tracking-wider text-slate-500 uppercase">
+															<h4 className="mb-5 text-xs font-bold tracking-wider text-slate-500 uppercase dark:text-slate-400">
 																{section.label}
 															</h4>
 															<div className="flex-1 space-y-4">
@@ -2262,10 +2280,13 @@ export function GamReportWorkbench({
 																	if (!field) return null
 																	return (
 																		<div key={field.id}>
-																			<label className="mb-1.5 block text-xs font-medium text-slate-700">
+																			<label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
 																				{field.label}
 																				{field.required ? (
-																					<span className="text-slate-500"> *</span>
+																					<span className="text-slate-500 dark:text-slate-400">
+																						{" "}
+																						*
+																					</span>
 																				) : (
 																					""
 																				)}
@@ -2285,7 +2306,7 @@ export function GamReportWorkbench({
 									</>
 								) : (
 									/* Default Layout for non-PTR */
-									<div className="bg-background overflow-hidden rounded-lg border border-slate-200 shadow-sm">
+									<div className="bg-background dark:border-border overflow-hidden rounded-lg border border-slate-200 shadow-sm">
 										<div className="p-6">
 											<div className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
 												{fields
@@ -2304,9 +2325,13 @@ export function GamReportWorkbench({
 
 														return (
 															<div key={field.id} className={isLongField ? "md:col-span-2" : ""}>
-																<label className="mb-1.5 block text-sm font-medium text-slate-700">
+																<label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
 																	{field.label}
-																	{field.required ? <span className="text-slate-500"> *</span> : ""}
+																	{field.required ? (
+																		<span className="text-slate-500 dark:text-slate-400"> *</span>
+																	) : (
+																		""
+																	)}
 																</label>
 																{renderFieldInput(field, form[field.id] ?? "", value =>
 																	updateFormField(field.id, value)
@@ -2321,32 +2346,32 @@ export function GamReportWorkbench({
 							</TabsContent>
 
 							<TabsContent value="details" className="mt-6 space-y-4">
-								<div className="bg-background overflow-hidden rounded-lg border border-slate-200 shadow-sm">
+								<div className="bg-background dark:border-border overflow-hidden rounded-lg border border-slate-200 shadow-sm">
 									<div className="overflow-x-auto">
-										<table className="min-w-full divide-y divide-slate-200 text-sm">
+										<table className="dark:divide-border min-w-full divide-y divide-slate-200 text-sm">
 											<thead className="bg-muted">
 												<tr>
 													{tableFields.map(field => (
 														<th
 															key={`table-header-${field.id}`}
-															className="px-4 py-3 text-left text-xs font-semibold tracking-wider text-slate-500 uppercase"
+															className="px-4 py-3 text-left text-xs font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400"
 														>
 															{field.label}
 														</th>
 													))}
-													<th className="w-24 px-4 py-3 text-center text-xs font-semibold tracking-wider text-slate-500 uppercase">
+													<th className="w-24 px-4 py-3 text-center text-xs font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
 														Action
 													</th>
 												</tr>
 											</thead>
-											<tbody className="bg-background divide-y divide-slate-200">
+											<tbody className="bg-background dark:divide-border divide-y divide-slate-200">
 												{tableRows.length === 0 ? (
 													<tr>
 														<td colSpan={tableFields.length + 1} className="px-4 py-12 text-center">
-															<span className="block text-sm font-medium text-slate-700">
+															<span className="block text-sm font-medium text-slate-700 dark:text-slate-300">
 																No items added
 															</span>
-															<span className="mt-1 block text-sm text-slate-500">
+															<span className="mt-1 block text-sm text-slate-500 dark:text-slate-400">
 																Click &quot;Add Row&quot; below to input details.
 															</span>
 														</td>
@@ -2371,7 +2396,7 @@ export function GamReportWorkbench({
 																	onClick={() =>
 																		setTableRows(prev => prev.filter((_, i) => i !== rowIndex))
 																	}
-																	className="inline-flex items-center justify-center rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 focus:ring-2 focus:ring-rose-500 focus:ring-offset-1 focus:outline-none"
+																	className="inline-flex items-center justify-center rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 focus:ring-2 focus:ring-rose-500 focus:ring-offset-1 focus:outline-none dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
 																>
 																	Remove
 																</button>
@@ -2384,13 +2409,13 @@ export function GamReportWorkbench({
 									</div>
 
 									{/* Footer Action Area */}
-									<div className="bg-muted border-t border-slate-200 px-4 py-3">
+									<div className="bg-muted dark:border-border border-t border-slate-200 px-4 py-3">
 										<button
 											type="button"
 											onClick={() =>
 												setTableRows(prev => [...prev, buildInitialTableRow(tableFields)])
 											}
-											className="bg-background hover:bg-muted inline-flex items-center justify-center rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition-colors focus:ring-2 focus:ring-slate-900 focus:ring-offset-1 focus:outline-none"
+											className="bg-background hover:bg-muted dark:border-border inline-flex items-center justify-center rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition-colors focus:ring-2 focus:ring-slate-900 focus:ring-offset-1 focus:outline-none dark:text-slate-300"
 										>
 											+ Add Row
 										</button>
@@ -2763,7 +2788,7 @@ export function GamReportWorkbench({
 										{fields.map(field => (
 											<tr key={`preview-${field.id}`}>
 												<td className="border p-2 align-top font-medium">{field.label}</td>
-												<td className="border p-2 align-top text-slate-700">
+												<td className="border p-2 align-top text-slate-700 dark:text-slate-300">
 													{formatFieldValue(form[field.id] ?? "", field.type, field.numberType)}
 												</td>
 											</tr>
@@ -2780,7 +2805,7 @@ export function GamReportWorkbench({
 													{tableFields.map(field => (
 														<th
 															key={`table-header-${field.id}`}
-															className="border bg-gray-50 p-2 text-left"
+															className="dark:bg-muted/35 border bg-gray-50 p-2 text-left"
 														>
 															{field.label}
 														</th>

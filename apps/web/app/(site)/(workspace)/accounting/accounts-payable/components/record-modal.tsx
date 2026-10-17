@@ -49,7 +49,7 @@ export function RecordModal({
 						</div>
 						<div className={`flex-1 ${preview ? "px-6 py-4" : "mt-4"}`}>{form}</div>
 						{error && (
-							<div className="mx-6 mb-2 flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+							<div className="mx-6 mb-2 flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300">
 								<HugeiconsIcon icon={AlertCircle} className="size-4 shrink-0" />
 								{error}
 							</div>
@@ -68,13 +68,15 @@ export function RecordModal({
 					{preview && (
 						<div className="bg-muted flex min-h-0 flex-1 flex-col overflow-hidden">
 							<div className="border-border bg-background shrink-0 border-b px-6 pt-6 pb-4">
-								<h3 className="text-base font-semibold text-gray-900">Document Preview</h3>
+								<h3 className="dark:text-foreground text-base font-semibold text-gray-900">
+									Document Preview
+								</h3>
 								<p className="text-muted-foreground mt-0.5 text-xs">
 									Preview updates while you edit fields.
 								</p>
 							</div>
 							<div className="min-h-0 flex-1 overflow-y-auto p-6">
-								<div className="bg-background rounded-lg border border-gray-200 shadow-sm">
+								<div className="bg-background dark:border-border rounded-lg border border-gray-200 shadow-sm">
 									{preview}
 								</div>
 							</div>

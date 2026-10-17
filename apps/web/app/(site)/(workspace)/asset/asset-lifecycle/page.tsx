@@ -3,8 +3,11 @@
 import { useEffect, useMemo, useState } from "react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
-
-import { useAssetLifecycleEventsQuery, useAssetQuery, useAssetsQuery } from "@/features/assets/api/use-assets"
+import {
+	useAssetLifecycleEventsQuery,
+	useAssetQuery,
+	useAssetsQuery,
+} from "@/features/assets/api/use-assets"
 import {
 	downloadCsv,
 	eventTone,
@@ -110,7 +113,7 @@ export default function AssetLifecyclePage() {
 					</div>
 					<div className="border-border bg-card rounded-2xl border p-4 shadow-sm">
 						<p className="text-muted-foreground text-sm">Active assets</p>
-						<p className="mt-2 text-2xl font-semibold text-emerald-700">
+						<p className="mt-2 text-2xl font-semibold text-emerald-700 dark:text-emerald-300">
 							{formatCount(activeAssets)}
 						</p>
 					</div>
@@ -149,7 +152,7 @@ export default function AssetLifecyclePage() {
 						</div>
 
 						{selectedAsset ? (
-							<div className="border-border bg-muted/25 text-muted-foreground xl:min-w-md grid gap-3 rounded-2xl border p-4 text-sm md:grid-cols-2">
+							<div className="border-border bg-muted/25 text-muted-foreground grid gap-3 rounded-2xl border p-4 text-sm md:grid-cols-2 xl:min-w-md">
 								<div>
 									<p className="text-foreground font-medium">{selectedAsset.assetTag}</p>
 									<p className="mt-1">{selectedAsset.description}</p>
@@ -180,7 +183,7 @@ export default function AssetLifecyclePage() {
 							className="border-border bg-card relative rounded-2xl border p-5 shadow-sm"
 						>
 							{index < events.length - 1 ? (
-								<div className="bg-border absolute left-8 top-full h-4 w-px" />
+								<div className="bg-border absolute top-full left-8 h-4 w-px" />
 							) : null}
 							<div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
 								<div className="flex items-start gap-4">

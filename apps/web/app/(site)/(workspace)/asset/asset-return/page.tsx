@@ -3,7 +3,7 @@
 import { useMemo, useState, type FormEvent } from "react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
-
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import {
 	useAssetLifecycleEventsQuery,
 	useAssetReferencesQuery,
@@ -11,6 +11,7 @@ import {
 	useCreateAssetLifecycleEventMutation,
 	type CreateAssetLifecycleEventInput,
 } from "@/features/assets/api/use-assets"
+import { AssetModal } from "@/features/assets/components/asset-modal"
 import {
 	eventTone,
 	formatCount,
@@ -20,7 +21,6 @@ import {
 	statusTone,
 	todayDateInput,
 } from "@/features/assets/lib/asset-formatters"
-import { AssetModal } from "@/features/assets/components/asset-modal"
 
 type AssetEventMode = CreateAssetLifecycleEventInput["eventType"]
 
@@ -287,10 +287,10 @@ function AssetEventWorkbench({ mode, title, description }: AssetEventWorkbenchPr
 						</div>
 					</div>
 
-					<div className="mt-4 overflow-x-auto">
+					<RecordTableViewport className="mt-4">
 						<table className="divide-border min-w-full divide-y text-sm">
 							<thead>
-								<tr className="text-muted-foreground text-left text-xs uppercase tracking-wide">
+								<tr className="text-muted-foreground text-left text-xs tracking-wide uppercase">
 									<th className="px-3 py-3 font-medium">Reference</th>
 									<th className="px-3 py-3 font-medium">Asset</th>
 									<th className="px-3 py-3 font-medium">Movement</th>
@@ -364,7 +364,7 @@ function AssetEventWorkbench({ mode, title, description }: AssetEventWorkbenchPr
 								) : null}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 				</div>
 			</div>
 
@@ -545,7 +545,7 @@ function AssetEventWorkbench({ mode, title, description }: AssetEventWorkbenchPr
 					</label>
 
 					{createMutation.error ? (
-						<div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+						<div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
 							{getErrorMessage(createMutation.error)}
 						</div>
 					) : null}
@@ -554,7 +554,6 @@ function AssetEventWorkbench({ mode, title, description }: AssetEventWorkbenchPr
 		</PsmsModulePage>
 	)
 }
-
 
 export default function AssetReturnPage() {
 	return (

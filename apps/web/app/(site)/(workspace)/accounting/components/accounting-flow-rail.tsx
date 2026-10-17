@@ -292,7 +292,7 @@ function AccountingFlowContent({ onNavigate }: { onNavigate?: () => void }) {
 	)
 }
 
-export function AccountingFlowRail() {
+export function AccountingFlowRail({ floating = false }: { floating?: boolean }) {
 	const [open, setOpen] = useState(false)
 
 	return (
@@ -301,12 +301,15 @@ export function AccountingFlowRail() {
 				render={
 					<Button
 						type="button"
-						className="fixed right-5 bottom-5 z-40 h-11 gap-2 rounded-full px-4 shadow-lg shadow-sky-900/15"
+						aria-label="Accounting workflow"
+						variant={floating ? "default" : "ghost"}
+						size="sm"
+						className={floating ? "fixed right-5 bottom-5 z-40 gap-2 shadow-sm" : "gap-2"}
 					/>
 				}
 			>
 				<HugeiconsIcon icon={WorkflowCircle06Icon} className="size-4" />
-				<span>Flow</span>
+				<span className={floating ? "" : "hidden lg:inline"}>Workflow</span>
 			</SheetTrigger>
 			<SheetContent side="right" className="w-[94vw] gap-0 overflow-hidden p-0 sm:max-w-lg">
 				<SheetHeader className="border-border bg-muted/25 border-b p-5 pr-12">

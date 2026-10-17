@@ -3,14 +3,19 @@
 import { useMemo, useState, type FormEvent } from "react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
-
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import {
 	useAssetDisposalsQuery,
 	useAssetsQuery,
 	useCreateAssetDisposalMutation,
 } from "@/features/assets/api/use-assets"
-import { formatCount, formatCurrency, formatDate, statusTone } from "@/features/assets/lib/asset-formatters"
 import { AssetModal } from "@/features/assets/components/asset-modal"
+import {
+	formatCount,
+	formatCurrency,
+	formatDate,
+	statusTone,
+} from "@/features/assets/lib/asset-formatters"
 
 type DisposalFormState = {
 	assetTag: string
@@ -152,7 +157,7 @@ export default function AssetDisposalPage() {
 					</div>
 					<div className="border-border bg-card rounded-2xl border p-4 shadow-sm">
 						<p className="text-muted-foreground text-sm">Disposed assets</p>
-						<p className="mt-2 text-2xl font-semibold text-rose-700">
+						<p className="mt-2 text-2xl font-semibold text-rose-700 dark:text-rose-300">
 							{formatCount(disposedAssetCount)}
 						</p>
 						<p className="text-muted-foreground mt-1 text-xs">
@@ -199,10 +204,10 @@ export default function AssetDisposalPage() {
 						</div>
 					</div>
 
-					<div className="mt-4 overflow-x-auto">
+					<RecordTableViewport className="mt-4">
 						<table className="divide-border min-w-full divide-y text-sm">
 							<thead>
-								<tr className="text-muted-foreground text-left text-xs uppercase tracking-wide">
+								<tr className="text-muted-foreground text-left text-xs tracking-wide uppercase">
 									<th className="px-3 py-3 font-medium">Reference</th>
 									<th className="px-3 py-3 font-medium">Asset</th>
 									<th className="px-3 py-3 font-medium">Date</th>
@@ -250,7 +255,7 @@ export default function AssetDisposalPage() {
 								) : null}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 				</div>
 			</div>
 
@@ -374,7 +379,7 @@ export default function AssetDisposalPage() {
 					</label>
 
 					{createMutation.error ? (
-						<div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+						<div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
 							{describeError(createMutation.error)}
 						</div>
 					) : null}

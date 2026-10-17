@@ -706,6 +706,53 @@ export const productsServices = createTable(
 	]
 )
 
+/** Dated physical counts preserve the quantity, cost, and control account used for valuation. */
+export const productInventoryCounts = createTable(
+	"product_inventory_counts",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t
+			.text("company_id")
+			.notNull()
+			.references(() => companies.id, { onDelete: "cascade" }),
+		productServiceId: t
+			.integer("product_service_id")
+			.notNull()
+			.references(() => productsServices.id, { onDelete: "restrict" }),
+		countedOn: t.date("counted_on", { mode: "string" }).notNull(),
+		quantity: t.numeric("quantity", { precision: 18, scale: 4 }).notNull(),
+		unitCost: t.numeric("unit_cost", { precision: 16, scale: 2 }).notNull(),
+		unit: t.text("unit").notNull(),
+		inventoryAccountId: t
+			.integer("inventory_account_id")
+			.references(() => chartOfAccounts.id, { onDelete: "set null" }),
+		inventoryAccountCode: t.text("inventory_account_code"),
+		inventoryAccountName: t.text("inventory_account_name"),
+		location: t.text("location").notNull().default(""),
+		notes: t.text("notes").notNull().default(""),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		updatedById: t.text("updated_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		uniqueIndex("product_inventory_counts_company_product_date_idx").on(
+			t.companyId,
+			t.productServiceId,
+			t.countedOn
+		),
+		index("product_inventory_counts_company_date_idx").on(t.companyId, t.countedOn),
+		check(
+			"product_inventory_counts_quantity_nonnegative",
+			sql`${t.quantity} >= 0 AND ${t.quantity} <> 'NaN'::numeric`
+		),
+		check(
+			"product_inventory_counts_unit_cost_nonnegative",
+			sql`${t.unitCost} >= 0 AND ${t.unitCost} <> 'NaN'::numeric`
+		),
+	]
+)
+
 export const customers = createTable(
 	"customers",
 	t => ({
@@ -836,7 +883,7 @@ export const salesInvoices = createTable(
 		id: t.serial("id").primaryKey(),
 		companyId: t
 			.text("company_id")
-			.notNull()
+			.notNull() 
 			.references(() => companies.id, { onDelete: "restrict" }),
 		branchId: t
 			.integer("branch_id")
@@ -3272,6 +3319,7 @@ export const relations = defineRelations(
 		taxConfigurations,
 		discountConfigurations,
 		productsServices,
+		productInventoryCounts,
 		customers,
 		receiptSequences,
 		receiptTemplates,
@@ -3485,6 +3533,7 @@ export const schema = Object.assign(
 		taxConfigurations,
 		discountConfigurations,
 		productsServices,
+		productInventoryCounts,
 		customers,
 		receiptSequences,
 		receiptTemplates,

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation"
 
 import { isRouteAllowedByUser, USER_MANAGEMENT_ROUTE } from "@repo/contracts"
 
+import { ConnectionStatus } from "@/core/components/header/connection-status"
 import { HeaderSearch } from "@/core/components/header/header-search"
 import { NotificationsModal } from "@/core/components/header/notifications-modal"
 import { AppSidebar } from "@/core/components/sidebar/app-sidebar"
@@ -26,6 +27,8 @@ import {
 } from "@/core/lib/setup-completion"
 import { getUserRouteAccess } from "@/core/lib/user-route-access"
 import { getSession } from "@/services/better-auth/auth-server"
+import { OfflineProvider } from "@/features/offline/components/offline-provider"
+import { PageTourLauncher } from "@/features/page-tour/components/page-tour-launcher"
 
 import { AccountingFlowRail } from "./accounting/components/accounting-flow-rail"
 import { SetupOnboardingProvider } from "./accounting/components/setup-onboarding-context"
@@ -34,7 +37,7 @@ type ShellCrumb = { label: string; href?: string }
 
 function buildShellBreadcrumbs(pathname: string): ShellCrumb[] {
 	const segments = pathname.split("/").filter(Boolean)
-	const crumbs: ShellCrumb[] = [{ label: "Home", href: "/" }]
+	const crumbs: ShellCrumb[] = []
 
 	segments.forEach((segment, index) => {
 		const href = `/${segments.slice(0, index + 1).join("/")}`
@@ -82,7 +85,8 @@ export default async function RootLayout({
 			<SetupOnboardingProvider active>
 				<div className="flex min-w-0">
 					<div className="min-w-0 flex-1">{children}</div>
-					<AccountingFlowRail />
+					<PageTourLauncher userId={session.user.id} companyId={setupState.companyId} floating />
+					<AccountingFlowRail floating />
 				</div>
 			</SetupOnboardingProvider>
 		)
@@ -101,52 +105,51 @@ export default async function RootLayout({
 
 	return (
 		<SetupOnboardingProvider active={false}>
-			<SidebarProvider>
-				<AppSidebar session={session} allowedRoutes={userRouteAccess.allowedRoutes} />
-				<SidebarInset className="bg-transparent">
-					<header className="border-border/70 bg-background/80 sticky top-0 z-20 flex h-16 shrink-0 items-center gap-2 border-b backdrop-blur-md">
-						<div className="flex w-full items-center justify-between px-4 md:px-6">
-							<div className="flex items-center gap-2">
-								<SidebarTrigger className="border-border/70 bg-card -ml-1 border shadow-sm" />
-								<Separator
-									orientation="vertical"
-									className="mr-2 h-4 data-[orientation=vertical]:w-px"
-								/>
-								<Breadcrumb>
-									<BreadcrumbList>
-										{buildShellBreadcrumbs(pathname).map((crumb, index, all) => (
-											<Fragment key={crumb.label}>
-												<BreadcrumbItem className={index === 0 ? "hidden md:block" : ""}>
-													{crumb.href ? (
-														<BreadcrumbLink href={crumb.href}>{crumb.label}</BreadcrumbLink>
-													) : (
-														<BreadcrumbPage>{crumb.label}</BreadcrumbPage>
-													)}
-												</BreadcrumbItem>
-												{index < all.length - 1 ? (
-													<BreadcrumbSeparator className={index === 0 ? "hidden md:block" : ""} />
-												) : null}
-											</Fragment>
-										))}
-									</BreadcrumbList>
-								</Breadcrumb>
+			<OfflineProvider userId={session.user.id} companyId={setupState.companyId}>
+				<SidebarProvider>
+					<AppSidebar session={session} allowedRoutes={userRouteAccess.allowedRoutes} />
+					<SidebarInset>
+						<header className="border-border bg-background sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b">
+							<div className="flex w-full min-w-0 items-center justify-between gap-3 px-4 md:px-6">
+								<div className="flex min-w-0 items-center gap-2">
+									<SidebarTrigger className="-ml-1" />
+									<Separator
+										orientation="vertical"
+										className="mr-2 h-4 data-[orientation=vertical]:w-px"
+									/>
+									<Breadcrumb className="min-w-0">
+										<BreadcrumbList className="flex-nowrap text-xs">
+											{buildShellBreadcrumbs(pathname).map((crumb, index, all) => (
+												<Fragment key={crumb.label}>
+													<BreadcrumbItem
+														className={`${index < all.length - 1 ? "hidden md:block" : "min-w-0 truncate"}`}
+													>
+														{crumb.href ? (
+															<BreadcrumbLink href={crumb.href}>{crumb.label}</BreadcrumbLink>
+														) : (
+															<BreadcrumbPage className="truncate">{crumb.label}</BreadcrumbPage>
+														)}
+													</BreadcrumbItem>
+													{index < all.length - 1 ? (
+														<BreadcrumbSeparator className="hidden md:block" />
+													) : null}
+												</Fragment>
+											))}
+										</BreadcrumbList>
+									</Breadcrumb>
+								</div>
+								<HeaderSearch />
+								<div className="flex shrink-0 items-center gap-1">
+									<ConnectionStatus />
+									<PageTourLauncher userId={session.user.id} companyId={setupState.companyId} />
+									<NotificationsModal />
+								</div>
 							</div>
-							<HeaderSearch />
-							<div className="border-border/70 bg-card/85 flex items-center gap-2 rounded-full border px-2 py-1 shadow-sm">
-								<NotificationsModal />
-							</div>
-						</div>
-					</header>
-					{pathname.startsWith("/accounting") ? (
-						<div className="flex min-w-0 flex-1">
-							<div className="min-w-0 flex-1">{children}</div>
-							<AccountingFlowRail />
-						</div>
-					) : (
-						children
-					)}
-				</SidebarInset>
-			</SidebarProvider>
+						</header>
+						{children}
+					</SidebarInset>
+				</SidebarProvider>
+			</OfflineProvider>
 		</SetupOnboardingProvider>
 	)
 }

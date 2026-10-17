@@ -7,6 +7,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
 
@@ -106,14 +107,14 @@ export function RsmiRecordsPanel({
 					/>
 					<input
 						placeholder="Search RSMI Number or Entity..."
-						className="mt-3 h-9 w-full max-w-[420px] rounded-md border px-3 text-sm focus:ring-1 focus:ring-slate-400 focus:outline-none"
+						className="dark:focus:ring-border mt-3 h-9 w-full max-w-[420px] rounded-md border px-3 text-sm focus:ring-1 focus:ring-slate-400 focus:outline-none"
 						value={search}
 						onChange={e => setSearch(e.target.value)}
 					/>
 				</div>
-				<div className="overflow-x-auto">
+				<RecordTableViewport className="">
 					<table className="w-full text-left text-sm">
-						<thead className="bg-muted text-xs font-medium text-slate-500 uppercase">
+						<thead className="bg-muted text-xs font-medium text-slate-500 uppercase dark:text-slate-400">
 							<tr>
 								<th className="px-4 py-3">RIS Number</th>
 								<th className="px-4 py-3">Entity Name</th>
@@ -140,10 +141,10 @@ export function RsmiRecordsPanel({
 										<span
 											className={`inline-flex rounded-full px-2 py-1 text-[10px] font-semibold ${
 												record.status === "Approved"
-													? "bg-emerald-100 text-emerald-700"
+													? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
 													: record.status === "Submitted"
-														? "bg-blue-100 text-blue-700"
-														: "bg-slate-100 text-slate-700"
+														? "bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300"
+														: "dark:bg-muted/65 bg-slate-100 text-slate-700 dark:text-slate-300"
 											}`}
 										>
 											{record.status}
@@ -171,14 +172,17 @@ export function RsmiRecordsPanel({
 							))}
 							{paginatedRecords.length === 0 && (
 								<tr>
-									<td colSpan={7} className="px-4 py-8 text-center text-slate-500 italic">
+									<td
+										colSpan={7}
+										className="px-4 py-8 text-center text-slate-500 italic dark:text-slate-400"
+									>
 										No records found.
 									</td>
 								</tr>
 							)}
 						</tbody>
 					</table>
-				</div>
+				</RecordTableViewport>
 				<div className="border-t p-4">
 					<ModulePagination
 						page={page}

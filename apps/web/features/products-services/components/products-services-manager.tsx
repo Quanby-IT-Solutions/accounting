@@ -8,6 +8,8 @@ import {
 	type SetupRequirement,
 } from "@/app/(site)/(workspace)/accounting/components/setup-module-page"
 
+import { CatalogInventoryNav } from "./catalog-inventory-nav"
+
 type ItemsResponse = {
 	records?: SetupRecord[]
 	accounts?: string[]
@@ -161,8 +163,9 @@ export function ProductsServicesManager({
 			embeddedCreate={inlineCreate}
 			title="Products and Services"
 			shortTitle="Item"
-			description="Maintain sellable products and services with issuing-scope rules, tax setup, and required posting mappings."
+			description="Manage item details, selling prices, and posting accounts."
 			category="Optional"
+			beforeContent={inlineCreate ? undefined : <CatalogInventoryNav active="catalog" />}
 			accessCapability="setup.products_services"
 			prefix="PS"
 			formDescription={
@@ -172,10 +175,10 @@ export function ProductsServicesManager({
 			}
 			records={[]}
 			columns={[
-				{ key: "sku", label: "SKU", subKey: "barcode" },
-				{ key: "name", label: "Product / Service", subKey: "description" },
+				{ key: "sku", label: "SKU" },
+				{ key: "name", label: "Product / Service" },
 				{ key: "type", label: "Type", subKey: "unit" },
-				{ key: "unitPrice", label: "Price", subKey: "cost", format: "currency" },
+				{ key: "unitPrice", label: "Price", format: "currency" },
 			]}
 			tabs={[
 				{ value: "Product", label: "Products" },
@@ -183,16 +186,16 @@ export function ProductsServicesManager({
 			]}
 			columnsByTab={{
 				Product: [
-					{ key: "sku", label: "SKU", subKey: "barcode" },
-					{ key: "name", label: "Product Name", subKey: "description" },
+					{ key: "sku", label: "SKU" },
+					{ key: "name", label: "Product Name" },
 					{ key: "unit", label: "Unit" },
-					{ key: "unitPrice", label: "Selling Price", subKey: "cost", format: "currency" },
+					{ key: "unitPrice", label: "Selling Price", format: "currency" },
 				],
 				Service: [
 					{ key: "sku", label: "Service Code" },
-					{ key: "name", label: "Service Name", subKey: "description" },
+					{ key: "name", label: "Service Name" },
 					{ key: "unit", label: "Billing Unit" },
-					{ key: "unitPrice", label: "Service Fee", subKey: "discountable", format: "currency" },
+					{ key: "unitPrice", label: "Service Fee", format: "currency" },
 				],
 			}}
 			fields={

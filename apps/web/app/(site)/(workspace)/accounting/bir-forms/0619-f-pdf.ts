@@ -1,5 +1,8 @@
 import type { Color, PDFFont, PDFPage } from "pdf-lib"
 
+import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
+import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
+
 import {
 	calculateAtcTotal,
 	calculateNetRemittance,
@@ -8,7 +11,14 @@ import {
 	formatMoney,
 	type Bir0619FFormData,
 } from "./0619-f-model"
-import { drawPdfAmountCells, drawPdfCharacterRows } from "./pdf-character-cells"
+import {
+	assertPdfTextFits,
+	drawPdfAmountCells,
+	drawStrictPdfCharacterRows as drawPdfCharacterRows,
+	drawPdfWrappedText,
+	pdfSignatoryDetails,
+	pdfTinDigits,
+} from "./pdf-character-cells"
 
 export const BIR_0619_F_TEMPLATE_URL = "/bir-forms/0619-F-Jan-2018-rev-final.pdf"
 
@@ -184,11 +194,9 @@ function fitText(font: PDFFont, value: string, width: number, preferredSize: num
 	while (size > 5 && font.widthOfTextAtSize(text, size) > width - 6) size -= 0.25
 	if (font.widthOfTextAtSize(text, size) <= width - 6) return { text, size }
 
-	let fitted = text
-	while (fitted.length > 1 && font.widthOfTextAtSize(`${fitted}...`, size) > width - 6) {
-		fitted = fitted.slice(0, -1)
-	}
-	return { text: `${fitted}...`, size }
+	throw new Error(
+		"The text is too long for the BIR form field. Shorten the value before generating the PDF."
+	)
 }
 
 function baselineForFieldBottom(font: PDFFont, size: number, fieldBottom: number) {
@@ -222,7 +230,8 @@ function drawCharactersInCells(
 	cells: readonly CharacterCell[],
 	fieldBottom: number
 ) {
-	const normalized = value.replace(/\D/g, "").slice(0, cells.length)
+	const normalized = value.replace(/\D/g, "")
+	assertPdfTextFits(normalized, cells.length)
 	const size = 8
 	const y = baselineForFieldBottom(font, size, fieldBottom)
 	for (const [index, character] of [...normalized].entries()) {
@@ -272,34 +281,21 @@ function eraseTemplateArtifacts(page: PDFPage, gray: Color) {
 }
 
 function drawMachineValidationDetails(page: PDFPage, font: PDFFont, value: string) {
-	const words = sanitizePdfText(value.trim()).split(/\s+/)
-	const lines: string[] = []
-	let current = ""
-	for (const word of words) {
-		const candidate = current ? `${current} ${word}` : word
-		if (font.widthOfTextAtSize(candidate, 7) <= 365) {
-			current = candidate
-		} else {
-			if (current) lines.push(current)
-			current = word
-		}
-	}
-	if (current) lines.push(current)
-	for (const [index, line] of lines.slice(0, 5).entries()) {
-		page.drawText(line, {
-			x: 20,
-			y: 48 - index * 9,
-			font,
-			size: 7,
-			maxWidth: 365,
-		})
-	}
+	drawPdfWrappedText(page, font, value, {
+		x: 20,
+		y: 48,
+		width: 365,
+		size: 7,
+		lineHeight: 9,
+		maxLines: 5,
+	})
 }
 
 export async function buildFilledBir0619F(
 	data: Bir0619FFormData,
 	cachedTemplateBytes?: ArrayBuffer
 ) {
+	assertValidBirAmounts(data, false)
 	const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib")
 	let templateBytes = cachedTemplateBytes
 	if (!templateBytes) {
@@ -316,9 +312,9 @@ export async function buildFilledBir0619F(
 
 	const plainText = {
 		individualSignatoryName: data.individualSignatoryName,
-		individualTitleAndTin: `${data.individualTitle} / TIN ${data.individualTin}`,
+		individualTitleAndTin: pdfSignatoryDetails(data.individualTitle, data.individualTin),
 		nonIndividualSignatoryName: data.nonIndividualSignatoryName,
-		nonIndividualTitleAndTin: `${data.nonIndividualTitle} / TIN ${data.nonIndividualTin}`,
+		nonIndividualTitleAndTin: pdfSignatoryDetails(data.nonIndividualTitle, data.nonIndividualTin),
 		taxAgentAccreditationNo: data.taxAgentAccreditationNo,
 		cashBankAgency: data.cashBankAgency,
 		cashNumber: data.cashNumber,
@@ -383,7 +379,7 @@ export async function buildFilledBir0619F(
 		[{ left: 536.26, right: 593.04, columns: 2, fieldBottom: 127.46 }],
 		{ size: 9 }
 	)
-	drawCharactersInCells(page, font, data.tin, SEGMENTED_CELLS.tin, 161.3)
+	drawCharactersInCells(page, font, pdfTinDigits(data.tin), SEGMENTED_CELLS.tin, 161.3)
 	drawCharactersInCells(page, font, data.rdoCode, SEGMENTED_CELLS.rdoCode, 161.3)
 	drawCharactersInCells(page, font, data.zipCode, SEGMENTED_CELLS.zipCode, 237.27)
 	drawPdfCharacterRows(
@@ -406,7 +402,7 @@ export async function buildFilledBir0619F(
 	drawPdfCharacterRows(
 		page,
 		font,
-		data.contactNumber,
+		normalizeBirContactNumber(data.contactNumber, 12),
 		[{ left: 102.89, right: 275.48, columns: 12, fieldBottom: 254.93 }],
 		{ size: 7.5 }
 	)

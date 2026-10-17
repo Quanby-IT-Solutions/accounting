@@ -3,6 +3,7 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
+	color-scheme: light;
 	--brand-navy: #204888;
 	--brand-red: #ff4040;
 	--brand-gold: #ffc038;
@@ -65,6 +66,7 @@
 	--auth-dialog-shadow: 0 32px 90px rgba(0, 22, 52, 0.24);
 	--auth-spinner-shadow: 0 12px 34px rgba(32, 72, 136, 0.28);
 	--background: oklch(0.985 0.006 255);
+	--setup-background: linear-gradient(135deg, #ffffff 0%, #f5f8fc 52%, #ff4040 180%);
 	--foreground: oklch(0.19 0.045 259);
 	--card: oklch(1 0 0);
 	--card-foreground: oklch(0.19 0.045 259);
@@ -76,7 +78,7 @@
 	--secondary-foreground: oklch(1 0 0);
 	--muted: oklch(0.958 0.012 255);
 	--muted-foreground: oklch(0.45 0.04 259);
-	--accent: oklch(0.955 0.04 82);
+	--accent: oklch(0.955 0.009 255);
 	--accent-foreground: oklch(0.27 0.08 259);
 	--destructive: oklch(0.56 0.205 26.03);
 	--destructive-foreground: oklch(1 0 0);
@@ -92,14 +94,14 @@
 	--sidebar-foreground: oklch(0.28 0.065 259);
 	--sidebar-primary: oklch(0.4096 0.1162 259.47);
 	--sidebar-primary-foreground: oklch(1 0 0);
-	--sidebar-accent: oklch(0.95 0.04 82);
+	--sidebar-accent: oklch(0.95 0.009 255);
 	--sidebar-accent-foreground: oklch(0.27 0.08 259);
 	--sidebar-border: oklch(0.9 0.024 255);
 	--sidebar-ring: oklch(0.4096 0.1162 259.47);
 	--font-sans: Inter, sans-serif;
 	--font-serif: Georgia, serif;
 	--font-mono: monospace;
-	--radius: 1rem;
+	--radius: 0.625rem;
 	--shadow-x: 0px;
 	--shadow-y: 2px;
 	--shadow-blur: 10px;
@@ -122,7 +124,61 @@
 	background: rgba(0, 16, 37, 0.28);
 }
 
+/* Printed document canvases keep their paper palette in either workspace theme. */
+.document-paper {
+	color-scheme: light;
+	--background: #ffffff;
+	--foreground: #0f172a;
+	--card: #ffffff;
+	--card-foreground: #0f172a;
+	--muted: #f1f5f9;
+	--muted-foreground: #475569;
+	--border: #cbd5e1;
+	--input: #cbd5e1;
+	background-color: #ffffff;
+	color: #0f172a;
+}
+
 .dark {
+	color-scheme: dark;
+	--auth-background: #0b1526;
+	--auth-foreground: #edf3fc;
+	--auth-surface: #162338;
+	--auth-surface-muted: #1b2b43;
+	--auth-surface-subtle: #22334c;
+	--auth-border: #354760;
+	--auth-border-subtle: #293b54;
+	--auth-muted: #b2c0d3;
+	--auth-soft: #9baec8;
+	--auth-label: #c5d2e3;
+	--auth-primary: #3970bd;
+	--auth-primary-hover: #4981cf;
+	--auth-primary-soft: #9cc3ff;
+	--auth-focus: #9cc3ff;
+	--auth-badge-background: #3a202c;
+	--auth-badge-border: #93414b;
+	--auth-badge-foreground: #ff989b;
+	--auth-badge-dot: #ff989b;
+	--auth-title-accent: #ff989b;
+	--auth-error-background: #3a202c;
+	--auth-error-foreground: #ffc1c3;
+	--auth-error-border: #93414b;
+	--auth-placeholder: #91a4bf;
+	--auth-google-foreground: #d0dff4;
+	--auth-hover-border: #9cc3ff;
+	--auth-hover-surface: #22334c;
+	--auth-demo-foreground: #b2c0d3;
+	--auth-demo-title: #c5d2e3;
+	--auth-demo-link: #9cc3ff;
+	--auth-demo-separator: #70839d;
+	--auth-demo-border: #354760;
+	--auth-demo-background: #1b2b43;
+	--auth-demo-hover: #22334c;
+	--auth-demo-icon-border: #354760;
+	--auth-tab-border: #354760;
+	--auth-tab-shadow: 0 0 0 1px rgba(156, 195, 255, 0.4);
+	--auth-overlay: rgba(11, 21, 38, 0.96);
+	--setup-background: linear-gradient(135deg, var(--background) 0%, var(--card) 62%, #42232f 180%);
 	--background: oklch(0.16 0.045 259);
 	--foreground: oklch(0.965 0.008 255);
 	--card: oklch(0.205 0.047 259);
@@ -135,8 +191,8 @@
 	--secondary-foreground: oklch(0.16 0.045 259);
 	--muted: oklch(0.25 0.035 259);
 	--muted-foreground: oklch(0.74 0.025 255);
-	--accent: oklch(0.8439 0.1582 81.82);
-	--accent-foreground: oklch(0.16 0.045 259);
+	--accent: oklch(0.27 0.035 259);
+	--accent-foreground: oklch(0.965 0.008 255);
 	--destructive: oklch(0.62 0.215 26.03);
 	--destructive-foreground: oklch(1 0 0);
 	--border: oklch(0.31 0.04 259);
@@ -152,13 +208,13 @@
 	--sidebar-primary: oklch(0.6597 0.2267 26.03);
 	--sidebar-primary-foreground: oklch(0.16 0.045 259);
 	--sidebar-accent: oklch(0.27 0.045 259);
-	--sidebar-accent-foreground: oklch(0.9 0.055 82);
+	--sidebar-accent-foreground: oklch(0.965 0.008 255);
 	--sidebar-border: oklch(0.31 0.04 259);
 	--sidebar-ring: oklch(0.64 0.12 252);
 	--font-sans: Inter, sans-serif;
 	--font-serif: Georgia, serif;
 	--font-mono: monospace;
-	--radius: 1rem;
+	--radius: 0.625rem;
 	--shadow-x: 0px;
 	--shadow-y: 4px;
 	--shadow-blur: 12px;
@@ -254,19 +310,19 @@
 
 @layer utilities {
 	[data-page-enter-shell] {
-		animation: page-shell-enter 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+		animation: page-shell-enter 160ms ease-out both;
 	}
 
 	[data-page-enter-mode="stagger"] [data-page-enter-item] {
-		animation: page-item-enter 520ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+		animation: page-item-enter 160ms ease-out both;
 	}
 
 	[data-page-enter-mode="stagger"] [data-page-enter-item]:nth-of-type(2) {
-		animation-delay: 70ms;
+		animation-delay: 0ms;
 	}
 
 	[data-page-enter-mode="stagger"] [data-page-enter-item]:nth-of-type(3) {
-		animation-delay: 120ms;
+		animation-delay: 0ms;
 	}
 
 	.dashboard-login-enter {
@@ -281,22 +337,18 @@
 @keyframes page-shell-enter {
 	from {
 		opacity: 0;
-		transform: translateY(8px);
 	}
 	to {
 		opacity: 1;
-		transform: translateY(0);
 	}
 }
 
 @keyframes page-item-enter {
 	from {
 		opacity: 0;
-		transform: translateY(14px);
 	}
 	to {
 		opacity: 1;
-		transform: translateY(0);
 	}
 }
 
@@ -328,5 +380,68 @@
 	.dashboard-login-enter,
 	.dashboard-login-card {
 		animation: none;
+	}
+}
+
+/* Record lists reserve ten standard rows without stretching or clipping data.
+   The extra space accommodates the horizontal scrollbar on wide registers. */
+[data-record-table-viewport] {
+	--record-table-row-height: 3.5rem;
+	--record-table-header-height: 3rem;
+	height: calc(var(--record-table-header-height) + 10 * var(--record-table-row-height) + 18px);
+	min-height: calc(var(--record-table-header-height) + 10 * var(--record-table-row-height) + 18px);
+	max-height: calc(var(--record-table-header-height) + 10 * var(--record-table-row-height) + 18px);
+	overflow: auto;
+	overscroll-behavior: contain;
+	scrollbar-gutter: stable;
+}
+
+[data-record-table-viewport] > table {
+	height: auto;
+	min-height: 0;
+}
+
+[data-record-table-viewport] > table > thead {
+	position: sticky;
+	top: 0;
+	z-index: 2;
+	background: var(--muted);
+	box-shadow: 0 1px 0 var(--border);
+}
+
+[data-record-table-viewport] > table > thead > tr {
+	height: var(--record-table-header-height);
+}
+
+[data-record-table-viewport] > table > thead > tr > th {
+	background: var(--muted);
+	color: var(--foreground);
+}
+
+[data-record-table-viewport] > table > tbody > tr {
+	height: var(--record-table-row-height);
+}
+
+[data-record-table-viewport] > table > tbody > tr > td {
+	padding-block: 0.75rem;
+}
+
+@media print {
+	[data-record-table-viewport] {
+		height: auto;
+		min-height: 0;
+		max-height: none;
+		overflow: visible;
+		scrollbar-gutter: auto;
+	}
+
+	[data-record-table-viewport] > table > thead {
+		position: static;
+		box-shadow: none;
+	}
+
+	[data-record-table-viewport] > table > thead > tr,
+	[data-record-table-viewport] > table > tbody > tr {
+		height: auto;
 	}
 }

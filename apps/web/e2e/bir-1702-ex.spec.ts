@@ -4,24 +4,16 @@ import { promisify } from "node:util"
 import { expect, test, type Page } from "@playwright/test"
 import { PDFDocument } from "pdf-lib"
 
+import { loginToBirWorkspace, openSampleBirForm } from "./fixtures/bir-form-editor"
+
 const execFileAsync = promisify(execFile)
 
-async function loginAsSuperAdministrator(page: Page) {
-	await page.goto("/login")
-	await page.getByRole("button", { name: /complete demo|Super Administrator/i }).click()
-	await page.waitForURL(url => !url.pathname.endsWith("/login"), { timeout: 15_000 })
-}
-
 async function openCreateModal(page: Page) {
-	await page.goto("/accounting/bir-forms/1702-ex")
-	await page.getByRole("button", { name: "Create BIR Form 1702-EX", exact: true }).click()
-	return page.getByRole("dialog", {
-		name: "Create BIR Form No. 1702-EX - Annual Income Tax Return",
-	})
+	return openSampleBirForm(page, "1702-ex")
 }
 
 test.beforeEach(async ({ page }) => {
-	await loginAsSuperAdministrator(page)
+	await loginToBirWorkspace(page)
 })
 
 test("opens the dedicated 1702-EX records page and all printed sections", async ({ page }) => {

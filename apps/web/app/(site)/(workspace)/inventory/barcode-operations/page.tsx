@@ -20,6 +20,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/core/components/ui/dialog"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { CentralizedBarcode } from "@/features/gam/components/centralized-barcode"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
@@ -285,57 +286,61 @@ export default function Page() {
 							</select>
 						</div>
 
-						<div className="mt-4 overflow-x-auto">
-							<table className="min-w-full divide-y divide-gray-200 text-sm">
-								<thead className="bg-gray-50">
-									<tr>
-										<th className="px-3 py-2 text-left">Batch</th>
-										<th className="px-3 py-2 text-left">Item</th>
-										<th className="px-3 py-2 text-right">On Hand</th>
-										<th className="px-3 py-2 text-right">Issued</th>
-										<th className="px-3 py-2 text-right">In Transit</th>
-										<th className="px-3 py-2 text-right">Total Units</th>
-									</tr>
-								</thead>
-								<tbody>
-									{paginatedGroups.map(group => {
-										const isActive = group.batchNo === activeBatchNo
-										return (
-											<tr
-												key={group.id}
-												onClick={() => setSelectedBatchNo(group.batchNo)}
-												className={`cursor-pointer border-b ${isActive ? "bg-blue-50" : "hover:bg-muted"}`}
-											>
-												<td className="px-3 py-2 font-mono text-xs font-medium">{group.batchNo}</td>
-												<td className="px-3 py-2">
-													<p className="font-medium">{group.itemDescription}</p>
-													<p className="text-muted-foreground text-xs">{group.itemCode}</p>
-												</td>
-												<td className="px-3 py-2 text-right font-medium text-emerald-700">
-													{group.onHand}
-												</td>
-												<td className="px-3 py-2 text-right font-medium text-blue-700">
-													{group.issued}
-												</td>
-												<td className="px-3 py-2 text-right font-medium text-amber-700">
-													{group.inTransit}
-												</td>
-												<td className="px-3 py-2 text-right">{group.totalUnits}</td>
-											</tr>
-										)
-									})}
-									{paginatedGroups.length === 0 && (
+						<div className="mt-4 min-w-0">
+							<RecordTableViewport>
+								<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+									<thead className="dark:bg-muted/35 bg-gray-50">
 										<tr>
-											<td
-												colSpan={6}
-												className="text-muted-foreground px-3 py-8 text-center text-sm"
-											>
-												No batch groups found.
-											</td>
+											<th className="px-3 py-2 text-left">Batch</th>
+											<th className="px-3 py-2 text-left">Item</th>
+											<th className="px-3 py-2 text-right">On Hand</th>
+											<th className="px-3 py-2 text-right">Issued</th>
+											<th className="px-3 py-2 text-right">In Transit</th>
+											<th className="px-3 py-2 text-right">Total Units</th>
 										</tr>
-									)}
-								</tbody>
-							</table>
+									</thead>
+									<tbody>
+										{paginatedGroups.map(group => {
+											const isActive = group.batchNo === activeBatchNo
+											return (
+												<tr
+													key={group.id}
+													onClick={() => setSelectedBatchNo(group.batchNo)}
+													className={`cursor-pointer border-b ${isActive ? "bg-blue-50 dark:bg-blue-950/40" : "hover:bg-muted"}`}
+												>
+													<td className="px-3 py-2 font-mono text-xs font-medium">
+														{group.batchNo}
+													</td>
+													<td className="px-3 py-2">
+														<p className="font-medium">{group.itemDescription}</p>
+														<p className="text-muted-foreground text-xs">{group.itemCode}</p>
+													</td>
+													<td className="px-3 py-2 text-right font-medium text-emerald-700 dark:text-emerald-300">
+														{group.onHand}
+													</td>
+													<td className="px-3 py-2 text-right font-medium text-blue-700 dark:text-blue-300">
+														{group.issued}
+													</td>
+													<td className="px-3 py-2 text-right font-medium text-amber-700 dark:text-amber-300">
+														{group.inTransit}
+													</td>
+													<td className="px-3 py-2 text-right">{group.totalUnits}</td>
+												</tr>
+											)
+										})}
+										{paginatedGroups.length === 0 && (
+											<tr>
+												<td
+													colSpan={6}
+													className="text-muted-foreground px-3 py-8 text-center text-sm"
+												>
+													No batch groups found.
+												</td>
+											</tr>
+										)}
+									</tbody>
+								</table>
+							</RecordTableViewport>
 							<ModulePagination
 								page={safePage}
 								totalPages={totalPages}
@@ -367,8 +372,8 @@ export default function Page() {
 													<Badge
 														className={
 															unit.status === "available"
-																? "bg-emerald-100 text-emerald-700"
-																: "bg-blue-100 text-blue-700"
+																? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+																: "bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300"
 														}
 													>
 														{unit.status}
@@ -386,7 +391,7 @@ export default function Page() {
 									)}
 								</div>
 
-								<h3 className="mt-4 mb-2 text-xs font-semibold tracking-wide text-slate-500 uppercase">
+								<h3 className="mt-4 mb-2 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Scan Events ({selectedBatchEvents.length})
 								</h3>
 								<div className="max-h-44 space-y-2 overflow-y-auto rounded-md border p-2 text-xs">
@@ -491,7 +496,7 @@ export default function Page() {
 							Log Scan
 						</button>
 					</div>
-					{error && <p className="mt-2 text-sm text-rose-600">{error}</p>}
+					{error && <p className="mt-2 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
 				</div>
 			</div>
 

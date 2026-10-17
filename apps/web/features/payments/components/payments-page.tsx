@@ -19,6 +19,7 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import {
 	Select,
 	SelectContent,
@@ -33,6 +34,7 @@ import {
 	ACCOUNTING_MODULES,
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
+import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import {
 	useApSupplierInvoicesQuery,
 	useApVouchersQuery,
@@ -267,9 +269,10 @@ function buildInvoicePreviewFromApi(
 }
 
 function getStatusChipClass(status: string) {
-	if (status === "posted") return "bg-emerald-100 text-emerald-700"
-	if (status === "refund") return "bg-rose-100 text-rose-700"
-	return "bg-slate-100 text-slate-700"
+	if (status === "posted")
+		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+	if (status === "refund") return "bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
+	return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
 }
 
 function PurchasePaymentView() {
@@ -378,31 +381,26 @@ function PurchasePaymentView() {
 	}
 
 	return (
-		<div className="space-y-4">
-			<div className="grid gap-3 md:grid-cols-4">
-				{[
-					["Total Paid", formatCurrency(totalPaid)],
-					["Outstanding", formatCurrency(totalOutstanding)],
-					["Paid Records", String(vouchers.filter(voucher => voucher.status === "paid").length)],
-					["Unpaid Invoices", String(payable.length)],
-				].map(([label, value]) => (
-					<div key={label} className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">{label}</div>
-						<div className="mt-1 text-lg font-semibold">{value}</div>
-					</div>
-				))}
-			</div>
-			<div className="bg-background overflow-hidden rounded-lg border">
-				<div className="border-b p-4">
+		<div className="grid w-full max-w-full min-w-0 grid-cols-1 gap-4">
+			<FinanceSummaryStrip
+				items={[
+					{ label: "Total Paid", value: formatCurrency(totalPaid) },
+					{ label: "Outstanding", value: formatCurrency(totalOutstanding) },
+					{
+						label: "Paid Records",
+						value: vouchers.filter(voucher => voucher.status === "paid").length,
+					},
+					{ label: "Unpaid Invoices", value: payable.length },
+				]}
+			/>
+			<div className="w-full max-w-full min-w-0 space-y-4 overflow-hidden">
+				<div>
 					<div className="flex flex-wrap items-center justify-between gap-3">
-						<h2 className="text-base font-semibold">Payment Records</h2>
+						<span className="text-muted-foreground text-sm">{vouchers.length} payments</span>
 						<Button type="button" size="sm" onClick={openPayment}>
 							Record Purchase Payment
 						</Button>
 					</div>
-					<p className="text-muted-foreground text-sm">
-						Search by payment, purchase invoice, supplier, mode of payment, reference, or status.
-					</p>
 					<div className="mt-4 grid gap-3 md:grid-cols-[minmax(0,1fr)_220px] md:items-end">
 						<div className="space-y-1.5">
 							<Label htmlFor="purchase-payments-search">Search</Label>
@@ -432,7 +430,7 @@ function PurchasePaymentView() {
 						</div>
 					</div>
 				</div>
-				<div className="overflow-x-auto">
+				<RecordTableViewport className="w-full max-w-full min-w-0">
 					<table className="w-full min-w-[960px] text-sm">
 						<thead>
 							<tr className="bg-muted/60 border-b text-left">
@@ -500,7 +498,7 @@ function PurchasePaymentView() {
 							)}
 						</tbody>
 					</table>
-				</div>
+				</RecordTableViewport>
 				<div className="border-t p-3">
 					<RecordPagination {...voucherPagination} itemLabel="purchase payments" />
 				</div>
@@ -567,7 +565,7 @@ function PurchasePaymentView() {
 										</div>
 									</div>
 								) : null}
-								<div className="text-muted-foreground text-[11px] font-semibold uppercase tracking-[0.12em] md:col-span-2">
+								<div className="text-muted-foreground text-[11px] font-semibold tracking-[0.12em] uppercase md:col-span-2">
 									Payment entry
 								</div>
 								<div className="space-y-2">
@@ -637,7 +635,7 @@ function PurchasePaymentView() {
 										</div>
 									</div>
 								</div>
-								<div className="text-muted-foreground mt-1 border-t pt-4 text-[11px] font-semibold uppercase tracking-[0.12em] md:col-span-2">
+								<div className="text-muted-foreground mt-1 border-t pt-4 text-[11px] font-semibold tracking-[0.12em] uppercase md:col-span-2">
 									Reference details
 								</div>
 								<div className="space-y-2">
@@ -671,13 +669,13 @@ function PurchasePaymentView() {
 									/>
 								</div>
 								{error && (
-									<div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 md:col-span-2">
+									<div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 md:col-span-2 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
 										{error}
 									</div>
 								)}
 							</div>
 						</div>
-						<div className="min-h-[520px] rounded-lg border bg-sky-50/60 p-3">
+						<div className="min-h-[520px] rounded-lg border bg-sky-50/60 p-3 dark:bg-sky-950/60">
 							<div className="mb-3 flex items-center justify-between gap-3">
 								<div>
 									<div className="text-sm font-semibold">Attached Purchase Invoice</div>
@@ -694,7 +692,7 @@ function PurchasePaymentView() {
 							<div className="bg-background h-full max-h-[620px] overflow-auto rounded-md p-5">
 								<div className="mx-auto max-w-xl space-y-6 text-sm">
 									<div className="border-b pb-4">
-										<div className="text-muted-foreground text-xs uppercase tracking-wide">
+										<div className="text-muted-foreground text-xs tracking-wide uppercase">
 											Supplier invoice
 										</div>
 										<div className="mt-1 text-xl font-semibold">
@@ -1170,44 +1168,26 @@ export function ReceiptsPage() {
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
-					<Badge variant="default">Live API</Badge>
-					<Badge variant="outline">{payments.length} records</Badge>
 					<Button type="button" size="sm" onClick={openCreateDialog}>
 						Record Payment
 					</Button>
 				</div>
 			}
 		>
-			<div className="space-y-4">
-				<div className="grid gap-3 md:grid-cols-4">
-					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">Total Applied</div>
-						<div className="mt-1 text-lg font-semibold">{formatCurrency(totalApplied)}</div>
-					</div>
-					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">Total Change</div>
-						<div className="mt-1 text-lg font-semibold">{formatCurrency(totalChange)}</div>
-					</div>
-					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">Posted</div>
-						<div className="mt-1 text-lg font-semibold">{postedCount}</div>
-					</div>
-					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">Refund</div>
-						<div className="mt-1 text-lg font-semibold">{refundCount}</div>
-					</div>
-				</div>
+			<div className="grid w-full max-w-full min-w-0 grid-cols-1 gap-4">
+				<FinanceSummaryStrip
+					items={[
+						{ label: "Total Applied", value: formatCurrency(totalApplied) },
+						{ label: "Total Change", value: formatCurrency(totalChange) },
+						{ label: "Posted", value: postedCount },
+						{ label: "Refunds", value: refundCount },
+					]}
+				/>
 
-				<div className="bg-background overflow-hidden rounded-lg border">
-					<div className="border-b p-4">
-						<div className="flex flex-col gap-1">
-							<h2 className="text-base font-semibold">Payment Records</h2>
-							<p className="text-muted-foreground text-sm">
-								Search by payment, invoice, customer, mode of payment, reference, or status.
-							</p>
-						</div>
+				<div className="w-full max-w-full min-w-0 space-y-4 overflow-hidden">
+					<div>
 						{actionError ? (
-							<div className="mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+							<div className="mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
 								{actionError}
 							</div>
 						) : null}
@@ -1242,7 +1222,7 @@ export function ReceiptsPage() {
 						</div>
 					</div>
 
-					<div className="overflow-x-auto">
+					<RecordTableViewport className="w-full max-w-full min-w-0">
 						<table className="w-full min-w-[960px] text-sm">
 							<thead>
 								<tr className="bg-muted/60 border-b text-left">
@@ -1371,7 +1351,7 @@ export function ReceiptsPage() {
 								) : null}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 					<RecordPagination {...paymentPagination} itemLabel="payments" />
 				</div>
 
@@ -1452,7 +1432,7 @@ export function ReceiptsPage() {
 											</div>
 										</div>
 									) : null}
-									<div className="text-muted-foreground text-[11px] font-semibold uppercase tracking-[0.12em] md:col-span-2">
+									<div className="text-muted-foreground text-[11px] font-semibold tracking-[0.12em] uppercase md:col-span-2">
 										Payment entry
 									</div>
 									<div className="space-y-2">
@@ -1520,7 +1500,7 @@ export function ReceiptsPage() {
 											</div>
 										</div>
 									</div>
-									<div className="text-muted-foreground mt-1 border-t pt-4 text-[11px] font-semibold uppercase tracking-[0.12em] md:col-span-2">
+									<div className="text-muted-foreground mt-1 border-t pt-4 text-[11px] font-semibold tracking-[0.12em] uppercase md:col-span-2">
 										Reference details
 									</div>
 									<div className="space-y-2">
@@ -1573,7 +1553,7 @@ export function ReceiptsPage() {
 									</div>
 								</div>
 							</div>
-							<div className="min-h-[520px] rounded-lg border bg-sky-50/60 p-3">
+							<div className="min-h-[520px] rounded-lg border bg-sky-50/60 p-3 dark:bg-sky-950/60">
 								<div className="mb-3 flex items-center justify-between gap-2">
 									<div>
 										<div className="text-sm font-semibold">Invoice Template</div>
@@ -1599,7 +1579,9 @@ export function ReceiptsPage() {
 								</div>
 							</div>
 						</div>
-						{formError ? <div className="mt-3 text-sm text-rose-600">{formError}</div> : null}
+						{formError ? (
+							<div className="mt-3 text-sm text-rose-600 dark:text-rose-400">{formError}</div>
+						) : null}
 						<DialogFooter className="mt-4">
 							<Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)}>
 								Cancel
@@ -1709,7 +1691,7 @@ export function ReceiptsPage() {
 											{isExportingPdf ? "Preparing PDF..." : "Export PDF"}
 										</Button>
 									</div>
-									<div className="max-h-[560px] overflow-auto rounded-md border bg-sky-50/60 p-3">
+									<div className="max-h-[560px] overflow-auto rounded-md border bg-sky-50/60 p-3 dark:bg-sky-950/60">
 										{invoicePreview ? (
 											<ReceiptDocument receipt={invoicePreview} template={receiptTemplate} />
 										) : (
@@ -1744,7 +1726,7 @@ export function ReceiptsPage() {
 								View the invoice template attached to the selected payment record.
 							</DialogDescription>
 						</DialogHeader>
-						<div className="rounded-lg border bg-sky-50/70 p-4">
+						<div className="rounded-lg border bg-sky-50/70 p-4 dark:bg-sky-950/70">
 							<div className="bg-background mx-auto max-w-[760px] rounded-md p-4">
 								{previewQuery.isLoading && !invoicePreview ? (
 									<div className="text-muted-foreground p-6 text-sm">
@@ -1827,7 +1809,7 @@ export default function PurchasePaymentsPage() {
 	return (
 		<PsmsModulePage
 			title="Payments"
-			description="Record payments for posted purchase invoices and automatically update the Cash Disbursements Journal, General Journal, and General Ledger."
+			description="Record supplier payments and review outstanding balances."
 			breadcrumbs={breadcrumbs}
 		>
 			<PurchasePaymentView />

@@ -6,6 +6,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
@@ -51,11 +52,14 @@ function formatDateTime(value: string) {
 }
 
 function statusClassName(status: ReportStatus | PackageStatus) {
-	if (status === "Approved") return "bg-emerald-100 text-emerald-700"
-	if (status === "Submitted") return "bg-indigo-100 text-indigo-700"
-	if (status === "For Review") return "bg-blue-100 text-blue-700"
-	if (status === "Draft") return "bg-slate-100 text-slate-700"
-	return "bg-rose-100 text-rose-700"
+	if (status === "Approved")
+		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+	if (status === "Submitted")
+		return "bg-indigo-100 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300"
+	if (status === "For Review")
+		return "bg-blue-100 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300"
+	if (status === "Draft") return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
+	return "bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
 }
 
 function checksum(input: string) {
@@ -242,7 +246,13 @@ export default function Page() {
 						<ModuleMetricCard
 							label="Package Readiness"
 							value={
-								<span className={completeness.complete ? "text-emerald-700" : "text-amber-700"}>
+								<span
+									className={
+										completeness.complete
+											? "text-emerald-700 dark:text-emerald-300"
+											: "text-amber-700 dark:text-amber-300"
+									}
+								>
 									{completeness.complete ? "Ready" : "Incomplete"}
 								</span>
 							}
@@ -250,55 +260,57 @@ export default function Page() {
 						/>
 					</div>
 
-					{error && <p className="mt-2 text-sm text-rose-600">{error}</p>}
+					{error && <p className="mt-2 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
 				</div>
 
 				<div className="bg-background rounded-lg border p-4">
 					<h2 className="mb-3 text-sm font-semibold">Report Completeness Matrix</h2>
-					<div className="overflow-x-auto">
-						<table className="min-w-full divide-y divide-gray-200 text-sm">
-							<thead className="bg-gray-50">
-								<tr>
-									<th className="px-3 py-2 text-left">Report</th>
-									<th className="px-3 py-2 text-left">Required</th>
-									<th className="px-3 py-2 text-left">Status</th>
-									<th className="px-3 py-2 text-left">Last Updated</th>
-								</tr>
-							</thead>
-							<tbody>
-								{paginatedReports.map(item => (
-									<tr key={item.key} className="border-b">
-										<td className="px-3 py-2">
-											<p className="font-medium">{item.key}</p>
-											<p className="text-muted-foreground text-xs">{item.name}</p>
-										</td>
-										<td className="px-3 py-2">{item.required ? "Yes" : "No"}</td>
-										<td className="px-3 py-2">
-											<select
-												value={item.status}
-												onChange={event =>
-													updateReportStatus(item.key, event.target.value as ReportStatus)
-												}
-												className="rounded-md border px-2 py-1"
-											>
-												<option value="Missing">Missing</option>
-												<option value="Draft">Draft</option>
-												<option value="Submitted">Submitted</option>
-												<option value="Approved">Approved</option>
-											</select>
-											<span
-												className={`ml-2 inline-flex rounded-full px-2 py-0.5 text-xs ${statusClassName(item.status)}`}
-											>
-												{item.status}
-											</span>
-										</td>
-										<td className="text-muted-foreground px-3 py-2 text-xs">
-											{formatDateTime(item.lastUpdated)}
-										</td>
+					<div className="min-w-0">
+						<RecordTableViewport>
+							<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+								<thead className="dark:bg-muted/35 bg-gray-50">
+									<tr>
+										<th className="px-3 py-2 text-left">Report</th>
+										<th className="px-3 py-2 text-left">Required</th>
+										<th className="px-3 py-2 text-left">Status</th>
+										<th className="px-3 py-2 text-left">Last Updated</th>
 									</tr>
-								))}
-							</tbody>
-						</table>
+								</thead>
+								<tbody>
+									{paginatedReports.map(item => (
+										<tr key={item.key} className="border-b">
+											<td className="px-3 py-2">
+												<p className="font-medium">{item.key}</p>
+												<p className="text-muted-foreground text-xs">{item.name}</p>
+											</td>
+											<td className="px-3 py-2">{item.required ? "Yes" : "No"}</td>
+											<td className="px-3 py-2">
+												<select
+													value={item.status}
+													onChange={event =>
+														updateReportStatus(item.key, event.target.value as ReportStatus)
+													}
+													className="rounded-md border px-2 py-1"
+												>
+													<option value="Missing">Missing</option>
+													<option value="Draft">Draft</option>
+													<option value="Submitted">Submitted</option>
+													<option value="Approved">Approved</option>
+												</select>
+												<span
+													className={`ml-2 inline-flex rounded-full px-2 py-0.5 text-xs ${statusClassName(item.status)}`}
+												>
+													{item.status}
+												</span>
+											</td>
+											<td className="text-muted-foreground px-3 py-2 text-xs">
+												{formatDateTime(item.lastUpdated)}
+											</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</RecordTableViewport>
 						<ModulePagination
 							page={reportsPage}
 							totalPages={reportsTotalPages}
@@ -312,7 +324,7 @@ export default function Page() {
 						/>
 					</div>
 					{!completeness.complete && (
-						<div className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-700">
+						<div className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
 							<p className="font-medium">Missing approvals for required reports:</p>
 							<p>{completeness.missing.map(item => `${item.key} (${item.status})`).join(", ")}</p>
 						</div>
@@ -321,85 +333,87 @@ export default function Page() {
 
 				<div className="bg-background rounded-lg border p-4">
 					<h2 className="mb-3 text-sm font-semibold">Compiled Packages</h2>
-					<div className="overflow-x-auto">
-						<table className="min-w-full divide-y divide-gray-200 text-sm">
-							<thead className="bg-gray-50">
-								<tr>
-									<th className="px-3 py-2 text-left">Package</th>
-									<th className="px-3 py-2 text-left">Version / Checksum</th>
-									<th className="px-3 py-2 text-left">Status</th>
-									<th className="px-3 py-2 text-left">Trail</th>
-									<th className="px-3 py-2 text-left">Actions</th>
-								</tr>
-							</thead>
-							<tbody>
-								{packages.length === 0 && (
+					<div className="min-w-0">
+						<RecordTableViewport>
+							<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+								<thead className="dark:bg-muted/35 bg-gray-50">
 									<tr>
-										<td className="text-muted-foreground px-3 py-4 text-sm" colSpan={5}>
-											No packages generated yet.
-										</td>
+										<th className="px-3 py-2 text-left">Package</th>
+										<th className="px-3 py-2 text-left">Version / Checksum</th>
+										<th className="px-3 py-2 text-left">Status</th>
+										<th className="px-3 py-2 text-left">Trail</th>
+										<th className="px-3 py-2 text-left">Actions</th>
 									</tr>
-								)}
-								{paginatedPackages.map(item => (
-									<tr key={item.id} className="border-b align-top">
-										<td className="px-3 py-2">
-											<p className="font-medium">{item.id}</p>
-											<p className="text-muted-foreground text-xs">{item.name}</p>
-											<p className="text-muted-foreground text-xs">
-												{item.period} • {item.fundCluster}
-											</p>
-											<p className="text-muted-foreground text-xs">
-												Reports: {item.reportsIncluded.join(", ")}
-											</p>
-										</td>
-										<td className="text-muted-foreground px-3 py-2 text-xs">
-											<p>Version: v{item.version}</p>
-											<p>Checksum: {item.checksum}</p>
-										</td>
-										<td className="px-3 py-2">
-											<span
-												className={`inline-flex rounded-full px-2 py-0.5 text-xs ${statusClassName(item.status)}`}
-											>
-												{item.status}
-											</span>
-										</td>
-										<td className="text-muted-foreground px-3 py-2 text-xs">
-											<p>Created: {formatDateTime(item.createdAt)}</p>
-											<p>Updated: {formatDateTime(item.updatedAt)}</p>
-											<p>User: {item.updatedBy}</p>
-										</td>
-										<td className="px-3 py-2">
-											<div className="flex flex-wrap gap-1">
-												{item.status === "Draft" && (
-													<button
-														onClick={() => updatePackageStatus(item.id, "For Review")}
-														className="rounded border px-2 py-1 text-xs"
-													>
-														Send Review
-													</button>
-												)}
-												{item.status === "For Review" && (
-													<button
-														onClick={() => updatePackageStatus(item.id, "Approved")}
-														className="rounded border px-2 py-1 text-xs"
-													>
-														Approve
-													</button>
-												)}
-												{item.status === "Approved" && (
-													<button
-														onClick={() => updatePackageStatus(item.id, "Submitted")}
-														className="rounded border px-2 py-1 text-xs"
-													>
-														Submit
-													</button>
-												)}
-											</div>
-										</td>
-									</tr>
-								))}
-							</tbody>
-						</table>
+								</thead>
+								<tbody>
+									{packages.length === 0 && (
+										<tr>
+											<td className="text-muted-foreground px-3 py-4 text-sm" colSpan={5}>
+												No packages generated yet.
+											</td>
+										</tr>
+									)}
+									{paginatedPackages.map(item => (
+										<tr key={item.id} className="border-b align-top">
+											<td className="px-3 py-2">
+												<p className="font-medium">{item.id}</p>
+												<p className="text-muted-foreground text-xs">{item.name}</p>
+												<p className="text-muted-foreground text-xs">
+													{item.period} • {item.fundCluster}
+												</p>
+												<p className="text-muted-foreground text-xs">
+													Reports: {item.reportsIncluded.join(", ")}
+												</p>
+											</td>
+											<td className="text-muted-foreground px-3 py-2 text-xs">
+												<p>Version: v{item.version}</p>
+												<p>Checksum: {item.checksum}</p>
+											</td>
+											<td className="px-3 py-2">
+												<span
+													className={`inline-flex rounded-full px-2 py-0.5 text-xs ${statusClassName(item.status)}`}
+												>
+													{item.status}
+												</span>
+											</td>
+											<td className="text-muted-foreground px-3 py-2 text-xs">
+												<p>Created: {formatDateTime(item.createdAt)}</p>
+												<p>Updated: {formatDateTime(item.updatedAt)}</p>
+												<p>User: {item.updatedBy}</p>
+											</td>
+											<td className="px-3 py-2">
+												<div className="flex flex-wrap gap-1">
+													{item.status === "Draft" && (
+														<button
+															onClick={() => updatePackageStatus(item.id, "For Review")}
+															className="rounded border px-2 py-1 text-xs"
+														>
+															Send Review
+														</button>
+													)}
+													{item.status === "For Review" && (
+														<button
+															onClick={() => updatePackageStatus(item.id, "Approved")}
+															className="rounded border px-2 py-1 text-xs"
+														>
+															Approve
+														</button>
+													)}
+													{item.status === "Approved" && (
+														<button
+															onClick={() => updatePackageStatus(item.id, "Submitted")}
+															className="rounded border px-2 py-1 text-xs"
+														>
+															Submit
+														</button>
+													)}
+												</div>
+											</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</RecordTableViewport>
 						<ModulePagination
 							page={packagesPage}
 							totalPages={packagesTotalPages}

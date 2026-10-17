@@ -649,7 +649,7 @@ export default function Page() {
 		>
 			<div className="space-y-5">
 				{hasError ? (
-					<div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+					<div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
 						{getErrorMessage(hasError, "Failed to load user management data.")}
 					</div>
 				) : null}
@@ -871,7 +871,9 @@ export default function Page() {
 									/>
 									<select
 										value={reportRoleFilter}
-										onChange={event => setReportRoleFilter(event.target.value as QuanbyAppRole | "")}
+										onChange={event =>
+											setReportRoleFilter(event.target.value as QuanbyAppRole | "")
+										}
 										className="bg-background h-9 rounded-lg border px-3 text-sm"
 									>
 										<option value="">All Roles</option>

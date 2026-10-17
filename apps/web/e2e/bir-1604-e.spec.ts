@@ -4,20 +4,16 @@ import { promisify } from "node:util"
 import { expect, test, type Page } from "@playwright/test"
 import { PDFDocument } from "pdf-lib"
 
+import { loginToBirWorkspace, openSampleBirForm } from "./fixtures/bir-form-editor"
+
 const execFileAsync = promisify(execFile)
 
 async function loginAsSuperAdministrator(page: Page) {
-	await page.goto("/login")
-	await page.getByRole("button", { name: /complete demo|Super Administrator/i }).click()
-	await page.waitForURL(url => !url.pathname.endsWith("/login"), { timeout: 15_000 })
+	await loginToBirWorkspace(page)
 }
 
 async function openCreateModal(page: Page) {
-	await page.goto("/accounting/bir-forms/1604-e")
-	await page.getByRole("button", { name: "Create BIR Form 1604-E", exact: true }).click()
-	return page.getByRole("dialog", {
-		name: "Create BIR Form No. 1604-E - Annual Information Return",
-	})
+	return openSampleBirForm(page, "1604-e")
 }
 
 test.beforeEach(async ({ page }) => {
@@ -85,7 +81,7 @@ test("opens a dedicated 1604-E editor with every printable section in PDF order"
 	}
 })
 
-test("opens with data in every printable editable control", async ({ page }) => {
+test("restores saved data in every printable editable control", async ({ page }) => {
 	const dialog = await openCreateModal(page)
 	const controls = dialog
 		.getByTestId("bir-1604-e-form-panel")
@@ -137,7 +133,9 @@ test("keeps all printed yes/no and category choices mutually exclusive", async (
 			name: alternative,
 			exact: true,
 		})
+		if (!(await selectedControl.isChecked())) await selectedControl.click()
 		await expect(selectedControl).toBeChecked()
+		await expect(alternativeControl).not.toBeChecked()
 		await alternativeControl.click()
 		await expect(alternativeControl).toBeChecked()
 		await expect(selectedControl).not.toBeChecked()

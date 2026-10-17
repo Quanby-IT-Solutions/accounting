@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/core/components/ui/tooltip"
 import { cn } from "@/core/lib/utils"
 
@@ -31,9 +32,9 @@ export function ModuleTableShell({
 	className?: string
 }) {
 	return (
-		<div className={cn("mt-5 max-w-full min-w-0 overflow-x-auto rounded-lg border", className)}>
+		<RecordTableViewport className={cn("mt-5 rounded-lg border", className)}>
 			{children}
-		</div>
+		</RecordTableViewport>
 	)
 }
 
@@ -74,21 +75,18 @@ export function ModulePagination({
 		<div
 			aria-label="Table pagination"
 			className={cn(
-				"mt-5 flex flex-col gap-3 border-t pt-4 text-sm md:flex-row md:items-center md:justify-between",
+				"mt-4 flex flex-col gap-3 border-t pt-3 text-xs sm:flex-row sm:items-center sm:justify-between",
 				className
 			)}
 		>
 			<div className="text-muted-foreground flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-4">
 				<span>
-					Showing {firstItem}-{lastItem} of {resolvedTotalItems} records
-				</span>
-				<span className="font-medium">
-					Page {totalPages === 0 ? 0 : page} of {totalPages}
+					{firstItem}–{lastItem} of {resolvedTotalItems} records
 				</span>
 			</div>
 			<div className="flex flex-wrap items-center gap-2.5">
 				<label className="text-muted-foreground flex items-center gap-2 text-xs font-medium">
-					<span>Rows per page</span>
+					<span>Rows</span>
 					<select
 						value={pageSize}
 						onChange={event => onPageSizeChange?.(Number(event.target.value))}
@@ -159,19 +157,22 @@ export function ModuleMetricCard({
 					: undefined
 			}
 			className={cn(
-				"psms-metric-card border-border/80 from-card to-muted/30 min-h-[112px] rounded-xl border bg-gradient-to-br p-4 shadow-[0_16px_30px_-24px_rgba(20,26,78,0.5)] dark:shadow-[0_16px_30px_-24px_rgba(0,0,0,0.85)]",
-				onClick && "cursor-pointer",
-				active && "border-primary/55 ring-primary/35 ring-1",
+				"psms-metric-card border-border min-w-0 border-b py-3",
+				onClick &&
+					"hover:bg-muted/40 focus-visible:ring-ring cursor-pointer rounded-sm px-2 outline-none focus-visible:ring-2",
+				active && "border-primary text-primary",
 				className
 			)}
 		>
 			<div className="flex items-start justify-between gap-3">
 				<div>
-					<p className="text-muted-foreground text-sm font-semibold">{label}</p>
-					<p className="text-foreground mt-2 text-3xl leading-none font-bold">{value}</p>
+					<p className="text-muted-foreground text-xs font-medium">{label}</p>
+					<p className="text-foreground mt-1 text-2xl leading-tight font-semibold tabular-nums">
+						{value}
+					</p>
 				</div>
 				{icon && (
-					<div className="border-primary/20 bg-primary/[0.07] text-primary flex h-10 w-10 items-center justify-center rounded-full border">
+					<div className="text-muted-foreground mt-1 flex size-5 items-center justify-center [&_svg]:size-4">
 						{icon}
 					</div>
 				)}

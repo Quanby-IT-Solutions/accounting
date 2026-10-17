@@ -12,6 +12,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { authClient } from "@/services/better-auth/auth-client"
@@ -754,9 +755,11 @@ export default function Page() {
 							))}
 						</select>
 					</div>
-					<div className="rounded-md border border-indigo-200 bg-indigo-50 p-4">
+					<div className="rounded-md border border-indigo-200 bg-indigo-50 p-4 dark:border-indigo-800 dark:bg-indigo-950/40">
 						<p className="text-muted-foreground text-xs font-medium">Control Number</p>
-						<p className="text-sm text-slate-600 italic">Auto-generated on save</p>
+						<p className="text-sm text-slate-600 italic dark:text-slate-300">
+							Auto-generated on save
+						</p>
 					</div>
 					<p className="text-muted-foreground pt-2 text-xs font-semibold">Applicant Information</p>
 					<div className="grid gap-2 md:grid-cols-2">
@@ -833,7 +836,9 @@ export default function Page() {
 						className="w-full rounded-md border px-3 py-2 text-sm"
 						rows={2}
 					/>
-					{error && tabValue === "basic" && <p className="text-sm text-rose-600">{error}</p>}
+					{error && tabValue === "basic" && (
+						<p className="text-sm text-rose-600 dark:text-rose-400">{error}</p>
+					)}
 				</TabsContent>
 
 				<TabsContent value="requirements" className="mt-4 space-y-3">
@@ -842,7 +847,7 @@ export default function Page() {
 					</p>
 					<div className="overflow-x-auto rounded-md border">
 						<table className="min-w-full border-collapse text-xs">
-							<thead className="bg-gray-50">
+							<thead className="dark:bg-muted/35 bg-gray-50">
 								<tr>
 									<th className="w-16 border p-2 text-center">Submitted</th>
 									<th className="border p-2 text-left">Requirement</th>
@@ -893,7 +898,9 @@ export default function Page() {
 							</tbody>
 						</table>
 					</div>
-					{error && tabValue === "requirements" && <p className="text-sm text-rose-600">{error}</p>}
+					{error && tabValue === "requirements" && (
+						<p className="text-sm text-rose-600 dark:text-rose-400">{error}</p>
+					)}
 				</TabsContent>
 			</Tabs>
 		)
@@ -1089,9 +1096,9 @@ export default function Page() {
 						/>
 					</div>
 
-					<div className="mt-4 overflow-x-auto">
-						<table className="min-w-full divide-y divide-gray-200 text-sm">
-							<thead className="bg-gray-50">
+					<RecordTableViewport className="mt-4">
+						<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+							<thead className="dark:bg-muted/35 bg-gray-50">
 								<tr>
 									<th className="px-3 py-2 text-left">Control No.</th>
 									<th className="px-3 py-2 text-left">Permit Type</th>
@@ -1124,12 +1131,12 @@ export default function Page() {
 											<span
 												className={`inline-flex rounded-full px-2 py-0.5 text-xs ${
 													record.status === "Approved"
-														? "bg-green-100 text-green-700"
+														? "bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-300"
 														: record.status === "Denied"
-															? "bg-red-100 text-red-700"
+															? "bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300"
 															: record.status === "For Payment"
-																? "bg-amber-100 text-amber-700"
-																: "bg-slate-100 text-slate-700"
+																? "bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
+																: "dark:bg-muted/65 bg-slate-100 text-slate-700 dark:text-slate-300"
 												}`}
 											>
 												{record.status}
@@ -1162,7 +1169,7 @@ export default function Page() {
 								)}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 					<ModulePagination
 						page={page}
 						totalPages={totalPages}

@@ -1,0 +1,3322 @@
+{
+	"1700": {
+		"year": "2027",
+		"amendedReturn": "yes",
+		"atc": "II011",
+		"taxpayerTin": "12345678900000",
+		"taxpayerRdoCode": "045",
+		"taxpayerType": "employee",
+		"taxpayerName": "JUAN QUANBY DELA CRUZ",
+		"taxpayerLastName": "DELA CRUZ",
+		"registeredAddress": "123 TEST STREET, MAKATI CITY, METRO MANILA",
+		"zipCode": "1200",
+		"dateOfBirth": "1990-01-15",
+		"emailAddress": "ACCOUNTING@QUANBY.COM",
+		"taxpayerCitizenship": "FILIPINO",
+		"taxpayerClaimsForeignTaxCredits": "no",
+		"taxpayerForeignTaxNumber": "FTN-PH-1700-001",
+		"taxpayerContactNumber": "09171234567",
+		"civilStatus": "married",
+		"spouseHasIncome": "yes",
+		"filingStatus": "joint",
+		"spouseTin": "98765432100000",
+		"spouseRdoCode": "045",
+		"spouseType": "employee",
+		"spouseName": "MARIA QUANBY DELA CRUZ",
+		"spouseContactNumber": "09179876543",
+		"spouseCitizenship": "FILIPINO",
+		"spouseClaimsForeignTaxCredits": "no",
+		"spouseForeignTaxNumber": "FTN-PH-1700-002",
+		"taxpayerPayable": {
+			"secondInstallment": "0",
+			"surcharge": "500",
+			"interest": "250",
+			"compromise": "1000"
+		},
+		"spousePayable": {
+			"secondInstallment": "0",
+			"surcharge": "300",
+			"interest": "150",
+			"compromise": "500"
+		},
+		"signatoryName": "AUTHORIZED TAXPAYER",
+		"numberOfAttachments": "8",
+		"paymentRows": [
+			{
+				"draweeBank": "CASH01",
+				"number": "1700CASH001",
+				"date": "2027-04-15",
+				"amount": "0"
+			},
+			{
+				"draweeBank": "CHECK1",
+				"number": "1700CHECK01",
+				"date": "2027-04-15",
+				"amount": "0"
+			},
+			{
+				"draweeBank": "BIRTDM",
+				"number": "1700TDM0001",
+				"date": "2027-04-15",
+				"amount": "0"
+			},
+			{
+				"draweeBank": "OTHER BANK",
+				"number": "1700OTHER01",
+				"date": "2027-04-15",
+				"amount": "0"
+			}
+		],
+		"otherPaymentParticulars": "OTHER PAYMENT",
+		"machineValidationDetails": "REVENUE OFFICIAL RECEIPT ROR-1700-2027-001",
+		"receivingOfficeDetails": "MAKATI RDO RECEIVED 04/15/2027",
+		"otherTaxableRegularDescription": "OTHER EMPLOYER BONUS",
+		"nonTaxableFlatDescription": "STATUTORY EXEMPT COMPENSATION",
+		"otherTaxableFlatDescription": "OTHER COMPENSATION INCOME",
+		"otherTaxCreditsDescription": "CREDITABLE TAX CERTIFICATE",
+		"taxpayerTax": {
+			"nonTaxableRegular": "100000",
+			"otherTaxableRegular": "50000",
+			"nonTaxableFlat": "0",
+			"otherTaxableFlat": "10000",
+			"taxPaidPreviously": "5000",
+			"foreignTaxCredits": "2500",
+			"otherTaxCredits": "2500"
+		},
+		"spouseTax": {
+			"nonTaxableRegular": "50000",
+			"otherTaxableRegular": "20000",
+			"nonTaxableFlat": "0",
+			"otherTaxableFlat": "5000",
+			"taxPaidPreviously": "3000",
+			"foreignTaxCredits": "1000",
+			"otherTaxCredits": "1000"
+		},
+		"employers": [
+			{
+				"owner": "taxpayer",
+				"name": "EMPLOYER ALPHA CORP",
+				"tin": "11122233300000",
+				"compensationRegular": "600000",
+				"compensationFlat": "0",
+				"taxWithheld": "70000"
+			},
+			{
+				"owner": "taxpayer",
+				"name": "EMPLOYER BETA CORP",
+				"tin": "22233344400000",
+				"compensationRegular": "200000",
+				"compensationFlat": "0",
+				"taxWithheld": "25000"
+			},
+			{
+				"owner": "spouse",
+				"name": "EMPLOYER GAMMA CORP",
+				"tin": "33344455500000",
+				"compensationRegular": "450000",
+				"compensationFlat": "0",
+				"taxWithheld": "45000"
+			},
+			{
+				"owner": "spouse",
+				"name": "EMPLOYER DELTA CORP",
+				"tin": "44455566600000",
+				"compensationRegular": "150000",
+				"compensationFlat": "0",
+				"taxWithheld": "15000"
+			}
+		]
+	},
+	"1701": {
+		"year": "2027",
+		"amendedReturn": "yes",
+		"shortPeriodReturn": "no",
+		"taxpayerTin": "12345678900000",
+		"taxpayerRdoCode": "045",
+		"taxpayerType": "single-proprietor",
+		"taxpayerAtc": "II012",
+		"taxpayerName": "JUAN QUANBY DELA CRUZ",
+		"taxpayerLastName": "DELA CRUZ",
+		"registeredAddress": "123 TEST STREET, MAKATI CITY, METRO MANILA",
+		"zipCode": "1200",
+		"dateOfBirth": "1990-01-15",
+		"emailAddress": "ACCOUNTING@QUANBY.COM",
+		"taxpayerCitizenship": "FILIPINO",
+		"taxpayerClaimsForeignTaxCredits": "no",
+		"taxpayerForeignTaxNumber": "FTN-PH-1701-001",
+		"taxpayerContactNumber": "09171234567",
+		"civilStatus": "married",
+		"spouseHasIncome": "yes",
+		"filingStatus": "joint",
+		"taxpayerExemptIncome": "no",
+		"taxpayerSpecialRateIncome": "no",
+		"taxpayerTaxRate": "graduated",
+		"taxpayerDeductionMethod": "osd",
+		"spouseTin": "98765432100000",
+		"spouseRdoCode": "045",
+		"spouseType": "professional",
+		"spouseAtc": "II014",
+		"spouseName": "MARIA QUANBY DELA CRUZ",
+		"spouseContactNumber": "09179876543",
+		"spouseCitizenship": "FILIPINO",
+		"spouseClaimsForeignTaxCredits": "no",
+		"spouseForeignTaxNumber": "FTN-PH-1701-002",
+		"spouseExemptIncome": "no",
+		"spouseSpecialRateIncome": "no",
+		"spouseTaxRate": "graduated",
+		"spouseDeductionMethod": "osd",
+		"employers": [
+			{
+				"owner": "taxpayer",
+				"name": "EMPLOYER ALPHA",
+				"tin": "11122233300000",
+				"compensationIncome": "700000",
+				"taxWithheld": "70000"
+			},
+			{
+				"owner": "spouse",
+				"name": "EMPLOYER BETA",
+				"tin": "22233344400000",
+				"compensationIncome": "500000",
+				"taxWithheld": "50000"
+			}
+		],
+		"taxpayerNonTaxableCompensation": "100000",
+		"spouseNonTaxableCompensation": "50000",
+		"taxpayerGraduated": {
+			"sales": "1200000",
+			"returns": "100000",
+			"costOfSales": "200000",
+			"other1Description": "CONSULTING RETAINER",
+			"other1Amount": "50000",
+			"other2Description": "OTHER PROFESSIONAL FEES",
+			"other2Amount": "25000",
+			"gppShare": "35000"
+		},
+		"spouseGraduated": {
+			"sales": "800000",
+			"returns": "50000",
+			"costOfSales": "100000",
+			"other1Description": "SPOUSE CONSULTING RETAINER",
+			"other1Amount": "30000",
+			"other2Description": "SPOUSE PROFESSIONAL FEES",
+			"other2Amount": "15000",
+			"gppShare": "20000"
+		},
+		"taxpayerEightPercent": {
+			"sales": "1000000",
+			"otherDescription": "ONLINE PROFESSIONAL SERVICES",
+			"otherAmount": "50000"
+		},
+		"spouseEightPercent": {
+			"sales": "900000",
+			"otherDescription": "SPOUSE ONLINE SERVICES",
+			"otherAmount": "50000"
+		},
+		"taxpayerOrdinaryDeductions": {
+			"amortizations": "1000",
+			"badDebts": "1000",
+			"charitableContributions": "1000",
+			"depletion": "1000",
+			"depreciation": "5000",
+			"entertainment": "2000",
+			"fringeBenefits": "1000",
+			"interest": "2000",
+			"losses": "1000",
+			"pensionTrusts": "1000",
+			"rental": "6000",
+			"researchDevelopment": "2000",
+			"salaries": "10000",
+			"contributions": "3000",
+			"taxesLicenses": "2000",
+			"transportation": "3000",
+			"janitorial": "1000",
+			"professionalFees": "2000",
+			"securityServices": "1000",
+			"other": "1000",
+			"otherDescription": "JANITORIAL SERVICES"
+		},
+		"spouseOrdinaryDeductions": {
+			"amortizations": "500",
+			"badDebts": "500",
+			"charitableContributions": "500",
+			"depletion": "500",
+			"depreciation": "2500",
+			"entertainment": "1000",
+			"fringeBenefits": "500",
+			"interest": "1000",
+			"losses": "500",
+			"pensionTrusts": "500",
+			"rental": "3000",
+			"researchDevelopment": "1000",
+			"salaries": "5000",
+			"contributions": "1500",
+			"taxesLicenses": "1000",
+			"transportation": "1500",
+			"janitorial": "500",
+			"professionalFees": "1000",
+			"securityServices": "500",
+			"other": "500",
+			"otherDescription": "SPOUSE OTHER DEDUCTION"
+		},
+		"taxpayerSpecialDeductions": [
+			{
+				"description": "INVESTMENT INCENTIVE",
+				"legalBasis": "RA 11534",
+				"amount": "10000"
+			},
+			{
+				"description": "TRAINING INCENTIVE",
+				"legalBasis": "NIRC SEC 34",
+				"amount": "5000"
+			}
+		],
+		"spouseSpecialDeductions": [
+			{
+				"description": "SPOUSE INVESTMENT INCENTIVE",
+				"legalBasis": "RA 11534",
+				"amount": "6000"
+			},
+			{
+				"description": "SPOUSE TRAINING INCENTIVE",
+				"legalBasis": "NIRC SEC 34",
+				"amount": "3000"
+			}
+		],
+		"taxpayerNolco": [
+			{
+				"yearIncurred": "2023",
+				"amount": "0",
+				"appliedPrevious": "0",
+				"expired": "0",
+				"appliedCurrent": "0"
+			},
+			{
+				"yearIncurred": "2024",
+				"amount": "41000",
+				"appliedPrevious": "4100",
+				"expired": "0",
+				"appliedCurrent": "2100"
+			},
+			{
+				"yearIncurred": "2025",
+				"amount": "22000",
+				"appliedPrevious": "2200",
+				"expired": "0",
+				"appliedCurrent": "1200"
+			},
+			{
+				"yearIncurred": "2026",
+				"amount": "23000",
+				"appliedPrevious": "2300",
+				"expired": "0",
+				"appliedCurrent": "1300"
+			}
+		],
+		"spouseNolco": [
+			{
+				"yearIncurred": "2023",
+				"amount": "0",
+				"appliedPrevious": "0",
+				"expired": "0",
+				"appliedCurrent": "0"
+			},
+			{
+				"yearIncurred": "2024",
+				"amount": "21000",
+				"appliedPrevious": "2100",
+				"expired": "0",
+				"appliedCurrent": "1100"
+			},
+			{
+				"yearIncurred": "2025",
+				"amount": "12000",
+				"appliedPrevious": "1200",
+				"expired": "0",
+				"appliedCurrent": "700"
+			},
+			{
+				"yearIncurred": "2026",
+				"amount": "13000",
+				"appliedPrevious": "1300",
+				"expired": "0",
+				"appliedCurrent": "800"
+			}
+		],
+		"taxpayerSpecialRateTaxDue": "0",
+		"spouseSpecialRateTaxDue": "0",
+		"taxpayerGovernmentAgencyShare": "0",
+		"spouseGovernmentAgencyShare": "0",
+		"taxpayerCredits": {
+			"priorYearExcess": "10000",
+			"firstThreeQuarterPayments": "20000",
+			"firstThreeQuarterWithheld": "30000",
+			"fourthQuarterWithheld": "40000",
+			"previouslyFiled": "5000",
+			"foreignTaxCredits": "2500",
+			"specialTaxCredit": "1500",
+			"otherDescription": "CREDITABLE TAX CERTIFICATE",
+			"otherAmount": "1000"
+		},
+		"spouseCredits": {
+			"priorYearExcess": "5000",
+			"firstThreeQuarterPayments": "10000",
+			"firstThreeQuarterWithheld": "15000",
+			"fourthQuarterWithheld": "20000",
+			"previouslyFiled": "2500",
+			"foreignTaxCredits": "1000",
+			"specialTaxCredit": "500",
+			"otherDescription": "SPOUSE CREDITABLE TAX CERTIFICATE",
+			"otherAmount": "500"
+		},
+		"taxpayerTaxRelief": {
+			"specialRegularTaxOtherwiseDue": "10000",
+			"specialDeductionTaxRelief": "5000",
+			"specialIncomeTaxDue": "3000",
+			"exemptRegularTaxOtherwiseDue": "8000",
+			"exemptDeductionTaxRelief": "2000"
+		},
+		"spouseTaxRelief": {
+			"specialRegularTaxOtherwiseDue": "5000",
+			"specialDeductionTaxRelief": "2500",
+			"specialIncomeTaxDue": "1500",
+			"exemptRegularTaxOtherwiseDue": "4000",
+			"exemptDeductionTaxRelief": "1000"
+		},
+		"taxpayerReconciliation": {
+			"netIncomePerBooks": "700000",
+			"nonDeductible": [
+				{
+					"description": "NON-DEDUCTIBLE REPRESENTATION",
+					"amount": "10000"
+				},
+				{
+					"description": "TAXPAYER PROVISION EXPENSE",
+					"amount": "5000"
+				},
+				{
+					"description": "TAXPAYER TAXABLE OTHER INCOME",
+					"amount": "3000"
+				}
+			],
+			"nonTaxable": [
+				{
+					"description": "TAXPAYER NON-TAXABLE INCOME",
+					"amount": "2000"
+				},
+				{
+					"description": "TAXPAYER FINAL TAX INCOME",
+					"amount": "1000"
+				}
+			],
+			"specialDeductions": [
+				{
+					"description": "TAXPAYER SPECIAL DEDUCTION",
+					"amount": "2500"
+				},
+				{
+					"description": "TAXPAYER OTHER ALLOWABLE DEDUCTION",
+					"amount": "1500"
+				}
+			]
+		},
+		"spouseReconciliation": {
+			"netIncomePerBooks": "400000",
+			"nonDeductible": [
+				{
+					"description": "NON-DEDUCTIBLE REPRESENTATION",
+					"amount": "10000"
+				},
+				{
+					"description": "SPOUSE PROVISION EXPENSE",
+					"amount": "5000"
+				},
+				{
+					"description": "SPOUSE TAXABLE OTHER INCOME",
+					"amount": "3000"
+				}
+			],
+			"nonTaxable": [
+				{
+					"description": "SPOUSE NON-TAXABLE INCOME",
+					"amount": "2000"
+				},
+				{
+					"description": "SPOUSE FINAL TAX INCOME",
+					"amount": "1000"
+				}
+			],
+			"specialDeductions": [
+				{
+					"description": "SPOUSE SPECIAL DEDUCTION",
+					"amount": "2500"
+				},
+				{
+					"description": "SPOUSE OTHER ALLOWABLE DEDUCTION",
+					"amount": "1500"
+				}
+			]
+		},
+		"taxpayerPayable": {
+			"secondInstallment": "10000",
+			"interest": "250",
+			"surcharge": "500",
+			"compromise": "1000"
+		},
+		"spousePayable": {
+			"secondInstallment": "5000",
+			"interest": "150",
+			"surcharge": "300",
+			"compromise": "500"
+		},
+		"overpaymentChoice": "refund",
+		"signatoryName": "AUTHORIZED TAXPAYER",
+		"numberOfAttachments": "12",
+		"paymentRows": [
+			{
+				"draweeBank": "BANK01",
+				"number": "1701CASH0001",
+				"date": "2028-04-15",
+				"amount": "91950"
+			},
+			{
+				"draweeBank": "BANK02",
+				"number": "1701CHECK001",
+				"date": "2028-04-15",
+				"amount": "0"
+			},
+			{
+				"draweeBank": "BIRTDM",
+				"number": "1701TDM0001",
+				"date": "2028-04-15",
+				"amount": "0"
+			}
+		],
+		"otherPaymentParticulars": "ONLINE1",
+		"otherPaymentDraweeBank": "BANK04",
+		"otherPaymentNumber": "1701OTHER001",
+		"otherPaymentDate": "2028-04-15",
+		"otherPaymentAmount": "0",
+		"machineValidationDetails": "REVENUE OFFICIAL RECEIPT ROR-1701-2027-001",
+		"receivingOfficeDetails": "MAKATI RDO RECEIVED 04/15/2028"
+	},
+	"0619-e": {
+		"monthOf": "2027-12",
+		"dueDate": "2028-01-10",
+		"amendedForm": "yes",
+		"taxesWithheld": "yes",
+		"atc": "WME10",
+		"taxTypeCode": "WE",
+		"tin": "123456789000",
+		"rdoCode": "045",
+		"withholdingAgentName": "QUANBY TECHNOLOGIES INC.",
+		"registeredAddress": "123 TEST STREET, MAKATI CITY",
+		"zipCode": "1200",
+		"contactNumber": "09171234567",
+		"category": "private",
+		"emailAddress": "ACCOUNTING@QUANBY.COM",
+		"amountOfRemittance": "10000",
+		"previouslyRemittedAmount": "1000",
+		"surcharge": "250",
+		"interest": "125",
+		"compromise": "75",
+		"individualSignatoryName": "JUAN DELA CRUZ",
+		"individualTitle": "AUTHORIZED REPRESENTATIVE",
+		"individualTin": "321654987000",
+		"nonIndividualSignatoryName": "MARIA SANTOS",
+		"nonIndividualTitle": "VICE PRESIDENT",
+		"nonIndividualTin": "987654321000",
+		"taxAgentAccreditationNo": "BIR-ACC-0619E-001",
+		"accreditationDateOfIssue": "2027-01-15",
+		"accreditationDateOfExpiry": "2030-01-15",
+		"cashBankAgency": "TEST BANK",
+		"cashNumber": "BDM0619E",
+		"cashDate": "2028-01-08",
+		"cashAmount": "9450.00",
+		"checkBankAgency": "TEST BANK",
+		"checkNumber": "CHK0619E",
+		"checkDate": "2028-01-08",
+		"checkAmount": "0.00",
+		"taxDebitMemoBankAgency": "BUREAU OF TREASURY",
+		"taxDebitMemoNumber": "TDM0619E",
+		"taxDebitMemoDate": "2028-01-09",
+		"taxDebitMemoAmount": "0.00",
+		"othersParticulars": "ONLINE PAYMENT",
+		"othersBankAgency": "OTHER BANK",
+		"othersNumber": "OTH0619E",
+		"othersDate": "2028-01-10",
+		"othersAmount": "0.00",
+		"machineValidationDetails": "TEST BANK BRANCH 001 2028-01-10 PHP 9,450.00 TXN0619E"
+	},
+	"0619-f": {
+		"monthOf": "2027-12",
+		"dueDate": "2028-01-10",
+		"amendedForm": "yes",
+		"taxesWithheld": "yes",
+		"taxTypeCode": "WF",
+		"tin": "123456789000",
+		"rdoCode": "045",
+		"withholdingAgentName": "QUANBY TECHNOLOGIES INC.",
+		"registeredAddress": "123 TEST STREET, MAKATI CITY, METRO MANILA",
+		"zipCode": "1200",
+		"contactNumber": "09171234567",
+		"category": "private",
+		"emailAddress": "ACCOUNTING@QUANBY.COM",
+		"wmf10Amount": "6000",
+		"wmf20Amount": "4000",
+		"previouslyRemittedAmount": "1000",
+		"surcharge": "250",
+		"interest": "125",
+		"compromise": "75",
+		"individualSignatoryName": "JUAN DELA CRUZ",
+		"individualTitle": "AUTHORIZED REPRESENTATIVE",
+		"individualTin": "321654987000",
+		"nonIndividualSignatoryName": "MARIA SANTOS",
+		"nonIndividualTitle": "VICE PRESIDENT",
+		"nonIndividualTin": "987654321000",
+		"taxAgentAccreditationNo": "BIR-ACC-0619F-001",
+		"accreditationDateOfIssue": "2027-01-15",
+		"accreditationDateOfExpiry": "2030-01-15",
+		"cashBankAgency": "TEST BANK",
+		"cashNumber": "BDM0619F",
+		"cashDate": "2028-01-08",
+		"cashAmount": "9450.00",
+		"checkBankAgency": "TEST BANK",
+		"checkNumber": "CHK0619F",
+		"checkDate": "2028-01-08",
+		"checkAmount": "0.00",
+		"taxDebitMemoBankAgency": "BUREAU OF TREASURY",
+		"taxDebitMemoNumber": "TDM0619F",
+		"taxDebitMemoDate": "2028-01-09",
+		"taxDebitMemoAmount": "0.00",
+		"othersParticulars": "ONLINE PAYMENT",
+		"othersBankAgency": "OTHER BANK",
+		"othersNumber": "OTH0619F",
+		"othersDate": "2028-01-10",
+		"othersAmount": "0.00",
+		"machineValidationDetails": "TEST BANK BRANCH 001 2028-01-10 PHP 9,450.00 TXN0619F"
+	},
+	"1601-c": {
+		"month": "2027-12",
+		"taxTypeCode": "WW010",
+		"amendedReturn": "yes",
+		"taxesWithheld": "yes",
+		"sheetsAttached": "2",
+		"tin": "123456789000",
+		"rdoCode": "045",
+		"withholdingAgentName": "QUANBY TECHNOLOGIES INC.",
+		"registeredAddress": "123 TEST STREET, MAKATI CITY, METRO MANILA",
+		"zipCode": "1200",
+		"contactNumber": "09171234567",
+		"category": "private",
+		"emailAddress": "ACCOUNTING@QUANBY.COM",
+		"taxTreatyPayees": "yes",
+		"taxReliefSpecification": "PAYROLL RELIEF PROGRAM",
+		"totalCompensation": "500000",
+		"statutoryMinimumWage": "50000",
+		"holidayAndHazardPay": "25000",
+		"thirteenthMonthPay": "40000",
+		"deMinimisBenefits": "15000",
+		"mandatoryContributions": "10000",
+		"otherNonTaxableSpecification": "OTHER NON-TAXABLE BENEFIT",
+		"otherNonTaxableAmount": "5000",
+		"taxableNotSubjectToWithholding": "10000",
+		"totalTaxesWithheld": "30000",
+		"previouslyFiledRemittance": "1000",
+		"otherRemittanceSpecification": "PRIOR ONLINE REMITTANCE",
+		"otherRemittanceAmount": "500",
+		"surcharge": "250",
+		"interest": "125",
+		"compromise": "75",
+		"individualSignatoryName": "JUAN DELA CRUZ",
+		"individualTitle": "AUTHORIZED REPRESENTATIVE",
+		"individualTin": "321654987000",
+		"nonIndividualSignatoryName": "MARIA SANTOS",
+		"nonIndividualTitle": "VICE PRESIDENT",
+		"nonIndividualTin": "987654321000",
+		"taxAgentAccreditationNo": "BIR-ACC-1601C-001",
+		"accreditationDateOfIssue": "2027-01-15",
+		"accreditationDateOfExpiry": "2030-01-15",
+		"cashBankAgency": "TEST BANK",
+		"cashNumber": "BDM1601C",
+		"cashDate": "2028-01-10",
+		"cashAmount": "29950.00",
+		"checkBankAgency": "TEST BANK",
+		"checkNumber": "CHK1601C",
+		"checkDate": "2028-01-10",
+		"checkAmount": "0.00",
+		"taxDebitMemoBankAgency": "BUREAU OF TREASURY",
+		"taxDebitMemoNumber": "TDM1601C",
+		"taxDebitMemoDate": "2028-01-11",
+		"taxDebitMemoAmount": "0.00",
+		"othersParticulars": "ONLINE PAYMENT",
+		"othersBankAgency": "OTHER BANK",
+		"othersNumber": "OTH1601C",
+		"othersDate": "2028-01-12",
+		"othersAmount": "0.00",
+		"machineValidationDetails": "TEST BANK BRANCH 001 2028-01-12 PHP 30,450.00 TXN1601C",
+		"adjustmentRows": [
+			{
+				"previousMonth": "2026-11",
+				"datePaid": "2026-12-10",
+				"bankCodeAgency": "TEST BANK / 001",
+				"number": "ADJ1601C01",
+				"taxPaid": "8000",
+				"shouldBeTaxDue": "8500"
+			},
+			{
+				"previousMonth": "2026-10",
+				"datePaid": "2026-11-10",
+				"bankCodeAgency": "TEST BANK / 001",
+				"number": "ADJ1601C02",
+				"taxPaid": "7000",
+				"shouldBeTaxDue": "7250"
+			},
+			{
+				"previousMonth": "2026-09",
+				"datePaid": "2026-10-10",
+				"bankCodeAgency": "TEST BANK / 001",
+				"number": "ADJ1601C03",
+				"taxPaid": "6000",
+				"shouldBeTaxDue": "6250"
+			}
+		]
+	},
+	"1601-eq": {
+		"year": "2027",
+		"quarter": "4",
+		"amendedReturn": "yes",
+		"taxesWithheld": "yes",
+		"sheetsAttached": "2",
+		"tin": "123456789000",
+		"rdoCode": "045",
+		"withholdingAgentName": "QUANBY TECHNOLOGIES INC.",
+		"registeredAddress": "123 TEST STREET, MAKATI CITY, METRO MANILA",
+		"zipCode": "1200",
+		"contactNumber": "09171234567",
+		"category": "private",
+		"emailAddress": "ACCOUNTING@QUANBY.COM",
+		"withholdingRows": [
+			{
+				"atc": "WI010",
+				"taxBase": "200000",
+				"taxRate": "5",
+				"taxWithheld": "10000"
+			},
+			{
+				"atc": "WI120",
+				"taxBase": "250000",
+				"taxRate": "2",
+				"taxWithheld": "5000"
+			},
+			{
+				"atc": "WC100",
+				"taxBase": "50000",
+				"taxRate": "5",
+				"taxWithheld": "2500"
+			},
+			{
+				"atc": "WI158",
+				"taxBase": "300000",
+				"taxRate": "1",
+				"taxWithheld": "3000"
+			},
+			{
+				"atc": "WC157",
+				"taxBase": "40000",
+				"taxRate": "2",
+				"taxWithheld": "800"
+			},
+			{
+				"atc": "WC160",
+				"taxBase": "350000",
+				"taxRate": "2",
+				"taxWithheld": "7000"
+			}
+		],
+		"firstMonthRemittance": "10000",
+		"secondMonthRemittance": "5000",
+		"previouslyFiledRemittance": "1000",
+		"previousQuarterOverRemittance": "2000",
+		"otherPayments": "1000",
+		"surcharge": "250",
+		"interest": "125",
+		"compromise": "75",
+		"overRemittanceDisposition": "carryover",
+		"individualSignatoryName": "JUAN DELA CRUZ",
+		"individualTitle": "AUTHORIZED REPRESENTATIVE",
+		"individualTin": "321654987000",
+		"nonIndividualSignatoryName": "MARIA SANTOS",
+		"nonIndividualTitle": "VICE PRESIDENT",
+		"nonIndividualTin": "987654321000",
+		"taxAgentAccreditationNo": "BIR-ACC-1601EQ-001",
+		"accreditationDateOfIssue": "2027-01-15",
+		"accreditationDateOfExpiry": "2030-01-15",
+		"cashBankAgency": "TEST BANK",
+		"cashNumber": "BDM1601EQ",
+		"cashDate": "2028-01-20",
+		"cashAmount": "9750.00",
+		"checkBankAgency": "TEST BANK",
+		"checkNumber": "CHK1601EQ",
+		"checkDate": "2028-01-20",
+		"checkAmount": "0.00",
+		"taxDebitMemoBankAgency": "BUREAU OF TREASURY",
+		"taxDebitMemoNumber": "TDM1601EQ",
+		"taxDebitMemoDate": "2028-01-21",
+		"taxDebitMemoAmount": "0.00",
+		"othersParticulars": "ONLINE PAYMENT",
+		"othersBankAgency": "OTHER BANK",
+		"othersNumber": "OTH1601EQ",
+		"othersDate": "2028-01-22",
+		"othersAmount": "0.00",
+		"machineValidationDetails": "TEST BANK BRANCH 001 2028-01-22 PHP 9,750.00 TXN1601EQ"
+	},
+	"1601-fq": {
+		"year": "2027",
+		"quarter": "4",
+		"amendedReturn": "yes",
+		"taxesWithheld": "yes",
+		"sheetsAttached": "2",
+		"tin": "123456789000",
+		"rdoCode": "045",
+		"withholdingAgentName": "QUANBY TECHNOLOGIES INC.",
+		"registeredAddress": "123 TEST STREET, MAKATI CITY, METRO MANILA",
+		"zipCode": "1200",
+		"contactNumber": "09171234567",
+		"category": "private",
+		"emailAddress": "ACCOUNTING@QUANBY.COM",
+		"taxTreatyPayees": "yes",
+		"taxReliefSpecification": "US - PH TAX TREATY",
+		"regularTaxRows": [
+			{
+				"atc": "WMF10",
+				"taxBase": "100000",
+				"taxRate": "10",
+				"taxWithheld": "10000"
+			},
+			{
+				"atc": "WMF20",
+				"taxBase": "50000",
+				"taxRate": "10",
+				"taxWithheld": "5000"
+			},
+			{
+				"atc": "WI202",
+				"taxBase": "25000",
+				"taxRate": "10",
+				"taxWithheld": "2500"
+			},
+			{
+				"atc": "WC212",
+				"taxBase": "10000",
+				"taxRate": "30",
+				"taxWithheld": "3000"
+			},
+			{
+				"atc": "WI203",
+				"taxBase": "8000",
+				"taxRate": "10",
+				"taxWithheld": "800"
+			},
+			{
+				"atc": "WC213",
+				"taxBase": "5000",
+				"taxRate": "30",
+				"taxWithheld": "1500"
+			}
+		],
+		"firstMonthRemittance": "10000",
+		"secondMonthRemittance": "8000",
+		"previouslyFiledRemittance": "1000",
+		"surcharge": "250",
+		"interest": "125",
+		"compromise": "75",
+		"individualSignatoryName": "JUAN DELA CRUZ",
+		"individualTitle": "AUTHORIZED REPRESENTATIVE",
+		"individualTin": "321654987000",
+		"nonIndividualSignatoryName": "MARIA SANTOS",
+		"nonIndividualTitle": "VICE PRESIDENT",
+		"nonIndividualTin": "987654321000",
+		"taxAgentAccreditationNo": "BIR-ACC-1601FQ-001",
+		"accreditationDateOfIssue": "2027-01-15",
+		"accreditationDateOfExpiry": "2030-01-15",
+		"cashBankAgency": "TEST BANK",
+		"cashNumber": "BDM1601FQ",
+		"cashDate": "2028-01-20",
+		"cashAmount": "9650.00",
+		"checkBankAgency": "TEST BANK",
+		"checkNumber": "CHK1601FQ",
+		"checkDate": "2028-01-20",
+		"checkAmount": "0.00",
+		"taxDebitMemoBankAgency": "BUREAU OF TREASURY",
+		"taxDebitMemoNumber": "TDM1601FQ",
+		"taxDebitMemoDate": "2028-01-21",
+		"taxDebitMemoAmount": "0.00",
+		"othersParticulars": "ONLINE PAYMENT",
+		"othersBankAgency": "OTHER BANK",
+		"othersNumber": "OTH1601FQ",
+		"othersDate": "2028-01-22",
+		"othersAmount": "0.00",
+		"machineValidationDetails": "TEST BANK BRANCH 001 2028-01-22 PHP 9,650.00 TXN1601FQ",
+		"treatyScheduleRows": [
+			{
+				"treatyCodeCountry": "US / UNITED STATES",
+				"atc": "WC180",
+				"natureOfIncome": "INTEREST INCOME",
+				"incomePayment": "20000",
+				"taxRate": "10"
+			},
+			{
+				"treatyCodeCountry": "JP / JAPAN",
+				"atc": "WC222",
+				"natureOfIncome": "CASH DIVIDEND",
+				"incomePayment": "10000",
+				"taxRate": "15"
+			},
+			{
+				"treatyCodeCountry": "GB / UNITED KINGDOM",
+				"atc": "WI250",
+				"natureOfIncome": "ROYALTY PAYMENT",
+				"incomePayment": "5000",
+				"taxRate": "20"
+			},
+			{
+				"treatyCodeCountry": "SG / SINGAPORE",
+				"atc": "WI380",
+				"natureOfIncome": "BOOK ROYALTIES",
+				"incomePayment": "3000",
+				"taxRate": "10"
+			},
+			{
+				"treatyCodeCountry": "AU / AUSTRALIA",
+				"atc": "WC230",
+				"natureOfIncome": "OTHER FINAL INCOME",
+				"incomePayment": "2000",
+				"taxRate": "30"
+			}
+		]
+	},
+	"1604-c": {
+		"year": "2027",
+		"amendedReturn": "yes",
+		"sheetsAttached": "12",
+		"tin": "123456789000",
+		"rdoCode": "045",
+		"withholdingAgentName": "QUANBY TECHNOLOGIES INC.",
+		"registeredAddress": "123 TEST STREET, MAKATI CITY, METRO MANILA",
+		"zipCode": "1200",
+		"category": "private",
+		"topWithholdingAgent": "yes",
+		"contactNumber": "09171234567",
+		"emailAddress": "ACCOUNTING@QUANBY.COM",
+		"releasedRefunds": "yes",
+		"refundDate": "2028-01-31",
+		"overRemittanceAmount": "5000",
+		"firstCreditingMonth": "01",
+		"monthlyRemittances": [
+			{
+				"dateOfRemittance": "2027-01-15",
+				"bankAgency": "TEST BANK 01",
+				"referenceNumber": "JAN-TRA-1604C",
+				"taxesWithheld": "10000",
+				"adjustment": "100",
+				"penalties": "50"
+			},
+			{
+				"dateOfRemittance": "2027-02-15",
+				"bankAgency": "TEST BANK 02",
+				"referenceNumber": "FEB-TRA-1604C",
+				"taxesWithheld": "11000",
+				"adjustment": "200",
+				"penalties": "100"
+			},
+			{
+				"dateOfRemittance": "2027-03-15",
+				"bankAgency": "TEST BANK 03",
+				"referenceNumber": "MAR-TRA-1604C",
+				"taxesWithheld": "12000",
+				"adjustment": "300",
+				"penalties": "150"
+			},
+			{
+				"dateOfRemittance": "2027-04-15",
+				"bankAgency": "TEST BANK 04",
+				"referenceNumber": "APR-TRA-1604C",
+				"taxesWithheld": "13000",
+				"adjustment": "400",
+				"penalties": "200"
+			},
+			{
+				"dateOfRemittance": "2027-05-15",
+				"bankAgency": "TEST BANK 05",
+				"referenceNumber": "MAY-TRA-1604C",
+				"taxesWithheld": "14000",
+				"adjustment": "500",
+				"penalties": "250"
+			},
+			{
+				"dateOfRemittance": "2027-06-15",
+				"bankAgency": "TEST BANK 06",
+				"referenceNumber": "JUN-TRA-1604C",
+				"taxesWithheld": "15000",
+				"adjustment": "600",
+				"penalties": "300"
+			},
+			{
+				"dateOfRemittance": "2027-07-15",
+				"bankAgency": "TEST BANK 07",
+				"referenceNumber": "JUL-TRA-1604C",
+				"taxesWithheld": "16000",
+				"adjustment": "700",
+				"penalties": "350"
+			},
+			{
+				"dateOfRemittance": "2027-08-15",
+				"bankAgency": "TEST BANK 08",
+				"referenceNumber": "AUG-TRA-1604C",
+				"taxesWithheld": "17000",
+				"adjustment": "800",
+				"penalties": "400"
+			},
+			{
+				"dateOfRemittance": "2027-09-15",
+				"bankAgency": "TEST BANK 09",
+				"referenceNumber": "SEP-TRA-1604C",
+				"taxesWithheld": "18000",
+				"adjustment": "900",
+				"penalties": "450"
+			},
+			{
+				"dateOfRemittance": "2027-10-15",
+				"bankAgency": "TEST BANK 10",
+				"referenceNumber": "OCT-TRA-1604C",
+				"taxesWithheld": "19000",
+				"adjustment": "1000",
+				"penalties": "500"
+			},
+			{
+				"dateOfRemittance": "2027-11-15",
+				"bankAgency": "TEST BANK 11",
+				"referenceNumber": "NOV-TRA-1604C",
+				"taxesWithheld": "20000",
+				"adjustment": "1100",
+				"penalties": "550"
+			},
+			{
+				"dateOfRemittance": "2027-12-15",
+				"bankAgency": "TEST BANK 12",
+				"referenceNumber": "DEC-TRA-1604C",
+				"taxesWithheld": "21000",
+				"adjustment": "1200",
+				"penalties": "600"
+			}
+		],
+		"individualSignatoryName": "JUAN DELA CRUZ",
+		"individualTitle": "AUTHORIZED REPRESENTATIVE",
+		"individualTin": "321654987000",
+		"nonIndividualSignatoryName": "MARIA SANTOS",
+		"nonIndividualTitle": "VICE PRESIDENT",
+		"nonIndividualTin": "987654321000",
+		"taxAgentAccreditationNo": "BIR-ACC-1604C-001",
+		"accreditationDateOfIssue": "2027-01-15",
+		"accreditationDateOfExpiry": "2030-01-15"
+	},
+	"1604-e": {
+		"year": "2027",
+		"amendedReturn": "yes",
+		"sheetsAttached": "7",
+		"tin": "123456789000",
+		"rdoCode": "045",
+		"withholdingAgentName": "QUANBY TECHNOLOGIES INC.",
+		"registeredAddress": "123 TEST STREET, MAKATI CITY, METRO MANILA",
+		"zipCode": "1200",
+		"category": "private",
+		"topWithholdingAgent": "yes",
+		"contactNumber": "09171234567",
+		"emailAddress": "ACCOUNTING@QUANBY.COM",
+		"schedule1": [
+			{
+				"dateOfRemittance": "2027-03-25",
+				"bankAgency": "TEST BANK Q1",
+				"referenceNumber": "S1-Q1-1604E",
+				"taxesWithheld": "12000",
+				"penalties": "100"
+			},
+			{
+				"dateOfRemittance": "2027-06-25",
+				"bankAgency": "TEST BANK Q2",
+				"referenceNumber": "S1-Q2-1604E",
+				"taxesWithheld": "14000",
+				"penalties": "200"
+			},
+			{
+				"dateOfRemittance": "2027-09-25",
+				"bankAgency": "TEST BANK Q3",
+				"referenceNumber": "S1-Q3-1604E",
+				"taxesWithheld": "16000",
+				"penalties": "300"
+			},
+			{
+				"dateOfRemittance": "2027-12-25",
+				"bankAgency": "TEST BANK Q4",
+				"referenceNumber": "S1-Q4-1604E",
+				"taxesWithheld": "18000",
+				"penalties": "400"
+			}
+		],
+		"schedule2": [
+			{
+				"dateOfRemittance": "2027-01-20",
+				"bankAgency": "TEST BANK JAN",
+				"referenceNumber": "S2-JAN-1604E",
+				"taxesWithheld": "5000",
+				"penalties": "25"
+			},
+			{
+				"dateOfRemittance": "2027-02-20",
+				"bankAgency": "TEST BANK FEB",
+				"referenceNumber": "S2-FEB-1604E",
+				"taxesWithheld": "5500",
+				"penalties": "50"
+			},
+			{
+				"dateOfRemittance": "2027-03-20",
+				"bankAgency": "TEST BANK MAR",
+				"referenceNumber": "S2-MAR-1604E",
+				"taxesWithheld": "6000",
+				"penalties": "75"
+			},
+			{
+				"dateOfRemittance": "2027-04-20",
+				"bankAgency": "TEST BANK APR",
+				"referenceNumber": "S2-APR-1604E",
+				"taxesWithheld": "6500",
+				"penalties": "100"
+			},
+			{
+				"dateOfRemittance": "2027-05-20",
+				"bankAgency": "TEST BANK MAY",
+				"referenceNumber": "S2-MAY-1604E",
+				"taxesWithheld": "7000",
+				"penalties": "125"
+			},
+			{
+				"dateOfRemittance": "2027-06-20",
+				"bankAgency": "TEST BANK JUN",
+				"referenceNumber": "S2-JUN-1604E",
+				"taxesWithheld": "7500",
+				"penalties": "150"
+			},
+			{
+				"dateOfRemittance": "2027-07-20",
+				"bankAgency": "TEST BANK JUL",
+				"referenceNumber": "S2-JUL-1604E",
+				"taxesWithheld": "8000",
+				"penalties": "175"
+			},
+			{
+				"dateOfRemittance": "2027-08-20",
+				"bankAgency": "TEST BANK AUG",
+				"referenceNumber": "S2-AUG-1604E",
+				"taxesWithheld": "8500",
+				"penalties": "200"
+			},
+			{
+				"dateOfRemittance": "2027-09-20",
+				"bankAgency": "TEST BANK SEP",
+				"referenceNumber": "S2-SEP-1604E",
+				"taxesWithheld": "9000",
+				"penalties": "225"
+			},
+			{
+				"dateOfRemittance": "2027-10-20",
+				"bankAgency": "TEST BANK OCT",
+				"referenceNumber": "S2-OCT-1604E",
+				"taxesWithheld": "9500",
+				"penalties": "250"
+			},
+			{
+				"dateOfRemittance": "2027-11-20",
+				"bankAgency": "TEST BANK NOV",
+				"referenceNumber": "S2-NOV-1604E",
+				"taxesWithheld": "10000",
+				"penalties": "275"
+			},
+			{
+				"dateOfRemittance": "2027-12-20",
+				"bankAgency": "TEST BANK DEC",
+				"referenceNumber": "S2-DEC-1604E",
+				"taxesWithheld": "10500",
+				"penalties": "300"
+			}
+		],
+		"individualSignatoryName": "JUAN DELA CRUZ",
+		"individualTitle": "AUTHORIZED REPRESENTATIVE",
+		"individualTin": "321654987000",
+		"nonIndividualSignatoryName": "MARIA SANTOS",
+		"nonIndividualTitle": "VICE PRESIDENT",
+		"nonIndividualTin": "987654321000",
+		"taxAgentAccreditationNo": "BIR-ACC-1604E-001",
+		"accreditationDateOfIssue": "2027-01-15",
+		"accreditationDateOfExpiry": "2030-01-15",
+		"schedule3": [
+			{
+				"sequenceNumber": "1",
+				"tin": "111222333000",
+				"name": "EXPANDED PAYEE ONE",
+				"atc": "WI010",
+				"amountOfIncomePayment": "100000",
+				"taxRate": "10"
+			},
+			{
+				"sequenceNumber": "2",
+				"tin": "222333444000",
+				"name": "EXPANDED PAYEE TWO",
+				"atc": "WC010",
+				"amountOfIncomePayment": "80000",
+				"taxRate": "5"
+			},
+			{
+				"sequenceNumber": "3",
+				"tin": "333444555000",
+				"name": "EXPANDED PAYEE THREE",
+				"atc": "WI020",
+				"amountOfIncomePayment": "60000",
+				"taxRate": "2"
+			}
+		],
+		"schedule4": [
+			{
+				"sequenceNumber": "1",
+				"tin": "444555666000",
+				"name": "EXEMPT PAYEE ONE",
+				"atc": "WI100",
+				"natureOfIncome": "EXEMPT PROFESSIONAL FEES",
+				"amountOfIncomePayment": "50000"
+			},
+			{
+				"sequenceNumber": "2",
+				"tin": "555666777000",
+				"name": "EXEMPT PAYEE TWO",
+				"atc": "WI110",
+				"natureOfIncome": "EXEMPT RENTAL INCOME",
+				"amountOfIncomePayment": "40000"
+			},
+			{
+				"sequenceNumber": "3",
+				"tin": "666777888000",
+				"name": "EXEMPT PAYEE THREE",
+				"atc": "WI120",
+				"natureOfIncome": "EXEMPT SERVICE INCOME",
+				"amountOfIncomePayment": "30000"
+			},
+			{
+				"sequenceNumber": "4",
+				"tin": "777888999000",
+				"name": "EXEMPT PAYEE FOUR",
+				"atc": "WI130",
+				"natureOfIncome": "OTHER EXEMPT INCOME",
+				"amountOfIncomePayment": "20000"
+			}
+		]
+	},
+	"1604-f": {
+		"year": "2027",
+		"amendedReturn": "yes",
+		"sheetsAttached": "9",
+		"tin": "123456789000",
+		"rdoCode": "045",
+		"withholdingAgentName": "QUANBY TECHNOLOGIES INC.",
+		"registeredAddress": "123 TEST STREET, MAKATI CITY, METRO MANILA",
+		"zipCode": "1200",
+		"category": "private",
+		"topWithholdingAgent": "yes",
+		"contactNumber": "09171234567",
+		"emailAddress": "ACCOUNTING@QUANBY.COM",
+		"hasTaxRelief": "yes",
+		"taxReliefDetails": "PHILIPPINES-SINGAPORE TAX TREATY",
+		"schedule1": [
+			{
+				"dateOfRemittance": "2027-03-25",
+				"referenceNumber": "S1-Q1-1604F",
+				"taxesWithheld": "10000",
+				"penalties": "100"
+			},
+			{
+				"dateOfRemittance": "2027-06-25",
+				"referenceNumber": "S1-Q2-1604F",
+				"taxesWithheld": "12000",
+				"penalties": "200"
+			},
+			{
+				"dateOfRemittance": "2027-09-25",
+				"referenceNumber": "S1-Q3-1604F",
+				"taxesWithheld": "14000",
+				"penalties": "300"
+			},
+			{
+				"dateOfRemittance": "2027-12-25",
+				"referenceNumber": "S1-Q4-1604F",
+				"taxesWithheld": "16000",
+				"penalties": "400"
+			}
+		],
+		"schedule2": [
+			{
+				"dateOfRemittance": "2027-03-25",
+				"referenceNumber": "S2-Q1-1604F",
+				"taxesWithheld": "6000",
+				"penalties": "100"
+			},
+			{
+				"dateOfRemittance": "2027-06-25",
+				"referenceNumber": "S2-Q2-1604F",
+				"taxesWithheld": "8000",
+				"penalties": "200"
+			},
+			{
+				"dateOfRemittance": "2027-09-25",
+				"referenceNumber": "S2-Q3-1604F",
+				"taxesWithheld": "10000",
+				"penalties": "300"
+			},
+			{
+				"dateOfRemittance": "2027-12-25",
+				"referenceNumber": "S2-Q4-1604F",
+				"taxesWithheld": "12000",
+				"penalties": "400"
+			}
+		],
+		"schedule3": [
+			{
+				"dateOfRemittance": "2027-03-25",
+				"referenceNumber": "S3-Q1-1604F",
+				"taxesWithheld": "8000",
+				"penalties": "100"
+			},
+			{
+				"dateOfRemittance": "2027-06-25",
+				"referenceNumber": "S3-Q2-1604F",
+				"taxesWithheld": "10000",
+				"penalties": "200"
+			},
+			{
+				"dateOfRemittance": "2027-09-25",
+				"referenceNumber": "S3-Q3-1604F",
+				"taxesWithheld": "12000",
+				"penalties": "300"
+			},
+			{
+				"dateOfRemittance": "2027-12-25",
+				"referenceNumber": "S3-Q4-1604F",
+				"taxesWithheld": "14000",
+				"penalties": "400"
+			}
+		],
+		"individualSignatoryName": "JUAN DELA CRUZ",
+		"individualTitle": "AUTHORIZED REPRESENTATIVE",
+		"individualTin": "321654987000",
+		"nonIndividualSignatoryName": "MARIA SANTOS",
+		"nonIndividualTitle": "VICE PRESIDENT",
+		"nonIndividualTin": "987654321000",
+		"taxAgentAccreditationNo": "BIR-ACC-1604F-001",
+		"accreditationDateOfIssue": "2027-01-15",
+		"accreditationDateOfExpiry": "2030-01-15",
+		"schedule4": [
+			{
+				"sequenceNumber": "1",
+				"tin": "111222333000",
+				"name": "ALPHA PAYEE ONE",
+				"address": "MAKATI CITY",
+				"status": "E",
+				"atc": "WI160",
+				"natureOfIncome": "DIVIDENDS",
+				"amountOfIncomePayment": "100000",
+				"taxRate": "10"
+			},
+			{
+				"sequenceNumber": "2",
+				"tin": "222333444000",
+				"name": "ALPHA PAYEE TWO",
+				"address": "TAGUIG CITY",
+				"status": "E",
+				"atc": "WI161",
+				"natureOfIncome": "ROYALTIES",
+				"amountOfIncomePayment": "80000",
+				"taxRate": "20"
+			},
+			{
+				"sequenceNumber": "3",
+				"tin": "333444555000",
+				"name": "ALPHA PAYEE THREE",
+				"address": "PASIG CITY",
+				"status": "F",
+				"atc": "WC160",
+				"natureOfIncome": "INTEREST",
+				"amountOfIncomePayment": "60000",
+				"taxRate": "15"
+			}
+		],
+		"schedule5": [
+			{
+				"sequenceNumber": "1",
+				"tin": "444555666000",
+				"name": "FRINGE EMPLOYEE ONE",
+				"atc": "WF360",
+				"natureOfFringeBenefit": "COMPANY VEHICLE",
+				"amountOfFringeBenefit": "50000",
+				"grossedUpMonetaryValue": "76923.08",
+				"taxRate": "35"
+			},
+			{
+				"sequenceNumber": "2",
+				"tin": "555666777000",
+				"name": "FRINGE EMPLOYEE TWO",
+				"atc": "WF360",
+				"natureOfFringeBenefit": "HOUSING BENEFIT",
+				"amountOfFringeBenefit": "40000",
+				"grossedUpMonetaryValue": "61538.46",
+				"taxRate": "35"
+			},
+			{
+				"sequenceNumber": "3",
+				"tin": "666777888000",
+				"name": "FRINGE EMPLOYEE THREE",
+				"atc": "WF360",
+				"natureOfFringeBenefit": "CLUB MEMBERSHIP",
+				"amountOfFringeBenefit": "30000",
+				"grossedUpMonetaryValue": "46153.85",
+				"taxRate": "35"
+			}
+		],
+		"schedule6": [
+			{
+				"sequenceNumber": "1",
+				"tin": "777888999000",
+				"name": "EXEMPT PAYEE ONE",
+				"address": "QUEZON CITY",
+				"status": "E",
+				"atc": "WI990",
+				"natureOfIncome": "EXEMPT INTEREST",
+				"amountOfIncomePayment": "25000"
+			},
+			{
+				"sequenceNumber": "2",
+				"tin": "888999000000",
+				"name": "EXEMPT PAYEE TWO",
+				"address": "MANILA CITY",
+				"status": "E",
+				"atc": "WI991",
+				"natureOfIncome": "EXEMPT DIVIDEND",
+				"amountOfIncomePayment": "20000"
+			},
+			{
+				"sequenceNumber": "3",
+				"tin": "999000111000",
+				"name": "EXEMPT PAYEE THREE",
+				"address": "MANDALUYONG CITY",
+				"status": "F",
+				"atc": "WC990",
+				"natureOfIncome": "EXEMPT ROYALTY",
+				"amountOfIncomePayment": "15000"
+			}
+		]
+	},
+	"2550q": {
+		"periodType": "calendar",
+		"yearEndedMonth": "12",
+		"yearEndedYear": "2027",
+		"quarter": "first",
+		"periodFrom": "2027-01-01",
+		"periodTo": "2027-03-31",
+		"amendedReturn": "yes",
+		"shortPeriodReturn": "no",
+		"taxpayerTin": "12345678900000",
+		"rdoCode": "045",
+		"taxpayerName": "QUANBY TECHNOLOGIES INC.",
+		"registeredAddress": "123 TEST STREET, MAKATI CITY, METRO MANILA",
+		"zipCode": "1200",
+		"contactNumber": "09171234567",
+		"emailAddress": "VAT@QUANBY.COM",
+		"classification": "small",
+		"taxRelief": "yes",
+		"taxReliefDetails": "CREATE LAW - REDUCED CORPORATE INCOME TAX",
+		"vatPaidPreviously": "5000.00",
+		"otherCreditsDescription": "PRIOR PERIOD TAX CREDIT CERTIFICATE",
+		"otherCreditsAmount": "2500.00",
+		"surcharge": "1000.00",
+		"interest": "500.00",
+		"compromise": "250.00",
+		"individualSignatory": {
+			"name": "JUAN DELA CRUZ",
+			"title": "AUTHORIZED REPRESENTATIVE",
+			"tin": "11122233300000"
+		},
+		"nonIndividualSignatory": {
+			"name": "MARIA SANTOS",
+			"title": "PRESIDENT",
+			"tin": "44455566600000"
+		},
+		"taxAgentAccreditationNo": "BIR-AN-2027-2550Q",
+		"accreditationDateIssued": "2025-01-15",
+		"accreditationDateExpiry": "2028-01-15",
+		"paymentRows": [
+			{
+				"particulars": "CASH/BANK DEBIT ADVICE",
+				"draweeBank": "BDO",
+				"number": "5Q0001",
+				"date": "2027-04-25",
+				"amount": "0.00"
+			},
+			{
+				"particulars": "CHECK",
+				"draweeBank": "BPI",
+				"number": "5Q0002",
+				"date": "2027-04-25",
+				"amount": "0.00"
+			},
+			{
+				"particulars": "TAX DEBIT MEMO",
+				"draweeBank": "LBP01",
+				"number": "5Q0003",
+				"date": "2027-04-25",
+				"amount": "0.00"
+			},
+			{
+				"particulars": "ONLINE",
+				"draweeBank": "UBP01",
+				"number": "5Q0004",
+				"date": "2027-04-25",
+				"amount": "0.00"
+			}
+		],
+		"machineValidationDetails": "REVENUE OFFICIAL RECEIPT ROR-2550Q-2027-001",
+		"receivingOfficeDetails": "RDO 045 RECEIVED 04/25/2027",
+		"vatableSales": "1250000.00",
+		"vatableOutputTax": "150000.00",
+		"zeroRatedSales": "300000.00",
+		"exemptSales": "200000.00",
+		"outputVatUncollected": "5000.00",
+		"outputVatRecovered": "2500.00",
+		"inputTaxCarriedOver": "10000.00",
+		"inputTaxDeferredPrevious": "6000.00",
+		"transitionalInputTax": "4000.00",
+		"presumptiveInputTax": "3000.00",
+		"otherPreviousInputDescription": "INPUT TAX ADJUSTMENT",
+		"otherPreviousInputTax": "2000.00",
+		"domesticPurchases": "500000.00",
+		"domesticPurchasesInputTax": "60000.00",
+		"nonResidentServices": "100000.00",
+		"nonResidentServicesInputTax": "12000.00",
+		"importations": "150000.00",
+		"importationsInputTax": "18000.00",
+		"otherCurrentDescription": "LOCAL OPERATING PURCHASES",
+		"otherCurrentPurchases": "50000.00",
+		"otherCurrentInputTax": "6000.00",
+		"domesticPurchasesNoInputTax": "25000.00",
+		"vatExemptImportations": "15000.00",
+		"capitalGoodsDeferredCurrent": "4000.00",
+		"vatRefundClaimed": "2000.00",
+		"inputVatUnpaidPayables": "3000.00",
+		"otherInputDeductionDescription": "INPUT TAX RECLASSIFICATION",
+		"otherInputDeduction": "1000.00",
+		"settledUnpaidInputVat": "1500.00",
+		"capitalGoodRows": [
+			{
+				"date": "2027-01-10",
+				"sourceCode": "D",
+				"description": "CAPITAL SERVER",
+				"purchaseAmount": "300000.00",
+				"previousInputTaxBalance": "36000.00",
+				"estimatedLife": "60",
+				"remainingLife": "57",
+				"allowableInputTax": "1800.00",
+				"nextPeriodBalance": "34200.00"
+			},
+			{
+				"date": "2027-02-15",
+				"sourceCode": "I",
+				"description": "IMPORTED PRODUCTION EQUIPMENT",
+				"purchaseAmount": "500000.00",
+				"previousInputTaxBalance": "60000.00",
+				"estimatedLife": "60",
+				"remainingLife": "58",
+				"allowableInputTax": "3000.00",
+				"nextPeriodBalance": "57000.00"
+			},
+			{
+				"date": "2027-03-05",
+				"sourceCode": "D",
+				"description": "DELIVERY VEHICLE",
+				"purchaseAmount": "250000.00",
+				"previousInputTaxBalance": "30000.00",
+				"estimatedLife": "60",
+				"remainingLife": "59",
+				"allowableInputTax": "1500.00",
+				"nextPeriodBalance": "28500.00"
+			}
+		],
+		"exemptDirectInputTax": "1000.00",
+		"exemptSalesForAllocation": "200000.00",
+		"totalSalesForAllocation": "1750000.00",
+		"commonInputTax": "35000.00",
+		"withholdingRows": [
+			{
+				"periodCovered": "01/01/2027-01/31/2027",
+				"agentName": "QUANBY RETAIL HOLDINGS",
+				"incomePayment": "250000.00",
+				"taxWithheld": "12500.00"
+			},
+			{
+				"periodCovered": "02/01/2027-02/28/2027",
+				"agentName": "METRO BUSINESS SOLUTIONS",
+				"incomePayment": "150000.00",
+				"taxWithheld": "7500.00"
+			},
+			{
+				"periodCovered": "03/01/2027-03/31/2027",
+				"agentName": "PACIFIC TRADE CORPORATION",
+				"incomePayment": "100000.00",
+				"taxWithheld": "5000.00"
+			}
+		],
+		"advanceVatRows": [
+			{
+				"periodCovered": "01/01/2027-01/31/2027",
+				"millerName": "QUANBY MILLING CORPORATION",
+				"taxpayerName": "QUANBY TECHNOLOGIES INC.",
+				"officialReceiptNumber": "VAT-WH-2027-Q1",
+				"amountPaid": "6000.00"
+			},
+			{
+				"periodCovered": "02/01/2027-02/28/2027",
+				"millerName": "CENTRAL MILLING SERVICES",
+				"taxpayerName": "QUANBY TECHNOLOGIES INC.",
+				"officialReceiptNumber": "VAT-WH-2027-Q2",
+				"amountPaid": "4000.00"
+			},
+			{
+				"periodCovered": "03/01/2027-03/31/2027",
+				"millerName": "SOUTHERN MILLING WORKS",
+				"taxpayerName": "QUANBY TECHNOLOGIES INC.",
+				"officialReceiptNumber": "VAT-WH-2027-Q3",
+				"amountPaid": "5000.00"
+			}
+		]
+	},
+	"2551q": {
+		"periodType": "calendar",
+		"yearEndedMonth": "12",
+		"yearEndedYear": "2027",
+		"quarter": "first",
+		"amendedReturn": "yes",
+		"numberOfSheets": "02",
+		"taxpayerTin": "12345678900000",
+		"rdoCode": "045",
+		"taxpayerName": "QUANBY TECHNOLOGIES INC.",
+		"registeredAddress": "123 TEST STREET, MAKATI CITY, METRO MANILA",
+		"zipCode": "1200",
+		"contactNumber": "09171234567",
+		"emailAddress": "PERCENTAGE-TAX@QUANBY.COM",
+		"taxRelief": "yes",
+		"taxReliefDetails": "CREATE LAW - SMALL BUSINESS TAX RELIEF",
+		"incomeTaxRate": "graduated",
+		"creditablePercentageTaxWithheld": "15000.00",
+		"taxPaidPreviously": "5000.00",
+		"otherTaxCreditDescription": "QUARTERLY PERCENTAGE TAX CREDIT",
+		"otherTaxCreditAmount": "2500.00",
+		"surcharge": "1000.00",
+		"interest": "500.00",
+		"compromise": "250.00",
+		"overpaymentOption": "taxCreditCertificate",
+		"individualSignatory": {
+			"name": "JUAN DELA CRUZ",
+			"title": "AUTHORIZED REPRESENTATIVE",
+			"tin": "11122233300000"
+		},
+		"nonIndividualSignatory": {
+			"name": "MARIA SANTOS",
+			"title": "PRESIDENT",
+			"tin": "44455566600000"
+		},
+		"taxAgentAccreditationNo": "BIR-AN-2027-2551Q",
+		"accreditationDateIssued": "2025-01-15",
+		"accreditationDateExpiry": "2028-01-15",
+		"paymentRows": [
+			{
+				"particulars": "CASH/BANK DEBIT MEMO",
+				"draweeBank": "BDO",
+				"number": "51Q001",
+				"date": "2027-04-25",
+				"amount": "28750.00"
+			},
+			{
+				"particulars": "CHECK",
+				"draweeBank": "BPI",
+				"number": "51Q002",
+				"date": "2027-04-25",
+				"amount": "0.00"
+			},
+			{
+				"particulars": "TAX DEBIT MEMO",
+				"draweeBank": "LBP1",
+				"number": "51Q003",
+				"date": "2027-04-25",
+				"amount": "0.00"
+			},
+			{
+				"particulars": "ONLINE",
+				"draweeBank": "UBP1",
+				"number": "51Q004",
+				"date": "2027-04-25",
+				"amount": "0.00"
+			}
+		],
+		"machineValidationDetails": "REVENUE OFFICIAL RECEIPT ROR-2551Q-2027-001",
+		"receivingOfficeDetails": "RDO 045 RECEIVED 04/25/2027",
+		"scheduleRows": [
+			{
+				"atc": "PT 010",
+				"taxableAmount": "500000.00",
+				"taxRate": "3",
+				"taxDue": "15000.00"
+			},
+			{
+				"atc": "PT 040",
+				"taxableAmount": "300000.00",
+				"taxRate": "3",
+				"taxDue": "9000.00"
+			},
+			{
+				"atc": "PT 060",
+				"taxableAmount": "200000.00",
+				"taxRate": "2",
+				"taxDue": "4000.00"
+			},
+			{
+				"atc": "PT 090",
+				"taxableAmount": "100000.00",
+				"taxRate": "10",
+				"taxDue": "10000.00"
+			},
+			{
+				"atc": "PT 140",
+				"taxableAmount": "50000.00",
+				"taxRate": "18",
+				"taxDue": "9000.00"
+			},
+			{
+				"atc": "PT 160",
+				"taxableAmount": "25000.00",
+				"taxRate": "10",
+				"taxDue": "2500.00"
+			}
+		]
+	},
+	"0605": {
+		"dln": "DLN-0605-DEMO",
+		"psic": "620100",
+		"psoc": "692000",
+		"calendar": true,
+		"fiscal": false,
+		"yearEndedMonth": "12",
+		"yearEndedYear": "2027",
+		"quarter": "1st",
+		"dueDate": "2027-12-31",
+		"sheetsAttached": "02",
+		"atc": "MC200",
+		"returnPeriod": "2027-12-01",
+		"taxTypeCode": "IT",
+		"bcsNo": "BCS-0605-DEMO",
+		"tin": "123456789000",
+		"rdoCode": "045",
+		"classification": "individual",
+		"lineOfBusiness": "SOFTWARE DEVELOPMENT",
+		"taxpayerName": "QUANBY TECHNOLOGIES INC.",
+		"telephone": "09171234567",
+		"registeredAddress": "123 TEST STREET, MAKATI CITY",
+		"zipCode": "1200",
+		"voluntarySelfAssessment": true,
+		"voluntaryPenalties": true,
+		"voluntaryTaxDeposit": true,
+		"voluntaryIncomeTaxSecondInstallment": true,
+		"voluntaryOthers": true,
+		"voluntaryOthersSpecify": "OTHER VOLUNTARY PAYMENT",
+		"auditPreliminaryFinalAssessment": true,
+		"auditAccountsReceivable": true,
+		"installment": true,
+		"installmentNo": "2",
+		"partialPayment": false,
+		"fullPayment": true,
+		"basicTax": "1000",
+		"surcharge": "250",
+		"interest": "125",
+		"compromise": "75",
+		"signatoryName": "JUAN DELA CRUZ",
+		"signatoryTitle": "TREASURER",
+		"headOfficeName": "MARIA SANTOS",
+		"cashAmount": "1450.00",
+		"checkBank": "TEST BANK",
+		"checkNumber": "CHK001",
+		"checkDate": "2027-12-15",
+		"checkAmount": "0.00",
+		"taxDebitMemoNumber": "TDM001",
+		"taxDebitMemoDate": "2027-12-16",
+		"taxDebitMemoAmount": "0.00",
+		"othersBankAgency": "OTHER BANK",
+		"othersNumber": "OTH001",
+		"othersDate": "2027-12-17",
+		"othersAmount": "0.00",
+		"machineValidationDetails": "TEST BANK BRANCH 001 2027-12-18 PHP 1,450.00 TXN0605"
+	},
+	"1701a": {
+		"filingMonth": "12",
+		"year": "2027",
+		"amendedReturn": "yes",
+		"shortPeriodReturn": "no",
+		"taxpayerTin": "12345678900000",
+		"taxpayerRdoCode": "045",
+		"taxpayerType": "single-proprietor",
+		"taxpayerAtc": "II012",
+		"taxpayerName": "JUAN QUANBY DELA CRUZ",
+		"taxpayerLastName": "DELA CRUZ",
+		"registeredAddress": "123 TEST STREET, MAKATI CITY, METRO MANILA",
+		"zipCode": "1200",
+		"dateOfBirth": "1990-01-15",
+		"emailAddress": "ACCOUNTING@QUANBY.COM",
+		"taxpayerCitizenship": "FILIPINO",
+		"taxpayerClaimsForeignTaxCredits": "no",
+		"taxpayerForeignTaxNumber": "FTN-PH-1701A-001",
+		"taxpayerContactNumber": "09171234567",
+		"civilStatus": "married",
+		"spouseHasIncome": "yes",
+		"filingStatus": "joint",
+		"taxpayerTaxRate": "graduated",
+		"spouseTin": "98765432100000",
+		"spouseRdoCode": "045",
+		"spouseType": "professional",
+		"spouseAtc": "II014",
+		"spouseName": "MARIA QUANBY DELA CRUZ",
+		"spouseContactNumber": "09179876543",
+		"spouseCitizenship": "FILIPINO",
+		"spouseClaimsForeignTaxCredits": "no",
+		"spouseForeignTaxNumber": "FTN-PH-1701A-002",
+		"spouseTaxRate": "graduated",
+		"taxpayerGraduated": {
+			"sales": "1000000",
+			"returns": "100000",
+			"other1Description": "CONSULTING RETAINER",
+			"other1Amount": "50000",
+			"other2Description": "PROFESSIONAL SPEAKING FEE",
+			"other2Amount": "25000",
+			"gppShare": "35000"
+		},
+		"spouseGraduated": {
+			"sales": "650000",
+			"returns": "50000",
+			"other1Description": "SPOUSE CONSULTING RETAINER",
+			"other1Amount": "30000",
+			"other2Description": "SPOUSE PROFESSIONAL FEE",
+			"other2Amount": "15000",
+			"gppShare": "20000"
+		},
+		"taxpayerEightPercent": {
+			"sales": "900000",
+			"returns": "100000",
+			"other1Description": "TAXPAYER ONLINE SERVICES",
+			"other1Amount": "50000",
+			"other2Description": "TAXPAYER OTHER PROFESSIONAL FEES",
+			"other2Amount": "25000"
+		},
+		"spouseEightPercent": {
+			"sales": "700000",
+			"returns": "50000",
+			"other1Description": "SPOUSE ONLINE SERVICES",
+			"other1Amount": "30000",
+			"other2Description": "SPOUSE OTHER PROFESSIONAL FEES",
+			"other2Amount": "20000"
+		},
+		"taxpayerCredits": {
+			"priorYearExcess": "20000",
+			"firstThreeQuarterPayments": "30000",
+			"firstThreeQuarterWithheld": "40000",
+			"fourthQuarterWithheld": "50000",
+			"previouslyFiled": "10000",
+			"foreignTaxCredits": "5000",
+			"otherDescription": "CREDITABLE TAX CERTIFICATE",
+			"otherAmount": "5000"
+		},
+		"spouseCredits": {
+			"priorYearExcess": "10000",
+			"firstThreeQuarterPayments": "15000",
+			"firstThreeQuarterWithheld": "20000",
+			"fourthQuarterWithheld": "25000",
+			"previouslyFiled": "5000",
+			"foreignTaxCredits": "2500",
+			"otherDescription": "CREDITABLE TAX CERTIFICATE",
+			"otherAmount": "2500"
+		},
+		"taxpayerPayable": {
+			"secondInstallment": "0",
+			"surcharge": "500",
+			"interest": "250",
+			"compromise": "1000"
+		},
+		"spousePayable": {
+			"secondInstallment": "0",
+			"surcharge": "300",
+			"interest": "150",
+			"compromise": "500"
+		},
+		"overpaymentChoice": "refund",
+		"signatoryName": "AUTHORIZED TAXPAYER",
+		"numberOfAttachments": "8",
+		"paymentRows": [
+			{
+				"draweeBank": "BANK01",
+				"number": "1701ACASH001",
+				"date": "2027-04-15",
+				"amount": "0"
+			},
+			{
+				"draweeBank": "BANK02",
+				"number": "1701ACHK0001",
+				"date": "2027-04-15",
+				"amount": "0"
+			},
+			{
+				"draweeBank": "BIRTDM",
+				"number": "1701ATDM001",
+				"date": "2027-04-15",
+				"amount": "0"
+			}
+		],
+		"otherPaymentParticulars": "ONLINE1",
+		"otherPaymentDraweeBank": "BANK04",
+		"otherPaymentNumber": "1701AOTH0001",
+		"otherPaymentDate": "2027-04-15",
+		"otherPaymentAmount": "0",
+		"machineValidationDetails": "REVENUE OFFICIAL RECEIPT ROR-1701A-2027-001",
+		"receivingOfficeDetails": "MAKATI RDO RECEIVED 04/15/2027"
+	},
+	"1701q": {
+		"year": "2026",
+		"quarter": "second",
+		"amendedReturn": "yes",
+		"numberOfAttachments": "08",
+		"taxpayer": {
+			"tin": "12345678900000",
+			"rdoCode": "045",
+			"type": "single-proprietor",
+			"atc": "II012",
+			"name": "JUAN QUANBY DELA CRUZ",
+			"registeredAddress": "123 TEST STREET, MAKATI CITY, METRO MANILA",
+			"zipCode": "1200",
+			"dateOfBirth": "1990-01-15",
+			"emailAddress": "TAX@QUANBY.COM",
+			"citizenship": "FILIPINO",
+			"foreignTaxNumber": "FTAX-1701Q",
+			"claimsForeignTaxCredits": "yes",
+			"taxRate": "graduated",
+			"deductionMethod": "osd"
+		},
+		"spouse": {
+			"tin": "98765432100000",
+			"rdoCode": "045",
+			"type": "professional",
+			"atc": "II017",
+			"name": "MARIA QUANBY DELA CRUZ",
+			"citizenship": "FILIPINO",
+			"foreignTaxNumber": "SFTAX-1701Q",
+			"claimsForeignTaxCredits": "yes",
+			"taxRate": "eight-percent",
+			"deductionMethod": "itemized"
+		},
+		"taxpayerGraduated": {
+			"sales": "1500000",
+			"costOfSales": "250000",
+			"itemizedDeductions": "350000",
+			"previousQuarterTaxableIncome": "300000",
+			"nonOperatingDescription": "QUARTERLY CONSULTING RETAINER",
+			"nonOperatingIncome": "75000",
+			"gppShare": "50000"
+		},
+		"spouseGraduated": {
+			"sales": "800000",
+			"costOfSales": "150000",
+			"itemizedDeductions": "180000",
+			"previousQuarterTaxableIncome": "150000",
+			"nonOperatingDescription": "SPOUSE CONSULTING RETAINER",
+			"nonOperatingIncome": "30000",
+			"gppShare": "25000"
+		},
+		"taxpayerEightPercent": {
+			"sales": "1200000",
+			"nonOperatingDescription": "TAXPAYER ONLINE PROFESSIONAL FEES",
+			"nonOperatingIncome": "100000",
+			"previousQuarterTaxableIncome": "300000",
+			"allowableReduction": "250000"
+		},
+		"spouseEightPercent": {
+			"sales": "900000",
+			"nonOperatingDescription": "SPOUSE ONLINE PROFESSIONAL FEES",
+			"nonOperatingIncome": "100000",
+			"previousQuarterTaxableIncome": "200000",
+			"allowableReduction": "250000"
+		},
+		"taxpayerCredits": {
+			"priorYearExcess": "20000",
+			"previousQuarterPayments": "30000",
+			"previousQuarterWithheld": "40000",
+			"currentQuarterWithheld": "50000",
+			"previouslyFiled": "10000",
+			"foreignTaxCredits": "5000",
+			"otherDescription": "SPECIAL QUARTERLY CREDIT",
+			"otherAmount": "5000"
+		},
+		"spouseCredits": {
+			"priorYearExcess": "10000",
+			"previousQuarterPayments": "15000",
+			"previousQuarterWithheld": "20000",
+			"currentQuarterWithheld": "25000",
+			"previouslyFiled": "5000",
+			"foreignTaxCredits": "2500",
+			"otherDescription": "SPECIAL QUARTERLY CREDIT",
+			"otherAmount": "2500"
+		},
+		"taxpayerPenalties": {
+			"surcharge": "1000",
+			"interest": "500",
+			"compromise": "250"
+		},
+		"spousePenalties": {
+			"surcharge": "500",
+			"interest": "250",
+			"compromise": "125"
+		},
+		"signatoryName": "AUTHORIZED TAXPAYER",
+		"authorizedRepresentativeTin": "11122233300000",
+		"paymentRows": [
+			{
+				"particulars": "CASH / BANK DEBIT MEMO",
+				"draweeBank": "BDO01",
+				"number": "1701QBD001",
+				"date": "2026-08-15",
+				"amount": "72375"
+			},
+			{
+				"particulars": "CHECK",
+				"draweeBank": "BPI01",
+				"number": "1701QCK002",
+				"date": "2026-08-15",
+				"amount": "0"
+			},
+			{
+				"particulars": "TAX DEBIT MEMO",
+				"draweeBank": "BIR01",
+				"number": "1701QTD003",
+				"date": "2026-08-15",
+				"amount": "0"
+			},
+			{
+				"particulars": "ONLINE",
+				"draweeBank": "AAB01",
+				"number": "1701QOT004",
+				"date": "2026-08-15",
+				"amount": "0"
+			}
+		],
+		"machineValidationDetails": "REVENUE OFFICIAL RECEIPT ROR-1701Q-2026-001",
+		"receivingOfficeDetails": "MAKATI RDO RECEIVED 08/15/2026"
+	},
+	"1701-ms": {
+		"filingMonth": "12",
+		"year": "2026",
+		"amendedReturn": "yes",
+		"shortPeriodReturn": "no",
+		"civilStatus": "married",
+		"filingStatus": "joint",
+		"taxpayer": {
+			"tin": "12345678900000",
+			"rdoCode": "045",
+			"name": "JUAN QUANBY DELA CRUZ",
+			"emailAddress": "ACCOUNTING@QUANBY.COM",
+			"contactNumber": "09171234567",
+			"sourceOfIncome": "mixed",
+			"taxRate": "graduated",
+			"legalBasis": "CREATE LAW TAX INCENTIVE",
+			"agency": "BOARD OF INVESTMENTS",
+			"registeredActivity": "SOFTWARE CONSULTING SERVICES",
+			"effectivityFrom": "2024-01-01",
+			"effectivityTo": "2028-12-31",
+			"deductionMethod": "osd",
+			"atc": "II013",
+			"atcDescription": "MIXED INCOME - GRADUATED IT RATES"
+		},
+		"spouse": {
+			"tin": "98765432100000",
+			"rdoCode": "045",
+			"name": "MARIA QUANBY DELA CRUZ",
+			"emailAddress": "MARIA@QUANBY.COM",
+			"contactNumber": "09179876543",
+			"sourceOfIncome": "mixed",
+			"taxRate": "graduated",
+			"legalBasis": "CREATE LAW TAX INCENTIVE",
+			"agency": "BOARD OF INVESTMENTS",
+			"registeredActivity": "SOFTWARE CONSULTING SERVICES",
+			"effectivityFrom": "2024-01-01",
+			"effectivityTo": "2028-12-31",
+			"deductionMethod": "osd",
+			"atc": "II013",
+			"atcDescription": "MIXED INCOME - GRADUATED IT RATES"
+		},
+		"taxpayerCompensation": {
+			"grossIncome": "900000",
+			"nonTaxableIncome": "100000"
+		},
+		"spouseCompensation": {
+			"grossIncome": "600000",
+			"nonTaxableIncome": "50000"
+		},
+		"taxpayerBusiness": {
+			"sales": "1500000",
+			"returns": "100000",
+			"costOfSales": "250000",
+			"ordinaryDeductions": "250000",
+			"specialDeductions": "50000",
+			"nolco": "30000",
+			"otherIncome": "75000",
+			"specialRate": "5"
+		},
+		"spouseBusiness": {
+			"sales": "700000",
+			"returns": "50000",
+			"costOfSales": "100000",
+			"ordinaryDeductions": "120000",
+			"specialDeductions": "20000",
+			"nolco": "15000",
+			"otherIncome": "35000",
+			"specialRate": "5"
+		},
+		"taxpayerEightPercent": {
+			"sales": "1100000",
+			"otherIncome": "100000"
+		},
+		"spouseEightPercent": {
+			"sales": "900000",
+			"otherIncome": "100000"
+		},
+		"taxpayerCredits": {
+			"priorYearExcess": "20000",
+			"firstThreeQuarterPayments": "30000",
+			"firstThreeQuarterWithheld": "40000",
+			"fourthQuarterWithheld": "50000",
+			"form2316Withheld": "30000",
+			"previouslyFiled": "10000",
+			"foreignTaxNumber": "FOREIGN-TAX-1701MS",
+			"foreignTaxCredits": "5000",
+			"specialTaxCredits": "6000",
+			"otherDescription": "SPECIAL CREDIT INCENTIVE",
+			"otherAmount": "5000"
+		},
+		"spouseCredits": {
+			"priorYearExcess": "10000",
+			"firstThreeQuarterPayments": "15000",
+			"firstThreeQuarterWithheld": "20000",
+			"fourthQuarterWithheld": "25000",
+			"form2316Withheld": "15000",
+			"previouslyFiled": "5000",
+			"foreignTaxNumber": "FOREIGN-TAX-1701MS",
+			"foreignTaxCredits": "2500",
+			"specialTaxCredits": "3000",
+			"otherDescription": "SPECIAL CREDIT INCENTIVE",
+			"otherAmount": "2500"
+		},
+		"taxpayerPayable": {
+			"otherAgencyShare": "0",
+			"secondInstallment": "10000",
+			"surcharge": "1000",
+			"interest": "500",
+			"compromise": "250"
+		},
+		"spousePayable": {
+			"otherAgencyShare": "0",
+			"secondInstallment": "5000",
+			"surcharge": "500",
+			"interest": "250",
+			"compromise": "125"
+		},
+		"overpaymentChoice": "refund",
+		"refundAmount": "10000",
+		"tccAmount": "5000",
+		"carryoverAmount": "2500",
+		"agreed": true,
+		"signatoryName": "AUTHORIZED TAXPAYER",
+		"authorizedRepresentativeTin": "11122233300000",
+		"numberOfAttachments": "8",
+		"paymentRows": [
+			{
+				"particulars": "CASH / BANK DEBIT ADVICE",
+				"draweeBank": "BDO1",
+				"number": "17MS0001",
+				"date": "2027-04-15",
+				"amount": "171125"
+			},
+			{
+				"particulars": "CHECK",
+				"draweeBank": "BPI1",
+				"number": "17MS0002",
+				"date": "2027-04-15",
+				"amount": "0"
+			},
+			{
+				"particulars": "TAX DEBIT MEMO",
+				"draweeBank": "BIR1",
+				"number": "17MS0003",
+				"date": "2027-04-15",
+				"amount": "0"
+			},
+			{
+				"particulars": "ONLINE",
+				"draweeBank": "AAB1",
+				"number": "17MS0004",
+				"date": "2027-04-15",
+				"amount": "0"
+			}
+		],
+		"machineValidationDetails": "REVENUE OFFICIAL RECEIPT ROR-1701MS-2026-001",
+		"receivingOfficeDetails": "MAKATI RDO RECEIVED 04/15/2027",
+		"taxpayerTaxRelief": "15000",
+		"spouseTaxRelief": "7500"
+	},
+	"1702-ex": {
+		"periodType": "calendar",
+		"yearEndedMonth": "12",
+		"yearEndedYear": "2027",
+		"amendedReturn": "yes",
+		"shortPeriodReturn": "no",
+		"atc": "IC011",
+		"taxpayerTin": "12345678900000",
+		"rdoCode": "045",
+		"registeredName": "QUANBY COMMUNITY FOUNDATION INC.",
+		"registeredAddress": "123 TEST STREET, MAKATI CITY, METRO MANILA",
+		"zipCode": "1200",
+		"dateOfIncorporation": "2018-01-15",
+		"contactNumber": "09171234567",
+		"emailAddress": "FOUNDATION@QUANBY.COM",
+		"deductionMethod": "itemized",
+		"legalBasisOfExemption": "SECTION 30(E), NATIONAL INTERNAL REVENUE CODE",
+		"investmentPromotionAgency": "BUREAU OF INTERNAL REVENUE",
+		"registeredActivity": "NON-STOCK NON-PROFIT EDUCATIONAL PROGRAM - REG-1702EX-001",
+		"reliefEffectivityFrom": "2027-01-01",
+		"reliefEffectivityTo": "2027-12-31",
+		"compromisePenalty": "0",
+		"overpaymentDisposition": "carryover",
+		"numberOfAttachments": "08",
+		"president": {
+			"name": "MARIA SANTOS",
+			"title": "PRESIDENT",
+			"tin": "11122233300000"
+		},
+		"treasurer": {
+			"name": "JUAN DELA CRUZ",
+			"title": "TREASURER",
+			"tin": "44455566600000"
+		},
+		"paymentRows": [
+			{
+				"particulars": "CASH / BANK DEBIT MEMO",
+				"draweeBank": "BDO1",
+				"number": "2E0001",
+				"date": "2028-04-15",
+				"amount": "0"
+			},
+			{
+				"particulars": "CHECK",
+				"draweeBank": "BPI1",
+				"number": "2E0002",
+				"date": "2028-04-15",
+				"amount": "0"
+			},
+			{
+				"particulars": "TAX DEBIT MEMO",
+				"draweeBank": "BIR1",
+				"number": "2E0003",
+				"date": "2028-04-15",
+				"amount": "0"
+			},
+			{
+				"particulars": "ONLINE1",
+				"draweeBank": "AAB1",
+				"number": "2E0004",
+				"date": "2028-04-15",
+				"amount": "0"
+			}
+		],
+		"machineValidationDetails": "REVENUE OFFICIAL RECEIPT ROR-1702EX-2027-001",
+		"receivingOfficeDetails": "RDO 045 RECEIVED 04/15/2028",
+		"sales": "3500000",
+		"salesReturns": "100000",
+		"costOfSales": "900000",
+		"otherIncome": "250000",
+		"ordinaryDeductions": {
+			"amortizations": "25000",
+			"badDebts": "15000",
+			"charitableContributions": "20000",
+			"depletion": "10000",
+			"depreciation": "175000",
+			"entertainment": "45000",
+			"fringeBenefits": "80000",
+			"interest": "60000",
+			"losses": "30000",
+			"pensionTrusts": "50000",
+			"rental": "180000",
+			"researchDevelopment": "120000",
+			"salariesWages": "650000",
+			"contributions": "85000",
+			"taxesLicenses": "70000",
+			"transportationTravel": "55000",
+			"janitorial": "45000",
+			"professionalFees": "110000",
+			"securityServices": "60000",
+			"otherD": "12000",
+			"otherE": "13000",
+			"otherF": "14000",
+			"otherG": "15000",
+			"otherH": "16000",
+			"otherI": "17000"
+		},
+		"specialDeductions": [
+			{
+				"description": "SCHOLARSHIP PROGRAM EXPENSE",
+				"legalBasis": "SECTION 30(E), NIRC",
+				"amount": "100000"
+			},
+			{
+				"description": "COMMUNITY LIVELIHOOD PROGRAM",
+				"legalBasis": "RA 8425",
+				"amount": "80000"
+			},
+			{
+				"description": "DISASTER RELIEF PROGRAM",
+				"legalBasis": "RA 10121",
+				"amount": "60000"
+			},
+			{
+				"description": "EDUCATIONAL FACILITY SUPPORT",
+				"legalBasis": "RA 10963",
+				"amount": "40000"
+			}
+		],
+		"priorYearExcessCredits": "50000",
+		"previousQuarterPayments": "25000",
+		"previousQuarterWithheld": "30000",
+		"fourthQuarterWithheld": "20000",
+		"foreignTaxCredits": "10000",
+		"previouslyFiledPayment": "5000",
+		"otherTaxCreditADescription": "INPUT TAX ADJUSTMENT",
+		"otherTaxCreditAAmount": "15000",
+		"otherTaxCreditBDescription": "PRIOR PERIOD CREDIT",
+		"otherTaxCreditBAmount": "10000",
+		"regularIncomeTaxRate": "25",
+		"reconciliationNetIncome": "550000",
+		"reconciliationAdditions": [
+			{
+				"description": "NON-DEDUCTIBLE REPRESENTATION EXPENSE",
+				"amount": "45000"
+			},
+			{
+				"description": "UNREALIZED FOREIGN EXCHANGE LOSS",
+				"amount": "30000"
+			}
+		],
+		"reconciliationNonTaxable": [
+			{
+				"description": "DONATION INCOME - RESTRICTED FUND",
+				"amount": "80000"
+			},
+			{
+				"description": "INTEREST INCOME SUBJECT TO FINAL TAX",
+				"amount": "25000"
+			}
+		],
+		"reconciliationSpecialDeductions": [
+			{
+				"description": "SCHOLARSHIP PROGRAM DEDUCTION",
+				"amount": "40000"
+			},
+			{
+				"description": "DISASTER RELIEF SPECIAL DEDUCTION",
+				"amount": "20000"
+			}
+		]
+	},
+	"1702-rt": {
+		"periodType": "calendar",
+		"yearEndedMonth": "12",
+		"yearEndedYear": "2027",
+		"amendedReturn": "yes",
+		"shortPeriodReturn": "no",
+		"taxpayerTin": "12345678900000",
+		"rdoCode": "045",
+		"registeredName": "QUANBY TECHNOLOGIES INC.",
+		"registeredAddress": "123 TEST STREET, MAKATI CITY, METRO MANILA",
+		"zipCode": "1200",
+		"dateOfIncorporation": "2018-01-15",
+		"contactNumber": "09171234567",
+		"emailAddress": "ACCOUNTING@QUANBY.COM",
+		"deductionMethod": "itemized",
+		"surcharge": "10000",
+		"interest": "5000",
+		"compromise": "2500",
+		"overpaymentDisposition": "carryover",
+		"numberOfAttachments": "12",
+		"president": {
+			"name": "AUTHORIZED PRESIDENT",
+			"title": "PRESIDENT",
+			"tin": "11122233300000"
+		},
+		"treasurer": {
+			"name": "AUTHORIZED TREASURER",
+			"title": "TREASURER",
+			"tin": "44455566600000"
+		},
+		"paymentRows": [
+			{
+				"particulars": "CASH / BANK DEBIT MEMO",
+				"draweeBank": "BDO1",
+				"number": "RT0001",
+				"date": "2028-04-15",
+				"amount": "324500"
+			},
+			{
+				"particulars": "CHECK",
+				"draweeBank": "BPI1",
+				"number": "RT0002",
+				"date": "2028-04-15",
+				"amount": "0"
+			},
+			{
+				"particulars": "TAX DEBIT MEMO",
+				"draweeBank": "BIR1",
+				"number": "RT0003",
+				"date": "2028-04-15",
+				"amount": "0"
+			},
+			{
+				"particulars": "ONLINE1",
+				"draweeBank": "AAB1",
+				"number": "RT0004",
+				"date": "2028-04-15",
+				"amount": "0"
+			}
+		],
+		"machineValidationDetails": "REVENUE OFFICIAL RECEIPT ROR-1702RT-2027-001",
+		"receivingOfficeDetails": "RDO 045 RECEIVED 04/15/2028",
+		"sales": "8500000",
+		"salesReturns": "250000",
+		"costOfSales": "2800000",
+		"otherTaxableIncome": "450000",
+		"ordinaryDeductions": {
+			"amortizations": "25000",
+			"badDebts": "15000",
+			"charitableContributions": "20000",
+			"depletion": "10000",
+			"depreciation": "175000",
+			"entertainment": "45000",
+			"fringeBenefits": "80000",
+			"interest": "60000",
+			"losses": "30000",
+			"pensionTrusts": "50000",
+			"rental": "180000",
+			"researchDevelopment": "120000",
+			"salariesWages": "650000",
+			"contributions": "85000",
+			"taxesLicenses": "70000",
+			"transportationTravel": "55000",
+			"janitorial": "45000",
+			"professionalFees": "110000",
+			"securityServices": "60000",
+			"otherD": "12000",
+			"otherE": "13000",
+			"otherF": "14000",
+			"otherG": "15000",
+			"otherH": "16000",
+			"otherI": "17000"
+		},
+		"specialDeductions": [
+			{
+				"description": "SCHOLARSHIP PROGRAM EXPENSE",
+				"legalBasis": "SECTION 30(E), NIRC",
+				"amount": "100000"
+			},
+			{
+				"description": "COMMUNITY LIVELIHOOD PROGRAM",
+				"legalBasis": "RA 8425",
+				"amount": "80000"
+			},
+			{
+				"description": "DISASTER RELIEF PROGRAM",
+				"legalBasis": "RA 10121",
+				"amount": "60000"
+			},
+			{
+				"description": "EDUCATIONAL FACILITY SUPPORT",
+				"legalBasis": "RA 10963",
+				"amount": "40000"
+			}
+		],
+		"applicableIncomeTaxRate": "25",
+		"priorYearExcessCredits": "75000",
+		"previousQuarterMcitPayments": "40000",
+		"previousQuarterRegularPayments": "100000",
+		"previousQuarterWithheld": "120000",
+		"fourthQuarterWithheld": "80000",
+		"foreignTaxCredits": "30000",
+		"previouslyFiledPayment": "10000",
+		"specialTaxCredits": "50000",
+		"otherTaxCreditADescription": "INPUT TAX ADJUSTMENT",
+		"otherTaxCreditAAmount": "20000",
+		"otherTaxCreditBDescription": "PRIOR PERIOD CREDIT",
+		"otherTaxCreditBAmount": "15000",
+		"nolcoRows": [
+			{
+				"yearIncurred": "2024",
+				"amount": "200000",
+				"appliedPreviousYears": "50000",
+				"expired": "0",
+				"appliedCurrentYear": "50000"
+			},
+			{
+				"yearIncurred": "2025",
+				"amount": "180000",
+				"appliedPreviousYears": "30000",
+				"expired": "0",
+				"appliedCurrentYear": "40000"
+			},
+			{
+				"yearIncurred": "2026",
+				"amount": "270000",
+				"appliedPreviousYears": "0",
+				"expired": "0",
+				"appliedCurrentYear": "50000"
+			},
+			{
+				"yearIncurred": "2023",
+				"amount": "0",
+				"appliedPreviousYears": "0",
+				"expired": "0",
+				"appliedCurrentYear": "0"
+			}
+		],
+		"mcitRows": [
+			{
+				"year": "2024",
+				"normalIncomeTax": "300000",
+				"mcit": "350000",
+				"appliedPreviousYears": "10000",
+				"expired": "0",
+				"appliedCurrentYear": "15000"
+			},
+			{
+				"year": "2025",
+				"normalIncomeTax": "320000",
+				"mcit": "360000",
+				"appliedPreviousYears": "5000",
+				"expired": "0",
+				"appliedCurrentYear": "10000"
+			},
+			{
+				"year": "2026",
+				"normalIncomeTax": "340000",
+				"mcit": "375000",
+				"appliedPreviousYears": "0",
+				"expired": "0",
+				"appliedCurrentYear": "5000"
+			}
+		],
+		"reconciliationNetIncome": "550000",
+		"reconciliationAdditions": [
+			{
+				"description": "NON-DEDUCTIBLE REPRESENTATION EXPENSE",
+				"amount": "45000"
+			},
+			{
+				"description": "UNREALIZED FOREIGN EXCHANGE LOSS",
+				"amount": "30000"
+			}
+		],
+		"reconciliationNonTaxable": [
+			{
+				"description": "DONATION INCOME - RESTRICTED FUND",
+				"amount": "80000"
+			},
+			{
+				"description": "INTEREST INCOME SUBJECT TO FINAL TAX",
+				"amount": "25000"
+			}
+		],
+		"reconciliationSpecialDeductions": [
+			{
+				"description": "SCHOLARSHIP PROGRAM DEDUCTION",
+				"amount": "40000"
+			},
+			{
+				"description": "DISASTER RELIEF SPECIAL DEDUCTION",
+				"amount": "20000"
+			}
+		],
+		"mcitApplicable": "yes"
+	},
+	"1702-mx": {
+		"periodType": "calendar",
+		"yearEndedMonth": "12",
+		"yearEndedYear": "2027",
+		"amendedReturn": "yes",
+		"shortPeriodReturn": "no",
+		"taxpayerTin": "12345678900000",
+		"rdoCode": "045",
+		"registeredName": "QUANBY TECHNOLOGIES INC.",
+		"registeredAddress": "123 TEST STREET, MAKATI CITY, METRO MANILA",
+		"zipCode": "1200",
+		"dateOfIncorporation": "2018-01-15",
+		"contactNumber": "09171234567",
+		"emailAddress": "ACCOUNTING@QUANBY.COM",
+		"deductionMethod": "itemized",
+		"surcharge": "10000",
+		"interest": "5000",
+		"compromise": "2500",
+		"overpaymentDisposition": "carryover",
+		"numberOfAttachments": "18",
+		"president": {
+			"name": "AUTHORIZED PRESIDENT",
+			"title": "PRESIDENT",
+			"tin": "11122233300000"
+		},
+		"treasurer": {
+			"name": "AUTHORIZED TREASURER",
+			"title": "TREASURER",
+			"tin": "44455566600000"
+		},
+		"paymentRows": [
+			{
+				"particulars": "CASH / BANK DEBIT MEMO",
+				"draweeBank": "BDO1",
+				"number": "MX0001",
+				"date": "2028-04-15",
+				"amount": "345000"
+			},
+			{
+				"particulars": "CHECK",
+				"draweeBank": "BPI1",
+				"number": "MX0002",
+				"date": "2028-04-15",
+				"amount": "0"
+			},
+			{
+				"particulars": "TAX DEBIT MEMO",
+				"draweeBank": "BIR1",
+				"number": "MX0003",
+				"date": "2028-04-15",
+				"amount": "0"
+			},
+			{
+				"particulars": "ONLINE1",
+				"draweeBank": "AAB1",
+				"number": "MX0004",
+				"date": "2028-04-15",
+				"amount": "0"
+			}
+		],
+		"machineValidationDetails": "REVENUE OFFICIAL RECEIPT ROR-1702MX-2027-001",
+		"receivingOfficeDetails": "RDO 045 RECEIVED 04/15/2028",
+		"activityInstruction": "single",
+		"taxReliefBasis": {
+			"exempt": {
+				"agency": "BOARD OF INVESTMENTS",
+				"legalBasis": "EXECUTIVE ORDER 226",
+				"registeredActivity": "REGISTERED SOFTWARE EXPORT",
+				"specialTaxRate": "0",
+				"effectivityFrom": "2024-01-01",
+				"effectivityTo": "2030-12-31"
+			},
+			"special": {
+				"agency": "PHILIPPINE ECONOMIC ZONE AUTHORITY",
+				"legalBasis": "REPUBLIC ACT 7916",
+				"registeredActivity": "IT EXPORT ENTERPRISE",
+				"specialTaxRate": "5",
+				"effectivityFrom": "2024-01-01",
+				"effectivityTo": "2030-12-31"
+			},
+			"regular": {
+				"agency": "BUREAU OF INTERNAL REVENUE",
+				"legalBasis": "NATIONAL INTERNAL REVENUE CODE",
+				"registeredActivity": "DOMESTIC SOFTWARE SERVICES",
+				"specialTaxRate": "25",
+				"effectivityFrom": "2024-01-01",
+				"effectivityTo": "2030-12-31"
+			}
+		},
+		"sales": {
+			"exempt": "2500000",
+			"special": "3500000",
+			"regular": "8500000"
+		},
+		"salesReturns": {
+			"exempt": "50000",
+			"special": "100000",
+			"regular": "250000"
+		},
+		"costOfSales": {
+			"exempt": "800000",
+			"special": "1200000",
+			"regular": "2800000"
+		},
+		"otherTaxableIncome": {
+			"exempt": "100000",
+			"special": "200000",
+			"regular": "450000"
+		},
+		"ordinaryDeductions": {
+			"amortizations": {
+				"exempt": "3750",
+				"special": "6250",
+				"regular": "25000"
+			},
+			"badDebts": {
+				"exempt": "2250",
+				"special": "3750",
+				"regular": "15000"
+			},
+			"charitableContributions": {
+				"exempt": "3000",
+				"special": "5000",
+				"regular": "20000"
+			},
+			"depletion": {
+				"exempt": "1500",
+				"special": "2500",
+				"regular": "10000"
+			},
+			"depreciation": {
+				"exempt": "26250",
+				"special": "43750",
+				"regular": "175000"
+			},
+			"entertainment": {
+				"exempt": "6750",
+				"special": "11250",
+				"regular": "45000"
+			},
+			"fringeBenefits": {
+				"exempt": "12000",
+				"special": "20000",
+				"regular": "80000"
+			},
+			"interest": {
+				"exempt": "9000",
+				"special": "15000",
+				"regular": "60000"
+			},
+			"losses": {
+				"exempt": "4500",
+				"special": "7500",
+				"regular": "30000"
+			},
+			"pensionTrusts": {
+				"exempt": "7500",
+				"special": "12500",
+				"regular": "50000"
+			},
+			"rental": {
+				"exempt": "27000",
+				"special": "45000",
+				"regular": "180000"
+			},
+			"researchDevelopment": {
+				"exempt": "18000",
+				"special": "30000",
+				"regular": "120000"
+			},
+			"salariesWages": {
+				"exempt": "97500",
+				"special": "162500",
+				"regular": "650000"
+			},
+			"contributions": {
+				"exempt": "12750",
+				"special": "21250",
+				"regular": "85000"
+			},
+			"taxesLicenses": {
+				"exempt": "10500",
+				"special": "17500",
+				"regular": "70000"
+			},
+			"transportationTravel": {
+				"exempt": "8250",
+				"special": "13750",
+				"regular": "55000"
+			},
+			"janitorial": {
+				"exempt": "6750",
+				"special": "11250",
+				"regular": "45000"
+			},
+			"professionalFees": {
+				"exempt": "16500",
+				"special": "27500",
+				"regular": "110000"
+			},
+			"securityServices": {
+				"exempt": "9000",
+				"special": "15000",
+				"regular": "60000"
+			},
+			"otherD": {
+				"exempt": "1800",
+				"special": "3000",
+				"regular": "12000"
+			},
+			"otherE": {
+				"exempt": "1950",
+				"special": "3250",
+				"regular": "13000"
+			},
+			"otherF": {
+				"exempt": "2100",
+				"special": "3500",
+				"regular": "14000"
+			},
+			"otherG": {
+				"exempt": "2250",
+				"special": "3750",
+				"regular": "15000"
+			},
+			"otherH": {
+				"exempt": "2400",
+				"special": "4000",
+				"regular": "16000"
+			},
+			"otherI": {
+				"exempt": "2550",
+				"special": "4250",
+				"regular": "17000"
+			}
+		},
+		"specialDeductions": [
+			{
+				"description": "TRAINING AND SCHOLARSHIP EXPENSE",
+				"legalBasis": "RA 7916",
+				"amounts": {
+					"exempt": "15000",
+					"special": "35000",
+					"regular": "50000"
+				}
+			},
+			{
+				"description": "POWER SUBSIDY EXPENSE",
+				"legalBasis": "EO 226",
+				"amounts": {
+					"exempt": "12000",
+					"special": "30000",
+					"regular": "45000"
+				}
+			},
+			{
+				"description": "EXPORT DEVELOPMENT EXPENSE",
+				"legalBasis": "RA 7844",
+				"amounts": {
+					"exempt": "10000",
+					"special": "25000",
+					"regular": "40000"
+				}
+			},
+			{
+				"description": "RESEARCH INCENTIVE EXPENSE",
+				"legalBasis": "RA 11534",
+				"amounts": {
+					"exempt": "8000",
+					"special": "20000",
+					"regular": "35000"
+				}
+			}
+		],
+		"nolcoRegularRows": [
+			{
+				"yearIncurred": "2024",
+				"amount": "200000",
+				"appliedPreviousYears": "30000",
+				"expired": "0",
+				"appliedCurrentYear": "25000"
+			},
+			{
+				"yearIncurred": "2025",
+				"amount": "180000",
+				"appliedPreviousYears": "20000",
+				"expired": "0",
+				"appliedCurrentYear": "20000"
+			},
+			{
+				"yearIncurred": "2026",
+				"amount": "300000",
+				"appliedPreviousYears": "10000",
+				"expired": "0",
+				"appliedCurrentYear": "25000"
+			},
+			{
+				"yearIncurred": "2023",
+				"amount": "0",
+				"appliedPreviousYears": "0",
+				"expired": "0",
+				"appliedCurrentYear": "0"
+			}
+		],
+		"nolcoSpecialRows": [
+			{
+				"yearIncurred": "2024",
+				"amount": "150000",
+				"appliedPreviousYears": "30000",
+				"expired": "0",
+				"appliedCurrentYear": "25000"
+			},
+			{
+				"yearIncurred": "2025",
+				"amount": "130000",
+				"appliedPreviousYears": "20000",
+				"expired": "0",
+				"appliedCurrentYear": "20000"
+			},
+			{
+				"yearIncurred": "2026",
+				"amount": "200000",
+				"appliedPreviousYears": "10000",
+				"expired": "0",
+				"appliedCurrentYear": "25000"
+			},
+			{
+				"yearIncurred": "2023",
+				"amount": "0",
+				"appliedPreviousYears": "0",
+				"expired": "0",
+				"appliedCurrentYear": "0"
+			}
+		],
+		"incomeTaxRates": {
+			"exempt": "0",
+			"special": "5",
+			"regular": "25"
+		},
+		"shareOtherGovernmentAgency": {
+			"exempt": "0",
+			"special": "15000",
+			"regular": "0"
+		},
+		"taxCredits": [
+			{
+				"exempt": "10000",
+				"special": "15000",
+				"regular": "75000"
+			},
+			{
+				"exempt": "1000",
+				"special": "2000",
+				"regular": "40000"
+			},
+			{
+				"exempt": "2000",
+				"special": "5000",
+				"regular": "100000"
+			},
+			{
+				"exempt": "1000",
+				"special": "3000",
+				"regular": "0"
+			},
+			{
+				"exempt": "5000",
+				"special": "10000",
+				"regular": "120000"
+			},
+			{
+				"exempt": "4000",
+				"special": "8000",
+				"regular": "80000"
+			},
+			{
+				"exempt": "2000",
+				"special": "5000",
+				"regular": "30000"
+			},
+			{
+				"exempt": "1000",
+				"special": "3000",
+				"regular": "10000"
+			},
+			{
+				"exempt": "2000",
+				"special": "50000",
+				"regular": "5000"
+			},
+			{
+				"exempt": "5000",
+				"special": "25000",
+				"regular": "10000"
+			},
+			{
+				"exempt": "1000",
+				"special": "2000",
+				"regular": "20000"
+			},
+			{
+				"exempt": "1000",
+				"special": "1500",
+				"regular": "15000"
+			}
+		],
+		"otherTaxCreditADescription": "INPUT TAX ADJUSTMENT",
+		"otherTaxCreditBDescription": "PRIOR PERIOD CREDIT",
+		"mcitRows": [
+			{
+				"year": "2024",
+				"normalIncomeTax": "300000",
+				"mcit": "350000",
+				"appliedPreviousYears": "10000",
+				"expired": "0",
+				"appliedCurrentYear": "15000"
+			},
+			{
+				"year": "2025",
+				"normalIncomeTax": "320000",
+				"mcit": "360000",
+				"appliedPreviousYears": "5000",
+				"expired": "0",
+				"appliedCurrentYear": "10000"
+			},
+			{
+				"year": "2026",
+				"normalIncomeTax": "340000",
+				"mcit": "375000",
+				"appliedPreviousYears": "0",
+				"expired": "0",
+				"appliedCurrentYear": "5000"
+			}
+		],
+		"reconciliationNetIncome": {
+			"exempt": "250000",
+			"special": "450000",
+			"regular": "1200000"
+		},
+		"reconciliationAdditions": [
+			{
+				"description": "NON-DEDUCTIBLE REPRESENTATION EXPENSE",
+				"amounts": {
+					"exempt": "10000",
+					"special": "15000",
+					"regular": "50000"
+				}
+			},
+			{
+				"description": "UNREALIZED FOREIGN EXCHANGE GAIN",
+				"amounts": {
+					"exempt": "8000",
+					"special": "12000",
+					"regular": "40000"
+				}
+			}
+		],
+		"reconciliationNonTaxable": [
+			{
+				"description": "INCOME SUBJECT TO FINAL TAX",
+				"amounts": {
+					"exempt": "5000",
+					"special": "10000",
+					"regular": "30000"
+				}
+			},
+			{
+				"description": "NON-TAXABLE DIVIDEND INCOME",
+				"amounts": {
+					"exempt": "4000",
+					"special": "8000",
+					"regular": "25000"
+				}
+			}
+		],
+		"reconciliationSpecialDeductions": [
+			{
+				"description": "REGULAR NOLCO",
+				"amounts": {
+					"exempt": "1000",
+					"special": "3000",
+					"regular": "70000"
+				}
+			},
+			{
+				"description": "SPECIAL NOLCO",
+				"amounts": {
+					"exempt": "1000",
+					"special": "65000",
+					"regular": "5000"
+				}
+			}
+		],
+		"mcitApplicable": "yes",
+		"specialTaxBase": "gross-income"
+	},
+	"1702q": {
+		"periodType": "fiscal",
+		"yearEndedMonth": "09",
+		"yearEndedYear": "2026",
+		"quarter": "third",
+		"amendedReturn": "yes",
+		"atc": "IC010 - DOMESTIC CORPORATION IN GENERAL",
+		"taxpayerTin": "12345678900000",
+		"rdoCode": "045",
+		"registeredName": "QUANBY TECHNOLOGIES INC.",
+		"registeredAddress": "123 TEST STREET, MAKATI CITY, METRO MANILA",
+		"zipCode": "1200",
+		"contactNumber": "09171234567",
+		"emailAddress": "ACCOUNTING@QUANBY.COM",
+		"deductionMethod": "osd",
+		"availingTaxRelief": "yes",
+		"taxReliefBasis": "CREATE LAW INCENTIVE",
+		"unexpiredPriorYearMcit": "30000",
+		"surcharge": "10000",
+		"interest": "5000",
+		"compromise": "2500",
+		"numberOfAttachments": "08",
+		"president": {
+			"name": "AUTHORIZED PRESIDENT",
+			"title": "PRESIDENT",
+			"tin": "11122233300000"
+		},
+		"treasurer": {
+			"name": "AUTHORIZED TREASURER",
+			"title": "TREASURER",
+			"tin": "44455566600000"
+		},
+		"paymentRows": [
+			{
+				"particulars": "CASH / BANK DEBIT MEMO",
+				"draweeBank": "BDO1",
+				"number": "2Q0001",
+				"date": "2026-11-29",
+				"amount": "97500"
+			},
+			{
+				"particulars": "CHECK",
+				"draweeBank": "BPI1",
+				"number": "2Q0002",
+				"date": "2026-11-29",
+				"amount": "0"
+			},
+			{
+				"particulars": "TAX DEBIT MEMO",
+				"draweeBank": "BIR1",
+				"number": "2Q0003",
+				"date": "2026-11-29",
+				"amount": "0"
+			},
+			{
+				"particulars": "ONLINE1",
+				"draweeBank": "AAB1",
+				"number": "2Q0004",
+				"date": "2026-11-29",
+				"amount": "0"
+			}
+		],
+		"machineValidationDetails": "REVENUE OFFICIAL RECEIPT ROR-1702Q-2026-001",
+		"receivingOfficeDetails": "MAKATI RDO RECEIVED 11/29/2026",
+		"schedule1Exempt": {
+			"sales": "200000",
+			"costOfSales": "50000",
+			"nonOperatingIncome": "10000",
+			"deductions": "40000",
+			"previousQuarterTaxableIncome": "50000",
+			"applicableRate": "0",
+			"shareOtherAgencies": "0"
+		},
+		"schedule1Special": {
+			"sales": "600000",
+			"costOfSales": "100000",
+			"nonOperatingIncome": "50000",
+			"deductions": "150000",
+			"previousQuarterTaxableIncome": "200000",
+			"applicableRate": "5",
+			"shareOtherAgencies": "5000"
+		},
+		"schedule2Regular": {
+			"sales": "3000000",
+			"costOfSales": "800000",
+			"nonOperatingIncome": "200000",
+			"itemizedDeductions": "700000",
+			"previousQuarterTaxableIncome": "500000",
+			"applicableRate": "25"
+		},
+		"schedule3Mcit": {
+			"firstQuarterGrossIncome": "1200000",
+			"secondQuarterGrossIncome": "1500000",
+			"thirdQuarterGrossIncome": "2400000",
+			"rate": "2"
+		},
+		"schedule4Credits": {
+			"priorYearExcessCredits": "50000",
+			"previousQuarterTaxPayments": "100000",
+			"previousQuarterMcitPayments": "20000",
+			"previousQuarterWithheld": "80000",
+			"currentQuarterWithheld": "120000",
+			"previouslyFiledPayment": "10000",
+			"otherCreditADescription": "INDUSTRY CREDIT",
+			"otherCreditAAmount": "15000",
+			"otherCreditBDescription": "FOREIGN TAX CREDIT",
+			"otherCreditBAmount": "5000"
+		},
+		"mcitApplicable": "yes"
+	},
+	"2000-dst": {
+		"monthOf": "2027-01-31",
+		"amendedReturn": "yes",
+		"numberOfSheets": "02",
+		"taxpayerTin": "12345678900000",
+		"rdoCode": "045",
+		"taxpayerName": "QUANBY TECHNOLOGIES INC.",
+		"registeredAddress": "123 TEST STREET, MAKATI CITY, METRO MANILA",
+		"zipCode": "1200",
+		"contactNumber": "09171234567",
+		"emailAddress": "ACCOUNTING@QUANBY.COM",
+		"otherPartyType": "creditor",
+		"otherPartyName": "QUANBY SOFTWARE CLIENT INC.",
+		"otherPartyTin": "98765432100000",
+		"affixtureMode": "edst",
+		"balanceCarriedOver": "15000.00",
+		"surcharge": "2500.00",
+		"interest": "1250.00",
+		"compromise": "1000.00",
+		"individualSignatory": {
+			"name": "JUAN DELA CRUZ",
+			"title": "AUTHORIZED REPRESENTATIVE",
+			"tin": "11122233300000"
+		},
+		"nonIndividualSignatory": {
+			"name": "MARIA SANTOS",
+			"title": "PRESIDENT",
+			"tin": "44455566600000"
+		},
+		"taxAgentAccreditationNo": "BIR-AN-2027-001",
+		"accreditationDateIssued": "2025-01-15",
+		"accreditationDateExpiry": "2028-01-15",
+		"paymentRows": [
+			{
+				"particulars": "CASH/BANK DEBIT MEMO",
+				"draweeBank": "BDO",
+				"number": "2K0001",
+				"date": "2027-02-05",
+				"amount": "24750.00"
+			},
+			{
+				"particulars": "CHECK",
+				"draweeBank": "BPI",
+				"number": "2K0002",
+				"date": "2027-02-05",
+				"amount": "0.00"
+			},
+			{
+				"particulars": "TAX DEBIT MEMO",
+				"draweeBank": "LBP01",
+				"number": "2K0003",
+				"date": "2027-02-05",
+				"amount": "0.00"
+			},
+			{
+				"particulars": "ONLINE1",
+				"draweeBank": "UBP01",
+				"number": "2K0004",
+				"date": "2027-02-05",
+				"amount": "0.00"
+			}
+		],
+		"machineValidationDetails": "REVENUE OFFICIAL RECEIPT ROR-2000-DST-2027-001",
+		"receivingOfficeDetails": "RDO 045 RECEIVED 02/05/2027",
+		"taxDueRows": [
+			{
+				"atc": "DS 102",
+				"taxBase": "5000000.00",
+				"taxRate": "0.75",
+				"taxDue": "37500.00"
+			},
+			{
+				"atc": "DS 105",
+				"taxBase": "2500000.00",
+				"taxRate": "0.50",
+				"taxDue": "12500.00"
+			},
+			{
+				"atc": "DS 120",
+				"taxBase": "10000000.00",
+				"taxRate": "0.20",
+				"taxDue": "20000.00"
+			}
+		],
+		"constructiveAffixtureRows": [
+			{
+				"date": "2027-01-05",
+				"reference": "DST-CONSTRUCTIVE-001",
+				"amount": "5000.00"
+			},
+			{
+				"date": "2027-01-15",
+				"reference": "DST-CONSTRUCTIVE-002",
+				"amount": "7500.00"
+			},
+			{
+				"date": "2027-01-25",
+				"reference": "DST-CONSTRUCTIVE-003",
+				"amount": "2500.00"
+			}
+		],
+		"dstPaymentRows": [
+			{
+				"date": "2027-01-08",
+				"reference": "DST-EFPS-001",
+				"amount": "10000.00"
+			},
+			{
+				"date": "2027-01-18",
+				"reference": "DST-EFPS-002",
+				"amount": "5000.00"
+			},
+			{
+				"date": "2027-01-28",
+				"reference": "DST-EFPS-003",
+				"amount": "5000.00"
+			}
+		],
+		"looseStampRows": [
+			{
+				"rcoCode": "RCO-045",
+				"remittanceDate": "2027-01-10",
+				"authorizedAgentBank": "BDO",
+				"amountRemitted": "3000.00",
+				"inclusiveFrom": "0001001",
+				"inclusiveTo": "0001100"
+			},
+			{
+				"rcoCode": "RCO-045",
+				"remittanceDate": "2027-01-20",
+				"authorizedAgentBank": "BPI",
+				"amountRemitted": "4500.00",
+				"inclusiveFrom": "0001101",
+				"inclusiveTo": "0001200"
+			},
+			{
+				"rcoCode": "RCO-045",
+				"remittanceDate": "2027-01-30",
+				"authorizedAgentBank": "LANDBANK",
+				"amountRemitted": "2500.00",
+				"inclusiveFrom": "0001201",
+				"inclusiveTo": "0001300"
+			}
+		]
+	}
+}

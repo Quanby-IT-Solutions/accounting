@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from "react"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
-import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import {
 	Dialog,
@@ -15,6 +14,7 @@ import {
 	DialogTitle,
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import {
 	Select,
 	SelectContent,
@@ -28,6 +28,7 @@ import {
 	ACCOUNTING_MODULES,
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
+import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import {
 	useApproveDiscountMutation,
 	useCreateDiscountMutation,
@@ -117,13 +118,13 @@ function getStatusChipClass(status: string) {
 		return "bg-primary/10 text-primary"
 	}
 	if (["pending_approval", "draft", "queued"].includes(normalized)) {
-		return "bg-amber-100 text-amber-700"
+		return "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
 	}
 	if (["reversed", "voided", "refunded", "failed", "archived"].includes(normalized)) {
-		return "bg-rose-100 text-rose-700"
+		return "bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
 	}
 
-	return "bg-slate-100 text-slate-700"
+	return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
 }
 
 function normalizeDiscountType(value: string | null | undefined): FormState["discountType"] {
@@ -347,8 +348,6 @@ export default function DiscountsPage() {
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex flex-wrap items-center justify-end gap-2">
-					<Badge variant="default">Live API</Badge>
-					<Badge variant="outline">{discounts.length} records</Badge>
 					<Button type="button" onClick={openCreateModal}>
 						Add Discounts
 					</Button>
@@ -356,26 +355,16 @@ export default function DiscountsPage() {
 			}
 		>
 			<div className="space-y-4">
-				<div className="grid gap-3 md:grid-cols-4">
-					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">Total Discounts</div>
-						<div className="mt-1 text-lg font-semibold">{formatCurrency(totalAmount)}</div>
-					</div>
-					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">Pending Approval</div>
-						<div className="mt-1 text-lg font-semibold">{pendingCount}</div>
-					</div>
-					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">Applied</div>
-						<div className="mt-1 text-lg font-semibold">{appliedCount}</div>
-					</div>
-					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">Reversed</div>
-						<div className="mt-1 text-lg font-semibold">{reversedCount}</div>
-					</div>
-				</div>
+				<FinanceSummaryStrip
+					items={[
+						{ label: "Total discounts", value: formatCurrency(totalAmount) },
+						{ label: "Pending approval", value: pendingCount },
+						{ label: "Applied", value: appliedCount },
+						{ label: "Reversed", value: reversedCount },
+					]}
+				/>
 
-				<div className="bg-background rounded-lg border p-4">
+				<div className="bg-card min-w-0 rounded-lg border p-4">
 					<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
 						<div className="flex flex-wrap gap-2">
 							{statusTabs.map(status => (
@@ -386,7 +375,7 @@ export default function DiscountsPage() {
 									size="sm"
 									onClick={() => setStatusFilter(status)}
 								>
-									{status === "all" ? "All" : status}
+									{status === "all" ? "All" : status.replaceAll("_", " ")}
 								</Button>
 							))}
 						</div>
@@ -399,7 +388,7 @@ export default function DiscountsPage() {
 						</div>
 					</div>
 
-					<div className="mt-4 overflow-x-auto">
+					<RecordTableViewport className="mt-4">
 						<table className="w-full min-w-[1100px] text-sm">
 							<thead>
 								<tr className="bg-muted/60 border-b text-left">
@@ -490,7 +479,7 @@ export default function DiscountsPage() {
 								) : null}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 					<RecordPagination {...discountPagination} itemLabel="discounts" />
 				</div>
 

@@ -59,9 +59,9 @@ export function POForm({
 }) {
 	return (
 		<div className="space-y-4">
-			<div className="rounded-md border border-indigo-200 bg-indigo-50 p-3">
+			<div className="rounded-md border border-indigo-200 bg-indigo-50 p-3 dark:border-indigo-800 dark:bg-indigo-950/40">
 				<p className="text-muted-foreground text-xs font-medium">PO Number</p>
-				<p className="text-sm text-slate-600 italic">Auto-generated on save</p>
+				<p className="text-sm text-slate-600 italic dark:text-slate-300">Auto-generated on save</p>
 			</div>
 			<div className="grid gap-3 md:grid-cols-2">
 				<div className="space-y-1.5">

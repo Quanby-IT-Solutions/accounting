@@ -149,7 +149,6 @@ export default function AuditTrailPage() {
 			),
 		[events]
 	)
-	const sourceCount = events.filter(event => event.sourceHref).length
 
 	async function downloadCsv() {
 		setError(null)
@@ -194,40 +193,26 @@ export default function AuditTrailPage() {
 	return (
 		<PsmsModulePage
 			title={accountingModule.title}
-			description="Append-only, company-scoped evidence for POS and accounting activity. Times are shown in Asia/Manila."
+			description="Review accounting activity and source records. Protected values are masked; times use Asia/Manila."
 			headerChildren={
-				<div className="flex flex-wrap items-center gap-2">
-					<Badge variant="outline">Immutable log</Badge>
-					<Badge>{events.length} events</Badge>
+				<div className="flex flex-wrap gap-2">
+					<Button type="button" variant="outline" onClick={() => printEvidence("print")}>
+						<HugeiconsIcon icon={File01Icon} className="mr-2 size-4" />
+						Print
+					</Button>
+					<Button type="button" variant="outline" onClick={() => printEvidence("pdf")}>
+						<HugeiconsIcon icon={File01Icon} className="mr-2 size-4" />
+						Save PDF
+					</Button>
+					<Button type="button" onClick={downloadCsv} disabled={exportCsv.isPending}>
+						<HugeiconsIcon icon={Download01Icon} className="mr-2 size-4" />
+						{exportCsv.isPending ? "Preparing…" : "Export CSV"}
+					</Button>
 				</div>
 			}
 		>
 			<div className="space-y-4">
-				<div className="bg-background flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 shadow-sm">
-					<div>
-						<p className="font-medium">Printable audit evidence</p>
-						<p className="text-muted-foreground text-sm">
-							{sourceCount} events have a permitted accounting source drilldown. Protected values
-							are masked.
-						</p>
-					</div>
-					<div className="flex flex-wrap gap-2">
-						<Button type="button" variant="outline" onClick={() => printEvidence("print")}>
-							<HugeiconsIcon icon={File01Icon} className="mr-2 size-4" />
-							Print
-						</Button>
-						<Button type="button" variant="outline" onClick={() => printEvidence("pdf")}>
-							<HugeiconsIcon icon={File01Icon} className="mr-2 size-4" />
-							Save PDF
-						</Button>
-						<Button type="button" onClick={downloadCsv} disabled={exportCsv.isPending}>
-							<HugeiconsIcon icon={Download01Icon} className="mr-2 size-4" />
-							{exportCsv.isPending ? "Preparing…" : "Export CSV"}
-						</Button>
-					</div>
-				</div>
-
-				<div className="bg-background grid gap-3 rounded-xl border p-4 sm:grid-cols-2 lg:grid-cols-4">
+				<div className="grid gap-3 border-b pb-4 sm:grid-cols-2 lg:grid-cols-4">
 					<div className="sm:col-span-2">
 						<Label>Search all audit evidence</Label>
 						<Input
@@ -250,7 +235,9 @@ export default function AuditTrailPage() {
 						<Label>Module</Label>
 						<Select value={module} onValueChange={value => setModule(value ?? ALL)}>
 							<SelectTrigger className="mt-1.5 w-full">
-								<SelectValue placeholder="All modules" />
+								<SelectValue>
+									{module === ALL ? "All modules" : module.replaceAll("_", " ")}
+								</SelectValue>
 							</SelectTrigger>
 							<SelectContent>
 								<SelectItem value={ALL}>All modules</SelectItem>
@@ -266,7 +253,9 @@ export default function AuditTrailPage() {
 						<Label>Action</Label>
 						<Select value={action} onValueChange={value => setAction(value ?? ALL)}>
 							<SelectTrigger className="mt-1.5 w-full">
-								<SelectValue placeholder="All actions" />
+								<SelectValue>
+									{action === ALL ? "All actions" : action.replaceAll("_", " ")}
+								</SelectValue>
 							</SelectTrigger>
 							<SelectContent>
 								<SelectItem value={ALL}>All actions</SelectItem>
@@ -282,7 +271,7 @@ export default function AuditTrailPage() {
 						<Label>Role</Label>
 						<Select value={role} onValueChange={value => setRole(value ?? ALL)}>
 							<SelectTrigger className="mt-1.5 w-full">
-								<SelectValue placeholder="All roles" />
+								<SelectValue>{role === ALL ? "All roles" : role.replaceAll("_", " ")}</SelectValue>
 							</SelectTrigger>
 							<SelectContent>
 								<SelectItem value={ALL}>All roles</SelectItem>
@@ -335,7 +324,7 @@ export default function AuditTrailPage() {
 						{error}
 					</div>
 				) : null}
-				<div className="bg-background overflow-x-auto rounded-xl border shadow-sm">
+				<div className="bg-card min-w-0 overflow-x-auto rounded-lg border">
 					<Table>
 						<TableHeader>
 							<TableRow>
@@ -351,7 +340,7 @@ export default function AuditTrailPage() {
 						<TableBody>
 							{events.map(event => (
 								<TableRow key={event.id}>
-									<TableCell className="whitespace-nowrap text-xs">
+									<TableCell className="text-xs whitespace-nowrap">
 										{formatDate(event.createdAt)}
 									</TableCell>
 									<TableCell>
@@ -465,7 +454,7 @@ export default function AuditTrailPage() {
 							</div>
 							<div className="rounded-lg border">
 								<div className="border-b px-4 py-3 font-medium">Values of data involved</div>
-								<Table>
+								<Table sizing="natural">
 									<TableHeader>
 										<TableRow>
 											<TableHead>Field</TableHead>
@@ -502,7 +491,7 @@ export default function AuditTrailPage() {
 								</Table>
 							</div>
 							{selected.userAgent ? (
-								<p className="text-muted-foreground break-all text-xs">
+								<p className="text-muted-foreground text-xs break-all">
 									User agent: {selected.userAgent}
 								</p>
 							) : null}

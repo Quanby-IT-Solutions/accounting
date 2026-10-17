@@ -71,6 +71,7 @@ import {
 	ACCOUNTING_MODULES,
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
+import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ProductsServicesManager } from "@/features/products-services/components/products-services-manager"
 import { useRequestRefundTransactionMutation } from "@/features/refund-transactions/api/use-refund-transactions"
@@ -613,10 +614,14 @@ function itemUnitPrice(item: ProductServiceOption | null | undefined, fallback: 
 }
 
 function statusClass(status: DisplayInvoiceStatus) {
-	if (status === "submitted") return "bg-indigo-100 text-indigo-800"
-	if (status === "paid") return "bg-emerald-100 text-emerald-800"
-	if (status === "posted" || status === "partially_paid") return "bg-sky-100 text-sky-800"
-	if (status === "draft") return "bg-amber-100 text-amber-800"
+	if (status === "submitted")
+		return "bg-indigo-100 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-300"
+	if (status === "paid")
+		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300"
+	if (status === "posted" || status === "partially_paid")
+		return "bg-sky-100 dark:bg-sky-950/40 text-sky-800 dark:text-sky-300"
+	if (status === "draft")
+		return "bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300"
 	if (status === "voided" || status === "refunded" || status === "cancelled") {
 		return "bg-destructive/15 text-destructive"
 	}
@@ -1833,8 +1838,6 @@ export default function SalesInvoicePage() {
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex flex-wrap items-center justify-end gap-2">
-					<Badge variant="default">Primary {documentTitle}</Badge>
-					<Badge variant="outline">{invoices.length} records</Badge>
 					<Button type="button" onClick={openCreateDialog}>
 						Create {documentTitle}
 					</Button>
@@ -1842,50 +1845,39 @@ export default function SalesInvoicePage() {
 			}
 		>
 			<div className="space-y-4">
-				<div className="grid gap-3 md:grid-cols-4">
-					<div className="bg-card rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs font-medium">Total Invoiced</div>
-						{isInvoiceDataLoading ? (
-							<Skeleton className="mt-2 h-7 w-32" />
-						) : (
-							<div className="mt-1 text-xl font-semibold">{formatCurrency(totalSales)}</div>
-						)}
-					</div>
-					<div className="bg-card rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs font-medium">Outstanding</div>
-						{isInvoiceDataLoading ? (
-							<Skeleton className="mt-2 h-7 w-32" />
-						) : (
-							<div className="mt-1 text-xl font-semibold">{formatCurrency(totalBalance)}</div>
-						)}
-					</div>
-					<div className="bg-card rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs font-medium">Submitted</div>
-						{isInvoiceDataLoading ? (
-							<Skeleton className="mt-2 h-7 w-16" />
-						) : (
-							<div className="mt-1 text-xl font-semibold">{submittedCount}</div>
-						)}
-					</div>
-					<div className="bg-card rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs font-medium">Drafts</div>
-						{isInvoiceDataLoading ? (
-							<Skeleton className="mt-2 h-7 w-16" />
-						) : (
-							<div className="mt-1 text-xl font-semibold">{draftCount}</div>
-						)}
-					</div>
-				</div>
+				<FinanceSummaryStrip
+					items={[
+						{
+							label: "Total Invoiced",
+							value: isInvoiceDataLoading ? (
+								<Skeleton className="h-6 w-28" />
+							) : (
+								formatCurrency(totalSales)
+							),
+						},
+						{
+							label: "Outstanding",
+							value: isInvoiceDataLoading ? (
+								<Skeleton className="h-6 w-28" />
+							) : (
+								formatCurrency(totalBalance)
+							),
+						},
+						{
+							label: "Submitted",
+							value: isInvoiceDataLoading ? <Skeleton className="h-6 w-28" /> : submittedCount,
+						},
+						{
+							label: "Drafts",
+							value: isInvoiceDataLoading ? <Skeleton className="h-6 w-28" /> : draftCount,
+						},
+					]}
+				/>
 
-				<div className="bg-card rounded-lg border">
-					<div className="p-4 pb-5">
+				<div className="space-y-4">
+					<div>
 						<div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-							<div>
-								<div className="text-sm font-semibold">{documentTitle} Records</div>
-								<div className="text-muted-foreground text-xs">
-									Search by invoice, transaction, customer, status, or date range.
-								</div>
-							</div>
+							<p className="text-muted-foreground text-sm">{invoices.length} invoices</p>
 							{search || statusFilter !== "all" || dateFrom || dateTo ? (
 								<Button
 									type="button"
@@ -1902,7 +1894,7 @@ export default function SalesInvoicePage() {
 								</Button>
 							) : null}
 						</div>
-						<div className="grid gap-3 md:grid-cols-[minmax(240px,1fr)_180px_170px_170px]">
+						<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(240px,1fr)_180px_170px_170px]">
 							<div className="space-y-2">
 								<Label htmlFor="sales-invoice-search">Search</Label>
 								<Input
@@ -2474,7 +2466,7 @@ export default function SalesInvoicePage() {
 											</Button>
 										</div>
 										<div className="rounded-md border" data-testid="sales-invoice-editor-table">
-											<Table className="block w-full">
+											<Table sizing="natural" className="block w-full">
 												<TableHeader className="hidden">
 													<TableRow>
 														<TableHead className="w-24">Qty</TableHead>

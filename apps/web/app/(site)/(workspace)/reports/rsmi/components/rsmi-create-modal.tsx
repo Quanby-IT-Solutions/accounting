@@ -116,7 +116,9 @@ export function RsmiCreateModal({
 			}
 			preview={
 				<div className="bg-muted rounded-lg border p-6">
-					<h3 className="mb-4 text-lg font-semibold text-slate-900">Document Preview</h3>
+					<h3 className="dark:text-foreground mb-4 text-lg font-semibold text-slate-900">
+						Document Preview
+					</h3>
 					<RsmiDocumentBody
 						entityName={basicForm.entityName}
 						fundCluster={basicForm.fundCluster}

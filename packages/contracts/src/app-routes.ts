@@ -9,7 +9,9 @@ export const VISITABLE_APP_ROUTES = [
 	{ path: "/accounting/chart-of-accounts", label: "Chart of Accounts", category: "Setup" },
 	{ path: "/accounting/tax-configuration", label: "Tax Configuration", category: "Setup" },
 	{ path: "/accounting/products-services", label: "Products and Services", category: "Setup" },
+	{ path: "/accounting/inventory-listing", label: "Inventory Listing", category: "Reports" },
 	{ path: "/accounting/customers", label: "Customers", category: "Setup" },
+	{ path: "/accounting/pos-terminals", label: "POS Terminals", category: "Setup" },
 	{ path: "/shared/suppliers-directory", label: "Suppliers", category: "Setup" },
 	{ path: USER_MANAGEMENT_ROUTE, label: "User Management", category: "Setup" },
 	{ path: "/accounting/users-roles", label: "Users and Roles", category: "Setup" },
@@ -101,6 +103,10 @@ export function normalizeAllowedRoutes(
 }
 
 export function isRouteAllowedByUser(pathname: string, allowedRoutes: readonly string[]) {
+	// Moving the existing stock view out of the catalog must preserve its existing access grant.
+	if (pathname === "/accounting/inventory-listing") {
+		return allowedRoutes.includes(pathname) || allowedRoutes.includes("/accounting/products-services")
+	}
 	if (isAppRoutePath(pathname)) {
 		return allowedRoutes.includes(pathname)
 	}

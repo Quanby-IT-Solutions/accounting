@@ -1,6 +1,17 @@
 import { z } from "zod"
 
-const DateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+const DateSchema = z
+	.string()
+	.regex(/^\d{4}-\d{2}-\d{2}$/)
+	.refine(value => {
+		const date = new Date(`${value}T00:00:00.000Z`)
+		return (
+			Number(value.slice(0, 4)) >= 1900 &&
+			!Number.isNaN(date.getTime()) &&
+			date.toISOString().slice(0, 10) === value
+		)
+	}, "Enter a valid calendar date.")
+const FilingYearSchema = z.number().int().min(1900).max(9999)
 const DateTimeSchema = z.string()
 const JsonObjectSchema = z.record(z.string(), z.unknown())
 
@@ -139,7 +150,7 @@ export const BirFormRecordSchema = z.object({
 	formType: z.string(),
 	formVersion: z.string(),
 	formNumber: z.string(),
-	filingYear: z.number().int(),
+	filingYear: FilingYearSchema,
 	periodStart: DateSchema.nullable(),
 	periodEnd: DateSchema.nullable(),
 	taxpayerTin: z.string().nullable(),
@@ -157,7 +168,7 @@ export const BirFormRecordSchema = z.object({
 
 export const ListBirFormsSchema = z.object({
 	formType: z.string().optional(),
-	filingYear: z.number().int().optional(),
+	filingYear: FilingYearSchema.optional(),
 	status: BirRecordStatusSchema.optional(),
 })
 
@@ -168,7 +179,7 @@ export const SaveBirFormSchema = z.object({
 	formType: z.string().min(1),
 	formVersion: z.string().min(1).default("current"),
 	formNumber: z.string().optional(),
-	filingYear: z.number().int(),
+	filingYear: FilingYearSchema,
 	periodStart: DateSchema.optional(),
 	periodEnd: DateSchema.optional(),
 	status: BirRecordStatusSchema.default("draft"),

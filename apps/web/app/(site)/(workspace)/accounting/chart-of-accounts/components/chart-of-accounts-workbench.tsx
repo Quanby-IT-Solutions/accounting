@@ -16,6 +16,7 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
@@ -271,19 +272,21 @@ export function ClientDetailsOverlay({
 			<div className="animate-in zoom-in-95 bg-background relative w-full max-w-lg overflow-hidden rounded-xl border shadow-2xl duration-200">
 				<div className="bg-muted/50 flex items-center justify-between border-b px-6 py-4">
 					<div className="flex items-center gap-3">
-						<div className="flex h-10 w-10 items-center justify-center rounded-lg bg-orange-100 text-orange-600">
+						<div className="flex h-10 w-10 items-center justify-center rounded-lg bg-orange-100 text-orange-600 dark:bg-orange-950/40 dark:text-orange-400">
 							<HugeiconsIcon icon={CheckmarkCircle02Icon} size={20} />
 						</div>
 						<div>
-							<h3 className="text-lg font-bold text-slate-900">{client.businessName}</h3>
-							<p className="text-xs font-medium tracking-wider text-slate-500 uppercase">
+							<h3 className="dark:text-foreground text-lg font-bold text-slate-900">
+								{client.businessName}
+							</h3>
+							<p className="text-xs font-medium tracking-wider text-slate-500 uppercase dark:text-slate-400">
 								Client Profile
 							</p>
 						</div>
 					</div>
 					<button
 						onClick={() => onOpenChange(false)}
-						className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
+						className="dark:hover:bg-muted/65 rounded-lg p-2 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 dark:hover:text-slate-300"
 					>
 						<HugeiconsIcon icon={CheckmarkCircle02Icon} size={20} className="rotate-45" />
 					</button>
@@ -295,7 +298,7 @@ export function ClientDetailsOverlay({
 							<span className="text-[10px] font-bold tracking-widest text-slate-400 uppercase">
 								Business Permit ID
 							</span>
-							<p className="font-mono text-sm font-semibold text-slate-700">
+							<p className="font-mono text-sm font-semibold text-slate-700 dark:text-slate-300">
 								{client.businessPermitId}
 							</p>
 						</div>
@@ -303,28 +306,38 @@ export function ClientDetailsOverlay({
 							<span className="text-[10px] font-bold tracking-widest text-slate-400 uppercase">
 								Category
 							</span>
-							<p className="text-sm font-semibold text-slate-700">{client.businessCategory}</p>
+							<p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+								{client.businessCategory}
+							</p>
 						</div>
 					</div>
 
-					<div className="bg-muted/50 rounded-xl border border-slate-100 p-4">
-						<h4 className="mb-3 text-xs font-bold tracking-widest text-slate-500 uppercase">
+					<div className="bg-muted/50 dark:border-border rounded-xl border border-slate-100 p-4">
+						<h4 className="mb-3 text-xs font-bold tracking-widest text-slate-500 uppercase dark:text-slate-400">
 							Recent Activity
 						</h4>
 						<div className="space-y-3">
 							<div className="flex items-start gap-3">
 								<div className="mt-1 h-2 w-2 rounded-full bg-emerald-500" />
 								<div>
-									<p className="text-sm font-medium text-slate-700">Journal Entry Posted</p>
-									<p className="text-xs text-slate-500">JE-2026-0001 • Opening Investment</p>
+									<p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+										Journal Entry Posted
+									</p>
+									<p className="text-xs text-slate-500 dark:text-slate-400">
+										JE-2026-0001 • Opening Investment
+									</p>
 								</div>
 								<span className="ml-auto text-[10px] font-medium text-slate-400">Jan 01</span>
 							</div>
 							<div className="flex items-start gap-3">
 								<div className="mt-1 h-2 w-2 rounded-full bg-blue-500" />
 								<div>
-									<p className="text-sm font-medium text-slate-700">Service Rendered</p>
-									<p className="text-xs text-slate-500">JE-2026-0004 • $2,000.00</p>
+									<p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+										Service Rendered
+									</p>
+									<p className="text-xs text-slate-500 dark:text-slate-400">
+										JE-2026-0004 • $2,000.00
+									</p>
 								</div>
 								<span className="ml-auto text-[10px] font-medium text-slate-400">Jan 20</span>
 							</div>
@@ -350,24 +363,25 @@ export function ClientDetailsOverlay({
 export function getAccountTypeClass(type: string) {
 	switch (type) {
 		case "Asset":
-			return "bg-emerald-50 text-emerald-700 border-emerald-200"
+			return "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800"
 		case "Liability":
-			return "bg-rose-50 text-rose-700 border-rose-200"
+			return "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800"
 		case "Revenue":
-			return "bg-sky-50 text-sky-700 border-sky-200"
+			return "bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800"
 		case "Expense":
-			return "bg-amber-50 text-amber-700 border-amber-200"
+			return "bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800"
 		case "Equity":
-			return "bg-violet-50 text-violet-700 border-violet-200"
+			return "bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 border-violet-200 dark:border-violet-800"
 		default:
-			return "bg-muted text-slate-700 border-slate-200"
+			return "bg-muted text-slate-700 dark:text-slate-300 border-slate-200 dark:border-border"
 	}
 }
 
 function getNormalBalanceClass(balance: string) {
-	if (balance === "Debit") return "bg-emerald-50 text-emerald-700"
-	if (balance === "Credit") return "bg-rose-50 text-rose-700"
-	return "bg-muted text-slate-700"
+	if (balance === "Debit")
+		return "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+	if (balance === "Credit") return "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
+	return "bg-muted text-slate-700 dark:text-slate-300"
 }
 
 function getDefaultNormalBalance(type: AccountType): "Debit" | "Credit" {
@@ -569,7 +583,11 @@ function COAPreview({ record }: { record: COADraft & { id?: string } }) {
 							</td>
 							<td className="px-2 py-1.5">
 								<span
-									className={record.status === "Active" ? "text-emerald-700" : "text-slate-500"}
+									className={
+										record.status === "Active"
+											? "text-emerald-700 dark:text-emerald-300"
+											: "text-slate-500 dark:text-slate-400"
+									}
 								>
 									{record.status}
 								</span>
@@ -581,7 +599,7 @@ function COAPreview({ record }: { record: COADraft & { id?: string } }) {
 
 			<div className="bg-muted rounded-md border p-3">
 				<p className="mb-1 font-semibold">Description</p>
-				<p className="leading-5 text-slate-700">
+				<p className="leading-5 text-slate-700 dark:text-slate-300">
 					{record.description || "No description provided."}
 				</p>
 			</div>
@@ -898,8 +916,8 @@ export function ChartOfAccountsWorkbench() {
 						/>
 					</div>
 
-					<div className="mt-4 overflow-x-auto">
-						<table className="min-w-full divide-y divide-gray-200 text-sm">
+					<RecordTableViewport className="mt-4">
+						<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
 							<thead>
 								<tr className="bg-green-700 text-white">
 									<th className="px-3 py-2.5 text-left text-xs font-semibold">Account No.</th>
@@ -944,7 +962,7 @@ export function ChartOfAccountsWorkbench() {
 																)
 																if (client) setSelectedClient(client)
 															}}
-															className="ml-2 inline-flex items-center rounded bg-orange-50 px-1.5 py-0.5 text-[10px] font-bold tracking-tight text-orange-700 uppercase transition-colors hover:bg-orange-100"
+															className="ml-2 inline-flex items-center rounded bg-orange-50 px-1.5 py-0.5 text-[10px] font-bold tracking-tight text-orange-700 uppercase transition-colors hover:bg-orange-100 dark:bg-orange-950/40 dark:text-orange-300 dark:hover:bg-orange-950/40"
 														>
 															{account.clientName}
 														</button>
@@ -972,8 +990,8 @@ export function ChartOfAccountsWorkbench() {
 												<span
 													className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
 														account.status === "Active"
-															? "bg-emerald-100 text-emerald-700"
-															: "bg-slate-100 text-slate-500"
+															? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+															: "dark:bg-muted/65 bg-slate-100 text-slate-500 dark:text-slate-400"
 													}`}
 												>
 													{account.status}
@@ -992,7 +1010,7 @@ export function ChartOfAccountsWorkbench() {
 								)}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 
 					<ModulePagination
 						page={page}
@@ -1006,7 +1024,7 @@ export function ChartOfAccountsWorkbench() {
 					/>
 				</div>
 
-				{error ? <p className="text-sm text-rose-600">{error}</p> : null}
+				{error ? <p className="text-sm text-rose-600 dark:text-rose-400">{error}</p> : null}
 			</div>
 
 			<ClientDetailsOverlay

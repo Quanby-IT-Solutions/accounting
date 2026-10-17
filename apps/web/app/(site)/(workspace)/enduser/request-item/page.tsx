@@ -11,6 +11,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
@@ -37,11 +38,15 @@ type RequestItemRow = {
 const INITIAL_ROWS: RequestItemRow[] = []
 
 function statusClassName(status: RequestStatus) {
-	if (status === "Issued") return "bg-emerald-100 text-emerald-700"
-	if (status === "Approved") return "bg-amber-100 text-amber-700"
-	if (status === "Submitted") return "bg-blue-100 text-blue-700"
-	if (status === "Cancelled") return "bg-rose-100 text-rose-700"
-	return "bg-slate-100 text-slate-700"
+	if (status === "Issued")
+		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+	if (status === "Approved")
+		return "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
+	if (status === "Submitted")
+		return "bg-blue-100 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300"
+	if (status === "Cancelled")
+		return "bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
+	return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
 }
 
 function formatDateTime(value: string) {
@@ -274,12 +279,12 @@ export default function Page() {
 							className="rounded-md border px-3 py-2 text-sm"
 						/>
 					</div>
-					<div
+					<RecordTableViewport
 						key={`${filter}-${search}-${page}`}
-						className="animate-in fade-in-0 slide-in-from-bottom-1 mt-4 overflow-x-auto duration-200"
+						className="animate-in fade-in-0 slide-in-from-bottom-1 mt-4 duration-200"
 					>
-						<table className="min-w-full divide-y divide-gray-200 text-sm">
-							<thead className="bg-gray-50">
+						<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+							<thead className="dark:bg-muted/35 bg-gray-50">
 								<tr>
 									<th className="px-3 py-2 text-left">Requisition No.</th>
 									<th className="px-3 py-2 text-left">Department</th>
@@ -320,7 +325,7 @@ export default function Page() {
 								))}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 					<ModulePagination
 						page={currentPage}
 						totalPages={totalPages}

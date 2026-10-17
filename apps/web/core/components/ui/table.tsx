@@ -4,18 +4,23 @@ import * as React from "react"
 
 import { cn } from "@/core/lib/utils"
 
+import { RecordTableViewport } from "./record-table-viewport"
+
 function Table({
 	className,
 	containerClassName,
+	sizing = "records",
 	...props
 }: React.ComponentProps<"table"> & {
 	containerClassName?: string
+	sizing?: "records" | "natural"
 }) {
+	const Container = sizing === "records" ? RecordTableViewport : "div"
 	return (
-		<div
+		<Container
 			data-slot="table-container"
 			className={cn(
-				"bg-card relative w-full overflow-x-auto rounded-lg border shadow-sm",
+				"bg-card relative w-full overflow-x-auto rounded-lg border",
 				containerClassName
 			)}
 		>
@@ -24,7 +29,7 @@ function Table({
 				className={cn("w-full caption-bottom text-sm", className)}
 				{...props}
 			/>
-		</div>
+		</Container>
 	)
 }
 

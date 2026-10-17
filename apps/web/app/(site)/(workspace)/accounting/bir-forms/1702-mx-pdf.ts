@@ -1,8 +1,10 @@
 import fontkit from "@pdf-lib/fontkit"
 import { PDFDocument, type PDFFont, type PDFPage } from "pdf-lib"
 
+import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
+import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
+
 import {
-	amount,
 	characterGrid,
 	characters,
 	check,
@@ -21,7 +23,7 @@ import {
 	type Bir1702MxFormData,
 	type Regime,
 } from "./1702-mx-model"
-import { editableTinDigits } from "./pdf-character-cells"
+import { assertPdfAmountFits, editableTinDigits } from "./pdf-character-cells"
 
 export const BIR_1702_MX_TEMPLATE_URL = "/bir-forms/1702-MX-Jan-2018-ENCS-Final-with-OSDv2.pdf"
 const BIR_1702_MX_FONT_URL = "/bir-forms/noto-sans-v27-latin-regular.ttf"
@@ -41,6 +43,32 @@ const REGIME_COLUMNS = {
 	regular: [410.9, 87.9],
 	all: [499.1, 94.3],
 } as const
+
+/** MX has plain amount rectangles; their width is not a six-digit limit. */
+function amount(
+	page: PDFPage,
+	font: PDFFont,
+	value: number,
+	x: number,
+	width: number,
+	bottom: number
+) {
+	const magnitude = Math.round(Math.abs(value))
+	const whole = value < 0 ? `-${magnitude}` : String(magnitude)
+	assertPdfAmountFits(whole, 13)
+	let size = 7.2
+	while (size > 5 && font.widthOfTextAtSize(whole, size) > width - 5) size -= 0.25
+	const textWidth = font.widthOfTextAtSize(whole, size)
+	if (textWidth > width - 5)
+		throw new Error("The complete amount cannot fit this BIR form field. No digits were truncated.")
+	const descender = font.heightAtSize(size) - font.heightAtSize(size, { descender: false })
+	page.drawText(whole, {
+		x: x + width - textWidth - 2.5,
+		y: page.getHeight() - bottom + 2.25 + descender,
+		font,
+		size,
+	})
+}
 
 function drawHeader(page: PDFPage, font: PDFFont, data: Bir1702MxFormData, bottom: number) {
 	characters(page, font, editableTinDigits(data.taxpayerTin), equalCells(23.4, 224.9, 14), bottom)
@@ -82,7 +110,15 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702MxFormData) {
 	characterGrid(page, font, data.registeredAddress, 23.4, 588.8, 38, [294.8, 309.5, 324.1, 338.8])
 	characters(page, font, data.zipCode, equalCells(548.7, 593.5, 4), 338.8)
 	characters(page, font, dateText(data.dateOfIncorporation), equalCells(184.6, 336.7, 8), 358.2)
-	characterGrid(page, font, data.contactNumber, 427.2, 593.5, 11, [358.2])
+	characterGrid(
+		page,
+		font,
+		normalizeBirContactNumber(data.contactNumber, 11),
+		427.2,
+		593.5,
+		11,
+		[358.2]
+	)
 	characterGrid(page, font, data.emailAddress, 108.7, 593.5, 32, [377.5])
 	check(page, font, data.deductionMethod === "itemized", 124.2, 139.3, 385.5)
 	check(page, font, data.deductionMethod === "osd", 275.8, 290.9, 385.5)
@@ -510,6 +546,7 @@ function drawPageFour(page: PDFPage, font: PDFFont, data: Bir1702MxFormData) {
 }
 
 export async function buildFilledBir1702Mx(data: Bir1702MxFormData, templateBytes?: ArrayBuffer) {
+	assertValidBirAmounts(data, true)
 	let sourceBytes: ArrayBuffer
 	if (templateBytes) sourceBytes = templateBytes
 	else {

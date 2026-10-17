@@ -13,6 +13,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/core/components/ui/dialog"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import {
 	extractAppRoleOrDefault,
@@ -76,9 +77,11 @@ function formatDateTime(value: string) {
 }
 
 function statusClassName(status: ReturnDeliveryStatus) {
-	if (status === "In Transit") return "bg-amber-100 text-amber-700"
-	if (status === "Received by Supply") return "bg-emerald-100 text-emerald-700"
-	return "bg-slate-100 text-slate-700"
+	if (status === "In Transit")
+		return "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
+	if (status === "Received by Supply")
+		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+	return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
 }
 
 export default function Page() {
@@ -191,9 +194,9 @@ export default function Page() {
 					</div>
 				</div>
 
-				<div className="mt-4 overflow-x-auto">
-					<table className="min-w-full divide-y divide-gray-200 text-sm">
-						<thead className="bg-gray-50">
+				<RecordTableViewport className="mt-4">
+					<table className="dark:divide-border min-w-full divide-y divide-gray-200 text-sm">
+						<thead className="dark:bg-muted/35 bg-gray-50">
 							<tr>
 								<th className="px-3 py-2 text-left">Return Ref</th>
 								<th className="px-3 py-2 text-left">RIS</th>
@@ -257,7 +260,7 @@ export default function Page() {
 							))}
 						</tbody>
 					</table>
-				</div>
+				</RecordTableViewport>
 
 				<div className="mt-3">
 					<ModulePagination

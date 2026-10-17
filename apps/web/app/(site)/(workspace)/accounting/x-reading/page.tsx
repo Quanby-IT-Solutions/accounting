@@ -15,6 +15,7 @@ import {
 	DialogTitle,
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import {
 	Select,
 	SelectContent,
@@ -28,6 +29,7 @@ import {
 	ACCOUNTING_MODULES,
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
+import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { buildXReadingPrintHtml, openReadingPrint } from "@/features/readings/lib/reading-print"
 import {
@@ -64,9 +66,10 @@ function formatDateTime(value: string | null) {
 }
 
 function getStatusChipClass(status: string) {
-	if (status === "reviewed") return "bg-emerald-100 text-emerald-700"
-	if (status === "generated") return "bg-sky-100 text-sky-700"
-	return "bg-slate-100 text-slate-700"
+	if (status === "reviewed")
+		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+	if (status === "generated") return "bg-sky-100 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300"
+	return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
 }
 
 function formatDate(value: string | null) {
@@ -103,7 +106,7 @@ function PrintLine({
 function XReadingPrintCopy({ reading }: { reading: XReading }) {
 	return (
 		<section className="bg-muted rounded-lg border p-4" data-testid="x-reading-print-copy">
-			<div className="bg-background mx-auto max-w-xl rounded-md border p-5 font-mono text-xs text-slate-900 shadow-sm">
+			<div className="document-paper mx-auto max-w-xl rounded-md border p-5 font-mono text-xs text-slate-900 shadow-sm">
 				<div className="text-center">
 					<div className="text-sm font-bold tracking-wide">QUANBY POS + ACCOUNTING</div>
 					<div>Sales Activity Summary</div>
@@ -200,45 +203,49 @@ function AutomationHealthCard({
 }) {
 	const tone =
 		health?.status === "healthy"
-			? "bg-emerald-100 text-emerald-800"
+			? "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300"
 			: health?.status === "degraded"
-				? "bg-rose-100 text-rose-800"
-				: "bg-amber-100 text-amber-800"
+				? "bg-rose-100 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300"
+				: "bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300"
 	return (
-		<section className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
-			<div className="flex flex-wrap items-center justify-between gap-3 border-b bg-white px-4 py-3">
-				<div>
-					<p className="text-sm font-semibold text-slate-900">Automatic reading job health</p>
-					<p className="text-xs text-slate-600">
-						{health?.cadence ?? "Checking scheduler status…"}
-					</p>
-				</div>
-				<Badge className={tone}>
-					{isLoading
-						? "Checking"
-						: health?.status === "healthy"
-							? "Healthy"
-							: health?.status === "degraded"
-								? "Needs attention"
-								: "Awaiting run"}
-				</Badge>
-			</div>
-			<div className="grid gap-3 px-4 py-3 text-sm md:grid-cols-3">
-				<div>
-					<span className="text-muted-foreground text-xs">Last completed run</span>
-					<p className="font-medium">{formatDateTime(health?.lastFinishedAt ?? null)}</p>
-				</div>
-				<div>
-					<span className="text-muted-foreground text-xs">Readings refreshed</span>
-					<p className="font-medium">{health?.affectedCount ?? 0}</p>
-				</div>
-				<div>
-					<span className="text-muted-foreground text-xs">Failures</span>
-					<p className="font-medium">{health?.failureCount ?? 0}</p>
-				</div>
-			</div>
+		<section className="border-b pb-3">
+			<details>
+				<summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm">
+					<span className="font-medium">Automatic readings</span>
+					<Badge className={tone}>
+						{isLoading
+							? "Checking"
+							: health?.status === "healthy"
+								? "Healthy"
+								: health?.status === "degraded"
+									? "Needs attention"
+									: "Awaiting run"}
+					</Badge>
+					<span className="text-muted-foreground text-xs">View status</span>
+				</summary>
+				<p className="text-muted-foreground mt-3 text-xs">
+					{health?.cadence ?? "Checking scheduler status…"}
+				</p>
+				<dl className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
+					<div>
+						<dt className="text-muted-foreground text-xs">Last completed run</dt>
+						<dd className="mt-1">{formatDateTime(health?.lastFinishedAt ?? null)}</dd>
+					</div>
+					<div>
+						<dt className="text-muted-foreground text-xs">Readings refreshed</dt>
+						<dd className="mt-1">{health?.affectedCount ?? 0}</dd>
+					</div>
+					<div>
+						<dt className="text-muted-foreground text-xs">Failures</dt>
+						<dd className="mt-1">{health?.failureCount ?? 0}</dd>
+					</div>
+				</dl>
+			</details>
 			{health?.errorMessage ? (
-				<p className="border-t border-rose-100 bg-rose-50 px-4 py-2 text-xs text-rose-700">
+				<p
+					role="alert"
+					className="bg-destructive/5 text-destructive border-destructive/30 mt-3 rounded-md border p-3 text-sm"
+				>
 					{health.errorMessage}
 				</p>
 			) : null}
@@ -399,49 +406,24 @@ export default function XReadingPage() {
 			title={accountingModule.title}
 			description="System-generated POS sales snapshots, calculated from finalized sales and posted adjustments for each Philippine business day."
 			breadcrumbs={breadcrumbs}
-			headerChildren={
-				<div className="flex flex-wrap items-center justify-end gap-2">
-					<Badge variant="default">System generated</Badge>
-					<Badge variant="outline">{rows.length} records</Badge>
-				</div>
-			}
 		>
-			<div className="space-y-4">
+			<div className="grid w-full max-w-full min-w-0 grid-cols-1 gap-4">
 				<AutomationHealthCard health={healthQuery.data} isLoading={healthQuery.isLoading} />
 				{actionError ? (
-					<p className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+					<p className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
 						{actionError}
 					</p>
 				) : null}
-				<div className="grid gap-3 md:grid-cols-4">
-					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">System snapshots</div>
-						<div className="mt-1 text-lg font-semibold">{generatedCount}</div>
-					</div>
-					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">Reviewed</div>
-						<div className="mt-1 text-lg font-semibold">{reviewedCount}</div>
-					</div>
-					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">Net Sales</div>
-						<div className="mt-1 text-lg font-semibold">{formatCurrency(netSalesTotal)}</div>
-					</div>
-					<div className="bg-background rounded-lg border p-4">
-						<div className="text-muted-foreground text-xs">Variance / Printed</div>
-						<div className="mt-1 text-lg font-semibold">
-							{varianceCount} / {lockedCount}
-						</div>
-					</div>
-				</div>
+				<FinanceSummaryStrip
+					items={[
+						{ label: "Snapshots", value: generatedCount },
+						{ label: "Reviewed", value: reviewedCount },
+						{ label: "Net sales", value: formatCurrency(netSalesTotal) },
+						{ label: "Variance / printed", value: `${varianceCount} / ${lockedCount}` },
+					]}
+				/>
 
-				<div className="overflow-hidden rounded-lg border bg-sky-50/50">
-					<div className="border-b border-sky-100 bg-sky-100/50 px-4 py-3">
-						<p className="text-sm font-semibold text-slate-900">BIR sales-reading register</p>
-						<p className="mt-1 text-xs text-slate-600">
-							Every record is generated from POS invoices, payments, refunds, returns, and voids.
-							Receipt ranges and VAT classifications remain available for review, print, and export.
-						</p>
-					</div>
+				<div className="bg-card w-full max-w-full min-w-0 overflow-hidden rounded-lg border">
 					<div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-6">
 						<div className="space-y-1 xl:col-span-2">
 							<label
@@ -494,8 +476,13 @@ export default function XReadingPage() {
 								value={terminalFilter}
 								onValueChange={value => setTerminalFilter(value ?? "all")}
 							>
-								<SelectTrigger aria-label="Terminal filter">
-									<SelectValue placeholder="All terminals" />
+								<SelectTrigger aria-label="Terminal filter" className="w-full">
+									<SelectValue>
+										{terminalFilter === "all"
+											? "All terminals"
+											: (terminalOptions.find(([id]) => String(id) === terminalFilter)?.[1] ??
+												terminalFilter)}
+									</SelectValue>
 								</SelectTrigger>
 								<SelectContent>
 									<SelectItem value="all">All terminals</SelectItem>
@@ -510,8 +497,12 @@ export default function XReadingPage() {
 						<div className="space-y-1">
 							<p className="text-muted-foreground text-xs font-medium">Status</p>
 							<Select value={statusFilter} onValueChange={value => setStatusFilter(value ?? "all")}>
-								<SelectTrigger aria-label="X reading status filter">
-									<SelectValue placeholder="All statuses" />
+								<SelectTrigger aria-label="X reading status filter" className="w-full">
+									<SelectValue>
+										{statusFilter === "all"
+											? "All statuses"
+											: statusFilter.charAt(0).toUpperCase() + statusFilter.slice(1)}
+									</SelectValue>
 								</SelectTrigger>
 								<SelectContent>
 									<SelectItem value="all">All statuses</SelectItem>
@@ -528,10 +519,7 @@ export default function XReadingPage() {
 							</Button>
 						</div>
 					) : null}
-				</div>
-
-				<div className="bg-background rounded-lg border p-4">
-					<div className="mt-4 overflow-x-auto">
+					<RecordTableViewport className="w-full max-w-full min-w-0 border-t">
 						<table className="w-full min-w-7xl text-sm">
 							<thead>
 								<tr className="bg-muted/60 border-b text-left">
@@ -646,7 +634,7 @@ export default function XReadingPage() {
 								) : null}
 							</tbody>
 						</table>
-					</div>
+					</RecordTableViewport>
 					<RecordPagination {...rowPagination} itemLabel="X readings" />
 				</div>
 
@@ -738,7 +726,7 @@ export default function XReadingPage() {
 											{detail.tenderBreakdown.map(tender => (
 												<span
 													key={tender.method}
-													className="rounded-full bg-slate-100 px-2 py-1 text-xs"
+													className="dark:bg-muted/65 rounded-full bg-slate-100 px-2 py-1 text-xs"
 												>
 													{tender.method}: {formatCurrency(tender.amount)}
 												</span>
@@ -753,7 +741,7 @@ export default function XReadingPage() {
 											{detail.adjustmentDocuments.map(document => (
 												<span
 													key={document.documentNo}
-													className="rounded-full bg-amber-50 px-2 py-1 text-xs text-amber-900"
+													className="rounded-full bg-amber-50 px-2 py-1 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-300"
 												>
 													{document.documentNo} adjusts {document.originalDocumentNo}
 												</span>

@@ -1,6 +1,9 @@
 import fontkit from "@pdf-lib/fontkit"
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib"
 
+import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
+import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
+
 import {
 	characterGrid,
 	characters,
@@ -140,7 +143,13 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2000DstFormData) {
 	characterGrid(page, font, data.taxpayerName, 23.5, 585.5, 39, [189.5])
 	characterGrid(page, font, data.registeredAddress, 23.5, 459, 30, [218.5, 237])
 	characters(page, font, data.zipCode, equalCells(529.5, 585.5, 4), 237)
-	characters(page, font, data.contactNumber, equalCells(23.5, 192, 12), 266)
+	characters(
+		page,
+		font,
+		normalizeBirContactNumber(data.contactNumber, 12),
+		equalCells(23.5, 192, 12),
+		266
+	)
 	characterGrid(page, font, data.emailAddress, 192, 585.5, 27, [266])
 
 	check(page, font, data.otherPartyType === "creditor", 192, 207, 283)
@@ -286,6 +295,7 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir2000DstFormData) {
 }
 
 export async function buildFilledBir2000Dst(data: Bir2000DstFormData, templateBytes?: ArrayBuffer) {
+	assertValidBirAmounts(data, false)
 	let sourceBytes: ArrayBuffer
 	if (templateBytes) sourceBytes = templateBytes
 	else {

@@ -43,7 +43,7 @@ export function RecordModal({
 					</div>
 					<div className="mt-4 flex-1 overflow-y-auto">{form}</div>
 					{error ? (
-						<div className="mt-4 flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+						<div className="mt-4 flex items-center gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300">
 							<HugeiconsIcon icon={AlertCircle} className="size-4 shrink-0" />
 							{error}
 						</div>

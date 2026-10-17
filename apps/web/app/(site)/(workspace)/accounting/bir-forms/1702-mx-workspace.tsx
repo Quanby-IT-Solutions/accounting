@@ -6,15 +6,10 @@ import { toast } from "sonner"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/core/components/ui/card"
+import { Card, CardContent } from "@/core/components/ui/card"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import {
 	Select,
 	SelectContent,
@@ -23,7 +18,7 @@ import {
 	SelectValue,
 } from "@/core/components/ui/select"
 import { getBirFormCatalogEntry } from "@/features/accounting-fmis/bir-form-catalog"
-import { useBirFormWorkspace } from "@/features/bir-compliance/api/use-bir-form-workspace"
+import { useManualBirRecords } from "@/features/bir-compliance/api/use-manual-bir-records"
 
 import { Bir1702MxFormModal } from "./1702-mx-form-modal"
 import {
@@ -45,21 +40,14 @@ type Record = {
 	id: string
 	formNo: string
 	data: Bir1702MxFormData
-	status: "Draft" | "Ready for Filing"
+	status: string
 }
 
 export function Bir1702MxWorkspace() {
 	const meta = getBirFormCatalogEntry("1702-mx")
-	const { persistDraft } = useBirFormWorkspace("1702-MX")
+	const manual = useManualBirRecords("1702-MX", createBlankBir1702MxForm)
 	const [form, setForm] = useState(() => createBlankBir1702MxForm())
-	const [records, setRecords] = useState<Record[]>([
-		{
-			id: "bir-1702-mx-2027-0001",
-			formNo: "BIR-1702-MX-2027-0001",
-			data: createBlankBir1702MxForm(),
-			status: "Draft",
-		},
-	])
+	const records = manual.records
 	const [search, setSearch] = useState("")
 	const [status, setStatus] = useState<"all" | Record["status"]>("all")
 	const [open, setOpen] = useState(false)
@@ -123,41 +111,21 @@ export function Bir1702MxWorkspace() {
 		setOpen(true)
 	}
 
-	function save() {
-		if (Object.keys(validateBir1702MxForm(form)).length) {
-			toast.error("Correct the highlighted 1702-MX fields before saving.")
-			return
-		}
-		const data = structuredClone(form)
-		const formNo = editingId
-			? (records.find(record => record.id === editingId)?.formNo ?? editingId.toUpperCase())
-			: `BIR-1702-MX-${form.yearEndedYear}-${String(records.length + 1).padStart(4, "0")}`
-		if (editingId) {
-			setRecords(current =>
-				current.map(record =>
-					record.id === editingId ? { ...record, data, status: "Draft" } : record
-				)
-			)
-			toast.success("BIR Form 1702-MX draft updated.")
-		} else {
-			setRecords(current => [
-				...current,
-				{ id: formNo.toLowerCase(), formNo, data, status: "Draft" },
-			])
-			toast.success("BIR Form 1702-MX draft saved.")
-		}
-		void persistDraft({
-			formNumber: formNo,
-			filingYear: Number(form.yearEndedYear),
-			formData: data as unknown as { [key: string]: unknown },
+	async function save() {
+		const saved = await manual.save({
+			id: editingId,
+			data: form,
+			errors: validateBir1702MxForm(form),
 			templatePath: BIR_1702_MX_TEMPLATE_URL,
 		})
-		setOpen(false)
+		if (saved) setOpen(false)
 	}
 
 	async function download() {
 		if (Object.keys(validateBir1702MxForm(form)).length) {
-			toast.error("Correct the highlighted 1702-MX fields before downloading.")
+			toast.error("Correct the highlighted 1702-MX fields before downloading.", {
+				position: "top-center",
+			})
 			return
 		}
 		setGenerating(true)
@@ -186,12 +154,11 @@ export function Bir1702MxWorkspace() {
 			!needle || `${record.formNo} ${JSON.stringify(record.data)}`.toLowerCase().includes(needle)
 		)
 	})
-	const ready = records.filter(record => record.status === "Ready for Filing").length
 
 	return (
 		<PsmsModulePage
 			title={meta.title}
-			description={meta.description}
+			description=""
 			breadcrumbs={[
 				{ label: "Dashboard", href: "/dashboard" },
 				{ label: "Quanby POS + Accounting", href: "/accounting" },
@@ -200,32 +167,39 @@ export function Bir1702MxWorkspace() {
 			]}
 			headerChildren={
 				<div className="flex flex-wrap items-center justify-end gap-2">
-					<Badge>4-page PDF template</Badge>
-					<Badge variant="outline">{records.length} records</Badge>
-					<Button type="button" onClick={createForm}>
+					<Button
+						type="button"
+						onClick={createForm}
+						disabled={
+							manual.recordsQuery.isFetching || manual.recordsQuery.isError || manual.isSaving
+						}
+					>
 						Create BIR Form 1702-MX
 					</Button>
 				</div>
 			}
 		>
 			<div className="space-y-4">
-				<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-					{[
-						["Total Records", records.length],
-						["Ready for Filing", ready],
-						["Drafts", records.length - ready],
-						["Template Revision", meta.revision],
-					].map(([label, value]) => (
-						<div key={label} className="bg-card rounded-lg border p-4">
-							<div className="text-muted-foreground text-xs font-medium">{label}</div>
-							<div className="mt-1 text-xl font-semibold">{value}</div>
-						</div>
-					))}
-				</div>
+				{manual.recordsQuery.isError && (
+					<div
+						role="alert"
+						className="border-destructive text-destructive rounded-lg border p-4 text-sm"
+					>
+						Unable to load saved forms.{" "}
+						<Button variant="outline" onClick={() => void manual.recordsQuery.refetch()}>
+							Retry
+						</Button>
+					</div>
+				)}
+				{manual.recordsQuery.isLoading && (
+					<p className="text-muted-foreground text-sm">Loading saved forms...</p>
+				)}
+				<p className="text-muted-foreground text-xs">
+					Manual return. Review supporting schedules before filing.
+				</p>
 
-				<div className="bg-card rounded-lg border p-4">
-					<div className="mb-3 text-sm font-semibold">{meta.shortTitle} Records</div>
-					<div className="grid gap-3 sm:grid-cols-[1fr_220px]">
+				<div className="space-y-3">
+					<div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px]">
 						<div className="space-y-1.5">
 							<Label htmlFor="mx-search">Search</Label>
 							<Input
@@ -244,28 +218,26 @@ export function Bir1702MxWorkspace() {
 								<SelectContent>
 									<SelectItem value="all">All statuses</SelectItem>
 									<SelectItem value="Draft">Draft</SelectItem>
-									<SelectItem value="Ready for Filing">Ready for Filing</SelectItem>
+									{["Generated", "Reviewed", "Finalized", "Filed", "Voided"].map(value => (
+										<SelectItem key={value} value={value}>
+											{value}
+										</SelectItem>
+									))}
 								</SelectContent>
 							</Select>
 						</div>
 					</div>
 				</div>
 
-				<Card className="overflow-hidden">
-					<CardHeader className="border-b">
-						<CardTitle>BIR Form No. 1702-MX - Annual Income Tax Return Records</CardTitle>
-						<CardDescription>
-							Mixed-income corporate returns with exempt, special, and regular tax regimes.
-						</CardDescription>
-					</CardHeader>
+				<Card className="gap-0 overflow-hidden rounded-lg py-0 shadow-none">
 					<CardContent className="p-0">
-						<div className="overflow-x-auto">
-							<table className="w-full min-w-[980px] text-sm">
+						<RecordTableViewport className="overflow-x-auto">
+							<table className="w-full min-w-[840px] text-sm">
 								<thead>
 									<tr className="bg-muted/60 border-b text-left">
 										{[
 											"Form No.",
-											"Form",
+
 											"Taxpayer",
 											"TIN",
 											"Year Ended",
@@ -283,7 +255,7 @@ export function Bir1702MxWorkspace() {
 									{filtered.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 font-medium">{record.formNo}</td>
-											<td className="px-4 py-4">BIR Form No. 1702-MX</td>
+
 											<td className="px-4 py-4">{record.data.registeredName}</td>
 											<td className="px-4 py-4">{record.data.taxpayerTin}</td>
 											<td className="px-4 py-4">{yearLabel(record.data)}</td>
@@ -304,14 +276,14 @@ export function Bir1702MxWorkspace() {
 									))}
 									{filtered.length === 0 ? (
 										<tr>
-											<td colSpan={8} className="text-muted-foreground px-4 py-10 text-center">
+											<td colSpan={7} className="text-muted-foreground px-4 py-10 text-center">
 												No 1702-MX records match the current filters.
 											</td>
 										</tr>
 									) : null}
 								</tbody>
 							</table>
-						</div>
+						</RecordTableViewport>
 					</CardContent>
 				</Card>
 			</div>
@@ -325,6 +297,8 @@ export function Bir1702MxWorkspace() {
 				onSave={save}
 				onDownload={download}
 				isGenerating={generating}
+				isSaving={manual.isSaving}
+				readOnly={!manual.canEdit(editingId)}
 				previewSource={preview}
 				previewError={previewError}
 			/>

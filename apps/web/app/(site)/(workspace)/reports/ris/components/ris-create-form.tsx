@@ -153,18 +153,18 @@ export function RisCreateForm({
 	) => (
 		<div className="space-y-2">
 			<div className="flex items-center justify-between gap-2">
-				<p className="text-xs font-semibold text-slate-700">{title}</p>
+				<p className="text-xs font-semibold text-slate-700 dark:text-slate-300">{title}</p>
 				<a
 					href={pageHref}
 					target="_blank"
 					rel="noreferrer"
-					className="text-[11px] font-medium text-blue-600 underline"
+					className="text-[11px] font-medium text-blue-600 underline dark:text-blue-400"
 				>
 					View All
 				</a>
 			</div>
 			<div className="bg-background overflow-x-auto rounded-md border">
-				<Table>
+				<Table sizing="natural">
 					<TableHeader>
 						<TableRow className="bg-muted">
 							<TableHead className="text-[11px]">Doc No.</TableHead>
@@ -222,11 +222,11 @@ export function RisCreateForm({
 			</TabsList>
 
 			<TabsContent value="basic" className="mt-4 space-y-3">
-				<div className="rounded-md border border-indigo-200 bg-indigo-50 p-4">
+				<div className="rounded-md border border-indigo-200 bg-indigo-50 p-4 dark:border-indigo-800 dark:bg-indigo-950/40">
 					<div className="flex items-center justify-between">
 						<div>
 							<p className="text-muted-foreground text-xs font-medium">Auto-Generated RIS Number</p>
-							<p className="text-3xl font-semibold text-slate-700">{risNo}</p>
+							<p className="text-3xl font-semibold text-slate-700 dark:text-slate-300">{risNo}</p>
 						</div>
 						{!isEnduser && (
 							<button
@@ -311,12 +311,12 @@ export function RisCreateForm({
 					rows={3}
 				/>
 
-				<div className="bg-muted rounded-md border border-slate-200 p-3">
+				<div className="bg-muted dark:border-border rounded-md border border-slate-200 p-3">
 					<div className="mb-2 flex items-center gap-2">
-						<p className="text-xs font-semibold tracking-wider text-slate-500 uppercase">
+						<p className="text-xs font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
 							{isEnduser ? "Requested By" : "Signatories"}
 						</p>
-						<span className="rounded-full bg-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+						<span className="dark:bg-muted rounded-full bg-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400">
 							Optional
 						</span>
 					</div>
@@ -413,7 +413,7 @@ export function RisCreateForm({
 
 			<TabsContent value="items" className="mt-4 space-y-4">
 				<div className="border-border overflow-hidden rounded-lg border">
-					<Table>
+					<Table sizing="natural">
 						<TableHeader>
 							{isEnduser ? (
 								<TableRow className="bg-muted/50">
@@ -493,7 +493,7 @@ export function RisCreateForm({
 											</TableCell>
 											<TableCell className="border-border border-r text-center">
 												{item.pickingCriteria ? (
-													<span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-medium text-violet-800">
+													<span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-medium text-violet-800 dark:bg-violet-950/40 dark:text-violet-300">
 														{item.pickingCriteria}
 													</span>
 												) : (
@@ -526,7 +526,7 @@ export function RisCreateForm({
 				<div className="space-y-3 rounded-lg border border-dashed p-4">
 					<div className="flex items-center justify-between">
 						<p className="text-muted-foreground text-xs font-medium">Add New Item</p>
-						<p className="text-[10px] text-blue-600">
+						<p className="text-[10px] text-blue-600 dark:text-blue-400">
 							💡 Items with batches will use picking criteria
 						</p>
 					</div>
@@ -563,10 +563,12 @@ export function RisCreateForm({
 					</div>
 
 					{isEnduser && itemDraft.stockNo.trim().length > 0 && (
-						<div className="bg-muted space-y-2 rounded-md border border-slate-200 p-3">
+						<div className="bg-muted dark:border-border space-y-2 rounded-md border border-slate-200 p-3">
 							<div className="space-y-0.5">
-								<p className="text-xs font-semibold text-slate-700">Related Item Documents</p>
-								<p className="text-[11px] text-slate-500">
+								<p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+									Related Item Documents
+								</p>
+								<p className="text-[11px] text-slate-500 dark:text-slate-400">
 									Item: {itemDraft.stockNo}
 									{selectedInventoryItem ? ` — ${selectedInventoryItem.description}` : ""}
 									{selectedCategory ? ` · ${selectedCategory}` : ""}
@@ -576,18 +578,20 @@ export function RisCreateForm({
 							{(selectedCategory === "Supplies" || selectedCategory.length === 0) && (
 								<div className="space-y-2">
 									<div className="flex items-center justify-between gap-2">
-										<p className="text-xs font-semibold text-slate-700">Stock Card Documents</p>
+										<p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+											Stock Card Documents
+										</p>
 										<a
 											href="/reports/stock-card"
 											target="_blank"
 											rel="noreferrer"
-											className="text-[11px] font-medium text-blue-600 underline"
+											className="text-[11px] font-medium text-blue-600 underline dark:text-blue-400"
 										>
 											View All
 										</a>
 									</div>
 									<div className="bg-background overflow-x-auto rounded-md border">
-										<Table>
+										<Table sizing="natural">
 											<TableHeader>
 												<TableRow className="bg-muted">
 													<TableHead className="text-[11px]">Stock Card No.</TableHead>
@@ -781,7 +785,9 @@ export function RisCreateForm({
 							<div className="space-y-1">
 								<Label htmlFor="ris-picking" className="text-muted-foreground text-xs">
 									Picking Criteria
-									<span className="ml-1 text-[10px] text-blue-600">(batch allocation)</span>
+									<span className="ml-1 text-[10px] text-blue-600 dark:text-blue-400">
+										(batch allocation)
+									</span>
 								</Label>
 								<select
 									id="ris-picking"
@@ -794,7 +800,7 @@ export function RisCreateForm({
 									<option value="LIFO">LIFO — Newest first</option>
 									<option value="FEFO">FEFO — Expires soonest</option>
 								</select>
-								<p className="mt-0.5 text-[9px] text-slate-500">
+								<p className="mt-0.5 text-[9px] text-slate-500 dark:text-slate-400">
 									{itemDraft.pickingCriteria
 										? "Override: uses selected policy"
 										: "Auto: uses item or warehouse rule"}

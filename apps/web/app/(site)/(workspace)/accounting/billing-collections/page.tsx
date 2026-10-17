@@ -121,11 +121,15 @@ function getErrorMessage(error: unknown, fallback: string) {
 
 function getStatusBadgeClass(status: string) {
 	const normalized = status.toLowerCase()
-	if (["paid"].includes(normalized)) return "bg-emerald-100 text-emerald-700"
-	if (["sent"].includes(normalized)) return "bg-sky-100 text-sky-700"
-	if (["partially paid"].includes(normalized)) return "bg-amber-100 text-amber-700"
-	if (["overdue"].includes(normalized)) return "bg-rose-100 text-rose-700"
-	return "bg-slate-100 text-slate-700"
+	if (["paid"].includes(normalized))
+		return "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
+	if (["sent"].includes(normalized))
+		return "bg-sky-100 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300"
+	if (["partially paid"].includes(normalized))
+		return "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300"
+	if (["overdue"].includes(normalized))
+		return "bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
+	return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
 }
 
 function buildEmptyLine(): BillFormLineState {
@@ -185,7 +189,7 @@ function BillFormPanel({
 }) {
 	return (
 		<div className="space-y-4">
-			<div className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-700">
+			<div className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-700 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300">
 				Bills start in <strong>Draft</strong>, generate a payment reference number immediately on
 				save, and move to <strong>Sent</strong> from the row actions menu.
 			</div>
@@ -262,7 +266,7 @@ function BillFormPanel({
 									<Button
 										type="button"
 										variant="ghost"
-										className="text-rose-600 hover:text-rose-700"
+										className="text-rose-600 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300"
 										onClick={() =>
 											setForm(prev => ({
 												...prev,
@@ -347,31 +351,33 @@ function BillPreview({
 					Review the generated bill metadata, payment reference, and running balance before saving.
 				</p>
 			</div>
-			<div className="bg-muted space-y-2 rounded-lg border border-dashed border-slate-300 p-4 text-sm">
+			<div className="bg-muted dark:border-border space-y-2 rounded-lg border border-dashed border-slate-300 p-4 text-sm">
 				<div className="flex items-center justify-between gap-3">
-					<span className="font-semibold text-slate-700">Bill No.</span>
+					<span className="font-semibold text-slate-700 dark:text-slate-300">Bill No.</span>
 					<span className="font-mono text-xs">{billNo ?? "Auto-generated on save"}</span>
 				</div>
 				<div className="flex items-center justify-between gap-3">
-					<span className="font-semibold text-slate-700">Payment Reference</span>
+					<span className="font-semibold text-slate-700 dark:text-slate-300">
+						Payment Reference
+					</span>
 					<span className="font-mono text-xs">
 						{paymentReferenceNo ?? "Generated from fund code and fiscal year"}
 					</span>
 				</div>
 				<div className="flex items-center justify-between gap-3">
-					<span className="font-semibold text-slate-700">Payee</span>
+					<span className="font-semibold text-slate-700 dark:text-slate-300">Payee</span>
 					<span>{form.payeeName || "—"}</span>
 				</div>
 				<div className="flex items-center justify-between gap-3">
-					<span className="font-semibold text-slate-700">Fund Code</span>
+					<span className="font-semibold text-slate-700 dark:text-slate-300">Fund Code</span>
 					<span>{form.fundCode || "—"}</span>
 				</div>
 				<div className="flex items-center justify-between gap-3">
-					<span className="font-semibold text-slate-700">Due Date</span>
+					<span className="font-semibold text-slate-700 dark:text-slate-300">Due Date</span>
 					<span>{formatDate(form.dueDate)}</span>
 				</div>
 				<div className="flex items-center justify-between gap-3">
-					<span className="font-semibold text-slate-700">Status</span>
+					<span className="font-semibold text-slate-700 dark:text-slate-300">Status</span>
 					<span
 						className={`rounded-full px-2 py-0.5 text-xs font-semibold ${getStatusBadgeClass(status)}`}
 					>
@@ -403,15 +409,17 @@ function BillPreview({
 
 			<div className="bg-muted/20 space-y-2 rounded-lg border px-4 py-3 text-sm">
 				<div className="flex items-center justify-between gap-3">
-					<span className="font-semibold text-slate-700">Bill Total</span>
+					<span className="font-semibold text-slate-700 dark:text-slate-300">Bill Total</span>
 					<span className="text-primary text-base font-bold">{formatCurrency(totalAmount)}</span>
 				</div>
 				<div className="flex items-center justify-between gap-3">
-					<span className="font-semibold text-slate-700">Amount Collected</span>
+					<span className="font-semibold text-slate-700 dark:text-slate-300">Amount Collected</span>
 					<span>{formatCurrency(amountCollected || "0")}</span>
 				</div>
 				<div className="flex items-center justify-between gap-3">
-					<span className="font-semibold text-slate-700">Outstanding Balance</span>
+					<span className="font-semibold text-slate-700 dark:text-slate-300">
+						Outstanding Balance
+					</span>
 					<span>{formatCurrency(outstandingBalance)}</span>
 				</div>
 			</div>
@@ -430,7 +438,7 @@ function CollectionFormPanel({
 }) {
 	return (
 		<div className="space-y-4">
-			<div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+			<div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
 				Collections roll into the bill balance automatically. Partial collections keep the bill open
 				until it is fully paid.
 			</div>
@@ -829,7 +837,7 @@ export default function BillingCollectionsPage() {
 		>
 			<div className="space-y-4">
 				{pageError ? (
-					<div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+					<div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
 						{getErrorMessage(pageError, "Failed to load Billing & Collections data.")}
 					</div>
 				) : null}
@@ -942,7 +950,7 @@ export default function BillingCollectionsPage() {
 													key={record.id}
 													className="border-border/50 hover:bg-muted/20 border-b align-top transition-colors"
 												>
-													<td className="px-3 py-2.5 font-mono text-xs font-semibold text-sky-700">
+													<td className="px-3 py-2.5 font-mono text-xs font-semibold text-sky-700 dark:text-sky-300">
 														{record.billNo}
 													</td>
 													<td className="px-3 py-2.5">
@@ -980,7 +988,7 @@ export default function BillingCollectionsPage() {
 															</span>
 														</div>
 														{record.daysOverdue > 0 ? (
-															<div className="mt-1 text-xs text-rose-700">
+															<div className="mt-1 text-xs text-rose-700 dark:text-rose-300">
 																{record.daysOverdue} day(s) overdue
 															</div>
 														) : null}
@@ -1041,7 +1049,7 @@ export default function BillingCollectionsPage() {
 					</TabsContent>
 
 					<TabsContent value="collections" className="space-y-4">
-						<div className="rounded-md border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800">
+						<div className="rounded-md border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300">
 							This ledger shows every recorded collection with its linked bill and current billing
 							status.
 						</div>
@@ -1089,7 +1097,7 @@ export default function BillingCollectionsPage() {
 													className="border-border/50 border-b transition-colors"
 												>
 													<td className="px-3 py-2.5">{formatDate(collection.collectionDate)}</td>
-													<td className="px-3 py-2.5 font-mono text-xs font-semibold text-sky-700">
+													<td className="px-3 py-2.5 font-mono text-xs font-semibold text-sky-700 dark:text-sky-300">
 														{collection.billNo}
 													</td>
 													<td className="px-3 py-2.5">
@@ -1136,7 +1144,7 @@ export default function BillingCollectionsPage() {
 					</TabsContent>
 
 					<TabsContent value="overdue" className="space-y-4">
-						<div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+						<div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
 							These bills are past due and still have an outstanding balance. Record new collections
 							here to move them toward settlement.
 						</div>
@@ -1202,7 +1210,7 @@ export default function BillingCollectionsPage() {
 										) : (
 											paginatedOverdueBills.map(record => (
 												<tr key={record.id} className="border-border/50 border-b transition-colors">
-													<td className="px-3 py-2.5 font-mono text-xs font-semibold text-sky-700">
+													<td className="px-3 py-2.5 font-mono text-xs font-semibold text-sky-700 dark:text-sky-300">
 														{record.billNo}
 													</td>
 													<td className="px-3 py-2.5">
@@ -1212,7 +1220,9 @@ export default function BillingCollectionsPage() {
 														</div>
 													</td>
 													<td className="px-3 py-2.5">{formatDate(record.dueDate)}</td>
-													<td className="px-3 py-2.5 text-rose-700">{record.daysOverdue} day(s)</td>
+													<td className="px-3 py-2.5 text-rose-700 dark:text-rose-300">
+														{record.daysOverdue} day(s)
+													</td>
 													<td className="px-3 py-2.5">{formatDate(record.lastCollectionDate)}</td>
 													<td className="px-3 py-2.5 text-right font-semibold">
 														{formatCurrency(record.outstandingBalance)}

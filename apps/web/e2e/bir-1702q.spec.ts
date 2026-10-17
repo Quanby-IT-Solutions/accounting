@@ -4,24 +4,16 @@ import { promisify } from "node:util"
 import { expect, test, type Page } from "@playwright/test"
 import { PDFDocument } from "pdf-lib"
 
+import { loginToBirWorkspace, openSampleBirForm } from "./fixtures/bir-form-editor"
+
 const execFileAsync = promisify(execFile)
 
-async function loginAsSuperAdministrator(page: Page) {
-	await page.goto("/login")
-	await page.getByRole("button", { name: /complete demo|Super Administrator/i }).click()
-	await page.waitForURL(url => !url.pathname.endsWith("/login"), { timeout: 15_000 })
-}
-
 async function openCreateModal(page: Page) {
-	await page.goto("/accounting/bir-forms/1702q")
-	await page.getByRole("button", { name: "Create BIR Form 1702Q", exact: true }).click()
-	return page.getByRole("dialog", {
-		name: "Create BIR Form No. 1702Q - Quarterly Income Tax Return",
-	})
+	return openSampleBirForm(page, "1702q")
 }
 
 test.beforeEach(async ({ page }) => {
-	await loginAsSuperAdministrator(page)
+	await loginToBirWorkspace(page)
 })
 
 test("opens Form 1702Q with every printed editor section in order", async ({ page }) => {
@@ -122,7 +114,7 @@ test("keeps printed Form 1702Q choices mutually exclusive", async ({ page }) => 
 	for (const [selected, alternative] of [
 		["Period Type - Fiscal", "Period Type - Calendar"],
 		["Quarter - Third", "Quarter - First"],
-		["Amended Return - No", "Amended Return - Yes"],
+		["Amended Return - Yes", "Amended Return - No"],
 		["Method of Deduction - OSD", "Method of Deduction - Itemized"],
 		["Tax Relief / Treaty - Yes", "Tax Relief / Treaty - No"],
 	] as const) {
@@ -150,19 +142,19 @@ test("calculates all four schedules and Part II using literal expected amounts",
 
 	await expect(dialog.getByLabel("Regular - Optional Standard Deduction")).toHaveValue("960,000")
 	await expect(dialog.getByLabel("Regular - Total Taxable Income to Date")).toHaveValue("1,940,000")
-	await expect(dialog.getByLabel("Regular - Income Tax Due Other than MCIT")).toHaveValue("582,000")
+	await expect(dialog.getByLabel("Regular - Income Tax Due Other than MCIT")).toHaveValue("485,000")
 	await expect(dialog.getByLabel("Minimum Corporate Income Tax")).toHaveValue("102,000")
 	await expect(dialog.getByLabel("Regular - Income Tax Due", { exact: true })).toHaveValue(
-		"582,000"
+		"485,000"
 	)
 
 	await expect(dialog.getByLabel("Total Tax Credits / Payments", { exact: true })).toHaveValue(
 		"400,000"
 	)
-	await expect(dialog.getByLabel("Aggregate Income Tax Due")).toHaveValue("577,000")
-	await expect(dialog.getByLabel("Net Tax Payable / Overpayment")).toHaveValue("177,000")
+	await expect(dialog.getByLabel("Aggregate Income Tax Due")).toHaveValue("480,000")
+	await expect(dialog.getByLabel("Net Tax Payable / Overpayment")).toHaveValue("80,000")
 	await expect(dialog.getByLabel("Total Penalties")).toHaveValue("17,500")
-	await expect(dialog.getByLabel("Total Amount Payable / Overpayment")).toHaveValue("194,500")
+	await expect(dialog.getByLabel("Total Amount Payable / Overpayment")).toHaveValue("97,500")
 })
 
 test("updates the live 1702Q PDF when a field changes", async ({ page }) => {

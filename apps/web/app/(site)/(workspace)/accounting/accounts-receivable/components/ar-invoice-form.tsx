@@ -58,9 +58,9 @@ export function ARInvoiceForm({
 }) {
 	return (
 		<div className="space-y-4">
-			<div className="rounded-md border border-sky-200 bg-sky-50 p-3">
+			<div className="rounded-md border border-sky-200 bg-sky-50 p-3 dark:border-sky-800 dark:bg-sky-950/40">
 				<p className="text-muted-foreground text-xs font-medium">Invoice No.</p>
-				<p className="text-sm text-slate-600 italic">Auto-generated on save</p>
+				<p className="text-sm text-slate-600 italic dark:text-slate-300">Auto-generated on save</p>
 			</div>
 			<div className="space-y-1.5">
 				<Label className="text-sm font-medium">Client / Member</Label>
