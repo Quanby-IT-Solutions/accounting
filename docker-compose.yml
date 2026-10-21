@@ -56,10 +56,15 @@ services:
       # Server Configuration
       - NODE_ENV=production
       - PORT=3000
+      - PADDLEOCR_URL=http://ocr-worker:8001
+      - PADDLEOCR_TOKEN=${PADDLEOCR_TOKEN:?Set PADDLEOCR_TOKEN to a private token of at least 32 characters}
     env_file:
       - apps/backend/.env
     networks:
       - app-network
+    depends_on:
+      ocr-worker:
+        condition: service_healthy
     healthcheck:
       test:
         [
@@ -75,6 +80,37 @@ services:
       retries: 3
       start_period: 40s
     restart: unless-stopped
+
+  # Private OCR worker: documents are processed locally without AWS OCR or scan storage.
+  ocr-worker:
+    build:
+      context: apps/ocr-worker
+      dockerfile: Dockerfile
+    environment:
+      - NODE_ENV=production
+      - PADDLEOCR_REQUIRE_TOKEN=true
+      - PADDLEOCR_TOKEN=${PADDLEOCR_TOKEN:?Set PADDLEOCR_TOKEN to a private token of at least 32 characters}
+      - PADDLEOCR_MODEL_DIR=/models
+    volumes:
+      - paddleocr-models:/models
+    networks:
+      - app-network
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/ready', timeout=5)",
+        ]
+      interval: 15s
+      timeout: 10s
+      retries: 8
+      start_period: 300s
+    restart: unless-stopped
+
+volumes:
+  paddleocr-models:
 
 networks:
   app-network:

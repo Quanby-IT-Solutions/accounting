@@ -30,8 +30,8 @@ type Internals = {
 	parseFilterDate: (value: string, endExclusive?: boolean) => Date
 }
 
-function fixture(queryCount = 1) {
-	const selections = Array.from({ length: queryCount }, () => selection())
+function fixture(queryCount = 1, rowsByQuery: unknown[][] = []) {
+	const selections = Array.from({ length: queryCount }, (_, index) => selection(rowsByQuery[index]))
 	const select = jest.fn()
 	selections.forEach(query => select.mockReturnValueOnce(query))
 	jest
@@ -136,5 +136,51 @@ describe("General ledger calendar-date filters", () => {
 		const { service, selections } = fixture()
 		await service.getAccountLedger({ dateFrom: "2026-10-17", dateTo: "2026-10-17" }, "actor")
 		expectManilaWindow(selections[0]!)
+	})
+})
+
+describe("historical manual reversal reporting", () => {
+	function expectPostedMovements(query: ReturnType<typeof selection>) {
+		const filter = queryFilter(query)
+		expect(filter.sql).toContain('"status" in')
+		expect(filter.params).toEqual(expect.arrayContaining(["Posted", "Reversed"]))
+		expect(filter.params).not.toContain("Draft")
+		expect(filter.params).not.toContain("For Review")
+	}
+
+	it("retains a legacy reversed original and its posted opposite so the account trend nets to zero", async () => {
+		const account = {
+			accountId: 77,
+			accountCode: "1000",
+			title: "Cash",
+			classification: "Assets",
+			entryDate: new Date("2026-10-17T01:00:00Z"),
+		}
+		const { service, selections } = fixture(1, [
+			[
+				{ ...account, debitAmount: "100.00", creditAmount: "0.00" },
+				{ ...account, debitAmount: "0.00", creditAmount: "100.00" },
+			],
+		])
+		const result = await service.getAccountBalanceTrend({}, "actor")
+		expectPostedMovements(selections[0]!)
+		expect(result[0]).toMatchObject({
+			totalDebit: "100.00",
+			totalCredit: "100.00",
+			currentBalance: "0.00",
+		})
+	})
+
+	it("keeps both movements in account-ledger opening and period balances", async () => {
+		const { service, selections } = fixture(2)
+		await service.getAccountLedger({ accountId: 77, dateFrom: "2026-10-17" }, "actor")
+		expectPostedMovements(selections[0]!)
+		expectPostedMovements(selections[1]!)
+	})
+
+	it("uses the same posted/reversed scope in consolidated ledgers and exports", async () => {
+		const { service, selections } = fixture()
+		await service.getAccountLedger({}, "actor")
+		expectPostedMovements(selections[0]!)
 	})
 })

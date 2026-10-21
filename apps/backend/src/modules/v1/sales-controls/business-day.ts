@@ -1,6 +1,11 @@
 const MANILA_UTC_OFFSET_MS = 8 * 60 * 60 * 1000
 const DAY_MS = 24 * 60 * 60 * 1000
 
+/** Calendar date used by Philippine books, journals, and posting periods. */
+export function businessDateKey(date: Date) {
+	return new Date(date.getTime() + MANILA_UTC_OFFSET_MS).toISOString().slice(0, 10)
+}
+
 /**
  * Returns the start of the Philippine business day that contains `date`.
  *
@@ -11,11 +16,8 @@ const DAY_MS = 24 * 60 * 60 * 1000
 export function startOfBusinessDay(date: Date) {
 	const manilaClock = new Date(date.getTime() + MANILA_UTC_OFFSET_MS)
 	return new Date(
-		Date.UTC(
-			manilaClock.getUTCFullYear(),
-			manilaClock.getUTCMonth(),
-			manilaClock.getUTCDate()
-		) - MANILA_UTC_OFFSET_MS
+		Date.UTC(manilaClock.getUTCFullYear(), manilaClock.getUTCMonth(), manilaClock.getUTCDate()) -
+			MANILA_UTC_OFFSET_MS
 	)
 }
 

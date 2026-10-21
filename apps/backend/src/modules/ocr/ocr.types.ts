@@ -5,7 +5,7 @@ export type SourceDocumentOcrType =
 	| "bank-statements"
 	| "time-sheets"
 
-export type OcrFieldSource = "query" | "form" | "table" | "text"
+export type OcrFieldSource = "query" | "form" | "table" | "text" | "expense"
 
 export interface OcrField {
 	value: string | null
@@ -30,5 +30,6 @@ export interface SourceDocumentOcrResult {
 	tables: OcrTable[]
 	extractedText: string
 	overallConfidence: number
+	hasHandwriting?: boolean
 	warnings: string[]
 }

@@ -40,6 +40,8 @@ pnpm dlx @intellectronica/ruler apply
 pnpm dev
 ```
 
+Invoice scanning also requires the local PaddleOCR worker. See [self-hosted OCR setup](docs/self-hosted-ocr.md) for development and Docker deployment.
+
 ## Empty sample workspaces
 
 Add five empty onboarding accounts without deleting or resetting existing data:
@@ -48,13 +50,13 @@ Add five empty onboarding accounts without deleting or resetting existing data:
 pnpm db:seed:empty
 ```
 
-| Email               | Password           | Starting state                                          |
-| ------------------- | ------------------ | ------------------------------------------------------- |
-| `fresh1@quanby.com` | `password123` | No company or business records; starts at company setup |
-| `fresh2@quanby.com` | `password123` | No company or business records; starts at company setup |
-| `joseph.delacruz@gmail.com` | `password123` | No company or business records; starts at company setup |
+| Email                              | Password      | Starting state                                          |
+| ---------------------------------- | ------------- | ------------------------------------------------------- |
+| `fresh1@quanby.com`                | `password123` | No company or business records; starts at company setup |
+| `fresh2@quanby.com`                | `password123` | No company or business records; starts at company setup |
+| `joseph.delacruz@gmail.com`        | `password123` | No company or business records; starts at company setup |
 | `kishine.padios.narciso@gmail.com` | `password123` | No company or business records; starts at company setup |
-| `lauren.aguilan@gmail.com` | `password123` | No company or business records; starts at company setup |
+| `lauren.aguilan@gmail.com`         | `password123` | No company or business records; starts at company setup |
 
 All use the app's Super Administrator role. Repeating this command preserves existing
 passwords, company assignments, and work. These accounts are also included in the full

@@ -1,13 +1,10 @@
 import { Module } from "@nestjs/common"
 
-import { S3Module } from "@/modules/s3/s3.module"
-
 import { OcrController } from "./ocr.controller"
-import { TextractService } from "./textract.service"
+import { PaddleOcrService } from "./paddleocr.service"
 
 @Module({
-	imports: [S3Module],
 	controllers: [OcrController],
-	providers: [TextractService],
+	providers: [PaddleOcrService],
 })
 export class OcrModule {}

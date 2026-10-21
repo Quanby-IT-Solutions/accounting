@@ -492,7 +492,13 @@ export function StaticAccountingRecordPage({
 									<tr key={row.id} className="border-b last:border-0">
 										{displayColumns.map(column => (
 											<td key={column.key} className="px-3 py-3 align-top">
-												<div className="font-medium">
+												<div
+													className={
+														column.format === "currency"
+															? "font-medium whitespace-nowrap tabular-nums"
+															: "font-medium"
+													}
+												>
 													{formatCellValue(row[column.key], column.format)}
 												</div>
 												{column.subKey ? (

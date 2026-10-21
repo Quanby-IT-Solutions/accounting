@@ -102,7 +102,7 @@ function formatSourceModule(value: string | null | undefined) {
 
 function sourceModuleHref(value: string | null | undefined): Route | null {
 	if (value === "sales-invoice") return "/accounting/sales-invoice" as Route
-	if (value === "payments") return "/accounting/payments" as Route
+	if (value === "payments") return "/accounting/receipts" as Route
 	if (value === "accounts-payable") return "/accounting/accounts-payable" as Route
 	if (value === "sales-book-journal") return "/accounting/sales-book-journal" as Route
 	if (value === "cash-receipts-journal") return "/accounting/cash-receipts-journal" as Route
@@ -436,7 +436,7 @@ export default function GeneralJournalPage() {
 		}
 	}
 
-	const description = "Review, post, and reverse generated or manual journal entries."
+	const description = "Review source-document postings and manage manual journal entries."
 
 	if (entriesQuery.isLoading) {
 		return (
@@ -777,7 +777,7 @@ export default function GeneralJournalPage() {
 										Post
 									</Button>
 								)}
-								{detail.status === "Posted" && (
+								{detail.status === "Posted" && detail.isManual && !detail.reversedEntryId && (
 									<div className="flex w-full flex-wrap items-center gap-2">
 										<Input
 											value={reverseReason}
@@ -797,7 +797,9 @@ export default function GeneralJournalPage() {
 								)}
 								{detail.status === "Posted" || detail.status === "Reversed" ? (
 									<span className="text-muted-foreground text-xs">
-										Posted entries cannot be edited.
+										{detail.isManual
+											? "Posted entries cannot be edited."
+											: "To correct this posting, open its source document or payment."}
 									</span>
 								) : null}
 							</div>

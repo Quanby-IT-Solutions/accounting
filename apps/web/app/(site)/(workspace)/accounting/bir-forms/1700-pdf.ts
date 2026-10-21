@@ -1,4 +1,4 @@
-import { PDFDocument, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
+import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
 
 import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
 import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
@@ -10,7 +10,7 @@ import {
 	type Bir1700FormData,
 	type ComputedPartyTax,
 } from "./1700-model"
-import { drawPdfCharacterRows, drawPdfWholeAmountCells } from "./pdf-character-cells"
+import { drawPdfCharacterRows, drawPdfWholeAmountCells, pdfTinDigits } from "./pdf-character-cells"
 
 export const BIR_1700_TEMPLATE_URL = "/bir-forms/1700-Jan-2018-ENCS-v6.pdf"
 
@@ -24,6 +24,48 @@ type TextPlacement = {
 	fieldBottom: number
 	size?: number
 	align?: "left" | "right" | "center"
+}
+
+// Remove only preprinted value glyphs, preserving the template cell dividers.
+function clearPrintedTinValues(pdf: PDFDocument) {
+	const glyphBounds: readonly (readonly (readonly [number, number, number, number])[])[] = [
+		[
+			[529.18, 532.25, 110.19, 121.23],
+			[543.22, 546.29, 110.19, 121.23],
+			[556.18, 562.32, 110.19, 121.23],
+			[570.94, 577.08, 110.19, 121.23],
+			[585.7, 591.84, 110.19, 121.23],
+			[216.53, 222.93, 153.57, 167.61],
+			[231.65, 238.05, 153.57, 167.61],
+			[245.93, 252.33, 153.57, 167.61],
+			[260.33, 266.73, 153.57, 167.61],
+			[274.61, 281.01, 153.57, 167.61],
+			[216.53, 222.93, 377.64, 391.68],
+			[231.65, 238.05, 377.64, 391.68],
+			[245.93, 252.33, 377.64, 391.68],
+			[260.33, 266.73, 377.64, 391.68],
+			[274.61, 281.01, 377.64, 391.68],
+		],
+		[
+			[139.82, 146.22, 101.61, 115.65],
+			[154.58, 160.98, 101.61, 115.65],
+			[169.22, 175.62, 101.61, 115.65],
+			[183.98, 190.38, 101.61, 115.65],
+			[198.65, 205.05, 101.61, 115.65],
+		],
+	]
+	for (const [index, bounds] of glyphBounds.entries()) {
+		const page = pdf.getPage(index)
+		for (const [left, right, top, bottom] of bounds) {
+			page.drawRectangle({
+				x: left - 0.3,
+				y: page.getHeight() - bottom,
+				width: right - left + 0.6,
+				height: bottom - top,
+				color: rgb(1, 1, 1),
+			})
+		}
+	}
 }
 
 function equalCells(left: number, right: number, count: number): CharacterCell[] {
@@ -106,9 +148,12 @@ function drawTin(
 	fieldBottom: number,
 	cellGroups: readonly [number, number][]
 ) {
-	const firstNineDigits = value.replace(/\D/g, "").slice(0, 9)
-	const cells = cellGroups.flatMap(([left, right]) => equalCells(left, right, 3))
-	drawCharactersInCells(page, font, firstNineDigits, cells, fieldBottom)
+	const digits = pdfTinDigits(value)
+	const cells = [
+		...cellGroups.flatMap(([left, right]) => equalCells(left, right, 3)),
+		...equalCells(211.49, 284.21, 5),
+	]
+	drawCharactersInCells(page, font, digits, cells, fieldBottom)
 }
 
 function drawCheck(
@@ -197,12 +242,12 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1700FormData) {
 	drawCheck(page, font, data.amendedReturn === "yes", 298.68, 311.4, 120.48)
 	drawCheck(page, font, data.amendedReturn === "no", 343.92, 356.64, 120.48)
 
-	drawTin(page, font, data.taxpayerTin, 171.5, [
+	drawTin(page, font, data.taxpayerTin, 168.62, [
 		[41.16, 83.18],
 		[97.94, 140.06],
 		[154.58, 196.84],
 	])
-	drawCharactersInCells(page, font, data.taxpayerRdoCode, equalCells(327.41, 370.27, 3), 171.5)
+	drawCharactersInCells(page, font, data.taxpayerRdoCode, equalCells(327.41, 370.27, 3), 168.62)
 	drawCheck(page, font, data.taxpayerType === "employee", 432.48, 445.44, 162.6)
 	drawCheck(page, font, data.taxpayerType === "nranetb", 522.84, 535.8, 162.6)
 	drawPdfCharacterRows(
@@ -269,12 +314,12 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1700FormData) {
 	drawCheck(page, font, data.filingStatus === "joint", 429.43, 442.39, 345.89)
 	drawCheck(page, font, data.filingStatus === "separate", 502.9, 515.86, 345.89)
 
-	drawTin(page, font, data.spouseTin, 395.69, [
+	drawTin(page, font, data.spouseTin, 392.81, [
 		[41.16, 83.18],
 		[97.94, 140.06],
 		[154.58, 196.84],
 	])
-	drawCharactersInCells(page, font, data.spouseRdoCode, equalCells(327.41, 370.27, 3), 395.69)
+	drawCharactersInCells(page, font, data.spouseRdoCode, equalCells(327.41, 370.27, 3), 392.81)
 	drawCheck(page, font, data.spouseType === "employee", 432.48, 445.44, 386.64)
 	drawCheck(page, font, data.spouseType === "nranetb", 525, 537.96, 384.6)
 	drawPdfCharacterRows(
@@ -424,16 +469,18 @@ function drawPageTwoPartyAmounts(
 }
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1700FormData) {
-	drawTin(page, font, data.taxpayerTin, 120.38, [
-		[43.32, 84.98],
-		[99.14, 141.26],
-		[155.42, 198.05],
-	])
+	drawCharactersInCells(
+		page,
+		font,
+		pdfTinDigits(data.taxpayerTin),
+		equalCells(13.44, 210.77, 14),
+		116.3
+	)
 	drawPdfCharacterRows(
 		page,
 		font,
 		data.taxpayerLastName,
-		[{ left: 211.01, right: 596.76, columns: 26, fieldBottom: 120.38 }],
+		[{ left: 211.01, right: 596.76, columns: 26, fieldBottom: 116.3 }],
 		{ size: 7 }
 	)
 
@@ -535,6 +582,7 @@ export async function buildFilledBir1700(data: Bir1700FormData, cachedTemplateBy
 		templateBytes = await response.arrayBuffer()
 	}
 	const pdf = await PDFDocument.load(templateBytes)
+	clearPrintedTinValues(pdf)
 	const [pageOne, pageTwo] = pdf.getPages()
 	if (!pageOne || !pageTwo) throw new Error("The BIR Form 1700 template must have two pages.")
 	const font = await pdf.embedFont(StandardFonts.Helvetica)

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { orpc } from "@/services/orpc/client"
 import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
+import { invalidateAccountingPostingQueries } from "@/features/accounting-engine/lib/invalidate-accounting-posting-queries"
 
 export type JournalBatch = V1Outputs["accountingEngine"]["list"][number]
 export type JournalBatchDetail = V1Outputs["accountingEngine"]["get"]
@@ -17,7 +18,7 @@ export type RetryJournalBatchInput = V1Inputs["accountingEngine"]["retry"]
 export type SetJournalBatchStatusInput = V1Inputs["accountingEngine"]["setStatus"]
 
 async function invalidate(queryClient: ReturnType<typeof useQueryClient>) {
-	await queryClient.invalidateQueries({ queryKey: orpc.accountingEngine.key() })
+	await invalidateAccountingPostingQueries(queryClient)
 }
 
 export function useJournalBatchesQuery(input?: ListJournalBatchesInput, enabled = true) {

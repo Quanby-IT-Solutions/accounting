@@ -87,8 +87,8 @@ const tdBase: CSSProperties = {
 	padding: "1px 3px",
 	fontSize: "6.5pt",
 	height: "6.5mm",
-	overflow: "hidden",
-	whiteSpace: "nowrap",
+	overflowWrap: "anywhere",
+	whiteSpace: "normal",
 }
 
 const sectionTh: CSSProperties = {

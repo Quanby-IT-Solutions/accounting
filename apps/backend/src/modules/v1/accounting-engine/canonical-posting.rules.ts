@@ -1,5 +1,7 @@
 import { BadRequestException } from "@nestjs/common"
 
+import { businessDateKey } from "../sales-controls/business-day"
+
 export type CanonicalPostingLineInput = {
 	accountCode: string
 	debit: string | number
@@ -43,8 +45,9 @@ export function derivePostingPeriod(value: Date | string) {
 		throw new BadRequestException("A valid source transaction date is required for posting.")
 	}
 
-	const year = date.getUTCFullYear()
-	const periodNo = date.getUTCMonth() + 1
+	const businessDate = businessDateKey(date)
+	const year = Number(businessDate.slice(0, 4))
+	const periodNo = Number(businessDate.slice(5, 7))
 	const month = String(periodNo).padStart(2, "0")
 	return {
 		fiscalYear: String(year),

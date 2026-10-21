@@ -1,15 +1,15 @@
+import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 
 import { getSession } from "@/services/better-auth/auth-server"
+import { AccountingLanding } from "@/features/landing/components/accounting-landing"
 
-import { CTABanner } from "./components/CTABanner"
-import { Footer } from "./components/Footer"
-import { HowItWorksSection } from "./components/HowItWorksSection"
-import { LandingFeatures } from "./components/LandingFeatures"
-import { LandingHero } from "./components/LandingHero"
-import { Navbar } from "./components/Navbar"
-import { ReportsShowcase } from "./components/ReportsShowcase"
-import { LANDING_FEATURES, LANDING_HERO, LANDING_REPORTS, LANDING_STEPS } from "./landing-content"
+export const metadata: Metadata = {
+	title: "QAccounting by Quanby Solutions Inc.",
+	description:
+		"Bring sales, purchases, payments, books and financial reports together with QAccounting, an accounting workspace for Philippine businesses.",
+	icons: { icon: "/qaccounting.png", apple: "/qaccounting.png" },
+}
 
 export default async function Home() {
 	const session = await getSession()
@@ -18,17 +18,5 @@ export default async function Home() {
 		redirect("/dashboard")
 	}
 
-	return (
-		<>
-			<Navbar />
-			<main>
-				<LandingHero hero={LANDING_HERO} />
-				<LandingFeatures features={LANDING_FEATURES} />
-				<ReportsShowcase reports={LANDING_REPORTS} />
-				<HowItWorksSection steps={LANDING_STEPS} />
-				<CTABanner />
-				<Footer />
-			</main>
-		</>
-	)
+	return <AccountingLanding />
 }

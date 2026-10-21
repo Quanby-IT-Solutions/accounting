@@ -13,6 +13,14 @@ export const env = createEnv({
 		PORT: z.coerce.number().int().positive().default(3000),
 		CORS_ORIGINS: z.string(),
 
+		// Private, locally hosted OCR worker. No cloud OCR credentials are used.
+		PADDLEOCR_URL: z.string().url().default("http://127.0.0.1:8001"),
+		PADDLEOCR_TIMEOUT_MS: z.coerce.number().int().min(1000).max(100_000).default(90_000),
+		PADDLEOCR_TOKEN: z.preprocess(
+			value => (typeof value === "string" && !value.trim() ? undefined : value),
+			z.string().trim().min(32).optional()
+		),
+
 		// Database
 		DATABASE_URL: z.string(),
 

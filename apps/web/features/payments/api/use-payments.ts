@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { orpc } from "@/services/orpc/client"
 import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
+import { invalidateAccountingPostingQueries } from "@/features/accounting-engine/lib/invalidate-accounting-posting-queries"
 
 export type Payment = V1Outputs["payments"]["list"][number]
 export type PaymentListInput = V1Inputs["payments"]["list"]
@@ -13,11 +14,7 @@ export type ReversePaymentInput = V1Inputs["payments"]["reverse"]
 export type UpdateReconciliationInput = V1Inputs["payments"]["updateReconciliation"]
 
 async function invalidatePaymentQueries(queryClient: ReturnType<typeof useQueryClient>) {
-	await queryClient.invalidateQueries({ queryKey: orpc.payments.key() })
-	await queryClient.invalidateQueries({ queryKey: orpc.salesInvoices.key() })
-	// Receipts are projected into the Cash Receipts Journal by the API.
-	// Refresh the journal projection immediately after a receipt is posted.
-	await queryClient.invalidateQueries({ queryKey: orpc.looseleafBooks.key() })
+	await invalidateAccountingPostingQueries(queryClient)
 }
 
 export function usePaymentsQuery(input?: PaymentListInput, enabled = true) {

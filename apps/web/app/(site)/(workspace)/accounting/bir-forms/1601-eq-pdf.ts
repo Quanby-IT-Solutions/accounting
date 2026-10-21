@@ -1,4 +1,4 @@
-import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
+import { PDFDocument, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
 
 import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
 import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
@@ -26,13 +26,13 @@ export const BIR_1601_EQ_TEMPLATE_URL = "/bir-forms/1601-EQ-January-2019-ENCS-fi
 
 const PDF_PAGE_HEIGHT = 936
 const FIELD_BOTTOM_GAP = 2.5
-const MARKER_GRAY = rgb(166 / 255, 166 / 255, 166 / 255)
 
 type CharacterCell = readonly [left: number, right: number]
 type TextPlacement = {
 	x: number
 	width: number
 	fieldBottom: number
+	bottomGap?: number
 	size?: number
 	align?: "left" | "right" | "center"
 }
@@ -63,9 +63,14 @@ function fitText(font: PDFFont, value: string, width: number, preferredSize: num
 	)
 }
 
-function baselineForFieldBottom(font: PDFFont, size: number, fieldBottom: number) {
+function baselineForFieldBottom(
+	font: PDFFont,
+	size: number,
+	fieldBottom: number,
+	bottomGap = FIELD_BOTTOM_GAP
+) {
 	const descender = font.heightAtSize(size) - font.heightAtSize(size, { descender: false })
-	return PDF_PAGE_HEIGHT - fieldBottom + FIELD_BOTTOM_GAP + descender
+	return PDF_PAGE_HEIGHT - fieldBottom + bottomGap + descender
 }
 
 function drawPlacedText(page: PDFPage, font: PDFFont, value: string, placement: TextPlacement) {
@@ -80,7 +85,7 @@ function drawPlacedText(page: PDFPage, font: PDFFont, value: string, placement: 
 				: placement.x + 3
 	page.drawText(text, {
 		x,
-		y: baselineForFieldBottom(font, size, placement.fieldBottom),
+		y: baselineForFieldBottom(font, size, placement.fieldBottom, placement.bottomGap),
 		font,
 		size,
 		maxWidth: placement.width - 6,
@@ -142,17 +147,6 @@ function drawAmount(
 	)
 }
 
-function coverMarker(page: PDFPage, top: number, bottom: number, x: number) {
-	page.drawRectangle({
-		x,
-		y: PDF_PAGE_HEIGHT - bottom,
-		width: 15.1,
-		height: bottom - top,
-		color: MARKER_GRAY,
-		borderWidth: 0,
-	})
-}
-
 function drawCheck(page: PDFPage, font: PDFFont, checked: boolean, x: number, y: number) {
 	if (checked) page.drawText("X", { x, y, font, size: 8 })
 }
@@ -164,17 +158,6 @@ const TOTAL_ROW_BOTTOMS = [
 ] as const
 
 function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601EQFormData) {
-	for (const bottom of WITHHOLDING_ROW_BOTTOMS) {
-		coverMarker(page, bottom - 17.1, bottom - 0.4, 276.17)
-		coverMarker(page, bottom - 17.1, bottom - 0.4, 549.34)
-	}
-	for (const bottom of TOTAL_ROW_BOTTOMS) {
-		coverMarker(page, bottom - 17.1, bottom - 0.4, 549.34)
-	}
-	for (const bottom of [789.94, 807.46, 825.72, 854.42]) {
-		coverMarker(page, bottom - 17.1, bottom - 0.4, 549.46)
-	}
-
 	drawCharactersInCells(page, font, data.year, equalCells(32.28, 89.9, 4), 130.7)
 	drawCharactersInCells(
 		page,
@@ -191,12 +174,13 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601EQFormData) {
 	drawCharactersInCells(page, font, data.rdoCode, equalCells(549.34, 593.64, 3), 161.78)
 	drawCharactersInCells(page, font, data.zipCode, equalCells(534.1, 593.64, 4), 234.26)
 
-	drawPlacedText(page, font, data.sheetsAttached, {
-		x: 522.1,
-		width: 71.54,
-		fieldBottom: 130.7,
-		align: "center",
-	})
+	drawCharactersInCells(
+		page,
+		font,
+		data.sheetsAttached.trim() ? data.sheetsAttached.padStart(2, "0") : "",
+		equalCells(522.58, 550.9, 2),
+		128.06
+	)
 	drawPdfCharacterRows(
 		page,
 		font,
@@ -242,13 +226,13 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601EQFormData) {
 
 	for (const [index, row] of data.withholdingRows.entries()) {
 		const fieldBottom = WITHHOLDING_ROW_BOTTOMS[index]!
-		drawPlacedText(page, font, row.atc, {
-			x: 32.4,
-			width: 71.42,
-			fieldBottom,
-			size: 7,
-			align: "center",
-		})
+		drawPdfCharacterRows(
+			page,
+			font,
+			row.atc,
+			[{ left: 32.4, right: 103.82, columns: 5, fieldBottom }],
+			{ size: 7 }
+		)
 		drawAmount(page, font, row.taxBase, fieldBottom, 104.42, 214.22)
 		drawPlacedText(page, font, row.taxRate, {
 			x: 319.25,
@@ -357,18 +341,21 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601EQFormData) {
 			x: 18.36,
 			width: 99.98,
 			fieldBottom,
+			bottomGap: 8.25,
 			size: 6,
 		})
 		drawPlacedText(page, font, row[1], {
 			x: 119.78,
 			width: 70.2,
 			fieldBottom,
+			bottomGap: 8.25,
 			size: 5.5,
 		})
 		drawPlacedText(page, font, row[2], {
 			x: 191.42,
 			width: 84.38,
 			fieldBottom,
+			bottomGap: 8.25,
 			size: 6,
 		})
 		drawCharactersInCells(

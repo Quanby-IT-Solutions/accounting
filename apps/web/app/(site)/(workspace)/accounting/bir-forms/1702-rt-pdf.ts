@@ -6,14 +6,16 @@ import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithme
 import {
 	amount,
 	characterGrid,
+	characterRows,
 	characters,
 	check,
-	dateText,
+	dateCharacters,
 	drawPaymentCharacterCells,
 	equalCells,
 	pageOneTinCells,
+	percentageDigits,
+	taxpayerTinCharacters,
 	text,
-	tinCells,
 } from "./1702-ex-pdf"
 import {
 	amountValue,
@@ -21,33 +23,45 @@ import {
 	ORDINARY_DEDUCTION_FIELDS,
 	type Bir1702RtFormData,
 } from "./1702-rt-model"
-import { editableTinDigits } from "./pdf-character-cells"
+import { pdfTinDigits } from "./pdf-character-cells"
 
 export const BIR_1702_RT_TEMPLATE_URL = "/bir-forms/1702-RT-Jan-2018-ENCS-Final-v3.pdf"
 
 function drawHeader(page: PDFPage, font: PDFFont, data: Bir1702RtFormData, bottom: number) {
-	characters(page, font, editableTinDigits(data.taxpayerTin), equalCells(23.4, 224.9, 14), bottom)
-	characterGrid(page, font, data.registeredName, 235.7, 588.8, 23, [bottom])
+	taxpayerTinCharacters(
+		page,
+		font,
+		data.taxpayerTin,
+		equalCells(18.84, 230.64, 14),
+		bottom,
+		bottom > 150 ? 154.25 : 105.41,
+		bottom > 150 ? 168.29 : 119.45
+	)
+	characterGrid(page, font, data.registeredName, 230.64, 593.52, 24, [bottom])
 }
 
 function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702RtFormData) {
 	const computed = calculateBir1702Rt(data)
-	check(page, font, data.periodType === "calendar", 49.8, 63.2, 135)
-	check(page, font, data.periodType === "fiscal", 106.1, 119.5, 135)
-	characters(page, font, data.yearEndedMonth, equalCells(33.8, 60.6, 2), 160)
-	characters(page, font, data.yearEndedYear.slice(-2), equalCells(82.6, 108.7, 2), 160)
-	check(page, font, data.amendedReturn === "yes", 160.3, 173.6, 151)
-	check(page, font, data.amendedReturn === "no", 203.3, 216.7, 151)
-	check(page, font, data.shortPeriodReturn === "yes", 256.1, 269.4, 151)
-	check(page, font, data.shortPeriodReturn === "no", 299.4, 312.7, 151)
-	check(page, font, true, 562.5, 576.5, 141.5)
+	check(page, font, data.periodType === "calendar", 49.8, 63.24, 140.76)
+	check(page, font, data.periodType === "fiscal", 106.08, 119.52, 140.4)
+	characters(page, font, data.yearEndedMonth, equalCells(33.84, 60.6, 2), 163.92)
+	characters(page, font, data.yearEndedYear.slice(-2), equalCells(82.56, 108.72, 2), 164.04)
+	check(page, font, data.amendedReturn === "yes", 160.32, 173.64, 156.6)
+	check(page, font, data.amendedReturn === "no", 203.28, 216.72, 156.6)
+	check(page, font, data.shortPeriodReturn === "yes", 256.08, 269.4, 156.6)
+	check(page, font, data.shortPeriodReturn === "no", 299.4, 312.72, 156.6)
+	check(page, font, true, 562.5, 576.5, 147.14)
 
-	characters(page, font, editableTinDigits(data.taxpayerTin), pageOneTinCells(), 198.9)
+	taxpayerTinCharacters(page, font, data.taxpayerTin, pageOneTinCells(), 198.86, 184.25, 198.29)
 	characters(page, font, data.rdoCode, equalCells(548.7, 593.5, 3), 198.9)
-	characterGrid(page, font, data.registeredName, 23.4, 588.8, 38, [221.7, 241.1, 260.4, 278.7])
-	characterGrid(page, font, data.registeredAddress, 23.4, 588.8, 38, [290.7, 310.1, 329.6, 348.9])
-	characters(page, font, data.zipCode, equalCells(548.7, 593.5, 4), 348.9)
-	characters(page, font, dateText(data.dateOfIncorporation), equalCells(184.6, 336.7, 8), 368.3)
+	characterGrid(page, font, data.registeredName, 18.84, 593.52, 38, [229.1, 248.42, 267.89])
+	characterRows(page, font, data.registeredAddress, [
+		{ left: 18.84, right: 593.52, columns: 38, fieldBottom: 298.13 },
+		{ left: 18.84, right: 593.52, columns: 38, fieldBottom: 317.57 },
+		{ left: 18.84, right: 472.78, columns: 30, fieldBottom: 336.89 },
+	])
+	characters(page, font, data.zipCode, equalCells(533.5, 593.52, 4), 336.89)
+	dateCharacters(page, font, data.dateOfIncorporation, 184.56, 336.43, 356.33)
 	characterGrid(
 		page,
 		font,
@@ -55,11 +69,11 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702RtFormData) {
 		427.2,
 		593.5,
 		11,
-		[368.3]
+		[356.33]
 	)
 	characterGrid(page, font, data.emailAddress, 108.7, 593.5, 32, [379.1])
-	check(page, font, data.deductionMethod === "itemized", 134.2, 149.3, 384.9)
-	check(page, font, data.deductionMethod === "osd", 275.8, 290.9, 384.9)
+	check(page, font, data.deductionMethod === "itemized", 135.72, 149.16, 391.08)
+	check(page, font, data.deductionMethod === "osd", 351.96, 365.4, 391.32)
 
 	const partTwo = [
 		computed.taxDue,
@@ -73,37 +87,23 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702RtFormData) {
 	]
 	const bottoms = [429.9, 449.2, 468.7, 498.9, 518.4, 537.7, 557.1, 576.5]
 	partTwo.forEach((value, index) => amount(page, font, value, 411.7, 181.8, bottoms[index]!))
-	check(page, font, data.overpaymentDisposition === "refund", 36.2, 49.7, 593.7)
-	check(page, font, data.overpaymentDisposition === "tcc", 129.6, 142.9, 593.7)
-	check(page, font, data.overpaymentDisposition === "carryover", 336.5, 349.8, 593.7)
+	check(page, font, data.overpaymentDisposition === "refund", 36.24, 49.68, 600.96)
+	check(page, font, data.overpaymentDisposition === "tcc", 129.6, 142.92, 600.72)
+	check(page, font, data.overpaymentDisposition === "carryover", 336.48, 349.8, 600.84)
 
 	characters(page, font, data.numberOfAttachments, equalCells(518.9, 593.5, 5), 679.9)
 	text(page, font, data.president.name, 23.4, 247, 676, 6.8, "center")
 	text(page, font, data.treasurer.name, 281.1, 231.9, 676, 6.8, "center")
 	text(page, font, data.president.title, 93.5, 81.5, 704.4, 5.2)
-	characters(
-		page,
-		font,
-		editableTinDigits(data.president.tin),
-		equalCells(195.5, 275.2, 9),
-		704.4,
-		5.8
-	)
+	text(page, font, pdfTinDigits(data.president.tin), 195.5, 80.31, 704.4, 5.2, "center")
 	text(page, font, data.treasurer.title, 351.3, 78.5, 704.4, 5.2)
-	characters(
-		page,
-		font,
-		editableTinDigits(data.treasurer.tin),
-		equalCells(453.5, 517.9, 9),
-		704.4,
-		5.4
-	)
+	text(page, font, pdfTinDigits(data.treasurer.tin), 453.5, 65.36, 704.4, 5.2, "center")
 
-	const paymentBottoms = [750.1, 769.5, 788.9, 811.8]
+	const paymentBottoms = [750.1, 769.54, 788.86, 819.12]
 	data.paymentRows.slice(0, 4).forEach((row, index) => {
 		const bottom = paymentBottoms[index]!
-		drawPaymentCharacterCells(page, font, row, bottom, index === 3 ? 811.8 : undefined)
-		amount(page, font, amountValue(row.amount), 426.9, 162.3, bottom)
+		drawPaymentCharacterCells(page, font, row, bottom, index === 3 ? 819.12 : undefined)
+		amount(page, font, amountValue(row.amount), 421.27, 172.61, bottom)
 	})
 	text(page, font, data.machineValidationDetails, 23.4, 392.7, 850.1, 5.8)
 	text(page, font, data.receivingOfficeDetails, 426.9, 162.3, 850.1, 5.5)
@@ -152,7 +152,7 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1702RtFormData) {
 		791.5, 810.8, 845.8, 865.2, 885.6,
 	]
 	values.forEach((value, index) => amount(page, font, value, 411.7, 181.8, bottoms[index]!))
-	text(page, font, data.applicableIncomeTaxRate, 548.7, 44.8, 478.8, 7, "right")
+	percentageDigits(page, font, data.applicableIncomeTaxRate, 548.74, 578.98, 478.8)
 	text(page, font, data.otherTaxCreditADescription, 48.1, 349.2, 745.3, 6.4)
 	text(page, font, data.otherTaxCreditBDescription, 48.1, 349.2, 764.6, 6.4)
 }
@@ -178,11 +178,11 @@ function drawPageThree(page: PDFPage, font: PDFFont, data: Bir1702RtFormData) {
 	const specialBottoms = [709.4, 728.9, 748.3, 767.6]
 	data.specialDeductions.slice(0, 4).forEach((row, index) => {
 		const bottom = specialBottoms[index]!
-		text(page, font, row.description, 23.4, 231.8, bottom, 6)
+		text(page, font, row.description, 33.24, 221.96, bottom, 6)
 		text(page, font, row.legalBasis, 266, 140.9, bottom, 6, "center")
-		amount(page, font, amountValue(row.amount), 417.7, 171.1, bottom)
+		amount(page, font, amountValue(row.amount), 412.75, 180.77, bottom)
 	})
-	amount(page, font, computed.totalSpecialDeductions, 417.7, 171.1, 787.1)
+	amount(page, font, computed.totalSpecialDeductions, 412.75, 180.77, 787.1)
 }
 
 function drawPageFour(page: PDFPage, font: PDFFont, data: Bir1702RtFormData) {
@@ -195,31 +195,59 @@ function drawPageFour(page: PDFPage, font: PDFFont, data: Bir1702RtFormData) {
 	const nolcoFirstBottoms = [249.7, 269.1, 288.5, 308.9]
 	const nolcoSecondBottoms = [365, 384.4, 403.9, 423.2]
 	data.nolcoRows.slice(0, 4).forEach((row, index) => {
-		text(page, font, row.yearIncurred, 48.1, 80, nolcoFirstBottoms[index]!, 6.4, "center")
-		amount(page, font, amountValue(row.amount), 138.7, 120, nolcoFirstBottoms[index]!)
-		amount(page, font, amountValue(row.appliedPreviousYears), 269, 128, nolcoFirstBottoms[index]!)
-		amount(page, font, amountValue(row.expired), 23.4, 176, nolcoSecondBottoms[index]!)
-		amount(page, font, amountValue(row.appliedCurrentYear), 210, 196, nolcoSecondBottoms[index]!)
+		text(page, font, row.yearIncurred, 48.36, 120.98, nolcoFirstBottoms[index]!, 6.4, "center")
+		amount(page, font, amountValue(row.amount), 199.96, 181.95, nolcoFirstBottoms[index]!)
+		amount(
+			page,
+			font,
+			amountValue(row.appliedPreviousYears),
+			397.27,
+			196.25,
+			nolcoFirstBottoms[index]!
+		)
+		amount(page, font, amountValue(row.expired), 48.36, 181.49, nolcoSecondBottoms[index]!)
+		amount(
+			page,
+			font,
+			amountValue(row.appliedCurrentYear),
+			230.81,
+			180.86,
+			nolcoSecondBottoms[index]!
+		)
 		const balance =
 			amountValue(row.amount) -
 			amountValue(row.appliedPreviousYears) -
 			amountValue(row.expired) -
 			amountValue(row.appliedCurrentYear)
-		amount(page, font, balance, 417.7, 171.1, nolcoSecondBottoms[index]!)
+		amount(page, font, balance, 412.75, 180.77, nolcoSecondBottoms[index]!)
 	})
-	amount(page, font, computed.totalNolcoApplied, 229.8, 177, 443.6)
+	amount(page, font, computed.totalNolcoApplied, 230.81, 180.86, 443.6)
 
 	const mcitFirstBottoms = [489.4, 508.8, 528.2]
 	const mcitSecondBottoms = [595, 614.5, 633.9]
 	data.mcitRows.slice(0, 3).forEach((row, index) => {
-		text(page, font, row.year, 23.4, 86, mcitFirstBottoms[index]!, 6.4, "center")
-		amount(page, font, amountValue(row.normalIncomeTax), 120, 156, mcitFirstBottoms[index]!)
-		amount(page, font, amountValue(row.mcit), 286, 115, mcitFirstBottoms[index]!)
+		text(page, font, row.year, 33.24, 60.14, mcitFirstBottoms[index]!, 6.4, "center")
+		amount(page, font, amountValue(row.normalIncomeTax), 94.34, 165.74, mcitFirstBottoms[index]!)
+		amount(page, font, amountValue(row.mcit), 261.05, 165.86, mcitFirstBottoms[index]!)
 		const excess = Math.max(0, amountValue(row.mcit) - amountValue(row.normalIncomeTax))
-		amount(page, font, excess, 412.8, 180.7, mcitFirstBottoms[index]!)
-		amount(page, font, amountValue(row.appliedPreviousYears), 23.4, 176, mcitSecondBottoms[index]!)
-		amount(page, font, amountValue(row.expired), 210, 115, mcitSecondBottoms[index]!)
-		amount(page, font, amountValue(row.appliedCurrentYear), 335, 82, mcitSecondBottoms[index]!)
+		amount(page, font, excess, 427.87, 165.65, mcitFirstBottoms[index]!)
+		amount(
+			page,
+			font,
+			amountValue(row.appliedPreviousYears),
+			33.24,
+			135.86,
+			mcitSecondBottoms[index]!
+		)
+		amount(page, font, amountValue(row.expired), 170.18, 135.38, mcitSecondBottoms[index]!)
+		amount(
+			page,
+			font,
+			amountValue(row.appliedCurrentYear),
+			306.65,
+			150.62,
+			mcitSecondBottoms[index]!
+		)
 		amount(
 			page,
 			font,
@@ -227,12 +255,12 @@ function drawPageFour(page: PDFPage, font: PDFFont, data: Bir1702RtFormData) {
 				amountValue(row.appliedPreviousYears) -
 				amountValue(row.expired) -
 				amountValue(row.appliedCurrentYear),
-			427.9,
-			160.9,
+			458.23,
+			135.29,
 			mcitSecondBottoms[index]!
 		)
 	})
-	amount(page, font, computed.excessMcitAppliedCurrentYear, 335, 82, 654.3)
+	amount(page, font, computed.excessMcitAppliedCurrentYear, 306.65, 150.62, 654.3)
 
 	amount(page, font, amountValue(data.reconciliationNetIncome), 411.7, 181.8, 689.3)
 	const additionBottoms = [719.5, 738.8]

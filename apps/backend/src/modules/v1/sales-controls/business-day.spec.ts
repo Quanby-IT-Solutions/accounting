@@ -1,6 +1,11 @@
-import { endOfBusinessDay, startOfBusinessDay } from "./business-day"
+import { businessDateKey, endOfBusinessDay, startOfBusinessDay } from "./business-day"
 
 describe("Philippine business-day boundaries", () => {
+	it("uses the Philippine calendar date at month and year boundaries", () => {
+		expect(businessDateKey(new Date("2026-09-30T15:59:59.999Z"))).toBe("2026-09-30")
+		expect(businessDateKey(new Date("2026-09-30T16:00:00Z"))).toBe("2026-10-01")
+		expect(businessDateKey(new Date("2026-12-31T16:00:00Z"))).toBe("2027-01-01")
+	})
 	it("uses the same Asia/Manila day for date-only values on every server time zone", () => {
 		const input = new Date("2026-05-15")
 

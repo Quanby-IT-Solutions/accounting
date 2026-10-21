@@ -20,7 +20,7 @@ import {
 } from "./pdf-character-cells"
 
 export const BIR_2551Q_TEMPLATE_URL = "/bir-forms/2551Q-Jan-2018-ENCS-final-rev-3.pdf"
-export const BIR_2551Q_OVERLAY_REVISION = "year-ended-lower-row-v1"
+export const BIR_2551Q_OVERLAY_REVISION = "template-grid-alignment-v2"
 const PAGE_HEIGHT = 936
 // Keep local text, checkmarks, and amount cells on the same measured baseline
 // as the shared character-row renderer and the validated 0605 overlay.
@@ -284,7 +284,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2551QFormData) {
 	characterGrid(page, font, data.emailAddress, 192.62, 589.41, 28, 284.21, 6.1)
 	check(page, font, data.taxRelief === "yes", 191.88, 205.32, 299.28)
 	check(page, font, data.taxRelief === "no", 235.08, 248.4, 299.52)
-	text(page, font, data.taxReliefDetails, 362.47, 226.95, 303.05, 6.2)
+	text(page, font, data.taxReliefDetails, 362.47, 226.95, 297.3, 6.2)
 	check(page, font, data.incomeTaxRate === "graduated", 181.2, 194.52, 339.96)
 	check(page, font, data.incomeTaxRate === "eightPercent", 348.48, 361.92, 340.2)
 
@@ -304,7 +304,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2551QFormData) {
 	const payableBottoms = [
 		379.85, 409.49, 427.85, 446.09, 464.35, 482.59, 512.23, 530.47, 548.71, 566.95, 585.67,
 	]
-	text(page, font, data.otherTaxCreditDescription, 224.09, 151.22, 446.09, 5.3)
+	text(page, font, data.otherTaxCreditDescription, 224.09, 151.22, 441.79, 5.8)
 	payableRows.forEach((value, index) =>
 		moneyGrid(page, font, value, 376.51, 547.66, 561.46, 589.42, payableBottoms[index]!)
 	)
@@ -353,23 +353,35 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2551QFormData) {
 				page,
 				font,
 				row.particulars,
-				[{ left: 36.48, right: 124.22, columns: 6, fieldBottom: 817.32 }],
-				{ size: 5.1, bottomGap: BOTTOM_GAP }
+				[{ left: 36.48, right: 124.22, columns: 7, fieldBottom: bottom }],
+				{
+					size: clean(row.particulars).length > 7 ? 6 : 5.1,
+					bottomGap: clean(row.particulars).length > 7 ? 8.25 : BOTTOM_GAP,
+					overflow: "fit",
+				}
 			)
 		}
 		drawPdfCharacterRows(
 			page,
 			font,
 			row.draweeBank,
-			[{ left: 124.7, right: 187.46, columns: 4, fieldBottom: bottom }],
-			{ size: 5.2, bottomGap: BOTTOM_GAP }
+			[{ left: 124.7, right: 187.46, columns: 5, fieldBottom: bottom }],
+			{
+				size: clean(row.draweeBank).length > 5 ? 6 : 5.2,
+				bottomGap: clean(row.draweeBank).length > 5 ? 8.25 : BOTTOM_GAP,
+				overflow: "fit",
+			}
 		)
 		drawPdfCharacterRows(
 			page,
 			font,
 			row.number,
-			[{ left: 187.94, right: 276.28, columns: 6, fieldBottom: bottom }],
-			{ size: 5.2, bottomGap: BOTTOM_GAP }
+			[{ left: 187.94, right: 276.28, columns: 7, fieldBottom: bottom }],
+			{
+				size: clean(row.number).length > 7 ? 6 : 5.2,
+				bottomGap: clean(row.number).length > 7 ? 8.25 : BOTTOM_GAP,
+				overflow: "fit",
+			}
 		)
 		drawPdfCharacterRows(
 			page,
@@ -397,9 +409,14 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir2551QFormData) {
 	const rowBottoms = [180.26, 198.5, 216.74, 234.98, 253.22, 271.49]
 	data.scheduleRows.forEach((row, index) => {
 		const bottom = rowBottoms[index]!
-		text(page, font, row.atc, 36.96, 71.42, bottom, 6.6, "center")
+		characterGrid(page, font, row.atc.replace(/\s/g, ""), 36.96, 108.38, 5, bottom, 6.6)
 		moneyGrid(page, font, row.taxableAmount, 108.38, 278.45, 292.13, 320.44, bottom)
-		text(page, font, row.taxRate, 321.05, 28.34, bottom, 6.6, "center")
+		if (/^\d{1,2}$/.test(row.taxRate.trim())) {
+			charactersRight(page, font, row.taxRate, equalCells(321.05, 349.39, 2), bottom, 6.6)
+		} else {
+			// Fractional rates need their decimal point; keep the full value above the ticks.
+			text(page, font, row.taxRate, 321.05, 28.34, bottom - 6.8, 6.6, "center")
+		}
 		moneyGrid(page, font, calculatePercentageRowTax(row), 363.55, 533.74, 547.3, 576.1, bottom)
 	})
 	moneyGrid(page, font, calculateBir2551Q(data).totalTaxDue, 363.55, 533.74, 547.3, 576.1, 289.73)

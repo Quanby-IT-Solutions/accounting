@@ -1,4 +1,4 @@
-import { PDFDocument, rgb, StandardFonts, type Color, type PDFFont, type PDFPage } from "pdf-lib"
+import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
 
 import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
 import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
@@ -31,7 +31,6 @@ export const BIR_1601_C_TEMPLATE_URL = "/bir-forms/1601C-final-Jan-2018-with-DPA
 
 const PDF_PAGE_HEIGHT = 936
 const FIELD_BOTTOM_GAP = 2.5
-const MARKER_GRAY = rgb(166 / 255, 166 / 255, 166 / 255)
 const FIELD_WHITE = rgb(1, 1, 1)
 
 type CharacterCell = readonly [left: number, right: number]
@@ -39,6 +38,7 @@ type TextPlacement = {
 	x: number
 	width: number
 	fieldBottom: number
+	bottomGap?: number
 	size?: number
 	align?: "left" | "right" | "center"
 }
@@ -69,9 +69,14 @@ function fitText(font: PDFFont, value: string, width: number, preferredSize: num
 	)
 }
 
-function baselineForFieldBottom(font: PDFFont, size: number, fieldBottom: number) {
+function baselineForFieldBottom(
+	font: PDFFont,
+	size: number,
+	fieldBottom: number,
+	bottomGap = FIELD_BOTTOM_GAP
+) {
 	const descender = font.heightAtSize(size) - font.heightAtSize(size, { descender: false })
-	return PDF_PAGE_HEIGHT - fieldBottom + FIELD_BOTTOM_GAP + descender
+	return PDF_PAGE_HEIGHT - fieldBottom + bottomGap + descender
 }
 
 function drawPlacedText(page: PDFPage, font: PDFFont, value: string, placement: TextPlacement) {
@@ -86,7 +91,7 @@ function drawPlacedText(page: PDFPage, font: PDFFont, value: string, placement: 
 				: placement.x + 3
 	page.drawText(text, {
 		x,
-		y: baselineForFieldBottom(font, size, placement.fieldBottom),
+		y: baselineForFieldBottom(font, size, placement.fieldBottom, placement.bottomGap),
 		font,
 		size,
 		maxWidth: placement.width - 6,
@@ -153,17 +158,6 @@ function drawAmount(
 	)
 }
 
-function coverMarker(page: PDFPage, top: number, bottom: number, x = 549.1, width = 15.4) {
-	page.drawRectangle({
-		x,
-		y: PDF_PAGE_HEIGHT - bottom,
-		width,
-		height: bottom - top,
-		color: MARKER_GRAY,
-		borderWidth: 0,
-	})
-}
-
 function drawCheck(page: PDFPage, font: PDFFont, checked: boolean, x: number, y: number) {
 	if (checked) page.drawText("X", { x, y, font, size: 8 })
 }
@@ -174,11 +168,6 @@ const PAGE_ONE_AMOUNT_BOTTOMS = [
 ] as const
 
 function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601CFormData) {
-	for (const bottom of PAGE_ONE_AMOUNT_BOTTOMS) coverMarker(page, bottom - 15.2, bottom - 0.3)
-	for (const bottom of [802.06, 819.6, 838.32, 867.72]) {
-		coverMarker(page, bottom - 14.8, bottom - 0.3)
-	}
-
 	drawCharactersInCells(page, font, monthDigits(data.month), equalCells(32.28, 132.02, 6), 127.22)
 	page.drawRectangle({
 		x: 534.7,
@@ -255,6 +244,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601CFormData) {
 		x: 347.59,
 		width: 246.05,
 		fieldBottom: 279.05,
+		bottomGap: 8.25,
 		size: 7,
 	})
 	drawPlacedText(page, font, data.otherNonTaxableSpecification, {
@@ -378,9 +368,27 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601CFormData) {
 	] as const
 	for (const [index, row] of paymentRows.entries()) {
 		const bottom = paymentBottoms[index]!
-		drawPlacedText(page, font, row[0], { x: 18.36, width: 99.98, fieldBottom: bottom, size: 6 })
-		drawPlacedText(page, font, row[1], { x: 119.78, width: 70.2, fieldBottom: bottom, size: 5.5 })
-		drawPlacedText(page, font, row[2], { x: 191.42, width: 84.38, fieldBottom: bottom, size: 6 })
+		drawPlacedText(page, font, row[0], {
+			x: 18.36,
+			width: 99.98,
+			fieldBottom: bottom,
+			bottomGap: 8.25,
+			size: 6,
+		})
+		drawPlacedText(page, font, row[1], {
+			x: 119.78,
+			width: 70.2,
+			fieldBottom: bottom,
+			bottomGap: 8.25,
+			size: 5.5,
+		})
+		drawPlacedText(page, font, row[2], {
+			x: 191.42,
+			width: 84.38,
+			fieldBottom: bottom,
+			bottomGap: 8.25,
+			size: 6,
+		})
 		drawCharactersInCells(page, font, dateDigits(row[3]), equalCells(277.25, 390.55, 8), bottom)
 		drawAmount(page, font, row[4], bottom)
 	}
@@ -414,38 +422,36 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1601CFormData) {
 			page,
 			font,
 			monthDigits(row.previousMonth),
-			equalCells(37.08, 111.62, 6),
+			equalCells(31.92, 116.78, 6),
 			rowBottom
 		)
 		drawCharactersInCells(
 			page,
 			font,
 			dateDigits(row.datePaid),
-			equalCells(122.42, 225.4, 8),
+			equalCells(117.26, 230.69, 8),
 			rowBottom
 		)
 		drawPlacedText(page, font, row.bankCodeAgency, {
 			x: 230.93,
 			width: 71.16,
 			fieldBottom: rowBottom,
+			bottomGap: 7,
 			size: 5.5,
 		})
 		drawPlacedText(page, font, row.number, {
 			x: 302.57,
 			width: 87.74,
 			fieldBottom: rowBottom,
+			bottomGap: 7,
 			size: 6,
 		})
-		coverMarker(page, rowBottom - 10.1, rowBottom - 0.3, 548.86, 15.2)
 		drawAmount(page, font, row.taxPaid, rowBottom, 390.31, 202.22)
 
-		coverMarker(page, adjustmentBottom - 15.4, adjustmentBottom - 0.3, 247.97, 15.2)
-		coverMarker(page, adjustmentBottom - 15.4, adjustmentBottom - 0.3, 491.26, 15.2)
 		drawAmount(page, font, row.shouldBeTaxDue, adjustmentBottom, 89.18, 199.58)
 		drawAmount(page, font, calculateScheduleRowAdjustment(row), adjustmentBottom, 331.51, 200.9)
 	}
-	coverMarker(page, 286.43, 301.67, 491.26, 15.2)
-	drawAmount(page, font, calculateTotalAdjustment(data), 301.97, 333.43, 259.09)
+	drawAmount(page, font, calculateTotalAdjustment(data), 301.97, 331.51, 200.9)
 }
 
 export async function buildFilledBir1601C(

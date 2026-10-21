@@ -9,7 +9,7 @@ import { promisify } from "node:util"
 const execFileAsync = promisify(execFile)
 const repoRoot = resolve(import.meta.dirname, "../..")
 
-test("builds backend and web images sequentially before starting containers", async t => {
+test("builds OCR, backend and web images sequentially before starting containers", async t => {
 	const fixtureDir = await mkdtemp(resolve(tmpdir(), "quanby-docker-build-"))
 	const dockerLog = resolve(fixtureDir, "docker-calls.log")
 	const fakeDocker = resolve(fixtureDir, "docker")
@@ -34,6 +34,8 @@ printf '%s\\n' "$*" >> "$DOCKER_CALL_LOG"
 	})
 
 	assert.deepEqual((await readFile(dockerLog, "utf8")).trim().split("\n"), [
+		"compose build ocr-worker",
+		"compose run --rm --no-deps ocr-worker python -m worker --download-models",
 		"compose build backend",
 		"compose build web",
 		"compose up -d --no-build",

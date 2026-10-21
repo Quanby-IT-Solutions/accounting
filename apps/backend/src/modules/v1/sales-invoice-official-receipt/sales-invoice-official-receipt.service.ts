@@ -384,12 +384,14 @@ export class SalesInvoiceOfficialReceiptService {
 		actorId?: string
 	): Promise<SalesInvoiceOutput> {
 		if (actorId) await this.assertCompany(input.companyId, actorId)
-		if (options.offlineReceipt && (
-			!options.draftOnly ||
-			options.offlineReceipt.userId !== actorId ||
-			options.offlineReceipt.companyId !== input.companyId ||
-			options.offlineReceipt.requestHash !== options.qlegalRequestHash
-		)) throw new BadRequestException("Invalid offline draft context.")
+		if (
+			options.offlineReceipt &&
+			(!options.draftOnly ||
+				options.offlineReceipt.userId !== actorId ||
+				options.offlineReceipt.companyId !== input.companyId ||
+				options.offlineReceipt.requestHash !== options.qlegalRequestHash)
+		)
+			throw new BadRequestException("Invalid offline draft context.")
 		if (input.oscaPwdIdNo?.trim()) {
 			if (!input.discountBeneficiaryName?.trim() || !input.discountBeneficiaryAddress?.trim()) {
 				throw new BadRequestException(
@@ -563,6 +565,15 @@ export class SalesInvoiceOfficialReceiptService {
 		const now = new Date()
 
 		await this.db.transaction(async tx => {
+			const [locked] = await tx
+				.select()
+				.from(salesInvoices)
+				.where(eq(salesInvoices.id, input.id))
+				.limit(1)
+				.for("update")
+			if (!locked) throw new NotFoundException(`Sales invoice #${input.id} not found.`)
+			if (locked.status !== "draft")
+				throw new BadRequestException("Only draft invoices can be edited directly.")
 			const [updated] = await tx
 				.update(salesInvoices)
 				.set({
@@ -592,7 +603,7 @@ export class SalesInvoiceOfficialReceiptService {
 					scPwdDiscount: Number(input.scPwdDiscount ?? 0).toFixed(2),
 					withholdingTax: Number(input.withholdingTax ?? 0).toFixed(2),
 					additionalVat: Number(input.additionalVat ?? 0).toFixed(2),
-					balanceDue: computeBalanceDue(totals.netAmount, existing.amountPaid),
+					balanceDue: computeBalanceDue(totals.netAmount, locked.amountPaid),
 					updatedAt: now,
 				})
 				.where(eq(salesInvoices.id, input.id))
@@ -626,46 +637,57 @@ export class SalesInvoiceOfficialReceiptService {
 	}
 
 	async post(id: number, actorId?: string): Promise<SalesInvoiceOutput> {
-		const invoice = await this.getInvoiceRow(id)
-		if (actorId) await this.assertCompany(invoice.companyId, actorId)
-		if (invoice.status !== "draft") {
-			throw new BadRequestException("Only draft invoices can be posted.")
-		}
-
-		await this.assertInvoiceScope(invoice.companyId, invoice.documentType)
-		await this.assertPostingPreconditions(invoice)
-
-		const lineRows = await this.db
-			.select()
-			.from(salesInvoiceLines)
-			.where(eq(salesInvoiceLines.salesInvoiceId, id))
-			.orderBy(salesInvoiceLines.lineNo)
-
-		if (lineRows.length === 0) {
-			throw new BadRequestException("Cannot post invoice without at least one line item.")
-		}
-
-		const totals = await this.computeTotals(
-			lineRows.map(line => ({
-				productServiceId: line.productServiceId ?? undefined,
-				unit: line.unit,
-				description: line.description,
-				quantity: toNumericString(line.quantity),
-				unitPrice: toNumericString(line.unitPrice),
-				discountAmount: toNumericString(line.discountAmount),
-				taxConfigId: line.taxConfigId ?? undefined,
-				vatInclusive: line.vatInclusive,
-			})),
-			invoice.companyId,
-			false,
-			true
-		)
-
-		const documentType = normalizedInvoiceDocumentType(invoice.documentType)
-		const documentLabel = documentLabelForType(documentType)
-		const customer = invoice.customerId ? await this.getCustomer(invoice.customerId) : null
-		const now = new Date()
+		const source = await this.getInvoiceRow(id)
+		if (actorId) await this.assertCompany(source.companyId, actorId)
 		await this.db.transaction(async tx => {
+			const [invoice] = await tx
+				.select()
+				.from(salesInvoices)
+				.where(eq(salesInvoices.id, id))
+				.limit(1)
+				.for("update")
+			if (!invoice) throw new NotFoundException(`Sales invoice #${id} not found.`)
+			if (invoice.status !== "draft") {
+				if (
+					invoice.canonicalJournalEntryId &&
+					["posted", "paid", "partially_paid"].includes(invoice.status)
+				)
+					return
+				throw new BadRequestException("Only draft invoices can be posted.")
+			}
+			await this.assertInvoiceScope(invoice.companyId, invoice.documentType)
+			await this.assertPostingPreconditions(invoice)
+
+			const lineRows: SalesInvoiceLineRow[] = await tx
+				.select()
+				.from(salesInvoiceLines)
+				.where(eq(salesInvoiceLines.salesInvoiceId, id))
+				.orderBy(salesInvoiceLines.lineNo)
+
+			if (lineRows.length === 0) {
+				throw new BadRequestException("Cannot post invoice without at least one line item.")
+			}
+
+			const totals = await this.computeTotals(
+				lineRows.map(line => ({
+					productServiceId: line.productServiceId ?? undefined,
+					unit: line.unit,
+					description: line.description,
+					quantity: toNumericString(line.quantity),
+					unitPrice: toNumericString(line.unitPrice),
+					discountAmount: toNumericString(line.discountAmount),
+					taxConfigId: line.taxConfigId ?? undefined,
+					vatInclusive: line.vatInclusive,
+				})),
+				invoice.companyId,
+				false,
+				true
+			)
+
+			const documentType = normalizedInvoiceDocumentType(invoice.documentType)
+			const documentLabel = documentLabelForType(documentType)
+			const customer = invoice.customerId ? await this.getCustomer(invoice.customerId) : null
+			const now = new Date()
 			let invoiceNo = invoice.invoiceNo?.trim() || ""
 			if (!invoiceNo) {
 				const [invoiceSequence] = rowsFromExecuteResult<DocumentSeriesRow>(
@@ -738,7 +760,7 @@ export class SalesInvoiceOfficialReceiptService {
 				sourceDocumentId: String(invoice.id),
 				sourceReference: invoiceNo,
 				description: `Posted ${documentLabel} ${invoiceNo}`,
-				postedById: invoice.cashierId,
+				postedById: invoice.cashierId ?? actorId ?? null,
 				lines: accountAggregates.map(aggregate => ({
 					primaryAccountId: aggregate.accountId,
 					debit: aggregate.debit,
@@ -779,25 +801,30 @@ export class SalesInvoiceOfficialReceiptService {
 							? "zero_rated"
 							: "tax_exempt",
 				grossAmount: totals.netAmount,
-				vatRate: "0.120000",
-				createdById: invoice.cashierId ?? null,
+				vatRate: (toNumber(totals.vatableAmount) > 0
+					? toNumber(totals.outputVatAmount) / toNumber(totals.vatableAmount)
+					: 0
+				).toFixed(6),
+				createdById: invoice.cashierId ?? actorId ?? null,
 			})
+			const cashBalance = computeBalanceDue(totals.netAmount, invoice.amountPaid)
+			if (invoice.salesType === "cash" && actorId && toNumber(cashBalance) > 0.009) {
+				await this.paymentsService.createWithinTransaction(
+					tx,
+					{
+						salesInvoiceId: invoice.id,
+						tenderType: "cash",
+						amountTendered: cashBalance,
+						amountApplied: cashBalance,
+						referenceNo: `AUTO-CASH-${invoice.id}`,
+						notes: "Automatically recorded for Cash Sales.",
+						receivedById: invoice.cashierId ?? actorId,
+					},
+					actorId,
+					{ idempotentReference: true }
+				)
+			}
 		})
-
-		if (invoice.salesType === "cash" && actorId && toNumber(totals.netAmount) > 0.009) {
-			await this.paymentsService.create(
-				{
-					salesInvoiceId: invoice.id,
-					tenderType: "cash",
-					amountTendered: totals.netAmount,
-					amountApplied: totals.netAmount,
-					notes: "Automatically recorded for Cash Sales.",
-					receivedById: invoice.cashierId ?? actorId,
-				},
-				actorId
-			)
-		}
-
 		return this.get(id, actorId)
 	}
 
@@ -810,136 +837,22 @@ export class SalesInvoiceOfficialReceiptService {
 	private async recordIntegratedQlegalPayment(
 		input: SalesPaymentInput
 	): Promise<SalesInvoiceOutput> {
-		const invoice = await this.getInvoiceRow(input.id)
-		if (!["posted", "partially_paid"].includes(invoice.status)) {
-			throw new BadRequestException("Only posted invoices can receive payments.")
-		}
-
-		const amount = toNumber(input.amount)
-		if (amount <= 0.009) {
-			throw new BadRequestException("Payment amount must be greater than zero.")
-		}
-
-		const balanceDue = toNumber(computeBalanceDue(invoice.netAmount, invoice.amountPaid))
-		if (amount - balanceDue > 0.009) {
-			throw new BadRequestException("Payment amount cannot exceed balance due.")
-		}
-
-		const now = new Date()
-		const nextAmountPaid = (toNumber(invoice.amountPaid) + amount).toFixed(2)
-		const nextBalanceDue = computeBalanceDue(invoice.netAmount, nextAmountPaid)
-		const nextStatus: SalesInvoiceStatus =
-			toNumber(nextBalanceDue) <= 0.009 ? "paid" : "partially_paid"
-
-		await this.db.transaction(async tx => {
-			const [payment] = await tx
-				.insert(salesPayments)
-				.values({
-					salesInvoiceId: invoice.id,
-					paymentMethod: input.paymentMethod,
-					amount: amount.toFixed(2),
-					referenceNo: input.referenceNo?.trim() || null,
-					receivedById: input.receivedById?.trim() || null,
-					receivedAt: now,
-					createdAt: now,
-				})
-				.returning({ id: salesPayments.id })
-
-			await tx
-				.update(salesInvoices)
-				.set({
-					amountPaid: nextAmountPaid,
-					balanceDue: nextBalanceDue,
-					status: nextStatus,
-					updatedAt: now,
-				})
-				.where(eq(salesInvoices.id, invoice.id))
-
-			if (payment) {
-				const cashAccountCode =
-					input.paymentMethod === "cash" || input.paymentMethod === "credit" ? "1010" : "1020"
-				const cashAccountId = await this.getPostingAccountId(
-					tx,
-					invoice.companyId,
-					cashAccountCode,
-					"cash/bank settlement"
-				)
-				const receivableAccountId = await this.getPostingAccountId(
-					tx,
-					invoice.companyId,
-					"1100",
-					"accounts receivable"
-				)
-				const postedById = input.receivedById?.trim() || invoice.cashierId
-				const canonical = await this.canonicalPosting.postWithinTransaction(tx, {
-					companyId: invoice.companyId,
-					branchId: invoice.branchId,
-					terminalId: invoice.terminalId,
-					customerId: invoice.customerId,
-					entryDate: now,
-					sourceModule: "payments",
-					sourceDocumentType: "sales_payment",
-					sourceDocumentId: String(payment.id),
-					sourceReference: `PAY-${payment.id}`,
-					description: `Payment for ${invoice.invoiceNo ?? invoice.transactionNo}`,
-					postedById,
-					lines: [
-						{
-							primaryAccountId: cashAccountId,
-							debit: amount,
-							credit: 0,
-							memo: "Cash/Bank received",
-						},
-						{
-							primaryAccountId: receivableAccountId,
-							debit: 0,
-							credit: amount,
-							memo: "AR settlement",
-						},
-					],
-				})
-				await tx
-					.update(salesPayments)
-					.set({ canonicalJournalEntryId: canonical.journalEntryId })
-					.where(eq(salesPayments.id, payment.id))
-				const [paymentCustomer] = invoice.customerId
-					? await tx
-							.select({ name: customers.name, tin: customers.tin, address: customers.address })
-							.from(customers)
-							.where(eq(customers.id, invoice.customerId))
-							.limit(1)
-					: []
-				const invoiceReference = invoice.invoiceNo ?? invoice.transactionNo
-				await tx.insert(looseleafSourceDocuments).values({
-					companyId: invoice.companyId,
-					branchId: invoice.branchId,
-					documentType: "sale",
-					journalKind: "cash_receipts",
-					documentDate: now,
-					partyTin: paymentCustomer?.tin ?? null,
-					partyName: paymentCustomer?.name ?? "Walk-in Customer",
-					partyAddress: paymentCustomer?.address ?? null,
-					invoiceNo: invoiceReference,
-					referenceNo: `${invoiceReference} / PAY-${payment.id}`,
-					sourceModule: "payments",
-					sourceRecordId: String(payment.id),
-					postingStatus: "posted",
-					canonicalJournalEntryId: canonical.journalEntryId,
-					description: `Cash received for sales invoice ${invoiceReference}`,
-					taxTreatment:
-						toNumber(invoice.vatableAmount) > 0
-							? "vatable"
-							: toNumber(invoice.zeroRatedAmount) > 0
-								? "zero_rated"
-								: "tax_exempt",
-					grossAmount: amount.toFixed(2),
-					vatRate: "0.120000",
-					createdById: input.receivedById?.trim() || null,
-				})
-			}
-		})
-
-		return this.get(invoice.id)
+		await this.db.transaction(tx =>
+			this.paymentsService.createWithinTransaction(
+				tx,
+				{
+					salesInvoiceId: input.id,
+					tenderType: input.paymentMethod === "credit" ? "on_account" : input.paymentMethod,
+					amountTendered: input.amount,
+					amountApplied: input.amount,
+					referenceNo: input.referenceNo,
+					receivedById: input.receivedById,
+				},
+				undefined,
+				{ idempotentReference: true }
+			)
+		)
+		return this.get(input.id)
 	}
 
 	async recordQlegalPlatformFee(input: QlegalPlatformFeeInput): Promise<SalesInvoiceOutput> {

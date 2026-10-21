@@ -2,6 +2,14 @@ import { readdirSync } from "node:fs"
 import { join, relative } from "node:path"
 import { expect, test } from "@playwright/test"
 
+import {
+	ADMINISTRATOR_MODULE_ROUTES,
+	APP_ROUTE_PATHS,
+	CORE_APP_ROUTE_PATHS,
+	isRouteAllowedByUser,
+	normalizeAllowedRoutes,
+} from "@repo/contracts"
+
 import { BIR_FORM_CATALOG, birFormPath } from "../features/accounting-fmis/bir-form-catalog"
 import { getPageTour, PAGE_TOURS } from "../features/page-tour/lib/tour-catalog"
 import { tourProgressKey } from "../features/page-tour/lib/tour-progress"
@@ -65,4 +73,26 @@ test("tour progress is isolated by signed-in user, company and route", () => {
 		tourProgressKey("user:one", null, "/accounting/products-services"),
 	]
 	expect(new Set(keys).size).toBe(keys.length)
+})
+
+test("the administrator route catalogue allows every registered page tour", () => {
+	const missing = Object.keys(PAGE_TOURS).filter(
+		path => !isRouteAllowedByUser(path, APP_ROUTE_PATHS)
+	)
+	expect(missing, "Existing tour pages must remain reachable by the administrator grant").toEqual(
+		[]
+	)
+	expect(new Set(APP_ROUTE_PATHS).size).toBe(APP_ROUTE_PATHS.length)
+	for (const route of ADMINISTRATOR_MODULE_ROUTES) {
+		expect(getPageTour(route.path), route.path).toBeDefined()
+	}
+})
+
+test("restored modules do not widen existing core grants", () => {
+	const coreGrant = normalizeAllowedRoutes(CORE_APP_ROUTE_PATHS)
+	expect(coreGrant).toEqual(CORE_APP_ROUTE_PATHS)
+	expect(isRouteAllowedByUser("/reports/rpci", coreGrant)).toBe(false)
+	expect(isRouteAllowedByUser("/accounting/bir-forms/1701", coreGrant)).toBe(true)
+	expect(isRouteAllowedByUser("/accounting/bir-forms/1701", ["/accounting"])).toBe(false)
+	expect(isRouteAllowedByUser("/unknown-workspace-module", APP_ROUTE_PATHS)).toBe(false)
 })

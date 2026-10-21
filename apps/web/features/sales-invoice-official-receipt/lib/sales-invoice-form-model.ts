@@ -1,3 +1,11 @@
+import {
+	invoiceOcrAmountMismatch,
+	invoiceOcrField,
+	invoiceOcrLines,
+	normalizeInvoiceOcrDate,
+	parseInvoiceOcrNumber,
+} from "../../source-document-ocr/lib/invoice-ocr-mapping"
+
 export type SalesInvoiceEditorLine = {
 	id: string
 	productServiceId: string
@@ -41,21 +49,6 @@ function money(value: number) {
 	return Math.max(value, 0).toFixed(2)
 }
 
-function normalizedHeader(value: string) {
-	return value
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, " ")
-		.trim()
-}
-
-function findColumn(headers: string[], aliases: string[]) {
-	const normalizedAliases = aliases.map(normalizedHeader)
-	return headers.findIndex(header => {
-		const normalized = normalizedHeader(header)
-		return normalizedAliases.some(alias => normalized === alias || normalized.includes(alias))
-	})
-}
-
 export function createSalesInvoiceEditorLine(
 	overrides: Partial<SalesInvoiceEditorLine> = {}
 ): SalesInvoiceEditorLine {
@@ -76,7 +69,9 @@ export function createSalesInvoiceEditorLine(
 export function calculateInvoiceEditorTotals(
 	lines: SalesInvoiceEditorLine[],
 	adjustments: SalesInvoiceAdjustments,
-	taxOptions: InvoiceTaxOption[] = []
+	taxOptions: InvoiceTaxOption[] = [],
+	unconfiguredTaxRate = 0.12,
+	invoiceSettings?: { taxConfigId: string; priceBasis: "inclusive" | "exclusive" }
 ) {
 	const gross = lines.reduce(
 		(total, line) =>
@@ -89,7 +84,9 @@ export function calculateInvoiceEditorTotals(
 	)
 	const lineTaxTotals = lines.reduce(
 		(total, line) => {
-			const tax = taxOptions.find(option => option.id === line.taxConfigId)
+			const tax = taxOptions.find(
+				option => option.id === (invoiceSettings?.taxConfigId || line.taxConfigId)
+			)
 			const taxable = Math.max(
 				numberValue(line.quantity) * numberValue(line.unitPrice) - numberValue(line.discountAmount),
 				0
@@ -97,10 +94,11 @@ export function calculateInvoiceEditorTotals(
 			if (tax && tax.taxType !== "vatable") {
 				if (tax?.taxType === "zero_rated") total.zeroRated += taxable
 				else total.exempt += taxable
+				total.total += taxable
 				return total
 			}
-			const rate = tax ? Math.max(numberValue(tax.rate), 0) : 0.12
-			if (line.vatInclusive) {
+			const rate = tax ? Math.max(numberValue(tax.rate), 0) : unconfiguredTaxRate
+			if (invoiceSettings ? invoiceSettings.priceBasis === "inclusive" : line.vatInclusive) {
 				const net = rate > 0 ? taxable / (1 + rate) : taxable
 				total.vatable += net
 				total.vat += taxable - net
@@ -120,7 +118,7 @@ export function calculateInvoiceEditorTotals(
 	const vatAmount = taxOptions.length
 		? lineTaxTotals.vat
 		: totalSalesVatInclusive > 0
-			? totalSalesVatInclusive - totalSalesVatInclusive / 1.12
+			? totalSalesVatInclusive - totalSalesVatInclusive / (1 + unconfiguredTaxRate)
 			: 0
 	const amountNetOfVat = Math.max(totalSalesVatInclusive - vatAmount, 0)
 	const scPwdDiscount = Math.max(numberValue(adjustments.scPwdDiscount), 0)
@@ -148,60 +146,60 @@ export function calculateInvoiceEditorTotals(
 }
 
 export function normalizeSalesInvoiceOcr(input: SalesInvoiceOcrInput) {
-	const field = (key: string) => input.fields[key]?.value?.trim() ?? ""
-	const table = input.tables.find(candidate => {
-		const normalized = candidate.headers.map(normalizedHeader)
-		return (
-			normalized.some(header => header === "qty" || header.includes("quantity")) &&
-			normalized.some(header => header.includes("article") || header.includes("description"))
-		)
-	})
-	const headers = table?.headers ?? []
-	const quantityColumn = findColumn(headers, ["qty", "quantity"])
-	const unitColumn = findColumn(headers, ["unit"])
-	const articleColumn = findColumn(headers, ["articles", "article", "description"])
-	const unitPriceColumn = findColumn(headers, ["unit price", "price"])
-	const amountColumn = findColumn(headers, ["amount", "total"])
-	const lines = (table?.rows ?? [])
-		.map((row, index) => {
-			const description = articleColumn >= 0 ? (row[articleColumn]?.trim() ?? "") : ""
-			const quantity = quantityColumn >= 0 ? numberValue(row[quantityColumn]) : 1
-			const amount = amountColumn >= 0 ? numberValue(row[amountColumn]) : 0
-			const extractedUnitPrice = unitPriceColumn >= 0 ? numberValue(row[unitPriceColumn]) : 0
-			const unitPrice = extractedUnitPrice || (quantity > 0 ? amount / quantity : amount)
-			if (!description && unitPrice <= 0) return null
-			return createSalesInvoiceEditorLine({
-				id: `ocr-line-${index + 1}`,
-				unit: unitColumn >= 0 ? row[unitColumn]?.trim() || "unit" : "unit",
-				description,
-				productServiceName: description,
-				quantity: String(quantity || 1),
-				unitPrice: money(unitPrice),
-			})
-		})
-		.filter((line): line is SalesInvoiceEditorLine => line !== null)
-
+	const field = (...keys: string[]) => invoiceOcrField(input, ...keys)
+	const amount = (...keys: string[]) => {
+		const parsed = parseInvoiceOcrNumber(field(...keys))
+		return parsed === null || parsed < 0 ? "" : parsed.toFixed(2)
+	}
+	const rawDate = field("document_date", "invoice_date")
 	return {
 		customerName: field("customer_name"),
 		customerTin: field("customer_tin"),
 		customerAddress: field("customer_address"),
-		transactionDate: field("document_date"),
+		transactionDate: normalizeInvoiceOcrDate(rawDate),
+		dueDate: normalizeInvoiceOcrDate(field("due_date")),
+		dateNeedsReview: Boolean(rawDate && !normalizeInvoiceOcrDate(rawDate)),
 		businessStyle: field("business_style"),
 		terms: field("terms"),
 		oscaPwdIdNo: field("osca_pwd_id_no"),
 		cardholderSignature: field("cardholder_signature"),
-		scPwdDiscount: money(numberValue(field("sc_pwd_discount"))),
-		withholdingTax: money(numberValue(field("withholding_tax"))),
-		additionalVat: money(numberValue(field("additional_vat"))),
+		scPwdDiscount: amount("sc_pwd_discount"),
+		withholdingTax: amount("withholding_tax"),
+		additionalVat: amount("additional_vat"),
 		invoiceNumber: field("invoice_number"),
-		vatableSales: money(numberValue(field("vatable_sales"))),
-		vatExemptSales: money(numberValue(field("vat_exempt_sales"))),
-		vatZeroRatedSales: money(numberValue(field("vat_zero_rated_sales"))),
-		vatAmount: money(numberValue(field("vat_amount"))),
-		totalSalesVatInclusive: money(
-			numberValue(field("total_sales_vat_inclusive") || field("total_amount"))
+		vatableSales: amount("vatable_sales"),
+		vatExemptSales: amount("vat_exempt_sales"),
+		vatZeroRatedSales: amount("vat_zero_rated_sales"),
+		vatAmount: amount("vat_amount"),
+		totalSalesVatInclusive: amount("total_sales_vat_inclusive", "total_amount"),
+		totalAmountDue: amount("total_amount_due", "total_amount"),
+		lines: invoiceOcrLines(input).map((line, index) =>
+			createSalesInvoiceEditorLine({
+				id: `ocr-line-${index + 1}`,
+				...line,
+				unit: line.unit || "unit",
+				productServiceName: line.description,
+			})
 		),
-		totalAmountDue: money(numberValue(field("total_amount_due") || field("total_amount"))),
-		lines,
 	}
+}
+
+export function inferInvoiceOcrTax(
+	lines: SalesInvoiceEditorLine[],
+	source: { total: string; vat: string }
+) {
+	if (!lines.length || !source.total || !source.vat || Number(source.vat) <= 0) return null
+	if (lines.some(line => !line.quantity || !line.unitPrice)) return null
+	const lineTotal = lines.reduce(
+		(sum, line) =>
+			sum + Number(line.quantity) * Number(line.unitPrice) - Number(line.discountAmount),
+		0
+	)
+	const vat = Number(source.vat)
+	if (lineTotal <= 0) return null
+	if (!invoiceOcrAmountMismatch(lineTotal + vat, source.total))
+		return { priceBasis: "exclusive" as const, rate: vat / lineTotal }
+	if (vat < lineTotal && !invoiceOcrAmountMismatch(lineTotal, source.total))
+		return { priceBasis: "inclusive" as const, rate: vat / (lineTotal - vat) }
+	return null
 }

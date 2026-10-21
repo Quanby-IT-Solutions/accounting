@@ -75,8 +75,8 @@ const tdBase: CSSProperties = {
 	padding: "1px 3px",
 	fontSize: "7pt",
 	height: "7mm",
-	overflow: "hidden",
-	whiteSpace: "nowrap",
+	overflowWrap: "anywhere",
+	whiteSpace: "normal",
 }
 
 export function SplcPreview({

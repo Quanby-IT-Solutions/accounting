@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { orpc } from "@/services/orpc/client"
 import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
+import { invalidateAccountingPostingQueries } from "@/features/accounting-engine/lib/invalidate-accounting-posting-queries"
 
 export type GlChartAccount = V1Outputs["glChartAccounts"]["list"][number]
 export type GlJournalEntry = V1Outputs["glJournalEntries"]["list"][number]
@@ -40,10 +41,8 @@ const GL_DROPDOWN_CACHE_TIME = 30 * 60 * 1000
 async function invalidateGeneralLedgerQueries(queryClient: ReturnType<typeof useQueryClient>) {
 	await Promise.all([
 		queryClient.invalidateQueries({ queryKey: orpc.glChartAccounts.key() }),
-		queryClient.invalidateQueries({ queryKey: orpc.glJournalEntries.key() }),
-		queryClient.invalidateQueries({ queryKey: orpc.glPeriods.key() }),
+		invalidateAccountingPostingQueries(queryClient),
 		queryClient.invalidateQueries({ queryKey: orpc.glCurrencies.key() }),
-		queryClient.invalidateQueries({ queryKey: orpc.glAccountBalances.key() }),
 	])
 }
 

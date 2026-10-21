@@ -1,12 +1,14 @@
 import { z } from "zod"
 
 import { APP_ROLES, defaultAppRole } from "../../../app-roles.js"
-import { APP_ROUTE_PATHS, DASHBOARD_ROUTE } from "../../../app-routes.js"
+import { APP_ROUTE_PATHS, DASHBOARD_ROUTE, type AppRoutePath } from "../../../app-routes.js"
 
 export const UserRoleSchema = z.enum(APP_ROLES)
 export const UserTypeSchema = z.enum(["SuperAdmin"])
 const EmailSchema = z.string().email()
-export const AppRoutePathSchema = z.enum(APP_ROUTE_PATHS)
+// Keep the expanded route union named in generated router declarations.
+export interface AppRoutePathValidator extends z.ZodType<AppRoutePath, AppRoutePath> {}
+export const AppRoutePathSchema: AppRoutePathValidator = z.enum(APP_ROUTE_PATHS)
 
 export const UserStatusSchema = z.enum(["active", "inactive"])
 

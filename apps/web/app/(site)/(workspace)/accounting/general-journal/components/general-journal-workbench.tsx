@@ -473,7 +473,7 @@ function JournalEntryForm({
 					</button>
 				</div>
 
-				<div className="overflow-hidden rounded-md border">
+				<div className="overflow-x-auto rounded-md border">
 					<table className="min-w-full text-xs">
 						<thead>
 							<tr className="bg-green-700 text-white">

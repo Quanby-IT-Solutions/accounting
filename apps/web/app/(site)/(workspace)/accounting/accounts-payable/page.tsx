@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
@@ -38,12 +38,18 @@ import {
 	useReverseApVoucherMutation,
 	type ApSupplierInvoice,
 } from "@/features/accounts-payable/api/use-accounts-payable-ap"
+import { normalizePurchaseInvoiceOcr } from "@/features/accounts-payable/lib/purchase-invoice-ocr"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { useSuppliersQuery } from "@/features/gam/suppliers/api/use-suppliers"
 import {
 	SourceDocumentOcrDialog,
 	type SourceDocumentOcrResult,
 } from "@/features/source-document-ocr/components/source-document-ocr-dialog"
+import {
+	invoiceOcrAmountMismatch,
+	invoiceOcrField,
+	matchInvoiceOcrParty,
+} from "@/features/source-document-ocr/lib/invoice-ocr-mapping"
 
 import { RecordPagination, useRecordPagination } from "../components/record-pagination"
 
@@ -91,6 +97,7 @@ type InvoiceLineForm = {
 	description: string
 	quantity: string
 	unitCost: string
+	taxAmount: string
 }
 type InvForm = {
 	supplierId: string
@@ -113,7 +120,15 @@ const EMPTY_INV: InvForm = {
 	supplierId: "",
 	invoiceNo: "PINV-2026-0005",
 	invoiceDate: new Date().toISOString().slice(0, 10),
-	lines: [{ id: "line-1", description: "Office supplies", quantity: "10", unitCost: "1000" }],
+	lines: [
+		{
+			id: "line-1",
+			description: "Office supplies",
+			quantity: "10",
+			unitCost: "1000",
+			taxAmount: "0.00",
+		},
+	],
 	notes: "",
 }
 const EMPTY_VOUCHER: VoucherForm = { supplierInvoiceId: "1", amount: "1000", paymentReference: "" }
@@ -126,6 +141,15 @@ export default function AccountsPayablePage() {
 	const [search, setSearch] = useState("")
 	const [isFormOpen, setIsFormOpen] = useState(false)
 	const [isOcrOpen, setIsOcrOpen] = useState(false)
+	const ocrSession = useRef({ returnToForm: false, applied: false })
+	const [pendingOcr, setPendingOcr] = useState<{
+		result: SourceDocumentOcrResult
+		file?: File
+	} | null>(null)
+	const [ocrReview, setOcrReview] = useState<string[]>([])
+	const [ocrSourceAmounts, setOcrSourceAmounts] = useState<{ total: string; vat: string } | null>(
+		null
+	)
 	const [formError, setFormError] = useState<string | null>(null)
 	const [poForm, setPoForm] = useState<PoForm>(EMPTY_PO)
 	const [invForm, setInvForm] = useState<InvForm>(EMPTY_INV)
@@ -134,6 +158,7 @@ export default function AccountsPayablePage() {
 	const [viewInvoice, setViewInvoice] = useState<ApSupplierInvoice | null>(null)
 	const [attachmentPreviewUrl, setAttachmentPreviewUrl] = useState<string | null>(null)
 	const [voucherForm, setVoucherForm] = useState<VoucherForm>(EMPTY_VOUCHER)
+	const voucherRequestReference = useRef("")
 
 	const posQuery = useApPurchaseOrdersQuery({ search: search.trim() || undefined })
 	const invoicesQuery = useApSupplierInvoicesQuery({ search: search.trim() || undefined })
@@ -197,6 +222,16 @@ export default function AccountsPayablePage() {
 		(sum, line) => sum + parseNumeric(line.quantity) * parseNumeric(line.unitCost),
 		0
 	)
+	const invoiceTaxAmount = invForm.lines.reduce(
+		(sum, line) => sum + parseNumeric(line.taxAmount),
+		0
+	)
+	const invoiceTotal = invoiceSubtotal + invoiceTaxAmount
+	const ocrTotalsMismatch = Boolean(
+		ocrSourceAmounts &&
+		(invoiceOcrAmountMismatch(invoiceTotal, ocrSourceAmounts.total) ||
+			invoiceOcrAmountMismatch(invoiceTaxAmount, ocrSourceAmounts.vat))
+	)
 	const poPagination = useRecordPagination(pos, `${activeTab}|${search}|purchase-orders`)
 	const invoicePagination = useRecordPagination(invoices, `${activeTab}|${search}|invoices`)
 	const voucherPagination = useRecordPagination(vouchers, `${activeTab}|${search}|vouchers`)
@@ -246,7 +281,13 @@ export default function AccountsPayablePage() {
 			...current,
 			lines: [
 				...current.lines,
-				{ id: `line-${Date.now()}`, description: "", quantity: "1", unitCost: "" },
+				{
+					id: `line-${Date.now()}`,
+					description: "",
+					quantity: "1",
+					unitCost: "",
+					taxAmount: "0.00",
+				},
 			],
 		}))
 	}
@@ -283,12 +324,40 @@ export default function AccountsPayablePage() {
 
 	async function handleCreateInvoice() {
 		setFormError(null)
+		if (ocrTotalsMismatch) {
+			setFormError("Match the invoice total and tax to the source document before saving.")
+			return
+		}
 		if (!invForm.invoiceNo.trim()) {
 			setFormError("Supplier invoice number is required.")
 			return
 		}
 		if (!supplierInvoiceFile) {
 			setFormError("Upload the supplier-issued invoice before creating the record.")
+			return
+		}
+		if (
+			invForm.lines.some(
+				line =>
+					!line.quantity.trim() ||
+					!Number.isFinite(Number(line.quantity)) ||
+					Number(line.quantity) <= 0 ||
+					!line.unitCost.trim() ||
+					!Number.isFinite(Number(line.unitCost)) ||
+					Number(line.unitCost) < 0
+			)
+		) {
+			setFormError("Enter a valid quantity and unit cost for every invoice item.")
+			return
+		}
+		if (
+			invForm.lines.some(
+				line =>
+					line.taxAmount.trim() &&
+					(!Number.isFinite(Number(line.taxAmount)) || Number(line.taxAmount) < 0)
+			)
+		) {
+			setFormError("Enter a valid tax amount for each invoice item.")
 			return
 		}
 		if (invForm.lines.some(line => !line.description.trim())) {
@@ -335,13 +404,15 @@ export default function AccountsPayablePage() {
 					description: line.description.trim(),
 					quantity: parseNumeric(line.quantity),
 					unitCost: parseNumeric(line.unitCost),
-					taxAmount: 0,
+					taxAmount: parseNumeric(line.taxAmount),
 				})),
 				notes: invForm.notes.trim() || undefined,
 			})
 			setIsFormOpen(false)
 			setInvForm(EMPTY_INV)
 			setSupplierInvoiceFile(null)
+			setOcrSourceAmounts(null)
+			setOcrReview([])
 		} catch (error) {
 			setFormError(error instanceof Error ? error.message : "Failed to create purchase invoice.")
 		} finally {
@@ -349,32 +420,96 @@ export default function AccountsPayablePage() {
 		}
 	}
 
-	function applyOcrResult(result: SourceDocumentOcrResult) {
-		const value = (key: string) => result.fields[key]?.value?.trim() ?? ""
-		const total = (value("subtotal") || value("total_amount")).replace(/[^\d.-]/g, "")
-		setInvForm(prev => ({
-			...prev,
-			invoiceNo: value("invoice_number") || prev.invoiceNo,
-			lines: [
-				{
-					id: prev.lines[0]?.id ?? "line-1",
-					description: value("description") || prev.lines[0]?.description || "",
-					quantity: "1",
-					unitCost: total || prev.lines[0]?.unitCost || "",
-				},
-			],
-			notes: [
-				value("vendor_name") ? `OCR vendor: ${value("vendor_name")}` : "",
-				value("vendor_tin") ? `TIN: ${value("vendor_tin")}` : "",
-				value("vendor_address") ? `Address: ${value("vendor_address")}` : "",
-				value("document_date") ? `Invoice date: ${value("document_date")}` : "",
-			]
-				.filter(Boolean)
-				.join(" | "),
-		}))
+	function openInvoiceOcr() {
+		ocrSession.current = { returnToForm: isFormOpen, applied: false }
+		setIsFormOpen(false)
+		setIsOcrOpen(true)
+	}
+	function changeOcrOpen(open: boolean) {
+		setIsOcrOpen(open)
+		if (!open && ocrSession.current.returnToForm && !ocrSession.current.applied) setIsFormOpen(true)
+	}
+	function cancelOcrReplacement() {
+		setPendingOcr(null)
+		if (ocrSession.current.returnToForm) setIsFormOpen(true)
+	}
+	function commitOcrResult(result: SourceDocumentOcrResult, file?: File) {
+		const extracted = normalizePurchaseInvoiceOcr(result)
+		setOcrSourceAmounts(extracted.sourceAmounts)
+		const keepCurrent = ocrSession.current.returnToForm
+		const supplier = matchInvoiceOcrParty(
+			suppliers.filter(item => item.status === "Active"),
+			extracted.supplierName,
+			extracted.supplierTin
+		)
+		setInvForm(prev => {
+			const base = keepCurrent
+				? prev
+				: {
+						...EMPTY_INV,
+						supplierId: "",
+						invoiceNo: "",
+						invoiceDate: "",
+						lines: [{ id: "line-1", description: "", quantity: "", unitCost: "", taxAmount: "" }],
+						notes: "",
+					}
+			return {
+				...base,
+				supplierId:
+					extracted.supplierName || extracted.supplierTin
+						? supplier
+							? String(supplier.id)
+							: ""
+						: base.supplierId,
+				invoiceNo: extracted.invoiceNo || base.invoiceNo,
+				invoiceDate: extracted.invoiceDate || base.invoiceDate,
+				lines: extracted.lines.length ? extracted.lines : base.lines,
+				notes: [
+					base.notes,
+					`Source document: ${result.sourceFile.name}`,
+					extracted.supplierName ? `Supplier: ${extracted.supplierName}` : "",
+					extracted.supplierTin ? `TIN: ${extracted.supplierTin}` : "",
+					extracted.supplierAddress ? `Address: ${extracted.supplierAddress}` : "",
+					invoiceOcrField(result, "vat_amount")
+						? `Source VAT amount: ${invoiceOcrField(result, "vat_amount")}`
+						: "",
+				]
+					.filter(Boolean)
+					.join("\n"),
+			}
+		})
+		if (file) setSupplierInvoiceFile(file)
+		else if (!keepCurrent) setSupplierInvoiceFile(null)
+		setOcrReview(
+			[
+				!supplier
+					? "Select the matching supplier before saving; no unrelated supplier has been selected."
+					: "",
+				!extracted.invoiceDate
+					? "Check the invoice date against the source; it was missing or ambiguous."
+					: "",
+				!extracted.lines.length
+					? "No line items were recognized. Enter or review the invoice items before saving."
+					: "",
+				extracted.lines.some(line => !line.quantity || !line.unitCost)
+					? "Check the unreadable quantities or unit costs before saving."
+					: "",
+			].filter(Boolean)
+		)
+		setPendingOcr(null)
 		setActiveTab("invoices")
 		setFormError(null)
 		setIsFormOpen(true)
+	}
+	function applyOcrResult(result: SourceDocumentOcrResult, file?: File) {
+		ocrSession.current.applied = true
+		const hasCurrentValues =
+			invForm.invoiceNo.trim() ||
+			invForm.notes.trim() ||
+			supplierInvoiceFile ||
+			invForm.lines.some(line => line.description.trim() || Number(line.unitCost) > 0)
+		if (ocrSession.current.returnToForm && hasCurrentValues) setPendingOcr({ result, file })
+		else commitOcrResult(result, file)
 	}
 
 	async function handleCreateVoucher() {
@@ -383,11 +518,14 @@ export default function AccountsPayablePage() {
 			await createVoucher.mutateAsync({
 				supplierInvoiceId: Number(voucherForm.supplierInvoiceId),
 				amount: voucherForm.amount.trim() ? parseNumeric(voucherForm.amount) : undefined,
-				paymentReference: voucherForm.paymentReference.trim() || undefined,
+				paymentReference:
+					voucherForm.paymentReference.trim() ||
+					(voucherRequestReference.current ||= `PAY-${crypto.randomUUID()}`),
 				payImmediately: true,
 			})
 			setIsFormOpen(false)
 			setVoucherForm(EMPTY_VOUCHER)
+			voucherRequestReference.current = ""
 		} catch (error) {
 			setFormError(error instanceof Error ? error.message : "Failed to create voucher.")
 		}
@@ -420,9 +558,14 @@ export default function AccountsPayablePage() {
 			description="Record supplier invoices and track them from payment due to paid."
 			breadcrumbs={breadcrumbs}
 			headerChildren={
-				<Button type="button" onClick={openForm}>
-					Add Purchase Invoice
-				</Button>
+				<div className="flex flex-wrap justify-end gap-2">
+					<Button type="button" variant="outline" onClick={openInvoiceOcr}>
+						Upload or scan invoice
+					</Button>
+					<Button type="button" onClick={openForm}>
+						Add Purchase Invoice
+					</Button>
+				</div>
 			}
 		>
 			<div className="space-y-4">
@@ -736,6 +879,38 @@ export default function AccountsPayablePage() {
 								</DialogDescription>
 							</div>
 						</div>
+						<Button type="button" variant="outline" className="mt-3 w-fit" onClick={openInvoiceOcr}>
+							Upload or scan invoice
+						</Button>
+						{ocrReview.length ? (
+							<p role="status" className="text-muted-foreground mt-2 text-xs">
+								{ocrReview.join(" ")}
+							</p>
+						) : null}
+						{ocrSourceAmounts && (ocrSourceAmounts.total || ocrSourceAmounts.vat) ? (
+							<div
+								role={ocrTotalsMismatch ? "alert" : "status"}
+								className="mt-2 rounded-md border px-3 py-2 text-xs"
+							>
+								<p>
+									Source total:{" "}
+									{ocrSourceAmounts.total ? formatCurrency(ocrSourceAmounts.total) : "Not detected"}{" "}
+									· Source VAT:{" "}
+									{ocrSourceAmounts.vat ? formatCurrency(ocrSourceAmounts.vat) : "Not detected"}
+								</p>
+								<p
+									className={
+										ocrTotalsMismatch ? "text-destructive mt-1" : "text-muted-foreground mt-1"
+									}
+								>
+									Form total: {formatCurrency(invoiceTotal)} · Tax:{" "}
+									{formatCurrency(invoiceTaxAmount)}.{" "}
+									{ocrTotalsMismatch
+										? "Review item amounts and tax to match the source before saving."
+										: "Amounts match the recognized source values."}
+								</p>
+							</div>
+						) : null}
 					</DialogHeader>
 					<div className="max-h-[calc(92vh-10rem)] overflow-y-auto px-6 py-5">
 						<div className="space-y-5">
@@ -828,21 +1003,24 @@ export default function AccountsPayablePage() {
 									</Badge>
 								</div>
 								<div className="overflow-x-auto">
-									<div className="min-w-[640px] px-5 py-4">
-										<div className="grid grid-cols-[minmax(220px,1fr)_100px_130px_120px_36px] gap-3 px-1 pb-2 text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+									<div className="min-w-[860px] px-5 py-4">
+										<div className="grid grid-cols-[minmax(220px,1fr)_100px_130px_120px_120px_36px] gap-3 px-1 pb-2 text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 											<span>Description</span>
 											<span>Qty</span>
 											<span>Unit cost</span>
+											<span>Tax amount</span>
 											<span className="text-right">Line total</span>
 											<span />
 										</div>
 										<div className="space-y-3">
 											{invForm.lines.map((line, index) => {
-												const lineTotal = parseNumeric(line.quantity) * parseNumeric(line.unitCost)
+												const lineTotal =
+													parseNumeric(line.quantity) * parseNumeric(line.unitCost) +
+													parseNumeric(line.taxAmount)
 												return (
 													<div
 														key={line.id}
-														className="dark:bg-muted/35 grid grid-cols-[minmax(220px,1fr)_100px_130px_120px_36px] items-center gap-3 rounded-xl bg-slate-50/80 p-2"
+														className="dark:bg-muted/35 grid grid-cols-[minmax(220px,1fr)_100px_130px_120px_120px_36px] items-center gap-3 rounded-xl bg-slate-50/80 p-2"
 													>
 														<div>
 															<Label
@@ -893,6 +1071,23 @@ export default function AccountsPayablePage() {
 																}
 															/>
 														</div>
+														<div>
+															<Label htmlFor={`purchase-tax-${line.id}`} className="sr-only">
+																Tax amount for item {index + 1}
+															</Label>
+															<Input
+																id={`purchase-tax-${line.id}`}
+																type="number"
+																min="0"
+																step="0.01"
+																value={line.taxAmount}
+																className="dark:bg-card bg-white"
+																placeholder="Review tax"
+																onChange={event =>
+																	updateInvoiceLine(line.id, "taxAmount", event.target.value)
+																}
+															/>
+														</div>
 														<div className="dark:text-foreground pr-1 text-right text-sm font-semibold text-slate-800 tabular-nums">
 															{formatCurrency(lineTotal)}
 														</div>
@@ -929,6 +1124,10 @@ export default function AccountsPayablePage() {
 													{formatCurrency(invoiceSubtotal)}
 												</span>
 											</div>
+										</div>
+										<div className="mt-3 flex justify-end gap-5 text-sm">
+											<span>Tax: {formatCurrency(invoiceTaxAmount)}</span>
+											<strong>Total: {formatCurrency(invoiceTotal)}</strong>
 										</div>
 									</div>
 								</div>
@@ -1130,10 +1329,39 @@ export default function AccountsPayablePage() {
 				</DialogContent>
 			</Dialog>
 
+			<Dialog
+				open={pendingOcr !== null}
+				onOpenChange={open => {
+					if (!open) cancelOcrReplacement()
+				}}
+			>
+				<DialogContent>
+					<DialogHeader>
+						<DialogTitle>Replace purchase invoice values?</DialogTitle>
+						<DialogDescription>
+							Use the recognized fields, line items and source document? Fields that were not
+							recognized will keep their current values.
+						</DialogDescription>
+					</DialogHeader>
+					<DialogFooter>
+						<Button type="button" variant="outline" onClick={cancelOcrReplacement}>
+							Keep current values
+						</Button>
+						<Button
+							type="button"
+							onClick={() => {
+								if (pendingOcr) commitOcrResult(pendingOcr.result, pendingOcr.file)
+							}}
+						>
+							Use scanned values
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 			<SourceDocumentOcrDialog
 				type="purchase-invoices"
 				open={isOcrOpen}
-				onOpenChange={setIsOcrOpen}
+				onOpenChange={changeOcrOpen}
 				onApply={applyOcrResult}
 			/>
 		</PsmsModulePage>

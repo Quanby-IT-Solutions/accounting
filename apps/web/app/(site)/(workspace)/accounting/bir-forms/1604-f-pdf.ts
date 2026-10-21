@@ -35,6 +35,7 @@ type TextPlacement = {
 	x: number
 	width: number
 	fieldBottom: number
+	bottomGap?: number
 	size?: number
 	align?: "left" | "right" | "center"
 }
@@ -65,9 +66,14 @@ function fitText(font: PDFFont, value: string, width: number, preferredSize: num
 	)
 }
 
-function baselineForFieldBottom(font: PDFFont, size: number, fieldBottom: number) {
+function baselineForFieldBottom(
+	font: PDFFont,
+	size: number,
+	fieldBottom: number,
+	bottomGap = FIELD_BOTTOM_GAP
+) {
 	const descender = font.heightAtSize(size) - font.heightAtSize(size, { descender: false })
-	return PDF_PAGE_HEIGHT - fieldBottom + FIELD_BOTTOM_GAP + descender
+	return PDF_PAGE_HEIGHT - fieldBottom + bottomGap + descender
 }
 
 function drawPlacedText(page: PDFPage, font: PDFFont, value: string, placement: TextPlacement) {
@@ -82,7 +88,7 @@ function drawPlacedText(page: PDFPage, font: PDFFont, value: string, placement: 
 				: placement.x + 3
 	page.drawText(text, {
 		x,
-		y: baselineForFieldBottom(font, size, placement.fieldBottom),
+		y: baselineForFieldBottom(font, size, placement.fieldBottom, placement.bottomGap),
 		font,
 		size,
 		maxWidth: placement.width - 5,
@@ -263,6 +269,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1604FFormData) {
 		x: 357.67,
 		width: 234.51,
 		fieldBottom: 307.85,
+		bottomGap: 8.25,
 		size: 6.5,
 	})
 

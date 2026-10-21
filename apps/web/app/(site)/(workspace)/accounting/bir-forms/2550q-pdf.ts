@@ -1,5 +1,4 @@
-import fontkit from "@pdf-lib/fontkit"
-import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib"
+import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
 
 import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
 import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
@@ -16,21 +15,10 @@ import {
 } from "./pdf-character-cells"
 
 export const BIR_2550Q_TEMPLATE_URL = "/bir-forms/2550Q-April-2024-ENCS-Final.pdf"
-const BIR_2550Q_FONT_URL = "/bir-forms/noto-sans-v27-latin-regular.ttf"
 const PAGE_HEIGHT = 1008
 const BOTTOM_GAP = 2.25
 
 type Cell = readonly [number, number]
-
-let fontBytesPromise: Promise<ArrayBuffer> | null = null
-
-function loadOverlayFont() {
-	fontBytesPromise ??= fetch(BIR_2550Q_FONT_URL).then(response => {
-		if (!response.ok) throw new Error("The embedded PDF overlay font could not be loaded.")
-		return response.arrayBuffer()
-	})
-	return fontBytesPromise
-}
 
 function equalCells(left: number, right: number, count: number): Cell[] {
 	const width = (right - left) / count
@@ -306,7 +294,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 	}
 	check(page, font, data.taxRelief === "yes", 191.8, 205.2, 325.3)
 	check(page, font, data.taxRelief === "no", 235.1, 248.5, 325.3)
-	text(page, font, data.taxReliefDetails, 361.23, 231, 328.93, 6.2)
+	text(page, font, data.taxReliefDetails, 361.23, 231, 323.18, 6.2)
 
 	const payableRows = [
 		computed.netVatPayable,
@@ -325,7 +313,8 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 	const payableBottoms = [
 		362.62, 391.73, 410.05, 428.25, 446.55, 464.75, 483.05, 501.25, 519.55, 537.75, 556.05, 574.25,
 	]
-	text(page, font, data.otherCreditsDescription, 173.33, 194.58, 446.55, 5.5)
+	// The printed underline is above the amount row's bottom edge.
+	text(page, font, data.otherCreditsDescription, 173.33, 194.58, 442.25, 6)
 	payableRows.forEach((value, index) =>
 		moneyGrid(page, font, value, 375.63, 549.1, 563.4, 592.25, payableBottoms[index]!)
 	)
@@ -364,8 +353,12 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 				page,
 				font,
 				row.particulars,
-				[{ left: 22.9, right: 107.22, columns: 6, fieldBottom: 800.48 }],
-				{ size: 5.1, bottomGap: BOTTOM_GAP }
+				[{ left: 22.9, right: 107.22, columns: 6, fieldBottom: bottom }],
+				{
+					size: clean(row.particulars).length > 6 ? 6 : 5.1,
+					bottomGap: clean(row.particulars).length > 6 ? 8.25 : BOTTOM_GAP,
+					overflow: "fit",
+				}
 			)
 		}
 		drawPdfCharacterRows(
@@ -373,14 +366,22 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 			font,
 			row.draweeBank,
 			[{ left: 107.22, right: 177.72, columns: 5, fieldBottom: bottom }],
-			{ size: 5.2, bottomGap: BOTTOM_GAP }
+			{
+				size: clean(row.draweeBank).length > 5 ? 6 : 5.2,
+				bottomGap: clean(row.draweeBank).length > 5 ? 8.25 : BOTTOM_GAP,
+				overflow: "fit",
+			}
 		)
 		drawPdfCharacterRows(
 			page,
 			font,
 			row.number,
 			[{ left: 178.23, right: 263.15, columns: 6, fieldBottom: bottom }],
-			{ size: 5.2, bottomGap: BOTTOM_GAP }
+			{
+				size: clean(row.number).length > 6 ? 6 : 5.2,
+				bottomGap: clean(row.number).length > 6 ? 8.25 : BOTTOM_GAP,
+				overflow: "fit",
+			}
 		)
 		drawPdfCharacterRows(
 			page,
@@ -431,7 +432,7 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 		computed.previousInputTax,
 	]
 	const previousBottoms = [271.62, 287.53, 303.52, 319.42, 335.43, 351.33]
-	text(page, font, data.otherPreviousInputDescription, 110.83, 255.25, 335.43, 5.5)
+	text(page, font, data.otherPreviousInputDescription, 110.83, 255.25, 331.13, 6)
 	previousInputRows.forEach((value, index) =>
 		moneyGrid(page, font, value, 376.02, 546.75, 561.45, 589.85, previousBottoms[index]!)
 	)
@@ -447,10 +448,10 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 	] as const
 	drawPdfWrappedText(page, font, data.otherCurrentDescription, {
 		x: 111.83,
-		y: PAGE_HEIGHT - 429.45 + 9,
+		y: PAGE_HEIGHT - 419.45,
 		width: 47.45,
 		size: 4.5,
-		lineHeight: 5,
+		lineHeight: 4.5,
 		maxLines: 2,
 	})
 	for (const [purchases, tax, bottom] of currentRows) {
@@ -474,13 +475,14 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 	const deductionBottoms = [
 		523.05, 539.05, 554.95, 570.95, 586.85, 602.85, 618.75, 634.75, 650.65, 666.65,
 	]
-	text(page, font, data.otherInputDeductionDescription, 110.83, 255.25, 586.85, 5.5)
+	text(page, font, data.otherInputDeductionDescription, 110.83, 255.25, 582.55, 6)
 	deductionRows.forEach((value, index) =>
 		moneyGrid(page, font, value, 376.02, 546.75, 561.45, 589.85, deductionBottoms[index]!)
 	)
 
-	const capitalBottoms = [727.17, 735.67, 744.28]
-	data.capitalGoodRows.forEach((row, index) => {
+	// The (A)-(I) row is a column-key header, followed by two entry rows.
+	const capitalBottoms = [735.67, 744.28]
+	data.capitalGoodRows.slice(0, 2).forEach((row, index) => {
 		const bottom = capitalBottoms[index]!
 		text(page, font, dateText(row.date), 22.05, 57.83, bottom, 4.6, "center")
 		text(page, font, row.sourceCode, 79.88, 32.99, bottom, 5.2, "center")
@@ -499,7 +501,7 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir2550QFormData) {
 	money(page, font, data.exemptDirectInputTax, 449.27, 141.18, 783.87, 5.2)
 	money(page, font, data.exemptSalesForAllocation, 110, 77, 802.17, 5.2)
 	money(page, font, data.totalSalesForAllocation, 110, 77, 811.37, 5.2)
-	money(page, font, data.commonInputTax, 355, 86, 806.6, 5.2)
+	money(page, font, data.commonInputTax, 355, 86, 802.3, 5.2)
 	money(page, font, computed.ratableExemptInputTax, 449.27, 141.18, 811.37, 5.2)
 	money(page, font, computed.exemptInputTax, 449.27, 141.18, 821.08, 5.2)
 
@@ -534,11 +536,16 @@ function populatedContinuationRows<T extends Record<string, string>>(rows: T[]) 
 }
 
 function appendScheduleContinuations(pdf: PDFDocument, font: PDFFont, data: Bir2550QFormData) {
+	const capitalRows = populatedContinuationRows(data.capitalGoodRows)
 	const withholdingRows = populatedContinuationRows(data.withholdingRows)
 	const advanceRows = populatedContinuationRows(data.advanceVatRows)
-	if (!withholdingRows.length && !advanceRows.length) return
+	if (!capitalRows.length && !withholdingRows.length && !advanceRows.length) return
 
-	const continuedSchedules = [withholdingRows.length ? "3" : "", advanceRows.length ? "4" : ""]
+	const continuedSchedules = [
+		capitalRows.length ? "1" : "",
+		withholdingRows.length ? "3" : "",
+		advanceRows.length ? "4" : "",
+	]
 		.filter(Boolean)
 		.join(" and ")
 	text(
@@ -552,6 +559,35 @@ function appendScheduleContinuations(pdf: PDFDocument, font: PDFFont, data: Bir2
 	)
 	const computed = calculateBir2550Q(data)
 	const schedules = [
+		{
+			title: "Schedule 1 - Amortized Input Tax from Capital Goods",
+			columns: [32, 84, 115, 225, 291, 357, 393, 429, 498, 580],
+			headings: [
+				"Date",
+				"Code",
+				"Description",
+				"Purchase amount",
+				"Prior input tax",
+				"Life (mo.)",
+				"Life left",
+				"Input tax allowed",
+				"Next balance",
+			],
+			rows: capitalRows.map(row => [
+				dateText(row.date),
+				row.sourceCode,
+				row.description,
+				formatMoney(amountValue(row.purchaseAmount)),
+				formatMoney(amountValue(row.previousInputTaxBalance)),
+				row.estimatedLife,
+				row.remainingLife,
+				formatMoney(amountValue(row.allowableInputTax)),
+				formatMoney(amountValue(row.nextPeriodBalance)),
+			]),
+			numericColumns: [3, 4, 5, 6, 7, 8],
+			total: computed.scheduleOneNextBalance,
+			totalLabel: "Total next-period input tax balance (official Schedule 1, Column I)",
+		},
 		{
 			title: "Schedule 3 - Creditable VAT Withheld",
 			columns: [32, 137, 352, 462, 580],
@@ -608,7 +644,7 @@ function appendScheduleContinuations(pdf: PDFDocument, font: PDFFont, data: Bir2
 			)
 			const rows = schedule.rows.slice(offset, offset + 20)
 			const tableTop = 170
-			const headerHeight = 26
+			const headerHeight = schedule.columns.length > 7 ? 38 : 26
 			const rowHeight = 30
 			page.drawRectangle({
 				x: 32,
@@ -618,15 +654,14 @@ function appendScheduleContinuations(pdf: PDFDocument, font: PDFFont, data: Bir2
 				color: rgb(0.91, 0.92, 0.93),
 			})
 			for (const [index, heading] of schedule.headings.entries()) {
-				text(
-					page,
-					font,
-					heading,
-					schedule.columns[index]!,
-					schedule.columns[index + 1]! - schedule.columns[index]!,
-					tableTop + 18,
-					7.5
-				)
+				drawPdfWrappedText(page, font, heading, {
+					x: schedule.columns[index]! + 3,
+					y: PAGE_HEIGHT - tableTop - 12,
+					width: schedule.columns[index + 1]! - schedule.columns[index]! - 6,
+					size: 7,
+					lineHeight: 8,
+					maxLines: 3,
+				})
 			}
 			for (const [index, row] of rows.entries()) {
 				const bottom = tableTop + headerHeight + (index + 1) * rowHeight
@@ -709,8 +744,7 @@ export async function buildFilledBir2550Q(data: Bir2550QFormData, templateBytes?
 	if (output.getPageCount() !== 2)
 		throw new Error("The BIR Form 2550Q template must have two pages.")
 
-	output.registerFontkit(fontkit)
-	const font = await output.embedFont(await loadOverlayFont(), { subset: true })
+	const font = await output.embedFont(StandardFonts.Helvetica)
 	drawPageOne(output.getPage(0), font, data)
 	drawPageTwo(output.getPage(1), font, data)
 	appendScheduleContinuations(output, font, data)

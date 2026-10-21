@@ -66,8 +66,8 @@ const tdBase: CSSProperties = {
 	padding: "1px 4px",
 	fontSize: "7.5pt",
 	height: "7.2mm",
-	overflow: "hidden",
-	whiteSpace: "nowrap",
+	overflowWrap: "anywhere",
+	whiteSpace: "normal",
 }
 
 export function PropertyCardPreview({

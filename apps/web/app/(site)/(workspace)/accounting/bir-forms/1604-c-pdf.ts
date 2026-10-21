@@ -1,4 +1,4 @@
-import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
+import { PDFDocument, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
 
 import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
 import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
@@ -25,7 +25,6 @@ export const BIR_1604_C_TEMPLATE_URL = "/bir-forms/1604-C-Jan-2018-Final.pdf"
 
 const PDF_PAGE_HEIGHT = 936
 const FIELD_BOTTOM_GAP = 2.5
-const MARKER_GRAY = rgb(166 / 255, 166 / 255, 166 / 255)
 
 type CharacterCell = readonly [left: number, right: number]
 type TextPlacement = {
@@ -164,17 +163,6 @@ function drawCheck(
 	})
 }
 
-function coverMarker(page: PDFPage, top: number, bottom: number, x: number, width: number) {
-	page.drawRectangle({
-		x,
-		y: PDF_PAGE_HEIGHT - bottom,
-		width,
-		height: bottom - top,
-		color: MARKER_GRAY,
-		borderWidth: 0,
-	})
-}
-
 const SUMMARY_ROW_BOTTOMS = [
 	401.09, 414.65, 428.09, 441.53, 454.99, 468.43, 481.87, 495.31, 508.75, 522.19, 535.63, 549.07,
 ] as const
@@ -184,15 +172,12 @@ const CONTINUATION_ROW_BOTTOMS = [
 ] as const
 
 function drawPage(page: PDFPage, font: PDFFont, data: Bir1604CFormData) {
-	drawCharactersInCells(
+	drawPdfCharacterRows(
 		page,
 		font,
 		data.year.slice(-2),
-		[
-			[171.86, 189.98],
-			[190.22, 208.48],
-		],
-		135.74
+		[{ left: 171.86, right: 208.48, columns: 2, fieldBottom: 135.74 }],
+		{ size: 14.52, bottomGap: 1.9 }
 	)
 	drawCharactersInCells(page, font, data.sheetsAttached, equalCells(553.06, 590.98, 2), 135.74)
 
@@ -262,7 +247,6 @@ function drawPage(page: PDFPage, font: PDFFont, data: Bir1604CFormData) {
 		326.93
 	)
 
-	coverMarker(page, 327.41, 347.45, 350.35, 14.52)
 	drawPdfAmountCells(
 		page,
 		font,

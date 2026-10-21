@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { orpc } from "@/services/orpc/client"
 import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
+import { invalidateAccountingPostingQueries } from "@/features/accounting-engine/lib/invalidate-accounting-posting-queries"
 
 export type ApPurchaseOrder = V1Outputs["accountsPayable"]["listPurchaseOrders"][number]
 export type ApSupplierInvoice = V1Outputs["accountsPayable"]["listInvoices"][number]
@@ -13,10 +14,7 @@ export type CreateApInvoiceInput = V1Inputs["accountsPayable"]["createInvoice"]
 export type CreateApVoucherInput = V1Inputs["accountsPayable"]["createVoucher"]
 
 async function invalidateAp(queryClient: ReturnType<typeof useQueryClient>) {
-	await queryClient.invalidateQueries({ queryKey: orpc.accountsPayable.key() })
-	// Purchase payments create the Cash Disbursements Journal projection.
-	// Invalidate it so the new disbursement appears without a page reload.
-	await queryClient.invalidateQueries({ queryKey: orpc.looseleafBooks.key() })
+	await invalidateAccountingPostingQueries(queryClient)
 }
 
 export function useApPurchaseOrdersQuery(

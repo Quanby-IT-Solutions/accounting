@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable } from "@nestjs/common"
-import { and, eq, inArray } from "drizzle-orm"
+import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
@@ -91,6 +91,11 @@ export class CanonicalPostingService {
 		if (!identity.sourceModule || !identity.sourceDocumentType || !identity.sourceDocumentId) {
 			throw new BadRequestException("A complete source identity is required for posting.")
 		}
+
+		// Serialize retries of this source before checking its unique journal identity.
+		await tx.execute(
+			sql`select pg_advisory_xact_lock(hashtextextended(${buildCanonicalSourceKey(identity)}, 0))`
+		)
 
 		const [alreadyPosted] = await tx
 			.select({ id: glJournalEntries.id, referenceNo: glJournalEntries.referenceNo })
@@ -330,7 +335,11 @@ export class CanonicalPostingService {
 					: "posting_error"
 		try {
 			const [existing] = await this.db
-				.select({ id: journalBatches.id })
+				.select({
+					id: journalBatches.id,
+					status: journalBatches.status,
+					journalEntryId: journalBatches.journalEntryId,
+				})
 				.from(journalBatches)
 				.where(
 					and(
@@ -342,6 +351,7 @@ export class CanonicalPostingService {
 				)
 				.limit(1)
 			if (existing) {
+				if (existing.journalEntryId || existing.status === "posted") return
 				await this.db
 					.update(journalBatches)
 					.set({
@@ -350,7 +360,13 @@ export class CanonicalPostingService {
 						exceptionReason: reason,
 						updatedAt: new Date(),
 					})
-					.where(eq(journalBatches.id, existing.id))
+					.where(
+						and(
+							eq(journalBatches.id, existing.id),
+							isNull(journalBatches.journalEntryId),
+							ne(journalBatches.status, "posted")
+						)
+					)
 				return
 			}
 			const [created] = await this.db
@@ -370,6 +386,7 @@ export class CanonicalPostingService {
 					exceptionReason: reason,
 					generatedById: input.postedById ?? null,
 				})
+				.onConflictDoNothing()
 				.returning({ id: journalBatches.id })
 			if (created) {
 				await this.db.insert(journalBatchAuditEvents).values({
@@ -416,30 +433,9 @@ export class CanonicalPostingService {
 					`Account ${row.accountCode} is not an active posting account for this company.`
 				)
 			}
-			await tx
-				.insert(financeChartAccounts)
-				.values({
-					accountCode: row.accountCode,
-					title: row.accountName,
-					classification: row.accountType,
-					normalBalance: row.normalBalance,
-					isActive: row.isActive,
-					createdAt: new Date(),
-					updatedAt: new Date(),
-				})
-				.onConflictDoUpdate({
-					target: financeChartAccounts.accountCode,
-					set: {
-						title: row.accountName,
-						classification: row.accountType,
-						normalBalance: row.normalBalance,
-						isActive: row.isActive,
-						updatedAt: new Date(),
-					},
-				})
 		}
 
-		return lines.map(line => {
+		const resolvedLines = lines.map(line => {
 			const accountCode =
 				line.accountCode?.trim() || primaryById.get(line.primaryAccountId ?? -1)?.accountCode
 			if (!accountCode) {
@@ -447,6 +443,45 @@ export class CanonicalPostingService {
 			}
 			return { accountCode, debit: line.debit, credit: line.credit, memo: line.memo }
 		})
+
+		if (ids.length) {
+			// Initialize the complete company mapping set before a transaction can post
+			// both an invoice (AR/revenue) and its collection (cash/AR). One consistent
+			// code order prevents the second posting from introducing earlier map locks.
+			const companyRows: Array<(typeof chartOfAccounts)["$inferSelect"]> = await tx
+				.select({
+					accountCode: chartOfAccounts.accountCode,
+					accountName: chartOfAccounts.accountName,
+					accountType: chartOfAccounts.accountType,
+					normalBalance: chartOfAccounts.normalBalance,
+					isActive: chartOfAccounts.isActive,
+				})
+				.from(chartOfAccounts)
+				.where(and(eq(chartOfAccounts.companyId, companyId), eq(chartOfAccounts.isActive, true)))
+				.orderBy(chartOfAccounts.accountCode)
+			const orderedRows = [...companyRows].sort((left, right) =>
+				left.accountCode < right.accountCode ? -1 : left.accountCode > right.accountCode ? 1 : 0
+			)
+			if (orderedRows.length) {
+				const now = new Date()
+				await tx
+					.insert(financeChartAccounts)
+					.values(
+						orderedRows.map(row => ({
+							accountCode: row.accountCode,
+							title: row.accountName,
+							classification: row.accountType,
+							normalBalance: row.normalBalance,
+							isActive: row.isActive,
+							createdAt: now,
+							updatedAt: now,
+						}))
+					)
+					.onConflictDoNothing()
+			}
+		}
+
+		return resolvedLines
 	}
 
 	private async ensureFiscalYearPeriods(tx: any, companyId: string, fiscalYear: string) {

@@ -299,6 +299,18 @@
 		@apply bg-background text-foreground;
 		letter-spacing: var(--tracking-normal);
 	}
+	/* Long names and unbroken references must contribute a wrappable minimum
+	   width in both shared tables and native report/document tables. */
+	th,
+	td {
+		overflow-wrap: anywhere;
+		white-space: normal;
+	}
+	th > :where(div, p, a),
+	td > :where(div, p, a) {
+		min-width: 0;
+		max-width: 100%;
+	}
 	input:not([type="checkbox"]):not([type="radio"]),
 	textarea,
 	select:not([aria-hidden="true"]),

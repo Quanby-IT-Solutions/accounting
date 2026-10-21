@@ -26,8 +26,15 @@ describe("VAT-exclusive invoice posting", () => {
 				from: jest.fn().mockReturnThis(),
 				where: jest.fn().mockReturnThis(),
 				orderBy: jest.fn().mockResolvedValue([line]),
+				limit: jest.fn().mockReturnThis(),
+				for: jest.fn().mockResolvedValue([{ id: 1, companyId: "company", status: "draft" }]),
 			}
-			Object.defineProperty(service, "db", { value: { select: () => query } })
+			Object.defineProperty(service, "db", {
+				value: {
+					transaction: (operation: (tx: unknown) => Promise<unknown>) =>
+						operation({ select: () => query }),
+				},
+			})
 			jest
 				.spyOn(service as any, "getInvoiceRow")
 				.mockResolvedValue({ id: 1, companyId: "company", status: "draft" })

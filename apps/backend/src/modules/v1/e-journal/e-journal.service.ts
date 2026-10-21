@@ -20,6 +20,11 @@ import {
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
+import {
+	businessDateKey,
+	endOfBusinessDay,
+	startOfBusinessDay,
+} from "../sales-controls/business-day"
 import { renderEJournalTxt, type EJournalTextRow } from "./e-journal-layout"
 
 type ExportInput = V1Inputs["eJournal"]["export"]
@@ -35,15 +40,15 @@ type Issue = PreviewOutput["issues"][number]
 type JournalRow = EJournalTextRow
 
 function startOfDate(value: string) {
-	return new Date(`${value}T00:00:00.000Z`)
+	return startOfBusinessDay(new Date(value))
 }
 
 function endOfDate(value: string) {
-	return new Date(`${value}T23:59:59.999Z`)
+	return endOfBusinessDay(new Date(value))
 }
 
 function dateOnly(value: Date) {
-	return value.toISOString().slice(0, 10)
+	return businessDateKey(value)
 }
 
 function money(value: string | number | null | undefined) {
@@ -218,7 +223,7 @@ export class EJournalService {
 				.where(
 					and(
 						eq(glJournalEntries.companyId, workspace.companyId),
-						eq(glJournalEntries.status, "Posted"),
+						inArray(glJournalEntries.status, ["Posted", "Reversed"]),
 						gte(glJournalEntries.entryDate, startOfDate(input.periodStart)),
 						lte(glJournalEntries.entryDate, endOfDate(input.periodEnd)),
 						branch ? eq(glJournalEntries.branchId, branch.id) : undefined,

@@ -62,8 +62,8 @@ const tdBase: CSSProperties = {
 	padding: "2px 3px",
 	fontSize: "7pt",
 	height: "6mm",
-	overflow: "hidden",
-	whiteSpace: "nowrap",
+	overflowWrap: "anywhere",
+	whiteSpace: "normal",
 }
 
 export function PPELCPreview({

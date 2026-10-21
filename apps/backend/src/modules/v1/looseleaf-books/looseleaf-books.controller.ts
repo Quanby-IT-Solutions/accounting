@@ -12,15 +12,17 @@ export class LooseleafBooksController {
 	constructor(private readonly service: LooseleafBooksService) {}
 
 	@Implement(v1.looseleafBooks.list)
-	async list() {
+	async list(@Session() session: UserSession) {
 		return implement(v1.looseleafBooks.list).handler(async ({ input }) =>
-			this.service.list(input ?? {})
+			this.service.list(input ?? {}, session.user.id)
 		)
 	}
 
 	@Implement(v1.looseleafBooks.get)
-	async get() {
-		return implement(v1.looseleafBooks.get).handler(async ({ input }) => this.service.get(input.id))
+	async get(@Session() session: UserSession) {
+		return implement(v1.looseleafBooks.get).handler(async ({ input }) =>
+			this.service.get(input.id, session.user.id)
+		)
 	}
 
 	@Implement(v1.looseleafBooks.create)
@@ -31,16 +33,16 @@ export class LooseleafBooksController {
 	}
 
 	@Implement(v1.looseleafBooks.update)
-	async update() {
+	async update(@Session() session: UserSession) {
 		return implement(v1.looseleafBooks.update).handler(async ({ input }) =>
-			this.service.update(input)
+			this.service.update(input, session.user.id)
 		)
 	}
 
 	@Implement(v1.looseleafBooks.delete)
-	async delete() {
+	async delete(@Session() session: UserSession) {
 		return implement(v1.looseleafBooks.delete).handler(async ({ input }) =>
-			this.service.remove(input.id)
+			this.service.remove(input.id, session.user.id)
 		)
 	}
 }

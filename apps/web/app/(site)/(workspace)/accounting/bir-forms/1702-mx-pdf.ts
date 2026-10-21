@@ -1,19 +1,23 @@
-import fontkit from "@pdf-lib/fontkit"
-import { PDFDocument, type PDFFont, type PDFPage } from "pdf-lib"
+import { PDFDocument, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
 
 import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
 import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
 
 import {
+	amount as boxedAmount,
 	characterGrid,
+	characterRows,
 	characters,
 	check,
+	coverTemplateValue,
+	dateCharacters,
 	dateText,
 	drawPaymentCharacterCells,
 	equalCells,
 	pageOneTinCells,
+	percentageDigits,
+	taxpayerTinCharacters,
 	text,
-	tinCells,
 } from "./1702-ex-pdf"
 import {
 	amountValue,
@@ -23,20 +27,9 @@ import {
 	type Bir1702MxFormData,
 	type Regime,
 } from "./1702-mx-model"
-import { assertPdfAmountFits, editableTinDigits } from "./pdf-character-cells"
+import { assertPdfAmountFits, pdfTinDigits } from "./pdf-character-cells"
 
 export const BIR_1702_MX_TEMPLATE_URL = "/bir-forms/1702-MX-Jan-2018-ENCS-Final-with-OSDv2.pdf"
-const BIR_1702_MX_FONT_URL = "/bir-forms/noto-sans-v27-latin-regular.ttf"
-let fontBytesPromise: Promise<ArrayBuffer> | null = null
-
-function loadOverlayFont() {
-	fontBytesPromise ??= fetch(BIR_1702_MX_FONT_URL).then(response => {
-		if (!response.ok) throw new Error("The embedded PDF overlay font could not be loaded.")
-		return response.arrayBuffer()
-	})
-	return fontBytesPromise
-}
-
 const REGIME_COLUMNS = {
 	exempt: [230.2, 92.3],
 	special: [322.8, 87.8],
@@ -71,8 +64,16 @@ function amount(
 }
 
 function drawHeader(page: PDFPage, font: PDFFont, data: Bir1702MxFormData, bottom: number) {
-	characters(page, font, editableTinDigits(data.taxpayerTin), equalCells(23.4, 224.9, 14), bottom)
-	characterGrid(page, font, data.registeredName, 235.7, 588.8, 23, [bottom])
+	taxpayerTinCharacters(
+		page,
+		font,
+		data.taxpayerTin,
+		equalCells(18.84, 230.64, 14),
+		bottom,
+		bottom === 113.4 ? 96.17 : bottom === 132 ? 116.93 : 100.85,
+		bottom === 113.4 ? 110.21 : bottom === 132 ? 130.97 : 114.89
+	)
+	characterGrid(page, font, data.registeredName, 230.64, 593.52, 24, [bottom])
 }
 
 function all(values: Record<Regime, number>) {
@@ -94,22 +95,26 @@ function drawRegimeAmounts(
 
 function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702MxFormData) {
 	const computed = calculateBir1702Mx(data)
-	check(page, font, data.periodType === "calendar", 49.8, 63.2, 135)
-	check(page, font, data.periodType === "fiscal", 106.1, 119.5, 135)
-	characters(page, font, data.yearEndedMonth, equalCells(33.8, 60.6, 2), 161)
-	characters(page, font, data.yearEndedYear.slice(-2), equalCells(82.6, 108.7, 2), 161)
-	check(page, font, data.amendedReturn === "yes", 160.3, 173.6, 152)
-	check(page, font, data.amendedReturn === "no", 203.3, 216.7, 152)
-	check(page, font, data.shortPeriodReturn === "yes", 256.1, 269.4, 152)
-	check(page, font, data.shortPeriodReturn === "no", 299.4, 312.7, 152)
-	check(page, font, true, 562.5, 576.5, 142.5)
+	check(page, font, data.periodType === "calendar", 49.8, 63.24, 146.52)
+	check(page, font, data.periodType === "fiscal", 106.08, 119.52, 146.16)
+	characters(page, font, data.yearEndedMonth, equalCells(33.84, 60.6, 2), 169.68)
+	characters(page, font, data.yearEndedYear.slice(-2), equalCells(82.56, 108.72, 2), 169.68)
+	check(page, font, data.amendedReturn === "yes", 160.32, 173.64, 162.36)
+	check(page, font, data.amendedReturn === "no", 203.28, 216.72, 162.36)
+	check(page, font, data.shortPeriodReturn === "yes", 256.08, 269.4, 162.36)
+	check(page, font, data.shortPeriodReturn === "no", 299.4, 312.72, 162.36)
+	check(page, font, true, 562.5, 576.5, 152.9)
 
-	characters(page, font, editableTinDigits(data.taxpayerTin), pageOneTinCells(), 199)
+	taxpayerTinCharacters(page, font, data.taxpayerTin, pageOneTinCells(), 204.5, 190.01, 204.05)
 	characters(page, font, data.rdoCode, equalCells(548.7, 593.5, 3), 199)
-	characterGrid(page, font, data.registeredName, 23.4, 588.8, 38, [225.7, 240.4, 255.1, 269.8])
-	characterGrid(page, font, data.registeredAddress, 23.4, 588.8, 38, [294.8, 309.5, 324.1, 338.8])
-	characters(page, font, data.zipCode, equalCells(548.7, 593.5, 4), 338.8)
-	characters(page, font, dateText(data.dateOfIncorporation), equalCells(184.6, 336.7, 8), 358.2)
+	characterGrid(page, font, data.registeredName, 18.84, 593.52, 38, [234.86, 254.18, 273.65])
+	characterRows(page, font, data.registeredAddress, [
+		{ left: 18.84, right: 593.52, columns: 38, fieldBottom: 303.89 },
+		{ left: 18.84, right: 593.52, columns: 38, fieldBottom: 323.33 },
+		{ left: 18.84, right: 472.78, columns: 30, fieldBottom: 342.65 },
+	])
+	characters(page, font, data.zipCode, equalCells(533.5, 593.52, 4), 342.65)
+	dateCharacters(page, font, data.dateOfIncorporation, 184.56, 336.43, 362.09)
 	characterGrid(
 		page,
 		font,
@@ -117,11 +122,11 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702MxFormData) {
 		427.2,
 		593.5,
 		11,
-		[358.2]
+		[362.09]
 	)
 	characterGrid(page, font, data.emailAddress, 108.7, 593.5, 32, [377.5])
-	check(page, font, data.deductionMethod === "itemized", 124.2, 139.3, 385.5)
-	check(page, font, data.deductionMethod === "osd", 275.8, 290.9, 385.5)
+	check(page, font, data.deductionMethod === "itemized", 124.22, 139.34, 397.08)
+	check(page, font, data.deductionMethod === "osd", 336.48, 349.92, 397.08)
 
 	const partTwo = [
 		computed.totalTaxDue,
@@ -133,49 +138,37 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702MxFormData) {
 		computed.totalPenalties,
 		computed.totalAmountPayable,
 	]
-	const bottoms = [438.2, 457.6, 477, 507.2, 526.7, 546, 565.4, 584.9]
-	partTwo.forEach((value, index) => amount(page, font, value, 411.7, 181.8, bottoms[index]!))
-	check(page, font, data.overpaymentDisposition === "refund", 36.2, 49.7, 594.5)
-	check(page, font, data.overpaymentDisposition === "tcc", 129.6, 142.9, 594.5)
-	check(page, font, data.overpaymentDisposition === "carryover", 336.5, 349.8, 594.5)
+	const bottoms = [436.97, 456.41, 475.85, 506.09, 525.53, 544.85, 564.29, 583.73]
+	partTwo.forEach((value, index) => boxedAmount(page, font, value, 411.7, 181.8, bottoms[index]!))
+	check(page, font, data.overpaymentDisposition === "refund", 36.24, 49.68, 608.04)
+	check(page, font, data.overpaymentDisposition === "tcc", 129.6, 142.92, 607.8)
+	check(page, font, data.overpaymentDisposition === "carryover", 336.48, 349.8, 607.92)
 
-	characters(page, font, data.numberOfAttachments, equalCells(548.7, 593.5, 3), 705)
+	characters(page, font, data.numberOfAttachments, equalCells(518.86, 593.52, 5), 686.86)
 	text(page, font, data.president.name, 23.4, 247, 677, 6.8, "center")
 	text(page, font, data.treasurer.name, 281.1, 231.9, 677, 6.8, "center")
 	text(page, font, data.president.title, 93.5, 81.5, 705, 5.2)
-	characters(
-		page,
-		font,
-		editableTinDigits(data.president.tin),
-		equalCells(195.5, 275.2, 9),
-		705,
-		5.8
-	)
+	text(page, font, pdfTinDigits(data.president.tin), 195.5, 80.31, 705, 5.2, "center")
 	text(page, font, data.treasurer.title, 351.3, 78.5, 705, 5.2)
-	characters(
-		page,
-		font,
-		editableTinDigits(data.treasurer.tin),
-		equalCells(453.5, 517.9, 9),
-		705,
-		5.4
-	)
+	text(page, font, pdfTinDigits(data.treasurer.tin), 453.5, 65.36, 705, 5.2, "center")
 
-	const paymentBottoms = [758.4, 777.8, 797.2, 820.1]
+	const paymentBottoms = [757.18, 776.5, 795.94, 826.2]
 	data.paymentRows.slice(0, 4).forEach((row, index) => {
 		const bottom = paymentBottoms[index]!
-		drawPaymentCharacterCells(page, font, row, bottom, index === 3 ? 820.1 : undefined)
-		amount(page, font, amountValue(row.amount), 426.9, 162.3, bottom)
+		drawPaymentCharacterCells(page, font, row, bottom, index === 3 ? 826.2 : undefined)
+		boxedAmount(page, font, amountValue(row.amount), 421.27, 172.61, bottom)
 	})
-	text(page, font, data.machineValidationDetails, 23.4, 392.7, 850.1, 5.8)
-	text(page, font, data.receivingOfficeDetails, 426.9, 162.3, 850.1, 5.5)
+	text(page, font, data.machineValidationDetails, 18.84, 402.43, 860.1, 5.8)
+	text(page, font, data.receivingOfficeDetails, 421.27, 172.61, 860.1, 5.5)
 }
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1702MxFormData) {
 	const computed = calculateBir1702Mx(data)
 	drawHeader(page, font, data, 113.4)
-	check(page, font, data.activityInstruction === "single", 82.3, 94.9, 139.2)
-	check(page, font, data.activityInstruction === "multiple", 82.3, 94.9, 149.8)
+	coverTemplateValue(page, 292, 587.4, 316.5, 600.5)
+	coverTemplateValue(page, 474, 610.5, 498.4, 623.5)
+	check(page, font, data.activityInstruction === "single", 82.3, 94.9, 136.3)
+	check(page, font, data.activityInstruction === "multiple", 82.3, 94.9, 146.9)
 
 	const basisColumns: Record<Regime, readonly [number, number]> = {
 		exempt: [158.3, 164.3],
@@ -189,7 +182,8 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1702MxFormData) {
 		text(page, font, basis.agency, x, width, basisBottoms[0]!, 5.6)
 		text(page, font, basis.legalBasis, x, width, basisBottoms[1]!, 5.6)
 		text(page, font, basis.registeredActivity, x, width, basisBottoms[2]!, 5.6)
-		text(page, font, basis.specialTaxRate, x, width, basisBottoms[3]!, 6.2, "right")
+		if (regime === "special")
+			percentageDigits(page, font, basis.specialTaxRate, 381.91, 412.15, 251.09, 427.39, 442.87)
 		text(page, font, dateText(basis.effectivityFrom), x, width, basisBottoms[4]!, 5.8, "center")
 		text(page, font, dateText(basis.effectivityTo), x, width, basisBottoms[5]!, 5.8, "center")
 	})
@@ -261,8 +255,28 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1702MxFormData) {
 		drawRegimeAmounts(page, font, values, row.bottom)
 	})
 	REGIMES.forEach(regime => {
-		const [x, width] = REGIME_COLUMNS[regime]
-		text(page, font, data.incomeTaxRates[regime], x, width, 580.7, 6.4, "right")
+		if (regime === "special")
+			percentageDigits(
+				page,
+				font,
+				data.incomeTaxRates[regime],
+				321.29,
+				366.79,
+				579.65,
+				381.91,
+				397.03
+			)
+		if (regime === "regular")
+			percentageDigits(
+				page,
+				font,
+				data.incomeTaxRates[regime],
+				412.15,
+				457.51,
+				579.65,
+				472.78,
+				488.02
+			)
 	})
 	drawRegimeAmounts(
 		page,
@@ -319,8 +333,8 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1702MxFormData) {
 		) as Record<Regime, number>
 		drawRegimeAmounts(page, font, values, creditBottoms[index]!)
 	})
-	text(page, font, data.otherTaxCreditADescription, 30, 194, 850.5, 5.3)
-	text(page, font, data.otherTaxCreditBDescription, 30, 194, 861.8, 5.3)
+	text(page, font, data.otherTaxCreditADescription, 30, 194, 846.5, 5.3)
+	text(page, font, data.otherTaxCreditBDescription, 30, 194, 857.8, 5.3)
 	drawRegimeAmounts(
 		page,
 		font,
@@ -410,7 +424,7 @@ function drawPageThree(page: PDFPage, font: PDFFont, data: Bir1702MxFormData) {
 	const specialBottoms = [730.5, 744, 757.4, 770.9]
 	data.specialDeductions.slice(0, 4).forEach((row, index) => {
 		const bottom = specialBottoms[index]!
-		text(page, font, row.description, 27, 150, bottom, 5.2)
+		text(page, font, row.description, 33.24, 143.76, bottom, 5.2)
 		text(page, font, row.legalBasis, 177, 52, bottom, 4.8, "center")
 		drawRegimeAmounts(
 			page,
@@ -429,9 +443,16 @@ function drawPageThree(page: PDFPage, font: PDFFont, data: Bir1702MxFormData) {
 		) as Record<Regime, number>,
 		789.5
 	)
-	amount(page, font, computed.computations.regular.totalTaxableIncome, 410.9, 182.5, 827.2)
-	amount(page, font, computed.computations.regular.totalOrdinaryDeductions, 410.9, 182.5, 846.8)
-	amount(page, font, computed.regularCurrentNetOperatingLoss, 410.9, 182.5, 866.5)
+	boxedAmount(page, font, computed.computations.regular.totalTaxableIncome, 412.15, 181.37, 820.68)
+	boxedAmount(
+		page,
+		font,
+		computed.computations.regular.totalOrdinaryDeductions,
+		412.15,
+		181.37,
+		840
+	)
+	boxedAmount(page, font, computed.regularCurrentNetOperatingLoss, 412.15, 181.37, 860.4)
 }
 
 function drawNolcoTable(
@@ -461,43 +482,64 @@ function drawPageFour(page: PDFPage, font: PDFFont, data: Bir1702MxFormData) {
 	drawHeader(page, font, data, 116)
 	drawNolcoTable(page, font, data.nolcoRegularRows, 183.2)
 	amount(page, font, computed.computations.regular.totalNolcoApplied, 386.2, 102.4, 242.8)
-	amount(page, font, computed.computations.special.totalTaxableIncome, 410.9, 182.5, 288.5)
-	amount(page, font, computed.computations.special.totalOrdinaryDeductions, 410.9, 182.5, 308.4)
-	amount(page, font, computed.specialCurrentNetOperatingLoss, 410.9, 182.5, 324)
+	boxedAmount(page, font, computed.computations.special.totalTaxableIncome, 412.15, 181.37, 282.17)
+	boxedAmount(
+		page,
+		font,
+		computed.computations.special.totalOrdinaryDeductions,
+		412.15,
+		181.37,
+		301.49
+	)
+	boxedAmount(page, font, computed.specialCurrentNetOperatingLoss, 412.15, 181.37, 321.89)
 	drawNolcoTable(page, font, data.nolcoSpecialRows, 386.1)
 	amount(page, font, computed.computations.special.totalNolcoApplied, 386.2, 102.4, 445.5)
 
-	const mcitFirstBottoms = [493.6, 513, 529.8]
-	const mcitSecondBottoms = [599.3, 618.7, 637.3]
+	const mcitFirstBottoms = [487.15, 506.47, 525.91]
+	const mcitSecondBottoms = [592.87, 612.19, 631.66]
 	data.mcitRows.slice(0, 3).forEach((row, index) => {
-		text(page, font, row.year, 28.6, 85, mcitFirstBottoms[index]!, 6.2, "center")
-		amount(page, font, amountValue(row.normalIncomeTax), 114, 171, mcitFirstBottoms[index]!)
-		amount(page, font, amountValue(row.mcit), 285.2, 125.4, mcitFirstBottoms[index]!)
+		text(page, font, row.year, 33.24, 60.14, mcitFirstBottoms[index]!, 6.2, "center")
+		boxedAmount(
+			page,
+			font,
+			amountValue(row.normalIncomeTax),
+			94.34,
+			165.74,
+			mcitFirstBottoms[index]!
+		)
+		boxedAmount(page, font, amountValue(row.mcit), 261.05, 165.86, mcitFirstBottoms[index]!)
 		const excess = Math.max(0, amountValue(row.mcit) - amountValue(row.normalIncomeTax))
-		amount(page, font, excess, 410.9, 182.5, mcitFirstBottoms[index]!)
-		amount(
+		boxedAmount(page, font, excess, 427.87, 165.65, mcitFirstBottoms[index]!)
+		boxedAmount(
 			page,
 			font,
 			amountValue(row.appliedPreviousYears),
-			23.4,
-			157.6,
+			33.24,
+			135.86,
 			mcitSecondBottoms[index]!
 		)
-		amount(page, font, amountValue(row.expired), 181.2, 143.1, mcitSecondBottoms[index]!)
-		amount(page, font, amountValue(row.appliedCurrentYear), 324.6, 130.8, mcitSecondBottoms[index]!)
-		amount(
+		boxedAmount(page, font, amountValue(row.expired), 170.18, 135.38, mcitSecondBottoms[index]!)
+		boxedAmount(
+			page,
+			font,
+			amountValue(row.appliedCurrentYear),
+			306.65,
+			150.62,
+			mcitSecondBottoms[index]!
+		)
+		boxedAmount(
 			page,
 			font,
 			excess -
 				amountValue(row.appliedPreviousYears) -
 				amountValue(row.expired) -
 				amountValue(row.appliedCurrentYear),
-			455.7,
-			137.7,
+			458.23,
+			135.29,
 			mcitSecondBottoms[index]!
 		)
 	})
-	amount(page, font, computed.excessMcitAppliedCurrentYear, 324.6, 130.8, 655.9)
+	boxedAmount(page, font, computed.excessMcitAppliedCurrentYear, 306.65, 150.62, 652.06)
 
 	const drawRecon = (values: Record<Regime, string> | Record<Regime, number>, bottom: number) => {
 		drawRegimeAmounts(
@@ -509,39 +551,39 @@ function drawPageFour(page: PDFPage, font: PDFFont, data: Bir1702MxFormData) {
 			bottom
 		)
 	}
-	drawRecon(data.reconciliationNetIncome, 700.2)
-	const additionBottoms = [730, 744.9]
+	drawRecon(data.reconciliationNetIncome, 695.86)
+	const additionBottoms = [725.74, 740.62]
 	data.reconciliationAdditions.forEach((row, index) => {
-		text(page, font, row.description, 28, 196, additionBottoms[index]!, 5.3)
+		text(page, font, row.description, 33.24, 190.76, additionBottoms[index]! - 2.5, 5.3)
 		drawRecon(row.amounts, additionBottoms[index]!)
 	})
 	drawRecon(
 		Object.fromEntries(
 			REGIMES.map(regime => [regime, computed.reconciliation[regime].totalAdditions])
 		) as Record<Regime, number>,
-		759.8
+		755.5
 	)
-	const nonTaxableBottoms = [789.6, 804.5]
+	const nonTaxableBottoms = [785.26, 800.14]
 	data.reconciliationNonTaxable.forEach((row, index) => {
-		text(page, font, row.description, 28, 196, nonTaxableBottoms[index]!, 5.3)
+		text(page, font, row.description, 33.24, 190.76, nonTaxableBottoms[index]! - 2.5, 5.3)
 		drawRecon(row.amounts, nonTaxableBottoms[index]!)
 	})
-	const specialBottoms = [834.3, 849.2]
+	const specialBottoms = [830.04, 844.92]
 	data.reconciliationSpecialDeductions.forEach((row, index) => {
-		text(page, font, row.description, 28, 196, specialBottoms[index]!, 5.3)
+		text(page, font, row.description, 33.24, 190.76, specialBottoms[index]! - 2.5, 5.3)
 		drawRecon(row.amounts, specialBottoms[index]!)
 	})
 	drawRecon(
 		Object.fromEntries(
 			REGIMES.map(regime => [regime, computed.reconciliation[regime].totalDeductions])
 		) as Record<Regime, number>,
-		864.1
+		859.8
 	)
 	drawRecon(
 		Object.fromEntries(
 			REGIMES.map(regime => [regime, computed.reconciliation[regime].taxableIncome])
 		) as Record<Regime, number>,
-		879
+		874.68
 	)
 }
 
@@ -567,8 +609,7 @@ export async function buildFilledBir1702Mx(data: Bir1702MxFormData, templateByte
 			height: background.height,
 		})
 	})
-	output.registerFontkit(fontkit)
-	const font = await output.embedFont(await loadOverlayFont(), { subset: true })
+	const font = await output.embedFont(StandardFonts.Helvetica)
 	drawPageOne(output.getPage(0), font, data)
 	drawPageTwo(output.getPage(1), font, data)
 	drawPageThree(output.getPage(2), font, data)

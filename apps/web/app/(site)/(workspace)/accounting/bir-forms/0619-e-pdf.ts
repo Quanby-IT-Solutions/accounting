@@ -28,6 +28,7 @@ type TextPlacement = {
 	x: number
 	width: number
 	fieldBottom: number
+	bottomGap?: number
 	size?: number
 	align?: "left" | "right" | "center"
 }
@@ -89,19 +90,20 @@ const TEXT_PLACEMENTS = {
 		align: "center",
 	},
 	taxAgentAccreditationNo: { x: 131.78, width: 143.78, fieldBottom: 592.63, size: 7 },
-	cashBankAgency: { x: 117.62, width: 71.4, fieldBottom: 637.18, size: 7 },
-	cashNumber: { x: 189.5, width: 86.31, fieldBottom: 637.18, size: 7 },
+	cashBankAgency: { x: 117.62, width: 71.4, fieldBottom: 637.18, size: 7, bottomGap: 8.25 },
+	cashNumber: { x: 189.5, width: 86.31, fieldBottom: 637.18, size: 7, bottomGap: 8.25 },
 	cashAmount: { x: 392.35, width: 200.69, fieldBottom: 637.18, size: 8, align: "right" },
-	checkBankAgency: { x: 117.62, width: 71.4, fieldBottom: 655.42, size: 7 },
-	checkNumber: { x: 189.5, width: 86.31, fieldBottom: 655.42, size: 7 },
+	checkBankAgency: { x: 117.62, width: 71.4, fieldBottom: 655.42, size: 7, bottomGap: 8.25 },
+	checkNumber: { x: 189.5, width: 86.31, fieldBottom: 655.42, size: 7, bottomGap: 8.25 },
 	checkAmount: { x: 392.35, width: 200.69, fieldBottom: 655.42, size: 8, align: "right" },
 	taxDebitMemoBankAgency: {
 		x: 117.62,
 		width: 71.4,
 		fieldBottom: 673.66,
 		size: 6.5,
+		bottomGap: 8.25,
 	},
-	taxDebitMemoNumber: { x: 189.5, width: 86.31, fieldBottom: 673.66, size: 7 },
+	taxDebitMemoNumber: { x: 189.5, width: 86.31, fieldBottom: 673.66, size: 7, bottomGap: 8.25 },
 	taxDebitMemoAmount: {
 		x: 392.35,
 		width: 200.69,
@@ -109,9 +111,9 @@ const TEXT_PLACEMENTS = {
 		size: 8,
 		align: "right",
 	},
-	othersParticulars: { x: 18.36, width: 98.78, fieldBottom: 703.78, size: 7 },
-	othersBankAgency: { x: 117.62, width: 71.4, fieldBottom: 703.78, size: 7 },
-	othersNumber: { x: 189.5, width: 86.31, fieldBottom: 703.78, size: 7 },
+	othersParticulars: { x: 18.36, width: 98.78, fieldBottom: 703.78, size: 7, bottomGap: 8.25 },
+	othersBankAgency: { x: 117.62, width: 71.4, fieldBottom: 703.78, size: 7, bottomGap: 8.25 },
+	othersNumber: { x: 189.5, width: 86.31, fieldBottom: 703.78, size: 7, bottomGap: 8.25 },
 	othersAmount: { x: 392.35, width: 200.69, fieldBottom: 703.78, size: 8, align: "right" },
 } as const satisfies Record<string, TextPlacement>
 
@@ -161,21 +163,6 @@ const CHECK_PLACEMENTS = {
 	categoryGovernment: [523.2, 519.25],
 } as const
 
-const TEMPLATE_MARKERS = [
-	{ x0: 556.18, x1: 559.22, top: 334.07, bottom: 339.11 },
-	{ x0: 556.18, x1: 559.22, top: 352.31, bottom: 357.35 },
-	{ x0: 556.18, x1: 559.22, top: 370.55, bottom: 375.59 },
-	{ x0: 556.18, x1: 559.22, top: 399.59, bottom: 404.63 },
-	{ x0: 556.18, x1: 559.22, top: 417.83, bottom: 422.87 },
-	{ x0: 556.18, x1: 559.22, top: 436.09, bottom: 441.13 },
-	{ x0: 556.18, x1: 559.22, top: 454.33, bottom: 459.37 },
-	{ x0: 556.18, x1: 559.22, top: 472.69, bottom: 477.73 },
-	{ x0: 556.18, x1: 559.22, top: 631.96, bottom: 637 },
-	{ x0: 556.18, x1: 559.22, top: 650.2, bottom: 655.24 },
-	{ x0: 556.18, x1: 559.22, top: 668.44, bottom: 673.48 },
-	{ x0: 556.18, x1: 559.22, top: 697.12, bottom: 702.16 },
-] as const
-
 function sanitizePdfText(value: string) {
 	return value
 		.replace(/[–—]/g, "-")
@@ -195,9 +182,14 @@ function fitText(font: PDFFont, value: string, width: number, preferredSize: num
 	)
 }
 
-function baselineForFieldBottom(font: PDFFont, size: number, fieldBottom: number) {
+function baselineForFieldBottom(
+	font: PDFFont,
+	size: number,
+	fieldBottom: number,
+	bottomGap = FIELD_BOTTOM_GAP
+) {
 	const descender = font.heightAtSize(size) - font.heightAtSize(size, { descender: false })
-	return PDF_PAGE_HEIGHT - fieldBottom + FIELD_BOTTOM_GAP + descender
+	return PDF_PAGE_HEIGHT - fieldBottom + bottomGap + descender
 }
 
 function drawPlacedText(page: PDFPage, font: PDFFont, value: string, placement: TextPlacement) {
@@ -212,7 +204,7 @@ function drawPlacedText(page: PDFPage, font: PDFFont, value: string, placement: 
 				: placement.x + 3
 	page.drawText(text, {
 		x,
-		y: baselineForFieldBottom(font, size, placement.fieldBottom),
+		y: baselineForFieldBottom(font, size, placement.fieldBottom, placement.bottomGap),
 		font,
 		size,
 		maxWidth: placement.width - 6,
@@ -272,10 +264,9 @@ function coverRect(
 	})
 }
 
-function eraseTemplateArtifacts(page: PDFPage, white: Color, gray: Color) {
+function eraseTemplateArtifacts(page: PDFPage, white: Color) {
 	coverRect(page, { x0: 471.2, x1: 512.4, top: 133.5, bottom: 147 }, white, 0)
 	coverRect(page, { x0: 553.2, x1: 574.8, top: 133.2, bottom: 147 }, white, 0)
-	for (const marker of TEMPLATE_MARKERS) coverRect(page, marker, gray)
 }
 
 function drawMachineValidationDetails(page: PDFPage, font: PDFFont, value: string) {
@@ -306,7 +297,7 @@ export async function buildFilledBir0619E(
 	const page = pdf.getPages()[0]
 	if (!page) throw new Error("The BIR Form 0619-E template has no first page.")
 	const font = await pdf.embedFont(StandardFonts.Helvetica)
-	eraseTemplateArtifacts(page, rgb(1, 1, 1), rgb(0.651, 0.651, 0.651))
+	eraseTemplateArtifacts(page, rgb(1, 1, 1))
 
 	const plainText = {
 		atc: data.atc,

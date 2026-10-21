@@ -300,7 +300,7 @@ export function Bir2550QFormModal({
 			<DialogContent
 				className={
 					fullscreen
-						? "flex h-screen max-h-screen w-screen max-w-none flex-col rounded-none p-0"
+						? "flex h-screen max-h-screen w-screen max-w-none flex-col rounded-none p-0 sm:max-w-none"
 						: "flex h-[92vh] max-h-[92vh] w-[96vw] max-w-[96vw] flex-col p-0 sm:max-w-[96vw]"
 				}
 			>

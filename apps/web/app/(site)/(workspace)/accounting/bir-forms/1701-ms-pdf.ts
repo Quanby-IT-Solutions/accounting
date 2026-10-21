@@ -21,8 +21,88 @@ import {
 	type ComputedParty,
 	type Party,
 } from "./1701-ms-model"
+import { pdfTinDigits } from "./pdf-character-cells"
 
 export const BIR_1701_MS_TEMPLATE_URL = "/bir-forms/1701-MS-August-2024-Fillable-01.pdf"
+
+// The supplied AcroForm comb counts differ from the printed payment columns.
+// Use the measured tick boundaries so a digit always occupies its intended cell.
+const PRINTED_CELL_FIELDS: Readonly<
+	Record<string, { ticks: readonly number[]; bottom: number; page: number; date?: boolean }>
+> = {
+	"Drawee BankAgency": {
+		ticks: [111.87, 125.97, 140.23, 154.33, 168.53, 182.83, 197.08],
+		bottom: 796.87,
+		page: 0,
+	},
+	"Number": {
+		ticks: [197.08, 211.53, 225.95, 240.25, 254.95, 269.35, 283.65, 297.95, 312.65, 327.65, 341.95],
+		bottom: 796.87,
+		page: 0,
+	},
+	"36 DATE": {
+		ticks: [341.95, 356.48, 370.93, 386.18, 401.43, 416.68, 431.83, 447.08, 461.87],
+		bottom: 796.87,
+		page: 0,
+		date: true,
+	},
+	"undefined_30": {
+		ticks: [111.87, 125.97, 140.23, 154.33, 168.53, 182.83, 197.08],
+		bottom: 809.38,
+		page: 0,
+	},
+	"undefined_31": {
+		ticks: [197.08, 211.53, 225.95, 240.25, 254.95, 269.35, 283.65, 297.95, 312.65, 327.65, 341.95],
+		bottom: 809.38,
+		page: 0,
+	},
+	"37 DATE": {
+		ticks: [341.95, 356.48, 370.93, 386.18, 401.43, 416.68, 431.83, 447.08, 461.87],
+		bottom: 809.38,
+		page: 0,
+		date: true,
+	},
+	"undefined_33": {
+		ticks: [197.08, 211.53, 225.95, 240.25, 254.95, 269.35, 283.65, 297.95, 312.65, 327.65, 341.95],
+		bottom: 821.88,
+		page: 0,
+	},
+	"38 DATE": {
+		ticks: [341.95, 356.48, 370.93, 386.18, 401.43, 416.68, 431.83, 447.08, 461.87],
+		bottom: 821.88,
+		page: 0,
+		date: true,
+	},
+	"Machine ValidationRevenue Official Receipt Details if not filed with an Authorized Agent Bank": {
+		ticks: [14.85, 28.4, 41.95, 55.7, 69.67, 83.82, 97.82, 111.87],
+		bottom: 844.77,
+		page: 0,
+	},
+	"undefined_35": {
+		ticks: [111.87, 125.97, 140.23, 154.33, 168.53, 182.83, 197.08],
+		bottom: 844.77,
+		page: 0,
+	},
+	"undefined_36": {
+		ticks: [197.08, 211.53, 225.95, 240.25, 254.95, 269.35, 283.65, 297.95, 312.65, 327.65, 341.95],
+		bottom: 844.77,
+		page: 0,
+	},
+	"undefined_37": {
+		ticks: [341.95, 356.48, 370.93, 386.18, 401.43, 416.68, 431.83, 447.08, 461.87],
+		bottom: 844.77,
+		page: 0,
+		date: true,
+	},
+	"TIN P2": {
+		ticks: [
+			14.85, 28.1, 41.3, 54.65, 68.12, 81.62, 94.97, 108.43, 121.93, 135.28, 149.98, 164.68, 179.38,
+			194.08, 208.78,
+		],
+		bottom: 99.2,
+		page: 1,
+	},
+}
 
 function clean(value: string) {
 	return value
@@ -40,15 +120,34 @@ function dateText(value: string) {
 }
 
 function whole(value: number | string) {
-	return formatWhole(typeof value === "string" ? amountValue(value) : value)
+	return formatWhole(typeof value === "string" ? amountValue(value) : value).replace(/,/g, "")
 }
 
 function text(form: PDFForm, name: string, value: string, size = 7) {
 	const field = form.getFieldMaybe(name)
 	if (!(field instanceof PDFTextField)) return
-	const normalized = clean(value)
+	// Normalize values to the printed cell count before the appearance pass.
+	const normalized =
+		name === "TIN P2"
+			? pdfTinDigits(value)
+			: PRINTED_CELL_FIELDS[name]?.date
+				? clean(value).replace(/\D/g, "")
+				: clean(value)
+	if (name === "34 TIN") field.removeMaxLength()
+	const printedCells = PRINTED_CELL_FIELDS[name]
+	if (printedCells) field.setMaxLength(printedCells.ticks.length - 1)
 	const maxLength = field.getMaxLength()
-	field.setText(maxLength ? normalized.slice(0, maxLength) : normalized)
+	if (maxLength && normalized.length > maxLength) {
+		if (/^-?[\d.,/]+$/.test(normalized)) {
+			throw new Error(
+				`The value for ${name} exceeds the BIR form field capacity (${maxLength} characters).`
+			)
+		}
+		// Keep descriptive values complete when the template's legacy comb limit is too short.
+		field.disableCombing()
+		field.removeMaxLength()
+	}
+	field.setText(normalized)
 	try {
 		field.setFontSize(size)
 	} catch {
@@ -394,7 +493,7 @@ export async function buildFilledBir1701Ms(
 	const pages = pdf.getPages()
 	const pageIndexByRef = new Map(pages.map((page, index) => [page.ref.toString(), index]))
 	const textOverlays = form.getFields().flatMap(field => {
-		if (!(field instanceof PDFTextField) || field.getName() === "undefined_37") return []
+		if (!(field instanceof PDFTextField) || PRINTED_CELL_FIELDS[field.getName()]) return []
 		const value = field.getText()
 		if (!value) return []
 		return field.acroField.getWidgets().map(widget => {
@@ -496,9 +595,11 @@ export async function buildFilledBir1701Ms(
 			continue
 		}
 		while (size > 4 && overlayFont.widthOfTextAtSize(overlay.value, size) > width - 4) size -= 0.25
-		let value = overlay.value
-		while (value.length > 1 && overlayFont.widthOfTextAtSize(value, size) > width - 4) {
-			value = value.slice(0, -1)
+		const value = overlay.value
+		if (overlayFont.widthOfTextAtSize(value, size) > width - 4) {
+			throw new Error(
+				"The value is too long to fit within its BIR 1701-MS field. Shorten it before generating the PDF."
+			)
 		}
 		const textWidth = overlayFont.widthOfTextAtSize(value, size)
 		const drawX =
@@ -516,19 +617,40 @@ export async function buildFilledBir1701Ms(
 		})
 	}
 
-	const otherPaymentDate = dateText(rows[3]?.date ?? "")
-	if (otherPaymentDate) {
-		const page = completedPages[0]
-		const size = 5.5
-		const left = 342.4
-		const width = 118.17
-		const value = otherPaymentDate.slice(0, 10)
-		const cellWidth = width / 10
+	// Replace preprinted continuation branch zeros with the actual branch at the same size.
+	for (const [left, right] of [
+		[139.02, 145.69],
+		[153.83, 160.5],
+		[168.53, 175.2],
+		[183.23, 189.9],
+		[197.83, 204.5],
+	]) {
+		completedPages[1]?.drawRectangle({
+			x: left! - 0.3,
+			y: 936 - 98.92,
+			width: right! - left! + 0.6,
+			height: 12,
+			color: rgb(1, 1, 1),
+		})
+	}
+	for (const [name, cells] of Object.entries(PRINTED_CELL_FIELDS)) {
+		const field = form.getFieldMaybe(name)
+		if (!(field instanceof PDFTextField)) continue
+		const value = field.getText() ?? ""
+		if (value.length > cells.ticks.length - 1)
+			throw new Error(`The value for ${name} exceeds the printed cell capacity.`)
+		const page = completedPages[cells.page]
+		if (!page) continue
+		const size = 6.5
+		const descender =
+			overlayFont.heightAtSize(size) - overlayFont.heightAtSize(size, { descender: false })
 		for (const [index, character] of [...value].entries()) {
-			const characterWidth = overlayFont.widthOfTextAtSize(character, size)
-			page?.drawText(character, {
-				x: left + cellWidth * index + (cellWidth - characterWidth) / 2,
-				y: 94,
+			if (character === " ") continue
+			const left = cells.ticks[index]!
+			const right = cells.ticks[index + 1]!
+			page.drawText(character, {
+				x: left + (right - left - overlayFont.widthOfTextAtSize(character, size)) / 2,
+				y: page.getHeight() - cells.bottom + 2 + descender,
 				size,
 				font: overlayFont,
 				color: rgb(0, 0, 0),

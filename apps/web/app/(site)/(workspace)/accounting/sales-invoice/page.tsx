@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import {
 	Cancel01Icon,
@@ -97,6 +97,7 @@ import {
 import {
 	calculateInvoiceEditorTotals,
 	createSalesInvoiceEditorLine,
+	inferInvoiceOcrTax,
 	normalizeSalesInvoiceOcr,
 	type SalesInvoiceEditorLine,
 } from "@/features/sales-invoice-official-receipt/lib/sales-invoice-form-model"
@@ -104,6 +105,11 @@ import {
 	SourceDocumentOcrDialog,
 	type SourceDocumentOcrResult,
 } from "@/features/source-document-ocr/components/source-document-ocr-dialog"
+import {
+	invoiceOcrAmountMismatch,
+	invoiceOcrTotals,
+	matchInvoiceOcrParty,
+} from "@/features/source-document-ocr/lib/invoice-ocr-mapping"
 import { useRequestVoidTransactionMutation } from "@/features/void-transactions/api/use-void-transactions"
 
 import { RecordPagination, useRecordPagination } from "../components/record-pagination"
@@ -704,6 +710,14 @@ export default function SalesInvoicePage() {
 	const [openProductServiceLineId, setOpenProductServiceLineId] = useState<string | null>(null)
 	const [createItemLineId, setCreateItemLineId] = useState<string | null>(null)
 	const [isOcrOpen, setIsOcrOpen] = useState(false)
+	const ocrSession = useRef({ returnToForm: false, applied: false })
+	const ocrImported = useRef(false)
+	const [pendingOcr, setPendingOcr] = useState<SourceDocumentOcrResult | null>(null)
+	const [ocrReview, setOcrReview] = useState<string[]>([])
+	const [ocrSourceAmounts, setOcrSourceAmounts] = useState<{ total: string; vat: string } | null>(
+		null
+	)
+	const [ocrNeedsTaxReview, setOcrNeedsTaxReview] = useState(false)
 	const [formState, setFormState] = useState<InvoiceFormState>(EMPTY_FORM)
 	const [formError, setFormError] = useState<string | null>(null)
 	const [actionError, setActionError] = useState<string | null>(null)
@@ -745,62 +759,152 @@ export default function SalesInvoicePage() {
 		}
 	}, [router, searchParams])
 
-	function applyOcrResult(result: SourceDocumentOcrResult) {
+	function openInvoiceOcr() {
+		ocrSession.current = { returnToForm: isFormOpen, applied: false }
+		setIsFormOpen(false)
+		setIsOcrOpen(true)
+	}
+
+	function changeOcrOpen(open: boolean) {
+		setIsOcrOpen(open)
+		if (!open && ocrSession.current.returnToForm && !ocrSession.current.applied) setIsFormOpen(true)
+	}
+
+	function cancelOcrReplacement() {
+		setPendingOcr(null)
+		if (ocrSession.current.returnToForm) setIsFormOpen(true)
+	}
+
+	function commitOcrResult(result: SourceDocumentOcrResult) {
+		ocrImported.current = true
 		const extracted = normalizeSalesInvoiceOcr(result)
-		const firstCustomer = setupOptions.customers[0]
-		const documentType = issuingScope === "services_only" ? "service_invoice" : "sales_invoice"
-		const firstItem = firstItemForDocumentType(setupOptions.items, documentType)
-		const extractedLines = extracted.lines.map(line => ({
-			...line,
-			productServiceId: firstItem?.id ?? "",
-			productServiceName: line.productServiceName || firstItem?.name || "",
-		}))
-		const fallbackLine = createSalesInvoiceEditorLine({
-			productServiceId: firstItem?.id ?? "",
-			productServiceName: firstItem?.name ?? "",
-			description: firstItem?.name || firstItem?.description || "",
-			unitPrice:
-				extracted.totalSalesVatInclusive !== "0.00"
-					? extracted.totalSalesVatInclusive
-					: firstItem?.unitPrice || "0.00",
+		const keepCurrent = ocrSession.current.returnToForm
+		const sourceAmounts = invoiceOcrTotals(result)
+		setOcrSourceAmounts(sourceAmounts)
+		const inferredTax = inferInvoiceOcrTax(extracted.lines, sourceAmounts)
+		const recognizedTax = inferredTax
+			? setupOptions.taxes.find(
+					tax => tax.taxType === "vatable" && Math.abs(Number(tax.rate) - inferredTax.rate) < 0.0001
+				)
+			: undefined
+		const appliedTaxId = (keepCurrent ? formState.taxConfigId : "") || recognizedTax?.id || ""
+		const priceBasis =
+			inferredTax?.priceBasis ?? (keepCurrent ? formState.priceBasis : EMPTY_FORM.priceBasis)
+		const documentType = keepCurrent
+			? formState.documentType
+			: issuingScope === "services_only"
+				? "service_invoice"
+				: "sales_invoice"
+		const customer = matchInvoiceOcrParty(
+			setupOptions.customers.filter(item => item.status === "Active"),
+			extracted.customerName,
+			extracted.customerTin
+		)
+		const extractedLines = extracted.lines.map(line => {
+			const item = matchInvoiceOcrParty(
+				setupOptions.items.filter(item => itemMatchesDocumentType(item, documentType)),
+				line.description,
+				""
+			)
+			return {
+				...line,
+				productServiceId: item?.id ?? "",
+				productServiceName: item?.name || line.description,
+				taxConfigId: appliedTaxId || (item ? taxConfigIdForItem(item, setupOptions.taxes) : ""),
+				vatInclusive: priceBasis === "inclusive",
+			}
 		})
-		setFormMode("create")
-		setEditingId(null)
+		const missingTax =
+			!appliedTaxId && (!extractedLines.length || extractedLines.some(line => !line.taxConfigId))
+		setOcrNeedsTaxReview(missingTax)
+		setOcrReview(
+			[
+				!extracted.transactionDate
+					? "Check the invoice date against the source; it was missing or ambiguous."
+					: "",
+				extractedLines.some(line => !line.productServiceId)
+					? "Match the scanned items to Products & Services before saving."
+					: "",
+				!extractedLines.length
+					? "No invoice line items were recognized. Enter or review the items before saving."
+					: "",
+				missingTax
+					? "Select or confirm the tax treatment before saving. Unreadable tax has not been assumed."
+					: "",
+			].filter(Boolean)
+		)
+		if (!keepCurrent) {
+			setFormMode("create")
+			setEditingId(null)
+		}
 		setFormError(null)
-		setFormState(prev => ({
-			...prev,
-			documentType,
-			customerId: prev.customerId || firstCustomer?.id || "",
-			customerName: extracted.customerName || prev.customerName,
-			customerTin: extracted.customerTin || prev.customerTin,
-			customerAddress: extracted.customerAddress || prev.customerAddress,
-			businessStyle: extracted.businessStyle || prev.businessStyle,
-			transactionDate: extracted.transactionDate || prev.transactionDate,
-			terms: extracted.terms || prev.terms,
-			oscaPwdIdNo: extracted.oscaPwdIdNo || prev.oscaPwdIdNo,
-			cardholderSignature: extracted.cardholderSignature || prev.cardholderSignature,
-			scPwdDiscount: extracted.scPwdDiscount,
-			withholdingTax: extracted.withholdingTax,
-			additionalVat: extracted.additionalVat,
-			lineItems: extractedLines.length ? extractedLines : [fallbackLine],
-			productServiceId: prev.productServiceId || firstItem?.id || "",
-			productServiceName:
-				extractedLines[0]?.productServiceName || firstItem?.name || prev.productServiceName,
-			description:
-				extractedLines[0]?.description ||
-				firstItem?.description ||
-				firstItem?.name ||
-				prev.description,
-			quantity: "1",
-			unitPrice: extractedLines[0]?.unitPrice || fallbackLine.unitPrice || prev.unitPrice,
-			notes: [
-				extracted.invoiceNumber ? `OCR invoice no.: ${extracted.invoiceNumber}` : "",
-				extracted.vatAmount !== "0.00" ? `OCR VAT: ${extracted.vatAmount}` : "",
-			]
-				.filter(Boolean)
-				.join(" | "),
-		}))
+		setFormState(prev => {
+			const base = keepCurrent
+				? prev
+				: {
+						...EMPTY_FORM,
+						companyId: prev.companyId,
+						branchId: prev.branchId,
+						terminalId: prev.terminalId,
+						transactionDate: "",
+					}
+			const lineItems = extractedLines.length
+				? extractedLines
+				: keepCurrent
+					? base.lineItems
+					: [
+							createSalesInvoiceEditorLine({
+								id: "ocr-line-unreadable",
+								quantity: "",
+								unitPrice: "",
+							}),
+						]
+			return {
+				...base,
+				documentType,
+				taxConfigId: appliedTaxId,
+				priceBasis,
+				customerId:
+					extracted.customerName || extracted.customerTin ? (customer?.id ?? "") : base.customerId,
+				customerName: extracted.customerName || customer?.name || base.customerName,
+				customerTin: extracted.customerTin || customer?.tin || base.customerTin,
+				customerAddress: extracted.customerAddress || customer?.address || base.customerAddress,
+				businessStyle: extracted.businessStyle || base.businessStyle,
+				transactionDate: extracted.transactionDate || base.transactionDate,
+				dueDate: extracted.dueDate || base.dueDate,
+				terms: extracted.terms || base.terms,
+				oscaPwdIdNo: extracted.oscaPwdIdNo || base.oscaPwdIdNo,
+				cardholderSignature: extracted.cardholderSignature || base.cardholderSignature,
+				scPwdDiscount: extracted.scPwdDiscount || base.scPwdDiscount,
+				withholdingTax: extracted.withholdingTax || base.withholdingTax,
+				additionalVat: extracted.additionalVat || base.additionalVat,
+				lineItems,
+				productServiceId: lineItems[0]?.productServiceId ?? "",
+				productServiceName: lineItems[0]?.productServiceName ?? "",
+				description: lineItems[0]?.description ?? "",
+				quantity: lineItems[0]?.quantity ?? "",
+				unitPrice: lineItems[0]?.unitPrice ?? "",
+				notes: [
+					base.notes,
+					`Source document: ${result.sourceFile.name}`,
+					extracted.invoiceNumber ? `Source invoice no.: ${extracted.invoiceNumber}` : "",
+				]
+					.filter(Boolean)
+					.join("\n"),
+			}
+		})
+		setPendingOcr(null)
 		setIsFormOpen(true)
+	}
+
+	function applyOcrResult(result: SourceDocumentOcrResult) {
+		ocrSession.current.applied = true
+		const hasCurrentValues =
+			formState.customerName.trim() ||
+			formState.notes.trim() ||
+			formState.lineItems.some(line => line.description.trim() || Number(line.unitPrice) > 0)
+		if (ocrSession.current.returnToForm && hasCurrentValues) setPendingOcr(result)
+		else commitOcrResult(result)
 	}
 
 	const listInput = useMemo<InvoiceListInput>(
@@ -837,15 +941,17 @@ export default function SalesInvoicePage() {
 						options.terminals.find(terminal => terminal.id === prev.terminalId) ??
 						options.terminals.find(terminal => terminal.branchId === prev.branchId) ??
 						options.terminals[0]
-					const firstCustomer =
-						options.customers.find(customer => customer.id === prev.customerId) ??
-						options.customers[0]
+					const imported = ocrImported.current
+					const firstCustomer = imported
+						? matchInvoiceOcrParty(options.customers, prev.customerName, prev.customerTin)
+						: (options.customers.find(customer => customer.id === prev.customerId) ??
+							options.customers[0])
 					const firstItem =
 						options.items.find(
 							item =>
 								item.id === prev.productServiceId &&
 								itemMatchesDocumentType(item, prev.documentType)
-						) ?? firstItemForDocumentType(options.items, prev.documentType)
+						) ?? (imported ? undefined : firstItemForDocumentType(options.items, prev.documentType))
 
 					return {
 						...prev,
@@ -868,7 +974,7 @@ export default function SalesInvoicePage() {
 									taxConfigId: line.taxConfigId || taxConfigIdForItem(lineItem, options.taxes),
 								}
 							}
-							if (index > 0 || !firstItem) return line
+							if (line.id.startsWith("ocr-line-") || index > 0 || !firstItem) return line
 							return {
 								...line,
 								productServiceId: firstItem.id,
@@ -1205,7 +1311,14 @@ export default function SalesInvoicePage() {
 			withholdingTax: formState.withholdingTax,
 			additionalVat: formState.additionalVat,
 		},
-		setupOptions.taxes
+		setupOptions.taxes,
+		ocrNeedsTaxReview ? 0 : 0.12,
+		{ taxConfigId: formState.taxConfigId, priceBasis: formState.priceBasis }
+	)
+	const ocrTotalsMismatch = Boolean(
+		ocrSourceAmounts &&
+		(invoiceOcrAmountMismatch(Number(editorTotals.totalAmountDue), ocrSourceAmounts.total) ||
+			invoiceOcrAmountMismatch(Number(editorTotals.vatAmount), ocrSourceAmounts.vat))
 	)
 	const quantityValue = Math.max(parseMoney(firstEditorLine.quantity), 0)
 	const unitPriceValue = Math.max(parseMoney(firstEditorLine.unitPrice), 0)
@@ -1294,6 +1407,10 @@ export default function SalesInvoicePage() {
 	}
 
 	function openCreateDialog() {
+		ocrImported.current = false
+		setOcrSourceAmounts(null)
+		setOcrReview([])
+		setOcrNeedsTaxReview(false)
 		setFormMode("create")
 		setEditingId(null)
 		setFormError(null)
@@ -1343,6 +1460,10 @@ export default function SalesInvoicePage() {
 	}
 
 	function openEditDialog(invoice: SalesInvoiceRow) {
+		ocrImported.current = false
+		setOcrSourceAmounts(null)
+		setOcrReview([])
+		setOcrNeedsTaxReview(false)
 		const customer = lookupById(setupOptions.customers, invoice.customerId)
 		const firstLine = invoice.lineItems[0]
 		const item = lookupById(setupOptions.items, firstLine?.productServiceId)
@@ -1375,6 +1496,7 @@ export default function SalesInvoicePage() {
 	}
 
 	function updateForm(key: keyof InvoiceFormState, value: string) {
+		if (key === "taxConfigId" && value) setOcrNeedsTaxReview(false)
 		setFormState(prev => {
 			if (key === "branchId") {
 				const nextTerminal =
@@ -1506,10 +1628,17 @@ export default function SalesInvoicePage() {
 						...line,
 						productServiceId: nextProductServiceId,
 						productServiceName: item?.name || line.productServiceName,
-						unit: item?.unit || line.unit,
-						description: item?.name || item?.description || line.description,
+						unit: line.id.startsWith("ocr-line-")
+							? line.unit || item?.unit || "unit"
+							: item?.unit || line.unit,
+						description: line.id.startsWith("ocr-line-")
+							? line.description || item?.name || ""
+							: item?.name || item?.description || line.description,
 						taxConfigId: current.taxConfigId || taxConfigIdForItem(item, options.taxes),
-						unitPrice: itemUnitPrice(item, line.unitPrice),
+						unitPrice:
+							line.id.startsWith("ocr-line-") && line.unitPrice.trim()
+								? line.unitPrice
+								: itemUnitPrice(item, line.unitPrice),
 					}
 				}
 
@@ -1614,6 +1743,14 @@ export default function SalesInvoicePage() {
 			: undefined
 		const customerId = customerIdOverride ?? toPositiveNumber(formState.customerId, "Customer ID")
 		if (!formState.transactionDate) throw new Error("Invoice date is required.")
+		if (ocrTotalsMismatch)
+			throw new Error("Match the invoice total and VAT to the source document before saving.")
+		if (
+			ocrNeedsTaxReview &&
+			!formState.taxConfigId &&
+			formState.lineItems.some(line => !line.taxConfigId)
+		)
+			throw new Error("Review and select the invoice tax treatment before saving.")
 		if (!formState.customerName.trim()) throw new Error("Registered name is required.")
 		if (!formState.lineItems.length) throw new Error("At least one line item is required.")
 		if (formState.discountEnabled) {
@@ -1632,13 +1769,11 @@ export default function SalesInvoicePage() {
 						item.id === line.productServiceId &&
 						itemMatchesDocumentType(item, formState.documentType)
 				) ??
-				setupOptions.items.find(
-					item =>
-						itemMatchesDocumentType(item, formState.documentType) &&
-						(normalizeLookup(item.name) === normalizeLookup(line.productServiceName) ||
-							normalizeLookup(item.name) === normalizeLookup(line.description))
-				) ??
-				firstItemForDocumentType(setupOptions.items, formState.documentType)
+				matchInvoiceOcrParty(
+					setupOptions.items.filter(item => itemMatchesDocumentType(item, formState.documentType)),
+					line.productServiceName || line.description,
+					""
+				)
 			if (!selectedItem) {
 				throw new Error(`Select a catalog item on line ${index + 1}.`)
 			}
@@ -1654,7 +1789,11 @@ export default function SalesInvoicePage() {
 			const description = line.description.trim() || line.productServiceName.trim()
 			if (!description) throw new Error(`Articles is required on line ${index + 1}.`)
 			toPositiveNumber(line.quantity, `Quantity on line ${index + 1}`)
-			if (!Number.isFinite(Number(line.unitPrice)) || Number(line.unitPrice) < 0) {
+			if (
+				!line.unitPrice.trim() ||
+				!Number.isFinite(Number(line.unitPrice)) ||
+				Number(line.unitPrice) < 0
+			) {
 				throw new Error(`Unit price on line ${index + 1} cannot be negative.`)
 			}
 			return {
@@ -1838,6 +1977,9 @@ export default function SalesInvoicePage() {
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex flex-wrap items-center justify-end gap-2">
+					<Button type="button" variant="outline" onClick={openInvoiceOcr}>
+						Upload or scan invoice
+					</Button>
 					<Button type="button" onClick={openCreateDialog}>
 						Create {documentTitle}
 					</Button>
@@ -2135,6 +2277,45 @@ export default function SalesInvoicePage() {
 									? "The invoice number is assigned automatically from the configured document series."
 									: "The invoice number is assigned automatically from the configured document series."}
 							</DialogDescription>
+							<Button
+								type="button"
+								variant="outline"
+								className="mt-3 w-fit"
+								onClick={openInvoiceOcr}
+							>
+								Upload or scan invoice
+							</Button>
+							{ocrReview.length ? (
+								<p role="status" className="text-muted-foreground mt-2 text-xs">
+									{ocrReview.join(" ")}
+								</p>
+							) : null}
+							{ocrSourceAmounts && (ocrSourceAmounts.total || ocrSourceAmounts.vat) ? (
+								<div
+									role={ocrTotalsMismatch ? "alert" : "status"}
+									className="mt-2 rounded-md border px-3 py-2 text-xs"
+								>
+									<p>
+										Source total:{" "}
+										{ocrSourceAmounts.total
+											? formatCurrency(ocrSourceAmounts.total)
+											: "Not detected"}{" "}
+										· Source VAT:{" "}
+										{ocrSourceAmounts.vat ? formatCurrency(ocrSourceAmounts.vat) : "Not detected"}
+									</p>
+									<p
+										className={
+											ocrTotalsMismatch ? "text-destructive mt-1" : "text-muted-foreground mt-1"
+										}
+									>
+										Form total: {formatCurrency(editorTotals.totalAmountDue)} · VAT:{" "}
+										{formatCurrency(editorTotals.vatAmount)}.{" "}
+										{ocrTotalsMismatch
+											? "Review line amounts, price basis and tax treatment to match the source before saving."
+											: "Amounts match the recognized source values."}
+									</p>
+								</div>
+							) : null}
 						</DialogHeader>
 
 						<div className="min-h-0 flex-1 overflow-hidden px-6 py-4">
@@ -2261,27 +2442,15 @@ export default function SalesInvoicePage() {
 											<div className="min-w-0 space-y-2">
 												<Label htmlFor="invoice-tax-treatment">Tax Treatment</Label>
 												<Select
-													value={
-														formState.taxConfigId ||
-														firstEditorLine.taxConfigId ||
-														setupOptions.taxes[0]?.id ||
-														""
-													}
+													value={formState.taxConfigId || firstEditorLine.taxConfigId || ""}
 													onValueChange={value => updateForm("taxConfigId", value ?? "")}
 												>
 													<SelectTrigger id="invoice-tax-treatment" className="h-9 w-full">
 														<SelectValue placeholder="Select tax treatment">
-															{value =>
-																taxTreatmentLabel(
-																	setupOptions.taxes.find(tax => tax.id === value) ?? {
-																		id: value,
-																		code: "",
-																		name: "Select tax treatment",
-																		taxType: "vatable",
-																		rate: "0.12",
-																	}
-																)
-															}
+															{value => {
+																const tax = setupOptions.taxes.find(item => item.id === value)
+																return tax ? taxTreatmentLabel(tax) : "Select tax treatment"
+															}}
 														</SelectValue>
 													</SelectTrigger>
 													<SelectContent>
@@ -2491,7 +2660,7 @@ export default function SalesInvoicePage() {
 															0
 														)
 														const lineTax = setupOptions.taxes.find(
-															tax => tax.id === line.taxConfigId
+															tax => tax.id === (formState.taxConfigId || line.taxConfigId)
 														)
 														const lineAmount =
 															formState.priceBasis === "exclusive" && lineTax?.taxType === "vatable"
@@ -2914,10 +3083,39 @@ export default function SalesInvoicePage() {
 					/>
 				)}
 
+				<Dialog
+					open={pendingOcr !== null}
+					onOpenChange={open => {
+						if (!open) cancelOcrReplacement()
+					}}
+				>
+					<DialogContent>
+						<DialogHeader>
+							<DialogTitle>Replace invoice values?</DialogTitle>
+							<DialogDescription>
+								Use the recognized fields and line items from this document? Fields that were not
+								recognized will keep their current values.
+							</DialogDescription>
+						</DialogHeader>
+						<DialogFooter>
+							<Button type="button" variant="outline" onClick={cancelOcrReplacement}>
+								Keep current values
+							</Button>
+							<Button
+								type="button"
+								onClick={() => {
+									if (pendingOcr) commitOcrResult(pendingOcr)
+								}}
+							>
+								Use scanned values
+							</Button>
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
 				<SourceDocumentOcrDialog
 					type="invoices"
 					open={isOcrOpen}
-					onOpenChange={setIsOcrOpen}
+					onOpenChange={changeOcrOpen}
 					onApply={applyOcrResult}
 				/>
 			</div>

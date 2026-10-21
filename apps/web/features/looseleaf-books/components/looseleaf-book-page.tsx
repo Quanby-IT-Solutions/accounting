@@ -2,7 +2,7 @@
 
 import { useDeferredValue, useEffect, useMemo, useState } from "react"
 import type { Route } from "next"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { Delete02Icon, Edit02Icon, PlusSignIcon, ViewIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
@@ -71,6 +71,42 @@ const TAX_TREATMENTS = [
 	{ value: "zero_rated", label: "Zero Rated" },
 ] as const
 
+const BOOK_COLUMN_WIDTHS: Record<string, number> = {
+	documentDate: 128,
+	documentType: 104,
+	partyTin: 160,
+	partyName: 220,
+	partyAddress: 260,
+	invoiceNo: 180,
+	referenceNo: 220,
+	description: 280,
+	taxTreatment: 152,
+}
+const ACTIONS_COLUMN_WIDTH = 144
+const CURRENCY_FORMATTER = new Intl.NumberFormat("en-PH", {
+	style: "currency",
+	currency: "PHP",
+	minimumFractionDigits: 2,
+	maximumFractionDigits: 2,
+})
+
+function sourceCreationRoute(journalKind?: string, documentType?: string): Route {
+	if (journalKind === "cash_receipts") return "/accounting/receipts?create=1"
+	if (journalKind === "cash_disbursements") return "/accounting/payments?create=1"
+	return documentType === "purchase"
+		? "/accounting/accounts-payable?create=1"
+		: "/accounting/sales-invoice?create=1"
+}
+
+function isGeneratedBookRecord(record: LooseleafSourceDocument) {
+	return Boolean(
+		record.sourceModule ||
+		record.sourceRecordId ||
+		record.canonicalJournalEntryId ||
+		record.reversalOfId
+	)
+}
+
 function today() {
 	return new Date().toISOString().slice(0, 10)
 }
@@ -109,12 +145,7 @@ function formFromRecord(record: LooseleafSourceDocument): SourceForm {
 
 function currency(value: string | number | null | undefined) {
 	const parsed = Number(value ?? 0)
-	return new Intl.NumberFormat("en-PH", {
-		style: "currency",
-		currency: "PHP",
-		minimumFractionDigits: 2,
-		maximumFractionDigits: 2,
-	}).format(Number.isFinite(parsed) ? parsed : 0)
+	return CURRENCY_FORMATTER.format(Number.isFinite(parsed) ? parsed : 0)
 }
 
 function dateLabel(value: string) {
@@ -152,7 +183,6 @@ function displayValue(
 
 export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 	const definition = LOOSELEAF_BOOK_DEFINITIONS[kind]
-	const pathname = usePathname()
 	const router = useRouter()
 	const searchParams = useSearchParams()
 	const [search, setSearch] = useState("")
@@ -186,6 +216,27 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 
 	const payload = query.data
 	const records = useMemo(() => payload?.records ?? [], [payload?.records])
+	const tableLayout = useMemo(() => {
+		let fixedWidth = ACTIONS_COLUMN_WIDTH
+		let currencyCharacters = 0
+		const columns = definition.columns.map(column => {
+			if (column.format === "currency") {
+				const longestAmount = records.reduce(
+					(longest, record) =>
+						Math.max(longest, displayValue(record, column.key, column.format).length),
+					0
+				)
+				// Reserve space for the complete amount, cell padding and currency glyph.
+				const characters = Math.max(20, longestAmount + 6)
+				currencyCharacters += characters
+				return { ...column, width: `${characters}ch` }
+			}
+			const width = BOOK_COLUMN_WIDTHS[column.key] ?? 176
+			fixedWidth += width
+			return { ...column, width: `${width}px` }
+		})
+		return { columns, minWidth: `calc(${fixedWidth}px + ${currencyCharacters}ch)` }
+	}, [definition.columns, records])
 	const totalPages = Math.max(1, Math.ceil(records.length / pageSize))
 	const pageRecords = useMemo(() => {
 		const start = (page - 1) * pageSize
@@ -207,10 +258,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 	}, [records])
 
 	function openCreate() {
-		setEditing(null)
-		setForm(emptyForm(definition.documentType ?? "sale"))
-		setFormError(null)
-		setIsFormOpen(true)
+		router.push(sourceCreationRoute(definition.journalKind, definition.documentType))
 	}
 
 	useEffect(() => {
@@ -219,12 +267,8 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 		const requestedType = searchParams.get("documentType")
 		const documentType =
 			definition.documentType ?? (requestedType === "purchase" ? "purchase" : "sale")
-		setEditing(null)
-		setForm(emptyForm(documentType))
-		setFormError(null)
-		setIsFormOpen(true)
-		router.replace(pathname as Route, { scroll: false })
-	}, [definition.documentType, pathname, router, searchParams])
+		router.replace(sourceCreationRoute(definition.journalKind, documentType), { scroll: false })
+	}, [definition.documentType, definition.journalKind, router, searchParams])
 
 	function openEdit(record: LooseleafSourceDocument) {
 		setEditing(record)
@@ -365,87 +409,105 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 						</div>
 					</div>
 
-					<div className="overflow-x-auto">
-						<Table className="w-full min-w-[1180px] text-sm">
-							<TableHeader>
-								<TableRow className="bg-muted/60 border-b text-left">
-									{definition.columns.map(column => (
-										<TableHead
-											key={column.key}
-											className={`px-3 py-2 font-semibold ${
-												column.format === "currency" ? "text-right" : ""
-											}`}
-										>
-											{column.label}
-										</TableHead>
-									))}
-									<TableHead className="w-[132px] px-3 py-2 text-right font-semibold">
-										Actions
+					<Table className="w-full table-fixed text-sm" style={{ minWidth: tableLayout.minWidth }}>
+						<colgroup>
+							{tableLayout.columns.map(column => (
+								<col key={column.key} style={{ width: column.width }} />
+							))}
+							<col style={{ width: ACTIONS_COLUMN_WIDTH }} />
+						</colgroup>
+						<TableHeader>
+							<TableRow className="bg-muted/60 border-b text-left">
+								{tableLayout.columns.map(column => (
+									<TableHead
+										key={column.key}
+										className={`px-3 py-2 align-top font-semibold [overflow-wrap:anywhere] whitespace-normal ${
+											column.format === "currency" ? "text-right" : ""
+										}`}
+									>
+										{column.label}
 									</TableHead>
+								))}
+								<TableHead className="px-3 py-2 text-right align-top font-semibold">
+									Actions
+								</TableHead>
+							</TableRow>
+						</TableHeader>
+						<TableBody>
+							{records.length === 0 ? (
+								<TableRow>
+									<TableCell
+										colSpan={definition.columns.length + 1}
+										className="h-40 text-center text-slate-500 dark:text-slate-400"
+									>
+										No source documents match the current filters.
+									</TableCell>
 								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{records.length === 0 ? (
-									<TableRow>
-										<TableCell
-											colSpan={definition.columns.length + 1}
-											className="h-40 text-center text-slate-500 dark:text-slate-400"
-										>
-											No source documents match the current filters.
-										</TableCell>
-									</TableRow>
-								) : (
-									pageRecords.map(record => (
-										<TableRow key={record.id} className="hover:bg-[#204888]/[0.025]">
-											{definition.columns.map(column => (
-												<TableCell
-													key={column.key}
-													className={`max-w-[260px] px-3 py-3 align-top ${
-														column.format === "currency"
-															? "text-right font-medium tabular-nums"
-															: ""
-													}`}
+							) : (
+								pageRecords.map(record => (
+									<TableRow key={record.id} className="hover:bg-[#204888]/[0.025]">
+										{tableLayout.columns.map(column => (
+											<TableCell
+												key={column.key}
+												className={`px-3 py-3 align-top ${
+													column.format === "currency"
+														? "text-right font-medium whitespace-nowrap tabular-nums"
+														: column.format === "date"
+															? "whitespace-nowrap"
+															: "[overflow-wrap:anywhere] whitespace-normal"
+												}`}
+											>
+												<span
+													className={
+														column.format === "currency" || column.format === "date"
+															? "block [overflow-wrap:normal] whitespace-nowrap"
+															: "block max-w-full min-w-0 [overflow-wrap:anywhere] whitespace-normal"
+													}
 												>
 													{displayValue(record, column.key, column.format)}
-												</TableCell>
-											))}
-											<TableCell>
-												<div className="flex justify-end gap-1">
-													<Button
-														variant="ghost"
-														size="icon"
-														aria-label={`View ${record.referenceNo}`}
-														onClick={() => setSelected(record)}
-													>
-														<HugeiconsIcon icon={ViewIcon} className="size-4" />
-													</Button>
-													<Button
-														variant="ghost"
-														size="icon"
-														aria-label={`Edit ${record.referenceNo}`}
-														onClick={() => openEdit(record)}
-													>
-														<HugeiconsIcon icon={Edit02Icon} className="size-4" />
-													</Button>
-													<Button
-														variant="ghost"
-														size="icon"
-														aria-label={`Delete ${record.referenceNo}`}
-														onClick={() => setDeleting(record)}
-													>
-														<HugeiconsIcon
-															icon={Delete02Icon}
-															className="size-4 text-rose-600 dark:text-rose-400"
-														/>
-													</Button>
-												</div>
+												</span>
 											</TableCell>
-										</TableRow>
-									))
-								)}
-							</TableBody>
-						</Table>
-					</div>
+										))}
+										<TableCell className="px-3 py-3 align-top">
+											<div className="flex flex-nowrap justify-end gap-1">
+												<Button
+													variant="ghost"
+													size="icon"
+													aria-label={`View ${record.referenceNo}`}
+													onClick={() => setSelected(record)}
+												>
+													<HugeiconsIcon icon={ViewIcon} className="size-4" />
+												</Button>
+												{!isGeneratedBookRecord(record) ? (
+													<>
+														<Button
+															variant="ghost"
+															size="icon"
+															aria-label={`Edit ${record.referenceNo}`}
+															onClick={() => openEdit(record)}
+														>
+															<HugeiconsIcon icon={Edit02Icon} className="size-4" />
+														</Button>
+														<Button
+															variant="ghost"
+															size="icon"
+															aria-label={`Delete ${record.referenceNo}`}
+															onClick={() => setDeleting(record)}
+														>
+															<HugeiconsIcon
+																icon={Delete02Icon}
+																className="size-4 text-rose-600 dark:text-rose-400"
+															/>
+														</Button>
+													</>
+												) : null}
+											</div>
+										</TableCell>
+									</TableRow>
+								))
+							)}
+						</TableBody>
+					</Table>
 					<ModulePagination
 						page={Math.min(page, totalPages)}
 						totalPages={totalPages}

@@ -1,14 +1,35 @@
 import {
 	BadRequestException,
 	ConflictException,
+	ForbiddenException,
 	Injectable,
 	NotFoundException,
 } from "@nestjs/common"
-import { and, asc, desc, eq, gte, ilike, lte, or } from "drizzle-orm"
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	gte,
+	ilike,
+	inArray,
+	isNull,
+	lte,
+	or,
+	sql,
+	type SQLWrapper,
+} from "drizzle-orm"
+import { alias } from "drizzle-orm/pg-core"
 
-import { projectLooseleafDocument } from "@repo/contracts"
+import { projectLooseleafDocument, projectLooseleafSalesSnapshot } from "@repo/contracts"
 import { createDBClient } from "@repo/db/client"
-import { companies, looseleafSourceDocuments } from "@repo/db/schema"
+import {
+	companies,
+	looseleafSourceDocuments,
+	salesInvoices,
+	salesPayments,
+	users,
+} from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
@@ -18,6 +39,10 @@ type UpdateInput = V1Inputs["looseleafBooks"]["update"]
 type Payload = V1Outputs["looseleafBooks"]["list"]
 type DocumentOutput = V1Outputs["looseleafBooks"]["get"]
 type DocumentRow = typeof looseleafSourceDocuments.$inferSelect
+type SalesSnapshot = Pick<
+	typeof salesInvoices.$inferSelect,
+	"vatableAmount" | "vatExemptAmount" | "zeroRatedAmount" | "outputVatAmount"
+>
 
 function formatDateInManila(value: Date) {
 	const parts = new Intl.DateTimeFormat("en-CA", {
@@ -44,22 +69,28 @@ function cleanOptional(value: string | null | undefined) {
 	return cleaned ? cleaned : null
 }
 
+function numericSourceId(value: SQLWrapper) {
+	// Cast only bounded numeric source identities, keeping integer primary-key lookups available.
+	return sql<
+		number | null
+	>`CASE WHEN ${value} ~ '^[0-9]{1,10}$' THEN ${value}::bigint ELSE NULL END`
+}
+
 @Injectable()
 export class LooseleafBooksService {
 	private readonly db = createDBClient()
 
-	async list(input: ListInput = {}): Promise<Payload> {
-		const company = await this.resolveCompany(input.companyId)
+	async list(input: ListInput = {}, actorId: string): Promise<Payload> {
+		const company = await this.resolveCompany(input.companyId, actorId)
 		const search = input.search?.trim()
 		const conditions = [
 			eq(looseleafSourceDocuments.companyId, company.id),
+			// A reversal is a separate signed movement; retain its original posted movement.
+			inArray(looseleafSourceDocuments.postingStatus, ["posted", "reversed"]),
 			input.documentType
 				? eq(looseleafSourceDocuments.documentType, input.documentType)
 				: undefined,
 			input.journalKind ? eq(looseleafSourceDocuments.journalKind, input.journalKind) : undefined,
-			input.taxTreatment
-				? eq(looseleafSourceDocuments.taxTreatment, input.taxTreatment)
-				: undefined,
 			input.dateFrom
 				? gte(looseleafSourceDocuments.documentDate, dateAtStartOfDay(input.dateFrom))
 				: undefined,
@@ -77,24 +108,39 @@ export class LooseleafBooksService {
 				: undefined,
 		].filter(condition => condition !== undefined)
 
-		const rows = await this.db
-			.select()
-			.from(looseleafSourceDocuments)
+		const rows = await this.sourceQuery()
 			.where(and(...conditions))
 			.orderBy(desc(looseleafSourceDocuments.documentDate), asc(looseleafSourceDocuments.id))
 
 		return {
 			company,
-			records: rows.map(row => this.mapDocument(row)),
+			records: rows
+				.map(row => this.mapDocument(row.document, row.invoice))
+				.filter(row => {
+					if (!input.taxTreatment) return true
+					const bucket = {
+						vatable: row.vatableAmount,
+						tax_exempt: row.taxExemptAmount,
+						zero_rated: row.zeroRatedAmount,
+					}[input.taxTreatment]
+					return Number(bucket) !== 0
+				}),
 		}
 	}
 
-	async get(id: number): Promise<DocumentOutput> {
-		return this.mapDocument(await this.getRow(id))
+	async get(id: number, actorId: string): Promise<DocumentOutput> {
+		const company = await this.resolveCompany(undefined, actorId)
+		const [row] = await this.sourceQuery()
+			.where(
+				and(eq(looseleafSourceDocuments.id, id), eq(looseleafSourceDocuments.companyId, company.id))
+			)
+			.limit(1)
+		if (!row) throw new NotFoundException(`Source document #${id} not found.`)
+		return this.mapDocument(row.document, row.invoice)
 	}
 
-	async create(input: CreateInput, actorId?: string): Promise<DocumentOutput> {
-		const company = await this.resolveCompany(input.companyId)
+	async create(input: CreateInput, actorId: string): Promise<DocumentOutput> {
+		const company = await this.resolveCompany(input.companyId, actorId)
 		const vatRate = input.vatRate ?? "0.12"
 		const journalKind =
 			input.journalKind ?? (input.documentType === "sale" ? "sales_book" : "purchases_book")
@@ -117,7 +163,7 @@ export class LooseleafBooksService {
 					taxTreatment: input.taxTreatment,
 					grossAmount: Number(input.grossAmount).toFixed(2),
 					vatRate: Number(vatRate).toFixed(6),
-					createdById: input.createdById ?? actorId ?? null,
+					createdById: actorId,
 				})
 				.returning()
 
@@ -129,8 +175,10 @@ export class LooseleafBooksService {
 		}
 	}
 
-	async update(input: UpdateInput): Promise<DocumentOutput> {
-		const current = await this.getRow(input.id)
+	async update(input: UpdateInput, actorId: string): Promise<DocumentOutput> {
+		const company = await this.resolveCompany(undefined, actorId)
+		const current = await this.getRow(input.id, company.id)
+		this.assertEditable(current)
 		const next = {
 			documentType: input.documentType ?? current.documentType,
 			journalKind: input.journalKind ?? current.journalKind,
@@ -164,10 +212,13 @@ export class LooseleafBooksService {
 					vatRate: input.vatRate ? Number(input.vatRate).toFixed(6) : undefined,
 					updatedAt: new Date(),
 				})
-				.where(eq(looseleafSourceDocuments.id, input.id))
+				.where(this.editableRowCondition(input.id, company.id))
 				.returning()
 
-			if (!updated) throw new NotFoundException(`Source document #${input.id} not found.`)
+			if (!updated)
+				throw new ConflictException(
+					"The source document is now linked to a journal and cannot be edited."
+				)
 			return this.mapDocument(updated)
 		} catch (error) {
 			this.throwIfDuplicate(error, next.referenceNo)
@@ -175,33 +226,41 @@ export class LooseleafBooksService {
 		}
 	}
 
-	async remove(id: number) {
-		await this.getRow(id)
-		await this.db.delete(looseleafSourceDocuments).where(eq(looseleafSourceDocuments.id, id))
+	async remove(id: number, actorId: string) {
+		const company = await this.resolveCompany(undefined, actorId)
+		this.assertEditable(await this.getRow(id, company.id))
+		const removed = await this.db
+			.delete(looseleafSourceDocuments)
+			.where(this.editableRowCondition(id, company.id))
+			.returning({ id: looseleafSourceDocuments.id })
+		if (!removed.length)
+			throw new ConflictException(
+				"The source document is now linked to a journal and cannot be deleted."
+			)
 	}
 
-	private async resolveCompany(preferredId?: string) {
-		const [company] = preferredId?.trim()
-			? await this.db
-					.select({
-						id: companies.id,
-						legalName: companies.legalName,
-						tin: companies.tin,
-						businessAddress: companies.businessAddress,
-					})
-					.from(companies)
-					.where(eq(companies.id, preferredId.trim()))
-					.limit(1)
-			: await this.db
-					.select({
-						id: companies.id,
-						legalName: companies.legalName,
-						tin: companies.tin,
-						businessAddress: companies.businessAddress,
-					})
-					.from(companies)
-					.orderBy(companies.createdAt)
-					.limit(1)
+	private async resolveCompany(preferredId: string | undefined, actorId: string) {
+		if (!actorId) throw new BadRequestException("An authenticated company workspace is required.")
+		const [user] = await this.db
+			.select({ companyId: users.companyId })
+			.from(users)
+			.where(eq(users.id, actorId))
+			.limit(1)
+		if (!user?.companyId)
+			throw new BadRequestException("The active user is not assigned to a company workspace.")
+		if (preferredId?.trim() && preferredId.trim() !== user.companyId) {
+			throw new ForbiddenException("The requested company is outside the active workspace.")
+		}
+		const [company] = await this.db
+			.select({
+				id: companies.id,
+				legalName: companies.legalName,
+				tin: companies.tin,
+				businessAddress: companies.businessAddress,
+			})
+			.from(companies)
+			.where(eq(companies.id, user.companyId))
+			.limit(1)
 
 		if (!company) {
 			throw new NotFoundException(
@@ -211,28 +270,98 @@ export class LooseleafBooksService {
 		return company
 	}
 
-	private async getRow(id: number) {
+	private async getRow(id: number, companyId: string) {
 		const [row] = await this.db
 			.select()
 			.from(looseleafSourceDocuments)
-			.where(eq(looseleafSourceDocuments.id, id))
+			.where(
+				and(eq(looseleafSourceDocuments.id, id), eq(looseleafSourceDocuments.companyId, companyId))
+			)
 			.limit(1)
 		if (!row) throw new NotFoundException(`Source document #${id} not found.`)
 		return row
 	}
 
-	private mapDocument(row: DocumentRow): DocumentOutput {
+	private assertEditable(row: DocumentRow) {
+		if (row.sourceModule || row.sourceRecordId || row.canonicalJournalEntryId || row.reversalOfId) {
+			throw new ConflictException(
+				"This journal record is generated from a source transaction. Correct or reverse the original transaction instead."
+			)
+		}
+	}
+
+	private editableRowCondition(id: number, companyId: string) {
+		return and(
+			eq(looseleafSourceDocuments.id, id),
+			eq(looseleafSourceDocuments.companyId, companyId),
+			isNull(looseleafSourceDocuments.sourceModule),
+			isNull(looseleafSourceDocuments.sourceRecordId),
+			isNull(looseleafSourceDocuments.canonicalJournalEntryId),
+			isNull(looseleafSourceDocuments.reversalOfId)
+		)
+	}
+
+	private sourceQuery() {
+		const original = alias(looseleafSourceDocuments, "original_book_source")
+		return this.db
+			.select({
+				document: looseleafSourceDocuments,
+				invoice: {
+					vatableAmount: salesInvoices.vatableAmount,
+					vatExemptAmount: salesInvoices.vatExemptAmount,
+					zeroRatedAmount: salesInvoices.zeroRatedAmount,
+					outputVatAmount: salesInvoices.outputVatAmount,
+				},
+			})
+			.from(looseleafSourceDocuments)
+			.leftJoin(
+				original,
+				and(
+					eq(original.id, looseleafSourceDocuments.reversalOfId),
+					eq(original.companyId, looseleafSourceDocuments.companyId)
+				)
+			)
+			.leftJoin(
+				salesPayments,
+				and(
+					eq(looseleafSourceDocuments.sourceModule, "payments"),
+					eq(salesPayments.id, numericSourceId(looseleafSourceDocuments.sourceRecordId))
+				)
+			)
+			.leftJoin(
+				salesInvoices,
+				and(
+					eq(salesInvoices.companyId, looseleafSourceDocuments.companyId),
+					or(
+						and(
+							eq(looseleafSourceDocuments.sourceModule, "sales-invoice"),
+							eq(salesInvoices.id, numericSourceId(looseleafSourceDocuments.sourceRecordId))
+						),
+						and(
+							eq(original.sourceModule, "sales-invoice"),
+							eq(salesInvoices.id, numericSourceId(original.sourceRecordId))
+						),
+						eq(salesPayments.salesInvoiceId, salesInvoices.id)
+					)
+				)
+			)
+	}
+
+	private mapDocument(row: DocumentRow, invoice?: SalesSnapshot | null): DocumentOutput {
+		const projection =
+			(invoice ? projectLooseleafSalesSnapshot(row.grossAmount, invoice) : null) ??
+			projectLooseleafDocument({
+				documentType: row.documentType,
+				taxTreatment: row.taxTreatment,
+				grossAmount: row.grossAmount,
+				vatRate: row.vatRate,
+			})
 		return {
 			...row,
 			documentDate: formatDateInManila(row.documentDate),
 			grossAmount: Number(row.grossAmount).toFixed(2),
 			vatRate: Number(row.vatRate).toFixed(6),
-			...projectLooseleafDocument({
-				documentType: row.documentType,
-				taxTreatment: row.taxTreatment,
-				grossAmount: row.grossAmount,
-				vatRate: row.vatRate,
-			}),
+			...projection,
 			createdAt: row.createdAt.toISOString(),
 			updatedAt: row.updatedAt.toISOString(),
 		}

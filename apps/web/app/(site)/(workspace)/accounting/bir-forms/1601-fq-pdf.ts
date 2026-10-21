@@ -1,4 +1,4 @@
-import type { Color, PDFFont, PDFPage } from "pdf-lib"
+import type { PDFFont, PDFPage } from "pdf-lib"
 
 import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
 import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
@@ -34,6 +34,7 @@ type TextPlacement = {
 	x: number
 	width: number
 	fieldBottom: number
+	bottomGap?: number
 	size?: number
 	align?: "left" | "right" | "center"
 }
@@ -54,7 +55,13 @@ const TEXT_PLACEMENTS = {
 	registeredAddress: { x: 18.36, width: 575.28, fieldBottom: 223.7, size: 7 },
 	contactNumber: { x: 103.7, width: 172.35, fieldBottom: 259.7, size: 7 },
 	emailAddress: { x: 103.7, width: 489.94, fieldBottom: 277.97, size: 7 },
-	taxReliefSpecification: { x: 347.47, width: 246.17, fieldBottom: 296.81, size: 7 },
+	taxReliefSpecification: {
+		x: 347.47,
+		width: 246.17,
+		fieldBottom: 296.81,
+		size: 7,
+		bottomGap: 8.25,
+	},
 	individualSignatoryName: {
 		x: 20,
 		width: 282,
@@ -84,19 +91,20 @@ const TEXT_PLACEMENTS = {
 		align: "center",
 	},
 	taxAgentAccreditationNo: { x: 133.1, width: 142.7, fieldBottom: 760.06, size: 6.5 },
-	cashBankAgency: { x: 119.78, width: 70.2, fieldBottom: 802.06, size: 6.5 },
-	cashNumber: { x: 191.42, width: 84.38, fieldBottom: 802.06, size: 6.5 },
+	cashBankAgency: { x: 119.78, width: 70.2, fieldBottom: 802.06, size: 6.5, bottomGap: 8.25 },
+	cashNumber: { x: 191.42, width: 84.38, fieldBottom: 802.06, size: 6.5, bottomGap: 8.25 },
 	cashAmount: { x: 391.99, width: 201.77, fieldBottom: 802.06, size: 7, align: "right" },
-	checkBankAgency: { x: 119.78, width: 70.2, fieldBottom: 820.32, size: 6.5 },
-	checkNumber: { x: 191.42, width: 84.38, fieldBottom: 820.32, size: 6.5 },
+	checkBankAgency: { x: 119.78, width: 70.2, fieldBottom: 820.32, size: 6.5, bottomGap: 8.25 },
+	checkNumber: { x: 191.42, width: 84.38, fieldBottom: 820.32, size: 6.5, bottomGap: 8.25 },
 	checkAmount: { x: 391.99, width: 201.77, fieldBottom: 820.32, size: 7, align: "right" },
 	taxDebitMemoBankAgency: {
 		x: 119.78,
 		width: 70.2,
 		fieldBottom: 838.56,
 		size: 5.5,
+		bottomGap: 8.25,
 	},
-	taxDebitMemoNumber: { x: 191.42, width: 84.38, fieldBottom: 838.56, size: 6.5 },
+	taxDebitMemoNumber: { x: 191.42, width: 84.38, fieldBottom: 838.56, size: 6.5, bottomGap: 8.25 },
 	taxDebitMemoAmount: {
 		x: 391.99,
 		width: 201.77,
@@ -104,9 +112,9 @@ const TEXT_PLACEMENTS = {
 		size: 7,
 		align: "right",
 	},
-	othersParticulars: { x: 18.36, width: 99.98, fieldBottom: 867.24, size: 6.5 },
-	othersBankAgency: { x: 119.78, width: 70.2, fieldBottom: 867.24, size: 6.5 },
-	othersNumber: { x: 191.42, width: 84.38, fieldBottom: 867.24, size: 6.5 },
+	othersParticulars: { x: 18.36, width: 99.98, fieldBottom: 867.24, size: 6.5, bottomGap: 8.25 },
+	othersBankAgency: { x: 119.78, width: 70.2, fieldBottom: 867.24, size: 6.5, bottomGap: 8.25 },
+	othersNumber: { x: 191.42, width: 84.38, fieldBottom: 867.24, size: 6.5, bottomGap: 8.25 },
 	othersAmount: { x: 391.99, width: 201.77, fieldBottom: 867.24, size: 7, align: "right" },
 } as const satisfies Record<string, TextPlacement>
 
@@ -119,10 +127,10 @@ const SEGMENTED_CELLS = {
 		...equalCells(405.43, 476.62, 5),
 	],
 	rdoCode: equalCells(549.34, 593.64, 3),
-	zipCode: equalCells(549.34, 593.64, 4),
+	zipCode: equalCells(534.1, 593.64, 4),
 	accreditationDateOfIssue: equalCells(353.23, 428.47, 8),
 	accreditationDateOfExpiry: equalCells(511.78, 588.94, 8),
-	paymentDate: equalCells(281.45, 385.39, 8),
+	paymentDate: equalCells(276.29, 390.55, 8),
 	pageTwoTin: equalCells(23.04, 213.29, 14),
 } as const satisfies Record<string, readonly CharacterCell[]>
 
@@ -159,24 +167,6 @@ const TOTAL_ROW_BOTTOMS = {
 } as const
 const SCHEDULE_ROW_BOTTOMS = [209.18, 222.62, 236.06, 249.5, 262.94] as const
 
-const TEMPLATE_MARKERS = [
-	...REGULAR_ROW_BOTTOMS.flatMap(bottom => [
-		{ x0: 281.69, x1: 284.73, top: bottom - 5.22, bottom: bottom - 0.18 },
-		{ x0: 353.47, x1: 356.51, top: bottom - 5.22, bottom: bottom - 0.18 },
-		{ x0: 555.1, x1: 558.14, top: bottom - 5.22, bottom: bottom - 0.18 },
-	]),
-	...Object.values(TOTAL_ROW_BOTTOMS).map(bottom => ({
-		x0: 555.1,
-		x1: 558.14,
-		top: bottom - 5.22,
-		bottom: bottom - 0.18,
-	})),
-	{ x0: 555.1, x1: 558.14, top: 796.84, bottom: 801.88 },
-	{ x0: 555.1, x1: 558.14, top: 815.1, bottom: 820.14 },
-	{ x0: 555.1, x1: 558.14, top: 833.34, bottom: 838.38 },
-	{ x0: 555.1, x1: 558.14, top: 862.02, bottom: 867.06 },
-] as const
-
 function sanitizePdfText(value: string) {
 	return value
 		.replace(/[–—]/g, "-")
@@ -196,9 +186,14 @@ function fitText(font: PDFFont, value: string, width: number, preferredSize: num
 	)
 }
 
-function baselineForFieldBottom(font: PDFFont, size: number, fieldBottom: number) {
+function baselineForFieldBottom(
+	font: PDFFont,
+	size: number,
+	fieldBottom: number,
+	bottomGap = FIELD_BOTTOM_GAP
+) {
 	const descender = font.heightAtSize(size) - font.heightAtSize(size, { descender: false })
-	return PDF_PAGE_HEIGHT - fieldBottom + FIELD_BOTTOM_GAP + descender
+	return PDF_PAGE_HEIGHT - fieldBottom + bottomGap + descender
 }
 
 function drawPlacedText(page: PDFPage, font: PDFFont, value: string, placement: TextPlacement) {
@@ -213,7 +208,7 @@ function drawPlacedText(page: PDFPage, font: PDFFont, value: string, placement: 
 				: placement.x + 3
 	page.drawText(text, {
 		x,
-		y: baselineForFieldBottom(font, size, placement.fieldBottom),
+		y: baselineForFieldBottom(font, size, placement.fieldBottom, placement.bottomGap),
 		font,
 		size,
 		maxWidth: placement.width - 6,
@@ -252,22 +247,6 @@ function dateDigits(value: string) {
 	return match ? `${match[2]}${match[3]}${match[1]}` : value.replace(/\D/g, "").slice(0, 8)
 }
 
-function coverRect(
-	page: PDFPage,
-	rect: { x0: number; x1: number; top: number; bottom: number },
-	color: Color,
-	padding = 0.8
-) {
-	page.drawRectangle({
-		x: rect.x0 - padding,
-		y: PDF_PAGE_HEIGHT - rect.bottom - padding,
-		width: rect.x1 - rect.x0 + padding * 2,
-		height: rect.bottom - rect.top + padding * 2,
-		color,
-		borderWidth: 0,
-	})
-}
-
 function formatAmount(value: string) {
 	const amount = Number(value.replaceAll(",", ""))
 	return value.trim() && Number.isFinite(amount) ? formatMoney(amount) : ""
@@ -294,11 +273,8 @@ function drawMachineValidationDetails(page: PDFPage, font: PDFFont, value: strin
 	})
 }
 
-function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601FQFormData, gray: Color) {
-	for (const marker of TEMPLATE_MARKERS) coverRect(page, marker, gray)
-
+function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601FQFormData) {
 	const plainText = {
-		sheetsAttached: data.sheetsAttached,
 		taxReliefSpecification: data.taxReliefSpecification,
 		individualSignatoryName: data.individualSignatoryName,
 		individualTitleAndTin: pdfSignatoryDetails(data.individualTitle, data.individualTin),
@@ -338,6 +314,13 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601FQFormData, gray
 		drawCheck(page, font, checked, x, y)
 	}
 
+	drawCharactersInCells(
+		page,
+		font,
+		data.sheetsAttached.trim() ? data.sheetsAttached.padStart(2, "0") : "",
+		equalCells(522.58, 550.9, 2),
+		133.46
+	)
 	drawCharactersInCells(page, font, data.year, SEGMENTED_CELLS.year, 133.46)
 	drawCharactersInCells(page, font, pdfTinDigits(data.tin), SEGMENTED_CELLS.tin, 165.98)
 	drawCharactersInCells(page, font, data.rdoCode, SEGMENTED_CELLS.rdoCode, 165.98)
@@ -391,13 +374,13 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601FQFormData, gray
 	for (const [index, row] of data.regularTaxRows.entries()) {
 		const fieldBottom = REGULAR_ROW_BOTTOMS[index]
 		if (fieldBottom === undefined) continue
-		drawPlacedText(page, font, row.atc, {
-			x: 18.36,
-			width: 85.7,
-			fieldBottom,
-			size: 7,
-			align: "center",
-		})
+		drawPdfCharacterRows(
+			page,
+			font,
+			row.atc,
+			[{ left: 32.52, right: 104.06, columns: 5, fieldBottom }],
+			{ size: 7 }
+		)
 		drawPdfDecimalAmountCells(
 			page,
 			font,
@@ -406,9 +389,10 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601FQFormData, gray
 			{ size: 7 }
 		)
 		drawPlacedText(page, font, row.taxRate, {
-			x: 319.25,
-			width: 57.38,
+			x: 347.95,
+			width: 28.68,
 			fieldBottom,
+			bottomGap: 8.25,
 			size: 7,
 			align: "right",
 		})
@@ -508,7 +492,7 @@ export async function buildFilledBir1601FQ(
 	assertPdfScheduleFits(data.regularTaxRows.length, 6)
 	assertPdfScheduleFits(data.treatyScheduleRows.length, 5)
 
-	const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib")
+	const { PDFDocument, StandardFonts } = await import("pdf-lib")
 	let templateBytes = cachedTemplateBytes
 	if (!templateBytes) {
 		const response = await fetch(BIR_1601_FQ_TEMPLATE_URL)
@@ -520,7 +504,7 @@ export async function buildFilledBir1601FQ(
 	const [pageOne, pageTwo] = pdf.getPages()
 	if (!pageOne || !pageTwo) throw new Error("The BIR Form 1601-FQ template must have two pages.")
 	const font = await pdf.embedFont(StandardFonts.Helvetica)
-	drawPageOne(pageOne, font, data, rgb(0.502, 0.502, 0.502))
+	drawPageOne(pageOne, font, data)
 	drawPageTwo(pageTwo, font, data)
 	return pdf.save()
 }

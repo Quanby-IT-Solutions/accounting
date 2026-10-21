@@ -10,6 +10,7 @@ import {
 	formatMoney,
 	type Bir0605FormData,
 } from "./0605-model"
+import { drawPdfWrappedText } from "./pdf-character-cells"
 
 export const BIR_0605_TEMPLATE_URL = "/bir-forms/0605version1999_09.02.2022_copy.pdf"
 
@@ -224,11 +225,9 @@ function fitText(font: PDFFont, value: string, width: number, preferredSize: num
 	while (size > 5 && font.widthOfTextAtSize(text, size) > width - 8) size -= 0.25
 	if (font.widthOfTextAtSize(text, size) <= width - 8) return { text, size }
 
-	let fitted = text
-	while (fitted.length > 1 && font.widthOfTextAtSize(`${fitted}...`, size) > width - 8) {
-		fitted = fitted.slice(0, -1)
-	}
-	return { text: `${fitted}...`, size }
+	throw new Error(
+		"The text is too long for the BIR form field. Shorten the value before generating the PDF."
+	)
 }
 
 function drawPlacedText(page: PDFPage, font: PDFFont, value: string, placement: TextPlacement) {
@@ -316,38 +315,15 @@ function dateDigits(value: string) {
 	return match ? `${match[2]}${match[3]}${match[1]}` : value.replace(/\D/g, "").slice(0, 8)
 }
 
-function wrapText(font: PDFFont, value: string, width: number, size: number, maxLines: number) {
-	const words = sanitizePdfText(value.trim()).split(/\s+/)
-	const lines: string[] = []
-	let current = ""
-
-	for (const word of words) {
-		const candidate = current ? `${current} ${word}` : word
-		if (font.widthOfTextAtSize(candidate, size) <= width) {
-			current = candidate
-			continue
-		}
-		if (current) lines.push(current)
-		current = word
-		if (lines.length === maxLines) break
-	}
-	if (current && lines.length < maxLines) lines.push(current)
-	return lines.slice(0, maxLines)
-}
-
 function drawMachineValidationDetails(page: PDFPage, font: PDFFont, value: string) {
-	if (!value.trim()) return
-	const size = 8
-	const lineHeight = 10
-	for (const [index, line] of wrapText(font, value, 574, size, 8).entries()) {
-		page.drawText(line, {
-			x: 18,
-			y: 112 - index * lineHeight,
-			font,
-			size,
-			maxWidth: 574,
-		})
-	}
+	drawPdfWrappedText(page, font, value, {
+		x: 18,
+		y: 112,
+		width: 574,
+		size: 8,
+		lineHeight: 10,
+		maxLines: 8,
+	})
 }
 
 export async function buildFilledBir0605(data: Bir0605FormData, cachedTemplateBytes?: ArrayBuffer) {

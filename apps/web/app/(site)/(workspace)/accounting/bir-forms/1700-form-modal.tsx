@@ -1055,7 +1055,7 @@ export function Bir1700FormModal({
 			</Dialog>
 
 			<Dialog open={fullscreen} onOpenChange={setFullscreen}>
-				<DialogContent className="h-[96vh] w-[96vw] max-w-[96vw] p-3">
+				<DialogContent className="h-[96vh] w-[96vw] max-w-[96vw] p-3 sm:max-w-[96vw]">
 					<DialogHeader className="sr-only">
 						<DialogTitle>BIR Form 1700 PDF Preview</DialogTitle>
 						<DialogDescription>Fullscreen preview of the populated BIR form.</DialogDescription>

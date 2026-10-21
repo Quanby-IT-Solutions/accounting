@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
-import { and, asc, desc, eq, ilike, or } from "drizzle-orm"
+import { and, asc, desc, eq, ilike, inArray, or } from "drizzle-orm"
 import PDFDocument from "pdfkit"
 
 import { createDBClient } from "@repo/db/client"
@@ -604,7 +604,7 @@ export class FinancialStatementsService {
 			.leftJoin(financeChartAccounts, eq(glJournalEntryLines.accountId, financeChartAccounts.id))
 			.where(
 				and(
-					eq(glJournalEntries.status, "Posted"),
+					inArray(glJournalEntries.status, ["Posted", "Reversed"]),
 					eq(glJournalEntries.fiscalYear, period.fiscalYear),
 					period.companyId ? eq(glJournalEntries.companyId, period.companyId) : undefined
 				)

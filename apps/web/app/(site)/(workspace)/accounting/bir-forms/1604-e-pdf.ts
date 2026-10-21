@@ -197,7 +197,13 @@ function drawRemittanceSchedule(
 }
 
 function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1604EFormData) {
-	drawCharactersInCells(page, font, data.year.slice(-2), equalCells(171.86, 208.48, 2), 143.42)
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.year.slice(-2),
+		[{ left: 171.86, right: 208.48, columns: 2, fieldBottom: 141.86 }],
+		{ size: 14.52, bottomGap: 1.9 }
+	)
 	drawCharactersInCells(page, font, data.sheetsAttached, equalCells(553.06, 591.1, 2), 143.42)
 	drawCheck(page, font, data.amendedReturn === "yes", 306.1, 319.54, 138.96)
 	drawCheck(page, font, data.amendedReturn === "no", 356.84, 370.28, 138.96)

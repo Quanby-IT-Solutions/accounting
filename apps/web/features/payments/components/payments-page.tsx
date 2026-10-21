@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { File01Icon, ReceiptDollarIcon, ReturnRequestIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -163,7 +163,7 @@ function paymentReferenceFor(invoice: SalesInvoice, tenderType: FormState["tende
 				: tenderType === "check"
 					? "CHECK"
 					: "CASH"
-	return `${prefix}-${invoice.transactionNo}`
+	return `${prefix}-${invoice.transactionNo}-${crypto.randomUUID()}`
 }
 
 function bankNameForTender(tenderType: FormState["tenderType"]) {
@@ -276,6 +276,8 @@ function getStatusChipClass(status: string) {
 }
 
 function PurchasePaymentView() {
+	const searchParams = useSearchParams()
+	const router = useRouter()
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState("all")
 	const [isOpen, setIsOpen] = useState(false)
@@ -284,6 +286,7 @@ function PurchasePaymentView() {
 	const [amount, setAmount] = useState("")
 	const [paymentMethod, setPaymentMethod] = useState("bank_transfer")
 	const [reference, setReference] = useState("")
+	const paymentRequestReference = useRef("")
 	const [bankName, setBankName] = useState("")
 	const [notes, setNotes] = useState("")
 	const [viewInvoice, setViewInvoice] = useState<ApSupplierInvoice | null>(null)
@@ -323,6 +326,12 @@ function PurchasePaymentView() {
 		0
 	)
 	useEffect(() => {
+		if (searchParams.get("create") !== "1") return
+		paymentRequestReference.current = `PAY-${crypto.randomUUID()}`
+		setIsOpen(true)
+		router.replace("/accounting/payments", { scroll: false })
+	}, [router, searchParams])
+	useEffect(() => {
 		let cancelled = false
 		setAttachmentPreviewUrl(null)
 		const documentInvoice = viewInvoice ?? selected
@@ -347,6 +356,7 @@ function PurchasePaymentView() {
 	}, [selected, viewInvoice])
 
 	function openPayment() {
+		paymentRequestReference.current = `PAY-${crypto.randomUUID()}`
 		setError(null)
 		const invoice = payable[0]
 		setSelectedId(invoice ? String(invoice.id) : "")
@@ -363,13 +373,23 @@ function PurchasePaymentView() {
 			setError("Select an unpaid purchase invoice.")
 			return
 		}
+		if (
+			!Number.isFinite(Number(amount)) ||
+			Number(amount) <= 0 ||
+			!Number.isFinite(Number(amountTendered)) ||
+			Number(amountTendered) < Number(amount)
+		) {
+			setError("Enter a positive payment amount that does not exceed the amount tendered.")
+			return
+		}
 		try {
 			setError(null)
 			await createVoucher.mutateAsync({
 				supplierInvoiceId: selected.id,
 				amount: parseNumeric(amount),
 				paymentMethod,
-				paymentReference: reference.trim() || undefined,
+				paymentReference:
+					reference.trim() || (paymentRequestReference.current ||= `PAY-${crypto.randomUUID()}`),
 				notes: notes.trim() || undefined,
 				payImmediately: true,
 			})
@@ -789,6 +809,7 @@ export function ReceiptsPage() {
 	const [formError, setFormError] = useState<string | null>(null)
 	const [actionError, setActionError] = useState<string | null>(null)
 	const [formState, setFormState] = useState<FormState>(EMPTY_FORM)
+	const receiptRequestReference = useRef("")
 	const [customers, setCustomers] = useState<CustomerOption[]>([])
 	const [receiptTemplate, setReceiptTemplate] =
 		useState<ReceiptTemplateSettings>(DEFAULT_RECEIPT_TEMPLATE)
@@ -830,9 +851,10 @@ export function ReceiptsPage() {
 	const updateReconciliationMutation = useUpdateReconciliationMutation()
 
 	useEffect(() => {
-		if (searchParams.get("ocr") !== "1") return
-		setIsOcrOpen(true)
-		router.replace("/accounting/payments", { scroll: false })
+		if (searchParams.get("ocr") === "1") setIsOcrOpen(true)
+		else if (searchParams.get("create") === "1") setIsCreateOpen(true)
+		else return
+		router.replace("/accounting/receipts", { scroll: false })
 	}, [router, searchParams])
 
 	useEffect(() => {
@@ -932,12 +954,7 @@ export function ReceiptsPage() {
 	const totalChange = payments.reduce((sum, payment) => sum + parseNumeric(payment.changeAmount), 0)
 	const payableInvoices = (salesInvoicesQuery.data ?? []).filter(invoice => {
 		const closedStatus = ["draft", "voided", "cancelled", "refunded"].includes(invoice.status)
-		return (
-			!closedStatus &&
-			invoice.salesType === "credit" &&
-			invoice.paymentStatus !== "paid" &&
-			parseNumeric(invoice.balanceDue) > 0
-		)
+		return !closedStatus && invoice.paymentStatus !== "paid" && parseNumeric(invoice.balanceDue) > 0
 	})
 	const invoiceReferenceOptions = payableInvoices
 	const selectedInvoice =
@@ -966,6 +983,7 @@ export function ReceiptsPage() {
 				: null
 
 	function openCreateDialog() {
+		receiptRequestReference.current = `REC-${crypto.randomUUID()}`
 		const firstInvoice = payableInvoices[0]
 		const tenderType = EMPTY_FORM.tenderType
 		setFormError(null)
@@ -1037,7 +1055,7 @@ export function ReceiptsPage() {
 	async function handleCreate() {
 		setFormError(null)
 		if (!formState.salesInvoiceId.trim()) {
-			setFormError("Select a submitted sales invoice reference.")
+			setFormError("Select an issued sales invoice with an outstanding balance.")
 			return
 		}
 		if (!formState.tenderType) {
@@ -1056,6 +1074,10 @@ export function ReceiptsPage() {
 			setFormError("Amount applied cannot exceed the invoice balance due.")
 			return
 		}
+		if (parseNumeric(formState.amountApplied) > parseNumeric(formState.amountTendered) + 0.005) {
+			setFormError("Amount applied cannot exceed the amount tendered.")
+			return
+		}
 		if (paymentMethodNeedsReference && !formState.referenceNo.trim()) {
 			setFormError("A reference number is required for this payment method.")
 			return
@@ -1071,12 +1093,15 @@ export function ReceiptsPage() {
 				tenderType: formState.tenderType,
 				amountTendered: formState.amountTendered,
 				amountApplied: formState.amountApplied.trim() || undefined,
-				referenceNo: formState.referenceNo.trim() || undefined,
+				referenceNo:
+					formState.referenceNo.trim() ||
+					(receiptRequestReference.current ||= `REC-${crypto.randomUUID()}`),
 				bankName: formState.bankName.trim() || undefined,
 				notes: formState.notes.trim() || undefined,
 			})
 			setIsCreateOpen(false)
 			setFormState(EMPTY_FORM)
+			receiptRequestReference.current = ""
 		} catch (error) {
 			setFormError(error instanceof Error ? error.message : "Failed to create payment.")
 		}
@@ -1373,16 +1398,16 @@ export function ReceiptsPage() {
 								</div>
 								<div className="grid content-start gap-4 md:grid-cols-2">
 									<div className="space-y-2 md:col-span-2">
-										<Label htmlFor="payment-sales-invoice">Charge Sales Invoice Reference</Label>
+										<Label htmlFor="payment-sales-invoice">Sales Invoice Reference</Label>
 										<Select value={formState.salesInvoiceId} onValueChange={selectInvoice}>
 											<SelectTrigger id="payment-sales-invoice" className="bg-muted/20 h-10 w-full">
-												<SelectValue placeholder="Select unpaid charge sales invoice">
+												<SelectValue placeholder="Select unpaid sales invoice">
 													{() =>
 														selectedInvoice
 															? `${invoiceDisplayNo(selectedInvoice)} - ${formatCurrency(
 																	selectedInvoice.balanceDue
 																)} due`
-															: "Select unpaid charge sales invoice"
+															: "Select unpaid sales invoice"
 													}
 												</SelectValue>
 											</SelectTrigger>
@@ -1403,7 +1428,7 @@ export function ReceiptsPage() {
 										) : null}
 										{!salesInvoicesQuery.isLoading && invoiceReferenceOptions.length === 0 ? (
 											<div className="text-muted-foreground text-xs">
-												No unpaid charge sales invoices are available.
+												No unpaid sales invoices are available.
 											</div>
 										) : !salesInvoicesQuery.isLoading && payableInvoices.length === 0 ? (
 											<div className="text-muted-foreground text-xs">

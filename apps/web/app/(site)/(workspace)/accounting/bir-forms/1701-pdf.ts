@@ -1,4 +1,4 @@
-import { PDFDocument, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
+import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
 
 import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
 import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
@@ -19,13 +19,64 @@ import {
 	type Bir1701FormData,
 	type Party,
 } from "./1701-model"
-import { drawPdfCharacterRows, drawPdfWholeAmountCells } from "./pdf-character-cells"
+import { drawPdfCharacterRows, drawPdfWholeAmountCells, pdfTinDigits } from "./pdf-character-cells"
 
 export const BIR_1701_TEMPLATE_URL = "/bir-forms/1701-Jan-2018-final-with-rates.pdf"
 
 const PAGE_HEIGHT = 936
 const BOTTOM_GAP = 2.35
 type Cell = readonly [number, number]
+
+// Remove only preprinted value glyphs, preserving the template cell dividers.
+function clearPrintedTinValues(pdf: PDFDocument) {
+	const glyphBounds: readonly (readonly (readonly [number, number, number, number])[])[] = [
+		[
+			[374.83, 381.5, 137.62, 149.62],
+			[390.07, 396.74, 137.62, 149.62],
+			[405.43, 412.1, 137.62, 149.62],
+			[420.67, 427.34, 137.62, 149.62],
+			[435.91, 442.58, 137.62, 149.62],
+		],
+		[
+			[139.22, 145.89, 79.78, 91.78],
+			[153.86, 160.53, 79.78, 91.78],
+			[168.62, 175.29, 79.78, 91.78],
+			[183.26, 189.93, 79.78, 91.78],
+			[198.05, 204.72, 79.78, 91.78],
+			[377.11, 383.78, 110.74, 122.74],
+			[392.23, 398.9, 110.74, 122.74],
+			[407.35, 414.02, 110.74, 122.74],
+			[422.47, 429.14, 110.74, 122.74],
+			[437.59, 444.26, 110.74, 122.74],
+		],
+		[
+			[140.54, 147.21, 80.38, 92.38],
+			[155.18, 161.85, 80.38, 92.38],
+			[169.94, 176.61, 80.38, 92.38],
+			[184.58, 191.25, 80.38, 92.38],
+			[199.37, 206.04, 80.38, 92.38],
+		],
+		[
+			[138.74, 145.41, 77.74, 89.74],
+			[153.5, 160.17, 77.74, 89.74],
+			[168.14, 174.81, 77.74, 89.74],
+			[182.9, 189.57, 77.74, 89.74],
+			[197.57, 204.24, 77.74, 89.74],
+		],
+	]
+	for (const [index, bounds] of glyphBounds.entries()) {
+		const page = pdf.getPage(index)
+		for (const [left, right, top, bottom] of bounds) {
+			page.drawRectangle({
+				x: left - 0.3,
+				y: page.getHeight() - bottom,
+				width: right - left + 0.6,
+				height: bottom - top,
+				color: rgb(1, 1, 1),
+			})
+		}
+	}
+}
 
 function equalCells(left: number, right: number, count: number): Cell[] {
 	const width = (right - left) / count
@@ -119,19 +170,89 @@ function tinAt(
 	characters(
 		page,
 		font,
-		value.slice(0, 9),
-		groups.flatMap(([left, right]) => equalCells(left, right, 3)),
+		pdfTinDigits(value),
+		[
+			...groups.flatMap(([left, right]) => equalCells(left, right, 3)),
+			...equalCells(fieldBottom > 140 ? 371.59 : 373.03, fieldBottom > 140 ? 447.91 : 448.63, 5),
+		],
 		fieldBottom
 	)
 }
 
 function tin(page: PDFPage, font: PDFFont, value: string, fieldBottom: number) {
-	tinAt(page, font, value, fieldBottom, [
-		[14.4, 76],
-		[81.8, 143.5],
-		[149.4, 211],
-	])
+	characters(page, font, pdfTinDigits(value), equalCells(14.88, 208.85, 14), fieldBottom)
 }
+
+// Bounds measured from the checkbox interiors in the supplied BIR template.
+const CHECKBOX_BOUNDS: readonly (readonly (readonly [number, number, number, number])[])[] = [
+	[
+		[299.76, 312.48, 103.44, 114.72],
+		[343.44, 356.16, 103.44, 114.72],
+		[543.36, 556.08, 103.56, 114.84],
+		[493.56, 506.4, 103.68, 114.96],
+		[112.56, 125.4, 153.6, 165.0],
+		[211.56, 224.28, 153.6, 165.0],
+		[437.52, 450.24, 153.96, 165.24],
+		[299.4, 312.24, 154.08, 165.36],
+		[370.92, 383.64, 154.2, 165.48],
+		[300.12, 313.08, 170.88, 182.4],
+		[460.2, 473.16, 171.36, 182.88],
+		[155.04, 168.0, 171.48, 183.0],
+		[300.0, 312.96, 185.28, 196.68],
+		[155.16, 168.12, 185.4, 196.92],
+		[31.68, 44.64, 185.64, 197.16],
+		[460.44, 473.4, 185.88, 197.4],
+		[320.04, 332.76, 309.84, 321.12],
+		[271.2, 283.92, 310.08, 321.36],
+		[421.2, 433.92, 337.56, 348.84],
+		[526.92, 539.64, 337.56, 348.84],
+		[245.76, 258.48, 337.68, 348.96],
+		[332.52, 345.24, 337.68, 348.96],
+		[438.48, 451.2, 352.8, 364.08],
+		[511.08, 523.8, 352.92, 364.32],
+		[195.12, 207.84, 353.04, 364.32],
+		[276.0, 288.72, 353.04, 364.32],
+		[209.28, 222.0, 367.32, 375.84],
+		[514.92, 527.76, 367.32, 375.96],
+		[261.0, 273.84, 367.68, 376.32],
+		[555.96, 568.68, 367.68, 376.32],
+		[62.04, 75.36, 396.48, 408.0],
+		[228.24, 241.68, 396.96, 408.48],
+		[359.88, 373.32, 396.96, 408.48],
+		[62.16, 75.6, 418.44, 429.96],
+		[62.52, 75.96, 663.36, 674.88],
+		[162.96, 176.4, 663.48, 675.0],
+		[360.12, 373.56, 663.48, 675.0],
+	],
+	[
+		[125.28, 138.0, 125.76, 137.16],
+		[279.6, 292.44, 126.0, 137.4],
+		[438.96, 451.8, 126.12, 137.4],
+		[299.64, 312.6, 141.0, 152.4],
+		[460.2, 473.16, 141.6, 153.0],
+		[155.04, 168.0, 141.72, 153.24],
+		[299.52, 312.48, 155.04, 166.56],
+		[155.28, 168.24, 155.64, 167.16],
+		[460.56, 473.4, 156.12, 167.52],
+		[33.12, 46.08, 156.6, 167.88],
+		[156.96, 169.92, 211.56, 222.84],
+		[200.04, 213.0, 211.68, 222.84],
+		[514.8, 527.64, 229.08, 237.6],
+		[261.0, 273.84, 229.56, 238.2],
+		[555.96, 568.68, 229.56, 238.2],
+		[209.28, 222.0, 229.68, 238.32],
+		[61.2, 74.64, 255.96, 267.48],
+		[227.52, 240.96, 258.84, 270.36],
+		[359.16, 372.6, 258.84, 270.36],
+		[61.2, 74.64, 279.12, 290.64],
+		[31.44, 42.72, 359.76, 370.56],
+		[31.44, 42.72, 370.32, 381.12],
+		[31.2, 42.48, 391.56, 402.24],
+		[31.2, 42.48, 402.12, 412.8],
+	],
+	[],
+	[],
+]
 
 function check(
 	page: PDFPage,
@@ -143,9 +264,26 @@ function check(
 	size = 8
 ) {
 	if (!checked) return
+	const expectedX = (left + right) / 2
+	const expectedY = boxBottom - 5.5
+	const candidates = CHECKBOX_BOUNDS[page.doc.getPages().indexOf(page)] ?? []
+	const box = candidates.reduce<readonly [number, number, number, number] | undefined>(
+		(nearest, candidate) => {
+			const distance = (bounds: readonly [number, number, number, number]) =>
+				Math.hypot(
+					(bounds[0] + bounds[1]) / 2 - expectedX,
+					((bounds[2] + bounds[3]) / 2 - expectedY) * 3
+				)
+			return !nearest || distance(candidate) < distance(nearest) ? candidate : nearest
+		},
+		undefined
+	)
+	if (!box) throw new Error("The checkbox is not mapped to the BIR template.")
+	const [boxLeft, boxRight, top, bottom] = box
+	const descender = font.heightAtSize(size) - font.heightAtSize(size, { descender: false })
 	page.drawText("X", {
-		x: left + (right - left - font.widthOfTextAtSize("X", size)) / 2,
-		y: baseline(font, size, boxBottom) - 0.8,
+		x: boxLeft + (boxRight - boxLeft - font.widthOfTextAtSize("X", size)) / 2,
+		y: page.getHeight() - bottom + (bottom - top - font.heightAtSize(size)) / 2 + descender,
 		font,
 		size,
 	})
@@ -179,9 +317,9 @@ function money(
 	)
 }
 
-const TAXPAYER_X = 321.5
-const SPOUSE_X = 453
-const AMOUNT_WIDTH = 133
+const TAXPAYER_X = 328.15
+const SPOUSE_X = 462.34
+const AMOUNT_WIDTH = 134.1
 
 function partyAmount(page: PDFPage, font: PDFFont, party: Party, value: number, bottom: number) {
 	money(page, font, value, party === "taxpayer" ? TAXPAYER_X : SPOUSE_X, AMOUNT_WIDTH, bottom)
@@ -225,7 +363,7 @@ function drawPageOneAmounts(page: PDFPage, font: PDFFont, data: Bir1701FormData,
 		result.penalties,
 		result.totalAmountPayable,
 	]
-	const bottoms = [472.9, 490.8, 506.6, 524.5, 541.8, 558.7, 574.5, 590.8, 608.2, 624.5]
+	const bottoms = [481.39, 498.43, 515.47, 533.83, 550.99, 568.03, 585.19, 602.23, 619.39, 636.46]
 	for (const [index, value] of values.entries()) {
 		partyAmount(page, font, party, value, bottoms[index]!)
 	}
@@ -237,12 +375,12 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 	check(page, font, data.amendedReturn === "no", 337.2, 350.2, 114.8)
 	check(page, font, data.shortPeriodReturn === "yes", 482.8, 495.8, 114.8)
 	check(page, font, data.shortPeriodReturn === "no", 531.6, 544.6, 114.8)
-	tinAt(page, font, data.taxpayerTin, 149, [
-		[192, 235],
-		[249, 292],
-		[306, 349],
+	tinAt(page, font, data.taxpayerTin, 151.34, [
+		[195.41, 238.13],
+		[252.77, 296.45],
+		[313.25, 357.07],
 	])
-	characters(page, font, data.taxpayerRdoCode, equalCells(542.5, 595.8, 3), 149)
+	characters(page, font, data.taxpayerRdoCode, equalCells(552.34, 598.92, 3), 151.34)
 	drawReturnChoices(page, font, data)
 	drawPdfCharacterRows(
 		page,
@@ -257,30 +395,30 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 		data.registeredAddress,
 		[
 			{ left: 14.88, right: 598.2, columns: 40, fieldBottom: 253.18 },
-			{ left: 14.88, right: 447.79, columns: 30, fieldBottom: 263.8 },
+			{ left: 14.88, right: 447.79, columns: 30, fieldBottom: 269.21 },
 		],
 		{ size: 7, bottomGap: 2.35 }
 	)
-	characters(page, font, data.zipCode, equalCells(527.8, 595.8, 4), 263.8)
+	characters(page, font, data.zipCode, equalCells(527.8, 595.8, 4), 269.21)
 	drawPdfCharacterRows(
 		page,
 		font,
 		dateText(data.dateOfBirth).replace(/\D/g, ""),
-		[{ left: 14.88, right: 126.62, columns: 8, fieldBottom: 289.8 }],
+		[{ left: 14.88, right: 126.62, columns: 8, fieldBottom: 295.49 }],
 		{ size: 7, bottomGap: 2.35 }
 	)
 	drawPdfCharacterRows(
 		page,
 		font,
 		data.emailAddress,
-		[{ left: 126.62, right: 598.2, columns: 32, fieldBottom: 289.8 }],
+		[{ left: 126.62, right: 598.2, columns: 32, fieldBottom: 295.49 }],
 		{ size: 7, bottomGap: 2.35 }
 	)
 	drawPdfCharacterRows(
 		page,
 		font,
 		data.taxpayerCitizenship,
-		[{ left: 14.88, right: 226.49, columns: 15, fieldBottom: 318.4 }],
+		[{ left: 14.88, right: 226.49, columns: 15, fieldBottom: 324.65 }],
 		{ size: 7, bottomGap: 2.35 }
 	)
 	check(page, font, data.taxpayerClaimsForeignTaxCredits === "yes", 263.4, 276.4, 315)
@@ -289,14 +427,14 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 		page,
 		font,
 		data.taxpayerForeignTaxNumber,
-		[{ left: 350.2, right: 598.2, columns: 16, fieldBottom: 318.4 }],
+		[{ left: 350.2, right: 598.2, columns: 16, fieldBottom: 324.65 }],
 		{ size: 7, bottomGap: 2.35 }
 	)
 	drawPdfCharacterRows(
 		page,
 		font,
 		normalizeBirContactNumber(data.taxpayerContactNumber, 12),
-		[{ left: 14.88, right: 192.9, columns: 12, fieldBottom: 344.4 }],
+		[{ left: 14.88, right: 192.9, columns: 12, fieldBottom: 351.41 }],
 		{ size: 7, bottomGap: 2.35 }
 	)
 	const civilBoxes = {
@@ -320,73 +458,78 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 	check(page, font, data.taxpayerDeductionMethod === "osd", 354.3, 367.3, 394.4)
 	drawPageOneAmounts(page, font, data, "taxpayer")
 	drawPageOneAmounts(page, font, data, "spouse")
-	money(page, font, calculateAggregatePayable(data), 379.8, 129.5, 639.8)
+	money(page, font, calculateAggregatePayable(data), 328.63, 269.81, 652.42)
 	check(page, font, data.overpaymentChoice === "refund", 60.4, 73.4, 672)
 	check(page, font, data.overpaymentChoice === "tcc", 158.3, 171.3, 672)
 	check(page, font, data.overpaymentChoice === "carryover", 352.8, 365.8, 672)
 	text(page, font, data.signatoryName, 14.3, 432, 737, 7.5, "center")
-	characters(page, font, data.numberOfAttachments, equalCells(554.9, 595.8, 2), 737)
-	const paymentBottoms = [795.6, 811.4, 827.7]
+	characters(page, font, data.numberOfAttachments, equalCells(569.74, 598.44, 2), 739.3)
+	const paymentBottoms = [791.26, 807.22, 823.2]
 	for (const [index, row] of data.paymentRows.entries()) {
 		const bottom = paymentBottoms[index]!
 		drawPdfCharacterRows(
 			page,
 			font,
 			row.draweeBank,
-			[{ left: 111.5, right: 194.4, columns: 6, fieldBottom: bottom }],
+			[{ left: 113.06, right: 197.56, columns: 6, fieldBottom: bottom }],
 			{ size: 6.5, bottomGap: BOTTOM_GAP }
 		)
 		drawPdfCharacterRows(
 			page,
 			font,
 			row.number,
-			[{ left: 194.4, right: 365.8, columns: 12, fieldBottom: bottom }],
+			[{ left: 198.29, right: 342.31, columns: 10, fieldBottom: bottom }],
 			{ size: 6.5, bottomGap: BOTTOM_GAP }
 		)
 		drawPdfCharacterRows(
 			page,
 			font,
 			dateText(row.date).replace(/\D/g, ""),
-			[{ left: 365.8, right: 480.6, columns: 8, fieldBottom: bottom }],
+			[{ left: 343.03, right: 462.45, columns: 8, fieldBottom: bottom }],
 			{ size: 6.5, bottomGap: BOTTOM_GAP }
 		)
-		money(page, font, amountValue(row.amount), 480.6, 115.2, bottom)
+		money(page, font, amountValue(row.amount), 463.18, 134.9, bottom)
 	}
 	drawPdfCharacterRows(
 		page,
 		font,
 		data.otherPaymentParticulars,
-		[{ left: 14.3, right: 111.5, columns: 7, fieldBottom: 850.7 }],
+		[{ left: 14.88, right: 112.34, columns: 7, fieldBottom: 849.48 }],
 		{ size: 5.5, bottomGap: BOTTOM_GAP }
 	)
 	drawPdfCharacterRows(
 		page,
 		font,
 		data.otherPaymentDraweeBank,
-		[{ left: 111.5, right: 194.4, columns: 6, fieldBottom: 850.7 }],
+		[{ left: 113.06, right: 197.56, columns: 6, fieldBottom: 849.48 }],
 		{ size: 5.5, bottomGap: BOTTOM_GAP }
 	)
 	drawPdfCharacterRows(
 		page,
 		font,
 		data.otherPaymentNumber,
-		[{ left: 194.4, right: 365.8, columns: 12, fieldBottom: 850.7 }],
+		[{ left: 198.29, right: 342.31, columns: 10, fieldBottom: 849.48 }],
 		{ size: 5.5, bottomGap: BOTTOM_GAP }
 	)
 	drawPdfCharacterRows(
 		page,
 		font,
 		dateText(data.otherPaymentDate).replace(/\D/g, ""),
-		[{ left: 365.8, right: 480.6, columns: 8, fieldBottom: 850.7 }],
+		[{ left: 343.03, right: 462.45, columns: 8, fieldBottom: 849.48 }],
 		{ size: 5.5, bottomGap: BOTTOM_GAP }
 	)
-	money(page, font, amountValue(data.otherPaymentAmount), 480.6, 115.2, 850.7)
+	money(page, font, amountValue(data.otherPaymentAmount), 463.18, 134.9, 849.48)
 	text(page, font, data.machineValidationDetails, 14.3, 379.5, 897.9, 6)
 	text(page, font, data.receivingOfficeDetails, 393.8, 202, 897.9, 6, "center")
 }
 
 function drawPageHeader(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
-	tin(page, font, data.taxpayerTin, 92.9)
+	tin(
+		page,
+		font,
+		data.taxpayerTin,
+		[0, 93.02, 93.5, 90.14][page.doc.getPages().indexOf(page)] ?? 93.02
+	)
 	drawPdfCharacterRows(
 		page,
 		font,
@@ -422,32 +565,32 @@ function drawSpouseChoices(page: PDFPage, font: PDFFont, data: Bir1701FormData) 
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 	drawPageHeader(page, font, data)
-	tinAt(page, font, data.spouseTin, 122.4, [
-		[197, 240],
-		[255, 298],
-		[313, 356],
+	tinAt(page, font, data.spouseTin, 124.34, [
+		[200.33, 243.17],
+		[257.69, 300.89],
+		[315.29, 358.51],
 	])
-	characters(page, font, data.spouseRdoCode, equalCells(542.5, 595.8, 3), 122.4)
+	characters(page, font, data.spouseRdoCode, equalCells(554.86, 599.04, 3), 124.34)
 	drawSpouseChoices(page, font, data)
 	drawPdfCharacterRows(
 		page,
 		font,
 		data.spouseName,
-		[{ left: 14.88, right: 598.2, columns: 40, fieldBottom: 191.3 }],
+		[{ left: 14.88, right: 598.2, columns: 40, fieldBottom: 194.78 }],
 		{ size: 7.5, bottomGap: 2.35 }
 	)
 	drawPdfCharacterRows(
 		page,
 		font,
-		normalizeBirContactNumber(data.spouseContactNumber, 15),
-		[{ left: 14.88, right: 235.6, columns: 15, fieldBottom: 214 }],
+		normalizeBirContactNumber(data.spouseContactNumber, 11),
+		[{ left: 99.5, right: 257.21, columns: 11, fieldBottom: 209.54 }],
 		{ size: 7, bottomGap: 2.35 }
 	)
 	drawPdfCharacterRows(
 		page,
 		font,
 		data.spouseCitizenship,
-		[{ left: 253.6, right: 598.2, columns: 24, fieldBottom: 214 }],
+		[{ left: 329.35, right: 599.04, columns: 18, fieldBottom: 209.54 }],
 		{ size: 7, bottomGap: 2.35 }
 	)
 	check(page, font, data.spouseClaimsForeignTaxCredits === "yes", 152.2, 165.2, 223.5)
@@ -456,7 +599,7 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 		page,
 		font,
 		data.spouseForeignTaxNumber,
-		[{ left: 343.51, right: 598.32, columns: 17, fieldBottom: 231.5 }],
+		[{ left: 343.51, right: 598.32, columns: 17, fieldBottom: 227.78 }],
 		{ size: 7, bottomGap: 2.35 }
 	)
 	check(page, font, data.spouseExemptIncome === "yes", 203.8, 216.8, 240)
@@ -468,7 +611,7 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 	check(page, font, data.spouseDeductionMethod === "itemized", 223.5, 236.5, 261)
 	check(page, font, data.spouseDeductionMethod === "osd", 354.3, 367.3, 261)
 
-	const employerBottoms = [378.6, 409.7]
+	const employerBottoms = [385.85, 417.77]
 	for (const [index, employer] of data.employers.entries()) {
 		const bottom = employerBottoms[index]!
 		check(page, font, employer.owner === "taxpayer", 30.5, 43.5, bottom - 10)
@@ -477,16 +620,19 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 			page,
 			font,
 			employer.name,
-			[{ left: 87, right: 303.8, columns: 15, fieldBottom: bottom - 15.2 }],
+			[{ left: 89.18, right: 598.92, columns: 35, fieldBottom: bottom - 15.96 }],
 			{ size: 6.5, bottomGap: BOTTOM_GAP }
 		)
-		tinAt(page, font, employer.tin, bottom, [
-			[379, 422],
-			[437, 480],
-			[495, 538],
-		])
+		characters(
+			page,
+			font,
+			employer.tin.replace(/\D/g, "").padEnd(14, "0"),
+			equalCells(386.11, 598.92, 14),
+			bottom,
+			6.5
+		)
 	}
-	const employerContinuation = [435.7, 450.5]
+	const employerContinuation = [443.45, 459.43]
 	for (const [index, employer] of data.employers.entries()) {
 		partyAmount(
 			page,
@@ -506,17 +652,17 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 	}
 	const taxpayerComp = calculateCompensation(data, "taxpayer")
 	const spouseComp = calculateCompensation(data, "spouse")
-	partyAmount(page, font, "taxpayer", taxpayerComp.gross, 467.3)
-	money(page, font, spouseComp.gross, TAXPAYER_X, AMOUNT_WIDTH, 485.7)
-	money(page, font, taxpayerComp.withheld, SPOUSE_X, AMOUNT_WIDTH, 467.3)
-	money(page, font, spouseComp.withheld, SPOUSE_X, AMOUNT_WIDTH, 485.7)
+	partyAmount(page, font, "taxpayer", taxpayerComp.gross, 477.07)
+	money(page, font, spouseComp.gross, TAXPAYER_X, AMOUNT_WIDTH, 494.83)
+	money(page, font, taxpayerComp.withheld, SPOUSE_X, AMOUNT_WIDTH, 477.07)
+	money(page, font, spouseComp.withheld, SPOUSE_X, AMOUNT_WIDTH, 494.83)
 	for (const party of ["taxpayer", "spouse"] as Party[]) {
 		const comp = calculateCompensation(data, party)
 		for (const [value, bottom] of [
-			[comp.gross, 538.4],
-			[comp.nonTaxable, 553.8],
-			[comp.taxable, 569.1],
-			[comp.taxDue, 585.5],
+			[comp.gross, 532.15],
+			[comp.nonTaxable, 548.11],
+			[comp.taxable, 564.07],
+			[comp.taxDue, 580.03],
 		] as const) {
 			partyAmount(page, font, party, value, bottom)
 		}
@@ -543,15 +689,15 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 			graduated.taxDue,
 		]
 		const bottoms = [
-			623.5, 639.5, 655.5, 670.1, 685.9, 711.4, 726.2, 742, 757.8, 775.7, 792, 822.6, 838.5, 854.5,
-			870.1, 886.4, 901.7, 917.5,
+			619.03, 635.02, 650.98, 666.94, 682.9, 708.46, 724.42, 740.38, 756.34, 782.02, 797.98, 822.48,
+			837.24, 852, 866.88, 881.64, 898.08, 918.6,
 		]
 		for (const [index, value] of scheduleValues.entries()) {
 			partyAmount(page, font, party, value, bottoms[index]!)
 		}
 	}
-	text(page, font, data.taxpayerGraduated.other1Description, 30.5, 276.7, 822.6, 6)
-	text(page, font, data.taxpayerGraduated.other2Description, 30.5, 276.7, 838.5, 6)
+	text(page, font, data.taxpayerGraduated.other1Description, 30.5, 285.6, 822.48, 6)
+	text(page, font, data.taxpayerGraduated.other2Description, 30.5, 285.6, 837.24, 6)
 }
 
 function drawPageThree(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
@@ -568,16 +714,16 @@ function drawPageThree(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 			eight.businessTaxDue,
 			eight.totalTaxDue,
 		]
-		const bottoms = [131.1, 158.7, 174.5, 192.3, 208.7, 225, 241.3]
+		const bottoms = [133.46, 161.42, 177.38, 196.22, 212.18, 228.14, 245.06]
 		for (const [index, value] of values.entries()) {
 			partyAmount(page, font, party, value, bottoms[index]!)
 		}
 	}
-	text(page, font, data.taxpayerEightPercent.otherDescription, 30.5, 276.7, 158.7, 6)
+	text(page, font, data.taxpayerEightPercent.otherDescription, 30.5, 285.6, 161.42, 6)
 
 	const ordinaryBottoms = [
-		270.4, 286.3, 302.2, 318.1, 334, 349.9, 365.8, 381.7, 397.6, 413.5, 429.4, 445.3, 461.2, 477.1,
-		493, 508.9, 540.7, 556.6, 572.5, 588.4,
+		275.33, 291.29, 307.25, 323.21, 339.17, 355.13, 371.09, 387.05, 403.01, 418.97, 434.93, 450.79,
+		466.75, 482.71, 498.67, 514.63, 541.99, 559.15, 576.19, 593.35,
 	]
 	for (const party of ["taxpayer", "spouse"] as Party[]) {
 		const deductions =
@@ -585,53 +731,59 @@ function drawPageThree(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 		for (const [index, [key]] of ORDINARY_DEDUCTION_LABELS.entries()) {
 			partyAmount(page, font, party, amountValue(deductions[key]), ordinaryBottoms[index]!)
 		}
-		partyAmount(page, font, party, calculateGraduatedBusiness(data, party).ordinaryDeductions, 608)
+		partyAmount(
+			page,
+			font,
+			party,
+			calculateGraduatedBusiness(data, party).ordinaryDeductions,
+			609.31
+		)
 	}
-	text(page, font, data.taxpayerOrdinaryDeductions.otherDescription, 42, 265, 588.5, 6)
+	text(page, font, data.taxpayerOrdinaryDeductions.otherDescription, 42, 278.5, 593.35, 6)
 
 	for (const party of ["taxpayer", "spouse"] as Party[]) {
 		const rows =
 			party === "taxpayer" ? data.taxpayerSpecialDeductions : data.spouseSpecialDeductions
-		const bottoms = party === "taxpayer" ? [654.7, 668.9] : [710.9, 726.6]
+		const bottoms = party === "taxpayer" ? [649.3, 665.26] : [707.86, 723.82]
 		for (const [index, row] of rows.entries()) {
 			text(page, font, row.description, 28, 281, bottoms[index]!, 6)
-			text(page, font, row.legalBasis, 321.5, 133, bottoms[index]!, 6)
-			money(page, font, amountValue(row.amount), 453, 133, bottoms[index]!)
+			text(page, font, row.legalBasis, 328.75, 134.67, bottoms[index]!, 6)
+			money(page, font, amountValue(row.amount), 463.78, 134.67, bottoms[index]!)
 		}
 		money(
 			page,
 			font,
 			calculateGraduatedBusiness(data, party).specialDeductions,
-			453,
-			133,
-			party === "taxpayer" ? 685.3 : 742.9
+			463.78,
+			134.67,
+			party === "taxpayer" ? 681.22 : 739.78
 		)
 		const grad = calculateGraduatedBusiness(data, party)
 		for (const [value, bottom] of [
-			[grad.grossIncome, 789.9],
-			[grad.ordinaryDeductions, 805.9],
-			[Math.max(0, grad.grossIncome - grad.ordinaryDeductions), 821.9],
+			[grad.grossIncome, 789.46],
+			[grad.ordinaryDeductions, 805.42],
+			[Math.max(0, grad.grossIncome - grad.ordinaryDeductions), 821.28],
 		] as const) {
 			partyAmount(page, font, party, value, bottom)
 		}
 	}
 	const taxpayerNolco = calculateNolco(data, "taxpayer")
 	for (const [index, row] of data.taxpayerNolco.entries()) {
-		const bottom = [875, 886, 897, 908][index]!
+		const bottom = [869.88, 880.68, 891.48, 902.4][index]!
 		text(page, font, row.yearIncurred, 28, 55, bottom, 6.5, "center")
-		money(page, font, amountValue(row.amount), 83, 98, bottom, 6.5)
-		money(page, font, amountValue(row.appliedPrevious), 181, 98, bottom, 6.5)
-		money(page, font, amountValue(row.expired), 279, 98, bottom, 6.5)
-		money(page, font, amountValue(row.appliedCurrent), 377, 98, bottom, 6.5)
-		money(page, font, taxpayerNolco[index]!.remaining, 475, 111, bottom, 6.5)
+		money(page, font, amountValue(row.amount), 84.98, 99.36, bottom, 6.5)
+		money(page, font, amountValue(row.appliedPrevious), 184.82, 100.11, bottom, 6.5)
+		money(page, font, amountValue(row.expired), 285.41, 102.02, bottom, 6.5)
+		money(page, font, amountValue(row.appliedCurrent), 387.91, 105.63, bottom, 6.5)
+		money(page, font, taxpayerNolco[index]!.remaining, 494.02, 104.18, bottom, 6.5)
 	}
 	money(
 		page,
 		font,
 		taxpayerNolco.reduce((sum, row) => sum + row.appliedCurrent, 0),
-		377,
-		98,
-		912,
+		387.91,
+		105.63,
+		913.32,
 		6.5
 	)
 }
@@ -640,21 +792,21 @@ function drawPageFour(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 	drawPageHeader(page, font, data)
 	const spouseNolco = calculateNolco(data, "spouse")
 	for (const [index, row] of data.spouseNolco.entries()) {
-		const bottom = [150, 160.7, 171.4, 182][index]!
+		const bottom = [152.42, 163.22, 174.14, 184.94][index]!
 		text(page, font, row.yearIncurred, 28, 55, bottom, 6.5, "center")
-		money(page, font, amountValue(row.amount), 83, 98, bottom, 6.5)
-		money(page, font, amountValue(row.appliedPrevious), 181, 98, bottom, 6.5)
-		money(page, font, amountValue(row.expired), 279, 98, bottom, 6.5)
-		money(page, font, amountValue(row.appliedCurrent), 377, 98, bottom, 6.5)
-		money(page, font, spouseNolco[index]!.remaining, 475, 111, bottom, 6.5)
+		money(page, font, amountValue(row.amount), 84.98, 99.36, bottom, 6.5)
+		money(page, font, amountValue(row.appliedPrevious), 184.82, 100.11, bottom, 6.5)
+		money(page, font, amountValue(row.expired), 285.41, 102.02, bottom, 6.5)
+		money(page, font, amountValue(row.appliedCurrent), 387.91, 105.63, bottom, 6.5)
+		money(page, font, spouseNolco[index]!.remaining, 494.02, 104.18, bottom, 6.5)
 	}
 	money(
 		page,
 		font,
 		spouseNolco.reduce((sum, row) => sum + row.appliedCurrent, 0),
-		377,
-		98,
-		192.9,
+		387.91,
+		105.63,
+		195.86,
 		6.5
 	)
 	for (const party of ["taxpayer", "spouse"] as Party[]) {
@@ -667,7 +819,7 @@ function drawPageFour(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 			summary.totalIncomeTaxDue,
 		]
 		for (const [index, value] of summaryValues.entries()) {
-			partyAmount(page, font, party, value, [221.4, 236.7, 251, 265.3, 280][index]!)
+			partyAmount(page, font, party, value, [224.9, 239.78, 254.54, 269.33, 284.21][index]!)
 		}
 		const credits = party === "taxpayer" ? data.taxpayerCredits : data.spouseCredits
 		const compensation = calculateCompensation(data, party)
@@ -684,7 +836,13 @@ function drawPageFour(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 			calculateCredits(data, party),
 		]
 		for (const [index, value] of creditValues.entries()) {
-			partyAmount(page, font, party, value, 307.1 + index * 14.75)
+			partyAmount(
+				page,
+				font,
+				party,
+				value,
+				[313.37, 328.13, 342.89, 357.77, 372.53, 387.29, 402.17, 416.93, 431.69, 446.57][index]!
+			)
 		}
 		const relief = calculateTaxRelief(data, party)
 		const reliefInput = party === "taxpayer" ? data.taxpayerTaxRelief : data.spouseTaxRelief
@@ -700,34 +858,36 @@ function drawPageFour(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 			amountValue(reliefInput.exemptDeductionTaxRelief),
 			relief.exemptTotal,
 		]
-		const reliefBottoms = [488, 504.5, 519.4, 535, 551, 567, 582.5, 609.7, 625.5, 641]
+		const reliefBottoms = [
+			485.83, 502.99, 517.87, 532.63, 547.39, 562.15, 577.03, 605.71, 622.75, 637.66,
+		]
 		for (const [index, value] of reliefValues.entries()) {
 			partyAmount(page, font, party, value, reliefBottoms[index]!)
 		}
 		const reconciliation =
 			party === "taxpayer" ? data.taxpayerReconciliation : data.spouseReconciliation
 		const result = calculateReconciliation(data, party)
-		partyAmount(page, font, party, amountValue(reconciliation.netIncomePerBooks), 680)
+		partyAmount(page, font, party, amountValue(reconciliation.netIncomePerBooks), 676.42)
 		for (const [index, row] of reconciliation.nonDeductible.entries()) {
-			const bottom = [699, 716, 733][index]!
+			const bottom = [701.02, 715.78, 730.54][index]!
 			if (party === "taxpayer") text(page, font, row.description, 35, 272, bottom, 6)
 			partyAmount(page, font, party, amountValue(row.amount), bottom)
 		}
-		partyAmount(page, font, party, result.totalBeforeDeductions, 749)
+		partyAmount(page, font, party, result.totalBeforeDeductions, 745.42)
 		for (const [index, row] of reconciliation.nonTaxable.entries()) {
-			const bottom = [771, 786][index]!
+			const bottom = [769.9, 784.66][index]!
 			if (party === "taxpayer") text(page, font, row.description, 35, 272, bottom, 6)
 			partyAmount(page, font, party, amountValue(row.amount), bottom)
 		}
 		for (const [index, row] of reconciliation.specialDeductions.entries()) {
-			const bottom = [811, 826][index]!
+			const bottom = [809.14, 823.92][index]!
 			if (party === "taxpayer") text(page, font, row.description, 35, 272, bottom, 6)
 			partyAmount(page, font, party, amountValue(row.amount), bottom)
 		}
-		partyAmount(page, font, party, result.deductions, 840)
-		partyAmount(page, font, party, result.netTaxableIncome, 856)
+		partyAmount(page, font, party, result.deductions, 838.8)
+		partyAmount(page, font, party, result.netTaxableIncome, 853.68)
 	}
-	text(page, font, data.taxpayerCredits.otherDescription, 168, 138, 425.1, 5.5)
+	text(page, font, data.taxpayerCredits.otherDescription, 168, 154, 431.69, 5.5)
 }
 
 export async function buildFilledBir1701(data: Bir1701FormData, template?: ArrayBuffer) {
@@ -742,6 +902,7 @@ export async function buildFilledBir1701(data: Bir1701FormData, template?: Array
 		})
 	}
 	const pdf = await PDFDocument.load(bytes.slice(0))
+	clearPrintedTinValues(pdf)
 	if (pdf.getPageCount() !== 4) {
 		throw new Error("The supplied BIR Form 1701 must contain four pages.")
 	}

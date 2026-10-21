@@ -52,11 +52,13 @@ function asFiniteNumber(value: string) {
 }
 
 function money(value: number) {
-	return (Math.round((value + Number.EPSILON) * 100) / 100).toFixed(2)
+	return ((Math.sign(value) * Math.round((Math.abs(value) + Number.EPSILON) * 100)) / 100).toFixed(
+		2
+	)
 }
 
 export function projectLooseleafDocument(document: LooseleafProjectionInput): LooseleafProjection {
-	const grossAmount = Math.max(0, asFiniteNumber(document.grossAmount))
+	const grossAmount = asFiniteNumber(document.grossAmount)
 	const vatRate = Math.max(0, asFiniteNumber(document.vatRate))
 	const isVatable = document.taxTreatment === "vatable"
 	const vatExclusiveAmount = isVatable ? grossAmount / (1 + vatRate) : grossAmount
@@ -68,6 +70,36 @@ export function projectLooseleafDocument(document: LooseleafProjectionInput): Lo
 		vatableAmount: money(isVatable ? grossAmount : 0),
 		taxExemptAmount: money(document.taxTreatment === "tax_exempt" ? grossAmount : 0),
 		zeroRatedAmount: money(document.taxTreatment === "zero_rated" ? grossAmount : 0),
+	}
+}
+
+/** Preserve the invoice's separate tax buckets, including signed partial collections/reversals. */
+export function projectLooseleafSalesSnapshot(
+	grossAmount: string,
+	snapshot: {
+		vatableAmount: string
+		vatExemptAmount: string
+		zeroRatedAmount: string
+		outputVatAmount: string
+	}
+): LooseleafProjection | null {
+	const base = asFiniteNumber(snapshot.vatableAmount)
+	const vat = asFiniteNumber(snapshot.outputVatAmount)
+	const exempt = asFiniteNumber(snapshot.vatExemptAmount)
+	const zero = asFiniteNumber(snapshot.zeroRatedAmount)
+	const total = base + vat + exempt + zero
+	if (total <= 0) return null
+	const gross = asFiniteNumber(grossAmount)
+	const ratio = gross / total
+	const taxExemptAmount = money(exempt * ratio)
+	const zeroRatedAmount = money(zero * ratio)
+	const vatAmount = money(vat * ratio)
+	return {
+		vatExclusiveAmount: money(gross - Number(vatAmount)),
+		vatAmount,
+		vatableAmount: money(gross - Number(taxExemptAmount) - Number(zeroRatedAmount)),
+		taxExemptAmount,
+		zeroRatedAmount,
 	}
 }
 

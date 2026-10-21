@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { orpc } from "@/services/orpc/client"
 import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
+import { invalidateAccountingPostingQueries } from "@/features/accounting-engine/lib/invalidate-accounting-posting-queries"
 
 export type SalesInvoice = V1Outputs["salesInvoices"]["list"][number]
 export type SalesInvoiceListInput = V1Inputs["salesInvoices"]["list"]
@@ -18,7 +19,7 @@ export type UpdateReceiptTemplateInput = V1Inputs["salesInvoices"]["updateTempla
 export type ReceiptTemplateType = ReceiptTemplate["templateType"]
 
 async function invalidateSalesInvoiceQueries(queryClient: ReturnType<typeof useQueryClient>) {
-	await queryClient.invalidateQueries({ queryKey: orpc.salesInvoices.key() })
+	await invalidateAccountingPostingQueries(queryClient)
 }
 
 export function useSalesInvoicesQuery(input?: SalesInvoiceListInput, enabled = true) {

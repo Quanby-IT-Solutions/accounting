@@ -102,7 +102,7 @@ function createPrintDocument(events: AccountingAuditEvent[], filters: Record<str
 		.join("")
 	return `<!doctype html><html><head><title>Audit trail evidence</title><style>
 @page { size: A4 landscape; margin: 12mm; @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 9px; } }
-body { font-family: Arial, sans-serif; color: #172033; font-size: 10px; } h1 { font-size: 18px; margin: 0; } p { margin: 4px 0; color: #46536a; } table { border-collapse: collapse; width: 100%; margin-top: 14px; } th { background: #1e4c8f; color: white; text-align: left; } th, td { border: 1px solid #cdd6e5; padding: 6px; vertical-align: top; } tr { break-inside: avoid; } small { color: #59677e; } .footer { position: fixed; bottom: 0; font-size: 9px; color: #59677e; }
+body { font-family: Arial, sans-serif; color: #172033; font-size: 10px; } h1 { font-size: 18px; margin: 0; } p { margin: 4px 0; color: #46536a; } table { border-collapse: collapse; width: 100%; margin-top: 14px; } th { background: #1e4c8f; color: white; text-align: left; } th, td { border: 1px solid #cdd6e5; padding: 6px; vertical-align: top; overflow-wrap: anywhere; white-space: normal; } tr { break-inside: avoid; } small { color: #59677e; } .footer { position: fixed; bottom: 0; font-size: 9px; color: #59677e; }
 </style></head><body><h1>System Audit Trail Evidence</h1><p>Timezone: Asia/Manila · Generated: ${escapeHtml(generatedAt)} · Record count: ${events.length}</p><p>Filters: ${escapeHtml(filterSummary || "All company-scoped events")}</p><table><thead><tr><th>Date / time</th><th>User</th><th>Module</th><th>Action</th><th>Activity / reference</th><th>Branch / terminal</th></tr></thead><tbody>${rows || "<tr><td colspan='6'>No matching audit events.</td></tr>"}</tbody></table><div class="footer">Quanby POS + Accounting — immutable audit evidence</div></body></html>`
 }
 
@@ -343,7 +343,7 @@ export default function AuditTrailPage() {
 									<TableCell className="text-xs whitespace-nowrap">
 										{formatDate(event.createdAt)}
 									</TableCell>
-									<TableCell>
+									<TableCell className="[overflow-wrap:anywhere] whitespace-normal">
 										<div>{event.userName ?? "System"}</div>
 										<div className="text-muted-foreground text-xs">
 											{event.userRole ?? event.userId ?? "—"}
@@ -352,14 +352,16 @@ export default function AuditTrailPage() {
 									<TableCell>
 										<Badge variant="outline">{event.module}</Badge>
 									</TableCell>
-									<TableCell>
+									<TableCell className="[overflow-wrap:anywhere] whitespace-normal">
 										<div className="max-w-md font-medium">{event.activity}</div>
 										<div className="text-muted-foreground mt-1 text-xs">
 											{event.entityName} · {event.action}
 										</div>
 									</TableCell>
-									<TableCell className="font-mono text-xs">{event.reference ?? "—"}</TableCell>
-									<TableCell className="text-xs">
+									<TableCell className="font-mono text-xs [overflow-wrap:anywhere] whitespace-normal">
+										{event.reference ?? "—"}
+									</TableCell>
+									<TableCell className="text-xs [overflow-wrap:anywhere] whitespace-normal">
 										Branch {event.branchId ?? "all"}
 										<br />
 										Terminal {event.terminalId ?? "—"}

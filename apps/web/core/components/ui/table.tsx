@@ -20,7 +20,7 @@ function Table({
 		<Container
 			data-slot="table-container"
 			className={cn(
-				"bg-card relative w-full overflow-x-auto rounded-lg border",
+				"bg-card relative w-full max-w-full min-w-0 overflow-x-auto rounded-lg border",
 				containerClassName
 			)}
 		>
@@ -75,7 +75,7 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
 		<th
 			data-slot="table-head"
 			className={cn(
-				"text-foreground h-10 px-2 text-left align-middle font-medium whitespace-nowrap [&:has([role=checkbox])]:pr-0",
+				"text-foreground h-10 px-2 py-2 text-left align-middle font-medium wrap-anywhere whitespace-normal [&:has([role=checkbox])]:pr-0",
 				className
 			)}
 			{...props}
@@ -87,7 +87,10 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
 	return (
 		<td
 			data-slot="table-cell"
-			className={cn("p-2 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0", className)}
+			className={cn(
+				"p-2 align-middle wrap-anywhere whitespace-normal [&.tabular-nums]:whitespace-nowrap [&:has([role=checkbox])]:pr-0",
+				className
+			)}
 			{...props}
 		/>
 	)

@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
-import { and, asc, desc, eq, ilike, or } from "drizzle-orm"
+import { and, asc, desc, eq, ilike, inArray, or } from "drizzle-orm"
 import PDFDocument from "pdfkit"
 
 import { createDBClient } from "@repo/db/client"
@@ -453,7 +453,7 @@ export class TrialBalanceService {
 			.where(
 				and(
 					eq(glJournalEntries.companyId, companyId),
-					eq(glJournalEntries.status, "Posted"),
+					inArray(glJournalEntries.status, ["Posted", "Reversed"]),
 					eq(glJournalEntries.fiscalYear, period.fiscalYear)
 				)
 			)

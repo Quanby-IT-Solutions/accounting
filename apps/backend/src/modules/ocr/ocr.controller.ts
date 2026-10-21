@@ -3,6 +3,7 @@ import {
 	Controller,
 	Post,
 	Query,
+	UnauthorizedException,
 	UploadedFile,
 	UseInterceptors,
 } from "@nestjs/common"
@@ -10,29 +11,26 @@ import { FileInterceptor } from "@nestjs/platform-express"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
 import type { SourceDocumentOcrType } from "./ocr.types"
-import { TextractService } from "./textract.service"
+import { MAX_OCR_DOCUMENT_SIZE, OCR_DOCUMENT_TYPES, OCR_MIME_TYPES } from "./ocr.validation"
+import { PaddleOcrService } from "./paddleocr.service"
 
-const sourceDocumentTypes = new Set<SourceDocumentOcrType>([
-	"invoices",
-	"purchase-invoices",
-	"receipts",
-	"bank-statements",
-	"time-sheets",
-])
-
-@Controller("ocr")
+@Controller({ path: "ocr", version: "1" })
 export class OcrController {
-	constructor(private readonly textractService: TextractService) {}
+	constructor(private readonly paddleOcrService: PaddleOcrService) {}
 
 	@Post("source-document")
 	@UseInterceptors(
 		FileInterceptor("file", {
-			limits: { fileSize: 5 * 1024 * 1024 },
+			// Busboy emits partsLimit when the count reaches the budget, including the accepted file.
+			limits: { fileSize: MAX_OCR_DOCUMENT_SIZE, files: 1, fields: 0, parts: 2 },
 			fileFilter: (_request, file, callback) => {
-				const accepted =
-					["image/jpeg", "image/png", "image/tiff", "application/pdf"].includes(file.mimetype) ||
-					/\.(jpe?g|png|tiff?|pdf)$/i.test(file.originalname)
-				callback(null, accepted)
+				if (!OCR_MIME_TYPES.has(file.mimetype)) {
+					return callback(
+						new BadRequestException("OCR supports JPEG, PNG, TIFF, and single-page PDF files."),
+						false
+					)
+				}
+				callback(null, true)
 			},
 		})
 	)
@@ -41,11 +39,11 @@ export class OcrController {
 		@Query("type") type: string,
 		@Session() session: UserSession
 	) {
-		if (!session?.user?.id) throw new BadRequestException("Authentication required.")
-		if (!sourceDocumentTypes.has(type as SourceDocumentOcrType)) {
+		if (!session?.user?.id) throw new UnauthorizedException("Sign in before scanning a document.")
+		if (!OCR_DOCUMENT_TYPES.has(type as SourceDocumentOcrType)) {
 			throw new BadRequestException("Unsupported source document type.")
 		}
 		if (!file) throw new BadRequestException("Please upload a source document file.")
-		return this.textractService.analyze(file, type as SourceDocumentOcrType)
+		return this.paddleOcrService.analyze(file, type as SourceDocumentOcrType)
 	}
 }

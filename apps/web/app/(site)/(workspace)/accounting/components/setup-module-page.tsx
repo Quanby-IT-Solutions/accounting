@@ -1343,7 +1343,13 @@ export function SetupModulePage({
 													<td className="px-3 py-3 align-top font-medium">{row.referenceNo}</td>
 													{columns.map(column => (
 														<td key={column.key} className="px-3 py-3 align-top">
-															<div className="font-medium">
+															<div
+																className={
+																	column.format === "currency"
+																		? "font-medium whitespace-nowrap tabular-nums"
+																		: "font-medium"
+																}
+															>
 																{formatValue(row[column.key], column.format)}
 															</div>
 															{column.subKey ? (
@@ -1618,7 +1624,13 @@ export function SetupModulePage({
 											<td className="px-3 py-3 align-top font-medium">{row.referenceNo}</td>
 											{visibleColumns.map(column => (
 												<td key={column.key} className="px-3 py-3 align-top">
-													<div className="font-medium">
+													<div
+														className={
+															column.format === "currency"
+																? "font-medium whitespace-nowrap tabular-nums"
+																: "font-medium"
+														}
+													>
 														{formatValue(row[column.key], column.format)}
 													</div>
 													{column.subKey ? (

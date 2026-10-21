@@ -1,4 +1,4 @@
-import { PDFDocument, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
+import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
 
 import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
 
@@ -9,17 +9,50 @@ import {
 	type Bir1701QFormData,
 	type Party,
 } from "./1701q-model"
-import {
-	drawPdfCharacterRows,
-	drawPdfWholeAmountCells,
-	editableTinDigits,
-} from "./pdf-character-cells"
+import { drawPdfCharacterRows, drawPdfWholeAmountCells, pdfTinDigits } from "./pdf-character-cells"
 
 export const BIR_1701Q_TEMPLATE_URL = "/bir-forms/1701Q-Jan-2018-final-rev2-copy.pdf"
 
 const PAGE_HEIGHT = 936
 const BOTTOM_GAP = 2.25
 type Cell = readonly [number, number]
+
+// Remove only preprinted value glyphs, preserving the template cell dividers.
+function clearPrintedTinValues(pdf: PDFDocument) {
+	const glyphBounds: readonly (readonly (readonly [number, number, number, number])[])[] = [
+		[
+			[376.15, 382.29, 129.51, 140.55],
+			[391.99, 398.13, 129.51, 140.55],
+			[405.43, 411.57, 129.51, 140.55],
+			[421.15, 427.29, 129.51, 140.55],
+			[437.23, 443.37, 129.51, 140.55],
+			[374.47, 379.94, 391.73, 403.73],
+			[392.23, 397.7, 391.73, 403.73],
+			[406.27, 411.74, 391.73, 403.73],
+			[419.47, 424.94, 391.73, 403.73],
+			[437.35, 442.82, 391.73, 403.73],
+		],
+		[
+			[140.06, 145.53, 101.3, 113.3],
+			[153.26, 158.73, 101.3, 113.3],
+			[167.06, 172.53, 101.3, 113.3],
+			[180.38, 185.85, 101.3, 113.3],
+			[197.69, 203.16, 101.3, 113.3],
+		],
+	]
+	for (const [index, bounds] of glyphBounds.entries()) {
+		const page = pdf.getPage(index)
+		for (const [left, right, top, bottom] of bounds) {
+			page.drawRectangle({
+				x: left - 0.3,
+				y: page.getHeight() - bottom,
+				width: right - left + 0.6,
+				height: bottom - top,
+				color: rgb(1, 1, 1),
+			})
+		}
+	}
+}
 
 function equalCells(left: number, right: number, count: number): Cell[] {
 	const width = (right - left) / count
@@ -105,6 +138,50 @@ function characters(
 	}
 }
 
+// Bounds measured from the checkbox interiors in the supplied BIR template.
+const CHECKBOX_BOUNDS: readonly (readonly (readonly [number, number, number, number])[])[] = [
+	[
+		[291.48, 302.76, 94.8, 106.08],
+		[423.24, 434.52, 95.76, 107.16],
+		[189.6, 200.88, 95.88, 107.16],
+		[233.64, 244.92, 95.88, 107.16],
+		[464.88, 476.16, 96.84, 108.12],
+		[112.92, 126.24, 145.32, 156.84],
+		[407.64, 420.96, 145.44, 156.96],
+		[323.04, 336.36, 145.68, 157.2],
+		[220.44, 233.88, 145.8, 157.2],
+		[302.64, 316.08, 161.76, 173.28],
+		[156.84, 170.28, 162.36, 173.88],
+		[464.52, 477.96, 163.32, 174.84],
+		[303.0, 316.32, 175.68, 187.2],
+		[156.96, 170.4, 176.28, 187.8],
+		[464.76, 478.2, 176.76, 188.28],
+		[550.2, 563.52, 304.32, 315.84],
+		[504.0, 517.44, 304.56, 316.08],
+		[357.96, 371.4, 330.24, 341.76],
+		[227.28, 240.6, 330.36, 341.88],
+		[59.88, 73.2, 330.72, 342.24],
+		[60.48, 73.92, 352.2, 363.72],
+		[405.24, 416.52, 406.8, 418.32],
+		[141.12, 152.4, 406.92, 418.2],
+		[271.56, 282.84, 406.92, 418.2],
+		[331.8, 343.08, 421.68, 433.08],
+		[52.44, 63.84, 422.16, 433.68],
+		[186.84, 198.12, 422.88, 434.28],
+		[468.0, 479.4, 423.0, 434.52],
+		[52.56, 63.84, 435.24, 446.52],
+		[186.84, 198.12, 435.48, 446.76],
+		[331.8, 343.08, 436.08, 447.48],
+		[504.24, 515.52, 489.72, 501.0],
+		[550.68, 561.96, 489.84, 501.12],
+		[357.96, 371.4, 516.6, 528.12],
+		[227.28, 240.6, 516.72, 528.24],
+		[59.88, 73.2, 517.08, 528.6],
+		[60.48, 73.92, 538.56, 550.08],
+	],
+	[],
+]
+
 function check(
 	page: PDFPage,
 	font: PDFFont,
@@ -115,9 +192,26 @@ function check(
 	size = 8
 ) {
 	if (!checked) return
+	const expectedX = (left + right) / 2
+	const expectedY = boxBottom - 5.5
+	const candidates = CHECKBOX_BOUNDS[page.doc.getPages().indexOf(page)] ?? []
+	const box = candidates.reduce<readonly [number, number, number, number] | undefined>(
+		(nearest, candidate) => {
+			const distance = (bounds: readonly [number, number, number, number]) =>
+				Math.hypot(
+					(bounds[0] + bounds[1]) / 2 - expectedX,
+					((bounds[2] + bounds[3]) / 2 - expectedY) * 3
+				)
+			return !nearest || distance(candidate) < distance(nearest) ? candidate : nearest
+		},
+		undefined
+	)
+	if (!box) throw new Error("The checkbox is not mapped to the BIR template.")
+	const [boxLeft, boxRight, top, bottom] = box
+	const descender = font.heightAtSize(size) - font.heightAtSize(size, { descender: false })
 	page.drawText("X", {
-		x: left + (right - left - font.widthOfTextAtSize("X", size)) / 2,
-		y: baseline(font, size, boxBottom) - 0.7,
+		x: boxLeft + (boxRight - boxLeft - font.widthOfTextAtSize("X", size)) / 2,
+		y: page.getHeight() - bottom + (bottom - top - font.heightAtSize(size)) / 2 + descender,
 		font,
 		size,
 	})
@@ -151,14 +245,8 @@ function dateText(value: string) {
 }
 
 function tinCells(left: number, right: number) {
-	const gap = 3
-	const groupWidth = (right - left - gap * 3) / 4
-	const groups: Cell[] = []
-	for (let group = 0; group < 4; group += 1) {
-		const groupLeft = left + group * (groupWidth + gap)
-		groups.push(...equalCells(groupLeft, groupLeft + groupWidth, group === 3 ? 5 : 3))
-	}
-	return groups
+	// The three printed hyphens each occupy one character cell.
+	return equalCells(left, right, 17).filter((_, index) => ![3, 7, 11].includes(index))
 }
 
 function drawPartyBackground(page: PDFPage, font: PDFFont, data: Bir1701QFormData, party: Party) {
@@ -168,9 +256,9 @@ function drawPartyBackground(page: PDFPage, font: PDFFont, data: Bir1701QFormDat
 	const typeBottom = taxpayer ? 159.3 : 419.8
 	const firstAtcBottom = taxpayer ? 176.4 : 434.7
 	const secondAtcBottom = taxpayer ? 190.8 : 449.1
-	const tinLeft = taxpayer ? 201.5 : 200
-	const tinRight = taxpayer ? 446.5 : 445.8
-	characters(page, font, editableTinDigits(info.tin), tinCells(tinLeft, tinRight), tinBottom, 7.2)
+	const tinLeft = taxpayer ? 198.53 : 199.37
+	const tinRight = taxpayer ? 446.83 : 446.23
+	characters(page, font, pdfTinDigits(info.tin), tinCells(tinLeft, tinRight), tinBottom, 7.2)
 	characters(
 		page,
 		font,
@@ -278,7 +366,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701QFormData) {
 		page,
 		font,
 		data.taxpayer.emailAddress,
-		[{ left: 247.2, right: 470.1, columns: 15, fieldBottom: 290.7 }],
+		[{ left: 127.1, right: 595.42, columns: 32, fieldBottom: 290.7 }],
 		{ size: 6.6, bottomGap: 2.25 }
 	)
 	drawPdfCharacterRows(
@@ -307,7 +395,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701QFormData) {
 		page,
 		font,
 		data.spouse.name,
-		[{ left: 98, right: 590, columns: 34, fieldBottom: 477.1 }],
+		[{ left: 15.74, right: 595.42, columns: 40, fieldBottom: 477.1 }],
 		{ size: 7.25, bottomGap: 2.25 }
 	)
 	drawPdfCharacterRows(
@@ -392,8 +480,8 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701QFormData) {
 		)
 		amount(page, font, amountValue(row.amount), 485, 105.1, bottom)
 	}
-	text(page, font, data.machineValidationDetails, 21, 405, 904, 5.8)
-	text(page, font, data.receivingOfficeDetails, 430, 160, 904, 5.5, "center")
+	text(page, font, data.machineValidationDetails, 21, 395, 891, 5.8)
+	text(page, font, data.receivingOfficeDetails, 422, 168, 891, 5.5, "center")
 }
 
 function drawScheduleAmounts(
@@ -421,7 +509,7 @@ function drawScheduleAmounts(
 		computed.graduated.taxDue,
 	]
 	const graduatedBottoms = [
-		176.9, 192.9, 208.8, 235.7, 246.5, 262.5, 278.5, 294.4, 310.4, 327.3, 343.2,
+		176.9, 192.86, 208.82, 235.7, 262.46, 278.45, 294.41, 310.37, 327.29, 343.25, 359.21,
 	]
 	const eightValues = [
 		amountValue(eight.sales),
@@ -465,30 +553,30 @@ function drawScheduleAmounts(
 }
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1701QFormData) {
-	characters(page, font, data.taxpayer.tin, tinCells(18.8, 202), 98.4, 5.8)
+	characters(page, font, pdfTinDigits(data.taxpayer.tin), equalCells(13.44, 207.41, 14), 114.5, 6.5)
 	drawPdfCharacterRows(
 		page,
 		font,
 		data.taxpayer.name,
-		[{ left: 212.8, right: 592, columns: 26, fieldBottom: 98.4 }],
+		[{ left: 212.8, right: 592, columns: 26, fieldBottom: 114.5 }],
 		{ size: 6.2, bottomGap: 2.25 }
 	)
 	text(
 		page,
 		font,
 		`${data.taxpayerGraduated.nonOperatingDescription} / ${data.spouseGraduated.nonOperatingDescription}`,
-		170,
-		180,
-		294.4,
+		185.18,
+		160.13,
+		310.37,
 		4.6
 	)
 	text(
 		page,
 		font,
 		`${data.taxpayerEightPercent.nonOperatingDescription} / ${data.spouseEightPercent.nonOperatingDescription}`,
-		165,
-		185,
-		406.6,
+		173.54,
+		175.25,
+		406.61,
 		4.6
 	)
 	text(
@@ -500,8 +588,8 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1701QFormData) {
 		631.7,
 		4.6
 	)
-	drawScheduleAmounts(page, font, data, "taxpayer", 356)
-	drawScheduleAmounts(page, font, data, "spouse", 476)
+	drawScheduleAmounts(page, font, data, "taxpayer", 355.99)
+	drawScheduleAmounts(page, font, data, "spouse", 476.5)
 }
 
 export async function buildFilledBir1701Q(
@@ -516,6 +604,7 @@ export async function buildFilledBir1701Q(
 			return response.arrayBuffer()
 		}))
 	const source = await PDFDocument.load(bytes, { ignoreEncryption: true })
+	clearPrintedTinValues(source)
 	if (source.getPageCount() !== 2) throw new Error("The BIR 1701Q template must contain two pages.")
 
 	const output = await PDFDocument.create()

@@ -17,6 +17,16 @@ describe("canonical posting rules", () => {
 		})
 	})
 
+	it("keeps Manila midnight receipts in the same book month and fiscal year", () => {
+		expect(derivePostingPeriod("2026-09-30T16:30:00Z").period).toBe("2026-10")
+		expect(derivePostingPeriod("2026-12-31T16:00:00Z")).toMatchObject({
+			fiscalYear: "2027",
+			period: "2027-01",
+			periodNo: 1,
+		})
+		expect(() => derivePostingPeriod("not-a-date")).toThrow("valid source transaction date")
+	})
+
 	it("normalizes balanced positive lines and removes zero-only lines", () => {
 		expect(
 			prepareCanonicalLines([

@@ -3,13 +3,20 @@ import { PDFDocument, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
 import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
 import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
 
-import { characterGrid, drawPaymentCharacterCells } from "./1702-ex-pdf"
+import {
+	characterGrid,
+	characterRows,
+	coverTemplateValue,
+	drawPaymentCharacterCells,
+	percentageDigits,
+	taxpayerTinCharacters,
+} from "./1702-ex-pdf"
 import {
 	calculateBir1702Q,
 	type Bir1702QFormData,
 	type DeclarationScheduleInput,
 } from "./1702q-model"
-import { drawPdfWholeAmountCells, editableTinDigits } from "./pdf-character-cells"
+import { drawPdfWholeAmountCells } from "./pdf-character-cells"
 
 export const BIR_1702Q_TEMPLATE_URL = "/bir-forms/1702Q-2018ENCS-final2.pdf"
 
@@ -141,22 +148,6 @@ function amount(
 	)
 }
 
-function dateText(value: string) {
-	const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/)
-	return match ? `${match[2]}/${match[3]}/${match[1]}` : value
-}
-
-function tinCells(left: number, right: number) {
-	const gap = 3
-	const groupWidth = (right - left - gap * 3) / 4
-	const cells: Cell[] = []
-	for (let group = 0; group < 4; group += 1) {
-		const groupLeft = left + group * (groupWidth + gap)
-		cells.push(...equalCells(groupLeft, groupLeft + groupWidth, group === 3 ? 5 : 3))
-	}
-	return cells
-}
-
 function pageOneTinCells(): Cell[] {
 	return [
 		...equalCells(215.3, 260.3, 3),
@@ -187,11 +178,14 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702QFormData) {
 	text(page, font, atcCode, 355.2, 35.5, 155.3, 6.4, "center")
 	text(page, font, atcDescription, 404.6, 146.4, 155.3, 5.2)
 
-	characters(page, font, editableTinDigits(data.taxpayerTin), pageOneTinCells(), 195.4)
+	taxpayerTinCharacters(page, font, data.taxpayerTin, pageOneTinCells(), 195.38, 180.89, 194.93)
 	characters(page, font, data.rdoCode, equalCells(533.7, 578.7, 3), 195.4)
-	characterGrid(page, font, data.registeredName, 23.4, 588.8, 38, [244])
-	characterGrid(page, font, data.registeredAddress, 23.4, 471.4, 28, [274, 292.4])
-	characters(page, font, data.zipCode, equalCells(533.7, 593.5, 4), 292.4)
+	characterGrid(page, font, data.registeredName, 18.84, 593.52, 38, [225.62, 243.86])
+	characterRows(page, font, data.registeredAddress, [
+		{ left: 18.84, right: 593.52, columns: 38, fieldBottom: 274.13 },
+		{ left: 18.84, right: 472.78, columns: 30, fieldBottom: 292.37 },
+	])
+	characters(page, font, data.zipCode, equalCells(533.5, 593.52, 4), 292.37)
 	characterGrid(
 		page,
 		font,
@@ -206,7 +200,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702QFormData) {
 	check(page, font, data.deductionMethod === "osd", 352, 365.4, 338)
 	check(page, font, data.availingTaxRelief === "yes", 178.8, 192.2, 356.3)
 	check(page, font, data.availingTaxRelief === "no", 220.8, 234.1, 356.3)
-	text(page, font, data.taxReliefBasis, 281.2, 307.6, 360.9, 7)
+	text(page, font, data.taxReliefBasis, 306.3, 287.22, 354.9, 6.2)
 
 	const partTwo = [
 		computed.incomeTaxDueRegular,
@@ -230,16 +224,16 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702QFormData) {
 	characters(page, font, data.numberOfAttachments, equalCells(518.9, 593.5, 5), 685.5)
 	text(page, font, data.president.name, 23.4, 247, 685.5, 6.8, "center")
 	text(page, font, data.treasurer.name, 281.1, 231.9, 685.5, 6.8, "center")
-	text(page, font, data.president.title, 63, 25.3, 707.4, 4.6, "right")
-	characters(page, font, data.president.tin, tinCells(93.5, 275.2), 710, 6.4)
-	text(page, font, data.treasurer.title, 321, 25.2, 707.4, 4.6, "right")
-	characters(page, font, data.treasurer.tin, tinCells(351.3, 517.9), 710, 6.4)
+	text(page, font, data.president.title, 93.5, 76.08, 710.02, 5.2)
+	text(page, font, data.president.tin, 195.5, 80.31, 710.02, 5.2, "center")
+	text(page, font, data.treasurer.title, 351.3, 76.08, 710.02, 5.2)
+	text(page, font, data.treasurer.tin, 453.5, 65.36, 710.02, 5.2, "center")
 
-	const paymentBottoms = [758, 777.5, 796.8, 828.2]
+	const paymentBottoms = [758.02, 777.46, 796.78, 828.24]
 	data.paymentRows.slice(0, 4).forEach((row, index) => {
 		const bottom = paymentBottoms[index]!
-		drawPaymentCharacterCells(page, font, row, bottom, index === 3 ? 820.8 : undefined)
-		amount(page, font, Number(row.amount.replaceAll(",", "")) || 0, 426.9, 162.3, bottom)
+		drawPaymentCharacterCells(page, font, row, bottom, index === 3 ? 828.24 : undefined)
+		amount(page, font, Number(row.amount.replaceAll(",", "")) || 0, 421.27, 172.61, bottom)
 	})
 	text(page, font, data.machineValidationDetails, 23.4, 392.7, 904.7, 6)
 	text(page, font, data.receivingOfficeDetails, 426.9, 162.3, 904.7, 5.7)
@@ -266,7 +260,8 @@ function drawDeclarationColumns(
 	]
 	const bottoms = [153.6, 170.8, 187.8, 205, 222, 239.2, 256.2, 273.4, 290.5]
 	values.forEach((value, index) => amount(page, font, value, x, width, bottoms[index]!))
-	text(page, font, input.applicableRate, x, width, 308.7, 7, "right")
+	if (x > 400)
+		percentageDigits(page, font, input.applicableRate, 518.26, 548.74, 308.7, 563.86, 578.98)
 	amount(page, font, computed.incomeTaxDue, x, width, 325.9)
 	amount(page, font, Number(input.shareOtherAgencies.replaceAll(",", "")) || 0, x, width, 344.1)
 	amount(page, font, computed.netIncomeTaxDue, x, width, 361.3)
@@ -274,8 +269,18 @@ function drawDeclarationColumns(
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1702QFormData) {
 	const computed = calculateBir1702Q(data)
-	characters(page, font, editableTinDigits(data.taxpayerTin), equalCells(23.4, 224.9, 14), 102.1)
-	characterGrid(page, font, data.registeredName, 235.7, 588.8, 23, [102.1])
+	coverTemplateValue(page, 369.5, 310.3, 407.2, 325.3)
+	coverTemplateValue(page, 566.5, 689.7, 577.5, 703.7)
+	taxpayerTinCharacters(
+		page,
+		font,
+		data.taxpayerTin,
+		equalCells(18.84, 230.64, 14),
+		108.5,
+		93.89,
+		107.93
+	)
+	characterGrid(page, font, data.registeredName, 230.64, 593.52, 24, [108.5])
 
 	drawDeclarationColumns(page, font, data.schedule1Exempt, computed.exempt, 230.8, 180.9)
 	drawDeclarationColumns(page, font, data.schedule1Special, computed.special, 412.8, 180.7)
@@ -298,7 +303,7 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1702QFormData) {
 	regularValues.forEach((value, index) =>
 		amount(page, font, value, 411.7, 181.8, regularBottoms[index]!)
 	)
-	text(page, font, regularInputs.applicableRate, 411.7, 181.8, 549.4, 7, "right")
+	percentageDigits(page, font, regularInputs.applicableRate, 548.74, 578.98, 549.4)
 	amount(page, font, computed.regular.incomeTaxDueOtherThanMcit, 411.7, 181.8, 566.6)
 	amount(page, font, computed.mcit.minimumCorporateIncomeTax, 411.7, 181.8, 583.6)
 	amount(page, font, computed.regular.incomeTaxDue, 411.7, 181.8, 601.4)
@@ -312,7 +317,7 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1702QFormData) {
 	]
 	const mcitBottoms = [635.3, 652.3, 669.5, 686.5]
 	mcitValues.forEach((value, index) => amount(page, font, value, 411.7, 181.8, mcitBottoms[index]!))
-	text(page, font, mcitInputs.rate, 411.7, 181.8, 704.7, 7, "right")
+	percentageDigits(page, font, mcitInputs.rate, 548.74, 578.98, 704.7)
 	amount(page, font, computed.mcit.minimumCorporateIncomeTax, 411.7, 181.8, 722.9)
 
 	const credits = data.schedule4Credits

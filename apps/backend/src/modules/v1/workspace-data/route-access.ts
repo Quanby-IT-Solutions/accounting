@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm"
 
 import {
 	APP_ROUTE_PATHS,
+	CORE_APP_ROUTE_PATHS,
 	DASHBOARD_ROUTE,
 	normalizeAllowedRoutes,
 	type AppRoutePath,
@@ -27,7 +28,10 @@ export async function GET(session: DataSession): Promise<Response> {
 		.where(eq(userPageAccess.userId, session.user.id))
 	const storedRoutes = access
 		.map(row => row.routePath)
-		.filter((route): route is AppRoutePath => APP_ROUTE_PATHS.includes(route as AppRoutePath))
+		// Catalogue expansion restores administrator pages without widening stored legacy grants.
+		.filter((route): route is AppRoutePath =>
+			CORE_APP_ROUTE_PATHS.includes(route as (typeof CORE_APP_ROUTE_PATHS)[number])
+		)
 	return Response.json({
 		userId: session.user.id,
 		allowedRoutes: normalizeAllowedRoutes(
