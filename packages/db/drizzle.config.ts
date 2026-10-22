@@ -17,6 +17,6 @@ export default defineConfig({
 	schemaFilter: ["public"],
 	dbCredentials: {
 		url: options.connectionString!,
-		ssl: options.ssl as { rejectUnauthorized: true; ca?: string } | false,
+		ssl: options.ssl as { rejectUnauthorized: boolean; ca?: string } | false,
 	},
 })

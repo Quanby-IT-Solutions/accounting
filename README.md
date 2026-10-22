@@ -31,6 +31,8 @@ For a new development database, `pnpm db:push` applies the schema and custom mig
 
 For an existing database affected by the Better Auth 1.7.12 two-factor schema change, run `pnpm db:repair:auth` to inspect the required columns. After reviewing the result, `pnpm db:repair:auth --apply` adds only missing verification and lockout columns using the reviewed, transactional SQL in `packages/db/security/20261022-auth-two-factor.prepare.sql`. This command preserves existing accounts and business records and does not run seed, the full schema push, or unrelated migrations. It uses the configured certificate-verified database connection; private certificate authorities can be configured with `DB_SSL_CA_FILE`.
 
+A local backend using a legacy self-signed PostgreSQL server may explicitly enable `DB_SSL_MODE=require` and `DB_ALLOW_UNVERIFIED_TLS_IN_DEVELOPMENT=true` with `NODE_ENV=development`. This compatibility option retains encryption while skipping server identity verification. It is disabled by default and rejected outside development; keep it out of production environment files. Set the same approved local options in the backend and database package environment files when running the targeted repair.
+
 Invoice scanning requires the private OCR worker. Follow [OCR setup and configuration](apps/ocr-worker/README.md) to install Python dependencies, provision model files and configure the matching backend URL and token.
 
 ## Verification

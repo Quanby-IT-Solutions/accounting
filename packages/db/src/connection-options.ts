@@ -18,7 +18,17 @@ export function databaseConnectionOptions(rawUrl: string, environment = process.
 	const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
 	const requestedMode =
 		environment.DB_SSL_MODE ?? environment.DRIZZLE_SSL_MODE ?? url.searchParams.get("sslmode")
+	// Explicit compatibility for a development backend using a legacy self-signed
+	// server. Encryption remains required; production never accepts this exception.
+	const allowUnverifiedTls = environment.DB_ALLOW_UNVERIFIED_TLS_IN_DEVELOPMENT === "true"
+	if (allowUnverifiedTls && environment.NODE_ENV !== "development") {
+		throw new Error("Unverified PostgreSQL TLS is limited to explicit development environments")
+	}
+	if (allowUnverifiedTls && requestedMode !== "require") {
+		throw new Error("The development TLS exception requires DB_SSL_MODE=require")
+	}
 	const localPlaintext =
+		!allowUnverifiedTls &&
 		local &&
 		environment.NODE_ENV !== "production" &&
 		(environment.DB_ALLOW_LOCAL_PLAINTEXT === "true" || requestedMode === "disable")
@@ -42,7 +52,7 @@ export function databaseConnectionOptions(rawUrl: string, environment = process.
 		ssl: localPlaintext
 			? false
 			: {
-					rejectUnauthorized: true,
+					rejectUnauthorized: !allowUnverifiedTls,
 					...(caPath
 						? { ca: readFileSync(caPath, "utf8") }
 						: environment.DB_SSL_CA
