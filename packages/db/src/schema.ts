@@ -331,6 +331,10 @@ export const twoFactors = createTable("two_factors", t => ({
 	id: t.serial("id").primaryKey(),
 	secret: t.text("secret").notNull(),
 	backupCodes: t.text("backup_codes").notNull(),
+	// Existing enrollments were already verified before these fields were added.
+	verified: t.boolean("verified").default(true).notNull(),
+	failedVerificationCount: t.integer("failed_verification_count").default(0).notNull(),
+	lockedUntil: t.timestamp("locked_until", { mode: "date" }),
 	userId: t
 		.text("user_id")
 		.notNull()

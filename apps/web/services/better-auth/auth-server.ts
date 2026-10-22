@@ -1,6 +1,6 @@
 import { cache } from "react"
 
-import { type AuthSession } from "@repo/auth"
+import type { AuthSession } from "@repo/auth"
 
 import { getCookieHeader } from "@/core/lib/cookie-utils"
 
