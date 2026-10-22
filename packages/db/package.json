@@ -37,6 +37,7 @@
 		"fix-enum": "tsx src/fix-enum.ts",
 		"apply-qlegal-service-invoice": "tsx src/apply-qlegal-service-invoice.ts",
 		"apply-custom-migrations": "tsx src/apply-custom-migrations.ts",
+		"repair:auth": "tsx src/repair-auth.ts",
 		"push": "pnpm build && tsx src/fix-enum.ts && drizzle-kit push && pnpm apply-custom-migrations",
 		"studio": "pnpm build && drizzle-kit studio",
 		"generate": "pnpm build && drizzle-kit generate",

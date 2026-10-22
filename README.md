@@ -29,6 +29,8 @@ pnpm dev
 
 For a new development database, `pnpm db:push` applies the schema and custom migrations. Review database changes before applying them to a deployed environment. `pnpm db:seed` and `pnpm db:fresh` reset existing data; use them only on disposable development databases. `pnpm db:seed:empty` adds empty onboarding accounts without resetting existing records.
 
+For an existing database affected by the Better Auth 1.7.12 two-factor schema change, run `pnpm db:repair:auth` to inspect the required columns. After reviewing the result, `pnpm db:repair:auth --apply` adds only missing verification and lockout columns using the reviewed, transactional SQL in `packages/db/security/20261022-auth-two-factor.prepare.sql`. This command preserves existing accounts and business records and does not run seed, the full schema push, or unrelated migrations. It uses the configured certificate-verified database connection; private certificate authorities can be configured with `DB_SSL_CA_FILE`.
+
 Invoice scanning requires the private OCR worker. Follow [OCR setup and configuration](apps/ocr-worker/README.md) to install Python dependencies, provision model files and configure the matching backend URL and token.
 
 ## Verification
