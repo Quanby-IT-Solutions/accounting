@@ -3,7 +3,7 @@ import { v1Contract } from "@repo/contracts"
 type VersionRegistry = Record<string, { contract: unknown }>
 
 // ── Versioned Contracts ──────────────────────────────────────────────
-// Imported by controllers: @Implement(v1.todo.list)
+// Imported by controllers: @Implement(v1.users.list)
 
 export { v1Contract as v1 }
 

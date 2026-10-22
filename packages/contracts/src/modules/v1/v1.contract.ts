@@ -2,23 +2,10 @@ import { oc } from "@orpc/contract"
 
 import { accountingAuditContract } from "./accounting-audit/accounting-audit.contract.js"
 import { accountingEngineContract } from "./accounting-engine/accounting-engine.contract.js"
-import {
-	accountsMaintenanceChartAccountsContract,
-	accountsMaintenanceCostCentersContract,
-	accountsMaintenanceFiscalYearsContract,
-	accountsMaintenanceFundSourcesContract,
-} from "./accounts-maintenance/accounts-maintenance.contract.js"
 import { accountsPayableContract } from "./accounts-payable-ap/accounts-payable-ap.contract.js"
-import { apInvoicesContract } from "./accounts-payable/accounts-payable.contract.js"
 import { arInvoicesContract } from "./accounts-receivable/accounts-receivable.contract.js"
 import { adjustmentDocumentsContract } from "./adjustment-documents/adjustment-documents.contract.js"
 import { approvalSequenceContract } from "./approval-sequence/approval-sequence.contract.js"
-import {
-	assetAuditTrailContract,
-	assetDisposalsContract,
-	assetLifecycleEventsContract,
-	assetsContract,
-} from "./assets/assets.contract.js"
 import { auditReportsContract } from "./audit-reports/audit-reports.contract.js"
 import {
 	biAnnotationsContract,
@@ -34,14 +21,10 @@ import { birFormsContract, birReportsContract } from "./bir-compliance/bir-compl
 import { budgetAllocationsContract } from "./budget-allocations/budget-allocations.contract.js"
 import { budgetProposalsContract } from "./budget-proposals/budget-proposals.contract.js"
 import { dashboardContract } from "./dashboard/dashboard.contract.js"
-import { deliveryReceiptsContract } from "./delivery-receipts/delivery-receipts.contract.js"
-import { departmentsContract } from "./departments/departments.contract.js"
 import { discountsContract } from "./discounts/discounts.contract.js"
 import { documentApprovalsContract } from "./document-approvals/document-approvals.contract.js"
 import { eJournalContract } from "./e-journal/e-journal.contract.js"
-import { v1Example } from "./examples/v1.example.js"
 import { expenditureReportsContract } from "./expenditure-reports/expenditure-reports.contract.js"
-import { financeFmsContract } from "./finance-fms/finance-fms.contract.js"
 import { financialStatementsContract } from "./financial-statements/financial-statements.contract.js"
 import { fundReleasesContract } from "./fund-releases/fund-releases.contract.js"
 import {
@@ -54,7 +37,6 @@ import {
 } from "./general-ledger/general-ledger.contract.js"
 import { healthContract } from "./health/health.contract.js"
 import { iiruspReportsContract } from "./iirusp-reports/iirusp-reports.contract.js"
-import { inspectionPurchaseOrdersContract } from "./inspection-purchase-orders/inspection-purchase-orders.contract.js"
 import {
 	integrationApiLogsContract,
 	integrationConfigsContract,
@@ -64,11 +46,9 @@ import { itemsContract } from "./items/items.contract.js"
 import { itrReportsContract } from "./itr-reports/itr-reports.contract.js"
 import { looseleafBooksContract } from "./looseleaf-books/looseleaf-books.contract.js"
 import { notificationsContract } from "./notifications/notifications.contract.js"
-import { obligationRequestsContract } from "./obligation-requests/obligation-requests.contract.js"
 import { paymentsContract } from "./payments/payments.contract.js"
 import { ppelcReportsContract } from "./ppelc-reports/ppelc-reports.contract.js"
 import { propertyCardsContract } from "./property-cards/property-cards.contract.js"
-import { propertyTransferReportsContract } from "./property-transfer-reports/property-transfer-reports.contract.js"
 import { purchaseRequestsContract } from "./purchase-requests/purchase-requests.contract.js"
 import {
 	reconciliationItemsContract,
@@ -88,7 +68,6 @@ import { salesReturnsContract } from "./sales-returns/sales-returns.contract.js"
 import { securityEventsContract } from "./security-events/security-events.contract.js"
 import { splcReportsContract } from "./splc-reports/splc-reports.contract.js"
 import { suppliersContract } from "./suppliers/suppliers.contract.js"
-import { supplyPurchaseOrdersContract } from "./supply-purchase-orders/supply-purchase-orders.contract.js"
 import {
 	referenceTableEntriesContract,
 	systemConfigEntriesContract,
@@ -113,24 +92,14 @@ import { xReadingsContract } from "./x-readings/x-readings.contract.js"
 import { zReadingsContract } from "./z-readings/z-readings.contract.js"
 
 /**
- * V1 contract router (versioned paths: /v1/todos, /v1/health, /v1/users)
+ * V1 contract router for the accounting APIs.
  * Assembles all v1 feature contracts and applies the /v1 prefix
  */
 export const v1Contract = oc.prefix("/v1").router(
 	oc.router({
 		health: healthContract,
-		example: v1Example,
 		users: usersContract,
-		apInvoices: apInvoicesContract,
 		arInvoices: arInvoicesContract,
-		assets: assetsContract,
-		assetLifecycleEvents: assetLifecycleEventsContract,
-		assetDisposals: assetDisposalsContract,
-		assetAuditTrail: assetAuditTrailContract,
-		accountsMaintenanceChartAccounts: accountsMaintenanceChartAccountsContract,
-		accountsMaintenanceCostCenters: accountsMaintenanceCostCentersContract,
-		accountsMaintenanceFiscalYears: accountsMaintenanceFiscalYearsContract,
-		accountsMaintenanceFundSources: accountsMaintenanceFundSourcesContract,
 		biDashboard: biDashboardContract,
 		biDashboardWidgets: biDashboardWidgetsContract,
 		biKpis: biKpisContract,
@@ -151,7 +120,6 @@ export const v1Contract = oc.prefix("/v1").router(
 		xReadings: xReadingsContract,
 		zReadings: zReadingsContract,
 		accountsPayable: accountsPayableContract,
-		departments: departmentsContract,
 		items: itemsContract,
 		budgetProposals: budgetProposalsContract,
 		budgetAllocations: budgetAllocationsContract,
@@ -185,18 +153,12 @@ export const v1Contract = oc.prefix("/v1").router(
 		treasuryBankTransactions: treasuryBankTransactionsContract,
 		treasuryCashPosition: treasuryCashPositionContract,
 		treasuryReleaseUtilization: treasuryReleaseUtilizationContract,
-		financeFms: financeFmsContract,
 		inventoryBatches: inventoryBatchesContract,
 		integrationConfigs: integrationConfigsContract,
 		integrationApiLogs: integrationApiLogsContract,
 		suppliers: suppliersContract,
 		propertyCards: propertyCardsContract,
-		propertyTransferReports: propertyTransferReportsContract,
 		purchaseRequests: purchaseRequestsContract,
-		obligationRequests: obligationRequestsContract,
-		supplyPurchaseOrders: supplyPurchaseOrdersContract,
-		inspectionPurchaseOrders: inspectionPurchaseOrdersContract,
-		deliveryReceipts: deliveryReceiptsContract,
 		regSpiReports: regSpiReportsContract,
 		itrReports: itrReportsContract,
 		rspiReports: rspiReportsContract,

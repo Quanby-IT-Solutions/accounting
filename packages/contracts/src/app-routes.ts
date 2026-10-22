@@ -79,7 +79,7 @@ const CORE_VISITABLE_APP_ROUTES = [
 // Preserve the existing page grants for non-administrator accounts.
 export const CORE_APP_ROUTE_PATHS = CORE_VISITABLE_APP_ROUTES.map(route => route.path)
 
-// Existing workspace pages omitted from the accounting-only navigation catalogue.
+// Additional routes used by active workspace pages and dashboard actions.
 // BIR form children continue to inherit the existing /accounting/bir-forms grant.
 export const ADMINISTRATOR_MODULE_ROUTES = [
 	{
@@ -131,12 +131,6 @@ export const ADMINISTRATOR_MODULE_ROUTES = [
 		navigation: true,
 	},
 	{
-		path: "/superadmin/accounts-maintenance",
-		label: "Accounts Maintenance",
-		category: "Administration",
-		navigation: true,
-	},
-	{
 		path: "/superadmin/approval-sequence",
 		label: "Approval Sequence",
 		category: "Administration",
@@ -149,164 +143,8 @@ export const ADMINISTRATOR_MODULE_ROUTES = [
 		navigation: true,
 	},
 	{
-		path: "/superadmin/dashboard",
-		label: "Your workspace dashboard",
-		category: "Administration",
-		navigation: true,
-	},
-	{
-		path: "/superadmin/department",
-		label: "Departments",
-		category: "Administration",
-		navigation: true,
-	},
-	{
-		path: "/superadmin/manage-asset",
-		label: "Asset Management User Stories",
-		category: "Administration",
-		navigation: true,
-	},
-	{
-		path: "/superadmin/manage-task",
-		label: "Task Management User Stories",
-		category: "Administration",
-		navigation: true,
-	},
-	{
-		path: "/superadmin/procurement-process",
-		label: "Procurement Process",
-		category: "Administration",
-		navigation: true,
-	},
-	{
-		path: "/superadmin/product-type",
-		label: "Product Types",
-		category: "Administration",
-		navigation: true,
-	},
-	{
-		path: "/superadmin/property-type",
-		label: "Property Types",
-		category: "Administration",
-		navigation: true,
-	},
-	{
-		path: "/superadmin/user-management",
-		label: "User Management",
-		category: "Administration",
-		navigation: true,
-	},
-	{
-		path: "/asset/asset-acquisition",
-		label: "Asset Acquisition",
-		category: "Asset and Property",
-		navigation: true,
-	},
-	{
-		path: "/asset/asset-audit-trail",
-		label: "Asset Audit Trail",
-		category: "Asset and Property",
-		navigation: true,
-	},
-	{
-		path: "/asset/asset-classification",
-		label: "Asset Classification",
-		category: "Asset and Property",
-		navigation: true,
-	},
-	{
-		path: "/asset/asset-disposal",
-		label: "Asset Disposal",
-		category: "Asset and Property",
-		navigation: true,
-	},
-	{
-		path: "/asset/asset-issuance",
-		label: "Asset Issuance",
-		category: "Asset and Property",
-		navigation: true,
-	},
-	{
-		path: "/asset/asset-lifecycle",
-		label: "Asset Lifecycle",
-		category: "Asset and Property",
-		navigation: true,
-	},
-	{
-		path: "/asset/asset-property",
-		label: "Asset & Property Management",
-		category: "Asset and Property",
-		navigation: true,
-	},
-	{
-		path: "/asset/asset-pullout",
-		label: "Asset Pullout",
-		category: "Asset and Property",
-		navigation: true,
-	},
-	{
-		path: "/asset/asset-return",
-		label: "Asset Return",
-		category: "Asset and Property",
-		navigation: true,
-	},
-	{
-		path: "/asset/asset-transfer",
-		label: "Asset Transfer",
-		category: "Asset and Property",
-		navigation: true,
-	},
-	{
-		path: "/asset/depreciation-tracking",
-		label: "Asset Depreciation Tracking",
-		category: "Asset and Property",
-		navigation: true,
-	},
-	{
-		path: "/enduser/app",
-		label: "Annual Budget",
-		category: "End-user Procurement",
-		navigation: true,
-	},
-	{
-		path: "/enduser/ca-certificates",
-		label: "CA Certificates",
-		category: "End-user Procurement",
-		navigation: true,
-	},
-	{
-		path: "/enduser/delivery-tracking",
-		label: "Delivery Tracking",
-		category: "End-user Procurement",
-		navigation: true,
-	},
-	{
-		path: "/enduser/inventory-items",
-		label: "Inventory Items",
-		category: "End-user Procurement",
-		navigation: true,
-	},
-	{
 		path: "/enduser/my-items",
 		label: "My Issued Items",
-		category: "End-user Procurement",
-		navigation: true,
-	},
-	{
-		path: "/enduser/obligation-requests",
-		label: "Obligation Requests",
-		category: "End-user Procurement",
-		navigation: true,
-	},
-	{
-		path: "/enduser/ppmp",
-		label: "Budget Planning",
-		category: "End-user Procurement",
-		navigation: true,
-	},
-	{
-		path: "/enduser/purchase-order",
-		label: "Purchase Order",
 		category: "End-user Procurement",
 		navigation: true,
 	},
@@ -316,85 +154,6 @@ export const ADMINISTRATOR_MODULE_ROUTES = [
 		category: "End-user Procurement",
 		navigation: true,
 	},
-	{
-		path: "/finance",
-		label: "Financial Management",
-		category: "Financial Management",
-		navigation: true,
-	},
-	{
-		path: "/finance/audit-reconciliation",
-		label: "Audit and Reconciliation",
-		category: "Financial Management",
-		navigation: true,
-	},
-	{
-		path: "/finance/audit-reports",
-		label: "Audit Reports",
-		category: "Financial Management",
-		navigation: true,
-	},
-	{
-		path: "/finance/budget-allocations",
-		label: "Budget Allocations",
-		category: "Financial Management",
-		navigation: true,
-	},
-	{
-		path: "/finance/budget-planning-preparation",
-		label: "Budget Planning and Preparation",
-		category: "Financial Management",
-		navigation: true,
-	},
-	{
-		path: "/finance/budget-proposals",
-		label: "Budget Proposals",
-		category: "Financial Management",
-		navigation: true,
-	},
-	{
-		path: "/finance/expenditure-reports",
-		label: "Expenditure Reports",
-		category: "Financial Management",
-		navigation: true,
-	},
-	{
-		path: "/finance/fund-release-disbursement",
-		label: "Fund Release and Disbursement",
-		category: "Financial Management",
-		navigation: true,
-	},
-	{
-		path: "/finance/fund-releases",
-		label: "Fund Releases",
-		category: "Financial Management",
-		navigation: true,
-	},
-	{
-		path: "/finance/monitoring-reporting",
-		label: "Monitoring and Reporting",
-		category: "Financial Management",
-		navigation: true,
-	},
-	{
-		path: "/finance/revenue-collection",
-		label: "Revenue Collection",
-		category: "Financial Management",
-		navigation: true,
-	},
-	{
-		path: "/finance/revenue-collections",
-		label: "Revenue Collections",
-		category: "Financial Management",
-		navigation: true,
-	},
-	{
-		path: "/finance/year-end-closing",
-		label: "Year-End Closing and Audit",
-		category: "Financial Management",
-		navigation: true,
-	},
-	{ path: "/reports", label: "Reports", category: "GAM Reports", navigation: false },
 	{
 		path: "/reports/compile-reports",
 		label: "Compile Reports",
@@ -541,30 +300,6 @@ export const ADMINISTRATOR_MODULE_ROUTES = [
 		navigation: true,
 	},
 	{
-		path: "/inspection/purchase-order",
-		label: "Inspection Purchase Orders",
-		category: "Inspection",
-		navigation: true,
-	},
-	{
-		path: "/inspection/receipt-approval",
-		label: "Receipt Approval",
-		category: "Inspection",
-		navigation: true,
-	},
-	{
-		path: "/inventory/barcode-operations",
-		label: "Barcode Operations",
-		category: "Inventory Barcode",
-		navigation: true,
-	},
-	{
-		path: "/shared/for-approvals",
-		label: "For Approvals",
-		category: "Shared Workflows",
-		navigation: true,
-	},
-	{
 		path: "/supply/audit-trails",
 		label: "Supply Audit Trails",
 		category: "Supply and Inventory",
@@ -573,12 +308,6 @@ export const ADMINISTRATOR_MODULE_ROUTES = [
 	{
 		path: "/supply/batch-expiry-monitoring",
 		label: "Batch & Expiry Monitoring",
-		category: "Supply and Inventory",
-		navigation: true,
-	},
-	{
-		path: "/supply/delivery-receipts",
-		label: "Delivery Receipts",
 		category: "Supply and Inventory",
 		navigation: true,
 	},
@@ -606,56 +335,8 @@ export const ADMINISTRATOR_MODULE_ROUTES = [
 		category: "Supply and Inventory",
 		navigation: true,
 	},
-	{
-		path: "/supply/manage-warehouse",
-		label: "Manage Warehouse",
-		category: "Supply and Inventory",
-		navigation: true,
-	},
-	{
-		path: "/supply/picking-criteria",
-		label: "Picking Criteria Configuration",
-		category: "Supply and Inventory",
-		navigation: true,
-	},
-	{
-		path: "/supply/purchase-order",
-		label: "Supply Purchase Orders",
-		category: "Supply and Inventory",
-		navigation: true,
-	},
-	{
-		path: "/supply/request-item",
-		label: "Issue Slip",
-		category: "Supply and Inventory",
-		navigation: true,
-	},
-	{
-		path: "/supply/special-receiving",
-		label: "Special Receiving",
-		category: "Supply and Inventory",
-		navigation: true,
-	},
-	{
-		path: "/supply/suppliers-directory",
-		label: "Suppliers Directory",
-		category: "Supply and Inventory",
-		navigation: true,
-	},
-	{
-		path: "/supply/supply-stocking",
-		label: "Supply Stocking",
-		category: "Supply and Inventory",
-		navigation: true,
-	},
 	{ path: "/compliance", label: "Compliance", category: "Workspace Services", navigation: true },
 	{ path: "/help", label: "Help", category: "Workspace Services", navigation: true },
-	{
-		path: "/permits",
-		label: "Permits & Clearances",
-		category: "Workspace Services",
-		navigation: true,
-	},
 	{ path: "/privacy", label: "Privacy", category: "Workspace Services", navigation: true },
 	{ path: "/settings", label: "Settings", category: "Workspace Services", navigation: true },
 ] as const

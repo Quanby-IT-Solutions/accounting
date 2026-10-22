@@ -1,29 +1,14 @@
 {
-  "extends": "./tsconfig.json",
-  "exclude": [
-    "node_modules",
-    "test",
-    "dist",
-    "**/*spec.ts",
-    "src/metadata.ts",
-    "src/modules/v1/accounts-maintenance/**",
-    "src/modules/v1/accounts-payable/**",
-    "src/modules/v1/approval-sequence/**",
-    "src/modules/v1/asset-accountability/**",
-    "src/modules/v1/dashboard-snapshot/**",
-    "src/modules/v1/departments/**",
-    "src/modules/v1/document-approvals/**",
-    "src/modules/v1/examples/**",
-    "src/modules/v1/finance-core/**",
-    "src/modules/v1/gam-documents/**",
-    "src/modules/v1/integration-capabilities/**",
-    "src/modules/v1/inventory-batches/**",
-    "src/modules/v1/items/**",
-    "src/modules/v1/pages/**",
-    "src/modules/v1/procurement-ops/**",
-    "src/modules/v1/suppliers/**",
-    "src/modules/v1/system-configurability/**",
-    "src/modules/v1/task-manager/**",
-    "src/modules/v1/users/**"
-  ]
+	"extends": "./tsconfig.json",
+	"exclude": [
+		"node_modules",
+		"test",
+		"dist",
+		"**/*spec.ts",
+		"src/metadata.ts",
+		"src/modules/v1/integration-capabilities/**",
+		"src/modules/v1/suppliers/**",
+		"src/modules/v1/task-manager/**",
+		"src/modules/v1/users/**"
+	]
 }

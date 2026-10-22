@@ -213,7 +213,7 @@ export class SecurityEventsService {
 			title: "Dormant accounts flagged",
 			message: `${dormantUsers.length} dormant account(s) were automatically flagged and suspended for review.`,
 			audience: "super_administrator",
-			deepLink: "/superadmin/user-management",
+			deepLink: "/accounting/user-management",
 			context: {
 				dormantUserIds: dormantUsers.map(user => user.id),
 				flaggedAt: now.toISOString(),

@@ -1,5 +1,5 @@
 {
-	"name": "turbo-template",
+	"name": "qaccounting",
 	"private": true,
 	"engines": {
 		"node": ">=22.20.0",
@@ -19,7 +19,6 @@
 		"db:fresh": "pnpm --filter @repo/db fresh",
 		"dev": "turbo watch dev --continue",
 		"dev:web": "turbo watch dev -F @repo/web...",
-		"dev:mobile": "turbo watch dev -F @repo/mobile...",
 		"dev:backend": "turbo watch dev -F @repo/backend...",
 		"docker:build:production": "sh scripts/build-production-images.sh",
 		"start": "turbo run start",

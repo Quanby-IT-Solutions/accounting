@@ -3,10 +3,12 @@ import Link from "next/link"
 export function CatalogInventoryNav({ active }: { active: "catalog" | "inventory" }) {
 	return (
 		<nav aria-label="Catalog and inventory" className="flex gap-5 border-b text-sm">
-			{[
-				{ key: "catalog", href: "/accounting/products-services", label: "Products & Services" },
-				{ key: "inventory", href: "/accounting/inventory-listing", label: "Inventory Listing" },
-			].map(item => (
+			{(
+				[
+					{ key: "catalog", href: "/accounting/products-services", label: "Products & Services" },
+					{ key: "inventory", href: "/accounting/inventory-listing", label: "Inventory Listing" },
+				] as const
+			).map(item => (
 				<Link
 					key={item.key}
 					href={item.href}

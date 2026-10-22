@@ -327,8 +327,6 @@ importers:
         specifier: 'catalog:'
         version: 5.9.3
 
-  apps/mobile: {}
-
   apps/web:
     dependencies:
       '@base-ui/react':

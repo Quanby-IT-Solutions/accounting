@@ -1,7 +1,7 @@
-import nodemailer from "nodemailer"
 import { Injectable } from "@nestjs/common"
 import { existsSync } from "node:fs"
 import { resolve } from "node:path"
+import nodemailer from "nodemailer"
 
 import {
 	buildForgotPasswordLinkEmailTemplate,
@@ -22,7 +22,7 @@ export class EmailService {
 			secure: true,
 			auth: {
 				user: process.env.EMAIL_USER || "software@quanbyit.com",
-				pass: process.env.EMAIL_PASS || "mwoc nbgx icmd ttds",
+				pass: process.env.EMAIL_PASS,
 			},
 		})
 	}
@@ -41,7 +41,10 @@ export class EmailService {
 			resolve(process.cwd(), "../../apps/web/public/bcs.png"),
 		]
 
-		return candidates.find(candidate => existsSync(candidate)) ?? resolve(process.cwd(), "apps/web/public/bcs.png")
+		return (
+			candidates.find(candidate => existsSync(candidate)) ??
+			resolve(process.cwd(), "apps/web/public/bcs.png")
+		)
 	}
 
 	private async sendMail(params: {
@@ -97,7 +100,11 @@ export class EmailService {
 	/**
 	 * Send password reset notification email
 	 */
-	async sendPasswordResetEmail(to: string, name: string, initiatedBy: string = "System Administrator") {
+	async sendPasswordResetEmail(
+		to: string,
+		name: string,
+		initiatedBy: string = "System Administrator"
+	) {
 		const html = buildResetPasswordEmailTemplate({
 			name,
 			initiatedBy,
