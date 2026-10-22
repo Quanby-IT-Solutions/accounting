@@ -21,6 +21,50 @@ test("remote PostgreSQL verifies certificates by default, including sslmode=requ
 	}
 })
 
+test("explicit no-verify supports production self-signed databases while requiring encrypted TLS", () => {
+	for (const NODE_ENV of [undefined, "development", "test", "production"]) {
+		for (const host of ["db.example.test", "localhost"]) {
+			for (const source of [
+				{ query: "?sslmode=no-verify", environment: {} },
+				{ query: "", environment: { DB_SSL_MODE: "no-verify" } },
+				{ query: "", environment: { DRIZZLE_SSL_MODE: "no-verify" } },
+			]) {
+				const result = databaseConnectionOptions(`postgresql://${host}/books${source.query}`, {
+					...(NODE_ENV === undefined ? {} : { NODE_ENV }),
+					DB_ALLOW_LOCAL_PLAINTEXT: "true",
+					...source.environment,
+				})
+				assert.deepEqual(result.ssl, { rejectUnauthorized: false })
+				assert.equal(new URL(result.connectionString).searchParams.has("sslmode"), false)
+			}
+		}
+	}
+})
+
+test("the highest-priority SSL mode controls verification and URL settings cannot override it", () => {
+	const verified = databaseConnectionOptions(
+		"postgresql://db.example.test/books?sslmode=no-verify",
+		{
+			NODE_ENV: "production",
+			DB_SSL_MODE: "verify-full",
+			DRIZZLE_SSL_MODE: "no-verify",
+		}
+	)
+	assert.deepEqual(verified.ssl, { rejectUnauthorized: true })
+	const compatible = databaseConnectionOptions(
+		"postgresql://db.example.test/books?sslmode=disable&ssl=true&uselibpqcompat=true",
+		{
+			NODE_ENV: "production",
+			DB_SSL_MODE: "no-verify",
+			DRIZZLE_SSL_MODE: "verify-full",
+		}
+	)
+	assert.deepEqual(compatible.ssl, { rejectUnauthorized: false })
+	for (const key of ["sslmode", "ssl", "uselibpqcompat"]) {
+		assert.equal(new URL(compatible.connectionString).searchParams.has(key), false)
+	}
+})
+
 test("unverified TLS requires explicit development opt-in and keeps transport encryption enabled", () => {
 	const optIn = {
 		NODE_ENV: "development",
@@ -111,7 +155,7 @@ test("truthy values other than the literal opt-in true do not weaken verificatio
 })
 
 test("downgrades and production localhost plaintext are refused", () => {
-	for (const mode of ["disable", "allow", "prefer", "no-verify"]) {
+	for (const mode of ["disable", "allow", "prefer"]) {
 		assert.throws(
 			() => databaseConnectionOptions(`postgresql://db.example.test/books?sslmode=${mode}`, {}),
 			/verified TLS/

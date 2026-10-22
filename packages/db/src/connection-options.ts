@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import type { PoolConfig } from "pg"
 
-/** Resolve TLS once for both runtime and migration tooling; never silently downgrade it. */
+/** Resolve TLS once for runtime and tooling; certificate exceptions must be explicit. */
 export function databaseConnectionOptions(rawUrl: string, environment = process.env): PoolConfig {
 	const normalized = rawUrl.replace(
 		/:@([^@/]+)@/,
@@ -18,24 +18,22 @@ export function databaseConnectionOptions(rawUrl: string, environment = process.
 	const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
 	const requestedMode =
 		environment.DB_SSL_MODE ?? environment.DRIZZLE_SSL_MODE ?? url.searchParams.get("sslmode")
-	// Explicit compatibility for a development backend using a legacy self-signed
-	// server. Encryption remains required; production never accepts this exception.
-	const allowUnverifiedTls = environment.DB_ALLOW_UNVERIFIED_TLS_IN_DEVELOPMENT === "true"
-	if (allowUnverifiedTls && environment.NODE_ENV !== "development") {
+	// A legacy self-signed database may explicitly use no-verify in any environment.
+	// This disables only PostgreSQL server identity checks; transport stays encrypted.
+	const developmentCompatibility = environment.DB_ALLOW_UNVERIFIED_TLS_IN_DEVELOPMENT === "true"
+	if (developmentCompatibility && environment.NODE_ENV !== "development") {
 		throw new Error("Unverified PostgreSQL TLS is limited to explicit development environments")
 	}
-	if (allowUnverifiedTls && requestedMode !== "require") {
+	if (developmentCompatibility && requestedMode !== "require") {
 		throw new Error("The development TLS exception requires DB_SSL_MODE=require")
 	}
+	const allowUnverifiedTls = requestedMode === "no-verify" || developmentCompatibility
 	const localPlaintext =
 		!allowUnverifiedTls &&
 		local &&
 		environment.NODE_ENV !== "production" &&
 		(environment.DB_ALLOW_LOCAL_PLAINTEXT === "true" || requestedMode === "disable")
-	if (
-		!localPlaintext &&
-		["disable", "allow", "prefer", "no-verify"].includes(requestedMode ?? "")
-	) {
+	if (!localPlaintext && ["disable", "allow", "prefer"].includes(requestedMode ?? "")) {
 		throw new Error(
 			"PostgreSQL requires certificate-verified TLS; plaintext is limited to explicit local development"
 		)

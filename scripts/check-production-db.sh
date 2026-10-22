@@ -24,6 +24,9 @@ const report = {
   effectiveDbSslMode: rawMode ? knownModes.has(rawMode) ? rawMode : "unsupported" : "verify-full (default)",
   caConfigured: Boolean(process.env.DB_SSL_CA_FILE || process.env.DB_SSL_CA || url?.searchParams.get("sslrootcert")),
   developmentTlsCompatibility: process.env.DB_ALLOW_UNVERIFIED_TLS_IN_DEVELOPMENT === "true",
+  certificateVerification: rawMode === "no-verify" ||
+    (process.env.NODE_ENV === "development" && process.env.DB_ALLOW_UNVERIFIED_TLS_IN_DEVELOPMENT === "true")
+    ? "disabled" : "enabled",
   databaseHostname: url?.hostname ?? null,
   encrypted: null,
   errorCodes: [],

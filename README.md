@@ -29,7 +29,7 @@ pnpm dev
 
 For a new development database, `pnpm db:push` applies the schema and custom migrations. Review database changes before applying them to a deployed environment. `pnpm db:seed` and `pnpm db:fresh` reset existing data; use them only on disposable development databases. `pnpm db:seed:empty` adds empty onboarding accounts without resetting existing records.
 
-For an existing database affected by the Better Auth 1.7.12 two-factor schema change, run `pnpm db:repair:auth` to inspect the required columns. After reviewing the result, `pnpm db:repair:auth --apply` adds only missing verification and lockout columns using the reviewed, transactional SQL in `packages/db/security/20261022-auth-two-factor.prepare.sql`. This command preserves existing accounts and business records and does not run seed, the full schema push, or unrelated migrations. It uses the configured certificate-verified database connection; private certificate authorities can be configured with `DB_SSL_CA_FILE`.
+For an existing database affected by the Better Auth 1.7.12 two-factor schema change, run `pnpm db:repair:auth` to inspect the required columns. After reviewing the result, `pnpm db:repair:auth --apply` adds only missing verification and lockout columns using the reviewed, transactional SQL in `packages/db/security/20261022-auth-two-factor.prepare.sql`. This command preserves existing accounts and business records and does not run seed, the full schema push, or unrelated migrations. It uses the configured database TLS settings; certificate verification is enabled by default and private certificate authorities can be configured with `DB_SSL_CA_FILE`.
 
 A local backend using a legacy self-signed PostgreSQL server may explicitly enable `DB_SSL_MODE=require` and `DB_ALLOW_UNVERIFIED_TLS_IN_DEVELOPMENT=true` with `NODE_ENV=development`. This compatibility option retains encryption while skipping server identity verification. It is disabled by default and rejected outside development; keep it out of production environment files. Set the same approved local options in the backend and database package environment files when running the targeted repair.
 
@@ -69,8 +69,16 @@ docker compose exec -T web printenv API_BASE_URL API_VERSION
 docker compose exec -T web node -e 'fetch("http://backend:3000/api/v1/auth/ok").then(async r => console.log(r.status, await r.text())).catch(e => { console.error(e.code ?? e.name); process.exitCode = 1 })'
 ```
 
-Backend startup and database connectivity must both succeed before login can work. `/api/v1/auth/ok` does not check the database; inspect `checks.database.status` in `/api/v1/health` as well. Keep `NODE_ENV=production`, omit `DB_ALLOW_UNVERIFIED_TLS_IN_DEVELOPMENT` from production, and configure certificate-verified database TLS. Include `https://qaccounting.quanbyit.com` in both `CORS_ORIGINS` and `BETTER_AUTH_TRUSTED_ORIGINS`. Rebuilding the web service does not change the backend's TLS or origin configuration. No database push or seed is part of this rollout.
+Backend startup and database connectivity must both succeed before login can work. `/api/v1/auth/ok` does not check the database; inspect `checks.database.status` in `/api/v1/health` as well. Keep `NODE_ENV=production` and omit `DB_ALLOW_UNVERIFIED_TLS_IN_DEVELOPMENT` from production. Database certificate verification is enabled by default. Include `https://qaccounting.quanbyit.com` in both `CORS_ORIGINS` and `BETTER_AUTH_TRUSTED_ORIGINS`. Rebuilding the web service does not change the backend's TLS or origin configuration. No database push or seed is part of this rollout.
 
 When the health response reports `database: down` but only shows Drizzle's `Failed query` wrapper, run `sh scripts/check-production-db.sh` from the deployed project directory. This executes only `SELECT 1` in a separate backend-container process and prints safe configuration flags and underlying error codes. It does not print credentials, reset data, or change the application process.
+
+For an existing self-signed database rejected with `DEPTH_ZERO_SELF_SIGNED_CERT`, the explicitly approved compatibility setting is `DB_SSL_MODE=no-verify` in `apps/backend/.env`. This keeps PostgreSQL traffic encrypted but skips database server identity verification. It applies only to PostgreSQL and does not change HTTPS verification for other services. To apply this setting and roll out only the backend from the updated production checkout, run:
+
+```sh
+sh scripts/restore-production-login.sh
+```
+
+The script builds the backend before changing configuration, privately backs up its environment file, applies the setting, recreates only the backend, runs the read-only database check, and waits up to 45 seconds for the running backend to report a healthy database. It does not run schema changes, seed, or reset commands. The expected diagnostic is `status: up`, `encrypted: true`, and `certificateVerification: disabled`. To resume certificate verification after configuring a trusted database certificate, set `DB_SSL_MODE=verify-full` and recreate the backend.
 
 Generated exports, screenshots, temporary files and local assistant configuration are excluded from version control. Application logos, fonts and BIR PDF templates are runtime assets and remain in the repository.
