@@ -2,26 +2,11 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import {
-	ArrowRight01Icon,
-	Building03Icon,
-	LockIcon,
-	Mail01Icon,
-	SecurityCheckIcon,
-	UserMultiple02Icon,
-	UserSettings01Icon,
-} from "@hugeicons/core-free-icons"
+import { LockIcon, Mail01Icon, SecurityCheckIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useForm } from "@tanstack/react-form"
 
 import { Button } from "@/core/components/ui/button"
-import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogHeader,
-	DialogTitle,
-} from "@/core/components/ui/dialog"
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/core/components/ui/field"
 import { Input } from "@/core/components/ui/input"
 import { cn } from "@/core/lib/utils"
@@ -31,47 +16,12 @@ import { useLoginMutation } from "../api/login.hooks"
 import { LoginSchema } from "../api/login.schema"
 import { ForgotPasswordModal } from "./forgot-password-modal"
 
-const DEMO_ACCOUNTS = [
-	{
-		label: "Complete demo",
-		description: "Explore a fully prepared accounting and BIR workspace.",
-		email: "admin@quanby.com",
-		role: "Super Administrator",
-		icon: Building03Icon,
-	},
-	{
-		label: "Setup demo",
-		description: "Continue through the guided company setup experience.",
-		email: "setup@quanbyit.com",
-		role: "Company setup",
-		icon: UserSettings01Icon,
-	},
-	{
-		label: "Chrisma setup",
-		description: "Review a prepared organization profile and setup flow.",
-		email: "chrisma@quanbyit.com",
-		role: "Organization setup",
-		icon: UserMultiple02Icon,
-	},
-] as const
-
 export function LoginForm({ className, ...props }: React.ComponentProps<"div">) {
 	const { mutateAsync: login, isPending, isError, error } = useLoginMutation()
 	const [isReady, setIsReady] = useState(false)
 	useEffect(() => setIsReady(true), [])
 	const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false)
-	const [demoAccountsOpen, setDemoAccountsOpen] = useState(false)
 	const [isCheckingProfile, setIsCheckingProfile] = useState(false)
-
-	async function quickLogin(email: string) {
-		setDemoAccountsOpen(false)
-		setIsCheckingProfile(true)
-		try {
-			await login({ email, password: "password123" })
-		} catch {
-			setIsCheckingProfile(false)
-		}
-	}
 
 	const form = useForm({
 		defaultValues: {
@@ -240,34 +190,6 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 							{isPending ? "Signing in..." : "Sign in with email"}
 						</Button>
 
-						<Button
-							type="button"
-							variant="outline"
-							aria-label="Open demo accounts"
-							onClick={() => setDemoAccountsOpen(true)}
-							disabled={!isReady || isPending}
-							className="group h-auto min-h-[76px] w-full justify-between rounded-[10px] border-[var(--auth-demo-border)] bg-[var(--auth-demo-background)] px-4 py-3 text-left text-[var(--auth-demo-foreground)] shadow-none hover:border-[var(--auth-hover-border)] hover:bg-[var(--auth-demo-hover)] dark:border-[var(--auth-demo-border)] dark:bg-[var(--auth-demo-background)] dark:hover:bg-[var(--auth-demo-hover)]"
-						>
-							<span className="flex min-w-0 items-center gap-3">
-								<span className="grid size-9 shrink-0 place-items-center rounded-lg border border-[var(--auth-demo-icon-border)] bg-[var(--auth-surface)] text-[var(--auth-primary)]">
-									<HugeiconsIcon icon={Building03Icon} className="size-4" strokeWidth={2} />
-								</span>
-								<span className="min-w-0">
-									<span className="block text-xs font-semibold text-[var(--auth-demo-title)]">
-										Demo access
-									</span>
-									<span className="mt-1 block truncate text-[11px] font-normal text-[var(--auth-demo-foreground)]">
-										Choose a prepared workspace to explore QAcctg.
-									</span>
-								</span>
-							</span>
-							<HugeiconsIcon
-								icon={ArrowRight01Icon}
-								className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5"
-								strokeWidth={2}
-							/>
-						</Button>
-
 						<div className="flex items-start justify-center gap-2 px-3 text-center text-[11px] leading-5 text-[var(--auth-soft)]">
 							<HugeiconsIcon
 								icon={SecurityCheckIcon}
@@ -283,68 +205,6 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 					</Field>
 				</FieldGroup>
 			</form>
-
-			<Dialog open={demoAccountsOpen} onOpenChange={setDemoAccountsOpen}>
-				<DialogContent className="w-[min(540px,calc(100vw-2rem))] !max-w-none overflow-hidden rounded-2xl border border-[var(--auth-border)] bg-[var(--auth-surface)] p-0 text-[var(--auth-foreground)] shadow-[var(--auth-dialog-shadow)]">
-					<DialogHeader className="border-b border-[var(--auth-border-subtle)] px-6 pt-6 pr-14 pb-5">
-						<div className="mb-2 grid size-10 place-items-center rounded-xl bg-[var(--auth-demo-background)] text-[var(--auth-primary)]">
-							<HugeiconsIcon icon={Building03Icon} className="size-5" strokeWidth={2} />
-						</div>
-						<DialogTitle className="text-xl font-semibold tracking-[-0.025em]">
-							Choose a demo workspace
-						</DialogTitle>
-						<DialogDescription className="text-sm leading-6 text-[var(--auth-muted)]">
-							Select an account to open a prepared QAcctg experience. No password entry is required.
-						</DialogDescription>
-					</DialogHeader>
-
-					<div className="grid gap-3 p-6">
-						{DEMO_ACCOUNTS.map(account => (
-							<Button
-								key={account.email}
-								type="button"
-								variant="outline"
-								disabled={!isReady || isPending || isCheckingProfile}
-								onClick={() => void quickLogin(account.email)}
-								className="group h-auto min-h-[86px] w-full justify-between rounded-xl border-[var(--auth-border)] bg-[var(--auth-surface)] px-4 py-3 text-left shadow-none hover:border-[var(--auth-hover-border)] hover:bg-[var(--auth-hover-surface)] dark:border-[var(--auth-border)] dark:bg-[var(--auth-surface)] dark:hover:bg-[var(--auth-hover-surface)]"
-							>
-								<span className="flex min-w-0 items-center gap-3.5">
-									<span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--auth-demo-background)] text-[var(--auth-primary)]">
-										<HugeiconsIcon icon={account.icon} className="size-5" strokeWidth={2} />
-									</span>
-									<span className="min-w-0">
-										<span className="flex flex-wrap items-center gap-2">
-											<span className="text-sm font-semibold text-[var(--auth-foreground)]">
-												{account.label}
-											</span>
-											<span className="rounded-md bg-[var(--auth-surface-subtle)] px-2 py-0.5 text-[9px] font-semibold tracking-[0.08em] text-[var(--auth-muted)] uppercase">
-												{account.role}
-											</span>
-										</span>
-										<span className="mt-1 block max-w-[340px] text-[11px] leading-5 font-normal whitespace-normal text-[var(--auth-muted)]">
-											{account.description}
-										</span>
-									</span>
-								</span>
-								<HugeiconsIcon
-									icon={ArrowRight01Icon}
-									className="size-4 shrink-0 text-[var(--auth-soft)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--auth-primary)]"
-									strokeWidth={2}
-								/>
-							</Button>
-						))}
-					</div>
-
-					<div className="flex items-center gap-2 border-t border-[var(--auth-border-subtle)] bg-[var(--auth-surface-muted)] px-6 py-4 text-[11px] leading-5 text-[var(--auth-muted)]">
-						<HugeiconsIcon
-							icon={LockIcon}
-							className="size-4 shrink-0 text-[var(--auth-success)]"
-							strokeWidth={2}
-						/>
-						Demo workspaces contain sample data only.
-					</div>
-				</DialogContent>
-			</Dialog>
 
 			<ForgotPasswordModal
 				open={forgotPasswordOpen}

@@ -55,14 +55,6 @@
 	--auth-google-foreground: #29466d;
 	--auth-hover-border: var(--brand-navy);
 	--auth-hover-surface: #eef3f9;
-	--auth-demo-foreground: #718096;
-	--auth-demo-title: #52657f;
-	--auth-demo-link: var(--brand-navy);
-	--auth-demo-separator: #b0bac8;
-	--auth-demo-border: #d9e2ed;
-	--auth-demo-background: #f5f8fb;
-	--auth-demo-hover: #eef3f8;
-	--auth-demo-icon-border: #dfe7f0;
 	--auth-dialog-shadow: 0 32px 90px rgba(0, 22, 52, 0.24);
 	--auth-spinner-shadow: 0 12px 34px rgba(32, 72, 136, 0.28);
 	--background: oklch(0.985 0.006 255);
@@ -167,14 +159,6 @@
 	--auth-google-foreground: #d0dff4;
 	--auth-hover-border: #9cc3ff;
 	--auth-hover-surface: #22334c;
-	--auth-demo-foreground: #b2c0d3;
-	--auth-demo-title: #c5d2e3;
-	--auth-demo-link: #9cc3ff;
-	--auth-demo-separator: #70839d;
-	--auth-demo-border: #354760;
-	--auth-demo-background: #1b2b43;
-	--auth-demo-hover: #22334c;
-	--auth-demo-icon-border: #354760;
 	--auth-tab-border: #354760;
 	--auth-tab-shadow: 0 0 0 1px rgba(156, 195, 255, 0.4);
 	--auth-overlay: rgba(11, 21, 38, 0.96);
@@ -455,5 +439,35 @@
 	[data-record-table-viewport] > table > thead > tr,
 	[data-record-table-viewport] > table > tbody > tr {
 		height: auto;
+	}
+}
+
+/* Portal content must stay reachable on short screens and mobile browser chrome. */
+@media screen {
+	[data-slot="dialog-content"] > *,
+	[data-slot="alert-dialog-content"] > *,
+	[data-slot="sheet-content"] > * {
+		min-inline-size: 0;
+	}
+	[data-slot="popover-content"],
+	[data-slot="select-content"] {
+		max-inline-size: calc(100vw - 1rem);
+	}
+}
+
+@media screen and (max-width: 639px) {
+	[data-slot="dialog-content"],
+	[data-slot="alert-dialog-content"] {
+		max-width: calc(100vw - 1rem) !important;
+		max-height: calc(
+			100dvh - max(0.5rem, env(safe-area-inset-top)) - max(0.5rem, env(safe-area-inset-bottom))
+		) !important;
+	}
+	/* A 16px input prevents automatic iOS focus zoom from cropping a dialog. */
+	input:not([type="checkbox"]):not([type="radio"]),
+	textarea,
+	select,
+	[data-slot="select-trigger"] {
+		font-size: max(1rem, 16px);
 	}
 }

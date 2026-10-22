@@ -2267,8 +2267,8 @@ export default function SalesInvoicePage() {
 				</div>
 
 				<Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
-					<DialogContent className="flex h-[92vh] max-h-[92vh] flex-col overflow-hidden p-0 sm:max-w-7xl">
-						<DialogHeader className="shrink-0 border-b px-6 py-4">
+					<DialogContent className="flex h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] min-h-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-7xl">
+						<DialogHeader className="max-h-[35dvh] shrink-0 overflow-y-auto border-b px-4 py-3 pr-10 sm:px-6 sm:py-4 sm:pr-10">
 							<DialogTitle>
 								{formMode === "edit" ? `Edit ${documentTitle} Draft` : `Create ${documentTitle}`}
 							</DialogTitle>
@@ -2318,9 +2318,9 @@ export default function SalesInvoicePage() {
 							) : null}
 						</DialogHeader>
 
-						<div className="min-h-0 flex-1 overflow-hidden px-6 py-4">
-							<div className="grid h-full min-h-0 gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(420px,2fr)]">
-								<div className="min-h-0 min-w-0 space-y-5 overflow-y-auto pr-2">
+						<div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-6 xl:overflow-hidden">
+							<div className="grid min-w-0 gap-6 xl:h-full xl:min-h-0 xl:grid-cols-[minmax(0,3fr)_minmax(420px,2fr)]">
+								<div className="min-w-0 space-y-5 xl:min-h-0 xl:overflow-y-auto xl:pr-2">
 									<section className="space-y-4 rounded-md border p-4">
 										<div className="flex items-center justify-between gap-3">
 											<div className="text-sm font-semibold">Primary Invoice</div>
@@ -2921,13 +2921,13 @@ export default function SalesInvoicePage() {
 														<span className="tabular-nums">{value}</span>
 													</div>
 												))}
-												<div className="grid grid-cols-[1fr_140px] items-center gap-4 px-4 py-2">
+												<div className="grid grid-cols-[minmax(0,1fr)_minmax(0,8.75rem)] items-center gap-2 px-3 py-2 sm:gap-4 sm:px-4">
 													<Label htmlFor="invoice-sc-pwd-discount">Less: SC/PWD-Discount</Label>
 													<span className="bg-muted/30 rounded-md border px-3 py-2 text-right tabular-nums">
 														{editorTotals.scPwdDiscount}
 													</span>
 												</div>
-												<div className="grid grid-cols-[1fr_140px] items-center gap-4 px-4 py-2">
+												<div className="grid grid-cols-[minmax(0,1fr)_minmax(0,8.75rem)] items-center gap-2 px-3 py-2 sm:gap-4 sm:px-4">
 													<Label htmlFor="invoice-withholding-tax">Less: Withholding Tax</Label>
 													<span className="bg-muted/30 rounded-md border px-3 py-2 text-right tabular-nums">
 														{editorTotals.withholdingTax}
@@ -2937,7 +2937,7 @@ export default function SalesInvoicePage() {
 													<span className="text-sm font-medium">Amount Due</span>
 													<span className="tabular-nums">{editorTotals.amountDue}</span>
 												</div>
-												<div className="grid grid-cols-[1fr_140px] items-center gap-4 px-4 py-2">
+												<div className="grid grid-cols-[minmax(0,1fr)_minmax(0,8.75rem)] items-center gap-2 px-3 py-2 sm:gap-4 sm:px-4">
 													<Label htmlFor="invoice-additional-vat">Add: VAT</Label>
 													<span className="bg-muted/30 rounded-md border px-3 py-2 text-right tabular-nums">
 														{editorTotals.additionalVat}
@@ -2964,7 +2964,7 @@ export default function SalesInvoicePage() {
 									</section>
 								</div>
 
-								<aside className="min-h-0 min-w-0 space-y-3 overflow-y-auto">
+								<aside className="min-w-0 space-y-3 xl:min-h-0 xl:overflow-y-auto">
 									<div className="flex items-start justify-between gap-3">
 										<div>
 											<div className="text-sm font-semibold">
@@ -2996,7 +2996,7 @@ export default function SalesInvoicePage() {
 								{formError}
 							</div>
 						) : null}
-						<DialogFooter className="shrink-0 border-t px-6 pt-4 pb-7">
+						<DialogFooter className="mx-0 mb-0 shrink-0 border-t px-4 py-3 sm:px-6 sm:py-4">
 							<Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>
 								Cancel
 							</Button>
@@ -3021,15 +3021,15 @@ export default function SalesInvoicePage() {
 				</Dialog>
 
 				<Dialog open={detailId !== null} onOpenChange={open => !open && setDetailId(null)}>
-					<DialogContent className="max-h-[90vh] overflow-hidden p-0 sm:max-w-4xl">
-						<DialogHeader className="border-b px-6 py-4">
+					<DialogContent className="flex max-h-[calc(100dvh-1rem)] min-h-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
+						<DialogHeader className="shrink-0 border-b px-4 py-3 pr-10 sm:px-6 sm:py-4 sm:pr-10">
 							<DialogTitle>{documentTitle} Preview</DialogTitle>
 							<DialogDescription>
 								Primary {documentTitle.toLowerCase()} number, BIR details, and line item totals.
 							</DialogDescription>
 						</DialogHeader>
 
-						<div className="max-h-[calc(90vh-9rem)] overflow-y-auto px-6 py-4">
+						<div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-6">
 							{(detailQuery.isLoading || previewQuery.isLoading) && !modalInvoicePreview ? (
 								<div className="text-muted-foreground rounded-lg border p-6 text-sm">
 									Loading {documentTitle.toLowerCase()} preview...
@@ -3050,7 +3050,7 @@ export default function SalesInvoicePage() {
 							) : null}
 						</div>
 
-						<DialogFooter className="flex-col gap-2 border-t px-6 py-4 sm:flex-row sm:justify-between">
+						<DialogFooter className="mx-0 mb-0 shrink-0 flex-col gap-2 border-t px-4 py-3 sm:flex-row sm:justify-between sm:px-6 sm:py-4">
 							<Button type="button" variant="outline" onClick={() => setDetailId(null)}>
 								Close
 							</Button>

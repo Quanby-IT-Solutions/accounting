@@ -403,8 +403,8 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 
 	return (
 		<Dialog open={open} onOpenChange={changeOpen}>
-			<DialogContent className="flex max-h-[94dvh] flex-col overflow-hidden p-0 sm:max-w-5xl">
-				<DialogHeader className="shrink-0 border-b px-5 py-4 sm:px-6">
+			<DialogContent className="flex max-h-[calc(100dvh-1rem)] min-h-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
+				<DialogHeader className="max-h-[35dvh] shrink-0 overflow-y-auto border-b px-4 py-3 pr-10 sm:px-6 sm:py-4 sm:pr-10">
 					<DialogTitle className="flex items-center gap-2">
 						<HugeiconsIcon icon={File01Icon} className="text-primary size-5" />
 						Scan {TITLES[type]}
@@ -414,7 +414,7 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 						the form.
 					</DialogDescription>
 				</DialogHeader>
-				<div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6">
+				<div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
 					<div className="grid items-start gap-5 lg:grid-cols-[minmax(0,.85fr)_minmax(0,1.15fr)]">
 						<div className="min-w-0 space-y-4">
 							<div className="bg-muted/30 rounded-xl border p-4">
@@ -432,7 +432,7 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 										event.target.value = ""
 									}}
 								/>
-								<div className="flex flex-wrap gap-2">
+								<div className="grid gap-2 sm:flex sm:flex-wrap">
 									<Button
 										type="button"
 										variant="outline"
@@ -466,7 +466,7 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 								<div className="space-y-3 rounded-xl border bg-black p-3">
 									<video
 										ref={videoRef}
-										className="max-h-80 w-full rounded-lg object-contain"
+										className="max-h-[35dvh] w-full rounded-lg object-contain sm:max-h-80"
 										aria-label="Live invoice camera preview"
 										autoPlay
 										muted
@@ -509,7 +509,7 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 										/* eslint-disable-next-line @next/next/no-img-element -- local user-selected object URL, never a remote asset */ <img
 											src={previewUrl}
 											alt="Selected invoice for reviewing extracted details"
-											className="max-h-[420px] w-full bg-white object-contain"
+											className="max-h-[40dvh] w-full bg-white object-contain sm:max-h-[420px]"
 										/>
 									) : (
 										<div className="text-muted-foreground p-5 text-sm">
@@ -539,7 +539,11 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 								</div>
 							)}
 						</div>
-						<div className="min-w-0 space-y-4" aria-live="polite" aria-busy={isLoading}>
+						<div
+							className="min-w-0 space-y-4 wrap-anywhere"
+							aria-live="polite"
+							aria-busy={isLoading}
+						>
 							{error ? (
 								<div
 									role="alert"
@@ -615,7 +619,7 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 													? "Detected line items"
 													: `Detected table ${tableIndex + 1}`}
 											</h4>
-											<div className="max-h-64 overflow-auto">
+											<div className="max-h-64 max-w-full overflow-auto overscroll-contain">
 												<table className="w-full min-w-[480px] text-left text-xs">
 													<thead className="bg-muted sticky top-0">
 														<tr>
@@ -681,7 +685,7 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 						</div>
 					</div>
 				</div>
-				<DialogFooter className="shrink-0 border-t px-5 py-4 sm:px-6">
+				<DialogFooter className="mx-0 mb-0 shrink-0 border-t px-4 py-3 sm:px-6 sm:py-4">
 					<Button type="button" variant="outline" onClick={() => changeOpen(false)}>
 						Cancel
 					</Button>

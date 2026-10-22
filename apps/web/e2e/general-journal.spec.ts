@@ -1,28 +1,13 @@
 import { expect, test, type Page } from "@playwright/test"
 
+import { loginWithEmail } from "./fixtures/login"
+
 test.describe.configure({ retries: 2 })
 
 const API = "/api/v1"
 
 async function loginAsSuperAdministrator(page: Page) {
-	let lastError: unknown
-	for (let attempt = 0; attempt < 4; attempt++) {
-		try {
-			await page.goto("/login")
-			await page.getByRole("button", { name: "Open demo accounts" }).click()
-			await page
-				.getByRole("dialog")
-				.getByRole("button", { name: /Complete demo/i })
-				.click()
-			await page.waitForURL(url => !url.pathname.endsWith("/login"), { timeout: 15_000 })
-			await page.waitForLoadState("domcontentloaded").catch(() => undefined)
-			return
-		} catch (error) {
-			lastError = error
-			await page.waitForTimeout(1_000)
-		}
-	}
-	throw lastError
+	await loginWithEmail(page)
 }
 
 async function gotoGeneralJournal(page: Page) {

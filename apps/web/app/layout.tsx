@@ -1,4 +1,4 @@
-import type { Metadata } from "next"
+import type { Metadata, Viewport } from "next"
 
 import { BreakpointIndicator } from "@/core/components/breakpoint-indicator"
 import { Toaster } from "@/core/components/ui/sonner"
@@ -16,6 +16,12 @@ export const metadata: Metadata = {
 		icon: "/QAS.jpeg",
 		apple: "/QAS.jpeg",
 	},
+}
+
+export const viewport: Viewport = {
+	width: "device-width",
+	initialScale: 1,
+	interactiveWidget: "resizes-content",
 }
 
 export const revalidate = 60

@@ -506,7 +506,7 @@ export default function Page() {
 				<Dialog open={scheduleModalOpen} onOpenChange={setScheduleModalOpen}>
 					<DialogPortal>
 						<DialogOverlay className="fixed inset-0 z-50 bg-black/50" />
-						<DialogContent className="bg-background fixed top-[50%] left-[50%] z-50 max-h-[85vh] w-[60vw] max-w-[60vw] translate-x-[-50%] translate-y-[-50%] overflow-y-auto rounded-lg p-6 shadow-xl sm:max-w-[60vw]">
+						<DialogContent className="bg-background max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-none overflow-y-auto rounded-lg p-4 shadow-xl sm:max-w-none sm:p-6 lg:w-[60vw] lg:max-w-[1100px]">
 							{selectedRecord && (
 								<>
 									<DialogHeader>
@@ -521,7 +521,7 @@ export default function Page() {
 									</DialogHeader>
 
 									<div className="bg-background mt-4 overflow-x-auto rounded-md border">
-										<table className="w-full text-xs">
+										<table className="w-full min-w-[600px] text-xs">
 											<thead>
 												<tr className="dark:bg-muted/35 border-b bg-gray-50 text-slate-500 dark:text-slate-400">
 													<th className="px-3 py-2 text-left font-semibold">Period</th>
@@ -583,7 +583,7 @@ export default function Page() {
 				<Dialog open={trailModalOpen} onOpenChange={setTrailModalOpen}>
 					<DialogPortal>
 						<DialogOverlay className="fixed inset-0 z-50 bg-black/50" />
-						<DialogContent className="bg-background fixed top-[50%] left-[50%] z-50 max-h-[85vh] w-[60vw] max-w-[60vw] translate-x-[-50%] translate-y-[-50%] overflow-y-auto rounded-lg p-6 shadow-xl sm:max-w-[60vw]">
+						<DialogContent className="bg-background max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-none overflow-y-auto rounded-lg p-4 shadow-xl sm:max-w-none sm:p-6 lg:w-[60vw] lg:max-w-[1100px]">
 							{selectedRecord && (
 								<>
 									<DialogHeader>
@@ -601,7 +601,7 @@ export default function Page() {
 										<p className="mt-4 text-sm text-slate-400 italic">No entries.</p>
 									) : (
 										<div className="bg-background mt-4 overflow-x-auto rounded-md border">
-											<table className="w-full text-xs">
+											<table className="w-full min-w-[600px] text-xs">
 												<thead>
 													<tr className="dark:bg-muted/35 border-b bg-gray-50 text-slate-500 dark:text-slate-400">
 														<th className="px-3 py-2 text-left font-semibold">Period</th>

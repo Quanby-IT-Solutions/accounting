@@ -259,7 +259,7 @@ function getQuanbySections(
 }
 
 function QuickSourceDocumentAction() {
-	const { isMobile, state } = useSidebar()
+	const { isMobile, state, setOpenMobile } = useSidebar()
 	const router = useRouter()
 	const isCollapsed = state === "collapsed" && !isMobile
 	const [open, setOpen] = useState(false)
@@ -331,7 +331,10 @@ function QuickSourceDocumentAction() {
 										aria-label={`Manual entry for ${action.title}`}
 										className="w-full"
 										onClick={() => {
-											flushSync(() => setOpen(false))
+											flushSync(() => {
+												setOpen(false)
+												if (isMobile) setOpenMobile(false)
+											})
 											router.push(action.manualHref)
 										}}
 									>
@@ -360,7 +363,7 @@ export function AppSidebar({
 
 	return (
 		<Sidebar collapsible="icon" variant="inset" className="border-sidebar-border/70 border-r">
-			<SidebarHeader className="p-3">
+			<SidebarHeader className="p-3 pr-12 lg:pr-3">
 				<SidebarMenu>
 					<SidebarMenuItem>
 						<SidebarMenuButton

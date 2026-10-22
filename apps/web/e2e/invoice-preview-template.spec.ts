@@ -1,10 +1,9 @@
 import { expect, test, type Page } from "@playwright/test"
 
+import { loginWithEmail } from "./fixtures/login"
+
 async function loginAsSuperAdministrator(page: Page) {
-	await page.goto("/login")
-	await page.getByRole("button", { name: "Open demo accounts" }).click()
-	await page.getByRole("button", { name: /Complete demo/i }).click()
-	await page.waitForURL(url => !url.pathname.endsWith("/login"), { timeout: 15_000 })
+	await loginWithEmail(page)
 }
 
 test.beforeEach(async ({ page }) => {

@@ -1,5 +1,7 @@
 "use client"
 
+import { useEffect, useRef, useState } from "react"
+
 import {
 	buildReceiptDocumentMarkup,
 	RECEIPT_DOCUMENT_CSS,
@@ -16,10 +18,51 @@ export function ReceiptDocument({
 	template: ReceiptTemplateSettings
 	className?: string
 }) {
+	const containerRef = useRef<HTMLDivElement>(null)
+	const [scale, setScale] = useState(1)
+
+	useEffect(() => {
+		const container = containerRef.current
+		if (!container) return
+		const resize = () => setScale(Math.min(1, container.clientWidth / 620))
+		resize()
+		const observer = new ResizeObserver(resize)
+		observer.observe(container)
+		return () => observer.disconnect()
+	}, [])
+
 	return (
-		<div className={className}>
-			<style>{RECEIPT_DOCUMENT_CSS}</style>
-			<div dangerouslySetInnerHTML={{ __html: buildReceiptDocumentMarkup(receipt, template) }} />
+		<div
+			ref={containerRef}
+			data-slot="receipt-document-preview"
+			className={`qb-receipt-responsive-document w-full max-w-full min-w-0 overflow-hidden ${className}`}
+		>
+			<style>
+				{RECEIPT_DOCUMENT_CSS}
+				{`
+				@media screen {
+					.qb-receipt-responsive-document .qb-receipt-document {
+						box-sizing: border-box;
+						width: 620px;
+						max-width: none;
+						min-height: 880px;
+						margin: 0;
+						padding: 24px 42px;
+						zoom: 1;
+						overflow: visible;
+					}
+				}
+				@media print {
+					.qb-receipt-responsive-document { overflow: visible !important; }
+					.qb-receipt-responsive-canvas { width: auto !important; zoom: 1 !important; }
+				}
+			`}
+			</style>
+			<div
+				className="qb-receipt-responsive-canvas mx-auto shrink-0"
+				style={{ width: 620, zoom: scale }}
+				dangerouslySetInnerHTML={{ __html: buildReceiptDocumentMarkup(receipt, template) }}
+			/>
 		</div>
 	)
 }

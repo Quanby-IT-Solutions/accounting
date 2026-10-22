@@ -425,7 +425,7 @@ export function HeaderSearch() {
 
 	return (
 		<>
-			<div className="hidden min-w-0 md:flex md:flex-1 md:justify-center">
+			<div className="hidden min-w-0 xl:flex xl:flex-1 xl:justify-center">
 				<button
 					type="button"
 					onClick={() => setOpen(true)}
@@ -444,7 +444,7 @@ export function HeaderSearch() {
 			<button
 				type="button"
 				onClick={() => setOpen(true)}
-				className="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex size-9 shrink-0 items-center justify-center rounded-md md:hidden"
+				className="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex size-9 shrink-0 items-center justify-center rounded-md xl:hidden"
 				aria-label="Open sidebar search"
 			>
 				<HugeiconsIcon icon={SearchIcon} strokeWidth={2} className="size-4" />
@@ -469,7 +469,7 @@ export function HeaderSearch() {
 							placeholder="Search pages, IDs, references, customers, products..."
 						/>
 					</div>
-					<CommandList className="max-h-[66vh] p-3">
+					<CommandList className="max-h-[min(66dvh,calc(100dvh-8rem))] min-h-0 p-3">
 						{isLoadingData ? (
 							<div className="text-muted-foreground px-2 pb-2 text-xs">Loading data...</div>
 						) : null}

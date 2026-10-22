@@ -504,15 +504,15 @@ function UserDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="max-h-[90vh] gap-0 overflow-hidden p-0 sm:max-w-5xl">
-				<DialogHeader className="border-b px-5 py-4">
+			<DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
+				<DialogHeader className="shrink-0 border-b px-4 py-4 pr-10 sm:px-5 sm:pr-12">
 					<DialogTitle>{mode === "create" ? "Create Account" : "Edit Account"}</DialogTitle>
 					<DialogDescription>
 						Set identity, account status, and the workspace pages this user can access.
 					</DialogDescription>
 				</DialogHeader>
 
-				<div className="grid max-h-[calc(90vh-9rem)] gap-6 overflow-y-auto px-5 py-5 lg:grid-cols-[0.9fr_1.1fr]">
+				<div className="grid min-h-0 min-w-0 flex-1 gap-6 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5 sm:py-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
 					<section className="space-y-4">
 						<div className="grid gap-3">
 							<Input
@@ -631,7 +631,7 @@ function UserDialog({
 					</section>
 				</div>
 
-				<DialogFooter className="px-5 py-4">
+				<DialogFooter className="shrink-0 px-4 py-4 sm:px-5">
 					<Button variant="outline" onClick={() => onOpenChange(false)}>
 						Cancel
 					</Button>

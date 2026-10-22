@@ -15,7 +15,7 @@ interface DataTableSkeletonProps {
 
 export function DataTableSkeleton({ columnCount, rowCount = 10 }: DataTableSkeletonProps) {
 	return (
-		<div className="space-y-4">
+		<div className="max-w-full min-w-0 space-y-4">
 			<Table>
 				<TableHeader>
 					<TableRow>
@@ -38,9 +38,9 @@ export function DataTableSkeleton({ columnCount, rowCount = 10 }: DataTableSkele
 					))}
 				</TableBody>
 			</Table>
-			<div className="flex items-center justify-between px-2">
+			<div className="flex min-w-0 flex-col gap-3 px-2 xl:flex-row xl:items-center xl:justify-between">
 				<Skeleton className="h-8 w-40" />
-				<div className="flex items-center space-x-6 lg:space-x-8">
+				<div className="flex min-w-0 flex-wrap items-center gap-3 lg:gap-6">
 					<div className="flex items-center space-x-2">
 						<Skeleton className="h-8 w-[100px]" />
 						<Skeleton className="h-8 w-[70px]" />

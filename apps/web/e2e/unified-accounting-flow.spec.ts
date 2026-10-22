@@ -2,6 +2,8 @@ import { mkdirSync } from "node:fs"
 import { resolve } from "node:path"
 import { expect, test, type APIResponse, type Page } from "@playwright/test"
 
+import { loginWithEmail } from "./fixtures/login"
+
 const API = "/api/v1"
 const EVIDENCE_DIR = resolve(process.cwd(), "../../artifacts/accounting-flow-qa")
 
@@ -29,13 +31,7 @@ async function body<T>(response: APIResponse) {
 }
 
 async function login(page: Page) {
-	await page.goto("/login")
-	await page.getByRole("button", { name: "Open demo accounts" }).click()
-	await page
-		.getByRole("dialog", { name: "Choose a demo workspace" })
-		.getByRole("button", { name: /Complete demo/i })
-		.click()
-	await page.waitForURL(url => !url.pathname.endsWith("/login"), { timeout: 20_000 })
+	await loginWithEmail(page)
 }
 
 type PostingResult = {

@@ -72,13 +72,13 @@ export function MessagingModal() {
 					</>
 				)}
 			</DialogTrigger>
-			<DialogContent className="max-h-[85vh] sm:max-w-[380px]">
-				<DialogHeader>
+			<DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-[380px]">
+				<DialogHeader className="shrink-0 pr-7">
 					<DialogTitle className="text-base">Messages</DialogTitle>
 					<DialogDescription className="text-xs">{unreadCount} unread</DialogDescription>
 				</DialogHeader>
-				<div className="space-y-3">
-					<div className="relative">
+				<div className="flex min-h-0 flex-col gap-3">
+					<div className="relative shrink-0">
 						<HugeiconsIcon
 							icon={Search}
 							className="text-muted-foreground absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2"
@@ -86,7 +86,7 @@ export function MessagingModal() {
 						<Input placeholder="Search..." className="h-8 pl-8 text-xs" />
 					</div>
 					<Separator />
-					<ScrollArea className="h-[450px]">
+					<ScrollArea className="h-[min(450px,calc(100dvh-15rem))] min-h-0">
 						{selectedMessage ? (
 							<div className="space-y-3">
 								<Button

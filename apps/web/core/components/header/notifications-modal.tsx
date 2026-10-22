@@ -90,18 +90,18 @@ export function NotificationsModal() {
 
 	return (
 		<Dialog>
-			<DialogTrigger className="ring-offset-background hover:bg-accent hover:text-foreground-foreground focus-visible:ring-ring relative inline-flex h-9 w-9 items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50">
+			<DialogTrigger className="ring-offset-background hover:bg-accent hover:text-foreground-foreground focus-visible:ring-ring relative inline-flex h-9 w-9 items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50">
 				<HugeiconsIcon icon={Bell} strokeWidth={2} className="h-5 w-5" />
 				{unreadCount > 0 && (
 					<>
-						<span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-red-500" />
+						<span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-red-500" />
 						<span className="sr-only">{unreadCount} unread notifications</span>
 					</>
 				)}
 			</DialogTrigger>
-			<DialogContent className="max-h-[85vh] sm:max-w-[380px]">
-				<DialogHeader>
-					<div className="flex items-center justify-between">
+			<DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-[380px]">
+				<DialogHeader className="shrink-0 pr-7">
+					<div className="flex flex-wrap items-start justify-between gap-2">
 						<div>
 							<DialogTitle className="text-base">Notifications</DialogTitle>
 							<DialogDescription className="text-xs">
@@ -121,7 +121,7 @@ export function NotificationsModal() {
 						)}
 					</div>
 				</DialogHeader>
-				<ScrollArea className="h-[450px] pr-3">
+				<ScrollArea className="h-[min(450px,calc(100dvh-12rem))] min-h-0 pr-3">
 					<div className="space-y-2">
 						{notificationsQuery.isLoading ? (
 							<div className="text-muted-foreground flex h-32 items-center justify-center text-center text-xs">
@@ -153,9 +153,9 @@ export function NotificationsModal() {
 									}}
 								>
 									<div className="flex items-start justify-between gap-2">
-										<div className="flex-1 space-y-0.5">
+										<div className="min-w-0 flex-1 space-y-0.5">
 											<div className="flex items-center gap-1.5">
-												<p className="text-xs font-semibold">{notification.title}</p>
+												<p className="text-xs font-semibold wrap-anywhere">{notification.title}</p>
 												{(!userId || !notification.readByUserIds.includes(userId)) && (
 													<span className="bg-primary h-1.5 w-1.5 rounded-full" />
 												)}

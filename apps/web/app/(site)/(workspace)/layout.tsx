@@ -108,21 +108,21 @@ export default async function RootLayout({
 			<OfflineProvider userId={session.user.id} companyId={setupState.companyId}>
 				<SidebarProvider>
 					<AppSidebar session={session} allowedRoutes={userRouteAccess.allowedRoutes} />
-					<SidebarInset>
+					<SidebarInset className="max-w-full">
 						<header className="border-border bg-background sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b">
-							<div className="flex w-full min-w-0 items-center justify-between gap-3 px-4 md:px-6">
-								<div className="flex min-w-0 items-center gap-2">
-									<SidebarTrigger className="-ml-1" />
+							<div className="flex w-full min-w-0 items-center justify-between gap-1 px-3 sm:gap-2 sm:px-4 lg:gap-3 lg:px-6">
+								<div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-2 xl:max-w-[35%] xl:flex-initial">
+									<SidebarTrigger className="-ml-1 shrink-0" />
 									<Separator
 										orientation="vertical"
-										className="mr-2 h-4 data-[orientation=vertical]:w-px"
+										className="mr-1 hidden h-4 shrink-0 data-[orientation=vertical]:w-px sm:block"
 									/>
 									<Breadcrumb className="min-w-0">
 										<BreadcrumbList className="flex-nowrap text-xs">
 											{buildShellBreadcrumbs(pathname).map((crumb, index, all) => (
 												<Fragment key={crumb.label}>
 													<BreadcrumbItem
-														className={`${index < all.length - 1 ? "hidden md:block" : "min-w-0 truncate"}`}
+														className={`${index < all.length - 1 ? "hidden xl:block" : "min-w-0 truncate"}`}
 													>
 														{crumb.href ? (
 															<BreadcrumbLink href={crumb.href}>{crumb.label}</BreadcrumbLink>
@@ -131,7 +131,7 @@ export default async function RootLayout({
 														)}
 													</BreadcrumbItem>
 													{index < all.length - 1 ? (
-														<BreadcrumbSeparator className="hidden md:block" />
+														<BreadcrumbSeparator className="hidden xl:block" />
 													) : null}
 												</Fragment>
 											))}
@@ -139,7 +139,7 @@ export default async function RootLayout({
 									</Breadcrumb>
 								</div>
 								<HeaderSearch />
-								<div className="flex shrink-0 items-center gap-1">
+								<div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
 									<ConnectionStatus />
 									<PageTourLauncher userId={session.user.id} companyId={setupState.companyId} />
 									<NotificationsModal />

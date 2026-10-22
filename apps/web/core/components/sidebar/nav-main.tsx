@@ -45,11 +45,15 @@ const popupCategoryTitles = new Set(["Setup", "Optional", "Sales", "Books of Acc
 export function NavMain({ items, label }: { items: NavMainItem[]; label?: string }) {
 	const pathname = usePathname()
 	const searchParams = useSearchParams()
-	const { isMobile, state } = useSidebar()
+	const { isMobile, state, setOpenMobile } = useSidebar()
 	const isCollapsed = state === "collapsed" && !isMobile
 	const activeCategory = searchParams.get("category")
 	const [groupOpenState, setGroupOpenState] = useState<Record<string, boolean>>({})
 	const [popupItem, setPopupItem] = useState<NavMainItem | null>(null)
+
+	function closeMobileNavigation() {
+		if (isMobile) setOpenMobile(false)
+	}
 
 	function toggleGroup(key: string, currentlyOpen: boolean) {
 		setGroupOpenState(current => ({ ...current, [key]: !currentlyOpen }))
@@ -58,7 +62,7 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 	return (
 		<SidebarGroup className="px-3">
 			{label && !isCollapsed && (
-				<SidebarGroupLabel className="text-muted-foreground/65 mb-2 px-2 text-xs font-semibold uppercase tracking-wider">
+				<SidebarGroupLabel className="text-muted-foreground/65 mb-2 px-2 text-xs font-semibold tracking-wider uppercase">
 					{label}
 				</SidebarGroupLabel>
 			)}
@@ -98,7 +102,9 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 												? () => setPopupItem(item)
 												: hasChildren
 													? () => toggleGroup(groupKey, isOpen)
-													: undefined
+													: item.url
+														? closeMobileNavigation
+														: undefined
 										}
 										className={`group/item hover:bg-sidebar-accent data-[active=true]:bg-primary/10 data-[active=true]:text-primary relative h-9 w-full rounded-md px-3 transition-colors ${hasChildren ? "pr-10" : ""}`}
 									>
@@ -108,7 +114,7 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 											className="size-4 shrink-0"
 										/>
 										{!isCollapsed && (
-											<span className="min-w-0 flex-1 truncate text-[13px] font-medium leading-5">
+											<span className="min-w-0 flex-1 truncate text-[13px] leading-5 font-medium">
 												{item.title}
 											</span>
 										)}
@@ -122,7 +128,7 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 														aria-label={`${isOpen ? "Collapse" : "Expand"} ${item.title}`}
 														aria-expanded={isOpen}
 														onClick={() => toggleGroup(groupKey, isOpen)}
-														className="text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-ring/50 absolute right-2 top-1/2 z-10 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-[3px]"
+														className="text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-ring/50 absolute top-1/2 right-2 z-10 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-lg transition-colors focus-visible:ring-[3px] focus-visible:outline-none"
 													/>
 												}
 											>
@@ -145,7 +151,7 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 												<SidebarMenuSubItem key={child.title}>
 													{child.sectionTitle &&
 													child.sectionTitle !== item.items?.[childIndex - 1]?.sectionTitle ? (
-														<div className="text-muted-foreground px-2 pb-1 pt-3 text-[10px] font-semibold uppercase leading-relaxed tracking-wide">
+														<div className="text-muted-foreground px-2 pt-3 pb-1 text-[10px] leading-relaxed font-semibold tracking-wide uppercase">
 															{child.sectionTitle}
 														</div>
 													) : null}
@@ -153,6 +159,7 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 														isActive={childIsActive}
 														aria-disabled={!child.url}
 														title={child.description}
+														onClick={child.url ? closeMobileNavigation : undefined}
 														render={child.url ? <Link href={child.url as Route} /> : <span />}
 														className="h-8"
 													>
@@ -169,12 +176,12 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 				</SidebarMenu>
 			</SidebarGroupContent>
 			<Dialog open={Boolean(popupItem)} onOpenChange={open => !open && setPopupItem(null)}>
-				<DialogContent className="max-h-[86vh] overflow-hidden p-0 sm:max-w-3xl">
-					<DialogHeader className="border-b p-5 pr-12">
+				<DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden p-0 sm:max-w-3xl">
+					<DialogHeader className="shrink-0 border-b p-4 pr-12 sm:p-5 sm:pr-12">
 						<DialogTitle className="text-xl">{popupItem?.title ?? "Modules"}</DialogTitle>
 						<DialogDescription>Choose a page to open.</DialogDescription>
 					</DialogHeader>
-					<div className="max-h-[calc(86vh-92px)] overflow-y-auto p-5">
+					<div className="min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5">
 						<div className="grid gap-x-6 sm:grid-cols-2">
 							{popupItem?.items?.map(module => {
 								if (!module.url) return null
@@ -182,8 +189,11 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 									<Link
 										key={module.title}
 										href={module.url as Route}
-										onClick={() => setPopupItem(null)}
-										className="hover:bg-muted focus-visible:ring-ring/50 flex items-start gap-3 border-b px-2 py-4 transition-colors focus-visible:outline-none focus-visible:ring-[3px]"
+										onClick={() => {
+											setPopupItem(null)
+											closeMobileNavigation()
+										}}
+										className="hover:bg-muted focus-visible:ring-ring/50 flex items-start gap-3 border-b px-2 py-4 transition-colors focus-visible:ring-[3px] focus-visible:outline-none"
 									>
 										<div className="min-w-0 flex-1">
 											<div className="text-sm font-medium">{module.title}</div>

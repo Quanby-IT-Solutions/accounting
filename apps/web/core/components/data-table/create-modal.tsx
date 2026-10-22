@@ -40,19 +40,19 @@ export function CreateModal({
 }: CreateModalProps) {
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogTrigger className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 bg-primary text-primary-foreground shadow hover:bg-primary/90 h-9 px-4 py-2">
+			<DialogTrigger className="focus-visible:ring-ring bg-primary text-primary-foreground hover:bg-primary/90 inline-flex h-9 items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium whitespace-nowrap shadow transition-colors focus-visible:ring-1 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0">
 				<HugeiconsIcon icon={Plus} className="mr-2 h-4 w-4" />
 				{triggerLabel}
 			</DialogTrigger>
-			<DialogContent className="flex max-h-[92vh] w-[min(980px,calc(100vw-2rem))] !max-w-none sm:!max-w-none flex-col overflow-hidden p-0">
-				<DialogHeader className="px-6 pt-6 pb-2">
+			<DialogContent className="flex max-h-[calc(100dvh-2rem)] w-[min(980px,calc(100vw-2rem))] !max-w-none flex-col overflow-hidden p-0 sm:!max-w-none">
+				<DialogHeader className="shrink-0 px-4 pt-4 pr-10 pb-2 sm:px-6 sm:pt-6 sm:pr-12">
 					<DialogTitle>{title}</DialogTitle>
 					{description && <DialogDescription>{description}</DialogDescription>}
 				</DialogHeader>
-				<div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-					<div className="grid gap-4">{children}</div>
+				<div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
+					<div className="grid min-w-0 gap-4">{children}</div>
 				</div>
-				<DialogFooter className="mt-0">
+				<DialogFooter className="m-0 shrink-0 px-4 py-4 sm:px-6 [&>button]:w-full sm:[&>button]:w-auto">
 					<Button type="button" variant="outline" onClick={() => onOpenChange?.(false)}>
 						Cancel
 					</Button>

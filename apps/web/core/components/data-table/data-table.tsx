@@ -62,7 +62,7 @@ export function DataTable<TData, TValue>({
 	}
 
 	return (
-		<div className="space-y-5">
+		<div className="max-w-full min-w-0 space-y-5">
 			<Table>
 				<TableHeader>
 					{table.getHeaderGroups().map(headerGroup => (

@@ -83,12 +83,12 @@ export function CreateRecordModal({
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="psms-create-modal border-border/80 w-[min(1520px,calc(100vw-2rem))]-fit flex h-[min(94vh,980px)] w-[95vw] !max-w-none flex-col overflow-hidden rounded-2xl p-0 shadow-[0_32px_64px_-36px_rgba(20,26,78,0.5)] sm:!max-w-none">
-				<DialogHeader className="to-muted/30 from-background via-background bg-gradient-to-r px-6 pt-6 pb-3">
+			<DialogContent className="psms-create-modal border-border/80 flex h-[min(calc(100dvh-2rem),980px)] min-h-0 w-[min(1520px,calc(100vw-2rem))] !max-w-none flex-col overflow-hidden rounded-2xl p-0 shadow-[0_32px_64px_-36px_rgba(20,26,78,0.5)] sm:!max-w-none">
+				<DialogHeader className="to-muted/30 from-background via-background shrink-0 bg-gradient-to-r px-4 pt-4 pr-10 pb-3 sm:px-6 sm:pt-6 sm:pr-12">
 					<DialogTitle>{title}</DialogTitle>
 					<DialogDescription>{description}</DialogDescription>
 				</DialogHeader>
-				<div className="min-h-0 flex-1 overflow-hidden border-t">
+				<div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain border-t lg:overflow-hidden">
 					{viewMode ? (
 						<div className="flex h-full min-h-0 flex-col">
 							<div className="bg-muted/50 min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
@@ -146,8 +146,8 @@ export function CreateRecordModal({
 							</div>
 						</div>
 					) : (
-						<div className="grid h-full min-h-0 grid-cols-1 lg:grid-cols-2">
-							<div className="psms-create-form-pane min-h-0 overflow-y-auto p-6 pb-20 md:p-7 md:pb-24">
+						<div className="grid min-h-0 min-w-0 grid-cols-1 lg:h-full lg:grid-cols-2">
+							<div className="psms-create-form-pane min-h-0 min-w-0 p-4 sm:p-6 lg:overflow-y-auto lg:p-7">
 								{form}
 								{error && <p className="mt-3 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
 								<div className="mt-5 flex flex-wrap gap-2">
@@ -190,7 +190,7 @@ export function CreateRecordModal({
 								</div>
 							</div>
 
-							<div className="psms-create-preview-pane bg-muted/35 min-h-0 overflow-y-auto border-l p-6 pb-20 md:p-7 md:pb-24">
+							<div className="psms-create-preview-pane bg-muted/35 min-h-0 min-w-0 overflow-x-auto border-t p-4 sm:p-6 lg:overflow-y-auto lg:border-t-0 lg:border-l lg:p-7">
 								<div className="mb-3">
 									<h3 className="text-lg font-semibold">Document Preview</h3>
 									<p className="text-muted-foreground text-xs">

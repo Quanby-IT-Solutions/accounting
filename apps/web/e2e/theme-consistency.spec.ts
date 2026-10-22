@@ -81,14 +81,14 @@ async function login(page: Page) {
 }
 
 for (const theme of ["light", "dark"] as const) {
-	test(`${theme} mode applies to login, demo dialog, account shell and purchase invoice form`, async ({
+	test(`${theme} mode applies to login, password reset dialog, account shell and purchase invoice form`, async ({
 		page,
 	}, testInfo) => {
 		await setTheme(page, theme)
 		await page.goto("/login", { waitUntil: "domcontentloaded" })
 		await expect(page.locator("html")).toHaveClass(new RegExp(`\\b${theme}\\b`))
 		await expectSurface(page.locator("input[type=email]:visible"), theme)
-		await page.getByRole("button", { name: "Open demo accounts" }).click()
+		await page.getByRole("button", { name: "Forgot password?", exact: true }).click()
 		await expectSurface(page.getByRole("dialog"), theme)
 		await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click()
 		await login(page)

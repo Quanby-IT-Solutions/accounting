@@ -558,7 +558,7 @@ export default function AccountsPayablePage() {
 			description="Record supplier invoices and track them from payment due to paid."
 			breadcrumbs={breadcrumbs}
 			headerChildren={
-				<div className="flex flex-wrap justify-end gap-2">
+				<div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
 					<Button type="button" variant="outline" onClick={openInvoiceOcr}>
 						Upload or scan invoice
 					</Button>
@@ -863,8 +863,8 @@ export default function AccountsPayablePage() {
 			</div>
 
 			<Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
-				<DialogContent className="dark:border-border dark:bg-muted/35 max-h-[92vh] overflow-hidden border-slate-200 bg-slate-50 p-0 shadow-2xl sm:max-w-4xl">
-					<DialogHeader className="dark:border-border dark:bg-card border-b border-slate-200 bg-white px-6 py-5">
+				<DialogContent className="dark:border-border dark:bg-muted/35 flex max-h-[calc(100dvh-1rem)] min-h-0 flex-col gap-0 overflow-hidden border-slate-200 bg-slate-50 p-0 shadow-2xl sm:max-w-4xl">
+					<DialogHeader className="dark:border-border dark:bg-card max-h-[35dvh] shrink-0 overflow-y-auto border-b border-slate-200 bg-white px-4 py-3 sm:px-6 sm:py-5">
 						<div className="flex items-start gap-3 pr-8">
 							<div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-lg font-bold text-white shadow-sm">
 								₱
@@ -912,7 +912,7 @@ export default function AccountsPayablePage() {
 							</div>
 						) : null}
 					</DialogHeader>
-					<div className="max-h-[calc(92vh-10rem)] overflow-y-auto px-6 py-5">
+					<div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-6 sm:py-5">
 						<div className="space-y-5">
 							<section className="dark:border-border dark:bg-card rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
 								<div className="mb-4 flex items-center gap-3">
@@ -984,7 +984,7 @@ export default function AccountsPayablePage() {
 							</section>
 
 							<section className="dark:border-border dark:bg-card overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-								<div className="dark:border-border flex items-center justify-between gap-4 border-b border-slate-100 px-5 py-4">
+								<div className="dark:border-border flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-4 sm:px-5">
 									<div className="flex items-center gap-3">
 										<span className="flex size-6 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
 											2
@@ -1003,8 +1003,8 @@ export default function AccountsPayablePage() {
 									</Badge>
 								</div>
 								<div className="overflow-x-auto">
-									<div className="min-w-[860px] px-5 py-4">
-										<div className="grid grid-cols-[minmax(220px,1fr)_100px_130px_120px_120px_36px] gap-3 px-1 pb-2 text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+									<div className="min-w-0 px-3 py-4 sm:px-5 lg:min-w-[860px]">
+										<div className="hidden grid-cols-[minmax(220px,1fr)_100px_130px_120px_120px_36px] gap-3 px-1 pb-2 text-[11px] font-semibold tracking-wide text-slate-500 uppercase lg:grid dark:text-slate-400">
 											<span>Description</span>
 											<span>Qty</span>
 											<span>Unit cost</span>
@@ -1020,12 +1020,12 @@ export default function AccountsPayablePage() {
 												return (
 													<div
 														key={line.id}
-														className="dark:bg-muted/35 grid grid-cols-[minmax(220px,1fr)_100px_130px_120px_120px_36px] items-center gap-3 rounded-xl bg-slate-50/80 p-2"
+														className="dark:bg-muted/35 grid min-w-0 grid-cols-2 items-end gap-3 rounded-xl border bg-slate-50/80 p-3 lg:grid-cols-[minmax(220px,1fr)_100px_130px_120px_120px_36px] lg:items-center lg:border-0 lg:p-2 [&>div]:min-w-0 [&>div:first-child]:col-span-2 lg:[&>div:first-child]:col-span-1"
 													>
 														<div>
 															<Label
 																htmlFor={`purchase-description-${line.id}`}
-																className="sr-only"
+																className="mb-1.5 block text-xs font-medium lg:sr-only"
 															>
 																{index === 0 ? "Description" : `Description for item ${index + 1}`}
 															</Label>
@@ -1040,7 +1040,10 @@ export default function AccountsPayablePage() {
 															/>
 														</div>
 														<div>
-															<Label htmlFor={`purchase-quantity-${line.id}`} className="sr-only">
+															<Label
+																htmlFor={`purchase-quantity-${line.id}`}
+																className="mb-1.5 block text-xs font-medium lg:sr-only"
+															>
 																Quantity for item {index + 1}
 															</Label>
 															<Input
@@ -1056,7 +1059,10 @@ export default function AccountsPayablePage() {
 															/>
 														</div>
 														<div>
-															<Label htmlFor={`purchase-unit-cost-${line.id}`} className="sr-only">
+															<Label
+																htmlFor={`purchase-unit-cost-${line.id}`}
+																className="mb-1.5 block text-xs font-medium lg:sr-only"
+															>
 																Unit cost for item {index + 1}
 															</Label>
 															<Input
@@ -1072,7 +1078,10 @@ export default function AccountsPayablePage() {
 															/>
 														</div>
 														<div>
-															<Label htmlFor={`purchase-tax-${line.id}`} className="sr-only">
+															<Label
+																htmlFor={`purchase-tax-${line.id}`}
+																className="mb-1.5 block text-xs font-medium lg:sr-only"
+															>
 																Tax amount for item {index + 1}
 															</Label>
 															<Input
@@ -1088,7 +1097,7 @@ export default function AccountsPayablePage() {
 																}
 															/>
 														</div>
-														<div className="dark:text-foreground pr-1 text-right text-sm font-semibold text-slate-800 tabular-nums">
+														<div className="dark:text-foreground min-w-0 pr-1 text-right text-sm font-semibold text-slate-800 tabular-nums">
 															{formatCurrency(lineTotal)}
 														</div>
 														<Button
@@ -1106,7 +1115,7 @@ export default function AccountsPayablePage() {
 												)
 											})}
 										</div>
-										<div className="dark:border-border mt-4 flex items-center justify-between border-t border-slate-100 pt-4">
+										<div className="dark:border-border mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
 											<Button
 												type="button"
 												variant="outline"
@@ -1125,7 +1134,7 @@ export default function AccountsPayablePage() {
 												</span>
 											</div>
 										</div>
-										<div className="mt-3 flex justify-end gap-5 text-sm">
+										<div className="mt-3 flex flex-wrap justify-end gap-x-5 gap-y-2 text-sm">
 											<span>Tax: {formatCurrency(invoiceTaxAmount)}</span>
 											<strong>Total: {formatCurrency(invoiceTotal)}</strong>
 										</div>
@@ -1172,7 +1181,7 @@ export default function AccountsPayablePage() {
 										id="purchase-invoice-file"
 										type="file"
 										accept="application/pdf,image/*"
-										className="sr-only"
+										className="mb-1.5 block text-xs font-medium lg:sr-only"
 										onChange={event => selectSupplierInvoiceFile(event.target.files?.[0])}
 									/>
 								</div>
@@ -1180,7 +1189,7 @@ export default function AccountsPayablePage() {
 						</div>
 					</div>
 					{formError ? <p className="text-destructive px-6 pb-2 text-sm">{formError}</p> : null}
-					<DialogFooter className="border-t px-6 py-4">
+					<DialogFooter className="mx-0 mb-0 shrink-0 border-t px-4 py-3 sm:px-6 sm:py-4">
 						<Button type="button" variant="outline" onClick={() => setIsFormOpen(false)}>
 							Cancel
 						</Button>
@@ -1200,15 +1209,15 @@ export default function AccountsPayablePage() {
 			</Dialog>
 
 			<Dialog open={viewInvoice !== null} onOpenChange={open => !open && setViewInvoice(null)}>
-				<DialogContent className="max-h-[92vh] overflow-hidden p-0 sm:max-w-6xl">
-					<DialogHeader className="border-b px-6 py-4">
+				<DialogContent className="flex max-h-[calc(100dvh-1rem)] min-h-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-6xl">
+					<DialogHeader className="shrink-0 border-b px-4 py-3 pr-10 sm:px-6 sm:py-4 sm:pr-10">
 						<DialogTitle>Purchase Invoice {viewInvoice?.invoiceNo}</DialogTitle>
 						<DialogDescription>
 							Recorded supplier data and the original uploaded invoice document.
 						</DialogDescription>
 					</DialogHeader>
 					{viewInvoice ? (
-						<div className="dark:bg-muted/35 grid max-h-[calc(92vh-7rem)] gap-6 overflow-y-auto bg-slate-50/60 px-6 py-6 lg:grid-cols-[minmax(320px,2fr)_minmax(0,3fr)]">
+						<div className="dark:bg-muted/35 grid min-h-0 min-w-0 flex-1 gap-4 overflow-y-auto overscroll-contain bg-slate-50/60 px-3 py-4 sm:gap-6 sm:px-6 sm:py-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
 							<div className="space-y-5">
 								<div className="dark:bg-card rounded-2xl border bg-white p-5 text-sm shadow-sm">
 									<div className="mb-4 flex items-center justify-between border-b pb-3">
@@ -1226,7 +1235,7 @@ export default function AccountsPayablePage() {
 											{paymentStatus(viewInvoice)}
 										</span>
 									</div>
-									<div className="grid grid-cols-2 gap-x-5 gap-y-4">
+									<div className="grid min-w-0 gap-x-5 gap-y-4 wrap-anywhere sm:grid-cols-2">
 										{[
 											[
 												"Supplier",
@@ -1260,7 +1269,7 @@ export default function AccountsPayablePage() {
 									{viewInvoice.lines.map(line => (
 										<div
 											key={line.id}
-											className="grid grid-cols-[1fr_auto] gap-3 border-b px-4 py-3 text-sm last:border-0"
+											className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-3 border-b px-4 py-3 text-sm wrap-anywhere last:border-0"
 										>
 											<div>
 												<div className="font-medium">{line.description}</div>
@@ -1280,7 +1289,7 @@ export default function AccountsPayablePage() {
 									</div>
 								) : null}
 							</div>
-							<div className="dark:bg-card flex min-h-[620px] flex-col overflow-hidden rounded-2xl border bg-white shadow-sm">
+							<div className="dark:bg-card flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-white shadow-sm lg:min-h-[620px]">
 								<div className="dark:bg-card flex items-center justify-between border-b bg-white px-5 py-4">
 									<div className="min-w-0">
 										<div className="text-xs font-semibold tracking-[0.16em] text-slate-400 uppercase">
@@ -1297,28 +1306,38 @@ export default function AccountsPayablePage() {
 										{viewInvoice.attachmentMimeType === "application/pdf" ? "PDF" : "Image"}
 									</span>
 								</div>
-								<div className="dark:bg-muted/65 min-h-0 flex-1 bg-slate-100/70 p-4">
+								<div className="dark:bg-muted/65 min-h-0 min-w-0 flex-1 bg-slate-100/70 p-3 sm:p-4">
+									{attachmentPreviewUrl ? (
+										<a
+											href={attachmentPreviewUrl}
+											target="_blank"
+											rel="noopener noreferrer"
+											className="text-primary mb-3 inline-flex text-sm font-medium underline underline-offset-4"
+										>
+											Open full size
+										</a>
+									) : null}
 									{attachmentPreviewUrl ? (
 										viewInvoice.attachmentMimeType === "application/pdf" ||
 										viewInvoice.attachmentFileName?.toLowerCase().endsWith(".pdf") ? (
 											<iframe
 												title={`Supplier invoice ${viewInvoice.invoiceNo}`}
-												src={attachmentPreviewUrl}
-												className="h-[calc(70vh-4rem)] min-h-[560px] w-full rounded-xl border bg-white"
+												src={`${attachmentPreviewUrl}#view=FitH&zoom=page-width`}
+												className="h-[60dvh] min-h-64 w-full max-w-full rounded-xl border bg-white sm:min-h-96 lg:h-[calc(70dvh-4rem)] lg:min-h-[560px]"
 											/>
 										) : (
 											<img
 												src={attachmentPreviewUrl}
 												alt={`Supplier invoice ${viewInvoice.invoiceNo}`}
-												className="h-[calc(70vh-4rem)] min-h-[560px] w-full rounded-xl border bg-white object-contain p-3"
+												className="max-h-[65dvh] w-full max-w-full rounded-xl border bg-white object-contain p-2 sm:p-3"
 											/>
 										)
 									) : viewInvoice.attachmentKey ? (
-										<div className="text-muted-foreground flex h-full min-h-[620px] items-center justify-center p-8 text-center text-sm">
+										<div className="text-muted-foreground flex h-full min-h-48 items-center justify-center p-5 text-center text-sm lg:min-h-[620px] lg:p-8">
 											Loading supplier invoice document…
 										</div>
 									) : (
-										<div className="text-muted-foreground flex h-full min-h-[620px] items-center justify-center p-8 text-center text-sm">
+										<div className="text-muted-foreground flex h-full min-h-48 items-center justify-center p-5 text-center text-sm lg:min-h-[620px] lg:p-8">
 											No supplier invoice document was uploaded for this record.
 										</div>
 									)}

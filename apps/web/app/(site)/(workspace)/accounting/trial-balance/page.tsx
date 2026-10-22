@@ -349,14 +349,14 @@ export default function TrialBalancePage() {
 			</div>
 
 			<Dialog open={selectedRunId !== null} onOpenChange={open => !open && setSelectedRunId(null)}>
-				<DialogContent className="max-h-[90vh] overflow-hidden sm:max-w-5xl">
+				<DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-5xl">
 					<DialogHeader>
 						<DialogTitle>{detailQuery.data?.runNo ?? "Trial Balance"}</DialogTitle>
 						<DialogDescription>
 							Posted account balances and source counts for the selected period.
 						</DialogDescription>
 					</DialogHeader>
-					<div className="max-h-[65vh] overflow-auto rounded-lg border">
+					<div className="min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain rounded-lg border">
 						<Table sizing="natural">
 							<TableHeader>
 								<TableRow>

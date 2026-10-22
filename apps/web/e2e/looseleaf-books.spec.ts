@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test"
 
+import { loginWithEmail } from "./fixtures/login"
+
 const BOOKS = [
 	{
 		path: "/accounting/source-documents",
@@ -71,18 +73,7 @@ const BOOKS = [
 const SIDEBAR_BOOKS = BOOKS.filter(book => book.path !== "/accounting/source-documents")
 
 async function loginAsSuperAdministrator(page: Page) {
-	await page.goto("/login")
-	await page.getByRole("button", { name: "Open demo accounts" }).click()
-	await Promise.all([
-		page.waitForURL(url => !url.pathname.endsWith("/login"), {
-			timeout: 30_000,
-			waitUntil: "domcontentloaded",
-		}),
-		page
-			.getByRole("dialog", { name: "Choose a demo workspace" })
-			.getByRole("button", { name: /complete demo/i })
-			.click(),
-	])
+	await loginWithEmail(page)
 }
 
 test.beforeEach(async ({ page }) => {

@@ -72,9 +72,19 @@ export function InvoicePdfPreview({
 		}
 	}
 	return (
-		<div className="space-y-3">
-			<div className="flex items-center justify-between gap-3">
+		<div className="max-w-full min-w-0 space-y-3">
+			<div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
 				<span className="text-muted-foreground text-xs">Invoice PDF</span>
+				{ready ? (
+					<a
+						href={ready.url}
+						target="_blank"
+						rel="noopener noreferrer"
+						className="text-primary text-xs font-medium underline underline-offset-4 sm:ml-auto"
+					>
+						Open full size
+					</a>
+				) : null}
 				<Button type="button" size="sm" onClick={download} disabled={!ready || exporting}>
 					{exporting ? "Exporting…" : "Download / Export PDF"}
 				</Button>
@@ -95,14 +105,14 @@ export function InvoicePdfPreview({
 			{ready ? (
 				<iframe
 					title="Invoice PDF preview"
-					src={ready.url}
-					className="h-[65vh] min-h-[420px] w-full rounded-lg border bg-white"
+					src={`${ready.url}#view=FitH&zoom=page-width`}
+					className="h-[60dvh] min-h-64 w-full max-w-full rounded-lg border bg-white sm:h-[65dvh] sm:min-h-[420px]"
 				/>
 			) : !error ? (
 				<div
 					role="status"
 					aria-label="Generating invoice PDF"
-					className="bg-muted h-[65vh] min-h-[420px] animate-pulse rounded-lg border p-6"
+					className="bg-muted h-[60dvh] min-h-64 animate-pulse overflow-hidden rounded-lg border p-4 sm:h-[65dvh] sm:min-h-[420px] sm:p-6"
 				>
 					<div className="bg-background h-10 w-1/2 rounded" />
 					<div className="bg-background mt-16 h-64 rounded" />

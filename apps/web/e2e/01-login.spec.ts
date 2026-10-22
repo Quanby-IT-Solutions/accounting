@@ -37,34 +37,12 @@ test.beforeEach(async ({ page }) => {
 	})
 })
 
-test("login page opens the demo account chooser from the quick-access control", async ({
-	page,
-}) => {
+test("login page exposes the normal form without demo access", async ({ page }) => {
 	await expect(page.getByLabel(/email/i)).toBeVisible()
 	await expect(page.getByLabel(/password/i).first()).toBeVisible()
-	await expect(page.getByRole("button", { name: /sign in|log in|login/i })).toBeVisible()
-	await page.getByRole("button", { name: "Open demo accounts" }).click()
-
-	const dialog = page.getByRole("dialog", { name: "Choose a demo workspace" })
-	await expect(dialog).toBeVisible()
-	await expect(dialog.getByRole("button", { name: /Complete demo/i })).toBeVisible()
-	await expect(dialog.getByRole("button", { name: /Setup demo/i })).toBeVisible()
-	await expect(dialog.getByRole("button", { name: /Chrisma setup/i })).toBeVisible()
-
-	await page.keyboard.press("Escape")
-	await expect(dialog).toBeHidden()
-})
-
-test("quick login as Super Administrator redirects to setup or dashboard", async ({ page }) => {
-	await page.getByRole("button", { name: "Open demo accounts" }).click()
-	await page
-		.getByRole("dialog", { name: "Choose a demo workspace" })
-		.getByRole("button", { name: /Complete demo/i })
-		.click()
-	await page.waitForURL(url => /\/dashboard$|\/accounting\/company-profile$/.test(url.pathname), {
-		timeout: 15_000,
-	})
-	await expect(page.getByText("You do not have access", { exact: false })).toHaveCount(0)
+	await expect(page.getByRole("button", { name: "Sign in with email", exact: true })).toBeVisible()
+	await expect(page.getByRole("button", { name: /demo|quick login/i })).toHaveCount(0)
+	await expect(page.getByText("Choose a demo workspace", { exact: true })).toHaveCount(0)
 })
 
 test("manual login with valid credentials redirects away from login", async ({ page }) => {

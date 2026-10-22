@@ -125,7 +125,7 @@ function SectionCard({
 	children: React.ReactNode
 }) {
 	return (
-		<div className="bg-background rounded-xl border p-4 shadow-sm">
+		<div className="bg-background max-w-full min-w-0 rounded-xl border p-4 shadow-sm">
 			<div className="mb-4 space-y-1">
 				<h3 className="dark:text-foreground text-base font-semibold text-slate-900">{title}</h3>
 				<p className="text-sm text-slate-500 dark:text-slate-400">{description}</p>
@@ -194,7 +194,7 @@ function SystemConfigEntriesTable({
 }) {
 	return (
 		<RecordTableViewport className="rounded-lg border">
-			<table className="min-w-full border-collapse text-sm">
+			<table className="w-full min-w-[640px] border-collapse text-sm">
 				<thead>
 					<tr className="bg-muted/40 border-b text-left">
 						<th className="px-4 py-3">Key</th>
@@ -243,7 +243,7 @@ function ReferenceEntriesTable({
 }) {
 	return (
 		<RecordTableViewport className="rounded-lg border">
-			<table className="min-w-full border-collapse text-sm">
+			<table className="w-full min-w-[640px] border-collapse text-sm">
 				<thead>
 					<tr className="bg-muted/40 border-b text-left">
 						<th className="px-4 py-3">Table</th>
@@ -304,7 +304,7 @@ function IntegrationConfigsTable({
 }) {
 	return (
 		<RecordTableViewport className="rounded-lg border">
-			<table className="min-w-full border-collapse text-sm">
+			<table className="w-full min-w-[640px] border-collapse text-sm">
 				<thead>
 					<tr className="bg-muted/40 border-b text-left">
 						<th className="px-4 py-3">System</th>
@@ -365,7 +365,7 @@ function IntegrationConfigsTable({
 function IntegrationLogsTable({ rows }: { rows: IntegrationApiLog[] }) {
 	return (
 		<RecordTableViewport className="rounded-lg border">
-			<table className="min-w-full border-collapse text-sm">
+			<table className="w-full min-w-[640px] border-collapse text-sm">
 				<thead>
 					<tr className="bg-muted/40 border-b text-left">
 						<th className="px-4 py-3">System</th>
@@ -731,7 +731,7 @@ export default function SettingsPage() {
 				title="Settings"
 				description="Manage system-level accounting configuration, reference tables, and integration connectors."
 			>
-				<div className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
+				<div className="min-w-0 rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm wrap-anywhere text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
 					{getErrorMessage(pageError)}
 				</div>
 			</PsmsModulePage>
@@ -743,7 +743,7 @@ export default function SettingsPage() {
 			title="Settings"
 			description="Manage system-level accounting configuration, reference tables, and integration connectors."
 		>
-			<div className="space-y-4">
+			<div className="max-w-full min-w-0 space-y-4">
 				<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
 					{canManageSystemConfig ? (
 						<>
@@ -783,28 +783,42 @@ export default function SettingsPage() {
 					) : null}
 				</div>
 
-				<Tabs value={activeTab} onValueChange={value => setActiveTab(value as typeof activeTab)}>
+				<Tabs
+					className="max-w-full min-w-0"
+					value={activeTab}
+					onValueChange={value => setActiveTab(value as typeof activeTab)}
+				>
 					<TabsList
-						className={`grid w-full gap-2 ${
+						className={`grid h-auto min-h-9 w-full min-w-0 gap-2 ${
 							canManageSystemConfig && canManageIntegrations ? "grid-cols-2" : "grid-cols-1"
 						}`}
 					>
 						{canManageSystemConfig ? (
-							<TabsTrigger value="system-configuration">System Configuration</TabsTrigger>
+							<TabsTrigger
+								value="system-configuration"
+								className="h-auto min-w-0 px-2 py-2 text-center whitespace-normal"
+							>
+								System Configuration
+							</TabsTrigger>
 						) : null}
 						{canManageIntegrations ? (
-							<TabsTrigger value="integration-capabilities">Integration Capabilities</TabsTrigger>
+							<TabsTrigger
+								value="integration-capabilities"
+								className="h-auto min-w-0 px-2 py-2 text-center whitespace-normal"
+							>
+								Integration Capabilities
+							</TabsTrigger>
 						) : null}
 					</TabsList>
 
 					{canManageSystemConfig ? (
-						<TabsContent value="system-configuration" className="mt-4 space-y-4">
-							<div className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
+						<TabsContent value="system-configuration" className="mt-4 min-w-0 space-y-4">
+							<div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
 								<SectionCard
 									title={systemConfigForm.id ? "Edit Config Entry" : "Create Config Entry"}
 									description="Use config entries for cross-cutting system behaviors and environment-aware labels."
 								>
-									<div className="grid gap-3">
+									<div className="grid min-w-0 gap-3">
 										<Input
 											value={systemConfigForm.configKey}
 											onChange={event =>
@@ -865,7 +879,7 @@ export default function SettingsPage() {
 										<select
 											value={configGroupFilter}
 											onChange={event => setConfigGroupFilter(event.target.value)}
-											className="bg-background h-9 rounded-lg border px-3 text-sm"
+											className="bg-background h-9 w-full min-w-0 rounded-lg border px-3 text-sm"
 										>
 											<option value="all">All groups</option>
 											{availableConfigGroups.map(group => (
@@ -892,12 +906,12 @@ export default function SettingsPage() {
 								</SectionCard>
 							</div>
 
-							<div className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
+							<div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
 								<SectionCard
 									title={referenceEntryForm.id ? "Edit Reference Entry" : "Create Reference Entry"}
 									description="Reference tables keep repeatable dropdown values and code lists out of hard-coded UI."
 								>
-									<div className="grid gap-3">
+									<div className="grid min-w-0 gap-3">
 										<Input
 											value={referenceEntryForm.tableName}
 											onChange={event =>
@@ -966,7 +980,7 @@ export default function SettingsPage() {
 										<select
 											value={referenceTableFilter}
 											onChange={event => setReferenceTableFilter(event.target.value)}
-											className="bg-background h-9 rounded-lg border px-3 text-sm"
+											className="bg-background h-9 w-full min-w-0 rounded-lg border px-3 text-sm"
 										>
 											<option value="all">All tables</option>
 											{availableReferenceTables.map(tableName => (
@@ -996,13 +1010,13 @@ export default function SettingsPage() {
 					) : null}
 
 					{canManageIntegrations ? (
-						<TabsContent value="integration-capabilities" className="mt-4 space-y-4">
-							<div className="grid gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
+						<TabsContent value="integration-capabilities" className="mt-4 min-w-0 space-y-4">
+							<div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-[360px_minmax(0,1fr)]">
 								<SectionCard
 									title={integrationForm.id ? "Edit Integration" : "Create Integration"}
 									description="Store connector metadata, auth settings, and endpoint references for cross-system syncs."
 								>
-									<div className="grid gap-3">
+									<div className="grid min-w-0 gap-3">
 										<Input
 											value={integrationForm.systemName}
 											onChange={event =>
@@ -1025,7 +1039,7 @@ export default function SettingsPage() {
 													authMethod: event.target.value as IntegrationConfig["authMethod"],
 												}))
 											}
-											className="bg-background h-9 rounded-lg border px-3 text-sm"
+											className="bg-background h-9 w-full min-w-0 rounded-lg border px-3 text-sm"
 										>
 											{AUTH_METHOD_OPTIONS.map(option => (
 												<option key={option} value={option}>
@@ -1110,7 +1124,7 @@ export default function SettingsPage() {
 									<select
 										value={logIntegrationFilter}
 										onChange={event => setLogIntegrationFilter(event.target.value)}
-										className="bg-background h-9 rounded-lg border px-3 text-sm"
+										className="bg-background h-9 w-full min-w-0 rounded-lg border px-3 text-sm"
 									>
 										<option value="all">All integrations</option>
 										{integrationConfigs.map(row => (
