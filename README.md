@@ -58,7 +58,7 @@ The script builds images sequentially, provisions OCR models into a persistent v
 
 The web service proxies `/api/v1` at request time. Set its server-only `API_BASE_URL` to the backend service, such as `http://backend:3000/api` in Compose (already configured in `docker-compose.yml`), and `API_VERSION=v1`. This value is read when the container starts, so an image built with public URLs does not freeze the proxy destination. Keep the public frontend URL and API URL separate from this internal upstream.
 
-On the EC2 reverse proxy, the existing HTTPS virtual host for `accounting.quanbyit.com` must proxy to the web port `3001`; `accounting-be.quanbyit.com` must proxy to backend port `3000`. The backend hostname must not serve Next.js HTML. A cookie-free request to `/api/v1/auth/ok` should return JSON `{ "ok": true }`. A `400 Request Header Or Cookie Too Large` response without cookies can indicate a proxy loop; increasing header limits does not repair the upstream mapping.
+On the EC2 reverse proxy, the HTTPS virtual host for `qaccounting.quanbyit.com` must reach the web service on port `3001`, whose same-origin `/api/v1` proxy reaches the backend on port `3000`. Any separately configured backend hostname must reach port `3000` and must not serve Next.js HTML. A cookie-free request to `/api/v1/auth/ok` should return JSON `{ "ok": true }`. A `400 Request Header Or Cookie Too Large` response without cookies can indicate a proxy loop; increasing header limits does not repair the upstream mapping.
 
 For an existing Compose deployment, rebuild and replace only the web service after updating the source:
 
@@ -69,6 +69,8 @@ docker compose exec -T web printenv API_BASE_URL API_VERSION
 docker compose exec -T web node -e 'fetch("http://backend:3000/api/v1/auth/ok").then(async r => console.log(r.status, await r.text())).catch(e => { console.error(e.code ?? e.name); process.exitCode = 1 })'
 ```
 
-Backend startup must also succeed before login can work. Keep `NODE_ENV=production`, omit `DB_ALLOW_UNVERIFIED_TLS_IN_DEVELOPMENT` from production, and configure certificate-verified database TLS. Include `https://accounting.quanbyit.com` in both `CORS_ORIGINS` and `BETTER_AUTH_TRUSTED_ORIGINS`. Rebuilding the web service does not change the backend's TLS or origin configuration. No database push or seed is part of this rollout.
+Backend startup and database connectivity must both succeed before login can work. `/api/v1/auth/ok` does not check the database; inspect `checks.database.status` in `/api/v1/health` as well. Keep `NODE_ENV=production`, omit `DB_ALLOW_UNVERIFIED_TLS_IN_DEVELOPMENT` from production, and configure certificate-verified database TLS. Include `https://qaccounting.quanbyit.com` in both `CORS_ORIGINS` and `BETTER_AUTH_TRUSTED_ORIGINS`. Rebuilding the web service does not change the backend's TLS or origin configuration. No database push or seed is part of this rollout.
+
+When the health response reports `database: down` but only shows Drizzle's `Failed query` wrapper, run `sh scripts/check-production-db.sh` from the deployed project directory. This executes only `SELECT 1` in a separate backend-container process and prints safe configuration flags and underlying error codes. It does not print credentials, reset data, or change the application process.
 
 Generated exports, screenshots, temporary files and local assistant configuration are excluded from version control. Application logos, fonts and BIR PDF templates are runtime assets and remain in the repository.
