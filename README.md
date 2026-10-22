@@ -56,4 +56,19 @@ pnpm docker:build:production
 
 The script builds images sequentially, provisions OCR models into a persistent volume and starts the services. The worker has no published host port. AWS deployment configuration is in `aws/`.
 
+The web service proxies `/api/v1` at request time. Set its server-only `API_BASE_URL` to the backend service, such as `http://backend:3000/api` in Compose (already configured in `docker-compose.yml`), and `API_VERSION=v1`. This value is read when the container starts, so an image built with public URLs does not freeze the proxy destination. Keep the public frontend URL and API URL separate from this internal upstream.
+
+On the EC2 reverse proxy, the existing HTTPS virtual host for `accounting.quanbyit.com` must proxy to the web port `3001`; `accounting-be.quanbyit.com` must proxy to backend port `3000`. The backend hostname must not serve Next.js HTML. A cookie-free request to `/api/v1/auth/ok` should return JSON `{ "ok": true }`. A `400 Request Header Or Cookie Too Large` response without cookies can indicate a proxy loop; increasing header limits does not repair the upstream mapping.
+
+For an existing Compose deployment, rebuild and replace only the web service after updating the source:
+
+```sh
+docker compose build web
+docker compose up -d --no-deps web
+docker compose exec -T web printenv API_BASE_URL API_VERSION
+docker compose exec -T web node -e 'fetch("http://backend:3000/api/v1/auth/ok").then(async r => console.log(r.status, await r.text())).catch(e => { console.error(e.code ?? e.name); process.exitCode = 1 })'
+```
+
+Backend startup must also succeed before login can work. Keep `NODE_ENV=production`, omit `DB_ALLOW_UNVERIFIED_TLS_IN_DEVELOPMENT` from production, and configure certificate-verified database TLS. Include `https://accounting.quanbyit.com` in both `CORS_ORIGINS` and `BETTER_AUTH_TRUSTED_ORIGINS`. Rebuilding the web service does not change the backend's TLS or origin configuration. No database push or seed is part of this rollout.
+
 Generated exports, screenshots, temporary files and local assistant configuration are excluded from version control. Application logos, fonts and BIR PDF templates are runtime assets and remain in the repository.

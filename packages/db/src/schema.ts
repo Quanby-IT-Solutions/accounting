@@ -1,5 +1,5 @@
 import { defineRelations, sql } from "drizzle-orm"
-import { AnyPgColumn, check, index, pgEnum, primaryKey, uniqueIndex } from "drizzle-orm/pg-core"
+import { type AnyPgColumn, check, index, pgEnum, primaryKey, uniqueIndex } from "drizzle-orm/pg-core"
 
 import { createTable } from "./utils/table.js"
 

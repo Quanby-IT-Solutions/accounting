@@ -23,8 +23,21 @@ const SKIPPED_RESPONSE_HEADERS = new Set([
 	"upgrade",
 ])
 
+const PROXY_HOP_HEADER = "x-quanby-api-proxy-hop"
+const BACKEND_TIMEOUT_MS = 120_000
+
+function proxyLoopResponse() {
+	return NextResponse.json(
+		{ code: "BACKEND_PROXY_LOOP", message: "Backend routing points back to the frontend." },
+		{ status: 502 }
+	)
+}
+
 function splitSetCookieHeader(header: string) {
-	return header.split(/,(?=\s*[^;,]+=)/g).map(cookie => cookie.trim()).filter(Boolean)
+	return header
+		.split(/,(?=\s*[^;,]+=)/g)
+		.map(cookie => cookie.trim())
+		.filter(Boolean)
 }
 
 function getSetCookieHeaders(headers: Headers) {
@@ -54,11 +67,14 @@ function buildResponseHeaders(source: Headers) {
 }
 
 async function proxy(request: NextRequest, params: { path: string[] }) {
+	if (request.headers.has(PROXY_HOP_HEADER)) return proxyLoopResponse()
+
 	try {
 		const backendBase = buildVersionedBackendApiBase()
 		const path = params.path.join("/")
 		const query = request.nextUrl.search ?? ""
 		const backendUrl = `${backendBase}/${path}${query}`
+		if (new URL(backendUrl).origin === request.nextUrl.origin) return proxyLoopResponse()
 
 		const headers = new Headers()
 
@@ -66,6 +82,7 @@ async function proxy(request: NextRequest, params: { path: string[] }) {
 			const value = request.headers.get(key)
 			if (value) headers.set(key, value)
 		}
+		headers.set(PROXY_HOP_HEADER, "1")
 
 		const method = request.method.toUpperCase()
 		const hasBody = !["GET", "HEAD"].includes(method)
@@ -76,6 +93,8 @@ async function proxy(request: NextRequest, params: { path: string[] }) {
 			headers,
 			body,
 			cache: "no-store",
+			redirect: "manual",
+			signal: AbortSignal.any([request.signal, AbortSignal.timeout(BACKEND_TIMEOUT_MS)]),
 		})
 
 		const responseBody = [204, 304].includes(response.status) ? null : await response.arrayBuffer()
@@ -83,9 +102,11 @@ async function proxy(request: NextRequest, params: { path: string[] }) {
 			status: response.status,
 			headers: buildResponseHeaders(response.headers),
 		})
-	} catch (error) {
-		const message = error instanceof Error ? error.message : "Backend proxy request failed."
-		return NextResponse.json({ error: message }, { status: 502 })
+	} catch {
+		return NextResponse.json(
+			{ code: "BACKEND_UNAVAILABLE", message: "The backend service is unavailable." },
+			{ status: 502 }
+		)
 	}
 }
 

@@ -1,0 +1,354 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import { resolve } from "node:path"
+import test from "node:test"
+import vm from "node:vm"
+
+const repoRoot = resolve(import.meta.dirname, "../..")
+const rootRequire = createRequire(resolve(repoRoot, "package.json"))
+const webRequire = createRequire(resolve(repoRoot, "apps/web/package.json"))
+const ts = rootRequire("typescript")
+const { NextRequest, NextResponse } = webRequire("next/server")
+const frontend = "https://accounting.quanbyit.com"
+const internalApi = "http://backend:3000/api/v1"
+
+/** Run the real route's emitted code, with no network, framework server or database. */
+function loadSource(relativePath, modules, globals = {}) {
+	const path = resolve(repoRoot, relativePath)
+	const source = readFileSync(path, "utf8")
+	const compiled = ts.transpileModule(source, {
+		compilerOptions: {
+			module: ts.ModuleKind.CommonJS,
+			target: ts.ScriptTarget.ES2022,
+			esModuleInterop: true,
+		},
+	}).outputText
+	const module = { exports: {} }
+	vm.runInNewContext(
+		compiled,
+		{
+			module,
+			exports: module.exports,
+			require(name) {
+				if (Object.hasOwn(modules, name)) return modules[name]
+				throw new Error(`Unexpected import in isolated proxy test: ${name}`)
+			},
+			URL,
+			Headers,
+			Request,
+			Response,
+			Buffer,
+			AbortController,
+			AbortSignal,
+			TextEncoder,
+			TextDecoder,
+			console: { error() {}, warn() {}, log() {} },
+			process: { env: { NODE_ENV: "test" } },
+			...globals,
+		},
+		{ filename: path }
+	)
+	return module.exports
+}
+
+function routeFixture({ upstream = internalApi, fetchImpl, resolveBase } = {}) {
+	const calls = []
+	const timeouts = []
+	let resolutions = 0
+	const route = loadSource(
+		"apps/web/app/api/v1/[...path]/route.ts",
+		{
+			"next/server": { NextRequest, NextResponse },
+			"@/app/api/_lib/backend-url": {
+				buildVersionedBackendApiBase() {
+					resolutions++
+					return resolveBase ? resolveBase() : upstream
+				},
+			},
+		},
+		{
+			fetch: async (...args) => {
+				calls.push(args)
+				return fetchImpl ? fetchImpl(...args) : new Response('{"ok":true}')
+			},
+			AbortSignal: {
+				any: signals => AbortSignal.any(signals),
+				timeout(ms) {
+					timeouts.push(ms)
+					return AbortSignal.timeout(ms)
+				},
+			},
+		}
+	)
+	return { route, calls, timeouts, resolutions: () => resolutions }
+}
+
+const parameters = path => ({ params: Promise.resolve({ path }) })
+
+test("login proxy forwards its body, query and auth headers once to the runtime backend", async () => {
+	const cookies = [
+		"__Secure-better-auth.session_token=synthetic-session; Path=/; HttpOnly; Secure; SameSite=Lax",
+		"old-session=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Secure",
+	]
+	const fixture = routeFixture({
+		fetchImpl: async () => {
+			const headers = new Headers({ "content-type": "application/json" })
+			for (const cookie of cookies) headers.append("set-cookie", cookie)
+			return new Response('{"user":{"id":"synthetic-user"}}', { status: 201, headers })
+		},
+	})
+	const body = JSON.stringify({
+		email: "operator@example.invalid",
+		password: "synthetic-test-only",
+	})
+	const request = new NextRequest(
+		`${frontend}/api/v1/auth/sign-in/email?flow=login&returnTo=%2Fdashboard`,
+		{
+			method: "POST",
+			body,
+			headers: {
+				"content-type": "application/json",
+				"cookie": "__Secure-better-auth.session_token=synthetic-existing-session",
+				"authorization": "Bearer synthetic-token",
+				"origin": frontend,
+				"referer": `${frontend}/login`,
+				"x-terminal-id": "test-terminal",
+				"x-forwarded-for": "untrusted-client-claim",
+			},
+		}
+	)
+	const response = await fixture.route.POST(request, parameters(["auth", "sign-in", "email"]))
+	assert.equal(fixture.calls.length, 1)
+	assert.equal(fixture.resolutions(), 1)
+	const [url, options] = fixture.calls[0]
+	assert.equal(String(url), `${internalApi}/auth/sign-in/email?flow=login&returnTo=%2Fdashboard`)
+	assert.equal(options.method, "POST")
+	assert.equal(new TextDecoder().decode(options.body), body)
+	for (const name of [
+		"cookie",
+		"authorization",
+		"origin",
+		"referer",
+		"x-terminal-id",
+		"content-type",
+	]) {
+		assert.equal(options.headers.get(name), request.headers.get(name), name)
+	}
+	assert.equal(options.headers.get("x-forwarded-for"), null)
+	assert.equal(options.headers.get("x-quanby-api-proxy-hop"), "1")
+	assert.equal(options.cache, "no-store")
+	assert.equal(options.redirect, "manual")
+	assert.equal(response.status, 201)
+	assert.deepEqual(await response.json(), { user: { id: "synthetic-user" } })
+	assert.deepEqual(response.headers.getSetCookie(), cookies)
+})
+
+test("session GET has no body and preserves an unauthenticated null response", async () => {
+	const fixture = routeFixture({ fetchImpl: async () => new Response("null") })
+	const response = await fixture.route.GET(
+		new NextRequest(`${frontend}/api/v1/auth/get-session`),
+		parameters(["auth", "get-session"])
+	)
+	assert.equal(response.status, 200)
+	assert.equal(await response.json(), null)
+	assert.equal(fixture.calls.length, 1)
+	assert.equal(fixture.calls[0][1].body, undefined)
+	assert.equal(fixture.calls[0][1].method, "GET")
+})
+
+test("an incoming proxy hop is rejected before a second upstream request", async () => {
+	for (const marker of ["", "1", "2", "unexpected-client-value"]) {
+		const fixture = routeFixture()
+		const request = new NextRequest(`${frontend}/api/v1/auth/get-session`, {
+			headers: { "x-quanby-api-proxy-hop": marker },
+		})
+		const response = await fixture.route.GET(request, parameters(["auth", "get-session"]))
+		assert.equal(response.status, 502)
+		assert.equal((await response.json()).code, "BACKEND_PROXY_LOOP")
+		assert.equal(fixture.calls.length, 0)
+	}
+})
+
+test("a same-origin backend URL is rejected rather than recursively proxying", async () => {
+	const fixture = routeFixture({ upstream: `${frontend}/api/v1` })
+	const response = await fixture.route.GET(
+		new NextRequest(`${frontend}/api/v1/auth/get-session`),
+		parameters(["auth", "get-session"])
+	)
+	assert.equal(response.status, 502)
+	assert.equal((await response.json()).code, "BACKEND_PROXY_LOOP")
+	assert.equal(fixture.calls.length, 0)
+})
+
+test("upstream exceptions return a stable error without private URLs or credentials", async () => {
+	const fixture = routeFixture({
+		fetchImpl: async () => {
+			throw new Error(
+				"connect ECONNREFUSED http://synthetic-user:synthetic-secret@backend:3000/api"
+			)
+		},
+	})
+	const response = await fixture.route.GET(
+		new NextRequest(`${frontend}/api/v1/auth/get-session`),
+		parameters(["auth", "get-session"])
+	)
+	assert.equal(response.status, 502)
+	const error = await response.json()
+	assert.equal(error.code, "BACKEND_UNAVAILABLE")
+	assert.doesNotMatch(JSON.stringify(error), /ECONNREFUSED|synthetic-secret|backend:3000|http:/)
+})
+
+test(
+	"the upstream request is deadline-bounded and stops when the browser request aborts",
+	{ timeout: 1000 },
+	async () => {
+		let markStarted
+		const started = new Promise(resolveStarted => {
+			markStarted = resolveStarted
+		})
+		const fixture = routeFixture({
+			fetchImpl: async (_url, options) => {
+				markStarted()
+				return new Promise((_resolve, reject) => {
+					options.signal.addEventListener("abort", () => reject(options.signal.reason), {
+						once: true,
+					})
+				})
+			},
+		})
+		const controller = new AbortController()
+		const request = new NextRequest(`${frontend}/api/v1/auth/get-session`, {
+			signal: controller.signal,
+		})
+		const pending = fixture.route.GET(request, parameters(["auth", "get-session"]))
+		await started
+		const upstreamSignal = fixture.calls[0][1].signal
+		assert.ok(upstreamSignal instanceof AbortSignal)
+		assert.notEqual(upstreamSignal, request.signal)
+		assert.deepEqual(fixture.timeouts, [120_000])
+		controller.abort(new Error("synthetic-browser-disconnect"))
+		const response = await pending
+		assert.equal(upstreamSignal.aborted, true)
+		assert.equal(response.status, 502)
+		assert.equal((await response.json()).code, "BACKEND_UNAVAILABLE")
+	}
+)
+
+test("redirect responses are returned without following an upstream frontend redirect", async () => {
+	const fixture = routeFixture({
+		fetchImpl: async () =>
+			new Response(null, { status: 302, headers: { location: `${frontend}/login` } }),
+	})
+	const response = await fixture.route.GET(
+		new NextRequest(`${frontend}/api/v1/auth/get-session`),
+		parameters(["auth", "get-session"])
+	)
+	assert.equal(fixture.calls.length, 1)
+	assert.equal(fixture.calls[0][1].redirect, "manual")
+	assert.equal(response.status, 302)
+	assert.equal(response.headers.get("location"), `${frontend}/login`)
+})
+
+function actualBackendResolver(environment) {
+	const globals = { process: { env: environment } }
+	const utils = loadSource(
+		"apps/web/core/lib/utils.ts",
+		{
+			"react": { cache: fn => fn },
+			"clsx": { clsx: () => "" },
+			"tailwind-merge": { twMerge: value => value },
+			"@/env": { env: environment },
+		},
+		globals
+	)
+	return loadSource(
+		"apps/web/app/api/_lib/backend-url.ts",
+		{ "@/core/lib/utils": utils, "@/env": { env: environment } },
+		globals
+	)
+}
+
+test("production resolution prefers runtime private backend settings over baked public URLs", () => {
+	for (const privateSetting of ["API_BASE_URL", "BACKEND_URL"]) {
+		const resolver = actualBackendResolver({
+			NODE_ENV: "production",
+			[privateSetting]: "http://backend:3000/api",
+			API_VERSION: "v1",
+			NEXT_PUBLIC_APP_URL: frontend,
+			NEXT_PUBLIC_API_BASE_URL: `${frontend}/api`,
+			NEXT_PUBLIC_API_VERSION: "v1",
+		})
+		assert.equal(resolver.buildVersionedBackendApiBase(), internalApi)
+		assert.equal(
+			resolver.buildInspectionAndAcceptanceReportsUrl(),
+			`${internalApi}/inspection-and-acceptance-reports`
+		)
+	}
+})
+
+test("production resolution refuses a public-only or missing backend configuration", () => {
+	for (const publicUrl of [
+		`${frontend}/api`,
+		"https://accounting-be.quanbyit.com/api",
+		undefined,
+	]) {
+		const resolver = actualBackendResolver({
+			NODE_ENV: "production",
+			NEXT_PUBLIC_APP_URL: frontend,
+			NEXT_PUBLIC_API_BASE_URL: publicUrl,
+			NEXT_PUBLIC_API_VERSION: "v1",
+		})
+		assert.throws(() => resolver.buildVersionedBackendApiBase())
+	}
+})
+
+test("the production guard runs before resolving an unconfigured backend", () => {
+	let lookups = 0
+	const resolver = loadSource("apps/web/app/api/_lib/backend-url.ts", {
+		"@/core/lib/utils": {
+			getApiUrl() {
+				lookups++
+				return `${frontend}/api/v1`
+			},
+		},
+		"@/env": { env: { NODE_ENV: "production", NEXT_PUBLIC_API_BASE_URL: frontend } },
+	})
+	assert.throws(() => resolver.buildVersionedBackendApiBase())
+	assert.throws(() => resolver.buildInspectionAndAcceptanceReportsUrl())
+	assert.equal(lookups, 0)
+})
+
+test("development retains its public backend fallback and version normalization", () => {
+	const resolver = actualBackendResolver({
+		NODE_ENV: "development",
+		NEXT_PUBLIC_API_BASE_URL: "http://localhost:3000/api/",
+		NEXT_PUBLIC_API_VERSION: "v1",
+	})
+	assert.equal(resolver.buildVersionedBackendApiBase(), "http://localhost:3000/api/v1")
+})
+
+test("Next configuration does not replace the runtime API routes with a frozen proxy rewrite", async () => {
+	const path = resolve(repoRoot, "apps/web/next.config.ts")
+	const file = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true)
+	const configDeclaration = file.statements
+		.filter(ts.isVariableStatement)
+		.flatMap(statement => statement.declarationList.declarations)
+		.find(declaration => declaration.name.getText(file) === "config")
+	assert.ok(configDeclaration?.initializer, "Expected the application's Next configuration")
+	// Evaluate only the actual config object: do not run dotenv or filesystem setup
+	// in this no-credentials regression test.
+	const expression = configDeclaration.initializer.getText(file)
+	const config = vm.runInNewContext(`(${expression})`, {
+		process: { env: {} },
+		resolveBackendApiV1Base: () => `${frontend}/api/v1`,
+	})
+	const result = typeof config.rewrites === "function" ? await config.rewrites() : []
+	const rewrites = Array.isArray(result)
+		? result
+		: [...(result.beforeFiles ?? []), ...(result.afterFiles ?? []), ...(result.fallback ?? [])]
+	assert.equal(
+		rewrites.some(rewrite => rewrite.source.startsWith("/api/v1")),
+		false
+	)
+})
