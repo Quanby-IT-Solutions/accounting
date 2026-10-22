@@ -1,0 +1,250 @@
+import {
+	chartOfAccounts,
+	companies,
+	productsServices,
+	salesInvoiceLines,
+	salesInvoices,
+	taxConfigurations,
+} from "@repo/db/schema"
+
+import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
+
+jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
+jest.mock("@/modules/v1/accounting-engine/canonical-posting.service", () => ({
+	CanonicalPostingService: class {},
+}))
+jest.mock("@/modules/v1/payments/payments.service", () => ({ PaymentsService: class {} }))
+
+const manualLine = {
+	unit: "roll",
+	description: "DURABOND Tape 48 mm × 50 m — 2 rolls (scanned)",
+	quantity: "2",
+	unitPrice: "112.00",
+	discountAmount: "0.00",
+	vatInclusive: true,
+}
+
+const activeVat = {
+	id: 7,
+	companyId: "company-a",
+	taxType: "vatable",
+	rate: "0.12",
+	isActive: true,
+	outputVatAccountId: 2100,
+}
+
+function fixture(options: { tax?: Record<string, unknown>; products?: any[] } = {}) {
+	const tax = { ...activeVat, ...options.tax }
+	const selectedTables: unknown[] = []
+	const rows = new Map<unknown, any[]>([
+		[companies, [{ issuingScope: "goods_and_services" }]],
+		[productsServices, options.products ?? []],
+		[taxConfigurations, [tax]],
+		[
+			chartOfAccounts,
+			[4700, 1200, 5000].map(id => ({
+				id,
+				companyId: "company-a",
+				isActive: true,
+				isPostingAccount: true,
+			})),
+		],
+	])
+	const select = jest.fn((selection?: { outputVatAccountId?: unknown }) => {
+		let table: unknown
+		const query: any = {
+			from: (value: unknown) => {
+				table = value
+				selectedTables.push(value)
+				return query
+			},
+			where: () => query,
+			limit: async () => {
+				if (table === taxConfigurations && !selection?.outputVatAccountId) {
+					return (rows.get(table) ?? []).filter(row => row.taxType === "vat_exempt")
+				}
+				return (rows.get(table) ?? []).slice(0, 1)
+			},
+			then: (resolve: (value: any[]) => unknown, reject: (reason: unknown) => unknown) =>
+				Promise.resolve(rows.get(table) ?? []).then(resolve, reject),
+		}
+		return query
+	})
+	const service = Object.create(SalesInvoiceOfficialReceiptService.prototype) as any
+	service.db = { select }
+	service.getPostingAccountId = jest.fn(async (_db, _companyId, code) => Number(code))
+	return { service, selectedTables }
+}
+
+function postingFixture(documentType: string) {
+	const { service } = fixture()
+	const invoice = {
+		id: 5,
+		companyId: "company-a",
+		customerId: 1,
+		invoiceNo: "000005",
+		transactionNo: "TXN-5",
+		documentType,
+		status: "draft",
+		salesType: "credit",
+		amountPaid: "0.00",
+		canonicalJournalEntryId: null,
+	}
+	const savedLine = { ...manualLine, productServiceId: null, taxConfigId: 7 }
+	const tx = {
+		select: () => {
+			let table: unknown
+			const query: any = {
+				from: (value: unknown) => {
+					table = value
+					return query
+				},
+				where: () => query,
+				limit: () => query,
+				for: async () => [invoice],
+				orderBy: async () => (table === salesInvoiceLines ? [savedLine] : []),
+			}
+			return query
+		},
+		update: (table: unknown) => ({
+			set: (values: Record<string, unknown>) => ({
+				where: async () => {
+					if (table === salesInvoices) Object.assign(invoice, values)
+				},
+			}),
+		}),
+		insert: () => ({ values: jest.fn() }),
+	}
+	service.db.transaction = jest.fn(async operation => operation(tx))
+	service.canonicalPosting = {
+		postWithinTransaction: jest.fn(async () => ({ journalEntryId: 77 })),
+	}
+	service.getInvoiceRow = jest.fn(async () => invoice)
+	service.getCompany = jest.fn(async () => ({ issuingScope: "goods_and_services" }))
+	service.getCustomer = jest.fn(async () => ({ companyId: "company-a", arStatus: "good_standing" }))
+	service.getSetupChecklist = jest.fn(async () => ({ status: "complete" }))
+	service.get = jest.fn(async () => invoice)
+	return { service, tx }
+}
+
+describe("manual and scanned invoice lines", () => {
+	it("preserves scanned description and unit without resolving a catalog product", async () => {
+		const { service, selectedTables } = fixture()
+		const totals = await service.computeTotals([manualLine], "company-a", false, true)
+
+		expect(totals.lines).toEqual([
+			expect.objectContaining({
+				productServiceId: null,
+				description: manualLine.description,
+				unit: "roll",
+				quantity: "2.0000",
+				unitPrice: "112.00",
+				salesAccountId: null,
+				inventoryAccountId: null,
+				cogsAccountId: null,
+				cogsAmount: "0.00",
+				inventoryReduction: "0.00",
+			}),
+		])
+		expect(selectedTables).not.toContain(productsServices)
+		expect(totals.netAmount).toBe("224.00")
+	})
+
+	it.each([
+		[true, "224.00", "200.00", "24.00"],
+		[false, "250.88", "224.00", "26.88"],
+	])(
+		"calculates active company VAT on a manual line (inclusive: %s)",
+		async (vatInclusive, netAmount, vatableAmount, outputVatAmount) => {
+			const { service } = fixture()
+			const totals = await service.computeTotals(
+				[{ ...manualLine, taxConfigId: 7, vatInclusive }],
+				"company-a"
+			)
+			expect(totals).toMatchObject({ netAmount, vatableAmount, outputVatAmount })
+			expect(totals.lines[0]).toMatchObject({
+				taxConfigId: 7,
+				revenueAmount: vatableAmount,
+				outputVatAmount,
+			})
+		}
+	)
+
+	it.each([{ companyId: "company-b" }, { isActive: false }])(
+		"rejects an unavailable manual-line tax: %j",
+		async tax => {
+			const { service } = fixture({ tax })
+			await expect(
+				service.computeTotals([{ ...manualLine, taxConfigId: 7 }], "company-a")
+			).rejects.toThrow("Tax configuration 7 is inactive or unavailable.")
+		}
+	)
+
+	it("rejects a missing manual-line tax", async () => {
+		const { service } = fixture()
+		await expect(
+			service.computeTotals([{ ...manualLine, taxConfigId: 99 }], "company-a")
+		).rejects.toThrow("Tax configuration 99 not found.")
+	})
+
+	it.each([
+		["sales_invoice", 4000],
+		["service_invoice", 4010],
+		["invoice", 4000],
+	])("posts a manual %s to revenue account %s", async (documentType, accountId) => {
+		const { service, tx } = postingFixture(documentType)
+		await service.post(5)
+		expect(service.canonicalPosting.postWithinTransaction).toHaveBeenCalledWith(
+			tx,
+			expect.objectContaining({
+				lines: [
+					{ primaryAccountId: 1100, debit: 224, credit: 0, memo: expect.any(String) },
+					{ primaryAccountId: accountId, debit: 0, credit: 200, memo: expect.any(String) },
+					{ primaryAccountId: 2100, debit: 0, credit: 24, memo: expect.any(String) },
+				],
+			})
+		)
+	})
+
+	it.each([
+		["sales_invoice", 4000],
+		["service_invoice", 4010],
+	])(
+		"keeps catalog account mappings alongside manual %s revenue",
+		async (documentType, defaultAccountId) => {
+			const { service } = fixture({
+				products: [
+					{
+						id: 42,
+						companyId: "company-a",
+						status: "active",
+						type: "product",
+						name: "Catalog item",
+						salesAccountId: 4700,
+						inventoryAccountId: 1200,
+						cogsAccountId: 5000,
+						cost: "25.00",
+						taxConfigId: 7,
+					},
+				],
+			})
+			const totals = await service.computeTotals(
+				[
+					{ ...manualLine, taxConfigId: 7 },
+					{ productServiceId: 42, quantity: "1", unitPrice: "56.00" },
+				],
+				"company-a",
+				false,
+				true
+			)
+			expect(await service.buildPostingAggregates("company-a", totals, documentType)).toEqual([
+				{ accountId: 1100, debit: 280, credit: 0 },
+				{ accountId: defaultAccountId, debit: 0, credit: 200 },
+				{ accountId: 2100, debit: 0, credit: 30 },
+				{ accountId: 4700, debit: 0, credit: 50 },
+				{ accountId: 5000, debit: 25, credit: 0 },
+				{ accountId: 1200, debit: 0, credit: 25 },
+			])
+		}
+	)
+})

@@ -26,15 +26,19 @@ const invoiceDefinitions: Definition[] = [
 			"sales invoice no",
 			"purchase invoice number",
 			"purchase invoice no",
+			"service invoice number",
+			"service invoice no",
 			"invoice number",
 			"invoice no",
 			"invoice id",
+			"si no",
 		],
 	},
 	{
 		key: "document_date",
-		labels: ["supplier invoice date", "invoice date", "document date", "date"],
+		labels: ["supplier invoice date", "invoice date", "document date", "date of issue", "date"],
 	},
+	{ key: "due_date", labels: ["payment due date", "payment due", "due date"] },
 	{
 		key: "customer_name",
 		labels: ["customer name", "buyer name", "sold to", "bill to", "billed to", "customer", "buyer"],
@@ -84,7 +88,17 @@ const invoiceDefinitions: Definition[] = [
 		labels: ["osca pwd id no", "osca id no", "pwd id no", "osca pwd id", "senior citizen id no"],
 	},
 	{ key: "cardholder_signature", labels: ["cardholder signature", "cardholder name"] },
-	{ key: "description", labels: ["invoice description", "transaction description"] },
+	{
+		key: "description",
+		labels: [
+			"invoice description",
+			"transaction description",
+			"nature of service",
+			"nature of services",
+			"description of service",
+			"description of services",
+		],
+	},
 	{
 		key: "subtotal",
 		labels: [
@@ -247,6 +261,7 @@ function inlineValue(line: string, label: string) {
 		"i"
 	)
 	const value = pattern.exec(line)?.[1]?.trim() ?? ""
+	if (/^(?:vat|total)$/.test(label) && value && !isAmount(value)) return ""
 	return /^\([^)]*\)$/.test(value) ? "" : value
 }
 
@@ -258,6 +273,54 @@ function cleanValue(value: string, labels: string[]) {
 		if (boundary?.index !== undefined) result = result.slice(0, boundary.index).trim()
 	}
 	return result
+}
+
+function isAmount(value: string) {
+	// Keep uncertain OCR glyphs for review, but never accept a date, TIN, or a sentence
+	// merely because it starts with a digit (or an I/O mistaken for a digit).
+	return (
+		/\d/.test(value) &&
+		/^(?:(?:PHP|USD|₱|\$)\s*)?[-(]?[0-9OIl?][0-9OIl?,.\s]*\)?$/i.test(value.trim())
+	)
+}
+
+function isAddress(value: string) {
+	return /(?:^\d+[\s,]+|\b(?:street|st\.?|avenue|ave\.?|road|rd\.?|city|philippines|barangay|brgy|building|floor|metro|province)\b)/i.test(
+		value
+	)
+}
+
+function isDate(value: string) {
+	const number = "[0-9OIl?]"
+	const month =
+		"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?"
+	return (
+		/\d/.test(value) &&
+		new RegExp(
+			`^(?:${number}{1,4}\\s*[/.-]\\s*${number}{1,2}\\s*[/.-]\\s*${number}{1,4}|${month}\\s+${number}{1,2},?\\s+${number}{2,4}|${number}{1,2}\\s+${month}\\s+${number}{2,4})$`,
+			"i"
+		).test(value)
+	)
+}
+
+function sliceLine(line: PositionedLine, text: string, start: number, end: number): PositionedLine {
+	const left = line.left + ((line.right - line.left) * start) / line.text.length
+	const right = line.left + ((line.right - line.left) * end) / line.text.length
+	return { ...line, text: text.trim(), left, right, cx: (left + right) / 2 }
+}
+
+function splitMetadata(line: PositionedLine, labels: string[]) {
+	const pattern = new RegExp(
+		`(?:^|\\s)(?:${labels.map(prefixPattern).join("|")})\\.?(?:\\s*\\([^)]*\\))?\\s*[:#]`,
+		"gi"
+	)
+	const matches = [...line.text.matchAll(pattern)]
+	if (matches.length < 2 || matches[0]!.index !== 0) return [line]
+	return matches.map((match, index) => {
+		const start = match.index! + (match[0].startsWith(" ") ? 1 : 0)
+		const end = matches[index + 1]?.index ?? line.text.length
+		return sliceLine(line, line.text.slice(start, end), start, end)
+	})
 }
 
 function findAnchors(lines: PositionedLine[]): PartyAnchor[] {
@@ -312,65 +375,166 @@ function confidence(lines: PositionedLine[]) {
 	return Math.round(Math.min(...lines.map(line => line.confidence)) * 10000) / 100
 }
 
+const headerAliases: Record<string, string[]> = {
+	"Description": [
+		"description",
+		"item description",
+		"description of goods",
+		"description of articles",
+		"description of service",
+		"description of services",
+		"nature of service",
+		"nature of services",
+		"articles nature of service",
+		"articles nature of services",
+		"description of articles nature of service",
+		"particulars",
+		"item",
+		"product",
+		"service",
+		"articles",
+	],
+	"Quantity": ["qty", "quantity", "qty ordered"],
+	"Unit": ["unit", "uom", "unit of measure"],
+	"Unit price": ["unit price", "unit cost", "price", "rate", "cost"],
+	"Amount": ["amount", "line amount", "line total", "total amount", "total"],
+	"VAT": ["vat", "tax", "vat amount", "tax amount"],
+	"Date": ["date", "transaction date", "work date"],
+	"Reference": ["reference", "reference no", "reference number", "ref", "ref no"],
+	"Debit": ["debit", "withdrawal", "withdrawals"],
+	"Credit": ["credit", "deposit", "deposits"],
+	"Balance": ["balance", "running balance"],
+	"Hours": ["hours", "regular hours", "overtime hours"],
+}
+
 function headerName(text: string) {
-	const name = normalized(text)
-	const aliases: Record<string, string[]> = {
-		"Description": [
-			"description",
-			"item description",
-			"description of goods",
-			"particulars",
-			"item",
-			"product",
-			"service",
-			"articles",
-		],
-		"Quantity": ["qty", "quantity", "qty ordered"],
-		"Unit": ["unit", "uom", "unit of measure"],
-		"Unit price": ["unit price", "unit cost", "price", "rate", "cost"],
-		"Amount": ["amount", "line amount", "line total", "total amount", "total"],
-		"VAT": ["vat", "tax", "vat amount", "tax amount"],
-		"Date": ["date", "transaction date", "work date"],
-		"Reference": ["reference", "reference no", "reference number", "ref", "ref no"],
-		"Debit": ["debit", "withdrawal", "withdrawals"],
-		"Credit": ["credit", "deposit", "deposits"],
-		"Balance": ["balance", "running balance"],
-		"Hours": ["hours", "regular hours", "overtime hours"],
-	}
-	return Object.entries(aliases).find(([, names]) => names.includes(name))?.[0]
+	return Object.entries(headerAliases).find(([, names]) => names.includes(labelText(text)))?.[0]
 }
 
 function tableHeaders(row: TextRow) {
 	const cells: Array<{ name: string; line: PositionedLine }> = []
 	for (let index = 0; index < row.lines.length; index++) {
 		let line = row.lines[index]!
-		const next = row.lines[index + 1]
-		if (
-			normalized(line.text) === "unit" &&
-			next &&
-			/^(price|cost)$/i.test(next.text) &&
-			next.left - line.right < Math.max(20, line.height * 1.5)
+		let phrase = line.text
+		let previous = line
+		let matchedThrough = index
+		for (
+			let nextIndex = index + 1;
+			nextIndex < Math.min(row.lines.length, index + 6);
+			nextIndex++
 		) {
-			line = {
-				...line,
-				text: `${line.text} ${next.text}`,
-				right: next.right,
-				cx: (line.left + next.right) / 2,
-				confidence: Math.min(line.confidence, next.confidence),
+			const next = row.lines[nextIndex]!
+			if (next.left - previous.right > Math.max(20, line.height * 1.5)) break
+			phrase += ` ${next.text}`
+			if (headerName(phrase)) {
+				line = {
+					...line,
+					text: phrase,
+					right: next.right,
+					cx: (line.left + next.right) / 2,
+					confidence: Math.min(line.confidence, next.confidence),
+				}
+				matchedThrough = nextIndex
 			}
-			index++
+			previous = next
 		}
+		index = matchedThrough
 		const name = headerName(line.text)
-		if (name) cells.push({ name, line })
+		if (name) {
+			cells.push({ name, line })
+			continue
+		}
+		// Some recognizers return the complete heading row in one box. Only split when
+		// every word is a known column heading; ordinary invoice text is not a header.
+		const aliases = Object.values(headerAliases)
+			.flat()
+			.sort((a, b) => b.length - a.length)
+		const pattern = new RegExp(`(?:${aliases.map(prefixPattern).join("|")})(?=$|[\\s|:/])`, "gi")
+		const matches = [...line.text.matchAll(pattern)]
+		let end = 0
+		const complete = matches.every(match => {
+			const gap = line.text.slice(end, match.index)
+			end = match.index! + match[0].length
+			return /^[\s|:/-]*$/.test(gap)
+		})
+		if (matches.length < 2 || !complete || !/^[\s|:/-]*$/.test(line.text.slice(end))) continue
+		for (const match of matches) {
+			cells.push({
+				name: headerName(match[0])!,
+				line: sliceLine(line, match[0], match.index!, match.index! + match[0].length),
+			})
+		}
 	}
 	return cells
+}
+
+function stackedHeader(row: TextRow, next?: TextRow) {
+	if (!next || next.top - row.bottom > Math.max(12, (row.bottom - row.top) * 1.25)) return undefined
+	const merged = [...row.lines]
+	let combinations = 0
+	for (const lower of next.lines) {
+		const index = merged.findIndex(
+			upper =>
+				Math.abs(upper.left - lower.left) <= Math.max(upper.height, lower.height) * 1.5 &&
+				headerName(`${upper.text} ${lower.text}`)
+		)
+		if (index < 0) return undefined
+		const upper = merged[index]!
+		merged[index] = {
+			...upper,
+			text: `${upper.text} ${lower.text}`,
+			right: Math.max(upper.right, lower.right),
+			cx: (upper.left + Math.max(upper.right, lower.right)) / 2,
+			confidence: Math.min(upper.confidence, lower.confidence),
+		}
+		combinations++
+	}
+	return combinations ? { ...row, lines: merged, bottom: next.bottom } : undefined
+}
+
+function tableFooter(row: TextRow) {
+	const financial = invoiceDefinitions.filter(definition =>
+		/amount|sales|vat|subtotal|discount|withholding/.test(definition.key)
+	)
+	return row.lines.some(line => {
+		if (
+			/^(?:payment terms|terms|received by|prepared by|approved by|signature|thank you)(?:\s*[:.]|$)/i.test(
+				line.text
+			)
+		)
+			return true
+		return financial.some(definition =>
+			definition.labels.some(
+				label => labelText(line.text) === label || isAmount(inlineValue(line.text, label))
+			)
+		)
+	})
+}
+
+function tableCells(row: TextRow, header: Array<{ name: string; line: PositionedLine }>) {
+	const boundaries = header
+		.slice(1)
+		.map((cell, index) => (cell.line.cx + header[index]!.line.cx) / 2)
+	const values = Array.from({ length: header.length }, () => [] as string[])
+	for (const line of row.lines) {
+		// Descriptions commonly extend across most of the table. Their left edge belongs
+		// to the description column even when the box centre falls under a numeric header.
+		const position = isAmount(line.text)
+			? line.cx
+			: line.left + Math.min(line.height, (line.right - line.left) / 2)
+		const column = boundaries.findIndex(boundary => position < boundary)
+		values[column < 0 ? header.length - 1 : column]!.push(line.text)
+	}
+	return values.map(value => value.join(" "))
 }
 
 function parseTables(rows: TextRow[], documentType: SourceDocumentOcrType, warnings: Set<string>) {
 	const tables: OcrTable[] = []
 	const consumed = new Set<PositionedLine>()
 	for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
-		const header = tableHeaders(rows[rowIndex]!)
+		const stacked = stackedHeader(rows[rowIndex]!, rows[rowIndex + 1])
+		const headerRow = stacked ?? rows[rowIndex]!
+		const header = tableHeaders(headerRow)
 		const names = header.map(cell => cell.name)
 		const invoiceTable =
 			names.includes("Description") &&
@@ -388,47 +552,46 @@ function parseTables(rows: TextRow[], documentType: SourceDocumentOcrType, warni
 		)
 			continue
 		rows[rowIndex]!.lines.forEach(line => consumed.add(line))
-		const boundaries = header
-			.slice(1)
-			.map((cell, index) => (cell.line.cx + header[index]!.line.cx) / 2)
+		if (stacked) rows[++rowIndex]!.lines.forEach(line => consumed.add(line))
 		const table: OcrTable = { headers: names, rows: [] }
-		let previousBottom = rows[rowIndex]!.bottom
+		let previousBottom = headerRow.bottom
+		let pendingDescription = ""
 		for (let index = rowIndex + 1; index < rows.length && table.rows.length < 200; index++) {
 			const row = rows[index]!
-			const text = row.lines.map(line => line.text).join(" ")
-			if (
-				/^(?:sub\s*total|grand total|total(?:\s+(?:amount|due|sales))?|vat(?:\s*\([^)]*\))?|tax(?:\s+amount)?|amount due|less\b|add\b|balance due|payment terms|terms|received by|prepared by|approved by|signature)\b/i.test(
-					text
-				)
-			)
-				break
+			if (tableFooter(row)) break
 			if (row.top - previousBottom > Math.max(80, (row.bottom - row.top) * 8)) break
 			if (tableHeaders(row).length >= 2) break
-			const values = Array.from({ length: header.length }, () => [] as string[])
+			const cells = tableCells(row, header)
 			for (const line of row.lines) {
-				const column = boundaries.findIndex(boundary => line.cx < boundary)
-				const actual = column < 0 ? header.length - 1 : column
-				values[actual]!.push(line.text)
 				consumed.add(line)
 				if (line.confidence < 0.8)
 					warnings.add(
 						"Some line-item text has low recognition confidence. Verify descriptions, quantities, unit prices, and amounts against the original."
 					)
 			}
-			const cells = values.map(value => value.join(" "))
+			const description = names.indexOf("Description")
 			if (cells.filter(Boolean).length < 2) {
-				const description = names.indexOf("Description")
-				if (
-					description >= 0 &&
-					cells[description] &&
-					table.rows.length &&
-					row.top - previousBottom < (row.bottom - row.top) * 2
-				) {
-					table.rows.at(-1)![description] += ` ${cells[description]}`
+				if (description >= 0 && cells[description]) {
+					const next = rows[index + 1]
+					const nextCells = next && !tableFooter(next) ? tableCells(next, header) : undefined
+					const precedesValues =
+						next &&
+						next.top - row.bottom < (row.bottom - row.top) * 2 &&
+						!nextCells?.[description] &&
+						nextCells?.some((value, column) => column !== description && isAmount(value))
+					if (precedesValues || !table.rows.length) {
+						pendingDescription = [pendingDescription, cells[description]].filter(Boolean).join(" ")
+					} else if (row.top - previousBottom < (row.bottom - row.top) * 2) {
+						table.rows.at(-1)![description] += ` ${cells[description]}`
+					} else break
 					previousBottom = row.bottom
 					continue
 				}
-				break
+				if (!pendingDescription) break
+			}
+			if (pendingDescription && description >= 0) {
+				cells[description] = [pendingDescription, cells[description]].filter(Boolean).join(" ")
+				pendingDescription = ""
 			}
 			table.rows.push(cells)
 			previousBottom = row.bottom
@@ -482,8 +645,7 @@ export function parsePaddleOcrResult(
 	raw: PaddleOcrResponse,
 	documentType: SourceDocumentOcrType
 ): ParsedPaddleOcrResult {
-	const lines = raw.lines.filter(line => line.text.trim()).map(positioned)
-	const rows = layoutRows(lines)
+	const recognizedLines = raw.lines.filter(line => line.text.trim()).map(positioned)
 	const warnings = new Set(raw.warnings)
 	const definitions =
 		documentType === "invoices" || documentType === "purchase-invoices"
@@ -492,6 +654,10 @@ export function parsePaddleOcrResult(
 	const labels = definitions
 		.flatMap(definition => definition.labels)
 		.sort((a, b) => b.length - a.length)
+	const lines = recognizedLines.flatMap(line =>
+		splitMetadata(line, [...labels, "vat reg tin", "tin", "address"])
+	)
+	const rows = layoutRows(lines)
 	const isLabel = (value: string) =>
 		labels.includes(labelText(value)) ||
 		/^(?:tin|tax identification (?:number|no)|tax id|address|sold by|bill to|sold to)$/i.test(
@@ -531,17 +697,81 @@ export function parsePaddleOcrResult(
 				"credit",
 				"balance",
 			].includes(key)
-		if (money && (!/^(?:(?:PHP|USD|₱|\$)\s*)?[-(]?[0-9OIl?,]/i.test(clean) || /%/.test(clean))) {
+		if (money && !isAmount(clean)) {
 			warnings.add(
 				`The value beside ${key.replace(/_/g, " ")} could not be identified as an amount. Enter it during review.`
 			)
 			return
 		}
+		if (key.endsWith("_name") && (!/[a-z]/i.test(clean) || isAddress(clean))) return
+		if (["document_date", "due_date"].includes(key) && !isDate(clean)) return
+		if (
+			key.endsWith("_tin") &&
+			(!/\d/.test(clean) || !/^[0-9OIl?][0-9OIl?\s-]{7,24}$/i.test(clean))
+		)
+			return
 		const items = candidates.get(key) ?? []
 		items.push({ value: clean, confidence: confidence(sources), priority })
 		candidates.set(key, items)
 	}
 	const anchors = findAnchors(lines)
+	if (documentType === "invoices" || documentType === "purchase-invoices") {
+		const headings = lines.filter(line =>
+			/^(?:(?:sales|service|purchase|commercial|vat|non vat)\s+)?invoice$/.test(
+				labelText(line.text)
+			)
+		)
+		for (const heading of headings) {
+			for (const nearby of lines.filter(
+				line =>
+					line !== heading &&
+					Math.abs(line.cy - heading.cy) <= Math.max(heading.height * 1.5, raw.height * 0.04)
+			)) {
+				const number = /^(?:no\.?|number|#)\s*[:#.]?\s*(\S.*)$/i.exec(nearby.text)?.[1]
+				if (number) add("invoice_number", number, [heading, nearby], 90)
+			}
+		}
+		if (!anchors.some(anchor => anchor.party === "vendor") && headings.length) {
+			const merchantBottom = Math.min(
+				...headings.map(line => line.top),
+				...anchors.filter(anchor => anchor.party === "customer").map(anchor => anchor.line.top)
+			)
+			const merchantRows = layoutRows(
+				lines.filter(
+					line =>
+						line.bottom < merchantBottom &&
+						line.left < raw.width * 0.6 &&
+						!isAddress(line.text) &&
+						!/^(?:tel|phone|email|www\.|https?:|(?:non[ -]?)?vat\b|tin\b)/i.test(line.text) &&
+						!labels.some(label => inlineValue(line.text, label))
+				)
+			)
+				.map(row => ({ ...row, text: row.lines.map(line => line.text).join(" ") }))
+				.filter(row =>
+					/\b(?:inc\.?|corporation|corp\.?|company|co\.?|ltd\.?|services|trading|enterprises)\b/i.test(
+						row.text
+					)
+				)
+			if (merchantRows.length === 1) {
+				const row = merchantRows[0]!
+				const first = row.lines[0]!
+				const right = Math.max(...row.lines.map(line => line.right))
+				const merchant: PositionedLine = {
+					...first,
+					text: row.text,
+					right,
+					cx: (first.left + right) / 2,
+					top: row.top,
+					bottom: row.bottom,
+					cy: row.cy,
+					height: row.bottom - row.top,
+					confidence: Math.min(...row.lines.map(line => line.confidence)),
+				}
+				anchors.push({ party: "vendor", line: merchant, inlineName: merchant.text })
+				add("vendor_name", merchant.text, row.lines, 55)
+			}
+		}
+	}
 	for (const definition of definitions) {
 		for (const line of lines) {
 			if (consumed.has(line)) continue
@@ -572,13 +802,16 @@ export function parsePaddleOcrResult(
 						label.length + 100
 					)
 				else {
+					const monetary = /amount|sales|vat|subtotal|discount|withholding/.test(definition.key)
 					const nextLabelTop = Math.min(
 						Infinity,
 						...lines
 							.filter(
 								item =>
 									item.top >= line.bottom - 2 &&
-									Math.abs(item.left - line.left) < Math.max(line.height * 2, raw.width * 0.025) &&
+									(monetary ||
+										Math.abs(item.left - line.left) <
+											Math.max(line.height * 2, raw.width * 0.025)) &&
 									(isLabel(item.text) || labels.some(known => inlineValue(item.text, known)))
 							)
 							.map(item => item.top)
@@ -589,11 +822,16 @@ export function parsePaddleOcrResult(
 								item.top >= line.bottom - 2 &&
 								item.top < nextLabelTop &&
 								item.top - line.bottom <= Math.max(line.height * 2.5, raw.height * 0.035) &&
-								Math.abs(item.left - line.left) < Math.max(line.height * 2, raw.width * 0.025) &&
+								(monetary
+									? item.left >= line.left - line.height && isAmount(item.text)
+									: Math.abs(item.left - line.left) <
+										Math.max(line.height * 2, raw.width * 0.025)) &&
 								!isLabel(item.text) &&
 								!consumed.has(item)
 						)
-						.sort((a, b) => a.top - b.top)
+						.sort(
+							(a, b) => a.top - b.top || Math.abs(a.left - line.left) - Math.abs(b.left - line.left)
+						)
 					if (lower[0]) {
 						const values = lowerValueLines(lower[0])
 						add(
@@ -613,24 +851,31 @@ export function parsePaddleOcrResult(
 		documentType === "purchase-invoices" ||
 		documentType === "receipts"
 	) {
+		const partyDetail =
+			/^(?:(?:(?:non[ -]?)?vat\s+(?:reg(?:istered)?\.?\s*)?)?(?:tin(?:\s+(?:no\.?|number))?|tax identification (?:number|no\.?)|tax id)|address)(?=\s|[:#]|$)\s*[:#]?\s*(.*)$/i
 		for (const line of lines) {
 			if (consumed.has(line)) continue
-			const genericTin =
-				/^(?:tin(?:\s+(?:no\.?|number))?|tax identification (?:number|no\.?)|tax id)(?=\s|[:#]|$)\s*[:#]?\s*(.*)$/i.exec(
-					line.text
-				)
-			if (!genericTin) continue
+			const detail = partyDetail.exec(line.text)
+			if (!detail) continue
+			const key = /^address\b/i.test(line.text) ? "address" : "tin"
 			const anchor = owner(line, anchors, raw.width, raw.height)
 			if (!anchor) {
-				warnings.add(
-					"A TIN could not be assigned confidently to the customer or supplier. Check the party details against the original."
-				)
+				if (key === "tin")
+					warnings.add(
+						"A TIN could not be assigned confidently to the customer or supplier. Check the party details against the original."
+					)
 				continue
 			}
 			const row = rows.find(item => item.lines.includes(line))!
-			const valueLines = row.lines.filter(item => item.left >= line.right && !isLabel(item.text))
-			const value = genericTin[1]?.trim() || valueLines.map(item => item.text).join(" ")
-			add(`${anchor.party}_tin`, value, [line, ...valueLines], 70)
+			const first = row.lines.find(
+				item =>
+					item.left >= line.right &&
+					!isLabel(item.text) &&
+					!labels.some(label => inlineValue(item.text, label))
+			)
+			const valueLines = detail[1]?.trim() || !first ? [] : lowerValueLines(first)
+			const value = detail[1]?.trim() || valueLines.map(item => item.text).join(" ")
+			add(`${anchor.party}_${key}`, value, [line, ...valueLines], 70)
 		}
 		for (const anchor of anchors) {
 			const related = lines
@@ -639,6 +884,7 @@ export function parsePaddleOcrResult(
 						line.top > anchor.line.bottom &&
 						owner(line, anchors, raw.width, raw.height) === anchor &&
 						!consumed.has(line) &&
+						!partyDetail.test(line.text) &&
 						!isLabel(line.text) &&
 						!labels.some(label => inlineValue(line.text, label)) &&
 						line.left < anchor.line.left + raw.width * 0.45
@@ -654,18 +900,14 @@ export function parsePaddleOcrResult(
 						row =>
 							row.top - anchor.line.bottom < raw.height * 0.07 &&
 							/[a-z]/i.test(row.text) &&
-							!/^\d|\b(?:street|avenue|road|city|philippines|barangay|building|floor)\b/i.test(
-								row.text
-							)
+							!isAddress(row.text)
 					)
 			if (name) add(`${anchor.party}_name`, name.text, [anchor.line, ...name.lines], 60)
 			const address = relatedRows.filter(
 				row =>
 					row.top > (name?.bottom ?? anchor.line.bottom) &&
 					/[a-z]/i.test(row.text) &&
-					/(?:^\d|\b(?:street|st\.?|avenue|ave\.?|road|rd\.?|city|philippines|barangay|brgy|building|floor|metro|province)\b)/i.test(
-						row.text
-					)
+					isAddress(row.text)
 			)
 			if (address.length)
 				add(
@@ -709,7 +951,9 @@ export function parsePaddleOcrResult(
 	return {
 		fields,
 		tables,
-		extractedText: rows.map(row => row.lines.map(line => line.text).join(" ")).join("\n"),
+		extractedText: layoutRows(recognizedLines)
+			.map(row => row.lines.map(line => line.text).join(" "))
+			.join("\n"),
 		overallConfidence: scores.length
 			? scores.reduce((sum, score) => sum + score, 0) / scores.length
 			: lines.length

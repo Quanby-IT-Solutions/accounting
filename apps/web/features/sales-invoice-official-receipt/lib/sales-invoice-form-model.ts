@@ -38,6 +38,7 @@ type OcrValue = {
 export type SalesInvoiceOcrInput = {
 	fields: Record<string, OcrValue>
 	tables: Array<{ headers: string[]; rows: string[][] }>
+	extractedText?: string
 }
 
 function numberValue(value: string | number | null | undefined) {
@@ -151,37 +152,91 @@ export function normalizeSalesInvoiceOcr(input: SalesInvoiceOcrInput) {
 		const parsed = parseInvoiceOcrNumber(field(...keys))
 		return parsed === null || parsed < 0 ? "" : parsed.toFixed(2)
 	}
-	const rawDate = field("document_date", "invoice_date")
+	const rawDate = field("document_date", "invoice_date", "transaction_date")
+	const rawDueDate = field("due_date", "payment_due_date")
 	return {
-		customerName: field("customer_name"),
-		customerTin: field("customer_tin"),
-		customerAddress: field("customer_address"),
+		documentType: invoiceOcrDocumentType(input),
+		salesType: invoiceOcrSalesType(input),
+		customerName: field("customer_name", "buyer_name", "sold_to_name", "sold_to", "billed_to"),
+		customerTin: field("customer_tin", "buyer_tin", "sold_to_tin"),
+		customerAddress: field(
+			"customer_address",
+			"buyer_address",
+			"billing_address",
+			"sold_to_address"
+		),
 		transactionDate: normalizeInvoiceOcrDate(rawDate),
-		dueDate: normalizeInvoiceOcrDate(field("due_date")),
+		dueDate: normalizeInvoiceOcrDate(rawDueDate),
 		dateNeedsReview: Boolean(rawDate && !normalizeInvoiceOcrDate(rawDate)),
+		dueDateNeedsReview: Boolean(rawDueDate && !normalizeInvoiceOcrDate(rawDueDate)),
 		businessStyle: field("business_style"),
-		terms: field("terms"),
+		terms: field("terms", "payment_terms"),
 		oscaPwdIdNo: field("osca_pwd_id_no"),
 		cardholderSignature: field("cardholder_signature"),
 		scPwdDiscount: amount("sc_pwd_discount"),
 		withholdingTax: amount("withholding_tax"),
 		additionalVat: amount("additional_vat"),
-		invoiceNumber: field("invoice_number"),
+		invoiceNumber: field(
+			"invoice_number",
+			"document_number",
+			"sales_invoice_number",
+			"service_invoice_number",
+			"reference_number"
+		),
 		vatableSales: amount("vatable_sales"),
 		vatExemptSales: amount("vat_exempt_sales"),
 		vatZeroRatedSales: amount("vat_zero_rated_sales"),
-		vatAmount: amount("vat_amount"),
+		vatAmount: amount("vat_amount", "tax_amount"),
 		totalSalesVatInclusive: amount("total_sales_vat_inclusive", "total_amount"),
 		totalAmountDue: amount("total_amount_due", "total_amount"),
 		lines: invoiceOcrLines(input).map((line, index) =>
 			createSalesInvoiceEditorLine({
 				id: `ocr-line-${index + 1}`,
 				...line,
-				unit: line.unit || "unit",
+				unit: line.unit,
 				productServiceName: line.description,
 			})
 		),
 	}
+}
+
+export function invoiceOcrDocumentType(input: SalesInvoiceOcrInput) {
+	const candidates = [
+		invoiceOcrField(input, "invoice_type", "document_type", "document_title"),
+		...(input.extractedText ?? "").split(/\r?\n/),
+	]
+	const recognized = new Set<"sales_invoice" | "service_invoice">()
+	for (const candidate of candidates) {
+		const text = candidate.trim().toLowerCase().replace(/[_-]+/g, " ")
+		const match =
+			/^(?:(?:non )?vat\s+)?(sales|service)\s+invoice(?:\s+(?:no\.?|number)\b.*)?$/.exec(text)
+		if (match) recognized.add(match[1] === "service" ? "service_invoice" : "sales_invoice")
+	}
+	return recognized.size === 1 ? [...recognized][0]! : null
+}
+
+export function invoiceOcrSalesType(input: SalesInvoiceOcrInput) {
+	const candidates = [
+		invoiceOcrField(input, "sales_type", "payment_type", "payment_terms", "terms"),
+		...(input.extractedText ?? "").split(/\r?\n/),
+	]
+	const recognized = new Set<"cash" | "credit">()
+	for (const candidate of candidates) {
+		const text = candidate
+			.trim()
+			.toLowerCase()
+			.replace(/[_-]+/g, " ")
+			.replace(/^(?:payment terms|payment type|sales type|terms)\s*:\s*/, "")
+		if (/^(?:cash(?: sales| invoice| on delivery| on pickup)?|cod)$/.test(text))
+			recognized.add("cash")
+		if (
+			/^(?:credit(?: sales| invoice)?|charge(?: sales| invoice)?|net\s*\d+(?:\s+days?)?|\d+\s+days?)$/.test(
+				text
+			)
+		)
+			recognized.add("credit")
+	}
+	return recognized.size === 1 ? [...recognized][0]! : null
 }
 
 export function inferInvoiceOcrTax(

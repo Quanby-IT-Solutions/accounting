@@ -748,7 +748,11 @@ export class SalesInvoiceOfficialReceiptService {
 				})
 				.where(eq(salesInvoices.id, invoice.id))
 
-			const accountAggregates = await this.buildPostingAggregates(invoice.companyId, totals)
+			const accountAggregates = await this.buildPostingAggregates(
+				invoice.companyId,
+				totals,
+				documentType
+			)
 			const canonical = await this.canonicalPosting.postWithinTransaction(tx, {
 				companyId: invoice.companyId,
 				branchId: invoice.branchId,
@@ -1670,9 +1674,11 @@ export class SalesInvoiceOfficialReceiptService {
 			if (taxConfigId && !tax) {
 				throw new BadRequestException(`Tax configuration ${taxConfigId} not found.`)
 			}
-			if (product && taxConfigId && (!tax || tax.companyId !== companyId || !tax.isActive)) {
+			if (taxConfigId && (!tax || tax.companyId !== companyId || !tax.isActive)) {
 				throw new BadRequestException(
-					`Product/service ${product.id} tax configuration is inactive or unavailable.`
+					product
+						? `Product/service ${product.id} tax configuration is inactive or unavailable.`
+						: `Tax configuration ${taxConfigId} is inactive or unavailable.`
 				)
 			}
 
@@ -1747,7 +1753,11 @@ export class SalesInvoiceOfficialReceiptService {
 		}
 	}
 
-	private async buildPostingAggregates(companyId: string, totals: ComputedTotals) {
+	private async buildPostingAggregates(
+		companyId: string,
+		totals: ComputedTotals,
+		documentType: "sales_invoice" | "service_invoice"
+	) {
 		const receivableAccountId = await this.getPostingAccountId(
 			this.db,
 			companyId,
@@ -1758,8 +1768,8 @@ export class SalesInvoiceOfficialReceiptService {
 			? await this.getPostingAccountId(
 					this.db,
 					companyId,
-					"4010",
-					"service revenue for manually entered invoice lines"
+					documentType === "service_invoice" ? "4010" : "4000",
+					`${documentType === "service_invoice" ? "service" : "sales"} revenue for manually entered invoice lines`
 				)
 			: null
 

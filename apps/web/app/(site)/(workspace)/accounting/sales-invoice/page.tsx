@@ -107,6 +107,7 @@ import {
 } from "@/features/source-document-ocr/components/source-document-ocr-dialog"
 import {
 	invoiceOcrAmountMismatch,
+	invoiceOcrHasUnreadableAmounts,
 	invoiceOcrTotals,
 	matchInvoiceOcrParty,
 } from "@/features/source-document-ocr/lib/invoice-ocr-mapping"
@@ -714,10 +715,13 @@ export default function SalesInvoicePage() {
 	const ocrImported = useRef(false)
 	const [pendingOcr, setPendingOcr] = useState<SourceDocumentOcrResult | null>(null)
 	const [ocrReview, setOcrReview] = useState<string[]>([])
+	const [ocrSourceReference, setOcrSourceReference] = useState("")
 	const [ocrSourceAmounts, setOcrSourceAmounts] = useState<{ total: string; vat: string } | null>(
 		null
 	)
 	const [ocrNeedsTaxReview, setOcrNeedsTaxReview] = useState(false)
+	const [ocrNeedsSalesTypeReview, setOcrNeedsSalesTypeReview] = useState(false)
+	const [ocrNeedsDocumentTypeReview, setOcrNeedsDocumentTypeReview] = useState(false)
 	const [formState, setFormState] = useState<InvoiceFormState>(EMPTY_FORM)
 	const [formError, setFormError] = useState<string | null>(null)
 	const [actionError, setActionError] = useState<string | null>(null)
@@ -781,20 +785,27 @@ export default function SalesInvoicePage() {
 		const keepCurrent = ocrSession.current.returnToForm
 		const sourceAmounts = invoiceOcrTotals(result)
 		setOcrSourceAmounts(sourceAmounts)
+		setOcrSourceReference(extracted.invoiceNumber)
 		const inferredTax = inferInvoiceOcrTax(extracted.lines, sourceAmounts)
 		const recognizedTax = inferredTax
 			? setupOptions.taxes.find(
 					tax => tax.taxType === "vatable" && Math.abs(Number(tax.rate) - inferredTax.rate) < 0.0001
 				)
 			: undefined
-		const appliedTaxId = (keepCurrent ? formState.taxConfigId : "") || recognizedTax?.id || ""
+		const appliedTaxId = recognizedTax?.id || (keepCurrent ? formState.taxConfigId : "") || ""
 		const priceBasis =
 			inferredTax?.priceBasis ?? (keepCurrent ? formState.priceBasis : EMPTY_FORM.priceBasis)
-		const documentType = keepCurrent
+		const defaultDocumentType = keepCurrent
 			? formState.documentType
 			: issuingScope === "services_only"
 				? "service_invoice"
 				: "sales_invoice"
+		const sourceDocumentTypeAllowed = allowedDocumentTypes.some(
+			option => option.value === extracted.documentType
+		)
+		const documentType = sourceDocumentTypeAllowed ? extracted.documentType! : defaultDocumentType
+		setOcrNeedsDocumentTypeReview(!extracted.documentType)
+		setOcrNeedsSalesTypeReview(!extracted.salesType)
 		const customer = matchInvoiceOcrParty(
 			setupOptions.customers.filter(item => item.status === "Active"),
 			extracted.customerName,
@@ -809,8 +820,8 @@ export default function SalesInvoicePage() {
 			return {
 				...line,
 				productServiceId: item?.id ?? "",
-				productServiceName: item?.name || line.description,
-				taxConfigId: appliedTaxId || (item ? taxConfigIdForItem(item, setupOptions.taxes) : ""),
+				productServiceName: line.description,
+				taxConfigId: appliedTaxId,
 				vatInclusive: priceBasis === "inclusive",
 			}
 		})
@@ -819,14 +830,29 @@ export default function SalesInvoicePage() {
 		setOcrNeedsTaxReview(missingTax)
 		setOcrReview(
 			[
+				!extracted.documentType && allowedDocumentTypes.length > 1
+					? "Select the invoice type; the source heading was missing or ambiguous."
+					: "",
+				extracted.documentType && !sourceDocumentTypeAllowed
+					? "The source invoice type is outside the company's issuing scope. Review the selected type."
+					: "",
+				!extracted.salesType
+					? "Select Cash Sales or Charge Sales; the payment terms were not clearly recognized."
+					: "",
 				!extracted.transactionDate
 					? "Check the invoice date against the source; it was missing or ambiguous."
 					: "",
-				extractedLines.some(line => !line.productServiceId)
-					? "Match the scanned items to Products & Services before saving."
+				extracted.dueDateNeedsReview
+					? "Check the payment due date against the source; it was unreadable or ambiguous."
 					: "",
 				!extractedLines.length
 					? "No invoice line items were recognized. Enter or review the items before saving."
+					: "",
+				extractedLines.some(line => !line.quantity || !line.unitPrice)
+					? "Check the unreadable quantities or unit prices before saving."
+					: "",
+				invoiceOcrHasUnreadableAmounts(result)
+					? "Review the unreadable invoice total or VAT against the source document."
 					: "",
 				missingTax
 					? "Select or confirm the tax treatment before saving. Unreadable tax has not been assumed."
@@ -864,14 +890,27 @@ export default function SalesInvoicePage() {
 				documentType,
 				taxConfigId: appliedTaxId,
 				priceBasis,
+				salesType: extracted.salesType ?? base.salesType,
 				customerId:
 					extracted.customerName || extracted.customerTin ? (customer?.id ?? "") : base.customerId,
-				customerName: extracted.customerName || customer?.name || base.customerName,
-				customerTin: extracted.customerTin || customer?.tin || base.customerTin,
-				customerAddress: extracted.customerAddress || customer?.address || base.customerAddress,
+				customerName:
+					extracted.customerName || extracted.customerTin
+						? extracted.customerName || customer?.name || ""
+						: base.customerName,
+				customerTin:
+					extracted.customerName || extracted.customerTin
+						? extracted.customerTin || customer?.tin || ""
+						: base.customerTin,
+				customerAddress:
+					extracted.customerAddress ||
+					(extracted.customerName || extracted.customerTin
+						? customer?.address || ""
+						: base.customerAddress),
 				businessStyle: extracted.businessStyle || base.businessStyle,
-				transactionDate: extracted.transactionDate || base.transactionDate,
-				dueDate: extracted.dueDate || base.dueDate,
+				transactionDate: extracted.dateNeedsReview
+					? ""
+					: extracted.transactionDate || base.transactionDate,
+				dueDate: extracted.dueDateNeedsReview ? "" : extracted.dueDate || base.dueDate,
 				terms: extracted.terms || base.terms,
 				oscaPwdIdNo: extracted.oscaPwdIdNo || base.oscaPwdIdNo,
 				cardholderSignature: extracted.cardholderSignature || base.cardholderSignature,
@@ -884,11 +923,7 @@ export default function SalesInvoicePage() {
 				description: lineItems[0]?.description ?? "",
 				quantity: lineItems[0]?.quantity ?? "",
 				unitPrice: lineItems[0]?.unitPrice ?? "",
-				notes: [
-					base.notes,
-					`Source document: ${result.sourceFile.name}`,
-					extracted.invoiceNumber ? `Source invoice no.: ${extracted.invoiceNumber}` : "",
-				]
+				notes: [base.notes, `Source document: ${result.sourceFile.name}`]
 					.filter(Boolean)
 					.join("\n"),
 			}
@@ -965,8 +1000,11 @@ export default function SalesInvoicePage() {
 						productServiceName: prev.productServiceName || firstItem?.name || "",
 						description: prev.description || firstItem?.description || firstItem?.name || "",
 						unitPrice:
-							Number(prev.unitPrice) > 0 ? prev.unitPrice : itemUnitPrice(firstItem, "0.00"),
+							imported || Number(prev.unitPrice) > 0
+								? prev.unitPrice
+								: itemUnitPrice(firstItem, "0.00"),
 						lineItems: prev.lineItems.map((line, index) => {
+							if (imported || line.id.startsWith("ocr-line-")) return line
 							const lineItem = options.items.find(item => item.id === line.productServiceId)
 							if (lineItem && itemMatchesDocumentType(lineItem, prev.documentType)) {
 								return {
@@ -974,7 +1012,7 @@ export default function SalesInvoicePage() {
 									taxConfigId: line.taxConfigId || taxConfigIdForItem(lineItem, options.taxes),
 								}
 							}
-							if (line.id.startsWith("ocr-line-") || index > 0 || !firstItem) return line
+							if (index > 0 || !firstItem) return line
 							return {
 								...line,
 								productServiceId: firstItem.id,
@@ -985,7 +1023,9 @@ export default function SalesInvoicePage() {
 									Number(line.unitPrice) > 0 ? line.unitPrice : itemUnitPrice(firstItem, "0.00"),
 							}
 						}),
-						taxConfigId: prev.taxConfigId || taxConfigIdForItem(firstItem, options.taxes),
+						taxConfigId: imported
+							? prev.taxConfigId
+							: prev.taxConfigId || taxConfigIdForItem(firstItem, options.taxes),
 					}
 				})
 			})
@@ -1099,7 +1139,7 @@ export default function SalesInvoicePage() {
 
 	useEffect(() => {
 		const first = invoicesQuery.data?.[0]
-		if (!first || isFormOpen) return
+		if (!first || isFormOpen || ocrImported.current) return
 		const next = buildFormFromInvoice(first)
 		setFormState(prev => ({
 			...prev,
@@ -1410,7 +1450,10 @@ export default function SalesInvoicePage() {
 		ocrImported.current = false
 		setOcrSourceAmounts(null)
 		setOcrReview([])
+		setOcrSourceReference("")
 		setOcrNeedsTaxReview(false)
+		setOcrNeedsSalesTypeReview(false)
+		setOcrNeedsDocumentTypeReview(false)
 		setFormMode("create")
 		setEditingId(null)
 		setFormError(null)
@@ -1463,7 +1506,10 @@ export default function SalesInvoicePage() {
 		ocrImported.current = false
 		setOcrSourceAmounts(null)
 		setOcrReview([])
+		setOcrSourceReference("")
 		setOcrNeedsTaxReview(false)
+		setOcrNeedsSalesTypeReview(false)
+		setOcrNeedsDocumentTypeReview(false)
 		const customer = lookupById(setupOptions.customers, invoice.customerId)
 		const firstLine = invoice.lineItems[0]
 		const item = lookupById(setupOptions.items, firstLine?.productServiceId)
@@ -1497,6 +1543,8 @@ export default function SalesInvoicePage() {
 
 	function updateForm(key: keyof InvoiceFormState, value: string) {
 		if (key === "taxConfigId" && value) setOcrNeedsTaxReview(false)
+		if (key === "salesType" && value) setOcrNeedsSalesTypeReview(false)
+		if (key === "documentType" && value) setOcrNeedsDocumentTypeReview(false)
 		setFormState(prev => {
 			if (key === "branchId") {
 				const nextTerminal =
@@ -1524,7 +1572,6 @@ export default function SalesInvoicePage() {
 			}
 			if (key === "documentType") {
 				const nextDocumentType = value === "service_invoice" ? "service_invoice" : "sales_invoice"
-				const compatibleItem = firstItemForDocumentType(setupOptions.items, nextDocumentType)
 				return {
 					...prev,
 					documentType: nextDocumentType,
@@ -1533,11 +1580,8 @@ export default function SalesInvoicePage() {
 						if (currentItem && itemMatchesDocumentType(currentItem, nextDocumentType)) return line
 						return {
 							...line,
-							productServiceId: compatibleItem?.id ?? "",
-							productServiceName: compatibleItem?.name ?? "",
-							unitPrice: itemUnitPrice(compatibleItem, line.unitPrice),
-							taxConfigId:
-								prev.taxConfigId || taxConfigIdForItem(compatibleItem, setupOptions.taxes),
+							productServiceId: "",
+							productServiceName: line.description,
 						}
 					}),
 				}
@@ -1627,18 +1671,19 @@ export default function SalesInvoicePage() {
 					nextLine = {
 						...line,
 						productServiceId: nextProductServiceId,
-						productServiceName: item?.name || line.productServiceName,
-						unit: line.id.startsWith("ocr-line-")
-							? line.unit || item?.unit || "unit"
-							: item?.unit || line.unit,
+						productServiceName: item?.name || line.description,
+						unit: line.id.startsWith("ocr-line-") ? line.unit : item?.unit || line.unit,
 						description: line.id.startsWith("ocr-line-")
-							? line.description || item?.name || ""
+							? line.description
 							: item?.name || item?.description || line.description,
-						taxConfigId: current.taxConfigId || taxConfigIdForItem(item, options.taxes),
-						unitPrice:
-							line.id.startsWith("ocr-line-") && line.unitPrice.trim()
-								? line.unitPrice
-								: itemUnitPrice(item, line.unitPrice),
+						taxConfigId:
+							current.taxConfigId ||
+							(line.id.startsWith("ocr-line-")
+								? line.taxConfigId
+								: taxConfigIdForItem(item, options.taxes)),
+						unitPrice: line.id.startsWith("ocr-line-")
+							? line.unitPrice
+							: itemUnitPrice(item, line.unitPrice),
 					}
 				}
 
@@ -1663,22 +1708,12 @@ export default function SalesInvoicePage() {
 	}
 
 	function addLine() {
-		const usedItemIds = new Set(
-			formState.lineItems.map(line => line.productServiceId).filter(Boolean)
-		)
-		const firstItem = setupOptions.items.find(
-			item => itemMatchesDocumentType(item, formState.documentType) && !usedItemIds.has(item.id)
-		)
 		setFormState(current => ({
 			...current,
 			lineItems: [
 				...current.lineItems,
 				createSalesInvoiceEditorLine({
-					productServiceId: firstItem?.id || "",
-					productServiceName: firstItem?.name || "",
-					description: firstItem?.name || firstItem?.description || "",
-					unitPrice: itemUnitPrice(firstItem, "0.00"),
-					taxConfigId: current.taxConfigId || taxConfigIdForItem(firstItem, setupOptions.taxes),
+					taxConfigId: current.taxConfigId,
 				}),
 			],
 		}))
@@ -1743,6 +1778,10 @@ export default function SalesInvoicePage() {
 			: undefined
 		const customerId = customerIdOverride ?? toPositiveNumber(formState.customerId, "Customer ID")
 		if (!formState.transactionDate) throw new Error("Invoice date is required.")
+		if (ocrNeedsDocumentTypeReview && allowedDocumentTypes.length > 1)
+			throw new Error("Review and select the invoice type before saving.")
+		if (ocrNeedsSalesTypeReview)
+			throw new Error("Review and select Cash Sales or Charge Sales before saving.")
 		if (ocrTotalsMismatch)
 			throw new Error("Match the invoice total and VAT to the source document before saving.")
 		if (
@@ -1760,33 +1799,19 @@ export default function SalesInvoicePage() {
 				throw new Error("PWD cardholder address is required.")
 		}
 		const lineItems = formState.lineItems.map((line, index) => {
-			// Older modal state can contain the displayed catalog name while the
-			// internal id is empty. Resolve that state before validating/submitting
-			// so a valid visible selection is never rejected as a blank line.
-			const selectedItem =
-				setupOptions.items.find(
-					item =>
-						item.id === line.productServiceId &&
-						itemMatchesDocumentType(item, formState.documentType)
-				) ??
-				matchInvoiceOcrParty(
-					setupOptions.items.filter(item => itemMatchesDocumentType(item, formState.documentType)),
-					line.productServiceName || line.description,
-					""
-				)
-			if (!selectedItem) {
-				throw new Error(`Select a catalog item on line ${index + 1}.`)
-			}
-			if (!selectedItem || !itemMatchesDocumentType(selectedItem, formState.documentType)) {
+			const selectedItem = setupOptions.items.find(item => item.id === line.productServiceId)
+			if (
+				line.productServiceId &&
+				(!selectedItem || !itemMatchesDocumentType(selectedItem, formState.documentType))
+			) {
 				throw new Error(
 					`Select a valid ${formState.documentType === "service_invoice" ? "service" : "product"} from Products & Services on line ${index + 1}.`
 				)
 			}
-			const productServiceId = toPositiveNumber(
-				selectedItem.id,
-				`Product/service on line ${index + 1}`
-			)
-			const description = line.description.trim() || line.productServiceName.trim()
+			const productServiceId = selectedItem
+				? toPositiveNumber(selectedItem.id, `Product/service on line ${index + 1}`)
+				: undefined
+			const description = line.description.trim()
 			if (!description) throw new Error(`Articles is required on line ${index + 1}.`)
 			toPositiveNumber(line.quantity, `Quantity on line ${index + 1}`)
 			if (
@@ -1794,7 +1819,7 @@ export default function SalesInvoicePage() {
 				!Number.isFinite(Number(line.unitPrice)) ||
 				Number(line.unitPrice) < 0
 			) {
-				throw new Error(`Unit price on line ${index + 1} cannot be negative.`)
+				throw new Error(`Enter a valid, non-negative unit price on line ${index + 1}.`)
 			}
 			return {
 				productServiceId,
@@ -1813,6 +1838,7 @@ export default function SalesInvoicePage() {
 		})
 		const manualNotes = [
 			formState.notes.trim(),
+			ocrSourceReference.trim() ? `Source invoice no.: ${ocrSourceReference.trim()}` : "",
 			`Sold to: ${formState.customerName.trim()}`,
 			formState.customerTin.trim() ? `TIN: ${formState.customerTin.trim()}` : "",
 			formState.customerAddress.trim()
@@ -2342,10 +2368,28 @@ export default function SalesInvoicePage() {
 													From your company’s invoice series. The number is confirmed when saved.
 												</p>
 											</div>
+											{ocrImported.current ? (
+												<div className="min-w-0 space-y-2 md:col-span-2">
+													<Label htmlFor="invoice-source-reference">Source Invoice Reference</Label>
+													<Input
+														id="invoice-source-reference"
+														value={ocrSourceReference}
+														onChange={event => setOcrSourceReference(event.target.value)}
+														placeholder="Invoice number printed on the scanned document"
+													/>
+													<p className="text-muted-foreground text-xs">
+														Saved with the invoice notes for reference to the scanned document.
+													</p>
+												</div>
+											) : null}
 											<div className="min-w-0 space-y-2 md:col-span-2">
 												<Label htmlFor="invoice-document-type">Invoice Type</Label>
 												<Select
-													value={formState.documentType}
+													value={
+														ocrNeedsDocumentTypeReview && allowedDocumentTypes.length > 1
+															? ""
+															: formState.documentType
+													}
 													disabled={allowedDocumentTypes.length < 2}
 													onValueChange={value =>
 														updateForm("documentType", value ?? "sales_invoice")
@@ -2403,14 +2447,20 @@ export default function SalesInvoicePage() {
 											<div className="min-w-0 space-y-2">
 												<Label htmlFor="invoice-sales-type">Sales Type</Label>
 												<Select
-													value={formState.salesType}
+													value={ocrNeedsSalesTypeReview ? "" : formState.salesType}
 													onValueChange={value =>
 														updateForm("salesType", value === "credit" ? "credit" : "cash")
 													}
 												>
 													<SelectTrigger id="invoice-sales-type" className="h-9 w-full">
 														<SelectValue>
-															{value => (value === "credit" ? "Charge Sales" : "Cash Sales")}
+															{value =>
+																value === "credit"
+																	? "Charge Sales"
+																	: value === "cash"
+																		? "Cash Sales"
+																		: "Select sales type"
+															}
 														</SelectValue>
 													</SelectTrigger>
 													<SelectContent>
@@ -2471,12 +2521,12 @@ export default function SalesInvoicePage() {
 													id="invoice-due-date"
 													type="date"
 													value={formState.dueDate}
-													disabled={formState.salesType === "cash"}
+													disabled={formState.salesType === "cash" && !ocrNeedsSalesTypeReview}
 													aria-describedby="invoice-due-date-help"
 													onChange={event => updateForm("dueDate", event.target.value)}
 												/>
 												<p id="invoice-due-date-help" className="text-muted-foreground text-xs">
-													{formState.salesType === "cash"
+													{formState.salesType === "cash" && !ocrNeedsSalesTypeReview
 														? "Not needed for cash sales."
 														: "Required when the customer will pay later."}
 												</p>
@@ -2718,13 +2768,13 @@ export default function SalesInvoicePage() {
 																			<SelectValue />
 																		</SelectTrigger>
 																		<SelectContent>
-																			{[...new Set([...invoiceUnitOptions, line.unit])].map(
-																				unit => (
+																			{[...new Set([...invoiceUnitOptions, line.unit])]
+																				.filter(Boolean)
+																				.map(unit => (
 																					<SelectItem key={unit} value={unit}>
 																						{unit}
 																					</SelectItem>
-																				)
-																			)}
+																				))}
 																		</SelectContent>
 																	</Select>
 																</TableCell>
@@ -2733,7 +2783,7 @@ export default function SalesInvoicePage() {
 																		{formState.documentType === "service_invoice"
 																			? "Service"
 																			: "Product"}{" "}
-																		from Products & Services
+																		catalog link (optional)
 																	</div>
 																	<Popover
 																		open={openProductServiceLineId === line.id}
@@ -2753,7 +2803,7 @@ export default function SalesInvoicePage() {
 																				>
 																					<span className="truncate">
 																						{productServiceDisplay(selectedItem) ||
-																							`Select ${formState.documentType === "service_invoice" ? "a service" : "a product"}`}
+																							"Use invoice description only"}
 																					</span>
 																				</Button>
 																			}
@@ -2799,6 +2849,17 @@ export default function SalesInvoicePage() {
 																			<div className="border-t p-2">
 																				<Button
 																					type="button"
+																					variant="ghost"
+																					className="mb-2 w-full"
+																					onClick={() => {
+																						updateLine(line.id, "productServiceId", "")
+																						setOpenProductServiceLineId(null)
+																					}}
+																				>
+																					Use invoice description only
+																				</Button>
+																				<Button
+																					type="button"
 																					variant="outline"
 																					className="w-full"
 																					onClick={() => {
@@ -2819,8 +2880,10 @@ export default function SalesInvoicePage() {
 																			? "Nature of Service"
 																			: "Item Description"}
 																	</div>
-																	<Input
+																	<Textarea
 																		id={`invoice-line-${index}-articles`}
+																		rows={2}
+																		className="min-h-16 resize-y"
 																		aria-label={`Articles line ${index + 1}`}
 																		value={line.description}
 																		onChange={event =>
@@ -2833,8 +2896,8 @@ export default function SalesInvoicePage() {
 																		}
 																	/>
 																	<div className="text-muted-foreground mt-1 text-xs">
-																		Choose a catalog item above; this text can be edited for the
-																		invoice wording.
+																		Enter the description printed on the invoice. A catalog link is
+																		optional.
 																	</div>
 																</TableCell>
 																<TableCell className="order-4 block p-0 align-top">

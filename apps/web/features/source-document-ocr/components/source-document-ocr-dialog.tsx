@@ -22,6 +22,7 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { Textarea } from "@/core/components/ui/textarea"
 
 import { isOcrResult, ocrErrorMessage, validateOcrFile } from "../lib/ocr-client"
 
@@ -67,6 +68,8 @@ const CORE_FIELDS: Partial<Record<SourceDocumentOcrType, string[]>> = {
 		"customer_tin",
 		"customer_address",
 		"terms",
+		"total_amount_due",
+		"vat_amount",
 	],
 	"purchase-invoices": [
 		"invoice_number",
@@ -76,6 +79,8 @@ const CORE_FIELDS: Partial<Record<SourceDocumentOcrType, string[]>> = {
 		"vendor_address",
 		"due_date",
 		"terms",
+		"total_amount_due",
+		"vat_amount",
 	],
 }
 const FIELD_LABELS: Record<string, string> = {
@@ -85,6 +90,8 @@ const FIELD_LABELS: Record<string, string> = {
 	vendor_address: "Supplier address",
 	document_date: "Invoice date",
 	invoice_number: "Invoice number",
+	total_amount_due: "Total amount due",
+	vat_amount: "VAT amount",
 }
 function labelForField(key: string) {
 	return (
@@ -390,10 +397,49 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 										...table,
 										rows: table.rows.map((row, r) =>
 											r === rowIndex
-												? row.map((cell, c) => (c === columnIndex ? value : cell))
+												? table.headers.map((_, c) => (c === columnIndex ? value : (row[c] ?? "")))
 												: row
 										),
 									}
+								: table
+						),
+					}
+				: previous
+		)
+	}
+	function addLine(tableIndex?: number) {
+		setResult(previous => {
+			if (!previous) return previous
+			if (tableIndex === undefined) {
+				return {
+					...previous,
+					tables: [
+						...previous.tables,
+						{
+							headers: ["Description", "Quantity", "Unit", "Unit price", "Amount"],
+							rows: [["", "", "", "", ""]],
+						},
+					],
+				}
+			}
+			return {
+				...previous,
+				tables: previous.tables.map((table, index) =>
+					index === tableIndex
+						? { ...table, rows: [...table.rows, table.headers.map(() => "")] }
+						: table
+				),
+			}
+		})
+	}
+	function removeLine(tableIndex: number, rowIndex: number) {
+		setResult(previous =>
+			previous
+				? {
+						...previous,
+						tables: previous.tables.map((table, index) =>
+							index === tableIndex
+								? { ...table, rows: table.rows.filter((_, row) => row !== rowIndex) }
 								: table
 						),
 					}
@@ -614,11 +660,24 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 									</div>
 									{result.tables.map((table, tableIndex) => (
 										<div key={tableIndex} className="overflow-hidden rounded-lg border">
-											<h4 className="border-b px-3 py-2 text-xs font-semibold">
-												{tableIndex === 0
-													? "Detected line items"
-													: `Detected table ${tableIndex + 1}`}
-											</h4>
+											<div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
+												<h4 className="text-xs font-semibold">
+													{tableIndex === 0
+														? "Detected line items"
+														: `Detected table ${tableIndex + 1}`}
+												</h4>
+												{supportsCamera ? (
+													<Button
+														type="button"
+														variant="outline"
+														size="sm"
+														onClick={() => addLine(tableIndex)}
+														aria-label={`Add line to table ${tableIndex + 1}`}
+													>
+														Add line item
+													</Button>
+												) : null}
+											</div>
 											<div className="max-h-64 max-w-full overflow-auto overscroll-contain">
 												<table className="w-full min-w-[480px] text-left text-xs">
 													<thead className="bg-muted sticky top-0">
@@ -628,28 +687,64 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 																	{header || `Column ${columnIndex + 1}`}
 																</th>
 															))}
+															{supportsCamera ? (
+																<th className="p-2">
+																	<span className="sr-only">Actions</span>
+																</th>
+															) : null}
 														</tr>
 													</thead>
 													<tbody>
 														{table.rows.map((row, rowIndex) => (
 															<tr key={rowIndex} className="border-t">
-																{row.map((cell, columnIndex) => (
+																{table.headers.map((header, columnIndex) => (
 																	<td key={columnIndex} className="p-1.5">
-																		<Input
-																			value={cell}
-																			aria-label={`Table ${tableIndex + 1}, row ${rowIndex + 1}, ${table.headers[columnIndex] || `column ${columnIndex + 1}`}`}
-																			onChange={event =>
-																				editCell(
-																					tableIndex,
-																					rowIndex,
-																					columnIndex,
-																					event.target.value
-																				)
-																			}
-																			className="h-8 min-w-24 text-xs"
-																		/>
+																		{/description|nature|particular|article|service|item/i.test(
+																			header
+																		) ? (
+																			<Textarea
+																				value={row[columnIndex] ?? ""}
+																				aria-label={`Table ${tableIndex + 1}, row ${rowIndex + 1}, ${header || `column ${columnIndex + 1}`}`}
+																				onChange={event =>
+																					editCell(
+																						tableIndex,
+																						rowIndex,
+																						columnIndex,
+																						event.target.value
+																					)
+																				}
+																				className="min-h-16 min-w-52 text-xs"
+																			/>
+																		) : (
+																			<Input
+																				value={row[columnIndex] ?? ""}
+																				aria-label={`Table ${tableIndex + 1}, row ${rowIndex + 1}, ${table.headers[columnIndex] || `column ${columnIndex + 1}`}`}
+																				onChange={event =>
+																					editCell(
+																						tableIndex,
+																						rowIndex,
+																						columnIndex,
+																						event.target.value
+																					)
+																				}
+																				className="h-8 min-w-24 text-xs"
+																			/>
+																		)}
 																	</td>
 																))}
+																{supportsCamera ? (
+																	<td className="p-1.5">
+																		<Button
+																			type="button"
+																			size="sm"
+																			variant="ghost"
+																			aria-label={`Remove table ${tableIndex + 1} line ${rowIndex + 1}`}
+																			onClick={() => removeLine(tableIndex, rowIndex)}
+																		>
+																			Remove
+																		</Button>
+																	</td>
+																) : null}
 															</tr>
 														))}
 													</tbody>
@@ -657,6 +752,11 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 											</div>
 										</div>
 									))}
+									{supportsCamera && !result.tables.length ? (
+										<Button type="button" variant="outline" onClick={() => addLine()}>
+											Add line item
+										</Button>
+									) : null}
 									{!hasData ? (
 										<p className="text-destructive text-xs">
 											No usable details were detected. Try a clearer photo or enter the missing

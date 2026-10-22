@@ -35,8 +35,8 @@ test("Purchase Invoices accepts a supplier document and View shows saved data an
 	await page.getByRole("button", { name: "Add Purchase Invoice" }).click()
 	const dialog = page.getByRole("dialog", { name: "Create Purchase Invoice" })
 	await expect(dialog).toBeVisible()
-	await expect(dialog.getByLabel("Purchase Invoice No.")).toHaveValue(/^PINV-\d{4}-\d+$/)
-	await expect(dialog.getByLabel("Description")).toHaveValue("Office supplies")
+	await expect(dialog.getByLabel("Purchase Invoice No.")).toHaveValue("")
+	await expect(dialog.getByLabel("Description", { exact: true })).toHaveValue("")
 	await expect(dialog.getByLabel("Invoice Date")).not.toHaveValue("")
 	await expect(dialog.getByText("Upload supplier invoice")).toBeVisible()
 	const invoiceNo = `E2E-PINV-${Date.now()}`
@@ -44,6 +44,8 @@ test("Purchase Invoices accepts a supplier document and View shows saved data an
 	await dialog.getByRole("combobox", { name: "Supplier" }).click()
 	await page.getByRole("option").first().click()
 	await dialog.getByLabel("Description").fill("Uploaded supplier invoice test")
+	await dialog.getByLabel("Quantity for item 1", { exact: true }).fill("10")
+	await dialog.getByLabel("Unit cost for item 1", { exact: true }).fill("1000")
 	await dialog.getByLabel("Supplier Invoice Document").setInputFiles({
 		name: "supplier-invoice.svg",
 		mimeType: "image/svg+xml",

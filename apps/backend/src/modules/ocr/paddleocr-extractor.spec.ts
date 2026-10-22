@@ -69,7 +69,245 @@ function printedInvoice() {
 	])
 }
 
+function recognizedServiceInvoice() {
+	// Bounding envelopes and recognition scores from a local PP-OCRv5 run over a
+	// Philippine service invoice. In particular, the total is below and to the
+	// right of its label, and neither merchant details nor its No. use full labels.
+	const raw = response([
+		line("EXAMPLE PROFESSIONAL SERVICES INC.", 68, 58, 710, 0.940607, 39),
+		line("123 Sample Street, Makati City", 68, 110, 396, 0.981748, 35),
+		line("VAT Reg. TIN: 123-456-789-000", 69, 156, 412, 0.985722, 31),
+		line("SERVICE INVOICE", 68, 248, 302, 0.98827, 38),
+		line("No.SI-2026-0187", 938, 251, 273, 0.976588, 37),
+		line("Date:10/22/2026", 938, 311, 223, 0.999222, 31),
+		line("Sold To: SAMPLE CUSTOMER CORPORATION", 68, 364, 618, 0.967998, 34),
+		line("TIN: 987-654-321-000", 69, 421, 282, 0.99475, 31),
+		line("Terms: 30 days", 935, 419, 202, 0.994483, 37),
+		line("Address: 45 Test Avenue, Quezon City", 67, 473, 496, 0.970935, 38),
+		line("QTY", 62, 613, 73, 0.998465, 46),
+		line("UNIT", 185, 617, 74, 0.998908, 38),
+		line("NATURE OF SERVICE", 327, 618, 297, 0.978724, 33),
+		line("UNIT PRICE", 1057, 618, 163, 0.994054, 34),
+		line("AMOUNT", 1295, 617, 129, 0.995969, 38),
+		line("2", 69, 697, 27, 0.997683, 42),
+		line("hours", 182, 696, 85, 0.999016, 40),
+		line("On-site network troubleshooting", 328, 696, 404, 0.998436, 40),
+		line("1,500.00", 1055, 696, 121, 0.99602, 42),
+		line("3,000.00", 1295, 698, 121, 0.996598, 41),
+		line("1", 70, 789, 25, 0.999375, 37),
+		line("lot", 184, 787, 43, 0.990898, 40),
+		line("Accounting system configuration", 328, 791, 412, 0.982114, 34),
+		line("2,000.00", 1053, 786, 123, 0.996846, 42),
+		line("2,000.00", 1293, 785, 124, 0.996282, 44),
+		line("VATable Sales", 905, 1027, 196, 0.981597, 37),
+		line("5,000.00", 1263, 1025, 123, 0.995892, 44),
+		line("VAT (12%)", 903, 1096, 150, 0.959131, 42),
+		line("600.00", 1265, 1098, 97, 0.998977, 36),
+		line("TOTAL AMOUNT DUE", 909, 1198, 288, 0.981988, 34),
+		line("5,600.00", 1265, 1258, 121, 0.997049, 39),
+	])
+	raw.height = 1900
+	return raw
+}
+
 describe("PaddleOCR invoice extraction", () => {
+	it("extracts the measured service invoice's actual parties, service rows, and stacked total", () => {
+		const raw = recognizedServiceInvoice()
+		raw.lines.reverse()
+		const result = parsePaddleOcrResult(raw, "purchase-invoices")
+		expect(
+			Object.fromEntries(Object.entries(result.fields).map(([key, field]) => [key, field.value]))
+		).toEqual({
+			invoice_number: "SI-2026-0187",
+			document_date: "10/22/2026",
+			vendor_name: "EXAMPLE PROFESSIONAL SERVICES INC.",
+			vendor_address: "123 Sample Street, Makati City",
+			vendor_tin: "123-456-789-000",
+			customer_name: "SAMPLE CUSTOMER CORPORATION",
+			customer_address: "45 Test Avenue, Quezon City",
+			customer_tin: "987-654-321-000",
+			terms: "30 days",
+			vatable_sales: "5,000.00",
+			vat_amount: "600.00",
+			total_amount_due: "5,600.00",
+		})
+		expect(result.tables).toEqual([
+			{
+				headers: ["Quantity", "Unit", "Description", "Unit price", "Amount"],
+				rows: [
+					["2", "hours", "On-site network troubleshooting", "1,500.00", "3,000.00"],
+					["1", "lot", "Accounting system configuration", "2,000.00", "2,000.00"],
+				],
+			},
+		])
+		expect(result.warnings.join(" ")).not.toMatch(/could not be identified|could not be assigned/)
+	})
+
+	it("keeps long service descriptions in their column and does not mistake VAT services for totals", () => {
+		const raw = recognizedServiceInvoice()
+		raw.lines.find(item => item.text === "On-site network troubleshooting")!.text =
+			"VAT compliance review and bookkeeping for the month of October"
+		raw.lines.find(item => item.text.startsWith("VAT compliance"))!.box[1][0] = 1240
+		raw.lines.find(item => item.text.startsWith("VAT compliance"))!.box[2][0] = 1240
+		const result = parsePaddleOcrResult(raw, "invoices")
+		expect(result.tables[0]?.rows[0]).toEqual([
+			"2",
+			"hours",
+			"VAT compliance review and bookkeeping for the month of October",
+			"1,500.00",
+			"3,000.00",
+		])
+		expect(result.tables[0]?.rows).toHaveLength(2)
+	})
+
+	it("reassembles stacked service headers and handwritten descriptions on a different baseline", () => {
+		const result = parsePaddleOcrResult(
+			response([
+				line("QTY", 100, 100, 60),
+				line("UNIT", 200, 100, 60),
+				line("NATURE OF", 320, 100, 160),
+				line("SERVICE", 320, 130, 130),
+				line("UNIT", 1030, 100, 70),
+				line("PRICE", 1030, 130, 80),
+				line("AMOUNT", 1280, 100, 130),
+				line("Emergency", 320, 210, 180, 0.65),
+				line("server repair", 510, 215, 240, 0.74),
+				line("2", 110, 245, 30, 0.72),
+				line("hrs", 205, 240, 60, 0.79),
+				line("1,5OO.OO", 1030, 245, 140, 0.62),
+				line("3,000.00", 1280, 243, 150, 0.81),
+				line("including on-site configuration", 320, 275, 490, 0.76),
+				line("Total Due: 3,000.00", 1000, 380, 420),
+			]),
+			"invoices"
+		)
+		expect(result.tables).toEqual([
+			{
+				headers: ["Quantity", "Unit", "Description", "Unit price", "Amount"],
+				rows: [
+					[
+						"2",
+						"hrs",
+						"Emergency server repair including on-site configuration",
+						"1,5OO.OO",
+						"3,000.00",
+					],
+				],
+			},
+		])
+		expect(result.warnings.join(" ")).toMatch(/line-item text has low recognition confidence/)
+	})
+
+	it("recognizes a complete header row returned in a single OCR box", () => {
+		const result = parsePaddleOcrResult(
+			response([
+				line("Description Quantity Unit price Amount", 100, 100, 1300),
+				line("Monthly technical support", 100, 180, 550),
+				line("3", 700, 180, 30),
+				line("500.00", 1000, 180, 120),
+				line("1,500.00", 1280, 180, 130),
+			]),
+			"invoices"
+		)
+		expect(result.tables).toEqual([
+			{
+				headers: ["Description", "Quantity", "Unit price", "Amount"],
+				rows: [["Monthly technical support", "3", "500.00", "1,500.00"]],
+			},
+		])
+	})
+
+	it("reads each explicit metadata label when OCR returns several fields in one box", () => {
+		const result = parsePaddleOcrResult(
+			response([
+				line("Invoice No: SI-0187 Date: 10/22/2026 Terms: 30 days", 100, 100, 1300),
+				line(
+					"Sold To: Customer Corporation TIN: 987-654-321-000 Address: 45 Test Avenue, Quezon City",
+					100,
+					200,
+					1300
+				),
+			]),
+			"invoices"
+		)
+		expect(result.fields.invoice_number?.value).toBe("SI-0187")
+		expect(result.fields.document_date?.value).toBe("10/22/2026")
+		expect(result.fields.terms?.value).toBe("30 days")
+		expect(result.fields.customer_name?.value).toBe("Customer Corporation")
+		expect(result.fields.customer_tin?.value).toBe("987-654-321-000")
+		expect(result.fields.customer_address?.value).toBe("45 Test Avenue, Quezon City")
+	})
+
+	it("retains an explicitly labelled nature of service without replacing it with a product name", () => {
+		const result = parsePaddleOcrResult(
+			response([line("Nature of Service: Repair of customer's existing printer", 100, 100, 1000)]),
+			"invoices"
+		)
+		expect(result.fields.description?.value).toBe("Repair of customer's existing printer")
+	})
+
+	it("requires invoice-heading context for bare No. and merchant-header identities", () => {
+		const result = parsePaddleOcrResult(
+			response([
+				line("Example Services Inc.", 100, 100, 500),
+				line("No. 00123", 1000, 150),
+				line("TIN: 123-456-789-000", 100, 200, 450),
+			]),
+			"invoices"
+		)
+		expect(result.fields).toEqual({})
+	})
+
+	it("does not fill amounts from dates, TINs, or invoice-number text", () => {
+		const result = parsePaddleOcrResult(
+			response([
+				line("Total Due: 2026-10-22", 100, 100, 500),
+				line("VAT Amount: Invoice 001", 100, 200, 500),
+				line("Amount Due: 123-456-789-000", 100, 300, 500),
+			]),
+			"invoices"
+		)
+		expect(result.fields).toEqual({})
+		expect(result.warnings.join(" ")).toMatch(/could not be identified as an amount/)
+	})
+
+	it("keeps the invoice date separate from its payment due date", () => {
+		const result = parsePaddleOcrResult(
+			response([
+				line("Invoice Date: 10/22/2026 Payment Due Date: 11/21/2026", 100, 100, 1200),
+				line("Date Prepared: 10/20/2026", 100, 200, 500),
+			]),
+			"invoices"
+		)
+		expect(result.fields.document_date?.value).toBe("10/22/2026")
+		expect(result.fields.due_date?.value).toBe("11/21/2026")
+	})
+
+	it("does not mistake unknown date-prefixed labels for an invoice date", () => {
+		const result = parsePaddleOcrResult(
+			response([
+				line("Date Prepared: 10/20/2026", 100, 100, 500),
+				line("Payment Due: November 21, 2026", 100, 200, 600),
+			]),
+			"invoices"
+		)
+		expect(result.fields.document_date).toBeUndefined()
+		expect(result.fields.due_date?.value).toBe("November 21, 2026")
+	})
+
+	it("reassembles merchant-header fragments while keeping generic TINs in their party section", () => {
+		const raw = recognizedServiceInvoice()
+		raw.lines = raw.lines.filter(item => item.text !== "EXAMPLE PROFESSIONAL SERVICES INC.")
+		raw.lines.push(
+			line("EXAMPLE PROFESSIONAL", 68, 58, 430, 0.98, 39),
+			line("SERVICES INC.", 510, 58, 268, 0.97, 39)
+		)
+		const result = parsePaddleOcrResult(raw, "invoices")
+		expect(result.fields.vendor_name?.value).toBe("EXAMPLE PROFESSIONAL SERVICES INC.")
+		expect(result.fields.vendor_tin?.value).toBe("123-456-789-000")
+		expect(result.fields.customer_tin?.value).toBe("987-654-321-000")
+	})
+
 	it("reads unsorted layout rows, distinct parties, metadata, complete line items and totals", () => {
 		const raw = printedInvoice()
 		raw.lines.reverse()
@@ -210,6 +448,19 @@ describe("PaddleOCR invoice extraction", () => {
 				line("VAT (12%)", 100, 100, 160),
 				line("TOTAL DUE", 100, 130, 200),
 				line("1,120.00", 100, 165, 180),
+			]),
+			"invoices"
+		)
+		expect(result.fields.vat_amount).toBeUndefined()
+		expect(result.fields.total_amount_due?.value).toBe("1,120.00")
+	})
+
+	it("does not borrow a later total when its label is indented differently from an empty VAT field", () => {
+		const result = parsePaddleOcrResult(
+			response([
+				line("VAT (12%)", 100, 100, 160),
+				line("TOTAL DUE", 500, 130, 200),
+				line("1,120.00", 1000, 165, 180),
 			]),
 			"invoices"
 		)

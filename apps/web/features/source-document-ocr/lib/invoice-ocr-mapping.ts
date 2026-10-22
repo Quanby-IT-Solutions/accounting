@@ -4,7 +4,16 @@ export type InvoiceOcrInput = {
 }
 
 export function invoiceOcrField(input: InvoiceOcrInput, ...keys: string[]) {
-	return keys.map(key => input.fields[key]?.value?.trim() ?? "").find(Boolean) ?? ""
+	for (const key of keys) {
+		const exact = input.fields[key]?.value?.trim()
+		if (exact) return exact
+		const normalizedKey = header(key)
+		const candidates = Object.entries(input.fields)
+			.filter(([name, field]) => header(name) === normalizedKey && field.value?.trim())
+			.map(([, field]) => field.value!.trim())
+		if (new Set(candidates).size === 1) return candidates[0]!
+	}
+	return ""
 }
 
 export function invoiceOcrTotals(input: InvoiceOcrInput) {
@@ -16,6 +25,17 @@ export function invoiceOcrTotals(input: InvoiceOcrInput) {
 		total: amount("total_amount_due", "total_amount", "total_sales_vat_inclusive"),
 		vat: amount("vat_amount", "tax_amount"),
 	}
+}
+
+export function invoiceOcrHasUnreadableAmounts(input: InvoiceOcrInput) {
+	return [
+		invoiceOcrField(input, "total_amount_due", "total_amount", "total_sales_vat_inclusive"),
+		invoiceOcrField(input, "vat_amount", "tax_amount"),
+	].some(value => {
+		if (!value) return false
+		const parsed = parseInvoiceOcrNumber(value)
+		return parsed === null || parsed < 0
+	})
 }
 
 export function invoiceOcrAmountMismatch(computed: number, source: string) {
@@ -103,6 +123,7 @@ export function normalizeInvoiceOcrDate(value: string) {
 
 function header(value: string) {
 	return value
+		.replace(/([a-z])([A-Z])/g, "$1 $2")
 		.toLowerCase()
 		.replace(/[^a-z0-9]+/g, " ")
 		.trim()
@@ -129,7 +150,15 @@ export function invoiceOcrLines(input: InvoiceOcrInput) {
 		const descriptionColumn = column(table.headers, [
 			"description",
 			"item description",
+			"nature of service",
+			"nature of services",
+			"service description",
+			"description of service",
+			"description of services",
+			"description nature of service",
 			"description of goods",
+			"goods services",
+			"product service",
 			"articles",
 			"article",
 			"particulars",
@@ -138,7 +167,13 @@ export function invoiceOcrLines(input: InvoiceOcrInput) {
 			"service",
 		])
 		if (descriptionColumn < 0) continue
-		const quantityColumn = column(table.headers, ["quantity", "qty", "qty ordered"])
+		const quantityColumn = column(table.headers, [
+			"quantity",
+			"qty",
+			"qty ordered",
+			"qty unit",
+			"quantity unit",
+		])
 		const unitColumn = column(table.headers, ["unit", "uom", "unit of measure"])
 		const priceColumn = column(table.headers, ["unit price", "unit cost", "price", "rate", "cost"])
 		const amountColumn = column(table.headers, [
@@ -153,10 +188,14 @@ export function invoiceOcrLines(input: InvoiceOcrInput) {
 			const description = row[descriptionColumn]?.trim() ?? ""
 			if (
 				!description ||
-				/^(?:sub\s*total|grand total|total(?: amount)?|vat|tax|amount due)\s*:?$/i.test(description)
+				/^(?:sub\s*total|grand total|total(?: amount| sales| due| amount due)?|vat(?: amount|able sales| exempt sales| zero rated sales)?|tax(?: amount)?|amount due|less vat|amount net of vat|discount|withholding tax)$/.test(
+					header(description)
+				)
 			)
 				continue
-			const quantity = quantityColumn >= 0 ? parseInvoiceOcrNumber(row[quantityColumn]) : null
+			const rawQuantity = quantityColumn >= 0 ? (row[quantityColumn]?.trim() ?? "") : ""
+			const quantityAndUnit = /^(\d+(?:[.,]\d+)?)\s+([a-z][a-z .\/-]*)$/i.exec(rawQuantity)
+			const quantity = parseInvoiceOcrNumber(quantityAndUnit?.[1] ?? rawQuantity)
 			const amount = amountColumn >= 0 ? parseInvoiceOcrNumber(row[amountColumn]) : null
 			const price = priceColumn >= 0 ? parseInvoiceOcrNumber(row[priceColumn]) : null
 			const tax = taxColumn >= 0 ? parseInvoiceOcrNumber(row[taxColumn]) : null
@@ -164,10 +203,32 @@ export function invoiceOcrLines(input: InvoiceOcrInput) {
 				price ?? (amount !== null && quantity !== null && quantity > 0 ? amount / quantity : null)
 			lines.push({
 				description,
-				quantity: quantity === null ? "" : String(quantity),
-				unit: unitColumn >= 0 ? (row[unitColumn]?.trim() ?? "") : "",
+				quantity: quantity === null || quantity <= 0 ? "" : String(quantity),
+				unit: (unitColumn >= 0 ? row[unitColumn]?.trim() : "") || quantityAndUnit?.[2] || "",
 				unitPrice: unitPrice === null || unitPrice < 0 ? "" : unitPrice.toFixed(2),
 				...(tax !== null && tax >= 0 ? { taxAmount: tax.toFixed(2) } : {}),
+			})
+		}
+	}
+	// Some service invoices contain one labeled service instead of a line-item table.
+	// Use only explicit item fields; totals alone cannot establish quantity or price.
+	if (!lines.length) {
+		const description = invoiceOcrField(
+			input,
+			"item_description",
+			"nature_of_service",
+			"service_description",
+			"description_of_goods",
+			"description"
+		)
+		if (description) {
+			const quantity = parseInvoiceOcrNumber(invoiceOcrField(input, "quantity", "qty"))
+			const price = parseInvoiceOcrNumber(invoiceOcrField(input, "unit_price", "unit_cost", "rate"))
+			lines.push({
+				description,
+				quantity: quantity !== null && quantity > 0 ? String(quantity) : "",
+				unit: invoiceOcrField(input, "unit", "uom", "unit_of_measure"),
+				unitPrice: price !== null && price >= 0 ? price.toFixed(2) : "",
 			})
 		}
 	}

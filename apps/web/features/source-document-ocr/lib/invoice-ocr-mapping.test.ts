@@ -9,6 +9,8 @@ import {
 } from "../../sales-invoice-official-receipt/lib/sales-invoice-form-model"
 import {
 	invoiceOcrAmountMismatch,
+	invoiceOcrField,
+	invoiceOcrHasUnreadableAmounts,
 	invoiceOcrLines,
 	invoiceOcrTotals,
 	matchInvoiceOcrParty,
@@ -184,6 +186,102 @@ test("purchase VAT remains separate from unit cost and reconciles against the so
 	assert.equal(invoiceOcrAmountMismatch(1000, multiple.sourceAmounts.total), true)
 })
 
+test("purchase VAT is allocated across verified taxable lines without changing their unit costs", () => {
+	const input = {
+		fields: {
+			vatable_sales: { value: "5000.00" },
+			vat_amount: { value: "600.00" },
+			total_amount_due: { value: "5600.00" },
+		},
+		tables: [
+			{
+				headers: ["Description", "Qty", "Unit Price"],
+				rows: [
+					["Equipment inspection", "1", "3000.00"],
+					["Service report", "1", "2000.00"],
+				],
+			},
+		],
+	}
+	const result = normalizePurchaseInvoiceOcr(input)
+	assert.deepEqual(
+		result.lines.map(line => line.taxAmount),
+		["360.00", "240.00"]
+	)
+	assert.deepEqual(
+		result.lines.map(line => line.unitCost),
+		["3000.00", "2000.00"]
+	)
+	const total = result.lines.reduce(
+		(sum, line) => sum + Number(line.quantity) * Number(line.unitCost) + Number(line.taxAmount),
+		0
+	)
+	assert.equal(invoiceOcrAmountMismatch(total, result.sourceAmounts.total), false)
+	assert.equal(
+		result.lines.reduce((sum, line) => sum + Number(line.taxAmount), 0),
+		600
+	)
+	for (const fields of [
+		{
+			...input.fields,
+			vatable_sales: { value: "3000.00" },
+			vat_exempt_sales: { value: "2000.00" },
+		},
+		{ ...input.fields, vat_exempt_sales: { value: "?" } },
+		{ ...input.fields, vat_zero_rated_sales: { value: "100.00" } },
+		{ ...input.fields, total_amount_due: { value: "5500.00" } },
+	]) {
+		assert.deepEqual(
+			normalizePurchaseInvoiceOcr({ ...input, fields }).lines.map(line => line.taxAmount),
+			["", ""]
+		)
+	}
+	const partial = normalizePurchaseInvoiceOcr({
+		...input,
+		tables: [
+			{
+				headers: ["Description", "Qty", "Unit Price", "VAT"],
+				rows: [
+					["Inspection", "1", "3000", "360"],
+					["Report", "1", "2000", ""],
+				],
+			},
+		],
+	})
+	assert.deepEqual(
+		partial.lines.map(line => line.taxAmount),
+		["360.00", ""]
+	)
+})
+
+test("purchase VAT allocation preserves every source cent when shares need rounding", () => {
+	const result = normalizePurchaseInvoiceOcr({
+		fields: {
+			vatable_sales: { value: "0.15" },
+			vat_amount: { value: "0.02" },
+			total_amount_due: { value: "0.17" },
+		},
+		tables: [
+			{
+				headers: ["Description", "Qty", "Unit Price"],
+				rows: [
+					["A", "1", "0.05"],
+					["B", "1", "0.05"],
+					["C", "1", "0.05"],
+				],
+			},
+		],
+	})
+	assert.deepEqual(
+		result.lines.map(line => line.taxAmount),
+		["0.01", "0.01", "0.00"]
+	)
+	assert.equal(
+		result.lines.reduce((sum, line) => sum + Math.round(Number(line.taxAmount) * 100), 0),
+		2
+	)
+})
+
 test("reconciliation prefers the amount due and blocks differences above one cent", () => {
 	const source = invoiceOcrTotals({
 		fields: { total_amount_due: { value: "1120" }, total_amount: { value: "1200" } },
@@ -234,4 +332,167 @@ test("the selected invoice tax and price basis override stale line settings", ()
 	})
 	assert.equal(exclusive.vatAmount, "120.00")
 	assert.equal(exclusive.totalAmountDue, "1120.00")
+})
+
+test("scanned service descriptions, combined quantity/unit and zero prices survive both forms", () => {
+	const description = "Site inspection and report\nCovering the October maintenance visit"
+	const input = {
+		fields: {},
+		tables: [
+			{
+				headers: ["Nature of Service", "QTY. / UNIT", "Unit Price (PHP)", "Amount"],
+				rows: [
+					[description, "2 hrs", "0.00", "0.00"],
+					["VAT-Exempt Sales", "", "", "0.00"],
+				],
+			},
+		],
+	}
+	const sales = normalizeSalesInvoiceOcr(input).lines
+	const purchase = normalizePurchaseInvoiceOcr(input).lines
+	assert.equal(sales.length, 1)
+	assert.equal(sales[0]?.description, description)
+	assert.equal(sales[0]?.productServiceId, "")
+	assert.equal(sales[0]?.quantity, "2")
+	assert.equal(sales[0]?.unit, "hrs")
+	assert.equal(sales[0]?.unitPrice, "0.00")
+	assert.equal(purchase[0]?.description, description)
+	assert.equal(purchase[0]?.unitCost, "0.00")
+})
+
+test("buyer and seller field aliases stay separate and recognize printed field labels", () => {
+	const input = {
+		fields: {
+			"Buyer Name": { value: "Scanned Buyer" },
+			"buyerTIN": { value: "123-456-789-000" },
+			"buyer_address": { value: "Scanned buyer address" },
+			"seller_name": { value: "Scanned Seller" },
+			"seller_tin": { value: "987-654-321-000" },
+			"seller_address": { value: "Scanned seller address" },
+			"document_number": { value: "SVC-2026-105" },
+			"invoice_date": { value: "22 October 2026" },
+		},
+		tables: [],
+	}
+	const sales = normalizeSalesInvoiceOcr(input)
+	const purchase = normalizePurchaseInvoiceOcr(input)
+	assert.equal(sales.customerName, "Scanned Buyer")
+	assert.equal(sales.customerTin, "123-456-789-000")
+	assert.equal(sales.customerAddress, "Scanned buyer address")
+	assert.equal(purchase.supplierName, "Scanned Seller")
+	assert.equal(purchase.supplierTin, "987-654-321-000")
+	assert.equal(purchase.supplierAddress, "Scanned seller address")
+	assert.equal(sales.invoiceNumber, "SVC-2026-105")
+	assert.equal(purchase.invoiceNo, "SVC-2026-105")
+	assert.equal(sales.transactionDate, "2026-10-22")
+	assert.equal(purchase.invoiceDate, "2026-10-22")
+	assert.equal(
+		invoiceOcrField(
+			{ fields: { ...input.fields, customer_name: { value: "Reviewed buyer" } }, tables: [] },
+			"customer_name",
+			"buyer_name"
+		),
+		"Reviewed buyer"
+	)
+})
+
+test("a labeled service without a table stays a custom line without invented quantity or price", () => {
+	const input = {
+		fields: {
+			nature_of_service: { value: "Custom engineering consultation" },
+			total_amount: { value: "1500.00" },
+		},
+		tables: [],
+	}
+	const sales = normalizeSalesInvoiceOcr(input).lines[0]!
+	assert.equal(sales.description, "Custom engineering consultation")
+	assert.equal(sales.productServiceId, "")
+	assert.equal(sales.quantity, "")
+	assert.equal(sales.unitPrice, "")
+	assert.equal(sales.unit, "")
+	assert.equal(normalizePurchaseInvoiceOcr(input).lines[0]?.description, sales.description)
+})
+
+test("unreadable or invalid amounts remain empty and are flagged for review", () => {
+	const input = {
+		fields: { total_amount: { value: "O.OO" }, vat_amount: { value: "unknown" } },
+		tables: [
+			{ headers: ["Description", "Qty", "Unit Price"], rows: [["Custom service", "-1", "?"]] },
+		],
+	}
+	assert.equal(invoiceOcrHasUnreadableAmounts(input), true)
+	assert.deepEqual(invoiceOcrTotals(input), { total: "", vat: "" })
+	assert.equal(invoiceOcrLines(input)[0]?.quantity, "")
+	assert.equal(invoiceOcrLines(input)[0]?.unitPrice, "")
+	assert.equal(
+		invoiceOcrHasUnreadableAmounts({ fields: { vat_amount: { value: "0.00" } }, tables: [] }),
+		false
+	)
+})
+
+test("canonical single-service fields from the parser populate description, quantity and unit price", () => {
+	const input = {
+		fields: {
+			description: { value: "Quarterly equipment inspection\nIncluding the signed service report" },
+			quantity: { value: "2" },
+			unit_price: { value: "1,250.00" },
+		},
+		tables: [],
+	}
+	assert.deepEqual(invoiceOcrLines(input), [
+		{
+			description: input.fields.description.value,
+			quantity: "2",
+			unit: "",
+			unitPrice: "1250.00",
+		},
+	])
+	assert.equal(normalizeSalesInvoiceOcr(input).lines[0]?.productServiceId, "")
+	assert.equal(normalizePurchaseInvoiceOcr(input).lines[0]?.unitCost, "1250.00")
+	for (const name of ["Description of Service", "Description of Services"]) {
+		assert.equal(
+			invoiceOcrLines({
+				fields: {},
+				tables: [{ headers: [name, "Qty", "Rate"], rows: [["Inspection", "1", "100"]] }],
+			})[0]?.description,
+			"Inspection"
+		)
+	}
+})
+
+test("document type and payment terms come from explicit source wording", () => {
+	const result = normalizeSalesInvoiceOcr({
+		fields: {
+			terms: { value: "Net 30" },
+			due_date: { value: "2026-11-21" },
+		},
+		tables: [],
+		extractedText: "Example Services Ltd.\nSERVICE INVOICE\nInvoice No. SVC-105",
+	})
+	assert.equal(result.documentType, "service_invoice")
+	assert.equal(result.salesType, "credit")
+	assert.equal(result.dueDate, "2026-11-21")
+	const cash = normalizeSalesInvoiceOcr({
+		fields: { invoice_type: { value: "sales_invoice" } },
+		tables: [],
+		extractedText: "CASH SALES",
+	})
+	assert.equal(cash.documentType, "sales_invoice")
+	assert.equal(cash.salesType, "cash")
+})
+
+test("missing or conflicting invoice and payment headings require confirmation", () => {
+	const missing = normalizeSalesInvoiceOcr({
+		fields: { due_date: { value: "2026-11-21" } },
+		tables: [],
+	})
+	assert.equal(missing.documentType, null)
+	assert.equal(missing.salesType, null)
+	const conflicting = normalizeSalesInvoiceOcr({
+		fields: {},
+		tables: [],
+		extractedText: "SALES INVOICE\nSERVICE INVOICE\nCASH SALES\nCHARGE SALES",
+	})
+	assert.equal(conflicting.documentType, null)
+	assert.equal(conflicting.salesType, null)
 })

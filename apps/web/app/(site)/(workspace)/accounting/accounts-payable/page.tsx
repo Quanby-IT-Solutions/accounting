@@ -48,6 +48,7 @@ import {
 import {
 	invoiceOcrAmountMismatch,
 	invoiceOcrField,
+	invoiceOcrHasUnreadableAmounts,
 	matchInvoiceOcrParty,
 } from "@/features/source-document-ocr/lib/invoice-ocr-mapping"
 
@@ -118,14 +119,14 @@ const EMPTY_PO: PoForm = {
 }
 const EMPTY_INV: InvForm = {
 	supplierId: "",
-	invoiceNo: "PINV-2026-0005",
+	invoiceNo: "",
 	invoiceDate: new Date().toISOString().slice(0, 10),
 	lines: [
 		{
 			id: "line-1",
-			description: "Office supplies",
-			quantity: "10",
-			unitCost: "1000",
+			description: "",
+			quantity: "1",
+			unitCost: "",
 			taxAmount: "0.00",
 		},
 	],
@@ -147,6 +148,11 @@ export default function AccountsPayablePage() {
 		file?: File
 	} | null>(null)
 	const [ocrReview, setOcrReview] = useState<string[]>([])
+	const [ocrSupplier, setOcrSupplier] = useState<{
+		name: string
+		tin: string
+		address: string
+	} | null>(null)
 	const [ocrSourceAmounts, setOcrSourceAmounts] = useState<{ total: string; vat: string } | null>(
 		null
 	)
@@ -218,6 +224,18 @@ export default function AccountsPayablePage() {
 	const vouchers = vouchersQuery.data ?? []
 	const suppliers = suppliersQuery.data ?? []
 	const selectedSupplier = suppliers.find(supplier => String(supplier.id) === invForm.supplierId)
+	useEffect(() => {
+		if (!ocrSupplier) return
+		const matched = matchInvoiceOcrParty(
+			(suppliersQuery.data ?? []).filter(supplier => supplier.status === "Active"),
+			ocrSupplier.name,
+			ocrSupplier.tin
+		)
+		if (!matched) return
+		setInvForm(current =>
+			current.supplierId ? current : { ...current, supplierId: String(matched.id) }
+		)
+	}, [suppliersQuery.data, ocrSupplier])
 	const invoiceSubtotal = invForm.lines.reduce(
 		(sum, line) => sum + parseNumeric(line.quantity) * parseNumeric(line.unitCost),
 		0
@@ -413,6 +431,7 @@ export default function AccountsPayablePage() {
 			setSupplierInvoiceFile(null)
 			setOcrSourceAmounts(null)
 			setOcrReview([])
+			setOcrSupplier(null)
 		} catch (error) {
 			setFormError(error instanceof Error ? error.message : "Failed to create purchase invoice.")
 		} finally {
@@ -436,6 +455,11 @@ export default function AccountsPayablePage() {
 	function commitOcrResult(result: SourceDocumentOcrResult, file?: File) {
 		const extracted = normalizePurchaseInvoiceOcr(result)
 		setOcrSourceAmounts(extracted.sourceAmounts)
+		setOcrSupplier({
+			name: extracted.supplierName,
+			tin: extracted.supplierTin,
+			address: extracted.supplierAddress,
+		})
 		const keepCurrent = ocrSession.current.returnToForm
 		const supplier = matchInvoiceOcrParty(
 			suppliers.filter(item => item.status === "Active"),
@@ -462,7 +486,7 @@ export default function AccountsPayablePage() {
 							: ""
 						: base.supplierId,
 				invoiceNo: extracted.invoiceNo || base.invoiceNo,
-				invoiceDate: extracted.invoiceDate || base.invoiceDate,
+				invoiceDate: extracted.dateNeedsReview ? "" : extracted.invoiceDate || base.invoiceDate,
 				lines: extracted.lines.length ? extracted.lines : base.lines,
 				notes: [
 					base.notes,
@@ -483,7 +507,7 @@ export default function AccountsPayablePage() {
 		setOcrReview(
 			[
 				!supplier
-					? "Select the matching supplier before saving; no unrelated supplier has been selected."
+					? "Confirm the matching supplier before saving. The scanned supplier identity is shown below."
 					: "",
 				!extracted.invoiceDate
 					? "Check the invoice date against the source; it was missing or ambiguous."
@@ -493,6 +517,9 @@ export default function AccountsPayablePage() {
 					: "",
 				extracted.lines.some(line => !line.quantity || !line.unitCost)
 					? "Check the unreadable quantities or unit costs before saving."
+					: "",
+				invoiceOcrHasUnreadableAmounts(result)
+					? "Review the unreadable invoice total or tax against the source document."
 					: "",
 			].filter(Boolean)
 		)
@@ -953,6 +980,14 @@ export default function AccountsPayablePage() {
 													))}
 											</SelectContent>
 										</Select>
+										{ocrSupplier && (ocrSupplier.name || ocrSupplier.tin || ocrSupplier.address) ? (
+											<p className="text-muted-foreground text-xs" data-testid="scanned-supplier">
+												Scanned supplier:{" "}
+												{[ocrSupplier.name, ocrSupplier.tin, ocrSupplier.address]
+													.filter(Boolean)
+													.join(" · ")}
+											</p>
+										) : null}
 										{!suppliersQuery.isLoading && suppliers.length === 0 ? (
 											<div className="text-muted-foreground text-xs">
 												No suppliers found. Add one under Setup → Suppliers.
@@ -1029,11 +1064,12 @@ export default function AccountsPayablePage() {
 															>
 																{index === 0 ? "Description" : `Description for item ${index + 1}`}
 															</Label>
-															<Input
+															<Textarea
 																id={`purchase-description-${line.id}`}
+																rows={2}
 																value={line.description}
 																placeholder="e.g. Office supplies"
-																className="dark:bg-card bg-white"
+																className="dark:bg-card min-h-16 resize-y bg-white"
 																onChange={event =>
 																	updateInvoiceLine(line.id, "description", event.target.value)
 																}
