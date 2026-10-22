@@ -1,6 +1,6 @@
 import { Module } from "@nestjs/common"
 import { ConfigModule } from "@nestjs/config"
-import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from "@nestjs/core"
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from "@nestjs/core"
 import { ScheduleModule } from "@nestjs/schedule"
 import { AuthModule } from "@thallesp/nestjs-better-auth"
 import { ZodSerializerInterceptor, ZodValidationPipe } from "nestjs-zod"
@@ -10,6 +10,7 @@ import { getAuth } from "@repo/auth"
 import { HttpExceptionFilter } from "@/common/filters/http-exception.filter"
 import { CollectionRealtimeInterceptor } from "@/common/interceptors/collection-realtime.interceptor"
 import { RealtimeModule } from "@/common/realtime/realtime.module"
+import { FreshActorGuard } from "@/common/security/fresh-actor.guard"
 import { OcrModule } from "@/modules/ocr/ocr.module"
 import { S3Module } from "@/modules/s3/s3.module"
 import { UploadModule } from "@/modules/upload/upload.module"
@@ -42,6 +43,7 @@ import { env } from "./config/env.config"
 	],
 	providers: [
 		// Global providers
+		{ provide: APP_GUARD, useClass: FreshActorGuard },
 		{
 			provide: APP_PIPE,
 			useClass: ZodValidationPipe,

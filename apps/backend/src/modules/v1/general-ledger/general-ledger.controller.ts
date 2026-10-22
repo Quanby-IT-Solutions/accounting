@@ -21,21 +21,21 @@ export class GeneralLedgerController {
 	@Implement(v1.glChartAccounts.create)
 	async createChartAccount(@Session() session: UserSession) {
 		return implement(v1.glChartAccounts.create).handler(async ({ input }) =>
-			this.service.createChartAccount(input, (session.user as { role?: string }).role)
+			this.service.createChartAccount(input, session.user.id)
 		)
 	}
 
 	@Implement(v1.glChartAccounts.update)
 	async updateChartAccount(@Session() session: UserSession) {
 		return implement(v1.glChartAccounts.update).handler(async ({ input }) =>
-			this.service.updateChartAccount(input, (session.user as { role?: string }).role)
+			this.service.updateChartAccount(input, session.user.id)
 		)
 	}
 
 	@Implement(v1.glChartAccounts.deactivate)
 	async deactivateChartAccount(@Session() session: UserSession) {
 		return implement(v1.glChartAccounts.deactivate).handler(async ({ input }) =>
-			this.service.deactivateChartAccount(input.id, (session.user as { role?: string }).role)
+			this.service.deactivateChartAccount(input.id, session.user.id)
 		)
 	}
 
@@ -51,7 +51,7 @@ export class GeneralLedgerController {
 		@Session()
 		session: UserSession
 	) {
-		const actorRole = (session.user as { role?: string }).role
+		const actorRole = session.user.id
 		return implement(v1.glJournalEntries.create).handler(async ({ input }) =>
 			this.service.createJournalEntry({ ...input, createdById: session.user.id }, actorRole)
 		)
@@ -130,21 +130,21 @@ export class GeneralLedgerController {
 	@Implement(v1.glCurrencies.create)
 	async createCurrency(@Session() session: UserSession) {
 		return implement(v1.glCurrencies.create).handler(async ({ input }) =>
-			this.service.createCurrency(input, (session.user as { role?: string }).role)
+			this.service.createCurrency(input, session.user.id)
 		)
 	}
 
 	@Implement(v1.glCurrencies.update)
 	async updateCurrency(@Session() session: UserSession) {
 		return implement(v1.glCurrencies.update).handler(async ({ input }) =>
-			this.service.updateCurrency(input, (session.user as { role?: string }).role)
+			this.service.updateCurrency(input, session.user.id)
 		)
 	}
 
 	@Implement(v1.glCurrencies.delete)
 	async deleteCurrency(@Session() session: UserSession) {
 		return implement(v1.glCurrencies.delete).handler(async ({ input }) =>
-			this.service.deleteCurrency(input.currencyCode, (session.user as { role?: string }).role)
+			this.service.deleteCurrency(input.currencyCode, session.user.id)
 		)
 	}
 

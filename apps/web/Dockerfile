@@ -40,6 +40,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # First install the dependencies (as they change less often)
 COPY --from=prepare /app/out/json/ .
 COPY --from=prepare /app/out/pnpm-lock.yaml ./pnpm-lock.yaml
+COPY --from=prepare /app/.pnpmfile.cjs ./.pnpmfile.cjs
 RUN pnpm install --frozen-lockfile
 # Build workspace dependencies first, then the web app
 COPY --from=prepare /app/out/full/ .

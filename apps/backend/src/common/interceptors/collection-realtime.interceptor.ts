@@ -102,6 +102,8 @@ export class CollectionRealtimeInterceptor implements NestInterceptor {
 			method?: string
 			originalUrl?: string
 			body?: Record<string, unknown>
+			session?: { user?: { id?: string; companyId?: string } }
+			user?: { id?: string; companyId?: string }
 		}>()
 		const method = String(request.method ?? "").toUpperCase()
 		if (method !== "PUT" && method !== "DELETE") {
@@ -116,22 +118,25 @@ export class CollectionRealtimeInterceptor implements NestInterceptor {
 		return next.handle().pipe(
 			tap(() => {
 				const updatedAt = new Date().toISOString()
-				const actorId =
-					typeof request.body?.actorId === "string" && request.body.actorId.trim().length > 0
-						? request.body.actorId
-						: null
+				const actor = request.user ?? request.session?.user
+				const actorId = actor?.id ?? null
+				const companyId = actor?.companyId
 
 				this.realtime.emitCollectionUpdated({
 					moduleKey: target.moduleKey,
 					collectionKey: target.collectionKey,
 					updatedAt,
 					actorId,
+					companyId,
 				})
 
 				if (target.moduleKey === "system-notifications") {
 					const latest = extractLatestNotification(request.body?.payload)
 					if (latest) {
-						this.realtime.emitNotificationCreated(latest)
+						this.realtime.emitNotificationCreated({
+							...latest,
+							context: { ...latest.context, companyId },
+						})
 					}
 				}
 			})

@@ -4,9 +4,10 @@ import {
 	Injectable,
 	NotFoundException,
 } from "@nestjs/common"
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { and, desc, eq, inArray, sql } from "drizzle-orm"
 
+import { cleanReceiptHtml, sanitizeReceiptLogoUrl } from "@repo/contracts/receipt-template"
 import { createDBClient } from "@repo/db/client"
 import {
 	auditLogs,
@@ -29,6 +30,8 @@ import {
 	users,
 } from "@repo/db/schema"
 
+import { requireCompanyActor } from "@/common/security/actor-policy"
+import { requireLiveCompanyProfile } from "@/common/security/company-readiness"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 import { PaymentsService } from "@/modules/v1/payments/payments.service"
@@ -295,21 +298,13 @@ const receiptTemplateDefaultsByType = {
 	Pick<ReceiptTemplateInput, "templateType" | "showVatBreakdown">
 >
 
-function cleanReceiptHtml(value: string) {
-	return value
-		.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
-		.replace(/\son\w+="[^"]*"/gi, "")
-		.replace(/\son\w+='[^']*'/gi, "")
-		.trim()
-}
-
 function normalizeReceiptTemplateInput(input: ReceiptTemplateInput) {
 	const templateType = input.templateType ?? "vat_invoice"
 	return {
 		templateType,
 		brandName: input.brandName.trim().slice(0, 80) || defaultReceiptTemplate.brandName,
 		brandSubtitle: input.brandSubtitle.trim().slice(0, 120),
-		logoUrl: input.logoUrl.trim().slice(0, 1000),
+		logoUrl: sanitizeReceiptLogoUrl(input.logoUrl).slice(0, 1000),
 		logoAlt: input.logoAlt.trim().slice(0, 120),
 		sellerRegisteredName: input.sellerRegisteredName.trim().slice(0, 120),
 		sellerTin: input.sellerTin.trim().slice(0, 60),
@@ -839,7 +834,8 @@ export class SalesInvoiceOfficialReceiptService {
 	}
 
 	private async recordIntegratedQlegalPayment(
-		input: SalesPaymentInput
+		input: SalesPaymentInput,
+		actorId: string
 	): Promise<SalesInvoiceOutput> {
 		await this.db.transaction(tx =>
 			this.paymentsService.createWithinTransaction(
@@ -852,15 +848,22 @@ export class SalesInvoiceOfficialReceiptService {
 					referenceNo: input.referenceNo,
 					receivedById: input.receivedById,
 				},
-				undefined,
+				actorId,
 				{ idempotentReference: true }
 			)
 		)
-		return this.get(input.id)
+		return this.get(input.id, actorId)
 	}
 
-	async recordQlegalPlatformFee(input: QlegalPlatformFeeInput): Promise<SalesInvoiceOutput> {
-		const companyId = input.companyId?.trim() || DEFAULT_QUANBY_COMPANY_ID
+	async recordQlegalPlatformFee(
+		input: QlegalPlatformFeeInput,
+		actorId: string
+	): Promise<SalesInvoiceOutput> {
+		const actor = await requireCompanyActor(actorId)
+		const companyId = input.companyId?.trim() || actor.companyId
+		await this.assertCompany(companyId, actorId)
+		input = { ...input, companyId }
+		const requestHash = this.qlegalPlatformFeeRequestHash(input, companyId)
 		const appointmentId = input.appointmentId.trim()
 		const platformFee = input.feeBreakdown.convenienceFeePhp
 		if (platformFee <= 0) {
@@ -868,9 +871,15 @@ export class SalesInvoiceOfficialReceiptService {
 		}
 
 		const transactionNo = buildQlegalTransactionNo(appointmentId)
-		const existing = await this.findInvoiceByTransactionNo(transactionNo)
+		const existing = await this.findInvoiceByTransactionNo(transactionNo, companyId)
 		if (existing) {
-			return this.completeQlegalPlatformFeeInvoice(existing, input, platformFee)
+			return this.completeQlegalPlatformFeeInvoice(
+				existing,
+				input,
+				platformFee,
+				actorId,
+				requestHash
+			)
 		}
 
 		const setup = await this.resolveQlegalSalesSetup(input, companyId)
@@ -904,33 +913,47 @@ export class SalesInvoiceOfficialReceiptService {
 						},
 					],
 				},
-				{ transactionNo }
+				{ transactionNo, qlegalRequestHash: requestHash },
+				actorId
 			)
 		} catch (error) {
-			const duplicate = await this.findInvoiceByTransactionNo(transactionNo)
-			if (duplicate) return this.completeQlegalPlatformFeeInvoice(duplicate, input, platformFee)
+			const duplicate = await this.findInvoiceByTransactionNo(transactionNo, companyId)
+			if (duplicate)
+				return this.completeQlegalPlatformFeeInvoice(
+					duplicate,
+					input,
+					platformFee,
+					actorId,
+					requestHash
+				)
 			throw error
 		}
 
 		return this.completeQlegalPlatformFeeInvoice(
 			await this.getInvoiceRow(created.id),
 			{ ...input, paymentReferenceNo: paymentReference },
-			platformFee
+			platformFee,
+			actorId,
+			requestHash
 		)
 	}
 
 	async recordQlegalSalesInvoice(
 		input: QlegalSalesInvoiceInput & { documentType?: "sales_invoice" | "service_invoice" },
-		actorId?: string,
+		actorId: string,
 		requestHash?: string
 	): Promise<SalesInvoiceOutput> {
-		const companyId = input.companyId?.trim() || DEFAULT_QUANBY_COMPANY_ID
-		if (actorId) await this.assertCompany(companyId, actorId)
+		const actor = await requireCompanyActor(actorId)
+		const companyId = input.companyId?.trim() || actor.companyId
+		await this.assertCompany(companyId, actorId)
+		requestHash ??= createHash("sha256")
+			.update(JSON.stringify({ ...input, companyId }))
+			.digest("hex")
 		const transactionNo = buildQlegalSalesInvoiceTransactionNo(input.externalInvoiceId)
 		const assertExisting = async (invoice: SalesInvoiceRow) => {
 			if (invoice.companyId !== companyId)
 				throw new ConflictException("External invoice ID is already in use.")
-			if (actorId) await this.assertCompany(invoice.companyId, actorId)
+			await this.assertCompany(invoice.companyId, actorId)
 			if (requestHash && invoice.qlegalRequestHash !== requestHash) {
 				throw new ConflictException(
 					"External invoice ID already exists with different parameters. Use the original request for retries."
@@ -941,14 +964,14 @@ export class SalesInvoiceOfficialReceiptService {
 			}
 		}
 		const totals = await this.computeTotals(input.lineItems, companyId)
-		const existing = await this.findInvoiceByTransactionNo(transactionNo)
+		const existing = await this.findInvoiceByTransactionNo(transactionNo, companyId)
 		if (existing) {
 			await assertExisting(existing)
 			this.assertQlegalSalesInvoiceAmountMatches(existing, toNumber(totals.netAmount))
 			if (existing.status === "draft") {
-				await this.post(existing.id)
+				await this.post(existing.id, actorId)
 			}
-			return this.get(existing.id)
+			return this.get(existing.id, actorId)
 		}
 
 		const setup = await this.resolveQlegalInvoiceSetup(input, companyId)
@@ -980,20 +1003,20 @@ export class SalesInvoiceOfficialReceiptService {
 				actorId
 			)
 		} catch (error) {
-			const duplicate = await this.findInvoiceByTransactionNo(transactionNo)
+			const duplicate = await this.findInvoiceByTransactionNo(transactionNo, companyId)
 			if (duplicate) {
 				await assertExisting(duplicate)
 				this.assertQlegalSalesInvoiceAmountMatches(duplicate, toNumber(totals.netAmount))
-				if (duplicate.status === "draft") await this.post(duplicate.id)
-				return this.get(duplicate.id)
+				if (duplicate.status === "draft") await this.post(duplicate.id, actorId)
+				return this.get(duplicate.id, actorId)
 			}
 			throw error
 		}
 
 		if (created.status === "draft") {
-			await this.post(created.id)
+			await this.post(created.id, actorId)
 		}
-		return this.get(created.id)
+		return this.get(created.id, actorId)
 	}
 
 	async preview(id: number, actorId?: string) {
@@ -1378,11 +1401,43 @@ export class SalesInvoiceOfficialReceiptService {
 		return created.id
 	}
 
+	private qlegalPlatformFeeRequestHash(input: QlegalPlatformFeeInput, companyId: string) {
+		return createHash("sha256")
+			.update(
+				JSON.stringify({
+					companyId,
+					appointmentId: input.appointmentId.trim(),
+					appointmentTitle: input.appointmentTitle?.trim() || null,
+					generatedAt: input.generatedAt ?? null,
+					paymentReferenceNo: input.paymentReferenceNo?.trim() || input.appointmentId.trim(),
+					paymentMethod: input.paymentMethod ?? "ewallet",
+					branchId: input.branchId ?? null,
+					terminalId: input.terminalId ?? null,
+					feeBreakdown: {
+						notarialFeePhp: input.feeBreakdown.notarialFeePhp,
+						convenienceFeePhp: input.feeBreakdown.convenienceFeePhp,
+						processingFeePhp: input.feeBreakdown.processingFeePhp,
+						vatPhp: input.feeBreakdown.vatPhp,
+						totalPhp: input.feeBreakdown.totalPhp,
+					},
+				})
+			)
+			.digest("hex")
+	}
+
 	private async completeQlegalPlatformFeeInvoice(
 		invoice: SalesInvoiceRow,
 		input: QlegalPlatformFeeInput,
-		platformFee: number
+		platformFee: number,
+		actorId: string,
+		requestHash: string
 	): Promise<SalesInvoiceOutput> {
+		await this.assertCompany(invoice.companyId, actorId)
+		if (invoice.companyId !== input.companyId || invoice.qlegalRequestHash !== requestHash) {
+			throw new ConflictException(
+				"Appointment transaction already exists with different parameters. Retry the identical original request."
+			)
+		}
 		this.assertQlegalAmountMatches(invoice, platformFee)
 		if (["voided", "refunded", "cancelled"].includes(invoice.status)) {
 			throw new ConflictException(
@@ -1392,7 +1447,7 @@ export class SalesInvoiceOfficialReceiptService {
 
 		let current = invoice
 		if (current.status === "draft") {
-			await this.post(current.id)
+			await this.post(current.id, actorId)
 			current = await this.getInvoiceRow(current.id)
 		}
 
@@ -1403,15 +1458,19 @@ export class SalesInvoiceOfficialReceiptService {
 					`Quanby transaction ${current.transactionNo} cannot receive payment from status ${current.status}.`
 				)
 			}
-			await this.recordIntegratedQlegalPayment({
-				id: current.id,
-				paymentMethod: input.paymentMethod ?? "ewallet",
-				amount: balanceDue.toFixed(2),
-				referenceNo: input.paymentReferenceNo?.trim() || input.appointmentId.trim(),
-			})
+			await this.recordIntegratedQlegalPayment(
+				{
+					id: current.id,
+					paymentMethod: input.paymentMethod ?? "ewallet",
+					amount: balanceDue.toFixed(2),
+					referenceNo: input.paymentReferenceNo?.trim() || input.appointmentId.trim(),
+					receivedById: actorId,
+				},
+				actorId
+			)
 		}
 
-		return this.get(current.id)
+		return this.get(current.id, actorId)
 	}
 
 	private assertQlegalAmountMatches(invoice: SalesInvoiceRow, platformFee: number) {
@@ -1486,6 +1545,7 @@ export class SalesInvoiceOfficialReceiptService {
 	}
 
 	private async assertPostingPreconditions(invoice: SalesInvoiceRow) {
+		await requireLiveCompanyProfile(invoice.companyId)
 		const [customer, checklist] = await Promise.all([
 			invoice.customerId ? this.getCustomer(invoice.customerId) : Promise.resolve(null),
 			this.getSetupChecklist(invoice.companyId),
@@ -2006,16 +2066,7 @@ export class SalesInvoiceOfficialReceiptService {
 	}
 
 	private async resolveUserCompanyId(actorId: string) {
-		const [actor] = await this.db
-			.select({ companyId: users.companyId })
-			.from(users)
-			.where(eq(users.id, actorId))
-			.limit(1)
-		if (!actor?.companyId)
-			throw new BadRequestException(
-				"The authenticated user is not assigned to a company workspace."
-			)
-		return actor.companyId
+		return (await requireCompanyActor(actorId)).companyId
 	}
 
 	private async assertCompany(companyId: string, actorId: string) {
@@ -2023,11 +2074,13 @@ export class SalesInvoiceOfficialReceiptService {
 			throw new NotFoundException("Sales invoice not found in this company workspace.")
 	}
 
-	private async findInvoiceByTransactionNo(transactionNo: string) {
+	private async findInvoiceByTransactionNo(transactionNo: string, companyId: string) {
 		const [invoice] = await this.db
 			.select()
 			.from(salesInvoices)
-			.where(eq(salesInvoices.transactionNo, transactionNo))
+			.where(
+				and(eq(salesInvoices.transactionNo, transactionNo), eq(salesInvoices.companyId, companyId))
+			)
 			.limit(1)
 		return invoice ?? null
 	}

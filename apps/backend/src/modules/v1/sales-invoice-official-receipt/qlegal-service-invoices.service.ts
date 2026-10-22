@@ -81,7 +81,7 @@ export class QlegalServiceInvoicesService {
 				}
 				if (["voided", "refunded", "cancelled"].includes(existing.status))
 					throw new ConflictException("Invoice is no longer active.")
-				if (existing.status === "draft") await this.invoices.post(existing.id)
+				if (existing.status === "draft") await this.invoices.post(existing.id, actorId)
 				invoice = await this.invoices.get(existing.id, actorId)
 			} else {
 				const [product] = await this.db

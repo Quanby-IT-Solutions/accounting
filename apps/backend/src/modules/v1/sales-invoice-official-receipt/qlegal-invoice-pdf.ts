@@ -1,3 +1,4 @@
+import { ConfigService } from "@nestjs/config"
 import { readFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { chromium } from "playwright"
@@ -9,6 +10,12 @@ import {
 } from "@repo/contracts/receipt-template"
 
 import type { V1Outputs } from "@/config/contract-types"
+import { S3Service } from "@/modules/s3/s3.service"
+import {
+	assertCompanyStorageKey,
+	detectUploadType,
+	MAX_UPLOAD_BYTES,
+} from "@/modules/upload/upload-policy"
 
 type Invoice = V1Outputs["salesInvoices"]["get"]
 type Preview = V1Outputs["salesInvoices"]["preview"]
@@ -115,10 +122,21 @@ export async function buildInvoicePdfHtml(
 		documentTitle: receipt.documentLabel || template.documentTitle,
 		logoUrl: template.logoUrl || "/quanby.png",
 	}
+	let protectedLogo: string | undefined
+	if (settings.logoUrl.startsWith("/upload/file?")) {
+		const key = new URL(settings.logoUrl, "https://local.invalid").searchParams.get("key") ?? ""
+		assertCompanyStorageKey(key, receipt.companyId)
+		const bytes = await new S3Service(new ConfigService()).getFile(key, MAX_UPLOAD_BYTES)
+		const type = detectUploadType(bytes)
+		if (!type || !type.mime.startsWith("image/")) throw new Error("Invoice logo must be an image")
+		protectedLogo = `data:${type.mime};base64,${bytes.toString("base64")}`
+		settings.logoUrl = "/protected-company-logo"
+	}
 	// Embed after template sanitization: the UI intentionally limits saved URLs
 	// to 1,000 characters, while an embedded PNG is substantially larger.
 	return buildReceiptExportHtml(receipt, settings)
 		.replace('src="/quanby.png"', `src="data:image/png;base64,${defaultLogo.toString("base64")}"`)
+		.replace('src="/protected-company-logo"', `src="${protectedLogo ?? ""}"`)
 		.replace(
 			"</style>",
 			`

@@ -1,4 +1,9 @@
-import { BadRequestException, ConflictException, Injectable } from "@nestjs/common"
+import {
+	BadRequestException,
+	ConflictException,
+	ForbiddenException,
+	Injectable,
+} from "@nestjs/common"
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
@@ -13,6 +18,8 @@ import {
 	journalBatches,
 	journalBatchLines,
 } from "@repo/db/schema"
+
+import { requireCompanyActor } from "@/common/security/actor-policy"
 
 import {
 	assertOpenPostingPeriod,
@@ -30,6 +37,8 @@ export type CanonicalJournalLine = {
 }
 
 export type CanonicalPostingInput = {
+	/** Only the manual engine route supplies this; automatic source services derive their own journals. */
+	reviewedManualBatchId?: number
 	companyId: string
 	branchId?: number | null
 	terminalId?: number | null
@@ -66,6 +75,11 @@ export class CanonicalPostingService {
 	private readonly db = createDBClient()
 
 	async post(input: CanonicalPostingInput): Promise<CanonicalPostingResult> {
+		if (input.sourceModule !== "manual" || !input.reviewedManualBatchId) {
+			throw new ForbiddenException(
+				"Automatic journals must be posted within their source transaction."
+			)
+		}
 		try {
 			return await this.db.transaction(tx => this.postWithinTransaction(tx, input))
 		} catch (error) {
@@ -81,6 +95,8 @@ export class CanonicalPostingService {
 		if (!input.companyId.trim()) {
 			throw new BadRequestException("A company is required for canonical posting.")
 		}
+
+		if (input.sourceModule === "manual") await this.assertReviewedManualBatch(tx, input)
 
 		const identity = {
 			companyId: input.companyId.trim(),
@@ -267,7 +283,7 @@ export class CanonicalPostingService {
 				terminalId: input.terminalId ?? null,
 				customerId: input.customerId ?? null,
 				supplierId: input.supplierId ?? null,
-				isManual: false,
+				isManual: identity.sourceModule === "manual",
 				reversedEntryId: input.reversesJournalEntryId ?? null,
 				preparerId: input.postedById ?? null,
 				postedById: input.postedById ?? null,
@@ -322,6 +338,72 @@ export class CanonicalPostingService {
 		})
 
 		return { batchId: batch.id, batchNo, journalEntryId: entry.id, referenceNo, created: true }
+	}
+
+	private async assertReviewedManualBatch(tx: any, input: CanonicalPostingInput) {
+		const actor = await requireCompanyActor(input.postedById)
+		if (!actor.isAdmin || actor.companyId !== input.companyId || !input.reviewedManualBatchId) {
+			throw new ForbiddenException("Company administration is required for manual posting.")
+		}
+		const [batch] = await tx
+			.select()
+			.from(journalBatches)
+			.where(
+				and(
+					eq(journalBatches.id, input.reviewedManualBatchId),
+					eq(journalBatches.companyId, actor.companyId)
+				)
+			)
+			.for("update")
+		if (
+			!batch ||
+			batch.status !== "reviewed" ||
+			batch.journalEntryId ||
+			batch.sourceModule !== "manual" ||
+			batch.sourceDocumentType !== "manual-journal" ||
+			batch.sourceRecordId !== input.sourceDocumentId ||
+			input.sourceDocumentType !== batch.sourceDocumentType
+		) {
+			throw new ConflictException("Manual batch is no longer reviewed and available for posting.")
+		}
+		const [review] = await tx
+			.select()
+			.from(journalBatchAuditEvents)
+			.where(
+				and(
+					eq(journalBatchAuditEvents.batchId, batch.id),
+					eq(journalBatchAuditEvents.action, "review")
+				)
+			)
+			.orderBy(sql`${journalBatchAuditEvents.id} desc`)
+			.limit(1)
+		if (!review?.actorId || review.actorId === batch.generatedById) {
+			throw new ForbiddenException("An independent review is required before posting.")
+		}
+		const lines = await tx
+			.select()
+			.from(journalBatchLines)
+			.where(eq(journalBatchLines.batchId, batch.id))
+			.orderBy(journalBatchLines.lineNo)
+		const stored = prepareCanonicalLines(
+			lines.map((line: any) => ({
+				accountCode: line.accountCode ?? "",
+				debit: line.debit,
+				credit: line.credit,
+				memo: line.memo,
+			}))
+		)
+		const supplied = prepareCanonicalLines(
+			input.lines.map(line => ({ ...line, accountCode: line.accountCode ?? "" }))
+		)
+		if (
+			JSON.stringify(stored) !== JSON.stringify(supplied) ||
+			new Date(batch.entryDate).getTime() !== input.entryDate.getTime() ||
+			batch.description !== input.description ||
+			(batch.branchId ?? null) !== (input.branchId ?? null)
+		) {
+			throw new ConflictException("The reviewed batch changed; review it again before posting.")
+		}
 	}
 
 	async recordException(input: CanonicalPostingInput, error: unknown) {
@@ -427,6 +509,9 @@ export class CanonicalPostingService {
 			(primaryRows as Array<(typeof chartOfAccounts)["$inferSelect"]>).map(row => [row.id, row])
 		)
 
+		if (primaryRows.length !== ids.length)
+			throw new BadRequestException("A primary posting account is unavailable.")
+
 		for (const row of primaryRows as Array<(typeof chartOfAccounts)["$inferSelect"]>) {
 			if (row.companyId !== companyId || !row.isActive) {
 				throw new BadRequestException(
@@ -435,11 +520,32 @@ export class CanonicalPostingService {
 			}
 		}
 
+		const companyRows: Array<(typeof chartOfAccounts)["$inferSelect"]> = await tx
+			.select()
+			.from(chartOfAccounts)
+			.where(
+				and(
+					eq(chartOfAccounts.companyId, companyId),
+					eq(chartOfAccounts.isActive, true),
+					eq(chartOfAccounts.isPostingAccount, true)
+				)
+			)
+		const ownedCodes = new Set(companyRows.map(row => row.accountCode))
 		const resolvedLines = lines.map(line => {
 			const accountCode =
 				line.accountCode?.trim() || primaryById.get(line.primaryAccountId ?? -1)?.accountCode
-			if (!accountCode) {
-				throw new BadRequestException("Every canonical posting line requires a mapped account.")
+			if (!accountCode || !ownedCodes.has(accountCode)) {
+				throw new BadRequestException(
+					"Every canonical posting line requires an active company-owned posting account."
+				)
+			}
+			if (
+				line.primaryAccountId &&
+				primaryById.get(line.primaryAccountId)?.accountCode !== accountCode
+			) {
+				throw new BadRequestException(
+					"Posting account identity does not match its company mapping."
+				)
 			}
 			return { accountCode, debit: line.debit, credit: line.credit, memo: line.memo }
 		})
@@ -457,7 +563,13 @@ export class CanonicalPostingService {
 					isActive: chartOfAccounts.isActive,
 				})
 				.from(chartOfAccounts)
-				.where(and(eq(chartOfAccounts.companyId, companyId), eq(chartOfAccounts.isActive, true)))
+				.where(
+					and(
+						eq(chartOfAccounts.companyId, companyId),
+						eq(chartOfAccounts.isActive, true),
+						eq(chartOfAccounts.isPostingAccount, true)
+					)
+				)
 				.orderBy(chartOfAccounts.accountCode)
 			const orderedRows = [...companyRows].sort((left, right) =>
 				left.accountCode < right.accountCode ? -1 : left.accountCode > right.accountCode ? 1 : 0

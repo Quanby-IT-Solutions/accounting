@@ -7,13 +7,12 @@ import {
 	buildForgotPasswordLinkEmailTemplate,
 	buildResetPasswordEmailTemplate,
 	buildTwoFactorCodeEmailTemplate,
-	buildWelcomeEmailTemplate,
 	type TwoFactorEmailPurpose,
 } from "./email"
 
 @Injectable()
 export class EmailService {
-	private transporter: nodemailer.Transporter
+	private transporter: ReturnType<typeof nodemailer.createTransport>
 
 	constructor() {
 		this.transporter = nodemailer.createTransport({
@@ -21,7 +20,7 @@ export class EmailService {
 			host: "smtp.gmail.com",
 			secure: true,
 			auth: {
-				user: process.env.EMAIL_USER || "software@quanbyit.com",
+				user: process.env.EMAIL_USER,
 				pass: process.env.EMAIL_PASS,
 			},
 		})
@@ -54,9 +53,13 @@ export class EmailService {
 		errorMessage: string
 	}) {
 		const { to, subject, html, errorMessage } = params
+		if (!process.env.EMAIL_USER?.trim() || !process.env.EMAIL_PASS) {
+			console.error("Mail delivery is unavailable: configure EMAIL_USER and EMAIL_PASS")
+			return { success: false }
+		}
 
 		const mailOptions = {
-			from: `"BCS" <${process.env.EMAIL_USER || "software@quanbyit.com"}>`,
+			from: `"BCS" <${process.env.EMAIL_USER}>`,
 			to,
 			subject,
 			html,
@@ -73,28 +76,9 @@ export class EmailService {
 			await this.transporter.sendMail(mailOptions)
 			return { success: true }
 		} catch (error) {
-			console.error(errorMessage, error)
-			return { success: false, error }
+			console.error(errorMessage, "Mail delivery failed")
+			return { success: false }
 		}
-	}
-
-	/**
-	 * Send welcome email to new user
-	 */
-	async sendWelcomeEmail(to: string, name: string, temporaryPassword: string) {
-		const html = buildWelcomeEmailTemplate({
-			name,
-			email: to,
-			temporaryPassword,
-			frontendUrl: this.getFrontendUrl(),
-		})
-
-		return this.sendMail({
-			to,
-			subject: "Welcome to BCS - Your Account is Ready",
-			html,
-			errorMessage: "Failed to send welcome email:",
-		})
 	}
 
 	/**

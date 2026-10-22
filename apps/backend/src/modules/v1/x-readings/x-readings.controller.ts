@@ -2,11 +2,13 @@ import { Controller } from "@nestjs/common"
 import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
 
+import { PlatformAdministration } from "@/common/security/platform-administration"
 import { v1 } from "@/config/api-versions.config"
 
 import { XReadingsService } from "./x-readings.service"
 
 @Controller()
+@PlatformAdministration()
 export class XReadingsController {
 	constructor(private readonly service: XReadingsService) {}
 

@@ -13,6 +13,8 @@ export const AppRoutePathSchema: AppRoutePathValidator = z.enum(APP_ROUTE_PATHS)
 export const UserStatusSchema = z.enum(["active", "inactive"])
 
 export const CreateUserSchema = z.object({
+	companyId: z.string().uuid().optional(),
+	isAdmin: z.boolean().default(false),
 	email: EmailSchema,
 	password: z.string().min(8),
 	name: z.string().min(1),
@@ -36,6 +38,8 @@ export const CreateUserSchema = z.object({
 
 export const UpdateUserSchema = z.object({
 	id: z.string(),
+	companyId: z.string().uuid().optional(),
+	isAdmin: z.boolean().optional(),
 	email: z.string().email().optional(),
 	name: z.string().min(1).optional(),
 	firstname: z.string().optional(),

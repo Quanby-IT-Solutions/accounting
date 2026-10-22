@@ -1,10 +1,16 @@
-import { Controller } from "@nestjs/common"
+import { Controller, ForbiddenException, Req } from "@nestjs/common"
 import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
-import { AllowAnonymous } from "@thallesp/nestjs-better-auth"
+import { AllowAnonymous, Session, type UserSession } from "@thallesp/nestjs-better-auth"
+import type { Request } from "express"
 
 import { defaultAppRole, toAppRole, type QuanbyAppRole } from "@repo/contracts"
 
+import {
+	assertPlatformAdministrator,
+	isPlatformAdministrator,
+	requireCurrentActor,
+} from "@/common/security/actor-policy"
 import { v1 } from "@/config/api-versions.config"
 
 import { UsersService } from "./users.service"
@@ -54,87 +60,104 @@ export class UsersController {
 	}
 
 	@Implement(v1.users.list)
-	async listUsers() {
+	async listUsers(@Session() session: UserSession) {
 		return implement(v1.users.list).handler(async ({ input }) => {
-			const users = input?.role
-				? await this.usersService.findByRole(input.role)
-				: await this.usersService.findAll()
+			const actor = await requireCurrentActor(session?.user?.id)
+			const users = isPlatformAdministrator(actor.id)
+				? input?.role
+					? await this.usersService.findByRole(input.role)
+					: await this.usersService.findAll()
+				: [await this.usersService.findOne(actor.id)]
 
 			return users.map(user => this.toContractUser(user))
 		})
 	}
 
 	@Implement(v1.users.get)
-	async getUser() {
+	async getUser(@Session() session: UserSession) {
 		return implement(v1.users.get).handler(async ({ input }) => {
+			const actor = await requireCurrentActor(session?.user?.id, {
+				allowPasswordChangeRequired: true,
+			})
+			if (input.id !== actor.id && !isPlatformAdministrator(actor.id))
+				throw new ForbiddenException("User access denied")
 			const user = await this.usersService.findOne(input.id)
 			return this.toContractUser(user)
 		})
 	}
 
 	@Implement(v1.users.create)
-	async createUser() {
+	async createUser(@Session() session: UserSession) {
 		return implement(v1.users.create).handler(async ({ input }) => {
-			const user = await this.usersService.create(input)
+			const user = await this.usersService.create(input, session?.user?.id)
 			return this.toContractUser(user)
 		})
 	}
 
 	@Implement(v1.users.update)
-	async updateUser() {
+	async updateUser(@Session() session: UserSession) {
 		return implement(v1.users.update).handler(async ({ input }) => {
-			const user = await this.usersService.update(input.id, input)
+			const user = await this.usersService.update(input.id, input, session?.user?.id)
 			return this.toContractUser(user)
 		})
 	}
 
 	@Implement(v1.users.delete)
-	async deleteUser() {
+	async deleteUser(@Session() session: UserSession) {
 		return implement(v1.users.delete).handler(async ({ input }) => {
-			return this.usersService.remove(input.id)
+			await assertPlatformAdministrator(session?.user?.id)
+			return this.usersService.remove(input.id, session?.user?.id)
 		})
 	}
 
 	@Implement(v1.users.resetPassword)
-	async resetPassword() {
+	async resetPassword(@Session() session: UserSession) {
 		return implement(v1.users.resetPassword).handler(async ({ input }) => {
 			return this.usersService.resetPassword(input.id, input.newPassword, {
 				currentPassword: input.currentPassword,
-				initiatedBy: input.initiatedBy,
+				actorId: session?.user?.id,
+				currentSessionId: session?.session?.id,
 				forceChangeOnNextLogin: input.forceChangeOnNextLogin,
 				clearMustChangePassword: input.clearMustChangePassword,
-				reason: input.reason,
 			})
 		})
 	}
 
 	@AllowAnonymous()
 	@Implement(v1.users.requestForgotPassword)
-	async requestForgotPassword() {
+	async requestForgotPassword(@Req() request: Request) {
 		return implement(v1.users.requestForgotPassword).handler(async ({ input }) => {
-			return this.usersService.requestForgotPassword(input.email)
+			return this.usersService.requestForgotPassword(
+				input.email,
+				request.ip ?? request.socket.remoteAddress ?? "unknown"
+			)
 		})
 	}
 
 	@AllowAnonymous()
 	@Implement(v1.users.completeForgotPassword)
-	async completeForgotPassword() {
+	async completeForgotPassword(@Req() request: Request) {
 		return implement(v1.users.completeForgotPassword).handler(async ({ input }) => {
-			return this.usersService.completeForgotPassword(input.email, input.token, input.newPassword)
+			return this.usersService.completeForgotPassword(
+				input.email,
+				input.token,
+				input.newPassword,
+				request.ip ?? request.socket.remoteAddress ?? "unknown"
+			)
 		})
 	}
 
 	@Implement(v1.users.getEsign)
-	async getEsign() {
+	async getEsign(@Session() session: UserSession) {
 		return implement(v1.users.getEsign).handler(async ({ input }) => {
-			return this.usersService.getEsign(input.id)
+			return this.usersService.getEsign(input.id, session?.user?.id)
 		})
 	}
 
 	@Implement(v1.users.setEsign)
-	async setEsign() {
+	async setEsign(@Session() session: UserSession) {
 		return implement(v1.users.setEsign).handler(async ({ input }) => {
-			return this.usersService.setEsign(input.id, input.esign)
+			return this.usersService.setEsign(input.id, input.esign, session?.user?.id)
 		})
 	}
 }

@@ -22,6 +22,7 @@ import {
 	users,
 } from "@repo/db/schema"
 
+import { requireLiveCompanyProfile } from "@/common/security/company-readiness"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
 import {
@@ -432,6 +433,8 @@ export class BirComplianceService {
 
 	async setReportStatus(input: ReportStatusInput, actorId: string): Promise<ReportDetailOutput> {
 		const current = await this.getReport(input.id, actorId)
+		if (["finalized", "submitted"].includes(input.status))
+			await requireLiveCompanyProfile(current.companyId)
 		if (current.reportType === "0605") {
 			throw new BadRequestException(
 				"Historic 0605 report runs are read-only. Create payment forms from finalized tax returns instead."
@@ -1123,6 +1126,8 @@ export class BirComplianceService {
 
 	async setFormStatus(input: FormStatusInput, actorId: string): Promise<FormOutput> {
 		const current = await this.getForm(input.id, actorId)
+		if (["finalized", "submitted"].includes(input.status))
+			await requireLiveCompanyProfile(current.companyId)
 		if (input.status !== "voided")
 			calculation(() => validatePersistedBirData(current.formType, current.formData))
 		if (!canTransitionBirStatus(current.status as BirRecordStatus, input.status)) {

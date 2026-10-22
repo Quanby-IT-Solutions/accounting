@@ -4,6 +4,8 @@ import { z } from "zod"
 import { APP_ROLES, APP_ROUTE_PATHS, DASHBOARD_ROUTE, defaultAppRole } from "@repo/contracts"
 
 const createUserSchema = z.object({
+	companyId: z.string().uuid().optional(),
+	isAdmin: z.boolean().default(false),
 	email: z.string().email(),
 	password: z.string().min(8, "Password must be at least 8 characters"),
 	name: z.string().min(1, "Name is required"),

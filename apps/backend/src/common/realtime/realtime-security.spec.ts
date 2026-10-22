@@ -1,0 +1,102 @@
+import { getAuth } from "@repo/auth"
+
+import { requireCompanyActor } from "@/common/security/actor-policy"
+
+import { RealtimeGateway } from "./realtime.gateway"
+
+jest.mock("@repo/auth", () => ({ getAuth: jest.fn() }))
+jest.mock("@/config/env.config", () => ({ env: { CORS_ORIGINS: "https://app.example.test" } }))
+jest.mock("@/common/security/actor-policy", () => ({
+	requireCompanyActor: jest.fn(),
+	isPlatformAdministrator: (id: string) => id === "platform",
+}))
+
+function client(id: string, cookie: string = id) {
+	return {
+		id,
+		connected: true,
+		handshake: {
+			headers: { cookie, origin: "https://app.example.test" },
+			auth: { role: "super_administrator", userId: "victim" },
+		},
+		join: jest.fn(),
+		disconnect: jest.fn(),
+		emit: jest.fn(),
+	} as any
+}
+
+describe("authenticated company realtime delivery", () => {
+	let gateway: RealtimeGateway
+	let revoked: Set<string>
+	let actors: Record<string, any>
+	beforeEach(() => {
+		gateway = new RealtimeGateway()
+		revoked = new Set()
+		actors = {
+			a: { id: "a", companyId: "company-a", role: "super_administrator" },
+			b: { id: "b", companyId: "company-b", role: "super_administrator" },
+		}
+		jest.mocked(getAuth).mockReturnValue({
+			api: {
+				getSession: async ({ headers }: any) => {
+					const id = headers.get("cookie")
+					return actors[id] && !revoked.has(id)
+						? { user: { id }, session: { id: `session-${id}` } }
+						: null
+				},
+			},
+		} as any)
+		jest.mocked(requireCompanyActor).mockImplementation(async id => {
+			if (!actors[id!] || actors[id!].isSuspended) throw new Error("Unavailable")
+			return actors[id!]
+		})
+	})
+	afterEach(() => {
+		for (const item of (gateway as any).clients.values()) gateway.handleDisconnect(item.client)
+	})
+	it("rejects an unauthenticated or disallowed-origin handshake", async () => {
+		const anonymous = client("anonymous")
+		await gateway.handleConnection(anonymous)
+		expect(anonymous.disconnect).toHaveBeenCalledWith(true)
+		const wrongOrigin = client("a")
+		wrongOrigin.handshake.headers.origin = "https://evil.example"
+		await gateway.handleConnection(wrongOrigin)
+		expect(wrongOrigin.disconnect).toHaveBeenCalledWith(true)
+		expect(wrongOrigin.join).not.toHaveBeenCalled()
+	})
+	it("ignores claimed handshake identity and rejects foreign subscription identities", async () => {
+		const a = client("a")
+		await gateway.handleConnection(a)
+		expect(a.join).toHaveBeenCalledWith("company:company-a")
+		expect(a.join).not.toHaveBeenCalledWith("user:victim")
+		await expect(gateway.handleSubscribe(a, { userId: "b" })).resolves.toEqual({ ok: false })
+		await expect(
+			gateway.handleSubscribe(a, { collections: [{ moduleKey: "../company-b" }] })
+		).resolves.toEqual({ ok: false })
+	})
+	it("delivers company events only to that company, including an all-audience notification", async () => {
+		const a = client("a"),
+			b = client("b")
+		await gateway.handleConnection(a)
+		await gateway.handleConnection(b)
+		await (gateway as any).deliver("notification.created", { title: "Private" }, "company-a", "all")
+		expect(a.emit).toHaveBeenCalledWith("notification.created", { title: "Private" })
+		expect(b.emit).not.toHaveBeenCalled()
+	})
+	it("revokes previously connected clients before any broadcast", async () => {
+		const a = client("a")
+		await gateway.handleConnection(a)
+		revoked.add("a")
+		await (gateway as any).deliver("collection.updated", {}, "company-a")
+		expect(a.disconnect).toHaveBeenCalledWith(true)
+		expect(a.emit).not.toHaveBeenCalled()
+	})
+	it("disconnects reassigned or suspended users before emitting", async () => {
+		const a = client("a")
+		await gateway.handleConnection(a)
+		actors.a.companyId = "company-b"
+		await (gateway as any).deliver("collection.updated", {}, "company-a")
+		expect(a.disconnect).toHaveBeenCalledWith(true)
+		expect(a.emit).not.toHaveBeenCalled()
+	})
+})

@@ -9,6 +9,10 @@ import {
 
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
+jest.mock("@/common/security/company-readiness", () => ({
+	requireLiveCompanyProfile: jest.fn(async () => undefined),
+}))
+
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
 jest.mock("@/modules/v1/accounting-engine/canonical-posting.service", () => ({
 	CanonicalPostingService: class {},

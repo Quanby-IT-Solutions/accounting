@@ -128,14 +128,28 @@ export function escapeReceiptHtml(value: string) {
 }
 
 export function cleanReceiptHtml(value: string) {
+	// Footers are plain text. Encoding happens at the final HTML sink, including
+	// for historical templates, so malformed markup can never become executable.
 	return value
-		.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
-		.replace(/\son\w+="[^"]*"/gi, "")
-		.replace(/\son\w+='[^']*'/gi, "")
+		.replace(/\r\n?/g, "\n")
+		.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "")
 		.trim()
 }
 
-export function sanitizeReceiptTemplate(input: Partial<ReceiptTemplateSettings>) {
+export function sanitizeReceiptLogoUrl(value: string) {
+	const url = value.trim()
+	if (/^\/(?!\/)[^\s\\]*$/.test(url)) return url
+	try {
+		const parsed = new URL(url)
+		return parsed.protocol === "https:" && !parsed.username && !parsed.password ? url : ""
+	} catch {
+		return ""
+	}
+}
+
+export function sanitizeReceiptTemplate(
+	input: Partial<ReceiptTemplateSettings>
+): ReceiptTemplateSettings {
 	const templateType =
 		input.templateType === "non_vat_invoice" ||
 		input.templateType === "vat_exempt_invoice" ||
@@ -153,7 +167,9 @@ export function sanitizeReceiptTemplate(input: Partial<ReceiptTemplateSettings>)
 			0,
 			120
 		),
-		logoUrl: String(input.logoUrl ?? DEFAULT_RECEIPT_TEMPLATE.logoUrl).slice(0, 1000),
+		logoUrl: sanitizeReceiptLogoUrl(
+			String(input.logoUrl ?? DEFAULT_RECEIPT_TEMPLATE.logoUrl)
+		).slice(0, 1000),
 		logoAlt: String(input.logoAlt || DEFAULT_RECEIPT_TEMPLATE.logoAlt).slice(0, 120),
 		sellerRegisteredName: String(
 			input.sellerRegisteredName || DEFAULT_RECEIPT_TEMPLATE.sellerRegisteredName
@@ -266,7 +282,7 @@ export function buildReceiptDocumentMarkup(
 		`
 	).join("")
 	const footerHtml = settings.footerHtml
-		? `<div class="qb-receipt-footer-note">${settings.footerHtml}</div>`
+		? `<div class="qb-receipt-footer-note">${escapeReceiptHtml(settings.footerHtml).replace(/\n/g, "<br />")}</div>`
 		: ""
 	const logoMarkup = settings.logoUrl
 		? `<img class="qb-receipt-logo-image" src="${escapeReceiptHtml(settings.logoUrl)}" alt="${escapeReceiptHtml(settings.logoAlt || "Receipt logo")}" />`
@@ -1123,6 +1139,7 @@ export function buildReceiptExportHtml(
 <head>
 	<meta charset="utf-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; img-src 'self' https: data:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'" />
 	<title>${escapeReceiptHtml(receipt.documentNo)}</title>
 	<style>
 		@page { size: A4 portrait; margin: 18mm; }

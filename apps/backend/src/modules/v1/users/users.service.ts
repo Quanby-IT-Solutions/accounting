@@ -1,11 +1,12 @@
 import {
 	BadRequestException,
 	ConflictException,
+	ForbiddenException,
 	Injectable,
 	NotFoundException,
 } from "@nestjs/common"
-import { randomBytes, randomUUID } from "node:crypto"
-import { and, desc, eq, inArray } from "drizzle-orm"
+import { createHash, randomBytes, randomUUID } from "node:crypto"
+import { and, desc, eq, gt, inArray, ne, sql } from "drizzle-orm"
 
 import { getAuth } from "@repo/auth"
 import {
@@ -19,12 +20,20 @@ import { createDBClient } from "@repo/db/client"
 import {
 	accounts,
 	passwordHistory,
+	sessions,
 	userEsigns,
 	userPageAccess,
 	users,
 	verifications,
 } from "@repo/db/schema"
 
+import {
+	assertPlatformAdministrator,
+	isPlatformAdministrator,
+	requireCurrentActor,
+} from "@/common/security/actor-policy"
+
+import { assertCompanyStorageKey, detectUploadType } from "../../upload/upload-policy"
 import { SecurityEventsService } from "../security-events/security-events.service"
 import { CreateUserDto, UpdateUserDto } from "./dto"
 import { EmailService } from "./email.service"
@@ -48,10 +57,10 @@ const COMMON_PASSWORDS = new Set([
 
 type PasswordResetOptions = {
 	currentPassword?: string
-	initiatedBy?: string
+	actorId?: string
+	currentSessionId?: string
 	forceChangeOnNextLogin?: boolean
 	clearMustChangePassword?: boolean
-	reason?: string
 }
 
 type UserRow = typeof users.$inferSelect
@@ -61,6 +70,7 @@ type UserWithPageAccess = UserRow & {
 }
 type DbClient = ReturnType<typeof createDBClient>
 type PageAccessWriter = Pick<DbClient, "delete" | "insert">
+type DbTransaction = Parameters<Parameters<DbClient["transaction"]>[0]>[0]
 
 @Injectable()
 export class UsersService {
@@ -277,7 +287,9 @@ export class UsersService {
 	/**
 	 * Create a new user with hashed password
 	 */
-	async create(createUserDto: CreateUserDto) {
+	async create(createUserDto: CreateUserDto, actorId?: string) {
+		const actor = await assertPlatformAdministrator(actorId)
+		createUserDto = { ...createUserDto, email: createUserDto.email.trim().toLowerCase() }
 		const existingUsers = await this.db
 			.select({ id: users.id })
 			.from(users)
@@ -293,7 +305,6 @@ export class UsersService {
 			name: createUserDto.name,
 		})
 
-		const plainPassword = createUserDto.password
 		const hashedPassword = await this.hashPassword(createUserDto.password)
 		const userId = randomUUID()
 		const allowedRoutes = this.normalizeRouteAccess(createUserDto.allowedRoutes)
@@ -318,6 +329,8 @@ export class UsersService {
 					firstname: createUserDto.firstname,
 					lastname: createUserDto.lastname,
 					role: createUserDto.role || "super_administrator",
+					isAdmin: createUserDto.isAdmin === true,
+					companyId: createUserDto.companyId ?? null,
 					restrictedRedirectPath,
 					phoneNumber: createUserDto.phoneNumber,
 					address: createUserDto.address,
@@ -331,7 +344,7 @@ export class UsersService {
 					lastLoginAt: null,
 					dormantFlaggedAt: null,
 					passwordExpiresAt: null,
-					mustChangePassword: false,
+					mustChangePassword: true,
 					createdAt: new Date(),
 					updatedAt: new Date(),
 				})
@@ -350,7 +363,7 @@ export class UsersService {
 				createdAt: new Date(),
 			})
 
-			await this.replacePageAccess(tx, userId, allowedRoutes)
+			await this.replacePageAccess(tx, userId, allowedRoutes, actor.id)
 
 			if (!createdUser) {
 				throw new ConflictException("Failed to create user")
@@ -359,7 +372,8 @@ export class UsersService {
 			return createdUser
 		})
 
-		await this.emailService.sendWelcomeEmail(createUserDto.email, createUserDto.name, plainPassword)
+		// Deliver a one-use setup link rather than emailing a password.
+		await this.issuePasswordResetLink(createUserDto.email)
 		await this.securityEventsService.log("account_change", userId, null, null, {
 			...this.buildUserSecurityDetails({
 				id: userId,
@@ -367,6 +381,7 @@ export class UsersService {
 				email: createUserDto.email,
 				role: createUserDto.role || "super_administrator",
 			}),
+			actorId: actor.id,
 			action: "created",
 			allowedRoutes,
 			restrictedRedirectPath,
@@ -415,14 +430,35 @@ export class UsersService {
 	/**
 	 * Update a user
 	 */
-	async update(id: string, updateUserDto: UpdateUserDto & { id?: string }) {
+	async update(id: string, updateUserDto: UpdateUserDto & { id?: string }, actorId?: string) {
+		const actor = await requireCurrentActor(actorId)
+		if (!isPlatformAdministrator(actor.id)) {
+			const selfFields = new Set([
+				"id",
+				"name",
+				"firstname",
+				"lastname",
+				"fullname",
+				"phoneNumber",
+				"address",
+				"nationality",
+				"birthdate",
+				"gender",
+				"image",
+			])
+			if (id !== actor.id || Object.keys(updateUserDto).some(key => !selfFields.has(key))) {
+				throw new ForbiddenException("Administrative user changes require platform approval")
+			}
+		}
 		const currentUser = await this.findOne(id)
 
 		if (updateUserDto.email) {
+			const normalizedEmail = updateUserDto.email.trim().toLowerCase()
+			updateUserDto = { ...updateUserDto, email: normalizedEmail }
 			const existingUsers = await this.db
 				.select()
 				.from(users)
-				.where(eq(users.email, updateUserDto.email))
+				.where(eq(users.email, normalizedEmail))
 				.limit(1)
 
 			if (existingUsers.length > 0 && existingUsers[0]?.id !== id) {
@@ -469,9 +505,25 @@ export class UsersService {
 			}
 
 			if (allowedRoutesInput) {
-				await this.replacePageAccess(tx, id, nextAllowedRoutes)
+				await this.replacePageAccess(tx, id, nextAllowedRoutes, actor.id)
 			}
 
+			// Invalidate sessions in the same transaction as security or assignment changes.
+			if (
+				allowedRoutesInput ||
+				[
+					"role",
+					"isAdmin",
+					"companyId",
+					"isSuspended",
+					"lockedAt",
+					"mustChangePassword",
+					"email",
+					"officeId",
+				].some(key => key in changes)
+			) {
+				await tx.delete(sessions).where(eq(sessions.userId, id))
+			}
 			return row
 		})
 
@@ -485,10 +537,12 @@ export class UsersService {
 			email: updatedUser.email,
 			role: updatedUser.role,
 		})
+		const auditActorId = actor.id
 
 		if (currentUser.role !== updatedUser.role) {
 			await this.securityEventsService.log("role_changed", updatedUser.id, null, null, {
 				...detailsBase,
+				actorId: auditActorId,
 				oldRole: currentUser.role,
 				newRole: updatedUser.role,
 			})
@@ -502,6 +556,7 @@ export class UsersService {
 				null,
 				{
 					...detailsBase,
+					actorId: auditActorId,
 					action: updatedUser.isSuspended ? "deactivated" : "reactivated",
 				}
 			)
@@ -510,11 +565,13 @@ export class UsersService {
 		if (!currentUser.lockedAt && updatedUser.lockedAt) {
 			await this.securityEventsService.log("account_locked", updatedUser.id, null, null, {
 				...detailsBase,
+				actorId: auditActorId,
 				reason: "Locked from user management",
 			})
 		} else if (currentUser.lockedAt && !updatedUser.lockedAt) {
 			await this.securityEventsService.log("account_change", updatedUser.id, null, null, {
 				...detailsBase,
+				actorId: auditActorId,
 				action: "unlocked",
 			})
 		}
@@ -527,6 +584,7 @@ export class UsersService {
 		if (changedFields.length > 0) {
 			await this.securityEventsService.log("account_change", updatedUser.id, null, null, {
 				...detailsBase,
+				actorId: auditActorId,
 				action: "updated",
 				changedFields,
 				allowedRoutes: nextAllowedRoutes,
@@ -540,7 +598,8 @@ export class UsersService {
 	/**
 	 * Delete a user
 	 */
-	async remove(id: string) {
+	async remove(id: string, actorId?: string) {
+		const actor = await assertPlatformAdministrator(actorId)
 		const user = await this.findOne(id)
 		if (!user.isSuspended && user.allowedRoutes.includes(USER_MANAGEMENT_ROUTE)) {
 			await this.assertAnotherActiveUserManagementAdmin(id)
@@ -548,6 +607,7 @@ export class UsersService {
 
 		await this.securityEventsService.log("account_deleted", user.id, null, null, {
 			...this.buildUserSecurityDetails(user),
+			actorId: actor.id,
 			action: "deleted",
 		})
 
@@ -575,155 +635,230 @@ export class UsersService {
 	 * Reset or change a user's password
 	 */
 	async resetPassword(id: string, newPassword: string, options: PasswordResetOptions = {}) {
+		const actor = await requireCurrentActor(options.actorId, { allowPasswordChangeRequired: true })
+		const selfService = actor.id === id
+		if (selfService && !options.currentPassword)
+			throw new BadRequestException("Current password is required")
+		if (!selfService) await assertPlatformAdministrator(actor.id)
 		const user = await this.findOne(id)
-		const authContext = await getAuth().$context
-		const initiatedBy = options.initiatedBy ?? "System Administrator"
-		const action = options.reason ?? (options.currentPassword ? "self-service" : "admin-reset")
-
-		try {
-			const credentialAccount = options.currentPassword
-				? await this.verifyCurrentPassword(id, options.currentPassword)
-				: await this.getCredentialAccount(id)
-
-			await this.assertPasswordPolicy(newPassword, {
-				email: user.email,
-				name: user.name,
+		const account = selfService
+			? await this.verifyCurrentPassword(actor.id, options.currentPassword!)
+			: await this.getCredentialAccount(id)
+		await this.assertPasswordPolicy(newPassword, user)
+		await this.ensurePasswordNotReused(id, newPassword, account?.password)
+		const hash = await this.hashPassword(newPassword)
+		await this.db.transaction(async tx => {
+			await this.lockPasswordOwner(tx, id)
+			await this.persistPassword(tx, user, hash, account?.password ?? null, {
+				mustChangePassword: selfService ? false : options.forceChangeOnNextLogin !== false,
+				keepSessionId: selfService ? options.currentSessionId : undefined,
 			})
-			await this.ensurePasswordNotReused(id, newPassword, credentialAccount?.password)
-
-			const hashedPassword = await authContext.password.hash(newPassword)
-			// Resets no longer force an immediate password change. An administrator can
-			// still explicitly opt in when that is required for a particular account.
-			const shouldForceChangeOnNextLogin = options.forceChangeOnNextLogin === true
-			const shouldClearMustChangePassword = options.clearMustChangePassword ?? false
-
-			await this.db.transaction(async tx => {
-				if (!credentialAccount) {
-					await tx.insert(accounts).values({
-						accountId: user.id,
-						providerId: "credential",
-						userId: user.id,
-						password: hashedPassword,
-					})
-				} else {
-					await authContext.internalAdapter.updatePassword(user.id, hashedPassword)
-				}
-
-				await tx.insert(passwordHistory).values({
-					userId: user.id,
-					passwordHash: hashedPassword,
-					createdAt: new Date(),
-				})
-
-				await tx
-					.update(users)
-					.set({
-						passwordExpiresAt: null,
-						mustChangePassword: shouldClearMustChangePassword
-							? false
-							: shouldForceChangeOnNextLogin,
-						failedLoginCount: 0,
-						lockedAt: null,
-						updatedAt: new Date(),
-					})
-					.where(eq(users.id, user.id))
-			})
-
-			await this.emailService.sendPasswordResetEmail(user.email, user.name, initiatedBy)
-			await this.securityEventsService.log("password_change", user.id, null, null, {
-				...this.buildUserSecurityDetails(user),
-				initiatedBy,
-				action,
-				forceChangeOnNextLogin: shouldForceChangeOnNextLogin,
-				passwordExpiresAt: null,
-			})
-
-			return {
-				message: "Password reset successfully",
-				id,
-			}
-		} catch (error) {
-			try {
-				await this.securityEventsService.log("password_change", user.id, null, null, {
-					...this.buildUserSecurityDetails(user),
-					initiatedBy,
-					action,
-					status: "failed",
-					failureReason: error instanceof Error ? error.message : "Unknown error",
-				})
-			} catch {
-				// swallow logging error so the original error still propagates cleanly
-			}
-			throw error
-		}
+		})
+		await this.emailService.sendPasswordResetEmail(user.email, user.name, actor.name)
+		await this.securityEventsService.log("password_change", user.id, null, null, {
+			...this.buildUserSecurityDetails(user),
+			actorId: actor.id,
+			action: selfService ? "self-service" : "admin-reset",
+		})
+		return { message: "Password reset successfully", id }
 	}
 
-	async requestForgotPassword(email: string) {
-		const userResult = await this.db.select().from(users).where(eq(users.email, email)).limit(1)
-		const user = userResult[0]
-		if (!user) {
-			throw new NotFoundException("Email is not registered")
+	private async lockPasswordOwner(tx: DbTransaction, userId: string) {
+		const [owner] = await tx
+			.select({ id: users.id })
+			.from(users)
+			.where(eq(users.id, userId))
+			.for("update")
+		if (!owner) throw new BadRequestException("Account is unavailable")
+	}
+
+	/** Password, history, one-use tokens and session expiry share one transaction. */
+	private async persistPassword(
+		tx: DbTransaction,
+		user: UserRow,
+		hash: string,
+		expectedHash: string | null,
+		options: { mustChangePassword: boolean; keepSessionId?: string }
+	) {
+		const [current] = await tx
+			.select()
+			.from(accounts)
+			.where(and(eq(accounts.userId, user.id), eq(accounts.providerId, "credential")))
+			.limit(1)
+		if ((current?.password ?? null) !== expectedHash)
+			throw new ConflictException("Credentials changed; please try again")
+		if (current) {
+			await tx
+				.update(accounts)
+				.set({ password: hash, updatedAt: new Date() })
+				.where(and(eq(accounts.userId, user.id), eq(accounts.providerId, "credential")))
+		} else {
+			await tx
+				.insert(accounts)
+				.values({ accountId: user.id, providerId: "credential", userId: user.id, password: hash })
 		}
+		await tx
+			.insert(passwordHistory)
+			.values({ userId: user.id, passwordHash: hash, createdAt: new Date() })
+		await tx
+			.update(users)
+			.set({
+				mustChangePassword: options.mustChangePassword,
+				passwordExpiresAt: null,
+				failedLoginCount: 0,
+				lockedAt: null,
+				updatedAt: new Date(),
+			})
+			.where(eq(users.id, user.id))
+		await tx
+			.delete(sessions)
+			.where(
+				options.keepSessionId
+					? and(eq(sessions.userId, user.id), ne(sessions.id, options.keepSessionId))
+					: eq(sessions.userId, user.id)
+			)
+		await tx
+			.delete(verifications)
+			.where(eq(verifications.identifier, `password-reset:${user.email.toLowerCase()}`))
+	}
 
-		const token = randomBytes(32).toString("hex")
-		const identifier = `password-reset:${email.toLowerCase()}`
-		const expiresAt = new Date(Date.now() + 1000 * 60 * 15)
-
-		await this.db.delete(verifications).where(eq(verifications.identifier, identifier))
-		await this.db.insert(verifications).values({
-			identifier,
-			value: token,
-			expiresAt,
-			createdAt: new Date(),
-			updatedAt: new Date(),
+	/** Shared database budget avoids a per-worker throttle bypass; identifiers contain only hashes. */
+	private async consumeResetBudget(
+		purpose: string,
+		key: string,
+		limit: number,
+		windowMs = 60 * 60 * 1000
+	) {
+		const identifier = `security-reset-limit:${createHash("sha256").update(`${purpose}:${key}`).digest("hex")}`
+		return this.db.transaction(async tx => {
+			await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${identifier}))`)
+			const [existing] = await tx
+				.select()
+				.from(verifications)
+				.where(eq(verifications.identifier, identifier))
+				.limit(1)
+			const now = new Date()
+			if (existing && existing.expiresAt > now) {
+				const count = Number(existing.value)
+				if (!Number.isFinite(count) || count >= limit) return false
+				await tx
+					.update(verifications)
+					.set({ value: String(count + 1), updatedAt: now })
+					.where(eq(verifications.identifier, identifier))
+			} else {
+				await tx.delete(verifications).where(eq(verifications.identifier, identifier))
+				await tx.insert(verifications).values({
+					identifier,
+					value: "1",
+					expiresAt: new Date(now.getTime() + windowMs),
+					createdAt: now,
+					updatedAt: now,
+				})
+			}
+			return true
 		})
+	}
 
+	async requestForgotPassword(email: string, sourceIp = "unknown") {
+		const response = {
+			message: "If this address is registered, a password reset link will be sent.",
+		}
+		const normalizedEmail = email.trim().toLowerCase()
+		if (
+			!(await this.consumeResetBudget("request-ip", sourceIp, 20)) ||
+			!(await this.consumeResetBudget("request-global", "all", 200)) ||
+			!(await this.consumeResetBudget("request-email", normalizedEmail, 3))
+		)
+			return response
+		try {
+			await this.issuePasswordResetLink(normalizedEmail)
+		} catch {
+			// Delivery failure must not reveal whether the address exists.
+			console.error("Password reset delivery is unavailable")
+		}
+		return response
+	}
+
+	private async issuePasswordResetLink(email: string) {
+		const [user] = await this.db.select().from(users).where(eq(users.email, email)).limit(1)
+		if (!user || user.isSuspended) return
+		const token = randomBytes(32).toString("hex")
+		const tokenHash = createHash("sha256").update(token).digest("hex")
+		const identifier = `password-reset:${email.toLowerCase()}`
+		const expiresAt = new Date(Date.now() + 15 * 60 * 1000)
+		await this.db.transaction(async tx => {
+			await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${identifier}))`)
+			await tx.delete(verifications).where(eq(verifications.identifier, identifier))
+			await tx.insert(verifications).values({
+				identifier,
+				value: tokenHash,
+				expiresAt,
+				createdAt: new Date(),
+				updatedAt: new Date(),
+			})
+		})
 		const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3001"
 		const resetUrl = `${frontendUrl}/reset-password?email=${encodeURIComponent(email)}&token=${encodeURIComponent(token)}`
 		await this.emailService.sendForgotPasswordLinkEmail(user.email, user.name, resetUrl, expiresAt)
-
-		return { message: "Password reset link sent to your email" }
 	}
 
-	async completeForgotPassword(email: string, token: string, newPassword: string) {
-		const identifier = `password-reset:${email.toLowerCase()}`
-		const verificationResult = await this.db
-			.select()
-			.from(verifications)
-			.where(and(eq(verifications.identifier, identifier), eq(verifications.value, token)))
-			.limit(1)
-		const verification = verificationResult[0]
-
-		if (!verification) {
-			throw new BadRequestException("Invalid reset link")
-		}
-
-		if (verification.expiresAt < new Date()) {
-			await this.db
-				.delete(verifications)
-				.where(and(eq(verifications.identifier, identifier), eq(verifications.value, token)))
-			throw new BadRequestException("Reset link has expired")
-		}
-
-		const userResult = await this.db.select().from(users).where(eq(users.email, email)).limit(1)
-		const user = userResult[0]
-		if (!user) {
-			throw new NotFoundException("User not found")
-		}
-
-		await this.resetPassword(user.id, newPassword, {
-			initiatedBy: "Account Owner",
-			clearMustChangePassword: true,
-			reason: "forgot-password",
+	async completeForgotPassword(
+		email: string,
+		token: string,
+		newPassword: string,
+		sourceIp = "unknown"
+	) {
+		const invalid = () => new BadRequestException("Invalid or expired reset link")
+		if (
+			!(await this.consumeResetBudget("complete-ip", sourceIp, 20)) ||
+			!/^[a-f0-9]{64}$/.test(token)
+		)
+			throw invalid()
+		const normalizedEmail = email.trim().toLowerCase()
+		const identifier = `password-reset:${normalizedEmail}`
+		const tokenHash = createHash("sha256").update(token).digest("hex")
+		await this.db.transaction(async tx => {
+			// Lock the user before the token in every credential-change path.
+			const [user] = await tx
+				.select()
+				.from(users)
+				.where(eq(users.email, normalizedEmail))
+				.for("update")
+			if (!user || user.isSuspended) throw invalid()
+			const [verification] = await tx
+				.select()
+				.from(verifications)
+				.where(
+					and(
+						eq(verifications.identifier, identifier),
+						eq(verifications.value, tokenHash),
+						gt(verifications.expiresAt, new Date())
+					)
+				)
+				.for("update")
+			if (!verification) throw invalid()
+			await this.assertPasswordPolicy(newPassword, user)
+			const [account] = await tx
+				.select()
+				.from(accounts)
+				.where(and(eq(accounts.userId, user.id), eq(accounts.providerId, "credential")))
+				.limit(1)
+			await this.ensurePasswordNotReused(user.id, newPassword, account?.password)
+			await this.persistPassword(
+				tx,
+				user,
+				await this.hashPassword(newPassword),
+				account?.password ?? null,
+				{ mustChangePassword: false }
+			)
 		})
-		await this.db
-			.delete(verifications)
-			.where(and(eq(verifications.identifier, identifier), eq(verifications.value, token)))
-
 		return { message: "Password has been reset successfully" }
 	}
 
-	async getEsign(userId: string) {
+	async getEsign(userId: string, actorId?: string) {
+		const actor = await requireCurrentActor(actorId)
+		if (actor.id !== userId && !isPlatformAdministrator(actor.id))
+			throw new ForbiddenException("Signature access denied")
 		await this.findOne(userId)
 
 		const result = await this.db
@@ -737,7 +872,38 @@ export class UsersService {
 		}
 	}
 
-	async setEsign(userId: string, esign: string | null) {
+	async setEsign(userId: string, esign: string | null, actorId?: string) {
+		const actor = await requireCurrentActor(actorId)
+		if (actor.id !== userId)
+			throw new ForbiddenException("Only the account owner can set their signature")
+		if (esign) {
+			if (esign.startsWith("data:")) {
+				const match = esign.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/)
+				if (!match || esign.length > 1_400_000)
+					throw new BadRequestException("Use an image signature under 1 MB")
+				const bytes = Buffer.from(match[2]!, "base64")
+				if (bytes.length > 1024 * 1024 || detectUploadType(bytes)?.mime !== match[1])
+					throw new BadRequestException("Invalid signature image")
+			} else {
+				if (!esign.startsWith("/upload/file?key="))
+					throw new BadRequestException("Use an uploaded signature image")
+				const url = new URL(esign, "https://storage.invalid")
+				const key = url.searchParams.get("key") ?? ""
+				if (
+					!actor.companyId ||
+					url.origin !== "https://storage.invalid" ||
+					url.pathname !== "/upload/file" ||
+					esign !== `/upload/file?key=${encodeURIComponent(key)}`
+				)
+					throw new BadRequestException("Use an uploaded signature image")
+				assertCompanyStorageKey(key, actor.companyId, actor.id)
+				if (
+					!key.startsWith(`companies/${actor.companyId}/users/${actor.id}/signatures/`) ||
+					!/\.(?:png|jpg|webp)$/.test(key)
+				)
+					throw new BadRequestException("Use your own uploaded signature image")
+			}
+		}
 		await this.findOne(userId)
 
 		if (!esign) {

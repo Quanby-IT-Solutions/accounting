@@ -5,10 +5,13 @@ import {
 	Injectable,
 	NotFoundException,
 } from "@nestjs/common"
+import { randomUUID } from "node:crypto"
 import { and, asc, desc, eq, ilike, inArray, or } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
+	branches,
+	chartOfAccounts,
 	financeChartAccounts,
 	journalBatchAuditEvents,
 	journalBatches,
@@ -16,6 +19,7 @@ import {
 	users,
 } from "@repo/db/schema"
 
+import { requireCompanyActor } from "@/common/security/actor-policy"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
 import { CanonicalPostingService } from "./canonical-posting.service"
@@ -101,24 +105,41 @@ export class AccountingEngineService {
 	async generateBatch(
 		input: GenerateInput,
 		generatedById?: string | null,
-		actorRole?: string
+		_actorRole?: string
 	): Promise<BatchDetailOutput> {
-		if (input.sourceModule === "manual" && actorRole !== "super_administrator") {
+		const actor = await requireCompanyActor(generatedById)
+		if (!actor.isAdmin)
 			throw new ForbiddenException(
-				"Only a Super Administrator can generate a manual accounting batch."
+				"Company administration is required for manual accounting batches."
+			)
+		// Source services derive automatic journals from locked, authorized records.
+		// This endpoint accepts manual proposals only; callers cannot claim a sales,
+		// payment, AP or other canonical identity, even for an existing document.
+		if (input.sourceModule !== "manual") {
+			throw new BadRequestException(
+				"Generate automatic journals through their source document module."
 			)
 		}
 		const companyId = await this.resolveCompanyId(input.companyId, generatedById)
-		const sourceDocumentType = input.sourceDocumentType?.trim() || input.sourceModule
+		if (input.branchId) {
+			const [branch] = await this.db
+				.select({ id: branches.id })
+				.from(branches)
+				.where(and(eq(branches.id, input.branchId), eq(branches.companyId, companyId)))
+				.limit(1)
+			if (!branch) throw new NotFoundException("Branch is not available in this company workspace.")
+		}
+		const sourceDocumentType = "manual-journal"
+		const sourceRecordId = randomUUID()
 		// Block duplicate generation for an already-posted source.
 		await this.ensureNoPostedDuplicate(
 			companyId,
 			input.sourceModule,
 			sourceDocumentType,
-			input.sourceRecordId
+			sourceRecordId
 		)
 
-		const validation = await this.validateGeneration(input.sourceStatus, input.lines)
+		const validation = await this.validateGeneration(undefined, input.lines, companyId)
 		const status = validation.exceptionType ? "exception" : "queued"
 		const now = new Date()
 
@@ -131,7 +152,7 @@ export class AccountingEngineService {
 					batchNo: `PENDING-${Date.now()}-${Math.floor(Math.random() * 10_000)}`,
 					sourceModule: input.sourceModule,
 					sourceDocumentType,
-					sourceRecordId: input.sourceRecordId,
+					sourceRecordId,
 					sourceReference: input.sourceReference?.trim() || null,
 					entryDate: input.entryDate ? new Date(input.entryDate) : now,
 					description: input.description.trim(),
@@ -174,8 +195,8 @@ export class AccountingEngineService {
 				batchId: created.id,
 				action: validation.exceptionType ? "generate_exception" : "generate",
 				detail: validation.exceptionReason
-					? `${input.sourceModule}:${input.sourceRecordId} — ${validation.exceptionReason}`
-					: `${input.sourceModule}:${input.sourceRecordId} — ${input.description}`,
+					? `${input.sourceModule}:${sourceRecordId} — ${validation.exceptionReason}`
+					: `${input.sourceModule}:${sourceRecordId} — ${input.description}`,
 				actorId: generatedById ?? null,
 			})
 
@@ -186,16 +207,21 @@ export class AccountingEngineService {
 	}
 
 	async postBatch(input: PostInput, actorId: string): Promise<BatchDetailOutput> {
+		const actor = await requireCompanyActor(actorId)
+		if (!actor.isAdmin)
+			throw new ForbiddenException("Company administration is required for manual batches.")
 		const batch = await this.getBatchRowForActor(input.id, actorId)
 
 		if (batch.status === "posted" || batch.status === "closed" || batch.journalEntryId) {
 			throw new ConflictException(`Batch ${batch.batchNo} is already posted.`)
 		}
-		if (batch.status === "exception") {
-			throw new BadRequestException(
-				`Batch ${batch.batchNo} has unresolved exceptions; retry it before posting.`
-			)
+		if (batch.sourceModule !== "manual" || batch.sourceDocumentType !== "manual-journal") {
+			throw new BadRequestException("Post automatic journals through their source document module.")
 		}
+		if (batch.status !== "reviewed") {
+			throw new BadRequestException("A batch requires independent review before posting.")
+		}
+
 		if (this.toNumber(batch.totalDebit) !== this.toNumber(batch.totalCredit)) {
 			throw new BadRequestException(`Batch ${batch.batchNo} is unbalanced and cannot be posted.`)
 		}
@@ -211,11 +237,12 @@ export class AccountingEngineService {
 		}
 
 		const companyId = batch.companyId ?? (await this.resolveCompanyId(undefined, actorId))
-		let entryDate = batch.entryDate ?? new Date()
-		if (input.period && /^\d{4}-\d{2}$/.test(input.period)) {
-			entryDate = new Date(`${input.period}-01T00:00:00.000Z`)
+		const entryDate = batch.entryDate ?? new Date()
+		if (input.period && input.period !== entryDate.toISOString().slice(0, 7)) {
+			throw new BadRequestException("Changing the reviewed transaction date requires a new review.")
 		}
 		await this.canonicalPosting.post({
+			reviewedManualBatchId: batch.id,
 			companyId,
 			branchId: batch.branchId,
 			entryDate,
@@ -238,12 +265,20 @@ export class AccountingEngineService {
 	}
 
 	async retryBatch(input: RetryInput, actorId: string): Promise<BatchDetailOutput> {
+		const actor = await requireCompanyActor(actorId)
+		if (!actor.isAdmin)
+			throw new ForbiddenException("Company administration is required for manual batches.")
 		const batch = await this.getBatchRowForActor(input.id, actorId)
 
 		if (batch.status === "posted" || batch.status === "closed") {
 			throw new ConflictException(`Batch ${batch.batchNo} is already posted and cannot be retried.`)
 		}
 
+		if (batch.sourceModule !== "manual" || batch.sourceDocumentType !== "manual-journal") {
+			throw new BadRequestException(
+				"Retry automatic journals through their source document module."
+			)
+		}
 		// Re-validate using corrected lines if provided, otherwise the stored lines.
 		const lines: LineInput[] = input.lines
 			? input.lines
@@ -260,11 +295,25 @@ export class AccountingEngineService {
 					memo: line.memo ?? undefined,
 				}))
 
-		const validation = await this.validateGeneration(undefined, lines)
+		const validation = await this.validateGeneration(undefined, lines, batch.companyId!)
 		const status = validation.exceptionType ? "exception" : "queued"
 		const now = new Date()
 
 		const retried = await this.db.transaction(async tx => {
+			const [current] = await tx
+				.select()
+				.from(journalBatches)
+				.where(eq(journalBatches.id, batch.id))
+				.for("update")
+			if (!current || current.journalEntryId || ["posted", "closed"].includes(current.status)) {
+				throw new ConflictException("This batch has already been posted.")
+			}
+			if (
+				current.status !== batch.status ||
+				current.updatedAt.getTime() !== batch.updatedAt.getTime()
+			) {
+				throw new ConflictException("Batch changed while retrying; reload it before retrying.")
+			}
 			if (input.lines) {
 				await tx.delete(journalBatchLines).where(eq(journalBatchLines.batchId, batch.id))
 				await tx.insert(journalBatchLines).values(
@@ -283,6 +332,9 @@ export class AccountingEngineService {
 			const [updated] = await tx
 				.update(journalBatches)
 				.set({
+					// Retry regenerates this proposal; its latest preparer cannot approve it.
+					generatedById: actorId,
+					generatedAt: now,
 					status,
 					totalDebit: validation.totalDebit,
 					totalCredit: validation.totalCredit,
@@ -309,32 +361,43 @@ export class AccountingEngineService {
 	}
 
 	async setBatchStatus(input: SetStatusInput, actorId: string): Promise<BatchDetailOutput> {
-		const batch = await this.getBatchRowForActor(input.id, actorId)
-
-		if (input.status === "reviewed" && batch.status !== "queued") {
-			throw new BadRequestException("Only a queued batch can be marked reviewed.")
-		}
-		if (input.status === "closed" && batch.status !== "posted") {
-			throw new BadRequestException("Only a posted batch can be closed.")
-		}
-
-		const [updated] = await this.db
-			.update(journalBatches)
-			.set({ status: input.status, updatedAt: new Date() })
-			.where(eq(journalBatches.id, batch.id))
-			.returning()
-
-		if (!updated) {
-			throw new NotFoundException(`Journal batch #${input.id} not found.`)
-		}
-
-		await this.db.insert(journalBatchAuditEvents).values({
-			batchId: batch.id,
-			action: input.status === "reviewed" ? "review" : "close",
-			detail: `Status set to ${input.status}.`,
-			actorId: actorId ?? null,
+		const actor = await requireCompanyActor(actorId)
+		if (!actor.isAdmin)
+			throw new ForbiddenException("Company administration is required for batch review.")
+		const updated = await this.db.transaction(async tx => {
+			const [batch] = await tx
+				.select()
+				.from(journalBatches)
+				.where(and(eq(journalBatches.id, input.id), eq(journalBatches.companyId, actor.companyId)))
+				.for("update")
+			if (!batch) throw new NotFoundException(`Journal batch #${input.id} not found.`)
+			if (input.status === "reviewed") {
+				if (
+					batch.status !== "queued" ||
+					batch.sourceModule !== "manual" ||
+					batch.sourceDocumentType !== "manual-journal"
+				) {
+					throw new BadRequestException("Only a queued manual batch can be marked reviewed.")
+				}
+				if (batch.generatedById === actorId)
+					throw new ForbiddenException("A different administrator must review this batch.")
+			} else if (input.status !== "closed" || batch.status !== "posted") {
+				throw new BadRequestException("Only a posted batch can be closed.")
+			}
+			const [row] = await tx
+				.update(journalBatches)
+				.set({ status: input.status, updatedAt: new Date() })
+				.where(eq(journalBatches.id, batch.id))
+				.returning()
+			await tx.insert(journalBatchAuditEvents).values({
+				batchId: batch.id,
+				action: input.status === "reviewed" ? "review" : "close",
+				detail: `Status set to ${input.status}.`,
+				actorId,
+			})
+			if (!row) throw new ConflictException("Failed to update journal batch.")
+			return row
 		})
-
 		return this.hydrateBatch(updated)
 	}
 
@@ -355,7 +418,8 @@ export class AccountingEngineService {
 
 	private async validateGeneration(
 		sourceStatus: string | undefined,
-		lines: LineInput[]
+		lines: LineInput[],
+		companyId: string
 	): Promise<LineValidation> {
 		let totalDebit = 0
 		let totalCredit = 0
@@ -377,6 +441,15 @@ export class AccountingEngineService {
 						isActive: financeChartAccounts.isActive,
 					})
 					.from(financeChartAccounts)
+					.innerJoin(
+						chartOfAccounts,
+						and(
+							eq(chartOfAccounts.accountCode, financeChartAccounts.accountCode),
+							eq(chartOfAccounts.companyId, companyId),
+							eq(chartOfAccounts.isPostingAccount, true),
+							eq(chartOfAccounts.isActive, true)
+						)
+					)
 					.where(inArray(financeChartAccounts.accountCode, codes))
 			: []
 		const accountByCode = new Map(accountRows.map(row => [row.code, row]))
@@ -464,21 +537,11 @@ export class AccountingEngineService {
 	}
 
 	private async resolveCompanyId(preferredCompanyId?: string, actorId?: string | null) {
-		if (actorId) {
-			const [actor] = await this.db
-				.select({ companyId: users.companyId })
-				.from(users)
-				.where(eq(users.id, actorId))
-				.limit(1)
-			if (actor?.companyId) {
-				if (preferredCompanyId && preferredCompanyId !== actor.companyId) {
-					throw new BadRequestException("The requested company is outside the active workspace.")
-				}
-				return actor.companyId
-			}
+		const actor = await requireCompanyActor(actorId)
+		if (preferredCompanyId && preferredCompanyId !== actor.companyId) {
+			throw new ForbiddenException("The requested company is outside the active workspace.")
 		}
-		if (preferredCompanyId?.trim()) return preferredCompanyId.trim()
-		throw new BadRequestException("The active user is not assigned to a company workspace.")
+		return actor.companyId
 	}
 
 	// ── Mapping / hydration ───────────────────────────────────────────────
@@ -490,7 +553,10 @@ export class AccountingEngineService {
 				.from(journalBatchLines)
 				.where(eq(journalBatchLines.batchId, batch.id))
 				.orderBy(asc(journalBatchLines.lineNo)),
-			this.db.select().from(financeChartAccounts),
+			this.db
+				.select({ accountCode: chartOfAccounts.accountCode, title: chartOfAccounts.accountName })
+				.from(chartOfAccounts)
+				.where(eq(chartOfAccounts.companyId, batch.companyId ?? "")),
 			this.db
 				.select()
 				.from(journalBatchAuditEvents)

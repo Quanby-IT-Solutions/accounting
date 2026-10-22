@@ -3,6 +3,7 @@ import { resolve } from "node:path"
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres"
 import { Pool } from "pg"
 
+import { databaseConnectionOptions } from "./connection-options.js"
 import { schema } from "./schema.js"
 
 /**
@@ -72,7 +73,7 @@ function resolveDatabaseUrl(connectionString?: string) {
 		if (value?.trim()) return value.trim()
 	}
 
-	return readDatabaseUrlFromEnvFiles()
+	return process.env.NODE_ENV === "production" ? null : readDatabaseUrlFromEnvFiles()
 }
 
 /**
@@ -90,26 +91,7 @@ export function createDBClient(connectionString?: string): PooledDBClient {
 		)
 	}
 
-	// Handle malformed credential pattern where password starts with `@`
-	// and `@` is not URL-encoded.
-	const normalizedConnString = rawConnString.replace(
-		/:@([^@/]+)@/,
-		(_: string, passwordRemainder: string) => `:%40${passwordRemainder}@`
-	)
-
-	const cleanedConnString = normalizedConnString
-		.replace(/[?&]sslmode=[^&]*/g, "")
-		.replace(/\?$/, "")
-		.replace(/&&/g, "&")
-
-	const isSupabase = cleanedConnString.includes("supabase.com")
-	if (isSupabase) {
-		const sslMode = process.env.DB_SSL_MODE || process.env.DRIZZLE_SSL_MODE || "no-verify"
-		const separator = cleanedConnString.includes("?") ? "&" : "?"
-		return createPooledDBClient(`${cleanedConnString}${separator}sslmode=${sslMode}`)
-	}
-
-	return createPooledDBClient(cleanedConnString)
+	return createPooledDBClient(rawConnString)
 }
 
 /**
@@ -124,12 +106,14 @@ const poolRegistry = globalThis as typeof globalThis & { __quanbyDbPools?: Map<s
 const databasePools = (poolRegistry.__quanbyDbPools ??= new Map<string, Pool>())
 
 function createPooledDBClient(connectionString: string): PooledDBClient {
-	const existing = databasePools.get(connectionString)
+	const connection = databaseConnectionOptions(connectionString)
+	const poolKey = JSON.stringify(connection)
+	const existing = databasePools.get(poolKey)
 	if (existing && !existing.ending && !existing.ended) {
 		return drizzle({ client: existing, schema })
 	}
 	const pool = new Pool({
-		connectionString,
+		...connection,
 		max: Number(process.env.DB_POOL_MAX ?? 10),
 		idleTimeoutMillis: Number(process.env.DB_POOL_IDLE_TIMEOUT_MS ?? 30_000),
 		connectionTimeoutMillis: Number(process.env.DB_POOL_CONNECTION_TIMEOUT_MS ?? 10_000),
@@ -137,13 +121,15 @@ function createPooledDBClient(connectionString: string): PooledDBClient {
 		keepAliveInitialDelayMillis: 10_000,
 	})
 
-	databasePools.set(connectionString, pool)
+	databasePools.set(poolKey, pool)
 
 	pool.on("error", error => {
 		// pg removes the failed idle client from the pool. Logging the event keeps
 		// the request-serving process alive so the next query can obtain a fresh
 		// connection instead of crashing Nest with an unhandled "error" event.
-		console.error("[DB] PostgreSQL pool discarded an idle connection:", error)
+		console.error("[DB] PostgreSQL pool discarded an idle connection:", {
+			code: (error as Error & { code?: string }).code ?? "CONNECTION_ERROR",
+		})
 	})
 
 	return drizzle({ client: pool, schema })

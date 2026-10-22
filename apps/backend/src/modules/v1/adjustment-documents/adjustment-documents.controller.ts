@@ -12,9 +12,9 @@ export class AdjustmentDocumentsController {
 	constructor(private readonly service: AdjustmentDocumentsService) {}
 
 	@Implement(v1.adjustmentDocuments.get)
-	async get() {
+	async get(@Session() session: UserSession) {
 		return implement(v1.adjustmentDocuments.get).handler(async ({ input }) =>
-			this.service.get(input.id)
+			this.service.get(input.id, session.user.id)
 		)
 	}
 

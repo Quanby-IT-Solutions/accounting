@@ -2,10 +2,12 @@ import { Controller } from "@nestjs/common"
 import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
 
+import { PlatformAdministration } from "@/common/security/platform-administration"
 import { v1 } from "@/config/api-versions.config"
 
 import { ReconciliationService } from "./reconciliation.service"
 
+@PlatformAdministration()
 @Controller()
 export class ReconciliationController {
 	constructor(private readonly service: ReconciliationService) {}

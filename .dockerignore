@@ -22,14 +22,15 @@ out/
 .nuxt/
 .turbo/
 
-# Environment files
+# Secrets never enter the build context, including nested workspace env files.
 .env
-.env.local
-.env.*.local
-.env.example
-!apps/web/.env
-!apps/backend/.env
-!packages/db/.env
+.env.*
+**/.env
+**/.env.*
+*.pem
+*.key
+**/credentials
+**/.aws/
 
 # Git
 .git/

@@ -12,8 +12,28 @@ const logger = new Logger("AppConfig")
  */
 function configureBodyParser(app: INestApplication): void {
 	const httpAdapter = app.getHttpAdapter()
-	httpAdapter.use(express.json())
-	httpAdapter.use(express.urlencoded({ extended: true }))
+	httpAdapter.use(
+		(request: express.Request, response: express.Response, next: express.NextFunction) => {
+			response.setHeader("X-Content-Type-Options", "nosniff")
+			response.setHeader("X-Frame-Options", "SAMEORIGIN")
+			response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin")
+			response.setHeader("Cache-Control", "private, no-store")
+			const origin = request.headers.origin
+			if (
+				!["GET", "HEAD", "OPTIONS"].includes(request.method) &&
+				origin &&
+				!env.CORS_ORIGINS.split(",")
+					.map(value => value.trim())
+					.includes(origin)
+			) {
+				response.status(403).json({ message: "Request origin is not permitted" })
+				return
+			}
+			next()
+		}
+	)
+	httpAdapter.use(express.json({ limit: "2mb" }))
+	httpAdapter.use(express.urlencoded({ extended: false, limit: "64kb", parameterLimit: 100 }))
 	logger.log("Body parser middleware configured")
 }
 

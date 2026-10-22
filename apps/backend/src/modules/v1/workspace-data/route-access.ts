@@ -10,11 +10,14 @@ import {
 import { createDBClient } from "@repo/db/client"
 import { userPageAccess, users } from "@repo/db/schema"
 
+import { isPlatformAdministrator, requireCurrentActor } from "@/common/security/actor-policy"
+
 import type { DataSession } from "./types"
 
 export async function GET(session: DataSession): Promise<Response> {
 	if (!session?.user?.id)
 		return Response.json({ message: "Authentication required." }, { status: 401 })
+	await requireCurrentActor(session.user.id)
 	const db = createDBClient()
 	const [user] = await db
 		.select({ role: users.role })
@@ -35,7 +38,7 @@ export async function GET(session: DataSession): Promise<Response> {
 	return Response.json({
 		userId: session.user.id,
 		allowedRoutes: normalizeAllowedRoutes(
-			user.role === "super_administrator"
+			isPlatformAdministrator(session.user.id)
 				? APP_ROUTE_PATHS
 				: storedRoutes.length
 					? storedRoutes

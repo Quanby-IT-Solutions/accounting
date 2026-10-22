@@ -1,0 +1,86 @@
+import { ForbiddenException, UnauthorizedException } from "@nestjs/common"
+import { eq } from "drizzle-orm"
+
+import { createDBClient } from "@repo/db/client"
+import { users } from "@repo/db/schema"
+
+export type CurrentActor = Pick<
+	typeof users.$inferSelect,
+	| "id"
+	| "companyId"
+	| "name"
+	| "email"
+	| "role"
+	| "isAdmin"
+	| "isSuspended"
+	| "lockedAt"
+	| "mustChangePassword"
+>
+
+/** Platform authority is an explicit deployment grant, never a legacy role label. */
+export function isPlatformAdministrator(actorId: string | null | undefined): boolean {
+	return Boolean(
+		actorId &&
+		(process.env.PLATFORM_ADMIN_USER_IDS ?? "")
+			.split(",")
+			.map(value => value.trim())
+			.filter(Boolean)
+			.includes(actorId)
+	)
+}
+
+export async function requireCurrentActor(
+	actorId: string | null | undefined,
+	options: { allowPasswordChangeRequired?: boolean } = {}
+): Promise<CurrentActor> {
+	if (!actorId) throw new UnauthorizedException("An authenticated account is required")
+	const [actor] = await createDBClient()
+		.select({
+			id: users.id,
+			companyId: users.companyId,
+			name: users.name,
+			email: users.email,
+			role: users.role,
+			isAdmin: users.isAdmin,
+			isSuspended: users.isSuspended,
+			lockedAt: users.lockedAt,
+			mustChangePassword: users.mustChangePassword,
+		})
+		.from(users)
+		.where(eq(users.id, actorId))
+		.limit(1)
+	if (!actor || actor.isSuspended || actor.lockedAt) {
+		throw new UnauthorizedException("This account is unavailable")
+	}
+	if (actor.mustChangePassword && !options.allowPasswordChangeRequired) {
+		throw new ForbiddenException("Change your password before continuing")
+	}
+	return actor
+}
+
+export async function assertPlatformAdministrator(
+	actorId: string | null | undefined
+): Promise<CurrentActor> {
+	const actor = await requireCurrentActor(actorId)
+	if (!isPlatformAdministrator(actor.id))
+		throw new ForbiddenException("Platform administrator approval is required")
+	return actor
+}
+
+export async function requireCompanyActor(
+	actorId: string | null | undefined
+): Promise<CurrentActor & { companyId: string }> {
+	const actor = await requireCurrentActor(actorId)
+	if (!actor.companyId) throw new ForbiddenException("A company assignment is required")
+	return actor as CurrentActor & { companyId: string }
+}
+
+export async function assertCompanyAccess(
+	actorId: string | null | undefined,
+	companyId: string | null | undefined
+) {
+	const actor = await requireCompanyActor(actorId)
+	if (!companyId || actor.companyId !== companyId)
+		throw new ForbiddenException("Company access denied")
+	return actor
+}

@@ -20,10 +20,10 @@ import {
 	glPeriods,
 	looseleafSourceDocuments,
 	posTerminals,
-	suppliers,
 	users,
 } from "@repo/db/schema"
 
+import { assertPlatformAdministrator, requireCompanyActor } from "@/common/security/actor-policy"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { derivePostingPeriod } from "@/modules/v1/accounting-engine/canonical-posting.rules"
 import { businessDateKey } from "@/modules/v1/sales-controls/business-day"
@@ -158,7 +158,7 @@ export class GeneralLedgerService {
 				id: row.id,
 				accountCode: row.accountCode,
 				accountName: row.accountName,
-				title: row.title,
+				title: row.accountName,
 				classification: this.mapPrimaryAccountType(row.accountType),
 				normalBalance: row.normalBalance,
 				isActive: row.isActive,
@@ -172,9 +172,9 @@ export class GeneralLedgerService {
 
 	async createChartAccount(
 		input: ChartAccountCreateInput,
-		actorRole?: string
+		actorId: string
 	): Promise<ChartAccountOutput> {
-		this.assertSuperAdministrator(actorRole)
+		await assertPlatformAdministrator(actorId)
 		const accountCode = input.accountCode.trim().toUpperCase()
 		const [existing] = await this.db
 			.select({ id: financeChartAccounts.id })
@@ -205,9 +205,9 @@ export class GeneralLedgerService {
 
 	async updateChartAccount(
 		input: ChartAccountUpdateInput,
-		actorRole?: string
+		actorId: string
 	): Promise<ChartAccountOutput> {
-		this.assertSuperAdministrator(actorRole)
+		await assertPlatformAdministrator(actorId)
 		const existing = await this.getChartAccountRow(input.id)
 		const nextAccountCode = input.accountCode?.trim().toUpperCase() ?? existing.accountCode
 
@@ -240,8 +240,8 @@ export class GeneralLedgerService {
 		return this.mapChartAccount(updated)
 	}
 
-	async deactivateChartAccount(id: number, actorRole?: string): Promise<ChartAccountOutput> {
-		this.assertSuperAdministrator(actorRole)
+	async deactivateChartAccount(id: number, actorId: string): Promise<ChartAccountOutput> {
+		await assertPlatformAdministrator(actorId)
 		const existing = await this.getChartAccountRow(id)
 		if (!existing.isActive) return this.mapChartAccount(existing)
 
@@ -329,14 +329,12 @@ export class GeneralLedgerService {
 
 	async createJournalEntry(
 		input: JournalEntryCreateInput,
-		actorRole?: string
+		_actorRole?: string
 	): Promise<JournalEntryOutput> {
-		// Manual journals (created through this endpoint) are restricted to the
-		// Super Administrator. Engine-generated entries are inserted by the
-		// accounting engine and never pass through here.
-		if (actorRole !== undefined && actorRole !== "super_administrator") {
-			throw new ForbiddenException("Only a Super Administrator can create manual journal entries.")
-		}
+		const actor = await requireCompanyActor(input.createdById)
+		if (!actor.isAdmin)
+			throw new ForbiddenException("Company administration is required for manual journals.")
+		this.assertManualSource(input.source)
 
 		const period = await this.getPeriodRow(input.periodId)
 		const companyId = await this.resolveUserCompanyId(input.createdById)
@@ -346,9 +344,11 @@ export class GeneralLedgerService {
 		const currency = await this.getCurrencyRow(input.currencyCode)
 		const normalizedLines = await this.normalizeJournalLines(
 			input.lines,
-			currency.exchangeRateToPhp
+			currency.exchangeRateToPhp,
+			companyId
 		)
 		this.ensureBalanced(normalizedLines)
+		await this.assertSourceDimensions(input.source, companyId)
 		const sourceDocument = await this.resolveLooseleafSourceDocument(input.source, companyId)
 
 		const referenceNo = await this.generateJournalReference(period.fiscalYear)
@@ -429,8 +429,23 @@ export class GeneralLedgerService {
 		input: JournalEntryUpdateInput,
 		actorId: string
 	): Promise<JournalEntryOutput> {
+		const actor = await requireCompanyActor(actorId)
+		if (!actor.isAdmin)
+			throw new ForbiddenException("Company administration is required for manual journal changes.")
+		this.assertManualSource(input.source)
 		const existing = await this.getJournalEntryRow(input.id)
+		if (!existing.isManual)
+			throw new ForbiddenException("Correct automatic journals through their source module.")
 		const companyId = await this.assertJournalCompany(existing, actorId)
+		if (
+			input.source &&
+			(input.source.sourceModule !== existing.sourceModule ||
+				input.source.sourceDocumentType !== existing.sourceDocumentType ||
+				input.source.sourceDocumentId !== existing.sourceDocumentId)
+		) {
+			throw new BadRequestException("A journal's source identity cannot be changed.")
+		}
+		await this.assertSourceDimensions(input.source, companyId)
 		if (existing.status === "Posted" || existing.status === "Reversed") {
 			// Editing a posted/reversed entry would amount to reopening a closed book.
 			await this.auditJournal(
@@ -458,16 +473,29 @@ export class GeneralLedgerService {
 		const currency = await this.getCurrencyRow(input.currencyCode)
 		const normalizedLines = await this.normalizeJournalLines(
 			input.lines,
-			currency.exchangeRateToPhp
+			currency.exchangeRateToPhp,
+			companyId
 		)
 		this.ensureBalanced(normalizedLines)
 
 		const now = new Date()
 
 		await this.db.transaction(async tx => {
+			const [locked] = await tx
+				.select()
+				.from(glJournalEntries)
+				.where(eq(glJournalEntries.id, input.id))
+				.for("update")
+			if (!locked || ["Posted", "Reversed"].includes(locked.status))
+				throw new ConflictException("The journal has already been posted.")
+			if (locked.updatedAt.getTime() !== existing.updatedAt.getTime())
+				throw new ConflictException("The journal changed; reload before editing.")
 			await tx
 				.update(glJournalEntries)
 				.set({
+					status: "Draft",
+					reviewerId: null,
+					preparerId: actorId,
 					entryDate: this.parseDate(input.entryDate),
 					description: input.description.trim(),
 					period: period.label,
@@ -513,74 +541,93 @@ export class GeneralLedgerService {
 	}
 
 	async postJournalEntry(id: number, updatedById: string): Promise<JournalEntryOutput> {
-		const entry = await this.getJournalEntryRow(id)
-		const companyId = await this.assertJournalCompany(entry, updatedById)
-		if (entry.status === "Posted") {
-			throw new BadRequestException("Journal entry is already posted.")
-		}
-		if (entry.status === "Reversed") {
-			throw new BadRequestException("Reversed journal entries cannot be posted.")
-		}
-
-		const period = await this.getPeriodByLabel(entry.fiscalYear, entry.period, companyId)
-		if (period.status === "Closed") {
-			await this.auditJournal(
-				"update",
-				id,
-				`Blocked reopen attempt: post of ${entry.referenceNo} into closed period ${entry.period}.`,
-				updatedById
+		const actor = await requireCompanyActor(updatedById)
+		if (!actor.isAdmin)
+			throw new ForbiddenException("Company administration is required for manual posting.")
+		const entry = await this.db.transaction(async tx => {
+			const [current] = await tx
+				.select()
+				.from(glJournalEntries)
+				.where(and(eq(glJournalEntries.id, id), eq(glJournalEntries.companyId, actor.companyId)))
+				.for("update")
+			if (!current) throw new NotFoundException(`Journal entry #${id} not found.`)
+			if (!current.isManual)
+				throw new BadRequestException("Post automatic journals through their source module.")
+			if (
+				current.status !== "For Review" ||
+				!current.reviewerId ||
+				current.reviewerId === current.preparerId ||
+				current.reviewerId === current.createdById
+			) {
+				throw new BadRequestException(
+					"An independent review is required before posting a manual journal."
+				)
+			}
+			const [period] = await tx
+				.select()
+				.from(glPeriods)
+				.where(
+					and(
+						eq(glPeriods.companyId, actor.companyId),
+						eq(glPeriods.fiscalYear, current.fiscalYear),
+						eq(glPeriods.label, current.period)
+					)
+				)
+				.for("share")
+			if (!period || period.status !== "Open")
+				throw new BadRequestException("Cannot post a journal entry outside an open period.")
+			const lines = await tx
+				.select()
+				.from(glJournalEntryLines)
+				.where(eq(glJournalEntryLines.entryId, id))
+			if (lines.length < 2 || lines.some(line => !line.accountId))
+				throw new BadRequestException("At least two mapped lines are required.")
+			await this.ensureActiveAccounts(
+				Array.from(new Set(lines.map(line => line.accountId!))),
+				actor.companyId
 			)
-			throw new BadRequestException("Cannot post a journal entry to a closed period.")
-		}
-
-		const lines = await this.getJournalLineRows([id])
-		const activeAccountIds = lines
-			.map(line => line.accountId)
-			.filter((value): value is number => typeof value === "number")
-		await this.ensureActiveAccounts(activeAccountIds)
-		this.ensureBalanced(
-			lines.map(line => ({
-				accountId: line.accountId ?? 0,
-				debitAmount: line.debitAmount,
-				creditAmount: line.creditAmount,
-				currencyAmount: line.currencyAmount,
-				remarks: line.remarks,
-			}))
-		)
-
-		const now = new Date()
-		await this.db
-			.update(glJournalEntries)
-			.set({
-				status: "Posted",
-				postedAt: now,
-				postedById: updatedById ?? entry.createdById,
-				updatedAt: now,
-				createdById: updatedById ?? entry.createdById,
-			})
-			.where(eq(glJournalEntries.id, id))
-
+			this.ensureBalanced(lines)
+			await tx
+				.update(glJournalEntries)
+				.set({
+					status: "Posted",
+					postedAt: new Date(),
+					postedById: updatedById,
+					updatedAt: new Date(),
+				})
+				.where(eq(glJournalEntries.id, id))
+			return current
+		})
 		await this.auditJournal("post", id, `Posted journal entry ${entry.referenceNo}.`, updatedById)
 		return this.getJournalEntry(id)
 	}
 
 	async reviewJournalEntry(id: number, reviewedById: string): Promise<JournalEntryOutput> {
-		const entry = await this.getJournalEntryRow(id)
-		await this.assertJournalCompany(entry, reviewedById)
-		if (entry.status !== "Draft") {
-			throw new BadRequestException("Only a draft journal entry can be submitted for review.")
-		}
-
-		const now = new Date()
-		await this.db
-			.update(glJournalEntries)
-			.set({ status: "For Review", reviewerId: reviewedById ?? entry.reviewerId, updatedAt: now })
-			.where(eq(glJournalEntries.id, id))
-
+		const actor = await requireCompanyActor(reviewedById)
+		if (!actor.isAdmin)
+			throw new ForbiddenException("Company administration is required for manual journal review.")
+		const entry = await this.db.transaction(async tx => {
+			const [current] = await tx
+				.select()
+				.from(glJournalEntries)
+				.where(and(eq(glJournalEntries.id, id), eq(glJournalEntries.companyId, actor.companyId)))
+				.for("update")
+			if (!current) throw new NotFoundException(`Journal entry #${id} not found.`)
+			if (!current.isManual || current.status !== "Draft")
+				throw new BadRequestException("Only a draft manual journal can be reviewed.")
+			if (current.preparerId === reviewedById || current.createdById === reviewedById) {
+				throw new ForbiddenException("A different administrator must review this journal.")
+			}
+			await tx
+				.update(glJournalEntries)
+				.set({ status: "For Review", reviewerId: reviewedById, updatedAt: new Date() })
+				.where(eq(glJournalEntries.id, id))
+			return current
+		})
 		await this.auditJournal(
 			"update",
 			id,
-			`Submitted journal entry ${entry.referenceNo} for review.`,
+			`Independently reviewed journal entry ${entry.referenceNo}.`,
 			reviewedById
 		)
 		return this.getJournalEntry(id)
@@ -750,16 +797,22 @@ export class GeneralLedgerService {
 	}
 
 	async deleteJournalEntry(id: number, actorId: string) {
-		const entry = await this.getJournalEntryRow(id)
-		await this.assertJournalCompany(entry, actorId)
-		if (entry.status === "Posted") {
-			throw new BadRequestException("Posted journal entries cannot be deleted.")
-		}
-		if (entry.status === "Reversed") {
-			throw new BadRequestException("Reversed journal entries cannot be deleted.")
-		}
-
-		await this.db.delete(glJournalEntries).where(eq(glJournalEntries.id, id))
+		const actor = await requireCompanyActor(actorId)
+		if (!actor.isAdmin)
+			throw new ForbiddenException(
+				"Company administration is required for manual journal deletion."
+			)
+		await this.db.transaction(async tx => {
+			const [entry] = await tx
+				.select()
+				.from(glJournalEntries)
+				.where(and(eq(glJournalEntries.id, id), eq(glJournalEntries.companyId, actor.companyId)))
+				.for("update")
+			if (!entry) throw new NotFoundException(`Journal entry #${id} not found.`)
+			if (!entry.isManual || ["Posted", "Reversed"].includes(entry.status))
+				throw new BadRequestException("Only unposted manual journals can be deleted.")
+			await tx.delete(glJournalEntries).where(eq(glJournalEntries.id, id))
+		})
 	}
 
 	async listPeriods(input: PeriodListInput, actorId: string): Promise<PeriodOutput[]> {
@@ -869,8 +922,8 @@ export class GeneralLedgerService {
 		return rows.map(row => this.mapCurrency(row))
 	}
 
-	async createCurrency(input: CurrencyCreateInput, actorRole?: string): Promise<CurrencyOutput> {
-		this.assertSuperAdministrator(actorRole)
+	async createCurrency(input: CurrencyCreateInput, actorId: string): Promise<CurrencyOutput> {
+		await assertPlatformAdministrator(actorId)
 		const currencyCode = input.currencyCode.trim().toUpperCase()
 		const [existing] = await this.db
 			.select({ currencyCode: glCurrencies.currencyCode })
@@ -910,8 +963,8 @@ export class GeneralLedgerService {
 		return this.mapCurrency(created)
 	}
 
-	async updateCurrency(input: CurrencyUpdateInput, actorRole?: string): Promise<CurrencyOutput> {
-		this.assertSuperAdministrator(actorRole)
+	async updateCurrency(input: CurrencyUpdateInput, actorId: string): Promise<CurrencyOutput> {
+		await assertPlatformAdministrator(actorId)
 		const existing = await this.getCurrencyEntityRow(input.currencyCode)
 
 		const updated = await this.db.transaction(async tx => {
@@ -941,8 +994,8 @@ export class GeneralLedgerService {
 		return this.mapCurrency(updated)
 	}
 
-	async deleteCurrency(currencyCode: string, actorRole?: string) {
-		this.assertSuperAdministrator(actorRole)
+	async deleteCurrency(currencyCode: string, actorId: string) {
+		await assertPlatformAdministrator(actorId)
 		const existing = await this.getCurrencyEntityRow(currencyCode)
 		if (existing.isBase) {
 			throw new BadRequestException("The base currency cannot be deleted.")
@@ -987,14 +1040,21 @@ export class GeneralLedgerService {
 				entryDate: glJournalEntries.entryDate,
 				accountId: glJournalEntryLines.accountId,
 				accountCode: financeChartAccounts.accountCode,
-				title: financeChartAccounts.title,
-				classification: financeChartAccounts.classification,
+				title: chartOfAccounts.accountName,
+				classification: chartOfAccounts.accountType,
 				debitAmount: glJournalEntryLines.debitAmount,
 				creditAmount: glJournalEntryLines.creditAmount,
 			})
 			.from(glJournalEntryLines)
 			.innerJoin(glJournalEntries, eq(glJournalEntryLines.entryId, glJournalEntries.id))
 			.leftJoin(financeChartAccounts, eq(glJournalEntryLines.accountId, financeChartAccounts.id))
+			.leftJoin(
+				chartOfAccounts,
+				and(
+					eq(chartOfAccounts.companyId, glJournalEntries.companyId),
+					eq(chartOfAccounts.accountCode, financeChartAccounts.accountCode)
+				)
+			)
 			.where(and(...conditions))
 			.orderBy(asc(glJournalEntries.entryDate), asc(glJournalEntryLines.lineNo))
 
@@ -1076,7 +1136,7 @@ export class GeneralLedgerService {
 			return this.getAllAccountsLedger(input, companyId)
 		}
 
-		const account = await this.getChartAccountRowForLedger(input)
+		const account = await this.getChartAccountRowForLedger(input, companyId)
 		const accountId = account.id
 		const normalBalance = this.resolveNormalBalance(account.normalBalance, account.classification)
 		const sign = normalBalance === "debit" ? 1 : -1
@@ -1137,7 +1197,7 @@ export class GeneralLedgerService {
 				referenceNo: glJournalEntries.referenceNo,
 				description: glJournalEntries.description,
 				accountCode: financeChartAccounts.accountCode,
-				accountTitle: financeChartAccounts.title,
+				accountTitle: chartOfAccounts.accountName,
 				debit: glJournalEntryLines.debitAmount,
 				credit: glJournalEntryLines.creditAmount,
 				remarks: glJournalEntryLines.remarks,
@@ -1153,6 +1213,13 @@ export class GeneralLedgerService {
 			.from(glJournalEntryLines)
 			.innerJoin(glJournalEntries, eq(glJournalEntryLines.entryId, glJournalEntries.id))
 			.innerJoin(financeChartAccounts, eq(glJournalEntryLines.accountId, financeChartAccounts.id))
+			.leftJoin(
+				chartOfAccounts,
+				and(
+					eq(chartOfAccounts.companyId, glJournalEntries.companyId),
+					eq(chartOfAccounts.accountCode, financeChartAccounts.accountCode)
+				)
+			)
 			.where(and(...windowConditions))
 			.orderBy(
 				asc(glJournalEntries.entryDate),
@@ -1166,7 +1233,8 @@ export class GeneralLedgerService {
 				terminalId: row.terminalId,
 				customerId: row.customerId,
 				supplierId: row.supplierId,
-			}))
+			})),
+			companyId
 		)
 
 		let runningBalance = beginningBalance
@@ -1185,7 +1253,7 @@ export class GeneralLedgerService {
 				referenceNo: row.referenceNo,
 				description: row.description,
 				accountCode: row.accountCode,
-				accountTitle: row.accountTitle,
+				accountTitle: row.accountTitle ?? "Unmapped company account",
 				debit: debit.toFixed(2),
 				credit: credit.toFixed(2),
 				runningBalance: runningBalance.toFixed(2),
@@ -1247,7 +1315,7 @@ export class GeneralLedgerService {
 				referenceNo: glJournalEntries.referenceNo,
 				description: glJournalEntries.description,
 				accountCode: financeChartAccounts.accountCode,
-				accountTitle: financeChartAccounts.title,
+				accountTitle: chartOfAccounts.accountName,
 				debit: glJournalEntryLines.debitAmount,
 				credit: glJournalEntryLines.creditAmount,
 				remarks: glJournalEntryLines.remarks,
@@ -1263,6 +1331,13 @@ export class GeneralLedgerService {
 			.from(glJournalEntryLines)
 			.innerJoin(glJournalEntries, eq(glJournalEntryLines.entryId, glJournalEntries.id))
 			.leftJoin(financeChartAccounts, eq(glJournalEntryLines.accountId, financeChartAccounts.id))
+			.leftJoin(
+				chartOfAccounts,
+				and(
+					eq(chartOfAccounts.companyId, glJournalEntries.companyId),
+					eq(chartOfAccounts.accountCode, financeChartAccounts.accountCode)
+				)
+			)
 			.where(and(...conditions))
 			.orderBy(
 				asc(glJournalEntries.entryDate),
@@ -1276,7 +1351,8 @@ export class GeneralLedgerService {
 				terminalId: row.terminalId,
 				customerId: row.customerId,
 				supplierId: row.supplierId,
-			}))
+			})),
+			companyId
 		)
 
 		let runningBalance = 0
@@ -1320,8 +1396,11 @@ export class GeneralLedgerService {
 	}
 
 	async exportLedger(input: LedgerExportInput, actorId: string): Promise<LedgerExportOutput> {
+		const companyId = await this.resolveUserCompanyId(actorId)
 		const account =
-			input.accountId || input.accountCode ? await this.getChartAccountRowForLedger(input) : null
+			input.accountId || input.accountCode
+				? await this.getChartAccountRowForLedger(input, companyId)
+				: null
 		const accountId = account?.id
 		// Always restrict exports to posted activity for the selected filters.
 		const entries = await this.listJournalEntries(
@@ -1561,23 +1640,41 @@ export class GeneralLedgerService {
 		return row
 	}
 
-	private async getChartAccountRowForLedger(input: { accountId?: number; accountCode?: string }) {
-		if (input.accountId) return this.getChartAccountRow(input.accountId)
-
-		const accountCode = input.accountCode?.trim()
-		if (!accountCode) {
+	private async getChartAccountRowForLedger(
+		input: { accountId?: number; accountCode?: string },
+		companyId: string
+	) {
+		if (!input.accountId && !input.accountCode?.trim()) {
 			throw new BadRequestException("Account id or account code is required.")
 		}
-
-		await this.syncFinanceChartAccountsFromPrimaryChart()
+		await this.syncFinanceChartAccountsFromPrimaryChart(companyId)
 		const [row] = await this.db
-			.select()
+			.select({
+				id: financeChartAccounts.id,
+				accountCode: chartOfAccounts.accountCode,
+				title: chartOfAccounts.accountName,
+				classification: chartOfAccounts.accountType,
+				normalBalance: chartOfAccounts.normalBalance,
+				isActive: chartOfAccounts.isActive,
+				createdAt: chartOfAccounts.createdAt,
+				updatedAt: chartOfAccounts.updatedAt,
+			})
 			.from(financeChartAccounts)
-			.where(eq(financeChartAccounts.accountCode, accountCode))
+			.innerJoin(
+				chartOfAccounts,
+				and(
+					eq(chartOfAccounts.accountCode, financeChartAccounts.accountCode),
+					eq(chartOfAccounts.companyId, companyId)
+				)
+			)
+			.where(
+				input.accountId
+					? eq(financeChartAccounts.id, input.accountId)
+					: eq(chartOfAccounts.accountCode, input.accountCode!.trim())
+			)
 			.limit(1)
-
-		if (!row) throw new NotFoundException(`Chart account ${accountCode} not found.`)
-		return row
+		if (!row) throw new NotFoundException("Chart account not found in this company workspace.")
+		return { ...row, classification: this.mapPrimaryAccountType(row.classification) }
 	}
 
 	private async getJournalEntryRow(id: number) {
@@ -1589,6 +1686,50 @@ export class GeneralLedgerService {
 
 		if (!row) throw new NotFoundException(`Journal entry #${id} not found.`)
 		return row
+	}
+
+	private async assertSourceDimensions(
+		source: JournalEntryCreateInput["source"],
+		companyId: string
+	) {
+		if (!source) return
+		if (source.supplierId)
+			throw new BadRequestException(
+				"Legacy suppliers require reviewed company ownership before manual journal linking."
+			)
+		if (source.branchId) {
+			const [branch] = await this.db
+				.select({ id: branches.id })
+				.from(branches)
+				.where(and(eq(branches.id, source.branchId), eq(branches.companyId, companyId)))
+				.limit(1)
+			if (!branch) throw new NotFoundException("Branch is not available in this company.")
+		}
+		if (source.terminalId) {
+			const [terminal] = await this.db
+				.select({ id: posTerminals.id })
+				.from(posTerminals)
+				.innerJoin(branches, eq(branches.id, posTerminals.branchId))
+				.where(and(eq(posTerminals.id, source.terminalId), eq(branches.companyId, companyId)))
+				.limit(1)
+			if (!terminal) throw new NotFoundException("Terminal is not available in this company.")
+		}
+		if (source.customerId) {
+			const [customer] = await this.db
+				.select({ id: customers.id })
+				.from(customers)
+				.where(and(eq(customers.id, source.customerId), eq(customers.companyId, companyId)))
+				.limit(1)
+			if (!customer) throw new NotFoundException("Customer is not available in this company.")
+		}
+	}
+
+	private assertManualSource(source: JournalEntryCreateInput["source"]) {
+		if (source && source.sourceDocumentType !== "looseleaf-source-document") {
+			throw new BadRequestException(
+				"Automatic source identities cannot be supplied to the manual journal endpoint."
+			)
+		}
 	}
 
 	private async resolveLooseleafSourceDocument(
@@ -1695,7 +1836,7 @@ export class GeneralLedgerService {
 			: []
 		const currencyByCode = new Map(currencyRows.map(row => [row.currencyCode, row] as const))
 
-		const dimensionNames = await this.resolveDimensionNames(rows)
+		const dimensionNames = await this.resolveDimensionNames(rows, rows[0]?.companyId ?? "")
 
 		const linesByEntry = new Map<number, HydratedJournalLineRow[]>()
 		for (const line of lineRows) {
@@ -1773,40 +1914,39 @@ export class GeneralLedgerService {
 
 	// Batch-resolve display names for the reporting dimensions referenced by a set of
 	// entries, so the source trace can show branch/terminal/customer/supplier labels.
-	private async resolveDimensionNames(rows: DimensionRefs[]): Promise<DimensionNameMaps> {
+	private async resolveDimensionNames(
+		rows: DimensionRefs[],
+		companyId: string
+	): Promise<DimensionNameMaps> {
 		const collect = (values: Array<number | null>) =>
 			Array.from(new Set(values.filter((value): value is number => typeof value === "number")))
 
 		const branchIds = collect(rows.map(row => row.branchId))
 		const terminalIds = collect(rows.map(row => row.terminalId))
 		const customerIds = collect(rows.map(row => row.customerId))
-		const supplierIds = collect(rows.map(row => row.supplierId))
 
 		const [branchRows, terminalRows, customerRows, supplierRows] = await Promise.all([
 			branchIds.length
 				? this.db
 						.select({ id: branches.id, name: branches.name })
 						.from(branches)
-						.where(inArray(branches.id, branchIds))
+						.where(and(inArray(branches.id, branchIds), eq(branches.companyId, companyId)))
 				: Promise.resolve([] as Array<{ id: number; name: string }>),
 			terminalIds.length
 				? this.db
 						.select({ id: posTerminals.id, code: posTerminals.terminalCode })
 						.from(posTerminals)
-						.where(inArray(posTerminals.id, terminalIds))
+						.innerJoin(branches, eq(branches.id, posTerminals.branchId))
+						.where(and(inArray(posTerminals.id, terminalIds), eq(branches.companyId, companyId)))
 				: Promise.resolve([] as Array<{ id: number; code: string }>),
 			customerIds.length
 				? this.db
 						.select({ id: customers.id, name: customers.name })
 						.from(customers)
-						.where(inArray(customers.id, customerIds))
+						.where(and(inArray(customers.id, customerIds), eq(customers.companyId, companyId)))
 				: Promise.resolve([] as Array<{ id: number; name: string }>),
-			supplierIds.length
-				? this.db
-						.select({ id: suppliers.id, name: suppliers.name })
-						.from(suppliers)
-						.where(inArray(suppliers.id, supplierIds))
-				: Promise.resolve([] as Array<{ id: number; name: string }>),
+			// This legacy table has no company ownership. Keep historical IDs, hide names until mapped.
+			Promise.resolve([] as Array<{ id: number; name: string }>),
 		])
 
 		return {
@@ -1827,15 +1967,23 @@ export class GeneralLedgerService {
 				lineNo: glJournalEntryLines.lineNo,
 				accountId: glJournalEntryLines.accountId,
 				accountCode: financeChartAccounts.accountCode,
-				accountTitle: financeChartAccounts.title,
-				classification: financeChartAccounts.classification,
+				accountTitle: chartOfAccounts.accountName,
+				classification: chartOfAccounts.accountType,
 				debitAmount: glJournalEntryLines.debitAmount,
 				creditAmount: glJournalEntryLines.creditAmount,
 				currencyAmount: glJournalEntryLines.currencyAmount,
 				remarks: glJournalEntryLines.remarks,
 			})
 			.from(glJournalEntryLines)
+			.innerJoin(glJournalEntries, eq(glJournalEntries.id, glJournalEntryLines.entryId))
 			.leftJoin(financeChartAccounts, eq(glJournalEntryLines.accountId, financeChartAccounts.id))
+			.leftJoin(
+				chartOfAccounts,
+				and(
+					eq(chartOfAccounts.companyId, glJournalEntries.companyId),
+					eq(chartOfAccounts.accountCode, financeChartAccounts.accountCode)
+				)
+			)
 			.where(inArray(glJournalEntryLines.entryId, entryIds))
 			.orderBy(asc(glJournalEntryLines.entryId), asc(glJournalEntryLines.lineNo))
 	}
@@ -1874,24 +2022,7 @@ export class GeneralLedgerService {
 	}
 
 	private async resolveUserCompanyId(userId?: string | null) {
-		if (!userId) {
-			throw new BadRequestException("An authenticated company workspace is required.")
-		}
-		const [user] = await this.db
-			.select({ companyId: users.companyId })
-			.from(users)
-			.where(eq(users.id, userId))
-			.limit(1)
-		if (!user?.companyId) {
-			throw new BadRequestException("The active user is not assigned to a company workspace.")
-		}
-		return user.companyId
-	}
-
-	private assertSuperAdministrator(actorRole?: string) {
-		if (actorRole !== "super_administrator") {
-			throw new ForbiddenException("Only a Super Administrator can maintain ledger settings.")
-		}
+		return (await requireCompanyActor(userId)).companyId
 	}
 
 	private async getCurrencyRow(currencyCode?: string) {
@@ -1937,11 +2068,12 @@ export class GeneralLedgerService {
 
 	private async normalizeJournalLines(
 		lines: JournalEntryLineInput[],
-		exchangeRateToPhp: string
+		exchangeRateToPhp: string,
+		companyId: string
 	): Promise<NormalizedJournalLine[]> {
 		const exchangeRate = Number(this.normalizePositiveDecimal(exchangeRateToPhp, "Exchange rate"))
 		const accountIds = Array.from(new Set(lines.map(line => line.accountId)))
-		await this.ensureActiveAccounts(accountIds)
+		await this.ensureActiveAccounts(accountIds, companyId)
 
 		return lines.map(line => {
 			const debitAmount = Number(this.normalizeMoney(line.debitAmount, "Debit amount"))
@@ -1978,7 +2110,7 @@ export class GeneralLedgerService {
 		}
 	}
 
-	private async ensureActiveAccounts(accountIds: number[]) {
+	private async ensureActiveAccounts(accountIds: number[], companyId: string) {
 		if (accountIds.length === 0) {
 			throw new BadRequestException("At least one chart account is required.")
 		}
@@ -1990,6 +2122,15 @@ export class GeneralLedgerService {
 				isActive: financeChartAccounts.isActive,
 			})
 			.from(financeChartAccounts)
+			.innerJoin(
+				chartOfAccounts,
+				and(
+					eq(chartOfAccounts.accountCode, financeChartAccounts.accountCode),
+					eq(chartOfAccounts.companyId, companyId),
+					eq(chartOfAccounts.isPostingAccount, true),
+					eq(chartOfAccounts.isActive, true)
+				)
+			)
 			.where(inArray(financeChartAccounts.id, accountIds))
 
 		if (rows.length !== accountIds.length) {

@@ -47,12 +47,45 @@ function fixture(
 	const filters: any[] = []
 	const orders: unknown[] = []
 	const conflicts = { nothing: [] as unknown[], update: [] as unknown[] }
-	const rowSource = (table: unknown, companyQuery = false): TestRow[] => {
+	const defaultCompanyAccounts: TestRow[] = [
+		{
+			id: 1,
+			companyId: "company-a",
+			accountCode: "1010",
+			accountName: "Cash",
+			accountType: "asset",
+			normalBalance: "debit",
+			isActive: true,
+			isPostingAccount: true,
+		},
+		{
+			id: 2,
+			companyId: "company-a",
+			accountCode: "1100",
+			accountName: "Receivables",
+			accountType: "asset",
+			normalBalance: "debit",
+			isActive: true,
+			isPostingAccount: true,
+		},
+	]
+	const rowSource = (table: unknown, filter?: SQL): TestRow[] => {
 		if (table === glJournalEntries) return state.entry ? [state.entry] : []
 		if (table === journalBatches) return state.batch ? [state.batch] : []
 		if (table === glPeriods) return [{ id: 3, status: options.periodStatus ?? "Open" }]
-		if (table === chartOfAccounts)
-			return (companyQuery ? options.companyAccounts : options.primaryAccounts) ?? []
+		if (table === chartOfAccounts) {
+			const compiled = filter ? new PgDialect().sqlToQuery(filter) : { sql: "", params: [] }
+			if (compiled.sql.includes('"company_id"')) {
+				return (options.companyAccounts ?? defaultCompanyAccounts)
+					.map((row): TestRow => ({ ...row, isPostingAccount: row.isPostingAccount ?? true }))
+					.filter(
+						row => row.companyId === compiled.params[0] && row.isActive && row.isPostingAccount
+					)
+			}
+			return (options.primaryAccounts ?? defaultCompanyAccounts).filter(row =>
+				compiled.params.includes(row.id)
+			)
+		}
 		if (table === financeChartAccounts)
 			return (
 				options.financeAccounts ?? [
@@ -68,7 +101,7 @@ function fixture(
 		}),
 		select: jest.fn(() => {
 			let table: unknown
-			let companyQuery = false
+			let filter: SQL | undefined
 			const query: any = {
 				from: (value: unknown) => {
 					table = value
@@ -76,17 +109,17 @@ function fixture(
 				},
 				where: (value: unknown) => {
 					filters.push(value)
+					filter = value as SQL
 					return query
 				},
 				limit: () => query,
 				orderBy: (value: unknown) => {
-					companyQuery = true
 					orders.push(value)
 					return query
 				},
 				then: (resolve: (rows: TestRow[]) => unknown) => {
 					events.push("read")
-					return Promise.resolve(rowSource(table, companyQuery)).then(resolve)
+					return Promise.resolve(rowSource(table, filter)).then(resolve)
 				},
 			}
 			return query
@@ -258,9 +291,79 @@ describe("canonical source posting", () => {
 					{ primaryAccountId: 456, debit: 0, credit: 100 },
 				],
 			})
-		).rejects.toThrow("requires a mapped account")
+		).rejects.toThrow("A primary posting account is unavailable")
 		expect(journalWrites(writes)).toHaveLength(0)
 	})
+
+	it.each([
+		[{ companyId: "company-b", isActive: true, isPostingAccount: true }],
+		[{ companyId: "company-a", isActive: false, isPostingAccount: true }],
+		[{ companyId: "company-a", isActive: true, isPostingAccount: false }],
+	])(
+		"rejects code-only posting without an active company-owned posting account: %j",
+		async override => {
+			const { service, tx, writes } = fixture({
+				companyAccounts: [
+					{ id: 1, accountCode: "1010", ...override },
+					{
+						id: 2,
+						accountCode: "1100",
+						companyId: "company-a",
+						isActive: true,
+						isPostingAccount: true,
+					},
+				],
+			})
+			await expect(service.postWithinTransaction(tx, input)).rejects.toThrow(
+				"active company-owned posting account"
+			)
+			expect(journalWrites(writes)).toHaveLength(0)
+		}
+	)
+
+	it.each(["company-a", "company-b"])(
+		"accepts that company's own active mappings when codes are reused: %s",
+		async companyId => {
+			const allAccounts = ["company-a", "company-b"].flatMap((owner, companyIndex) => [
+				{
+					id: companyIndex * 10 + 1,
+					companyId: owner,
+					accountCode: "1010",
+					accountName: `${owner} Cash`,
+					accountType: "asset",
+					normalBalance: "debit",
+					isActive: true,
+					isPostingAccount: true,
+				},
+				{
+					id: companyIndex * 10 + 2,
+					companyId: owner,
+					accountCode: "1100",
+					accountName: `${owner} Receivables`,
+					accountType: "asset",
+					normalBalance: "debit",
+					isActive: true,
+					isPostingAccount: true,
+				},
+			])
+			const owned = allAccounts.filter(row => row.companyId === companyId)
+			const { service, tx, writes, conflicts } = fixture({
+				primaryAccounts: allAccounts,
+				companyAccounts: allAccounts,
+			})
+			const result = await (service as any).resolvePrimaryAccountCodes(tx, companyId, [
+				{ primaryAccountId: owned[0]!.id, debit: 100, credit: 0 },
+				{ primaryAccountId: owned[1]!.id, debit: 0, credit: 100 },
+			])
+			expect(result.map((line: TestRow) => line.accountCode)).toEqual(["1010", "1100"])
+			const [mapping] = writes.filter(write => write.table === financeChartAccounts)
+			expect((mapping!.values as TestRow[]).map(row => row.title)).toEqual([
+				`${companyId} Cash`,
+				`${companyId} Receivables`,
+			])
+			expect(conflicts.update).toHaveLength(0)
+		}
+	)
 
 	it("rejects another company's primary account before copying its canonical mapping", async () => {
 		const { service, tx, writes } = fixture({
@@ -363,10 +466,11 @@ describe("canonical source posting", () => {
 		expect(conflicts.update).toHaveLength(0)
 		expect(tx.update).not.toHaveBeenCalled()
 		expect(orders).toEqual([chartOfAccounts.accountCode, chartOfAccounts.accountCode])
-		const companyFilters = [filters[1], filters[3]].map(filter =>
-			new PgDialect().sqlToQuery(filter)
-		)
-		for (const filter of companyFilters) expect(filter.params).toEqual(["company-a", true])
+		const companyFilters = filters
+			.map(filter => new PgDialect().sqlToQuery(filter))
+			.filter(filter => filter.sql.includes('"company_id"'))
+		expect(companyFilters).toHaveLength(4)
+		for (const filter of companyFilters) expect(filter.params).toEqual(["company-a", true, true])
 	})
 
 	it("does not reactivate an existing inactive finance mapping during source posting", async () => {

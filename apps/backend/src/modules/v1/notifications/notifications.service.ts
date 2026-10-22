@@ -6,6 +6,11 @@ import { createDBClient } from "@repo/db/client"
 import { gamPageCollections, users } from "@repo/db/schema"
 
 import { RealtimeService } from "@/common/realtime/realtime.service"
+import {
+	isPlatformAdministrator,
+	requireCurrentActor,
+	type CurrentActor,
+} from "@/common/security/actor-policy"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
 type NotificationOutput = V1Outputs["notifications"]["list"][number]
@@ -121,7 +126,7 @@ export class NotificationsService {
 		return normalizeNotifications(collection?.payload)
 	}
 
-	private async saveCollection(notifications: NotificationOutput[]) {
+	private async saveCollection(notifications: NotificationOutput[], companyId?: string | null) {
 		await this.ensureStorage()
 		const now = new Date()
 		await this.db
@@ -145,26 +150,29 @@ export class NotificationsService {
 			moduleKey: MODULE_KEY,
 			collectionKey: COLLECTION_KEY,
 			updatedAt: now.toISOString(),
+			companyId: companyId ?? undefined,
 		})
 	}
 
 	private async viewer(actorId: string) {
-		const [viewer] = await this.db
-			.select({ id: users.id, role: users.role })
-			.from(users)
-			.where(eq(users.id, actorId))
-			.limit(1)
-		return viewer ?? null
+		return requireCurrentActor(actorId)
 	}
 
-	private isVisible(notification: NotificationOutput, role: string | null) {
-		return notification.audience === "all" || notification.audience === role
+	private isVisible(notification: NotificationOutput, viewer: CurrentActor) {
+		const companyId = notification.context?.companyId
+		if (
+			typeof companyId === "string"
+				? companyId !== viewer.companyId
+				: !isPlatformAdministrator(viewer.id)
+		)
+			return false
+		return notification.audience === "all" || notification.audience === viewer.role
 	}
 
 	async list(_input: ListInput, actorId: string): Promise<NotificationOutput[]> {
 		const viewer = await this.viewer(actorId)
 		const rows = await this.loadCollection()
-		return rows.filter(row => this.isVisible(row, viewer?.role ?? null))
+		return rows.filter(row => this.isVisible(row, viewer))
 	}
 
 	async publishSystem(input: SystemNotificationInput): Promise<NotificationOutput> {
@@ -182,7 +190,10 @@ export class NotificationsService {
 		}
 
 		const rows = await this.loadCollection()
-		await this.saveCollection([notification, ...rows].slice(0, 500))
+		await this.saveCollection(
+			[notification, ...rows].slice(0, 500),
+			typeof input.context?.companyId === "string" ? input.context.companyId : undefined
+		)
 		this.realtime.emitNotificationCreated(notification)
 		return notification
 	}
@@ -192,14 +203,13 @@ export class NotificationsService {
 		const rows = await this.loadCollection()
 		const updated = rows.map(row => {
 			if (row.id !== input.id) return row
-			if (!this.isVisible(row, viewer?.role ?? null) || row.readByUserIds.includes(actorId))
-				return row
+			if (!this.isVisible(row, viewer) || row.readByUserIds.includes(actorId)) return row
 			return {
 				...row,
 				readByUserIds: [...row.readByUserIds, actorId],
 			}
 		})
-		await this.saveCollection(updated)
+		await this.saveCollection(updated, viewer.companyId)
 		return { ok: true }
 	}
 
@@ -207,14 +217,13 @@ export class NotificationsService {
 		const viewer = await this.viewer(actorId)
 		const rows = await this.loadCollection()
 		const updated = rows.map(row => {
-			if (!this.isVisible(row, viewer?.role ?? null) || row.readByUserIds.includes(actorId))
-				return row
+			if (!this.isVisible(row, viewer) || row.readByUserIds.includes(actorId)) return row
 			return {
 				...row,
 				readByUserIds: [...row.readByUserIds, actorId],
 			}
 		})
-		await this.saveCollection(updated)
+		await this.saveCollection(updated, viewer.companyId)
 		return { ok: true }
 	}
 }

@@ -2,10 +2,12 @@ import { Controller } from "@nestjs/common"
 import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
 
+import { PlatformAdministration } from "@/common/security/platform-administration"
 import { v1 } from "@/config/api-versions.config"
 
 import { AccountsReceivableService } from "./accounts-receivable.service"
 
+@PlatformAdministration()
 @Controller()
 export class AccountsReceivableController {
 	constructor(private readonly service: AccountsReceivableService) {}

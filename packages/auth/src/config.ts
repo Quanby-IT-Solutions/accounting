@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs"
 import { resolve } from "node:path"
 import { createEnv } from "@t3-oss/env-core"
-import { betterAuth } from "better-auth"
+import { betterAuth, type BetterAuthOptions } from "better-auth"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { APIError, createAuthMiddleware } from "better-auth/api"
 import { openAPI, twoFactor } from "better-auth/plugins"
@@ -143,8 +143,8 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 		return candidates.find(candidate => existsSync(candidate)) ?? candidates[0]
 	}
 
-	const emailUser = process.env.EMAIL_USER || "software@quanbyit.com"
-	const emailPass = process.env.EMAIL_PASS || "mwoc nbgx icmd ttds"
+	const emailUser = process.env.EMAIL_USER?.trim()
+	const emailPass = process.env.EMAIL_PASS
 	const transporter = nodemailer.createTransport({
 		service: "Gmail",
 		host: "smtp.gmail.com",
@@ -155,7 +155,7 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 		},
 	})
 
-	return betterAuth({
+	return betterAuth<BetterAuthOptions>({
 		database: drizzleAdapter(db, {
 			provider: "pg",
 			schema: {
@@ -168,25 +168,66 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 			usePlural: true,
 		}),
 		basePath: AUTH_BASE_PATH,
+		// All account creation and credential changes use the authorized application service.
+		disabledPaths: [
+			"/sign-up/email",
+			"/change-password",
+			"/set-password",
+			"/request-password-reset",
+			"/reset-password",
+			"/update-user",
+			"/delete-user",
+			"/change-email",
+			"/link-social",
+			"/unlink-account",
+		],
+		account: { accountLinking: { enabled: false } },
+		rateLimit: {
+			enabled: true,
+			window: 60,
+			max: 60,
+			customRules: { "/sign-in/email": { window: 60, max: 10 } },
+		},
+		databaseHooks: {
+			user: { create: { before: async () => false } },
+			session: {
+				create: {
+					before: async data => {
+						const [actor] = await db
+							.select({ isSuspended: users.isSuspended, lockedAt: users.lockedAt })
+							.from(users)
+							.where(eq(users.id, data.userId))
+							.limit(1)
+						if (!actor || actor.isSuspended || actor.lockedAt)
+							throw buildGenericInvalidCredentialsError()
+						return { data }
+					},
+				},
+			},
+		},
 		secret: authEnv.BETTER_AUTH_SECRET,
 		emailAndPassword: {
 			enabled: true,
+			disableSignUp: true,
 			minPasswordLength: 8,
 			requireEmailVerification: false,
 		},
 		socialProviders: {
 			google: {
 				prompt: "select_account",
+				disableSignUp: true,
+				disableImplicitSignUp: true,
 				clientId: authEnv.GOOGLE_CLIENT_ID as string,
 				clientSecret: authEnv.GOOGLE_CLIENT_SECRET as string,
 			},
 		},
 		user: {
 			additionalFields: {
+				isAdmin: { type: "boolean", required: false, defaultValue: false, input: false },
+				companyId: { type: "string", required: false, input: false },
 				role: {
 					type: "string",
 					required: false,
-					defaultValue: "super_administrator",
 					input: false,
 				},
 				firstname: {
@@ -238,6 +279,7 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 			},
 		},
 		session: {
+			cookieCache: { enabled: false },
 			updateAge: SESSION_REFRESH_SECONDS,
 			expiresIn: SESSION_IDLE_TIMEOUT_SECONDS,
 		},
@@ -360,6 +402,8 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 									? "Use this code to disable 2 factor authentication to your Quanby account."
 									: "Use this code to continue logging in to your Quanby account."
 
+						if (!emailUser || !emailPass)
+							throw new Error("Mail delivery is unavailable: configure EMAIL_USER and EMAIL_PASS")
 						await transporter.sendMail({
 							from: `"Quanby" <${emailUser}>`,
 							to: user.email,

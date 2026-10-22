@@ -3,14 +3,17 @@ import {
 	ConnectedSocket,
 	MessageBody,
 	OnGatewayConnection,
+	OnGatewayDisconnect,
 	SubscribeMessage,
 	WebSocketGateway,
 	WebSocketServer,
 } from "@nestjs/websockets"
 import type { Server, Socket } from "socket.io"
 
+import { getAuth } from "@repo/auth"
 import { APP_ROLES } from "@repo/contracts"
 
+import { isPlatformAdministrator, requireCompanyActor } from "@/common/security/actor-policy"
 import { env } from "@/config/env.config"
 
 export type CollectionUpdatedEvent = {
@@ -18,6 +21,7 @@ export type CollectionUpdatedEvent = {
 	collectionKey: string
 	updatedAt: string
 	actorId?: string | null
+	companyId?: string
 }
 
 export type AppNotificationEvent = {
@@ -32,51 +36,97 @@ export type AppNotificationEvent = {
 	context?: Record<string, unknown>
 }
 
+type Binding = {
+	client: Socket
+	userId: string
+	companyId: string
+	role: string
+	sessionId: string
+	timer: ReturnType<typeof setInterval>
+}
 const COLLECTION_EVENT = "collection.updated"
 const NOTIFICATION_EVENT = "notification.created"
 const SUBSCRIBE_EVENT = "realtime:subscribe"
-
-function collectionRoom(moduleKey: string, collectionKey: string) {
-	return `collection:${moduleKey}:${collectionKey}`
-}
-
-function collectionWildcardRoom(moduleKey: string) {
-	return `collection:${moduleKey}:*`
-}
+const allowedOrigins = env.CORS_ORIGINS.split(",").map(origin => origin.trim())
 
 @WebSocketGateway({
 	namespace: "/realtime",
-	cors: {
-		origin: env.CORS_ORIGINS.split(",").map(origin => origin.trim()),
-		credentials: true,
-	},
+	cors: { origin: allowedOrigins, credentials: true },
+	maxHttpBufferSize: 16 * 1024,
 })
-export class RealtimeGateway implements OnGatewayConnection {
+export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect {
 	private readonly logger = new Logger(RealtimeGateway.name)
+	private readonly clients = new Map<string, Binding>()
 
 	@WebSocketServer()
 	server!: Server
 
-	handleConnection(client: Socket) {
-		const role = String(client.handshake.auth?.role ?? client.handshake.query?.role ?? "").trim()
-		const userId = String(
-			client.handshake.auth?.userId ?? client.handshake.query?.userId ?? ""
-		).trim()
-
-		if (role) {
-			void client.join(`role:${role}`)
+	private async authenticate(client: Socket) {
+		const origin = client.handshake.headers.origin
+		if (origin && !allowedOrigins.includes(origin)) throw new Error("Origin denied")
+		const headers = new Headers()
+		for (const [key, value] of Object.entries(client.handshake.headers)) {
+			if (typeof value === "string") headers.set(key, value)
+			else if (Array.isArray(value)) headers.set(key, value.join(", "))
 		}
-		if (userId) {
-			void client.join(`user:${userId}`)
-		}
+		const session = await getAuth().api.getSession({ headers, query: { disableCookieCache: true } })
+		if (!session?.user?.id || !session.session?.id) throw new Error("Session required")
+		const actor = await requireCompanyActor(session.user.id)
+		return { actor, sessionId: session.session.id }
+	}
 
-		this.logger.debug(
-			`Realtime client connected: ${client.id} role=${role || "n/a"} userId=${userId || "n/a"}`
-		)
+	async handleConnection(client: Socket) {
+		try {
+			const { actor, sessionId } = await this.authenticate(client)
+			if (!client.connected) return
+			const timer = setInterval(() => {
+				void this.validateClient(client)
+			}, 15_000)
+			timer.unref?.()
+			this.clients.set(client.id, {
+				client,
+				userId: actor.id,
+				companyId: actor.companyId,
+				role: actor.role,
+				sessionId,
+				timer,
+			})
+			await client.join(`company:${actor.companyId}`)
+			await client.join(`company:${actor.companyId}:user:${actor.id}`)
+		} catch {
+			this.logger.debug("Realtime connection rejected")
+			client.disconnect(true)
+		}
+	}
+
+	handleDisconnect(client: Socket) {
+		const binding = this.clients.get(client.id)
+		if (binding) clearInterval(binding.timer)
+		this.clients.delete(client.id)
+	}
+
+	private async validateClient(client: Socket) {
+		const binding = this.clients.get(client.id)
+		if (!binding) return null
+		try {
+			const { actor, sessionId } = await this.authenticate(client)
+			if (
+				sessionId !== binding.sessionId ||
+				actor.id !== binding.userId ||
+				actor.companyId !== binding.companyId ||
+				actor.role !== binding.role
+			)
+				throw new Error("Session state changed")
+			return binding
+		} catch {
+			this.handleDisconnect(client)
+			client.disconnect(true)
+			return null
+		}
 	}
 
 	@SubscribeMessage(SUBSCRIBE_EVENT)
-	handleSubscribe(
+	async handleSubscribe(
 		@ConnectedSocket() client: Socket,
 		@MessageBody()
 		body: {
@@ -85,34 +135,55 @@ export class RealtimeGateway implements OnGatewayConnection {
 			collections?: Array<{ moduleKey: string; collectionKey?: string }>
 		}
 	) {
-		const role = String(body?.role ?? "").trim()
-		const userId = String(body?.userId ?? "").trim()
-		if (role) void client.join(`role:${role}`)
-		if (userId) void client.join(`user:${userId}`)
-
-		for (const collection of body?.collections ?? []) {
-			const moduleKey = String(collection?.moduleKey ?? "").trim()
-			if (!moduleKey) continue
-			const key = String(collection?.collectionKey ?? "*").trim() || "*"
-			void client.join(collectionRoom(moduleKey, key))
+		const binding = await this.validateClient(client)
+		if (!binding) return { ok: false }
+		// Identity and rooms are server-derived. Subscription messages are only
+		// compatibility hints; no caller may join a user/role/global collection room.
+		if (
+			(body?.role !== undefined && body.role !== binding.role) ||
+			(body?.userId !== undefined && body.userId !== binding.userId)
+		)
+			return { ok: false }
+		if (
+			body?.collections !== undefined &&
+			(!Array.isArray(body.collections) || body.collections.length > 32)
+		)
+			return { ok: false }
+		for (const item of body?.collections ?? []) {
+			if (
+				!/^[a-zA-Z0-9_-]{1,100}$/.test(item?.moduleKey ?? "") ||
+				!/^(?:[a-zA-Z0-9_-]{1,100}|\*)$/.test(item.collectionKey ?? "*")
+			)
+				return { ok: false }
 		}
-
 		return { ok: true }
 	}
 
 	emitCollectionUpdated(event: CollectionUpdatedEvent) {
-		this.server.emit(COLLECTION_EVENT, event)
-		this.server
-			.to(collectionRoom(event.moduleKey, event.collectionKey))
-			.emit(COLLECTION_EVENT, event)
-		this.server.to(collectionWildcardRoom(event.moduleKey)).emit(COLLECTION_EVENT, event)
+		if (!event.companyId) return // Unknown ownership is never a global broadcast.
+		void this.deliver(COLLECTION_EVENT, event, event.companyId)
 	}
 
 	emitNotificationCreated(notification: AppNotificationEvent) {
-		if (notification.audience === "all") {
-			this.server.emit(NOTIFICATION_EVENT, notification)
-			return
-		}
-		this.server.to(`role:${notification.audience}`).emit(NOTIFICATION_EVENT, notification)
+		const companyId =
+			typeof notification.context?.companyId === "string"
+				? notification.context.companyId
+				: undefined
+		void this.deliver(NOTIFICATION_EVENT, notification, companyId, notification.audience)
+	}
+
+	private async deliver(eventName: string, event: unknown, companyId?: string, audience?: string) {
+		// Revalidate immediately before sending: a disconnected, suspended or
+		// reassigned account must not receive a previously queued company event.
+		await Promise.all(
+			[...this.clients.values()].map(async stored => {
+				const binding = await this.validateClient(stored.client)
+				if (!binding) return
+				if (companyId ? binding.companyId !== companyId : !isPlatformAdministrator(binding.userId))
+					return
+				if (audience && audience !== "all" && audience !== binding.role) return
+				binding.client.emit(eventName, event)
+			})
+		)
 	}
 }

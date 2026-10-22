@@ -1,9 +1,10 @@
 import { Logger, type INestApplication } from "@nestjs/common"
 import type { IncomingMessage, ServerResponse } from "http"
-import { toNodeHandler } from "better-auth/node"
+import { fromNodeHeaders, toNodeHandler } from "better-auth/node"
 
 import { AUTH_BASE_PATH, getAuth } from "@repo/auth"
 
+import { requireCurrentActor } from "@/common/security/actor-policy"
 import { getVersionKeys } from "@/config/api-versions.config"
 import { generateBetterAuthSchema } from "@/utils/openapi"
 
@@ -22,11 +23,34 @@ interface JsonResponse {
 function createAuthMiddleware(versionedAuthPaths: string[]) {
 	const handler = toNodeHandler(getAuth())
 
-	return (req: IncomingMessage, res: ServerResponse, next: () => void) => {
+	return async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
 		const url = req.url ?? ""
-		const matchedPath = versionedAuthPaths.find(path => url.startsWith(path))
+		const matchedPath = versionedAuthPaths.find(
+			path => url === path || url.startsWith(`${path}/`) || url.startsWith(`${path}?`)
+		)
 
 		if (matchedPath) {
+			const path = url.slice(matchedPath.length).split("?")[0]
+			// Login/callback creation is also checked by databaseHooks.session.create.
+			const publicAuthPath =
+				path?.startsWith("/sign-in/") ||
+				path?.startsWith("/callback/") ||
+				["/sign-out", "/ok", "/error"].includes(path ?? "")
+			if (!publicAuthPath) {
+				try {
+					const session = await getAuth().api.getSession({ headers: fromNodeHeaders(req.headers) })
+					if (session?.user?.id) {
+						await requireCurrentActor(session.user.id, {
+							allowPasswordChangeRequired: path === "/get-session",
+						})
+					}
+				} catch {
+					res.statusCode = 401
+					res.setHeader("Content-Type", "application/json")
+					res.end(JSON.stringify({ message: "Account or session is unavailable" }))
+					return
+				}
+			}
 			req.url = url.replace(matchedPath, AUTH_BASE_PATH)
 			return handler(req, res)
 		}

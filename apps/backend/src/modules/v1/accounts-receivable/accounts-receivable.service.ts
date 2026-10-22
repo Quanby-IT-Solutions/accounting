@@ -9,8 +9,8 @@ import {
 	arPayments,
 	customers,
 	financeChartAccounts,
-	journalBatchLines,
 	journalBatches,
+	journalBatchLines,
 	salesInvoices,
 	taxTypes,
 } from "@repo/db/schema"
@@ -91,7 +91,10 @@ function computeOutstandingBalance(
 	amountPaid: string | number,
 	creditMemoAmount: string | number
 ) {
-	return Math.max(toNumber(totalAmount) - toNumber(amountPaid) - toNumber(creditMemoAmount), 0).toFixed(2)
+	return Math.max(
+		toNumber(totalAmount) - toNumber(amountPaid) - toNumber(creditMemoAmount),
+		0
+	).toFixed(2)
 }
 
 function computeDaysOverdue(dueDate: Date | null | undefined, outstandingBalance: string | number) {
@@ -112,7 +115,10 @@ function getAgingBucket(daysOverdue: number): ArAgingBucket {
 	return "90+ Days"
 }
 
-function computeCreditLimitWarning(creditLimit: string | number, outstandingBalance: string | number) {
+function computeCreditLimitWarning(
+	creditLimit: string | number,
+	outstandingBalance: string | number
+) {
 	const limit = toNumber(creditLimit)
 	const outstanding = toNumber(outstandingBalance)
 	if (limit <= 0 || outstanding <= limit + 0.009) return null
@@ -151,8 +157,6 @@ export class AccountsReceivableService {
 	private readonly db = createDBClient()
 
 	async list(input: ArInvoiceListInput): Promise<ArInvoiceOutput[]> {
-		await this.markDueInvoicesAsOverdue()
-
 		const conditions = [
 			input.status ? eq(arInvoices.status, input.status) : undefined,
 			input.customerId ? eq(arInvoices.customerId, input.customerId) : undefined,
@@ -171,24 +175,23 @@ export class AccountsReceivableService {
 		const searched = !search
 			? invoices
 			: invoices.filter(invoice => {
-			const haystack = [
-				invoice.invoiceNo,
-				invoice.memberCustomerName,
-				invoice.paymentTerms ?? "",
-				invoice.status,
-			]
-				.join(" ")
-				.toLowerCase()
+					const haystack = [
+						invoice.invoiceNo,
+						invoice.memberCustomerName,
+						invoice.paymentTerms ?? "",
+						invoice.status,
+					]
+						.join(" ")
+						.toLowerCase()
 
-			return haystack.includes(search)
-		})
+					return haystack.includes(search)
+				})
 
 		if (!input.agingBucket) return searched
 		return searched.filter(invoice => invoice.agingBucket === input.agingBucket)
 	}
 
 	async get(id: number): Promise<ArInvoiceOutput> {
-		await this.markDueInvoicesAsOverdue()
 		const row = await this.getInvoiceRow(id)
 		const [invoice] = await this.hydrateInvoices([row])
 		if (!invoice) throw new NotFoundException(`AR invoice #${id} not found.`)
@@ -332,7 +335,11 @@ export class AccountsReceivableService {
 		const existing = await this.getInvoiceRow(input.id)
 		const currentStatus = existing.status as ArInvoiceStatus
 		const outstanding = toNumber(
-			computeOutstandingBalance(existing.totalAmount, existing.amountPaid, existing.creditMemoAmount)
+			computeOutstandingBalance(
+				existing.totalAmount,
+				existing.amountPaid,
+				existing.creditMemoAmount
+			)
 		)
 
 		if (currentStatus === "Paid") {
@@ -448,17 +455,17 @@ export class AccountsReceivableService {
 		const query = this.db.select().from(arCreditMemos)
 		const rows =
 			conditions.length > 0
-				? await query.where(and(...conditions)).orderBy(desc(arCreditMemos.memoDate), desc(arCreditMemos.id))
+				? await query
+						.where(and(...conditions))
+						.orderBy(desc(arCreditMemos.memoDate), desc(arCreditMemos.id))
 				: await query.orderBy(desc(arCreditMemos.memoDate), desc(arCreditMemos.id))
 
 		const search = input.search?.trim().toLowerCase()
-		const normalized = rows
-			.map(this.toCreditMemoOutput)
-			.filter(row => {
-				if (!search) return true
-				const haystack = [row.memoNo, row.reason, row.status, row.notes ?? ""].join(" ").toLowerCase()
-				return haystack.includes(search)
-			})
+		const normalized = rows.map(this.toCreditMemoOutput).filter(row => {
+			if (!search) return true
+			const haystack = [row.memoNo, row.reason, row.status, row.notes ?? ""].join(" ").toLowerCase()
+			return haystack.includes(search)
+		})
 
 		return normalized
 	}
@@ -478,7 +485,9 @@ export class AccountsReceivableService {
 			computeOutstandingBalance(invoice.totalAmount, invoice.amountPaid, invoice.creditMemoAmount)
 		)
 		if (amount - outstanding > 0.009) {
-			throw new BadRequestException("Credit memo amount cannot exceed the eligible outstanding balance.")
+			throw new BadRequestException(
+				"Credit memo amount cannot exceed the eligible outstanding balance."
+			)
 		}
 
 		const fiscalYear = invoice.fiscalYear?.trim() || input.memoDate.slice(0, 4)
@@ -541,47 +550,6 @@ export class AccountsReceivableService {
 		await this.getInvoiceRow(id)
 		await this.db.delete(arInvoices).where(eq(arInvoices.id, id))
 		return { ok: true, id }
-	}
-
-	async markDueInvoicesAsOverdue() {
-		const today = startOfDay(new Date())
-		const candidates = await this.db
-			.select({
-				id: arInvoices.id,
-				totalAmount: arInvoices.totalAmount,
-				amountPaid: arInvoices.amountPaid,
-				creditMemoAmount: arInvoices.creditMemoAmount,
-			})
-			.from(arInvoices)
-			.where(
-				and(
-					inArray(arInvoices.status, ["Sent", "Partially Paid"]),
-					isNotNull(arInvoices.dueDate),
-					lt(arInvoices.dueDate, today)
-				)
-			)
-
-		const overdueIds = candidates
-			.filter(
-				candidate =>
-					toNumber(
-						computeOutstandingBalance(
-							candidate.totalAmount,
-							candidate.amountPaid,
-							candidate.creditMemoAmount
-						)
-					) > 0.009
-			)
-			.map(candidate => candidate.id)
-
-		if (overdueIds.length === 0) return 0
-
-		await this.db
-			.update(arInvoices)
-			.set({ status: "Overdue", updatedAt: new Date() })
-			.where(inArray(arInvoices.id, overdueIds))
-
-		return overdueIds.length
 	}
 
 	async getAgingReport(): Promise<ArAgingSummary[]> {
@@ -928,11 +896,11 @@ export class AccountsReceivableService {
 		referenceNo: string
 	}) {
 		const cashAccountByMethod: Record<ArInvoiceRecordPaymentInput["paymentMethod"], string> = {
-			Cash: "110000",
-			Check: "110200",
+			"Cash": "110000",
+			"Check": "110200",
 			"Bank Transfer": "110200",
-			ADA: "110200",
-			Electronic: "110300",
+			"ADA": "110200",
+			"Electronic": "110300",
 		}
 
 		await this.createPostingBatch({
@@ -946,7 +914,12 @@ export class AccountsReceivableService {
 					credit: "0.00",
 					memo: `Collection via ${params.paymentMethod}`,
 				},
-				{ accountCode: "110100", debit: "0.00", credit: params.amount, memo: "Accounts receivable" },
+				{
+					accountCode: "110100",
+					debit: "0.00",
+					credit: params.amount,
+					memo: "Accounts receivable",
+				},
 			],
 		})
 	}
@@ -963,7 +936,12 @@ export class AccountsReceivableService {
 			documentDate: params.memoDate,
 			lines: [
 				{ accountCode: "410100", debit: params.amount, credit: "0.00", memo: "Sales allowance" },
-				{ accountCode: "110100", debit: "0.00", credit: params.amount, memo: "Accounts receivable" },
+				{
+					accountCode: "110100",
+					debit: "0.00",
+					credit: params.amount,
+					memo: "Accounts receivable",
+				},
 			],
 		})
 	}
@@ -976,7 +954,9 @@ export class AccountsReceivableService {
 	}) {
 		const batchNo = await this.generateBatchNo()
 		const totalDebit = params.lines.reduce((sum, line) => sum + toNumber(line.debit), 0).toFixed(2)
-		const totalCredit = params.lines.reduce((sum, line) => sum + toNumber(line.credit), 0).toFixed(2)
+		const totalCredit = params.lines
+			.reduce((sum, line) => sum + toNumber(line.credit), 0)
+			.toFixed(2)
 		const now = new Date()
 
 		await this.db.transaction(async tx => {

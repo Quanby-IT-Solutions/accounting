@@ -19,6 +19,7 @@ import {
 } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
+import { assertCompanyStorageKey } from "@/modules/upload/upload-policy"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 import { businessDateKey } from "@/modules/v1/sales-controls/business-day"
 
@@ -241,6 +242,11 @@ export class AccountsPayableService {
 	async createInvoice(input: CreateInvoiceInput, actorId: string): Promise<InvoiceOutput> {
 		const workspace = await this.resolveUserWorkspace(actorId)
 		const companyId = workspace.companyId
+		if (input.attachmentKey) assertCompanyStorageKey(input.attachmentKey, companyId)
+		if (input.attachmentUrl && !input.attachmentKey)
+			throw new BadRequestException(
+				"Upload the supplier invoice through the protected upload endpoint"
+			)
 		const supplier = await this.getSupplier(input.supplierId, companyId)
 		if (!input.invoiceNo.trim())
 			throw new BadRequestException("Supplier invoice number is required.")
@@ -310,7 +316,9 @@ export class AccountsPayableService {
 					approvedById: createdById ?? undefined,
 					postingStatus: "unposted",
 					attachmentKey: input.attachmentKey?.trim() || null,
-					attachmentUrl: input.attachmentUrl?.trim() || null,
+					attachmentUrl: input.attachmentKey
+						? `/upload/file?key=${encodeURIComponent(input.attachmentKey)}`
+						: null,
 					attachmentFileName: input.attachmentFileName?.trim() || null,
 					attachmentMimeType: input.attachmentMimeType?.trim() || null,
 					attachmentSize: input.attachmentSize ?? null,

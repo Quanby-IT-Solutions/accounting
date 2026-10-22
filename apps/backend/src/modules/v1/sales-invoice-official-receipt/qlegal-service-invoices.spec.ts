@@ -160,7 +160,7 @@ describe("QLegal Service Invoice API", () => {
 			[storedPdf],
 		])
 		await service.create(input, "actor")
-		expect(invoices.post).toHaveBeenCalledWith(storedPdf.id)
+		expect(invoices.post).toHaveBeenCalledWith(storedPdf.id, "actor")
 	})
 
 	it("returns 503 if storage fails and leaves PDF metadata unset", async () => {

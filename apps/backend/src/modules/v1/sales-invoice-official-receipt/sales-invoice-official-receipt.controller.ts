@@ -80,9 +80,10 @@ export class SalesInvoiceOfficialReceiptController {
 	}
 
 	@Implement(v1.salesInvoices.recordQlegalPlatformFee)
-	async recordQlegalPlatformFee() {
+	@QlegalAccess()
+	async recordQlegalPlatformFee(@QlegalActor() actorId: string) {
 		return implement(v1.salesInvoices.recordQlegalPlatformFee).handler(async ({ input }) =>
-			this.service.recordQlegalPlatformFee(input)
+			this.service.recordQlegalPlatformFee(input, actorId)
 		)
 	}
 

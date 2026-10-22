@@ -4,6 +4,8 @@ import { z } from "zod"
 import { APP_ROLES, APP_ROUTE_PATHS } from "@repo/contracts"
 
 const updateUserSchema = z.object({
+	companyId: z.string().uuid().optional(),
+	isAdmin: z.boolean().optional(),
 	email: z.string().email().optional(),
 	name: z.string().min(1).optional(),
 	firstname: z.string().optional(),

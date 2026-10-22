@@ -2,125 +2,155 @@ import {
 	BadRequestException,
 	Controller,
 	Delete,
+	ForbiddenException,
 	Get,
+	GoneException,
 	Param,
 	Post,
 	Query,
 	UploadedFile,
 	UploadedFiles,
+	UseGuards,
 	UseInterceptors,
 } from "@nestjs/common"
 import { FileInterceptor, FilesInterceptor } from "@nestjs/platform-express"
+import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
+
+import { requireCompanyActor } from "@/common/security/actor-policy"
 
 import { S3Service } from "../s3/s3.service"
+import { StorageAccessService } from "./storage-access.service"
+import { UploadAdmissionGuard } from "./upload-admission.guard"
+import {
+	companyStoragePrefix,
+	MAX_UPLOAD_BATCH_BYTES,
+	MAX_UPLOAD_BYTES,
+	resolveUploadFolder,
+	UploadBudget,
+	validateUpload,
+} from "./upload-policy"
 
-const allowedFolders = new Set([
-	"profile",
-	"signatures",
-	"receipt-template-logos",
-	"supplier-invoices",
-])
-const allowedFolderLabel = Array.from(allowedFolders).join(", ")
+const multipartOptions = {
+	limits: {
+		fileSize: MAX_UPLOAD_BYTES,
+		files: 4,
+		fields: 0,
+		parts: 4,
+		fieldNameSize: 64,
+		headerPairs: 32,
+	},
+	fileFilter: (
+		_request: unknown,
+		file: Express.Multer.File,
+		callback: (error: Error | null, acceptFile: boolean) => void
+	) => {
+		if (!["image/png", "image/jpeg", "image/webp", "application/pdf"].includes(file.mimetype))
+			return callback(new BadRequestException("Unsupported file type"), false)
+		callback(null, true)
+	},
+}
 
 @Controller({ path: "upload", version: "1" })
 export class UploadController {
-	constructor(private readonly s3Service: S3Service) {}
+	private readonly budget = new UploadBudget()
+	constructor(
+		private readonly s3Service: S3Service,
+		private readonly access: StorageAccessService
+	) {}
 
-	private resolveFolder(folder?: string): string {
-		if (!folder) return "profile"
-		if (!allowedFolders.has(folder)) {
-			throw new BadRequestException(`Invalid folder. Allowed values: ${allowedFolderLabel}`)
-		}
-		return folder
-	}
-
-	/**
-	 * Upload single file
-	 */
 	@Post("single")
-	@UseInterceptors(FileInterceptor("file"))
-	async uploadSingle(@UploadedFile() file: Express.Multer.File, @Query("folder") folder?: string) {
-		if (!file) {
-			throw new BadRequestException("No file provided")
-		}
-
-		return this.s3Service.uploadFile(file, this.resolveFolder(folder))
+	@UseGuards(UploadAdmissionGuard)
+	@UseInterceptors(FileInterceptor("file", multipartOptions))
+	async uploadSingle(
+		@Session() session: UserSession,
+		@UploadedFile() file: Express.Multer.File,
+		@Query("folder") folder?: string
+	) {
+		const actor = await requireCompanyActor(session.user.id)
+		const purpose = resolveUploadFolder(folder)
+		validateUpload(file, purpose)
+		this.budget.consume(actor.companyId, file.buffer.length)
+		const storageFolder = purpose === "signatures" ? `users/${actor.id}/signatures` : purpose
+		const result = await this.s3Service.uploadFile(
+			file,
+			`${companyStoragePrefix(actor.companyId)}${storageFolder}`
+		)
+		return { ...result, url: `/upload/file?key=${encodeURIComponent(result.key)}` }
 	}
 
-	/**
-	 * Upload multiple files
-	 */
 	@Post("multiple")
-	@UseInterceptors(FilesInterceptor("files", 10)) // Max 10 files
+	@UseGuards(UploadAdmissionGuard)
+	@UseInterceptors(FilesInterceptor("files", 4, multipartOptions))
 	async uploadMultiple(
+		@Session() session: UserSession,
 		@UploadedFiles() files: Express.Multer.File[],
 		@Query("folder") folder?: string
 	) {
-		if (!files || files.length === 0) {
-			throw new BadRequestException("No files provided")
-		}
-
-		const resolvedFolder = this.resolveFolder(folder)
-		const results = await Promise.all(
-			files.map(file => this.s3Service.uploadFile(file, resolvedFolder))
+		const actor = await requireCompanyActor(session.user.id)
+		const purpose = resolveUploadFolder(folder)
+		if (!files?.length || files.length > 4)
+			throw new BadRequestException("Provide between one and four files")
+		for (const file of files) validateUpload(file, purpose)
+		const bytes = files.reduce((sum, file) => sum + file.buffer.length, 0)
+		if (bytes > MAX_UPLOAD_BATCH_BYTES) throw new BadRequestException("Upload batch is too large")
+		this.budget.consume(actor.companyId, bytes)
+		// Validate every file before writing the first object.
+		const storageFolder = purpose === "signatures" ? `users/${actor.id}/signatures` : purpose
+		return Promise.all(
+			files.map(async file => {
+				const result = await this.s3Service.uploadFile(
+					file,
+					`${companyStoragePrefix(actor.companyId)}${storageFolder}`
+				)
+				return { ...result, url: `/upload/file?key=${encodeURIComponent(result.key)}` }
+			})
 		)
-
-		return results
 	}
 
-	/**
-	 * Get presigned upload URL (for client-side direct upload)
-	 */
 	@Get("presigned-upload-url")
-	async getPresignedUploadUrl(
-		@Query("filename") filename: string,
-		@Query("contentType") contentType: string,
-		@Query("folder") folder?: string
-	) {
-		if (!filename) {
-			throw new BadRequestException("Filename is required")
-		}
-
-		const key = `${this.resolveFolder(folder)}/${Date.now()}-${filename}`
-		const url = await this.s3Service.getPresignedUploadUrl(key, {
-			contentType,
-			expiresIn: 3600, // 1 hour
-		})
-
-		return { url, key }
+	async getPresignedUploadUrl() {
+		// Direct PUT bypasses byte budgets and magic-byte validation. Keep one
+		// validated upload path rather than issuing unrestricted bearer URLs.
+		throw new GoneException("Use the validated multipart upload endpoint")
 	}
 
-	/**
-	 * Get presigned download URL
-	 */
 	@Get("presigned-download-url/:key")
-	async getPresignedDownloadUrl(@Param("key") key: string) {
-		const url = await this.s3Service.getPresignedDownloadUrl(key, 3600)
-		return { url }
+	async getPresignedDownloadUrl(@Session() session: UserSession, @Param("key") key: string) {
+		await this.access.authorize(key, session.user.id)
+		return { url: await this.s3Service.getPresignedDownloadUrl(key, 60) }
 	}
 
 	@Get("presigned-download-url")
-	async getPresignedDownloadUrlByQuery(@Query("key") key?: string) {
+	async getPresignedDownloadUrlByQuery(
+		@Session() session: UserSession,
+		@Query("key") key?: string
+	) {
 		if (!key) throw new BadRequestException("File key is required")
-		const url = await this.s3Service.getPresignedDownloadUrl(key, 3600)
-		return { url }
+		return this.getPresignedDownloadUrl(session, key)
 	}
 
-	/**
-	 * Delete file
-	 */
 	@Delete(":key")
-	async deleteFile(@Param("key") key: string) {
+	async deleteFile(@Session() session: UserSession, @Param("key") key: string) {
+		await this.access.authorize(key, session.user.id, "delete")
 		await this.s3Service.deleteFile(key)
 		return { message: "File deleted successfully" }
 	}
 
-	/**
-	 * List files
-	 */
 	@Get("list")
-	async listFiles(@Query("prefix") prefix: string = "profile/") {
-		const files = await this.s3Service.listFiles(prefix)
-		return { files }
+	async listFiles(@Session() session: UserSession, @Query("prefix") prefix?: string) {
+		const actor = await requireCompanyActor(session.user.id)
+		const scope = companyStoragePrefix(actor.companyId)
+		const resolved = prefix ?? `${scope}profile/`
+		// Listing is deliberately purpose-scoped; neither an empty/global prefix
+		// nor a caller's arbitrary company path is accepted.
+		if (!resolved.startsWith(scope) || !resolved.endsWith("/"))
+			throw new ForbiddenException("File access denied")
+		const personal = `users/${actor.id}/signatures/`
+		if (resolved === `${scope}${personal}`)
+			return { files: await this.s3Service.listFiles(resolved, 100) }
+		const purpose = resolveUploadFolder(resolved.slice(scope.length, -1))
+		if (purpose === "signatures")
+			throw new ForbiddenException("Signatures are private to their owner")
+		return { files: await this.s3Service.listFiles(`${scope}${purpose}/`, 100) }
 	}
 }

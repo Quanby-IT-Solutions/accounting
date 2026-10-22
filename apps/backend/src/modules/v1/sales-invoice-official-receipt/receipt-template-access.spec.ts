@@ -1,6 +1,9 @@
+import { requireCompanyActor } from "@/common/security/actor-policy"
+
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
+jest.mock("@/common/security/actor-policy", () => ({ requireCompanyActor: jest.fn() }))
 jest.mock("@/modules/v1/accounting-engine/canonical-posting.service", () => ({
 	CanonicalPostingService: class {},
 }))
@@ -8,6 +11,10 @@ jest.mock("@/modules/v1/payments/payments.service", () => ({ PaymentsService: cl
 
 describe("receipt template company access", () => {
 	function fixture(companyId: string | null) {
+		jest.mocked(requireCompanyActor).mockImplementation(async () => {
+			if (!companyId) throw new Error("A company assignment is required")
+			return { id: "actor", companyId } as never
+		})
 		const service = new SalesInvoiceOfficialReceiptService({} as never, {} as never)
 		const query = {
 			from: jest.fn().mockReturnThis(),
@@ -38,12 +45,12 @@ describe("receipt template company access", () => {
 		const { service, company } = fixture(null)
 		await expect(
 			service.getTemplate("quanby-company-demo", "vat_invoice", "actor")
-		).rejects.toThrow("not assigned")
+		).rejects.toThrow("company assignment")
 		expect(company).not.toHaveBeenCalled()
 	})
 	it("loads the assigned company's profile when no template has been saved", async () => {
 		const { service, query } = fixture("own-company")
-		query.limit.mockResolvedValueOnce([{ companyId: "own-company" }]).mockResolvedValueOnce([])
+		query.limit.mockResolvedValueOnce([])
 		const result = await service.getTemplate("own-company", "vat_invoice", "actor")
 		expect(result.companyId).toBe("own-company")
 		expect(result.sellerRegisteredName).toBe("Own Company")

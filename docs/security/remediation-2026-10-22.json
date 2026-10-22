@@ -1,0 +1,277 @@
+{
+	"title": "Accounting security remediation and production rollout",
+	"date": "2026-10-22",
+	"auditedCommit": "34b6197",
+	"delivery": {
+		"sourceChanges": "Implemented locally; not deployed",
+		"productionDatabaseReads": 0,
+		"productionDatabaseWrites": 0,
+		"passwordChanges": 0,
+		"dbPush": false,
+		"seed": false,
+		"migrationsExecuted": false,
+		"productionDataDeleted": false
+	},
+	"findings": [
+		{
+			"id": "SEC-01",
+			"priority": "P0",
+			"title": "Public registration creates administrator accounts",
+			"status": "Code remediated or fail-closed containment implemented",
+			"implementation": [
+				"Public email/OAuth account creation blocked in configuration and database create hooks.",
+				"Account linking disabled. New internal accounts default to read-only company access; platform authority requires exact approved runtime IDs."
+			]
+		},
+		{
+			"id": "SEC-02",
+			"priority": "P0",
+			"title": "Arbitrary-user password reset and account administration",
+			"status": "Code remediated or fail-closed containment implemented",
+			"implementation": [
+				"Self password changes require the current password and session-owned target.",
+				"User administration, role/company/admin flags require explicit platform authority. E-signatures are owner-only. Audit actor derives from the session."
+			]
+		},
+		{
+			"id": "SEC-03",
+			"priority": "P1",
+			"title": "GAM arbitrary collection access and actor spoofing",
+			"status": "Code remediated or fail-closed containment implemented",
+			"implementation": [
+				"Generic collection module allowlist and server-derived company namespace. Internal/system collections inaccessible.",
+				"Bounded schemas; actor derived from session; transactional expectedUpdatedAt checks and advisory locks."
+			]
+		},
+		{
+			"id": "SEC-04",
+			"priority": "P1",
+			"title": "Legacy financial modules lack company ownership",
+			"status": "Code remediated or fail-closed containment implemented",
+			"implementation": [
+				"Unowned legacy financial records restricted to approved platform administrators. No ownership guessing, deletion or reassignment.",
+				"AR reads no longer mutate global overdue statuses. Additional global BI, billing, tax, task, discounts, returns, refunds and X/Z readings restricted. Adjustment documents now validate company ownership."
+			]
+		},
+		{
+			"id": "SEC-05",
+			"priority": "P1",
+			"title": "Global finance chart permits cross-company poisoning",
+			"status": "Code remediated or fail-closed containment implemented",
+			"implementation": [
+				"Shared chart/currency mutation requires explicit platform authority.",
+				"Posting accounts validated against active company-owned posting accounts; company-specific titles used. Shared bridge never overwrites existing company history."
+			]
+		},
+		{
+			"id": "SEC-06",
+			"priority": "P1",
+			"title": "S3 objects lack authorization checks",
+			"status": "Code remediated or fail-closed containment implemented",
+			"implementation": [
+				"Storage signing, listing, deleting and attaching validate company ownership. Signatures validate individual ownership.",
+				"New UUID/company namespaces; short signed URLs behind authenticated file routes; ambiguous legacy references denied."
+			]
+		},
+		{
+			"id": "SEC-07",
+			"priority": "P2",
+			"title": "Generic uploads lack resource and content constraints",
+			"status": "Code remediated or fail-closed containment implemented",
+			"implementation": [
+				"Size/count/part/type/magic limits and active-PDF rejection; unsafe direct presigned PUT disabled.",
+				"Pre-Multer company/global concurrency and request budgets; slow requests aborted; ingress limits required for a fleet."
+			]
+		},
+		{
+			"id": "SEC-08",
+			"priority": "P1",
+			"title": "Realtime connections and broadcasts are not tenant isolated",
+			"status": "Code remediated or fail-closed containment implemented",
+			"implementation": [
+				"Socket handshake, subscriptions and each delivery validate the session and fresh company actor.",
+				"No caller-selected roles/users/wildcards or global company broadcasts. Legacy notifications are platform-only unless company context is known."
+			]
+		},
+		{
+			"id": "SEC-09",
+			"priority": "P1",
+			"title": "Stored XSS through receipt template footer",
+			"status": "Code remediated or fail-closed containment implemented",
+			"implementation": [
+				"Receipt footer is plain text encoded at the final browser rendering sink, including historical templates.",
+				"Unsafe logo schemes refused; document export CSP and web security headers added. Headless Chrome regression confirms no handler execution."
+			]
+		},
+		{
+			"id": "SEC-10",
+			"priority": "P1",
+			"title": "Accounting engine trusts caller-supplied source identity and status",
+			"status": "Code remediated or fail-closed containment implemented",
+			"implementation": [
+				"Generic engine accepts manual proposals with server-created identity; automatic source identities cannot be claimed through the generic API.",
+				"Independent review, transaction locks and company account validation before posting. Edits/retries invalidate review. Source services derive automatic lines from stored records."
+			]
+		},
+		{
+			"id": "SEC-11",
+			"priority": "P1",
+			"title": "Platform-fee integration can affect another company's invoice",
+			"status": "Code remediated or fail-closed containment implemented",
+			"implementation": [
+				"QLegal access guard and session/integration actor propagated through every platform-fee helper.",
+				"Company-scoped transaction lookup, request hash conflict handling and actor-scoped post/payment/get."
+			]
+		},
+		{
+			"id": "SEC-12",
+			"priority": "P1",
+			"title": "Custom password reset and suspension do not invalidate sessions",
+			"status": "Code remediated or fail-closed containment implemented",
+			"implementation": [
+				"Fresh account and live session checks on APIs and sockets. Sessions revoked atomically on administrative password/security changes.",
+				"Recovery tokens hashed and atomically consumed; database-backed throttle, uniform response and mail failure handling."
+			]
+		},
+		{
+			"id": "SEC-13",
+			"priority": "P1",
+			"title": "Mail credential is committed as a fallback",
+			"status": "Source remediated; provider/deployment actions remain",
+			"implementation": [
+				"Removed embedded SMTP credential and all credential fallbacks. Required runtime mail credentials.",
+				"New-account setup link replaces plaintext password email. Previously exposed provider credential must still be revoked/rotated."
+			]
+		},
+		{
+			"id": "SEC-14",
+			"priority": "P1",
+			"title": "Docker context and root image include real environment files",
+			"status": "Source remediated; provider/deployment actions remain",
+			"implementation": [
+				"All nested real environment files and key files excluded from Docker context. Public settings passed as build arguments; server secrets runtime-only.",
+				"Frozen/pruned builds include the pinned security patch and manifest hook. Existing deployed images/caches require separate inspection/rebuild."
+			]
+		},
+		{
+			"id": "SEC-15",
+			"priority": "P1",
+			"title": "Database client removes requested TLS settings",
+			"status": "Code remediated or fail-closed containment implemented",
+			"implementation": [
+				"One TLS resolver shared by runtime and migration config. Certificate verification enforced; insecure remote modes rejected.",
+				"Provider CA supported via DB_SSL_CA_FILE or DB_SSL_CA. Explicit plaintext is limited to local nonproduction development."
+			]
+		},
+		{
+			"id": "SEC-16",
+			"priority": "P1",
+			"title": "Runtime dependencies have relevant published vulnerabilities",
+			"status": "Code remediated or fail-closed containment implemented",
+			"implementation": [
+				"Next16.4.1, BetterAuth1.7.12, Multer2.4.0, patched mail/RPC/Nest/XML/editor/socket dependencies and vendor SheetJS0.20.3.",
+				"Unused GraphQL/non-Postgres adapter trees removed. Remaining tooling-only braces advisory mitigated by installed local nesting patch with regression tests; scanner may still report original version."
+			]
+		}
+	],
+	"behaviorChanges": {
+		"platformAuthority": "Set PLATFORM_ADMIN_USER_IDS to exact independently approved internal operator IDs. Empty grants nobody platform authority. Legacy role labels never imply a grant.",
+		"companyAuthority": "Existing company assignments and passwords preserved. isAdmin=false accounts are read-only except secure own-profile/password/signature actions. Company grants never permit foreign-company records.",
+		"legacyContainment": [
+			"accounts-receivable",
+			"suppliers",
+			"treasury",
+			"reconciliation",
+			"billing-collections",
+			"tax-management",
+			"task-manager",
+			"security-events",
+			"bi-analytics",
+			"integration-capabilities",
+			"discounts",
+			"sales-returns",
+			"refund-transactions",
+			"x-readings",
+			"z-readings"
+		],
+		"legacyAccess": "These modules require explicit platform authority until every record has reviewed ownership and every query is tenant-aware. No legacy data was removed.",
+		"journals": "Manual GL/engine posting now requires a different company administrator to review. Editing or retrying clears review. Generic automatic-source batches are refused.",
+		"receipts": "Rich HTML footers are displayed as text. Images and supplier PDF uploads only; direct raw PUT signing disabled.",
+		"profiles": "Historical review access stays available; sample registration values cannot authorize live invoice posting or tax finalization."
+	},
+	"validation": {
+		"backend": {
+			"suites": 59,
+			"tests": 565,
+			"result": "passed; inert localhost:1 database URL and mocked repositories"
+		},
+		"databaseAndDeploymentTests": {
+			"tests": 10,
+			"result": "passed; no database connection"
+		},
+		"browserXss": {
+			"cases": 8,
+			"result": "passed; all requests/DNS blocked; harmless marker did not execute"
+		},
+		"typechecks": ["auth", "backend", "web", "targeted users/security files"],
+		"backendBuild": "passed: SWC254files, tsc0issues (CHOKIDAR_USEPOLLING=true avoided host watcher limit)",
+		"webCompile": "Next16.4.1 webpack production compile passed using dummy localhost endpoints; full production deployment/browser business-flow test not performed",
+		"lockfile": "Full frozen install and pruned-backend frozen lockfile verification passed with lifecycle scripts disabled.",
+		"dockerImages": "Not built or inspected: local Docker daemon unavailable",
+		"knownBuildWarnings": [
+			"Host Node22.22.0 is below new production floor22.22.1; deploy on supported patched Node22.22.1+ or current22-alpine image.",
+			"Next middleware convention and upstream Edge process.cwd warnings remain; compilation and typecheck succeeded."
+		]
+	},
+	"runtimeConfiguration": {
+		"PLATFORM_ADMIN_USER_IDS": "Comma-separated reviewed internal operator UUIDs; do not bulk-copy legacy superadmin roles.",
+		"EMAIL_USER": "Runtime SMTP username; no fallback.",
+		"EMAIL_PASS": "Fresh provider-issued credential; never put it in build arguments/source.",
+		"DB_SSL_CA_FILE": "Path to a trusted PostgreSQL CA bundle when provider is not trusted by system roots; do not disable verification.",
+		"DB_SSL_CA": "Alternative PEM CA value injected at runtime.",
+		"DB_ALLOW_LOCAL_PLAINTEXT": "Optional true only for local nonproduction development; forbidden as a remote/production workaround."
+	},
+	"productionSteps": [
+		{
+			"step": 1,
+			"action": "Revoke/rotate the previously exposed SMTP credential through the mail provider. Rotate any secrets recovered from previously distributed images; do not reproduce them in reports."
+		},
+		{
+			"step": 2,
+			"action": "Configure exact approved platform administrator IDs and runtime mail credentials; use supported patched Node22.22.1+."
+		},
+		{
+			"step": 3,
+			"action": "Configure the PostgreSQL trusted CA and verify TLS from staging before rollout. Do not switch to no-verify to restore connectivity."
+		},
+		{
+			"step": 4,
+			"action": "Verify S3 Block Public Access/private bucket and object policies. New uploads do not request public ACLs; existing public policies/objects must also be remediated at the provider. Add fleet-wide ingress body/concurrency/rate limits."
+		},
+		{
+			"step": 5,
+			"action": "Build fresh backend/web images from the sanitized context and patched lockfile, inspect exported filesystem/layers for real .env/private keys/known secrets, then deploy through the existing controlled release process. Do not invoke db push, seed or migration scripts."
+		},
+		{
+			"step": 6,
+			"action": "Validate two-company success/denial flows on a dedicated disposable staging restore, including known foreign IDs/files, old suspended/reset sessions, source forgery, review separation and authorized operator access. Do not mutate production records as a test."
+		},
+		{
+			"step": 7,
+			"action": "Separately review prepared additive ownership schema at packages/db/security/20261022-ownership.prepare.sql. It is gated and not registered for automatic execution. Backfill only evidence-backed ownership; keep ambiguous rows inaccessible. Do not remove containment until a tenant-aware implementation and migration are tested."
+		}
+	],
+	"limitations": [
+		"No production deployment or provider credential rotation was performed.",
+		"Prepared schema has not been executed or verified against a disposable PostgreSQL instance; it is optional future work to reopen restricted legacy modules.",
+		"Source fixes and tests do not prove absence of all possible vulnerabilities or a prior breach.",
+		"A package scanner still flags braces3.0.3 despite the installed local parser-depth patch; the remaining path is development tooling, not a registered application HTTP handler."
+	],
+	"evidence": {
+		"implementationPlan": "/private/tmp/security-audit/implementation-plan.json",
+		"backendTests": "/private/tmp/security-audit/backend-tests-final-complete.txt",
+		"dbTests": "/private/tmp/security-audit/db-deployment-tests-final.txt",
+		"browser": "/private/tmp/security-audit/receipt-browser-regression-result.json",
+		"dependencyScan": "/private/tmp/security-audit/dependency-audit-final.json"
+	}
+}

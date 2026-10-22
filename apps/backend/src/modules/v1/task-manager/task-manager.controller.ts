@@ -3,6 +3,7 @@ import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
+import { PlatformAdministration } from "@/common/security/platform-administration"
 import { v1 } from "@/config/api-versions.config"
 
 import { TaskManagerService } from "./task-manager.service"
@@ -20,6 +21,7 @@ function actorFromSession(session: UserSession) {
 	}
 }
 
+@PlatformAdministration()
 @Controller()
 export class TaskManagerController {
 	constructor(private readonly service: TaskManagerService) {}

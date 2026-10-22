@@ -23,6 +23,7 @@ FROM base AS builder
 # First install dependencies (as they change less often)
 COPY --from=prepare /app/out/json/ .
 COPY --from=prepare /app/out/pnpm-lock.yaml ./pnpm-lock.yaml
+COPY --from=prepare /app/.pnpmfile.cjs ./.pnpmfile.cjs
 RUN pnpm install --frozen-lockfile
 # Build all workspace packages first, then backend (skip lint/typecheck in Docker)
 COPY --from=prepare /app/out/full/ .

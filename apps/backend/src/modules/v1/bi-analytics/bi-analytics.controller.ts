@@ -3,10 +3,12 @@ import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
+import { PlatformAdministration } from "@/common/security/platform-administration"
 import { v1 } from "@/config/api-versions.config"
 
 import { BiAnalyticsService } from "./bi-analytics.service"
 
+@PlatformAdministration()
 @Controller()
 export class BiAnalyticsController {
 	constructor(private readonly service: BiAnalyticsService) {}

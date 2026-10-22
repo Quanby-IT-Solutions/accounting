@@ -1,4 +1,14 @@
-import { BadRequestException, Body, Controller, Delete, Get, Param, Put, Query } from "@nestjs/common"
+import {
+	BadRequestException,
+	Body,
+	Controller,
+	Delete,
+	Get,
+	Param,
+	Put,
+	Query,
+} from "@nestjs/common"
+import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
 import { GamStateService } from "./gam-state.service"
 
@@ -6,7 +16,7 @@ type UpsertGamStateBody = {
 	payload?: unknown
 	action?: string
 	description?: string
-	actorId?: string | null
+	expectedUpdatedAt?: string | null
 }
 
 @Controller({ path: "gam/state", version: "1" })
@@ -15,21 +25,23 @@ export class GamStateController {
 
 	@Get("logs")
 	async listLogs(
+		@Session() session: UserSession,
 		@Query("search") search?: string,
 		@Query("moduleKey") moduleKey?: string,
 		@Query("action") action?: string,
 		@Query("dateFrom") dateFrom?: string,
 		@Query("dateTo") dateTo?: string,
 		@Query("page") page?: string,
-		@Query("pageSize") pageSize?: string,
+		@Query("pageSize") pageSize?: string
 	) {
 		const parsedDateFrom = dateFrom ? new Date(dateFrom) : undefined
 		const parsedDateTo = dateTo ? new Date(dateTo) : undefined
-		return this.gamStateService.listActivityLogs({
+		return this.gamStateService.listActivityLogs(session.user.id, {
 			search,
 			moduleKey,
 			action,
-			dateFrom: parsedDateFrom && !Number.isNaN(parsedDateFrom.getTime()) ? parsedDateFrom : undefined,
+			dateFrom:
+				parsedDateFrom && !Number.isNaN(parsedDateFrom.getTime()) ? parsedDateFrom : undefined,
 			dateTo: parsedDateTo && !Number.isNaN(parsedDateTo.getTime()) ? parsedDateTo : undefined,
 			page: page ? Number(page) : undefined,
 			pageSize: pageSize ? Number(pageSize) : undefined,
@@ -37,17 +49,22 @@ export class GamStateController {
 	}
 
 	@Get(":module/:collection")
-	async getCollection(@Param("module") moduleName: string, @Param("collection") collectionName: string) {
+	async getCollection(
+		@Session() session: UserSession,
+		@Param("module") moduleName: string,
+		@Param("collection") collectionName: string
+	) {
 		const moduleKey = decodeURIComponent(moduleName)
 		const collectionKey = decodeURIComponent(collectionName)
-		return this.gamStateService.getCollection(moduleKey, collectionKey)
+		return this.gamStateService.getCollection(moduleKey, collectionKey, session.user.id)
 	}
 
 	@Put(":module/:collection")
 	async upsertCollection(
+		@Session() session: UserSession,
 		@Param("module") moduleName: string,
 		@Param("collection") collectionName: string,
-		@Body() body: UpsertGamStateBody,
+		@Body() body: UpsertGamStateBody
 	) {
 		if (!body || !("payload" in body)) {
 			throw new BadRequestException("Missing payload.")
@@ -61,15 +78,17 @@ export class GamStateController {
 			payload: body.payload,
 			action: body.action,
 			description: body.description,
-			actorId: body.actorId,
+			actorId: session.user.id,
+			expectedUpdatedAt: body.expectedUpdatedAt,
 		})
 	}
 
 	@Delete(":module/:collection")
 	async deleteCollection(
+		@Session() session: UserSession,
 		@Param("module") moduleName: string,
 		@Param("collection") collectionName: string,
-		@Body() body?: Pick<UpsertGamStateBody, "action" | "description" | "actorId">,
+		@Body() body?: Pick<UpsertGamStateBody, "action" | "description" | "expectedUpdatedAt">
 	) {
 		const moduleKey = decodeURIComponent(moduleName)
 		const collectionKey = decodeURIComponent(collectionName)
@@ -78,7 +97,8 @@ export class GamStateController {
 			collectionKey,
 			action: body?.action,
 			description: body?.description,
-			actorId: body?.actorId,
+			actorId: session.user.id,
+			expectedUpdatedAt: body?.expectedUpdatedAt,
 		})
 	}
 }

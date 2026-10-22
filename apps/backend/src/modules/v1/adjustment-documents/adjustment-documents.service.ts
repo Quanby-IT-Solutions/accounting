@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm"
 import { createDBClient } from "@repo/db/client"
 import { adjustmentDocuments, auditLogs } from "@repo/db/schema"
 
+import { assertCompanyAccess } from "@/common/security/actor-policy"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
 type AdjustmentDocumentOutput = V1Outputs["adjustmentDocuments"]["get"]
@@ -13,12 +14,13 @@ type RecordOutputInput = V1Inputs["adjustmentDocuments"]["recordOutput"]
 export class AdjustmentDocumentsService {
 	private readonly db = createDBClient()
 
-	async get(id: number): Promise<AdjustmentDocumentOutput> {
+	async get(id: number, actorId: string): Promise<AdjustmentDocumentOutput> {
 		const [document] = await this.db
 			.select()
 			.from(adjustmentDocuments)
 			.where(eq(adjustmentDocuments.id, id))
 		if (!document) throw new NotFoundException(`Adjustment document #${id} not found.`)
+		await assertCompanyAccess(actorId, document.companyId)
 		return this.serialize(document)
 	}
 
@@ -31,6 +33,7 @@ export class AdjustmentDocumentsService {
 			.from(adjustmentDocuments)
 			.where(eq(adjustmentDocuments.id, input.id))
 		if (!existing) throw new NotFoundException(`Adjustment document #${input.id} not found.`)
+		await assertCompanyAccess(userId, existing.companyId)
 
 		const occurredAt = new Date()
 		const [updated] = await this.db.transaction(async tx => {
