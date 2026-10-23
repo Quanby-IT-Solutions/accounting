@@ -1,7 +1,6 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import Link from "next/link"
 import { LockIcon, Mail01Icon, SecurityCheckIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useForm } from "@tanstack/react-form"
@@ -10,6 +9,7 @@ import { Button } from "@/core/components/ui/button"
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/core/components/ui/field"
 import { Input } from "@/core/components/ui/input"
 import { cn } from "@/core/lib/utils"
+import { AuthPageNavigation } from "@/features/auth/components/auth-page-navigation"
 import { PasswordInput } from "@/features/auth/components/password-input"
 
 import { useLoginMutation } from "../api/login.hooks"
@@ -70,17 +70,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 					</p>
 				</div>
 
-				<div className="mb-7 grid grid-cols-2 border-b border-[var(--auth-tab-border)] text-sm font-medium">
-					<span className="relative px-4 py-3 text-center text-[var(--auth-foreground)] after:absolute after:right-0 after:-bottom-px after:left-0 after:h-0.5 after:bg-[var(--auth-title-accent)]">
-						Sign in
-					</span>
-					<Link
-						href="/register"
-						className="px-4 py-3 text-center text-[var(--auth-soft)] transition-colors hover:text-[var(--auth-foreground)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--auth-focus)]"
-					>
-						Sign up
-					</Link>
-				</div>
+				<AuthPageNavigation active="login" />
 
 				<FieldGroup className="w-full space-y-5">
 					{isError ? (

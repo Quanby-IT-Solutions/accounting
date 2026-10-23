@@ -15,14 +15,20 @@ export function PasswordInput({ className, ...props }: PasswordInputProps) {
 
 	return (
 		<div className="relative">
-			<Input {...props} type={showPassword ? "text" : "password"} className={cn("pr-9", className)} />
+			<Input
+				{...props}
+				type={showPassword ? "text" : "password"}
+				className={cn("pr-9", className)}
+			/>
 			<Button
 				type="button"
 				variant="ghost"
 				onClick={() => setShowPassword(!showPassword)}
+				disabled={props.disabled}
 				aria-label={showPassword ? "Hide password" : "Show password"}
+				aria-controls={props.id}
+				aria-pressed={showPassword}
 				className="absolute top-1/2 right-1 size-7 -translate-y-1/2 p-0 hover:bg-transparent!"
-				tabIndex={-1}
 			>
 				<HugeiconsIcon icon={showPassword ? ViewOffIcon : ViewIcon} strokeWidth={2} />
 			</Button>
