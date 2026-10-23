@@ -40,11 +40,10 @@ Invoice scanning requires the private OCR worker. Follow [OCR setup and configur
 ```sh
 pnpm typecheck
 pnpm --filter @repo/backend test -- --runInBand
-pnpm --filter @repo/web test:e2e
 node --test scripts/__tests__/*.test.mjs
 ```
 
-Browser and backend integration tests require their configured application services and a dedicated test database. OCR tests and model provisioning are documented in the worker guide.
+Backend integration tests require their configured application services and a dedicated test database. OCR tests and model provisioning are documented in the worker guide.
 
 ## Deployment
 
