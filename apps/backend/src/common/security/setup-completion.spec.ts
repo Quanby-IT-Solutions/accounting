@@ -1,0 +1,112 @@
+import { PgDialect } from "drizzle-orm/pg-core"
+
+import { loadSetupCompletionState } from "./setup-completion"
+
+const incompleteRequirements = {
+	companyProfile: false,
+	chartOfAccounts: false,
+	taxConfiguration: false,
+	documentSeries: false,
+	openingTrialBalance: false,
+	productsServices: false,
+	customers: false,
+	usersRoles: false,
+}
+
+const completeRequirements = {
+	companyProfile: true,
+	chartOfAccounts: true,
+	taxConfiguration: true,
+	documentSeries: true,
+	openingTrialBalance: true,
+	productsServices: true,
+	customers: true,
+	usersRoles: true,
+}
+
+function fixture(row: Record<string, unknown> | null) {
+	const execute = jest.fn().mockResolvedValue({ rows: row ? [row] : [] })
+	const db = { execute } as unknown as Parameters<typeof loadSetupCompletionState>[0]
+	return { db, execute }
+}
+
+function company(overrides: Record<string, unknown> = {}) {
+	return {
+		companyId: "company-a",
+		...incompleteRequirements,
+		companyMarkedComplete: false,
+		checklistComplete: false,
+		...overrides,
+	}
+}
+
+describe("shared setup completion", () => {
+	it("recognizes an already completed company when its checklist is missing or pending", async () => {
+		const { db } = fixture(company({ companyMarkedComplete: true }))
+		await expect(loadSetupCompletionState(db, { companyId: "company-a" })).resolves.toEqual({
+			companyId: "company-a",
+			isComplete: true,
+			requirements: incompleteRequirements,
+		})
+	})
+
+	it("recognizes a completed legacy checklist without a company completion marker", async () => {
+		const { db } = fixture(company({ checklistComplete: true }))
+		await expect(loadSetupCompletionState(db, { companyId: "company-a" })).resolves.toMatchObject({
+			companyId: "company-a",
+			isComplete: true,
+		})
+	})
+
+	it("recognizes all live requirements without either completion marker", async () => {
+		const { db } = fixture(company(completeRequirements))
+		await expect(loadSetupCompletionState(db, { companyId: "company-a" })).resolves.toEqual({
+			companyId: "company-a",
+			isComplete: true,
+			requirements: completeRequirements,
+		})
+	})
+
+	it.each(Object.keys(completeRequirements))(
+		"keeps genuinely incomplete setup blocked when %s is missing",
+		async requirement => {
+			const requirements = { ...completeRequirements, [requirement]: false }
+			const { db } = fixture(company(requirements))
+			await expect(loadSetupCompletionState(db, { companyId: "company-a" })).resolves.toEqual({
+				companyId: "company-a",
+				isComplete: false,
+				requirements,
+			})
+		}
+	)
+
+	it("returns an incomplete state when the company does not exist", async () => {
+		const { db } = fixture(null)
+		await expect(loadSetupCompletionState(db, { companyId: "missing-company" })).resolves.toEqual({
+			companyId: null,
+			isComplete: false,
+			requirements: incompleteRequirements,
+		})
+	})
+
+	it("binds the requested invoice company rather than using an unrelated actor workspace", async () => {
+		const { db, execute } = fixture(null)
+		const companyId = "company-' OR true --"
+		await loadSetupCompletionState(db, { companyId })
+		const query = new PgDialect().sqlToQuery(execute.mock.calls[0]![0])
+		expect(query.params).toContain(companyId)
+		expect(query.sql).not.toContain(companyId)
+		expect(query.sql).not.toContain("target_user")
+	})
+
+	it("retains the user-scoped demo company restriction for workspace setup", async () => {
+		const { db, execute } = fixture(null)
+		const userId = "user-a"
+		await loadSetupCompletionState(db, { userId })
+		const query = new PgDialect().sqlToQuery(execute.mock.calls[0]![0])
+		expect(query.params).toContain(userId)
+		expect(query.sql).toContain('FROM "users"')
+		expect(query.sql).toContain("admin@quanby.com")
+		expect(query.sql).toContain("quanby-company-demo")
+	})
+})

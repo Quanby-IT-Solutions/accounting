@@ -1,0 +1,207 @@
+import { sql } from "drizzle-orm"
+
+import type { DBClient } from "@repo/db/client"
+
+export type SetupRequirementKey =
+	| "companyProfile"
+	| "chartOfAccounts"
+	| "taxConfiguration"
+	| "documentSeries"
+	| "openingTrialBalance"
+	| "productsServices"
+	| "customers"
+	| "usersRoles"
+
+export type SetupCompletionState = {
+	companyId: string | null
+	isComplete: boolean
+	requirements: Record<SetupRequirementKey, boolean>
+}
+
+type SetupCompletionTarget = { userId: string } | { companyId: string }
+
+function rowsFromExecuteResult<T>(result: unknown): T[] {
+	if (Array.isArray(result)) return result as T[]
+	if (result && typeof result === "object" && "rows" in result) {
+		return ((result as { rows?: T[] }).rows ?? []) as T[]
+	}
+	return []
+}
+
+export async function loadSetupCompletionState(
+	db: DBClient,
+	target: SetupCompletionTarget
+): Promise<SetupCompletionState> {
+	const companySelection =
+		"userId" in target
+			? sql`
+				target_user AS (
+					SELECT "id", lower("email") AS "email", "company_id"
+					FROM "users"
+					WHERE "id" = ${target.userId}
+					LIMIT 1
+				),
+				target_company AS (
+					SELECT c.*
+					FROM target_user u
+					JOIN "companies" c ON c.id = u.company_id
+					WHERE
+						u.email = 'admin@quanby.com'
+						OR NOT (
+							c."id" = 'quanby-company-demo'
+						)
+					LIMIT 1
+				)
+			`
+			: sql`
+				target_company AS (
+					SELECT c.*
+					FROM "companies" c
+					WHERE c.id = ${target.companyId}
+					LIMIT 1
+				)
+			`
+
+	const incomplete: SetupCompletionState = {
+		companyId: null,
+		isComplete: false,
+		requirements: {
+			companyProfile: false,
+			chartOfAccounts: false,
+			taxConfiguration: false,
+			documentSeries: false,
+			openingTrialBalance: false,
+			productsServices: false,
+			customers: false,
+			usersRoles: false,
+		},
+	}
+
+	const row = rowsFromExecuteResult<
+		Record<SetupRequirementKey, boolean> & {
+			companyId: string | null
+			checklistComplete: boolean
+			companyMarkedComplete: boolean
+		}
+	>(
+		await db.execute(sql`
+			WITH ${companySelection}
+			SELECT
+				tc.id AS "companyId",
+				(
+					tc.id IS NOT NULL
+					AND NULLIF(trim(tc.legal_name), '') IS NOT NULL
+					AND NULLIF(trim(tc.trade_name), '') IS NOT NULL
+					AND NULLIF(trim(tc.tin), '') IS NOT NULL
+					AND NULLIF(trim(tc.branch_code), '') IS NOT NULL
+					AND NULLIF(trim(tc.rdo_code), '') IS NOT NULL
+					AND NULLIF(trim(tc.bir_certificate_of_registration_no), '') IS NOT NULL
+					AND NULLIF(trim(tc.ptu_accreditation_no), '') IS NOT NULL
+					AND NULLIF(trim(tc.business_address), '') IS NOT NULL
+					AND NULLIF(trim(tc.zip_code), '') IS NOT NULL
+					AND NULLIF(trim(tc.registered_email), '') IS NOT NULL
+					AND NULLIF(trim(tc.registered_phone), '') IS NOT NULL
+					AND tc.business_tax_regime IN ('vat', 'non_vat')
+					AND tc.vat_taxpayer_classification IN ('micro', 'small', 'medium', 'large')
+					AND tc.tax_relief IN ('yes', 'no')
+					AND (tc.tax_relief = 'no' OR NULLIF(trim(COALESCE(tc.tax_relief_details, '')), '') IS NOT NULL)
+					AND NULLIF(trim(tc.software_name), '') IS NOT NULL
+					AND NULLIF(trim(tc.software_version), '') IS NOT NULL
+					AND tc.issuing_scope IS NOT NULL
+					AND tc.invoice_strategy IS NOT NULL
+				) AS "companyProfile",
+				EXISTS (
+					SELECT 1
+					FROM "chart_of_accounts" coa
+					WHERE coa.company_id = tc.id
+						AND coa.is_active = true
+						AND coa.is_posting_account = true
+				) AS "chartOfAccounts",
+				(
+					EXISTS (
+						SELECT 1 FROM "tax_configurations" tax
+						WHERE tax.company_id = tc.id
+							AND tax.is_active = true
+							AND tax.tax_type = 'vatable'
+							AND tax.output_vat_account_id IS NOT NULL
+					)
+					AND EXISTS (
+						SELECT 1 FROM "tax_configurations" tax
+						WHERE tax.company_id = tc.id
+							AND tax.is_active = true
+							AND tax.tax_type IN ('vat_exempt', 'zero_rated', 'non_vat', 'out_of_scope')
+					)
+				) AS "taxConfiguration",
+				EXISTS (
+					SELECT 1 FROM "document_series" ds
+					WHERE ds.company_id = tc.id
+						AND ds.is_active = true
+						AND ds.status = 'active'
+						AND ds.is_primary = true
+						AND ds.next_no <= ds.end_no
+				) AS "documentSeries",
+				EXISTS (
+					SELECT 1
+					FROM "gl_journal_entries" je
+					JOIN "gl_journal_entry_lines" line ON line.entry_id = je.id
+					LEFT JOIN "users" opening_actor ON opening_actor.id = je.created_by_id
+				WHERE je.description = 'Opening trial balance'
+					AND je.status = 'Posted'
+					AND opening_actor.company_id = tc.id
+					GROUP BY je.id
+					HAVING
+						ABS(
+							COALESCE(SUM(line.debit_amount::numeric), 0)
+							- COALESCE(SUM(line.credit_amount::numeric), 0)
+						) < 0.01
+						AND COALESCE(SUM(line.debit_amount::numeric), 0) > 0
+				) AS "openingTrialBalance",
+				EXISTS (
+					SELECT 1 FROM "products_services" ps
+					WHERE ps.company_id = tc.id
+						AND LOWER(ps.status::text) = 'active'
+				) AS "productsServices",
+				EXISTS (
+					SELECT 1 FROM "customers" cust
+					WHERE cust.company_id = tc.id
+						AND cust.is_active = true
+				) AS "customers",
+				EXISTS (
+					SELECT 1 FROM "users" u
+					WHERE u.company_id = tc.id
+						AND u.role = 'super_administrator'
+						AND u.is_suspended = false
+				) AS "usersRoles",
+				(tc.setup_completed_at IS NOT NULL) AS "companyMarkedComplete",
+				EXISTS (
+					SELECT 1
+					FROM "setup_checklist" checklist
+					WHERE checklist.company_id = tc.id
+						AND checklist.status = 'complete'
+				) AS "checklistComplete"
+			FROM target_company tc
+		`)
+	)[0]
+
+	if (!row) return incomplete
+
+	const requirements = {
+		companyProfile: Boolean(row.companyProfile),
+		chartOfAccounts: Boolean(row.chartOfAccounts),
+		taxConfiguration: Boolean(row.taxConfiguration),
+		documentSeries: Boolean(row.documentSeries),
+		openingTrialBalance: Boolean(row.openingTrialBalance),
+		productsServices: Boolean(row.productsServices),
+		customers: Boolean(row.customers),
+		usersRoles: Boolean(row.usersRoles),
+	}
+
+	return {
+		companyId: row.companyId,
+		isComplete:
+			Object.values(requirements).every(Boolean) ||
+			Boolean(row.companyMarkedComplete) ||
+			Boolean(row.checklistComplete),
+		requirements,
+	}
+}

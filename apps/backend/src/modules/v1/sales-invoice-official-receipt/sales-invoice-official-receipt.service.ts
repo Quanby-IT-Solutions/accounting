@@ -25,13 +25,13 @@ import {
 	salesInvoiceLines,
 	salesInvoices,
 	salesPayments,
-	setupChecklist,
 	taxConfigurations,
 	users,
 } from "@repo/db/schema"
 
 import { requireCompanyActor } from "@/common/security/actor-policy"
 import { requireLiveCompanyProfile } from "@/common/security/company-readiness"
+import { loadSetupCompletionState } from "@/common/security/setup-completion"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 import { PaymentsService } from "@/modules/v1/payments/payments.service"
@@ -1546,12 +1546,12 @@ export class SalesInvoiceOfficialReceiptService {
 
 	private async assertPostingPreconditions(invoice: SalesInvoiceRow) {
 		await requireLiveCompanyProfile(invoice.companyId)
-		const [customer, checklist] = await Promise.all([
+		const [customer, setup] = await Promise.all([
 			invoice.customerId ? this.getCustomer(invoice.customerId) : Promise.resolve(null),
-			this.getSetupChecklist(invoice.companyId),
+			loadSetupCompletionState(this.db, { companyId: invoice.companyId }),
 		])
 
-		if (!checklist || checklist.status !== "complete") {
+		if (!setup.isComplete) {
 			throw new BadRequestException("Posting blocked: setup is incomplete.")
 		}
 		if (!invoice.customerId || !customer) {
@@ -2083,15 +2083,6 @@ export class SalesInvoiceOfficialReceiptService {
 			)
 			.limit(1)
 		return invoice ?? null
-	}
-
-	private async getSetupChecklist(companyId: string) {
-		const [record] = await this.db
-			.select()
-			.from(setupChecklist)
-			.where(eq(setupChecklist.companyId, companyId))
-			.limit(1)
-		return record ?? null
 	}
 
 	private async getBranch(id: number) {

@@ -7,6 +7,8 @@ import {
 	taxConfigurations,
 } from "@repo/db/schema"
 
+import { requireLiveCompanyProfile } from "@/common/security/company-readiness"
+
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
 jest.mock("@/common/security/company-readiness", () => ({
@@ -80,7 +82,10 @@ function fixture(options: { tax?: Record<string, unknown>; products?: any[] } = 
 	return { service, selectedTables }
 }
 
-function postingFixture(documentType: string) {
+function postingFixture(
+	documentType: string,
+	setup: Record<string, unknown> = { checklistComplete: true }
+) {
 	const { service } = fixture()
 	const invoice = {
 		id: 5,
@@ -126,7 +131,7 @@ function postingFixture(documentType: string) {
 	service.getInvoiceRow = jest.fn(async () => invoice)
 	service.getCompany = jest.fn(async () => ({ issuingScope: "goods_and_services" }))
 	service.getCustomer = jest.fn(async () => ({ companyId: "company-a", arStatus: "good_standing" }))
-	service.getSetupChecklist = jest.fn(async () => ({ status: "complete" }))
+	service.db.execute = jest.fn(async () => ({ rows: [{ companyId: "company-a", ...setup }] }))
 	service.get = jest.fn(async () => invoice)
 	return { service, tx }
 }
@@ -208,6 +213,58 @@ describe("manual and scanned invoice lines", () => {
 				],
 			})
 		)
+	})
+
+	it.each([
+		{ companyMarkedComplete: true, checklistComplete: false },
+		{
+			companyProfile: true,
+			chartOfAccounts: true,
+			taxConfiguration: true,
+			documentSeries: true,
+			openingTrialBalance: true,
+			productsServices: true,
+			customers: true,
+			usersRoles: true,
+			checklistComplete: false,
+		},
+	])("posts an already configured company with a stale setup checklist: %j", async setup => {
+		const { service } = postingFixture("sales_invoice", setup)
+		await expect(service.post(5)).resolves.toMatchObject({ status: "posted" })
+		expect(service.canonicalPosting.postWithinTransaction).toHaveBeenCalledTimes(1)
+	})
+
+	it("keeps an invoice in draft without journal or book writes when setup is incomplete", async () => {
+		const { service, tx } = postingFixture("sales_invoice", { checklistComplete: false })
+		const insert = jest.spyOn(tx, "insert")
+		const update = jest.spyOn(tx, "update")
+		await expect(service.post(5)).rejects.toThrow("Posting blocked: setup is incomplete.")
+		expect(await service.getInvoiceRow(5)).toMatchObject({ status: "draft" })
+		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+		expect(insert).not.toHaveBeenCalled()
+		expect(update).not.toHaveBeenCalled()
+	})
+
+	it("still blocks a configured company when the customer is blocked", async () => {
+		const { service } = postingFixture("sales_invoice", { companyMarkedComplete: true })
+		service.getCustomer.mockResolvedValue({ companyId: "company-a", arStatus: "blocked" })
+		await expect(service.post(5)).rejects.toThrow("Posting blocked: customer is blocked.")
+		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+	})
+
+	it("still requires a live registered company profile after setup is complete", async () => {
+		const { service } = postingFixture("sales_invoice", { companyMarkedComplete: true })
+		jest.mocked(requireLiveCompanyProfile).mockRejectedValueOnce(new Error("Invalid registration"))
+		await expect(service.post(5)).rejects.toThrow("Invalid registration")
+		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+		expect(service.db.execute).not.toHaveBeenCalled()
+	})
+
+	it("still requires a customer after setup is complete", async () => {
+		const { service } = postingFixture("sales_invoice", { companyMarkedComplete: true })
+		service.getCustomer.mockResolvedValue(null)
+		await expect(service.post(5)).rejects.toThrow("Posting blocked: customer is required.")
+		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
 	})
 
 	it.each([

@@ -9,6 +9,12 @@ import { inArray, sql } from "drizzle-orm"
 import { createDBClient } from "@repo/db/client"
 import { financeChartAccounts } from "@repo/db/schema"
 
+import {
+	loadSetupCompletionState,
+	type SetupCompletionState,
+	type SetupRequirementKey,
+} from "@/common/security/setup-completion"
+
 type SetupStep = "company" | "accounts" | "tax"
 type SetupDraft = Record<string, unknown>
 
@@ -31,22 +37,6 @@ export type SaveOpeningBalancesInput = {
 }
 
 type QueryRow = Record<string, unknown>
-
-type SetupRequirementKey =
-	| "companyProfile"
-	| "chartOfAccounts"
-	| "taxConfiguration"
-	| "documentSeries"
-	| "openingTrialBalance"
-	| "productsServices"
-	| "customers"
-	| "usersRoles"
-
-type SetupCompletionState = {
-	companyId: string | null
-	isComplete: boolean
-	requirements: Record<SetupRequirementKey, boolean>
-}
 
 const REQUIREMENT_LABELS: Record<SetupRequirementKey, string> = {
 	companyProfile: "Company Profile",
@@ -1516,7 +1506,9 @@ export class SetupService {
 		if (!columns.has("company_id")) return
 
 		const existing = rowsFromExecuteResult<{
-			id: number
+			id: number | null
+			status: string
+			companyMarkedComplete: boolean
 			companyProfileCompleted: boolean
 			chartOfAccountsCompleted: boolean
 			taxConfigurationCompleted: boolean
@@ -1527,21 +1519,26 @@ export class SetupService {
 		}>(
 			await this.db.execute(sql`
 				SELECT
-					"id",
-					${columns.has("company_profile_completed") ? sql`"company_profile_completed"` : sql`false`} AS "companyProfileCompleted",
-					${columns.has("chart_of_accounts_completed") ? sql`"chart_of_accounts_completed"` : sql`false`} AS "chartOfAccountsCompleted",
-					${columns.has("tax_configuration_completed") ? sql`"tax_configuration_completed"` : sql`false`} AS "taxConfigurationCompleted",
-					${columns.has("products_services_completed") ? sql`"products_services_completed"` : sql`false`} AS "productsServicesCompleted",
-					${columns.has("customers_completed") ? sql`"customers_completed"` : sql`false`} AS "customersCompleted",
-					${columns.has("users_roles_completed") ? sql`"users_roles_completed"` : sql`false`} AS "usersRolesCompleted",
-					${columns.has("completed_by_id") ? sql`"completed_by_id"` : sql`NULL`} AS "completedById"
-				FROM "setup_checklist"
-				WHERE "company_id" = ${companyId}
+					checklist."id",
+					${columns.has("status") ? sql`checklist."status"` : sql`'pending'`} AS "status",
+					(company."setup_completed_at" IS NOT NULL) AS "companyMarkedComplete",
+					${columns.has("company_profile_completed") ? sql`checklist."company_profile_completed"` : sql`false`} AS "companyProfileCompleted",
+					${columns.has("chart_of_accounts_completed") ? sql`checklist."chart_of_accounts_completed"` : sql`false`} AS "chartOfAccountsCompleted",
+					${columns.has("tax_configuration_completed") ? sql`checklist."tax_configuration_completed"` : sql`false`} AS "taxConfigurationCompleted",
+					${columns.has("products_services_completed") ? sql`checklist."products_services_completed"` : sql`false`} AS "productsServicesCompleted",
+					${columns.has("customers_completed") ? sql`checklist."customers_completed"` : sql`false`} AS "customersCompleted",
+					${columns.has("users_roles_completed") ? sql`checklist."users_roles_completed"` : sql`false`} AS "usersRolesCompleted",
+					${columns.has("completed_by_id") ? sql`checklist."completed_by_id"` : sql`NULL`} AS "completedById"
+				FROM "companies" company
+				LEFT JOIN "setup_checklist" checklist ON checklist."company_id" = company."id"
+				WHERE company."id" = ${companyId}
 				LIMIT 1
 			`)
 		)[0]
 
-		if (existing) {
+		if (existing?.status === "complete" || existing?.companyMarkedComplete) return
+
+		if (existing?.id) {
 			const sameUser = existing.completedById === userId
 			const values = {
 				company_profile_completed: sameUser
@@ -1788,164 +1785,7 @@ export class SetupService {
 	}
 
 	private async loadSetupCompletionState(userId: string): Promise<SetupCompletionState> {
-		const incomplete: SetupCompletionState = {
-			companyId: null,
-			isComplete: false,
-			requirements: {
-				companyProfile: false,
-				chartOfAccounts: false,
-				taxConfiguration: false,
-				documentSeries: false,
-				openingTrialBalance: false,
-				productsServices: false,
-				customers: false,
-				usersRoles: false,
-			},
-		}
-
-		const row = rowsFromExecuteResult<
-			Record<SetupRequirementKey, boolean> & {
-				companyId: string | null
-				checklistComplete: boolean
-				companyMarkedComplete: boolean
-			}
-		>(
-			await this.db.execute(sql`
-				WITH target_user AS (
-					SELECT "id", lower("email") AS "email", "company_id"
-					FROM "users"
-					WHERE "id" = ${userId}
-					LIMIT 1
-				),
-				target_company AS (
-					SELECT c.*
-					FROM target_user u
-					JOIN "companies" c ON c.id = u.company_id
-					WHERE
-						u.email = 'admin@quanby.com'
-						OR NOT (
-							c."id" = 'quanby-company-demo'
-						)
-					LIMIT 1
-				)
-				SELECT
-					tc.id AS "companyId",
-					(
-						tc.id IS NOT NULL
-						AND NULLIF(trim(tc.legal_name), '') IS NOT NULL
-						AND NULLIF(trim(tc.trade_name), '') IS NOT NULL
-						AND NULLIF(trim(tc.tin), '') IS NOT NULL
-						AND NULLIF(trim(tc.branch_code), '') IS NOT NULL
-						AND NULLIF(trim(tc.rdo_code), '') IS NOT NULL
-						AND NULLIF(trim(tc.bir_certificate_of_registration_no), '') IS NOT NULL
-						AND NULLIF(trim(tc.ptu_accreditation_no), '') IS NOT NULL
-						AND NULLIF(trim(tc.business_address), '') IS NOT NULL
-						AND NULLIF(trim(tc.zip_code), '') IS NOT NULL
-						AND NULLIF(trim(tc.registered_email), '') IS NOT NULL
-						AND NULLIF(trim(tc.registered_phone), '') IS NOT NULL
-						AND tc.business_tax_regime IN ('vat', 'non_vat')
-						AND tc.vat_taxpayer_classification IN ('micro', 'small', 'medium', 'large')
-						AND tc.tax_relief IN ('yes', 'no')
-						AND (tc.tax_relief = 'no' OR NULLIF(trim(COALESCE(tc.tax_relief_details, '')), '') IS NOT NULL)
-						AND NULLIF(trim(tc.software_name), '') IS NOT NULL
-						AND NULLIF(trim(tc.software_version), '') IS NOT NULL
-						AND tc.issuing_scope IS NOT NULL
-						AND tc.invoice_strategy IS NOT NULL
-					) AS "companyProfile",
-					EXISTS (
-						SELECT 1
-						FROM "chart_of_accounts" coa
-						WHERE coa.company_id = tc.id
-							AND coa.is_active = true
-							AND coa.is_posting_account = true
-					) AS "chartOfAccounts",
-					(
-						EXISTS (
-							SELECT 1 FROM "tax_configurations" tax
-							WHERE tax.company_id = tc.id
-								AND tax.is_active = true
-								AND tax.tax_type = 'vatable'
-								AND tax.output_vat_account_id IS NOT NULL
-						)
-						AND EXISTS (
-							SELECT 1 FROM "tax_configurations" tax
-							WHERE tax.company_id = tc.id
-								AND tax.is_active = true
-								AND tax.tax_type IN ('vat_exempt', 'zero_rated', 'non_vat', 'out_of_scope')
-						)
-					) AS "taxConfiguration",
-					EXISTS (
-						SELECT 1 FROM "document_series" ds
-						WHERE ds.company_id = tc.id
-							AND ds.is_active = true
-							AND ds.status = 'active'
-							AND ds.is_primary = true
-							AND ds.next_no <= ds.end_no
-					) AS "documentSeries",
-					EXISTS (
-						SELECT 1
-						FROM "gl_journal_entries" je
-						JOIN "gl_journal_entry_lines" line ON line.entry_id = je.id
-						LEFT JOIN "users" opening_actor ON opening_actor.id = je.created_by_id
-					WHERE je.description = 'Opening trial balance'
-						AND je.status = 'Posted'
-						AND opening_actor.company_id = tc.id
-						GROUP BY je.id
-						HAVING
-							ABS(
-								COALESCE(SUM(line.debit_amount::numeric), 0)
-								- COALESCE(SUM(line.credit_amount::numeric), 0)
-							) < 0.01
-							AND COALESCE(SUM(line.debit_amount::numeric), 0) > 0
-					) AS "openingTrialBalance",
-					EXISTS (
-						SELECT 1 FROM "products_services" ps
-						WHERE ps.company_id = tc.id
-							AND LOWER(ps.status::text) = 'active'
-					) AS "productsServices",
-					EXISTS (
-						SELECT 1 FROM "customers" cust
-						WHERE cust.company_id = tc.id
-							AND cust.is_active = true
-					) AS "customers",
-					EXISTS (
-						SELECT 1 FROM "users" u
-						WHERE u.company_id = tc.id
-							AND u.role = 'super_administrator'
-							AND u.is_suspended = false
-					) AS "usersRoles",
-					(tc.setup_completed_at IS NOT NULL) AS "companyMarkedComplete",
-					EXISTS (
-						SELECT 1
-						FROM "setup_checklist" checklist
-						WHERE checklist.company_id = tc.id
-							AND checklist.status = 'complete'
-					) AS "checklistComplete"
-				FROM target_company tc
-			`)
-		)[0]
-
-		if (!row) return incomplete
-
-		const requirements = {
-			companyProfile: Boolean(row.companyProfile),
-			chartOfAccounts: Boolean(row.chartOfAccounts),
-			taxConfiguration: Boolean(row.taxConfiguration),
-			documentSeries: Boolean(row.documentSeries),
-			openingTrialBalance: Boolean(row.openingTrialBalance),
-			productsServices: Boolean(row.productsServices),
-			customers: Boolean(row.customers),
-			usersRoles: Boolean(row.usersRoles),
-		}
-
-		return {
-			companyId: row.companyId,
-			isComplete:
-				Object.values(requirements).every(Boolean) ||
-				Boolean(row.companyMarkedComplete) ||
-				Boolean(row.checklistComplete),
-			requirements,
-		}
+		return loadSetupCompletionState(this.db, { userId })
 	}
 
 	private async markSetupComplete(companyId: string, userId: string) {
