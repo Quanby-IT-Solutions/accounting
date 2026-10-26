@@ -20,6 +20,7 @@ import {
 import { getBirFormCatalogEntry } from "@/features/accounting-fmis/bir-form-catalog"
 import { useManualBirRecords } from "@/features/bir-compliance/api/use-manual-bir-records"
 
+import { TableSkeletonRows } from "../components/table-skeleton-rows"
 import { Bir1702RtFormModal } from "./1702-rt-form-modal"
 import {
 	calculateTotalAmountPayable,
@@ -192,7 +193,9 @@ export function Bir1702RtWorkspace() {
 					</div>
 				)}
 				{manual.recordsQuery.isLoading && (
-					<p className="text-muted-foreground text-sm">Loading saved forms...</p>
+					<span role="status" className="sr-only">
+						Loading saved forms…
+					</span>
 				)}
 				<p className="text-muted-foreground text-xs">
 					Manual return. Review supporting schedules before filing.
@@ -251,6 +254,7 @@ export function Bir1702RtWorkspace() {
 									</tr>
 								</thead>
 								<tbody>
+									{manual.recordsQuery.isLoading ? <TableSkeletonRows columnCount={7} /> : null}
 									{filtered.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 font-medium">{record.formNo}</td>

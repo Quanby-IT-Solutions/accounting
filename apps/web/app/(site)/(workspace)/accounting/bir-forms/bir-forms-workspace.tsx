@@ -27,6 +27,7 @@ import {
 	hasInvalidDraftFields,
 } from "@/features/bir-compliance/lib/form-draft"
 
+import { TableSkeletonRows } from "../components/table-skeleton-rows"
 import { Bir0605FormModal } from "./0605-form-modal"
 import {
 	calculateTotalAmount,
@@ -249,12 +250,7 @@ import {
 } from "./1702q-pdf"
 
 type BirFormDisplayStatus =
-	| "Draft"
-	| "Generated"
-	| "Reviewed"
-	| "Ready for Filing"
-	| "Filed"
-	| "Voided"
+	"Draft" | "Generated" | "Reviewed" | "Ready for Filing" | "Filed" | "Voided"
 
 const FORM_STATUS_LABELS: Record<string, BirFormDisplayStatus> = {
 	draft: "Draft",
@@ -2432,9 +2428,9 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 						</Button>
 					</div>
 				) : recordsQuery.isPending ? (
-					<p role="status" className="text-muted-foreground p-4 text-sm">
+					<span role="status" className="sr-only">
 						Loading saved forms…
-					</p>
+					</span>
 				) : activeFilteredRecordCount[formSlug] === 0 ? (
 					<p role="status" className="text-muted-foreground rounded-lg border p-4 text-sm">
 						{activeRecords.length
@@ -2521,6 +2517,9 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									</tr>
 								</thead>
 								<tbody>
+									{recordsQuery.isPending && formSlug === "0605" ? (
+										<TableSkeletonRows columnCount={7} />
+									) : null}
 									{filteredRecords.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
@@ -2576,6 +2575,9 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									</tr>
 								</thead>
 								<tbody>
+									{recordsQuery.isPending && formSlug === "0619-f" ? (
+										<TableSkeletonRows columnCount={7} />
+									) : null}
 									{filteredRecords0619F.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
@@ -2631,6 +2633,9 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									</tr>
 								</thead>
 								<tbody>
+									{recordsQuery.isPending && formSlug === "0619-e" ? (
+										<TableSkeletonRows columnCount={7} />
+									) : null}
 									{filteredRecords0619E.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
@@ -2686,6 +2691,9 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									</tr>
 								</thead>
 								<tbody>
+									{recordsQuery.isPending && formSlug === "1601-fq" ? (
+										<TableSkeletonRows columnCount={7} />
+									) : null}
 									{filteredRecords1601FQ.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
@@ -2741,6 +2749,9 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									</tr>
 								</thead>
 								<tbody>
+									{recordsQuery.isPending && formSlug === "1601-c" ? (
+										<TableSkeletonRows columnCount={7} />
+									) : null}
 									{filteredRecords1601C.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
@@ -2796,6 +2807,9 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									</tr>
 								</thead>
 								<tbody>
+									{recordsQuery.isPending && formSlug === "1601-eq" ? (
+										<TableSkeletonRows columnCount={7} />
+									) : null}
 									{filteredRecords1601EQ.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
@@ -2851,6 +2865,9 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									</tr>
 								</thead>
 								<tbody>
+									{recordsQuery.isPending && formSlug === "1604-c" ? (
+										<TableSkeletonRows columnCount={7} />
+									) : null}
 									{filteredRecords1604C.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
@@ -2906,6 +2923,9 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									</tr>
 								</thead>
 								<tbody>
+									{recordsQuery.isPending && formSlug === "1604-e" ? (
+										<TableSkeletonRows columnCount={7} />
+									) : null}
 									{filteredRecords1604E.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
@@ -2961,6 +2981,9 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									</tr>
 								</thead>
 								<tbody>
+									{recordsQuery.isPending && formSlug === "1604-f" ? (
+										<TableSkeletonRows columnCount={7} />
+									) : null}
 									{filteredRecords1604F.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
@@ -3016,6 +3039,9 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									</tr>
 								</thead>
 								<tbody>
+									{recordsQuery.isPending && formSlug === "1700" ? (
+										<TableSkeletonRows columnCount={7} />
+									) : null}
 									{filteredRecords1700.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
@@ -3069,6 +3095,9 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									</tr>
 								</thead>
 								<tbody>
+									{recordsQuery.isPending && formSlug === "1701" ? (
+										<TableSkeletonRows columnCount={7} />
+									) : null}
 									{filteredRecords1701.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
@@ -3122,6 +3151,9 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									</tr>
 								</thead>
 								<tbody>
+									{recordsQuery.isPending && formSlug === "1701-ms" ? (
+										<TableSkeletonRows columnCount={7} />
+									) : null}
 									{filteredRecords1701Ms.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
@@ -3175,6 +3207,9 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									</tr>
 								</thead>
 								<tbody>
+									{recordsQuery.isPending && formSlug === "1701a" ? (
+										<TableSkeletonRows columnCount={7} />
+									) : null}
 									{filteredRecords1701A.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
@@ -3228,6 +3263,9 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									</tr>
 								</thead>
 								<tbody>
+									{recordsQuery.isPending && formSlug === "1701q" ? (
+										<TableSkeletonRows columnCount={7} />
+									) : null}
 									{filteredRecords1701Q.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>
@@ -3288,6 +3326,9 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 									</tr>
 								</thead>
 								<tbody>
+									{recordsQuery.isPending && formSlug === "1702q" ? (
+										<TableSkeletonRows columnCount={7} />
+									) : null}
 									{filteredRecords1702Q.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 align-top font-medium">{record.formNo}</td>

@@ -19,10 +19,12 @@ import {
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { Skeleton } from "@/core/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { Textarea } from "@/core/components/ui/textarea"
 import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import { ModulePagination } from "@/features/gam/components/module-primitives"
+import { TableSkeletonRows } from "@/app/(site)/(workspace)/accounting/components/table-skeleton-rows"
 
 import {
 	downloadInventoryCsv,
@@ -405,11 +407,59 @@ export function InventoryListing() {
 				</div>
 			</div>
 			{loading ? (
-				<div role="status" className="space-y-4 py-5">
-					<p className="text-muted-foreground text-sm">
-						Loading inventory counts and accounting balances…
-					</p>
-					<div className="bg-muted h-28 animate-pulse rounded-md" />
+				<div
+					role="status"
+					aria-label="Loading inventory counts and accounting balances"
+					className="min-w-0 space-y-5"
+				>
+					<div className="grid grid-cols-2 gap-4 border-y py-4 xl:grid-cols-4">
+						{Array.from({ length: 4 }, (_, index) => (
+							<div key={index} className="space-y-3">
+								<Skeleton className="h-3 w-28 max-w-full" />
+								<Skeleton className="h-7 w-36 max-w-full" />
+							</div>
+						))}
+					</div>
+					<div className="flex gap-2">
+						<Skeleton className="h-9 w-36" />
+						<Skeleton className="h-9 w-44" />
+					</div>
+					<div className="flex items-center justify-between gap-3">
+						<Skeleton className="h-8 w-full max-w-sm" />
+						<Skeleton className="h-3 w-28 shrink-0" />
+					</div>
+					<RecordTableViewport className="rounded-lg border">
+						<table className="w-full min-w-[1000px] text-sm" aria-hidden="true">
+							<thead className="bg-muted/60 text-muted-foreground">
+								<tr>
+									{[
+										"Product / SKU",
+										"Unit / location",
+										"Count date",
+										"Quantity on hand",
+										"Unit cost",
+										"Inventory value",
+										"Inventory account",
+										"Review / action",
+									].map((label, index) => (
+										<th
+											key={label}
+											className={`px-4 py-3 text-xs font-semibold ${index >= 3 && index <= 5 ? "text-right" : "text-left"}`}
+										>
+											{label}
+										</th>
+									))}
+								</tr>
+							</thead>
+							<tbody>
+								<TableSkeletonRows columnCount={8} />
+							</tbody>
+						</table>
+					</RecordTableViewport>
+					<div className="flex justify-between gap-3">
+						<Skeleton className="h-3 w-28" />
+						<Skeleton className="h-8 w-32" />
+					</div>
 				</div>
 			) : error ? (
 				<div role="alert" className="space-y-3 p-5">

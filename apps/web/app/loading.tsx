@@ -1,19 +1,22 @@
-import { Skeleton } from "@/core/components/ui/skeleton"
+"use client"
+
+import { usePathname } from "next/navigation"
+
+import { WorkspacePageSkeleton } from "@/core/components/loading/workspace-page-skeleton"
+import { AuthRouteSkeleton } from "@/features/auth/components/auth-route-skeleton"
+import { LandingPageSkeleton } from "@/features/landing/components/landing-page-skeleton"
+
+const authRoutes = new Set([
+	"/login",
+	"/register",
+	"/reset-password",
+	"/force-password-change",
+	"/session",
+])
 
 export default function Loading() {
-	return (
-		<div className="flex min-h-screen flex-col gap-6 p-6 md:p-10">
-			<div className="flex items-center justify-between">
-				<Skeleton className="h-10 w-48" />
-				<Skeleton className="h-10 w-32" />
-			</div>
-			<div className="grid gap-4 md:grid-cols-3">
-				<Skeleton className="h-28 rounded-2xl" />
-				<Skeleton className="h-28 rounded-2xl" />
-				<Skeleton className="h-28 rounded-2xl" />
-			</div>
-			<Skeleton className="h-[420px] rounded-2xl" />
-		</div>
-	)
+	const pathname = usePathname()
+	if (pathname === "/") return <LandingPageSkeleton />
+	if (authRoutes.has(pathname)) return <AuthRouteSkeleton />
+	return <WorkspacePageSkeleton pathname={pathname} />
 }
-

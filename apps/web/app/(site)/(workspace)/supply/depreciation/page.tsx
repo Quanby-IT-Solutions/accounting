@@ -16,12 +16,14 @@ import {
 	DialogTitle,
 } from "@/core/components/ui/dialog"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { Skeleton } from "@/core/components/ui/skeleton"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
 import {
 	useBulkUpdateDepreciationMutation,
 	useDepreciableBatchesQuery,
 } from "@/features/gam/inventory-batches/api/use-inventory-batches"
+import { TableSkeletonRows } from "@/app/(site)/(workspace)/accounting/components/table-skeleton-rows"
 import {
 	calculateDepreciation,
 	formatCurrency,
@@ -214,9 +216,9 @@ export default function Page() {
 					</p>
 					<div className="flex items-center gap-2">
 						{batchesLoading && (
-							<span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-[10px] font-medium text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
-								Loading…
-							</span>
+							<div role="status" aria-label="Loading depreciation batches">
+								<Skeleton className="h-5 w-20 rounded-full" />
+							</div>
 						)}
 						{bulkUpdateDepreciation.isPending && (
 							<span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
@@ -292,8 +294,37 @@ export default function Page() {
 				{/* ── Main table ───────────────────────────────────────────────────── */}
 				<div className="bg-background rounded-lg border">
 					{batchesLoading && (
-						<div className="flex items-center justify-center py-16">
-							<p className="text-sm text-slate-400">Loading inventory batches…</p>
+						<div role="status" aria-label="Loading depreciation schedule">
+							<RecordTableViewport>
+								<table className="min-w-full text-sm" aria-hidden="true">
+									<thead className="dark:bg-muted/35 bg-gray-50">
+										<tr>
+											{[
+												"Item / Batch",
+												"Category",
+												"Acquisition Cost",
+												"Monthly Rate",
+												"Accumulated Dep.",
+												"Book Value",
+												"Depreciation %",
+												"Remaining Life",
+												"Status",
+												"Schedule / Trail",
+											].map(label => (
+												<th
+													key={label}
+													className="px-4 py-3 text-left text-xs font-semibold tracking-wider text-slate-500 dark:text-slate-400"
+												>
+													{label}
+												</th>
+											))}
+										</tr>
+									</thead>
+									<tbody>
+										<TableSkeletonRows columnCount={10} rowCount={pageSize} />
+									</tbody>
+								</table>
+							</RecordTableViewport>
 						</div>
 					)}
 

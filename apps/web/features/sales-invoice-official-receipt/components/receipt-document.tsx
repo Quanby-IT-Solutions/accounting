@@ -38,8 +38,7 @@ export function ReceiptDocument({
 			className={`qb-receipt-responsive-document w-full max-w-full min-w-0 overflow-hidden ${className}`}
 		>
 			<style>
-				{RECEIPT_DOCUMENT_CSS}
-				{`
+				{`${RECEIPT_DOCUMENT_CSS}
 				@media screen {
 					.qb-receipt-responsive-document .qb-receipt-document {
 						box-sizing: border-box;

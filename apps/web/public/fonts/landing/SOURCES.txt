@@ -1,0 +1,19 @@
+Landing typography source provenance
+
+Reference site: https://tars.pro/
+Reference stylesheet: https://tars.pro/_next/static/css/5a40db69eba02d9a.css
+Retrieved 2026-10-26.
+
+roobert-medium.woff2
+Source: https://tars.pro/fonts/RoobertPRO-Medium.woff2
+Reference declares family Roobert, weight 500, normal style.
+The public font response and reference CSS did not supply a license grant.
+
+inter-variable.woff2 and inter-variable-latin-ext.woff2
+Official Google Fonts CSS: https://fonts.googleapis.com/css2?family=Inter:wght@400..500&display=swap
+CSS declares normal style and weight range 400 500.
+Latin asset: https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7.woff2
+Latin Extended asset: https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa25L7SUc.woff2
+Latin Extended includes U+20B1 (Philippine peso); the Latin subset does not.
+These are official Google Fonts subsets, downloaded unchanged.
+Inter-OFL.txt applies to Inter.

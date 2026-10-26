@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import Link from "next/link"
 import { LockIcon, Mail01Icon, SecurityCheckIcon, UserIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useForm } from "@tanstack/react-form"
@@ -9,14 +10,12 @@ import { Button } from "@/core/components/ui/button"
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/core/components/ui/field"
 import { Input } from "@/core/components/ui/input"
 import { cn } from "@/core/lib/utils"
-import { AuthPageNavigation } from "@/features/auth/components/auth-page-navigation"
+import styles from "@/features/auth/components/auth-page-shell.module.css"
 import { PasswordInput } from "@/features/auth/components/password-input"
 
 import { useRegisterMutation } from "../api/register.hooks"
 import { RegisterSchema } from "../api/register.schema"
 
-const inputClassName =
-	"h-13 rounded-[10px] border-[var(--auth-border)] bg-[var(--auth-surface)] pr-4 pl-11 text-base text-[var(--auth-foreground)] shadow-none placeholder:text-[var(--auth-placeholder)] focus-visible:border-[var(--auth-focus)] focus-visible:ring-[var(--auth-focus)]/15 sm:text-[15px] dark:bg-[var(--auth-surface)] dark:disabled:bg-[var(--auth-surface-muted)]"
 const iconClassName =
 	"pointer-events-none absolute top-1/2 left-4 z-10 size-4 -translate-y-1/2 text-[var(--auth-muted)]"
 const profileFields = [
@@ -54,7 +53,10 @@ export function RegisterForm({ className, ...props }: React.ComponentProps<"div"
 	})
 
 	return (
-		<div className={cn("flex flex-col text-[var(--auth-foreground)]", className)} {...props}>
+		<div
+			className={cn(styles.form, "flex flex-col text-[var(--auth-foreground)]", className)}
+			{...props}
+		>
 			<form
 				className="w-full"
 				onSubmit={event => {
@@ -62,26 +64,16 @@ export function RegisterForm({ className, ...props }: React.ComponentProps<"div"
 					void form.handleSubmit()
 				}}
 			>
-				<div className="mb-6">
-					<div className="mb-3 inline-flex items-center gap-2 text-[10px] font-bold tracking-[0.2em] text-[var(--auth-badge-foreground)] uppercase">
-						<span className="size-1.5 rounded-full bg-[var(--auth-badge-dot)]" />
-						Get started
-					</div>
-					<h1 className="text-[clamp(2rem,3vw,2.5rem)] leading-[1.05] font-semibold tracking-[-0.05em] text-[var(--auth-foreground)]">
-						Sign up for <span className="text-[var(--auth-title-accent)]">QAccounting</span>
-					</h1>
-					<p className="mt-3 text-[15px] leading-6 text-[var(--auth-muted)]">
-						Bring your books and reports into one workspace.
-					</p>
+				<div className={styles.formHeader}>
+					<h1>Create your account.</h1>
+					<p>Bring your books and reports into one workspace.</p>
 				</div>
 
-				<AuthPageNavigation active="register" className="mb-5" />
-
-				<FieldGroup className="w-full gap-4">
+				<FieldGroup className="w-full gap-5">
 					{isError ? (
 						<div
 							role="alert"
-							className="rounded-lg border border-[var(--auth-error-border)]/40 bg-[var(--auth-error-background)] p-3 text-xs text-[var(--auth-error-foreground)]"
+							className="rounded-xl border border-[var(--auth-error-border)] bg-[var(--auth-error-background)] p-3 text-xs text-[var(--auth-error-foreground)]"
 						>
 							{error instanceof Error ? error.message : "An unexpected error occurred"}
 						</div>
@@ -94,11 +86,8 @@ export function RegisterForm({ className, ...props }: React.ComponentProps<"div"
 							children={field => {
 								const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid
 								return (
-									<Field data-invalid={isInvalid}>
-										<FieldLabel
-											htmlFor={field.name}
-											className="text-xs font-medium text-[var(--auth-label)]"
-										>
+									<Field data-invalid={isInvalid} className="gap-0">
+										<FieldLabel htmlFor={field.name} className={cn(styles.fieldLabel, "mb-2")}>
 											{profile.label}
 										</FieldLabel>
 										<div className="relative">
@@ -120,10 +109,12 @@ export function RegisterForm({ className, ...props }: React.ComponentProps<"div"
 												autoComplete={profile.name}
 												required
 												disabled={!isReady || isPending}
-												className={inputClassName}
+												className={cn(styles.input, "pr-4 pl-11")}
 											/>
 										</div>
-										{isInvalid ? <FieldError errors={field.state.meta.errors} /> : null}
+										{isInvalid ? (
+											<FieldError className="mt-2" errors={field.state.meta.errors} />
+										) : null}
 									</Field>
 								)
 							}}
@@ -135,14 +126,11 @@ export function RegisterForm({ className, ...props }: React.ComponentProps<"div"
 						children={field => {
 							const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid
 							return (
-								<Field data-invalid={isInvalid}>
-									<FieldLabel
-										htmlFor={field.name}
-										className="text-xs font-medium text-[var(--auth-label)]"
-									>
+								<Field data-invalid={isInvalid} className="gap-0">
+									<FieldLabel htmlFor={field.name} className={cn(styles.fieldLabel, "mb-2")}>
 										Password
 									</FieldLabel>
-									<div className="relative">
+									<div className={cn(styles.passwordField, "relative")}>
 										<HugeiconsIcon
 											icon={LockIcon}
 											className={iconClassName}
@@ -161,16 +149,15 @@ export function RegisterForm({ className, ...props }: React.ComponentProps<"div"
 											autoComplete="new-password"
 											required
 											disabled={!isReady || isPending}
-											className={cn(inputClassName, "pr-10")}
+											className={cn(styles.input, "pr-12 pl-11")}
 										/>
 									</div>
-									<p
-										id="register-password-hint"
-										className="text-xs leading-5 text-[var(--auth-muted)]"
-									>
+									<p id="register-password-hint" className={cn(styles.passwordHint, "mt-2")}>
 										Use at least 8 characters.
 									</p>
-									{isInvalid ? <FieldError errors={field.state.meta.errors} /> : null}
+									{isInvalid ? (
+										<FieldError className="mt-2" errors={field.state.meta.errors} />
+									) : null}
 								</Field>
 							)
 						}}
@@ -182,21 +169,25 @@ export function RegisterForm({ className, ...props }: React.ComponentProps<"div"
 							disabled={!isReady || isPending}
 							aria-busy={isPending}
 							size="lg"
-							className="h-13 w-full rounded-[10px] bg-[var(--auth-primary)] text-sm font-bold text-[var(--auth-primary-foreground)] shadow-[var(--auth-primary-shadow)] transition-transform hover:-translate-y-px hover:cursor-pointer hover:bg-[var(--auth-primary-hover)] motion-reduce:transform-none"
+							className={styles.submitButton}
 						>
 							{isPending ? "Creating account..." : "Create account"}
 						</Button>
-						<div className="flex items-start justify-center gap-2 px-3 pt-2 text-center text-[11px] leading-5 text-[var(--auth-muted)]">
-							<HugeiconsIcon
-								icon={SecurityCheckIcon}
-								className="mt-0.5 size-4 shrink-0 text-[var(--auth-primary-soft)]"
-								strokeWidth={2}
-								aria-hidden="true"
-							/>
-							<span>A simpler start to your accounting workspace.</span>
-						</div>
 					</Field>
 				</FieldGroup>
+
+				<p className={styles.accountLink}>
+					Already have an account? <Link href="/login">Sign in</Link>
+				</p>
+				<div className={styles.securityNote}>
+					<HugeiconsIcon
+						icon={SecurityCheckIcon}
+						className="size-3.5 shrink-0"
+						strokeWidth={2}
+						aria-hidden="true"
+					/>
+					<span>Secure access to your company workspace</span>
+				</div>
 			</form>
 		</div>
 	)

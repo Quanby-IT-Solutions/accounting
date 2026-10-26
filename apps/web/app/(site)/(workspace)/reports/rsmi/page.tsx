@@ -170,7 +170,7 @@ export default function Page() {
 		setIsCreateOpen(true)
 	}
 
-	if (isHydrating) return <ModuleLoadingSkeleton />
+	if (isHydrating) return <ModuleLoadingSkeleton contentOnly={false} />
 
 	return (
 		<PsmsModulePage

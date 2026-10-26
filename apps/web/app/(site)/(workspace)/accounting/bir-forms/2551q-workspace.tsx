@@ -27,6 +27,7 @@ import {
 	hasInvalidDraftFields,
 } from "@/features/bir-compliance/lib/form-draft"
 
+import { TableSkeletonRows } from "../components/table-skeleton-rows"
 import { Bir2551QFormModal } from "./2551q-form-modal"
 import {
 	calculateBir2551Q,
@@ -472,6 +473,11 @@ export function Bir2551QWorkspace() {
 
 				<Card className="gap-0 overflow-hidden rounded-lg py-0 shadow-none">
 					<CardContent className="p-0">
+						{recordsQuery.isPending ? (
+							<span role="status" className="sr-only">
+								Loading saved percentage tax returns…
+							</span>
+						) : null}
 						<RecordTableViewport className="overflow-x-auto">
 							<table className="w-full min-w-[840px] text-sm">
 								<thead>
@@ -494,11 +500,7 @@ export function Bir2551QWorkspace() {
 								</thead>
 								<tbody>
 									{recordsQuery.isPending ? (
-										<tr>
-											<td colSpan={8} role="status" className="text-muted-foreground p-5">
-												Loading saved returns…
-											</td>
-										</tr>
+										<TableSkeletonRows columnCount={8} />
 									) : !recordsQuery.isError && filtered.length === 0 ? (
 										<tr>
 											<td colSpan={8} className="text-muted-foreground p-5">

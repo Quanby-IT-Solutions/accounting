@@ -27,6 +27,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/core/components/ui/select"
+import { Skeleton } from "@/core/components/ui/skeleton"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { getApiUrl } from "@/core/lib/utils"
 import { authClient } from "@/services/better-auth/auth-client"
@@ -80,6 +81,53 @@ const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === modul
 const statusTabs = ["all", "posted", "refund"] as const
 const modeOfPaymentOptions = ["cash", "card", "bank_transfer", "check", "ewallet"] as const
 type PaymentTab = "sales" | "purchase"
+
+function InvoicePaperSkeleton() {
+	return (
+		<div role="status" aria-label="Loading invoice template">
+			<div
+				aria-hidden="true"
+				className="document-paper mx-auto min-h-[440px] w-full max-w-[760px] space-y-6 rounded-md border p-5 sm:p-8"
+			>
+				<div className="flex items-start justify-between gap-6">
+					<Skeleton className="size-14 rounded-xl" />
+					<div className="w-1/2 space-y-2">
+						<Skeleton className="ml-auto h-4 w-full" />
+						<Skeleton className="ml-auto h-3 w-4/5" />
+						<Skeleton className="ml-auto h-3 w-3/5" />
+					</div>
+				</div>
+				<Skeleton className="mx-auto h-6 w-36" />
+				<div className="grid grid-cols-2 gap-x-6 gap-y-4">
+					{Array.from({ length: 6 }, (_, index) => (
+						<div key={index} className="space-y-2">
+							<Skeleton className="h-2.5 w-1/3" />
+							<Skeleton className="h-3 w-full" />
+						</div>
+					))}
+				</div>
+				<div className="space-y-3 border-y py-4">
+					{Array.from({ length: 5 }, (_, index) => (
+						<div key={index} className="grid grid-cols-[2fr_1fr_1fr] gap-4">
+							<Skeleton className="h-3 w-full" />
+							<Skeleton className="h-3 w-full" />
+							<Skeleton className="h-3 w-full" />
+						</div>
+					))}
+				</div>
+				<div className="ml-auto w-1/2 space-y-3">
+					<Skeleton className="h-3 w-full" />
+					<Skeleton className="h-3 w-full" />
+					<Skeleton className="h-5 w-full" />
+				</div>
+				<div className="space-y-2 border-t pt-5">
+					<Skeleton className="h-2.5 w-2/3" />
+					<Skeleton className="h-2.5 w-1/2" />
+				</div>
+			</div>
+		</div>
+	)
+}
 
 type CustomerOption = {
 	id: string
@@ -1592,18 +1640,14 @@ export function ReceiptsPage() {
 									<Badge variant="outline">{receiptTemplate.templateType}</Badge>
 								</div>
 								<div className="bg-background max-h-[620px] overflow-auto rounded-md p-4">
-									{previewQuery.isLoading && !invoicePreview ? (
-										<div className="text-muted-foreground p-6 text-sm">
-											Loading invoice template...
-										</div>
-									) : null}
+									{previewQuery.isLoading && !invoicePreview ? <InvoicePaperSkeleton /> : null}
 									{invoicePreview ? (
 										<ReceiptDocument receipt={invoicePreview} template={receiptTemplate} />
-									) : (
+									) : !previewQuery.isLoading ? (
 										<div className="text-muted-foreground p-6 text-sm">
 											Select a sales invoice to preview the invoice template.
 										</div>
-									)}
+									) : null}
 								</div>
 							</div>
 						</div>
@@ -1628,7 +1672,18 @@ export function ReceiptsPage() {
 							<DialogDescription>View the selected payment record.</DialogDescription>
 						</DialogHeader>
 						{detailQuery.isLoading && !detail ? (
-							<div className="text-muted-foreground mt-3 text-sm">Loading...</div>
+							<div
+								role="status"
+								aria-label="Loading payment details"
+								className="mt-3 grid gap-3 sm:grid-cols-2 lg:max-w-[40%]"
+							>
+								{Array.from({ length: 14 }, (_, index) => (
+									<div key={index} className="bg-muted/25 space-y-3 rounded-lg border p-3">
+										<Skeleton className="h-2.5 w-2/3" />
+										<Skeleton className="h-4 w-4/5" />
+									</div>
+								))}
+							</div>
 						) : null}
 						<div className="grid gap-5 lg:grid-cols-[minmax(320px,2fr)_minmax(0,3fr)]">
 							<div className="min-w-0">
@@ -1723,17 +1778,17 @@ export function ReceiptsPage() {
 										{invoicePreview ? (
 											<ReceiptDocument receipt={invoicePreview} template={receiptTemplate} />
 										) : (
-											<div className="text-muted-foreground p-6 text-sm">
-												Loading invoice template...
-											</div>
+											<InvoicePaperSkeleton />
 										)}
 									</div>
 								</div>
-							) : (
+							) : !detailQuery.isLoading &&
+							  !detailInvoiceQuery.isLoading &&
+							  !previewQuery.isLoading ? (
 								<div className="text-muted-foreground rounded-lg border p-6 text-sm">
 									Invoice template is not available for this payment.
 								</div>
-							)}
+							) : null}
 						</div>
 						<DialogFooter>
 							<Button type="button" variant="outline" onClick={() => setSelectedId(null)}>
@@ -1756,18 +1811,14 @@ export function ReceiptsPage() {
 						</DialogHeader>
 						<div className="rounded-lg border bg-sky-50/70 p-4 dark:bg-sky-950/70">
 							<div className="bg-background mx-auto max-w-[760px] rounded-md p-4">
-								{previewQuery.isLoading && !invoicePreview ? (
-									<div className="text-muted-foreground p-6 text-sm">
-										Loading invoice template...
-									</div>
-								) : null}
+								{previewQuery.isLoading && !invoicePreview ? <InvoicePaperSkeleton /> : null}
 								{invoicePreview ? (
 									<ReceiptDocument receipt={invoicePreview} template={receiptTemplate} />
-								) : (
+								) : !previewQuery.isLoading ? (
 									<div className="text-muted-foreground p-6 text-sm">
 										Invoice template is not available for this payment.
 									</div>
-								)}
+								) : null}
 							</div>
 						</div>
 						<DialogFooter>

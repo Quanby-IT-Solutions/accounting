@@ -1,5 +1,5 @@
 import { SetupLoadingSkeleton } from "../components/setup-loading-skeleton"
 
 export default function Loading() {
-	return <SetupLoadingSkeleton variant="table" />
+	return <SetupLoadingSkeleton variant="opening" />
 }

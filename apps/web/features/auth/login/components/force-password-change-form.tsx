@@ -16,6 +16,7 @@ import {
 import { Label } from "@/core/components/ui/label"
 import { isPasswordValid, PasswordStrength } from "@/core/components/ui/password-strength"
 import { authClient } from "@/services/better-auth/auth-client"
+import { PasswordPageSkeleton } from "@/features/auth/components/auth-page-skeleton"
 import { PasswordInput } from "@/features/auth/components/password-input"
 import {
 	clearOfflineDataAfterSignOut,
@@ -93,6 +94,8 @@ export function ForcePasswordChangeForm() {
 			toast.error(error instanceof Error ? error.message : "Failed to sign out")
 		}
 	}
+
+	if (isLoading) return <PasswordPageSkeleton forced />
 
 	return (
 		<Card className="border-border/70 bg-card/85 w-full max-w-lg shadow-2xl backdrop-blur-2xl">

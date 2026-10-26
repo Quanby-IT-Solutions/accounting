@@ -5,6 +5,7 @@ import Image from "next/image"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 
+import { WorkspacePageSkeleton } from "@/core/components/loading/workspace-page-skeleton"
 import { PageHeader } from "@/core/components/page-header"
 import { Avatar, AvatarFallback, AvatarImage } from "@/core/components/ui/avatar"
 import { Button } from "@/core/components/ui/button"
@@ -251,11 +252,7 @@ export default function AccountPage() {
 	}
 
 	if (isLoading || !user) {
-		return (
-			<div className="flex flex-1 flex-col gap-4 p-4 pt-4">
-				<PageHeader title="Account" description="Manage your account settings." />
-			</div>
-		)
+		return <WorkspacePageSkeleton pathname="/account" />
 	}
 
 	return (

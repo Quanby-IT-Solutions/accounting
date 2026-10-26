@@ -11,10 +11,30 @@ function options(
 	const exports: Record<string, any> = {}
 	let captured: any
 	let smtp: any
-	const limit = jest.fn().mockResolvedValue(actor ? [actor] : [])
-	const db = { select: () => ({ from: () => ({ where: () => ({ limit }) }) }) }
+	const updates: Record<string, unknown>[] = []
+	const events: Record<string, unknown>[] = []
+	const limit = jest
+		.fn()
+		.mockImplementation(async () => (actor ? [{ ...(actor as Record<string, unknown>) }] : []))
+	const db = {
+		select: () => ({ from: () => ({ where: () => ({ limit }) }) }),
+		update: () => ({
+			set: (values: Record<string, unknown>) => ({
+				where: async () => {
+					updates.push(values)
+					if (actor && typeof actor === "object") Object.assign(actor, values)
+				},
+			}),
+		}),
+		insert: () => ({
+			values: async (value: Record<string, unknown>) => events.push(value),
+		}),
+	}
 	const apiError = class extends Error {
-		constructor(_status: string, body: { message: string }) {
+		constructor(
+			readonly status: string,
+			readonly body: { message: string; code?: string }
+		) {
 			super(body.message)
 		}
 	}
@@ -63,7 +83,28 @@ function options(
 	}).outputText
 	runInContext(output, context)
 	exports.createAuth()
-	return { captured, smtp }
+	return { captured, smtp, updates, events, apiError }
+}
+
+function loginActor(overrides: Record<string, unknown> = {}) {
+	return {
+		id: "owner",
+		email: "owner@example.test",
+		name: "Company Owner",
+		role: "super_administrator",
+		isSuspended: false,
+		lockedAt: null,
+		failedLoginCount: 0,
+		...overrides,
+	}
+}
+
+function loginContext(returned: unknown) {
+	return {
+		path: "/sign-in/email",
+		body: { email: "owner@example.test" },
+		context: { returned },
+	}
 }
 
 describe("shared authentication containment", () => {
@@ -112,5 +153,88 @@ describe("shared authentication containment", () => {
 		await expect(
 			otp.sendOTP({ user: { email: "a@example.test" }, otp: "123456" }, {})
 		).rejects.toThrow("configure EMAIL_USER")
+	})
+	it("normalizes configured trusted origins without trusting extra origins", () => {
+		const { captured } = options({
+			BETTER_AUTH_TRUSTED_ORIGINS: " http://localhost:3001, , https://accounting.example.test ,\n",
+		})
+		expect(captured.trustedOrigins).toEqual([
+			"http://localhost:3001",
+			"https://accounting.example.test",
+		])
+	})
+	it.each([
+		["FORBIDDEN", "INVALID_ORIGIN"],
+		["FORBIDDEN", "MISSING_OR_NULL_ORIGIN"],
+		["FORBIDDEN", "CROSS_SITE_NAVIGATION_LOGIN_BLOCKED"],
+		["UNAUTHORIZED", "FAILED_TO_CREATE_SESSION"],
+		["BAD_REQUEST", "INVALID_EMAIL"],
+		["TOO_MANY_REQUESTS", "TOO_MANY_REQUESTS"],
+		["INTERNAL_SERVER_ERROR", "SERVICE_UNAVAILABLE"],
+	])("preserves %s %s without counting it as an incorrect password", async (status, code) => {
+		const actor = loginActor({ failedLoginCount: 2 })
+		const { captured, updates, events, apiError } = options({}, actor)
+		const failure = new apiError(status, { code, message: "Operational failure" })
+		const ctx = loginContext(failure)
+		await captured.hooks.after(ctx)
+		expect(ctx.context.returned).toBe(failure)
+		expect(updates).toEqual([])
+		expect(events).toEqual([])
+		expect(actor.failedLoginCount).toBe(2)
+		expect(actor.lockedAt).toBeNull()
+	})
+	it("retains three-attempt lockout and generic responses for incorrect credentials", async () => {
+		const actor = loginActor()
+		const { captured, updates, events, apiError } = options({}, actor)
+		for (let attempt = 1; attempt <= 3; attempt++) {
+			const ctx = loginContext(
+				new apiError("UNAUTHORIZED", {
+					code: "INVALID_EMAIL_OR_PASSWORD",
+					message: "Credential mismatch",
+				})
+			)
+			await captured.hooks.after(ctx)
+			expect(ctx.context.returned).toMatchObject({
+				body: { code: "INVALID_EMAIL_OR_PASSWORD", message: "Invalid username and/or password" },
+			})
+			expect(actor.failedLoginCount).toBe(attempt)
+			expect(Boolean(actor.lockedAt)).toBe(attempt === 3)
+		}
+		expect(updates).toHaveLength(3)
+		expect(events.filter(event => event.eventType === "failed_login")).toHaveLength(3)
+		expect(events.filter(event => event.eventType === "account_locked")).toHaveLength(1)
+		await expect(captured.hooks.before(loginContext(undefined))).rejects.toThrow(
+			"Invalid username and/or password"
+		)
+		expect(updates).toHaveLength(3)
+	})
+	it("resets prior incorrect-password attempts only after a successful sign-in", async () => {
+		const actor = loginActor({ failedLoginCount: 2 })
+		const { captured, updates, events } = options({}, actor)
+		await captured.hooks.after(loginContext({ user: { id: actor.id } }))
+		expect(updates).toHaveLength(1)
+		expect(actor.failedLoginCount).toBe(0)
+		expect(actor.lockedAt).toBeNull()
+		expect(events).toEqual([
+			expect.objectContaining({ userId: actor.id, eventType: "successful_login" }),
+		])
+	})
+	it("does not increment failures for unknown users or unavailable accounts", async () => {
+		for (const actor of [
+			null,
+			loginActor({ lockedAt: new Date() }),
+			loginActor({ isSuspended: true }),
+		]) {
+			const { captured, updates, events, apiError } = options({}, actor)
+			const ctx = loginContext(
+				new apiError("UNAUTHORIZED", {
+					code: "INVALID_EMAIL_OR_PASSWORD",
+					message: "Credential mismatch",
+				})
+			)
+			await captured.hooks.after(ctx)
+			expect(updates).toEqual([])
+			expect(events).toEqual([expect.objectContaining({ eventType: "failed_login" })])
+		}
 	})
 })

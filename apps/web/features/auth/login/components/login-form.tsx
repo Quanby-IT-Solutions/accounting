@@ -1,15 +1,17 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import Link from "next/link"
 import { LockIcon, Mail01Icon, SecurityCheckIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useForm } from "@tanstack/react-form"
+import { createPortal } from "react-dom"
 
 import { Button } from "@/core/components/ui/button"
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/core/components/ui/field"
 import { Input } from "@/core/components/ui/input"
 import { cn } from "@/core/lib/utils"
-import { AuthPageNavigation } from "@/features/auth/components/auth-page-navigation"
+import styles from "@/features/auth/components/auth-page-shell.module.css"
 import { PasswordInput } from "@/features/auth/components/password-input"
 
 import { useLoginMutation } from "../api/login.hooks"
@@ -46,8 +48,11 @@ export function LoginForm({
 	})
 
 	return (
-		<div className={cn("flex flex-col text-[var(--auth-foreground)]", className)} {...props}>
-			{isCheckingProfile ? <CheckingProfileOverlay /> : null}
+		<div
+			className={cn(styles.form, "flex flex-col text-[var(--auth-foreground)]", className)}
+			{...props}
+		>
+			{isCheckingProfile ? createPortal(<CheckingProfileOverlay />, document.body) : null}
 			<form
 				className="w-full"
 				onSubmit={event => {
@@ -61,22 +66,12 @@ export function LoginForm({
 					}
 				}}
 			>
-				<div className="mb-8">
-					<div className="mb-5 inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--auth-badge-foreground)]">
-						<span className="size-1.5 rounded-full bg-[var(--auth-badge-dot)]" />
-						Welcome back
-					</div>
-					<h1 className="text-[clamp(2rem,3vw,2.5rem)] font-semibold leading-[1.05] tracking-[-0.05em] text-[var(--auth-foreground)]">
-						Sign in to <span className="text-[var(--auth-title-accent)]">QAccounting</span>
-					</h1>
-					<p className="mt-3 text-[15px] leading-6 text-[var(--auth-muted)]">
-						Access your journals, reports, and accounting workspace.
-					</p>
+				<div className={styles.formHeader}>
+					<h1>Welcome back.</h1>
+					<p>Sign in to your accounting workspace.</p>
 				</div>
 
-				<AuthPageNavigation active="login" />
-
-				<FieldGroup className="w-full space-y-5">
+				<FieldGroup className="w-full gap-5">
 					{registered ? (
 						<p role="status" className="rounded-lg border p-3 text-sm">
 							Your account was created. Please sign in to continue.
@@ -85,7 +80,7 @@ export function LoginForm({
 					{isError ? (
 						<div
 							role="alert"
-							className="border-[var(--auth-error-border)]/40 rounded-lg border bg-[var(--auth-error-background)] p-3 text-xs text-[var(--auth-error-foreground)]"
+							className="rounded-xl border border-[var(--auth-error-border)] bg-[var(--auth-error-background)] p-3 text-xs text-[var(--auth-error-foreground)]"
 						>
 							{error instanceof Error ? error.message : "An unexpected error occurred"}
 						</div>
@@ -96,17 +91,15 @@ export function LoginForm({
 						children={field => {
 							const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid
 							return (
-								<Field data-invalid={isInvalid}>
-									<FieldLabel
-										className="mb-2 text-xs font-medium text-[var(--auth-label)]"
-										htmlFor={field.name}
-									>
+								<Field data-invalid={isInvalid} className="gap-0">
+									<FieldLabel className={cn(styles.fieldLabel, "mb-2")} htmlFor={field.name}>
 										Email Address
 									</FieldLabel>
 									<div className="relative">
 										<HugeiconsIcon
 											icon={Mail01Icon}
-											className="pointer-events-none absolute left-4 top-1/2 z-10 size-4 -translate-y-1/2 text-[var(--auth-muted)]"
+											aria-hidden="true"
+											className="pointer-events-none absolute top-1/2 left-4 z-10 size-4 -translate-y-1/2 text-[var(--auth-muted)]"
 											strokeWidth={2}
 										/>
 										<Input
@@ -121,10 +114,12 @@ export function LoginForm({
 											autoComplete="email"
 											required
 											disabled={!isReady || isPending}
-											className="h-13 focus-visible:ring-[var(--auth-focus)]/15 rounded-[10px] border-[var(--auth-border)] bg-[var(--auth-surface)] pl-11 pr-4 text-[15px] text-[var(--auth-foreground)] shadow-none placeholder:text-[var(--auth-placeholder)] focus-visible:border-[var(--auth-focus)] dark:bg-[var(--auth-surface)] dark:disabled:bg-[var(--auth-surface-muted)]"
+											className={cn(styles.input, "pr-4 pl-11")}
 										/>
 									</div>
-									{isInvalid ? <FieldError errors={field.state.meta.errors} /> : null}
+									{isInvalid ? (
+										<FieldError className="mt-2" errors={field.state.meta.errors} />
+									) : null}
 								</Field>
 							)
 						}}
@@ -135,27 +130,25 @@ export function LoginForm({
 						children={field => {
 							const isInvalid = field.state.meta.isTouched && !field.state.meta.isValid
 							return (
-								<Field data-invalid={isInvalid}>
+								<Field data-invalid={isInvalid} className="gap-0">
 									<div className="mb-2 flex items-center justify-between">
-										<FieldLabel
-											className="text-xs font-medium text-[var(--auth-label)]"
-											htmlFor={field.name}
-										>
+										<FieldLabel className={styles.fieldLabel} htmlFor={field.name}>
 											Password
 										</FieldLabel>
 										<Button
 											type="button"
 											variant="link"
 											onClick={() => setForgotPasswordOpen(true)}
-											className="h-auto p-0 text-xs font-medium normal-case text-[var(--auth-primary-soft)] hover:text-[var(--auth-foreground)]"
+											className={styles.forgotButton}
 										>
 											Forgot password?
 										</Button>
 									</div>
-									<div className="relative">
+									<div className={cn(styles.passwordField, "relative")}>
 										<HugeiconsIcon
 											icon={LockIcon}
-											className="pointer-events-none absolute left-4 top-1/2 z-10 size-4 -translate-y-1/2 text-[var(--auth-muted)]"
+											aria-hidden="true"
+											className="pointer-events-none absolute top-1/2 left-4 z-10 size-4 -translate-y-1/2 text-[var(--auth-muted)]"
 											strokeWidth={2}
 										/>
 										<PasswordInput
@@ -169,10 +162,12 @@ export function LoginForm({
 											autoComplete="current-password"
 											disabled={!isReady || isPending}
 											placeholder="Enter your password"
-											className="h-13 focus-visible:ring-[var(--auth-focus)]/15 rounded-[10px] border-[var(--auth-border)] bg-[var(--auth-surface)] pl-11 pr-10 text-[15px] text-[var(--auth-foreground)] shadow-none placeholder:text-[var(--auth-placeholder)] focus-visible:border-[var(--auth-focus)] dark:bg-[var(--auth-surface)] dark:disabled:bg-[var(--auth-surface-muted)]"
+											className={cn(styles.input, "pr-12 pl-11")}
 										/>
 									</div>
-									{isInvalid ? <FieldError errors={field.state.meta.errors} /> : null}
+									{isInvalid ? (
+										<FieldError className="mt-2" errors={field.state.meta.errors} />
+									) : null}
 								</Field>
 							)
 						}}
@@ -184,25 +179,25 @@ export function LoginForm({
 							disabled={!isReady || isPending || isCheckingProfile}
 							aria-busy={isPending || isCheckingProfile}
 							size="lg"
-							className="text-primary-foreground h-13 w-full rounded-[10px] bg-[var(--auth-primary)] text-sm font-bold shadow-[var(--auth-primary-shadow)] transition-transform hover:translate-y-[-1px] hover:cursor-pointer hover:bg-[var(--auth-primary-hover)]"
+							className={styles.submitButton}
 						>
-							{isPending ? "Signing in..." : "Sign in with email"}
+							{isPending ? "Signing in..." : "Sign in"}
 						</Button>
-
-						<div className="flex items-start justify-center gap-2 px-3 text-center text-[11px] leading-5 text-[var(--auth-soft)]">
-							<HugeiconsIcon
-								icon={SecurityCheckIcon}
-								className="mt-0.5 size-4 shrink-0 text-[var(--auth-success)]"
-								strokeWidth={2}
-							/>
-							<span>
-								Your accounting workspace, in one place.
-								<br />
-								Sign in securely with your email and password.
-							</span>
-						</div>
 					</Field>
 				</FieldGroup>
+
+				<p className={styles.accountLink}>
+					New to QAccounting? <Link href="/register">Create an account</Link>
+				</p>
+				<div className={styles.securityNote}>
+					<HugeiconsIcon
+						icon={SecurityCheckIcon}
+						className="size-3.5 shrink-0"
+						strokeWidth={2}
+						aria-hidden="true"
+					/>
+					<span>Secure access to your company workspace</span>
+				</div>
 			</form>
 
 			<ForgotPasswordModal
@@ -216,16 +211,24 @@ export function LoginForm({
 
 function CheckingProfileOverlay() {
 	return (
-		<div className="fixed inset-0 z-50 grid place-items-center bg-[var(--auth-overlay)] px-6 text-[var(--auth-foreground)] backdrop-blur-md">
+		<div
+			role="status"
+			aria-live="polite"
+			aria-labelledby="login-profile-loading-title"
+			className="fixed inset-0 z-50 grid place-items-center bg-[var(--auth-overlay)] px-6 text-[var(--auth-foreground)] backdrop-blur-md"
+		>
 			<div className="flex w-full max-w-[320px] flex-col items-center text-center">
 				<div className="relative grid size-24 place-items-center">
-					<div className="border-[var(--auth-primary)]/20 absolute inset-0 rounded-full border-2" />
-					<div className="absolute inset-2 animate-spin rounded-full border-2 border-transparent border-r-[var(--auth-success)] border-t-[var(--auth-primary-hover)]" />
-					<div className="bg-[var(--auth-primary)]/15 absolute inset-5 animate-pulse rounded-full" />
+					<div className="absolute inset-0 rounded-full border-2 border-[var(--auth-primary)]/20" />
+					<div className="absolute inset-2 animate-spin rounded-full border-2 border-transparent border-t-[var(--auth-primary-hover)] border-r-[var(--auth-success)] motion-reduce:animate-none" />
+					<div className="absolute inset-5 animate-pulse rounded-full bg-[var(--auth-primary)]/15 motion-reduce:animate-none" />
 					<div className="size-9 rounded-full bg-[var(--auth-primary)] shadow-[var(--auth-spinner-shadow)]" />
 				</div>
 				<div className="mt-5 space-y-2">
-					<h2 className="text-lg font-black tracking-normal text-[var(--auth-foreground)]">
+					<h2
+						id="login-profile-loading-title"
+						className="text-lg font-black tracking-normal text-[var(--auth-foreground)]"
+					>
 						Checking your profile
 					</h2>
 					<p className="text-sm text-[var(--auth-muted)]">
@@ -233,9 +236,9 @@ function CheckingProfileOverlay() {
 					</p>
 				</div>
 				<div className="mt-6 flex gap-1.5" aria-hidden="true">
-					<span className="size-2 animate-bounce rounded-full bg-[var(--auth-primary)] [animation-delay:-180ms]" />
-					<span className="size-2 animate-bounce rounded-full bg-[var(--auth-success)] [animation-delay:-90ms]" />
-					<span className="size-2 animate-bounce rounded-full bg-[var(--auth-primary-hover)]" />
+					<span className="size-2 animate-bounce rounded-full bg-[var(--auth-primary)] [animation-delay:-180ms] motion-reduce:animate-none" />
+					<span className="size-2 animate-bounce rounded-full bg-[var(--auth-success)] [animation-delay:-90ms] motion-reduce:animate-none" />
+					<span className="size-2 animate-bounce rounded-full bg-[var(--auth-primary-hover)] motion-reduce:animate-none" />
 				</div>
 			</div>
 		</div>

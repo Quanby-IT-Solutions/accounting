@@ -7,7 +7,7 @@ import { AccountingLanding } from "@/features/landing/components/accounting-land
 export const metadata: Metadata = {
 	title: "QAccounting powered by Quanby Solutions Inc",
 	description:
-		"Bring sales, purchases, payments, books and financial reports together with QAccounting, an accounting workspace for Philippine businesses.",
+		"Every sale. Every peso. Accounted for. Bring POS, computerized accounting and BIR form preparation together with QAccounting for Philippine businesses.",
 	icons: { icon: "/QAS.jpeg", apple: "/QAS.jpeg" },
 }
 

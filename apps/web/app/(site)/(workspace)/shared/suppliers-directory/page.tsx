@@ -32,6 +32,7 @@ import {
 	useSuppliersQuery,
 	useUpdateSupplierMutation,
 } from "@/features/gam/suppliers/api/use-suppliers"
+import { TableSkeletonRows } from "@/app/(site)/(workspace)/accounting/components/table-skeleton-rows"
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -258,7 +259,7 @@ export default function Page() {
 							},
 						] as const
 					).map(card => (
-						<div key={card.label} className="bg-background shadow-xs rounded-lg border px-4 py-3">
+						<div key={card.label} className="bg-background rounded-lg border px-4 py-3 shadow-xs">
 							<p className="text-xs text-slate-500 dark:text-slate-400">{card.label}</p>
 							<p className={`mt-0.5 text-2xl font-bold tabular-nums ${card.color}`}>{card.value}</p>
 						</div>
@@ -270,7 +271,7 @@ export default function Page() {
 					<div className="relative min-w-52 flex-1">
 						<HugeiconsIcon
 							icon={SearchIcon}
-							className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-slate-400"
+							className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-slate-400"
 						/>
 						<Input
 							className="pl-8"
@@ -321,10 +322,35 @@ export default function Page() {
 				</div>
 
 				{/* ── Table ────────────────────────────────────────────────────── */}
-				<div className="bg-background shadow-xs overflow-hidden rounded-lg border">
+				<div className="bg-background overflow-hidden rounded-lg border shadow-xs">
 					{isLoading ? (
-						<div className="flex items-center justify-center py-20 text-sm text-slate-400">
-							Loading suppliers…
+						<div role="status" aria-label="Loading suppliers">
+							<RecordTableViewport>
+								<table className="min-w-full text-sm" aria-hidden="true">
+									<thead className="dark:bg-muted/35 border-b bg-gray-50">
+										<tr>
+											{[
+												"Supplier",
+												"TIN / PhilGEPS",
+												"Contact",
+												"Category",
+												"Status",
+												"Actions",
+											].map(label => (
+												<th
+													key={label}
+													className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400"
+												>
+													{label}
+												</th>
+											))}
+										</tr>
+									</thead>
+									<tbody>
+										<TableSkeletonRows columnCount={6} />
+									</tbody>
+								</table>
+							</RecordTableViewport>
 						</div>
 					) : isError ? (
 						<div className="flex flex-col items-center justify-center gap-3 py-20 text-center text-slate-500 dark:text-slate-400">
@@ -356,22 +382,22 @@ export default function Page() {
 								<table className="min-w-full text-sm">
 									<thead className="dark:bg-muted/35 border-b bg-gray-50">
 										<tr>
-											<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+											<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 												Supplier
 											</th>
-											<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+											<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 												TIN / PhilGEPS
 											</th>
-											<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+											<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 												Contact
 											</th>
-											<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+											<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 												Category
 											</th>
-											<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+											<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 												Status
 											</th>
-											<th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+											<th className="px-4 py-3 text-center text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 												Actions
 											</th>
 										</tr>
@@ -402,7 +428,7 @@ export default function Page() {
 														</p>
 													)}
 													{!s.tin && !s.philgepsNo && (
-														<span className="text-xs italic text-slate-300">—</span>
+														<span className="text-xs text-slate-300 italic">—</span>
 													)}
 												</td>
 												<td className="px-4 py-3">
@@ -434,7 +460,7 @@ export default function Page() {
 														</p>
 													)}
 													{!s.contactPerson && !s.contactNo && !s.email && (
-														<span className="text-xs italic text-slate-300">—</span>
+														<span className="text-xs text-slate-300 italic">—</span>
 													)}
 												</td>
 												<td className="px-4 py-3">
@@ -443,7 +469,7 @@ export default function Page() {
 															{s.category}
 														</span>
 													) : (
-														<span className="text-xs italic text-slate-300">—</span>
+														<span className="text-xs text-slate-300 italic">—</span>
 													)}
 												</td>
 												<td className="px-4 py-3">

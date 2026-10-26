@@ -8,7 +8,7 @@ export default async function RegisterPage() {
 	if (await getSession()) redirect("/dashboard")
 
 	return (
-		<AuthPageShell label="Create an account" contentClassName="sm:p-8 lg:p-8">
+		<AuthPageShell label="Create a QAccounting account" mode="register">
 			<RegisterForm />
 		</AuthPageShell>
 	)

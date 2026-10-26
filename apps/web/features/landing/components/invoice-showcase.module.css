@@ -1,0 +1,497 @@
+.section {
+	/* Preserve the shared 620 × 880 document proportions with room for the sticky navigation. */
+	--invoice-paper-width: clamp(
+		300px,
+		calc((100svh - var(--landing-header-height, 94px) - 220px) * 0.704545),
+		480px
+	);
+	position: relative;
+	overflow: clip;
+	padding: clamp(48px, 4.7vw, 72px) 0;
+	scroll-margin-block-start: 16px;
+	border-top: 1px solid var(--landing-line);
+	color: var(--landing-ink);
+	background: var(--landing-bg);
+	font-family: var(--landing-font, var(--font-sans));
+}
+.container {
+	display: grid;
+	grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr);
+	grid-template-rows: auto 1fr;
+	align-items: start;
+	gap: 0 clamp(40px, 6vw, 88px);
+	width: 100%;
+	max-width: var(--landing-content-width, 1256px);
+	margin-inline: auto;
+	padding-inline: var(--landing-page-gutter, 64px);
+}
+.copy {
+	display: contents;
+}
+.intro {
+	grid-column: 1;
+	grid-row: 1;
+	min-width: 0;
+	max-width: 450px;
+	padding-top: 24px;
+}
+.detailPanel {
+	grid-column: 1;
+	grid-row: 2;
+	min-width: 0;
+	max-width: 450px;
+}
+.eyebrow {
+	display: block;
+	margin-bottom: 18px;
+	color: var(--landing-action);
+	font-size: 11px;
+	font-weight: 500;
+	letter-spacing: 0.12em;
+	line-height: 1.5;
+	text-transform: uppercase;
+}
+.copy h2 {
+	margin: 0 0 22px;
+	font-family: var(--landing-heading-font, var(--landing-font));
+	font-size: clamp(38px, 3.5vw, 48px);
+	font-weight: 500;
+	letter-spacing: -0.02em;
+	line-height: 1.16;
+}
+.copy h2 > span {
+	color: var(--landing-ink);
+}
+.intro > p {
+	max-width: 415px;
+	margin: 0;
+	color: var(--landing-muted);
+	font-size: 16px;
+	line-height: 1.65;
+}
+.details {
+	display: grid;
+	gap: 0;
+	margin: 28px 0;
+	padding: 0;
+	list-style: none;
+}
+.details li {
+	position: relative;
+	padding: 15px 0 15px 30px;
+	border-top: 1px solid var(--landing-line);
+}
+.details li::before {
+	content: "";
+	position: absolute;
+	top: 22px;
+	left: 2px;
+	width: 10px;
+	height: 6px;
+	border-bottom: 1.5px solid var(--landing-action);
+	border-left: 1.5px solid var(--landing-action);
+	transform: rotate(-45deg);
+}
+.details li:last-child {
+	border-bottom: 1px solid var(--landing-line);
+}
+.details strong,
+.details span {
+	display: block;
+	font-size: 14px;
+	line-height: 1.55;
+}
+.details strong {
+	margin-bottom: 3px;
+	font-weight: 500;
+}
+.details span {
+	max-width: 345px;
+	color: var(--landing-muted);
+	font-size: 13px;
+}
+.actions {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 14px 20px;
+}
+.actions > a,
+.actions > button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 12px;
+	min-height: 44px;
+	font: inherit;
+	font-size: 13px;
+	font-weight: 500;
+	line-height: 1.5;
+	text-decoration: none;
+	cursor: pointer;
+}
+.actions > button {
+	padding: 12px 18px;
+	border: 1px solid transparent;
+	border-radius: var(--landing-control-radius, var(--radius));
+	color: var(--landing-bg);
+	background: var(--landing-ink);
+	transition: transform 200ms ease;
+}
+.actions > button:hover {
+	transform: translateY(-2px);
+}
+.actions > a {
+	color: var(--landing-ink);
+}
+.actions > a > svg {
+	color: var(--landing-action);
+	transition: transform 200ms ease;
+}
+.actions > a:hover > svg {
+	transform: translateX(4px);
+}
+.actions :is(a, button) > svg {
+	width: 17px;
+	height: 17px;
+}
+.showcase {
+	grid-column: 2;
+	grid-row: 1 / 3;
+	position: relative;
+	isolation: isolate;
+	min-width: 0;
+	margin: 0 auto;
+}
+.showcase::before {
+	content: "";
+	position: absolute;
+	z-index: -1;
+	inset: 15% -12% 5%;
+	border-radius: 50%;
+	background: radial-gradient(
+		ellipse,
+		color-mix(in oklch, var(--landing-action) 11%, transparent),
+		transparent 70%
+	);
+	filter: blur(30px);
+	pointer-events: none;
+}
+.paperTray {
+	width: min(100%, calc(var(--invoice-paper-width) + 34px));
+	border: 1px solid var(--landing-surface-border, var(--landing-line));
+	border-radius: var(--landing-radius, var(--radius));
+	background: var(--landing-panel-bg, var(--landing-card));
+	box-shadow: var(--landing-surface-shadow, 0 16px 40px -25px #00000024);
+}
+.previewHeader {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	min-height: 66px;
+	padding: 10px 17px;
+	border-bottom: 1px solid var(--landing-line);
+}
+.previewLabel {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+.previewLabel > svg {
+	width: 20px;
+	height: 20px;
+	color: var(--landing-action);
+}
+.previewLabel strong,
+.previewLabel span {
+	display: block;
+}
+.previewLabel strong {
+	color: var(--landing-ink);
+	font-size: 12px;
+	font-weight: 500;
+	line-height: 1.5;
+}
+.previewLabel span {
+	margin-top: 2px;
+	color: var(--landing-muted);
+	font-size: 10px;
+	line-height: 1.5;
+}
+.expandButton {
+	display: grid;
+	flex: 0 0 44px;
+	place-items: center;
+	width: 44px;
+	height: 44px;
+	border: 1px solid var(--landing-line);
+	border-radius: var(--landing-control-radius, var(--radius));
+	color: var(--landing-ink);
+	background: var(--landing-bg);
+	cursor: pointer;
+	transition:
+		color 180ms ease,
+		border-color 180ms ease;
+}
+.expandButton:hover {
+	border-color: var(--landing-action);
+	color: var(--landing-action);
+}
+.expandButton > svg {
+	width: 16px;
+	height: 16px;
+}
+.paperStage {
+	padding: 16px;
+	border-radius: 0 0 var(--landing-radius, var(--radius)) var(--landing-radius, var(--radius));
+	background: linear-gradient(
+		145deg,
+		color-mix(in oklch, var(--landing-action) 3%, transparent),
+		transparent 65%
+	);
+}
+.paperFrame {
+	width: 100%;
+	margin-inline: auto;
+	overflow: hidden;
+	border: 1px solid #00000013;
+	border-radius: 2px;
+	color-scheme: light;
+	background: #fff;
+	box-shadow:
+		0 1px 2px #0000000a,
+		0 8px 18px -8px #00000024,
+		0 24px 32px -24px #00000050;
+}
+.invoiceDialog {
+	inset: 0;
+	width: min(760px, calc(100vw - 32px));
+	max-width: none;
+	max-height: calc(100svh - 32px);
+	margin: auto;
+	padding: 0;
+	overflow: hidden;
+	border: 1px solid var(--landing-surface-border, var(--landing-line));
+	border-radius: var(--landing-radius, var(--radius));
+	color: var(--landing-ink);
+	background: var(--landing-panel-bg, var(--landing-card));
+	box-shadow: var(--landing-surface-shadow, 0 24px 80px -30px #00000040);
+	font-family: var(--landing-font, var(--font-sans));
+}
+.invoiceDialog[open] {
+	display: flex;
+	flex-direction: column;
+}
+.invoiceDialog::backdrop {
+	background: color-mix(in oklch, var(--background) 55%, #000 35%);
+	backdrop-filter: blur(12px);
+}
+.dialogHeader {
+	display: flex;
+	flex: 0 0 auto;
+	align-items: center;
+	justify-content: space-between;
+	gap: 20px;
+	padding: 20px 24px;
+	border-bottom: 1px solid var(--landing-line);
+	background: var(--landing-bg);
+}
+.dialogHeader > div:first-child {
+	min-width: 0;
+}
+.dialogActions {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	gap: 8px;
+}
+.sizeToggle {
+	min-height: 40px;
+	padding: 9px 13px;
+	border: 1px solid var(--landing-line);
+	border-radius: var(--landing-control-radius, var(--radius));
+	color: var(--landing-ink);
+	background: var(--landing-card);
+	font: inherit;
+	font-size: 12px;
+	line-height: 1.5;
+	cursor: pointer;
+}
+.sizeToggle[aria-pressed="true"] {
+	border-color: var(--landing-action);
+	background: var(--landing-accent-soft);
+}
+.dialogHeader h3 {
+	margin: 0 0 5px;
+	font-family: var(--landing-heading-font, var(--landing-font));
+	font-size: 22px;
+	font-weight: 500;
+	line-height: 1.2;
+}
+.dialogHeader p {
+	margin: 0;
+	color: var(--landing-muted);
+	font-size: 12px;
+	line-height: 1.5;
+}
+.closeButton {
+	display: grid;
+	flex: 0 0 40px;
+	place-items: center;
+	width: 40px;
+	height: 40px;
+	padding: 10px;
+	border: 1px solid var(--landing-line);
+	border-radius: var(--landing-control-radius, var(--radius));
+	color: var(--landing-ink);
+	background: var(--landing-card);
+	cursor: pointer;
+}
+.closeButton > svg {
+	width: 18px;
+	height: 18px;
+}
+.dialogViewport {
+	flex: 1 1 auto;
+	min-height: 0;
+	max-height: calc(100svh - 140px);
+	padding: 24px;
+	overflow: auto;
+	overscroll-behavior: contain;
+	background: var(--landing-panel-bg, var(--landing-soft));
+}
+.dialogPaper {
+	width: min(100%, 620px);
+	margin-inline: auto;
+	color-scheme: light;
+	background: #fff;
+	box-shadow:
+		0 1px 2px #0000000a,
+		0 8px 20px -10px #00000026;
+}
+.dialogViewport[data-actual-size="true"] .dialogPaper {
+	width: 620px;
+	max-width: none;
+}
+.section :where(a, button, [tabindex]):focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 5px;
+}
+@media (max-width: 1100px) {
+	.container {
+		gap: 38px;
+	}
+	.copy h2 {
+		font-size: 42px;
+	}
+}
+@media (max-width: 900px) {
+	.container {
+		grid-template-columns: 1fr;
+		grid-template-rows: auto;
+		gap: 32px;
+	}
+	.intro {
+		grid-column: 1;
+		grid-row: 1;
+		max-width: 620px;
+		padding-top: 0;
+	}
+	.intro > p {
+		max-width: 570px;
+	}
+	.copy h2 {
+		font-size: clamp(40px, 5.5vw, 50px);
+	}
+	.showcase {
+		grid-column: 1;
+		grid-row: 2;
+	}
+	.paperTray {
+		width: min(100%, 514px);
+	}
+	.detailPanel {
+		grid-column: 1;
+		grid-row: 3;
+		width: min(100%, 570px);
+	}
+	.details {
+		margin-top: 0;
+	}
+}
+@media (max-width: 560px) {
+	.section {
+		padding-block: 56px;
+	}
+	.container {
+		gap: 34px;
+	}
+	.eyebrow {
+		margin-bottom: 16px;
+	}
+	.copy h2 {
+		margin-bottom: 22px;
+		font-size: clamp(35px, 9vw, 44px);
+	}
+	.intro > p {
+		font-size: 15px;
+	}
+	.details {
+		margin-bottom: 25px;
+	}
+	.actions {
+		gap: 15px 20px;
+	}
+	.actions > a,
+	.actions > button {
+		font-size: 12px;
+	}
+	.previewHeader {
+		gap: 10px;
+		min-height: 62px;
+		padding: 9px 12px;
+	}
+	.previewLabel {
+		gap: 8px;
+	}
+	.previewLabel span {
+		font-size: 9px;
+	}
+	.paperStage {
+		padding: 10px;
+	}
+	.invoiceDialog {
+		width: calc(100vw - 20px);
+		max-height: calc(100svh - 20px);
+	}
+	.dialogHeader {
+		flex-wrap: wrap;
+		align-items: flex-start;
+		gap: 14px;
+		padding: 16px;
+	}
+	.dialogHeader > div:first-child {
+		flex: 1 1 100%;
+	}
+	.dialogActions {
+		margin-left: auto;
+	}
+	.dialogHeader h3 {
+		font-size: 20px;
+	}
+	.dialogHeader p {
+		font-size: 11px;
+	}
+	.dialogViewport {
+		max-height: calc(100svh - 190px);
+		padding: 12px;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.actions > button,
+	.actions > a > svg {
+		transition: none;
+		transform: none;
+	}
+}

@@ -823,7 +823,7 @@ function TaskPreview({ draft }: { draft: TaskDraft }) {
 	return (
 		<div className="space-y-4 text-sm">
 			<div className="bg-background rounded-md border p-4">
-				<h3 className="mb-3 text-xs font-semibold uppercase tracking-widest text-sky-700 dark:text-sky-300">
+				<h3 className="mb-3 text-xs font-semibold tracking-widest text-sky-700 uppercase dark:text-sky-300">
 					Task Preview
 				</h3>
 				<dl className="space-y-2">
@@ -880,7 +880,7 @@ function TaskPreview({ draft }: { draft: TaskDraft }) {
 					{draft.notes && (
 						<div className="border-t pt-2">
 							<dt className="text-muted-foreground mb-1">Notes</dt>
-							<dd className="text-muted-foreground italic leading-snug">{draft.notes}</dd>
+							<dd className="text-muted-foreground leading-snug italic">{draft.notes}</dd>
 						</div>
 					)}
 				</dl>
@@ -993,7 +993,7 @@ function TemplatePreview({ draft }: { draft: TemplateDraft }) {
 	return (
 		<div className="space-y-4 text-sm">
 			<div className="bg-background rounded-md border p-4">
-				<h3 className="mb-3 text-xs font-semibold uppercase tracking-widest text-violet-700 dark:text-violet-300">
+				<h3 className="mb-3 text-xs font-semibold tracking-widest text-violet-700 uppercase dark:text-violet-300">
 					Template Preview
 				</h3>
 				<dl className="space-y-2">
@@ -1116,7 +1116,7 @@ export default function TaskManagerPage() {
 		)
 	}
 
-	if (isLoading) return <ModuleLoadingSkeleton />
+	if (isLoading) return <ModuleLoadingSkeleton contentOnly={false} />
 
 	if (pageError) {
 		return (
@@ -1443,7 +1443,7 @@ export default function TaskManagerPage() {
 					{/* Tasks table */}
 					<RecordTableViewport className="rounded-md border">
 						<table className="w-full text-sm">
-							<thead className="bg-muted/50 text-muted-foreground text-xs uppercase tracking-wide">
+							<thead className="bg-muted/50 text-muted-foreground text-xs tracking-wide uppercase">
 								<tr>
 									<th className="px-4 py-2.5 text-left">Task Code</th>
 									<th className="px-4 py-2.5 text-left">Title</th>
@@ -1475,14 +1475,14 @@ export default function TaskManagerPage() {
 												</td>
 												<td className="px-4 py-3">
 													<div className="flex items-start gap-1.5">
-														<span className="font-medium leading-snug">{task.title}</span>
+														<span className="leading-snug font-medium">{task.title}</span>
 														{overdue && (
-															<span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
+															<span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 uppercase dark:bg-rose-950/40 dark:text-rose-300">
 																Overdue
 															</span>
 														)}
 														{task.isDueSoon && !overdue && (
-															<span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+															<span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 uppercase dark:bg-amber-950/40 dark:text-amber-300">
 																Due Soon
 															</span>
 														)}
@@ -1616,7 +1616,7 @@ export default function TaskManagerPage() {
 
 					<RecordTableViewport className="rounded-md border">
 						<table className="w-full text-sm">
-							<thead className="bg-muted/50 text-muted-foreground text-xs uppercase tracking-wide">
+							<thead className="bg-muted/50 text-muted-foreground text-xs tracking-wide uppercase">
 								<tr>
 									<th className="px-4 py-2.5 text-left">Code</th>
 									<th className="px-4 py-2.5 text-left">Template Name</th>

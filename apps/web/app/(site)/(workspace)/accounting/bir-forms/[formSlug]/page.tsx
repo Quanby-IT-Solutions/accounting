@@ -1,6 +1,7 @@
 import { Suspense } from "react"
 import { notFound } from "next/navigation"
 
+import { WorkspacePageSkeleton } from "@/core/components/loading/workspace-page-skeleton"
 import { BIR_FORM_CATALOG, isBirFormSlug } from "@/features/accounting-fmis/bir-form-catalog"
 
 import { Bir0605Workspace } from "../0605-workspace"
@@ -25,7 +26,7 @@ export default async function BirFormPage({ params }: { params: Promise<{ formSl
 	if (formSlug === "2000-dst") return <Bir2000DstWorkspace />
 	if (formSlug === "0605") {
 		return (
-			<Suspense fallback={null}>
+			<Suspense fallback={<WorkspacePageSkeleton pathname="/accounting/bir-forms/0605" />}>
 				<Bir0605Workspace />
 			</Suspense>
 		)

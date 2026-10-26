@@ -1,0 +1,392 @@
+"use client"
+
+import type { ReactNode } from "react"
+
+import { Badge } from "@/core/components/ui/badge"
+import { Button } from "@/core/components/ui/button"
+import {
+	Card,
+	CardContent,
+	CardDescription,
+	CardFooter,
+	CardHeader,
+	CardTitle,
+} from "@/core/components/ui/card"
+import { Input } from "@/core/components/ui/input"
+import { Label } from "@/core/components/ui/label"
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/core/components/ui/select"
+import { Separator } from "@/core/components/ui/separator"
+import { Textarea } from "@/core/components/ui/textarea"
+import type { CompanyIssuingScope } from "@/core/lib/bir-document-labels"
+import { cn } from "@/core/lib/utils"
+
+import type { ReceiptPreviewData, ReceiptTemplateSettings } from "../lib/receipt-template"
+import { ReceiptDocument } from "./receipt-document"
+
+export type ReceiptTemplateType = ReceiptTemplateSettings["templateType"]
+
+export const receiptTemplateTypeOptions: { label: string; value: ReceiptTemplateType }[] = [
+	{ label: "VAT Invoice", value: "vat_invoice" },
+	{ label: "Non-VAT Invoice", value: "non_vat_invoice" },
+	{ label: "VAT Invoice - VAT Exempt Sale", value: "vat_exempt_invoice" },
+	{ label: "VAT Invoice - Zero-Rated Sale", value: "vat_zero_rated_invoice" },
+	{ label: "Non-VAT Invoice - Mixed Sales Transaction", value: "non_vat_mixed_invoice" },
+	{ label: "Payment Receipt", value: "payment_receipt" },
+]
+
+const fieldControlClass =
+	"border-input bg-background text-foreground shadow-sm transition-colors placeholder:text-muted-foreground hover:border-ring/60 focus-visible:border-ring focus-visible:ring-ring/20 disabled:bg-muted disabled:text-muted-foreground"
+
+const fieldLabelClass = "text-muted-foreground text-xs font-semibold uppercase tracking-wide"
+
+function SettingsSection({
+	title,
+	description,
+	children,
+}: {
+	title: string
+	description?: string
+	children: ReactNode
+}) {
+	return (
+		<div className="space-y-4">
+			<div className="space-y-1">
+				<div className="text-foreground text-sm font-semibold">{title}</div>
+				{description ? (
+					<div className="text-muted-foreground text-xs leading-relaxed">{description}</div>
+				) : null}
+			</div>
+			<div className="grid gap-4">{children}</div>
+		</div>
+	)
+}
+
+export type ReceiptTemplateEditorProps = {
+	template: ReceiptTemplateSettings
+	receipt: ReceiptPreviewData
+	companyName: string
+	issuingScope: CompanyIssuingScope
+	documentTitle: string
+	activeDocumentTitle: string
+	templateType: ReceiptTemplateType
+	hasSavedTemplate: boolean
+	hasUnsavedChanges: boolean
+	isFetching?: boolean
+	isPreparingSave?: boolean
+	isSaving?: boolean
+	canSaveTemplate?: boolean
+	isUploadingLogo?: boolean
+	logoUploadError?: string | null
+	error?: string | null
+	readOnly?: boolean
+	onTemplateChange?: (patch: Partial<ReceiptTemplateSettings>) => void
+	onDocumentTitleChange?: (title: string) => void
+	onTemplateTypeChange?: (type: ReceiptTemplateType | null) => void
+	onLogoUpload?: (file: File | undefined) => void | Promise<unknown>
+	onReset?: () => void
+	onSave?: () => void | Promise<unknown>
+}
+
+/** The system invoice template editor, shared with its public product preview. */
+export function ReceiptTemplateEditor({
+	template,
+	receipt,
+	companyName,
+	issuingScope,
+	documentTitle,
+	activeDocumentTitle,
+	templateType,
+	hasSavedTemplate,
+	hasUnsavedChanges,
+	isFetching = false,
+	isPreparingSave = false,
+	isSaving = false,
+	canSaveTemplate = true,
+	isUploadingLogo = false,
+	logoUploadError,
+	error,
+	readOnly = false,
+	onTemplateChange,
+	onDocumentTitleChange,
+	onTemplateTypeChange,
+	onLogoUpload,
+	onReset,
+	onSave,
+}: ReceiptTemplateEditorProps) {
+	return (
+		<div className="grid gap-5 xl:grid-cols-[minmax(0,4fr)_minmax(0,3fr)]">
+			<Card className="border-border bg-card text-card-foreground min-w-0 shadow-sm">
+				<CardHeader className="bg-muted/35 border-border border-b pb-4">
+					<div className="flex items-start justify-between gap-3">
+						<div className="space-y-1">
+							<CardTitle className="text-base">Template Settings</CardTitle>
+							<CardDescription>Configure the saved layout used by this template.</CardDescription>
+						</div>
+						{hasUnsavedChanges || !hasSavedTemplate ? (
+							<Badge
+								variant="outline"
+								className="border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+							>
+								Draft
+							</Badge>
+						) : (
+							<Badge variant="default">Saved</Badge>
+						)}
+					</div>
+				</CardHeader>
+				<CardContent className="space-y-6 p-4">
+					{error ? (
+						<p role="alert" className="text-destructive text-sm">
+							{error}
+						</p>
+					) : null}
+					<SettingsSection title="Document">
+						<div className="grid gap-4 sm:grid-cols-2">
+							<div className="space-y-2">
+								<Label className={fieldLabelClass} htmlFor="receipt-company">
+									Company Name
+								</Label>
+								<Input
+									id="receipt-company"
+									className={fieldControlClass}
+									value={companyName}
+									readOnly
+									placeholder="Company Profile not saved yet"
+								/>
+								<p className="text-muted-foreground text-xs">
+									Your company name from the saved profile or current setup draft.
+								</p>
+							</div>
+							<div className="space-y-2">
+								<Label className={fieldLabelClass} htmlFor="receipt-title">
+									Document Title
+								</Label>
+								{issuingScope === "goods_and_services" && templateType !== "payment_receipt" ? (
+									<select
+										id="receipt-title"
+										className={cn(fieldControlClass, "h-10 w-full")}
+										value={documentTitle}
+										disabled={readOnly}
+										onChange={event => {
+											onDocumentTitleChange?.(event.target.value)
+											onTemplateChange?.({ documentTitle: event.target.value })
+										}}
+									>
+										<option value="Sales Invoice">Sales Invoice</option>
+										<option value="Service Invoice">Service Invoice</option>
+									</select>
+								) : (
+									<Input
+										id="receipt-title"
+										className={fieldControlClass}
+										value={activeDocumentTitle}
+										readOnly
+									/>
+								)}
+							</div>
+						</div>
+					</SettingsSection>
+
+					<Separator />
+
+					<SettingsSection title="Brand Assets">
+						<div className="border-border bg-muted/35 rounded-lg border p-3">
+							<div className="flex items-start gap-3">
+								<div className="border-input bg-background flex h-16 w-16 shrink-0 items-center justify-center rounded-md border p-2 shadow-sm">
+									{template.logoUrl ? (
+										<img
+											src={template.logoUrl}
+											alt={template.logoAlt || "Receipt logo"}
+											className="max-h-full max-w-full object-contain"
+										/>
+									) : (
+										<span className="text-muted-foreground text-xs">Logo</span>
+									)}
+								</div>
+								<div className="min-w-0 flex-1 space-y-2">
+									<Label className={fieldLabelClass} htmlFor="receipt-logo-file">
+										Logo Upload
+									</Label>
+									<Input
+										id="receipt-logo-file"
+										type="file"
+										accept="image/*"
+										className={cn(fieldControlClass, "file:text-foreground")}
+										onChange={event => {
+											void onLogoUpload?.(event.target.files?.[0])
+											event.target.value = ""
+										}}
+										disabled={readOnly || isUploadingLogo}
+									/>
+									{isUploadingLogo ? (
+										<Badge variant="outline">Uploading...</Badge>
+									) : logoUploadError ? (
+										<Badge variant="destructive">{logoUploadError}</Badge>
+									) : null}
+								</div>
+							</div>
+						</div>
+						<div className="grid gap-4 sm:grid-cols-2">
+							<div className="space-y-2">
+								<Label className={fieldLabelClass} htmlFor="receipt-brand">
+									Brand Name
+								</Label>
+								<Input
+									id="receipt-brand"
+									className={fieldControlClass}
+									value={template.brandName}
+									readOnly={readOnly}
+									onChange={event => onTemplateChange?.({ brandName: event.target.value })}
+								/>
+							</div>
+							<div className="space-y-2 sm:col-span-2">
+								<Label className={fieldLabelClass} htmlFor="receipt-subtitle">
+									Brand Subtitle
+								</Label>
+								<Input
+									id="receipt-subtitle"
+									className={fieldControlClass}
+									value={template.brandSubtitle}
+									readOnly={readOnly}
+									onChange={event => onTemplateChange?.({ brandSubtitle: event.target.value })}
+								/>
+							</div>
+						</div>
+					</SettingsSection>
+
+					<Separator />
+
+					<SettingsSection title="Seller Identity">
+						<div className="space-y-2">
+							<Label className={fieldLabelClass} htmlFor="receipt-registered-name">
+								Registered Name
+							</Label>
+							<Input
+								id="receipt-registered-name"
+								className={fieldControlClass}
+								value={template.sellerRegisteredName}
+								readOnly={readOnly}
+								onChange={event => onTemplateChange?.({ sellerRegisteredName: event.target.value })}
+							/>
+						</div>
+						<div className="space-y-2">
+							<Label className={fieldLabelClass} htmlFor="receipt-seller-tin">
+								{templateType === "non_vat_invoice" || templateType === "non_vat_mixed_invoice"
+									? "NON-VAT REG TIN"
+									: templateType === "payment_receipt"
+										? "REG TIN"
+										: "VAT REG TIN"}
+							</Label>
+							<Input
+								id="receipt-seller-tin"
+								className={fieldControlClass}
+								value={template.sellerTin}
+								readOnly={readOnly}
+								onChange={event => onTemplateChange?.({ sellerTin: event.target.value })}
+							/>
+						</div>
+						<div className="space-y-2">
+							<Label className={fieldLabelClass} htmlFor="receipt-seller-address">
+								Registered Address
+							</Label>
+							<Textarea
+								id="receipt-seller-address"
+								className={cn(fieldControlClass, "min-h-24 resize-y")}
+								value={template.sellerAddress}
+								readOnly={readOnly}
+								onChange={event => onTemplateChange?.({ sellerAddress: event.target.value })}
+								rows={4}
+							/>
+						</div>
+					</SettingsSection>
+				</CardContent>
+				<CardFooter className="bg-card/95 border-border sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t p-4 backdrop-blur">
+					<div className="text-muted-foreground text-xs">
+						{isFetching
+							? "Loading template..."
+							: !hasSavedTemplate
+								? "Draft preview — not saved"
+								: hasUnsavedChanges
+									? "Unsaved changes"
+									: "All changes saved"}
+					</div>
+					<div className="flex flex-wrap items-center gap-2">
+						<Button
+							type="button"
+							variant="outline"
+							onClick={onReset}
+							disabled={
+								readOnly || isPreparingSave || isSaving || !canSaveTemplate || !hasUnsavedChanges
+							}
+							className="shadow-sm"
+						>
+							Discard Changes
+						</Button>
+						<Button
+							type="button"
+							onClick={onSave}
+							disabled={
+								readOnly ||
+								isPreparingSave ||
+								isSaving ||
+								!canSaveTemplate ||
+								(hasSavedTemplate && !hasUnsavedChanges)
+							}
+							className="shadow-sm"
+						>
+							{isSaving ? "Saving..." : "Save Template"}
+						</Button>
+					</div>
+				</CardFooter>
+			</Card>
+
+			<section className="border-border bg-muted/35 min-w-0 rounded-lg border p-4">
+				<div className="mb-3 flex items-center justify-between gap-3">
+					<div>
+						<div className="text-sm font-semibold">Live Preview</div>
+						<div className="text-muted-foreground text-xs">
+							This same {activeDocumentTitle.toLowerCase()} renders in sale previews and downloaded
+							exports.
+						</div>
+					</div>
+				</div>
+				<div className="mb-4 space-y-2">
+					<Label className={fieldLabelClass} htmlFor="receipt-template-type">
+						Template
+					</Label>
+					<Select
+						items={receiptTemplateTypeOptions}
+						value={templateType}
+						disabled={readOnly}
+						onValueChange={onTemplateTypeChange}
+					>
+						<SelectTrigger
+							id="receipt-template-type"
+							className={cn(fieldControlClass, "h-10 w-full")}
+						>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{receiptTemplateTypeOptions.map(option => (
+								<SelectItem key={option.value} value={option.value}>
+									{option.label}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</div>
+				<ReceiptDocument
+					className="qb-receipt-preview-fit w-full"
+					receipt={receipt}
+					template={{ ...template, templateType, documentTitle: activeDocumentTitle }}
+				/>
+			</section>
+		</div>
+	)
+}

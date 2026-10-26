@@ -1083,9 +1083,21 @@ export function SetupModulePage({
 				</Dialog>
 			)
 		return (
-			<PsmsModulePage title={title} description={description} breadcrumbs={breadcrumbs}>
-				<SetupLoadingSkeleton variant={profileLayout ? "profile" : "table"} />
-			</PsmsModulePage>
+			<SetupLoadingSkeleton
+				variant={
+					profileLayout
+						? "profile"
+						: setupStep === "tax"
+							? "tax"
+							: setupStep === "accounts"
+								? "accounts"
+								: "table"
+				}
+				mode={isOnboarding ? "onboarding" : "workspace"}
+				title={title}
+				description={description}
+				breadcrumbs={breadcrumbs}
+			/>
 		)
 	}
 

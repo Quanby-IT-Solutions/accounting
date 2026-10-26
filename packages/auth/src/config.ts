@@ -316,6 +316,8 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 				const returned = ctx.context.returned
 
 				if (returned instanceof APIError) {
+					// Origin, session and service failures do not mean the password was wrong.
+					if (returned.body?.code !== "INVALID_EMAIL_OR_PASSWORD") return
 					if (user && !user.lockedAt && !user.isSuspended) {
 						const nextFailedLoginCount = (user.failedLoginCount ?? 0) + 1
 						const shouldLock = nextFailedLoginCount >= LOCKOUT_THRESHOLD
@@ -372,7 +374,10 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 				})
 			}),
 		},
-		trustedOrigins: authEnv.BETTER_AUTH_TRUSTED_ORIGINS?.split(",") ?? [],
+		trustedOrigins:
+			authEnv.BETTER_AUTH_TRUSTED_ORIGINS?.split(",")
+				.map(origin => origin.trim())
+				.filter(Boolean) ?? [],
 		plugins: [
 			twoFactor({
 				skipVerificationOnEnable: true,

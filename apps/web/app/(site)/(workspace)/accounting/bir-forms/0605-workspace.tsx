@@ -23,6 +23,7 @@ import { useBirReportQuery } from "@/features/bir-compliance/api/use-bir-complia
 import { useBirFormWorkspace } from "@/features/bir-compliance/api/use-bir-form-workspace"
 import { useValidatedBirSource } from "@/features/bir-compliance/api/use-validated-bir-source"
 
+import { TableSkeletonRows } from "../components/table-skeleton-rows"
 import { Bir0605FormModal } from "./0605-form-modal"
 import {
 	calculateTotalAmount,
@@ -314,6 +315,14 @@ export function Bir0605Workspace() {
 			}
 		>
 			<div className="space-y-4">
+				{recordsQuery.isError ? (
+					<div role="alert" className="text-destructive rounded-lg border p-4 text-sm">
+						Unable to load saved payment forms.{" "}
+						<Button type="button" variant="outline" onClick={() => void recordsQuery.refetch()}>
+							Retry
+						</Button>
+					</div>
+				) : null}
 				{linkedReportParam && linkedReportQuery.isError && (
 					<div role="alert" className="text-destructive rounded-lg border p-4 text-sm">
 						Unable to load the linked return.{" "}
@@ -354,6 +363,11 @@ export function Bir0605Workspace() {
 						</Select>
 					</div>
 				</div>
+				{recordsQuery.isLoading ? (
+					<span role="status" className="sr-only">
+						Loading saved payment forms…
+					</span>
+				) : null}
 				<Card className="gap-0 overflow-hidden rounded-lg py-0 shadow-none">
 					<CardContent className="p-0">
 						<RecordTableViewport className="overflow-x-auto">
@@ -373,6 +387,7 @@ export function Bir0605Workspace() {
 									</tr>
 								</thead>
 								<tbody>
+									{recordsQuery.isLoading ? <TableSkeletonRows columnCount={7} /> : null}
 									{filtered.map(record => (
 										<tr key={record.id} className="border-b last:border-0">
 											<td className="px-4 py-4 font-medium">{record.formNo}</td>
@@ -415,7 +430,7 @@ export function Bir0605Workspace() {
 											</td>
 										</tr>
 									))}
-									{filtered.length === 0 ? (
+									{!recordsQuery.isLoading && !recordsQuery.isError && filtered.length === 0 ? (
 										<tr>
 											<td colSpan={7} className="text-muted-foreground h-32 text-center">
 												{records.length

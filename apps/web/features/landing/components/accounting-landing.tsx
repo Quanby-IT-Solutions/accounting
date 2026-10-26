@@ -7,27 +7,22 @@ import { useTheme } from "next-themes"
 
 import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 
-import { LANDING_SECTIONS, useLandingMotion } from "../lib/use-landing-motion"
+import { useLandingMotion } from "../lib/use-landing-motion"
+import { AccountingFlowArt } from "./accounting-flow-art"
 import styles from "./accounting-landing.module.css"
 import { AccountingSections } from "./accounting-sections"
+import { BlurText } from "./react-bits/blur-text"
 
 const navigation = [
-	{ label: "Workspace", href: "#overview" },
+	{ label: "Platform", href: "#overview" },
+	{ label: "Invoicing", href: "#invoice" },
 	{ label: "Capabilities", href: "#features" },
-	{ label: "The process", href: "#how-it-works" },
-	{ label: "Questions", href: "#faqs" },
+	{ label: "FAQs", href: "#faqs" },
 ]
 
-const sampleInvoices = [
-	{ number: "SI-000241", customer: "Northline Trading", amount: "₱48,000.00" },
-	{ number: "SI-000242", customer: "Mira Studio", amount: "₱32,800.00" },
-	{ number: "SI-000243", customer: "Isla Supply Co.", amount: "₱44,000.00" },
-]
-
-function Arrow({ className }: { className?: string }) {
+function Arrow({ diagonal = false }: { diagonal?: boolean }) {
 	return (
 		<svg
-			className={className}
 			viewBox="0 0 24 24"
 			fill="none"
 			stroke="currentColor"
@@ -36,151 +31,8 @@ function Arrow({ className }: { className?: string }) {
 			strokeLinejoin="round"
 			aria-hidden="true"
 		>
-			<path d="M4 12h16m-6-6 6 6-6 6" />
+			<path d={diagonal ? "M6 18 18 6M6 6h12v12" : "M4 12h16m-6-6 6 6-6 6"} />
 		</svg>
-	)
-}
-
-function Brand({ onNavigate }: { onNavigate: () => void }) {
-	return (
-		<a href="#home" className={styles.brand} aria-label="QAccounting home" onClick={onNavigate}>
-			<QAccountingBrand
-				className="max-sm:gap-2 max-sm:[&_[data-slot=brand-logo]]:size-9 max-sm:[&_[data-slot=brand-name]]:text-base [&_[data-slot=brand-tagline]]:text-[var(--landing-muted)] max-sm:[&_[data-slot=brand-tagline]]:text-[8px]"
-				priority
-			/>
-		</a>
-	)
-}
-
-function WorkspacePreview() {
-	return (
-		<div
-			className={styles.workspacePreview}
-			aria-label="Illustrative accounting workspace with sample invoice data"
-		>
-			<div className={styles.previewTop}>
-				<span className={styles.previewTitle}>
-					<Image
-						src="/QAS.jpeg"
-						alt=""
-						width={27}
-						height={27}
-						className="rounded-md bg-white object-contain p-0.5"
-					/>{" "}
-					Your accounting workspace
-				</span>
-				<span className={styles.exampleLabel}>Illustrative data</span>
-			</div>
-			<div className={styles.previewGrid}>
-				<div className={styles.previewNavigation} aria-hidden="true">
-					<span className={styles.previewNavLabel}>THE WORKSPACE</span>
-					<span>
-						<i>01</i> Overview
-					</span>
-					<span className={styles.previewNavActive}>
-						<i>02</i> Source documents
-					</span>
-					<span>
-						<i>03</i> Payments
-					</span>
-					<span>
-						<i>04</i> Books & reports
-					</span>
-					<div className={styles.previewNavFoot}>
-						<span /> Connected records.
-						<br />A clearer view.
-					</div>
-				</div>
-				<div className={styles.previewMain}>
-					<div className={styles.previewHeading}>
-						<div>
-							<p>SALES AT A GLANCE</p>
-							<h2>Every detail, accounted for.</h2>
-						</div>
-						<span className={styles.periodLabel}>Sample period</span>
-					</div>
-					<dl className={styles.previewMetrics}>
-						<div>
-							<dt>Sales</dt>
-							<dd>
-								₱124,800<span>.00</span>
-							</dd>
-							<small>3 posted invoices</small>
-						</div>
-						<div>
-							<dt>Collections</dt>
-							<dd>
-								₱98,400<span>.00</span>
-							</dd>
-							<small>Recorded payments</small>
-						</div>
-						<div>
-							<dt>Receivables</dt>
-							<dd>
-								₱26,400<span>.00</span>
-							</dd>
-							<small>Balance to collect</small>
-						</div>
-					</dl>
-					<div className={styles.previewTableWrap}>
-						<table className={styles.previewTable}>
-							<caption className={styles.srOnly}>Example posted sales invoices</caption>
-							<thead>
-								<tr>
-									<th scope="col">Document</th>
-									<th scope="col" className={styles.customerColumn}>
-										Customer
-									</th>
-									<th scope="col" className={styles.amountColumn}>
-										Amount
-									</th>
-									<th scope="col">Status</th>
-								</tr>
-							</thead>
-							<tbody>
-								{sampleInvoices.map(invoice => (
-									<tr key={invoice.number}>
-										<td>{invoice.number}</td>
-										<td className={styles.customerColumn}>{invoice.customer}</td>
-										<td className={styles.amountColumn}>{invoice.amount}</td>
-										<td>
-											<span className={styles.posted}>Posted</span>
-										</td>
-									</tr>
-								))}
-							</tbody>
-						</table>
-					</div>
-				</div>
-				<aside className={styles.previewTrace} aria-label="Example record flow">
-					<p>FOLLOW THE RECORD</p>
-					<h3>
-						One entry.
-						<br />A connected trail.
-					</h3>
-					<ol>
-						{["Source document", "Journal entry", "General ledger", "Financial report"].map(
-							(step, index) => (
-								<li key={step}>
-									<span>{String(index + 1).padStart(2, "0")}</span>
-									{step}
-									<svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-										<path d="m4 8 3 3 5-6" stroke="currentColor" strokeWidth="1.5" />
-									</svg>
-								</li>
-							)
-						)}
-					</ol>
-					<span className={styles.traceNote}>Keep the source in sight.</span>
-				</aside>
-			</div>
-			<div className={styles.previewBottom}>
-				<span>
-					<i /> From transactions to reports
-				</span>
-				<span>One workspace. The full accounting flow.</span>
-			</div>
-		</div>
 	)
 }
 
@@ -216,10 +68,24 @@ export function AccountingLanding() {
 				}}
 			>
 				<div className={styles.navInner}>
-					<Brand onNavigate={() => setMenuOpen(false)} />
+					<a
+						href="#home"
+						className={styles.brand}
+						aria-label="QAccounting home"
+						onClick={() => setMenuOpen(false)}
+					>
+						<QAccountingBrand
+							className="gap-2.5 [&_[data-slot=brand-logo]]:size-10 [&_[data-slot=brand-logo]]:rounded-lg [&_[data-slot=brand-name]]:text-[17px] [&_[data-slot=brand-tagline]]:text-[8px]"
+							priority
+						/>
+					</a>
 					<nav className={styles.desktopNav} aria-label="Main navigation">
 						{navigation.map(item => (
-							<a key={item.href} href={item.href}>
+							<a
+								key={item.href}
+								href={item.href}
+								aria-current={activeSection === item.href.slice(1) ? "location" : undefined}
+							>
 								{item.label}
 							</a>
 						))}
@@ -255,16 +121,12 @@ export function AccountingLanding() {
 							</svg>
 						</button>
 						<Link href="/login" className={styles.signIn}>
-							Sign in
-						</Link>
-						<Link href="/register" className={styles.createAccount}>
-							Get started
-							<Arrow />
+							Log in <Arrow diagonal />
 						</Link>
 						<button
 							type="button"
-							className={styles.menuToggle}
 							ref={menuButton}
+							className={styles.menuToggle}
 							aria-expanded={menuOpen}
 							aria-controls="landing-mobile-nav"
 							aria-label={menuOpen ? "Close navigation" : "Open navigation"}
@@ -278,11 +140,7 @@ export function AccountingLanding() {
 								strokeLinecap="round"
 								aria-hidden="true"
 							>
-								{menuOpen ? (
-									<path d="m6 6 12 12M6 18 18 6" />
-								) : (
-									<path d="M4 7h16M4 12h16M4 17h16" />
-								)}
+								<path d={menuOpen ? "m6 6 12 12M6 18 18 6" : "M4 8h16M4 16h16"} />
 							</svg>
 						</button>
 					</div>
@@ -296,7 +154,7 @@ export function AccountingLanding() {
 							</a>
 						))}
 						<Link href="/register">
-							Get started
+							Create an account
 							<Arrow />
 						</Link>
 					</nav>
@@ -305,149 +163,194 @@ export function AccountingLanding() {
 
 			<main id="main" tabIndex={-1}>
 				<section className={styles.hero} aria-labelledby="hero-title" id="home">
-					<div className={styles.heroIntro}>
-						<div className={styles.heroTitleBlock}>
-							<p className={styles.eyebrow}>
-								<span />
-								ACCOUNTING, CONNECTED.
-							</p>
-							<h1 id="hero-title">
-								Every entry.
-								<br />
-								<span>A clearer picture.</span>
-							</h1>
+					<div className={styles.heroContainer}>
+						<div className={styles.heroLayout}>
+							<div className={styles.heroContent}>
+								<p className={styles.heroEyebrow} data-landing-reveal="">
+									POS. Accounting. BIR forms.
+								</p>
+								<h1 id="hero-title" data-landing-reveal="">
+									<span className={styles.heroSaleLine}>
+										<BlurText text="Every sale." root={scrollRef} delay={85} />{" "}
+										<BlurText text="Every peso." root={scrollRef} delay={85} />
+									</span>
+									<BlurText
+										text="Accounted for."
+										root={scrollRef}
+										delay={85}
+										className={styles.heroTitleSecond}
+									/>
+								</h1>
+								<p className={styles.heroSubtitle} data-landing-reveal="">
+									From your first sale to your financial reports. Manage your point of sale, keep
+									accurate books, and prepare BIR forms in one accounting system.
+								</p>
+								<div className={styles.heroActions} data-landing-reveal="">
+									<Link href="/register" className={styles.heroPrimary}>
+										Get started <Arrow />
+									</Link>
+									<a href="#overview" className={styles.heroSecondary}>
+										Explore the platform <Arrow diagonal />
+									</a>
+								</div>
+								<p className={styles.heroNote} data-landing-reveal="">
+									<svg
+										viewBox="0 0 20 20"
+										fill="none"
+										stroke="currentColor"
+										strokeWidth="1.2"
+										aria-hidden="true"
+									>
+										<circle cx="10" cy="10" r="7" />
+										<ellipse cx="10" cy="10" rx="3" ry="7" />
+										<path d="M3 10h14M4.5 6h11M4.5 14h11" />
+									</svg>
+									Built for Philippine businesses. Powered by Quanby Solutions Inc.
+								</p>
+							</div>
+							<div className={styles.heroVisual} data-landing-reveal="">
+								<AccountingFlowArt />
+							</div>
 						</div>
-						<div className={styles.heroCopy}>
-							<p>
-								From invoices to financial statements. Keep your records, your team and your next
-								decision in one accounting workspace.
-							</p>
-							<Link href="/login" className={styles.primaryButton}>
-								Open QAccounting
-								<Arrow />
-							</Link>
-							<a className={styles.textLink} href="#how-it-works">
-								See how it works<span aria-hidden="true">↘</span>
-							</a>
-						</div>
-					</div>
-					<WorkspacePreview />
-					<div className={styles.heroBottom}>
-						<span>FOR PHILIPPINE BUSINESSES & FINANCE TEAMS</span>
-						<a href="#overview">
-							Explore your workspace
-							<Arrow />
-						</a>
+						<ul className={styles.heroDetails} aria-label="Explore QAccounting">
+							<li data-landing-reveal="">
+								<svg
+									viewBox="0 0 24 24"
+									fill="none"
+									stroke="currentColor"
+									strokeWidth="1.5"
+									strokeLinecap="round"
+									strokeLinejoin="round"
+									aria-hidden="true"
+								>
+									<rect x="3" y="3" width="18" height="12" rx="2" />
+									<path d="M9 15v4m6-4v4M6 21h12M7 7h4M7 11h8" />
+								</svg>
+								<div>
+									<strong>Point of sale</strong>
+									<span>Sales, invoices & collections.</span>
+								</div>
+							</li>
+							<li data-landing-reveal="">
+								<svg
+									viewBox="0 0 24 24"
+									fill="none"
+									stroke="currentColor"
+									strokeWidth="1.5"
+									strokeLinecap="round"
+									strokeLinejoin="round"
+									aria-hidden="true"
+								>
+									<path d="M4 4h6v16H4V4ZM14 4h6v16h-6V4ZM7 8v4M17 8v4M4 17h6M14 17h6" />
+								</svg>
+								<div>
+									<strong>Computerized accounting</strong>
+									<span>Journals, ledger & financial reports.</span>
+								</div>
+							</li>
+							<li data-landing-reveal="">
+								<svg
+									viewBox="0 0 24 24"
+									fill="none"
+									stroke="currentColor"
+									strokeWidth="1.5"
+									strokeLinecap="round"
+									strokeLinejoin="round"
+									aria-hidden="true"
+								>
+									<path d="M6 3h8l4 4v14H6V3ZM14 3v5h4M9 12h6M9 16h6" />
+								</svg>
+								<div>
+									<strong>BIR forms</strong>
+									<span>Prepare, review & export.</span>
+								</div>
+							</li>
+						</ul>
 					</div>
 				</section>
 
 				<AccountingSections />
 
 				<section className={styles.finalCta} aria-labelledby="start-title" id="get-started">
+					<div className={styles.ctaGrid} aria-hidden="true" />
 					<div className={styles.ctaInner}>
-						<p className={styles.ctaEyebrow}>
-							<span />
-							YOUR NEXT CHAPTER
+						<p className={styles.ctaEyebrow} data-landing-reveal="">
+							QAccounting for your business
 						</p>
-						<h2 id="start-title">
-							Good records.
+						<h2 id="start-title" data-landing-reveal="">
+							Less scattered.
 							<br />
-							<span>Better perspective.</span>
+							<span>More accounted for.</span>
 						</h2>
-						<div className={styles.ctaBottom}>
-							<p>
-								Bring your everyday accounting into focus.
-								<br />
-								Start with a workspace built around your books.
-							</p>
-							<div>
-								<Link href="/register" className={styles.lightButton}>
-									Create your account
-									<Arrow />
-								</Link>
-								<a
-									href="mailto:inquiries@quanbyit.com?subject=QAccounting%20inquiry"
-									className={styles.ctaContact}
-								>
-									Talk to the Quanby team
-									<Arrow />
-								</a>
-							</div>
+						<p className={styles.ctaDescription} data-landing-reveal="">
+							Bring your POS, accounting records, and BIR form preparation together.
+							<br />
+							Start with QAccounting.
+						</p>
+						<div className={styles.ctaActions} data-landing-reveal="">
+							<Link href="/register" className={styles.primaryButton}>
+								Create your account <Arrow />
+							</Link>
+							<a
+								href="mailto:inquiries@quanbyit.com?subject=QAccounting%20inquiry"
+								className={styles.textLink}
+							>
+								Talk to our team <Arrow diagonal />
+							</a>
 						</div>
-						<div className={styles.ctaIndex}>
-							<span>01 / Set up your company</span>
-							<span>02 / Record your transactions</span>
-							<span>03 / Review your books</span>
-						</div>
+						<span className={styles.ctaSignature} data-landing-reveal="">
+							QAccounting <span>/</span> powered by Quanby Solutions Inc
+						</span>
 					</div>
 				</section>
 			</main>
 
 			<footer className={styles.footer} id="contact">
 				<div className={styles.footerTop}>
-					<div>
-						<p className={styles.eyebrow}>LET’S TALK ACCOUNTING.</p>
-						<h2>
-							Your team.
-							<br />
-							Our next conversation.
-						</h2>
+					<div className={styles.footerIntro} data-landing-reveal="">
+						<a href="#home" aria-label="QAccounting home">
+							<QAccountingBrand />
+						</a>
+						<p>
+							Connected records.
+							<br />A clearer picture of your business.
+						</p>
 						<a className={styles.contactEmail} href="mailto:inquiries@quanbyit.com">
-							inquiries@quanbyit.com
-							<Arrow />
+							inquiries@quanbyit.com <Arrow diagonal />
 						</a>
 					</div>
-					<div className={styles.footerNavigation}>
-						<nav aria-label="Footer navigation">
-							<h3>EXPLORE</h3>
-							{navigation.map(item => (
-								<a key={item.href} href={item.href}>
-									{item.label}
-								</a>
-							))}
-						</nav>
-						<nav aria-label="Account navigation">
-							<h3>YOUR WORKSPACE</h3>
-							<Link href="/login">Sign in</Link>
-							<Link href="/register">Create an account</Link>
-							<a href="https://www.linkedin.com/company/qbsolinc/" target="_blank" rel="noreferrer">
-								Quanby on LinkedIn ↗
+					<nav aria-label="Footer navigation" data-landing-reveal="">
+						<h2>Platform</h2>
+						{navigation.map(item => (
+							<a key={item.href} href={item.href}>
+								{item.label}
 							</a>
-						</nav>
-					</div>
+						))}
+					</nav>
+					<nav aria-label="Account navigation" data-landing-reveal="">
+						<h2>Get connected</h2>
+						<Link href="/login">
+							Log in <Arrow diagonal />
+						</Link>
+						<Link href="/register">
+							Create an account <Arrow diagonal />
+						</Link>
+						<a href="mailto:inquiries@quanbyit.com">
+							Contact the team <Arrow diagonal />
+						</a>
+					</nav>
 				</div>
-				<div className={styles.footerWordmark} aria-hidden="true">
+				<div className={styles.footerWordmark} aria-hidden="true" data-landing-reveal="">
 					QAccounting<span>.</span>
 				</div>
-				<div className={styles.footerBottom}>
-					<div>
-						<Image src="/QAS.jpeg" alt="QAccounting" width={32} height={32} sizes="32px" />
-						<p>
-							QAccounting powered by Quanby Solutions Inc
-							<br />
-							<span>© {new Date().getFullYear()} All rights reserved.</span>
-						</p>
-					</div>
-					<a href="#home">
-						Back to top<span aria-hidden="true">↑</span>
-					</a>
+				<div className={styles.footerBottom} data-landing-reveal="">
+					<span>© {new Date().getFullYear()} Quanby Solutions Inc. All rights reserved.</span>
+					<span className={styles.footerOrigin}>
+						<Image src="/QAS.jpeg" alt="" width={20} height={20} /> Built for Philippine businesses.
+					</span>
+					<a href="#home">Back to top ↑</a>
 				</div>
 			</footer>
-			<nav className={styles.sectionRail} aria-label="Page sections">
-				{LANDING_SECTIONS.map((section, index) => (
-					<a
-						key={section.id}
-						href={`#${section.id}`}
-						aria-label={`Go to ${section.label}`}
-						aria-current={activeSection === section.id ? "location" : undefined}
-					>
-						<span className={styles.sectionTooltip}>{section.label}</span>
-						<span className={styles.sectionNumber} aria-hidden="true">
-							{String(index + 1).padStart(2, "0")}
-						</span>
-					</a>
-				))}
-			</nav>
 		</div>
 	)
 }

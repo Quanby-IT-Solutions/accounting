@@ -1,49 +1,108 @@
+import Image from "next/image"
 import Link from "next/link"
 
-import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 import { cn } from "@/core/lib/utils"
+import { QasHero } from "@/features/landing/components/qas-hero"
+
+import styles from "./auth-page-shell.module.css"
+import { AuthThemeControls } from "./auth-theme-controls"
 
 interface AuthPageShellProps {
 	children: React.ReactNode
 	label: string
+	mode?: "login" | "register"
 	contentClassName?: string
+	artwork?: React.ReactNode
 }
 
-export function AuthPageShell({ children, label, contentClassName }: AuthPageShellProps) {
+export function AuthPageShell({
+	children,
+	label,
+	mode = "login",
+	contentClassName,
+	artwork,
+}: AuthPageShellProps) {
 	return (
-		<div className="flex min-h-svh flex-col bg-[var(--auth-background)] text-[var(--auth-foreground)]">
-			<header className="mx-auto flex w-full max-w-[1440px] items-center justify-between px-6 py-6 sm:px-10 lg:px-14">
-				<Link
-					href="/"
-					aria-label="QAccounting home"
-					className="rounded-xl focus-visible:outline-offset-4"
-				>
-					<QAccountingBrand
-						className="[&_[data-slot=brand-tagline]]:text-[var(--auth-muted)]"
-						priority
-					/>
-				</Link>
-				<p className="hidden items-center gap-2 text-xs text-[var(--auth-muted)] sm:flex">
-					<span className="size-1.5 rounded-full bg-[var(--brand-gold)]" /> Built for Philippine
-					businesses
-				</p>
-			</header>
+		<main className={styles.page}>
+			<div className={styles.scene} aria-hidden="true">
+				<span className={`${styles.accountingShape} ${styles.receiptShape}`}>
+					<svg viewBox="0 0 48 56" fill="none" stroke="currentColor" strokeWidth="1.25">
+						<path d="M10 6h28v44l-5-3-5 3-4-3-5 3-4-3-5 3V6Z" strokeLinejoin="round" />
+						<path d="M17 16h14m-14 8h14m-14 8h9m-9 8h14" strokeLinecap="round" />
+					</svg>
+				</span>
+				<span className={`${styles.accountingShape} ${styles.calculatorShape}`}>
+					<svg viewBox="0 0 48 56" fill="none" stroke="currentColor" strokeWidth="1.25">
+						<rect x="9" y="5" width="30" height="46" rx="5" />
+						<rect x="15" y="12" width="18" height="10" rx="2" />
+						<path
+							d="M16 30h2m6 0h2m6 0h1m-17 7h2m6 0h2m6 0h1m-17 7h2m6 0h2m6 0h1"
+							strokeLinecap="round"
+						/>
+					</svg>
+				</span>
+				<span className={`${styles.accountingShape} ${styles.coinShape}`}>
+					<svg viewBox="0 0 52 52" fill="none" stroke="currentColor" strokeWidth="1.25">
+						<circle cx="26" cy="26" r="19" />
+						<circle cx="26" cy="26" r="14" />
+						<path
+							d="M26 16v20m5-15c0-5-10-5-10 0 0 6 10 4 10 10 0 5-10 5-10 0"
+							strokeLinecap="round"
+						/>
+					</svg>
+				</span>
+				<span className={`${styles.accountingShape} ${styles.chartShape}`}>
+					<svg viewBox="0 0 56 48" fill="none" stroke="currentColor" strokeWidth="1.25">
+						<path
+							d="M8 8v32h42M16 34V23h7v11m6 0V17h7v17m6 0V10h7v24"
+							strokeLinecap="round"
+							strokeLinejoin="round"
+						/>
+					</svg>
+				</span>
+			</div>
+			<section className={styles.frame} aria-label={label} data-mode={mode}>
+				<div className={styles.formPane}>
+					<div className={styles.headerRow}>
+						<Link href="/" aria-label="QAccounting home" className={styles.brand}>
+							<span className={styles.brandIcon}>
+								<Image src="/QAS.jpeg" alt="" width={44} height={44} priority />
+							</span>
+							<span>
+								<strong>QAccounting</strong>
+								<span className={styles.poweredBy}>powered by Quanby Solutions Inc</span>
+							</span>
+						</Link>
+						<AuthThemeControls />
+					</div>
 
-			<main className="mx-auto flex w-full max-w-[1440px] flex-1 items-center justify-center px-6 py-6 sm:px-10 lg:px-14">
-				<section
-					aria-label={label}
-					className={cn(
-						"mx-auto w-full max-w-[480px] rounded-2xl border border-[var(--auth-border)] bg-[var(--auth-surface)] p-6 shadow-[0_16px_48px_-24px_rgba(32,72,136,0.18)] sm:p-9 lg:p-10",
-						contentClassName
-					)}
-				>
-					{children}
-				</section>
-			</main>
-			<footer className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-3 px-6 py-5 text-[11px] text-[var(--auth-muted)] sm:px-10 lg:px-14">
-				<p>© {new Date().getFullYear()} Quanby Solutions, Inc.</p>
-				<p>Accounting, with everything in place.</p>
-			</footer>
-		</div>
+					<div className={cn(styles.formContent, contentClassName)}>{children}</div>
+
+					<footer className={styles.footer}>
+						<span>© {new Date().getFullYear()} Quanby Solutions Inc</span>
+						<Link href="/">Back to home</Link>
+					</footer>
+				</div>
+
+				<aside className={styles.visualPane} aria-label="QAccounting by Quanby Solutions Inc">
+					<div className={styles.visualTopline}>
+						<span className={styles.visualDot} aria-hidden="true" />
+						Made for your business
+					</div>
+					<div className={styles.heroCanvas}>
+						{artwork ?? <QasHero className={styles.heroStage} />}
+					</div>
+					<div className={styles.visualCaption}>
+						<span className={styles.captionLine} aria-hidden="true" />
+						<h2>
+							{mode === "register" ? "A clearer start" : "Your accounting,"}
+							<br />
+							{mode === "register" ? "for your business." : "all in one place."}
+						</h2>
+						<p>Bring your invoices, books, and reports together.</p>
+					</div>
+				</aside>
+			</section>
+		</main>
 	)
 }

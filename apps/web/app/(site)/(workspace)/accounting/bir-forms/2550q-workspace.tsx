@@ -23,6 +23,7 @@ import { useBirFormWorkspace } from "@/features/bir-compliance/api/use-bir-form-
 import { useValidatedBirSource } from "@/features/bir-compliance/api/use-validated-bir-source"
 import { hasInvalidDraftFields } from "@/features/bir-compliance/lib/form-draft"
 
+import { TableSkeletonRows } from "../components/table-skeleton-rows"
 import { Bir2550QFormModal } from "./2550q-form-modal"
 import {
 	calculateBir2550Q,
@@ -126,14 +127,12 @@ function asBir2550QFormData(value: Record<string, unknown>) {
 		individualSignatory: {
 			...blank.individualSignatory,
 			...(value.individualSignatory as
-				| Partial<Bir2550QFormData["individualSignatory"]>
-				| undefined),
+				Partial<Bir2550QFormData["individualSignatory"]> | undefined),
 		},
 		nonIndividualSignatory: {
 			...blank.nonIndividualSignatory,
 			...(value.nonIndividualSignatory as
-				| Partial<Bir2550QFormData["nonIndividualSignatory"]>
-				| undefined),
+				Partial<Bir2550QFormData["nonIndividualSignatory"]> | undefined),
 		},
 	} as Bir2550QFormData
 }
@@ -536,6 +535,11 @@ export function Bir2550QWorkspace() {
 					</div>
 
 					<CardContent className="p-0">
+						{recordsQuery.isLoading ? (
+							<span role="status" className="sr-only">
+								Loading saved VAT returns…
+							</span>
+						) : null}
 						<RecordTableViewport className="overflow-x-auto">
 							<table className="w-full min-w-[840px] text-sm">
 								<thead>
@@ -561,15 +565,7 @@ export function Bir2550QWorkspace() {
 									</tr>
 								</thead>
 								<tbody>
-									{recordsQuery.isLoading && (
-										<tr>
-											<td colSpan={9} className="p-5">
-												<div role="status" className="bg-muted h-20 animate-pulse rounded">
-													Loading saved returns…
-												</div>
-											</td>
-										</tr>
-									)}
+									{recordsQuery.isLoading ? <TableSkeletonRows columnCount={9} /> : null}
 									{filtered.map(record => {
 										const calculated = calculateBir2550Q(record.data)
 										return (

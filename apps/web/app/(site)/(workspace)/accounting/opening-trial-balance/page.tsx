@@ -253,13 +253,13 @@ export default function OpeningTrialBalancePage() {
 
 	if (isPending || loading) {
 		return (
-			<PsmsModulePage
+			<SetupLoadingSkeleton
+				variant="opening"
+				mode={isOnboarding ? "onboarding" : "workspace"}
 				title={accountingModule.title}
 				description={accountingModule.description}
 				breadcrumbs={breadcrumbs}
-			>
-				<SetupLoadingSkeleton variant="table" />
-			</PsmsModulePage>
+			/>
 		)
 	}
 
