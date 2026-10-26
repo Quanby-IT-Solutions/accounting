@@ -1,21 +1,29 @@
 import {
 	BadRequestException,
 	ConflictException,
+	ForbiddenException,
 	Injectable,
 	NotFoundException,
 } from "@nestjs/common"
+import { createHash } from "node:crypto"
 import { inArray, sql } from "drizzle-orm"
 
-import { createDBClient } from "@repo/db/client"
+import { createDBClient, type DBClient } from "@repo/db/client"
 import { financeChartAccounts } from "@repo/db/schema"
 
+import { publicCompanyTin } from "@/common/company/company-identity"
+import { loadSystemProviderProfile } from "@/common/provider/system-provider-profile"
 import {
 	loadSetupCompletionState,
 	type SetupCompletionState,
 	type SetupRequirementKey,
 } from "@/common/security/setup-completion"
 
+import { validateCompanyProfileDraft } from "./company-profile-validation"
+
 type SetupStep = "company" | "accounts" | "tax"
+type OnboardingStep = SetupStep | "template" | "opening"
+const ONBOARDING_STEPS: OnboardingStep[] = ["company", "accounts", "tax", "template", "opening"]
 type SetupDraft = Record<string, unknown>
 
 export type SaveSetupStepInput = {
@@ -69,6 +77,7 @@ const DEFAULT_TAX_CODES = [
 	["VATEX", "VAT Exempt", "vat_exempt", "0.0000", false],
 	["ZERO", "Zero Rated", "zero_rated", "0.0000", false],
 	["NONVAT", "Non-VAT", "non_vat", "0.0000", false],
+	["OOS", "Out of Scope", "out_of_scope", "0.0000", false],
 ] as const
 
 const OPENING_ENTRY_DATE = new Date("2026-01-01T00:00:00+08:00")
@@ -78,9 +87,6 @@ const ACCOUNT_CODE_FALLBACKS: Record<string, string[]> = {
 	"1120": ["1120", "1210", "1100"],
 	"3010": ["3010", "3000"],
 }
-
-const SEEDED_COMPANY_TIN = "009-761-445-000"
-const UI_PLACEHOLDER_SETUP_TIN = "TMP-000-001-000"
 
 const COMPANY_DRAFT_KEYS = [
 	"legalName",
@@ -102,9 +108,6 @@ const COMPANY_DRAFT_KEYS = [
 	"vatTaxpayerClassification",
 	"taxRelief",
 	"taxReliefDetails",
-	"softwareName",
-	"softwareVersion",
-	"complianceNotes",
 	"status",
 	"issuingScope",
 	"invoiceStrategy",
@@ -140,14 +143,9 @@ function booleanFromYesNo(value: unknown, fallback: boolean) {
 	return value.trim().toLowerCase() === "yes"
 }
 
-function yesNoValue(value: unknown, fallback: "yes" | "no") {
-	if (typeof value !== "string") return fallback
-	return value.trim().toLowerCase() === "yes" ? "yes" : "no"
-}
-
 function vatTaxpayerClassification(value: unknown) {
 	const normalized = typeof value === "string" ? value.trim().toLowerCase() : ""
-	return ["micro", "small", "medium", "large"].includes(normalized) ? normalized : "small"
+	return ["micro", "small", "medium", "large"].includes(normalized) ? normalized : ""
 }
 
 function businessTaxRegime(value: unknown) {
@@ -278,15 +276,20 @@ function setupSuffix(value: string) {
 	)
 }
 
-function generatedTinForUser(userId: string) {
-	const numeric = setupSuffix(userId)
-		.split("")
-		.reduce((total, char) => total + char.charCodeAt(0), 0)
-	return `TMP-${String(numeric).padStart(9, "0")}-${setupSuffix(userId).slice(0, 4)}`
+function legacyOpeningReference(companyId: string) {
+	return `JE-SETUP-${setupSuffix(companyId).slice(0, 12)}`
 }
 
 function generatedOpeningReference(companyId: string) {
-	return `JE-SETUP-${setupSuffix(companyId).slice(0, 12)}`
+	return `JE-SETUP-${createHash("sha256").update(companyId).digest("hex")}`
+}
+
+function ownedOpeningEntry(companyId: string) {
+	return sql`je.description = 'Opening trial balance' AND (
+		(je.company_id = ${companyId} AND je.reference_no IN (${generatedOpeningReference(companyId)}, ${legacyOpeningReference(companyId)}, 'JE-2026-0000'))
+		OR (je.company_id IS NULL AND je.reference_no IN (${legacyOpeningReference(companyId)}, 'JE-2026-0000')
+			AND EXISTS (SELECT 1 FROM users creator WHERE creator.id = je.created_by_id AND creator.company_id = ${companyId}))
+	)`
 }
 
 function parseMoney(value: unknown) {
@@ -348,14 +351,19 @@ export class SetupService {
 	private readonly db = createDBClient()
 
 	async saveStep(input: SaveSetupStepInput, userId: string) {
-		const step = input.step
-		const draft = input.draft ?? {}
+		const step = input?.step
+		const draft = input?.draft ?? {}
+		if (typeof draft !== "object" || Array.isArray(draft))
+			throw new BadRequestException("Invalid setup details.")
 
 		if (!step || !["company", "accounts", "tax"].includes(step)) {
 			throw new BadRequestException("Invalid setup step.")
 		}
 
-		const companyId = await this.ensureCompanyForUser(userId, step === "company" ? draft : {})
+		const companyId = await this.ensureCompanyForUser(userId, step === "company" ? draft : {}, {
+			requireAdmin: step === "company",
+			validateProfile: step === "company",
+		})
 
 		if (step === "accounts") {
 			await this.ensureRequiredAccounts(companyId, draft)
@@ -363,10 +371,6 @@ export class SetupService {
 
 		if (step === "tax") {
 			await this.ensureTaxConfigurations(companyId, draft)
-			const state = await this.loadSetupCompletionState(userId)
-			if (state.requirements.chartOfAccounts && state.requirements.taxConfiguration) {
-				await this.ensureStarterSetupData(companyId)
-			}
 		}
 
 		await this.markSavedSetupStep(companyId, userId, step)
@@ -375,14 +379,12 @@ export class SetupService {
 	}
 
 	async initializeRecords(moduleKey: string, userId: string) {
-		if (!["accounts", "tax"].includes(moduleKey))
+		if (moduleKey !== "accounts" && moduleKey !== "tax")
 			throw new BadRequestException("Invalid setup module.")
-		const companyId = await this.getUserCompanyId(userId)
-		if (!companyId) throw new BadRequestException("Save Company Profile first.")
-		if (moduleKey === "accounts") await this.ensureRequiredAccounts(companyId)
-		else await this.ensureTaxConfigurations(companyId)
-		await this.markSavedSetupStep(companyId, userId, moduleKey as SetupStep)
-		return { ok: true }
+		// This explicit action creates a private workspace even when Company Profile is skipped.
+		const companyId = await this.ensureCompanyForUser(userId, {})
+		const added = await this.initializeCompanyRecords(companyId, moduleKey)
+		return { ok: true, companyId, added }
 	}
 
 	async updateRecord(moduleKey: string, id: number, draft: SetupDraft, userId: string) {
@@ -499,44 +501,72 @@ export class SetupService {
 		moduleKey: "accounts" | "tax",
 		effectiveFrom = new Date()
 	) {
-		const flag =
-			moduleKey === "accounts" ? sql`accounts_initialized_at` : sql`tax_codes_initialized_at`
-		await this.db.transaction(async tx => {
-			// Lock the company row and mark initialization in the same transaction as the inserts.
-			const claimed = rowsFromExecuteResult(
-				await tx.execute(sql`
-				UPDATE companies SET ${flag} = now() WHERE id = ${companyId} AND ${flag} IS NULL RETURNING id
-			`)
+		return this.db.transaction(async tx => {
+			// Serialize explicit presets for this company without touching another tenant's data.
+			const [company] = rowsFromExecuteResult<{ id: string }>(
+				await tx.execute(sql`SELECT id FROM companies WHERE id = ${companyId} FOR UPDATE`)
 			)
-			if (!claimed.length) return
-			if (moduleKey === "accounts") {
-				for (const [code, name, type, balance] of REQUIRED_ACCOUNTS)
-					await this.upsertAccount(companyId, code, name, type, balance, true, tx)
-			} else {
-				const [account] = rowsFromExecuteResult<{ id: number }>(
-					await tx.execute(
-						sql`SELECT id FROM chart_of_accounts WHERE company_id = ${companyId} AND account_code = '2100' LIMIT 1`
-					)
+			if (!company) throw new NotFoundException("Company not found.")
+			let added = 0
+			const insertAccount = async (account: (typeof REQUIRED_ACCOUNTS)[number]) => {
+				const [code, name, type, balance] = account
+				const inserted = rowsFromExecuteResult(
+					await tx.execute(sql`
+						INSERT INTO chart_of_accounts
+							(company_id, account_code, account_name, account_type, normal_balance,
+							 is_posting_account, is_system_required, is_active, status, created_at, updated_at)
+						VALUES (${companyId}, ${code}, ${name}, ${type}::account_type,
+							${balance}::account_normal_balance, true, true, true, 'active', now(), now())
+						ON CONFLICT (company_id, account_code) DO NOTHING RETURNING id
+					`)
 				)
-				if (!account)
-					throw new BadRequestException(
-						"Add account 2100 (Output VAT Payable) before configuring tax codes."
-					)
-				for (const [code, name, type, rate, isDefault] of DEFAULT_TAX_CODES)
-					await this.upsertTaxCode(
-						companyId,
-						account.id,
-						code,
-						name,
-						type,
-						rate,
-						isDefault,
-						effectiveFrom,
-						undefined,
-						undefined,
-						tx
-					)
+				return inserted.length
 			}
+			if (moduleKey === "accounts") {
+				for (const account of REQUIRED_ACCOUNTS) added += await insertAccount(account)
+			} else {
+				// A tax preset needs only its output account, never the whole chart or demo records.
+				await insertAccount(REQUIRED_ACCOUNTS.find(account => account[0] === "2100")!)
+				const [account] = rowsFromExecuteResult<{
+					id: number
+					isActive: boolean
+					isPosting: boolean
+				}>(
+					await tx.execute(sql`
+						SELECT id, is_active AS "isActive", is_posting_account AS "isPosting"
+						FROM chart_of_accounts WHERE company_id = ${companyId} AND account_code = '2100' LIMIT 1
+					`)
+				)
+				if (!account?.isActive || !account.isPosting)
+					throw new BadRequestException(
+						"Account 2100 must be an active posting account in your company. Review it before applying the tax preset."
+					)
+				const [existingDefault] = rowsFromExecuteResult<{ id: number }>(
+					await tx.execute(sql`
+						SELECT id FROM tax_configurations WHERE company_id = ${companyId}
+						AND is_default = true AND is_active = true LIMIT 1
+					`)
+				)
+				for (const [code, name, type, rate, isDefault] of DEFAULT_TAX_CODES) {
+					const inserted = rowsFromExecuteResult(
+						await tx.execute(sql`
+							INSERT INTO tax_configurations
+								(company_id, code, name, tax_type, rate, output_vat_account_id,
+								 is_default, is_active, status, effective_from, created_at, updated_at)
+							VALUES (${companyId}, ${code}, ${name}, ${type}::tax_type, ${rate}, ${account.id},
+								${isDefault && !existingDefault}, true, 'active', ${effectiveFrom}, now(), now())
+							ON CONFLICT (company_id, code) DO NOTHING RETURNING id
+						`)
+					)
+					added += inserted.length
+				}
+			}
+			const flag =
+				moduleKey === "accounts" ? sql`accounts_initialized_at` : sql`tax_codes_initialized_at`
+			await tx.execute(
+				sql`UPDATE companies SET ${flag} = COALESCE(${flag}, now()) WHERE id = ${companyId}`
+			)
+			return added
 		})
 	}
 
@@ -550,15 +580,7 @@ export class SetupService {
 			})
 		}
 
-		let missing = this.getMissingRequirements(state)
-		if (
-			state.requirements.chartOfAccounts &&
-			state.requirements.taxConfiguration &&
-			missing.some(item => ["Document Series", "Products & Services", "Customers"].includes(item))
-		) {
-			await this.ensureStarterSetupData(state.companyId)
-			missing = this.getMissingRequirements(await this.loadSetupCompletionState(userId))
-		}
+		const missing = this.getMissingRequirements(state)
 
 		if (missing.length > 0) {
 			throw new ConflictException({
@@ -581,7 +603,60 @@ export class SetupService {
 	}
 
 	async getState(userId: string) {
-		return this.loadSetupCompletionState(userId)
+		const state = await this.loadSetupCompletionState(userId)
+		const progress = state.companyId
+			? rowsFromExecuteResult<{
+					skippedSteps: OnboardingStep[]
+					finishedAt: Date | null
+					templateSaved: boolean
+				}>(
+					await this.db.execute(sql`
+					SELECT p.skipped_steps AS "skippedSteps", p.finished_at AS "finishedAt",
+						EXISTS (SELECT 1 FROM receipt_templates t WHERE t.company_id = c.id) AS "templateSaved"
+					FROM companies c LEFT JOIN company_onboarding_progress p ON p.company_id = c.id
+					WHERE c.id = ${state.companyId}
+				`)
+				)[0]
+			: undefined
+		const setupSteps = {
+			company: state.requirements.companyProfile,
+			accounts: state.requirements.chartOfAccounts,
+			tax: state.requirements.taxConfiguration,
+			template: Boolean(progress?.templateSaved),
+			opening: state.requirements.openingTrialBalance,
+		}
+		return {
+			...state,
+			onboardingFinished: state.isComplete || Boolean(progress?.finishedAt),
+			skippedSteps: (progress?.skippedSteps ?? []).filter(step => !setupSteps[step]),
+			setupSteps,
+		}
+	}
+
+	async skipStep(step: unknown, userId: string) {
+		if (typeof step !== "string" || !ONBOARDING_STEPS.includes(step as OnboardingStep))
+			throw new BadRequestException("Invalid setup step.")
+		const companyId = await this.ensureCompanyForUser(userId, {}, { requireAdmin: true })
+		await this.db.execute(sql`
+			INSERT INTO company_onboarding_progress (company_id, skipped_steps, updated_by_id)
+			VALUES (${companyId}, ARRAY[${step}]::text[], ${userId})
+			ON CONFLICT (company_id) DO UPDATE SET
+				skipped_steps = ARRAY(SELECT DISTINCT unnest(company_onboarding_progress.skipped_steps || EXCLUDED.skipped_steps)),
+				updated_by_id = ${userId}, updated_at = now()
+		`)
+		return { ok: true, ...(await this.getState(userId)) }
+	}
+
+	async finishOnboarding(userId: string) {
+		const companyId = await this.ensureCompanyForUser(userId, {}, { requireAdmin: true })
+		await this.db.execute(sql`
+			INSERT INTO company_onboarding_progress (company_id, finished_at, updated_by_id)
+			VALUES (${companyId}, now(), ${userId})
+			ON CONFLICT (company_id) DO UPDATE SET
+				finished_at = COALESCE(company_onboarding_progress.finished_at, EXCLUDED.finished_at),
+				updated_by_id = ${userId}, updated_at = now()
+		`)
+		return { ok: true, redirectTo: "/dashboard", ...(await this.getState(userId)) }
 	}
 
 	async listModuleRecords(userId: string, moduleKey: string | undefined) {
@@ -610,15 +685,6 @@ export class SetupService {
 				vatTaxpayerClassification: string
 				taxRelief: string
 				taxReliefDetails: string | null
-				softwareName: string
-				softwareVersion: string
-				posSupplierName: string | null
-				posSupplierTin: string | null
-				posSupplierAddress: string | null
-				posSupplierAccreditationNo: string | null
-				posSupplierAccreditationIssuedAt: Date | null
-				posSupplierAccreditationValidUntil: Date | null
-				complianceNotes: string | null
 				issuingScope: string
 				invoiceStrategy: string
 				dtiPsicDescriptor: string | null
@@ -648,15 +714,6 @@ export class SetupService {
 						"vat_taxpayer_classification" AS "vatTaxpayerClassification",
 						"tax_relief" AS "taxRelief",
 						"tax_relief_details" AS "taxReliefDetails",
-						"software_name" AS "softwareName",
-						"software_version" AS "softwareVersion",
-						"pos_supplier_name" AS "posSupplierName",
-						"pos_supplier_tin" AS "posSupplierTin",
-						"pos_supplier_address" AS "posSupplierAddress",
-						"pos_supplier_accreditation_no" AS "posSupplierAccreditationNo",
-						"pos_supplier_accreditation_issued_at" AS "posSupplierAccreditationIssuedAt",
-						"pos_supplier_accreditation_valid_until" AS "posSupplierAccreditationValidUntil",
-						"compliance_notes" AS "complianceNotes",
 						"issuing_scope" AS "issuingScope",
 						"invoice_strategy" AS "invoiceStrategy",
 						"dti_psic_descriptor" AS "dtiPsicDescriptor",
@@ -671,6 +728,7 @@ export class SetupService {
 				...row,
 				id: row.id,
 				referenceNo: `CP-2026-${String(index + 1).padStart(4, "0")}`,
+				tin: publicCompanyTin(row.tin),
 				status: statusLabel(row.status),
 				businessTaxRegime:
 					row.businessTaxRegime === "vat"
@@ -836,7 +894,7 @@ export class SetupService {
 
 	async getOpeningBalances(userId: string) {
 		const companyId = await this.getUserCompanyId(userId)
-		if (!companyId) throw new ConflictException("Create a company profile first.")
+		if (!companyId) return { accounts: [], rows: [], savedAt: null }
 		const accounts = rowsFromExecuteResult<{
 			id: string
 			accountCode: string
@@ -859,7 +917,10 @@ export class SetupService {
 			await this.db.execute(sql`
    SELECT a.account_code AS "accountCode", l.debit_amount AS debit, l.credit_amount AS credit, l.remarks AS notes, je.updated_at AS "savedAt"
    FROM gl_journal_entries je JOIN gl_journal_entry_lines l ON l.entry_id = je.id JOIN finance_chart_accounts a ON a.id = l.account_id
-   WHERE je.reference_no = ${generatedOpeningReference(companyId)}
+   WHERE je.id = (
+		SELECT je.id FROM gl_journal_entries je WHERE ${ownedOpeningEntry(companyId)}
+		ORDER BY (je.reference_no IN (${legacyOpeningReference(companyId)}, 'JE-2026-0000')) DESC, je.id DESC LIMIT 1
+	 ) AND ${ownedOpeningEntry(companyId)}
    ORDER BY l.line_no
   `)
 		)
@@ -933,15 +994,32 @@ export class SetupService {
 				)
 			if (row.debit < 0 || row.credit < 0)
 				throw new BadRequestException("Opening balances cannot be negative.")
-			await this.db
-				.execute(sql`INSERT INTO finance_chart_accounts (account_code,title,classification,is_active,created_at,updated_at)
-    VALUES (${account.accountCode},${account.accountName},${accountTypeLabel(account.accountType)},true,now(),now()) ON CONFLICT (account_code) DO NOTHING`)
 		}
 
-		const now = new Date()
-		const openingReference = generatedOpeningReference(companyId)
+		const openingReference = await this.db.transaction(async tx => {
+			const [company] = rowsFromExecuteResult<{ id: string }>(
+				await tx.execute(sql`SELECT id FROM companies WHERE id = ${companyId} FOR UPDATE`)
+			)
+			if (!company) throw new NotFoundException("Company profile not found.")
+			const [existing] = rowsFromExecuteResult<{ id: number; referenceNo: string }>(
+				await tx.execute(sql`
+					SELECT je.id, je.reference_no AS "referenceNo" FROM gl_journal_entries je
+					WHERE ${ownedOpeningEntry(companyId)}
+					ORDER BY (je.reference_no IN (${legacyOpeningReference(companyId)}, 'JE-2026-0000')) DESC, je.id DESC
+					LIMIT 1 FOR UPDATE OF je
+				`)
+			)
+			const reference = existing?.referenceNo ?? generatedOpeningReference(companyId)
+			for (const row of normalizedRows) {
+				const account = companyAccounts.find(account => account.accountCode === row.accountCode)!
+				await tx.execute(sql`INSERT INTO finance_chart_accounts (account_code,title,classification,is_active,created_at,updated_at)
+					VALUES (${account.accountCode},${account.accountName},${accountTypeLabel(account.accountType)},true,now(),now())
+					ON CONFLICT (account_code) DO NOTHING`)
+			}
 
-		await this.db.execute(sql`
+			const now = new Date()
+
+			await tx.execute(sql`
 			INSERT INTO "gl_currencies" (
 				"currency_code",
 				"name",
@@ -953,49 +1031,44 @@ export class SetupService {
 			)
 			VALUES ('PHP', 'Philippine Peso', 1.000000, true, true, ${now}, ${now})
 			ON CONFLICT ("currency_code")
-			DO UPDATE SET
-				"name" = EXCLUDED."name",
-				"exchange_rate_to_php" = EXCLUDED."exchange_rate_to_php",
-				"is_base" = true,
-				"is_active" = true,
-				"updated_at" = ${now}
+			DO NOTHING
 		`)
 
-		const candidateCodes = Array.from(
-			new Set(normalizedRows.flatMap(row => getAccountCandidates(row.accountCode)))
-		)
-		const accountRows = await this.db
-			.select({
-				id: financeChartAccounts.id,
-				accountCode: financeChartAccounts.accountCode,
+			const candidateCodes = Array.from(
+				new Set(normalizedRows.flatMap(row => getAccountCandidates(row.accountCode)))
+			)
+			const accountRows = await tx
+				.select({
+					id: financeChartAccounts.id,
+					accountCode: financeChartAccounts.accountCode,
+				})
+				.from(financeChartAccounts)
+				.where(inArray(financeChartAccounts.accountCode, candidateCodes))
+
+			const accountByCode = new Map(accountRows.map(row => [row.accountCode, row.id]))
+			const rowsWithAccounts = normalizedRows.map(row => {
+				const resolvedCode = getAccountCandidates(row.accountCode).find(code =>
+					accountByCode.has(code)
+				)
+				return {
+					...row,
+					accountId: resolvedCode ? accountByCode.get(resolvedCode) : null,
+					resolvedCode,
+				}
 			})
-			.from(financeChartAccounts)
-			.where(inArray(financeChartAccounts.accountCode, candidateCodes))
+			const missingAccounts = rowsWithAccounts
+				.filter(row => !row.accountId)
+				.map(row => `${row.accountCode}${row.accountName ? ` ${row.accountName}` : ""}`)
 
-		const accountByCode = new Map(accountRows.map(row => [row.accountCode, row.id]))
-		const rowsWithAccounts = normalizedRows.map(row => {
-			const resolvedCode = getAccountCandidates(row.accountCode).find(code =>
-				accountByCode.has(code)
-			)
-			return {
-				...row,
-				accountId: resolvedCode ? accountByCode.get(resolvedCode) : null,
-				resolvedCode,
+			if (missingAccounts.length > 0) {
+				throw new BadRequestException(
+					`Missing GL account mapping for: ${missingAccounts.join(", ")}.`
+				)
 			}
-		})
-		const missingAccounts = rowsWithAccounts
-			.filter(row => !row.accountId)
-			.map(row => `${row.accountCode}${row.accountName ? ` ${row.accountName}` : ""}`)
 
-		if (missingAccounts.length > 0) {
-			throw new BadRequestException(
-				`Missing GL account mapping for: ${missingAccounts.join(", ")}.`
-			)
-		}
-
-		await this.db.transaction(async tx => {
 			const entryResult = await tx.execute(sql`
 				INSERT INTO "gl_journal_entries" (
+					"company_id",
 					"entry_date",
 					"description",
 					"reference_no",
@@ -1012,9 +1085,10 @@ export class SetupService {
 					"updated_at"
 				)
 				VALUES (
+					${companyId},
 					${OPENING_ENTRY_DATE},
 					'Opening trial balance',
-					${openingReference},
+					${reference},
 					'Opening 2026',
 					'PHP',
 					1.000000,
@@ -1029,6 +1103,7 @@ export class SetupService {
 				)
 				ON CONFLICT ("reference_no")
 				DO UPDATE SET
+					"company_id" = EXCLUDED."company_id",
 					"entry_date" = EXCLUDED."entry_date",
 					"description" = EXCLUDED."description",
 					"period" = EXCLUDED."period",
@@ -1041,10 +1116,19 @@ export class SetupService {
 					"posted_by_id" = EXCLUDED."posted_by_id",
 					"posted_at" = EXCLUDED."posted_at",
 					"updated_at" = ${now}
+				WHERE "gl_journal_entries"."description" = 'Opening trial balance'
+					AND ("gl_journal_entries"."company_id" = ${companyId}
+						OR ("gl_journal_entries"."company_id" IS NULL
+							AND "gl_journal_entries"."reference_no" IN (${legacyOpeningReference(companyId)}, 'JE-2026-0000')
+							AND EXISTS (SELECT 1 FROM users creator
+								WHERE creator.id = "gl_journal_entries"."created_by_id" AND creator.company_id = ${companyId})))
 				RETURNING "id"
 			`)
 			const [entry] = rowsFromExecuteResult<{ id: number }>(entryResult)
-			if (!entry) throw new Error("Unable to create opening trial balance journal entry.")
+			if (!entry)
+				throw new ConflictException(
+					"This opening balance reference belongs to another company or document. No balances were changed."
+				)
 
 			await tx.execute(sql`
 				DELETE FROM "gl_journal_entry_lines"
@@ -1077,6 +1161,7 @@ export class SetupService {
 					)
 				`)
 			}
+			return reference
 		})
 
 		return {
@@ -1134,37 +1219,51 @@ export class SetupService {
 		return user?.companyId ?? null
 	}
 
-	private async getUserEmail(userId: string) {
-		return (
-			rowsFromExecuteResult<{ email: string | null }>(
-				await this.db.execute(sql`
-					SELECT lower("email") AS "email"
-					FROM "users"
-					WHERE "id" = ${userId}
-					LIMIT 1
-				`)
-			)[0]?.email ?? null
-		)
+	private async ensureCompanyForUser(
+		userId: string,
+		draft: SetupDraft = {},
+		options: { requireAdmin?: boolean; validateProfile?: boolean } = {}
+	) {
+		try {
+			return await this.db.transaction(async tx =>
+				this.saveCompanyForUser(userId, draft, tx, options)
+			)
+		} catch (error) {
+			const pg = error as { code?: string; cause?: { code?: string } }
+			if (pg.code === "23505" || pg.cause?.code === "23505")
+				throw new ConflictException("TIN is already used by another company profile.")
+			throw error
+		}
 	}
 
-	private async isSeedCompanyLinkedToNonDemoUser(companyId: string, userId: string) {
-		// A company explicitly migrated to a UUID remains a valid assignment,
-		// even when its legal identity matches the original seeded company.
-		return (
-			companyId === "quanby-company-demo" &&
-			(await this.getUserEmail(userId)) !== "admin@quanby.com"
-		)
-	}
-
-	private async ensureCompanyForUser(userId: string, draft: SetupDraft = {}) {
+	private async saveCompanyForUser(
+		userId: string,
+		draft: SetupDraft,
+		db: DBClient,
+		options: { requireAdmin?: boolean; validateProfile?: boolean }
+	) {
 		const now = new Date()
-		let existingCompanyId = await this.getUserCompanyId(userId)
+		// Serialize company creation for this user, including simultaneous skip/preset clicks.
+		const actor = rowsFromExecuteResult<{
+			companyId: string | null
+			isAdmin: boolean
+			email: string
+		}>(
+			await db.execute(sql`SELECT company_id AS "companyId", "isAdmin" AS "isAdmin", lower(email) AS email
+				FROM users WHERE id = ${userId} FOR UPDATE`)
+		)[0]
+		if (!actor) throw new ForbiddenException("An authenticated company administrator is required.")
+		let existingCompanyId = actor.companyId
 		const shouldUpdateCompany = hasCompanyDraftValues(draft)
+		if ((options.requireAdmin || !existingCompanyId || shouldUpdateCompany) && !actor.isAdmin)
+			throw new ForbiddenException("Company administrator access is required for Company Profile.")
+		if (options.validateProfile) {
+			validateCompanyProfileDraft(draft)
+			const status = typeof draft.status === "string" ? draft.status.trim().toLowerCase() : ""
+			if (!status || status === "draft") draft = { ...draft, status: "Active" }
+		}
 
-		if (
-			existingCompanyId &&
-			(await this.isSeedCompanyLinkedToNonDemoUser(existingCompanyId, userId))
-		) {
+		if (existingCompanyId === "quanby-company-demo" && actor.email !== "admin@quanby.com") {
 			existingCompanyId = null
 		}
 
@@ -1172,53 +1271,51 @@ export class SetupService {
 			return existingCompanyId
 		}
 
+		if (!actor.isAdmin)
+			throw new ForbiddenException("Company administrator access is required to create a company.")
+
+		if (existingCompanyId) {
+			const current = rowsFromExecuteResult<{ profile: Record<string, unknown> }>(
+				await db.execute(
+					sql`SELECT to_jsonb(c) AS profile FROM companies c WHERE c.id = ${existingCompanyId} FOR UPDATE`
+				)
+			)[0]?.profile
+			if (!current) throw new NotFoundException("Company profile not found.")
+			const saved = Object.fromEntries(
+				COMPANY_DRAFT_KEYS.map(key => [
+					key,
+					current[key.replace(/[A-Z]/g, letter => `_${letter.toLowerCase()}`)],
+				])
+			)
+			draft = { ...saved, ...draft }
+		}
 		const normalizedScope = issuingScope(draft.issuingScope)
-		const suffix = setupSuffix(userId)
+		const provider = await loadSystemProviderProfile(db)
 		const company = {
-			legalName: stringValue(draft, "legalName", `Setup Company ${suffix}`),
-			tradeName: stringValue(draft, "tradeName", `Setup Store ${suffix}`),
+			legalName: stringValue(draft, "legalName", ""),
+			tradeName: stringValue(draft, "tradeName", ""),
 			logoUrl: stringValue(draft, "logoUrl", ""),
 			logoAlt: `${stringValue(draft, "tradeName", stringValue(draft, "legalName", "Company"))} logo`,
 			profileAccentColor: stringValue(draft, "profileAccentColor", "#0b5fff"),
-			tin: stringValue(draft, "tin", generatedTinForUser(userId)),
+			tin: stringValue(draft, "tin", `PENDING:${crypto.randomUUID()}`),
 			branchCode: stringValue(draft, "branchCode", "00000"),
-			rdoCode: stringValue(draft, "rdoCode", "043"),
-			birCertificateOfRegistrationNo: stringValue(
-				draft,
-				"birCertificateOfRegistrationNo",
-				`BIR-2303-SETUP-${suffix}`
-			),
-			ptuAccreditationNo: stringValue(draft, "ptuAccreditationNo", `PTU-2026-SETUP-${suffix}`),
+			rdoCode: stringValue(draft, "rdoCode", ""),
+			birCertificateOfRegistrationNo: stringValue(draft, "birCertificateOfRegistrationNo", ""),
+			ptuAccreditationNo: stringValue(draft, "ptuAccreditationNo", ""),
 			businessStyle: stringValue(draft, "businessStyle", ""),
-			businessAddress: stringValue(
-				draft,
-				"businessAddress",
-				"Unit 1201 Ortigas Center, Pasig City, Metro Manila"
-			),
+			businessAddress: stringValue(draft, "businessAddress", ""),
 			zipCode: stringValue(draft, "zipCode", ""),
-			registeredEmail: stringValue(
-				draft,
-				"registeredEmail",
-				`setup-${suffix.toLowerCase()}@quanbyit.com`
-			),
-			registeredPhone: stringValue(draft, "registeredPhone", "+63 2 8000 0000"),
+			registeredEmail: stringValue(draft, "registeredEmail", ""),
+			registeredPhone: stringValue(draft, "registeredPhone", ""),
 			businessTaxRegime: businessTaxRegime(draft.businessTaxRegime),
 			vatTaxpayerClassification: vatTaxpayerClassification(draft.vatTaxpayerClassification),
-			taxRelief: yesNoValue(draft.taxRelief, "no"),
+			taxRelief:
+				typeof draft.taxRelief === "string" &&
+				["yes", "no"].includes(draft.taxRelief.trim().toLowerCase())
+					? draft.taxRelief.trim().toLowerCase()
+					: "",
 			taxReliefDetails: stringValue(draft, "taxReliefDetails", ""),
-			softwareName: stringValue(draft, "softwareName", "Quanby POS + Accounting"),
-			softwareVersion: stringValue(draft, "softwareVersion", "1.0.0"),
-			posSupplierName: stringValue(draft, "posSupplierName", ""),
-			posSupplierTin: stringValue(draft, "posSupplierTin", ""),
-			posSupplierAddress: stringValue(draft, "posSupplierAddress", ""),
-			posSupplierAccreditationNo: stringValue(draft, "posSupplierAccreditationNo", ""),
-			posSupplierAccreditationIssuedAt: stringValue(draft, "posSupplierAccreditationIssuedAt", ""),
-			posSupplierAccreditationValidUntil: stringValue(
-				draft,
-				"posSupplierAccreditationValidUntil",
-				""
-			),
-			complianceNotes: stringValue(draft, "complianceNotes", ""),
+			...provider,
 			status: companyStatus(draft.status),
 			issuingScope: normalizedScope,
 			invoiceStrategy: invoiceStrategyForScope(),
@@ -1227,12 +1324,8 @@ export class SetupService {
 			defaultServicesInvoiceTitle: "Service Invoice",
 		}
 
-		if (company.tin === SEEDED_COMPANY_TIN || company.tin === UI_PLACEHOLDER_SETUP_TIN) {
-			company.tin = generatedTinForUser(userId)
-		}
-
 		if (existingCompanyId) {
-			await this.db.execute(sql`
+			await db.execute(sql`
 				UPDATE "companies"
 				SET
 					"legal_name" = ${company.legalName},
@@ -1254,15 +1347,6 @@ export class SetupService {
 					"vat_taxpayer_classification" = ${company.vatTaxpayerClassification},
 					"tax_relief" = ${company.taxRelief},
 					"tax_relief_details" = ${company.taxReliefDetails || null},
-					"software_name" = ${company.softwareName},
-					"software_version" = ${company.softwareVersion},
-					"pos_supplier_name" = ${company.posSupplierName || null},
-					"pos_supplier_tin" = ${company.posSupplierTin || null},
-					"pos_supplier_address" = ${company.posSupplierAddress || null},
-					"pos_supplier_accreditation_no" = ${company.posSupplierAccreditationNo || null},
-					"pos_supplier_accreditation_issued_at" = ${company.posSupplierAccreditationIssuedAt || null}::timestamp,
-					"pos_supplier_accreditation_valid_until" = ${company.posSupplierAccreditationValidUntil || null}::timestamp,
-					"compliance_notes" = ${company.complianceNotes || null},
 					"status" = ${company.status}::company_status,
 					"issuing_scope" = ${company.issuingScope}::issuing_scope,
 					"invoice_strategy" = ${company.invoiceStrategy}::invoice_strategy,
@@ -1276,7 +1360,7 @@ export class SetupService {
 		}
 
 		const existingByTin = rowsFromExecuteResult<{ id: string }>(
-			await this.db.execute(sql`
+			await db.execute(sql`
 				SELECT "id"
 				FROM "companies"
 				WHERE "tin" = ${company.tin}
@@ -1285,30 +1369,11 @@ export class SetupService {
 		)[0]
 
 		if (existingByTin?.id) {
-			if (!("tin" in draft) || company.tin === SEEDED_COMPANY_TIN) {
-				company.tin = generatedTinForUser(userId)
-			} else {
-				throw new ConflictException("TIN is already used by another company profile.")
-			}
-		}
-
-		const fallbackByTin = rowsFromExecuteResult<{ id: string }>(
-			await this.db.execute(sql`
-				SELECT "id"
-				FROM "companies"
-				WHERE "tin" = ${company.tin}
-				LIMIT 1
-			`)
-		)[0]
-
-		if (fallbackByTin?.id) {
-			throw new ConflictException(
-				"Generated setup TIN is already used. Please enter your company TIN."
-			)
+			throw new ConflictException("TIN is already used by another company profile.")
 		}
 
 		const inserted = rowsFromExecuteResult<{ id: string }>(
-			await this.db.execute(sql`
+			await db.execute(sql`
 				INSERT INTO "companies" (
 					"accounts_initialized_at",
 					"tax_codes_initialized_at",
@@ -1398,7 +1463,7 @@ export class SetupService {
 			throw new Error("Unable to save company profile.")
 		}
 
-		await this.db.execute(sql`
+		await db.execute(sql`
 			UPDATE "users"
 			SET "company_id" = ${inserted.id}
 			WHERE "id" = ${userId}
@@ -1415,11 +1480,12 @@ export class SetupService {
 		balance: string,
 		isPostingAccount = true,
 		executor: Pick<typeof this.db, "execute"> = this.db,
-		draft: SetupDraft = {}
+		draft: SetupDraft = {},
+		insertOnly = false
 	) {
 		const now = new Date()
 		const status = accountStatus(draft.status)
-		await executor.execute(sql`
+		const result = await executor.execute(sql`
 			INSERT INTO "chart_of_accounts" (
 				"company_id",
 				"account_code",
@@ -1449,6 +1515,10 @@ export class SetupService {
 				${now}
 			)
 			ON CONFLICT ("company_id", "account_code")
+			${
+				insertOnly
+					? sql`DO NOTHING`
+					: sql`
 			DO UPDATE SET
 				"account_name" = EXCLUDED."account_name",
 				"account_type" = EXCLUDED."account_type",
@@ -1459,12 +1529,15 @@ export class SetupService {
 				"status" = EXCLUDED."status",
 				"account_notes" = EXCLUDED."account_notes",
 				"updated_at" = EXCLUDED."updated_at"
+			`
+			}
+			${insertOnly ? sql`RETURNING id` : sql``}
 		`)
+		if (insertOnly && !rowsFromExecuteResult(result).length)
+			throw new ConflictException("This code already exists in your company.")
 	}
 
 	private async ensureRequiredAccounts(companyId: string, draft: SetupDraft = {}) {
-		await this.initializeCompanyRecords(companyId, "accounts")
-
 		const draftCode = stringValue(draft, "accountCode", "")
 		const draftName = stringValue(draft, "accountName", "")
 		if (draftCode && draftName) {
@@ -1476,7 +1549,8 @@ export class SetupService {
 				normalBalance(draft.normalBalance),
 				booleanFromYesNo(draft.isPostingAccount, true),
 				this.db,
-				draft
+				draft,
+				true
 			)
 		}
 	}
@@ -1493,11 +1567,12 @@ export class SetupService {
 		birPaymentTaxTypeCode: string | null | undefined = undefined,
 		birPaymentAtc: string | null | undefined = undefined,
 		executor: Pick<typeof this.db, "execute"> = this.db,
-		draft: SetupDraft = {}
+		draft: SetupDraft = {},
+		insertOnly = false
 	) {
 		const now = new Date()
 		const status = accountStatus(draft.status)
-		await executor.execute(sql`
+		const result = await executor.execute(sql`
 			INSERT INTO "tax_configurations" (
 				"company_id",
 				"code",
@@ -1537,6 +1612,10 @@ export class SetupService {
 				${now}
 			)
 			ON CONFLICT ("company_id", "code")
+			${
+				insertOnly
+					? sql`DO NOTHING`
+					: sql`
 			DO UPDATE SET
 				"name" = EXCLUDED."name",
 				"tax_type" = EXCLUDED."tax_type",
@@ -1558,7 +1637,12 @@ export class SetupService {
 					ELSE EXCLUDED."bir_payment_atc"
 				END,
 				"updated_at" = EXCLUDED."updated_at"
+			`
+			}
+			${insertOnly ? sql`RETURNING id` : sql``}
 		`)
+		if (insertOnly && !rowsFromExecuteResult(result).length)
+			throw new ConflictException("This code already exists in your company.")
 	}
 
 	private async ensureTaxConfigurations(companyId: string, draft: SetupDraft = {}) {
@@ -1568,9 +1652,7 @@ export class SetupService {
 		const outputCode = stringValue(draft, "outputVatAccount", "").split(" - ")[0]?.trim()
 		if (values && !outputCode)
 			throw new BadRequestException("Choose an Output VAT account in your company.")
-		await this.ensureRequiredAccounts(companyId)
 		const effectiveFrom = values?.effectiveFrom ?? new Date()
-		await this.initializeCompanyRecords(companyId, "tax", effectiveFrom)
 
 		if (draftCode && draftName && values) {
 			const [outputAccount] = rowsFromExecuteResult<{ id: number }>(
@@ -1593,294 +1675,34 @@ export class SetupService {
 				nullableStringValue(draft, "birPaymentTaxTypeCode"),
 				nullableStringValue(draft, "birPaymentAtc"),
 				this.db,
-				draft
+				draft,
+				true
 			)
 		}
 	}
 
 	private async markSavedSetupStep(companyId: string, userId: string, step: SetupStep) {
-		if (!(await this.tableExists("setup_checklist"))) return
-
-		const now = new Date()
 		const columns = await this.getTableColumns("setup_checklist")
-		if (!columns.has("company_id")) return
-
-		const existing = rowsFromExecuteResult<{
-			id: number | null
-			status: string
-			companyMarkedComplete: boolean
-			companyProfileCompleted: boolean
-			chartOfAccountsCompleted: boolean
-			taxConfigurationCompleted: boolean
-			productsServicesCompleted: boolean
-			customersCompleted: boolean
-			usersRolesCompleted: boolean
-			completedById: string | null
-		}>(
+		const column = {
+			company: "company_profile_completed",
+			accounts: "chart_of_accounts_completed",
+			tax: "tax_configuration_completed",
+		}[step]
+		if (!columns.has("company_id") || !columns.has(column)) return
+		const existing = rowsFromExecuteResult<{ status: string; companyMarkedComplete: boolean }>(
 			await this.db.execute(sql`
-				SELECT
-					checklist."id",
-					${columns.has("status") ? sql`checklist."status"` : sql`'pending'`} AS "status",
-					(company."setup_completed_at" IS NOT NULL) AS "companyMarkedComplete",
-					${columns.has("company_profile_completed") ? sql`checklist."company_profile_completed"` : sql`false`} AS "companyProfileCompleted",
-					${columns.has("chart_of_accounts_completed") ? sql`checklist."chart_of_accounts_completed"` : sql`false`} AS "chartOfAccountsCompleted",
-					${columns.has("tax_configuration_completed") ? sql`checklist."tax_configuration_completed"` : sql`false`} AS "taxConfigurationCompleted",
-					${columns.has("products_services_completed") ? sql`checklist."products_services_completed"` : sql`false`} AS "productsServicesCompleted",
-					${columns.has("customers_completed") ? sql`checklist."customers_completed"` : sql`false`} AS "customersCompleted",
-					${columns.has("users_roles_completed") ? sql`checklist."users_roles_completed"` : sql`false`} AS "usersRolesCompleted",
-					${columns.has("completed_by_id") ? sql`checklist."completed_by_id"` : sql`NULL`} AS "completedById"
-				FROM "companies" company
-				LEFT JOIN "setup_checklist" checklist ON checklist."company_id" = company."id"
-				WHERE company."id" = ${companyId}
-				LIMIT 1
+				SELECT checklist.status, (company.setup_completed_at IS NOT NULL) AS "companyMarkedComplete"
+				FROM companies company LEFT JOIN setup_checklist checklist ON checklist.company_id = company.id
+				WHERE company.id = ${companyId}
 			`)
 		)[0]
-
 		if (existing?.status === "complete" || existing?.companyMarkedComplete) return
-
-		if (existing?.id) {
-			const sameUser = existing.completedById === userId
-			const values = {
-				company_profile_completed: sameUser
-					? existing.companyProfileCompleted || step === "company"
-					: step === "company",
-				chart_of_accounts_completed: sameUser
-					? existing.chartOfAccountsCompleted || step === "accounts"
-					: step === "accounts",
-				tax_configuration_completed: sameUser
-					? existing.taxConfigurationCompleted || step === "tax"
-					: step === "tax",
-				products_services_completed: sameUser ? existing.productsServicesCompleted : false,
-				customers_completed: sameUser ? existing.customersCompleted : false,
-				users_roles_completed: sameUser ? existing.usersRolesCompleted : false,
-				completed_by_id: userId,
-				status: "pending",
-				updated_at: now,
-			} satisfies Record<string, unknown>
-			const entries = Object.entries(values).filter(([column]) => columns.has(column))
-			if (entries.length === 0) return
-
-			await this.db.execute(sql`
-				UPDATE "setup_checklist"
-				SET ${sql.join(
-					entries.map(([column, value]) => sql`${quotedColumn(column)} = ${value}`),
-					sql`, `
-				)}
-				WHERE "id" = ${existing.id}
-			`)
-			return
-		}
-
-		const values = {
-			company_id: companyId,
-			company_profile_completed: step === "company",
-			chart_of_accounts_completed: step === "accounts",
-			tax_configuration_completed: step === "tax",
-			products_services_completed: false,
-			customers_completed: false,
-			users_roles_completed: false,
-			status: "pending",
-			completed_by_id: userId,
-			created_at: now,
-			updated_at: now,
-		} satisfies Record<string, unknown>
-		const entries = Object.entries(values).filter(([column]) => columns.has(column))
-
+		// A save by another company member never clears previously completed work.
 		await this.db.execute(sql`
-			INSERT INTO "setup_checklist" (
-				${sql.join(
-					entries.map(([column]) => quotedColumn(column)),
-					sql`, `
-				)}
-			)
-			VALUES (
-				${sql.join(
-					entries.map(([, value]) => sql`${value}`),
-					sql`, `
-				)}
-			)
-		`)
-	}
-
-	private async ensureStarterSetupData(companyId: string) {
-		const now = new Date()
-		const suffix = setupSuffix(companyId)
-		const customerNo = `SETUP-${suffix.slice(0, 8)}`
-		const productSku = `SETUP-PLATFORM-FEE-${suffix.slice(0, 8)}`
-
-		await this.db.execute(sql`
-			INSERT INTO "document_series" (
-				"company_id",
-				"document_type",
-				"document_title",
-				"prefix",
-				"start_no",
-				"next_no",
-				"end_no",
-				"atp_no",
-				"ptu_no",
-				"date_issued",
-				"is_vat",
-				"is_primary",
-				"status",
-				"is_active",
-				"notes",
-				"created_at",
-				"updated_at"
-			)
-			VALUES (
-				${companyId},
-				'invoice'::series_doc_type,
-				'Invoice',
-				${`INV-${suffix.slice(0, 4)}`},
-				5000001,
-				5000001,
-				5000500,
-				${`ATP-SETUP-2026-${suffix}`},
-				${`PTU-SETUP-2026-${suffix}`},
-				'2026-06-01',
-				true,
-				true,
-				'active'::document_series_status,
-				true,
-				'Starter BIR invoice series for first-login setup.',
-				${now},
-				${now}
-			)
-			ON CONFLICT DO NOTHING
-		`)
-
-		await this.db.execute(sql`
-			INSERT INTO "customers" (
-				"company_id",
-				"customer_no",
-				"type",
-				"name",
-				"tin",
-				"email",
-				"phone",
-				"address",
-				"credit_limit",
-				"ar_status",
-				"is_protected",
-				"notes",
-				"is_active",
-				"created_at",
-				"updated_at"
-			)
-			VALUES (
-				${companyId},
-				${customerNo},
-				'company'::customer_type,
-				${`Setup Customer ${suffix}`},
-				${`TMP-CUST-${suffix}`},
-				${`customer-${suffix.toLowerCase()}@quanbyit.com`},
-				'+63 2 8000 0000',
-				'Unit 1201 Ortigas Center, Pasig City, Metro Manila',
-				'150000.00',
-				'good_standing'::customer_ar_status,
-				true,
-				'Starter customer for first-login sales and receivable setup.',
-				true,
-				${now},
-				${now}
-			)
-			ON CONFLICT ("company_id", "customer_no")
-			DO UPDATE SET
-				"type" = EXCLUDED."type",
-				"name" = EXCLUDED."name",
-				"tin" = EXCLUDED."tin",
-				"email" = EXCLUDED."email",
-				"phone" = EXCLUDED."phone",
-				"address" = EXCLUDED."address",
-				"credit_limit" = EXCLUDED."credit_limit",
-				"ar_status" = EXCLUDED."ar_status",
-				"is_protected" = true,
-				"is_active" = true,
-				"updated_at" = ${now}
-		`)
-
-		const taxConfig = rowsFromExecuteResult<{ id: number }>(
-			await this.db.execute(sql`
-				SELECT "id"
-				FROM "tax_configurations"
-				WHERE "company_id" = ${companyId}
-					AND "code" = 'VAT12'
-					AND "is_active" = true
-				LIMIT 1
-			`)
-		)[0]
-		const salesAccount = rowsFromExecuteResult<{ id: number }>(
-			await this.db.execute(sql`
-				SELECT "id"
-				FROM "chart_of_accounts"
-				WHERE "company_id" = ${companyId}
-					AND "account_code" = '4010'
-					AND "is_active" = true
-					AND "is_posting_account" = true
-				LIMIT 1
-			`)
-		)[0]
-
-		if (!taxConfig?.id || !salesAccount?.id) return
-
-		await this.db.execute(sql`
-			INSERT INTO "products_services" (
-				"company_id",
-				"sku",
-				"barcode",
-				"name",
-				"description",
-				"type",
-				"unit",
-				"unit_price",
-				"cost",
-				"tax_config_id",
-				"sales_account_id",
-				"inventory_account_id",
-				"cogs_account_id",
-				"discountable",
-				"notes",
-				"status",
-				"created_at",
-				"updated_at"
-			)
-			VALUES (
-				${companyId},
-				${productSku},
-				${productSku},
-				${`Setup Platform Fee ${suffix}`},
-				'Platform access and accounting service fee.',
-				'service'::product_type,
-				'month',
-				'100.00',
-				'0.00',
-				${taxConfig.id},
-				${salesAccount.id},
-				null,
-				null,
-				false,
-				'Starter service item for first-login invoice setup.',
-				'active'::product_status,
-				${now},
-				${now}
-			)
-			ON CONFLICT ("company_id", "sku")
-			DO UPDATE SET
-				"barcode" = EXCLUDED."barcode",
-				"name" = EXCLUDED."name",
-				"description" = EXCLUDED."description",
-				"type" = EXCLUDED."type",
-				"unit" = EXCLUDED."unit",
-				"unit_price" = EXCLUDED."unit_price",
-				"cost" = EXCLUDED."cost",
-				"tax_config_id" = EXCLUDED."tax_config_id",
-				"sales_account_id" = EXCLUDED."sales_account_id",
-				"inventory_account_id" = null,
-				"cogs_account_id" = null,
-				"discountable" = false,
-				"status" = 'active'::product_status,
-				"updated_at" = ${now}
+			INSERT INTO setup_checklist (company_id, ${quotedColumn(column)}, completed_by_id)
+			VALUES (${companyId}, true, ${userId})
+			ON CONFLICT (company_id) DO UPDATE SET
+				${quotedColumn(column)} = true, updated_at = now()
 		`)
 	}
 

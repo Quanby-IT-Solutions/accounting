@@ -19,7 +19,7 @@ import {
 	users,
 } from "@repo/db/schema"
 
-import { requireCompanyActor } from "@/common/security/actor-policy"
+import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
 import { CanonicalPostingService } from "./canonical-posting.service"
@@ -108,9 +108,9 @@ export class AccountingEngineService {
 		_actorRole?: string
 	): Promise<BatchDetailOutput> {
 		const actor = await requireCompanyActor(generatedById)
-		if (!actor.isAdmin)
+		if (!canWriteCompanyAccounting(actor))
 			throw new ForbiddenException(
-				"Company administration is required for manual accounting batches."
+				"Company accounting access is required for manual accounting batches."
 			)
 		// Source services derive automatic journals from locked, authorized records.
 		// This endpoint accepts manual proposals only; callers cannot claim a sales,
@@ -208,8 +208,8 @@ export class AccountingEngineService {
 
 	async postBatch(input: PostInput, actorId: string): Promise<BatchDetailOutput> {
 		const actor = await requireCompanyActor(actorId)
-		if (!actor.isAdmin)
-			throw new ForbiddenException("Company administration is required for manual batches.")
+		if (!canWriteCompanyAccounting(actor))
+			throw new ForbiddenException("Company accounting access is required for manual batches.")
 		const batch = await this.getBatchRowForActor(input.id, actorId)
 
 		if (batch.status === "posted" || batch.status === "closed" || batch.journalEntryId) {
@@ -266,8 +266,8 @@ export class AccountingEngineService {
 
 	async retryBatch(input: RetryInput, actorId: string): Promise<BatchDetailOutput> {
 		const actor = await requireCompanyActor(actorId)
-		if (!actor.isAdmin)
-			throw new ForbiddenException("Company administration is required for manual batches.")
+		if (!canWriteCompanyAccounting(actor))
+			throw new ForbiddenException("Company accounting access is required for manual batches.")
 		const batch = await this.getBatchRowForActor(input.id, actorId)
 
 		if (batch.status === "posted" || batch.status === "closed") {
@@ -362,7 +362,7 @@ export class AccountingEngineService {
 
 	async setBatchStatus(input: SetStatusInput, actorId: string): Promise<BatchDetailOutput> {
 		const actor = await requireCompanyActor(actorId)
-		if (!actor.isAdmin)
+		if (!canWriteCompanyAccounting(actor))
 			throw new ForbiddenException("Company administration is required for batch review.")
 		const updated = await this.db.transaction(async tx => {
 			const [batch] = await tx
@@ -380,7 +380,7 @@ export class AccountingEngineService {
 					throw new BadRequestException("Only a queued manual batch can be marked reviewed.")
 				}
 				if (batch.generatedById === actorId)
-					throw new ForbiddenException("A different administrator must review this batch.")
+					throw new ForbiddenException("A different company reviewer must review this batch.")
 			} else if (input.status !== "closed" || batch.status !== "posted") {
 				throw new BadRequestException("Only a posted batch can be closed.")
 			}

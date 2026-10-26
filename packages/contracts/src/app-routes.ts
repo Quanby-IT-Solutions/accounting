@@ -354,6 +354,24 @@ export const APP_ROUTE_PATHS = VISITABLE_APP_ROUTES.map(route => route.path) as 
 export type AppRoutePath = (typeof APP_ROUTE_PATHS)[number]
 export type AppRouteCategory = (typeof VISITABLE_APP_ROUTES)[number]["category"]
 
+/** Tenant grants never include platform administration or another workspace's tools. */
+export const COMPANY_ADMIN_APP_ROUTE_PATHS: AppRoutePath[] = APP_ROUTE_PATHS.filter(
+	path =>
+		path === DASHBOARD_ROUTE ||
+		path === "/account" ||
+		path.startsWith("/accounting") ||
+		path === "/shared/suppliers-directory" ||
+		["/help", "/privacy", "/settings", "/compliance"].includes(path)
+)
+
+export const ACCOUNTANT_APP_ROUTE_PATHS: AppRoutePath[] = COMPANY_ADMIN_APP_ROUTE_PATHS.filter(
+	path =>
+		path !== USER_MANAGEMENT_ROUTE &&
+		path !== "/accounting/users-roles" &&
+		path !== "/accounting/company-profile" &&
+		path !== "/accounting/branch-setup"
+)
+
 export const DEFAULT_ALLOWED_USER_ROUTES = [DASHBOARD_ROUTE] as const
 
 export function isAppRoutePath(value: unknown): value is AppRoutePath {

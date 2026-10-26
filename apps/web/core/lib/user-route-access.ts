@@ -1,7 +1,7 @@
 import { cache } from "react"
 
 import {
-	APP_ROUTE_PATHS,
+	COMPANY_ADMIN_APP_ROUTE_PATHS,
 	DASHBOARD_ROUTE,
 	normalizeAllowedRoutes,
 	type AppRoutePath,
@@ -18,7 +18,7 @@ export type UserRouteAccess = {
 function fallbackRouteAccess(role?: string | null): UserRouteAccess {
 	if (role === "super_administrator") {
 		return {
-			allowedRoutes: normalizeAllowedRoutes(APP_ROUTE_PATHS),
+			allowedRoutes: normalizeAllowedRoutes(COMPANY_ADMIN_APP_ROUTE_PATHS),
 			restrictedRedirectPath: DASHBOARD_ROUTE,
 		}
 	}

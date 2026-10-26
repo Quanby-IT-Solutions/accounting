@@ -1,7 +1,12 @@
 import { z } from "zod"
 
-import { APP_ROLES, defaultAppRole } from "../../../app-roles.js"
-import { APP_ROUTE_PATHS, DASHBOARD_ROUTE, type AppRoutePath } from "../../../app-routes.js"
+import { APP_ROLES } from "../../../app-roles.js"
+import {
+	ACCOUNTANT_APP_ROUTE_PATHS,
+	APP_ROUTE_PATHS,
+	DASHBOARD_ROUTE,
+	type AppRoutePath,
+} from "../../../app-routes.js"
 
 export const UserRoleSchema = z.enum(APP_ROLES)
 export const UserTypeSchema = z.enum(["SuperAdmin"])
@@ -26,8 +31,8 @@ export const CreateUserSchema = z.object({
 	position: z.string().optional(),
 	userType: UserTypeSchema.optional(),
 	officeId: z.string().nullable().optional(),
-	role: UserRoleSchema.default(defaultAppRole()),
-	allowedRoutes: z.array(AppRoutePathSchema).default([DASHBOARD_ROUTE]),
+	role: UserRoleSchema.default("accountant"),
+	allowedRoutes: z.array(AppRoutePathSchema).default(ACCOUNTANT_APP_ROUTE_PATHS),
 	restrictedRedirectPath: AppRoutePathSchema.default(DASHBOARD_ROUTE),
 	phoneNumber: z.string().optional(),
 	address: z.string().optional(),
@@ -73,6 +78,9 @@ export const UserIdSchema = z.object({
 
 export const UserSchema = z.object({
 	id: z.string(),
+	companyId: z.string().uuid().nullable(),
+	isAdmin: z.boolean(),
+	isPlatformAdmin: z.boolean(),
 	email: z.string(),
 	name: z.string(),
 	firstname: z.string().nullable(),

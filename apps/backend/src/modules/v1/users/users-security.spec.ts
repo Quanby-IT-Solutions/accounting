@@ -49,11 +49,14 @@ jest.mock("@repo/db/schema", () =>
 )
 jest.mock("@repo/contracts", () => ({
 	APP_ROUTE_PATHS: ["/dashboard"],
+	ACCOUNTANT_APP_ROUTE_PATHS: ["/dashboard"],
+	COMPANY_ADMIN_APP_ROUTE_PATHS: ["/dashboard", "/users"],
 	DASHBOARD_ROUTE: "/dashboard",
 	USER_MANAGEMENT_ROUTE: "/users",
 	normalizeAllowedRoutes: (routes: unknown) => routes,
 }))
 jest.mock("@/common/security/actor-policy", () => ({
+	...jest.requireActual("@/common/security/actor-policy"),
 	requireCurrentActor: jest.fn(),
 	assertPlatformAdministrator: jest.fn(),
 	isPlatformAdministrator: jest.fn(() => false),
@@ -69,6 +72,9 @@ const owner = {
 	role: "super_administrator",
 	isSuspended: false,
 }
+afterEach(() => {
+	delete process.env.PLATFORM_ADMIN_USER_IDS
+})
 function fixture() {
 	const target: any = Object.create(UsersService.prototype)
 	target.findOne = jest.fn().mockResolvedValue(owner)
@@ -129,9 +135,8 @@ describe("authorized credential and signature changes", () => {
 	it("does not allow an authenticated legacy administrator to reset another user's password", async () => {
 		const s = fixture()
 		await expect(s.resetPassword("b", "new-password", { actorId: "a" })).rejects.toThrow(
-			"Platform administrator"
+			"Company administrator"
 		)
-		expect(s.findOne).not.toHaveBeenCalled()
 	})
 	it("requires the owner's current password even when the request labels itself an admin reset", async () => {
 		const s = fixture()
@@ -169,7 +174,8 @@ describe("authorized credential and signature changes", () => {
 	})
 	it("expires every target session after an explicitly approved administrative reset", async () => {
 		const s = fixture()
-		;(assertPlatformAdministrator as jest.Mock).mockResolvedValue(owner)
+		;(isPlatformAdministrator as jest.Mock).mockReturnValue(true)
+		process.env.PLATFORM_ADMIN_USER_IDS = "a"
 		await s.resetPassword("b", "new-password", { actorId: "a" })
 		expect(s.persistPassword.mock.calls[0][4]).toEqual({
 			mustChangePassword: true,

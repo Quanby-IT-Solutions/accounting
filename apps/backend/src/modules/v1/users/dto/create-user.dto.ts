@@ -1,7 +1,12 @@
 import { createZodDto } from "nestjs-zod"
 import { z } from "zod"
 
-import { APP_ROLES, APP_ROUTE_PATHS, DASHBOARD_ROUTE, defaultAppRole } from "@repo/contracts"
+import {
+	ACCOUNTANT_APP_ROUTE_PATHS,
+	APP_ROLES,
+	APP_ROUTE_PATHS,
+	DASHBOARD_ROUTE,
+} from "@repo/contracts"
 
 const createUserSchema = z.object({
 	companyId: z.string().uuid().optional(),
@@ -17,8 +22,8 @@ const createUserSchema = z.object({
 	position: z.string().optional(),
 	userType: z.enum(["SuperAdmin"]).optional(),
 	officeId: z.string().nullable().optional(),
-	role: z.enum(APP_ROLES).default(defaultAppRole()),
-	allowedRoutes: z.array(z.enum(APP_ROUTE_PATHS)).default([DASHBOARD_ROUTE]),
+	role: z.enum(APP_ROLES).default("accountant"),
+	allowedRoutes: z.array(z.enum(APP_ROUTE_PATHS)).default(ACCOUNTANT_APP_ROUTE_PATHS),
 	restrictedRedirectPath: z.enum(APP_ROUTE_PATHS).default(DASHBOARD_ROUTE),
 	phoneNumber: z.string().optional(),
 	address: z.string().optional(),

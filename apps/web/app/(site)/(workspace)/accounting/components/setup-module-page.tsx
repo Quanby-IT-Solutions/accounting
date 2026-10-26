@@ -7,7 +7,6 @@ import { usePathname, useRouter } from "next/navigation"
 import {
 	ArrowLeft01Icon,
 	ArrowRight01Icon,
-	CheckmarkCircle02Icon,
 	LogoutIcon,
 	Search01Icon,
 } from "@hugeicons/core-free-icons"
@@ -32,6 +31,7 @@ import { Label } from "@/core/components/ui/label"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
+import { SETUP_FLOW_STEPS } from "@/core/lib/setup-progress"
 import { authClient } from "@/services/better-auth/auth-client"
 import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import { useSignOutMutation } from "@/features/auth/api/session.hooks"
@@ -39,7 +39,8 @@ import { ModulePagination, ModuleTableShell } from "@/features/gam/components/mo
 
 import { CompanyLogoUpload } from "./company-logo-upload"
 import { SetupLoadingSkeleton } from "./setup-loading-skeleton"
-import { useSetupOnboardingMode } from "./setup-onboarding-context"
+import { useSetupOnboardingMode, useSetupProgress } from "./setup-onboarding-context"
+import { SetupStepNavigation, SkipSetupStepButton } from "./setup-step-navigation"
 
 export type SetupRecord = {
 	id: string
@@ -130,44 +131,18 @@ export type SetupModulePageProps = {
 
 const DEFAULT_STATUSES = ["All", "Draft", "Active", "For Review", "Archived"] as const
 const PAGE_SIZE = 10
-const SETUP_FLOW_STEPS = [
-	{
-		label: "Company",
-		title: "Company Profile",
-		href: "/accounting/company-profile",
-	},
-	{
-		label: "Accounts",
-		title: "Chart of Accounts",
-		href: "/accounting/chart-of-accounts",
-	},
-	{
-		label: "Tax",
-		title: "Tax Configuration",
-		href: "/accounting/tax-configuration",
-	},
-	{
-		label: "Template",
-		title: "Invoice Template",
-		href: "/accounting/receipt-template",
-	},
-	{
-		label: "Opening",
-		title: "Opening Trial Balance",
-		href: "/accounting/opening-trial-balance",
-	},
-] as const
-
 export function SetupOnboardingShell({
 	title,
 	description,
 	children,
 	maxWidth = "max-w-5xl",
+	busy = false,
 }: {
 	title: string
 	description: string
 	children: ReactNode
 	maxWidth?: string
+	busy?: boolean
 }) {
 	const pathname = usePathname()
 	const signOutMutation = useSignOutMutation()
@@ -212,53 +187,7 @@ export function SetupOnboardingShell({
 					</div>
 				</header>
 
-				<nav className="bg-background/95 dark:border-border overflow-x-auto rounded-2xl border border-slate-200 p-2 shadow-sm backdrop-blur">
-					<div className="grid min-w-220 grid-cols-5 gap-2">
-						{SETUP_FLOW_STEPS.map((step, index) => {
-							const isActive = index === activeStepIndex
-							const isDone = index < activeStepIndex
-							return (
-								<Link
-									key={step.href}
-									href={step.href}
-									className={`rounded-xl border px-3 py-3 text-left transition ${
-										isActive
-											? "border-[#d72f35] bg-[#d72f35] text-white shadow-sm shadow-[#ff4040]/20"
-											: isDone
-												? "border-[#204888]/20 bg-[#204888]/10 text-[#204888] dark:text-blue-300"
-												: "bg-background dark:border-border border-slate-200 text-slate-700 hover:bg-[#204888]/5 dark:text-slate-300"
-									}`}
-								>
-									<div className="flex items-center gap-2">
-										<span
-											className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-												isActive
-													? "dark:bg-card bg-white text-[#d72f35] dark:text-rose-400"
-													: isDone
-														? "bg-[#204888] text-white"
-														: "dark:bg-muted/65 bg-slate-100 text-slate-500 dark:text-slate-400"
-											}`}
-										>
-											{isDone ? (
-												<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-4" />
-											) : (
-												index + 1
-											)}
-										</span>
-										<span className="truncate text-sm font-semibold">{step.label}</span>
-									</div>
-									<div
-										className={`mt-1 truncate text-xs ${
-											isActive ? "text-white/85" : "text-slate-500 dark:text-slate-400"
-										}`}
-									>
-										{step.title}
-									</div>
-								</Link>
-							)
-						})}
-					</div>
-				</nav>
+				<SetupStepNavigation disabled={busy} />
 
 				<section
 					className={`mx-auto w-full ${maxWidth} bg-background overflow-hidden rounded-3xl border shadow-2xl shadow-slate-900/10`}
@@ -266,7 +195,9 @@ export function SetupOnboardingShell({
 					<div className="border-b px-5 py-5 md:px-7">
 						<div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
 							<div>
-								<Badge className="bg-[#204888] text-white hover:bg-[#204888]">Required setup</Badge>
+								<Badge className="bg-[#204888] text-white hover:bg-[#204888]">
+									Workspace setup
+								</Badge>
 								<h1 className="text-foreground mt-3 text-2xl font-semibold tracking-tight md:text-3xl">
 									{title}
 								</h1>
@@ -387,12 +318,19 @@ export function SetupModulePage({
 }: SetupModulePageProps) {
 	const { data: session, isPending } = authClient.useSession()
 	const isOnboarding = useSetupOnboardingMode()
+	const setupProgress = useSetupProgress()
 	const pathname = usePathname()
 	const router = useRouter()
 	const signOutMutation = useSignOutMutation()
 	const draftDefaults = isOnboarding ? (onboardingDefaultDraft ?? defaultDraft) : defaultDraft
+	const draftCompanyId = useRef(setupProgress.state.companyId)
+	if (!draftCompanyId.current && setupProgress.state.companyId)
+		draftCompanyId.current = setupProgress.state.companyId
+	const retainedDraft =
+		isOnboarding && setupStep === "company" ? setupProgress.drafts.company : undefined
 	const [hasMounted, setHasMounted] = useState(false)
 	const [recordsLoading, setRecordsLoading] = useState(Boolean(initialLoad))
+	const profileReadSucceeded = useRef(!initialLoad)
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [rows, setRows] = useState<SetupRecord[]>(() => (initialLoad ? [] : records))
 	const [search, setSearch] = useState("")
@@ -408,7 +346,11 @@ export function SetupModulePage({
 		record: SetupRecord
 	} | null>(null)
 	const [draft, setDraft] = useState<SetupRecord>(() =>
-		deriveDraft ? deriveDraft(makeDraft(fields, draftDefaults)) : makeDraft(fields, draftDefaults)
+		retainedDraft
+			? ({ ...retainedDraft } as SetupRecord)
+			: deriveDraft
+				? deriveDraft(makeDraft(fields, draftDefaults))
+				: makeDraft(fields, draftDefaults)
 	)
 	const [formError, setFormError] = useState<string | null>(null)
 	const [savedStepAt, setSavedStepAt] = useState<string | null>(null)
@@ -478,28 +420,24 @@ export function SetupModulePage({
 	}, [])
 
 	useEffect(() => {
+		if (isOnboarding && setupStep === "company" && !recordsLoading && profileReadSucceeded.current)
+			setupProgress.storeDraft("company", draft, draftCompanyId.current)
+	}, [draft, isOnboarding, setupStep, recordsLoading, setupProgress.storeDraft])
+
+	useEffect(() => {
 		if (!initialLoad) return
 		let active = true
 		const revision = snapshotRevision.current
-		;(async () => {
-			if (isOnboarding && showOnboardingRecords && setupStep) {
-				const response = await fetch("/api/v1/setup/initialize-records", {
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ module: setupStep }),
-				})
-				if (!response.ok)
-					throw new Error("Unable to load setup records. Save Company Profile first.")
-			}
-			return initialLoad()
-		})()
+		initialLoad()
 			.then(loaded => {
 				if (!active || revision !== snapshotRevision.current) return
+				profileReadSucceeded.current = true
 				// Render only records returned for the authenticated company.
 				setRows(loaded)
 				if (isOnboarding && profileLayout && loaded[0]) {
 					setSelectedRecord(loaded[0])
-					setDraft(deriveDraft ? deriveDraft({ ...loaded[0] }) : { ...loaded[0] })
+					if (!retainedDraft)
+						setDraft(deriveDraft ? deriveDraft({ ...loaded[0] }) : { ...loaded[0] })
 				}
 			})
 			.catch(error => {
@@ -702,6 +640,12 @@ export function SetupModulePage({
 		} = {}
 	) {
 		if (mutationPending.current) return false
+		if (setupStep === "company" && initialLoad && !profileReadSucceeded.current) {
+			setFormError(
+				"Reload this page before saving. Your existing company profile could not be loaded."
+			)
+			return false
+		}
 		if (isUploadingImage) {
 			setFormError("Please wait for the logo upload to finish.")
 			return false
@@ -836,6 +780,8 @@ export function SetupModulePage({
 			return false
 		}
 
+		if (setupStep === "company") setupProgress.clearDraft("company")
+		void setupProgress.refresh()
 		setFormError(null)
 		setSavedStepAt(new Date().toLocaleString("en-PH"))
 		return true
@@ -863,7 +809,7 @@ export function SetupModulePage({
 				return
 			}
 
-			const response = await fetch("/api/v1/setup/complete", {
+			const response = await fetch("/api/v1/setup/finish-onboarding", {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -944,7 +890,7 @@ export function SetupModulePage({
 					<DialogDescription>
 						{dialogMode === "view"
 							? selectedRecord?.referenceNo
-							: (formDescription ?? "Required setup fields are marked by the form labels.")}
+							: (formDescription ?? "Workspace setup fields are marked by the form labels.")}
 					</DialogDescription>
 				</DialogHeader>
 
@@ -1125,60 +1071,16 @@ export function SetupModulePage({
 						</div>
 					</header>
 
-					<nav className="bg-background/95 dark:border-border overflow-x-auto rounded-2xl border border-slate-200 p-2 shadow-sm backdrop-blur">
-						<div className="grid min-w-220 grid-cols-5 gap-2">
-							{SETUP_FLOW_STEPS.map((step, index) => {
-								const isActive = index === activeStepIndex
-								const isDone = index < activeStepIndex
-								return (
-									<Link
-										key={step.href}
-										href={step.href}
-										className={`rounded-xl border px-3 py-3 text-left transition ${
-											isActive
-												? "border-[#d72f35] bg-[#d72f35] text-white shadow-sm shadow-[#ff4040]/20"
-												: isDone
-													? "border-[#204888]/20 bg-[#204888]/10 text-[#204888] dark:text-blue-300"
-													: "bg-background dark:border-border border-slate-200 text-slate-700 hover:bg-[#204888]/5 dark:text-slate-300"
-										}`}
-									>
-										<div className="flex items-center gap-2">
-											<span
-												className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-													isActive
-														? "dark:bg-card bg-white text-[#d72f35] dark:text-rose-400"
-														: isDone
-															? "bg-[#204888] text-white"
-															: "dark:bg-muted/65 bg-slate-100 text-slate-500 dark:text-slate-400"
-												}`}
-											>
-												{isDone ? (
-													<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-4" />
-												) : (
-													index + 1
-												)}
-											</span>
-											<span className="truncate text-sm font-semibold">{step.label}</span>
-										</div>
-										<div
-											className={`mt-1 truncate text-xs ${
-												isActive ? "text-white/85" : "text-slate-500 dark:text-slate-400"
-											}`}
-										>
-											{step.title}
-										</div>
-									</Link>
-								)
-							})}
-						</div>
-					</nav>
+					<SetupStepNavigation
+						disabled={isSaving || isCompletingSetup || isUploadingImage || isRowActionSaving}
+					/>
 
 					<section className="bg-background mx-auto w-full max-w-5xl rounded-3xl border shadow-2xl shadow-slate-900/10">
 						<div className="border-b px-5 py-5 md:px-7">
 							<div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
 								<div>
 									<Badge className="bg-[#204888] text-white hover:bg-[#204888]">
-										Required setup
+										Workspace setup
 									</Badge>
 									<h1 className="text-foreground mt-3 text-2xl font-semibold tracking-tight md:text-3xl">
 										{title}
@@ -1189,6 +1091,8 @@ export function SetupModulePage({
 								</div>
 							</div>
 						</div>
+
+						{beforeContent ? <div className="px-5 pt-5 md:px-7">{beforeContent}</div> : null}
 
 						{!showOnboardingRecords ? (
 							<div className="p-5 md:p-7">
@@ -1417,6 +1321,12 @@ export function SetupModulePage({
 								<div className="text-sm font-medium text-[#204888] dark:text-blue-300">
 									Saved {savedStepAt}
 								</div>
+							) : null}
+							{setupStep ? (
+								<SkipSetupStepButton
+									step={setupStep}
+									disabled={isSaving || isCompletingSetup || isUploadingImage || isRowActionSaving}
+								/>
 							) : null}
 							<Button
 								type="button"

@@ -16,7 +16,11 @@ import { useLoginMutation } from "../api/login.hooks"
 import { LoginSchema } from "../api/login.schema"
 import { ForgotPasswordModal } from "./forgot-password-modal"
 
-export function LoginForm({ className, ...props }: React.ComponentProps<"div">) {
+export function LoginForm({
+	className,
+	registered = false,
+	...props
+}: React.ComponentProps<"div"> & { registered?: boolean }) {
 	const { mutateAsync: login, isPending, isError, error } = useLoginMutation()
 	const [isReady, setIsReady] = useState(false)
 	useEffect(() => setIsReady(true), [])
@@ -58,11 +62,11 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 				}}
 			>
 				<div className="mb-8">
-					<div className="mb-5 inline-flex items-center gap-2 text-[10px] font-bold tracking-[0.2em] text-[var(--auth-badge-foreground)] uppercase">
+					<div className="mb-5 inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--auth-badge-foreground)]">
 						<span className="size-1.5 rounded-full bg-[var(--auth-badge-dot)]" />
 						Welcome back
 					</div>
-					<h1 className="text-[clamp(2rem,3vw,2.5rem)] leading-[1.05] font-semibold tracking-[-0.05em] text-[var(--auth-foreground)]">
+					<h1 className="text-[clamp(2rem,3vw,2.5rem)] font-semibold leading-[1.05] tracking-[-0.05em] text-[var(--auth-foreground)]">
 						Sign in to <span className="text-[var(--auth-title-accent)]">QAcctg</span>
 					</h1>
 					<p className="mt-3 text-[15px] leading-6 text-[var(--auth-muted)]">
@@ -73,10 +77,15 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 				<AuthPageNavigation active="login" />
 
 				<FieldGroup className="w-full space-y-5">
+					{registered ? (
+						<p role="status" className="rounded-lg border p-3 text-sm">
+							Your account was created. Please sign in to continue.
+						</p>
+					) : null}
 					{isError ? (
 						<div
 							role="alert"
-							className="rounded-lg border border-[var(--auth-error-border)]/40 bg-[var(--auth-error-background)] p-3 text-xs text-[var(--auth-error-foreground)]"
+							className="border-[var(--auth-error-border)]/40 rounded-lg border bg-[var(--auth-error-background)] p-3 text-xs text-[var(--auth-error-foreground)]"
 						>
 							{error instanceof Error ? error.message : "An unexpected error occurred"}
 						</div>
@@ -97,7 +106,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 									<div className="relative">
 										<HugeiconsIcon
 											icon={Mail01Icon}
-											className="pointer-events-none absolute top-1/2 left-4 z-10 size-4 -translate-y-1/2 text-[var(--auth-muted)]"
+											className="pointer-events-none absolute left-4 top-1/2 z-10 size-4 -translate-y-1/2 text-[var(--auth-muted)]"
 											strokeWidth={2}
 										/>
 										<Input
@@ -112,7 +121,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 											autoComplete="email"
 											required
 											disabled={!isReady || isPending}
-											className="h-13 rounded-[10px] border-[var(--auth-border)] bg-[var(--auth-surface)] pr-4 pl-11 text-[15px] text-[var(--auth-foreground)] shadow-none placeholder:text-[var(--auth-placeholder)] focus-visible:border-[var(--auth-focus)] focus-visible:ring-[var(--auth-focus)]/15 dark:bg-[var(--auth-surface)] dark:disabled:bg-[var(--auth-surface-muted)]"
+											className="h-13 focus-visible:ring-[var(--auth-focus)]/15 rounded-[10px] border-[var(--auth-border)] bg-[var(--auth-surface)] pl-11 pr-4 text-[15px] text-[var(--auth-foreground)] shadow-none placeholder:text-[var(--auth-placeholder)] focus-visible:border-[var(--auth-focus)] dark:bg-[var(--auth-surface)] dark:disabled:bg-[var(--auth-surface-muted)]"
 										/>
 									</div>
 									{isInvalid ? <FieldError errors={field.state.meta.errors} /> : null}
@@ -138,7 +147,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 											type="button"
 											variant="link"
 											onClick={() => setForgotPasswordOpen(true)}
-											className="h-auto p-0 text-xs font-medium text-[var(--auth-primary-soft)] normal-case hover:text-[var(--auth-foreground)]"
+											className="h-auto p-0 text-xs font-medium normal-case text-[var(--auth-primary-soft)] hover:text-[var(--auth-foreground)]"
 										>
 											Forgot password?
 										</Button>
@@ -146,7 +155,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 									<div className="relative">
 										<HugeiconsIcon
 											icon={LockIcon}
-											className="pointer-events-none absolute top-1/2 left-4 z-10 size-4 -translate-y-1/2 text-[var(--auth-muted)]"
+											className="pointer-events-none absolute left-4 top-1/2 z-10 size-4 -translate-y-1/2 text-[var(--auth-muted)]"
 											strokeWidth={2}
 										/>
 										<PasswordInput
@@ -160,7 +169,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
 											autoComplete="current-password"
 											disabled={!isReady || isPending}
 											placeholder="Enter your password"
-											className="h-13 rounded-[10px] border-[var(--auth-border)] bg-[var(--auth-surface)] pr-10 pl-11 text-[15px] text-[var(--auth-foreground)] shadow-none placeholder:text-[var(--auth-placeholder)] focus-visible:border-[var(--auth-focus)] focus-visible:ring-[var(--auth-focus)]/15 dark:bg-[var(--auth-surface)] dark:disabled:bg-[var(--auth-surface-muted)]"
+											className="h-13 focus-visible:ring-[var(--auth-focus)]/15 rounded-[10px] border-[var(--auth-border)] bg-[var(--auth-surface)] pl-11 pr-10 text-[15px] text-[var(--auth-foreground)] shadow-none placeholder:text-[var(--auth-placeholder)] focus-visible:border-[var(--auth-focus)] dark:bg-[var(--auth-surface)] dark:disabled:bg-[var(--auth-surface-muted)]"
 										/>
 									</div>
 									{isInvalid ? <FieldError errors={field.state.meta.errors} /> : null}
@@ -210,9 +219,9 @@ function CheckingProfileOverlay() {
 		<div className="fixed inset-0 z-50 grid place-items-center bg-[var(--auth-overlay)] px-6 text-[var(--auth-foreground)] backdrop-blur-md">
 			<div className="flex w-full max-w-[320px] flex-col items-center text-center">
 				<div className="relative grid size-24 place-items-center">
-					<div className="absolute inset-0 rounded-full border-2 border-[var(--auth-primary)]/20" />
-					<div className="absolute inset-2 animate-spin rounded-full border-2 border-transparent border-t-[var(--auth-primary-hover)] border-r-[var(--auth-success)]" />
-					<div className="absolute inset-5 animate-pulse rounded-full bg-[var(--auth-primary)]/15" />
+					<div className="border-[var(--auth-primary)]/20 absolute inset-0 rounded-full border-2" />
+					<div className="absolute inset-2 animate-spin rounded-full border-2 border-transparent border-r-[var(--auth-success)] border-t-[var(--auth-primary-hover)]" />
+					<div className="bg-[var(--auth-primary)]/15 absolute inset-5 animate-pulse rounded-full" />
 					<div className="size-9 rounded-full bg-[var(--auth-primary)] shadow-[var(--auth-spinner-shadow)]" />
 				</div>
 				<div className="mt-5 space-y-2">

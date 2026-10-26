@@ -1,6 +1,11 @@
 import { cache } from "react"
 
 import { getCookieHeader } from "@/core/lib/cookie-utils"
+import {
+	EMPTY_SETUP_PROGRESS,
+	normalizeSetupProgress,
+	type SetupProgressState,
+} from "@/core/lib/setup-progress"
 import { getApiUrl } from "@/core/lib/utils"
 
 export const SETUP_START_PATH = "/accounting/company-profile"
@@ -27,15 +32,12 @@ type SetupRequirementKey =
 	| "customers"
 	| "usersRoles"
 
-export type SetupCompletionState = {
-	companyId: string | null
-	isComplete: boolean
+export type SetupCompletionState = SetupProgressState & {
 	requirements: Record<SetupRequirementKey, boolean>
 }
 
 const INCOMPLETE_STATE: SetupCompletionState = {
-	companyId: null,
-	isComplete: false,
+	...EMPTY_SETUP_PROGRESS,
 	requirements: {
 		companyProfile: false,
 		chartOfAccounts: false,
@@ -73,7 +75,9 @@ export async function loadSetupCompletionState(): Promise<SetupCompletionState> 
 		if (!response.ok) return INCOMPLETE_STATE
 
 		const state = (await response.json().catch(() => null)) as unknown
-		return isSetupCompletionState(state) ? state : INCOMPLETE_STATE
+		return isSetupCompletionState(state)
+			? { ...state, ...normalizeSetupProgress(state) }
+			: INCOMPLETE_STATE
 	} catch (error) {
 		console.error("[setup-completion] Failed to load setup completion state.", error)
 		return INCOMPLETE_STATE

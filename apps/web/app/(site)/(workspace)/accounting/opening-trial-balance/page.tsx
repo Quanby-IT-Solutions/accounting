@@ -27,7 +27,8 @@ import {
 
 import { SetupLoadingSkeleton } from "../components/setup-loading-skeleton"
 import { SetupOnboardingShell } from "../components/setup-module-page"
-import { useSetupOnboardingMode } from "../components/setup-onboarding-context"
+import { useSetupOnboardingMode, useSetupProgress } from "../components/setup-onboarding-context"
+import { SkipSetupStepButton } from "../components/setup-step-navigation"
 
 const moduleSlug = "opening-trial-balance"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
@@ -58,6 +59,7 @@ export default function OpeningTrialBalancePage() {
 	const { data: session, isPending } = authClient.useSession()
 	const router = useRouter()
 	const isOnboarding = useSetupOnboardingMode()
+	const setupProgress = useSetupProgress()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [rows, setRows] = useState<OpeningBalanceRow[]>([])
 	const [savedAt, setSavedAt] = useState<string | null>(null)
@@ -177,6 +179,7 @@ export default function OpeningTrialBalancePage() {
 			throw new Error("Opening debit and credit totals must be balanced.")
 		}
 
+		if (!setupProgress.state.companyId) await setupProgress.skipStep("company")
 		const response = await fetch("/api/accounting/opening-trial-balance", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
@@ -194,6 +197,7 @@ export default function OpeningTrialBalancePage() {
 		}
 
 		setSavedAt(new Date().toLocaleString("en-PH"))
+		void setupProgress.refresh()
 	}
 
 	async function removeBalance(code: string) {
@@ -216,7 +220,7 @@ export default function OpeningTrialBalancePage() {
 		setFinishError(null)
 		try {
 			await saveOpeningBalances()
-			const response = await fetch("/api/v1/setup/complete", {
+			const response = await fetch("/api/v1/setup/finish-onboarding", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 			})
@@ -343,7 +347,8 @@ export default function OpeningTrialBalancePage() {
 								{!rows.length ? (
 									<tr>
 										<td colSpan={6} className="text-muted-foreground p-8 text-center">
-											No opening balances yet. Add balances for your company accounts.
+											No opening balances yet. Add balances for your company accounts. You can
+											return to Accounts to add accounts or apply a preset.
 										</td>
 									</tr>
 								) : null}
@@ -389,12 +394,13 @@ export default function OpeningTrialBalancePage() {
 						>
 							Previous
 						</Button>
+						<SkipSetupStepButton step="opening" disabled={isSaving || isFinishing} />
 						<Button
 							type="button"
 							onClick={handleFinishSetup}
 							disabled={isSaving || isFinishing || Math.abs(totals.variance) >= 0.01}
 						>
-							{isFinishing ? "Completing Setup..." : "Finish Setup"}
+							{isFinishing ? "Completing Setup..." : "Save and open workspace"}
 						</Button>
 					</footer>
 				) : null}
@@ -486,6 +492,7 @@ export default function OpeningTrialBalancePage() {
 				title={accountingModule.title}
 				description={accountingModule.description}
 				maxWidth="max-w-6xl"
+				busy={isSaving || isFinishing}
 			>
 				<div className="p-5 md:p-7">{openingBalanceBody}</div>
 			</SetupOnboardingShell>

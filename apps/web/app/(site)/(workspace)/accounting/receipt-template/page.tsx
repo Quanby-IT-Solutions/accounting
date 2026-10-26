@@ -32,6 +32,7 @@ import {
 	DEFAULT_ISSUING_SCOPE,
 	normalizeIssuingScope,
 } from "@/core/lib/bir-document-labels"
+import { companyDraftTemplateDefaults } from "@/core/lib/setup-progress"
 import { cn, getApiUrl } from "@/core/lib/utils"
 import { authClient } from "@/services/better-auth/auth-client"
 import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
@@ -49,7 +50,8 @@ import {
 
 import { SetupLoadingSkeleton } from "../components/setup-loading-skeleton"
 import { SetupOnboardingShell } from "../components/setup-module-page"
-import { useSetupOnboardingMode } from "../components/setup-onboarding-context"
+import { useSetupOnboardingMode, useSetupProgress } from "../components/setup-onboarding-context"
+import { SkipSetupStepButton } from "../components/setup-step-navigation"
 
 const emptyTemplate: ReceiptTemplateSettings = {
 	...DEFAULT_RECEIPT_TEMPLATE,
@@ -190,6 +192,10 @@ export default function ReceiptTemplatePage() {
 	const { data: session, isPending } = authClient.useSession()
 	const router = useRouter()
 	const isOnboarding = useSetupOnboardingMode()
+	const setupProgress = useSetupProgress()
+	const companyDraft = setupProgress.drafts.company
+	const [saveError, setSaveError] = useState<string | null>(null)
+	const [isPreparingSave, setIsPreparingSave] = useState(false)
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [companyId, setCompanyId] = useState("")
 	const [companyName, setCompanyName] = useState("")
@@ -214,6 +220,9 @@ export default function ReceiptTemplatePage() {
 		templateType
 	)
 	const updateTemplateMutation = useUpdateReceiptTemplateMutation()
+	const hasSavedTemplate = Boolean(templateQuery.data?.id)
+	const canSaveTemplate =
+		!companyLoading && (!companyId || (templateQuery.isSuccess && !templateQuery.isFetching))
 	const hasUnsavedChanges = useMemo(
 		() => templateSnapshot(template) !== savedSnapshot,
 		[template, savedSnapshot]
@@ -227,7 +236,7 @@ export default function ReceiptTemplatePage() {
 				companyName?: string
 				issuingScope?: string
 			}
-			setIssuingScope(normalizeIssuingScope(data.issuingScope))
+			setIssuingScope(normalizeIssuingScope(companyDraft?.issuingScope || data.issuingScope))
 			setCompanyId(data.companyId ?? "")
 			setCompanyName(data.companyName ?? "")
 		},
@@ -271,6 +280,7 @@ export default function ReceiptTemplatePage() {
 			footerHtml: templateQuery.data.footerHtml,
 			showVatBreakdown: templateQuery.data.showVatBreakdown,
 			showDraftBadge: templateQuery.data.showDraftBadge,
+			...(!templateQuery.data.id ? companyDraftTemplateDefaults(companyDraft) : {}),
 		}
 		setTemplate(loadedTemplate)
 		setSavedSnapshot(templateSnapshot(loadedTemplate))
@@ -309,16 +319,26 @@ export default function ReceiptTemplatePage() {
 					} | null
 				) => {
 					if (cancelled) return
-					const scope = normalizeIssuingScope(data?.issuingScope)
+					const scope = normalizeIssuingScope(companyDraft?.issuingScope || data?.issuingScope)
 					setIssuingScope(scope)
 					const nextTitle =
 						scope === "goods_and_services" ? "Sales Invoice" : birDocumentTitleForScope(scope)
 					setDocumentTitle(nextTitle)
 					setTemplate(prev => ({ ...prev, documentTitle: nextTitle }))
 					setCompanyId(data?.companyId ?? "")
-					setCompanyName(data?.companyName ?? "")
-					if (!data?.companyId)
-						setCompanyError("Save your Company Profile first to create your company workspace.")
+					setCompanyName(companyDraft?.legalName || data?.companyName || "")
+					if (!data?.companyId) {
+						// Show a draft preview without creating a company or a template on a read.
+						const preview = {
+							...emptyTemplate,
+							...companyDraftTemplateDefaults(companyDraft),
+							documentTitle: nextTitle,
+							templateType,
+						}
+						setTemplate(preview)
+						setSavedSnapshot(templateSnapshot(preview))
+						setHydratedTemplateKey(`:${templateType}`)
+					}
 				}
 			)
 			.catch(() => {
@@ -385,6 +405,7 @@ export default function ReceiptTemplatePage() {
 				title={pageTitle}
 				description="Customize your company's invoice template."
 				maxWidth="max-w-7xl"
+				busy={isPreparingSave || updateTemplateMutation.isPending || isUploadingLogo}
 			>
 				<div className="p-5 md:p-7">{content}</div>
 			</SetupOnboardingShell>
@@ -405,7 +426,7 @@ export default function ReceiptTemplatePage() {
 
 	function handleTemplateTypeChange(value: ReceiptTemplateType | null) {
 		if (!value || value === templateType) return
-		setHydratedTemplateKey("")
+		setHydratedTemplateKey(companyId ? "" : `:${value}`)
 		setTemplateType(value)
 		setTemplate(prev => ({
 			...prev,
@@ -415,38 +436,59 @@ export default function ReceiptTemplatePage() {
 	}
 
 	async function handleSave() {
-		if (!companyId || !templateQuery.isSuccess || templateQuery.isFetching) return
-		const savedTemplate = await updateTemplateMutation.mutateAsync({
-			companyId,
-			...template,
-			templateType,
-			documentTitle: activeDocumentTitle,
-		})
-		const nextTemplate = {
-			templateType: savedTemplate.templateType,
-			brandName: savedTemplate.brandName,
-			brandSubtitle: savedTemplate.brandSubtitle,
-			logoUrl: savedTemplate.logoUrl,
-			logoAlt: savedTemplate.logoAlt,
-			sellerRegisteredName: savedTemplate.sellerRegisteredName,
-			sellerTin: savedTemplate.sellerTin,
-			sellerAddress: savedTemplate.sellerAddress,
-			documentTitle: activeDocumentTitle,
-			accentColor: savedTemplate.accentColor,
-			footerHtml: savedTemplate.footerHtml,
-			showVatBreakdown: savedTemplate.showVatBreakdown,
-			showDraftBadge: savedTemplate.showDraftBadge,
+		if (!canSaveTemplate || isPreparingSave || updateTemplateMutation.isPending) return false
+		if (!template.brandName.trim()) {
+			setSaveError(
+				"Enter the company or brand name to save this template. You can also skip this step."
+			)
+			return false
 		}
-		setTemplate(nextTemplate)
-		setSavedSnapshot(templateSnapshot(nextTemplate))
-		setTemplateType(savedTemplate.templateType)
+		setSaveError(null)
+		setIsPreparingSave(true)
+		try {
+			const nextCompanyId = companyId || (await setupProgress.skipStep("company")).companyId
+			if (!nextCompanyId)
+				throw new Error("Unable to create your company workspace. Please try again.")
+			const savedTemplate = await updateTemplateMutation.mutateAsync({
+				companyId: nextCompanyId,
+				...template,
+				templateType,
+				documentTitle: activeDocumentTitle,
+			})
+			const nextTemplate = {
+				templateType: savedTemplate.templateType,
+				brandName: savedTemplate.brandName,
+				brandSubtitle: savedTemplate.brandSubtitle,
+				logoUrl: savedTemplate.logoUrl,
+				logoAlt: savedTemplate.logoAlt,
+				sellerRegisteredName: savedTemplate.sellerRegisteredName,
+				sellerTin: savedTemplate.sellerTin,
+				sellerAddress: savedTemplate.sellerAddress,
+				documentTitle: activeDocumentTitle,
+				accentColor: savedTemplate.accentColor,
+				footerHtml: savedTemplate.footerHtml,
+				showVatBreakdown: savedTemplate.showVatBreakdown,
+				showDraftBadge: savedTemplate.showDraftBadge,
+			}
+			setCompanyId(nextCompanyId)
+			setHydratedTemplateKey(`${nextCompanyId}:${templateType}`)
+			setTemplate(nextTemplate)
+			setSavedSnapshot(templateSnapshot(nextTemplate))
+			setTemplateType(savedTemplate.templateType)
+			await setupProgress.refresh()
+			return true
+		} catch (error) {
+			setSaveError(error instanceof Error ? error.message : "Unable to save this template.")
+			return false
+		} finally {
+			setIsPreparingSave(false)
+		}
 	}
 
 	async function handleOnboardingContinue() {
-		if (hasUnsavedChanges) {
-			await handleSave()
-		}
+		if ((hasUnsavedChanges || !hasSavedTemplate) && !(await handleSave())) return
 		router.push("/accounting/opening-trial-balance")
+		router.refresh()
 	}
 
 	async function handleLogoUpload(file: File | undefined) {
@@ -501,6 +543,18 @@ export default function ReceiptTemplatePage() {
 
 	const templateBody = (
 		<>
+			{!hasSavedTemplate ? (
+				<p className="bg-muted/50 mb-4 rounded-lg border p-3 text-sm">
+					This is an unsaved template preview. Company details come from your saved profile or the
+					draft you entered during setup. You can customize this template now or skip it and return
+					later.
+				</p>
+			) : null}
+			{saveError ? (
+				<p role="alert" className="text-destructive mb-4 text-sm">
+					{saveError}
+				</p>
+			) : null}
 			<div className="grid gap-5 xl:grid-cols-[minmax(0,4fr)_minmax(0,3fr)]">
 				<Card className="border-border bg-card text-card-foreground min-w-0 shadow-sm">
 					<CardHeader className="bg-muted/35 border-border border-b pb-4">
@@ -509,12 +563,12 @@ export default function ReceiptTemplatePage() {
 								<CardTitle className="text-base">Template Settings</CardTitle>
 								<CardDescription>Configure the saved layout used by this template.</CardDescription>
 							</div>
-							{hasUnsavedChanges ? (
+							{hasUnsavedChanges || !hasSavedTemplate ? (
 								<Badge
 									variant="outline"
 									className="border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
 								>
-									Unsaved
+									Draft
 								</Badge>
 							) : (
 								<Badge variant="default">Saved</Badge>
@@ -539,10 +593,10 @@ export default function ReceiptTemplatePage() {
 										className={fieldControlClass}
 										value={companyName}
 										readOnly
-										placeholder="Save your Company Profile first"
+										placeholder="Company Profile not saved yet"
 									/>
 									<p className="text-muted-foreground text-xs">
-										Your registered company name from Company Profile.
+										Your company name from the saved profile or current setup draft.
 									</p>
 								</div>
 								<div className="space-y-2">
@@ -710,9 +764,11 @@ export default function ReceiptTemplatePage() {
 						<div className="text-muted-foreground text-xs">
 							{templateQuery.isFetching
 								? "Loading template..."
-								: hasUnsavedChanges
-									? "Unsaved changes"
-									: "All changes saved"}
+								: !hasSavedTemplate
+									? "Draft preview — not saved"
+									: hasUnsavedChanges
+										? "Unsaved changes"
+										: "All changes saved"}
 						</div>
 						<div className="flex flex-wrap items-center gap-2">
 							<Button
@@ -720,11 +776,10 @@ export default function ReceiptTemplatePage() {
 								variant="outline"
 								onClick={handleReset}
 								disabled={
+									isPreparingSave ||
 									updateTemplateMutation.isPending ||
-									companyLoading ||
-									!companyId.trim() ||
-									!templateQuery.isSuccess ||
-									templateQuery.isFetching
+									!canSaveTemplate ||
+									!hasUnsavedChanges
 								}
 								className="shadow-sm"
 							>
@@ -734,12 +789,10 @@ export default function ReceiptTemplatePage() {
 								type="button"
 								onClick={handleSave}
 								disabled={
+									isPreparingSave ||
 									updateTemplateMutation.isPending ||
-									companyLoading ||
-									!companyId.trim() ||
-									!templateQuery.isSuccess ||
-									templateQuery.isFetching ||
-									!hasUnsavedChanges
+									!canSaveTemplate ||
+									(hasSavedTemplate && !hasUnsavedChanges)
 								}
 								className="shadow-sm"
 							>
@@ -796,20 +849,18 @@ export default function ReceiptTemplatePage() {
 						type="button"
 						variant="outline"
 						onClick={() => router.push("/accounting/tax-configuration")}
-						disabled={updateTemplateMutation.isPending}
+						disabled={isPreparingSave || updateTemplateMutation.isPending || isUploadingLogo}
 					>
 						Previous
 					</Button>
+					<SkipSetupStepButton
+						step="template"
+						disabled={isPreparingSave || updateTemplateMutation.isPending || isUploadingLogo}
+					/>
 					<Button
 						type="button"
 						onClick={handleOnboardingContinue}
-						disabled={
-							updateTemplateMutation.isPending ||
-							companyLoading ||
-							!companyId.trim() ||
-							!templateQuery.isSuccess ||
-							templateQuery.isFetching
-						}
+						disabled={isPreparingSave || updateTemplateMutation.isPending || !canSaveTemplate}
 					>
 						{updateTemplateMutation.isPending ? "Saving..." : "Save and Continue"}
 					</Button>
@@ -824,6 +875,7 @@ export default function ReceiptTemplatePage() {
 				title={pageTitle}
 				description={`Customize the ${documentTitle.toLowerCase()} document used by previews and exports.`}
 				maxWidth="max-w-7xl"
+				busy={isPreparingSave || updateTemplateMutation.isPending || isUploadingLogo}
 			>
 				<div className="p-5 md:p-7">{templateBody}</div>
 			</SetupOnboardingShell>
@@ -837,9 +889,11 @@ export default function ReceiptTemplatePage() {
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
-					<Badge variant="outline">Saved Template</Badge>
+					<Badge variant="outline">
+						{hasSavedTemplate ? "Saved Template" : "Template Preview"}
+					</Badge>
 					{templateQuery.isFetching ? <Badge variant="outline">Loading</Badge> : null}
-					{!hasUnsavedChanges && !templateQuery.isFetching ? (
+					{hasSavedTemplate && !hasUnsavedChanges && !templateQuery.isFetching ? (
 						<Badge variant="default">Saved</Badge>
 					) : null}
 				</div>

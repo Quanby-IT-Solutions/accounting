@@ -5,110 +5,19 @@ import {
 	type SetupRecord,
 	type SetupRequirement,
 } from "../components/setup-module-page"
+import { SetupPresetPanel } from "../components/setup-preset-panel"
 
 const VAT_TREATMENTS = new Set(["VATable"])
 const NON_VAT_TREATMENTS = new Set(["VAT Exempt", "Zero Rated", "Non-VAT", "Out of Scope"])
 const PAYMENT_MAPPED_TREATMENTS = new Set(["VATable", "Non-VAT"])
 
-const records: SetupRecord[] = [
-	{
-		id: "tax-vat12",
-		referenceNo: "TAX-2026-0001",
-		status: "Active",
-		code: "VAT12",
-		name: "VAT 12%",
-		taxType: "VATable",
-		rate: "12.0000",
-		outputVatAccount: "2100 - Output VAT Payable",
-		birPaymentTaxTypeCode: "VAT",
-		birPaymentAtc: "VT010",
-		effectiveFrom: "2026-01-01",
-		effectiveTo: "",
-		isDefault: "Yes",
-		discountVatRule:
-			"VATable base reduced by approved statutory discounts (senior citizen, PWD, solo parent).",
-		taxNotes:
-			"Standard VAT code for retail products. Required by BIR for VAT-registered taxpayers.",
-	},
-	{
-		id: "tax-vatex",
-		referenceNo: "TAX-2026-0002",
-		status: "Active",
-		code: "VATEX",
-		name: "VAT Exempt",
-		taxType: "VAT Exempt",
-		rate: "0.0000",
-		outputVatAccount: "",
-		effectiveFrom: "2026-01-01",
-		effectiveTo: "",
-		isDefault: "No",
-		discountVatRule:
-			"No output VAT; report as exempt sales. Statutory discounts reduce exempt base.",
-		taxNotes: "Used by exempt medicines, medical devices, and items under RA 10963.",
-	},
-	{
-		id: "tax-zero",
-		referenceNo: "TAX-2026-0003",
-		status: "Active",
-		code: "ZERO",
-		name: "Zero Rated",
-		taxType: "Zero Rated",
-		rate: "0.0000",
-		outputVatAccount: "",
-		effectiveFrom: "2026-01-01",
-		effectiveTo: "",
-		isDefault: "No",
-		discountVatRule: "Report as zero-rated sales. Output VAT is zero; input VAT is creditable.",
-		taxNotes: "Export sales, sales to ecozone enterprises, and BOI-registered buyers.",
-	},
-	{
-		id: "tax-nonvat",
-		referenceNo: "TAX-2026-0004",
-		status: "Active",
-		code: "NONVAT",
-		name: "Non-VAT",
-		taxType: "Non-VAT",
-		rate: "0.0000",
-		outputVatAccount: "",
-		birPaymentTaxTypeCode: "PT",
-		birPaymentAtc: "PT010",
-		effectiveFrom: "2026-01-01",
-		effectiveTo: "",
-		isDefault: "No",
-		discountVatRule: "Outside VAT computation. Subject to percentage tax under TRAIN Law.",
-		taxNotes: "Non-VAT registered taxpayers. Sales below VAT threshold.",
-	},
-	{
-		id: "tax-oos",
-		referenceNo: "TAX-2026-0005",
-		status: "Active",
-		code: "OOS",
-		name: "Out of Scope",
-		taxType: "Out of Scope",
-		rate: "0.0000",
-		outputVatAccount: "",
-		effectiveFrom: "2026-01-01",
-		effectiveTo: "",
-		isDefault: "No",
-		discountVatRule: "Not within VAT or percentage tax scope. No output tax applies.",
-		taxNotes: "Government service charges, internal transfers, and non-taxable reimbursements.",
-	},
-	{
-		id: "tax-review",
-		referenceNo: "TAX-2026-0006",
-		status: "For Review",
-		code: "PROMO-VAT",
-		name: "Promo VAT Rule",
-		taxType: "VATable",
-		rate: "12.0000",
-		outputVatAccount: "2100 - Output VAT Payable",
-		effectiveFrom: "2026-07-01",
-		effectiveTo: "2026-12-31",
-		isDefault: "No",
-		discountVatRule: "Promotion-specific VAT rule pending accountant review.",
-		taxNotes: "Temporary VAT rule for promotional pricing period. Subject to expiry.",
-	},
-]
+const TAX_PRESET_ROWS = [
+	{ code: "VAT12", name: "VAT 12%", detail: "VATable · 12%" },
+	{ code: "VATEX", name: "VAT Exempt", detail: "VAT Exempt · 0%" },
+	{ code: "ZERO", name: "Zero Rated", detail: "Zero Rated · 0%" },
+	{ code: "NONVAT", name: "Non-VAT", detail: "Non-VAT · 0%" },
+	{ code: "OOS", name: "Out of Scope", detail: "Out of Scope · 0%" },
+] as const
 
 async function loadTaxConfigurations(): Promise<SetupRecord[]> {
 	const response = await fetch("/api/setup/module-records?module=tax-configuration", {
@@ -188,7 +97,15 @@ export default function TaxConfigurationPage() {
 			accessCapability="setup.tax_configuration"
 			setupStep="tax"
 			prefix="TAX"
-			records={records}
+			records={[]}
+			beforeContent={
+				<SetupPresetPanel
+					module="tax"
+					title="Standard tax configurations"
+					description="Add five common tax treatments. The preset adds Output VAT Payable (2100) if missing and maps these codes to that company account. Review applicability and BIR payment mappings before use."
+					rows={TAX_PRESET_ROWS}
+				/>
+			}
 			initialLoad={loadTaxConfigurations}
 			showOnboardingRecords
 			columns={[
@@ -294,11 +211,10 @@ export default function TaxConfigurationPage() {
 				"Product mapping and sales tax calculation changes.",
 			]}
 			seedNotes={[
-				"Seed includes VAT12 (12%), VATEX, ZERO, NONVAT, and OOS.",
-				"VAT12 is the default active tax code for retail products.",
-				"VAT12 and NONVAT include demo payment mappings. Confirm each BIR 0605 mapping for your production taxpayer.",
-				"VAT Exempt, Zero Rated, Non-VAT, and Out of Scope cover all BIR sales categories.",
-				"Promo VAT rule in For Review state shows dated expiry example.",
+				"The optional preset contains VAT12, VATEX, ZERO, NONVAT and OOS.",
+				"A new company starts empty. Apply a preset explicitly or add your own tax codes.",
+				"Existing codes, archived statuses and default-tax choices are preserved.",
+				"Confirm the tax treatments and enter verified BIR 0605 payment mappings for your taxpayer.",
 			]}
 			linkedActions={[
 				{
@@ -322,22 +238,9 @@ export default function TaxConfigurationPage() {
 				taxType: "VATable",
 				rate: "0.0000",
 				isDefault: "No",
+				effectiveFrom: new Date().toISOString().slice(0, 10),
 			}}
-			onboardingDefaultDraft={{
-				status: "Active",
-				code: "SRV12",
-				name: "Service VAT 12%",
-				taxType: "VATable",
-				rate: "12.0000",
-				outputVatAccount: "2100 - Output VAT Payable",
-				birPaymentTaxTypeCode: "VAT",
-				birPaymentAtc: "VT010",
-				effectiveFrom: "2026-06-01",
-				effectiveTo: "",
-				isDefault: "No",
-				discountVatRule: "VATable service base reduced by approved statutory discounts.",
-				taxNotes: "Starter VAT code for taxable service items.",
-			}}
+
 			validateDraft={(draft, rows) => {
 				const code = String(draft.code ?? "").trim()
 				if (code) {

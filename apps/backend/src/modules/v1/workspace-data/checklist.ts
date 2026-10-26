@@ -32,6 +32,8 @@ async function queryAllSteps(userId: string) {
 				AND NULLIF(trim(c.legal_name), '')                         IS NOT NULL
 				AND NULLIF(trim(c.trade_name), '')                         IS NOT NULL
 				AND NULLIF(trim(c.tin), '')                                IS NOT NULL
+				AND c.tin NOT LIKE 'PENDING:%'
+					AND c.tin NOT LIKE 'TMP-%'
 				AND NULLIF(trim(c.branch_code), '')                        IS NOT NULL
 				AND NULLIF(trim(c.rdo_code), '')                           IS NOT NULL
 				AND NULLIF(trim(c.bir_certificate_of_registration_no), '') IS NOT NULL
@@ -39,8 +41,12 @@ async function queryAllSteps(userId: string) {
 				AND NULLIF(trim(c.business_address), '')                   IS NOT NULL
 				AND NULLIF(trim(c.registered_email), '')                   IS NOT NULL
 				AND NULLIF(trim(c.registered_phone), '')                   IS NOT NULL
-				AND NULLIF(trim(c.software_name), '')                      IS NOT NULL
-				AND NULLIF(trim(c.software_version), '')                   IS NOT NULL
+				AND EXISTS (
+					SELECT 1 FROM system_provider_profile provider
+					WHERE provider.id = 'quanby'
+						AND NULLIF(trim(provider.software_name), '') IS NOT NULL
+						AND NULLIF(trim(provider.software_version), '') IS NOT NULL
+				)
 				AND c.issuing_scope IS NOT NULL
 				AND c.invoice_strategy IS NOT NULL
 				AND NULLIF(trim(c.dti_psic_descriptor), '')                IS NOT NULL
@@ -102,11 +108,11 @@ async function queryAllSteps(userId: string) {
 				FROM gl_journal_entries je
 				JOIN gl_journal_entry_lines line ON line.entry_id = je.id
 				LEFT JOIN users opening_actor ON opening_actor.id = je.created_by_id
-				WHERE je.reference_no = 'JE-2026-0000'
+				WHERE je.description = 'Opening trial balance'
 				  AND je.status = 'Posted'
 				  AND (
-				    opening_actor.company_id = t.company_id
-				    OR je.created_by_id IS NULL
+				    je.company_id = t.company_id
+				    OR (je.company_id IS NULL AND opening_actor.company_id = t.company_id)
 				  )
 				GROUP BY je.id
 				HAVING
@@ -128,11 +134,11 @@ async function queryAllSteps(userId: string) {
 				WHERE cust.company_id = t.company_id
 				  AND cust.is_active = true
 			) AS customers,
-			-- 8. Users & Roles: one non-suspended super administrator for this company
+			-- 8. Users & Roles: one active company administrator
 			EXISTS (
 				SELECT 1 FROM users u
 				WHERE u.company_id = t.company_id
-				  AND u.role = 'super_administrator'
+				  AND u."isAdmin" = true
 				  AND u.is_suspended = false
 			) AS users_roles
 		FROM target t

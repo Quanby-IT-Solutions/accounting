@@ -39,6 +39,7 @@ type DashboardRole = AppRole
 
 const roleDescriptionMap: Record<DashboardRole, string> = {
 	super_administrator: "Review your company’s sales, collections, customers, and setup progress.",
+	accountant: "Manage your company’s accounting, invoices, collections, and reports.",
 	department_user: "Track requests, issued items, and item lifecycle actions for your office.",
 	supply_property_officer: "Monitor requisitions, issuance workload, returns, and stock risk.",
 	procurement_bac_officer:
@@ -53,7 +54,7 @@ const roleDescriptionMap: Record<DashboardRole, string> = {
 }
 
 function isQuanbyDashboardRole(role: DashboardRole): role is QuanbyAppRole {
-	return role === "super_administrator"
+	return role === "super_administrator" || role === "accountant"
 }
 
 function extractName(user: unknown): string | null {
@@ -70,6 +71,7 @@ function roleIcon(role: DashboardRole) {
 	if (role === "inspection_officer")
 		return <HugeiconsIcon icon={TaskDone01Icon} className="size-5" />
 	if (
+		role === "accountant" ||
 		role === "accounting_officer" ||
 		role === "budget_officer" ||
 		role === "treasury_collections_officer" ||
@@ -239,7 +241,7 @@ function QuanbyDashboard({
 									</div>
 								</div>
 								<div
-									className="text-xl font-semibold tracking-tight tabular-nums 2xl:text-3xl"
+									className="text-xl font-semibold tabular-nums tracking-tight 2xl:text-3xl"
 									title={card.value}
 								>
 									{card.value}
@@ -348,7 +350,7 @@ function QuanbyDashboard({
 							</div>
 						</div>
 						<div className="bg-muted/40 mt-4 rounded-lg border p-3">
-							<div className="text-muted-foreground text-xs tracking-wide uppercase">Today</div>
+							<div className="text-muted-foreground text-xs uppercase tracking-wide">Today</div>
 							<div className="mt-1 text-sm font-medium">{todayLabel}</div>
 						</div>
 					</div>
@@ -633,7 +635,7 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 										key={kpi.key}
 										className="bg-background rounded-xl border p-3 transition-all duration-200 hover:border-emerald-200 hover:shadow-sm dark:hover:border-emerald-800"
 									>
-										<p className="text-muted-foreground text-[11px] tracking-wide uppercase">
+										<p className="text-muted-foreground text-[11px] uppercase tracking-wide">
 											{kpi.label}
 										</p>
 										<p className={`mt-1 text-lg font-semibold ${metricIntentClass(kpi.intent)}`}>

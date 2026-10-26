@@ -6,6 +6,7 @@ import { GeneralLedgerService } from "./general-ledger.service"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
 jest.mock("@/common/security/actor-policy", () => ({
+	...jest.requireActual("@/common/security/actor-policy"),
 	assertPlatformAdministrator: jest.fn(),
 	requireCompanyActor: jest.fn(),
 }))
@@ -102,7 +103,7 @@ describe("company ledger mappings", () => {
 		}
 		service.db = { transaction: (work: (tx: unknown) => unknown) => work({ select: () => query }) }
 		await expect(service.reviewJournalEntry(1, "author-a")).rejects.toThrow(
-			"different administrator"
+			"different company reviewer"
 		)
 	})
 })

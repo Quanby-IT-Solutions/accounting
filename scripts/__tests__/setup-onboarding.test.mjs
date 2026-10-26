@@ -1,0 +1,601 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import { resolve } from "node:path"
+import test from "node:test"
+import vm from "node:vm"
+
+const root = resolve(import.meta.dirname, "../..")
+const ts = createRequire(resolve(root, "package.json"))("typescript")
+const accounting = "apps/web/app/(site)/(workspace)/accounting"
+const jsx = (type, props) => ({ type, props })
+const clone = value => JSON.parse(JSON.stringify(value))
+function load(
+	path,
+	modules = {},
+	fetch = () => {
+		throw new Error("Unexpected request")
+	}
+) {
+	const module = { exports: {} }
+	vm.runInNewContext(
+		ts.transpileModule(readFileSync(resolve(root, path), "utf8"), {
+			compilerOptions: {
+				module: ts.ModuleKind.CommonJS,
+				target: ts.ScriptTarget.ES2022,
+				jsx: ts.JsxEmit.ReactJSX,
+				esModuleInterop: true,
+			},
+		}).outputText,
+		{
+			module,
+			exports: module.exports,
+			fetch,
+			Error,
+			console,
+			require(name) {
+				if (name === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "Fragment" }
+				if (Object.hasOwn(modules, name)) return modules[name]
+				if (
+					name.startsWith("@/core/components/") ||
+					name.startsWith("@hugeicons/") ||
+					name.startsWith("next/")
+				)
+					return new Proxy({}, { get: (_, key) => key })
+				throw new Error(`Unexpected import: ${name}`)
+			},
+		}
+	)
+	return module.exports
+}
+const progress = load("apps/web/core/lib/setup-progress.ts")
+const apiError = load("apps/web/core/lib/api-error.ts")
+function nodes(value) {
+	if (Array.isArray(value)) return value.flatMap(nodes)
+	if (!value || typeof value !== "object") return []
+	return [value, ...nodes(value.props?.children)]
+}
+function text(value) {
+	if (Array.isArray(value)) return value.map(text).join("")
+	if (value === null || value === undefined || typeof value === "boolean") return ""
+	if (typeof value !== "object") return String(value)
+	return text(value.props?.children)
+}
+function hooks() {
+	const states = [],
+		deps = []
+	let index = 0,
+		effectIndex = 0,
+		effects = []
+	return {
+		api: {
+			useState(initial) {
+				const key = index++
+				if (!(key in states)) states[key] = typeof initial === "function" ? initial() : initial
+				return [
+					states[key],
+					value => {
+						states[key] = typeof value === "function" ? value(states[key]) : value
+					},
+				]
+			},
+			useMemo: callback => callback(),
+			useCallback: callback => callback,
+			useEffect(callback, dependencies) {
+				const key = effectIndex++
+				if (!deps[key] || dependencies?.some((value, i) => value !== deps[key][i])) {
+					deps[key] = dependencies
+					effects.push(callback)
+				}
+			},
+			createContext: () => ({ Provider: "Provider" }),
+		},
+		render(component, props) {
+			index = effectIndex = 0
+			const tree = component(props)
+			for (const callback of effects.splice(0)) callback()
+			return tree
+		},
+	}
+}
+async function settle() {
+	for (let i = 0; i < 30; i++) await Promise.resolve()
+}
+
+function navigationFixture({
+	pathname = "/accounting/company-profile",
+	state = clone(progress.EMPTY_SETUP_PROGRESS),
+	failure = false,
+} = {}) {
+	const runtime = hooks(),
+		calls = []
+	const modules = load(`${accounting}/components/setup-step-navigation.tsx`, {
+		"react": runtime.api,
+		"next/navigation": {
+			usePathname: () => pathname,
+			useRouter: () => ({
+				push: href => calls.push(["push", href]),
+				refresh: () => calls.push(["refresh"]),
+			}),
+		},
+		"@/core/lib/setup-progress": progress,
+		"./setup-onboarding-context": {
+			useSetupProgress: () => ({
+				state,
+				skipStep: async step => {
+					calls.push(["skip", step])
+					if (failure) throw new Error("Your setup could not be saved.")
+					return state
+				},
+				finishOnboarding: async () => calls.push(["finish"]),
+			}),
+		},
+	})
+	return { ...runtime, ...modules, calls }
+}
+
+test("skipping and finishing onboarding never counts missing financial setup as saved", () => {
+	const state = progress.normalizeSetupProgress({
+		companyId: "my-company",
+		isComplete: false,
+		onboardingFinished: true,
+		skippedSteps: ["company", "tax", "opening"],
+		setupSteps: { accounts: true },
+	})
+	assert.equal(state.onboardingFinished, true)
+	assert.equal(state.isComplete, false)
+	assert.equal(progress.setupStepStatus(state, "accounts"), "Saved")
+	assert.equal(progress.setupStepStatus(state, "company"), "Skipped — needs setup")
+	assert.equal(progress.setupStepStatus(state, "template"), "Needs setup")
+	assert.deepEqual(clone(progress.pendingSetupRoutes(state)), [
+		"/accounting/company-profile",
+		"/accounting/tax-configuration",
+		"/accounting/receipt-template",
+		"/accounting/opening-trial-balance",
+	])
+	state.setupSteps.tax = true
+	assert.equal(progress.setupStepStatus(state, "tax"), "Saved")
+	assert.ok(!progress.pendingSetupRoutes(state).includes("/accounting/tax-configuration"))
+})
+
+test("later wizard steps stay accessible without saving company, with truthful progress", async () => {
+	const fixture = navigationFixture()
+	let tree = fixture.render(fixture.SetupStepNavigation, {})
+	assert.ok(
+		!nodes(tree).some(node => node.type === "HugeiconsIcon"),
+		"visiting later routes must not imply saved steps"
+	)
+	const target = nodes(tree).find(node => node.props?.href === "/accounting/receipt-template")
+	assert.ok(target, "the template must be navigable immediately")
+	target.props.onClick({ preventDefault() {} })
+	await settle()
+	assert.deepEqual(fixture.calls, [
+		["skip", "company"],
+		["push", "/accounting/receipt-template"],
+		["refresh"],
+	])
+	tree = fixture.render(fixture.SetupStepNavigation, {})
+	assert.ok(text(tree).includes("Needs setup"))
+})
+
+test("failed skip keeps the current page and exposes the server error", async () => {
+	const fixture = navigationFixture({ failure: true })
+	const target = nodes(fixture.render(fixture.SetupStepNavigation, {})).find(
+		node => node.props?.href === "/accounting/tax-configuration"
+	)
+	target.props.onClick({ preventDefault() {} })
+	await settle()
+	assert.deepEqual(fixture.calls, [["skip", "company"]])
+	assert.match(
+		text(fixture.render(fixture.SetupStepNavigation, {})),
+		/Your setup could not be saved/
+	)
+})
+
+test("saved wizard steps navigate without being marked skipped", async () => {
+	const state = clone(progress.EMPTY_SETUP_PROGRESS)
+	state.setupSteps.company = true
+	const fixture = navigationFixture({ state })
+	nodes(fixture.render(fixture.SetupStepNavigation, {}))
+		.find(node => node.props?.href === "/accounting/opening-trial-balance")
+		.props.onClick({ preventDefault() {} })
+	await settle()
+	assert.deepEqual(fixture.calls, [["push", "/accounting/opening-trial-balance"], ["refresh"]])
+})
+
+for (const [index, step] of progress.SETUP_FLOW_STEPS.entries())
+	test(`the ${step.key} step can be skipped independently`, async () => {
+		const fixture = navigationFixture({ pathname: step.href })
+		const tree = fixture.render(fixture.SkipSetupStepButton, { step: step.key })
+		await nodes(tree)
+			.find(node => node.type === "Button")
+			.props.onClick()
+		assert.deepEqual(fixture.calls, [
+			["skip", step.key],
+			...(step.key === "opening" ? [["finish"]] : []),
+			["push", progress.SETUP_FLOW_STEPS[index + 1]?.href ?? "/dashboard"],
+			["refresh"],
+		])
+	})
+
+test("progress provider uses company-scoped explicit skip and finish mutations and read-only refresh", async () => {
+	const runtime = hooks(),
+		requests = []
+	const state = {
+		...clone(progress.EMPTY_SETUP_PROGRESS),
+		companyId: "company-17",
+		skippedSteps: ["company"],
+		onboardingFinished: true,
+	}
+	const { SetupOnboardingProvider } = load(
+		`${accounting}/components/setup-onboarding-context.tsx`,
+		{
+			"react": runtime.api,
+			"@/core/lib/setup-progress": progress,
+			"@/core/lib/api-error": apiError,
+			"@/services/realtime/use-realtime-refresh": { useRealtimeRefresh() {} },
+		},
+		async (url, options = {}) => {
+			requests.push([url, options.method ?? "GET", options.body ? JSON.parse(options.body) : null])
+			return { ok: true, json: async () => state }
+		}
+	)
+	const context = runtime.render(SetupOnboardingProvider, { active: true }).props.value
+	assert.deepEqual(requests, [], "rendering the provider cannot provision or seed records")
+	const skipped = await context.skipStep("company")
+	assert.equal(skipped.companyId, "company-17")
+	assert.equal(skipped.isComplete, false)
+	await context.finishOnboarding()
+	assert.deepEqual(requests, [
+		["/api/v1/setup/skip-step", "POST", { step: "company" }],
+		["/api/v1/setup/state", "GET", null],
+		["/api/v1/setup/finish-onboarding", "POST", null],
+		["/api/v1/setup/state", "GET", null],
+	])
+})
+
+async function templateFixture(companyDraft) {
+	const runtime = hooks(),
+		requests = [],
+		mutations = [],
+		skipped = [],
+		routed = []
+	const defaults = {
+		templateType: "vat_invoice",
+		brandName: "",
+		brandSubtitle: "",
+		logoUrl: "",
+		logoAlt: "",
+		sellerRegisteredName: "",
+		sellerTin: "",
+		sellerAddress: "",
+		documentTitle: "Sales Invoice",
+		accentColor: "#204888",
+		footerHtml: "Sample footer",
+		showVatBreakdown: true,
+		showDraftBadge: true,
+	}
+	const query = { isSuccess: false, isFetching: false, isError: false, data: undefined }
+	const { default: Page } = load(
+		`${accounting}/receipt-template/page.tsx`,
+		{
+			"react": runtime.api,
+			"next/navigation": { useRouter: () => ({ push: href => routed.push(href), refresh() {} }) },
+			"@/core/lib/app-access": {
+				canAccessAnyCapability: () => true,
+				extractAppRoleOrDefault: () => "company_admin",
+			},
+			"@/core/lib/bir-document-labels": {
+				birDocumentTitleForScope: () => "Sales Invoice",
+				birTemplateTitleForScope: title => `${title} Template`,
+				DEFAULT_ISSUING_SCOPE: "goods_and_services",
+				normalizeIssuingScope: value => value ?? "goods_and_services",
+			},
+			"@/core/lib/setup-progress": progress,
+			"@/core/lib/utils": { cn: (...values) => values.join(" "), getApiUrl: () => "/api/v1" },
+			"@/services/better-auth/auth-client": {
+				authClient: {
+					useSession: () => ({ data: { user: { id: "current-user" } }, isPending: false }),
+				},
+			},
+			"@/services/realtime/use-realtime-refresh": { useRealtimeRefresh() {} },
+			"@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt": {
+				useReceiptTemplateQuery: () => query,
+				useUpdateReceiptTemplateMutation: () => ({
+					isPending: false,
+					mutateAsync: async input => {
+						mutations.push(input)
+						query.isSuccess = true
+						query.data = { ...input, id: 1 }
+						return query.data
+					},
+				}),
+			},
+			"@/features/sales-invoice-official-receipt/components/receipt-document": {
+				ReceiptDocument: "ReceiptDocument",
+			},
+			"@/features/sales-invoice-official-receipt/lib/receipt-template": {
+				DEFAULT_RECEIPT_TEMPLATE: defaults,
+			},
+			"../components/setup-loading-skeleton": { SetupLoadingSkeleton: "SetupLoadingSkeleton" },
+			"../components/setup-module-page": { SetupOnboardingShell: "SetupOnboardingShell" },
+			"../components/setup-step-navigation": { SkipSetupStepButton: "SkipSetupStepButton" },
+			"../components/setup-onboarding-context": {
+				useSetupOnboardingMode: () => true,
+				useSetupProgress: () => ({
+					state: clone(progress.EMPTY_SETUP_PROGRESS),
+					drafts: companyDraft ? { company: companyDraft } : {},
+					skipStep: async step => {
+						skipped.push(step)
+						return { companyId: "new-company" }
+					},
+					refresh: async () => null,
+				}),
+			},
+		},
+		async (url, options = {}) => {
+			requests.push([url, options.method ?? "GET"])
+			return {
+				ok: true,
+				json: async () => ({
+					companyId: null,
+					companyName: "",
+					issuingScope: "goods_and_services",
+				}),
+			}
+		}
+	)
+	runtime.render(Page)
+	await settle()
+	let tree = runtime.render(Page)
+	return {
+		requests,
+		mutations,
+		skipped,
+		routed,
+		render() {
+			tree = runtime.render(Page)
+			return tree
+		},
+		tree,
+		field: id => nodes(tree).find(node => node.props?.id === id),
+		button: label => nodes(tree).find(node => node.type === "Button" && text(node) === label),
+	}
+}
+
+test("template previews render before any Company Profile save without writing records", async () => {
+	const fixture = await templateFixture()
+	assert.ok(
+		nodes(fixture.tree).some(node => node.type === "ReceiptDocument"),
+		"show the real template preview"
+	)
+	assert.ok(
+		nodes(fixture.tree).some(
+			node => node.type === "SkipSetupStepButton" && node.props.step === "template"
+		)
+	)
+	assert.match(text(fixture.tree), /unsaved template preview/i)
+	assert.deepEqual(fixture.requests, [["/api/setup/issuing-scope", "GET"]])
+	assert.deepEqual(fixture.mutations, [])
+	assert.deepEqual(fixture.skipped, [])
+})
+
+test("saving a template after skipping company creates only the selected company template", async () => {
+	const fixture = await templateFixture()
+	fixture.field("receipt-brand").props.onChange({ target: { value: "My Company" } })
+	fixture.render()
+	const button = fixture.button("Save and Continue")
+	assert.equal(button.props.disabled, false)
+	await button.props.onClick()
+	assert.deepEqual(fixture.skipped, ["company"])
+	assert.equal(fixture.mutations.length, 1)
+	assert.equal(fixture.mutations[0].companyId, "new-company")
+	assert.equal(fixture.mutations[0].brandName, "My Company")
+	assert.deepEqual(fixture.routed, ["/accounting/opening-trial-balance"])
+})
+
+test("blank template names preserve the draft and keep onboarding on Template", async () => {
+	const fixture = await templateFixture()
+	await fixture.button("Save and Continue").props.onClick()
+	assert.deepEqual(fixture.skipped, [])
+	assert.deepEqual(fixture.mutations, [])
+	assert.deepEqual(fixture.routed, [])
+	assert.match(text(fixture.render()), /Enter the company or brand name/)
+})
+
+test("unsaved Company Profile details appear in Template without updating company records", async () => {
+	const companyDraft = {
+		legalName: "Unsubmitted Company Ltd",
+		tradeName: "My Draft Store",
+		tin: "123-456-789-000",
+		businessAddress: "Draft company address",
+		logoUrl: "/draft-logo.png",
+		logoAlt: "Draft logo",
+	}
+	const fixture = await templateFixture(companyDraft)
+	const preview = nodes(fixture.tree).find(node => node.type === "ReceiptDocument")
+	assert.equal(preview.props.template.brandName, companyDraft.tradeName)
+	assert.equal(preview.props.template.sellerRegisteredName, companyDraft.legalName)
+	assert.equal(preview.props.template.sellerTin, companyDraft.tin)
+	assert.equal(preview.props.template.sellerAddress, companyDraft.businessAddress)
+	assert.equal(preview.props.template.logoUrl, companyDraft.logoUrl)
+	assert.equal(fixture.field("receipt-company").props.value, companyDraft.legalName)
+	assert.deepEqual(fixture.requests, [["/api/setup/issuing-scope", "GET"]])
+	assert.deepEqual(fixture.mutations, [])
+	assert.deepEqual(fixture.skipped, [])
+})
+
+test("in-memory setup drafts survive first company provisioning and stay scoped to that company", async () => {
+	const runtime = hooks()
+	let serverState = clone(progress.EMPTY_SETUP_PROGRESS)
+	const { SetupOnboardingProvider } = load(
+		`${accounting}/components/setup-onboarding-context.tsx`,
+		{
+			"react": runtime.api,
+			"@/core/lib/setup-progress": progress,
+			"@/core/lib/api-error": apiError,
+			"@/services/realtime/use-realtime-refresh": { useRealtimeRefresh() {} },
+		},
+		async () => ({ ok: true, json: async () => serverState })
+	)
+	const initialState = clone(progress.EMPTY_SETUP_PROGRESS)
+	const render = () =>
+		runtime.render(SetupOnboardingProvider, { active: true, initialState }).props.value
+	let context = render()
+	const draft = { legalName: "Company A draft", tin: "123-456-789-000" }
+	context.storeDraft("company", draft, null)
+	context = render()
+	assert.deepEqual(clone(context.drafts.company), draft)
+	serverState = { ...clone(progress.EMPTY_SETUP_PROGRESS), companyId: "company-a" }
+	await context.refresh()
+	context = render()
+	assert.deepEqual(clone(context.drafts.company), draft)
+	context.storeDraft("company", draft, "company-a")
+	context = render()
+	serverState = { ...clone(progress.EMPTY_SETUP_PROGRESS), companyId: "company-b" }
+	await context.refresh()
+	context = render()
+	assert.equal(
+		context.drafts.company,
+		undefined,
+		"another company must never receive a previous company's draft"
+	)
+	context.storeDraft("company", draft, "company-a")
+	context = render()
+	assert.equal(
+		context.drafts.company,
+		undefined,
+		"stale page callbacks cannot write a prior company draft into this company"
+	)
+})
+
+async function workspaceFixture({
+	role = "accountant",
+	isAdmin = false,
+	companyId = "company-a",
+	onboardingFinished = false,
+	pathname = "/dashboard",
+	allowedRoutes = ["/dashboard"],
+} = {}) {
+	const calls = []
+	const { default: Layout } = load("apps/web/app/(site)/(workspace)/layout.tsx", {
+		"react": { Fragment: "Fragment" },
+		"next/headers": { headers: async () => ({ get: () => pathname }) },
+		"next/navigation": {
+			redirect: href => {
+				throw new Error(`REDIRECT:${href}`)
+			},
+		},
+		"@repo/contracts": {
+			USER_MANAGEMENT_ROUTE: "/accounting/user-management",
+			isRouteAllowedByUser: (path, grants) => grants.includes(path),
+		},
+		"@/core/lib/security-policy": { requiresPasswordChange: () => false },
+		"@/core/lib/setup-completion": {
+			getSetupCompletionState: async () => {
+				calls.push("setup")
+				return { ...clone(progress.EMPTY_SETUP_PROGRESS), companyId, onboardingFinished }
+			},
+			isSetupRoute: path => progress.SETUP_FLOW_STEPS.some(step => path === step.href),
+			SETUP_START_PATH: "/accounting/company-profile",
+		},
+		"@/core/lib/user-route-access": {
+			getUserRouteAccess: async () => {
+				calls.push("access")
+				return { allowedRoutes, restrictedRedirectPath: "/dashboard" }
+			},
+		},
+		"@/services/better-auth/auth-server": {
+			getSession: async () => ({ user: { id: "user-1", role, isAdmin } }),
+		},
+		"@/services/realtime/realtime-provider": { RealtimeProvider: "RealtimeProvider" },
+		"@/features/offline/components/offline-provider": { OfflineProvider: "OfflineProvider" },
+		"@/features/page-tour/components/page-tour-launcher": { PageTourLauncher: "PageTourLauncher" },
+		"./accounting/components/company-assignment-required": {
+			CompanyAssignmentRequired: "CompanyAssignmentRequired",
+		},
+		"./accounting/components/accounting-flow-rail": { AccountingFlowRail: "AccountingFlowRail" },
+		"./accounting/components/setup-onboarding-context": {
+			SetupOnboardingProvider: "SetupOnboardingProvider",
+		},
+	})
+	return { render: () => Layout({ children: jsx("PageContent", {}) }), calls }
+}
+
+test("assigned Accountant enters granted workspace while company setup is unfinished", async () => {
+	const fixture = await workspaceFixture()
+	const tree = await fixture.render()
+	assert.ok(nodes(tree).some(node => node.type === "AppSidebar"))
+	assert.equal(
+		nodes(tree).find(node => node.type === "SetupOnboardingProvider").props.active,
+		false
+	)
+	assert.deepEqual(fixture.calls, ["setup", "access"])
+})
+
+test("Accountant page restrictions are enforced before any onboarding render", async () => {
+	const fixture = await workspaceFixture({ pathname: "/accounting/chart-of-accounts" })
+	await assert.rejects(fixture.render(), /REDIRECT:\/dashboard/)
+	assert.ok(fixture.calls.includes("access"))
+})
+
+test("unassigned Accountant receives assignment guidance instead of the setup wizard", async () => {
+	const fixture = await workspaceFixture({ companyId: null })
+	const tree = await fixture.render()
+	assert.equal(tree.type, "CompanyAssignmentRequired")
+	assert.ok(!nodes(tree).some(node => node.type === "SetupOnboardingProvider"))
+})
+
+test("actual company Admin can enter setup before their first company is provisioned", async () => {
+	const fixture = await workspaceFixture({
+		role: "super_administrator",
+		isAdmin: true,
+		companyId: null,
+		pathname: "/accounting/company-profile",
+		allowedRoutes: ["/dashboard", "/accounting/company-profile"],
+	})
+	const tree = await fixture.render()
+	assert.equal(nodes(tree).find(node => node.type === "SetupOnboardingProvider").props.active, true)
+	assert.ok(!nodes(tree).some(node => node.type === "AppSidebar"))
+})
+
+test("a legacy administrator role label never grants company onboarding administration", async () => {
+	const fixture = await workspaceFixture({
+		role: "super_administrator",
+		isAdmin: false,
+		companyId: null,
+	})
+	assert.equal((await fixture.render()).type, "CompanyAssignmentRequired")
+})
+
+test("administrator setup routes also enforce their allowed page grants", async () => {
+	const fixture = await workspaceFixture({
+		role: "super_administrator",
+		isAdmin: true,
+		pathname: "/accounting/tax-configuration",
+	})
+	await assert.rejects(fixture.render(), /REDIRECT:\/dashboard/)
+})
+
+test("unassigned-account guidance offers the normal authenticated sign-out flow", () => {
+	let signedOut = false
+	const { CompanyAssignmentRequired } = load(
+		`${accounting}/components/company-assignment-required.tsx`,
+		{
+			"@/features/auth/api/session.hooks": {
+				useSignOutMutation: () => ({
+					isPending: false,
+					mutate: () => {
+						signedOut = true
+					},
+				}),
+			},
+		}
+	)
+	const tree = CompanyAssignmentRequired()
+	assert.match(text(tree), /Ask your company Admin/)
+	nodes(tree)
+		.find(node => node.type === "Button")
+		.props.onClick()
+	assert.equal(signedOut, true)
+})

@@ -59,6 +59,9 @@ await db.execute(
 for (const migration of [
 	"20261023130000_tax_configurations_status.sql",
 	"20261023133000_customer_status.sql",
+	"20261026100000_system_provider_profile.sql",
+	"20261026110000_company_onboarding_accountant.sql",
+	"20261026120000_remove_generated_company_profiles.sql",
 ]) {
 	await db.execute(
 		sql.raw(readFileSync(new URL(`./migrations/${migration}`, import.meta.url), "utf8"))

@@ -1,12 +1,7 @@
 import type { AppCapability } from "@repo/contracts"
 
 export type AccountingModuleCategory =
-	| "Setup"
-	| "Optional"
-	| "Sales"
-	| "Books of Accounts"
-	| "Reports"
-	| "Audit and Compliance"
+	"Setup" | "Optional" | "Sales" | "Books of Accounts" | "Reports" | "Audit and Compliance"
 
 export type AccountingFieldType = "text" | "textarea" | "select" | "date" | "number"
 export type AccountingColumnFormat = "text" | "currency" | "number" | "status"
@@ -158,8 +153,6 @@ const companyFields = [
 	field("businessStyle", "Business Style"),
 	field("address", "Registered Address", { type: "textarea", required: true }),
 	field("ptuNo", "PTU / Accreditation No."),
-	field("softwareVersion", "Software Version"),
-	field("notes", "Compliance Notes", { type: "textarea" }),
 ]
 
 const chartFields = [
@@ -482,16 +475,15 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		prefix: "CP",
 		category: "Setup",
 		description:
-			"Maintain taxpayer identity, BIR registration, PTU/accreditation details, software name, and version visibility.",
+			"Maintain taxpayer identity, BIR registration, PTU/accreditation details, and registered contact information.",
 		coverage: "new",
 		accessCapability: "setup.company_profile",
-		capabilities: ["Taxpayer profile", "BIR registration data", "Software name/version"],
+		capabilities: ["Taxpayer profile", "BIR registration data", "Registered contact information"],
 		linkedPages: [],
 		columns: [
 			column("registeredName", "Registered Name", { subKey: "tradeName" }),
 			column("tin", "TIN", { subKey: "rdo" }),
 			column("businessStyle", "Business Style", { subKey: "ptuNo" }),
-			column("softwareVersion", "Software Version"),
 		],
 		formFields: companyFields,
 		statusTabs: SETUP_TABS,
@@ -499,7 +491,7 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		metrics: defaultMetrics("Active"),
 		previewSections: [
 			section("Taxpayer Identity", ["registeredName", "tradeName", "tin", "rdo", "businessStyle"]),
-			section("BIR Compliance", ["address", "ptuNo", "softwareVersion", "notes"]),
+			section("BIR Compliance", ["address", "ptuNo"]),
 		],
 		defaultRows: [
 			row("CP-2026-0001", "Active", {
@@ -510,8 +502,6 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 				businessStyle: "Cloud POS and Accounting Services",
 				address: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
 				ptuNo: "PTU-2026-QBY-0001",
-				softwareVersion: "Quanby POS + Accounting v1.0.0",
-				notes: "Single taxpayer profile used by receipts, BIR reports, and setup completion.",
 			}),
 		],
 	},

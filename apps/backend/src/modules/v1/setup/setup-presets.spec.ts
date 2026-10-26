@@ -1,0 +1,283 @@
+import { PgDialect } from "drizzle-orm/pg-core"
+
+import { SetupService } from "./setup.service"
+
+jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
+
+type StoredRow = Record<string, unknown>
+
+function fixture() {
+	const service = new SetupService()
+	const dialect = new PgDialect()
+	const accounts: StoredRow[] = []
+	const taxes: StoredRow[] = []
+	const queries: ReturnType<PgDialect["sqlToQuery"]>[] = []
+	let nextId = 1
+	const execute = jest.fn(async (statement: Parameters<PgDialect["sqlToQuery"]>[0]) => {
+		const query = dialect.sqlToQuery(statement)
+		queries.push(query)
+		const text = query.sql.replace(/"/g, "").replace(/\s+/g, " ").trim()
+		if (text.startsWith("SELECT id FROM companies")) return { rows: [{ id: query.params[0] }] }
+		if (text.startsWith("UPDATE companies")) return { rows: [] }
+		if (text.startsWith("INSERT INTO")) {
+			const match = text.match(/INSERT INTO (\w+)\s*\((.*?)\)\s*VALUES\s*\((.*)\)\s*ON CONFLICT/)
+			if (!match) throw new Error(`Unhandled insert: ${text}`)
+			const target = match[1] === "chart_of_accounts" ? accounts : taxes
+			const row: StoredRow = { id: nextId++ }
+			const values = match[3]!.split(",")
+			match[2]!.split(",").forEach((column, index) => {
+				const value = values[index]!.trim()
+				const parameter = value.match(/^\$(\d+)/)
+				row[column.trim()] = parameter
+					? query.params[Number(parameter[1]) - 1]
+					: value === "true"
+						? true
+						: value === "false"
+							? false
+							: value.replace(/^'|'$/g, "")
+			})
+			const code = target === accounts ? "account_code" : "code"
+			if (target.some(item => item.company_id === row.company_id && item[code] === row[code])) {
+				expect(text).toContain("DO NOTHING")
+				return { rows: [] }
+			}
+			target.push(row)
+			return { rows: [{ id: row.id }] }
+		}
+		if (text.includes("FROM chart_of_accounts")) {
+			const code = query.params[1] ?? (text.includes("account_code = '2100'") ? "2100" : undefined)
+			return {
+				rows: accounts
+					.filter(row => row.company_id === query.params[0] && (!code || row.account_code === code))
+					.map(row => ({
+						...row,
+						isActive: row.is_active,
+						isPosting: row.is_posting_account,
+					})),
+			}
+		}
+		if (text.includes("FROM tax_configurations"))
+			return {
+				rows: taxes.filter(
+					row =>
+						row.company_id === query.params[0] &&
+						(!text.includes("is_default = true") ||
+							(row.is_default === true && row.is_active === true))
+				),
+			}
+		throw new Error(`Unhandled query: ${text}`)
+	})
+	const transaction = async (work: (tx: { execute: typeof execute }) => Promise<unknown>) => {
+		const before = structuredClone({ accounts, taxes })
+		try {
+			return await work({ execute })
+		} catch (error) {
+			accounts.splice(0, accounts.length, ...before.accounts)
+			taxes.splice(0, taxes.length, ...before.taxes)
+			throw error
+		}
+	}
+	Object.defineProperty(service, "db", { value: { execute, transaction } })
+	jest
+		.spyOn(service as any, "ensureCompanyForUser")
+		.mockImplementation(async (userId: unknown) => `${userId}-company`)
+	jest
+		.spyOn(service as any, "getUserCompanyId")
+		.mockImplementation(async (userId: unknown) => `${userId}-company`)
+	return { service, accounts, taxes, queries, execute }
+}
+
+describe("explicit company setup presets", () => {
+	it("creates exactly one custom account in an empty company without any defaults", async () => {
+		const { service, accounts, taxes, queries } = fixture()
+		await (service as any).ensureRequiredAccounts("a-company", {
+			accountCode: "CUSTOM",
+			accountName: "Custom account",
+			accountType: "Asset",
+			normalBalance: "Debit",
+			status: "Active",
+		})
+		expect(accounts).toHaveLength(1)
+		expect(accounts[0]).toEqual(
+			expect.objectContaining({ company_id: "a-company", account_code: "CUSTOM" })
+		)
+		expect(taxes).toHaveLength(0)
+		expect(queries).toHaveLength(1)
+	})
+
+	it("creates exactly one custom tax code and never initializes a chart", async () => {
+		const { service, accounts, taxes } = fixture()
+		accounts.push({
+			id: 93,
+			company_id: "a-company",
+			account_code: "CUSTOM-VAT",
+			is_active: true,
+			is_posting_account: true,
+		})
+		await (service as any).ensureTaxConfigurations("a-company", {
+			code: "SPECIAL",
+			name: "Custom tax",
+			taxType: "VATable",
+			rate: "12",
+			isDefault: "No",
+			effectiveFrom: "2026-10-26",
+			outputVatAccount: "CUSTOM-VAT - Custom VAT",
+			status: "Active",
+		})
+		expect(accounts).toHaveLength(1)
+		expect(taxes).toHaveLength(1)
+		expect(taxes[0]).toEqual(
+			expect.objectContaining({
+				company_id: "a-company",
+				code: "SPECIAL",
+				output_vat_account_id: 93,
+			})
+		)
+	})
+
+	it("reads an empty chart and tax page without writing or seeding", async () => {
+		const { service, queries } = fixture()
+		await expect(service.listModuleRecords("a", "chart-of-accounts")).resolves.toEqual({
+			records: [],
+		})
+		await expect(service.listModuleRecords("a", "tax-configuration")).resolves.toEqual({
+			records: [],
+		})
+		expect(queries.every(query => /^\s*SELECT/.test(query.sql))).toBe(true)
+	})
+
+	it("applies account presets explicitly, preserving custom and archived rows across repeated requests", async () => {
+		const { service, accounts, taxes } = fixture()
+		accounts.push({
+			id: 70,
+			company_id: "a-company",
+			account_code: "1010",
+			account_name: "Archived customized cash",
+			is_active: false,
+			status: "archived",
+		})
+		accounts.push({
+			id: 71,
+			company_id: "a-company",
+			account_code: "CUSTOM",
+			account_name: "Custom",
+		})
+		accounts.push({
+			id: 72,
+			company_id: "b-company",
+			account_code: "1010",
+			account_name: "Other company cash",
+		})
+		const preserved = structuredClone(accounts)
+		await expect(service.initializeRecords("accounts", "a")).resolves.toEqual({
+			ok: true,
+			companyId: "a-company",
+			added: 11,
+		})
+		expect(accounts).toHaveLength(14)
+		await expect(service.initializeRecords("accounts", "a")).resolves.toEqual({
+			ok: true,
+			companyId: "a-company",
+			added: 0,
+		})
+		expect(accounts).toHaveLength(14)
+		expect(accounts.slice(0, 3)).toEqual(preserved)
+		expect(taxes).toHaveLength(0)
+	})
+
+	it("tax presets use only the actor's company account and preserve existing defaults and archived tax codes", async () => {
+		const { service, accounts, taxes } = fixture()
+		accounts.push({
+			id: 99,
+			company_id: "b-company",
+			account_code: "2100",
+			is_active: true,
+			is_posting_account: true,
+		})
+		taxes.push({
+			id: 88,
+			company_id: "a-company",
+			code: "CUSTOM",
+			is_default: true,
+			is_active: true,
+		})
+		taxes.push({
+			id: 89,
+			company_id: "a-company",
+			code: "VATEX",
+			name: "Archived customized rule",
+			is_default: false,
+			is_active: false,
+			status: "archived",
+		})
+		const preserved = structuredClone(taxes)
+		await expect(service.initializeRecords("tax", "a")).resolves.toEqual({
+			ok: true,
+			companyId: "a-company",
+			added: 4,
+		})
+		expect(accounts).toHaveLength(2)
+		const ownAccount = accounts.find(row => row.company_id === "a-company")!
+		expect(ownAccount.account_code).toBe("2100")
+		expect(taxes.slice(0, 2)).toEqual(preserved)
+		expect(
+			taxes
+				.slice(2)
+				.every(
+					row =>
+						row.company_id === "a-company" &&
+						row.output_vat_account_id === ownAccount.id &&
+						row.is_default === false
+				)
+		).toBe(true)
+		await expect(service.initializeRecords("tax", "a")).resolves.toEqual({
+			ok: true,
+			companyId: "a-company",
+			added: 0,
+		})
+		expect(taxes).toHaveLength(6)
+	})
+
+	it("does not reactivate an archived output account while applying tax presets", async () => {
+		const { service, accounts, taxes } = fixture()
+		accounts.push({
+			id: 77,
+			company_id: "a-company",
+			account_code: "2100",
+			is_active: false,
+			is_posting_account: true,
+		})
+		const before = structuredClone(accounts)
+		await expect(service.initializeRecords("tax", "a")).rejects.toThrow(
+			"active posting account in your company"
+		)
+		expect(accounts).toEqual(before)
+		expect(taxes).toHaveLength(0)
+	})
+
+	it("rejects a duplicate custom create without replacing an existing record", async () => {
+		const { service, accounts } = fixture()
+		accounts.push({
+			id: 1,
+			company_id: "a-company",
+			account_code: "CUSTOM",
+			account_name: "Keep me",
+			status: "archived",
+			is_active: false,
+		})
+		const before = structuredClone(accounts)
+		await expect(
+			(service as any).ensureRequiredAccounts("a-company", {
+				accountCode: "CUSTOM",
+				accountName: "Replace me",
+			})
+		).rejects.toThrow("already exists")
+		expect(accounts).toEqual(before)
+	})
+
+	it("rejects an invalid module before creating a company or applying records", async () => {
+		const { service, execute } = fixture()
+		await expect(service.initializeRecords("users", "a")).rejects.toThrow("Invalid setup module")
+		expect(execute).not.toHaveBeenCalled()
+	})
+})

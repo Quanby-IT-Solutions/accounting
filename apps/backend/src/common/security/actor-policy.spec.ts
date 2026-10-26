@@ -2,7 +2,10 @@ import { createDBClient } from "@repo/db/client"
 
 import {
 	assertCompanyAccess,
+	assertManagedCompanyUser,
 	assertPlatformAdministrator,
+	canWriteCompanyAccounting,
+	isCompanyAdministrator,
 	isPlatformAdministrator,
 	requireCurrentActor,
 } from "./actor-policy"
@@ -18,7 +21,7 @@ const account = {
 	isSuspended: false,
 	lockedAt: null,
 	mustChangePassword: false,
-}
+} as const
 function rows(actor: unknown = account) {
 	const limit = jest.fn().mockResolvedValue(actor ? [actor] : [])
 	;(createDBClient as jest.Mock).mockReturnValue({
@@ -67,5 +70,32 @@ describe("fresh actor authorization", () => {
 		await expect(assertCompanyAccess(account.id, "company-a")).resolves.toMatchObject({
 			companyId: "company-a",
 		})
+	})
+	it("distinguishes tenant administration from accountant business access", () => {
+		const accountant = { ...account, role: "accountant", isAdmin: false } as never
+		expect(canWriteCompanyAccounting(accountant)).toBe(true)
+		expect(isCompanyAdministrator(accountant)).toBe(false)
+		expect(canWriteCompanyAccounting({ ...account, isAdmin: false })).toBe(false)
+		expect(canWriteCompanyAccounting({ ...account, companyId: null, role: "accountant" })).toBe(
+			false
+		)
+	})
+	it("allows company Admin user management only within the same company", () => {
+		expect(() =>
+			assertManagedCompanyUser(account as never, { id: "member", companyId: "company-a" })
+		).not.toThrow()
+		expect(() =>
+			assertManagedCompanyUser(account as never, { id: "foreign", companyId: "company-b" })
+		).toThrow("Company administrator")
+		expect(() =>
+			assertManagedCompanyUser({ ...account, role: "accountant", isAdmin: false } as never, {
+				id: "member",
+				companyId: "company-a",
+			})
+		).toThrow("Company administrator")
+		process.env.PLATFORM_ADMIN_USER_IDS = "platform-user"
+		expect(() =>
+			assertManagedCompanyUser(account as never, { id: "platform-user", companyId: "company-a" })
+		).toThrow("Company administrator")
 	})
 })

@@ -17,7 +17,7 @@ vm.runInNewContext(
 	{ module: apiErrorModule, exports: apiErrorModule.exports }
 )
 
-function page(path, exportName, fetch) {
+function page(path, exportName, fetch, user = {}) {
 	const filename = resolve(root, path)
 	const compiled = ts.transpileModule(readFileSync(filename, "utf8"), {
 		compilerOptions: {
@@ -45,7 +45,7 @@ function page(path, exportName, fetch) {
 					}
 				if (name.endsWith("/setup-module-page")) return { SetupModulePage: "SetupModulePage" }
 				if (name.endsWith("/auth-client"))
-					return { authClient: { useSession: () => ({ data: { user: {} } }) } }
+					return { authClient: { useSession: () => ({ data: { user } }) } }
 				if (name === "./catalog-inventory-nav")
 					return { CatalogInventoryNav: "CatalogInventoryNav" }
 				throw new Error(`Unexpected page import: ${name}`)
@@ -85,6 +85,101 @@ const consumers = [
 		endpoint: "/api/v1/pos-terminals",
 	},
 ]
+
+for (const email of ["client@example.com", "setup@quanbyit.com", "chrisma@quanbyit.com"]) {
+	test(`new company profile starts without taxpayer sample data for ${email}`, async () => {
+		const requests = []
+		const props = page(
+			`${accounting}/company-profile/page.tsx`,
+			"default",
+			async (url, options) => {
+				requests.push({ url, options })
+				return { ok: true, json: async () => ({ records: [] }) }
+			},
+			{ email }
+		)
+		assert.deepEqual(JSON.parse(JSON.stringify(props.records)), [])
+		for (const defaults of [props.defaultDraft, props.onboardingDefaultDraft]) {
+			for (const key of [
+				"legalName",
+				"tradeName",
+				"logoUrl",
+				"tin",
+				"rdoCode",
+				"birCertificateOfRegistrationNo",
+				"ptuAccreditationNo",
+				"businessStyle",
+				"businessAddress",
+				"zipCode",
+				"registeredEmail",
+				"registeredPhone",
+				"dtiPsicDescriptor",
+				"vatTaxpayerClassification",
+				"taxRelief",
+				"taxReliefDetails",
+			]) {
+				assert.equal(defaults[key] ?? "", "", `${key} must be entered by the company`)
+			}
+			assert.equal(defaults.businessTaxRegime, "Unconfigured")
+		}
+		assert.equal(
+			props.requirements([]).some(item => item.met),
+			false
+		)
+		assert.deepEqual(JSON.parse(JSON.stringify(await props.initialLoad())), [])
+		assert.equal(requests.length, 1)
+		assert.equal(requests[0].options.method, undefined, "opening setup must only read data")
+	})
+}
+
+test("company profile hides provider fields throughout forms, previews, columns and defaults", () => {
+	const props = page(`${accounting}/company-profile/page.tsx`, "default", async () => ({
+		ok: true,
+		json: async () => ({ records: [] }),
+	}))
+	const hidden = [
+		"softwareName",
+		"softwareVersion",
+		"posSupplierName",
+		"posSupplierTin",
+		"posSupplierAddress",
+		"posSupplierAccreditationNo",
+		"posSupplierAccreditationIssuedAt",
+		"posSupplierAccreditationValidUntil",
+		"complianceNotes",
+	]
+	for (const key of hidden) {
+		assert.equal(
+			props.fields.some(field => field.key === key),
+			false,
+			`${key} must not be editable`
+		)
+		assert.equal(
+			props.columns.some(column => column.key === key || column.subKey === key),
+			false,
+			`${key} must not be displayed`
+		)
+		assert.equal(
+			props.previewSections.some(section => section.fields.includes(key)),
+			false,
+			`${key} must not appear in previews`
+		)
+		assert.equal(key in props.defaultDraft, false)
+		assert.equal(
+			props.records.some(record => key in record),
+			false
+		)
+	}
+	assert.equal(
+		props.requirements([]).some(requirement => /software|supplier/i.test(requirement.label)),
+		false
+	)
+	assert.equal(
+		props.fields.some(field => field.key === "ptuAccreditationNo"),
+		true,
+		"taxpayer PTU remains editable"
+	)
+})
 
 for (const consumer of consumers) {
 	test(`${consumer.name} sends every edited field and lifecycle to its persistent backend`, async () => {

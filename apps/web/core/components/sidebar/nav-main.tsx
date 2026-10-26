@@ -34,6 +34,7 @@ export interface NavMainItem {
 	url?: string
 	icon: IconSvgElement
 	badge?: string
+	needsSetup?: boolean
 	description?: string
 	categorySlug?: string
 	sectionTitle?: string
@@ -118,6 +119,14 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 												{item.title}
 											</span>
 										)}
+										{item.needsSetup ? (
+											<span
+												role="img"
+												aria-label="Setup needed"
+												title="Complete and save setup"
+												className="size-2 shrink-0 rounded-full bg-amber-500"
+											/>
+										) : null}
 									</SidebarMenuButton>
 									{hasChildren && !isCollapsed ? (
 										<Tooltip>
@@ -164,6 +173,11 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 														className="h-8"
 													>
 														<span className="min-w-0 flex-1 truncate">{child.title}</span>
+														{child.needsSetup ? (
+															<span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+																Needs setup
+															</span>
+														) : null}
 													</SidebarMenuSubButton>
 												</SidebarMenuSubItem>
 											)
@@ -196,7 +210,14 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 										className="hover:bg-muted focus-visible:ring-ring/50 flex items-start gap-3 border-b px-2 py-4 transition-colors focus-visible:ring-[3px] focus-visible:outline-none"
 									>
 										<div className="min-w-0 flex-1">
-											<div className="text-sm font-medium">{module.title}</div>
+											<div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+												{module.title}
+												{module.needsSetup ? (
+													<span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+														Needs setup
+													</span>
+												) : null}
+											</div>
 											{module.description && (
 												<p className="text-muted-foreground mt-1 text-xs leading-relaxed">
 													{module.description}

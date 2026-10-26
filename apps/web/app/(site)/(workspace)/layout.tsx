@@ -32,6 +32,7 @@ import { OfflineProvider } from "@/features/offline/components/offline-provider"
 import { PageTourLauncher } from "@/features/page-tour/components/page-tour-launcher"
 
 import { AccountingFlowRail } from "./accounting/components/accounting-flow-rail"
+import { CompanyAssignmentRequired } from "./accounting/components/company-assignment-required"
 import { SetupOnboardingProvider } from "./accounting/components/setup-onboarding-context"
 
 type ShellCrumb = { label: string; href?: string }
@@ -75,27 +76,10 @@ export default async function RootLayout({
 	}
 
 	const pathname = (await headers()).get("x-pathname") ?? ""
-	const setupState = await getSetupCompletionState()
-
-	if (!setupState.isComplete && !isSetupRoute(pathname)) {
-		redirect(SETUP_START_PATH)
-	}
-
-	if (!setupState.isComplete && isSetupRoute(pathname)) {
-		return (
-			<RealtimeProvider userId={session.user.id} companyId={setupState.companyId}>
-				<SetupOnboardingProvider active>
-					<div className="flex min-w-0">
-						<div className="min-w-0 flex-1">{children}</div>
-						<PageTourLauncher userId={session.user.id} companyId={setupState.companyId} floating />
-						<AccountingFlowRail floating />
-					</div>
-				</SetupOnboardingProvider>
-			</RealtimeProvider>
-		)
-	}
-
-	const userRouteAccess = await getUserRouteAccess(session.user.id, getSessionRole(session.user))
+	const [setupState, userRouteAccess] = await Promise.all([
+		getSetupCompletionState(),
+		getUserRouteAccess(session.user.id, getSessionRole(session.user)),
+	])
 	if (
 		pathname === "/accounting/users-roles" &&
 		userRouteAccess.allowedRoutes.includes(USER_MANAGEMENT_ROUTE)
@@ -106,9 +90,31 @@ export default async function RootLayout({
 		redirect(userRouteAccess.restrictedRedirectPath as Route)
 	}
 
+	const isCompanyAdmin = "isAdmin" in session.user && session.user.isAdmin === true
+	if (!setupState.companyId && !isCompanyAdmin) return <CompanyAssignmentRequired />
+	const needsOnboarding = isCompanyAdmin && !setupState.onboardingFinished
+
+	if (needsOnboarding && !isSetupRoute(pathname)) {
+		redirect(SETUP_START_PATH)
+	}
+
+	if (needsOnboarding && isSetupRoute(pathname)) {
+		return (
+			<RealtimeProvider userId={session.user.id} companyId={setupState.companyId}>
+				<SetupOnboardingProvider key={session.user.id} active initialState={setupState}>
+					<div className="flex min-w-0">
+						<div className="min-w-0 flex-1">{children}</div>
+						<PageTourLauncher userId={session.user.id} companyId={setupState.companyId} floating />
+						<AccountingFlowRail floating />
+					</div>
+				</SetupOnboardingProvider>
+			</RealtimeProvider>
+		)
+	}
+
 	return (
 		<RealtimeProvider userId={session.user.id} companyId={setupState.companyId}>
-			<SetupOnboardingProvider active={false}>
+			<SetupOnboardingProvider key={session.user.id} active={false} initialState={setupState}>
 				<OfflineProvider userId={session.user.id} companyId={setupState.companyId}>
 					<SidebarProvider>
 						<AppSidebar session={session} allowedRoutes={userRouteAccess.allowedRoutes} />

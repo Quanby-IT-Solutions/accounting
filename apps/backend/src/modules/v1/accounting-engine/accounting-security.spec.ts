@@ -6,7 +6,10 @@ import { AccountingEngineService } from "./accounting-engine.service"
 import { CanonicalPostingService } from "./canonical-posting.service"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
-jest.mock("@/common/security/actor-policy", () => ({ requireCompanyActor: jest.fn() }))
+jest.mock("@/common/security/actor-policy", () => ({
+	...jest.requireActual("@/common/security/actor-policy"),
+	requireCompanyActor: jest.fn(),
+}))
 
 const admin = { id: "admin-a", companyId: "company-a", isAdmin: true }
 const lines = [
@@ -85,7 +88,7 @@ describe("journal source and review authorization", () => {
 				admin.id,
 				"super_administrator"
 			)
-		).rejects.toThrow("Company administration")
+		).rejects.toThrow("Company accounting access")
 	})
 
 	it.each(["queued", "exception"])("cannot post an unreviewed %s batch", async status => {
@@ -118,7 +121,7 @@ describe("journal source and review authorization", () => {
 		service.db = { transaction: (work: (tx: unknown) => unknown) => work(tx) }
 		await expect(
 			service.setBatchStatus({ id: batch.id, status: "reviewed" }, admin.id)
-		).rejects.toThrow("different administrator")
+		).rejects.toThrow("different company reviewer")
 	})
 
 	it.each([
@@ -148,23 +151,29 @@ describe("journal source and review authorization", () => {
 		}
 	)
 
-	it("accepts an unchanged independently reviewed manual batch", async () => {
-		const service = new CanonicalPostingService() as any
-		const tx = transaction(
-			new Map<unknown, unknown[]>([
-				[journalBatches, [batch]],
-				[journalBatchAuditEvents, [{ actorId: "reviewer-a" }]],
-				[journalBatchLines, lines.map((line, index) => ({ ...line, lineNo: index + 1 }))],
-			])
-		)
-		await expect(
-			service.assertReviewedManualBatch(tx, {
-				...batch,
-				reviewedManualBatchId: batch.id,
-				postedById: admin.id,
-				sourceDocumentId: batch.sourceRecordId,
-				lines,
-			})
-		).resolves.toBeUndefined()
-	})
+	it.each(["super_administrator", "accountant"])(
+		"accepts an unchanged independently reviewed manual batch for %s",
+		async role => {
+			jest
+				.mocked(requireCompanyActor)
+				.mockResolvedValue({ ...admin, role, isAdmin: role === "super_administrator" } as never)
+			const service = new CanonicalPostingService() as any
+			const tx = transaction(
+				new Map<unknown, unknown[]>([
+					[journalBatches, [batch]],
+					[journalBatchAuditEvents, [{ actorId: "reviewer-a" }]],
+					[journalBatchLines, lines.map((line, index) => ({ ...line, lineNo: index + 1 }))],
+				])
+			)
+			await expect(
+				service.assertReviewedManualBatch(tx, {
+					...batch,
+					reviewedManualBatchId: batch.id,
+					postedById: admin.id,
+					sourceDocumentId: batch.sourceRecordId,
+					lines,
+				})
+			).resolves.toBeUndefined()
+		}
+	)
 })

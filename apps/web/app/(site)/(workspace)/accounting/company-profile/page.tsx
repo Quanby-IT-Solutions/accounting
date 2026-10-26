@@ -1,7 +1,6 @@
 "use client"
 
 import { getApiErrorMessage } from "@/core/lib/api-error"
-import { authClient } from "@/services/better-auth/auth-client"
 
 import {
 	SetupModulePage,
@@ -25,143 +24,15 @@ const SCOPE_LABEL_BY_VALUE: Record<string, string> = {
 	goods_and_services: "Goods and Services",
 }
 
-const records: SetupRecord[] = [
-	{
-		id: "company-001",
-		referenceNo: "CP-2026-0001",
-		status: "Active",
-		legalName: "Quanby Solutions Inc.",
-		tradeName: "QAcctg",
-		logoUrl: "/qaccounting.png",
-		logoAlt: "QAcctg logo",
-		profileAccentColor: "#ff4040",
-		tin: "009-761-445-000",
-		branchCode: "00000",
-		rdoCode: "RDO 043 - Pasig",
-		birCertificateOfRegistrationNo: "BIR-2303-QACCTG-2026",
-		ptuAccreditationNo: "PTU-2026-QACCTG-0001",
-		businessStyle: "Cloud POS and Accounting Services",
-		businessAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
-		zipCode: "1605",
-		registeredEmail: "admin@quanbyit.com",
-		registeredPhone: "+63 2 8000 0000",
-		businessTaxRegime: "VAT registered",
-		vatTaxpayerClassification: "small",
-		taxRelief: "no",
-		taxReliefDetails: "",
-		softwareName: "QAcctg POS + Accounting",
-		softwareVersion: "1.0.0",
-		posSupplierName: "Quanby IT Solutions, Inc.",
-		posSupplierTin: "009-761-445-000",
-		posSupplierAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
-		posSupplierAccreditationNo: "ACC-POS-2026-QBY-0001",
-		posSupplierAccreditationIssuedAt: "2026-01-01",
-		posSupplierAccreditationValidUntil: "2031-01-01",
-		complianceNotes: "Production taxpayer profile used by receipts, BIR reports, and setup gate.",
-		issuingScope: "Goods and Services",
-		invoiceStrategy: "single_mixed",
-		dtiPsicDescriptor: "Retail Trade — Computer and Related Equipment (PSIC 4741)",
-		defaultGoodsInvoiceTitle: "Invoice",
-		defaultServicesInvoiceTitle: "Invoice",
-	},
-]
-
-const DEFAULT_ONBOARDING_DRAFT: Partial<SetupRecord> = {
+const EMPTY_COMPANY_DRAFT: Partial<SetupRecord> = {
 	status: "Active",
-	legalName: "New Setup Company",
-	tradeName: "New Setup Store",
-	logoUrl: "/qaccounting.png",
-	logoAlt: "New Setup Store logo",
-	profileAccentColor: "#ff4040",
-	tin: "123-456-789-000",
 	branchCode: "00000",
-	rdoCode: "RDO 043 - Pasig",
-	birCertificateOfRegistrationNo: "BIR-2303-SETUP-2026",
-	ptuAccreditationNo: "PTU-2026-SETUP-0001",
-	businessStyle: "Retail and Accounting Setup Services",
-	businessAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
-	zipCode: "1605",
-	registeredEmail: "setup@quanbyit.com",
-	registeredPhone: "+63 2 8000 0000",
+	profileAccentColor: "#204888",
 	businessTaxRegime: "Unconfigured",
-	vatTaxpayerClassification: "small",
-	taxRelief: "no",
-	taxReliefDetails: "",
-	softwareName: "QAcctg POS + Accounting",
-	softwareVersion: "1.0.0",
-	posSupplierName: "",
-	posSupplierTin: "",
-	posSupplierAddress: "",
-	posSupplierAccreditationNo: "",
-	posSupplierAccreditationIssuedAt: "",
-	posSupplierAccreditationValidUntil: "",
-	complianceNotes: "Initial setup profile for receipts, BIR reports, and accounting records.",
 	issuingScope: "Goods and Services",
 	invoiceStrategy: "single_mixed",
-	dtiPsicDescriptor: "Retail Trade — Computer and Related Equipment (PSIC 4741)",
-	defaultGoodsInvoiceTitle: "Invoice",
-	defaultServicesInvoiceTitle: "Invoice",
-}
-
-const CHRISMA_ONBOARDING_DRAFT: Partial<SetupRecord> = {
-	status: "Active",
-	legalName: "Chrisma Accounting and Business Solutions",
-	tradeName: "Chrisma Books",
-	logoUrl: "/qaccounting.png",
-	logoAlt: "Chrisma Books logo",
-	profileAccentColor: "#204888",
-	tin: "317-842-905-000",
-	branchCode: "00000",
-	rdoCode: "RDO 050 - South Makati",
-	birCertificateOfRegistrationNo: "BIR-2303-CHR-2026",
-	ptuAccreditationNo: "PTU-2026-CHR-0001",
-	businessStyle: "Accounting, Bookkeeping, and Tax Compliance Services",
-	businessAddress: "28F Ayala North Exchange, Makati City, Metro Manila",
-	zipCode: "1226",
-	registeredEmail: "chrisma@quanbyit.com",
-	registeredPhone: "+63 917 842 1905",
-	businessTaxRegime: "Unconfigured",
-	vatTaxpayerClassification: "small",
-	taxRelief: "no",
-	taxReliefDetails: "",
-	softwareName: "QAcctg POS + Accounting",
-	softwareVersion: "1.0.0",
-	posSupplierName: "",
-	posSupplierTin: "",
-	posSupplierAddress: "",
-	posSupplierAccreditationNo: "",
-	posSupplierAccreditationIssuedAt: "",
-	posSupplierAccreditationValidUntil: "",
-	complianceNotes: "Chrisma first-login setup profile for service invoice and BIR reports.",
-	issuingScope: "Service",
-	invoiceStrategy: "single_mixed",
-	dtiPsicDescriptor:
-		"Accounting, bookkeeping, and auditing activities; tax consultancy (PSIC 6920)",
-	defaultGoodsInvoiceTitle: "Service Invoice",
+	defaultGoodsInvoiceTitle: "Sales Invoice",
 	defaultServicesInvoiceTitle: "Service Invoice",
-}
-
-function onboardingDraftForEmail(email: string | undefined | null) {
-	const normalized = email?.trim().toLowerCase()
-	if (normalized === "chrisma@quanbyit.com") return CHRISMA_ONBOARDING_DRAFT
-	if (normalized === "setup@quanbyit.com") return DEFAULT_ONBOARDING_DRAFT
-	// Only explicitly named demos receive fictional taxpayer details.
-	const blank = Object.fromEntries(Object.keys(DEFAULT_ONBOARDING_DRAFT).map(key => [key, ""]))
-	return {
-		...blank,
-		status: "Active",
-		branchCode: "00000",
-		profileAccentColor: "#204888",
-		registeredEmail: email ?? "",
-		businessTaxRegime: "Unconfigured",
-		taxRelief: "no",
-		softwareName: "QAcctg POS + Accounting",
-		softwareVersion: "1.0.0",
-		issuingScope: "Goods and Services",
-		invoiceStrategy: "single_mixed",
-		defaultGoodsInvoiceTitle: "Invoice",
-		defaultServicesInvoiceTitle: "Invoice",
-	}
 }
 
 async function loadCompanyProfile(): Promise<SetupRecord[]> {
@@ -226,13 +97,6 @@ function deriveBirDraft(draft: SetupRecord): SetupRecord {
 	return {
 		...draft,
 		logoAlt: `${draft.tradeName || draft.legalName || "Company"} logo`,
-		posSupplierAccreditationIssuedAt: String(draft.posSupplierAccreditationIssuedAt ?? "").slice(
-			0,
-			10
-		),
-		posSupplierAccreditationValidUntil: String(
-			draft.posSupplierAccreditationValidUntil ?? ""
-		).slice(0, 10),
 		tin: formatTin(draft.tin),
 		issuingScope: issuingScopeLabel(scope),
 		invoiceStrategy: "single_mixed",
@@ -251,14 +115,6 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 		"ptuAccreditationNo",
 	]
 	const requiredContactFields = ["businessAddress", "zipCode", "registeredEmail", "registeredPhone"]
-	const requiredReceiptSupplierFields = [
-		"posSupplierName",
-		"posSupplierTin",
-		"posSupplierAddress",
-		"posSupplierAccreditationNo",
-		"posSupplierAccreditationIssuedAt",
-		"posSupplierAccreditationValidUntil",
-	]
 	const scope = normalizeIssuingScope(String(active?.issuingScope ?? ""))
 	return [
 		{
@@ -286,19 +142,6 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 			),
 		},
 		{
-			label: "Software identity visible",
-			detail: "Software name and version can appear on login, receipts, and BIR reports.",
-			met: Boolean(
-				active && hasValue(active, "softwareName") && hasValue(active, "softwareVersion")
-			),
-		},
-		{
-			label: "POS supplier accreditation footer complete",
-			detail:
-				"Supplier identity, accreditation validity, PTU, and terminal details are printed on POS invoices.",
-			met: Boolean(active && requiredReceiptSupplierFields.every(key => hasValue(active, key))),
-		},
-		{
 			label: "Issuing scope and DTI/PSIC descriptor set",
 			detail:
 				"Goods/services issuing scope and DTI/PSIC business descriptor are required for ATP and BIR Form 1906.",
@@ -320,19 +163,16 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 }
 
 export default function CompanyProfilePage() {
-	const { data: session } = authClient.useSession()
-	const onboardingDefaultDraft = onboardingDraftForEmail(session?.user?.email)
-
 	return (
 		<SetupModulePage
 			title="Company Profile"
 			shortTitle="Company Profile"
-			description="Maintain taxpayer identity, BIR registration, tax-regime eligibility, PTU/accreditation details, software name, and version visibility."
+			description="Maintain taxpayer identity, BIR registration, tax-regime eligibility, and company contact details."
 			category="Setup"
 			accessCapability="setup.company_profile"
 			setupStep="company"
 			prefix="CP"
-			records={records}
+			records={[]}
 			initialLoad={loadCompanyProfile}
 			onSave={draft => saveCompanyProfile(draft)}
 			restoreStatus="Active"
@@ -345,7 +185,6 @@ export default function CompanyProfilePage() {
 				{ key: "birCertificateOfRegistrationNo", label: "BIR COR", subKey: "ptuAccreditationNo" },
 				{ key: "issuingScope", label: "Issuing Scope", subKey: "businessStyle" },
 				{ key: "defaultGoodsInvoiceTitle", label: "BIR Document", subKey: "dtiPsicDescriptor" },
-				{ key: "softwareVersion", label: "Software Version", subKey: "softwareName" },
 				{ key: "registeredEmail", label: "Contact", subKey: "registeredPhone" },
 			]}
 			fields={[
@@ -365,7 +204,7 @@ export default function CompanyProfilePage() {
 					key: "ptuAccreditationNo",
 					label: "PTU / Accreditation No.",
 					required: true,
-					placeholder: "PTU-2026-XXX-0001",
+					placeholder: "Enter the company’s PTU / accreditation number",
 				},
 				{ key: "businessStyle", label: "Business Style" },
 				{
@@ -394,7 +233,12 @@ export default function CompanyProfilePage() {
 					placeholder: "Service Invoice",
 				},
 				{ key: "businessAddress", label: "Registered Address", type: "textarea", required: true },
-				{ key: "zipCode", label: "ZIP Code", required: true, placeholder: "1605" },
+				{
+					key: "zipCode",
+					label: "ZIP Code",
+					required: true,
+					placeholder: "Enter the registered ZIP code",
+				},
 				{ key: "registeredEmail", label: "Registered Email", required: true },
 				{ key: "registeredPhone", label: "Registered Phone", required: true },
 				{
@@ -419,39 +263,6 @@ export default function CompanyProfilePage() {
 					options: TAX_RELIEF_OPTIONS,
 				},
 				{ key: "taxReliefDetails", label: "Tax Relief Details / Legal Basis" },
-				{ key: "softwareName", label: "Software Name", required: true },
-				{ key: "softwareVersion", label: "Software Version", required: true },
-				{ key: "posSupplierName", label: "Accredited POS Supplier Name", required: true },
-				{
-					key: "posSupplierTin",
-					label: "Accredited POS Supplier TIN",
-					required: true,
-					placeholder: "000-000-000-000",
-				},
-				{
-					key: "posSupplierAddress",
-					label: "Accredited POS Supplier Address",
-					type: "textarea",
-					required: true,
-				},
-				{
-					key: "posSupplierAccreditationNo",
-					label: "Supplier Accreditation No.",
-					required: true,
-				},
-				{
-					key: "posSupplierAccreditationIssuedAt",
-					label: "Supplier Accreditation Date Issued",
-					type: "date",
-					required: true,
-				},
-				{
-					key: "posSupplierAccreditationValidUntil",
-					label: "Supplier Accreditation Valid Until",
-					type: "date",
-					required: true,
-				},
-				{ key: "complianceNotes", label: "Compliance Notes", type: "textarea" },
 			]}
 			metrics={rows => [
 				{ label: "Profiles", value: String(rows.length), detail: "Total company profile records." },
@@ -467,7 +278,7 @@ export default function CompanyProfilePage() {
 				},
 				{
 					label: "Required Checks",
-					value: `${buildRequirements(rows).filter(item => item.met).length}/8`,
+					value: `${buildRequirements(rows).filter(item => item.met).length}/${buildRequirements(rows).length}`,
 					detail: "Company profile setup completion checks.",
 				},
 			]}
@@ -492,19 +303,6 @@ export default function CompanyProfilePage() {
 						"ptuAccreditationNo",
 						"businessStyle",
 						"issuingScope",
-						"softwareName",
-						"softwareVersion",
-					],
-				},
-				{
-					title: "POS Supplier Receipt Footer",
-					fields: [
-						"posSupplierName",
-						"posSupplierTin",
-						"posSupplierAddress",
-						"posSupplierAccreditationNo",
-						"posSupplierAccreditationIssuedAt",
-						"posSupplierAccreditationValidUntil",
 					],
 				},
 				{
@@ -518,7 +316,6 @@ export default function CompanyProfilePage() {
 						"vatTaxpayerClassification",
 						"taxRelief",
 						"taxReliefDetails",
-						"complianceNotes",
 					],
 				},
 				{
@@ -533,8 +330,7 @@ export default function CompanyProfilePage() {
 			]}
 			validationNotes={[
 				"TIN must follow the format 000-000-000 or 000-000-000-000 (branch suffix).",
-				"TIN, RDO code, BIR COR no., PTU/accreditation no., address, ZIP code, email, phone, software name, and version are all required.",
-				"Receipt footer configuration requires the accredited POS supplier's registered identity and accreditation dates; do not enter taxpayer data in these supplier fields unless they are the actual supplier.",
+				"TIN, RDO code, BIR COR no., PTU/accreditation no., address, ZIP code, email, and phone are all required.",
 				"Business Tax Registration controls whether this company may generate 2550Q (VAT) or 2551Q (Non-VAT).",
 				"BIR issuing scope and DTI/PSIC business descriptor are required.",
 				"Goods only must issue Sales Invoice; services only must issue Service Invoice; goods and services must issue Invoice.",
@@ -548,11 +344,8 @@ export default function CompanyProfilePage() {
 				"Receipt/report exports that use taxpayer identity.",
 			]}
 			seedNotes={[
-				"Seed includes one active production profile with all required fields including PTU.",
-				"Seed is VAT registered; 2550Q is available and 2551Q is intentionally blocked for that tenant.",
-				"Seed defaults issuing scope to Goods and Services and automatically uses Invoice.",
-				"Seed DTI/PSIC descriptor: Retail Trade — Computer and Related Equipment (PSIC 4741).",
-				"Only one company profile is seeded and allowed in the setup workspace.",
+				"Enter the company’s registered details exactly as they appear on its BIR documents.",
+				"Only details saved for this company appear in its profile, invoices, and reports.",
 				"Document numbering is managed separately through company-level invoice series.",
 			]}
 			linkedActions={[
@@ -572,8 +365,8 @@ export default function CompanyProfilePage() {
 					note: "Company-level invoice wording and preview.",
 				},
 			]}
-			defaultDraft={onboardingDefaultDraft}
-			onboardingDefaultDraft={onboardingDefaultDraft}
+			defaultDraft={EMPTY_COMPANY_DRAFT}
+			onboardingDefaultDraft={EMPTY_COMPANY_DRAFT}
 			validateDraft={(draft, rows) => {
 				const tin = String(draft.tin ?? "").trim()
 				if (tin && !TIN_PATTERN.test(tin)) {

@@ -1,19 +1,19 @@
 "use client"
 
-import { useRouter } from "next/navigation"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 
 import { authClient } from "@/services/better-auth/auth-client"
+import { getAuthErrorMessage } from "@/features/auth/api/auth-error"
 import { sessionKeys } from "@/features/auth/api/session.hooks"
 
 import type { Register } from "./register.schema"
 
 export function useRegisterMutation() {
-	const router = useRouter()
 	const queryClient = useQueryClient()
 
 	return useMutation({
 		mutationKey: ["auth", "signUp"],
+		retry: false,
 		meta: {
 			toast: {
 				loading: "Creating account...",
@@ -21,16 +21,39 @@ export function useRegisterMutation() {
 			},
 		},
 		mutationFn: async (data: Register) => {
-			const result = await authClient.signUp.email(data)
-			if (result.error) {
-				throw new Error(result.error.message || "Failed to sign up")
+			const response = await fetch("/api/v1/registration", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					name: data.name.trim(),
+					email: data.email.trim().toLowerCase(),
+					password: data.password,
+				}),
+			})
+			const body = await response.json().catch(() => null)
+			if (!response.ok)
+				throw new Error(
+					getAuthErrorMessage(
+						body ?? { status: response.status },
+						"Unable to create your account. Please try again."
+					)
+				)
+			// Account creation has committed. A session failure must not invite duplicate registration.
+			try {
+				const result = await authClient.signIn.email({
+					email: data.email.trim().toLowerCase(),
+					password: data.password,
+				})
+				return { signedIn: !result.error && !!result.data }
+			} catch {
+				return { signedIn: false }
 			}
-			return result
 		},
-		onSuccess: () => {
+		onSuccess: result => {
 			queryClient.invalidateQueries({ queryKey: sessionKeys.all })
-			router.push("/")
-			router.refresh()
+			window.location.assign(
+				result.signedIn ? "/accounting/company-profile" : "/login?registered=1"
+			)
 		},
 	})
 }

@@ -75,6 +75,18 @@ export class SetupController {
 		return this.service.complete(session.user.id)
 	}
 
+	@Post("skip-step")
+	async skipStep(@Body() body: { step?: unknown } | null, @Session() session: UserSession) {
+		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
+		return this.service.skipStep(body?.step, session.user.id)
+	}
+
+	@Post("finish-onboarding")
+	async finishOnboarding(@Session() session: UserSession) {
+		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
+		return this.service.finishOnboarding(session.user.id)
+	}
+
 	@Get("module-records")
 	async moduleRecords(
 		@Query("module")

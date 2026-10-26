@@ -29,6 +29,8 @@ import {
 	users,
 } from "@repo/db/schema"
 
+import { publicCompanyTin } from "@/common/company/company-identity"
+import { loadSystemProviderProfile } from "@/common/provider/system-provider-profile"
 import { requireCompanyActor } from "@/common/security/actor-policy"
 import { requireLiveCompanyProfile } from "@/common/security/company-readiness"
 import { loadSetupCompletionState } from "@/common/security/setup-completion"
@@ -239,13 +241,13 @@ export function buildQlegalSalesInvoiceTransactionNo(externalInvoiceId: string) 
 
 const defaultReceiptTemplate = {
 	templateType: "vat_invoice",
-	brandName: "Quanby",
-	brandSubtitle: "Quanby Solutions Inc.",
-	logoUrl: "/quanby.png",
-	logoAlt: "Quanby logo",
-	sellerRegisteredName: "Quanby Solutions Inc.",
-	sellerTin: "000-000-000-000",
-	sellerAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
+	brandName: "",
+	brandSubtitle: "",
+	logoUrl: "",
+	logoAlt: "",
+	sellerRegisteredName: "",
+	sellerTin: "",
+	sellerAddress: "",
 	documentTitle: "Invoice",
 	accentColor: "#cc0880",
 	footerHtml: "",
@@ -307,7 +309,7 @@ function normalizeReceiptTemplateInput(input: ReceiptTemplateInput) {
 		logoUrl: sanitizeReceiptLogoUrl(input.logoUrl).slice(0, 1000),
 		logoAlt: input.logoAlt.trim().slice(0, 120),
 		sellerRegisteredName: input.sellerRegisteredName.trim().slice(0, 120),
-		sellerTin: input.sellerTin.trim().slice(0, 60),
+		sellerTin: publicCompanyTin(input.sellerTin).slice(0, 60),
 		sellerAddress: input.sellerAddress.trim().slice(0, 300),
 		documentTitle: input.documentTitle.trim().slice(0, 60) || defaultReceiptTemplate.documentTitle,
 		accentColor: /^#[0-9a-f]{6}$/i.test(input.accentColor)
@@ -1021,7 +1023,7 @@ export class SalesInvoiceOfficialReceiptService {
 
 	async preview(id: number, actorId?: string) {
 		const invoice = await this.get(id, actorId)
-		const [company, customer, terminal, branch, discountDetails] = await Promise.all([
+		const [company, customer, terminal, branch, discountDetails, provider] = await Promise.all([
 			this.getCompany(invoice.companyId),
 			invoice.customerId ? this.getCustomer(invoice.customerId) : Promise.resolve(null),
 			invoice.terminalId ? this.getTerminal(invoice.terminalId) : Promise.resolve(null),
@@ -1039,6 +1041,7 @@ export class SalesInvoiceOfficialReceiptService {
 				})
 				.from(salesDiscounts)
 				.where(eq(salesDiscounts.salesInvoiceId, invoice.id)),
+			loadSystemProviderProfile(this.db),
 		])
 
 		const tenderedAmount = invoice.payments.reduce(
@@ -1076,16 +1079,16 @@ export class SalesInvoiceOfficialReceiptService {
 			documentLabel: documentLabel.toUpperCase(),
 			taxpayerName: company.legalName,
 			tradeName: company.tradeName,
-			tin: company.tin,
+			tin: publicCompanyTin(company.tin),
 			registeredAddress: company.businessAddress,
 			branchCode: company.branchCode,
-			softwareVersion: company.softwareVersion,
-			posSupplierName: company.posSupplierName,
-			posSupplierTin: company.posSupplierTin,
-			posSupplierAddress: company.posSupplierAddress,
-			posSupplierAccreditationNo: company.posSupplierAccreditationNo,
-			posSupplierAccreditationIssuedAt: toDateOnly(company.posSupplierAccreditationIssuedAt),
-			posSupplierAccreditationValidUntil: toDateOnly(company.posSupplierAccreditationValidUntil),
+			softwareVersion: provider.softwareVersion,
+			posSupplierName: provider.posSupplierName,
+			posSupplierTin: provider.posSupplierTin,
+			posSupplierAddress: provider.posSupplierAddress,
+			posSupplierAccreditationNo: provider.posSupplierAccreditationNo,
+			posSupplierAccreditationIssuedAt: toDateOnly(provider.posSupplierAccreditationIssuedAt),
+			posSupplierAccreditationValidUntil: toDateOnly(provider.posSupplierAccreditationValidUntil),
 			branchName: branch?.name ?? company.tradeName,
 			branchAddress: branch?.address ?? company.businessAddress,
 			terminalCode: terminal?.terminalCode ?? "",
@@ -2158,9 +2161,13 @@ export class SalesInvoiceOfficialReceiptService {
 			brandName: company.tradeName || company.legalName || "",
 			brandSubtitle: company.legalName || "",
 			logoUrl: company.logoUrl || "",
-			logoAlt: company.logoAlt || `${company.tradeName || company.legalName} logo`,
+			logoAlt:
+				company.logoAlt ||
+				(company.tradeName || company.legalName
+					? `${company.tradeName || company.legalName} logo`
+					: ""),
 			sellerRegisteredName: company.legalName || "",
-			sellerTin: company.tin || "",
+			sellerTin: publicCompanyTin(company.tin),
 			sellerAddress: company.businessAddress || "",
 			documentTitle:
 				templateType === "payment_receipt"
@@ -2192,7 +2199,12 @@ export class SalesInvoiceOfficialReceiptService {
 				template.sellerRegisteredName,
 				companyDefaults.sellerRegisteredName
 			),
-			sellerTin: replaceLegacyQuanbyTemplateValue(template.sellerTin, companyDefaults.sellerTin),
+			sellerTin: publicCompanyTin(
+				replaceLegacyQuanbyTemplateValue(
+					publicCompanyTin(template.sellerTin),
+					companyDefaults.sellerTin
+				)
+			),
 			sellerAddress: replaceLegacyQuanbyTemplateValue(
 				template.sellerAddress,
 				companyDefaults.sellerAddress

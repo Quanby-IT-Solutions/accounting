@@ -111,7 +111,7 @@ function fixture(overrides: Record<string, unknown> = {}) {
 				if (retention && query.params[Number(retention[1]) - 1] === true) return
 				if (key && parameter) record[key] = query.params[Number(parameter[1]) - 1]
 			})
-			return { rows: [] }
+			return { rows: [{ id: record.id }] }
 		}
 		const account = accounts.find(
 			item => item.id === record.outputVatAccountId && item.companyId === record.companyId

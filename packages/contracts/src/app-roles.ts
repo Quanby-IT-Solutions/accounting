@@ -1,4 +1,4 @@
-export const QUANBY_APP_ROLES = ["super_administrator"] as const
+export const QUANBY_APP_ROLES = ["super_administrator", "accountant"] as const
 
 export const APP_ROLES = QUANBY_APP_ROLES
 
@@ -51,7 +51,8 @@ export const APPROVAL_DESIGNATIONS = [
 export type ApprovalDesignation = (typeof APPROVAL_DESIGNATIONS)[number]
 
 export const APP_ROLE_LABELS: Record<AppRole, string> = {
-	super_administrator: "Super Administrator",
+	super_administrator: "Admin",
+	accountant: "Accountant",
 	system_admin: "Super Administrator",
 	department_user: "Super Administrator",
 	budget_officer: "Super Administrator",
@@ -64,7 +65,8 @@ export const APP_ROLE_LABELS: Record<AppRole, string> = {
 }
 
 export const APP_ROLE_DEFAULT_POSITION: Record<AppRole, string> = {
-	super_administrator: "Platform Super Administrator",
+	super_administrator: "Company Administrator",
+	accountant: "Accountant",
 	system_admin: "Platform Super Administrator",
 	department_user: "Platform Super Administrator",
 	budget_officer: "Platform Super Administrator",
@@ -86,6 +88,7 @@ export const LEGACY_ROLE_TO_APP_ROLE: Record<LegacyAccessRole, QuanbyAppRole> = 
 
 export const APP_ROLE_TO_LEGACY_ACCESS_ROLE: Record<AppRole, LegacyAccessRole> = {
 	super_administrator: "superadmin",
+	accountant: "accounting",
 	system_admin: "superadmin",
 	department_user: "superadmin",
 	budget_officer: "superadmin",
@@ -256,8 +259,18 @@ export const SUPERADMIN_CAPABILITIES: readonly AppCapability[] = [
 	"compliance.backup_dr",
 ]
 
+export const ACCOUNTANT_CAPABILITIES: readonly AppCapability[] = SUPERADMIN_CAPABILITIES.filter(
+	capability =>
+		!capability.startsWith("admin.") &&
+		capability !== "setup.users_roles" &&
+		capability !== "setup.company_profile" &&
+		capability !== "module.accounting.user-access-and-management" &&
+		capability !== "module.accounting.system-configurability"
+)
+
 export const ROLE_CAPABILITY_MAP: Record<AppRole, readonly AppCapability[]> = {
 	super_administrator: SUPERADMIN_CAPABILITIES,
+	accountant: ACCOUNTANT_CAPABILITIES,
 	system_admin: SUPERADMIN_CAPABILITIES,
 	department_user: SUPERADMIN_CAPABILITIES,
 	budget_officer: SUPERADMIN_CAPABILITIES,
@@ -272,16 +285,16 @@ export const ROLE_CAPABILITY_MAP: Record<AppRole, readonly AppCapability[]> = {
 export function isSuperAdministrator(role: AppRole | null | undefined) {
 	return Boolean(
 		role &&
-			(role === "super_administrator" ||
-				LEGACY_SYSTEM_APP_ROLES.includes(role as LegacySystemAppRole))
+		(role === "super_administrator" ||
+			LEGACY_SYSTEM_APP_ROLES.includes(role as LegacySystemAppRole))
 	)
 }
 
 export function isAppRole(value: unknown): value is AppRole {
 	return (
 		value === "super_administrator" ||
-		(typeof value === "string" &&
-			LEGACY_SYSTEM_APP_ROLES.includes(value as LegacySystemAppRole))
+		value === "accountant" ||
+		(typeof value === "string" && LEGACY_SYSTEM_APP_ROLES.includes(value as LegacySystemAppRole))
 	)
 }
 
@@ -290,7 +303,7 @@ export function isLegacyAccessRole(value: unknown): value is LegacyAccessRole {
 }
 
 export function toAppRole(value: unknown): QuanbyAppRole | null {
-	if (isAppRole(value)) return "super_administrator"
+	if (isAppRole(value)) return value === "accountant" ? "accountant" : "super_administrator"
 	if (isLegacyAccessRole(value)) return LEGACY_ROLE_TO_APP_ROLE[value]
 	return null
 }
@@ -302,7 +315,7 @@ export function toLegacyAccessRole(value: unknown): LegacyAccessRole | null {
 }
 
 export function roleHasCapability(role: AppRole | null | undefined, capability: AppCapability) {
-	return isSuperAdministrator(role) && SUPERADMIN_CAPABILITIES.includes(capability)
+	return Boolean(role && ROLE_CAPABILITY_MAP[role]?.includes(capability))
 }
 
 export function roleHasAnyCapability(

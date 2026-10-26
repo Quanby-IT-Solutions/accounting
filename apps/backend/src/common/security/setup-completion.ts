@@ -93,6 +93,8 @@ export async function loadSetupCompletionState(
 					AND NULLIF(trim(tc.legal_name), '') IS NOT NULL
 					AND NULLIF(trim(tc.trade_name), '') IS NOT NULL
 					AND NULLIF(trim(tc.tin), '') IS NOT NULL
+					AND tc.tin NOT LIKE 'PENDING:%'
+					AND tc.tin NOT LIKE 'TMP-%'
 					AND NULLIF(trim(tc.branch_code), '') IS NOT NULL
 					AND NULLIF(trim(tc.rdo_code), '') IS NOT NULL
 					AND NULLIF(trim(tc.bir_certificate_of_registration_no), '') IS NOT NULL
@@ -105,8 +107,12 @@ export async function loadSetupCompletionState(
 					AND tc.vat_taxpayer_classification IN ('micro', 'small', 'medium', 'large')
 					AND tc.tax_relief IN ('yes', 'no')
 					AND (tc.tax_relief = 'no' OR NULLIF(trim(COALESCE(tc.tax_relief_details, '')), '') IS NOT NULL)
-					AND NULLIF(trim(tc.software_name), '') IS NOT NULL
-					AND NULLIF(trim(tc.software_version), '') IS NOT NULL
+					AND EXISTS (
+						SELECT 1 FROM system_provider_profile provider
+						WHERE provider.id = 'quanby'
+							AND NULLIF(trim(provider.software_name), '') IS NOT NULL
+							AND NULLIF(trim(provider.software_version), '') IS NOT NULL
+					)
 					AND tc.issuing_scope IS NOT NULL
 					AND tc.invoice_strategy IS NOT NULL
 				) AS "companyProfile",
@@ -147,7 +153,7 @@ export async function loadSetupCompletionState(
 					LEFT JOIN "users" opening_actor ON opening_actor.id = je.created_by_id
 				WHERE je.description = 'Opening trial balance'
 					AND je.status = 'Posted'
-					AND opening_actor.company_id = tc.id
+					AND (je.company_id = tc.id OR (je.company_id IS NULL AND opening_actor.company_id = tc.id))
 					GROUP BY je.id
 					HAVING
 						ABS(
@@ -169,7 +175,7 @@ export async function loadSetupCompletionState(
 				EXISTS (
 					SELECT 1 FROM "users" u
 					WHERE u.company_id = tc.id
-						AND u.role = 'super_administrator'
+						AND u."isAdmin" = true
 						AND u.is_suspended = false
 				) AS "usersRoles",
 				(tc.setup_completed_at IS NOT NULL) AS "companyMarkedComplete",

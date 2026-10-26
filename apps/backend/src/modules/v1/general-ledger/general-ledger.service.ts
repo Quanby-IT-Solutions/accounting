@@ -23,7 +23,11 @@ import {
 	users,
 } from "@repo/db/schema"
 
-import { assertPlatformAdministrator, requireCompanyActor } from "@/common/security/actor-policy"
+import {
+	assertPlatformAdministrator,
+	canWriteCompanyAccounting,
+	requireCompanyActor,
+} from "@/common/security/actor-policy"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { derivePostingPeriod } from "@/modules/v1/accounting-engine/canonical-posting.rules"
 import { businessDateKey } from "@/modules/v1/sales-controls/business-day"
@@ -332,8 +336,8 @@ export class GeneralLedgerService {
 		_actorRole?: string
 	): Promise<JournalEntryOutput> {
 		const actor = await requireCompanyActor(input.createdById)
-		if (!actor.isAdmin)
-			throw new ForbiddenException("Company administration is required for manual journals.")
+		if (!canWriteCompanyAccounting(actor))
+			throw new ForbiddenException("Company accounting access is required for manual journals.")
 		this.assertManualSource(input.source)
 
 		const period = await this.getPeriodRow(input.periodId)
@@ -430,8 +434,10 @@ export class GeneralLedgerService {
 		actorId: string
 	): Promise<JournalEntryOutput> {
 		const actor = await requireCompanyActor(actorId)
-		if (!actor.isAdmin)
-			throw new ForbiddenException("Company administration is required for manual journal changes.")
+		if (!canWriteCompanyAccounting(actor))
+			throw new ForbiddenException(
+				"Company accounting access is required for manual journal changes."
+			)
 		this.assertManualSource(input.source)
 		const existing = await this.getJournalEntryRow(input.id)
 		if (!existing.isManual)
@@ -542,8 +548,8 @@ export class GeneralLedgerService {
 
 	async postJournalEntry(id: number, updatedById: string): Promise<JournalEntryOutput> {
 		const actor = await requireCompanyActor(updatedById)
-		if (!actor.isAdmin)
-			throw new ForbiddenException("Company administration is required for manual posting.")
+		if (!canWriteCompanyAccounting(actor))
+			throw new ForbiddenException("Company accounting access is required for manual posting.")
 		const entry = await this.db.transaction(async tx => {
 			const [current] = await tx
 				.select()
@@ -604,8 +610,10 @@ export class GeneralLedgerService {
 
 	async reviewJournalEntry(id: number, reviewedById: string): Promise<JournalEntryOutput> {
 		const actor = await requireCompanyActor(reviewedById)
-		if (!actor.isAdmin)
-			throw new ForbiddenException("Company administration is required for manual journal review.")
+		if (!canWriteCompanyAccounting(actor))
+			throw new ForbiddenException(
+				"Company accounting access is required for manual journal review."
+			)
 		const entry = await this.db.transaction(async tx => {
 			const [current] = await tx
 				.select()
@@ -616,7 +624,7 @@ export class GeneralLedgerService {
 			if (!current.isManual || current.status !== "Draft")
 				throw new BadRequestException("Only a draft manual journal can be reviewed.")
 			if (current.preparerId === reviewedById || current.createdById === reviewedById) {
-				throw new ForbiddenException("A different administrator must review this journal.")
+				throw new ForbiddenException("A different company reviewer must review this journal.")
 			}
 			await tx
 				.update(glJournalEntries)
@@ -798,9 +806,9 @@ export class GeneralLedgerService {
 
 	async deleteJournalEntry(id: number, actorId: string) {
 		const actor = await requireCompanyActor(actorId)
-		if (!actor.isAdmin)
+		if (!canWriteCompanyAccounting(actor))
 			throw new ForbiddenException(
-				"Company administration is required for manual journal deletion."
+				"Company accounting access is required for manual journal deletion."
 			)
 		await this.db.transaction(async tx => {
 			const [entry] = await tx

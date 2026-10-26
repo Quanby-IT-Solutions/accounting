@@ -43,6 +43,8 @@ function loadSource(path, modules, fetch) {
 			console,
 			require(name) {
 				if (Object.hasOwn(modules, name)) return modules[name]
+				if (name === "../components/setup-preset-panel")
+					return { SetupPresetPanel: "SetupPresetPanel" }
 				if (
 					name.startsWith("@/core/components/") ||
 					name === "@/features/gam/components/module-primitives" ||
@@ -137,7 +139,13 @@ function text(value) {
 	return text(value.props?.children)
 }
 
-async function mount(server, overrides = {}, pageSlug = "chart-of-accounts") {
+async function mount(
+	server,
+	overrides = {},
+	pageSlug = "chart-of-accounts",
+	onboarding = false,
+	drafts = {}
+) {
 	const states = [],
 		dependencies = []
 	let stateIndex = 0,
@@ -176,6 +184,7 @@ async function mount(server, overrides = {}, pageSlug = "chart-of-accounts") {
 		`${accountingDirectory}/${pageSlug}/page.tsx`,
 		{
 			"react/jsx-runtime": runtime,
+			"@/core/lib/api-error": { getApiErrorMessage: (data, fallback) => data?.message ?? fallback },
 			"../components/setup-module-page": { SetupModulePage: "SetupModulePage" },
 			"./chart-of-account-records": { CHART_OF_ACCOUNT_RECORDS: [] },
 		},
@@ -203,7 +212,18 @@ async function mount(server, overrides = {}, pageSlug = "chart-of-accounts") {
 				},
 			},
 			"@/features/auth/api/session.hooks": { useSignOutMutation: () => ({}) },
-			"./setup-onboarding-context": { useSetupOnboardingMode: () => false },
+			"./setup-onboarding-context": {
+				useSetupOnboardingMode: () => onboarding,
+				useSetupProgress: () => ({
+					state: { companyId: "test-company" },
+					drafts,
+					storeDraft() {},
+					clearDraft() {},
+					refresh: async () => null,
+				}),
+			},
+			"./setup-step-navigation": {},
+			"@/core/lib/setup-progress": { SETUP_FLOW_STEPS: [] },
 		},
 		server.fetch
 	)
@@ -243,11 +263,20 @@ async function mount(server, overrides = {}, pageSlug = "chart-of-accounts") {
 		},
 		edit() {
 			const actions = nodes(tree).find(node => node.type === "DataTableRowActions")
-			actions.props.onEdit(actions.props.row)
+			if (actions) actions.props.onEdit(actions.props.row)
+			else {
+				const button = nodes(tree).find(
+					node => node.type === "Button" && text(node) === "Edit Profile"
+				)
+				assert.ok(button, "an existing company profile must be editable")
+				button.props.onClick()
+			}
 			render()
 		},
 		field(key) {
-			return nodes(fixture.pending()).find(node => node.props?.id === `${props.shortTitle}-${key}`)
+			return nodes(onboarding ? tree : fixture.pending()).find(
+				node => node.props?.id === `${props.shortTitle}-${key}`
+			)
 		},
 		set(key, value) {
 			const field = fixture.field(key)
@@ -256,9 +285,12 @@ async function mount(server, overrides = {}, pageSlug = "chart-of-accounts") {
 			render()
 		},
 		save() {
-			const button = nodes(fixture.pending()).find(
+			const button = nodes(onboarding ? tree : fixture.pending()).find(
 				node =>
-					node.type === "Button" && ["Save Changes", `Add ${props.shortTitle}`].includes(text(node))
+					node.type === "Button" &&
+					["Save Changes", `Add ${props.shortTitle}`, "Finish Setup", "Save and Continue"].includes(
+						text(node)
+					)
 			)
 			assert.ok(button, "editing must expose Save Changes")
 			return button.props.onClick()
@@ -269,6 +301,155 @@ async function mount(server, overrides = {}, pageSlug = "chart-of-accounts") {
 	render()
 	return fixture
 }
+
+test("a new company setup form has no fabricated taxpayer identity", async () => {
+	const fixture = await mount(
+		serverFixture(),
+		{ initialLoad: async () => [] },
+		"company-profile",
+		true
+	)
+	for (const key of [
+		"legalName",
+		"tradeName",
+		"tin",
+		"rdoCode",
+		"birCertificateOfRegistrationNo",
+		"ptuAccreditationNo",
+		"businessAddress",
+		"zipCode",
+		"registeredEmail",
+		"registeredPhone",
+		"dtiPsicDescriptor",
+		"vatTaxpayerClassification",
+		"taxRelief",
+	]) {
+		assert.equal(fixture.field(key).props.value, "", key)
+	}
+})
+
+test("company setup hydrates genuine saved company values without substituting samples", async () => {
+	const saved = {
+		id: "real-company",
+		referenceNo: "CP-REAL",
+		status: "Active",
+		legalName: "Client Registered Company",
+		tradeName: "Client Trading",
+		tin: "123-456-789-000",
+		rdoCode: "076",
+		businessAddress: "Client registered address",
+		registeredEmail: "finance@client.example",
+		registeredPhone: "+639171234567",
+	}
+	const fixture = await mount(
+		serverFixture(),
+		{ initialLoad: async () => [saved] },
+		"company-profile",
+		true
+	)
+	for (const key of [
+		"legalName",
+		"tradeName",
+		"tin",
+		"rdoCode",
+		"businessAddress",
+		"registeredEmail",
+		"registeredPhone",
+	]) {
+		assert.equal(fixture.field(key).props.value, saved[key], key)
+	}
+})
+
+test("failed company profile reads preserve genuine drafts and block overwriting unread saved data", async () => {
+	const server = serverFixture()
+	const retained = { legalName: "Unsaved Client Company", tin: "123-456-789-000" }
+	const fixture = await mount(
+		server,
+		{
+			initialLoad: async () => {
+				throw new Error("Company read unavailable")
+			},
+		},
+		"company-profile",
+		true,
+		{ company: retained }
+	)
+	assert.match(fixture.text(), /Company read unavailable/)
+	assert.equal(fixture.field("legalName").props.value, retained.legalName)
+	fixture.set("tradeName", "Unsaved Client Trading")
+	await fixture.save()
+	fixture.render()
+	assert.match(fixture.text(), /Reload this page before saving/)
+	assert.equal(fixture.field("legalName").props.value, retained.legalName)
+	assert.equal(fixture.field("tradeName").props.value, "Unsaved Client Trading")
+	assert.deepEqual(server.requests, [], "a failed read cannot trigger a company write")
+})
+
+function companyProfileServer(status = "Draft") {
+	let saved = {
+		id: "client-company",
+		referenceNo: "CP-CLIENT",
+		status,
+		legalName: "Client Registered Company",
+		tradeName: "Client Trading",
+		tin: "123-456-789-000",
+		branchCode: "00000",
+		rdoCode: "076",
+		birCertificateOfRegistrationNo: "CLIENT-COR",
+		ptuAccreditationNo: "CLIENT-PTU",
+		businessAddress: "Client registered address",
+		zipCode: "1605",
+		registeredEmail: "finance@client.example",
+		registeredPhone: "+639171234567",
+		issuingScope: "Goods and Services",
+		dtiPsicDescriptor: "Client registered activity",
+		businessTaxRegime: "VAT registered",
+		vatTaxpayerClassification: "small",
+		taxRelief: "no",
+	}
+	const requests = []
+	return {
+		requests,
+		get row() {
+			return clone(saved)
+		},
+		async fetch(url, options = {}) {
+			if (!options.method || options.method === "GET") {
+				assert.equal(url, "/api/setup/module-records?module=company-profile")
+				return { ok: true, json: async () => ({ records: [clone(saved)] }) }
+			}
+			assert.equal(url, "/api/v1/setup/save-step")
+			const body = JSON.parse(options.body)
+			requests.push(body)
+			saved = { ...saved, ...body.draft }
+			return { ok: true, json: async () => ({ ok: true }) }
+		},
+	}
+}
+
+test("invalid Company Profile Save makes no API writes or status changes", async () => {
+	const server = companyProfileServer("Draft")
+	const fixture = await mount(server, {}, "company-profile")
+	fixture.edit()
+	fixture.set("legalName", "")
+	await fixture.save()
+	fixture.render()
+	assert.match(fixture.text(), /Registered Name is required/)
+	assert.equal(server.requests.length, 0)
+	assert.equal(server.row.status, "Draft")
+	assert.equal(server.row.legalName, "Client Registered Company")
+})
+
+test("invalid initial Company wizard Save makes no API writes", async () => {
+	const server = companyProfileServer("Draft")
+	const fixture = await mount(server, {}, "company-profile", true)
+	fixture.set("legalName", "")
+	await fixture.save()
+	fixture.render()
+	assert.match(fixture.text(), /Registered Name is required/)
+	assert.equal(server.requests.length, 0)
+	assert.equal(server.row.status, "Draft")
+})
 
 test("chart edit saves every editable account field through an authoritative reload", async () => {
 	const server = serverFixture()

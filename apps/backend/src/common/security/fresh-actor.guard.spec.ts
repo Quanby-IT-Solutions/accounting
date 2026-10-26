@@ -14,6 +14,7 @@ jest.mock("@repo/db/schema", () => ({
 	sessions: { id: "id", userId: "userId", expiresAt: "expiresAt" },
 }))
 jest.mock("./actor-policy", () => ({
+	...jest.requireActual("./actor-policy"),
 	requireCurrentActor: jest.fn(),
 	isPlatformAdministrator: () => false,
 }))
@@ -150,5 +151,27 @@ describe("fresh session state guard", () => {
 		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
 		s.request.path = "/api/v1/users/b/reset-password"
 		await expect(s.guard.canActivate(s.context)).rejects.toThrow("read-only")
+	})
+	it("permits a company Accountant to save accounting work, but not manage another user", async () => {
+		const s = fixture({ role: "accountant", isAdmin: false })
+		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+		s.request.path = "/api/v1/users"
+		await expect(s.guard.canActivate(s.context)).rejects.toThrow("user management")
+		s.request.path = "/api/v1/users/b"
+		s.request.method = "PATCH"
+		await expect(s.guard.canActivate(s.context)).rejects.toThrow("user management")
+		s.request.path = "/api/v1/users/a"
+		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+	})
+	it("does not grant an unassigned Accountant business writes", async () => {
+		const s = fixture({ role: "accountant", isAdmin: false, companyId: null })
+		await expect(s.guard.canActivate(s.context)).rejects.toThrow("read-only")
+	})
+	it("allows a new company owner to create the initial company before assignment", async () => {
+		const s = fixture(
+			{ role: "super_administrator", isAdmin: true, companyId: null },
+			{ path: "/api/v1/setup/skip-step" }
+		)
+		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
 	})
 })

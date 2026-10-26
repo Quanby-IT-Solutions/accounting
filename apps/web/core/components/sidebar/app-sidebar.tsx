@@ -43,8 +43,10 @@ import {
 } from "@/core/components/ui/sidebar"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { canAccessRouteForUser } from "@/core/lib/route-access"
+import { pendingSetupRoutes } from "@/core/lib/setup-progress"
 import { getAccountingModulesByCategory } from "@/features/accounting-fmis/accounting-modules"
 import { birFormPath, getBirFormGroups } from "@/features/accounting-fmis/bir-form-catalog"
+import { useSetupProgress } from "@/app/(site)/(workspace)/accounting/components/setup-onboarding-context"
 
 import { NavMain, type NavMainItem } from "./nav-main"
 import { NavUser } from "./nav-user"
@@ -80,7 +82,8 @@ function placeholderItem(title: string): NavMainItem {
 function getQuanbySections(
 	role: AppRole,
 	primaryInvoiceTitle: string,
-	allowedRoutes: readonly string[]
+	allowedRoutes: readonly string[],
+	pendingRoutes: readonly string[]
 ): NavSection[] {
 	const visibleModules = getAccountingModulesByCategory().flatMap(([, modules]) =>
 		modules
@@ -98,6 +101,7 @@ function getQuanbySections(
 					icon: Award,
 					badge: module.prefix,
 					description: module.description,
+					needsSetup: pendingRoutes.includes(`/accounting/${module.slug}`),
 				} satisfies NavMainItem,
 			}))
 			.filter(({ item }) => canAccessRouteForUser(role, item.url, allowedRoutes))
@@ -237,6 +241,7 @@ function getQuanbySections(
 			.replace(/[^a-z0-9]+/g, "-")
 			.replace(/^-|-$/g, ""),
 		items,
+		needsSetup: items.some(item => item.needsSetup),
 	})
 
 	return [
@@ -359,7 +364,13 @@ export function AppSidebar({
 }) {
 	const userRole = extractAppRoleOrDefault(session?.user)
 	const primaryInvoiceTitle = "Invoice"
-	const sections = getQuanbySections(userRole, primaryInvoiceTitle, allowedRoutes)
+	const { state: setupState } = useSetupProgress()
+	const sections = getQuanbySections(
+		userRole,
+		primaryInvoiceTitle,
+		allowedRoutes,
+		pendingSetupRoutes(setupState)
+	)
 
 	return (
 		<Sidebar collapsible="icon" variant="inset" className="border-sidebar-border/70 border-r">

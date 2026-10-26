@@ -84,3 +84,30 @@ export async function assertCompanyAccess(
 		throw new ForbiddenException("Company access denied")
 	return actor
 }
+
+/** Company authority is explicit and tenant-bound; legacy role names grant no administration. */
+export function isCompanyAdministrator(
+	actor: Pick<CurrentActor, "companyId" | "isAdmin">
+): boolean {
+	return Boolean(actor.companyId && actor.isAdmin)
+}
+
+export function canWriteCompanyAccounting(
+	actor: Pick<CurrentActor, "companyId" | "isAdmin" | "role">
+): boolean {
+	return Boolean(actor.companyId && (actor.isAdmin || actor.role === "accountant"))
+}
+
+export function assertManagedCompanyUser(
+	actor: CurrentActor,
+	target: Pick<CurrentActor, "id" | "companyId">
+) {
+	if (isPlatformAdministrator(actor.id)) return
+	if (
+		!isCompanyAdministrator(actor) ||
+		target.companyId !== actor.companyId ||
+		isPlatformAdministrator(target.id)
+	) {
+		throw new ForbiddenException("Company administrator access is required for this user")
+	}
+}

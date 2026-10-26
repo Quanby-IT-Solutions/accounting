@@ -35,6 +35,8 @@ function loadSource(path, modules, fetch) {
 			console,
 			require(name) {
 				if (Object.hasOwn(modules, name)) return modules[name]
+				if (name === "../components/setup-preset-panel")
+					return { SetupPresetPanel: "SetupPresetPanel" }
 				if (
 					name.startsWith("@/core/components/") ||
 					name === "@/features/gam/components/module-primitives" ||
@@ -173,7 +175,18 @@ async function mount(server, overrides = {}) {
 			},
 			"@/services/realtime/use-realtime-refresh": { useRealtimeRefresh() {} },
 			"@/features/auth/api/session.hooks": { useSignOutMutation: () => ({}) },
-			"./setup-onboarding-context": { useSetupOnboardingMode: () => false },
+			"./setup-onboarding-context": {
+				useSetupOnboardingMode: () => false,
+				useSetupProgress: () => ({
+					state: { companyId: "test-company" },
+					drafts: {},
+					storeDraft() {},
+					clearDraft() {},
+					refresh: async () => null,
+				}),
+			},
+			"./setup-step-navigation": {},
+			"@/core/lib/setup-progress": { SETUP_FLOW_STEPS: [] },
 		},
 		server.fetch
 	)

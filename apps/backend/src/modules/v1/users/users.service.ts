@@ -2,15 +2,20 @@ import {
 	BadRequestException,
 	ConflictException,
 	ForbiddenException,
+	HttpException,
+	HttpStatus,
 	Injectable,
 	NotFoundException,
 } from "@nestjs/common"
 import { createHash, randomBytes, randomUUID } from "node:crypto"
-import { and, desc, eq, gt, inArray, ne, sql } from "drizzle-orm"
+import { and, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm"
 
 import { getAuth } from "@repo/auth"
 import {
+	ACCOUNTANT_APP_ROUTE_PATHS,
 	APP_ROUTE_PATHS,
+	COMPANY_ADMIN_APP_ROUTE_PATHS,
+	CORE_APP_ROUTE_PATHS,
 	DASHBOARD_ROUTE,
 	normalizeAllowedRoutes,
 	USER_MANAGEMENT_ROUTE,
@@ -20,6 +25,7 @@ import { createDBClient } from "@repo/db/client"
 import {
 	accounts,
 	passwordHistory,
+	securityEvents,
 	sessions,
 	userEsigns,
 	userPageAccess,
@@ -28,7 +34,8 @@ import {
 } from "@repo/db/schema"
 
 import {
-	assertPlatformAdministrator,
+	assertManagedCompanyUser,
+	isCompanyAdministrator,
 	isPlatformAdministrator,
 	requireCurrentActor,
 } from "@/common/security/actor-policy"
@@ -36,6 +43,7 @@ import {
 import { assertCompanyStorageKey, detectUploadType } from "../../upload/upload-policy"
 import { SecurityEventsService } from "../security-events/security-events.service"
 import { CreateUserDto, UpdateUserDto } from "./dto"
+import { RegisterAccountDto, RegisterAccountSchema } from "./dto/register-account.dto"
 import { EmailService } from "./email.service"
 
 const PASSWORD_HISTORY_LIMIT = 5
@@ -145,10 +153,17 @@ export class UsersService {
 
 		return rows.map(row => {
 			const storedRoutes = accessByUser.get(row.id)
-			const allowedRoutes =
-				storedRoutes && storedRoutes.length > 0
-					? this.normalizeRouteAccess(storedRoutes)
-					: this.normalizeRouteAccess([DASHBOARD_ROUTE])
+			const allowedRoutes = this.normalizeRouteAccess(
+				isPlatformAdministrator(row.id)
+					? APP_ROUTE_PATHS
+					: row.companyId && row.isAdmin
+						? COMPANY_ADMIN_APP_ROUTE_PATHS
+						: row.role === "accountant"
+							? (storedRoutes ?? []).filter(route => ACCOUNTANT_APP_ROUTE_PATHS.includes(route))
+							: storedRoutes?.length
+								? storedRoutes
+								: [DASHBOARD_ROUTE]
+			)
 			const restrictedRedirectPath = this.normalizeRestrictedRedirectPath(
 				row.restrictedRedirectPath,
 				allowedRoutes
@@ -187,12 +202,17 @@ export class UsersService {
 		)
 	}
 
-	private async assertAnotherActiveUserManagementAdmin(targetUserId: string) {
-		const allUsers = await this.findAll()
+	private async assertAnotherActiveUserManagementAdmin(
+		targetUserId: string,
+		companyId?: string | null
+	) {
+		const allUsers = companyId ? await this.findForCompany(companyId) : await this.findAll()
 		const hasAnotherAdmin = allUsers.some(
 			user =>
 				user.id !== targetUserId &&
+				user.isAdmin &&
 				!user.isSuspended &&
+				!user.lockedAt &&
 				user.allowedRoutes.includes(USER_MANAGEMENT_ROUTE)
 		)
 
@@ -284,11 +304,104 @@ export class UsersService {
 		return credentialAccount
 	}
 
-	/**
-	 * Create a new user with hashed password
-	 */
+	/** Create an unassigned workspace owner; existing-company invitations remain privileged. */
+	async register(input: RegisterAccountDto, sourceIp = "unknown") {
+		const parsed = RegisterAccountSchema.safeParse(input)
+		if (!parsed.success)
+			throw new BadRequestException("Please check your name, email and password.")
+		const { name, email, password } = parsed.data
+		if (!(await this.consumeResetBudget("registration-ip", sourceIp, 10, 15 * 60 * 1000))) {
+			throw new HttpException(
+				"Too many sign-up attempts. Please try again later.",
+				HttpStatus.TOO_MANY_REQUESTS
+			)
+		}
+		const passwordHash = await this.hashPassword(password)
+		const id = randomUUID()
+		try {
+			await this.db.transaction(async tx => {
+				await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`registration:${email}`}))`)
+				const [existing] = await tx
+					.select({ id: users.id })
+					.from(users)
+					.where(eq(users.email, email))
+					.limit(1)
+				if (existing)
+					throw new ConflictException("An account with this email already exists. Please sign in.")
+				await tx.insert(users).values({
+					id,
+					name,
+					fullname: name,
+					email,
+					role: "super_administrator",
+					userType: "SuperAdmin",
+					isAdmin: true,
+					companyId: null,
+					branchId: null,
+					officeId: null,
+					emailVerified: false,
+					isSuspended: false,
+					failedLoginCount: 0,
+					lockedAt: null,
+					mustChangePassword: false,
+					passwordExpiresAt: null,
+					restrictedRedirectPath: DASHBOARD_ROUTE,
+				})
+				await tx.insert(accounts).values({
+					id: randomUUID(),
+					accountId: id,
+					providerId: "credential",
+					userId: id,
+					password: passwordHash,
+				})
+				await tx.insert(passwordHistory).values({ userId: id, passwordHash })
+				await this.replacePageAccess(tx, id, CORE_APP_ROUTE_PATHS)
+				await tx.insert(securityEvents).values({
+					userId: id,
+					eventType: "account_change",
+					ipAddress: sourceIp,
+					details: { action: "registered", registration: "new_workspace", companyId: null },
+				})
+			})
+		} catch (error) {
+			const failure = error as { code?: string; cause?: { code?: string } }
+			if (failure.code === "23505" || failure.cause?.code === "23505") {
+				throw new ConflictException("An account with this email already exists. Please sign in.")
+			}
+			throw error
+		}
+		return { id, email }
+	}
+
+	private assertCompanyUserInput(
+		actor: Awaited<ReturnType<typeof requireCurrentActor>>,
+		input: Pick<UpdateUserDto, "companyId" | "isAdmin" | "officeId" | "allowedRoutes" | "role">
+	) {
+		if (isPlatformAdministrator(actor.id)) return
+		if (!isCompanyAdministrator(actor))
+			throw new ForbiddenException("Company administrator access is required")
+		if (input.companyId !== undefined || (input.isAdmin !== undefined && input.isAdmin !== false))
+			throw new ForbiddenException(
+				"Company assignment and administrator flags are managed by the system"
+			)
+		if (input.officeId !== undefined && input.officeId !== null)
+			throw new ForbiddenException("Office assignment is managed by the system")
+		if (input.allowedRoutes?.some(route => !COMPANY_ADMIN_APP_ROUTE_PATHS.includes(route)))
+			throw new ForbiddenException("Only company workspace pages may be granted")
+		if (
+			input.role === "accountant" &&
+			input.allowedRoutes?.some(route => !ACCOUNTANT_APP_ROUTE_PATHS.includes(route))
+		)
+			throw new ForbiddenException("Accountants cannot be granted user administration pages")
+	}
+
+	/** Create an invited account inside the authenticated administrator's company. */
 	async create(createUserDto: CreateUserDto, actorId?: string) {
-		const actor = await assertPlatformAdministrator(actorId)
+		const actor = await requireCurrentActor(actorId)
+		this.assertCompanyUserInput(actor, createUserDto)
+		const platformAdmin = isPlatformAdministrator(actor.id)
+		const companyId = platformAdmin ? (createUserDto.companyId ?? null) : actor.companyId
+		const role = createUserDto.role ?? "accountant"
 		createUserDto = { ...createUserDto, email: createUserDto.email.trim().toLowerCase() }
 		const existingUsers = await this.db
 			.select({ id: users.id })
@@ -328,9 +441,9 @@ export class UsersService {
 					image: createUserDto.image,
 					firstname: createUserDto.firstname,
 					lastname: createUserDto.lastname,
-					role: createUserDto.role || "super_administrator",
-					isAdmin: createUserDto.isAdmin === true,
-					companyId: createUserDto.companyId ?? null,
+					role,
+					isAdmin: platformAdmin ? createUserDto.isAdmin === true : role === "super_administrator",
+					companyId,
 					restrictedRedirectPath,
 					phoneNumber: createUserDto.phoneNumber,
 					address: createUserDto.address,
@@ -379,10 +492,11 @@ export class UsersService {
 				id: userId,
 				name: createUserDto.name,
 				email: createUserDto.email,
-				role: createUserDto.role || "super_administrator",
+				role,
 			}),
 			actorId: actor.id,
 			action: "created",
+			companyId,
 			allowedRoutes,
 			restrictedRedirectPath,
 			passwordExpiresAt: null,
@@ -397,6 +511,35 @@ export class UsersService {
 	async findAll() {
 		const rows = await this.db.select().from(users).orderBy(desc(users.createdAt))
 		return this.hydratePageAccess(rows)
+	}
+
+	async findForCompany(companyId: string, role?: string) {
+		const rows = await this.db
+			.select()
+			.from(users)
+			.where(
+				and(
+					eq(users.companyId, companyId),
+					role ? eq(users.role, role as UserRow["role"]) : undefined
+				)
+			)
+			.orderBy(desc(users.createdAt))
+		return this.hydratePageAccess(rows)
+	}
+
+	async listForActor(actorId: string | undefined, role?: string) {
+		const actor = await requireCurrentActor(actorId)
+		if (isPlatformAdministrator(actor.id)) return role ? this.findByRole(role) : this.findAll()
+		if (isCompanyAdministrator(actor)) return this.findForCompany(actor.companyId!, role)
+		const user = await this.findOne(actor.id)
+		return role && user.role !== role ? [] : [user]
+	}
+
+	async findOneForActor(id: string, actorId: string | undefined) {
+		const actor = await requireCurrentActor(actorId, { allowPasswordChangeRequired: true })
+		const target = await this.findOne(id)
+		if (actor.id !== id) assertManagedCompanyUser(actor, target)
+		return target
 	}
 
 	/**
@@ -432,25 +575,45 @@ export class UsersService {
 	 */
 	async update(id: string, updateUserDto: UpdateUserDto & { id?: string }, actorId?: string) {
 		const actor = await requireCurrentActor(actorId)
-		if (!isPlatformAdministrator(actor.id)) {
-			const selfFields = new Set([
-				"id",
-				"name",
-				"firstname",
-				"lastname",
-				"fullname",
-				"phoneNumber",
-				"address",
-				"nationality",
-				"birthdate",
-				"gender",
-				"image",
-			])
-			if (id !== actor.id || Object.keys(updateUserDto).some(key => !selfFields.has(key))) {
-				throw new ForbiddenException("Administrative user changes require platform approval")
+		const platformAdmin = isPlatformAdministrator(actor.id)
+		const selfFields = new Set([
+			"id",
+			"name",
+			"firstname",
+			"lastname",
+			"fullname",
+			"phoneNumber",
+			"address",
+			"nationality",
+			"birthdate",
+			"gender",
+			"image",
+		])
+		const selfProfileOnly =
+			id === actor.id && Object.keys(updateUserDto).every(key => selfFields.has(key))
+		if (!platformAdmin && !selfProfileOnly && !isCompanyAdministrator(actor))
+			throw new ForbiddenException(
+				"Administrative user changes require company administrator access"
+			)
+		const currentUser = await this.findOne(id)
+		if (!platformAdmin && !selfProfileOnly) {
+			assertManagedCompanyUser(actor, currentUser)
+			this.assertCompanyUserInput(actor, updateUserDto)
+			const protectedFields = [
+				"isAdmin",
+				"failedLoginCount",
+				"lockedAt",
+				"lastLoginAt",
+				"dormantFlaggedAt",
+				"passwordExpiresAt",
+				"mustChangePassword",
+			]
+			if (protectedFields.some(key => key in updateUserDto))
+				throw new ForbiddenException("Security recovery fields require platform approval")
+			if (updateUserDto.role && updateUserDto.role !== currentUser.role) {
+				updateUserDto = { ...updateUserDto, isAdmin: updateUserDto.role === "super_administrator" }
 			}
 		}
-		const currentUser = await this.findOne(id)
 
 		if (updateUserDto.email) {
 			const normalizedEmail = updateUserDto.email.trim().toLowerCase()
@@ -480,16 +643,48 @@ export class UsersService {
 			nextAllowedRoutes
 		)
 		const nextIsSuspended = changes.isSuspended ?? currentUser.isSuspended
-
+		const nextIsAdmin = changes.isAdmin ?? currentUser.isAdmin
 		if (
-			(currentUser.allowedRoutes.includes(USER_MANAGEMENT_ROUTE) &&
-				!nextAllowedRoutes.includes(USER_MANAGEMENT_ROUTE)) ||
-			(!currentUser.isSuspended && nextIsSuspended)
-		) {
-			await this.assertAnotherActiveUserManagementAdmin(id)
-		}
+			!platformAdmin &&
+			(changes.role ?? currentUser.role) === "accountant" &&
+			nextAllowedRoutes.some(route => !ACCOUNTANT_APP_ROUTE_PATHS.includes(route))
+		)
+			throw new ForbiddenException("Accountants cannot be granted user administration pages")
+
+		const removesAdministrator =
+			currentUser.isAdmin &&
+			!currentUser.isSuspended &&
+			(!nextIsAdmin ||
+				nextIsSuspended ||
+				(currentUser.allowedRoutes.includes(USER_MANAGEMENT_ROUTE) &&
+					!nextAllowedRoutes.includes(USER_MANAGEMENT_ROUTE)))
 
 		const updatedUser = await this.db.transaction(async tx => {
+			if (removesAdministrator) {
+				if (currentUser.companyId) {
+					await tx.execute(
+						sql`SELECT pg_advisory_xact_lock(hashtext(${`company-user-admin:${currentUser.companyId}`}))`
+					)
+					const [anotherAdmin] = await tx
+						.select({ id: users.id })
+						.from(users)
+						.where(
+							and(
+								eq(users.companyId, currentUser.companyId),
+								ne(users.id, id),
+								eq(users.isAdmin, true),
+								eq(users.isSuspended, false),
+								isNull(users.lockedAt)
+							)
+						)
+						.limit(1)
+					if (!anotherAdmin)
+						throw new BadRequestException("At least one active company Admin must remain.")
+				} else {
+					await this.assertAnotherActiveUserManagementAdmin(id)
+				}
+			}
+
 			const [row] = await tx
 				.update(users)
 				.set({
@@ -497,7 +692,12 @@ export class UsersService {
 					restrictedRedirectPath: nextRestrictedRedirectPath,
 					updatedAt: new Date(),
 				})
-				.where(eq(users.id, id))
+				.where(
+					and(
+						eq(users.id, id),
+						!platformAdmin && actor.companyId ? eq(users.companyId, actor.companyId) : undefined
+					)
+				)
 				.returning()
 
 			if (!row) {
@@ -599,8 +799,13 @@ export class UsersService {
 	 * Delete a user
 	 */
 	async remove(id: string, actorId?: string) {
-		const actor = await assertPlatformAdministrator(actorId)
+		const actor = await requireCurrentActor(actorId)
 		const user = await this.findOne(id)
+		assertManagedCompanyUser(actor, user)
+		if (!isPlatformAdministrator(actor.id)) {
+			await this.update(id, { isSuspended: true }, actor.id)
+			return { message: "User deactivated; all records were preserved", id }
+		}
 		if (!user.isSuspended && user.allowedRoutes.includes(USER_MANAGEMENT_ROUTE)) {
 			await this.assertAnotherActiveUserManagementAdmin(id)
 		}
@@ -639,8 +844,8 @@ export class UsersService {
 		const selfService = actor.id === id
 		if (selfService && !options.currentPassword)
 			throw new BadRequestException("Current password is required")
-		if (!selfService) await assertPlatformAdministrator(actor.id)
 		const user = await this.findOne(id)
+		if (!selfService) assertManagedCompanyUser(actor, user)
 		const account = selfService
 			? await this.verifyCurrentPassword(actor.id, options.currentPassword!)
 			: await this.getCredentialAccount(id)
@@ -648,9 +853,11 @@ export class UsersService {
 		await this.ensurePasswordNotReused(id, newPassword, account?.password)
 		const hash = await this.hashPassword(newPassword)
 		await this.db.transaction(async tx => {
-			await this.lockPasswordOwner(tx, id)
+			await this.lockPasswordOwner(tx, id, selfService ? undefined : actor)
 			await this.persistPassword(tx, user, hash, account?.password ?? null, {
-				mustChangePassword: selfService ? false : options.forceChangeOnNextLogin !== false,
+				mustChangePassword: selfService
+					? false
+					: !isPlatformAdministrator(actor.id) || options.forceChangeOnNextLogin !== false,
 				keepSessionId: selfService ? options.currentSessionId : undefined,
 			})
 		})
@@ -663,13 +870,18 @@ export class UsersService {
 		return { message: "Password reset successfully", id }
 	}
 
-	private async lockPasswordOwner(tx: DbTransaction, userId: string) {
+	private async lockPasswordOwner(
+		tx: DbTransaction,
+		userId: string,
+		actor?: Awaited<ReturnType<typeof requireCurrentActor>>
+	) {
 		const [owner] = await tx
-			.select({ id: users.id })
+			.select({ id: users.id, companyId: users.companyId })
 			.from(users)
 			.where(eq(users.id, userId))
 			.for("update")
 		if (!owner) throw new BadRequestException("Account is unavailable")
+		if (actor) assertManagedCompanyUser(actor, owner)
 	}
 
 	/** Password, history, one-use tokens and session expiry share one transaction. */

@@ -16,7 +16,7 @@ import { createTable } from "./utils/table.js"
 
 export const userTypeEnum = pgEnum("user_type", ["SuperAdmin"])
 
-export const userRoleEnum = pgEnum("user_role", ["super_administrator"])
+export const userRoleEnum = pgEnum("user_role", ["super_administrator", "accountant"])
 
 export const companyStatusEnum = pgEnum("company_status", ["draft", "active", "inactive"])
 export const businessTaxRegimeEnum = pgEnum("business_tax_regime", [
@@ -453,6 +453,36 @@ export const securityEvents = createTable(
 // SETUP
 // ============================================================================
 
+export const systemProviderProfile = createTable(
+	"system_provider_profile",
+	t => ({
+		id: t.text("id").primaryKey().default("quanby"),
+		softwareName: t.text("software_name").notNull(),
+		softwareVersion: t.text("software_version").notNull(),
+		posSupplierName: t.text("pos_supplier_name").notNull(),
+		posSupplierTin: t.text("pos_supplier_tin").notNull(),
+		posSupplierAddress: t.text("pos_supplier_address").notNull(),
+		posSupplierAccreditationNo: t.text("pos_supplier_accreditation_no").notNull(),
+		posSupplierAccreditationIssuedAt: t
+			.date("pos_supplier_accreditation_issued_at", { mode: "string" })
+			.notNull(),
+		posSupplierAccreditationValidUntil: t
+			.date("pos_supplier_accreditation_valid_until", { mode: "string" })
+			.notNull(),
+		complianceNotes: t.text("compliance_notes").notNull().default(""),
+		isPlaceholder: t.boolean("is_placeholder").notNull().default(true),
+		createdAt: t.timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+	}),
+	t => [
+		check("system_provider_profile_singleton", sql`${t.id} = 'quanby'`),
+		check(
+			"system_provider_profile_date_order",
+			sql`${t.posSupplierAccreditationValidUntil} >= ${t.posSupplierAccreditationIssuedAt}`
+		),
+	]
+).enableRLS()
+
 export const companies = createTable("companies", t => ({
 	id: t
 		.text("id")
@@ -510,6 +540,43 @@ export const companies = createTable("companies", t => ({
 	createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 	updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 }))
+
+// Recovery copies of old fabricated profiles. Retained independently of company lifecycle.
+export const companyProfilePlaceholderBackups = createTable(
+	"company_profile_placeholder_backups",
+	t => ({
+		companyId: t.text("company_id").primaryKey(),
+		originalProfile: t.jsonb("original_profile").$type<Record<string, unknown>>().notNull(),
+		cleanedAt: t.timestamp("cleaned_at", { mode: "date" }).notNull().defaultNow(),
+		reason: t.text("reason").notNull().default("Retired automatic setup identity"),
+	})
+).enableRLS()
+
+// Wizard navigation is independent from the financial posting checklist.
+export const companyOnboardingProgress = createTable(
+	"company_onboarding_progress",
+	t => ({
+		companyId: t
+			.text("company_id")
+			.primaryKey()
+			.references(() => companies.id, { onDelete: "cascade" }),
+		skippedSteps: t
+			.text("skipped_steps")
+			.array()
+			.notNull()
+			.default(sql`ARRAY[]::text[]`),
+		finishedAt: t.timestamp("finished_at", { mode: "date" }),
+		updatedById: t.text("updated_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+	}),
+	t => [
+		check(
+			"company_onboarding_valid_steps",
+			sql`${t.skippedSteps} <@ ARRAY['company','accounts','tax','template','opening']::text[]`
+		),
+	]
+).enableRLS()
 
 export const setupChecklist = createTable(
 	"setup_checklist",
@@ -3352,7 +3419,10 @@ export const relations = defineRelations(
 		accounts,
 		passwordHistory,
 		securityEvents,
+		systemProviderProfile,
 		companies,
+		companyOnboardingProgress,
+		companyProfilePlaceholderBackups,
 		setupChecklist,
 		branches,
 		posTerminals,
@@ -3566,7 +3636,10 @@ export const schema = Object.assign(
 		verifications,
 		passwordHistory,
 		securityEvents,
+		systemProviderProfile,
 		companies,
+		companyOnboardingProgress,
+		companyProfilePlaceholderBackups,
 		setupChecklist,
 		branches,
 		posTerminals,

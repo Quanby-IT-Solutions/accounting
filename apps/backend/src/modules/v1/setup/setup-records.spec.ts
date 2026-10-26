@@ -77,7 +77,7 @@ describe("setup record deletion", () => {
 		).rejects.toThrow("already exists")
 	})
 	it.each(["accounts", "tax"])(
-		"does not seed %s again when the company marker is set even if rows are empty",
+		"does not apply an explicit %s preset to an absent company",
 		async moduleKey => {
 			const service = new SetupService()
 			const execute = jest.fn().mockResolvedValue({ rows: [] })
@@ -86,7 +86,9 @@ describe("setup record deletion", () => {
 			})
 			const account = jest.spyOn(service as any, "upsertAccount")
 			const tax = jest.spyOn(service as any, "upsertTaxCode")
-			await (service as any).initializeCompanyRecords("company-a", moduleKey)
+			await expect(
+				(service as any).initializeCompanyRecords("company-a", moduleKey)
+			).rejects.toThrow("Company not found.")
 			expect(execute).toHaveBeenCalledTimes(1)
 			expect(account).not.toHaveBeenCalled()
 			expect(tax).not.toHaveBeenCalled()

@@ -19,7 +19,7 @@ import {
 	journalBatchLines,
 } from "@repo/db/schema"
 
-import { requireCompanyActor } from "@/common/security/actor-policy"
+import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
 
 import {
 	assertOpenPostingPeriod,
@@ -342,8 +342,12 @@ export class CanonicalPostingService {
 
 	private async assertReviewedManualBatch(tx: any, input: CanonicalPostingInput) {
 		const actor = await requireCompanyActor(input.postedById)
-		if (!actor.isAdmin || actor.companyId !== input.companyId || !input.reviewedManualBatchId) {
-			throw new ForbiddenException("Company administration is required for manual posting.")
+		if (
+			!canWriteCompanyAccounting(actor) ||
+			actor.companyId !== input.companyId ||
+			!input.reviewedManualBatchId
+		) {
+			throw new ForbiddenException("Company accounting access is required for manual posting.")
 		}
 		const [batch] = await tx
 			.select()

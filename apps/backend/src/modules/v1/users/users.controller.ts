@@ -1,4 +1,4 @@
-import { Controller, ForbiddenException, Req } from "@nestjs/common"
+import { Controller, Req } from "@nestjs/common"
 import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
 import { AllowAnonymous, Session, type UserSession } from "@thallesp/nestjs-better-auth"
@@ -6,11 +6,7 @@ import type { Request } from "express"
 
 import { defaultAppRole, toAppRole, type QuanbyAppRole } from "@repo/contracts"
 
-import {
-	assertPlatformAdministrator,
-	isPlatformAdministrator,
-	requireCurrentActor,
-} from "@/common/security/actor-policy"
+import { isPlatformAdministrator } from "@/common/security/actor-policy"
 import { v1 } from "@/config/api-versions.config"
 
 import { UsersService } from "./users.service"
@@ -28,6 +24,9 @@ export class UsersController {
 	private toContractUser(user: UserRecord) {
 		return {
 			id: user.id,
+			companyId: user.companyId ?? null,
+			isAdmin: user.isAdmin,
+			isPlatformAdmin: isPlatformAdministrator(user.id),
 			email: user.email,
 			name: user.name,
 			firstname: user.firstname ?? null,
@@ -62,12 +61,7 @@ export class UsersController {
 	@Implement(v1.users.list)
 	async listUsers(@Session() session: UserSession) {
 		return implement(v1.users.list).handler(async ({ input }) => {
-			const actor = await requireCurrentActor(session?.user?.id)
-			const users = isPlatformAdministrator(actor.id)
-				? input?.role
-					? await this.usersService.findByRole(input.role)
-					: await this.usersService.findAll()
-				: [await this.usersService.findOne(actor.id)]
+			const users = await this.usersService.listForActor(session?.user?.id, input?.role)
 
 			return users.map(user => this.toContractUser(user))
 		})
@@ -76,12 +70,7 @@ export class UsersController {
 	@Implement(v1.users.get)
 	async getUser(@Session() session: UserSession) {
 		return implement(v1.users.get).handler(async ({ input }) => {
-			const actor = await requireCurrentActor(session?.user?.id, {
-				allowPasswordChangeRequired: true,
-			})
-			if (input.id !== actor.id && !isPlatformAdministrator(actor.id))
-				throw new ForbiddenException("User access denied")
-			const user = await this.usersService.findOne(input.id)
+			const user = await this.usersService.findOneForActor(input.id, session?.user?.id)
 			return this.toContractUser(user)
 		})
 	}
@@ -105,7 +94,6 @@ export class UsersController {
 	@Implement(v1.users.delete)
 	async deleteUser(@Session() session: UserSession) {
 		return implement(v1.users.delete).handler(async ({ input }) => {
-			await assertPlatformAdministrator(session?.user?.id)
 			return this.usersService.remove(input.id, session?.user?.id)
 		})
 	}

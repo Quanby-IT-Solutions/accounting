@@ -13,7 +13,11 @@ import { getAuth } from "@repo/auth"
 import { createDBClient } from "@repo/db/client"
 import { sessions } from "@repo/db/schema"
 
-import { isPlatformAdministrator, requireCurrentActor } from "./actor-policy"
+import {
+	canWriteCompanyAccounting,
+	isPlatformAdministrator,
+	requireCurrentActor,
+} from "./actor-policy"
 
 const WORKSPACE_CHANGED_MESSAGE = "Workspace changed. Reload before continuing."
 
@@ -87,10 +91,21 @@ export class FreshActorGuard implements CanActivate {
 		if (
 			!["GET", "HEAD", "OPTIONS"].includes(request.method) &&
 			!actor.isAdmin &&
+			!canWriteCompanyAccounting(actor) &&
 			!isPlatformAdministrator(actor.id) &&
 			!isOwnAccountChange
 		) {
 			throw new ForbiddenException("This account has read-only company access")
+		}
+		if (
+			actor.role === "accountant" &&
+			!actor.isAdmin &&
+			!isPlatformAdministrator(actor.id) &&
+			!["GET", "HEAD", "OPTIONS"].includes(request.method) &&
+			pathname?.startsWith("/users") &&
+			!isOwnAccountChange
+		) {
+			throw new ForbiddenException("Company administrator access is required for user management")
 		}
 		request.session = { ...session, user: { ...session.user, ...actor } }
 		request.user = request.session.user

@@ -63,8 +63,6 @@ import {
 	type LooseleafSourceDocument,
 } from "@/features/looseleaf-books/api/use-looseleaf-books"
 
-import { CHART_OF_ACCOUNT_RECORDS } from "../chart-of-accounts/chart-of-account-records"
-
 const moduleSlug = "general-ledger"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
 const ALL_ACCOUNTS_VALUE = "all"
@@ -90,13 +88,6 @@ type LedgerFilters = {
 	dateFrom: string
 	dateTo: string
 	sourceModule: string
-}
-
-type ChartAccountOption = {
-	accountCode: string
-	accountName: string
-	accountType: string
-	normalBalance: string
 }
 
 function formatCurrency(value: string | number | null | undefined) {
@@ -185,21 +176,8 @@ export default function GeneralLedgerPage() {
 			left.accountCode.localeCompare(right.accountCode, undefined, { numeric: true })
 		)
 	}, [accountsQuery.data])
-	const accounts = useMemo<ChartAccountOption[]>(() => {
-		return CHART_OF_ACCOUNT_RECORDS.filter(
-			account => account.status === "Active" && account.isPostingAccount === "Yes"
-		)
-			.map(account => ({
-				accountCode: String(account.accountCode ?? ""),
-				accountName: String(account.accountName ?? ""),
-				accountType: String(account.accountType ?? ""),
-				normalBalance: String(account.normalBalance ?? ""),
-			}))
-			.filter(account => account.accountCode && account.accountName)
-			.sort((left, right) =>
-				left.accountCode.localeCompare(right.accountCode, undefined, { numeric: true })
-			)
-	}, [])
+	const accounts = ledgerAccounts
+
 	const selectedDraftAccount = useMemo(
 		() =>
 			accountCode === ALL_ACCOUNTS_VALUE
@@ -580,6 +558,9 @@ export default function GeneralLedgerPage() {
 								className="border-input bg-background text-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-10 w-full rounded-md border px-3 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50"
 							>
 								<option value={ALL_ACCOUNTS_VALUE}>All Accounts</option>
+								{accountCode !== ALL_ACCOUNTS_VALUE && !selectedDraftAccount ? (
+									<option value={accountCode}>{accountCode} — Previously selected account</option>
+								) : null}
 								{accounts.map(account => (
 									<option key={account.accountCode} value={account.accountCode}>
 										{account.accountCode} — {account.accountName}
@@ -590,7 +571,7 @@ export default function GeneralLedgerPage() {
 								<div className="flex items-center justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 dark:border-amber-800 dark:bg-amber-950/40">
 									<div className="flex items-center gap-2 text-xs text-amber-900 dark:text-amber-300">
 										<HugeiconsIcon icon={Alert02Icon} className="size-4 shrink-0" />
-										<span>GL mapping did not load yet. Chart of Accounts is still available.</span>
+										<span>Company accounts could not load. Reload to try again.</span>
 									</div>
 									<Button
 										type="button"
@@ -684,7 +665,7 @@ export default function GeneralLedgerPage() {
 						<div className="text-muted-foreground py-12 text-center text-sm">
 							Select an account and fetch the ledger.
 						</div>
-					) : !selectedLedgerAccount ? (
+					) : !selectedLedgerAccount && !ledger && !ledgerQuery.isError ? (
 						<div className="text-muted-foreground py-12 text-center text-sm">
 							Loading ledger account mapping...
 						</div>
@@ -924,6 +905,12 @@ export default function GeneralLedgerPage() {
 										<SelectValue placeholder="Select debit account" />
 									</SelectTrigger>
 									<SelectContent>
+										{debitAccountId &&
+										!ledgerAccounts.some(account => account.id === debitAccountId) ? (
+											<SelectItem value={String(debitAccountId)} disabled>
+												Previously selected account ({debitAccountId})
+											</SelectItem>
+										) : null}
 										{ledgerAccounts.map(account => (
 											<SelectItem key={account.id} value={String(account.id)}>
 												{account.accountCode} - {account.accountName}
@@ -944,6 +931,12 @@ export default function GeneralLedgerPage() {
 										<SelectValue placeholder="Select credit account" />
 									</SelectTrigger>
 									<SelectContent>
+										{creditAccountId &&
+										!ledgerAccounts.some(account => account.id === creditAccountId) ? (
+											<SelectItem value={String(creditAccountId)} disabled>
+												Previously selected account ({creditAccountId})
+											</SelectItem>
+										) : null}
 										{ledgerAccounts.map(account => (
 											<SelectItem key={account.id} value={String(account.id)}>
 												{account.accountCode} - {account.accountName}

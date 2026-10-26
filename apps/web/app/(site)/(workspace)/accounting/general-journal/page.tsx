@@ -153,7 +153,7 @@ function getErrorMessage(error: unknown, fallback: string) {
 export default function GeneralJournalPage() {
 	const { data: session } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
-	const isSuperAdmin = currentRole === "super_administrator"
+	const canWriteAccounting = currentRole === "super_administrator" || currentRole === "accountant"
 	const userId = (session?.user as { id?: string } | undefined)?.id
 
 	const [statusFilter, setStatusFilter] = useState<StatusFilter>("All")
@@ -453,13 +453,13 @@ export default function GeneralJournalPage() {
 			headerChildren={
 				<div className="flex flex-wrap items-center gap-2">
 					<EJournalExportButton />
-					{isSuperAdmin ? (
+					{canWriteAccounting ? (
 						<Button onClick={openCreate} className="bg-[#204888] text-white hover:bg-[#204888]/90">
 							New Journal
 						</Button>
 					) : (
 						<span className="text-muted-foreground text-xs">
-							Manual journals are restricted to Super Administrator.
+							Manual journals require Admin or Accountant access.
 						</span>
 					)}
 				</div>
@@ -548,7 +548,7 @@ export default function GeneralJournalPage() {
 											<TableCell className="px-3 align-top font-medium text-slate-600 dark:text-slate-300">
 												{formatDate(entry.entryDate)}
 											</TableCell>
-											<TableCell className="min-w-72 px-3 align-top whitespace-normal">
+											<TableCell className="min-w-72 whitespace-normal px-3 align-top">
 												<div className="dark:text-foreground font-semibold text-slate-800">
 													{entry.description}
 												</div>
@@ -579,7 +579,7 @@ export default function GeneralJournalPage() {
 													{entry.isManual ? "manual" : "generated"}
 												</span>
 											</TableCell>
-											<TableCell className="min-w-64 px-3 align-top whitespace-normal">
+											<TableCell className="min-w-64 whitespace-normal px-3 align-top">
 												<div className="space-y-1">
 													{entry.lines.map(line => (
 														<div
@@ -753,7 +753,7 @@ export default function GeneralJournalPage() {
 
 							{/* Actions */}
 							<div className="flex flex-wrap items-center gap-2 border-t pt-3">
-								{isSuperAdmin && detail.status === "Draft" && (
+								{canWriteAccounting && detail.status === "Draft" && (
 									<Button size="sm" variant="outline" onClick={() => openEdit(detail)}>
 										Edit
 									</Button>
@@ -808,7 +808,7 @@ export default function GeneralJournalPage() {
 				</DialogContent>
 			</Dialog>
 
-			{/* ── Create manual journal (Super Administrator) ── */}
+			{/* ── Create manual journal (Admin or Accountant) ── */}
 			<Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
 				<DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
 					<DialogHeader>
@@ -933,7 +933,7 @@ export default function GeneralJournalPage() {
 									Add Line
 								</Button>
 							</div>
-							<div className="grid grid-cols-12 gap-1.5 px-1 text-[10px] font-semibold text-slate-500 uppercase dark:text-slate-400">
+							<div className="grid grid-cols-12 gap-1.5 px-1 text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400">
 								<span className="col-span-5">Account Title</span>
 								<span className="col-span-3">Debit</span>
 								<span className="col-span-3">Credit</span>

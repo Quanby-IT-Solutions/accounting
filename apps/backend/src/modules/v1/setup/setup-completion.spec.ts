@@ -82,22 +82,14 @@ describe("saving steps after setup completion", () => {
 		await (service as any).markSavedSetupStep("company-a", "setup-admin", "accounts")
 		expect(execute).toHaveBeenCalledTimes(2)
 		const query = new PgDialect().sqlToQuery(execute.mock.calls[1]![0])
-		expect(query.sql).toContain('UPDATE "setup_checklist"')
-		const changes = Object.fromEntries(
-			[...query.sql.matchAll(/"([a-z_]+)"\s*=\s*\$(\d+)/g)].map(match => [
-				match[1],
-				query.params[Number(match[2]) - 1],
-			])
-		)
-		expect(changes).toMatchObject({
-			company_profile_completed: true,
-			chart_of_accounts_completed: true,
-			tax_configuration_completed: false,
-			products_services_completed: false,
-			customers_completed: false,
-			users_roles_completed: false,
-			status: "pending",
-			completed_by_id: "setup-admin",
-		})
+		expect(query.sql).toContain("INSERT INTO setup_checklist")
+		expect(query.sql).toContain('"chart_of_accounts_completed" = true')
+		expect(query.params).toEqual(expect.arrayContaining(["company-a", "setup-admin"]))
+		// Only this step is updated; another member's completed work and metadata survive.
+		const update = query.sql.split("DO UPDATE SET")[1]!
+		expect(update).not.toContain("company_profile_completed")
+		expect(update).not.toContain("tax_configuration_completed")
+		expect(update).not.toContain("completed_by_id")
+		expect(update).not.toContain("status")
 	})
 })

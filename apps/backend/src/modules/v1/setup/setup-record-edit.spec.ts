@@ -73,7 +73,7 @@ function fixture(overrides: Record<string, unknown> = {}) {
 				const parameter = values[index]?.match(/\$(\d+)/)
 				if (key && parameter) record[key] = query.params[Number(parameter[1]) - 1]
 			})
-			return { rows: [] }
+			return { rows: [{ id: record.id }] }
 		}
 		return { rows: query.params.includes(record.companyId) ? [{ ...record }] : [] }
 	})

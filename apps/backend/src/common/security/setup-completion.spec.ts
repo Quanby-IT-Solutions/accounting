@@ -41,6 +41,16 @@ function company(overrides: Record<string, unknown> = {}) {
 }
 
 describe("shared setup completion", () => {
+	it("uses system-owned software identity without requiring hidden legacy company values", async () => {
+		const { db, execute } = fixture(company(completeRequirements))
+		await loadSetupCompletionState(db, { companyId: "company-a" })
+		const query = new PgDialect().sqlToQuery(execute.mock.calls[0]![0])
+		expect(query.sql).toContain("FROM system_provider_profile provider")
+		expect(query.sql).toContain("provider.software_name")
+		expect(query.sql).toContain("provider.software_version")
+		expect(query.sql).not.toMatch(/tc\.software_(?:name|version)/)
+	})
+
 	it("recognizes an already completed company when its checklist is missing or pending", async () => {
 		const { db } = fixture(company({ companyMarkedComplete: true }))
 		await expect(loadSetupCompletionState(db, { companyId: "company-a" })).resolves.toEqual({

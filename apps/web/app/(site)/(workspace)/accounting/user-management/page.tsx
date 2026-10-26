@@ -4,7 +4,9 @@ import { useMemo, useState, type Dispatch, type SetStateAction } from "react"
 import { toast } from "sonner"
 
 import {
+	ACCOUNTANT_APP_ROUTE_PATHS,
 	APP_ROUTE_PATHS,
+	COMPANY_ADMIN_APP_ROUTE_PATHS,
 	DASHBOARD_ROUTE,
 	USER_MANAGEMENT_ROUTE,
 	VISITABLE_APP_ROUTES,
@@ -51,10 +53,10 @@ import {
 	TableRow,
 } from "@/core/components/ui/table"
 import { APP_ROLE_OPTIONS, getAppRoleDefaultPosition, getAppRoleLabel } from "@/core/lib/app-access"
+import { authClient } from "@/services/better-auth/auth-client"
 import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
 import {
 	useCreateUserMutation,
-	useDeleteUserMutation,
 	useUpdateUserMutation,
 	useUsersQuery,
 } from "@/features/users/api/users.hooks"
@@ -106,11 +108,11 @@ const DEFAULT_FORM: UserFormState = {
 	name: "",
 	fullname: "",
 	username: "",
-	position: getAppRoleDefaultPosition("super_administrator"),
+	position: getAppRoleDefaultPosition("accountant"),
 	userType: "SuperAdmin",
-	role: "super_administrator",
+	role: "accountant",
 	isActive: true,
-	allowedRoutes: [DASHBOARD_ROUTE],
+	allowedRoutes: ACCOUNTANT_APP_ROUTE_PATHS,
 }
 
 function resetFormState(): UserFormState {
@@ -174,7 +176,7 @@ export default function UserManagementPage() {
 	const usersQuery = useUsersQuery()
 	const createMutation = useCreateUserMutation()
 	const updateMutation = useUpdateUserMutation()
-	const deleteMutation = useDeleteUserMutation()
+	const { data: session } = authClient.useSession()
 
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all")
@@ -184,6 +186,10 @@ export default function UserManagementPage() {
 	const [deleteTarget, setDeleteTarget] = useState<UserRecord | null>(null)
 
 	const users = usersQuery.data ?? []
+	const currentUser = users.find(user => user.id === session?.user.id)
+	const platformAdmin = currentUser?.isPlatformAdmin === true
+	const canManageUsers = platformAdmin || currentUser?.isAdmin === true
+	const grantableRoutes = platformAdmin ? APP_ROUTE_PATHS : COMPANY_ADMIN_APP_ROUTE_PATHS
 
 	const filteredUsers = useMemo(() => {
 		const needle = search.trim().toLowerCase()
@@ -230,7 +236,11 @@ export default function UserManagementPage() {
 	}
 
 	async function handleSave() {
-		const allowedRoutes = normalizeAllowedRoutes(form.allowedRoutes)
+		const allowedRoutes = normalizeAllowedRoutes(form.allowedRoutes).filter(
+			route =>
+				grantableRoutes.includes(route) &&
+				(form.role !== "accountant" || ACCOUNTANT_APP_ROUTE_PATHS.includes(route))
+		)
 		const restrictedRedirectPath = DASHBOARD_ROUTE
 
 		if (!form.email.trim() || !form.name.trim()) {
@@ -271,7 +281,9 @@ export default function UserManagementPage() {
 					username: form.username.trim(),
 					position: form.position.trim(),
 					userType: form.userType,
-					role: form.role,
+					...(form.role !== users.find(user => user.id === editingUserId)?.role
+						? { role: form.role }
+						: {}),
 					isSuspended: !form.isActive,
 					allowedRoutes,
 					restrictedRedirectPath,
@@ -287,11 +299,11 @@ export default function UserManagementPage() {
 	async function handleDelete() {
 		if (!deleteTarget) return
 		try {
-			await deleteMutation.mutateAsync({ id: deleteTarget.id })
-			toast.success("User account deleted.")
+			await updateMutation.mutateAsync({ id: deleteTarget.id, isSuspended: true })
+			toast.success("User account deactivated. All records were preserved.")
 			setDeleteTarget(null)
 		} catch (error) {
-			toast.error(getErrorMessage(error, "Failed to delete user account."))
+			toast.error(getErrorMessage(error, "Failed to deactivate user account."))
 		}
 	}
 
@@ -302,13 +314,20 @@ export default function UserManagementPage() {
 					<p className="text-muted-foreground text-sm">Setup</p>
 					<h1 className="text-2xl font-semibold">User Management</h1>
 					<p className="text-muted-foreground mt-1 max-w-2xl text-sm">
-						Create accounts, manage status, and control exactly which workspace pages each user can
-						visit.
+						Manage Admin and Accountant accounts for your company and choose the workspace pages
+						they can visit.
 					</p>
 				</div>
-				<Button onClick={openCreateDialog}>Create Account</Button>
+				<Button onClick={openCreateDialog} disabled={!canManageUsers}>
+					Create Account
+				</Button>
 			</div>
 
+			{usersQuery.isError ? (
+				<p role="alert" className="text-destructive">
+					{getErrorMessage(usersQuery.error, "User accounts could not be loaded.")}
+				</p>
+			) : null}
 			<div className="grid gap-3 md:grid-cols-4">
 				<MetricCard label="Users" value={metrics.total} />
 				<MetricCard label="Active" value={metrics.active} />
@@ -374,7 +393,11 @@ export default function UserManagementPage() {
 												<div className="text-muted-foreground text-xs">{user.email}</div>
 											</TableCell>
 											<TableCell>
-												<div>{getAppRoleLabel(user.role)}</div>
+												<div>
+													{!user.isAdmin && user.role !== "accountant"
+														? "Legacy read-only"
+														: getAppRoleLabel(user.role)}
+												</div>
 												<div className="text-muted-foreground text-xs">
 													{user.position || getAppRoleDefaultPosition(user.role)}
 												</div>
@@ -387,7 +410,7 @@ export default function UserManagementPage() {
 											<TableCell>
 												<div>{user.allowedRoutes.length} pages</div>
 												<div className="text-muted-foreground text-xs">
-													{user.allowedRoutes.includes(USER_MANAGEMENT_ROUTE)
+													{user.isAdmin && user.allowedRoutes.includes(USER_MANAGEMENT_ROUTE)
 														? "Can manage users"
 														: "Limited user admin"}
 												</div>
@@ -395,15 +418,25 @@ export default function UserManagementPage() {
 											<TableCell>{formatDateTime(user.lastLoginAt)}</TableCell>
 											<TableCell>
 												<div className="flex justify-end gap-2">
-													<Button variant="outline" size="sm" onClick={() => openEditDialog(user)}>
+													<Button
+														variant="outline"
+														size="sm"
+														onClick={() => openEditDialog(user)}
+														disabled={!canManageUsers || (user.isPlatformAdmin && !platformAdmin)}
+													>
 														Edit
 													</Button>
 													<Button
 														variant="destructive"
 														size="sm"
 														onClick={() => setDeleteTarget(user)}
+														disabled={
+															!canManageUsers ||
+															user.isSuspended ||
+															(user.isPlatformAdmin && !platformAdmin)
+														}
 													>
-														Delete
+														Deactivate
 													</Button>
 												</div>
 											</TableCell>
@@ -426,6 +459,7 @@ export default function UserManagementPage() {
 				}}
 				onSave={handleSave}
 				isSaving={createMutation.isPending || updateMutation.isPending}
+				grantableRoutes={grantableRoutes}
 			/>
 
 			<AlertDialog
@@ -434,10 +468,10 @@ export default function UserManagementPage() {
 			>
 				<AlertDialogContent>
 					<AlertDialogHeader>
-						<AlertDialogTitle>Delete user account?</AlertDialogTitle>
+						<AlertDialogTitle>Deactivate user account?</AlertDialogTitle>
 						<AlertDialogDescription>
-							This removes {deleteTarget?.email ?? "this account"} and its saved page access. This
-							action cannot be undone.
+							This prevents {deleteTarget?.email ?? "this account"} from signing in. Saved records,
+							permissions, and history are preserved. You can reactivate the account later.
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					<AlertDialogFooter>
@@ -445,9 +479,9 @@ export default function UserManagementPage() {
 						<AlertDialogAction
 							variant="destructive"
 							onClick={() => void handleDelete()}
-							disabled={deleteMutation.isPending}
+							disabled={updateMutation.isPending}
 						>
-							{deleteMutation.isPending ? "Deleting..." : "Delete"}
+							{updateMutation.isPending ? "Deactivating..." : "Deactivate"}
 						</AlertDialogAction>
 					</AlertDialogFooter>
 				</AlertDialogContent>
@@ -474,6 +508,7 @@ function UserDialog({
 	onOpenChange,
 	onSave,
 	isSaving,
+	grantableRoutes,
 }: {
 	mode: "create" | "edit" | null
 	form: UserFormState
@@ -481,8 +516,22 @@ function UserDialog({
 	onOpenChange: (open: boolean) => void
 	onSave: () => void
 	isSaving: boolean
+	grantableRoutes: readonly AppRoutePath[]
 }) {
 	const open = Boolean(mode)
+	const allowedRoleRoutes =
+		form.role === "accountant" ? ACCOUNTANT_APP_ROUTE_PATHS : grantableRoutes
+	const visibleRouteGroups = Object.entries(routeGroups)
+		.map(
+			([category, routes]) =>
+				[
+					category,
+					routes.filter(
+						route => grantableRoutes.includes(route.path) && allowedRoleRoutes.includes(route.path)
+					),
+				] as const
+		)
+		.filter(([, routes]) => routes.length > 0)
 
 	function setValue<K extends keyof UserFormState>(key: K, value: UserFormState[K]) {
 		setForm(prev => ({ ...prev, [key]: value }))
@@ -560,6 +609,10 @@ function UserDialog({
 										setForm(prev => ({
 											...prev,
 											role: nextRole,
+											allowedRoutes: prev.allowedRoutes.filter(
+												route =>
+													nextRole !== "accountant" || ACCOUNTANT_APP_ROUTE_PATHS.includes(route)
+											),
 											position:
 												prev.position.trim().length === 0 ||
 												prev.position === getAppRoleDefaultPosition(prev.role)
@@ -604,7 +657,7 @@ function UserDialog({
 							</p>
 						</div>
 						<div className="space-y-3">
-							{Object.entries(routeGroups).map(([category, routes]) => (
+							{visibleRouteGroups.map(([category, routes]) => (
 								<div key={category} className="rounded-lg border p-3">
 									<div className="mb-3 text-sm font-medium">{category}</div>
 									<div className="grid gap-2 sm:grid-cols-2">

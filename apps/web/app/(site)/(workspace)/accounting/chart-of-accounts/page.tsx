@@ -5,6 +5,7 @@ import {
 	type SetupRecord,
 	type SetupRequirement,
 } from "../components/setup-module-page"
+import { SetupPresetPanel } from "../components/setup-preset-panel"
 import { CHART_OF_ACCOUNT_RECORDS } from "./chart-of-account-records"
 
 async function loadChartOfAccounts(): Promise<SetupRecord[]> {
@@ -43,7 +44,24 @@ export default function ChartOfAccountsPage() {
 			accessCapability="setup.chart_of_accounts"
 			setupStep="accounts"
 			prefix="COA"
-			records={CHART_OF_ACCOUNT_RECORDS}
+			records={[]}
+			beforeContent={
+				<SetupPresetPanel
+					module="accounts"
+					title="Standard chart of accounts"
+					description="Start with 12 posting accounts for cash, receivables, inventory, payables, tax, equity, sales and costs. You can also add your own accounts."
+					rows={CHART_OF_ACCOUNT_RECORDS.map(row => ({
+						code: row.accountCode!,
+						name:
+							row.accountCode === "1010"
+								? "Cash on Hand"
+								: row.accountCode === "1100"
+									? "Accounts Receivable"
+									: row.accountName!,
+						detail: `${row.accountType} · ${row.normalBalance}`,
+					}))}
+				/>
+			}
 			initialLoad={loadChartOfAccounts}
 			showOnboardingRecords
 			columns={[
@@ -139,7 +157,7 @@ export default function ChartOfAccountsPage() {
 				"Account code must be unique within the company.",
 				"Account class and normal balance are required for all accounts.",
 				"System-required accounts cannot be archived while active mappings exist.",
-				"Required system accounts: 1010, 1020, 1100, 1300, 2000, 2100, 3100, 4000, 4010, 4020, 4030, 5000.",
+				"Use the optional standard preset or create accounts that fit your company.",
 			]}
 			auditEvents={[
 				"Create, edit, activate, deactivate, archive, and restore accounts.",
@@ -148,10 +166,9 @@ export default function ChartOfAccountsPage() {
 				"Chart export for accountant review.",
 			]}
 			seedNotes={[
-				"Setup includes all 12 required system accounts: cash, bank, AR, inventory, AP, VAT, equity, product and service revenue, returns, discounts, and COGS.",
-				"All seed accounts use active posting flags and correct normal balances.",
-				"Draft service revenue account demonstrates optional account creation.",
-				"System-required flags prevent accidental deactivation via archive.",
+				"The optional preset contains 12 standard posting accounts.",
+				"A new company starts empty. Apply a preset explicitly or add your own accounts.",
+				"Applying a preset adds missing codes and preserves existing accounts, including archived records.",
 			]}
 			linkedActions={[
 				{
@@ -177,19 +194,7 @@ export default function ChartOfAccountsPage() {
 				isSystemRequired: "No",
 				taxMapping: "None",
 			}}
-			onboardingDefaultDraft={{
-				status: "Active",
-				accountCode: "4010",
-				accountName: "Service Revenue",
-				accountType: "Income",
-				normalBalance: "Credit",
-				postingUse: "Service sales revenue",
-				taxMapping: "VATable and non-VAT sales",
-				isPostingAccount: "Yes",
-				isSystemRequired: "No",
-				requiredUse: "Service revenue",
-				accountNotes: "Optional starter account for service items.",
-			}}
+
 			validateDraft={(draft, rows) => {
 				const code = String(draft.accountCode ?? "").trim()
 				if (code) {
