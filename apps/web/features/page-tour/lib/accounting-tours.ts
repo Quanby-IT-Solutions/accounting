@@ -121,7 +121,7 @@ const staticGuides: Record<string, PageTourDefinition> = {
 			),
 			step(
 				"Use registered identity details",
-				"Enter the actual Registered Name, Trade Name, TIN, Branch Code, RDO Code, BIR COR number, and PTU/accreditation number. The TIN and branch information are used in BIR-facing documents, so keep leading zeroes and verify each value against the registration.",
+				"Under BIR registration, copy the taxpayer identity and address from the certificate, keeping all five branch-code digits. In Tax & invoicing, COR taxpayer type, PSIC, activity, category, dates, and tax entries are optional reference details; incomplete reference entries can be saved. Keep Issuing Scope configured for invoices. VAT/Non-VAT registration, taxpayer size, and tax relief remain operational tax settings. Company PTU is optional; system supplier accreditation is optional, filled automatically, and locked.",
 				button("Edit Profile")
 			),
 			step(

@@ -21,11 +21,10 @@ export function assertLiveCompanyProfile(profile: {
 		profile.businessAddress,
 		profile.zipCode,
 		profile.rdoCode,
-		profile.birCertificateOfRegistrationNo,
 		profile.registeredEmail,
 		profile.registeredPhone,
 	]
-	const values = [...required, profile.ptuAccreditationNo]
+	const values = [...required, profile.birCertificateOfRegistrationNo, profile.ptuAccreditationNo]
 	if (
 		profile.status !== "active" ||
 		profile.businessTaxRegime === "unconfigured" ||

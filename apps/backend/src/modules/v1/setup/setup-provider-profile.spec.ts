@@ -27,21 +27,51 @@ const protectedColumns = [
 	"compliance_notes",
 ]
 
-function fixture(companyId: string | null) {
+function fixture(
+	companyId: string | null,
+	providerProfile: Record<string, unknown> | null = provider,
+	certificateDetails: Record<string, unknown> = {}
+) {
 	const service = new SetupService()
 	const dialect = new PgDialect()
 	const queries: ReturnType<PgDialect["sqlToQuery"]>[] = []
 	const execute = jest.fn(async (statement: any) => {
 		const query = dialect.sqlToQuery(statement)
 		queries.push(query)
+		if (query.sql.includes('UPDATE "companies"')) {
+			for (const [column, key] of [
+				["taxpayer_type", "taxpayerType"],
+				["psic_code", "psicCode"],
+				["business_registration_category", "businessRegistrationCategory"],
+				["business_registration_date", "businessRegistrationDate"],
+				["registered_tax_types", "registeredTaxTypes"],
+			]) {
+				const parameter = query.sql.match(new RegExp(`"${column}" = \\$(\\d+)`))
+				if (!parameter) continue
+				const value = query.params[Number(parameter[1]) - 1]
+				certificateDetails[key!] = key === "registeredTaxTypes" ? JSON.parse(String(value)) : value
+			}
+		}
 		if (query.sql.includes('"isAdmin" AS "isAdmin"'))
 			return { rows: [{ companyId, isAdmin: true }] }
 		if (query.sql.includes("to_jsonb(c)"))
 			return { rows: [{ profile: { legal_name: "Taxpayer", tin: "123-456-789-000" } }] }
-		if (query.sql.includes("FROM system_provider_profile")) return { rows: [{ ...provider }] }
+		if (query.sql.includes("FROM system_provider_profile"))
+			return { rows: providerProfile ? [{ ...providerProfile }] : [] }
 		if (query.sql.includes('INSERT INTO "companies"')) return { rows: [{ id: "new-company" }] }
 		if (query.sql.includes('"status"::text'))
-			return { rows: [{ id: companyId, legalName: "Taxpayer", status: "active" }] }
+			return {
+				rows: [
+					{
+						id: companyId,
+						legalName: "Taxpayer",
+						status: "active",
+						tinIssuanceDate: "2020-01-15",
+						registeringOffice: "head_office",
+						...certificateDetails,
+					},
+				],
+			}
 		return { rows: [] }
 	})
 	const db: { execute: typeof execute; transaction: jest.Mock } = {
@@ -54,6 +84,70 @@ function fixture(companyId: string | null) {
 }
 
 describe("locked software and supplier metadata", () => {
+	it("round trips a partial COR reference row while dropping an untouched added row", async () => {
+		const { service } = fixture("own-company")
+		await (service as any).ensureCompanyForUser("actor", {
+			registeredTaxTypes: JSON.stringify([
+				{ id: "partial-row", taxType: "Client registered tax", filingFrequency: null },
+				{ id: "untouched-row" },
+			]),
+		})
+		const loaded = await service.listModuleRecords("actor", "company-profile")
+		const record = loaded.records[0] as Record<string, unknown>
+		expect(JSON.parse(String(record.registeredTaxTypes))).toEqual([
+			{
+				id: "partial-row",
+				taxType: "Client registered tax",
+				formType: "",
+				filingStartDate: "",
+				filingFrequency: "",
+				filingDueDate: "",
+			},
+		])
+	})
+	it("serializes stored COR obligations for the scalar form and preserves all certificate facts", async () => {
+		const registeredTaxTypes = [
+			{
+				id: "row-saved",
+				taxType: "Client registered tax",
+				formType: "EXAMPLE-1",
+				filingStartDate: "2024-02-29",
+				filingFrequency: "As printed",
+				filingDueDate: "As printed on the certificate",
+			},
+		]
+		const { service, queries } = fixture("own-company", provider, {
+			taxpayerType: "Client entity",
+			psicCode: "12345",
+			businessRegistrationCategory: "Client registry",
+			businessRegistrationDate: "2024-02-29",
+			registeredTaxTypes,
+		})
+		const result = await service.listModuleRecords("actor", "company-profile")
+		expect(result.records[0]).toMatchObject({
+			taxpayerType: "Client entity",
+			psicCode: "12345",
+			businessRegistrationCategory: "Client registry",
+			businessRegistrationDate: "2024-02-29",
+			registeredTaxTypes: JSON.stringify(registeredTaxTypes),
+		})
+		const companyQuery = queries.find(query => query.sql.includes('FROM "companies"'))!
+		expect(companyQuery.sql).toContain(
+			'"business_registration_date"::text AS "businessRegistrationDate"'
+		)
+		expect(companyQuery.sql).toContain('"registered_tax_types" AS "registeredTaxTypes"')
+	})
+	it("returns empty optional certificate values for an existing profile without those facts", async () => {
+		const { service } = fixture("own-company")
+		const result = await service.listModuleRecords("actor", "company-profile")
+		expect(result.records[0]).toMatchObject({
+			taxpayerType: "",
+			psicCode: "",
+			businessRegistrationCategory: "",
+			businessRegistrationDate: "",
+			registeredTaxTypes: "[]",
+		})
+	})
 	it("prefills new profiles from the provider table and ignores forged payload values", async () => {
 		const { service, queries } = fixture(null)
 		await (service as any).ensureCompanyForUser("actor", {
@@ -71,12 +165,16 @@ describe("locked software and supplier metadata", () => {
 		const { service, queries } = fixture("own-company")
 		await (service as any).ensureCompanyForUser("actor", {
 			legalName: "Edited Taxpayer",
+			ptuAccreditationNo: "TAXPAYER-PTU",
 			softwareName: "Forged",
 			posSupplierTin: "Forged",
+			posSupplierAccreditationNo: "Forged",
 			complianceNotes: "Forged",
 		})
 		const update = queries.find(query => query.sql.includes('UPDATE "companies"'))!
 		expect(update.params).toContain("Edited Taxpayer")
+		expect(update.sql).toContain('"ptu_accreditation_no" =')
+		expect(update.params).toContain("TAXPAYER-PTU")
 		for (const column of protectedColumns) expect(update.sql).not.toContain(`"${column}" =`)
 		expect(update.params).not.toContain("Forged")
 		expect(
@@ -92,15 +190,79 @@ describe("locked software and supplier metadata", () => {
 			softwareVersion: "Forged",
 			complianceNotes: "Forged",
 			posSupplierName: "Forged",
+			posSupplierAccreditationNo: "Forged",
 		})
 		expect(
 			queries.every(query => !/UPDATE|INSERT/i.test(query.sql.replace("FOR UPDATE", "")))
 		).toBe(true)
 	})
-	it("omits all provider data from the company-profile response query", async () => {
+	it("returns only fresh managed accreditation separately from taxpayer profile data", async () => {
 		const { service, queries } = fixture("own-company")
 		const result = await service.listModuleRecords("actor", "company-profile")
-		expect(result.records[0]).toMatchObject({ legalName: "Taxpayer" })
-		for (const column of protectedColumns) expect(queries[0]!.sql).not.toContain(`"${column}"`)
+		expect(result.records[0]).toMatchObject({
+			legalName: "Taxpayer",
+			tinIssuanceDate: "2020-01-15",
+			registeringOffice: "Head office",
+		})
+		expect(result.managedFields).toEqual({ posSupplierAccreditationNo: "DUMMY-ACC" })
+		const companyQuery = queries.find(query => query.sql.includes('FROM "companies"'))!
+		expect(companyQuery.sql).toContain('"tin_issuance_date"::text AS "tinIssuanceDate"')
+		expect(companyQuery.sql).toContain('"registering_office" AS "registeringOffice"')
+		for (const column of protectedColumns) expect(companyQuery.sql).not.toContain(`"${column}"`)
+		const providerQuery = queries.find(query => query.sql.includes("FROM system_provider_profile"))!
+		expect(providerQuery.sql).toContain(
+			'SELECT pos_supplier_accreditation_no AS "posSupplierAccreditationNo"'
+		)
+		for (const column of protectedColumns.filter(
+			column => column !== "pos_supplier_accreditation_no"
+		))
+			expect(providerQuery.sql).not.toContain(column)
+	})
+	it("loads managed accreditation for a new taxpayer without creating a company", async () => {
+		const { service, queries } = fixture(null)
+		await expect(service.listModuleRecords("actor", "company-profile")).resolves.toEqual({
+			records: [],
+			managedFields: { posSupplierAccreditationNo: "DUMMY-ACC" },
+		})
+		expect(queries).toHaveLength(1)
+		expect(queries[0]!.sql).toContain("FROM system_provider_profile")
+		expect(queries[0]!.sql).not.toMatch(/INSERT|UPDATE|DELETE/)
+	})
+	it("reads provider accreditation again when the profile is reloaded", async () => {
+		const currentProvider = { ...provider }
+		const { service } = fixture("own-company", currentProvider)
+		expect((await service.listModuleRecords("actor", "company-profile")).managedFields).toEqual({
+			posSupplierAccreditationNo: "DUMMY-ACC",
+		})
+		currentProvider.posSupplierAccreditationNo = "UPDATED-PROVIDER-ACC"
+		expect((await service.listModuleRecords("actor", "company-profile")).managedFields).toEqual({
+			posSupplierAccreditationNo: "UPDATED-PROVIDER-ACC",
+		})
+	})
+	it.each([null, "own-company"])(
+		"leaves optional accreditation blank when provider configuration is missing for company %s",
+		async companyId => {
+			const { service } = fixture(companyId, null)
+			const result = await service.listModuleRecords("actor", "company-profile")
+			expect(result.managedFields).toEqual({ posSupplierAccreditationNo: "" })
+		}
+	)
+	it.each([null, undefined, "", "   "])(
+		"leaves optional accreditation blank when its configured value is %s",
+		async accreditation => {
+			const { service } = fixture("own-company", {
+				...provider,
+				posSupplierAccreditationNo: accreditation,
+			})
+			const result = await service.listModuleRecords("actor", "company-profile")
+			expect(result.managedFields).toEqual({ posSupplierAccreditationNo: "" })
+		}
+	)
+	it("does not load managed accreditation for unrelated modules without a company", async () => {
+		const { service, queries } = fixture(null)
+		await expect(service.listModuleRecords("actor", "chart-of-accounts")).resolves.toEqual({
+			records: [],
+		})
+		expect(queries).toHaveLength(0)
 	})
 })

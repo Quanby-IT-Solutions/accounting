@@ -20,6 +20,7 @@ import {
 	type SetupRequirementKey,
 } from "@/common/security/setup-completion"
 
+import { normalizeCompanyCorTaxDetails } from "./company-cor-tax-details"
 import { validateCompanyProfileDraft } from "./company-profile-validation"
 
 type SetupStep = "company" | "accounts" | "tax"
@@ -97,6 +98,8 @@ const COMPANY_DRAFT_KEYS = [
 	"profileAccentColor",
 	"tin",
 	"branchCode",
+	"tinIssuanceDate",
+	"registeringOffice",
 	"rdoCode",
 	"birCertificateOfRegistrationNo",
 	"ptuAccreditationNo",
@@ -109,6 +112,11 @@ const COMPANY_DRAFT_KEYS = [
 	"vatTaxpayerClassification",
 	"taxRelief",
 	"taxReliefDetails",
+	"taxpayerType",
+	"psicCode",
+	"businessRegistrationCategory",
+	"businessRegistrationDate",
+	"registeredTaxTypes",
 	"status",
 	"issuingScope",
 	"invoiceStrategy",
@@ -671,9 +679,19 @@ export class SetupService {
 
 	async listModuleRecords(userId: string, moduleKey: string | undefined) {
 		const companyId = await this.getUserCompanyId(userId)
-		if (!companyId) return { records: [] }
 
 		if (moduleKey === "company-profile") {
+			const provider = rowsFromExecuteResult<{ posSupplierAccreditationNo: string | null }>(
+				await this.db.execute(sql`
+					SELECT pos_supplier_accreditation_no AS "posSupplierAccreditationNo"
+					FROM system_provider_profile WHERE id = 'quanby' LIMIT 1
+				`)
+			)[0]
+			const managedFields = {
+				posSupplierAccreditationNo: provider?.posSupplierAccreditationNo?.trim() ?? "",
+			}
+			if (!companyId) return { records: [], managedFields }
+
 			const records = rowsFromExecuteResult<{
 				id: string
 				legalName: string
@@ -683,6 +701,8 @@ export class SetupService {
 				profileAccentColor: string | null
 				tin: string
 				branchCode: string
+				tinIssuanceDate: string | null
+				registeringOffice: string | null
 				rdoCode: string
 				birCertificateOfRegistrationNo: string
 				ptuAccreditationNo: string
@@ -695,6 +715,11 @@ export class SetupService {
 				vatTaxpayerClassification: string
 				taxRelief: string
 				taxReliefDetails: string | null
+				taxpayerType: string | null
+				psicCode: string | null
+				businessRegistrationCategory: string | null
+				businessRegistrationDate: string | null
+				registeredTaxTypes: unknown
 				issuingScope: string
 				invoiceStrategy: string
 				dtiPsicDescriptor: string | null
@@ -712,6 +737,8 @@ export class SetupService {
 						"profile_accent_color" AS "profileAccentColor",
 						"tin",
 						"branch_code" AS "branchCode",
+						"tin_issuance_date"::text AS "tinIssuanceDate",
+						"registering_office" AS "registeringOffice",
 						"rdo_code" AS "rdoCode",
 						"bir_certificate_of_registration_no" AS "birCertificateOfRegistrationNo",
 						"ptu_accreditation_no" AS "ptuAccreditationNo",
@@ -724,6 +751,11 @@ export class SetupService {
 						"vat_taxpayer_classification" AS "vatTaxpayerClassification",
 						"tax_relief" AS "taxRelief",
 						"tax_relief_details" AS "taxReliefDetails",
+						"taxpayer_type" AS "taxpayerType",
+						"psic_code" AS "psicCode",
+						"business_registration_category" AS "businessRegistrationCategory",
+						"business_registration_date"::text AS "businessRegistrationDate",
+						"registered_tax_types" AS "registeredTaxTypes",
 						"issuing_scope" AS "issuingScope",
 						"invoice_strategy" AS "invoiceStrategy",
 						"dti_psic_descriptor" AS "dtiPsicDescriptor",
@@ -739,6 +771,20 @@ export class SetupService {
 				id: row.id,
 				referenceNo: `CP-2026-${String(index + 1).padStart(4, "0")}`,
 				tin: publicCompanyTin(row.tin),
+				tinIssuanceDate: row.tinIssuanceDate ?? "",
+				taxpayerType: row.taxpayerType ?? "",
+				psicCode: row.psicCode ?? "",
+				businessRegistrationCategory: row.businessRegistrationCategory ?? "",
+				businessRegistrationDate: row.businessRegistrationDate ?? "",
+				registeredTaxTypes: JSON.stringify(
+					Array.isArray(row.registeredTaxTypes) ? row.registeredTaxTypes : []
+				),
+				registeringOffice:
+					row.registeringOffice === "head_office"
+						? "Head office"
+						: row.registeringOffice === "branch"
+							? "Branch"
+							: "",
 				status: statusLabel(row.status),
 				businessTaxRegime:
 					row.businessTaxRegime === "vat"
@@ -749,8 +795,10 @@ export class SetupService {
 				issuingScope: accountTypeLabel(row.issuingScope),
 			}))
 
-			return { records }
+			return { records, managedFields }
 		}
+
+		if (!companyId) return { records: [] }
 
 		if (moduleKey === "chart-of-accounts") {
 			const records = rowsFromExecuteResult<{
@@ -1302,6 +1350,7 @@ export class SetupService {
 		const normalizedScope = issuingScope(draft.issuingScope)
 		const provider = await loadSystemProviderProfile(db)
 		const company = {
+			...normalizeCompanyCorTaxDetails(draft),
 			legalName: stringValue(draft, "legalName", ""),
 			tradeName: stringValue(draft, "tradeName", ""),
 			logoUrl: stringValue(draft, "logoUrl", ""),
@@ -1309,6 +1358,14 @@ export class SetupService {
 			profileAccentColor: stringValue(draft, "profileAccentColor", "#0b5fff"),
 			tin: stringValue(draft, "tin", `PENDING:${crypto.randomUUID()}`),
 			branchCode: stringValue(draft, "branchCode", "00000"),
+			tinIssuanceDate: nullableStringValue(draft, "tinIssuanceDate"),
+			registeringOffice:
+				stringValue(draft, "registeringOffice", "").toLowerCase().replace(/[_-]/g, " ") ===
+				"head office"
+					? "head_office"
+					: stringValue(draft, "registeringOffice", "").toLowerCase() === "branch"
+						? "branch"
+						: null,
 			rdoCode: stringValue(draft, "rdoCode", ""),
 			birCertificateOfRegistrationNo: stringValue(draft, "birCertificateOfRegistrationNo", ""),
 			ptuAccreditationNo: stringValue(draft, "ptuAccreditationNo", ""),
@@ -1345,6 +1402,8 @@ export class SetupService {
 					"profile_accent_color" = ${company.profileAccentColor},
 					"tin" = ${company.tin},
 					"branch_code" = ${company.branchCode},
+					"tin_issuance_date" = ${company.tinIssuanceDate}::date,
+					"registering_office" = ${company.registeringOffice},
 					"rdo_code" = ${company.rdoCode},
 					"bir_certificate_of_registration_no" = ${company.birCertificateOfRegistrationNo},
 					"ptu_accreditation_no" = ${company.ptuAccreditationNo},
@@ -1357,6 +1416,11 @@ export class SetupService {
 					"vat_taxpayer_classification" = ${company.vatTaxpayerClassification},
 					"tax_relief" = ${company.taxRelief},
 					"tax_relief_details" = ${company.taxReliefDetails || null},
+					"taxpayer_type" = ${company.taxpayerType},
+					"psic_code" = ${company.psicCode},
+					"business_registration_category" = ${company.businessRegistrationCategory},
+					"business_registration_date" = ${company.businessRegistrationDate}::date,
+					"registered_tax_types" = ${JSON.stringify(company.registeredTaxTypes)}::jsonb,
 					"status" = ${company.status}::company_status,
 					"issuing_scope" = ${company.issuingScope}::issuing_scope,
 					"invoice_strategy" = ${company.invoiceStrategy}::invoice_strategy,
@@ -1394,6 +1458,8 @@ export class SetupService {
 					"profile_accent_color",
 					"tin",
 					"branch_code",
+					"tin_issuance_date",
+					"registering_office",
 					"rdo_code",
 					"bir_certificate_of_registration_no",
 					"ptu_accreditation_no",
@@ -1406,6 +1472,11 @@ export class SetupService {
 					"vat_taxpayer_classification",
 					"tax_relief",
 					"tax_relief_details",
+					"taxpayer_type",
+					"psic_code",
+					"business_registration_category",
+					"business_registration_date",
+					"registered_tax_types",
 					"software_name",
 					"software_version",
 					"pos_supplier_name",
@@ -1434,6 +1505,8 @@ export class SetupService {
 					${company.profileAccentColor},
 					${company.tin},
 					${company.branchCode},
+					${company.tinIssuanceDate}::date,
+					${company.registeringOffice},
 					${company.rdoCode},
 					${company.birCertificateOfRegistrationNo},
 					${company.ptuAccreditationNo},
@@ -1446,6 +1519,11 @@ export class SetupService {
 					${company.vatTaxpayerClassification},
 					${company.taxRelief},
 					${company.taxReliefDetails || null},
+					${company.taxpayerType},
+					${company.psicCode},
+					${company.businessRegistrationCategory},
+					${company.businessRegistrationDate}::date,
+					${JSON.stringify(company.registeredTaxTypes)}::jsonb,
 					${company.softwareName},
 					${company.softwareVersion},
 					${company.posSupplierName || null},

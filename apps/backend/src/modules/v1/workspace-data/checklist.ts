@@ -35,12 +35,16 @@ async function queryAllSteps(userId: string) {
 				AND c.tin NOT LIKE 'PENDING:%'
 					AND c.tin NOT LIKE 'TMP-%'
 				AND NULLIF(trim(c.branch_code), '')                        IS NOT NULL
-				AND NULLIF(trim(c.rdo_code), '')                           IS NOT NULL
-				AND NULLIF(trim(c.bir_certificate_of_registration_no), '') IS NOT NULL
-				AND NULLIF(trim(c.ptu_accreditation_no), '')               IS NOT NULL
+				AND c.tin_issuance_date IS NOT NULL
+				AND c.registering_office IN ('head_office', 'branch')
 				AND NULLIF(trim(c.business_address), '')                   IS NOT NULL
+				AND NULLIF(trim(c.zip_code), '')                           IS NOT NULL
 				AND NULLIF(trim(c.registered_email), '')                   IS NOT NULL
 				AND NULLIF(trim(c.registered_phone), '')                   IS NOT NULL
+				AND c.business_tax_regime IN ('vat', 'non_vat')
+				AND c.vat_taxpayer_classification IN ('micro', 'small', 'medium', 'large')
+				AND c.tax_relief IN ('yes', 'no')
+				AND (c.tax_relief = 'no' OR NULLIF(trim(COALESCE(c.tax_relief_details, '')), '') IS NOT NULL)
 				AND EXISTS (
 					SELECT 1 FROM system_provider_profile provider
 					WHERE provider.id = 'quanby'
@@ -49,7 +53,6 @@ async function queryAllSteps(userId: string) {
 				)
 				AND c.issuing_scope IS NOT NULL
 				AND c.invoice_strategy IS NOT NULL
-				AND NULLIF(trim(c.dti_psic_descriptor), '')                IS NOT NULL
 				AND (
 					(c.issuing_scope = 'goods_only' AND c.default_goods_invoice_title = 'Sales Invoice')
 					OR (
@@ -58,8 +61,8 @@ async function queryAllSteps(userId: string) {
 					)
 					OR (
 						c.issuing_scope = 'goods_and_services'
-						AND c.default_goods_invoice_title = 'Invoice'
-						AND c.default_services_invoice_title = 'Invoice'
+						AND c.default_goods_invoice_title = 'Sales Invoice'
+						AND c.default_services_invoice_title = 'Service Invoice'
 					)
 				)
 			) AS company_profile,

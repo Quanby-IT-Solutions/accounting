@@ -16,8 +16,10 @@ const valid = {
 	businessTaxRegime: "vat",
 }
 describe("review access is separate from live registration", () => {
-	it("accepts completed profiles without inventing an optional PTU", () =>
-		expect(() => assertLiveCompanyProfile(valid)).not.toThrow())
+	it("accepts completed profiles without inventing optional COR or PTU numbers", () =>
+		expect(() =>
+			assertLiveCompanyProfile({ ...valid, birCertificateOfRegistrationNo: "" })
+		).not.toThrow())
 	it.each([
 		{ businessAddress: "SAMPLE ONLY - 123 Sample Street" },
 		{ zipCode: "0000" },

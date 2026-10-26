@@ -19,8 +19,10 @@ const requirements = {
 const validCompanyProfile = {
 	legalName: "Client Registered Company",
 	tradeName: "Client Trading",
-	tin: "123-456-789-000",
+	tin: "123-456-789-00000",
 	branchCode: "00000",
+	tinIssuanceDate: "2020-01-15",
+	registeringOffice: "Head office",
 	rdoCode: "043",
 	birCertificateOfRegistrationNo: "CLIENT-COR",
 	ptuAccreditationNo: "CLIENT-PTU",
@@ -42,6 +44,7 @@ function fixture(
 		finishedAt?: Date
 		skippedSteps?: string[]
 		templateSaved?: boolean
+		certificateDetails?: Record<string, unknown>
 	} = {}
 ) {
 	const service = new SetupService()
@@ -59,6 +62,9 @@ function fixture(
 							legal_name: "Existing Company",
 							tin: "123-456-789-000",
 							registered_email: "existing@example.com",
+							tin_issuance_date: "2020-01-15",
+							registering_office: "branch",
+							...options.certificateDetails,
 						},
 					},
 				],
@@ -200,9 +206,183 @@ describe("company onboarding progress", () => {
 		await (service as any).ensureCompanyForUser("owner", { legalName: "Changed name" })
 		const update = queries.find(query => query.sql.includes('UPDATE "companies"'))!
 		expect(update.params).toEqual(
-			expect.arrayContaining(["Changed name", "123-456-789-000", "existing@example.com"])
+			expect.arrayContaining([
+				"Changed name",
+				"123-456-789-000",
+				"existing@example.com",
+				"2020-01-15",
+				"branch",
+			])
 		)
 	})
+	it("saves the minimal required profile without COR tax references or optional permit numbers", async () => {
+		const { service, queries } = fixture()
+		const draft: Record<string, unknown> = { ...validCompanyProfile }
+		for (const key of [
+			"dtiPsicDescriptor",
+			"rdoCode",
+			"birCertificateOfRegistrationNo",
+			"ptuAccreditationNo",
+		])
+			delete draft[key]
+		await expect(service.saveStep({ step: "company", draft }, "owner")).resolves.toBeDefined()
+		const insert = queries.find(query => query.sql.includes('INSERT INTO "companies"'))!
+		expect(insert.params).toEqual(
+			expect.arrayContaining(["non_vat", "micro", "no", "goods_only", "[]"])
+		)
+	})
+	it("preserves saved COR facts and structured obligations during an unrelated partial edit", async () => {
+		const registeredTaxTypes = [
+			{
+				id: "row-saved",
+				taxType: "Client tax type",
+				formType: "EXAMPLE-1",
+				filingStartDate: "2024-02-29",
+				filingFrequency: "Quarterly as printed",
+				filingDueDate: "Deadline copied from certificate",
+			},
+		]
+		const { service, queries } = fixture({
+			companyId: "company-a",
+			certificateDetails: {
+				taxpayer_type: "Client entity type",
+				psic_code: "12345",
+				business_registration_category: "Client registration category",
+				business_registration_date: "2020-01-15",
+				registered_tax_types: registeredTaxTypes,
+			},
+		})
+		await (service as any).ensureCompanyForUser("owner", { legalName: "Edited taxpayer" })
+		const update = queries.find(query => query.sql.includes('UPDATE "companies"'))!
+		expect(update.params).toEqual(
+			expect.arrayContaining([
+				"Client entity type",
+				"12345",
+				"Client registration category",
+				"2020-01-15",
+				JSON.stringify(registeredTaxTypes),
+			])
+		)
+	})
+	it.each([null, "company-a"])(
+		"persists optional COR metadata and structured rows for company %s without deriving VAT registration",
+		async companyId => {
+			const registeredTaxTypes = [
+				{
+					id: "row-entered",
+					taxType: "Client registered tax",
+					formType: "EXAMPLE-1",
+					filingStartDate: "2024-02-29",
+					filingFrequency: "As printed",
+					filingDueDate: "As printed on the COR",
+				},
+			]
+			const { service, queries } = fixture({ companyId })
+			await service.saveStep(
+				{
+					step: "company",
+					draft: {
+						...validCompanyProfile,
+						taxpayerType: "Client entity",
+						psicCode: "12345",
+						businessRegistrationCategory: "Client registry",
+						businessRegistrationDate: "2024-02-29",
+						registeredTaxTypes: JSON.stringify(registeredTaxTypes),
+					},
+				},
+				"owner"
+			)
+			const write = queries.find(query =>
+				query.sql.includes(companyId ? 'UPDATE "companies"' : 'INSERT INTO "companies"')
+			)!
+			for (const column of [
+				"taxpayer_type",
+				"psic_code",
+				"business_registration_category",
+				"business_registration_date",
+				"registered_tax_types",
+			])
+				expect(write.sql).toContain(`"${column}"`)
+			expect(write.params).toEqual(
+				expect.arrayContaining([
+					"Client entity",
+					"12345",
+					"Client registry",
+					"2024-02-29",
+					JSON.stringify(registeredTaxTypes),
+					"non_vat",
+				])
+			)
+		}
+	)
+	it("allows explicit clearing of saved optional certificate details", async () => {
+		const { service, queries } = fixture({
+			companyId: "company-a",
+			certificateDetails: {
+				taxpayer_type: "Existing type",
+				psic_code: "12345",
+				business_registration_category: "Existing registry",
+				business_registration_date: "2020-01-15",
+				registered_tax_types: [{ id: "old-row" }],
+			},
+		})
+		await (service as any).ensureCompanyForUser("owner", {
+			taxpayerType: "",
+			psicCode: "",
+			businessRegistrationCategory: "",
+			businessRegistrationDate: "",
+			registeredTaxTypes: "[]",
+		})
+		const update = queries.find(query => query.sql.includes('UPDATE "companies"'))!
+		for (const column of [
+			"taxpayer_type",
+			"psic_code",
+			"business_registration_category",
+			"business_registration_date",
+		]) {
+			const parameter = update.sql.match(new RegExp(`"${column}" = \\$(\\d+)`))!
+			expect(update.params[Number(parameter[1]) - 1]).toBeNull()
+		}
+		expect(update.params).toContain("[]")
+		expect(update.params).not.toContain("Existing type")
+	})
+	it("rejects malformed certificate rows on a partial edit before writing", async () => {
+		const { service, queries } = fixture({ companyId: "company-a" })
+		await expect(
+			(service as any).ensureCompanyForUser("owner", { registeredTaxTypes: "{malformed" })
+		).rejects.toBeInstanceOf(BadRequestException)
+		expect(
+			queries.some(query => /UPDATE "companies"|INSERT INTO "companies"/.test(query.sql))
+		).toBe(false)
+	})
+	it.each([
+		["Head office", "head_office"],
+		["Branch", "branch"],
+	])(
+		"persists the certificate date and %s registering office on profile save",
+		async (registeringOffice, storedOffice) => {
+			const { service, queries } = fixture({ companyId: "company-a" })
+			await service.saveStep(
+				{
+					step: "company",
+					draft: {
+						...validCompanyProfile,
+						registeringOffice,
+						rdoCode: "",
+						birCertificateOfRegistrationNo: "",
+						ptuAccreditationNo: "",
+					},
+				},
+				"owner"
+			)
+			const update = queries.find(query => query.sql.includes('UPDATE "companies"'))!
+			expect(update.sql).toContain('"tin_issuance_date" =')
+			expect(update.sql).toContain('"registering_office" =')
+			expect(update.params).toEqual(
+				expect.arrayContaining(["2020-01-15", storedOffice, "company-a"])
+			)
+		}
+	)
 	it("GET state reports saved templates and excludes skips once the step has saved data", async () => {
 		const { service, queries } = fixture({
 			companyId: "company-a",

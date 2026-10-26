@@ -86,6 +86,179 @@ const consumers = [
 	},
 ]
 
+test("company TIN formatting keeps all fourteen digits in three-three-three-five groups", () => {
+	const props = page(`${accounting}/company-profile/page.tsx`, "default", async () => ({
+		ok: true,
+	}))
+	for (const [input, expected] of [
+		["24873264900000", "248-732-649-00000"],
+		["248-732-649-01234", "248-732-649-01234"],
+		["24873264912345", "248-732-649-12345"],
+		["248 732 649 01234", "248-732-649-01234"],
+		["248732649", "248-732-649"],
+		["2487326490123", "248-732-649-0123"],
+		["", ""],
+	]) {
+		assert.equal(props.deriveDraft({ tin: input }).tin, expected, input)
+	}
+	assert.equal(props.fields.find(field => field.key === "tin").placeholder, "000-000-000-00000")
+})
+
+test("company TIN validation requires exactly five digits in the final group", () => {
+	const props = page(`${accounting}/company-profile/page.tsx`, "default", async () => ({
+		ok: true,
+	}))
+	const draft = props.deriveDraft({ businessTaxRegime: "Non-VAT", status: "Draft" })
+	for (const tin of ["248-732-649-00000", "248-732-649-01234", "248-732-649-12345"]) {
+		assert.equal(props.validateDraft({ ...draft, tin }, []), null, tin)
+	}
+	for (const tin of [
+		"248-732-649",
+		"248-732-649-000",
+		"248-732-649-0123",
+		"248-732-649-012345",
+		"248-732-649-0123a",
+	]) {
+		assert.equal(
+			props.validateDraft({ ...draft, tin }, []),
+			"TIN must be in the format 000-000-000-00000.",
+			tin
+		)
+	}
+})
+
+test("BIR registration contains exactly the certificate fields without duplicate name or address inputs", () => {
+	const props = page(`${accounting}/company-profile/page.tsx`, "default", async () => ({
+		ok: true,
+	}))
+	const registration = props.formSections.find(section => section.id === "registration")
+	assert.deepEqual(Array.from(registration.fields), [
+		"tin",
+		"branchCode",
+		"legalName",
+		"tinIssuanceDate",
+		"registeringOffice",
+		"businessAddress",
+	])
+	for (const key of registration.fields) {
+		assert.equal(
+			props.formSections
+				.flatMap(section => Array.from(section.fields))
+				.filter(field => field === key).length,
+			1,
+			key
+		)
+		assert.equal(props.fields.find(field => field.key === key).required, true, key)
+	}
+	assert.equal(props.fields.find(field => field.key === "legalName").label, "Name of Taxpayer")
+	assert.equal(props.fields.find(field => field.key === "tinIssuanceDate").type, "date")
+	assert.deepEqual(
+		Array.from(props.fields.find(field => field.key === "registeringOffice").options),
+		["Head office", "Branch"]
+	)
+	assert.equal(
+		props.fields.some(field => field.key === "birCertificateOfRegistrationNo"),
+		false
+	)
+	for (const key of ["rdoCode", "ptuAccreditationNo"])
+		assert.notEqual(props.fields.find(field => field.key === key).required, true)
+})
+
+test("certificate date and registering office reject invalid values without guessing missing facts", () => {
+	const props = page(`${accounting}/company-profile/page.tsx`, "default", async () => ({
+		ok: true,
+	}))
+	const draft = props.deriveDraft({
+		tin: "24873264901234",
+		branchCode: "01234",
+		businessTaxRegime: "Non-VAT",
+		status: "Draft",
+	})
+	for (const tinIssuanceDate of ["2023-02-29", "2020-04-31", "invalid"])
+		assert.equal(
+			props.validateDraft({ ...draft, tinIssuanceDate }, []),
+			"Enter a valid TIN Issuance Date."
+		)
+	assert.equal(
+		props.validateDraft(
+			{ ...draft, tinIssuanceDate: "2024-02-29", registeringOffice: "Head office" },
+			[]
+		),
+		null
+	)
+	assert.equal(
+		props.validateDraft({ ...draft, registeringOffice: "Regional office" }, []),
+		"Choose Head office or Branch for Registering Office."
+	)
+	assert.equal(draft.tinIssuanceDate, undefined)
+	assert.equal(draft.registeringOffice, undefined)
+})
+
+test("COR tax details retain Issuing Scope and distinguish taxpayer type from size", () => {
+	const props = page(`${accounting}/company-profile/page.tsx`, "default", async () => ({
+		ok: true,
+	}))
+	const taxSection = props.formSections.find(section => section.id === "tax-invoicing")
+	for (const key of [
+		"taxpayerType",
+		"psicCode",
+		"businessRegistrationCategory",
+		"businessRegistrationDate",
+		"registeredTaxTypes",
+		"dtiPsicDescriptor",
+		"issuingScope",
+		"vatTaxpayerClassification",
+		"ptuAccreditationNo",
+		"posSupplierAccreditationNo",
+	])
+		assert.ok(taxSection.fields.includes(key), key)
+	assert.equal(
+		props.fields.find(field => field.key === "registeredTaxTypes").type,
+		"registered-taxes"
+	)
+	assert.equal(props.fields.find(field => field.key === "businessRegistrationDate").type, "date")
+	assert.equal(
+		props.fields.find(field => field.key === "dtiPsicDescriptor").label,
+		"Line of Business / Registered Activity"
+	)
+	assert.notEqual(props.fields.find(field => field.key === "dtiPsicDescriptor").required, true)
+	assert.equal(props.fields.find(field => field.key === "issuingScope").required, true)
+	assert.deepEqual(Array.from(props.fields.find(field => field.key === "issuingScope").options), [
+		"Goods",
+		"Service",
+		"Goods and Services",
+	])
+	for (const key of [
+		"taxpayerType",
+		"psicCode",
+		"businessRegistrationCategory",
+		"businessRegistrationDate",
+		"registeredTaxTypes",
+	])
+		assert.equal(props.defaultDraft[key], undefined, `${key} has no invented certificate defaults`)
+	const draft = props.deriveDraft({ businessTaxRegime: "Non-VAT", status: "Draft" })
+	assert.equal(props.validateDraft({ ...draft, registeredTaxTypes: "[]" }, []), null)
+	assert.equal(
+		props.validateDraft(
+			{
+				...draft,
+				dtiPsicDescriptor: "",
+				registeredTaxTypes: JSON.stringify([{ id: "optional-entry", taxType: "Reference only" }]),
+			},
+			[]
+		),
+		null
+	)
+	assert.equal(
+		props.validateDraft({ ...draft, businessRegistrationDate: "2024-02-30" }, []),
+		"Enter a valid Business Registration Date."
+	)
+	assert.match(
+		props.validateDraft({ ...draft, registeredTaxTypes: "not json" }, []),
+		/could not be read/
+	)
+})
+
 for (const email of ["client@example.com", "setup@quanbyit.com", "chrisma@quanbyit.com"]) {
 	test(`new company profile starts without taxpayer sample data for ${email}`, async () => {
 		const requests = []
@@ -105,6 +278,8 @@ for (const email of ["client@example.com", "setup@quanbyit.com", "chrisma@quanby
 				"tradeName",
 				"logoUrl",
 				"tin",
+				"tinIssuanceDate",
+				"registeringOffice",
 				"rdoCode",
 				"birCertificateOfRegistrationNo",
 				"ptuAccreditationNo",
@@ -126,13 +301,16 @@ for (const email of ["client@example.com", "setup@quanbyit.com", "chrisma@quanby
 			props.requirements([]).some(item => item.met),
 			false
 		)
-		assert.deepEqual(JSON.parse(JSON.stringify(await props.initialLoad())), [])
+		assert.deepEqual(JSON.parse(JSON.stringify(await props.initialLoad())), {
+			records: [],
+			managedFields: { posSupplierAccreditationNo: "" },
+		})
 		assert.equal(requests.length, 1)
 		assert.equal(requests[0].options.method, undefined, "opening setup must only read data")
 	})
 }
 
-test("company profile hides provider fields throughout forms, previews, columns and defaults", () => {
+test("company profile shows only optional locked accreditation and keeps taxpayer PTU separate", () => {
 	const props = page(`${accounting}/company-profile/page.tsx`, "default", async () => ({
 		ok: true,
 		json: async () => ({ records: [] }),
@@ -143,7 +321,6 @@ test("company profile hides provider fields throughout forms, previews, columns 
 		"posSupplierName",
 		"posSupplierTin",
 		"posSupplierAddress",
-		"posSupplierAccreditationNo",
 		"posSupplierAccreditationIssuedAt",
 		"posSupplierAccreditationValidUntil",
 		"complianceNotes",
@@ -179,6 +356,40 @@ test("company profile hides provider fields throughout forms, previews, columns 
 		true,
 		"taxpayer PTU remains editable"
 	)
+	assert.notEqual(props.fields.find(field => field.key === "ptuAccreditationNo").required, true)
+	assert.equal(
+		props.fields.find(field => field.key === "ptuAccreditationNo").label,
+		"PTU No. (optional)"
+	)
+	assert.notEqual(props.fields.find(field => field.key === "ptuAccreditationNo").readOnly, true)
+	const accreditation = props.fields.find(field => field.key === "posSupplierAccreditationNo")
+	assert.equal(accreditation.readOnly, true)
+	assert.notEqual(accreditation.required, true)
+	const taxSection = props.formSections.find(section => section.id === "tax-invoicing")
+	assert.ok(taxSection.fields.includes("ptuAccreditationNo"))
+	assert.ok(taxSection.fields.includes("posSupplierAccreditationNo"))
+})
+
+test("company profile loads provider accreditation separately and excludes it from taxpayer saves", async () => {
+	const requests = []
+	const props = page(`${accounting}/company-profile/page.tsx`, "default", async (url, options) => {
+		requests.push({ url, options })
+		return {
+			ok: true,
+			json: async () => ({
+				records: [],
+				managedFields: { posSupplierAccreditationNo: "PROVIDER-ACC" },
+			}),
+		}
+	})
+	assert.deepEqual(JSON.parse(JSON.stringify(await props.initialLoad())), {
+		records: [],
+		managedFields: { posSupplierAccreditationNo: "PROVIDER-ACC" },
+	})
+	await props.onSave({ ptuAccreditationNo: "CLIENT-PTU", posSupplierAccreditationNo: "FORGED" })
+	const body = JSON.parse(requests[1].options.body)
+	assert.equal(body.draft.ptuAccreditationNo, "CLIENT-PTU")
+	assert.equal(Object.hasOwn(body.draft, "posSupplierAccreditationNo"), false)
 })
 
 for (const consumer of consumers) {
@@ -260,7 +471,8 @@ for (const consumer of consumers) {
 			requests.push({ url, options })
 			return { ok: true, json: async () => ({ records: [record] }) }
 		})
-		assert.deepEqual(JSON.parse(JSON.stringify(await props.initialLoad())), [record])
+		const loaded = JSON.parse(JSON.stringify(await props.initialLoad()))
+		assert.deepEqual(Array.isArray(loaded) ? loaded : loaded.records, [record])
 		assert.ok(
 			requests.some(request => request.url === (consumer.loadEndpoint ?? consumer.endpoint))
 		)

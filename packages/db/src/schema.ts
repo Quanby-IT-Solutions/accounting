@@ -495,6 +495,8 @@ export const companies = createTable("companies", t => ({
 	profileAccentColor: t.text("profile_accent_color").notNull().default("#0b5fff"),
 	tin: t.text("tin").notNull().unique(),
 	branchCode: t.text("branch_code").notNull().default("00000"),
+	tinIssuanceDate: t.date("tin_issuance_date", { mode: "string" }),
+	registeringOffice: t.text("registering_office").$type<"head_office" | "branch">(),
 	rdoCode: t.text("rdo_code").notNull(),
 	birCertificateOfRegistrationNo: t.text("bir_certificate_of_registration_no").notNull(),
 	ptuAccreditationNo: t.text("ptu_accreditation_no").notNull().default(""),
@@ -509,6 +511,25 @@ export const companies = createTable("companies", t => ({
 	vatTaxpayerClassification: t.text("vat_taxpayer_classification").notNull().default("small"),
 	taxRelief: t.text("tax_relief").notNull().default("no"),
 	taxReliefDetails: t.text("tax_relief_details"),
+	taxpayerType: t.text("taxpayer_type"),
+	psicCode: t.text("psic_code"),
+	businessRegistrationCategory: t.text("business_registration_category"),
+	businessRegistrationDate: t.date("business_registration_date", { mode: "string" }),
+	// Registration facts from the taxpayer's COR; separate from computed tax configuration.
+	registeredTaxTypes: t
+		.jsonb("registered_tax_types")
+		.$type<
+			{
+				id: string
+				taxType: string
+				formType: string
+				filingStartDate: string
+				filingFrequency: string
+				filingDueDate: string
+			}[]
+		>()
+		.notNull()
+		.default(sql`'[]'::jsonb`),
 	softwareName: t.text("software_name").notNull().default("Quanby"),
 	softwareVersion: t.text("software_version").notNull().default("1.0.0"),
 	// Printer / software-supplier identity required at the bottom of POS invoices.

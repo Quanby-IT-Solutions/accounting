@@ -6,11 +6,10 @@ function validDraft(): Record<string, unknown> {
 	return {
 		legalName: "Client Registered Corporation",
 		tradeName: "Client Trading",
-		tin: "123-456-789-000",
+		tin: "123-456-789-00000",
 		branchCode: "00000",
-		rdoCode: "RDO 043 - Pasig",
-		birCertificateOfRegistrationNo: "CLIENT-COR-1",
-		ptuAccreditationNo: "CLIENT-PTU-1",
+		tinIssuanceDate: "2020-01-15",
+		registeringOffice: "Head office",
 		businessAddress: "Client registered address",
 		zipCode: "1605",
 		registeredEmail: "finance@client.example",
@@ -42,19 +41,17 @@ describe("explicit Company Profile save validation", () => {
 	)
 
 	it.each([
-		["legalName", "Registered Name"],
+		["legalName", "Name of Taxpayer"],
 		["tradeName", "Trade Name"],
 		["tin", "TIN"],
 		["branchCode", "Branch Code"],
-		["rdoCode", "RDO Code"],
-		["birCertificateOfRegistrationNo", "BIR COR No."],
-		["ptuAccreditationNo", "PTU / Accreditation No."],
+		["tinIssuanceDate", "TIN Issuance Date"],
+		["registeringOffice", "Registering Office"],
 		["businessAddress", "Registered Address"],
 		["zipCode", "ZIP Code"],
 		["registeredEmail", "Registered Email"],
 		["registeredPhone", "Registered Phone"],
 		["issuingScope", "Issuing Scope"],
-		["dtiPsicDescriptor", "DTI/PSIC Business Descriptor"],
 	])("requires the user-entered %s", (key, label) => {
 		for (const value of [undefined, "", "   ", 123, false, {}]) {
 			const draft = { ...validDraft(), [key]: value }
@@ -62,18 +59,92 @@ describe("explicit Company Profile save validation", () => {
 		}
 	})
 
-	it.each(["123-456-789", "123-456-789-000"])("accepts the supported TIN format %s", tin => {
-		expect(() => validateCompanyProfileDraft({ ...validDraft(), tin })).not.toThrow()
-	})
+	it.each(["123-456-789-00000", "248-732-649-01234", "123-456-789-12345"])(
+		"accepts the supported TIN format %s",
+		tin => {
+			expect(() => validateCompanyProfileDraft({ ...validDraft(), tin })).not.toThrow()
+		}
+	)
 	it.each([
 		"PENDING:123",
 		"123456789",
 		"123-456",
+		"123-456-789",
 		"123-456-789-00",
+		"123-456-789-000",
 		"123-456-789-0000",
+		"123-456-789-000000",
+		"123-456-789-0000a",
 		"abc-def-ghi",
 	])("rejects malformed or internal TIN %s", tin => {
 		expect(() => validateCompanyProfileDraft({ ...validDraft(), tin })).toThrow("TIN must be")
+	})
+	it.each(["2024-02-29", "2020-01-15"])(
+		"accepts an actual TIN issuance date %s",
+		tinIssuanceDate => {
+			expect(() => validateCompanyProfileDraft({ ...validDraft(), tinIssuanceDate })).not.toThrow()
+		}
+	)
+	it.each(["2023-02-29", "2020-13-01", "2020-04-31", "15/01/2020", "invalid"])(
+		"rejects an invalid TIN issuance date %s",
+		tinIssuanceDate => {
+			expect(() => validateCompanyProfileDraft({ ...validDraft(), tinIssuanceDate })).toThrow(
+				"valid TIN Issuance Date"
+			)
+		}
+	)
+	it.each(["Head office", "head_office", "Branch", "branch"])(
+		"accepts registering office %s",
+		registeringOffice => {
+			expect(() =>
+				validateCompanyProfileDraft({ ...validDraft(), registeringOffice })
+			).not.toThrow()
+		}
+	)
+	it.each(["Main", "Other", "Regional office"])(
+		"rejects an unsupported registering office %s",
+		registeringOffice => {
+			expect(() => validateCompanyProfileDraft({ ...validDraft(), registeringOffice })).toThrow(
+				"Choose Head office or Branch"
+			)
+		}
+	)
+	it.each(["000", "000000", "00a00"])("rejects an invalid branch code %s", branchCode => {
+		expect(() => validateCompanyProfileDraft({ ...validDraft(), branchCode })).toThrow(
+			"exactly five digits"
+		)
+	})
+	it("allows the certificate fields without requiring separate COR, RDO or PTU numbers", () => {
+		const draft = validDraft()
+		expect(draft).not.toHaveProperty("rdoCode")
+		expect(draft).not.toHaveProperty("birCertificateOfRegistrationNo")
+		expect(draft).not.toHaveProperty("ptuAccreditationNo")
+		expect(() => validateCompanyProfileDraft(draft)).not.toThrow()
+	})
+	it("saves the required profile without any optional COR tax-reference facts", () => {
+		const draft = validDraft()
+		delete draft.dtiPsicDescriptor
+		expect(() => validateCompanyProfileDraft(draft)).not.toThrow()
+		for (const key of [
+			"taxpayerType",
+			"psicCode",
+			"businessRegistrationCategory",
+			"businessRegistrationDate",
+			"registeredTaxTypes",
+		])
+			expect(draft).not.toHaveProperty(key)
+	})
+	it("allows partial registered-tax reference rows without inventing missing facts", () => {
+		expect(() =>
+			validateCompanyProfileDraft({
+				...validDraft(),
+				dtiPsicDescriptor: "",
+				registeredTaxTypes: JSON.stringify([
+					{ id: "partial-row", taxType: "Client tax type" },
+					{ id: "empty-row" },
+				]),
+			})
+		).not.toThrow()
 	})
 	it.each([
 		"missing-domain",

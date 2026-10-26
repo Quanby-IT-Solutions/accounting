@@ -146,13 +146,28 @@ function defaultMetrics(primaryStatus: string, sumField?: string): AccountingMod
 }
 
 const companyFields = [
-	field("tin", "TIN", { required: true, placeholder: "000-000-000-000" }),
-	field("rdo", "RDO", { required: true }),
-	field("registeredName", "Registered Name", { required: true }),
-	field("tradeName", "Trade Name"),
-	field("businessStyle", "Business Style"),
+	field("tin", "TIN", { required: true, placeholder: "000-000-000-00000" }),
+	field("branchCode", "Branch Code", { required: true, placeholder: "00000" }),
+	field("registeredName", "Name of Taxpayer", { required: true }),
+	field("tinIssuanceDate", "TIN Issuance Date", { type: "date", required: true }),
+	field("registeringOffice", "Registering Office", {
+		type: "select",
+		required: true,
+		options: ["Head office", "Branch"],
+	}),
 	field("address", "Registered Address", { type: "textarea", required: true }),
-	field("ptuNo", "PTU / Accreditation No."),
+	field("tradeName", "Trade / Registered Business Name"),
+	field("taxpayerType", "Taxpayer Type (COR)"),
+	field("psicCode", "PSIC Code"),
+	field("businessRegistrationCategory", "Business Category (COR)"),
+	field("businessRegistrationDate", "Business Registration Date (COR)", { type: "date" }),
+	field("dtiPsicDescriptor", "Line of Business / Registered Activity", { type: "textarea" }),
+	field("issuingScope", "Issuing Scope", {
+		type: "select",
+		options: ["Goods", "Service", "Goods and Services"],
+	}),
+	field("rdo", "RDO Code (optional)"),
+	field("ptuNo", "PTU No. (optional)"),
 ]
 
 const chartFields = [
@@ -474,23 +489,38 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		prefix: "CP",
 		category: "Setup",
 		description:
-			"Maintain taxpayer identity, BIR registration, PTU/accreditation details, and registered contact information.",
+			"Maintain taxpayer identity, COR tax and business details, invoice issuing scope, and registered contact information.",
 		coverage: "new",
 		accessCapability: "setup.company_profile",
 		capabilities: ["Taxpayer profile", "BIR registration data", "Registered contact information"],
 		linkedPages: [],
 		columns: [
-			column("registeredName", "Registered Name", { subKey: "tradeName" }),
-			column("tin", "TIN", { subKey: "rdo" }),
-			column("businessStyle", "Business Style", { subKey: "ptuNo" }),
+			column("registeredName", "Name of Taxpayer", { subKey: "tradeName" }),
+			column("tin", "TIN", { subKey: "branchCode" }),
+			column("tinIssuanceDate", "TIN Issuance Date", { subKey: "registeringOffice" }),
 		],
 		formFields: companyFields,
 		statusTabs: SETUP_TABS,
 		statusOptions: SETUP_STATUSES,
 		metrics: defaultMetrics("Active"),
 		previewSections: [
-			section("Taxpayer Identity", ["registeredName", "tradeName", "tin", "rdo", "businessStyle"]),
-			section("BIR Compliance", ["address", "ptuNo"]),
+			section("BIR Registration", [
+				"tin",
+				"branchCode",
+				"registeredName",
+				"tinIssuanceDate",
+				"registeringOffice",
+				"address",
+			]),
+			section("Business Details", ["tradeName", "rdo", "ptuNo"]),
+			section("Tax & Invoicing", [
+				"taxpayerType",
+				"psicCode",
+				"businessRegistrationCategory",
+				"businessRegistrationDate",
+				"dtiPsicDescriptor",
+				"issuingScope",
+			]),
 		],
 		defaultRows: [
 			row("CP-2026-0001", "Active", {
@@ -498,7 +528,6 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 				rdo: "RDO 043 - Pasig",
 				registeredName: "Quanby Demo Retail Corporation",
 				tradeName: "Quanby Demo Store",
-				businessStyle: "Cloud POS and Accounting Services",
 				address: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
 				ptuNo: "PTU-2026-QBY-0001",
 			}),

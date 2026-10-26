@@ -1,19 +1,19 @@
 import { BadRequestException } from "@nestjs/common"
 
+import { normalizeCompanyCorTaxDetails } from "./company-cor-tax-details"
+
 const REQUIRED_COMPANY_FIELDS = [
-	["legalName", "Registered Name"],
+	["legalName", "Name of Taxpayer"],
 	["tradeName", "Trade Name"],
 	["tin", "TIN"],
 	["branchCode", "Branch Code"],
-	["rdoCode", "RDO Code"],
-	["birCertificateOfRegistrationNo", "BIR COR No."],
-	["ptuAccreditationNo", "PTU / Accreditation No."],
+	["tinIssuanceDate", "TIN Issuance Date"],
+	["registeringOffice", "Registering Office"],
 	["businessAddress", "Registered Address"],
 	["zipCode", "ZIP Code"],
 	["registeredEmail", "Registered Email"],
 	["registeredPhone", "Registered Phone"],
 	["issuingScope", "Issuing Scope"],
-	["dtiPsicDescriptor", "DTI/PSIC Business Descriptor"],
 ] as const
 
 function textValue(draft: Readonly<Record<string, unknown>>, key: string) {
@@ -26,12 +26,29 @@ export function validateCompanyProfileDraft(value: unknown): void {
 		throw new BadRequestException("Company Profile details are required.")
 	}
 	const draft = value as Readonly<Record<string, unknown>>
+	normalizeCompanyCorTaxDetails(draft)
 	for (const [key, label] of REQUIRED_COMPANY_FIELDS) {
 		if (!textValue(draft, key)) throw new BadRequestException(`${label} is required.`)
 	}
 
-	if (!/^\d{3}-\d{3}-\d{3}(?:-\d{3})?$/.test(textValue(draft, "tin"))) {
-		throw new BadRequestException("TIN must be in the format 000-000-000 or 000-000-000-000.")
+	if (!/^\d{3}-\d{3}-\d{3}-\d{5}$/.test(textValue(draft, "tin"))) {
+		throw new BadRequestException("TIN must be in the format 000-000-000-00000.")
+	}
+	if (!/^\d{5}$/.test(textValue(draft, "branchCode"))) {
+		throw new BadRequestException("Branch Code must contain exactly five digits.")
+	}
+	const issuanceDate = textValue(draft, "tinIssuanceDate")
+	const parsedDate = new Date(`${issuanceDate}T00:00:00.000Z`)
+	if (
+		!/^\d{4}-\d{2}-\d{2}$/.test(issuanceDate) ||
+		Number.isNaN(parsedDate.getTime()) ||
+		parsedDate.toISOString().slice(0, 10) !== issuanceDate
+	) {
+		throw new BadRequestException("Enter a valid TIN Issuance Date.")
+	}
+	const office = textValue(draft, "registeringOffice").toLowerCase().replace(/[_-]/g, " ")
+	if (!["head office", "branch"].includes(office)) {
+		throw new BadRequestException("Choose Head office or Branch for Registering Office.")
 	}
 	if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(textValue(draft, "registeredEmail"))) {
 		throw new BadRequestException("Enter a valid Registered Email address.")

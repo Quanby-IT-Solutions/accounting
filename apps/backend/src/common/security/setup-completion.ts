@@ -96,9 +96,8 @@ export async function loadSetupCompletionState(
 					AND tc.tin NOT LIKE 'PENDING:%'
 					AND tc.tin NOT LIKE 'TMP-%'
 					AND NULLIF(trim(tc.branch_code), '') IS NOT NULL
-					AND NULLIF(trim(tc.rdo_code), '') IS NOT NULL
-					AND NULLIF(trim(tc.bir_certificate_of_registration_no), '') IS NOT NULL
-					AND NULLIF(trim(tc.ptu_accreditation_no), '') IS NOT NULL
+					AND tc.tin_issuance_date IS NOT NULL
+					AND tc.registering_office IN ('head_office', 'branch')
 					AND NULLIF(trim(tc.business_address), '') IS NOT NULL
 					AND NULLIF(trim(tc.zip_code), '') IS NOT NULL
 					AND NULLIF(trim(tc.registered_email), '') IS NOT NULL

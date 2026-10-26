@@ -50,7 +50,11 @@ function loadSource(path, modules, fetch) {
 					name === "@/features/gam/components/module-primitives" ||
 					name.startsWith("@hugeicons/") ||
 					name.startsWith("next/") ||
-					["./company-logo-upload", "./setup-loading-skeleton"].includes(name)
+					[
+						"./company-logo-upload",
+						"./company-registered-taxes",
+						"./setup-loading-skeleton",
+					].includes(name)
 				)
 					return new Proxy({}, { get: (_, key) => key })
 				throw new Error(`Unexpected chart page import: ${name}`)
@@ -281,7 +285,9 @@ async function mount(
 		set(key, value) {
 			const field = fixture.field(key)
 			assert.ok(field, `${props.shortTitle} ${key} field must exist`)
-			field.props.onChange({ target: { value } })
+			field.props.onChange(
+				field.type === "CompanyRegisteredTaxesEditor" ? value : { target: { value } }
+			)
 			render()
 		},
 		save() {
@@ -313,8 +319,9 @@ test("a new company setup form has no fabricated taxpayer identity", async () =>
 		"legalName",
 		"tradeName",
 		"tin",
+		"tinIssuanceDate",
+		"registeringOffice",
 		"rdoCode",
-		"birCertificateOfRegistrationNo",
 		"ptuAccreditationNo",
 		"businessAddress",
 		"zipCode",
@@ -335,7 +342,7 @@ test("company setup hydrates genuine saved company values without substituting s
 		status: "Active",
 		legalName: "Client Registered Company",
 		tradeName: "Client Trading",
-		tin: "123-456-789-000",
+		tin: "123-456-789-00000",
 		rdoCode: "076",
 		businessAddress: "Client registered address",
 		registeredEmail: "finance@client.example",
@@ -360,9 +367,86 @@ test("company setup hydrates genuine saved company values without substituting s
 	}
 })
 
+for (const onboarding of [true, false]) {
+	test(`company accreditation is supplied by the owner and PTU stays editable during ${onboarding ? "onboarding" : "profile editing"}`, async () => {
+		const fixture = await mount(
+			serverFixture(),
+			{
+				initialLoad: async () => ({
+					records: [
+						{
+							id: "client-company",
+							referenceNo: "CP-CLIENT",
+							status: "Active",
+							tradeName: "Client Trading",
+							ptuAccreditationNo: "CLIENT-PTU",
+							posSupplierAccreditationNo: "STALE-TENANT-ACC",
+						},
+					],
+					managedFields: {
+						posSupplierAccreditationNo: "OWNER-ACC",
+						tradeName: "MUST-NOT-REPLACE-EDITABLE-NAME",
+					},
+				}),
+			},
+			"company-profile",
+			onboarding
+		)
+		if (!onboarding) fixture.edit()
+		assert.equal(fixture.field("posSupplierAccreditationNo").props.value, "OWNER-ACC")
+		assert.equal(fixture.field("posSupplierAccreditationNo").props.readOnly, true)
+		assert.equal(fixture.field("posSupplierAccreditationNo").props.disabled, true)
+		assert.equal(fixture.field("ptuAccreditationNo").props.value, "CLIENT-PTU")
+		assert.notEqual(fixture.field("ptuAccreditationNo").props.readOnly, true)
+		assert.equal(fixture.field("tradeName").props.value, "Client Trading")
+		fixture.set("ptuAccreditationNo", "EDITED-PTU")
+		assert.equal(fixture.field("ptuAccreditationNo").props.value, "EDITED-PTU")
+		assert.equal(fixture.field("posSupplierAccreditationNo").props.value, "OWNER-ACC")
+	})
+}
+
+test("a new company receives optional accreditation without a saved taxpayer profile", async () => {
+	const fixture = await mount(
+		serverFixture(),
+		{
+			initialLoad: async () => ({
+				records: [],
+				managedFields: { posSupplierAccreditationNo: "OWNER-ACC" },
+			}),
+		},
+		"company-profile",
+		true
+	)
+	assert.equal(fixture.field("posSupplierAccreditationNo").props.value, "OWNER-ACC")
+	assert.equal(fixture.field("tradeName").props.value, "")
+	assert.equal(fixture.field("ptuAccreditationNo").props.value, "")
+})
+
+test("missing accreditation stays blank even when an old onboarding draft contains a value", async () => {
+	const fixture = await mount(
+		serverFixture(),
+		{
+			initialLoad: async () => ({ records: [], managedFields: { posSupplierAccreditationNo: "" } }),
+		},
+		"company-profile",
+		true,
+		{
+			company: {
+				tradeName: "Retained name",
+				ptuAccreditationNo: "RETAINED-PTU",
+				posSupplierAccreditationNo: "STALE-ACC",
+			},
+		}
+	)
+	assert.equal(fixture.field("posSupplierAccreditationNo").props.value, "")
+	assert.notEqual(fixture.field("posSupplierAccreditationNo").props.required, true)
+	assert.equal(fixture.field("tradeName").props.value, "Retained name")
+	assert.equal(fixture.field("ptuAccreditationNo").props.value, "RETAINED-PTU")
+})
+
 test("failed company profile reads preserve genuine drafts and block overwriting unread saved data", async () => {
 	const server = serverFixture()
-	const retained = { legalName: "Unsaved Client Company", tin: "123-456-789-000" }
+	const retained = { legalName: "Unsaved Client Company", tin: "123-456-789-00000" }
 	const fixture = await mount(
 		server,
 		{
@@ -392,8 +476,10 @@ function companyProfileServer(status = "Draft") {
 		status,
 		legalName: "Client Registered Company",
 		tradeName: "Client Trading",
-		tin: "123-456-789-000",
+		tin: "123-456-789-00000",
 		branchCode: "00000",
+		tinIssuanceDate: "2020-01-15",
+		registeringOffice: "Head office",
 		rdoCode: "076",
 		birCertificateOfRegistrationNo: "CLIENT-COR",
 		ptuAccreditationNo: "CLIENT-PTU",
@@ -427,6 +513,143 @@ function companyProfileServer(status = "Draft") {
 	}
 }
 
+test("Company Profile saves the full five-digit TIN suffix without truncation", async () => {
+	const server = companyProfileServer("Draft")
+	const fixture = await mount(server, {}, "company-profile")
+	fixture.edit()
+	fixture.set("tin", "24873264901234")
+	assert.equal(fixture.field("tin").props.value, "248-732-649-01234")
+	await fixture.save()
+	fixture.render()
+	assert.equal(server.requests.length, 1)
+	assert.equal(server.requests[0].draft.tin, "248-732-649-01234")
+	assert.equal(server.row.tin, "248-732-649-01234")
+})
+
+test("Company Profile retains the certificate date and office through save and reload", async () => {
+	const server = companyProfileServer("Draft")
+	const fixture = await mount(server, {}, "company-profile")
+	fixture.edit()
+	fixture.set("tinIssuanceDate", "2024-02-29")
+	fixture.set("registeringOffice", "Branch")
+	fixture.set("rdoCode", "")
+	fixture.set("ptuAccreditationNo", "")
+	await fixture.save()
+	fixture.render()
+	assert.equal(server.requests.length, 1)
+	assert.equal(server.requests[0].draft.tinIssuanceDate, "2024-02-29")
+	assert.equal(server.requests[0].draft.registeringOffice, "Branch")
+	const reloaded = await mount(server, {}, "company-profile")
+	reloaded.edit()
+	assert.equal(reloaded.field("tinIssuanceDate").props.value, "2024-02-29")
+	assert.equal(reloaded.field("registeringOffice").props.value, "Branch")
+})
+
+test("Company Profile preserves COR tax details and Issuing Scope through save and reload", async () => {
+	const server = companyProfileServer("Draft")
+	const fixture = await mount(server, {}, "company-profile")
+	fixture.edit()
+	const registeredTaxes = [
+		{
+			id: "tax-entry-1",
+			taxType: "Example registered tax",
+			formType: "EXAMPLE-FORM",
+			filingStartDate: "2024-02-29",
+			filingFrequency: "Quarterly",
+			filingDueDate: "Filing instructions supplied by the taxpayer",
+		},
+	]
+	for (const [key, value] of Object.entries({
+		taxpayerType: "Example taxpayer type",
+		psicCode: "12345",
+		businessRegistrationCategory: "Primary",
+		businessRegistrationDate: "2024-02-29",
+		dtiPsicDescriptor: "Example registered activity",
+		registeredTaxTypes: JSON.stringify(registeredTaxes),
+	}))
+		fixture.set(key, value)
+	await fixture.save()
+	fixture.render()
+	assert.equal(server.requests.length, 1)
+	assert.deepEqual(JSON.parse(server.row.registeredTaxTypes), registeredTaxes)
+	assert.equal(server.row.issuingScope, "Goods and Services")
+	assert.equal(server.row.businessTaxRegime, "VAT registered")
+	const reloaded = await mount(server, {}, "company-profile")
+	reloaded.edit()
+	assert.equal(reloaded.field("taxpayerType").props.value, "Example taxpayer type")
+	assert.equal(reloaded.field("psicCode").props.value, "12345")
+	assert.equal(reloaded.field("businessRegistrationCategory").props.value, "Primary")
+	assert.equal(reloaded.field("businessRegistrationDate").props.value, "2024-02-29")
+	assert.equal(reloaded.field("dtiPsicDescriptor").props.value, "Example registered activity")
+	assert.deepEqual(JSON.parse(reloaded.field("registeredTaxTypes").props.value), registeredTaxes)
+	assert.equal(reloaded.field("issuingScope").props.value, "Goods and Services")
+})
+
+test("partially entered COR tax references can be saved without filling the other columns", async () => {
+	const server = companyProfileServer("Draft")
+	const fixture = await mount(server, {}, "company-profile")
+	fixture.edit()
+	const rows = [
+		{
+			id: "entry-1",
+			taxType: "Entered tax",
+			formType: "",
+			filingStartDate: "",
+			filingFrequency: "",
+			filingDueDate: "",
+		},
+	]
+	fixture.set("registeredTaxTypes", JSON.stringify(rows))
+	await fixture.save()
+	fixture.render()
+	assert.equal(server.requests.length, 1)
+	assert.deepEqual(JSON.parse(server.row.registeredTaxTypes), rows)
+})
+
+test("Company Profile can save without COR tax references while retaining operational settings", async () => {
+	const server = companyProfileServer("Draft")
+	const fixture = await mount(server, {}, "company-profile")
+	fixture.edit()
+	for (const key of [
+		"taxpayerType",
+		"psicCode",
+		"businessRegistrationCategory",
+		"businessRegistrationDate",
+		"dtiPsicDescriptor",
+	])
+		fixture.set(key, "")
+	fixture.set("registeredTaxTypes", "[]")
+	await fixture.save()
+	fixture.render()
+	assert.equal(server.requests.length, 1)
+	assert.equal(server.row.dtiPsicDescriptor, "")
+	assert.equal(server.row.registeredTaxTypes, "[]")
+	assert.equal(server.row.issuingScope, "Goods and Services")
+	assert.equal(server.row.businessTaxRegime, "VAT registered")
+})
+
+test("invalid supplied COR reference dates still preserve the draft and block writing", async () => {
+	const server = companyProfileServer("Draft")
+	const fixture = await mount(server, {}, "company-profile")
+	fixture.edit()
+	const rows = [
+		{
+			id: "entry-1",
+			taxType: "",
+			formType: "",
+			filingStartDate: "2024-02-30",
+			filingFrequency: "",
+			filingDueDate: "",
+		},
+	]
+	fixture.set("registeredTaxTypes", JSON.stringify(rows))
+	await fixture.save()
+	fixture.render()
+	assert.equal(server.requests.length, 0)
+	assert.match(fixture.text(), /Enter a valid Filing Start Date/)
+	assert.deepEqual(JSON.parse(fixture.field("registeredTaxTypes").props.value), rows)
+})
+
 test("invalid Company Profile Save makes no API writes or status changes", async () => {
 	const server = companyProfileServer("Draft")
 	const fixture = await mount(server, {}, "company-profile")
@@ -434,7 +657,7 @@ test("invalid Company Profile Save makes no API writes or status changes", async
 	fixture.set("legalName", "")
 	await fixture.save()
 	fixture.render()
-	assert.match(fixture.text(), /Registered Name is required/)
+	assert.match(fixture.text(), /Name of Taxpayer is required/)
 	assert.equal(server.requests.length, 0)
 	assert.equal(server.row.status, "Draft")
 	assert.equal(server.row.legalName, "Client Registered Company")
@@ -446,7 +669,7 @@ test("invalid initial Company wizard Save makes no API writes", async () => {
 	fixture.set("legalName", "")
 	await fixture.save()
 	fixture.render()
-	assert.match(fixture.text(), /Registered Name is required/)
+	assert.match(fixture.text(), /Name of Taxpayer is required/)
 	assert.equal(server.requests.length, 0)
 	assert.equal(server.row.status, "Draft")
 })

@@ -39,6 +39,10 @@ import { useSignOutMutation } from "@/features/auth/api/session.hooks"
 import { ModulePagination, ModuleTableShell } from "@/features/gam/components/module-primitives"
 
 import { CompanyLogoUpload } from "./company-logo-upload"
+import {
+	CompanyRegisteredTaxesEditor,
+	CompanyRegisteredTaxesPreview,
+} from "./company-registered-taxes"
 import { SetupLoadingSkeleton } from "./setup-loading-skeleton"
 import { useSetupOnboardingMode, useSetupProgress } from "./setup-onboarding-context"
 import { SetupStepNavigation, SkipSetupStepButton } from "./setup-step-navigation"
@@ -49,6 +53,9 @@ export type SetupRecord = {
 	status: string
 	[key: string]: string
 }
+
+export type SetupLoadResult =
+	SetupRecord[] | { records: SetupRecord[]; managedFields?: Partial<SetupRecord> }
 
 export type SetupColumn = {
 	key: string
@@ -65,12 +72,13 @@ export type SetupTab = {
 export type SetupFormField = {
 	key: string
 	label: string
-	type?: "text" | "textarea" | "select" | "number" | "date" | "image"
+	type?: "text" | "textarea" | "select" | "number" | "date" | "image" | "registered-taxes"
 	required?: boolean
 	readOnly?: boolean
 	options?: readonly string[]
 	placeholder?: string
 	helpText?: string
+	fullWidth?: boolean
 	visibleWhen?: (draft: SetupRecord) => boolean
 }
 
@@ -131,7 +139,7 @@ export type SetupModulePageProps = {
 	validateDraft?: (draft: SetupRecord, rows: SetupRecord[]) => string | null
 	deriveDraft?: (draft: SetupRecord, changedKey?: string) => SetupRecord
 	canArchive?: (record: SetupRecord, rows: SetupRecord[]) => string | null
-	initialLoad?: () => Promise<SetupRecord[]>
+	initialLoad?: () => Promise<SetupLoadResult>
 	onSave?: (draft: SetupRecord, mode: "create" | "edit") => Promise<string | null>
 	onArchive?: (record: SetupRecord) => Promise<string | null>
 	onRestore?: (record: SetupRecord) => Promise<string | null>
@@ -336,6 +344,7 @@ export function SetupModulePage({
 	const profileReadSucceeded = useRef(!initialLoad)
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [rows, setRows] = useState<SetupRecord[]>(() => (initialLoad ? [] : records))
+	const [managedFields, setManagedFields] = useState<Partial<SetupRecord>>({})
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<(typeof DEFAULT_STATUSES)[number]>("All")
 	const [activeTab, setActiveTab] = useState(tabs[0]?.value ?? "All")
@@ -372,7 +381,8 @@ export function SetupModulePage({
 			if (!initialLoad || mutationPending.current) return
 			const revision = snapshotRevision.current
 			const loaded = await initialLoad()
-			if (!mutationPending.current && revision === snapshotRevision.current) setRows(loaded)
+			if (!mutationPending.current && revision === snapshotRevision.current)
+				setRows(applyLoadResult(loaded))
 		},
 		{ enabled: Boolean(initialLoad) && !isSaving && !isCompletingSetup && !isRowActionSaving }
 	)
@@ -413,6 +423,39 @@ export function SetupModulePage({
 		() => new Map(fields.map(field => [field.key, field] as const)),
 		[fields]
 	)
+
+	function applyLoadResult(result: SetupLoadResult) {
+		if (Array.isArray(result)) {
+			setManagedFields({})
+			return result
+		}
+		// Server-managed values may fill locked fields without creating a company record
+		// or replacing editable taxpayer details and retained onboarding drafts.
+		setManagedFields(
+			Object.fromEntries(
+				Object.entries(result.managedFields ?? {}).filter(
+					([key, value]) => fieldByKey.get(key)?.readOnly && typeof value === "string"
+				)
+			)
+		)
+		return result.records
+	}
+
+	function fieldValue(key: string, record: SetupRecord) {
+		return fieldByKey.get(key)?.readOnly && Object.hasOwn(managedFields, key)
+			? (managedFields[key] ?? "")
+			: (record[key] ?? "")
+	}
+
+	function recordValue(key: string, record: SetupRecord) {
+		const value = fieldValue(key, record)
+		return fieldByKey.get(key)?.type === "registered-taxes" ? (
+			<CompanyRegisteredTaxesPreview value={value} />
+		) : (
+			value
+		)
+	}
+
 	const maxRecordsMessage =
 		maxRecords === 1
 			? `${shortTitle} is limited to one record. Edit the existing profile instead.`
@@ -436,11 +479,12 @@ export function SetupModulePage({
 				if (!active || revision !== snapshotRevision.current) return
 				profileReadSucceeded.current = true
 				// Render only records returned for the authenticated company.
-				setRows(loaded)
-				if (isOnboarding && profileLayout && loaded[0]) {
-					setSelectedRecord(loaded[0])
+				const loadedRecords = applyLoadResult(loaded)
+				setRows(loadedRecords)
+				if (isOnboarding && profileLayout && loadedRecords[0]) {
+					setSelectedRecord(loadedRecords[0])
 					if (!retainedDraft)
-						setDraft(deriveDraft ? deriveDraft({ ...loaded[0] }) : { ...loaded[0] })
+						setDraft(deriveDraft ? deriveDraft({ ...loadedRecords[0] }) : { ...loadedRecords[0] })
 				}
 			})
 			.catch(error => {
@@ -518,7 +562,10 @@ export function SetupModulePage({
 			<div
 				key={field.key}
 				className={
-					field.type === "textarea" || field.type === "image" || field.key === "businessStyle"
+					field.fullWidth ||
+					field.type === "textarea" ||
+					field.type === "image" ||
+					field.key === "businessStyle"
 						? "sm:col-span-2"
 						: "min-w-0"
 				}
@@ -539,10 +586,17 @@ export function SetupModulePage({
 						</span>
 					) : null}
 				</Label>
-				{field.type === "image" ? (
+				{field.type === "registered-taxes" ? (
+					<CompanyRegisteredTaxesEditor
+						id={id}
+						value={fieldValue(field.key, draft)}
+						disabled={disabled || field.readOnly}
+						onChange={value => updateDraftValue(field.key, value)}
+					/>
+				) : field.type === "image" ? (
 					<CompanyLogoUpload
 						id={id}
-						value={draft[field.key] ?? ""}
+						value={fieldValue(field.key, draft)}
 						name={draft.tradeName || draft.legalName || "Company"}
 						disabled={disabled}
 						onChange={url => updateDraftValue(field.key, url)}
@@ -551,7 +605,7 @@ export function SetupModulePage({
 				) : field.type === "textarea" ? (
 					<Textarea
 						id={id}
-						value={draft[field.key] ?? ""}
+						value={fieldValue(field.key, draft)}
 						placeholder={field.placeholder}
 						readOnly={field.readOnly}
 						disabled={disabled || field.readOnly}
@@ -563,7 +617,7 @@ export function SetupModulePage({
 				) : field.type === "select" ? (
 					<select
 						id={id}
-						value={draft[field.key] ?? ""}
+						value={fieldValue(field.key, draft)}
 						disabled={disabled || field.readOnly}
 						required={field.required}
 						aria-describedby={field.helpText ? `${id}-help` : undefined}
@@ -592,7 +646,7 @@ export function SetupModulePage({
 												? "tel"
 												: "text"
 							}
-							value={draft[field.key] ?? ""}
+							value={fieldValue(field.key, draft)}
 							readOnly={field.readOnly}
 							disabled={disabled || field.readOnly}
 							required={field.required}
@@ -802,7 +856,7 @@ export function SetupModulePage({
 			setRows(current => current.map(row => (row.id === record.id ? { ...row, status } : row)))
 			if (initialLoad) {
 				try {
-					setRows(await initialLoad())
+					setRows(applyLoadResult(await initialLoad()))
 				} catch {
 					setRowActionError("Saved successfully, but the table could not refresh. Please reload.")
 				}
@@ -951,7 +1005,7 @@ export function SetupModulePage({
 
 			if (persisted && initialLoad) {
 				try {
-					setRows(await initialLoad())
+					setRows(applyLoadResult(await initialLoad()))
 				} catch {
 					// New persisted records need the server's ID before they can be edited.
 					if (selectedRecord) applySavedDraft()
@@ -1158,12 +1212,19 @@ export function SetupModulePage({
 										.map(fieldKey => {
 											const field = fields.find(item => item.key === fieldKey)
 											return (
-												<div key={fieldKey}>
+												<div
+													key={fieldKey}
+													className={
+														field?.fullWidth || field?.type === "textarea"
+															? "sm:col-span-2"
+															: undefined
+													}
+												>
 													<div className="text-muted-foreground text-xs font-medium">
 														{field?.label ?? fieldKey}
 													</div>
 													<div className="mt-1 text-sm font-medium">
-														{selectedRecord[fieldKey] || "-"}
+														{recordValue(fieldKey, selectedRecord) || "-"}
 													</div>
 												</div>
 											)
@@ -1183,16 +1244,25 @@ export function SetupModulePage({
 							.map(field => (
 								<div
 									key={field.key}
-									className={field.type === "textarea" ? "sm:col-span-2" : undefined}
+									className={
+										field.fullWidth || field.type === "textarea" ? "sm:col-span-2" : undefined
+									}
 								>
 									<Label htmlFor={`${shortTitle}-${field.key}`}>
 										{field.label}
 										{field.required ? <span className="text-destructive"> *</span> : null}
 									</Label>
-									{field.type === "image" ? (
+									{field.type === "registered-taxes" ? (
+										<CompanyRegisteredTaxesEditor
+											id={`${shortTitle}-${field.key}`}
+											value={fieldValue(field.key, draft)}
+											disabled={field.readOnly || isSaving || isCompletingSetup}
+											onChange={value => updateDraftValue(field.key, value)}
+										/>
+									) : field.type === "image" ? (
 										<CompanyLogoUpload
 											id={`${shortTitle}-${field.key}`}
-											value={draft[field.key] ?? ""}
+											value={fieldValue(field.key, draft)}
 											name={draft.tradeName || draft.legalName || "Company"}
 											disabled={isSaving || isCompletingSetup}
 											onChange={url => updateDraftValue(field.key, url)}
@@ -1201,7 +1271,7 @@ export function SetupModulePage({
 									) : field.type === "textarea" ? (
 										<Textarea
 											id={`${shortTitle}-${field.key}`}
-											value={draft[field.key] ?? ""}
+											value={fieldValue(field.key, draft)}
 											placeholder={field.placeholder}
 											disabled={field.readOnly || isSaving || isCompletingSetup}
 											onChange={event => updateDraftValue(field.key, event.target.value)}
@@ -1210,7 +1280,7 @@ export function SetupModulePage({
 									) : field.type === "select" ? (
 										<select
 											id={`${shortTitle}-${field.key}`}
-											value={draft[field.key] ?? ""}
+											value={fieldValue(field.key, draft)}
 											disabled={field.readOnly || isSaving || isCompletingSetup}
 											onChange={event => updateDraftValue(field.key, event.target.value)}
 											className="border-input bg-background mt-1 h-9 w-full rounded-lg border px-3 text-sm"
@@ -1228,7 +1298,7 @@ export function SetupModulePage({
 											type={
 												field.type === "number" ? "number" : field.type === "date" ? "date" : "text"
 											}
-											value={draft[field.key] ?? ""}
+											value={fieldValue(field.key, draft)}
 											readOnly={field.readOnly}
 											disabled={field.readOnly || isSaving || isCompletingSetup}
 											placeholder={field.placeholder}
@@ -1378,7 +1448,9 @@ export function SetupModulePage({
 										.map(field => (
 											<div
 												key={field.key}
-												className={field.type === "textarea" ? "sm:col-span-2" : undefined}
+												className={
+													field.fullWidth || field.type === "textarea" ? "sm:col-span-2" : undefined
+												}
 											>
 												<Label
 													htmlFor={`onboarding-${shortTitle}-${field.key}`}
@@ -1387,10 +1459,17 @@ export function SetupModulePage({
 													{field.label}
 													{field.required ? <span className="text-destructive"> *</span> : null}
 												</Label>
-												{field.type === "image" ? (
+												{field.type === "registered-taxes" ? (
+													<CompanyRegisteredTaxesEditor
+														id={`onboarding-${shortTitle}-${field.key}`}
+														value={fieldValue(field.key, draft)}
+														disabled={field.readOnly || isSaving || isCompletingSetup}
+														onChange={value => updateDraftValue(field.key, value)}
+													/>
+												) : field.type === "image" ? (
 													<CompanyLogoUpload
 														id={`onboarding-${shortTitle}-${field.key}`}
-														value={draft[field.key] ?? ""}
+														value={fieldValue(field.key, draft)}
 														name={draft.tradeName || draft.legalName || "Company"}
 														disabled={isSaving || isCompletingSetup}
 														onChange={url => updateDraftValue(field.key, url)}
@@ -1399,7 +1478,7 @@ export function SetupModulePage({
 												) : field.type === "textarea" ? (
 													<Textarea
 														id={`onboarding-${shortTitle}-${field.key}`}
-														value={draft[field.key] ?? ""}
+														value={fieldValue(field.key, draft)}
 														readOnly={field.readOnly}
 														disabled={field.readOnly}
 														placeholder={field.placeholder}
@@ -1409,7 +1488,7 @@ export function SetupModulePage({
 												) : field.type === "select" ? (
 													<select
 														id={`onboarding-${shortTitle}-${field.key}`}
-														value={draft[field.key] ?? ""}
+														value={fieldValue(field.key, draft)}
 														onChange={event => updateDraftValue(field.key, event.target.value)}
 														className="bg-background text-foreground dark:border-border mt-1 h-10 w-full rounded-2xl border border-slate-200 px-3 text-sm"
 													>
@@ -1438,7 +1517,7 @@ export function SetupModulePage({
 																	? "date"
 																	: "text"
 														}
-														value={draft[field.key] ?? ""}
+														value={fieldValue(field.key, draft)}
 														placeholder={field.placeholder}
 														onChange={event => updateDraftValue(field.key, event.target.value)}
 														className="bg-background! text-foreground! dark:border-border mt-1 h-10 rounded-2xl border-slate-200 placeholder:text-slate-400"
@@ -1742,7 +1821,7 @@ export function SetupModulePage({
 											{fieldLabel(key)}
 										</dt>
 										<dd className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
-											{profileRecord[key] || "Not provided"}
+											{fieldValue(key, profileRecord) || "Not provided"}
 										</dd>
 									</div>
 								))}
@@ -1767,13 +1846,18 @@ export function SetupModulePage({
 											.map(key => (
 												<div
 													key={key}
-													className={key === "businessAddress" ? "sm:col-span-2" : "min-w-0"}
+													className={
+														fieldByKey.get(key)?.fullWidth ||
+														fieldByKey.get(key)?.type === "textarea"
+															? "min-w-0 sm:col-span-2"
+															: "min-w-0"
+													}
 												>
 													<dt className="text-xs text-slate-500 dark:text-slate-400">
 														{fieldLabel(key)}
 													</dt>
 													<dd className="mt-1.5 text-sm leading-relaxed break-words text-slate-700 dark:text-slate-200">
-														{profileRecord[key] || (
+														{recordValue(key, profileRecord) || (
 															<span className="text-slate-500 dark:text-slate-400">
 																Not provided
 															</span>

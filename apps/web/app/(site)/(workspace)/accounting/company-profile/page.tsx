@@ -5,15 +5,17 @@ import { getApiErrorMessage } from "@/core/lib/api-error"
 import {
 	SetupModulePage,
 	type SetupFormSection,
+	type SetupLoadResult,
 	type SetupRecord,
 	type SetupRequirement,
 } from "../components/setup-module-page"
 
-const TIN_PATTERN = /^\d{3}-\d{3}-\d{3}(?:-\d{3})?$/
+const TIN_PATTERN = /^\d{3}-\d{3}-\d{3}-\d{5}$/
 const ISSUING_SCOPE_OPTIONS = ["Goods", "Service", "Goods and Services"] as const
 const BUSINESS_TAX_REGIME_OPTIONS = ["Unconfigured", "VAT registered", "Non-VAT"] as const
 const VAT_TAXPAYER_CLASSIFICATION_OPTIONS = ["micro", "small", "medium", "large"] as const
 const TAX_RELIEF_OPTIONS = ["no", "yes"] as const
+const REGISTERING_OFFICE_OPTIONS = ["Head office", "Branch"] as const
 const INVOICE_TITLE_BY_SCOPE: Record<string, string> = {
 	goods_only: "Sales Invoice",
 	services_only: "Service Invoice",
@@ -39,59 +41,80 @@ const COMPANY_FORM_SECTIONS: readonly SetupFormSection[] = [
 	{
 		id: "identity",
 		title: "Company identity",
-		description: "Introduce your business with its registered name and branding.",
-		fields: ["legalName", "tradeName", "businessStyle", "logoUrl"],
+		description: "Enter your trade or registered business name and add your company logo.",
+		fields: ["tradeName", "logoUrl"],
 	},
 	{
 		id: "registration",
 		title: "BIR registration",
-		description: "Use the details on your Certificate of Registration and company permits.",
+		description: "Copy these details exactly as printed on your BIR Certificate of Registration.",
 		fields: [
 			"tin",
 			"branchCode",
-			"rdoCode",
-			"birCertificateOfRegistrationNo",
-			"ptuAccreditationNo",
+			"legalName",
+			"tinIssuanceDate",
+			"registeringOffice",
+			"businessAddress",
 		],
 	},
 	{
 		id: "contact",
 		title: "Registered contact",
-		description: "The official address and contact information for this company.",
-		fields: ["businessAddress", "zipCode", "registeredEmail", "registeredPhone"],
+		description: "The contact information used for company correspondence.",
+		fields: ["zipCode", "registeredEmail", "registeredPhone"],
 	},
 	{
 		id: "tax-invoicing",
 		title: "Tax & invoicing",
-		description: "Set the tax registration and invoice details that apply to your business.",
+		description:
+			"COR reference details are optional. Configure Issuing Scope and the tax settings used by invoices and BIR returns.",
 		fields: [
+			"taxpayerType",
+			"businessRegistrationDate",
+			"psicCode",
+			"businessRegistrationCategory",
+			"dtiPsicDescriptor",
+			"registeredTaxTypes",
 			"businessTaxRegime",
 			"vatTaxpayerClassification",
 			"taxRelief",
 			"taxReliefDetails",
 			"issuingScope",
-			"dtiPsicDescriptor",
 			"defaultGoodsInvoiceTitle",
 			"defaultServicesInvoiceTitle",
+			"rdoCode",
+			"ptuAccreditationNo",
+			"posSupplierAccreditationNo",
 		],
 	},
 ]
 
-async function loadCompanyProfile(): Promise<SetupRecord[]> {
+async function loadCompanyProfile(): Promise<SetupLoadResult> {
 	const response = await fetch("/api/setup/module-records?module=company-profile", {
 		cache: "no-store",
 	})
-	const data = (await response.json()) as { records?: SetupRecord[]; message?: string }
+	const data = (await response.json()) as {
+		records?: SetupRecord[]
+		managedFields?: { posSupplierAccreditationNo?: string }
+		message?: string
+	}
 	if (!response.ok)
 		throw new Error(getApiErrorMessage(data, "Unable to load your company profile."))
-	return data.records ?? []
+	return {
+		records: data.records ?? [],
+		managedFields: {
+			posSupplierAccreditationNo: data.managedFields?.posSupplierAccreditationNo ?? "",
+		},
+	}
 }
 
 async function saveCompanyProfile(draft: SetupRecord) {
+	const companyDraft = { ...draft }
+	delete companyDraft.posSupplierAccreditationNo
 	const response = await fetch("/api/v1/setup/save-step", {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ step: "company", draft }),
+		body: JSON.stringify({ step: "company", draft: companyDraft }),
 	})
 	if (response.ok) return null
 	const payload = (await response.json().catch(() => null)) as { message?: string } | null
@@ -100,6 +123,45 @@ async function saveCompanyProfile(draft: SetupRecord) {
 
 function hasValue(record: SetupRecord, key: string) {
 	return String(record[key] ?? "").trim().length > 0
+}
+
+function isCertificateDate(value: string) {
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000-")) return false
+	const parsed = new Date(`${value}T00:00:00.000Z`)
+	return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+}
+
+function validateRegisteredTaxes(value: string | undefined) {
+	if (!value?.trim()) return null
+	let rows: unknown
+	try {
+		rows = JSON.parse(value)
+	} catch {
+		return "The registered tax entries could not be read. Reload the profile and try again."
+	}
+	if (!Array.isArray(rows) || rows.length > 50)
+		return "Enter up to 50 registered tax entries from your certificate."
+	for (const [index, row] of rows.entries()) {
+		if (!row || typeof row !== "object" || Array.isArray(row))
+			return `Registered tax entry ${index + 1} is invalid.`
+		for (const [key, label] of [
+			["taxType", "Tax Type"],
+			["formType", "Form Type"],
+			["filingStartDate", "Filing Start Date"],
+			["filingFrequency", "Filing Frequency"],
+			["filingDueDate", "Filing Due Date"],
+		] as const) {
+			if (row[key] !== undefined && row[key] !== null && typeof row[key] !== "string")
+				return `${label} must be text for registered tax entry ${index + 1}.`
+		}
+		if (
+			typeof row.filingStartDate === "string" &&
+			row.filingStartDate.trim() &&
+			!isCertificateDate(row.filingStartDate.trim())
+		)
+			return `Enter a valid Filing Start Date for registered tax entry ${index + 1}.`
+	}
+	return null
 }
 
 function goodsTitleRequired(scope: string) {
@@ -130,8 +192,10 @@ function expectedInvoiceTitle(scope: string) {
 function formatTin(value: unknown) {
 	const digits = String(value ?? "")
 		.replace(/\D/g, "")
-		.slice(0, 12)
-	return digits.match(/.{1,3}/g)?.join("-") ?? ""
+		.slice(0, 14)
+	return [digits.slice(0, 3), digits.slice(3, 6), digits.slice(6, 9), digits.slice(9)]
+		.filter(Boolean)
+		.join("-")
 }
 
 function deriveBirDraft(draft: SetupRecord): SetupRecord {
@@ -152,11 +216,12 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 	const requiredBirFields = [
 		"tin",
 		"branchCode",
-		"rdoCode",
-		"birCertificateOfRegistrationNo",
-		"ptuAccreditationNo",
+		"legalName",
+		"tinIssuanceDate",
+		"registeringOffice",
+		"businessAddress",
 	]
-	const requiredContactFields = ["businessAddress", "zipCode", "registeredEmail", "registeredPhone"]
+	const requiredContactFields = ["zipCode", "registeredEmail", "registeredPhone"]
 	const scope = normalizeIssuingScope(String(active?.issuingScope ?? ""))
 	return [
 		{
@@ -165,14 +230,14 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 			met: rows.filter(row => row.status === "Active").length === 1,
 		},
 		{
-			label: "BIR registration and PTU complete",
-			detail: "TIN, branch code, RDO code, BIR COR, and PTU/accreditation number are all present.",
+			label: "BIR registration complete",
+			detail:
+				"TIN and branch code, taxpayer name, TIN issuance date, registering office, and registered address are present.",
 			met: Boolean(active && requiredBirFields.every(key => hasValue(active, key))),
 		},
 		{
 			label: "Registered contact details complete",
-			detail:
-				"Registered address, ZIP code, email, and phone are available for BIR forms, reports, and receipts.",
+			detail: "ZIP code, email, and phone are available for company correspondence.",
 			met: Boolean(active && requiredContactFields.every(key => hasValue(active, key))),
 		},
 		{
@@ -184,12 +249,9 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 			),
 		},
 		{
-			label: "Issuing scope and DTI/PSIC descriptor set",
-			detail:
-				"Goods/services issuing scope and DTI/PSIC business descriptor are required for ATP and BIR Form 1906.",
-			met: Boolean(
-				active && hasValue(active, "issuingScope") && hasValue(active, "dtiPsicDescriptor")
-			),
+			label: "Issuing scope set",
+			detail: "The goods/services issuing scope is configured for invoices.",
+			met: Boolean(active && hasValue(active, "issuingScope")),
 		},
 		{
 			label: "BIR invoice title matches issuing scope",
@@ -223,52 +285,59 @@ export default function CompanyProfilePage() {
 			formSections={COMPANY_FORM_SECTIONS}
 			formDescription="Update your company’s registered details. Fields marked with an asterisk are required."
 			columns={[
-				{ key: "legalName", label: "Registered Name", subKey: "tradeName" },
+				{ key: "legalName", label: "Name of Taxpayer", subKey: "tradeName" },
 				{ key: "logoUrl", label: "Logo", subKey: "logoAlt" },
-				{ key: "tin", label: "TIN", subKey: "rdoCode" },
-				{ key: "birCertificateOfRegistrationNo", label: "BIR COR", subKey: "ptuAccreditationNo" },
-				{ key: "issuingScope", label: "Issuing Scope", subKey: "businessStyle" },
+				{ key: "tin", label: "TIN", subKey: "branchCode" },
+				{ key: "tinIssuanceDate", label: "TIN Issuance Date", subKey: "registeringOffice" },
+				{ key: "issuingScope", label: "Issuing Scope" },
 				{ key: "defaultGoodsInvoiceTitle", label: "BIR Document", subKey: "dtiPsicDescriptor" },
 				{ key: "registeredEmail", label: "Contact", subKey: "registeredPhone" },
 			]}
 			fields={[
 				{
 					key: "legalName",
-					label: "Registered Name",
+					label: "Name of Taxpayer",
 					required: true,
-					placeholder: "Company name on your BIR registration",
+					fullWidth: true,
+					placeholder: "Name of taxpayer printed on the certificate",
 				},
 				{
 					key: "tradeName",
-					label: "Trade Name",
+					label: "Trade / Registered Business Name",
 					required: true,
-					placeholder: "Name your customers know",
+					fullWidth: true,
+					placeholder: "Enter your trade or registered business name",
 				},
 				{ key: "logoUrl", label: "Company Logo", type: "image" },
-				{ key: "tin", label: "TIN", required: true, placeholder: "000-000-000-000" },
+				{ key: "tin", label: "TIN", required: true, placeholder: "000-000-000-00000" },
 				{ key: "branchCode", label: "Branch Code", required: true, placeholder: "00000" },
+				{ key: "tinIssuanceDate", label: "TIN Issuance Date", type: "date", required: true },
+				{
+					key: "registeringOffice",
+					label: "Registering Office",
+					type: "select",
+					required: true,
+					options: REGISTERING_OFFICE_OPTIONS,
+				},
 				{
 					key: "rdoCode",
-					label: "RDO Code",
-					required: true,
+					label: "RDO Code (optional)",
 					placeholder: "Revenue District Office code",
 				},
 				{
-					key: "birCertificateOfRegistrationNo",
-					label: "BIR COR No.",
-					required: true,
-					placeholder: "Certificate of Registration number",
-				},
-				{
 					key: "ptuAccreditationNo",
-					label: "PTU / Accreditation No.",
-					required: true,
-					placeholder: "Enter the company’s PTU / accreditation number",
+					label: "PTU No. (optional)",
+					placeholder: "Enter your Permit to Use number, if issued",
+					helpText:
+						"Your company’s Permit to Use for this system. This is separate from the system supplier’s accreditation.",
 				},
 				{
-					key: "businessStyle",
-					label: "Business Style",
-					placeholder: "Registered business activity",
+					key: "posSupplierAccreditationNo",
+					label: "System Supplier Accreditation No. (optional)",
+					readOnly: true,
+					placeholder: "Not configured by the system owner",
+					helpText:
+						"Automatically filled from the system owner’s accreditation details. Managed by the system owner and cannot be edited here.",
 				},
 				{
 					key: "issuingScope",
@@ -279,9 +348,39 @@ export default function CompanyProfilePage() {
 				},
 				{
 					key: "dtiPsicDescriptor",
-					label: "DTI/PSIC Business Descriptor",
-					required: true,
-					placeholder: "e.g. Retail Trade — Computer and Related Equipment (PSIC 4741)",
+					label: "Line of Business / Registered Activity",
+					type: "textarea",
+					placeholder: "Copy the line of business printed under Business Information Details",
+					helpText:
+						"Optional reference from your COR. Enter the PSIC code separately above if available.",
+				},
+				{
+					key: "taxpayerType",
+					label: "Taxpayer Type (COR)",
+					placeholder: "Copy the taxpayer type printed on your certificate",
+					helpText: "This is separate from the taxpayer size used for tax-return preparation.",
+				},
+				{
+					key: "businessRegistrationDate",
+					label: "Business Registration Date (COR)",
+					type: "date",
+					helpText: "The registration date under Business Information Details.",
+				},
+				{
+					key: "psicCode",
+					label: "PSIC Code",
+					placeholder: "Code printed under PSIC on your COR",
+				},
+				{
+					key: "businessRegistrationCategory",
+					label: "Business Category (COR)",
+					placeholder: "Copy the category printed on your certificate",
+				},
+				{
+					key: "registeredTaxTypes",
+					label: "Registered Taxes (COR)",
+					type: "registered-taxes",
+					fullWidth: true,
 				},
 				{
 					key: "defaultGoodsInvoiceTitle",
@@ -326,6 +425,8 @@ export default function CompanyProfilePage() {
 					type: "select",
 					required: true,
 					options: BUSINESS_TAX_REGIME_OPTIONS,
+					helpText:
+						"System VAT / Non-VAT setting. Recording certificate entries does not change this automatically.",
 				},
 				{
 					key: "vatTaxpayerClassification",
@@ -333,6 +434,8 @@ export default function CompanyProfilePage() {
 					type: "select",
 					required: true,
 					options: VAT_TAXPAYER_CLASSIFICATION_OPTIONS,
+					helpText:
+						"Additional tax-return setting; this is not the Taxpayer Type printed on the COR.",
 				},
 				{
 					key: "taxRelief",
@@ -364,53 +467,55 @@ export default function CompanyProfilePage() {
 			requirements={buildRequirements}
 			previewSections={[
 				{
-					title: "Taxpayer Identity",
-					fields: [
-						"legalName",
-						"tradeName",
-						"logoUrl",
-						"tin",
-						"branchCode",
-						"rdoCode",
-					],
+					title: "Company identity",
+					fields: ["tradeName", "logoUrl"],
 				},
 				{
-					title: "BIR Registration and PTU",
+					title: "BIR Registration",
 					fields: [
-						"birCertificateOfRegistrationNo",
-						"ptuAccreditationNo",
-						"businessStyle",
-						"issuingScope",
+						"tin",
+						"branchCode",
+						"legalName",
+						"tinIssuanceDate",
+						"registeringOffice",
+						"businessAddress",
 					],
 				},
 				{
 					title: "Registered Contact",
-					fields: [
-						"businessAddress",
-						"zipCode",
-						"registeredEmail",
-						"registeredPhone",
-						"businessTaxRegime",
-						"vatTaxpayerClassification",
-						"taxRelief",
-						"taxReliefDetails",
-					],
+					fields: ["zipCode", "registeredEmail", "registeredPhone"],
 				},
 				{
 					title: "BIR Configuration",
 					fields: [
-						"issuingScope",
+						"taxpayerType",
+						"businessRegistrationDate",
+						"psicCode",
+						"businessRegistrationCategory",
 						"dtiPsicDescriptor",
+						"registeredTaxTypes",
+						"rdoCode",
+						"ptuAccreditationNo",
+						"posSupplierAccreditationNo",
+						"businessTaxRegime",
+						"vatTaxpayerClassification",
+						"taxRelief",
+						"taxReliefDetails",
+						"issuingScope",
 						"defaultGoodsInvoiceTitle",
 						"defaultServicesInvoiceTitle",
 					],
 				},
 			]}
 			validationNotes={[
-				"TIN must follow the format 000-000-000 or 000-000-000-000 (branch suffix).",
-				"TIN, RDO code, BIR COR no., PTU/accreditation no., address, ZIP code, email, and phone are all required.",
+				"TIN must follow the format 000-000-000-00000, including the five-digit branch suffix.",
+				"Use the taxpayer name, TIN issuance date, registering office, and registered address printed on your certificate.",
+				"PTU No. is optional and belongs to your company. The optional system supplier accreditation number is filled automatically and locked.",
 				"Business Tax Registration controls whether this company may generate 2550Q (VAT) or 2551Q (Non-VAT).",
-				"BIR issuing scope and DTI/PSIC business descriptor are required.",
+				"Record the COR taxpayer type, PSIC, registered activity, category, and business registration date when available.",
+				"Each registered tax entry records its tax type, form type, filing start date, frequency, and due-date instructions as printed on the COR.",
+				"COR taxpayer type, PSIC, registered activity, category, dates, and registered tax entries are optional reference details.",
+				"Issuing Scope is required for invoices. Business tax registration, taxpayer size, and tax relief remain required operational tax settings.",
 				"Goods only must issue Sales Invoice; services only must issue Service Invoice; goods and services must issue Invoice.",
 				"Only one company profile can be Active at a time.",
 				"Company Profile is limited to one record. Edit the existing profile for changes.",
@@ -448,8 +553,30 @@ export default function CompanyProfilePage() {
 			validateDraft={(draft, rows) => {
 				const tin = String(draft.tin ?? "").trim()
 				if (tin && !TIN_PATTERN.test(tin)) {
-					return "TIN must be in the format 000-000-000 or 000-000-000-000."
+					return "TIN must be in the format 000-000-000-00000."
 				}
+				if (draft.branchCode && !/^\d{5}$/.test(draft.branchCode)) {
+					return "Branch Code must contain exactly five digits."
+				}
+				if (draft.tinIssuanceDate) {
+					const value = draft.tinIssuanceDate
+					const parsed = new Date(`${value}T00:00:00.000Z`)
+					if (
+						!/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+						Number.isNaN(parsed.getTime()) ||
+						parsed.toISOString().slice(0, 10) !== value
+					)
+						return "Enter a valid TIN Issuance Date."
+				}
+				if (
+					draft.registeringOffice &&
+					!REGISTERING_OFFICE_OPTIONS.includes(draft.registeringOffice as "Head office" | "Branch")
+				)
+					return "Choose Head office or Branch for Registering Office."
+				if (draft.businessRegistrationDate && !isCertificateDate(draft.businessRegistrationDate))
+					return "Enter a valid Business Registration Date."
+				const registeredTaxError = validateRegisteredTaxes(draft.registeredTaxTypes)
+				if (registeredTaxError) return registeredTaxError
 				const duplicateTin = rows.some(row => row.tin === tin && row.id !== draft.id)
 				if (duplicateTin) return "TIN must be unique across all company profiles."
 				if (draft.status === "Active") {

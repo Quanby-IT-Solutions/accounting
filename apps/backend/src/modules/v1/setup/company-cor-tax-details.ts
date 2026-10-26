@@ -1,0 +1,99 @@
+import { BadRequestException } from "@nestjs/common"
+
+export type CompanyRegisteredTaxType = {
+	id: string
+	taxType: string
+	formType: string
+	filingStartDate: string
+	filingFrequency: string
+	filingDueDate: string
+}
+
+function optionalText(value: unknown, label: string, maxLength: number): string | null {
+	if (value === undefined || value === null || value === "") return null
+	if (typeof value !== "string" || value.trim().length > maxLength) {
+		throw new BadRequestException(`${label} must be text of at most ${maxLength} characters.`)
+	}
+	return value.trim() || null
+}
+
+function certificateDate(value: unknown, label: string): string | null {
+	const date = optionalText(value, label, 10)
+	if (!date) return null
+	const parsed = new Date(`${date}T00:00:00.000Z`)
+	if (
+		!/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+		date.startsWith("0000-") ||
+		Number.isNaN(parsed.getTime()) ||
+		parsed.toISOString().slice(0, 10) !== date
+	) {
+		throw new BadRequestException(`${label} must be a valid date in YYYY-MM-DD format.`)
+	}
+	return date
+}
+
+/** COR facts are supplied as printed; they do not determine filing eligibility or deadlines. */
+export function parseCompanyRegisteredTaxTypes(value: unknown): CompanyRegisteredTaxType[] {
+	if (value === undefined || value === null || value === "") return []
+	let rows: unknown = value
+	if (typeof value === "string") {
+		if (value.length > 100_000) {
+			throw new BadRequestException("Registered Tax Types exceeds the supported size.")
+		}
+		try {
+			rows = JSON.parse(value)
+		} catch {
+			throw new BadRequestException("Registered Tax Types must contain a valid JSON array.")
+		}
+	}
+	if (!Array.isArray(rows) || rows.length > 50) {
+		throw new BadRequestException("Registered Tax Types must be an array of at most 50 rows.")
+	}
+	const ids = new Set<string>()
+	return rows.flatMap((row: unknown, index) => {
+		const label = `Registered Tax Type row ${index + 1}`
+		if (!row || typeof row !== "object" || Array.isArray(row)) {
+			throw new BadRequestException(`${label} must contain the fields printed on the COR.`)
+		}
+		const fields = row as Record<string, unknown>
+		const id = optionalText(fields.id, `${label} ID`, 80)
+		if (!id || !/^[A-Za-z0-9_-]+$/.test(id) || ids.has(id)) {
+			throw new BadRequestException(`${label} must have a unique valid ID.`)
+		}
+		ids.add(id)
+		const normalized = {
+			id,
+			taxType: optionalText(fields.taxType, `${label} Tax Type`, 160) ?? "",
+			formType: optionalText(fields.formType, `${label} Form Type`, 80) ?? "",
+			filingStartDate: certificateDate(fields.filingStartDate, `${label} Filing Start Date`) ?? "",
+			filingFrequency: optionalText(fields.filingFrequency, `${label} Filing Frequency`, 120) ?? "",
+			filingDueDate: optionalText(fields.filingDueDate, `${label} Filing Due Date`, 500) ?? "",
+		}
+		// An untouched added row is not a certificate fact. Keep partial rows once any fact is entered.
+		return Object.entries(normalized).some(([key, value]) => key !== "id" && value !== "")
+			? [normalized]
+			: []
+	})
+}
+
+export function normalizeCompanyCorTaxDetails(draft: Readonly<Record<string, unknown>>) {
+	return {
+		dtiPsicDescriptor: optionalText(
+			draft.dtiPsicDescriptor,
+			"Line of Business / Registered Activity",
+			2000
+		),
+		taxpayerType: optionalText(draft.taxpayerType, "Taxpayer Type", 160),
+		psicCode: optionalText(draft.psicCode, "PSIC Code", 50),
+		businessRegistrationCategory: optionalText(
+			draft.businessRegistrationCategory,
+			"Business Registration Category",
+			160
+		),
+		businessRegistrationDate: certificateDate(
+			draft.businessRegistrationDate,
+			"Business Registration Date"
+		),
+		registeredTaxTypes: parseCompanyRegisteredTaxTypes(draft.registeredTaxTypes),
+	}
+}
