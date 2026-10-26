@@ -1,5 +1,6 @@
-import Image from "next/image"
+import Link from "next/link"
 
+import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 import { cn } from "@/core/lib/utils"
 
 interface AuthPageShellProps {
@@ -12,24 +13,16 @@ export function AuthPageShell({ children, label, contentClassName }: AuthPageShe
 	return (
 		<div className="flex min-h-svh flex-col bg-[var(--auth-background)] text-[var(--auth-foreground)]">
 			<header className="mx-auto flex w-full max-w-[1440px] items-center justify-between px-6 py-6 sm:px-10 lg:px-14">
-				<div className="flex items-center gap-3">
-					<Image
-						src="/QAS.jpeg"
-						alt="Quanby Solutions"
-						width={46}
-						height={46}
-						className="rounded-full border border-[var(--auth-border)] bg-[var(--auth-surface)] p-1"
+				<Link
+					href="/"
+					aria-label="QAccounting home"
+					className="rounded-xl focus-visible:outline-offset-4"
+				>
+					<QAccountingBrand
+						className="[&_[data-slot=brand-tagline]]:text-[var(--auth-muted)]"
 						priority
 					/>
-					<div>
-						<p className="text-xl font-bold tracking-tight">
-							QAcctg<span className="text-[var(--brand-red)]">.</span>
-						</p>
-						<p className="text-[10px] font-medium tracking-[0.12em] text-[var(--auth-muted)] uppercase">
-							Quanby Solutions, Inc.
-						</p>
-					</div>
-				</div>
+				</Link>
 				<p className="hidden items-center gap-2 text-xs text-[var(--auth-muted)] sm:flex">
 					<span className="size-1.5 rounded-full bg-[var(--brand-gold)]" /> Built for Philippine
 					businesses

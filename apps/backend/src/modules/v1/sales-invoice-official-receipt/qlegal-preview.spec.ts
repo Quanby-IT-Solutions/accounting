@@ -59,7 +59,7 @@ describe("QLegal invoice preview template", () => {
 			],
 		})
 	})
-	it("uses configured branding and the shared form, with an intact embedded logo", async () => {
+	it("uses configured branding and black document accents, with an intact embedded logo", async () => {
 		const html = await buildQlegalInvoiceHtml(invoice, preview, {
 			...DEFAULT_RECEIPT_TEMPLATE,
 			brandName: "Custom Brand",
@@ -67,7 +67,8 @@ describe("QLegal invoice preview template", () => {
 			footerHtml: "<p>Custom footer</p>",
 		})
 		expect(html).toContain("Custom Brand")
-		expect(html).toContain("--qb-receipt-accent:#ca0083")
+		expect(html).toContain("--qb-receipt-accent:#000000")
+		expect(html).not.toContain("#ca0083")
 		expect(html).toContain("qb-receipt-signature-grid")
 		expect(html).toContain("qb-receipt-invoice-compliance")
 		expect(html).toContain("Custom footer")

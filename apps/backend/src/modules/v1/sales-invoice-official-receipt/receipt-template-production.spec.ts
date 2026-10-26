@@ -1,3 +1,5 @@
+import { DEFAULT_RECEIPT_TEMPLATE } from "@repo/contracts/receipt-template"
+
 import { loadSystemProviderProfile } from "@/common/provider/system-provider-profile"
 
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
@@ -34,6 +36,7 @@ describe("client invoice template identity", () => {
 				sellerRegisteredName: "",
 				sellerTin: "",
 				sellerAddress: "",
+				accentColor: "#000000",
 			})
 			expect(company.tin).toBe(tin)
 		}
@@ -99,9 +102,70 @@ describe("client invoice template identity", () => {
 				sellerRegisteredName: "",
 				sellerTin: "",
 				sellerAddress: "",
+				accentColor: "#000000",
 			})
 		)
 		expect(result.brandName).toBe("")
+		expect(result.accentColor).toBe("#000000")
+	})
+	it("reads historical colored templates in black without writing or changing stored values", async () => {
+		const service = serviceFixture()
+		const stored = {
+			...DEFAULT_RECEIPT_TEMPLATE,
+			id: 7,
+			companyId: "company-a",
+			brandName: "Customer Company",
+			accentColor: "#204888",
+			footerHtml: "Keep this footer",
+			createdAt: new Date("2026-01-01Z"),
+			updatedAt: new Date("2026-01-01Z"),
+		}
+		const snapshot = { ...stored }
+		jest.spyOn(service as any, "getCompany").mockResolvedValue({ id: "company-a" })
+		const insert = jest.fn(),
+			update = jest.fn()
+		Object.defineProperty(service, "db", {
+			value: {
+				select: () => ({ from: () => ({ where: () => ({ limit: async () => [stored] }) }) }),
+				insert,
+				update,
+			},
+		})
+		expect(await service.getTemplate("company-a")).toMatchObject({
+			accentColor: "#000000",
+			brandName: stored.brandName,
+			footerHtml: stored.footerHtml,
+		})
+		expect(stored).toEqual(snapshot)
+		expect(insert).not.toHaveBeenCalled()
+		expect(update).not.toHaveBeenCalled()
+	})
+	it("normalizes an explicit template update to black while preserving the other editable settings", async () => {
+		const service = serviceFixture()
+		const input = {
+			...DEFAULT_RECEIPT_TEMPLATE,
+			companyId: "company-a",
+			brandName: "Customer Company",
+			accentColor: "#204888",
+			footerHtml: "Keep this footer",
+		}
+		jest.spyOn(service as any, "getCompany").mockResolvedValue({ id: "company-a" })
+		const set = jest.fn((values: Record<string, unknown>) => ({
+			where: () => ({ returning: async () => [{ id: 7, ...input, ...values }] }),
+		}))
+		Object.defineProperty(service, "db", {
+			value: {
+				select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ id: 7 }] }) }) }),
+				update: () => ({ set }),
+			},
+		})
+		expect(await service.updateTemplate(input)).toMatchObject({
+			accentColor: "#000000",
+			brandName: input.brandName,
+			footerHtml: input.footerHtml,
+		})
+		expect(set).toHaveBeenCalledWith(expect.objectContaining({ accentColor: "#000000" }))
+		expect(input.accentColor).toBe("#204888")
 	})
 	it("keeps internal company TIN out of previews without changing the stored invoice or profile", async () => {
 		const service: any = serviceFixture()

@@ -214,7 +214,7 @@ export default function AccountsPayablePage() {
 
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "Quanby POS + Accounting", href: "/accounting" },
+		{ label: "QAccounting", href: "/accounting" },
 		{ label: "Finance", href: "/accounting?category=finance" },
 		{ label: "Accounts Payable" },
 	]

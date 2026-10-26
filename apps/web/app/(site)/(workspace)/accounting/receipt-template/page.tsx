@@ -44,6 +44,7 @@ import {
 import { ReceiptDocument } from "@/features/sales-invoice-official-receipt/components/receipt-document"
 import {
 	DEFAULT_RECEIPT_TEMPLATE,
+	RECEIPT_TEMPLATE_ACCENT_COLOR,
 	type ReceiptPreviewData,
 	type ReceiptTemplateSettings,
 } from "@/features/sales-invoice-official-receipt/lib/receipt-template"
@@ -55,6 +56,7 @@ import { SkipSetupStepButton } from "../components/setup-step-navigation"
 
 const emptyTemplate: ReceiptTemplateSettings = {
 	...DEFAULT_RECEIPT_TEMPLATE,
+	accentColor: RECEIPT_TEMPLATE_ACCENT_COLOR,
 	brandName: "",
 	brandSubtitle: "",
 	logoUrl: "",
@@ -81,7 +83,7 @@ const sampleReceipt: ReceiptPreviewData = {
 	sellerTin: "",
 	sellerAddress: "",
 	sellerBranchCode: "00000",
-	sellerSoftwareVersion: "Quanby POS + Accounting v1.0.0",
+	sellerSoftwareVersion: "QAccounting v1.0.0",
 	branchId: "3",
 	branchName: "Head Office",
 	branchAddress: "",
@@ -154,7 +156,7 @@ function templateSnapshot(template: ReceiptTemplateSettings) {
 		sellerTin: template.sellerTin,
 		sellerAddress: template.sellerAddress,
 		documentTitle: template.documentTitle,
-		accentColor: template.accentColor,
+		accentColor: RECEIPT_TEMPLATE_ACCENT_COLOR,
 		footerHtml: template.footerHtml,
 		showVatBreakdown: template.showVatBreakdown,
 		showDraftBadge: template.showDraftBadge,
@@ -276,7 +278,7 @@ export default function ReceiptTemplatePage() {
 			sellerTin: templateQuery.data.sellerTin,
 			sellerAddress: templateQuery.data.sellerAddress,
 			documentTitle: nextTitle,
-			accentColor: templateQuery.data.accentColor,
+			accentColor: RECEIPT_TEMPLATE_ACCENT_COLOR,
 			footerHtml: templateQuery.data.footerHtml,
 			showVatBreakdown: templateQuery.data.showVatBreakdown,
 			showDraftBadge: templateQuery.data.showDraftBadge,
@@ -355,7 +357,7 @@ export default function ReceiptTemplatePage() {
 	const pageTitle = birTemplateTitleForScope(documentTitle)
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "Quanby POS + Accounting", href: "/accounting" },
+		{ label: "QAccounting", href: "/accounting" },
 		{ label: "Setup", href: "/accounting?category=setup" },
 		{ label: pageTitle },
 	]
@@ -421,7 +423,7 @@ export default function ReceiptTemplatePage() {
 	}
 
 	function updateTemplate(patch: Partial<ReceiptTemplateSettings>) {
-		setTemplate(prev => ({ ...prev, ...patch }))
+		setTemplate(prev => ({ ...prev, ...patch, accentColor: RECEIPT_TEMPLATE_ACCENT_COLOR }))
 	}
 
 	function handleTemplateTypeChange(value: ReceiptTemplateType | null) {
@@ -452,6 +454,7 @@ export default function ReceiptTemplatePage() {
 			const savedTemplate = await updateTemplateMutation.mutateAsync({
 				companyId: nextCompanyId,
 				...template,
+				accentColor: RECEIPT_TEMPLATE_ACCENT_COLOR,
 				templateType,
 				documentTitle: activeDocumentTitle,
 			})
@@ -465,7 +468,7 @@ export default function ReceiptTemplatePage() {
 				sellerTin: savedTemplate.sellerTin,
 				sellerAddress: savedTemplate.sellerAddress,
 				documentTitle: activeDocumentTitle,
-				accentColor: savedTemplate.accentColor,
+				accentColor: RECEIPT_TEMPLATE_ACCENT_COLOR,
 				footerHtml: savedTemplate.footerHtml,
 				showVatBreakdown: savedTemplate.showVatBreakdown,
 				showDraftBadge: savedTemplate.showDraftBadge,
@@ -733,30 +736,6 @@ export default function ReceiptTemplatePage() {
 									onChange={event => updateTemplate({ sellerAddress: event.target.value })}
 									rows={4}
 								/>
-							</div>
-						</SettingsSection>
-
-						<Separator />
-
-						<SettingsSection title="Appearance">
-							<div className="space-y-2">
-								<Label className={fieldLabelClass} htmlFor="receipt-accent">
-									Accent Color
-								</Label>
-								<div className="grid grid-cols-[64px_1fr] gap-2">
-									<Input
-										id="receipt-accent"
-										type="color"
-										value={template.accentColor}
-										onChange={event => updateTemplate({ accentColor: event.target.value })}
-										className={cn(fieldControlClass, "h-10 w-16 cursor-pointer p-1")}
-									/>
-									<Input
-										className={fieldControlClass}
-										value={template.accentColor}
-										onChange={event => updateTemplate({ accentColor: event.target.value })}
-									/>
-								</div>
 							</div>
 						</SettingsSection>
 					</CardContent>

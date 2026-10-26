@@ -67,7 +67,7 @@ export function LoginForm({
 						Welcome back
 					</div>
 					<h1 className="text-[clamp(2rem,3vw,2.5rem)] font-semibold leading-[1.05] tracking-[-0.05em] text-[var(--auth-foreground)]">
-						Sign in to <span className="text-[var(--auth-title-accent)]">QAcctg</span>
+						Sign in to <span className="text-[var(--auth-title-accent)]">QAccounting</span>
 					</h1>
 					<p className="mt-3 text-[15px] leading-6 text-[var(--auth-muted)]">
 						Access your journals, reports, and accounting workspace.

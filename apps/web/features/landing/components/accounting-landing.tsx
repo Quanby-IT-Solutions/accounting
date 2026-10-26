@@ -5,6 +5,8 @@ import Image from "next/image"
 import Link from "next/link"
 import { useTheme } from "next-themes"
 
+import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
+
 import { LANDING_SECTIONS, useLandingMotion } from "../lib/use-landing-motion"
 import styles from "./accounting-landing.module.css"
 import { AccountingSections } from "./accounting-sections"
@@ -41,25 +43,11 @@ function Arrow({ className }: { className?: string }) {
 
 function Brand({ onNavigate }: { onNavigate: () => void }) {
 	return (
-		<a
-			href="#home"
-			className={styles.brand}
-			aria-label="QAccounting by Quanby Solutions Inc. home"
-			onClick={onNavigate}
-		>
-			<Image
-				src="/qaccounting.png"
-				alt=""
-				width={44}
-				height={44}
-				className={styles.brandMark}
-				sizes="44px"
+		<a href="#home" className={styles.brand} aria-label="QAccounting home" onClick={onNavigate}>
+			<QAccountingBrand
+				className="max-sm:gap-2 max-sm:[&_[data-slot=brand-logo]]:size-9 max-sm:[&_[data-slot=brand-name]]:text-base [&_[data-slot=brand-tagline]]:text-[var(--landing-muted)] max-sm:[&_[data-slot=brand-tagline]]:text-[8px]"
 				priority
 			/>
-			<span>
-				<strong>QAccounting</strong>
-				<small>by Quanby Solutions Inc.</small>
-			</span>
 		</a>
 	)
 }
@@ -72,7 +60,14 @@ function WorkspacePreview() {
 		>
 			<div className={styles.previewTop}>
 				<span className={styles.previewTitle}>
-					<span className={styles.previewMark}>Q</span> Your accounting workspace
+					<Image
+						src="/QAS.jpeg"
+						alt=""
+						width={27}
+						height={27}
+						className="rounded-md bg-white object-contain p-0.5"
+					/>{" "}
+					Your accounting workspace
 				</span>
 				<span className={styles.exampleLabel}>Illustrative data</span>
 			</div>
@@ -426,15 +421,9 @@ export function AccountingLanding() {
 				</div>
 				<div className={styles.footerBottom}>
 					<div>
-						<Image
-							src="/quanby.png"
-							alt="Quanby Solutions Inc."
-							width={32}
-							height={32}
-							sizes="32px"
-						/>
+						<Image src="/QAS.jpeg" alt="QAccounting" width={32} height={32} sizes="32px" />
 						<p>
-							QAccounting by Quanby Solutions Inc.
+							QAccounting powered by Quanby Solutions Inc
 							<br />
 							<span>© {new Date().getFullYear()} All rights reserved.</span>
 						</p>

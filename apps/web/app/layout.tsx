@@ -10,8 +10,8 @@ import "@/core/styles/globals.css"
 import "@/services/orpc/orpc-server"
 
 export const metadata: Metadata = {
-	title: "Quanby",
-	description: "Quanby POS + Accounting",
+	title: "QAccounting",
+	description: "QAccounting powered by Quanby Solutions Inc",
 	icons: {
 		icon: "/QAS.jpeg",
 		apple: "/QAS.jpeg",

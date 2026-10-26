@@ -94,6 +94,7 @@ export type ReceiptPreviewData = {
 }
 
 export const RECEIPT_TEMPLATE_STORAGE_KEY = "quanby:v1:receipt-template"
+export const RECEIPT_TEMPLATE_ACCENT_COLOR = "#000000"
 
 export const DEFAULT_RECEIPT_TEMPLATE: ReceiptTemplateSettings = {
 	templateType: "vat_invoice",
@@ -105,7 +106,7 @@ export const DEFAULT_RECEIPT_TEMPLATE: ReceiptTemplateSettings = {
 	sellerTin: "",
 	sellerAddress: "",
 	documentTitle: "Invoice",
-	accentColor: "#ff4040",
+	accentColor: RECEIPT_TEMPLATE_ACCENT_COLOR,
 	footerHtml: "",
 	showVatBreakdown: true,
 	showDraftBadge: true,
@@ -183,9 +184,7 @@ export function sanitizeReceiptTemplate(
 			0,
 			60
 		),
-		accentColor: /^#[0-9a-f]{6}$/i.test(String(input.accentColor))
-			? String(input.accentColor)
-			: DEFAULT_RECEIPT_TEMPLATE.accentColor,
+		accentColor: RECEIPT_TEMPLATE_ACCENT_COLOR,
 		footerHtml: cleanReceiptHtml(
 			String(input.footerHtml || DEFAULT_RECEIPT_TEMPLATE.footerHtml)
 		).slice(0, 4000),
@@ -592,7 +591,7 @@ export const RECEIPT_DOCUMENT_CSS = `
 		width: 460px;
 	}
 	.qb-receipt-blue-rule {
-		background: var(--qb-receipt-accent, #05215a);
+		background: var(--qb-receipt-accent, #000000);
 		height: 12px;
 		width: 100%;
 	}
@@ -621,7 +620,7 @@ export const RECEIPT_DOCUMENT_CSS = `
 		width: 42px;
 	}
 	.qb-receipt-logo::before {
-		border: 4px solid var(--qb-receipt-accent, #d90000);
+		border: 4px solid var(--qb-receipt-accent, #000000);
 		border-radius: 999px;
 		content: "";
 		height: 24px;
@@ -631,7 +630,7 @@ export const RECEIPT_DOCUMENT_CSS = `
 		width: 24px;
 	}
 	.qb-receipt-logo span {
-		background: var(--qb-receipt-accent, #d90000);
+		background: var(--qb-receipt-accent, #000000);
 		border: 2px solid #ffffff;
 		border-radius: 999px;
 		height: 14px;
@@ -655,7 +654,7 @@ export const RECEIPT_DOCUMENT_CSS = `
 		line-height: 1;
 	}
 	.qb-receipt-brand-subtitle {
-		color: var(--qb-receipt-accent, #05215a);
+		color: var(--qb-receipt-accent, #000000);
 		font-size: 8px;
 		font-weight: 700;
 		line-height: 1.1;
@@ -672,7 +671,7 @@ export const RECEIPT_DOCUMENT_CSS = `
 	}
 	.qb-receipt-title {
 		align-items: flex-end;
-		color: var(--qb-receipt-accent, #05215a);
+		color: var(--qb-receipt-accent, #000000);
 		display: flex;
 		flex-direction: column;
 		font-size: 22px;
@@ -693,14 +692,14 @@ export const RECEIPT_DOCUMENT_CSS = `
 		line-height: 0.95;
 	}
 	.qb-receipt-title-subtitle {
-		color: #b91c1c;
+		color: #000000;
 		font-size: 15px;
 		font-weight: 700;
 		line-height: 1.05;
 		margin-top: 4px;
 	}
 	.qb-receipt-number {
-		color: var(--qb-receipt-accent, #ff0000);
+		color: var(--qb-receipt-accent, #000000);
 		font-family: "Times New Roman", serif;
 		font-size: 15px;
 		line-height: 1.1;
@@ -979,7 +978,7 @@ export const RECEIPT_DOCUMENT_CSS = `
 		text-transform: uppercase;
 	}
 	.qb-payment-number {
-		color: #b91c1c;
+		color: #000000;
 		font-family: "Times New Roman", serif;
 		font-size: 15px;
 		line-height: 1;

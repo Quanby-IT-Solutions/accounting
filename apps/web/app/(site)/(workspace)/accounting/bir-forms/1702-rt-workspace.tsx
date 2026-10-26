@@ -161,7 +161,7 @@ export function Bir1702RtWorkspace() {
 			description=""
 			breadcrumbs={[
 				{ label: "Dashboard", href: "/dashboard" },
-				{ label: "Quanby POS + Accounting", href: "/accounting" },
+				{ label: "QAccounting", href: "/accounting" },
 				{ label: "BIR Forms", href: "/accounting/bir-forms" },
 				{ label: meta.formNo },
 			]}

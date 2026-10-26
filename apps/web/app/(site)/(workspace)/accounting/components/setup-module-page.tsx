@@ -2,11 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import Image from "next/image"
-import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import {
 	ArrowLeft01Icon,
 	ArrowRight01Icon,
+	CheckmarkCircle02Icon,
 	LogoutIcon,
 	Search01Icon,
 } from "@hugeicons/core-free-icons"
@@ -14,6 +14,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import type { AppCapability } from "@repo/contracts"
 
+import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
@@ -69,7 +70,15 @@ export type SetupFormField = {
 	readOnly?: boolean
 	options?: readonly string[]
 	placeholder?: string
+	helpText?: string
 	visibleWhen?: (draft: SetupRecord) => boolean
+}
+
+export type SetupFormSection = {
+	id: string
+	title: string
+	description: string
+	fields: readonly string[]
 }
 
 export type SetupRequirement = {
@@ -104,6 +113,7 @@ export type SetupModulePageProps = {
 	tabs?: readonly SetupTab[]
 	columnsByTab?: Record<string, SetupColumn[]>
 	fields: SetupFormField[]
+	formSections?: readonly SetupFormSection[]
 	metrics: (records: SetupRecord[]) => SetupMetric[]
 	requirements: SetupRequirement[] | ((records: SetupRecord[]) => SetupRequirement[])
 	previewSections: SetupPreviewSection[]
@@ -154,18 +164,10 @@ export function SetupOnboardingShell({
 	)
 
 	return (
-		<main className="text-foreground min-h-screen bg-[image:var(--setup-background)] px-4 py-5 md:px-8 md:py-8">
+		<main className="text-foreground dark:bg-background min-h-screen bg-slate-50 px-4 py-5 md:px-8 md:py-8">
 			<div className="mx-auto flex w-full max-w-7xl flex-col gap-5">
 				<header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-					<div className="flex items-center gap-3">
-						<div className="bg-background rounded-2xl border p-2 shadow-sm">
-							<Image src="/quanby.png" alt="Quanby" width={44} height={44} priority />
-						</div>
-						<div>
-							<div className="text-foreground text-lg font-semibold">Quanby POS + Accounting</div>
-							<div className="text-foreground text-sm">Initial workspace setup</div>
-						</div>
-					</div>
+					<QAccountingBrand priority />
 					<div className="flex w-fit flex-wrap items-center gap-2">
 						<Badge
 							variant="outline"
@@ -297,6 +299,7 @@ export function SetupModulePage({
 	tabs = [],
 	columnsByTab,
 	fields,
+	formSections = [],
 	previewSections,
 	linkedActions = [],
 	formDescription,
@@ -376,7 +379,7 @@ export function SetupModulePage({
 
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "Quanby POS + Accounting", href: "/accounting" },
+		{ label: "QAccounting", href: "/accounting" },
 		{ label: category, href: categoryHref(category) },
 		{ label: shortTitle },
 	]
@@ -499,6 +502,236 @@ export function SetupModulePage({
 
 	function fieldLabel(key: string) {
 		return fieldByKey.get(key)?.label ?? key
+	}
+
+	function profileFieldComplete(field: SetupFormField, record: SetupRecord) {
+		const value = String(record[field.key] ?? "").trim()
+		return Boolean(value && (field.key !== "businessTaxRegime" || value !== "Unconfigured"))
+	}
+
+	function renderProfileField(field: SetupFormField, idPrefix: string) {
+		const id = `${idPrefix}-${field.key}`
+		const disabled = isSaving || isCompletingSetup || isUploadingImage
+		const inputClass =
+			"h-11 rounded-xl border-slate-200 bg-white px-3 text-sm shadow-none placeholder:text-slate-500 dark:placeholder:text-slate-400 focus-visible:border-[#204888] focus-visible:ring-[#204888]/10 dark:border-border dark:bg-background"
+		return (
+			<div
+				key={field.key}
+				className={
+					field.type === "textarea" || field.type === "image" || field.key === "businessStyle"
+						? "sm:col-span-2"
+						: "min-w-0"
+				}
+			>
+				<Label
+					htmlFor={id}
+					className="mb-2 block text-[13px] font-medium text-slate-700 dark:text-slate-200"
+				>
+					{field.label}
+					{field.required ? (
+						<span className="ml-1 text-[#d72f35]" aria-hidden="true">
+							*
+						</span>
+					) : null}
+					{field.readOnly ? (
+						<span className="ml-2 text-[10px] font-normal tracking-wide text-slate-500 uppercase dark:text-slate-400">
+							Automatic
+						</span>
+					) : null}
+				</Label>
+				{field.type === "image" ? (
+					<CompanyLogoUpload
+						id={id}
+						value={draft[field.key] ?? ""}
+						name={draft.tradeName || draft.legalName || "Company"}
+						disabled={disabled}
+						onChange={url => updateDraftValue(field.key, url)}
+						onBusyChange={setIsUploadingImage}
+					/>
+				) : field.type === "textarea" ? (
+					<Textarea
+						id={id}
+						value={draft[field.key] ?? ""}
+						placeholder={field.placeholder}
+						readOnly={field.readOnly}
+						disabled={disabled || field.readOnly}
+						required={field.required}
+						aria-describedby={field.helpText ? `${id}-help` : undefined}
+						onChange={event => updateDraftValue(field.key, event.target.value)}
+						className={`${inputClass} min-h-24 resize-y py-3`}
+					/>
+				) : field.type === "select" ? (
+					<select
+						id={id}
+						value={draft[field.key] ?? ""}
+						disabled={disabled || field.readOnly}
+						required={field.required}
+						aria-describedby={field.helpText ? `${id}-help` : undefined}
+						onChange={event => updateDraftValue(field.key, event.target.value)}
+						className={`${inputClass} text-foreground w-full border outline-none focus-visible:ring-4`}
+					>
+						<option value="">Select {field.label.toLowerCase()}</option>
+						{(fieldOptions?.[field.key] ?? field.options)?.map(option => (
+							<option key={option} value={option}>
+								{option}
+							</option>
+						))}
+					</select>
+				) : (
+					<div className="relative">
+						<Input
+							id={id}
+							type={
+								field.type === "number"
+									? "number"
+									: field.type === "date"
+										? "date"
+										: field.key === "registeredEmail"
+											? "email"
+											: field.key === "registeredPhone"
+												? "tel"
+												: "text"
+							}
+							value={draft[field.key] ?? ""}
+							readOnly={field.readOnly}
+							disabled={disabled || field.readOnly}
+							required={field.required}
+							placeholder={field.placeholder}
+							aria-describedby={field.helpText ? `${id}-help` : undefined}
+							onChange={event => updateDraftValue(field.key, event.target.value)}
+							className={`${inputClass} ${field.readOnly ? "bg-slate-50 text-slate-500" : ""}`}
+						/>
+					</div>
+				)}
+				{field.helpText ? (
+					<p
+						id={`${id}-help`}
+						className="mt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400"
+					>
+						{field.helpText}
+					</p>
+				) : null}
+			</div>
+		)
+	}
+
+	function renderProfileForm(idPrefix: string, showRail = false) {
+		const requiredFields = fields.filter(
+			field => field.required && (field.visibleWhen?.(draft) ?? true)
+		)
+		const completedFields = requiredFields.filter(field =>
+			profileFieldComplete(field, draft)
+		).length
+		return (
+			<div
+				className={
+					showRail
+						? "grid items-start gap-6 lg:grid-cols-[232px_minmax(0,1fr)] lg:gap-8"
+						: "min-w-0"
+				}
+			>
+				{showRail ? (
+					<aside className="lg:sticky lg:top-6">
+						<div className="overflow-hidden rounded-2xl border border-[#204888]/10 bg-[#152b4d] p-5 text-white shadow-sm">
+							<div className="text-[10px] font-semibold tracking-[0.18em] text-blue-200 uppercase">
+								Company setup
+							</div>
+							<h2 className="mt-3 text-xl font-semibold tracking-tight">Make it yours.</h2>
+							<p className="mt-2 text-xs leading-5 text-slate-300">
+								These details appear on your invoices, tax forms, and financial reports.
+							</p>
+							<div className="mt-6 flex items-baseline justify-between text-xs">
+								<span className="text-slate-300">Required fields</span>
+								<span className="font-semibold tabular-nums">
+									{completedFields}
+									<span className="font-normal text-slate-400"> / {requiredFields.length}</span>
+								</span>
+							</div>
+							<div
+								role="progressbar"
+								aria-label="Company details entered"
+								aria-valuemin={0}
+								aria-valuemax={requiredFields.length}
+								aria-valuenow={completedFields}
+								className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/15"
+							>
+								<div
+									className="h-full rounded-full bg-white transition-[width] motion-reduce:transition-none"
+									style={{
+										width: `${requiredFields.length ? (completedFields / requiredFields.length) * 100 : 0}%`,
+									}}
+								/>
+							</div>
+						</div>
+						<nav
+							aria-label="Company profile sections"
+							className="mt-3 grid grid-cols-2 gap-1 lg:grid-cols-1"
+						>
+							{formSections.map((section, index) => {
+								const required = section.fields
+									.map(key => fieldByKey.get(key))
+									.filter((field): field is SetupFormField => Boolean(field?.required))
+								const complete =
+									required.length > 0 && required.every(field => profileFieldComplete(field, draft))
+								return (
+									<a
+										key={section.id}
+										href={`#${idPrefix}-${section.id}`}
+										className="group text-foreground dark:hover:bg-card flex items-center gap-3 rounded-xl px-3 py-3 text-[13px] font-medium transition-colors hover:bg-white hover:text-[#204888] focus-visible:outline-2 focus-visible:outline-[#204888] dark:hover:text-blue-200"
+									>
+										<span
+											className={`flex size-7 shrink-0 items-center justify-center rounded-lg border text-[11px] ${complete ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "dark:border-border dark:bg-card border-slate-200 bg-white text-slate-500 dark:text-slate-400"}`}
+										>
+											{complete ? (
+												<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-4" />
+											) : (
+												`0${index + 1}`
+											)}
+										</span>
+										{section.title}
+									</a>
+								)
+							})}
+						</nav>
+					</aside>
+				) : null}
+				<div className="min-w-0 space-y-5">
+					{formSections.map((section, index) => (
+						<section
+							key={section.id}
+							id={`${idPrefix}-${section.id}`}
+							aria-labelledby={`${idPrefix}-${section.id}-title`}
+							className="dark:border-border dark:bg-card scroll-mt-6 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_2px_8px_-4px_rgba(15,23,42,0.10)]"
+						>
+							<div className="dark:border-border flex items-start gap-3 border-b border-slate-100 px-5 py-5 sm:px-6">
+								<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[#204888]/7 text-xs font-semibold text-[#204888] dark:text-blue-300">
+									0{index + 1}
+								</span>
+								<div>
+									<h2
+										id={`${idPrefix}-${section.id}-title`}
+										className="dark:text-foreground text-sm font-semibold tracking-tight text-slate-900"
+									>
+										{section.title}
+									</h2>
+									<p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
+										{section.description}
+									</p>
+								</div>
+							</div>
+							<div className="grid gap-x-5 gap-y-5 p-5 sm:grid-cols-2 sm:p-6">
+								{section.fields
+									.map(key => fieldByKey.get(key))
+									.filter((field): field is SetupFormField =>
+										Boolean(field && (field.visibleWhen?.(draft) ?? true))
+									)
+									.map(field => renderProfileField(field, idPrefix))}
+							</div>
+						</section>
+					))}
+				</div>
+			</div>
+		)
 	}
 
 	function openCreate() {
@@ -878,9 +1111,15 @@ export function SetupModulePage({
 
 	const recordDialog = (
 		<Dialog open={dialogMode !== null} onOpenChange={open => !open && closeRecordDialog()}>
-			<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
-				<DialogHeader>
-					<DialogTitle>
+			<DialogContent
+				className={
+					profileLayout
+						? "max-h-[90vh] gap-0 overflow-y-auto rounded-2xl p-0 sm:max-w-4xl"
+						: "max-h-[90vh] overflow-y-auto sm:max-w-3xl"
+				}
+			>
+				<DialogHeader className={profileLayout ? "border-b px-6 py-5" : undefined}>
+					<DialogTitle className={profileLayout ? "text-lg font-semibold" : undefined}>
 						{dialogMode === "view"
 							? `View ${shortTitle}`
 							: dialogMode === "edit"
@@ -920,6 +1159,10 @@ export function SetupModulePage({
 								</div>
 							</div>
 						))}
+					</div>
+				) : profileLayout && formSections.length ? (
+					<div className="dark:bg-background bg-slate-50 p-4 sm:p-6">
+						{renderProfileForm(shortTitle)}
 					</div>
 				) : (
 					<div className="grid gap-4 sm:grid-cols-2">
@@ -1010,7 +1253,13 @@ export function SetupModulePage({
 					</div>
 				) : null}
 
-				<DialogFooter>
+				<DialogFooter
+					className={
+						profileLayout
+							? "dark:bg-card sticky bottom-0 z-10 rounded-b-2xl bg-white px-6 py-4"
+							: undefined
+					}
+				>
 					<Button type="button" variant="outline" onClick={closeRecordDialog}>
 						{dialogMode === "view" ? "Close" : "Cancel"}
 					</Button>
@@ -1036,20 +1285,10 @@ export function SetupModulePage({
 
 	if (isOnboarding) {
 		return (
-			<main className="text-foreground min-h-screen bg-[image:var(--setup-background)] px-4 py-5 md:px-8 md:py-8">
+			<main className="text-foreground dark:bg-background min-h-screen bg-slate-50 px-4 py-5 md:px-8 md:py-8">
 				<div className="mx-auto flex w-full max-w-7xl flex-col gap-5">
 					<header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-						<div className="flex items-center gap-3">
-							<div className="bg-background rounded-2xl border p-2 shadow-sm">
-								<Image src="/quanby.png" alt="Quanby" width={44} height={44} priority />
-							</div>
-							<div>
-								<div className="text-foreground text-lg font-semibold">Quanby POS + Accounting</div>
-								<div className="text-sm text-slate-600 dark:text-slate-300">
-									Initial workspace setup
-								</div>
-							</div>
-						</div>
+						<QAccountingBrand priority />
 						<div className="flex w-fit flex-wrap items-center gap-2">
 							<Badge
 								variant="outline"
@@ -1075,26 +1314,51 @@ export function SetupModulePage({
 						disabled={isSaving || isCompletingSetup || isUploadingImage || isRowActionSaving}
 					/>
 
-					<section className="bg-background mx-auto w-full max-w-5xl rounded-3xl border shadow-2xl shadow-slate-900/10">
-						<div className="border-b px-5 py-5 md:px-7">
+					<section
+						className={
+							profileLayout
+								? "mx-auto w-full max-w-6xl pb-2"
+								: "bg-background mx-auto w-full max-w-5xl rounded-3xl border shadow-2xl shadow-slate-900/10"
+						}
+					>
+						<div className={profileLayout ? "pt-4 pb-7 sm:pt-6" : "border-b px-5 py-5 md:px-7"}>
 							<div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
 								<div>
-									<Badge className="bg-[#204888] text-white hover:bg-[#204888]">
-										Workspace setup
-									</Badge>
-									<h1 className="text-foreground mt-3 text-2xl font-semibold tracking-tight md:text-3xl">
+									{profileLayout ? (
+										<p className="text-[11px] font-semibold tracking-[0.18em] text-[#204888] uppercase dark:text-blue-300">
+											Your business workspace
+										</p>
+									) : (
+										<Badge className="bg-[#204888] text-white hover:bg-[#204888]">
+											Workspace setup
+										</Badge>
+									)}
+									<h1
+										className={
+											profileLayout
+												? "dark:text-foreground mt-2 text-3xl font-semibold tracking-tight text-[#152b4d] md:text-4xl"
+												: "text-foreground mt-3 text-2xl font-semibold tracking-tight md:text-3xl"
+										}
+									>
 										{title}
 									</h1>
-									<p className="mt-2 max-w-2xl text-sm text-slate-600 md:text-base dark:text-slate-300">
+									<p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-500 dark:text-slate-400">
 										{description}
 									</p>
 								</div>
+								{profileLayout ? (
+									<p className="shrink-0 text-xs text-slate-600 md:pt-8 dark:text-slate-400">
+										<span className="text-[#d72f35]">*</span> Required information
+									</p>
+								) : null}
 							</div>
 						</div>
 
 						{beforeContent ? <div className="px-5 pt-5 md:px-7">{beforeContent}</div> : null}
 
-						{!showOnboardingRecords ? (
+						{!showOnboardingRecords && profileLayout && formSections.length ? (
+							renderProfileForm(`onboarding-${shortTitle}`, true)
+						) : !showOnboardingRecords ? (
 							<div className="p-5 md:p-7">
 								<div className="grid gap-4 sm:grid-cols-2">
 									{fields
@@ -1301,13 +1565,27 @@ export function SetupModulePage({
 							</div>
 						) : null}
 
-						{formError ? (
+						{formError && !profileLayout ? (
 							<div className="border-destructive/40 bg-destructive/5 text-destructive mx-5 mb-4 rounded-2xl border p-3 text-sm md:mx-7">
 								{formError}
 							</div>
 						) : null}
 
-						<footer className="bg-muted/30 flex flex-col-reverse gap-3 rounded-b-3xl border-t px-5 py-4 sm:flex-row sm:items-center sm:justify-between md:px-7">
+						<footer
+							className={
+								profileLayout
+									? "dark:border-border dark:bg-card/95 sticky bottom-4 z-20 mt-6 flex flex-col-reverse gap-3 rounded-2xl border border-slate-200 bg-white/95 px-5 py-4 shadow-[0_8px_32px_-12px_rgba(15,23,42,0.2)] backdrop-blur-md sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
+									: "bg-muted/30 flex flex-col-reverse gap-3 rounded-b-3xl border-t px-5 py-4 sm:flex-row sm:items-center sm:justify-between md:px-7"
+							}
+						>
+							{profileLayout && formError ? (
+								<p
+									role="alert"
+									className="border-destructive/20 bg-destructive/5 text-destructive order-last w-full rounded-xl border px-3 py-2.5 text-sm sm:order-first"
+								>
+									{formError}
+								</p>
+							) : null}
 							<Button
 								type="button"
 								variant="outline"
@@ -1333,6 +1611,11 @@ export function SetupModulePage({
 								size="lg"
 								disabled={isCompletingSetup || isUploadingImage || isRowActionSaving}
 								onClick={continueOnboarding}
+								className={
+									profileLayout
+										? "h-11 rounded-xl bg-[#204888] px-5 text-white hover:bg-[#173764]"
+										: undefined
+								}
 							>
 								{isCompletingSetup
 									? nextStep
@@ -1357,7 +1640,7 @@ export function SetupModulePage({
 			description={description}
 			breadcrumbs={breadcrumbs}
 			headerChildren={
-				canCreateRecord ? (
+				canCreateRecord && !profileLayout ? (
 					<Button type="button" onClick={openCreate}>
 						Add {shortTitle}
 					</Button>
@@ -1376,73 +1659,140 @@ export function SetupModulePage({
 				) : null}
 
 				{profileLayout && profileRecord ? (
-					<section className="bg-card rounded-lg border p-5 sm:p-6">
-						<div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-							<div className="flex min-w-0 items-center gap-3">
-								<div className="bg-background text-foreground flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border text-lg font-semibold">
-									{profileRecord.logoUrl ? (
-										<Image
-											src={profileRecord.logoUrl}
-											alt={
-												profileRecord.logoAlt ||
-												`${profileRecord.tradeName || profileRecord.legalName} logo`
-											}
-											width={56}
-											height={56}
-											className="size-full object-contain p-1"
-											unoptimized
-										/>
-									) : (
-										String(profileRecord.tradeName || profileRecord.legalName || shortTitle)
-											.split(/\s+/)
-											.filter(Boolean)
-											.slice(0, 2)
-											.map(word => word[0]?.toUpperCase())
-											.join("") || "CP"
-									)}
-								</div>
-								<div className="min-w-0">
-									<div className="flex flex-wrap items-center gap-2">
-										<h2 className="text-foreground text-lg font-semibold break-words">
-											{profileRecord.legalName}
-										</h2>
-										<span
-											className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${getStatusChipClass(profileRecord.status)}`}
-										>
-											{profileRecord.status}
-										</span>
+					<div className="space-y-5">
+						<section className="dark:border-border dark:bg-card overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+							<div className="h-1.5 bg-[#204888]" />
+							<div className="flex flex-col gap-5 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-7">
+								<div className="flex min-w-0 items-center gap-4">
+									<div className="dark:border-border dark:bg-background flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 text-2xl font-semibold text-[#204888] dark:text-blue-300">
+										{profileRecord.logoUrl ? (
+											<Image
+												src={profileRecord.logoUrl}
+												alt={
+													profileRecord.logoAlt ||
+													`${profileRecord.tradeName || profileRecord.legalName} logo`
+												}
+												width={80}
+												height={80}
+												className="size-full object-contain p-2"
+												unoptimized
+											/>
+										) : (
+											String(
+												profileRecord.tradeName || profileRecord.legalName || "Company Profile"
+											)
+												.split(/\s+/)
+												.filter(Boolean)
+												.slice(0, 2)
+												.map(word => word[0]?.toUpperCase())
+												.join("")
+										)}
 									</div>
-									<p className="text-muted-foreground mt-1 text-sm break-words">
-										{profileRecord.tradeName}
-									</p>
+									<div className="min-w-0">
+										<p className="mb-2 text-[10px] font-semibold tracking-[0.18em] text-slate-500 uppercase dark:text-slate-400">
+											Your company
+										</p>
+										<h2 className="dark:text-foreground text-xl font-semibold tracking-tight break-words text-[#152b4d] sm:text-2xl">
+											{profileRecord.legalName || "Complete your company profile"}
+										</h2>
+										<div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-slate-500">
+											{profileRecord.tradeName ? <span>{profileRecord.tradeName}</span> : null}
+											<span
+												className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${getStatusChipClass(profileRecord.status)}`}
+											>
+												{profileRecord.status}
+											</span>
+										</div>
+									</div>
+								</div>
+								<div className="flex shrink-0 gap-2">
+									<Button
+										type="button"
+										variant="outline"
+										className="h-10 rounded-xl px-4"
+										onClick={() => openView(profileRecord)}
+									>
+										View Record
+									</Button>
+									<Button
+										type="button"
+										className="h-10 rounded-xl bg-[#204888] px-4 text-white hover:bg-[#173764]"
+										onClick={() => openEdit(profileRecord)}
+									>
+										Edit Profile
+									</Button>
 								</div>
 							</div>
-							<div className="flex shrink-0 flex-wrap gap-2">
-								<Button type="button" variant="outline" onClick={() => openView(profileRecord)}>
-									View Record
-								</Button>
-								<Button type="button" onClick={() => openEdit(profileRecord)}>
-									Edit Profile
-								</Button>
-							</div>
-						</div>
-						<dl className="mt-6 grid gap-x-8 gap-y-5 border-t pt-5 sm:grid-cols-2 lg:grid-cols-3">
-							{[
-								"tin",
-								"rdoCode",
-								"businessTaxRegime",
-								"issuingScope",
-								"registeredEmail",
-								"businessAddress",
-							].map(fieldKey => (
-								<div key={fieldKey} className="min-w-0">
-									<dt className="text-muted-foreground text-xs">{fieldLabel(fieldKey)}</dt>
-									<dd className="text-foreground mt-1 text-sm break-words">
-										{profileRecord[fieldKey] || "—"}
-									</dd>
-								</div>
+							<dl className="dark:border-border dark:bg-background/40 grid gap-4 border-t border-slate-100 bg-slate-50/60 px-5 py-4 sm:grid-cols-3 sm:px-7">
+								{["tin", "businessTaxRegime", "issuingScope"].map(key => (
+									<div key={key}>
+										<dt className="text-[11px] text-slate-500 dark:text-slate-400">
+											{fieldLabel(key)}
+										</dt>
+										<dd className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
+											{profileRecord[key] || "Not provided"}
+										</dd>
+									</div>
+								))}
+							</dl>
+						</section>
+						<div className="grid items-start gap-5 xl:grid-cols-2">
+							{formSections.map((section, index) => (
+								<section
+									key={section.id}
+									className="dark:border-border dark:bg-card overflow-hidden rounded-2xl border border-slate-200 bg-white"
+								>
+									<div className="dark:border-border flex items-center gap-3 border-b border-slate-100 px-5 py-4">
+										<span className="flex size-7 items-center justify-center rounded-lg bg-[#204888]/7 text-[11px] font-semibold text-[#204888] dark:text-blue-300">
+											0{index + 1}
+										</span>
+										<h3 className="text-sm font-semibold">{section.title}</h3>
+									</div>
+									<dl className="grid gap-x-6 gap-y-5 p-5 sm:grid-cols-2">
+										{section.fields
+											.filter(key => key !== "logoUrl")
+											.filter(key => fieldByKey.get(key)?.visibleWhen?.(profileRecord) ?? true)
+											.map(key => (
+												<div
+													key={key}
+													className={key === "businessAddress" ? "sm:col-span-2" : "min-w-0"}
+												>
+													<dt className="text-xs text-slate-500 dark:text-slate-400">
+														{fieldLabel(key)}
+													</dt>
+													<dd className="mt-1.5 text-sm leading-relaxed break-words text-slate-700 dark:text-slate-200">
+														{profileRecord[key] || (
+															<span className="text-slate-500 dark:text-slate-400">
+																Not provided
+															</span>
+														)}
+													</dd>
+												</div>
+											))}
+									</dl>
+								</section>
 							))}
-						</dl>
+						</div>
+					</div>
+				) : profileLayout ? (
+					<section className="dark:border-border dark:bg-card rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center">
+						<div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-[#204888]/7 text-sm font-semibold text-[#204888] dark:text-blue-300">
+							01
+						</div>
+						<h2 className="mt-5 text-xl font-semibold tracking-tight">
+							Let’s introduce your company
+						</h2>
+						<p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-500">
+							Add your registered business details to personalize invoices and keep your reports
+							consistent.
+						</p>
+						<Button
+							type="button"
+							className="mt-6 h-11 rounded-xl bg-[#204888] px-5 text-white hover:bg-[#173764]"
+							onClick={openCreate}
+						>
+							Set up company profile
+						</Button>
 					</section>
 				) : (
 					<div className="bg-card min-w-0 rounded-lg border p-4">

@@ -254,7 +254,7 @@ test("progress provider uses company-scoped explicit skip and finish mutations a
 	])
 })
 
-async function templateFixture(companyDraft) {
+async function templateFixture(companyDraft, storedTemplate) {
 	const runtime = hooks(),
 		requests = [],
 		mutations = [],
@@ -275,7 +275,14 @@ async function templateFixture(companyDraft) {
 		showVatBreakdown: true,
 		showDraftBadge: true,
 	}
-	const query = { isSuccess: false, isFetching: false, isError: false, data: undefined }
+	const query = {
+		isSuccess: Boolean(storedTemplate),
+		isFetching: false,
+		isError: false,
+		data: storedTemplate
+			? { ...defaults, id: 7, companyId: "company-a", ...storedTemplate }
+			: undefined,
+	}
 	const { default: Page } = load(
 		`${accounting}/receipt-template/page.tsx`,
 		{
@@ -316,6 +323,7 @@ async function templateFixture(companyDraft) {
 			},
 			"@/features/sales-invoice-official-receipt/lib/receipt-template": {
 				DEFAULT_RECEIPT_TEMPLATE: defaults,
+				RECEIPT_TEMPLATE_ACCENT_COLOR: "#000000",
 			},
 			"../components/setup-loading-skeleton": { SetupLoadingSkeleton: "SetupLoadingSkeleton" },
 			"../components/setup-module-page": { SetupOnboardingShell: "SetupOnboardingShell" },
@@ -338,7 +346,7 @@ async function templateFixture(companyDraft) {
 			return {
 				ok: true,
 				json: async () => ({
-					companyId: null,
+					companyId: storedTemplate ? query.data.companyId : null,
 					companyName: "",
 					issuingScope: "goods_and_services",
 				}),
@@ -348,6 +356,7 @@ async function templateFixture(companyDraft) {
 	runtime.render(Page)
 	await settle()
 	let tree = runtime.render(Page)
+	tree = runtime.render(Page)
 	return {
 		requests,
 		mutations,
@@ -378,6 +387,12 @@ test("template previews render before any Company Profile save without writing r
 	assert.deepEqual(fixture.requests, [["/api/setup/issuing-scope", "GET"]])
 	assert.deepEqual(fixture.mutations, [])
 	assert.deepEqual(fixture.skipped, [])
+	assert.equal(
+		nodes(fixture.tree).find(node => node.type === "ReceiptDocument").props.template.accentColor,
+		"#000000"
+	)
+	assert.equal(fixture.field("receipt-accent"), undefined)
+	assert.doesNotMatch(text(fixture.tree), /Accent Color|Appearance/)
 })
 
 test("saving a template after skipping company creates only the selected company template", async () => {
@@ -391,7 +406,28 @@ test("saving a template after skipping company creates only the selected company
 	assert.equal(fixture.mutations.length, 1)
 	assert.equal(fixture.mutations[0].companyId, "new-company")
 	assert.equal(fixture.mutations[0].brandName, "My Company")
+	assert.equal(fixture.mutations[0].accentColor, "#000000")
 	assert.deepEqual(fixture.routed, ["/accounting/opening-trial-balance"])
+})
+
+test("an existing colored template loads and saves in black while retaining its company branding", async () => {
+	const fixture = await templateFixture(undefined, {
+		brandName: "Customer Company",
+		accentColor: "#204888",
+	})
+	const preview = nodes(fixture.tree).find(node => node.type === "ReceiptDocument")
+	assert.ok(preview)
+	assert.equal(preview.props.template.accentColor, "#000000")
+	assert.equal(preview.props.template.brandName, "Customer Company")
+	assert.deepEqual(fixture.mutations, [])
+	fixture.field("receipt-brand").props.onChange({ target: { value: "Customer Company Updated" } })
+	fixture.render()
+	await fixture.button("Save Template").props.onClick()
+	assert.equal(fixture.mutations.length, 1)
+	assert.equal(fixture.mutations[0].accentColor, "#000000")
+	assert.equal(fixture.mutations[0].brandName, "Customer Company Updated")
+	assert.equal(fixture.mutations[0].companyId, "company-a")
+	assert.deepEqual(fixture.skipped, [])
 })
 
 test("blank template names preserve the draft and keep onboarding on Template", async () => {

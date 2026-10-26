@@ -287,7 +287,7 @@ const faqs: { category: FaqCategory; question: string; answer: string }[] = [
 		category: "General",
 		question: "What is QAccounting?",
 		answer:
-			"QAccounting by Quanby Solutions Inc. brings accounting source documents, payments, books of accounts, financial reports and supported BIR report and form preparation into one web workspace.",
+			"QAccounting powered by Quanby Solutions Inc brings accounting source documents, payments, books of accounts, financial reports and supported BIR report and form preparation into one web workspace.",
 	},
 	{
 		category: "General",

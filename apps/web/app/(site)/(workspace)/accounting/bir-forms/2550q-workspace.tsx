@@ -395,7 +395,7 @@ export function Bir2550QWorkspace() {
 			description=""
 			breadcrumbs={[
 				{ label: "Dashboard", href: "/dashboard" },
-				{ label: "Quanby POS + Accounting", href: "/accounting" },
+				{ label: "QAccounting", href: "/accounting" },
 				{ label: "BIR Forms", href: "/accounting/bir-forms" },
 				{ label: meta.formNo },
 			]}

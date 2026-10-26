@@ -56,7 +56,7 @@ export function SetupStepNavigation({ disabled = false }: { disabled?: boolean }
 									event.preventDefault()
 									void navigate(step.href)
 								}}
-								className={`rounded-xl border px-3 py-3 text-left transition ${isActive ? "border-[#d72f35] bg-[#d72f35] text-white shadow-sm" : isDone ? "border-[#204888]/20 bg-[#204888]/10 text-[#204888] dark:text-blue-300" : "bg-background dark:border-border border-slate-200 text-slate-700 hover:bg-[#204888]/5 dark:text-slate-300"} ${pending || disabled ? "pointer-events-none opacity-60" : ""}`}
+								className={`rounded-xl border px-3 py-3 text-left transition ${isActive ? "border-[#d72f35] bg-[#d72f35] text-white shadow-sm" : isDone ? "border-[#204888]/20 bg-blue-50 text-[#204888] dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200" : "dark:border-border border-slate-200 bg-white text-slate-700 hover:bg-[#204888]/5 dark:bg-slate-900 dark:text-slate-200"} ${pending || disabled ? "pointer-events-none opacity-60" : ""}`}
 							>
 								<div className="flex items-center gap-2">
 									<span
@@ -71,12 +71,12 @@ export function SetupStepNavigation({ disabled = false }: { disabled?: boolean }
 									<span className="truncate text-sm font-semibold">{step.label}</span>
 								</div>
 								<div
-									className={`mt-1 truncate text-xs ${isActive ? "text-white/85" : "text-muted-foreground"}`}
+									className={`mt-1 truncate text-xs ${isActive ? "text-white" : "text-slate-600 dark:text-slate-300"}`}
 								>
 									{step.title}
 								</div>
 								<div
-									className={`mt-1 text-[11px] ${isActive ? "text-white/85" : "text-muted-foreground"}`}
+									className={`mt-1 text-[11px] ${isActive ? "text-white" : "text-slate-600 dark:text-slate-300"}`}
 								>
 									{setupStepStatus(state, step.key)}
 								</div>
@@ -124,7 +124,13 @@ export function SkipSetupStepButton({
 	}
 	return (
 		<div className="flex flex-col items-start gap-1">
-			<Button type="button" variant="ghost" disabled={disabled || pending} onClick={skip}>
+			<Button
+				type="button"
+				variant="ghost"
+				disabled={disabled || pending}
+				onClick={skip}
+				className="text-muted-foreground hover:text-foreground"
+			>
 				{pending ? "Skipping..." : step === "opening" ? "Skip and open workspace" : "Skip for now"}
 			</Button>
 			{error ? (

@@ -4,6 +4,7 @@ import { getApiErrorMessage } from "@/core/lib/api-error"
 
 import {
 	SetupModulePage,
+	type SetupFormSection,
 	type SetupRecord,
 	type SetupRequirement,
 } from "../components/setup-module-page"
@@ -27,13 +28,54 @@ const SCOPE_LABEL_BY_VALUE: Record<string, string> = {
 const EMPTY_COMPANY_DRAFT: Partial<SetupRecord> = {
 	status: "Active",
 	branchCode: "00000",
-	profileAccentColor: "#204888",
 	businessTaxRegime: "Unconfigured",
 	issuingScope: "Goods and Services",
 	invoiceStrategy: "single_mixed",
 	defaultGoodsInvoiceTitle: "Sales Invoice",
 	defaultServicesInvoiceTitle: "Service Invoice",
 }
+
+const COMPANY_FORM_SECTIONS: readonly SetupFormSection[] = [
+	{
+		id: "identity",
+		title: "Company identity",
+		description: "Introduce your business with its registered name and branding.",
+		fields: ["legalName", "tradeName", "businessStyle", "logoUrl"],
+	},
+	{
+		id: "registration",
+		title: "BIR registration",
+		description: "Use the details on your Certificate of Registration and company permits.",
+		fields: [
+			"tin",
+			"branchCode",
+			"rdoCode",
+			"birCertificateOfRegistrationNo",
+			"ptuAccreditationNo",
+		],
+	},
+	{
+		id: "contact",
+		title: "Registered contact",
+		description: "The official address and contact information for this company.",
+		fields: ["businessAddress", "zipCode", "registeredEmail", "registeredPhone"],
+	},
+	{
+		id: "tax-invoicing",
+		title: "Tax & invoicing",
+		description: "Set the tax registration and invoice details that apply to your business.",
+		fields: [
+			"businessTaxRegime",
+			"vatTaxpayerClassification",
+			"taxRelief",
+			"taxReliefDetails",
+			"issuingScope",
+			"dtiPsicDescriptor",
+			"defaultGoodsInvoiceTitle",
+			"defaultServicesInvoiceTitle",
+		],
+	},
+]
 
 async function loadCompanyProfile(): Promise<SetupRecord[]> {
 	const response = await fetch("/api/setup/module-records?module=company-profile", {
@@ -167,7 +209,7 @@ export default function CompanyProfilePage() {
 		<SetupModulePage
 			title="Company Profile"
 			shortTitle="Company Profile"
-			description="Maintain taxpayer identity, BIR registration, tax-regime eligibility, and company contact details."
+			description="Set up your company’s identity, registration, and contact details. We’ll use these across your invoices and reports."
 			category="Setup"
 			accessCapability="setup.company_profile"
 			setupStep="company"
@@ -178,6 +220,8 @@ export default function CompanyProfilePage() {
 			restoreStatus="Active"
 			maxRecords={1}
 			profileLayout
+			formSections={COMPANY_FORM_SECTIONS}
+			formDescription="Update your company’s registered details. Fields marked with an asterisk are required."
 			columns={[
 				{ key: "legalName", label: "Registered Name", subKey: "tradeName" },
 				{ key: "logoUrl", label: "Logo", subKey: "logoAlt" },
@@ -188,25 +232,44 @@ export default function CompanyProfilePage() {
 				{ key: "registeredEmail", label: "Contact", subKey: "registeredPhone" },
 			]}
 			fields={[
-				{ key: "legalName", label: "Registered Name", required: true },
-				{ key: "tradeName", label: "Trade Name", required: true },
-				{ key: "logoUrl", label: "Company Logo", type: "image" },
 				{
-					key: "profileAccentColor",
-					label: "Profile Accent Color",
-					placeholder: "#0b5fff",
+					key: "legalName",
+					label: "Registered Name",
+					required: true,
+					placeholder: "Company name on your BIR registration",
 				},
+				{
+					key: "tradeName",
+					label: "Trade Name",
+					required: true,
+					placeholder: "Name your customers know",
+				},
+				{ key: "logoUrl", label: "Company Logo", type: "image" },
 				{ key: "tin", label: "TIN", required: true, placeholder: "000-000-000-000" },
 				{ key: "branchCode", label: "Branch Code", required: true, placeholder: "00000" },
-				{ key: "rdoCode", label: "RDO Code", required: true },
-				{ key: "birCertificateOfRegistrationNo", label: "BIR COR No.", required: true },
+				{
+					key: "rdoCode",
+					label: "RDO Code",
+					required: true,
+					placeholder: "Revenue District Office code",
+				},
+				{
+					key: "birCertificateOfRegistrationNo",
+					label: "BIR COR No.",
+					required: true,
+					placeholder: "Certificate of Registration number",
+				},
 				{
 					key: "ptuAccreditationNo",
 					label: "PTU / Accreditation No.",
 					required: true,
 					placeholder: "Enter the company’s PTU / accreditation number",
 				},
-				{ key: "businessStyle", label: "Business Style" },
+				{
+					key: "businessStyle",
+					label: "Business Style",
+					placeholder: "Registered business activity",
+				},
 				{
 					key: "issuingScope",
 					label: "Issuing Scope",
@@ -232,15 +295,31 @@ export default function CompanyProfilePage() {
 					readOnly: true,
 					placeholder: "Service Invoice",
 				},
-				{ key: "businessAddress", label: "Registered Address", type: "textarea", required: true },
+				{
+					key: "businessAddress",
+					label: "Registered Address",
+					type: "textarea",
+					required: true,
+					placeholder: "Building, street, barangay, city, and province",
+				},
 				{
 					key: "zipCode",
 					label: "ZIP Code",
 					required: true,
 					placeholder: "Enter the registered ZIP code",
 				},
-				{ key: "registeredEmail", label: "Registered Email", required: true },
-				{ key: "registeredPhone", label: "Registered Phone", required: true },
+				{
+					key: "registeredEmail",
+					label: "Registered Email",
+					required: true,
+					placeholder: "Email for company correspondence",
+				},
+				{
+					key: "registeredPhone",
+					label: "Registered Phone",
+					required: true,
+					placeholder: "Company contact number",
+				},
 				{
 					key: "businessTaxRegime",
 					label: "Business Tax Registration",
@@ -290,7 +369,6 @@ export default function CompanyProfilePage() {
 						"legalName",
 						"tradeName",
 						"logoUrl",
-						"profileAccentColor",
 						"tin",
 						"branchCode",
 						"rdoCode",

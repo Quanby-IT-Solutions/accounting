@@ -1,6 +1,9 @@
 import {
 	buildReceiptDocumentMarkup,
+	buildReceiptExportHtml,
 	DEFAULT_RECEIPT_TEMPLATE,
+	RECEIPT_DOCUMENT_CSS,
+	RECEIPT_TEMPLATE_ACCENT_COLOR,
 	sanitizeReceiptTemplate,
 } from "@repo/contracts/receipt-template"
 
@@ -23,6 +26,47 @@ const receipt = {
 } as const
 
 describe("receipt HTML sinks", () => {
+	it.each([
+		"vat_invoice",
+		"non_vat_invoice",
+		"vat_exempt_invoice",
+		"vat_zero_rated_invoice",
+		"non_vat_mixed_invoice",
+		"payment_receipt",
+	] as const)(
+		"renders existing colored %s templates in black without mutating them",
+		templateType => {
+			const historical = {
+				...DEFAULT_RECEIPT_TEMPLATE,
+				templateType,
+				accentColor: "#ca0083",
+				brandName: "Customer Company",
+				footerHtml: "Preserved footer",
+			}
+			const snapshot = { ...historical }
+			expect(DEFAULT_RECEIPT_TEMPLATE.accentColor).toBe("#000000")
+			expect(sanitizeReceiptTemplate(historical)).toMatchObject({
+				accentColor: RECEIPT_TEMPLATE_ACCENT_COLOR,
+				brandName: historical.brandName,
+				footerHtml: historical.footerHtml,
+			})
+			for (const markup of [
+				buildReceiptDocumentMarkup(receipt, historical),
+				buildReceiptExportHtml(receipt, historical),
+			]) {
+				expect(markup).toContain("--qb-receipt-accent:#000000")
+				expect(markup).not.toContain(historical.accentColor)
+				expect(markup).toContain(historical.brandName)
+				expect(markup).toContain(historical.footerHtml)
+			}
+			expect(historical).toEqual(snapshot)
+		}
+	)
+	it("keeps document accent fallbacks, subtitle and payment number monochrome", () => {
+		expect(RECEIPT_DOCUMENT_CSS).not.toMatch(/var\(--qb-receipt-accent, (?!#000000)[^)]+\)/)
+		expect(RECEIPT_DOCUMENT_CSS).toMatch(/\.qb-receipt-title-subtitle\s*\{\s*color: #000000;/)
+		expect(RECEIPT_DOCUMENT_CSS).toMatch(/\.qb-payment-number\s*\{\s*color: #000000;/)
+	})
 	it.each([
 		"<img src=x onerror=window.pwned=1>",
 		"<svg onload='window.pwned=1'></svg>",
@@ -51,6 +95,7 @@ describe("receipt HTML sinks", () => {
 		)
 	})
 	it.each([
+		// eslint-disable-next-line no-script-url -- Intentional unsafe URL for the sanitizer regression.
 		"javascript:alert(1)",
 		"data:image/svg+xml,<svg onload=alert(1)>",
 		"//evil.test/x",

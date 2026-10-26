@@ -5,10 +5,10 @@ import { getSession } from "@/services/better-auth/auth-server"
 import { AccountingLanding } from "@/features/landing/components/accounting-landing"
 
 export const metadata: Metadata = {
-	title: "QAccounting by Quanby Solutions Inc.",
+	title: "QAccounting powered by Quanby Solutions Inc",
 	description:
 		"Bring sales, purchases, payments, books and financial reports together with QAccounting, an accounting workspace for Philippine businesses.",
-	icons: { icon: "/qaccounting.png", apple: "/qaccounting.png" },
+	icons: { icon: "/QAS.jpeg", apple: "/QAS.jpeg" },
 }
 
 export default async function Home() {

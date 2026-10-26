@@ -8,7 +8,7 @@
 	--brand-red: #ff4040;
 	--brand-gold: #ffc038;
 	/* Login surface tokens. Keep the login visual language in the global theme. */
-	/* QAcctg login theme: Quanby navy with red and gold accounting accents. */
+	/* QAccounting login theme: Quanby navy with red and gold accounting accents. */
 	--auth-background: #f4f7fb;
 	--auth-foreground: #142b4d;
 	--auth-command-background: #001a36;

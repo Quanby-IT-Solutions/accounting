@@ -97,7 +97,7 @@ export default function FinanceLandingPage() {
 
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "Quanby POS + Accounting", href: "/accounting" },
+		{ label: "QAccounting", href: "/accounting" },
 		{ label: "Finance" },
 	]
 

@@ -660,8 +660,8 @@ export async function buildFilledBir1701Ms(
 
 	output.setTitle("BIR Form No. 1701-MS - Annual Income Tax Return")
 	output.setSubject("Completed BIR Form No. 1701-MS")
-	output.setCreator("Quanby POS + Accounting")
-	output.setProducer("Quanby POS + Accounting")
+	output.setCreator("QAccounting")
+	output.setProducer("QAccounting")
 	return output.save({ useObjectStreams: false })
 }
 

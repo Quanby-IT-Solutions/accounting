@@ -446,7 +446,7 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 	)
 
 	const roleLabel = `Welcome back ${sessionName ?? "User"}!`
-	const roleDescription = `Welcome to Quanby POS + Accounting. ${roleDescriptionMap[activeRole]}`
+	const roleDescription = `Welcome to QAccounting. ${roleDescriptionMap[activeRole]}`
 	const generatedLabel = useMemo(() => {
 		const value = snapshotQuery.data?.generatedAt
 		if (!value) return null

@@ -103,7 +103,7 @@ export function ForgotPasswordModal({
 					<DialogHeader>
 						<DialogTitle>Forgot Password</DialogTitle>
 						<DialogDescription>
-							Enter your email address. If it exists in Quanby, we will send a reset link.
+							Enter your email address. If it exists in QAccounting, we will send a reset link.
 						</DialogDescription>
 					</DialogHeader>
 

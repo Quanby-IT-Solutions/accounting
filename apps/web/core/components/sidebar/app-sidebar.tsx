@@ -1,7 +1,6 @@
 "use client"
 
 import { useState } from "react"
-import Image from "next/image"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
@@ -22,6 +21,7 @@ import { flushSync } from "react-dom"
 import type { AuthSession } from "@repo/auth"
 import type { AppRole } from "@repo/contracts"
 
+import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 import { Button } from "@/core/components/ui/button"
 import {
 	Dialog,
@@ -381,20 +381,9 @@ export function AppSidebar({
 							size="xl"
 							className="border-sidebar-border/70 bg-sidebar/85 hover:bg-sidebar-accent h-14 rounded-xl border px-3 shadow-sm"
 							render={<Link href="/dashboard" />}
+							aria-label="QAccounting dashboard"
 						>
-							<div className="flex aspect-square items-center justify-center p-1">
-								<Image
-									src="/QAS.jpeg"
-									alt="QAS accounting logo"
-									width={42}
-									height={42}
-									className="rounded-xl bg-white object-contain shadow-sm ring-1 ring-[#204888]/15"
-								/>
-							</div>
-							<div className="grid flex-1 text-left leading-tight">
-								<span className="truncate text-lg font-semibold">QAcctg</span>
-								<span className="truncate text-xs font-extralight">POS + Accounting</span>
-							</div>
+							<QAccountingBrand className="gap-2.5 group-data-[collapsible=icon]:[&_[data-slot=brand-copy]]:hidden [&_[data-slot=brand-logo]]:size-9 [&_[data-slot=brand-logo]]:rounded-lg [&_[data-slot=brand-logo]]:p-1 group-data-[collapsible=icon]:[&_[data-slot=brand-logo]]:size-8 [&_[data-slot=brand-name]]:text-base [&_[data-slot=brand-tagline]]:max-w-36 [&_[data-slot=brand-tagline]]:text-[9px]" />
 						</SidebarMenuButton>
 					</SidebarMenuItem>
 				</SidebarMenu>

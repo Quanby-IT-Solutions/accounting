@@ -290,7 +290,6 @@ const receiptTemplateFields = [
 	field("brandName", "Brand Name", { required: true }),
 	field("brandSubtitle", "Brand Subtitle"),
 	field("documentTitle", "Document Title", { required: true }),
-	field("accentColor", "Accent Color"),
 	field("footerHtml", "Footer Content", { type: "textarea" }),
 	field("showVatBreakdown", "Show VAT Breakdown"),
 	field("showDraftBadge", "Show Draft Badge"),
@@ -1181,7 +1180,6 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		columns: [
 			column("brandName", "Brand", { subKey: "brandSubtitle" }),
 			column("documentTitle", "Document Title"),
-			column("accentColor", "Accent"),
 			column("showVatBreakdown", "VAT"),
 			column("showDraftBadge", "Draft Badge"),
 		],
@@ -1190,7 +1188,7 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 		statusOptions: SETUP_STATUSES,
 		metrics: defaultMetrics("Active"),
 		previewSections: [
-			section("Header", ["brandName", "brandSubtitle", "documentTitle", "accentColor"]),
+			section("Header", ["brandName", "brandSubtitle", "documentTitle"]),
 			section("Display Rules", ["showVatBreakdown", "showDraftBadge", "footerHtml"]),
 		],
 		defaultRows: [
@@ -1198,7 +1196,7 @@ export const ACCOUNTING_MODULES: AccountingModuleDefinition[] = [
 				brandName: "Quanby",
 				brandSubtitle: "POS + Accounting",
 				documentTitle: "Invoice",
-				accentColor: "#1da1f2",
+				accentColor: "#000000",
 				showVatBreakdown: "Yes",
 				showDraftBadge: "Yes",
 				footerHtml:

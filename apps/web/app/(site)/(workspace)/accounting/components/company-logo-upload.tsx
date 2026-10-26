@@ -84,6 +84,7 @@ export function CompanyLogoUpload({
 				accept="image/png,image/jpeg,image/webp"
 				disabled={busy || disabled}
 				aria-describedby={`${id}-help`}
+				className="text-foreground file:text-foreground dark:text-slate-100 dark:file:text-slate-100"
 				onChange={event => {
 					void upload(event.target.files?.[0])
 					event.target.value = ""

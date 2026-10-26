@@ -7,7 +7,11 @@ import {
 import { createHash, randomUUID } from "node:crypto"
 import { and, desc, eq, inArray, sql } from "drizzle-orm"
 
-import { cleanReceiptHtml, sanitizeReceiptLogoUrl } from "@repo/contracts/receipt-template"
+import {
+	cleanReceiptHtml,
+	RECEIPT_TEMPLATE_ACCENT_COLOR,
+	sanitizeReceiptLogoUrl,
+} from "@repo/contracts/receipt-template"
 import { createDBClient } from "@repo/db/client"
 import {
 	auditLogs,
@@ -249,7 +253,7 @@ const defaultReceiptTemplate = {
 	sellerTin: "",
 	sellerAddress: "",
 	documentTitle: "Invoice",
-	accentColor: "#cc0880",
+	accentColor: RECEIPT_TEMPLATE_ACCENT_COLOR,
 	footerHtml: "",
 	showVatBreakdown: true,
 	showDraftBadge: true,
@@ -312,9 +316,7 @@ function normalizeReceiptTemplateInput(input: ReceiptTemplateInput) {
 		sellerTin: publicCompanyTin(input.sellerTin).slice(0, 60),
 		sellerAddress: input.sellerAddress.trim().slice(0, 300),
 		documentTitle: input.documentTitle.trim().slice(0, 60) || defaultReceiptTemplate.documentTitle,
-		accentColor: /^#[0-9a-f]{6}$/i.test(input.accentColor)
-			? input.accentColor
-			: defaultReceiptTemplate.accentColor,
+		accentColor: RECEIPT_TEMPLATE_ACCENT_COLOR,
 		footerHtml:
 			cleanReceiptHtml(input.footerHtml).slice(0, 4000) || defaultReceiptTemplate.footerHtml,
 		showVatBreakdown: templateType === "vat_invoice" ? input.showVatBreakdown : false,
@@ -2210,7 +2212,7 @@ export class SalesInvoiceOfficialReceiptService {
 				companyDefaults.sellerAddress
 			),
 			documentTitle: template.documentTitle,
-			accentColor: template.accentColor,
+			accentColor: RECEIPT_TEMPLATE_ACCENT_COLOR,
 			footerHtml: template.footerHtml,
 			showVatBreakdown: template.templateType === "vat_invoice" ? template.showVatBreakdown : false,
 			showDraftBadge: template.showDraftBadge,
