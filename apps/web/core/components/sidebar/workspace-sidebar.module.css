@@ -1,0 +1,296 @@
+.sidebar {
+	--card: var(--workspace-surface);
+	--sidebar: var(--workspace-sidebar);
+	--muted: var(--workspace-muted);
+	--border: var(--workspace-border);
+	--input: var(--workspace-input);
+	--sidebar-border: var(--workspace-border);
+	border-right: 1px solid var(--sidebar-border);
+}
+
+.sidebar [data-slot="sidebar-inner"] {
+	background: var(--sidebar);
+}
+
+.header {
+	gap: 0;
+	padding: 20px 16px 18px;
+}
+
+.brandLink {
+	height: 56px;
+	padding: 4px;
+	border-radius: 12px;
+	background: transparent;
+}
+
+.brandLink:hover {
+	background: var(--sidebar-accent);
+}
+
+.quickActionMenu {
+	margin-top: 19px;
+}
+
+.quickAction {
+	min-height: 42px;
+	padding: 10px 12px;
+	gap: 9px;
+	border: 1px solid color-mix(in srgb, var(--primary), white 9%);
+	border-radius: 10px;
+	background: var(--primary);
+	color: var(--primary-foreground);
+	box-shadow: 0 3px 6px color-mix(in srgb, var(--primary), transparent 90%);
+	transition:
+		background 180ms ease,
+		box-shadow 180ms ease;
+}
+
+.quickAction:hover {
+	background: color-mix(in srgb, var(--primary), black 10%);
+	color: var(--primary-foreground);
+	box-shadow: 0 4px 10px color-mix(in srgb, var(--primary), transparent 85%);
+}
+
+.quickActionLabel {
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 18px;
+}
+
+.content {
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+	scrollbar-color: color-mix(in srgb, var(--sidebar-foreground), transparent 78%) transparent;
+}
+
+.navigation {
+	padding: 2px 12px 20px;
+}
+
+.workspaceLabel {
+	height: auto;
+	margin-bottom: 10px;
+	padding: 0 11px;
+	color: var(--muted-foreground);
+	font-size: 10px;
+	font-weight: 600;
+	line-height: 18px;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+}
+
+.menu {
+	gap: 5px;
+}
+
+.mainLink {
+	position: relative;
+	min-height: 38px;
+	height: auto;
+	padding: 9px 11px;
+	gap: 9px;
+	border-radius: 9px;
+	color: var(--sidebar-foreground);
+	transition:
+		background 160ms ease,
+		color 160ms ease;
+}
+
+.mainLink[data-active] {
+	background: var(--primary);
+	color: var(--primary-foreground);
+	box-shadow: 0 2px 4px color-mix(in srgb, var(--primary), transparent 91%);
+}
+
+.mainLink.groupLink[data-active] {
+	background: color-mix(in srgb, var(--primary), transparent 92%);
+	color: var(--primary);
+	box-shadow: none;
+}
+
+.mainLink .linkLabel {
+	min-width: 0;
+	flex: 1;
+	overflow: visible;
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 19px;
+	white-space: normal;
+	text-overflow: clip;
+}
+
+.groupCount {
+	display: inline-flex;
+	min-width: 19px;
+	align-items: center;
+	justify-content: center;
+	color: var(--muted-foreground);
+	font-size: 10px;
+	font-variant-numeric: tabular-nums;
+}
+
+.mainLink .chevron {
+	width: 13px;
+	height: 13px;
+	color: var(--muted-foreground);
+	transition: transform 180ms ease;
+}
+
+.chevronClosed {
+	transform: rotate(-90deg);
+}
+
+.setupDot {
+	width: 6px;
+	height: 6px;
+	flex-shrink: 0;
+	border-radius: 50%;
+	background: #d99118;
+}
+
+.submenu {
+	margin: 3px 0 9px 19px;
+	padding: 0 0 0 12px;
+	gap: 2px;
+	border-color: var(--sidebar-border);
+}
+
+.subLink {
+	min-height: 33px;
+	height: auto;
+	padding: 7px 9px;
+	gap: 6px;
+	border-radius: 7px;
+	font-size: 13px;
+	line-height: 19px;
+	transition:
+		background 160ms ease,
+		color 160ms ease;
+}
+
+.subLink[data-active] {
+	background: color-mix(in srgb, var(--primary), transparent 90%);
+	color: var(--primary);
+	font-weight: 600;
+}
+
+.subLink .subLinkCopy {
+	display: flex;
+	min-width: 0;
+	flex: 1;
+	flex-direction: column;
+	overflow: visible;
+	white-space: normal;
+	text-overflow: clip;
+}
+
+.setupLabel {
+	color: #946210;
+	font-size: 10px;
+	font-weight: 500;
+	line-height: 15px;
+}
+
+:global(.dark) .setupLabel {
+	color: #edc77a;
+}
+
+.itemBadge {
+	max-width: 62px;
+	flex-shrink: 0;
+	color: var(--muted-foreground);
+	font-size: 9px;
+	font-weight: 400;
+	line-height: 13px;
+	text-align: right;
+	white-space: normal;
+}
+
+.sectionLabel {
+	padding: 13px 9px 5px;
+	color: var(--muted-foreground);
+	font-size: 10px;
+	font-weight: 600;
+	line-height: 15px;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+}
+
+.footer {
+	padding: 10px 12px;
+	border-top: 1px solid var(--sidebar-border);
+}
+
+.userButton {
+	min-height: 58px;
+	height: auto;
+	padding: 9px;
+	gap: 10px;
+	border: 1px solid transparent;
+	border-radius: 10px;
+}
+
+.userButton:hover,
+.userButton[data-popup-open] {
+	border-color: var(--sidebar-border);
+	background: var(--sidebar-accent);
+}
+
+.userCopy {
+	display: grid;
+	min-width: 0;
+	flex: 1;
+	gap: 3px;
+	text-align: left;
+}
+
+.userName {
+	overflow: hidden;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 17px;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.userEmail {
+	overflow: hidden;
+	color: var(--muted-foreground);
+	font-size: 10px;
+	line-height: 15px;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+:global([data-collapsible="icon"]) .header {
+	padding: 16px 11px 14px;
+}
+
+:global([data-collapsible="icon"]) .navigation {
+	padding-right: 11px;
+	padding-left: 11px;
+}
+
+:global([data-collapsible="icon"]) .footer {
+	padding: 10px 11px;
+}
+
+:global([data-collapsible="icon"]) .userCopy,
+:global([data-collapsible="icon"]) .userButton > svg {
+	display: none;
+}
+
+:global([data-collapsible="icon"]) .userButton > :global([data-slot="avatar"]) {
+	width: 30px;
+	height: 30px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.quickAction,
+	.mainLink,
+	.subLink,
+	.mainLink .chevron {
+		transition: none;
+	}
+}

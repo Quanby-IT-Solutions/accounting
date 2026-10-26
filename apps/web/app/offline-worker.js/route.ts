@@ -16,7 +16,7 @@ function offlineWorkerBrowser() {
 	}
 	const worker = self as unknown as Worker
 	const prefix = "qacctg-public-offline-"
-	const cacheName = `${prefix}v1`
+	const cacheName = `${prefix}v2`
 	const shellUrl = new URL("/offline", worker.location.origin).href
 	const cacheShell = async () => {
 		const response = await fetch(shellUrl, { cache: "reload", credentials: "omit" })
@@ -66,26 +66,27 @@ function offlineWorkerBrowser() {
 			url.searchParams.has("_rsc")
 		)
 			return
-		if (
-			!(
-				url.pathname === "/offline" ||
-				url.pathname === "/dashboard" ||
-				url.pathname === "/accounting" ||
-				url.pathname.startsWith("/accounting/")
-			)
-		)
+		if (!(
+			url.pathname === "/offline" ||
+			url.pathname === "/dashboard" ||
+			url.pathname === "/accounting" ||
+			url.pathname.startsWith("/accounting/")
+		))
 			return
 		event.respondWith(
 			(async () => {
-				const controller = new AbortController()
-				const timeout = setTimeout(() => controller.abort(), 7_000)
 				try {
-					const response = await fetch(request, { signal: controller.signal })
-					if (response.status < 500) return response
-					const shell = await (await caches.open(cacheName)).match(shellUrl)
-					return shell ?? response
+					// Slow page loads and HTTP errors are still live server responses.
+					// Only a rejected network request should open the saved workspace.
+					return await fetch(request)
 				} catch {
 					const shell = await (await caches.open(cacheName)).match(shellUrl)
+					if (shell && url.pathname !== "/offline") {
+						const fallback = new URL("/offline", worker.location.origin)
+						fallback.searchParams.set("returnTo", `${url.pathname}${url.search}`)
+						fallback.searchParams.set("reason", "connection")
+						return Response.redirect(fallback.href, 302)
+					}
 					return (
 						shell ??
 						new Response(
@@ -93,8 +94,6 @@ function offlineWorkerBrowser() {
 							{ status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } }
 						)
 					)
-				} finally {
-					clearTimeout(timeout)
 				}
 			})()
 		)

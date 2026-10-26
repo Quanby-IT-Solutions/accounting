@@ -13,6 +13,7 @@ import { financeChartAccounts } from "@repo/db/schema"
 
 import { publicCompanyTin } from "@/common/company/company-identity"
 import { loadSystemProviderProfile } from "@/common/provider/system-provider-profile"
+import { requireCurrentActor } from "@/common/security/actor-policy"
 import {
 	loadSetupCompletionState,
 	type SetupCompletionState,
@@ -349,6 +350,15 @@ function taxTypeLabel(value: unknown) {
 @Injectable()
 export class SetupService {
 	private readonly db = createDBClient()
+
+	async prepareCompanyLogoUpload(userId: string) {
+		await requireCurrentActor(userId)
+		// Selecting the first logo is an explicit setup action. Create only the
+		// owner's private Draft company so the normal scoped upload can run before
+		// the required Company Profile fields are ready to save.
+		const companyId = await this.ensureCompanyForUser(userId, {}, { requireAdmin: true })
+		return { ok: true, companyId }
+	}
 
 	async saveStep(input: SaveSetupStepInput, userId: string) {
 		const step = input?.step

@@ -112,7 +112,8 @@ function buildSidebarSearchItems(primaryInvoiceTitle: string): SidebarSearchItem
 			type: "page",
 			title: "Dashboard",
 			subtitle: "Workspace",
-			description: "QAccounting system health, setup status, sales analytics, and dashboard overview.",
+			description:
+				"QAccounting system health, setup status, sales analytics, and dashboard overview.",
 			href: "/dashboard",
 			badge: "HOME",
 			searchText: "dashboard workspace home overview",
@@ -296,8 +297,8 @@ export function HeaderSearchCompactTrigger() {
 					<button
 						type="button"
 						onClick={() => window.dispatchEvent(new Event(OPEN_EVENT))}
-						className="border-border/70 bg-card text-muted-foreground inline-flex h-8 w-8 items-center justify-center rounded-full border transition-colors hover:border-[#d72f35]/50 hover:text-[#d72f35] dark:hover:text-rose-400"
-						aria-label="Open sidebar search"
+						className="border-border/70 bg-card text-muted-foreground hover:border-primary/40 hover:text-primary inline-flex h-8 w-8 items-center justify-center rounded-full border transition-colors"
+						aria-label="Search pages and data"
 					/>
 				}
 			>
@@ -431,16 +432,18 @@ export function HeaderSearch() {
 
 	return (
 		<>
-			<div className="hidden min-w-0 xl:flex xl:flex-1 xl:justify-center">
+			<div className="hidden min-w-0 xl:flex xl:max-w-[420px] xl:flex-1">
 				<button
 					type="button"
 					onClick={() => setOpen(true)}
-					className="border-input bg-card text-muted-foreground hover:text-foreground focus-visible:ring-ring flex h-9 w-full max-w-md items-center gap-2 rounded-md border px-3 text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
+					aria-label="Search pages and data"
+					aria-keyshortcuts="Meta+K Control+K"
+					className="border-border bg-muted/45 text-muted-foreground hover:border-primary/30 hover:text-primary focus-visible:ring-ring flex h-10 w-full items-center gap-2.5 rounded-xl border px-3 text-[13px] transition-colors focus-visible:ring-2 focus-visible:outline-none"
 				>
 					<span className="inline-flex items-center justify-center">
 						<HugeiconsIcon icon={SearchIcon} strokeWidth={2} className="size-4 shrink-0" />
 					</span>
-					<span className="truncate">Search pages and data...</span>
+					<span className="truncate">Search pages, records, and more…</span>
 					<span className="border-border/80 bg-background/75 text-muted-foreground ml-auto rounded-md border px-2 py-0.5 text-[11px] font-medium">
 						⌘K
 					</span>
@@ -450,8 +453,8 @@ export function HeaderSearch() {
 			<button
 				type="button"
 				onClick={() => setOpen(true)}
-				className="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex size-9 shrink-0 items-center justify-center rounded-md xl:hidden"
-				aria-label="Open sidebar search"
+				className="border-border bg-card text-muted-foreground hover:bg-muted hover:text-primary focus-visible:ring-ring inline-flex size-9 shrink-0 items-center justify-center rounded-[10px] border outline-none focus-visible:ring-2 xl:hidden"
+				aria-label="Search pages and data"
 			>
 				<HugeiconsIcon icon={SearchIcon} strokeWidth={2} className="size-4" />
 			</button>
@@ -487,13 +490,13 @@ export function HeaderSearch() {
 									<CommandItem
 										key={item.id}
 										value={`${item.title} ${item.subtitle} ${item.description ?? ""}`}
-										className="border-border/70 bg-muted/25 data-[selected=true]:text-foreground mb-2 items-start gap-3 rounded-xl border px-3 py-3 shadow-sm data-[selected=true]:border-[#d72f35]/40 data-[selected=true]:bg-[#ff4040]/10"
+										className="border-border/70 bg-muted/25 data-[selected=true]:text-foreground data-[selected=true]:border-primary/35 data-[selected=true]:bg-primary/[0.07] mb-2 items-start gap-3 rounded-xl border px-3 py-3 shadow-sm"
 										onSelect={() => {
 											router.push(item.href as Route)
 											setOpen(false)
 										}}
 									>
-										<span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#204888]/10 text-[11px] font-bold text-[#204888] dark:text-blue-300">
+										<span className="bg-primary/10 text-primary flex size-10 shrink-0 items-center justify-center rounded-xl text-[11px] font-bold">
 											{item.badge}
 										</span>
 										<div className="flex min-w-0 flex-1 flex-col">
@@ -523,13 +526,13 @@ export function HeaderSearch() {
 									<CommandItem
 										key={item.id}
 										value={`${item.title} ${item.subtitle} ${item.description ?? ""}`}
-										className="border-border/70 bg-muted/25 data-[selected=true]:text-foreground mb-2 items-start gap-3 rounded-xl border px-3 py-3 shadow-sm data-[selected=true]:border-[#d72f35]/40 data-[selected=true]:bg-[#ff4040]/10"
+										className="border-border/70 bg-muted/25 data-[selected=true]:text-foreground data-[selected=true]:border-primary/35 data-[selected=true]:bg-primary/[0.07] mb-2 items-start gap-3 rounded-xl border px-3 py-3 shadow-sm"
 										onSelect={() => {
 											router.push(item.href as Route)
 											setOpen(false)
 										}}
 									>
-										<span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#ff4040]/10 text-[11px] font-bold text-[#d72f35] dark:text-rose-400">
+										<span className="bg-primary/10 text-primary flex size-10 shrink-0 items-center justify-center rounded-xl text-[11px] font-bold">
 											{item.badge}
 										</span>
 										<div className="flex min-w-0 flex-1 flex-col">

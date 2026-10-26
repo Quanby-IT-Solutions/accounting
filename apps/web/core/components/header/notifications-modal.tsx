@@ -80,7 +80,10 @@ export function NotificationsModal() {
 
 	return (
 		<Dialog>
-			<DialogTrigger className="ring-offset-background hover:bg-accent hover:text-foreground-foreground focus-visible:ring-ring relative inline-flex h-9 w-9 items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50">
+			<DialogTrigger
+				aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
+				className="border-border bg-card text-muted-foreground ring-offset-background hover:bg-accent hover:text-primary focus-visible:ring-ring relative inline-flex size-9 items-center justify-center rounded-[10px] border text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
+			>
 				<HugeiconsIcon icon={Bell} strokeWidth={2} className="h-5 w-5" />
 				{unreadCount > 0 && (
 					<>

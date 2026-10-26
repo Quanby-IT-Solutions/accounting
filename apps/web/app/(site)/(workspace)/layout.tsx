@@ -1,4 +1,4 @@
-import { Fragment } from "react"
+import { Fragment, type CSSProperties } from "react"
 import type { Route } from "next"
 import { headers } from "next/headers"
 import { redirect } from "next/navigation"
@@ -34,6 +34,7 @@ import { PageTourLauncher } from "@/features/page-tour/components/page-tour-laun
 import { AccountingFlowRail } from "./accounting/components/accounting-flow-rail"
 import { CompanyAssignmentRequired } from "./accounting/components/company-assignment-required"
 import { SetupOnboardingProvider } from "./accounting/components/setup-onboarding-context"
+import styles from "./workspace-shell.module.css"
 
 type ShellCrumb = { label: string; href?: string }
 
@@ -116,47 +117,60 @@ export default async function RootLayout({
 		<RealtimeProvider userId={session.user.id} companyId={setupState.companyId}>
 			<SetupOnboardingProvider key={session.user.id} active={false} initialState={setupState}>
 				<OfflineProvider userId={session.user.id} companyId={setupState.companyId}>
-					<SidebarProvider>
+					<SidebarProvider
+						className={styles.workspace}
+						style={{ "--sidebar-width": "18.5rem" } as CSSProperties}
+					>
+						<a href="#workspace-content" className={styles.skipLink}>
+							Skip to content
+						</a>
 						<AppSidebar session={session} allowedRoutes={userRouteAccess.allowedRoutes} />
-						<SidebarInset className="max-w-full">
-							<header className="border-border bg-background sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b">
-								<div className="flex w-full min-w-0 items-center justify-between gap-1 px-3 sm:gap-2 sm:px-4 lg:gap-3 lg:px-6">
-									<div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-2 xl:max-w-[35%] xl:flex-initial">
-										<SidebarTrigger className="-ml-1 shrink-0" />
+						<SidebarInset className={styles.inset}>
+							<header className={styles.header}>
+								<div className={styles.headerInner}>
+									<div className={styles.context}>
+										<SidebarTrigger className={styles.sidebarTrigger} />
 										<Separator
 											orientation="vertical"
 											className="mr-1 hidden h-4 shrink-0 data-[orientation=vertical]:w-px sm:block"
 										/>
-										<Breadcrumb className="min-w-0">
-											<BreadcrumbList className="flex-nowrap text-xs">
-												{buildShellBreadcrumbs(pathname).map((crumb, index, all) => (
-													<Fragment key={crumb.label}>
-														<BreadcrumbItem
-															className={`${index < all.length - 1 ? "hidden xl:block" : "min-w-0 truncate"}`}
-														>
-															{crumb.href ? (
-																<BreadcrumbLink href={crumb.href}>{crumb.label}</BreadcrumbLink>
-															) : (
-																<BreadcrumbPage className="truncate">{crumb.label}</BreadcrumbPage>
-															)}
-														</BreadcrumbItem>
-														{index < all.length - 1 ? (
-															<BreadcrumbSeparator className="hidden xl:block" />
-														) : null}
-													</Fragment>
-												))}
-											</BreadcrumbList>
-										</Breadcrumb>
+										<div className={styles.pageContext}>
+											<span className={styles.workspaceLabel}>Workspace</span>
+											<Breadcrumb className="min-w-0">
+												<BreadcrumbList className="flex-nowrap text-xs">
+													{buildShellBreadcrumbs(pathname).map((crumb, index, all) => (
+														<Fragment key={crumb.label}>
+															<BreadcrumbItem
+																className={`${index < all.length - 1 ? "hidden xl:block" : "min-w-0 truncate"}`}
+															>
+																{crumb.href ? (
+																	<BreadcrumbLink href={crumb.href}>{crumb.label}</BreadcrumbLink>
+																) : (
+																	<BreadcrumbPage className="truncate font-semibold">
+																		{crumb.label}
+																	</BreadcrumbPage>
+																)}
+															</BreadcrumbItem>
+															{index < all.length - 1 ? (
+																<BreadcrumbSeparator className="hidden xl:block" />
+															) : null}
+														</Fragment>
+													))}
+												</BreadcrumbList>
+											</Breadcrumb>
+										</div>
 									</div>
 									<HeaderSearch />
-									<div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
+									<div className={styles.actions}>
 										<ConnectionStatus />
 										<PageTourLauncher userId={session.user.id} companyId={setupState.companyId} />
 										<NotificationsModal />
 									</div>
 								</div>
 							</header>
-							{children}
+							<div id="workspace-content" tabIndex={-1} className={styles.content}>
+								{children}
+							</div>
 						</SidebarInset>
 					</SidebarProvider>
 				</OfflineProvider>

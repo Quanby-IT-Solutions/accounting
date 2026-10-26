@@ -42,7 +42,7 @@ export function installOfflineTour() {
 		{
 			title: "Keep a copy of unsynced work",
 			content:
-				"Download unsynced drafts saves a JSON copy of local pending or failed work for safekeeping; it does not submit that work. Clear this device removes saved snapshots and local drafts after confirmation. Download needed drafts before clearing browser data or signing out. Use Back to app after reconnecting to continue normal accounting work.",
+				"Download unsynced drafts saves a JSON copy of local pending or failed work for safekeeping; it does not submit that work. Clear this device removes saved snapshots and local drafts after confirmation. Download needed drafts before clearing browser data or signing out. Use Back to live app after reconnecting to continue normal accounting work.",
 			selector: "#export-drafts",
 		},
 	]
@@ -51,7 +51,7 @@ export function installOfflineTour() {
 	dialog.setAttribute("aria-labelledby", "offline-tour-title")
 	dialog.setAttribute("aria-describedby", "offline-tour-description")
 	dialog.innerHTML =
-		'<div class="offline-tour-top"><span>Offline workspace tour</span><button type="button" class="button subtle" aria-label="Close tour">Close</button></div><div class="offline-tour-body"><p id="offline-tour-step" class="caption" aria-live="polite"></p><h2 id="offline-tour-title" tabindex="-1"></h2><p id="offline-tour-description"></p></div><div class="offline-tour-actions"><button type="button" class="button" data-guide-back>Back</button><button type="button" class="button subtle" data-guide-restart>Restart</button><button type="button" class="button primary" data-guide-next>Next</button></div>'
+		'<div class="offline-tour-top"><span>Saved workspace tour</span><button type="button" class="button subtle" aria-label="Close tour">Close</button></div><div class="offline-tour-body"><p id="offline-tour-step" class="caption" aria-live="polite"></p><h2 id="offline-tour-title" tabindex="-1"></h2><p id="offline-tour-description"></p></div><div class="offline-tour-actions"><button type="button" class="button" data-guide-back>Back</button><button type="button" class="button subtle" data-guide-restart>Restart</button><button type="button" class="button primary" data-guide-next>Next</button></div>'
 	document.body.appendChild(dialog)
 	const heading = dialog.querySelector<HTMLHeadingElement>("h2")!
 	const description = dialog.querySelector<HTMLParagraphElement>("#offline-tour-description")!

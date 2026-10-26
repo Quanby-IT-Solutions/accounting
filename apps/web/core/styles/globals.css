@@ -4,9 +4,16 @@
 
 :root {
 	color-scheme: light;
-	--brand-navy: #204888;
+	/* Dominant blue sampled from the QAS logo. */
+	--brand-navy: #214984;
 	--brand-red: #ff4040;
 	--brand-gold: #ffc038;
+	--workspace-background: #f5f7fb;
+	--workspace-surface: #ffffff;
+	--workspace-sidebar: #fafbfd;
+	--workspace-muted: #eef2f8;
+	--workspace-border: #e1e7f0;
+	--workspace-input: #cfd9e8;
 	/* Login surface tokens. Keep the login visual language in the global theme. */
 	/* QAccounting login theme: Quanby navy with red and gold accounting accents. */
 	--auth-background: #f4f7fb;
@@ -38,10 +45,10 @@
 	--auth-focus: var(--brand-navy);
 	--auth-error-background: #fff1f0;
 	--auth-error-foreground: #a3262b;
-	--auth-glow: rgba(32, 72, 136, 0.1);
+	--auth-glow: rgba(33, 73, 132, 0.1);
 	--auth-glow-subtle: rgba(255, 64, 64, 0.08);
-	--auth-card-shadow: 0 24px 70px rgba(32, 72, 136, 0.16);
-	--auth-primary-shadow: 0 14px 30px rgba(32, 72, 136, 0.24);
+	--auth-card-shadow: 0 24px 70px rgba(33, 73, 132, 0.16);
+	--auth-primary-shadow: 0 14px 30px rgba(33, 73, 132, 0.24);
 	--auth-overlay: rgba(244, 247, 251, 0.95);
 	--auth-dot: rgba(255, 255, 255, 0.2);
 	--auth-badge-foreground: var(--brand-red);
@@ -49,14 +56,14 @@
 	--auth-badge-dot-shadow: 0 0 0 4px rgba(255, 64, 64, 0.14);
 	--auth-title-accent: var(--brand-red);
 	--auth-tab-border: #d8e2ef;
-	--auth-tab-shadow: 0 0 0 1px rgba(32, 72, 136, 0.24);
+	--auth-tab-shadow: 0 0 0 1px rgba(33, 73, 132, 0.24);
 	--auth-error-border: #e6a4a6;
 	--auth-placeholder: #9aa9bc;
 	--auth-google-foreground: #29466d;
 	--auth-hover-border: var(--brand-navy);
 	--auth-hover-surface: #eef3f9;
 	--auth-dialog-shadow: 0 32px 90px rgba(0, 22, 52, 0.24);
-	--auth-spinner-shadow: 0 12px 34px rgba(32, 72, 136, 0.28);
+	--auth-spinner-shadow: 0 12px 34px rgba(33, 73, 132, 0.28);
 	--background: oklch(1 0 0);
 	--setup-background: linear-gradient(135deg, #ffffff 0%, #f5f8fc 52%, #ff4040 180%);
 	--foreground: oklch(0.1884 0.0128 248.5103);
@@ -64,32 +71,32 @@
 	--card-foreground: oklch(0.1884 0.0128 248.5103);
 	--popover: oklch(1 0 0);
 	--popover-foreground: oklch(0.1884 0.0128 248.5103);
-	--primary: oklch(0.6723 0.1606 244.9955);
+	--primary: var(--brand-navy);
 	--primary-foreground: oklch(1 0 0);
 	--secondary: oklch(0.1884 0.0128 248.5103);
 	--secondary-foreground: oklch(1 0 0);
 	--muted: oklch(0.9222 0.0013 286.3737);
-	--muted-foreground: oklch(0.1884 0.0128 248.5103);
-	--accent: oklch(0.9392 0.0166 250.8453);
-	--accent-foreground: oklch(0.6723 0.1606 244.9955);
+	--muted-foreground: #5e6c80;
+	--accent: #eef3fb;
+	--accent-foreground: var(--brand-navy);
 	--destructive: oklch(0.6188 0.2376 25.7658);
 	--destructive-foreground: oklch(1 0 0);
 	--border: oklch(0.9317 0.0118 231.6594);
 	--input: oklch(0.9809 0.0025 228.7836);
-	--ring: oklch(0.6818 0.1584 243.354);
-	--chart-1: oklch(0.6723 0.1606 244.9955);
+	--ring: var(--brand-navy);
+	--chart-1: var(--primary);
 	--chart-2: oklch(0.6907 0.1554 160.3454);
 	--chart-3: oklch(0.8214 0.16 82.5337);
 	--chart-4: oklch(0.7064 0.1822 151.7125);
 	--chart-5: oklch(0.5919 0.2186 10.5826);
 	--sidebar: oklch(0.9784 0.0011 197.1387);
 	--sidebar-foreground: oklch(0.1884 0.0128 248.5103);
-	--sidebar-primary: oklch(0.6723 0.1606 244.9955);
+	--sidebar-primary: var(--primary);
 	--sidebar-primary-foreground: oklch(1 0 0);
-	--sidebar-accent: oklch(0.9392 0.0166 250.8453);
-	--sidebar-accent-foreground: oklch(0.6723 0.1606 244.9955);
+	--sidebar-accent: #edf2fa;
+	--sidebar-accent-foreground: var(--brand-navy);
 	--sidebar-border: oklch(0.9271 0.0101 238.5177);
-	--sidebar-ring: oklch(0.6818 0.1584 243.354);
+	--sidebar-ring: var(--ring);
 	--font-sans: Open Sans, sans-serif;
 	--font-serif: Georgia, serif;
 	--font-mono: Menlo, monospace;
@@ -99,7 +106,7 @@
 	--shadow-blur: 0px;
 	--shadow-spread: 0px;
 	--shadow-opacity: 0;
-	--shadow-color: rgba(29, 161, 242, 0.15);
+	--shadow-color: rgba(33, 73, 132, 0.15);
 	--shadow-2xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0);
 	--shadow-xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0);
 	--shadow-sm:
@@ -143,6 +150,12 @@
 
 .dark {
 	color-scheme: dark;
+	--workspace-background: #0d1522;
+	--workspace-surface: #131e2f;
+	--workspace-sidebar: #101a29;
+	--workspace-muted: #1c2a3e;
+	--workspace-border: #29384e;
+	--workspace-input: #3b4e69;
 	--auth-background: #0b1526;
 	--auth-foreground: #edf3fc;
 	--auth-surface: #162338;
@@ -179,32 +192,33 @@
 	--card-foreground: oklch(0.8853 0 0);
 	--popover: oklch(0 0 0);
 	--popover-foreground: oklch(0.9328 0.0025 228.7857);
-	--primary: oklch(0.6692 0.1607 245.011);
-	--primary-foreground: oklch(1 0 0);
+	/* A lighter tint of the logo blue keeps controls legible on dark surfaces. */
+	--primary: #93b9eb;
+	--primary-foreground: #102744;
 	--secondary: oklch(0.9622 0.0035 219.5331);
 	--secondary-foreground: oklch(0.1884 0.0128 248.5103);
 	--muted: oklch(0.209 0 0);
-	--muted-foreground: oklch(0.5637 0.0078 247.9662);
-	--accent: oklch(0.1928 0.0331 242.5459);
-	--accent-foreground: oklch(0.6692 0.1607 245.011);
+	--muted-foreground: #a0aec2;
+	--accent: #1e304c;
+	--accent-foreground: var(--primary);
 	--destructive: oklch(0.6188 0.2376 25.7658);
 	--destructive-foreground: oklch(1 0 0);
 	--border: oklch(0.2674 0.0047 248.0045);
 	--input: oklch(0.302 0.0288 244.8244);
-	--ring: oklch(0.6818 0.1584 243.354);
-	--chart-1: oklch(0.6723 0.1606 244.9955);
+	--ring: var(--primary);
+	--chart-1: var(--primary);
 	--chart-2: oklch(0.6907 0.1554 160.3454);
 	--chart-3: oklch(0.8214 0.16 82.5337);
 	--chart-4: oklch(0.7064 0.1822 151.7125);
 	--chart-5: oklch(0.5919 0.2186 10.5826);
 	--sidebar: oklch(0.2097 0.008 274.5332);
 	--sidebar-foreground: oklch(0.8853 0 0);
-	--sidebar-primary: oklch(0.6818 0.1584 243.354);
-	--sidebar-primary-foreground: oklch(1 0 0);
-	--sidebar-accent: oklch(0.1928 0.0331 242.5459);
-	--sidebar-accent-foreground: oklch(0.6692 0.1607 245.011);
+	--sidebar-primary: var(--primary);
+	--sidebar-primary-foreground: var(--primary-foreground);
+	--sidebar-accent: #1e304c;
+	--sidebar-accent-foreground: var(--primary);
 	--sidebar-border: oklch(0.3795 0.022 240.5943);
-	--sidebar-ring: oklch(0.6818 0.1584 243.354);
+	--sidebar-ring: var(--ring);
 	--font-sans: Open Sans, sans-serif;
 	--font-serif: Georgia, serif;
 	--font-mono: Menlo, monospace;
@@ -214,7 +228,7 @@
 	--shadow-blur: 0px;
 	--shadow-spread: 0px;
 	--shadow-opacity: 0;
-	--shadow-color: rgba(29, 161, 242, 0.25);
+	--shadow-color: rgba(33, 73, 132, 0.25);
 	--shadow-2xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0);
 	--shadow-xs: 0px 2px 0px 0px hsl(202.8169 89.1213% 53.1373% / 0);
 	--shadow-sm:

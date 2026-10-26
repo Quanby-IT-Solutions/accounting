@@ -538,98 +538,6 @@
 	padding-inline: 9px;
 	color: var(--landing-line);
 }
-.footer {
-	max-width: var(--landing-content-width);
-	margin: auto;
-	padding: var(--landing-section-gap) var(--landing-page-gutter) 0;
-}
-.footerTop {
-	display: grid;
-	grid-template-columns: 2fr 1fr 1fr;
-	gap: 60px;
-	padding-bottom: 56px;
-}
-.footerIntro > p {
-	margin: 22px 0 0;
-	color: var(--landing-muted);
-	font-size: 16px;
-	line-height: 1.7;
-}
-.contactEmail {
-	display: inline-flex;
-	align-items: center;
-	gap: 14px;
-	margin-top: 20px;
-	font-size: 14px;
-}
-.contactEmail svg {
-	width: 15px;
-	height: 15px;
-}
-.footerTop nav {
-	display: flex;
-	align-items: start;
-	flex-direction: column;
-	gap: 15px;
-	padding-top: 4px;
-}
-.footerTop nav h2 {
-	margin: 0 0 8px;
-	color: var(--landing-muted);
-	font-size: 12px;
-}
-.footerTop nav > a {
-	display: inline-flex;
-	align-items: center;
-	gap: 12px;
-	color: var(--landing-ink);
-	font-size: 14px;
-}
-.footerTop nav svg {
-	width: 14px;
-	height: 14px;
-}
-.footerTop a {
-	transition: color 180ms ease;
-}
-.footerTop a:hover {
-	color: var(--landing-action);
-}
-.footerWordmark {
-	overflow: hidden;
-	padding-bottom: 28px;
-	font-family: var(--landing-heading-font);
-	font-size: clamp(48px, 11.2vw, 158px);
-	letter-spacing: -0.06em;
-	line-height: 1;
-	color: color-mix(in oklch, var(--primary) 11%, var(--border));
-	white-space: nowrap;
-}
-.footerWordmark > span {
-	color: var(--landing-action);
-}
-.footerBottom {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 24px;
-	padding: 24px 0;
-	border-top: 1px solid var(--landing-line);
-	color: var(--landing-muted);
-	font-size: 12px;
-}
-.footerOrigin {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-}
-.footerOrigin img {
-	border-radius: 4px;
-}
-.footerBottom > a {
-	color: var(--landing-ink);
-	white-space: nowrap;
-}
 @media (max-width: 1150px) {
 	.desktopNav a {
 		padding-inline: 10px;
@@ -682,12 +590,6 @@
 	}
 	.heroContent h1 {
 		font-size: clamp(44px, 6.8vw, 64px);
-	}
-	.footerTop {
-		gap: 32px;
-	}
-	.footerOrigin {
-		display: none;
 	}
 }
 @media (max-width: 600px) {
@@ -807,28 +709,6 @@
 	.ctaSignature {
 		margin-top: 40px;
 		font-size: 10px;
-	}
-	.footer {
-		padding-top: 64px;
-	}
-	.footerTop {
-		grid-template-columns: 1fr 1fr;
-		gap: 34px 24px;
-		padding-bottom: 40px;
-	}
-	.footerIntro {
-		grid-column: 1 / -1;
-	}
-	.footerWordmark {
-		font-size: 13.1vw;
-		padding-bottom: 20px;
-	}
-	.footerBottom {
-		gap: 14px;
-		font-size: 10px;
-	}
-	.footerBottom > span {
-		max-width: 210px;
 	}
 }
 @media (max-width: 360px) {

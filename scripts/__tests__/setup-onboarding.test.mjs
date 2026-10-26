@@ -36,6 +36,8 @@ function load(
 			require(name) {
 				if (name === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "Fragment" }
 				if (Object.hasOwn(modules, name)) return modules[name]
+				if (name.endsWith(".module.css"))
+					return { __esModule: true, default: new Proxy({}, { get: (_, key) => String(key) }) }
 				if (
 					name.startsWith("@/core/components/") ||
 					name.startsWith("@hugeicons/") ||
@@ -283,6 +285,19 @@ async function templateFixture(companyDraft, storedTemplate) {
 			? { ...defaults, id: 7, companyId: "company-a", ...storedTemplate }
 			: undefined,
 	}
+	const { ReceiptTemplateEditor } = load(
+		"apps/web/features/sales-invoice-official-receipt/components/receipt-template-editor.tsx",
+		{
+			"@/core/lib/utils": { cn: (...values) => values.join(" ") },
+			"./receipt-document": { ReceiptDocument: "ReceiptDocument" },
+		}
+	)
+	function renderUi(value) {
+		if (Array.isArray(value)) return value.map(renderUi)
+		if (!value || typeof value !== "object") return value
+		if (typeof value.type === "function") return renderUi(value.type(value.props))
+		return { ...value, props: { ...value.props, children: renderUi(value.props?.children) } }
+	}
 	const { default: Page } = load(
 		`${accounting}/receipt-template/page.tsx`,
 		{
@@ -318,8 +333,8 @@ async function templateFixture(companyDraft, storedTemplate) {
 					},
 				}),
 			},
-			"@/features/sales-invoice-official-receipt/components/receipt-document": {
-				ReceiptDocument: "ReceiptDocument",
+			"@/features/sales-invoice-official-receipt/components/receipt-template-editor": {
+				ReceiptTemplateEditor,
 			},
 			"@/features/sales-invoice-official-receipt/lib/receipt-template": {
 				DEFAULT_RECEIPT_TEMPLATE: defaults,
@@ -355,15 +370,15 @@ async function templateFixture(companyDraft, storedTemplate) {
 	)
 	runtime.render(Page)
 	await settle()
-	let tree = runtime.render(Page)
-	tree = runtime.render(Page)
+	let tree = renderUi(runtime.render(Page))
+	tree = renderUi(runtime.render(Page))
 	return {
 		requests,
 		mutations,
 		skipped,
 		routed,
 		render() {
-			tree = runtime.render(Page)
+			tree = renderUi(runtime.render(Page))
 			return tree
 		},
 		tree,

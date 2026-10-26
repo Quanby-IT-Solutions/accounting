@@ -50,6 +50,7 @@ import { useSetupProgress } from "@/app/(site)/(workspace)/accounting/components
 
 import { NavMain, type NavMainItem } from "./nav-main"
 import { NavUser } from "./nav-user"
+import styles from "./workspace-sidebar.module.css"
 
 type NavSection = {
 	label: string
@@ -252,7 +253,7 @@ function getQuanbySections(
 					? [dashboardItem]
 					: []),
 				group("Setup", setup, Settings02Icon),
-				group("SOURCE DOCUMENTS", sourceDocuments, ClipboardList),
+				group("Source Documents", sourceDocuments, ClipboardList),
 				group("Payments", payments, NoteIcon),
 				group("Books", books, BookOpen),
 				group("Financial Reports", financialReports, NoteIcon),
@@ -287,18 +288,18 @@ function QuickSourceDocumentAction() {
 
 	return (
 		<>
-			<SidebarMenu className="border-sidebar-border/70 mt-3 border-t pt-3">
+			<SidebarMenu className={styles.quickActionMenu}>
 				<SidebarMenuItem>
 					<SidebarMenuButton
 						type="button"
 						onClick={() => setOpen(true)}
 						aria-label="Add source document"
 						tooltip={isCollapsed ? { children: "Add source document" } : undefined}
-						className="bg-primary text-primary-foreground hover:bg-primary/90 h-9 w-full rounded-md px-3 transition-colors"
+						className={styles.quickAction}
 					>
 						<HugeiconsIcon icon={PlusSignIcon} className="size-4 shrink-0" strokeWidth={2.3} />
 						{!isCollapsed ? (
-							<span className="truncate text-[13px] font-semibold">Add Source Document</span>
+							<span className={styles.quickActionLabel}>Add source document</span>
 						) : null}
 					</SidebarMenuButton>
 				</SidebarMenuItem>
@@ -373,17 +374,17 @@ export function AppSidebar({
 	)
 
 	return (
-		<Sidebar collapsible="icon" variant="inset" className="border-sidebar-border/70 border-r">
-			<SidebarHeader className="p-3 pr-12 lg:pr-3">
+		<Sidebar collapsible="icon" variant="sidebar" className={styles.sidebar}>
+			<SidebarHeader className={`${styles.header} pr-12 lg:pr-4`}>
 				<SidebarMenu>
 					<SidebarMenuItem>
 						<SidebarMenuButton
 							size="xl"
-							className="border-sidebar-border/70 bg-sidebar/85 hover:bg-sidebar-accent h-14 rounded-xl border px-3 shadow-sm"
+							className={styles.brandLink}
 							render={<Link href="/dashboard" />}
 							aria-label="QAccounting dashboard"
 						>
-							<QAccountingBrand className="gap-2.5 group-data-[collapsible=icon]:[&_[data-slot=brand-copy]]:hidden [&_[data-slot=brand-logo]]:size-9 [&_[data-slot=brand-logo]]:rounded-lg [&_[data-slot=brand-logo]]:p-1 group-data-[collapsible=icon]:[&_[data-slot=brand-logo]]:size-8 [&_[data-slot=brand-name]]:text-base [&_[data-slot=brand-tagline]]:max-w-36 [&_[data-slot=brand-tagline]]:text-[9px]" />
+							<QAccountingBrand className="gap-2.5 group-data-[collapsible=icon]:[&_[data-slot=brand-copy]]:hidden [&_[data-slot=brand-logo]]:size-10 [&_[data-slot=brand-logo]]:rounded-xl [&_[data-slot=brand-logo]]:p-1 group-data-[collapsible=icon]:[&_[data-slot=brand-logo]]:size-8 [&_[data-slot=brand-name]]:text-[17px] [&_[data-slot=brand-tagline]]:max-w-none [&_[data-slot=brand-tagline]]:text-[9px]" />
 						</SidebarMenuButton>
 					</SidebarMenuItem>
 				</SidebarMenu>
@@ -391,12 +392,12 @@ export function AppSidebar({
 					<QuickSourceDocumentAction />
 				) : null}
 			</SidebarHeader>
-			<SidebarContent>
+			<SidebarContent className={styles.content}>
 				{sections.map(section => (
 					<NavMain key={section.label} items={section.items} label={section.label} />
 				))}
 			</SidebarContent>
-			<SidebarFooter>
+			<SidebarFooter className={styles.footer}>
 				<NavUser session={session} />
 			</SidebarFooter>
 			<SidebarRail />

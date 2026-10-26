@@ -26,6 +26,8 @@ import {
 import { getInitials } from "@/core/lib/utils"
 import { useSignOutMutation } from "@/features/auth/api/session.hooks"
 
+import styles from "./workspace-sidebar.module.css"
+
 export function NavUser({ session }: { session: AuthSession }) {
 	const { isMobile } = useSidebar()
 	const router = useRouter()
@@ -47,19 +49,20 @@ export function NavUser({ session }: { session: AuthSession }) {
 						render={
 							<SidebarMenuButton
 								size="lg"
-								className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground rounded-md"
+								className={styles.userButton}
+								aria-label={`Account menu for ${displayName || "your account"}`}
 							/>
 						}
 					>
-						<Avatar className="h-8 w-8 rounded-lg">
+						<Avatar className="size-9 shrink-0 rounded-xl">
 							<AvatarImage src={avatarUrl} alt={displayName} />
-							<AvatarFallback className="rounded-lg">
+							<AvatarFallback className="bg-primary/10 text-primary rounded-xl text-xs font-semibold">
 								{getInitials(session.user?.name ?? "") || "CN"}
 							</AvatarFallback>
 						</Avatar>
-						<div className="grid flex-1 text-left text-sm leading-tight">
-							<span className="truncate font-medium">{session.user?.name ?? ""}</span>
-							<span className="truncate text-xs">{session.user?.email ?? ""}</span>
+						<div className={styles.userCopy}>
+							<span className={styles.userName}>{session.user?.name ?? ""}</span>
+							<span className={styles.userEmail}>{session.user?.email ?? ""}</span>
 						</div>
 						<HugeiconsIcon icon={UnfoldMoreIcon} className="ml-auto size-4" strokeWidth={2} />
 					</DropdownMenuTrigger>

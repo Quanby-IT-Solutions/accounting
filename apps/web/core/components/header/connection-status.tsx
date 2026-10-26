@@ -68,17 +68,17 @@ export function ConnectionStatus() {
 	return (
 		<Popover>
 			<PopoverTrigger
-				aria-label="Connection and offline mode"
+				aria-label="Network connection and saved workspace"
 				title={description}
-				className="hover:bg-muted focus-visible:ring-ring inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-1 outline-none focus-visible:ring-2"
+				className="border-border bg-muted/45 hover:bg-muted focus-visible:ring-ring inline-flex h-9 shrink-0 items-center gap-1 rounded-[10px] border px-2.5 transition-colors outline-none focus-visible:ring-2"
 			>
 				<span
 					role="status"
-					aria-label="Connection status"
+					aria-label={`Connection status: ${label}`}
 					aria-live="polite"
 					aria-atomic="true"
 					aria-busy={online === null}
-					className={`inline-flex min-w-16 shrink-0 items-center justify-center gap-1.5 text-xs font-medium whitespace-nowrap ${
+					className={`inline-flex shrink-0 items-center justify-center gap-2 text-[11px] font-medium whitespace-nowrap ${
 						online === false ? "text-red-700 dark:text-red-400" : "text-muted-foreground"
 					}`}
 				>
@@ -92,7 +92,7 @@ export function ConnectionStatus() {
 									: "bg-red-600 dark:bg-red-400"
 						}`}
 					/>
-					{label}
+					<span className="hidden sm:inline">{label}</span>
 				</span>
 				{pending > 0 ? (
 					<span
@@ -105,15 +105,15 @@ export function ConnectionStatus() {
 			</PopoverTrigger>
 			<PopoverContent align="end" className="w-80 max-w-[calc(100vw-2rem)] gap-4 p-4">
 				<div className="space-y-1">
-					<PopoverTitle>Connection and offline mode</PopoverTitle>
+					<PopoverTitle>Network & saved workspace</PopoverTitle>
 					<PopoverDescription>
 						{offline?.ready
-							? "Offline workspace ready on this device."
-							: "Offline workspace is not ready on this device."}
+							? "Saved copies are available on this device, including when you lose the connection."
+							: "Saved copies are not ready on this device yet."}
 					</PopoverDescription>
 				</div>
 				<dl className="grid grid-cols-2 gap-y-2 text-xs">
-					<dt className="text-muted-foreground">Connection</dt>
+					<dt className="text-muted-foreground">Browser network</dt>
 					<dd className="text-right">{label}</dd>
 					<dt className="text-muted-foreground">Live updates</dt>
 					<dd className="text-right" role="status">
@@ -138,7 +138,7 @@ export function ConnectionStatus() {
 						href="/offline"
 						className="bg-primary text-primary-foreground focus-visible:ring-ring flex h-8 items-center justify-center rounded-md px-3 text-xs font-medium outline-none hover:opacity-90 focus-visible:ring-2"
 					>
-						Open offline workspace
+						Open saved workspace
 					</a>
 					<div className="grid grid-cols-2 gap-2">
 						<Button

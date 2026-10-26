@@ -17,6 +17,12 @@ import { SetupService, type SaveSetupStepInput } from "./setup.service"
 export class SetupController {
 	constructor(private readonly service: SetupService) {}
 
+	@Post("prepare-company-logo-upload")
+	async prepareCompanyLogoUpload(@Session() session: UserSession) {
+		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
+		return this.service.prepareCompanyLogoUpload(session.user.id)
+	}
+
 	@Post("save-step")
 	async saveStep(
 		@Body()

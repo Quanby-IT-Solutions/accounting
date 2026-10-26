@@ -1,7 +1,6 @@
 "use client"
 
 import { useRef, useState } from "react"
-import Image from "next/image"
 import Link from "next/link"
 import { useTheme } from "next-themes"
 
@@ -11,6 +10,7 @@ import { useLandingMotion } from "../lib/use-landing-motion"
 import { AccountingFlowArt } from "./accounting-flow-art"
 import styles from "./accounting-landing.module.css"
 import { AccountingSections } from "./accounting-sections"
+import { LandingFooter } from "./landing-footer"
 import { BlurText } from "./react-bits/blur-text"
 
 const navigation = [
@@ -305,52 +305,7 @@ export function AccountingLanding() {
 				</section>
 			</main>
 
-			<footer className={styles.footer} id="contact">
-				<div className={styles.footerTop}>
-					<div className={styles.footerIntro} data-landing-reveal="">
-						<a href="#home" aria-label="QAccounting home">
-							<QAccountingBrand />
-						</a>
-						<p>
-							Connected records.
-							<br />A clearer picture of your business.
-						</p>
-						<a className={styles.contactEmail} href="mailto:inquiries@quanbyit.com">
-							inquiries@quanbyit.com <Arrow diagonal />
-						</a>
-					</div>
-					<nav aria-label="Footer navigation" data-landing-reveal="">
-						<h2>Platform</h2>
-						{navigation.map(item => (
-							<a key={item.href} href={item.href}>
-								{item.label}
-							</a>
-						))}
-					</nav>
-					<nav aria-label="Account navigation" data-landing-reveal="">
-						<h2>Get connected</h2>
-						<Link href="/login">
-							Log in <Arrow diagonal />
-						</Link>
-						<Link href="/register">
-							Create an account <Arrow diagonal />
-						</Link>
-						<a href="mailto:inquiries@quanbyit.com">
-							Contact the team <Arrow diagonal />
-						</a>
-					</nav>
-				</div>
-				<div className={styles.footerWordmark} aria-hidden="true" data-landing-reveal="">
-					QAccounting<span>.</span>
-				</div>
-				<div className={styles.footerBottom} data-landing-reveal="">
-					<span>© {new Date().getFullYear()} Quanby Solutions Inc. All rights reserved.</span>
-					<span className={styles.footerOrigin}>
-						<Image src="/QAS.jpeg" alt="" width={20} height={20} /> Built for Philippine businesses.
-					</span>
-					<a href="#home">Back to top ↑</a>
-				</div>
-			</footer>
+			<LandingFooter />
 		</div>
 	)
 }

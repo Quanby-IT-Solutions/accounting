@@ -4,7 +4,7 @@ import { useState } from "react"
 
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
-import { getApiUrl } from "@/core/lib/utils"
+import { uploadCompanyLogo } from "@/features/company-profile/api/upload-company-logo"
 
 export function CompanyLogoUpload({
 	id,
@@ -37,17 +37,7 @@ export function CompanyLogoUpload({
 		setBusy(true)
 		onBusyChange(true)
 		try {
-			const data = new FormData()
-			data.append("file", file)
-			const response = await fetch(`${getApiUrl()}/upload/single?folder=profile`, {
-				method: "POST",
-				credentials: "include",
-				body: data,
-			})
-			const payload = await response.json().catch(() => null)
-			if (!response.ok || typeof payload?.url !== "string" || !payload.url)
-				throw new Error(payload?.message || "Logo upload failed. Please try again.")
-			onChange(payload.url)
+			onChange(await uploadCompanyLogo(file))
 		} catch (err) {
 			setError(err instanceof Error ? err.message : "Logo upload failed. Please try again.")
 		} finally {
