@@ -125,6 +125,34 @@ function dateDigits(value: string) {
 	return match ? `${match[2]}${match[3]}${match[1]}` : value.replace(/\D/g, "").slice(0, 8)
 }
 
+function formattedDate(value: string) {
+	const digits = dateDigits(value)
+	return digits.length === 8
+		? `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`
+		: digits
+}
+
+function drawSpacedDate(
+	page: PDFPage,
+	font: PDFFont,
+	value: string,
+	left: number,
+	right: number,
+	fieldBottom: number
+) {
+	const cells = equalCells(left, right, 10)
+	const size = 7
+	for (const [index, character] of [...formattedDate(value)].entries()) {
+		const [cellLeft, cellRight] = cells[index]!
+		page.drawText(character, {
+			x: (cellLeft + cellRight - font.widthOfTextAtSize(character, size)) / 2,
+			y: baselineForFieldBottom(font, size, fieldBottom),
+			font,
+			size,
+		})
+	}
+}
+
 function monthDigits(value: string) {
 	const match = value.match(/^(\d{4})-(\d{2})$/)
 	return match ? `${match[2]}${match[1]}` : value.replace(/\D/g, "").slice(0, 6)
@@ -158,8 +186,20 @@ function drawAmount(
 	)
 }
 
-function drawCheck(page: PDFPage, font: PDFFont, checked: boolean, x: number, y: number) {
-	if (checked) page.drawText("X", { x, y, font, size: 8 })
+function drawCenteredCheck(
+	page: PDFPage,
+	font: PDFFont,
+	checked: boolean,
+	[left, top, right, bottom]: readonly [number, number, number, number]
+) {
+	if (!checked) return
+	const size = 8
+	page.drawText("X", {
+		x: (left + right - font.widthOfTextAtSize("X", size)) / 2,
+		y: PDF_PAGE_HEIGHT - (top + bottom) / 2 - font.heightAtSize(size, { descender: false }) / 2,
+		font,
+		size,
+	})
 }
 
 const PAGE_ONE_AMOUNT_BOTTOMS = [
@@ -168,7 +208,21 @@ const PAGE_ONE_AMOUNT_BOTTOMS = [
 ] as const
 
 function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601CFormData) {
-	drawCharactersInCells(page, font, monthDigits(data.month), equalCells(32.28, 132.02, 6), 127.22)
+	// Use the six white MM/YYYY boxes, excluding the shaded cells on the left.
+	drawCharactersInCells(
+		page,
+		font,
+		monthDigits(data.month),
+		[
+			[46.68, 60.6],
+			[60.84, 74.784],
+			[75.264, 89.184],
+			[89.424, 103.46],
+			[103.7, 117.86],
+			[118.1, 132.02],
+		],
+		127.22
+	)
 	page.drawRectangle({
 		x: 534.7,
 		y: PDF_PAGE_HEIGHT - 126.7,
@@ -240,13 +294,13 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601CFormData) {
 		[{ left: 103.94, right: 594.34, columns: 34, fieldBottom: 260.3 }],
 		{ size: 7 }
 	)
-	drawPlacedText(page, font, data.taxReliefSpecification, {
-		x: 347.59,
-		width: 246.05,
-		fieldBottom: 279.05,
-		bottomGap: 8.25,
-		size: 7,
-	})
+	drawPdfCharacterRows(
+		page,
+		font,
+		data.taxReliefSpecification,
+		[{ left: 347.59, right: 593.64, columns: 17, fieldBottom: 279.05 }],
+		{ size: 7, overflow: "fit" }
+	)
 	drawPlacedText(page, font, data.otherNonTaxableSpecification, {
 		x: 204.29,
 		width: 178,
@@ -260,14 +314,14 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601CFormData) {
 		size: 6.5,
 	})
 
-	drawCheck(page, font, data.amendedReturn === "yes", 186.2, 814)
-	drawCheck(page, font, data.amendedReturn === "no", 234, 814)
-	drawCheck(page, font, data.taxesWithheld === "yes", 307.1, 814)
-	drawCheck(page, font, data.taxesWithheld === "no", 347.8, 814)
-	drawCheck(page, font, data.category === "private", 449.1, 699.4)
-	drawCheck(page, font, data.category === "government", 521.2, 699.4)
-	drawCheck(page, font, data.taxTreatyPayees === "yes", 176.8, 663.3)
-	drawCheck(page, font, data.taxTreatyPayees === "no", 219.9, 663.3)
+	drawCenteredCheck(page, font, data.amendedReturn === "yes", [183.6, 112.2, 197.04, 124.32])
+	drawCenteredCheck(page, font, data.amendedReturn === "no", [231.48, 112.32, 244.8, 124.56])
+	drawCenteredCheck(page, font, data.taxesWithheld === "yes", [304.56, 112.44, 318.0, 124.68])
+	drawCenteredCheck(page, font, data.taxesWithheld === "no", [345.24, 111.84, 358.56, 124.08])
+	drawCenteredCheck(page, font, data.category === "private", [447.48, 230.4, 460.8, 241.92])
+	drawCenteredCheck(page, font, data.category === "government", [519.6, 230.4, 533.04, 241.92])
+	drawCenteredCheck(page, font, data.taxTreatyPayees === "yes", [175.2, 265.92, 188.64, 277.44])
+	drawCenteredCheck(page, font, data.taxTreatyPayees === "no", [218.64, 265.8, 232.08, 277.32])
 
 	const amountValues: Array<string | number> = [
 		data.totalCompensation,
@@ -332,20 +386,8 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601CFormData) {
 		fieldBottom: 760.9,
 		size: 6.5,
 	})
-	drawCharactersInCells(
-		page,
-		font,
-		dateDigits(data.accreditationDateOfIssue),
-		equalCells(348.07, 433.63, 8),
-		760.9
-	)
-	drawCharactersInCells(
-		page,
-		font,
-		dateDigits(data.accreditationDateOfExpiry),
-		equalCells(505.66, 593.64, 8),
-		760.9
-	)
+	drawSpacedDate(page, font, data.accreditationDateOfIssue, 348.07, 433.63, 760.9)
+	drawSpacedDate(page, font, data.accreditationDateOfExpiry, 505.66, 593.64, 760.9)
 
 	const paymentBottoms = [802.06, 819.6, 838.32, 867.72] as const
 	const paymentRows = [
@@ -368,27 +410,30 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601CFormData) {
 	] as const
 	for (const [index, row] of paymentRows.entries()) {
 		const bottom = paymentBottoms[index]!
-		drawPlacedText(page, font, row[0], {
-			x: 18.36,
-			width: 99.98,
-			fieldBottom: bottom,
-			bottomGap: 8.25,
-			size: 6,
-		})
-		drawPlacedText(page, font, row[1], {
-			x: 119.78,
-			width: 70.2,
-			fieldBottom: bottom,
-			bottomGap: 8.25,
-			size: 5.5,
-		})
-		drawPlacedText(page, font, row[2], {
-			x: 191.42,
-			width: 84.38,
-			fieldBottom: bottom,
-			bottomGap: 8.25,
-			size: 6,
-		})
+		drawPdfCharacterRows(
+			page,
+			font,
+			row[0],
+			[{ left: 18.36, right: 118.34, columns: 7, fieldBottom: bottom }],
+			{ size: 7, overflow: "fit" }
+		)
+		// Row 39 has no bank/agency entry area in the printed template.
+		if (index !== 2) {
+			drawPdfCharacterRows(
+				page,
+				font,
+				row[1],
+				[{ left: 119.78, right: 189.98, columns: 5, fieldBottom: bottom }],
+				{ size: 7, overflow: "fit" }
+			)
+		}
+		drawPdfCharacterRows(
+			page,
+			font,
+			row[2],
+			[{ left: 191.42, right: 275.8, columns: 6, fieldBottom: bottom }],
+			{ size: 7, overflow: "fit" }
+		)
 		drawCharactersInCells(page, font, dateDigits(row[3]), equalCells(277.25, 390.55, 8), bottom)
 		drawAmount(page, font, row[4], bottom)
 	}
@@ -404,12 +449,33 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601CFormData) {
 }
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1601CFormData) {
-	drawCharactersInCells(page, font, pdfTinDigits(data.tin), equalCells(23.04, 213.05, 14), 102.14)
+	drawCharactersInCells(
+		page,
+		font,
+		pdfTinDigits(data.tin),
+		[
+			[18.36, 31.8],
+			[32.04, 46.08],
+			[46.32, 59.88],
+			[61.32, 74.78],
+			[75.02, 89.06],
+			[89.3, 102.86],
+			[104.3, 117.86],
+			[118.1, 132.26],
+			[132.5, 146.06],
+			[147.5, 160.94],
+			[161.18, 175.34],
+			[175.58, 189.74],
+			[189.98, 204.05],
+			[204.29, 218.21],
+		],
+		107.9
+	)
 	drawPdfCharacterRows(
 		page,
 		font,
 		data.withholdingAgentName,
-		[{ left: 218.81, right: 592.81, columns: 26, fieldBottom: 102.14 }],
+		[{ left: 218.69, right: 592.78, columns: 26, fieldBottom: 107.9 }],
 		{ size: 6.5, overflow: "fit" }
 	)
 
@@ -432,20 +498,20 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1601CFormData) {
 			equalCells(117.26, 230.69, 8),
 			rowBottom
 		)
-		drawPlacedText(page, font, row.bankCodeAgency, {
-			x: 230.93,
-			width: 71.16,
-			fieldBottom: rowBottom,
-			bottomGap: 7,
-			size: 5.5,
-		})
-		drawPlacedText(page, font, row.number, {
-			x: 302.57,
-			width: 87.74,
-			fieldBottom: rowBottom,
-			bottomGap: 7,
-			size: 6,
-		})
+		drawPdfCharacterRows(
+			page,
+			font,
+			row.bankCodeAgency,
+			[{ left: 230.93, right: 302.09, columns: 5, fieldBottom: rowBottom }],
+			{ size: 7, overflow: "fit" }
+		)
+		drawPdfCharacterRows(
+			page,
+			font,
+			row.number,
+			[{ left: 302.57, right: 390.31, columns: 6, fieldBottom: rowBottom }],
+			{ size: 7, overflow: "fit" }
+		)
 		drawAmount(page, font, row.taxPaid, rowBottom, 390.31, 202.22)
 
 		drawAmount(page, font, row.shouldBeTaxDue, adjustmentBottom, 89.18, 199.58)
