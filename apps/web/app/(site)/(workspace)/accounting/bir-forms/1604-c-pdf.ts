@@ -26,6 +26,14 @@ export const BIR_1604_C_TEMPLATE_URL = "/bir-forms/1604-C-Jan-2018-Final.pdf"
 const PDF_PAGE_HEIGHT = 936
 const FIELD_BOTTOM_GAP = 2.5
 
+// The name/address guides in the official template are not equally spaced.
+const IDENTITY_CELL_EDGES = [
+	23.28, 40.8, 54.96, 69.38, 83.54, 97.82, 111.98, 126.02, 140.06, 154.1, 168.02, 182.42, 196.49,
+	210.41, 224.21, 238.13, 251.93, 265.85, 279.65, 294.05, 307.97, 321.77, 335.71, 350.11, 365.11,
+	379.03, 392.83, 407.23, 421.03, 434.95, 448.87, 462.7, 476.62, 490.42, 504.34, 518.26, 532.06,
+	546.94, 561.7, 576.58, 591.22,
+] as const
+
 type CharacterCell = readonly [left: number, right: number]
 type TextPlacement = {
 	x: number
@@ -113,6 +121,51 @@ function dateDigits(value: string) {
 	return match ? `${match[2]}${match[3]}${match[1]}` : value.replace(/\D/g, "").slice(0, 8)
 }
 
+function drawIdentityRows(
+	page: PDFPage,
+	font: PDFFont,
+	value: string,
+	rows: readonly { columns: number; fieldBottom: number }[]
+) {
+	const text = sanitizePdfText(value).trim().toUpperCase()
+	assertPdfTextFits(
+		text,
+		rows.reduce((total, row) => total + row.columns, 0)
+	)
+	let offset = 0
+	for (const row of rows) {
+		const cells = IDENTITY_CELL_EDGES.slice(0, row.columns).map(
+			(left, index) => [left, IDENTITY_CELL_EDGES[index + 1]!] as const
+		)
+		drawCharactersInCells(
+			page,
+			font,
+			text.slice(offset, offset + row.columns),
+			cells,
+			row.fieldBottom,
+			false
+		)
+		offset += row.columns
+	}
+}
+
+function drawRefundCheck(
+	page: PDFPage,
+	font: PDFFont,
+	checked: boolean,
+	left: number,
+	right: number
+) {
+	if (!checked) return
+	const size = 6
+	page.drawText("X", {
+		x: (left + right - font.widthOfTextAtSize("X", size)) / 2,
+		y: PDF_PAGE_HEIGHT - (317.4 + 325.92) / 2 - font.heightAtSize(size, { descender: false }) / 2,
+		font,
+		size,
+	})
+}
+
 function dateText(value: string) {
 	const digits = dateDigits(value)
 	return digits.length === 8
@@ -198,23 +251,11 @@ function drawPage(page: PDFPage, font: PDFFont, data: Bir1604CFormData) {
 	)
 	drawCharactersInCells(page, font, data.rdoCode, equalCells(547.18, 591.22, 3), 171.86)
 
-	drawPdfCharacterRows(
-		page,
-		font,
-		data.withholdingAgentName,
-		[{ left: 22.8, right: 591.7, columns: 40, fieldBottom: 204.38 }],
-		{ size: 7.5 }
-	)
-	drawPdfCharacterRows(
-		page,
-		font,
-		data.registeredAddress,
-		[
-			{ left: 22.8, right: 591.7, columns: 40, fieldBottom: 236.1 },
-			{ left: 22.8, right: 462.94, columns: 31, fieldBottom: 256.58 },
-		],
-		{ size: 7 }
-	)
+	drawIdentityRows(page, font, data.withholdingAgentName, [{ columns: 40, fieldBottom: 203.9 }])
+	drawIdentityRows(page, font, data.registeredAddress, [
+		{ columns: 40, fieldBottom: 236.06 },
+		{ columns: 31, fieldBottom: 256.58 },
+	])
 	drawCharactersInCells(page, font, data.zipCode, equalCells(531.82, 591.22, 4), 256.58)
 
 	drawCheck(page, font, data.category === "private", 177.48, 190.92, 270.24)
@@ -237,13 +278,22 @@ function drawPage(page: PDFPage, font: PDFFont, data: Bir1604CFormData) {
 		{ size: 7 }
 	)
 
-	drawCheck(page, font, data.releasedRefunds === "yes", 210.41, 224.21, 326.93, 6)
-	drawCheck(page, font, data.releasedRefunds === "no", 265.85, 279.65, 326.93, 6)
+	drawRefundCheck(page, font, data.releasedRefunds === "yes", 215.64, 224.16)
+	drawRefundCheck(page, font, data.releasedRefunds === "no", 261.96, 270.6)
 	drawCharactersInCells(
 		page,
 		font,
 		dateDigits(data.refundDate),
-		equalCells(476.86, 591.22, 8),
+		[
+			[476.86, 490.3],
+			[490.54, 504.1],
+			[504.58, 518.14],
+			[518.38, 531.82],
+			[532.3, 546.82],
+			[547.06, 561.58],
+			[561.82, 576.46],
+			[576.7, 591.22],
+		],
 		326.93
 	)
 
@@ -253,15 +303,24 @@ function drawPage(page: PDFPage, font: PDFFont, data: Bir1604CFormData) {
 		data.overRemittanceAmount,
 		{
 			wholeLeft: 182.66,
-			separatorLeft: 350.35,
+			separatorLeft: 349.87,
 			decimalLeft: 365.35,
 			right: 392.59,
 			wholeColumns: 12,
-			fieldBottom: 347.45,
+			fieldBottom: 347.57,
 		},
 		{ size: 7 }
 	)
-	drawCharactersInCells(page, font, data.firstCreditingMonth, equalCells(561.94, 591.22, 2), 347.45)
+	drawCharactersInCells(
+		page,
+		font,
+		data.firstCreditingMonth,
+		[
+			[561.94, 576.46],
+			[576.7, 591.22],
+		],
+		347.57
+	)
 
 	for (const [index, row] of data.monthlyRemittances.entries()) {
 		const fieldBottom = SUMMARY_ROW_BOTTOMS[index]!
