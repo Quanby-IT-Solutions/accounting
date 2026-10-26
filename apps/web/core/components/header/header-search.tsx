@@ -23,6 +23,7 @@ import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-
 import { birDocumentTitleForScope, DEFAULT_ISSUING_SCOPE } from "@/core/lib/bir-document-labels"
 import { canAccessRouteUrl } from "@/core/lib/route-access"
 import { authClient } from "@/services/better-auth/auth-client"
+import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import {
 	ACCOUNTING_MODULES,
 	getAccountingCategorySlug,
@@ -316,6 +317,11 @@ export function HeaderSearch() {
 	const [liveDataItems, setLiveDataItems] = useState<SidebarSearchItem[]>([])
 	const [isLoadingData, setIsLoadingData] = useState(false)
 	const [didLoadData, setDidLoadData] = useState(false)
+	const [realtimeRevision, setRealtimeRevision] = useState(0)
+	useRealtimeRefresh(() => {
+		setDidLoadData(false)
+		setRealtimeRevision(value => value + 1)
+	})
 	const [primaryInvoiceTitle, setPrimaryInvoiceTitle] = useState(
 		birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE)
 	)
@@ -373,7 +379,7 @@ export function HeaderSearch() {
 		return () => {
 			cancelled = true
 		}
-	}, [currentRole, didLoadData, open])
+	}, [currentRole, didLoadData, open, realtimeRevision])
 
 	useEffect(() => {
 		let cancelled = false
@@ -388,7 +394,7 @@ export function HeaderSearch() {
 		return () => {
 			cancelled = true
 		}
-	}, [])
+	}, [realtimeRevision])
 
 	const normalizedQuery = query.trim().toLowerCase()
 	const availableItems = useMemo(

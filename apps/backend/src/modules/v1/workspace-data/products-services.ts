@@ -244,7 +244,8 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				{ status: 400 }
 			)
 		const now = new Date()
-		const status = STATUS_TO_DB[String(body.status ?? "Draft")] ?? "draft"
+		const status = STATUS_TO_DB[String(body.status ?? "Draft")]
+		if (!status) return Response.json({ message: "Select a valid item status." }, { status: 400 })
 		const itemType = normalizeItemType(body.type)
 		if (!itemType) {
 			return Response.json({ message: "Invalid product/service type." }, { status: 400 })
@@ -303,17 +304,17 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 						SELECT id FROM chart_of_accounts
 						WHERE company_id = ${company.id}
 							AND account_code = ${salesCode}
-							AND is_active = true
+							AND (${!isActive} OR is_active = true)
 							AND is_posting_account = true
 						LIMIT 1
 					`)
 				)[0]
 			: null
-		if (isActive && !salesAccount?.id && !quickCreate)
+		if ((salesCode && !salesAccount?.id) || (isActive && !salesAccount?.id && !quickCreate))
 			return Response.json(
 				{
 					message: salesCode
-						? `Active sales account "${salesCode}" not found in Chart of Accounts.`
+						? `A valid ${isActive ? "active " : ""}sales posting account "${salesCode}" was not found in Chart of Accounts.`
 						: "Sales account is required before an item can be active.",
 				},
 				{ status: 409 }
@@ -325,17 +326,21 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 						SELECT id FROM chart_of_accounts
 						WHERE company_id = ${company.id}
 							AND account_code = ${inventoryCode}
-							AND is_active = true
+							AND (${!isActive} OR is_active = true)
 							AND is_posting_account = true
 						LIMIT 1
 					`)
 				)[0]
 			: null
-		if (isActive && itemType === "product" && Number(body.cost ?? 0) > 0 && !inventoryAccount?.id)
+		if (
+			itemType === "product" &&
+			!inventoryAccount?.id &&
+			(inventoryCode || (isActive && Number(body.cost ?? 0) > 0))
+		)
 			return Response.json(
 				{
 					message: inventoryCode
-						? `Active inventory account "${inventoryCode}" not found in Chart of Accounts.`
+						? `A valid ${isActive ? "active " : ""}inventory posting account "${inventoryCode}" was not found in Chart of Accounts.`
 						: "Inventory account is required before a Product can be active.",
 				},
 				{ status: 409 }
@@ -347,17 +352,21 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 						SELECT id FROM chart_of_accounts
 						WHERE company_id = ${company.id}
 							AND account_code = ${cogsCode}
-							AND is_active = true
+							AND (${!isActive} OR is_active = true)
 							AND is_posting_account = true
 						LIMIT 1
 					`)
 				)[0]
 			: null
-		if (isActive && itemType === "product" && Number(body.cost ?? 0) > 0 && !cogsAccount?.id)
+		if (
+			itemType === "product" &&
+			!cogsAccount?.id &&
+			(cogsCode || (isActive && Number(body.cost ?? 0) > 0))
+		)
 			return Response.json(
 				{
 					message: cogsCode
-						? `Active COGS account "${cogsCode}" not found in Chart of Accounts.`
+						? `A valid ${isActive ? "active " : ""}COGS posting account "${cogsCode}" was not found in Chart of Accounts.`
 						: "COGS account is required before a Product can be active.",
 				},
 				{ status: 409 }
@@ -370,7 +379,7 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 		const cogsAccountId = itemType === "product" ? (cogsAccount?.id ?? null) : null
 		const unitPrice = String(body.unitPrice ?? "0")
 		const cost = String(body.cost ?? "0")
-		const unit = String(body.unit ?? "").trim() || "each"
+		const unit = String(body.unit ?? "").trim()
 
 		let savedId: number | undefined
 		if (mode === "edit" && id) {

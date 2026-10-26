@@ -199,6 +199,14 @@ function normalBalance(value: unknown) {
 	return normalized === "credit" ? "credit" : "debit"
 }
 
+function accountStatus(value: unknown) {
+	if (value === undefined) return "active"
+	const status = typeof value === "string" ? value.trim().toLowerCase().replace(/\s+/g, "_") : ""
+	if (status === "inactive") return "archived"
+	if (["draft", "active", "for_review", "archived"].includes(status)) return status
+	throw new BadRequestException("Choose Draft, Active, For Review, or Archived status.")
+}
+
 function taxType(value: unknown) {
 	const normalized = typeof value === "string" ? value.trim().toLowerCase() : ""
 	if (normalized === "vatable") return "vatable"
@@ -208,19 +216,53 @@ function taxType(value: unknown) {
 		return "non_vat"
 	}
 	if (normalized === "out of scope" || normalized === "out_of_scope") return "out_of_scope"
-	return "vatable"
+	throw new BadRequestException("Choose a valid tax treatment.")
 }
 
 function taxRate(value: unknown) {
-	const parsed = Number(String(value ?? "").trim())
-	if (!Number.isFinite(parsed) || parsed < 0) return "0.0000"
-	return (parsed > 1 ? parsed / 100 : parsed).toFixed(4)
+	const text = typeof value === "string" || typeof value === "number" ? String(value).trim() : ""
+	const parsed = Number(text)
+	if (!text || !Number.isFinite(parsed) || parsed < 0 || parsed / 100 > 999.9999)
+		throw new BadRequestException("Rate must be a valid non-negative percentage.")
+	// The form always uses Rate (%); database consumers use a fraction, including rates <= 1%.
+	return (parsed / 100).toFixed(4)
 }
 
-function dateValue(value: unknown) {
-	if (typeof value !== "string" || value.trim().length === 0) return new Date()
-	const parsed = new Date(value)
-	return Number.isNaN(parsed.getTime()) ? new Date() : parsed
+function taxDate(value: unknown, label: string, required: true): Date
+function taxDate(value: unknown, label: string, required?: false): Date | null
+function taxDate(value: unknown, label: string, required = false) {
+	if (
+		!required &&
+		(value === undefined || value === null || (typeof value === "string" && !value.trim()))
+	)
+		return null
+	const text = typeof value === "string" ? value.trim() : ""
+	const date = new Date(`${text}T00:00:00.000Z`)
+	if (
+		!/^\d{4}-\d{2}-\d{2}$/.test(text) ||
+		!Number.isFinite(date.getTime()) ||
+		date.toISOString().slice(0, 10) !== text
+	)
+		throw new BadRequestException(`${label} must be a valid date.`)
+	return date
+}
+
+function taxDraftValues(draft: SetupDraft) {
+	const isDefault = typeof draft.isDefault === "string" ? draft.isDefault.trim().toLowerCase() : ""
+	if (isDefault !== "yes" && isDefault !== "no")
+		throw new BadRequestException("Choose Yes or No for Default Tax Code.")
+	const effectiveFrom = taxDate(draft.effectiveFrom, "Effective-from date", true)
+	const effectiveTo = taxDate(draft.effectiveTo, "Effective-to date")
+	if (effectiveTo && effectiveTo <= effectiveFrom)
+		throw new BadRequestException("Effective-to date must be after effective-from date.")
+	return {
+		status: accountStatus(draft.status),
+		type: taxType(draft.taxType),
+		rate: taxRate(draft.rate),
+		isDefault: isDefault === "yes",
+		effectiveFrom,
+		effectiveTo,
+	}
 }
 
 function quotedColumn(column: string) {
@@ -351,18 +393,21 @@ export class SetupService {
 		const code = stringValue(draft, moduleKey === "accounts" ? "accountCode" : "code", "")
 		const name = stringValue(draft, moduleKey === "accounts" ? "accountName" : "name", "")
 		if (!code || !name) throw new BadRequestException("Code and name are required.")
-		const active = !["Archived", "Inactive"].includes(String(draft.status))
 		try {
 			let result: unknown
 			if (moduleKey === "accounts") {
+				const status = accountStatus(draft.status)
 				result = await this.db.execute(sql`UPDATE chart_of_accounts SET
      account_code = ${code}, account_name = ${name}, account_type = ${accountType(draft.accountType)}::account_type,
      normal_balance = ${normalBalance(draft.normalBalance)}::account_normal_balance,
      is_posting_account = ${booleanFromYesNo(draft.isPostingAccount, true)}, is_system_required = ${booleanFromYesNo(draft.isSystemRequired, false)},
-     is_active = ${active}, account_notes = ${nullableStringValue(draft, "accountNotes")}, updated_at = now()
+     is_active = ${status === "active"}, status = ${status}, account_notes = ${nullableStringValue(draft, "accountNotes")}, updated_at = now()
      WHERE id = ${id} AND company_id = ${companyId} RETURNING id`)
 			} else {
-				const accountCode = stringValue(draft, "outputVatAccount", "2100").split(" - ")[0]
+				const values = taxDraftValues(draft)
+				const accountCode = stringValue(draft, "outputVatAccount", "").split(" - ")[0]?.trim()
+				if (!accountCode)
+					throw new BadRequestException("Choose an Output VAT account in your company.")
 				const [account] = rowsFromExecuteResult<{ id: number }>(
 					await this.db.execute(
 						sql`SELECT id FROM chart_of_accounts WHERE company_id = ${companyId} AND account_code = ${accountCode} LIMIT 1`
@@ -370,9 +415,9 @@ export class SetupService {
 				)
 				if (!account) throw new BadRequestException("Choose an Output VAT account in your company.")
 				result = await this.db.execute(sql`UPDATE tax_configurations SET
-     code = ${code}, name = ${name}, tax_type = ${taxType(draft.taxType)}::tax_type, rate = ${taxRate(draft.rate)},
-     output_vat_account_id = ${account.id}, is_default = ${booleanFromYesNo(draft.isDefault, false)}, is_active = ${active},
-     effective_from = ${dateValue(draft.effectiveFrom)}, effective_to = ${nullableStringValue(draft, "effectiveTo")}::timestamp,
+     code = ${code}, name = ${name}, tax_type = ${values.type}::tax_type, rate = ${values.rate},
+     output_vat_account_id = ${account.id}, is_default = ${values.isDefault}, is_active = ${values.status === "active"}, status = ${values.status},
+     effective_from = ${values.effectiveFrom}, effective_to = ${values.effectiveTo},
      discount_vat_rule = ${nullableStringValue(draft, "discountVatRule")}, tax_notes = ${nullableStringValue(draft, "taxNotes")},
      bir_payment_tax_type_code = ${nullableStringValue(draft, "birPaymentTaxTypeCode")}, bir_payment_atc = ${nullableStringValue(draft, "birPaymentAtc")}, updated_at = now()
      WHERE id = ${id} AND company_id = ${companyId} RETURNING id`)
@@ -385,6 +430,35 @@ export class SetupService {
 				throw new ConflictException("This code already exists in your company.")
 			throw error
 		}
+		return { ok: true }
+	}
+
+	async updateRecordStatus(moduleKey: string, id: number, status: unknown, userId: string) {
+		if (!["accounts", "tax"].includes(moduleKey) || !Number.isSafeInteger(id) || id <= 0)
+			throw new BadRequestException("Invalid setup record.")
+		if (status !== "Archived" && status !== "Active")
+			throw new BadRequestException("Choose Active or Archived status.")
+		const companyId = await this.getUserCompanyId(userId)
+		if (!companyId) throw new BadRequestException("Save Company Profile first.")
+		const table = moduleKey === "accounts" ? sql`"chart_of_accounts"` : sql`"tax_configurations"`
+		await this.db.transaction(async tx => {
+			const [record] = rowsFromExecuteResult<{ id: number; isSystemRequired: boolean }>(
+				await tx.execute(sql`
+					SELECT id, ${moduleKey === "accounts" ? sql`is_system_required` : sql`false`} AS "isSystemRequired"
+					FROM ${table} WHERE id = ${id} AND company_id = ${companyId} FOR UPDATE
+				`)
+			)
+			if (!record) throw new NotFoundException("Record not found in your company.")
+			if (status === "Archived" && record.isSystemRequired)
+				throw new ConflictException("System-required accounts cannot be archived.")
+			// Status changes must not overwrite fields from a potentially stale browser snapshot.
+			await tx.execute(sql`
+				UPDATE ${table} SET is_active = ${status === "Active"},
+				status = ${status.toLowerCase()},
+				updated_at = now()
+				WHERE id = ${id} AND company_id = ${companyId}
+			`)
+		})
 		return { ok: true }
 	}
 
@@ -624,6 +698,7 @@ export class SetupService {
 				requiredUse: string
 				accountNotes: string | null
 				isActive: boolean
+				status: string | null
 			}>(
 				await this.db.execute(sql`
 					SELECT
@@ -673,6 +748,7 @@ export class SetupService {
 							ELSE ''
 						END AS "requiredUse",
 						"account_notes" AS "accountNotes",
+						"status",
 						"is_active" AS "isActive"
 					FROM "chart_of_accounts"
 					WHERE "company_id" = ${companyId}
@@ -682,7 +758,7 @@ export class SetupService {
 				...row,
 				id: String(row.id),
 				referenceNo: `COA-2026-${String(index + 1).padStart(4, "0")}`,
-				status: statusLabel(null, row.isActive),
+				status: statusLabel(row.status, row.isActive),
 				accountType: accountTypeLabel(row.accountType),
 				normalBalance: normalBalanceLabel(row.normalBalance),
 				isPostingAccount: row.isPostingAccount ? "Yes" : "No",
@@ -709,6 +785,7 @@ export class SetupService {
 				birPaymentTaxTypeCode: string | null
 				birPaymentAtc: string | null
 				isActive: boolean
+				status: string | null
 			}>(
 				await this.db.execute(sql`
 					SELECT
@@ -725,9 +802,10 @@ export class SetupService {
 						t."tax_notes" AS "taxNotes",
 						t."bir_payment_tax_type_code" AS "birPaymentTaxTypeCode",
 						t."bir_payment_atc" AS "birPaymentAtc",
+						t."status",
 						t."is_active" AS "isActive"
 					FROM "tax_configurations" t
-					LEFT JOIN "chart_of_accounts" coa ON coa."id" = t."output_vat_account_id"
+					LEFT JOIN "chart_of_accounts" coa ON coa."id" = t."output_vat_account_id" AND coa."company_id" = t."company_id"
 					WHERE t."company_id" = ${companyId}
 					ORDER BY t."created_at" ASC
 				`)
@@ -735,7 +813,8 @@ export class SetupService {
 				...row,
 				id: String(row.id),
 				referenceNo: `TAX-2026-${String(index + 1).padStart(4, "0")}`,
-				status: statusLabel(null, row.isActive),
+				status: statusLabel(row.status, row.isActive),
+				rate: (Number(row.rate) * 100).toFixed(4),
 				taxType: taxTypeLabel(row.taxType),
 				effectiveFrom: row.effectiveFrom
 					? new Date(row.effectiveFrom).toISOString().slice(0, 10)
@@ -1335,9 +1414,11 @@ export class SetupService {
 		type: string,
 		balance: string,
 		isPostingAccount = true,
-		executor: Pick<typeof this.db, "execute"> = this.db
+		executor: Pick<typeof this.db, "execute"> = this.db,
+		draft: SetupDraft = {}
 	) {
 		const now = new Date()
+		const status = accountStatus(draft.status)
 		await executor.execute(sql`
 			INSERT INTO "chart_of_accounts" (
 				"company_id",
@@ -1346,7 +1427,10 @@ export class SetupService {
 				"account_type",
 				"normal_balance",
 				"is_posting_account",
+				"is_system_required",
 				"is_active",
+				"status",
+				"account_notes",
 				"created_at",
 				"updated_at"
 			)
@@ -1357,7 +1441,10 @@ export class SetupService {
 				${type}::account_type,
 				${balance}::account_normal_balance,
 				${isPostingAccount},
-				true,
+				${booleanFromYesNo(draft.isSystemRequired, false)},
+				${status === "active"},
+				${status},
+				${nullableStringValue(draft, "accountNotes")},
 				${now},
 				${now}
 			)
@@ -1367,7 +1454,10 @@ export class SetupService {
 				"account_type" = EXCLUDED."account_type",
 				"normal_balance" = EXCLUDED."normal_balance",
 				"is_posting_account" = EXCLUDED."is_posting_account",
-				"is_active" = true,
+				"is_system_required" = EXCLUDED."is_system_required",
+				"is_active" = EXCLUDED."is_active",
+				"status" = EXCLUDED."status",
+				"account_notes" = EXCLUDED."account_notes",
 				"updated_at" = EXCLUDED."updated_at"
 		`)
 	}
@@ -1384,13 +1474,10 @@ export class SetupService {
 				draftName,
 				accountType(draft.accountType),
 				normalBalance(draft.normalBalance),
-				booleanFromYesNo(draft.isPostingAccount, true)
+				booleanFromYesNo(draft.isPostingAccount, true),
+				this.db,
+				draft
 			)
-			await this.db.execute(sql`UPDATE chart_of_accounts SET
-				is_system_required = ${booleanFromYesNo(draft.isSystemRequired, false)},
-				is_active = ${!["Archived", "Inactive"].includes(String(draft.status))},
-				account_notes = ${nullableStringValue(draft, "accountNotes")}
-				WHERE company_id = ${companyId} AND account_code = ${draftCode}`)
 		}
 	}
 
@@ -1405,9 +1492,11 @@ export class SetupService {
 		effectiveFrom = new Date(),
 		birPaymentTaxTypeCode: string | null | undefined = undefined,
 		birPaymentAtc: string | null | undefined = undefined,
-		executor: Pick<typeof this.db, "execute"> = this.db
+		executor: Pick<typeof this.db, "execute"> = this.db,
+		draft: SetupDraft = {}
 	) {
 		const now = new Date()
+		const status = accountStatus(draft.status)
 		await executor.execute(sql`
 			INSERT INTO "tax_configurations" (
 				"company_id",
@@ -1418,7 +1507,11 @@ export class SetupService {
 				"output_vat_account_id",
 				"is_default",
 				"is_active",
+				"status",
 				"effective_from",
+				"effective_to",
+				"discount_vat_rule",
+				"tax_notes",
 				"bir_payment_tax_type_code",
 				"bir_payment_atc",
 				"created_at",
@@ -1432,8 +1525,12 @@ export class SetupService {
 				${rate},
 				${outputVatAccountId},
 				${isDefault},
-				true,
+				${status === "active"},
+				${status},
 				${effectiveFrom},
+				${taxDate(draft.effectiveTo, "Effective-to date")},
+				${nullableStringValue(draft, "discountVatRule")},
+				${nullableStringValue(draft, "taxNotes")},
 				${birPaymentTaxTypeCode ?? null},
 				${birPaymentAtc ?? null},
 				${now},
@@ -1446,8 +1543,12 @@ export class SetupService {
 				"rate" = EXCLUDED."rate",
 				"output_vat_account_id" = EXCLUDED."output_vat_account_id",
 				"is_default" = EXCLUDED."is_default",
-				"is_active" = true,
+				"is_active" = EXCLUDED."is_active",
+				"status" = EXCLUDED."status",
 				"effective_from" = EXCLUDED."effective_from",
+				"effective_to" = EXCLUDED."effective_to",
+				"discount_vat_rule" = EXCLUDED."discount_vat_rule",
+				"tax_notes" = EXCLUDED."tax_notes",
 				"bir_payment_tax_type_code" = CASE
 					WHEN ${birPaymentTaxTypeCode === undefined} THEN "tax_configurations"."bir_payment_tax_type_code"
 					ELSE EXCLUDED."bir_payment_tax_type_code"
@@ -1461,14 +1562,17 @@ export class SetupService {
 	}
 
 	private async ensureTaxConfigurations(companyId: string, draft: SetupDraft = {}) {
-		await this.ensureRequiredAccounts(companyId)
-		const effectiveFrom = dateValue(draft.effectiveFrom)
-		await this.initializeCompanyRecords(companyId, "tax", effectiveFrom)
-
 		const draftCode = stringValue(draft, "code", "")
 		const draftName = stringValue(draft, "name", "")
-		if (draftCode && draftName) {
-			const outputCode = stringValue(draft, "outputVatAccount", "2100").split(" - ")[0]
+		const values = draftCode && draftName ? taxDraftValues(draft) : undefined
+		const outputCode = stringValue(draft, "outputVatAccount", "").split(" - ")[0]?.trim()
+		if (values && !outputCode)
+			throw new BadRequestException("Choose an Output VAT account in your company.")
+		await this.ensureRequiredAccounts(companyId)
+		const effectiveFrom = values?.effectiveFrom ?? new Date()
+		await this.initializeCompanyRecords(companyId, "tax", effectiveFrom)
+
+		if (draftCode && draftName && values) {
 			const [outputAccount] = rowsFromExecuteResult<{ id: number }>(
 				await this.db.execute(
 					sql`SELECT id FROM chart_of_accounts WHERE company_id = ${companyId} AND account_code = ${outputCode} LIMIT 1`
@@ -1482,19 +1586,15 @@ export class SetupService {
 				outputVatAccountId,
 				draftCode,
 				draftName,
-				taxType(draft.taxType),
-				taxRate(draft.rate),
-				booleanFromYesNo(draft.isDefault, false),
+				values.type,
+				values.rate,
+				values.isDefault,
 				effectiveFrom,
 				nullableStringValue(draft, "birPaymentTaxTypeCode"),
-				nullableStringValue(draft, "birPaymentAtc")
+				nullableStringValue(draft, "birPaymentAtc"),
+				this.db,
+				draft
 			)
-			await this.db.execute(sql`UPDATE tax_configurations SET
-				is_active = ${!["Archived", "Inactive"].includes(String(draft.status))},
-				effective_to = ${nullableStringValue(draft, "effectiveTo")}::timestamp,
-				discount_vat_rule = ${nullableStringValue(draft, "discountVatRule")},
-				tax_notes = ${nullableStringValue(draft, "taxNotes")}
-				WHERE company_id = ${companyId} AND code = ${draftCode}`)
 		}
 	}
 

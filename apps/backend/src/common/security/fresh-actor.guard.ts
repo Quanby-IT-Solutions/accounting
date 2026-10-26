@@ -15,6 +15,17 @@ import { sessions } from "@repo/db/schema"
 
 import { isPlatformAdministrator, requireCurrentActor } from "./actor-policy"
 
+const WORKSPACE_CHANGED_MESSAGE = "Workspace changed. Reload before continuing."
+
+function isWorkspaceIdentity(value: unknown): value is string {
+	return (
+		typeof value === "string" &&
+		value.length > 0 &&
+		value.length <= 512 &&
+		!/[\u0000-\u0020\u007f,]/.test(value)
+	)
+}
+
 @Injectable()
 export class FreshActorGuard implements CanActivate {
 	constructor(private readonly reflector: Reflector) {}
@@ -24,12 +35,18 @@ export class FreshActorGuard implements CanActivate {
 		if (this.reflector.getAllAndOverride("PUBLIC", [context.getHandler(), context.getClass()]))
 			return true
 		const request = context.switchToHttp().getRequest()
+		const expectedCompanyId = request.headers?.["x-workspace-company-id"]
+		const expectedUserId = request.headers?.["x-workspace-user-id"]
+		const hasWorkspaceBinding = expectedCompanyId !== undefined || expectedUserId !== undefined
 		const session =
 			request.session === undefined
 				? await getAuth().api.getSession({ headers: fromNodeHeaders(request.headers ?? {}) })
 				: request.session
 		// Authentication and explicit integration guards decide anonymous/optional access.
-		if (!session?.user?.id) return true
+		if (!session?.user?.id) {
+			if (hasWorkspaceBinding) throw new ForbiddenException(WORKSPACE_CHANGED_MESSAGE)
+			return true
+		}
 		const actor = await requireCurrentActor(session.user.id, { allowPasswordChangeRequired: true })
 		const [activeSession] = await createDBClient()
 			.select({ id: sessions.id })
@@ -43,6 +60,17 @@ export class FreshActorGuard implements CanActivate {
 			)
 			.limit(1)
 		if (!activeSession) throw new UnauthorizedException("Your session has expired")
+		// These optional hints bind queued work to the workspace that created it.
+		// They grant no access: compare only with the verified session's fresh actor.
+		if (
+			hasWorkspaceBinding &&
+			(!isWorkspaceIdentity(expectedCompanyId) ||
+				!isWorkspaceIdentity(expectedUserId) ||
+				expectedCompanyId !== actor.companyId ||
+				expectedUserId !== actor.id)
+		) {
+			throw new ForbiddenException(WORKSPACE_CHANGED_MESSAGE)
+		}
 		const pathname = String(request.path ?? request.url ?? "")
 			.split("?")[0]
 			?.replace(/^\/api\/v[1-9]\d*/, "")

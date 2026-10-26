@@ -45,6 +45,8 @@ node --test scripts/__tests__/*.test.mjs
 
 Backend integration tests require their configured application services and a dedicated test database. OCR tests and model provisioning are documented in the worker guide.
 
+Authenticated workspace pages share a company-scoped realtime connection. Successful changes refresh active queries, manual data snapshots and navigation without reloading the document or discarding open edits. Supplemental GAM records, payroll and time sheets use shared server storage. See [realtime deployment](aws/realtime-deployment.md) for the socket proxy, multiple backend replicas and reconnect verification.
+
 ## Deployment
 
 Docker Compose runs the web application, backend and private OCR worker. Set a private `PADDLEOCR_TOKEN` of at least 32 characters in the deployment environment, matching the backend and worker. Configure the application environment files before building.

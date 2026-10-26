@@ -11,7 +11,7 @@ async function loadChartOfAccounts(): Promise<SetupRecord[]> {
 	const response = await fetch("/api/setup/module-records?module=chart-of-accounts", {
 		cache: "no-store",
 	})
-	if (!response.ok) return []
+	if (!response.ok) throw new Error("Unable to load chart of accounts. Please try again.")
 	const data = (await response.json()) as { records?: SetupRecord[] }
 	return data.records ?? []
 }

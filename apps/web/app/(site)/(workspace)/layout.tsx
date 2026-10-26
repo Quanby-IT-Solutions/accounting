@@ -27,6 +27,7 @@ import {
 } from "@/core/lib/setup-completion"
 import { getUserRouteAccess } from "@/core/lib/user-route-access"
 import { getSession } from "@/services/better-auth/auth-server"
+import { RealtimeProvider } from "@/services/realtime/realtime-provider"
 import { OfflineProvider } from "@/features/offline/components/offline-provider"
 import { PageTourLauncher } from "@/features/page-tour/components/page-tour-launcher"
 
@@ -82,13 +83,15 @@ export default async function RootLayout({
 
 	if (!setupState.isComplete && isSetupRoute(pathname)) {
 		return (
-			<SetupOnboardingProvider active>
-				<div className="flex min-w-0">
-					<div className="min-w-0 flex-1">{children}</div>
-					<PageTourLauncher userId={session.user.id} companyId={setupState.companyId} floating />
-					<AccountingFlowRail floating />
-				</div>
-			</SetupOnboardingProvider>
+			<RealtimeProvider userId={session.user.id} companyId={setupState.companyId}>
+				<SetupOnboardingProvider active>
+					<div className="flex min-w-0">
+						<div className="min-w-0 flex-1">{children}</div>
+						<PageTourLauncher userId={session.user.id} companyId={setupState.companyId} floating />
+						<AccountingFlowRail floating />
+					</div>
+				</SetupOnboardingProvider>
+			</RealtimeProvider>
 		)
 	}
 
@@ -104,52 +107,54 @@ export default async function RootLayout({
 	}
 
 	return (
-		<SetupOnboardingProvider active={false}>
-			<OfflineProvider userId={session.user.id} companyId={setupState.companyId}>
-				<SidebarProvider>
-					<AppSidebar session={session} allowedRoutes={userRouteAccess.allowedRoutes} />
-					<SidebarInset className="max-w-full">
-						<header className="border-border bg-background sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b">
-							<div className="flex w-full min-w-0 items-center justify-between gap-1 px-3 sm:gap-2 sm:px-4 lg:gap-3 lg:px-6">
-								<div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-2 xl:max-w-[35%] xl:flex-initial">
-									<SidebarTrigger className="-ml-1 shrink-0" />
-									<Separator
-										orientation="vertical"
-										className="mr-1 hidden h-4 shrink-0 data-[orientation=vertical]:w-px sm:block"
-									/>
-									<Breadcrumb className="min-w-0">
-										<BreadcrumbList className="flex-nowrap text-xs">
-											{buildShellBreadcrumbs(pathname).map((crumb, index, all) => (
-												<Fragment key={crumb.label}>
-													<BreadcrumbItem
-														className={`${index < all.length - 1 ? "hidden xl:block" : "min-w-0 truncate"}`}
-													>
-														{crumb.href ? (
-															<BreadcrumbLink href={crumb.href}>{crumb.label}</BreadcrumbLink>
-														) : (
-															<BreadcrumbPage className="truncate">{crumb.label}</BreadcrumbPage>
-														)}
-													</BreadcrumbItem>
-													{index < all.length - 1 ? (
-														<BreadcrumbSeparator className="hidden xl:block" />
-													) : null}
-												</Fragment>
-											))}
-										</BreadcrumbList>
-									</Breadcrumb>
+		<RealtimeProvider userId={session.user.id} companyId={setupState.companyId}>
+			<SetupOnboardingProvider active={false}>
+				<OfflineProvider userId={session.user.id} companyId={setupState.companyId}>
+					<SidebarProvider>
+						<AppSidebar session={session} allowedRoutes={userRouteAccess.allowedRoutes} />
+						<SidebarInset className="max-w-full">
+							<header className="border-border bg-background sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b">
+								<div className="flex w-full min-w-0 items-center justify-between gap-1 px-3 sm:gap-2 sm:px-4 lg:gap-3 lg:px-6">
+									<div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-2 xl:max-w-[35%] xl:flex-initial">
+										<SidebarTrigger className="-ml-1 shrink-0" />
+										<Separator
+											orientation="vertical"
+											className="mr-1 hidden h-4 shrink-0 data-[orientation=vertical]:w-px sm:block"
+										/>
+										<Breadcrumb className="min-w-0">
+											<BreadcrumbList className="flex-nowrap text-xs">
+												{buildShellBreadcrumbs(pathname).map((crumb, index, all) => (
+													<Fragment key={crumb.label}>
+														<BreadcrumbItem
+															className={`${index < all.length - 1 ? "hidden xl:block" : "min-w-0 truncate"}`}
+														>
+															{crumb.href ? (
+																<BreadcrumbLink href={crumb.href}>{crumb.label}</BreadcrumbLink>
+															) : (
+																<BreadcrumbPage className="truncate">{crumb.label}</BreadcrumbPage>
+															)}
+														</BreadcrumbItem>
+														{index < all.length - 1 ? (
+															<BreadcrumbSeparator className="hidden xl:block" />
+														) : null}
+													</Fragment>
+												))}
+											</BreadcrumbList>
+										</Breadcrumb>
+									</div>
+									<HeaderSearch />
+									<div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
+										<ConnectionStatus />
+										<PageTourLauncher userId={session.user.id} companyId={setupState.companyId} />
+										<NotificationsModal />
+									</div>
 								</div>
-								<HeaderSearch />
-								<div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
-									<ConnectionStatus />
-									<PageTourLauncher userId={session.user.id} companyId={setupState.companyId} />
-									<NotificationsModal />
-								</div>
-							</div>
-						</header>
-						{children}
-					</SidebarInset>
-				</SidebarProvider>
-			</OfflineProvider>
-		</SetupOnboardingProvider>
+							</header>
+							{children}
+						</SidebarInset>
+					</SidebarProvider>
+				</OfflineProvider>
+			</SetupOnboardingProvider>
+		</RealtimeProvider>
 	)
 }

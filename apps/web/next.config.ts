@@ -21,6 +21,9 @@ const config: NextConfig = {
 	distDir: process.env.NEXT_DIST_DIR || ".next",
 	output: "standalone",
 	devIndicators: false,
+	// Engine.IO uses /socket.io/; redirecting its upgrade/polling requests breaks
+	// the transport before the external rewrite can forward it.
+	skipTrailingSlashRedirect: true,
 
 	/** Enables hot reloading for local packages without a build step */
 	transpilePackages: [
@@ -35,6 +38,21 @@ const config: NextConfig = {
 	typescript: { ignoreBuildErrors: true },
 	experimental: {
 		webpackMemoryOptimizations: true,
+	},
+
+	// The Node Next.js server proxies both Engine.IO HTTP requests and WebSocket
+	// upgrades through external rewrites. Keep browser cookies on the app origin.
+	// Production ALB/nginx should route /socket.io/* directly to the backend.
+	async rewrites() {
+		const fallback =
+			process.env.NODE_ENV === "production" ? "http://backend:3000" : "http://localhost:3000"
+		const upstream = new URL(process.env.SOCKET_IO_UPSTREAM ?? process.env.API_BASE_URL ?? fallback)
+		if (!["http:", "https:"].includes(upstream.protocol)) {
+			throw new Error("SOCKET_IO_UPSTREAM must be an HTTP or HTTPS backend URL")
+		}
+		// Engine.IO uses one HTTP path; namespaces travel in the socket protocol.
+		// Keep its trailing slash even when the optional source path is empty.
+		return [{ source: "/socket.io/:path*", destination: `${upstream.origin}/socket.io/` }]
 	},
 
 	// devIndicators: {

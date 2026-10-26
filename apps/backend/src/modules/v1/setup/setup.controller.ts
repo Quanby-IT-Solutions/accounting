@@ -55,6 +55,17 @@ export class SetupController {
 		return this.service.deleteRecord(moduleKey, Number(id), session.user.id)
 	}
 
+	@Patch("records/:module/:id/status")
+	async updateRecordStatus(
+		@Param("module") moduleKey: string,
+		@Param("id") id: string,
+		@Body() body: { status?: unknown } | null,
+		@Session() session: UserSession
+	) {
+		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
+		return this.service.updateRecordStatus(moduleKey, Number(id), body?.status, session.user.id)
+	}
+
 	@Post("complete")
 	async complete(
 		@Session()

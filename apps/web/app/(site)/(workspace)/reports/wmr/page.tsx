@@ -23,6 +23,7 @@ import {
 	extractUserId,
 } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
+import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import {
 	useActOnDocumentApprovalMutation,
 	useSubmitDocumentApprovalMutation,
@@ -114,10 +115,7 @@ type IssuedItemLog = {
 	officeName: string
 	status: "Issued" | "Returned"
 	endUserActionStatus?:
-		| "Return Requested"
-		| "Disposal Requested"
-		| "Loss Reported"
-		| "Damage Reported"
+		"Return Requested" | "Disposal Requested" | "Loss Reported" | "Damage Reported"
 	endUserActionAt?: string
 	endUserActionNote?: string
 	workflow?: IssuedWorkflowCollectionRow["workflow"]
@@ -246,9 +244,9 @@ export default function Page() {
 	})
 
 	// ── Load records ─────────────────────────────────────────────────────────
-	const loadRecords = useCallback(async () => {
+	const loadRecords = useCallback(async (background = false) => {
 		try {
-			setIsLoading(true)
+			if (!background) setIsLoading(true)
 			setApiError(null)
 			const raw = await apiFetch<any[]>("")
 			setRecords(raw.map(toWmrRecord))
@@ -262,6 +260,7 @@ export default function Page() {
 	useEffect(() => {
 		loadRecords()
 	}, [loadRecords])
+	useRealtimeRefresh(() => loadRecords(true), { enabled: !isCreateOpen && !isSaving })
 
 	// ── Derived data ─────────────────────────────────────────────────────────
 	const launchPayload = useMemo(() => {
@@ -738,7 +737,7 @@ export default function Page() {
 				{apiError && (
 					<div className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-400">
 						API Error: {apiError}{" "}
-						<button className="underline" onClick={loadRecords}>
+						<button className="underline" onClick={() => void loadRecords()}>
 							Retry
 						</button>
 					</div>

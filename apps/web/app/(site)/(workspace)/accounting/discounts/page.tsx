@@ -174,7 +174,7 @@ export default function DiscountsPage() {
 	const detail = detailQuery.data ?? selectedDiscount
 
 	useEffect(() => {
-		if (formState.salesInvoiceId) return
+		if (formState.salesInvoiceId || isModalOpen) return
 		const first = discounts[0]
 		if (!first) return
 		setFormState(prev => ({
@@ -189,7 +189,7 @@ export default function DiscountsPage() {
 			beneficiaryEvidence: first.beneficiaryEvidence ?? "",
 			discountBasis: first.discountBasis ?? "",
 		}))
-	}, [discounts, formState.salesInvoiceId])
+	}, [discounts, formState.salesInvoiceId, isModalOpen])
 
 	if (!accountingModule) {
 		return null
@@ -258,7 +258,7 @@ export default function DiscountsPage() {
 			referenceNo: discount.referenceNo ?? "",
 			beneficiaryEvidence: discount.beneficiaryEvidence ?? "",
 			discountBasis: discount.discountBasis ?? "",
-			notes: "",
+			notes: discount.notes ?? "",
 		})
 		setIsModalOpen(true)
 	}
@@ -281,8 +281,7 @@ export default function DiscountsPage() {
 			qualifiedIdRequiredDiscountTypes.includes(
 				formState.discountType as (typeof qualifiedIdRequiredDiscountTypes)[number]
 			) &&
-			!formState.beneficiaryIdNo.trim() &&
-			!formState.referenceNo.trim()
+			!formState.beneficiaryIdNo.trim()
 		) {
 			setFormError("Qualified discounts require an ID/reference number.")
 			return
@@ -294,12 +293,12 @@ export default function DiscountsPage() {
 					id: editingId,
 					rate: formState.rate.trim() || undefined,
 					amount: formState.amount.trim() || undefined,
-					beneficiaryName: formState.beneficiaryName.trim() || undefined,
-					beneficiaryIdNo: formState.beneficiaryIdNo.trim() || undefined,
-					referenceNo: formState.referenceNo.trim() || undefined,
-					beneficiaryEvidence: formState.beneficiaryEvidence.trim() || undefined,
-					discountBasis: formState.discountBasis.trim() || undefined,
-					notes: formState.notes.trim() || undefined,
+					beneficiaryName: formState.beneficiaryName.trim(),
+					beneficiaryIdNo: formState.beneficiaryIdNo.trim(),
+					referenceNo: formState.referenceNo.trim(),
+					beneficiaryEvidence: formState.beneficiaryEvidence.trim(),
+					discountBasis: formState.discountBasis.trim(),
+					notes: formState.notes.trim(),
 				})
 			} else {
 				if (!formState.salesInvoiceId.trim()) {

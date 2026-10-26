@@ -455,12 +455,13 @@ export default function Page() {
 	}, [accessRole])
 
 	useEffect(() => {
+		if (isCreateOpen) return
 		setBasicForm(prev => ({
 			...prev,
 			requestedBy: requesterName,
 			designation: requesterDesignation,
 		}))
-	}, [requesterDesignation, requesterName])
+	}, [requesterDesignation, requesterName, isCreateOpen])
 
 	const totalCost = useMemo(() => {
 		return items.reduce((sum, item) => sum + Number(item.quantity) * Number(item.unitCost), 0)

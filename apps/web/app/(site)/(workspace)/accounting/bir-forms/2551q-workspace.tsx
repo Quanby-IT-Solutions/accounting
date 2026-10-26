@@ -17,6 +17,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/core/components/ui/select"
+import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import { getBirFormCatalogEntry } from "@/features/accounting-fmis/bir-form-catalog"
 import { useBirFormWorkspace } from "@/features/bir-compliance/api/use-bir-form-workspace"
 import { useValidatedBirSource } from "@/features/bir-compliance/api/use-validated-bir-source"
@@ -117,6 +118,8 @@ export function Bir2551QWorkspace() {
 	})
 	const editingRecord = editingId ? records.find(record => record.id === editingId) : undefined
 	const sourceGuard = useValidatedBirSource(open ? reportRunId : null, "2551Q")
+	const [realtimeRevision, setRealtimeRevision] = useState(0)
+	useRealtimeRefresh(() => setRealtimeRevision(value => value + 1))
 
 	useEffect(() => {
 		let active = true
@@ -134,7 +137,7 @@ export function Bir2551QWorkspace() {
 		return () => {
 			active = false
 		}
-	}, [])
+	}, [realtimeRevision])
 
 	useEffect(() => {
 		let active = true

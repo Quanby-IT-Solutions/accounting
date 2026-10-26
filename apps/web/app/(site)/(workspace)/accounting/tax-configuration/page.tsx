@@ -114,20 +114,9 @@ async function loadTaxConfigurations(): Promise<SetupRecord[]> {
 	const response = await fetch("/api/setup/module-records?module=tax-configuration", {
 		cache: "no-store",
 	})
-	if (!response.ok) return []
+	if (!response.ok) throw new Error("Unable to load tax configurations. Please try again.")
 	const data = (await response.json()) as { records?: SetupRecord[] }
 	return data.records ?? []
-}
-
-async function saveTaxConfiguration(draft: SetupRecord) {
-	const response = await fetch("/api/v1/setup/save-step", {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ step: "tax", draft }),
-	})
-	if (response.ok) return null
-	const payload = (await response.json().catch(() => null)) as { message?: string } | null
-	return payload?.message ?? "Unable to save the tax configuration."
 }
 
 function parseDate(value: unknown): Date | null {
@@ -201,7 +190,6 @@ export default function TaxConfigurationPage() {
 			prefix="TAX"
 			records={records}
 			initialLoad={loadTaxConfigurations}
-			onSave={draft => saveTaxConfiguration(draft)}
 			showOnboardingRecords
 			columns={[
 				{ key: "code", label: "Tax Code", subKey: "name" },
@@ -222,7 +210,7 @@ export default function TaxConfigurationPage() {
 					options: ["VATable", "VAT Exempt", "Zero Rated", "Non-VAT", "Out of Scope"],
 				},
 				{ key: "rate", label: "Rate (%)", type: "number", required: true },
-				{ key: "outputVatAccount", label: "Output VAT Account" },
+				{ key: "outputVatAccount", label: "Output VAT Account", required: true },
 				{
 					key: "birPaymentTaxTypeCode",
 					label: "BIR 0605 Tax Type Code",
@@ -361,9 +349,8 @@ export default function TaxConfigurationPage() {
 				if (!Number.isFinite(rate) || rate < 0) return "Rate must be a non-negative number."
 
 				const treatment = String(draft.taxType ?? "")
-				if (VAT_TREATMENTS.has(treatment)) {
-					const outputAccount = String(draft.outputVatAccount ?? "").trim()
-					if (!outputAccount) return "VATable tax codes require an output VAT account."
+				if (!String(draft.outputVatAccount ?? "").trim()) {
+					return "Choose an output VAT account for this tax configuration."
 				}
 				if (PAYMENT_MAPPED_TREATMENTS.has(treatment)) {
 					if (!String(draft.birPaymentTaxTypeCode ?? "").trim()) {

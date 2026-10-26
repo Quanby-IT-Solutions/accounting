@@ -35,9 +35,8 @@ const STATUS_TO_DB: Record<string, string> = {
 	"Archived": "archived",
 }
 
-function onlineStatusFromDB(isOnline: boolean, status: string): string {
+function onlineStatusFromDB(isOnline: boolean): string {
 	if (isOnline) return "Online"
-	if (status === "archived") return "Disabled"
 	return "Offline"
 }
 
@@ -192,7 +191,7 @@ export async function GET(session: DataSession): Promise<Response> {
 				seriesAtpNo: row.seriesAtpNo,
 				seriesPtuNo: row.seriesPtuNo,
 				seriesStatus: row.seriesStatus,
-				onlineStatus: onlineStatusFromDB(row.isOnline, row.status),
+				onlineStatus: onlineStatusFromDB(row.isOnline),
 				trainingMode: row.isTrainingModeDisabled ? "Disabled" : "Enabled",
 				notes: row.notes ?? "",
 			}
@@ -231,7 +230,9 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				)
 			}
 			const now = new Date()
-			const status = STATUS_TO_DB[String(body.status ?? "Draft")] ?? "draft"
+			const status = STATUS_TO_DB[String(body.status ?? "Draft")]
+			if (!status)
+				return Response.json({ message: "Select a valid terminal status." }, { status: 400 })
 			const isOnline = String(body.onlineStatus ?? "Online") === "Online"
 			const isTrainingModeDisabled = String(body.trainingMode ?? "Disabled") === "Disabled"
 
@@ -257,6 +258,12 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 			const seqStart = body.sequenceStart ? Number(body.sequenceStart) : null
 			const seqEnd = body.sequenceEnd ? Number(body.sequenceEnd) : null
 			const seqNext = body.sequenceNext ? Number(body.sequenceNext) : null
+			const seriesFieldsProvided = [
+				"sequencePrefix",
+				"sequenceStart",
+				"sequenceEnd",
+				"sequenceNext",
+			].some(key => Object.hasOwn(body, key))
 			const hasSeries = [
 				body.sequencePrefix,
 				body.sequenceStart,
@@ -270,7 +277,8 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 						value => typeof value === "number" && Number.isSafeInteger(value) && value > 0
 					) ||
 					seqStart! > seqNext! ||
-					seqNext! > seqEnd!)
+					seqStart! > seqEnd! ||
+					seqNext! > seqEnd! + 1)
 			) {
 				return Response.json(
 					{
@@ -294,10 +302,10 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					permit_to_use_no           = ${String(body.permitToUseNo ?? "")},
 					accreditation_no           = ${String(body.accreditationNo ?? "")},
 					software_version           = ${String(body.softwareVersion ?? "1.0.0")},
-					sequence_prefix            = ${seqPrefix},
-					sequence_start             = ${seqStart},
-					sequence_end               = ${seqEnd},
-					sequence_next              = ${seqNext},
+					sequence_prefix            = ${seriesFieldsProvided ? sql`${seqPrefix}` : sql`sequence_prefix`},
+					sequence_start             = ${seriesFieldsProvided ? sql`${seqStart}` : sql`sequence_start`},
+					sequence_end               = ${seriesFieldsProvided ? sql`${seqEnd}` : sql`sequence_end`},
+					sequence_next              = ${seriesFieldsProvided ? sql`${seqNext}` : sql`sequence_next`},
 					is_online                  = ${isOnline},
 					is_training_mode_disabled  = ${isTrainingModeDisabled},
 					is_active                  = ${status === "active"},

@@ -1,6 +1,8 @@
 import type { Mutation } from "@tanstack/react-query"
 import { toast } from "sonner"
 
+import { getApiErrorMessage } from "@/core/lib/api-error"
+
 type MutationToastMeta = {
 	silent?: boolean
 	loading?: string
@@ -67,11 +69,7 @@ function getVerb(keyText: string): "create" | "update" | "delete" | "login" | "l
 	) {
 		return "update"
 	}
-	if (
-		keyText.includes("delete") ||
-		keyText.includes("remove") ||
-		keyText.includes("archive")
-	) {
+	if (keyText.includes("delete") || keyText.includes("remove") || keyText.includes("archive")) {
 		return "delete"
 	}
 	if (
@@ -82,11 +80,7 @@ function getVerb(keyText: string): "create" | "update" | "delete" | "login" | "l
 	) {
 		return "login"
 	}
-	if (
-		keyText.includes("logout") ||
-		keyText.includes("sign-out") ||
-		keyText.includes("signout")
-	) {
+	if (keyText.includes("logout") || keyText.includes("sign-out") || keyText.includes("signout")) {
 		return "logout"
 	}
 	return "default"
@@ -111,40 +105,7 @@ function getDefaultSuccessMessage(verb: ReturnType<typeof getVerb>): string {
 }
 
 export function getReadableErrorMessage(error: unknown, fallback = "Request failed."): string {
-	if (error instanceof Error) {
-		const direct = asString(error.message)
-		if (direct) return direct
-	}
-
-	const record = asRecord(error)
-	if (!record) return fallback
-
-	const direct = asString(record.message)
-	if (direct) return direct
-
-	const nestedError = asRecord(record.error)
-	if (nestedError) {
-		const nestedMessage = asString(nestedError.message)
-		if (nestedMessage) return nestedMessage
-		const nestedText = asString(nestedError.error)
-		if (nestedText) return nestedText
-	}
-
-	const data = asRecord(record.data)
-	if (data) {
-		const dataMessage = asString(data.message)
-		if (dataMessage) return dataMessage
-		const issue = asRecord(data.error)
-		if (issue) {
-			const issueMessage = asString(issue.message)
-			if (issueMessage) return issueMessage
-		}
-	}
-
-	const statusText = asString(record.statusText)
-	if (statusText) return statusText
-
-	return fallback
+	return getApiErrorMessage(error, fallback)
 }
 
 function isBrowser(): boolean {
@@ -188,4 +149,3 @@ export function notifyMutationError(
 	const toastId = (mutation as MutationWithToastId)[TOAST_ID_KEY]
 	toast.error(message, toastId ? { id: toastId } : undefined)
 }
-

@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react"
 
+import { getApiErrorMessage } from "@/core/lib/api-error"
 import {
 	SetupModulePage,
 	type SetupRecord,
@@ -18,9 +19,9 @@ type ItemsResponse = {
 }
 
 type IssuingScope = "goods_only" | "services_only" | "goods_and_services"
-type ItemTypeLabel = "Product" | "Service"
+type ItemTypeLabel = "Product" | "Service" | "Fee"
 
-const ALL_ITEM_TYPES: ItemTypeLabel[] = ["Product", "Service"]
+const ALL_ITEM_TYPES: ItemTypeLabel[] = ["Product", "Service", "Fee"]
 
 function isItemType(value: string): value is ItemTypeLabel {
 	return ALL_ITEM_TYPES.includes(value as ItemTypeLabel)
@@ -61,7 +62,7 @@ async function saveItem(
 		body: JSON.stringify({ ...draft, mode, quickCreate: Boolean(onSaved) }),
 	})
 	const data = (await res.json()) as { message?: string; id?: number }
-	if (!res.ok) return data.message ?? "Failed to save item."
+	if (!res.ok) return getApiErrorMessage(data, "Failed to save item.")
 	if (onSaved && data.id) await onSaved(String(data.id))
 	return null
 }
@@ -147,11 +148,14 @@ export function ProductsServicesManager({
 
 	const loadItems = useCallback(async (): Promise<SetupRecord[]> => {
 		const res = await fetch("/api/v1/products-services", { cache: "no-store" })
+		const data = (await res.json()) as ItemsResponse
 		if (!res.ok)
 			throw new Error(
-				"Unable to load your company catalog and accounts. Please reopen the form to retry."
+				getApiErrorMessage(
+					data,
+					"Unable to load your company catalog and accounts. Please reopen the form to retry."
+				)
 			)
-		const data = (await res.json()) as ItemsResponse
 		setAccountOptions(data.accounts ?? [])
 		setIssuingScope(data.issuingScope ?? "goods_and_services")
 		setAllowedItemTypes(data.allowedItemTypes?.filter(isItemType) ?? ALL_ITEM_TYPES)
@@ -183,6 +187,7 @@ export function ProductsServicesManager({
 			tabs={[
 				{ value: "Product", label: "Products" },
 				{ value: "Service", label: "Services" },
+				{ value: "Fee", label: "Fees" },
 			]}
 			columnsByTab={{
 				Product: [
@@ -196,6 +201,12 @@ export function ProductsServicesManager({
 					{ key: "name", label: "Service Name" },
 					{ key: "unit", label: "Billing Unit" },
 					{ key: "unitPrice", label: "Service Fee", format: "currency" },
+				],
+				Fee: [
+					{ key: "sku", label: "Fee Code" },
+					{ key: "name", label: "Fee Name" },
+					{ key: "unit", label: "Billing Unit" },
+					{ key: "unitPrice", label: "Fee", format: "currency" },
 				],
 			}}
 			fields={

@@ -1,5 +1,6 @@
 "use client"
 
+import { getApiErrorMessage } from "@/core/lib/api-error"
 import { authClient } from "@/services/better-auth/auth-client"
 
 import {
@@ -167,8 +168,9 @@ async function loadCompanyProfile(): Promise<SetupRecord[]> {
 	const response = await fetch("/api/setup/module-records?module=company-profile", {
 		cache: "no-store",
 	})
-	if (!response.ok) return []
-	const data = (await response.json()) as { records?: SetupRecord[] }
+	const data = (await response.json()) as { records?: SetupRecord[]; message?: string }
+	if (!response.ok)
+		throw new Error(getApiErrorMessage(data, "Unable to load your company profile."))
 	return data.records ?? []
 }
 
@@ -180,7 +182,7 @@ async function saveCompanyProfile(draft: SetupRecord) {
 	})
 	if (response.ok) return null
 	const payload = (await response.json().catch(() => null)) as { message?: string } | null
-	return payload?.message ?? "Unable to save the company profile."
+	return getApiErrorMessage(payload, "Unable to save the company profile.")
 }
 
 function hasValue(record: SetupRecord, key: string) {
@@ -333,6 +335,7 @@ export default function CompanyProfilePage() {
 			records={records}
 			initialLoad={loadCompanyProfile}
 			onSave={draft => saveCompanyProfile(draft)}
+			restoreStatus="Active"
 			maxRecords={1}
 			profileLayout
 			columns={[

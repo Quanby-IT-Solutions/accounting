@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 
+import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
+
 import type {
 	RsmiBasicForm,
 	RsmiLine,
@@ -193,17 +195,22 @@ export function useRsmi() {
 	const [isPreviewOpen, setIsPreviewOpen] = useState(false)
 	const [selectedRecord, setSelectedRecord] = useState<RsmiRecord | null>(null)
 	const [page, setPage] = useState(1)
+	const [realtimeRevision, setRealtimeRevision] = useState(0)
+	useRealtimeRefresh(() => setRealtimeRevision(value => value + 1), {
+		enabled: !isCreateOpen && !isPreviewOpen && !isSubmitting,
+	})
 
 	const form = useRsmiForm(generateRsmiNo(records.length + 1))
 	const resetForm = () => form.resetForm(generateRsmiNo(records.length + 1))
 
 	useEffect(() => {
+		let cancelled = false
 		void (async () => {
 			try {
 				setLoadError(null)
 				const backendRows = await rsmiApi.list()
 				const hydratedRecords = backendRows.map(backend => ({
-					id: crypto.randomUUID(),
+					id: String(backend.id),
 					backendId: backend.id,
 					rsmiNo: backend.rsmiNo,
 					entityName: backend.entityName || "",
@@ -219,15 +226,18 @@ export function useRsmi() {
 					lines: [],
 					recapitulation: [],
 				}))
-				setRecords(hydratedRecords)
+				if (!cancelled && !isSavingRef.current) setRecords(hydratedRecords)
 			} catch (error) {
 				console.error("Failed to load RSMI records from backend", error)
-				setLoadError("Unable to load RSMI records. Please refresh and try again.")
+				if (!cancelled) setLoadError("Unable to load RSMI records. Please refresh and try again.")
 			} finally {
-				setIsHydrating(false)
+				if (!cancelled) setIsHydrating(false)
 			}
 		})()
-	}, [])
+		return () => {
+			cancelled = true
+		}
+	}, [realtimeRevision])
 
 	const filteredRecords = useMemo(() => {
 		return records.filter(record => {
@@ -291,7 +301,7 @@ export function useRsmi() {
 				const newRecord: RsmiRecord = {
 					...formWithNo,
 					...totals,
-					id: crypto.randomUUID(),
+					id: String(created.id),
 					backendId: created.id,
 					lines: form.lines,
 					recapitulation: form.recapitulation,

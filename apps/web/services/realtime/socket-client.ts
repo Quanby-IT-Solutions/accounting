@@ -3,88 +3,103 @@
 import { io, type Socket } from "socket.io-client"
 
 import type { V1Outputs } from "@/services/orpc/contract-types"
-import { env } from "@/env"
 
 export type RealtimeCollectionUpdatedEvent = {
 	moduleKey: string
 	collectionKey: string
 	updatedAt: string
 	actorId?: string | null
+	companyId?: string
 }
-
 export type RealtimeNotificationEvent = V1Outputs["notifications"]["list"][number]
-
-type CollectionSubscription = {
-	moduleKey: string
-	collectionKey?: string
-}
-
-const COLLECTION_UPDATED_EVENT = "collection.updated"
-const NOTIFICATION_CREATED_EVENT = "notification.created"
-const SUBSCRIBE_EVENT = "realtime:subscribe"
+export type RealtimeIdentity = { userId: string; companyId: string }
+export type RealtimeConnectionState =
+	"idle" | "connecting" | "connected" | "reconnecting" | "disconnected"
 
 let socketClient: Socket | null = null
+let identity: RealtimeIdentity | null = null
+let connectionState: RealtimeConnectionState = "idle"
+const statusListeners = new Set<() => void>()
 
-function resolveRealtimeBaseUrl() {
-	const apiBase = env.NEXT_PUBLIC_API_BASE_URL.replace(/\/+$/, "")
-	if (/\/api$/i.test(apiBase)) {
-		return apiBase.replace(/\/api$/i, "")
-	}
-	return apiBase
+function setConnectionState(next: RealtimeConnectionState) {
+	if (next === connectionState) return
+	connectionState = next
+	statusListeners.forEach(listener => listener())
 }
-
+export function getRealtimeConnectionState() {
+	return connectionState
+}
+export function subscribeRealtimeConnectionState(listener: () => void) {
+	statusListeners.add(listener)
+	return () => {
+		statusListeners.delete(listener)
+	}
+}
 function ensureSocketClient() {
 	if (socketClient) return socketClient
-
-	socketClient = io(`${resolveRealtimeBaseUrl()}/realtime`, {
+	// Cookies stay on the app origin; Next/nginx/ALB routes /socket.io to the API.
+	socketClient = io(`${window.location.origin}/realtime`, {
+		path: "/socket.io",
 		withCredentials: true,
 		transports: ["websocket", "polling"],
-		autoConnect: true,
+		tryAllTransports: true,
+		autoConnect: false,
 		reconnection: true,
 	})
-
+	socketClient.on("connect", () => setConnectionState("connecting"))
+	socketClient.on("realtime.ready", (ready: RealtimeIdentity) => {
+		if (ready?.companyId === identity?.companyId && ready?.userId === identity?.userId)
+			setConnectionState("connected")
+	})
+	socketClient.on("disconnect", reason => {
+		setConnectionState(
+			identity && reason !== "io server disconnect" ? "reconnecting" : "disconnected"
+		)
+	})
+	socketClient.on("connect_error", () => setConnectionState(identity ? "reconnecting" : "idle"))
 	return socketClient
 }
-
-export function subscribeRealtimeCollections(collections: CollectionSubscription[]) {
+export function connectRealtime(nextIdentity: RealtimeIdentity) {
 	const socket = ensureSocketClient()
-	const normalized = collections
-		.map(collection => ({
-			moduleKey: String(collection.moduleKey || "").trim(),
-			collectionKey: String(collection.collectionKey || "").trim() || "*",
-		}))
-		.filter(collection => collection.moduleKey.length > 0)
-
-	if (normalized.length === 0) {
-		return () => {}
-	}
-
-	const subscribe = () => {
-		socket.emit(SUBSCRIBE_EVENT, { collections: normalized })
-	}
-
-	subscribe()
-	socket.on("connect", subscribe)
-
+	if (identity?.userId !== nextIdentity.userId || identity?.companyId !== nextIdentity.companyId)
+		socket.disconnect()
+	identity = nextIdentity
+	setConnectionState("connecting")
+	socket.connect()
 	return () => {
-		socket.off("connect", subscribe)
+		if (identity !== nextIdentity) return
+		identity = null
+		socket.disconnect()
+		setConnectionState("idle")
 	}
 }
 
+/** Re-authenticate a server-closed transport without changing its cleanup owner. */
+export function reconnectRealtime(expected: RealtimeIdentity) {
+	if (identity?.userId !== expected.userId || identity?.companyId !== expected.companyId) return
+	setConnectionState("connecting")
+	ensureSocketClient().connect()
+}
+export function onRealtimeReady(handler: (event: RealtimeIdentity) => void) {
+	const socket = ensureSocketClient()
+	socket.on("realtime.ready", handler)
+	return () => {
+		socket.off("realtime.ready", handler)
+	}
+}
 export function onRealtimeCollectionUpdated(
 	handler: (event: RealtimeCollectionUpdatedEvent) => void
 ) {
 	const socket = ensureSocketClient()
-	socket.on(COLLECTION_UPDATED_EVENT, handler)
+	socket.on("collection.updated", handler)
 	return () => {
-		socket.off(COLLECTION_UPDATED_EVENT, handler)
+		socket.off("collection.updated", handler)
 	}
 }
-
 export function onRealtimeNotificationCreated(handler: (event: RealtimeNotificationEvent) => void) {
 	const socket = ensureSocketClient()
-	socket.on(NOTIFICATION_CREATED_EVENT, handler)
+	socket.on("notification.created", handler)
 	return () => {
-		socket.off(NOTIFICATION_CREATED_EVENT, handler)
+		socket.off("notification.created", handler)
 	}
 }

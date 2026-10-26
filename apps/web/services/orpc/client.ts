@@ -8,6 +8,8 @@ import { v1Contract, type V1Contract } from "@repo/contracts"
 
 import { getApiBaseUrl } from "@/core/lib/utils"
 
+import { decodeNestApiError } from "./error-decoder"
+
 export type OrpcClient = JsonifiedClient<ContractRouterClient<V1Contract>>
 
 declare global {
@@ -21,6 +23,7 @@ interface OrpcLinkOptions {
 export function createOrpcLink(options?: OrpcLinkOptions) {
 	return new OpenAPILink(v1Contract, {
 		url: getApiBaseUrl(),
+		customErrorResponseBodyDecoder: decodeNestApiError,
 		fetch: async (url, init) => {
 			const isServer = typeof window === "undefined"
 			const initHeaders = init && "headers" in init ? (init as RequestInit).headers : undefined

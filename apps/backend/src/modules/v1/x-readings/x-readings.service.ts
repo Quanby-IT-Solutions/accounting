@@ -18,6 +18,7 @@ import {
 	xReadings,
 } from "@repo/db/schema"
 
+import { RealtimeService } from "@/common/realtime/realtime.service"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { endOfBusinessDay, startOfBusinessDay } from "@/modules/v1/sales-controls/business-day"
 import { buildTenderBreakdown } from "@/modules/v1/sales-controls/sales-control-posting.rules"
@@ -81,6 +82,8 @@ export class XReadingsService {
 	private readonly varianceThreshold = Number(
 		process.env.X_READING_VARIANCE_THRESHOLD ?? DEFAULT_VARIANCE_THRESHOLD
 	)
+
+	constructor(private readonly realtime: RealtimeService) {}
 
 	/**
 	 * Keeps the current business-day X reading connected to POS activity without
@@ -611,6 +614,12 @@ export class XReadingsService {
 
 		if (existing) {
 			await this.db.update(xReadings).set(readingValues).where(eq(xReadings.id, existing.id))
+			this.realtime.emitCollectionUpdated({
+				moduleKey: "x-readings",
+				collectionKey: "*",
+				companyId: branch.companyId,
+				updatedAt: now.toISOString(),
+			})
 			return true
 		}
 
@@ -631,6 +640,12 @@ export class XReadingsService {
 			.update(xReadings)
 			.set({ reportNo: reportNo(created.id) })
 			.where(eq(xReadings.id, created.id))
+		this.realtime.emitCollectionUpdated({
+			moduleKey: "x-readings",
+			collectionKey: "*",
+			companyId: branch.companyId,
+			updatedAt: now.toISOString(),
+		})
 		await this.writeAudit({
 			companyId: branch.companyId,
 			branchId: branch.id,

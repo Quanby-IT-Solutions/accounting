@@ -267,9 +267,9 @@ export default function UserManagementPage() {
 					id: editingUserId,
 					email: form.email.trim(),
 					name: form.name.trim(),
-					fullname: form.fullname.trim() || undefined,
-					username: form.username.trim() || undefined,
-					position: form.position.trim() || undefined,
+					fullname: form.fullname.trim(),
+					username: form.username.trim(),
+					position: form.position.trim(),
 					userType: form.userType,
 					role: form.role,
 					isSuspended: !form.isActive,
@@ -619,7 +619,7 @@ function UserDialog({
 													onCheckedChange={checked => toggleRoute(route.path, checked === true)}
 												/>
 												<span>
-													<span className="block leading-none font-medium">{route.label}</span>
+													<span className="block font-medium leading-none">{route.label}</span>
 													<span className="text-muted-foreground text-xs">{route.path}</span>
 												</span>
 											</label>

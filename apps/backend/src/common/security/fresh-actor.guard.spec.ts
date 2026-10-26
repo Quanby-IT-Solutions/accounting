@@ -51,6 +51,82 @@ function fixture(overrides = {}, requestOverrides: Record<string, unknown> = {})
 }
 
 describe("fresh session state guard", () => {
+	it.each(["GET", "POST"])("accepts matching workspace bindings for %s requests", async method => {
+		const s = fixture(
+			{},
+			{
+				method,
+				headers: { "x-workspace-company-id": "company-a", "x-workspace-user-id": "a" },
+			}
+		)
+		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+		expect(s.request.currentActor).toMatchObject({ id: "a", companyId: "company-a" })
+	})
+	it("rejects queued work after the actor has been reassigned to another company", async () => {
+		const s = fixture(
+			{ companyId: "company-b" },
+			{
+				method: "GET",
+				headers: { "x-workspace-company-id": "company-a", "x-workspace-user-id": "a" },
+			}
+		)
+		await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({
+			status: 403,
+			message: "Workspace changed. Reload before continuing.",
+		})
+		expect(s.request.currentActor).toBeUndefined()
+	})
+	it("rejects an old user's queued work when the browser session has switched users", async () => {
+		const s = fixture(
+			{ id: "b" },
+			{
+				headers: { "x-workspace-company-id": "company-a", "x-workspace-user-id": "a" },
+				session: { user: { id: "b" }, session: { id: "session-b" } },
+			}
+		)
+		await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
+		expect(requireCurrentActor).toHaveBeenCalledWith("b", { allowPasswordChangeRequired: true })
+		expect(s.request.currentActor).toBeUndefined()
+	})
+	it.each([
+		{ "x-workspace-company-id": "company-a" },
+		{ "x-workspace-user-id": "a" },
+		{ "x-workspace-company-id": ["company-a"], "x-workspace-user-id": "a" },
+		{ "x-workspace-company-id": "company-a", "x-workspace-user-id": ["a", "a"] },
+		{ "x-workspace-company-id": "", "x-workspace-user-id": "a" },
+		{ "x-workspace-company-id": "company-a ", "x-workspace-user-id": "a" },
+		{ "x-workspace-company-id": "company-a", "x-workspace-user-id": "a,a" },
+		{ "x-workspace-company-id": "company-a", "x-workspace-user-id": "a\n" },
+		{ "x-workspace-company-id": "a".repeat(513), "x-workspace-user-id": "a" },
+		{ "x-workspace-company-id": 1, "x-workspace-user-id": "a" },
+	])("rejects malformed or partial workspace bindings: %j", async headers => {
+		const s = fixture({}, { headers })
+		await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({
+			status: 403,
+			message: "Workspace changed. Reload before continuing.",
+		})
+	})
+	it("keeps optional authentication unchanged without hints and rejects anonymous bound requests", async () => {
+		const anonymous = fixture({}, { session: null })
+		await expect(anonymous.guard.canActivate(anonymous.context)).resolves.toBe(true)
+		const bound = fixture(
+			{},
+			{
+				session: null,
+				headers: { "x-workspace-company-id": "company-a", "x-workspace-user-id": "a" },
+			}
+		)
+		await expect(bound.guard.canActivate(bound.context)).rejects.toMatchObject({ status: 403 })
+	})
+	it("does not treat matching binding hints as write authorization", async () => {
+		const s = fixture(
+			{ isAdmin: false },
+			{
+				headers: { "x-workspace-company-id": "company-a", "x-workspace-user-id": "a" },
+			}
+		)
+		await expect(s.guard.canActivate(s.context)).rejects.toThrow("read-only")
+	})
 	it("rejects an old session removed by administrative reset", async () => {
 		const s = fixture()
 		s.limit.mockResolvedValue([])

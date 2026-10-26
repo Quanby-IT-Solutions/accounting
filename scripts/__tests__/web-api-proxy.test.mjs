@@ -157,6 +157,26 @@ test("session GET has no body and preserves an unauthenticated null response", a
 	assert.equal(fixture.calls[0][1].method, "GET")
 })
 
+test("shared collection reads and mutations preserve expected workspace identity through the API proxy", async () => {
+	for (const method of ["GET", "PUT"]) {
+		const fixture = routeFixture()
+		const request = new NextRequest(`${frontend}/api/v1/gam/state/reports-ris/rows`, {
+			method,
+			headers: { "x-workspace-company-id": "company-a", "x-workspace-user-id": "user-a" },
+			...(method === "PUT"
+				? { body: JSON.stringify({ payload: [], expectedUpdatedAt: null }) }
+				: {}),
+		})
+		const response = await fixture.route[method](
+			request,
+			parameters(["gam", "state", "reports-ris", "rows"])
+		)
+		assert.equal(response.status, 200)
+		assert.equal(fixture.calls[0][1].headers.get("x-workspace-company-id"), "company-a")
+		assert.equal(fixture.calls[0][1].headers.get("x-workspace-user-id"), "user-a")
+	}
+})
+
 test("an incoming proxy hop is rejected before a second upstream request", async () => {
 	for (const marker of ["", "1", "2", "unexpected-client-value"]) {
 		const fixture = routeFixture()
@@ -340,6 +360,7 @@ test("Next configuration does not replace the runtime API routes with a frozen p
 	// in this no-credentials regression test.
 	const expression = configDeclaration.initializer.getText(file)
 	const config = vm.runInNewContext(`(${expression})`, {
+		URL,
 		process: { env: {} },
 		resolveBackendApiV1Base: () => `${frontend}/api/v1`,
 	})

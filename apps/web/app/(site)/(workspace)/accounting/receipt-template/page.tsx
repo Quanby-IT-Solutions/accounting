@@ -34,6 +34,7 @@ import {
 } from "@/core/lib/bir-document-labels"
 import { cn, getApiUrl } from "@/core/lib/utils"
 import { authClient } from "@/services/better-auth/auth-client"
+import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import {
 	useReceiptTemplateQuery,
 	useUpdateReceiptTemplateMutation,
@@ -217,11 +218,33 @@ export default function ReceiptTemplatePage() {
 		() => templateSnapshot(template) !== savedSnapshot,
 		[template, savedSnapshot]
 	)
+	useRealtimeRefresh(
+		async () => {
+			const response = await fetch("/api/setup/issuing-scope", { cache: "no-store" })
+			if (!response.ok) throw new Error("Unable to refresh company invoice settings.")
+			const data = (await response.json()) as {
+				companyId?: string | null
+				companyName?: string
+				issuingScope?: string
+			}
+			setIssuingScope(normalizeIssuingScope(data.issuingScope))
+			setCompanyId(data.companyId ?? "")
+			setCompanyName(data.companyName ?? "")
+		},
+		{
+			enabled:
+				!isPending &&
+				!companyLoading &&
+				!hasUnsavedChanges &&
+				!isUploadingLogo &&
+				!updateTemplateMutation.isPending,
+		}
+	)
 
 	useEffect(() => {
 		if (!templateQuery.data || companyLoading || templateQuery.isFetching || templateQuery.isError)
 			return
-		if (hydratedTemplateKey === `${companyId}:${templateType}`) return
+		if (hydratedTemplateKey === `${companyId}:${templateType}` && hasUnsavedChanges) return
 		if (
 			templateQuery.data.companyId !== companyId ||
 			templateQuery.data.templateType !== templateType
@@ -262,6 +285,7 @@ export default function ReceiptTemplatePage() {
 		templateQuery.isFetching,
 		templateQuery.isError,
 		hydratedTemplateKey,
+		hasUnsavedChanges,
 	])
 
 	useEffect(() => {

@@ -10,6 +10,10 @@ import {
 	PopoverTitle,
 	PopoverTrigger,
 } from "@/core/components/ui/popover"
+import {
+	getRealtimeConnectionState,
+	subscribeRealtimeConnectionState,
+} from "@/services/realtime/socket-client"
 import { useOfflineWorkspace } from "@/features/offline/components/offline-provider"
 
 function subscribeToConnectionChanges(onChange: () => void) {
@@ -29,8 +33,17 @@ function getServerSnapshot() {
 	return null
 }
 
+function getRealtimeServerSnapshot() {
+	return "idle" as const
+}
+
 export function ConnectionStatus() {
 	const offline = useOfflineWorkspace()
+	const realtime = useSyncExternalStore(
+		subscribeRealtimeConnectionState,
+		getRealtimeConnectionState,
+		getRealtimeServerSnapshot
+	)
 	const online = useSyncExternalStore(
 		subscribeToConnectionChanges,
 		getConnectionSnapshot,
@@ -45,6 +58,12 @@ export function ConnectionStatus() {
 				: "No network connection. Open the offline workspace to view saved data and prepare drafts."
 	const pending = (offline?.state?.pending ?? 0) + (offline?.state?.failed ?? 0)
 	const working = offline?.busy || offline?.state?.syncing
+	const liveLabel =
+		realtime === "connected"
+			? "Connected"
+			: realtime === "connecting" || realtime === "reconnecting"
+				? "Connecting…"
+				: "Disconnected"
 
 	return (
 		<Popover>
@@ -96,6 +115,10 @@ export function ConnectionStatus() {
 				<dl className="grid grid-cols-2 gap-y-2 text-xs">
 					<dt className="text-muted-foreground">Connection</dt>
 					<dd className="text-right">{label}</dd>
+					<dt className="text-muted-foreground">Live updates</dt>
+					<dd className="text-right" role="status">
+						{liveLabel}
+					</dd>
 					<dt className="text-muted-foreground">Pending drafts</dt>
 					<dd className="text-right">{offline?.state?.pending ?? 0}</dd>
 					<dt className="text-muted-foreground">Need attention</dt>

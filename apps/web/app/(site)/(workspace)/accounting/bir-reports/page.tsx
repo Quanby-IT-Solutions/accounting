@@ -24,6 +24,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/core/components/ui/table"
+import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import { ACCOUNTING_MODULES } from "@/features/accounting-fmis/accounting-modules"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import {
@@ -132,6 +133,8 @@ function normalizeTaxRegime(value: unknown): TaxRegime {
 export default function BirReportsPage() {
 	const range = quarterRange()
 	const [taxRegime, setTaxRegime] = useState<TaxRegime>("loading")
+	const [realtimeRevision, setRealtimeRevision] = useState(0)
+	useRealtimeRefresh(() => setRealtimeRevision(value => value + 1))
 	const [reportType, setReportType] = useState<AutomatedReportType>("2550Q")
 	const [periodStart, setPeriodStart] = useState(range.start)
 	const [periodEnd, setPeriodEnd] = useState(range.end)
@@ -184,7 +187,7 @@ export default function BirReportsPage() {
 		return () => {
 			active = false
 		}
-	}, [])
+	}, [realtimeRevision])
 
 	const metrics = useMemo(
 		() => ({
@@ -246,10 +249,7 @@ export default function BirReportsPage() {
 					beneficiaryCategory === "all"
 						? undefined
 						: (beneficiaryCategory as
-								| "senior_citizen"
-								| "pwd"
-								| "national_athlete_coach"
-								| "solo_parent"),
+								"senior_citizen" | "pwd" | "national_athlete_coach" | "solo_parent"),
 			})
 			setSelectedId(result.id)
 		} catch (cause) {

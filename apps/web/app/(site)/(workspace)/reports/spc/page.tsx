@@ -14,6 +14,7 @@ import { DataTableRowActions } from "@/core/components/data-table/data-table-row
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
+import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
@@ -281,9 +282,9 @@ export default function Page() {
 		[items]
 	)
 
-	const loadRecords = useCallback(async () => {
+	const loadRecords = useCallback(async (background = false) => {
 		try {
-			setIsLoading(true)
+			if (!background) setIsLoading(true)
 			setApiError(null)
 			const raw = await apiFetch<any[]>("")
 			setRecords(raw.map(toSpcRecord))
@@ -297,6 +298,7 @@ export default function Page() {
 	useEffect(() => {
 		loadRecords()
 	}, [loadRecords])
+	useRealtimeRefresh(() => loadRecords(true), { enabled: !isCreateOpen })
 
 	const filteredRecords = useMemo(
 		() =>
@@ -716,7 +718,7 @@ export default function Page() {
 				{apiError && (
 					<div className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-400">
 						API Error: {apiError}{" "}
-						<button className="underline" onClick={loadRecords}>
+						<button className="underline" onClick={() => void loadRecords()}>
 							Retry
 						</button>
 					</div>

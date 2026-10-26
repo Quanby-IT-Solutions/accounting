@@ -261,9 +261,15 @@ After creating repositories, note down the repository URIs:
 2. Go to Listeners tab → HTTP:80
 3. Click "Edit rules"
 4. Add rules:
-   - Rule 1: Path pattern `/api/*` → Forward to `tg-backend`
-   - Rule 2: Default (no path pattern) → Forward to `tg-web`
+   - Rule 1: Path pattern `/socket.io/*` → Forward to `tg-backend`
+   - Rule 2: Path pattern `/api/*` → Forward to `tg-backend`
+   - Rule 3: Default (no path pattern) → Forward to `tg-web`
 5. Click "Save changes"
+
+For Socket.IO polling, enable cookie stickiness on `tg-backend`. Set the ALB idle
+timeout to at least 75 seconds. A websocket connects on `/socket.io/`; `/realtime`
+is its namespace, not the HTTP upgrade path. See [realtime deployment](realtime-deployment.md)
+for cookie forwarding, the EC2 nginx location, and cross-task broadcasts.
 
 **Add HTTPS Listener (Optional but recommended):**
 1. Go to Listeners tab → Add listener
@@ -374,6 +380,14 @@ After creating repositories, note down the repository URIs:
    - Container port: 3000
    - Target group: `tg-backend`
 4. Click "Create service"
+
+For two or more backend tasks, set server-only `REALTIME_DATABASE_URL` to a direct
+or session-mode PostgreSQL connection to the same application database. The
+realtime bus uses one persistent listener connection per process and forwards
+company update metadata between tasks. Transaction poolers such as Supabase port
+6543 cannot support the listener; use the explicit Session pooler connection from
+the database dashboard. Keep existing database TLS verification settings. See
+[realtime deployment](realtime-deployment.md) before enabling multiple replicas.
 
 ---
 

@@ -1,5 +1,12 @@
 import { defineRelations, sql } from "drizzle-orm"
-import { type AnyPgColumn, check, index, pgEnum, primaryKey, uniqueIndex } from "drizzle-orm/pg-core"
+import {
+	check,
+	index,
+	pgEnum,
+	primaryKey,
+	uniqueIndex,
+	type AnyPgColumn,
+} from "drizzle-orm/pg-core"
 
 import { createTable } from "./utils/table.js"
 
@@ -483,10 +490,9 @@ export const companies = createTable("companies", t => ({
 	posSupplierAccreditationIssuedAt: t.timestamp("pos_supplier_accreditation_issued_at", {
 		mode: "date",
 	}),
-	posSupplierAccreditationValidUntil: t.timestamp(
-		"pos_supplier_accreditation_valid_until",
-		{ mode: "date" }
-	),
+	posSupplierAccreditationValidUntil: t.timestamp("pos_supplier_accreditation_valid_until", {
+		mode: "date",
+	}),
 	complianceNotes: t.text("compliance_notes"),
 	issuingScope: issuingScopeEnum("issuing_scope").notNull().default("goods_and_services"),
 	invoiceStrategy: invoiceStrategyEnum("invoice_strategy").notNull().default("single_mixed"),
@@ -612,6 +618,8 @@ export const chartOfAccounts = createTable(
 		isPostingAccount: t.boolean("is_posting_account").notNull().default(true),
 		isSystemRequired: t.boolean("is_system_required").notNull().default(false),
 		isActive: t.boolean("is_active").notNull().default(true),
+		// Null preserves the active/archived meaning of accounts created before status was stored.
+		status: t.text("status"),
 		accountNotes: t.text("account_notes"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
@@ -619,6 +627,10 @@ export const chartOfAccounts = createTable(
 	t => [
 		uniqueIndex("chart_company_code_idx").on(t.companyId, t.accountCode),
 		index("chart_company_type_idx").on(t.companyId, t.accountType),
+		check(
+			"chart_of_accounts_status_allowed",
+			sql`${t.status} IS NULL OR ${t.status} IN ('draft', 'active', 'for_review', 'archived')`
+		),
 	]
 )
 
@@ -640,6 +652,8 @@ export const taxConfigurations = createTable(
 			.references(() => chartOfAccounts.id),
 		isDefault: t.boolean("is_default").notNull().default(false),
 		isActive: t.boolean("is_active").notNull().default(true),
+		// Legacy rows retain their boolean active/archived state until explicitly edited.
+		status: t.text("status"),
 		effectiveFrom: t.timestamp("effective_from", { mode: "date" }).defaultNow().notNull(),
 		effectiveTo: t.timestamp("effective_to", { mode: "date" }),
 		discountVatRule: t.text("discount_vat_rule"),
@@ -652,7 +666,13 @@ export const taxConfigurations = createTable(
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [uniqueIndex("tax_company_code_idx").on(t.companyId, t.code)]
+	t => [
+		uniqueIndex("tax_company_code_idx").on(t.companyId, t.code),
+		check(
+			"tax_configurations_status_allowed",
+			sql`${t.status} IS NULL OR ${t.status} IN ('draft', 'active', 'for_review', 'archived')`
+		),
+	]
 )
 
 export const discountConfigurations = createTable(
@@ -776,11 +796,18 @@ export const customers = createTable(
 		arStatus: customerArStatusEnum("ar_status").notNull().default("cash_only"),
 		isProtected: t.boolean("is_protected").notNull().default(false),
 		isActive: t.boolean("is_active").notNull().default(true),
+		status: t.text("status"),
 		notes: t.text("notes"),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [uniqueIndex("customers_company_no_idx").on(t.companyId, t.customerNo)]
+	t => [
+		uniqueIndex("customers_company_no_idx").on(t.companyId, t.customerNo),
+		check(
+			"customers_status_allowed",
+			sql`${t.status} IS NULL OR ${t.status} IN ('draft', 'active', 'for_review', 'archived')`
+		),
+	]
 )
 
 export const receiptSequences = createTable(
@@ -887,11 +914,9 @@ export const salesInvoices = createTable(
 		id: t.serial("id").primaryKey(),
 		companyId: t
 			.text("company_id")
-			.notNull() 
+			.notNull()
 			.references(() => companies.id, { onDelete: "restrict" }),
-		branchId: t
-			.integer("branch_id")
-			.references(() => branches.id, { onDelete: "restrict" }),
+		branchId: t.integer("branch_id").references(() => branches.id, { onDelete: "restrict" }),
 		terminalId: t
 			.integer("terminal_id")
 			.references(() => posTerminals.id, { onDelete: "restrict" }),
@@ -1014,6 +1039,8 @@ export const salesDiscounts = createTable(
 		// reproduce the eligibility evidence used when the sale was posted.
 		beneficiaryEvidence: t.text("beneficiary_evidence"),
 		discountBasis: t.text("discount_basis"),
+		referenceNo: t.text("reference_no"),
+		notes: t.text("notes"),
 		rate: t.numeric("rate", { precision: 7, scale: 4 }).notNull().default("0"),
 		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
 		vatImpactAmount: t
@@ -1349,8 +1376,7 @@ export const financeChartAccounts = createTable(
 	t => [index("finance_chart_accounts_title_idx").on(t.title)]
 )
 
-// Minimal supplier master so AP-sourced journal entries and supplier subsidiary
-// ledgers can resolve a name. Expanded by the AP module as it lands.
+// Shared supplier directory used by purchase invoices and supplier ledgers.
 export const suppliers = createTable(
 	"suppliers",
 	t => ({
@@ -1361,11 +1387,22 @@ export const suppliers = createTable(
 		email: t.text("email"),
 		phone: t.text("phone"),
 		address: t.text("address"),
+		philgepsNo: t.text("philgeps_no"),
+		contactPerson: t.text("contact_person"),
+		category: t.text("category"),
+		notes: t.text("notes"),
+		status: t.text("status"),
 		isActive: t.boolean("is_active").notNull().default(true),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	t => [index("suppliers_name_idx").on(t.name)]
+	t => [
+		index("suppliers_name_idx").on(t.name),
+		check(
+			"suppliers_status_allowed",
+			sql`${t.status} IS NULL OR ${t.status} IN ('Active', 'Inactive', 'Blacklisted')`
+		),
+	]
 )
 
 export const glJournalEntries = createTable(

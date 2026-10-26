@@ -2,6 +2,7 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
+import { getApiErrorMessage } from "@/core/lib/api-error"
 import { orpc } from "@/services/orpc/client"
 import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
 
@@ -23,14 +24,7 @@ const TASK_MANAGER_CACHE_TIME = 30 * 60 * 1000
 async function parseApiResponse<T>(response: Response, fallback: string): Promise<T> {
 	const body = (await response.json().catch(() => null)) as unknown
 	if (!response.ok) {
-		const errorBody = body && typeof body === "object" ? body : null
-		const message =
-			errorBody && "message" in errorBody && typeof errorBody.message === "string"
-				? errorBody.message
-				: errorBody && "error" in errorBody && typeof errorBody.error === "string"
-					? errorBody.error
-					: fallback
-		throw new Error(message)
+		throw new Error(getApiErrorMessage(body, fallback))
 	}
 	if (body && typeof body === "object" && "data" in body && body.data !== undefined) {
 		return body.data as T

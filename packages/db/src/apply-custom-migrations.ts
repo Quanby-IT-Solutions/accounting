@@ -5,11 +5,65 @@ import { createDBClient } from "./client.js"
 
 const db = createDBClient()
 
-await db.execute(sql.raw(readFileSync(new URL("./migrations/20260916110000_company_setup_initialization.sql", import.meta.url), "utf8")))
+await db.execute(
+	sql.raw(
+		readFileSync(
+			new URL("./migrations/20260916110000_company_setup_initialization.sql", import.meta.url),
+			"utf8"
+		)
+	)
+)
 
-await db.execute(sql.raw(readFileSync(new URL("./migrations/20260916123000_accounting_invoice_optional_pos.sql", import.meta.url), "utf8")))
+await db.execute(
+	sql.raw(
+		readFileSync(
+			new URL("./migrations/20260916123000_accounting_invoice_optional_pos.sql", import.meta.url),
+			"utf8"
+		)
+	)
+)
 
-await db.execute(sql.raw(readFileSync(new URL("./migrations/20261017090000_add_product_inventory_counts.sql", import.meta.url), "utf8")))
+await db.execute(
+	sql.raw(
+		readFileSync(
+			new URL("./migrations/20261017090000_add_product_inventory_counts.sql", import.meta.url),
+			"utf8"
+		)
+	)
+)
+
+await db.execute(
+	sql.raw(
+		readFileSync(
+			new URL("./migrations/20261023120000_chart_of_accounts_status.sql", import.meta.url),
+			"utf8"
+		)
+	)
+)
+
+await db.execute(
+	sql.raw(
+		readFileSync(
+			new URL("./migrations/20261023140000_suppliers_directory_fields.sql", import.meta.url),
+			"utf8"
+		)
+	)
+)
+
+await db.execute(
+	sql.raw(
+		readFileSync(new URL("./migrations/20261023143000_discount_notes.sql", import.meta.url), "utf8")
+	)
+)
+
+for (const migration of [
+	"20261023130000_tax_configurations_status.sql",
+	"20261023133000_customer_status.sql",
+]) {
+	await db.execute(
+		sql.raw(readFileSync(new URL(`./migrations/${migration}`, import.meta.url), "utf8"))
+	)
+}
 
 // Password expiry has been retired. Clear only records that were created by the
 // former expiry policy; an explicit administrator-set must-change flag with no

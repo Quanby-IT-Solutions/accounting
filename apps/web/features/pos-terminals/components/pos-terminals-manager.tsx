@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react"
 
+import { getApiErrorMessage } from "@/core/lib/api-error"
 import {
 	SetupModulePage,
 	type SetupRecord,
@@ -9,15 +10,37 @@ import {
 
 type RegistryResponse = { records?: Array<Record<string, unknown>>; message?: string }
 
+// Invoice series are read-only on this form and have their own registry. Sending
+// an old snapshot alongside a terminal edit could replace newer series settings.
+const TERMINAL_FIELDS = [
+	"id",
+	"referenceNo",
+	"status",
+	"terminalCode",
+	"branch",
+	"machineIdentificationNo",
+	"serialNo",
+	"model",
+	"softwareVersion",
+	"permitToUseNo",
+	"accreditationNo",
+	"trainingMode",
+	"onlineStatus",
+	"notes",
+] as const
+
 async function saveTerminal(record: SetupRecord, mode: "create" | "edit") {
 	try {
 		const response = await fetch("/api/v1/pos-terminals", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ ...record, mode }),
+			body: JSON.stringify({
+				...Object.fromEntries(TERMINAL_FIELDS.map(key => [key, record[key]])),
+				mode,
+			}),
 		})
 		const payload = (await response.json()) as RegistryResponse
-		return response.ok ? null : (payload.message ?? "Unable to save this terminal.")
+		return response.ok ? null : getApiErrorMessage(payload, "Unable to save this terminal.")
 	} catch (error) {
 		return error instanceof Error ? error.message : "Unable to save this terminal."
 	}
@@ -36,9 +59,10 @@ export function PosTerminalsManager() {
 		])
 		if (!terminalsResponse.ok || !branchesResponse.ok)
 			throw new Error(
-				terminals.message ??
-					branchPayload.message ??
+				getApiErrorMessage(
+					!terminalsResponse.ok ? terminals : branchPayload,
 					"Unable to load your company terminal registry."
+				)
 			)
 		setBranches(
 			(branchPayload.records ?? [])

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import Image from "next/image"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
@@ -33,6 +33,7 @@ import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { Textarea } from "@/core/components/ui/textarea"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
+import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import { useSignOutMutation } from "@/features/auth/api/session.hooks"
 import { ModulePagination, ModuleTableShell } from "@/features/gam/components/module-primitives"
 
@@ -123,6 +124,7 @@ export type SetupModulePageProps = {
 	onSave?: (draft: SetupRecord, mode: "create" | "edit") => Promise<string | null>
 	onArchive?: (record: SetupRecord) => Promise<string | null>
 	onRestore?: (record: SetupRecord) => Promise<string | null>
+	restoreStatus?: "Draft" | "Active"
 	fieldOptions?: Record<string, string[]>
 }
 
@@ -380,6 +382,7 @@ export function SetupModulePage({
 	onSave,
 	onArchive,
 	onRestore,
+	restoreStatus,
 	fieldOptions,
 }: SetupModulePageProps) {
 	const { data: session, isPending } = authClient.useSession()
@@ -414,6 +417,20 @@ export function SetupModulePage({
 	const [isSaving, setIsSaving] = useState(false)
 	const [isUploadingImage, setIsUploadingImage] = useState(false)
 	const [isRowActionSaving, setIsRowActionSaving] = useState(false)
+	const persistedRecordModule = setupStep === "accounts" || setupStep === "tax" ? setupStep : null
+	const restoredStatus = restoreStatus ?? (persistedRecordModule ? "Active" : "Draft")
+	const mutationPending = useRef(false)
+	const snapshotRevision = useRef(0)
+
+	useRealtimeRefresh(
+		async () => {
+			if (!initialLoad || mutationPending.current) return
+			const revision = snapshotRevision.current
+			const loaded = await initialLoad()
+			if (!mutationPending.current && revision === snapshotRevision.current) setRows(loaded)
+		},
+		{ enabled: Boolean(initialLoad) && !isSaving && !isCompletingSetup && !isRowActionSaving }
+	)
 
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
@@ -462,6 +479,8 @@ export function SetupModulePage({
 
 	useEffect(() => {
 		if (!initialLoad) return
+		let active = true
+		const revision = snapshotRevision.current
 		;(async () => {
 			if (isOnboarding && showOnboardingRecords && setupStep) {
 				const response = await fetch("/api/v1/setup/initialize-records", {
@@ -475,6 +494,7 @@ export function SetupModulePage({
 			return initialLoad()
 		})()
 			.then(loaded => {
+				if (!active || revision !== snapshotRevision.current) return
 				// Render only records returned for the authenticated company.
 				setRows(loaded)
 				if (isOnboarding && profileLayout && loaded[0]) {
@@ -482,14 +502,22 @@ export function SetupModulePage({
 					setDraft(deriveDraft ? deriveDraft({ ...loaded[0] }) : { ...loaded[0] })
 				}
 			})
-			.catch(error =>
-				setFormError(error instanceof Error ? error.message : "Unable to load records.")
-			)
-			.finally(() => setRecordsLoading(false))
+			.catch(error => {
+				if (active) setFormError(error instanceof Error ? error.message : "Unable to load records.")
+			})
+			.finally(() => {
+				if (active) setRecordsLoading(false)
+			})
+		return () => {
+			active = false
+		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [])
 
 	async function deleteOnboardingRecord(record: SetupRecord) {
+		if (mutationPending.current) return
+		mutationPending.current = true
+		snapshotRevision.current++
 		setIsRowActionSaving(true)
 		setFormError(null)
 		try {
@@ -510,6 +538,7 @@ export function SetupModulePage({
 		} catch (error) {
 			setFormError(error instanceof Error ? error.message : "Unable to delete record.")
 		} finally {
+			mutationPending.current = false
 			setIsRowActionSaving(false)
 		}
 	}
@@ -564,66 +593,73 @@ export function SetupModulePage({
 		setDialogMode("view")
 	}
 
-	async function archiveRecord(record: SetupRecord) {
-		if (canArchive) {
-			const error = canArchive(record, rows)
-			if (error) {
-				setRowActionError(error)
-				return false
-			}
-		}
+	async function saveRecordStatus(
+		record: SetupRecord,
+		status: "Archived" | "Active" | "Draft",
+		save?: (record: SetupRecord) => Promise<string | null>
+	) {
 		setRowActionError(null)
-		if (onArchive) {
-			const error = await onArchive(record)
-			if (error) {
-				setRowActionError(error)
-				return false
-			}
-			if (initialLoad) {
-				initialLoad()
-					.then(loaded => setRows(loaded))
-					.catch(() => {})
-			} else {
-				setRows(current =>
-					current.map(row => (row.id === record.id ? { ...row, status: "Archived" } : row))
+		const action = status === "Archived" ? "archive" : "restore"
+		const saveStatus =
+			save ??
+			(onSave && !isOnboarding
+				? (record: SetupRecord) => onSave({ ...record, status }, "edit")
+				: undefined)
+		try {
+			if (saveStatus) {
+				const error = await saveStatus(record)
+				if (error) throw new Error(error)
+			} else if (persistedRecordModule) {
+				const response = await fetch(
+					`/api/v1/setup/records/${persistedRecordModule}/${encodeURIComponent(record.id)}/status`,
+					{
+						method: "PATCH",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify({ status }),
+					}
 				)
+				if (!response.ok) {
+					const payload = await response.json().catch(() => null)
+					throw new Error(
+						payload?.error?.message || payload?.message || `Unable to ${action} this record.`
+					)
+				}
+			} else {
+				throw new Error(`Unable to ${action} this record. Reload and try again.`)
 			}
-		} else {
-			setRows(current =>
-				current.map(row => (row.id === record.id ? { ...row, status: "Archived" } : row))
-			)
+			// Change the table only after the server has accepted the action.
+			setRows(current => current.map(row => (row.id === record.id ? { ...row, status } : row)))
+			if (initialLoad) {
+				try {
+					setRows(await initialLoad())
+				} catch {
+					setRowActionError("Saved successfully, but the table could not refresh. Please reload.")
+				}
+			}
+			return true
+		} catch (error) {
+			setRowActionError(error instanceof Error ? error.message : `Unable to ${action} this record.`)
+			return false
 		}
-		return true
+	}
+
+	async function archiveRecord(record: SetupRecord) {
+		const error = canArchive?.(record, rows)
+		if (error) {
+			setRowActionError(error)
+			return false
+		}
+		return saveRecordStatus(record, "Archived", onArchive)
 	}
 
 	async function restoreRecord(record: SetupRecord) {
-		setRowActionError(null)
-		if (onRestore) {
-			try {
-				const error = await onRestore(record)
-				if (error) {
-					setRowActionError(error)
-					return false
-				}
-				if (initialLoad) setRows(await initialLoad())
-				else
-					setRows(current =>
-						current.map(row => (row.id === record.id ? { ...row, status: "Draft" } : row))
-					)
-				return true
-			} catch (error) {
-				setRowActionError(error instanceof Error ? error.message : "Unable to restore this record.")
-				return false
-			}
-		}
-		setRows(current =>
-			current.map(row => (row.id === record.id ? { ...row, status: "Draft" } : row))
-		)
-		return true
+		return saveRecordStatus(record, restoredStatus, onRestore)
 	}
 
 	async function confirmPendingRowAction() {
-		if (!pendingRowAction) return
+		if (!pendingRowAction || mutationPending.current) return
+		mutationPending.current = true
+		snapshotRevision.current++
 		setIsRowActionSaving(true)
 		try {
 			const success =
@@ -632,6 +668,7 @@ export function SetupModulePage({
 					: await restoreRecord(pendingRowAction.record)
 			if (success) setPendingRowAction(null)
 		} finally {
+			mutationPending.current = false
 			setIsRowActionSaving(false)
 		}
 	}
@@ -664,76 +701,51 @@ export function SetupModulePage({
 			skipEmptyDraftIfComplete?: boolean
 		} = {}
 	) {
-		if (isRowActionSaving) return false
+		if (mutationPending.current) return false
 		if (isUploadingImage) {
 			setFormError("Please wait for the logo upload to finish.")
 			return false
 		}
-		const closeDialog = options.closeDialog ?? true
-		if (options.skipEmptyDraftIfComplete && !selectedRecord && !draftHasInput(draft)) {
-			setIsCompletingSetup(true)
-			try {
+		mutationPending.current = true
+		snapshotRevision.current++
+		setIsSaving(true)
+		setIsCompletingSetup(Boolean(setupStep))
+		try {
+			if (options.skipEmptyDraftIfComplete && !selectedRecord && !draftHasInput(draft)) {
 				return await persistSetupStep({} as SetupRecord)
-			} catch {
-				setFormError("Unable to save setup step. Please try again.")
-				return false
-			} finally {
-				setIsCompletingSetup(false)
 			}
-		}
 
-		const nextDraft = deriveDraft ? deriveDraft(draft) : draft
-		if (nextDraft !== draft) {
-			setDraft(nextDraft)
-		}
+			const nextDraft = deriveDraft ? deriveDraft(draft) : draft
+			if (nextDraft !== draft) setDraft(nextDraft)
 
-		const validationError = validateRequiredFields(nextDraft)
-		if (validationError) {
-			setFormError(validationError)
-			return false
-		}
-		setFormError(null)
-
-		if (dialogMode !== "edit" && !selectedRecord && !canCreateRecord) {
-			setFormError(maxRecordsMessage)
-			return false
-		}
-
-		if ((isOnboarding || showOnboardingRecords) && setupStep) {
-			setIsCompletingSetup(true)
-			try {
-				if (!(await persistSetupStep(nextDraft))) return false
-			} catch {
-				setFormError("Unable to save setup step. Please try again.")
+			const validationError = validateRequiredFields(nextDraft)
+			if (validationError) {
+				setFormError(validationError)
 				return false
-			} finally {
-				setIsCompletingSetup(false)
 			}
-		}
+			setFormError(null)
+			setRowActionError(null)
 
-		if (onSave && !isOnboarding) {
-			setIsSaving(true)
-			try {
+			if (dialogMode !== "edit" && !selectedRecord && !canCreateRecord) {
+				setFormError(maxRecordsMessage)
+				return false
+			}
+
+			let persisted = false
+			if (onSave && !isOnboarding) {
 				const error = await onSave(nextDraft, dialogMode === "edit" ? "edit" : "create")
 				if (error) {
 					setFormError(error)
 					return false
 				}
-			} catch (err) {
-				setFormError(err instanceof Error ? err.message : "Save failed.")
-				return false
-			} finally {
-				setIsSaving(false)
+				persisted = true
+			} else if (setupStep && (isOnboarding || showOnboardingRecords || persistedRecordModule)) {
+				if (!(await persistSetupStep(nextDraft))) return false
+				persisted = true
 			}
-			if (initialLoad) {
-				initialLoad()
-					.then(loaded => setRows(loaded))
-					.catch(() => {})
-			} else {
-				if (
-					(dialogMode === "edit" || (isOnboarding && (profileLayout || showOnboardingRecords))) &&
-					selectedRecord
-				) {
+
+			function applySavedDraft() {
+				if (selectedRecord) {
 					setRows(current =>
 						current.map(row =>
 							row.id === selectedRecord.id
@@ -759,62 +771,45 @@ export function SetupModulePage({
 					])
 				}
 			}
-		} else {
-			if (
-				(dialogMode === "edit" || (isOnboarding && (profileLayout || showOnboardingRecords))) &&
-				selectedRecord
-			) {
-				setRows(current =>
-					current.map(row =>
-						row.id === selectedRecord.id
-							? {
-									...row,
-									...nextDraft,
-									id: selectedRecord.id,
-									referenceNo: selectedRecord.referenceNo,
-								}
-							: row
-					)
-				)
-			} else {
-				const referenceNo = nextReference(prefix, rows)
-				setRows(current => [
-					{
-						...draft,
-						...nextDraft,
-						id: crypto.randomUUID(),
-						referenceNo,
-						status: nextDraft.status || "Draft",
-					},
-					...current,
-				])
-			}
-		}
 
-		if (closeDialog) {
-			embeddedCreate?.onClose()
-			setDialogMode(null)
-			resetDraft()
-		} else if (options.resetAfterSave) {
-			resetDraft()
-		}
-		if (options.advance) {
-			if (nextStep) {
-				router.push(nextStep.href as never)
+			if (persisted && initialLoad) {
+				try {
+					setRows(await initialLoad())
+				} catch {
+					// New persisted records need the server's ID before they can be edited.
+					if (selectedRecord) applySavedDraft()
+					setRowActionError("Saved successfully, but the table could not refresh. Please reload.")
+				}
 			} else {
-				router.push("/dashboard")
+				applySavedDraft()
 			}
+
+			if (options.closeDialog ?? true) {
+				embeddedCreate?.onClose()
+				setDialogMode(null)
+				resetDraft()
+			} else if (options.resetAfterSave) {
+				resetDraft()
+			}
+			if (options.advance) router.push((nextStep?.href ?? "/dashboard") as never)
+			return true
+		} catch (error) {
+			setFormError(error instanceof Error ? error.message : "Unable to save this record.")
+			return false
+		} finally {
+			mutationPending.current = false
+			setIsSaving(false)
+			setIsCompletingSetup(false)
 		}
-		return true
 	}
 
 	async function persistSetupStep(draftOverride?: SetupRecord) {
 		if (!setupStep) return true
 
-		const editing = showOnboardingRecords && selectedRecord
+		const editing = persistedRecordModule && selectedRecord
 		const response = await fetch(
 			editing
-				? `/api/v1/setup/records/${setupStep}/${selectedRecord.id}`
+				? `/api/v1/setup/records/${persistedRecordModule}/${encodeURIComponent(selectedRecord.id)}`
 				: "/api/v1/setup/save-step",
 			{
 				method: editing ? "PATCH" : "POST",
@@ -854,15 +849,7 @@ export function SetupModulePage({
 	}
 
 	async function saveRecordDialog() {
-		if (await saveDraft()) {
-			if (initialLoad) {
-				try {
-					setRows(await initialLoad())
-				} catch {
-					setFormError("Saved successfully, but the table could not refresh. Please reload.")
-				}
-			}
-		}
+		await saveDraft()
 	}
 
 	async function continueOnboarding() {
@@ -1015,6 +1002,7 @@ export function SetupModulePage({
 											id={`${shortTitle}-${field.key}`}
 											value={draft[field.key] ?? ""}
 											placeholder={field.placeholder}
+											disabled={field.readOnly || isSaving || isCompletingSetup}
 											onChange={event => updateDraftValue(field.key, event.target.value)}
 											className="mt-1"
 										/>
@@ -1022,6 +1010,7 @@ export function SetupModulePage({
 										<select
 											id={`${shortTitle}-${field.key}`}
 											value={draft[field.key] ?? ""}
+											disabled={field.readOnly || isSaving || isCompletingSetup}
 											onChange={event => updateDraftValue(field.key, event.target.value)}
 											className="border-input bg-background mt-1 h-9 w-full rounded-lg border px-3 text-sm"
 										>
@@ -1040,7 +1029,7 @@ export function SetupModulePage({
 											}
 											value={draft[field.key] ?? ""}
 											readOnly={field.readOnly}
-											disabled={field.readOnly}
+											disabled={field.readOnly || isSaving || isCompletingSetup}
 											placeholder={field.placeholder}
 											onChange={event => updateDraftValue(field.key, event.target.value)}
 											className="mt-1"
@@ -1054,6 +1043,7 @@ export function SetupModulePage({
 								<select
 									id={`${shortTitle}-status`}
 									value={draft.status}
+									disabled={isSaving || isCompletingSetup}
 									onChange={event => updateDraftValue("status", event.target.value)}
 									className="border-input bg-background mt-1 h-9 w-full rounded-lg border px-3 text-sm"
 								>
@@ -1466,7 +1456,7 @@ export function SetupModulePage({
 		>
 			<div className="space-y-4">
 				{beforeContent}
-				{!dialogMode && (formError || rowActionError) ? (
+				{!dialogMode && !pendingRowAction && (formError || rowActionError) ? (
 					<div
 						role="alert"
 						className="border-destructive/40 bg-destructive/5 text-destructive rounded-lg border p-3 text-sm"
@@ -1657,15 +1647,19 @@ export function SetupModulePage({
 															? [
 																	{
 																		label: "Restore",
-																		onClick: record =>
-																			setPendingRowAction({ type: "restore", record }),
+																		onClick: record => {
+																			setRowActionError(null)
+																			setPendingRowAction({ type: "restore", record })
+																		},
 																	},
 																]
 															: [
 																	{
 																		label: "Archive",
-																		onClick: record =>
-																			setPendingRowAction({ type: "archive", record }),
+																		onClick: record => {
+																			setRowActionError(null)
+																			setPendingRowAction({ type: "archive", record })
+																		},
 																	},
 																]
 													}
@@ -1715,7 +1709,12 @@ export function SetupModulePage({
 
 			<Dialog
 				open={pendingRowAction !== null}
-				onOpenChange={open => !open && setPendingRowAction(null)}
+				onOpenChange={open => {
+					if (!open && !isRowActionSaving) {
+						setPendingRowAction(null)
+						setRowActionError(null)
+					}
+				}}
 			>
 				<DialogContent className="sm:max-w-md">
 					<DialogHeader>
@@ -1726,7 +1725,9 @@ export function SetupModulePage({
 						</DialogTitle>
 						<DialogDescription>
 							{pendingRowAction?.type === "restore"
-								? "This will move the record back to draft status."
+								? restoredStatus === "Active"
+									? "This will make the record available for active setup use again."
+									: "This will move the record back to draft status."
 								: "This will archive the record and remove it from active setup use."}
 						</DialogDescription>
 					</DialogHeader>
@@ -1738,11 +1739,19 @@ export function SetupModulePage({
 							</div>
 						</div>
 					) : null}
+					{rowActionError ? (
+						<div role="alert" className="text-destructive text-sm">
+							{rowActionError}
+						</div>
+					) : null}
 					<DialogFooter>
 						<Button
 							type="button"
 							variant="outline"
-							onClick={() => setPendingRowAction(null)}
+							onClick={() => {
+								setPendingRowAction(null)
+								setRowActionError(null)
+							}}
 							disabled={isRowActionSaving}
 						>
 							Cancel

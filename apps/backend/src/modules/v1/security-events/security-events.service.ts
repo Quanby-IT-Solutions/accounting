@@ -11,6 +11,7 @@ import {
 import { createDBClient } from "@repo/db/client"
 import { securityEvents, users } from "@repo/db/schema"
 
+import { RealtimeService } from "@/common/realtime/realtime.service"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
 import { NotificationsService } from "../notifications/notifications.service"
@@ -93,7 +94,10 @@ function getPermissionLevel(capability: AppCapability | "*") {
 export class SecurityEventsService {
 	private readonly db = createDBClient()
 
-	constructor(private readonly notificationsService: NotificationsService) {}
+	constructor(
+		private readonly notificationsService: NotificationsService,
+		private readonly realtime: RealtimeService
+	) {}
 
 	async log(
 		eventType: SecurityEventType,
@@ -199,6 +203,15 @@ export class SecurityEventsService {
 					updatedAt: now,
 				})
 				.where(eq(users.id, user.id))
+
+			if (user.companyId) {
+				this.realtime.emitCollectionUpdated({
+					moduleKey: "users",
+					collectionKey: "*",
+					companyId: user.companyId,
+					updatedAt: now.toISOString(),
+				})
+			}
 
 			await this.log("dormant_account_flagged", user.id, null, null, {
 				userName: user.name,

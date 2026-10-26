@@ -31,6 +31,25 @@ const PUBLIC_MODULES = new Set([
 	"supply-issued-items",
 	"enduser-issued-items",
 ])
+const SUPPLEMENTAL_COLLECTIONS: Record<string, readonly string[]> = {
+	"enduser-request-item": ["rows"],
+	"return-delivery-tracking": ["rows"],
+	"supply-inventory-item": ["items-v3", "movements-v3", "phys-counts-v3", "units-v1"],
+	"supply-batch-expiry-monitoring": ["batches", "issue-logs"],
+	"reports-compile-reports": ["reports", "packages"],
+	"reports-ris": ["records"],
+	"supply-picking-criteria": ["rules"],
+	"enduser-ppmp": ["rows"],
+	"enduser-app": ["rows"],
+}
+
+/** Activity-log filters select a public module, never an internal storage key. */
+export function companyCollectionLogModule(moduleKey: string, companyId: string) {
+	if (!PUBLIC_MODULES.has(moduleKey) && !Object.hasOwn(SUPPLEMENTAL_COLLECTIONS, moduleKey)) {
+		throw new ForbiddenException("This module is not available through the generic API")
+	}
+	return `${moduleKey}:company:${companyId}`
+}
 
 /** Browser callers never choose a raw storage namespace or internal collection. */
 export function companyCollectionModule(
@@ -38,7 +57,13 @@ export function companyCollectionModule(
 	collectionKey: string,
 	companyId: string
 ) {
-	if (!PUBLIC_MODULES.has(moduleKey) || collectionKey !== "rows") {
+	if (
+		!(PUBLIC_MODULES.has(moduleKey) && collectionKey === "rows") &&
+		!(
+			Object.hasOwn(SUPPLEMENTAL_COLLECTIONS, moduleKey) &&
+			SUPPLEMENTAL_COLLECTIONS[moduleKey]?.includes(collectionKey)
+		)
+	) {
 		throw new ForbiddenException("This collection is not available through the generic API")
 	}
 	return `${moduleKey}:company:${companyId}`

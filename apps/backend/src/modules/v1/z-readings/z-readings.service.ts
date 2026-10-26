@@ -20,6 +20,7 @@ import {
 	zReadings,
 } from "@repo/db/schema"
 
+import { RealtimeService } from "@/common/realtime/realtime.service"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { endOfBusinessDay, startOfBusinessDay } from "@/modules/v1/sales-controls/business-day"
 import {
@@ -86,6 +87,8 @@ export class ZReadingsService {
 	private readonly varianceThreshold = Number(
 		process.env.Z_READING_VARIANCE_THRESHOLD ?? DEFAULT_VARIANCE_THRESHOLD
 	)
+
+	constructor(private readonly realtime: RealtimeService) {}
 
 	/**
 	 * Runs after each business-day boundary and retries hourly, so a brief API
@@ -354,6 +357,13 @@ export class ZReadingsService {
 			})
 
 			return inserted
+		})
+
+		this.realtime.emitCollectionUpdated({
+			moduleKey: "z-readings",
+			collectionKey: "*",
+			companyId: branch.companyId,
+			updatedAt: new Date().toISOString(),
 		})
 
 		await this.writeAudit({

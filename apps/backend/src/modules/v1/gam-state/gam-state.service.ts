@@ -6,7 +6,11 @@ import { gamActivityLogs, gamPageCollections, users } from "@repo/db/schema"
 
 import { requireCompanyActor } from "@/common/security/actor-policy"
 
-import { companyCollectionModule, validateCollectionPayload } from "./collection-policy"
+import {
+	companyCollectionLogModule,
+	companyCollectionModule,
+	validateCollectionPayload,
+} from "./collection-policy"
 
 @Injectable()
 export class GamStateService {
@@ -53,7 +57,7 @@ export class GamStateService {
 			whereConditions.push(
 				eq(
 					gamActivityLogs.moduleKey,
-					companyCollectionModule(params.moduleKey.trim(), "rows", actor.companyId)
+					companyCollectionLogModule(params.moduleKey.trim(), actor.companyId)
 				)
 			)
 		}

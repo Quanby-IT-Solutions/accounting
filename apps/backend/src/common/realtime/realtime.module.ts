@@ -1,10 +1,12 @@
-import { Module } from "@nestjs/common"
+import { Global, Module } from "@nestjs/common"
 
+import { RealtimeBusService } from "./realtime-bus.service"
 import { RealtimeGateway } from "./realtime.gateway"
 import { RealtimeService } from "./realtime.service"
 
+@Global()
 @Module({
-	providers: [RealtimeGateway, RealtimeService],
+	providers: [RealtimeGateway, RealtimeBusService, RealtimeService],
 	exports: [RealtimeService],
 })
 export class RealtimeModule {}

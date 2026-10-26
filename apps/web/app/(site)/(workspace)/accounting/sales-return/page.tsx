@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useSearchParams } from "next/navigation"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
@@ -128,6 +128,7 @@ export default function SalesReturnPage() {
 	const [formError, setFormError] = useState<string | null>(null)
 	const [actionError, setActionError] = useState<string | null>(null)
 	const [formState, setFormState] = useState<FormState>(EMPTY_FORM)
+	const handledRequestedInvoice = useRef<string | null>(null)
 
 	const listInput = { search: search.trim() || undefined }
 
@@ -175,13 +176,9 @@ export default function SalesReturnPage() {
 		requestedById: null as string | null,
 		approvedById: null as string | null,
 		approvalStatus: String(row.status || "pending").toLowerCase() as
-			| "pending"
-			| "approved"
-			| "rejected"
-			| "posted",
+			"pending" | "approved" | "rejected" | "posted",
 		postingStatus: (String(row.status || "").toLowerCase() === "posted" ? "posted" : "unposted") as
-			| "posted"
-			| "unposted",
+			"posted" | "unposted",
 		reversalJournalEntryId: null as number | null,
 		reversalJournalRef: null as string | null,
 		adjustmentDocumentId: null as number | null,
@@ -210,9 +207,15 @@ export default function SalesReturnPage() {
 		null
 
 	useEffect(() => {
-		if (!requestedInvoiceId || salesInvoicesQuery.isLoading) return
+		if (!requestedInvoiceId) {
+			handledRequestedInvoice.current = null
+			return
+		}
+		if (handledRequestedInvoice.current === requestedInvoiceId || salesInvoicesQuery.isLoading)
+			return
 		const invoice = paidInvoiceOptions.find(row => String(row.id) === requestedInvoiceId)
 		if (!invoice) return
+		handledRequestedInvoice.current = requestedInvoiceId
 		const line = invoice.lineItems[0]
 		setFormError(null)
 		setFormState({

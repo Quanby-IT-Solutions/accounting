@@ -1,13 +1,14 @@
-import { Injectable } from "@nestjs/common"
+import { BadRequestException, Injectable } from "@nestjs/common"
 import { and, eq, sql } from "drizzle-orm"
 
-import { APP_ROLES, isAppRole } from "@repo/contracts"
-import { createDBClient } from "@repo/db/client"
+import { APP_ROLES, isAppRole, toAppRole } from "@repo/contracts"
+import { createDBClient, type DBClient } from "@repo/db/client"
 import { gamPageCollections, users } from "@repo/db/schema"
 
 import { RealtimeService } from "@/common/realtime/realtime.service"
 import {
 	isPlatformAdministrator,
+	requireCompanyActor,
 	requireCurrentActor,
 	type CurrentActor,
 } from "@/common/security/actor-policy"
@@ -21,9 +22,9 @@ type NotificationAudience = NotificationOutput["audience"]
 type NotificationReadRole = NotificationOutput["readByRoles"][number]
 
 /**
- * Notifications are created by trusted server workflows only.  This is
- * intentionally not an API input: application users must never be able to
- * manufacture a notification or an audit trail record from the browser.
+ * Trusted server workflows may supply delivery context directly. Browser
+ * workflow notifications use publishWorkflow, which validates their content
+ * and binds ownership to the current authenticated company.
  */
 export type SystemNotificationInput = {
 	title: string
@@ -83,6 +84,59 @@ function createNotificationId() {
 	return `notif-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 }
 
+function workflowText(value: unknown, label: string, maxLength: number) {
+	if (typeof value !== "string" || !value.trim() || value.trim().length > maxLength) {
+		throw new BadRequestException(`${label} must contain 1 to ${maxLength} characters`)
+	}
+	return value.trim()
+}
+
+function workflowContext(value: unknown): Record<string, unknown> {
+	if (value === undefined) return {}
+	if (!value || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) {
+		throw new BadRequestException("Notification context must be an object")
+	}
+	function check(item: unknown, depth: number): void {
+		if (depth > 4) throw new BadRequestException("Notification context is nested too deeply")
+		if (item === null || typeof item === "boolean") return
+		if (typeof item === "string" && item.length <= 1000) return
+		if (typeof item === "number" && Number.isFinite(item)) return
+		if (Array.isArray(item)) {
+			if (item.length > 100)
+				throw new BadRequestException("Notification context has too many values")
+			for (const child of item) check(child, depth + 1)
+			return
+		}
+		if (!item || typeof item !== "object" || Object.getPrototypeOf(item) !== Object.prototype) {
+			throw new BadRequestException("Invalid notification context value")
+		}
+		const entries = Object.entries(item)
+		if (entries.length > 32)
+			throw new BadRequestException("Notification context has too many fields")
+		for (const [key, child] of entries) {
+			if (["__proto__", "prototype", "constructor"].includes(key) || key.length > 100) {
+				throw new BadRequestException("Invalid notification context property")
+			}
+			check(child, depth + 1)
+		}
+	}
+	check(value, 0)
+	if (Buffer.byteLength(JSON.stringify(value), "utf8") > 8000) {
+		throw new BadRequestException("Notification context exceeds the size limit")
+	}
+	const identityKeys = new Set([
+		"companyId",
+		"actorId",
+		"userId",
+		"createdById",
+		"role",
+		"audience",
+		"readByUserIds",
+		"readByRoles",
+	])
+	return Object.fromEntries(Object.entries(value).filter(([key]) => !identityKeys.has(key)))
+}
+
 @Injectable()
 export class NotificationsService {
 	private readonly db = createDBClient()
@@ -111,9 +165,9 @@ export class NotificationsService {
 		`)
 	}
 
-	private async loadCollection() {
-		await this.ensureStorage()
-		const [collection] = await this.db
+	private async loadCollection(db: Pick<DBClient, "select"> = this.db) {
+		if (db === this.db) await this.ensureStorage()
+		const [collection] = await db
 			.select({ payload: gamPageCollections.payload })
 			.from(gamPageCollections)
 			.where(
@@ -126,10 +180,12 @@ export class NotificationsService {
 		return normalizeNotifications(collection?.payload)
 	}
 
-	private async saveCollection(notifications: NotificationOutput[], companyId?: string | null) {
-		await this.ensureStorage()
-		const now = new Date()
-		await this.db
+	private async saveCollection(
+		notifications: NotificationOutput[],
+		db: Pick<DBClient, "insert">,
+		now: Date
+	) {
+		await db
 			.insert(gamPageCollections)
 			.values({
 				moduleKey: MODULE_KEY,
@@ -145,7 +201,25 @@ export class NotificationsService {
 					updatedAt: now,
 				},
 			})
+	}
 
+	private async updateCollection(
+		update: (rows: NotificationOutput[]) => NotificationOutput[],
+		companyId?: string | null
+	) {
+		await this.ensureStorage()
+		const now = await this.db.transaction(async tx => {
+			// All company notifications share one legacy JSON row. Lock its key
+			// before the read, including when that row has not been created yet.
+			await tx.execute(
+				sql`SELECT pg_advisory_xact_lock(hashtextextended(${MODULE_KEY + ":" + COLLECTION_KEY}, 0))`
+			)
+			const rows = await this.loadCollection(tx)
+			const updatedAt = new Date()
+			await this.saveCollection(update(rows), tx, updatedAt)
+			return updatedAt
+		})
+		// Publish only after commit so other sessions can read the new version.
 		this.realtime.emitCollectionUpdated({
 			moduleKey: MODULE_KEY,
 			collectionKey: COLLECTION_KEY,
@@ -189,41 +263,71 @@ export class NotificationsService {
 			context: input.context,
 		}
 
-		const rows = await this.loadCollection()
-		await this.saveCollection(
-			[notification, ...rows].slice(0, 500),
+		await this.updateCollection(
+			rows => [notification, ...rows].slice(0, 500),
 			typeof input.context?.companyId === "string" ? input.context.companyId : undefined
 		)
 		this.realtime.emitNotificationCreated(notification)
 		return notification
 	}
 
+	async publishWorkflow(input: unknown, actorId: string): Promise<NotificationOutput> {
+		const actor = await requireCompanyActor(actorId)
+		if (!input || typeof input !== "object" || Array.isArray(input)) {
+			throw new BadRequestException("A workflow notification is required")
+		}
+		const body = input as Record<string, unknown>
+		const title = workflowText(body.title, "Notification title", 160)
+		const message = workflowText(body.message, "Notification message", 2000)
+		const requestedAudience = body.audience ?? "all"
+		const audience = requestedAudience === "all" ? "all" : toAppRole(requestedAudience)
+		if (!audience || !isNotificationAudience(audience)) {
+			throw new BadRequestException("Invalid notification audience")
+		}
+		let deepLink: string | undefined
+		if (body.deepLink !== undefined) {
+			deepLink = workflowText(body.deepLink, "Notification link", 500)
+			if (
+				!deepLink.startsWith("/") ||
+				deepLink.startsWith("//") ||
+				/[\\\u0000-\u001f\u007f]/.test(deepLink)
+			) {
+				throw new BadRequestException("Notification links must be internal application paths")
+			}
+		}
+		return this.publishSystem({
+			title,
+			message,
+			audience,
+			deepLink,
+			context: { ...workflowContext(body.context), companyId: actor.companyId, actorId: actor.id },
+		})
+	}
+
 	async markRead(input: MarkReadInput, actorId: string): Promise<{ ok: boolean }> {
 		const viewer = await this.viewer(actorId)
-		const rows = await this.loadCollection()
-		const updated = rows.map(row => {
-			if (row.id !== input.id) return row
-			if (!this.isVisible(row, viewer) || row.readByUserIds.includes(actorId)) return row
-			return {
-				...row,
-				readByUserIds: [...row.readByUserIds, actorId],
-			}
-		})
-		await this.saveCollection(updated, viewer.companyId)
+		await this.updateCollection(
+			rows =>
+				rows.map(row => {
+					if (row.id !== input.id) return row
+					if (!this.isVisible(row, viewer) || row.readByUserIds.includes(actorId)) return row
+					return { ...row, readByUserIds: [...row.readByUserIds, actorId] }
+				}),
+			viewer.companyId
+		)
 		return { ok: true }
 	}
 
 	async markAllRead(_input: MarkAllReadInput, actorId: string): Promise<{ ok: boolean }> {
 		const viewer = await this.viewer(actorId)
-		const rows = await this.loadCollection()
-		const updated = rows.map(row => {
-			if (!this.isVisible(row, viewer) || row.readByUserIds.includes(actorId)) return row
-			return {
-				...row,
-				readByUserIds: [...row.readByUserIds, actorId],
-			}
-		})
-		await this.saveCollection(updated, viewer.companyId)
+		await this.updateCollection(
+			rows =>
+				rows.map(row => {
+					if (!this.isVisible(row, viewer) || row.readByUserIds.includes(actorId)) return row
+					return { ...row, readByUserIds: [...row.readByUserIds, actorId] }
+				}),
+			viewer.companyId
+		)
 		return { ok: true }
 	}
 }

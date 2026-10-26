@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 
 import { APPROVAL_DESIGNATIONS, isSuperAdministrator } from "@repo/contracts"
@@ -66,7 +66,11 @@ export default function ApprovalSequencePage() {
 		},
 	])
 
-	const hydratedSequenceIdRef = useRef<number | null>(null)
+	const [hydratedDraft, setHydratedDraft] = useState<{
+		documentType: ApprovalDocumentType
+		snapshot: string
+	} | null>(null)
+	const draftSnapshot = JSON.stringify({ name, description, steps })
 	const sequencesQuery = useApprovalSequencesQuery()
 	const upsertMutation = useUpsertApprovalSequenceMutation()
 	const activateMutation = useActivateApprovalSequenceMutation()
@@ -80,42 +84,55 @@ export default function ApprovalSequencePage() {
 	)
 
 	useEffect(() => {
-		if (!activeSequence) {
-			hydratedSequenceIdRef.current = null
-			setName(`${documentType} Approval Sequence`)
-			setDescription("")
-			setSteps([
-				{
-					sequenceNo: 1,
-					assigneeRole: getDefaultAssigneeRole(documentType),
-					designationLabel: getDefaultDesignation(1),
-					minApprovalsRequired: 1,
-					isRequired: true,
-					canReturn: true,
-					canReject: true,
-					slaHours: "",
-				},
-			])
+		if (!sequencesQuery.isSuccess || sequencesQuery.isFetching || sequencesQuery.isError) return
+		if (hydratedDraft?.documentType === documentType && draftSnapshot !== hydratedDraft.snapshot)
 			return
-		}
-		if (hydratedSequenceIdRef.current === activeSequence.id) return
-		hydratedSequenceIdRef.current = activeSequence.id
-		setName(activeSequence.name)
-		setDescription(activeSequence.description ?? "")
-		setSteps(
-			activeSequence.steps.map(step => ({
-				sequenceNo: step.sequenceNo,
-				assigneeRole: step.assigneeRole,
-				designationLabel: (step.designationLabel ||
-					getDefaultDesignation(step.sequenceNo)) as ApprovalDesignation,
-				minApprovalsRequired: step.minApprovalsRequired,
-				isRequired: step.isRequired,
-				canReturn: step.canReturn,
-				canReject: step.canReject,
-				slaHours: step.slaHours ? String(step.slaHours) : "",
-			}))
-		)
-	}, [activeSequence, documentType])
+		const nextName = activeSequence?.name ?? `${documentType} Approval Sequence`
+		const nextDescription = activeSequence?.description ?? ""
+		const nextSteps = activeSequence
+			? activeSequence.steps.map(step => ({
+					sequenceNo: step.sequenceNo,
+					assigneeRole: step.assigneeRole,
+					designationLabel: (step.designationLabel ||
+						getDefaultDesignation(step.sequenceNo)) as ApprovalDesignation,
+					minApprovalsRequired: step.minApprovalsRequired,
+					isRequired: step.isRequired,
+					canReturn: step.canReturn,
+					canReject: step.canReject,
+					slaHours: step.slaHours ? String(step.slaHours) : "",
+				}))
+			: [
+					{
+						sequenceNo: 1,
+						assigneeRole: getDefaultAssigneeRole(documentType),
+						designationLabel: getDefaultDesignation(1),
+						minApprovalsRequired: 1,
+						isRequired: true,
+						canReturn: true,
+						canReject: true,
+						slaHours: "",
+					},
+				]
+		const nextSnapshot = JSON.stringify({
+			name: nextName,
+			description: nextDescription,
+			steps: nextSteps,
+		})
+		if (hydratedDraft?.documentType === documentType && hydratedDraft.snapshot === nextSnapshot)
+			return
+		setName(nextName)
+		setDescription(nextDescription)
+		setSteps(nextSteps)
+		setHydratedDraft({ documentType, snapshot: nextSnapshot })
+	}, [
+		activeSequence,
+		documentType,
+		hydratedDraft,
+		draftSnapshot,
+		sequencesQuery.isSuccess,
+		sequencesQuery.isFetching,
+		sequencesQuery.isError,
+	])
 
 	function addStep() {
 		setSteps(prev => [
@@ -149,6 +166,8 @@ export default function ApprovalSequencePage() {
 			return
 		}
 		const loadingId = toast.loading("Saving approval sequence...")
+		const submittedSnapshot = draftSnapshot
+		const submittedDocumentType = documentType
 		try {
 			await upsertMutation.mutateAsync({
 				documentType,
@@ -166,6 +185,11 @@ export default function ApprovalSequencePage() {
 					slaHours: step.slaHours.trim() ? Number(step.slaHours) : null,
 				})),
 			})
+			setHydratedDraft(previous =>
+				previous?.documentType === submittedDocumentType
+					? { ...previous, snapshot: submittedSnapshot }
+					: previous
+			)
 			toast.success("Approval sequence saved and activated.", { id: loadingId })
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : "Failed to save sequence.", {

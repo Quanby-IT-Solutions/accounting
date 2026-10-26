@@ -16,6 +16,7 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/core/components/ui/dialog"
 import { getApiUrl } from "@/core/lib/utils"
+import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	ModuleMetricCard,
@@ -94,6 +95,7 @@ export default function Page() {
 	const [loading, setLoading] = useState(false)
 	const [selectedLog, setSelectedLog] = useState<AuditLogRecord | null>(null)
 	const [refreshTick, setRefreshTick] = useState(0)
+	useRealtimeRefresh(() => setRefreshTick(value => value + 1))
 
 	const availableModules = useMemo(() => {
 		return Array.from(new Set(records.map(record => record.moduleKey))).sort((a, b) =>

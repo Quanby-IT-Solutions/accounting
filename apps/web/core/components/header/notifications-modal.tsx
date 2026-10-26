@@ -1,9 +1,8 @@
 "use client"
 
-import { useEffect, useMemo } from "react"
+import { useMemo } from "react"
 import { Bell } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { useQueryClient } from "@tanstack/react-query"
 
 import { Button } from "@/core/components/ui/button"
 import {
@@ -16,9 +15,7 @@ import {
 } from "@/core/components/ui/dialog"
 import { ScrollArea } from "@/core/components/ui/scroll-area"
 import { authClient } from "@/services/better-auth/auth-client"
-import { orpc } from "@/services/orpc/client"
 import type { V1Outputs } from "@/services/orpc/contract-types"
-import { onRealtimeNotificationCreated } from "@/services/realtime/socket-client"
 import {
 	useMarkAllNotificationsReadMutation,
 	useMarkNotificationReadMutation,
@@ -50,7 +47,6 @@ function formatTime(value: string) {
 
 export function NotificationsModal() {
 	const { data: session } = authClient.useSession()
-	const queryClient = useQueryClient()
 	const userId = session?.user.id
 
 	const notificationsQuery = useNotificationsQuery()
@@ -67,12 +63,6 @@ export function NotificationsModal() {
 			}))
 			.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
 	}, [notificationsQuery.data])
-
-	useEffect(() => {
-		return onRealtimeNotificationCreated(() => {
-			void queryClient.invalidateQueries({ queryKey: orpc.notifications.key() })
-		})
-	}, [queryClient])
 
 	const unreadCount = visibleNotifications.filter(
 		n => !userId || !n.readByUserIds.includes(userId)

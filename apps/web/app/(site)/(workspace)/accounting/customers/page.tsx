@@ -1,5 +1,7 @@
 "use client"
 
+import { getApiErrorMessage } from "@/core/lib/api-error"
+
 import {
 	SetupModulePage,
 	type SetupRecord,
@@ -26,9 +28,9 @@ const STARTER_CUSTOMERS: SetupRecord[] = [
 ]
 
 async function loadCustomers(): Promise<SetupRecord[]> {
-	const res = await fetch("/api/v1/customers")
-	if (!res.ok) return []
-	const data = (await res.json()) as { records?: SetupRecord[] }
+	const res = await fetch("/api/v1/customers", { cache: "no-store" })
+	const data = (await res.json()) as { records?: SetupRecord[]; message?: string }
+	if (!res.ok) throw new Error(getApiErrorMessage(data, "Unable to load your company customers."))
 	return data.records ?? []
 }
 
@@ -39,7 +41,7 @@ async function saveCustomer(draft: SetupRecord, mode: "create" | "edit"): Promis
 		body: JSON.stringify({ ...draft, mode }),
 	})
 	const data = (await res.json()) as { message?: string }
-	if (!res.ok) return data.message ?? "Failed to save customer."
+	if (!res.ok) return getApiErrorMessage(data, "Failed to save customer.")
 	return null
 }
 
@@ -199,6 +201,7 @@ export default function CustomersPage() {
 			initialLoad={loadCustomers}
 			onSave={saveCustomer}
 			onArchive={archiveCustomer}
+			restoreStatus="Active"
 			defaultDraft={{
 				status: "Active",
 				type: "Company",

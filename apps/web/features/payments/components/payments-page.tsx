@@ -30,6 +30,7 @@ import {
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { getApiUrl } from "@/core/lib/utils"
 import { authClient } from "@/services/better-auth/auth-client"
+import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import {
 	ACCOUNTING_MODULES,
 	getAccountingCategorySlug,
@@ -811,6 +812,8 @@ export function ReceiptsPage() {
 	const [formState, setFormState] = useState<FormState>(EMPTY_FORM)
 	const receiptRequestReference = useRef("")
 	const [customers, setCustomers] = useState<CustomerOption[]>([])
+	const [realtimeRevision, setRealtimeRevision] = useState(0)
+	useRealtimeRefresh(() => setRealtimeRevision(value => value + 1), { enabled: !isPending })
 	const [receiptTemplate, setReceiptTemplate] =
 		useState<ReceiptTemplateSettings>(DEFAULT_RECEIPT_TEMPLATE)
 	const [isExportingPdf, setIsExportingPdf] = useState(false)
@@ -882,7 +885,7 @@ export function ReceiptsPage() {
 		return () => {
 			cancelled = true
 		}
-	}, [isPending])
+	}, [isPending, realtimeRevision])
 
 	useEffect(() => {
 		if (!templateQuery.data) return

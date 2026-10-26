@@ -1,13 +1,33 @@
-import { Injectable } from "@nestjs/common"
+import { Injectable, type OnModuleDestroy } from "@nestjs/common"
 
-import { type AppNotificationEvent, type CollectionUpdatedEvent, RealtimeGateway } from "./realtime.gateway"
+import { RealtimeBusService } from "./realtime-bus.service"
+import {
+	RealtimeGateway,
+	type AppNotificationEvent,
+	type CollectionUpdatedEvent,
+} from "./realtime.gateway"
 
 @Injectable()
-export class RealtimeService {
-	constructor(private readonly gateway: RealtimeGateway) {}
+export class RealtimeService implements OnModuleDestroy {
+	private readonly unsubscribe: () => void
+	private readonly unsubscribeReconnect: () => void
+
+	constructor(
+		private readonly gateway: RealtimeGateway,
+		private readonly bus: RealtimeBusService
+	) {
+		this.unsubscribe = bus.subscribe(event => gateway.emitCollectionUpdated(event))
+		this.unsubscribeReconnect = bus.subscribeReconnect(() => gateway.emitWorkspaceResync())
+	}
+
+	onModuleDestroy() {
+		this.unsubscribe()
+		this.unsubscribeReconnect()
+	}
 
 	emitCollectionUpdated(event: CollectionUpdatedEvent) {
-		this.gateway.emitCollectionUpdated(event)
+		if (!event.companyId) return
+		this.bus.publish({ ...event, companyId: event.companyId })
 	}
 
 	emitNotificationCreated(notification: AppNotificationEvent) {

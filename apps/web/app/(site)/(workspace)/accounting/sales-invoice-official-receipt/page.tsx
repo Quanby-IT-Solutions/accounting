@@ -18,6 +18,7 @@ import { Label } from "@/core/components/ui/label"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
+import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import {
 	ACCOUNTING_MODULES,
 	getAccountingCategorySlug,
@@ -245,6 +246,9 @@ export default function SalesInvoiceOfficialReceiptPage() {
 	const [formState, setFormState] = useState<DraftFormState>(EMPTY_FORM)
 	const [formError, setFormError] = useState<string | null>(null)
 	const [customerOptions, setCustomerOptions] = useState<CustomerOption[]>([])
+	useRealtimeRefresh(async () => setCustomerOptions(await loadCustomerOptions()), {
+		enabled: !isPending,
+	})
 	const [receiptTemplate, setReceiptTemplate] =
 		useState<ReceiptTemplateSettings>(DEFAULT_RECEIPT_TEMPLATE)
 
@@ -301,7 +305,7 @@ export default function SalesInvoiceOfficialReceiptPage() {
 
 	useEffect(() => {
 		const first = invoicesQuery.data?.[0]
-		if (!first || formState.companyId) return
+		if (!first || formState.companyId || isCreateOpen) return
 		const firstLine = first.lineItems[0]
 		const firstCustomerName = resolveCustomerName(first.customerId, customerOptions)
 		setFormState(prev => ({
@@ -317,7 +321,7 @@ export default function SalesInvoiceOfficialReceiptPage() {
 			unitPrice: firstLine?.unitPrice ?? prev.unitPrice,
 			discountAmount: firstLine?.discountAmount ?? prev.discountAmount,
 		}))
-	}, [customerOptions, invoicesQuery.data, formState.companyId])
+	}, [customerOptions, invoicesQuery.data, formState.companyId, isCreateOpen])
 
 	if (!accountingModule) {
 		return null
@@ -395,8 +399,7 @@ export default function SalesInvoiceOfficialReceiptPage() {
 		} satisfies ReceiptPreviewData
 	})()
 	const previewData = previewQuery.data as
-		| (typeof previewQuery.data & InvoicePreviewFields)
-		| undefined
+		(typeof previewQuery.data & InvoicePreviewFields) | undefined
 	const selectedPreviewReceipt = previewData
 		? ({
 				documentNo: previewData.receiptNo || previewData.invoiceNo || "Invoice",

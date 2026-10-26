@@ -49,6 +49,20 @@ const AR_TO_DB: Record<string, string> = {
 	"Blocked": "blocked",
 }
 
+const STATUS_FROM_DB: Record<string, string> = {
+	active: "Active",
+	draft: "Draft",
+	for_review: "For Review",
+	archived: "Archived",
+}
+
+const STATUS_TO_DB: Record<string, string> = {
+	"Active": "active",
+	"Draft": "draft",
+	"For Review": "for_review",
+	"Archived": "archived",
+}
+
 export async function GET(session: DataSession): Promise<Response> {
 	if (!session) return Response.json({ message: "Authentication required." }, { status: 401 })
 
@@ -71,6 +85,7 @@ export async function GET(session: DataSession): Promise<Response> {
 				ar_status::text AS "arStatus",
 				is_protected    AS "isProtected",
 				is_active       AS "isActive",
+				status,
 				notes,
 				created_at      AS "createdAt"
 			FROM customers
@@ -91,11 +106,12 @@ export async function GET(session: DataSession): Promise<Response> {
 			arStatus: string
 			isProtected: boolean
 			isActive: boolean
+			status: string | null
 			notes: string | null
 		}>(result).map((row, index) => ({
 			id: String(row.id),
 			referenceNo: `CUST-2026-${String(index + 1).padStart(4, "0")}`,
-			status: row.isActive ? "Active" : "Archived",
+			status: STATUS_FROM_DB[row.status ?? ""] ?? (row.isActive ? "Active" : "Archived"),
 			customerNo: row.customerNo,
 			type: TYPE_FROM_DB[row.type] ?? row.type,
 			name: row.name,
@@ -140,7 +156,10 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 			)
 		}
 		const now = new Date()
-		const isActive = String(body.status ?? "Active") !== "Archived"
+		const status = STATUS_TO_DB[String(body.status ?? "Active")]
+		if (!status)
+			return Response.json({ message: "Select a valid customer status." }, { status: 400 })
+		const isActive = status === "active"
 		const customerType = TYPE_TO_DB[String(body.type ?? "Individual")] ?? "individual"
 		const arStatus = AR_TO_DB[String(body.arStatus ?? "Cash Only")] ?? "cash_only"
 
@@ -155,7 +174,7 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				)[0]
 				if (existing?.isProtected)
 					return Response.json(
-						{ message: "Protected walk-in customer cannot be archived." },
+						{ message: "Protected customer must remain active." },
 						{ status: 409 }
 					)
 			}
@@ -174,6 +193,7 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					ar_status    = ${arStatus}::customer_ar_status,
 					notes        = ${body.notes ? String(body.notes) : null},
 					is_active    = ${isActive},
+					status       = ${status},
 					updated_at   = ${now}
 				WHERE id = ${Number(id)} AND company_id = ${companyId}
 				RETURNING id
@@ -185,7 +205,7 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 			await db.execute(sql`
 				INSERT INTO customers (
 					company_id, customer_no, type, name, tin, email, phone, address,
-					credit_limit, ar_status, is_protected, notes, is_active,
+					credit_limit, ar_status, is_protected, notes, is_active, status,
 					created_at, updated_at
 				)
 				VALUES (
@@ -202,6 +222,7 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					${String(body.isProtected ?? "No") === "Yes"},
 					${body.notes ? String(body.notes) : null},
 					${isActive},
+					${status},
 					${now},
 					${now}
 				)

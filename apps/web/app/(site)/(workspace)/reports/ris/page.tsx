@@ -32,6 +32,7 @@ import {
 	extractUserName,
 } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
+import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import {
 	useActOnDocumentApprovalMutation,
 	useSubmitDocumentApprovalMutation,
@@ -585,6 +586,8 @@ export default function Page() {
 	const submitApprovalMutation = useSubmitDocumentApprovalMutation()
 	const actApprovalMutation = useActOnDocumentApprovalMutation()
 	const isEnduser = accessRole === "enduser"
+	const [realtimeRevision, setRealtimeRevision] = useState(0)
+	useRealtimeRefresh(() => setRealtimeRevision(value => value + 1))
 
 	useEffect(() => {
 		const normalized = upsertMissingUnitsFromBatches(inventoryUnits, batchLots)
@@ -625,7 +628,7 @@ export default function Page() {
 		return () => {
 			cancelled = true
 		}
-	}, [])
+	}, [realtimeRevision])
 
 	const propertyCardDocs = useMemo<RelatedDoc[]>(() => {
 		return propertyCardRows.map(row => ({

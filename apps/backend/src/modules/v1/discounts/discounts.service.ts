@@ -160,9 +160,12 @@ export class DiscountsService {
 				discountConfigId: config?.id ?? null,
 				discountType: input.discountType,
 				beneficiaryName: input.beneficiaryName?.trim() || null,
-				beneficiaryIdNo: input.referenceNo?.trim() || input.beneficiaryIdNo?.trim() || null,
+				beneficiaryIdNo: input.beneficiaryIdNo?.trim() || null,
 				beneficiaryEvidence: input.beneficiaryEvidence?.trim() || null,
 				discountBasis: input.discountBasis?.trim() || null,
+				// Empty distinguishes an explicitly unlinked reference from legacy null rows.
+				referenceNo: input.referenceNo?.trim() ?? "",
+				notes: input.notes?.trim() || null,
 				rate: computed.rate.toFixed(4),
 				amount: computed.amount.toFixed(2),
 				vatImpactAmount: vatImpactAmount.toFixed(2),
@@ -218,10 +221,11 @@ export class DiscountsService {
 			throw new BadRequestException("Posted discounts are locked from direct edit.")
 		}
 
-		this.validateStatutory(
-			discount.discountType,
-			input.beneficiaryIdNo ?? discount.beneficiaryIdNo ?? undefined
-		)
+		const beneficiaryIdNo =
+			input.beneficiaryIdNo === undefined
+				? discount.beneficiaryIdNo
+				: input.beneficiaryIdNo.trim() || null
+		this.validateStatutory(discount.discountType, beneficiaryIdNo ?? undefined)
 
 		const computed = this.computeRateAndAmount({
 			rate: input.rate ?? String(discount.rate),
@@ -236,11 +240,22 @@ export class DiscountsService {
 				rate: computed.rate.toFixed(4),
 				amount: computed.amount.toFixed(2),
 				vatImpactAmount: this.computeVatImpact(computed.amount, discount.discountType).toFixed(2),
-				beneficiaryName: input.beneficiaryName?.trim() || discount.beneficiaryName,
-				beneficiaryIdNo:
-					input.referenceNo?.trim() || input.beneficiaryIdNo?.trim() || discount.beneficiaryIdNo,
-				beneficiaryEvidence: input.beneficiaryEvidence?.trim() || discount.beneficiaryEvidence,
-				discountBasis: input.discountBasis?.trim() || discount.discountBasis,
+				beneficiaryName:
+					input.beneficiaryName === undefined
+						? discount.beneficiaryName
+						: input.beneficiaryName.trim() || null,
+				beneficiaryIdNo,
+				beneficiaryEvidence:
+					input.beneficiaryEvidence === undefined
+						? discount.beneficiaryEvidence
+						: input.beneficiaryEvidence.trim() || null,
+				discountBasis:
+					input.discountBasis === undefined
+						? discount.discountBasis
+						: input.discountBasis.trim() || null,
+				referenceNo:
+					input.referenceNo === undefined ? discount.referenceNo : input.referenceNo.trim(),
+				notes: input.notes === undefined ? discount.notes : input.notes.trim() || null,
 			})
 			.where(eq(salesDiscounts.id, input.id))
 			.returning()
@@ -349,6 +364,8 @@ export class DiscountsService {
 				discountType: original.discountType,
 				beneficiaryName: original.beneficiaryName,
 				beneficiaryIdNo: original.beneficiaryIdNo,
+				referenceNo: original.referenceNo,
+				notes: original.notes,
 				beneficiaryEvidence: original.beneficiaryEvidence,
 				discountBasis: original.discountBasis,
 				rate: (-Math.abs(toNumber(original.rate))).toFixed(4),
@@ -449,7 +466,10 @@ export class DiscountsService {
 				beneficiaryIdNo: row.beneficiaryIdNo,
 				beneficiaryEvidence: row.beneficiaryEvidence,
 				discountBasis: row.discountBasis,
-				referenceNo: row.beneficiaryIdNo,
+				referenceNo:
+					row.referenceNo === null || row.referenceNo === undefined
+						? row.beneficiaryIdNo
+						: row.referenceNo || null,
 				rate: String(row.rate),
 				amount: String(row.amount),
 				vatImpactAmount: String(row.vatImpactAmount),
@@ -458,7 +478,7 @@ export class DiscountsService {
 				approvedById: row.approvedById,
 				requiresApproval: !row.approvedById,
 				isPostedLocked: invoice.status !== "draft",
-				notes: null,
+				notes: row.notes,
 				createdAt: toTimestamp(row.createdAt),
 			}
 		})

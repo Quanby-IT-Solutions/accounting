@@ -115,6 +115,8 @@ export async function SAVE(
 ): Promise<Response> {
 	try {
 		const { db, actor, module, storageKey, companyId } = await context(session, moduleKey)
+		if (offline && module !== "schedules" && module !== "backup-disaster-recovery")
+			throw new RecordRequestError("This accounting module does not support offline sync.", 400)
 		if (offline && (offline.userId !== actor.id || offline.companyId !== companyId))
 			throw new RecordRequestError(
 				"The offline workspace does not match your current account.",

@@ -14,11 +14,92 @@ describe("persisted supporting accounting records", () => {
 		notes: "Demonstration schedule.",
 	}
 
-	it("restricts persistence to the two implemented modules", () => {
+	it("restricts persistence to the four implemented modules", () => {
 		expect(accountingRecordModule("schedules")).toBe("schedules")
 		expect(accountingRecordModule("backup-disaster-recovery")).toBe("backup-disaster-recovery")
+		expect(accountingRecordModule("payroll")).toBe("payroll")
+		expect(accountingRecordModule("time-sheets")).toBe("time-sheets")
 		expect(accountingRecordModule("company-profile")).toBeNull()
 		expect(accountingRecordModule("__proto__")).toBeNull()
+	})
+
+	const timeSheet = {
+		employee: "Employee A",
+		period: "2026-10-01 to 2026-10-15",
+		regularHours: "80",
+		overtimeHours: "2.5",
+		status: "Submitted",
+	}
+	const payroll = {
+		payrollPeriod: "2026-10-01 to 2026-10-15",
+		employees: "2",
+		grossPayroll: "15000.50",
+		deductions: "2000.25",
+		netPayroll: "13000.25",
+		payDate: "2026-10-16",
+		status: "For Review",
+	}
+
+	it("accepts actual employee hours and payroll totals with their own statuses", () => {
+		expect(parseAccountingRecord("time-sheets", timeSheet)).toMatchObject(timeSheet)
+		expect(parseAccountingRecord("payroll", payroll)).toMatchObject(payroll)
+		expect(
+			parseAccountingRecord("payroll", { payrollPeriod: "October 2026", status: "Draft" })
+		).toMatchObject({
+			employees: "0",
+			grossPayroll: "0.00",
+			deductions: "0.00",
+			netPayroll: "0.00",
+		})
+	})
+
+	it.each(["employee", "period"])("requires time-sheet %s", field => {
+		expect(() => parseAccountingRecord("time-sheets", { ...timeSheet, [field]: " " })).toThrow(
+			`${field} is required`
+		)
+	})
+
+	it.each(["-1", "NaN", "Infinity", "1e5", "1.12345"])(
+		"rejects invalid or negative time-sheet hours %s",
+		value => {
+			expect(() =>
+				parseAccountingRecord("time-sheets", { ...timeSheet, regularHours: value })
+			).toThrow("Regular Hours")
+			expect(() =>
+				parseAccountingRecord("time-sheets", { ...timeSheet, overtimeHours: value })
+			).toThrow("Overtime Hours")
+		}
+	)
+
+	it.each(["-1", "1.5", "NaN"])("rejects invalid employee counts %s", employees => {
+		expect(() => parseAccountingRecord("payroll", { ...payroll, employees })).toThrow(/Employees/)
+	})
+
+	it.each(["grossPayroll", "deductions", "netPayroll"])(
+		"rejects invalid payroll monetary value for %s",
+		field => {
+			for (const value of ["-0.01", "Infinity", "1.001", "1e3"])
+				expect(() => parseAccountingRecord("payroll", { ...payroll, [field]: value })).toThrow()
+		}
+	)
+
+	it("rejects inconsistent payroll totals and impossible pay dates", () => {
+		expect(() => parseAccountingRecord("payroll", { ...payroll, netPayroll: "15000.50" })).toThrow(
+			"must equal Gross Payroll minus Deductions"
+		)
+		expect(() => parseAccountingRecord("payroll", { ...payroll, payDate: "2026-02-30" })).toThrow(
+			"Pay Date must be a valid calendar date"
+		)
+	})
+
+	it.each([
+		["time-sheets", timeSheet],
+		["payroll", payroll],
+	] as const)("rejects extra fields and unrelated statuses for %s", (module, record) => {
+		expect(() =>
+			parseAccountingRecord(module, { ...record, companyId: "foreign-company" })
+		).toThrow()
+		expect(() => parseAccountingRecord(module, { ...record, status: "Scheduled" })).toThrow()
 	})
 
 	it("requires meaningful schedule fields and real dates", () => {

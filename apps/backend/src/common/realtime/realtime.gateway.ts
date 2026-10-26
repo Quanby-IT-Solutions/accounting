@@ -1,4 +1,4 @@
-import { Logger } from "@nestjs/common"
+import { Logger, type OnApplicationShutdown } from "@nestjs/common"
 import {
 	ConnectedSocket,
 	MessageBody,
@@ -54,9 +54,12 @@ const allowedOrigins = env.CORS_ORIGINS.split(",").map(origin => origin.trim())
 	cors: { origin: allowedOrigins, credentials: true },
 	maxHttpBufferSize: 16 * 1024,
 })
-export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class RealtimeGateway
+	implements OnGatewayConnection, OnGatewayDisconnect, OnApplicationShutdown
+{
 	private readonly logger = new Logger(RealtimeGateway.name)
 	private readonly clients = new Map<string, Binding>()
+	private shuttingDown = false
 
 	@WebSocketServer()
 	server!: Server
@@ -78,7 +81,11 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 	async handleConnection(client: Socket) {
 		try {
 			const { actor, sessionId } = await this.authenticate(client)
-			if (!client.connected) return
+			if (!client.connected || this.shuttingDown) {
+				client.disconnect(true)
+				return
+			}
+			this.handleDisconnect(client)
 			const timer = setInterval(() => {
 				void this.validateClient(client)
 			}, 15_000)
@@ -93,8 +100,20 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 			})
 			await client.join(`company:${actor.companyId}`)
 			await client.join(`company:${actor.companyId}:user:${actor.id}`)
+			if (client.connected && this.clients.has(client.id) && !this.shuttingDown) {
+				client.emit("realtime.ready", { companyId: actor.companyId, userId: actor.id })
+			}
 		} catch {
+			this.handleDisconnect(client)
 			this.logger.debug("Realtime connection rejected")
+			client.disconnect(true)
+		}
+	}
+
+	onApplicationShutdown() {
+		this.shuttingDown = true
+		for (const { client } of [...this.clients.values()]) {
+			this.handleDisconnect(client)
 			client.disconnect(true)
 		}
 	}
@@ -110,6 +129,8 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 		if (!binding) return null
 		try {
 			const { actor, sessionId } = await this.authenticate(client)
+			if (!client.connected || this.clients.get(client.id) !== binding || this.shuttingDown)
+				return null
 			if (
 				sessionId !== binding.sessionId ||
 				actor.id !== binding.userId ||
@@ -164,6 +185,17 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 		void this.deliver(COLLECTION_EVENT, event, event.companyId)
 	}
 
+	emitWorkspaceResync() {
+		for (const companyId of new Set([...this.clients.values()].map(binding => binding.companyId))) {
+			this.emitCollectionUpdated({
+				moduleKey: "workspace",
+				collectionKey: "*",
+				companyId,
+				updatedAt: new Date().toISOString(),
+			})
+		}
+	}
+
 	emitNotificationCreated(notification: AppNotificationEvent) {
 		const companyId =
 			typeof notification.context?.companyId === "string"
@@ -176,14 +208,20 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 		// Revalidate immediately before sending: a disconnected, suspended or
 		// reassigned account must not receive a previously queued company event.
 		await Promise.all(
-			[...this.clients.values()].map(async stored => {
-				const binding = await this.validateClient(stored.client)
-				if (!binding) return
-				if (companyId ? binding.companyId !== companyId : !isPlatformAdministrator(binding.userId))
-					return
-				if (audience && audience !== "all" && audience !== binding.role) return
-				binding.client.emit(eventName, event)
-			})
+			[...this.clients.values()]
+				.filter(stored =>
+					companyId ? stored.companyId === companyId : isPlatformAdministrator(stored.userId)
+				)
+				.map(async stored => {
+					const binding = await this.validateClient(stored.client)
+					if (!binding) return
+					if (
+						companyId ? binding.companyId !== companyId : !isPlatformAdministrator(binding.userId)
+					)
+						return
+					if (audience && audience !== "all" && audience !== binding.role) return
+					binding.client.emit(eventName, event)
+				})
 		)
 	}
 }

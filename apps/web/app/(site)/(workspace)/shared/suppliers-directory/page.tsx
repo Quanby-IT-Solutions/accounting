@@ -188,22 +188,26 @@ export default function Page() {
 		setFormError("")
 		const payload = {
 			name: form.name.trim(),
-			tin: form.tin.trim() || undefined,
-			philgepsNo: form.philgepsNo.trim() || undefined,
-			address: form.address.trim() || undefined,
-			contactPerson: form.contactPerson.trim() || undefined,
-			contactNo: form.contactNo.trim() || undefined,
-			email: form.email.trim() || undefined,
-			category: form.category.trim() || undefined,
+			tin: form.tin.trim(),
+			philgepsNo: form.philgepsNo.trim(),
+			address: form.address.trim(),
+			contactPerson: form.contactPerson.trim(),
+			contactNo: form.contactNo.trim(),
+			email: form.email.trim(),
+			category: form.category.trim(),
 			status: form.status,
-			notes: form.notes.trim() || undefined,
+			notes: form.notes.trim(),
 		}
-		if (editingId !== null) {
-			await updateMutation.mutateAsync({ id: editingId, ...payload })
-		} else {
-			await createMutation.mutateAsync(payload)
+		try {
+			if (editingId !== null) {
+				await updateMutation.mutateAsync({ id: editingId, ...payload })
+			} else {
+				await createMutation.mutateAsync(payload)
+			}
+			setFormOpen(false)
+		} catch (error) {
+			setFormError(error instanceof Error ? error.message : "Unable to save this supplier.")
 		}
-		setFormOpen(false)
 	}
 
 	async function handleDelete() {
@@ -254,7 +258,7 @@ export default function Page() {
 							},
 						] as const
 					).map(card => (
-						<div key={card.label} className="bg-background rounded-lg border px-4 py-3 shadow-xs">
+						<div key={card.label} className="bg-background shadow-xs rounded-lg border px-4 py-3">
 							<p className="text-xs text-slate-500 dark:text-slate-400">{card.label}</p>
 							<p className={`mt-0.5 text-2xl font-bold tabular-nums ${card.color}`}>{card.value}</p>
 						</div>
@@ -266,7 +270,7 @@ export default function Page() {
 					<div className="relative min-w-52 flex-1">
 						<HugeiconsIcon
 							icon={SearchIcon}
-							className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-slate-400"
+							className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-slate-400"
 						/>
 						<Input
 							className="pl-8"
@@ -317,7 +321,7 @@ export default function Page() {
 				</div>
 
 				{/* ── Table ────────────────────────────────────────────────────── */}
-				<div className="bg-background overflow-hidden rounded-lg border shadow-xs">
+				<div className="bg-background shadow-xs overflow-hidden rounded-lg border">
 					{isLoading ? (
 						<div className="flex items-center justify-center py-20 text-sm text-slate-400">
 							Loading suppliers…
@@ -352,22 +356,22 @@ export default function Page() {
 								<table className="min-w-full text-sm">
 									<thead className="dark:bg-muted/35 border-b bg-gray-50">
 										<tr>
-											<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+											<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 												Supplier
 											</th>
-											<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+											<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 												TIN / PhilGEPS
 											</th>
-											<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+											<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 												Contact
 											</th>
-											<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+											<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 												Category
 											</th>
-											<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+											<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 												Status
 											</th>
-											<th className="px-4 py-3 text-center text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+											<th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 												Actions
 											</th>
 										</tr>
@@ -398,7 +402,7 @@ export default function Page() {
 														</p>
 													)}
 													{!s.tin && !s.philgepsNo && (
-														<span className="text-xs text-slate-300 italic">—</span>
+														<span className="text-xs italic text-slate-300">—</span>
 													)}
 												</td>
 												<td className="px-4 py-3">
@@ -430,7 +434,7 @@ export default function Page() {
 														</p>
 													)}
 													{!s.contactPerson && !s.contactNo && !s.email && (
-														<span className="text-xs text-slate-300 italic">—</span>
+														<span className="text-xs italic text-slate-300">—</span>
 													)}
 												</td>
 												<td className="px-4 py-3">
@@ -439,7 +443,7 @@ export default function Page() {
 															{s.category}
 														</span>
 													) : (
-														<span className="text-xs text-slate-300 italic">—</span>
+														<span className="text-xs italic text-slate-300">—</span>
 													)}
 												</td>
 												<td className="px-4 py-3">

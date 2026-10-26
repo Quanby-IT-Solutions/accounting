@@ -79,6 +79,8 @@ describe("authenticated company realtime delivery", () => {
 			b = client("b")
 		await gateway.handleConnection(a)
 		await gateway.handleConnection(b)
+		a.emit.mockClear()
+		b.emit.mockClear()
 		await (gateway as any).deliver("notification.created", { title: "Private" }, "company-a", "all")
 		expect(a.emit).toHaveBeenCalledWith("notification.created", { title: "Private" })
 		expect(b.emit).not.toHaveBeenCalled()
@@ -86,6 +88,7 @@ describe("authenticated company realtime delivery", () => {
 	it("revokes previously connected clients before any broadcast", async () => {
 		const a = client("a")
 		await gateway.handleConnection(a)
+		a.emit.mockClear()
 		revoked.add("a")
 		await (gateway as any).deliver("collection.updated", {}, "company-a")
 		expect(a.disconnect).toHaveBeenCalledWith(true)
@@ -94,9 +97,51 @@ describe("authenticated company realtime delivery", () => {
 	it("disconnects reassigned or suspended users before emitting", async () => {
 		const a = client("a")
 		await gateway.handleConnection(a)
+		a.emit.mockClear()
 		actors.a.companyId = "company-b"
 		await (gateway as any).deliver("collection.updated", {}, "company-a")
 		expect(a.disconnect).toHaveBeenCalledWith(true)
+		expect(a.emit).not.toHaveBeenCalled()
+	})
+	it("announces server-derived readiness after both company rooms have joined", async () => {
+		const a = client("a")
+		await gateway.handleConnection(a)
+		expect(a.emit).toHaveBeenCalledWith("realtime.ready", {
+			companyId: "company-a",
+			userId: "a",
+		})
+		expect(a.join.mock.invocationCallOrder[1]).toBeLessThan(a.emit.mock.invocationCallOrder[0])
+	})
+	it("cleans up clients and timers when a room join fails or the app shuts down", async () => {
+		const failed = client("a")
+		failed.join.mockRejectedValueOnce(new Error("join failed"))
+		await gateway.handleConnection(failed)
+		expect(failed.disconnect).toHaveBeenCalledWith(true)
+		expect((gateway as any).clients.size).toBe(0)
+		expect(failed.emit).not.toHaveBeenCalled()
+		const a = client("a")
+		await gateway.handleConnection(a)
+		gateway.onApplicationShutdown()
+		expect(a.disconnect).toHaveBeenCalledWith(true)
+		expect((gateway as any).clients.size).toBe(0)
+	})
+	it("does not emit if the socket disconnects while its session is being revalidated", async () => {
+		const a = client("a")
+		await gateway.handleConnection(a)
+		a.emit.mockClear()
+		let release!: (value: unknown) => void
+		jest.mocked(getAuth).mockReturnValue({
+			api: {
+				getSession: () =>
+					new Promise(resolve => {
+						release = resolve
+					}),
+			},
+		} as any)
+		const pending = (gateway as any).deliver("collection.updated", {}, "company-a")
+		gateway.handleDisconnect(a)
+		release({ user: { id: "a" }, session: { id: "session-a" } })
+		await pending
 		expect(a.emit).not.toHaveBeenCalled()
 	})
 })

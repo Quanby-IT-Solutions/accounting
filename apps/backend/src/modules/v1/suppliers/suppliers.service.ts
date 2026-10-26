@@ -4,6 +4,10 @@ import { asc, eq } from "drizzle-orm"
 import { createDBClient } from "@repo/db/client"
 import { suppliers } from "@repo/db/schema"
 
+function nullableText(value: string | null | undefined) {
+	return value?.trim() || null
+}
+
 @Injectable()
 export class SuppliersService {
 	private readonly db = createDBClient()
@@ -13,14 +17,14 @@ export class SuppliersService {
 			id: row.id,
 			name: row.name,
 			tin: row.tin,
-			philgepsNo: null,
+			philgepsNo: row.philgepsNo,
 			address: row.address,
-			contactPerson: null,
+			contactPerson: row.contactPerson,
 			contactNo: row.phone,
 			email: row.email,
-			category: null,
-			status: row.isActive ? "Active" : "Inactive",
-			notes: null,
+			category: row.category,
+			status: row.status ?? (row.isActive ? "Active" : "Inactive"),
+			notes: row.notes,
 			createdAt: row.createdAt,
 			updatedAt: row.updatedAt,
 		}
@@ -44,11 +48,13 @@ export class SuppliersService {
 		}
 
 		if (params?.status && params.status !== "All") {
-			filtered = filtered.filter(s => (s.isActive ? "Active" : "Inactive") === params.status)
+			filtered = filtered.filter(
+				s => (s.status ?? (s.isActive ? "Active" : "Inactive")) === params.status
+			)
 		}
-
-		// The current supplier table does not store categories; keep the API filter
-		// backward-compatible without filtering out all legacy rows.
+		if (params?.category && params.category !== "All") {
+			filtered = filtered.filter(s => s.category === params.category)
+		}
 
 		return filtered.map(row => this.toSupplierDirectoryRecord(row))
 	}
@@ -76,11 +82,16 @@ export class SuppliersService {
 			.values({
 				supplierNo: `SUP-${Date.now()}`,
 				name: input.name,
-				tin: input.tin ?? null,
-				address: input.address ?? null,
-				phone: input.contactNo ?? null,
-				email: input.email || null,
-				isActive: input.status !== "Inactive" && input.status !== "Blacklisted",
+				tin: nullableText(input.tin),
+				address: nullableText(input.address),
+				philgepsNo: nullableText(input.philgepsNo),
+				contactPerson: nullableText(input.contactPerson),
+				category: nullableText(input.category),
+				notes: nullableText(input.notes),
+				phone: nullableText(input.contactNo),
+				email: nullableText(input.email),
+				status: input.status ?? "Active",
+				isActive: (input.status ?? "Active") === "Active",
 			})
 			.returning()
 
@@ -109,11 +120,19 @@ export class SuppliersService {
 			.update(suppliers)
 			.set({
 				...(input.name === undefined ? {} : { name: input.name }),
-				...(input.tin === undefined ? {} : { tin: input.tin }),
-				...(input.address === undefined ? {} : { address: input.address }),
-				...(input.contactNo === undefined ? {} : { phone: input.contactNo }),
-				...(input.email === undefined ? {} : { email: input.email }),
-				...(input.status === undefined ? {} : { isActive: input.status === "Active" }),
+				...(input.tin === undefined ? {} : { tin: nullableText(input.tin) }),
+				...(input.address === undefined ? {} : { address: nullableText(input.address) }),
+				...(input.philgepsNo === undefined ? {} : { philgepsNo: nullableText(input.philgepsNo) }),
+				...(input.contactPerson === undefined
+					? {}
+					: { contactPerson: nullableText(input.contactPerson) }),
+				...(input.category === undefined ? {} : { category: nullableText(input.category) }),
+				...(input.notes === undefined ? {} : { notes: nullableText(input.notes) }),
+				...(input.contactNo === undefined ? {} : { phone: nullableText(input.contactNo) }),
+				...(input.email === undefined ? {} : { email: nullableText(input.email) }),
+				...(input.status === undefined
+					? {}
+					: { status: input.status, isActive: input.status === "Active" }),
 				updatedAt: new Date(),
 			})
 			.where(eq(suppliers.id, id))

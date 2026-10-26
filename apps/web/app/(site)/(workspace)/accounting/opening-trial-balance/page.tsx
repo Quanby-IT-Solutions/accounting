@@ -19,6 +19,7 @@ import { Label } from "@/core/components/ui/label"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
+import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import {
 	ACCOUNTING_MODULES,
 	getAccountingCategorySlug,
@@ -69,6 +70,10 @@ export default function OpeningTrialBalancePage() {
 	const [draft, setDraft] = useState<OpeningBalanceRow | null>(null)
 	const [editing, setEditing] = useState(false)
 	const [modalError, setModalError] = useState<string | null>(null)
+	const [realtimeRevision, setRealtimeRevision] = useState(0)
+	useRealtimeRefresh(() => setRealtimeRevision(value => value + 1), {
+		enabled: !draft && !isSaving && !isFinishing,
+	})
 	useEffect(() => {
 		if (isPending || !session?.user?.id) return
 		let cancelled = false
@@ -92,7 +97,7 @@ export default function OpeningTrialBalancePage() {
 		return () => {
 			cancelled = true
 		}
-	}, [isPending, session?.user?.id])
+	}, [isPending, session?.user?.id, realtimeRevision])
 	function openAdd() {
 		setEditing(false)
 		setModalError(null)

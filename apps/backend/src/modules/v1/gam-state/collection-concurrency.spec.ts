@@ -161,4 +161,29 @@ describe("company collection concurrency and write attribution", () => {
 		).resolves.toMatchObject({ ok: true })
 		expect(writes).toEqual([{ deleted: "reports-pr:company:company-a:rows" }])
 	})
+	it("keeps supplemental inventory collections company-owned and version-checked", async () => {
+		const foreign = {
+			...initial,
+			moduleKey: "supply-inventory-item:company:company-b",
+			collectionKey: "units-v1",
+		}
+		const { service, rows, writes } = fixture(foreign)
+		await expect(
+			service.getCollection("supply-inventory-item", "units-v1", "actor-a")
+		).resolves.toEqual({
+			found: false,
+			payload: null,
+		})
+		const own = { ...params, moduleKey: "supply-inventory-item", collectionKey: "units-v1" }
+		await expect(service.upsertCollection(own)).rejects.toThrow("collection changed")
+		await expect(
+			service.upsertCollection({ ...own, expectedUpdatedAt: null })
+		).resolves.toMatchObject({ ok: true })
+		expect(writes[0].moduleKey).toBe("supply-inventory-item:company:company-a")
+		expect(rows.get(`${foreign.moduleKey}:units-v1`)).toEqual(foreign)
+		await expect(
+			service.deleteCollection({ ...own, expectedUpdatedAt: foreign.updatedAt.toISOString() })
+		).rejects.toThrow("collection changed")
+		await expect(service.getCollection(foreign.moduleKey, "units-v1", "actor-a")).rejects.toThrow()
+	})
 })

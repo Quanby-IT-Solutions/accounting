@@ -67,6 +67,7 @@ import {
 	normalizeIssuingScope,
 } from "@/core/lib/bir-document-labels"
 import { authClient } from "@/services/better-auth/auth-client"
+import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import {
 	ACCOUNTING_MODULES,
 	getAccountingCategorySlug,
@@ -711,8 +712,17 @@ export default function SalesInvoicePage() {
 	const [openProductServiceLineId, setOpenProductServiceLineId] = useState<string | null>(null)
 	const [createItemLineId, setCreateItemLineId] = useState<string | null>(null)
 	const [isOcrOpen, setIsOcrOpen] = useState(false)
+	const [realtimeRevision, setRealtimeRevision] = useState(0)
+	useRealtimeRefresh(() => setRealtimeRevision(value => value + 1), {
+		enabled: !isPending && !isFormOpen && !isOcrOpen,
+	})
 	const ocrSession = useRef({ returnToForm: false, applied: false })
 	const ocrImported = useRef(false)
+	const setupOptionsInitialized = useRef(false)
+	const editorActive = useRef(false)
+	useEffect(() => {
+		editorActive.current = isFormOpen || isOcrOpen
+	}, [isFormOpen, isOcrOpen])
 	const [pendingOcr, setPendingOcr] = useState<SourceDocumentOcrResult | null>(null)
 	const [ocrReview, setOcrReview] = useState<string[]>([])
 	const [ocrSourceReference, setOcrSourceReference] = useState("")
@@ -970,6 +980,8 @@ export default function SalesInvoicePage() {
 				if (cancelled) return
 				setSetupOptions(options)
 				setSetupOptionsError(null)
+				if (setupOptionsInitialized.current || editorActive.current) return
+				setupOptionsInitialized.current = true
 				setFormState(prev => {
 					const firstBranch = options.branches[0]
 					const firstTerminal =
@@ -1039,7 +1051,7 @@ export default function SalesInvoicePage() {
 		return () => {
 			cancelled = true
 		}
-	}, [isPending, issuingScope, session?.user?.id])
+	}, [isPending, issuingScope, session?.user?.id, realtimeRevision])
 
 	useEffect(() => {
 		if (!templateQuery.data) return
@@ -1076,12 +1088,20 @@ export default function SalesInvoicePage() {
 					if (!cancelled) {
 						const scope = normalizeIssuingScope(data?.issuingScope)
 						setIssuingScope(scope)
-						setFormState(prev => ({
-							...prev,
-							documentType: scope === "services_only" ? "service_invoice" : "sales_invoice",
-						}))
+						setFormState(prev =>
+							prev.companyId
+								? prev
+								: {
+										...prev,
+										documentType: editorActive.current
+											? prev.documentType
+											: scope === "services_only"
+												? "service_invoice"
+												: "sales_invoice",
+										companyId: data?.companyId ?? prev.companyId,
+									}
+						)
 						setDocumentTitle(data?.documentTitle ?? birDocumentTitleForScope(data?.issuingScope))
-						if (data?.companyId) setFormState(prev => ({ ...prev, companyId: data.companyId! }))
 					}
 				}
 			)
@@ -1092,7 +1112,7 @@ export default function SalesInvoicePage() {
 		return () => {
 			cancelled = true
 		}
-	}, [isPending, session?.user?.id])
+	}, [isPending, session?.user?.id, realtimeRevision])
 
 	useEffect(() => {
 		fetch("/api/setup/module-records?module=company-profile", { cache: "no-store" })
@@ -1103,7 +1123,7 @@ export default function SalesInvoicePage() {
 				if (name) setCompanyName(name)
 			})
 			.catch(() => undefined)
-	}, [])
+	}, [realtimeRevision])
 
 	useEffect(() => {
 		let cancelled = false
@@ -1135,7 +1155,7 @@ export default function SalesInvoicePage() {
 		return () => {
 			cancelled = true
 		}
-	}, [formState.documentType, isFormOpen])
+	}, [formState.documentType, isFormOpen, realtimeRevision])
 
 	useEffect(() => {
 		const first = invoicesQuery.data?.[0]
@@ -1223,8 +1243,7 @@ export default function SalesInvoicePage() {
 		rawInvoices.find(invoice => invoice.id === detailId) ??
 		null
 	const previewData = previewQuery.data as
-		| (typeof previewQuery.data & InvoicePreviewFields)
-		| undefined
+		(typeof previewQuery.data & InvoicePreviewFields) | undefined
 	const selectedPreview =
 		previewData && detailId
 			? ({

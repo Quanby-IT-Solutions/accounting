@@ -21,6 +21,7 @@ import { Label } from "@/core/components/ui/label"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { Textarea } from "@/core/components/ui/textarea"
+import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import { ModulePagination } from "@/features/gam/components/module-primitives"
 
 import {
@@ -283,6 +284,7 @@ export function InventoryListing() {
 	const [pageSize, setPageSize] = useState(10)
 	const [exporting, setExporting] = useState(false)
 	const [countItem, setCountItem] = useState<InventoryListingItem | null>(null)
+	useRealtimeRefresh(() => setRevision(value => value + 1), { enabled: !countItem })
 
 	useEffect(() => {
 		const controller = new AbortController()

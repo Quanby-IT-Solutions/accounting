@@ -2,6 +2,8 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
+import { getApiErrorMessage } from "@/core/lib/api-error"
+
 import type { AccountingModuleRecord } from "../accounting-modules"
 
 type SaveRecordInput = {
@@ -12,7 +14,7 @@ type SaveRecordInput = {
 }
 
 export function isPersistedAccountingModule(moduleKey: string) {
-	return moduleKey === "schedules" || moduleKey === "backup-disaster-recovery"
+	return ["schedules", "backup-disaster-recovery", "payroll", "time-sheets"].includes(moduleKey)
 }
 
 async function request<T>(moduleKey: string, method: string, body?: unknown): Promise<T> {
@@ -22,8 +24,9 @@ async function request<T>(moduleKey: string, method: string, body?: unknown): Pr
 		headers: { "Content-Type": "application/json" },
 		...(body ? { body: JSON.stringify(body) } : {}),
 	})
-	const payload = await response.json()
-	if (!response.ok) throw new Error(payload.message || "Unable to save accounting records.")
+	const payload = await response.json().catch(() => null)
+	if (!response.ok)
+		throw new Error(getApiErrorMessage(payload, "Unable to save accounting records."))
 	return payload as T
 }
 

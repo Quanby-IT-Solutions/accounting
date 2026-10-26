@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
+import { getApiErrorMessage } from "@/core/lib/api-error"
 import type { GamRow, GamStatus } from "@/features/gam/components/gam-report-workbench"
 
 type StockCardApiRow = {
@@ -46,16 +47,8 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
 	})
 
 	if (!response.ok) {
-		let message = `Request failed (${response.status})`
-		try {
-			const payload = (await response.json()) as { message?: string }
-			if (payload.message) {
-				message = payload.message
-			}
-		} catch {
-			// noop
-		}
-		throw new Error(message)
+		const payload = await response.json().catch(() => null)
+		throw new Error(getApiErrorMessage(payload, `Request failed (${response.status})`))
 	}
 
 	return (await response.json()) as T

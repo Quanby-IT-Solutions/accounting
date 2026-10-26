@@ -11,6 +11,8 @@ const FORWARDED_REQUEST_HEADERS = [
 	"referer",
 	"user-agent",
 	"x-terminal-id",
+	"x-workspace-company-id",
+	"x-workspace-user-id",
 ] as const
 
 const SKIPPED_RESPONSE_HEADERS = new Set([
