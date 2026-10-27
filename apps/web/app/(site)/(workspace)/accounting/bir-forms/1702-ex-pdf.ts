@@ -357,11 +357,25 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702ExFormData) {
 	characterGrid(page, font, data.emailAddress, 108.7, 593.5, 32, [379.1])
 	check(page, font, data.deductionMethod === "itemized", 134.16, 147.6, 395.16)
 	check(page, font, data.deductionMethod === "osd", 277.92, 291.24, 396.12)
-	text(page, font, data.legalBasisOfExemption, 23.4, 201.5, 431.1, 6.4)
-	text(page, font, data.investmentPromotionAgency, 235.7, 353.1, 431.1, 6.4)
-	text(page, font, data.registeredActivity, 23.4, 247, 465.9, 6.2)
-	text(page, font, dateText(data.reliefEffectivityFrom), 309, 136, 465.9, 6.5, "center")
-	text(page, font, dateText(data.reliefEffectivityTo), 466, 122.8, 465.9, 6.5, "center")
+	characterGrid(page, font, data.legalBasisOfExemption, 18.72, 229.97, 14, [430.49])
+	characterGrid(page, font, data.investmentPromotionAgency, 230.45, 593.52, 24, [430.49])
+	characterGrid(page, font, data.registeredActivity, 18.72, 275.45, 17, [461.83])
+	characters(
+		page,
+		font,
+		dateText(data.reliefEffectivityFrom),
+		equalCells(321.53, 442.27, 8),
+		461.83,
+		7
+	)
+	characters(
+		page,
+		font,
+		dateText(data.reliefEffectivityTo),
+		equalCells(473.14, 593.52, 8),
+		461.83,
+		7
+	)
 
 	const partTwo = [
 		computed.taxDue,
@@ -376,7 +390,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702ExFormData) {
 	check(page, font, data.overpaymentDisposition === "tcc", 129.6, 142.92, 598.56)
 	check(page, font, data.overpaymentDisposition === "carryover", 336.48, 349.8, 598.68)
 
-	characters(page, font, data.numberOfAttachments, equalCells(518.9, 593.5, 5), 675.3)
+	characters(page, font, data.numberOfAttachments, equalCells(533.74, 578.74, 3), 685.06)
 	text(page, font, data.president.name, 18.84, 256.97, 672, 6.8, "center")
 	text(page, font, data.treasurer.name, 275.81, 243.05, 672, 6.8, "center")
 	text(page, font, data.president.title, 93.5, 81.5, 697.5, 5.2)
@@ -388,7 +402,13 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702ExFormData) {
 	data.paymentRows.slice(0, 4).forEach((row, index) => {
 		const bottom = paymentBottoms[index]!
 		drawPaymentCharacterCells(page, font, row, bottom, index === 3 ? 812.28 : undefined)
-		amount(page, font, amountValue(row.amount), 421.27, 172.61, bottom)
+		drawPdfWholeAmountCells(
+			page,
+			font,
+			Math.round(amountValue(row.amount)).toString(),
+			{ left: 421.99, right: 593.88, columns: 12, fieldBottom: bottom },
+			{ size: 7, bottomGap: BOTTOM_GAP }
+		)
 	})
 	text(page, font, data.machineValidationDetails, 18.84, 401.91, 855, 5.8)
 	text(page, font, data.receivingOfficeDetails, 420.75, 172.77, 855, 5.5)
@@ -451,12 +471,12 @@ function drawPageThree(page: PDFPage, font: PDFFont, data: Bir1702ExFormData) {
 		page,
 		font,
 		data.taxpayerTin,
-		equalCells(18.84, 230.64, 14),
-		129.9,
+		equalCells(18.72, 229.97, 14),
+		125.78,
 		111.17,
 		125.21
 	)
-	characterGrid(page, font, data.registeredName, 230.64, 593.52, 24, [129.9])
+	characterGrid(page, font, data.registeredName, 230.45, 594.12, 24, [125.78])
 
 	const ordinaryBottoms = [
 		169, 184.9, 200.9, 216.9, 233.8, 249.7, 265.7, 281.7, 298.6, 314.6, 330.5, 346.4, 362.3, 378.3,
