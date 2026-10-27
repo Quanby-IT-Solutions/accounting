@@ -1,0 +1,1031 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import { resolve } from "node:path"
+import test from "node:test"
+import vm from "node:vm"
+
+const root = resolve(import.meta.dirname, "../..")
+const ts = createRequire(resolve(root, "package.json"))("typescript")
+const pagePath = "apps/web/app/(site)/(workspace)/accounting/sales-invoice/page.tsx"
+const jsx = (type, props) => ({ type, props })
+const names = new Proxy({}, { get: (_, name) => name })
+const settle = async () => {
+	for (let index = 0; index < 30; index++) await Promise.resolve()
+}
+const deferred = () => {
+	let resolve
+	const promise = new Promise(accept => {
+		resolve = accept
+	})
+	return { promise, resolve }
+}
+
+function load(path, imports = {}, globals = {}) {
+	const module = { exports: {} }
+	vm.runInNewContext(
+		ts.transpileModule(readFileSync(resolve(root, path), "utf8"), {
+			compilerOptions: {
+				module: ts.ModuleKind.CommonJS,
+				target: ts.ScriptTarget.ES2022,
+				esModuleInterop: true,
+				jsx: ts.JsxEmit.ReactJSX,
+			},
+		}).outputText,
+		{
+			module,
+			exports: module.exports,
+			Error,
+			AbortSignal,
+			AbortController,
+			console,
+			...globals,
+			require(name) {
+				if (Object.hasOwn(imports, name)) return imports[name]
+				if (name === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "Fragment" }
+				if (
+					name.startsWith("@/core/components/") ||
+					name.startsWith("@hugeicons/") ||
+					name.endsWith("/module-loading-skeleton") ||
+					name.endsWith("/products-services-manager") ||
+					name.endsWith("/finance-summary-strip") ||
+					name.endsWith("/invoice-pdf-preview") ||
+					name.endsWith("/source-document-ocr-dialog") ||
+					name.endsWith("/invoice-series-setup")
+				)
+					return names
+				throw new Error(`Unexpected sales invoice import: ${name}`)
+			},
+		}
+	)
+	return module.exports
+}
+
+const ocr = load("apps/web/features/source-document-ocr/lib/invoice-ocr-mapping.ts")
+const formModel = load(
+	"apps/web/features/sales-invoice-official-receipt/lib/sales-invoice-form-model.ts",
+	{
+		"../../source-document-ocr/lib/invoice-ocr-mapping": ocr,
+	}
+)
+const template = load("packages/contracts/src/receipt-template.ts")
+const birLabels = load("apps/web/core/lib/bir-document-labels.ts")
+const numbering = load("apps/web/features/sales-invoice-official-receipt/lib/invoice-numbering.ts")
+
+function nodes(value) {
+	if (Array.isArray(value)) return value.flatMap(nodes)
+	if (!value || typeof value !== "object") return []
+	return [
+		value,
+		...nodes(value.props?.children),
+		...nodes(value.props?.headerChildren),
+		...nodes(value.props?.render),
+	]
+}
+function text(value) {
+	if (Array.isArray(value)) return value.map(text).join("")
+	if (value === null || value === undefined || typeof value === "boolean") return ""
+	return typeof value === "object" ? text(value.props?.children) : String(value)
+}
+const reply = (data, status = 200) => ({
+	ok: status >= 200 && status < 300,
+	status,
+	json: async () => data,
+})
+
+async function mount({
+	taxes = [],
+	series = null,
+	seriesStatus = series ? 200 : 404,
+	isAdmin = true,
+	invoices = [],
+	branches = [],
+	terminals = [],
+	items = [],
+	templateSettings = {},
+	issuingScope = "goods_and_services",
+	seriesByType = {},
+	delay,
+	fail,
+} = {}) {
+	const states = [],
+		dependencies = [],
+		cleanups = []
+	let stateIndex = 0,
+		effectIndex = 0,
+		effects = [],
+		tree,
+		revision
+	const hooks = {
+		useState(initial) {
+			const index = stateIndex++
+			if (!Object.hasOwn(states, index))
+				states[index] = typeof initial === "function" ? initial() : initial
+			return [
+				states[index],
+				value => {
+					states[index] = typeof value === "function" ? value(states[index]) : value
+				},
+			]
+		},
+		useRef(initial) {
+			const index = stateIndex++
+			if (!Object.hasOwn(states, index)) states[index] = { current: initial }
+			return states[index]
+		},
+		useMemo: callback => callback(),
+		useEffect(callback, next) {
+			const index = effectIndex++
+			if (!dependencies[index] || next?.some((value, i) => value !== dependencies[index][i])) {
+				dependencies[index] = next
+				effects.push(() => {
+					cleanups[index]?.()
+					cleanups[index] = callback()
+				})
+			}
+		},
+	}
+	const seriesResponse = { series, status: seriesStatus }
+	const seriesResponses = new Map(Object.entries(seriesByType))
+	let resolveSeries
+	const calls = [],
+		writes = []
+	async function fetch(url, options = {}) {
+		if (options.method && options.method !== "GET") writes.push({ url, options })
+		assert.equal(
+			options.method ?? "GET",
+			"GET",
+			"setup readiness cannot create customer or invoice records"
+		)
+		calls.push(url)
+		if (url.startsWith("/api/setup/document-series/resolve?")) {
+			const documentType = new URL(url, "http://frontend.invalid").searchParams.get("documentType")
+			if (resolveSeries) return resolveSeries(documentType, options)
+			const result = seriesResponses.get(documentType) ?? seriesResponse
+			if (delay?.url === url) await delay.promise
+			if (fail?.url === url)
+				return reply({ message: "Invoice settings unavailable." }, fail.status ?? 503)
+			return reply({ series: result.series }, result.status)
+		}
+		if (delay?.url === url) await delay.promise
+		if (fail?.url === url)
+			return reply({ message: "Invoice settings unavailable." }, fail.status ?? 503)
+		if (url === "/api/setup/issuing-scope")
+			return reply({
+				companyId: "test-company",
+				issuingScope,
+				documentTitle: birLabels.birDocumentTitleForScope(issuingScope),
+			})
+		if (url === "/api/setup/module-records?module=company-profile")
+			return reply({ records: [{ legalName: "Test Business", tradeName: "Test Brand" }] })
+		if (url === "/api/v1/products-services") return reply({ records: items, taxOptions: taxes })
+		if (url === "/api/v1/branches") return reply({ records: branches })
+		if (url === "/api/v1/pos-terminals") return reply({ records: terminals })
+		if (url === "/api/v1/customers") return reply({ records: [] })
+		throw new Error(`Unexpected invoice request: ${url}`)
+	}
+	const mutation = () => ({
+		isPending: false,
+		mutateAsync: async () => {
+			writes.push({ mutation: true })
+			throw new Error("Regression tests must not create invoices.")
+		},
+	})
+	const emptyQuery = () => ({ data: undefined, isLoading: false, isPending: false, isError: false })
+	const api = {
+		useSalesInvoicesQuery: () => ({ data: invoices, isLoading: false }),
+		useSalesInvoiceQuery: emptyQuery,
+		useSalesInvoicePreviewQuery: emptyQuery,
+		useReceiptTemplateQuery: () => ({
+			data: {
+				...template.DEFAULT_RECEIPT_TEMPLATE,
+				sellerRegisteredName: "Test Business",
+				sellerTin: "123-456-789-00000",
+				sellerAddress: "Saved business address",
+				...templateSettings,
+			},
+			isLoading: false,
+		}),
+		useCreateSalesInvoiceMutation: mutation,
+		useUpdateSalesInvoiceMutation: mutation,
+		usePostSalesInvoiceMutation: mutation,
+		useRecordSalesInvoicePrintMutation: mutation,
+	}
+	const searchParams = new URLSearchParams()
+	const router = { replace() {}, push() {}, refresh() {} }
+	const Page = load(
+		pagePath,
+		{
+			"react": hooks,
+			"next/navigation": { useRouter: () => router, useSearchParams: () => searchParams },
+			"@/core/lib/app-access": {
+				canAccessAnyCapability: () => true,
+				extractAppRoleOrDefault: () => "company_admin",
+			},
+			"@/core/lib/bir-document-labels": birLabels,
+			"@/services/better-auth/auth-client": {
+				authClient: {
+					useSession: () => ({ data: { user: { id: "test-user", isAdmin } }, isPending: false }),
+				},
+			},
+			"@/services/realtime/use-realtime-refresh": {
+				useRealtimeRefresh(callback) {
+					revision = callback
+				},
+			},
+			"@/features/accounting-fmis/accounting-modules": {
+				ACCOUNTING_MODULES: [
+					{
+						slug: "sales-invoice",
+						category: "Sales",
+						description: "Create invoice records.",
+						accessCapability: "sales.invoice_receipt",
+					},
+				],
+				getAccountingCategorySlug: () => "sales",
+			},
+			"@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt": api,
+			"@/features/sales-invoice-official-receipt/lib/receipt-template": template,
+			"@/features/sales-invoice-official-receipt/lib/invoice-numbering": numbering,
+			"@/features/sales-invoice-official-receipt/lib/sales-invoice-form-model": formModel,
+			"@/features/source-document-ocr/lib/invoice-ocr-mapping": ocr,
+			"@/features/refund-transactions/api/use-refund-transactions": {
+				useRequestRefundTransactionMutation: mutation,
+			},
+			"@/features/void-transactions/api/use-void-transactions": {
+				useRequestVoidTransactionMutation: mutation,
+			},
+			"../components/record-pagination": {
+				RecordPagination: "RecordPagination",
+				useRecordPagination: records => ({ pageItems: records, pageSize: 10 }),
+			},
+		},
+		{ fetch }
+	).default
+	function render() {
+		stateIndex = effectIndex = 0
+		tree = Page()
+		for (const callback of effects.splice(0)) callback()
+		return tree
+	}
+	async function flush() {
+		for (let i = 0; i < 5; i++) {
+			await settle()
+			render()
+		}
+	}
+	function saveNumbering(nextSeries, callback) {
+		const setup = nodes(tree).find(node => node.type === "InvoiceSeriesSetup")
+		assert.ok(callback || setup, "missing numbering has an inline setup form")
+		const documentType = nextSeries.documentType ?? setup?.props.documentType ?? "sales_invoice"
+		const saved = {
+			companyId: "test-company",
+			documentType,
+			...nextSeries,
+		}
+		seriesResponses.set(documentType, { series: saved, status: 200 })
+		;(callback ?? setup.props.onSaved)(saved)
+		render()
+	}
+	render()
+	await flush()
+	return {
+		calls,
+		writes,
+		render,
+		flush,
+		saveNumbering,
+		captureNumberingSave() {
+			const setup = nodes(tree).find(node => node.type === "InvoiceSeriesSetup")
+			assert.ok(setup)
+			return setup.props.onSaved
+		},
+		setSeriesResolver(callback) {
+			resolveSeries = callback
+		},
+		setSeriesResponse(documentType, result) {
+			seriesResponses.set(documentType, result)
+		},
+		async numberingSaved(nextSeries) {
+			saveNumbering(nextSeries)
+			await flush()
+		},
+		refresh() {
+			revision()
+			render()
+		},
+		text: () => text(tree),
+		nodes: () => nodes(tree),
+		preview: () => nodes(tree).find(node => node.type === "InvoicePdfPreview"),
+		async select(id, value) {
+			const select = nodes(tree).find(
+				node =>
+					node.type === "Select" && nodes(node.props.children).some(child => child.props?.id === id)
+			)
+			assert.ok(select, `${id} select is available`)
+			select.props.onValueChange(value)
+			render()
+			await flush()
+		},
+		async close() {
+			const button = nodes(tree).find(node => node.type === "Button" && text(node) === "Cancel")
+			assert.ok(button, "invoice editor has a Cancel button")
+			button.props.onClick()
+			render()
+			await flush()
+		},
+		input(id, value) {
+			const input = nodes(tree).find(node => node.props.id === id && node.props.onChange)
+			assert.ok(input, `${id} input is available`)
+			input.props.onChange({ target: { value } })
+			render()
+		},
+		async retry() {
+			const button = nodes(tree).find(
+				node => node.type === "Button" && text(node) === "Retry invoice settings"
+			)
+			assert.ok(button, "failed settings can be retried without leaving the invoice")
+			button.props.onClick()
+			render()
+			await flush()
+		},
+		async retryNumbering() {
+			const button = nodes(tree).find(
+				node =>
+					node.type === "Button" &&
+					/^Retry (?:invoice settings|invoice numbering|numbering)$/.test(text(node))
+			)
+			assert.ok(button, "failed numbering can be rechecked without discarding the draft")
+			button.props.onClick()
+			render()
+			await flush()
+		},
+		async submitBlocked() {
+			const button = nodes(tree).find(
+				node => node.type === "Button" && text(node) === "Create Paid Invoice"
+			)
+			assert.ok(button)
+			assert.equal(button.props.disabled, true)
+			await button.props.onClick()
+			await flush()
+			assert.equal(
+				writes.length,
+				0,
+				"submission blocked by setup cannot create customers or invoices"
+			)
+		},
+		async edit() {
+			const item = nodes(tree).find(
+				node => node.type === "DropdownMenuItem" && text(node) === "Edit"
+			)
+			assert.ok(item, "existing draft invoices remain editable")
+			assert.equal(item.props.disabled, false)
+			item.props.onClick()
+			render()
+			await flush()
+		},
+		async create() {
+			const button = nodes(tree).find(
+				node => node.type === "Button" && /^Create (?:Sales |Service )?Invoice$/.test(text(node))
+			)
+			assert.ok(button, "Create Invoice button is available")
+			button.props.onClick()
+			render()
+			await flush()
+		},
+	}
+}
+
+test("a new company with no document series stops loading and shows its draft invoice", async () => {
+	const page = await mount()
+	await page.create()
+	assert.ok(page.preview(), "a missing number series must not hide the draft document forever")
+	assert.doesNotMatch(page.text(), /Loading company invoice settings/)
+	const setup = page.nodes().find(node => node.type === "InvoiceSeriesSetup")
+	assert.ok(setup, "a completed missing series presents inline numbering setup")
+	assert.equal(setup.props.documentType, "sales_invoice")
+	assert.equal(setup.props.canConfigure, true)
+	assert.ok(page.nodes().some(node => node.props.role === "status"))
+	page.input("invoice-customer-name", "Entered customer")
+	await page.submitBlocked()
+	assert.equal(
+		page.preview().props.receipt.documentNo,
+		"Not assigned",
+		"missing series must not invent an invoice number"
+	)
+})
+
+test("a scope without a usable branch series shows setup instead of an endless spinner", async () => {
+	const page = await mount({ seriesStatus: 409 })
+	await page.create()
+	assert.ok(page.preview())
+	assert.ok(page.nodes().some(node => node.type === "InvoiceSeriesSetup"))
+	assert.ok(page.nodes().some(node => node.props.role === "status"))
+	assert.doesNotMatch(page.text(), /Loading company invoice settings/)
+	await page.submitBlocked()
+})
+
+test("saving missing numbering reloads the series without losing entered invoice data", async () => {
+	const page = await mount()
+	await page.create()
+	page.input("invoice-customer-name", "Entered customer")
+	page.input("invoice-line-0-articles", "Entered description")
+	await page.numberingSaved({ prefix: "", nextNo: 80, startNo: 1, endNo: 100 })
+	assert.ok(page.preview())
+	assert.equal(page.preview().props.receipt.documentNo, "000080")
+	assert.equal(page.preview().props.receipt.customerName, "Entered customer")
+	assert.equal(page.preview().props.receipt.lineItems[0].description, "Entered description")
+	assert.equal(
+		page.nodes().some(node => node.type === "InvoiceSeriesSetup"),
+		false
+	)
+	const button = page
+		.nodes()
+		.find(node => node.type === "Button" && text(node) === "Create Paid Invoice")
+	assert.equal(button.props.disabled, false)
+})
+
+test("saving a company-level series displays its client references and PTU date in the draft", async () => {
+	const page = await mount()
+	await page.create()
+	page.input("invoice-customer-name", "Entered customer")
+	page.input("invoice-line-0-articles", "Entered service")
+	await page.numberingSaved({
+		prefix: "",
+		nextNo: 80,
+		startNo: 1,
+		endNo: 100,
+		terminalId: null,
+		branchId: null,
+		atpNo: " CLIENT-ATP ",
+		ptuNo: " CLIENT-PTU ",
+		dateIssued: "2024-02-29",
+	})
+	const receipt = page.preview().props.receipt
+	assert.equal(receipt.documentNo, "000080")
+	assert.equal(receipt.atpNo, "CLIENT-ATP")
+	assert.equal(receipt.ptuNo, "CLIENT-PTU")
+	assert.equal(receipt.dateIssued, "2024-02-29")
+	assert.equal(receipt.terminalId, "")
+	assert.equal(receipt.customerName, "Entered customer")
+	assert.equal(receipt.lineItems[0].description, "Entered service")
+	assert.equal(page.writes.length, 0, "reloading saved references cannot create an invoice")
+})
+
+const seriesLocation = {
+	branches: [{ id: "21", name: "Saved branch", code: "BR-21", status: "Active" }],
+	terminals: [
+		{
+			id: "31",
+			terminalCode: "POS-31",
+			branchId: "21",
+			status: "Active",
+			seriesDocumentType: "sales_invoice",
+			seriesPrefix: "",
+			seriesStartNo: 1,
+			seriesEndNo: 100,
+			seriesAtpNo: "TERMINAL-ATP",
+			seriesPtuNo: "TERMINAL-PTU",
+			permitToUseNo: "INSTALLATION-PTU",
+		},
+	],
+}
+
+test("resolved company references take precedence over a selected terminal's older references", async () => {
+	const page = await mount({
+		...seriesLocation,
+		series: {
+			prefix: "",
+			nextNo: 3,
+			startNo: 1,
+			endNo: 100,
+			atpNo: "COMPANY-ATP",
+			ptuNo: "COMPANY-PTU",
+			dateIssued: "2025-01-15",
+		},
+	})
+	await page.create()
+	const receipt = page.preview().props.receipt
+	assert.equal(receipt.terminalId, "31")
+	assert.equal(receipt.atpNo, "COMPANY-ATP")
+	assert.equal(receipt.ptuNo, "COMPANY-PTU")
+	assert.equal(receipt.dateIssued, "2025-01-15")
+})
+
+for (const reference of [null, ""]) {
+	test(`explicitly unset company references stay blank instead of copying terminal metadata: ${JSON.stringify(reference)}`, async () => {
+		const page = await mount({
+			...seriesLocation,
+			series: {
+				prefix: "",
+				nextNo: 3,
+				startNo: 1,
+				endNo: 100,
+				atpNo: reference,
+				ptuNo: reference,
+				dateIssued: "2025-01-15",
+			},
+		})
+		await page.create()
+		const receipt = page.preview().props.receipt
+		assert.equal(receipt.atpNo, "")
+		assert.equal(receipt.ptuNo, "")
+		assert.equal(receipt.dateIssued, "", "an unset PTU cannot borrow any issue date")
+	})
+}
+
+test("legacy responses may use matching terminal references without borrowing a company PTU date", async () => {
+	const page = await mount({
+		...seriesLocation,
+		series: { prefix: "", nextNo: 3, startNo: 1, endNo: 100, dateIssued: "2025-01-15" },
+	})
+	await page.create()
+	const receipt = page.preview().props.receipt
+	assert.equal(receipt.atpNo, "TERMINAL-ATP")
+	assert.equal(receipt.ptuNo, "TERMINAL-PTU")
+	assert.equal(receipt.dateIssued, "", "a terminal PTU must not use a different series' date")
+})
+
+for (const mismatch of [{ seriesDocumentType: "service_invoice" }, { seriesEndNo: 200 }]) {
+	test(`legacy metadata does not copy references from another terminal series: ${JSON.stringify(mismatch)}`, async () => {
+		const page = await mount({
+			branches: seriesLocation.branches,
+			terminals: [{ ...seriesLocation.terminals[0], ...mismatch }],
+			series: { prefix: "", nextNo: 3, startNo: 1, endNo: 100, dateIssued: "2025-01-15" },
+		})
+		await page.create()
+		const receipt = page.preview().props.receipt
+		assert.equal(receipt.atpNo, "")
+		assert.equal(receipt.ptuNo, "INSTALLATION-PTU")
+		assert.equal(receipt.dateIssued, "")
+	})
+}
+
+test("a non-administrator gets missing-numbering guidance without setup permission", async () => {
+	const page = await mount({ isAdmin: false })
+	await page.create()
+	const setup = page.nodes().find(node => node.type === "InvoiceSeriesSetup")
+	assert.ok(setup)
+	assert.equal(setup.props.canConfigure, false)
+	await page.submitBlocked()
+})
+
+test("an existing company with a configured number series still renders its current number", async () => {
+	const page = await mount({ series: { prefix: "SI-", nextNo: 42, startNo: 1, endNo: 100 } })
+	await page.create()
+	assert.ok(page.preview())
+	assert.equal(page.preview().props.receipt.documentNo, "000042")
+	assert.doesNotMatch(page.text(), /Loading company invoice settings/)
+})
+
+test("a completed empty tax list is not an endless settings request", async () => {
+	const page = await mount({ taxes: [], series: { prefix: "", nextNo: 1, startNo: 1, endNo: 100 } })
+	await page.create()
+	assert.ok(page.preview())
+	assert.doesNotMatch(page.text(), /Loading company invoice settings/)
+})
+
+test("genuine pending scope is announced, then a successful response releases the preview", async () => {
+	const delay = { ...deferred(), url: "/api/setup/issuing-scope" }
+	const page = await mount({ delay, series: { prefix: "", nextNo: 1, startNo: 1, endNo: 100 } })
+	await page.create()
+	assert.match(page.text(), /Loading company invoice settings/)
+	delay.resolve()
+	await page.flush()
+	assert.ok(page.preview())
+	assert.doesNotMatch(page.text(), /Loading company invoice settings/)
+})
+
+test("a failed series request stops showing loading and provides an actionable error", async () => {
+	const page = await mount({
+		fail: { url: "/api/setup/document-series/resolve?documentType=sales_invoice" },
+	})
+	await page.create()
+	assert.doesNotMatch(page.text(), /Loading company invoice settings/)
+	assert.ok(
+		page.nodes().some(node => node.props.role === "alert"),
+		"a failed request is presented as an error, rather than an empty company"
+	)
+	assert.ok(
+		page.nodes().some(node => node.type === "Button" && /retry|try again/i.test(text(node)))
+	)
+	page.input("invoice-customer-name", "Entered customer")
+	await page.submitBlocked()
+})
+
+test("a failed setup request is not silently converted into empty configuration", async () => {
+	const page = await mount({
+		fail: { url: "/api/v1/products-services" },
+		series: { prefix: "", nextNo: 1, startNo: 1, endNo: 100 },
+	})
+	await page.create()
+	assert.doesNotMatch(page.text(), /Loading company invoice settings/)
+	assert.ok(page.nodes().some(node => node.props.role === "alert"))
+})
+
+test("retrying a temporary settings failure keeps the entered invoice and restores its preview", async () => {
+	const fail = { url: "/api/v1/products-services" }
+	const page = await mount({ fail, series: { prefix: "", nextNo: 1, startNo: 1, endNo: 100 } })
+	await page.create()
+	page.input("invoice-customer-name", "Customer entered before retry")
+	page.input("invoice-line-0-articles", "Description entered before retry")
+	fail.url = null
+	await page.retry()
+	assert.ok(page.preview())
+	assert.equal(page.preview().props.receipt.customerName, "Customer entered before retry")
+	assert.equal(
+		page.preview().props.receipt.lineItems[0].description,
+		"Description entered before retry"
+	)
+	assert.doesNotMatch(
+		page.text(),
+		/Unable to load invoice setup options|Loading company invoice settings/
+	)
+})
+
+test("late setup completion fills issuing location without overwriting entered invoice values", async () => {
+	const delay = { ...deferred(), url: "/api/v1/products-services" }
+	const page = await mount({
+		delay,
+		series: { prefix: "", nextNo: 1, startNo: 1, endNo: 100 },
+		branches: [{ id: "21", name: "Saved branch", code: "BR-21", status: "Active" }],
+		terminals: [{ id: "31", terminalCode: "POS-31", branchId: "21", status: "Active" }],
+	})
+	await page.create()
+	page.input("invoice-customer-name", "Entered customer")
+	page.input("invoice-line-0-articles", "Entered line description")
+	page.input("invoice-line-0-unit-price", "250")
+	delay.resolve()
+	await page.flush()
+	const receipt = page.preview().props.receipt
+	assert.equal(receipt.branchId, "21")
+	assert.equal(receipt.terminalId, "31")
+	assert.equal(receipt.customerName, "Entered customer")
+	assert.equal(receipt.lineItems[0].description, "Entered line description")
+	assert.equal(receipt.lineItems[0].unitPrice, 250)
+})
+
+test("a saved Non-VAT zero rate remains zero in the real invoice totals model", () => {
+	const line = formModel.createSalesInvoiceEditorLine({
+		id: "test-line",
+		description: "Entered service",
+		quantity: "2",
+		unitPrice: "150",
+		taxConfigId: "non-vat",
+	})
+	const totals = formModel.calculateInvoiceEditorTotals(
+		[line],
+		{ scPwdDiscount: "0", withholdingTax: "0", additionalVat: "0" },
+		[{ id: "non-vat", taxType: "non_vat", rate: "0" }],
+		0.12,
+		{ taxConfigId: "non-vat", priceBasis: "inclusive" }
+	)
+	assert.equal(totals.vatAmount, "0.00")
+	assert.equal(totals.totalAmountDue, "300.00")
+})
+
+const numberedInvoice = {
+	id: 128,
+	companyId: "test-company",
+	invoiceNo: "000128",
+	primaryDocumentNo: "000128",
+	documentType: "sales_invoice",
+	transactionNo: "TEST-128",
+	status: "draft",
+	paymentStatus: "unpaid",
+	salesType: "credit",
+	customerId: 1,
+	transactionDate: "2026-10-27",
+	netAmount: "100.00",
+	balanceDue: "100.00",
+	lineItems: [
+		{
+			id: 1,
+			unit: "unit",
+			description: "Saved invoice description",
+			quantity: "1",
+			unitPrice: "100.00",
+			discountAmount: "0.00",
+			netAmount: "100.00",
+			vatAmount: "0.00",
+			vatInclusive: true,
+			taxConfigId: 1,
+		},
+	],
+}
+
+for (const seriesFailure of [404, 503]) {
+	test(`a numbered existing invoice remains editable when new numbering lookup returns ${seriesFailure}`, async () => {
+		const invoice = numberedInvoice
+		const page = await mount({
+			invoices: [invoice],
+			seriesStatus: seriesFailure,
+		})
+		await page.edit()
+		assert.ok(page.preview())
+		assert.equal(page.preview().props.receipt.documentNo, "000128")
+		assert.equal(page.preview().props.receipt.lineItems[0].description, "Saved invoice description")
+		const save = page.nodes().find(node => node.type === "Button" && text(node) === "Save Changes")
+		assert.ok(save)
+		assert.equal(
+			save.props.disabled,
+			false,
+			"editing an assigned number does not require an unused series"
+		)
+		assert.equal(
+			page.nodes().some(node => node.type === "InvoiceSeriesSetup"),
+			false
+		)
+		assert.doesNotMatch(page.text(), /Loading company invoice settings/)
+		assert.ok(page.calls.some(url => url.startsWith("/api/setup/document-series/resolve?")))
+		assert.equal(
+			page.writes.length,
+			0,
+			"number lookups and editing cannot create numbering or financial records"
+		)
+	})
+}
+
+test("late setup reads cannot assign a branch or terminal to an existing unassigned invoice", async () => {
+	const delay = { ...deferred(), url: "/api/v1/products-services" }
+	const page = await mount({
+		delay,
+		invoices: [{ ...numberedInvoice, branchId: null, terminalId: null }],
+		series: { prefix: "", nextNo: 1, startNo: 1, endNo: 100 },
+		branches: [{ id: "21", name: "Saved branch", code: "BR-21", status: "Active" }],
+		terminals: [{ id: "31", terminalCode: "POS-31", branchId: "21", status: "Active" }],
+	})
+	await page.edit()
+	delay.resolve()
+	await page.flush()
+	const receipt = page.preview().props.receipt
+	assert.equal(receipt.documentNo, "000128")
+	assert.equal(
+		receipt.branchId,
+		"",
+		"editing cannot add branch attribution from newly loaded options"
+	)
+	assert.equal(
+		receipt.terminalId,
+		"",
+		"editing cannot add terminal attribution from newly loaded options"
+	)
+	const save = page.nodes().find(node => node.type === "Button" && text(node) === "Save Changes")
+	assert.equal(save.props.disabled, false)
+	assert.equal(page.writes.length, 0)
+})
+
+const salesSeries = { prefix: "", nextNo: 42, startNo: 1, endNo: 100 }
+const serviceSeries = { prefix: "", nextNo: 80, startNo: 1, endNo: 100 }
+const separateSeries = {
+	sales_invoice: { series: salesSeries, status: 200 },
+	service_invoice: { series: serviceSeries, status: 200 },
+}
+
+for (const [documentType, itemType, label] of [
+	["sales_invoice", "Product", "Product"],
+	["service_invoice", "Service", "Service"],
+]) {
+	test(`${label.toLowerCase()} catalog choices display only the name, keeping identifiers internal`, async () => {
+		const item = {
+			id: "987654",
+			name: `Named ${label}`,
+			sku: "INTERNAL-SKU-987654",
+			description: "Separate catalog description",
+			type: itemType,
+			status: "Active",
+			unitPrice: "250.00",
+		}
+		const page = await mount({ items: [item], seriesByType: separateSeries })
+		await page.create()
+		if (documentType === "service_invoice") await page.select("invoice-document-type", documentType)
+		const choice = page
+			.nodes()
+			.find(node => node.type === "CommandItem" && text(node).includes(item.name))
+		assert.ok(choice, "the actual product/service option is rendered")
+		assert.equal(text(choice), item.name)
+		choice.props.onSelect()
+		page.render()
+		await page.flush()
+		const trigger = page
+			.nodes()
+			.find(
+				node =>
+					node.type === "Button" &&
+					node.props.role === "combobox" &&
+					node.props["aria-label"] === `${label} line 1`
+			)
+		assert.ok(trigger)
+		assert.equal(text(trigger), item.name)
+		assert.doesNotMatch(text(choice), /INTERNAL-SKU|987654|Separate catalog description/)
+		assert.doesNotMatch(text(trigger), /INTERNAL-SKU|987654/)
+		assert.equal(page.writes.length, 0)
+	})
+}
+
+test("starting a new invoice after editing clears the assigned invoice number", async () => {
+	const page = await mount({ invoices: [numberedInvoice], series: salesSeries })
+	await page.edit()
+	assert.equal(page.preview().props.receipt.documentNo, "000128")
+	await page.close()
+	await page.create()
+	assert.equal(page.preview().props.receipt.documentNo, "000042")
+	assert.equal(page.nodes().find(node => node.props.id === "invoice-number").props.value, "000042")
+	assert.equal(page.writes.length, 0)
+})
+
+test("reopening a mixed-scope create draft preserves its selected invoice type and numbering", async () => {
+	const page = await mount({ seriesByType: separateSeries })
+	await page.create()
+	await page.select("invoice-document-type", "service_invoice")
+	assert.equal(page.preview().props.receipt.documentNo, "000080")
+	await page.close()
+	await page.create()
+	assert.equal(page.preview().props.receipt.documentLabel, "Service Invoice")
+	assert.equal(page.preview().props.receipt.documentNo, "000080")
+	assert.match(page.text(), /Service Invoice numbering/)
+	assert.equal(page.writes.length, 0)
+})
+
+test("a services-only company starts new drafts with service numbering", async () => {
+	const page = await mount({ issuingScope: "services_only", seriesByType: separateSeries })
+	await page.create()
+	assert.equal(page.preview().props.receipt.documentLabel, "Service Invoice")
+	assert.equal(page.preview().props.receipt.documentNo, "000080")
+	assert.match(page.text(), /Service Invoice numbering/)
+})
+
+test("a pending same-type recheck retains the known number and summary while blocking submission", async () => {
+	const page = await mount({ series: salesSeries })
+	await page.create()
+	page.input("invoice-customer-name", "Retained customer")
+	const held = deferred()
+	page.setSeriesResolver(() => held.promise)
+	page.refresh()
+	await page.flush()
+	assert.equal(page.preview().props.receipt.documentNo, "000042")
+	assert.equal(page.preview().props.receipt.customerName, "Retained customer")
+	assert.match(page.text(), /Sales Invoice numbering/)
+	assert.equal(
+		page.nodes().some(node => node.type === "InvoiceSeriesSetup"),
+		false
+	)
+	await page.submitBlocked()
+	held.resolve(reply({ series: { ...salesSeries, nextNo: 43 } }))
+	await page.flush()
+	assert.equal(page.preview().props.receipt.documentNo, "000043")
+})
+
+test("a successful numbering callback applies the actual saved result immediately without refetching all setup", async () => {
+	const page = await mount()
+	await page.create()
+	page.input("invoice-customer-name", "Retained customer")
+	const before = page.calls.length
+	page.saveNumbering({
+		...salesSeries,
+		atpNo: "CLIENT-ATP",
+		ptuNo: "CLIENT-PTU",
+		dateIssued: "2025-01-15",
+	})
+	assert.equal(page.preview().props.receipt.documentNo, "000042")
+	assert.equal(page.preview().props.receipt.ptuNo, "CLIENT-PTU")
+	assert.equal(page.preview().props.receipt.dateIssued, "2025-01-15")
+	assert.equal(page.preview().props.receipt.customerName, "Retained customer")
+	assert.match(page.text(), /Sales Invoice numbering/)
+	assert.match(page.text(), /000042/)
+	assert.match(page.text(), /000001.*000100/)
+	await page.flush()
+	assert.deepEqual(
+		page.calls.slice(before),
+		[],
+		"a confirmed saved row does not trigger unrelated setup reads"
+	)
+	assert.equal(
+		page.nodes().some(node => node.type === "InvoiceSeriesSetup"),
+		false
+	)
+	assert.equal(page.writes.length, 0)
+})
+
+test("a successful numbering callback cannot be overwritten by an older missing-series response", async () => {
+	const page = await mount()
+	await page.create()
+	const saved = page.captureNumberingSave()
+	const held = deferred()
+	page.setSeriesResolver(() => held.promise)
+	page.refresh()
+	await page.flush()
+	page.saveNumbering(salesSeries, saved)
+	assert.equal(page.preview().props.receipt.documentNo, "000042")
+	held.resolve(reply({ series: null }, 404))
+	await page.flush()
+	assert.equal(page.preview().props.receipt.documentNo, "000042")
+	assert.equal(
+		page.nodes().some(node => node.type === "InvoiceSeriesSetup"),
+		false
+	)
+})
+
+test("transient numbering failures keep the saved number visible and retry only numbering", async () => {
+	const page = await mount({ series: salesSeries })
+	await page.create()
+	page.input("invoice-customer-name", "Retained customer")
+	page.setSeriesResolver(async () => reply({ message: "Temporarily unavailable" }, 503))
+	page.refresh()
+	await page.flush()
+	assert.equal(page.preview().props.receipt.documentNo, "000042")
+	assert.match(page.text(), /Unable to load invoice numbering/)
+	assert.equal(
+		page.nodes().some(node => node.type === "InvoiceSeriesSetup"),
+		false
+	)
+	await page.submitBlocked()
+	const before = page.calls.length
+	page.setSeriesResolver(async () => reply({ series: { ...salesSeries, nextNo: 43 } }))
+	await page.retryNumbering()
+	assert.equal(page.preview().props.receipt.documentNo, "000043")
+	assert.equal(page.preview().props.receipt.customerName, "Retained customer")
+	assert.ok(page.calls.length > before)
+	assert.ok(
+		page.calls.slice(before).every(url => url.startsWith("/api/setup/document-series/resolve?"))
+	)
+	assert.equal(page.writes.length, 0)
+})
+
+for (const status of [404, 409]) {
+	test(`a definitive numbering response ${status} clears the old saved number and offers setup`, async () => {
+		const page = await mount({ series: salesSeries })
+		await page.create()
+		page.input("invoice-customer-name", "Retained customer")
+		page.setSeriesResolver(async () => reply({ message: "Range unavailable" }, status))
+		page.refresh()
+		await page.flush()
+		assert.equal(page.preview().props.receipt.documentNo, "Not assigned")
+		assert.equal(page.preview().props.receipt.customerName, "Retained customer")
+		assert.ok(page.nodes().some(node => node.type === "InvoiceSeriesSetup"))
+		await page.submitBlocked()
+	})
+}
+
+test("rapid invoice-type changes ignore an older lookup result for a different type", async () => {
+	const page = await mount({ seriesByType: separateSeries })
+	await page.create()
+	const serviceRead = deferred()
+	page.setSeriesResolver(documentType =>
+		documentType === "service_invoice"
+			? serviceRead.promise
+			: reply({ series: { ...salesSeries, documentType: "sales_invoice", ptuNo: "SALES-PTU" } })
+	)
+	await page.select("invoice-document-type", "service_invoice")
+	await page.select("invoice-document-type", "sales_invoice")
+	assert.equal(page.preview().props.receipt.documentNo, "000042")
+	serviceRead.resolve(
+		reply({ series: { ...serviceSeries, documentType: "service_invoice", ptuNo: "SERVICE-PTU" } })
+	)
+	await page.flush()
+	assert.equal(page.preview().props.receipt.documentLabel, "Sales Invoice")
+	assert.equal(page.preview().props.receipt.documentNo, "000042")
+	assert.equal(page.preview().props.receipt.ptuNo, "SALES-PTU")
+	assert.equal(
+		page.nodes().some(node => node.type === "InvoiceSeriesSetup"),
+		false
+	)
+	assert.equal(page.writes.length, 0)
+})
+
+for (const wrongScope of [{ companyId: "another-company" }, { documentType: "service_invoice" }]) {
+	test(`a saved numbering callback cannot apply a row outside its captured scope: ${JSON.stringify(wrongScope)}`, async () => {
+		const page = await mount()
+		await page.create()
+		page.saveNumbering({ ...salesSeries, ...wrongScope, ptuNo: "UNRELATED-PTU" })
+		await page.flush()
+		assert.equal(page.preview().props.receipt.documentNo, "Not assigned")
+		assert.notEqual(page.preview().props.receipt.ptuNo, "UNRELATED-PTU")
+		assert.ok(page.nodes().some(node => node.type === "InvoiceSeriesSetup"))
+		assert.equal(page.writes.length, 0)
+	})
+}
+
+for (const sellerVatRegistrationType of ["non_vat", "vat", "unconfigured"]) {
+	test(`draft PDF data carries the company's ${sellerVatRegistrationType} registration independently of the selected template`, async () => {
+		const page = await mount({
+			series: salesSeries,
+			templateSettings: { templateType: "vat_invoice", sellerVatRegistrationType },
+		})
+		await page.create()
+		const receipt = page.preview().props.receipt
+		assert.equal(receipt.sellerVatRegistrationType, sellerVatRegistrationType)
+		const html = template.buildReceiptDocumentMarkup(receipt, template.DEFAULT_RECEIPT_TEMPLATE)
+		if (sellerVatRegistrationType === "non_vat") {
+			assert.match(html, /NON-VAT REGISTERED TIN 123-456-789-00000/)
+			assert.match(html, /NON-VAT INVOICE/)
+		} else if (sellerVatRegistrationType === "vat") {
+			assert.match(html, /VAT REGISTERED TIN 123-456-789-00000/)
+			assert.doesNotMatch(html, /NON-VAT REGISTERED TIN/)
+		} else {
+			assert.match(html, />TIN 123-456-789-00000</)
+			assert.doesNotMatch(html, /(?:NON-VAT|VAT) REGISTERED TIN/)
+		}
+		assert.equal(page.writes.length, 0)
+	})
+}

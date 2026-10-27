@@ -89,6 +89,11 @@ import {
 	type SalesInvoiceListInput,
 } from "@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt"
 import { InvoicePdfPreview } from "@/features/sales-invoice-official-receipt/components/invoice-pdf-preview"
+import { InvoiceSeriesSetup } from "@/features/sales-invoice-official-receipt/components/invoice-series-setup"
+import {
+	normalizeInvoiceNumbering,
+	type InvoiceNumbering,
+} from "@/features/sales-invoice-official-receipt/lib/invoice-numbering"
 import {
 	DEFAULT_RECEIPT_TEMPLATE,
 	formatReceiptCurrency,
@@ -283,6 +288,7 @@ type TerminalOption = {
 	seriesEndNo: number | null
 	seriesAtpNo: string | null
 	seriesPtuNo: string | null
+	seriesDocumentType: string | null
 	seriesDocumentTitle: string | null
 	status: string
 }
@@ -310,8 +316,7 @@ function itemMatchesDocumentType(item: ProductServiceOption, documentType: Invoi
 }
 
 function productServiceDisplay(item: ProductServiceOption | null | undefined) {
-	if (!item) return ""
-	return `${item.name} · ${item.sku || "No code"}`
+	return item?.name ?? ""
 }
 
 function firstItemForDocumentType(
@@ -329,12 +334,7 @@ type TaxOption = {
 	rate: string
 }
 
-type InvoiceSeriesPreview = {
-	prefix: string
-	nextNo: number
-	startNo: number
-	endNo: number
-}
+type InvoiceSeriesPreview = InvoiceNumbering
 
 type InvoiceSetupOptions = {
 	customers: CustomerOption[]
@@ -388,9 +388,13 @@ const EMPTY_FORM: InvoiceFormState = {
 	notes: "",
 }
 
-async function fetchRecords<T>(url: string, cache: RequestCache = "no-store"): Promise<T[]> {
-	const response = await fetch(url, { cache })
-	if (!response.ok) return []
+async function fetchRecords<T>(
+	url: string,
+	cache: RequestCache = "no-store",
+	signal?: AbortSignal
+): Promise<T[]> {
+	const response = await fetch(url, { cache, signal })
+	if (!response.ok) throw new Error("Unable to load invoice setup options. Please retry.")
 	const data = (await response.json()) as { records?: T[] }
 	return data.records ?? []
 }
@@ -443,12 +447,13 @@ async function createManualCustomerRecord(formState: InvoiceFormState) {
 	return { created, customers }
 }
 
-async function loadInvoiceSetupOptions(): Promise<InvoiceSetupOptions> {
+async function loadInvoiceSetupOptions(signal?: AbortSignal): Promise<InvoiceSetupOptions> {
 	return Promise.all([
-		fetchRecords<Record<string, unknown>>("/api/v1/customers"),
-		fetchRecords<Record<string, unknown>>("/api/v1/branches"),
-		fetchRecords<Record<string, unknown>>("/api/v1/pos-terminals"),
-		fetch("/api/v1/products-services", { cache: "no-store" }).then(async response => {
+		fetchRecords<Record<string, unknown>>("/api/v1/customers", "no-store", signal),
+		fetchRecords<Record<string, unknown>>("/api/v1/branches", "no-store", signal),
+		fetchRecords<Record<string, unknown>>("/api/v1/pos-terminals", "no-store", signal),
+		fetch("/api/v1/products-services", { cache: "no-store", signal }).then(async response => {
+			if (!response.ok) throw new Error("Unable to load products and tax settings. Please retry.")
 			const data = (await response.json().catch(() => null)) as {
 				records?: Record<string, unknown>[]
 				taxOptions?: TaxOption[]
@@ -516,6 +521,10 @@ async function loadInvoiceSetupOptions(): Promise<InvoiceSetupOptions> {
 						row.seriesPtuNo === null || row.seriesPtuNo === undefined
 							? null
 							: String(row.seriesPtuNo),
+					seriesDocumentType:
+						row.seriesDocumentType === null || row.seriesDocumentType === undefined
+							? null
+							: String(row.seriesDocumentType),
 					seriesDocumentTitle:
 						row.seriesDocumentTitle === null || row.seriesDocumentTitle === undefined
 							? null
@@ -720,9 +729,11 @@ export default function SalesInvoicePage() {
 	const ocrImported = useRef(false)
 	const setupOptionsInitialized = useRef(false)
 	const editorActive = useRef(false)
+	const editorMode = useRef(formMode)
 	useEffect(() => {
 		editorActive.current = isFormOpen || isOcrOpen
-	}, [isFormOpen, isOcrOpen])
+		editorMode.current = formMode
+	}, [isFormOpen, isOcrOpen, formMode])
 	const [pendingOcr, setPendingOcr] = useState<SourceDocumentOcrResult | null>(null)
 	const [ocrReview, setOcrReview] = useState<string[]>([])
 	const [ocrSourceReference, setOcrSourceReference] = useState("")
@@ -743,12 +754,20 @@ export default function SalesInvoicePage() {
 		taxes: [],
 	})
 	const [setupOptionsError, setSetupOptionsError] = useState<string | null>(null)
+	const [setupOptionsLoading, setSetupOptionsLoading] = useState(true)
+	const [settingsAttempt, setSettingsAttempt] = useState(0)
+	const [numberingAttempt, setNumberingAttempt] = useState(0)
+	const invoiceSeriesRequest = useRef<AbortController | null>(null)
+	const invoiceSeriesRevision = useRef(0)
+	const invoiceSeriesContext = useRef("")
 	const [receiptTemplate, setReceiptTemplate] =
 		useState<ReceiptTemplateSettings>(DEFAULT_RECEIPT_TEMPLATE)
 	const [documentTitle, setDocumentTitle] = useState(
 		birDocumentTitleForScope(DEFAULT_ISSUING_SCOPE)
 	)
 	const [issuingScope, setIssuingScope] = useState<string | null>(null)
+	const [issuingScopeLoading, setIssuingScopeLoading] = useState(true)
+	const [issuingScopeError, setIssuingScopeError] = useState<string | null>(null)
 	const allowedDocumentTypes = invoiceDocumentTypeOptions.filter(
 		option =>
 			issuingScope === "goods_and_services" ||
@@ -757,6 +776,9 @@ export default function SalesInvoicePage() {
 	)
 	const [companyName, setCompanyName] = useState("")
 	const [invoiceSeries, setInvoiceSeries] = useState<InvoiceSeriesPreview | null>(null)
+	const [invoiceSeriesLoading, setInvoiceSeriesLoading] = useState(false)
+	const [invoiceSeriesError, setInvoiceSeriesError] = useState<string | null>(null)
+	const [invoiceSeriesSetupMessage, setInvoiceSeriesSetupMessage] = useState<string | null>(null)
 
 	useEffect(() => {
 		if (searchParams.get("ocr") === "1") {
@@ -768,6 +790,7 @@ export default function SalesInvoicePage() {
 			setFormMode("create")
 			setEditingId(null)
 			setFormError(null)
+			setFormState(prev => ({ ...prev, invoiceNo: "" }))
 			setIsFormOpen(true)
 			router.replace("/accounting/sales-invoice", { scroll: false })
 		}
@@ -975,12 +998,30 @@ export default function SalesInvoicePage() {
 	useEffect(() => {
 		if (isPending || !issuingScope) return
 		let cancelled = false
-		loadInvoiceSetupOptions()
+		const controller = new AbortController()
+		setSetupOptionsLoading(true)
+		setSetupOptionsError(null)
+		loadInvoiceSetupOptions(AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]))
 			.then(options => {
 				if (cancelled) return
 				setSetupOptions(options)
 				setSetupOptionsError(null)
-				if (setupOptionsInitialized.current || editorActive.current) return
+				if (editorActive.current) {
+					if (editorMode.current !== "create") return
+					// Late setup reads may fill optional locations without replacing typed invoice data.
+					setFormState(prev => {
+						const terminal = options.terminals.find(
+							item => !prev.branchId || item.branchId === prev.branchId
+						)
+						return {
+							...prev,
+							branchId: prev.branchId || terminal?.branchId || options.branches[0]?.id || "",
+							terminalId: prev.terminalId || terminal?.id || "",
+						}
+					})
+					return
+				}
+				if (setupOptionsInitialized.current) return
 				setupOptionsInitialized.current = true
 				setFormState(prev => {
 					const firstBranch = options.branches[0]
@@ -1047,11 +1088,15 @@ export default function SalesInvoicePage() {
 						error instanceof Error ? error.message : "Failed to load invoice setup options."
 					)
 			})
+			.finally(() => {
+				if (!cancelled) setSetupOptionsLoading(false)
+			})
 
 		return () => {
 			cancelled = true
+			controller.abort()
 		}
-	}, [isPending, issuingScope, session?.user?.id, realtimeRevision])
+	}, [isPending, issuingScope, session?.user?.id, realtimeRevision, settingsAttempt])
 
 	useEffect(() => {
 		if (!templateQuery.data) return
@@ -1064,6 +1109,7 @@ export default function SalesInvoicePage() {
 			logoAlt: templateQuery.data.logoAlt,
 			sellerRegisteredName: templateQuery.data.sellerRegisteredName,
 			sellerTin: templateQuery.data.sellerTin,
+			sellerVatRegistrationType: templateQuery.data.sellerVatRegistrationType,
 			sellerAddress: templateQuery.data.sellerAddress,
 			documentTitle,
 			accentColor: templateQuery.data.accentColor,
@@ -1076,7 +1122,13 @@ export default function SalesInvoicePage() {
 	useEffect(() => {
 		let cancelled = false
 		if (isPending || !session?.user?.id) return
-		fetch("/api/setup/issuing-scope", { cache: "no-store" })
+		const controller = new AbortController()
+		setIssuingScopeLoading(true)
+		setIssuingScopeError(null)
+		fetch("/api/setup/issuing-scope", {
+			cache: "no-store",
+			signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
+		})
 			.then(response => {
 				if (!response.ok) throw new Error("Unable to load company issuing scope.")
 				return response.json()
@@ -1086,33 +1138,45 @@ export default function SalesInvoicePage() {
 					data: { companyId?: string | null; documentTitle?: string; issuingScope?: string } | null
 				) => {
 					if (!cancelled) {
+						if (typeof data?.companyId !== "string" || !data.companyId.trim()) {
+							setIssuingScopeError("Complete Company Profile before creating an invoice.")
+							return
+						}
 						const scope = normalizeIssuingScope(data?.issuingScope)
 						setIssuingScope(scope)
-						setFormState(prev =>
-							prev.companyId
-								? prev
-								: {
-										...prev,
-										documentType: editorActive.current
-											? prev.documentType
-											: scope === "services_only"
-												? "service_invoice"
-												: "sales_invoice",
-										companyId: data?.companyId ?? prev.companyId,
-									}
-						)
+						setFormState(prev => {
+							const allowed =
+								scope === "goods_and_services" ||
+								(scope === "services_only" && prev.documentType === "service_invoice") ||
+								(scope === "goods_only" && prev.documentType === "sales_invoice")
+							const documentType =
+								editorMode.current === "edit" || allowed
+									? prev.documentType
+									: scope === "services_only"
+										? "service_invoice"
+										: "sales_invoice"
+							return {
+								...prev,
+								documentType,
+								companyId: prev.companyId || data.companyId!,
+							}
+						})
 						setDocumentTitle(data?.documentTitle ?? birDocumentTitleForScope(data?.issuingScope))
 					}
 				}
 			)
 			.catch(() => {
 				if (!cancelled)
-					setSetupOptionsError("Unable to load company issuing scope. Refresh to try again.")
+					setIssuingScopeError("Unable to load company invoice settings. Please retry.")
+			})
+			.finally(() => {
+				if (!cancelled) setIssuingScopeLoading(false)
 			})
 		return () => {
 			cancelled = true
+			controller.abort()
 		}
-	}, [isPending, session?.user?.id, realtimeRevision])
+	}, [isPending, session?.user?.id, realtimeRevision, settingsAttempt])
 
 	useEffect(() => {
 		fetch("/api/setup/module-records?module=company-profile", { cache: "no-store" })
@@ -1127,35 +1191,97 @@ export default function SalesInvoicePage() {
 
 	useEffect(() => {
 		let cancelled = false
+		if (isPending || !formState.companyId) return
+		const controller = new AbortController()
 		const documentType = formState.documentType
-		fetch(`/api/setup/document-series/resolve?documentType=${documentType}`, { cache: "no-store" })
-			.then(response => (response.ok ? response.json() : null))
+		const context = `${formState.companyId}:${documentType}`
+		if (invoiceSeriesContext.current !== context) {
+			invoiceSeriesContext.current = context
+			setInvoiceSeriesSetupMessage(null)
+		}
+		const revision = ++invoiceSeriesRevision.current
+		invoiceSeriesRequest.current = controller
+		const current = () => !cancelled && revision === invoiceSeriesRevision.current
+		setInvoiceSeriesLoading(true)
+		setInvoiceSeriesError(null)
+		fetch(`/api/setup/document-series/resolve?documentType=${documentType}`, {
+			cache: "no-store",
+			signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
+		})
+			.then(async response => {
+				if (response.status === 404 || response.status === 409) {
+					if (current()) {
+						setInvoiceSeries(null)
+						setInvoiceSeriesSetupMessage(
+							response.status === 409
+								? `The ${invoiceDocumentLabel(documentType)} numbering range is exhausted. Add a new range to continue.`
+								: `No numbering range is saved for ${invoiceDocumentLabel(documentType)}. Configure the series for the invoice type your business has registered.`
+						)
+					}
+					return null
+				}
+				if (!response.ok) throw new Error("Unable to load invoice numbering. Please retry.")
+				const payload: unknown = await response.json()
+				if (!payload || typeof payload !== "object" || Array.isArray(payload))
+					throw new Error("The invoice numbering response is incomplete. Please retry.")
+				return payload as { series?: Partial<InvoiceSeriesPreview> }
+			})
 			.then((data: { series?: Partial<InvoiceSeriesPreview> } | null) => {
-				if (cancelled) return
+				if (!current()) return
+				if (data === null) return
 				const series = data?.series
-				if (
-					typeof series?.prefix === "string" &&
-					typeof series.nextNo === "number" &&
-					typeof series.startNo === "number" &&
-					typeof series.endNo === "number"
-				) {
-					setInvoiceSeries({
-						prefix: series.prefix,
-						nextNo: series.nextNo,
-						startNo: series.startNo,
-						endNo: series.endNo,
-					})
+				if (!series) {
+					throw new Error("The invoice numbering response is incomplete. Please retry.")
+				}
+				const normalized = normalizeInvoiceNumbering(series, formState.companyId, documentType)
+				if (normalized) {
+					setInvoiceSeries(normalized)
+					setInvoiceSeriesSetupMessage(null)
 				} else {
-					setInvoiceSeries(null)
+					throw new Error("The invoice numbering settings are incomplete. Please retry.")
 				}
 			})
-			.catch(() => {
-				if (!cancelled) setInvoiceSeries(null)
+			.catch(error => {
+				if (current())
+					setInvoiceSeriesError(
+						error instanceof Error
+							? error.message
+							: "Unable to load invoice numbering. Please retry."
+					)
+			})
+			.finally(() => {
+				if (current()) setInvoiceSeriesLoading(false)
 			})
 		return () => {
 			cancelled = true
+			controller.abort()
 		}
-	}, [formState.documentType, isFormOpen, realtimeRevision])
+	}, [
+		isPending,
+		formState.companyId,
+		formState.documentType,
+		isFormOpen,
+		realtimeRevision,
+		settingsAttempt,
+		numberingAttempt,
+	])
+
+	function handleNumberingSaved(series: InvoiceNumbering) {
+		const normalized = normalizeInvoiceNumbering(
+			series,
+			formState.companyId,
+			formState.documentType
+		)
+		if (!normalized) return
+		// A completed write is newer than any lookup already in flight.
+		invoiceSeriesRevision.current++
+		invoiceSeriesRequest.current?.abort()
+		setInvoiceSeries(normalized)
+		setInvoiceSeriesLoading(false)
+		setInvoiceSeriesError(null)
+		setInvoiceSeriesSetupMessage(null)
+		invoiceSeriesContext.current = `${normalized.companyId}:${normalized.documentType}`
+	}
 
 	useEffect(() => {
 		const first = invoicesQuery.data?.[0]
@@ -1253,6 +1379,7 @@ export default function SalesInvoicePage() {
 					sellerRegisteredName: previewData.taxpayerName,
 					sellerTradeName: previewData.tradeName,
 					sellerTin: previewData.tin,
+					sellerVatRegistrationType: previewData.sellerVatRegistrationType,
 					sellerAddress: previewData.registeredAddress,
 					sellerBranchCode: previewData.branchCode,
 					sellerSoftwareVersion: previewData.softwareVersion,
@@ -1386,17 +1513,41 @@ export default function SalesInvoicePage() {
 	const netPreviewAmount = parseMoney(editorTotals.totalSalesVatInclusive)
 	const outputVatPreviewAmount = parseMoney(editorTotals.vatAmount)
 	const vatablePreviewAmount = parseMoney(editorTotals.vatableSales)
-	const previewSeriesPrefix = invoiceSeries?.prefix ?? null
-	const previewSeriesNextNo = invoiceSeries?.nextNo ?? null
-	const previewSeriesStartNo = invoiceSeries?.startNo ?? null
-	const previewSeriesEndNo = invoiceSeries?.endNo ?? null
+	const matchingInvoiceSeries =
+		invoiceSeries?.companyId === formState.companyId &&
+		invoiceSeries.documentType === formState.documentType
+			? invoiceSeries
+			: null
+	const terminalSeriesMatches =
+		(selectedTerminal?.seriesDocumentType === formState.documentType ||
+			selectedTerminal?.seriesDocumentType === "invoice") &&
+		(!matchingInvoiceSeries ||
+			(selectedTerminal?.seriesPrefix === matchingInvoiceSeries.prefix &&
+				selectedTerminal.seriesStartNo === matchingInvoiceSeries.startNo &&
+				selectedTerminal.seriesEndNo === matchingInvoiceSeries.endNo))
+	const terminalAtpNo = terminalSeriesMatches ? selectedTerminal?.seriesAtpNo || "" : ""
+	const terminalPtuNo =
+		(terminalSeriesMatches ? selectedTerminal?.seriesPtuNo : "") ||
+		selectedTerminal?.permitToUseNo ||
+		""
+	// A returned blank is authoritative. Only older responses that omit metadata
+	// may use matching terminal references; a terminal PTU never borrows a series date.
+	const previewAtpNo =
+		matchingInvoiceSeries?.atpNo !== undefined ? matchingInvoiceSeries.atpNo || "" : terminalAtpNo
+	const previewPtuNo =
+		matchingInvoiceSeries?.ptuNo !== undefined ? matchingInvoiceSeries.ptuNo || "" : terminalPtuNo
+	const previewPtuDate = matchingInvoiceSeries?.ptuNo ? matchingInvoiceSeries.dateIssued || "" : ""
+	const previewSeriesPrefix = matchingInvoiceSeries?.prefix ?? null
+	const previewSeriesNextNo = matchingInvoiceSeries?.nextNo ?? null
+	const previewSeriesStartNo = matchingInvoiceSeries?.startNo ?? null
+	const previewSeriesEndNo = matchingInvoiceSeries?.endNo ?? null
 	const invoiceSeriesPreview =
 		previewSeriesPrefix !== null &&
 		previewSeriesPrefix !== undefined &&
 		previewSeriesNextNo !== null &&
 		previewSeriesNextNo !== undefined
 			? formatInvoiceSeriesPreview(previewSeriesPrefix, previewSeriesNextNo)
-			: "—"
+			: "Not assigned"
 	const approvedSeriesPreview =
 		previewSeriesPrefix !== null &&
 		previewSeriesPrefix !== undefined &&
@@ -1407,12 +1558,13 @@ export default function SalesInvoicePage() {
 			? `${formatInvoiceSeriesPreview(previewSeriesPrefix, previewSeriesStartNo)} to ${formatInvoiceSeriesPreview(previewSeriesPrefix, previewSeriesEndNo)}`
 			: "-"
 	const draftReceiptPreview: ReceiptPreviewData = {
-		documentNo: formState.invoiceNo || invoiceSeriesPreview,
+		documentNo: (formMode === "edit" && formState.invoiceNo) || invoiceSeriesPreview,
 		documentLabel: invoiceDocumentLabel(formState.documentType),
 		companyId: formState.companyId,
 		sellerRegisteredName: receiptTemplate.sellerRegisteredName,
 		sellerTradeName: receiptTemplate.brandName,
 		sellerTin: receiptTemplate.sellerTin,
+		sellerVatRegistrationType: receiptTemplate.sellerVatRegistrationType,
 		sellerAddress: receiptTemplate.sellerAddress || selectedBranch?.address || "",
 		sellerBranchCode: selectedBranch?.code || "",
 		sellerSoftwareVersion: selectedTerminal?.softwareVersion || "",
@@ -1423,9 +1575,9 @@ export default function SalesInvoicePage() {
 		terminalCode: selectedTerminal?.terminalCode || "",
 		min: selectedTerminal?.machineIdentificationNo || "",
 		serialNo: selectedTerminal?.serialNo || "",
-		atpNo: selectedTerminal?.seriesAtpNo || "",
-		ptuNo: selectedTerminal?.seriesPtuNo || selectedTerminal?.permitToUseNo || "",
-		dateIssued: "",
+		atpNo: previewAtpNo,
+		ptuNo: previewPtuNo,
+		dateIssued: previewPtuDate,
 		approvedInclusiveSeries: approvedSeriesPreview,
 		customerName: effectiveCustomerName,
 		customerTin: effectiveCustomerTin,
@@ -1464,6 +1616,16 @@ export default function SalesInvoicePage() {
 		additionalVat: parseMoney(editorTotals.additionalVat),
 		totalAmountDue: parseMoney(editorTotals.totalAmountDue),
 	}
+	const invoiceSettingsError =
+		issuingScopeError || setupOptionsError || (formMode === "create" ? invoiceSeriesError : null)
+	const invoiceSettingsLoading = issuingScopeLoading || setupOptionsLoading
+	const needsInvoiceSeries = formMode === "create" && !matchingInvoiceSeries
+	const invoiceSettingsBlocked =
+		invoiceSettingsLoading ||
+		Boolean(invoiceSettingsError) ||
+		!issuingScope ||
+		!formState.companyId ||
+		(formMode === "create" && (invoiceSeriesLoading || needsInvoiceSeries))
 
 	function openCreateDialog() {
 		ocrImported.current = false
@@ -1481,11 +1643,18 @@ export default function SalesInvoicePage() {
 			setupOptions.terminals.find(terminal => terminal.branchId === firstBranch?.id) ??
 			setupOptions.terminals[0]
 		const firstCustomer = setupOptions.customers[0]
-		const documentType = issuingScope === "services_only" ? "service_invoice" : "sales_invoice"
+		const documentType = allowedDocumentTypes.some(
+			option => option.value === formState.documentType
+		)
+			? formState.documentType
+			: issuingScope === "services_only"
+				? "service_invoice"
+				: "sales_invoice"
 		const firstItem = firstItemForDocumentType(setupOptions.items, documentType)
 		setFormState(prev => ({
 			...prev,
 			documentType,
+			invoiceNo: "",
 			branchId: firstTerminal?.branchId || firstBranch?.id || prev.branchId,
 			terminalId: firstTerminal?.id || prev.terminalId,
 			customerId: firstCustomer?.id || prev.customerId,
@@ -1899,6 +2068,12 @@ export default function SalesInvoicePage() {
 	async function submitForm() {
 		setFormError(null)
 		try {
+			if (invoiceSettingsBlocked)
+				throw new Error(
+					invoiceSettingsError ||
+						invoiceSeriesSetupMessage ||
+						"Wait for company invoice settings to load before saving."
+				)
 			const customerId = await resolveCustomerForSubmit()
 			const payload = buildPayload(customerId)
 			if (formMode === "edit") {
@@ -2378,7 +2553,9 @@ export default function SalesInvoicePage() {
 												<Label htmlFor="invoice-number">Invoice No.</Label>
 												<Input
 													id="invoice-number"
-													value={formState.invoiceNo || invoiceSeriesPreview}
+													value={
+														(formMode === "edit" && formState.invoiceNo) || invoiceSeriesPreview
+													}
 													disabled
 													aria-readonly="true"
 													className="bg-muted/50 font-medium"
@@ -2833,7 +3010,7 @@ export default function SalesInvoicePage() {
 																		>
 																			<Command>
 																				<CommandInput
-																					placeholder={`Search ${formState.documentType === "service_invoice" ? "services" : "products"} by name or code...`}
+																					placeholder={`Search ${formState.documentType === "service_invoice" ? "services" : "products"} by name...`}
 																				/>
 																				<CommandList>
 																					<CommandEmpty>
@@ -2855,10 +3032,6 @@ export default function SalesInvoicePage() {
 																							<div className="min-w-0">
 																								<div className="truncate font-medium">
 																									{item.name}
-																								</div>
-																								<div className="text-muted-foreground truncate text-xs">
-																									{item.sku || "No code"}
-																									{item.description ? ` · ${item.description}` : ""}
 																								</div>
 																							</div>
 																						</CommandItem>
@@ -3054,18 +3227,101 @@ export default function SalesInvoicePage() {
 											</div>
 										</div>
 									</div>
+									{invoiceSettingsError ? (
+										<div
+											role="alert"
+											className="border-destructive/30 bg-destructive/5 space-y-3 rounded-md border p-3 text-sm"
+										>
+											<p>{invoiceSettingsError}</p>
+											<Button
+												type="button"
+												variant="outline"
+												size="sm"
+												onClick={() => {
+													if (issuingScopeError || setupOptionsError)
+														setSettingsAttempt(value => value + 1)
+													else setNumberingAttempt(value => value + 1)
+												}}
+											>
+												Retry invoice settings
+											</Button>
+										</div>
+									) : null}
+									{formMode === "create" && matchingInvoiceSeries ? (
+										<section className="border-primary/20 bg-primary/5 space-y-3 rounded-md border p-4">
+											<div className="flex flex-wrap items-center justify-between gap-2">
+												<h3 className="text-sm font-semibold">
+													{invoiceDocumentLabel(formState.documentType)} numbering
+												</h3>
+												<span className="text-primary text-xs font-medium">Saved</span>
+											</div>
+											<dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+												<div>
+													<dt className="text-muted-foreground">Next unused number</dt>
+													<dd className="mt-1 font-semibold tabular-nums">
+														{invoiceSeriesPreview}
+													</dd>
+												</div>
+												<div>
+													<dt className="text-muted-foreground">Range</dt>
+													<dd className="mt-1 font-medium tabular-nums">{approvedSeriesPreview}</dd>
+												</div>
+											</dl>
+										</section>
+									) : null}
+									{formMode === "create" && invoiceSeriesLoading ? (
+										<p role="status" className="text-muted-foreground text-xs">
+											{matchingInvoiceSeries ? "Refreshing" : "Loading"}{" "}
+											{invoiceDocumentLabel(formState.documentType)} numbering…
+										</p>
+									) : null}
+									{formMode === "create" && invoiceSeriesSetupMessage && !matchingInvoiceSeries ? (
+										<div className="space-y-3">
+											<p role="status" className="text-muted-foreground text-sm">
+												{invoiceSeriesSetupMessage}
+											</p>
+											<InvoiceSeriesSetup
+												companyId={formState.companyId}
+												documentType={formState.documentType}
+												canConfigure={Boolean(
+													session?.user &&
+													"isAdmin" in session.user &&
+													session.user.isAdmin === true
+												)}
+												onSaved={handleNumberingSaved}
+											/>
+										</div>
+									) : null}
+									{!setupOptionsLoading && !setupOptionsError && setupOptions.taxes.length === 0 ? (
+										<p className="text-muted-foreground text-sm">
+											No active tax treatments are configured.{" "}
+											<a
+												href="/accounting/tax-configuration"
+												className="text-primary underline underline-offset-4"
+											>
+												Open Tax Configuration
+											</a>{" "}
+											to add the treatments your company uses.
+										</p>
+									) : null}
 									<div className="bg-muted/30 rounded-md border p-3">
-										{issuingScope &&
-										formState.companyId &&
-										(formState.invoiceNo || invoiceSeries) ? (
+										{issuingScope && formState.companyId ? (
 											<InvoicePdfPreview receipt={draftReceiptPreview} />
-										) : (
+										) : issuingScopeLoading ? (
 											<p role="status">Loading company invoice settings…</p>
+										) : (
+											<p className="text-sm">
+												Complete{" "}
+												<a
+													href="/accounting/company-profile"
+													className="text-primary underline underline-offset-4"
+												>
+													Company Profile
+												</a>{" "}
+												to preview your invoice.
+											</p>
 										)}
 									</div>
-									{setupOptionsError ? (
-										<div className="text-destructive text-xs">{setupOptionsError}</div>
-									) : null}
 								</aside>
 							</div>
 						</div>
@@ -3086,7 +3342,7 @@ export default function SalesInvoicePage() {
 								type="button"
 								onClick={submitForm}
 								disabled={
-									!issuingScope ||
+									invoiceSettingsBlocked ||
 									createMutation.isPending ||
 									updateMutation.isPending ||
 									postMutation.isPending

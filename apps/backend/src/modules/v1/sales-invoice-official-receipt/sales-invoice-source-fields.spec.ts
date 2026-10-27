@@ -132,6 +132,6 @@ describe("sales invoice source-document contract", () => {
 		expect(html).toContain("Demo POS Supplier")
 		expect(html).toContain("SENIOR CITIZEN")
 		expect(html).toContain("Delivery Charge")
-		expect(html).toContain("THIS INVOICE/RECEIPT SHALL BE VALID FOR FIVE (5) YEARS")
+		expect(html).not.toContain("THIS INVOICE/RECEIPT SHALL BE VALID FOR FIVE (5) YEARS")
 	})
 })

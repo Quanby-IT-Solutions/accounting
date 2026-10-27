@@ -77,6 +77,10 @@ export type SetupDrafts = Partial<Record<SetupStepKey, SetupDraft>>
 
 export function companyDraftTemplateDefaults(draft?: SetupDraft) {
 	if (!draft) return {}
+	const taxRegime = draft.businessTaxRegime
+		?.trim()
+		.toLowerCase()
+		.replace(/[-\s]+/g, "_")
 	return {
 		brandName: draft.tradeName || draft.legalName || "",
 		brandSubtitle: draft.legalName || "",
@@ -85,5 +89,11 @@ export function companyDraftTemplateDefaults(draft?: SetupDraft) {
 		sellerRegisteredName: draft.legalName || "",
 		sellerTin: draft.tin || "",
 		sellerAddress: draft.businessAddress || "",
+		sellerVatRegistrationType:
+			taxRegime === "vat" || taxRegime === "vat_registered"
+				? ("vat" as const)
+				: taxRegime === "non_vat" || taxRegime === "non_vat_registered"
+					? ("non_vat" as const)
+					: ("unconfigured" as const),
 	}
 }

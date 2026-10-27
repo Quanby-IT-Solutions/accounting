@@ -123,7 +123,7 @@ export class SalesInvoiceOfficialReceiptController {
 	@Implement(v1.salesInvoices.recordPrint)
 	async recordPrint(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.recordPrint).handler(async ({ input }) =>
-			this.service.recordPrint(input, session.user.id)
+			templateResponse(this.service.recordPrint(input, session.user.id))
 		)
 	}
 

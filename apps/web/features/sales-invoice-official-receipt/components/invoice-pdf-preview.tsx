@@ -1,8 +1,9 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { Button } from "@/core/components/ui/button"
+import { getApiErrorMessage } from "@/core/lib/api-error"
 
 import type { ReceiptPreviewData } from "../lib/receipt-template"
 
@@ -21,12 +22,19 @@ export function InvoicePdfPreview({
 	const [error, setError] = useState<string | null>(null)
 	const [attempt, setAttempt] = useState(0)
 	const [exporting, setExporting] = useState(false)
+	const [exportError, setExportError] = useState<string | null>(null)
+	const exportRequest = useRef<object | null>(null)
+	const generation = useRef<AbortController | null>(null)
 	const ready = result?.payload === payload ? result : null
 	useEffect(() => {
 		const controller = new AbortController()
+		generation.current = controller
+		exportRequest.current = null
 		let url: string | undefined
 		setResult(null)
 		setError(null)
+		setExportError(null)
+		setExporting(false)
 		const timer = setTimeout(async () => {
 			try {
 				const response = await fetch("/api/accounting/invoice-pdf", {
@@ -57,18 +65,43 @@ export function InvoicePdfPreview({
 		}
 	}, [payload, attempt])
 	async function download() {
-		if (!ready) return
+		if (!ready || exportRequest.current) return
+		const request = {}
+		const controller = generation.current
+		exportRequest.current = request
 		setExporting(true)
+		setExportError(null)
+		let timeout: ReturnType<typeof setTimeout> | undefined
 		try {
-			await onExport?.()
+			if (onExport) {
+				await Promise.race([
+					onExport(),
+					new Promise<never>((_, reject) => {
+						timeout = setTimeout(
+							() =>
+								reject(new Error("The export could not be recorded in time. Please try again.")),
+							30_000
+						)
+					}),
+				])
+			}
+			if (controller?.signal.aborted || exportRequest.current !== request) return
 			const link = document.createElement("a")
 			link.href = ready.url
 			link.download = `invoice-${String(receipt?.documentNo || invoiceId || "preview").replace(/[^a-zA-Z0-9_-]/g, "-")}.pdf`
 			link.click()
 		} catch (error) {
-			setError(error instanceof Error ? error.message : "Unable to export PDF.")
+			if (!controller?.signal.aborted && exportRequest.current === request) {
+				const fallback = "Unable to record this invoice export. Please try again."
+				const message = getApiErrorMessage(error, fallback)
+				setExportError(message === "Internal server error" ? fallback : message)
+			}
 		} finally {
-			setExporting(false)
+			if (timeout) clearTimeout(timeout)
+			if (exportRequest.current === request) {
+				exportRequest.current = null
+				if (!controller?.signal.aborted) setExporting(false)
+			}
 		}
 	}
 	return (
@@ -89,6 +122,20 @@ export function InvoicePdfPreview({
 					{exporting ? "Exporting…" : "Download / Export PDF"}
 				</Button>
 			</div>
+			{exportError ? (
+				<div role="alert" className="text-destructive rounded-lg border p-4 text-sm">
+					{exportError}
+					<Button
+						type="button"
+						variant="outline"
+						className="ml-3"
+						onClick={download}
+						disabled={exporting}
+					>
+						Retry export
+					</Button>
+				</div>
+			) : null}
 			{error ? (
 				<div role="alert" className="text-destructive rounded-lg border p-4 text-sm">
 					{error}

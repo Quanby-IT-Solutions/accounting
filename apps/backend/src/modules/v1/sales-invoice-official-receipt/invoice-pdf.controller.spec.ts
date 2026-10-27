@@ -1,0 +1,88 @@
+import { DEFAULT_RECEIPT_TEMPLATE } from "@repo/contracts/receipt-template"
+
+import { InvoicePdfController } from "./invoice-pdf.controller"
+import { qlegalReceiptPreview, renderInvoicePdf } from "./qlegal-invoice-pdf"
+
+jest.mock("@thallesp/nestjs-better-auth", () => ({ Session: () => () => undefined }))
+jest.mock("./qlegal-invoice-pdf", () => ({
+	renderInvoicePdf: jest.fn(),
+	qlegalReceiptPreview: jest.fn(),
+}))
+
+it.each(["vat", "non_vat", "unconfigured"] as const)(
+	"overrides draft seller registration with the company's saved %s status before rendering the PDF",
+	async sellerVatRegistrationType => {
+		const template = { ...DEFAULT_RECEIPT_TEMPLATE, sellerVatRegistrationType }
+		const service = {
+			getTemplate: jest.fn().mockResolvedValue(template),
+			assertInvoiceScope: jest.fn().mockResolvedValue(undefined),
+		}
+		const controller = new InvoicePdfController(service as never)
+		jest.mocked(renderInvoicePdf).mockResolvedValue(Buffer.from("test-pdf"))
+		await controller.pdf(
+			{
+				receipt: {
+					companyId: "client-company",
+					documentNo: "000001",
+					branchId: "",
+					terminalId: "",
+					customerName: "Customer",
+					transactionDate: "2026-10-27",
+					salesType: "cash",
+					documentLabel: "Sales Invoice",
+					description: "Service",
+					quantity: 1,
+					unitPrice: 100,
+					grossAmount: 100,
+					discountAmount: 0,
+					vatableSales: 100,
+					outputVat: 0,
+					netAmount: 100,
+					sellerVatRegistrationType: sellerVatRegistrationType === "vat" ? "non_vat" : "vat",
+					isDraft: false,
+				},
+			},
+			{ user: { id: "client-admin" } } as never
+		)
+		expect(service.getTemplate).toHaveBeenCalledWith(
+			"client-company",
+			"vat_invoice",
+			"client-admin"
+		)
+		expect(service.assertInvoiceScope).toHaveBeenCalledWith("client-company", "sales_invoice")
+		expect(renderInvoicePdf).toHaveBeenLastCalledWith(
+			expect.objectContaining({ sellerVatRegistrationType, isDraft: true }),
+			expect.objectContaining({ sellerVatRegistrationType })
+		)
+	}
+)
+
+it.each(["draft", "posted", "paid"])(
+	"uses the saved invoice's %s status for its PDF watermark",
+	async status => {
+		const invoice = { id: 3, companyId: "client-company", status }
+		const template = { ...DEFAULT_RECEIPT_TEMPLATE, showDraftBadge: false }
+		const service = {
+			get: jest.fn().mockResolvedValue(invoice),
+			preview: jest.fn().mockResolvedValue({}),
+			getTemplate: jest.fn().mockResolvedValue(template),
+		}
+		jest
+			.mocked(qlegalReceiptPreview)
+			.mockReturnValue({
+				companyId: invoice.companyId,
+				documentNo: "000003",
+				isDraft: status === "draft",
+			} as never)
+		jest.mocked(renderInvoicePdf).mockResolvedValue(Buffer.from("test-pdf"))
+		await new InvoicePdfController(service as never).pdf({ id: 3 }, {
+			user: { id: "actor-a" },
+		} as never)
+		expect(service.get).toHaveBeenCalledWith(3, "actor-a")
+		expect(service.preview).toHaveBeenCalledWith(3, "actor-a")
+		expect(renderInvoicePdf).toHaveBeenLastCalledWith(
+			expect.objectContaining({ isDraft: status === "draft" }),
+			expect.anything()
+		)
+	}
+)

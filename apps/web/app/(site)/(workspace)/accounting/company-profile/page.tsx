@@ -1,5 +1,7 @@
 "use client"
 
+import { getCompanyReadinessIssues } from "@repo/contracts/company-readiness"
+
 import { getApiErrorMessage } from "@/core/lib/api-error"
 
 import {
@@ -83,6 +85,7 @@ const COMPANY_FORM_SECTIONS: readonly SetupFormSection[] = [
 			"defaultGoodsInvoiceTitle",
 			"defaultServicesInvoiceTitle",
 			"rdoCode",
+			"birCertificateOfRegistrationNo",
 			"ptuAccreditationNo",
 			"posSupplierAccreditationNo",
 		],
@@ -211,6 +214,50 @@ function deriveBirDraft(draft: SetupRecord): SetupRecord {
 	}
 }
 
+function getCompanyProfileReadinessIssues(record: SetupRecord): Record<string, string> {
+	const taxRegime =
+		record.businessTaxRegime === "VAT registered"
+			? "vat"
+			: record.businessTaxRegime === "Non-VAT"
+				? "non_vat"
+				: record.businessTaxRegime
+	const issues = Object.fromEntries(
+		getCompanyReadinessIssues({
+			...record,
+			status: String(record.status ?? "")
+				.toLowerCase()
+				.replace(/\s+/g, "_"),
+			businessTaxRegime: taxRegime,
+		}).map(issue => [issue.field, issue.message])
+	)
+	if (issues.status) {
+		issues.status =
+			record.status === "Draft"
+				? "Save the completed company profile to activate it before live invoicing."
+				: "This company profile is not Active. Ask your administrator to review its status before live invoicing."
+	}
+	if (record.tin?.trim() && !TIN_PATTERN.test(record.tin.trim()))
+		issues.tin =
+			"Enter a TIN in the format 000-000-000-00000, including the five-digit branch suffix."
+	if (record.branchCode?.trim() && !/^\d{5}$/.test(record.branchCode))
+		issues.branchCode = "Branch Code must contain exactly five digits."
+	if (record.tinIssuanceDate && !isCertificateDate(record.tinIssuanceDate))
+		issues.tinIssuanceDate = "Enter a valid TIN Issuance Date."
+	if (record.businessRegistrationDate && !isCertificateDate(record.businessRegistrationDate))
+		issues.businessRegistrationDate =
+			"Enter a valid Business Registration Date, or leave this optional reference empty."
+	if (
+		record.registeredEmail?.trim() &&
+		!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(record.registeredEmail.trim())
+	)
+		issues.registeredEmail = "Enter a valid Registered Email address."
+	if (record.taxRelief === "yes" && !record.taxReliefDetails?.trim())
+		issues.taxReliefDetails = "Enter the details or legal basis for the tax relief you selected."
+	const taxError = validateRegisteredTaxes(record.registeredTaxTypes)
+	if (taxError) issues.registeredTaxTypes = taxError
+	return issues
+}
+
 function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 	const active = rows.find(row => row.status === "Active")
 	const requiredBirFields = [
@@ -283,7 +330,8 @@ export default function CompanyProfilePage() {
 			maxRecords={1}
 			profileLayout
 			formSections={COMPANY_FORM_SECTIONS}
-			formDescription="Update your company’s registered details. Fields marked with an asterisk are required."
+			getReadinessIssues={getCompanyProfileReadinessIssues}
+			formDescription="Red highlights show details to complete or correct. Fields marked with an asterisk are required for setup; RDO Code is also required before live invoicing."
 			columns={[
 				{ key: "legalName", label: "Name of Taxpayer", subKey: "tradeName" },
 				{ key: "logoUrl", label: "Logo", subKey: "logoAlt" },
@@ -321,8 +369,19 @@ export default function CompanyProfilePage() {
 				},
 				{
 					key: "rdoCode",
-					label: "RDO Code (optional)",
+					label: "RDO Code",
+					requiredForLive: true,
 					placeholder: "Revenue District Office code",
+					helpText:
+						"Required for live invoicing and tax finalization. You can save your profile while completing this field.",
+				},
+				{
+					key: "birCertificateOfRegistrationNo",
+					label: "Legacy COR reference (optional)",
+					keepVisibleWhileEditing: true,
+					visibleWhen: record => Boolean(record.birCertificateOfRegistrationNo?.trim()),
+					helpText:
+						"An existing reference saved with this profile. Clear any placeholder, or keep the actual reference if available. This is not required from your certificate.",
 				},
 				{
 					key: "ptuAccreditationNo",
@@ -444,7 +503,11 @@ export default function CompanyProfilePage() {
 					required: true,
 					options: TAX_RELIEF_OPTIONS,
 				},
-				{ key: "taxReliefDetails", label: "Tax Relief Details / Legal Basis" },
+				{
+					key: "taxReliefDetails",
+					label: "Tax Relief Details / Legal Basis",
+					helpText: "Required only when you select Yes for tax relief.",
+				},
 			]}
 			metrics={rows => [
 				{ label: "Profiles", value: String(rows.length), detail: "Total company profile records." },
@@ -495,6 +558,7 @@ export default function CompanyProfilePage() {
 						"dtiPsicDescriptor",
 						"registeredTaxTypes",
 						"rdoCode",
+						"birCertificateOfRegistrationNo",
 						"ptuAccreditationNo",
 						"posSupplierAccreditationNo",
 						"businessTaxRegime",
@@ -510,6 +574,7 @@ export default function CompanyProfilePage() {
 			validationNotes={[
 				"TIN must follow the format 000-000-000-00000, including the five-digit branch suffix.",
 				"Use the taxpayer name, TIN issuance date, registering office, and registered address printed on your certificate.",
+				"RDO Code is required for live invoicing and tax finalization. Optional COR reference details may remain empty.",
 				"PTU No. is optional and belongs to your company. The optional system supplier accreditation number is filled automatically and locked.",
 				"Business Tax Registration controls whether this company may generate 2550Q (VAT) or 2551Q (Non-VAT).",
 				"Record the COR taxpayer type, PSIC, registered activity, category, and business registration date when available.",
@@ -577,6 +642,8 @@ export default function CompanyProfilePage() {
 					return "Enter a valid Business Registration Date."
 				const registeredTaxError = validateRegisteredTaxes(draft.registeredTaxTypes)
 				if (registeredTaxError) return registeredTaxError
+				if (draft.taxRelief === "yes" && !draft.taxReliefDetails?.trim())
+					return "Tax Relief Details / Legal Basis is required when availing of tax relief."
 				const duplicateTin = rows.some(row => row.tin === tin && row.id !== draft.id)
 				if (duplicateTin) return "TIN must be unique across all company profiles."
 				if (draft.status === "Active") {

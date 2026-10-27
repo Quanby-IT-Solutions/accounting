@@ -15,6 +15,32 @@ function serviceFixture() {
 }
 
 describe("client invoice template identity", () => {
+	it.each([
+		["non_vat", "vat_invoice"],
+		["vat", "non_vat_invoice"],
+		["unconfigured", "vat_invoice"],
+	])(
+		"takes seller registration %s from the company independently of stored template %s",
+		(businessTaxRegime, templateType) => {
+			const service = serviceFixture()
+			const stored = {
+				...DEFAULT_RECEIPT_TEMPLATE,
+				id: 7,
+				companyId: "company-a",
+				templateType,
+				sellerVatRegistrationType: "vat",
+			}
+			const snapshot = { ...stored }
+			const result = (service as any).mapReceiptTemplate(
+				stored,
+				{ id: "company-a", businessTaxRegime },
+				templateType
+			)
+			expect(result.sellerVatRegistrationType).toBe(businessTaxRegime)
+			expect(stored).toEqual(snapshot)
+		}
+	)
+
 	it.each(["PENDING:private-company-id", "TMP-private-company-id"])(
 		"leaves skipped company identity blank without exposing %s",
 		tin => {

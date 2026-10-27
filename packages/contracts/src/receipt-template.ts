@@ -1,4 +1,7 @@
+export type SellerVatRegistrationType = "vat" | "non_vat" | "unconfigured"
+
 export type ReceiptTemplateSettings = {
+	sellerVatRegistrationType?: SellerVatRegistrationType
 	templateType:
 		| "vat_invoice"
 		| "non_vat_invoice"
@@ -28,6 +31,7 @@ export type ReceiptPreviewData = {
 	sellerRegisteredName?: string
 	sellerTradeName?: string
 	sellerTin?: string
+	sellerVatRegistrationType?: SellerVatRegistrationType
 	sellerAddress?: string
 	sellerBranchCode?: string
 	sellerSoftwareVersion?: string
@@ -162,6 +166,12 @@ export function sanitizeReceiptTemplate(
 	return {
 		...DEFAULT_RECEIPT_TEMPLATE,
 		...input,
+		sellerVatRegistrationType:
+			input.sellerVatRegistrationType === "vat" ||
+			input.sellerVatRegistrationType === "non_vat" ||
+			input.sellerVatRegistrationType === "unconfigured"
+				? input.sellerVatRegistrationType
+				: undefined,
 		templateType,
 		brandName: String(input.brandName || DEFAULT_RECEIPT_TEMPLATE.brandName).slice(0, 80),
 		brandSubtitle: String(input.brandSubtitle || DEFAULT_RECEIPT_TEMPLATE.brandSubtitle).slice(
@@ -206,7 +216,16 @@ export function buildReceiptDocumentMarkup(
 	const isZeroRated = settings.templateType === "vat_zero_rated_invoice"
 	const isMixedNonVat = settings.templateType === "non_vat_mixed_invoice"
 	const isPaymentReceipt = settings.templateType === "payment_receipt"
-	const usesSimplifiedVatTotals = isNonVat || isVatExempt || isZeroRated || isMixedNonVat
+	// Seller registration comes from the company profile, independently of this
+	// transaction's VAT treatment or the chosen layout. Omitted status is legacy.
+	const sellerVatRegistrationType =
+		receipt.sellerVatRegistrationType ?? settings.sellerVatRegistrationType
+	const sellerIsNonVat =
+		sellerVatRegistrationType === "non_vat" ||
+		(sellerVatRegistrationType === undefined && (isNonVat || isMixedNonVat))
+	const sellerRegistrationUnknown = sellerVatRegistrationType === "unconfigured"
+	const usesSimplifiedVatTotals =
+		sellerIsNonVat || isNonVat || isVatExempt || isZeroRated || isMixedNonVat
 	const documentTitle = receipt.documentLabel || settings.documentTitle
 	const safeDocumentTitle = escapeReceiptHtml(documentTitle)
 	const normalizedDocumentTitle = documentTitle.trim().toLowerCase()
@@ -241,18 +260,29 @@ export function buildReceiptDocumentMarkup(
 		Math.max(amountNetOfVat - scPwdDiscount - withholdingTax + additionalVat, 0)
 	const formTitle = isPaymentReceipt
 		? "PAYMENT RECEIPT"
-		: isZeroRated
-			? "VAT INVOICE - ZERO-RATED SALE"
-			: isVatExempt
-				? "VAT INVOICE - VAT EXEMPT SALE"
-				: isMixedNonVat
+		: sellerRegistrationUnknown
+			? "INVOICE"
+			: sellerIsNonVat
+				? isMixedNonVat
 					? "NON-VAT INVOICE<br />MIXED SALES TRANSACTION"
-					: isNonVat
-						? "NON-VAT INVOICE"
+					: "NON-VAT INVOICE"
+				: isZeroRated
+					? "VAT INVOICE - ZERO-RATED SALE"
+					: isVatExempt
+						? "VAT INVOICE - VAT EXEMPT SALE"
 						: "VAT INVOICE"
 	const formTitleMarkup =
-		formTitle === "VAT INVOICE" ? "" : `<div class="qb-receipt-vat-title">${formTitle}</div>`
-	const titleSubtitle = isZeroRated ? "ZERO-RATED SALE" : isVatExempt ? "VAT-EXEMPT SALE" : ""
+		formTitle === "VAT INVOICE" || formTitle === "INVOICE"
+			? ""
+			: `<div class="qb-receipt-vat-title">${formTitle}</div>`
+	const titleSubtitle =
+		sellerIsNonVat || sellerRegistrationUnknown
+			? ""
+			: isZeroRated
+				? "ZERO-RATED SALE"
+				: isVatExempt
+					? "VAT-EXEMPT SALE"
+					: ""
 	const transactionDate = escapeReceiptHtml(formatReceiptDate(receipt.transactionDate))
 	const dateIssued = escapeReceiptHtml(formatReceiptDate(receipt.dateIssued || ""))
 	const lineRows = previewLines
@@ -293,7 +323,9 @@ export function buildReceiptDocumentMarkup(
 	const sellerTin = receipt.sellerTin || settings.sellerTin || "-"
 	const sellerAddress =
 		receipt.sellerAddress || settings.sellerAddress || receipt.branchAddress || "-"
-	const sellerRegistration = `${isNonVat || isMixedNonVat ? "NON-VAT" : "VAT"} REGISTERED TIN ${sellerTin}`
+	const sellerRegistration = sellerRegistrationUnknown
+		? `TIN ${sellerTin}`
+		: `${sellerIsNonVat ? "NON-VAT" : "VAT"} REGISTERED TIN ${sellerTin}`
 	const statutoryDiscounts = receipt.discountDetails ?? []
 	const statutoryDiscountMarkup = statutoryDiscounts.length
 		? `<section class="qb-receipt-statutory-discounts"><strong>STATUTORY / QUALIFIED DISCOUNT EVIDENCE</strong>${statutoryDiscounts
@@ -319,8 +351,7 @@ export function buildReceiptDocumentMarkup(
 			<div>MIN: ${escapeReceiptHtml(receipt.min || "-")}<br />POS SERIAL NO.: ${escapeReceiptHtml(receipt.serialNo || "-")}<br />TERMINAL: ${escapeReceiptHtml(receipt.terminalCode || "-")}</div>
 			<div>BIR FINAL PERMIT TO USE NO.: ${escapeReceiptHtml(receipt.ptuNo || "-")}<br />DATE ISSUED: ${dateIssued}<br />APPROVED SERIES: ${escapeReceiptHtml(receipt.approvedInclusiveSeries || "-")}</div>
 			<div>ACCREDITED POS SUPPLIER: ${escapeReceiptHtml(receipt.posSupplierName || "CONFIGURATION REQUIRED")}<br />${escapeReceiptHtml(receipt.posSupplierAddress || "Supplier address required")}<br />TIN: ${escapeReceiptHtml(receipt.posSupplierTin || "-")} · ACCREDITATION NO.: ${escapeReceiptHtml(receipt.posSupplierAccreditationNo || "-")}<br />ACCREDITATION ISSUED: ${escapeReceiptHtml(formatReceiptDate(receipt.posSupplierAccreditationIssuedAt || ""))} · VALID UNTIL: ${escapeReceiptHtml(formatReceiptDate(receipt.posSupplierAccreditationValidUntil || ""))}</div>
-		</section>
-		<div class="qb-receipt-validity">THIS INVOICE/RECEIPT SHALL BE VALID FOR FIVE (5) YEARS FROM THE DATE OF THE PERMIT TO USE.</div>`
+		</section>`
 
 	if (isPaymentReceipt) {
 		return `
@@ -335,7 +366,7 @@ export function buildReceiptDocumentMarkup(
 						<div>
 							<div class="qb-receipt-brand">${escapeReceiptHtml(settings.brandName)}</div>
 							<div class="qb-receipt-strong">${escapeReceiptHtml(sellerRegisteredName)}</div>
-							<div class="qb-receipt-muted">REG TIN ${escapeReceiptHtml(sellerTin)}</div>
+							<div class="qb-receipt-muted">${escapeReceiptHtml(sellerVatRegistrationType === undefined ? `REG TIN ${sellerTin}` : sellerRegistration)}</div>
 							<div class="qb-receipt-muted">${escapeReceiptHtml(sellerAddress)}</div>
 						</div>
 					</div>
@@ -415,7 +446,7 @@ export function buildReceiptDocumentMarkup(
 							</tbody>
 						</table>
 					`
-		: isNonVat
+		: sellerIsNonVat || isNonVat
 			? `
 						<div class="qb-receipt-received qb-receipt-non-vat-received">
 							<label><span class="qb-receipt-checkbox"></span> Received the amount of</label>
@@ -1107,14 +1138,6 @@ export const RECEIPT_DOCUMENT_CSS = `
 		display: block;
 		font-size: 8px;
 		margin-bottom: 2px;
-	}
-	.qb-receipt-validity {
-		font-size: 8px;
-		font-weight: 700;
-		line-height: 1.2;
-		margin: 8px auto 0;
-		text-align: center;
-		width: 460px;
 	}
 	@media (max-width: 720px) {
 		.qb-receipt-document {

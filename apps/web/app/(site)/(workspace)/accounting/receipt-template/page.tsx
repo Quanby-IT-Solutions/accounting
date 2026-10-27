@@ -94,6 +94,7 @@ function sampleReceiptForTitle(
 		sellerRegisteredName: template.sellerRegisteredName,
 		sellerTradeName: template.brandName,
 		sellerTin: template.sellerTin,
+		sellerVatRegistrationType: template.sellerVatRegistrationType,
 		sellerAddress: template.sellerAddress,
 		isDraft: true,
 		documentNo: templateType === "payment_receipt" ? "6000001" : "5000001",
@@ -119,6 +120,7 @@ function sampleReceiptForTitle(
 
 function templateSnapshot(template: ReceiptTemplateSettings) {
 	return JSON.stringify({
+		sellerVatRegistrationType: template.sellerVatRegistrationType,
 		brandName: template.brandName,
 		templateType: template.templateType,
 		brandSubtitle: template.brandSubtitle,
@@ -228,6 +230,8 @@ export default function ReceiptTemplatePage() {
 			showVatBreakdown: templateQuery.data.showVatBreakdown,
 			showDraftBadge: templateQuery.data.showDraftBadge,
 			...(!templateQuery.data.id ? companyDraftTemplateDefaults(companyDraft) : {}),
+			// A saved company profile is authoritative, even before its first template is saved.
+			sellerVatRegistrationType: templateQuery.data.sellerVatRegistrationType,
 		}
 		setTemplate(loadedTemplate)
 		setSavedSnapshot(templateSnapshot(loadedTemplate))
@@ -427,6 +431,7 @@ export default function ReceiptTemplatePage() {
 				logoAlt: savedTemplate.logoAlt,
 				sellerRegisteredName: savedTemplate.sellerRegisteredName,
 				sellerTin: savedTemplate.sellerTin,
+				sellerVatRegistrationType: savedTemplate.sellerVatRegistrationType,
 				sellerAddress: savedTemplate.sellerAddress,
 				documentTitle: activeDocumentTitle,
 				accentColor: RECEIPT_TEMPLATE_ACCENT_COLOR,

@@ -24,6 +24,10 @@
 		"./password-policy": {
 			"types": "./dist/password-policy.d.ts",
 			"default": "./dist/password-policy.js"
+		},
+		"./company-readiness": {
+			"types": "./dist/company-readiness.d.ts",
+			"default": "./dist/company-readiness.js"
 		}
 	},
 	"scripts": {

@@ -1,41 +1,18 @@
 import { BadRequestException } from "@nestjs/common"
 import { eq } from "drizzle-orm"
 
+import {
+	getCompanyReadinessIssues,
+	type CompanyReadinessProfile,
+} from "@repo/contracts/company-readiness"
 import { createDBClient } from "@repo/db/client"
 import { companies } from "@repo/db/schema"
 
-export function assertLiveCompanyProfile(profile: {
-	status: string
-	tin: string
-	businessAddress: string
-	zipCode: string
-	rdoCode: string
-	birCertificateOfRegistrationNo: string
-	ptuAccreditationNo: string
-	registeredEmail: string
-	registeredPhone: string
-	businessTaxRegime: string
-}) {
-	const required = [
-		profile.tin,
-		profile.businessAddress,
-		profile.zipCode,
-		profile.rdoCode,
-		profile.registeredEmail,
-		profile.registeredPhone,
-	]
-	const values = [...required, profile.birCertificateOfRegistrationNo, profile.ptuAccreditationNo]
-	if (
-		profile.status !== "active" ||
-		profile.businessTaxRegime === "unconfigured" ||
-		required.some(value => !value?.trim()) ||
-		values.some(value =>
-			/\b(sample|placeholder)\b|do[- ]not[- ]file|not[- ]valid|^tmp-/i.test(value)
-		) ||
-		/^0+$/.test(profile.zipCode)
-	) {
+export function assertLiveCompanyProfile(profile: CompanyReadinessProfile) {
+	const issues = getCompanyReadinessIssues(profile)
+	if (issues.length) {
 		throw new BadRequestException(
-			"Live invoicing and tax finalization require a completed company profile with real registration details. Historical review access does not verify registration."
+			`Complete Company Profile before posting invoices or finalizing tax records: ${issues.map(issue => issue.message).join(" ")}`
 		)
 	}
 }

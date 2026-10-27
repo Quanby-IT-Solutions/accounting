@@ -74,12 +74,14 @@ export type SetupFormField = {
 	label: string
 	type?: "text" | "textarea" | "select" | "number" | "date" | "image" | "registered-taxes"
 	required?: boolean
+	requiredForLive?: boolean
 	readOnly?: boolean
 	options?: readonly string[]
 	placeholder?: string
 	helpText?: string
 	fullWidth?: boolean
 	visibleWhen?: (draft: SetupRecord) => boolean
+	keepVisibleWhileEditing?: boolean
 }
 
 export type SetupFormSection = {
@@ -137,6 +139,7 @@ export type SetupModulePageProps = {
 	onboardingDefaultDraft?: Partial<SetupRecord>
 	maxRecords?: number
 	validateDraft?: (draft: SetupRecord, rows: SetupRecord[]) => string | null
+	getReadinessIssues?: (record: SetupRecord) => Record<string, string>
 	deriveDraft?: (draft: SetupRecord, changedKey?: string) => SetupRecord
 	canArchive?: (record: SetupRecord, rows: SetupRecord[]) => string | null
 	initialLoad?: () => Promise<SetupLoadResult>
@@ -318,6 +321,7 @@ export function SetupModulePage({
 	onboardingDefaultDraft,
 	maxRecords,
 	validateDraft,
+	getReadinessIssues,
 	deriveDraft,
 	canArchive,
 	initialLoad,
@@ -365,6 +369,7 @@ export function SetupModulePage({
 				: makeDraft(fields, draftDefaults)
 	)
 	const [formError, setFormError] = useState<string | null>(null)
+	const [focusField, setFocusField] = useState<string | null>(null)
 	const [savedStepAt, setSavedStepAt] = useState<string | null>(null)
 	const [rowActionError, setRowActionError] = useState<string | null>(null)
 	const [isCompletingSetup, setIsCompletingSetup] = useState(false)
@@ -423,6 +428,31 @@ export function SetupModulePage({
 		() => new Map(fields.map(field => [field.key, field] as const)),
 		[fields]
 	)
+
+	function readinessIssues(record: SetupRecord): Record<string, string> {
+		if (!getReadinessIssues) return {}
+		const issues = { ...getReadinessIssues(record) }
+		for (const field of fields) {
+			if (!(field.visibleWhen?.(record) ?? true) || field.readOnly) continue
+			const value = String(record[field.key] ?? "").trim()
+			if (field.required && !value) issues[field.key] ??= `${field.label} is required.`
+			if (value && field.options && !field.options.includes(value))
+				issues[field.key] ??= `Choose a valid ${field.label.toLowerCase()}.`
+		}
+		return issues
+	}
+	const draftIssues = readinessIssues(draft)
+	const profileIssues = profileRecord ? readinessIssues(profileRecord) : {}
+	const selectedIssues = selectedRecord ? readinessIssues(selectedRecord) : {}
+
+	useEffect(() => {
+		if (!focusField || dialogMode !== "edit") return
+		const target = document.getElementById(`${shortTitle.replace(/\s+/g, "-")}-${focusField}`)
+		if (!target) return
+		target.scrollIntoView({ block: "center" })
+		target.focus({ preventScroll: true })
+		setFocusField(null)
+	}, [focusField, dialogMode, shortTitle])
 
 	function applyLoadResult(result: SetupLoadResult) {
 		if (Array.isArray(result)) {
@@ -550,14 +580,73 @@ export function SetupModulePage({
 
 	function profileFieldComplete(field: SetupFormField, record: SetupRecord) {
 		const value = String(record[field.key] ?? "").trim()
-		return Boolean(value && (field.key !== "businessTaxRegime" || value !== "Unconfigured"))
+		return Boolean(
+			value &&
+			(field.key !== "businessTaxRegime" || value !== "Unconfigured") &&
+			!readinessIssues(record)[field.key]
+		)
+	}
+
+	function renderReadinessSummary(
+		record: SetupRecord,
+		issues: Record<string, string>,
+		idPrefix?: string
+	) {
+		const entries = Object.entries(issues)
+		if (!entries.length) return null
+		return (
+			<div className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800 dark:border-red-900/70 dark:bg-red-950/25 dark:text-red-200">
+				<p className="text-sm font-semibold" aria-live="polite">
+					{entries.length} {entries.length === 1 ? "detail needs" : "details need"} attention
+				</p>
+				<p className="mt-1 text-xs leading-5">
+					Complete the highlighted company details for setup and live invoicing. Optional COR
+					references can remain empty. Invoice numbering and other setup steps are configured
+					separately.
+				</p>
+				<div className="mt-3 flex flex-wrap gap-2">
+					{entries.map(([key, message]) => {
+						const field = fieldByKey.get(key)
+						if (!field || field.readOnly || !(field.visibleWhen?.(record) ?? true))
+							return (
+								<p key={key} className="w-full text-xs leading-5">
+									{message}
+								</p>
+							)
+						return (
+							<button
+								type="button"
+								key={key}
+								className="rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs font-medium text-red-800 transition-colors hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200 dark:hover:bg-red-900/40"
+								title={message}
+								onClick={() => {
+									if (!idPrefix) {
+										openEdit(rows.find(row => row.id === record.id) ?? record)
+										setFocusField(key)
+										return
+									}
+									const target = document.getElementById(`${idPrefix}-${key}`)
+									target?.scrollIntoView({ block: "center" })
+									target?.focus({ preventScroll: true })
+								}}
+							>
+								{field.label}
+							</button>
+						)
+					})}
+				</div>
+			</div>
+		)
 	}
 
 	function renderProfileField(field: SetupFormField, idPrefix: string) {
 		const id = `${idPrefix}-${field.key}`
+		const issue = draftIssues[field.key]
+		const describedBy =
+			[field.helpText && `${id}-help`, issue && `${id}-error`].filter(Boolean).join(" ") ||
+			undefined
 		const disabled = isSaving || isCompletingSetup || isUploadingImage
-		const inputClass =
-			"h-11 rounded-xl border-slate-200 bg-white px-3 text-sm shadow-none placeholder:text-slate-500 dark:placeholder:text-slate-400 focus-visible:border-[#204888] focus-visible:ring-[#204888]/10 dark:border-border dark:bg-background"
+		const inputClass = `h-11 rounded-xl px-3 text-sm shadow-none placeholder:text-slate-500 dark:placeholder:text-slate-400 ${issue ? "border-red-400 bg-red-50/50 focus-visible:border-red-500 focus-visible:ring-red-500/15 dark:border-red-700 dark:bg-red-950/20" : "border-slate-200 bg-white focus-visible:border-[#204888] focus-visible:ring-[#204888]/10 dark:border-border dark:bg-background"}`
 		return (
 			<div
 				key={field.key}
@@ -572,12 +661,19 @@ export function SetupModulePage({
 			>
 				<Label
 					htmlFor={id}
-					className="mb-2 block text-[13px] font-medium text-slate-700 dark:text-slate-200"
+					className={`mb-2 block text-[13px] font-medium ${issue ? "text-red-700 dark:text-red-300" : "text-slate-700 dark:text-slate-200"}`}
 				>
 					{field.label}
 					{field.required ? (
 						<span className="ml-1 text-[#d72f35]" aria-hidden="true">
 							*
+						</span>
+					) : null}
+					{field.requiredForLive ? (
+						<span
+							className={`ml-2 text-[10px] font-medium ${issue ? "text-red-700 dark:text-red-300" : "text-slate-500 dark:text-slate-400"}`}
+						>
+							Required for live use
 						</span>
 					) : null}
 					{field.readOnly ? (
@@ -589,6 +685,7 @@ export function SetupModulePage({
 				{field.type === "registered-taxes" ? (
 					<CompanyRegisteredTaxesEditor
 						id={id}
+						invalid={Boolean(issue)}
 						value={fieldValue(field.key, draft)}
 						disabled={disabled || field.readOnly}
 						onChange={value => updateDraftValue(field.key, value)}
@@ -610,7 +707,8 @@ export function SetupModulePage({
 						readOnly={field.readOnly}
 						disabled={disabled || field.readOnly}
 						required={field.required}
-						aria-describedby={field.helpText ? `${id}-help` : undefined}
+						aria-invalid={issue ? true : undefined}
+						aria-describedby={describedBy}
 						onChange={event => updateDraftValue(field.key, event.target.value)}
 						className={`${inputClass} min-h-24 resize-y py-3`}
 					/>
@@ -620,7 +718,8 @@ export function SetupModulePage({
 						value={fieldValue(field.key, draft)}
 						disabled={disabled || field.readOnly}
 						required={field.required}
-						aria-describedby={field.helpText ? `${id}-help` : undefined}
+						aria-invalid={issue ? true : undefined}
+						aria-describedby={describedBy}
 						onChange={event => updateDraftValue(field.key, event.target.value)}
 						className={`${inputClass} text-foreground w-full border outline-none focus-visible:ring-4`}
 					>
@@ -651,12 +750,21 @@ export function SetupModulePage({
 							disabled={disabled || field.readOnly}
 							required={field.required}
 							placeholder={field.placeholder}
-							aria-describedby={field.helpText ? `${id}-help` : undefined}
+							aria-invalid={issue ? true : undefined}
+							aria-describedby={describedBy}
 							onChange={event => updateDraftValue(field.key, event.target.value)}
 							className={`${inputClass} ${field.readOnly ? "bg-slate-50 text-slate-500" : ""}`}
 						/>
 					</div>
 				)}
+				{issue ? (
+					<p
+						id={`${id}-error`}
+						className="mt-2 text-xs leading-5 font-medium text-red-700 dark:text-red-300"
+					>
+						{issue}
+					</p>
+				) : null}
 				{field.helpText ? (
 					<p
 						id={`${id}-help`}
@@ -670,8 +778,9 @@ export function SetupModulePage({
 	}
 
 	function renderProfileForm(idPrefix: string, showRail = false) {
+		idPrefix = idPrefix.replace(/\s+/g, "-")
 		const requiredFields = fields.filter(
-			field => field.required && (field.visibleWhen?.(draft) ?? true)
+			field => (field.required || field.requiredForLive) && (field.visibleWhen?.(draft) ?? true)
 		)
 		const completedFields = requiredFields.filter(field =>
 			profileFieldComplete(field, draft)
@@ -724,9 +833,18 @@ export function SetupModulePage({
 							{formSections.map((section, index) => {
 								const required = section.fields
 									.map(key => fieldByKey.get(key))
-									.filter((field): field is SetupFormField => Boolean(field?.required))
+									.filter((field): field is SetupFormField =>
+										Boolean(
+											field &&
+											(field.required || field.requiredForLive) &&
+											(field.visibleWhen?.(draft) ?? true)
+										)
+									)
+								const issueCount = section.fields.filter(key => draftIssues[key]).length
 								const complete =
-									required.length > 0 && required.every(field => profileFieldComplete(field, draft))
+									!issueCount &&
+									required.length > 0 &&
+									required.every(field => profileFieldComplete(field, draft))
 								return (
 									<a
 										key={section.id}
@@ -734,7 +852,7 @@ export function SetupModulePage({
 										className="group text-foreground dark:hover:bg-card flex items-center gap-3 rounded-xl px-3 py-3 text-[13px] font-medium transition-colors hover:bg-white hover:text-[#204888] focus-visible:outline-2 focus-visible:outline-[#204888] dark:hover:text-blue-200"
 									>
 										<span
-											className={`flex size-7 shrink-0 items-center justify-center rounded-lg border text-[11px] ${complete ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "dark:border-border dark:bg-card border-slate-200 bg-white text-slate-500 dark:text-slate-400"}`}
+											className={`flex size-7 shrink-0 items-center justify-center rounded-lg border text-[11px] ${issueCount ? "border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300" : complete ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "dark:border-border dark:bg-card border-slate-200 bg-white text-slate-500 dark:text-slate-400"}`}
 										>
 											{complete ? (
 												<HugeiconsIcon icon={CheckmarkCircle02Icon} className="size-4" />
@@ -743,6 +861,11 @@ export function SetupModulePage({
 											)}
 										</span>
 										{section.title}
+										{issueCount ? (
+											<span className="ml-auto text-xs text-red-700 dark:text-red-300">
+												{issueCount}
+											</span>
+										) : null}
 									</a>
 								)
 							})}
@@ -750,12 +873,13 @@ export function SetupModulePage({
 					</aside>
 				) : null}
 				<div className="min-w-0 space-y-5">
+					{renderReadinessSummary(draft, draftIssues, idPrefix)}
 					{formSections.map((section, index) => (
 						<section
 							key={section.id}
 							id={`${idPrefix}-${section.id}`}
 							aria-labelledby={`${idPrefix}-${section.id}-title`}
-							className="dark:border-border dark:bg-card scroll-mt-6 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_2px_8px_-4px_rgba(15,23,42,0.10)]"
+							className={`dark:bg-card scroll-mt-6 overflow-hidden rounded-2xl border bg-white shadow-[0_2px_8px_-4px_rgba(15,23,42,0.10)] ${section.fields.some(key => draftIssues[key]) ? "border-red-200 dark:border-red-900/70" : "dark:border-border border-slate-200/90"}`}
 						>
 							<div className="dark:border-border flex items-start gap-3 border-b border-slate-100 px-5 py-5 sm:px-6">
 								<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[#204888]/7 text-xs font-semibold text-[#204888] dark:text-blue-300">
@@ -768,6 +892,11 @@ export function SetupModulePage({
 									>
 										{section.title}
 									</h2>
+									{section.fields.some(key => draftIssues[key]) ? (
+										<p className="mt-1 text-xs font-medium text-red-700 dark:text-red-300">
+											{section.fields.filter(key => draftIssues[key]).length} to complete or correct
+										</p>
+									) : null}
 									<p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
 										{section.description}
 									</p>
@@ -777,7 +906,13 @@ export function SetupModulePage({
 								{section.fields
 									.map(key => fieldByKey.get(key))
 									.filter((field): field is SetupFormField =>
-										Boolean(field && (field.visibleWhen?.(draft) ?? true))
+										Boolean(
+											field &&
+											((field.visibleWhen?.(draft) ?? true) ||
+												(field.keepVisibleWhileEditing &&
+													selectedRecord &&
+													(field.visibleWhen?.(selectedRecord) ?? true)))
+										)
 									)
 									.map(field => renderProfileField(field, idPrefix))}
 							</div>
@@ -800,6 +935,7 @@ export function SetupModulePage({
 	}
 
 	function openEdit(record: SetupRecord) {
+		setFocusField(null)
 		setSelectedRecord(record)
 		const normalized = {
 			...record,
@@ -1201,6 +1337,7 @@ export function SetupModulePage({
 
 				{dialogMode === "view" && selectedRecord ? (
 					<div className="grid gap-4">
+						{renderReadinessSummary(selectedRecord, selectedIssues)}
 						{previewSections.map(section => (
 							<div key={section.title} className="rounded-lg border p-4">
 								<h3 className="font-semibold">{section.title}</h3>
@@ -1214,11 +1351,7 @@ export function SetupModulePage({
 											return (
 												<div
 													key={fieldKey}
-													className={
-														field?.fullWidth || field?.type === "textarea"
-															? "sm:col-span-2"
-															: undefined
-													}
+													className={`${field?.fullWidth || field?.type === "textarea" ? "sm:col-span-2" : ""} ${selectedIssues[fieldKey] ? "rounded-lg border border-red-200 bg-red-50 p-3 dark:border-red-900 dark:bg-red-950/20" : ""}`}
 												>
 													<div className="text-muted-foreground text-xs font-medium">
 														{field?.label ?? fieldKey}
@@ -1226,6 +1359,11 @@ export function SetupModulePage({
 													<div className="mt-1 text-sm font-medium">
 														{recordValue(fieldKey, selectedRecord) || "-"}
 													</div>
+													{selectedIssues[fieldKey] ? (
+														<p className="mt-2 text-xs leading-5 text-red-700 dark:text-red-300">
+															{selectedIssues[fieldKey]}
+														</p>
+													) : null}
 												</div>
 											)
 										})}
@@ -1827,17 +1965,23 @@ export function SetupModulePage({
 								))}
 							</dl>
 						</section>
+						{renderReadinessSummary(profileRecord, profileIssues)}
 						<div className="grid items-start gap-5 xl:grid-cols-2">
 							{formSections.map((section, index) => (
 								<section
 									key={section.id}
-									className="dark:border-border dark:bg-card overflow-hidden rounded-2xl border border-slate-200 bg-white"
+									className={`dark:bg-card overflow-hidden rounded-2xl border bg-white ${section.fields.some(key => profileIssues[key]) ? "border-red-200 dark:border-red-900/70" : "dark:border-border border-slate-200"}`}
 								>
 									<div className="dark:border-border flex items-center gap-3 border-b border-slate-100 px-5 py-4">
 										<span className="flex size-7 items-center justify-center rounded-lg bg-[#204888]/7 text-[11px] font-semibold text-[#204888] dark:text-blue-300">
 											0{index + 1}
 										</span>
 										<h3 className="text-sm font-semibold">{section.title}</h3>
+										{section.fields.some(key => profileIssues[key]) ? (
+											<span className="ml-auto text-xs font-medium text-red-700 dark:text-red-300">
+												Needs attention
+											</span>
+										) : null}
 									</div>
 									<dl className="grid gap-x-6 gap-y-5 p-5 sm:grid-cols-2">
 										{section.fields
@@ -1846,12 +1990,7 @@ export function SetupModulePage({
 											.map(key => (
 												<div
 													key={key}
-													className={
-														fieldByKey.get(key)?.fullWidth ||
-														fieldByKey.get(key)?.type === "textarea"
-															? "min-w-0 sm:col-span-2"
-															: "min-w-0"
-													}
+													className={`min-w-0 ${fieldByKey.get(key)?.fullWidth || fieldByKey.get(key)?.type === "textarea" ? "sm:col-span-2" : ""} ${profileIssues[key] ? "rounded-lg border border-red-200 bg-red-50 p-3 dark:border-red-900 dark:bg-red-950/20" : ""}`}
 												>
 													<dt className="text-xs text-slate-500 dark:text-slate-400">
 														{fieldLabel(key)}
@@ -1862,6 +2001,11 @@ export function SetupModulePage({
 																Not provided
 															</span>
 														)}
+														{profileIssues[key] ? (
+															<p className="mt-2 text-xs leading-5 text-red-700 dark:text-red-300">
+																{profileIssues[key]}
+															</p>
+														) : null}
 													</dd>
 												</div>
 											))}

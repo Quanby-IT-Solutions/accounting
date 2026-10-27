@@ -30,6 +30,7 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 		sellerRegisteredName: preview.taxpayerName,
 		sellerTradeName: preview.tradeName,
 		sellerTin: preview.tin,
+		sellerVatRegistrationType: preview.sellerVatRegistrationType,
 		sellerAddress: preview.registeredAddress,
 		sellerBranchCode: preview.branchCode,
 		sellerSoftwareVersion: preview.softwareVersion,
@@ -149,13 +150,18 @@ export async function buildInvoicePdfHtml(
 		.qb-receipt-preview-fit .qb-receipt-document {
 			zoom: 1.3397; width: 536px; height: 781.2px;
 			min-height: 0; margin: 0; padding: 0; overflow: visible;
+			display: flex; flex-direction: column;
 		}
 		.qb-receipt-preview-fit .qb-receipt-form {
-			display: flex; flex-direction: column; height: 100%;
+			/* Non-VAT and special-sale headings sit above the form. Reserve their
+			   height within A4 instead of adding them to a full-page form. */
+			display: flex; flex-direction: column;
+			flex: 1 1 auto; min-height: 0; height: auto;
 		}
 		.qb-receipt-preview-fit .qb-receipt-lines { flex: 1; }
-		.qb-receipt-preview-fit .qb-receipt-compliance { margin-top: auto; }
-		.qb-receipt-preview-fit .qb-receipt-validity { max-width: 100%; }
+		.qb-receipt-preview-fit .qb-receipt-compliance {
+			margin-top: auto; flex-shrink: 0; break-inside: avoid;
+		}
 		</style>`
 		)
 		.replace(

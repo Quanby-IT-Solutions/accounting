@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm"
+import { and, eq, inArray, sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import { documentSeries } from "@repo/db/schema"
@@ -48,11 +48,7 @@ export async function GET(session: DataSession): Promise<Response> {
 }
 
 type SeriesDocType =
-	| "invoice"
-	| "sales_invoice"
-	| "service_invoice"
-	| "billing_invoice"
-	| "payment_receipt"
+	"invoice" | "sales_invoice" | "service_invoice" | "billing_invoice" | "payment_receipt"
 
 const VALID_DOC_TYPES: SeriesDocType[] = [
 	"invoice",
@@ -75,79 +71,178 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 			return Response.json({ message: "Company not found." }, { status: 404 })
 		}
 
-		const body = (await request.json()) as {
-			terminalId?: number
-			branchId?: number
-			documentType?: string
-			documentTitle?: string
-			prefix?: string
-			startNo?: number
-			nextNo?: number
-			endNo?: number
-			atpNo?: string
-			ptuNo?: string
-			dateIssued?: string
-			isVat?: boolean
-			isPrimary?: boolean
-			notes?: string
+		const payload: unknown = await request.json().catch(() => null)
+		if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+			return Response.json({ message: "Enter valid invoice numbering details." }, { status: 400 })
 		}
-
-		if (body.endNo === undefined || body.endNo === null) {
-			return Response.json({ message: "end_no is required." }, { status: 400 })
-		}
-		if (!body.documentType) {
+		const body = payload as Record<string, unknown>
+		const documentType = typeof body.documentType === "string" ? body.documentType.trim() : ""
+		if (!documentType) {
 			return Response.json({ message: "document_type is required." }, { status: 400 })
 		}
-		if (!VALID_DOC_TYPES.includes(body.documentType as SeriesDocType)) {
+		if (!VALID_DOC_TYPES.includes(documentType as SeriesDocType)) {
 			return Response.json(
 				{ message: `document_type must be one of: ${VALID_DOC_TYPES.join(", ")}.` },
 				{ status: 400 }
 			)
 		}
 
-		const startNo = body.startNo ?? 1
-		const nextNo = body.nextNo ?? startNo
-		const endNo = body.endNo
+		for (const [key, label] of [
+			["startNo", "Starting number"],
+			["nextNo", "Next unused number"],
+			["endNo", "Last number"],
+		] as const) {
+			const value = body[key]
+			if (
+				typeof value !== "number" ||
+				!Number.isInteger(value) ||
+				value < 1 ||
+				value > 2_147_483_647
+			) {
+				return Response.json(
+					{
+						message: `${label} must be a whole number from 1 to 2,147,483,647.`,
+					},
+					{ status: 400 }
+				)
+			}
+		}
+		const startNo = body.startNo as number
+		const nextNo = body.nextNo as number
+		const endNo = body.endNo as number
 
-		if (startNo > nextNo || nextNo > endNo) {
+		if (startNo > endNo) {
 			return Response.json(
-				{ message: "Invalid range: start_no <= next_no <= end_no is required." },
+				{ message: "Starting number cannot be greater than the last number in the range." },
 				{ status: 400 }
 			)
 		}
-
+		if (nextNo < startNo || nextNo > endNo) {
+			return Response.json(
+				{
+					message: `Next unused number (${nextNo}) must be between ${startNo} and ${endNo}. If the range is fully used, configure a new range.`,
+				},
+				{ status: 400 }
+			)
+		}
+		const text: Partial<
+			Record<"documentTitle" | "prefix" | "atpNo" | "ptuNo" | "dateIssued" | "notes", string>
+		> = {}
+		for (const key of [
+			"documentTitle",
+			"prefix",
+			"atpNo",
+			"ptuNo",
+			"dateIssued",
+			"notes",
+		] as const) {
+			if (body[key] === undefined || body[key] === null) continue
+			if (typeof body[key] !== "string") {
+				return Response.json({ message: `${key} must be text.` }, { status: 400 })
+			}
+			text[key] = (body[key] as string).trim() || undefined
+		}
+		if (text.dateIssued) {
+			const date = new Date(`${text.dateIssued}T00:00:00Z`)
+			if (
+				!/^\d{4}-\d{2}-\d{2}$/.test(text.dateIssued) ||
+				!Number.isFinite(date.getTime()) ||
+				date.toISOString().slice(0, 10) !== text.dateIssued
+			) {
+				return Response.json(
+					{ message: "Date issued must be a valid date in YYYY-MM-DD format." },
+					{ status: 400 }
+				)
+			}
+		}
+		for (const key of ["isVat", "isPrimary"] as const) {
+			if (body[key] !== undefined && typeof body[key] !== "boolean") {
+				return Response.json({ message: `${key} must be true or false.` }, { status: 400 })
+			}
+		}
 		const isPrimary = body.isPrimary !== false
-		if (isPrimary && (!body.atpNo?.trim() || !body.ptuNo?.trim())) {
-			return Response.json(
-				{ message: "Primary BIR invoice series require atp_no and ptu_no." },
-				{ status: 400 }
-			)
-		}
+		// ATP and PTU are client registration references when applicable, not
+		// interchangeable supplier accreditation details or universal prerequisites.
 
-		const [created] = await db
-			.insert(documentSeries)
-			.values({
-				companyId,
-				branchId: null,
-				terminalId: null,
-				documentType: body.documentType as SeriesDocType,
-				documentTitle: body.documentTitle,
-				prefix: body.prefix?.trim() ?? "",
-				startNo,
-				nextNo,
-				endNo,
-				atpNo: body.atpNo,
-				ptuNo: body.ptuNo,
-				dateIssued: body.dateIssued,
-				isVat: body.isVat ?? true,
-				isPrimary,
-				status: "active",
-				isActive: true,
-				notes: body.notes,
-			})
-			.returning()
+		return await db.transaction(async tx => {
+			if (isPrimary) {
+				const current = await tx
+					.select()
+					.from(documentSeries)
+					.where(
+						and(
+							eq(documentSeries.companyId, companyId),
+							eq(documentSeries.documentType, documentType as SeriesDocType),
+							eq(documentSeries.isPrimary, true),
+							eq(documentSeries.isActive, true)
+						)
+					)
+					.for("update")
+				const exhausted = current.filter(
+					series => series.status === "exhausted" || series.nextNo > series.endNo
+				)
+				if (exhausted.length !== current.length) {
+					return Response.json(
+						{
+							message:
+								"An active primary series already exists for this company and document type.",
+						},
+						{ status: 409 }
+					)
+				}
+				if (exhausted.length) {
+					const previousEnd = Math.max(...exhausted.map(series => series.endNo))
+					if (startNo <= previousEnd) {
+						return Response.json(
+							{
+								message: `The new range must start after ${previousEnd} to avoid reusing invoice numbers. Changing the prefix does not reset invoice numbering.`,
+							},
+							{ status: 400 }
+						)
+					}
+					// Issuing the final number can leave the old row active with nextNo
+					// beyond its range. Retire it only as part of this explicit new save.
+					await tx
+						.update(documentSeries)
+						.set({ status: "exhausted", isActive: false, updatedAt: new Date() })
+						.where(
+							and(
+								eq(documentSeries.companyId, companyId),
+								eq(documentSeries.documentType, documentType as SeriesDocType),
+								inArray(
+									documentSeries.id,
+									exhausted.map(series => series.id)
+								)
+							)
+						)
+				}
+			}
 
-		return Response.json({ series: created }, { status: 201 })
+			const [created] = await tx
+				.insert(documentSeries)
+				.values({
+					companyId,
+					branchId: null,
+					terminalId: null,
+					documentType: documentType as SeriesDocType,
+					documentTitle: text.documentTitle,
+					prefix: text.prefix ?? "",
+					startNo,
+					nextNo,
+					endNo,
+					atpNo: text.atpNo,
+					ptuNo: text.ptuNo,
+					dateIssued: text.dateIssued,
+					isVat: (body.isVat as boolean | undefined) ?? true,
+					isPrimary,
+					status: "active",
+					isActive: true,
+					notes: text.notes,
+				})
+				.returning()
+
+			return Response.json({ series: created }, { status: 201 })
+		})
 	} catch (error: unknown) {
 		// Neon HTTP driver wraps PG errors: top-level is a query error, PG code is in .cause
 		const pgError = error as { code?: string; cause?: { code?: string } }

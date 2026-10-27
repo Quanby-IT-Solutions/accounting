@@ -1,0 +1,337 @@
+import { PgDialect } from "drizzle-orm/pg-core"
+
+import { createDBClient } from "@repo/db/client"
+
+import { POST } from "./document-series"
+
+jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn() }))
+
+const session = { user: { id: "client-admin" } }
+const range = { documentType: "sales_invoice", startNo: 1, nextNo: 3, endNo: 5 }
+
+function request(body: unknown) {
+	return new Request("http://backend/setup/document-series", {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify(body),
+	})
+}
+
+function savedSeries(overrides: Record<string, unknown> = {}) {
+	return {
+		id: 1,
+		companyId: "client-company",
+		documentType: "sales_invoice",
+		prefix: "",
+		startNo: 1,
+		nextNo: 6,
+		endNo: 5,
+		isPrimary: true,
+		isActive: true,
+		status: "active",
+		...overrides,
+	}
+}
+
+function fixture(initial: Record<string, unknown>[] = []) {
+	const state = initial.map(series => ({ ...series }))
+	let pending: Record<string, unknown>
+	let lockedQuery: { sql: string; params: unknown[] }
+	const returning = jest.fn(async () => {
+		const created = { id: Math.max(7, ...state.map(series => Number(series.id))) + 1, ...pending }
+		state.push(created)
+		return [created]
+	})
+	const values = jest.fn(value => {
+		pending = value
+		return { returning }
+	})
+	const insert = jest.fn().mockReturnValue({ values })
+	const execute = jest.fn().mockResolvedValue([{ company_id: "client-company" }])
+	const lock = jest.fn(async () =>
+		state.filter(
+			series =>
+				series.companyId === lockedQuery.params[0] &&
+				series.documentType === lockedQuery.params[1] &&
+				series.isPrimary === true &&
+				series.isActive === true
+		)
+	)
+	const selectWhere = jest.fn(statement => {
+		lockedQuery = new PgDialect().sqlToQuery(statement)
+		return { for: lock }
+	})
+	const select = jest.fn().mockReturnValue({ from: () => ({ where: selectWhere }) })
+	const updateWhere = jest.fn(async statement => {
+		const query = new PgDialect().sqlToQuery(statement)
+		for (const series of state) {
+			if (
+				series.companyId === query.params[0] &&
+				series.documentType === query.params[1] &&
+				query.params.slice(2).includes(series.id)
+			)
+				Object.assign(series, updates)
+		}
+	})
+	let updates: Record<string, unknown>
+	const set = jest.fn(value => {
+		updates = value
+		return { where: updateWhere }
+	})
+	const update = jest.fn().mockReturnValue({ set })
+	const transaction = jest.fn(async work => {
+		const before = state.map(series => ({ ...series }))
+		try {
+			return await work({ select, insert, update })
+		} catch (error) {
+			state.splice(0, state.length, ...before)
+			throw error
+		}
+	})
+	jest.mocked(createDBClient).mockReturnValue({ execute, transaction } as never)
+	return {
+		insert,
+		values,
+		returning,
+		execute,
+		transaction,
+		lock,
+		selectWhere,
+		update,
+		set,
+		updateWhere,
+		state,
+	}
+}
+
+describe("client invoice numbering setup", () => {
+	it.each([{}, { atpNo: "CLIENT-ATP" }, { ptuNo: "CLIENT-PTU" }])(
+		"saves actual numbering without requiring both registration references: %j",
+		async registration => {
+			const db = fixture()
+			const response = await POST(session, request({ ...range, ...registration }))
+			expect(response.status).toBe(201)
+			expect(db.values).toHaveBeenCalledWith(
+				expect.objectContaining({
+					companyId: "client-company",
+					...range,
+					...registration,
+					isPrimary: true,
+					branchId: null,
+					terminalId: null,
+				})
+			)
+			expect(db.values.mock.calls[0]?.[0].dateIssued).toBeUndefined()
+		}
+	)
+
+	it("trims optional metadata and preserves the supplied registration date", async () => {
+		const db = fixture()
+		const response = await POST(
+			session,
+			request({
+				...range,
+				documentTitle: " Sales Invoice ",
+				prefix: " INV ",
+				atpNo: " CLIENT-ATP ",
+				ptuNo: " CLIENT-PTU ",
+				dateIssued: " 2024-02-29 ",
+				notes: " Confirmed by client ",
+			})
+		)
+		expect(response.status).toBe(201)
+		expect(db.values).toHaveBeenCalledWith(
+			expect.objectContaining({
+				documentTitle: "Sales Invoice",
+				prefix: "INV",
+				atpNo: "CLIENT-ATP",
+				ptuNo: "CLIENT-PTU",
+				dateIssued: "2024-02-29",
+				notes: "Confirmed by client",
+			})
+		)
+	})
+
+	it("keeps blank registration references and dates unset", async () => {
+		const db = fixture()
+		expect(
+			(await POST(session, request({ ...range, atpNo: " ", ptuNo: "", dateIssued: "" }))).status
+		).toBe(201)
+		expect(db.values).toHaveBeenCalledWith(
+			expect.objectContaining({
+				atpNo: undefined,
+				ptuNo: undefined,
+				dateIssued: undefined,
+			})
+		)
+	})
+
+	it.each(["startNo", "nextNo", "endNo"])(
+		"rejects an invalid or missing %s without writing",
+		async key => {
+			for (const value of [undefined, null, 0, -1, 1.5, 2_147_483_648, "00001", "invalid"]) {
+				const db = fixture()
+				const response = await POST(session, request({ ...range, [key]: value }))
+				expect(response.status).toBe(400)
+				expect(await response.json()).toMatchObject({
+					message: expect.stringMatching(/whole number from 1/),
+				})
+				expect(db.insert).not.toHaveBeenCalled()
+			}
+		}
+	)
+
+	it.each([
+		[{ startNo: 6 }, /Starting number cannot be greater/],
+		[{ nextNo: 6 }, /Next unused number \(6\) must be between 1 and 5/],
+		[{ startNo: 2, nextNo: 1 }, /Next unused number \(1\) must be between 2 and 5/],
+	])("rejects out-of-range numbering with a specific explanation: %j", async (invalid, message) => {
+		const db = fixture()
+		const response = await POST(session, request({ ...range, ...invalid }))
+		expect(response.status).toBe(400)
+		expect(await response.json()).toMatchObject({ message: expect.stringMatching(message) })
+		expect(db.insert).not.toHaveBeenCalled()
+	})
+
+	it.each(["2026-02-30", "2025-02-29", "2026-13-01", "10/27/2026", "2026-10-27T00:00:00Z"])(
+		"rejects an invalid or ambiguous registration date: %s",
+		async dateIssued => {
+			const db = fixture()
+			const response = await POST(session, request({ ...range, dateIssued }))
+			expect(response.status).toBe(400)
+			expect(await response.json()).toMatchObject({ message: expect.stringMatching(/valid date/) })
+			expect(db.insert).not.toHaveBeenCalled()
+		}
+	)
+
+	it("rejects malformed metadata types instead of throwing an internal error", async () => {
+		for (const key of ["documentTitle", "prefix", "atpNo", "ptuNo", "dateIssued", "notes"]) {
+			const db = fixture()
+			const response = await POST(session, request({ ...range, [key]: {} }))
+			expect(response.status).toBe(400)
+			expect(await response.json()).toMatchObject({ message: `${key} must be text.` })
+			expect(db.insert).not.toHaveBeenCalled()
+		}
+	})
+
+	it("requires authentication and an assigned client company", async () => {
+		const db = fixture()
+		expect((await POST(null, request(range))).status).toBe(401)
+		expect(db.execute).not.toHaveBeenCalled()
+		db.execute.mockResolvedValueOnce([])
+		expect((await POST(session, request(range))).status).toBe(404)
+		expect(db.insert).not.toHaveBeenCalled()
+	})
+
+	it.each([
+		{ nextNo: 6, status: "active" },
+		{ nextNo: 5, status: "exhausted" },
+	])(
+		"atomically retires a genuinely exhausted active range before an explicit replacement: %j",
+		async exhausted => {
+			const otherRows = [
+				savedSeries({ id: 2, companyId: "other-company" }),
+				savedSeries({ id: 3, documentType: "service_invoice" }),
+				savedSeries({ id: 4, isActive: false }),
+				savedSeries({ id: 5, isPrimary: false }),
+			]
+			const db = fixture([savedSeries(exhausted), ...otherRows])
+			const response = await POST(session, request({ ...range, startNo: 6, nextNo: 6, endNo: 10 }))
+			expect(response.status).toBe(201)
+			expect(db.transaction).toHaveBeenCalledTimes(1)
+			expect(db.lock).toHaveBeenCalledWith("update")
+			const query = new PgDialect().sqlToQuery(db.selectWhere.mock.calls[0]![0])
+			expect(query.sql).toContain('"document_series"."company_id"')
+			expect(query.sql).toContain('"document_series"."document_type"')
+			expect(query.params).toEqual(["client-company", "sales_invoice", true, true])
+			expect(db.state[0]).toMatchObject({
+				id: 1,
+				isActive: false,
+				nextNo: exhausted.nextNo,
+				status: "exhausted",
+			})
+			expect(db.state.slice(1, 5)).toEqual(otherRows)
+			expect(db.state.at(-1)).toMatchObject({
+				startNo: 6,
+				nextNo: 6,
+				endNo: 10,
+				status: "active",
+				isActive: true,
+			})
+			expect(db.set.mock.invocationCallOrder[0]).toBeLessThan(
+				db.values.mock.invocationCallOrder[0]!
+			)
+		}
+	)
+
+	it("preserves a usable active range and returns a conflict instead of replacing it", async () => {
+		const current = savedSeries({ nextNo: 3 })
+		const db = fixture([current])
+		expect(
+			(await POST(session, request({ ...range, startNo: 6, nextNo: 6, endNo: 10 }))).status
+		).toBe(409)
+		expect(db.update).not.toHaveBeenCalled()
+		expect(db.insert).not.toHaveBeenCalled()
+		expect(db.state).toEqual([current])
+	})
+
+	it("does not retire any primary range when saving a non-primary series", async () => {
+		const current = savedSeries()
+		const db = fixture([current])
+		expect((await POST(session, request({ ...range, isPrimary: false }))).status).toBe(201)
+		expect(db.lock).not.toHaveBeenCalled()
+		expect(db.update).not.toHaveBeenCalled()
+		expect(db.state[0]).toEqual(current)
+	})
+
+	it.each([
+		{ startNo: 1, prefix: "" },
+		{ startNo: 5, prefix: "" },
+		{ startNo: 1, prefix: "NEW" },
+	])(
+		"rejects reused numeric ranges before retiring the old range even if its prefix changes: %j",
+		async replacement => {
+			const current = savedSeries()
+			const db = fixture([current])
+			const response = await POST(
+				session,
+				request({ ...range, ...replacement, nextNo: 6, endNo: 10 })
+			)
+			expect(response.status).toBe(400)
+			expect(await response.json()).toMatchObject({
+				message: expect.stringMatching(/must start after 5/),
+			})
+			expect(db.update).not.toHaveBeenCalled()
+			expect(db.insert).not.toHaveBeenCalled()
+			expect(db.state).toEqual([current])
+		}
+	)
+
+	it("rolls back retirement when saving the replacement fails", async () => {
+		const current = savedSeries()
+		const db = fixture([current])
+		db.returning.mockRejectedValueOnce(new Error("Simulated insert failure"))
+		const log = jest.spyOn(console, "error").mockImplementation(() => undefined)
+		try {
+			expect(
+				(await POST(session, request({ ...range, startNo: 6, nextNo: 6, endNo: 10 }))).status
+			).toBe(500)
+			expect(db.update).toHaveBeenCalledTimes(1)
+			expect(db.state).toEqual([current])
+		} finally {
+			log.mockRestore()
+		}
+	})
+
+	it("keeps the unique constraint as the final guard for concurrent creators and rolls back", async () => {
+		const current = savedSeries()
+		const db = fixture([current])
+		db.returning.mockRejectedValueOnce({ cause: { code: "23505" } })
+		const response = await POST(session, request({ ...range, startNo: 6, nextNo: 6, endNo: 10 }))
+		expect(response.status).toBe(409)
+		expect(await response.json()).toMatchObject({
+			message: expect.stringMatching(/active primary series already exists/),
+		})
+		expect(db.state).toEqual([current])
+	})
+})

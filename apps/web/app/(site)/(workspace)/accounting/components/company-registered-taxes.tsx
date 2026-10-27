@@ -67,11 +67,13 @@ export function CompanyRegisteredTaxesEditor({
 	value,
 	onChange,
 	disabled = false,
+	invalid = false,
 }: {
 	id: string
 	value: string
 	onChange: (value: string) => void
 	disabled?: boolean
+	invalid?: boolean
 }) {
 	const rows = readRegisteredTaxes(value)
 
@@ -105,7 +107,15 @@ export function CompanyRegisteredTaxesEditor({
 	}
 
 	return (
-		<div id={id} role="group" aria-label="Registered tax types" className="min-w-0 space-y-4">
+		<div
+			id={id}
+			role="group"
+			tabIndex={-1}
+			aria-label="Registered tax types"
+			aria-invalid={invalid || undefined}
+			aria-describedby={`${id}-help${invalid ? ` ${id}-error` : ""}`}
+			className={`min-w-0 space-y-4 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#204888] ${invalid ? "border border-red-300 bg-red-50/50 p-3 dark:border-red-900 dark:bg-red-950/20" : ""}`}
+		>
 			<p id={`${id}-help`} className="text-muted-foreground text-sm leading-6">
 				Optional reference details from your BIR Certificate of Registration. Enter only the tax,
 				form, and filing information available to you.

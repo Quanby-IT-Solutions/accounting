@@ -11,6 +11,7 @@ import {
 	cleanReceiptHtml,
 	RECEIPT_TEMPLATE_ACCENT_COLOR,
 	sanitizeReceiptLogoUrl,
+	type SellerVatRegistrationType,
 } from "@repo/contracts/receipt-template"
 import { createDBClient } from "@repo/db/client"
 import {
@@ -127,6 +128,12 @@ function toDateInput(value?: string | null) {
 
 function toDateOnly(value: Date | null | undefined) {
 	return value ? value.toISOString().slice(0, 10) : null
+}
+
+function companyVatRegistrationType(company: CompanyRow): SellerVatRegistrationType {
+	return company.businessTaxRegime === "vat" || company.businessTaxRegime === "non_vat"
+		? company.businessTaxRegime
+		: "unconfigured"
 }
 
 function toTimestamp(value: Date | null | undefined) {
@@ -1051,29 +1058,43 @@ export class SalesInvoiceOfficialReceiptService {
 			0
 		)
 		const changeAmount = Math.max(tenderedAmount - toNumber(invoice.netAmount), 0)
-		const primaryDocumentNoValue = invoice.primaryDocumentNo
-		const activeInvoiceSequences = await this.db
+		const primaryDocumentNoValue =
+			invoice.primaryDocumentNo?.trim() ||
+			invoice.invoiceNo?.trim() ||
+			invoice.receiptNo?.trim() ||
+			""
+		const documentType = normalizedInvoiceDocumentType(invoice.documentType)
+		const invoiceSequences = await this.db
 			.select()
 			.from(documentSeries)
 			.where(
 				and(
 					eq(documentSeries.companyId, invoice.companyId),
-					eq(documentSeries.isActive, true),
 					eq(documentSeries.isPrimary, true),
-					inArray(documentSeries.documentType, [
-						normalizedInvoiceDocumentType(invoice.documentType),
-						"invoice",
-					])
+					inArray(documentSeries.documentType, [documentType, "invoice"])
 				)
 			)
-		const selectedSequence =
-			activeInvoiceSequences.find(sequence =>
-				primaryDocumentNoValue.startsWith(`${sequence.prefix}-`)
-			) ?? activeInvoiceSequences[0]
+		const issuedNumber = /^\d+$/.test(primaryDocumentNoValue) ? Number(primaryDocumentNoValue) : NaN
+		const matchingSequences = invoiceSequences.filter(
+			sequence =>
+				Number.isSafeInteger(issuedNumber) &&
+				issuedNumber > 0 &&
+				issuedNumber >= sequence.startNo &&
+				issuedNumber <= sequence.endNo
+		)
+		const exactMatches = matchingSequences.filter(
+			sequence => sequence.documentType === documentType
+		)
+		const candidates = exactMatches.length
+			? exactMatches
+			: matchingSequences.filter(sequence => sequence.documentType === "invoice")
+		// Rollover retires old rows; their ranges still identify previously issued
+		// numeric invoices. Never borrow the current range when the match is absent
+		// or ambiguous, and never infer a match from prefixes that are not printed.
+		const selectedSequence = candidates.length === 1 ? candidates[0] : undefined
 		const approvedInclusiveSeries = selectedSequence
-			? `${selectedSequence.prefix}-${String(selectedSequence.startNo).padStart(6, "0")} to ${selectedSequence.prefix}-${String(selectedSequence.endNo).padStart(6, "0")}`
+			? `${formatInvoiceSeriesNumber(selectedSequence.prefix, selectedSequence.startNo)} to ${formatInvoiceSeriesNumber(selectedSequence.prefix, selectedSequence.endNo)}`
 			: "-"
-		const documentType = normalizedInvoiceDocumentType(invoice.documentType)
 		const documentLabel = documentLabelForType(documentType)
 
 		return {
@@ -1082,6 +1103,7 @@ export class SalesInvoiceOfficialReceiptService {
 			taxpayerName: company.legalName,
 			tradeName: company.tradeName,
 			tin: publicCompanyTin(company.tin),
+			sellerVatRegistrationType: companyVatRegistrationType(company),
 			registeredAddress: company.businessAddress,
 			branchCode: company.branchCode,
 			softwareVersion: provider.softwareVersion,
@@ -1096,11 +1118,11 @@ export class SalesInvoiceOfficialReceiptService {
 			terminalCode: terminal?.terminalCode ?? "",
 			min: terminal?.machineIdentificationNo ?? "",
 			serialNo: terminal?.serialNo ?? "",
-			atpNo: selectedSequence?.atpNo ?? company.ptuAccreditationNo,
-			dateIssued: toDateOnly(selectedSequence?.createdAt ?? company.createdAt),
+			atpNo: selectedSequence?.atpNo ?? "",
+			dateIssued: selectedSequence?.ptuNo?.trim() ? (selectedSequence.dateIssued ?? null) : null,
 			approvedInclusiveSeries,
 			permitToUseNo: selectedSequence?.ptuNo ?? company.ptuAccreditationNo,
-			accreditationNo: selectedSequence?.atpNo ?? company.ptuAccreditationNo,
+			accreditationNo: provider.posSupplierAccreditationNo,
 			receiptNo: primaryDocumentNoValue,
 			invoiceNo: invoice.invoiceNo,
 			transactionDate: invoice.transactionDate,
@@ -1160,7 +1182,8 @@ export class SalesInvoiceOfficialReceiptService {
 
 	async recordPrint(input: SalesInvoicePrintInput, actorId?: string) {
 		const invoice = await this.get(input.id, actorId)
-		if (invoice.status === "draft") {
+		const isDraftPdf = invoice.status === "draft" && input.mode === "pdf"
+		if (invoice.status === "draft" && !isDraftPdf) {
 			throw new BadRequestException("Post the sales invoice before printing or exporting it.")
 		}
 		const [actor] = actorId
@@ -1168,10 +1191,13 @@ export class SalesInvoiceOfficialReceiptService {
 			: []
 		const printedAt = new Date()
 		await this.db.transaction(async tx => {
-			await tx
-				.update(salesInvoices)
-				.set({ printedAt, updatedAt: printedAt })
-				.where(eq(salesInvoices.id, invoice.id))
+			// A watermarked draft PDF is a review copy, not an issued/printed invoice.
+			if (!isDraftPdf) {
+				await tx
+					.update(salesInvoices)
+					.set({ printedAt, updatedAt: printedAt })
+					.where(eq(salesInvoices.id, invoice.id))
+			}
 			await tx.insert(auditLogs).values({
 				companyId: invoice.companyId,
 				branchId: invoice.branchId,
@@ -1182,11 +1208,19 @@ export class SalesInvoiceOfficialReceiptService {
 				module: "sales-invoice-official-receipt",
 				entityName: "sales_invoice",
 				entityId: String(invoice.id),
-				activity: `${input.mode === "pdf" ? "Exported PDF" : "Downloaded print copy"} for sales invoice ${invoice.primaryDocumentNo}`,
+				activity: isDraftPdf
+					? `Exported draft PDF review copy (DRAFT - NOT ISSUED) for ${invoice.documentLabel.toLowerCase()} ${invoice.primaryDocumentNo}`
+					: `${input.mode === "pdf" ? "Exported PDF" : "Downloaded print copy"} for sales invoice ${invoice.primaryDocumentNo}`,
 				newValues: {
 					documentNo: invoice.primaryDocumentNo,
 					mode: input.mode,
-					printedAt: printedAt.toISOString(),
+					...(isDraftPdf
+						? {
+								exportedAt: printedAt.toISOString(),
+								isDraft: true,
+								watermark: "DRAFT - NOT ISSUED",
+							}
+						: { printedAt: printedAt.toISOString() }),
 				},
 				createdAt: printedAt,
 			})
@@ -2190,6 +2224,7 @@ export class SalesInvoiceOfficialReceiptService {
 			id: template.id,
 			companyId: template.companyId,
 			templateType: template.templateType,
+			sellerVatRegistrationType: companyVatRegistrationType(company),
 			brandName: replaceLegacyQuanbyTemplateValue(template.brandName, companyDefaults.brandName),
 			brandSubtitle: replaceLegacyQuanbyTemplateValue(
 				template.brandSubtitle,

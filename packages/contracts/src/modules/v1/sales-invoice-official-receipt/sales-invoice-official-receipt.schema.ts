@@ -50,6 +50,7 @@ export const receiptTemplateTypes = [
 	"payment_receipt",
 ] as const
 export const ReceiptTemplateTypeSchema = z.enum(receiptTemplateTypes)
+export const SellerVatRegistrationTypeSchema = z.enum(["vat", "non_vat", "unconfigured"])
 
 export const SalesInvoiceLineSchema = z.object({
 	id: z.number().int().positive(),
@@ -314,6 +315,7 @@ export const ReceiptTemplateSchema = z.object({
 	logoAlt: z.string(),
 	sellerRegisteredName: z.string(),
 	sellerTin: z.string(),
+	sellerVatRegistrationType: SellerVatRegistrationTypeSchema,
 	sellerAddress: z.string(),
 	documentTitle: z.string(),
 	accentColor: z.string(),
@@ -352,6 +354,7 @@ export const SalesInvoiceReceiptPreviewSchema = z.object({
 	taxpayerName: z.string(),
 	tradeName: z.string(),
 	tin: z.string(),
+	sellerVatRegistrationType: SellerVatRegistrationTypeSchema,
 	registeredAddress: z.string(),
 	branchCode: z.string(),
 	softwareVersion: z.string(),

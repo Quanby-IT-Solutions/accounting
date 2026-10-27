@@ -1,0 +1,772 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import { resolve } from "node:path"
+import test from "node:test"
+import vm from "node:vm"
+
+const root = resolve(import.meta.dirname, "../..")
+const ts = createRequire(resolve(root, "package.json"))("typescript")
+const source = readFileSync(
+	resolve(
+		root,
+		"apps/web/features/sales-invoice-official-receipt/components/invoice-series-setup.tsx"
+	),
+	"utf8"
+)
+const compiled = ts.transpileModule(source, {
+	compilerOptions: {
+		module: ts.ModuleKind.CommonJS,
+		target: ts.ScriptTarget.ES2022,
+		jsx: ts.JsxEmit.ReactJSX,
+	},
+}).outputText
+const numberingModule = { exports: {} }
+vm.runInNewContext(
+	ts.transpileModule(
+		readFileSync(
+			resolve(root, "apps/web/features/sales-invoice-official-receipt/lib/invoice-numbering.ts"),
+			"utf8"
+		),
+		{ compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }
+	).outputText,
+	{ module: numberingModule, exports: numberingModule.exports }
+)
+const { normalizeInvoiceNumbering } = numberingModule.exports
+const rawSeries = (overrides = {}) => ({
+	id: 1,
+	companyId: "company-a",
+	documentType: "sales_invoice",
+	prefix: "INV",
+	startNo: 101,
+	nextNo: 105,
+	endNo: 200,
+	isActive: true,
+	isPrimary: true,
+	status: "active",
+	...overrides,
+})
+const successResponse = (overrides = {}) => ({
+	ok: true,
+	status: 201,
+	json: async () => ({ series: rawSeries(overrides) }),
+})
+const clone = value => JSON.parse(JSON.stringify(value))
+const jsx = (type, props, key) => ({ type, props, key })
+const settle = async () => {
+	for (let index = 0; index < 15; index++) await Promise.resolve()
+}
+
+function nodes(tree) {
+	if (!tree || typeof tree !== "object") return []
+	if (Array.isArray(tree)) return tree.flatMap(nodes)
+	return [tree, ...nodes(tree.props?.children)]
+}
+
+function text(tree) {
+	if (typeof tree === "string" || typeof tree === "number") return String(tree)
+	if (!tree || typeof tree !== "object") return ""
+	if (Array.isArray(tree)) return tree.map(text).join("")
+	return text(tree.props?.children)
+}
+
+function fixture(
+	fetchResponse = async () => successResponse(),
+	deadline = milliseconds => AbortSignal.timeout(milliseconds)
+) {
+	let states = [],
+		cleanups = [],
+		dependencies = [],
+		effects = [],
+		index = 0,
+		effectIndex = 0
+	let tree,
+		formKey,
+		saved = 0
+	const savedSeries = []
+	let props = {
+		companyId: "company-a",
+		documentType: "sales_invoice",
+		canConfigure: true,
+		onSaved: series => {
+			saved++
+			savedSeries.push(clone(series))
+		},
+	}
+	const requests = []
+	const hooks = {
+		useState(initial) {
+			const slot = index++
+			if (!Object.hasOwn(states, slot))
+				states[slot] = typeof initial === "function" ? initial() : initial
+			return [
+				states[slot],
+				value => {
+					states[slot] = typeof value === "function" ? value(states[slot]) : value
+				},
+			]
+		},
+		useRef(initial) {
+			const slot = index++
+			if (!Object.hasOwn(states, slot)) states[slot] = { current: initial }
+			return states[slot]
+		},
+		useEffect(callback, next) {
+			const slot = effectIndex++
+			if (!dependencies[slot] || next.some((value, i) => value !== dependencies[slot][i])) {
+				dependencies[slot] = next
+				effects.push(() => {
+					cleanups[slot]?.()
+					cleanups[slot] = callback()
+				})
+			}
+		},
+	}
+	const module = { exports: {} }
+	vm.runInNewContext(compiled, {
+		module,
+		exports: module.exports,
+		AbortController,
+		AbortSignal: { any: signals => AbortSignal.any(signals), timeout: deadline },
+		Date,
+		fetch: async (url, options = {}) => {
+			requests.push({
+				url,
+				...options,
+				method: options.method ?? "GET",
+				...(options.body ? { payload: JSON.parse(options.body) } : {}),
+			})
+			return fetchResponse(url, options)
+		},
+		require(name) {
+			if (name === "react") return hooks
+			if (name === "react/jsx-runtime") return { jsx, jsxs: jsx }
+			if (name.startsWith("@/core/components/ui/"))
+				return new Proxy({}, { get: (_, key) => String(key) })
+			if (name === "@/core/lib/api-error")
+				return { getApiErrorMessage: (value, fallback) => value?.message ?? fallback }
+			if (name === "../lib/invoice-numbering") return numberingModule.exports
+			throw new Error(`Unexpected import: ${name}`)
+		},
+	})
+	function unmount() {
+		for (const cleanup of cleanups) cleanup?.()
+		states = []
+		cleanups = []
+		dependencies = []
+		effects = []
+	}
+	function render(nextProps = {}) {
+		props = { ...props, ...nextProps }
+		const outer = module.exports.InvoiceSeriesSetup(props)
+		const form = nodes(outer).find(node => typeof node.type === "function")
+		if (form?.key !== formKey) {
+			unmount()
+			formKey = form?.key
+		}
+		index = effectIndex = 0
+		const expand = node => {
+			if (!node || typeof node !== "object") return node
+			if (Array.isArray(node)) return node.map(expand)
+			if (typeof node.type === "function") return expand(node.type(node.props))
+			return { ...node, props: { ...node.props, children: expand(node.props?.children) } }
+		}
+		tree = expand(outer)
+		for (const effect of effects.splice(0)) effect()
+		return tree
+	}
+	const result = {
+		requests,
+		render,
+		unmount,
+		get saved() {
+			return saved
+		},
+		get savedSeries() {
+			return savedSeries
+		},
+		get tree() {
+			return tree
+		},
+		text: () => text(tree),
+		input(key) {
+			return nodes(tree).find(node => node.type === "Input" && node.props.id.endsWith(`-${key}`))
+		},
+		set(key, value) {
+			result.input(key).props.onChange({ target: { value } })
+			render()
+		},
+		submit() {
+			const button = nodes(tree).find(node => node.type === "Button")
+			assert.ok(button)
+			button.props.onClick()
+			render()
+		},
+		fill() {
+			for (const [key, value] of Object.entries({
+				startNo: "000101",
+				nextNo: "000105",
+				endNo: "000200",
+				atpNo: " ATP-REAL ",
+				ptuNo: " PTU-REAL ",
+			}))
+				result.set(key, value)
+		},
+	}
+	render()
+	return result
+}
+
+test("normalizing a usable series binds context and preserves missing versus null references", () => {
+	assert.deepEqual(
+		clone(
+			normalizeInvoiceNumbering(
+				rawSeries({ atpNo: " ATP-SAVED ", ptuNo: null }),
+				"company-a",
+				"sales_invoice"
+			)
+		),
+		{
+			companyId: "company-a",
+			documentType: "sales_invoice",
+			prefix: "INV",
+			startNo: 101,
+			nextNo: 105,
+			endNo: 200,
+			atpNo: "ATP-SAVED",
+			ptuNo: null,
+		}
+	)
+	const legacy = rawSeries({ documentType: "invoice", dateIssued: " 2026-10-27 " })
+	delete legacy.companyId
+	const normalized = normalizeInvoiceNumbering(legacy, "company-a", "service_invoice")
+	assert.equal(normalized.companyId, "company-a")
+	assert.equal(normalized.documentType, "service_invoice")
+	assert.equal(normalized.dateIssued, "2026-10-27")
+	assert.equal(Object.hasOwn(normalized, "atpNo"), false)
+	assert.equal(Object.hasOwn(normalized, "ptuNo"), false)
+})
+
+test("normalization rejects malformed, mismatched, exhausted and inactive series", () => {
+	for (const value of [
+		null,
+		[],
+		"series",
+		{},
+		...[
+			{ prefix: null },
+			{ startNo: "101" },
+			{ startNo: 0 },
+			{ nextNo: 1.5 },
+			{ endNo: 2_147_483_648 },
+			{ startNo: 106 },
+			{ nextNo: 201 },
+			{ companyId: "company-b" },
+			{ companyId: null },
+			{ documentType: "service_invoice" },
+			{ documentType: "payment_receipt" },
+			{ isActive: false },
+			{ isPrimary: false },
+			{ status: "exhausted" },
+			{ atpNo: 123 },
+			{ ptuNo: false },
+			{ dateIssued: {} },
+		].map(rawSeries),
+	])
+		assert.equal(normalizeInvoiceNumbering(value, "company-a", "sales_invoice"), null)
+})
+
+test("numbering is blank and never saved automatically; non-admins see a useful instruction", () => {
+	const f = fixture()
+	for (const key of ["startNo", "nextNo", "endNo", "atpNo", "ptuNo", "dateIssued", "prefix"])
+		assert.equal(f.input(key).props.value, "")
+	assert.equal(f.requests.length, 0)
+	f.render({ canConfigure: false })
+	assert.match(f.text(), /Ask your company administrator/)
+	assert.equal(
+		nodes(f.tree).filter(node => node.type === "Input" || node.type === "Button").length,
+		0
+	)
+})
+
+test("explicit save sends the actual company series without assigning branch, terminal or guessed VAT treatment", async () => {
+	const f = fixture(async () => successResponse({ nextNo: 107, atpNo: " ATP-SAVED ", ptuNo: null }))
+	f.fill()
+	f.set("prefix", " INV ")
+	f.set("dateIssued", "2026-10-27")
+	f.submit()
+	await settle()
+	f.render()
+	assert.equal(f.requests.length, 1)
+	assert.equal(f.requests[0].url, "/api/setup/document-series")
+	assert.equal(f.requests[0].method, "POST")
+	assert.equal(f.requests[0].headers["Content-Type"], "application/json")
+	assert.deepEqual(f.requests[0].payload, {
+		documentType: "sales_invoice",
+		documentTitle: "Sales Invoice",
+		startNo: 101,
+		nextNo: 105,
+		endNo: 200,
+		atpNo: "ATP-REAL",
+		ptuNo: "PTU-REAL",
+		dateIssued: "2026-10-27",
+		prefix: "INV",
+		isPrimary: true,
+	})
+	assert.equal(f.saved, 1)
+	assert.deepEqual(f.savedSeries[0], {
+		companyId: "company-a",
+		documentType: "sales_invoice",
+		prefix: "INV",
+		startNo: 101,
+		nextNo: 107,
+		endNo: 200,
+		atpNo: "ATP-SAVED",
+		ptuNo: null,
+	})
+	assert.match(f.text(), /Set up sales invoice numbering/)
+})
+
+test("each invalid numbering input explains its own whole-number, zero or maximum error", () => {
+	for (const [key, label] of [
+		["startNo", "Starting number"],
+		["nextNo", "Next unused number"],
+		["endNo", "Last allowed number"],
+	]) {
+		for (const invalid of ["", " ", "-1", "1.5", "1e3", "text"]) {
+			const f = fixture()
+			f.fill()
+			f.set(key, invalid)
+			f.submit()
+			assert.equal(f.requests.length, 0)
+			assert.equal(f.input(key).props["aria-invalid"], true)
+			assert.ok(f.text().includes(`Enter a whole number for ${label.toLowerCase()} (digits only).`))
+		}
+		for (const invalid of ["0", "00000"]) {
+			const f = fixture()
+			f.fill()
+			f.set(key, invalid)
+			f.submit()
+			assert.equal(f.requests.length, 0)
+			assert.equal(f.input(key).props["aria-invalid"], true)
+			assert.ok(
+				f
+					.text()
+					.includes(
+						`${label} must be at least 1. Leading zeros do not change the number; 00000 is zero.`
+					)
+			)
+		}
+		const f = fixture()
+		f.fill()
+		f.set(key, "2147483648")
+		f.submit()
+		assert.equal(f.requests.length, 0)
+		assert.ok(f.text().includes(`${label} cannot exceed 2,147,483,647.`))
+	}
+})
+
+test("a zero first number is explained separately from an exhausted range", () => {
+	const zero = fixture()
+	zero.fill()
+	zero.set("startNo", "00000")
+	zero.set("nextNo", "00006")
+	zero.set("endNo", "00005")
+	zero.submit()
+	assert.equal(zero.requests.length, 0)
+	assert.match(zero.text(), /Starting number must be at least 1/)
+	assert.equal(zero.input("startNo").props.value, "00000")
+
+	const exhausted = fixture()
+	exhausted.fill()
+	exhausted.set("startNo", "00001")
+	exhausted.set("nextNo", "00006")
+	exhausted.set("endNo", "00005")
+	exhausted.submit()
+	assert.equal(exhausted.requests.length, 0)
+	assert.ok(
+		exhausted
+			.text()
+			.includes(
+				"Next unused number exceeds the last number. This range has no unused numbers; check the range or set up a new one."
+			)
+	)
+	assert.doesNotMatch(exhausted.text(), /must be at least 1/)
+})
+
+test("range validation distinguishes reversed boundaries from an already-used next number", () => {
+	for (const [values, message] of [
+		[
+			{ startNo: "201", nextNo: "205", endNo: "200" },
+			"Starting number cannot exceed the last number.",
+		],
+		[
+			{ startNo: "101", nextNo: "100", endNo: "200" },
+			"Next unused number cannot be lower than the starting number.",
+		],
+		[
+			{ startNo: "101", nextNo: "201", endNo: "200" },
+			"Next unused number exceeds the last number. This range has no unused numbers; check the range or set up a new one.",
+		],
+	]) {
+		const f = fixture()
+		f.fill()
+		for (const [key, value] of Object.entries(values)) f.set(key, value)
+		f.submit()
+		assert.equal(f.requests.length, 0)
+		assert.ok(f.text().includes(message))
+	}
+})
+
+test("ATP and client PTU details are optional, independent, and omitted when blank", async () => {
+	for (const [atpNo, ptuNo] of [
+		["", ""],
+		[" ATP-REAL ", ""],
+		["", " PTU-REAL "],
+		[" ATP-REAL ", " PTU-REAL "],
+	]) {
+		const f = fixture()
+		f.fill()
+		f.set("atpNo", atpNo)
+		f.set("ptuNo", ptuNo)
+		f.submit()
+		await settle()
+		assert.equal(f.requests.length, 1)
+		assert.equal(f.saved, 1)
+		const payload = f.requests[0].payload
+		assert.equal(Object.hasOwn(payload, "atpNo"), Boolean(atpNo.trim()))
+		assert.equal(Object.hasOwn(payload, "ptuNo"), Boolean(ptuNo.trim()))
+		if (atpNo.trim()) assert.equal(payload.atpNo, atpNo.trim())
+		if (ptuNo.trim()) assert.equal(payload.ptuNo, ptuNo.trim())
+		assert.equal(Object.hasOwn(payload, "dateIssued"), false)
+	}
+})
+
+test("registration help separates provider accreditation, client-specific permits and CAS acknowledgement", () => {
+	const f = fixture()
+	const optional = nodes(f.tree).find(node => node.type === "details")
+	assert.ok(optional, "optional registration details should be disclosed separately")
+	for (const key of ["atpNo", "ptuNo", "dateIssued"])
+		assert.ok(
+			nodes(optional).some(node => node.type === "Input" && node.props.id.endsWith(`-${key}`))
+		)
+	assert.match(f.text(), /provider.*accreditation|accreditation.*provider/i)
+	assert.match(f.text(), /client.*PTU|PTU.*client/i)
+	assert.match(f.text(), /CAS/)
+	assert.match(f.text(), /Acknowledg|\bAC\b/i)
+})
+
+test("an invalid client PTU issue date does not send a mutation", () => {
+	for (const value of ["2026-02-30", "not-a-date"]) {
+		const f = fixture()
+		f.fill()
+		f.set("dateIssued", value)
+		f.submit()
+		assert.equal(f.requests.length, 0)
+		assert.ok(f.text().includes("Enter a valid client PTU issue date."))
+	}
+})
+
+test("a client PTU date requires its matching PTU number and remains editable after validation", async () => {
+	const f = fixture()
+	f.fill()
+	f.set("ptuNo", " ")
+	f.set("dateIssued", "2026-10-27")
+	f.submit()
+	assert.equal(f.requests.length, 0)
+	assert.ok(
+		f
+			.text()
+			.includes("Enter the client's PTU number for this issue date, or leave the PTU date blank.")
+	)
+	assert.equal(f.input("ptuNo").props["aria-invalid"], true)
+	assert.equal(f.input("dateIssued").props.value, "2026-10-27")
+	f.set("ptuNo", "CLIENT-PTU")
+	f.submit()
+	await settle()
+	assert.equal(f.requests.length, 1)
+	assert.equal(f.requests[0].payload.ptuNo, "CLIENT-PTU")
+	assert.equal(f.requests[0].payload.dateIssued, "2026-10-27")
+	assert.equal(f.saved, 1)
+})
+
+test("server and network errors preserve entries and allow retry", async () => {
+	for (const failure of ["server", "network"]) {
+		let attempt = 0
+		const f = fixture(async () => {
+			if (++attempt > 1) return successResponse()
+			if (failure === "network") throw new Error("Connection failed")
+			return {
+				ok: false,
+				json: async () => ({ message: "An active primary series already exists." }),
+			}
+		})
+		f.fill()
+		f.submit()
+		await settle()
+		f.render()
+		assert.equal(f.saved, 0)
+		assert.match(f.text(), failure === "server" ? /already exists/ : /Check your connection/)
+		assert.equal(f.input("nextNo").props.value, "000105")
+		f.submit()
+		await settle()
+		assert.equal(f.saved, 1)
+		assert.equal(f.requests.length, 2)
+	}
+})
+
+test("rapid clicks cannot save duplicate series", async () => {
+	let finish
+	const f = fixture(
+		() =>
+			new Promise(resolve => {
+				finish = resolve
+			})
+	)
+	f.fill()
+	f.submit()
+	f.submit()
+	assert.equal(f.requests.length, 1)
+	assert.match(f.text(), /Saving numbering/)
+	finish(successResponse())
+	await settle()
+	assert.equal(f.saved, 1)
+})
+
+test("a stalled save reaches its deadline, preserves inputs and permits retry", async () => {
+	let attempts = 0
+	let timeout
+	const f = fixture(
+		async (_url, options) => {
+			if (++attempts > 1) return successResponse()
+			return new Promise((_resolve, reject) => {
+				options.signal.addEventListener("abort", () => reject(options.signal.reason), {
+					once: true,
+				})
+			})
+		},
+		milliseconds => {
+			assert.equal(milliseconds, 30_000)
+			timeout = new AbortController()
+			return timeout.signal
+		}
+	)
+	f.fill()
+	f.submit()
+	timeout.abort(new DOMException("Request timed out", "TimeoutError"))
+	await settle()
+	f.render()
+	assert.equal(f.saved, 0)
+	assert.match(f.text(), /Check your connection/)
+	assert.equal(f.input("nextNo").props.value, "000105")
+	assert.equal(nodes(f.tree).find(node => node.type === "Button").props.disabled, false)
+	f.submit()
+	await settle()
+	assert.equal(f.requests.length, 2)
+	assert.equal(f.saved, 1)
+})
+
+test("an existing series conflict succeeds only after verifying the active company series", async () => {
+	const f = fixture(async (_url, options) =>
+		options.method === "POST"
+			? {
+					ok: false,
+					status: 409,
+					json: async () => ({
+						message: "An active primary series already exists for this company and document type.",
+					}),
+				}
+			: successResponse({ nextNo: 111 })
+	)
+	f.fill()
+	f.submit()
+	await settle()
+	f.render()
+	assert.equal(f.saved, 1)
+	assert.equal(f.requests.length, 2)
+	assert.equal(f.requests[1].method, "GET")
+	assert.equal(f.requests[1].url, "/api/setup/document-series/resolve?documentType=sales_invoice")
+	assert.equal(f.requests[1].cache, "no-store")
+	assert.equal(f.requests[1].signal, f.requests[0].signal)
+	assert.equal(f.savedSeries[0].nextNo, 111)
+	assert.equal(
+		nodes(f.tree).some(node => node.props?.role === "alert"),
+		false
+	)
+})
+
+test("missing or malformed successful save payloads are verified once before reporting saved", async () => {
+	for (const payload of [
+		{},
+		{ series: { id: 1 } },
+		{ series: rawSeries({ companyId: "company-b" }) },
+	]) {
+		const f = fixture(async (_url, options) =>
+			options.method === "POST"
+				? { ok: true, status: 201, json: async () => payload }
+				: successResponse({ nextNo: 109 })
+		)
+		f.fill()
+		f.submit()
+		await settle()
+		f.render()
+		assert.equal(f.requests.length, 2)
+		assert.equal(f.requests[1].method, "GET")
+		assert.equal(f.requests[1].signal, f.requests[0].signal)
+		assert.equal(f.saved, 1)
+		assert.equal(f.savedSeries[0].nextNo, 109)
+	}
+})
+
+test("a conflict with missing, exhausted or failed verification is not a successful save", async () => {
+	for (const failure of [404, 409, 503, "network", "malformed", "inactive", "mismatched"]) {
+		const f = fixture(async (_url, options) => {
+			if (options.method === "POST")
+				return {
+					ok: false,
+					status: 409,
+					json: async () => ({ message: "A primary series conflicts with this save." }),
+				}
+			if (failure === "network") throw new Error("Connection failed")
+			if (typeof failure === "number")
+				return {
+					ok: false,
+					status: failure,
+					json: async () => ({ message: `Verification failed (${failure}).` }),
+				}
+			return {
+				ok: true,
+				status: 200,
+				json: async () => ({
+					series:
+						failure === "malformed"
+							? {}
+							: rawSeries(
+									failure === "inactive" ? { isActive: false } : { companyId: "company-b" }
+								),
+				}),
+			}
+		})
+		f.fill()
+		f.submit()
+		await settle()
+		f.render()
+		assert.equal(f.requests.length, 2)
+		assert.equal(f.saved, 0)
+		assert.equal(f.input("nextNo").props.value, "000105")
+		assert.equal(nodes(f.tree).find(node => node.type === "Button").props.disabled, false)
+		if (typeof failure === "number")
+			assert.ok(f.text().includes(`Verification failed (${failure}).`))
+		else
+			assert.match(
+				f.text(),
+				failure === "network" ? /Check your connection/ : /could not be verified/
+			)
+	}
+})
+
+test("verification shares the original save deadline and allows an unknown outcome to be retried", async () => {
+	let deadline,
+		timeoutCount = 0
+	const f = fixture(
+		async (_url, options) => {
+			if (options.method === "POST")
+				return { ok: false, status: 409, json: async () => ({ message: "Series conflict." }) }
+			return new Promise((_resolve, reject) =>
+				options.signal.addEventListener("abort", () => reject(options.signal.reason), {
+					once: true,
+				})
+			)
+		},
+		milliseconds => {
+			assert.equal(milliseconds, 30_000)
+			timeoutCount++
+			deadline = new AbortController()
+			return deadline.signal
+		}
+	)
+	f.fill()
+	f.submit()
+	await settle()
+	assert.equal(f.requests.length, 2)
+	assert.equal(timeoutCount, 1)
+	deadline.abort(new DOMException("Request timed out", "TimeoutError"))
+	await settle()
+	f.render()
+	assert.equal(f.saved, 0)
+	assert.equal(f.input("nextNo").props.value, "000105")
+	assert.match(f.text(), /Check your connection/)
+})
+
+test("service invoice setup reports the verified service series rather than another invoice type", async () => {
+	const f = fixture(async () => successResponse({ documentType: "service_invoice" }))
+	f.render({ documentType: "service_invoice" })
+	assert.match(f.text(), /Set up service invoice numbering/)
+	f.fill()
+	f.submit()
+	await settle()
+	assert.equal(f.requests.length, 1)
+	assert.equal(f.requests[0].payload.documentType, "service_invoice")
+	assert.equal(f.savedSeries[0].documentType, "service_invoice")
+})
+
+test("switching invoice type aborts stale completion and resets manual fields", async () => {
+	let finish
+	const f = fixture(
+		() =>
+			new Promise(resolve => {
+				finish = resolve
+			})
+	)
+	f.fill()
+	f.submit()
+	f.render({ documentType: "service_invoice" })
+	assert.equal(f.requests[0].signal.aborted, true)
+	assert.equal(f.input("startNo").props.value, "")
+	finish(successResponse())
+	await settle()
+	assert.equal(f.saved, 0)
+	assert.match(f.text(), /service invoice range/)
+})
+
+test("workspace or invoice-type changes during verification cannot apply a stale series", async () => {
+	for (const nextProps of [{ companyId: "company-b" }, { documentType: "service_invoice" }]) {
+		let finish
+		const f = fixture(async (_url, options) => {
+			if (options.method === "POST")
+				return { ok: false, status: 409, json: async () => ({ message: "Series conflict." }) }
+			return new Promise(resolve => {
+				finish = resolve
+			})
+		})
+		f.fill()
+		f.submit()
+		await settle()
+		assert.equal(f.requests.length, 2)
+		f.render(nextProps)
+		assert.equal(f.requests[1].signal.aborted, true)
+		assert.equal(f.input("startNo").props.value, "")
+		finish(successResponse())
+		await settle()
+		assert.equal(f.saved, 0)
+	}
+})
+
+test("unmounting or removing configuration access cancels stale save callbacks", async () => {
+	for (const remove of [f => f.unmount(), f => f.render({ canConfigure: false })]) {
+		let finish
+		const f = fixture(
+			() =>
+				new Promise(resolve => {
+					finish = resolve
+				})
+		)
+		f.fill()
+		f.submit()
+		remove(f)
+		assert.equal(f.requests[0].signal.aborted, true)
+		finish(successResponse())
+		await settle()
+		assert.equal(f.saved, 0)
+	}
+})

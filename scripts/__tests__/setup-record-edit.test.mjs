@@ -21,7 +21,7 @@ const deferred = () => {
 	return { promise, resolve }
 }
 
-function loadSource(path, modules, fetch) {
+function loadSource(path, modules, fetch, globals = {}) {
 	const filename = resolve(repoRoot, path)
 	const compiled = ts.transpileModule(readFileSync(filename, "utf8"), {
 		compilerOptions: {
@@ -41,8 +41,11 @@ function loadSource(path, modules, fetch) {
 			Error,
 			crypto,
 			console,
+			...globals,
 			require(name) {
 				if (Object.hasOwn(modules, name)) return modules[name]
+				if (name === "@repo/contracts/company-readiness")
+					return loadSource("packages/contracts/src/company-readiness.ts", {}, fetch)
 				if (name === "../components/setup-preset-panel")
 					return { SetupPresetPanel: "SetupPresetPanel" }
 				if (
@@ -143,6 +146,25 @@ function text(value) {
 	return text(value.props?.children)
 }
 
+function visibleText(value) {
+	if (Array.isArray(value)) return value.map(visibleText).join("")
+	if (value?.type === "Dialog" && !value.props.open) return ""
+	if (value === null || value === undefined || typeof value === "boolean") return ""
+	if (typeof value !== "object") return String(value)
+	return visibleText(value.props?.children)
+}
+
+function visibleNodes(value) {
+	if (Array.isArray(value)) return value.flatMap(visibleNodes)
+	if (!value || typeof value !== "object" || (value.type === "Dialog" && !value.props.open))
+		return []
+	return [
+		value,
+		...visibleNodes(value.props?.children),
+		...visibleNodes(value.props?.headerChildren),
+	]
+}
+
 async function mount(
 	server,
 	overrides = {},
@@ -152,6 +174,7 @@ async function mount(
 ) {
 	const states = [],
 		dependencies = []
+	const focusEvents = []
 	let stateIndex = 0,
 		effectIndex = 0,
 		effects = [],
@@ -229,7 +252,19 @@ async function mount(
 			"./setup-step-navigation": {},
 			"@/core/lib/setup-progress": { SETUP_FLOW_STEPS: [] },
 		},
-		server.fetch
+		server.fetch,
+		{
+			document: {
+				getElementById(id) {
+					if (!nodes(tree).some(node => node.props?.id === id)) return null
+					return {
+						focus: () => focusEvents.push(["focus", id]),
+						scrollIntoView: () => focusEvents.push(["scroll", id]),
+					}
+				},
+			},
+			requestAnimationFrame: callback => queueMicrotask(() => callback(0)),
+		}
 	)
 	function render() {
 		stateIndex = effectIndex = 0
@@ -239,10 +274,12 @@ async function mount(
 	}
 	const fixture = {
 		render,
+		focusEvents,
 		refresh: () => refreshCallback(),
 		row: () => nodes(tree).find(node => node.type === "DataTableRowActions")?.props.row,
 		pending: () => nodes(tree).find(node => node.type === "Dialog" && node.props.open),
 		text: () => text(tree),
+		visibleText: () => visibleText(tree),
 		create() {
 			const button = nodes(tree.props.headerChildren).find(
 				node => node.type === "Button" && text(node) === `Add ${props.shortTitle}`
@@ -279,7 +316,9 @@ async function mount(
 		},
 		field(key) {
 			return nodes(onboarding ? tree : fixture.pending()).find(
-				node => node.props?.id === `${props.shortTitle}-${key}`
+				node =>
+					node.props?.id === `${props.shortTitle}-${key}` ||
+					node.props?.id === `${props.shortTitle.replace(/\s+/g, "-")}-${key}`
 			)
 		},
 		set(key, value) {
@@ -469,7 +508,7 @@ test("failed company profile reads preserve genuine drafts and block overwriting
 	assert.deepEqual(server.requests, [], "a failed read cannot trigger a company write")
 })
 
-function companyProfileServer(status = "Draft") {
+function companyProfileServer(status = "Draft", overrides = {}) {
 	let saved = {
 		id: "client-company",
 		referenceNo: "CP-CLIENT",
@@ -492,10 +531,14 @@ function companyProfileServer(status = "Draft") {
 		businessTaxRegime: "VAT registered",
 		vatTaxpayerClassification: "small",
 		taxRelief: "no",
+		...overrides,
 	}
 	const requests = []
 	return {
 		requests,
+		externalUpdate(patch) {
+			saved = { ...saved, ...patch }
+		},
 		get row() {
 			return clone(saved)
 		},
@@ -512,6 +555,325 @@ function companyProfileServer(status = "Draft") {
 		},
 	}
 }
+
+function assertProfileIssue(fixture, key, expected = true) {
+	const field = fixture.field(key)
+	assert.ok(field, `${key} must have a correction control`)
+	assert.equal(
+		field.props["aria-invalid"] === true || field.props["aria-invalid"] === "true",
+		expected,
+		`${key} invalid state`
+	)
+	if (expected) {
+		assert.match(
+			field.props.className ?? "",
+			/(?:red|rose|destructive|d72f35)/i,
+			`${key} red styling`
+		)
+		const descriptions = String(field.props["aria-describedby"] ?? "").split(/\s+/)
+		assert.ok(
+			nodes(fixture.render()).some(
+				node => descriptions.includes(node.props?.id) && text(node).trim()
+			),
+			`${key} must link to an explanatory issue message`
+		)
+	}
+}
+
+test("new company setup highlights incomplete required details before submitting and leaves optional COR references alone", async () => {
+	const server = companyProfileServer()
+	const fixture = await mount(server, { initialLoad: async () => [] }, "company-profile", true)
+	for (const key of [
+		"legalName",
+		"tradeName",
+		"tin",
+		"tinIssuanceDate",
+		"registeringOffice",
+		"businessAddress",
+		"zipCode",
+		"registeredEmail",
+		"registeredPhone",
+		"businessTaxRegime",
+		"vatTaxpayerClassification",
+		"taxRelief",
+		"rdoCode",
+	])
+		assertProfileIssue(fixture, key)
+	for (const key of [
+		"taxpayerType",
+		"psicCode",
+		"businessRegistrationCategory",
+		"businessRegistrationDate",
+		"dtiPsicDescriptor",
+		"ptuAccreditationNo",
+		"posSupplierAccreditationNo",
+	])
+		assertProfileIssue(fixture, key, false)
+	assert.equal(server.requests.length, 0, "showing readiness must not write or approve a profile")
+})
+
+test("profile readiness corrects live without replacing genuine in-progress company details", async () => {
+	const server = companyProfileServer("Active", {
+		rdoCode: "",
+		registeredPhone: "",
+		businessTaxRegime: "Unconfigured",
+	})
+	const fixture = await mount(server, {}, "company-profile")
+	fixture.edit()
+	for (const key of ["rdoCode", "registeredPhone", "businessTaxRegime"])
+		assertProfileIssue(fixture, key)
+	fixture.set("tradeName", "Client's unsaved business name")
+	fixture.set("rdoCode", "076")
+	assertProfileIssue(fixture, "rdoCode", false)
+	assertProfileIssue(fixture, "registeredPhone")
+	fixture.set("registeredPhone", "+639171234567")
+	fixture.set("businessTaxRegime", "Non-VAT")
+	for (const key of ["rdoCode", "registeredPhone", "businessTaxRegime"])
+		assertProfileIssue(fixture, key, false)
+	assert.equal(fixture.field("tradeName").props.value, "Client's unsaved business name")
+	assert.equal(fixture.field("tin").props.value, server.row.tin)
+	assert.equal(server.requests.length, 0, "live correction feedback must not save automatically")
+})
+
+test("saved company review and its edit form explain the same live-readiness issues", async () => {
+	const server = companyProfileServer("Active", {
+		rdoCode: "",
+		businessTaxRegime: "Unconfigured",
+	})
+	const fixture = await mount(server, {}, "company-profile")
+	const issues = loadSource(
+		"packages/contracts/src/company-readiness.ts",
+		{}
+	).getCompanyReadinessIssues({
+		...server.row,
+		status: "active",
+		businessTaxRegime: "unconfigured",
+	})
+	assert.deepEqual(Array.from(issues, issue => issue.field).sort(), [
+		"businessTaxRegime",
+		"rdoCode",
+	])
+	for (const issue of issues)
+		assert.ok(
+			fixture.visibleText().includes(issue.message),
+			`saved review must explain ${issue.field}`
+		)
+	fixture.edit()
+	for (const issue of issues) {
+		assertProfileIssue(fixture, issue.field)
+		assert.ok(
+			text(fixture.pending()).includes(issue.message),
+			`edit form must explain ${issue.field}`
+		)
+	}
+	assert.equal(server.requests.length, 0)
+})
+
+test("a saved readiness issue opens the existing profile and focuses its correction field", async () => {
+	const server = companyProfileServer("Active", { rdoCode: "" })
+	const fixture = await mount(server, {}, "company-profile")
+	const issue = visibleNodes(fixture.render()).find(
+		node =>
+			["Button", "button"].includes(node.type) &&
+			text(node).includes("RDO Code") &&
+			node.props.onClick
+	)
+	assert.ok(issue, "the saved readiness warning must provide an RDO correction action")
+	issue.props.onClick()
+	fixture.render()
+	await settle()
+	fixture.render()
+	assert.ok(fixture.pending(), "the correction action opens Edit Profile")
+	assertProfileIssue(fixture, "rdoCode")
+	assert.ok(
+		fixture.focusEvents.some(
+			([action, id]) => action === "focus" && id === "Company-Profile-rdoCode"
+		),
+		"the correction action focuses the matching existing input"
+	)
+	assert.equal(fixture.field("tradeName").props.value, server.row.tradeName)
+	assert.equal(fixture.field("tin").props.value, server.row.tin)
+	assert.equal(server.requests.length, 0)
+})
+
+test("a readiness chip in an old View Record opens the latest realtime company details", async () => {
+	const server = companyProfileServer("Active", { rdoCode: "" })
+	const fixture = await mount(server, {}, "company-profile")
+	const view = visibleNodes(fixture.render()).find(
+		node => node.type === "Button" && text(node) === "View Record"
+	)
+	assert.ok(view, "saved profile review must be available")
+	view.props.onClick()
+	fixture.render()
+	assert.match(text(fixture.pending()), /View Company Profile/)
+	server.externalUpdate({
+		tradeName: "Current business name from another session",
+		tin: "987-654-321-00000",
+		registeredEmail: "updated@client.example",
+	})
+	await fixture.refresh()
+	fixture.render()
+	const chip = nodes(fixture.pending()).find(
+		node =>
+			["Button", "button"].includes(node.type) &&
+			text(node).includes("RDO Code") &&
+			node.props.onClick
+	)
+	assert.ok(chip, "the existing view retains an actionable readiness warning")
+	chip.props.onClick()
+	fixture.render()
+	assert.match(text(fixture.pending()), /Edit Company Profile/)
+	for (const key of ["tradeName", "tin", "registeredEmail"])
+		assert.equal(
+			fixture.field(key).props.value,
+			server.row[key],
+			`editing must use the latest ${key}`
+		)
+	assertProfileIssue(fixture, "rdoCode")
+	assert.equal(
+		server.requests.length,
+		0,
+		"opening the refreshed editor cannot write stale profile data"
+	)
+})
+
+test("a retained placeholder COR reference has a conditional correction control and can be cleared without replacing taxpayer details", async () => {
+	const server = companyProfileServer("Active", { birCertificateOfRegistrationNo: "SAMPLE-COR" })
+	const fixture = await mount(server, {}, "company-profile")
+	fixture.edit()
+	assertProfileIssue(fixture, "birCertificateOfRegistrationNo")
+	const control = fixture.field("birCertificateOfRegistrationNo")
+	assert.notEqual(control.props.required, true)
+	fixture.set("birCertificateOfRegistrationNo", "")
+	assert.ok(
+		fixture.field("birCertificateOfRegistrationNo"),
+		"clearing the reference must leave the original editing control available"
+	)
+	assertProfileIssue(fixture, "birCertificateOfRegistrationNo", false)
+	fixture.set("birCertificateOfRegistrationNo", "CLIENT-COR-ACTUAL-2026")
+	assert.equal(fixture.field("tradeName").props.value, server.row.tradeName)
+	assert.equal(fixture.field("tin").props.value, server.row.tin)
+	await fixture.save()
+	fixture.render()
+	assert.equal(server.requests.length, 1)
+	assert.equal(server.row.birCertificateOfRegistrationNo, "CLIENT-COR-ACTUAL-2026")
+	const reloaded = await mount(server, {}, "company-profile")
+	reloaded.edit()
+	assert.equal(
+		reloaded.field("birCertificateOfRegistrationNo").props.value,
+		"CLIENT-COR-ACTUAL-2026"
+	)
+	assertProfileIssue(reloaded, "birCertificateOfRegistrationNo", false)
+	reloaded.set("birCertificateOfRegistrationNo", "")
+	assert.ok(
+		reloaded.field("birCertificateOfRegistrationNo"),
+		"clearing is reversible until Save Changes"
+	)
+	await reloaded.save()
+	reloaded.render()
+	assert.equal(server.requests.length, 2)
+	assert.equal(server.row.birCertificateOfRegistrationNo, "")
+	const cleared = await mount(server, {}, "company-profile")
+	cleared.edit()
+	assert.equal(
+		cleared.field("birCertificateOfRegistrationNo"),
+		undefined,
+		"empty legacy metadata remains hidden"
+	)
+})
+
+test("a complete active profile is unflagged without presenting system completeness as BIR approval", async () => {
+	const server = companyProfileServer("Active")
+	const fixture = await mount(server, {}, "company-profile")
+	assert.doesNotMatch(
+		fixture.visibleText(),
+		/BIR[- ]approved|BIR verification complete|certified by BIR/i
+	)
+	fixture.edit()
+	for (const key of [
+		"legalName",
+		"tradeName",
+		"tin",
+		"tinIssuanceDate",
+		"registeringOffice",
+		"businessAddress",
+		"zipCode",
+		"registeredEmail",
+		"registeredPhone",
+		"rdoCode",
+		"businessTaxRegime",
+		"vatTaxpayerClassification",
+		"taxRelief",
+		"ptuAccreditationNo",
+	])
+		assertProfileIssue(fixture, key, false)
+	assert.equal(server.requests.length, 0)
+})
+
+for (const status of ["For Review", "Archived"]) {
+	test(`${status} company status explains administrator review without silently activating the profile`, async () => {
+		const server = companyProfileServer(status)
+		const fixture = await mount(server, {}, "company-profile")
+		assert.match(fixture.visibleText(), /administrator/i)
+		fixture.edit()
+		assert.equal(
+			fixture.field("status"),
+			undefined,
+			"profile completeness cannot expose implicit activation"
+		)
+		fixture.set("tradeName", "Updated business details")
+		await fixture.save()
+		fixture.render()
+		assert.equal(server.requests.length, 1)
+		assert.equal(server.requests[0].draft.status, status)
+		assert.equal(server.row.status, status)
+	})
+}
+
+test("placeholder registration and zero ZIP values are highlighted without flagging owner accreditation", async () => {
+	const server = companyProfileServer("Active", {
+		businessAddress: "SAMPLE registered address",
+		zipCode: "0000",
+		ptuAccreditationNo: "TMP-PERMIT",
+		posSupplierAccreditationNo: "DUMMY-ACCREDITATION",
+	})
+	const fixture = await mount(server, {}, "company-profile")
+	fixture.edit()
+	for (const key of ["businessAddress", "zipCode", "ptuAccreditationNo"])
+		assertProfileIssue(fixture, key)
+	assertProfileIssue(fixture, "posSupplierAccreditationNo", false)
+	fixture.set("businessAddress", "Unit 2, 100 Ortigas Avenue, Pasig City")
+	fixture.set("zipCode", "1605")
+	fixture.set("ptuAccreditationNo", "")
+	for (const key of ["businessAddress", "zipCode", "ptuAccreditationNo"])
+		assertProfileIssue(fixture, key, false)
+	assert.equal(server.requests.length, 0)
+})
+
+test("RDO is visibly required for live operations but an incomplete live profile can still be saved", async () => {
+	const server = companyProfileServer("Active", { rdoCode: "" })
+	const fixture = await mount(server, {}, "company-profile")
+	fixture.edit()
+	assertProfileIssue(fixture, "rdoCode")
+	const label = nodes(fixture.pending()).find(
+		node => node.type === "Label" && node.props.htmlFor === "Company-Profile-rdoCode"
+	)
+	assert.match(text(label), /Required for live use/)
+	assert.notEqual(
+		fixture.field("rdoCode").props.required,
+		true,
+		"RDO cannot block a basic profile save"
+	)
+	fixture.set("tradeName", "Preserved work while preparing registration")
+	await fixture.save()
+	fixture.render()
+	assert.equal(server.requests.length, 1)
+	assert.equal(server.row.tradeName, "Preserved work while preparing registration")
+	assert.equal(server.row.rdoCode, "")
+	const reloaded = await mount(server, {}, "company-profile")
+	reloaded.edit()
+	assertProfileIssue(reloaded, "rdoCode")
+})
 
 test("Company Profile saves the full five-digit TIN suffix without truncation", async () => {
 	const server = companyProfileServer("Draft")

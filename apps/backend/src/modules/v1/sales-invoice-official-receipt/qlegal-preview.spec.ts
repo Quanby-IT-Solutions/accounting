@@ -46,6 +46,17 @@ const preview = {
 } as any
 
 describe("QLegal invoice preview template", () => {
+	it.each(["vat", "non_vat", "unconfigured"] as const)(
+		"passes the authoritative seller %s registration to the PDF renderer independently of VAT totals",
+		sellerVatRegistrationType => {
+			expect(
+				qlegalReceiptPreview(invoice, { ...preview, sellerVatRegistrationType })
+			).toMatchObject({
+				sellerVatRegistrationType,
+				outputVat: 120,
+			})
+		}
+	)
 	it("shows VAT-inclusive totals correctly for VAT-exclusive QREDITS", () => {
 		expect(qlegalReceiptPreview(invoice, preview)).toMatchObject({
 			documentLabel: "Service Invoice",

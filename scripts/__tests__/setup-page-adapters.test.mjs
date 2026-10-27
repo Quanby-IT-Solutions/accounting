@@ -10,12 +10,27 @@ const ts = createRequire(resolve(root, "package.json"))("typescript")
 const accounting = "apps/web/app/(site)/(workspace)/accounting"
 const jsx = (type, props) => ({ type, props })
 const apiErrorModule = { exports: {} }
+const readinessModule = { exports: {} }
 vm.runInNewContext(
 	ts.transpileModule(readFileSync(resolve(root, "apps/web/core/lib/api-error.ts"), "utf8"), {
 		compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 	}).outputText,
 	{ module: apiErrorModule, exports: apiErrorModule.exports }
 )
+
+function readiness() {
+	if (!Object.hasOwn(readinessModule.exports, "getCompanyReadinessIssues"))
+		vm.runInNewContext(
+			ts.transpileModule(
+				readFileSync(resolve(root, "packages/contracts/src/company-readiness.ts"), "utf8"),
+				{
+					compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+				}
+			).outputText,
+			{ module: readinessModule, exports: readinessModule.exports }
+		)
+	return readinessModule.exports
+}
 
 function page(path, exportName, fetch, user = {}) {
 	const filename = resolve(root, path)
@@ -37,6 +52,7 @@ function page(path, exportName, fetch, user = {}) {
 			Error,
 			require(name) {
 				if (name === "@/core/lib/api-error") return apiErrorModule.exports
+				if (name === "@repo/contracts/company-readiness") return readiness()
 				if (name === "react/jsx-runtime") return { jsx, jsxs: jsx }
 				if (name === "react")
 					return {
@@ -156,12 +172,19 @@ test("BIR registration contains exactly the certificate fields without duplicate
 		Array.from(props.fields.find(field => field.key === "registeringOffice").options),
 		["Head office", "Branch"]
 	)
-	assert.equal(
-		props.fields.some(field => field.key === "birCertificateOfRegistrationNo"),
-		false
+	assert.equal(registration.fields.includes("birCertificateOfRegistrationNo"), false)
+	const legacyCor = props.fields.find(field => field.key === "birCertificateOfRegistrationNo")
+	assert.ok(
+		legacyCor?.visibleWhen,
+		"retained legacy references need a conditional correction control"
 	)
+	assert.equal(legacyCor.visibleWhen({}), false)
+	assert.equal(legacyCor.visibleWhen({ birCertificateOfRegistrationNo: "SAMPLE-COR" }), true)
 	for (const key of ["rdoCode", "ptuAccreditationNo"])
 		assert.notEqual(props.fields.find(field => field.key === key).required, true)
+	const rdo = props.fields.find(field => field.key === "rdoCode")
+	assert.equal(rdo.label, "RDO Code")
+	assert.equal(rdo.requiredForLive, true)
 })
 
 test("certificate date and registering office reject invalid values without guessing missing facts", () => {

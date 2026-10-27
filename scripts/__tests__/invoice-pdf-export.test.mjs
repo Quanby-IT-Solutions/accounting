@@ -1,0 +1,321 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import { resolve } from "node:path"
+import test from "node:test"
+import { pathToFileURL } from "node:url"
+import vm from "node:vm"
+
+const root = resolve(import.meta.dirname, "../..")
+const ts = createRequire(resolve(root, "package.json"))("typescript")
+const backendRequire = createRequire(resolve(root, "apps/backend/package.json"))
+const nest = backendRequire("@nestjs/common")
+const { ORPCError } = await import(
+	pathToFileURL(resolve(root, "apps/backend/node_modules/@orpc/server/dist/index.mjs")).href
+)
+const { toORPCError } = await import(
+	pathToFileURL(resolve(root, "apps/web/node_modules/@orpc/client/dist/index.mjs")).href
+)
+const compile = path =>
+	ts.transpileModule(readFileSync(resolve(root, path), "utf8"), {
+		compilerOptions: {
+			module: ts.ModuleKind.CommonJS,
+			target: ts.ScriptTarget.ES2022,
+			jsx: ts.JsxEmit.ReactJSX,
+			experimentalDecorators: true,
+		},
+	}).outputText
+const previewSource = compile(
+	"apps/web/features/sales-invoice-official-receipt/components/invoice-pdf-preview.tsx"
+)
+const controllerSource = compile(
+	"apps/backend/src/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.controller.ts"
+)
+const jsx = (type, props) => ({ type, props })
+const settle = async () => {
+	for (let i = 0; i < 20; i++) await Promise.resolve()
+}
+const nodes = tree =>
+	!tree || typeof tree !== "object"
+		? []
+		: Array.isArray(tree)
+			? tree.flatMap(nodes)
+			: [tree, ...nodes(tree.props?.children)]
+const text = tree =>
+	typeof tree === "string" || typeof tree === "number"
+		? String(tree)
+		: !tree || typeof tree !== "object"
+			? ""
+			: Array.isArray(tree)
+				? tree.map(text).join("")
+				: text(tree.props?.children)
+
+function controllerFixture(recordPrint) {
+	const module = { exports: {} }
+	const decorator = () => () => undefined
+	vm.runInNewContext(controllerSource, {
+		module,
+		exports: module.exports,
+		require(name) {
+			if (name === "@nestjs/common") return nest
+			if (name === "@orpc/nest") return { Implement: decorator }
+			if (name === "@orpc/server")
+				return { ORPCError, implement: () => ({ handler: callback => callback }) }
+			if (name === "@thallesp/nestjs-better-auth") return { Session: decorator }
+			if (name === "@/common/qlegal/qlegal-access")
+				return { QlegalAccess: decorator, QlegalActor: decorator }
+			if (name === "@/config/api-versions.config")
+				return { v1: { salesInvoices: new Proxy({}, { get: (_, key) => key }) } }
+			if (name.startsWith("./")) return new Proxy({}, { get: () => class {} })
+			throw new Error(`Unexpected controller import: ${name}`)
+		},
+	})
+	return new module.exports.SalesInvoiceOfficialReceiptController({ recordPrint }, {})
+}
+
+test("draft physical-print and missing-invoice errors retain their HTTP reason through oRPC", async () => {
+	for (const [error, code, status] of [
+		[
+			new nest.BadRequestException("Post the sales invoice before printing or exporting it."),
+			"BAD_REQUEST",
+			400,
+		],
+		[new nest.NotFoundException("Sales invoice not found."), "NOT_FOUND", 404],
+	]) {
+		const controller = controllerFixture(async () => {
+			throw error
+		})
+		const handler = await controller.recordPrint({ user: { id: "actor-a" } })
+		await assert.rejects(handler({ input: { id: 3, mode: "download" } }), failure => {
+			const serialized = toORPCError(failure)
+			assert.equal(serialized.code, code)
+			assert.equal(serialized.status, status)
+			assert.equal(serialized.message, error.message)
+			return true
+		})
+	}
+})
+
+test("a successful draft PDF event returns the authorized invoice result", async () => {
+	const calls = []
+	const expected = { id: 3, status: "draft", printedAt: null }
+	const controller = controllerFixture(async (...args) => {
+		calls.push(args)
+		return expected
+	})
+	const handler = await controller.recordPrint({ user: { id: "actor-a" } })
+	assert.equal(await handler({ input: { id: 3, mode: "pdf" } }), expected)
+	assert.deepEqual(calls, [[{ id: 3, mode: "pdf" }, "actor-a"]])
+})
+
+function previewFixture(onExport = async () => {}) {
+	const states = [],
+		dependencies = [],
+		cleanups = [],
+		effects = [],
+		timers = new Map(),
+		downloads = [],
+		requests = [],
+		revoked = []
+	let index = 0,
+		effectIndex = 0,
+		timerId = 0,
+		urlId = 0,
+		tree
+	let props = { invoiceId: 3, onExport }
+	const hooks = {
+		useState(initial) {
+			const slot = index++
+			if (!Object.hasOwn(states, slot)) states[slot] = initial
+			return [
+				states[slot],
+				value => {
+					states[slot] = typeof value === "function" ? value(states[slot]) : value
+				},
+			]
+		},
+		useRef(initial) {
+			const slot = index++
+			if (!Object.hasOwn(states, slot)) states[slot] = { current: initial }
+			return states[slot]
+		},
+		useEffect(callback, next) {
+			const slot = effectIndex++
+			if (!dependencies[slot] || next.some((value, i) => value !== dependencies[slot][i])) {
+				dependencies[slot] = next
+				effects.push(() => {
+					cleanups[slot]?.()
+					cleanups[slot] = callback()
+				})
+			}
+		},
+	}
+	const module = { exports: {} }
+	vm.runInNewContext(previewSource, {
+		module,
+		exports: module.exports,
+		AbortController,
+		Error,
+		setTimeout(callback, milliseconds) {
+			const id = ++timerId
+			timers.set(id, { callback, milliseconds })
+			return id
+		},
+		clearTimeout(id) {
+			timers.delete(id)
+		},
+		URL: {
+			createObjectURL: () => `blob:invoice-${++urlId}`,
+			revokeObjectURL: url => revoked.push(url),
+		},
+		document: {
+			createElement: () => {
+				const link = {
+					click() {
+						downloads.push({ href: link.href, filename: link.download })
+					},
+				}
+				return link
+			},
+		},
+		fetch: async (url, options) => {
+			requests.push({ url, ...options })
+			return {
+				ok: true,
+				headers: { get: () => "application/pdf" },
+				blob: async () => ({ type: "application/pdf" }),
+			}
+		},
+		require(name) {
+			if (name === "react") return hooks
+			if (name === "react/jsx-runtime") return { jsx, jsxs: jsx }
+			if (name === "@/core/components/ui/button") return { Button: "Button" }
+			if (name === "@/core/lib/api-error")
+				return { getApiErrorMessage: (error, fallback) => error?.message ?? fallback }
+			throw new Error(`Unexpected PDF import: ${name}`)
+		},
+	})
+	function render(next = {}) {
+		props = { ...props, ...next }
+		index = effectIndex = 0
+		tree = module.exports.InvoicePdfPreview(props)
+		for (const effect of effects.splice(0)) effect()
+		return tree
+	}
+	const f = {
+		requests,
+		downloads,
+		revoked,
+		render,
+		get tree() {
+			return tree
+		},
+		text: () => text(tree),
+		async fireTimer(milliseconds) {
+			for (const [id, timer] of timers)
+				if (timer.milliseconds === milliseconds) {
+					timers.delete(id)
+					await timer.callback()
+				}
+			await settle()
+			render()
+		},
+		download() {
+			const button = nodes(tree).find(
+				node => node.type === "Button" && !text(node).startsWith("Retry")
+			)
+			const result = button.props.onClick()
+			render()
+			return result
+		},
+		retryExport() {
+			const button = nodes(tree).find(
+				node => node.type === "Button" && text(node) === "Retry export"
+			)
+			assert.ok(button)
+			const result = button.props.onClick()
+			render()
+			return result
+		},
+		unmount() {
+			for (const cleanup of cleanups) cleanup?.()
+		},
+	}
+	render()
+	return f
+}
+
+test("PDF export records the event before downloading the exact preview bytes", async () => {
+	let recorded = false
+	const f = previewFixture(async () => {
+		assert.equal(f.downloads.length, 0)
+		recorded = true
+	})
+	await f.fireTimer(600)
+	const iframe = nodes(f.tree).find(node => node.type === "iframe")
+	await f.download()
+	f.render()
+	assert.equal(recorded, true)
+	assert.equal(f.requests.length, 1)
+	assert.equal(f.downloads.length, 1)
+	assert.equal(f.downloads[0].href, iframe.props.src.split("#")[0])
+	assert.equal(f.downloads[0].filename, "invoice-3.pdf")
+})
+
+test("failed audit tracking blocks export, and retry uses the ready PDF without regenerating it", async () => {
+	let calls = 0
+	const f = previewFixture(async () => {
+		if (++calls === 1) throw new Error("Internal server error")
+	})
+	await f.fireTimer(600)
+	await f.download()
+	f.render()
+	assert.equal(f.downloads.length, 0)
+	assert.equal(f.requests.length, 1)
+	assert.match(f.text(), /Unable to record this invoice export/)
+	assert.doesNotMatch(f.text(), /Internal server error/)
+	assert.ok(nodes(f.tree).find(node => node.type === "iframe"))
+	await f.retryExport()
+	f.render()
+	assert.equal(calls, 2)
+	assert.equal(f.downloads.length, 1)
+	assert.equal(f.requests.length, 1)
+	assert.doesNotMatch(f.text(), /Unable to record this invoice export/)
+})
+
+test("double clicks create one event and no stale invoice download occurs after navigation", async () => {
+	let finish,
+		calls = 0
+	const f = previewFixture(() => {
+		calls++
+		return new Promise(resolve => {
+			finish = resolve
+		})
+	})
+	await f.fireTimer(600)
+	const first = f.download()
+	await f.download()
+	assert.equal(calls, 1)
+	f.render({ invoiceId: 4 })
+	finish()
+	await first
+	f.render()
+	assert.equal(f.downloads.length, 0)
+	assert.deepEqual(f.revoked, ["blob:invoice-1"])
+})
+
+test("an export tracking timeout keeps the PDF ready and permits another attempt", async () => {
+	let calls = 0
+	const f = previewFixture(() => (++calls === 1 ? new Promise(() => {}) : Promise.resolve()))
+	await f.fireTimer(600)
+	const pending = f.download()
+	await f.fireTimer(30_000)
+	await pending
+	f.render()
+	assert.match(f.text(), /could not be recorded in time/)
+	assert.equal(f.downloads.length, 0)
+	await f.retryExport()
+	f.render()
+	assert.equal(f.downloads.length, 1)
+	assert.equal(f.requests.length, 1)
+})

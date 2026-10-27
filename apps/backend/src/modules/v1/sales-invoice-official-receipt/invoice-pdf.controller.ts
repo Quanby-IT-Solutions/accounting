@@ -72,7 +72,7 @@ export class InvoicePdfController {
 		} else {
 			receipt = {
 				...input.receipt,
-				isDraft: false,
+				isDraft: true,
 				paymentRecorded: false,
 			} as ReceiptPreviewData
 			// Authorization occurs before reading any company template or rendering.
@@ -94,13 +94,11 @@ export class InvoicePdfController {
 				sellerRegisteredName: template.sellerRegisteredName,
 				sellerTradeName: template.brandName,
 				sellerTin: template.sellerTin,
+				sellerVatRegistrationType: template.sellerVatRegistrationType,
 				sellerAddress: template.sellerAddress,
 			}
 		}
-		const pdf = await renderInvoicePdf(
-			{ ...receipt, isDraft: false },
-			{ ...template, showDraftBadge: false }
-		)
+		const pdf = await renderInvoicePdf(receipt, { ...template, showDraftBadge: false })
 		const name = receipt.documentNo.replace(/[^a-zA-Z0-9_-]/g, "-")
 		return new StreamableFile(pdf, {
 			type: "application/pdf",

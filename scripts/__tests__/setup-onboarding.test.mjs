@@ -256,7 +256,7 @@ test("progress provider uses company-scoped explicit skip and finish mutations a
 	])
 })
 
-async function templateFixture(companyDraft, storedTemplate) {
+async function templateFixture(companyDraft, storedTemplate, { savedVatRegistrationType } = {}) {
 	const runtime = hooks(),
 		requests = [],
 		mutations = [],
@@ -334,7 +334,13 @@ async function templateFixture(companyDraft, storedTemplate) {
 					mutateAsync: async input => {
 						mutations.push(input)
 						query.isSuccess = true
-						query.data = { ...input, id: 1 }
+						query.data = {
+							...input,
+							id: 1,
+							...(savedVatRegistrationType !== undefined
+								? { sellerVatRegistrationType: savedVatRegistrationType }
+								: {}),
+						}
 						return query.data
 					},
 				}),
@@ -386,6 +392,14 @@ async function templateFixture(companyDraft, storedTemplate) {
 		refreshes,
 		render() {
 			tree = renderUi(runtime.render(Page))
+			return tree
+		},
+		async reloadTemplate(patch) {
+			query.data = { ...query.data, ...patch }
+			for (let index = 0; index < 3; index++) {
+				tree = renderUi(runtime.render(Page))
+				await settle()
+			}
 			return tree
 		},
 		tree,
@@ -450,6 +464,84 @@ test("an existing colored template loads and saves in black while retaining its 
 	assert.equal(fixture.mutations[0].accentColor, "#000000")
 	assert.equal(fixture.mutations[0].brandName, "Customer Company Updated")
 	assert.equal(fixture.mutations[0].companyId, "company-a")
+	assert.deepEqual(fixture.skipped, [])
+})
+
+test("authoritative company VAT registration wins over retained draft defaults when loading a new template", async () => {
+	const fixture = await templateFixture(
+		{ tradeName: "Retained draft", businessTaxRegime: "VAT registered" },
+		{ id: null, brandName: "Saved company", sellerVatRegistrationType: "non_vat" }
+	)
+	const preview = nodes(fixture.tree).find(node => node.type === "ReceiptDocument")
+	assert.equal(preview.props.template.sellerVatRegistrationType, "non_vat")
+	assert.equal(preview.props.receipt.sellerVatRegistrationType, "non_vat")
+	assert.deepEqual(fixture.mutations, [], "loading registration metadata cannot update any records")
+	assert.deepEqual(fixture.skipped, [])
+})
+
+test("template save and later reload retain the authoritative registration returned by the server", async () => {
+	const fixture = await templateFixture(
+		undefined,
+		{ brandName: "Saved business", sellerVatRegistrationType: "vat" },
+		{ savedVatRegistrationType: "non_vat" }
+	)
+	let preview = nodes(fixture.tree).find(node => node.type === "ReceiptDocument")
+	assert.equal(preview.props.template.sellerVatRegistrationType, "vat")
+	assert.equal(preview.props.receipt.sellerVatRegistrationType, "vat")
+	fixture.field("receipt-brand").props.onChange({ target: { value: "Updated business branding" } })
+	fixture.render()
+	await fixture.button("Save Template").props.onClick()
+	preview = nodes(fixture.render()).find(node => node.type === "ReceiptDocument")
+	assert.equal(preview.props.template.sellerVatRegistrationType, "non_vat")
+	assert.equal(preview.props.receipt.sellerVatRegistrationType, "non_vat")
+	const reloaded = await fixture.reloadTemplate({ sellerVatRegistrationType: "unconfigured" })
+	preview = nodes(reloaded).find(node => node.type === "ReceiptDocument")
+	assert.equal(preview.props.template.sellerVatRegistrationType, "unconfigured")
+	assert.equal(preview.props.receipt.sellerVatRegistrationType, "unconfigured")
+	assert.equal(fixture.mutations.length, 1)
+	assert.equal(fixture.mutations[0].companyId, "company-a")
+	assert.deepEqual(fixture.skipped, [])
+})
+
+test("discarding template edits preserves the company registration in the immediately rendered preview", async () => {
+	const fixture = await templateFixture(undefined, {
+		brandName: "Saved business",
+		sellerVatRegistrationType: "non_vat",
+	})
+	fixture.field("receipt-brand").props.onChange({ target: { value: "Discard this edit" } })
+	fixture.render()
+	await fixture.button("Discard Changes").props.onClick()
+	const preview = nodes(fixture.render()).find(node => node.type === "ReceiptDocument")
+	assert.equal(preview.props.template.brandName, "Saved business")
+	assert.equal(preview.props.template.sellerVatRegistrationType, "non_vat")
+	assert.equal(preview.props.receipt.sellerVatRegistrationType, "non_vat")
+	assert.deepEqual(fixture.mutations, [])
+})
+
+test("changing an unsaved template layout cannot change the known company VAT registration", async () => {
+	const fixture = await templateFixture({
+		tradeName: "Draft business",
+		businessTaxRegime: "Non-VAT",
+	})
+	for (const templateType of [
+		"vat_invoice",
+		"vat_exempt_invoice",
+		"vat_zero_rated_invoice",
+		"payment_receipt",
+	]) {
+		const tree = fixture.render()
+		const select = nodes(tree).find(
+			node =>
+				node.type === "Select" &&
+				nodes(node.props.children).some(child => child.props?.id === "receipt-template-type")
+		)
+		assert.ok(select)
+		select.props.onValueChange(templateType)
+		const preview = nodes(fixture.render()).find(node => node.type === "ReceiptDocument")
+		assert.equal(preview.props.template.sellerVatRegistrationType, "non_vat")
+		assert.equal(preview.props.receipt.sellerVatRegistrationType, "non_vat")
+	}
+	assert.deepEqual(fixture.mutations, [])
 	assert.deepEqual(fixture.skipped, [])
 })
 
