@@ -276,7 +276,9 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702QFormData) {
 	check(page, font, data.deductionMethod === "osd", 352, 365.4, 338)
 	check(page, font, data.availingTaxRelief === "yes", 178.8, 192.2, 356.3)
 	check(page, font, data.availingTaxRelief === "no", 220.8, 234.1, 356.3)
-	text(page, font, data.taxReliefBasis, 306.3, 287.22, 354.9, 6.2)
+	characterRows(page, font, data.taxReliefBasis, [
+		{ left: 306.29, right: 593.52, columns: 19, fieldBottom: 361.01 },
+	])
 
 	const partTwo = [
 		computed.incomeTaxDueRegular,
