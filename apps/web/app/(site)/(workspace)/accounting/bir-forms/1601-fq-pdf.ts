@@ -91,20 +91,13 @@ const TEXT_PLACEMENTS = {
 		align: "center",
 	},
 	taxAgentAccreditationNo: { x: 133.1, width: 142.7, fieldBottom: 760.06, size: 6.5 },
-	cashBankAgency: { x: 119.78, width: 70.2, fieldBottom: 802.06, size: 6.5, bottomGap: 8.25 },
-	cashNumber: { x: 191.42, width: 84.38, fieldBottom: 802.06, size: 6.5, bottomGap: 8.25 },
+	cashBankAgency: { x: 119.78, width: 70.2, fieldBottom: 802.06, size: 6.5 },
+	cashNumber: { x: 191.42, width: 84.38, fieldBottom: 802.06, size: 6.5 },
 	cashAmount: { x: 391.99, width: 201.77, fieldBottom: 802.06, size: 7, align: "right" },
-	checkBankAgency: { x: 119.78, width: 70.2, fieldBottom: 820.32, size: 6.5, bottomGap: 8.25 },
-	checkNumber: { x: 191.42, width: 84.38, fieldBottom: 820.32, size: 6.5, bottomGap: 8.25 },
+	checkBankAgency: { x: 119.78, width: 70.2, fieldBottom: 820.32, size: 6.5 },
+	checkNumber: { x: 191.42, width: 84.38, fieldBottom: 820.32, size: 6.5 },
 	checkAmount: { x: 391.99, width: 201.77, fieldBottom: 820.32, size: 7, align: "right" },
-	taxDebitMemoBankAgency: {
-		x: 119.78,
-		width: 70.2,
-		fieldBottom: 838.56,
-		size: 5.5,
-		bottomGap: 8.25,
-	},
-	taxDebitMemoNumber: { x: 191.42, width: 84.38, fieldBottom: 838.56, size: 6.5, bottomGap: 8.25 },
+	taxDebitMemoNumber: { x: 191.42, width: 84.38, fieldBottom: 838.56, size: 6.5 },
 	taxDebitMemoAmount: {
 		x: 391.99,
 		width: 201.77,
@@ -112,9 +105,9 @@ const TEXT_PLACEMENTS = {
 		size: 7,
 		align: "right",
 	},
-	othersParticulars: { x: 18.36, width: 99.98, fieldBottom: 867.24, size: 6.5, bottomGap: 8.25 },
-	othersBankAgency: { x: 119.78, width: 70.2, fieldBottom: 867.24, size: 6.5, bottomGap: 8.25 },
-	othersNumber: { x: 191.42, width: 84.38, fieldBottom: 867.24, size: 6.5, bottomGap: 8.25 },
+	othersParticulars: { x: 18.36, width: 99.98, fieldBottom: 867.24, size: 6.5 },
+	othersBankAgency: { x: 119.78, width: 70.2, fieldBottom: 867.24, size: 6.5 },
+	othersNumber: { x: 191.42, width: 84.38, fieldBottom: 867.24, size: 6.5 },
 	othersAmount: { x: 391.99, width: 201.77, fieldBottom: 867.24, size: 7, align: "right" },
 } as const satisfies Record<string, TextPlacement>
 
@@ -128,25 +121,40 @@ const SEGMENTED_CELLS = {
 	],
 	rdoCode: equalCells(549.34, 593.64, 3),
 	zipCode: equalCells(534.1, 593.64, 4),
-	accreditationDateOfIssue: equalCells(353.23, 428.47, 8),
-	accreditationDateOfExpiry: equalCells(511.78, 588.94, 8),
+	accreditationDateOfIssue: equalCells(353.23, 428.47, 10),
+	accreditationDateOfExpiry: equalCells(511.78, 588.94, 10),
 	paymentDate: equalCells(276.29, 390.55, 8),
-	pageTwoTin: equalCells(23.04, 213.29, 14),
+	pageTwoTin: [
+		[18.36, 31.8],
+		[32.04, 46.2],
+		[46.44, 60.0],
+		[61.44, 74.9],
+		[75.14, 89.3],
+		[89.54, 103.1],
+		[104.54, 118.1],
+		[118.34, 132.38],
+		[132.62, 146.18],
+		[147.62, 161.18],
+		[161.42, 175.46],
+		[175.7, 189.86],
+		[190.1, 204.29],
+		[204.53, 218.45],
+	],
 } as const satisfies Record<string, readonly CharacterCell[]>
 
 const CHECK_PLACEMENTS = {
-	quarter1: [119.85, 807.7],
-	quarter2: [163.89, 807.7],
-	quarter3: [206.85, 807.7],
-	quarter4: [250.89, 807.7],
-	amendedYes: [307.89, 807.7],
-	amendedNo: [351.81, 807.7],
-	taxesYes: [408.81, 807.7],
-	taxesNo: [451.89, 807.7],
-	categoryPrivate: [449.7, 681.9],
-	categoryGovernment: [521.82, 681.9],
-	treatyYes: [177.42, 645.1],
-	treatyNo: [220.62, 645.1],
+	quarter1: [117.6, 119.52, 131.04, 131.04],
+	quarter2: [161.64, 119.88, 175.08, 131.4],
+	quarter3: [204.6, 120, 218.04, 131.4],
+	quarter4: [248.64, 119.52, 262.08, 131.04],
+	amendedYes: [305.64, 119.88, 319.08, 131.4],
+	amendedNo: [349.56, 119.76, 363, 131.28],
+	taxesYes: [406.56, 119.52, 420, 131.04],
+	taxesNo: [449.64, 119.64, 462.96, 131.16],
+	categoryPrivate: [447.48, 245.76, 460.8, 257.28],
+	categoryGovernment: [519.6, 245.76, 533.04, 257.28],
+	treatyYes: [175.2, 283.68, 188.64, 295.08],
+	treatyNo: [218.4, 283.56, 231.84, 295.08],
 } as const
 
 const REGULAR_ROW_BOTTOMS = [340.25, 358.49, 376.73, 394.97, 413.21, 431.45] as const
@@ -220,9 +228,10 @@ function drawCharactersInCells(
 	font: PDFFont,
 	value: string,
 	cells: readonly CharacterCell[],
-	fieldBottom: number
+	fieldBottom: number,
+	digitsOnly = true
 ) {
-	const normalized = value.replace(/\D/g, "")
+	const normalized = digitsOnly ? value.replace(/\D/g, "") : value
 	assertPdfTextFits(normalized, cells.length)
 	const size = 7
 	const y = baselineForFieldBottom(font, size, fieldBottom)
@@ -238,8 +247,27 @@ function drawCharactersInCells(
 	}
 }
 
-function drawCheck(page: PDFPage, font: PDFFont, checked: boolean, x: number, y: number) {
-	if (checked) page.drawText("X", { x, y, font, size: 8 })
+function drawCheck(
+	page: PDFPage,
+	font: PDFFont,
+	checked: boolean,
+	[left, top, right, bottom]: readonly [number, number, number, number]
+) {
+	if (!checked) return
+	const size = 8
+	page.drawText("X", {
+		x: (left + right - font.widthOfTextAtSize("X", size)) / 2,
+		y: PDF_PAGE_HEIGHT - (top + bottom) / 2 - font.heightAtSize(size, { descender: false }) / 2,
+		font,
+		size,
+	})
+}
+
+function dateText(value: string) {
+	const digits = dateDigits(value)
+	return digits.length === 8
+		? `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`
+		: digits
 }
 
 function dateDigits(value: string) {
@@ -281,18 +309,37 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601FQFormData) {
 		nonIndividualSignatoryName: data.nonIndividualSignatoryName,
 		nonIndividualTitleAndTin: pdfSignatoryDetails(data.nonIndividualTitle, data.nonIndividualTin),
 		taxAgentAccreditationNo: data.taxAgentAccreditationNo,
-		cashBankAgency: data.cashBankAgency,
-		cashNumber: data.cashNumber,
-		checkBankAgency: data.checkBankAgency,
-		checkNumber: data.checkNumber,
-		taxDebitMemoBankAgency: data.taxDebitMemoBankAgency,
-		taxDebitMemoNumber: data.taxDebitMemoNumber,
-		othersParticulars: data.othersParticulars,
-		othersBankAgency: data.othersBankAgency,
-		othersNumber: data.othersNumber,
 	} as const
 	for (const [key, value] of Object.entries(plainText)) {
 		drawPlacedText(page, font, value, TEXT_PLACEMENTS[key as keyof typeof TEXT_PLACEMENTS])
+	}
+
+	const paymentText = [
+		[data.cashBankAgency, TEXT_PLACEMENTS.cashBankAgency, 5],
+		[data.cashNumber, TEXT_PLACEMENTS.cashNumber, 6],
+		[data.checkBankAgency, TEXT_PLACEMENTS.checkBankAgency, 5],
+		[data.checkNumber, TEXT_PLACEMENTS.checkNumber, 6],
+		// Row 35's bank/agency area is shaded in the official template.
+		[data.taxDebitMemoNumber, TEXT_PLACEMENTS.taxDebitMemoNumber, 6],
+		[data.othersParticulars, TEXT_PLACEMENTS.othersParticulars, 7],
+		[data.othersBankAgency, TEXT_PLACEMENTS.othersBankAgency, 5],
+		[data.othersNumber, TEXT_PLACEMENTS.othersNumber, 6],
+	] as const
+	for (const [value, placement, columns] of paymentText) {
+		drawPdfCharacterRows(
+			page,
+			font,
+			value,
+			[
+				{
+					left: placement.x,
+					right: placement.x + placement.width,
+					columns,
+					fieldBottom: placement.fieldBottom,
+				},
+			],
+			{ size: 7, overflow: "fit" }
+		)
 	}
 
 	const checks = {
@@ -310,8 +357,8 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601FQFormData) {
 		treatyNo: data.taxTreatyPayees === "no",
 	} as const
 	for (const [key, checked] of Object.entries(checks)) {
-		const [x, y] = CHECK_PLACEMENTS[key as keyof typeof CHECK_PLACEMENTS]
-		drawCheck(page, font, checked, x, y)
+		const bounds = CHECK_PLACEMENTS[key as keyof typeof CHECK_PLACEMENTS]
+		drawCheck(page, font, checked, bounds)
 	}
 
 	drawCharactersInCells(
@@ -359,16 +406,18 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601FQFormData) {
 	drawCharactersInCells(
 		page,
 		font,
-		dateDigits(data.accreditationDateOfIssue),
+		dateText(data.accreditationDateOfIssue),
 		SEGMENTED_CELLS.accreditationDateOfIssue,
-		760.06
+		760.06,
+		false
 	)
 	drawCharactersInCells(
 		page,
 		font,
-		dateDigits(data.accreditationDateOfExpiry),
+		dateText(data.accreditationDateOfExpiry),
 		SEGMENTED_CELLS.accreditationDateOfExpiry,
-		760.06
+		760.06,
+		false
 	)
 
 	for (const [index, row] of data.regularTaxRows.entries()) {
@@ -444,12 +493,12 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601FQFormData) {
 }
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1601FQFormData) {
-	drawCharactersInCells(page, font, pdfTinDigits(data.tin), SEGMENTED_CELLS.pageTwoTin, 128.3)
+	drawCharactersInCells(page, font, pdfTinDigits(data.tin), SEGMENTED_CELLS.pageTwoTin, 135.26)
 	drawPdfCharacterRows(
 		page,
 		font,
 		data.withholdingAgentName,
-		[{ left: 218.93, right: 593.76, columns: 26, fieldBottom: 128.3 }],
+		[{ left: 218.93, right: 593.76, columns: 26, fieldBottom: 135.26 }],
 		{ size: 6.5, overflow: "fit" }
 	)
 
