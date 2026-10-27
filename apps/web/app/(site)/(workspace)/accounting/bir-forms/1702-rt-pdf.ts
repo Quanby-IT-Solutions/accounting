@@ -23,7 +23,7 @@ import {
 	ORDINARY_DEDUCTION_FIELDS,
 	type Bir1702RtFormData,
 } from "./1702-rt-model"
-import { pdfTinDigits } from "./pdf-character-cells"
+import { drawPdfWholeAmountCells, pdfTinDigits } from "./pdf-character-cells"
 
 export const BIR_1702_RT_TEMPLATE_URL = "/bir-forms/1702-RT-Jan-2018-ENCS-Final-v3.pdf"
 
@@ -32,12 +32,12 @@ function drawHeader(page: PDFPage, font: PDFFont, data: Bir1702RtFormData, botto
 		page,
 		font,
 		data.taxpayerTin,
-		equalCells(18.84, 230.64, 14),
+		equalCells(18.72, 230.09, 14),
 		bottom,
 		bottom > 150 ? 154.25 : 105.41,
 		bottom > 150 ? 168.29 : 119.45
 	)
-	characterGrid(page, font, data.registeredName, 230.64, 593.52, 24, [bottom])
+	characterGrid(page, font, data.registeredName, 230.57, 593.52, 24, [bottom])
 }
 
 function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702RtFormData) {
@@ -53,7 +53,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702RtFormData) {
 	check(page, font, true, 562.5, 576.5, 147.14)
 
 	taxpayerTinCharacters(page, font, data.taxpayerTin, pageOneTinCells(), 198.86, 184.25, 198.29)
-	characters(page, font, data.rdoCode, equalCells(548.7, 593.5, 3), 198.9)
+	characters(page, font, data.rdoCode, equalCells(533.74, 578.74, 3), 198.86)
 	characterGrid(page, font, data.registeredName, 18.84, 593.52, 38, [229.1, 248.42, 267.89])
 	characterRows(page, font, data.registeredAddress, [
 		{ left: 18.84, right: 593.52, columns: 38, fieldBottom: 298.13 },
@@ -71,7 +71,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702RtFormData) {
 		11,
 		[356.33]
 	)
-	characterGrid(page, font, data.emailAddress, 108.7, 593.5, 32, [379.1])
+	characterGrid(page, font, data.emailAddress, 109.22, 593.52, 32, [375.77])
 	check(page, font, data.deductionMethod === "itemized", 135.72, 149.16, 391.08)
 	check(page, font, data.deductionMethod === "osd", 351.96, 365.4, 391.32)
 
@@ -91,7 +91,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702RtFormData) {
 	check(page, font, data.overpaymentDisposition === "tcc", 129.6, 142.92, 600.72)
 	check(page, font, data.overpaymentDisposition === "carryover", 336.48, 349.8, 600.84)
 
-	characters(page, font, data.numberOfAttachments, equalCells(518.9, 593.5, 5), 679.9)
+	characters(page, font, data.numberOfAttachments, equalCells(533.74, 578.74, 3), 689.5)
 	text(page, font, data.president.name, 23.4, 247, 676, 6.8, "center")
 	text(page, font, data.treasurer.name, 281.1, 231.9, 676, 6.8, "center")
 	text(page, font, data.president.title, 93.5, 81.5, 704.4, 5.2)
@@ -103,7 +103,13 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702RtFormData) {
 	data.paymentRows.slice(0, 4).forEach((row, index) => {
 		const bottom = paymentBottoms[index]!
 		drawPaymentCharacterCells(page, font, row, bottom, index === 3 ? 819.12 : undefined)
-		amount(page, font, amountValue(row.amount), 421.27, 172.61, bottom)
+		drawPdfWholeAmountCells(
+			page,
+			font,
+			amountValue(row.amount),
+			{ left: 421.99, right: 593.88, columns: 12, fieldBottom: bottom },
+			{ size: 7, bottomGap: 2.25 }
+		)
 	})
 	text(page, font, data.machineValidationDetails, 23.4, 392.7, 850.1, 5.8)
 	text(page, font, data.receivingOfficeDetails, 426.9, 162.3, 850.1, 5.5)
@@ -111,7 +117,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702RtFormData) {
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1702RtFormData) {
 	const computed = calculateBir1702Rt(data)
-	drawHeader(page, font, data, 174.1)
+	drawHeader(page, font, data, 169.94)
 	const values = [
 		amountValue(data.sales),
 		amountValue(data.salesReturns),
@@ -159,7 +165,7 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1702RtFormData) {
 
 function drawPageThree(page: PDFPage, font: PDFFont, data: Bir1702RtFormData) {
 	const computed = calculateBir1702Rt(data)
-	drawHeader(page, font, data, 125.2)
+	drawHeader(page, font, data, 121.1)
 	const ordinaryBottoms = [
 		167.8, 187.2, 206.7, 226, 245.4, 264.9, 284.2, 303.6, 323.1, 342.4, 361.9, 381.2, 400.6, 420,
 		439.4, 458.8, 489.1, 508.5, 527.8, 547.3, 566.7, 586, 605.5, 624.9, 644.3,
@@ -187,7 +193,7 @@ function drawPageThree(page: PDFPage, font: PDFFont, data: Bir1702RtFormData) {
 
 function drawPageFour(page: PDFPage, font: PDFFont, data: Bir1702RtFormData) {
 	const computed = calculateBir1702Rt(data)
-	drawHeader(page, font, data, 125.2)
+	drawHeader(page, font, data, 121.1)
 	amount(page, font, computed.totalTaxableIncome, 411.7, 181.8, 156)
 	amount(page, font, computed.totalOrdinaryDeductions, 411.7, 181.8, 175.3)
 	amount(page, font, computed.currentNetOperatingLoss, 411.7, 181.8, 195.7)
