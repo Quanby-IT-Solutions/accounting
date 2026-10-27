@@ -452,7 +452,6 @@ export default function ReceiptTemplatePage() {
 	async function handleOnboardingContinue() {
 		if ((hasUnsavedChanges || !hasSavedTemplate) && !(await handleSave())) return
 		router.push("/accounting/opening-trial-balance")
-		router.refresh()
 	}
 
 	async function handleLogoUpload(file: File | undefined) {

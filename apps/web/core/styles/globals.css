@@ -413,6 +413,30 @@
 	}
 }
 
+/* Keep row separators visible in every application table, including the final
+   row and empty states. Document previews keep their own print borders. */
+:is(table[data-slot="table"], [data-record-table-viewport] > table, table[data-app-table]) {
+	--table-row-border: color-mix(in srgb, var(--border) 82%, var(--foreground) 18%);
+	border-collapse: collapse;
+}
+
+:is(table[data-slot="table"], [data-record-table-viewport] > table, table[data-app-table])
+	> :is(thead, tbody, tfoot)
+	> tr {
+	border-bottom: 1px solid var(--table-row-border);
+}
+
+/* Cell borders also work when a row has its own background. Responsive entry
+   tables rendered as cards use the row border alone. */
+:is(table[data-slot="table"], [data-record-table-viewport] > table, table[data-app-table]):not(
+		.block
+	)
+	> :is(thead, tbody, tfoot)
+	> tr
+	> :is(th, td) {
+	border-bottom: 1px solid var(--table-row-border);
+}
+
 /* Record lists reserve ten standard rows without stretching or clipping data.
    The extra space accommodates the horizontal scrollbar on wide registers. */
 [data-record-table-viewport] {
@@ -436,7 +460,7 @@
 	top: 0;
 	z-index: 2;
 	background: var(--muted);
-	box-shadow: 0 1px 0 var(--border);
+	box-shadow: 0 1px 0 var(--table-row-border);
 }
 
 [data-record-table-viewport] > table > thead > tr {

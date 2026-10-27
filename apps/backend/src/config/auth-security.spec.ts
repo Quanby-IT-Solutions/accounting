@@ -1,3 +1,5 @@
+import { ForbiddenException, UnauthorizedException } from "@nestjs/common"
+
 import { getAuth } from "@repo/auth"
 
 import { requireCurrentActor } from "@/common/security/actor-policy"
@@ -36,11 +38,49 @@ beforeEach(() => handler.mockClear())
 describe("raw Better Auth current account checks", () => {
 	it("rejects an old authenticated cookie for a suspended account", async () => {
 		const s = fixture()
-		;(requireCurrentActor as jest.Mock).mockRejectedValue(new Error("Unavailable"))
+		;(requireCurrentActor as jest.Mock).mockRejectedValue(new UnauthorizedException("Unavailable"))
 		await s.run()
 		expect(s.response.statusCode).toBe(401)
 		expect(handler).not.toHaveBeenCalled()
 	})
+	it("does not consume session renewal before the browser auth handler can return its cookie", async () => {
+		const s = fixture("/api/v1/auth/get-session")
+		await s.run()
+		expect(s.getSession).toHaveBeenCalledWith({ headers: {}, query: { disableRefresh: true } })
+		expect(s.request.url).toBe("/auth/get-session")
+		expect(handler).toHaveBeenCalled()
+	})
+	it("preserves required-password authorization failures as forbidden", async () => {
+		const s = fixture()
+		;(requireCurrentActor as jest.Mock).mockRejectedValue(
+			new ForbiddenException("Change your password before continuing")
+		)
+		await s.run()
+		expect(s.response.statusCode).toBe(403)
+		expect(JSON.parse(s.response.end.mock.calls[0][0])).toEqual({
+			message: "Change your password before continuing",
+		})
+		expect(handler).not.toHaveBeenCalled()
+	})
+	it.each(["session", "actor"])(
+		"returns a retryable service failure for a transient %s lookup error without clearing cookies",
+		async lookup => {
+			const s = fixture("/api/v1/auth/get-session")
+			const unavailable = new Error("Temporary database connection failure")
+			if (lookup === "session") s.getSession.mockRejectedValue(unavailable)
+			else (requireCurrentActor as jest.Mock).mockRejectedValue(unavailable)
+			await s.run()
+			expect(s.response.statusCode).toBe(503)
+			expect(JSON.parse(s.response.end.mock.calls[0][0])).toEqual({
+				message: "Session verification is temporarily unavailable. Please try again.",
+			})
+			expect(s.response.setHeader).toHaveBeenCalledWith("Cache-Control", "no-store")
+			expect(
+				s.response.setHeader.mock.calls.some(([name]: [string]) => name === "Set-Cookie")
+			).toBe(false)
+			expect(handler).not.toHaveBeenCalled()
+		}
+	)
 	it("permits only session inspection while a forced password change is pending", async () => {
 		const s = fixture("/api/v1/auth/get-session")
 		await s.run()

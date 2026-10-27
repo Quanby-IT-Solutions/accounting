@@ -44,7 +44,10 @@ export class FreshActorGuard implements CanActivate {
 		const hasWorkspaceBinding = expectedCompanyId !== undefined || expectedUserId !== undefined
 		const session =
 			request.session === undefined
-				? await getAuth().api.getSession({ headers: fromNodeHeaders(request.headers ?? {}) })
+				? await getAuth().api.getSession({
+						headers: fromNodeHeaders(request.headers ?? {}),
+						query: { disableRefresh: true },
+					})
 				: request.session
 		// Authentication and explicit integration guards decide anonymous/optional access.
 		if (!session?.user?.id) {

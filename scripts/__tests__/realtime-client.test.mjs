@@ -869,7 +869,9 @@ test("workspace provider filters foreign tenants and performs one catch-up for a
 	await fixture.clock.advance(150)
 	assert.equal(fixture.calls.refresh, 1)
 	assert.equal(fixture.calls.manual, 1)
-	assert.deepEqual(fixture.calls.sessionRefresh, [{ query: { disableCookieCache: true } }])
+	assert.deepEqual(fixture.calls.sessionRefresh, [
+		{ query: { disableCookieCache: true, disableRefresh: true } },
+	])
 	assert.deepEqual(fixture.calls.invalidate, [{ refetchType: "active" }])
 	assert.equal(fixture.clock.size, 0, "refetch completion cannot create an event/refetch loop")
 	fixture.cleanup()
@@ -917,7 +919,9 @@ test("server disconnect schedules an authenticated HTTP recheck without reconnec
 	assert.equal(fixture.calls.refresh, 1)
 	assert.equal(fixture.calls.connect.length, 1)
 	assert.deepEqual(fixture.calls.reconnect, [{ userId: "user-a", companyId: "company-a" }])
-	assert.deepEqual(fixture.calls.sessionChecks, [{ query: { disableCookieCache: true } }])
+	assert.deepEqual(fixture.calls.sessionChecks, [
+		{ query: { disableCookieCache: true, disableRefresh: true } },
+	])
 	assert.equal(fixture.clock.size, 0)
 	fixture.cleanup()
 })
@@ -1043,7 +1047,9 @@ test("identity-related updates refresh the uncached Better Auth session while or
 	await fixture.clock.advance(150)
 	assert.equal(fixture.calls.sessionRefresh.length, 6)
 	assert.ok(
-		fixture.calls.sessionRefresh.every(options => options.query.disableCookieCache === true)
+		fixture.calls.sessionRefresh.every(
+			options => options.query.disableCookieCache === true && options.query.disableRefresh === true
+		)
 	)
 	fixture.cleanup()
 })

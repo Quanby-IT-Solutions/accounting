@@ -137,6 +137,10 @@ describe("fresh session state guard", () => {
 		const s = fixture({}, { session: undefined })
 		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
 		expect(requireCurrentActor).toHaveBeenCalledWith("a", { allowPasswordChangeRequired: true })
+		expect(getAuth().api.getSession).toHaveBeenCalledWith({
+			headers: {},
+			query: { disableRefresh: true },
+		})
 	})
 	it("blocks business APIs until the required password change", async () => {
 		const s = fixture({ mustChangePassword: true })

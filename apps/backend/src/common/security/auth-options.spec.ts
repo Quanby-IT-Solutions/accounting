@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { createContext, runInContext } from "node:vm"
@@ -108,6 +109,108 @@ function loginContext(returned: unknown) {
 }
 
 describe("shared authentication containment", () => {
+	it("keeps the idle timeout while reserving renewal for browser POST responses", () => {
+		const { captured } = options()
+		expect(captured.session).toMatchObject({
+			cookieCache: { enabled: false },
+			deferSessionRefresh: true,
+			updateAge: 5 * 60,
+			expiresIn: 30 * 60,
+		})
+	})
+	it("exempts only session verification while preserving credential throttling", () => {
+		const { captured } = options()
+		expect(captured.rateLimit).toEqual({
+			enabled: true,
+			window: 60,
+			max: 60,
+			customRules: {
+				"/sign-in/email": { window: 60, max: 10 },
+				"/get-session": false,
+			},
+		})
+	})
+	it("renews the database and browser cookie together after server-side validation reads", () => {
+		const { captured } = options()
+		// Exercise the installed ESM Better Auth runtime outside Jest with an isolated
+		// in-memory adapter. This never uses the application's database or credentials.
+		const script = `
+			import assert from "node:assert/strict";
+			import { createRequire } from "node:module";
+			import { pathToFileURL } from "node:url";
+			const require = createRequire(process.cwd() + "/package.json");
+			const { betterAuth } = await import(pathToFileURL(require.resolve("better-auth")));
+			const { memoryAdapter } = await import(pathToFileURL(require.resolve("better-auth/adapters/memory")));
+			const sessionPolicy = ${JSON.stringify(captured.session)};
+			const rateLimit = ${JSON.stringify(captured.rateLimit)};
+			const storage = { user: [], session: [], account: [], verification: [] };
+			const auth = betterAuth({
+				baseURL: "http://localhost:39001",
+				basePath: "/auth",
+				secret: "synthetic-session-refresh-regression-secret",
+				database: memoryAdapter(storage),
+				emailAndPassword: { enabled: true },
+				session: sessionPolicy,
+				rateLimit,
+			});
+			const origin = "http://localhost:39001";
+			// RSC reads often have no client IP. They must not exhaust a shared
+			// session bucket during setup navigation or simultaneous browser tabs.
+			for (let index = 0; index < 65; index++) {
+				const lookup = await auth.handler(new Request(origin + "/auth/get-session"));
+				assert.equal(lookup.status, 200);
+				assert.equal(await lookup.json(), null);
+			}
+			// Invalid credential payloads still consume the sign-in budget.
+			for (let index = 0; index < 11; index++) {
+				const attempt = await auth.handler(new Request(origin + "/auth/sign-in/email", {
+					method: "POST",
+					headers: { "content-type": "application/json", origin },
+					body: JSON.stringify({ email: "invalid", password: "" }),
+				}));
+				assert.equal(attempt.status, index < 10 ? 400 : 429);
+			}
+			const signup = await auth.handler(new Request(origin + "/auth/sign-up/email", {
+				method: "POST",
+				headers: { "content-type": "application/json", origin },
+				body: JSON.stringify({ name: "Synthetic Owner", email: "owner@example.test", password: "SyntheticPass123!" }),
+			}));
+			assert.equal(signup.status, 200);
+			const cookie = signup.headers.getSetCookie().map(value => value.split(";")[0]).join("; ");
+			assert.ok(cookie);
+			assert.equal(storage.session.length, 1);
+			const dueExpiry = Date.now() + (sessionPolicy.expiresIn - sessionPolicy.updateAge) * 1000 - 1000;
+			storage.session[0].expiresAt = new Date(dueExpiry);
+			const headers = new Headers({ cookie, origin });
+			// Nest guards and SSR inspect GET without being able to forward cookies.
+			await auth.api.getSession({ headers });
+			await auth.api.getSession({ headers, query: { disableRefresh: true } });
+			assert.equal(storage.session[0].expiresAt.getTime(), dueExpiry);
+			const inspect = await auth.handler(new Request(origin + "/auth/get-session", { headers }));
+			assert.equal((await inspect.json()).needsRefresh, true);
+			assert.equal(inspect.headers.get("set-cookie"), null);
+			assert.equal(storage.session[0].expiresAt.getTime(), dueExpiry);
+			const refreshed = await auth.handler(new Request(origin + "/auth/get-session", { method: "POST", headers }));
+			assert.equal(refreshed.status, 200);
+			assert.ok((await refreshed.json()).user);
+			assert.ok(storage.session[0].expiresAt.getTime() > dueExpiry);
+			assert.match(refreshed.headers.get("set-cookie"), /Max-Age=1800/i);
+			// Read-only background checks cannot keep an idle session alive forever.
+			storage.session[0].expiresAt = new Date(Date.now() - 1000);
+			const expired = await auth.handler(new Request(origin + "/auth/get-session", { headers }));
+			assert.equal(await expired.json(), null);
+			const cannotRevive = await auth.handler(new Request(origin + "/auth/get-session", { method: "POST", headers }));
+			assert.equal(await cannotRevive.json(), null);
+			assert.equal(storage.session.length, 0);
+		`
+		expect(() =>
+			execFileSync(process.execPath, ["--input-type=module", "-e", script], {
+				cwd: resolve(__dirname, "../../.."),
+				timeout: 30_000,
+				stdio: "pipe",
+			})
+		).not.toThrow()
+	})
 	it("blocks every uninvited user-creation path and implicit account linking", async () => {
 		const { captured } = options()
 		expect(captured.emailAndPassword.disableSignUp).toBe(true)

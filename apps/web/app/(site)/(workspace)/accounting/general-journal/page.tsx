@@ -548,7 +548,7 @@ export default function GeneralJournalPage() {
 											<TableCell className="px-3 align-top font-medium text-slate-600 dark:text-slate-300">
 												{formatDate(entry.entryDate)}
 											</TableCell>
-											<TableCell className="min-w-72 whitespace-normal px-3 align-top">
+											<TableCell className="min-w-72 px-3 align-top whitespace-normal">
 												<div className="dark:text-foreground font-semibold text-slate-800">
 													{entry.description}
 												</div>
@@ -579,7 +579,7 @@ export default function GeneralJournalPage() {
 													{entry.isManual ? "manual" : "generated"}
 												</span>
 											</TableCell>
-											<TableCell className="min-w-64 whitespace-normal px-3 align-top">
+											<TableCell className="min-w-64 px-3 align-top whitespace-normal">
 												<div className="space-y-1">
 													{entry.lines.map(line => (
 														<div
@@ -702,7 +702,7 @@ export default function GeneralJournalPage() {
 								<h4 className="mb-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
 									Journal Lines
 								</h4>
-								<table className="min-w-full text-xs">
+								<table data-app-table="" className="min-w-full text-xs">
 									<thead>
 										<tr className="border-b text-left text-slate-500 dark:text-slate-400">
 											<th className="py-1 pr-2">Account</th>
@@ -933,7 +933,7 @@ export default function GeneralJournalPage() {
 									Add Line
 								</Button>
 							</div>
-							<div className="grid grid-cols-12 gap-1.5 px-1 text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400">
+							<div className="grid grid-cols-12 gap-1.5 px-1 text-[10px] font-semibold text-slate-500 uppercase dark:text-slate-400">
 								<span className="col-span-5">Account Title</span>
 								<span className="col-span-3">Debit</span>
 								<span className="col-span-3">Credit</span>

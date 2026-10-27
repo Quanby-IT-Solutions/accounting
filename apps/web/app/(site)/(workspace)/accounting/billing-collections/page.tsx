@@ -387,7 +387,7 @@ function BillPreview({
 			</div>
 
 			<div className="overflow-hidden rounded-lg border">
-				<table className="w-full border-collapse text-sm">
+				<table data-app-table="" className="w-full border-collapse text-sm">
 					<thead>
 						<tr className="bg-muted/40 text-muted-foreground text-left text-xs tracking-wide uppercase">
 							<th className="px-3 py-2">Description</th>

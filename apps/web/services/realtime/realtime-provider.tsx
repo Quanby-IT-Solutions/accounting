@@ -48,13 +48,15 @@ function ScopedRealtimeProvider({ userId, companyId, children }: RealtimeProvide
 			if (!active) return
 			if (identityDirty) {
 				identityDirty = false
-				await refreshSession({ query: { disableCookieCache: true } })
+				await refreshSession({ query: { disableCookieCache: true, disableRefresh: true } })
 				if (!active) return
 			}
 			if (recoveryPending && !recoveryAttempted) {
 				recoveryPending = false
 				recoveryAttempted = true
-				const session = await authClient.getSession({ query: { disableCookieCache: true } })
+				const session = await authClient.getSession({
+					query: { disableCookieCache: true, disableRefresh: true },
+				})
 				const user = session.data?.user as
 					| {
 							id: string

@@ -64,6 +64,18 @@ describe("authenticated company realtime delivery", () => {
 		expect(wrongOrigin.disconnect).toHaveBeenCalledWith(true)
 		expect(wrongOrigin.join).not.toHaveBeenCalled()
 	})
+	it("checks socket sessions without silently extending the browser idle timeout", async () => {
+		const auth = getAuth()
+		const getSession = jest.fn(auth.api.getSession)
+		jest.mocked(getAuth).mockReturnValue({ api: { getSession } } as any)
+		const a = client("a")
+		await gateway.handleConnection(a)
+		await (gateway as any).validateClient(a)
+		expect(getSession).toHaveBeenCalledTimes(2)
+		for (const [input] of getSession.mock.calls) {
+			expect(input?.query).toEqual({ disableCookieCache: true, disableRefresh: true })
+		}
+	})
 	it("ignores claimed handshake identity and rejects foreign subscription identities", async () => {
 		const a = client("a")
 		await gateway.handleConnection(a)

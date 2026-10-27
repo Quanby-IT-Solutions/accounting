@@ -26,8 +26,10 @@ import {
 	SETUP_START_PATH,
 } from "@/core/lib/setup-completion"
 import { getUserRouteAccess } from "@/core/lib/user-route-access"
-import { getSession } from "@/services/better-auth/auth-server"
+import { getSession, SessionVerificationError } from "@/services/better-auth/auth-server"
 import { RealtimeProvider } from "@/services/realtime/realtime-provider"
+import { SessionActivity } from "@/features/auth/components/session-activity"
+import { SessionRecovery } from "@/features/auth/components/session-recovery"
 import { OfflineProvider } from "@/features/offline/components/offline-provider"
 import { PageTourLauncher } from "@/features/page-tour/components/page-tour-launcher"
 
@@ -66,7 +68,14 @@ export default async function RootLayout({
 }: Readonly<{
 	children: React.ReactNode
 }>) {
-	const session = await getSession()
+	let session
+	try {
+		session = await getSession()
+	} catch (error) {
+		if (error instanceof SessionVerificationError)
+			return <SessionRecovery retryAfterMs={error.retryAfterMs} />
+		throw error
+	}
 
 	if (!session) {
 		redirect("/login")
@@ -102,6 +111,7 @@ export default async function RootLayout({
 	if (needsOnboarding && isSetupRoute(pathname)) {
 		return (
 			<RealtimeProvider userId={session.user.id} companyId={setupState.companyId}>
+				<SessionActivity />
 				<SetupOnboardingProvider key={session.user.id} active initialState={setupState}>
 					<div className="flex min-w-0">
 						<div className="min-w-0 flex-1">{children}</div>
@@ -115,6 +125,7 @@ export default async function RootLayout({
 
 	return (
 		<RealtimeProvider userId={session.user.id} companyId={setupState.companyId}>
+			<SessionActivity />
 			<SetupOnboardingProvider key={session.user.id} active={false} initialState={setupState}>
 				<OfflineProvider userId={session.user.id} companyId={setupState.companyId}>
 					<SidebarProvider

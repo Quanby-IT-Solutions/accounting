@@ -157,6 +157,40 @@ test("session GET has no body and preserves an unauthenticated null response", a
 	assert.equal(fixture.calls[0][1].method, "GET")
 })
 
+test("session refresh POST delivers renewed session cookies back to the browser unchanged", async () => {
+	const browserCookie = "__Secure-better-auth.session_token=synthetic-current-session"
+	const renewedCookies = [
+		"__Secure-better-auth.session_token=synthetic-renewed-session; Max-Age=1800; Path=/; HttpOnly; Secure; SameSite=Lax",
+		"__Secure-better-auth.session_data=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Secure; SameSite=Lax",
+	]
+	const refreshedSession = {
+		user: { id: "synthetic-user" },
+		session: { id: "synthetic-session", expiresAt: "2030-01-01T00:30:00.000Z" },
+	}
+	const fixture = routeFixture({
+		fetchImpl: async () => {
+			const headers = new Headers({ "content-type": "application/json" })
+			for (const cookie of renewedCookies) headers.append("set-cookie", cookie)
+			return new Response(JSON.stringify(refreshedSession), { headers })
+		},
+	})
+	const request = new NextRequest(`${frontend}/api/v1/auth/get-session`, {
+		method: "POST",
+		headers: { cookie: browserCookie, origin: frontend },
+	})
+	const response = await fixture.route.POST(request, parameters(["auth", "get-session"]))
+	assert.equal(fixture.calls.length, 1)
+	const [url, options] = fixture.calls[0]
+	assert.equal(String(url), `${internalApi}/auth/get-session`)
+	assert.equal(options.method, "POST")
+	assert.equal(options.headers.get("cookie"), browserCookie)
+	assert.equal(options.headers.get("origin"), frontend)
+	assert.equal(options.cache, "no-store")
+	assert.equal(response.status, 200)
+	assert.deepEqual(await response.json(), refreshedSession)
+	assert.deepEqual(response.headers.getSetCookie(), renewedCookies)
+})
+
 test("shared collection reads and mutations preserve expected workspace identity through the API proxy", async () => {
 	for (const method of ["GET", "PUT"]) {
 		const fixture = routeFixture()

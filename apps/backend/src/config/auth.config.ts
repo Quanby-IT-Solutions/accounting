@@ -1,4 +1,4 @@
-import { Logger, type INestApplication } from "@nestjs/common"
+import { HttpException, Logger, type INestApplication } from "@nestjs/common"
 import type { IncomingMessage, ServerResponse } from "http"
 import { fromNodeHeaders, toNodeHandler } from "better-auth/node"
 
@@ -38,16 +38,32 @@ function createAuthMiddleware(versionedAuthPaths: string[]) {
 				["/sign-out", "/ok", "/error"].includes(path ?? "")
 			if (!publicAuthPath) {
 				try {
-					const session = await getAuth().api.getSession({ headers: fromNodeHeaders(req.headers) })
+					// This precheck cannot deliver renewed cookies; the HTTP handler owns renewal.
+					const session = await getAuth().api.getSession({
+						headers: fromNodeHeaders(req.headers),
+						query: { disableRefresh: true },
+					})
 					if (session?.user?.id) {
 						await requireCurrentActor(session.user.id, {
 							allowPasswordChangeRequired: path === "/get-session",
 						})
 					}
-				} catch {
-					res.statusCode = 401
+				} catch (error) {
+					const accountStatus = error instanceof HttpException ? error.getStatus() : undefined
+					const status = accountStatus === 401 || accountStatus === 403 ? accountStatus : 503
+					res.statusCode = status
 					res.setHeader("Content-Type", "application/json")
-					res.end(JSON.stringify({ message: "Account or session is unavailable" }))
+					res.setHeader("Cache-Control", "no-store")
+					res.end(
+						JSON.stringify({
+							message:
+								status === 503
+									? "Session verification is temporarily unavailable. Please try again."
+									: status === 403 && error instanceof HttpException
+										? error.message
+										: "Account or session is unavailable",
+						})
+					)
 					return
 				}
 			}

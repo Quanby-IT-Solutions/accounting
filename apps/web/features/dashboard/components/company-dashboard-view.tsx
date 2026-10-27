@@ -350,7 +350,7 @@ export function CompanyDashboardView({
 								aria-label="Recent sales invoice list"
 								tabIndex={0}
 							>
-								<table className={styles.salesTable}>
+								<table data-app-table="" className={styles.salesTable}>
 									<caption className="sr-only">Latest posted and paid company invoices</caption>
 									<thead>
 										<tr>

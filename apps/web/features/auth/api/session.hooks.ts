@@ -18,10 +18,16 @@ export const sessionKeys = {
 	all: ["session"] as const,
 }
 
+class SessionQueryError extends Error {
+	constructor(readonly retryable: boolean) {
+		super("Your session could not be verified. Please try again.")
+	}
+}
+
 /**
  * Query hook for fetching the current user session.
  *
- * Session is cached for 5 minutes before becoming stale.
+ * Session is cached for 1 minute before becoming stale.
  * Uses Better Auth client which automatically handles cookies.
  */
 export const sessionOptions = queryOptions({
@@ -29,12 +35,20 @@ export const sessionOptions = queryOptions({
 	queryFn: async () => {
 		const result = await authClient.getSession()
 		if (result.error) {
-			return null
+			const status = result.error.status
+			if (status === 401 || status === 403) return null
+			throw new SessionQueryError(
+				typeof status !== "number" || status >= 500 || status === 408 || status === 429
+			)
 		}
+		if (result.data === null) return null
+		if (!result.data?.user?.id || !result.data?.session?.id) throw new SessionQueryError(true)
 		return result.data
 	},
 	staleTime: 60 * 1000,
-	retry: false,
+	retry: (failureCount, error) =>
+		failureCount < 1 && (!(error instanceof SessionQueryError) || error.retryable),
+	retryDelay: 300,
 })
 
 /**

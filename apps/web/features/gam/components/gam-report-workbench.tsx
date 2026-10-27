@@ -2266,7 +2266,7 @@ export function GamReportWorkbench({
 															key={section.label}
 															className="bg-muted dark:border-border flex flex-col rounded-lg border border-slate-200 p-5 shadow-sm"
 														>
-															<h4 className="mb-5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+															<h4 className="mb-5 text-xs font-bold tracking-wider text-slate-500 uppercase dark:text-slate-400">
 																{section.label}
 															</h4>
 															<div className="flex-1 space-y-4">
@@ -2343,18 +2343,21 @@ export function GamReportWorkbench({
 							<TabsContent value="details" className="mt-6 space-y-4">
 								<div className="bg-background dark:border-border overflow-hidden rounded-lg border border-slate-200 shadow-sm">
 									<div className="overflow-x-auto">
-										<table className="dark:divide-border min-w-full divide-y divide-slate-200 text-sm">
+										<table
+											data-app-table=""
+											className="dark:divide-border min-w-full divide-y divide-slate-200 text-sm"
+										>
 											<thead className="bg-muted">
 												<tr>
 													{tableFields.map(field => (
 														<th
 															key={`table-header-${field.id}`}
-															className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+															className="px-4 py-3 text-left text-xs font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400"
 														>
 															{field.label}
 														</th>
 													))}
-													<th className="w-24 px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+													<th className="w-24 px-4 py-3 text-center text-xs font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
 														Action
 													</th>
 												</tr>
@@ -2391,7 +2394,7 @@ export function GamReportWorkbench({
 																	onClick={() =>
 																		setTableRows(prev => prev.filter((_, i) => i !== rowIndex))
 																	}
-																	className="inline-flex items-center justify-center rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 focus:outline-none focus:ring-2 focus:ring-rose-500 focus:ring-offset-1 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
+																	className="inline-flex items-center justify-center rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 focus:ring-2 focus:ring-rose-500 focus:ring-offset-1 focus:outline-none dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
 																>
 																	Remove
 																</button>
@@ -2410,7 +2413,7 @@ export function GamReportWorkbench({
 											onClick={() =>
 												setTableRows(prev => [...prev, buildInitialTableRow(tableFields)])
 											}
-											className="bg-background hover:bg-muted dark:border-border inline-flex items-center justify-center rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-slate-900 focus:ring-offset-1 dark:text-slate-300"
+											className="bg-background hover:bg-muted dark:border-border inline-flex items-center justify-center rounded-md border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 shadow-sm transition-colors focus:ring-2 focus:ring-slate-900 focus:ring-offset-1 focus:outline-none dark:text-slate-300"
 										>
 											+ Add Row
 										</button>

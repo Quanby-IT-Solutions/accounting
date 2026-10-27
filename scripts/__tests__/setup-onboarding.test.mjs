@@ -261,7 +261,8 @@ async function templateFixture(companyDraft, storedTemplate) {
 		requests = [],
 		mutations = [],
 		skipped = [],
-		routed = []
+		routed = [],
+		refreshes = []
 	const defaults = {
 		templateType: "vat_invoice",
 		brandName: "",
@@ -302,7 +303,12 @@ async function templateFixture(companyDraft, storedTemplate) {
 		`${accounting}/receipt-template/page.tsx`,
 		{
 			"react": runtime.api,
-			"next/navigation": { useRouter: () => ({ push: href => routed.push(href), refresh() {} }) },
+			"next/navigation": {
+				useRouter: () => ({
+					push: href => routed.push(href),
+					refresh: () => refreshes.push("refresh"),
+				}),
+			},
 			"@/core/lib/app-access": {
 				canAccessAnyCapability: () => true,
 				extractAppRoleOrDefault: () => "company_admin",
@@ -377,6 +383,7 @@ async function templateFixture(companyDraft, storedTemplate) {
 		mutations,
 		skipped,
 		routed,
+		refreshes,
 		render() {
 			tree = renderUi(runtime.render(Page))
 			return tree
@@ -423,6 +430,7 @@ test("saving a template after skipping company creates only the selected company
 	assert.equal(fixture.mutations[0].brandName, "My Company")
 	assert.equal(fixture.mutations[0].accentColor, "#000000")
 	assert.deepEqual(fixture.routed, ["/accounting/opening-trial-balance"])
+	assert.deepEqual(fixture.refreshes, [], "successful save advances once without racing a refresh")
 })
 
 test("an existing colored template loads and saves in black while retaining its company branding", async () => {
@@ -443,6 +451,29 @@ test("an existing colored template loads and saves in black while retaining its 
 	assert.equal(fixture.mutations[0].brandName, "Customer Company Updated")
 	assert.equal(fixture.mutations[0].companyId, "company-a")
 	assert.deepEqual(fixture.skipped, [])
+})
+
+test("template settings hide the brand subtitle while retaining separate brand and registered names", async () => {
+	const fixture = await templateFixture(undefined, {
+		brandName: "Shop Brand",
+		brandSubtitle: "Hidden Legacy Subtitle",
+		sellerRegisteredName: "Registered Taxpayer Name",
+	})
+	assert.equal(fixture.field("receipt-company").props.readOnly, true)
+	assert.equal(fixture.field("receipt-brand").props.value, "Shop Brand")
+	assert.equal(fixture.field("receipt-registered-name").props.value, "Registered Taxpayer Name")
+	assert.equal(fixture.field("receipt-subtitle"), undefined)
+	assert.match(text(fixture.tree), /Brand Name/)
+	assert.match(text(fixture.tree), /Registered Name/)
+	assert.doesNotMatch(text(fixture.tree), /Brand Subtitle|Hidden Legacy Subtitle/)
+	fixture.field("receipt-brand").props.onChange({ target: { value: "Updated Shop Brand" } })
+	fixture
+		.field("receipt-registered-name")
+		.props.onChange({ target: { value: "Updated Taxpayer Name" } })
+	fixture.render()
+	await fixture.button("Save Template").props.onClick()
+	assert.equal(fixture.mutations[0].brandName, "Updated Shop Brand")
+	assert.equal(fixture.mutations[0].sellerRegisteredName, "Updated Taxpayer Name")
 })
 
 test("blank template names preserve the draft and keep onboarding on Template", async () => {
@@ -520,6 +551,13 @@ test("in-memory setup drafts survive first company provisioning and stay scoped 
 	)
 })
 
+class SessionVerificationError extends Error {
+	constructor(retryAfterMs = 1_000) {
+		super("Your session could not be verified. Please try again.")
+		this.retryAfterMs = retryAfterMs
+	}
+}
+
 async function workspaceFixture({
 	role = "accountant",
 	isAdmin = false,
@@ -527,6 +565,8 @@ async function workspaceFixture({
 	onboardingFinished = false,
 	pathname = "/dashboard",
 	allowedRoutes = ["/dashboard"],
+	sessionError,
+	sessionNull = false,
 } = {}) {
 	const calls = []
 	const { default: Layout } = load("apps/web/app/(site)/(workspace)/layout.tsx", {
@@ -557,9 +597,15 @@ async function workspaceFixture({
 			},
 		},
 		"@/services/better-auth/auth-server": {
-			getSession: async () => ({ user: { id: "user-1", role, isAdmin } }),
+			SessionVerificationError,
+			getSession: async () => {
+				if (sessionError) throw sessionError
+				return sessionNull ? null : { user: { id: "user-1", role, isAdmin } }
+			},
 		},
 		"@/services/realtime/realtime-provider": { RealtimeProvider: "RealtimeProvider" },
+		"@/features/auth/components/session-activity": { SessionActivity: "SessionActivity" },
+		"@/features/auth/components/session-recovery": { SessionRecovery: "SessionRecovery" },
 		"@/features/offline/components/offline-provider": { OfflineProvider: "OfflineProvider" },
 		"@/features/page-tour/components/page-tour-launcher": { PageTourLauncher: "PageTourLauncher" },
 		"./accounting/components/company-assignment-required": {
@@ -573,10 +619,35 @@ async function workspaceFixture({
 	return { render: () => Layout({ children: jsx("PageContent", {}) }), calls }
 }
 
+test("temporary session verification failures render only recovery before any protected workspace checks", async () => {
+	const fixture = await workspaceFixture({ sessionError: new SessionVerificationError(5_000) })
+	const tree = await fixture.render()
+	assert.equal(tree.type, "SessionRecovery")
+	assert.equal(tree.props.retryAfterMs, 5_000)
+	assert.deepEqual(fixture.calls, [])
+	assert.ok(
+		!nodes(tree).some(node => ["PageContent", "AppSidebar", "OfflineProvider"].includes(node.type))
+	)
+})
+
+test("unexpected workspace authentication errors still propagate", async () => {
+	const failure = new Error("Unexpected programming error")
+	const fixture = await workspaceFixture({ sessionError: failure })
+	await assert.rejects(fixture.render(), error => error === failure)
+	assert.deepEqual(fixture.calls, [])
+})
+
+test("confirmed missing sessions still redirect to login before protected checks", async () => {
+	const fixture = await workspaceFixture({ sessionNull: true })
+	await assert.rejects(fixture.render(), /REDIRECT:\/login/)
+	assert.deepEqual(fixture.calls, [])
+})
+
 test("assigned Accountant enters granted workspace while company setup is unfinished", async () => {
 	const fixture = await workspaceFixture()
 	const tree = await fixture.render()
 	assert.ok(nodes(tree).some(node => node.type === "AppSidebar"))
+	assert.equal(nodes(tree).filter(node => node.type === "SessionActivity").length, 1)
 	assert.equal(
 		nodes(tree).find(node => node.type === "SetupOnboardingProvider").props.active,
 		false
@@ -608,6 +679,7 @@ test("actual company Admin can enter setup before their first company is provisi
 	const tree = await fixture.render()
 	assert.equal(nodes(tree).find(node => node.type === "SetupOnboardingProvider").props.active, true)
 	assert.ok(!nodes(tree).some(node => node.type === "AppSidebar"))
+	assert.equal(nodes(tree).filter(node => node.type === "SessionActivity").length, 1)
 })
 
 test("a legacy administrator role label never grants company onboarding administration", async () => {

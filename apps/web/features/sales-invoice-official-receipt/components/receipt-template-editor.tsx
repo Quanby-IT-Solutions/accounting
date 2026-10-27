@@ -245,18 +245,6 @@ export function ReceiptTemplateEditor({
 									onChange={event => onTemplateChange?.({ brandName: event.target.value })}
 								/>
 							</div>
-							<div className="space-y-2 sm:col-span-2">
-								<Label className={fieldLabelClass} htmlFor="receipt-subtitle">
-									Brand Subtitle
-								</Label>
-								<Input
-									id="receipt-subtitle"
-									className={fieldControlClass}
-									value={template.brandSubtitle}
-									readOnly={readOnly}
-									onChange={event => onTemplateChange?.({ brandSubtitle: event.target.value })}
-								/>
-							</div>
 						</div>
 					</SettingsSection>
 

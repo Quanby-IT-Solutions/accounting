@@ -165,7 +165,7 @@ export function SetupPresetPanel({
 						records stay unchanged.
 					</p>
 					<div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
-						<table className="w-full text-left text-sm">
+						<table data-app-table="" className="w-full text-left text-sm">
 							<caption className="sr-only">
 								{title}: {rows.length} {recordLabel} included in this preset
 							</caption>

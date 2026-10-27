@@ -252,7 +252,7 @@ const staticGuides: Record<string, PageTourDefinition> = {
 			),
 			step(
 				"Set presentation deliberately",
-				"Document Title, Brand Name, Brand Subtitle, and Logo Upload control how this template looks. Choose a readable logo and verify the title belongs to the selected invoice type. Invoice and receipt accents use black.",
+				"Document Title, Brand Name, and Logo Upload control how this template looks. Choose a readable logo and verify the title belongs to the selected invoice type. Invoice and receipt accents use black.",
 				page
 			),
 			step(

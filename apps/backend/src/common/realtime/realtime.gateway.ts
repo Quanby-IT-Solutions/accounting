@@ -72,7 +72,10 @@ export class RealtimeGateway
 			if (typeof value === "string") headers.set(key, value)
 			else if (Array.isArray(value)) headers.set(key, value.join(", "))
 		}
-		const session = await getAuth().api.getSession({ headers, query: { disableCookieCache: true } })
+		const session = await getAuth().api.getSession({
+			headers,
+			query: { disableCookieCache: true, disableRefresh: true },
+		})
 		if (!session?.user?.id || !session.session?.id) throw new Error("Session required")
 		const actor = await requireCompanyActor(session.user.id)
 		return { actor, sessionId: session.session.id }

@@ -289,14 +289,11 @@ export function buildReceiptDocumentMarkup(
 							<span></span><span></span><span></span>
 						</div>`
 	const sellerRegisteredName =
-		receipt.sellerRegisteredName ||
-		settings.sellerRegisteredName ||
-		settings.brandSubtitle ||
-		settings.brandName
+		receipt.sellerRegisteredName || settings.sellerRegisteredName || settings.brandName
 	const sellerTin = receipt.sellerTin || settings.sellerTin || "-"
 	const sellerAddress =
 		receipt.sellerAddress || settings.sellerAddress || receipt.branchAddress || "-"
-	const sellerRegistration = `${isNonVat || isMixedNonVat ? "NON-VAT" : "VAT"} REGISTERED TIN ${sellerTin}${receipt.sellerBranchCode ? ` · BRANCH ${receipt.sellerBranchCode}` : ""}`
+	const sellerRegistration = `${isNonVat || isMixedNonVat ? "NON-VAT" : "VAT"} REGISTERED TIN ${sellerTin}`
 	const statutoryDiscounts = receipt.discountDetails ?? []
 	const statutoryDiscountMarkup = statutoryDiscounts.length
 		? `<section class="qb-receipt-statutory-discounts"><strong>STATUTORY / QUALIFIED DISCOUNT EVIDENCE</strong>${statutoryDiscounts
@@ -337,7 +334,6 @@ export function buildReceiptDocumentMarkup(
 						${logoMarkup}
 						<div>
 							<div class="qb-receipt-brand">${escapeReceiptHtml(settings.brandName)}</div>
-							<div class="qb-receipt-brand-subtitle">${escapeReceiptHtml(settings.brandSubtitle)}</div>
 							<div class="qb-receipt-strong">${escapeReceiptHtml(sellerRegisteredName)}</div>
 							<div class="qb-receipt-muted">REG TIN ${escapeReceiptHtml(sellerTin)}</div>
 							<div class="qb-receipt-muted">${escapeReceiptHtml(sellerAddress)}</div>
@@ -474,7 +470,6 @@ export function buildReceiptDocumentMarkup(
 						${logoMarkup}
 						<div>
 							<div class="qb-receipt-brand">${escapeReceiptHtml(settings.brandName)}</div>
-							<div class="qb-receipt-brand-subtitle">${escapeReceiptHtml(settings.brandSubtitle)}</div>
 							${isNonVat || isMixedNonVat ? '<div class="qb-receipt-operated-by">Operated by</div>' : ""}
 							<div class="qb-receipt-strong">${escapeReceiptHtml(sellerRegisteredName)}</div>
 							<div class="qb-receipt-muted">${escapeReceiptHtml(sellerRegistration)}</div>

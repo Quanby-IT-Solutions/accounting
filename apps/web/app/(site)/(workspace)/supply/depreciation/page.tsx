@@ -552,7 +552,7 @@ export default function Page() {
 									</DialogHeader>
 
 									<div className="bg-background mt-4 overflow-x-auto rounded-md border">
-										<table className="w-full min-w-[600px] text-xs">
+										<table data-app-table="" className="w-full min-w-[600px] text-xs">
 											<thead>
 												<tr className="dark:bg-muted/35 border-b bg-gray-50 text-slate-500 dark:text-slate-400">
 													<th className="px-3 py-2 text-left font-semibold">Period</th>
@@ -632,7 +632,7 @@ export default function Page() {
 										<p className="mt-4 text-sm text-slate-400 italic">No entries.</p>
 									) : (
 										<div className="bg-background mt-4 overflow-x-auto rounded-md border">
-											<table className="w-full min-w-[600px] text-xs">
+											<table data-app-table="" className="w-full min-w-[600px] text-xs">
 												<thead>
 													<tr className="dark:bg-muted/35 border-b bg-gray-50 text-slate-500 dark:text-slate-400">
 														<th className="px-3 py-2 text-left font-semibold">Period</th>

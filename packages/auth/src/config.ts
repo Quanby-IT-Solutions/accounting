@@ -187,7 +187,12 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 			enabled: true,
 			window: 60,
 			max: 60,
-			customRules: { "/sign-in/email": { window: 60, max: 10 } },
+			customRules: {
+				"/sign-in/email": { window: 60, max: 10 },
+				// Concurrent server renders and browser renewal inspect this same endpoint.
+				// Session verification is not a credential attempt and must not share its quota.
+				"/get-session": false,
+			},
 		},
 		databaseHooks: {
 			user: { create: { before: async () => false } },
@@ -282,6 +287,9 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 		},
 		session: {
 			cookieCache: { enabled: false },
+			// Server guards cannot return cookies. Only browser POST refreshes may renew
+			// expiry so database and browser sessions always move forward together.
+			deferSessionRefresh: true,
 			updateAge: SESSION_REFRESH_SECONDS,
 			expiresIn: SESSION_IDLE_TIMEOUT_SECONDS,
 		},

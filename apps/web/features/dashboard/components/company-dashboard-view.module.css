@@ -364,11 +364,7 @@
 
 .salesTable td {
 	padding: 12px;
-	border-bottom: 1px solid var(--border);
-}
-
-.salesTable tr:last-child td {
-	border-bottom: 0;
+	border-bottom: 1px solid var(--table-row-border, var(--border));
 }
 
 .salesTable td > strong,
