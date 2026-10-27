@@ -17,6 +17,393 @@ const PAGE_HEIGHT = 936
 const BOTTOM_GAP = 2.25
 type Cell = readonly [number, number]
 
+const TP_RDO_CELLS: readonly Cell[] = [
+	[533.14, 548.74],
+	[548.98, 564.7],
+	[564.94, 580.66],
+]
+const SP_RDO_CELLS: readonly Cell[] = [
+	[534.82, 550.18],
+	[550.42, 566.02],
+	[566.26, 581.74],
+]
+const TP_NAME_CELLS: readonly Cell[] = [
+	[16.32, 29.4],
+	[29.64, 43.2],
+	[43.44, 57.12],
+	[57.36, 71.06],
+	[71.3, 84.98],
+	[85.22, 99.02],
+	[99.26, 113.06],
+	[113.3, 127.22],
+	[127.46, 141.26],
+	[141.5, 155.54],
+	[155.78, 169.7],
+	[169.94, 183.98],
+	[184.22, 198.41],
+	[198.65, 212.69],
+	[212.93, 227.09],
+	[227.33, 241.73],
+	[241.97, 256.49],
+	[256.73, 270.77],
+	[271.01, 285.17],
+	[285.41, 299.57],
+	[299.81, 314.09],
+	[314.33, 328.51],
+	[328.75, 342.91],
+	[343.15, 357.19],
+	[357.43, 371.95],
+	[372.19, 386.95],
+	[387.19, 401.83],
+	[402.07, 416.83],
+	[417.07, 431.95],
+	[432.19, 446.71],
+	[446.95, 461.14],
+	[461.38, 475.42],
+	[475.66, 489.7],
+	[489.94, 503.98],
+	[504.22, 518.38],
+	[518.62, 532.78],
+	[533.02, 548.74],
+	[548.98, 564.7],
+	[564.94, 580.78],
+	[581.02, 594.84],
+]
+const ADDRESS1_CELLS: readonly Cell[] = [
+	[16.32, 29.4],
+	[29.64, 43.2],
+	[43.44, 57.12],
+	[57.36, 71.06],
+	[71.3, 84.98],
+	[85.22, 99.02],
+	[99.26, 113.06],
+	[113.3, 127.22],
+	[127.46, 141.26],
+	[141.5, 155.54],
+	[155.78, 169.7],
+	[169.94, 183.98],
+	[184.22, 198.41],
+	[198.65, 212.69],
+	[212.93, 227.09],
+	[227.33, 241.73],
+	[241.97, 256.49],
+	[256.73, 270.77],
+	[271.01, 285.17],
+	[285.41, 299.57],
+	[299.81, 314.09],
+	[314.33, 328.51],
+	[328.75, 342.91],
+	[343.15, 357.19],
+	[357.43, 371.95],
+	[372.19, 386.95],
+	[387.19, 401.83],
+	[402.07, 416.83],
+	[417.07, 431.95],
+	[432.19, 446.71],
+	[446.95, 461.14],
+	[461.38, 475.42],
+	[475.66, 489.7],
+	[489.94, 503.98],
+	[504.22, 518.38],
+	[518.62, 532.78],
+	[533.02, 548.74],
+	[548.98, 564.7],
+	[564.94, 580.78],
+	[581.02, 594.84],
+]
+const ADDRESS2_CELLS: readonly Cell[] = [
+	[16.32, 29.4],
+	[29.64, 43.2],
+	[43.44, 57.12],
+	[57.36, 71.06],
+	[71.3, 84.98],
+	[85.22, 99.02],
+	[99.26, 113.06],
+	[113.3, 127.22],
+	[127.46, 141.26],
+	[141.5, 155.54],
+	[155.78, 169.7],
+	[169.94, 183.98],
+	[184.22, 198.41],
+	[198.65, 212.69],
+	[212.93, 227.09],
+	[227.33, 241.73],
+	[241.97, 256.49],
+	[256.73, 270.77],
+	[271.01, 285.17],
+	[285.41, 299.57],
+	[299.81, 314.09],
+	[314.33, 328.51],
+	[328.75, 342.91],
+	[343.15, 357.19],
+	[357.43, 371.95],
+	[372.19, 386.95],
+	[387.19, 401.83],
+	[402.07, 416.83],
+	[417.07, 431.95],
+	[432.19, 446.71],
+	[446.95, 461.14],
+	[461.38, 475.3],
+]
+const ZIP_CELLS: readonly Cell[] = [
+	[533.14, 548.74],
+	[548.98, 564.7],
+	[564.94, 580.78],
+	[581.02, 594.84],
+]
+const BIRTH_CELLS: readonly Cell[] = [
+	[16.32, 29.4],
+	[29.64, 43.08],
+	[43.56, 57.12],
+	[57.36, 70.94],
+	[71.42, 84.98],
+	[85.22, 99.02],
+	[99.26, 113.06],
+	[113.3, 127.1],
+]
+const EMAIL_CELLS: readonly Cell[] = [
+	[127.58, 141.26],
+	[141.5, 155.54],
+	[155.78, 169.7],
+	[169.94, 183.98],
+	[184.22, 198.41],
+	[198.65, 212.69],
+	[212.93, 227.09],
+	[227.33, 241.73],
+	[241.97, 256.49],
+	[256.73, 270.77],
+	[271.01, 285.17],
+	[285.41, 299.57],
+	[299.81, 314.09],
+	[314.33, 328.51],
+	[328.75, 342.91],
+	[343.15, 357.19],
+	[357.43, 371.95],
+	[372.19, 386.95],
+	[387.19, 401.83],
+	[402.07, 416.83],
+	[417.07, 431.95],
+	[432.19, 446.71],
+	[446.95, 461.14],
+	[461.38, 475.42],
+	[475.66, 489.7],
+	[489.94, 503.98],
+	[504.22, 518.38],
+	[518.62, 532.78],
+	[533.02, 548.74],
+	[548.98, 564.7],
+	[564.94, 580.78],
+	[581.02, 594.84],
+]
+const TP_CITIZEN_CELLS: readonly Cell[] = [
+	[16.32, 29.4],
+	[29.64, 43.2],
+	[43.44, 57.12],
+	[57.36, 71.06],
+	[71.3, 84.98],
+	[85.22, 99.02],
+	[99.26, 113.06],
+	[113.3, 127.22],
+	[127.46, 141.26],
+	[141.5, 155.54],
+	[155.78, 169.7],
+	[169.94, 183.98],
+	[184.22, 198.41],
+	[198.65, 212.69],
+	[212.93, 227.09],
+	[227.33, 241.61],
+]
+const TP_FOREIGN_CELLS: readonly Cell[] = [
+	[242.09, 256.49],
+	[256.73, 270.77],
+	[271.01, 285.17],
+	[285.41, 299.57],
+	[299.81, 314.09],
+	[314.33, 328.51],
+	[328.75, 342.91],
+	[343.15, 357.19],
+	[357.43, 371.95],
+	[372.19, 386.95],
+	[387.19, 401.83],
+	[402.07, 416.83],
+	[417.07, 431.95],
+	[432.19, 446.71],
+	[446.95, 461.14],
+	[461.38, 475.3],
+]
+const SP_NAME_CELLS: readonly Cell[] = [
+	[16.32, 29.28],
+	[29.52, 42.96],
+	[43.2, 56.76],
+	[57.0, 70.58],
+	[70.82, 84.26],
+	[84.5, 98.18],
+	[98.42, 112.34],
+	[112.58, 126.26],
+	[126.5, 140.3],
+	[140.54, 154.46],
+	[154.7, 168.5],
+	[168.74, 185.06],
+	[185.3, 199.25],
+	[199.49, 213.53],
+	[213.77, 227.57],
+	[227.81, 241.49],
+	[241.73, 256.13],
+	[256.37, 270.29],
+	[270.53, 284.45],
+	[284.69, 298.73],
+	[298.97, 313.49],
+	[313.73, 327.91],
+	[328.15, 342.31],
+	[342.55, 356.59],
+	[356.83, 371.35],
+	[371.59, 386.23],
+	[386.47, 401.23],
+	[401.47, 416.11],
+	[416.35, 431.23],
+	[431.47, 446.11],
+	[446.35, 460.42],
+	[460.66, 474.7],
+	[474.94, 491.62],
+	[491.86, 505.78],
+	[506.02, 519.94],
+	[520.18, 533.98],
+	[534.22, 549.82],
+	[550.06, 565.66],
+	[565.9, 581.38],
+	[581.62, 594.84],
+]
+const SP_CITIZEN_CELLS: readonly Cell[] = [
+	[16.32, 29.28],
+	[29.52, 42.96],
+	[43.2, 56.76],
+	[57.0, 70.58],
+	[70.82, 84.26],
+	[84.5, 98.18],
+	[98.42, 112.34],
+	[112.58, 126.26],
+	[126.5, 140.3],
+	[140.54, 154.46],
+	[154.7, 168.5],
+	[168.74, 185.06],
+	[185.3, 199.25],
+	[199.49, 213.53],
+	[213.77, 227.57],
+	[227.81, 241.37],
+]
+const SP_FOREIGN_CELLS: readonly Cell[] = [
+	[241.85, 256.13],
+	[256.37, 270.17],
+	[270.65, 284.33],
+	[284.81, 298.61],
+	[299.09, 313.37],
+	[313.85, 327.79],
+	[328.27, 342.19],
+	[342.67, 356.47],
+	[356.95, 371.23],
+	[371.71, 386.11],
+	[386.59, 401.11],
+	[401.59, 415.99],
+	[416.47, 431.11],
+	[431.59, 445.99],
+	[446.47, 460.42],
+	[460.66, 474.58],
+]
+const PAY_PARTICULARS_CELLS: readonly Cell[] = [
+	[16.32, 30.12],
+	[30.36, 44.64],
+	[44.88, 59.16],
+	[59.4, 73.7],
+	[73.94, 88.22],
+	[88.46, 102.62],
+	[102.86, 117.02],
+]
+const PAY_BANK_CELLS: readonly Cell[] = [
+	[117.5, 131.54],
+	[131.78, 146.06],
+	[146.3, 160.46],
+	[160.7, 174.86],
+	[175.1, 189.38],
+	[189.62, 203.69],
+]
+const PAY_NUMBER_CELLS: readonly Cell[] = [
+	[204.17, 218.33],
+	[218.57, 232.73],
+	[232.97, 247.13],
+	[247.37, 261.65],
+	[261.89, 276.05],
+	[276.29, 290.57],
+	[290.81, 304.97],
+	[305.21, 319.49],
+	[319.73, 333.91],
+	[334.15, 348.31],
+	[348.55, 362.71],
+]
+const PAY_DATE_CELLS: readonly Cell[] = [
+	[363.19, 377.35],
+	[377.59, 391.63],
+	[392.11, 406.27],
+	[406.51, 421.27],
+	[421.75, 435.91],
+	[436.15, 450.43],
+	[450.67, 464.98],
+	[465.22, 479.38],
+]
+const PAY_AMOUNT_CELLS: readonly Cell[] = [
+	[479.86, 493.9],
+	[494.14, 507.82],
+	[509.26, 523.54],
+	[523.78, 537.94],
+	[538.18, 551.74],
+	[553.18, 566.86],
+	[567.1, 581.26],
+	[581.5, 594.84],
+]
+const HEADER_TIN_CELLS: readonly Cell[] = [
+	[14.16, 26.52],
+	[26.76, 39.84],
+	[40.08, 52.56],
+	[54.0, 66.62],
+	[66.86, 80.06],
+	[80.3, 92.9],
+	[94.34, 106.94],
+	[107.18, 120.38],
+	[120.62, 133.22],
+	[134.66, 148.34],
+	[148.82, 163.1],
+	[163.58, 177.74],
+	[178.22, 192.5],
+	[192.98, 207.17],
+]
+const HEADER_NAME_CELLS: readonly Cell[] = [
+	[207.65, 220.73],
+	[220.97, 234.29],
+	[234.53, 247.85],
+	[248.09, 261.41],
+	[261.65, 274.97],
+	[275.21, 288.41],
+	[288.65, 302.09],
+	[302.33, 315.65],
+	[315.89, 329.23],
+	[329.47, 342.67],
+	[342.91, 356.23],
+	[356.47, 370.15],
+	[370.39, 384.07],
+	[384.31, 401.71],
+	[401.95, 419.47],
+	[419.71, 437.11],
+	[437.35, 454.75],
+	[454.99, 472.54],
+	[472.78, 489.58],
+	[489.82, 506.62],
+	[506.86, 524.62],
+	[524.86, 542.62],
+	[542.86, 556.18],
+	[556.42, 569.74],
+	[569.98, 583.3],
+	[583.54, 596.76],
+]
+
 // Remove only preprinted value glyphs, preserving the template cell dividers.
 function clearPrintedTinValues(pdf: PDFDocument) {
 	const glyphBounds: readonly (readonly (readonly [number, number, number, number])[])[] = [
@@ -60,6 +447,28 @@ function equalCells(left: number, right: number, count: number): Cell[] {
 		left + width * index,
 		left + width * (index + 1),
 	])
+}
+
+function textInCells(
+	page: PDFPage,
+	font: PDFFont,
+	value: string,
+	cells: readonly Cell[],
+	fieldBottom: number
+) {
+	const text = clean(value).trim().toUpperCase()
+	if (text.length > cells.length)
+		throw new Error(`The text exceeds the ${cells.length}-character field capacity.`)
+	const size = 7
+	for (const [index, character] of [...text].entries()) {
+		const [left, right] = cells[index]!
+		page.drawText(character, {
+			x: (left + right - font.widthOfTextAtSize(character, size)) / 2,
+			y: baseline(font, size, fieldBottom),
+			font,
+			size,
+		})
+	}
 }
 
 function clean(value: string) {
@@ -259,14 +668,7 @@ function drawPartyBackground(page: PDFPage, font: PDFFont, data: Bir1701QFormDat
 	const tinLeft = taxpayer ? 198.53 : 199.37
 	const tinRight = taxpayer ? 446.83 : 446.23
 	characters(page, font, pdfTinDigits(info.tin), tinCells(tinLeft, tinRight), tinBottom, 7.2)
-	characters(
-		page,
-		font,
-		info.rdoCode,
-		equalCells(taxpayer ? 532.5 : 534.3, 594.7, 3),
-		tinBottom,
-		7.2
-	)
+	characters(page, font, info.rdoCode, taxpayer ? TP_RDO_CELLS : SP_RDO_CELLS, tinBottom, 7.2)
 
 	if (taxpayer) {
 		const boxes = {
@@ -337,52 +739,15 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701QFormData) {
 	characters(page, font, data.numberOfAttachments, equalCells(566.6, 594.7, 2), 110.8)
 
 	drawPartyBackground(page, font, data, "taxpayer")
-	drawPdfCharacterRows(
-		page,
-		font,
-		data.taxpayer.name,
-		[{ left: 15.74, right: 595.42, columns: 40, fieldBottom: 218.5 }],
-		{ size: 7.25, bottomGap: 2.25 }
-	)
-	drawPdfCharacterRows(
-		page,
-		font,
-		data.taxpayer.registeredAddress,
-		[
-			{ left: 15.74, right: 595.42, columns: 40, fieldBottom: 245.7 },
-			{ left: 15.74, right: 475.57, columns: 32, fieldBottom: 259.7 },
-		],
-		{ size: 7, bottomGap: 2.25 }
-	)
-	characters(page, font, data.taxpayer.zipCode, equalCells(533.4, 594.7, 4), 262.8)
-	drawPdfCharacterRows(
-		page,
-		font,
-		dateText(data.taxpayer.dateOfBirth).replace(/\D/g, ""),
-		[{ left: 21, right: 122, columns: 8, fieldBottom: 290.7 }],
-		{ size: 7, bottomGap: 2.25 }
-	)
-	drawPdfCharacterRows(
-		page,
-		font,
-		data.taxpayer.emailAddress,
-		[{ left: 127.1, right: 595.42, columns: 32, fieldBottom: 290.7 }],
-		{ size: 6.6, bottomGap: 2.25 }
-	)
-	drawPdfCharacterRows(
-		page,
-		font,
-		data.taxpayer.citizenship,
-		[{ left: 21, right: 236.4, columns: 15, fieldBottom: 318.2 }],
-		{ size: 7, bottomGap: 2.25 }
-	)
-	drawPdfCharacterRows(
-		page,
-		font,
-		data.taxpayer.foreignTaxNumber,
-		[{ left: 247.2, right: 469.6, columns: 15, fieldBottom: 318.2 }],
-		{ size: 7, bottomGap: 2.25 }
-	)
+	textInCells(page, font, data.taxpayer.name, TP_NAME_CELLS, 218.18)
+	const address = clean(data.taxpayer.registeredAddress)
+	textInCells(page, font, address.slice(0, 40), ADDRESS1_CELLS, 245.66)
+	textInCells(page, font, address.slice(40), ADDRESS2_CELLS, 262.82)
+	characters(page, font, data.taxpayer.zipCode, ZIP_CELLS, 262.82)
+	characters(page, font, dateText(data.taxpayer.dateOfBirth), BIRTH_CELLS, 290.21)
+	textInCells(page, font, data.taxpayer.emailAddress, EMAIL_CELLS, 290.21)
+	textInCells(page, font, data.taxpayer.citizenship, TP_CITIZEN_CELLS, 318.17)
+	textInCells(page, font, data.taxpayer.foreignTaxNumber, TP_FOREIGN_CELLS, 318.17)
 	check(page, font, data.taxpayer.claimsForeignTaxCredits === "yes", 504, 517.4, 318.2)
 	check(page, font, data.taxpayer.claimsForeignTaxCredits === "no", 550.2, 563.5, 318.2)
 	check(page, font, data.taxpayer.taxRate === "graduated", 59.9, 73.2, 341.9)
@@ -391,27 +756,9 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701QFormData) {
 	check(page, font, data.taxpayer.deductionMethod === "osd", 358, 371.4, 341.8)
 
 	drawPartyBackground(page, font, data, "spouse")
-	drawPdfCharacterRows(
-		page,
-		font,
-		data.spouse.name,
-		[{ left: 15.74, right: 595.42, columns: 40, fieldBottom: 477.1 }],
-		{ size: 7.25, bottomGap: 2.25 }
-	)
-	drawPdfCharacterRows(
-		page,
-		font,
-		data.spouse.citizenship,
-		[{ left: 21, right: 236.2, columns: 15, fieldBottom: 504.6 }],
-		{ size: 7, bottomGap: 2.25 }
-	)
-	drawPdfCharacterRows(
-		page,
-		font,
-		data.spouse.foreignTaxNumber,
-		[{ left: 247, right: 469.4, columns: 15, fieldBottom: 504.6 }],
-		{ size: 7, bottomGap: 2.25 }
-	)
+	textInCells(page, font, data.spouse.name, SP_NAME_CELLS, 476.59)
+	textInCells(page, font, data.spouse.citizenship, SP_CITIZEN_CELLS, 504.55)
+	textInCells(page, font, data.spouse.foreignTaxNumber, SP_FOREIGN_CELLS, 504.55)
 	check(page, font, data.spouse.claimsForeignTaxCredits === "yes", 504.2, 515.5, 504.6)
 	check(page, font, data.spouse.claimsForeignTaxCredits === "no", 550.7, 562, 504.6)
 	check(page, font, data.spouse.taxRate === "graduated", 60, 73.3, 528.2)
@@ -445,41 +792,37 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701QFormData) {
 	text(page, font, data.signatoryName, 93.4, 353.8, 738.6, 7, "center")
 	characters(page, font, data.authorizedRepresentativeTin, tinCells(458, 590.1), 738.6, 5.5)
 
-	const paymentBottoms = [788.4, 804.2, 820.2, 846]
+	const paymentBottoms = [788.38, 804.22, 820.2, 846.6]
 	for (const [index, row] of data.paymentRows.entries()) {
 		const bottom = paymentBottoms[index]!
-		if (index === 3) {
-			drawPdfCharacterRows(
-				page,
-				font,
-				row.particulars,
-				[{ left: 21, right: 111.9, columns: 6, fieldBottom: bottom }],
-				{ size: 5.3, bottomGap: BOTTOM_GAP }
-			)
+		const fields = [
+			[index === 3 ? row.particulars : "", PAY_PARTICULARS_CELLS],
+			index === 2 ? ["", PAY_BANK_CELLS] : [row.draweeBank, PAY_BANK_CELLS],
+			[row.number, PAY_NUMBER_CELLS],
+		] as const
+		for (const [value, cells] of fields) {
+			if (clean(value).length <= cells.length) textInCells(page, font, value, cells, bottom)
+			else
+				drawPdfCharacterRows(
+					page,
+					font,
+					value,
+					[
+						{
+							left: cells[0]![0],
+							right: cells[cells.length - 1]![1],
+							columns: cells.length,
+							fieldBottom: bottom,
+						},
+					],
+					{ size: 7, overflow: "fit" }
+				)
 		}
-		drawPdfCharacterRows(
-			page,
-			font,
-			row.draweeBank,
-			[{ left: 122.7, right: 198.5, columns: 5, fieldBottom: bottom }],
-			{ size: 5.8, bottomGap: BOTTOM_GAP }
-		)
-		drawPdfCharacterRows(
-			page,
-			font,
-			row.number,
-			[{ left: 209.3, right: 357.6, columns: 10, fieldBottom: bottom }],
-			{ size: 5.8, bottomGap: BOTTOM_GAP }
-		)
-		drawPdfCharacterRows(
-			page,
-			font,
-			dateText(row.date).replace(/\D/g, ""),
-			[{ left: 368.4, right: 474.2, columns: 8, fieldBottom: bottom }],
-			{ size: 5.8, bottomGap: BOTTOM_GAP }
-		)
-		amount(page, font, amountValue(row.amount), 485, 105.1, bottom)
+		characters(page, font, dateText(row.date), PAY_DATE_CELLS, bottom)
+		const paymentAmount = Math.round(amountValue(row.amount)).toString()
+		textInCells(page, font, paymentAmount, PAY_AMOUNT_CELLS.slice(-paymentAmount.length), bottom)
 	}
+
 	text(page, font, data.machineValidationDetails, 21, 395, 891, 5.8)
 	text(page, font, data.receivingOfficeDetails, 422, 168, 891, 5.5, "center")
 }
@@ -553,14 +896,8 @@ function drawScheduleAmounts(
 }
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1701QFormData) {
-	characters(page, font, pdfTinDigits(data.taxpayer.tin), equalCells(13.44, 207.41, 14), 114.5, 6.5)
-	drawPdfCharacterRows(
-		page,
-		font,
-		data.taxpayer.name,
-		[{ left: 212.8, right: 592, columns: 26, fieldBottom: 114.5 }],
-		{ size: 6.2, bottomGap: 2.25 }
-	)
+	characters(page, font, pdfTinDigits(data.taxpayer.tin), HEADER_TIN_CELLS, 114.5, 6.5)
+	textInCells(page, font, data.taxpayer.name, HEADER_NAME_CELLS, 114.5)
 	text(
 		page,
 		font,
