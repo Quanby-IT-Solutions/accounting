@@ -213,9 +213,7 @@ export function Bir1702ExFormModal({
 
 	function setReconciliation(
 		field:
-			| "reconciliationAdditions"
-			| "reconciliationNonTaxable"
-			| "reconciliationSpecialDeductions",
+			"reconciliationAdditions" | "reconciliationNonTaxable" | "reconciliationSpecialDeductions",
 		index: number,
 		key: keyof ReconciliationRow,
 		value: string
@@ -229,6 +227,7 @@ export function Bir1702ExFormModal({
 	function amount(id: string, label: string, value: string, onChange: (value: string) => void) {
 		return (
 			<TextControl
+				key={id}
 				id={id}
 				label={label}
 				value={value}
@@ -238,7 +237,7 @@ export function Bir1702ExFormModal({
 	}
 
 	function result(id: string, label: string, value: number) {
-		return <TextControl id={id} label={label} value={formatWhole(value)} readOnly />
+		return <TextControl key={id} id={id} label={label} value={formatWhole(value)} readOnly />
 	}
 
 	return (

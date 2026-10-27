@@ -161,7 +161,7 @@ export function Bir1702RtFormModal(props: Props) {
 	function editable(id: string, label: string, key: keyof Bir1702RtFormData) {
 		const value = form[key]
 		if (typeof value !== "string") return null
-		return <Control id={id} label={label} value={value} onChange={next => setField(key, next)} />
+		return <Control key={id} id={id} label={label} value={value} onChange={next => setField(key, next)} />
 	}
 
 	function money(id: string, label: string, key: keyof Bir1702RtFormData) {
@@ -169,6 +169,7 @@ export function Bir1702RtFormModal(props: Props) {
 		if (typeof value !== "string") return null
 		return (
 			<Control
+				key={id}
 				id={id}
 				label={label}
 				value={value}
@@ -183,7 +184,7 @@ export function Bir1702RtFormModal(props: Props) {
 	}
 
 	function result(id: string, label: string, value: number) {
-		return <Control id={id} label={label} value={formatWhole(value)} readOnly />
+		return <Control key={id} id={id} label={label} value={formatWhole(value)} readOnly />
 	}
 
 	function updateArray<

@@ -27,7 +27,7 @@ import {
 	type Bir1702MxFormData,
 	type Regime,
 } from "./1702-mx-model"
-import { assertPdfAmountFits, pdfTinDigits } from "./pdf-character-cells"
+import { assertPdfAmountFits, drawPdfWholeAmountCells, pdfTinDigits } from "./pdf-character-cells"
 
 export const BIR_1702_MX_TEMPLATE_URL = "/bir-forms/1702-MX-Jan-2018-ENCS-Final-with-OSDv2.pdf"
 const REGIME_COLUMNS = {
@@ -106,7 +106,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702MxFormData) {
 	check(page, font, true, 562.5, 576.5, 152.9)
 
 	taxpayerTinCharacters(page, font, data.taxpayerTin, pageOneTinCells(), 204.5, 190.01, 204.05)
-	characters(page, font, data.rdoCode, equalCells(548.7, 593.5, 3), 199)
+	characters(page, font, data.rdoCode, equalCells(533.74, 578.74, 3), 204.5)
 	characterGrid(page, font, data.registeredName, 18.84, 593.52, 38, [234.86, 254.18, 273.65])
 	characterRows(page, font, data.registeredAddress, [
 		{ left: 18.84, right: 593.52, columns: 38, fieldBottom: 303.89 },
@@ -124,7 +124,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702MxFormData) {
 		11,
 		[362.09]
 	)
-	characterGrid(page, font, data.emailAddress, 108.7, 593.5, 32, [377.5])
+	characterGrid(page, font, data.emailAddress, 109.22, 593.52, 32, [381.53])
 	check(page, font, data.deductionMethod === "itemized", 124.22, 139.34, 397.08)
 	check(page, font, data.deductionMethod === "osd", 336.48, 349.92, 397.08)
 
@@ -144,7 +144,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702MxFormData) {
 	check(page, font, data.overpaymentDisposition === "tcc", 129.6, 142.92, 607.8)
 	check(page, font, data.overpaymentDisposition === "carryover", 336.48, 349.8, 607.92)
 
-	characters(page, font, data.numberOfAttachments, equalCells(518.86, 593.52, 5), 686.86)
+	characters(page, font, data.numberOfAttachments, equalCells(533.74, 578.74, 3), 696.58)
 	text(page, font, data.president.name, 23.4, 247, 677, 6.8, "center")
 	text(page, font, data.treasurer.name, 281.1, 231.9, 677, 6.8, "center")
 	text(page, font, data.president.title, 93.5, 81.5, 705, 5.2)
@@ -156,7 +156,13 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702MxFormData) {
 	data.paymentRows.slice(0, 4).forEach((row, index) => {
 		const bottom = paymentBottoms[index]!
 		drawPaymentCharacterCells(page, font, row, bottom, index === 3 ? 826.2 : undefined)
-		boxedAmount(page, font, amountValue(row.amount), 421.27, 172.61, bottom)
+		drawPdfWholeAmountCells(
+			page,
+			font,
+			amountValue(row.amount),
+			{ left: 421.99, right: 593.88, columns: 12, fieldBottom: bottom },
+			{ size: 7, bottomGap: 2.25 }
+		)
 	})
 	text(page, font, data.machineValidationDetails, 18.84, 402.43, 860.1, 5.8)
 	text(page, font, data.receivingOfficeDetails, 421.27, 172.61, 860.1, 5.5)
@@ -170,82 +176,101 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1702MxFormData) {
 	check(page, font, data.activityInstruction === "single", 82.3, 94.9, 136.3)
 	check(page, font, data.activityInstruction === "multiple", 82.3, 94.9, 146.9)
 
-	const basisColumns: Record<Regime, readonly [number, number]> = {
-		exempt: [158.3, 164.3],
-		special: [322.9, 87.6],
-		regular: [410.9, 182.4],
+	const basisColumns: Record<Regime, readonly [number, number, number]> = {
+		exempt: [154.58, 305.69, 10],
+		special: [306.17, 457.39, 10],
+		regular: [457.87, 593.52, 9],
 	}
-	const basisBottoms = [207, 221.8, 238.8, 252.8, 269.9, 286.8]
+	const dateColumns: Record<Regime, readonly [number, number]> = {
+		exempt: [169.82, 290.69],
+		special: [321.53, 442.27],
+		regular: [473.14, 593.52],
+	}
 	REGIMES.forEach(regime => {
 		const basis = data.taxReliefBasis[regime]
-		const [x, width] = basisColumns[regime]
-		text(page, font, basis.agency, x, width, basisBottoms[0]!, 5.6)
-		text(page, font, basis.legalBasis, x, width, basisBottoms[1]!, 5.6)
-		text(page, font, basis.registeredActivity, x, width, basisBottoms[2]!, 5.6)
+		const [left, right, columns] = basisColumns[regime]
+		characterGrid(page, font, basis.agency, left, right, columns, [203.18])
+		characterGrid(page, font, basis.legalBasis, left, right, columns, [219.14])
+		characterGrid(page, font, basis.registeredActivity, left, right, columns, [235.1])
 		if (regime === "special")
 			percentageDigits(page, font, basis.specialTaxRate, 381.91, 412.15, 251.09, 427.39, 442.87)
-		text(page, font, dateText(basis.effectivityFrom), x, width, basisBottoms[4]!, 5.8, "center")
-		text(page, font, dateText(basis.effectivityTo), x, width, basisBottoms[5]!, 5.8, "center")
+		const [dateLeft, dateRight] = dateColumns[regime]
+		characters(
+			page,
+			font,
+			dateText(basis.effectivityFrom),
+			equalCells(dateLeft, dateRight, 8),
+			268.25,
+			7
+		)
+		characters(
+			page,
+			font,
+			dateText(basis.effectivityTo),
+			equalCells(dateLeft, dateRight, 8),
+			285.41,
+			7
+		)
 	})
 
 	const calculationRows = [
-		{ values: data.sales, bottom: 328.4 },
-		{ values: data.salesReturns, bottom: 347.8 },
+		{ values: data.sales, bottom: 323.57 },
+		{ values: data.salesReturns, bottom: 341.81 },
 		{
 			values: Object.fromEntries(
 				REGIMES.map(regime => [regime, computed.computations[regime].netSales])
 			) as Record<Regime, number>,
-			bottom: 362.4,
+			bottom: 358.31,
 		},
-		{ values: data.costOfSales, bottom: 383.1 },
+		{ values: data.costOfSales, bottom: 374.81 },
 		{
 			values: Object.fromEntries(
 				REGIMES.map(regime => [regime, computed.computations[regime].grossIncomeFromOperation])
 			) as Record<Regime, number>,
-			bottom: 393.7,
+			bottom: 391.31,
 		},
-		{ values: data.otherTaxableIncome, bottom: 417.3 },
+		{ values: data.otherTaxableIncome, bottom: 407.81 },
 		{
 			values: Object.fromEntries(
 				REGIMES.map(regime => [regime, computed.computations[regime].totalTaxableIncome])
 			) as Record<Regime, number>,
-			bottom: 438.7,
+			bottom: 425.51,
 		},
 		{
 			values: Object.fromEntries(
 				REGIMES.map(regime => [regime, computed.computations[regime].totalOrdinaryDeductions])
 			) as Record<Regime, number>,
-			bottom: 457.1,
+			bottom: 452.94,
 		},
 		{
 			values: Object.fromEntries(
 				REGIMES.map(regime => [regime, computed.computations[regime].totalSpecialDeductions])
 			) as Record<Regime, number>,
-			bottom: 480.7,
+			bottom: 471.19,
 		},
 		{
 			values: Object.fromEntries(
 				REGIMES.map(regime => [regime, computed.computations[regime].totalNolcoApplied])
 			) as Record<Regime, number>,
-			bottom: 513.8,
+			bottom: 497.17,
 		},
 		{
 			values: Object.fromEntries(
 				REGIMES.map(regime => [regime, computed.computations[regime].totalItemizedDeductions])
 			) as Record<Regime, number>,
-			bottom: 533.2,
+			bottom: 521.41,
 		},
 		{
 			values: Object.fromEntries(
 				REGIMES.map(regime => [regime, computed.computations[regime].optionalStandardDeduction])
 			) as Record<Regime, number>,
-			bottom: 545,
+			bottom: 543.37,
 		},
 		{
 			values: Object.fromEntries(
 				REGIMES.map(regime => [regime, computed.computations[regime].netTaxableIncome])
 			) as Record<Regime, number>,
-			bottom: 563.5,
+			bottom: 557.35,
 		},
 	]
 	calculationRows.forEach(row => {
