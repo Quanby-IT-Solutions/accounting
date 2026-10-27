@@ -228,7 +228,8 @@ function modeOfPaymentLabel(value: string) {
 
 function buildInvoicePreviewFromInvoice(
 	invoice: SalesInvoice,
-	customers: CustomerOption[]
+	customers: CustomerOption[],
+	template: ReceiptTemplateSettings
 ): ReceiptPreviewData {
 	const firstLine = invoice.lineItems[0]
 	const customer = customerForInvoice(invoice, customers)
@@ -238,10 +239,11 @@ function buildInvoicePreviewFromInvoice(
 		documentNo: invoiceDisplayNo(invoice),
 		documentLabel: invoice.documentLabel || "INVOICE",
 		companyId: invoice.companyId,
-		sellerRegisteredName: DEFAULT_RECEIPT_TEMPLATE.sellerRegisteredName,
-		sellerTradeName: DEFAULT_RECEIPT_TEMPLATE.brandName,
-		sellerTin: DEFAULT_RECEIPT_TEMPLATE.sellerTin,
-		sellerAddress: DEFAULT_RECEIPT_TEMPLATE.sellerAddress,
+		sellerRegisteredName: template.sellerRegisteredName,
+		sellerTradeName: template.brandName,
+		sellerTin: template.sellerTin,
+		sellerVatRegistrationType: template.sellerVatRegistrationType ?? "unconfigured",
+		sellerAddress: template.sellerAddress,
 		branchId: String(invoice.branchId),
 		branchName: String(invoice.branchId),
 		branchAddress: "",
@@ -273,15 +275,17 @@ function buildInvoicePreviewFromInvoice(
 
 function buildInvoicePreviewFromApi(
 	previewData: NonNullable<ReturnType<typeof useSalesInvoicePreviewQuery>["data"]> &
-		InvoicePreviewFields
+		InvoicePreviewFields,
+	companyId: string
 ): ReceiptPreviewData {
 	return {
 		documentNo: previewData.receiptNo || previewData.invoiceNo || "Pending assignment",
 		documentLabel: previewData.documentLabel || "INVOICE",
-		companyId: previewData.taxpayerName,
+		companyId,
 		sellerRegisteredName: previewData.taxpayerName,
 		sellerTradeName: previewData.tradeName,
 		sellerTin: previewData.tin,
+		sellerVatRegistrationType: previewData.sellerVatRegistrationType,
 		sellerAddress: previewData.registeredAddress,
 		sellerBranchCode: previewData.branchCode,
 		sellerSoftwareVersion: previewData.softwareVersion,
@@ -846,6 +850,8 @@ function PurchasePaymentView() {
 
 export function ReceiptsPage() {
 	const { data: session, isPending } = authClient.useSession()
+	const sessionCompanyId =
+		session?.user && "companyId" in session.user ? String(session.user.companyId ?? "") : ""
 	const router = useRouter()
 	const searchParams = useSearchParams()
 	const currentRole = extractAppRoleOrDefault(session?.user)
@@ -859,11 +865,12 @@ export function ReceiptsPage() {
 	const [actionError, setActionError] = useState<string | null>(null)
 	const [formState, setFormState] = useState<FormState>(EMPTY_FORM)
 	const receiptRequestReference = useRef("")
-	const [customers, setCustomers] = useState<CustomerOption[]>([])
+	const [customerData, setCustomerData] = useState<{
+		companyId: string
+		records: CustomerOption[]
+	}>({ companyId: "", records: [] })
 	const [realtimeRevision, setRealtimeRevision] = useState(0)
 	useRealtimeRefresh(() => setRealtimeRevision(value => value + 1), { enabled: !isPending })
-	const [receiptTemplate, setReceiptTemplate] =
-		useState<ReceiptTemplateSettings>(DEFAULT_RECEIPT_TEMPLATE)
 	const [isExportingPdf, setIsExportingPdf] = useState(false)
 
 	const listInput = useMemo(
@@ -876,27 +883,57 @@ export function ReceiptsPage() {
 
 	const paymentsQuery = usePaymentsQuery(listInput)
 	const salesInvoicesQuery = useSalesInvoicesQuery(undefined, !isPending)
-	const detailQuery = usePaymentQuery(selectedId, typeof selectedId === "number")
-	const detailPreviewInvoiceId = detailQuery.data?.salesInvoiceId ?? null
-	const detailInvoiceQuery = useSalesInvoiceQuery(
-		detailPreviewInvoiceId,
-		typeof detailPreviewInvoiceId === "number" && detailPreviewInvoiceId > 0
+	const companyInvoices = (salesInvoicesQuery.data ?? []).filter(
+		invoice => !sessionCompanyId || invoice.companyId === sessionCompanyId
 	)
+	const detailQuery = usePaymentQuery(selectedId, typeof selectedId === "number")
+	const matchingPayment =
+		(detailQuery.data?.id === selectedId ? detailQuery.data : null) ??
+		paymentsQuery.data?.find(payment => payment.id === selectedId) ??
+		null
+	const detailPreviewInvoiceId = matchingPayment?.salesInvoiceId ?? null
 	const previewInvoiceId =
 		invoiceFileId ??
 		(isCreateOpen && formState.salesInvoiceId
 			? Number(formState.salesInvoiceId)
 			: detailPreviewInvoiceId)
+	const detailInvoiceQuery = useSalesInvoiceQuery(
+		previewInvoiceId,
+		typeof previewInvoiceId === "number" && previewInvoiceId > 0
+	)
 	const previewQuery = useSalesInvoicePreviewQuery(
 		previewInvoiceId,
 		typeof previewInvoiceId === "number" && previewInvoiceId > 0
 	)
+	const matchingDetailInvoice =
+		detailInvoiceQuery.data?.id === previewInvoiceId &&
+		(!sessionCompanyId || detailInvoiceQuery.data.companyId === sessionCompanyId)
+			? detailInvoiceQuery.data
+			: null
 	const templateCompanyId =
-		detailInvoiceQuery.data?.companyId ??
-		salesInvoicesQuery.data?.find(invoice => invoice.id === previewInvoiceId)?.companyId ??
-		salesInvoicesQuery.data?.[0]?.companyId ??
-		"quanby-company-demo"
+		matchingDetailInvoice?.companyId ??
+		companyInvoices.find(invoice => invoice.id === previewInvoiceId)?.companyId ??
+		sessionCompanyId
 	const templateQuery = useReceiptTemplateQuery(templateCompanyId, !isPending)
+	const customers = customerData.companyId === sessionCompanyId ? customerData.records : []
+	const matchingTemplate =
+		templateQuery.data?.companyId === templateCompanyId ? templateQuery.data : null
+	const receiptTemplate: ReceiptTemplateSettings = matchingTemplate
+		? {
+				...matchingTemplate,
+				sellerVatRegistrationType: matchingTemplate.sellerVatRegistrationType ?? "unconfigured",
+			}
+		: {
+				...DEFAULT_RECEIPT_TEMPLATE,
+				brandName: "",
+				brandSubtitle: "",
+				logoUrl: "",
+				logoAlt: "",
+				sellerRegisteredName: "",
+				sellerTin: "",
+				sellerAddress: "",
+				sellerVatRegistrationType: "unconfigured",
+			}
 	const createMutation = useCreatePaymentMutation()
 	const reverseMutation = useReversePaymentMutation()
 	const updateReconciliationMutation = useUpdateReconciliationMutation()
@@ -916,43 +953,25 @@ export function ReceiptsPage() {
 			.then((data: { records?: Record<string, unknown>[] } | null) => {
 				if (cancelled) return
 				const records = data?.records ?? []
-				setCustomers(
-					records
+				setCustomerData({
+					companyId: sessionCompanyId,
+					records: records
 						.map(row => ({
 							id: String(row.id ?? ""),
 							name: String(row.name ?? ""),
 							tin: String(row.tin ?? ""),
 							address: String(row.address ?? ""),
 						}))
-						.filter(customer => customer.id && customer.name)
-				)
+						.filter(customer => customer.id && customer.name),
+				})
 			})
 			.catch(() => {
-				if (!cancelled) setCustomers([])
+				if (!cancelled) setCustomerData({ companyId: sessionCompanyId, records: [] })
 			})
 		return () => {
 			cancelled = true
 		}
-	}, [isPending, realtimeRevision])
-
-	useEffect(() => {
-		if (!templateQuery.data) return
-		setReceiptTemplate({
-			templateType: templateQuery.data.templateType,
-			brandName: templateQuery.data.brandName,
-			brandSubtitle: templateQuery.data.brandSubtitle,
-			logoUrl: templateQuery.data.logoUrl,
-			logoAlt: templateQuery.data.logoAlt,
-			sellerRegisteredName: templateQuery.data.sellerRegisteredName,
-			sellerTin: templateQuery.data.sellerTin,
-			sellerAddress: templateQuery.data.sellerAddress,
-			documentTitle: templateQuery.data.documentTitle,
-			accentColor: templateQuery.data.accentColor,
-			footerHtml: templateQuery.data.footerHtml,
-			showVatBreakdown: templateQuery.data.showVatBreakdown,
-			showDraftBadge: templateQuery.data.showDraftBadge,
-		})
-	}, [templateQuery.data])
+	}, [isPending, realtimeRevision, sessionCompanyId])
 
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
@@ -993,9 +1012,7 @@ export function ReceiptsPage() {
 		)
 	}
 
-	const selectedPayment =
-		selectedId !== null ? payments.find(payment => payment.id === selectedId) : null
-	const detail = detailQuery.data ?? selectedPayment
+	const detail = matchingPayment
 	const postedCount = payments.filter(payment => payment.status === "posted").length
 	const refundCount = payments.filter(payment => payment.status === "refund").length
 	const totalApplied = payments.reduce(
@@ -1003,7 +1020,7 @@ export function ReceiptsPage() {
 		0
 	)
 	const totalChange = payments.reduce((sum, payment) => sum + parseNumeric(payment.changeAmount), 0)
-	const payableInvoices = (salesInvoicesQuery.data ?? []).filter(invoice => {
+	const payableInvoices = companyInvoices.filter(invoice => {
 		const closedStatus = ["draft", "voided", "cancelled", "refunded"].includes(invoice.status)
 		return !closedStatus && invoice.paymentStatus !== "paid" && parseNumeric(invoice.balanceDue) > 0
 	})
@@ -1016,21 +1033,21 @@ export function ReceiptsPage() {
 	const calculatedChange = Math.max(amountTenderedValue - amountAppliedValue, 0)
 	const calculatedRemainingBalance = Math.max(selectedBalanceDue - amountAppliedValue, 0)
 	const paymentMethodNeedsReference = formState.tenderType !== "cash"
-	const invoiceById = new Map((salesInvoicesQuery.data ?? []).map(invoice => [invoice.id, invoice]))
-	const fileInvoice =
-		(salesInvoicesQuery.data ?? []).find(invoice => invoice.id === invoiceFileId) ?? null
+	const invoiceById = new Map(companyInvoices.map(invoice => [invoice.id, invoice]))
+	const fileInvoice = companyInvoices.find(invoice => invoice.id === invoiceFileId) ?? null
 	const previewInvoice =
 		fileInvoice ??
-		detailInvoiceQuery.data ??
-		(salesInvoicesQuery.data ?? []).find(invoice => invoice.id === previewInvoiceId) ??
-		selectedInvoice
+		matchingDetailInvoice ??
+		companyInvoices.find(invoice => invoice.id === previewInvoiceId) ??
+		null
 	const invoicePreview =
-		previewQuery.data && previewInvoiceId
+		previewQuery.data?.invoiceId === previewInvoiceId && previewInvoice
 			? buildInvoicePreviewFromApi(
-					previewQuery.data as typeof previewQuery.data & InvoicePreviewFields
+					previewQuery.data as typeof previewQuery.data & InvoicePreviewFields,
+					previewInvoice.companyId
 				)
 			: previewInvoice
-				? buildInvoicePreviewFromInvoice(previewInvoice, customers)
+				? buildInvoicePreviewFromInvoice(previewInvoice, customers, receiptTemplate)
 				: null
 
 	function openCreateDialog() {

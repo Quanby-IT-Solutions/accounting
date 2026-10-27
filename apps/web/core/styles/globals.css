@@ -442,6 +442,10 @@
 [data-record-table-viewport] {
 	--record-table-row-height: 3.5rem;
 	--record-table-header-height: 3rem;
+	--table-row-border: color-mix(in srgb, var(--border) 82%, var(--foreground) 18%);
+	display: flex;
+	flex-direction: column;
+	background-color: var(--card);
 	height: calc(var(--record-table-header-height) + 10 * var(--record-table-row-height) + 18px);
 	min-height: calc(var(--record-table-header-height) + 10 * var(--record-table-row-height) + 18px);
 	max-height: calc(var(--record-table-header-height) + 10 * var(--record-table-row-height) + 18px);
@@ -451,8 +455,29 @@
 }
 
 [data-record-table-viewport] > table {
+	flex: 0 0 auto;
 	height: auto;
 	min-height: 0;
+}
+
+/* Continue the register ruling below its actual rows. This decoration follows
+   wrapped row heights without inventing records or selectable empty rows. */
+[data-record-table-viewport]::after {
+	content: "";
+	position: sticky;
+	left: 0;
+	display: block;
+	flex: 1 0 0;
+	width: 100%;
+	min-height: 0;
+	background: repeating-linear-gradient(
+		to bottom,
+		transparent 0,
+		transparent calc(var(--record-table-row-height) - 1px),
+		var(--table-row-border) calc(var(--record-table-row-height) - 1px),
+		var(--table-row-border) var(--record-table-row-height)
+	);
+	pointer-events: none;
 }
 
 [data-record-table-viewport] > table > thead {
@@ -482,11 +507,16 @@
 
 @media print {
 	[data-record-table-viewport] {
+		display: block;
 		height: auto;
 		min-height: 0;
 		max-height: none;
 		overflow: visible;
 		scrollbar-gutter: auto;
+	}
+
+	[data-record-table-viewport]::after {
+		display: none;
 	}
 
 	[data-record-table-viewport] > table > thead {

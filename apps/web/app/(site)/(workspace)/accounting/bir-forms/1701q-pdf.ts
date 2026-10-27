@@ -795,7 +795,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701QFormData) {
 	const paymentBottoms = [788.38, 804.22, 820.2, 846.6]
 	for (const [index, row] of data.paymentRows.entries()) {
 		const bottom = paymentBottoms[index]!
-		const fields = [
+		const fields: readonly (readonly [string, readonly Cell[]])[] = [
 			[index === 3 ? row.particulars : "", PAY_PARTICULARS_CELLS],
 			index === 2 ? ["", PAY_BANK_CELLS] : [row.draweeBank, PAY_BANK_CELLS],
 			[row.number, PAY_NUMBER_CELLS],

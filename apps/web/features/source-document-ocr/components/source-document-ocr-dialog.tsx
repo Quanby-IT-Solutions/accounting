@@ -27,11 +27,7 @@ import { Textarea } from "@/core/components/ui/textarea"
 import { isOcrResult, ocrErrorMessage, validateOcrFile } from "../lib/ocr-client"
 
 export type SourceDocumentOcrType =
-	| "invoices"
-	| "purchase-invoices"
-	| "receipts"
-	| "bank-statements"
-	| "time-sheets"
+	"invoices" | "purchase-invoices" | "receipts" | "bank-statements" | "time-sheets"
 export interface SourceDocumentOcrField {
 	value: string | null
 	confidence: number | null
@@ -679,7 +675,7 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 												) : null}
 											</div>
 											<div className="max-h-64 max-w-full overflow-auto overscroll-contain">
-												<table className="w-full min-w-[480px] text-left text-xs">
+												<table data-app-table="" className="w-full min-w-[480px] text-left text-xs">
 													<thead className="bg-muted sticky top-0">
 														<tr>
 															{table.headers.map((header, columnIndex) => (
