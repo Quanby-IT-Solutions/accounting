@@ -28,7 +28,7 @@ export function buildWelcomeEmailTemplate(params: WelcomeEmailTemplateParams): s
 				<h3>Next steps</h3>
 				<ul>
 					<li>Sign in and change your password immediately.</li>
-					<li>Use a strong password with 8+ characters.</li>
+					<li>Use 12–128 characters with uppercase and lowercase letters, a number and a special character.</li>
 					<li>Do not share credentials with anyone.</li>
 				</ul>
 			</div>

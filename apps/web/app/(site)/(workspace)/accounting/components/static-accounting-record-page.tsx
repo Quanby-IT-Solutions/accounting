@@ -45,10 +45,7 @@ import {
 	type AccountingModuleField,
 	type AccountingModuleRecord,
 } from "@/features/accounting-fmis/accounting-modules"
-import {
-	isPersistedAccountingModule,
-	usePersistedAccountingRecords,
-} from "@/features/accounting-fmis/api/use-persisted-accounting-records"
+import { usePersistedAccountingRecords } from "@/features/accounting-fmis/api/use-persisted-accounting-records"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	SourceDocumentOcrDialog,
@@ -214,9 +211,7 @@ export function StaticAccountingRecordPage({
 	const searchParams = useSearchParams()
 	const { data: session, isPending } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
-	const [localRows, setRows] = useState<AccountingModuleRecord[]>(() =>
-		isPersistedAccountingModule(module.slug) ? [] : module.defaultRows.map(row => ({ ...row }))
-	)
+	const [localRows, setRows] = useState<AccountingModuleRecord[]>([])
 	const persisted = usePersistedAccountingRecords(module.slug, session?.user.id)
 	const rows = persisted.enabled ? persisted.records : localRows
 	const [search, setSearch] = useState("")

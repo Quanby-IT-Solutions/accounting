@@ -23,6 +23,7 @@
 		"generate": "better-auth generate"
 	},
 	"dependencies": {
+		"@repo/contracts": "workspace:*",
 		"@repo/db": "workspace:*",
 		"@t3-oss/env-core": "catalog:",
 		"better-auth": "catalog:",

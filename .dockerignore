@@ -18,6 +18,7 @@ __tests__/
 dist/
 build/
 .next/
+.next-*/
 out/
 .nuxt/
 .turbo/
@@ -62,8 +63,9 @@ CONTRIBUTING.md
 # AWS
 aws/
 
-# Scripts
-scripts/
+# Ship only the browser-bundle security check into the web build context.
+scripts/*
+!scripts/check-client-bundle.mjs
 
 # Ruler
 .cursor/

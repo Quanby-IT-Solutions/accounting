@@ -1,12 +1,14 @@
-import { Controller, Req } from "@nestjs/common"
+import { Controller, Req, Res } from "@nestjs/common"
 import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
 import { AllowAnonymous, Session, type UserSession } from "@thallesp/nestjs-better-auth"
-import type { Request } from "express"
+import type { Request, Response } from "express"
 
 import { defaultAppRole, toAppRole, type QuanbyAppRole } from "@repo/contracts"
 
 import { isPlatformAdministrator } from "@/common/security/actor-policy"
+import { withHttpErrors } from "@/common/security/orpc-http-error"
+import { PasswordResetRateLimitException } from "@/common/security/password-reset-rate-limit.exception"
 import { v1 } from "@/config/api-versions.config"
 
 import { UsersService } from "./users.service"
@@ -78,7 +80,7 @@ export class UsersController {
 	@Implement(v1.users.create)
 	async createUser(@Session() session: UserSession) {
 		return implement(v1.users.create).handler(async ({ input }) => {
-			const user = await this.usersService.create(input, session?.user?.id)
+			const user = await withHttpErrors(() => this.usersService.create(input, session?.user?.id))
 			return this.toContractUser(user)
 		})
 	}
@@ -101,24 +103,38 @@ export class UsersController {
 	@Implement(v1.users.resetPassword)
 	async resetPassword(@Session() session: UserSession) {
 		return implement(v1.users.resetPassword).handler(async ({ input }) => {
-			return this.usersService.resetPassword(input.id, input.newPassword, {
-				currentPassword: input.currentPassword,
-				actorId: session?.user?.id,
-				currentSessionId: session?.session?.id,
-				forceChangeOnNextLogin: input.forceChangeOnNextLogin,
-				clearMustChangePassword: input.clearMustChangePassword,
-			})
+			return withHttpErrors(() =>
+				this.usersService.resetPassword(input.id, input.newPassword, {
+					currentPassword: input.currentPassword,
+					actorId: session?.user?.id,
+					currentSessionId: session?.session?.id,
+					forceChangeOnNextLogin: input.forceChangeOnNextLogin,
+					clearMustChangePassword: input.clearMustChangePassword,
+				})
+			)
 		})
 	}
 
 	@AllowAnonymous()
 	@Implement(v1.users.requestForgotPassword)
-	async requestForgotPassword(@Req() request: Request) {
+	async requestForgotPassword(
+		@Req() request: Request,
+		@Res({ passthrough: true }) response: Response
+	) {
 		return implement(v1.users.requestForgotPassword).handler(async ({ input }) => {
-			return this.usersService.requestForgotPassword(
-				input.email,
-				request.ip ?? request.socket.remoteAddress ?? "unknown"
-			)
+			return withHttpErrors(async () => {
+				try {
+					return await this.usersService.requestForgotPassword(
+						input.email,
+						request.ip ?? request.socket.remoteAddress ?? "unknown"
+					)
+				} catch (error) {
+					if (error instanceof PasswordResetRateLimitException) {
+						response.setHeader("Retry-After", String(error.retryAfterSeconds))
+					}
+					throw error
+				}
+			})
 		})
 	}
 
@@ -126,11 +142,13 @@ export class UsersController {
 	@Implement(v1.users.completeForgotPassword)
 	async completeForgotPassword(@Req() request: Request) {
 		return implement(v1.users.completeForgotPassword).handler(async ({ input }) => {
-			return this.usersService.completeForgotPassword(
-				input.email,
-				input.token,
-				input.newPassword,
-				request.ip ?? request.socket.remoteAddress ?? "unknown"
+			return withHttpErrors(() =>
+				this.usersService.completeForgotPassword(
+					input.email,
+					input.token,
+					input.newPassword,
+					request.ip ?? request.socket.remoteAddress ?? "unknown"
+				)
 			)
 		})
 	}

@@ -1,14 +1,11 @@
-"use client"
+import { redirect } from "next/navigation"
 
-import { ACCOUNTING_MODULES } from "@/features/accounting-fmis/accounting-modules"
+import { getSession } from "@/services/better-auth/auth-server"
+import { BACKUP_DISASTER_RECOVERY_PAGE } from "@/features/accounting-fmis/backup-disaster-recovery-page"
 
 import { StaticAccountingRecordPage } from "../components/static-accounting-record-page"
 
-const accountingModule = ACCOUNTING_MODULES.find(
-	module => module.slug === "backup-disaster-recovery"
-)
-
-export default function BackupDisasterRecoveryPage() {
-	if (!accountingModule) return null
-	return <StaticAccountingRecordPage module={accountingModule} />
+export default async function BackupDisasterRecoveryPage() {
+	if (!(await getSession())) redirect("/login")
+	return <StaticAccountingRecordPage module={BACKUP_DISASTER_RECOVERY_PAGE} />
 }

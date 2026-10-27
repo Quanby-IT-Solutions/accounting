@@ -25,11 +25,9 @@ import { canAccessRouteUrl } from "@/core/lib/route-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import {
-	ACCOUNTING_MODULES,
 	getAccountingCategorySlug,
 	getAccountingModulesByCategory,
 	type AccountingModuleCategory,
-	type AccountingModuleDefinition,
 	type AccountingModuleRecord,
 } from "@/features/accounting-fmis/accounting-modules"
 
@@ -191,10 +189,6 @@ function buildSidebarSearchItems(primaryInvoiceTitle: string): SidebarSearchItem
 	return items
 }
 
-function visibleTitleForModule(module: AccountingModuleDefinition, primaryInvoiceTitle: string) {
-	return titleForSidebarModule(module.slug, module.shortTitle, primaryInvoiceTitle)
-}
-
 function stringifyRecordValue(value: unknown): string {
 	if (value === null || value === undefined) return ""
 	if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
@@ -255,24 +249,6 @@ function normalizeDataRecord(
 		searchText: `${source.label} ${values}`.toLowerCase(),
 		capabilities: source.capabilities,
 	}
-}
-
-function buildStaticDataItems(primaryInvoiceTitle: string): SidebarSearchItem[] {
-	return ACCOUNTING_MODULES.flatMap(module => {
-		const title = visibleTitleForModule(module, primaryInvoiceTitle)
-		return module.defaultRows.map((row, index) =>
-			normalizeDataRecord(
-				{
-					label: title,
-					href: `/accounting/${module.slug}`,
-					badge: module.prefix,
-					capabilities: [module.accessCapability],
-				},
-				row,
-				index
-			)
-		)
-	})
 }
 
 function extractRows(json: unknown): Record<string, unknown>[] {
@@ -400,11 +376,7 @@ export function HeaderSearch() {
 	const normalizedQuery = query.trim().toLowerCase()
 	const availableItems = useMemo(
 		() =>
-			[
-				...buildSidebarSearchItems(primaryInvoiceTitle),
-				...buildStaticDataItems(primaryInvoiceTitle),
-				...liveDataItems,
-			].filter(item => {
+			[...buildSidebarSearchItems(primaryInvoiceTitle), ...liveDataItems].filter(item => {
 				if (item.capabilities?.length && !canAccessAnyCapability(currentRole, item.capabilities)) {
 					return false
 				}

@@ -132,44 +132,7 @@ export default function RefundTransactionsPage() {
 	]
 
 	const liveRefunds = refundsQuery.data ?? []
-	const fallbackRows = accountingModule.defaultRows.map((row, index) => ({
-		id: -(index + 1),
-		refundNo: row.refundNo ?? `RF-SAMPLE-${String(index + 1).padStart(3, "0")}`,
-		salesInvoiceId: Number(row.originalTransactionId ?? 1),
-		originalReceiptNo: row.originalOrSi ?? "OR-SAMPLE-000001",
-		originalSaleReference: row.originalOrSi ?? row.originalTransactionId ?? "TXN-SAMPLE-000001",
-		customerName: row.customer ?? null,
-		terminalId: 1,
-		branchId: 1,
-		refundReason: row.notes ?? "Sample seeded row",
-		refundMethod: "cash" as const,
-		refundAmount: String(row.grossRefund ?? "0"),
-		outputVatAmount: String(row.vatReversal ?? "0"),
-		tenderReversalAmount: String(row.grossRefund ?? "0"),
-		linkedReturnRef: row.refundLink ?? null,
-		requestedById: null,
-		approvedById: row.approver ?? null,
-		approvalStatus: String(row.status || "pending").toLowerCase() as
-			| "pending"
-			| "approved"
-			| "rejected"
-			| "posted",
-		postingStatus:
-			String(row.status || "").toLowerCase() === "posted"
-				? ("posted" as const)
-				: ("unposted" as const),
-		reversalJournalEntryId: null,
-		reversalJournalRef: null,
-		adjustmentDocumentId: null,
-		adjustmentDocumentNo: null,
-		originalNetAmount: String(row.grossRefund ?? "0"),
-		refundableBalance: String(row.grossRefund ?? "0"),
-		notes: row.notes ?? null,
-		createdAt: new Date().toISOString(),
-		refundedAt: new Date(0).toISOString(),
-	}))
-
-	const rows = liveRefunds.length > 0 ? liveRefunds : fallbackRows
+	const rows = liveRefunds
 	const rowPagination = useRecordPagination(rows, search)
 
 	if (isPending) {

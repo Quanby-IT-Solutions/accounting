@@ -21,6 +21,7 @@ import {
 	USER_MANAGEMENT_ROUTE,
 	type AppRoutePath,
 } from "@repo/contracts"
+import { getPasswordPolicyErrors } from "@repo/contracts/password-policy"
 import { createDBClient } from "@repo/db/client"
 import {
 	accounts,
@@ -39,6 +40,8 @@ import {
 	isPlatformAdministrator,
 	requireCurrentActor,
 } from "@/common/security/actor-policy"
+import { assertPasswordNotBreached } from "@/common/security/password-breach-check"
+import { PasswordResetRateLimitException } from "@/common/security/password-reset-rate-limit.exception"
 
 import { assertCompanyStorageKey, detectUploadType } from "../../upload/upload-policy"
 import { SecurityEventsService } from "../security-events/security-events.service"
@@ -47,21 +50,6 @@ import { RegisterAccountDto, RegisterAccountSchema } from "./dto/register-accoun
 import { EmailService } from "./email.service"
 
 const PASSWORD_HISTORY_LIMIT = 5
-const COMMON_PASSWORDS = new Set([
-	"11111111",
-	"12345678",
-	"123456789",
-	"1234567890",
-	"aaaaaaaa",
-	"admin123",
-	"asdfgh",
-	"letmein",
-	"password",
-	"password123",
-	"qwerty",
-	"qwerty123",
-	"welcome123",
-])
 
 type PasswordResetOptions = {
 	currentPassword?: string
@@ -223,22 +211,12 @@ export class UsersService {
 		}
 	}
 
-	private extractPasswordPolicyViolations(
-		password: string,
-		user?: { email?: string; name?: string }
-	) {
-		const violations: string[] = []
-
-		if (password.length < 8) violations.push("Password must be at least 8 characters long")
-
-		return violations
-	}
-
-	private async assertPasswordPolicy(password: string, user?: { email?: string; name?: string }) {
-		const violations = this.extractPasswordPolicyViolations(password, user)
+	private async assertPasswordPolicy(password: string, _user?: { email?: string; name?: string }) {
+		const violations = getPasswordPolicyErrors(password)
 		if (violations.length > 0) {
 			throw new BadRequestException(violations.join("; "))
 		}
+		await assertPasswordNotBreached(password)
 	}
 
 	private async getCredentialAccount(userId: string) {
@@ -310,12 +288,13 @@ export class UsersService {
 		if (!parsed.success)
 			throw new BadRequestException("Please check your name, email and password.")
 		const { name, email, password } = parsed.data
-		if (!(await this.consumeResetBudget("registration-ip", sourceIp, 10, 15 * 60 * 1000))) {
+		if (!(await this.consumeResetBudget("registration-ip", sourceIp, 10, 15 * 60 * 1000)).allowed) {
 			throw new HttpException(
 				"Too many sign-up attempts. Please try again later.",
 				HttpStatus.TOO_MANY_REQUESTS
 			)
 		}
+		await this.assertPasswordPolicy(password, { name, email })
 		const passwordHash = await this.hashPassword(password)
 		const id = randomUUID()
 		try {
@@ -952,7 +931,15 @@ export class UsersService {
 			const now = new Date()
 			if (existing && existing.expiresAt > now) {
 				const count = Number(existing.value)
-				if (!Number.isFinite(count) || count >= limit) return false
+				if (!Number.isSafeInteger(count) || count < 0 || count >= limit) {
+					return {
+						allowed: false,
+						retryAfterSeconds: Math.max(
+							1,
+							Math.ceil((existing.expiresAt.getTime() - now.getTime()) / 1000)
+						),
+					}
+				}
 				await tx
 					.update(verifications)
 					.set({ value: String(count + 1), updatedAt: now })
@@ -967,7 +954,7 @@ export class UsersService {
 					updatedAt: now,
 				})
 			}
-			return true
+			return { allowed: true, retryAfterSeconds: 0 }
 		})
 	}
 
@@ -976,12 +963,16 @@ export class UsersService {
 			message: "If this address is registered, a password reset link will be sent.",
 		}
 		const normalizedEmail = email.trim().toLowerCase()
-		if (
-			!(await this.consumeResetBudget("request-ip", sourceIp, 20)) ||
-			!(await this.consumeResetBudget("request-global", "all", 200)) ||
-			!(await this.consumeResetBudget("request-email", normalizedEmail, 3))
-		)
-			return response
+		// Reserve budgets before looking up the account: unknown and registered
+		// addresses use identical response messages and quota checks on every worker.
+		for (const [purpose, key, limit] of [
+			["request-ip", sourceIp, 20],
+			["request-global", "all", 200],
+			["request-email", normalizedEmail, 3],
+		] as const) {
+			const budget = await this.consumeResetBudget(purpose, key, limit)
+			if (!budget.allowed) throw new PasswordResetRateLimitException(budget.retryAfterSeconds)
+		}
 		try {
 			await this.issuePasswordResetLink(normalizedEmail)
 		} catch {
@@ -1022,7 +1013,7 @@ export class UsersService {
 	) {
 		const invalid = () => new BadRequestException("Invalid or expired reset link")
 		if (
-			!(await this.consumeResetBudget("complete-ip", sourceIp, 20)) ||
+			!(await this.consumeResetBudget("complete-ip", sourceIp, 20)).allowed ||
 			!/^[a-f0-9]{64}$/.test(token)
 		)
 			throw invalid()

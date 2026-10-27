@@ -12,6 +12,7 @@ export const env = createEnv({
 		NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
 		PORT: z.coerce.number().int().positive().default(3000),
 		CORS_ORIGINS: z.string(),
+		TRUSTED_PROXY_CIDRS: z.string().optional(),
 
 		// Private, locally hosted OCR worker. No cloud OCR credentials are used.
 		PADDLEOCR_URL: z.string().url().default("http://127.0.0.1:8001"),

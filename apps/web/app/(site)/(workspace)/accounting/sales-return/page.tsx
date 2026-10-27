@@ -151,46 +151,7 @@ export default function SalesReturnPage() {
 	]
 
 	const liveReturns = returnsQuery.data ?? []
-	const fallbackRows = accountingModule.defaultRows.map((row, index) => ({
-		id: -(index + 1),
-		returnNo: row.returnNo ?? `RET-SAMPLE-${String(index + 1).padStart(3, "0")}`,
-		salesInvoiceId: 1,
-		salesInvoiceLineId: null as number | null,
-		originalReceiptNo: row.originalOrSi ?? "OR-SAMPLE-000001",
-		originalSaleReference: row.originalOrSi ?? "TXN-SAMPLE-000001",
-		customerName: null as string | null,
-		terminalId: 1,
-		branchId: 1,
-		itemName: row.item ?? "Returned item",
-		quantitySold: row.quantity ?? "1",
-		quantityReturned: row.quantity ?? "1",
-		eligibleQuantity: "0",
-		itemCondition: "good" as const,
-		restock: true,
-		returnReason: row.reason ?? "Sample seeded row",
-		returnAmount: String(row.adjustmentAmount ?? "0"),
-		outputVatAmount: "0.00",
-		linkedRefundId: null as number | null,
-		linkedRefundRef: null as string | null,
-		creditMemoRef: row.refundLink ?? null,
-		requestedById: null as string | null,
-		approvedById: null as string | null,
-		approvalStatus: String(row.status || "pending").toLowerCase() as
-			"pending" | "approved" | "rejected" | "posted",
-		postingStatus: (String(row.status || "").toLowerCase() === "posted" ? "posted" : "unposted") as
-			"posted" | "unposted",
-		reversalJournalEntryId: null as number | null,
-		reversalJournalRef: null as string | null,
-		adjustmentDocumentId: null as number | null,
-		adjustmentDocumentNo: null as string | null,
-		originalNetAmount: String(row.adjustmentAmount ?? "0"),
-		returnableAmount: "0.00",
-		notes: row.notes ?? "Sample seeded record",
-		createdAt: new Date().toISOString(),
-		returnedAt: new Date(0).toISOString(),
-	}))
-
-	const rows = liveReturns.length > 0 ? liveReturns : fallbackRows
+	const rows = liveReturns
 	const rowPagination = useRecordPagination(rows, search)
 	const requestedInvoiceId = searchParams.get("invoiceId")
 	const paidInvoiceOptions = (salesInvoicesQuery.data ?? []).filter(

@@ -394,97 +394,7 @@ function PickingPlanPanel({
 	)
 }
 
-const INITIAL_RECORDS: RisRecord[] = [
-	{
-		id: "1",
-		risNo: "RIS-2026-03-001",
-		entityName: "General Services Office",
-		fundCluster: "Regular Agency Fund",
-		division: "Administration",
-		responsibilityCenterCode: "RCC-1001",
-		officeName: "Supply and Logistics",
-		risDate: "2026-03-10",
-		issueDate: "2026-03-12",
-		purpose: "Issue printer toners and bond paper for Q2 operations.",
-		requestedByName: "Maria Dela Cruz",
-		requestedByDesignation: "Admin Aide II",
-		requestedByDate: "2026-03-10",
-		approvedByName: "Juan Santos",
-		approvedByDesignation: "Administrative Officer V",
-		approvedByDate: "2026-03-11",
-		issuedByName: "Liza Gomez",
-		issuedByDesignation: "Supply Officer",
-		issuedByDate: "2026-03-12",
-		receivedByName: "Carlos Reyes",
-		receivedByDesignation: "End User",
-		receivedByDate: "2026-03-12",
-		items: [
-			{
-				id: "ITEM-001",
-				lineNo: 1,
-				stockNo: "101-01",
-				unit: "box",
-				description: "Bond paper A4, 80gsm",
-				requestedQty: 5,
-				stockAvailable: true,
-				issuedQty: 5,
-				remarks: "",
-			},
-			{
-				id: "ITEM-002",
-				lineNo: 2,
-				stockNo: "101-05",
-				unit: "pc",
-				description: "Black toner cartridge, HP 110A",
-				requestedQty: 2,
-				stockAvailable: true,
-				issuedQty: 2,
-				remarks: "For Finance printers",
-			},
-		],
-		status: "Approved",
-		createdAt: "2026-03-10T08:10:00Z",
-	},
-	{
-		id: "2",
-		risNo: "RIS-2026-03-002",
-		entityName: "General Services Office",
-		fundCluster: "Regular Agency Fund",
-		division: "Operations",
-		responsibilityCenterCode: "RCC-1002",
-		officeName: "Property and Supply",
-		risDate: "2026-03-11",
-		issueDate: "",
-		purpose: "Request tools for maintenance team deployment.",
-		requestedByName: "Ana Flores",
-		requestedByDesignation: "Maintenance Lead",
-		requestedByDate: "2026-03-11",
-		approvedByName: "Ricardo Lim",
-		approvedByDesignation: "Operations Manager",
-		approvedByDate: "2026-03-12",
-		issuedByName: "",
-		issuedByDesignation: "",
-		issuedByDate: "",
-		receivedByName: "",
-		receivedByDesignation: "",
-		receivedByDate: "",
-		items: [
-			{
-				id: "ITEM-001",
-				lineNo: 1,
-				stockNo: "202-11",
-				unit: "set",
-				description: "Basic tool kit (hammer, pliers, screwdriver set)",
-				requestedQty: 3,
-				stockAvailable: false,
-				issuedQty: 0,
-				remarks: "Awaiting delivery",
-			},
-		],
-		status: "Submitted",
-		createdAt: "2026-03-11T05:00:00Z",
-	},
-]
+const INITIAL_RECORDS: RisRecord[] = []
 
 export default function Page() {
 	const {
@@ -1478,7 +1388,7 @@ export default function Page() {
 				}}
 			>
 				<DialogContent className="w-[min(1200px,calc(100vw-2rem))] !max-w-none p-0 sm:!max-w-none">
-					<DialogHeader className="border-b px-6 pt-6 pb-4">
+					<DialogHeader className="border-b px-6 pb-4 pt-6">
 						<DialogTitle>Approve RIS</DialogTitle>
 						<DialogDescription>
 							Review the document and set issued quantity before approval.

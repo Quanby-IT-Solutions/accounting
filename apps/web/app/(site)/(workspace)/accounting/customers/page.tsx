@@ -8,25 +8,6 @@ import {
 	type SetupRequirement,
 } from "../components/setup-module-page"
 
-const STARTER_CUSTOMERS: SetupRecord[] = [
-	{
-		id: "cust-quanby",
-		referenceNo: "CUST-2026-0001",
-		status: "Active",
-		customerNo: "QUANBY",
-		type: "Company",
-		name: "Quanby Solutions Inc.",
-		tin: "009-761-445-000",
-		email: "billing@quanbyit.com",
-		phone: "+63 2 8000 0000",
-		address: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
-		creditLimit: "150000.00",
-		arStatus: "Good Standing",
-		isProtected: "Yes",
-		notes: "Starter customer for first-login sales and receivable setup.",
-	},
-]
-
 async function loadCustomers(): Promise<SetupRecord[]> {
 	const res = await fetch("/api/v1/customers", { cache: "no-store" })
 	const data = (await res.json()) as { records?: SetupRecord[]; message?: string }
@@ -55,7 +36,7 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 	return [
 		{
 			label: "Active sellable customers",
-			detail: "Quanby is active and available for service invoice billing.",
+			detail: "Active customers are available for service invoice billing.",
 			met: nonWalkIn.length > 0,
 		},
 		{
@@ -86,7 +67,7 @@ export default function CustomersPage() {
 			category="Optional"
 			accessCapability="setup.customers"
 			prefix="CUST"
-			records={STARTER_CUSTOMERS}
+			records={[]}
 			columns={[
 				{ key: "customerNo", label: "Customer No.", subKey: "type" },
 				{ key: "name", label: "Name", subKey: "arStatus" },
@@ -164,7 +145,7 @@ export default function CustomersPage() {
 			]}
 			validationNotes={[
 				"Customer number must be unique per company.",
-				"TIN, email, phone, and address are required for Quanby billing.",
+				"TIN, email, phone, and address are required for customer billing.",
 				"Blocked customers are restricted from credit sales.",
 				"Credit limit must be zero or a positive value.",
 			]}
@@ -173,10 +154,7 @@ export default function CustomersPage() {
 				"AR status changes: Cash Only, Good Standing, Watchlist, Blocked.",
 				"Credit limit updates and walk-in protection changes.",
 			]}
-			seedNotes={[
-				"Seed includes Quanby as the only active customer.",
-				"Quanby is the billing customer for service invoice platform fees.",
-			]}
+			seedNotes={[]}
 			linkedActions={[
 				{
 					label: "Sales Invoice / OR",

@@ -1,3 +1,5 @@
+import "server-only"
+
 import type { AppCapability } from "@repo/contracts"
 
 import type {
@@ -7,7 +9,6 @@ import type {
 	AccountingModuleField,
 	AccountingModuleMetric,
 	AccountingModulePreviewSection,
-	AccountingModuleRecord,
 } from "./accounting-modules"
 
 function field(
@@ -26,19 +27,6 @@ function field(
 
 function column(key: string, label: string, format: AccountingColumnFormat = "text") {
 	return { key, label, format }
-}
-
-function row(
-	referenceNo: string,
-	status: string,
-	data: Omit<AccountingModuleRecord, "id" | "referenceNo" | "status">
-): AccountingModuleRecord {
-	return {
-		id: `${referenceNo}-${status}`.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-		referenceNo,
-		status,
-		...data,
-	}
 }
 
 function tabs(statuses: readonly string[]) {
@@ -100,22 +88,6 @@ export const TIME_SHEETS_PAGE: AccountingModuleDefinition = {
 		section("Time Sheet Details", ["employee", "period", "regularHours", "overtimeHours"]),
 		section("Review", ["status", "notes"]),
 	],
-	defaultRows: [
-		row("TS-2026-0001", "Submitted", {
-			employee: "Maria Santos",
-			period: "Jul 01–15, 2026",
-			regularHours: "80",
-			overtimeHours: "6",
-			notes: "Submitted for supervisor review.",
-		}),
-		row("TS-2026-0002", "Approved", {
-			employee: "Jose Reyes",
-			period: "Jul 01–15, 2026",
-			regularHours: "80",
-			overtimeHours: "2",
-			notes: "Approved by department head.",
-		}),
-	],
 }
 
 export const SCHEDULES_PAGE: AccountingModuleDefinition = {
@@ -153,24 +125,6 @@ export const SCHEDULES_PAGE: AccountingModuleDefinition = {
 	previewSections: [
 		section("Schedule Details", ["scheduleType", "period", "dueDate", "owner"]),
 		section("Review", ["status", "notes"]),
-	],
-	defaultRows: [
-		row("SCH-2026-0001", "Scheduled", {
-			scheduleType: "Accounts Receivable Aging",
-			period: "June 2026",
-			dueDate: "2026-07-31",
-			owner: "Accounting Team",
-			scheduleCount: "1",
-			notes: "Attach the aging detail to the month-end close pack.",
-		}),
-		row("SCH-2026-0002", "Completed", {
-			scheduleType: "Fixed Asset Rollforward",
-			period: "Q2 2026",
-			dueDate: "2026-07-15",
-			owner: "Asset Accountant",
-			scheduleCount: "1",
-			notes: "Reviewed against the asset register.",
-		}),
 	],
 }
 
@@ -214,25 +168,5 @@ export const PAYROLL_PAGE: AccountingModuleDefinition = {
 		section("Payroll Run", ["payrollPeriod", "employees", "payDate"]),
 		section("Amounts", ["grossPayroll", "deductions", "netPayroll"]),
 		section("Review", ["status", "notes"]),
-	],
-	defaultRows: [
-		row("PAY-2026-0001", "For Review", {
-			payrollPeriod: "Jul 01–15, 2026",
-			employees: "24",
-			grossPayroll: "6240500",
-			deductions: "1124000",
-			netPayroll: "5116500",
-			payDate: "2026-07-15",
-			notes: "Review statutory deductions before posting.",
-		}),
-		row("PAY-2026-0002", "Posted", {
-			payrollPeriod: "Jun 16–30, 2026",
-			employees: "24",
-			grossPayroll: "6180000",
-			deductions: "1098500",
-			netPayroll: "5081500",
-			payDate: "2026-06-30",
-			notes: "Posted to the General Journal.",
-		}),
 	],
 }

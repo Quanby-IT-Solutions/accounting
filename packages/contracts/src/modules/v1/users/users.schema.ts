@@ -7,6 +7,7 @@ import {
 	DASHBOARD_ROUTE,
 	type AppRoutePath,
 } from "../../../app-routes.js"
+import { NewPasswordSchema } from "../../../password-policy.js"
 
 export const UserRoleSchema = z.enum(APP_ROLES)
 export const UserTypeSchema = z.enum(["SuperAdmin"])
@@ -21,7 +22,7 @@ export const CreateUserSchema = z.object({
 	companyId: z.string().uuid().optional(),
 	isAdmin: z.boolean().default(false),
 	email: EmailSchema,
-	password: z.string().min(8),
+	password: NewPasswordSchema,
 	name: z.string().min(1),
 	image: z.string().optional(),
 	firstname: z.string().optional(),
@@ -117,7 +118,7 @@ export const UserListQuerySchema = z.object({
 
 export const ResetPasswordSchema = z.object({
 	id: z.string(),
-	newPassword: z.string().min(8),
+	newPassword: NewPasswordSchema,
 	currentPassword: z.string().min(1).optional(),
 	initiatedBy: z.string().optional(),
 	forceChangeOnNextLogin: z.boolean().optional(),
@@ -132,7 +133,7 @@ export const ForgotPasswordRequestSchema = z.object({
 export const ForgotPasswordResetSchema = z.object({
 	email: z.string().email(),
 	token: z.string().min(10),
-	newPassword: z.string().min(8),
+	newPassword: NewPasswordSchema,
 })
 
 export const UserEsignSchema = z.object({

@@ -115,33 +115,7 @@ export default function VoidTransactionsPage() {
 	]
 
 	const liveVoids = voidsQuery.data ?? []
-	const fallbackRows = accountingModule.defaultRows.map((row, index) => ({
-		id: -(index + 1),
-		voidNo: row.voidNo ?? `VOID-SAMPLE-${String(index + 1).padStart(3, "0")}`,
-		salesInvoiceId: Number(row.originalTransactionId ?? 1),
-		originalReceiptNo: row.originalReceiptNo ?? row.originalORNo ?? "OR-SAMPLE-000001",
-		originalSaleReference: row.originalSale ?? row.originalTransactionId ?? "TXN-SAMPLE-000001",
-		terminalId: Number(row.terminalId ?? 1),
-		branchId: Number(row.branchId ?? 1),
-		voidReason: row.voidReason ?? "Sample seeded row",
-		requestedById: row.requestedBy ?? null,
-		approvedById: row.approvedBy ?? null,
-		approvalStatus: String(row.status || "pending").toLowerCase() as
-			| "pending"
-			| "approved"
-			| "rejected"
-			| "posted",
-		reversalJournalEntryId: null,
-		reversalJournalRef: row.reversalJournalRef ?? null,
-		adjustmentDocumentId: null,
-		adjustmentDocumentNo: null,
-		originalNetAmount: String(row.amount || row.originalAmount || "0"),
-		notes: row.notes ?? "Sample seeded record",
-		createdAt: new Date().toISOString(),
-		voidedAt: new Date(0).toISOString(),
-	}))
-
-	const rows = liveVoids.length > 0 ? liveVoids : fallbackRows
+	const rows = liveVoids
 	const rowPagination = useRecordPagination(rows, search)
 
 	if (isPending) {

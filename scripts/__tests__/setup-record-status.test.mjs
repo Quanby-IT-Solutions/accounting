@@ -42,7 +42,11 @@ function loadSource(path, modules, fetch) {
 					name === "@/features/gam/components/module-primitives" ||
 					name.startsWith("@hugeicons/") ||
 					name.startsWith("next/") ||
-					["./company-logo-upload", "./setup-loading-skeleton"].includes(name)
+					[
+						"./company-logo-upload",
+						"./company-registered-taxes",
+						"./setup-loading-skeleton",
+					].includes(name)
 				)
 					return new Proxy({}, { get: (_, key) => key })
 				throw new Error(`Unexpected setup page import: ${name}`)

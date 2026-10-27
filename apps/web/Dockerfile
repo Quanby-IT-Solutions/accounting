@@ -44,7 +44,9 @@ COPY --from=prepare /app/.pnpmfile.cjs ./.pnpmfile.cjs
 RUN pnpm install --frozen-lockfile
 # Build workspace dependencies first, then the web app
 COPY --from=prepare /app/out/full/ .
+COPY --from=prepare /app/scripts/check-client-bundle.mjs ./scripts/check-client-bundle.mjs
 RUN pnpm --filter @repo/web... build
+RUN node scripts/check-client-bundle.mjs apps/web/.next
 
 # ========================================
 # Runner Stage - Minimal production image

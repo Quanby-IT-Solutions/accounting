@@ -12,6 +12,7 @@ import {
 	VISITABLE_APP_ROUTES,
 	type AppRoutePath,
 } from "@repo/contracts"
+import { getPasswordPolicyErrors, PASSWORD_REQUIREMENTS } from "@repo/contracts/password-policy"
 
 import {
 	AlertDialog,
@@ -138,14 +139,6 @@ function formatDateTime(value: Date | string | null | undefined) {
 function getErrorMessage(error: unknown, fallback: string) {
 	if (error instanceof Error && error.message.trim()) return error.message
 	return fallback
-}
-
-function getPasswordPolicyErrors(password: string) {
-	const violations: string[] = []
-
-	if (password.length < 8) violations.push("Password must be at least 8 characters long")
-
-	return violations
 }
 
 function normalizeAllowedRoutes(routes: readonly string[]): AppRoutePath[] {
@@ -595,9 +588,15 @@ function UserDialog({
 									value={form.password}
 									onChange={event => setValue("password", event.target.value)}
 									placeholder="Temporary password"
+									title={PASSWORD_REQUIREMENTS}
+									minLength={12}
+									maxLength={128}
 								/>
 							) : null}
 						</div>
+						{mode === "create" && (
+							<p className="text-muted-foreground text-xs">{PASSWORD_REQUIREMENTS}</p>
+						)}
 
 						<div className="grid gap-3 rounded-lg border p-3">
 							<label className="grid gap-1 text-sm">

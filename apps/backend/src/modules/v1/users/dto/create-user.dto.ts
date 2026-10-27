@@ -7,12 +7,13 @@ import {
 	APP_ROUTE_PATHS,
 	DASHBOARD_ROUTE,
 } from "@repo/contracts"
+import { NewPasswordSchema } from "@repo/contracts/password-policy"
 
 const createUserSchema = z.object({
 	companyId: z.string().uuid().optional(),
 	isAdmin: z.boolean().default(false),
 	email: z.string().email(),
-	password: z.string().min(8, "Password must be at least 8 characters"),
+	password: NewPasswordSchema,
 	name: z.string().min(1, "Name is required"),
 	image: z.string().optional(),
 	firstname: z.string().optional(),

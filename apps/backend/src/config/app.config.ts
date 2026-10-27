@@ -1,6 +1,7 @@
 import { Logger, type INestApplication } from "@nestjs/common"
 import * as express from "express"
 
+import { trustedProxyCidrs } from "@/common/security/trusted-proxies"
 import { env } from "@/config/env.config"
 
 const logger = new Logger("AppConfig")
@@ -72,6 +73,8 @@ function enableGracefulShutdown(app: INestApplication): void {
  * Note: Global pipes/interceptors/filters are registered via APP_* providers in app.module.ts
  */
 export function configureApp(app: INestApplication): void {
+	// An unconfigured/direct connection ignores caller-controlled forwarded headers.
+	app.getHttpAdapter().getInstance().set("trust proxy", trustedProxyCidrs(env.TRUSTED_PROXY_CIDRS))
 	configureBodyParser(app)
 	configureCors(app)
 	enableGracefulShutdown(app)

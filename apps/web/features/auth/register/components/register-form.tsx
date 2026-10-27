@@ -6,6 +6,8 @@ import { LockIcon, Mail01Icon, SecurityCheckIcon, UserIcon } from "@hugeicons/co
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useForm } from "@tanstack/react-form"
 
+import { PASSWORD_REQUIREMENTS } from "@repo/contracts/password-policy"
+
 import { Button } from "@/core/components/ui/button"
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/core/components/ui/field"
 import { Input } from "@/core/components/ui/input"
@@ -109,7 +111,7 @@ export function RegisterForm({ className, ...props }: React.ComponentProps<"div"
 												autoComplete={profile.name}
 												required
 												disabled={!isReady || isPending}
-												className={cn(styles.input, "pr-4 pl-11")}
+												className={cn(styles.input, "pl-11 pr-4")}
 											/>
 										</div>
 										{isInvalid ? (
@@ -149,11 +151,11 @@ export function RegisterForm({ className, ...props }: React.ComponentProps<"div"
 											autoComplete="new-password"
 											required
 											disabled={!isReady || isPending}
-											className={cn(styles.input, "pr-12 pl-11")}
+											className={cn(styles.input, "pl-11 pr-12")}
 										/>
 									</div>
 									<p id="register-password-hint" className={cn(styles.passwordHint, "mt-2")}>
-										Use at least 8 characters.
+										{PASSWORD_REQUIREMENTS}
 									</p>
 									{isInvalid ? (
 										<FieldError className="mt-2" errors={field.state.meta.errors} />

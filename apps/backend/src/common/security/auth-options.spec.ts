@@ -130,6 +130,7 @@ describe("shared authentication containment", () => {
 			expect.arrayContaining([
 				"/change-password",
 				"/set-password",
+				"/request-password-reset",
 				"/reset-password",
 				"/link-social",
 			])

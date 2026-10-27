@@ -9,6 +9,7 @@ import { eq } from "drizzle-orm"
 import nodemailer from "nodemailer"
 import { z } from "zod"
 
+import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@repo/contracts/password-policy"
 import { createDBClient } from "@repo/db/client"
 import {
 	accounts,
@@ -209,7 +210,8 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 		emailAndPassword: {
 			enabled: true,
 			disableSignUp: true,
-			minPasswordLength: 8,
+			minPasswordLength: MIN_PASSWORD_LENGTH,
+			maxPasswordLength: MAX_PASSWORD_LENGTH,
 			requireEmailVerification: false,
 		},
 		socialProviders: {

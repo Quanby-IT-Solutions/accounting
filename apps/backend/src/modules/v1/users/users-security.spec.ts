@@ -211,19 +211,26 @@ describe("authorized credential and signature changes", () => {
 			"uploaded signature"
 		)
 	})
-	it("returns the same forgot-password response for unknown or throttled addresses", async () => {
+	it("returns generic success and explicit throttling independently of account existence", async () => {
 		const s = fixture()
-		s.consumeResetBudget = jest.fn().mockResolvedValue(true)
+		s.consumeResetBudget = jest.fn().mockResolvedValue({ allowed: true, retryAfterSeconds: 0 })
 		s.issuePasswordResetLink = jest.fn()
 		const unknown = await s.requestForgotPassword("missing@example.test", "127.0.0.1")
-		s.consumeResetBudget.mockResolvedValue(false)
-		const limited = await s.requestForgotPassword(owner.email, "127.0.0.1")
-		expect(limited).toEqual(unknown)
 		expect(unknown.message).toContain("If this address is registered")
+		s.issuePasswordResetLink.mockClear()
+		s.consumeResetBudget.mockResolvedValue({ allowed: false, retryAfterSeconds: 123 })
+		for (const email of [owner.email, "missing@example.test"]) {
+			await expect(s.requestForgotPassword(email, "127.0.0.1")).rejects.toMatchObject({
+				status: 429,
+				retryAfterSeconds: 123,
+				message: "Too many password reset requests. Please try again later.",
+			})
+		}
+		expect(s.issuePasswordResetLink).not.toHaveBeenCalled()
 	})
 	it("keeps the response uniform when reset mail or token delivery fails", async () => {
 		const s = fixture()
-		s.consumeResetBudget = jest.fn().mockResolvedValue(true)
+		s.consumeResetBudget = jest.fn().mockResolvedValue({ allowed: true, retryAfterSeconds: 0 })
 		s.issuePasswordResetLink = jest.fn().mockRejectedValue(new Error("SMTP unavailable"))
 		const logger = jest.spyOn(console, "error").mockImplementation(() => undefined)
 		try {
@@ -305,7 +312,7 @@ describe("one-use password recovery transaction", () => {
 	function recovery() {
 		const s = fixture()
 		delete s.persistPassword
-		s.consumeResetBudget = jest.fn().mockResolvedValue(true)
+		s.consumeResetBudget = jest.fn().mockResolvedValue({ allowed: true, retryAfterSeconds: 0 })
 		const token = "a".repeat(64)
 		const tables: Record<string, any[]> = {
 			users: [{ ...owner }],
@@ -425,5 +432,152 @@ describe("one-use password recovery transaction", () => {
 			"Invalid or expired"
 		)
 		expect(tables.accounts![0].password).toBe("old-hash")
+	})
+})
+
+describe("shared password reset request budgets", () => {
+	/** A shared store with transaction advisory locks, used by separate service instances. */
+	function sharedStore() {
+		const rows = new Map<string, any>()
+		const locks = new Map<string, Promise<void>>()
+		const db = {
+			transaction: async (operation: (tx: any) => Promise<unknown>) => {
+				let unlock: (() => void) | undefined
+				const tx = {
+					execute: async (query: any[]) => {
+						const identifier = query[1] as string
+						const prior = locks.get(identifier) ?? Promise.resolve()
+						const released = new Promise<void>(resolve => {
+							unlock = resolve
+						})
+						locks.set(
+							identifier,
+							prior.then(() => released)
+						)
+						await prior
+					},
+					select: () => ({
+						from: () => ({
+							where: (predicate: any) => ({
+								limit: async () => {
+									const record = rows.get(predicate.value)
+									return record ? [{ ...record }] : []
+								},
+							}),
+						}),
+					}),
+					update: () => ({
+						set: (values: any) => ({
+							where: async (predicate: any) => {
+								rows.set(predicate.value, { ...rows.get(predicate.value), ...values })
+							},
+						}),
+					}),
+					delete: () => ({
+						where: async (predicate: any) => {
+							rows.delete(predicate.value)
+						},
+					}),
+					insert: () => ({
+						values: async (value: any) => {
+							rows.set(value.identifier, value)
+						},
+					}),
+				}
+				try {
+					return await operation(tx)
+				} finally {
+					unlock?.()
+				}
+			},
+		}
+		const worker = () => {
+			const service = fixture()
+			service.db = db
+			service.issuePasswordResetLink = jest.fn()
+			return service
+		}
+		return { worker, rows }
+	}
+
+	it("allows at most three emails per normalized address across concurrent workers and source IPs", async () => {
+		const store = sharedStore()
+		const workers = Array.from({ length: 6 }, () => store.worker())
+		const results = await Promise.allSettled(
+			Array.from({ length: 50 }, (_, index) =>
+				workers[index % workers.length].requestForgotPassword(
+					index % 2 ? " OWNER@example.test " : "owner@example.test",
+					`192.0.2.${index}`
+				)
+			)
+		)
+		expect(results.filter(result => result.status === "fulfilled")).toHaveLength(3)
+		const denied = results.filter(result => result.status === "rejected") as PromiseRejectedResult[]
+		expect(denied).toHaveLength(47)
+		for (const result of denied) expect(result.reason).toMatchObject({ status: 429 })
+		expect(
+			workers.reduce(
+				(count, service) => count + service.issuePasswordResetLink.mock.calls.length,
+				0
+			)
+		).toBe(3)
+		for (const [identifier, value] of store.rows) {
+			expect(identifier).toMatch(/^security-reset-limit:[a-f0-9]{64}$/)
+			expect(JSON.stringify(value)).not.toContain("owner@example.test")
+			expect(JSON.stringify(value)).not.toContain("192.0.2.")
+		}
+	})
+
+	it("limits one IP even when the attacker rotates email addresses", async () => {
+		const store = sharedStore()
+		const service = store.worker()
+		for (let attempt = 0; attempt < 20; attempt++) {
+			await service.requestForgotPassword(`recipient-${attempt}@example.test`, "192.0.2.1")
+		}
+		await expect(
+			service.requestForgotPassword("next@example.test", "192.0.2.1")
+		).rejects.toMatchObject({ status: 429 })
+		expect(service.issuePasswordResetLink).toHaveBeenCalledTimes(20)
+	})
+
+	it("enforces the shared global ceiling when both email and IP rotate", async () => {
+		const store = sharedStore()
+		const service = store.worker()
+		for (let attempt = 0; attempt < 200; attempt++) {
+			await service.requestForgotPassword(`recipient-${attempt}@example.test`, `source-${attempt}`)
+		}
+		await expect(
+			service.requestForgotPassword("next@example.test", "another-source")
+		).rejects.toMatchObject({ status: 429 })
+		expect(service.issuePasswordResetLink).toHaveBeenCalledTimes(200)
+	})
+
+	it("reports the remaining window and renews only expired limiter records", async () => {
+		jest.useFakeTimers()
+		try {
+			jest.setSystemTime(new Date("2026-10-27T00:00:00.000Z"))
+			const store = sharedStore()
+			const challenge = {
+				identifier: "password-reset:owner@example.test",
+				value: "original-token-hash",
+			}
+			store.rows.set(challenge.identifier, challenge)
+			const service = store.worker()
+			for (let attempt = 0; attempt < 3; attempt++)
+				await service.requestForgotPassword(owner.email, "source")
+			jest.setSystemTime(new Date("2026-10-27T00:01:00.001Z"))
+			await expect(service.requestForgotPassword(owner.email, "source")).rejects.toMatchObject({
+				status: 429,
+				retryAfterSeconds: 3540,
+			})
+			jest.setSystemTime(new Date("2026-10-27T01:00:00.000Z"))
+			await expect(service.requestForgotPassword(owner.email, "source")).resolves.toHaveProperty(
+				"message"
+			)
+			expect(service.issuePasswordResetLink).toHaveBeenCalledTimes(4)
+			expect(store.rows.get(challenge.identifier)).toBe(challenge)
+		} finally {
+			jest.useRealTimers()
+		}
 	})
 })

@@ -20,6 +20,10 @@
 		"./receipt-template": {
 			"types": "./dist/receipt-template.d.ts",
 			"default": "./dist/receipt-template.js"
+		},
+		"./password-policy": {
+			"types": "./dist/password-policy.d.ts",
+			"default": "./dist/password-policy.js"
 		}
 	},
 	"scripts": {

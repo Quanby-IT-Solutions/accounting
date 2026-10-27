@@ -33,6 +33,9 @@ function load(path, imports = {}, globals = {}) {
 	)
 	return module.exports
 }
+const passwordPolicy = load("packages/contracts/src/password-policy.ts", {
+	zod: backendRequire("zod"),
+})
 const apiErrors = load("apps/web/core/lib/api-error.ts")
 const authErrors = load("apps/web/features/auth/api/auth-error.ts", {
 	"@/core/lib/api-error": apiErrors,
@@ -199,6 +202,7 @@ test("the registration service's real password hash works with installed Better 
 		{
 			"nestjs-zod": backendRequire("nestjs-zod"),
 			"zod": backendRequire("zod"),
+			"@repo/contracts/password-policy": passwordPolicy,
 		}
 	)
 	const { UsersService } = load("apps/backend/src/modules/v1/users/users.service.ts", {
@@ -206,6 +210,9 @@ test("the registration service's real password hash works with installed Better 
 		"node:crypto": backendRequire("node:crypto"),
 		"drizzle-orm": { eq: () => {}, sql: () => {} },
 		"@repo/auth": { getAuth: () => auth },
+		"@repo/contracts/password-policy": passwordPolicy,
+		"@/common/security/password-breach-check": { assertPasswordNotBreached: async () => {} },
+		"@/common/security/password-reset-rate-limit.exception": {},
 		"@repo/contracts": { CORE_APP_ROUTE_PATHS: ["/dashboard"], DASHBOARD_ROUTE: "/dashboard" },
 		"@repo/db/client": { createDBClient: () => ({}) },
 		"@repo/db/schema": tables,
@@ -217,7 +224,7 @@ test("the registration service's real password hash works with installed Better 
 		"./dto/register-account.dto": { RegisterAccountSchema },
 	})
 	const service = Object.create(UsersService.prototype)
-	service.consumeResetBudget = async () => true
+	service.consumeResetBudget = async () => ({ allowed: true, retryAfterSeconds: 0 })
 	service.db = {
 		transaction: async callback =>
 			callback({

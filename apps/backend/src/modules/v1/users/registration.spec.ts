@@ -3,6 +3,10 @@ import { accounts, passwordHistory, securityEvents, userPageAccess, users } from
 import { RegisterAccountSchema } from "./dto/register-account.dto"
 import { UsersService } from "./users.service"
 
+jest.mock("@/common/security/password-breach-check", () => ({
+	assertPasswordNotBreached: jest.fn().mockResolvedValue(undefined),
+}))
+
 jest.mock("@repo/auth", () => ({ getAuth: jest.fn() }))
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn() }))
 jest.mock("@repo/db/schema", () =>
@@ -40,7 +44,7 @@ function fixture(existing: Record<string, unknown>[] = [], failCredential = fals
 	const service: any = Object.create(UsersService.prototype)
 	let rows = existing.map(row => ({ table: users, value: { ...row } }))
 	const initialRows = structuredClone(rows)
-	service.consumeResetBudget = jest.fn().mockResolvedValue(true)
+	service.consumeResetBudget = jest.fn().mockResolvedValue({ allowed: true, retryAfterSeconds: 0 })
 	service.hashPassword = jest.fn().mockResolvedValue("canonical-auth-hash")
 	const tx = {
 		execute: jest.fn(),
@@ -120,6 +124,8 @@ describe("public workspace registration", () => {
 			{ ...input, name: "  " },
 			{ ...input, email: "bad" },
 			{ ...input, password: "short" },
+			{ ...input, password: "all-lowercase-123!" },
+			{ ...input, password: "Password123!" },
 			{ ...input, password: "a".repeat(129) },
 		]) {
 			expect(RegisterAccountSchema.safeParse(bad).success).toBe(false)
@@ -143,7 +149,7 @@ describe("public workspace registration", () => {
 	})
 	it("applies a shared database budget before expensive password hashing", async () => {
 		const f = fixture()
-		f.service.consumeResetBudget.mockResolvedValue(false)
+		f.service.consumeResetBudget.mockResolvedValue({ allowed: false, retryAfterSeconds: 60 })
 		await expect(f.service.register(input)).rejects.toMatchObject({ status: 429 })
 		expect(f.service.hashPassword).not.toHaveBeenCalled()
 		expect(f.rows()).toEqual([])

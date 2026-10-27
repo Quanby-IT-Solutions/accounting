@@ -114,7 +114,8 @@
 		"testEnvironment": "node",
 		"moduleNameMapper": {
 			"^@/(.*)$": "<rootDir>/$1",
-			"^@repo/contracts/receipt-template$": "<rootDir>/../../../packages/contracts/src/receipt-template.ts"
+			"^@repo/contracts/receipt-template$": "<rootDir>/../../../packages/contracts/src/receipt-template.ts",
+			"^@repo/contracts/password-policy$": "<rootDir>/../../../packages/contracts/src/password-policy.ts"
 		}
 	}
 }

@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { NewPasswordSchema } from "@repo/contracts/password-policy"
+
 export const RegisterSchema = z.object({
 	name: z.string().trim().min(1, "Name is required").max(128),
 	email: z
@@ -8,7 +10,7 @@ export const RegisterSchema = z.object({
 		.toLowerCase()
 		.max(254)
 		.pipe(z.email("Please enter a valid email address")),
-	password: z.string().min(8, "Password must be at least 8 characters").max(128),
+	password: NewPasswordSchema,
 })
 
 export type Register = z.infer<typeof RegisterSchema>

@@ -39,6 +39,11 @@ const config: NextConfig = {
 	experimental: {
 		webpackMemoryOptimizations: true,
 	},
+	// Allow a clean production verification build on hosts with limited disk space.
+	webpack(webpackConfig) {
+		if (process.env.NEXT_DISABLE_WEBPACK_CACHE === "1") webpackConfig.cache = false
+		return webpackConfig
+	},
 
 	// The Node Next.js server proxies both Engine.IO HTTP requests and WebSocket
 	// upgrades through external rewrites. Keep browser cookies on the app origin.

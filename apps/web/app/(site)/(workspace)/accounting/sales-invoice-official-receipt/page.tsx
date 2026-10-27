@@ -45,7 +45,6 @@ import { RecordPagination, useRecordPagination } from "../components/record-pagi
 import { TableSkeletonRows } from "../components/table-skeleton-rows"
 
 const moduleSlug = "sales-invoice-official-receipt"
-const defaultCompanyId = "quanby-company-demo"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
 const statusTabs = ["all", "draft", "posted", "paid", "partially_paid", "voided", "refunded"]
 
@@ -129,49 +128,6 @@ type SalesInvoiceWithDocumentFields = SalesInvoice & {
 	documentLabel?: string
 }
 
-const FALLBACK_CUSTOMERS: CustomerOption[] = [
-	{
-		id: "1",
-		customerNo: "WALK-IN",
-		name: "Walk-in Customer",
-		type: "Walk-in",
-		arStatus: "Cash Only",
-		status: "Active",
-	},
-	{
-		id: "2",
-		customerNo: "CUST-IND-001",
-		name: "Juan dela Cruz",
-		type: "Individual",
-		arStatus: "Good Standing",
-		status: "Active",
-	},
-	{
-		id: "3",
-		customerNo: "CUST-CORP-001",
-		name: "ABC Trading Corporation",
-		type: "Company",
-		arStatus: "Good Standing",
-		status: "Active",
-	},
-	{
-		id: "4",
-		customerNo: "CUST-GOVT-001",
-		name: "Department of Finance",
-		type: "Government",
-		arStatus: "Good Standing",
-		status: "Active",
-	},
-	{
-		id: "5",
-		customerNo: "CUST-IND-002",
-		name: "Maria Santos",
-		type: "Individual",
-		arStatus: "Watchlist",
-		status: "Active",
-	},
-]
-
 function normalizeLookup(value: string) {
 	return value.trim().toLowerCase()
 }
@@ -179,11 +135,7 @@ function normalizeLookup(value: string) {
 function resolveCustomerName(customerId: number | null, customers: CustomerOption[]) {
 	if (!customerId) return "-"
 	const id = String(customerId)
-	return (
-		customers.find(customer => customer.id === id)?.name ??
-		FALLBACK_CUSTOMERS.find(customer => customer.id === id)?.name ??
-		id
-	)
+	return customers.find(customer => customer.id === id)?.name ?? id
 }
 
 async function loadCustomerOptions(): Promise<CustomerOption[]> {
@@ -264,9 +216,11 @@ export default function SalesInvoiceOfficialReceiptPage() {
 	const createMutation = useCreateSalesInvoiceMutation()
 	const postMutation = usePostSalesInvoiceMutation()
 	const previewQuery = useSalesInvoicePreviewQuery(previewId, typeof previewId === "number")
-	const templateCompanyId =
-		formState.companyId.trim() || invoicesQuery.data?.[0]?.companyId || defaultCompanyId
-	const templateQuery = useReceiptTemplateQuery(templateCompanyId, !isPending)
+	const templateCompanyId = formState.companyId.trim() || invoicesQuery.data?.[0]?.companyId || ""
+	const templateQuery = useReceiptTemplateQuery(
+		templateCompanyId,
+		!isPending && Boolean(templateCompanyId)
+	)
 	const invoices = invoicesQuery.data ?? []
 	const invoicePagination = useRecordPagination(invoices, `${search}|${statusFilter}`)
 
@@ -368,7 +322,7 @@ export default function SalesInvoiceOfficialReceiptPage() {
 	const draftCount = invoices.filter(invoice => invoice.status === "draft").length
 	const totalSales = invoices.reduce((sum, invoice) => sum + Number(invoice.netAmount), 0)
 	const totalBalance = invoices.reduce((sum, invoice) => sum + Number(invoice.balanceDue), 0)
-	const customerChoices = customerOptions.length > 0 ? customerOptions : FALLBACK_CUSTOMERS
+	const customerChoices = customerOptions
 	const receiptPreview = (() => {
 		const quantity = Math.max(0, parseMoney(formState.quantity))
 		const unitPrice = Math.max(0, parseMoney(formState.unitPrice))
