@@ -212,6 +212,7 @@ export function Bir1701FormModal({
 	function amount(id: string, label: string, value: string, onChange: (value: string) => void) {
 		return (
 			<TextControl
+				key={id}
 				id={id}
 				label={label}
 				value={value}
@@ -221,7 +222,7 @@ export function Bir1701FormModal({
 	}
 
 	function computed(id: string, label: string, value: number) {
-		return <TextControl id={id} label={label} value={formatWhole(value)} readOnly />
+		return <TextControl key={id} id={id} label={label} value={formatWhole(value)} readOnly />
 	}
 
 	function setEmployer(index: number, key: keyof EmployerRow, value: string | Party) {
