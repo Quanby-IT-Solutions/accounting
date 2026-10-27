@@ -41,7 +41,7 @@ const TEXT_PLACEMENTS = {
 	withholdingAgentName: { x: 18.36, width: 574.68, fieldBottom: 190.34, size: 9 },
 	registeredAddress: { x: 18.36, width: 574.68, fieldBottom: 237.27, size: 8 },
 	contactNumber: { x: 102.62, width: 173.07, fieldBottom: 254.93, size: 8 },
-	emailAddress: { x: 18.36, width: 574.68, fieldBottom: 287.69, size: 8 },
+	emailAddress: { x: 18.36, width: 574.68, fieldBottom: 283.61, size: 8 },
 	wmf10Amount: { x: 392.35, width: 200.69, fieldBottom: 328.85, align: "right" },
 	wmf20Amount: { x: 392.35, width: 200.69, fieldBottom: 347.09, align: "right" },
 	atcTotal: { x: 392.35, width: 200.69, fieldBottom: 365.33, align: "right" },
@@ -92,20 +92,13 @@ const TEXT_PLACEMENTS = {
 		align: "center",
 	},
 	taxAgentAccreditationNo: { x: 131.66, width: 145.35, fieldBottom: 604.9, size: 7 },
-	cashBankAgency: { x: 117.62, width: 71.4, fieldBottom: 649.42, size: 7, bottomGap: 8.25 },
-	cashNumber: { x: 189.5, width: 86.3, fieldBottom: 649.42, size: 7, bottomGap: 8.25 },
+	cashBankAgency: { x: 117.62, width: 71.4, fieldBottom: 649.42, size: 7 },
+	cashNumber: { x: 189.5, width: 86.3, fieldBottom: 649.42, size: 7 },
 	cashAmount: { x: 392.35, width: 200.57, fieldBottom: 649.42, size: 8, align: "right" },
-	checkBankAgency: { x: 117.62, width: 71.4, fieldBottom: 667.66, size: 7, bottomGap: 8.25 },
-	checkNumber: { x: 189.5, width: 86.3, fieldBottom: 667.66, size: 7, bottomGap: 8.25 },
+	checkBankAgency: { x: 117.62, width: 71.4, fieldBottom: 667.66, size: 7 },
+	checkNumber: { x: 189.5, width: 86.3, fieldBottom: 667.66, size: 7 },
 	checkAmount: { x: 392.35, width: 200.57, fieldBottom: 667.66, size: 8, align: "right" },
-	taxDebitMemoBankAgency: {
-		x: 117.62,
-		width: 71.4,
-		fieldBottom: 685.9,
-		size: 6.5,
-		bottomGap: 8.25,
-	},
-	taxDebitMemoNumber: { x: 189.5, width: 86.3, fieldBottom: 685.9, size: 7, bottomGap: 8.25 },
+	taxDebitMemoNumber: { x: 189.5, width: 86.3, fieldBottom: 685.9, size: 7 },
 	taxDebitMemoAmount: {
 		x: 392.35,
 		width: 200.69,
@@ -113,9 +106,9 @@ const TEXT_PLACEMENTS = {
 		size: 8,
 		align: "right",
 	},
-	othersParticulars: { x: 18.36, width: 98.78, fieldBottom: 714.58, size: 7, bottomGap: 8.25 },
-	othersBankAgency: { x: 117.62, width: 71.4, fieldBottom: 714.58, size: 7, bottomGap: 8.25 },
-	othersNumber: { x: 189.5, width: 86.3, fieldBottom: 714.58, size: 7, bottomGap: 8.25 },
+	othersParticulars: { x: 18.36, width: 98.78, fieldBottom: 714.58, size: 7 },
+	othersBankAgency: { x: 117.62, width: 71.4, fieldBottom: 714.58, size: 7 },
+	othersNumber: { x: 189.5, width: 86.3, fieldBottom: 714.58, size: 7 },
 	othersAmount: { x: 392.35, width: 200.57, fieldBottom: 714.58, size: 8, align: "right" },
 } as const satisfies Record<string, TextPlacement>
 
@@ -140,8 +133,8 @@ const SEGMENTED_CELLS = {
 	],
 	rdoCode: equalCells(536.38, 579.1, 3),
 	zipCode: equalCells(536.38, 593.04, 4),
-	accreditationDateOfIssue: equalCells(349.03, 436.15, 8),
-	accreditationDateOfExpiry: equalCells(507.57, 593.04, 8),
+	accreditationDateOfIssue: equalCells(349.03, 436.15, 10),
+	accreditationDateOfExpiry: equalCells(507.57, 593.04, 10),
 	cashDate: PAYMENT_DATE_CELLS,
 	checkDate: PAYMENT_DATE_CELLS,
 	taxDebitMemoDate: PAYMENT_DATE_CELLS,
@@ -157,12 +150,12 @@ const AMOUNT_GRID = {
 } as const
 
 const CHECK_PLACEMENTS = {
-	amendedYes: [321.9, 669.5],
-	amendedNo: [365.58, 669.5],
-	taxesWithheldYes: [423.54, 669.5],
-	taxesWithheldNo: [466.86, 669.5],
-	categoryPrivate: [443.46, 542.2],
-	categoryGovernment: [513.78, 542.2],
+	amendedYes: [319.68, 112.44, 333.12, 123.96],
+	amendedNo: [363.36, 113.04, 376.8, 124.44],
+	taxesWithheldYes: [421.32, 113.16, 434.76, 124.68],
+	taxesWithheldNo: [464.64, 113.16, 478.08, 124.68],
+	categoryPrivate: [441.24, 240.84, 454.68, 252.36],
+	categoryGovernment: [511.56, 240.72, 525.0, 252.24],
 } as const
 
 function sanitizePdfText(value: string) {
@@ -218,9 +211,10 @@ function drawCharactersInCells(
 	font: PDFFont,
 	value: string,
 	cells: readonly CharacterCell[],
-	fieldBottom: number
+	fieldBottom: number,
+	digitsOnly = true
 ) {
-	const normalized = value.replace(/\D/g, "")
+	const normalized = digitsOnly ? value.replace(/\D/g, "") : value
 	assertPdfTextFits(normalized, cells.length)
 	const size = 8
 	const y = baselineForFieldBottom(font, size, fieldBottom)
@@ -236,13 +230,32 @@ function drawCharactersInCells(
 	}
 }
 
-function drawCheck(page: PDFPage, font: PDFFont, checked: boolean, x: number, y: number) {
-	if (checked) page.drawText("X", { x, y, font, size: 9 })
+function drawCheck(
+	page: PDFPage,
+	font: PDFFont,
+	checked: boolean,
+	[left, top, right, bottom]: readonly [number, number, number, number]
+) {
+	if (!checked) return
+	const size = 9
+	page.drawText("X", {
+		x: (left + right - font.widthOfTextAtSize("X", size)) / 2,
+		y: PDF_PAGE_HEIGHT - (top + bottom) / 2 - font.heightAtSize(size, { descender: false }) / 2,
+		font,
+		size,
+	})
 }
 
 function dateDigits(value: string) {
 	const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/)
 	return match ? `${match[2]}${match[3]}${match[1]}` : value.replace(/\D/g, "").slice(0, 8)
+}
+
+function dateText(value: string) {
+	const digits = dateDigits(value)
+	return digits.length === 8
+		? `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`
+		: digits
 }
 
 function monthDigits(value: string) {
@@ -285,18 +298,37 @@ export async function buildFilledBir0619F(
 		nonIndividualSignatoryName: data.nonIndividualSignatoryName,
 		nonIndividualTitleAndTin: pdfSignatoryDetails(data.nonIndividualTitle, data.nonIndividualTin),
 		taxAgentAccreditationNo: data.taxAgentAccreditationNo,
-		cashBankAgency: data.cashBankAgency,
-		cashNumber: data.cashNumber,
-		checkBankAgency: data.checkBankAgency,
-		checkNumber: data.checkNumber,
-		taxDebitMemoBankAgency: data.taxDebitMemoBankAgency,
-		taxDebitMemoNumber: data.taxDebitMemoNumber,
-		othersParticulars: data.othersParticulars,
-		othersBankAgency: data.othersBankAgency,
-		othersNumber: data.othersNumber,
 	} as const
 	for (const [key, value] of Object.entries(plainText)) {
 		drawPlacedText(page, font, value, TEXT_PLACEMENTS[key as keyof typeof TEXT_PLACEMENTS])
+	}
+
+	const paymentText = [
+		[data.cashBankAgency, TEXT_PLACEMENTS.cashBankAgency, 5],
+		[data.cashNumber, TEXT_PLACEMENTS.cashNumber, 6],
+		[data.checkBankAgency, TEXT_PLACEMENTS.checkBankAgency, 5],
+		[data.checkNumber, TEXT_PLACEMENTS.checkNumber, 6],
+		// Row 22's bank/agency area is shaded in the official template.
+		[data.taxDebitMemoNumber, TEXT_PLACEMENTS.taxDebitMemoNumber, 6],
+		[data.othersParticulars, TEXT_PLACEMENTS.othersParticulars, 7],
+		[data.othersBankAgency, TEXT_PLACEMENTS.othersBankAgency, 5],
+		[data.othersNumber, TEXT_PLACEMENTS.othersNumber, 6],
+	] as const
+	for (const [value, placement, columns] of paymentText) {
+		drawPdfCharacterRows(
+			page,
+			font,
+			value,
+			[
+				{
+					left: placement.x,
+					right: placement.x + placement.width,
+					columns,
+					fieldBottom: placement.fieldBottom,
+				},
+			],
+			{ size: 8, overflow: "fit" }
+		)
 	}
 
 	const amounts = {
@@ -335,8 +367,8 @@ export async function buildFilledBir0619F(
 		categoryGovernment: data.category === "government",
 	} as const
 	for (const [key, checked] of Object.entries(checks)) {
-		const [x, y] = CHECK_PLACEMENTS[key as keyof typeof CHECK_PLACEMENTS]
-		drawCheck(page, font, checked, x, y)
+		const bounds = CHECK_PLACEMENTS[key as keyof typeof CHECK_PLACEMENTS]
+		drawCheck(page, font, checked, bounds)
 	}
 
 	drawCharactersInCells(page, font, monthDigits(data.monthOf), SEGMENTED_CELLS.monthOf, 127.46)
@@ -379,22 +411,24 @@ export async function buildFilledBir0619F(
 		page,
 		font,
 		data.emailAddress,
-		[{ left: 17.78, right: 593.62, columns: 40, fieldBottom: 287.69 }],
+		[{ left: 17.78, right: 593.62, columns: 40, fieldBottom: 283.61 }],
 		{ size: 7.5 }
 	)
 	drawCharactersInCells(
 		page,
 		font,
-		dateDigits(data.accreditationDateOfIssue),
+		dateText(data.accreditationDateOfIssue),
 		SEGMENTED_CELLS.accreditationDateOfIssue,
-		604.9
+		604.9,
+		false
 	)
 	drawCharactersInCells(
 		page,
 		font,
-		dateDigits(data.accreditationDateOfExpiry),
+		dateText(data.accreditationDateOfExpiry),
 		SEGMENTED_CELLS.accreditationDateOfExpiry,
-		604.9
+		604.9,
+		false
 	)
 	drawCharactersInCells(page, font, dateDigits(data.cashDate), SEGMENTED_CELLS.cashDate, 649.42)
 	drawCharactersInCells(page, font, dateDigits(data.checkDate), SEGMENTED_CELLS.checkDate, 667.66)

@@ -260,7 +260,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1604EFormData) {
 		{ size: 7 }
 	)
 
-	drawRemittanceSchedule(page, font, data.schedule1, [398.33, 413.21, 428.09, 442.97], 462.19, 5.5)
+	drawRemittanceSchedule(page, font, data.schedule1, [398.33, 413.21, 428.09, 442.97], 457.99, 5.5)
 	drawRemittanceSchedule(
 		page,
 		font,

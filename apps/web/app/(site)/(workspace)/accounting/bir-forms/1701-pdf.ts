@@ -27,6 +27,104 @@ const PAGE_HEIGHT = 936
 const BOTTOM_GAP = 2.35
 type Cell = readonly [number, number]
 
+const EMAIL_CELLS: readonly Cell[] = [
+	[126.98, 140.9],
+	[141.14, 154.94],
+	[155.18, 169.22],
+	[169.46, 183.5],
+	[183.74, 197.81],
+	[198.05, 212.09],
+	[212.33, 226.49],
+	[226.73, 240.77],
+	[241.01, 255.41],
+	[255.65, 269.81],
+	[270.05, 284.21],
+	[284.45, 298.37],
+	[298.61, 313.13],
+	[313.37, 328.15],
+	[328.39, 342.55],
+	[342.79, 356.95],
+	[357.19, 371.47],
+	[371.71, 386.71],
+	[386.95, 402.07],
+	[402.31, 417.31],
+	[417.55, 432.55],
+	[432.79, 447.79],
+	[448.03, 462.7],
+	[462.94, 477.58],
+	[477.82, 491.74],
+	[491.98, 505.9],
+	[506.14, 522.22],
+	[522.46, 538.54],
+	[538.78, 552.7],
+	[552.94, 568.06],
+	[568.3, 583.42],
+	[583.66, 598.2],
+]
+const FOREIGN_TAX_CELLS: readonly Cell[] = [
+	[357.19, 371.47],
+	[371.71, 386.71],
+	[386.95, 402.07],
+	[402.31, 417.31],
+	[417.55, 432.55],
+	[432.79, 447.79],
+	[448.03, 462.7],
+	[462.94, 477.58],
+	[477.82, 491.74],
+	[491.98, 505.9],
+	[506.14, 522.22],
+	[522.46, 538.54],
+	[538.78, 552.7],
+	[552.94, 568.06],
+	[568.3, 583.42],
+	[583.66, 598.2],
+]
+
+const PAGE_TWO_TIN_CELLS: readonly Cell[] = [
+	[15.6, 27.96],
+	[28.2, 41.28],
+	[41.52, 54.0],
+	[55.44, 68.06],
+	[68.3, 81.5],
+	[81.74, 94.34],
+	[95.78, 108.38],
+	[108.62, 121.82],
+	[122.06, 134.66],
+	[136.1, 149.78],
+	[150.26, 164.54],
+	[165.02, 179.18],
+	[179.66, 193.94],
+	[194.42, 208.61],
+]
+const PAGE_TWO_NAME_CELLS: readonly Cell[] = [
+	[209.09, 223.73],
+	[223.97, 238.73],
+	[238.97, 253.73],
+	[253.97, 268.73],
+	[268.97, 283.73],
+	[283.97, 298.73],
+	[298.97, 313.73],
+	[313.97, 328.75],
+	[328.99, 343.75],
+	[343.99, 358.75],
+	[358.99, 373.75],
+	[373.99, 388.75],
+	[388.99, 403.75],
+	[403.99, 418.75],
+	[418.99, 433.75],
+	[433.99, 448.75],
+	[448.99, 463.78],
+	[464.02, 478.78],
+	[479.02, 493.78],
+	[494.02, 508.78],
+	[509.02, 523.78],
+	[524.02, 538.78],
+	[539.02, 553.78],
+	[554.02, 568.78],
+	[569.02, 583.78],
+	[584.02, 598.2],
+]
+
 // Remove only preprinted value glyphs, preserving the template cell dividers.
 function clearPrintedTinValues(pdf: PDFDocument) {
 	const glyphBounds: readonly (readonly (readonly [number, number, number, number])[])[] = [
@@ -289,6 +387,44 @@ function check(
 	})
 }
 
+function textInCells(
+	page: PDFPage,
+	font: PDFFont,
+	value: string,
+	cells: readonly Cell[],
+	fieldBottom: number
+) {
+	const text = clean(value).trim().toUpperCase()
+	if (text.length > cells.length)
+		throw new Error(`The text exceeds the ${cells.length}-character field capacity.`)
+	const size = 7
+	for (const [index, character] of [...text].entries()) {
+		const [left, right] = cells[index]!
+		page.drawText(character, {
+			x: (left + right - font.widthOfTextAtSize(character, size)) / 2,
+			y: baseline(font, size, fieldBottom),
+			font,
+			size,
+		})
+	}
+}
+
+function centeredCheck(
+	page: PDFPage,
+	font: PDFFont,
+	checked: boolean,
+	[left, top, right, bottom]: readonly [number, number, number, number]
+) {
+	if (!checked) return
+	const size = 8
+	page.drawText("X", {
+		x: (left + right - font.widthOfTextAtSize("X", size)) / 2,
+		y: PAGE_HEIGHT - (top + bottom) / 2 - font.heightAtSize(size, { descender: false }) / 2,
+		font,
+		size,
+	})
+}
+
 function dateText(value: string) {
 	const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/)
 	return match ? `${match[2]}/${match[3]}/${match[1]}` : value
@@ -370,7 +506,19 @@ function drawPageOneAmounts(page: PDFPage, font: PDFFont, data: Bir1701FormData,
 }
 
 function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
-	characters(page, font, data.year, equalCells(125.4, 180.4, 4), 117.3, 7.5)
+	characters(
+		page,
+		font,
+		data.year,
+		[
+			[128.3, 142.22],
+			[142.46, 156.62],
+			[156.86, 171.14],
+			[171.38, 183.02],
+		],
+		118.7,
+		7.5
+	)
 	check(page, font, data.amendedReturn === "yes", 294.2, 307.2, 114.8)
 	check(page, font, data.amendedReturn === "no", 337.2, 350.2, 114.8)
 	check(page, font, data.shortPeriodReturn === "yes", 482.8, 495.8, 114.8)
@@ -399,7 +547,18 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 		],
 		{ size: 7, bottomGap: 2.35 }
 	)
-	characters(page, font, data.zipCode, equalCells(527.8, 595.8, 4), 269.21)
+	characters(
+		page,
+		font,
+		data.zipCode,
+		[
+			[538.9, 552.7],
+			[552.94, 568.06],
+			[568.3, 583.42],
+			[583.66, 598.2],
+		],
+		269.21
+	)
 	drawPdfCharacterRows(
 		page,
 		font,
@@ -407,13 +566,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 		[{ left: 14.88, right: 126.62, columns: 8, fieldBottom: 295.49 }],
 		{ size: 7, bottomGap: 2.35 }
 	)
-	drawPdfCharacterRows(
-		page,
-		font,
-		data.emailAddress,
-		[{ left: 126.62, right: 598.2, columns: 32, fieldBottom: 295.49 }],
-		{ size: 7, bottomGap: 2.35 }
-	)
+	textInCells(page, font, data.emailAddress, EMAIL_CELLS, 295.49)
 	drawPdfCharacterRows(
 		page,
 		font,
@@ -423,13 +576,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 	)
 	check(page, font, data.taxpayerClaimsForeignTaxCredits === "yes", 263.4, 276.4, 315)
 	check(page, font, data.taxpayerClaimsForeignTaxCredits === "no", 304.7, 317.7, 315)
-	drawPdfCharacterRows(
-		page,
-		font,
-		data.taxpayerForeignTaxNumber,
-		[{ left: 350.2, right: 598.2, columns: 16, fieldBottom: 324.65 }],
-		{ size: 7, bottomGap: 2.35 }
-	)
+	textInCells(page, font, data.taxpayerForeignTaxNumber, FOREIGN_TAX_CELLS, 324.65)
 	drawPdfCharacterRows(
 		page,
 		font,
@@ -446,12 +593,22 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 	check(page, font, true, civilBoxes[data.civilStatus][0], civilBoxes[data.civilStatus][1], 342.8)
 	check(page, font, data.spouseHasIncome === "yes", 193.6, 206.6, 359.7)
 	check(page, font, data.spouseHasIncome === "no", 259.4, 272.4, 359.7)
-	check(page, font, data.filingStatus === "joint", 421.5, 434.5, 359.7)
-	check(page, font, data.filingStatus === "separate", 494.8, 507.8, 359.7)
-	check(page, font, data.taxpayerExemptIncome === "yes", 203.8, 216.8, 374.5)
-	check(page, font, data.taxpayerExemptIncome === "no", 257.4, 270.4, 374.5)
-	check(page, font, data.taxpayerSpecialRateIncome === "yes", 504.8, 517.8, 374.5)
-	check(page, font, data.taxpayerSpecialRateIncome === "no", 553, 566, 374.5)
+	centeredCheck(page, font, data.filingStatus === "joint", [438.48, 352.8, 451.2, 364.08])
+	centeredCheck(page, font, data.filingStatus === "separate", [511.08, 352.92, 523.8, 364.32])
+	centeredCheck(page, font, data.taxpayerExemptIncome === "yes", [209.28, 367.32, 222, 375.84])
+	centeredCheck(page, font, data.taxpayerExemptIncome === "no", [261, 367.68, 273.84, 376.32])
+	centeredCheck(
+		page,
+		font,
+		data.taxpayerSpecialRateIncome === "yes",
+		[514.92, 367.32, 527.76, 375.96]
+	)
+	centeredCheck(
+		page,
+		font,
+		data.taxpayerSpecialRateIncome === "no",
+		[555.96, 367.68, 568.68, 376.32]
+	)
 	check(page, font, data.taxpayerTaxRate === "graduated", 61, 74, 394.4)
 	check(page, font, data.taxpayerTaxRate === "eight-percent", 61, 74, 426.5)
 	check(page, font, data.taxpayerDeductionMethod === "itemized", 223.5, 236.5, 394.4)
@@ -524,6 +681,12 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 }
 
 function drawPageHeader(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
+	if (page.doc.getPages().indexOf(page) === 1) {
+		characters(page, font, pdfTinDigits(data.taxpayerTin), PAGE_TWO_TIN_CELLS, 93.02)
+		textInCells(page, font, data.taxpayerLastName, PAGE_TWO_NAME_CELLS, 93.02)
+		return
+	}
+
 	tin(
 		page,
 		font,

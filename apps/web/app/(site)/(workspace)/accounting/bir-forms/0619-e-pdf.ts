@@ -90,20 +90,13 @@ const TEXT_PLACEMENTS = {
 		align: "center",
 	},
 	taxAgentAccreditationNo: { x: 131.78, width: 143.78, fieldBottom: 592.63, size: 7 },
-	cashBankAgency: { x: 117.62, width: 71.4, fieldBottom: 637.18, size: 7, bottomGap: 8.25 },
-	cashNumber: { x: 189.5, width: 86.31, fieldBottom: 637.18, size: 7, bottomGap: 8.25 },
+	cashBankAgency: { x: 117.62, width: 71.4, fieldBottom: 637.18, size: 7 },
+	cashNumber: { x: 189.5, width: 86.31, fieldBottom: 637.18, size: 7 },
 	cashAmount: { x: 392.35, width: 200.69, fieldBottom: 637.18, size: 8, align: "right" },
-	checkBankAgency: { x: 117.62, width: 71.4, fieldBottom: 655.42, size: 7, bottomGap: 8.25 },
-	checkNumber: { x: 189.5, width: 86.31, fieldBottom: 655.42, size: 7, bottomGap: 8.25 },
+	checkBankAgency: { x: 117.62, width: 71.4, fieldBottom: 655.42, size: 7 },
+	checkNumber: { x: 189.5, width: 86.31, fieldBottom: 655.42, size: 7 },
 	checkAmount: { x: 392.35, width: 200.69, fieldBottom: 655.42, size: 8, align: "right" },
-	taxDebitMemoBankAgency: {
-		x: 117.62,
-		width: 71.4,
-		fieldBottom: 673.66,
-		size: 6.5,
-		bottomGap: 8.25,
-	},
-	taxDebitMemoNumber: { x: 189.5, width: 86.31, fieldBottom: 673.66, size: 7, bottomGap: 8.25 },
+	taxDebitMemoNumber: { x: 189.5, width: 86.31, fieldBottom: 673.66, size: 7 },
 	taxDebitMemoAmount: {
 		x: 392.35,
 		width: 200.69,
@@ -111,9 +104,9 @@ const TEXT_PLACEMENTS = {
 		size: 8,
 		align: "right",
 	},
-	othersParticulars: { x: 18.36, width: 98.78, fieldBottom: 703.78, size: 7, bottomGap: 8.25 },
-	othersBankAgency: { x: 117.62, width: 71.4, fieldBottom: 703.78, size: 7, bottomGap: 8.25 },
-	othersNumber: { x: 189.5, width: 86.31, fieldBottom: 703.78, size: 7, bottomGap: 8.25 },
+	othersParticulars: { x: 18.36, width: 98.78, fieldBottom: 703.78, size: 7 },
+	othersBankAgency: { x: 117.62, width: 71.4, fieldBottom: 703.78, size: 7 },
+	othersNumber: { x: 189.5, width: 86.31, fieldBottom: 703.78, size: 7 },
 	othersAmount: { x: 392.35, width: 200.69, fieldBottom: 703.78, size: 8, align: "right" },
 } as const satisfies Record<string, TextPlacement>
 
@@ -138,8 +131,8 @@ const SEGMENTED_CELLS = {
 	],
 	rdoCode: equalCells(536.38, 579.1, 3),
 	zipCode: equalCells(536.38, 593.04, 4),
-	accreditationDateOfIssue: equalCells(348.55, 435.07, 8),
-	accreditationDateOfExpiry: equalCells(507.58, 593.04, 8),
+	accreditationDateOfIssue: equalCells(348.55, 435.07, 10),
+	accreditationDateOfExpiry: equalCells(507.58, 593.04, 10),
 	cashDate: PAYMENT_DATE_CELLS,
 	checkDate: PAYMENT_DATE_CELLS,
 	taxDebitMemoDate: PAYMENT_DATE_CELLS,
@@ -152,15 +145,6 @@ const AMOUNT_GRID = {
 	decimalLeft: 564.7,
 	right: 594.48,
 	wholeColumns: 11,
-} as const
-
-const CHECK_PLACEMENTS = {
-	amendedYes: [282.36, 648.8],
-	amendedNo: [325.92, 648.8],
-	taxesWithheldYes: [383.52, 648.8],
-	taxesWithheldNo: [427.08, 648.8],
-	categoryPrivate: [452.16, 519.25],
-	categoryGovernment: [523.2, 519.25],
 } as const
 
 function sanitizePdfText(value: string) {
@@ -216,9 +200,10 @@ function drawCharactersInCells(
 	font: PDFFont,
 	value: string,
 	cells: readonly CharacterCell[],
-	fieldBottom: number
+	fieldBottom: number,
+	digitsOnly = true
 ) {
-	const normalized = value.replace(/\D/g, "")
+	const normalized = digitsOnly ? value.replace(/\D/g, "") : value
 	assertPdfTextFits(normalized, cells.length)
 	const size = 8
 	const y = baselineForFieldBottom(font, size, fieldBottom)
@@ -234,13 +219,32 @@ function drawCharactersInCells(
 	}
 }
 
-function drawCheck(page: PDFPage, font: PDFFont, checked: boolean, x: number, y: number) {
-	if (checked) page.drawText("X", { x, y, font, size: 9 })
+function drawCenteredCheck(
+	page: PDFPage,
+	font: PDFFont,
+	checked: boolean,
+	[left, top, right, bottom]: readonly [number, number, number, number]
+) {
+	if (!checked) return
+	const size = 9
+	page.drawText("X", {
+		x: (left + right - font.widthOfTextAtSize("X", size)) / 2,
+		y: PDF_PAGE_HEIGHT - (top + bottom) / 2 - font.heightAtSize(size, { descender: false }) / 2,
+		font,
+		size,
+	})
 }
 
 function dateDigits(value: string) {
 	const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/)
 	return match ? `${match[2]}${match[3]}${match[1]}` : value.replace(/\D/g, "").slice(0, 8)
+}
+
+function dateText(value: string) {
+	const digits = dateDigits(value)
+	return digits.length === 8
+		? `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`
+		: digits
 }
 
 function monthDigits(value: string) {
@@ -307,18 +311,37 @@ export async function buildFilledBir0619E(
 		nonIndividualSignatoryName: data.nonIndividualSignatoryName,
 		nonIndividualTitleAndTin: pdfSignatoryDetails(data.nonIndividualTitle, data.nonIndividualTin),
 		taxAgentAccreditationNo: data.taxAgentAccreditationNo,
-		cashBankAgency: data.cashBankAgency,
-		cashNumber: data.cashNumber,
-		checkBankAgency: data.checkBankAgency,
-		checkNumber: data.checkNumber,
-		taxDebitMemoBankAgency: data.taxDebitMemoBankAgency,
-		taxDebitMemoNumber: data.taxDebitMemoNumber,
-		othersParticulars: data.othersParticulars,
-		othersBankAgency: data.othersBankAgency,
-		othersNumber: data.othersNumber,
 	} as const
 	for (const [key, value] of Object.entries(plainText)) {
 		drawPlacedText(page, font, value, TEXT_PLACEMENTS[key as keyof typeof TEXT_PLACEMENTS])
+	}
+
+	const paymentText = [
+		[data.cashBankAgency, TEXT_PLACEMENTS.cashBankAgency, 5],
+		[data.cashNumber, TEXT_PLACEMENTS.cashNumber, 6],
+		[data.checkBankAgency, TEXT_PLACEMENTS.checkBankAgency, 5],
+		[data.checkNumber, TEXT_PLACEMENTS.checkNumber, 6],
+		// Row 21's bank/agency area is shaded in the official template.
+		[data.taxDebitMemoNumber, TEXT_PLACEMENTS.taxDebitMemoNumber, 6],
+		[data.othersParticulars, TEXT_PLACEMENTS.othersParticulars, 7],
+		[data.othersBankAgency, TEXT_PLACEMENTS.othersBankAgency, 5],
+		[data.othersNumber, TEXT_PLACEMENTS.othersNumber, 6],
+	] as const
+	for (const [value, placement, columns] of paymentText) {
+		drawPdfCharacterRows(
+			page,
+			font,
+			value,
+			[
+				{
+					left: placement.x,
+					right: placement.x + placement.width,
+					columns,
+					fieldBottom: placement.fieldBottom,
+				},
+			],
+			{ size: 8, overflow: "fit" }
+		)
 	}
 
 	const amounts = {
@@ -346,18 +369,12 @@ export async function buildFilledBir0619E(
 		)
 	}
 
-	const checks = {
-		amendedYes: data.amendedForm === "yes",
-		amendedNo: data.amendedForm === "no",
-		taxesWithheldYes: data.taxesWithheld === "yes",
-		taxesWithheldNo: data.taxesWithheld === "no",
-		categoryPrivate: data.category === "private",
-		categoryGovernment: data.category === "government",
-	} as const
-	for (const [key, checked] of Object.entries(checks)) {
-		const [x, y] = CHECK_PLACEMENTS[key as keyof typeof CHECK_PLACEMENTS]
-		drawCheck(page, font, checked, x, y)
-	}
+	drawCenteredCheck(page, font, data.category === "private", [445.44, 262.2, 458.76, 273.72])
+	drawCenteredCheck(page, font, data.category === "government", [516.48, 262.08, 529.8, 273.6])
+	drawCenteredCheck(page, font, data.amendedForm === "yes", [275.64, 134.4, 289.08, 145.8])
+	drawCenteredCheck(page, font, data.amendedForm === "no", [319.2, 134.4, 332.52, 145.92])
+	drawCenteredCheck(page, font, data.taxesWithheld === "yes", [376.8, 134.52, 390.24, 146.04])
+	drawCenteredCheck(page, font, data.taxesWithheld === "no", [420.6, 134.64, 433.92, 146.16])
 
 	drawCharactersInCells(page, font, monthDigits(data.monthOf), SEGMENTED_CELLS.monthOf, 150.86)
 	drawCharactersInCells(page, font, dateDigits(data.dueDate), SEGMENTED_CELLS.dueDate, 150.86)
@@ -398,16 +415,18 @@ export async function buildFilledBir0619E(
 	drawCharactersInCells(
 		page,
 		font,
-		dateDigits(data.accreditationDateOfIssue),
+		dateText(data.accreditationDateOfIssue),
 		SEGMENTED_CELLS.accreditationDateOfIssue,
-		592.63
+		592.63,
+		false
 	)
 	drawCharactersInCells(
 		page,
 		font,
-		dateDigits(data.accreditationDateOfExpiry),
+		dateText(data.accreditationDateOfExpiry),
 		SEGMENTED_CELLS.accreditationDateOfExpiry,
-		592.63
+		592.63,
+		false
 	)
 	drawCharactersInCells(page, font, dateDigits(data.cashDate), SEGMENTED_CELLS.cashDate, 637.18)
 	drawCharactersInCells(page, font, dateDigits(data.checkDate), SEGMENTED_CELLS.checkDate, 655.42)

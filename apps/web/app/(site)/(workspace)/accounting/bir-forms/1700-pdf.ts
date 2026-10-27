@@ -175,6 +175,22 @@ function drawCheck(
 	})
 }
 
+function drawCenteredCheck(
+	page: PDFPage,
+	font: PDFFont,
+	checked: boolean,
+	[left, top, right, bottom]: readonly [number, number, number, number]
+) {
+	if (!checked) return
+	const size = 8
+	page.drawText("X", {
+		x: (left + right - font.widthOfTextAtSize("X", size)) / 2,
+		y: PDF_PAGE_HEIGHT - (top + bottom) / 2 - font.heightAtSize(size, { descender: false }) / 2,
+		font,
+		size,
+	})
+}
+
 function dateText(value: string) {
 	const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/)
 	return match ? `${match[2]}/${match[3]}/${match[1]}` : value
@@ -305,14 +321,19 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1700FormData) {
 		[{ left: 13.58, right: 199.25, columns: 13, fieldBottom: 332.81 }],
 		{ size: 7 }
 	)
-	drawCheck(page, font, data.civilStatus === "single", 241.61, 254.57, 329.45)
-	drawCheck(page, font, data.civilStatus === "married", 327.17, 340.13, 329.45)
-	drawCheck(page, font, data.civilStatus === "legally-separated", 416.35, 429.31, 329.45)
-	drawCheck(page, font, data.civilStatus === "widowed", 523.06, 536.02, 329.45)
-	drawCheck(page, font, data.spouseHasIncome === "yes", 196.13, 209.09, 345.89)
-	drawCheck(page, font, data.spouseHasIncome === "no", 267.17, 280.13, 345.89)
-	drawCheck(page, font, data.filingStatus === "joint", 429.43, 442.39, 345.89)
-	drawCheck(page, font, data.filingStatus === "separate", 502.9, 515.86, 345.89)
+	drawCenteredCheck(page, font, data.civilStatus === "single", [242.09, 313.49, 256.13, 326.69])
+	drawCenteredCheck(page, font, data.civilStatus === "married", [328.75, 313.49, 342.67, 326.69])
+	drawCenteredCheck(
+		page,
+		font,
+		data.civilStatus === "legally-separated",
+		[417.07, 313.49, 431.83, 326.69]
+	)
+	drawCenteredCheck(page, font, data.civilStatus === "widowed", [522.94, 313.49, 539.02, 326.69])
+	drawCenteredCheck(page, font, data.spouseHasIncome === "yes", [196.73, 332.81, 210.41, 345.41])
+	drawCenteredCheck(page, font, data.spouseHasIncome === "no", [268.13, 332.81, 281.93, 345.41])
+	drawCenteredCheck(page, font, data.filingStatus === "joint", [429.91, 332.81, 444.67, 345.41])
+	drawCenteredCheck(page, font, data.filingStatus === "separate", [503.38, 332.81, 519.46, 345.41])
 
 	drawTin(page, font, data.spouseTin, 392.81, [
 		[41.16, 83.18],
