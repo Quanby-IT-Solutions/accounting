@@ -42,6 +42,8 @@ import {
 } from "./1701-ms-model"
 import { BIR_1701_MS_TEMPLATE_URL } from "./1701-ms-pdf"
 
+const PAYMENT_LABELS = ["Cash / Bank Debit Advice", "Check", "Tax Debit Memo", "Others"] as const
+
 type Props = {
 	open: boolean
 	editing: boolean
@@ -849,36 +851,36 @@ export function Bir1701MsFormModal({
 
 			<Section title="Part III - Details of Payment">
 				{form.paymentRows.map((row, index) => (
-					<Group key={index} title={row.particulars}>
+					<Group key={index} title={PAYMENT_LABELS[index] ?? "Others"}>
 						<Fields>
 							<TextControl
 								id={`ms-payment-${index}-particulars`}
-								label={`${index === 0 ? "Cash / Bank Debit Advice" : index === 1 ? "Check" : index === 2 ? "Tax Debit Memo" : "Others"} - Particulars`}
+								label={`${PAYMENT_LABELS[index] ?? "Others"} - Particulars`}
 								value={row.particulars}
 								onChange={value => setPayment(index, "particulars", value)}
 							/>
 							<TextControl
 								id={`ms-payment-${index}-bank`}
-								label={`${index === 0 ? "Cash / Bank Debit Advice" : index === 1 ? "Check" : index === 2 ? "Tax Debit Memo" : "Others"} - Drawee Bank / Agency`}
+								label={`${PAYMENT_LABELS[index] ?? "Others"} - Drawee Bank / Agency`}
 								value={row.draweeBank}
 								onChange={value => setPayment(index, "draweeBank", value)}
 							/>
 							<TextControl
 								id={`ms-payment-${index}-number`}
-								label={`${row.particulars} - Number`}
+								label={`${PAYMENT_LABELS[index] ?? "Others"} - Number`}
 								value={row.number}
 								onChange={value => setPayment(index, "number", value)}
 							/>
 							<TextControl
 								id={`ms-payment-${index}-date`}
-								label={`${row.particulars} - Date`}
+								label={`${PAYMENT_LABELS[index] ?? "Others"} - Date`}
 								type="date"
 								value={row.date}
 								onChange={value => setPayment(index, "date", value)}
 							/>
 							{amount(
 								`ms-payment-${index}-amount`,
-								`${row.particulars} - Amount`,
+								`${PAYMENT_LABELS[index] ?? "Others"} - Amount`,
 								row.amount,
 								value => setPayment(index, "amount", value)
 							)}
