@@ -24,12 +24,96 @@ const PAGE_HEIGHT = 936
 const BOTTOM_GAP = 2.25
 type Cell = readonly [number, number]
 
+const CONTACT_CELLS: readonly Cell[] = [
+	[18.72, 33.12],
+	[33.36, 48.24],
+	[48.48, 63.38],
+	[63.62, 78.5],
+	[78.74, 93.74],
+	[93.98, 108.86],
+	[109.1, 123.98],
+	[124.22, 139.22],
+	[139.46, 154.34],
+	[154.58, 169.46],
+	[169.7, 184.58],
+]
+const EMAIL_CELLS: readonly Cell[] = [
+	[185.06, 199.85],
+	[200.09, 214.97],
+	[215.21, 230.21],
+	[230.45, 245.33],
+	[245.57, 260.45],
+	[260.69, 275.69],
+	[275.93, 290.81],
+	[291.05, 305.93],
+	[306.17, 321.17],
+	[321.41, 336.31],
+	[336.55, 351.43],
+	[351.67, 366.67],
+	[366.91, 381.79],
+	[382.03, 396.91],
+	[397.15, 412.03],
+	[412.27, 427.27],
+	[427.51, 442.39],
+	[442.63, 457.63],
+	[457.87, 472.78],
+	[473.02, 487.9],
+	[488.14, 503.02],
+	[503.26, 518.26],
+	[518.5, 533.38],
+	[533.62, 548.62],
+	[548.86, 563.74],
+	[563.98, 578.86],
+	[579.1, 593.52],
+]
+const ATTACHMENTS_CELLS: readonly Cell[] = [
+	[533.74, 548.62],
+	[548.86, 563.74],
+	[563.98, 578.74],
+]
+const PAYMENT_AMOUNT_CELLS: readonly Cell[] = [
+	[421.99, 435.79],
+	[436.03, 450.31],
+	[450.55, 464.14],
+	[465.58, 479.14],
+	[479.38, 493.54],
+	[493.78, 507.34],
+	[508.78, 522.34],
+	[522.58, 536.74],
+	[536.98, 550.54],
+	[551.98, 565.54],
+	[565.78, 579.94],
+	[580.18, 593.88],
+]
+
 function equalCells(left: number, right: number, count: number): Cell[] {
 	const width = (right - left) / count
 	return Array.from({ length: count }, (_, index) => [
 		left + width * index,
 		left + width * (index + 1),
 	])
+}
+
+function textInCells(
+	page: PDFPage,
+	font: PDFFont,
+	value: string,
+	cells: readonly Cell[],
+	fieldBottom: number
+) {
+	const text = clean(value).trim().toUpperCase()
+	if (text.length > cells.length)
+		throw new Error(`The text exceeds the ${cells.length}-character field capacity.`)
+	const size = 7
+	for (const [index, character] of [...text].entries()) {
+		const [left, right] = cells[index]!
+		page.drawText(character, {
+			x: (left + right - font.widthOfTextAtSize(character, size)) / 2,
+			y: baseline(font, size, fieldBottom),
+			font,
+			size,
+		})
+	}
 }
 
 function clean(value: string) {
@@ -186,16 +270,8 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702QFormData) {
 		{ left: 18.84, right: 472.78, columns: 30, fieldBottom: 292.37 },
 	])
 	characters(page, font, data.zipCode, equalCells(533.5, 593.52, 4), 292.37)
-	characterGrid(
-		page,
-		font,
-		normalizeBirContactNumber(data.contactNumber, 11),
-		23.4,
-		179.4,
-		11,
-		[315.2]
-	)
-	characterGrid(page, font, data.emailAddress, 190.2, 588.8, 26, [315.2])
+	textInCells(page, font, normalizeBirContactNumber(data.contactNumber, 11), CONTACT_CELLS, 322.61)
+	textInCells(page, font, data.emailAddress, EMAIL_CELLS, 322.61)
 	check(page, font, data.deductionMethod === "itemized", 135.7, 149.2, 338)
 	check(page, font, data.deductionMethod === "osd", 352, 365.4, 338)
 	check(page, font, data.availingTaxRelief === "yes", 178.8, 192.2, 356.3)
@@ -221,7 +297,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702QFormData) {
 	]
 	partTwo.forEach((value, index) => amount(page, font, value, 411.7, 181.8, partTwoBottoms[index]!))
 
-	characters(page, font, data.numberOfAttachments, equalCells(518.9, 593.5, 5), 685.5)
+	characters(page, font, data.numberOfAttachments, ATTACHMENTS_CELLS, 695.14)
 	text(page, font, data.president.name, 23.4, 247, 685.5, 6.8, "center")
 	text(page, font, data.treasurer.name, 281.1, 231.9, 685.5, 6.8, "center")
 	text(page, font, data.president.title, 93.5, 76.08, 710.02, 5.2)
@@ -233,7 +309,14 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1702QFormData) {
 	data.paymentRows.slice(0, 4).forEach((row, index) => {
 		const bottom = paymentBottoms[index]!
 		drawPaymentCharacterCells(page, font, row, bottom, index === 3 ? 828.24 : undefined)
-		amount(page, font, Number(row.amount.replaceAll(",", "")) || 0, 421.27, 172.61, bottom)
+		const paymentAmount = Math.round(Number(row.amount.replaceAll(",", "")) || 0).toString()
+		textInCells(
+			page,
+			font,
+			paymentAmount,
+			PAYMENT_AMOUNT_CELLS.slice(-paymentAmount.length),
+			bottom
+		)
 	})
 	text(page, font, data.machineValidationDetails, 23.4, 392.7, 904.7, 6)
 	text(page, font, data.receivingOfficeDetails, 426.9, 162.3, 904.7, 5.7)
