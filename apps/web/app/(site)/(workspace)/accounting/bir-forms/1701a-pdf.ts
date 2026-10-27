@@ -269,6 +269,86 @@ const CONTACT_CELLS: readonly Cell[] = [
 	[183.38, 197.33],
 ]
 
+const SPOUSE_NAME_CELLS: readonly Cell[] = [
+	[15.6, 28.68],
+	[28.92, 42.72],
+	[42.96, 56.52],
+	[56.76, 70.46],
+	[70.7, 84.5],
+	[84.74, 98.42],
+	[98.66, 112.7],
+	[112.94, 126.98],
+	[127.22, 141.38],
+	[141.62, 155.66],
+	[155.9, 170.06],
+	[170.3, 184.34],
+	[184.58, 198.65],
+	[198.89, 212.93],
+	[213.17, 227.33],
+	[227.57, 241.61],
+	[241.85, 256.13],
+	[256.37, 270.53],
+	[270.77, 284.93],
+	[285.17, 299.21],
+	[299.45, 313.73],
+	[313.97, 328.15],
+	[328.39, 342.55],
+	[342.79, 356.95],
+	[357.19, 371.71],
+	[371.95, 386.95],
+	[387.19, 402.07],
+	[402.31, 417.55],
+	[417.79, 433.15],
+	[433.39, 448.39],
+	[448.63, 463.54],
+	[463.78, 478.78],
+	[479.02, 492.94],
+	[493.18, 507.22],
+	[507.46, 524.02],
+	[524.26, 540.58],
+	[540.82, 554.86],
+	[555.1, 569.38],
+	[569.62, 583.9],
+	[584.14, 598.32],
+]
+const SPOUSE_CONTACT_CELLS: readonly Cell[] = [
+	[113.06, 126.98],
+	[127.22, 141.38],
+	[141.62, 155.66],
+	[155.9, 170.06],
+	[170.3, 184.34],
+	[184.58, 198.65],
+	[198.89, 212.93],
+	[213.17, 227.33],
+	[227.57, 241.61],
+	[241.85, 256.13],
+	[256.37, 270.41],
+]
+const SPOUSE_CITIZENSHIP_CELLS: readonly Cell[] = [
+	[342.91, 356.95],
+	[357.19, 371.71],
+	[371.95, 386.95],
+	[387.19, 402.07],
+	[402.31, 417.55],
+	[417.79, 433.15],
+	[433.39, 448.39],
+	[448.63, 463.54],
+	[463.78, 478.78],
+	[479.02, 492.94],
+	[493.18, 507.22],
+	[507.46, 524.02],
+	[524.26, 540.58],
+	[540.82, 554.86],
+	[555.1, 569.38],
+	[569.62, 583.9],
+	[584.14, 598.32],
+]
+const SPOUSE_RDO_CELLS: readonly Cell[] = [
+	[301.25, 315.41],
+	[315.65, 330.19],
+	[330.43, 344.35],
+]
+
 // Remove only preprinted value glyphs, preserving the template cell dividers.
 function clearPrintedTinValues(pdf: PDFDocument) {
 	const glyphBounds: readonly (readonly (readonly [number, number, number, number])[])[] = [
@@ -782,7 +862,7 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1701AFormData) {
 		[140.06, 181.94],
 		[201.8, 265.6],
 	])
-	characters(page, font, data.spouseRdoCode, equalCells(287.09, 330.31, 3), 737.86)
+	characters(page, font, data.spouseRdoCode, SPOUSE_RDO_CELLS, 737.86)
 	check(page, font, data.spouseType === "single-proprietor", 395.4, 408.4, 743.8)
 	check(page, font, data.spouseType === "professional", 496.1, 509.1, 743.8)
 
@@ -796,27 +876,15 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1701AFormData) {
 	if (selectedAtc) check(page, font, true, selectedAtc[0], selectedAtc[1], selectedAtc[2])
 	else if (data.spouseAtc.trim())
 		throw new Error("Select a supported spouse ATC before generating Form 1701A.")
-	drawPdfCharacterRows(
-		page,
-		font,
-		data.spouseName,
-		[{ left: 14.9, right: 598.3, columns: 40, fieldBottom: 798.46 }],
-		{ size: 7.5, bottomGap: 2.35 }
-	)
-	drawPdfCharacterRows(
+	textInCells(page, font, data.spouseName, SPOUSE_NAME_CELLS, 798.46)
+	textInCells(
 		page,
 		font,
 		normalizeBirContactNumber(data.spouseContactNumber, 11),
-		[{ left: 109.5, right: 262.2, columns: 11, fieldBottom: 813.36 }],
-		{ size: 7, bottomGap: 2.35 }
+		SPOUSE_CONTACT_CELLS,
+		813.36
 	)
-	drawPdfCharacterRows(
-		page,
-		font,
-		data.spouseCitizenship,
-		[{ left: 335, right: 595.8, columns: 18, fieldBottom: 813.36 }],
-		{ size: 7, bottomGap: 2.35 }
-	)
+	textInCells(page, font, data.spouseCitizenship, SPOUSE_CITIZENSHIP_CELLS, 813.36)
 	check(page, font, data.spouseClaimsForeignTaxCredits === "yes", 152.2, 165.2, 832)
 	check(page, font, data.spouseClaimsForeignTaxCredits === "no", 194.4, 207.4, 832)
 	drawPdfCharacterRows(
