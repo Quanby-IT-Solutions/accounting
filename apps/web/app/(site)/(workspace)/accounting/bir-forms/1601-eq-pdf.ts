@@ -97,9 +97,10 @@ function drawCharactersInCells(
 	font: PDFFont,
 	value: string,
 	cells: readonly CharacterCell[],
-	fieldBottom: number
+	fieldBottom: number,
+	digitsOnly = true
 ) {
-	const normalized = value.replace(/\D/g, "")
+	const normalized = digitsOnly ? value.replace(/\D/g, "") : value
 	assertPdfTextFits(normalized, cells.length)
 	const size = 7
 	const y = baselineForFieldBottom(font, size, fieldBottom)
@@ -147,8 +148,27 @@ function drawAmount(
 	)
 }
 
-function drawCheck(page: PDFPage, font: PDFFont, checked: boolean, x: number, y: number) {
-	if (checked) page.drawText("X", { x, y, font, size: 8 })
+function drawCheck(
+	page: PDFPage,
+	font: PDFFont,
+	checked: boolean,
+	[left, top, right, bottom]: readonly [number, number, number, number]
+) {
+	if (!checked) return
+	const size = 8
+	page.drawText("X", {
+		x: (left + right - font.widthOfTextAtSize("X", size)) / 2,
+		y: PDF_PAGE_HEIGHT - (top + bottom) / 2 - font.heightAtSize(size, { descender: false }) / 2,
+		font,
+		size,
+	})
+}
+
+function dateText(value: string) {
+	const digits = dateDigits(value)
+	return digits.length === 8
+		? `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`
+		: digits
 }
 
 const WITHHOLDING_ROW_BOTTOMS = [313.37, 330.89, 348.29, 365.81, 383.21, 400.73] as const
@@ -213,16 +233,16 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601EQFormData) {
 		{ size: 7 }
 	)
 
-	drawCheck(page, font, data.quarter === "1", 120.2, 812)
-	drawCheck(page, font, data.quarter === "2", 164.2, 812)
-	drawCheck(page, font, data.quarter === "3", 207.2, 812)
-	drawCheck(page, font, data.quarter === "4", 251.2, 812)
-	drawCheck(page, font, data.amendedReturn === "yes", 308.2, 812)
-	drawCheck(page, font, data.amendedReturn === "no", 352.2, 812)
-	drawCheck(page, font, data.taxesWithheld === "yes", 409.2, 812)
-	drawCheck(page, font, data.taxesWithheld === "no", 452.2, 812)
-	drawCheck(page, font, data.category === "private", 450.1, 687.3)
-	drawCheck(page, font, data.category === "government", 522.2, 687.3)
+	drawCheck(page, font, data.quarter === "1", [117.6, 114.12, 131.04, 125.64])
+	drawCheck(page, font, data.quarter === "2", [161.64, 114.48, 175.08, 126.0])
+	drawCheck(page, font, data.quarter === "3", [204.6, 114.6, 218.04, 126.0])
+	drawCheck(page, font, data.quarter === "4", [248.64, 114.12, 262.08, 125.64])
+	drawCheck(page, font, data.amendedReturn === "yes", [305.64, 114.48, 319.08, 126.0])
+	drawCheck(page, font, data.amendedReturn === "no", [349.56, 114.36, 363.0, 125.88])
+	drawCheck(page, font, data.taxesWithheld === "yes", [406.56, 114.12, 420.0, 125.64])
+	drawCheck(page, font, data.taxesWithheld === "no", [449.64, 114.24, 462.96, 125.76])
+	drawCheck(page, font, data.category === "private", [447.48, 238.08, 460.8, 249.6])
+	drawCheck(page, font, data.category === "government", [519.6, 238.08, 533.04, 249.6])
 
 	for (const [index, row] of data.withholdingRows.entries()) {
 		const fieldBottom = WITHHOLDING_ROW_BOTTOMS[index]!
@@ -263,9 +283,19 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601EQFormData) {
 		drawAmount(page, font, value, TOTAL_ROW_BOTTOMS[index]!)
 	}
 
-	drawCheck(page, font, data.overRemittanceDisposition === "refund", 193.8, 295.9)
-	drawCheck(page, font, data.overRemittanceDisposition === "tax-credit", 270, 295.9)
-	drawCheck(page, font, data.overRemittanceDisposition === "carryover", 415.8, 295.9)
+	drawCheck(page, font, data.overRemittanceDisposition === "refund", [191.16, 631.08, 204.6, 642.6])
+	drawCheck(
+		page,
+		font,
+		data.overRemittanceDisposition === "tax-credit",
+		[267.36, 631.08, 280.8, 642.6]
+	)
+	drawCheck(
+		page,
+		font,
+		data.overRemittanceDisposition === "carryover",
+		[413.16, 630.72, 426.48, 642.24]
+	)
 
 	drawPlacedText(page, font, data.individualSignatoryName, {
 		x: 20,
@@ -304,16 +334,18 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601EQFormData) {
 	drawCharactersInCells(
 		page,
 		font,
-		dateDigits(data.accreditationDateOfIssue),
-		equalCells(348.91, 433.51, 8),
-		747.7
+		dateText(data.accreditationDateOfIssue),
+		equalCells(348.91, 433.51, 10),
+		747.7,
+		false
 	)
 	drawCharactersInCells(
 		page,
 		font,
-		dateDigits(data.accreditationDateOfExpiry),
-		equalCells(506.5, 593.76, 8),
-		747.7
+		dateText(data.accreditationDateOfExpiry),
+		equalCells(506.5, 593.76, 10),
+		747.7,
+		false
 	)
 
 	const paymentRows = [
@@ -337,27 +369,18 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601EQFormData) {
 	const paymentBottoms = [789.94, 807.46, 825.72, 854.42] as const
 	for (const [index, row] of paymentRows.entries()) {
 		const fieldBottom = paymentBottoms[index]!
-		drawPlacedText(page, font, row[0], {
-			x: 18.36,
-			width: 99.98,
-			fieldBottom,
-			bottomGap: 8.25,
-			size: 6,
-		})
-		drawPlacedText(page, font, row[1], {
-			x: 119.78,
-			width: 70.2,
-			fieldBottom,
-			bottomGap: 8.25,
-			size: 5.5,
-		})
-		drawPlacedText(page, font, row[2], {
-			x: 191.42,
-			width: 84.38,
-			fieldBottom,
-			bottomGap: 8.25,
-			size: 6,
-		})
+		const textFields = [
+			[row[0], 18.36, 118.34, 7],
+			// The bank/agency area of row 34 is shaded in the template.
+			[index === 2 ? "" : row[1], 119.78, 189.98, 5],
+			[row[2], 191.42, 275.8, 6],
+		] as const
+		for (const [value, left, right, columns] of textFields) {
+			drawPdfCharacterRows(page, font, value, [{ left, right, columns, fieldBottom }], {
+				size: 7,
+				overflow: "fit",
+			})
+		}
 		drawCharactersInCells(
 			page,
 			font,
@@ -379,7 +402,28 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601EQFormData) {
 }
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1601EQFormData) {
-	drawCharactersInCells(page, font, pdfTinDigits(data.tin), equalCells(23.04, 213.05, 14), 128.42)
+	drawCharactersInCells(
+		page,
+		font,
+		pdfTinDigits(data.tin),
+		[
+			[18.36, 31.8],
+			[32.04, 46.2],
+			[46.44, 60.0],
+			[61.44, 74.9],
+			[75.14, 89.3],
+			[89.54, 103.1],
+			[104.54, 118.1],
+			[118.34, 132.38],
+			[132.62, 146.18],
+			[147.62, 161.18],
+			[161.42, 175.46],
+			[175.7, 189.86],
+			[190.1, 204.29],
+			[204.53, 218.45],
+		],
+		127.58
+	)
 	drawPdfCharacterRows(
 		page,
 		font,
