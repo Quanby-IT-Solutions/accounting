@@ -124,7 +124,11 @@ test("company TIN validation requires exactly five digits in the final group", (
 	const props = page(`${accounting}/company-profile/page.tsx`, "default", async () => ({
 		ok: true,
 	}))
-	const draft = props.deriveDraft({ businessTaxRegime: "Non-VAT", status: "Draft" })
+	const draft = props.deriveDraft({
+		businessTaxRegime: "Non-VAT",
+		issuingScope: "Goods and Services",
+		status: "Draft",
+	})
 	for (const tin of ["248-732-649-00000", "248-732-649-01234", "248-732-649-12345"]) {
 		assert.equal(props.validateDraft({ ...draft, tin }, []), null, tin)
 	}
@@ -140,6 +144,57 @@ test("company TIN validation requires exactly five digits in the final group", (
 			"TIN must be in the format 000-000-000-00000.",
 			tin
 		)
+	}
+})
+
+test("Company Profile normalizes supported saved issuing-scope aliases to selectable labels", async () => {
+	for (const [savedScope, expected] of [
+		["Goods And Services", "Goods and Services"],
+		["GOODS AND SERVICES", "Goods and Services"],
+		["goods_and_services", "Goods and Services"],
+		["Goods", "Goods"],
+		["GOODS_ONLY", "Goods"],
+		["Service", "Service"],
+		["Services Only", "Service"],
+		["services_only", "Service"],
+		["Service Only", "Service"],
+	]) {
+		const record = { id: "company-a", status: "Active", issuingScope: savedScope }
+		const props = page(`${accounting}/company-profile/page.tsx`, "default", async () => ({
+			ok: true,
+			json: async () => ({ records: [record] }),
+		}))
+		const loaded = await props.initialLoad()
+		assert.equal(loaded.records[0].issuingScope, expected, savedScope)
+		assert.equal(
+			record.issuingScope,
+			savedScope,
+			"normalizing a read must not mutate the response record"
+		)
+		const draft = props.deriveDraft({
+			...record,
+			businessTaxRegime: "Non-VAT",
+			issuingScope: savedScope,
+		})
+		assert.equal(draft.issuingScope, expected, savedScope)
+		assert.equal(props.getReadinessIssues(record).issuingScope, undefined, savedScope)
+		assert.equal(props.validateDraft(draft, []), null, savedScope)
+	}
+})
+
+test("Company Profile preserves blank and unsupported issuing scopes as issues instead of silently selecting mixed", async () => {
+	for (const savedScope of ["", "Retail and consulting"]) {
+		const record = { id: "company-a", status: "Active", issuingScope: savedScope }
+		const props = page(`${accounting}/company-profile/page.tsx`, "default", async () => ({
+			ok: true,
+			json: async () => ({ records: [record] }),
+		}))
+		const loaded = await props.initialLoad()
+		assert.equal(loaded.records[0].issuingScope, savedScope)
+		const draft = props.deriveDraft({ ...record, businessTaxRegime: "Non-VAT" })
+		assert.equal(draft.issuingScope, savedScope)
+		assert.match(props.getReadinessIssues(record).issuingScope, /issuing scope/i)
+		assert.match(props.validateDraft(draft, []), /issuing scope/i)
 	}
 })
 
@@ -195,6 +250,7 @@ test("certificate date and registering office reject invalid values without gues
 		tin: "24873264901234",
 		branchCode: "01234",
 		businessTaxRegime: "Non-VAT",
+		issuingScope: "Goods and Services",
 		status: "Draft",
 	})
 	for (const tinIssuanceDate of ["2023-02-29", "2020-04-31", "invalid"])
@@ -259,7 +315,11 @@ test("COR tax details retain Issuing Scope and distinguish taxpayer type from si
 		"registeredTaxTypes",
 	])
 		assert.equal(props.defaultDraft[key], undefined, `${key} has no invented certificate defaults`)
-	const draft = props.deriveDraft({ businessTaxRegime: "Non-VAT", status: "Draft" })
+	const draft = props.deriveDraft({
+		businessTaxRegime: "Non-VAT",
+		issuingScope: "Goods and Services",
+		status: "Draft",
+	})
 	assert.equal(props.validateDraft({ ...draft, registeredTaxTypes: "[]" }, []), null)
 	assert.equal(
 		props.validateDraft(
@@ -489,7 +549,12 @@ for (const consumer of consumers) {
 
 	test(`${consumer.name} reads current server rows without cache reuse`, async () => {
 		const requests = []
-		const record = { id: "42", status: "For Review", name: "Updated on server" }
+		const record = {
+			id: "42",
+			status: "For Review",
+			name: "Updated on server",
+			...(consumer.name === "company profile" ? { issuingScope: "Goods and Services" } : {}),
+		}
 		const props = page(consumer.path, consumer.exportName, async (url, options) => {
 			requests.push({ url, options })
 			return { ok: true, json: async () => ({ records: [record] }) }

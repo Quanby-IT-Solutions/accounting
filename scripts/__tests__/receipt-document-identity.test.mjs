@@ -107,7 +107,7 @@ for (const templateType of types) {
 			assert.doesNotMatch(html, /(?:^|[>\s])VAT REGISTERED TIN/)
 			if (templateType === "payment_receipt") assert.match(html, /PAYMENT RECEIPT/)
 			else {
-				assert.match(html, /NON-VAT INVOICE/)
+				assert.doesNotMatch(html, /class="qb-receipt-vat-title"/)
 				assert.doesNotMatch(html, /VAT INVOICE - (?:ZERO-RATED|VAT EXEMPT) SALE/)
 			}
 		}
@@ -124,6 +124,31 @@ for (const templateType of types) {
 			assert.doesNotMatch(html, /VAT INVOICE|VAT-EXEMPT SALE|ZERO-RATED SALE/)
 		}
 	})
+}
+
+for (const templateType of types.filter(type => type !== "payment_receipt")) {
+	for (const documentLabel of ["Sales Invoice", "Service Invoice"]) {
+		test(`${templateType} keeps ${documentLabel} and seller registration inside the document without an outside heading`, () => {
+			for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
+				const html = render(
+					{ ...receipt, documentLabel, sellerVatRegistrationType: "non_vat" },
+					{ ...DEFAULT_RECEIPT_TEMPLATE, templateType }
+				)
+				assert.match(
+					html,
+					/<article class="qb-receipt-document"[^>]*>\s*<section class="qb-receipt-form">/
+				)
+				assert.doesNotMatch(html, /class="qb-receipt-vat-title"|NON-VAT INVOICE/)
+				assert.match(html, /NON-VAT REGISTERED TIN 123-456-789-00000/)
+				assert.match(
+					html,
+					new RegExp(
+						`<span class="qb-receipt-title-kind">${documentLabel === "Sales Invoice" ? "SALES" : "SERVICE"}</span><span class="qb-receipt-title-main">INVOICE</span>`
+					)
+				)
+			}
+		})
+	}
 }
 
 for (const templateType of ["vat_invoice", "vat_exempt_invoice", "vat_zero_rated_invoice"]) {

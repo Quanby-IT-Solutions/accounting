@@ -635,6 +635,71 @@ test("profile readiness corrects live without replacing genuine in-progress comp
 	assert.equal(server.requests.length, 0, "live correction feedback must not save automatically")
 })
 
+for (const [savedScope, expected] of [
+	["Goods And Services", "Goods and Services"],
+	["GOODS AND SERVICES", "Goods and Services"],
+	["goods_and_services", "Goods and Services"],
+	["Goods", "Goods"],
+	["GOODS_ONLY", "Goods"],
+	["Service", "Service"],
+	["Services Only", "Service"],
+	["services_only", "Service"],
+	["Service Only", "Service"],
+]) {
+	test(`saved Issuing Scope ${savedScope} reviews and edits as ${expected} without a false warning`, async () => {
+		const server = companyProfileServer("Active", { issuingScope: savedScope })
+		const fixture = await mount(server, {}, "company-profile")
+		assert.equal(
+			visibleNodes(fixture.render()).find(
+				node =>
+					["Button", "button"].includes(node.type) &&
+					text(node) === "Issuing Scope" &&
+					node.props.onClick
+			),
+			undefined,
+			"a recognized saved scope must not produce a correction chip"
+		)
+		fixture.edit()
+		assert.equal(fixture.field("issuingScope").props.value, expected)
+		assertProfileIssue(fixture, "issuingScope", false)
+		assert.ok(
+			nodes(fixture.field("issuingScope")).some(
+				node => node.type === "option" && node.props.value === expected
+			),
+			"the normalized value must match an actual select option"
+		)
+		assert.equal(server.requests.length, 0, "normalizing for display must not write automatically")
+		await fixture.save()
+		fixture.render()
+		assert.equal(server.requests.length, 1)
+		assert.equal(server.requests[0].draft.issuingScope, expected)
+	})
+}
+
+for (const invalidScope of ["", "Retail and consulting"]) {
+	test(`${invalidScope ? "an unsupported" : "a blank"} saved Issuing Scope remains highlighted until explicitly corrected`, async () => {
+		const server = companyProfileServer("Active", { issuingScope: invalidScope })
+		const fixture = await mount(server, {}, "company-profile")
+		assert.ok(
+			visibleNodes(fixture.render()).some(
+				node =>
+					["Button", "button"].includes(node.type) &&
+					text(node) === "Issuing Scope" &&
+					node.props.onClick
+			),
+			"the saved review must expose the invalid scope"
+		)
+		fixture.edit()
+		assertProfileIssue(fixture, "issuingScope")
+		assert.notEqual(fixture.field("issuingScope").props.value, "Goods and Services")
+		fixture.set("tradeName", "Preserved draft while choosing a scope")
+		fixture.set("issuingScope", "Service")
+		assertProfileIssue(fixture, "issuingScope", false)
+		assert.equal(fixture.field("tradeName").props.value, "Preserved draft while choosing a scope")
+		assert.equal(server.requests.length, 0)
+	})
+}
+
 test("saved company review and its edit form explain the same live-readiness issues", async () => {
 	const server = companyProfileServer("Active", {
 		rdoCode: "",

@@ -1017,8 +1017,11 @@ for (const sellerVatRegistrationType of ["non_vat", "vat", "unconfigured"]) {
 		assert.equal(receipt.sellerVatRegistrationType, sellerVatRegistrationType)
 		const html = template.buildReceiptDocumentMarkup(receipt, template.DEFAULT_RECEIPT_TEMPLATE)
 		if (sellerVatRegistrationType === "non_vat") {
-			assert.match(html, /NON-VAT REGISTERED TIN 123-456-789-00000/)
-			assert.match(html, /NON-VAT INVOICE/)
+			assert.match(
+				html,
+				/<section class="qb-receipt-form">[\s\S]*NON-VAT REGISTERED TIN 123-456-789-00000/
+			)
+			assert.doesNotMatch(html, /class="qb-receipt-vat-title"|NON-VAT INVOICE/)
 		} else if (sellerVatRegistrationType === "vat") {
 			assert.match(html, /VAT REGISTERED TIN 123-456-789-00000/)
 			assert.doesNotMatch(html, /NON-VAT REGISTERED TIN/)

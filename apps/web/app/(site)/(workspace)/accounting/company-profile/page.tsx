@@ -104,7 +104,10 @@ async function loadCompanyProfile(): Promise<SetupLoadResult> {
 	if (!response.ok)
 		throw new Error(getApiErrorMessage(data, "Unable to load your company profile."))
 	return {
-		records: data.records ?? [],
+		records: (data.records ?? []).map(record => ({
+			...record,
+			issuingScope: issuingScopeLabel(String(record.issuingScope ?? "")),
+		})),
 		managedFields: {
 			posSupplierAccreditationNo: data.managedFields?.posSupplierAccreditationNo ?? "",
 		},
@@ -167,29 +170,31 @@ function validateRegisteredTaxes(value: string | undefined) {
 	return null
 }
 
-function goodsTitleRequired(scope: string) {
+function goodsTitleRequired(scope: string | null) {
 	return scope === "goods_only" || scope === "goods_and_services"
 }
 
-function servicesTitleRequired(scope: string) {
+function servicesTitleRequired(scope: string | null) {
 	return scope === "services_only" || scope === "goods_and_services"
 }
 
 function normalizeIssuingScope(scope: string) {
 	const normalized = scope.trim().toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ")
 	if (normalized === "goods" || normalized === "goods only") return "goods_only"
-	if (normalized === "service" || normalized === "services" || normalized === "services only") {
+	if (["service", "services", "service only", "services only"].includes(normalized)) {
 		return "services_only"
 	}
-	return "goods_and_services"
+	if (normalized === "goods and services") return "goods_and_services"
+	return null
 }
 
 function issuingScopeLabel(scope: string) {
-	return SCOPE_LABEL_BY_VALUE[normalizeIssuingScope(scope)] ?? "Goods and Services"
+	const normalized = normalizeIssuingScope(scope)
+	return normalized ? (SCOPE_LABEL_BY_VALUE[normalized] ?? scope.trim()) : scope.trim()
 }
 
 function expectedInvoiceTitle(scope: string) {
-	return INVOICE_TITLE_BY_SCOPE[normalizeIssuingScope(scope)] ?? "Invoice"
+	return INVOICE_TITLE_BY_SCOPE[normalizeIssuingScope(scope) ?? ""] ?? "Invoice"
 }
 
 function formatTin(value: unknown) {
@@ -202,12 +207,11 @@ function formatTin(value: unknown) {
 }
 
 function deriveBirDraft(draft: SetupRecord): SetupRecord {
-	const scope = normalizeIssuingScope(String(draft.issuingScope ?? "Goods and Services"))
 	return {
 		...draft,
 		logoAlt: `${draft.tradeName || draft.legalName || "Company"} logo`,
 		tin: formatTin(draft.tin),
-		issuingScope: issuingScopeLabel(scope),
+		issuingScope: issuingScopeLabel(String(draft.issuingScope ?? "")),
 		invoiceStrategy: "single_mixed",
 		defaultGoodsInvoiceTitle: "Sales Invoice",
 		defaultServicesInvoiceTitle: "Service Invoice",
@@ -253,6 +257,8 @@ function getCompanyProfileReadinessIssues(record: SetupRecord): Record<string, s
 		issues.registeredEmail = "Enter a valid Registered Email address."
 	if (record.taxRelief === "yes" && !record.taxReliefDetails?.trim())
 		issues.taxReliefDetails = "Enter the details or legal basis for the tax relief you selected."
+	if (!normalizeIssuingScope(String(record.issuingScope ?? "")))
+		issues.issuingScope = "Choose Goods, Service, or Goods and Services for Issuing Scope."
 	const taxError = validateRegisteredTaxes(record.registeredTaxTypes)
 	if (taxError) issues.registeredTaxTypes = taxError
 	return issues
@@ -298,7 +304,7 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 		{
 			label: "Issuing scope set",
 			detail: "The goods/services issuing scope is configured for invoices.",
-			met: Boolean(active && hasValue(active, "issuingScope")),
+			met: Boolean(active && scope),
 		},
 		{
 			label: "BIR invoice title matches issuing scope",
@@ -306,6 +312,7 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 				"Goods use Sales Invoice, services use Service Invoice, and combined goods/services use Invoice.",
 			met: Boolean(
 				active &&
+				scope &&
 				(!goodsTitleRequired(scope) || active.defaultGoodsInvoiceTitle === "Sales Invoice") &&
 				(!servicesTitleRequired(scope) || active.defaultServicesInvoiceTitle === "Service Invoice")
 			),
@@ -654,6 +661,7 @@ export default function CompanyProfilePage() {
 					return "Choose VAT registered or Non-VAT before saving the company profile."
 				}
 				const scope = normalizeIssuingScope(String(draft.issuingScope ?? ""))
+				if (!scope) return "Choose Goods, Service, or Goods and Services for Issuing Scope."
 				const expectedTitle = expectedInvoiceTitle(scope)
 				if (
 					goodsTitleRequired(scope) &&

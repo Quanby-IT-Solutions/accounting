@@ -258,23 +258,6 @@ export function buildReceiptDocumentMarkup(
 	const totalAmountDue =
 		receipt.totalAmountDue ??
 		Math.max(amountNetOfVat - scPwdDiscount - withholdingTax + additionalVat, 0)
-	const formTitle = isPaymentReceipt
-		? "PAYMENT RECEIPT"
-		: sellerRegistrationUnknown
-			? "INVOICE"
-			: sellerIsNonVat
-				? isMixedNonVat
-					? "NON-VAT INVOICE<br />MIXED SALES TRANSACTION"
-					: "NON-VAT INVOICE"
-				: isZeroRated
-					? "VAT INVOICE - ZERO-RATED SALE"
-					: isVatExempt
-						? "VAT INVOICE - VAT EXEMPT SALE"
-						: "VAT INVOICE"
-	const formTitleMarkup =
-		formTitle === "VAT INVOICE" || formTitle === "INVOICE"
-			? ""
-			: `<div class="qb-receipt-vat-title">${formTitle}</div>`
 	const titleSubtitle =
 		sellerIsNonVat || sellerRegistrationUnknown
 			? ""
@@ -356,7 +339,7 @@ export function buildReceiptDocumentMarkup(
 	if (isPaymentReceipt) {
 		return `
 		<article class="qb-receipt-document" style="--qb-receipt-accent:${escapeReceiptHtml(settings.accentColor)}">
-			${formTitleMarkup}
+			<div class="qb-receipt-vat-title">PAYMENT RECEIPT</div>
 
 			<section class="qb-receipt-form qb-payment-receipt-form">
 				<div class="qb-receipt-blue-rule"></div>
@@ -492,8 +475,6 @@ export function buildReceiptDocumentMarkup(
 
 	return `
 		<article class="qb-receipt-document" style="--qb-receipt-accent:${escapeReceiptHtml(settings.accentColor)}">
-			${formTitleMarkup}
-
 			<section class="qb-receipt-form">
 				<div class="qb-receipt-blue-rule"></div>
 				<header class="qb-receipt-header">

@@ -153,8 +153,7 @@ export async function buildInvoicePdfHtml(
 			display: flex; flex-direction: column;
 		}
 		.qb-receipt-preview-fit .qb-receipt-form {
-			/* Non-VAT and special-sale headings sit above the form. Reserve their
-			   height within A4 instead of adding them to a full-page form. */
+			/* Fill the printable page while retaining room for any receipt heading. */
 			display: flex; flex-direction: column;
 			flex: 1 1 auto; min-height: 0; height: auto;
 		}

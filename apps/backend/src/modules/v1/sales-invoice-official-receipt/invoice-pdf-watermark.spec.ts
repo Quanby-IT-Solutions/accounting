@@ -26,6 +26,26 @@ const receipt: ReceiptPreviewData = {
 }
 
 describe("draft invoice PDF watermark", () => {
+	it.each(["Sales Invoice", "Service Invoice"])(
+		"keeps the Non-VAT %s title and seller identity inside the PDF document without an outside heading",
+		async documentLabel => {
+			const html = await buildInvoicePdfHtml(
+				{
+					...receipt,
+					documentLabel,
+					sellerTin: "123-456-789-00000",
+					sellerVatRegistrationType: "non_vat",
+				},
+				DEFAULT_RECEIPT_TEMPLATE
+			)
+			expect(html).not.toContain('class="qb-receipt-vat-title"')
+			expect(html).not.toContain("NON-VAT INVOICE")
+			expect(html).toContain("NON-VAT REGISTERED TIN 123-456-789-00000")
+			expect(html).toContain(
+				`<span class="qb-receipt-title-kind">${documentLabel === "Sales Invoice" ? "SALES" : "SERVICE"}</span><span class="qb-receipt-title-main">INVOICE</span>`
+			)
+		}
+	)
 	it.each(["vat", "non_vat"] as const)(
 		"marks a %s draft review PDF as not issued even when editable template draft badges are disabled",
 		async sellerVatRegistrationType => {
