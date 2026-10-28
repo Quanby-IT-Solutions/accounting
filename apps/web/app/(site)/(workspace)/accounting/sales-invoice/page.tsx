@@ -97,6 +97,7 @@ import {
 import {
 	DEFAULT_RECEIPT_TEMPLATE,
 	formatReceiptCurrency,
+	normalizeInvoiceNumberDigits,
 	type ReceiptPreviewData,
 	type ReceiptTemplateSettings,
 } from "@/features/sales-invoice-official-receipt/lib/receipt-template"
@@ -165,9 +166,8 @@ function taxConfigIdForItem(item: ProductServiceOption | null | undefined, taxes
 	return taxes.find(tax => tax.code === code)?.id ?? ""
 }
 
-function formatInvoiceSeriesPreview(prefix: string, serial: number) {
-	void prefix
-	return String(serial).padStart(6, "0")
+function formatInvoiceSeriesPreview(serial: number, digits: number) {
+	return String(serial).padStart(digits, "0")
 }
 
 function lookupById<T extends { id: string }>(
@@ -988,6 +988,19 @@ export default function SalesInvoicePage() {
 	const previewQuery = useSalesInvoicePreviewQuery(detailId, typeof detailId === "number")
 	const templateCompanyId = formState.companyId.trim()
 	const templateQuery = useReceiptTemplateQuery(templateCompanyId, !isPending)
+	const matchingTemplate =
+		templateQuery.data?.companyId === templateCompanyId &&
+		templateQuery.data.templateType === DEFAULT_RECEIPT_TEMPLATE.templateType
+			? templateQuery.data
+			: undefined
+	const templateSettingsError =
+		templateQuery.isError || (templateQuery.data && !matchingTemplate)
+			? "Unable to load invoice template settings for this company. Please retry."
+			: null
+	const templateSettingsLoading =
+		Boolean(templateCompanyId) &&
+		!templateSettingsError &&
+		(templateQuery.isLoading || templateQuery.isPending || !matchingTemplate)
 	const createMutation = useCreateSalesInvoiceMutation()
 	const updateMutation = useUpdateSalesInvoiceMutation()
 	const postMutation = usePostSalesInvoiceMutation()
@@ -1099,25 +1112,26 @@ export default function SalesInvoicePage() {
 	}, [isPending, issuingScope, session?.user?.id, realtimeRevision, settingsAttempt])
 
 	useEffect(() => {
-		if (!templateQuery.data) return
-		setCompanyName(templateQuery.data.sellerRegisteredName)
+		if (!matchingTemplate) return
+		setCompanyName(matchingTemplate.sellerRegisteredName)
 		setReceiptTemplate({
-			templateType: templateQuery.data.templateType,
-			brandName: templateQuery.data.brandName,
-			brandSubtitle: templateQuery.data.brandSubtitle,
-			logoUrl: templateQuery.data.logoUrl,
-			logoAlt: templateQuery.data.logoAlt,
-			sellerRegisteredName: templateQuery.data.sellerRegisteredName,
-			sellerTin: templateQuery.data.sellerTin,
-			sellerVatRegistrationType: templateQuery.data.sellerVatRegistrationType,
-			sellerAddress: templateQuery.data.sellerAddress,
+			templateType: matchingTemplate.templateType,
+			brandName: matchingTemplate.brandName,
+			brandSubtitle: matchingTemplate.brandSubtitle,
+			logoUrl: matchingTemplate.logoUrl,
+			logoAlt: matchingTemplate.logoAlt,
+			sellerRegisteredName: matchingTemplate.sellerRegisteredName,
+			sellerTin: matchingTemplate.sellerTin,
+			sellerVatRegistrationType: matchingTemplate.sellerVatRegistrationType,
+			sellerAddress: matchingTemplate.sellerAddress,
 			documentTitle,
-			accentColor: templateQuery.data.accentColor,
-			footerHtml: templateQuery.data.footerHtml,
-			showVatBreakdown: templateQuery.data.showVatBreakdown,
-			showDraftBadge: templateQuery.data.showDraftBadge,
+			accentColor: matchingTemplate.accentColor,
+			footerHtml: matchingTemplate.footerHtml,
+			showVatBreakdown: matchingTemplate.showVatBreakdown,
+			showDraftBadge: matchingTemplate.showDraftBadge,
+			invoiceNumberDigits: matchingTemplate.invoiceNumberDigits,
 		})
-	}, [documentTitle, templateQuery.data])
+	}, [documentTitle, matchingTemplate])
 
 	useEffect(() => {
 		let cancelled = false
@@ -1305,7 +1319,7 @@ export default function SalesInvoicePage() {
 
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "QAccounting", href: "/accounting" },
+		{ label: "Quanby Computerized Accounting System", href: "/accounting" },
 		{
 			label: accountingModule.category,
 			href: `/accounting?category=${getAccountingCategorySlug(accountingModule.category)}`,
@@ -1541,12 +1555,29 @@ export default function SalesInvoicePage() {
 	const previewSeriesNextNo = matchingInvoiceSeries?.nextNo ?? null
 	const previewSeriesStartNo = matchingInvoiceSeries?.startNo ?? null
 	const previewSeriesEndNo = matchingInvoiceSeries?.endNo ?? null
+	const invoiceNumberDigits =
+		formMode === "edit" && formState.invoiceNo
+			? Math.max(6, formState.invoiceNo.length)
+			: normalizeInvoiceNumberDigits(matchingTemplate?.invoiceNumberDigits)
+	const invoiceNumberLengthError =
+		formMode === "create" &&
+		matchingTemplate &&
+		!templateSettingsLoading &&
+		!templateSettingsError &&
+		previewSeriesNextNo !== null &&
+		String(previewSeriesNextNo).length > invoiceNumberDigits
+			? `The next invoice number needs more than ${invoiceNumberDigits} digits. Increase the invoice number digits in Invoice Template before saving.`
+			: null
 	const invoiceSeriesPreview =
 		previewSeriesPrefix !== null &&
 		previewSeriesPrefix !== undefined &&
 		previewSeriesNextNo !== null &&
 		previewSeriesNextNo !== undefined
-			? formatInvoiceSeriesPreview(previewSeriesPrefix, previewSeriesNextNo)
+			? formMode === "create" && (templateSettingsLoading || templateSettingsError)
+				? "Waiting for invoice template"
+				: invoiceNumberLengthError
+					? "Number exceeds configured digits"
+					: formatInvoiceSeriesPreview(previewSeriesNextNo, invoiceNumberDigits)
 			: "Not assigned"
 	const approvedSeriesPreview =
 		previewSeriesPrefix !== null &&
@@ -1555,7 +1586,9 @@ export default function SalesInvoicePage() {
 		previewSeriesStartNo !== undefined &&
 		previewSeriesEndNo !== null &&
 		previewSeriesEndNo !== undefined
-			? `${formatInvoiceSeriesPreview(previewSeriesPrefix, previewSeriesStartNo)} to ${formatInvoiceSeriesPreview(previewSeriesPrefix, previewSeriesEndNo)}`
+			? formMode === "create" && (templateSettingsLoading || templateSettingsError)
+				? "Waiting for invoice template"
+				: `${formatInvoiceSeriesPreview(previewSeriesStartNo, invoiceNumberDigits)} to ${formatInvoiceSeriesPreview(previewSeriesEndNo, invoiceNumberDigits)}`
 			: "-"
 	const draftReceiptPreview: ReceiptPreviewData = {
 		documentNo: (formMode === "edit" && formState.invoiceNo) || invoiceSeriesPreview,
@@ -1617,12 +1650,17 @@ export default function SalesInvoicePage() {
 		totalAmountDue: parseMoney(editorTotals.totalAmountDue),
 	}
 	const invoiceSettingsError =
-		issuingScopeError || setupOptionsError || (formMode === "create" ? invoiceSeriesError : null)
-	const invoiceSettingsLoading = issuingScopeLoading || setupOptionsLoading
+		issuingScopeError ||
+		setupOptionsError ||
+		templateSettingsError ||
+		(formMode === "create" ? invoiceSeriesError : null)
+	const invoiceSettingsLoading =
+		issuingScopeLoading || setupOptionsLoading || templateSettingsLoading
 	const needsInvoiceSeries = formMode === "create" && !matchingInvoiceSeries
 	const invoiceSettingsBlocked =
 		invoiceSettingsLoading ||
 		Boolean(invoiceSettingsError) ||
+		Boolean(invoiceNumberLengthError) ||
 		!issuingScope ||
 		!formState.companyId ||
 		(formMode === "create" && (invoiceSeriesLoading || needsInvoiceSeries))
@@ -2070,7 +2108,8 @@ export default function SalesInvoicePage() {
 		try {
 			if (invoiceSettingsBlocked)
 				throw new Error(
-					invoiceSettingsError ||
+					invoiceNumberLengthError ||
+						invoiceSettingsError ||
 						invoiceSeriesSetupMessage ||
 						"Wait for company invoice settings to load before saving."
 				)
@@ -3238,7 +3277,8 @@ export default function SalesInvoicePage() {
 												variant="outline"
 												size="sm"
 												onClick={() => {
-													if (issuingScopeError || setupOptionsError)
+													if (templateSettingsError) void templateQuery.refetch()
+													else if (issuingScopeError || setupOptionsError)
 														setSettingsAttempt(value => value + 1)
 													else setNumberingAttempt(value => value + 1)
 												}}
@@ -3246,6 +3286,17 @@ export default function SalesInvoicePage() {
 												Retry invoice settings
 											</Button>
 										</div>
+									) : null}
+									{invoiceNumberLengthError ? (
+										<p role="alert" className="text-destructive text-sm">
+											{invoiceNumberLengthError}{" "}
+											<a
+												href="/accounting/receipt-template"
+												className="underline underline-offset-4"
+											>
+												Open Invoice Template
+											</a>
+										</p>
 									) : null}
 									{formMode === "create" && matchingInvoiceSeries ? (
 										<section className="border-primary/20 bg-primary/5 space-y-3 rounded-md border p-4">
@@ -3305,8 +3356,15 @@ export default function SalesInvoicePage() {
 										</p>
 									) : null}
 									<div className="bg-muted/30 rounded-md border p-3">
-										{issuingScope && formState.companyId ? (
+										{issuingScope &&
+										formState.companyId &&
+										!templateSettingsLoading &&
+										!templateSettingsError ? (
 											<InvoicePdfPreview receipt={draftReceiptPreview} />
+										) : templateSettingsLoading ? (
+											<p role="status">Loading invoice template settings…</p>
+										) : templateSettingsError ? (
+											<p className="text-sm">Retry invoice settings to load the invoice preview.</p>
 										) : issuingScopeLoading ? (
 											<p role="status">Loading company invoice settings…</p>
 										) : (

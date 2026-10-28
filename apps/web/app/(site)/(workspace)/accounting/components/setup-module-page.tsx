@@ -394,7 +394,7 @@ export function SetupModulePage({
 
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "QAccounting", href: "/accounting" },
+		{ label: "Quanby Computerized Accounting System", href: "/accounting" },
 		{ label: category, href: categoryHref(category) },
 		{ label: shortTitle },
 	]

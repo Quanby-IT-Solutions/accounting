@@ -1,7 +1,45 @@
 export type SellerVatRegistrationType = "vat" | "non_vat" | "unconfigured"
 
+export const MIN_INVOICE_NUMBER_DIGITS = 6
+export const MAX_INVOICE_NUMBER_DIGITS = 12
+export const DEFAULT_INVOICE_NUMBER_DIGITS = 6
+export const MAX_INVOICE_SERIAL = 999_999_999_999
+
+export function isValidInvoiceNumberDigits(value: unknown): value is number {
+	return (
+		typeof value === "number" &&
+		Number.isInteger(value) &&
+		value >= MIN_INVOICE_NUMBER_DIGITS &&
+		value <= MAX_INVOICE_NUMBER_DIGITS
+	)
+}
+
+export function normalizeInvoiceNumberDigits(value: unknown): number {
+	return isValidInvoiceNumberDigits(value) ? value : DEFAULT_INVOICE_NUMBER_DIGITS
+}
+
+/** Format a new invoice number without truncating or exceeding the chosen length. */
+export function formatInvoiceNumber(
+	serial: number,
+	digits = DEFAULT_INVOICE_NUMBER_DIGITS
+): string {
+	if (!isValidInvoiceNumberDigits(digits)) {
+		throw new RangeError("Invoice number digits must be a whole number from 6 to 12.")
+	}
+	if (!Number.isSafeInteger(serial) || serial < 1 || serial > MAX_INVOICE_SERIAL) {
+		throw new RangeError("Invoice number must be a whole number from 1 to 999,999,999,999.")
+	}
+	if (serial >= 10 ** digits) {
+		throw new RangeError(
+			`Invoice number exceeds the configured ${digits}-digit length. Increase invoice number digits in Invoice Template before issuing this number.`
+		)
+	}
+	return String(serial).padStart(digits, "0")
+}
+
 export type ReceiptTemplateSettings = {
 	sellerVatRegistrationType?: SellerVatRegistrationType
+	invoiceNumberDigits: number
 	templateType:
 		| "vat_invoice"
 		| "non_vat_invoice"
@@ -102,6 +140,7 @@ export const RECEIPT_TEMPLATE_ACCENT_COLOR = "#000000"
 
 export const DEFAULT_RECEIPT_TEMPLATE: ReceiptTemplateSettings = {
 	templateType: "vat_invoice",
+	invoiceNumberDigits: DEFAULT_INVOICE_NUMBER_DIGITS,
 	brandName: "",
 	brandSubtitle: "",
 	logoUrl: "",
@@ -166,6 +205,7 @@ export function sanitizeReceiptTemplate(
 	return {
 		...DEFAULT_RECEIPT_TEMPLATE,
 		...input,
+		invoiceNumberDigits: normalizeInvoiceNumberDigits(input.invoiceNumberDigits),
 		sellerVatRegistrationType:
 			input.sellerVatRegistrationType === "vat" ||
 			input.sellerVatRegistrationType === "non_vat" ||

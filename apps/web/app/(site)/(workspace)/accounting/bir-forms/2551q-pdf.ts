@@ -452,7 +452,7 @@ export async function buildFilledBir2551Q(data: Bir2551QFormData, templateBytes?
 	drawPageTwo(output.getPage(1), font, data)
 	output.setTitle("BIR Form No. 2551Q - Quarterly Percentage Tax Return")
 	output.setSubject("Filled January 2018 ENCS BIR Form 2551Q")
-	output.setCreator("QAccounting")
+	output.setCreator("Quanby Computerized Accounting System")
 	return output.save()
 }
 

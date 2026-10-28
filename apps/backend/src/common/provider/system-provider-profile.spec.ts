@@ -16,6 +16,7 @@ describe("database-owned provider identity", () => {
 	it("reads the provider row and preserves date-only values without caching edits", async () => {
 		const execute = jest.fn().mockResolvedValue({ rows: [{ ...stored }] })
 		const first = await loadSystemProviderProfile({ execute } as never)
+		expect(first.softwareName).toBe("Provider Software")
 		expect(first.posSupplierAccreditationIssuedAt.toISOString()).toBe("2026-01-01T00:00:00.000Z")
 		expect(first.posSupplierAccreditationValidUntil.toISOString()).toBe("2031-01-01T00:00:00.000Z")
 		execute.mockResolvedValue({
@@ -24,6 +25,25 @@ describe("database-owned provider identity", () => {
 		const edited = await loadSystemProviderProfile({ execute } as never)
 		expect(edited).toMatchObject({ softwareVersion: "3.0", posSupplierTin: "111-222-333-000" })
 		expect(execute).toHaveBeenCalledTimes(2)
+	})
+	it.each([
+		"QAcctng",
+		"QAcctg",
+		"QAccounting",
+		"QAcctng POS + Accounting",
+		"QAcctg POS + Accounting",
+		"QAccounting POS + Accounting",
+		"Quanby POS + Accounting",
+		"  qACCTg  ",
+	])("displays the current system name for the legacy provider name %s", async softwareName => {
+		const execute = jest.fn().mockResolvedValue({ rows: [{ ...stored, softwareName }] })
+		const result = await loadSystemProviderProfile({ execute } as never)
+		expect(result).toMatchObject({
+			...stored,
+			softwareName: "Quanby Computerized Accounting System",
+			posSupplierAccreditationIssuedAt: new Date("2026-01-01T00:00:00Z"),
+			posSupplierAccreditationValidUntil: new Date("2031-01-01T00:00:00Z"),
+		})
 	})
 	it("reports missing configuration instead of accepting client-supplied or invented values", async () => {
 		await expect(

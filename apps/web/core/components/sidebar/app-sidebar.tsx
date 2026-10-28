@@ -382,9 +382,9 @@ export function AppSidebar({
 							size="xl"
 							className={styles.brandLink}
 							render={<Link href="/dashboard" />}
-							aria-label="QAccounting dashboard"
+							aria-label="Quanby Computerized Accounting System dashboard"
 						>
-							<QAccountingBrand className="gap-2.5 group-data-[collapsible=icon]:[&_[data-slot=brand-copy]]:hidden [&_[data-slot=brand-logo]]:size-10 [&_[data-slot=brand-logo]]:rounded-xl [&_[data-slot=brand-logo]]:p-1 group-data-[collapsible=icon]:[&_[data-slot=brand-logo]]:size-8 [&_[data-slot=brand-name]]:text-[17px] [&_[data-slot=brand-tagline]]:max-w-none [&_[data-slot=brand-tagline]]:text-[9px]" />
+							<QAccountingBrand className="gap-2.5 group-data-[collapsible=icon]:[&_[data-slot=brand-copy]]:hidden [&_[data-slot=brand-logo]]:size-10 [&_[data-slot=brand-logo]]:rounded-xl [&_[data-slot=brand-logo]]:p-1 group-data-[collapsible=icon]:[&_[data-slot=brand-logo]]:size-8 [&_[data-slot=brand-name]]:text-[13px] [&_[data-slot=brand-tagline]]:max-w-none [&_[data-slot=brand-tagline]]:text-[9px]" />
 						</SidebarMenuButton>
 					</SidebarMenuItem>
 				</SidebarMenu>

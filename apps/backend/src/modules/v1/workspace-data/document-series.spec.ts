@@ -169,7 +169,17 @@ describe("client invoice numbering setup", () => {
 	it.each(["startNo", "nextNo", "endNo"])(
 		"rejects an invalid or missing %s without writing",
 		async key => {
-			for (const value of [undefined, null, 0, -1, 1.5, 2_147_483_648, "00001", "invalid"]) {
+			for (const value of [
+				undefined,
+				null,
+				0,
+				-1,
+				1.5,
+				1_000_000_000_000,
+				Number.MAX_SAFE_INTEGER + 1,
+				"00001",
+				"invalid",
+			]) {
 				const db = fixture()
 				const response = await POST(session, request({ ...range, [key]: value }))
 				expect(response.status).toBe(400)
@@ -180,6 +190,20 @@ describe("client invoice numbering setup", () => {
 			}
 		}
 	)
+
+	it("preserves twelve-digit series numbers beyond the former integer limit", async () => {
+		const db = fixture()
+		const numbering = {
+			documentType: "sales_invoice",
+			startNo: 100_000_000_000,
+			nextNo: 123_456_789_012,
+			endNo: 999_999_999_999,
+		}
+		const response = await POST(session, request(numbering))
+		expect(response.status).toBe(201)
+		expect(db.values).toHaveBeenCalledWith(expect.objectContaining(numbering))
+		expect(await response.json()).toMatchObject({ series: numbering })
+	})
 
 	it.each([
 		[{ startNo: 6 }, /Starting number cannot be greater/],
@@ -524,7 +548,7 @@ describe("owned invoice numbering mutations", () => {
 		}
 	)
 
-	it.each([0, -1, 1.5, 2_147_483_648, null, "00003", {}, true])(
+	it.each([0, -1, 1.5, 1_000_000_000_000, Number.MAX_SAFE_INTEGER + 1, null, "00003", {}, true])(
 		"rejects invalid cursor values: %j",
 		async nextNo => {
 			const db = mutationFixture([savedSeries()])
@@ -532,6 +556,20 @@ describe("owned invoice numbering mutations", () => {
 			expect(db.transaction).not.toHaveBeenCalled()
 		}
 	)
+
+	it("advances a twelve-digit cursor without losing precision", async () => {
+		const db = mutationFixture([
+			savedSeries({
+				startNo: 100_000_000_000,
+				nextNo: 123_456_789_012,
+				endNo: 999_999_999_999,
+			}),
+		])
+		const response = await PATCH(session, request({ id: 1, nextNo: 999_999_999_999 }))
+		expect(response.status).toBe(200)
+		expect(db.state[0]).toMatchObject({ nextNo: 999_999_999_999, isActive: true })
+		expect(await response.json()).toMatchObject({ series: { nextNo: 999_999_999_999 } })
+	})
 
 	it("rejects malformed patch objects and notes before starting a write transaction", async () => {
 		for (const input of [null, [], { id: 1, notes: {} }]) {

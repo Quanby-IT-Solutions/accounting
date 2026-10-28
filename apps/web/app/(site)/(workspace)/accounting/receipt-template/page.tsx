@@ -25,6 +25,8 @@ import {
 import { ReceiptTemplateEditor } from "@/features/sales-invoice-official-receipt/components/receipt-template-editor"
 import {
 	DEFAULT_RECEIPT_TEMPLATE,
+	formatInvoiceNumber,
+	isValidInvoiceNumberDigits,
 	RECEIPT_TEMPLATE_ACCENT_COLOR,
 	type ReceiptPreviewData,
 	type ReceiptTemplateSettings,
@@ -47,7 +49,7 @@ const emptyTemplate: ReceiptTemplateSettings = {
 	sellerAddress: "",
 }
 const sampleReceipt: ReceiptPreviewData = {
-	documentNo: "5000001",
+	documentNo: "000001",
 	documentLabel: "INVOICE",
 	companyId: "",
 	sellerRegisteredName: "",
@@ -55,7 +57,7 @@ const sampleReceipt: ReceiptPreviewData = {
 	sellerTin: "",
 	sellerAddress: "",
 	sellerBranchCode: "00000",
-	sellerSoftwareVersion: "QAccounting v1.0.0",
+	sellerSoftwareVersion: "Quanby Computerized Accounting System v1.0.0",
 	branchId: "",
 	branchName: "Branch name",
 	branchAddress: "",
@@ -97,7 +99,10 @@ function sampleReceiptForTitle(
 		sellerVatRegistrationType: template.sellerVatRegistrationType,
 		sellerAddress: template.sellerAddress,
 		isDraft: true,
-		documentNo: templateType === "payment_receipt" ? "6000001" : "5000001",
+		documentNo:
+			templateType === "payment_receipt"
+				? "6000001"
+				: formatInvoiceNumber(1, template.invoiceNumberDigits),
 		documentLabel: documentTitle.toUpperCase(),
 		companyId,
 		salesType: templateType === "payment_receipt" ? "cash" : sampleReceipt.salesType,
@@ -109,7 +114,7 @@ function sampleReceiptForTitle(
 					: templateType === "non_vat_mixed_invoice"
 						? "Mixed Sales Transaction"
 						: templateType === "payment_receipt"
-							? "Payment for Invoice No. 5000001"
+							? `Payment for Invoice No. ${formatInvoiceNumber(1, template.invoiceNumberDigits)}`
 							: documentTitle === "Service Invoice"
 								? "Professional Service Fee"
 								: "Product / Service Line",
@@ -130,6 +135,7 @@ function templateSnapshot(template: ReceiptTemplateSettings) {
 		sellerTin: template.sellerTin,
 		sellerAddress: template.sellerAddress,
 		documentTitle: template.documentTitle,
+		invoiceNumberDigits: template.invoiceNumberDigits,
 		accentColor: RECEIPT_TEMPLATE_ACCENT_COLOR,
 		footerHtml: template.footerHtml,
 		showVatBreakdown: template.showVatBreakdown,
@@ -225,6 +231,7 @@ export default function ReceiptTemplatePage() {
 			sellerTin: templateQuery.data.sellerTin,
 			sellerAddress: templateQuery.data.sellerAddress,
 			documentTitle: nextTitle,
+			invoiceNumberDigits: templateQuery.data.invoiceNumberDigits,
 			accentColor: RECEIPT_TEMPLATE_ACCENT_COLOR,
 			footerHtml: templateQuery.data.footerHtml,
 			showVatBreakdown: templateQuery.data.showVatBreakdown,
@@ -306,7 +313,7 @@ export default function ReceiptTemplatePage() {
 	const pageTitle = birTemplateTitleForScope(documentTitle)
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "QAccounting", href: "/accounting" },
+		{ label: "Quanby Computerized Accounting System", href: "/accounting" },
 		{ label: "Setup", href: "/accounting?category=setup" },
 		{ label: pageTitle },
 	]
@@ -404,6 +411,10 @@ export default function ReceiptTemplatePage() {
 
 	async function handleSave() {
 		if (!canSaveTemplate || isPreparingSave || updateTemplateMutation.isPending) return false
+		if (!isValidInvoiceNumberDigits(template.invoiceNumberDigits)) {
+			setSaveError("Choose an invoice number length between 6 and 12 digits.")
+			return false
+		}
 		if (!template.brandName.trim()) {
 			setSaveError(
 				"Enter the company or brand name to save this template. You can also skip this step."
@@ -435,6 +446,7 @@ export default function ReceiptTemplatePage() {
 				sellerAddress: savedTemplate.sellerAddress,
 				documentTitle: activeDocumentTitle,
 				accentColor: RECEIPT_TEMPLATE_ACCENT_COLOR,
+				invoiceNumberDigits: savedTemplate.invoiceNumberDigits,
 				footerHtml: savedTemplate.footerHtml,
 				showVatBreakdown: savedTemplate.showVatBreakdown,
 				showDraftBadge: savedTemplate.showDraftBadge,

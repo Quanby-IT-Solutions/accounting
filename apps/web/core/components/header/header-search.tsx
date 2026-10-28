@@ -111,7 +111,7 @@ function buildSidebarSearchItems(primaryInvoiceTitle: string): SidebarSearchItem
 			title: "Dashboard",
 			subtitle: "Workspace",
 			description:
-				"QAccounting system health, setup status, sales analytics, and dashboard overview.",
+				"Quanby Computerized Accounting System system health, setup status, sales analytics, and dashboard overview.",
 			href: "/dashboard",
 			badge: "HOME",
 			searchText: "dashboard workspace home overview",

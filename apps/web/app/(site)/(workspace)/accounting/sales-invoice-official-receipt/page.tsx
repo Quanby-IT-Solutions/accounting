@@ -250,6 +250,7 @@ export default function SalesInvoiceOfficialReceiptPage() {
 			sellerTin: templateQuery.data.sellerTin,
 			sellerAddress: templateQuery.data.sellerAddress,
 			documentTitle: templateQuery.data.documentTitle,
+			invoiceNumberDigits: templateQuery.data.invoiceNumberDigits,
 			accentColor: templateQuery.data.accentColor,
 			footerHtml: templateQuery.data.footerHtml,
 			showVatBreakdown: templateQuery.data.showVatBreakdown,
@@ -283,7 +284,7 @@ export default function SalesInvoiceOfficialReceiptPage() {
 
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "QAccounting", href: "/accounting" },
+		{ label: "Quanby Computerized Accounting System", href: "/accounting" },
 		{
 			label: accountingModule.category,
 			href: `/accounting?category=${getAccountingCategorySlug(accountingModule.category)}`,

@@ -34,6 +34,7 @@ function fixture() {
 	}
 	const locks: unknown[] = []
 	const tx = {
+		execute: jest.fn(),
 		select: () => {
 			let table: unknown
 			const query: any = {
@@ -118,6 +119,23 @@ function fixture() {
 }
 
 describe("invoice to journal posting transaction", () => {
+	it("allocates a twelve-digit number for a legacy draft with an unassigned invoice number", async () => {
+		const { service, state, tx } = fixture()
+		state.invoice.invoiceNo = ""
+		tx.execute.mockResolvedValue({
+			rows: [{ id: 1, nextNo: "123456789012", endNo: "123456789099", invoiceNumberDigits: 12 }],
+		})
+		expect(await service.post(5)).toMatchObject({ invoiceNo: "123456789012" })
+		expect(tx.execute).toHaveBeenCalledTimes(1)
+	})
+
+	it("preserves a draft's assigned number without allocating or reformatting it", async () => {
+		const { service, state, tx } = fixture()
+		state.invoice.invoiceNo = "000005"
+		expect(await service.post(5)).toMatchObject({ invoiceNo: "000005" })
+		expect(tx.execute).not.toHaveBeenCalled()
+	})
+
 	it("commits a cash invoice, sales book, and cash collection together", async () => {
 		const { service, state, payments, transaction, locks, tx } = fixture()
 		const result = await service.post(5, "actor")

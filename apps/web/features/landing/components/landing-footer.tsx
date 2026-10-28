@@ -87,11 +87,19 @@ export function LandingFooter() {
 	const waveId = `footer-wave-${useId().replaceAll(":", "")}`
 
 	return (
-		<footer id="contact" className={styles.footer} aria-label="QAccounting contact and links">
+		<footer
+			id="contact"
+			className={styles.footer}
+			aria-label="Quanby Computerized Accounting System contact and links"
+		>
 			<div className={styles.container}>
 				<div className={styles.top}>
 					<div className={styles.intro} data-landing-reveal="">
-						<a href="#home" aria-label="QAccounting home" className={styles.brand}>
+						<a
+							href="#home"
+							aria-label="Quanby Computerized Accounting System home"
+							className={styles.brand}
+						>
 							<QAccountingBrand />
 						</a>
 						<p className={styles.description}>
@@ -176,7 +184,7 @@ export function LandingFooter() {
 							Visit our company website <ExternalArrow />
 						</a>
 						<Link href="/login" className={styles.loginLink}>
-							Log in to QAccounting <ExternalArrow />
+							Log in to Quanby Computerized Accounting System <ExternalArrow />
 						</Link>
 					</div>
 				</div>

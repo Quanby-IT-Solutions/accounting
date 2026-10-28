@@ -9,12 +9,12 @@ export function LandingPageSkeleton() {
 	return (
 		<>
 			<span className="sr-only" role="status">
-				Loading QAccounting
+				Loading Quanby Computerized Accounting System
 			</span>
 			<div className={styles.shell} aria-busy="true" data-loading-layout="landing">
 				<header className={styles.header} aria-hidden="true">
 					<div className={styles.navInner}>
-						<QAccountingBrand className="gap-2.5 [&_[data-slot=brand-logo]]:size-10 [&_[data-slot=brand-name]]:text-[17px] [&_[data-slot=brand-tagline]]:text-[8px]" />
+						<QAccountingBrand className="max-w-[340px] gap-2.5 [&_[data-slot=brand-logo]]:size-10 [&_[data-slot=brand-name]]:text-[12px] [&_[data-slot=brand-name]]:sm:text-[17px] [&_[data-slot=brand-tagline]]:text-[8px]" />
 						<div className="hidden gap-6 lg:flex">
 							{[0, 1, 2, 3].map(index => (
 								<Skeleton key={index} className="h-5 w-20" />

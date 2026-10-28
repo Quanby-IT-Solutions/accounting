@@ -17,7 +17,7 @@ export function QasHero({ className = "" }: { className?: string }) {
 					rotateAmplitude={18}
 					scaleOnHover={1.04}
 					magneticAmplitude={0.2}
-					label="QAccounting 3D logo. Move your pointer or use the arrow keys to tilt. Press Escape to reset."
+					label="Quanby Computerized Accounting System 3D logo. Move your pointer or use the arrow keys to tilt. Press Escape to reset."
 				>
 					<div className={styles.sculpture}>
 						<div className={styles.backPlate} aria-hidden="true" />
@@ -34,7 +34,7 @@ export function QasHero({ className = "" }: { className?: string }) {
 							<div className={styles.logoSurface}>
 								<Image
 									src="/QAS.jpeg"
-									alt="QAccounting logo: navy Q with a red invoice and calculator, and a gold coin"
+									alt="Quanby Computerized Accounting System logo: navy Q with a red invoice and calculator, and a gold coin"
 									width={2000}
 									height={2000}
 									sizes="(max-width: 640px) 195px, 280px"

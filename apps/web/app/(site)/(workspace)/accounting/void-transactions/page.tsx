@@ -106,7 +106,7 @@ export default function VoidTransactionsPage() {
 
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "QAccounting", href: "/accounting" },
+		{ label: "Quanby Computerized Accounting System", href: "/accounting" },
 		{
 			label: accountingModule.category,
 			href: `/accounting?category=${getAccountingCategorySlug(accountingModule.category)}`,

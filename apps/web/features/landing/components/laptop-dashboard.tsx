@@ -11,7 +11,7 @@ function DashboardPage({ enlarged = false }: { enlarged?: boolean }) {
 		<>
 			<Image
 				src="/landing/dashboard-page.png"
-				alt="QAccounting dashboard with the actual system navigation, sales totals, setup coverage, sales analytics and accounting calendar. Demonstration company data."
+				alt="Quanby Computerized Accounting System dashboard with the actual system navigation, sales totals, setup coverage, sales analytics and accounting calendar. Demonstration company data."
 				width={1920}
 				height={1108}
 				sizes={enlarged ? "1920px" : "(max-width: 760px) 88vw, 880px"}
@@ -19,7 +19,7 @@ function DashboardPage({ enlarged = false }: { enlarged?: boolean }) {
 			/>
 			<Image
 				src="/landing/dashboard-page-dark.png"
-				alt="QAccounting dashboard in dark mode, showing the actual system interface with demonstration company data."
+				alt="Quanby Computerized Accounting System dashboard in dark mode, showing the actual system interface with demonstration company data."
 				width={1920}
 				height={1108}
 				sizes={enlarged ? "1920px" : "(max-width: 760px) 88vw, 880px"}
@@ -39,7 +39,7 @@ export function LaptopDashboard({ className = "" }: { className?: string }) {
 				className={styles.tilt}
 				rotateAmplitude={2.5}
 				scaleOnHover={1.004}
-				label="The QAccounting system dashboard on a laptop. Move your pointer or use arrow keys to gently tilt. Press Escape to reset."
+				label="The Quanby Computerized Accounting System system dashboard on a laptop. Move your pointer or use arrow keys to gently tilt. Press Escape to reset."
 			>
 				<div className={styles.laptop}>
 					<div className={styles.groundShadow} aria-hidden="true" />
@@ -53,7 +53,8 @@ export function LaptopDashboard({ className = "" }: { className?: string }) {
 				</div>
 			</TiltedCard>
 			<figcaption>
-				The QAccounting dashboard. <span>Demonstration company data.</span>
+				The Quanby Computerized Accounting System dashboard.{" "}
+				<span>Demonstration company data.</span>
 				<button
 					type="button"
 					onClick={() => {
@@ -74,7 +75,7 @@ export function LaptopDashboard({ className = "" }: { className?: string }) {
 			>
 				<div className={styles.dialogHeader}>
 					<div>
-						<h2 id="dashboard-preview-title">QAccounting dashboard</h2>
+						<h2 id="dashboard-preview-title">Quanby Computerized Accounting System dashboard</h2>
 						<p>Actual system interface · Demonstration company data</p>
 					</div>
 					<div className={styles.dialogActions}>

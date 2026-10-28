@@ -28,7 +28,11 @@
 
 .brand {
 	display: inline-flex;
+	max-width: 100%;
 	color: var(--landing-ink);
+}
+.brand [data-slot="qaccounting-brand"] {
+	max-width: 100%;
 }
 
 .description {
@@ -137,6 +141,7 @@
 .footer .explore > a > svg,
 .footer .companyLink > svg,
 .footer .loginLink > svg {
+	flex-shrink: 0;
 	width: 13px;
 	height: 13px;
 }
@@ -201,6 +206,7 @@
 .loginLink {
 	display: flex;
 	width: fit-content;
+	max-width: 100%;
 	font-size: 13px;
 }
 

@@ -2395,7 +2395,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 			description=""
 			breadcrumbs={[
 				{ label: "Dashboard", href: "/dashboard" },
-				{ label: "QAccounting", href: "/accounting" },
+				{ label: "Quanby Computerized Accounting System", href: "/accounting" },
 				{ label: "BIR Forms", href: "/accounting/bir-forms" },
 				{ label: formMeta.formNo },
 			]}

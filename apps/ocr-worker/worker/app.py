@@ -81,7 +81,7 @@ def create_app(settings: Settings | None = None, recognizer: Any | None = None) 
         if startup_task is not None:
             await startup_task
 
-    app = FastAPI(title="QAccounting private OCR worker", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app = FastAPI(title="Quanby Computerized Accounting System private OCR worker", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.add_middleware(BodyLimitMiddleware, max_bytes=settings.max_file_bytes + 64 * 1024)
 
     @app.get("/health")

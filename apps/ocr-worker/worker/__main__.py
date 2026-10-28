@@ -7,7 +7,7 @@ from .config import Settings
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="QAccounting private PaddleOCR worker")
+    parser = argparse.ArgumentParser(description="Quanby Computerized Accounting System private PaddleOCR worker")
     parser.add_argument("--download-models", action="store_true", help="Provision official model weights, then exit")
     args = parser.parse_args()
     settings = Settings.from_environment()

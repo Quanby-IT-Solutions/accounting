@@ -202,6 +202,18 @@ it("prefers the exact document type over a matching legacy invoice range", async
 	expect(await service.preview(1, "actor")).toMatchObject({ atpNo: "SALES-ATP" })
 })
 
+it("keeps the issued number and its range width after changing the company digit setting", async () => {
+	const { service } = fixture(
+		[savedSeries()],
+		{ primaryDocumentNo: "000000000050", invoiceNo: "000000000050", receiptNo: "000000000050" },
+		{ invoiceNumberDigits: 6 }
+	)
+	expect(await service.preview(1)).toMatchObject({
+		receiptNo: "000000000050",
+		approvedInclusiveSeries: "000000000001 to 000000000100",
+	})
+})
+
 it("uses a unique retired legacy range only when no exact-type range matches the number", async () => {
 	const { service } = fixture([
 		savedSeries({ documentType: "invoice", isActive: false, atpNo: "LEGACY-ATP" }),

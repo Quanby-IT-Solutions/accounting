@@ -70,7 +70,12 @@ const formModel = load(
 )
 const template = load("packages/contracts/src/receipt-template.ts")
 const birLabels = load("apps/web/core/lib/bir-document-labels.ts")
-const numbering = load("apps/web/features/sales-invoice-official-receipt/lib/invoice-numbering.ts")
+const numbering = load(
+	"apps/web/features/sales-invoice-official-receipt/lib/invoice-numbering.ts",
+	{
+		"@repo/contracts/receipt-template": template,
+	}
+)
 
 function nodes(value) {
 	if (Array.isArray(value)) return value.flatMap(nodes)
@@ -103,6 +108,7 @@ async function mount({
 	terminals = [],
 	items = [],
 	templateSettings = {},
+	templateQueryState = {},
 	issuingScope = "goods_and_services",
 	seriesByType = {},
 	delay,
@@ -150,6 +156,7 @@ async function mount({
 	let resolveSeries
 	const calls = [],
 		writes = []
+	let templateRefetches = 0
 	async function fetch(url, options = {}) {
 		if (options.method && options.method !== "GET") writes.push({ url, options })
 		assert.equal(
@@ -196,15 +203,26 @@ async function mount({
 		useSalesInvoicesQuery: () => ({ data: invoices, isLoading: false }),
 		useSalesInvoiceQuery: emptyQuery,
 		useSalesInvoicePreviewQuery: emptyQuery,
-		useReceiptTemplateQuery: () => ({
-			data: {
-				...template.DEFAULT_RECEIPT_TEMPLATE,
-				sellerRegisteredName: "Test Business",
-				sellerTin: "123-456-789-00000",
-				sellerAddress: "Saved business address",
-				...templateSettings,
+		useReceiptTemplateQuery: companyId => ({
+			data:
+				templateQueryState.isLoading || templateQueryState.isError
+					? undefined
+					: {
+							...template.DEFAULT_RECEIPT_TEMPLATE,
+							companyId,
+							sellerRegisteredName: "Test Business",
+							sellerTin: "123-456-789-00000",
+							sellerAddress: "Saved business address",
+							...templateSettings,
+						},
+			isLoading: templateQueryState.isLoading ?? false,
+			isPending: templateQueryState.isLoading ?? false,
+			isError: templateQueryState.isError ?? false,
+			refetch: async () => {
+				templateRefetches++
+				templateQueryState.isLoading = false
+				templateQueryState.isError = false
 			},
-			isLoading: false,
 		}),
 		useCreateSalesInvoiceMutation: mutation,
 		useUpdateSalesInvoiceMutation: mutation,
@@ -292,6 +310,9 @@ async function mount({
 	return {
 		calls,
 		writes,
+		get templateRefetches() {
+			return templateRefetches
+		},
 		render,
 		flush,
 		saveNumbering,
@@ -578,6 +599,88 @@ test("an existing company with a configured number series still renders its curr
 	assert.doesNotMatch(page.text(), /Loading company invoice settings/)
 })
 
+test("new invoice previews pad serials to the company's selected digit count", async () => {
+	const page = await mount({
+		series: { prefix: "", nextNo: 42, startNo: 1, endNo: 999_999_999_999 },
+		templateSettings: { invoiceNumberDigits: 12 },
+	})
+	await page.create()
+	assert.equal(page.preview().props.receipt.documentNo, "000000000042")
+	assert.match(page.text(), /000000000001.*999999999999/)
+})
+
+test("pending invoice template settings hold preview and creation until the saved width loads", async () => {
+	const templateQueryState = { isLoading: true }
+	const page = await mount({
+		series: { prefix: "", nextNo: 1_000_000, startNo: 1, endNo: 9_999_999 },
+		templateSettings: { invoiceNumberDigits: 12 },
+		templateQueryState,
+	})
+	await page.create()
+	page.input("invoice-customer-name", "Customer entered while loading")
+	assert.equal(page.preview(), undefined)
+	assert.match(page.text(), /Loading invoice template settings/)
+	assert.doesNotMatch(page.text(), /Number exceeds configured digits/)
+	await page.submitBlocked()
+	templateQueryState.isLoading = false
+	await page.flush()
+	assert.equal(page.preview().props.receipt.documentNo, "000001000000")
+	assert.equal(page.preview().props.receipt.customerName, "Customer entered while loading")
+	assert.doesNotMatch(page.text(), /Increase the invoice number digits/)
+})
+
+test("failed invoice template settings block creation and retry the template query", async () => {
+	const page = await mount({
+		series: { prefix: "", nextNo: 42, startNo: 1, endNo: 100 },
+		templateSettings: { invoiceNumberDigits: 12 },
+		templateQueryState: { isError: true },
+	})
+	await page.create()
+	assert.equal(page.preview(), undefined)
+	assert.match(page.text(), /Unable to load invoice template settings for this company/)
+	await page.submitBlocked()
+	await page.retry()
+	assert.equal(page.templateRefetches, 1)
+	assert.equal(page.preview().props.receipt.documentNo, "000000000042")
+})
+
+test("a template response for another company cannot supply invoice numbering", async () => {
+	const page = await mount({
+		series: { prefix: "", nextNo: 42, startNo: 1, endNo: 100 },
+		templateSettings: { companyId: "another-company", invoiceNumberDigits: 12 },
+	})
+	await page.create()
+	assert.equal(page.preview(), undefined)
+	assert.match(page.text(), /Unable to load invoice template settings for this company/)
+	await page.submitBlocked()
+})
+
+test("twelve-digit invoice previews preserve the serial exactly", async () => {
+	const page = await mount({
+		series: {
+			prefix: "",
+			nextNo: 123_456_789_012,
+			startNo: 100_000_000_000,
+			endNo: 999_999_999_999,
+		},
+		templateSettings: { invoiceNumberDigits: 12 },
+	})
+	await page.create()
+	assert.equal(page.preview().props.receipt.documentNo, "123456789012")
+})
+
+test("a serial wider than the selected digits explains the problem and blocks invoice creation", async () => {
+	const page = await mount({
+		series: { prefix: "", nextNo: 1_000_000, startNo: 1, endNo: 9_999_999 },
+		templateSettings: { invoiceNumberDigits: 6 },
+	})
+	await page.create()
+	assert.equal(page.preview().props.receipt.documentNo, "Number exceeds configured digits")
+	assert.match(page.text(), /Increase the invoice number digits in Invoice Template/)
+	assert.match(page.text(), /000001.*9999999/)
+	await page.submitBlocked()
+})
+
 test("a completed empty tax list is not an endless settings request", async () => {
 	const page = await mount({ taxes: [], series: { prefix: "", nextNo: 1, startNo: 1, endNo: 100 } })
 	await page.create()
@@ -780,6 +883,22 @@ const serviceSeries = { prefix: "", nextNo: 80, startNo: 1, endNo: 100 }
 const separateSeries = {
 	sales_invoice: { series: salesSeries, status: 200 },
 	service_invoice: { series: serviceSeries, status: 200 },
+}
+
+for (const [invoiceNo, currentDigits, expectedRange] of [
+	["000128", 12, "000001 to 001000"],
+	["000000000128", 6, "000000000001 to 000000001000"],
+]) {
+	test(`editing ${invoiceNo} preserves its issued width after switching to ${currentDigits} digits`, async () => {
+		const page = await mount({
+			invoices: [{ ...numberedInvoice, invoiceNo, primaryDocumentNo: invoiceNo }],
+			series: { prefix: "", nextNo: 129, startNo: 1, endNo: 1000 },
+			templateSettings: { invoiceNumberDigits: currentDigits },
+		})
+		await page.edit()
+		assert.equal(page.preview().props.receipt.documentNo, invoiceNo)
+		assert.equal(page.preview().props.receipt.approvedInclusiveSeries, expectedRange)
+	})
 }
 
 for (const [documentType, itemType, label] of [

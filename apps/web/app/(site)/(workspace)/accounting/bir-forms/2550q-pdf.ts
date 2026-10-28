@@ -750,7 +750,7 @@ export async function buildFilledBir2550Q(data: Bir2550QFormData, templateBytes?
 	appendScheduleContinuations(output, font, data)
 	output.setTitle("BIR Form No. 2550Q - Quarterly Value-Added Tax Return")
 	output.setSubject("April 2024 ENCS")
-	output.setCreator("QAccounting")
+	output.setCreator("Quanby Computerized Accounting System")
 	return output.save({ useObjectStreams: false })
 }
 

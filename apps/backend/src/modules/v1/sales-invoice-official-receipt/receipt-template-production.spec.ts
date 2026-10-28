@@ -102,6 +102,11 @@ describe("client invoice template identity", () => {
 		}))
 		Object.defineProperty(service, "db", {
 			value: {
+				transaction: async (operation: (tx: unknown) => Promise<unknown>) =>
+					operation({
+						select: () => ({ from: () => ({ where: () => ({ limit: async () => [] }) }) }),
+						insert: () => ({ values }),
+					}),
 				select: () => ({ from: () => ({ where: () => ({ limit: async () => [] }) }) }),
 				insert: () => ({ values }),
 			},
@@ -181,6 +186,11 @@ describe("client invoice template identity", () => {
 		}))
 		Object.defineProperty(service, "db", {
 			value: {
+				transaction: async (operation: (tx: unknown) => Promise<unknown>) =>
+					operation({
+						select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ id: 7 }] }) }) }),
+						update: () => ({ set }),
+					}),
 				select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ id: 7 }] }) }) }),
 				update: () => ({ set }),
 			},

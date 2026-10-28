@@ -1,3 +1,7 @@
+import { MAX_INVOICE_SERIAL } from "@repo/contracts/receipt-template"
+
+export { MAX_INVOICE_SERIAL }
+
 export type InvoiceNumbering = {
 	companyId: string
 	documentType: "sales_invoice" | "service_invoice"
@@ -41,9 +45,9 @@ export function normalizeInvoiceNumbering(
 		![startNo, nextNo, endNo].every(
 			number =>
 				typeof number === "number" &&
-				Number.isInteger(number) &&
+				Number.isSafeInteger(number) &&
 				number >= 1 &&
-				number <= 2_147_483_647
+				number <= MAX_INVOICE_SERIAL
 		) ||
 		(startNo as number) > (nextNo as number) ||
 		(nextNo as number) > (endNo as number)

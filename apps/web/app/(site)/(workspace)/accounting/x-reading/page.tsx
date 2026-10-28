@@ -108,7 +108,9 @@ function XReadingPrintCopy({ reading }: { reading: XReading }) {
 		<section className="bg-muted rounded-lg border p-4" data-testid="x-reading-print-copy">
 			<div className="document-paper mx-auto max-w-xl rounded-md border p-5 font-mono text-xs text-slate-900 shadow-sm">
 				<div className="text-center">
-					<div className="text-sm font-bold tracking-wide">QUANBY POS + ACCOUNTING</div>
+					<div className="text-sm font-bold tracking-wide">
+						Quanby Computerized Accounting System
+					</div>
 					<div>Sales Activity Summary</div>
 					<div className="mt-3 text-base font-bold">X-READING</div>
 					<div>Interim Sales Reading</div>
@@ -299,7 +301,7 @@ export default function XReadingPage() {
 
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "QAccounting", href: "/accounting" },
+		{ label: "Quanby Computerized Accounting System", href: "/accounting" },
 		{
 			label: accountingModule.category,
 			href: `/accounting?category=${getAccountingCategorySlug(accountingModule.category)}`,

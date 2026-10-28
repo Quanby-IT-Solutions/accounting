@@ -483,84 +483,99 @@ export const systemProviderProfile = createTable(
 	]
 ).enableRLS()
 
-export const companies = createTable("companies", t => ({
-	id: t
-		.text("id")
-		.primaryKey()
-		.default(sql`gen_random_uuid()::text`),
-	legalName: t.text("legal_name").notNull(),
-	tradeName: t.text("trade_name").notNull(),
-	logoUrl: t.text("logo_url"),
-	logoAlt: t.text("logo_alt"),
-	profileAccentColor: t.text("profile_accent_color").notNull().default("#0b5fff"),
-	tin: t.text("tin").notNull().unique(),
-	branchCode: t.text("branch_code").notNull().default("00000"),
-	tinIssuanceDate: t.date("tin_issuance_date", { mode: "string" }),
-	registeringOffice: t.text("registering_office").$type<"head_office" | "branch">(),
-	rdoCode: t.text("rdo_code").notNull(),
-	birCertificateOfRegistrationNo: t.text("bir_certificate_of_registration_no").notNull(),
-	ptuAccreditationNo: t.text("ptu_accreditation_no").notNull().default(""),
-	businessStyle: t.text("business_style"),
-	businessAddress: t.text("business_address").notNull(),
-	zipCode: t.text("zip_code").notNull().default(""),
-	registeredEmail: t.text("registered_email").notNull(),
-	registeredPhone: t.text("registered_phone").notNull(),
-	// Filing eligibility is deliberately separate from taxpayer size. Until this is
-	// configured, BIR return generation is blocked rather than guessed.
-	businessTaxRegime: businessTaxRegimeEnum("business_tax_regime").notNull().default("unconfigured"),
-	vatTaxpayerClassification: t.text("vat_taxpayer_classification").notNull().default("small"),
-	taxRelief: t.text("tax_relief").notNull().default("no"),
-	taxReliefDetails: t.text("tax_relief_details"),
-	taxpayerType: t.text("taxpayer_type"),
-	psicCode: t.text("psic_code"),
-	businessRegistrationCategory: t.text("business_registration_category"),
-	businessRegistrationDate: t.date("business_registration_date", { mode: "string" }),
-	// Registration facts from the taxpayer's COR; separate from computed tax configuration.
-	registeredTaxTypes: t
-		.jsonb("registered_tax_types")
-		.$type<
-			{
-				id: string
-				taxType: string
-				formType: string
-				filingStartDate: string
-				filingFrequency: string
-				filingDueDate: string
-			}[]
-		>()
-		.notNull()
-		.default(sql`'[]'::jsonb`),
-	softwareName: t.text("software_name").notNull().default("Quanby"),
-	softwareVersion: t.text("software_version").notNull().default("1.0.0"),
-	// Printer / software-supplier identity required at the bottom of POS invoices.
-	// This is intentionally distinct from the taxpayer identity above.
-	posSupplierName: t.text("pos_supplier_name"),
-	posSupplierTin: t.text("pos_supplier_tin"),
-	posSupplierAddress: t.text("pos_supplier_address"),
-	posSupplierAccreditationNo: t.text("pos_supplier_accreditation_no"),
-	posSupplierAccreditationIssuedAt: t.timestamp("pos_supplier_accreditation_issued_at", {
-		mode: "date",
+export const companies = createTable(
+	"companies",
+	t => ({
+		id: t
+			.text("id")
+			.primaryKey()
+			.default(sql`gen_random_uuid()::text`),
+		legalName: t.text("legal_name").notNull(),
+		tradeName: t.text("trade_name").notNull(),
+		logoUrl: t.text("logo_url"),
+		logoAlt: t.text("logo_alt"),
+		profileAccentColor: t.text("profile_accent_color").notNull().default("#0b5fff"),
+		tin: t.text("tin").notNull().unique(),
+		branchCode: t.text("branch_code").notNull().default("00000"),
+		tinIssuanceDate: t.date("tin_issuance_date", { mode: "string" }),
+		registeringOffice: t.text("registering_office").$type<"head_office" | "branch">(),
+		rdoCode: t.text("rdo_code").notNull(),
+		birCertificateOfRegistrationNo: t.text("bir_certificate_of_registration_no").notNull(),
+		ptuAccreditationNo: t.text("ptu_accreditation_no").notNull().default(""),
+		businessStyle: t.text("business_style"),
+		businessAddress: t.text("business_address").notNull(),
+		zipCode: t.text("zip_code").notNull().default(""),
+		registeredEmail: t.text("registered_email").notNull(),
+		registeredPhone: t.text("registered_phone").notNull(),
+		// Filing eligibility is deliberately separate from taxpayer size. Until this is
+		// configured, BIR return generation is blocked rather than guessed.
+		businessTaxRegime: businessTaxRegimeEnum("business_tax_regime")
+			.notNull()
+			.default("unconfigured"),
+		vatTaxpayerClassification: t.text("vat_taxpayer_classification").notNull().default("small"),
+		taxRelief: t.text("tax_relief").notNull().default("no"),
+		taxReliefDetails: t.text("tax_relief_details"),
+		taxpayerType: t.text("taxpayer_type"),
+		psicCode: t.text("psic_code"),
+		businessRegistrationCategory: t.text("business_registration_category"),
+		businessRegistrationDate: t.date("business_registration_date", { mode: "string" }),
+		// Registration facts from the taxpayer's COR; separate from computed tax configuration.
+		registeredTaxTypes: t
+			.jsonb("registered_tax_types")
+			.$type<
+				{
+					id: string
+					taxType: string
+					formType: string
+					filingStartDate: string
+					filingFrequency: string
+					filingDueDate: string
+				}[]
+			>()
+			.notNull()
+			.default(sql`'[]'::jsonb`),
+		softwareName: t
+			.text("software_name")
+			.notNull()
+			.default("Quanby Computerized Accounting System"),
+		softwareVersion: t.text("software_version").notNull().default("1.0.0"),
+		// Printer / software-supplier identity required at the bottom of POS invoices.
+		// This is intentionally distinct from the taxpayer identity above.
+		posSupplierName: t.text("pos_supplier_name"),
+		posSupplierTin: t.text("pos_supplier_tin"),
+		posSupplierAddress: t.text("pos_supplier_address"),
+		posSupplierAccreditationNo: t.text("pos_supplier_accreditation_no"),
+		posSupplierAccreditationIssuedAt: t.timestamp("pos_supplier_accreditation_issued_at", {
+			mode: "date",
+		}),
+		posSupplierAccreditationValidUntil: t.timestamp("pos_supplier_accreditation_valid_until", {
+			mode: "date",
+		}),
+		complianceNotes: t.text("compliance_notes"),
+		issuingScope: issuingScopeEnum("issuing_scope").notNull().default("goods_and_services"),
+		invoiceStrategy: invoiceStrategyEnum("invoice_strategy").notNull().default("single_mixed"),
+		invoiceNumberDigits: t.integer("invoice_number_digits").notNull().default(6),
+		dtiPsicDescriptor: t.text("dti_psic_descriptor"),
+		defaultGoodsInvoiceTitle: t.text("default_goods_invoice_title"),
+		defaultServicesInvoiceTitle: t.text("default_services_invoice_title"),
+		status: companyStatusEnum("status").notNull().default("draft"),
+		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
+		accountsInitializedAt: t.timestamp("accounts_initialized_at", { mode: "date" }).defaultNow(),
+		taxCodesInitializedAt: t.timestamp("tax_codes_initialized_at", { mode: "date" }).defaultNow(),
+		setupCompletedAt: t.timestamp("setup_completed_at", { mode: "date" }),
+		setupCompletedById: t
+			.text("setup_completed_by_id")
+			.references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
-	posSupplierAccreditationValidUntil: t.timestamp("pos_supplier_accreditation_valid_until", {
-		mode: "date",
-	}),
-	complianceNotes: t.text("compliance_notes"),
-	issuingScope: issuingScopeEnum("issuing_scope").notNull().default("goods_and_services"),
-	invoiceStrategy: invoiceStrategyEnum("invoice_strategy").notNull().default("single_mixed"),
-	dtiPsicDescriptor: t.text("dti_psic_descriptor"),
-	defaultGoodsInvoiceTitle: t.text("default_goods_invoice_title"),
-	defaultServicesInvoiceTitle: t.text("default_services_invoice_title"),
-	status: companyStatusEnum("status").notNull().default("draft"),
-	createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
-	accountsInitializedAt: t.timestamp("accounts_initialized_at", { mode: "date" }).defaultNow(),
-	taxCodesInitializedAt: t.timestamp("tax_codes_initialized_at", { mode: "date" }).defaultNow(),
-	setupCompletedAt: t.timestamp("setup_completed_at", { mode: "date" }),
-	setupCompletedById: t
-		.text("setup_completed_by_id")
-		.references(() => users.id, { onDelete: "set null" }),
-	createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
-	updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
-}))
+	t => [
+		check(
+			"companies_invoice_number_digits_allowed",
+			sql`${t.invoiceNumberDigits} BETWEEN 6 AND 12`
+		),
+	]
+)
 
 // Recovery copies of old fabricated profiles. Retained independently of company lifecycle.
 export const companyProfilePlaceholderBackups = createTable(
@@ -936,9 +951,9 @@ export const documentSeries = createTable(
 		documentType: seriesDocTypeEnum("document_type").notNull(),
 		documentTitle: t.text("document_title"),
 		prefix: t.text("prefix").notNull(),
-		startNo: t.integer("start_no").notNull().default(1),
-		nextNo: t.integer("next_no").notNull().default(1),
-		endNo: t.integer("end_no").notNull(),
+		startNo: t.bigint("start_no", { mode: "number" }).notNull().default(1),
+		nextNo: t.bigint("next_no", { mode: "number" }).notNull().default(1),
+		endNo: t.bigint("end_no", { mode: "number" }).notNull(),
 		atpNo: t.text("atp_no"),
 		ptuNo: t.text("ptu_no"),
 		dateIssued: t.date("date_issued"),

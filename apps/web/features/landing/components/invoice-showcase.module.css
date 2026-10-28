@@ -152,6 +152,7 @@
 	transform: translateX(4px);
 }
 .actions :is(a, button) > svg {
+	flex-shrink: 0;
 	width: 17px;
 	height: 17px;
 }
@@ -195,13 +196,18 @@
 }
 .previewLabel {
 	display: flex;
+	min-width: 0;
 	align-items: center;
 	gap: 10px;
 }
 .previewLabel > svg {
+	flex-shrink: 0;
 	width: 20px;
 	height: 20px;
 	color: var(--landing-action);
+}
+.previewLabel > div {
+	min-width: 0;
 }
 .previewLabel strong,
 .previewLabel span {

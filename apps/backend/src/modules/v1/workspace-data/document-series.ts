@@ -1,5 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm"
 
+import { MAX_INVOICE_SERIAL } from "@repo/contracts/receipt-template"
 import { createDBClient } from "@repo/db/client"
 import { documentSeries } from "@repo/db/schema"
 
@@ -53,7 +54,11 @@ export async function GET(session: DataSession): Promise<Response> {
 }
 
 type SeriesDocType =
-	"invoice" | "sales_invoice" | "service_invoice" | "billing_invoice" | "payment_receipt"
+	| "invoice"
+	| "sales_invoice"
+	| "service_invoice"
+	| "billing_invoice"
+	| "payment_receipt"
 
 const VALID_DOC_TYPES: SeriesDocType[] = [
 	"invoice",
@@ -100,13 +105,13 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 			const value = body[key]
 			if (
 				typeof value !== "number" ||
-				!Number.isInteger(value) ||
+				!Number.isSafeInteger(value) ||
 				value < 1 ||
-				value > 2_147_483_647
+				value > MAX_INVOICE_SERIAL
 			) {
 				return Response.json(
 					{
-						message: `${label} must be a whole number from 1 to 2,147,483,647.`,
+						message: `${label} must be a whole number from 1 to 999,999,999,999.`,
 					},
 					{ status: 400 }
 				)
@@ -293,12 +298,12 @@ export async function PATCH(session: DataSession, request: Request): Promise<Res
 		if (
 			body.nextNo !== undefined &&
 			(typeof body.nextNo !== "number" ||
-				!Number.isInteger(body.nextNo) ||
+				!Number.isSafeInteger(body.nextNo) ||
 				body.nextNo < 1 ||
-				body.nextNo > 2_147_483_647)
+				body.nextNo > MAX_INVOICE_SERIAL)
 		) {
 			return Response.json(
-				{ message: "Next unused number must be a whole number from 1 to 2,147,483,647." },
+				{ message: "Next unused number must be a whole number from 1 to 999,999,999,999." },
 				{ status: 400 }
 			)
 		}

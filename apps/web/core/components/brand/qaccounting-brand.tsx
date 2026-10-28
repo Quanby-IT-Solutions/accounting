@@ -24,7 +24,7 @@ export function QAccountingBrand({
 			>
 				<Image
 					src="/QAS.jpeg"
-					alt={compact ? "QAccounting" : ""}
+					alt={compact ? "Quanby Computerized Accounting System" : ""}
 					width={48}
 					height={48}
 					className="size-full object-contain"
@@ -35,9 +35,9 @@ export function QAccountingBrand({
 				<span data-slot="brand-copy" className="flex min-w-0 flex-col gap-1">
 					<strong
 						data-slot="brand-name"
-						className="text-lg leading-none font-semibold tracking-[-0.035em]"
+						className="text-lg leading-tight font-semibold tracking-[-0.035em] whitespace-normal"
 					>
-						QAccounting
+						Quanby Computerized Accounting System
 					</strong>
 					<span
 						data-slot="brand-tagline"

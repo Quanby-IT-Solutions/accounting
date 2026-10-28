@@ -21,6 +21,14 @@ const compiled = ts.transpileModule(source, {
 		jsx: ts.JsxEmit.ReactJSX,
 	},
 }).outputText
+const templateModule = { exports: {} }
+vm.runInNewContext(
+	ts.transpileModule(
+		readFileSync(resolve(root, "packages/contracts/src/receipt-template.ts"), "utf8"),
+		{ compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }
+	).outputText,
+	{ module: templateModule, exports: templateModule.exports }
+)
 const numberingModule = { exports: {} }
 vm.runInNewContext(
 	ts.transpileModule(
@@ -30,7 +38,14 @@ vm.runInNewContext(
 		),
 		{ compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }
 	).outputText,
-	{ module: numberingModule, exports: numberingModule.exports }
+	{
+		module: numberingModule,
+		exports: numberingModule.exports,
+		require(name) {
+			if (name === "@repo/contracts/receipt-template") return templateModule.exports
+			throw new Error(`Unexpected numbering import: ${name}`)
+		},
+	}
 )
 const { normalizeInvoiceNumbering } = numberingModule.exports
 const rawSeries = (overrides = {}) => ({
@@ -258,7 +273,8 @@ test("normalization rejects malformed, mismatched, exhausted and inactive series
 			{ startNo: "101" },
 			{ startNo: 0 },
 			{ nextNo: 1.5 },
-			{ endNo: 2_147_483_648 },
+			{ endNo: 1_000_000_000_000 },
+			{ endNo: Number.MAX_SAFE_INTEGER + 1 },
 			{ startNo: 106 },
 			{ nextNo: 201 },
 			{ companyId: "company-b" },
@@ -359,11 +375,31 @@ test("each invalid numbering input explains its own whole-number, zero or maximu
 		}
 		const f = fixture()
 		f.fill()
-		f.set(key, "2147483648")
+		f.set(key, "1000000000000")
 		f.submit()
 		assert.equal(f.requests.length, 0)
-		assert.ok(f.text().includes(`${label} cannot exceed 2,147,483,647.`))
+		assert.ok(f.text().includes(`${label} cannot exceed 999,999,999,999.`))
 	}
+})
+
+test("twelve-digit serials normalize and save without integer truncation", async () => {
+	const numbering = {
+		startNo: 100_000_000_000,
+		nextNo: 123_456_789_012,
+		endNo: 999_999_999_999,
+	}
+	const normalized = normalizeInvoiceNumbering(rawSeries(numbering), "company-a", "sales_invoice")
+	assert.equal(normalized.nextNo, numbering.nextNo)
+	const f = fixture(async () => successResponse(numbering))
+	for (const [key, value] of Object.entries(numbering)) f.set(key, String(value))
+	f.submit()
+	await settle()
+	f.render()
+	assert.equal(f.requests.length, 1)
+	for (const [key, value] of Object.entries(numbering))
+		assert.equal(f.requests[0].payload[key], value)
+	assert.equal(f.saved, 1)
+	assert.equal(f.savedSeries[0].nextNo, numbering.nextNo)
 })
 
 test("a zero first number is explained separately from an exhausted range", () => {

@@ -545,8 +545,8 @@ export async function buildFilledBir1702Ex(data: Bir1702ExFormData, templateByte
 	drawPageThree(output.getPage(2), font, data)
 	output.setTitle("BIR Form No. 1702-EX - Annual Income Tax Return")
 	output.setSubject("January 2018 ENCS")
-	output.setCreator("QAccounting")
-	output.setProducer("QAccounting")
+	output.setCreator("Quanby Computerized Accounting System")
+	output.setProducer("Quanby Computerized Accounting System")
 	return output.save({ useObjectStreams: false })
 }
 

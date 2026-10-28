@@ -52,6 +52,7 @@ function load(
 }
 const progress = load("apps/web/core/lib/setup-progress.ts")
 const apiError = load("apps/web/core/lib/api-error.ts")
+const receiptTemplate = load("packages/contracts/src/receipt-template.ts")
 function nodes(value) {
 	if (Array.isArray(value)) return value.flatMap(nodes)
 	if (!value || typeof value !== "object") return []
@@ -264,6 +265,7 @@ async function templateFixture(companyDraft, storedTemplate, { savedVatRegistrat
 		routed = [],
 		refreshes = []
 	const defaults = {
+		...receiptTemplate.DEFAULT_RECEIPT_TEMPLATE,
 		templateType: "vat_invoice",
 		brandName: "",
 		brandSubtitle: "",
@@ -291,6 +293,7 @@ async function templateFixture(companyDraft, storedTemplate, { savedVatRegistrat
 		{
 			"@/core/lib/utils": { cn: (...values) => values.join(" ") },
 			"./receipt-document": { ReceiptDocument: "ReceiptDocument" },
+			"../lib/receipt-template": receiptTemplate,
 		}
 	)
 	function renderUi(value) {
@@ -349,6 +352,7 @@ async function templateFixture(companyDraft, storedTemplate, { savedVatRegistrat
 				ReceiptTemplateEditor,
 			},
 			"@/features/sales-invoice-official-receipt/lib/receipt-template": {
+				...receiptTemplate,
 				DEFAULT_RECEIPT_TEMPLATE: defaults,
 				RECEIPT_TEMPLATE_ACCENT_COLOR: "#000000",
 			},
@@ -429,6 +433,54 @@ test("template previews render before any Company Profile save without writing r
 	)
 	assert.equal(fixture.field("receipt-accent"), undefined)
 	assert.doesNotMatch(text(fixture.tree), /Accent Color|Appearance/)
+})
+
+test("invoice digit choices are limited to 6–12 and update the preview before saving", async () => {
+	const fixture = await templateFixture(undefined, { brandName: "Saved company" })
+	const field = fixture.field("receipt-invoice-number-digits")
+	assert.equal(field.props.value, 6)
+	assert.deepEqual(
+		clone(
+			nodes(field)
+				.filter(node => node.type === "option")
+				.map(node => node.props.value)
+		),
+		[6, 7, 8, 9, 10, 11, 12]
+	)
+	for (const digits of [6, 8, 12]) {
+		fixture
+			.field("receipt-invoice-number-digits")
+			.props.onChange({ target: { value: String(digits) } })
+		const preview = nodes(fixture.render()).find(node => node.type === "ReceiptDocument")
+		assert.equal(preview.props.receipt.documentNo, "1".padStart(digits, "0"))
+		assert.equal(preview.props.template.invoiceNumberDigits, digits)
+	}
+	assert.deepEqual(fixture.mutations, [])
+})
+
+test("changing only invoice digits saves, reloads, and can discard the selected length", async () => {
+	const fixture = await templateFixture(undefined, {
+		brandName: "Saved company",
+		invoiceNumberDigits: 8,
+	})
+	assert.equal(fixture.field("receipt-invoice-number-digits").props.value, 8)
+	assert.equal(fixture.button("Save Template").props.disabled, true)
+	fixture.field("receipt-invoice-number-digits").props.onChange({ target: { value: "12" } })
+	fixture.render()
+	assert.equal(fixture.button("Save Template").props.disabled, false)
+	await fixture.button("Save Template").props.onClick()
+	fixture.render()
+	assert.equal(fixture.mutations[0].invoiceNumberDigits, 12)
+	assert.equal(fixture.button("Save Template").props.disabled, true)
+	await fixture.reloadTemplate({ invoiceNumberDigits: 10 })
+	assert.equal(fixture.field("receipt-invoice-number-digits").props.value, 10)
+	fixture.field("receipt-invoice-number-digits").props.onChange({ target: { value: "6" } })
+	fixture.render()
+	await fixture.button("Discard Changes").props.onClick()
+	const preview = nodes(fixture.render()).find(node => node.type === "ReceiptDocument")
+	assert.equal(fixture.field("receipt-invoice-number-digits").props.value, 10)
+	assert.equal(preview.props.receipt.documentNo, "0000000001")
+	assert.equal(fixture.mutations.length, 1)
 })
 
 test("saving a template after skipping company creates only the selected company template", async () => {

@@ -1,6 +1,6 @@
-# QAccounting
+# Quanby Computerized Accounting System
 
-QAccounting by Quanby Solutions Inc. Accounting, source documents, payments, journals, financial reports and BIR compliance in a TypeScript monorepo.
+Quanby Computerized Accounting System by Quanby Solutions Inc. Accounting, source documents, payments, journals, financial reports and BIR compliance in a TypeScript monorepo.
 
 ## Applications
 

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm"
 
+import { MAX_INVOICE_SERIAL, normalizeInvoiceNumberDigits } from "@repo/contracts/receipt-template"
 import { createDBClient, type DBClient } from "@repo/db/client"
 
 import type { DataSession } from "./types"
@@ -40,6 +41,12 @@ function onlineStatusFromDB(isOnline: boolean): string {
 	return "Offline"
 }
 
+function invoiceSerial(value: number | string | null, maximum = MAX_INVOICE_SERIAL): number | null {
+	if (value === null || value === undefined) return null
+	const serial = Number(value)
+	return Number.isSafeInteger(serial) && serial >= 1 && serial <= maximum ? serial : null
+}
+
 export async function GET(session: DataSession): Promise<Response> {
 	if (!session) return Response.json({ message: "Authentication required." }, { status: 401 })
 
@@ -68,14 +75,15 @@ export async function GET(session: DataSession): Promise<Response> {
 			branchId: number
 			branchName: string
 			branchStatus: string
+			invoiceNumberDigits: number | null
 			// Document series (primary active series from document_series table)
 			seriesId: number | null
 			seriesDocumentTitle: string | null
 			seriesDocumentType: string | null
 			seriesPrefix: string | null
-			seriesStartNo: number | null
-			seriesNextNo: number | null
-			seriesEndNo: number | null
+			seriesStartNo: number | string | null
+			seriesNextNo: number | string | null
+			seriesEndNo: number | string | null
 			seriesAtpNo: string | null
 			seriesPtuNo: string | null
 			seriesStatus: string | null
@@ -101,6 +109,7 @@ export async function GET(session: DataSession): Promise<Response> {
 					b.id                         AS "branchId",
 					b.name                       AS "branchName",
 					b.status::text               AS "branchStatus",
+					c.invoice_number_digits      AS "invoiceNumberDigits",
 					ds."seriesId",
 					ds."seriesDocumentTitle",
 					ds."seriesDocumentType",
@@ -113,6 +122,7 @@ export async function GET(session: DataSession): Promise<Response> {
 					ds."seriesStatus"
 				FROM pos_terminals t
 				JOIN branches b ON b.id = t.branch_id
+				JOIN companies c ON c.id = b.company_id
 				LEFT JOIN LATERAL (
 					SELECT
 						d.id                AS "seriesId",
@@ -137,16 +147,22 @@ export async function GET(session: DataSession): Promise<Response> {
 			`)
 		)
 
-		const pad = (n: number) => String(n).padStart(6, "0")
 		const isDefined = <T>(value: T | null | undefined): value is T =>
 			value !== null && value !== undefined
 
 		const records = dbRows.map((row, index) => {
 			// Prefer document_series as source of truth; fall back to legacy pos_terminals fields.
 			const pfx = row.seriesPrefix ?? row.sequencePrefix
-			const sStart = row.seriesStartNo ?? row.sequenceStart
-			const sEnd = row.seriesEndNo ?? row.sequenceEnd
-			const sNext = row.seriesNextNo ?? row.sequenceNext
+			// Raw PostgreSQL bigint columns arrive as strings. Compare numbers so a
+			// cursor such as "999" does not appear exhausted against an end of "1000".
+			const seriesStartNo = invoiceSerial(row.seriesStartNo)
+			const seriesNextNo = invoiceSerial(row.seriesNextNo, MAX_INVOICE_SERIAL + 1)
+			const seriesEndNo = invoiceSerial(row.seriesEndNo)
+			const sStart = seriesStartNo ?? invoiceSerial(row.sequenceStart)
+			const sEnd = seriesEndNo ?? invoiceSerial(row.sequenceEnd)
+			const sNext = seriesNextNo ?? invoiceSerial(row.sequenceNext, MAX_INVOICE_SERIAL + 1)
+			const digits = normalizeInvoiceNumberDigits(row.invoiceNumberDigits)
+			const pad = (n: number) => String(n).padStart(digits, "0")
 			const exhausted = isDefined(sNext) && isDefined(sEnd) && sNext > sEnd
 			const nearlyExhausted =
 				!exhausted &&
@@ -185,9 +201,9 @@ export async function GET(session: DataSession): Promise<Response> {
 				seriesDocumentTitle: row.seriesDocumentTitle,
 				seriesDocumentType: row.seriesDocumentType,
 				seriesPrefix: row.seriesPrefix,
-				seriesStartNo: row.seriesStartNo,
-				seriesNextNo: row.seriesNextNo,
-				seriesEndNo: row.seriesEndNo,
+				seriesStartNo,
+				seriesNextNo,
+				seriesEndNo,
 				seriesAtpNo: row.seriesAtpNo,
 				seriesPtuNo: row.seriesPtuNo,
 				seriesStatus: row.seriesStatus,
@@ -270,6 +286,18 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				body.sequenceEnd,
 				body.sequenceNext,
 			].some(value => value !== undefined && value !== null && value !== "")
+			if (
+				hasSeries &&
+				[seqStart, seqEnd, seqNext].some(value => value !== null && value > 2_147_483_647)
+			) {
+				return Response.json(
+					{
+						message:
+							"Configure invoice numbers above 2,147,483,647 through invoice numbering setup.",
+					},
+					{ status: 400 }
+				)
+			}
 			if (
 				hasSeries &&
 				(!seqPrefix?.trim() ||

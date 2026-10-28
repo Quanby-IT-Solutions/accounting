@@ -1,5 +1,13 @@
 import { z } from "zod"
 
+import { MAX_INVOICE_NUMBER_DIGITS, MIN_INVOICE_NUMBER_DIGITS } from "../../../receipt-template.js"
+
+const InvoiceNumberDigitsSchema = z
+	.number()
+	.int()
+	.min(MIN_INVOICE_NUMBER_DIGITS)
+	.max(MAX_INVOICE_NUMBER_DIGITS)
+
 const DateStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const DateTimeStringSchema = z.string()
 const MoneyStringSchema = z.string().min(1)
@@ -309,6 +317,7 @@ export const ReceiptTemplateSchema = z.object({
 	id: z.number().int().positive().nullable(),
 	companyId: z.string().min(1),
 	templateType: ReceiptTemplateTypeSchema,
+	invoiceNumberDigits: InvoiceNumberDigitsSchema,
 	brandName: z.string(),
 	brandSubtitle: z.string(),
 	logoUrl: z.string(),
@@ -334,6 +343,7 @@ export const GetReceiptTemplateSchema = z.object({
 export const UpdateReceiptTemplateSchema = z.object({
 	companyId: z.string().min(1),
 	templateType: ReceiptTemplateTypeSchema.default("vat_invoice"),
+	invoiceNumberDigits: InvoiceNumberDigitsSchema.optional(),
 	brandName: z.string().min(1).max(80),
 	brandSubtitle: z.string().max(120),
 	logoUrl: z.string().max(1000),

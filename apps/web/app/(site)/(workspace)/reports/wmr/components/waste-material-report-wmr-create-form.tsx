@@ -432,7 +432,7 @@ export function WastematerialReportWmrDocumentPreview({ wmrNo, form }: WmrDocume
 			<div className="mb-1 grid grid-cols-[auto,1fr,auto,1fr] items-center gap-x-2 text-[12px]">
 				<span className="font-semibold">Entity Name :</span>
 				<span className="border-b border-black px-1 pb-0.5 font-semibold uppercase">
-					QUANBY POS + ACCOUNTING
+					Quanby Computerized Accounting System
 				</span>
 				<span className="font-semibold">Fund Cluster:</span>
 				<span className="border-b border-black px-1 pb-0.5">{form.referenceDoc || "101-1"}</span>

@@ -26,7 +26,12 @@ import { Textarea } from "@/core/components/ui/textarea"
 import type { CompanyIssuingScope } from "@/core/lib/bir-document-labels"
 import { cn } from "@/core/lib/utils"
 
-import type { ReceiptPreviewData, ReceiptTemplateSettings } from "../lib/receipt-template"
+import {
+	MAX_INVOICE_NUMBER_DIGITS,
+	MIN_INVOICE_NUMBER_DIGITS,
+	type ReceiptPreviewData,
+	type ReceiptTemplateSettings,
+} from "../lib/receipt-template"
 import { ReceiptDocument } from "./receipt-document"
 
 export type ReceiptTemplateType = ReceiptTemplateSettings["templateType"]
@@ -190,6 +195,34 @@ export function ReceiptTemplateEditor({
 									/>
 								)}
 							</div>
+						</div>
+						<div className="space-y-2">
+							<Label className={fieldLabelClass} htmlFor="receipt-invoice-number-digits">
+								Invoice Number Digits
+							</Label>
+							<select
+								id="receipt-invoice-number-digits"
+								className={cn(fieldControlClass, "h-10 w-full rounded-md border px-3 text-sm")}
+								value={template.invoiceNumberDigits}
+								disabled={readOnly}
+								aria-describedby="receipt-invoice-number-digits-help"
+								onChange={event =>
+									onTemplateChange?.({ invoiceNumberDigits: Number(event.target.value) })
+								}
+							>
+								{Array.from(
+									{ length: MAX_INVOICE_NUMBER_DIGITS - MIN_INVOICE_NUMBER_DIGITS + 1 },
+									(_, index) => MIN_INVOICE_NUMBER_DIGITS + index
+								).map(digits => (
+									<option key={digits} value={digits}>
+										{digits} digits
+									</option>
+								))}
+							</select>
+							<p id="receipt-invoice-number-digits-help" className="text-muted-foreground text-xs">
+								Choose 6–12 digits for new company invoice numbers. Leading zeros fill the selected
+								length. Existing invoice numbers stay the same.
+							</p>
 						</div>
 					</SettingsSection>
 

@@ -4,7 +4,7 @@ describe("e-journal TXT layout", () => {
 	it("writes deterministic UTF-8-safe content with reconciled trailer counts", () => {
 		const input = {
 			layoutVersion: "EJOURNAL-TXT-1.0-DRAFT",
-			softwareName: "Quanby POS + Accounting",
+			softwareName: "Quanby Computerized Accounting System",
 			softwareVersion: "2026.08",
 			tin: "123-456-789-000",
 			registeredName: "Quanby Solutions Inc.",
@@ -32,6 +32,7 @@ describe("e-journal TXT layout", () => {
 			],
 		}
 		const result = renderEJournalTxt(input)
+		expect(result.content).toContain("Quanby Computerized Accounting System")
 		expect(Buffer.from(result.content, "utf8").toString("utf8")).toBe(result.content)
 		expect(result.content).toContain("Coffee tea receipt")
 		expect(result.content).toContain(

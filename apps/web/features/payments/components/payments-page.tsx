@@ -975,7 +975,7 @@ export function ReceiptsPage() {
 
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "QAccounting", href: "/accounting" },
+		{ label: "Quanby Computerized Accounting System", href: "/accounting" },
 		{
 			label: accountingModule.category,
 			href: `/accounting?category=${getAccountingCategorySlug(accountingModule.category)}`,
@@ -1874,7 +1874,7 @@ export default function PurchasePaymentsPage() {
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "QAccounting", href: "/accounting" },
+		{ label: "Quanby Computerized Accounting System", href: "/accounting" },
 		{ label: "Finance", href: "/accounting?category=finance" },
 		{ label: "Payments" },
 	]

@@ -13,7 +13,7 @@ export default async function LoginPage({
 	const registered = (await searchParams).registered === "1"
 
 	return (
-		<AuthPageShell label="Sign in to QAccounting">
+		<AuthPageShell label="Sign in to Quanby Computerized Accounting System">
 			<LoginForm registered={registered} />
 		</AuthPageShell>
 	)

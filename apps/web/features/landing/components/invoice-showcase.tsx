@@ -72,7 +72,7 @@ export function InvoiceShowcase() {
 								</svg>
 								<div>
 									<strong>Sales invoice</strong>
-									<span>QAccounting · Sample document</span>
+									<span>Quanby Computerized Accounting System · Sample document</span>
 								</div>
 							</div>
 							<button
@@ -85,7 +85,10 @@ export function InvoiceShowcase() {
 							</button>
 						</figcaption>
 						<div className={styles.paperStage}>
-							<div className={styles.paperFrame} aria-label="QAccounting sales invoice preview">
+							<div
+								className={styles.paperFrame}
+								aria-label="Quanby Computerized Accounting System sales invoice preview"
+							>
 								<InvoiceDocument />
 							</div>
 						</div>
@@ -110,7 +113,7 @@ export function InvoiceShowcase() {
 								View full invoice <ExpandIcon />
 							</button>
 							<Link href="/accounting/receipt-template">
-								Open in QAccounting <ArrowIcon />
+								Open in Quanby Computerized Accounting System <ArrowIcon />
 							</Link>
 						</div>
 					</div>
@@ -130,7 +133,8 @@ export function InvoiceShowcase() {
 					<div>
 						<h3 id="invoice-document-dialog-title">Sales invoice</h3>
 						<p id="invoice-document-dialog-description">
-							The actual QAccounting document layout, with demonstration details.
+							The actual Quanby Computerized Accounting System document layout, with demonstration
+							details.
 						</p>
 					</div>
 					<div className={styles.dialogActions}>

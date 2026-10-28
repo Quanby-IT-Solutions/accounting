@@ -34,13 +34,18 @@ export default function AccountingPage() {
 				] as const
 		)
 		.filter(([, modules]) => modules.length > 0)
-	const pageTitle = selectedCategory ? `${selectedCategory} Workspace` : "QAccounting"
+	const pageTitle = selectedCategory
+		? `${selectedCategory} Workspace`
+		: "Quanby Computerized Accounting System"
 	const pageDescription = selectedCategory
 		? `Choose a ${selectedCategory.toLowerCase()} page to continue.`
 		: "Manage invoices, payments, books, reports, and compliance."
 	const breadcrumbs = [
 		{ label: "Dashboard", href: "/dashboard" },
-		{ label: "QAccounting", href: selectedCategory ? "/accounting" : undefined },
+		{
+			label: "Quanby Computerized Accounting System",
+			href: selectedCategory ? "/accounting" : undefined,
+		},
 		...(selectedCategory ? [{ label: selectedCategory }] : []),
 	]
 
@@ -65,7 +70,7 @@ export default function AccountingPage() {
 		return (
 			<PsmsModulePage title={pageTitle} description={pageDescription} breadcrumbs={breadcrumbs}>
 				<p className="text-muted-foreground py-8 text-sm">
-					Your role does not have access to QAccounting modules.
+					Your role does not have access to Quanby Computerized Accounting System modules.
 				</p>
 			</PsmsModulePage>
 		)

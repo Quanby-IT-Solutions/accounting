@@ -208,12 +208,19 @@
 .brand {
 	display: inline-flex;
 	width: fit-content;
+	min-width: 0;
+	max-width: 100%;
 	align-items: center;
 	gap: 0.625rem;
 	border-radius: 0.75rem;
 	color: var(--auth-foreground);
 	text-decoration: none;
 	animation: itemEnter 640ms 70ms ease-out both;
+}
+
+.brandCopy {
+	min-width: 0;
+	max-width: 16rem;
 }
 
 .brand:focus-visible,

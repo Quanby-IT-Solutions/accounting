@@ -1,5 +1,5 @@
 /**
- * Quanby POS + Accounting bootstrap seed.
+ * Quanby Computerized Accounting System bootstrap seed.
  * Run with: pnpm db:seed or pnpm --filter @repo/db seed
  */
 
@@ -1023,7 +1023,7 @@ async function bootstrap() {
 					vatTaxpayerClassification: "small",
 					taxRelief: "no",
 					taxReliefDetails: null,
-					softwareName: "Quanby POS + Accounting",
+					softwareName: "Quanby Computerized Accounting System",
 					softwareVersion: "1.0.0",
 					posSupplierName: "Quanby IT Solutions, Inc.",
 					posSupplierTin: "009-761-445-000",
@@ -8171,7 +8171,7 @@ async function bootstrap() {
 		terminalId: "seed",
 		occurredAt: now,
 		details: {
-			softwareName: "Quanby POS + Accounting",
+			softwareName: "Quanby Computerized Accounting System",
 			softwareVersion: "1.0.0",
 			modules:
 				"Setup, Sales, Billing and Collections, Treasury, Books of Accounts, Reports, Audit, Backup and DR",

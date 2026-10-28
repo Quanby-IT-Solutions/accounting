@@ -156,8 +156,15 @@
 	pointer-events: auto;
 }
 .brand {
-	flex-shrink: 0;
+	flex: 0 1 340px;
+	min-width: 0;
 	color: var(--landing-ink);
+}
+.brand [data-slot="qaccounting-brand"] {
+	max-width: 100%;
+}
+.brand [data-slot="brand-name"] {
+	line-height: 1.2;
 }
 .desktopNav {
 	display: flex;
@@ -177,6 +184,7 @@
 }
 .navActions {
 	display: flex;
+	flex-shrink: 0;
 	align-items: center;
 	gap: 13px;
 }
@@ -488,6 +496,7 @@
 	font-size: 12px;
 	font-weight: 500;
 	letter-spacing: 0.08em;
+	line-height: 1.6;
 	text-transform: uppercase;
 }
 .ctaInner h2 {
@@ -532,6 +541,7 @@
 	display: block;
 	margin-top: 52px;
 	font-size: 11px;
+	line-height: 1.6;
 	color: var(--landing-muted);
 }
 .ctaSignature > span {
@@ -614,7 +624,7 @@
 		height: 32px;
 	}
 	.brand [data-slot="brand-name"] {
-		font-size: 14px;
+		font-size: 12px;
 	}
 	.brand [data-slot="brand-tagline"] {
 		font-size: 6.5px;
@@ -730,7 +740,7 @@
 		height: 27px;
 	}
 	.brand [data-slot="brand-name"] {
-		font-size: 12px;
+		font-size: 11px;
 	}
 	.brand [data-slot="brand-tagline"] {
 		font-size: 5.5px;

@@ -9,6 +9,9 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm"
 
 import {
 	cleanReceiptHtml,
+	formatInvoiceNumber,
+	isValidInvoiceNumberDigits,
+	normalizeInvoiceNumberDigits,
 	RECEIPT_TEMPLATE_ACCENT_COLOR,
 	sanitizeReceiptLogoUrl,
 	type SellerVatRegistrationType,
@@ -109,8 +112,9 @@ type DocumentSeriesRow = {
 	documentType: string
 	prefix: string
 	startNo: number
-	nextNo: number
-	endNo: number
+	nextNo: number | string
+	endNo: number | string
+	invoiceNumberDigits?: number
 	isActive: boolean
 }
 
@@ -181,9 +185,12 @@ function normalizedInvoiceDocumentType(documentType: string | null | undefined) 
 	return documentType === "service_invoice" ? "service_invoice" : "sales_invoice"
 }
 
-function formatInvoiceSeriesNumber(prefix: string, serial: number) {
-	void prefix
-	return String(serial).padStart(6, "0")
+function formatNewInvoiceNumber(serial: number, digits: number) {
+	try {
+		return formatInvoiceNumber(serial, digits)
+	} catch (error) {
+		throw new BadRequestException((error as Error).message)
+	}
 }
 
 function computeBalanceDue(total: string | number, amountPaid: string | number) {
@@ -425,6 +432,7 @@ export class SalesInvoiceOfficialReceiptService {
 						start_no AS "startNo",
 						next_no AS "nextNo",
 						end_no AS "endNo",
+						(SELECT invoice_number_digits FROM companies WHERE companies.id = document_series.company_id) AS "invoiceNumberDigits",
 						is_active AS "isActive"
 					FROM document_series
 					WHERE company_id = ${input.companyId}
@@ -440,13 +448,18 @@ export class SalesInvoiceOfficialReceiptService {
 			if (!invoiceSequence) {
 				throw new BadRequestException(`No active ${documentLabel} series is configured.`)
 			}
-			if (invoiceSequence.nextNo > invoiceSequence.endNo) {
+			// Raw node-postgres bigint values are strings; convert before incrementing.
+			const nextNo = Number(invoiceSequence.nextNo)
+			if (nextNo > Number(invoiceSequence.endNo)) {
 				throw new BadRequestException(`${documentLabel} series is exhausted.`)
 			}
-			const invoiceNo = formatInvoiceSeriesNumber(invoiceSequence.prefix, invoiceSequence.nextNo)
+			const invoiceNo = formatNewInvoiceNumber(
+				nextNo,
+				normalizeInvoiceNumberDigits(invoiceSequence.invoiceNumberDigits)
+			)
 			await tx
 				.update(documentSeries)
-				.set({ nextNo: invoiceSequence.nextNo + 1, updatedAt: now })
+				.set({ nextNo: nextNo + 1, updatedAt: now })
 				.where(eq(documentSeries.id, invoiceSequence.id))
 
 			const [invoice] = await tx
@@ -705,6 +718,7 @@ export class SalesInvoiceOfficialReceiptService {
 						start_no AS "startNo",
 						next_no AS "nextNo",
 						end_no AS "endNo",
+						(SELECT invoice_number_digits FROM companies WHERE companies.id = document_series.company_id) AS "invoiceNumberDigits",
 						is_active AS "isActive"
 					FROM document_series
 					WHERE company_id = ${invoice.companyId}
@@ -721,14 +735,18 @@ export class SalesInvoiceOfficialReceiptService {
 				if (!invoiceSequence) {
 					throw new BadRequestException(`No active ${documentLabel} series is configured.`)
 				}
-				if (invoiceSequence.nextNo > invoiceSequence.endNo) {
+				const nextNo = Number(invoiceSequence.nextNo)
+				if (nextNo > Number(invoiceSequence.endNo)) {
 					throw new BadRequestException(`${documentLabel} series is exhausted.`)
 				}
-				invoiceNo = formatInvoiceSeriesNumber(invoiceSequence.prefix, invoiceSequence.nextNo)
+				invoiceNo = formatNewInvoiceNumber(
+					nextNo,
+					normalizeInvoiceNumberDigits(invoiceSequence.invoiceNumberDigits)
+				)
 
 				await tx
 					.update(documentSeries)
-					.set({ nextNo: invoiceSequence.nextNo + 1, updatedAt: now })
+					.set({ nextNo: nextNo + 1, updatedAt: now })
 					.where(eq(documentSeries.id, invoiceSequence.id))
 			}
 
@@ -1092,8 +1110,10 @@ export class SalesInvoiceOfficialReceiptService {
 		// numeric invoices. Never borrow the current range when the match is absent
 		// or ambiguous, and never infer a match from prefixes that are not printed.
 		const selectedSequence = candidates.length === 1 ? candidates[0] : undefined
+		// A saved number keeps its issued width even after the company changes its setting.
+		const issuedDigits = Math.max(6, primaryDocumentNoValue.length)
 		const approvedInclusiveSeries = selectedSequence
-			? `${formatInvoiceSeriesNumber(selectedSequence.prefix, selectedSequence.startNo)} to ${formatInvoiceSeriesNumber(selectedSequence.prefix, selectedSequence.endNo)}`
+			? `${String(selectedSequence.startNo).padStart(issuedDigits, "0")} to ${String(selectedSequence.endNo).padStart(issuedDigits, "0")}`
 			: "-"
 		const documentLabel = documentLabelForType(documentType)
 
@@ -1251,41 +1271,60 @@ export class SalesInvoiceOfficialReceiptService {
 
 	async updateTemplate(input: ReceiptTemplateInput, actorId?: string) {
 		if (actorId) await this.assertCompany(input.companyId, actorId)
+		if (
+			input.invoiceNumberDigits !== undefined &&
+			!isValidInvoiceNumberDigits(input.invoiceNumberDigits)
+		) {
+			throw new BadRequestException("Invoice number digits must be a whole number from 6 to 12.")
+		}
 		const company = await this.getCompany(input.companyId)
 		const templateType = input.templateType ?? "vat_invoice"
 		const now = new Date()
 		const values = normalizeReceiptTemplateInput(input)
-		const [existing] = await this.db
-			.select({ id: receiptTemplates.id })
-			.from(receiptTemplates)
-			.where(
-				and(
-					eq(receiptTemplates.companyId, input.companyId),
-					eq(receiptTemplates.templateType, templateType)
-				)
-			)
-			.limit(1)
-
-		if (existing) {
-			const [updated] = await this.db
-				.update(receiptTemplates)
-				.set({ ...values, updatedAt: now })
-				.where(eq(receiptTemplates.id, existing.id))
-				.returning()
-			return this.mapReceiptTemplate(updated ?? null, company, templateType)
+		const savedCompany = {
+			...company,
+			invoiceNumberDigits:
+				input.invoiceNumberDigits ?? normalizeInvoiceNumberDigits(company.invoiceNumberDigits),
 		}
+		return this.db.transaction(async tx => {
+			if (input.invoiceNumberDigits !== undefined) {
+				await tx
+					.update(companies)
+					.set({ invoiceNumberDigits: input.invoiceNumberDigits, updatedAt: now })
+					.where(eq(companies.id, input.companyId))
+			}
+			const [existing] = await tx
+				.select({ id: receiptTemplates.id })
+				.from(receiptTemplates)
+				.where(
+					and(
+						eq(receiptTemplates.companyId, input.companyId),
+						eq(receiptTemplates.templateType, templateType)
+					)
+				)
+				.limit(1)
 
-		const [created] = await this.db
-			.insert(receiptTemplates)
-			.values({
-				companyId: input.companyId,
-				...values,
-				createdAt: now,
-				updatedAt: now,
-			})
-			.returning()
+			if (existing) {
+				const [updated] = await tx
+					.update(receiptTemplates)
+					.set({ ...values, updatedAt: now })
+					.where(eq(receiptTemplates.id, existing.id))
+					.returning()
+				return this.mapReceiptTemplate(updated ?? null, savedCompany, templateType)
+			}
 
-		return this.mapReceiptTemplate(created ?? null, company, templateType)
+			const [created] = await tx
+				.insert(receiptTemplates)
+				.values({
+					companyId: input.companyId,
+					...values,
+					createdAt: now,
+					updatedAt: now,
+				})
+				.returning()
+
+			return this.mapReceiptTemplate(created ?? null, savedCompany, templateType)
+		})
 	}
 
 	private async resolveQlegalSalesSetup(input: QlegalPlatformFeeInput, companyId: string) {
@@ -2223,6 +2262,7 @@ export class SalesInvoiceOfficialReceiptService {
 		return {
 			id: template.id,
 			companyId: template.companyId,
+			invoiceNumberDigits: normalizeInvoiceNumberDigits(company.invoiceNumberDigits),
 			templateType: template.templateType,
 			sellerVatRegistrationType: companyVatRegistrationType(company),
 			brandName: replaceLegacyQuanbyTemplateValue(template.brandName, companyDefaults.brandName),

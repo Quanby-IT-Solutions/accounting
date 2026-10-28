@@ -262,7 +262,7 @@ export async function buildFilledBir2000Dst(data: Bir2000DstFormData, templateBy
 	drawPageTwo(output.getPage(1), font, data)
 	output.setTitle("BIR Form No. 2000 - Monthly Documentary Stamp Tax Declaration/Return")
 	output.setSubject("January 2018 ENCS")
-	output.setCreator("QAccounting")
+	output.setCreator("Quanby Computerized Accounting System")
 	return output.save({ useObjectStreams: false })
 }
 

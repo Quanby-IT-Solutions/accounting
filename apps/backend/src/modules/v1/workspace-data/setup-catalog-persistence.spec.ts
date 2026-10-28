@@ -174,6 +174,80 @@ describe("catalog fields and status persistence", () => {
 })
 
 describe("POS terminal fields and invoice series preservation", () => {
+	it("normalizes bigint series counters before comparing and padding them", async () => {
+		fixture(
+			{
+				...terminal,
+				branchName: "Main",
+				branchStatus: "active",
+				status: "active",
+				invoiceNumberDigits: 8,
+				seriesPrefix: "SI-",
+				seriesStartNo: "1",
+				seriesNextNo: "999",
+				seriesEndNo: "1000",
+			},
+			"pos_terminals"
+		)
+		expect(await (await getTerminals(session)).json()).toMatchObject({
+			records: [
+				{
+					seriesStartNo: 1,
+					seriesNextNo: 999,
+					seriesEndNo: 1000,
+					invoiceSeries: "SI- 00000001-00001000, next 00000999",
+					invoiceSeriesExhausted: false,
+					invoiceSeriesNearlyExhausted: true,
+				},
+			],
+		})
+	})
+
+	it("recognizes a fully used twelve-digit series using its bigint exhaustion cursor", async () => {
+		fixture(
+			{
+				...terminal,
+				invoiceNumberDigits: 12,
+				seriesPrefix: "SI-",
+				seriesStartNo: "999999999990",
+				seriesNextNo: "1000000000000",
+				seriesEndNo: "999999999999",
+			},
+			"pos_terminals"
+		)
+		expect(await (await getTerminals(session)).json()).toMatchObject({
+			records: [
+				{
+					seriesStartNo: 999_999_999_990,
+					seriesNextNo: 1_000_000_000_000,
+					seriesEndNo: 999_999_999_999,
+					invoiceSeriesExhausted: true,
+					invoiceSeriesNearlyExhausted: false,
+				},
+			],
+		})
+	})
+
+	it("directs oversized legacy terminal ranges to invoice numbering setup before writing", async () => {
+		const { queries } = fixture({}, "pos_terminals")
+		const response = await saveTerminal(
+			session,
+			request({
+				...terminal,
+				status: "Active",
+				sequencePrefix: "SI-",
+				sequenceStart: "100000000000",
+				sequenceNext: "123456789012",
+				sequenceEnd: "999999999999",
+			})
+		)
+		expect(response.status).toBe(400)
+		expect(await response.json()).toMatchObject({
+			message: expect.stringContaining("invoice numbering setup"),
+		})
+		expect(queries.some(query => query.sql.includes("UPDATE pos_terminals"))).toBe(false)
+	})
+
 	it.each(["Draft", "Active", "For Review", "Archived"])(
 		"saves every terminal field and %s status without overwriting an exhausted series",
 		async status => {

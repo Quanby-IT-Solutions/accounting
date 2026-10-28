@@ -118,7 +118,7 @@ export function ProductPageCapture({ page }: { page: "dashboard" | "invoice" }) 
 							<CompanyDashboardView
 								activeRole="accountant"
 								roleLabel="Welcome back Demo accountant!"
-								roleDescription="Welcome to QAccounting. Manage your company’s accounting, invoices, collections, and reports."
+								roleDescription="Welcome to Quanby Computerized Accounting System. Manage your company’s accounting, invoices, collections, and reports."
 								data={dashboardPreviewData}
 								today={dashboardPreviewToday}
 							/>

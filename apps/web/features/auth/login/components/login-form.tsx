@@ -187,7 +187,8 @@ export function LoginForm({
 				</FieldGroup>
 
 				<p className={styles.accountLink}>
-					New to QAccounting? <Link href="/register">Create an account</Link>
+					New to Quanby Computerized Accounting System?{" "}
+					<Link href="/register">Create an account</Link>
 				</p>
 				<div className={styles.securityNote}>
 					<HugeiconsIcon

@@ -64,12 +64,16 @@ export function AuthPageShell({
 			<section className={styles.frame} aria-label={label} data-mode={mode}>
 				<div className={styles.formPane}>
 					<div className={styles.headerRow}>
-						<Link href="/" aria-label="QAccounting home" className={styles.brand}>
+						<Link
+							href="/"
+							aria-label="Quanby Computerized Accounting System home"
+							className={styles.brand}
+						>
 							<span className={styles.brandIcon}>
 								<Image src="/QAS.jpeg" alt="" width={44} height={44} priority />
 							</span>
-							<span>
-								<strong>QAccounting</strong>
+							<span className={styles.brandCopy}>
+								<strong>Quanby Computerized Accounting System</strong>
 								<span className={styles.poweredBy}>powered by Quanby Solutions Inc</span>
 							</span>
 						</Link>
@@ -84,7 +88,10 @@ export function AuthPageShell({
 					</footer>
 				</div>
 
-				<aside className={styles.visualPane} aria-label="QAccounting by Quanby Solutions Inc">
+				<aside
+					className={styles.visualPane}
+					aria-label="Quanby Computerized Accounting System by Quanby Solutions Inc"
+				>
 					<div className={styles.visualTopline}>
 						<span className={styles.visualDot} aria-hidden="true" />
 						Made for your business

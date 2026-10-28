@@ -247,10 +247,13 @@ export function AccountingFlowArt() {
 							<text x="221" y="224" textAnchor="middle" className={styles.brandMark}>
 								Q
 							</text>
-							<text x="242" y="217" className={styles.brandName}>
-								QAccounting
+							<text x="242" y="211" className={styles.brandName}>
+								<tspan x="242">Quanby Computerized</tspan>
+								<tspan x="242" dy="14">
+									Accounting System
+								</tspan>
 							</text>
-							<text x="242" y="231" className={styles.brandCaption}>
+							<text x="242" y="238" className={styles.brandCaption}>
 								Powered by Quanby Solutions Inc.
 							</text>
 							<text x="210" y="270" className={styles.invoiceTitle}>

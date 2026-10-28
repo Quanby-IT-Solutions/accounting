@@ -64,6 +64,8 @@ for (const migration of [
 	"20261026120000_remove_generated_company_profiles.sql",
 	"20261026130000_company_cor_registration_fields.sql",
 	"20261026140000_company_cor_tax_details.sql",
+	"20261028100000_invoice_number_digits.sql",
+	"20261028110000_system_product_name.sql",
 ]) {
 	await db.execute(
 		sql.raw(readFileSync(new URL(`./migrations/${migration}`, import.meta.url), "utf8"))

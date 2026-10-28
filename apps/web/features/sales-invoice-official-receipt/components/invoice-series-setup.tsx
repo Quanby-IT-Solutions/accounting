@@ -7,7 +7,11 @@ import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { getApiErrorMessage } from "@/core/lib/api-error"
 
-import { normalizeInvoiceNumbering, type InvoiceNumbering } from "../lib/invoice-numbering"
+import {
+	MAX_INVOICE_SERIAL,
+	normalizeInvoiceNumbering,
+	type InvoiceNumbering,
+} from "../lib/invoice-numbering"
 
 type InvoiceSeriesSetupProps = {
 	companyId: string
@@ -123,8 +127,8 @@ function InvoiceSeriesSetupForm({ companyId, documentType, onSaved }: InvoiceSer
 				message = `Enter a whole number for ${field.label.toLowerCase()} (digits only).`
 			else if (Number(value) < 1)
 				message = `${field.label} must be at least 1. Leading zeros do not change the number; 00000 is zero.`
-			else if (!Number.isSafeInteger(Number(value)) || Number(value) > 2_147_483_647)
-				message = `${field.label} cannot exceed 2,147,483,647.`
+			else if (!Number.isSafeInteger(Number(value)) || Number(value) > MAX_INVOICE_SERIAL)
+				message = `${field.label} cannot exceed 999,999,999,999.`
 			if (message) {
 				setError({ field: field.key, message })
 				return

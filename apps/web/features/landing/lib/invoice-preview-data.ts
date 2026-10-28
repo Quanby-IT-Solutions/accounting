@@ -7,10 +7,11 @@ import {
 /** Demonstration values for the real system editor; never a company's saved data. */
 export const landingInvoiceTemplate: ReceiptTemplateSettings = {
 	...DEFAULT_RECEIPT_TEMPLATE,
-	brandName: "QAccounting",
+	invoiceNumberDigits: 7,
+	brandName: "Quanby Computerized Accounting System",
 	brandSubtitle: "powered by Quanby Solutions Inc",
 	logoUrl: "/QAS.jpeg",
-	logoAlt: "QAccounting",
+	logoAlt: "Quanby Computerized Accounting System",
 	sellerRegisteredName: "Sample company",
 	sellerAddress: "Philippines · Sample business details",
 	documentTitle: "Sales Invoice",
@@ -27,7 +28,7 @@ export const landingInvoiceReceipt: ReceiptPreviewData = {
 	sellerRegisteredName: landingInvoiceTemplate.sellerRegisteredName,
 	sellerTradeName: landingInvoiceTemplate.brandName,
 	sellerAddress: landingInvoiceTemplate.sellerAddress,
-	sellerSoftwareVersion: "QAccounting v1.0.0",
+	sellerSoftwareVersion: "Quanby Computerized Accounting System v1.0.0",
 	customerName: "Sample customer",
 	customerAddress: "Philippines · Sample customer details",
 	transactionDate: "2026-10-26",

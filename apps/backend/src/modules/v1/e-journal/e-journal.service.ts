@@ -32,7 +32,7 @@ type PreviewOutput = V1Outputs["eJournal"]["preview"]
 type ManifestOutput = V1Outputs["eJournal"]["listManifests"][number]
 
 const LAYOUT_VERSION = "EJOURNAL-TXT-1.0-DRAFT" as const
-const SOFTWARE_NAME = "Quanby POS + Accounting"
+const SOFTWARE_NAME = "Quanby Computerized Accounting System"
 const SOFTWARE_VERSION = "2026.08"
 
 type Workspace = { companyId: string; branchId: number | null; userName: string }

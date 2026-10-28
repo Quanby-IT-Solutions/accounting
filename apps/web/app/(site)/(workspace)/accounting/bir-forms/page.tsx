@@ -14,7 +14,7 @@ export default function BirFormsDirectoryPage() {
 			description="Choose a form to view your returns or prepare a draft."
 			breadcrumbs={[
 				{ label: "Dashboard", href: "/dashboard" },
-				{ label: "QAccounting", href: "/accounting" },
+				{ label: "Quanby Computerized Accounting System", href: "/accounting" },
 				{ label: "BIR Forms" },
 			]}
 		>

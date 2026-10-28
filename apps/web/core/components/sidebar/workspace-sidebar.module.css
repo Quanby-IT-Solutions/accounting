@@ -18,10 +18,15 @@
 }
 
 .brandLink {
-	height: 56px;
+	min-height: 56px;
+	height: auto;
 	padding: 4px;
 	border-radius: 12px;
 	background: transparent;
+}
+
+.brandLink > [data-slot="qaccounting-brand"] {
+	white-space: normal;
 }
 
 .brandLink:hover {
@@ -265,6 +270,10 @@
 
 :global([data-collapsible="icon"]) .header {
 	padding: 16px 11px 14px;
+}
+
+:global([data-collapsible="icon"]) .brandLink {
+	min-height: 0;
 }
 
 :global([data-collapsible="icon"]) .navigation {

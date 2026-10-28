@@ -60,7 +60,7 @@ export default function UnderDevelopmentPage() {
 
 				<p className="text-muted-foreground leading-relaxed">
 					This section is currently being built. Check back soon — we&apos;re working hard to bring
-					this feature to QAccounting.
+					this feature to Quanby Computerized Accounting System.
 				</p>
 
 				<div className="flex flex-wrap justify-center gap-3 pt-2">
@@ -76,7 +76,9 @@ export default function UnderDevelopmentPage() {
 					</Link>
 				</div>
 
-				<p className="text-muted-foreground/60 pt-2 text-xs">QAccounting powered by Quanby Solutions Inc</p>
+				<p className="text-muted-foreground/60 pt-2 text-xs">
+					Quanby Computerized Accounting System powered by Quanby Solutions Inc
+				</p>
 			</div>
 		</main>
 	)
