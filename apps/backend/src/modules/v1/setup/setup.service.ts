@@ -12,7 +12,10 @@ import { createDBClient, type DBClient } from "@repo/db/client"
 import { financeChartAccounts } from "@repo/db/schema"
 
 import { publicCompanyTin } from "@/common/company/company-identity"
-import { loadSystemProviderProfile } from "@/common/provider/system-provider-profile"
+import {
+	loadSystemProviderProfile,
+	normalizeProviderSoftwareName,
+} from "@/common/provider/system-provider-profile"
 import { requireCurrentActor } from "@/common/security/actor-policy"
 import {
 	loadSetupCompletionState,
@@ -681,14 +684,22 @@ export class SetupService {
 		const companyId = await this.getUserCompanyId(userId)
 
 		if (moduleKey === "company-profile") {
-			const provider = rowsFromExecuteResult<{ posSupplierAccreditationNo: string | null }>(
+			const provider = rowsFromExecuteResult<{
+				softwareName: string | null
+				softwareVersion: string | null
+				posSupplierAccreditationNo: string | null
+			}>(
 				await this.db.execute(sql`
-					SELECT pos_supplier_accreditation_no AS "posSupplierAccreditationNo"
+					SELECT software_name AS "softwareName", software_version AS "softwareVersion",
+						pos_supplier_accreditation_no AS "posSupplierAccreditationNo"
 					FROM system_provider_profile WHERE id = 'quanby' LIMIT 1
 				`)
 			)[0]
+			const providerText = (value: unknown) => (typeof value === "string" ? value.trim() : "")
 			const managedFields = {
-				posSupplierAccreditationNo: provider?.posSupplierAccreditationNo?.trim() ?? "",
+				softwareName: normalizeProviderSoftwareName(providerText(provider?.softwareName)),
+				softwareVersion: providerText(provider?.softwareVersion),
+				posSupplierAccreditationNo: providerText(provider?.posSupplierAccreditationNo),
 			}
 			if (!companyId) return { records: [], managedFields }
 

@@ -26,6 +26,10 @@ const LEGACY_SOFTWARE_NAMES = new Set([
 	"quanby pos + accounting",
 ])
 
+export function normalizeProviderSoftwareName(softwareName: string) {
+	return LEGACY_SOFTWARE_NAMES.has(softwareName.trim().toLowerCase()) ? SOFTWARE_NAME : softwareName
+}
+
 /** Provider-owned settings are read fresh so database edits do not require tenant changes. */
 export async function loadSystemProviderProfile(db: Pick<DBClient, "execute">) {
 	const result = await db.execute(sql`
@@ -42,9 +46,7 @@ export async function loadSystemProviderProfile(db: Pick<DBClient, "execute">) {
 	if (!row) throw new ServiceUnavailableException("System provider profile is unavailable.")
 	return {
 		...row,
-		softwareName: LEGACY_SOFTWARE_NAMES.has(row.softwareName.trim().toLowerCase())
-			? SOFTWARE_NAME
-			: row.softwareName,
+		softwareName: normalizeProviderSoftwareName(row.softwareName),
 		posSupplierAccreditationIssuedAt: new Date(`${row.posSupplierAccreditationIssuedAt}T00:00:00Z`),
 		posSupplierAccreditationValidUntil: new Date(
 			`${row.posSupplierAccreditationValidUntil}T00:00:00Z`

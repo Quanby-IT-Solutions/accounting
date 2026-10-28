@@ -196,7 +196,7 @@ describe("locked software and supplier metadata", () => {
 			queries.every(query => !/UPDATE|INSERT/i.test(query.sql.replace("FOR UPDATE", "")))
 		).toBe(true)
 	})
-	it("returns only fresh managed accreditation separately from taxpayer profile data", async () => {
+	it("returns fresh managed software and accreditation separately from taxpayer profile data", async () => {
 		const { service, queries } = fixture("own-company")
 		const result = await service.listModuleRecords("actor", "company-profile")
 		expect(result.records[0]).toMatchObject({
@@ -204,38 +204,53 @@ describe("locked software and supplier metadata", () => {
 			tinIssuanceDate: "2020-01-15",
 			registeringOffice: "Head office",
 		})
-		expect(result.managedFields).toEqual({ posSupplierAccreditationNo: "DUMMY-ACC" })
+		expect(result.managedFields).toEqual({
+			softwareName: "Provider App",
+			softwareVersion: "2.5.0",
+			posSupplierAccreditationNo: "DUMMY-ACC",
+		})
 		const companyQuery = queries.find(query => query.sql.includes('FROM "companies"'))!
 		expect(companyQuery.sql).toContain('"tin_issuance_date"::text AS "tinIssuanceDate"')
 		expect(companyQuery.sql).toContain('"registering_office" AS "registeringOffice"')
 		for (const column of protectedColumns) expect(companyQuery.sql).not.toContain(`"${column}"`)
 		const providerQuery = queries.find(query => query.sql.includes("FROM system_provider_profile"))!
 		expect(providerQuery.sql).toContain(
-			'SELECT pos_supplier_accreditation_no AS "posSupplierAccreditationNo"'
+			'SELECT software_name AS "softwareName", software_version AS "softwareVersion"'
 		)
 		for (const column of protectedColumns.filter(
-			column => column !== "pos_supplier_accreditation_no"
+			column =>
+				!["software_name", "software_version", "pos_supplier_accreditation_no"].includes(column)
 		))
 			expect(providerQuery.sql).not.toContain(column)
 	})
-	it("loads managed accreditation for a new taxpayer without creating a company", async () => {
+	it("loads managed software and accreditation for a new taxpayer without creating a company", async () => {
 		const { service, queries } = fixture(null)
 		await expect(service.listModuleRecords("actor", "company-profile")).resolves.toEqual({
 			records: [],
-			managedFields: { posSupplierAccreditationNo: "DUMMY-ACC" },
+			managedFields: {
+				softwareName: "Provider App",
+				softwareVersion: "2.5.0",
+				posSupplierAccreditationNo: "DUMMY-ACC",
+			},
 		})
 		expect(queries).toHaveLength(1)
 		expect(queries[0]!.sql).toContain("FROM system_provider_profile")
 		expect(queries[0]!.sql).not.toMatch(/INSERT|UPDATE|DELETE/)
 	})
-	it("reads provider accreditation again when the profile is reloaded", async () => {
+	it("reads provider software and accreditation again when the profile is reloaded", async () => {
 		const currentProvider = { ...provider }
 		const { service } = fixture("own-company", currentProvider)
 		expect((await service.listModuleRecords("actor", "company-profile")).managedFields).toEqual({
+			softwareName: "Provider App",
+			softwareVersion: "2.5.0",
 			posSupplierAccreditationNo: "DUMMY-ACC",
 		})
+		currentProvider.softwareName = "Updated Provider App"
+		currentProvider.softwareVersion = "3.0.0"
 		currentProvider.posSupplierAccreditationNo = "UPDATED-PROVIDER-ACC"
 		expect((await service.listModuleRecords("actor", "company-profile")).managedFields).toEqual({
+			softwareName: "Updated Provider App",
+			softwareVersion: "3.0.0",
 			posSupplierAccreditationNo: "UPDATED-PROVIDER-ACC",
 		})
 	})
@@ -244,7 +259,11 @@ describe("locked software and supplier metadata", () => {
 		async companyId => {
 			const { service } = fixture(companyId, null)
 			const result = await service.listModuleRecords("actor", "company-profile")
-			expect(result.managedFields).toEqual({ posSupplierAccreditationNo: "" })
+			expect(result.managedFields).toEqual({
+				softwareName: "",
+				softwareVersion: "",
+				posSupplierAccreditationNo: "",
+			})
 		}
 	)
 	it.each([null, undefined, "", "   "])(
@@ -255,9 +274,65 @@ describe("locked software and supplier metadata", () => {
 				posSupplierAccreditationNo: accreditation,
 			})
 			const result = await service.listModuleRecords("actor", "company-profile")
-			expect(result.managedFields).toEqual({ posSupplierAccreditationNo: "" })
+			expect(result.managedFields).toEqual({
+				softwareName: "Provider App",
+				softwareVersion: "2.5.0",
+				posSupplierAccreditationNo: "",
+			})
 		}
 	)
+
+	it("returns the standard product name and version for Company Profile", async () => {
+		const { service } = fixture("own-company", {
+			...provider,
+			softwareName: "Quanby Computerized Accounting System",
+			softwareVersion: "1.0.0",
+		})
+		expect((await service.listModuleRecords("actor", "company-profile")).managedFields).toEqual({
+			softwareName: "Quanby Computerized Accounting System",
+			softwareVersion: "1.0.0",
+			posSupplierAccreditationNo: "DUMMY-ACC",
+		})
+	})
+	it.each(["QAccounting", "Quanby POS + Accounting"])(
+		"normalizes legacy provider name %s without changing provider data",
+		async softwareName => {
+			const stored = { ...provider, softwareName, softwareVersion: " 1.0.0 " }
+			const snapshot = { ...stored }
+			const { service } = fixture(null, stored)
+			expect((await service.listModuleRecords("actor", "company-profile")).managedFields).toEqual({
+				softwareName: "Quanby Computerized Accounting System",
+				softwareVersion: "1.0.0",
+				posSupplierAccreditationNo: "DUMMY-ACC",
+			})
+			expect(stored).toEqual(snapshot)
+		}
+	)
+	it("trims provider-managed strings and preserves custom software names", async () => {
+		const { service } = fixture("own-company", {
+			...provider,
+			softwareName: " Custom Accounting App ",
+			softwareVersion: " 4.2.0 ",
+			posSupplierAccreditationNo: " OWNER-ACC ",
+		})
+		expect((await service.listModuleRecords("actor", "company-profile")).managedFields).toEqual({
+			softwareName: "Custom Accounting App",
+			softwareVersion: "4.2.0",
+			posSupplierAccreditationNo: "OWNER-ACC",
+		})
+	})
+	it("returns safe empty strings for malformed provider-managed values", async () => {
+		const { service } = fixture("own-company", {
+			softwareName: 123,
+			softwareVersion: null,
+			posSupplierAccreditationNo: undefined,
+		})
+		expect((await service.listModuleRecords("actor", "company-profile")).managedFields).toEqual({
+			softwareName: "",
+			softwareVersion: "",
+			posSupplierAccreditationNo: "",
+		})
+	})
 	it("does not load managed accreditation for unrelated modules without a company", async () => {
 		const { service, queries } = fixture(null)
 		await expect(service.listModuleRecords("actor", "chart-of-accounts")).resolves.toEqual({

@@ -386,21 +386,19 @@ for (const email of ["client@example.com", "setup@quanbyit.com", "chrisma@quanby
 		)
 		assert.deepEqual(JSON.parse(JSON.stringify(await props.initialLoad())), {
 			records: [],
-			managedFields: { posSupplierAccreditationNo: "" },
+			managedFields: { softwareName: "", softwareVersion: "", posSupplierAccreditationNo: "" },
 		})
 		assert.equal(requests.length, 1)
 		assert.equal(requests[0].options.method, undefined, "opening setup must only read data")
 	})
 }
 
-test("company profile shows only optional locked accreditation and keeps taxpayer PTU separate", () => {
+test("company profile keeps supplier details hidden and taxpayer PTU separate from managed fields", () => {
 	const props = page(`${accounting}/company-profile/page.tsx`, "default", async () => ({
 		ok: true,
 		json: async () => ({ records: [] }),
 	}))
 	const hidden = [
-		"softwareName",
-		"softwareVersion",
 		"posSupplierName",
 		"posSupplierTin",
 		"posSupplierAddress",
@@ -453,7 +451,7 @@ test("company profile shows only optional locked accreditation and keeps taxpaye
 	assert.ok(taxSection.fields.includes("posSupplierAccreditationNo"))
 })
 
-test("company profile loads provider accreditation separately and excludes it from taxpayer saves", async () => {
+test("company profile displays managed software details and excludes provider fields from taxpayer saves", async () => {
 	const requests = []
 	const props = page(`${accounting}/company-profile/page.tsx`, "default", async (url, options) => {
 		requests.push({ url, options })
@@ -461,18 +459,42 @@ test("company profile loads provider accreditation separately and excludes it fr
 			ok: true,
 			json: async () => ({
 				records: [],
-				managedFields: { posSupplierAccreditationNo: "PROVIDER-ACC" },
+				managedFields: {
+					softwareName: "Quanby Computerized Accounting System",
+					softwareVersion: "1.0.0",
+					posSupplierAccreditationNo: "PROVIDER-ACC",
+				},
 			}),
 		}
 	})
 	assert.deepEqual(JSON.parse(JSON.stringify(await props.initialLoad())), {
 		records: [],
-		managedFields: { posSupplierAccreditationNo: "PROVIDER-ACC" },
+		managedFields: {
+			softwareName: "Quanby Computerized Accounting System",
+			softwareVersion: "1.0.0",
+			posSupplierAccreditationNo: "PROVIDER-ACC",
+		},
 	})
-	await props.onSave({ ptuAccreditationNo: "CLIENT-PTU", posSupplierAccreditationNo: "FORGED" })
+	for (const key of ["softwareName", "softwareVersion"]) {
+		assert.equal(props.fields.find(field => field.key === key).readOnly, true)
+		assert.ok(props.formSections.find(section => section.id === "software").fields.includes(key))
+		assert.ok(
+			props.previewSections
+				.find(section => section.title === "System software")
+				.fields.includes(key)
+		)
+	}
+	await props.onSave({
+		ptuAccreditationNo: "CLIENT-PTU",
+		posSupplierAccreditationNo: "FORGED",
+		softwareName: "FORGED SOFTWARE",
+		softwareVersion: "99.0.0",
+	})
 	const body = JSON.parse(requests[1].options.body)
 	assert.equal(body.draft.ptuAccreditationNo, "CLIENT-PTU")
 	assert.equal(Object.hasOwn(body.draft, "posSupplierAccreditationNo"), false)
+	assert.equal(Object.hasOwn(body.draft, "softwareName"), false)
+	assert.equal(Object.hasOwn(body.draft, "softwareVersion"), false)
 })
 
 for (const consumer of consumers) {

@@ -90,6 +90,12 @@ const COMPANY_FORM_SECTIONS: readonly SetupFormSection[] = [
 			"posSupplierAccreditationNo",
 		],
 	},
+	{
+		id: "software",
+		title: "System software",
+		description: "The accounting software used by your company.",
+		fields: ["softwareName", "softwareVersion"],
+	},
 ]
 
 async function loadCompanyProfile(): Promise<SetupLoadResult> {
@@ -98,7 +104,11 @@ async function loadCompanyProfile(): Promise<SetupLoadResult> {
 	})
 	const data = (await response.json()) as {
 		records?: SetupRecord[]
-		managedFields?: { posSupplierAccreditationNo?: string }
+		managedFields?: {
+			softwareName?: string
+			softwareVersion?: string
+			posSupplierAccreditationNo?: string
+		}
 		message?: string
 	}
 	if (!response.ok)
@@ -109,6 +119,8 @@ async function loadCompanyProfile(): Promise<SetupLoadResult> {
 			issuingScope: issuingScopeLabel(String(record.issuingScope ?? "")),
 		})),
 		managedFields: {
+			softwareName: data.managedFields?.softwareName ?? "",
+			softwareVersion: data.managedFields?.softwareVersion ?? "",
 			posSupplierAccreditationNo: data.managedFields?.posSupplierAccreditationNo ?? "",
 		},
 	}
@@ -116,6 +128,8 @@ async function loadCompanyProfile(): Promise<SetupLoadResult> {
 
 async function saveCompanyProfile(draft: SetupRecord) {
 	const companyDraft = { ...draft }
+	delete companyDraft.softwareName
+	delete companyDraft.softwareVersion
 	delete companyDraft.posSupplierAccreditationNo
 	const response = await fetch("/api/v1/setup/save-step", {
 		method: "POST",
@@ -406,6 +420,19 @@ export default function CompanyProfilePage() {
 						"Automatically filled from the system owner’s accreditation details. Managed by the system owner and cannot be edited here.",
 				},
 				{
+					key: "softwareName",
+					label: "Software Name",
+					readOnly: true,
+					fullWidth: true,
+					helpText: "Provided automatically by the system.",
+				},
+				{
+					key: "softwareVersion",
+					label: "Software Version",
+					readOnly: true,
+					helpText: "The version configured by the system owner.",
+				},
+				{
 					key: "issuingScope",
 					label: "Issuing Scope",
 					type: "select",
@@ -576,6 +603,10 @@ export default function CompanyProfilePage() {
 						"defaultGoodsInvoiceTitle",
 						"defaultServicesInvoiceTitle",
 					],
+				},
+				{
+					title: "System software",
+					fields: ["softwareName", "softwareVersion"],
 				},
 			]}
 			validationNotes={[
