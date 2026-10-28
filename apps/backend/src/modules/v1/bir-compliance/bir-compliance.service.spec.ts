@@ -1,5 +1,6 @@
 import { PgDialect } from "drizzle-orm/pg-core"
 
+import { BIR_FORM_CODES } from "@repo/contracts/bir-filing"
 import { createDBClient } from "@repo/db/client"
 
 import { EJournalService } from "../e-journal/e-journal.service"
@@ -252,6 +253,10 @@ describe("BIR automatic source selection", () => {
 
 describe("BIR generation and prefill validation", () => {
 	const company = {
+		registeredTaxTypes: BIR_FORM_CODES.map(formType => ({
+			formType,
+			filingStartDate: "2024-01-01",
+		})),
 		id: "company-a",
 		businessTaxRegime: "non_vat",
 		tin: "123",
@@ -598,7 +603,10 @@ describe("BIR generation and prefill validation", () => {
 		jest
 			.spyOn(internals, "resolveWorkspace")
 			.mockResolvedValue({ companyId: "company-a", branchId: null, userName: "Actor" })
-		jest.spyOn(internals, "getCompany").mockResolvedValue({ businessTaxRegime: "non_vat" })
+		jest.spyOn(internals, "getCompany").mockResolvedValue({
+			businessTaxRegime: "non_vat",
+			registeredTaxTypes: [{ formType: "2551Q", filingStartDate: "2024-01-01" }],
+		})
 		jest.spyOn(internals, "resolveBranch").mockResolvedValue(null)
 		jest.spyOn(internals, "loadPostedBooks").mockResolvedValue([])
 		await expect(
@@ -624,7 +632,10 @@ describe("BIR generation and prefill validation", () => {
 		jest
 			.spyOn(internals, "resolveWorkspace")
 			.mockResolvedValue({ companyId: "company-a", branchId: null, userName: "Actor" })
-		jest.spyOn(internals, "getCompany").mockResolvedValue({ businessTaxRegime: "non_vat" })
+		jest.spyOn(internals, "getCompany").mockResolvedValue({
+			businessTaxRegime: "non_vat",
+			registeredTaxTypes: [{ formType: "2551Q", filingStartDate: "2024-01-01" }],
+		})
 		jest.spyOn(internals, "resolveBranch").mockResolvedValue(null)
 		jest.spyOn(internals, "loadPostedBooks").mockResolvedValue([])
 		await expect(
@@ -633,5 +644,92 @@ describe("BIR generation and prefill validation", () => {
 				"actor"
 			)
 		).rejects.toThrow(/verified 1% rate/)
+	})
+})
+
+describe("registered-form API authorization", () => {
+	function scoped(rows: unknown[][] = [], registeredTaxTypes: unknown = []) {
+		const f = fixture(rows)
+		jest
+			.spyOn(f.service as unknown as Internals, "resolveWorkspace")
+			.mockResolvedValue({ companyId: "company-a", branchId: null, userName: "Actor" })
+		const companySpy = jest
+			.spyOn(f.service as unknown as Internals, "getCompany")
+			.mockResolvedValue({ registeredTaxTypes, businessTaxRegime: "vat" })
+		return { ...f, companySpy }
+	}
+	const period = { periodStart: "2026-01-01", periodEnd: "2026-03-31" }
+	it.each(["get", "status", "export"])(
+		"blocks %s on a record whose form was deregistered",
+		async action => {
+			const { service, updateBuilder, companySpy } = scoped(
+				[[{ id: 9, companyId: "company-a", formType: "2550Q" }]],
+				[{ formType: "2551Q" }]
+			)
+			const result =
+				action === "get"
+					? service.getForm(9, "actor")
+					: action === "status"
+						? service.setFormStatus({ id: 9, status: "voided" }, "actor")
+						: service.exportForm({ id: 9, format: "json" }, "actor")
+			await expect(result).rejects.toMatchObject({ status: 403 })
+			expect(companySpy).toHaveBeenCalledWith("company-a")
+			expect(updateBuilder.set).not.toHaveBeenCalled()
+		}
+	)
+	it("denies direct save, prefill, deadline and targeted list calls before reading/writing form data", async () => {
+		const { service, select, updateBuilder } = scoped()
+		await expect(
+			service.saveForm(
+				{ formType: "2550Q", filingYear: 2026, ...period, formData: {}, templatePath: "" },
+				"actor"
+			)
+		).rejects.toMatchObject({ status: 403 })
+		await expect(
+			service.prefillForm({ formType: "2550Q", ...period }, "actor")
+		).rejects.toMatchObject({ status: 403 })
+		await expect(
+			service.filingDeadline({ formType: "2550Q", ...period }, "actor")
+		).rejects.toMatchObject({ status: 403 })
+		await expect(service.listForms({ formType: "2550Q" }, "actor")).rejects.toMatchObject({
+			status: 403,
+		})
+		await expect(service.listForms({}, "actor")).resolves.toEqual([])
+		expect(select).not.toHaveBeenCalled()
+		expect(updateBuilder.set).not.toHaveBeenCalled()
+	})
+	it("restricts form lists to the actor company and its exact registered forms", async () => {
+		const { service, selections } = scoped([[]], [{ formType: " 2550q " }])
+		await expect(service.listForms({}, "actor")).resolves.toEqual([])
+		const query = new PgDialect().sqlToQuery(selections[0]!.where.mock.calls[0]![0])
+		expect(query.params).toContain("company-a")
+		expect(query.params).toContain("2550Q")
+		expect(query.params).not.toContain("2551Q")
+	})
+	it("returns not-found for another company's record before registration lookup", async () => {
+		const { service, companySpy, selections } = scoped([[]], [{ formType: "2550Q" }])
+		await expect(service.getForm(9, "actor")).rejects.toMatchObject({ status: 404 })
+		expect(new PgDialect().sqlToQuery(selections[0]!.where.mock.calls[0]![0]).params).toContain(
+			"company-a"
+		)
+		expect(companySpy).not.toHaveBeenCalled()
+	})
+	it("blocks tax report reads and lists when the related form is unregistered", async () => {
+		const { service } = scoped([[{ id: 9, companyId: "company-a", reportType: "2550Q" }]])
+		await expect(service.getReport(9, "actor")).rejects.toMatchObject({ status: 403 })
+		await expect(service.listReports({ reportType: "2550Q" }, "actor")).rejects.toMatchObject({
+			status: 403,
+		})
+	})
+	it("calculates for the signed-in company's registration only", async () => {
+		const { service, select, companySpy } = scoped(
+			[],
+			[{ formType: "2550Q", filingStartDate: "2024-01-01" }]
+		)
+		await expect(
+			service.filingDeadline({ formType: "2550Q", ...period, filingChannel: "non_efps" }, "actor")
+		).resolves.toMatchObject({ baseDueDate: "2026-04-25", finalDueDate: null })
+		expect(companySpy).toHaveBeenCalledWith("company-a")
+		expect(select).not.toHaveBeenCalled()
 	})
 })

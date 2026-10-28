@@ -627,9 +627,11 @@ export class SetupService {
 					skippedSteps: OnboardingStep[]
 					finishedAt: Date | null
 					templateSaved: boolean
+					registeredTaxTypes: unknown
 				}>(
 					await this.db.execute(sql`
 					SELECT p.skipped_steps AS "skippedSteps", p.finished_at AS "finishedAt",
+                        c.registered_tax_types AS "registeredTaxTypes",
 						EXISTS (SELECT 1 FROM receipt_templates t WHERE t.company_id = c.id) AS "templateSaved"
 					FROM companies c LEFT JOIN company_onboarding_progress p ON p.company_id = c.id
 					WHERE c.id = ${state.companyId}
@@ -646,6 +648,13 @@ export class SetupService {
 		return {
 			...state,
 			onboardingFinished: state.isComplete || Boolean(progress?.finishedAt),
+			registeredBirForms: Array.isArray(progress?.registeredTaxTypes)
+				? progress.registeredTaxTypes.flatMap((row: unknown) => {
+						if (!row || typeof row !== "object") return []
+						const code = (row as Record<string, unknown>).formType
+						return typeof code === "string" && code.trim() ? [code.trim()] : []
+					})
+				: [],
 			skippedSteps: (progress?.skippedSteps ?? []).filter(step => !setupSteps[step]),
 			setupSteps,
 		}

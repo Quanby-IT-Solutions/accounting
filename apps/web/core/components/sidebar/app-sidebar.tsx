@@ -45,7 +45,7 @@ import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-
 import { canAccessRouteForUser } from "@/core/lib/route-access"
 import { pendingSetupRoutes } from "@/core/lib/setup-progress"
 import { getAccountingModulesByCategory } from "@/features/accounting-fmis/accounting-modules"
-import { birFormPath, getBirFormGroups } from "@/features/accounting-fmis/bir-form-catalog"
+import { birFormPath, getCompanyBirFormGroups } from "@/features/accounting-fmis/bir-form-catalog"
 import { useSetupProgress } from "@/app/(site)/(workspace)/accounting/components/setup-onboarding-context"
 
 import { NavMain, type NavMainItem } from "./nav-main"
@@ -84,7 +84,8 @@ function getQuanbySections(
 	role: AppRole,
 	primaryInvoiceTitle: string,
 	allowedRoutes: readonly string[],
-	pendingRoutes: readonly string[]
+	pendingRoutes: readonly string[],
+	registeredBirForms: readonly string[] = []
 ): NavSection[] {
 	const visibleModules = getAccountingModulesByCategory().flatMap(([, modules]) =>
 		modules
@@ -191,12 +192,12 @@ function getQuanbySections(
 	const birForms: NavMainItem[] = [
 		...[
 			routeItem(
-				"All BIR Forms",
+				"Company BIR Forms",
 				"/accounting/bir-forms",
 				"Browse BIR forms by tax type and filing frequency."
 			),
 		].filter(item => item !== null),
-		...getBirFormGroups().flatMap(category =>
+		...getCompanyBirFormGroups(registeredBirForms).flatMap(category =>
 			category.forms.flatMap(form => {
 				const item = routeItem(
 					`BIR ${form.formNo}`,
@@ -367,7 +368,8 @@ export function AppSidebar({
 		userRole,
 		primaryInvoiceTitle,
 		allowedRoutes,
-		pendingSetupRoutes(setupState)
+		pendingSetupRoutes(setupState),
+		setupState.registeredBirForms ?? []
 	)
 
 	return (

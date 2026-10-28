@@ -1,8 +1,18 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
+import {
+	BadRequestException,
+	ForbiddenException,
+	Injectable,
+	NotFoundException,
+} from "@nestjs/common"
 import { createHash } from "node:crypto"
 import { and, asc, desc, eq, gte, inArray, isNotNull, lte } from "drizzle-orm"
 
 import { toAppRole } from "@repo/contracts"
+import {
+	calculateAdjustedBirDeadline,
+	type AdjustedDeadlineInput,
+} from "@repo/contracts/bir-deadline-adjustments"
+import { canonicalBirForm, registeredBirFormCodes } from "@repo/contracts/bir-filing"
 import { createDBClient } from "@repo/db/client"
 import {
 	adjustmentDocuments,
@@ -183,8 +193,27 @@ function csvValue(value: unknown) {
 export class BirComplianceService {
 	private readonly db = createDBClient()
 
+	private assertRegisteredForm(company: typeof companies.$inferSelect, formType: string) {
+		const code = canonicalBirForm(formType)
+		if (!code || !registeredBirFormCodes(company.registeredTaxTypes).includes(code))
+			throw new ForbiddenException("This BIR form is not registered for your company.")
+	}
+
+	async filingDeadline(input: AdjustedDeadlineInput, actorId: string) {
+		const workspace = await this.resolveWorkspace(actorId)
+		const company = await this.getCompany(workspace.companyId)
+		this.assertRegisteredForm(company, input.formType)
+		return calculation(() =>
+			calculateAdjustedBirDeadline(input, company.registeredTaxTypes, { rdoCode: company.rdoCode })
+		)
+	}
+
 	async listReports(input: ReportListInput, actorId: string): Promise<ReportOutput[]> {
 		const workspace = await this.resolveWorkspace(actorId)
+		const company = await this.getCompany(workspace.companyId)
+		const registered = registeredBirFormCodes(company.registeredTaxTypes)
+		if (input.reportType && ["2550Q", "2551Q"].includes(input.reportType))
+			this.assertRegisteredForm(company, input.reportType)
 		const conditions = [
 			eq(birReportRuns.companyId, workspace.companyId),
 			input.reportType ? eq(birReportRuns.reportType, input.reportType) : undefined,
@@ -199,7 +228,11 @@ export class BirComplianceService {
 			.from(birReportRuns)
 			.where(and(...conditions))
 			.orderBy(desc(birReportRuns.generatedAt), desc(birReportRuns.id))
-		return rows.map(row => this.mapReport(row))
+		return rows
+			.filter(
+				row => !["2550Q", "2551Q"].includes(row.reportType) || registered.includes(row.reportType)
+			)
+			.map(row => this.mapReport(row))
 	}
 
 	async getReport(id: number, actorId: string): Promise<ReportDetailOutput> {
@@ -210,6 +243,8 @@ export class BirComplianceService {
 			.where(and(eq(birReportRuns.id, id), eq(birReportRuns.companyId, workspace.companyId)))
 			.limit(1)
 		if (!row) throw new NotFoundException("BIR report run not found.")
+		if (["2550Q", "2551Q"].includes(row.reportType))
+			this.assertRegisteredForm(await this.getCompany(workspace.companyId), row.reportType)
 		const lines = await this.db
 			.select()
 			.from(birReportLines)
@@ -875,7 +910,12 @@ export class BirComplianceService {
 
 	async listForms(input: FormListInput, actorId: string): Promise<FormOutput[]> {
 		const workspace = await this.resolveWorkspace(actorId)
+		const company = await this.getCompany(workspace.companyId)
+		const registered = registeredBirFormCodes(company.registeredTaxTypes)
+		if (input.formType) this.assertRegisteredForm(company, input.formType)
+		if (!registered.length) return []
 		const conditions = [
+			inArray(birFormRecords.formType, registered),
 			eq(birFormRecords.companyId, workspace.companyId),
 			input.formType ? eq(birFormRecords.formType, input.formType) : undefined,
 			input.filingYear ? eq(birFormRecords.filingYear, input.filingYear) : undefined,
@@ -897,6 +937,7 @@ export class BirComplianceService {
 			.where(and(eq(birFormRecords.id, id), eq(birFormRecords.companyId, workspace.companyId)))
 			.limit(1)
 		if (!row) throw new NotFoundException("BIR form record not found.")
+		this.assertRegisteredForm(await this.getCompany(workspace.companyId), row.formType)
 		return this.mapForm(row)
 	}
 
@@ -910,6 +951,7 @@ export class BirComplianceService {
 		if (input.periodStart && input.periodEnd) validatePeriod(input.periodStart, input.periodEnd)
 		const workspace = await this.resolveWorkspace(actorId)
 		const company = await this.getCompany(workspace.companyId)
+		this.assertRegisteredForm(company, input.formType)
 		let branchId = await this.resolveBranch(input.branchId, workspace)
 		let linkedReport: ReportDetailOutput | null = null
 		let lockedLinked0605Data: Record<string, unknown> | null = null
@@ -1210,6 +1252,7 @@ export class BirComplianceService {
 		)
 		const workspace = await this.resolveWorkspace(actorId)
 		const company = await this.getCompany(workspace.companyId)
+		this.assertRegisteredForm(company, input.formType)
 		let report = input.reportRunId ? await this.getReport(input.reportRunId, actorId) : null
 		if (
 			report &&
@@ -1446,6 +1489,7 @@ export class BirComplianceService {
 		company: typeof companies.$inferSelect,
 		reportType: AutomatedReturnType
 	) {
+		this.assertRegisteredForm(company, reportType)
 		const regime = businessTaxRegime(company.businessTaxRegime)
 		const eligibility = automatedBirReturnEligibility(regime, reportType)
 		if (!eligibility.eligible) throw new BadRequestException(eligibility.reason)
