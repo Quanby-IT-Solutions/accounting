@@ -28,6 +28,14 @@
 		"./company-readiness": {
 			"types": "./dist/company-readiness.d.ts",
 			"default": "./dist/company-readiness.js"
+		},
+		"./bir-filing": {
+			"types": "./dist/bir-filing.d.ts",
+			"default": "./dist/bir-filing.js"
+		},
+		"./bir-deadline-adjustments": {
+			"types": "./dist/bir-deadline-adjustments.d.ts",
+			"default": "./dist/bir-deadline-adjustments.js"
 		}
 	},
 	"scripts": {
