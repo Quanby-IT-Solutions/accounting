@@ -47,7 +47,14 @@ function money(
 function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2000DstFormData) {
 	const computed = calculateBir2000Dst(data)
 
-	characters(page, font, dateText(data.monthOf), equalCells(164.3, 248.57, 8), 129.5)
+	const monthOf = data.monthOf.match(/^(\d{4})-(\d{2})-\d{2}$/)
+	characters(
+		page,
+		font,
+		monthOf ? `${monthOf[2]}${monthOf[1]}` : "",
+		equalCells(164.54, 248.45, 6),
+		129.02
+	)
 	check(page, font, data.amendedReturn === "yes", 345.36, 358.8, 125.4)
 	check(page, font, data.amendedReturn === "no", 390.24, 403.68, 125.52)
 	characters(page, font, data.numberOfSheets, equalCells(557.5, 585.5, 2), 129.5)
@@ -64,7 +71,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2000DstFormData) {
 		],
 		160.46
 	)
-	characters(page, font, data.rdoCode, equalCells(529.5, 585.5, 3), 160.5)
+	characters(page, font, data.rdoCode, equalCells(529.78, 571.42, 3), 160.46)
 	characterGrid(page, font, data.taxpayerName, 23.4, 585.34, 40, [189.5])
 	characterRows(page, font, data.registeredAddress, [
 		{ left: 23.4, right: 585.34, columns: 40, fieldBottom: 218.66 },
