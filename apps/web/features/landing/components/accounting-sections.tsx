@@ -8,12 +8,12 @@ import { InvoiceShowcase } from "./invoice-showcase"
 const pillars = [
 	{
 		artwork: "sales" as const,
-		title: "POS & sales",
+		title: "Invoicing & collections",
 		description:
-			"Record sales and customer collections with the invoice, payment and terminal details in one place.",
+			"Record sales and customer collections with invoice and payment details in one place.",
 		capabilities: [
 			"Sales invoices and payment receipts",
-			"Customer, product and terminal records",
+			"Customer, product and service records",
 			"Discounts, voids and refunds",
 		],
 	},

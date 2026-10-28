@@ -199,6 +199,10 @@ async function mount({
 		},
 	})
 	const emptyQuery = () => ({ data: undefined, isLoading: false, isPending: false, isError: false })
+	const refetchTemplate = async () => {
+		templateRefetches++
+		await templateQueryState.refetch?.()
+	}
 	const api = {
 		useSalesInvoicesQuery: () => ({ data: invoices, isLoading: false }),
 		useSalesInvoiceQuery: emptyQuery,
@@ -218,11 +222,7 @@ async function mount({
 			isLoading: templateQueryState.isLoading ?? false,
 			isPending: templateQueryState.isLoading ?? false,
 			isError: templateQueryState.isError ?? false,
-			refetch: async () => {
-				templateRefetches++
-				templateQueryState.isLoading = false
-				templateQueryState.isError = false
-			},
+			refetch: refetchTemplate,
 		}),
 		useCreateSalesInvoiceMutation: mutation,
 		useUpdateSalesInvoiceMutation: mutation,
@@ -493,6 +493,50 @@ test("saving a company-level series displays its client references and PTU date 
 	assert.equal(page.writes.length, 0, "reloading saved references cannot create an invoice")
 })
 
+test("draft footer uses independent loose-leaf and ATP dates from the matching invoice series", async () => {
+	const page = await mount()
+	await page.create()
+	await page.numberingSaved({
+		prefix: "",
+		nextNo: 80,
+		startNo: 1,
+		endNo: 100,
+		atpNo: "CLIENT-ATP",
+		atpIssuedAt: "2024-02-23",
+		looseLeafPermitNo: "CLIENT-LLSM",
+		looseLeafPermitIssuedAt: "2024-02-06",
+		ptuNo: "POS-ONLY",
+		dateIssued: "2025-12-01",
+	})
+	const receipt = page.preview().props.receipt
+	assert.equal(receipt.looseLeafPermitNo, "CLIENT-LLSM")
+	assert.equal(receipt.looseLeafPermitIssuedAt, "2024-02-06")
+	assert.equal(receipt.atpNo, "CLIENT-ATP")
+	assert.equal(receipt.atpIssuedAt, "2024-02-23")
+	assert.equal(receipt.dateIssued, "2025-12-01")
+	assert.equal(page.writes.length, 0)
+})
+
+test("legacy POS permit details never populate new loose-leaf or ATP issue dates", async () => {
+	const page = await mount({
+		series: {
+			prefix: "",
+			nextNo: 3,
+			startNo: 1,
+			endNo: 100,
+			atpNo: "CLIENT-ATP",
+			ptuNo: "POS-ONLY",
+			dateIssued: "2025-12-01",
+		},
+	})
+	await page.create()
+	const receipt = page.preview().props.receipt
+	assert.equal(receipt.looseLeafPermitNo, "")
+	assert.equal(receipt.looseLeafPermitIssuedAt, "")
+	assert.equal(receipt.atpIssuedAt, "")
+	assert.equal(receipt.ptuNo, "POS-ONLY")
+})
+
 const seriesLocation = {
 	branches: [{ id: "21", name: "Saved branch", code: "BR-21", status: "Active" }],
 	terminals: [
@@ -609,6 +653,30 @@ test("new invoice previews pad serials to the company's selected digit count", a
 	assert.match(page.text(), /000000000001.*999999999999/)
 })
 
+test("opening a new invoice refreshes cached template digits before displaying its number", async () => {
+	const refresh = deferred()
+	const templateSettings = { invoiceNumberDigits: 6 }
+	const page = await mount({
+		series: { prefix: "", nextNo: 11, startNo: 1, endNo: 5000 },
+		templateSettings,
+		templateQueryState: {
+			refetch: async () => {
+				await refresh.promise
+				templateSettings.invoiceNumberDigits = 8
+			},
+		},
+	})
+	await page.create()
+	assert.equal(page.templateRefetches, 1)
+	assert.equal(page.preview(), undefined, "cached six-digit data cannot generate a stale PDF")
+	assert.match(page.text(), /Loading invoice template settings/)
+	refresh.resolve()
+	await page.flush()
+	assert.equal(page.preview().props.receipt.documentNo, "00000011")
+	assert.match(page.text(), /00000001 to 00005000/)
+	assert.match(page.text(), /8 digits from Invoice Template/)
+})
+
 test("pending invoice template settings hold preview and creation until the saved width loads", async () => {
 	const templateQueryState = { isLoading: true }
 	const page = await mount({
@@ -630,17 +698,19 @@ test("pending invoice template settings hold preview and creation until the save
 })
 
 test("failed invoice template settings block creation and retry the template query", async () => {
+	const templateQueryState = { isError: true }
 	const page = await mount({
 		series: { prefix: "", nextNo: 42, startNo: 1, endNo: 100 },
 		templateSettings: { invoiceNumberDigits: 12 },
-		templateQueryState: { isError: true },
+		templateQueryState,
 	})
 	await page.create()
 	assert.equal(page.preview(), undefined)
 	assert.match(page.text(), /Unable to load invoice template settings for this company/)
 	await page.submitBlocked()
+	templateQueryState.isError = false
 	await page.retry()
-	assert.equal(page.templateRefetches, 1)
+	assert.equal(page.templateRefetches, 2)
 	assert.equal(page.preview().props.receipt.documentNo, "000000000042")
 })
 
@@ -724,6 +794,16 @@ test("a failed setup request is not silently converted into empty configuration"
 	await page.create()
 	assert.doesNotMatch(page.text(), /Loading company invoice settings/)
 	assert.ok(page.nodes().some(node => node.props.role === "alert"))
+})
+
+test("failed registry setup identifies the source and preserves the backend's actionable message", async () => {
+	const page = await mount({
+		fail: { url: "/api/v1/branches" },
+		series: { prefix: "", nextNo: 1, startNo: 1, endNo: 100 },
+	})
+	await page.create()
+	assert.match(page.text(), /Unable to load branches\. Invoice settings unavailable\./)
+	await page.submitBlocked()
 })
 
 test("retrying a temporary settings failure keeps the entered invoice and restores its preview", async () => {
@@ -1124,6 +1204,53 @@ for (const wrongScope of [{ companyId: "another-company" }, { documentType: "ser
 		assert.equal(page.writes.length, 0)
 	})
 }
+
+for (const taxType of ["vatable", "vat_exempt", "zero_rated", "non_vat", "out_of_scope"]) {
+	test(`draft PDF data follows the selected ${taxType} tax treatment even before amounts are entered`, async () => {
+		const page = await mount({
+			series: salesSeries,
+			templateSettings: { sellerVatRegistrationType: "vat" },
+			taxes: [
+				{
+					id: "tax-selected",
+					code: "SELECTED",
+					name: "Selected treatment",
+					taxType,
+					rate: taxType === "vatable" ? "0.12" : "0",
+				},
+			],
+		})
+		await page.create()
+		await page.select("invoice-tax-treatment", "tax-selected")
+		assert.equal(page.preview().props.receipt.taxTreatment, taxType)
+		assert.equal(page.preview().props.receipt.sellerVatRegistrationType, "vat")
+	})
+}
+
+test("PWD exemption overrides a selected vatable config in the draft PDF tax label", async () => {
+	const page = await mount({
+		series: salesSeries,
+		templateSettings: { sellerVatRegistrationType: "vat" },
+		taxes: [
+			{ id: "vat", code: "VAT", name: "VAT", taxType: "vatable", rate: "0.12" },
+			{ id: "exempt", code: "EXEMPT", name: "Exempt", taxType: "vat_exempt", rate: "0" },
+		],
+	})
+	await page.create()
+	const discount = page.nodes().find(node => node.props.id === "invoice-discount-enabled")
+	assert.ok(discount)
+	discount.props.onChange({ target: { checked: true } })
+	page.render()
+	await page.flush()
+	await page.select("invoice-tax-treatment", "vat")
+	const receipt = page.preview().props.receipt
+	assert.equal(receipt.taxTreatment, "vat_exempt")
+	assert.equal(receipt.sellerVatRegistrationType, "vat")
+	assert.match(
+		template.buildReceiptDocumentMarkup(receipt, template.DEFAULT_RECEIPT_TEMPLATE),
+		/VAT-EXEMPT SALE/
+	)
+})
 
 for (const sellerVatRegistrationType of ["non_vat", "vat", "unconfigured"]) {
 	test(`draft PDF data carries the company's ${sellerVatRegistrationType} registration independently of the selected template`, async () => {

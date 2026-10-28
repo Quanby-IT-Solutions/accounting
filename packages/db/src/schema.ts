@@ -955,6 +955,9 @@ export const documentSeries = createTable(
 		nextNo: t.bigint("next_no", { mode: "number" }).notNull().default(1),
 		endNo: t.bigint("end_no", { mode: "number" }).notNull(),
 		atpNo: t.text("atp_no"),
+		atpIssuedAt: t.date("atp_issued_at"),
+		looseLeafPermitNo: t.text("loose_leaf_permit_no"),
+		looseLeafPermitIssuedAt: t.date("loose_leaf_permit_issued_at"),
 		ptuNo: t.text("ptu_no"),
 		dateIssued: t.date("date_issued"),
 		isVat: t.boolean("is_vat").notNull().default(true),
@@ -972,6 +975,14 @@ export const documentSeries = createTable(
 		index("doc_series_company_idx").on(t.companyId),
 		index("doc_series_terminal_idx").on(t.terminalId),
 		index("doc_series_status_idx").on(t.status),
+		check(
+			"document_series_loose_leaf_date_requires_permit",
+			sql`${t.looseLeafPermitIssuedAt} IS NULL OR NULLIF(btrim(${t.looseLeafPermitNo}), '') IS NOT NULL`
+		),
+		check(
+			"document_series_atp_date_requires_number",
+			sql`${t.atpIssuedAt} IS NULL OR NULLIF(btrim(${t.atpNo}), '') IS NOT NULL`
+		),
 	]
 )
 

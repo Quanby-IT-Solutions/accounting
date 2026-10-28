@@ -105,6 +105,69 @@ function fixture(initial: Record<string, unknown>[] = []) {
 }
 
 describe("client invoice numbering setup", () => {
+	it("keeps loose-leaf, ATP, and legacy POS permit dates separate when creating a range", async () => {
+		const db = fixture()
+		const response = await POST(
+			session,
+			request({
+				...range,
+				looseLeafPermitNo: " LL-123 ",
+				looseLeafPermitIssuedAt: " 2024-02-29 ",
+				atpNo: " ATP-456 ",
+				atpIssuedAt: " 2025-03-04 ",
+				ptuNo: " POS-789 ",
+				dateIssued: "2026-04-05",
+			})
+		)
+		expect(response.status).toBe(201)
+		expect(db.values).toHaveBeenCalledWith(
+			expect.objectContaining({
+				looseLeafPermitNo: "LL-123",
+				looseLeafPermitIssuedAt: "2024-02-29",
+				atpNo: "ATP-456",
+				atpIssuedAt: "2025-03-04",
+				ptuNo: "POS-789",
+				dateIssued: "2026-04-05",
+			})
+		)
+	})
+
+	it.each(["looseLeafPermitIssuedAt", "atpIssuedAt"])(
+		"rejects invalid calendar dates in %s",
+		async key => {
+			for (const value of [
+				"2025-02-29",
+				"0000-01-01",
+				"2026-02-30",
+				"2026-13-01",
+				"03/04/2026",
+				"2026-03-04T00:00:00Z",
+			]) {
+				const db = fixture()
+				const response = await POST(
+					session,
+					request({ ...range, looseLeafPermitNo: "LL", atpNo: "ATP", [key]: value })
+				)
+				expect(response.status).toBe(400)
+				expect(await response.json()).toMatchObject({
+					message: expect.stringMatching(/valid date/),
+				})
+				expect(db.insert).not.toHaveBeenCalled()
+			}
+		}
+	)
+
+	it.each([
+		{ looseLeafPermitIssuedAt: "2026-01-02", ptuNo: "NOT-A-LOOSE-LEAF-PERMIT" },
+		{ atpIssuedAt: "2026-01-02", looseLeafPermitNo: "NOT-AN-ATP" },
+	])("requires each footer date's own authorization number: %j", async metadata => {
+		const db = fixture()
+		const response = await POST(session, request({ ...range, ...metadata }))
+		expect(response.status).toBe(400)
+		expect(await response.json()).toMatchObject({ message: expect.stringMatching(/requires its/) })
+		expect(db.insert).not.toHaveBeenCalled()
+	})
+
 	it.each([{}, { atpNo: "CLIENT-ATP" }, { ptuNo: "CLIENT-PTU" }])(
 		"saves actual numbering without requiring both registration references: %j",
 		async registration => {
@@ -159,7 +222,7 @@ describe("client invoice numbering setup", () => {
 		).toBe(201)
 		expect(db.values).toHaveBeenCalledWith(
 			expect.objectContaining({
-				atpNo: undefined,
+				atpNo: null,
 				ptuNo: undefined,
 				dateIssued: undefined,
 			})
@@ -439,6 +502,76 @@ const deleteRequest = (id: string) =>
 	})
 
 describe("owned invoice numbering mutations", () => {
+	it("updates footer authorizations without changing the cursor or legacy POS registration", async () => {
+		const db = mutationFixture([
+			savedSeries({ nextNo: 3, ptuNo: "POS-LEGACY", dateIssued: "2023-01-01" }),
+		])
+		const response = await PATCH(
+			session,
+			request({
+				id: 1,
+				looseLeafPermitNo: " LL-123 ",
+				looseLeafPermitIssuedAt: " 2024-02-29 ",
+				atpNo: " ATP-456 ",
+				atpIssuedAt: " 2025-03-04 ",
+			})
+		)
+		expect(response.status).toBe(200)
+		expect(db.state[0]).toMatchObject({
+			nextNo: 3,
+			looseLeafPermitNo: "LL-123",
+			looseLeafPermitIssuedAt: "2024-02-29",
+			atpNo: "ATP-456",
+			atpIssuedAt: "2025-03-04",
+			ptuNo: "POS-LEGACY",
+			dateIssued: "2023-01-01",
+		})
+	})
+
+	it("preserves omitted footer fields and permits date-only changes using the locked number", async () => {
+		const metadata = {
+			looseLeafPermitNo: "LL",
+			looseLeafPermitIssuedAt: "2024-01-01",
+			atpNo: "ATP",
+			atpIssuedAt: "2025-01-01",
+		}
+		const db = mutationFixture([savedSeries({ nextNo: 3, ...metadata })])
+		expect((await PATCH(session, request({ id: 1, notes: "reviewed" }))).status).toBe(200)
+		expect(db.state[0]).toMatchObject(metadata)
+		expect(db.set.mock.calls[0]?.[0]).not.toHaveProperty("atpNo")
+		expect((await PATCH(session, request({ id: 1, atpIssuedAt: "2026-02-03" }))).status).toBe(200)
+		expect(db.state[0]).toMatchObject({ ...metadata, atpIssuedAt: "2026-02-03" })
+	})
+
+	it.each([
+		["looseLeafPermitNo", "looseLeafPermitIssuedAt"],
+		["atpNo", "atpIssuedAt"],
+	] as const)(
+		"clears %s and its date explicitly while rejecting an orphaned saved date",
+		async (numberKey, dateKey) => {
+			const db = mutationFixture([
+				savedSeries({ nextNo: 3, [numberKey]: "NUMBER", [dateKey]: "2024-01-01" }),
+			])
+			expect((await PATCH(session, request({ id: 1, [numberKey]: " " }))).status).toBe(400)
+			expect(db.update).not.toHaveBeenCalled()
+			expect(
+				(await PATCH(session, request({ id: 1, [numberKey]: " ", [dateKey]: "" }))).status
+			).toBe(200)
+			expect(db.state[0]).toMatchObject({ [numberKey]: null, [dateKey]: null, nextNo: 3 })
+		}
+	)
+
+	it("rejects malformed footer PATCH values before writing", async () => {
+		for (const metadata of [
+			{ atpNo: {} },
+			{ atpIssuedAt: "2026-02-30" },
+			{ looseLeafPermitIssuedAt: 20261028 },
+		]) {
+			const db = mutationFixture([savedSeries({ nextNo: 3 })])
+			expect((await PATCH(session, request({ id: 1, ...metadata }))).status).toBe(400)
+			expect(db.transaction).not.toHaveBeenCalled()
+		}
+	})
 	it.each(["PATCH", "DELETE"])(
 		"never mutates a foreign company's series through %s",
 		async method => {

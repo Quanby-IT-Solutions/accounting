@@ -7,12 +7,6 @@ import styles from "./landing-footer.module.css"
 
 const offices = [
 	{
-		city: "Pasig",
-		building: "15/F Strata 2000",
-		street: "F. Ortigas Jr. Road, Ortigas Center",
-		locality: "1605 Pasig City, Philippines",
-	},
-	{
 		city: "Legazpi",
 		building: "4F DOSC Bldg",
 		street: "Landco Business Park Kapantawan",
@@ -103,7 +97,7 @@ export function LandingFooter() {
 							<QAccountingBrand />
 						</a>
 						<p className={styles.description}>
-							A connected workspace for point of sale, accounting, and BIR form preparation.
+							A clearer workspace for invoicing, computerized accounting, and BIR form preparation.
 						</p>
 						<address className={styles.addresses}>
 							{offices.map(office => (

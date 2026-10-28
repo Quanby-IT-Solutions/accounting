@@ -10,6 +10,9 @@ export type InvoiceNumbering = {
 	nextNo: number
 	endNo: number
 	atpNo?: string | null
+	atpIssuedAt?: string | null
+	looseLeafPermitNo?: string | null
+	looseLeafPermitIssuedAt?: string | null
 	ptuNo?: string | null
 	dateIssued?: string | null
 }
@@ -61,11 +64,32 @@ export function normalizeInvoiceNumbering(
 		nextNo: nextNo as number,
 		endNo: endNo as number,
 	}
-	for (const key of ["atpNo", "ptuNo", "dateIssued"] as const) {
+	for (const key of [
+		"atpNo",
+		"atpIssuedAt",
+		"looseLeafPermitNo",
+		"looseLeafPermitIssuedAt",
+		"ptuNo",
+		"dateIssued",
+	] as const) {
 		const reference = raw[key]
 		if (reference === undefined) continue
 		if (reference !== null && typeof reference !== "string") return null
 		series[key] = typeof reference === "string" ? reference.trim() : null
+	}
+	for (const [dateKey, numberKey] of [
+		["atpIssuedAt", "atpNo"],
+		["looseLeafPermitIssuedAt", "looseLeafPermitNo"],
+	] as const) {
+		const date = series[dateKey]
+		if (
+			date &&
+			(!/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+				Number.isNaN(Date.parse(date)) ||
+				new Date(date).toISOString().slice(0, 10) !== date ||
+				!series[numberKey])
+		)
+			return null
 	}
 	return series
 }

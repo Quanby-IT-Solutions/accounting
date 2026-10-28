@@ -27,6 +27,16 @@ pnpm build
 pnpm dev
 ```
 
+Local invoice PDF previews and downloads also require Playwright's Chromium browser:
+
+```sh
+pnpm --filter @repo/backend exec playwright install chromium
+```
+
+The production images already install Chromium and configure its executable path. Existing databases need `packages/db/src/migrations/20261028100000_invoice_number_digits.sql` applied before running the invoice-numbering features. This migration adds the company digit setting and expands serial counters while preserving issued invoice numbers; building the application alone does not apply it. Rebuild the database package after schema changes with `pnpm --filter @repo/db build`.
+
+Invoice footer authorizations also require `packages/db/src/migrations/20261028120000_invoice_footer_authorizations.sql`. It adds separate, optional loose-leaf permit and ATP issue-date fields to document series. Configure their numbers and dates in Invoice Template; existing POS PTU values are retained separately and are never copied into these footer fields.
+
 For a new development database, `pnpm db:push` applies the schema and custom migrations. Review database changes before applying them to a deployed environment. `pnpm db:seed` and `pnpm db:fresh` reset existing data; use them only on disposable development databases. `pnpm db:seed:empty` adds empty onboarding accounts without resetting existing records.
 
 For an existing database affected by the Better Auth 1.7.12 two-factor schema change, run `pnpm db:repair:auth` to inspect the required columns. After reviewing the result, `pnpm db:repair:auth --apply` adds only missing verification and lockout columns using the reviewed, transactional SQL in `packages/db/security/20261022-auth-two-factor.prepare.sql`. This command preserves existing accounts and business records and does not run seed, the full schema push, or unrelated migrations. It uses the configured database TLS settings; certificate verification is enabled by default and private certificate authorities can be configured with `DB_SSL_CA_FILE`.

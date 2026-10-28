@@ -14,6 +14,7 @@ import {
 	normalizeInvoiceNumberDigits,
 	RECEIPT_TEMPLATE_ACCENT_COLOR,
 	sanitizeReceiptLogoUrl,
+	type ReceiptTaxTreatment,
 	type SellerVatRegistrationType,
 } from "@repo/contracts/receipt-template"
 import { createDBClient } from "@repo/db/client"
@@ -138,6 +139,41 @@ function companyVatRegistrationType(company: CompanyRow): SellerVatRegistrationT
 	return company.businessTaxRegime === "vat" || company.businessTaxRegime === "non_vat"
 		? company.businessTaxRegime
 		: "unconfigured"
+}
+
+function savedInvoiceTaxTreatment(
+	invoice: SalesInvoiceOutput,
+	taxes: Array<{ id: number; taxType: Exclude<ReceiptTaxTreatment, "mixed"> }>,
+	sellerRegistration: SellerVatRegistrationType
+): ReceiptTaxTreatment | undefined {
+	const recordedBuckets = [
+		{
+			treatment: "vatable" as const,
+			amount: Math.max(toNumber(invoice.vatableAmount), toNumber(invoice.outputVatAmount)),
+		},
+		{ treatment: "zero_rated" as const, amount: toNumber(invoice.zeroRatedAmount) },
+		{ treatment: "vat_exempt" as const, amount: toNumber(invoice.vatExemptAmount) },
+	].filter(bucket => bucket.amount > 0)
+	// Recorded taxable/zero-rated amounts take precedence over a configuration
+	// that may have been edited since the invoice was issued.
+	if (recordedBuckets.length > 1) return "mixed"
+	const recorded = recordedBuckets[0]?.treatment
+	if (recorded === "vatable" || recorded === "zero_rated") return recorded
+	const taxById = new Map(taxes.map(tax => [tax.id, tax.taxType]))
+	const lineTreatments = invoice.lineItems.map(line =>
+		line.taxConfigId ? taxById.get(line.taxConfigId) : undefined
+	)
+	const configured = [...new Set(lineTreatments.filter(treatment => treatment !== undefined))]
+	const allLinesResolved = lineTreatments.length > 0 && lineTreatments.every(Boolean)
+	if (
+		allLinesResolved &&
+		(!recorded ||
+			configured.every(treatment => ["vat_exempt", "non_vat", "out_of_scope"].includes(treatment)))
+	) {
+		return configured.length === 1 ? configured[0] : "mixed"
+	}
+	if (recorded === "vat_exempt") return sellerRegistration === "non_vat" ? "non_vat" : "vat_exempt"
+	return undefined
 }
 
 function toTimestamp(value: Date | null | undefined) {
@@ -1116,14 +1152,34 @@ export class SalesInvoiceOfficialReceiptService {
 			? `${String(selectedSequence.startNo).padStart(issuedDigits, "0")} to ${String(selectedSequence.endNo).padStart(issuedDigits, "0")}`
 			: "-"
 		const documentLabel = documentLabelForType(documentType)
+		const taxConfigIds = [
+			...new Set(
+				invoice.lineItems
+					.map(line => line.taxConfigId)
+					.filter((taxId): taxId is number => typeof taxId === "number" && taxId > 0)
+			),
+		]
+		const invoiceTaxes = taxConfigIds.length
+			? await this.db
+					.select({ id: taxConfigurations.id, taxType: taxConfigurations.taxType })
+					.from(taxConfigurations)
+					.where(
+						and(
+							eq(taxConfigurations.companyId, invoice.companyId),
+							inArray(taxConfigurations.id, taxConfigIds)
+						)
+					)
+			: []
+		const sellerVatRegistrationType = companyVatRegistrationType(company)
 
 		return {
 			invoiceId: invoice.id,
 			documentLabel: documentLabel.toUpperCase(),
+			taxTreatment: savedInvoiceTaxTreatment(invoice, invoiceTaxes, sellerVatRegistrationType),
 			taxpayerName: company.legalName,
 			tradeName: company.tradeName,
 			tin: publicCompanyTin(company.tin),
-			sellerVatRegistrationType: companyVatRegistrationType(company),
+			sellerVatRegistrationType,
 			registeredAddress: company.businessAddress,
 			branchCode: company.branchCode,
 			softwareVersion: provider.softwareVersion,
@@ -1139,6 +1195,11 @@ export class SalesInvoiceOfficialReceiptService {
 			min: terminal?.machineIdentificationNo ?? "",
 			serialNo: terminal?.serialNo ?? "",
 			atpNo: selectedSequence?.atpNo ?? "",
+			atpIssuedAt: selectedSequence?.atpNo?.trim() ? (selectedSequence.atpIssuedAt ?? null) : null,
+			looseLeafPermitNo: selectedSequence?.looseLeafPermitNo ?? "",
+			looseLeafPermitIssuedAt: selectedSequence?.looseLeafPermitNo?.trim()
+				? (selectedSequence.looseLeafPermitIssuedAt ?? null)
+				: null,
 			dateIssued: selectedSequence?.ptuNo?.trim() ? (selectedSequence.dateIssued ?? null) : null,
 			approvedInclusiveSeries,
 			permitToUseNo: selectedSequence?.ptuNo ?? company.ptuAccreditationNo,

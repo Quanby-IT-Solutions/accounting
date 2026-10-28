@@ -71,13 +71,9 @@ const LIVE_DATA_SOURCES: DataSource[] = [
 		href: "/accounting/company-profile",
 		capabilities: ["setup.company_profile"],
 	},
-	{
-		label: "POS Terminals",
-		endpoint: "pos-terminals",
-		href: "/accounting/company-profile",
-		capabilities: ["setup.company_profile"],
-	},
 ]
+
+const HIDDEN_POS_MODULES = new Set(["pos-terminals", "x-reading", "z-reading"])
 
 const sidebarGroupLabels = new Set<AccountingModuleCategory>([
 	"Setup",
@@ -132,10 +128,12 @@ function buildSidebarSearchItems(primaryInvoiceTitle: string): SidebarSearchItem
 	for (const [category, modules] of getAccountingModulesByCategory()) {
 		if (!sidebarGroupLabels.has(category)) continue
 
-		const visibleModules = modules.map(module => ({
-			module,
-			title: titleForSidebarModule(module.slug, module.shortTitle, primaryInvoiceTitle),
-		}))
+		const visibleModules = modules
+			.filter(module => !HIDDEN_POS_MODULES.has(module.slug))
+			.map(module => ({
+				module,
+				title: titleForSidebarModule(module.slug, module.shortTitle, primaryInvoiceTitle),
+			}))
 		const categoryCapabilities = visibleModules.map(({ module }) => module.accessCapability)
 
 		if (category === "Audit and Compliance") {

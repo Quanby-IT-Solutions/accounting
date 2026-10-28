@@ -54,11 +54,7 @@ export async function GET(session: DataSession): Promise<Response> {
 }
 
 type SeriesDocType =
-	| "invoice"
-	| "sales_invoice"
-	| "service_invoice"
-	| "billing_invoice"
-	| "payment_receipt"
+	"invoice" | "sales_invoice" | "service_invoice" | "billing_invoice" | "payment_receipt"
 
 const VALID_DOC_TYPES: SeriesDocType[] = [
 	"invoice",
@@ -67,6 +63,46 @@ const VALID_DOC_TYPES: SeriesDocType[] = [
 	"billing_invoice",
 	"payment_receipt",
 ]
+
+const FOOTER_FIELDS = [
+	"atpNo",
+	"atpIssuedAt",
+	"looseLeafPermitNo",
+	"looseLeafPermitIssuedAt",
+] as const
+type FooterUpdates = Partial<Record<(typeof FOOTER_FIELDS)[number], string | null>>
+
+function parseFooterFields(
+	body: Record<string, unknown>
+): { values: FooterUpdates } | { error: string } {
+	const values: FooterUpdates = {}
+	for (const key of FOOTER_FIELDS) {
+		if (body[key] === undefined) continue
+		if (body[key] !== null && typeof body[key] !== "string")
+			return { error: `${key} must be text.` }
+		const value = typeof body[key] === "string" ? body[key].trim() : ""
+		values[key] = value || null
+		if (value && (key === "atpIssuedAt" || key === "looseLeafPermitIssuedAt")) {
+			const date = new Date(`${value}T00:00:00Z`)
+			if (
+				!/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+				value.startsWith("0000-") ||
+				!Number.isFinite(date.getTime()) ||
+				date.toISOString().slice(0, 10) !== value
+			)
+				return { error: `${key} must be a valid date in YYYY-MM-DD format.` }
+		}
+	}
+	return { values }
+}
+
+function footerDateError(values: FooterUpdates): string | null {
+	if (values.looseLeafPermitIssuedAt && !values.looseLeafPermitNo?.trim())
+		return "The loose-leaf permit issue date requires its permit number."
+	if (values.atpIssuedAt && !values.atpNo?.trim())
+		return "The Authority to Print issue date requires its ATP number."
+	return null
+}
 
 export async function POST(session: DataSession, request: Request): Promise<Response> {
 	if (!session) {
@@ -86,6 +122,10 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 			return Response.json({ message: "Enter valid invoice numbering details." }, { status: 400 })
 		}
 		const body = payload as Record<string, unknown>
+		const footer = parseFooterFields(body)
+		if ("error" in footer) return Response.json({ message: footer.error }, { status: 400 })
+		const footerError = footerDateError(footer.values)
+		if (footerError) return Response.json({ message: footerError }, { status: 400 })
 		const documentType = typeof body.documentType === "string" ? body.documentType.trim() : ""
 		if (!documentType) {
 			return Response.json({ message: "document_type is required." }, { status: 400 })
@@ -241,6 +281,7 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					nextNo,
 					endNo,
 					atpNo: text.atpNo,
+					...footer.values,
 					ptuNo: text.ptuNo,
 					dateIssued: text.dateIssued,
 					isVat: (body.isVat as boolean | undefined) ?? true,
@@ -291,6 +332,8 @@ export async function PATCH(session: DataSession, request: Request): Promise<Res
 			return Response.json({ message: "Enter valid invoice numbering details." }, { status: 400 })
 		}
 		const body = payload as Record<string, unknown>
+		const footer = parseFooterFields(body)
+		if ("error" in footer) return Response.json({ message: footer.error }, { status: 400 })
 		const id = seriesId(body.id)
 		if (!id) {
 			return Response.json({ message: "A valid series id is required." }, { status: 400 })
@@ -319,6 +362,14 @@ export async function PATCH(session: DataSession, request: Request): Promise<Res
 			if (!current) {
 				return Response.json({ message: "Series not found in your company." }, { status: 404 })
 			}
+			const footerError = footerDateError({
+				atpNo: current.atpNo,
+				atpIssuedAt: current.atpIssuedAt,
+				looseLeafPermitNo: current.looseLeafPermitNo,
+				looseLeafPermitIssuedAt: current.looseLeafPermitIssuedAt,
+				...footer.values,
+			})
+			if (footerError) return Response.json({ message: footerError }, { status: 400 })
 			// Read the cursor while locked so a concurrently issued number cannot be reused.
 			if (nextNo !== undefined && nextNo < current.nextNo) {
 				return Response.json(
@@ -326,13 +377,13 @@ export async function PATCH(session: DataSession, request: Request): Promise<Res
 					{ status: 400 }
 				)
 			}
-			const updates: {
+			const updates: FooterUpdates & {
 				updatedAt: Date
 				nextNo?: number
 				status?: "exhausted"
 				isActive?: boolean
 				notes?: string
-			} = { updatedAt: new Date() }
+			} = { updatedAt: new Date(), ...footer.values }
 			if (nextNo !== undefined) {
 				updates.nextNo = nextNo
 				if (nextNo > current.endNo) {

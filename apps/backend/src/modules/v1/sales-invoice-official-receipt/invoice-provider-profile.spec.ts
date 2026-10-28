@@ -26,7 +26,8 @@ function savedSeries(overrides: Record<string, unknown> = {}) {
 function fixture(
 	series: Record<string, unknown>[] = [],
 	invoiceFields: Record<string, unknown> = {},
-	companyFields: Record<string, unknown> = {}
+	companyFields: Record<string, unknown> = {},
+	taxes: Record<string, unknown>[] = []
 ) {
 	const service: any = Object.create(SalesInvoiceOfficialReceiptService.prototype)
 	const company = {
@@ -54,10 +55,12 @@ function fixture(
 	})
 	service.getCompany = jest.fn().mockResolvedValue(company)
 	const seriesWhere = jest.fn(async _statement => series)
+	const taxWhere = jest.fn(async _statement => taxes)
 	const select = jest
 		.fn()
 		.mockReturnValueOnce({ from: () => ({ where: async () => [] }) })
 		.mockReturnValueOnce({ from: () => ({ where: seriesWhere }) })
+		.mockReturnValueOnce({ from: () => ({ where: taxWhere }) })
 	service.db = { select }
 	;(loadSystemProviderProfile as jest.Mock).mockResolvedValue({
 		softwareVersion: "3.0",
@@ -68,7 +71,7 @@ function fixture(
 		posSupplierAccreditationIssuedAt: new Date("2026-01-01Z"),
 		posSupplierAccreditationValidUntil: new Date("2031-01-01Z"),
 	})
-	return { service, company, seriesWhere }
+	return { service, company, seriesWhere, taxWhere }
 }
 
 it("prints current provider identity from its table while preserving taxpayer and old company data", async () => {
@@ -102,6 +105,62 @@ it("keeps client ATP, PTU, issue date and supplier accreditation separate", asyn
 		permitToUseNo: "SERIES-PTU",
 		dateIssued: "2025-02-03",
 		accreditationNo: "DUMMY-ACC",
+	})
+})
+
+it("reads each invoice footer authorization from its own field on the issuing series", async () => {
+	const { service } = fixture([
+		savedSeries({
+			looseLeafPermitNo: "LOOSE-LEAF-123",
+			looseLeafPermitIssuedAt: "2024-02-29",
+			atpNo: "ATP-456",
+			atpIssuedAt: "2025-03-04",
+			ptuNo: "POS-789",
+			dateIssued: "2026-04-05",
+		}),
+	])
+	expect(await service.preview(1, "actor")).toMatchObject({
+		looseLeafPermitNo: "LOOSE-LEAF-123",
+		looseLeafPermitIssuedAt: "2024-02-29",
+		atpNo: "ATP-456",
+		atpIssuedAt: "2025-03-04",
+		permitToUseNo: "POS-789",
+		dateIssued: "2026-04-05",
+		approvedInclusiveSeries: "000001 to 000100",
+	})
+})
+
+it("does not borrow POS PTU, supplier, or creation dates for the new invoice footer", async () => {
+	const { service } = fixture([
+		savedSeries({
+			atpNo: "ATP-456",
+			ptuNo: "POS-789",
+			dateIssued: "2026-04-05",
+			createdAt: new Date("2026-04-06Z"),
+		}),
+	])
+	expect(await service.preview(1, "actor")).toMatchObject({
+		looseLeafPermitNo: "",
+		looseLeafPermitIssuedAt: null,
+		atpNo: "ATP-456",
+		atpIssuedAt: null,
+		permitToUseNo: "POS-789",
+		dateIssued: "2026-04-05",
+	})
+})
+
+it("does not attach orphaned loose-leaf or ATP dates to an unnamed authorization", async () => {
+	const { service } = fixture([
+		savedSeries({
+			looseLeafPermitNo: "",
+			looseLeafPermitIssuedAt: "2024-01-02",
+			atpNo: " ",
+			atpIssuedAt: "2025-01-02",
+		}),
+	])
+	expect(await service.preview(1, "actor")).toMatchObject({
+		looseLeafPermitIssuedAt: null,
+		atpIssuedAt: null,
 	})
 })
 
@@ -266,6 +325,82 @@ it.each([
 		expect(await service.preview(1, "actor")).toMatchObject({
 			atpNo: "ACTUAL-ATP",
 			receiptNo: "000050",
+		})
+	}
+)
+
+it.each(["non_vat", "out_of_scope", "vat_exempt"])(
+	"retains the saved %s treatment from its referenced tax configuration",
+	async taxType => {
+		const { service, taxWhere } = fixture(
+			[],
+			{
+				vatExemptAmount: "100.00",
+				lineItems: [{ taxConfigId: 7 }],
+			},
+			{ businessTaxRegime: "vat" },
+			[{ id: 7, taxType }]
+		)
+		expect(await service.preview(1, "actor")).toMatchObject({
+			taxTreatment: taxType,
+			sellerVatRegistrationType: "vat",
+			summary: { vatExemptSales: "100.00" },
+		})
+		const query = new PgDialect().sqlToQuery(taxWhere.mock.calls[0]![0])
+		expect(query.params).toEqual(["company", 7])
+		expect(query.sql).not.toContain('"is_active"')
+	}
+)
+
+it.each([
+	{
+		totals: { vatableAmount: "100.00", outputVatAmount: "12.00" },
+		expected: "vatable",
+		edited: "non_vat",
+	},
+	{ totals: { zeroRatedAmount: "100.00" }, expected: "zero_rated", edited: "vatable" },
+	{ totals: { vatExemptAmount: "100.00" }, expected: "vat_exempt", edited: "vatable" },
+	{
+		totals: { vatableAmount: "50.00", vatExemptAmount: "50.00" },
+		expected: "mixed",
+		edited: "vatable",
+	},
+])(
+	"preserves recorded treatment $expected when a referenced tax configuration was edited to $edited",
+	async ({ totals, expected, edited }) => {
+		const { service } = fixture(
+			[],
+			{ ...totals, lineItems: [{ taxConfigId: 7 }] },
+			{ businessTaxRegime: "vat" },
+			[{ id: 7, taxType: edited }]
+		)
+		expect(await service.preview(1)).toMatchObject({ taxTreatment: expected })
+	}
+)
+
+it("identifies mixed Non-VAT and out-of-scope lines inside a shared non-taxable amount bucket", async () => {
+	const { service } = fixture(
+		[],
+		{ vatExemptAmount: "100.00", lineItems: [{ taxConfigId: 7 }, { taxConfigId: 8 }] },
+		{ businessTaxRegime: "non_vat" },
+		[
+			{ id: 7, taxType: "non_vat" },
+			{ id: 8, taxType: "out_of_scope" },
+		]
+	)
+	expect(await service.preview(1)).toMatchObject({ taxTreatment: "mixed" })
+})
+
+it.each(["vat", "non_vat"])(
+	"falls back to stored non-taxable amounts and seller %s registration when a tax reference is unavailable",
+	async businessTaxRegime => {
+		const { service } = fixture(
+			[],
+			{ vatExemptAmount: "100.00", lineItems: [{ taxConfigId: 7 }] },
+			{ businessTaxRegime }
+		)
+		expect(await service.preview(1)).toMatchObject({
+			taxTreatment: businessTaxRegime === "vat" ? "vat_exempt" : "non_vat",
 		})
 	}
 )

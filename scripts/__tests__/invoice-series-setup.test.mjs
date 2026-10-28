@@ -87,7 +87,8 @@ function text(tree) {
 
 function fixture(
 	fetchResponse = async () => successResponse(),
-	deadline = milliseconds => AbortSignal.timeout(milliseconds)
+	deadline = milliseconds => AbortSignal.timeout(milliseconds),
+	component = "InvoiceSeriesSetup"
 ) {
 	let states = [],
 		cleanups = [],
@@ -99,6 +100,7 @@ function fixture(
 		formKey,
 		saved = 0
 	const savedSeries = []
+	const seriesChanges = []
 	let props = {
 		companyId: "company-a",
 		documentType: "sales_invoice",
@@ -107,6 +109,7 @@ function fixture(
 			saved++
 			savedSeries.push(clone(series))
 		},
+		onSeriesChange: series => seriesChanges.push(series ? clone(series) : null),
 	}
 	const requests = []
 	const hooks = {
@@ -173,13 +176,14 @@ function fixture(
 	}
 	function render(nextProps = {}) {
 		props = { ...props, ...nextProps }
-		const outer = module.exports.InvoiceSeriesSetup(props)
+		index = effectIndex = 0
+		const outer = module.exports[component](props)
 		const form = nodes(outer).find(node => typeof node.type === "function")
-		if (form?.key !== formKey) {
+		if (component === "InvoiceSeriesSetup" && form?.key !== formKey) {
 			unmount()
 			formKey = form?.key
 		}
-		index = effectIndex = 0
+		if (component === "InvoiceSeriesSetup") index = effectIndex = 0
 		const expand = node => {
 			if (!node || typeof node !== "object") return node
 			if (Array.isArray(node)) return node.map(expand)
@@ -192,6 +196,7 @@ function fixture(
 	}
 	const result = {
 		requests,
+		seriesChanges,
 		render,
 		unmount,
 		get saved() {
@@ -290,6 +295,140 @@ test("normalization rejects malformed, mismatched, exhausted and inactive series
 		].map(rawSeries),
 	])
 		assert.equal(normalizeInvoiceNumbering(value, "company-a", "sales_invoice"), null)
+})
+
+test("footer references normalize separate dates without copying legacy POS data", () => {
+	const normalized = normalizeInvoiceNumbering(
+		rawSeries({
+			atpNo: " ATP-REAL ",
+			atpIssuedAt: " 2024-02-23 ",
+			looseLeafPermitNo: " LLSM-REAL ",
+			looseLeafPermitIssuedAt: " 2024-02-06 ",
+			ptuNo: "POS-ONLY",
+			dateIssued: "2025-12-01",
+		}),
+		"company-a",
+		"sales_invoice"
+	)
+	assert.equal(normalized.atpIssuedAt, "2024-02-23")
+	assert.equal(normalized.looseLeafPermitNo, "LLSM-REAL")
+	assert.equal(normalized.looseLeafPermitIssuedAt, "2024-02-06")
+	assert.equal(normalized.dateIssued, "2025-12-01")
+	for (const overrides of [
+		{ looseLeafPermitNo: "LLSM", looseLeafPermitIssuedAt: "2024-02-30" },
+		{ atpNo: "ATP", atpIssuedAt: "2024-02-30" },
+		{ looseLeafPermitIssuedAt: "2024-02-06" },
+		{ atpIssuedAt: "2024-02-23" },
+	])
+		assert.equal(
+			normalizeInvoiceNumbering(rawSeries(overrides), "company-a", "sales_invoice"),
+			null
+		)
+})
+
+test("new series saves the two footer authorizations with their own issue dates", async () => {
+	const f = fixture(async (_url, options) => successResponse(JSON.parse(options.body)))
+	f.fill()
+	f.set("looseLeafPermitNo", " LLSM-REAL ")
+	f.set("looseLeafPermitIssuedAt", "2024-02-06")
+	f.set("atpIssuedAt", "2024-02-23")
+	f.set("dateIssued", "2025-12-01")
+	f.submit()
+	await settle()
+	assert.equal(f.requests.length, 1)
+	assert.equal(f.requests[0].payload.looseLeafPermitNo, "LLSM-REAL")
+	assert.equal(f.requests[0].payload.looseLeafPermitIssuedAt, "2024-02-06")
+	assert.equal(f.requests[0].payload.atpIssuedAt, "2024-02-23")
+	assert.equal(f.requests[0].payload.dateIssued, "2025-12-01")
+	assert.equal(f.savedSeries[0].looseLeafPermitIssuedAt, "2024-02-06")
+	assert.equal(f.savedSeries[0].atpIssuedAt, "2024-02-23")
+})
+
+test("footer issue dates require real calendar dates and their own authorization number", () => {
+	for (const [key, value, clearNumber] of [
+		["looseLeafPermitIssuedAt", "2024-02-30", false],
+		["atpIssuedAt", "not-a-date", false],
+		["looseLeafPermitIssuedAt", "2024-02-06", true],
+		["atpIssuedAt", "2024-02-23", true],
+	]) {
+		const f = fixture()
+		f.fill()
+		if (clearNumber) f.set(key === "atpIssuedAt" ? "atpNo" : "looseLeafPermitNo", "")
+		f.set(key, value)
+		f.submit()
+		assert.equal(f.requests.length, 0)
+		assert.match(f.text(), /Enter (?:a valid|the).*?(?:issue date|number)/)
+	}
+})
+
+test("editing an existing footer PATCHes only footer references and preserves its numbering", async () => {
+	const existing = {
+		atpNo: "ATP-OLD",
+		atpIssuedAt: "2024-02-23",
+		looseLeafPermitNo: "LLSM-OLD",
+		looseLeafPermitIssuedAt: "2024-02-06",
+		ptuNo: "POS-ONLY",
+		dateIssued: "2025-12-01",
+	}
+	const f = fixture(
+		async (_url, options) =>
+			successResponse({ ...existing, ...(options.body ? JSON.parse(options.body) : {}) }),
+		undefined,
+		"InvoiceFooterSettings"
+	)
+	await settle()
+	f.render()
+	assert.equal(f.input("looseLeafPermitIssuedAt").props.value, "2024-02-06")
+	assert.equal(f.input("atpIssuedAt").props.value, "2024-02-23")
+	f.set("looseLeafPermitNo", " LLSM-UPDATED ")
+	f.set("looseLeafPermitIssuedAt", "2024-02-07")
+	f.submit()
+	await settle()
+	f.render()
+	assert.equal(f.requests[1].method, "PATCH")
+	assert.deepEqual(f.requests[1].payload, {
+		id: 1,
+		atpNo: "ATP-OLD",
+		atpIssuedAt: "2024-02-23",
+		looseLeafPermitNo: "LLSM-UPDATED",
+		looseLeafPermitIssuedAt: "2024-02-07",
+	})
+	assert.equal(f.seriesChanges.at(-1).nextNo, 105)
+	assert.equal(f.seriesChanges.at(-1).dateIssued, "2025-12-01")
+	assert.match(f.text(), /footer details saved/)
+})
+
+test("existing footer fields can be cleared explicitly without touching cursor or POS fields", async () => {
+	const f = fixture(
+		async (_url, options) =>
+			successResponse(
+				options.body
+					? JSON.parse(options.body)
+					: {
+							atpNo: "ATP",
+							atpIssuedAt: "2024-02-23",
+							looseLeafPermitNo: "LLSM",
+							looseLeafPermitIssuedAt: "2024-02-06",
+						}
+			),
+		undefined,
+		"InvoiceFooterSettings"
+	)
+	await settle()
+	f.render()
+	for (const key of ["atpNo", "atpIssuedAt", "looseLeafPermitNo", "looseLeafPermitIssuedAt"])
+		f.set(key, "")
+	f.submit()
+	await settle()
+	f.render()
+	assert.deepEqual(f.requests[1].payload, {
+		id: 1,
+		atpNo: "",
+		atpIssuedAt: "",
+		looseLeafPermitNo: "",
+		looseLeafPermitIssuedAt: "",
+	})
+	assert.equal(f.seriesChanges.at(-1).looseLeafPermitNo, "")
 })
 
 test("numbering is blank and never saved automatically; non-admins see a useful instruction", () => {

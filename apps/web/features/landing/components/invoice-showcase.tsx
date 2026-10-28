@@ -133,8 +133,7 @@ export function InvoiceShowcase() {
 					<div>
 						<h3 id="invoice-document-dialog-title">Sales invoice</h3>
 						<p id="invoice-document-dialog-description">
-							The actual Quanby Computerized Accounting System document layout, with demonstration
-							details.
+							A sample Quanby sales invoice with demonstration business details.
 						</p>
 					</div>
 					<div className={styles.dialogActions}>

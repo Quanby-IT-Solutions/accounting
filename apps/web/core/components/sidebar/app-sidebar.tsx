@@ -217,13 +217,10 @@ function getQuanbySections(
 			"Stock counts, valuation, and reconciliation."
 		),
 		takeModule("customers", "Customers"),
-		takeModule("pos-terminals", "POS Terminals"),
 		takeModule("discounts", "Discounts"),
 		takeModule("void-transactions", "Void Transactions"),
 		takeModule("refund-transactions", "Refund Transactions"),
 		takeModule("sales-return", "Sales Return"),
-		takeModule("x-reading", "X Reading"),
-		takeModule("z-reading", "Z Reading"),
 		takeModule("task-manager", "Task Manager"),
 		takeModule("audit-trail", "Audit Trail"),
 		takeModule("backup-disaster-recovery", "Backup and Disaster Recovery"),

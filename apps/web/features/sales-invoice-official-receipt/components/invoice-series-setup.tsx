@@ -25,6 +25,9 @@ const EMPTY_FIELDS = {
 	nextNo: "",
 	endNo: "",
 	atpNo: "",
+	atpIssuedAt: "",
+	looseLeafPermitNo: "",
+	looseLeafPermitIssuedAt: "",
 	ptuNo: "",
 	dateIssued: "",
 	prefix: "",
@@ -61,9 +64,26 @@ const NUMBER_FIELDS = [
 
 const REGISTRATION_FIELDS: Field[] = [
 	{
+		key: "looseLeafPermitNo",
+		label: "Permit to Use Loose Leaf no. (optional)",
+		help: "Copy the loose-leaf permit number registered for these invoices. This is separate from a POS Permit to Use.",
+	},
+	{
+		key: "looseLeafPermitIssuedAt",
+		label: "Loose-leaf permit date issued (optional)",
+		help: "Use the issue date printed on the loose-leaf permit.",
+		type: "date",
+	},
+	{
 		key: "atpNo",
-		label: "Client ATP no. (if applicable)",
+		label: "BIR Authority to Print no. (optional)",
 		help: "Authority to Print for the client's manual or loose-leaf invoices. Leave blank if it does not apply to this series.",
+	},
+	{
+		key: "atpIssuedAt",
+		label: "ATP date issued (optional)",
+		help: "Use the date printed on the Authority to Print. It can differ from the loose-leaf permit date.",
+		type: "date",
 	},
 	{
 		key: "ptuNo",
@@ -77,6 +97,277 @@ const REGISTRATION_FIELDS: Field[] = [
 		type: "date",
 	},
 ]
+
+type FooterFields = Pick<
+	typeof EMPTY_FIELDS,
+	"atpNo" | "atpIssuedAt" | "looseLeafPermitNo" | "looseLeafPermitIssuedAt"
+>
+
+function footerReferenceError(
+	fields: FooterFields
+): { field: Field["key"]; message: string } | null {
+	for (const [dateKey, numberKey, label] of [
+		["looseLeafPermitIssuedAt", "looseLeafPermitNo", "loose-leaf permit"],
+		["atpIssuedAt", "atpNo", "ATP"],
+	] as const) {
+		const date = fields[dateKey]
+		if (!date) continue
+		if (
+			!/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+			Number.isNaN(Date.parse(date)) ||
+			new Date(date).toISOString().slice(0, 10) !== date
+		)
+			return { field: dateKey, message: `Enter a valid ${label} issue date.` }
+		if (!fields[numberKey].trim())
+			return {
+				field: numberKey,
+				message: `Enter the ${label} number for its issue date, or leave the date blank.`,
+			}
+	}
+	return null
+}
+
+const FOOTER_FIELDS = REGISTRATION_FIELDS.filter(field =>
+	["atpNo", "atpIssuedAt", "looseLeafPermitNo", "looseLeafPermitIssuedAt"].includes(field.key)
+)
+
+function footerFieldsForSeries(series: InvoiceNumbering): FooterFields {
+	return {
+		atpNo: series.atpNo ?? "",
+		atpIssuedAt: series.atpIssuedAt ?? "",
+		looseLeafPermitNo: series.looseLeafPermitNo ?? "",
+		looseLeafPermitIssuedAt: series.looseLeafPermitIssuedAt ?? "",
+	}
+}
+
+/** Edit footer references on an existing series without changing its number allocation. */
+export function InvoiceFooterSettings({
+	companyId,
+	documentType,
+	canConfigure,
+	onSeriesChange,
+}: {
+	companyId: string
+	documentType: InvoiceNumbering["documentType"]
+	canConfigure: boolean
+	onSeriesChange: (series: InvoiceNumbering | null) => void
+}) {
+	const [current, setCurrent] = useState<{ id: number; series: InvoiceNumbering } | null>(null)
+	const [fields, setFields] = useState<FooterFields>({
+		atpNo: "",
+		atpIssuedAt: "",
+		looseLeafPermitNo: "",
+		looseLeafPermitIssuedAt: "",
+	})
+	const [loading, setLoading] = useState(true)
+	const [loadAttempt, setLoadAttempt] = useState(0)
+	const [saving, setSaving] = useState(false)
+	const [saved, setSaved] = useState(false)
+	const [missingSeries, setMissingSeries] = useState(false)
+	const [error, setError] = useState<{ field?: Field["key"]; message: string } | null>(null)
+	const saveRequest = useRef<AbortController | null>(null)
+	const mounted = useRef(false)
+
+	useEffect(() => {
+		mounted.current = true
+		return () => {
+			mounted.current = false
+			saveRequest.current?.abort()
+		}
+	}, [])
+
+	useEffect(() => {
+		const controller = new AbortController()
+		let cancelled = false
+		setLoading(true)
+		setError(null)
+		setMissingSeries(false)
+		setCurrent(null)
+		onSeriesChange(null)
+		fetch(`/api/setup/document-series/resolve?documentType=${documentType}`, {
+			cache: "no-store",
+			signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
+		})
+			.then(async response => {
+				const payload: unknown = await response.json().catch(() => null)
+				if (cancelled) return
+				if (response.status === 404 || response.status === 409) {
+					setMissingSeries(true)
+					return
+				}
+				if (!response.ok)
+					throw new Error(getApiErrorMessage(payload, "Unable to load invoice footer details."))
+				const raw = (payload as { series?: { id?: unknown } } | null)?.series
+				const series = normalizeInvoiceNumbering(raw, companyId, documentType)
+				if (!series || typeof raw?.id !== "number" || !Number.isSafeInteger(raw.id) || raw.id < 1)
+					throw new Error("The invoice series could not be verified. Please retry.")
+				setCurrent({ id: raw.id, series })
+				setFields(footerFieldsForSeries(series))
+				onSeriesChange(series)
+			})
+			.catch(failure => {
+				if (!cancelled)
+					setError({
+						message:
+							failure instanceof Error ? failure.message : "Unable to load invoice footer details.",
+					})
+			})
+			.finally(() => {
+				if (!cancelled) setLoading(false)
+			})
+		return () => {
+			cancelled = true
+			controller.abort()
+		}
+	}, [companyId, documentType, loadAttempt, onSeriesChange])
+
+	async function saveFooter() {
+		if (!current || !canConfigure || saveRequest.current) return
+		const invalid = footerReferenceError(fields)
+		if (invalid) {
+			setError(invalid)
+			return
+		}
+		const controller = new AbortController()
+		saveRequest.current = controller
+		setSaving(true)
+		setError(null)
+		setSaved(false)
+		try {
+			const response = await fetch("/api/setup/document-series", {
+				method: "PATCH",
+				headers: { "Content-Type": "application/json" },
+				signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]),
+				body: JSON.stringify({
+					id: current.id,
+					atpNo: fields.atpNo.trim(),
+					atpIssuedAt: fields.atpIssuedAt,
+					looseLeafPermitNo: fields.looseLeafPermitNo.trim(),
+					looseLeafPermitIssuedAt: fields.looseLeafPermitIssuedAt,
+				}),
+			})
+			const payload: unknown = await response.json().catch(() => null)
+			if (!mounted.current || controller.signal.aborted) return
+			if (!response.ok)
+				throw new Error(getApiErrorMessage(payload, "Unable to save invoice footer details."))
+			const raw = (payload as { series?: { id?: unknown } } | null)?.series
+			const series = normalizeInvoiceNumbering(raw, companyId, documentType)
+			if (!series || raw?.id !== current.id)
+				throw new Error("The saved invoice footer details could not be verified. Please retry.")
+			setCurrent({ id: current.id, series })
+			setFields(footerFieldsForSeries(series))
+			setSaved(true)
+			onSeriesChange(series)
+		} catch (failure) {
+			if (mounted.current && !controller.signal.aborted)
+				setError({
+					message:
+						failure instanceof Error ? failure.message : "Unable to save invoice footer details.",
+				})
+		} finally {
+			if (saveRequest.current === controller) saveRequest.current = null
+			if (mounted.current && !controller.signal.aborted) setSaving(false)
+		}
+	}
+
+	return (
+		<section
+			className="mt-5 space-y-4 rounded-lg border p-4"
+			aria-labelledby="invoice-footer-title"
+		>
+			<div className="space-y-1">
+				<h2 id="invoice-footer-title" className="text-sm font-semibold">
+					Invoice footer details
+				</h2>
+				<p className="text-muted-foreground text-xs leading-relaxed">
+					Enter the loose-leaf permit and BIR Authority to Print for this invoice series. Each
+					authorization has its own issue date. The approved series comes from the saved numbering
+					range.
+				</p>
+			</div>
+			{loading ? (
+				<p role="status" className="text-muted-foreground text-sm">
+					Loading footer details…
+				</p>
+			) : null}
+			{missingSeries ? (
+				<InvoiceSeriesSetup
+					companyId={companyId}
+					documentType={documentType}
+					canConfigure={canConfigure}
+					onSaved={series => {
+						onSeriesChange(series)
+						setLoadAttempt(value => value + 1)
+					}}
+				/>
+			) : null}
+			{current ? (
+				<>
+					<fieldset
+						disabled={saving || !canConfigure}
+						className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2"
+					>
+						<legend className="sr-only">Invoice footer registrations</legend>
+						{FOOTER_FIELDS.map(field => {
+							const key = field.key as keyof FooterFields
+							const id = `invoice-footer-${documentType}-${key}`
+							return (
+								<div key={key} className="space-y-1.5">
+									<Label htmlFor={id} className="text-xs">
+										{field.label}
+									</Label>
+									<Input
+										id={id}
+										type={field.type ?? "text"}
+										value={fields[key]}
+										aria-invalid={error?.field === key || undefined}
+										aria-describedby={`${id}-help${error?.field === key ? " invoice-footer-error" : ""}`}
+										onChange={event => {
+											setFields(previous => ({ ...previous, [key]: event.target.value }))
+											setError(null)
+											setSaved(false)
+										}}
+									/>
+									<p id={`${id}-help`} className="text-muted-foreground text-xs">
+										{field.help}
+									</p>
+								</div>
+							)
+						})}
+					</fieldset>
+					{canConfigure ? (
+						<Button type="button" disabled={saving} onClick={() => void saveFooter()}>
+							{saving ? "Saving footer details…" : "Save footer details"}
+						</Button>
+					) : (
+						<p className="text-muted-foreground text-xs">
+							Ask your company administrator to update these references.
+						</p>
+					)}
+					{saved ? (
+						<p role="status" className="text-xs">
+							Invoice footer details saved.
+						</p>
+					) : null}
+				</>
+			) : null}
+			{error ? (
+				<div id="invoice-footer-error" role="alert" className="text-destructive space-y-2 text-xs">
+					<p>{error.message}</p>
+					{!current ? (
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => setLoadAttempt(value => value + 1)}
+						>
+							Retry footer details
+						</Button>
+					) : null}
+				</div>
+			) : null}
+		</section>
+	)
+}
 
 export function InvoiceSeriesSetup(props: InvoiceSeriesSetupProps) {
 	return (
@@ -156,6 +447,12 @@ function InvoiceSeriesSetupForm({ companyId, documentType, onSaved }: InvoiceSer
 			})
 			return
 		}
+		const footerError = footerReferenceError(fields)
+		if (footerError) {
+			setRegistrationOpen(true)
+			setError(footerError)
+			return
+		}
 		if (
 			fields.dateIssued &&
 			(!/^\d{4}-\d{2}-\d{2}$/.test(fields.dateIssued) ||
@@ -191,6 +488,9 @@ function InvoiceSeriesSetupForm({ companyId, documentType, onSaved }: InvoiceSer
 					nextNo,
 					endNo,
 					atpNo: fields.atpNo.trim() || undefined,
+					atpIssuedAt: fields.atpIssuedAt || undefined,
+					looseLeafPermitNo: fields.looseLeafPermitNo.trim() || undefined,
+					looseLeafPermitIssuedAt: fields.looseLeafPermitIssuedAt || undefined,
 					ptuNo: fields.ptuNo.trim() || undefined,
 					dateIssued: fields.dateIssued || undefined,
 					prefix: fields.prefix.trim(),

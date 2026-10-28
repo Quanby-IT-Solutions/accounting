@@ -190,6 +190,10 @@ type BackendInvoiceStatus = Exclude<InvoiceListInput["status"], undefined>
 type StatusFilter = (typeof statusFilters)[number]
 type DisplayInvoiceStatus = BackendInvoiceStatus | "submitted"
 type InvoicePreviewFields = {
+	looseLeafPermitNo?: string | null
+	looseLeafPermitIssuedAt?: string | null
+	atpIssuedAt?: string | null
+	taxTreatment?: ReceiptPreviewData["taxTreatment"]
 	tradeName?: string
 	tin?: string
 	registeredAddress?: string
@@ -394,7 +398,18 @@ async function fetchRecords<T>(
 	signal?: AbortSignal
 ): Promise<T[]> {
 	const response = await fetch(url, { cache, signal })
-	if (!response.ok) throw new Error("Unable to load invoice setup options. Please retry.")
+	if (!response.ok) {
+		const sources: Record<string, string> = {
+			"/api/v1/customers": "customers",
+			"/api/v1/branches": "branches",
+			"/api/v1/pos-terminals": "terminal settings",
+		}
+		const error = (await response.json().catch(() => null)) as { message?: unknown } | null
+		const detail = typeof error?.message === "string" ? error.message.trim() : ""
+		throw new Error(
+			`Unable to load ${sources[url] ?? "invoice setup options"}. ${detail || "Please retry."}`
+		)
+	}
 	const data = (await response.json()) as { records?: T[] }
 	return data.records ?? []
 }
@@ -757,6 +772,7 @@ export default function SalesInvoicePage() {
 	const [setupOptionsLoading, setSetupOptionsLoading] = useState(true)
 	const [settingsAttempt, setSettingsAttempt] = useState(0)
 	const [numberingAttempt, setNumberingAttempt] = useState(0)
+	const [templateRefreshing, setTemplateRefreshing] = useState(false)
 	const invoiceSeriesRequest = useRef<AbortController | null>(null)
 	const invoiceSeriesRevision = useRef(0)
 	const invoiceSeriesContext = useRef("")
@@ -988,6 +1004,7 @@ export default function SalesInvoicePage() {
 	const previewQuery = useSalesInvoicePreviewQuery(detailId, typeof detailId === "number")
 	const templateCompanyId = formState.companyId.trim()
 	const templateQuery = useReceiptTemplateQuery(templateCompanyId, !isPending)
+	const refetchTemplate = templateQuery.refetch
 	const matchingTemplate =
 		templateQuery.data?.companyId === templateCompanyId &&
 		templateQuery.data.templateType === DEFAULT_RECEIPT_TEMPLATE.templateType
@@ -1000,7 +1017,24 @@ export default function SalesInvoicePage() {
 	const templateSettingsLoading =
 		Boolean(templateCompanyId) &&
 		!templateSettingsError &&
-		(templateQuery.isLoading || templateQuery.isPending || !matchingTemplate)
+		(templateQuery.isLoading ||
+			templateQuery.isPending ||
+			(formMode === "create" && isFormOpen && templateRefreshing) ||
+			!matchingTemplate)
+
+	useEffect(() => {
+		if (!isFormOpen || formMode !== "create" || !templateCompanyId) return
+		let cancelled = false
+		setTemplateRefreshing(true)
+		// Recheck the company setting whenever a draft opens, including changes
+		// saved from Invoice Template in another tab while this page stays mounted.
+		void refetchTemplate({ cancelRefetch: false }).finally(() => {
+			if (!cancelled) setTemplateRefreshing(false)
+		})
+		return () => {
+			cancelled = true
+		}
+	}, [isFormOpen, formMode, templateCompanyId, refetchTemplate])
 	const createMutation = useCreateSalesInvoiceMutation()
 	const updateMutation = useUpdateSalesInvoiceMutation()
 	const postMutation = usePostSalesInvoiceMutation()
@@ -1394,6 +1428,7 @@ export default function SalesInvoicePage() {
 					sellerTradeName: previewData.tradeName,
 					sellerTin: previewData.tin,
 					sellerVatRegistrationType: previewData.sellerVatRegistrationType,
+					taxTreatment: previewData.taxTreatment,
 					sellerAddress: previewData.registeredAddress,
 					sellerBranchCode: previewData.branchCode,
 					sellerSoftwareVersion: previewData.softwareVersion,
@@ -1405,6 +1440,9 @@ export default function SalesInvoicePage() {
 					min: previewData.min,
 					serialNo: previewData.serialNo,
 					atpNo: previewData.atpNo,
+					atpIssuedAt: previewData.atpIssuedAt ?? "",
+					looseLeafPermitNo: previewData.looseLeafPermitNo ?? "",
+					looseLeafPermitIssuedAt: previewData.looseLeafPermitIssuedAt ?? "",
 					ptuNo: previewData.permitToUseNo,
 					dateIssued: previewData.dateIssued ?? "",
 					approvedInclusiveSeries: previewData.approvedInclusiveSeries,
@@ -1481,6 +1519,9 @@ export default function SalesInvoicePage() {
 	const selectedBranch = lookupById(setupOptions.branches, formState.branchId)
 	const selectedTerminal = lookupById(setupOptions.terminals, formState.terminalId)
 	const firstEditorLine = formState.lineItems[0] ?? createSalesInvoiceEditorLine()
+	const selectedTax = setupOptions.taxes.find(
+		tax => tax.id === (formState.taxConfigId || firstEditorLine.taxConfigId)
+	)
 	const selectedItem = lookupById(
 		setupOptions.items,
 		firstEditorLine.productServiceId || formState.productServiceId
@@ -1598,6 +1639,7 @@ export default function SalesInvoicePage() {
 		sellerTradeName: receiptTemplate.brandName,
 		sellerTin: receiptTemplate.sellerTin,
 		sellerVatRegistrationType: receiptTemplate.sellerVatRegistrationType,
+		taxTreatment: formState.discountEnabled ? "vat_exempt" : selectedTax?.taxType,
 		sellerAddress: receiptTemplate.sellerAddress || selectedBranch?.address || "",
 		sellerBranchCode: selectedBranch?.code || "",
 		sellerSoftwareVersion: selectedTerminal?.softwareVersion || "",
@@ -1609,6 +1651,11 @@ export default function SalesInvoicePage() {
 		min: selectedTerminal?.machineIdentificationNo || "",
 		serialNo: selectedTerminal?.serialNo || "",
 		atpNo: previewAtpNo,
+		atpIssuedAt: matchingInvoiceSeries?.atpNo ? matchingInvoiceSeries.atpIssuedAt || "" : "",
+		looseLeafPermitNo: matchingInvoiceSeries?.looseLeafPermitNo || "",
+		looseLeafPermitIssuedAt: matchingInvoiceSeries?.looseLeafPermitNo
+			? matchingInvoiceSeries.looseLeafPermitIssuedAt || ""
+			: "",
 		ptuNo: previewPtuNo,
 		dateIssued: previewPtuDate,
 		approvedInclusiveSeries: approvedSeriesPreview,
@@ -3318,6 +3365,11 @@ export default function SalesInvoicePage() {
 													<dd className="mt-1 font-medium tabular-nums">{approvedSeriesPreview}</dd>
 												</div>
 											</dl>
+											<p className="text-muted-foreground text-xs">
+												{templateSettingsLoading || templateSettingsError
+													? "Loading invoice number digits from Invoice Template…"
+													: `${invoiceNumberDigits} digits from Invoice Template.`}
+											</p>
 										</section>
 									) : null}
 									{formMode === "create" && invoiceSeriesLoading ? (

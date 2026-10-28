@@ -27,6 +27,9 @@ const draftSchema = z
 		transactionDate: text,
 		salesType: z.enum(["cash", "credit"]),
 		documentLabel: z.enum(["Sales Invoice", "Service Invoice"]),
+		taxTreatment: z
+			.enum(["vatable", "vat_exempt", "zero_rated", "non_vat", "out_of_scope", "mixed"])
+			.optional(),
 		description: text,
 		quantity: amount,
 		unitPrice: amount,

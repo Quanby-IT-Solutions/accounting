@@ -167,7 +167,7 @@ export function AccountingLanding() {
 						<div className={styles.heroLayout}>
 							<div className={styles.heroContent}>
 								<p className={styles.heroEyebrow} data-landing-reveal="">
-									POS. Accounting. BIR forms.
+									Invoicing. Accounting. BIR forms.
 								</p>
 								<h1 id="hero-title" data-landing-reveal="">
 									<span className={styles.heroSaleLine}>
@@ -182,8 +182,8 @@ export function AccountingLanding() {
 									/>
 								</h1>
 								<p className={styles.heroSubtitle} data-landing-reveal="">
-									From your first sale to your financial reports. Manage your point of sale, keep
-									accurate books, and prepare BIR forms in one accounting system.
+									From your first invoice to your financial reports. Keep your records connected,
+									maintain accurate books, and prepare BIR forms in one accounting system.
 								</p>
 								<div className={styles.heroActions} data-landing-reveal="">
 									<Link href="/register" className={styles.heroPrimary}>
@@ -230,7 +230,7 @@ export function AccountingLanding() {
 									<path d="M9 15v4m6-4v4M6 21h12M7 7h4M7 11h8" />
 								</svg>
 								<div>
-									<strong>Point of sale</strong>
+									<strong>Invoicing & collections</strong>
 									<span>Sales, invoices & collections.</span>
 								</div>
 							</li>
@@ -286,7 +286,7 @@ export function AccountingLanding() {
 							<span>More accounted for.</span>
 						</h2>
 						<p className={styles.ctaDescription} data-landing-reveal="">
-							Bring your POS, accounting records, and BIR form preparation together.
+							Bring your invoices, accounting records, and BIR form preparation together.
 							<br />
 							Start with Quanby Computerized Accounting System.
 						</p>

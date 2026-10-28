@@ -59,6 +59,14 @@ export const receiptTemplateTypes = [
 ] as const
 export const ReceiptTemplateTypeSchema = z.enum(receiptTemplateTypes)
 export const SellerVatRegistrationTypeSchema = z.enum(["vat", "non_vat", "unconfigured"])
+export const ReceiptTaxTreatmentSchema = z.enum([
+	"vatable",
+	"vat_exempt",
+	"zero_rated",
+	"non_vat",
+	"out_of_scope",
+	"mixed",
+])
 
 export const SalesInvoiceLineSchema = z.object({
 	id: z.number().int().positive(),
@@ -361,6 +369,7 @@ export const UpdateReceiptTemplateSchema = z.object({
 export const SalesInvoiceReceiptPreviewSchema = z.object({
 	invoiceId: z.number().int().positive(),
 	documentLabel: z.string(),
+	taxTreatment: ReceiptTaxTreatmentSchema.optional(),
 	taxpayerName: z.string(),
 	tradeName: z.string(),
 	tin: z.string(),
@@ -380,6 +389,9 @@ export const SalesInvoiceReceiptPreviewSchema = z.object({
 	min: z.string(),
 	serialNo: z.string(),
 	atpNo: z.string(),
+	atpIssuedAt: DateStringSchema.nullable().optional(),
+	looseLeafPermitNo: z.string().optional(),
+	looseLeafPermitIssuedAt: DateStringSchema.nullable().optional(),
 	dateIssued: DateStringSchema.nullable(),
 	approvedInclusiveSeries: z.string(),
 	permitToUseNo: z.string(),

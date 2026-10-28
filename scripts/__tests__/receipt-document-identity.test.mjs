@@ -247,3 +247,203 @@ test("an unsaved company preview maps its tax registration independently of its 
 		assert.equal(JSON.stringify(draft), before)
 	}
 })
+
+for (const [taxTreatment, expected] of [
+	["vatable", "VAT"],
+	["non_vat", "NON-VAT"],
+	["vat_exempt", "VAT-EXEMPT SALE"],
+	["zero_rated", "ZERO-RATED SALE"],
+	["out_of_scope", "OUT-OF-SCOPE SALE"],
+	["mixed", "MIXED TAX TREATMENTS"],
+]) {
+	test(`selected ${taxTreatment} treatment appears in the seller header without an invoice-title subtitle`, () => {
+		const selected = {
+			...receipt,
+			documentLabel: "Sales Invoice",
+			taxTreatment,
+			sellerVatRegistrationType: "vat",
+			outputVat: taxTreatment === "vatable" ? 12 : 0,
+		}
+		for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
+			const html = render(selected, { ...DEFAULT_RECEIPT_TEMPLATE, templateType: "vat_invoice" })
+			const header = html.match(/<header class="qb-receipt-header">([\s\S]*?)<\/header>/)?.[1]
+			assert.ok(header)
+			const [seller, title] = header.split('<div class="qb-receipt-title-block">')
+			if (taxTreatment === "non_vat")
+				assert.match(seller, />NON-VAT REGISTERED TIN 123-456-789-00000<\/div>/)
+			else assert.match(seller, /VAT REGISTERED TIN 123-456-789-00000/)
+			if (taxTreatment === "vatable" || taxTreatment === "non_vat")
+				assert.doesNotMatch(seller, /Tax treatment:/)
+			else assert.ok(seller.includes(`Tax treatment: ${expected}`))
+			assert.doesNotMatch(html, /class="qb-receipt-title-subtitle"/)
+			assert.doesNotMatch(title, /Tax treatment:|VAT-EXEMPT SALE|ZERO-RATED SALE|NON-VAT/)
+			if (taxTreatment !== "non_vat") assert.doesNotMatch(html, /NON-VAT REGISTERED TIN/)
+			assert.match(html, /<span class="qb-receipt-title-kind">SALES<\/span>/)
+			assert.doesNotMatch(html, /class="qb-receipt-vat-title"/)
+		}
+	})
+}
+
+for (const [totals, expected] of [
+	[{ vatableSales: 100, vatExemptSales: 0, vatZeroRatedSales: 0, outputVat: 12 }, "VAT"],
+	[{ vatableSales: 0, vatExemptSales: 100, vatZeroRatedSales: 0, outputVat: 0 }, "VAT-EXEMPT SALE"],
+	[{ vatableSales: 0, vatExemptSales: 0, vatZeroRatedSales: 100, outputVat: 0 }, "ZERO-RATED SALE"],
+	[
+		{ vatableSales: 50, vatExemptSales: 50, vatZeroRatedSales: 0, outputVat: 6 },
+		"MIXED TAX TREATMENTS",
+	],
+]) {
+	test(`saved invoice totals show ${expected} without an explicit selected treatment`, () => {
+		for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
+			const html = render(
+				{ ...receipt, ...totals, sellerVatRegistrationType: "vat" },
+				DEFAULT_RECEIPT_TEMPLATE
+			)
+			const sellerHeader = html
+				.match(/<header class="qb-receipt-header">([\s\S]*?)<\/header>/)?.[1]
+				.split('<div class="qb-receipt-title-block">')[0]
+			assert.ok(sellerHeader)
+			assert.match(sellerHeader, /VAT REGISTERED TIN 123-456-789-00000/)
+			if (expected === "VAT") assert.doesNotMatch(sellerHeader, /Tax treatment:/)
+			else assert.ok(sellerHeader.includes(`Tax treatment: ${expected}`))
+			assert.doesNotMatch(html, /class="qb-receipt-title-subtitle"/)
+			assert.doesNotMatch(html, /NON-VAT REGISTERED TIN/)
+		}
+	})
+}
+
+test("a Non-VAT seller's existing invoice remains visibly Non-VAT without changing its source totals", () => {
+	const posted = { ...receipt, sellerVatRegistrationType: "non_vat", outputVat: 0 }
+	const before = JSON.stringify(posted)
+	for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
+		const html = render(posted, DEFAULT_RECEIPT_TEMPLATE)
+		assert.match(html, /NON-VAT REGISTERED TIN 123-456-789-00000/)
+		assert.doesNotMatch(html, /class="qb-receipt-title-subtitle"|Tax treatment:/)
+		assert.equal(JSON.stringify(posted), before)
+	}
+})
+
+for (const documentLabel of ["Sales Invoice", "Service Invoice"]) {
+	for (const [taxTreatment, sellerVatRegistrationType, expected] of [
+		["non_vat", "vat", "NON-VAT"],
+		["vatable", "non_vat", "VAT"],
+	]) {
+		test(`${documentLabel} uses the selected ${expected} prefix on the TIN line without mutating registration`, () => {
+			const selected = { ...receipt, documentLabel, taxTreatment, sellerVatRegistrationType }
+			const settings = { ...DEFAULT_RECEIPT_TEMPLATE, sellerVatRegistrationType }
+			const beforeReceipt = JSON.stringify(selected)
+			const beforeSettings = JSON.stringify(settings)
+			for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
+				const html = render(selected, settings)
+				assert.ok(
+					html.includes(
+						`<div class="qb-receipt-muted">${expected} REGISTERED TIN 123-456-789-00000</div>`
+					)
+				)
+				assert.doesNotMatch(html, /Tax treatment:|class="qb-receipt-title-subtitle"/)
+				assert.match(
+					html,
+					new RegExp(
+						`<span class="qb-receipt-title-kind">${documentLabel === "Sales Invoice" ? "SALES" : "SERVICE"}</span><span class="qb-receipt-title-main">INVOICE</span>`
+					)
+				)
+			}
+			assert.equal(JSON.stringify(selected), beforeReceipt)
+			assert.equal(JSON.stringify(settings), beforeSettings)
+		})
+	}
+}
+
+for (const [taxTreatment, sellerVatRegistrationType, expected] of [
+	["non_vat", "vat", "VAT"],
+	["vatable", "non_vat", "NON-VAT"],
+]) {
+	test(`payment receipts retain saved ${expected} registration regardless of invoice tax selection`, () => {
+		for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
+			const html = render(
+				{ ...receipt, taxTreatment, sellerVatRegistrationType },
+				{ ...DEFAULT_RECEIPT_TEMPLATE, templateType: "payment_receipt" }
+			)
+			assert.ok(
+				html.includes(
+					`<div class="qb-receipt-muted">${expected} REGISTERED TIN 123-456-789-00000</div>`
+				)
+			)
+			assert.doesNotMatch(html, /Tax treatment:/)
+		}
+	})
+}
+
+for (const documentLabel of ["Sales Invoice", "Service Invoice"]) {
+	test(`${documentLabel} prints separate loose-leaf and ATP references with their own issue dates`, () => {
+		const values = {
+			...receipt,
+			documentLabel,
+			looseLeafPermitNo: "LL-PERMIT-123",
+			looseLeafPermitIssuedAt: "2024-02-06",
+			atpNo: "ATP-456",
+			atpIssuedAt: "2024-02-23",
+			approvedInclusiveSeries: "5000001 to 5000500",
+			ptuNo: "LEGACY-POS-PERMIT",
+			dateIssued: "2020-01-01",
+			min: "LEGACY-MIN",
+			serialNo: "LEGACY-SERIAL",
+			posSupplierName: "LEGACY-SUPPLIER",
+		}
+		const before = JSON.stringify(values)
+		for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
+			const html = render(values, DEFAULT_RECEIPT_TEMPLATE)
+			const footer = html.match(
+				/<section class="qb-receipt-compliance qb-receipt-invoice-compliance qb-receipt-loose-leaf-compliance">([\s\S]*?)<\/section>/
+			)?.[1]
+			assert.ok(footer)
+			const columns = [...footer.matchAll(/<div>([\s\S]*?)<\/div>/g)].map(match => match[1])
+			assert.equal(columns.length, 2)
+			assert.equal(
+				columns[0],
+				"PERMIT TO USE LOOSE LEAF NO.: LL-PERMIT-123<br />DATE ISSUED: 02/06/2024"
+			)
+			assert.equal(
+				columns[1],
+				"BIR AUTHORITY TO PRINT: ATP-456<br />DATE ISSUED: 02/23/2024<br />APPROVED SERIES: 5000001 to 5000500"
+			)
+			assert.doesNotMatch(footer, /MIN:|POS SERIAL|TERMINAL:|BIR FINAL|ACCREDITED POS|LEGACY/)
+		}
+		assert.equal(JSON.stringify(values), before)
+	})
+}
+
+test("invoice footer leaves missing loose-leaf and ATP dates blank instead of borrowing POS dates", () => {
+	const html = buildReceiptDocumentMarkup(
+		{
+			...receipt,
+			ptuNo: "LEGACY-PTU",
+			dateIssued: "2020-01-01",
+			posSupplierAccreditationIssuedAt: "2021-02-03",
+			atpNo: "ATP-ONLY",
+		},
+		DEFAULT_RECEIPT_TEMPLATE
+	)
+	const footer = html.match(
+		/<section class="qb-receipt-compliance qb-receipt-invoice-compliance qb-receipt-loose-leaf-compliance">([\s\S]*?)<\/section>/
+	)?.[1]
+	assert.ok(footer)
+	assert.match(footer, /PERMIT TO USE LOOSE LEAF NO\.: <br \/>DATE ISSUED: <\/div>/)
+	assert.match(
+		footer,
+		/BIR AUTHORITY TO PRINT: ATP-ONLY<br \/>DATE ISSUED: <br \/>APPROVED SERIES: <\/div>/
+	)
+	assert.doesNotMatch(footer, /LEGACY|2020|2021|01\/01|02\/03/)
+})
+
+test("invoice permit and ATP values are escaped before document and export rendering", () => {
+	for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
+		const html = render(
+			{ ...receipt, looseLeafPermitNo: "<script>permit</script>", atpNo: 'ATP & "print"' },
+			DEFAULT_RECEIPT_TEMPLATE
+		)
+		assert.ok(html.includes("&lt;script&gt;permit&lt;/script&gt;"))
+		assert.ok(html.includes("ATP &amp; &quot;print&quot;"))
+		assert.doesNotMatch(html, /<script>permit<\/script>/)
+	}
+})

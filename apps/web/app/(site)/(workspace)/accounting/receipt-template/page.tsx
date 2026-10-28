@@ -22,7 +22,9 @@ import {
 	useUpdateReceiptTemplateMutation,
 	type ReceiptTemplateType,
 } from "@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt"
+import { InvoiceFooterSettings } from "@/features/sales-invoice-official-receipt/components/invoice-series-setup"
 import { ReceiptTemplateEditor } from "@/features/sales-invoice-official-receipt/components/receipt-template-editor"
+import type { InvoiceNumbering } from "@/features/sales-invoice-official-receipt/lib/invoice-numbering"
 import {
 	DEFAULT_RECEIPT_TEMPLATE,
 	formatInvoiceNumber,
@@ -88,9 +90,13 @@ function sampleReceiptForTitle(
 	documentTitle: string,
 	companyId: string,
 	templateType: ReceiptTemplateType,
-	template: ReceiptTemplateSettings
+	template: ReceiptTemplateSettings,
+	series: InvoiceNumbering | null
 ): ReceiptPreviewData {
 	const suppressVat = templateType !== "vat_invoice"
+	const documentType = documentTitle === "Service Invoice" ? "service_invoice" : "sales_invoice"
+	const matchingSeries =
+		series?.companyId === companyId && series.documentType === documentType ? series : null
 	return {
 		...sampleReceipt,
 		sellerRegisteredName: template.sellerRegisteredName,
@@ -98,6 +104,15 @@ function sampleReceiptForTitle(
 		sellerTin: template.sellerTin,
 		sellerVatRegistrationType: template.sellerVatRegistrationType,
 		sellerAddress: template.sellerAddress,
+		atpNo: matchingSeries?.atpNo ?? "",
+		atpIssuedAt: matchingSeries?.atpNo ? (matchingSeries.atpIssuedAt ?? "") : "",
+		looseLeafPermitNo: matchingSeries?.looseLeafPermitNo ?? "",
+		looseLeafPermitIssuedAt: matchingSeries?.looseLeafPermitNo
+			? (matchingSeries.looseLeafPermitIssuedAt ?? "")
+			: "",
+		approvedInclusiveSeries: matchingSeries
+			? `${String(matchingSeries.startNo).padStart(template.invoiceNumberDigits, "0")} to ${String(matchingSeries.endNo).padStart(template.invoiceNumberDigits, "0")}`
+			: "",
 		isDraft: true,
 		documentNo:
 			templateType === "payment_receipt"
@@ -159,6 +174,7 @@ export default function ReceiptTemplatePage() {
 	const [loadAttempt, setLoadAttempt] = useState(0)
 	const [hydratedTemplateKey, setHydratedTemplateKey] = useState("")
 	const [template, setTemplate] = useState<ReceiptTemplateSettings>(emptyTemplate)
+	const [footerSeries, setFooterSeries] = useState<InvoiceNumbering | null>(null)
 	const [templateType, setTemplateType] = useState<ReceiptTemplateType>("vat_invoice")
 	const [issuingScope, setIssuingScope] = useState(DEFAULT_ISSUING_SCOPE)
 	const [documentTitle, setDocumentTitle] = useState(
@@ -537,7 +553,13 @@ export default function ReceiptTemplatePage() {
 			) : null}
 			<ReceiptTemplateEditor
 				template={template}
-				receipt={sampleReceiptForTitle(activeDocumentTitle, companyId, templateType, template)}
+				receipt={sampleReceiptForTitle(
+					activeDocumentTitle,
+					companyId,
+					templateType,
+					template,
+					footerSeries
+				)}
 				companyName={companyName}
 				issuingScope={issuingScope}
 				documentTitle={documentTitle}
@@ -564,6 +586,17 @@ export default function ReceiptTemplatePage() {
 				onReset={handleReset}
 				onSave={handleSave}
 			/>
+			{companyId && templateType !== "payment_receipt" ? (
+				<InvoiceFooterSettings
+					key={`${companyId}:${activeDocumentTitle}`}
+					companyId={companyId}
+					documentType={
+						activeDocumentTitle === "Service Invoice" ? "service_invoice" : "sales_invoice"
+					}
+					canConfigure={canAccessPage}
+					onSeriesChange={setFooterSeries}
+				/>
+			) : null}
 			{isOnboarding ? (
 				<footer className="border-border bg-card mt-5 flex flex-col-reverse gap-3 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between">
 					<Button

@@ -25,6 +25,7 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 	return {
 		documentNo: preview.receiptNo || invoice.primaryDocumentNo,
 		documentLabel: invoice.documentType === "service_invoice" ? "Service Invoice" : "Sales Invoice",
+		taxTreatment: preview.taxTreatment,
 		isDraft: invoice.status === "draft",
 		companyId: invoice.companyId,
 		sellerRegisteredName: preview.taxpayerName,
@@ -48,6 +49,9 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 		min: preview.min,
 		serialNo: preview.serialNo,
 		atpNo: preview.atpNo,
+		atpIssuedAt: preview.atpIssuedAt ?? "",
+		looseLeafPermitNo: preview.looseLeafPermitNo ?? "",
+		looseLeafPermitIssuedAt: preview.looseLeafPermitIssuedAt ?? "",
 		ptuNo: preview.permitToUseNo,
 		dateIssued: preview.dateIssued ?? "",
 		approvedInclusiveSeries: preview.approvedInclusiveSeries,
