@@ -56,6 +56,47 @@ const { CreateUserDto } = load("apps/backend/src/modules/v1/users/dto/create-use
 	...dependencies,
 	"@repo/contracts": userPolicy,
 })
+const { UpdateUserDto } = load("apps/backend/src/modules/v1/users/dto/update-user.dto.ts", {
+	...dependencies,
+	"@repo/contracts": userPolicy,
+})
+
+test("invitation schemas normalize identity and preserve active or inactive creation", () => {
+	for (const schema of [CreateUserDto.schema, contractSchemas.CreateUserSchema]) {
+		const input = {
+			name: "  Company Accountant  ",
+			email: "  ACCOUNTANT@example.test  ",
+			password: "Mn7!vR2#kL9$",
+		}
+		const parsed = schema.parse(input)
+		assert.equal(parsed.name, "Company Accountant")
+		assert.equal(parsed.email, "accountant@example.test")
+		assert.equal(parsed.role, "accountant")
+		assert.equal(parsed.isSuspended, false)
+		assert.equal(schema.parse({ ...input, isSuspended: true }).isSuspended, true)
+		assert.equal(schema.safeParse({ ...input, name: "   " }).success, false)
+	}
+})
+
+test("update schemas reject blank display names and normalize email before duplicate checks", () => {
+	for (const schema of [UpdateUserDto.schema, contractSchemas.UpdateUserSchema]) {
+		const input = { id: "member", email: "  NEW@example.test  ", name: "  Updated Name  " }
+		const parsed = schema.parse(input)
+		assert.equal(parsed.name, "Updated Name")
+		assert.equal(parsed.email, "new@example.test")
+		assert.equal(schema.safeParse({ ...input, name: "   " }).success, false)
+	}
+})
+
+test("user response company IDs support persisted text identifiers as well as UUIDs", () => {
+	const companyId = contractSchemas.UserSchema.shape.companyId
+	assert.equal(companyId.parse("quanby-company-demo"), "quanby-company-demo")
+	assert.equal(
+		companyId.parse("8d2f1805-18f0-4ce8-908f-15fe3f2a2eb1"),
+		"8d2f1805-18f0-4ce8-908f-15fe3f2a2eb1"
+	)
+	assert.equal(companyId.parse(null), null)
+})
 
 for (const password of [
 	"Abcdefgh1!", // Previous eight-character boundary.

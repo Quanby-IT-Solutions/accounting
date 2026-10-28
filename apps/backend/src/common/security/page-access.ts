@@ -1,0 +1,74 @@
+import { ForbiddenException } from "@nestjs/common"
+import { eq } from "drizzle-orm"
+
+import {
+	ACCOUNTANT_APP_ROUTE_PATHS,
+	COMPANY_ADMIN_APP_ROUTE_PATHS,
+	CORE_APP_ROUTE_PATHS,
+	isRouteAllowedByUser,
+	type AppRoutePath,
+} from "@repo/contracts"
+import { createDBClient } from "@repo/db/client"
+import { userPageAccess } from "@repo/db/schema"
+
+import { isPlatformAdministrator, type CurrentActor } from "./actor-policy"
+import type { PageAccessRequirement } from "./require-any-page"
+
+const SETUP_PAGES: Record<string, AppRoutePath> = {
+	company: "/accounting/company-profile",
+	accounts: "/accounting/chart-of-accounts",
+	tax: "/accounting/tax-configuration",
+	template: "/accounting/receipt-template",
+	opening: "/accounting/opening-trial-balance",
+}
+
+function object(value: unknown): Record<string, unknown> {
+	return value && typeof value === "object" && !Array.isArray(value)
+		? (value as Record<string, unknown>)
+		: {}
+}
+
+export function requiredActionPages(
+	requirement: PageAccessRequirement,
+	request: { body?: unknown; params?: unknown }
+): readonly AppRoutePath[] {
+	if ("routes" in requirement) return requirement.routes
+	if ("customerMutation" in requirement)
+		return object(request.body).mode === "create"
+			? [
+					"/accounting/customers",
+					"/accounting/sales-invoice",
+					"/accounting/sales-invoice-official-receipt",
+				]
+			: ["/accounting/customers"]
+	const key = object(request[requirement.source])[requirement.setupField]
+	const page =
+		typeof key === "string" && Object.hasOwn(SETUP_PAGES, key) ? SETUP_PAGES[key] : undefined
+	return page ? [page] : []
+}
+
+export async function assertActionPageAccess(
+	actor: CurrentActor,
+	requirement: PageAccessRequirement,
+	request: { body?: unknown; params?: unknown }
+) {
+	// These are verified actor flags, not role labels or caller-supplied hints.
+	// Existing services still enforce company ownership and setup administration.
+	if (isPlatformAdministrator(actor.id)) return
+	const required = requiredActionPages(requirement, request)
+	if (!required.length) throw new ForbiddenException("This action is not enabled for your account")
+	if (
+		actor.isAdmin === true &&
+		required.some(route => COMPANY_ADMIN_APP_ROUTE_PATHS.includes(route))
+	)
+		return
+	const rows = await createDBClient()
+		.select({ routePath: userPageAccess.routePath })
+		.from(userPageAccess)
+		.where(eq(userPageAccess.userId, actor.id))
+	const grantable: readonly string[] =
+		actor.role === "accountant" ? ACCOUNTANT_APP_ROUTE_PATHS : CORE_APP_ROUTE_PATHS
+	const grants = rows.map(row => row.routePath).filter(route => grantable.includes(route))
+	if (!required.some(route => isRouteAllowedByUser(route, grants)))
+		throw new ForbiddenException("This action's workspace page is not enabled for your account")
+}

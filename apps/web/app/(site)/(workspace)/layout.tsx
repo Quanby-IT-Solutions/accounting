@@ -57,12 +57,6 @@ function buildShellBreadcrumbs(pathname: string): ShellCrumb[] {
 	return crumbs
 }
 
-function getSessionRole(user: unknown) {
-	if (!user || typeof user !== "object" || !("role" in user)) return null
-	const role = (user as { role?: unknown }).role
-	return typeof role === "string" ? role : null
-}
-
 export default async function RootLayout({
 	children,
 }: Readonly<{
@@ -86,9 +80,10 @@ export default async function RootLayout({
 	}
 
 	const pathname = (await headers()).get("x-pathname") ?? ""
+	const isCompanyAdmin = "isAdmin" in session.user && session.user.isAdmin === true
 	const [setupState, userRouteAccess] = await Promise.all([
 		getSetupCompletionState(),
-		getUserRouteAccess(session.user.id, getSessionRole(session.user)),
+		getUserRouteAccess(session.user.id, isCompanyAdmin),
 	])
 	if (
 		pathname === "/accounting/users-roles" &&
@@ -100,7 +95,6 @@ export default async function RootLayout({
 		redirect(userRouteAccess.restrictedRedirectPath as Route)
 	}
 
-	const isCompanyAdmin = "isAdmin" in session.user && session.user.isAdmin === true
 	if (!setupState.companyId && !isCompanyAdmin) return <CompanyAssignmentRequired />
 	const needsOnboarding = isCompanyAdmin && !setupState.onboardingFinished
 

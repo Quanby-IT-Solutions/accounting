@@ -2,7 +2,7 @@ import { PgDialect } from "drizzle-orm/pg-core"
 
 import { createDBClient } from "@repo/db/client"
 
-import { POST } from "./document-series"
+import { DELETE, PATCH, POST } from "./document-series"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn() }))
 
@@ -333,5 +333,227 @@ describe("client invoice numbering setup", () => {
 			message: expect.stringMatching(/active primary series already exists/),
 		})
 		expect(db.state).toEqual([current])
+	})
+})
+
+function mutationFixture(
+	initial: Record<string, unknown>[],
+	options: {
+		companyId?: string | null
+		beforeLock?: (state: Record<string, unknown>[]) => void
+		failWrite?: boolean
+	} = {}
+) {
+	const state = initial.map(row => ({ ...row }))
+	let query: { sql: string; params: unknown[] }
+	const belongs = (row: Record<string, unknown>, statement: unknown) => {
+		const { params } = new PgDialect().sqlToQuery(statement as never)
+		return row.id === params[0] && row.companyId === params[1]
+	}
+	const lock = jest.fn(async () => {
+		options.beforeLock?.(state)
+		return state.filter(row => row.id === query.params[0] && row.companyId === query.params[1])
+	})
+	const selectWhere = jest.fn(statement => {
+		query = new PgDialect().sqlToQuery(statement)
+		return { for: lock }
+	})
+	let changes: object
+	const updateWhere = jest.fn(statement => ({
+		returning: async () => {
+			if (options.failWrite) throw new Error("Simulated write failure")
+			return state.filter(row => belongs(row, statement)).map(row => Object.assign(row, changes))
+		},
+	}))
+	const set = jest.fn(value => {
+		changes = value
+		return { where: updateWhere }
+	})
+	const update = jest.fn(() => ({ set }))
+	const deleteWhere = jest.fn(async statement => {
+		if (options.failWrite) throw new Error("Simulated write failure")
+		for (let index = state.length - 1; index >= 0; index--)
+			if (belongs(state[index]!, statement)) state.splice(index, 1)
+	})
+	const remove = jest.fn(() => ({ where: deleteWhere }))
+	const execute = jest
+		.fn()
+		.mockResolvedValue([
+			{ company_id: options.companyId === undefined ? "client-company" : options.companyId },
+		])
+	const transaction = jest.fn(async work => {
+		const before = state.map(row => ({ ...row }))
+		try {
+			return await work({
+				select: () => ({ from: () => ({ where: selectWhere }) }),
+				update,
+				delete: remove,
+			})
+		} catch (error) {
+			state.splice(0, state.length, ...before)
+			throw error
+		}
+	})
+	jest.mocked(createDBClient).mockReturnValue({ execute, transaction } as never)
+	return {
+		state,
+		execute,
+		transaction,
+		lock,
+		selectWhere,
+		update,
+		updateWhere,
+		set,
+		remove,
+		deleteWhere,
+	}
+}
+
+const deleteRequest = (id: string) =>
+	new Request(`http://backend/setup/document-series?id=${encodeURIComponent(id)}`, {
+		method: "DELETE",
+	})
+
+describe("owned invoice numbering mutations", () => {
+	it.each(["PATCH", "DELETE"])(
+		"never mutates a foreign company's series through %s",
+		async method => {
+			const foreign = savedSeries({ companyId: "foreign-company", nextNo: 1 })
+			const db = mutationFixture([foreign])
+			const response =
+				method === "PATCH"
+					? await PATCH(session, request({ id: 1, nextNo: 5, companyId: "foreign-company" }))
+					: await DELETE(session, deleteRequest("1"))
+			expect(response.status).toBe(404)
+			expect(await response.json()).toMatchObject({ message: "Series not found in your company." })
+			expect(db.state).toEqual([foreign])
+			expect(db.update).not.toHaveBeenCalled()
+			expect(db.remove).not.toHaveBeenCalled()
+			const scoped = new PgDialect().sqlToQuery(db.selectWhere.mock.calls[0]![0])
+			expect(scoped.params).toEqual([1, "client-company"])
+			expect(scoped.sql).toContain('"document_series"."company_id"')
+		}
+	)
+
+	it("binds both the locked read and cursor update to the authenticated company", async () => {
+		const foreign = savedSeries({ id: 2, companyId: "foreign-company", nextNo: 1 })
+		const db = mutationFixture([savedSeries({ nextNo: 2 }), foreign])
+		const response = await PATCH(session, request({ id: "00001", nextNo: 4, notes: " reviewed " }))
+		expect(response.status).toBe(200)
+		expect(db.lock).toHaveBeenCalledWith("update")
+		for (const statement of [db.selectWhere.mock.calls[0]![0], db.updateWhere.mock.calls[0]![0]])
+			expect(new PgDialect().sqlToQuery(statement).params).toEqual([1, "client-company"])
+		expect(db.state[0]).toMatchObject({ nextNo: 4, notes: "reviewed", isActive: true })
+		expect(db.state[1]).toEqual(foreign)
+	})
+
+	it("marks an explicitly advanced cursor exhausted without inventing another numbering range", async () => {
+		const db = mutationFixture([savedSeries({ nextNo: 4 })])
+		expect((await PATCH(session, request({ id: 1, nextNo: 6 }))).status).toBe(200)
+		expect(db.state).toHaveLength(1)
+		expect(db.state[0]).toMatchObject({
+			startNo: 1,
+			nextNo: 6,
+			endNo: 5,
+			status: "exhausted",
+			isActive: false,
+		})
+	})
+
+	it("checks the latest locked cursor before accepting a lower next number", async () => {
+		const db = mutationFixture([savedSeries({ nextNo: 2 })], {
+			beforeLock: rows => {
+				rows[0]!.nextNo = 4
+			},
+		})
+		const response = await PATCH(session, request({ id: 1, nextNo: 3 }))
+		expect(response.status).toBe(400)
+		expect(await response.json()).toMatchObject({
+			message: expect.stringMatching(/highest consumed/),
+		})
+		expect(db.lock).toHaveBeenCalledWith("update")
+		expect(db.update).not.toHaveBeenCalled()
+		expect(db.state[0]!.nextNo).toBe(4)
+	})
+
+	it("locks an unused owned series until its company-scoped deletion completes", async () => {
+		const foreign = savedSeries({ id: 2, companyId: "foreign-company", nextNo: 1 })
+		const db = mutationFixture([savedSeries({ nextNo: 1 }), foreign])
+		expect((await DELETE(session, deleteRequest("1"))).status).toBe(200)
+		expect(db.lock).toHaveBeenCalledWith("update")
+		expect(new PgDialect().sqlToQuery(db.deleteWhere.mock.calls[0]![0]).params).toEqual([
+			1,
+			"client-company",
+		])
+		expect(db.state).toEqual([foreign])
+	})
+
+	it("does not delete a series if an invoice consumed its first number before the row lock", async () => {
+		const db = mutationFixture([savedSeries({ nextNo: 1 })], {
+			beforeLock: rows => {
+				rows[0]!.nextNo = 2
+			},
+		})
+		expect((await DELETE(session, deleteRequest("1"))).status).toBe(409)
+		expect(db.remove).not.toHaveBeenCalled()
+		expect(db.state).toHaveLength(1)
+	})
+
+	it.each(["PATCH", "DELETE"])(
+		"requires authentication and an assigned company for %s",
+		async method => {
+			const db = mutationFixture([], { companyId: null })
+			const call = (user: typeof session | null) =>
+				method === "PATCH"
+					? PATCH(user, request({ id: 1, nextNo: 2 }))
+					: DELETE(user, deleteRequest("1"))
+			expect((await call(null)).status).toBe(401)
+			expect(db.execute).not.toHaveBeenCalled()
+			expect((await call(session)).status).toBe(404)
+			expect(db.transaction).not.toHaveBeenCalled()
+		}
+	)
+
+	it.each([0, -1, 1.5, 2_147_483_648, null, "1e0", "1.0", "bad"])(
+		"rejects invalid series IDs: %j",
+		async id => {
+			const db = mutationFixture([savedSeries()])
+			expect((await PATCH(session, request({ id, nextNo: 3 }))).status).toBe(400)
+			expect((await DELETE(session, deleteRequest(String(id)))).status).toBe(400)
+			expect(db.transaction).not.toHaveBeenCalled()
+		}
+	)
+
+	it.each([0, -1, 1.5, 2_147_483_648, null, "00003", {}, true])(
+		"rejects invalid cursor values: %j",
+		async nextNo => {
+			const db = mutationFixture([savedSeries()])
+			expect((await PATCH(session, request({ id: 1, nextNo }))).status).toBe(400)
+			expect(db.transaction).not.toHaveBeenCalled()
+		}
+	)
+
+	it("rejects malformed patch objects and notes before starting a write transaction", async () => {
+		for (const input of [null, [], { id: 1, notes: {} }]) {
+			const db = mutationFixture([savedSeries()])
+			expect((await PATCH(session, request(input))).status).toBe(400)
+			expect(db.transaction).not.toHaveBeenCalled()
+		}
+	})
+
+	it.each(["PATCH", "DELETE"])("preserves data if the %s write fails", async method => {
+		const current = savedSeries({ nextNo: 1 })
+		const db = mutationFixture([current], { failWrite: true })
+		const log = jest.spyOn(console, "error").mockImplementation(() => undefined)
+		try {
+			const response =
+				method === "PATCH"
+					? await PATCH(session, request({ id: 1, nextNo: 3 }))
+					: await DELETE(session, deleteRequest("1"))
+			expect(response.status).toBe(500)
+			expect(db.state).toEqual([current])
+		} finally {
+			log.mockRestore()
+		}
 	})
 })

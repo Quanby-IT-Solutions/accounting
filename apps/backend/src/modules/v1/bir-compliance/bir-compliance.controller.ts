@@ -3,6 +3,7 @@ import { Implement } from "@orpc/nest"
 import { implement, ORPCError } from "@orpc/server"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
+import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
 
 import { BirComplianceService } from "./bir-compliance.service"
@@ -53,6 +54,7 @@ export class BirComplianceController {
 	}
 
 	@Implement(v1.birReports.generate)
+	@RequireAnyPage("/accounting/bir-reports")
 	async generateReport(@Session() session: UserSession) {
 		return implement(v1.birReports.generate).handler(({ input }) =>
 			this.run(() => this.service.generateReport(input, session.user.id))
@@ -60,6 +62,7 @@ export class BirComplianceController {
 	}
 
 	@Implement(v1.birReports.setStatus)
+	@RequireAnyPage("/accounting/bir-reports")
 	async setReportStatus(@Session() session: UserSession) {
 		return implement(v1.birReports.setStatus).handler(({ input }) =>
 			this.run(() => this.service.setReportStatus(input, session.user.id))
@@ -67,6 +70,7 @@ export class BirComplianceController {
 	}
 
 	@Implement(v1.birReports.review)
+	@RequireAnyPage("/accounting/bir-reports")
 	async reviewReport(@Session() session: UserSession) {
 		return implement(v1.birReports.review).handler(({ input }) =>
 			this.run(() => this.service.reviewReport(input.id, session.user.id))
@@ -74,6 +78,7 @@ export class BirComplianceController {
 	}
 
 	@Implement(v1.birReports.finalize)
+	@RequireAnyPage("/accounting/bir-reports")
 	async finalizeReport(@Session() session: UserSession) {
 		return implement(v1.birReports.finalize).handler(({ input }) =>
 			this.run(() => this.service.finalizeReport(input.id, session.user.id))
@@ -81,6 +86,7 @@ export class BirComplianceController {
 	}
 
 	@Implement(v1.birReports.export)
+	@RequireAnyPage("/accounting/bir-reports")
 	async exportReport(@Session() session: UserSession) {
 		return implement(v1.birReports.export).handler(({ input }) =>
 			this.run(() => this.service.exportReport(input, session.user.id))
@@ -88,6 +94,7 @@ export class BirComplianceController {
 	}
 
 	@Implement(v1.birReports.recordOutput)
+	@RequireAnyPage("/accounting/bir-reports")
 	async recordReportOutput(@Session() session: UserSession) {
 		return implement(v1.birReports.recordOutput).handler(({ input }) =>
 			this.run(() => this.service.recordReportOutput(input, session.user.id))
@@ -109,6 +116,7 @@ export class BirComplianceController {
 	}
 
 	@Implement(v1.birForms.save)
+	@RequireAnyPage("/accounting/bir-forms")
 	async saveForm(@Session() session: UserSession) {
 		return implement(v1.birForms.save).handler(({ input }) =>
 			this.run(() => this.service.saveForm(input, session.user.id))
@@ -116,6 +124,7 @@ export class BirComplianceController {
 	}
 
 	@Implement(v1.birForms.prefill)
+	@RequireAnyPage("/accounting/bir-forms")
 	async prefillForm(@Session() session: UserSession) {
 		return implement(v1.birForms.prefill).handler(({ input }) =>
 			this.run(() => this.service.prefillForm(input, session.user.id))
@@ -123,6 +132,7 @@ export class BirComplianceController {
 	}
 
 	@Implement(v1.birForms.setStatus)
+	@RequireAnyPage("/accounting/bir-forms")
 	async setFormStatus(@Session() session: UserSession) {
 		return implement(v1.birForms.setStatus).handler(({ input }) =>
 			this.run(() => this.service.setFormStatus(input, session.user.id))
@@ -130,6 +140,7 @@ export class BirComplianceController {
 	}
 
 	@Implement(v1.birForms.export)
+	@RequireAnyPage("/accounting/bir-forms")
 	async exportForm(@Session() session: UserSession) {
 		return implement(v1.birForms.export).handler(({ input }) =>
 			this.run(() => this.service.exportForm(input, session.user.id))

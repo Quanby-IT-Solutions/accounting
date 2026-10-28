@@ -12,9 +12,10 @@ import { NewPasswordSchema } from "@repo/contracts/password-policy"
 const createUserSchema = z.object({
 	companyId: z.string().uuid().optional(),
 	isAdmin: z.boolean().default(false),
-	email: z.string().email(),
+	email: z.string().trim().toLowerCase().email(),
 	password: NewPasswordSchema,
-	name: z.string().min(1, "Name is required"),
+	name: z.string().trim().min(1, "Name is required"),
+	isSuspended: z.boolean().default(false),
 	image: z.string().optional(),
 	firstname: z.string().optional(),
 	lastname: z.string().optional(),

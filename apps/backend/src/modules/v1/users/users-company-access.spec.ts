@@ -1,6 +1,6 @@
 import { PgDialect } from "drizzle-orm/pg-core"
 
-import { sessions, users } from "@repo/db/schema"
+import { accounts, passwordHistory, securityEvents, sessions, users } from "@repo/db/schema"
 
 import { requireCurrentActor } from "@/common/security/actor-policy"
 
@@ -37,6 +37,7 @@ const admin = {
 	isSuspended: false,
 	lockedAt: null,
 	mustChangePassword: false,
+	updatedAt: new Date("2026-10-28T01:00:00.123Z"),
 }
 const accountant = {
 	...admin,
@@ -57,7 +58,15 @@ const createInput = {
 	restrictedRedirectPath: "/dashboard",
 }
 
-function fixture(actor = admin) {
+function fixture(
+	actor = admin,
+	options: {
+		failTable?: unknown
+		writeError?: unknown
+		otherAdmins?: object[]
+		concurrentTarget?: Record<string, unknown>
+	} = {}
+) {
 	const service: any = Object.create(UsersService.prototype)
 	service.securityEventsService = { log: jest.fn() }
 	service.hashPassword = jest.fn().mockResolvedValue("password-hash")
@@ -68,9 +77,41 @@ function fixture(actor = admin) {
 	service.replacePageAccess = jest.fn()
 	service.findOne = jest.fn().mockResolvedValue(accountant)
 	const writes: any[] = []
+	const predicates: any[] = []
+	const matchesCurrentSnapshot = (condition: unknown) => {
+		predicates.push(condition)
+		if (!options.concurrentTarget) return true
+		const query = new PgDialect().sqlToQuery(condition as never)
+		const columnFields: Record<string, string> = {
+			id: "id",
+			company_id: "companyId",
+			role: "role",
+			isAdmin: "isAdmin",
+			is_suspended: "isSuspended",
+			locked_at: "lockedAt",
+		}
+		for (const match of query.sql.matchAll(/"users"\."([^"]+)"( = \$(\d+)| is null)/g)) {
+			const value = options.concurrentTarget[columnFields[match[1]!]!]
+			if (match[2] === " is null") {
+				if (value !== null) return false
+			} else {
+				const expected = query.params[Number(match[3]) - 1]
+				if ((value instanceof Date ? value.toISOString() : value) !== expected) return false
+			}
+		}
+		const timestamp = query.sql.match(
+			/date_trunc\('milliseconds', "users"\."updated_at"\) = \$(\d+)::timestamp/
+		)
+		if (timestamp) {
+			const value = options.concurrentTarget.updatedAt as Date
+			if (value.toISOString() !== query.params[Number(timestamp[1]) - 1]) return false
+		}
+		return true
+	}
 	const tx: any = {
 		insert: (table: unknown) => ({
 			values: (value: unknown) => {
+				if (table === options.failTable) throw options.writeError ?? new Error("Storage failed")
 				writes.push({ table, value })
 				return { returning: async () => [{ ...accountant, ...(value as object) }] }
 			},
@@ -79,6 +120,7 @@ function fixture(actor = admin) {
 			set: (value: unknown) => ({
 				where: (condition: unknown) => ({
 					returning: async () => {
+						if (!matchesCurrentSnapshot(condition)) return []
 						writes.push({ table, value, condition })
 						return [{ ...accountant, ...(value as object) }]
 					},
@@ -86,19 +128,39 @@ function fixture(actor = admin) {
 			}),
 		}),
 		delete: (table: unknown) => ({
-			where: async (condition: unknown) => {
-				writes.push({ table, condition, deleted: true })
+			where: (condition: unknown) => {
+				const operation = Promise.resolve().then(() => {
+					if (table === users && !matchesCurrentSnapshot(condition)) return []
+					writes.push({ table, condition, deleted: true })
+					return [{ id: accountant.id }]
+				})
+				return Object.assign(operation, { returning: () => operation })
 			},
 		}),
 		execute: jest.fn(),
-		select: () => ({ from: () => ({ where: () => ({ limit: async () => [] }) }) }),
+		select: () => ({
+			from: () => ({
+				where: (condition: unknown) => {
+					tx.adminPredicate = condition
+					return { limit: async () => options.otherAdmins ?? [] }
+				},
+			}),
+		}),
 	}
 	service.db = {
 		select: jest.fn(() => ({ from: () => ({ where: () => ({ limit: async () => [] }) }) })),
-		transaction: jest.fn((callback: (value: unknown) => unknown) => callback(tx)),
+		transaction: jest.fn(async (callback: (value: unknown) => unknown) => {
+			const count = writes.length
+			try {
+				return await callback(tx)
+			} catch (error) {
+				writes.splice(count)
+				throw error
+			}
+		}),
 	}
 	jest.mocked(requireCurrentActor).mockResolvedValue(actor as never)
-	return { service, writes, tx }
+	return { service, writes, tx, predicates }
 }
 
 beforeEach(() => {
@@ -119,11 +181,103 @@ describe("company Admin and Accountant hierarchy", () => {
 			email: "accountant@example.test",
 			mustChangePassword: true,
 		})
-		expect(service.securityEventsService.log.mock.calls[0][4]).toMatchObject({
+		expect(writes.find(write => write.table === securityEvents).value.details).toMatchObject({
 			actorId: admin.id,
 			companyId: admin.companyId,
 		})
 		expect(service.replacePageAccess.mock.calls[0][3]).toBe(admin.id)
+		const created = writes.find(write => write.table === users).value
+		expect(writes.find(write => write.table === accounts).value).toMatchObject({
+			id: expect.stringMatching(/^[\da-f-]{36}$/),
+			accountId: created.id,
+			providerId: "credential",
+			userId: created.id,
+			password: "password-hash",
+		})
+		expect(writes.find(write => write.table === passwordHistory).value).toMatchObject({
+			userId: created.id,
+			passwordHash: "password-hash",
+		})
+		expect(service.hashPassword).toHaveBeenCalledWith(createInput.password)
+		expect(writes.find(write => write.table === accounts).value.password).not.toBe(
+			createInput.password
+		)
+	})
+
+	it("rolls back the identity and does not send setup mail if credential storage fails", async () => {
+		const { service, writes } = fixture(admin, { failTable: accounts })
+		await expect(service.create(createInput, admin.id)).rejects.toThrow("Storage failed")
+		expect(writes).toEqual([])
+		expect(service.issuePasswordResetLink).not.toHaveBeenCalled()
+	})
+
+	it("rolls back all account records if the creation audit cannot be saved", async () => {
+		const { service, writes } = fixture(admin, { failTable: securityEvents })
+		await expect(service.create(createInput, admin.id)).rejects.toThrow("Storage failed")
+		expect(writes).toEqual([])
+		expect(service.issuePasswordResetLink).not.toHaveBeenCalled()
+	})
+
+	it("rolls back the account when its page grants cannot be stored", async () => {
+		const { service, writes } = fixture()
+		service.replacePageAccess.mockRejectedValue(new Error("Grant storage failed"))
+		await expect(service.create(createInput, admin.id)).rejects.toThrow("Grant storage failed")
+		expect(writes).toEqual([])
+		expect(service.issuePasswordResetLink).not.toHaveBeenCalled()
+	})
+
+	it("returns a committed usable account when optional setup mail fails", async () => {
+		const { service, writes } = fixture()
+		service.issuePasswordResetLink.mockRejectedValue(new Error("Delivery unavailable"))
+		await expect(service.create(createInput, admin.id)).resolves.toMatchObject({
+			email: "accountant@example.test",
+			mustChangePassword: true,
+		})
+		expect(writes.some(write => write.table === accounts)).toBe(true)
+		expect(writes.some(write => write.table === securityEvents)).toBe(true)
+	})
+
+	it("creates an inactive account without inviting it to sign in", async () => {
+		const { service, writes } = fixture()
+		await service.create({ ...createInput, isSuspended: true }, admin.id)
+		expect(writes.find(write => write.table === users).value.isSuspended).toBe(true)
+		expect(service.issuePasswordResetLink).not.toHaveBeenCalled()
+	})
+
+	it("reports a concurrent duplicate-email constraint as a conflict and leaves no partial user", async () => {
+		const { service, writes } = fixture(admin, {
+			failTable: users,
+			writeError: { cause: { code: "23505" } },
+		})
+		await expect(service.create(createInput, admin.id)).rejects.toMatchObject({ status: 409 })
+		expect(writes).toEqual([])
+	})
+
+	it("uses the platform actor's current company and derives company Admin authority from the role", async () => {
+		const { service, writes } = fixture()
+		process.env.PLATFORM_ADMIN_USER_IDS = admin.id
+		await service.create({ ...createInput, role: "super_administrator" }, admin.id)
+		expect(writes.find(write => write.table === users).value).toMatchObject({
+			companyId: "company-a",
+			role: "super_administrator",
+			isAdmin: true,
+		})
+	})
+
+	it("requires a company for a platform actor without a current workspace", async () => {
+		const { service } = fixture({ ...admin, companyId: null } as never)
+		process.env.PLATFORM_ADMIN_USER_IDS = admin.id
+		await expect(service.create(createInput, admin.id)).rejects.toThrow("Select a company")
+		expect(service.db.transaction).not.toHaveBeenCalled()
+	})
+
+	it("rejects a nonexistent explicit company before creating a platform invitation", async () => {
+		const { service } = fixture()
+		process.env.PLATFORM_ADMIN_USER_IDS = admin.id
+		await expect(
+			service.create({ ...createInput, companyId: "company-missing" }, admin.id)
+		).rejects.toThrow("selected company does not exist")
+		expect(service.db.transaction).not.toHaveBeenCalled()
 	})
 
 	it.each([
@@ -239,6 +393,33 @@ describe("company Admin and Accountant hierarchy", () => {
 		expect(writes.some(write => write.table === sessions && write.deleted)).toBe(true)
 	})
 
+	it("preserves sessions when renaming a user with the same normalized email", async () => {
+		const { service, writes } = fixture()
+		await service.update(
+			accountant.id,
+			{ name: "Updated Name", email: ` ${accountant.email.toUpperCase()} ` },
+			admin.id
+		)
+		const update = writes.find(write => write.table === users && !write.deleted).value
+		expect(update).toMatchObject({ name: "Updated Name", email: accountant.email })
+		expect(update).not.toHaveProperty("emailVerified")
+		expect(writes.some(write => write.table === sessions && write.deleted)).toBe(false)
+	})
+
+	it("invalidates sessions and resets verification when the email actually changes", async () => {
+		const { service, writes } = fixture()
+		await service.update(
+			accountant.id,
+			{ name: "Updated Name", email: " NEW-EMAIL@example.test " },
+			admin.id
+		)
+		expect(writes.find(write => write.table === users && !write.deleted).value).toMatchObject({
+			email: "new-email@example.test",
+			emailVerified: false,
+		})
+		expect(writes.some(write => write.table === sessions && write.deleted)).toBe(true)
+	})
+
 	it("deactivates a company user while preserving their account and business records", async () => {
 		const { service } = fixture()
 		service.update = jest.fn().mockResolvedValue({ ...accountant, isSuspended: true })
@@ -248,6 +429,44 @@ describe("company Admin and Accountant hierarchy", () => {
 		})
 		expect(service.update).toHaveBeenCalledWith(accountant.id, { isSuspended: true }, admin.id)
 		expect(service.db.transaction).not.toHaveBeenCalled()
+	})
+
+	it("does not let a company or platform Admin delete or deactivate their own account", async () => {
+		const { service } = fixture()
+		await expect(service.remove(admin.id, admin.id)).rejects.toThrow("your own account")
+		process.env.PLATFORM_ADMIN_USER_IDS = admin.id
+		await expect(service.remove(admin.id, admin.id)).rejects.toThrow("your own account")
+		expect(service.db.transaction).not.toHaveBeenCalled()
+	})
+
+	it("applies the same company-local last Admin check to platform deletion", async () => {
+		const { service, writes, tx } = fixture()
+		process.env.PLATFORM_ADMIN_USER_IDS = admin.id
+		service.findOne.mockResolvedValue({
+			...accountant,
+			companyId: "company-b",
+			isAdmin: true,
+			role: "super_administrator",
+			allowedRoutes: ["/dashboard", "/accounting/user-management"],
+		})
+		await expect(service.remove(accountant.id, admin.id)).rejects.toThrow(
+			"At least one active company Admin"
+		)
+		const query = new PgDialect().sqlToQuery(tx.adminPredicate)
+		expect(query.params).toEqual(expect.arrayContaining(["company-b", accountant.id, true, false]))
+		expect(query.params).not.toContain(admin.companyId)
+		expect(writes).toEqual([])
+	})
+
+	it("records a permitted platform deletion in the same transaction as removing the account", async () => {
+		const { service, writes } = fixture()
+		process.env.PLATFORM_ADMIN_USER_IDS = admin.id
+		await service.remove(accountant.id, admin.id)
+		expect(writes.find(write => write.table === securityEvents).value).toMatchObject({
+			eventType: "account_deleted",
+			details: { userId: accountant.id, actorId: admin.id },
+		})
+		expect(writes.some(write => write.table === users && write.deleted)).toBe(true)
 	})
 
 	it("prevents the last company Admin from being suspended inside the serialized transaction", async () => {
@@ -261,5 +480,136 @@ describe("company Admin and Accountant hierarchy", () => {
 			"At least one active company Admin"
 		)
 		expect(tx.execute).toHaveBeenCalled()
+	})
+
+	it("repairs a legacy Admin role without authority when Admin is explicitly selected", async () => {
+		const { service, writes } = fixture()
+		service.findOne.mockResolvedValue({ ...accountant, role: "super_administrator" })
+		await service.update(accountant.id, { role: "super_administrator" }, admin.id)
+		expect(writes.find(write => write.table === users && !write.deleted).value.isAdmin).toBe(true)
+		expect(writes.some(write => write.table === sessions && write.deleted)).toBe(true)
+	})
+
+	it("demotes a company Admin, drops administrative grants, and revokes sessions atomically", async () => {
+		const { service, writes } = fixture(admin, { otherAdmins: [{ id: admin.id }] })
+		service.findOne.mockResolvedValue({
+			...accountant,
+			role: "super_administrator",
+			isAdmin: true,
+			allowedRoutes: ["/dashboard", "/accounting/sales-invoice", "/accounting/user-management"],
+		})
+		await service.update(accountant.id, { role: "accountant" }, admin.id)
+		expect(writes.find(write => write.table === users && !write.deleted).value).toMatchObject({
+			role: "accountant",
+			isAdmin: false,
+		})
+		expect(service.replacePageAccess.mock.calls[0][2]).toEqual(accountant.allowedRoutes)
+		expect(writes.some(write => write.table === sessions && write.deleted)).toBe(true)
+	})
+
+	it.each([{ lockedAt: new Date() }, { companyId: "company-b" }, { role: "accountant" }])(
+		"a platform actor cannot leave a company without a working Admin: %j",
+		async changes => {
+			const { service, writes, tx } = fixture()
+			process.env.PLATFORM_ADMIN_USER_IDS = admin.id
+			service.findOne.mockResolvedValue({
+				...accountant,
+				isAdmin: true,
+				role: "super_administrator",
+				allowedRoutes: ["/dashboard", "/accounting/user-management"],
+			})
+			await expect(service.update(accountant.id, changes, admin.id)).rejects.toThrow(
+				"At least one active company Admin"
+			)
+			expect(tx.execute).toHaveBeenCalled()
+			expect(writes).toEqual([])
+		}
+	)
+
+	it.each([
+		{ companyId: "company-b" },
+		{ role: "super_administrator", isAdmin: true },
+		{ isSuspended: true },
+		{ lockedAt: new Date("2026-10-28T01:02:00Z") },
+		{ updatedAt: new Date("2026-10-28T01:00:01Z") },
+	])("rejects an update whose target changed after authorization: %j", async concurrent => {
+		const { service, writes, predicates } = fixture(admin, {
+			concurrentTarget: { ...accountant, ...concurrent },
+		})
+		await expect(
+			service.update(accountant.id, { name: "Stale edit" }, admin.id)
+		).rejects.toMatchObject({
+			status: 409,
+			message: expect.stringContaining("changed while you were editing"),
+		})
+		expect(writes).toEqual([])
+		const query = new PgDialect().sqlToQuery(predicates[0])
+		for (const column of [
+			"company_id",
+			"role",
+			"isAdmin",
+			"is_suspended",
+			"locked_at",
+			"updated_at",
+		])
+			expect(query.sql).toContain(`"users"."${column}"`)
+		expect(query.sql).toContain("date_trunc('milliseconds'")
+		expect(service.replacePageAccess).not.toHaveBeenCalled()
+	})
+
+	it("rejects a stale platform demotion after the target moved to another company", async () => {
+		const target = {
+			...accountant,
+			role: "super_administrator",
+			isAdmin: true,
+			allowedRoutes: ["/dashboard", "/accounting/user-management"],
+		}
+		const { service, writes, predicates } = fixture(admin, {
+			otherAdmins: [{ id: "remaining-admin-in-old-company" }],
+			concurrentTarget: { ...target, companyId: "company-b" },
+		})
+		process.env.PLATFORM_ADMIN_USER_IDS = admin.id
+		service.findOne.mockResolvedValue(target)
+		await expect(service.update(target.id, { role: "accountant" }, admin.id)).rejects.toMatchObject(
+			{ status: 409 }
+		)
+		expect(writes).toEqual([])
+		expect(new PgDialect().sqlToQuery(predicates[0]).params).toContain("company-a")
+	})
+
+	it("does not delete a platform target that moved after the original last Admin check", async () => {
+		const target = {
+			...accountant,
+			role: "super_administrator",
+			isAdmin: true,
+			allowedRoutes: ["/dashboard", "/accounting/user-management"],
+		}
+		const { service, writes, predicates } = fixture(admin, {
+			otherAdmins: [{ id: "remaining-admin-in-old-company" }],
+			concurrentTarget: { ...target, companyId: "company-b" },
+		})
+		process.env.PLATFORM_ADMIN_USER_IDS = admin.id
+		service.findOne.mockResolvedValue(target)
+		await expect(service.remove(target.id, admin.id)).rejects.toMatchObject({ status: 409 })
+		// The deletion audit must roll back along with the failed snapshot comparison.
+		expect(writes).toEqual([])
+		expect(new PgDialect().sqlToQuery(predicates[0]).params).toContain("company-a")
+	})
+
+	it("does not disable an Accountant snapshot that was concurrently promoted to the last Admin", async () => {
+		const { service, writes } = fixture(admin, {
+			concurrentTarget: { ...accountant, role: "super_administrator", isAdmin: true },
+		})
+		await expect(
+			service.update(accountant.id, { isSuspended: true }, admin.id)
+		).rejects.toMatchObject({ status: 409 })
+		expect(writes).toEqual([])
+	})
+
+	it("accepts an unchanged target snapshot and expires sessions after a security edit", async () => {
+		const { service, writes } = fixture(admin, { concurrentTarget: { ...accountant } })
+		await service.update(accountant.id, { isSuspended: true }, admin.id)
+		expect(writes.find(write => write.table === users).value.isSuspended).toBe(true)
+		expect(writes.some(write => write.table === sessions && write.deleted)).toBe(true)
 	})
 })

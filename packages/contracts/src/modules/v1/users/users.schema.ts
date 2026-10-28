@@ -11,7 +11,7 @@ import { NewPasswordSchema } from "../../../password-policy.js"
 
 export const UserRoleSchema = z.enum(APP_ROLES)
 export const UserTypeSchema = z.enum(["SuperAdmin"])
-const EmailSchema = z.string().email()
+const EmailSchema = z.string().trim().toLowerCase().email()
 // Keep the expanded route union named in generated router declarations.
 export interface AppRoutePathValidator extends z.ZodType<AppRoutePath, AppRoutePath> {}
 export const AppRoutePathSchema: AppRoutePathValidator = z.enum(APP_ROUTE_PATHS)
@@ -23,7 +23,8 @@ export const CreateUserSchema = z.object({
 	isAdmin: z.boolean().default(false),
 	email: EmailSchema,
 	password: NewPasswordSchema,
-	name: z.string().min(1),
+	name: z.string().trim().min(1),
+	isSuspended: z.boolean().default(false),
 	image: z.string().optional(),
 	firstname: z.string().optional(),
 	lastname: z.string().optional(),
@@ -46,8 +47,8 @@ export const UpdateUserSchema = z.object({
 	id: z.string(),
 	companyId: z.string().uuid().optional(),
 	isAdmin: z.boolean().optional(),
-	email: z.string().email().optional(),
-	name: z.string().min(1).optional(),
+	email: EmailSchema.optional(),
+	name: z.string().trim().min(1).optional(),
 	firstname: z.string().optional(),
 	lastname: z.string().optional(),
 	fullname: z.string().optional(),
@@ -79,7 +80,7 @@ export const UserIdSchema = z.object({
 
 export const UserSchema = z.object({
 	id: z.string(),
-	companyId: z.string().uuid().nullable(),
+	companyId: z.string().min(1).nullable(),
 	isAdmin: z.boolean(),
 	isPlatformAdmin: z.boolean(),
 	email: z.string(),

@@ -45,6 +45,7 @@ jest.mock("./email.service", () => ({ EmailService: class {} }))
 
 const account = {
 	id: "owner",
+	companyId: "company-a",
 	name: "Owner",
 	email: "owner@example.test",
 	role: "accountant",

@@ -15,8 +15,10 @@ export type UserRouteAccess = {
 	restrictedRedirectPath: AppRoutePath
 }
 
-function fallbackRouteAccess(role?: string | null): UserRouteAccess {
-	if (role === "super_administrator") {
+function fallbackRouteAccess(verifiedIsAdmin: boolean): UserRouteAccess {
+	// A legacy role label is not administrator authority. This flag must come
+	// from the verified server session, never a page grant or client input.
+	if (verifiedIsAdmin === true) {
 		return {
 			allowedRoutes: normalizeAllowedRoutes(COMPANY_ADMIN_APP_ROUTE_PATHS),
 			restrictedRedirectPath: DASHBOARD_ROUTE,
@@ -31,7 +33,7 @@ function fallbackRouteAccess(role?: string | null): UserRouteAccess {
 
 export async function loadUserRouteAccess(
 	userId: string,
-	fallbackRole?: string | null
+	verifiedIsAdmin = false
 ): Promise<UserRouteAccess> {
 	try {
 		const response = await fetch(`${getApiUrl()}/workspace-data/route-access`, {
@@ -47,7 +49,7 @@ export async function loadUserRouteAccess(
 		}
 	} catch (error) {
 		console.error("[user-route-access] Failed to load route access.", error)
-		return fallbackRouteAccess(fallbackRole)
+		return fallbackRouteAccess(verifiedIsAdmin)
 	}
 }
 

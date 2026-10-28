@@ -11,6 +11,8 @@ import {
 } from "@nestjs/common"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
+import { RequireAnyPage, RequireSetupPage } from "@/common/security/require-any-page"
+
 import { SetupService, type SaveSetupStepInput } from "./setup.service"
 
 @Controller({ path: "setup", version: "1" })
@@ -18,12 +20,14 @@ export class SetupController {
 	constructor(private readonly service: SetupService) {}
 
 	@Post("prepare-company-logo-upload")
+	@RequireAnyPage("/accounting/company-profile")
 	async prepareCompanyLogoUpload(@Session() session: UserSession) {
 		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
 		return this.service.prepareCompanyLogoUpload(session.user.id)
 	}
 
 	@Post("save-step")
+	@RequireSetupPage("step")
 	async saveStep(
 		@Body()
 		body: SaveSetupStepInput,
@@ -35,12 +39,14 @@ export class SetupController {
 	}
 
 	@Post("initialize-records")
+	@RequireSetupPage("module")
 	async initializeRecords(@Body() body: { module: string }, @Session() session: UserSession) {
 		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
 		return this.service.initializeRecords(body.module, session.user.id)
 	}
 
 	@Patch("records/:module/:id")
+	@RequireSetupPage("module", "params")
 	async updateRecord(
 		@Param("module") moduleKey: string,
 		@Param("id") id: string,
@@ -52,6 +58,7 @@ export class SetupController {
 	}
 
 	@Delete("records/:module/:id")
+	@RequireSetupPage("module", "params")
 	async deleteRecord(
 		@Param("module") moduleKey: string,
 		@Param("id") id: string,
@@ -62,6 +69,7 @@ export class SetupController {
 	}
 
 	@Patch("records/:module/:id/status")
+	@RequireSetupPage("module", "params")
 	async updateRecordStatus(
 		@Param("module") moduleKey: string,
 		@Param("id") id: string,
@@ -73,6 +81,7 @@ export class SetupController {
 	}
 
 	@Post("complete")
+	@RequireAnyPage("/accounting/company-profile")
 	async complete(
 		@Session()
 		session: UserSession
@@ -82,12 +91,14 @@ export class SetupController {
 	}
 
 	@Post("skip-step")
+	@RequireAnyPage("/accounting/company-profile")
 	async skipStep(@Body() body: { step?: unknown } | null, @Session() session: UserSession) {
 		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
 		return this.service.skipStep(body?.step, session.user.id)
 	}
 
 	@Post("finish-onboarding")
+	@RequireAnyPage("/accounting/company-profile")
 	async finishOnboarding(@Session() session: UserSession) {
 		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
 		return this.service.finishOnboarding(session.user.id)

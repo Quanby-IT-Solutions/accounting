@@ -12,6 +12,8 @@ import {
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 import type { Request as ExpressRequest, Response as ExpressResponse } from "express"
 
+import { RequireAnyPage, RequireCustomerMutationPage } from "@/common/security/require-any-page"
+
 import * as branches from "./branches"
 import * as checklist from "./checklist"
 import * as customers from "./customers"
@@ -70,6 +72,11 @@ export class WorkspaceDataController {
 	}
 
 	@Post("document-series")
+	@RequireAnyPage(
+		"/accounting/receipt-template",
+		"/accounting/sales-invoice",
+		"/accounting/sales-invoice-official-receipt"
+	)
 	async document_series_POST(
 		@Session() session: UserSession,
 		@Req() req: ExpressRequest,
@@ -81,6 +88,11 @@ export class WorkspaceDataController {
 	}
 
 	@Patch("document-series")
+	@RequireAnyPage(
+		"/accounting/receipt-template",
+		"/accounting/sales-invoice",
+		"/accounting/sales-invoice-official-receipt"
+	)
 	async document_series_PATCH(
 		@Session() session: UserSession,
 		@Req() req: ExpressRequest,
@@ -92,6 +104,7 @@ export class WorkspaceDataController {
 	}
 
 	@Delete("document-series")
+	@RequireAnyPage("/accounting/receipt-template")
 	async document_series_DELETE(
 		@Session() session: UserSession,
 		@Req() req: ExpressRequest,
@@ -144,6 +157,7 @@ export class WorkspaceDataController {
 	}
 
 	@Post("branches")
+	@RequireAnyPage("/accounting/company-profile")
 	async branches_POST(
 		@Session() session: UserSession,
 		@Req() req: ExpressRequest,
@@ -165,6 +179,7 @@ export class WorkspaceDataController {
 	}
 
 	@Post("pos-terminals")
+	@RequireAnyPage("/accounting/pos-terminals")
 	async pos_terminals_POST(
 		@Session() session: UserSession,
 		@Req() req: ExpressRequest,
@@ -196,6 +211,7 @@ export class WorkspaceDataController {
 	}
 
 	@Post("products-services/inventory-counts")
+	@RequireAnyPage("/accounting/inventory-listing", "/accounting/products-services")
 	async inventory_counts_POST(
 		@Session() session: UserSession,
 		@Req() req: ExpressRequest,
@@ -206,6 +222,7 @@ export class WorkspaceDataController {
 	}
 
 	@Post("products-services")
+	@RequireAnyPage("/accounting/products-services")
 	async products_services_POST(
 		@Session() session: UserSession,
 		@Req() req: ExpressRequest,
@@ -227,6 +244,7 @@ export class WorkspaceDataController {
 	}
 
 	@Post("customers")
+	@RequireCustomerMutationPage()
 	async customers_POST(
 		@Session() session: UserSession,
 		@Req() req: ExpressRequest,

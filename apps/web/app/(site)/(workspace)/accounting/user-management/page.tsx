@@ -1,6 +1,8 @@
 "use client"
 
-import { useMemo, useState, type Dispatch, type SetStateAction } from "react"
+import { useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react"
+import { PlusSignIcon, Search01Icon, SecurityCheckIcon, UserIcon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
 
 import {
@@ -8,7 +10,6 @@ import {
 	APP_ROUTE_PATHS,
 	COMPANY_ADMIN_APP_ROUTE_PATHS,
 	DASHBOARD_ROUTE,
-	USER_MANAGEMENT_ROUTE,
 	VISITABLE_APP_ROUTES,
 	type AppRoutePath,
 } from "@repo/contracts"
@@ -37,6 +38,7 @@ import {
 	DialogTitle,
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
+import { Label } from "@/core/components/ui/label"
 import {
 	Select,
 	SelectContent,
@@ -56,6 +58,7 @@ import {
 import { APP_ROLE_OPTIONS, getAppRoleDefaultPosition, getAppRoleLabel } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
+import { PasswordInput } from "@/features/auth/components/password-input"
 import {
 	useCreateUserMutation,
 	useUpdateUserMutation,
@@ -90,6 +93,27 @@ type UserFormState = {
 	role: UserRole
 	isActive: boolean
 	allowedRoutes: AppRoutePath[]
+}
+type FormErrors = Partial<Record<"email" | "name" | "password" | "form", string>>
+
+function effectiveRoutes(user: UserRecord): AppRoutePath[] {
+	if (user.isPlatformAdmin) return [...APP_ROUTE_PATHS]
+	if (user.isAdmin) return [...COMPANY_ADMIN_APP_ROUTE_PATHS]
+	return normalizeAllowedRoutes(user.allowedRoutes).filter(route =>
+		user.role === "accountant" ? ACCOUNTANT_APP_ROUTE_PATHS.includes(route) : true
+	)
+}
+
+function initials(name: string) {
+	return (
+		name
+			.trim()
+			.split(/\s+/)
+			.slice(0, 2)
+			.map(part => part[0])
+			.join("")
+			.toUpperCase() || "U"
+	)
 }
 
 const routeGroups = VISITABLE_APP_ROUTES.reduce(
@@ -177,12 +201,31 @@ export default function UserManagementPage() {
 	const [editingUserId, setEditingUserId] = useState("")
 	const [form, setForm] = useState<UserFormState>(resetFormState())
 	const [deleteTarget, setDeleteTarget] = useState<UserRecord | null>(null)
+	const [roleChanged, setRoleChanged] = useState(false)
+	const [routesChanged, setRoutesChanged] = useState(false)
+	const [errors, setErrors] = useState<FormErrors>({})
+	const [isSubmitting, setIsSubmitting] = useState(false)
+	const [roleFilter, setRoleFilter] = useState("all")
+	const submitting = useRef(false)
+	const editingActive = useRef(true)
+	const editingEmail = useRef("")
 
 	const users = usersQuery.data ?? []
 	const currentUser = users.find(user => user.id === session?.user.id)
 	const platformAdmin = currentUser?.isPlatformAdmin === true
-	const canManageUsers = platformAdmin || currentUser?.isAdmin === true
+	const canManageUsers = platformAdmin || Boolean(currentUser?.isAdmin && currentUser.companyId)
+	const canCreateUsers = canManageUsers && Boolean(currentUser?.companyId)
 	const grantableRoutes = platformAdmin ? APP_ROUTE_PATHS : COMPANY_ADMIN_APP_ROUTE_PATHS
+	const editingUser = users.find(user => user.id === editingUserId)
+	const isSelf = Boolean(editingUserId && editingUserId === session?.user.id)
+	const legacyReadonly = Boolean(
+		editingUser &&
+		!editingUser.isAdmin &&
+		!editingUser.isPlatformAdmin &&
+		editingUser.role !== "accountant" &&
+		!roleChanged
+	)
+	const busy = isSubmitting || createMutation.isPending || updateMutation.isPending
 
 	const filteredUsers = useMemo(() => {
 		const needle = search.trim().toLowerCase()
@@ -198,62 +241,101 @@ export default function UserManagementPage() {
 			]
 				.join(" ")
 				.toLowerCase()
-			return matchesStatus && (needle.length === 0 || haystack.includes(needle))
+			const userRole =
+				user.isAdmin || user.isPlatformAdmin
+					? "admin"
+					: user.role === "accountant"
+						? "accountant"
+						: "legacy"
+			return (
+				matchesStatus &&
+				(roleFilter === "all" || userRole === roleFilter) &&
+				(needle.length === 0 || haystack.includes(needle))
+			)
 		})
-	}, [search, statusFilter, users])
+	}, [search, statusFilter, roleFilter, users])
 	const userPagination = useRecordPagination(
 		filteredUsers,
-		`${search}|${statusFilter}|${users.length}`
+		`${search}|${statusFilter}|${roleFilter}|${users.length}`
 	)
 
 	const metrics = useMemo(
 		() => ({
 			total: users.length,
-			active: users.filter(user => !user.isSuspended).length,
+			active: users.filter(user => !user.isSuspended && !user.lockedAt).length,
 			inactive: users.filter(user => user.isSuspended).length,
-			limited: users.filter(user => user.allowedRoutes.length < APP_ROUTE_PATHS.length).length,
+			limited: users.filter(
+				user =>
+					!user.isAdmin &&
+					!user.isPlatformAdmin &&
+					effectiveRoutes(user).length < ACCOUNTANT_APP_ROUTE_PATHS.length
+			).length,
 		}),
 		[users]
 	)
 
 	function openCreateDialog() {
+		if (submitting.current || !canCreateUsers) return
 		setForm(resetFormState())
+		editingActive.current = true
+		editingEmail.current = ""
+		setRoleChanged(false)
+		setRoutesChanged(false)
+		setErrors({})
 		setEditingUserId("")
 		setDialogMode("create")
 	}
 
 	function openEditDialog(user: UserRecord) {
+		if (submitting.current || !canManageUsers || (user.isPlatformAdmin && !platformAdmin)) return
 		setForm(buildFormFromUser(user))
+		editingActive.current = !user.isSuspended
+		editingEmail.current = user.email.trim().toLowerCase()
+		setRoleChanged(false)
+		setRoutesChanged(false)
+		setErrors({})
 		setEditingUserId(user.id)
 		setDialogMode("edit")
 	}
 
 	async function handleSave() {
-		const allowedRoutes = normalizeAllowedRoutes(form.allowedRoutes).filter(
+		if (submitting.current || !canManageUsers || !dialogMode) return
+		const allowedRoutes = normalizeAllowedRoutes(
+			editingUser?.isPlatformAdmin
+				? APP_ROUTE_PATHS
+				: form.role === "super_administrator" && !legacyReadonly
+					? COMPANY_ADMIN_APP_ROUTE_PATHS
+					: form.allowedRoutes
+		).filter(
 			route =>
 				grantableRoutes.includes(route) &&
 				(form.role !== "accountant" || ACCOUNTANT_APP_ROUTE_PATHS.includes(route))
 		)
 		const restrictedRedirectPath = DASHBOARD_ROUTE
 
-		if (!form.email.trim() || !form.name.trim()) {
-			toast.error("Name and email are required.")
-			return
+		const nextErrors: FormErrors = {}
+		const email = form.email.trim().toLowerCase()
+		if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) nextErrors.email = "Enter a valid email address."
+		if (!form.name.trim()) nextErrors.name = "Enter the user's display name."
+		if (users.some(user => user.id !== editingUserId && user.email.toLowerCase() === email))
+			nextErrors.email = "An account with this email already exists."
+		if (dialogMode === "create") {
+			const passwordErrors = getPasswordPolicyErrors(form.password)
+			if (passwordErrors.length) nextErrors.password = passwordErrors.join("; ")
+			if (!canCreateUsers)
+				nextErrors.form = "Complete your company profile before creating team accounts."
 		}
+		if (isSelf && (form.role !== editingUser?.role || !form.isActive))
+			nextErrors.form = "You cannot change your own role or deactivate your own account."
+		setErrors(nextErrors)
+		if (Object.keys(nextErrors).length) return
+		submitting.current = true
+		setIsSubmitting(true)
 
 		try {
 			if (dialogMode === "create") {
-				if (!form.password.trim()) {
-					toast.error("Temporary password is required.")
-					return
-				}
-				const passwordErrors = getPasswordPolicyErrors(form.password)
-				if (passwordErrors.length > 0) {
-					toast.error(passwordErrors.join("; "))
-					return
-				}
 				await createMutation.mutateAsync({
-					email: form.email.trim(),
+					email,
 					password: form.password,
 					name: form.name.trim(),
 					fullname: form.fullname.trim() || undefined,
@@ -261,184 +343,364 @@ export default function UserManagementPage() {
 					position: form.position.trim() || undefined,
 					userType: form.userType,
 					role: form.role,
+					isSuspended: !form.isActive,
 					allowedRoutes,
 					restrictedRedirectPath,
 				})
-				toast.success("User account created.")
+				toast.success("Account created. The temporary password must be changed at first sign-in.")
 			} else {
 				await updateMutation.mutateAsync({
 					id: editingUserId,
-					email: form.email.trim(),
+					...(email !== editingEmail.current ? { email } : {}),
 					name: form.name.trim(),
 					fullname: form.fullname.trim(),
 					username: form.username.trim(),
 					position: form.position.trim(),
 					userType: form.userType,
-					...(form.role !== users.find(user => user.id === editingUserId)?.role
-						? { role: form.role }
+					...(roleChanged ? { role: form.role } : {}),
+					...(form.isActive !== editingActive.current ? { isSuspended: !form.isActive } : {}),
+					...(routesChanged && !legacyReadonly && !editingUser?.isPlatformAdmin
+						? { allowedRoutes }
 						: {}),
-					isSuspended: !form.isActive,
-					allowedRoutes,
 					restrictedRedirectPath,
 				})
 				toast.success("User account updated.")
 			}
 			setDialogMode(null)
 		} catch (error) {
-			toast.error(getErrorMessage(error, "Failed to save user account."))
+			const message = getErrorMessage(error, "Failed to save user account.")
+			setErrors({ form: message })
+			toast.error(message)
+		} finally {
+			submitting.current = false
+			setIsSubmitting(false)
 		}
 	}
 
 	async function handleDelete() {
-		if (!deleteTarget) return
+		if (
+			!deleteTarget ||
+			submitting.current ||
+			!canManageUsers ||
+			deleteTarget.id === session?.user.id
+		)
+			return
+		submitting.current = true
+		setIsSubmitting(true)
+		setErrors({})
 		try {
 			await updateMutation.mutateAsync({ id: deleteTarget.id, isSuspended: true })
 			toast.success("User account deactivated. All records were preserved.")
 			setDeleteTarget(null)
 		} catch (error) {
-			toast.error(getErrorMessage(error, "Failed to deactivate user account."))
+			const message = getErrorMessage(error, "Failed to deactivate user account.")
+			setErrors({ form: message })
+			toast.error(message)
+		} finally {
+			submitting.current = false
+			setIsSubmitting(false)
 		}
 	}
 
 	return (
-		<main className="space-y-6 p-4 md:p-6">
+		<main className="min-w-0 space-y-6 px-4 py-6 md:px-6 lg:px-8">
 			<div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-				<div>
-					<p className="text-muted-foreground text-sm">Setup</p>
-					<h1 className="text-2xl font-semibold">User Management</h1>
-					<p className="text-muted-foreground mt-1 max-w-2xl text-sm">
-						Manage Admin and Accountant accounts for your company and choose the workspace pages
-						they can visit.
-					</p>
+				<div className="flex items-start gap-3">
+					<div className="bg-primary/10 text-primary border-primary/15 mt-0.5 flex size-11 shrink-0 items-center justify-center rounded-xl border">
+						<HugeiconsIcon icon={UserIcon} className="size-5" />
+					</div>
+					<div>
+						<h1 className="text-2xl font-semibold tracking-tight">User Management</h1>
+						<p className="text-muted-foreground mt-1 max-w-2xl text-sm leading-6">
+							Manage your team, sign-in status, and access to the company workspace.
+						</p>
+					</div>
 				</div>
-				<Button onClick={openCreateDialog} disabled={!canManageUsers}>
+				<Button
+					onClick={openCreateDialog}
+					disabled={!canCreateUsers || busy || usersQuery.isLoading || usersQuery.isError}
+					className="h-10 gap-2 rounded-xl px-4"
+				>
+					<HugeiconsIcon icon={PlusSignIcon} className="size-4" />
 					Create Account
 				</Button>
 			</div>
 
 			{usersQuery.isError ? (
-				<p role="alert" className="text-destructive">
-					{getErrorMessage(usersQuery.error, "User accounts could not be loaded.")}
+				<div
+					role="alert"
+					className="border-destructive/25 bg-destructive/5 text-destructive flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 text-sm"
+				>
+					<p>{getErrorMessage(usersQuery.error, "User accounts could not be loaded.")}</p>
+					<Button variant="outline" size="sm" onClick={() => void usersQuery.refetch()}>
+						Try again
+					</Button>
+				</div>
+			) : null}
+			{canManageUsers && !currentUser?.companyId ? (
+				<p className="border-primary/20 bg-primary/5 text-muted-foreground rounded-xl border p-4 text-sm">
+					Set up your company profile before creating team accounts.{" "}
+					<a
+						href="/accounting/company-profile"
+						className="text-primary font-medium underline underline-offset-4"
+					>
+						Open Company Profile
+					</a>
+				</p>
+			) : null}
+			{!usersQuery.isLoading && !usersQuery.isError && !canManageUsers ? (
+				<p
+					role="status"
+					className="bg-muted/40 text-muted-foreground rounded-xl border p-4 text-sm"
+				>
+					Only company administrators can create accounts or change team permissions.
 				</p>
 			) : null}
 			<div className="grid gap-3 md:grid-cols-4">
-				<MetricCard label="Users" value={metrics.total} />
-				<MetricCard label="Active" value={metrics.active} />
-				<MetricCard label="Inactive" value={metrics.inactive} />
-				<MetricCard label="Limited Access" value={metrics.limited} />
+				<MetricCard
+					label="Team members"
+					value={usersQuery.isLoading ? "—" : metrics.total}
+					detail="Accounts in this workspace"
+				/>
+				<MetricCard
+					label="Active accounts"
+					value={usersQuery.isLoading ? "—" : metrics.active}
+					detail="Enabled for sign-in"
+				/>
+				<MetricCard
+					label="Inactive accounts"
+					value={usersQuery.isLoading ? "—" : metrics.inactive}
+					detail="Sign-in is disabled"
+				/>
+				<MetricCard
+					label="Custom access"
+					value={usersQuery.isLoading ? "—" : metrics.limited}
+					detail="Restricted Accountant permissions"
+				/>
 			</div>
 
-			<Card>
-				<CardHeader className="gap-4 md:flex-row md:items-end md:justify-between">
-					<CardTitle>User Accounts</CardTitle>
-					<div className="grid gap-3 md:grid-cols-[260px_160px]">
-						<Input
-							value={search}
-							onChange={event => setSearch(event.target.value)}
-							placeholder="Search users"
-						/>
-						<Select
-							value={statusFilter}
-							onValueChange={value => setStatusFilter(value as typeof statusFilter)}
-						>
-							<SelectTrigger className="h-9 w-full">
-								<SelectValue />
-							</SelectTrigger>
-							<SelectContent>
-								<SelectItem value="all">All statuses</SelectItem>
-								<SelectItem value="active">Active</SelectItem>
-								<SelectItem value="inactive">Inactive</SelectItem>
-							</SelectContent>
-						</Select>
+			<Card className="gap-0 overflow-hidden rounded-2xl shadow-none">
+				<CardHeader className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+					<div>
+						<CardTitle className="flex items-center gap-2 text-base">
+							Team directory <Badge variant="secondary">{filteredUsers.length}</Badge>
+						</CardTitle>
+						<p className="text-muted-foreground mt-1.5 text-xs leading-5">
+							Review roles and account access in one place.
+						</p>
+					</div>
+					<div className="grid gap-3 sm:grid-cols-[minmax(180px,1fr)_140px_140px]">
+						<div className="space-y-1.5">
+							<Label htmlFor="user-search" className="text-xs">
+								Search team
+							</Label>
+							<div className="relative">
+								<HugeiconsIcon
+									icon={Search01Icon}
+									className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
+								/>
+								<Input
+									id="user-search"
+									className="h-10 pl-9"
+									value={search}
+									onChange={event => setSearch(event.target.value)}
+									placeholder="Name, email, or position"
+								/>
+							</div>
+						</div>
+						<div className="space-y-1.5">
+							<Label htmlFor="user-role-filter" className="text-xs">
+								Role
+							</Label>
+							<Select value={roleFilter} onValueChange={value => setRoleFilter(value ?? "all")}>
+								<SelectTrigger id="user-role-filter" className="h-10 w-full">
+									<SelectValue>
+										{roleFilter === "all"
+											? "All roles"
+											: roleFilter === "admin"
+												? "Admin"
+												: roleFilter === "accountant"
+													? "Accountant"
+													: "Legacy read-only"}
+									</SelectValue>
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="all">All roles</SelectItem>
+									<SelectItem value="admin">Admin</SelectItem>
+									<SelectItem value="accountant">Accountant</SelectItem>
+									<SelectItem value="legacy">Legacy read-only</SelectItem>
+								</SelectContent>
+							</Select>
+						</div>
+						<div className="space-y-1.5">
+							<Label htmlFor="user-status-filter" className="text-xs">
+								Status
+							</Label>
+							<Select
+								value={statusFilter}
+								onValueChange={value => setStatusFilter(value as typeof statusFilter)}
+							>
+								<SelectTrigger id="user-status-filter" className="h-10 w-full">
+									<SelectValue>
+										{statusFilter === "all"
+											? "All statuses"
+											: statusFilter === "active"
+												? "Active"
+												: "Inactive"}
+									</SelectValue>
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="all">All statuses</SelectItem>
+									<SelectItem value="active">Active</SelectItem>
+									<SelectItem value="inactive">Inactive</SelectItem>
+								</SelectContent>
+							</Select>
+						</div>
 					</div>
 				</CardHeader>
 				<CardContent className="space-y-5">
-					<div className="overflow-x-auto rounded-lg border">
-						<Table>
-							<TableHeader>
+					<Table className="min-w-[820px]" containerClassName="rounded-xl">
+						<TableHeader>
+							<TableRow>
+								<TableHead>User</TableHead>
+								<TableHead>Role</TableHead>
+								<TableHead>Status</TableHead>
+								<TableHead>Workspace access</TableHead>
+								<TableHead>Last Login</TableHead>
+								<TableHead className="text-right">Actions</TableHead>
+							</TableRow>
+						</TableHeader>
+						<TableBody>
+							{usersQuery.isLoading ? (
 								<TableRow>
-									<TableHead>User</TableHead>
-									<TableHead>Role</TableHead>
-									<TableHead>Status</TableHead>
-									<TableHead>Allowed Pages</TableHead>
-									<TableHead>Last Login</TableHead>
-									<TableHead className="text-right">Actions</TableHead>
+									<TableCell colSpan={6} className="text-muted-foreground py-8 text-center">
+										Loading user accounts...
+									</TableCell>
 								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{usersQuery.isLoading ? (
-									<TableRow>
-										<TableCell colSpan={6} className="text-muted-foreground py-8 text-center">
-											Loading user accounts...
+							) : filteredUsers.length === 0 ? (
+								<TableRow>
+									<TableCell colSpan={6} className="text-muted-foreground py-8 text-center">
+										No user accounts match the current filters.
+									</TableCell>
+								</TableRow>
+							) : (
+								userPagination.pageItems.map(user => (
+									<TableRow key={user.id}>
+										<TableCell>
+											<div className="flex items-center gap-3">
+												<span
+													aria-hidden="true"
+													className="bg-primary/8 text-primary flex size-9 shrink-0 items-center justify-center rounded-xl text-xs font-semibold"
+												>
+													{initials(user.fullname || user.name)}
+												</span>
+												<div className="min-w-0">
+													<div className="flex flex-wrap items-center gap-2 font-medium">
+														{user.fullname || user.name}
+														{user.id === session?.user.id ? (
+															<span className="text-muted-foreground rounded-md border px-1.5 py-0.5 text-[10px] font-normal">
+																You
+															</span>
+														) : null}
+													</div>
+													<div className="text-muted-foreground mt-1 text-xs">{user.email}</div>
+												</div>
+											</div>
 										</TableCell>
-									</TableRow>
-								) : filteredUsers.length === 0 ? (
-									<TableRow>
-										<TableCell colSpan={6} className="text-muted-foreground py-8 text-center">
-											No user accounts match the current filters.
-										</TableCell>
-									</TableRow>
-								) : (
-									userPagination.pageItems.map(user => (
-										<TableRow key={user.id}>
-											<TableCell>
-												<div className="font-medium">{user.fullname || user.name}</div>
-												<div className="text-muted-foreground text-xs">{user.email}</div>
-											</TableCell>
-											<TableCell>
-												<div>
-													{!user.isAdmin && user.role !== "accountant"
+										<TableCell>
+											<Badge
+												variant="outline"
+												className={
+													user.isAdmin || user.isPlatformAdmin
+														? "bg-primary/5 text-primary border-primary/20"
+														: ""
+												}
+											>
+												{user.isPlatformAdmin
+													? "Platform Admin"
+													: !user.isAdmin && user.role !== "accountant"
 														? "Legacy read-only"
 														: getAppRoleLabel(user.role)}
-												</div>
-												<div className="text-muted-foreground text-xs">
-													{user.position || getAppRoleDefaultPosition(user.role)}
-												</div>
-											</TableCell>
-											<TableCell>
-												<Badge variant={user.isSuspended ? "outline" : "default"}>
-													{user.isSuspended ? "Inactive" : "Active"}
-												</Badge>
-											</TableCell>
-											<TableCell>
-												<div>{user.allowedRoutes.length} pages</div>
-												<div className="text-muted-foreground text-xs">
-													{user.isAdmin && user.allowedRoutes.includes(USER_MANAGEMENT_ROUTE)
-														? "Can manage users"
-														: "Limited user admin"}
-												</div>
-											</TableCell>
-											<TableCell>{formatDateTime(user.lastLoginAt)}</TableCell>
-											<TableCell>
-												<div className="flex justify-end gap-2">
-													<Button
-														variant="outline"
-														size="sm"
-														onClick={() => openEditDialog(user)}
-														disabled={!canManageUsers || (user.isPlatformAdmin && !platformAdmin)}
-													>
-														Edit
-													</Button>
-													<Button
-														variant="destructive"
-														size="sm"
-														onClick={() => setDeleteTarget(user)}
-														disabled={
-															!canManageUsers ||
-															user.isSuspended ||
-															(user.isPlatformAdmin && !platformAdmin)
+											</Badge>
+											<div className="text-muted-foreground text-xs">
+												{user.position || getAppRoleDefaultPosition(user.role)}
+											</div>
+										</TableCell>
+										<TableCell>
+											<Badge
+												variant="outline"
+												className={
+													user.isSuspended
+														? "text-muted-foreground"
+														: user.lockedAt
+															? "border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+															: "border-emerald-600/20 bg-emerald-500/8 text-emerald-700 dark:text-emerald-300"
+												}
+											>
+												<span
+													aria-hidden="true"
+													className="mr-1 size-1.5 rounded-full bg-current"
+												/>
+												{user.isSuspended ? "Inactive" : user.lockedAt ? "Locked" : "Active"}
+											</Badge>
+											{user.mustChangePassword && !user.isSuspended ? (
+												<p className="text-muted-foreground mt-1.5 text-[11px]">
+													Password change required
+												</p>
+											) : null}
+										</TableCell>
+										<TableCell>
+											<div className="font-medium">
+												{user.isPlatformAdmin
+													? "Platform access"
+													: user.isAdmin
+														? "Full company access"
+														: `${effectiveRoutes(user).length} ${effectiveRoutes(user).length === 1 ? "page" : "pages"}`}
+											</div>
+											<div className="text-muted-foreground text-xs">
+												{user.isAdmin ? "Includes team management" : "Assigned workspace pages"}
+											</div>
+										</TableCell>
+										<TableCell>{formatDateTime(user.lastLoginAt)}</TableCell>
+										<TableCell>
+											<div className="flex justify-end gap-2">
+												<Button
+													variant="outline"
+													size="sm"
+													onClick={() => openEditDialog(user)}
+													disabled={
+														busy || !canManageUsers || (user.isPlatformAdmin && !platformAdmin)
+													}
+												>
+													Edit
+												</Button>
+												<Button
+													variant="ghost"
+													size="sm"
+													onClick={() => {
+														if (!submitting.current) {
+															setErrors({})
+															setDeleteTarget(user)
 														}
-													>
-														Deactivate
-													</Button>
-												</div>
-											</TableCell>
-										</TableRow>
-									))
-								)}
-							</TableBody>
-						</Table>
-					</div>
+													}}
+													className="text-muted-foreground hover:text-destructive"
+													disabled={
+														busy ||
+														!canManageUsers ||
+														user.id === session?.user.id ||
+														user.isSuspended ||
+														(user.isPlatformAdmin && !platformAdmin)
+													}
+												>
+													Deactivate
+												</Button>
+											</div>
+										</TableCell>
+									</TableRow>
+								))
+							)}
+						</TableBody>
+					</Table>
 					<RecordPagination {...userPagination} itemLabel="users" />
 				</CardContent>
 			</Card>
@@ -448,16 +710,30 @@ export default function UserManagementPage() {
 				form={form}
 				setForm={setForm}
 				onOpenChange={open => {
-					if (!open) setDialogMode(null)
+					if (!open && !submitting.current) setDialogMode(null)
 				}}
 				onSave={handleSave}
-				isSaving={createMutation.isPending || updateMutation.isPending}
+				isSaving={busy}
+				isSelf={isSelf}
+				isPlatformTarget={editingUser?.isPlatformAdmin === true}
+				legacyReadonly={legacyReadonly}
+				errors={errors}
+				onRoleChange={() => {
+					setRoleChanged(true)
+					setRoutesChanged(true)
+				}}
+				onRoutesChange={() => setRoutesChanged(true)}
+				onClearError={key =>
+					setErrors(current => ({ ...current, [key]: undefined, form: undefined }))
+				}
 				grantableRoutes={grantableRoutes}
 			/>
 
 			<AlertDialog
 				open={Boolean(deleteTarget)}
-				onOpenChange={open => !open && setDeleteTarget(null)}
+				onOpenChange={open => {
+					if (!open && !submitting.current) setDeleteTarget(null)
+				}}
 			>
 				<AlertDialogContent>
 					<AlertDialogHeader>
@@ -467,14 +743,25 @@ export default function UserManagementPage() {
 							permissions, and history are preserved. You can reactivate the account later.
 						</AlertDialogDescription>
 					</AlertDialogHeader>
+					{errors.form ? (
+						<p
+							role="alert"
+							className="text-destructive bg-destructive/5 border-destructive/20 rounded-lg border p-3 text-sm"
+						>
+							{errors.form}
+						</p>
+					) : null}
 					<AlertDialogFooter>
-						<AlertDialogCancel>Cancel</AlertDialogCancel>
+						<AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
 						<AlertDialogAction
 							variant="destructive"
-							onClick={() => void handleDelete()}
-							disabled={updateMutation.isPending}
+							onClick={event => {
+								event.preventDefault()
+								void handleDelete()
+							}}
+							disabled={busy}
 						>
-							{updateMutation.isPending ? "Deactivating..." : "Deactivate"}
+							{busy ? "Deactivating..." : "Deactivate"}
 						</AlertDialogAction>
 					</AlertDialogFooter>
 				</AlertDialogContent>
@@ -483,12 +770,21 @@ export default function UserManagementPage() {
 	)
 }
 
-function MetricCard({ label, value }: { label: string; value: number }) {
+function MetricCard({
+	label,
+	value,
+	detail,
+}: {
+	label: string
+	value: number | string
+	detail: string
+}) {
 	return (
-		<Card>
+		<Card className="gap-0 rounded-xl shadow-none">
 			<CardContent className="p-4">
 				<div className="text-muted-foreground text-sm">{label}</div>
-				<div className="mt-2 text-2xl font-semibold">{value}</div>
+				<div className="mt-2 text-2xl font-semibold tracking-tight tabular-nums">{value}</div>
+				<p className="text-muted-foreground mt-1.5 text-xs">{detail}</p>
 			</CardContent>
 		</Card>
 	)
@@ -502,6 +798,13 @@ function UserDialog({
 	onSave,
 	isSaving,
 	grantableRoutes,
+	isSelf,
+	isPlatformTarget,
+	legacyReadonly,
+	errors,
+	onRoleChange,
+	onRoutesChange,
+	onClearError,
 }: {
 	mode: "create" | "edit" | null
 	form: UserFormState
@@ -510,27 +813,51 @@ function UserDialog({
 	onSave: () => void
 	isSaving: boolean
 	grantableRoutes: readonly AppRoutePath[]
+	isSelf: boolean
+	isPlatformTarget: boolean
+	legacyReadonly: boolean
+	errors: FormErrors
+	onRoleChange: () => void
+	onRoutesChange: () => void
+	onClearError: (key: keyof FormErrors) => void
 }) {
 	const open = Boolean(mode)
-	const allowedRoleRoutes =
-		form.role === "accountant" ? ACCOUNTANT_APP_ROUTE_PATHS : grantableRoutes
+	const [routeSearch, setRouteSearch] = useState("")
+	const readOnlyAccess = legacyReadonly || isPlatformTarget || form.role === "super_administrator"
+	const allowedRoleRoutes = isPlatformTarget
+		? APP_ROUTE_PATHS
+		: form.role === "accountant"
+			? ACCOUNTANT_APP_ROUTE_PATHS
+			: COMPANY_ADMIN_APP_ROUTE_PATHS
+	const selectedRoutes = isPlatformTarget
+		? APP_ROUTE_PATHS
+		: form.role === "super_administrator" && !legacyReadonly
+			? COMPANY_ADMIN_APP_ROUTE_PATHS
+			: form.allowedRoutes
 	const visibleRouteGroups = Object.entries(routeGroups)
 		.map(
 			([category, routes]) =>
 				[
 					category,
 					routes.filter(
-						route => grantableRoutes.includes(route.path) && allowedRoleRoutes.includes(route.path)
+						route =>
+							grantableRoutes.includes(route.path) &&
+							allowedRoleRoutes.includes(route.path) &&
+							`${route.label} ${category}`.toLowerCase().includes(routeSearch.trim().toLowerCase())
 					),
 				] as const
 		)
 		.filter(([, routes]) => routes.length > 0)
 
 	function setValue<K extends keyof UserFormState>(key: K, value: UserFormState[K]) {
+		if (isSaving) return
+		onClearError(key as keyof FormErrors)
 		setForm(prev => ({ ...prev, [key]: value }))
 	}
 
 	function toggleRoute(routePath: AppRoutePath, checked: boolean) {
+		if (isSaving || readOnlyAccess) return
+		onRoutesChange()
 		setForm(prev => {
 			const routeSet = new Set(prev.allowedRoutes)
 			if (checked) routeSet.add(routePath)
@@ -545,73 +872,196 @@ function UserDialog({
 	}
 
 	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
+		<Dialog
+			open={open}
+			onOpenChange={next => {
+				if (!isSaving) onOpenChange(next)
+			}}
+		>
 			<DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
 				<DialogHeader className="shrink-0 border-b px-4 py-4 pr-10 sm:px-5 sm:pr-12">
-					<DialogTitle>{mode === "create" ? "Create Account" : "Edit Account"}</DialogTitle>
+					<DialogTitle className="flex items-center gap-2.5">
+						<span className="bg-primary/10 text-primary flex size-8 items-center justify-center rounded-lg">
+							<HugeiconsIcon icon={UserIcon} className="size-4" />
+						</span>
+						{mode === "create" ? "Create Account" : "Edit Account"}
+					</DialogTitle>
 					<DialogDescription>
-						Set identity, account status, and the workspace pages this user can access.
+						{mode === "create"
+							? "Add a team member and choose their role in this company."
+							: "Update this team member’s identity, sign-in status, and access."}
 					</DialogDescription>
 				</DialogHeader>
 
-				<div className="grid min-h-0 min-w-0 flex-1 gap-6 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5 sm:py-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+				<form
+					id="user-account-form"
+					aria-busy={isSaving}
+					onSubmit={event => {
+						event.preventDefault()
+						if (!isSaving) onSave()
+					}}
+					className="grid min-h-0 min-w-0 flex-1 gap-6 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5 sm:py-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]"
+					noValidate
+				>
+					{errors.form ? (
+						<p
+							role="alert"
+							className="border-destructive/25 bg-destructive/5 text-destructive rounded-xl border p-3 text-sm lg:col-span-2"
+						>
+							{errors.form}
+						</p>
+					) : null}
 					<section className="space-y-4">
+						<div>
+							<h2 className="text-sm font-semibold">Account details</h2>
+							<p className="text-muted-foreground mt-1 text-xs leading-5">
+								Use a valid email address for sign-in and account recovery.
+							</p>
+						</div>
 						<div className="grid gap-3">
-							<Input
-								value={form.email}
-								onChange={event => setValue("email", event.target.value)}
-								placeholder="Email address"
-							/>
-							<Input
-								value={form.name}
-								onChange={event => setValue("name", event.target.value)}
-								placeholder="Display name"
-							/>
-							<Input
-								value={form.fullname}
-								onChange={event => setValue("fullname", event.target.value)}
-								placeholder="Full name"
-							/>
-							<Input
-								value={form.username}
-								onChange={event => setValue("username", event.target.value)}
-								placeholder="Username"
-							/>
-							<Input
-								value={form.position}
-								onChange={event => setValue("position", event.target.value)}
-								placeholder="Position"
-							/>
-							{mode === "create" ? (
+							<div className="space-y-2">
+								<Label htmlFor="user-email">
+									Email address <span className="text-destructive">*</span>
+								</Label>
 								<Input
-									type="password"
-									value={form.password}
-									onChange={event => setValue("password", event.target.value)}
-									placeholder="Temporary password"
-									title={PASSWORD_REQUIREMENTS}
-									minLength={12}
-									maxLength={128}
+									id="user-email"
+									type="email"
+									autoComplete="off"
+									disabled={isSaving}
+									required
+									aria-invalid={Boolean(errors.email) || undefined}
+									aria-describedby={errors.email ? "user-email-error" : undefined}
+									value={form.email}
+									onChange={event => setValue("email", event.target.value)}
+									placeholder="Email address"
 								/>
+								{errors.email ? (
+									<p id="user-email-error" className="text-destructive text-xs">
+										{errors.email}
+									</p>
+								) : null}
+							</div>
+							<div className="space-y-2">
+								<Label htmlFor="user-name">
+									Display name <span className="text-destructive">*</span>
+								</Label>
+								<Input
+									id="user-name"
+									autoComplete="off"
+									disabled={isSaving}
+									required
+									aria-invalid={Boolean(errors.name) || undefined}
+									aria-describedby={errors.name ? "user-name-error" : undefined}
+									value={form.name}
+									onChange={event => setValue("name", event.target.value)}
+									placeholder="Display name"
+								/>
+								{errors.name ? (
+									<p id="user-name-error" className="text-destructive text-xs">
+										{errors.name}
+									</p>
+								) : null}
+							</div>
+							<div className="grid gap-3 sm:grid-cols-2">
+								<div className="space-y-2">
+									<Label htmlFor="user-fullname">
+										Full name{" "}
+										<span className="text-muted-foreground text-xs font-normal">Optional</span>
+									</Label>
+									<Input
+										id="user-fullname"
+										disabled={isSaving}
+										value={form.fullname}
+										onChange={event => setValue("fullname", event.target.value)}
+										placeholder="Full name"
+									/>
+								</div>
+								<div className="space-y-2">
+									<Label htmlFor="user-username">
+										Username{" "}
+										<span className="text-muted-foreground text-xs font-normal">Optional</span>
+									</Label>
+									<Input
+										id="user-username"
+										autoComplete="off"
+										disabled={isSaving}
+										value={form.username}
+										onChange={event => setValue("username", event.target.value)}
+										placeholder="Username"
+									/>
+								</div>
+							</div>
+							<div className="space-y-2">
+								<Label htmlFor="user-position">
+									Position{" "}
+									<span className="text-muted-foreground text-xs font-normal">Optional</span>
+								</Label>
+								<Input
+									id="user-position"
+									disabled={isSaving}
+									value={form.position}
+									onChange={event => setValue("position", event.target.value)}
+									placeholder="Position"
+								/>
+							</div>
+							{mode === "create" ? (
+								<div className="space-y-2">
+									<Label htmlFor="user-password">
+										Temporary password <span className="text-destructive">*</span>
+									</Label>
+									<PasswordInput
+										id="user-password"
+										autoComplete="new-password"
+										disabled={isSaving}
+										required
+										aria-invalid={Boolean(errors.password) || undefined}
+										aria-describedby={`user-password-help${errors.password ? " user-password-error" : ""}`}
+										value={form.password}
+										onChange={event => setValue("password", event.target.value)}
+										placeholder="Temporary password"
+										title={PASSWORD_REQUIREMENTS}
+										minLength={12}
+										maxLength={128}
+									/>
+									{errors.password ? (
+										<p id="user-password-error" className="text-destructive text-xs">
+											{errors.password}
+										</p>
+									) : null}
+									<p id="user-password-help" className="text-muted-foreground text-xs leading-5">
+										{PASSWORD_REQUIREMENTS}
+									</p>
+									<p className="text-muted-foreground text-xs leading-5">
+										Share this temporary password securely. The user must change it at first
+										sign-in.
+									</p>
+								</div>
 							) : null}
 						</div>
-						{mode === "create" && (
-							<p className="text-muted-foreground text-xs">{PASSWORD_REQUIREMENTS}</p>
-						)}
-
 						<div className="grid gap-3 rounded-lg border p-3">
-							<label className="grid gap-1 text-sm">
-								<span className="font-medium">Role</span>
+							<div className="grid gap-2 text-sm">
+								<Label htmlFor="user-role">Role</Label>
 								<Select
-									value={form.role}
+									value={legacyReadonly ? "legacy_readonly" : form.role}
+									disabled={isSaving || isSelf || isPlatformTarget}
 									onValueChange={value => {
+										if (
+											isSaving ||
+											isSelf ||
+											isPlatformTarget ||
+											!APP_ROLE_OPTIONS.some(role => role.value === value)
+										)
+											return
 										const nextRole = value as UserRole
+										onRoleChange()
 										setForm(prev => ({
 											...prev,
 											role: nextRole,
-											allowedRoutes: prev.allowedRoutes.filter(
-												route =>
-													nextRole !== "accountant" || ACCOUNTANT_APP_ROUTE_PATHS.includes(route)
-											),
+											allowedRoutes: [
+												...(nextRole === "accountant"
+													? ACCOUNTANT_APP_ROUTE_PATHS
+													: COMPANY_ADMIN_APP_ROUTE_PATHS),
+											].filter(route => grantableRoutes.includes(route)),
 											position:
 												prev.position.trim().length === 0 ||
 												prev.position === getAppRoleDefaultPosition(prev.role)
@@ -620,10 +1070,19 @@ function UserDialog({
 										}))
 									}}
 								>
-									<SelectTrigger className="h-10 w-full">
-										<SelectValue />
+									<SelectTrigger id="user-role" aria-label="Role" className="h-10 w-full">
+										<SelectValue>
+											{legacyReadonly
+												? "Legacy read-only — choose a role"
+												: getAppRoleLabel(form.role)}
+										</SelectValue>
 									</SelectTrigger>
 									<SelectContent align="start" alignItemWithTrigger={false}>
+										{legacyReadonly ? (
+											<SelectItem value="legacy_readonly" disabled>
+												Legacy read-only — choose a role
+											</SelectItem>
+										) : null}
 										{APP_ROLE_OPTIONS.map(role => (
 											<SelectItem key={role.value} value={role.value}>
 												{role.label}
@@ -631,7 +1090,16 @@ function UserDialog({
 										))}
 									</SelectContent>
 								</Select>
-							</label>
+								<p className="text-muted-foreground text-xs leading-5">
+									{isSelf
+										? "Your own role is protected. Another administrator can change it."
+										: isPlatformTarget
+											? "Platform authority is managed by the system owner."
+											: legacyReadonly
+												? "Existing access is preserved until you explicitly assign a role."
+												: "Changing the role loads that role’s default page access."}
+								</p>
+							</div>
 							<label className="flex items-center justify-between rounded-lg border px-3 py-2 text-sm">
 								<span>
 									<span className="block font-medium">Account active</span>
@@ -640,55 +1108,140 @@ function UserDialog({
 									</span>
 								</span>
 								<Switch
+									aria-label="Account active"
+									disabled={isSaving || isSelf}
 									checked={form.isActive}
 									onCheckedChange={checked => setValue("isActive", checked)}
 								/>
 							</label>
+							{isSelf ? (
+								<p className="text-muted-foreground text-xs">
+									You cannot deactivate your own account.
+								</p>
+							) : null}
 						</div>
 					</section>
 
-					<section className="space-y-3">
+					<section className="bg-muted/20 min-w-0 space-y-4 rounded-xl border p-4">
 						<div>
-							<h2 className="font-medium">Page Access</h2>
+							<h2 className="flex items-center gap-2 text-sm font-semibold">
+								<HugeiconsIcon icon={SecurityCheckIcon} className="text-primary size-4" />
+								Page access{" "}
+								<Badge variant="secondary" className="ml-auto text-xs">
+									{selectedRoutes.length} pages
+								</Badge>
+							</h2>
 							<p className="text-muted-foreground text-sm">
-								Dashboard is always allowed. Checked pages appear in navigation and can be opened
-								directly.
+								{legacyReadonly
+									? "This legacy account keeps its existing read-only permissions. Assign a role to change access."
+									: isPlatformTarget
+										? "This account has deployment-managed platform access."
+										: form.role === "super_administrator"
+											? "Admins have full access to this company’s workspace, including team management."
+											: "Choose the pages this Accountant can use. Dashboard is always included."}
 							</p>
+						</div>
+						<div className="flex flex-wrap items-center gap-2">
+							<Input
+								aria-label="Find a permission"
+								value={routeSearch}
+								onChange={event => setRouteSearch(event.target.value)}
+								placeholder="Find a page or category"
+								className="bg-background h-9 min-w-0 flex-1"
+							/>
+							{!readOnlyAccess ? (
+								<>
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										disabled={isSaving}
+										onClick={() => {
+											onRoutesChange()
+											setForm(prev => ({
+												...prev,
+												allowedRoutes: ACCOUNTANT_APP_ROUTE_PATHS.filter(route =>
+													grantableRoutes.includes(route)
+												),
+											}))
+										}}
+									>
+										Select all
+									</Button>
+									<Button
+										type="button"
+										variant="ghost"
+										size="sm"
+										disabled={isSaving}
+										onClick={() => {
+											onRoutesChange()
+											setForm(prev => ({ ...prev, allowedRoutes: [DASHBOARD_ROUTE] }))
+										}}
+									>
+										Clear
+									</Button>
+								</>
+							) : (
+								<Badge variant="outline">
+									{legacyReadonly ? "Existing access" : "Role preset"}
+								</Badge>
+							)}
 						</div>
 						<div className="space-y-3">
 							{visibleRouteGroups.map(([category, routes]) => (
-								<div key={category} className="rounded-lg border p-3">
-									<div className="mb-3 text-sm font-medium">{category}</div>
+								<div key={category} className="bg-background rounded-lg border p-3">
+									<div className="mb-3 flex items-center justify-between gap-2 text-xs font-semibold">
+										{category}
+										<span className="text-muted-foreground font-normal">
+											{routes.filter(route => selectedRoutes.includes(route.path)).length}/
+											{routes.length}
+										</span>
+									</div>
 									<div className="grid gap-2 sm:grid-cols-2">
 										{routes.map(route => (
 											<label
 												key={route.path}
-												className="hover:bg-muted/50 flex items-start gap-2 rounded-md px-2 py-1.5 text-sm"
+												className={`flex min-w-0 items-start gap-2 rounded-md px-2 py-2 text-sm ${readOnlyAccess ? "" : "hover:bg-muted/50"}`}
 											>
 												<Checkbox
-													checked={form.allowedRoutes.includes(route.path)}
-													disabled={route.path === DASHBOARD_ROUTE}
+													aria-label={`${route.label} (${route.path})`}
+													checked={selectedRoutes.includes(route.path)}
+													disabled={isSaving || readOnlyAccess || route.path === DASHBOARD_ROUTE}
 													onCheckedChange={checked => toggleRoute(route.path, checked === true)}
 												/>
 												<span>
-													<span className="block font-medium leading-none">{route.label}</span>
-													<span className="text-muted-foreground text-xs">{route.path}</span>
+													<span className="block leading-none font-medium">{route.label}</span>
+													{route.path === DASHBOARD_ROUTE ? (
+														<span className="text-muted-foreground text-[10px]">
+															Always included
+														</span>
+													) : null}
 												</span>
 											</label>
 										))}
 									</div>
 								</div>
 							))}
+							{visibleRouteGroups.length === 0 ? (
+								<p className="text-muted-foreground py-6 text-center text-sm">
+									No pages match this search.
+								</p>
+							) : null}
 						</div>
 					</section>
-				</div>
+				</form>
 
 				<DialogFooter className="shrink-0 px-4 py-4 sm:px-5">
-					<Button variant="outline" onClick={() => onOpenChange(false)}>
+					<Button
+						type="button"
+						variant="outline"
+						onClick={() => onOpenChange(false)}
+						disabled={isSaving}
+					>
 						Cancel
 					</Button>
-					<Button onClick={onSave} disabled={isSaving}>
-						{isSaving ? "Saving..." : "Save Account"}
+					<Button type="submit" form="user-account-form" disabled={isSaving}>
+						{isSaving ? "Saving..." : mode === "create" ? "Create Account" : "Save Changes"}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

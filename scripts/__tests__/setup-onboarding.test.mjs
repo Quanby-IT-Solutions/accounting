@@ -659,8 +659,10 @@ async function workspaceFixture({
 	allowedRoutes = ["/dashboard"],
 	sessionError,
 	sessionNull = false,
+	mustChangePassword = false,
 } = {}) {
 	const calls = []
+	const accessArguments = []
 	const { default: Layout } = load("apps/web/app/(site)/(workspace)/layout.tsx", {
 		"react": { Fragment: "Fragment" },
 		"next/headers": { headers: async () => ({ get: () => pathname }) },
@@ -673,7 +675,7 @@ async function workspaceFixture({
 			USER_MANAGEMENT_ROUTE: "/accounting/user-management",
 			isRouteAllowedByUser: (path, grants) => grants.includes(path),
 		},
-		"@/core/lib/security-policy": { requiresPasswordChange: () => false },
+		"@/core/lib/security-policy": { requiresPasswordChange: () => mustChangePassword },
 		"@/core/lib/setup-completion": {
 			getSetupCompletionState: async () => {
 				calls.push("setup")
@@ -683,8 +685,9 @@ async function workspaceFixture({
 			SETUP_START_PATH: "/accounting/company-profile",
 		},
 		"@/core/lib/user-route-access": {
-			getUserRouteAccess: async () => {
+			getUserRouteAccess: async (...args) => {
 				calls.push("access")
+				accessArguments.push(args)
 				return { allowedRoutes, restrictedRedirectPath: "/dashboard" }
 			},
 		},
@@ -708,8 +711,27 @@ async function workspaceFixture({
 			SetupOnboardingProvider: "SetupOnboardingProvider",
 		},
 	})
-	return { render: () => Layout({ children: jsx("PageContent", {}) }), calls }
+	return { render: () => Layout({ children: jsx("PageContent", {}) }), calls, accessArguments }
 }
+
+test("workspace fallback authority comes from the verified Admin flag rather than its role label", async () => {
+	for (const isAdmin of [false, true, undefined, "true"]) {
+		const fixture = await workspaceFixture({
+			role: "super_administrator",
+			isAdmin,
+			onboardingFinished: true,
+		})
+		await fixture.render()
+		assert.deepEqual(fixture.accessArguments, [["user-1", isAdmin === true]])
+	}
+})
+
+test("mandatory password changes redirect before route access is loaded", async () => {
+	const fixture = await workspaceFixture({ mustChangePassword: true })
+	await assert.rejects(fixture.render(), /REDIRECT:\/force-password-change/)
+	assert.deepEqual(fixture.calls, [])
+	assert.deepEqual(fixture.accessArguments, [])
+})
 
 test("temporary session verification failures render only recovery before any protected workspace checks", async () => {
 	const fixture = await workspaceFixture({ sessionError: new SessionVerificationError(5_000) })

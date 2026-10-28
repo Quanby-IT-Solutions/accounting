@@ -7,6 +7,11 @@ import type { DataSession } from "./types"
 
 type RawRow = Record<string, unknown>
 
+function seriesId(value: unknown): number | null {
+	const id = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value
+	return typeof id === "number" && Number.isInteger(id) && id > 0 && id <= 2_147_483_647 ? id : null
+}
+
 async function resolveCompanyId(userId: string): Promise<string | null> {
 	const db = createDBClient()
 	const result = await db.execute(sql`
@@ -272,59 +277,73 @@ export async function PATCH(session: DataSession, request: Request): Promise<Res
 
 	try {
 		const db = createDBClient()
-
-		const body = (await request.json()) as {
-			id?: number
-			nextNo?: number
-			notes?: string
+		const companyId = await resolveCompanyId(session.user.id)
+		if (!companyId) {
+			return Response.json({ message: "Company not found." }, { status: 404 })
 		}
-
-		if (!body.id) {
-			return Response.json({ message: "id is required." }, { status: 400 })
+		const payload: unknown = await request.json().catch(() => null)
+		if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+			return Response.json({ message: "Enter valid invoice numbering details." }, { status: 400 })
 		}
-
-		const [current] = await db.select().from(documentSeries).where(eq(documentSeries.id, body.id))
-
-		if (!current) {
-			return Response.json({ message: "Series not found." }, { status: 404 })
+		const body = payload as Record<string, unknown>
+		const id = seriesId(body.id)
+		if (!id) {
+			return Response.json({ message: "A valid series id is required." }, { status: 400 })
 		}
-
-		// Prevent lowering next_no below the current value (consumed floor protection).
-		// next_no represents the next unconsumed number; everything below it is already issued.
-		if (body.nextNo !== undefined && body.nextNo < current.nextNo) {
+		if (
+			body.nextNo !== undefined &&
+			(typeof body.nextNo !== "number" ||
+				!Number.isInteger(body.nextNo) ||
+				body.nextNo < 1 ||
+				body.nextNo > 2_147_483_647)
+		) {
 			return Response.json(
-				{ message: "Cannot lower next_no below the highest consumed number." },
+				{ message: "Next unused number must be a whole number from 1 to 2,147,483,647." },
 				{ status: 400 }
 			)
 		}
+		if (body.notes !== undefined && typeof body.notes !== "string") {
+			return Response.json({ message: "notes must be text." }, { status: 400 })
+		}
+		const nextNo = body.nextNo as number | undefined
+		const notes = body.notes as string | undefined
+		const ownedSeries = and(eq(documentSeries.id, id), eq(documentSeries.companyId, companyId))
 
-		const updates: {
-			updatedAt: Date
-			nextNo?: number
-			status?: "active" | "inactive" | "archived" | "exhausted"
-			isActive?: boolean
-			notes?: string
-		} = { updatedAt: new Date() }
-
-		if (body.nextNo !== undefined) {
-			updates.nextNo = body.nextNo
-			if (body.nextNo > current.endNo) {
-				updates.status = "exhausted"
-				updates.isActive = false
+		return await db.transaction(async tx => {
+			const [current] = await tx.select().from(documentSeries).where(ownedSeries).for("update")
+			if (!current) {
+				return Response.json({ message: "Series not found in your company." }, { status: 404 })
 			}
-		}
+			// Read the cursor while locked so a concurrently issued number cannot be reused.
+			if (nextNo !== undefined && nextNo < current.nextNo) {
+				return Response.json(
+					{ message: "Cannot lower next_no below the highest consumed number." },
+					{ status: 400 }
+				)
+			}
+			const updates: {
+				updatedAt: Date
+				nextNo?: number
+				status?: "exhausted"
+				isActive?: boolean
+				notes?: string
+			} = { updatedAt: new Date() }
+			if (nextNo !== undefined) {
+				updates.nextNo = nextNo
+				if (nextNo > current.endNo) {
+					updates.status = "exhausted"
+					updates.isActive = false
+				}
+			}
+			if (notes !== undefined) updates.notes = notes.trim()
 
-		if (body.notes !== undefined) {
-			updates.notes = body.notes
-		}
+			const [updated] = await tx.update(documentSeries).set(updates).where(ownedSeries).returning()
+			if (!updated) {
+				return Response.json({ message: "Series not found in your company." }, { status: 404 })
+			}
 
-		const [updated] = await db
-			.update(documentSeries)
-			.set(updates)
-			.where(eq(documentSeries.id, body.id))
-			.returning()
-
-		return Response.json({ series: updated })
+			return Response.json({ series: updated })
+		})
 	} catch (error) {
 		console.error("[setup/document-series PATCH]", error)
 		return Response.json({ message: "Failed to update document series." }, { status: 500 })
@@ -337,35 +356,37 @@ export async function DELETE(session: DataSession, request: Request): Promise<Re
 	}
 
 	const { searchParams } = new URL(request.url)
-	const rawId = searchParams.get("id")
-	if (!rawId || isNaN(Number(rawId))) {
-		return Response.json({ message: "id query parameter is required." }, { status: 400 })
+	const id = seriesId(searchParams.get("id"))
+	if (!id) {
+		return Response.json({ message: "A valid series id is required." }, { status: 400 })
 	}
-	const id = Number(rawId)
 
 	try {
 		const db = createDBClient()
-
-		const [current] = await db.select().from(documentSeries).where(eq(documentSeries.id, id))
-
-		if (!current) {
-			return Response.json({ message: "Series not found." }, { status: 404 })
+		const companyId = await resolveCompanyId(session.user.id)
+		if (!companyId) {
+			return Response.json({ message: "Company not found." }, { status: 404 })
 		}
+		const ownedSeries = and(eq(documentSeries.id, id), eq(documentSeries.companyId, companyId))
 
-		// A series with consumed numbers (next_no advanced past start_no) cannot be
-		// hard-deleted — the audit trail would be lost. Archive it instead.
-		if (current.nextNo > current.startNo) {
-			return Response.json(
-				{
-					message: "Series has consumed numbers and cannot be deleted. Archive it instead.",
-				},
-				{ status: 409 }
-			)
-		}
+		return await db.transaction(async tx => {
+			const [current] = await tx.select().from(documentSeries).where(ownedSeries).for("update")
+			if (!current) {
+				return Response.json({ message: "Series not found in your company." }, { status: 404 })
+			}
+			// Hold the same row lock used by invoice allocation until deletion completes.
+			if (current.nextNo > current.startNo) {
+				return Response.json(
+					{
+						message: "Series has consumed numbers and cannot be deleted. Archive it instead.",
+					},
+					{ status: 409 }
+				)
+			}
+			await tx.delete(documentSeries).where(ownedSeries)
 
-		await db.delete(documentSeries).where(eq(documentSeries.id, id))
-
-		return Response.json({ message: "Series deleted." })
+			return Response.json({ message: "Series deleted." })
+		})
 	} catch (error) {
 		console.error("[setup/document-series DELETE]", error)
 		return Response.json({ message: "Failed to delete document series." }, { status: 500 })

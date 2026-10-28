@@ -4,31 +4,46 @@ import { Reflector } from "@nestjs/core"
 import { getAuth } from "@repo/auth"
 import { createDBClient } from "@repo/db/client"
 
-import { requireCurrentActor } from "./actor-policy"
+import { isPlatformAdministrator, requireCurrentActor } from "./actor-policy"
 import { FreshActorGuard } from "./fresh-actor.guard"
+import { REQUIRED_PAGE_ACCESS, type PageAccessRequirement } from "./require-any-page"
 
 jest.mock("@repo/auth", () => ({ getAuth: jest.fn() }))
 jest.mock("better-auth/node", () => ({ fromNodeHeaders: (headers: unknown) => headers }))
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn() }))
 jest.mock("@repo/db/schema", () => ({
 	sessions: { id: "id", userId: "userId", expiresAt: "expiresAt" },
+	userPageAccess: { userId: "userId", routePath: "routePath" },
 }))
+jest.mock("@repo/contracts", () =>
+	jest.requireActual("../../../../../packages/contracts/src/app-routes")
+)
 jest.mock("./actor-policy", () => ({
 	...jest.requireActual("./actor-policy"),
 	requireCurrentActor: jest.fn(),
-	isPlatformAdministrator: () => false,
+	isPlatformAdministrator: jest.fn(() => false),
 }))
 
 const actor = { id: "a", companyId: "company-a", isAdmin: true, mustChangePassword: false }
-function fixture(overrides = {}, requestOverrides: Record<string, unknown> = {}) {
+function fixture(
+	overrides = {},
+	requestOverrides: Record<string, unknown> = {},
+	requiredPages?: PageAccessRequirement,
+	grants: string[] = []
+) {
 	;(requireCurrentActor as jest.Mock).mockResolvedValue({ ...actor, ...overrides })
 	const session = { user: { id: "a", role: "super_administrator" }, session: { id: "session-a" } }
 	;(getAuth as jest.Mock).mockReturnValue({
 		api: { getSession: jest.fn().mockResolvedValue(session) },
 	})
 	const limit = jest.fn().mockResolvedValue([{ id: "session-a" }])
+	const loadGrants = jest.fn(async () => grants.map(routePath => ({ routePath })))
 	;(createDBClient as jest.Mock).mockReturnValue({
-		select: () => ({ from: () => ({ where: () => ({ limit }) }) }),
+		select: (selection: { routePath?: unknown }) => ({
+			from: () => ({
+				where: selection.routePath ? loadGrants : () => ({ limit }),
+			}),
+		}),
 	})
 	const request: any = {
 		method: "POST",
@@ -44,12 +59,157 @@ function fixture(overrides = {}, requestOverrides: Record<string, unknown> = {})
 		switchToHttp: () => ({ getRequest: () => request }),
 	} as ExecutionContext
 	return {
-		guard: new FreshActorGuard({ getAllAndOverride: () => false } as unknown as Reflector),
+		guard: new FreshActorGuard({
+			getAllAndOverride: (key: string) => (key === REQUIRED_PAGE_ACCESS ? requiredPages : false),
+		} as unknown as Reflector),
 		context,
 		request,
 		limit,
+		loadGrants,
 	}
 }
+
+afterEach(() => {
+	jest.mocked(isPlatformAdministrator).mockReturnValue(false)
+})
+
+describe("explicit accounting action page grants", () => {
+	const accountant = { role: "accountant", isAdmin: false }
+	it.each([
+		"/accounting/sales-invoice",
+		"/accounting/receipt-template",
+		"/accounting/payments",
+		"/accounting/receipts",
+		"/accounting/bir-forms",
+		"/accounting/bir-reports",
+	] as const)("rejects a dashboard-only Accountant's %s mutation", async page => {
+		const s = fixture(accountant, {}, { routes: [page] }, ["/dashboard"])
+		await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
+		expect(s.request.currentActor).toBeUndefined()
+	})
+	it.each([
+		["POST", "/api/v1/payments"],
+		["POST", "/api/v1/payments/1/reverse"],
+		["PATCH", "/api/v1/payments/1/reconciliation"],
+		["POST", "/api/v1/payments/qlegal/payments"],
+	])("requires Receipts for customer collection action %s %s", async (method, path) => {
+		for (const grant of ["/accounting/payments", "/accounting/receipts"]) {
+			const s = fixture(accountant, { method, path }, { routes: ["/accounting/receipts"] }, [grant])
+			if (grant === "/accounting/receipts")
+				await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+			else await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
+		}
+	})
+	it("does not grant customer invoice print events through the supplier Payments page", async () => {
+		for (const grant of [
+			"/accounting/payments",
+			"/accounting/receipts",
+			"/accounting/sales-invoice",
+		]) {
+			const s = fixture(
+				accountant,
+				{ method: "POST", path: "/api/v1/sales-invoice-official-receipt/invoices/1/print-events" },
+				{ routes: ["/accounting/sales-invoice", "/accounting/receipts"] },
+				[grant]
+			)
+			if (grant === "/accounting/payments")
+				await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
+			else await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+		}
+	})
+	it("checks each requested setup module rather than accepting any setup page", async () => {
+		for (const source of ["body", "params"] as const) {
+			const s = fixture(
+				accountant,
+				{ [source]: { module: "tax" } },
+				{ setupField: "module", source },
+				["/accounting/chart-of-accounts"]
+			)
+			await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
+		}
+		const allowed = fixture(
+			accountant,
+			{ body: { step: "tax" } },
+			{ setupField: "step", source: "body" },
+			["/accounting/tax-configuration"]
+		)
+		await expect(allowed.guard.canActivate(allowed.context)).resolves.toBe(true)
+	})
+	it.each([undefined, "invented", "constructor", "__proto__", [], { module: "tax" }])(
+		"rejects unknown or malformed setup selectors: %j",
+		async module => {
+			const s = fixture(
+				accountant,
+				{ body: { module } },
+				{ setupField: "module", source: "body" },
+				["/accounting/tax-configuration"]
+			)
+			await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
+			expect(s.loadGrants).not.toHaveBeenCalled()
+		}
+	)
+	it("does not accept an injected company-administration grant for an Accountant", async () => {
+		const s = fixture(
+			accountant,
+			{ body: { step: "company" } },
+			{ setupField: "step", source: "body" },
+			["/accounting/company-profile"]
+		)
+		await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
+	})
+	it("allows invoice-only customer creation without enabling directory edits", async () => {
+		for (const mode of ["create", "edit", undefined]) {
+			const s = fixture(accountant, { body: { mode } }, { customerMutation: true }, [
+				"/accounting/sales-invoice",
+			])
+			if (mode === "create") await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+			else await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
+		}
+	})
+	it("checks current grants again after an administrator revokes a page", async () => {
+		const grants = ["/accounting/sales-invoice"]
+		const s = fixture(accountant, {}, { routes: ["/accounting/sales-invoice"] }, grants)
+		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+		grants.length = 0
+		await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
+		expect(s.loadGrants).toHaveBeenCalledTimes(2)
+	})
+	it("preserves verified Admin and explicit platform authority without looking up page grants", async () => {
+		for (const platform of [false, true]) {
+			jest.mocked(isPlatformAdministrator).mockReturnValue(platform)
+			const s = fixture(
+				{ ...accountant, isAdmin: !platform },
+				{},
+				{ routes: ["/accounting/sales-invoice"] }
+			)
+			await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+			expect(s.loadGrants).not.toHaveBeenCalled()
+		}
+	})
+	it("does not turn company Admin authority into platform page access", async () => {
+		const s = fixture({}, {}, { routes: ["/superadmin/audit-trails"] }, [
+			"/superadmin/audit-trails",
+		])
+		await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
+	})
+	it("retains shared GET lookup access without applying an implicit page policy", async () => {
+		const s = fixture(accountant, { method: "GET", path: "/api/v1/setup/module-records" })
+		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+		expect(s.loadGrants).not.toHaveBeenCalled()
+	})
+	it("preserves key-only integration authentication but never trusts a browser's key header", async () => {
+		const requirement = { routes: ["/accounting/sales-invoice"] } as const
+		const anonymous = fixture({}, { session: null }, requirement)
+		await expect(anonymous.guard.canActivate(anonymous.context)).resolves.toBe(true)
+		expect(anonymous.loadGrants).not.toHaveBeenCalled()
+		const browser = fixture(
+			accountant,
+			{ headers: { "x-qlegal-api-key": "unverified-key" } },
+			requirement
+		)
+		await expect(browser.guard.canActivate(browser.context)).rejects.toMatchObject({ status: 403 })
+	})
+})
 
 describe("fresh session state guard", () => {
 	it.each(["GET", "POST"])("accepts matching workspace bindings for %s requests", async method => {

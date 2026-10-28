@@ -5,6 +5,7 @@ import {
 	HttpException,
 	HttpStatus,
 	Injectable,
+	Logger,
 	NotFoundException,
 } from "@nestjs/common"
 import { createHash, randomBytes, randomUUID } from "node:crypto"
@@ -25,6 +26,7 @@ import { getPasswordPolicyErrors } from "@repo/contracts/password-policy"
 import { createDBClient } from "@repo/db/client"
 import {
 	accounts,
+	companies,
 	passwordHistory,
 	securityEvents,
 	sessions,
@@ -50,6 +52,15 @@ import { RegisterAccountDto, RegisterAccountSchema } from "./dto/register-accoun
 import { EmailService } from "./email.service"
 
 const PASSWORD_HISTORY_LIMIT = 5
+const logger = new Logger("UsersService")
+
+function rethrowAccountWriteError(error: unknown): never {
+	const failure = error as { code?: string; cause?: { code?: string } }
+	if (failure.code === "23505" || failure.cause?.code === "23505") {
+		throw new ConflictException("User with this email already exists")
+	}
+	throw error
+}
 
 type PasswordResetOptions = {
 	currentPassword?: string
@@ -219,6 +230,45 @@ export class UsersService {
 		await assertPasswordNotBreached(password)
 	}
 
+	private async assertAnotherCompanyAdministrator(
+		tx: DbTransaction,
+		targetUserId: string,
+		companyId: string
+	) {
+		await tx.execute(
+			sql`SELECT pg_advisory_xact_lock(hashtext(${`company-user-admin:${companyId}`}))`
+		)
+		const [anotherAdmin] = await tx
+			.select({ id: users.id })
+			.from(users)
+			.where(
+				and(
+					eq(users.companyId, companyId),
+					ne(users.id, targetUserId),
+					eq(users.isAdmin, true),
+					eq(users.isSuspended, false),
+					isNull(users.lockedAt)
+				)
+			)
+			.limit(1)
+		if (!anotherAdmin)
+			throw new BadRequestException("At least one active company Admin must remain.")
+	}
+
+	/** Do not apply a decision about company authority to a concurrently changed account. */
+	private managedUserSnapshot(user: UserRow) {
+		return and(
+			eq(users.id, user.id),
+			user.companyId === null ? isNull(users.companyId) : eq(users.companyId, user.companyId),
+			eq(users.role, user.role),
+			eq(users.isAdmin, user.isAdmin),
+			eq(users.isSuspended, user.isSuspended),
+			user.lockedAt ? eq(users.lockedAt, user.lockedAt) : isNull(users.lockedAt),
+			// PostgreSQL defaults can contain microseconds that JavaScript Dates cannot retain.
+			sql`date_trunc('milliseconds', ${users.updatedAt}) = ${user.updatedAt.toISOString()}::timestamp`
+		)
+	}
+
 	private async getCredentialAccount(userId: string) {
 		const [account] = await this.db
 			.select()
@@ -379,13 +429,34 @@ export class UsersService {
 		const actor = await requireCurrentActor(actorId)
 		this.assertCompanyUserInput(actor, createUserDto)
 		const platformAdmin = isPlatformAdministrator(actor.id)
-		const companyId = platformAdmin ? (createUserDto.companyId ?? null) : actor.companyId
+		const companyId = platformAdmin ? (createUserDto.companyId ?? actor.companyId) : actor.companyId
+		if (!companyId)
+			throw new BadRequestException("Select a company before creating a workspace user.")
+		if (platformAdmin && createUserDto.companyId && companyId !== actor.companyId) {
+			const [company] = await this.db
+				.select({ id: companies.id })
+				.from(companies)
+				.where(eq(companies.id, companyId))
+				.limit(1)
+			if (!company) throw new BadRequestException("The selected company does not exist.")
+		}
 		const role = createUserDto.role ?? "accountant"
-		createUserDto = { ...createUserDto, email: createUserDto.email.trim().toLowerCase() }
+		createUserDto = {
+			...createUserDto,
+			email: createUserDto.email.trim().toLowerCase(),
+			name: createUserDto.name.trim(),
+			username: createUserDto.username?.trim(),
+		}
+		if (!createUserDto.name) throw new BadRequestException("Name is required")
+		if (
+			role === "accountant" &&
+			createUserDto.allowedRoutes?.some(route => !ACCOUNTANT_APP_ROUTE_PATHS.includes(route))
+		)
+			throw new ForbiddenException("Accountants cannot be granted user administration pages")
 		const existingUsers = await this.db
 			.select({ id: users.id })
 			.from(users)
-			.where(eq(users.email, createUserDto.email))
+			.where(eq(sql`lower(${users.email})`, createUserDto.email))
 			.limit(1)
 
 		if (existingUsers.length > 0) {
@@ -399,87 +470,99 @@ export class UsersService {
 
 		const hashedPassword = await this.hashPassword(createUserDto.password)
 		const userId = randomUUID()
-		const allowedRoutes = this.normalizeRouteAccess(createUserDto.allowedRoutes)
+		const allowedRoutes = this.normalizeRouteAccess(
+			role === "super_administrator" ? COMPANY_ADMIN_APP_ROUTE_PATHS : createUserDto.allowedRoutes
+		)
 		const restrictedRedirectPath = this.normalizeRestrictedRedirectPath(
 			createUserDto.restrictedRedirectPath,
 			allowedRoutes
 		)
 
-		const newUser = await this.db.transaction(async tx => {
-			const [createdUser] = await tx
-				.insert(users)
-				.values({
-					id: userId,
-					email: createUserDto.email,
-					name: createUserDto.name,
-					fullname: createUserDto.fullname,
-					username: createUserDto.username,
-					position: createUserDto.position,
-					userType: createUserDto.userType,
-					officeId: createUserDto.officeId ?? null,
-					image: createUserDto.image,
-					firstname: createUserDto.firstname,
-					lastname: createUserDto.lastname,
-					role,
-					isAdmin: platformAdmin ? createUserDto.isAdmin === true : role === "super_administrator",
-					companyId,
-					restrictedRedirectPath,
-					phoneNumber: createUserDto.phoneNumber,
-					address: createUserDto.address,
-					nationality: createUserDto.nationality,
-					birthdate: createUserDto.birthdate,
-					gender: createUserDto.gender,
-					emailVerified: false,
-					isSuspended: false,
-					failedLoginCount: 0,
-					lockedAt: null,
-					lastLoginAt: null,
-					dormantFlaggedAt: null,
-					passwordExpiresAt: null,
-					mustChangePassword: true,
-					createdAt: new Date(),
-					updatedAt: new Date(),
+		const newUser = await this.db
+			.transaction(async tx => {
+				const [createdUser] = await tx
+					.insert(users)
+					.values({
+						id: userId,
+						email: createUserDto.email,
+						name: createUserDto.name,
+						fullname: createUserDto.fullname,
+						username: createUserDto.username,
+						position: createUserDto.position,
+						userType: createUserDto.userType,
+						officeId: createUserDto.officeId ?? null,
+						image: createUserDto.image,
+						firstname: createUserDto.firstname,
+						lastname: createUserDto.lastname,
+						role,
+						isAdmin: role === "super_administrator",
+						companyId,
+						restrictedRedirectPath,
+						phoneNumber: createUserDto.phoneNumber,
+						address: createUserDto.address,
+						nationality: createUserDto.nationality,
+						birthdate: createUserDto.birthdate,
+						gender: createUserDto.gender,
+						emailVerified: false,
+						isSuspended: createUserDto.isSuspended ?? false,
+						failedLoginCount: 0,
+						lockedAt: null,
+						lastLoginAt: null,
+						dormantFlaggedAt: null,
+						passwordExpiresAt: null,
+						mustChangePassword: true,
+						createdAt: new Date(),
+						updatedAt: new Date(),
+					})
+					.returning()
+
+				await tx.insert(accounts).values({
+					id: randomUUID(),
+					accountId: userId,
+					providerId: "credential",
+					userId,
+					password: hashedPassword,
 				})
-				.returning()
 
-			await tx.insert(accounts).values({
-				accountId: userId,
-				providerId: "credential",
-				userId,
-				password: hashedPassword,
+				await tx.insert(passwordHistory).values({
+					userId,
+					passwordHash: hashedPassword,
+					createdAt: new Date(),
+				})
+
+				await this.replacePageAccess(tx, userId, allowedRoutes, actor.id)
+
+				if (!createdUser) {
+					throw new ConflictException("Failed to create user")
+				}
+				await tx.insert(securityEvents).values({
+					eventType: "account_change",
+					userId,
+					details: {
+						...this.buildUserSecurityDetails(createdUser),
+						actorId: actor.id,
+						action: "created",
+						companyId,
+						allowedRoutes,
+						restrictedRedirectPath,
+						isSuspended: createUserDto.isSuspended ?? false,
+						passwordExpiresAt: null,
+					},
+				})
+
+				return createdUser
 			})
-
-			await tx.insert(passwordHistory).values({
-				userId,
-				passwordHash: hashedPassword,
-				createdAt: new Date(),
-			})
-
-			await this.replacePageAccess(tx, userId, allowedRoutes, actor.id)
-
-			if (!createdUser) {
-				throw new ConflictException("Failed to create user")
-			}
-
-			return createdUser
-		})
+			.catch(rethrowAccountWriteError)
 
 		// Deliver a one-use setup link rather than emailing a password.
-		await this.issuePasswordResetLink(createUserDto.email)
-		await this.securityEventsService.log("account_change", userId, null, null, {
-			...this.buildUserSecurityDetails({
-				id: userId,
-				name: createUserDto.name,
-				email: createUserDto.email,
-				role,
-			}),
-			actorId: actor.id,
-			action: "created",
-			companyId,
-			allowedRoutes,
-			restrictedRedirectPath,
-			passwordExpiresAt: null,
-		})
+		if (!newUser.isSuspended) {
+			try {
+				await this.issuePasswordResetLink(createUserDto.email)
+			} catch {
+				// Account and temporary credential are already committed and usable.
+				logger.warn(`Setup email could not be prepared for user ${userId}`)
+			}
+		}
 
 		return this.hydrateOne(newUser)
 	}
@@ -589,9 +672,17 @@ export class UsersService {
 			]
 			if (protectedFields.some(key => key in updateUserDto))
 				throw new ForbiddenException("Security recovery fields require platform approval")
-			if (updateUserDto.role && updateUserDto.role !== currentUser.role) {
-				updateUserDto = { ...updateUserDto, isAdmin: updateUserDto.role === "super_administrator" }
-			}
+		}
+		// An explicit role selection also repairs legacy role/authority mismatches.
+		if (updateUserDto.role) {
+			updateUserDto = { ...updateUserDto, isAdmin: updateUserDto.role === "super_administrator" }
+		}
+		if (updateUserDto.name !== undefined) {
+			updateUserDto = { ...updateUserDto, name: updateUserDto.name.trim() }
+			if (!updateUserDto.name) throw new BadRequestException("Name is required")
+		}
+		if (updateUserDto.username !== undefined) {
+			updateUserDto = { ...updateUserDto, username: updateUserDto.username.trim() }
 		}
 
 		if (updateUserDto.email) {
@@ -600,7 +691,7 @@ export class UsersService {
 			const existingUsers = await this.db
 				.select()
 				.from(users)
-				.where(eq(users.email, normalizedEmail))
+				.where(eq(sql`lower(${users.email})`, normalizedEmail))
 				.limit(1)
 
 			if (existingUsers.length > 0 && existingUsers[0]?.id !== id) {
@@ -614,18 +705,27 @@ export class UsersService {
 			restrictedRedirectPath: restrictedRedirectPathInput,
 			...changes
 		} = updateUserDto
-		const nextAllowedRoutes = allowedRoutesInput
-			? this.normalizeRouteAccess(allowedRoutesInput)
-			: currentUser.allowedRoutes
+		const nextRole = changes.role ?? currentUser.role
+		const roleRoutesChanged = changes.role !== undefined
+		const nextAllowedRoutes = this.normalizeRouteAccess(
+			nextRole === "super_administrator" && (changes.isAdmin ?? currentUser.isAdmin)
+				? COMPANY_ADMIN_APP_ROUTE_PATHS
+				: (allowedRoutesInput ??
+						(roleRoutesChanged && nextRole === "accountant"
+							? currentUser.allowedRoutes.filter(route =>
+									ACCOUNTANT_APP_ROUTE_PATHS.includes(route)
+								)
+							: currentUser.allowedRoutes))
+		)
 		const nextRestrictedRedirectPath = this.normalizeRestrictedRedirectPath(
 			restrictedRedirectPathInput ?? currentUser.restrictedRedirectPath,
 			nextAllowedRoutes
 		)
 		const nextIsSuspended = changes.isSuspended ?? currentUser.isSuspended
 		const nextIsAdmin = changes.isAdmin ?? currentUser.isAdmin
+		const emailChanged = changes.email !== undefined && changes.email !== currentUser.email
 		if (
-			!platformAdmin &&
-			(changes.role ?? currentUser.role) === "accountant" &&
+			nextRole === "accountant" &&
 			nextAllowedRoutes.some(route => !ACCOUNTANT_APP_ROUTE_PATHS.includes(route))
 		)
 			throw new ForbiddenException("Accountants cannot be granted user administration pages")
@@ -633,78 +733,69 @@ export class UsersService {
 		const removesAdministrator =
 			currentUser.isAdmin &&
 			!currentUser.isSuspended &&
+			!currentUser.lockedAt &&
 			(!nextIsAdmin ||
 				nextIsSuspended ||
+				Boolean(changes.lockedAt) ||
+				(changes.companyId !== undefined && changes.companyId !== currentUser.companyId) ||
 				(currentUser.allowedRoutes.includes(USER_MANAGEMENT_ROUTE) &&
 					!nextAllowedRoutes.includes(USER_MANAGEMENT_ROUTE)))
 
-		const updatedUser = await this.db.transaction(async tx => {
-			if (removesAdministrator) {
-				if (currentUser.companyId) {
-					await tx.execute(
-						sql`SELECT pg_advisory_xact_lock(hashtext(${`company-user-admin:${currentUser.companyId}`}))`
-					)
-					const [anotherAdmin] = await tx
-						.select({ id: users.id })
-						.from(users)
-						.where(
-							and(
-								eq(users.companyId, currentUser.companyId),
-								ne(users.id, id),
-								eq(users.isAdmin, true),
-								eq(users.isSuspended, false),
-								isNull(users.lockedAt)
-							)
-						)
-						.limit(1)
-					if (!anotherAdmin)
-						throw new BadRequestException("At least one active company Admin must remain.")
-				} else {
-					await this.assertAnotherActiveUserManagementAdmin(id)
+		const updatedUser = await this.db
+			.transaction(async tx => {
+				if (removesAdministrator) {
+					if (currentUser.companyId) {
+						await this.assertAnotherCompanyAdministrator(tx, id, currentUser.companyId)
+					} else {
+						await this.assertAnotherActiveUserManagementAdmin(id)
+					}
 				}
-			}
 
-			const [row] = await tx
-				.update(users)
-				.set({
-					...changes,
-					restrictedRedirectPath: nextRestrictedRedirectPath,
-					updatedAt: new Date(),
-				})
-				.where(
-					and(
-						eq(users.id, id),
-						!platformAdmin && actor.companyId ? eq(users.companyId, actor.companyId) : undefined
+				const [row] = await tx
+					.update(users)
+					.set({
+						...changes,
+						...(emailChanged ? { emailVerified: false } : {}),
+						restrictedRedirectPath: nextRestrictedRedirectPath,
+						updatedAt: new Date(),
+					})
+					.where(
+						and(
+							this.managedUserSnapshot(currentUser),
+							!platformAdmin && actor.companyId ? eq(users.companyId, actor.companyId) : undefined
+						)
 					)
-				)
-				.returning()
+					.returning()
 
-			if (!row) {
-				throw new NotFoundException(`User with ID ${id} not found`)
-			}
+				if (!row) {
+					throw new ConflictException(
+						"This user changed while you were editing. Reload User Management and try again."
+					)
+				}
 
-			if (allowedRoutesInput) {
-				await this.replacePageAccess(tx, id, nextAllowedRoutes, actor.id)
-			}
+				if (allowedRoutesInput || roleRoutesChanged) {
+					await this.replacePageAccess(tx, id, nextAllowedRoutes, actor.id)
+				}
 
-			// Invalidate sessions in the same transaction as security or assignment changes.
-			if (
-				allowedRoutesInput ||
-				[
-					"role",
-					"isAdmin",
-					"companyId",
-					"isSuspended",
-					"lockedAt",
-					"mustChangePassword",
-					"email",
-					"officeId",
-				].some(key => key in changes)
-			) {
-				await tx.delete(sessions).where(eq(sessions.userId, id))
-			}
-			return row
-		})
+				// Invalidate sessions in the same transaction as security or assignment changes.
+				if (
+					allowedRoutesInput ||
+					emailChanged ||
+					[
+						"role",
+						"isAdmin",
+						"companyId",
+						"isSuspended",
+						"lockedAt",
+						"mustChangePassword",
+						"officeId",
+					].some(key => key in changes)
+				) {
+					await tx.delete(sessions).where(eq(sessions.userId, id))
+				}
+				return row
+			})
+			.catch(rethrowAccountWriteError)
 
 		if (!updatedUser) {
 			throw new NotFoundException(`User with ID ${id} not found`)
@@ -758,7 +849,7 @@ export class UsersService {
 		const changedFields = Object.keys(changes).filter(
 			key => !["role", "isSuspended", "lockedAt"].includes(key)
 		)
-		if (allowedRoutesInput) changedFields.push("allowedRoutes")
+		if (allowedRoutesInput || roleRoutesChanged) changedFields.push("allowedRoutes")
 		if (restrictedRedirectPathInput) changedFields.push("restrictedRedirectPath")
 		if (changedFields.length > 0) {
 			await this.securityEventsService.log("account_change", updatedUser.id, null, null, {
@@ -779,23 +870,40 @@ export class UsersService {
 	 */
 	async remove(id: string, actorId?: string) {
 		const actor = await requireCurrentActor(actorId)
+		if (actor.id === id)
+			throw new BadRequestException("You cannot delete or deactivate your own account.")
 		const user = await this.findOne(id)
 		assertManagedCompanyUser(actor, user)
 		if (!isPlatformAdministrator(actor.id)) {
 			await this.update(id, { isSuspended: true }, actor.id)
 			return { message: "User deactivated; all records were preserved", id }
 		}
-		if (!user.isSuspended && user.allowedRoutes.includes(USER_MANAGEMENT_ROUTE)) {
-			await this.assertAnotherActiveUserManagementAdmin(id)
-		}
-
-		await this.securityEventsService.log("account_deleted", user.id, null, null, {
-			...this.buildUserSecurityDetails(user),
-			actorId: actor.id,
-			action: "deleted",
+		await this.db.transaction(async tx => {
+			if (user.isAdmin && !user.isSuspended && !user.lockedAt) {
+				if (user.companyId) {
+					await this.assertAnotherCompanyAdministrator(tx, id, user.companyId)
+				} else if (user.allowedRoutes.includes(USER_MANAGEMENT_ROUTE)) {
+					await this.assertAnotherActiveUserManagementAdmin(id)
+				}
+			}
+			await tx.insert(securityEvents).values({
+				eventType: "account_deleted",
+				userId: user.id,
+				details: {
+					...this.buildUserSecurityDetails(user),
+					actorId: actor.id,
+					action: "deleted",
+				},
+			})
+			const [deleted] = await tx
+				.delete(users)
+				.where(this.managedUserSnapshot(user))
+				.returning({ id: users.id })
+			if (!deleted)
+				throw new ConflictException(
+					"This user changed while you were editing. Reload User Management and try again."
+				)
 		})
-
-		await this.db.delete(users).where(eq(users.id, id))
 
 		return {
 			message: "User deleted successfully",
@@ -840,7 +948,11 @@ export class UsersService {
 				keepSessionId: selfService ? options.currentSessionId : undefined,
 			})
 		})
-		await this.emailService.sendPasswordResetEmail(user.email, user.name, actor.name)
+		try {
+			await this.emailService.sendPasswordResetEmail(user.email, user.name, actor.name)
+		} catch {
+			logger.warn(`Password-change notification could not be delivered for user ${id}`)
+		}
 		await this.securityEventsService.log("password_change", user.id, null, null, {
 			...this.buildUserSecurityDetails(user),
 			actorId: actor.id,

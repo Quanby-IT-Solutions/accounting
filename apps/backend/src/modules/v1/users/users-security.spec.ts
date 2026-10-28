@@ -18,6 +18,7 @@ jest.mock("drizzle-orm", () => ({
 	and: (...conditions: unknown[]) => ({ op: "and", conditions }),
 	desc: (value: unknown) => value,
 	inArray: (field: string, value: unknown) => ({ field, value }),
+	isNull: (field: string) => ({ op: "isNull", field }),
 	sql: (...parts: unknown[]) => parts,
 }))
 jest.mock("@repo/auth", () => ({ getAuth: jest.fn() }))
@@ -48,7 +49,7 @@ jest.mock("@repo/db/schema", () =>
 	)
 )
 jest.mock("@repo/contracts", () => ({
-	APP_ROUTE_PATHS: ["/dashboard"],
+	APP_ROUTE_PATHS: ["/dashboard", "/users"],
 	ACCOUNTANT_APP_ROUTE_PATHS: ["/dashboard"],
 	COMPANY_ADMIN_APP_ROUTE_PATHS: ["/dashboard", "/users"],
 	DASHBOARD_ROUTE: "/dashboard",
@@ -71,6 +72,7 @@ const owner = {
 	email: "a@example.test",
 	role: "super_administrator",
 	isSuspended: false,
+	updatedAt: new Date("2026-10-28T01:00:00.123Z"),
 }
 afterEach(() => {
 	delete process.env.PLATFORM_ADMIN_USER_IDS
@@ -171,6 +173,21 @@ describe("authorized credential and signature changes", () => {
 			actorId: "a",
 			action: "self-service",
 		})
+	})
+	it("does not report a failed reset after the credential transaction committed when notification fails", async () => {
+		const s = fixture()
+		s.emailService.sendPasswordResetEmail.mockRejectedValue(new Error("Mail unavailable"))
+		await expect(
+			s.resetPassword("a", "new-password", { actorId: "a", currentPassword: "correct" })
+		).resolves.toMatchObject({ id: "a", message: "Password reset successfully" })
+		expect(s.persistPassword).toHaveBeenCalledTimes(1)
+		expect(s.securityEventsService.log).toHaveBeenCalledWith(
+			"password_change",
+			"a",
+			null,
+			null,
+			expect.objectContaining({ action: "self-service" })
+		)
 	})
 	it("expires every target session after an explicitly approved administrative reset", async () => {
 		const s = fixture()

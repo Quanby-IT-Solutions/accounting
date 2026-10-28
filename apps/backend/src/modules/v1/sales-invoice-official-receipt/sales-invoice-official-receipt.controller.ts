@@ -4,6 +4,7 @@ import { implement, ORPCError } from "@orpc/server"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
 import { QlegalAccess, QlegalActor } from "@/common/qlegal/qlegal-access"
+import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
 
 import { QlegalServiceInvoicesService } from "./qlegal-service-invoices.service"
@@ -48,6 +49,7 @@ export class SalesInvoiceOfficialReceiptController {
 	}
 
 	@Implement(v1.salesInvoices.create)
+	@RequireAnyPage("/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt")
 	async create(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.create).handler(async ({ input }) =>
 			templateResponse(
@@ -57,6 +59,7 @@ export class SalesInvoiceOfficialReceiptController {
 	}
 
 	@Implement(v1.salesInvoices.update)
+	@RequireAnyPage("/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt")
 	async update(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.update).handler(async ({ input }) =>
 			templateResponse(
@@ -66,6 +69,7 @@ export class SalesInvoiceOfficialReceiptController {
 	}
 
 	@Implement(v1.salesInvoices.post)
+	@RequireAnyPage("/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt")
 	async post(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.post).handler(async ({ input }) =>
 			templateResponse(this.service.post(input.id, session.user.id))
@@ -73,6 +77,7 @@ export class SalesInvoiceOfficialReceiptController {
 	}
 
 	@Implement(v1.salesInvoices.recordPayment)
+	@RequireAnyPage("/accounting/receipts")
 	async recordPayment() {
 		return implement(v1.salesInvoices.recordPayment).handler(async ({ input }) =>
 			this.service.recordPayment(input)
@@ -81,6 +86,7 @@ export class SalesInvoiceOfficialReceiptController {
 
 	@Implement(v1.salesInvoices.recordQlegalPlatformFee)
 	@QlegalAccess()
+	@RequireAnyPage("/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt")
 	async recordQlegalPlatformFee(@QlegalActor() actorId: string) {
 		return implement(v1.salesInvoices.recordQlegalPlatformFee).handler(async ({ input }) =>
 			this.service.recordQlegalPlatformFee(input, actorId)
@@ -88,6 +94,7 @@ export class SalesInvoiceOfficialReceiptController {
 	}
 
 	@Implement(v1.salesInvoices.recordQlegalSalesInvoice)
+	@RequireAnyPage("/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt")
 	async recordQlegalSalesInvoice(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.recordQlegalSalesInvoice).handler(async ({ input }) =>
 			this.service.recordQlegalSalesInvoice(
@@ -99,6 +106,7 @@ export class SalesInvoiceOfficialReceiptController {
 
 	@Implement(v1.salesInvoices.recordQlegalServiceInvoice)
 	@QlegalAccess()
+	@RequireAnyPage("/accounting/sales-invoice", "/accounting/sales-invoice-official-receipt")
 	async recordQlegalServiceInvoice(@QlegalActor() actorId: string) {
 		return implement(v1.salesInvoices.recordQlegalServiceInvoice).handler(async ({ input }) =>
 			this.qlegal.create(input, actorId)
@@ -121,6 +129,11 @@ export class SalesInvoiceOfficialReceiptController {
 	}
 
 	@Implement(v1.salesInvoices.recordPrint)
+	@RequireAnyPage(
+		"/accounting/sales-invoice",
+		"/accounting/sales-invoice-official-receipt",
+		"/accounting/receipts"
+	)
 	async recordPrint(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.recordPrint).handler(async ({ input }) =>
 			templateResponse(this.service.recordPrint(input, session.user.id))
@@ -137,6 +150,7 @@ export class SalesInvoiceOfficialReceiptController {
 	}
 
 	@Implement(v1.salesInvoices.updateTemplate)
+	@RequireAnyPage("/accounting/receipt-template")
 	async updateTemplate(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.updateTemplate).handler(async ({ input }) =>
 			templateResponse(this.service.updateTemplate(input, session.user.id))

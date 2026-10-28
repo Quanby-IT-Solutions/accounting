@@ -18,6 +18,8 @@ import {
 	isPlatformAdministrator,
 	requireCurrentActor,
 } from "./actor-policy"
+import { assertActionPageAccess } from "./page-access"
+import { REQUIRED_PAGE_ACCESS, type PageAccessRequirement } from "./require-any-page"
 
 const WORKSPACE_CHANGED_MESSAGE = "Workspace changed. Reload before continuing."
 
@@ -110,6 +112,11 @@ export class FreshActorGuard implements CanActivate {
 		) {
 			throw new ForbiddenException("Company administrator access is required for user management")
 		}
+		const requiredPages = this.reflector.getAllAndOverride<PageAccessRequirement>(
+			REQUIRED_PAGE_ACCESS,
+			[context.getHandler(), context.getClass()]
+		)
+		if (requiredPages) await assertActionPageAccess(actor, requiredPages, request)
 		request.session = { ...session, user: { ...session.user, ...actor } }
 		request.user = request.session.user
 		request.currentActor = actor

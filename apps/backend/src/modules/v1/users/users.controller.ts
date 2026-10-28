@@ -63,7 +63,9 @@ export class UsersController {
 	@Implement(v1.users.list)
 	async listUsers(@Session() session: UserSession) {
 		return implement(v1.users.list).handler(async ({ input }) => {
-			const users = await this.usersService.listForActor(session?.user?.id, input?.role)
+			const users = await withHttpErrors(() =>
+				this.usersService.listForActor(session?.user?.id, input?.role)
+			)
 
 			return users.map(user => this.toContractUser(user))
 		})
@@ -72,7 +74,9 @@ export class UsersController {
 	@Implement(v1.users.get)
 	async getUser(@Session() session: UserSession) {
 		return implement(v1.users.get).handler(async ({ input }) => {
-			const user = await this.usersService.findOneForActor(input.id, session?.user?.id)
+			const user = await withHttpErrors(() =>
+				this.usersService.findOneForActor(input.id, session?.user?.id)
+			)
 			return this.toContractUser(user)
 		})
 	}
@@ -88,7 +92,9 @@ export class UsersController {
 	@Implement(v1.users.update)
 	async updateUser(@Session() session: UserSession) {
 		return implement(v1.users.update).handler(async ({ input }) => {
-			const user = await this.usersService.update(input.id, input, session?.user?.id)
+			const user = await withHttpErrors(() =>
+				this.usersService.update(input.id, input, session?.user?.id)
+			)
 			return this.toContractUser(user)
 		})
 	}
@@ -96,7 +102,7 @@ export class UsersController {
 	@Implement(v1.users.delete)
 	async deleteUser(@Session() session: UserSession) {
 		return implement(v1.users.delete).handler(async ({ input }) => {
-			return this.usersService.remove(input.id, session?.user?.id)
+			return withHttpErrors(() => this.usersService.remove(input.id, session?.user?.id))
 		})
 	}
 
@@ -156,14 +162,16 @@ export class UsersController {
 	@Implement(v1.users.getEsign)
 	async getEsign(@Session() session: UserSession) {
 		return implement(v1.users.getEsign).handler(async ({ input }) => {
-			return this.usersService.getEsign(input.id, session?.user?.id)
+			return withHttpErrors(() => this.usersService.getEsign(input.id, session?.user?.id))
 		})
 	}
 
 	@Implement(v1.users.setEsign)
 	async setEsign(@Session() session: UserSession) {
 		return implement(v1.users.setEsign).handler(async ({ input }) => {
-			return this.usersService.setEsign(input.id, input.esign, session?.user?.id)
+			return withHttpErrors(() =>
+				this.usersService.setEsign(input.id, input.esign, session?.user?.id)
+			)
 		})
 	}
 }
