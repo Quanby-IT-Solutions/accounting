@@ -11,6 +11,7 @@ import {
 	Search01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
+import { toast } from "sonner"
 
 import type { AppCapability } from "@repo/contracts"
 
@@ -646,7 +647,7 @@ export function SetupModulePage({
 			[field.helpText && `${id}-help`, issue && `${id}-error`].filter(Boolean).join(" ") ||
 			undefined
 		const disabled = isSaving || isCompletingSetup || isUploadingImage
-		const inputClass = `h-11 rounded-xl px-3 text-sm shadow-none placeholder:text-slate-500 dark:placeholder:text-slate-400 ${issue ? "border-red-400 bg-red-50/50 focus-visible:border-red-500 focus-visible:ring-red-500/15 dark:border-red-700 dark:bg-red-950/20" : "border-slate-200 bg-white focus-visible:border-[#204888] focus-visible:ring-[#204888]/10 dark:border-border dark:bg-background"}`
+		const inputClass = `h-11 rounded-md px-3 text-sm shadow-none placeholder:text-slate-500 dark:placeholder:text-slate-400 ${issue ? "border-red-400 bg-red-50/50 focus-visible:border-red-500 focus-visible:ring-red-500/15 dark:border-red-700 dark:bg-red-950/20" : "border-slate-200 bg-white focus-visible:border-[#204888] focus-visible:ring-[#204888]/10 dark:border-border dark:bg-background"}`
 		return (
 			<div
 				key={field.key}
@@ -799,7 +800,7 @@ export function SetupModulePage({
 							<div className="text-[10px] font-semibold tracking-[0.18em] text-blue-200 uppercase">
 								Company setup
 							</div>
-							<h2 className="mt-3 text-xl font-semibold tracking-tight">Make it yours.</h2>
+							<h2 className="mt-3 text-xl font-semibold tracking-tight">Company details</h2>
 							<p className="mt-2 text-xs leading-5 text-slate-300">
 								These details appear on your invoices, tax forms, and financial reports.
 							</p>
@@ -879,16 +880,16 @@ export function SetupModulePage({
 							key={section.id}
 							id={`${idPrefix}-${section.id}`}
 							aria-labelledby={`${idPrefix}-${section.id}-title`}
-							className={`dark:bg-card scroll-mt-6 overflow-hidden rounded-2xl border bg-white shadow-[0_2px_8px_-4px_rgba(15,23,42,0.10)] ${section.fields.some(key => draftIssues[key]) ? "border-red-200 dark:border-red-900/70" : "dark:border-border border-slate-200/90"}`}
+							className={`dark:bg-card scroll-mt-6 overflow-hidden rounded-lg border bg-white shadow-[0_2px_8px_-4px_rgba(15,23,42,0.10)] ${section.fields.some(key => draftIssues[key]) ? "border-red-200 dark:border-red-900/70" : "dark:border-border border-slate-200/90"}`}
 						>
-							<div className="dark:border-border flex items-start gap-3 border-b border-slate-100 px-5 py-5 sm:px-6">
+							<div className="dark:border-border flex items-start gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
 								<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[#204888]/7 text-xs font-semibold text-[#204888] dark:text-blue-300">
 									0{index + 1}
 								</span>
 								<div>
 									<h2
 										id={`${idPrefix}-${section.id}-title`}
-										className="dark:text-foreground text-sm font-semibold tracking-tight text-slate-900"
+										className="dark:text-foreground text-base font-semibold tracking-tight text-[#152b4d]"
 									>
 										{section.title}
 									</h2>
@@ -902,7 +903,7 @@ export function SetupModulePage({
 									</p>
 								</div>
 							</div>
-							<div className="grid gap-x-5 gap-y-5 p-5 sm:grid-cols-2 sm:p-6">
+							<div className="grid gap-x-6 gap-y-4 p-5 sm:grid-cols-2 sm:p-6">
 								{section.fields
 									.map(key => fieldByKey.get(key))
 									.filter((field): field is SetupFormField =>
@@ -1218,7 +1219,8 @@ export function SetupModulePage({
 	}
 
 	async function saveRecordDialog() {
-		await saveDraft()
+		const saved = await saveDraft()
+		if (saved && setupStep === "company") toast.success("Company profile saved successfully.")
 	}
 
 	async function continueOnboarding() {
@@ -1316,7 +1318,7 @@ export function SetupModulePage({
 			<DialogContent
 				className={
 					profileLayout
-						? "max-h-[90vh] gap-0 overflow-y-auto rounded-2xl p-0 sm:max-w-4xl"
+						? "max-h-[90vh] gap-0 overflow-y-auto rounded-lg p-0 sm:max-w-6xl"
 						: "max-h-[90vh] overflow-y-auto sm:max-w-3xl"
 				}
 			>
@@ -1373,7 +1375,7 @@ export function SetupModulePage({
 					</div>
 				) : profileLayout && formSections.length ? (
 					<div className="dark:bg-background bg-slate-50 p-4 sm:p-6">
-						{renderProfileForm(shortTitle)}
+						{renderProfileForm(shortTitle, true)}
 					</div>
 				) : (
 					<div className="grid gap-4 sm:grid-cols-2">
@@ -1889,11 +1891,11 @@ export function SetupModulePage({
 
 				{profileLayout && profileRecord ? (
 					<div className="space-y-5">
-						<section className="dark:border-border dark:bg-card overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-							<div className="h-1.5 bg-[#204888]" />
-							<div className="flex flex-col gap-5 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-7">
+						<section className="dark:border-border dark:bg-card overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+							<div className="h-1 bg-[#204888]" />
+							<div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
 								<div className="flex min-w-0 items-center gap-4">
-									<div className="dark:border-border dark:bg-background flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 text-2xl font-semibold text-[#204888] dark:text-blue-300">
+									<div className="dark:border-border dark:bg-background flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-50 text-2xl font-semibold text-[#204888] dark:text-blue-300">
 										{profileRecord.logoUrl ? (
 											<Image
 												src={profileRecord.logoUrl}
@@ -1918,7 +1920,7 @@ export function SetupModulePage({
 										)}
 									</div>
 									<div className="min-w-0">
-										<p className="mb-2 text-[10px] font-semibold tracking-[0.18em] text-slate-500 uppercase dark:text-slate-400">
+										<p className="mb-1 text-xs font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
 											Your company
 										</p>
 										<h2 className="dark:text-foreground text-xl font-semibold tracking-tight break-words text-[#152b4d] sm:text-2xl">
@@ -1938,24 +1940,24 @@ export function SetupModulePage({
 									<Button
 										type="button"
 										variant="outline"
-										className="h-10 rounded-xl px-4"
+										className="h-10 rounded-md px-4"
 										onClick={() => openView(profileRecord)}
 									>
 										View Record
 									</Button>
 									<Button
 										type="button"
-										className="h-10 rounded-xl bg-[#204888] px-4 text-white hover:bg-[#173764]"
+										className="h-10 rounded-md bg-[#204888] px-4 text-white hover:bg-[#173764]"
 										onClick={() => openEdit(profileRecord)}
 									>
 										Edit Profile
 									</Button>
 								</div>
 							</div>
-							<dl className="dark:border-border dark:bg-background/40 grid gap-4 border-t border-slate-100 bg-slate-50/60 px-5 py-4 sm:grid-cols-3 sm:px-7">
-								{["tin", "businessTaxRegime", "issuingScope"].map(key => (
+							<dl className="dark:border-border dark:bg-background/40 grid gap-4 border-t border-slate-200 bg-slate-50/60 px-5 py-4 sm:grid-cols-2 sm:px-6 xl:grid-cols-4">
+								{["tin", "rdoCode", "businessTaxRegime", "issuingScope"].map(key => (
 									<div key={key}>
-										<dt className="text-[11px] text-slate-500 dark:text-slate-400">
+										<dt className="text-[13px] text-slate-500 dark:text-slate-400">
 											{fieldLabel(key)}
 										</dt>
 										<dd className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-200">
@@ -1966,52 +1968,57 @@ export function SetupModulePage({
 							</dl>
 						</section>
 						{renderReadinessSummary(profileRecord, profileIssues)}
-						<div className="grid items-start gap-5 xl:grid-cols-2">
-							{formSections.map((section, index) => (
-								<section
-									key={section.id}
-									className={`dark:bg-card overflow-hidden rounded-2xl border bg-white ${section.fields.some(key => profileIssues[key]) ? "border-red-200 dark:border-red-900/70" : "dark:border-border border-slate-200"}`}
-								>
-									<div className="dark:border-border flex items-center gap-3 border-b border-slate-100 px-5 py-4">
-										<span className="flex size-7 items-center justify-center rounded-lg bg-[#204888]/7 text-[11px] font-semibold text-[#204888] dark:text-blue-300">
-											0{index + 1}
-										</span>
-										<h3 className="text-sm font-semibold">{section.title}</h3>
-										{section.fields.some(key => profileIssues[key]) ? (
-											<span className="ml-auto text-xs font-medium text-red-700 dark:text-red-300">
-												Needs attention
+						<div className="min-w-0">
+							<div className="min-w-0 space-y-6">
+								{formSections.map((section, index) => (
+									<section
+										key={section.id}
+										id={`profile-overview-${section.id}`}
+										className={`dark:bg-card scroll-mt-6 overflow-hidden rounded-lg border bg-white ${section.fields.some(key => profileIssues[key]) ? "border-red-200 dark:border-red-900/70" : "dark:border-border border-slate-200"}`}
+									>
+										<div className="dark:border-border flex items-center gap-3 border-b border-slate-200 px-5 py-3 sm:px-6">
+											<span className="flex size-7 items-center justify-center rounded-lg bg-[#204888]/7 text-[11px] font-semibold text-[#204888] dark:text-blue-300">
+												0{index + 1}
 											</span>
-										) : null}
-									</div>
-									<dl className="grid gap-x-6 gap-y-5 p-5 sm:grid-cols-2">
-										{section.fields
-											.filter(key => key !== "logoUrl")
-											.filter(key => fieldByKey.get(key)?.visibleWhen?.(profileRecord) ?? true)
-											.map(key => (
-												<div
-													key={key}
-													className={`min-w-0 ${fieldByKey.get(key)?.fullWidth || fieldByKey.get(key)?.type === "textarea" ? "sm:col-span-2" : ""} ${profileIssues[key] ? "rounded-lg border border-red-200 bg-red-50 p-3 dark:border-red-900 dark:bg-red-950/20" : ""}`}
-												>
-													<dt className="text-xs text-slate-500 dark:text-slate-400">
-														{fieldLabel(key)}
-													</dt>
-													<dd className="mt-1.5 text-sm leading-relaxed break-words text-slate-700 dark:text-slate-200">
-														{recordValue(key, profileRecord) || (
-															<span className="text-slate-500 dark:text-slate-400">
-																Not provided
-															</span>
-														)}
-														{profileIssues[key] ? (
-															<p className="mt-2 text-xs leading-5 text-red-700 dark:text-red-300">
-																{profileIssues[key]}
-															</p>
-														) : null}
-													</dd>
-												</div>
-											))}
-									</dl>
-								</section>
-							))}
+											<h3 className="dark:text-foreground text-base font-semibold text-[#152b4d]">
+												{section.title}
+											</h3>
+											{section.fields.some(key => profileIssues[key]) ? (
+												<span className="ml-auto text-xs font-medium text-red-700 dark:text-red-300">
+													Needs attention
+												</span>
+											) : null}
+										</div>
+										<dl className="grid gap-x-6 gap-y-4 px-5 py-4 sm:grid-cols-2 sm:px-6">
+											{section.fields
+												.filter(key => key !== "logoUrl")
+												.filter(key => fieldByKey.get(key)?.visibleWhen?.(profileRecord) ?? true)
+												.map(key => (
+													<div
+														key={key}
+														className={`min-w-0 ${fieldByKey.get(key)?.fullWidth || fieldByKey.get(key)?.type === "textarea" ? "sm:col-span-2" : ""} ${profileIssues[key] ? "rounded-lg border border-red-200 bg-red-50 p-3 dark:border-red-900 dark:bg-red-950/20" : ""}`}
+													>
+														<dt className="text-[13px] text-slate-500 dark:text-slate-400">
+															{fieldLabel(key)}
+														</dt>
+														<dd className="mt-1 text-sm leading-relaxed break-words text-slate-700 dark:text-slate-200">
+															{recordValue(key, profileRecord) || (
+																<span className="text-slate-500 dark:text-slate-400">
+																	Not provided
+																</span>
+															)}
+															{profileIssues[key] ? (
+																<p className="mt-2 text-xs leading-5 text-red-700 dark:text-red-300">
+																	{profileIssues[key]}
+																</p>
+															) : null}
+														</dd>
+													</div>
+												))}
+										</dl>
+									</section>
+								))}
+							</div>
 						</div>
 					</div>
 				) : profileLayout ? (

@@ -1,9 +1,21 @@
 "use client"
 
+import { birDeadlineRule } from "@repo/contracts/bir-filing"
+
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import {
+	Select,
+	SelectContent,
+	SelectGroup,
+	SelectItem,
+	SelectLabel,
+	SelectTrigger,
+	SelectValue,
+} from "@/core/components/ui/select"
 import { Textarea } from "@/core/components/ui/textarea"
+import { findBirForm, getBirFormGroups } from "@/features/accounting-fmis/bir-form-catalog"
 
 type RegisteredTax = {
 	id: string
@@ -54,7 +66,7 @@ function SavedTaxDataNotice() {
 	return (
 		<p
 			role="alert"
-			className="border-destructive/20 bg-destructive/5 text-destructive rounded-xl border px-4 py-3 text-sm leading-6"
+			className="border-destructive/20 bg-destructive/5 text-destructive rounded-md border px-4 py-3 text-sm leading-6"
 		>
 			The saved registered tax entries could not be displayed. Your saved data has not changed.
 			Reload the profile before editing these entries.
@@ -80,7 +92,27 @@ export function CompanyRegisteredTaxesEditor({
 	function updateRow(rowId: string, field: RegisteredTaxField, nextValue: string) {
 		if (disabled || rows === null) return
 		onChange(
-			JSON.stringify(rows.map(row => (row.id === rowId ? { ...row, [field]: nextValue } : row)))
+			JSON.stringify(
+				rows.map(row => {
+					if (row.id !== rowId) return row
+					if (
+						field === "filingFrequency" &&
+						findBirForm(row.formType)?.frequency === row.filingFrequency
+					)
+						return row
+					const form = field === "formType" ? findBirForm(nextValue) : undefined
+					return {
+						...row,
+						[field]: form?.formNo ?? nextValue,
+						...(field === "formType"
+							? {
+									filingFrequency: form?.frequency ?? "",
+									...(form ? { filingDueDate: birDeadlineRule(form.formNo).description } : {}),
+								}
+							: {}),
+					}
+				})
+			)
 		)
 	}
 
@@ -114,7 +146,7 @@ export function CompanyRegisteredTaxesEditor({
 			aria-label="Registered tax types"
 			aria-invalid={invalid || undefined}
 			aria-describedby={`${id}-help${invalid ? ` ${id}-error` : ""}`}
-			className={`min-w-0 space-y-4 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#204888] ${invalid ? "border border-red-300 bg-red-50/50 p-3 dark:border-red-900 dark:bg-red-950/20" : ""}`}
+			className={`min-w-0 space-y-4 rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#204888] ${invalid ? "border border-red-300 bg-red-50/50 p-3 dark:border-red-900 dark:bg-red-950/20" : ""}`}
 		>
 			<p id={`${id}-help`} className="text-muted-foreground text-sm leading-6">
 				Optional reference details from your BIR Certificate of Registration. Enter only the tax,
@@ -123,7 +155,7 @@ export function CompanyRegisteredTaxesEditor({
 			{rows === null ? (
 				<SavedTaxDataNotice />
 			) : rows.length === 0 ? (
-				<div className="border-primary/20 bg-primary/[0.03] dark:bg-primary/5 rounded-xl border border-dashed px-5 py-6">
+				<div className="border-primary/20 bg-primary/[0.03] dark:bg-primary/5 rounded-md border border-dashed px-5 py-6">
 					<p className="text-foreground text-sm font-medium">No registered tax entries added</p>
 					<p className="text-muted-foreground mt-1 max-w-xl text-sm leading-6">
 						Add the tax types listed on your certificate. Leave this section empty if you do not
@@ -133,13 +165,14 @@ export function CompanyRegisteredTaxesEditor({
 			) : (
 				<div className="space-y-4">
 					{rows.map((row, index) => {
+						const selectedForm = findBirForm(row.formType)
 						const fieldId = (field: RegisteredTaxField) => `${id}-${row.id}-${field}`
 						return (
 							<fieldset
 								key={row.id}
 								disabled={disabled}
 								aria-describedby={`${id}-help`}
-								className="border-border bg-background min-w-0 overflow-hidden rounded-xl border"
+								className="border-border bg-background min-w-0 overflow-hidden rounded-md border"
 							>
 								<legend className="sr-only">Registered tax entry {index + 1}</legend>
 								<div className="border-border bg-muted/30 flex min-w-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-3 sm:px-5">
@@ -163,68 +196,128 @@ export function CompanyRegisteredTaxesEditor({
 										Remove
 									</Button>
 								</div>
-								<div className="grid min-w-0 gap-5 p-4 sm:grid-cols-2 sm:p-5">
-									<div className="min-w-0 space-y-2">
-										<Label htmlFor={fieldId("taxType")}>Tax Type</Label>
-										<Input
-											id={fieldId("taxType")}
-											value={row.taxType}
-											maxLength={160}
-											placeholder="As printed on your certificate"
-											className="h-11 rounded-xl"
-											disabled={disabled}
-											onChange={event => updateRow(row.id, "taxType", event.target.value)}
-										/>
+
+								<details open>
+									<summary className="cursor-pointer px-5 py-3 text-sm font-medium text-[#204888] dark:text-blue-300">
+										{row.formType || "New tax entry"}{" "}
+										<span className="text-muted-foreground font-normal">
+											{row.filingFrequency ? ` · ${row.filingFrequency}` : ""} · Filing details
+										</span>
+									</summary>
+									<div className="grid min-w-0 gap-4 p-4 sm:grid-cols-2 sm:p-6">
+										<div className="min-w-0 space-y-2">
+											<Label htmlFor={fieldId("taxType")}>Tax Type</Label>
+											<Input
+												id={fieldId("taxType")}
+												value={row.taxType}
+												maxLength={160}
+												placeholder="As printed on your certificate"
+												className="h-11 rounded-md"
+												disabled={disabled}
+												onChange={event => updateRow(row.id, "taxType", event.target.value)}
+											/>
+										</div>
+										<div className="min-w-0 space-y-2">
+											<Label htmlFor={fieldId("formType")}>Form Type</Label>
+											<Select
+												value={selectedForm?.formNo ?? row.formType}
+												disabled={disabled}
+												onValueChange={value => updateRow(row.id, "formType", value ?? "")}
+											>
+												<SelectTrigger
+													id={fieldId("formType")}
+													className="w-full min-w-0 rounded-md px-3 data-[size=default]:h-11"
+													disabled={disabled}
+												>
+													<SelectValue className="min-w-0">
+														{row.formType ? (
+															<span className="flex min-w-0 items-center gap-1.5">
+																<span className="text-foreground shrink-0">
+																	{selectedForm?.formNo ?? row.formType}
+																</span>
+																<span className="truncate text-gray-500 dark:text-gray-400">
+																	({selectedForm?.shortTitle ?? "saved legacy form"})
+																</span>
+															</span>
+														) : (
+															"Select a BIR form"
+														)}
+													</SelectValue>
+												</SelectTrigger>
+												<SelectContent>
+													<SelectItem value="">Select a BIR form</SelectItem>
+													{row.formType && !selectedForm ? (
+														<SelectItem value={row.formType}>
+															{row.formType}{" "}
+															<span className="text-gray-500 dark:text-gray-400">
+																(saved legacy form)
+															</span>
+														</SelectItem>
+													) : null}
+													{getBirFormGroups().map(group => (
+														<SelectGroup key={group.id}>
+															<SelectLabel>{group.title}</SelectLabel>
+															{group.forms.map(form => (
+																<SelectItem
+																	key={form.slug}
+																	value={form.formNo}
+																	label={form.formNo + " (" + form.shortTitle + ")"}
+																>
+																	<span className="text-foreground">{form.formNo}</span>
+																	<span className="text-gray-500 dark:text-gray-400">
+																		({form.shortTitle})
+																	</span>
+																</SelectItem>
+															))}
+														</SelectGroup>
+													))}
+												</SelectContent>
+											</Select>
+											{row.formType && !findBirForm(row.formType) ? (
+												<p className="text-muted-foreground text-xs">
+													Saved form preserved. Select a supported form to enable its sidebar entry.
+												</p>
+											) : null}
+										</div>
+										<div className="min-w-0 space-y-2">
+											<Label htmlFor={fieldId("filingStartDate")}>Filing Start Date</Label>
+											<Input
+												id={fieldId("filingStartDate")}
+												type="date"
+												value={row.filingStartDate}
+												className="h-11 rounded-md"
+												disabled={disabled}
+												onChange={event => updateRow(row.id, "filingStartDate", event.target.value)}
+											/>
+										</div>
+										<div className="min-w-0 space-y-2">
+											<Label htmlFor={fieldId("filingFrequency")}>Filing Frequency</Label>
+											<Input
+												id={fieldId("filingFrequency")}
+												value={row.filingFrequency}
+												readOnly={findBirForm(row.formType)?.frequency === row.filingFrequency}
+												maxLength={120}
+												placeholder="e.g. Monthly, Quarterly, or Annually"
+												className="h-11 rounded-md"
+												disabled={disabled}
+												onChange={event => updateRow(row.id, "filingFrequency", event.target.value)}
+											/>
+										</div>
+										<div className="min-w-0 space-y-2 sm:col-span-2">
+											<Label htmlFor={fieldId("filingDueDate")}>Filing Due Date</Label>
+											<Textarea
+												id={fieldId("filingDueDate")}
+												value={row.filingDueDate}
+												maxLength={500}
+												placeholder="Copy the complete due date instructions from your certificate"
+												rows={2}
+												className="min-h-20 resize-y rounded-md leading-6"
+												disabled={disabled}
+												onChange={event => updateRow(row.id, "filingDueDate", event.target.value)}
+											/>
+										</div>
 									</div>
-									<div className="min-w-0 space-y-2">
-										<Label htmlFor={fieldId("formType")}>Form Type</Label>
-										<Input
-											id={fieldId("formType")}
-											value={row.formType}
-											maxLength={80}
-											placeholder="Form number or type on your certificate"
-											className="h-11 rounded-xl"
-											disabled={disabled}
-											onChange={event => updateRow(row.id, "formType", event.target.value)}
-										/>
-									</div>
-									<div className="min-w-0 space-y-2">
-										<Label htmlFor={fieldId("filingStartDate")}>Filing Start Date</Label>
-										<Input
-											id={fieldId("filingStartDate")}
-											type="date"
-											value={row.filingStartDate}
-											className="h-11 rounded-xl"
-											disabled={disabled}
-											onChange={event => updateRow(row.id, "filingStartDate", event.target.value)}
-										/>
-									</div>
-									<div className="min-w-0 space-y-2">
-										<Label htmlFor={fieldId("filingFrequency")}>Filing Frequency</Label>
-										<Input
-											id={fieldId("filingFrequency")}
-											value={row.filingFrequency}
-											maxLength={120}
-											placeholder="e.g. Monthly, Quarterly, or Annually"
-											className="h-11 rounded-xl"
-											disabled={disabled}
-											onChange={event => updateRow(row.id, "filingFrequency", event.target.value)}
-										/>
-									</div>
-									<div className="min-w-0 space-y-2 sm:col-span-2">
-										<Label htmlFor={fieldId("filingDueDate")}>Filing Due Date</Label>
-										<Textarea
-											id={fieldId("filingDueDate")}
-											value={row.filingDueDate}
-											maxLength={500}
-											placeholder="Copy the complete due date instructions from your certificate"
-											rows={2}
-											className="min-h-20 resize-y rounded-xl leading-6"
-											disabled={disabled}
-											onChange={event => updateRow(row.id, "filingDueDate", event.target.value)}
-										/>
-									</div>
-								</div>
+								</details>
 							</fieldset>
 						)
 					})}
@@ -235,7 +328,7 @@ export function CompanyRegisteredTaxesEditor({
 					type="button"
 					variant="outline"
 					disabled={disabled || rows === null || rows.length >= MAX_REGISTERED_TAXES}
-					className="border-primary/25 text-primary h-10 rounded-xl px-4"
+					className="border-primary/25 text-primary h-10 rounded-md px-4"
 					onClick={addRow}
 				>
 					<span aria-hidden="true" className="text-lg leading-none">
@@ -262,33 +355,56 @@ export function CompanyRegisteredTaxesPreview({ value }: { value: string }) {
 		return <p className="text-muted-foreground text-sm">No registered tax entries added.</p>
 	}
 	return (
-		<div className="min-w-0 space-y-3">
-			{rows.map((row, index) => (
-				<section key={row.id} className="border-border min-w-0 rounded-xl border p-4">
-					<h4 className="text-foreground text-sm font-semibold break-words">
-						{row.taxType.trim() || `Registered tax entry ${index + 1}`}
-					</h4>
-					<dl className="mt-4 grid min-w-0 gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
+		<div className="border-border min-w-0 overflow-x-auto rounded-md border">
+			<table className="w-full min-w-[640px] text-left text-sm">
+				<caption className="sr-only">Company registered taxes and filing instructions</caption>
+				<thead className="bg-muted/50 text-muted-foreground text-xs">
+					<tr>
 						{[
-							["Tax Type", row.taxType],
-							["Form Type", row.formType],
-							["Filing Start Date", row.filingStartDate],
-							["Filing Frequency", row.filingFrequency],
-							["Filing Due Date", row.filingDueDate],
-						].map(([label, content]) => (
-							<div
-								key={label}
-								className={`min-w-0 ${label === "Filing Due Date" ? "sm:col-span-2" : ""}`}
-							>
-								<dt className="text-muted-foreground text-xs">{label}</dt>
-								<dd className="text-foreground mt-1 leading-6 break-words whitespace-pre-wrap">
-									{content?.trim() || "Not provided"}
-								</dd>
-							</div>
+							"Form Type",
+							"Tax Type",
+							"Filing Frequency",
+							"Filing Start Date",
+							"Filing Due Date",
+						].map(label => (
+							<th key={label} scope="col" className="px-4 py-3 font-medium">
+								{label}
+							</th>
 						))}
-					</dl>
-				</section>
-			))}
+					</tr>
+				</thead>
+				<tbody className="divide-border divide-y">
+					{rows.map(row => (
+						<tr key={row.id} className="align-top">
+							<th scope="row" className="text-foreground px-4 py-4 font-medium">
+								{row.formType || "Not provided"}
+								{findBirForm(row.formType) ? (
+									<span className="text-muted-foreground mt-1 block text-xs font-normal">
+										({findBirForm(row.formType)?.shortTitle})
+									</span>
+								) : null}
+							</th>
+							<td className="max-w-64 px-4 py-4 break-words">{row.taxType || "Not provided"}</td>
+							<td className="px-4 py-4">{row.filingFrequency || "Not provided"}</td>
+							<td className="px-4 py-4 tabular-nums">{row.filingStartDate || "Not provided"}</td>
+							<td className="max-w-80 min-w-48 px-4 py-4">
+								{row.filingDueDate?.trim() ? (
+									<details>
+										<summary className="cursor-pointer rounded-sm text-[#204888] focus-visible:outline-2 dark:text-blue-300">
+											View instructions
+										</summary>
+										<p className="text-muted-foreground mt-2 break-words whitespace-pre-wrap">
+											{row.filingDueDate}
+										</p>
+									</details>
+								) : (
+									"Not provided"
+								)}
+							</td>
+						</tr>
+					))}
+				</tbody>
+			</table>
 		</div>
 	)
 }

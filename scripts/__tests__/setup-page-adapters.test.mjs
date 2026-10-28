@@ -198,20 +198,24 @@ test("Company Profile preserves blank and unsupported issuing scopes as issues i
 	}
 })
 
-test("BIR registration contains exactly the certificate fields without duplicate name or address inputs", () => {
+test("BIR registration retains required certificate fields and every profile field appears once", () => {
 	const props = page(`${accounting}/company-profile/page.tsx`, "default", async () => ({
 		ok: true,
 	}))
 	const registration = props.formSections.find(section => section.id === "registration")
-	assert.deepEqual(Array.from(registration.fields), [
+	const sectionFields = props.formSections.flatMap(section => Array.from(section.fields))
+	assert.equal(sectionFields.length, new Set(sectionFields).size)
+	assert.deepEqual([...sectionFields].sort(), Array.from(props.fields, field => field.key).sort())
+	const requiredCertificateFields = [
 		"tin",
 		"branchCode",
 		"legalName",
 		"tinIssuanceDate",
 		"registeringOffice",
 		"businessAddress",
-	])
-	for (const key of registration.fields) {
+	]
+	for (const key of requiredCertificateFields) assert.ok(registration.fields.includes(key), key)
+	for (const key of requiredCertificateFields) {
 		assert.equal(
 			props.formSections
 				.flatMap(section => Array.from(section.fields))
@@ -227,7 +231,7 @@ test("BIR registration contains exactly the certificate fields without duplicate
 		Array.from(props.fields.find(field => field.key === "registeringOffice").options),
 		["Head office", "Branch"]
 	)
-	assert.equal(registration.fields.includes("birCertificateOfRegistrationNo"), false)
+	assert.equal(registration.fields.includes("birCertificateOfRegistrationNo"), true)
 	const legacyCor = props.fields.find(field => field.key === "birCertificateOfRegistrationNo")
 	assert.ok(
 		legacyCor?.visibleWhen,
@@ -277,7 +281,7 @@ test("COR tax details retain Issuing Scope and distinguish taxpayer type from si
 	const props = page(`${accounting}/company-profile/page.tsx`, "default", async () => ({
 		ok: true,
 	}))
-	const taxSection = props.formSections.find(section => section.id === "tax-invoicing")
+	const taxSection = { fields: props.formSections.flatMap(section => Array.from(section.fields)) }
 	for (const key of [
 		"taxpayerType",
 		"psicCode",
@@ -448,7 +452,7 @@ test("company profile shows only optional locked accreditation and keeps taxpaye
 	const accreditation = props.fields.find(field => field.key === "posSupplierAccreditationNo")
 	assert.equal(accreditation.readOnly, true)
 	assert.notEqual(accreditation.required, true)
-	const taxSection = props.formSections.find(section => section.id === "tax-invoicing")
+	const taxSection = props.formSections.find(section => section.id === "invoicing")
 	assert.ok(taxSection.fields.includes("ptuAccreditationNo"))
 	assert.ok(taxSection.fields.includes("posSupplierAccreditationNo"))
 })
