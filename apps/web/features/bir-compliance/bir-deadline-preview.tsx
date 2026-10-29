@@ -10,6 +10,8 @@ import {
 
 import { useSetupProgress } from "@/app/(site)/(workspace)/accounting/components/setup-onboarding-context"
 
+import styles from "./bir-deadline-preview.module.css"
+
 export function BirDeadlinePreview({ formType }: { formType: string }) {
 	const { state } = useSetupProgress()
 	const [periodStart, setStart] = useState("")
@@ -45,7 +47,11 @@ export function BirDeadlinePreview({ formType }: { formType: string }) {
 				periodStart,
 				periodEnd,
 				filingChannel,
-				fiscalYearEndMonth: fiscalAllowed ? yearEnd : "12",
+				fiscalYearEndMonth: ["2550Q", "2551Q", "1702Q", "1702-EX", "1702-RT", "1702-MX"].includes(
+					formType
+				)
+					? yearEnd
+					: "12",
 				ebirFormsOutageAffected: outage,
 				...(locality ? { locality } : {}),
 				...(efpsGroup ? { efpsGroup } : {}),
@@ -65,20 +71,17 @@ export function BirDeadlinePreview({ formType }: { formType: string }) {
 		},
 	})
 	return (
-		<section
-			aria-label="Filing deadline calculator"
-			className="m-4 space-y-3 rounded-xl border p-4"
-		>
-			<h2 className="font-semibold">Filing deadline — {formType}</h2>
-			<p className="text-muted-foreground text-sm">
+		<section aria-label="Filing deadline calculator" className={styles.panel}>
+			<h2 className={styles.title}>Filing deadline — {formType}</h2>
+			<p className={styles.description}>
 				Select the return period and filing channel. Adjustments use the 2026–2027 declared national
 				holidays, selected local holidays and listed BIR extensions.
 			</p>
-			<div className="flex flex-wrap gap-4">
-				<label className="grid gap-1 text-sm">
+			<div className={styles.fields}>
+				<label className={styles.field}>
 					Local holiday scope (preview)
 					<select
-						className="bg-background rounded border p-2"
+						className={styles.control}
 						value={locality}
 						onChange={e => setLocality(e.target.value)}
 					>
@@ -89,33 +92,33 @@ export function BirDeadlinePreview({ formType }: { formType: string }) {
 							</option>
 						))}
 					</select>
-					<span className="text-muted-foreground">
+					<span className={styles.hint}>
 						Select the applicable filing/payment location. Listed holidays only; company settings
 						are unchanged.
 					</span>
 				</label>
-				<label className="grid gap-1 text-sm">
+				<label className={styles.field}>
 					Period start
 					<input
-						className="rounded border p-2"
+						className={styles.control}
 						type="date"
 						value={periodStart}
 						onChange={e => setStart(e.target.value)}
 					/>
 				</label>
-				<label className="grid gap-1 text-sm">
+				<label className={styles.field}>
 					Period end
 					<input
-						className="rounded border p-2"
+						className={styles.control}
 						type="date"
 						value={periodEnd}
 						onChange={e => setEnd(e.target.value)}
 					/>
 				</label>
-				<label className="grid gap-1 text-sm">
+				<label className={styles.field}>
 					Filing channel
 					<select
-						className="bg-background rounded border p-2"
+						className={styles.control}
 						value={filingChannel}
 						onChange={e => setChannel(e.target.value)}
 					>
@@ -125,10 +128,10 @@ export function BirDeadlinePreview({ formType }: { formType: string }) {
 					</select>
 				</label>
 				{filingChannel === "efps" && ["1601-C", "0619-E", "0619-F"].includes(formType) ? (
-					<label className="grid gap-1 text-sm">
+					<label className={styles.field}>
 						eFPS industry group
 						<select
-							className="bg-background rounded border p-2"
+							className={styles.control}
 							value={efpsGroup}
 							onChange={e => setGroup(e.target.value)}
 						>
@@ -139,17 +142,17 @@ export function BirDeadlinePreview({ formType }: { formType: string }) {
 								</option>
 							))}
 						</select>
-						<span className="text-muted-foreground">
+						<span className={styles.hint}>
 							Use your registered group. NGA schedules require separate review.
 						</span>
 					</label>
 				) : null}
 				{filingChannel === "non_efps" &&
 				["2026-07-31", "2026-06-30", "2026-04-30"].includes(periodEnd) ? (
-					<label className="grid gap-1 text-sm">
+					<label className={styles.field}>
 						Affected by August 2026 eBIRForms outage?
 						<select
-							className="bg-background rounded border p-2"
+							className={styles.control}
 							value={outage}
 							onChange={e => setOutage(e.target.value)}
 						>
@@ -160,10 +163,10 @@ export function BirDeadlinePreview({ formType }: { formType: string }) {
 					</label>
 				) : null}
 				{fiscalAllowed ? (
-					<label className="grid gap-1 text-sm">
+					<label className={styles.field}>
 						Year-end month
 						<select
-							className="bg-background rounded border p-2"
+							className={styles.control}
 							value={yearEnd}
 							onChange={e => setYearEnd(e.target.value)}
 						>
@@ -177,7 +180,7 @@ export function BirDeadlinePreview({ formType }: { formType: string }) {
 					</label>
 				) : null}
 			</div>
-			<div aria-live="polite" className="text-sm">
+			<div aria-live="polite" aria-atomic="true" className={styles.result}>
 				{query.isFetching ? (
 					<p>Calculating…</p>
 				) : query.error ? (
