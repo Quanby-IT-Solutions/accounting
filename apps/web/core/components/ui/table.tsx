@@ -10,15 +10,18 @@ function Table({
 	className,
 	containerClassName,
 	sizing = "records",
+	stackOnSmallScreens = false,
 	...props
 }: React.ComponentProps<"table"> & {
 	containerClassName?: string
 	sizing?: "records" | "natural"
+	stackOnSmallScreens?: boolean
 }) {
-	const Container = sizing === "records" ? RecordTableViewport : "div"
+	const Container = sizing === "records" || stackOnSmallScreens ? RecordTableViewport : "div"
 	return (
 		<Container
 			data-slot="table-container"
+			{...(stackOnSmallScreens ? { sizing, stackOnSmallScreens } : {})}
 			className={cn(
 				"bg-card relative w-full max-w-full min-w-0 overflow-x-auto rounded-lg border",
 				containerClassName
