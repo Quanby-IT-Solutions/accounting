@@ -64,6 +64,7 @@ export default function ChartOfAccountsPage() {
 			}
 			initialLoad={loadChartOfAccounts}
 			showOnboardingRecords
+			responsiveTable
 			columns={[
 				{ key: "accountCode", label: "Account", subKey: "accountName" },
 				{ key: "accountType", label: "Class", subKey: "normalBalance" },
