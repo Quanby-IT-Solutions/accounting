@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
+import { Add01Icon, Eye, ReceiptDollarIcon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
@@ -28,6 +30,7 @@ import { Textarea } from "@/core/components/ui/textarea"
 import { getApiUrl } from "@/core/lib/utils"
 import { authClient } from "@/services/better-auth/auth-client"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
+import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
 import {
 	useApPurchaseOrdersQuery,
 	useApSupplierInvoicesQuery,
@@ -586,10 +589,11 @@ export default function AccountsPayablePage() {
 			breadcrumbs={breadcrumbs}
 			headerChildren={
 				<div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
-					<Button type="button" variant="outline" onClick={openInvoiceOcr}>
+					<Button type="button" size="sm" variant="outline" onClick={openInvoiceOcr}>
 						Upload or scan invoice
 					</Button>
-					<Button type="button" onClick={openForm}>
+					<Button type="button" size="sm" className="gap-1.5" onClick={openForm}>
+						<HugeiconsIcon icon={Add01Icon} className="size-4" />
 						Add Purchase Invoice
 					</Button>
 				</div>
@@ -597,6 +601,7 @@ export default function AccountsPayablePage() {
 		>
 			<div className="space-y-4">
 				<FinanceSummaryStrip
+					variant="cards"
 					className="sm:grid-cols-3"
 					items={[
 						{ label: "Purchase Invoices", value: metrics.invoices },
@@ -606,22 +611,14 @@ export default function AccountsPayablePage() {
 				/>
 
 				<div className="space-y-4">
-					<div>
-						<div className="w-full space-y-2 md:max-w-xl">
-							<label className="text-muted-foreground text-xs font-medium" htmlFor="ap-search">
-								Search accounts payable records
-							</label>
-							<div className="flex gap-2">
-								<Input
-									id="ap-search"
-									value={search}
-									onChange={e => setSearch(e.target.value)}
-									placeholder="Search accounts payable records"
-								/>
-							</div>
-						</div>
-					</div>
-
+					<SourceDocumentToolbar
+						id="ap-search"
+						search={search}
+						onSearchChange={setSearch}
+						placeholder="Search invoice no. or supplier"
+						countLabel={`${invoices.length} purchase invoices`}
+						onReset={search ? () => setSearch("") : undefined}
+					/>
 					<div className="mt-4">
 						{activeTab === "purchase-orders" ? (
 							<div className="min-w-0 space-y-5">
@@ -679,52 +676,92 @@ export default function AccountsPayablePage() {
 						) : null}
 
 						{activeTab === "invoices" ? (
-							<div className="min-w-0 space-y-5">
-								<RecordTableViewport>
-									<table className="w-full min-w-6xl text-sm">
+							<div className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs">
+								<RecordTableViewport label="Purchase invoices" sizing="natural" stackOnSmallScreens>
+									<table role="table" className="w-full text-sm">
+										<colgroup>
+											{[21, 23, 14, 20, 14, 8].map((width, index) => (
+												<col key={index} style={{ width: `${width}%` }} />
+											))}
+										</colgroup>
 										<thead>
-											<tr className="bg-muted/60 border-b text-left">
-												<th className="px-3 py-2 font-semibold">Invoice No.</th>
-												<th className="px-3 py-2 font-semibold">Supplier</th>
-												<th className="px-3 py-2 font-semibold">Matched PO</th>
-												<th className="px-3 py-2 font-semibold">Total / Balance</th>
-												<th className="px-3 py-2 font-semibold">Payment Status</th>
-												<th className="px-3 py-2 font-semibold">Actions</th>
+											<tr className="dark:bg-muted/35 border-b bg-gray-50 text-left">
+												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+													Invoice No.
+												</th>
+												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+													Supplier
+												</th>
+												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+													Matched PO
+												</th>
+												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+													Total / Balance
+												</th>
+												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+													Payment Status
+												</th>
+												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+													Actions
+												</th>
 											</tr>
 										</thead>
 										<tbody>
 											{invoicePagination.pageItems.map(inv => (
-												<tr key={inv.id} className="border-b last:border-0">
-													<td className="px-3 py-3 align-top">
-														<div className="font-medium">{inv.invoiceNo}</div>
-														<div className="text-muted-foreground text-xs">#{inv.id}</div>
+												<tr
+													key={inv.id}
+													className="hover:bg-muted/60 border-b transition-colors last:border-0"
+												>
+													<td className="px-4 py-3 align-top" data-label="Invoice No.">
+														<div>
+															<div className="font-medium">{inv.invoiceNo}</div>
+															<div className="text-muted-foreground text-xs">#{inv.id}</div>
+														</div>
 													</td>
-													<td className="px-3 py-3 align-top">{inv.supplierName ?? "-"}</td>
-													<td className="px-3 py-3 align-top">{inv.purchaseOrderNo ?? "-"}</td>
-													<td className="px-3 py-3 align-top">
-														{formatCurrency(inv.totalAmount)} / {formatCurrency(inv.balanceDue)}
+													<td className="px-4 py-3 align-top" data-label="Supplier">
+														<div>{inv.supplierName ?? "-"}</div>
 													</td>
-													<td className="px-3 py-3 align-top">
-														{paymentStatus(inv) === "Paid" ? (
-															<span className="inline-flex rounded-full bg-emerald-100 px-2 py-1 text-xs font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
-																Paid
-															</span>
-														) : (
-															<span className="inline-flex rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
-																For Payment
-															</span>
-														)}
+													<td className="px-4 py-3 align-top" data-label="Matched PO">
+														<div>{inv.purchaseOrderNo ?? "-"}</div>
 													</td>
-													<td className="px-3 py-3 align-top">
-														<div className="flex flex-wrap gap-1">
-															<Button
-																type="button"
-																size="sm"
-																variant="outline"
-																onClick={() => setViewInvoice(inv)}
-															>
-																View
-															</Button>
+													<td className="px-4 py-3 align-top" data-label="Total / Balance">
+														<div>
+															<div className="text-right tabular-nums">
+																<p className="font-medium">{formatCurrency(inv.totalAmount)}</p>
+																<p className="text-muted-foreground text-xs">
+																	Balance: {formatCurrency(inv.balanceDue)}
+																</p>
+															</div>
+														</div>
+													</td>
+													<td className="px-4 py-3 align-top" data-label="Payment Status">
+														<div>
+															{paymentStatus(inv) === "Paid" ? (
+																<span className="inline-flex rounded-full bg-emerald-100 px-2 py-1 text-xs font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+																	Paid
+																</span>
+															) : (
+																<span className="inline-flex rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+																	For Payment
+																</span>
+															)}
+														</div>
+													</td>
+													<td className="px-4 py-3 align-top" data-label="Actions">
+														<div>
+															<div className="flex flex-wrap gap-1">
+																<Button
+																	type="button"
+																	size="icon"
+																	variant="ghost"
+																	className="size-8 text-slate-400"
+																	aria-label={`View invoice ${inv.invoiceNo}`}
+																	title="View invoice"
+																	onClick={() => setViewInvoice(inv)}
+																>
+																	<HugeiconsIcon icon={Eye} className="size-4" />
+																</Button>
+															</div>
 														</div>
 													</td>
 												</tr>
@@ -732,14 +769,24 @@ export default function AccountsPayablePage() {
 											{invoices.length === 0 ? (
 												<tr>
 													<td className="text-muted-foreground px-3 py-8 text-center" colSpan={6}>
-														No purchase invoices yet.
+														<HugeiconsIcon
+															icon={ReceiptDollarIcon}
+															className="mx-auto mb-2 size-10 opacity-30"
+														/>
+														<p>
+															{search
+																? "No purchase invoices match your search."
+																: "No purchase invoices yet."}
+														</p>
 													</td>
 												</tr>
 											) : null}
 										</tbody>
 									</table>
 								</RecordTableViewport>
-								<RecordPagination {...invoicePagination} itemLabel="purchase invoices" />
+								<div className="px-4 pb-3">
+									<RecordPagination {...invoicePagination} itemLabel="purchase invoices" />
+								</div>
 							</div>
 						) : null}
 
