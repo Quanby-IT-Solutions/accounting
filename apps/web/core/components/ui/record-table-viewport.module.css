@@ -61,3 +61,7 @@
 		display: block;
 	}
 }
+
+.responsive :global([data-slot="skeleton"]) {
+	max-width: 100%;
+}
