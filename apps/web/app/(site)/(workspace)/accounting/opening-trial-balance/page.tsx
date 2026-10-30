@@ -2,7 +2,16 @@
 
 import { useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
+import {
+	Add01Icon,
+	Building03Icon,
+	Delete02Icon,
+	Edit02Icon,
+	SearchIcon,
+} from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 
+import { DirectorySummaryCard } from "@/core/components/directory-summary-card"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
@@ -24,6 +33,7 @@ import {
 	ACCOUNTING_MODULES,
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
+import { ModulePagination } from "@/features/gam/components/module-primitives"
 
 import { SetupLoadingSkeleton } from "../components/setup-loading-skeleton"
 import { SetupOnboardingShell } from "../components/setup-module-page"
@@ -62,6 +72,24 @@ export default function OpeningTrialBalancePage() {
 	const setupProgress = useSetupProgress()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [rows, setRows] = useState<OpeningBalanceRow[]>([])
+	const [search, setSearch] = useState("")
+	const [normalFilter, setNormalFilter] = useState("All")
+	const [page, setPage] = useState(1)
+	const pageSize = 15
+	const filteredRows = useMemo(() => {
+		const query = search.trim().toLowerCase()
+		return rows.filter(
+			row =>
+				(normalFilter === "All" || row.normalBalance === normalFilter) &&
+				(!query ||
+					[row.accountCode, row.accountName, row.notes].some(value =>
+						value.toLowerCase().includes(query)
+					))
+		)
+	}, [rows, search, normalFilter])
+	const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize))
+	const currentPage = Math.min(page, totalPages)
+	const pageRows = filteredRows.slice((currentPage - 1) * pageSize, currentPage * pageSize)
 	const [savedAt, setSavedAt] = useState<string | null>(null)
 	const [finishError, setFinishError] = useState<string | null>(null)
 	const [isSaving, setIsSaving] = useState(false)
@@ -277,97 +305,261 @@ export default function OpeningTrialBalancePage() {
 		)
 	}
 
+	const addBalanceAction = (
+		<Button
+			type="button"
+			size="sm"
+			className="w-full gap-1.5 sm:w-auto"
+			onClick={openAdd}
+			disabled={isSaving || isFinishing || !accounts.length}
+		>
+			<HugeiconsIcon icon={Add01Icon} className="size-4" />
+			Add Opening Balance
+		</Button>
+	)
+
+	const balanceStatus = !rows.length
+		? "No balances entered"
+		: Math.abs(totals.variance) < 0.01
+			? "Balanced"
+			: "Unbalanced"
+
 	const openingBalanceBody = (
 		<>
 			<div className="space-y-4">
-				<div className="bg-background rounded-lg border">
-					<div className="flex flex-col gap-3 border-b p-4 md:flex-row md:items-center md:justify-between">
-						<div>
-							<h2 className="text-base font-semibold">Opening Balances</h2>
-							<p className="text-muted-foreground text-sm">
-								Enter one side only per account. Debit and credit totals must match before sales
-								activity starts.
-							</p>
-						</div>
-						<div className="flex items-center gap-2">
-							<Button onClick={openAdd} disabled={isSaving || isFinishing || !accounts.length}>
-								Add Opening Balance
-							</Button>
-							{savedAt ? (
-								<span className="text-muted-foreground text-xs">Saved {savedAt}</span>
-							) : null}
-						</div>
+				{isOnboarding ? <div className="flex justify-end">{addBalanceAction}</div> : null}
+				<section
+					aria-label="Opening balance summary"
+					className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+				>
+					<DirectorySummaryCard
+						label="Total Debits"
+						value={formatCurrency(totals.debit)}
+						valueClassName="text-lg sm:text-xl"
+					/>
+					<DirectorySummaryCard
+						label="Total Credits"
+						value={formatCurrency(totals.credit)}
+						valueClassName="text-lg sm:text-xl"
+					/>
+					<DirectorySummaryCard
+						label="Difference"
+						value={formatCurrency(totals.variance)}
+						valueClassName={
+							Math.abs(totals.variance) >= 0.01
+								? "text-lg text-red-600 sm:text-xl dark:text-red-400"
+								: "text-lg text-emerald-600 sm:text-xl dark:text-emerald-400"
+						}
+					/>
+					<DirectorySummaryCard label="Accounts" value={rows.length} />
+				</section>
+				<div className="flex flex-wrap items-center justify-between gap-2">
+					<Badge
+						variant={
+							!rows.length
+								? "outline"
+								: Math.abs(totals.variance) < 0.01
+									? "default"
+									: "destructive"
+						}
+					>
+						{balanceStatus}
+					</Badge>
+					{savedAt ? (
+						<span className="text-muted-foreground text-xs">Last saved {savedAt}</span>
+					) : null}
+				</div>
+				<div className="flex flex-wrap items-center gap-2">
+					<div className="relative min-w-0 basis-full sm:min-w-52 sm:flex-1 sm:basis-auto">
+						<HugeiconsIcon
+							icon={SearchIcon}
+							className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-slate-400"
+						/>
+						<Input
+							aria-label="Search opening balances"
+							className="pl-8"
+							placeholder="Search account code, name, or notes…"
+							value={search}
+							onChange={event => {
+								setSearch(event.target.value)
+								setPage(1)
+							}}
+						/>
 					</div>
-					<RecordTableViewport className="">
-						<table className="w-full min-w-[920px] text-sm">
+					<div
+						role="group"
+						aria-label="Normal balance filter"
+						className="bg-background flex gap-1 rounded-lg border p-1"
+					>
+						{["All", "Debit", "Credit"].map(value => (
+							<button
+								key={value}
+								type="button"
+								aria-pressed={normalFilter === value}
+								onClick={() => {
+									setNormalFilter(value)
+									setPage(1)
+								}}
+								className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${normalFilter === value ? "bg-primary text-white" : "dark:hover:bg-muted/65 text-slate-500 hover:bg-slate-100 dark:text-slate-400"}`}
+							>
+								{value}
+							</button>
+						))}
+					</div>
+				</div>
+				<section
+					aria-label="Opening balances"
+					className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs"
+				>
+					<RecordTableViewport label="Opening balances" sizing="natural" stackOnSmallScreens>
+						<table role="table" className="w-full text-sm">
+							<colgroup>
+								<col style={{ width: "24%" }} />
+								<col style={{ width: "14%" }} />
+								<col style={{ width: "16%" }} />
+								<col style={{ width: "16%" }} />
+								<col style={{ width: "16%" }} />
+								<col style={{ width: "14%" }} />
+							</colgroup>
 							<thead>
-								<tr className="bg-muted/60 border-b text-left">
-									<th className="px-3 py-2 font-semibold">Account</th>
-									<th className="px-3 py-2 font-semibold">Normal Balance</th>
-									<th className="px-3 py-2 font-semibold">Debit</th>
-									<th className="px-3 py-2 font-semibold">Credit</th>
-									<th className="px-3 py-2 font-semibold">Notes</th>
-									<th className="px-3 py-2 font-semibold">Actions</th>
+								<tr className="dark:bg-muted/35 border-b bg-gray-50 text-left">
+									<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										Account
+									</th>
+									<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										Normal Balance
+									</th>
+									<th
+										scope="col"
+										className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400"
+									>
+										Debit
+									</th>
+									<th
+										scope="col"
+										className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400"
+									>
+										Credit
+									</th>
+									<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										Notes
+									</th>
+									<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										Actions
+									</th>
 								</tr>
 							</thead>
 							<tbody>
-								{rows.map(row => (
-									<tr key={row.id} className="border-b last:border-0">
-										<td className="px-3 py-3 align-top">
-											<div className="font-medium">{row.accountCode}</div>
-											<div className="text-muted-foreground text-xs">{row.accountName}</div>
+								{pageRows.map(row => (
+									<tr
+										key={row.id}
+										className="hover:bg-muted/60 border-b transition-colors last:border-0"
+									>
+										<td data-label="Account" className="px-4 py-3 align-top">
+											<div>
+												<div className="font-medium">{row.accountCode}</div>
+												<div className="text-muted-foreground text-xs">{row.accountName}</div>
+											</div>
 										</td>
-										<td className="px-3 py-3 align-top">{row.normalBalance || "-"}</td>
-										<td className="px-3 py-3 align-top">{formatCurrency(row.debit)}</td>
-										<td className="px-3 py-3 align-top">{formatCurrency(row.credit)}</td>
-										<td className="px-3 py-3 align-top">{row.notes || "—"}</td>
-										<td className="px-3 py-3">
-											<div className="flex gap-2">
+										<td data-label="Normal Balance" className="px-4 py-3 align-top">
+											{row.normalBalance || "—"}
+										</td>
+										<td data-label="Debit" className="px-4 py-3 text-right align-top tabular-nums">
+											{formatCurrency(row.debit)}
+										</td>
+										<td data-label="Credit" className="px-4 py-3 text-right align-top tabular-nums">
+											{formatCurrency(row.credit)}
+										</td>
+										<td data-label="Notes" className="px-4 py-3 align-top">
+											{row.notes || "—"}
+										</td>
+										<td data-label="Actions" className="px-4 py-3">
+											<div className="flex flex-wrap items-center gap-1">
 												<Button
-													variant="outline"
+													variant="ghost"
+													size="icon"
+													className="size-8 text-slate-400"
+													aria-label={`Edit ${row.accountCode}`}
+													title="Edit"
+													disabled={isSaving || isFinishing}
 													onClick={() => {
 														setEditing(true)
 														setModalError(null)
 														setDraft({ ...row })
 													}}
 												>
-													Edit
+													<HugeiconsIcon icon={Edit02Icon} className="size-4" />
 												</Button>
 												<Button
-													variant="outline"
+													variant="ghost"
+													size="icon"
+													className="hover:text-destructive size-8 text-slate-400"
+													aria-label={`Remove ${row.accountCode}`}
+													title="Remove"
 													disabled={isSaving || isFinishing}
 													onClick={() => removeBalance(row.accountCode)}
 												>
-													Remove
+													<HugeiconsIcon icon={Delete02Icon} className="size-4" />
 												</Button>
 											</div>
 										</td>
 									</tr>
 								))}
-								{!rows.length ? (
+								{!filteredRows.length ? (
 									<tr>
-										<td colSpan={6} className="text-muted-foreground p-8 text-center">
-											No opening balances yet. Add balances for your company accounts. You can
-											return to Accounts to add accounts or apply a preset.
+										<td colSpan={6} className="px-4 py-16 text-center text-slate-400">
+											<HugeiconsIcon
+												icon={Building03Icon}
+												className="mx-auto mb-2 size-10 opacity-30"
+											/>
+											<p className="text-sm">
+												{rows.length
+													? "No opening balances match your filters."
+													: "No opening balances yet."}
+											</p>
+											{rows.length ? (
+												<button
+													type="button"
+													className="text-primary mt-2 text-xs hover:underline"
+													onClick={() => {
+														setSearch("")
+														setNormalFilter("All")
+														setPage(1)
+													}}
+												>
+													Clear filters
+												</button>
+											) : (
+												<p className="mt-1 text-xs">
+													Add your first account balance using the button above.
+												</p>
+											)}
+											{!accounts.length ? (
+												<a
+													href="/accounting/chart-of-accounts"
+													className="text-primary mt-3 inline-block underline"
+												>
+													Set up your chart of accounts first
+												</a>
+											) : null}
 										</td>
 									</tr>
 								) : null}
 							</tbody>
-							<tfoot className="bg-muted/40 border-t">
-								<tr>
-									<th colSpan={2} className="p-3 text-left">
-										Totals
-									</th>
-									<td className="p-3 font-semibold">{formatCurrency(totals.debit)}</td>
-									<td className="p-3 font-semibold">{formatCurrency(totals.credit)}</td>
-									<td colSpan={2} className="p-3">
-										Difference: {formatCurrency(totals.variance)}
-									</td>
-								</tr>
-							</tfoot>
 						</table>
 					</RecordTableViewport>
-				</div>
+					{totalPages > 1 ? (
+						<ModulePagination
+							page={currentPage}
+							totalPages={totalPages}
+							totalItems={filteredRows.length}
+							pageSize={pageSize}
+							pageSizeOptions={[pageSize]}
+							onPageChange={setPage}
+							className="mt-0 px-4 py-3"
+						/>
+					) : null}
+				</section>
 				{finishError ? (
 					<div className="border-destructive/40 bg-destructive/5 text-destructive rounded-lg border p-3 text-sm">
 						{finishError}
@@ -504,14 +696,7 @@ export default function OpeningTrialBalancePage() {
 			title={accountingModule.title}
 			description={accountingModule.description}
 			breadcrumbs={breadcrumbs}
-			headerChildren={
-				<div className="flex flex-wrap items-center gap-2">
-					<Badge variant={Math.abs(totals.variance) < 0.01 ? "default" : "destructive"}>
-						{Math.abs(totals.variance) < 0.01 ? "Balanced" : "Unbalanced"}
-					</Badge>
-					<Badge variant="outline">{rows.length} accounts</Badge>
-				</div>
-			}
+			headerChildren={addBalanceAction}
 		>
 			{openingBalanceBody}
 		</PsmsModulePage>
