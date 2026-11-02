@@ -1,0 +1,74 @@
+import assert from "node:assert/strict"
+import { execFileSync, spawnSync } from "node:child_process"
+import { resolve } from "node:path"
+import test from "node:test"
+
+const repoRoot = resolve(import.meta.dirname, "../..")
+const composeAvailable =
+	spawnSync("docker", ["compose", "version"], { stdio: "ignore" }).status === 0
+const token = "synthetic-compose-validation-token-000000000"
+
+function deploymentConfig(settings = {}) {
+	// Ignore real deployment env files and never render service secrets.
+	const env = { ...process.env, PADDLEOCR_TOKEN: token }
+	for (const key of ["APP_URL", "GATEWAY_BIND", "GATEWAY_PORT"]) delete env[key]
+	return JSON.parse(
+		execFileSync(
+			"docker",
+			["compose", "--env-file", "/dev/null", "config", "--no-env-resolution", "--format", "json"],
+			{ cwd: repoRoot, env: { ...env, ...settings }, encoding: "utf8" }
+		)
+	)
+}
+
+for (const [label, settings, origin] of [
+	["default domain", {}, "https://qaccounting.quanbyit.com"],
+	["custom domain", { APP_URL: "https://accounts.example.test" }, "https://accounts.example.test"],
+]) {
+	test(
+		`Compose keeps browser URLs, auth and internal upstream consistent for ${label}`,
+		{
+			skip: !composeAvailable && "Docker Compose CLI is unavailable",
+		},
+		() => {
+			const { web, backend, "ocr-worker": worker } = deploymentConfig(settings).services
+			for (const values of [web.build.args, web.environment]) {
+				assert.equal(values.NEXT_PUBLIC_APP_URL, origin)
+				assert.equal(values.NEXT_PUBLIC_API_BASE_URL, `${origin}/api`)
+				assert.equal(values.NEXT_PUBLIC_API_VERSION, "v1")
+			}
+			assert.equal(web.environment.API_BASE_URL, "http://backend:3000/api")
+			assert.equal(web.environment.API_VERSION, "v1")
+			for (const key of ["CORS_ORIGINS", "BETTER_AUTH_TRUSTED_ORIGINS", "FRONTEND_URL"]) {
+				assert.equal(backend.environment[key], origin)
+			}
+			assert.equal(backend.environment.PADDLEOCR_TOKEN, token)
+			assert.equal(worker.environment.PADDLEOCR_TOKEN, token)
+		}
+	)
+}
+
+test(
+	"Compose publishes only the private gateway, with an explicit load balancer override",
+	{
+		skip: !composeAvailable && "Docker Compose CLI is unavailable",
+	},
+	() => {
+		const { services } = deploymentConfig()
+		for (const name of ["web", "backend", "ocr-worker"]) {
+			assert.equal(services[name].ports?.length ?? 0, 0, `${name} must remain internal`)
+		}
+		assert.equal(services.gateway.ports.length, 1)
+		assert.equal(services.gateway.ports[0].host_ip, "127.0.0.1")
+		assert.equal(services.gateway.ports[0].published, "8080")
+		assert.equal(services.gateway.ports[0].target, 80)
+		assert.ok(
+			services.gateway.volumes.some(
+				volume => volume.target === "/etc/nginx/conf.d/default.conf" && volume.read_only
+			)
+		)
+		const remote = deploymentConfig({ GATEWAY_BIND: "0.0.0.0", GATEWAY_PORT: "8088" })
+		assert.equal(remote.services.gateway.ports[0].host_ip, "0.0.0.0")
+		assert.equal(remote.services.gateway.ports[0].published, "8088")
+	}
+)

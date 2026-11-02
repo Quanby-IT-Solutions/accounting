@@ -8,6 +8,14 @@ comes from the authenticated API. Keep the frontend HTTPS origin in both
 
 ## Local development and Docker Compose
 
+Docker Compose publishes only the gateway at `127.0.0.1:8080` by default. It
+routes `/socket.io` and `/socket.io/*` directly to `backend:3000`, preserving
+cookies and WebSocket upgrades. All other requests, including `/api/*`, reach
+`web:3001`, whose API adapters resolve their backend upstream at runtime. Web,
+backend and OCR ports are not published on the host. Root `APP_URL` configures
+the shared public origin; rebuild the web image after changing it.
+
+Outside the Compose gateway, the Next.js rewrite provides a fallback:
 The external rewrite in `apps/web/next.config.ts` forwards `/socket.io/:path*`
 including WebSocket upgrades and cookies. Its default backend is
 `http://localhost:3000` in development and `http://backend:3000` in production
@@ -28,17 +36,28 @@ cannot accept WebSocket upgrades.
 
 ## EC2 nginx
 
-Include `aws/nginx/qaccounting-realtime.conf` **inside the existing HTTPS server**
-for the frontend hostname. Keep its existing web and API locations. That location
-forwards `/socket.io/` to backend port 3000, preserving cookies and upgrade
-headers. Adapt the upstream only when the backend is on another machine. Check
-the nginx configuration with `nginx -t` before reloading it.
+Include `aws/nginx/qaccounting-gateway.conf` **inside the existing HTTPS server**
+for `qaccounting.quanbyit.com`. Replace previous root, API and Socket.IO proxy
+locations so every path reaches `127.0.0.1:8080`; stale locations pointing to host
+ports 3000 or 3001 will fail. Keep the HTTPS certificate and HTTP redirect in the
+host configuration. Check `nginx -t` before reloading it.
+
+The older `qaccounting-realtime.conf` snippet now also points to gateway port
+8080. It is unnecessary when using the complete gateway location. If changing
+`GATEWAY_PORT`, update the host upstream to match.
+
+For an external TLS load balancer, publish the gateway with
+`GATEWAY_BIND=0.0.0.0`, restrict its port to that load balancer, and forward all
+paths to it with the public `Host` and `X-Forwarded-Proto: https`. The gateway
+preserves the forwarded scheme and handles the Socket.IO/backend split.
 
 ## ECS and an Application Load Balancer
 
-Add a higher-priority listener path rule `/socket.io/*` forwarding to the backend
-target group (port 3000). Keep `/api/*` forwarding to the backend and the default
-rule forwarding to the web target group. Apply these rules to the HTTPS listener.
+For the Compose topology behind an ALB, use the gateway target for every path.
+For separately deployed ECS services, add a higher-priority listener path rule
+`/socket.io/*` forwarding to the backend target group (port 3000), and forward
+other paths, including `/api/*`, to the web target group so its API adapters stay
+in the request path. Apply these rules to the HTTPS listener.
 Use an idle timeout greater than the Socket.IO ping interval plus ping timeout;
 75 seconds accommodates the current defaults.
 

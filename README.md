@@ -61,28 +61,47 @@ Authenticated workspace pages share a company-scoped realtime connection. Succes
 
 ## Deployment
 
-Docker Compose runs the web application, backend and private OCR worker. Set a private `PADDLEOCR_TOKEN` of at least 32 characters in the deployment environment, matching the backend and worker. Configure the application environment files before building.
+Docker Compose serves the application through one gateway: `https://qaccounting.quanbyit.com` for the frontend and `https://qaccounting.quanbyit.com/api/v1` for the API. The gateway is published at `127.0.0.1:8080` by default; web port `3001`, backend port `3000` and the OCR worker remain inside the Docker network.
+
+For a new deployment, create the root Compose environment file:
+
+```sh
+cp .env.example .env
+```
+
+Set `APP_URL=https://qaccounting.quanbyit.com` in that file, using the public origin without a path or trailing slash. Replace the `PADDLEOCR_TOKEN` placeholder with a private random token of at least 32 characters. Preserve an existing root `.env` and add these settings to it instead of overwriting it. Configure the database, authentication secret and other required settings in `apps/backend/.env` and `apps/web/.env` before building.
+
+Point the hostname's DNS record to your deployment and configure a valid HTTPS certificate on the host nginx or load balancer. For host nginx, include [the gateway location](aws/nginx/qaccounting-gateway.conf) inside the existing HTTPS virtual host for `qaccounting.quanbyit.com`. Replace its previous root, API and Socket.IO proxy locations so **all paths** reach `http://127.0.0.1:8080`; check `nginx -t` before reloading. Keep the existing certificate configuration and HTTP-to-HTTPS redirect. Docker does not provision DNS or certificates.
+
+Then build and start the stack:
 
 ```sh
 pnpm docker:build:production
 ```
 
-The script builds images sequentially, provisions OCR models into a persistent volume and starts the services. The worker has no published host port. AWS deployment configuration is in `aws/`.
+The script builds images sequentially, provisions OCR models into a persistent volume and starts the services. Compose uses `APP_URL` for the web's public build arguments and for the backend's `CORS_ORIGINS`, `BETTER_AUTH_TRUSTED_ORIGINS` and `FRONTEND_URL`. Rebuild the web image when changing `APP_URL`, because Next.js embeds public URLs during the build. The internal API address stays `http://backend:3000/api` with `API_VERSION=v1`; do not replace it with the public hostname.
 
-The web service proxies `/api/v1` at request time. Set its server-only `API_BASE_URL` to the backend service, such as `http://backend:3000/api` in Compose (already configured in `docker-compose.yml`), and `API_VERSION=v1`. This value is read when the container starts, so an image built with public URLs does not freeze the proxy destination. Keep the public frontend URL and API URL separate from this internal upstream.
+The gateway sends `/socket.io` and `/socket.io/*` to the backend and other paths to the web application. The web's existing API routes forward requests to the backend at runtime and preserve its setup, accounting, OCR and workspace aliases. Keep these adapters in the request path when configuring an external proxy.
 
-On the EC2 reverse proxy, the HTTPS virtual host for `qaccounting.quanbyit.com` must reach the web service on port `3001`, whose same-origin `/api/v1` proxy reaches the backend on port `3000`. Any separately configured backend hostname must reach port `3000` and must not serve Next.js HTML. A cookie-free request to `/api/v1/auth/ok` should return JSON `{ "ok": true }`. A `400 Request Header Or Cookie Too Large` response without cookies can indicate a proxy loop; increasing header limits does not repair the upstream mapping.
+If TLS terminates at an external load balancer, set `GATEWAY_BIND=0.0.0.0` and route its target traffic to `GATEWAY_PORT` (default `8080`). Restrict access to that port to the load balancer with your firewall/security group. The TLS proxy must set `Host` and `X-Forwarded-Proto: https`; the gateway preserves the forwarded scheme. Route every application path to this gateway target, including `/api/*` and `/socket.io/*`.
 
-For an existing Compose deployment, rebuild and replace only the web service after updating the source:
+After rollout, verify the public entry point without supplying cookies:
 
 ```sh
-docker compose build web
-docker compose up -d --no-deps web
+curl -I https://qaccounting.quanbyit.com/
+curl -fsS https://qaccounting.quanbyit.com/api/v1/auth/ok
+curl -fsS https://qaccounting.quanbyit.com/api/v1/health
+curl -fsS 'https://qaccounting.quanbyit.com/socket.io/?EIO=4&transport=polling'
+```
+
+The auth check should return JSON `{ "ok": true }`; the Socket.IO check should return an Engine.IO opening packet rather than HTML. Sign in through the browser and verify a setup page and a WebSocket connection. For internal upstream diagnostics:
+
+```sh
 docker compose exec -T web printenv API_BASE_URL API_VERSION
 docker compose exec -T web node -e 'fetch("http://backend:3000/api/v1/auth/ok").then(async r => console.log(r.status, await r.text())).catch(e => { console.error(e.code ?? e.name); process.exitCode = 1 })'
 ```
 
-Backend startup and database connectivity must both succeed before login can work. `/api/v1/auth/ok` does not check the database; inspect `checks.database.status` in `/api/v1/health` as well. Keep `NODE_ENV=production` and omit `DB_ALLOW_UNVERIFIED_TLS_IN_DEVELOPMENT` from production. Database certificate verification is enabled by default. Include `https://qaccounting.quanbyit.com` in both `CORS_ORIGINS` and `BETTER_AUTH_TRUSTED_ORIGINS`. Rebuilding the web service does not change the backend's TLS or origin configuration. No database push or seed is part of this rollout.
+Backend startup and database connectivity must both succeed before login can work. `/api/v1/auth/ok` does not check the database; inspect `checks.database.status` in `/api/v1/health` as well. A cookie-free `400 Request Header Or Cookie Too Large` response can indicate a proxy loop; correct the upstream mapping. Keep `NODE_ENV=production` and omit `DB_ALLOW_UNVERIFIED_TLS_IN_DEVELOPMENT` from production. Database certificate verification is enabled by default. No database push or seed is part of this rollout.
 
 When the health response reports `database: down` but only shows Drizzle's `Failed query` wrapper, run `sh scripts/check-production-db.sh` from the deployed project directory. This executes only `SELECT 1` in a separate backend-container process and prints safe configuration flags and underlying error codes. It does not print credentials, reset data, or change the application process.
 
