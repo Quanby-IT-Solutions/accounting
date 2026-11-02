@@ -348,6 +348,9 @@ async function templateFixture(companyDraft, storedTemplate, { savedVatRegistrat
 					},
 				}),
 			},
+			"@/features/sales-invoice-official-receipt/components/invoice-series-setup": {
+				InvoiceFooterSettings: "InvoiceFooterSettings",
+			},
 			"@/features/sales-invoice-official-receipt/components/receipt-template-editor": {
 				ReceiptTemplateEditor,
 			},

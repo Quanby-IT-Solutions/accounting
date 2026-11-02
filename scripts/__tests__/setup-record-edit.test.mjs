@@ -45,6 +45,8 @@ function loadSource(path, modules, fetch, globals = {}) {
 			require(name) {
 				if (name === "sonner") return { toast: { success: () => {} } }
 				if (Object.hasOwn(modules, name)) return modules[name]
+				if (name.endsWith(".module.css"))
+					return { __esModule: true, default: new Proxy({}, { get: (_, key) => String(key) }) }
 				if (name === "@repo/contracts/company-readiness")
 					return loadSource("packages/contracts/src/company-readiness.ts", {}, fetch)
 				if (name === "../components/setup-preset-panel")
