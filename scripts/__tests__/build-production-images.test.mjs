@@ -35,7 +35,7 @@ printf '%s\\n' "$*" >> "$DOCKER_CALL_LOG"
 
 	assert.deepEqual((await readFile(dockerLog, "utf8")).trim().split("\n"), [
 		"compose build ocr-worker",
-		"compose run --rm --no-deps ocr-worker python -m worker --download-models",
+		"compose run --rm --no-deps ocr-worker python -m worker --ensure-models",
 		"compose build backend",
 		"compose build web",
 		"compose up -d --no-build",

@@ -81,6 +81,18 @@ pnpm docker:build:production
 
 The script builds images sequentially, provisions OCR models into a persistent volume and starts the services. Compose uses `APP_URL` for the web's public build arguments and for the backend's `CORS_ORIGINS`, `BETTER_AUTH_TRUSTED_ORIGINS` and `FRONTEND_URL`. Rebuild the web image when changing `APP_URL`, because Next.js embeds public URLs during the build. The internal API address stays `http://backend:3000/api` with `API_VERSION=v1`; do not replace it with the public hostname.
 
+When starting directly with `docker compose up -d`, the OCR worker also prepares missing models automatically before serving. A valid persistent cache skips provisioning. The backend, web and gateway start independently of OCR readiness; scanning reports unavailable while models download or initialize, and login and other accounting features can start normally.
+
+For an existing worker image reporting `Local model ... is missing`, provision its cache once from the deployed project directory, preserving the same Compose project/volume:
+
+```sh
+docker compose stop ocr-worker
+docker compose run --rm --no-deps ocr-worker python -m worker --download-models
+docker compose up -d
+```
+
+The download requires outbound network access. Keep the model volume across restarts; removing it requires provisioning again. If provisioning fails, inspect `docker compose logs --tail=80 ocr-worker` before retrying.
+
 The gateway sends `/socket.io` and `/socket.io/*` to the backend and other paths to the web application. The web's existing API routes forward requests to the backend at runtime and preserve its setup, accounting, OCR and workspace aliases. Keep these adapters in the request path when configuring an external proxy.
 
 If TLS terminates at an external load balancer, set `GATEWAY_BIND=0.0.0.0` and match `GATEWAY_PORT` to its existing frontend target port (default `3001`). Restrict access to that port to the load balancer with your firewall/security group. The TLS proxy must set `Host` and `X-Forwarded-Proto: https`; the gateway preserves the forwarded scheme. Every application path must reach this gateway target, including `/api/*` and `/socket.io/*`.

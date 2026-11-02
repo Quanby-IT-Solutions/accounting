@@ -49,6 +49,28 @@ for (const [label, settings, origin] of [
 }
 
 test(
+	"Compose starts the core app without waiting for OCR model readiness",
+	{
+		skip: !composeAvailable && "Docker Compose CLI is unavailable",
+	},
+	() => {
+		const { services } = deploymentConfig()
+		const visited = new Set()
+		function checkDependencies(name) {
+			if (visited.has(name)) return
+			visited.add(name)
+			for (const dependency of Object.keys(services[name].depends_on ?? {})) {
+				assert.notEqual(dependency, "ocr-worker", `${name} must not wait for OCR startup`)
+				checkDependencies(dependency)
+			}
+		}
+		for (const name of ["backend", "web", "gateway"]) checkDependencies(name)
+		assert.ok(services["ocr-worker"].healthcheck.test.some(value => value.includes("/ready")))
+		assert.equal(services["ocr-worker"].restart, "unless-stopped")
+	}
+)
+
+test(
 	"Compose preserves both nginx upstream ports through the gateway and keeps app containers private",
 	{
 		skip: !composeAvailable && "Docker Compose CLI is unavailable",

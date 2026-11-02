@@ -15,7 +15,7 @@ export PADDLEOCR_MODEL_DIR="$PWD/.cache/models"
 .venv/bin/python -m worker
 ```
 
-Model provisioning downloads the official PP-OCRv5 mobile detection and recognition weights, selected for CPU response times. This is an explicit installation step; normal service startup and recognition use those local files. Keep the cache between restarts. For an offline installation, provision and verify the cache beforehand, then copy the complete model cache to the target machine.
+Model provisioning downloads the official PP-OCRv5 mobile detection and recognition weights, selected for CPU response times. The local Python serving command requires those files to be installed first; the Docker entrypoint prepares missing models automatically before starting the HTTP server. Recognition uses only the local files. Keep the cache between restarts. For an offline installation, provision and verify the cache beforehand, then copy the complete model cache to the target machine.
 
 The worker listens on `127.0.0.1:8001` by default. Run one process so the models stay warm and memory usage remains bounded. The backend's default worker URL matches this address.
 
@@ -27,7 +27,7 @@ curl --fail http://127.0.0.1:8001/ready
 
 ## Docker
 
-The root deployment script builds the image, provisions models into a persistent volume, and starts the application. Set a private `PADDLEOCR_TOKEN` of at least 32 characters in the deployment environment before running:
+The root deployment script builds the image, prepares missing models in a persistent volume, and starts the application. Direct `docker compose up -d` also prepares missing models automatically in the worker container. A valid cache skips provisioning. Set a private `PADDLEOCR_TOKEN` of at least 32 characters in the deployment environment before running:
 
 ```sh
 pnpm docker:build:production
@@ -40,6 +40,10 @@ docker compose build ocr-worker
 docker compose run --rm --no-deps ocr-worker python -m worker --download-models
 docker compose up -d ocr-worker
 ```
+
+Use `python -m worker --ensure-models` for an idempotent cache check that provisions only missing models and validates the resulting files. `--download-models` explicitly invokes provisioning even when a cache already exists. Downloads need outbound network access; the HTTP server starts only after model preparation succeeds.
+
+The backend, web and gateway do not wait for worker readiness. Login and other accounting features can start while OCR is downloading, initializing or unavailable. Scanning remains unavailable until `/ready` succeeds. For an older worker image reporting a missing model, stop it, run the provisioning command above using the same Compose project, and start the stack again. Preserve the `paddleocr-models` volume.
 
 The non-root container shares a private network with the backend and has no published host port. Never expose it directly to end users. Backend and worker must have the same token. The application endpoint retains the user's existing session authentication.
 

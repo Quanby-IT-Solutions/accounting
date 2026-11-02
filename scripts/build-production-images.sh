@@ -5,7 +5,7 @@ printf '%s\n' "Building the local PaddleOCR worker image..."
 docker compose build ocr-worker
 
 printf '%s\n' "Preparing local PaddleOCR models..."
-docker compose run --rm --no-deps ocr-worker python -m worker --download-models
+docker compose run --rm --no-deps ocr-worker python -m worker --ensure-models
 
 printf '%s\n' "Building backend image..."
 docker compose build backend

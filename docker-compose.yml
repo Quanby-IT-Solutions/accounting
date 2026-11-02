@@ -91,9 +91,8 @@ services:
       - apps/backend/.env
     networks:
       - app-network
-    depends_on:
-      ocr-worker:
-        condition: service_healthy
+    # OCR is optional at request time. Its model download/readiness must not
+    # prevent login or accounting from starting.
     healthcheck:
       test:
         [
