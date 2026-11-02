@@ -9,7 +9,6 @@
   <line x1="80" y1="350" x2="820" y2="350" stroke="#10213b" stroke-width="2"/>
   <text x="80" y="405" font-family="Arial, sans-serif" font-size="20" font-weight="700">BILL TO</text>
   <text x="80" y="442" font-family="Arial, sans-serif" font-size="21">Quanby Solutions Inc.</text>
-  <text x="80" y="475" font-family="Arial, sans-serif" font-size="18" fill="#475569">Unit 1201 Ortigas Center, Pasig City</text>
   <rect x="80" y="540" width="740" height="65" fill="#e8eef8" stroke="#10213b"/>
   <text x="100" y="580" font-family="Arial, sans-serif" font-size="19" font-weight="700">DESCRIPTION</text>
   <text x="560" y="580" font-family="Arial, sans-serif" font-size="19" font-weight="700">QTY</text>

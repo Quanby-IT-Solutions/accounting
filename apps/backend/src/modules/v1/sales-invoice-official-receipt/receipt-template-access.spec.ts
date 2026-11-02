@@ -84,4 +84,41 @@ describe("receipt template company access", () => {
 		expect(blank.sellerRegisteredName).toBe("")
 		expect(blank.logoUrl).toBe("")
 	})
+	it.each(["saved", "unsaved"])(
+		"returns a blank address for %s templates when the company retains the historical demo address",
+		state => {
+			const { service } = fixture("own-company")
+			const legacyAddress = "Unit 1201 Ortigas Center, Pasig City, Metro Manila"
+			const map = (service as any).mapReceiptTemplate.bind(service)
+			const result = map(
+				state === "saved"
+					? {
+							companyId: "own-company",
+							templateType: "vat_invoice",
+							sellerAddress: legacyAddress,
+						}
+					: null,
+				{ id: "own-company", businessAddress: legacyAddress },
+				"vat_invoice"
+			)
+			expect(result.sellerAddress).toBe("")
+		}
+	)
+	it("preserves custom company and saved template addresses", () => {
+		const { service } = fixture("own-company")
+		const company = { id: "own-company", businessAddress: "81 Acacia Street" }
+		const map = (service as any).mapReceiptTemplate.bind(service)
+		expect(map(null, company, "vat_invoice").sellerAddress).toBe(company.businessAddress)
+		expect(
+			map(
+				{
+					companyId: "own-company",
+					templateType: "vat_invoice",
+					sellerAddress: "42 Cedar Avenue",
+				},
+				company,
+				"vat_invoice"
+			).sellerAddress
+		).toBe("42 Cedar Avenue")
+	})
 })

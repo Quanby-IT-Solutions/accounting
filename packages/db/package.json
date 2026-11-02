@@ -39,6 +39,7 @@
 		"apply-custom-migrations": "tsx src/apply-custom-migrations.ts",
 		"repair:auth": "tsx src/repair-auth.ts",
 		"repair:company-profile": "tsx src/repair-company-profile.ts",
+		"repair:addresses": "tsx src/repair-legacy-addresses.ts",
 		"push": "pnpm build && tsx src/fix-enum.ts && drizzle-kit push && pnpm apply-custom-migrations",
 		"studio": "pnpm build && drizzle-kit studio",
 		"generate": "pnpm build && drizzle-kit generate",

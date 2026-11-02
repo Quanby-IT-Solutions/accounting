@@ -2304,7 +2304,7 @@ export class SalesInvoiceOfficialReceiptService {
 					: ""),
 			sellerRegisteredName: company.legalName || "",
 			sellerTin: publicCompanyTin(company.tin),
-			sellerAddress: company.businessAddress || "",
+			sellerAddress: replaceLegacyQuanbyTemplateValue(company.businessAddress, ""),
 			documentTitle:
 				templateType === "payment_receipt"
 					? "Payment Receipt"

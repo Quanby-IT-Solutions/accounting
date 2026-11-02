@@ -127,4 +127,13 @@ The script builds the backend before changing configuration, privately backs up 
 
 Generated exports, screenshots, temporary files and local assistant configuration are excluded from version control. Application logos, fonts and BIR PDF templates are runtime assets and remain in the repository.
 
+The retired demo address has been removed from seed data and the sample invoice. For databases already containing it, rebuild and replace the backend from the updated source, then run the targeted cleanup from the deployed project directory:
+
+```sh
+sh scripts/remove-legacy-addresses.sh
+sh scripts/remove-legacy-addresses.sh --apply
+```
+
+The first command reports matching counts. `--apply` backs up and clears only the known demo address in company, provider, branch and receipt-template settings and unfiled draft BIR forms, in one transaction. It preserves other addresses, issued documents, finalized forms, stored PDFs and audit history. Enter the correct registered address in Company Profile before issuing new documents. This cleanup does not run seeds or reset any business records.
+
 The October 2026 VAPT fixes and their deployment procedure are documented in [VAPT remediation](docs/security/vapt-remediation-2026-10.md). For an existing Compose deployment, `sh scripts/rollout-vapt-fixes.sh` rebuilds and replaces only the web and backend services without schema changes, seeds, resets or volume removal. New passwords require backend HTTPS access to the Pwned Passwords screening service; existing logins are unaffected.

@@ -910,7 +910,7 @@ test("placeholder registration and zero ZIP values are highlighted without flagg
 	for (const key of ["businessAddress", "zipCode", "ptuAccreditationNo"])
 		assertProfileIssue(fixture, key)
 	assertProfileIssue(fixture, "posSupplierAccreditationNo", false)
-	fixture.set("businessAddress", "Unit 2, 100 Ortigas Avenue, Pasig City")
+	fixture.set("businessAddress", "Unit 2, 100 Acacia Street, Quezon City")
 	fixture.set("zipCode", "1605")
 	fixture.set("ptuAccreditationNo", "")
 	for (const key of ["businessAddress", "zipCode", "ptuAccreditationNo"])
