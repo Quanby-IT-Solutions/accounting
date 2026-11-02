@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from io import BytesIO
+import math
 import warnings
 
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -57,8 +58,10 @@ def _decode_pdf(data: bytes, settings: Settings) -> DecodedDocument:
                 if width <= 0 or height <= 0 or max(width, height) > 14400:
                     raise DocumentError(413, "The PDF page dimensions exceed the processing limit.")
                 # Render directly at a bounded resolution, avoiding a large intermediate bitmap.
-                scale = min(2.0, settings.max_side / max(width, height))
-                _check_dimensions(int(width * scale) + 1, int(height * scale) + 1, settings)
+                # Preserve small print up to 300 DPI, bounded by the same maximum
+                # side and pixel limits as uploaded images (PDF sizes are points).
+                scale = min(300 / 72, settings.max_side / max(width, height))
+                _check_dimensions(math.ceil(width * scale), math.ceil(height * scale), settings)
                 bitmap = page.render(scale=scale)
                 try:
                     result = _finish(bitmap.to_pil().copy(), settings)

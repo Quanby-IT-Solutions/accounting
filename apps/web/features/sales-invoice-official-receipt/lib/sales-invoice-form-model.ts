@@ -1,7 +1,9 @@
 import {
+	INVOICE_OCR_FIELD_ALIASES,
 	invoiceOcrAmountMismatch,
 	invoiceOcrField,
 	invoiceOcrLines,
+	matchInvoiceOcrParty,
 	normalizeInvoiceOcrDate,
 	parseInvoiceOcrNumber,
 } from "../../source-document-ocr/lib/invoice-ocr-mapping"
@@ -33,6 +35,7 @@ export type InvoiceTaxOption = {
 
 type OcrValue = {
 	value: string | null
+	source?: string
 }
 
 export type SalesInvoiceOcrInput = {
@@ -152,41 +155,30 @@ export function normalizeSalesInvoiceOcr(input: SalesInvoiceOcrInput) {
 		const parsed = parseInvoiceOcrNumber(field(...keys))
 		return parsed === null || parsed < 0 ? "" : parsed.toFixed(2)
 	}
-	const rawDate = field("document_date", "invoice_date", "transaction_date")
-	const rawDueDate = field("due_date", "payment_due_date")
+	const rawDate = field(...INVOICE_OCR_FIELD_ALIASES.document_date)
+	const rawDueDate = field(...INVOICE_OCR_FIELD_ALIASES.due_date)
 	return {
 		documentType: invoiceOcrDocumentType(input),
 		salesType: invoiceOcrSalesType(input),
-		customerName: field("customer_name", "buyer_name", "sold_to_name", "sold_to", "billed_to"),
-		customerTin: field("customer_tin", "buyer_tin", "sold_to_tin"),
-		customerAddress: field(
-			"customer_address",
-			"buyer_address",
-			"billing_address",
-			"sold_to_address"
-		),
+		customerName: field(...INVOICE_OCR_FIELD_ALIASES.customer_name),
+		customerTin: field(...INVOICE_OCR_FIELD_ALIASES.customer_tin),
+		customerAddress: field(...INVOICE_OCR_FIELD_ALIASES.customer_address),
 		transactionDate: normalizeInvoiceOcrDate(rawDate),
 		dueDate: normalizeInvoiceOcrDate(rawDueDate),
 		dateNeedsReview: Boolean(rawDate && !normalizeInvoiceOcrDate(rawDate)),
 		dueDateNeedsReview: Boolean(rawDueDate && !normalizeInvoiceOcrDate(rawDueDate)),
 		businessStyle: field("business_style"),
-		terms: field("terms", "payment_terms"),
+		terms: field(...INVOICE_OCR_FIELD_ALIASES.terms),
 		oscaPwdIdNo: field("osca_pwd_id_no"),
 		cardholderSignature: field("cardholder_signature"),
 		scPwdDiscount: amount("sc_pwd_discount"),
 		withholdingTax: amount("withholding_tax"),
 		additionalVat: amount("additional_vat"),
-		invoiceNumber: field(
-			"invoice_number",
-			"document_number",
-			"sales_invoice_number",
-			"service_invoice_number",
-			"reference_number"
-		),
+		invoiceNumber: field(...INVOICE_OCR_FIELD_ALIASES.invoice_number),
 		vatableSales: amount("vatable_sales"),
 		vatExemptSales: amount("vat_exempt_sales"),
 		vatZeroRatedSales: amount("vat_zero_rated_sales"),
-		vatAmount: amount("vat_amount", "tax_amount"),
+		vatAmount: amount(...INVOICE_OCR_FIELD_ALIASES.vat_amount),
 		totalSalesVatInclusive: amount("total_sales_vat_inclusive", "total_amount"),
 		totalAmountDue: amount("total_amount_due", "total_amount"),
 		lines: invoiceOcrLines(input).map((line, index) =>
@@ -197,6 +189,39 @@ export function normalizeSalesInvoiceOcr(input: SalesInvoiceOcrInput) {
 				productServiceName: line.description,
 			})
 		),
+	}
+}
+
+export function reconcileSalesInvoiceOcrCustomer<
+	T extends {
+		customerId: string
+		customerName: string
+		customerTin: string
+		customerAddress: string
+	},
+>(
+	current: T,
+	customers: Array<{
+		id: string
+		name: string
+		tin?: string | null
+		address?: string | null
+		status: string
+	}>
+): T {
+	if (current.customerId) return current
+	const customer = matchInvoiceOcrParty(
+		customers.filter(item => item.status === "Active"),
+		current.customerName,
+		current.customerTin
+	)
+	if (!customer) return current
+	return {
+		...current,
+		customerId: customer.id,
+		customerName: current.customerName || customer.name,
+		customerTin: current.customerTin || customer.tin || "",
+		customerAddress: current.customerAddress || customer.address || "",
 	}
 }
 
@@ -241,20 +266,38 @@ export function invoiceOcrSalesType(input: SalesInvoiceOcrInput) {
 
 export function inferInvoiceOcrTax(
 	lines: SalesInvoiceEditorLine[],
-	source: { total: string; vat: string }
+	source: { total: string; vat: string },
+	input?: SalesInvoiceOcrInput
 ) {
 	if (!lines.length || !source.total || !source.vat || Number(source.vat) <= 0) return null
 	if (lines.some(line => !line.quantity || !line.unitPrice)) return null
+	if (
+		input &&
+		["vat_exempt_sales", "vat_zero_rated_sales"].some(key => {
+			const raw = invoiceOcrField(input, key)
+			return raw !== "" && parseInvoiceOcrNumber(raw) !== 0
+		})
+	)
+		return null
+	const rawVatableSales = input ? invoiceOcrField(input, "vatable_sales") : ""
+	const vatableSales = parseInvoiceOcrNumber(rawVatableSales)
+	if (rawVatableSales && (vatableSales === null || vatableSales < 0)) return null
 	const lineTotal = lines.reduce(
 		(sum, line) =>
 			sum + Number(line.quantity) * Number(line.unitPrice) - Number(line.discountAmount),
 		0
 	)
 	const vat = Number(source.vat)
-	if (lineTotal <= 0) return null
-	if (!invoiceOcrAmountMismatch(lineTotal + vat, source.total))
+	if (!Number.isFinite(lineTotal) || !Number.isFinite(vat) || lineTotal <= 0) return null
+	const matchesPrintedBase = (base: number) =>
+		!rawVatableSales || !invoiceOcrAmountMismatch(base, String(vatableSales))
+	if (!invoiceOcrAmountMismatch(lineTotal + vat, source.total) && matchesPrintedBase(lineTotal))
 		return { priceBasis: "exclusive" as const, rate: vat / lineTotal }
-	if (vat < lineTotal && !invoiceOcrAmountMismatch(lineTotal, source.total))
+	if (
+		vat < lineTotal &&
+		!invoiceOcrAmountMismatch(lineTotal, source.total) &&
+		matchesPrintedBase(lineTotal - vat)
+	)
 		return { priceBasis: "inclusive" as const, rate: vat / (lineTotal - vat) }
 	return null
 }

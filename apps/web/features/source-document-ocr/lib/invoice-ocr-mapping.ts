@@ -1,19 +1,53 @@
 export type InvoiceOcrInput = {
-	fields: Record<string, { value: string | null }>
+	fields: Record<string, { value: string | null; source?: string }>
 	tables: Array<{ headers: string[]; rows: string[][] }>
 }
 
-export function invoiceOcrField(input: InvoiceOcrInput, ...keys: string[]) {
+export const INVOICE_OCR_FIELD_ALIASES = {
+	invoice_number: [
+		"invoice_number",
+		"document_number",
+		"sales_invoice_number",
+		"service_invoice_number",
+		"reference_number",
+	],
+	document_date: ["document_date", "invoice_date", "transaction_date"],
+	due_date: ["due_date", "payment_due_date"],
+	customer_name: ["customer_name", "buyer_name", "sold_to_name", "sold_to", "billed_to"],
+	customer_tin: ["customer_tin", "buyer_tin", "sold_to_tin"],
+	customer_address: ["customer_address", "buyer_address", "billing_address", "sold_to_address"],
+	vendor_name: ["vendor_name", "supplier_name", "seller_name", "issued_by"],
+	vendor_tin: ["vendor_tin", "supplier_tin", "seller_tin"],
+	vendor_address: ["vendor_address", "supplier_address", "seller_address"],
+	terms: ["terms", "payment_terms"],
+	total_amount_due: ["total_amount_due", "total_amount", "total_sales_vat_inclusive"],
+	vat_amount: ["vat_amount", "tax_amount"],
+} as const
+
+export function invoiceOcrFieldEntry<T extends { value: string | null; source?: string }>(
+	input: { fields: Record<string, T> },
+	...keys: string[]
+): T | undefined {
+	// A reviewed value, including an intentional blank, stops fallback to OCR aliases.
+	// Otherwise clearing "customer_name" would restore the original "buyer_name".
 	for (const key of keys) {
-		const exact = input.fields[key]?.value?.trim()
-		if (exact) return exact
+		const manual = Object.entries(input.fields).find(
+			([name, field]) => header(name) === header(key) && field.source === "manual"
+		)
+		if (manual) return manual[1]
+		const exact = input.fields[key]
+		if (exact?.value?.trim()) return exact
 		const normalizedKey = header(key)
 		const candidates = Object.entries(input.fields)
 			.filter(([name, field]) => header(name) === normalizedKey && field.value?.trim())
-			.map(([, field]) => field.value!.trim())
-		if (new Set(candidates).size === 1) return candidates[0]!
+			.map(([, field]) => field)
+		if (new Set(candidates.map(field => field.value!.trim())).size === 1) return candidates[0]
 	}
-	return ""
+	return undefined
+}
+
+export function invoiceOcrField(input: InvoiceOcrInput, ...keys: string[]) {
+	return invoiceOcrFieldEntry(input, ...keys)?.value?.trim() ?? ""
 }
 
 export function invoiceOcrTotals(input: InvoiceOcrInput) {
@@ -22,15 +56,15 @@ export function invoiceOcrTotals(input: InvoiceOcrInput) {
 		return parsed === null || parsed < 0 ? "" : parsed.toFixed(2)
 	}
 	return {
-		total: amount("total_amount_due", "total_amount", "total_sales_vat_inclusive"),
-		vat: amount("vat_amount", "tax_amount"),
+		total: amount(...INVOICE_OCR_FIELD_ALIASES.total_amount_due),
+		vat: amount(...INVOICE_OCR_FIELD_ALIASES.vat_amount),
 	}
 }
 
 export function invoiceOcrHasUnreadableAmounts(input: InvoiceOcrInput) {
 	return [
-		invoiceOcrField(input, "total_amount_due", "total_amount", "total_sales_vat_inclusive"),
-		invoiceOcrField(input, "vat_amount", "tax_amount"),
+		invoiceOcrField(input, ...INVOICE_OCR_FIELD_ALIASES.total_amount_due),
+		invoiceOcrField(input, ...INVOICE_OCR_FIELD_ALIASES.vat_amount),
 	].some(value => {
 		if (!value) return false
 		const parsed = parseInvoiceOcrNumber(value)
@@ -48,7 +82,7 @@ export function invoiceOcrAmountMismatch(computed: number, source: string) {
 export function parseInvoiceOcrNumber(value: string | null | undefined): number | null {
 	let text = (value ?? "")
 		.trim()
-		.replace(/^(?:PHP|USD|₱|\$)\s*/i, "")
+		.replace(/^(?:PHP|USD|₱|\$)\s*|\s*(?:PHP|USD|₱|\$)$/gi, "")
 		.replace(/\s+/g, "")
 	if (!text || !/^-?[\d.,]+$/.test(text)) return null
 	if (text.includes(",") && text.includes(".")) {
@@ -76,7 +110,7 @@ export function parseInvoiceOcrNumber(value: string | null | undefined): number 
 export function normalizeInvoiceOcrDate(value: string) {
 	const text = value.trim()
 	let year: number, month: number, day: number
-	const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:T.*)?$/.exec(text)
+	const iso = /^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})(?:T.*)?$/.exec(text)
 	const numeric = /^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/.exec(text)
 	if (iso) {
 		year = Number(iso[1])
@@ -90,7 +124,8 @@ export function normalizeInvoiceOcrDate(value: string) {
 		month = first > 12 ? second : first
 		day = first > 12 ? first : second
 	} else {
-		const named = /^(?:([a-z]+)\s+(\d{1,2}),?|(\d{1,2})\s+([a-z]+))\s+(\d{4})$/i.exec(text)
+		const named =
+			/^(?:([a-z]+)\.?[\s-]+(\d{1,2}),?|(\d{1,2})[\s-]+([a-z]+)\.?)[\s-]+(\d{4})$/i.exec(text)
 		if (!named) return ""
 		const monthName = (named[1] || named[4])!.toLowerCase()
 		const months = [
@@ -121,7 +156,7 @@ export function normalizeInvoiceOcrDate(value: string) {
 	return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`
 }
 
-function header(value: string) {
+export function normalizeInvoiceOcrLabel(value: string) {
 	return value
 		.replace(/([a-z])([A-Z])/g, "$1 $2")
 		.toLowerCase()
@@ -129,13 +164,19 @@ function header(value: string) {
 		.trim()
 }
 
+const header = normalizeInvoiceOcrLabel
+
 function column(headers: string[], aliases: string[]) {
 	const normalized = headers.map(header)
-	const exact = normalized.findIndex(value => aliases.includes(value))
-	if (exact >= 0) return exact
-	return normalized.findIndex(value =>
-		aliases.some(alias => alias !== "unit" && alias.length > 3 && value.startsWith(`${alias} `))
-	)
+	// Prefer a specific description/price alias over an earlier generic Item/Price column.
+	for (const alias of aliases) {
+		const exact = normalized.indexOf(alias)
+		if (exact >= 0) return exact
+		if (alias === "unit" || alias.length <= 3) continue
+		const prefixed = normalized.findIndex(value => value.startsWith(`${alias} `))
+		if (prefixed >= 0) return prefixed
+	}
+	return -1
 }
 
 export function invoiceOcrLines(input: InvoiceOcrInput) {

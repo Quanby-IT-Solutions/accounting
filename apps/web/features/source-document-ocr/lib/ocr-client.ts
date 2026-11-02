@@ -1,4 +1,65 @@
-import type { SourceDocumentOcrResult } from "../components/source-document-ocr-dialog"
+import type {
+	SourceDocumentOcrField,
+	SourceDocumentOcrResult,
+	SourceDocumentOcrType,
+} from "../components/source-document-ocr-dialog"
+import {
+	INVOICE_OCR_FIELD_ALIASES,
+	invoiceOcrFieldEntry,
+	normalizeInvoiceOcrLabel,
+} from "./invoice-ocr-mapping"
+
+const CORE_FIELDS = {
+	"invoices": [
+		"invoice_number",
+		"document_date",
+		"customer_name",
+		"customer_tin",
+		"customer_address",
+		"due_date",
+		"terms",
+		"total_amount_due",
+		"vat_amount",
+	],
+	"purchase-invoices": [
+		"invoice_number",
+		"document_date",
+		"vendor_name",
+		"vendor_tin",
+		"vendor_address",
+		"due_date",
+		"terms",
+		"total_amount_due",
+		"vat_amount",
+	],
+} as const
+
+export function invoiceOcrReviewFields(
+	result: Pick<SourceDocumentOcrResult, "fields">,
+	type: SourceDocumentOcrType
+): Array<readonly [string, SourceDocumentOcrField]> {
+	if (type !== "invoices" && type !== "purchase-invoices") return Object.entries(result.fields)
+	const core = CORE_FIELDS[type]
+	const represented = new Set<string>()
+	const fields: Array<readonly [string, SourceDocumentOcrField]> = core.map(key => {
+		const aliases = INVOICE_OCR_FIELD_ALIASES[key]
+		// Keep separately labeled total figures visible: gross sales can differ from amount due.
+		for (const alias of key === "total_amount_due" ? [key] : aliases)
+			represented.add(normalizeInvoiceOcrLabel(alias))
+		return [
+			key,
+			invoiceOcrFieldEntry(result, ...aliases) ?? { value: "", confidence: null, source: "text" },
+		]
+	})
+	for (const [key, item] of Object.entries(result.fields)) {
+		if (
+			!represented.has(normalizeInvoiceOcrLabel(key)) &&
+			(item.value?.trim() || item.source === "manual")
+		)
+			fields.push([key, item])
+	}
+	return fields
+}
 
 export const MAX_OCR_FILE_SIZE = 5 * 1024 * 1024
 const SUPPORTED_TYPES = new Set(["image/jpeg", "image/png", "image/tiff", "application/pdf"])

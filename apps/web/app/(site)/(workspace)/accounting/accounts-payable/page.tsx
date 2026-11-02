@@ -489,7 +489,7 @@ export default function AccountsPayablePage() {
 							: ""
 						: base.supplierId,
 				invoiceNo: extracted.invoiceNo || base.invoiceNo,
-				invoiceDate: extracted.dateNeedsReview ? "" : extracted.invoiceDate || base.invoiceDate,
+				invoiceDate: extracted.invoiceDate || base.invoiceDate,
 				lines: extracted.lines.length ? extracted.lines : base.lines,
 				notes: [
 					base.notes,

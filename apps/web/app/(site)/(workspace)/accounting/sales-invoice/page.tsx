@@ -108,6 +108,7 @@ import {
 	createSalesInvoiceEditorLine,
 	inferInvoiceOcrTax,
 	normalizeSalesInvoiceOcr,
+	reconcileSalesInvoiceOcrCustomer,
 	type SalesInvoiceEditorLine,
 } from "@/features/sales-invoice-official-receipt/lib/sales-invoice-form-model"
 import {
@@ -837,7 +838,7 @@ export default function SalesInvoicePage() {
 		const sourceAmounts = invoiceOcrTotals(result)
 		setOcrSourceAmounts(sourceAmounts)
 		setOcrSourceReference(extracted.invoiceNumber)
-		const inferredTax = inferInvoiceOcrTax(extracted.lines, sourceAmounts)
+		const inferredTax = inferInvoiceOcrTax(extracted.lines, sourceAmounts, result)
 		const recognizedTax = inferredTax
 			? setupOptions.taxes.find(
 					tax => tax.taxType === "vatable" && Math.abs(Number(tax.rate) - inferredTax.rate) < 0.0001
@@ -958,10 +959,8 @@ export default function SalesInvoicePage() {
 						? customer?.address || ""
 						: base.customerAddress),
 				businessStyle: extracted.businessStyle || base.businessStyle,
-				transactionDate: extracted.dateNeedsReview
-					? ""
-					: extracted.transactionDate || base.transactionDate,
-				dueDate: extracted.dueDateNeedsReview ? "" : extracted.dueDate || base.dueDate,
+				transactionDate: extracted.transactionDate || base.transactionDate,
+				dueDate: extracted.dueDate || base.dueDate,
 				terms: extracted.terms || base.terms,
 				oscaPwdIdNo: extracted.oscaPwdIdNo || base.oscaPwdIdNo,
 				cardholderSignature: extracted.cardholderSignature || base.cardholderSignature,
@@ -992,6 +991,11 @@ export default function SalesInvoicePage() {
 		if (ocrSession.current.returnToForm && hasCurrentValues) setPendingOcr(result)
 		else commitOcrResult(result)
 	}
+
+	useEffect(() => {
+		if (!ocrImported.current) return
+		setFormState(current => reconcileSalesInvoiceOcrCustomer(current, setupOptions.customers))
+	}, [setupOptions.customers])
 
 	const listInput = useMemo<InvoiceListInput>(
 		() => ({

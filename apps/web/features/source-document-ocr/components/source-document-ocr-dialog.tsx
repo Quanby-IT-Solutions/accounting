@@ -24,7 +24,12 @@ import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { Textarea } from "@/core/components/ui/textarea"
 
-import { isOcrResult, ocrErrorMessage, validateOcrFile } from "../lib/ocr-client"
+import {
+	invoiceOcrReviewFields,
+	isOcrResult,
+	ocrErrorMessage,
+	validateOcrFile,
+} from "../lib/ocr-client"
 
 export type SourceDocumentOcrType =
 	"invoices" | "purchase-invoices" | "receipts" | "bank-statements" | "time-sheets"
@@ -55,29 +60,6 @@ const TITLES: Record<SourceDocumentOcrType, string> = {
 	"receipts": "Receipt",
 	"bank-statements": "Bank Statement",
 	"time-sheets": "Time Sheet",
-}
-const CORE_FIELDS: Partial<Record<SourceDocumentOcrType, string[]>> = {
-	"invoices": [
-		"invoice_number",
-		"document_date",
-		"customer_name",
-		"customer_tin",
-		"customer_address",
-		"terms",
-		"total_amount_due",
-		"vat_amount",
-	],
-	"purchase-invoices": [
-		"invoice_number",
-		"document_date",
-		"vendor_name",
-		"vendor_tin",
-		"vendor_address",
-		"due_date",
-		"terms",
-		"total_amount_due",
-		"vat_amount",
-	],
 }
 const FIELD_LABELS: Record<string, string> = {
 	customer_tin: "Customer TIN",
@@ -215,30 +197,7 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 	}, [isCameraOpen, open, stopCamera])
 
 	const fields = useMemo(() => {
-		if (!result) return []
-		const core = CORE_FIELDS[type] ?? []
-		const canonical = new Set([
-			...core,
-			...Object.keys(result.fields).filter(
-				key =>
-					key.includes("_") ||
-					[
-						"description",
-						"subtotal",
-						"terms",
-						"amount",
-						"date",
-						"balance",
-						"debit",
-						"credit",
-					].includes(key)
-			),
-		])
-		const keys = core.length ? [...canonical] : Object.keys(result.fields)
-		return keys.flatMap(key => {
-			const item = result.fields[key] ?? { value: "", confidence: null, source: "text" }
-			return core.includes(key) || item.value ? [[key, item] as const] : []
-		})
+		return result ? invoiceOcrReviewFields(result, type) : []
 	}, [result, type])
 	const hasData =
 		!!result &&

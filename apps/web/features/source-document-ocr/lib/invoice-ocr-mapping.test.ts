@@ -6,6 +6,7 @@ import {
 	calculateInvoiceEditorTotals,
 	inferInvoiceOcrTax,
 	normalizeSalesInvoiceOcr,
+	reconcileSalesInvoiceOcrCustomer,
 } from "../../sales-invoice-official-receipt/lib/sales-invoice-form-model"
 import {
 	invoiceOcrAmountMismatch,
@@ -25,6 +26,7 @@ test("invoice numbers preserve thousands and decimal separators", () => {
 		["1,250", 1250],
 		["125,50", 125.5],
 		["0.00", 0],
+		["1,250.00 PHP", 1250],
 	] as const)
 		assert.equal(parseInvoiceOcrNumber(source), expected)
 	for (const unreadable of ["", "O.OO", "1,2,50", "1.2.3", "unknown"])
@@ -39,6 +41,9 @@ test("dates accept unambiguous printed forms and reject ambiguous or impossible 
 		["July 28, 2026", "2026-07-28"],
 		["28 Jul 2026", "2026-07-28"],
 		["2024-02-29", "2024-02-29"],
+		["2026/10/22", "2026-10-22"],
+		["22-Oct-2026", "2026-10-22"],
+		["Oct. 22, 2026", "2026-10-22"],
 	] as const)
 		assert.equal(normalizeInvoiceOcrDate(source), expected)
 	for (const unreadable of ["03/04/2026", "2026-02-29", "February 30, 2026", "not a date"])
@@ -83,6 +88,64 @@ test("line mapping derives a price only from readable quantity and amount", () =
 	assert.equal(lines[1]?.unitPrice, "")
 })
 
+test("specific description and unit price columns take priority over item numbers and generic prices", () => {
+	assert.deepEqual(
+		invoiceOcrLines({
+			fields: {},
+			tables: [
+				{
+					headers: ["Item", "Description of Items", "Qty", "Price", "Unit Price (PHP)"],
+					rows: [["001", "Inspection and service report", "2", "2500.00", "1250.00"]],
+				},
+			],
+		}),
+		[
+			{
+				description: "Inspection and service report",
+				quantity: "2",
+				unit: "",
+				unitPrice: "1250.00",
+			},
+		]
+	)
+})
+
+test("reviewed values and intentional blanks supersede OCR aliases in both forms", () => {
+	const input = {
+		fields: {
+			"customer_name": { value: "Reviewed buyer", source: "manual" },
+			"Buyer Name": { value: "Original buyer" },
+			"seller_name": { value: "Original supplier" },
+			"vendor_name": { value: "", source: "manual" },
+			"invoice_date": { value: "2026-10-22" },
+			"document_date": { value: "", source: "manual" },
+			"total_amount": { value: "1120.00" },
+			"total_amount_due": { value: "", source: "manual" },
+			"service_invoice_number": { value: "SVC-105" },
+		},
+		tables: [],
+	}
+	assert.equal(normalizeSalesInvoiceOcr(input).customerName, "Reviewed buyer")
+	assert.equal(normalizeSalesInvoiceOcr(input).transactionDate, "")
+	assert.equal(normalizePurchaseInvoiceOcr(input).supplierName, "")
+	assert.equal(normalizePurchaseInvoiceOcr(input).invoiceDate, "")
+	assert.equal(normalizePurchaseInvoiceOcr(input).invoiceNo, "SVC-105")
+	assert.equal(invoiceOcrTotals(input).total, "")
+})
+
+test("editing a separately labeled gross total does not override a recognized amount due", () => {
+	assert.equal(
+		invoiceOcrTotals({
+			fields: {
+				total_amount_due: { value: "1000.00" },
+				total_amount: { value: "1120.00", source: "manual" },
+			},
+			tables: [],
+		}).total,
+		"1000.00"
+	)
+})
+
 test("party selection requires a unique exact name or TIN and never picks the first record", () => {
 	const records = [
 		{ id: 1, name: "Other supplier", tin: "111-222-333-000" },
@@ -96,6 +159,36 @@ test("party selection requires a unique exact name or TIN and never picks the fi
 		matchInvoiceOcrParty([...records, { ...records[1]!, id: 3 }], "Exact supplier", ""),
 		undefined
 	)
+})
+
+test("customer options arriving after OCR reconcile only a unique active customer and preserve the draft", () => {
+	const draft = {
+		customerId: "",
+		customerName: "Scanned customer",
+		customerTin: "123-456-789-000",
+		customerAddress: "Reviewed source address",
+		transactionDate: "2026-10-22",
+		notes: "Manual draft",
+	}
+	const customer = {
+		id: "customer-1",
+		name: "Scanned customer",
+		tin: "123456789000",
+		address: "Catalog address",
+		status: "Active",
+	}
+	assert.equal(reconcileSalesInvoiceOcrCustomer(draft, []), draft)
+	const resolved = reconcileSalesInvoiceOcrCustomer(draft, [customer])
+	assert.deepEqual(resolved, { ...draft, customerId: customer.id })
+	const selected = { ...draft, customerId: "manually-selected-customer" }
+	assert.equal(reconcileSalesInvoiceOcrCustomer(selected, [customer]), selected)
+	for (const customers of [
+		[{ ...customer, status: "Inactive" }],
+		[{ ...customer, status: "Deleted" }],
+		[customer, { ...customer, id: "duplicate" }],
+		[{ ...customer, tin: "999999999000" }],
+	])
+		assert.equal(reconcileSalesInvoiceOcrCustomer(draft, customers), draft)
 })
 
 test("sales and purchase forms import the same distinct invoice line items", () => {
@@ -304,6 +397,44 @@ test("sales VAT basis is inferred only when source tax and totals reconcile", ()
 	})
 	assert.equal(inferInvoiceOcrTax(lines, { total: "1120.00", vat: "" }), null)
 	assert.equal(inferInvoiceOcrTax(lines, { total: "1500.00", vat: "120.00" }), null)
+})
+
+test("sales tax inference rejects mixed, unreadable and inconsistent printed tax bases", () => {
+	const input = {
+		fields: {
+			vatable_sales: { value: "1000.00" },
+			vat_exempt_sales: { value: "0.00" },
+			vat_zero_rated_sales: { value: "0.00" },
+		},
+		tables: [{ headers: ["Quantity", "Description", "Unit Price"], rows: [["2", "Paper", "500"]] }],
+	}
+	const lines = normalizeSalesInvoiceOcr(input).lines
+	const source = { total: "1120.00", vat: "120.00" }
+	assert.deepEqual(inferInvoiceOcrTax(lines, source, input), {
+		priceBasis: "exclusive",
+		rate: 0.12,
+	})
+	for (const fields of [
+		{ ...input.fields, vat_exempt_sales: { value: "100.00" } },
+		{ ...input.fields, vat_zero_rated_sales: { value: "100.00" } },
+		{ ...input.fields, vat_exempt_sales: { value: "?" } },
+		{ ...input.fields, vat_zero_rated_sales: { value: "unreadable" } },
+		{ ...input.fields, vatable_sales: { value: "900.00" } },
+		{ ...input.fields, vatable_sales: { value: "?" } },
+	])
+		assert.equal(inferInvoiceOcrTax(lines, source, { ...input, fields }), null)
+	const inclusiveLines = lines.map(line => ({ ...line, unitPrice: "560.00" }))
+	assert.deepEqual(inferInvoiceOcrTax(inclusiveLines, source, input), {
+		priceBasis: "inclusive",
+		rate: 0.12,
+	})
+	assert.equal(
+		inferInvoiceOcrTax(inclusiveLines, source, {
+			...input,
+			fields: { ...input.fields, vatable_sales: { value: "1120.00" } },
+		}),
+		null
+	)
 })
 
 test("the selected invoice tax and price basis override stale line settings", () => {

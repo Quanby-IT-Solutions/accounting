@@ -2,7 +2,13 @@ import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
 import type { SourceDocumentOcrResult } from "../components/source-document-ocr-dialog"
-import { isOcrResult, MAX_OCR_FILE_SIZE, ocrErrorMessage, validateOcrFile } from "./ocr-client"
+import {
+	invoiceOcrReviewFields,
+	isOcrResult,
+	MAX_OCR_FILE_SIZE,
+	ocrErrorMessage,
+	validateOcrFile,
+} from "./ocr-client"
 
 function invoiceFile(overrides: Partial<Pick<File, "name" | "size" | "type">> = {}) {
 	return { name: "invoice.png", size: 1024, type: "image/png", ...overrides }
@@ -28,6 +34,67 @@ function recognitionResult(): SourceDocumentOcrResult {
 		hasHandwriting: false,
 	}
 }
+
+describe("invoiceOcrReviewFields", () => {
+	it("shows aliases in the same core fields the invoice forms apply, with source confidence", () => {
+		const buyer = { value: "Scanned Buyer", confidence: 85, source: "text" }
+		const fields = Object.fromEntries(
+			invoiceOcrReviewFields(
+				{
+					fields: {
+						"Buyer Name": buyer,
+						"invoiceDate": { value: "2026-10-22", confidence: 97, source: "text" },
+						"document_number": { value: "INV-105", confidence: 99, source: "text" },
+						"Business Style": { value: "Consulting", confidence: 92, source: "text" },
+					},
+				},
+				"invoices"
+			)
+		)
+		assert.deepEqual(fields.customer_name, buyer)
+		assert.equal(fields.document_date?.value, "2026-10-22")
+		assert.equal(fields.invoice_number?.value, "INV-105")
+		assert.equal(fields["Business Style"]?.value, "Consulting")
+		assert.equal(fields["Buyer Name"], undefined)
+	})
+
+	it("keeps a manually cleared value blank and retains separately labeled totals", () => {
+		const fields = Object.fromEntries(
+			invoiceOcrReviewFields(
+				{
+					fields: {
+						buyer_name: { value: "Old buyer", confidence: 80, source: "text" },
+						customer_name: { value: "", confidence: null, source: "manual" },
+						total_amount_due: { value: "1000.00", confidence: 98, source: "text" },
+						total_sales_vat_inclusive: { value: "1120.00", confidence: 98, source: "text" },
+					},
+				},
+				"invoices"
+			)
+		)
+		assert.equal(fields.customer_name?.value, "")
+		assert.equal(fields.customer_name?.source, "manual")
+		assert.equal(fields.buyer_name, undefined)
+		assert.equal(fields.total_amount_due?.value, "1000.00")
+		assert.equal(fields.total_sales_vat_inclusive?.value, "1120.00")
+	})
+
+	it("keeps buyer and supplier identities separate and leaves other document fields unchanged", () => {
+		const result = {
+			fields: {
+				buyer_name: { value: "Buyer", confidence: 95, source: "text" },
+				seller_name: { value: "Seller", confidence: 96, source: "text" },
+			},
+		}
+		const purchase = Object.fromEntries(invoiceOcrReviewFields(result, "purchase-invoices"))
+		assert.equal(purchase.vendor_name?.value, "Seller")
+		assert.equal(purchase.buyer_name?.value, "Buyer")
+		assert.deepEqual(
+			invoiceOcrReviewFields(result, "bank-statements"),
+			Object.entries(result.fields)
+		)
+	})
+})
 
 describe("validateOcrFile", () => {
 	it("rejects empty invoices before upload", () => {

@@ -63,3 +63,28 @@ def test_transparency_is_composited_on_white(settings: Settings) -> None:
     data = BytesIO()
     Image.new("RGBA", (10, 10), (0, 0, 0, 0)).save(data, format="PNG")
     assert np.all(decode_document(data.getvalue(), settings).rgb == 255)
+
+
+def test_pdf_small_print_uses_available_resolution(settings: Settings) -> None:
+    document = decode_document(encoded("PDF", size=(595, 842)), settings)
+    # A4 at 144 DPI was only 1190 x 1684, discarding useful small-text detail.
+    assert document.rgb.shape[:2] == (2500, 1767)
+    assert "rendered for recognition" in document.warnings[0]
+
+
+def test_pdf_render_stays_within_pixel_limit(tmp_path: Path) -> None:
+    with pytest.raises(DocumentError) as error:
+        decode_document(encoded("PDF", size=(595, 842)), Settings(model_dir=tmp_path, max_pixels=100_000))
+    assert error.value.status_code == 413
+
+
+def test_exif_orientation_is_applied_before_recognition(settings: Settings) -> None:
+    image = Image.new("RGB", (40, 20), "white")
+    image.putpixel((0, 0), (255, 0, 0))
+    exif = image.getexif()
+    exif[274] = 6
+    data = BytesIO()
+    image.save(data, format="PNG", exif=exif)
+    document = decode_document(data.getvalue(), settings)
+    assert document.rgb.shape[:2] == (40, 20)
+    assert document.rgb[0, 19].tolist() == [255, 0, 0]

@@ -111,6 +111,95 @@ function recognizedServiceInvoice() {
 }
 
 describe("PaddleOCR invoice extraction", () => {
+	it.each([1, 2, 3])(
+		"parses a recovered invoice in its upright layout after %i quarter turns",
+		turns => {
+			const raw = printedInvoice()
+			const expected = parsePaddleOcrResult(raw, "purchase-invoices")
+			const rotated = response(
+				raw.lines.map(item => ({
+					...item,
+					box: item.box.map(([x, y]) =>
+						turns === 1
+							? [raw.height - y, x]
+							: turns === 2
+								? [raw.width - x, raw.height - y]
+								: [y, raw.width - x]
+					) as PaddleOcrLine["box"],
+				}))
+			)
+			rotated.width = turns % 2 ? raw.height : raw.width
+			rotated.height = turns % 2 ? raw.width : raw.height
+			const original = structuredClone(rotated)
+			const result = parsePaddleOcrResult(rotated, "purchase-invoices")
+			expect(result.fields).toEqual(expected.fields)
+			expect(result.tables).toEqual(expected.tables)
+			expect(result.extractedText).toEqual(expected.extractedText)
+			expect(result.fields.total_amount_due?.value).toBe("1,120.00")
+			expect(result.fields.vat_amount?.value).toBe("120.00")
+			expect(rotated).toEqual(original)
+		}
+	)
+
+	it("does not rotate an upright invoice because of an isolated vertical note", () => {
+		const raw = printedInvoice()
+		const expected = parsePaddleOcrResult(raw, "invoices")
+		raw.lines.push({
+			text: "Vertical note",
+			confidence: 0.99,
+			box: [
+				[1475, 100],
+				[1475, 300],
+				[1450, 300],
+				[1450, 100],
+			],
+		})
+		const result = parsePaddleOcrResult(raw, "invoices")
+		expect(result.fields).toEqual(expected.fields)
+		expect(result.tables).toEqual(expected.tables)
+	})
+
+	it.each(["mixed", "uncertain", "single", "low-confidence"])(
+		"keeps %s orientation evidence in the original layout",
+		kind => {
+			const raw = response([
+				line("Invoice Number: A-001", 100, 100, 400),
+				line("Invoice Date: 2026-10-21", 100, 200, 400),
+				line("Total Due: 1,120.00", 100, 300, 400),
+			])
+			const expected = parsePaddleOcrResult(raw, "invoices")
+			for (const [index, item] of raw.lines.entries()) {
+				if (kind === "mixed" && index === 0) continue
+				if (kind === "single" && index !== 0) {
+					item.confidence = 0.5
+					continue
+				}
+				if (kind === "low-confidence") item.confidence = 0.5
+				if (kind === "uncertain") {
+					// A 30-degree edge is not evidence of a quarter-turn orientation.
+					item.box = [
+						[100, item.box[0][1]],
+						[446, item.box[0][1] + 200],
+						[434, item.box[0][1] + 222],
+						[88, item.box[0][1] + 22],
+					]
+				} else {
+					// Preserve each envelope, varying only the ordered edge direction.
+					const [a, b, c, d] = item.box
+					item.box = [b, a, d, c]
+				}
+			}
+			const result = parsePaddleOcrResult(raw, "invoices")
+			expect(
+				Object.fromEntries(Object.entries(result.fields).map(([key, field]) => [key, field.value]))
+			).toEqual(
+				Object.fromEntries(
+					Object.entries(expected.fields).map(([key, field]) => [key, field.value])
+				)
+			)
+		}
+	)
+
 	it("extracts the measured service invoice's actual parties, service rows, and stacked total", () => {
 		const raw = recognizedServiceInvoice()
 		raw.lines.reverse()
@@ -236,6 +325,90 @@ describe("PaddleOCR invoice extraction", () => {
 		expect(result.fields.customer_name?.value).toBe("Customer Corporation")
 		expect(result.fields.customer_tin?.value).toBe("987-654-321-000")
 		expect(result.fields.customer_address?.value).toBe("45 Test Avenue, Quezon City")
+	})
+
+	it("reads hash invoice numbers and punctuation-free number labels in combined metadata boxes", () => {
+		for (const numberLabel of ["Invoice #SI-0187", "Invoice No. SI-0187"]) {
+			const raw = response([
+				line(`${numberLabel} Date: 22-Oct-2026 Terms: 30 days`, 100, 100, 1300),
+			])
+			const result = parsePaddleOcrResult(raw, "invoices")
+			expect(result.fields.invoice_number?.value).toBe("SI-0187")
+			expect(result.fields.document_date?.value).toBe("22-Oct-2026")
+			expect(result.fields.terms?.value).toBe("30 days")
+			expect(result.extractedText).toBe(raw.lines[0]!.text)
+		}
+	})
+
+	it("reads a standalone hash invoice-number label without assigning the heading as a number", () => {
+		const result = parsePaddleOcrResult(
+			response([
+				line("SALES INVOICE", 100, 100, 400),
+				line("Invoice #", 1000, 200, 180),
+				line("SI-0187", 1000, 240, 160),
+			]),
+			"invoices"
+		)
+		expect(result.fields.invoice_number?.value).toBe("SI-0187")
+		expect(result.fields.vendor_name).toBeUndefined()
+	})
+
+	it("stops a punctuation-free party label at generic TIN and address labels in the same box", () => {
+		const result = parsePaddleOcrResult(
+			response([
+				line(
+					"Sold To SAMPLE RETAIL TIN: 987-654-321-000 Address: 45 Test Avenue, Quezon City",
+					100,
+					200,
+					1300
+				),
+			]),
+			"purchase-invoices"
+		)
+		expect(result.fields.customer_name?.value).toBe("SAMPLE RETAIL")
+		expect(result.fields.customer_tin?.value).toBe("987-654-321-000")
+		expect(result.fields.customer_address?.value).toBe("45 Test Avenue, Quezon City")
+		expect(result.fields.vendor_name).toBeUndefined()
+		expect(result.fields.vendor_tin).toBeUndefined()
+	})
+
+	it("recognizes a sole merchant heading without a corporate suffix when issuer details support it", () => {
+		const raw = recognizedServiceInvoice()
+		raw.lines[0]!.text = "SUNRISE HARDWARE"
+		const result = parsePaddleOcrResult(raw, "purchase-invoices")
+		expect(result.fields.vendor_name?.value).toBe("SUNRISE HARDWARE")
+		expect(result.fields.vendor_address?.value).toBe("123 Sample Street, Makati City")
+		expect(result.fields.vendor_tin?.value).toBe("123-456-789-000")
+		expect(result.fields.customer_name?.value).toBe("SAMPLE CUSTOMER CORPORATION")
+		expect(result.fields.customer_tin?.value).toBe("987-654-321-000")
+	})
+
+	it("leaves an ambiguous merchant header or an unsupported title for manual review", () => {
+		const raw = recognizedServiceInvoice()
+		raw.lines[0]!.text = "SUNRISE HARDWARE"
+		raw.lines.push(line("NORTHSTAR HARDWARE", 68, 12, 500))
+		const ambiguous = parsePaddleOcrResult(raw, "purchase-invoices")
+		expect(ambiguous.fields.vendor_name).toBeUndefined()
+		expect(ambiguous.fields.vendor_tin).toBeUndefined()
+		const unsupported = parsePaddleOcrResult(
+			response([line("SUNRISE HARDWARE", 100, 100, 500), line("SALES INVOICE", 100, 200, 500)]),
+			"invoices"
+		)
+		expect(unsupported.fields.vendor_name).toBeUndefined()
+	})
+
+	it("keeps unit of measure table columns when printed as U/M", () => {
+		const raw = printedInvoice()
+		raw.lines.find(item => item.text === "UNIT")!.text = "U/M"
+		const result = parsePaddleOcrResult(raw, "invoices")
+		expect(result.tables[0]?.headers).toEqual([
+			"Quantity",
+			"Unit",
+			"Description",
+			"Unit price",
+			"Amount",
+		])
+		expect(result.tables[0]?.rows[0]).toEqual(["2", "pcs", "Paper", "350.00", "700.00"])
 	})
 
 	it("retains an explicitly labelled nature of service without replacing it with a product name", () => {

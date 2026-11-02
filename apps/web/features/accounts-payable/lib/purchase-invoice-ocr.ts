@@ -1,4 +1,5 @@
 import {
+	INVOICE_OCR_FIELD_ALIASES,
 	invoiceOcrAmountMismatch,
 	invoiceOcrField,
 	invoiceOcrLines,
@@ -9,7 +10,7 @@ import {
 } from "../../source-document-ocr/lib/invoice-ocr-mapping"
 
 export function normalizePurchaseInvoiceOcr(input: InvoiceOcrInput) {
-	const rawDate = invoiceOcrField(input, "document_date", "invoice_date", "transaction_date")
+	const rawDate = invoiceOcrField(input, ...INVOICE_OCR_FIELD_ALIASES.document_date)
 	const sourceAmounts = invoiceOcrTotals(input)
 	const lines = invoiceOcrLines(input)
 	const subtotal = lines.reduce(
@@ -49,18 +50,12 @@ export function normalizePurchaseInvoiceOcr(input: InvoiceOcrInput) {
 		: null
 	return {
 		sourceAmounts,
-		invoiceNo: invoiceOcrField(input, "invoice_number", "document_number", "reference_number"),
+		invoiceNo: invoiceOcrField(input, ...INVOICE_OCR_FIELD_ALIASES.invoice_number),
 		invoiceDate: normalizeInvoiceOcrDate(rawDate),
 		dateNeedsReview: Boolean(rawDate && !normalizeInvoiceOcrDate(rawDate)),
-		supplierName: invoiceOcrField(
-			input,
-			"vendor_name",
-			"supplier_name",
-			"seller_name",
-			"issued_by"
-		),
-		supplierTin: invoiceOcrField(input, "vendor_tin", "supplier_tin", "seller_tin"),
-		supplierAddress: invoiceOcrField(input, "vendor_address", "supplier_address", "seller_address"),
+		supplierName: invoiceOcrField(input, ...INVOICE_OCR_FIELD_ALIASES.vendor_name),
+		supplierTin: invoiceOcrField(input, ...INVOICE_OCR_FIELD_ALIASES.vendor_tin),
+		supplierAddress: invoiceOcrField(input, ...INVOICE_OCR_FIELD_ALIASES.vendor_address),
 		lines: lines.map((line, index) => ({
 			id: `ocr-line-${index + 1}`,
 			description: line.description,

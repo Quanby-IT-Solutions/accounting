@@ -49,6 +49,7 @@ function load(path, imports = {}, globals = {}) {
 					name.endsWith("/module-loading-skeleton") ||
 					name.endsWith("/products-services-manager") ||
 					name.endsWith("/finance-summary-strip") ||
+					name.endsWith("/source-document-toolbar") ||
 					name.endsWith("/invoice-pdf-preview") ||
 					name.endsWith("/source-document-ocr-dialog") ||
 					name.endsWith("/invoice-series-setup")
@@ -107,6 +108,7 @@ async function mount({
 	branches = [],
 	terminals = [],
 	items = [],
+	customers = [],
 	templateSettings = {},
 	templateQueryState = {},
 	issuingScope = "goods_and_services",
@@ -188,7 +190,7 @@ async function mount({
 		if (url === "/api/v1/products-services") return reply({ records: items, taxOptions: taxes })
 		if (url === "/api/v1/branches") return reply({ records: branches })
 		if (url === "/api/v1/pos-terminals") return reply({ records: terminals })
-		if (url === "/api/v1/customers") return reply({ records: [] })
+		if (url === "/api/v1/customers") return reply({ records: customers })
 		throw new Error(`Unexpected invoice request: ${url}`)
 	}
 	const mutation = () => ({
@@ -338,6 +340,15 @@ async function mount({
 		text: () => text(tree),
 		nodes: () => nodes(tree),
 		preview: () => nodes(tree).find(node => node.type === "InvoicePdfPreview"),
+		draft: () => states.find(value => value?.lineItems && Object.hasOwn(value, "customerId")),
+		async applyOcr(result) {
+			const dialog = nodes(tree).find(node => node.type === "SourceDocumentOcrDialog")
+			assert.ok(dialog, "the page exposes the OCR review apply handler")
+			dialog.props.onApply(result)
+			dialog.props.onOpenChange(false)
+			render()
+			await flush()
+		},
 		async select(id, value) {
 			const select = nodes(tree).find(
 				node =>
@@ -847,6 +858,75 @@ test("late setup completion fills issuing location without overwriting entered i
 	assert.equal(receipt.lineItems[0].description, "Entered line description")
 	assert.equal(receipt.lineItems[0].unitPrice, 250)
 })
+
+for (const [label, customers, expectedId] of [
+	["a unique active customer", [{ id: "customer-1", status: "Active" }], "customer-1"],
+	["an inactive customer", [{ id: "customer-1", status: "Inactive" }], ""],
+	[
+		"ambiguous active customers",
+		[
+			{ id: "customer-1", status: "Active" },
+			{ id: "customer-2", status: "Active" },
+		],
+		"",
+	],
+]) {
+	test(`late OCR setup reconciles ${label} without changing reviewed draft fields`, async () => {
+		const delay = { ...deferred(), url: "/api/v1/customers" }
+		const page = await mount({
+			delay,
+			customers: customers.map(customer => ({
+				...customer,
+				name: "Scanned customer",
+				tin: "123456789000",
+				address: "Catalog address",
+			})),
+			series: salesSeries,
+		})
+		const field = value => ({ value, confidence: 98, source: "text" })
+		await page.applyOcr({
+			documentType: "invoices",
+			sourceFile: {
+				name: "invoice.png",
+				contentType: "image/png",
+				size: 1024,
+				key: "ocr/test/invoice.png",
+			},
+			fields: {
+				customer_name: field("Scanned customer"),
+				customer_tin: field("123-456-789-000"),
+				customer_address: field("Source address"),
+				document_date: field("2026-10-22"),
+			},
+			tables: [
+				{
+					headers: ["Description", "Qty", "Unit Price"],
+					rows: [["Scanned inspection", "2", "250.00"]],
+				},
+			],
+			extractedText: "SALES INVOICE\nCASH SALES",
+			warnings: [],
+			overallConfidence: 98,
+		})
+		assert.equal(page.draft().customerId, "", "setup has not returned a matching customer yet")
+		page.input("invoice-customer-address", "Reviewed address")
+		page.input("invoice-date", "2026-10-23")
+		page.input("invoice-notes", "Manual draft notes")
+		delay.resolve()
+		await page.flush()
+		const draft = page.draft()
+		assert.equal(draft.customerId, expectedId)
+		assert.equal(draft.customerName, "Scanned customer")
+		assert.equal(draft.customerTin, "123-456-789-000")
+		assert.equal(draft.customerAddress, "Reviewed address")
+		assert.equal(draft.transactionDate, "2026-10-23")
+		assert.equal(draft.notes, "Manual draft notes")
+		assert.equal(draft.lineItems[0].description, "Scanned inspection")
+		assert.equal(draft.lineItems[0].quantity, "2")
+		assert.equal(draft.lineItems[0].unitPrice, "250.00")
+		assert.equal(page.writes.length, 0)
+	})
+}
 
 test("a saved Non-VAT zero rate remains zero in the real invoice totals model", () => {
 	const line = formModel.createSalesInvoiceEditorLine({

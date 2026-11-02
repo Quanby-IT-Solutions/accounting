@@ -64,6 +64,7 @@ function controllerFixture(recordPrint) {
 			if (name === "@thallesp/nestjs-better-auth") return { Session: decorator }
 			if (name === "@/common/qlegal/qlegal-access")
 				return { QlegalAccess: decorator, QlegalActor: decorator }
+			if (name === "@/common/security/require-any-page") return { RequireAnyPage: decorator }
 			if (name === "@/config/api-versions.config")
 				return { v1: { salesInvoices: new Proxy({}, { get: (_, key) => key }) } }
 			if (name.startsWith("./")) return new Proxy({}, { get: () => class {} })
