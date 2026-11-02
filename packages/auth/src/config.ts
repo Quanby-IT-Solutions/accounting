@@ -20,6 +20,12 @@ import {
 	verifications,
 } from "@repo/db/schema"
 
+import {
+	getAuthDeploymentSettings,
+	getMailDeliveryConfiguration,
+	MAIL_UNAVAILABLE_MESSAGE,
+} from "./deployment.js"
+
 const LOCKOUT_THRESHOLD = 3
 const SESSION_IDLE_TIMEOUT_SECONDS = 30 * 60
 const SESSION_REFRESH_SECONDS = 5 * 60
@@ -95,6 +101,7 @@ export const AUTH_BASE_PATH = "/auth"
  * @returns Better Auth instance
  */
 export function createAuth(): ReturnType<typeof betterAuth> {
+	const deployment = getAuthDeploymentSettings(process.env)
 	const db = createDBClient()
 
 	const logSecurityEvent = async (
@@ -144,17 +151,8 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 		return candidates.find(candidate => existsSync(candidate)) ?? candidates[0]
 	}
 
-	const emailUser = process.env.EMAIL_USER?.trim()
-	const emailPass = process.env.EMAIL_PASS
-	const transporter = nodemailer.createTransport({
-		service: "Gmail",
-		host: "smtp.gmail.com",
-		secure: true,
-		auth: {
-			user: emailUser,
-			pass: emailPass,
-		},
-	})
+	const mail = getMailDeliveryConfiguration(process.env)
+	const transporter = mail ? nodemailer.createTransport(mail.transport) : null
 
 	return betterAuth<BetterAuthOptions>({
 		database: drizzleAdapter(db, {
@@ -169,6 +167,12 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 			usePlural: true,
 		}),
 		basePath: AUTH_BASE_PATH,
+		...(deployment.onPremise
+			? {
+					baseURL: deployment.frontendOrigin,
+					advanced: { useSecureCookies: deployment.useSecureCookies },
+				}
+			: {}),
 		// All account creation and credential changes use the authorized application service.
 		disabledPaths: [
 			"/sign-up/email",
@@ -219,15 +223,17 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 			maxPasswordLength: MAX_PASSWORD_LENGTH,
 			requireEmailVerification: false,
 		},
-		socialProviders: {
-			google: {
-				prompt: "select_account",
-				disableSignUp: true,
-				disableImplicitSignUp: true,
-				clientId: authEnv.GOOGLE_CLIENT_ID as string,
-				clientSecret: authEnv.GOOGLE_CLIENT_SECRET as string,
-			},
-		},
+		socialProviders: deployment.onPremise
+			? {}
+			: {
+					google: {
+						prompt: "select_account",
+						disableSignUp: true,
+						disableImplicitSignUp: true,
+						clientId: authEnv.GOOGLE_CLIENT_ID as string,
+						clientSecret: authEnv.GOOGLE_CLIENT_SECRET as string,
+					},
+				},
 		user: {
 			additionalFields: {
 				isAdmin: { type: "boolean", required: false, defaultValue: false, input: false },
@@ -417,10 +423,9 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 									? "Use this code to disable 2 factor authentication to your Quanby account."
 									: "Use this code to continue logging in to your Quanby account."
 
-						if (!emailUser || !emailPass)
-							throw new Error("Mail delivery is unavailable: configure EMAIL_USER and EMAIL_PASS")
+						if (!mail || !transporter) throw new Error(MAIL_UNAVAILABLE_MESSAGE)
 						await transporter.sendMail({
-							from: `"Quanby" <${emailUser}>`,
+							from: `"Quanby" <${mail.sender}>`,
 							to: user.email,
 							subject: `Quanby - ${title}`,
 							html: `

@@ -14,6 +14,7 @@ import {
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner"
 
 import { detectUploadType } from "../upload/upload-policy"
+import { assertLocalStorageKey, assertReadLimit, LocalStorage } from "./local-storage"
 
 export interface UploadResult {
 	key: string
@@ -31,10 +32,23 @@ export interface PresignedUrlOptions {
 @Injectable()
 export class S3Service {
 	private readonly logger = new Logger(S3Service.name)
-	private readonly s3Client: S3Client
-	private readonly bucketName: string
+	private cloudClient?: S3Client
+	private cloudBucket?: string
+	private readonly localStorage?: LocalStorage
 
 	constructor(private readonly configService: ConfigService) {
+		const mode = this.configService.get<string>("DEPLOYMENT_MODE") || "cloud"
+		if (mode !== "cloud" && mode !== "onpremise")
+			throw new Error("DEPLOYMENT_MODE must be cloud or onpremise")
+		if (mode === "onpremise")
+			this.localStorage = new LocalStorage(
+				this.configService.get<string>("LOCAL_STORAGE_PATH") || "/data/files"
+			)
+	}
+
+	/** Local deployments never construct a client or request AWS configuration. */
+	private initializeCloud() {
+		if (this.cloudClient) return
 		const region = this.configService.get<string>("AWS_REGION")
 		const endpoint = this.configService.get<string>("AWS_ENDPOINT")
 		const accessKeyId = this.configService.get<string>("AWS_ACCESS_KEY_ID")
@@ -49,7 +63,7 @@ export class S3Service {
 			)
 		}
 
-		this.s3Client = new S3Client({
+		this.cloudClient = new S3Client({
 			region,
 			credentials: {
 				accessKeyId,
@@ -58,7 +72,32 @@ export class S3Service {
 			...(endpoint && { endpoint }), // For local development
 		})
 
-		this.bucketName = bucketName
+		this.cloudBucket = bucketName
+	}
+
+	private get s3Client(): S3Client {
+		this.initializeCloud()
+		return this.cloudClient!
+	}
+
+	private get bucketName(): string {
+		this.initializeCloud()
+		return this.cloudBucket!
+	}
+
+	private localDownloadUrl(key: string) {
+		assertLocalStorageKey(key)
+		return `/upload/file?key=${encodeURIComponent(key)}`
+	}
+
+	private async uploadLocalBuffer(
+		buffer: Buffer,
+		key: string,
+		contentType: string,
+		metadata?: Record<string, string>
+	): Promise<UploadResult> {
+		await this.localStorage!.put(buffer, key, contentType, metadata)
+		return { key, url: this.localDownloadUrl(key), bucket: "local", size: buffer.length }
 	}
 
 	/**
@@ -68,6 +107,16 @@ export class S3Service {
 		try {
 			const extension = detectUploadType(file.buffer)?.extension
 			if (!extension) throw new Error("Unsupported upload content")
+			if (this.localStorage) {
+				if (file.size !== file.buffer.length) throw new Error("Invalid upload size")
+				if (folder) assertLocalStorageKey(folder)
+				return this.uploadLocalBuffer(
+					file.buffer,
+					`${folder ? `${folder}/` : ""}${randomUUID()}.${extension}`,
+					file.mimetype,
+					{ originalName: file.originalname, uploadedAt: new Date().toISOString() }
+				)
+			}
 			const key = `${folder}/${randomUUID()}.${extension}`
 
 			const command = new PutObjectCommand({
@@ -110,6 +159,7 @@ export class S3Service {
 		metadata?: Record<string, string>
 	): Promise<UploadResult> {
 		try {
+			if (this.localStorage) return this.uploadLocalBuffer(buffer, key, contentType, metadata)
 			const command = new PutObjectCommand({
 				Bucket: this.bucketName,
 				Key: key,
@@ -140,6 +190,8 @@ export class S3Service {
 	 */
 	async getFile(key: string, maxBytes: number = 10 * 1024 * 1024): Promise<Buffer> {
 		try {
+			assertReadLimit(maxBytes)
+			if (this.localStorage) return this.localStorage.getFile(key, maxBytes)
 			const command = new GetObjectCommand({
 				Bucket: this.bucketName,
 				Key: key,
@@ -178,6 +230,10 @@ export class S3Service {
 	 */
 	async getPresignedUploadUrl(key: string, options: PresignedUrlOptions = {}): Promise<string> {
 		try {
+			if (this.localStorage)
+				throw new Error(
+					"Direct uploads are unavailable for local storage. Use the authenticated upload endpoint"
+				)
 			const command = new PutObjectCommand({
 				Bucket: this.bucketName,
 				Key: key,
@@ -203,6 +259,7 @@ export class S3Service {
 	 */
 	async getPresignedDownloadUrl(key: string, expiresIn: number = 3600): Promise<string> {
 		try {
+			if (this.localStorage) return this.localDownloadUrl(key)
 			const command = new GetObjectCommand({
 				Bucket: this.bucketName,
 				Key: key,
@@ -226,6 +283,7 @@ export class S3Service {
 	 */
 	async deleteFile(key: string): Promise<void> {
 		try {
+			if (this.localStorage) return this.localStorage.deleteFile(key)
 			const command = new DeleteObjectCommand({
 				Bucket: this.bucketName,
 				Key: key,
@@ -245,6 +303,10 @@ export class S3Service {
 	 */
 	async deleteFiles(keys: string[]): Promise<void> {
 		try {
+			if (this.localStorage) {
+				for (const key of keys) await this.localStorage.deleteFile(key)
+				return
+			}
 			await Promise.all(keys.map(key => this.deleteFile(key)))
 			this.logger.log(`Deleted ${keys.length} files successfully`)
 		} catch (error) {
@@ -259,6 +321,7 @@ export class S3Service {
 	 */
 	async listFiles(prefix: string = "", maxKeys: number = 1000): Promise<string[]> {
 		try {
+			if (this.localStorage) return this.localStorage.listFiles(prefix, maxKeys)
 			const command = new ListObjectsV2Command({
 				Bucket: this.bucketName,
 				Prefix: prefix,
@@ -283,6 +346,7 @@ export class S3Service {
 	 */
 	async fileExists(key: string): Promise<boolean> {
 		try {
+			if (this.localStorage) return this.localStorage.fileExists(key)
 			const command = new HeadObjectCommand({
 				Bucket: this.bucketName,
 				Key: key,
@@ -303,6 +367,7 @@ export class S3Service {
 	 */
 	async copyFile(sourceKey: string, destinationKey: string): Promise<void> {
 		try {
+			if (this.localStorage) return this.localStorage.copyFile(sourceKey, destinationKey)
 			const command = new CopyObjectCommand({
 				Bucket: this.bucketName,
 				CopySource: `${this.bucketName}/${sourceKey}`,
@@ -328,6 +393,7 @@ export class S3Service {
 		metadata?: Record<string, string>
 	}> {
 		try {
+			if (this.localStorage) return this.localStorage.getFileMetadata(key)
 			const command = new HeadObjectCommand({
 				Bucket: this.bucketName,
 				Key: key,

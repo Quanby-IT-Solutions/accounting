@@ -49,6 +49,35 @@ class CliTests(unittest.TestCase):
         self.assertIn("already ready", output)
         self.assertFalse(self.model_dir.exists())
 
+    def test_check_models_validates_configured_cache_without_loading_or_serving(self) -> None:
+        with patch.dict(sys.modules, {"uvicorn": None, "worker.app": None}):
+            output = self.invoke("--check-models", environment={
+                "PADDLEOCR_DETECTION_MODEL": "custom_detection",
+                "PADDLEOCR_RECOGNITION_MODEL": "custom_recognition",
+            })
+
+        self.engine._validate_local_models.assert_called_once()
+        settings = self.engine._validate_local_models.call_args.args[0]
+        self.assertEqual(settings.model_dir, self.model_dir)
+        self.assertEqual(settings.detection_model, "custom_detection")
+        self.assertEqual(settings.recognition_model, "custom_recognition")
+        self.engine.load_model.assert_not_called()
+        self.assertIn("models are ready", output)
+        self.assertFalse(self.model_dir.exists())
+
+    def test_check_models_reports_missing_cache_without_downloading_or_creating_it(self) -> None:
+        self.engine._validate_local_models.side_effect = EngineUnavailable("missing weights")
+
+        with (
+            patch.dict(sys.modules, {"uvicorn": None, "worker.app": None}),
+            self.assertRaisesRegex(EngineUnavailable, "missing weights"),
+        ):
+            self.invoke("--check-models")
+
+        self.engine._validate_local_models.assert_called_once()
+        self.engine.load_model.assert_not_called()
+        self.assertFalse(self.model_dir.exists())
+
     def test_ensure_models_provisions_missing_cache_then_validates(self) -> None:
         self.engine._validate_local_models.side_effect = [EngineUnavailable("missing weights"), None]
 
@@ -120,10 +149,15 @@ class CliTests(unittest.TestCase):
             self.invoke("--download-models")
 
     def test_model_modes_are_mutually_exclusive(self) -> None:
-        with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as error:
-            self.invoke("--download-models", "--ensure-models")
-
-        self.assertEqual(error.exception.code, 2)
+        for arguments in [
+            ("--download-models", "--ensure-models"),
+            ("--check-models", "--ensure-models"),
+            ("--check-models", "--download-models"),
+        ]:
+            with self.subTest(arguments=arguments):
+                with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as error:
+                    self.invoke(*arguments)
+                self.assertEqual(error.exception.code, 2)
         self.engine.load_model.assert_not_called()
         self.engine._validate_local_models.assert_not_called()
 

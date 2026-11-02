@@ -32,6 +32,7 @@ yarn-error.log*
 
 # local env files
 .env
+.env.onprem
 .env*.local
 .env.before-login-repair.*
 .env.login-repair.*

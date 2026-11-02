@@ -4,6 +4,8 @@ import { resolve } from "node:path"
 import { createContext, runInContext } from "node:vm"
 import ts from "typescript"
 
+import * as deployment from "../../../../../packages/auth/src/deployment"
+
 /** Evaluate the actual shared options with mail, database and Better Auth replaced by inert adapters. */
 function options(
 	environment: Record<string, string> = {},
@@ -40,6 +42,7 @@ function options(
 		}
 	}
 	const modules: Record<string, unknown> = {
+		"./deployment.js": deployment,
 		"@t3-oss/env-core": { createEnv: (value: any) => value.runtimeEnv },
 		"better-auth": {
 			betterAuth: (value: any) => {
@@ -251,12 +254,12 @@ describe("shared authentication containment", () => {
 	})
 	it("never supplies a fallback mail account or password", async () => {
 		const { captured, smtp } = options()
-		expect(smtp.auth).toEqual({ user: undefined, pass: undefined })
+		expect(smtp).toBeUndefined()
 		const otp = captured.plugins.find((plugin: any) => plugin.name === "two-factor").options
 			.otpOptions
 		await expect(
 			otp.sendOTP({ user: { email: "a@example.test" }, otp: "123456" }, {})
-		).rejects.toThrow("configure EMAIL_USER")
+		).rejects.toThrow("Mail delivery is unavailable")
 	})
 	it("normalizes configured trusted origins without trusting extra origins", () => {
 		const { captured } = options({

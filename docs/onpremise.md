@@ -1,0 +1,146 @@
+# Cloud and on-premise installation
+
+Cloud remains the default (`DEPLOYMENT_MODE=cloud`). The usual `docker compose`
+commands continue using the configured cloud PostgreSQL database and AWS S3.
+
+On-premise mode runs the same application on a local server, with PostgreSQL and
+private attachment files in Docker volumes on that machine. Clients connect to
+that server over the local network. Internet is not needed for password login,
+accounting, local uploads/downloads, invoice PDFs or OCR once the images and OCR
+models have been prepared. The server and its local network must remain available.
+
+These are separate installations. Selecting a mode does not copy, merge or sync
+cloud records, cloud S3 files, or local records. Existing browser offline snapshots
+and drafts still have their existing scope; they are not a replacement for the
+local database and do not provide complete accounting while disconnected from
+both servers.
+
+## Prepare a local installation
+
+Install Docker with the Compose plugin, then from the project directory:
+
+```sh
+cp .env.onprem.example .env.onprem
+```
+
+Fill every required setting in `.env.onprem`. Use different random secrets for
+`POSTGRES_PASSWORD`, `ONPREM_DB_PASSWORD`, `BETTER_AUTH_SECRET` and `PADDLEOCR_TOKEN`
+(for example, generate each separately with `openssl rand -hex 32`). Set the
+initial administrator's email, name and a strong password. Keep this file private.
+No AWS credentials or cloud database URL are needed.
+
+For a server used by multiple computers, set `APP_URL` to that server's LAN origin,
+for example `http://192.168.1.50:3001`, and `GATEWAY_BIND=0.0.0.0`. Clients must use
+that same origin. Allow port 3001 only from the intended local network. The
+localhost default is for one computer. A public domain requires working DNS and
+HTTPS as usual; environment variables do not supply either. An existing HTTPS
+proxy can keep its current 3001 frontend and 3000 API upstreams.
+
+While internet access is available, run:
+
+```sh
+sh scripts/setup-onprem.sh
+```
+
+This builds images, prepares local OCR models, starts private PostgreSQL,
+initializes an **empty local database only**, creates one administrator, and starts
+the application. The application connects with a separate database role, not the
+PostgreSQL administrator. It does not install demo accounts or sample business
+records. Sign in and change the initial administrator password, then configure
+your company and create users normally.
+
+Rerunning setup preserves an initialized database and its existing passwords. It
+refuses an unrelated or partially initialized nonempty database. If initial setup
+fails, inspect the reported failure before retrying; do not delete a volume that
+might contain business data. Schema upgrades for an existing installation require
+an explicit, reviewed migration and backup; setup does not push new schema into
+an existing database.
+
+Every manual on-premise Compose command must use the same project and files:
+
+```sh
+docker compose -p qaccounting-onprem --env-file .env.onprem -f docker-compose.yml -f docker-compose.onprem.yml ps
+docker compose -p qaccounting-onprem --env-file .env.onprem -f docker-compose.yml -f docker-compose.onprem.yml logs --tail=80 backend ocr-worker
+```
+
+The setup script creates empty `apps/backend/.env` and `apps/web/.env` files if
+missing, without overwriting existing files. The overlay explicitly supplies the
+local database, mode, URLs and authentication settings. Cloud configuration can
+stay in its existing files. Rebuild the web image when changing `APP_URL` because
+public URLs are embedded during the build.
+
+## Install on a machine with no internet
+
+Prepare images **for the target CPU architecture** on a connected machine first,
+using the target LAN `APP_URL` during the web build. Run the connected setup above
+and confirm OCR readiness. Export its images and OCR model cache:
+
+```sh
+docker image save qaccounting-onprem-backend qaccounting-onprem-web qaccounting-onprem-ocr-worker nginx:stable-alpine postgres:16-alpine -o onprem-images.tar
+docker compose -p qaccounting-onprem --env-file .env.onprem -f docker-compose.yml -f docker-compose.onprem.yml run --rm --no-deps -T --entrypoint tar ocr-worker -C /models -czf - . > ocr-models.tgz
+```
+
+Transfer the project (including Docker configs and scripts), images and model
+archive to the offline server. Configure its own private `.env.onprem`; do not
+transfer a populated database unless deliberately performing a backed-up data
+migration. Load the images, restore the model cache and start without downloads:
+
+```sh
+docker image load -i onprem-images.tar
+# Compose requires these files even when all required values come from the overlay.
+# Create them only if absent; preserve any existing files.
+test -e apps/backend/.env || touch apps/backend/.env
+test -e apps/web/.env || touch apps/web/.env
+# Guard against Compose trying to build if this image was not loaded.
+docker image inspect qaccounting-onprem-ocr-worker >/dev/null && cat ocr-models.tgz | docker compose -p qaccounting-onprem --env-file .env.onprem -f docker-compose.yml -f docker-compose.onprem.yml run --rm --no-deps --pull never -T --entrypoint tar ocr-worker -C /models -xzf -
+sh scripts/setup-onprem.sh --no-build
+```
+
+`--no-build` uses preloaded images and models, never pulls or builds, and fails
+clearly if something is missing. On-premise OCR starts only from its local cache;
+it does not attempt to download models at runtime. Keep the model volume when
+restarting. A basic installation check is password sign-in, creating and reading
+a record, uploading and downloading a company file, exporting an invoice PDF,
+and scanning an invoice with the server's internet disconnected.
+
+## Files, backups and optional services
+
+The on-premise project uses separate persistent volumes for PostgreSQL, private
+files and OCR models. Files live under `/data/files` inside the backend container;
+they are accessed through authenticated application URLs and are not exposed as
+a public directory. Restarting/rebuilding containers preserves these volumes.
+Never use `docker compose down -v` on an installation whose data must be retained.
+
+Back up the database and files together during a maintenance window with
+application writes stopped. Save the private environment file separately. Example
+exports (prefix commands with the same Compose options shown above):
+
+```sh
+docker compose -p qaccounting-onprem --env-file .env.onprem -f docker-compose.yml -f docker-compose.onprem.yml stop gateway web backend
+docker compose -p qaccounting-onprem --env-file .env.onprem -f docker-compose.yml -f docker-compose.onprem.yml exec -T postgres pg_dump -U qaccounting --format=custom qaccounting > onprem-database.dump
+docker compose -p qaccounting-onprem --env-file .env.onprem -f docker-compose.yml -f docker-compose.onprem.yml run --rm --no-deps --pull never -T --entrypoint tar backend -C /data/files -czf - . > onprem-files.tgz
+docker compose -p qaccounting-onprem --env-file .env.onprem -f docker-compose.yml -f docker-compose.onprem.yml up -d --no-build --pull never
+```
+
+Check exit codes, keep backups off the server, and test restoration on a separate
+installation. Changing passwords in `.env.onprem` does not rotate credentials in
+an already initialized PostgreSQL volume.
+
+Google login and external PDF image downloads are disabled in on-premise mode.
+Upload company logos to the local installation. Password creation/change uses the
+same strength/common-password policy and password history locally; cloud mode
+continues its public breached-password screening. No public breach lookup runs
+on-premise.
+
+QLegal's local `pdfUrl` points to an authenticated PDF endpoint. API clients must
+send the same `x-qlegal-api-key` when downloading it; browser clients can use their
+signed-in session. Each download rechecks invoice access and the saved PDF's hash.
+Cloud PDF URLs keep their existing signed-link behavior.
+
+Email verification codes, reset links and notifications need an available SMTP
+server. Without one, use password login and authorized administrator password
+resets. For a LAN relay, configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`,
+`EMAIL_USER` (sender) and optionally `EMAIL_PASS` in `.env.onprem`; credential-free
+LAN relays can omit `EMAIL_PASS`. There is no automatic Gmail fallback on-premise.
+Internet integrations naturally require their corresponding service to be
+reachable; they are separate from local accounting and storage.

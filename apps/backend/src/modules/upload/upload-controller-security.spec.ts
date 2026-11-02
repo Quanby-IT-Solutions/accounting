@@ -15,13 +15,12 @@ function setup() {
 		.mocked(requireCompanyActor)
 		.mockResolvedValue({ id: "user-a", companyId: "company-a" } as never)
 	const storage = {
-		uploadFile: jest
-			.fn()
-			.mockResolvedValue({
-				key: "companies/company-a/profile/11111111-1111-4111-8111-111111111111.png",
-				url: "https://storage.example/key",
-			}),
+		uploadFile: jest.fn().mockResolvedValue({
+			key: "companies/company-a/profile/11111111-1111-4111-8111-111111111111.png",
+			url: "https://storage.example/key",
+		}),
 		getPresignedDownloadUrl: jest.fn(),
+		getFile: jest.fn(),
 		getPresignedUploadUrl: jest.fn(),
 		listFiles: jest.fn(),
 		deleteFile: jest.fn(),
@@ -34,9 +33,23 @@ describe("upload HTTP operations", () => {
 	it("blocks known foreign keys from download and deletion before asking storage", async () => {
 		const { controller, storage } = setup()
 		await expect(controller.getPresignedDownloadUrl(session, foreign)).rejects.toThrow()
+		await expect(controller.downloadContent(session, foreign)).rejects.toThrow()
 		await expect(controller.deleteFile(session, foreign)).rejects.toThrow()
 		expect(storage.getPresignedDownloadUrl).not.toHaveBeenCalled()
+		expect(storage.getFile).not.toHaveBeenCalled()
 		expect(storage.deleteFile).not.toHaveBeenCalled()
+	})
+	it("streams authorized bytes with their actual type and reports missing objects as 404", async () => {
+		const { controller, storage } = setup()
+		const key = "companies/company-a/profile/11111111-1111-4111-8111-111111111111.png"
+		const bytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+		storage.getFile.mockResolvedValue(bytes)
+		const result = await controller.downloadContent(session, key)
+		expect(result.getHeaders()).toMatchObject({ type: "image/png", length: bytes.length })
+		storage.getFile.mockRejectedValue(Object.assign(new Error("missing"), { code: "ENOENT" }))
+		await expect(controller.downloadContent(session, key)).rejects.toMatchObject({ status: 404 })
+		storage.getFile.mockResolvedValue(Buffer.from("<script>active</script>"))
+		await expect(controller.downloadContent(session, key)).rejects.toMatchObject({ status: 400 })
 	})
 	it.each(["", "profile/", "companies/company-b/profile/", "companies/company-a/"])(
 		"rejects unscoped listing: %s",

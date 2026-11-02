@@ -120,4 +120,17 @@ describe("stored object ownership", () => {
 			access.authorize("supplier-invoices/old.pdf", "user-a", "delete")
 		).rejects.toThrow()
 	})
+	it("reads only persisted own-company generated invoice PDFs and prevents deletion", async () => {
+		const key = "invoices/company-a/42/service-invoice.pdf"
+		const { access } = setup([{ companyId: "company-a" }])
+		await expect(access.authorize(key, "user-a")).resolves.toMatchObject({ companyId: "company-a" })
+		await expect(access.authorize(key, "user-a", "delete")).rejects.toThrow()
+		await expect(
+			access.authorize("invoices/company-b/42/service-invoice.pdf", "user-a")
+		).rejects.toThrow()
+		await expect(setup().access.authorize(key, "user-a")).rejects.toThrow()
+		await expect(
+			setup([{ companyId: "company-b" }]).access.authorize(key, "user-a")
+		).rejects.toThrow()
+	})
 })

@@ -30,6 +30,7 @@
 	},
 	"scripts": {
 		"build": "tsc",
+		"bootstrap:onprem": "tsx src/bootstrap-onprem.ts",
 		"dev": "tsc --watch",
 		"format": "prettier --write \"src/**/*.ts\"",
 		"lint": "eslint --flag unstable_native_nodejs_ts_config \"src/**/*.ts\" --fix",
@@ -52,6 +53,7 @@
 		"seed:demo": "tsx src/seed-demo-accounts.ts"
 	},
 	"dependencies": {
+		"@repo/contracts": "workspace:*",
 		"drizzle-orm": "catalog:",
 		"pg": "catalog:"
 	},

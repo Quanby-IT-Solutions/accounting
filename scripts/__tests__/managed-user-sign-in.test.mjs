@@ -43,6 +43,7 @@ function load(path, imports = {}, globals = {}) {
 }
 
 const passwordPolicy = load("packages/contracts/src/password-policy.ts", { zod: require("zod") })
+const deployment = load("packages/auth/src/deployment.ts", {}, { URL })
 const appRoutes = load("packages/contracts/src/app-routes.ts")
 const securityPolicy = load("apps/web/core/lib/security-policy.ts")
 
@@ -156,6 +157,7 @@ async function fixture() {
 	const config = load(
 		"packages/auth/src/config.ts",
 		{
+			"./deployment.js": deployment,
 			"node:fs": { existsSync: () => false },
 			"node:path": { resolve },
 			"@t3-oss/env-core": { createEnv: options => options.runtimeEnv },

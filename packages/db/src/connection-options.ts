@@ -18,6 +18,14 @@ export function databaseConnectionOptions(rawUrl: string, environment = process.
 	const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
 	const requestedMode =
 		environment.DB_SSL_MODE ?? environment.DRIZZLE_SSL_MODE ?? url.searchParams.get("sslmode")
+	if (
+		requestedMode &&
+		!["require", "verify-ca", "verify-full", "no-verify", "disable", "allow", "prefer"].includes(
+			requestedMode
+		)
+	) {
+		throw new Error("Unsupported PostgreSQL SSL mode")
+	}
 	// A legacy self-signed database may explicitly use no-verify in any environment.
 	// This disables only PostgreSQL server identity checks; transport stays encrypted.
 	const developmentCompatibility = environment.DB_ALLOW_UNVERIFIED_TLS_IN_DEVELOPMENT === "true"
@@ -28,14 +36,27 @@ export function databaseConnectionOptions(rawUrl: string, environment = process.
 		throw new Error("The development TLS exception requires DB_SSL_MODE=require")
 	}
 	const allowUnverifiedTls = requestedMode === "no-verify" || developmentCompatibility
-	const localPlaintext =
+	const developmentPlaintext =
 		!allowUnverifiedTls &&
 		local &&
 		environment.NODE_ENV !== "production" &&
 		(environment.DB_ALLOW_LOCAL_PLAINTEXT === "true" || requestedMode === "disable")
+	// The production on-premise exception is restricted to this Compose service
+	// (or loopback), with every opt-in required. Private IP ranges and hostname
+	// suffixes are deliberately excluded so a remote URL cannot silently downgrade.
+	const onPremisePlaintext =
+		!allowUnverifiedTls &&
+		(local || url.hostname === "postgres") &&
+		environment.DEPLOYMENT_MODE === "onpremise" &&
+		environment.DB_ALLOW_LOCAL_PLAINTEXT === "true" &&
+		environment.DB_SSL_MODE === "disable"
+	const localPlaintext = developmentPlaintext || onPremisePlaintext
+	if (localPlaintext && ["host", "hostaddr", "port"].some(key => url.searchParams.has(key))) {
+		throw new Error("PostgreSQL local plaintext cannot override its connection target")
+	}
 	if (!localPlaintext && ["disable", "allow", "prefer"].includes(requestedMode ?? "")) {
 		throw new Error(
-			"PostgreSQL requires certificate-verified TLS; plaintext is limited to explicit local development"
+			"PostgreSQL requires certificate-verified TLS; plaintext requires explicit local development or private on-premise configuration"
 		)
 	}
 	// pg connection-string SSL options replace the supplied ssl object. Handle them

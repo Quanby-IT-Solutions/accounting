@@ -2,7 +2,7 @@ import { ForbiddenException, Injectable } from "@nestjs/common"
 import { eq } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
-import { apSupplierInvoices } from "@repo/db/schema"
+import { apSupplierInvoices, salesInvoices } from "@repo/db/schema"
 
 import { requireCompanyActor } from "@/common/security/actor-policy"
 
@@ -16,6 +16,19 @@ export class StorageAccessService {
 		const actor = await requireCompanyActor(actorId)
 		if (key.startsWith("companies/")) {
 			assertCompanyStorageKey(key, actor.companyId, actor.id)
+			return actor
+		}
+		// Generated invoice PDFs are immutable artifacts. A local download still
+		// requires a persisted invoice link and the exact authenticated company.
+		if (/^invoices\/[a-zA-Z0-9_-]{1,100}\/[1-9]\d*\/service-invoice\.pdf$/.test(key)) {
+			if (operation !== "read" || key.split("/")[1] !== actor.companyId)
+				throw new ForbiddenException("File access denied")
+			const references = await this.db
+				.select({ companyId: salesInvoices.companyId })
+				.from(salesInvoices)
+				.where(eq(salesInvoices.pdfStorageKey, key))
+			if (!references.length || references.some(row => row.companyId !== actor.companyId))
+				throw new ForbiddenException("File access denied")
 			return actor
 		}
 		// Legacy keys can be read only through unambiguous persisted invoice links.

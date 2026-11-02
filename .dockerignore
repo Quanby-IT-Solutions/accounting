@@ -77,6 +77,20 @@ logs/
 
 # Misc
 .cache/
+.pnpm-store/
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.tsbuildinfo
+output/
+outputs/
+test-results/
+playwright-report/
+blob-report/
+.agents/
+.codex/
+.claude/
 *.cache
 .temp/
 tmp/

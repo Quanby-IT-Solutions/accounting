@@ -5,13 +5,27 @@ import { assertPasswordNotBreached } from "./password-breach-check"
 const password = "Synthetic-Strong-Pass-491!"
 const hash = createHash("sha1").update(password).digest("hex").toUpperCase()
 let fetchMock: jest.SpyInstance
+const originalMode = process.env.DEPLOYMENT_MODE
 
 beforeEach(() => {
+	delete process.env.DEPLOYMENT_MODE
 	fetchMock = jest.spyOn(globalThis, "fetch")
 })
-afterEach(() => fetchMock.mockRestore())
+afterEach(() => {
+	fetchMock.mockRestore()
+	if (originalMode === undefined) delete process.env.DEPLOYMENT_MODE
+	else process.env.DEPLOYMENT_MODE = originalMode
+})
 
 describe("private breached password screening", () => {
+	it("enforces the local policy without network access in on-premise mode", async () => {
+		process.env.DEPLOYMENT_MODE = "onpremise"
+		fetchMock.mockRejectedValue(new Error("No internet"))
+		await expect(assertPasswordNotBreached(password)).resolves.toBeUndefined()
+		await expect(assertPasswordNotBreached("Password12345!")).rejects.toMatchObject({ status: 400 })
+		await expect(assertPasswordNotBreached("short")).rejects.toMatchObject({ status: 400 })
+		expect(fetchMock).not.toHaveBeenCalled()
+	})
 	it("sends only five hash characters with padding, without a password, account or full hash", async () => {
 		fetchMock.mockResolvedValue(new Response(`${"F".repeat(35)}:10\r\n${hash.slice(5)}:0\r\n`))
 		await expect(assertPasswordNotBreached(password)).resolves.toBeUndefined()

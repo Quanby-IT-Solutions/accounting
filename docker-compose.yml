@@ -57,6 +57,7 @@ services:
       - HOSTNAME=0.0.0.0
       - API_BASE_URL=http://backend:3000/api
       - API_VERSION=v1
+      - DEPLOYMENT_MODE=${DEPLOYMENT_MODE:-cloud}
       - NEXT_PUBLIC_APP_URL=${APP_URL:-https://qaccounting.quanbyit.com}
       - NEXT_PUBLIC_API_BASE_URL=${APP_URL:-https://qaccounting.quanbyit.com}/api
       - NEXT_PUBLIC_API_VERSION=v1
@@ -82,6 +83,8 @@ services:
       # Server Configuration
       - NODE_ENV=production
       - PORT=3000
+      - DEPLOYMENT_MODE=${DEPLOYMENT_MODE:-cloud}
+      - LOCAL_STORAGE_PATH=/data/files
       - CORS_ORIGINS=${APP_URL:-https://qaccounting.quanbyit.com}
       - BETTER_AUTH_TRUSTED_ORIGINS=${APP_URL:-https://qaccounting.quanbyit.com}
       - FRONTEND_URL=${APP_URL:-https://qaccounting.quanbyit.com}
@@ -89,6 +92,8 @@ services:
       - PADDLEOCR_TOKEN=${PADDLEOCR_TOKEN:?Set PADDLEOCR_TOKEN to a private token of at least 32 characters}
     env_file:
       - apps/backend/.env
+    volumes:
+      - local-files:/data/files
     networks:
       - app-network
     # OCR is optional at request time. Its model download/readiness must not
@@ -139,6 +144,7 @@ services:
 
 volumes:
   paddleocr-models:
+  local-files:
 
 networks:
   app-network:

@@ -18,6 +18,32 @@ export async function GET(request: NextRequest) {
 		if (!response.ok) return new NextResponse(null, { status: response.status, headers })
 		const payload = await response.json()
 		if (typeof payload.url !== "string") return new NextResponse(null, { status: 502, headers })
+		if (payload.url.startsWith("/")) {
+			// Local storage uses this same protected app URL. Fetch authorized bytes
+			// from the backend instead of redirecting the browser back into a loop.
+			const local = new URL(payload.url, "http://local.invalid")
+			if (
+				local.origin !== "http://local.invalid" ||
+				local.pathname !== "/upload/file" ||
+				local.searchParams.get("key") !== key
+			)
+				return new NextResponse(null, { status: 502, headers })
+			const contentUrl = new URL(`${getApiUrl()}/upload/content`)
+			contentUrl.searchParams.set("key", key)
+			const content = await fetch(contentUrl, {
+				headers: { cookie: await getCookieHeader() },
+				cache: "no-store",
+				redirect: "error",
+				signal: request.signal,
+			})
+			if (!content.ok) return new NextResponse(null, { status: content.status, headers })
+			const downloadHeaders = new Headers(headers)
+			for (const name of ["content-type", "content-length", "content-disposition"]) {
+				const value = content.headers.get(name)
+				if (value) downloadHeaders.set(name, value)
+			}
+			return new NextResponse(content.body, { status: content.status, headers: downloadHeaders })
+		}
 		// The signer is trusted; this is not a client-controlled destination. A
 		// redirect keeps file bytes out of the Next.js application process.
 		return NextResponse.redirect(payload.url, { status: 302, headers })

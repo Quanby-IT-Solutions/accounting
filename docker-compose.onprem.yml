@@ -1,0 +1,84 @@
+# On-premise overlay: use together with docker-compose.yml and an explicit
+# local env file. No application schema changes or seed data run at startup.
+#
+#   cp .env.onprem.example .env.onprem
+#   docker compose -p qaccounting-onprem --env-file .env.onprem -f docker-compose.yml -f docker-compose.onprem.yml up -d postgres
+#
+# Initialize the local application schema explicitly before starting the app.
+# On an empty volume, init-app.sh creates the separate qaccounting role;
+# application connections never use the postgres administrator role.
+services:
+  backend:
+    container_name: qaccounting-onprem-backend
+    environment:
+      DEPLOYMENT_MODE: onpremise
+      CORS_ORIGINS: ${APP_URL:?Set APP_URL to the local application origin}
+      BETTER_AUTH_TRUSTED_ORIGINS: ${APP_URL:?Set APP_URL to the local application origin}
+      FRONTEND_URL: ${APP_URL:?Set APP_URL to the local application origin}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET to a private random value of at least 32 characters}
+      DATABASE_URL: postgresql://qaccounting:${ONPREM_DB_PASSWORD:?Set ONPREM_DB_PASSWORD to a private random URL-safe password of at least 32 characters}@postgres:5432/qaccounting
+      # Override a cloud realtime URL inherited from apps/backend/.env as well.
+      REALTIME_DATABASE_URL: postgresql://qaccounting:${ONPREM_DB_PASSWORD:?Set ONPREM_DB_PASSWORD to a private random URL-safe password of at least 32 characters}@postgres:5432/qaccounting
+      DB_SSL_MODE: disable
+      DB_ALLOW_LOCAL_PLAINTEXT: "true"
+      DB_ALLOW_UNVERIFIED_TLS_IN_DEVELOPMENT: "false"
+      DB_SSL_CA_FILE: ""
+      DB_SSL_CA: ""
+      ONPREM_ADMIN_EMAIL: ${ONPREM_ADMIN_EMAIL:-}
+      ONPREM_ADMIN_PASSWORD: ${ONPREM_ADMIN_PASSWORD:-}
+      ONPREM_ADMIN_NAME: ${ONPREM_ADMIN_NAME:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      EMAIL_USER: ${EMAIL_USER:-}
+      EMAIL_PASS: ${EMAIL_PASS:-}
+    volumes:
+      - onprem-backend-files:/data/files
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: qaccounting
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD to a private random URL-safe password of at least 32 characters}
+      ONPREM_DB_PASSWORD: ${ONPREM_DB_PASSWORD:?Set ONPREM_DB_PASSWORD to a private random URL-safe password of at least 32 characters}
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    # PostgreSQL stays on the private Compose network; no host port is exposed.
+    networks:
+      - app-network
+    volumes:
+      - onprem-postgres-data:/var/lib/postgresql/data
+      - ./docker/postgres/init-app.sh:/docker-entrypoint-initdb.d/10-init-app.sh:ro
+    healthcheck:
+      # The image's temporary initialization server listens only on a Unix
+      # socket. TCP readiness waits until init-app.sh has finished as well.
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+
+  ocr-worker:
+    # Missing models must fail readiness locally; provisioning is an explicit
+    # preparation step while internet access is available.
+    command: ["python", "-m", "worker"]
+
+  web:
+    container_name: qaccounting-onprem-web
+    build:
+      args:
+        NEXT_PUBLIC_APP_URL: ${APP_URL:?Set APP_URL to the local application origin}
+        NEXT_PUBLIC_API_BASE_URL: ${APP_URL:?Set APP_URL to the local application origin}/api
+    environment:
+      DEPLOYMENT_MODE: onpremise
+      NEXT_PUBLIC_APP_URL: ${APP_URL:?Set APP_URL to the local application origin}
+      NEXT_PUBLIC_API_BASE_URL: ${APP_URL:?Set APP_URL to the local application origin}/api
+
+volumes:
+  onprem-postgres-data:
+  onprem-backend-files:

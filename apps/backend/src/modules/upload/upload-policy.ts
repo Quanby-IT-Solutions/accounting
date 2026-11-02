@@ -1,6 +1,14 @@
 import { BadRequestException, ForbiddenException, PayloadTooLargeException } from "@nestjs/common"
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+export const MAX_GENERATED_INVOICE_PDF_BYTES = 20 * 1024 * 1024
+
+/** Persisted generated PDFs can include embedded logos and fonts. */
+export function maxStoredFileBytes(key: string): number {
+	return /^invoices\/[a-zA-Z0-9_-]{1,100}\/[1-9]\d*\/service-invoice\.pdf$/.test(key)
+		? MAX_GENERATED_INVOICE_PDF_BYTES
+		: MAX_UPLOAD_BYTES
+}
 export const MAX_UPLOAD_BATCH_BYTES = 20 * 1024 * 1024
 export const UPLOAD_FOLDERS = [
 	"profile",
@@ -66,10 +74,14 @@ export function detectUploadType(buffer: Buffer): { mime: string; extension: str
 	return null
 }
 
-export function validateUpload(file: Express.Multer.File | undefined, purpose: UploadFolder) {
+export function validateUpload(
+	file: Express.Multer.File | undefined,
+	purpose: UploadFolder,
+	maxBytes = MAX_UPLOAD_BYTES
+) {
 	if (!file?.buffer?.length) throw new BadRequestException("No file provided")
-	if (file.buffer.length > MAX_UPLOAD_BYTES || file.size !== file.buffer.length)
-		throw new PayloadTooLargeException("Files must be 5 MB or smaller")
+	if (file.buffer.length > maxBytes || file.size !== file.buffer.length)
+		throw new PayloadTooLargeException(`Files must be ${maxBytes / 1024 / 1024} MB or smaller`)
 	const detected = detectUploadType(file.buffer)
 	if (
 		!detected ||

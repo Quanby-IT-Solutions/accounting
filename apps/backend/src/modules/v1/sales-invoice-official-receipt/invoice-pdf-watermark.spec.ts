@@ -1,9 +1,11 @@
+import { chromium } from "playwright"
+
 import { DEFAULT_RECEIPT_TEMPLATE, type ReceiptPreviewData } from "@repo/contracts/receipt-template"
 
-import { buildInvoicePdfHtml, qlegalReceiptPreview } from "./qlegal-invoice-pdf"
+import { buildInvoicePdfHtml, qlegalReceiptPreview, renderInvoicePdf } from "./qlegal-invoice-pdf"
 
 jest.mock("node:fs/promises", () => ({ readFile: jest.fn(async () => Buffer.from("test-asset")) }))
-jest.mock("playwright", () => ({ chromium: {} }))
+jest.mock("playwright", () => ({ chromium: { launch: jest.fn() } }))
 jest.mock("@/modules/s3/s3.service", () => ({ S3Service: class {} }))
 
 const receipt: ReceiptPreviewData = {
@@ -114,4 +116,58 @@ describe("draft invoice PDF watermark", () => {
 		expect(html).not.toContain('class="qb-receipt-title-subtitle"')
 		expect(html).toContain("TOTAL AMOUNT DUE</th><td>100.00</td>")
 	})
+})
+
+describe("invoice PDF network policy", () => {
+	const mode = process.env.DEPLOYMENT_MODE
+	const origins = process.env.INVOICE_PDF_ASSET_ORIGINS
+	afterEach(() => {
+		if (mode === undefined) delete process.env.DEPLOYMENT_MODE
+		else process.env.DEPLOYMENT_MODE = mode
+		if (origins === undefined) delete process.env.INVOICE_PDF_ASSET_ORIGINS
+		else process.env.INVOICE_PDF_ASSET_ORIGINS = origins
+	})
+	it.each(["onpremise", "cloud"])(
+		"enforces %s image access while keeping embedded fonts and logos",
+		async deploymentMode => {
+			process.env.DEPLOYMENT_MODE = deploymentMode
+			process.env.INVOICE_PDF_ASSET_ORIGINS = "https://trusted.example.invalid"
+			let intercept: (route: any) => Promise<unknown>
+			const route = {
+				request: () => ({
+					url: () => "https://trusted.example.invalid/logo.png",
+					resourceType: () => "image",
+				}),
+				abort: jest.fn(),
+				fetch: jest.fn().mockResolvedValue({ ok: () => true }),
+				fulfill: jest.fn(),
+			}
+			const page = {
+				route: jest.fn(async (_pattern, handler) => {
+					intercept = handler
+				}),
+				setContent: jest.fn(async html => {
+					expect(html).toContain("data:font/ttf;base64,")
+					expect(html).toContain("data:image/png;base64,")
+					await intercept(route)
+				}),
+				evaluate: jest.fn(),
+				locator: () => ({ evaluateAll: async () => false }),
+				pdf: jest.fn().mockResolvedValue(Buffer.from("%PDF-test")),
+			}
+			const close = jest.fn()
+			jest.mocked(chromium.launch).mockResolvedValue({ newPage: async () => page, close } as never)
+			await expect(renderInvoicePdf(receipt, DEFAULT_RECEIPT_TEMPLATE)).resolves.toEqual(
+				Buffer.from("%PDF-test")
+			)
+			expect(close).toHaveBeenCalled()
+			if (deploymentMode === "onpremise") {
+				expect(route.abort).toHaveBeenCalled()
+				expect(route.fetch).not.toHaveBeenCalled()
+			} else {
+				expect(route.fetch).toHaveBeenCalledWith({ maxRedirects: 0, timeout: 10000 })
+				expect(route.fulfill).toHaveBeenCalled()
+			}
+		}
+	)
 })

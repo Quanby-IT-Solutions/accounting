@@ -1,6 +1,8 @@
 import { BadRequestException, ServiceUnavailableException } from "@nestjs/common"
 import { createHash } from "node:crypto"
 
+import { getPasswordPolicyErrors } from "@repo/contracts/password-policy"
+
 const BREACH_CHECK_TIMEOUT_MS = 3_000
 const UNAVAILABLE_MESSAGE = "Password security check is temporarily unavailable. Please try again."
 
@@ -10,6 +12,14 @@ const UNAVAILABLE_MESSAGE = "Password security check is temporarily unavailable.
  * https://haveibeenpwned.com/API/v3#SearchingPwnedPasswordsByRange
  */
 export async function assertPasswordNotBreached(password: string): Promise<void> {
+	// On-premise installations cannot depend on a public breach service. Keep
+	// the shared strength/common-password policy enforced without sending data
+	// outside the local server. Password history is checked by the caller.
+	if (process.env.DEPLOYMENT_MODE === "onpremise") {
+		const errors = getPasswordPolicyErrors(password)
+		if (errors.length) throw new BadRequestException(errors.join(". "))
+		return
+	}
 	const hash = createHash("sha1").update(password, "utf8").digest("hex").toUpperCase()
 	let breached = false
 	try {

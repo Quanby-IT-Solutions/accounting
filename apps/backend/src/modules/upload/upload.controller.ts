@@ -5,9 +5,12 @@ import {
 	ForbiddenException,
 	Get,
 	GoneException,
+	Header,
+	NotFoundException,
 	Param,
 	Post,
 	Query,
+	StreamableFile,
 	UploadedFile,
 	UploadedFiles,
 	UseGuards,
@@ -23,8 +26,10 @@ import { StorageAccessService } from "./storage-access.service"
 import { UploadAdmissionGuard } from "./upload-admission.guard"
 import {
 	companyStoragePrefix,
+	detectUploadType,
 	MAX_UPLOAD_BATCH_BYTES,
 	MAX_UPLOAD_BYTES,
+	maxStoredFileBytes,
 	resolveUploadFolder,
 	UploadBudget,
 	validateUpload,
@@ -118,6 +123,31 @@ export class UploadController {
 	async getPresignedDownloadUrl(@Session() session: UserSession, @Param("key") key: string) {
 		await this.access.authorize(key, session.user.id)
 		return { url: await this.s3Service.getPresignedDownloadUrl(key, 60) }
+	}
+
+	@Get("content")
+	@Header("Cache-Control", "private, no-store")
+	@Header("X-Content-Type-Options", "nosniff")
+	async downloadContent(@Session() session: UserSession, @Query("key") key?: string) {
+		if (!key || key.length > 512) throw new BadRequestException("File key is required")
+		await this.access.authorize(key, session.user.id)
+		let bytes: Buffer
+		try {
+			bytes = await this.s3Service.getFile(key, maxStoredFileBytes(key))
+		} catch (error) {
+			const candidate = error as { code?: string; name?: string }
+			if (candidate?.code === "ENOENT" || ["NotFound", "NoSuchKey"].includes(candidate?.name ?? ""))
+				throw new NotFoundException("File not found")
+			throw error
+		}
+		const type = detectUploadType(bytes)
+		if (!type) throw new BadRequestException("Stored file type is not supported")
+		return new StreamableFile(bytes, {
+			type: type.mime,
+			disposition:
+				type.mime === "application/pdf" ? 'attachment; filename="document.pdf"' : "inline",
+			length: bytes.length,
+		})
 	}
 
 	@Get("presigned-download-url")

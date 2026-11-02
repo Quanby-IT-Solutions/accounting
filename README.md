@@ -61,6 +61,11 @@ Authenticated workspace pages share a company-scoped realtime connection. Succes
 
 ## Deployment
 
+Cloud remains the default. For a local server that runs without internet after
+installation, see [on-premise setup](docs/onpremise.md). That mode uses its own
+local PostgreSQL database and private file volume; it does not synchronize data
+with the cloud installation.
+
 Docker Compose serves the application through one gateway: `https://qaccounting.quanbyit.com` for the frontend and `https://qaccounting.quanbyit.com/api/v1` for the API. The gateway keeps both original host ports: frontend `127.0.0.1:3001` and API `127.0.0.1:3000` by default. Both ports reach the same gateway, which retains the web's API adapters. The web and backend containers and the OCR worker remain inside the Docker network.
 
 For a new deployment, create the root Compose environment file:
@@ -136,4 +141,4 @@ sh scripts/remove-legacy-addresses.sh --apply
 
 The first command reports matching counts. `--apply` backs up and clears only the known demo address in company, provider, branch and receipt-template settings and unfiled draft BIR forms, in one transaction. It preserves other addresses, issued documents, finalized forms, stored PDFs and audit history. Enter the correct registered address in Company Profile before issuing new documents. This cleanup does not run seeds or reset any business records.
 
-The October 2026 VAPT fixes and their deployment procedure are documented in [VAPT remediation](docs/security/vapt-remediation-2026-10.md). For an existing Compose deployment, `sh scripts/rollout-vapt-fixes.sh` rebuilds and replaces only the web and backend services without schema changes, seeds, resets or volume removal. New passwords require backend HTTPS access to the Pwned Passwords screening service; existing logins are unaffected.
+The October 2026 VAPT fixes and their deployment procedure are documented in [VAPT remediation](docs/security/vapt-remediation-2026-10.md). For an existing Compose deployment, `sh scripts/rollout-vapt-fixes.sh` rebuilds and replaces only the web and backend services without schema changes, seeds, resets or volume removal. In cloud mode, new passwords require backend HTTPS access to the Pwned Passwords screening service; existing logins are unaffected. On-premise mode enforces the local password policy without an external lookup.

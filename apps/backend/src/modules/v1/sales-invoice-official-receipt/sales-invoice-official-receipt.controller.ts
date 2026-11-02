@@ -1,4 +1,13 @@
-import { Controller, HttpException } from "@nestjs/common"
+import {
+	Controller,
+	Get,
+	Header,
+	HttpException,
+	Param,
+	ParseIntPipe,
+	StreamableFile,
+	Version,
+} from "@nestjs/common"
 import { Implement } from "@orpc/nest"
 import { implement, ORPCError } from "@orpc/server"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
@@ -119,6 +128,23 @@ export class SalesInvoiceOfficialReceiptController {
 		return implement(v1.salesInvoices.getQlegalInvoicePdf).handler(async ({ input }) =>
 			this.qlegal.getPdf(input.id, actorId)
 		)
+	}
+
+	@Get("sales-invoice-official-receipt/qlegal/service-invoices/:id/pdf/content")
+	@Version("1")
+	@QlegalAccess()
+	@Header("Cache-Control", "private, no-store")
+	@Header("X-Content-Type-Options", "nosniff")
+	async getQlegalInvoicePdfContent(
+		@Param("id", ParseIntPipe) id: number,
+		@QlegalActor() actorId: string
+	) {
+		const bytes = await this.qlegal.getPdfContent(id, actorId)
+		return new StreamableFile(bytes, {
+			type: "application/pdf",
+			disposition: `attachment; filename="service-invoice-${id}.pdf"`,
+			length: bytes.length,
+		})
 	}
 
 	@Implement(v1.salesInvoices.preview)

@@ -10,6 +10,8 @@ export const env = createEnv({
 	server: {
 		// Server
 		NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
+		DEPLOYMENT_MODE: z.enum(["cloud", "onpremise"]).default("cloud"),
+		LOCAL_STORAGE_PATH: z.string().optional(),
 		PORT: z.coerce.number().int().positive().default(3000),
 		CORS_ORIGINS: z.string(),
 		TRUSTED_PROXY_CIDRS: z.string().optional(),

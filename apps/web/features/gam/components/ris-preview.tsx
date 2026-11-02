@@ -12,7 +12,6 @@ export function RISPreview({ data, tableRows }: RISPreviewProps) {
 		<>
 			{/* Print styles */}
 			<style>{`
-        @import url('https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,600;1,400&family=Source+Code+Pro:wght@400;500&display=swap');
 
         @media print {
           .no-print { display: none !important; }

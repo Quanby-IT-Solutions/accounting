@@ -629,6 +629,9 @@ importers:
 
   packages/db:
     dependencies:
+      '@repo/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       drizzle-orm:
         specifier: 'catalog:'
         version: 1.0.0-beta.9-e89174b(@types/pg@8.23.1)(better-sqlite3@12.5.0)(pg@8.23.1)

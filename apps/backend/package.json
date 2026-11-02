@@ -113,6 +113,7 @@
 		"coverageDirectory": "../coverage",
 		"testEnvironment": "node",
 		"moduleNameMapper": {
+			"^\\.\\./\\.\\./\\.\\./receipt-template\\.js$": "<rootDir>/../../../packages/contracts/src/receipt-template.ts",
 			"^@/(.*)$": "<rootDir>/$1",
 			"^@repo/contracts/receipt-template$": "<rootDir>/../../../packages/contracts/src/receipt-template.ts",
 			"^@repo/contracts/password-policy$": "<rootDir>/../../../packages/contracts/src/password-policy.ts",

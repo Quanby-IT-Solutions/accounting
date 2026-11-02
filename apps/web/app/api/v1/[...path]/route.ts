@@ -11,6 +11,7 @@ const FORWARDED_REQUEST_HEADERS = [
 	"referer",
 	"user-agent",
 	"x-terminal-id",
+	"x-qlegal-api-key",
 	"x-workspace-company-id",
 	"x-workspace-user-id",
 ] as const

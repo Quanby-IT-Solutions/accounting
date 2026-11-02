@@ -210,6 +210,7 @@ export async function renderInvoicePdf(
 		// Only explicitly trusted company image origins may be requested. Default
 		// branding and fonts are embedded; scripts, stylesheets and frames never load.
 		await page.route("**/*", async route => {
+			if (process.env.DEPLOYMENT_MODE === "onpremise") return route.abort()
 			const url = new URL(route.request().url())
 			if (
 				route.request().resourceType() !== "image" ||
@@ -228,7 +229,9 @@ export async function renderInvoicePdf(
 			.evaluateAll("images => images.some(image => !image.complete || image.naturalWidth === 0)")
 		if (missingImages)
 			throw new Error(
-				"Invoice logo could not load. Configure its trusted HTTPS origin in INVOICE_PDF_ASSET_ORIGINS."
+				process.env.DEPLOYMENT_MODE === "onpremise"
+					? "Invoice logo could not load. Upload the company logo to this local installation."
+					: "Invoice logo could not load. Configure its trusted HTTPS origin in INVOICE_PDF_ASSET_ORIGINS."
 			)
 		return await page.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true })
 	} finally {

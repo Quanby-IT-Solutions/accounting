@@ -4,6 +4,7 @@ import {
 	Injectable,
 	NotFoundException,
 	ServiceUnavailableException,
+	UnauthorizedException,
 } from "@nestjs/common"
 import { createHash } from "node:crypto"
 import { and, eq, sql } from "drizzle-orm"
@@ -13,6 +14,7 @@ import { productsServices, salesInvoices, users } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { S3Service } from "@/modules/s3/s3.service"
+import { detectUploadType, MAX_GENERATED_INVOICE_PDF_BYTES } from "@/modules/upload/upload-policy"
 
 import { renderQlegalInvoicePdf } from "./qlegal-invoice-pdf"
 import {
@@ -157,23 +159,102 @@ export class QlegalServiceInvoicesService {
 		id: number,
 		actorId: string
 	): Promise<V1Outputs["salesInvoices"]["getQlegalInvoicePdf"]> {
-		await this.invoices.get(id, actorId)
-		const [row] = await this.db
-			.select()
-			.from(salesInvoices)
-			.where(eq(salesInvoices.id, id))
-			.limit(1)
-		if (!row?.pdfStorageKey || !row.pdfGeneratedAt || !row.pdfSha256 || !row.qlegalRequestHash) {
-			throw new NotFoundException(
-				"No saved QLegal PDF. Retry the original create request if PDF generation was interrupted."
-			)
+		const row = await this.getSavedPdf(id, actorId)
+		let pdfUrl: string
+		if (process.env.DEPLOYMENT_MODE === "onpremise") {
+			this.assertGeneratedPdfKey(row)
+			let frontend: URL
+			try {
+				frontend = new URL(process.env.FRONTEND_URL || "")
+			} catch {
+				throw new ServiceUnavailableException("The local invoice download address is unavailable.")
+			}
+			if (
+				!["http:", "https:"].includes(frontend.protocol) ||
+				frontend.username ||
+				frontend.password ||
+				frontend.pathname !== "/" ||
+				frontend.search ||
+				frontend.hash
+			) {
+				throw new ServiceUnavailableException("The local invoice download address is unavailable.")
+			}
+			pdfUrl = new URL(
+				`/api/v1/sales-invoice-official-receipt/qlegal/service-invoices/${id}/pdf/content`,
+				frontend
+			).href
+		} else {
+			pdfUrl = await this.s3.getPresignedDownloadUrl(row.pdfStorageKey, 3600)
 		}
-		const pdfUrl = await this.s3.getPresignedDownloadUrl(row.pdfStorageKey, 3600)
 		return {
 			invoiceId: id,
 			pdfUrl,
 			pdfUrlExpiresAt: new Date(Date.now() + 3600000).toISOString(),
 			pdfGeneratedAt: row.pdfGeneratedAt.toISOString(),
+			pdfSha256: row.pdfSha256,
+		}
+	}
+
+	/** The key is resolved only from an invoice authorized for this current actor. */
+	async getPdfContent(id: number, actorId: string): Promise<Buffer> {
+		const row = await this.getSavedPdf(id, actorId)
+		this.assertGeneratedPdfKey(row)
+		let bytes: Buffer
+		try {
+			bytes = await this.s3.getFile(row.pdfStorageKey, MAX_GENERATED_INVOICE_PDF_BYTES)
+		} catch (error) {
+			const code = (error as { code?: string; name?: string } | null)?.code
+			const name = (error as { name?: string } | null)?.name
+			if (code === "ENOENT" || name === "NoSuchKey" || name === "NotFound")
+				throw new NotFoundException("The saved QLegal PDF is unavailable.")
+			throw new ServiceUnavailableException("The saved QLegal PDF could not be read.")
+		}
+		if (
+			!Buffer.isBuffer(bytes) ||
+			bytes.length > MAX_GENERATED_INVOICE_PDF_BYTES ||
+			detectUploadType(bytes)?.mime !== "application/pdf" ||
+			createHash("sha256").update(bytes).digest("hex") !== row.pdfSha256
+		) {
+			throw new ServiceUnavailableException("The saved QLegal PDF failed its integrity check.")
+		}
+		return bytes
+	}
+
+	private assertGeneratedPdfKey(row: { id: number; companyId: string; pdfStorageKey: string }) {
+		if (
+			!/^[a-zA-Z0-9_-]{1,100}$/.test(row.companyId) ||
+			row.pdfStorageKey !== `invoices/${row.companyId}/${row.id}/service-invoice.pdf`
+		) {
+			throw new NotFoundException("No saved QLegal PDF is available for this invoice.")
+		}
+	}
+
+	private async getSavedPdf(id: number, actorId: string) {
+		if (!actorId) throw new UnauthorizedException("An authenticated QLegal account is required.")
+		if (!Number.isSafeInteger(id) || id < 1 || id > 2_147_483_647)
+			throw new BadRequestException("Invalid invoice ID.")
+		const invoice = await this.invoices.get(id, actorId)
+		const [row] = await this.db
+			.select()
+			.from(salesInvoices)
+			.where(eq(salesInvoices.id, id))
+			.limit(1)
+		if (
+			!row?.pdfStorageKey ||
+			!row.pdfGeneratedAt ||
+			!row.pdfSha256 ||
+			!row.qlegalRequestHash ||
+			row.companyId !== invoice.companyId ||
+			row.id !== id
+		) {
+			throw new NotFoundException(
+				"No saved QLegal PDF. Retry the original create request if PDF generation was interrupted."
+			)
+		}
+		return {
+			...row,
+			pdfStorageKey: row.pdfStorageKey,
+			pdfGeneratedAt: row.pdfGeneratedAt,
 			pdfSha256: row.pdfSha256,
 		}
 	}

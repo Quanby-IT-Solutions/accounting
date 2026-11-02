@@ -39,6 +39,7 @@ ENV INVOICE_PDF_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium-browser
 # Don't run production as root for security reasons
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nodejs
+RUN mkdir -p /data/files && chown nodejs:nodejs /data/files && chmod 700 /data/files
 USER nodejs
 
 # Copy built application
@@ -50,6 +51,8 @@ COPY --from=builder --chown=nodejs:nodejs /app/apps/backend/node_modules ./apps/
 COPY --from=builder --chown=nodejs:nodejs /app/node_modules ./node_modules
 # Copy packages with their compiled dist folders
 COPY --from=builder --chown=nodejs:nodejs /app/packages ./packages
+# Runtime database setup commands resolve the workspace TypeScript config.
+COPY --from=builder --chown=nodejs:nodejs /app/tooling ./tooling
 
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \

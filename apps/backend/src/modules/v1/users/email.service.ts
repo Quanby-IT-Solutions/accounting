@@ -3,6 +3,8 @@ import { existsSync } from "node:fs"
 import { resolve } from "node:path"
 import nodemailer from "nodemailer"
 
+import { getMailDeliveryConfiguration, MAIL_UNAVAILABLE_MESSAGE } from "@repo/auth/deployment"
+
 import {
 	buildForgotPasswordLinkEmailTemplate,
 	buildResetPasswordEmailTemplate,
@@ -12,18 +14,12 @@ import {
 
 @Injectable()
 export class EmailService {
-	private transporter: ReturnType<typeof nodemailer.createTransport>
+	private transporter: ReturnType<typeof nodemailer.createTransport> | null
+	private mail: ReturnType<typeof getMailDeliveryConfiguration>
 
 	constructor() {
-		this.transporter = nodemailer.createTransport({
-			service: "Gmail",
-			host: "smtp.gmail.com",
-			secure: true,
-			auth: {
-				user: process.env.EMAIL_USER,
-				pass: process.env.EMAIL_PASS,
-			},
-		})
+		this.mail = getMailDeliveryConfiguration(process.env)
+		this.transporter = this.mail ? nodemailer.createTransport(this.mail.transport) : null
 	}
 
 	private getFrontendUrl(): string {
@@ -53,13 +49,13 @@ export class EmailService {
 		errorMessage: string
 	}) {
 		const { to, subject, html, errorMessage } = params
-		if (!process.env.EMAIL_USER?.trim() || !process.env.EMAIL_PASS) {
-			console.error("Mail delivery is unavailable: configure EMAIL_USER and EMAIL_PASS")
+		if (!this.mail || !this.transporter) {
+			console.error(MAIL_UNAVAILABLE_MESSAGE)
 			return { success: false }
 		}
 
 		const mailOptions = {
-			from: `"BCS" <${process.env.EMAIL_USER}>`,
+			from: `"BCS" <${this.mail.sender}>`,
 			to,
 			subject,
 			html,

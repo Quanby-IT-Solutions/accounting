@@ -157,6 +157,48 @@ test("session GET has no body and preserves an unauthenticated null response", a
 	assert.equal(fixture.calls[0][1].method, "GET")
 })
 
+test("QLegal saved PDF content forwards its API key and preserves the private PDF artifact", async () => {
+	const bytes = Buffer.from("%PDF-1.7\nsaved artifact")
+	const path = [
+		"sales-invoice-official-receipt",
+		"qlegal",
+		"service-invoices",
+		"10",
+		"pdf",
+		"content",
+	]
+	const fixture = routeFixture({
+		fetchImpl: async () =>
+			new Response(bytes, {
+				headers: {
+					"content-type": "application/pdf",
+					"content-disposition": 'attachment; filename="service-invoice-10.pdf"',
+					"cache-control": "private, no-store",
+					"x-content-type-options": "nosniff",
+				},
+			}),
+	})
+	const response = await fixture.route.GET(
+		new NextRequest(`${frontend}/api/v1/${path.join("/")}`, {
+			headers: {
+				"x-qlegal-api-key": "qlegal-synthetic-test-key-0123456789abcdef",
+			},
+		}),
+		parameters(path)
+	)
+	assert.equal(fixture.calls.length, 1)
+	assert.equal(
+		fixture.calls[0][1].headers.get("x-qlegal-api-key"),
+		"qlegal-synthetic-test-key-0123456789abcdef"
+	)
+	assert.equal(fixture.calls[0][1].headers.get("cookie"), null)
+	assert.equal(response.status, 200)
+	assert.equal(response.headers.get("content-type"), "application/pdf")
+	assert.equal(response.headers.get("cache-control"), "private, no-store")
+	assert.equal(response.headers.get("x-content-type-options"), "nosniff")
+	assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes)
+})
+
 test("session refresh POST delivers renewed session cookies back to the browser unchanged", async () => {
 	const browserCookie = "__Secure-better-auth.session_token=synthetic-current-session"
 	const renewedCookies = [
