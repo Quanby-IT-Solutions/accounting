@@ -20,6 +20,27 @@ const compiled = ts.transpileModule(readFileSync(filename, "utf8"), {
 		jsx: ts.JsxEmit.ReactJSX,
 	},
 }).outputText
+const catalogModule = { exports: {} }
+vm.runInNewContext(
+	ts.transpileModule(
+		readFileSync(
+			resolve(repoRoot, "apps/web/features/accounting-fmis/bir-form-catalog.ts"),
+			"utf8"
+		),
+		{
+			compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+		}
+	).outputText,
+	{ exports: catalogModule.exports, module: catalogModule }
+)
+const filingModule = { exports: {} }
+vm.runInNewContext(
+	ts.transpileModule(
+		readFileSync(resolve(repoRoot, "packages/contracts/src/bir-filing.ts"), "utf8"),
+		{ compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }
+	).outputText,
+	{ module: filingModule, exports: filingModule.exports }
+)
 const module = { exports: {} }
 vm.runInNewContext(
 	compiled,
@@ -28,6 +49,8 @@ vm.runInNewContext(
 		exports: module.exports,
 		crypto: { randomUUID },
 		require(name) {
+			if (name === "@repo/contracts/bir-filing") return filingModule.exports
+			if (name === "@/features/accounting-fmis/bir-form-catalog") return catalogModule.exports
 			if (name === "react/jsx-runtime") return { jsx, jsxs: jsx }
 			if (name.startsWith("@/core/components/ui/")) return new Proxy({}, { get: (_, key) => key })
 			throw new Error(`Unexpected registered taxes import: ${name}`)
@@ -112,10 +135,13 @@ function mount(initialValue = "", disabled = false) {
 			assert.ok(row, `Expected registered tax entry ${rowIndex + 1}`)
 			const labelNode = nodes(row).find(node => node.type === "Label" && text(node) === label)
 			assert.ok(labelNode, `Expected accessible label ${label}`)
+			if (label === "Form Type") return nodes(row).find(node => node.type === "Select")
 			return nodes(row).find(node => node.props?.id === labelNode.props.htmlFor)
 		},
 		edit(rowIndex, field, nextValue) {
-			view.field(rowIndex, fieldLabels[field]).props.onChange({ target: { value: nextValue } })
+			const control = view.field(rowIndex, fieldLabels[field])
+			if (field === "formType") control.props.onValueChange(nextValue)
+			else control.props.onChange({ target: { value: nextValue } })
 			view.render()
 		},
 		remove(rowIndex) {
@@ -211,7 +237,7 @@ test("registered tax preview presents certificate labels and values instead of r
 	assert.ok(!rendered.includes(saved))
 	assert.doesNotMatch(rendered, /"(?:taxType|filingDueDate)":/)
 	assert.ok(!rendered.includes("entry-a"))
-	assert.equal(nodes(tree).filter(node => node.type === "section").length, 2)
+	assert.equal(nodes(tree).filter(node => node.type === "tr").length, 3)
 })
 
 test("registered tax editor stops adding entries at its supported capacity", () => {
@@ -226,4 +252,96 @@ test("registered tax editor stops adding entries at its supported capacity", () 
 	assert.deepEqual(view.changes, [])
 	assert.equal(view.value, saved)
 	assert.match(text(view.tree), /Maximum of 50/)
+})
+
+test("supported form selection fills and locks frequency without changing certificate dates", () => {
+	const view = mount()
+	view.add()
+	view.edit(0, "filingStartDate", "2026-10-01")
+	view.edit(0, "filingDueDate", "Original certificate instructions")
+	view.edit(0, "formType", "2550Q")
+	assert.equal(view.rows[0].filingFrequency, "Quarterly")
+	assert.equal(view.field(0, "Filing Frequency").props.readOnly, true)
+	view.edit(0, "filingFrequency", "Monthly")
+	assert.equal(view.rows[0].filingFrequency, "Quarterly")
+	view.edit(0, "formType", "1601-C")
+	assert.equal(view.rows[0].filingFrequency, "Monthly")
+	assert.equal(view.rows[0].filingStartDate, "2026-10-01")
+	assert.match(view.rows[0].filingDueDate, /10th day/)
+})
+
+test("company form groups match exact codes, deduplicate aliases and never expand categories", () => {
+	const forms = codes =>
+		catalogModule.exports
+			.getCompanyBirFormGroups(codes)
+			.flatMap(group => group.forms.map(form => form.formNo))
+			.join(",")
+	assert.equal(
+		forms(["2550Q", "2550-q", " 0619e ", "Expanded Withholding", "unknown"]),
+		"0619-E,2550Q"
+	)
+	assert.equal(forms(["2551Q"]), "2551Q")
+	assert.equal(forms([]), "")
+	assert.equal(catalogModule.exports.BIR_FORM_CATALOG.length, 21)
+})
+
+test("existing certificate frequency is not silently replaced by the catalog", () => {
+	const view = mount(
+		JSON.stringify([
+			{
+				id: "legacy",
+				taxType: "VAT",
+				formType: "2550Q",
+				filingFrequency: "As printed",
+				filingStartDate: "2026-10-01",
+				filingDueDate: "Original instructions",
+			},
+		])
+	)
+	assert.equal(view.field(0, "Filing Frequency").props.value, "As printed")
+	assert.equal(view.rows[0].filingFrequency, "As printed")
+	view.edit(0, "formType", "2550Q")
+	assert.equal(view.rows[0].filingFrequency, "Quarterly")
+})
+
+test("sidebar intersects company registrations with route permissions", () => {
+	const sidebarModule = { exports: {} }
+	const filename = resolve(repoRoot, "apps/web/core/components/sidebar/app-sidebar.tsx")
+	const source = readFileSync(filename, "utf8") + "\nexport { getQuanbySections as testSections }"
+	vm.runInNewContext(
+		ts.transpileModule(source, {
+			compilerOptions: {
+				module: ts.ModuleKind.CommonJS,
+				target: ts.ScriptTarget.ES2022,
+				jsx: ts.JsxEmit.ReactJSX,
+			},
+		}).outputText,
+		{
+			module: sidebarModule,
+			exports: sidebarModule.exports,
+			require(name) {
+				if (name === "@/features/accounting-fmis/bir-form-catalog") return catalogModule.exports
+				if (name === "@/features/accounting-fmis/accounting-modules")
+					return { getAccountingModulesByCategory: () => [] }
+				if (name === "@/core/lib/route-access")
+					return { canAccessRouteForUser: (_role, url, allowed) => allowed.includes(url) }
+				if (name === "@/core/lib/app-access") return { canAccessAnyCapability: () => true }
+				return new Proxy({}, { get: () => () => null })
+			},
+		}
+	)
+	const forms = (registered, allowed) =>
+		JSON.stringify(
+			sidebarModule.exports.testSections("Accountant", "Invoice", allowed, [], registered)
+		)
+	const allowed = [
+		"/accounting/bir-forms",
+		"/accounting/bir-forms/2550q",
+		"/accounting/bir-forms/2551q",
+	]
+	assert.match(forms(["2550Q"], allowed), /BIR 2550Q/)
+	assert.doesNotMatch(forms(["2550Q"], allowed), /BIR 2551Q/)
+	assert.match(forms(["2551Q"], allowed), /BIR 2551Q/)
+	assert.doesNotMatch(forms(["2550Q"], ["/accounting/bir-forms"]), /BIR 2550Q/)
+	assert.doesNotMatch(forms([], allowed), /BIR 255[01]Q/)
 })

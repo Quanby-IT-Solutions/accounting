@@ -43,6 +43,7 @@ function loadSource(path, modules, fetch, globals = {}) {
 			console,
 			...globals,
 			require(name) {
+				if (name === "sonner") return { toast: { success: () => {} } }
 				if (Object.hasOwn(modules, name)) return modules[name]
 				if (name === "@repo/contracts/company-readiness")
 					return loadSource("packages/contracts/src/company-readiness.ts", {}, fetch)

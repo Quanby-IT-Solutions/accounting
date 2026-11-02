@@ -116,7 +116,10 @@
 			"^@/(.*)$": "<rootDir>/$1",
 			"^@repo/contracts/receipt-template$": "<rootDir>/../../../packages/contracts/src/receipt-template.ts",
 			"^@repo/contracts/password-policy$": "<rootDir>/../../../packages/contracts/src/password-policy.ts",
-			"^@repo/contracts/company-readiness$": "<rootDir>/../../../packages/contracts/src/company-readiness.ts"
+			"^@repo/contracts/company-readiness$": "<rootDir>/../../../packages/contracts/src/company-readiness.ts",
+			"^@repo/contracts/bir-filing$": "<rootDir>/../../../packages/contracts/src/bir-filing.ts",
+			"^@repo/contracts/bir-deadline-adjustments$": "<rootDir>/../../../packages/contracts/src/bir-deadline-adjustments.ts",
+			"^\\./bir-filing\\.js$": "<rootDir>/../../../packages/contracts/src/bir-filing.ts"
 		}
 	}
 }

@@ -888,3 +888,24 @@ test("unassigned-account guidance offers the normal authenticated sign-out flow"
 		.props.onClick()
 	assert.equal(signedOut, true)
 })
+
+test("registered form state is company-scoped and malformed lists fail closed", () => {
+	assert.deepEqual(
+		clone(
+			progress.normalizeSetupProgress({ companyId: "a", registeredBirForms: ["2550Q", null, 42] })
+				.registeredBirForms
+		),
+		["2550Q"]
+	)
+	assert.deepEqual(
+		clone(
+			progress.normalizeSetupProgress({ companyId: null, registeredBirForms: ["2550Q"] })
+				.registeredBirForms
+		),
+		[]
+	)
+	assert.deepEqual(
+		clone(progress.normalizeSetupProgress({ companyId: "b" }).registeredBirForms),
+		[]
+	)
+})

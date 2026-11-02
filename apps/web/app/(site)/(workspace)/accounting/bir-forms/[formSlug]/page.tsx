@@ -2,7 +2,15 @@ import { Suspense } from "react"
 import { notFound } from "next/navigation"
 
 import { WorkspacePageSkeleton } from "@/core/components/loading/workspace-page-skeleton"
-import { BIR_FORM_CATALOG, isBirFormSlug } from "@/features/accounting-fmis/bir-form-catalog"
+import { getSetupCompletionState } from "@/core/lib/setup-completion"
+import {
+	BIR_FORM_CATALOG,
+	getBirFormCatalogEntry,
+	getCompanyBirFormGroups,
+	isBirFormSlug,
+	type BirFormSlug,
+} from "@/features/accounting-fmis/bir-form-catalog"
+import { BirDeadlinePreview } from "@/features/bir-compliance/bir-deadline-preview"
 
 import { Bir0605Workspace } from "../0605-workspace"
 import { Bir1702ExWorkspace } from "../1702-ex-workspace"
@@ -20,6 +28,22 @@ export function generateStaticParams() {
 export default async function BirFormPage({ params }: { params: Promise<{ formSlug: string }> }) {
 	const { formSlug } = await params
 	if (!isBirFormSlug(formSlug)) notFound()
+	const state = await getSetupCompletionState()
+	if (
+		!getCompanyBirFormGroups(state.registeredBirForms ?? []).some(group =>
+			group.forms.some(form => form.slug === formSlug)
+		)
+	)
+		notFound()
+	return (
+		<>
+			<BirDeadlinePreview formType={getBirFormCatalogEntry(formSlug).formNo} />
+			{renderWorkspace(formSlug)}
+		</>
+	)
+}
+
+function renderWorkspace(formSlug: BirFormSlug) {
 	if (formSlug === "1702-ex") return <Bir1702ExWorkspace />
 	if (formSlug === "1702-mx") return <Bir1702MxWorkspace />
 	if (formSlug === "1702-rt") return <Bir1702RtWorkspace />

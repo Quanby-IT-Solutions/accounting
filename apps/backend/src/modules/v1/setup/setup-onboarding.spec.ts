@@ -44,6 +44,7 @@ function fixture(
 		finishedAt?: Date
 		skippedSteps?: string[]
 		templateSaved?: boolean
+		registeredTaxTypes?: unknown
 		certificateDetails?: Record<string, unknown>
 	} = {}
 ) {
@@ -406,4 +407,36 @@ describe("company onboarding progress", () => {
 		})
 		expect(execute).not.toHaveBeenCalled()
 	})
+})
+
+describe("company registered forms in setup state", () => {
+	it("returns only the assigned company's saved form codes", async () => {
+		const a = fixture({
+			companyId: "company-a",
+			registeredTaxTypes: [{ formType: " 2550Q " }, { formType: "0619-E" }, null, { formType: 42 }],
+		})
+		const b = fixture({ companyId: "company-b", registeredTaxTypes: [{ formType: "2551Q" }] })
+		expect((await a.service.getState("owner-a")).registeredBirForms).toEqual(["2550Q", "0619-E"])
+		expect((await b.service.getState("owner-b")).registeredBirForms).toEqual(["2551Q"])
+		expect(a.queries[0]!.params).toContain("company-a")
+		expect(b.queries[0]!.params).toContain("company-b")
+		expect(
+			[...a.queries, ...b.queries].every(query => !/INSERT|UPDATE|DELETE/.test(query.sql))
+		).toBe(true)
+	})
+	it("returns no forms without an assigned company", async () => {
+		const { service, execute } = fixture()
+		jest
+			.spyOn(service as any, "loadSetupCompletionState")
+			.mockResolvedValue({ companyId: null, isComplete: false, requirements })
+		expect((await service.getState("unassigned")).registeredBirForms).toEqual([])
+		expect(execute).not.toHaveBeenCalled()
+	})
+	it.each([undefined, null, {}, "invalid"])(
+		"fails closed for malformed saved registrations %p",
+		async registeredTaxTypes => {
+			const { service } = fixture({ companyId: "company-a", registeredTaxTypes })
+			expect((await service.getState("owner")).registeredBirForms).toEqual([])
+		}
+	)
 })

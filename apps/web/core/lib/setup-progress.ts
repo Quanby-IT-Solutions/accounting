@@ -29,6 +29,7 @@ export const SETUP_FLOW_STEPS = [
 export type SetupStepKey = (typeof SETUP_FLOW_STEPS)[number]["key"]
 export type SetupProgressState = {
 	companyId: string | null
+	registeredBirForms?: string[]
 	isComplete: boolean
 	onboardingFinished: boolean
 	skippedSteps: SetupStepKey[]
@@ -37,6 +38,7 @@ export type SetupProgressState = {
 
 export const EMPTY_SETUP_PROGRESS: SetupProgressState = {
 	companyId: null,
+	registeredBirForms: [],
 	isComplete: false,
 	onboardingFinished: false,
 	skippedSteps: [],
@@ -48,6 +50,10 @@ export function normalizeSetupProgress(value: unknown): SetupProgressState {
 	const state = value as Partial<SetupProgressState>
 	return {
 		companyId: typeof state.companyId === "string" ? state.companyId : null,
+		registeredBirForms:
+			typeof state.companyId === "string" && Array.isArray(state.registeredBirForms)
+				? state.registeredBirForms.filter((code): code is string => typeof code === "string")
+				: [],
 		isComplete: state.isComplete === true,
 		// Completed existing companies retain access when adopting the new onboarding flow.
 		onboardingFinished: state.onboardingFinished === true || state.isComplete === true,

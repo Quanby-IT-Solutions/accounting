@@ -42,50 +42,56 @@ const EMPTY_COMPANY_DRAFT: Partial<SetupRecord> = {
 const COMPANY_FORM_SECTIONS: readonly SetupFormSection[] = [
 	{
 		id: "identity",
-		title: "Company identity",
-		description: "Enter your trade or registered business name and add your company logo.",
+		title: "Company Identity",
+		description: "Business name and logo used across your company records.",
 		fields: ["tradeName", "logoUrl"],
 	},
 	{
 		id: "registration",
-		title: "BIR registration",
-		description: "Copy these details exactly as printed on your BIR Certificate of Registration.",
+		title: "BIR Registration",
+		description: "Registration details as printed on your Certificate of Registration.",
 		fields: [
 			"tin",
 			"branchCode",
 			"legalName",
+			"rdoCode",
 			"tinIssuanceDate",
 			"registeringOffice",
 			"businessAddress",
-		],
-	},
-	{
-		id: "contact",
-		title: "Registered contact",
-		description: "The contact information used for company correspondence.",
-		fields: ["zipCode", "registeredEmail", "registeredPhone"],
-	},
-	{
-		id: "tax-invoicing",
-		title: "Tax & invoicing",
-		description:
-			"COR reference details are optional. Configure Issuing Scope and the tax settings used by invoices and BIR returns.",
-		fields: [
 			"taxpayerType",
 			"businessRegistrationDate",
 			"psicCode",
 			"businessRegistrationCategory",
 			"dtiPsicDescriptor",
-			"registeredTaxTypes",
-			"businessTaxRegime",
-			"vatTaxpayerClassification",
-			"taxRelief",
-			"taxReliefDetails",
+			"birCertificateOfRegistrationNo",
+		],
+	},
+	{
+		id: "contact",
+		title: "Registered Contact",
+		description: "Contact information for company correspondence.",
+		fields: ["zipCode", "registeredEmail", "registeredPhone"],
+	},
+	{
+		id: "registered-taxes",
+		title: "Registered Taxes",
+		description: "Registered forms, filing frequencies, and filing instructions from your COR.",
+		fields: ["registeredTaxTypes"],
+	},
+	{
+		id: "tax-settings",
+		title: "Tax Settings",
+		description: "Operational settings used when preparing company tax returns.",
+		fields: ["businessTaxRegime", "vatTaxpayerClassification", "taxRelief", "taxReliefDetails"],
+	},
+	{
+		id: "invoicing",
+		title: "Invoicing & Accreditation",
+		description: "Invoice titles, issuing scope, and applicable accreditation references.",
+		fields: [
 			"issuingScope",
 			"defaultGoodsInvoiceTitle",
 			"defaultServicesInvoiceTitle",
-			"rdoCode",
-			"birCertificateOfRegistrationNo",
 			"ptuAccreditationNo",
 			"posSupplierAccreditationNo",
 		],
@@ -562,53 +568,7 @@ export default function CompanyProfilePage() {
 				},
 			]}
 			requirements={buildRequirements}
-			previewSections={[
-				{
-					title: "Company identity",
-					fields: ["tradeName", "logoUrl"],
-				},
-				{
-					title: "BIR Registration",
-					fields: [
-						"tin",
-						"branchCode",
-						"legalName",
-						"tinIssuanceDate",
-						"registeringOffice",
-						"businessAddress",
-					],
-				},
-				{
-					title: "Registered Contact",
-					fields: ["zipCode", "registeredEmail", "registeredPhone"],
-				},
-				{
-					title: "BIR Configuration",
-					fields: [
-						"taxpayerType",
-						"businessRegistrationDate",
-						"psicCode",
-						"businessRegistrationCategory",
-						"dtiPsicDescriptor",
-						"registeredTaxTypes",
-						"rdoCode",
-						"birCertificateOfRegistrationNo",
-						"ptuAccreditationNo",
-						"posSupplierAccreditationNo",
-						"businessTaxRegime",
-						"vatTaxpayerClassification",
-						"taxRelief",
-						"taxReliefDetails",
-						"issuingScope",
-						"defaultGoodsInvoiceTitle",
-						"defaultServicesInvoiceTitle",
-					],
-				},
-				{
-					title: "System software",
-					fields: ["softwareName", "softwareVersion"],
-				},
-			]}
+			previewSections={[...COMPANY_FORM_SECTIONS]}
 			validationNotes={[
 				"TIN must follow the format 000-000-000-00000, including the five-digit branch suffix.",
 				"Use the taxpayer name, TIN issuance date, registering office, and registered address printed on your certificate.",
