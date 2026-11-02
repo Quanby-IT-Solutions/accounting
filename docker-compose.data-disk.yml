@@ -1,0 +1,30 @@
+# Optional Ubuntu data-disk overlay. Apply AFTER docker-compose.onprem.yml.
+# Prepare the mounted disk with scripts/prepare-data-disk.sh before use.
+# This does not migrate existing databases, S3 objects or Docker named volumes.
+services:
+  postgres:
+    volumes:
+      - type: bind
+        source: /data/qcas/postgres
+        target: /var/lib/postgresql/data
+        bind:
+          create_host_path: false
+
+  backend:
+    environment:
+      DEPLOYMENT_MODE: onpremise
+      LOCAL_STORAGE_PATH: /data/files
+    volumes:
+      - type: bind
+        source: /data/qcas/uploads
+        target: /data/files
+        bind:
+          create_host_path: false
+
+  ocr-worker:
+    volumes:
+      - type: bind
+        source: /data/qcas/ocr-models
+        target: /models
+        bind:
+          create_host_path: false

@@ -3,16 +3,22 @@ set -eu
 
 usage() {
 	printf '%s\n' \
-		"Usage: sh scripts/setup-onprem.sh [--no-build] [--env-file PATH]" \
+		"Usage: sh scripts/setup-onprem.sh [--no-build] [--data-disk] [--env-file PATH]" \
 		"" \
 		"Builds images, initializes a fresh local database and administrator, then starts the app." \
-		"Use --no-build with preloaded images and OCR models for an offline installation."
+		"Use --no-build with preloaded images and OCR models for an offline installation." \
+		"Use --data-disk for an already prepared /data/qcas disk on Ubuntu."
 }
 
 build_images=true
+use_data_disk=false
 env_file=.env.onprem
 while [ "$#" -gt 0 ]; do
 	case "$1" in
+		--data-disk)
+			use_data_disk=true
+			shift
+			;;
 		--no-build)
 			build_images=false
 			shift
@@ -55,8 +61,17 @@ if ! command -v docker >/dev/null 2>&1; then
 fi
 
 compose() {
-	docker compose --project-name qaccounting-onprem --env-file "$env_file" -f docker-compose.yml -f docker-compose.onprem.yml "$@"
+	if [ "$use_data_disk" = true ]; then
+		docker compose --project-name qaccounting-onprem --env-file "$env_file" -f docker-compose.yml -f docker-compose.onprem.yml -f docker-compose.data-disk.yml "$@"
+	else
+		docker compose --project-name qaccounting-onprem --env-file "$env_file" -f docker-compose.yml -f docker-compose.onprem.yml "$@"
+	fi
 }
+
+if [ "$use_data_disk" = true ]; then
+	# Refuse before builds or database writes if the disk is absent or unprepared.
+	sh scripts/prepare-data-disk.sh --check
+fi
 
 # Compose requires these optional application env files to exist. The explicit
 # on-premise settings above supply local values; preserve every existing file.

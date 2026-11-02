@@ -15,6 +15,10 @@ and drafts still have their existing scope; they are not a replacement for the
 local database and do not provide complete accounting while disconnected from
 both servers.
 
+For an Ubuntu server with a separate disk mounted at `/data`, use the optional
+[data-disk configuration](data-disk.md). It places database files, uploads and OCR
+models under `/data/qcas` using bind mounts instead of the default named volumes.
+
 ## Prepare a local installation
 
 Install Docker with the Compose plugin, then from the project directory:

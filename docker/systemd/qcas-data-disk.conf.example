@@ -1,0 +1,7 @@
+# Optional drop-in for /etc/systemd/system/docker.service.d/qcas-data-disk.conf.
+# Requires /data to be configured as a persistent mount (for example in fstab).
+# This gates the whole Docker daemon, including other workloads on this host.
+# Install only during the planned server cutover; do not restart Docker casually.
+[Unit]
+RequiresMountsFor=/data
+ConditionPathIsMountPoint=/data

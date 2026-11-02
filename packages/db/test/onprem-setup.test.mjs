@@ -114,6 +114,36 @@ test("local setup preserves existing env files and preflights offline images bef
 		assert.match(buildCalls[4], /build web$/)
 		assert.match(buildCalls[5], /postgres$/)
 		assert.match(buildCalls[6], /bootstrap:onprem$/)
+
+		// The dedicated disk must pass its host check before even Compose config.
+		writeFileSync(
+			join(directory, "scripts/prepare-data-disk.sh"),
+			'#!/bin/sh\nprintf "prepare-disk %s\\n" "$*" >> "$MOCK_DOCKER_LOG"\ntest "$*" = --check && test "${MOCK_BAD_DISK:-false}" != true\n'
+		)
+		writeFileSync(log, "")
+		const disk = spawnSync("sh", [script, "--data-disk", "--no-build", "--env-file", envFile], {
+			cwd: directory,
+			env: environment,
+			encoding: "utf8",
+		})
+		assert.equal(disk.status, 0, disk.stderr)
+		const diskCalls = readFileSync(log, "utf8").trim().split("\n")
+		assert.equal(diskCalls[0], "prepare-disk --check")
+		assert.ok(
+			diskCalls
+				.filter(call => call.startsWith("compose "))
+				.every(call =>
+					call.includes("-f docker-compose.onprem.yml -f docker-compose.data-disk.yml")
+				)
+		)
+		writeFileSync(log, "")
+		const badDisk = spawnSync("sh", [script, "--data-disk", "--no-build", "--env-file", envFile], {
+			cwd: directory,
+			env: { ...environment, MOCK_BAD_DISK: "true" },
+			encoding: "utf8",
+		})
+		assert.equal(badDisk.status, 1)
+		assert.equal(readFileSync(log, "utf8"), "prepare-disk --check\n")
 	} finally {
 		rmSync(directory, { recursive: true })
 	}
