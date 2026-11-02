@@ -61,7 +61,7 @@ Authenticated workspace pages share a company-scoped realtime connection. Succes
 
 ## Deployment
 
-Docker Compose serves the application through one gateway: `https://qaccounting.quanbyit.com` for the frontend and `https://qaccounting.quanbyit.com/api/v1` for the API. The gateway is published at `127.0.0.1:8080` by default; web port `3001`, backend port `3000` and the OCR worker remain inside the Docker network.
+Docker Compose serves the application through one gateway: `https://qaccounting.quanbyit.com` for the frontend and `https://qaccounting.quanbyit.com/api/v1` for the API. The gateway keeps both original host ports: frontend `127.0.0.1:3001` and API `127.0.0.1:3000` by default. Both ports reach the same gateway, which retains the web's API adapters. The web and backend containers and the OCR worker remain inside the Docker network.
 
 For a new deployment, create the root Compose environment file:
 
@@ -71,7 +71,7 @@ cp .env.example .env
 
 Set `APP_URL=https://qaccounting.quanbyit.com` in that file, using the public origin without a path or trailing slash. Replace the `PADDLEOCR_TOKEN` placeholder with a private random token of at least 32 characters. Preserve an existing root `.env` and add these settings to it instead of overwriting it. Configure the database, authentication secret and other required settings in `apps/backend/.env` and `apps/web/.env` before building.
 
-Point the hostname's DNS record to your deployment and configure a valid HTTPS certificate on the host nginx or load balancer. For host nginx, include [the gateway location](aws/nginx/qaccounting-gateway.conf) inside the existing HTTPS virtual host for `qaccounting.quanbyit.com`. Replace its previous root, API and Socket.IO proxy locations so **all paths** reach `http://127.0.0.1:8080`; check `nginx -t` before reloading. Keep the existing certificate configuration and HTTP-to-HTTPS redirect. Docker does not provision DNS or certificates.
+An existing HTTPS nginx virtual host using frontend port `3001` and backend port `3000` can stay unchanged. Docker now puts the gateway on both host ports, so existing `/api` and `/socket.io` locations targeting port `3000` also reach the gateway. Keep the existing request paths and TLS headers. Set `GATEWAY_PORT` to the frontend upstream port your proxy already uses; in an existing root `.env`, replace the earlier `GATEWAY_PORT=8080` with `GATEWAY_PORT=3001` when the proxy uses 3001. Environment variables cannot create a missing DNS record, HTTPS virtual host, or certificate.
 
 Then build and start the stack:
 
@@ -83,7 +83,7 @@ The script builds images sequentially, provisions OCR models into a persistent v
 
 The gateway sends `/socket.io` and `/socket.io/*` to the backend and other paths to the web application. The web's existing API routes forward requests to the backend at runtime and preserve its setup, accounting, OCR and workspace aliases. Keep these adapters in the request path when configuring an external proxy.
 
-If TLS terminates at an external load balancer, set `GATEWAY_BIND=0.0.0.0` and route its target traffic to `GATEWAY_PORT` (default `8080`). Restrict access to that port to the load balancer with your firewall/security group. The TLS proxy must set `Host` and `X-Forwarded-Proto: https`; the gateway preserves the forwarded scheme. Route every application path to this gateway target, including `/api/*` and `/socket.io/*`.
+If TLS terminates at an external load balancer, set `GATEWAY_BIND=0.0.0.0` and match `GATEWAY_PORT` to its existing frontend target port (default `3001`). Restrict access to that port to the load balancer with your firewall/security group. The TLS proxy must set `Host` and `X-Forwarded-Proto: https`; the gateway preserves the forwarded scheme. Every application path must reach this gateway target, including `/api/*` and `/socket.io/*`.
 
 After rollout, verify the public entry point without supplying cookies:
 

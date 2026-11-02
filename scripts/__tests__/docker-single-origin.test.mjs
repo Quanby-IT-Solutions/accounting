@@ -49,7 +49,7 @@ for (const [label, settings, origin] of [
 }
 
 test(
-	"Compose publishes only the private gateway, with an explicit load balancer override",
+	"Compose preserves both nginx upstream ports through the gateway and keeps app containers private",
 	{
 		skip: !composeAvailable && "Docker Compose CLI is unavailable",
 	},
@@ -58,17 +58,25 @@ test(
 		for (const name of ["web", "backend", "ocr-worker"]) {
 			assert.equal(services[name].ports?.length ?? 0, 0, `${name} must remain internal`)
 		}
-		assert.equal(services.gateway.ports.length, 1)
-		assert.equal(services.gateway.ports[0].host_ip, "127.0.0.1")
-		assert.equal(services.gateway.ports[0].published, "8080")
-		assert.equal(services.gateway.ports[0].target, 80)
+		assert.equal(services.gateway.ports.length, 2)
+		assert.deepEqual(services.gateway.ports.map(port => port.published).sort(), ["3000", "3001"])
+		for (const port of services.gateway.ports) {
+			assert.equal(port.host_ip, "127.0.0.1")
+			assert.equal(port.target, 80)
+		}
 		assert.ok(
 			services.gateway.volumes.some(
 				volume => volume.target === "/etc/nginx/conf.d/default.conf" && volume.read_only
 			)
 		)
 		const remote = deploymentConfig({ GATEWAY_BIND: "0.0.0.0", GATEWAY_PORT: "8088" })
-		assert.equal(remote.services.gateway.ports[0].host_ip, "0.0.0.0")
-		assert.equal(remote.services.gateway.ports[0].published, "8088")
+		assert.deepEqual(remote.services.gateway.ports.map(port => port.published).sort(), [
+			"3000",
+			"8088",
+		])
+		for (const port of remote.services.gateway.ports) {
+			assert.equal(port.host_ip, "0.0.0.0")
+			assert.equal(port.target, 80)
+		}
 	}
 )

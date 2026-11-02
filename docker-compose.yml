@@ -1,8 +1,9 @@
 # ==========================================================
 # SINGLE-DOMAIN DEPLOYMENT
 # ==========================================================
-# The HTTPS reverse proxy sends all traffic to the gateway on host port 8080.
-# Web, API and realtime share APP_URL; application ports stay private.
+# The gateway keeps the original frontend (3001) and API (3000) host ports, so
+# existing HTTPS reverse proxy upstreams can continue to serve the application.
+# Web, API and realtime share APP_URL; application containers stay private.
 #
 # Usage:
 #   cp .env.example .env              # Set APP_URL and a private OCR token
@@ -14,7 +15,10 @@ services:
   gateway:
     image: nginx:stable-alpine
     ports:
-      - "${GATEWAY_BIND:-127.0.0.1}:${GATEWAY_PORT:-8080}:80"
+      - "${GATEWAY_BIND:-127.0.0.1}:${GATEWAY_PORT:-3001}:80"
+      # Preserve the existing nginx backend upstream while retaining Next.js
+      # API adapters. Both host ports enter the same gateway; Nest stays private.
+      - "${GATEWAY_BIND:-127.0.0.1}:3000:80"
     volumes:
       - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
     networks:

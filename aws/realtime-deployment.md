@@ -8,12 +8,13 @@ comes from the authenticated API. Keep the frontend HTTPS origin in both
 
 ## Local development and Docker Compose
 
-Docker Compose publishes only the gateway at `127.0.0.1:8080` by default. It
-routes `/socket.io` and `/socket.io/*` directly to `backend:3000`, preserving
+Docker Compose publishes the gateway at `127.0.0.1:3001` and `127.0.0.1:3000` by
+default, keeping both original frontend and API host ports. Both ports route
+`/socket.io` and `/socket.io/*` directly to `backend:3000`, preserving
 cookies and WebSocket upgrades. All other requests, including `/api/*`, reach
-`web:3001`, whose API adapters resolve their backend upstream at runtime. Web,
-backend and OCR ports are not published on the host. Root `APP_URL` configures
-the shared public origin; rebuild the web image after changing it.
+`web:3001`, whose API adapters resolve their backend upstream at runtime. The web,
+backend and OCR containers are not directly published on the host. Root `APP_URL`
+configures the shared public origin; rebuild the web image after changing it.
 
 Outside the Compose gateway, the Next.js rewrite provides a fallback:
 The external rewrite in `apps/web/next.config.ts` forwards `/socket.io/:path*`
@@ -36,15 +37,19 @@ cannot accept WebSocket upgrades.
 
 ## EC2 nginx
 
-Include `aws/nginx/qaccounting-gateway.conf` **inside the existing HTTPS server**
-for `qaccounting.quanbyit.com`. Replace previous root, API and Socket.IO proxy
-locations so every path reaches `127.0.0.1:8080`; stale locations pointing to host
-ports 3000 or 3001 will fail. Keep the HTTPS certificate and HTTP redirect in the
-host configuration. Check `nginx -t` before reloading it.
+An existing HTTPS virtual host for `qaccounting.quanbyit.com` using frontend port
+3001 and backend port 3000 can remain unchanged. Both host ports enter the same
+gateway, so separate `/api` or `/socket.io` locations pointing to port 3000 still
+retain Next.js API adapters and direct backend socket handling. Existing nginx
+rules must preserve request paths and the public Host/scheme headers. Set
+`GATEWAY_PORT` to the frontend port the proxy already uses, including in any
+existing root `.env` override; the compatibility API port remains 3000.
 
-The older `qaccounting-realtime.conf` snippet now also points to gateway port
-8080. It is unnecessary when using the complete gateway location. If changing
-`GATEWAY_PORT`, update the host upstream to match.
+The legacy snippets `qaccounting-gateway.conf` and `qaccounting-realtime.conf`
+contain explicit port 8080 upstreams. Deployments already using those snippets
+can retain `GATEWAY_PORT=8080`; the default 3001 matches the frontend port from
+the original Compose deployment. Keep the existing host configuration and match
+Docker's port to it.
 
 For an external TLS load balancer, publish the gateway with
 `GATEWAY_BIND=0.0.0.0`, restrict its port to that load balancer, and forward all
