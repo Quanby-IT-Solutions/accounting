@@ -1,0 +1,85 @@
+.viewport:global([data-record-table-viewport]) {
+	height: auto;
+	min-height: 0;
+	max-height: none;
+	overflow: visible;
+	scrollbar-gutter: auto;
+	container-type: inline-size;
+}
+.viewport::after {
+	display: none;
+}
+.viewport > table {
+	width: 100%;
+	min-width: 0;
+	table-layout: fixed;
+}
+.viewport > table :is(th, td) {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+.viewport > table > thead {
+	position: static;
+}
+.viewport > table th:nth-child(1) {
+	width: 14%;
+}
+.viewport > table th:nth-child(2) {
+	width: 20%;
+}
+.viewport > table th:nth-child(3) {
+	width: 9%;
+}
+.viewport > table th:nth-child(4) {
+	width: 25%;
+}
+.viewport > table th:nth-child(5) {
+	width: 10%;
+}
+.viewport > table th:nth-child(6) {
+	width: 7%;
+}
+.viewport > table th:nth-child(7) {
+	width: 8%;
+}
+.viewport > table th:nth-child(8) {
+	width: 7%;
+}
+@container (max-width: 899px) {
+	.viewport > table,
+	.viewport > table > tbody {
+		display: block;
+	}
+	.viewport > table > thead {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+	.viewport > table > tbody > tr {
+		display: block;
+		height: auto;
+		padding: 12px 0;
+	}
+	.viewport > table > tbody > tr > td {
+		display: grid;
+		grid-template-columns: minmax(90px, 30%) minmax(0, 1fr);
+		align-items: start;
+		gap: 12px;
+		padding: 6px 12px;
+		border-bottom: 0;
+		text-align: left;
+	}
+	.viewport td[data-label]::before {
+		content: attr(data-label);
+		color: var(--muted-foreground);
+		font-size: 12px;
+		font-weight: 500;
+	}
+	.viewport > table > tbody > tr > td:not([data-label]) {
+		display: block;
+	}
+}

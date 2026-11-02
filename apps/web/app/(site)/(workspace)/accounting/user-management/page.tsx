@@ -1,7 +1,14 @@
 "use client"
 
 import { useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react"
-import { PlusSignIcon, Search01Icon, SecurityCheckIcon, UserIcon } from "@hugeicons/core-free-icons"
+import {
+	Add01Icon,
+	Edit02Icon,
+	Search01Icon,
+	SecurityCheckIcon,
+	UserBlock01Icon,
+	UserIcon,
+} from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
 
@@ -15,6 +22,8 @@ import {
 } from "@repo/contracts"
 import { getPasswordPolicyErrors, PASSWORD_REQUIREMENTS } from "@repo/contracts/password-policy"
 
+import { DirectorySummaryCard } from "@/core/components/directory-summary-card"
+import { PsmsModulePage } from "@/core/components/psms-module-page"
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -27,7 +36,6 @@ import {
 } from "@/core/components/ui/alert-dialog"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/core/components/ui/card"
 import { Checkbox } from "@/core/components/ui/checkbox"
 import {
 	Dialog,
@@ -403,171 +411,179 @@ export default function UserManagementPage() {
 	}
 
 	return (
-		<main className="min-w-0 space-y-6 px-4 py-6 md:px-6 lg:px-8">
-			<div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-				<div className="flex items-start gap-3">
-					<div className="bg-primary/10 text-primary border-primary/15 mt-0.5 flex size-11 shrink-0 items-center justify-center rounded-xl border">
-						<HugeiconsIcon icon={UserIcon} className="size-5" />
-					</div>
-					<div>
-						<h1 className="text-2xl font-semibold tracking-tight">User Management</h1>
-						<p className="text-muted-foreground mt-1 max-w-2xl text-sm leading-6">
-							Manage your team, sign-in status, and access to the company workspace.
-						</p>
-					</div>
-				</div>
+		<PsmsModulePage
+			title="User Management"
+			description="Manage your team, sign-in status, and access to the company workspace."
+			headerChildren={
 				<Button
+					size="sm"
+					className="w-full gap-1.5 sm:w-auto"
 					onClick={openCreateDialog}
 					disabled={!canCreateUsers || busy || usersQuery.isLoading || usersQuery.isError}
-					className="h-10 gap-2 rounded-xl px-4"
 				>
-					<HugeiconsIcon icon={PlusSignIcon} className="size-4" />
+					<HugeiconsIcon icon={Add01Icon} className="size-4" />
 					Create Account
 				</Button>
-			</div>
-
-			{usersQuery.isError ? (
-				<div
-					role="alert"
-					className="border-destructive/25 bg-destructive/5 text-destructive flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 text-sm"
-				>
-					<p>{getErrorMessage(usersQuery.error, "User accounts could not be loaded.")}</p>
-					<Button variant="outline" size="sm" onClick={() => void usersQuery.refetch()}>
-						Try again
-					</Button>
-				</div>
-			) : null}
-			{canManageUsers && !currentUser?.companyId ? (
-				<p className="border-primary/20 bg-primary/5 text-muted-foreground rounded-xl border p-4 text-sm">
-					Set up your company profile before creating team accounts.{" "}
-					<a
-						href="/accounting/company-profile"
-						className="text-primary font-medium underline underline-offset-4"
+			}
+		>
+			<div className="space-y-4">
+				{usersQuery.isError ? (
+					<div
+						role="alert"
+						className="border-destructive/25 bg-destructive/5 text-destructive flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 text-sm"
 					>
-						Open Company Profile
-					</a>
-				</p>
-			) : null}
-			{!usersQuery.isLoading && !usersQuery.isError && !canManageUsers ? (
-				<p
-					role="status"
-					className="bg-muted/40 text-muted-foreground rounded-xl border p-4 text-sm"
-				>
-					Only company administrators can create accounts or change team permissions.
-				</p>
-			) : null}
-			<div className="grid gap-3 md:grid-cols-4">
-				<MetricCard
-					label="Team members"
-					value={usersQuery.isLoading ? "—" : metrics.total}
-					detail="Accounts in this workspace"
-				/>
-				<MetricCard
-					label="Active accounts"
-					value={usersQuery.isLoading ? "—" : metrics.active}
-					detail="Enabled for sign-in"
-				/>
-				<MetricCard
-					label="Inactive accounts"
-					value={usersQuery.isLoading ? "—" : metrics.inactive}
-					detail="Sign-in is disabled"
-				/>
-				<MetricCard
-					label="Custom access"
-					value={usersQuery.isLoading ? "—" : metrics.limited}
-					detail="Restricted Accountant permissions"
-				/>
-			</div>
+						<p>{getErrorMessage(usersQuery.error, "User accounts could not be loaded.")}</p>
+						<Button variant="outline" size="sm" onClick={() => void usersQuery.refetch()}>
+							Try again
+						</Button>
+					</div>
+				) : null}
+				{canManageUsers && !currentUser?.companyId ? (
+					<p className="border-primary/20 bg-primary/5 text-muted-foreground rounded-xl border p-4 text-sm">
+						Set up your company profile before creating team accounts.{" "}
+						<a
+							href="/accounting/company-profile"
+							className="text-primary font-medium underline underline-offset-4"
+						>
+							Open Company Profile
+						</a>
+					</p>
+				) : null}
+				{!usersQuery.isLoading && !usersQuery.isError && !canManageUsers ? (
+					<p
+						role="status"
+						className="bg-muted/40 text-muted-foreground rounded-xl border p-4 text-sm"
+					>
+						Only company administrators can create accounts or change team permissions.
+					</p>
+				) : null}
+				<div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+					<DirectorySummaryCard
+						label="Team members"
+						value={usersQuery.isLoading ? "—" : metrics.total}
+					/>
+					<DirectorySummaryCard
+						valueClassName="text-emerald-600 dark:text-emerald-400"
+						label="Active accounts"
+						value={usersQuery.isLoading ? "—" : metrics.active}
+					/>
+					<DirectorySummaryCard
+						valueClassName="text-slate-500 dark:text-slate-400"
+						label="Inactive accounts"
+						value={usersQuery.isLoading ? "—" : metrics.inactive}
+					/>
+					<DirectorySummaryCard
+						label="Custom access"
+						value={usersQuery.isLoading ? "—" : metrics.limited}
+					/>
+				</div>
 
-			<Card className="gap-0 overflow-hidden rounded-2xl shadow-none">
-				<CardHeader className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
-					<div>
-						<CardTitle className="flex items-center gap-2 text-base">
-							Team directory <Badge variant="secondary">{filteredUsers.length}</Badge>
-						</CardTitle>
-						<p className="text-muted-foreground mt-1.5 text-xs leading-5">
-							Review roles and account access in one place.
-						</p>
-					</div>
-					<div className="grid gap-3 sm:grid-cols-[minmax(180px,1fr)_140px_140px]">
-						<div className="space-y-1.5">
-							<Label htmlFor="user-search" className="text-xs">
-								Search team
-							</Label>
-							<div className="relative">
-								<HugeiconsIcon
-									icon={Search01Icon}
-									className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
-								/>
-								<Input
-									id="user-search"
-									className="h-10 pl-9"
-									value={search}
-									onChange={event => setSearch(event.target.value)}
-									placeholder="Name, email, or position"
-								/>
-							</div>
-						</div>
-						<div className="space-y-1.5">
-							<Label htmlFor="user-role-filter" className="text-xs">
-								Role
-							</Label>
-							<Select value={roleFilter} onValueChange={value => setRoleFilter(value ?? "all")}>
-								<SelectTrigger id="user-role-filter" className="h-10 w-full">
-									<SelectValue>
-										{roleFilter === "all"
-											? "All roles"
-											: roleFilter === "admin"
-												? "Admin"
-												: roleFilter === "accountant"
-													? "Accountant"
-													: "Legacy read-only"}
-									</SelectValue>
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value="all">All roles</SelectItem>
-									<SelectItem value="admin">Admin</SelectItem>
-									<SelectItem value="accountant">Accountant</SelectItem>
-									<SelectItem value="legacy">Legacy read-only</SelectItem>
-								</SelectContent>
-							</Select>
-						</div>
-						<div className="space-y-1.5">
-							<Label htmlFor="user-status-filter" className="text-xs">
-								Status
-							</Label>
-							<Select
-								value={statusFilter}
-								onValueChange={value => setStatusFilter(value as typeof statusFilter)}
-							>
-								<SelectTrigger id="user-status-filter" className="h-10 w-full">
-									<SelectValue>
-										{statusFilter === "all"
-											? "All statuses"
-											: statusFilter === "active"
-												? "Active"
-												: "Inactive"}
-									</SelectValue>
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value="all">All statuses</SelectItem>
-									<SelectItem value="active">Active</SelectItem>
-									<SelectItem value="inactive">Inactive</SelectItem>
-								</SelectContent>
-							</Select>
+				<div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_160px_160px]">
+					<div className="min-w-0">
+						<Label htmlFor="user-search" className="sr-only">
+							Search team
+						</Label>
+						<div className="relative">
+							<HugeiconsIcon
+								icon={Search01Icon}
+								className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2"
+							/>
+							<Input
+								id="user-search"
+								className="pl-9"
+								value={search}
+								onChange={event => setSearch(event.target.value)}
+								placeholder="Name, email, or position"
+							/>
 						</div>
 					</div>
-				</CardHeader>
-				<CardContent className="space-y-5">
-					<Table className="min-w-[820px]" containerClassName="rounded-xl">
+					<div className="min-w-0">
+						<Label htmlFor="user-role-filter" className="sr-only">
+							Role
+						</Label>
+						<Select value={roleFilter} onValueChange={value => setRoleFilter(value ?? "all")}>
+							<SelectTrigger id="user-role-filter" className="h-8 w-full">
+								<SelectValue>
+									{roleFilter === "all"
+										? "All roles"
+										: roleFilter === "admin"
+											? "Admin"
+											: roleFilter === "accountant"
+												? "Accountant"
+												: "Legacy read-only"}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="all">All roles</SelectItem>
+								<SelectItem value="admin">Admin</SelectItem>
+								<SelectItem value="accountant">Accountant</SelectItem>
+								<SelectItem value="legacy">Legacy read-only</SelectItem>
+							</SelectContent>
+						</Select>
+					</div>
+					<div className="min-w-0">
+						<Label htmlFor="user-status-filter" className="sr-only">
+							Status
+						</Label>
+						<Select
+							value={statusFilter}
+							onValueChange={value => setStatusFilter(value as typeof statusFilter)}
+						>
+							<SelectTrigger id="user-status-filter" className="h-8 w-full">
+								<SelectValue>
+									{statusFilter === "all"
+										? "All statuses"
+										: statusFilter === "active"
+											? "Active"
+											: "Inactive"}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="all">All statuses</SelectItem>
+								<SelectItem value="active">Active</SelectItem>
+								<SelectItem value="inactive">Inactive</SelectItem>
+							</SelectContent>
+						</Select>
+					</div>
+				</div>
+				<section
+					aria-label="Team directory"
+					className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs"
+				>
+					<Table
+						sizing="natural"
+						stackOnSmallScreens
+						className="w-full text-sm"
+						containerClassName="rounded-none border-0"
+					>
+						<colgroup>
+							<col style={{ width: "26%" }} />
+							<col style={{ width: "13%" }} />
+							<col style={{ width: "16%" }} />
+							<col style={{ width: "21%" }} />
+							<col style={{ width: "14%" }} />
+							<col style={{ width: "10%" }} />
+						</colgroup>
 						<TableHeader>
 							<TableRow>
-								<TableHead>User</TableHead>
-								<TableHead>Role</TableHead>
-								<TableHead>Status</TableHead>
-								<TableHead>Workspace access</TableHead>
-								<TableHead>Last Login</TableHead>
-								<TableHead className="text-right">Actions</TableHead>
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+									User
+								</TableHead>
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+									Role
+								</TableHead>
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+									Status
+								</TableHead>
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+									Workspace access
+								</TableHead>
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+									Last Login
+								</TableHead>
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+									Actions
+								</TableHead>
 							</TableRow>
 						</TableHeader>
 						<TableBody>
@@ -580,120 +596,151 @@ export default function UserManagementPage() {
 							) : filteredUsers.length === 0 ? (
 								<TableRow>
 									<TableCell colSpan={6} className="text-muted-foreground py-8 text-center">
-										No user accounts match the current filters.
+										<HugeiconsIcon icon={UserIcon} className="mx-auto mb-2 size-10 opacity-30" />
+										<p>No user accounts match the current filters.</p>
+										{search || roleFilter !== "all" || statusFilter !== "all" ? (
+											<button
+												type="button"
+												className="text-primary mt-2 text-xs hover:underline"
+												onClick={() => {
+													setSearch("")
+													setRoleFilter("all")
+													setStatusFilter("all")
+												}}
+											>
+												Clear filters
+											</button>
+										) : null}
 									</TableCell>
 								</TableRow>
 							) : (
 								userPagination.pageItems.map(user => (
 									<TableRow key={user.id}>
-										<TableCell>
-											<div className="flex items-center gap-3">
-												<span
-													aria-hidden="true"
-													className="bg-primary/8 text-primary flex size-9 shrink-0 items-center justify-center rounded-xl text-xs font-semibold"
-												>
-													{initials(user.fullname || user.name)}
-												</span>
-												<div className="min-w-0">
-													<div className="flex flex-wrap items-center gap-2 font-medium">
-														{user.fullname || user.name}
-														{user.id === session?.user.id ? (
-															<span className="text-muted-foreground rounded-md border px-1.5 py-0.5 text-[10px] font-normal">
-																You
-															</span>
-														) : null}
+										<TableCell data-label="User" className="px-4 py-3 align-top">
+											<div>
+												<div className="flex items-center gap-3">
+													<span
+														aria-hidden="true"
+														className="bg-primary/8 text-primary flex size-9 shrink-0 items-center justify-center rounded-xl text-xs font-semibold"
+													>
+														{initials(user.fullname || user.name)}
+													</span>
+													<div className="min-w-0">
+														<div className="flex flex-wrap items-center gap-2 font-medium">
+															{user.fullname || user.name}
+															{user.id === session?.user.id ? (
+																<span className="text-muted-foreground rounded-md border px-1.5 py-0.5 text-[10px] font-normal">
+																	You
+																</span>
+															) : null}
+														</div>
+														<div className="text-muted-foreground mt-1 text-xs">{user.email}</div>
 													</div>
-													<div className="text-muted-foreground mt-1 text-xs">{user.email}</div>
 												</div>
 											</div>
 										</TableCell>
-										<TableCell>
-											<Badge
-												variant="outline"
-												className={
-													user.isAdmin || user.isPlatformAdmin
-														? "bg-primary/5 text-primary border-primary/20"
-														: ""
-												}
-											>
-												{user.isPlatformAdmin
-													? "Platform Admin"
-													: !user.isAdmin && user.role !== "accountant"
-														? "Legacy read-only"
-														: getAppRoleLabel(user.role)}
-											</Badge>
-											<div className="text-muted-foreground text-xs">
-												{user.position || getAppRoleDefaultPosition(user.role)}
-											</div>
-										</TableCell>
-										<TableCell>
-											<Badge
-												variant="outline"
-												className={
-													user.isSuspended
-														? "text-muted-foreground"
-														: user.lockedAt
-															? "border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-															: "border-emerald-600/20 bg-emerald-500/8 text-emerald-700 dark:text-emerald-300"
-												}
-											>
-												<span
-													aria-hidden="true"
-													className="mr-1 size-1.5 rounded-full bg-current"
-												/>
-												{user.isSuspended ? "Inactive" : user.lockedAt ? "Locked" : "Active"}
-											</Badge>
-											{user.mustChangePassword && !user.isSuspended ? (
-												<p className="text-muted-foreground mt-1.5 text-[11px]">
-													Password change required
-												</p>
-											) : null}
-										</TableCell>
-										<TableCell>
-											<div className="font-medium">
-												{user.isPlatformAdmin
-													? "Platform access"
-													: user.isAdmin
-														? "Full company access"
-														: `${effectiveRoutes(user).length} ${effectiveRoutes(user).length === 1 ? "page" : "pages"}`}
-											</div>
-											<div className="text-muted-foreground text-xs">
-												{user.isAdmin ? "Includes team management" : "Assigned workspace pages"}
-											</div>
-										</TableCell>
-										<TableCell>{formatDateTime(user.lastLoginAt)}</TableCell>
-										<TableCell>
-											<div className="flex justify-end gap-2">
-												<Button
+										<TableCell data-label="Role" className="px-4 py-3 align-top">
+											<div>
+												<Badge
 													variant="outline"
-													size="sm"
-													onClick={() => openEditDialog(user)}
-													disabled={
-														busy || !canManageUsers || (user.isPlatformAdmin && !platformAdmin)
+													className={
+														user.isAdmin || user.isPlatformAdmin
+															? "bg-primary/5 text-primary border-primary/20"
+															: ""
 													}
 												>
-													Edit
-												</Button>
-												<Button
-													variant="ghost"
-													size="sm"
-													onClick={() => {
-														if (!submitting.current) {
-															setErrors({})
-															setDeleteTarget(user)
+													{user.isPlatformAdmin
+														? "Platform Admin"
+														: !user.isAdmin && user.role !== "accountant"
+															? "Legacy read-only"
+															: getAppRoleLabel(user.role)}
+												</Badge>
+												<div className="text-muted-foreground text-xs">
+													{user.position || getAppRoleDefaultPosition(user.role)}
+												</div>
+											</div>
+										</TableCell>
+										<TableCell data-label="Status" className="px-4 py-3 align-top">
+											<div>
+												<Badge
+													variant="outline"
+													className={
+														user.isSuspended
+															? "text-muted-foreground"
+															: user.lockedAt
+																? "border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+																: "border-emerald-600/20 bg-emerald-500/8 text-emerald-700 dark:text-emerald-300"
+													}
+												>
+													<span
+														aria-hidden="true"
+														className="mr-1 size-1.5 rounded-full bg-current"
+													/>
+													{user.isSuspended ? "Inactive" : user.lockedAt ? "Locked" : "Active"}
+												</Badge>
+												{user.mustChangePassword && !user.isSuspended ? (
+													<p className="text-muted-foreground mt-1.5 text-[11px]">
+														Password change required
+													</p>
+												) : null}
+											</div>
+										</TableCell>
+										<TableCell data-label="Workspace access" className="px-4 py-3 align-top">
+											<div>
+												<div className="font-medium">
+													{user.isPlatformAdmin
+														? "Platform access"
+														: user.isAdmin
+															? "Full company access"
+															: `${effectiveRoutes(user).length} ${effectiveRoutes(user).length === 1 ? "page" : "pages"}`}
+												</div>
+												<div className="text-muted-foreground text-xs">
+													{user.isAdmin ? "Includes team management" : "Assigned workspace pages"}
+												</div>
+											</div>
+										</TableCell>
+										<TableCell data-label="Last Login" className="px-4 py-3 align-top">
+											<div>{formatDateTime(user.lastLoginAt)}</div>
+										</TableCell>
+										<TableCell data-label="Actions" className="px-4 py-3 align-top">
+											<div>
+												<div className="flex flex-wrap items-center gap-1">
+													<Button
+														variant="ghost"
+														size="icon"
+														className="size-8 text-slate-400"
+														aria-label={`Edit ${user.fullname || user.name}`}
+														title="Edit"
+														onClick={() => openEditDialog(user)}
+														disabled={
+															busy || !canManageUsers || (user.isPlatformAdmin && !platformAdmin)
 														}
-													}}
-													className="text-muted-foreground hover:text-destructive"
-													disabled={
-														busy ||
-														!canManageUsers ||
-														user.id === session?.user.id ||
-														user.isSuspended ||
-														(user.isPlatformAdmin && !platformAdmin)
-													}
-												>
-													Deactivate
-												</Button>
+													>
+														<HugeiconsIcon icon={Edit02Icon} className="size-4" />
+													</Button>
+													<Button
+														variant="ghost"
+														size="icon"
+														aria-label={`Deactivate ${user.fullname || user.name}`}
+														title="Deactivate"
+														onClick={() => {
+															if (!submitting.current) {
+																setErrors({})
+																setDeleteTarget(user)
+															}
+														}}
+														className="text-muted-foreground hover:text-destructive size-8"
+														disabled={
+															busy ||
+															!canManageUsers ||
+															user.id === session?.user.id ||
+															user.isSuspended ||
+															(user.isPlatformAdmin && !platformAdmin)
+														}
+													>
+														<HugeiconsIcon icon={UserBlock01Icon} className="size-4" />
+													</Button>
+												</div>
 											</div>
 										</TableCell>
 									</TableRow>
@@ -701,92 +748,75 @@ export default function UserManagementPage() {
 							)}
 						</TableBody>
 					</Table>
-					<RecordPagination {...userPagination} itemLabel="users" />
-				</CardContent>
-			</Card>
+					<div className="px-4 pb-3">
+						<RecordPagination {...userPagination} itemLabel="users" />
+					</div>
+				</section>
 
-			<UserDialog
-				mode={dialogMode}
-				form={form}
-				setForm={setForm}
-				onOpenChange={open => {
-					if (!open && !submitting.current) setDialogMode(null)
-				}}
-				onSave={handleSave}
-				isSaving={busy}
-				isSelf={isSelf}
-				isPlatformTarget={editingUser?.isPlatformAdmin === true}
-				legacyReadonly={legacyReadonly}
-				errors={errors}
-				onRoleChange={() => {
-					setRoleChanged(true)
-					setRoutesChanged(true)
-				}}
-				onRoutesChange={() => setRoutesChanged(true)}
-				onClearError={key =>
-					setErrors(current => ({ ...current, [key]: undefined, form: undefined }))
-				}
-				grantableRoutes={grantableRoutes}
-			/>
+				<UserDialog
+					mode={dialogMode}
+					form={form}
+					setForm={setForm}
+					onOpenChange={open => {
+						if (!open && !submitting.current) setDialogMode(null)
+					}}
+					onSave={handleSave}
+					isSaving={busy}
+					isSelf={isSelf}
+					isPlatformTarget={editingUser?.isPlatformAdmin === true}
+					legacyReadonly={legacyReadonly}
+					errors={errors}
+					onRoleChange={() => {
+						setRoleChanged(true)
+						setRoutesChanged(true)
+					}}
+					onRoutesChange={() => setRoutesChanged(true)}
+					onClearError={key =>
+						setErrors(current => ({ ...current, [key]: undefined, form: undefined }))
+					}
+					grantableRoutes={grantableRoutes}
+				/>
 
-			<AlertDialog
-				open={Boolean(deleteTarget)}
-				onOpenChange={open => {
-					if (!open && !submitting.current) setDeleteTarget(null)
-				}}
-			>
-				<AlertDialogContent>
-					<AlertDialogHeader>
-						<AlertDialogTitle>Deactivate user account?</AlertDialogTitle>
-						<AlertDialogDescription>
-							This prevents {deleteTarget?.email ?? "this account"} from signing in. Saved records,
-							permissions, and history are preserved. You can reactivate the account later.
-						</AlertDialogDescription>
-					</AlertDialogHeader>
-					{errors.form ? (
-						<p
-							role="alert"
-							className="text-destructive bg-destructive/5 border-destructive/20 rounded-lg border p-3 text-sm"
-						>
-							{errors.form}
-						</p>
-					) : null}
-					<AlertDialogFooter>
-						<AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-						<AlertDialogAction
-							variant="destructive"
-							onClick={event => {
-								event.preventDefault()
-								void handleDelete()
-							}}
-							disabled={busy}
-						>
-							{busy ? "Deactivating..." : "Deactivate"}
-						</AlertDialogAction>
-					</AlertDialogFooter>
-				</AlertDialogContent>
-			</AlertDialog>
-		</main>
-	)
-}
-
-function MetricCard({
-	label,
-	value,
-	detail,
-}: {
-	label: string
-	value: number | string
-	detail: string
-}) {
-	return (
-		<Card className="gap-0 rounded-xl shadow-none">
-			<CardContent className="p-4">
-				<div className="text-muted-foreground text-sm">{label}</div>
-				<div className="mt-2 text-2xl font-semibold tracking-tight tabular-nums">{value}</div>
-				<p className="text-muted-foreground mt-1.5 text-xs">{detail}</p>
-			</CardContent>
-		</Card>
+				<AlertDialog
+					open={Boolean(deleteTarget)}
+					onOpenChange={open => {
+						if (!open && !submitting.current) setDeleteTarget(null)
+					}}
+				>
+					<AlertDialogContent>
+						<AlertDialogHeader>
+							<AlertDialogTitle>Deactivate user account?</AlertDialogTitle>
+							<AlertDialogDescription>
+								This prevents {deleteTarget?.email ?? "this account"} from signing in. Saved
+								records, permissions, and history are preserved. You can reactivate the account
+								later.
+							</AlertDialogDescription>
+						</AlertDialogHeader>
+						{errors.form ? (
+							<p
+								role="alert"
+								className="text-destructive bg-destructive/5 border-destructive/20 rounded-lg border p-3 text-sm"
+							>
+								{errors.form}
+							</p>
+						) : null}
+						<AlertDialogFooter>
+							<AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+							<AlertDialogAction
+								variant="destructive"
+								onClick={event => {
+									event.preventDefault()
+									void handleDelete()
+								}}
+								disabled={busy}
+							>
+								{busy ? "Deactivating..." : "Deactivate"}
+							</AlertDialogAction>
+						</AlertDialogFooter>
+					</AlertDialogContent>
+				</AlertDialog>
+			</div>
+		</PsmsModulePage>
 	)
 }
 

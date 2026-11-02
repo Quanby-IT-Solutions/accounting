@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import {
+	Add01Icon,
 	Cancel01Icon,
 	Delete02Icon,
 	Edit,
@@ -73,6 +74,7 @@ import {
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
+import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ProductsServicesManager } from "@/features/products-services/components/products-services-manager"
 import { useRequestRefundTransactionMutation } from "@/features/refund-transactions/api/use-refund-transactions"
@@ -2282,11 +2284,12 @@ export default function SalesInvoicePage() {
 			description={accountingModule.description.replaceAll("invoice", documentTitle.toLowerCase())}
 			breadcrumbs={breadcrumbs}
 			headerChildren={
-				<div className="flex flex-wrap items-center justify-end gap-2">
-					<Button type="button" variant="outline" onClick={openInvoiceOcr}>
+				<div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
+					<Button type="button" size="sm" variant="outline" onClick={openInvoiceOcr}>
 						Upload or scan invoice
 					</Button>
-					<Button type="button" onClick={openCreateDialog}>
+					<Button type="button" size="sm" className="gap-1.5" onClick={openCreateDialog}>
+						<HugeiconsIcon icon={Add01Icon} className="size-4" />
 						Create {documentTitle}
 					</Button>
 				</div>
@@ -2294,6 +2297,7 @@ export default function SalesInvoicePage() {
 		>
 			<div className="space-y-4">
 				<FinanceSummaryStrip
+					variant="cards"
 					items={[
 						{
 							label: "Total Invoiced",
@@ -2323,94 +2327,121 @@ export default function SalesInvoicePage() {
 				/>
 
 				<div className="space-y-4">
-					<div>
-						<div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-							<p className="text-muted-foreground text-sm">{invoices.length} invoices</p>
-							{search || statusFilter !== "all" || dateFrom || dateTo ? (
-								<Button
-									type="button"
-									variant="outline"
-									size="sm"
-									onClick={() => {
+					<SourceDocumentToolbar
+						id="sales-invoice-search"
+						search={search}
+						onSearchChange={setSearch}
+						placeholder="Invoice no., transaction no., or customer"
+						countLabel={`${invoices.length} invoices`}
+						onReset={
+							search || statusFilter !== "all" || dateFrom || dateTo
+								? () => {
 										setSearch("")
 										setStatusFilter("all")
 										setDateFrom("")
 										setDateTo("")
-									}}
-								>
-									Reset filters
-								</Button>
-							) : null}
-						</div>
-						<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(240px,1fr)_180px_170px_170px]">
-							<div className="space-y-2">
-								<Label htmlFor="sales-invoice-search">Search</Label>
-								<Input
-									id="sales-invoice-search"
-									value={search}
-									onChange={event => setSearch(event.target.value)}
-									placeholder="Search invoice no., transaction no., customer"
-								/>
-							</div>
-							<div className="space-y-2">
-								<Label htmlFor="sales-invoice-status">Status</Label>
-								<Select
-									value={statusFilter}
-									onValueChange={value =>
-										setStatusFilter((value || "all") as (typeof statusFilters)[number])
 									}
-								>
-									<SelectTrigger id="sales-invoice-status" className="h-9 w-full">
-										<SelectValue placeholder="Status" />
-									</SelectTrigger>
-									<SelectContent>
-										{statusFilters.map(status => (
-											<SelectItem key={status} value={status}>
-												{status === "all" ? "All statuses" : displayStatusLabel(status)}
-											</SelectItem>
-										))}
-									</SelectContent>
-								</Select>
-							</div>
-							<div className="space-y-2">
-								<Label htmlFor="sales-invoice-date-from">Date From</Label>
-								<Input
-									id="sales-invoice-date-from"
-									type="date"
-									value={dateFrom}
-									onChange={event => setDateFrom(event.target.value)}
-								/>
-							</div>
-							<div className="space-y-2">
-								<Label htmlFor="sales-invoice-date-to">Date To</Label>
-								<Input
-									id="sales-invoice-date-to"
-									type="date"
-									value={dateTo}
-									onChange={event => setDateTo(event.target.value)}
-								/>
-							</div>
+								: undefined
+						}
+					>
+						<div className="min-w-0 space-y-1.5">
+							<Label
+								htmlFor="sales-invoice-status"
+								className="text-muted-foreground text-xs font-medium"
+							>
+								Status
+							</Label>
+							<Select
+								value={statusFilter}
+								onValueChange={value =>
+									setStatusFilter((value || "all") as (typeof statusFilters)[number])
+								}
+							>
+								<SelectTrigger id="sales-invoice-status" className="h-9 w-full">
+									<SelectValue placeholder="Status" />
+								</SelectTrigger>
+								<SelectContent>
+									{statusFilters.map(status => (
+										<SelectItem key={status} value={status}>
+											{status === "all" ? "All statuses" : displayStatusLabel(status)}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
 						</div>
-					</div>
+						<div className="min-w-0 space-y-1.5">
+							<Label
+								htmlFor="sales-invoice-date-from"
+								className="text-muted-foreground text-xs font-medium"
+							>
+								Date From
+							</Label>
+							<Input
+								id="sales-invoice-date-from"
+								type="date"
+								className="h-9"
+								value={dateFrom}
+								onChange={event => setDateFrom(event.target.value)}
+							/>
+						</div>
+						<div className="min-w-0 space-y-1.5">
+							<Label
+								htmlFor="sales-invoice-date-to"
+								className="text-muted-foreground text-xs font-medium"
+							>
+								Date To
+							</Label>
+							<Input
+								id="sales-invoice-date-to"
+								type="date"
+								className="h-9"
+								value={dateTo}
+								onChange={event => setDateTo(event.target.value)}
+							/>
+						</div>
+					</SourceDocumentToolbar>
 
 					{actionError ? (
 						<div className="text-destructive border-b px-4 py-3 text-sm">{actionError}</div>
 					) : null}
 
 					<Table
-						containerClassName="rounded-none border-0 border-t-0 shadow-none"
-						className="min-w-[860px]"
+						sizing="natural"
+						stackOnSmallScreens
+						containerClassName="bg-background rounded-lg border shadow-xs"
+						className="w-full text-sm"
 					>
-						<TableHeader className="bg-muted/40">
+						<colgroup>
+							{[22, 12, 12, 16, 11, 11, 8, 8].map((width, index) => (
+								<col key={index} style={{ width: `${width}%` }} />
+							))}
+						</colgroup>
+						<TableHeader className="dark:bg-muted/35 bg-gray-50">
 							<TableRow className="hover:bg-transparent">
-								<TableHead>{documentTitle} No.</TableHead>
-								<TableHead>{documentTitle} Date</TableHead>
-								<TableHead>Type</TableHead>
-								<TableHead>Customer</TableHead>
-								<TableHead className="text-right">Net</TableHead>
-								<TableHead className="text-right">Balance</TableHead>
-								<TableHead>Status</TableHead>
-								<TableHead className="text-right">Actions</TableHead>
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+									{documentTitle} No.
+								</TableHead>
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+									{documentTitle} Date
+								</TableHead>
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+									Type
+								</TableHead>
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+									Customer
+								</TableHead>
+								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+									Net
+								</TableHead>
+								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+									Balance
+								</TableHead>
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+									Status
+								</TableHead>
+								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+									Actions
+								</TableHead>
 							</TableRow>
 						</TableHeader>
 						<TableBody>
@@ -2456,113 +2487,132 @@ export default function SalesInvoicePage() {
 
 										return (
 											<TableRow key={invoice.id}>
-												<TableCell>
-													<div className="font-medium">{invoiceNumber(invoice)}</div>
-													<div className="mt-1 flex flex-wrap items-center gap-2">
-														<span className="text-muted-foreground text-xs">
-															{invoice.transactionNo}
-														</span>
-														{isQlegalPlatformFeeInvoice(invoice) ? (
-															<Badge variant="outline" className="px-1.5 py-0 text-[10px]">
-																Quanby platform fee
-															</Badge>
-														) : null}
+												<TableCell data-label="Invoice No.">
+													<div>
+														<div className="font-medium">{invoiceNumber(invoice)}</div>
+														<div className="mt-1 flex flex-wrap items-center gap-2">
+															<span className="text-muted-foreground text-xs">
+																{invoice.transactionNo}
+															</span>
+															{isQlegalPlatformFeeInvoice(invoice) ? (
+																<Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+																	Quanby platform fee
+																</Badge>
+															) : null}
+														</div>
 													</div>
 												</TableCell>
-												<TableCell>{formatDate(invoice.transactionDate)}</TableCell>
-												<TableCell>
-													<Badge variant="outline">
-														{invoice.documentLabel ??
-															(invoice.documentType === "service_invoice"
-																? "Service Invoice"
-																: "Sales Invoice")}
-													</Badge>
+												<TableCell data-label="Invoice Date">
+													<div>{formatDate(invoice.transactionDate)}</div>
 												</TableCell>
-												<TableCell>
-													{lookupById(setupOptions.customers, invoice.customerId)?.name ??
-														`Customer #${invoice.customerId ?? "-"}`}
+												<TableCell data-label="Type">
+													<div>
+														<Badge variant="outline" className="max-w-full whitespace-normal">
+															{invoice.documentLabel ??
+																(invoice.documentType === "service_invoice"
+																	? "Service Invoice"
+																	: "Sales Invoice")}
+														</Badge>
+													</div>
 												</TableCell>
-												<TableCell className="text-right">
-													{formatCurrency(invoice.netAmount)}
+												<TableCell data-label="Customer">
+													<div>
+														{lookupById(setupOptions.customers, invoice.customerId)?.name ??
+															`Customer #${invoice.customerId ?? "-"}`}
+													</div>
 												</TableCell>
-												<TableCell className="text-right">
-													{formatCurrency(invoice.balanceDue)}
+												<TableCell className="text-right" data-label="Net">
+													<div>{formatCurrency(invoice.netAmount)}</div>
 												</TableCell>
-												<TableCell>
-													<span
-														className={`inline-flex rounded-full px-2 py-1 text-xs font-medium capitalize ${statusClass(visibleStatus)}`}
-													>
-														{displayStatusLabel(visibleStatus)}
-													</span>
+												<TableCell className="text-right" data-label="Balance">
+													<div>{formatCurrency(invoice.balanceDue)}</div>
 												</TableCell>
-												<TableCell className="text-right">
-													<DropdownMenu>
-														<DropdownMenuTrigger
-															render={
-																<Button
-																	type="button"
-																	variant="outline"
-																	size="icon"
-																	className="size-8"
-																/>
-															}
+												<TableCell data-label="Status">
+													<div>
+														<span
+															className={`inline-flex rounded-full px-2 py-1 text-xs font-medium capitalize ${statusClass(visibleStatus)}`}
 														>
-															<HugeiconsIcon icon={MoreHorizontal} className="h-4 w-4" />
-															<span className="sr-only">Open invoice actions</span>
-														</DropdownMenuTrigger>
-														<DropdownMenuContent align="end" className="w-40">
-															<DropdownMenuItem onClick={() => setDetailId(invoice.id)}>
-																<HugeiconsIcon icon={Eye} className="mr-2 h-4 w-4" />
-																View
-															</DropdownMenuItem>
-															<DropdownMenuItem
-																disabled={!canPost}
-																onClick={() => openEditDialog(invoice)}
+															{displayStatusLabel(visibleStatus)}
+														</span>
+													</div>
+												</TableCell>
+												<TableCell className="text-right" data-label="Actions">
+													<div>
+														<DropdownMenu>
+															<DropdownMenuTrigger
+																render={
+																	<Button
+																		type="button"
+																		variant="outline"
+																		size="icon"
+																		className="size-8"
+																		aria-label={`Actions for ${invoiceNumber(invoice)}`}
+																	/>
+																}
 															>
-																<HugeiconsIcon icon={Edit} className="mr-2 h-4 w-4" />
-																Edit
-															</DropdownMenuItem>
-															<DropdownMenuItem
-																disabled={!canPost || postMutation.isPending}
-																onClick={() => void postInvoice(invoice)}
-															>
-																<HugeiconsIcon icon={TaskDone01Icon} className="mr-2 h-4 w-4" />
-																Post
-															</DropdownMenuItem>
-															<DropdownMenuSeparator />
-															{canVoid ? (
-																<DropdownMenuItem
-																	disabled={requestVoidMutation.isPending}
-																	variant="destructive"
-																	onClick={() => void requestVoid(invoice)}
-																>
-																	<HugeiconsIcon icon={Cancel01Icon} className="mr-2 h-4 w-4" />
-																	Void
+																<HugeiconsIcon icon={MoreHorizontal} className="h-4 w-4" />
+																<span className="sr-only">Open invoice actions</span>
+															</DropdownMenuTrigger>
+															<DropdownMenuContent align="end" className="w-40">
+																<DropdownMenuItem onClick={() => setDetailId(invoice.id)}>
+																	<HugeiconsIcon icon={Eye} className="mr-2 h-4 w-4" />
+																	View
 																</DropdownMenuItem>
-															) : null}
-															<DropdownMenuItem
-																disabled={!canRefund || requestRefundMutation.isPending}
-																onClick={() => void requestRefund(invoice)}
-															>
-																<HugeiconsIcon icon={ReceiptDollarIcon} className="mr-2 h-4 w-4" />
-																Refund
-															</DropdownMenuItem>
-															<DropdownMenuItem
-																disabled={!canReturn}
-																onClick={() => openSalesReturn(invoice)}
-															>
-																<HugeiconsIcon icon={ReturnRequestIcon} className="mr-2 h-4 w-4" />
-																Return
-															</DropdownMenuItem>
-														</DropdownMenuContent>
-													</DropdownMenu>
+																<DropdownMenuItem
+																	disabled={!canPost}
+																	onClick={() => openEditDialog(invoice)}
+																>
+																	<HugeiconsIcon icon={Edit} className="mr-2 h-4 w-4" />
+																	Edit
+																</DropdownMenuItem>
+																<DropdownMenuItem
+																	disabled={!canPost || postMutation.isPending}
+																	onClick={() => void postInvoice(invoice)}
+																>
+																	<HugeiconsIcon icon={TaskDone01Icon} className="mr-2 h-4 w-4" />
+																	Post
+																</DropdownMenuItem>
+																<DropdownMenuSeparator />
+																{canVoid ? (
+																	<DropdownMenuItem
+																		disabled={requestVoidMutation.isPending}
+																		variant="destructive"
+																		onClick={() => void requestVoid(invoice)}
+																	>
+																		<HugeiconsIcon icon={Cancel01Icon} className="mr-2 h-4 w-4" />
+																		Void
+																	</DropdownMenuItem>
+																) : null}
+																<DropdownMenuItem
+																	disabled={!canRefund || requestRefundMutation.isPending}
+																	onClick={() => void requestRefund(invoice)}
+																>
+																	<HugeiconsIcon
+																		icon={ReceiptDollarIcon}
+																		className="mr-2 h-4 w-4"
+																	/>
+																	Refund
+																</DropdownMenuItem>
+																<DropdownMenuItem
+																	disabled={!canReturn}
+																	onClick={() => openSalesReturn(invoice)}
+																>
+																	<HugeiconsIcon
+																		icon={ReturnRequestIcon}
+																		className="mr-2 h-4 w-4"
+																	/>
+																	Return
+																</DropdownMenuItem>
+															</DropdownMenuContent>
+														</DropdownMenu>
+													</div>
 												</TableCell>
 											</TableRow>
 										)
 									})}
 							{!isInvoiceDataLoading && invoices.length === 0 ? (
 								<TableRow>
-									<TableCell colSpan={7} className="text-muted-foreground h-24 text-center">
+									<TableCell colSpan={8} className="text-muted-foreground h-24 text-center">
 										No {documentTitle.toLowerCase()} records found.
 									</TableCell>
 								</TableRow>

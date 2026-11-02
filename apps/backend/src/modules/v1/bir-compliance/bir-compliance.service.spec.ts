@@ -84,7 +84,10 @@ describe("company report scope", () => {
 				branchId: role === "super_administrator" ? null : 7,
 				userName: "Actor",
 			}
-			await expect((service as unknown as Internals).resolveWorkspace()).resolves.toEqual(workspace)
+			await expect((service as unknown as Internals).resolveWorkspace()).resolves.toEqual({
+				...workspace,
+				quanbyBirAdmin: false,
+			})
 			const journal = new EJournalService() as unknown as {
 				workspace: (id: string) => Promise<unknown>
 			}
@@ -732,4 +735,65 @@ describe("registered-form API authorization", () => {
 		expect(companySpy).toHaveBeenCalledWith("company-a")
 		expect(select).not.toHaveBeenCalled()
 	})
+})
+
+describe("platform BIR registration exception", () => {
+	it("allows granted actors while preserving company scope and missing-date review", async () => {
+		const previous = process.env.PLATFORM_ADMIN_USER_IDS
+		process.env.PLATFORM_ADMIN_USER_IDS = "platform-test"
+		try {
+			const { service, selections } = fixture([[]])
+			jest
+				.spyOn(service as any, "resolveWorkspace")
+				.mockResolvedValue({ companyId: "company-a", branchId: null, userName: "Admin" })
+			jest
+				.spyOn(service as any, "getCompany")
+				.mockResolvedValue({ registeredTaxTypes: [], rdoCode: "043" })
+			await expect(service.listForms({}, "platform-test")).resolves.toEqual([])
+			const query = new PgDialect().sqlToQuery(selections[0]!.where.mock.calls[0]![0])
+			expect(query.params).toContain("company-a")
+			expect(query.params).toContain("2550Q")
+			expect(query.params).toContain("2551Q")
+			await expect(
+				service.filingDeadline(
+					{
+						formType: "2550Q",
+						periodStart: "2026-01-01",
+						periodEnd: "2026-03-31",
+						filingChannel: "non_efps",
+					},
+					"platform-test"
+				)
+			).resolves.toMatchObject({ status: "needs_review", adjustedDueDate: null })
+			const check = (actor: string, form = "2550Q") =>
+				(service as any).assertRegisteredForm({ registeredTaxTypes: [] }, form, actor)
+			expect(() => check("platform-test")).not.toThrow()
+			expect(() => check("company-admin")).toThrow(/not registered/)
+			expect(() => check("platform-test", "UNKNOWN")).toThrow(/not registered/)
+		} finally {
+			if (previous === undefined) delete process.env.PLATFORM_ADMIN_USER_IDS
+			else process.env.PLATFORM_ADMIN_USER_IDS = previous
+		}
+	})
+})
+
+test.each([
+	["admin@quanby.com", true, true],
+	["other@company.test", true, false],
+	["admin@quanby.com", false, false],
+])("BIR-only administrator identity %s / %s", async (email, isAdmin, expected) => {
+	const { service } = fixture([
+		[{ companyId: "company-a", email, isAdmin, role: "admin", userName: "Admin" }],
+	])
+	const workspace = await (service as any).resolveWorkspace("actor")
+	expect(workspace.quanbyBirAdmin).toBe(expected)
+	const check = () =>
+		(service as any).assertRegisteredForm(
+			{ registeredTaxTypes: [] },
+			"0619-E",
+			"actor",
+			workspace.quanbyBirAdmin
+		)
+	if (expected) expect(check).not.toThrow()
+	else expect(check).toThrow(/not registered/)
 })

@@ -46,6 +46,7 @@ import {
 } from "./company-registered-taxes"
 import { SetupLoadingSkeleton } from "./setup-loading-skeleton"
 import { useSetupOnboardingMode, useSetupProgress } from "./setup-onboarding-context"
+import tableStyles from "./setup-record-table.module.css"
 import { SetupStepNavigation, SkipSetupStepButton } from "./setup-step-navigation"
 
 export type SetupRecord = {
@@ -136,6 +137,7 @@ export type SetupModulePageProps = {
 	beforeContent?: ReactNode
 	profileLayout?: boolean
 	showOnboardingRecords?: boolean
+	responsiveTable?: boolean
 	defaultDraft?: Partial<SetupRecord>
 	onboardingDefaultDraft?: Partial<SetupRecord>
 	maxRecords?: number
@@ -318,6 +320,7 @@ export function SetupModulePage({
 	beforeContent,
 	profileLayout = false,
 	showOnboardingRecords = false,
+	responsiveTable = false,
 	defaultDraft,
 	onboardingDefaultDraft,
 	maxRecords,
@@ -1712,7 +1715,10 @@ export function SetupModulePage({
 									</Button>
 								</div>
 
-								<RecordTableViewport className="dark:border-border mt-4 rounded-2xl border border-slate-200">
+								<RecordTableViewport
+									label={`${title} records`}
+									className={`dark:border-border mt-4 rounded-2xl border border-slate-200 ${responsiveTable ? tableStyles.viewport : ""}`}
+								>
 									<table className="w-full min-w-230 text-sm">
 										<thead className="bg-muted text-left text-slate-700 dark:text-slate-300">
 											<tr>
@@ -1729,33 +1735,41 @@ export function SetupModulePage({
 										<tbody className="bg-background text-foreground">
 											{rows.map(row => (
 												<tr key={row.id} className="dark:border-border border-t border-slate-200">
-													<td className="px-3 py-3 align-top font-medium">{row.referenceNo}</td>
+													<td data-label="Reference" className="px-3 py-3 align-top font-medium">
+														{row.referenceNo}
+													</td>
 													{columns.map(column => (
-														<td key={column.key} className="px-3 py-3 align-top">
-															<div
-																className={
-																	column.format === "currency"
-																		? "font-medium whitespace-nowrap tabular-nums"
-																		: "font-medium"
-																}
-															>
-																{formatValue(row[column.key], column.format)}
-															</div>
-															{column.subKey ? (
-																<div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-																	{formatValue(row[column.subKey])}
+														<td
+															key={column.key}
+															data-label={column.label}
+															className="px-3 py-3 align-top"
+														>
+															<div>
+																<div
+																	className={
+																		column.format === "currency"
+																			? "font-medium whitespace-nowrap tabular-nums"
+																			: "font-medium"
+																	}
+																>
+																	{formatValue(row[column.key], column.format)}
 																</div>
-															) : null}
+																{column.subKey ? (
+																	<div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+																		{formatValue(row[column.subKey])}
+																	</div>
+																) : null}
+															</div>
 														</td>
 													))}
-													<td className="px-3 py-3 align-top">
+													<td data-label="Status" className="px-3 py-3 align-top">
 														<span
 															className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(row.status)}`}
 														>
 															{row.status}
 														</span>
 													</td>
-													<td className="px-3 py-3 align-top">
+													<td data-label="Actions" className="px-3 py-3 align-top">
 														<Button
 															type="button"
 															variant="outline"
@@ -2101,7 +2115,9 @@ export function SetupModulePage({
 							</div>
 						</div>
 
-						<ModuleTableShell className="mt-0 rounded-none border-0">
+						<ModuleTableShell
+							className={`mt-0 rounded-none border-0 ${responsiveTable ? tableStyles.viewport : ""}`}
+						>
 							<table className="w-full min-w-245 text-sm">
 								<thead>
 									<tr className="bg-muted/60 border-b text-left">
@@ -2118,33 +2134,41 @@ export function SetupModulePage({
 								<tbody>
 									{pageRows.map(row => (
 										<tr key={row.id} className="border-b last:border-0">
-											<td className="px-3 py-3 align-top font-medium">{row.referenceNo}</td>
+											<td data-label="Reference" className="px-3 py-3 align-top font-medium">
+												{row.referenceNo}
+											</td>
 											{visibleColumns.map(column => (
-												<td key={column.key} className="px-3 py-3 align-top">
-													<div
-														className={
-															column.format === "currency"
-																? "font-medium whitespace-nowrap tabular-nums"
-																: "font-medium"
-														}
-													>
-														{formatValue(row[column.key], column.format)}
-													</div>
-													{column.subKey ? (
-														<div className="text-muted-foreground text-xs">
-															{formatValue(row[column.subKey])}
+												<td
+													key={column.key}
+													data-label={column.label}
+													className="px-3 py-3 align-top"
+												>
+													<div>
+														<div
+															className={
+																column.format === "currency"
+																	? "font-medium whitespace-nowrap tabular-nums"
+																	: "font-medium"
+															}
+														>
+															{formatValue(row[column.key], column.format)}
 														</div>
-													) : null}
+														{column.subKey ? (
+															<div className="text-muted-foreground text-xs">
+																{formatValue(row[column.subKey])}
+															</div>
+														) : null}
+													</div>
 												</td>
 											))}
-											<td className="px-3 py-3 align-top">
+											<td data-label="Status" className="px-3 py-3 align-top">
 												<span
 													className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(row.status)}`}
 												>
 													{row.status}
 												</span>
 											</td>
-											<td className="px-3 py-3 text-right align-top">
+											<td data-label="Actions" className="px-3 py-3 text-right align-top">
 												<DataTableRowActions
 													row={row}
 													onView={openView}

@@ -13,6 +13,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
+import { DirectorySummaryCard } from "@/core/components/directory-summary-card"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import {
@@ -259,10 +260,12 @@ export default function Page() {
 							},
 						] as const
 					).map(card => (
-						<div key={card.label} className="bg-background rounded-lg border px-4 py-3 shadow-xs">
-							<p className="text-xs text-slate-500 dark:text-slate-400">{card.label}</p>
-							<p className={`mt-0.5 text-2xl font-bold tabular-nums ${card.color}`}>{card.value}</p>
-						</div>
+						<DirectorySummaryCard
+							key={card.label}
+							label={card.label}
+							value={card.value}
+							valueClassName={card.color}
+						/>
 					))}
 				</div>
 

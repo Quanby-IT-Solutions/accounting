@@ -12,7 +12,11 @@ import {
 	calculateAdjustedBirDeadline,
 	type AdjustedDeadlineInput,
 } from "@repo/contracts/bir-deadline-adjustments"
-import { canonicalBirForm, registeredBirFormCodes } from "@repo/contracts/bir-filing"
+import {
+	BIR_FORM_CODES,
+	canonicalBirForm,
+	registeredBirFormCodes,
+} from "@repo/contracts/bir-filing"
 import { createDBClient } from "@repo/db/client"
 import {
 	adjustmentDocuments,
@@ -32,6 +36,7 @@ import {
 	users,
 } from "@repo/db/schema"
 
+import { isPlatformAdministrator } from "@/common/security/actor-policy"
 import { requireLiveCompanyProfile } from "@/common/security/company-readiness"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
@@ -78,7 +83,12 @@ type FormExportInput = V1Inputs["birForms"]["export"]
 type FormPrefillInput = V1Inputs["birForms"]["prefill"]
 type FormOutput = V1Outputs["birForms"]["get"]
 
-type Workspace = { companyId: string; branchId: number | null; userName: string }
+type Workspace = {
+	companyId: string
+	branchId: number | null
+	userName: string
+	quanbyBirAdmin?: boolean
+}
 type BookRow = typeof looseleafSourceDocuments.$inferSelect & { taxComponents?: BirTaxComponents }
 type AutomatedReturnType = "2550Q" | "2551Q"
 type StatutorySalesReportType =
@@ -193,27 +203,49 @@ function csvValue(value: unknown) {
 export class BirComplianceService {
 	private readonly db = createDBClient()
 
-	private assertRegisteredForm(company: typeof companies.$inferSelect, formType: string) {
+	private assertRegisteredForm(
+		company: typeof companies.$inferSelect,
+		formType: string,
+		actorId?: string,
+		quanbyBirAdmin = false
+	) {
 		const code = canonicalBirForm(formType)
-		if (!code || !registeredBirFormCodes(company.registeredTaxTypes).includes(code))
+		if (
+			!code ||
+			(!quanbyBirAdmin &&
+				!isPlatformAdministrator(actorId) &&
+				!registeredBirFormCodes(company.registeredTaxTypes).includes(code))
+		)
 			throw new ForbiddenException("This BIR form is not registered for your company.")
 	}
 
 	async filingDeadline(input: AdjustedDeadlineInput, actorId: string) {
 		const workspace = await this.resolveWorkspace(actorId)
 		const company = await this.getCompany(workspace.companyId)
-		this.assertRegisteredForm(company, input.formType)
+		this.assertRegisteredForm(company, input.formType, actorId, workspace.quanbyBirAdmin)
 		return calculation(() =>
-			calculateAdjustedBirDeadline(input, company.registeredTaxTypes, { rdoCode: company.rdoCode })
+			calculateAdjustedBirDeadline(
+				input,
+				(workspace.quanbyBirAdmin || isPlatformAdministrator(actorId)) &&
+					!registeredBirFormCodes(company.registeredTaxTypes).includes(
+						canonicalBirForm(input.formType) ?? ""
+					)
+					? [{ formType: input.formType, filingStartDate: "" }]
+					: company.registeredTaxTypes,
+				{ rdoCode: company.rdoCode }
+			)
 		)
 	}
 
 	async listReports(input: ReportListInput, actorId: string): Promise<ReportOutput[]> {
 		const workspace = await this.resolveWorkspace(actorId)
 		const company = await this.getCompany(workspace.companyId)
-		const registered = registeredBirFormCodes(company.registeredTaxTypes)
+		const registered =
+			workspace.quanbyBirAdmin || isPlatformAdministrator(actorId)
+				? [...BIR_FORM_CODES]
+				: registeredBirFormCodes(company.registeredTaxTypes)
 		if (input.reportType && ["2550Q", "2551Q"].includes(input.reportType))
-			this.assertRegisteredForm(company, input.reportType)
+			this.assertRegisteredForm(company, input.reportType, actorId, workspace.quanbyBirAdmin)
 		const conditions = [
 			eq(birReportRuns.companyId, workspace.companyId),
 			input.reportType ? eq(birReportRuns.reportType, input.reportType) : undefined,
@@ -244,7 +276,12 @@ export class BirComplianceService {
 			.limit(1)
 		if (!row) throw new NotFoundException("BIR report run not found.")
 		if (["2550Q", "2551Q"].includes(row.reportType))
-			this.assertRegisteredForm(await this.getCompany(workspace.companyId), row.reportType)
+			this.assertRegisteredForm(
+				await this.getCompany(workspace.companyId),
+				row.reportType,
+				actorId,
+				workspace.quanbyBirAdmin
+			)
 		const lines = await this.db
 			.select()
 			.from(birReportLines)
@@ -276,7 +313,12 @@ export class BirComplianceService {
 	): Promise<V1Outputs["birReports"]["preview2550Q"]> {
 		validatePeriod(input.periodStart, input.periodEnd, true)
 		const workspace = await this.resolveWorkspace(actorId)
-		this.assertEligibleTaxRegime(await this.getCompany(workspace.companyId), "2550Q")
+		this.assertEligibleTaxRegime(
+			await this.getCompany(workspace.companyId),
+			"2550Q",
+			actorId,
+			workspace.quanbyBirAdmin
+		)
 		const branchId = await this.resolveBranch(input.branchId, { ...workspace, branchId: null })
 		const books = await this.loadPostedBooks(
 			workspace.companyId,
@@ -318,7 +360,7 @@ export class BirComplianceService {
 		}
 		const workspace = await this.resolveWorkspace(actorId)
 		const company = await this.getCompany(workspace.companyId)
-		this.assertEligibleTaxRegime(company, input.reportType)
+		this.assertEligibleTaxRegime(company, input.reportType, actorId, workspace.quanbyBirAdmin)
 		const branchId = await this.resolveBranch(input.branchId, { ...workspace, branchId: null })
 		const books = await this.loadPostedBooks(
 			workspace.companyId,
@@ -911,8 +953,12 @@ export class BirComplianceService {
 	async listForms(input: FormListInput, actorId: string): Promise<FormOutput[]> {
 		const workspace = await this.resolveWorkspace(actorId)
 		const company = await this.getCompany(workspace.companyId)
-		const registered = registeredBirFormCodes(company.registeredTaxTypes)
-		if (input.formType) this.assertRegisteredForm(company, input.formType)
+		const registered =
+			workspace.quanbyBirAdmin || isPlatformAdministrator(actorId)
+				? [...BIR_FORM_CODES]
+				: registeredBirFormCodes(company.registeredTaxTypes)
+		if (input.formType)
+			this.assertRegisteredForm(company, input.formType, actorId, workspace.quanbyBirAdmin)
 		if (!registered.length) return []
 		const conditions = [
 			inArray(birFormRecords.formType, registered),
@@ -937,7 +983,12 @@ export class BirComplianceService {
 			.where(and(eq(birFormRecords.id, id), eq(birFormRecords.companyId, workspace.companyId)))
 			.limit(1)
 		if (!row) throw new NotFoundException("BIR form record not found.")
-		this.assertRegisteredForm(await this.getCompany(workspace.companyId), row.formType)
+		this.assertRegisteredForm(
+			await this.getCompany(workspace.companyId),
+			row.formType,
+			actorId,
+			workspace.quanbyBirAdmin
+		)
 		return this.mapForm(row)
 	}
 
@@ -951,7 +1002,7 @@ export class BirComplianceService {
 		if (input.periodStart && input.periodEnd) validatePeriod(input.periodStart, input.periodEnd)
 		const workspace = await this.resolveWorkspace(actorId)
 		const company = await this.getCompany(workspace.companyId)
-		this.assertRegisteredForm(company, input.formType)
+		this.assertRegisteredForm(company, input.formType, actorId, workspace.quanbyBirAdmin)
 		let branchId = await this.resolveBranch(input.branchId, workspace)
 		let linkedReport: ReportDetailOutput | null = null
 		let lockedLinked0605Data: Record<string, unknown> | null = null
@@ -1252,7 +1303,7 @@ export class BirComplianceService {
 		)
 		const workspace = await this.resolveWorkspace(actorId)
 		const company = await this.getCompany(workspace.companyId)
-		this.assertRegisteredForm(company, input.formType)
+		this.assertRegisteredForm(company, input.formType, actorId, workspace.quanbyBirAdmin)
 		let report = input.reportRunId ? await this.getReport(input.reportRunId, actorId) : null
 		if (
 			report &&
@@ -1278,7 +1329,7 @@ export class BirComplianceService {
 			)
 		}
 		if (input.formType === "2550Q" || input.formType === "2551Q") {
-			this.assertEligibleTaxRegime(company, input.formType)
+			this.assertEligibleTaxRegime(company, input.formType, actorId, workspace.quanbyBirAdmin)
 		}
 		if (!report && input.formType === "0605") {
 			return {
@@ -1487,9 +1538,11 @@ export class BirComplianceService {
 
 	private assertEligibleTaxRegime(
 		company: typeof companies.$inferSelect,
-		reportType: AutomatedReturnType
+		reportType: AutomatedReturnType,
+		actorId?: string,
+		quanbyBirAdmin = false
 	) {
-		this.assertRegisteredForm(company, reportType)
+		this.assertRegisteredForm(company, reportType, actorId, quanbyBirAdmin)
 		const regime = businessTaxRegime(company.businessTaxRegime)
 		const eligibility = automatedBirReturnEligibility(regime, reportType)
 		if (!eligibility.eligible) throw new BadRequestException(eligibility.reason)
@@ -1696,6 +1749,8 @@ export class BirComplianceService {
 				branchId: users.branchId,
 				userName: users.name,
 				role: users.role,
+				email: users.email,
+				isAdmin: users.isAdmin,
 			})
 			.from(users)
 			.where(eq(users.id, actorId))
@@ -1708,6 +1763,8 @@ export class BirComplianceService {
 			companyId: actor.companyId,
 			branchId: toAppRole(actor.role) === "super_administrator" ? null : (actor.branchId ?? null),
 			userName: actor.userName,
+			quanbyBirAdmin:
+				actor.isAdmin === true && actor.email?.trim().toLowerCase() === "admin@quanby.com",
 		}
 	}
 

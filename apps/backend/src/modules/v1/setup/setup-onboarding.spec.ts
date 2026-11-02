@@ -44,6 +44,7 @@ function fixture(
 		finishedAt?: Date
 		skippedSteps?: string[]
 		templateSaved?: boolean
+		quanbyBirAdmin?: boolean
 		registeredTaxTypes?: unknown
 		certificateDetails?: Record<string, unknown>
 	} = {}
@@ -439,4 +440,30 @@ describe("company registered forms in setup state", () => {
 			expect((await service.getState("owner")).registeredBirForms).toEqual([])
 		}
 	)
+})
+
+test("platform administrator receives all forms without changing company registrations", async () => {
+	const previous = process.env.PLATFORM_ADMIN_USER_IDS
+	process.env.PLATFORM_ADMIN_USER_IDS = "platform-test"
+	try {
+		const { service, queries } = fixture({ companyId: "company-a", registeredTaxTypes: [] })
+		expect((await service.getState("platform-test")).registeredBirForms).toHaveLength(21)
+		expect((await service.getState("company-admin")).registeredBirForms).toEqual([])
+		expect(queries.every(query => !/INSERT|UPDATE|DELETE/.test(query.sql))).toBe(true)
+	} finally {
+		if (previous === undefined) delete process.env.PLATFORM_ADMIN_USER_IDS
+		else process.env.PLATFORM_ADMIN_USER_IDS = previous
+	}
+})
+
+test("verified Quanby admin gets all sidebar forms with an empty COR list", async () => {
+	const { service, queries } = fixture({
+		companyId: "company-a",
+		registeredTaxTypes: [],
+		quanbyBirAdmin: true,
+	})
+	expect((await service.getState("quanby-user")).registeredBirForms).toHaveLength(21)
+	expect(queries[0]!.params).toContain("quanby-user")
+	expect(queries[0]!.sql).toContain('a."isAdmin" = true')
+	expect(queries[0]!.sql).toContain("admin@quanby.com")
 })

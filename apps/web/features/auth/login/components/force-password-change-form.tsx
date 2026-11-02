@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, type FormEvent } from "react"
 import { useRouter } from "next/navigation"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -24,6 +24,8 @@ import {
 } from "@/features/offline/components/offline-provider"
 import { useResetPasswordMutation, useUserQuery } from "@/features/users/api/users.hooks"
 
+import styles from "./force-password-change-form.module.css"
+
 export function ForcePasswordChangeForm() {
 	const router = useRouter()
 	const queryClient = useQueryClient()
@@ -36,10 +38,11 @@ export function ForcePasswordChangeForm() {
 	const [newPassword, setNewPassword] = useState("")
 	const [confirmPassword, setConfirmPassword] = useState("")
 
-	const reasonLabel =
-		"An administrator has requested that you update your password before continuing."
+	const reasonLabel = "Update your password to secure your account and continue."
 
-	async function handleSubmit() {
+	async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+		event.preventDefault()
+		if (resetPasswordMutation.isPending) return
 		if (!user) return
 		if (!currentPassword.trim()) {
 			toast.error("Current password is required")
@@ -95,74 +98,108 @@ export function ForcePasswordChangeForm() {
 		}
 	}
 
-	if (isLoading) return <PasswordPageSkeleton forced />
+	if (isLoading)
+		return (
+			<main className={styles.page}>
+				<PasswordPageSkeleton forced />
+			</main>
+		)
 
 	return (
-		<Card className="border-border/70 bg-card/85 w-full max-w-lg shadow-2xl backdrop-blur-2xl">
-			<CardHeader>
-				<CardTitle>Password Update Required</CardTitle>
-				<CardDescription>{reasonLabel}</CardDescription>
-			</CardHeader>
-			<CardContent className="space-y-4">
-				<div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-					For security, your account is limited until this password update is completed.
-				</div>
-
-				<div className="grid gap-2">
-					<Label htmlFor="current-password">Current Password</Label>
-					<PasswordInput
-						id="current-password"
-						value={currentPassword}
-						onChange={event => setCurrentPassword(event.target.value)}
-						autoComplete="current-password"
-						disabled={isLoading || resetPasswordMutation.isPending}
-					/>
-				</div>
-
-				<div className="grid gap-2">
-					<Label htmlFor="new-password">New Password</Label>
-					<PasswordInput
-						id="new-password"
-						value={newPassword}
-						onChange={event => setNewPassword(event.target.value)}
-						autoComplete="new-password"
-						disabled={isLoading || resetPasswordMutation.isPending}
-					/>
-				</div>
-
-				<div className="grid gap-2">
-					<Label htmlFor="confirm-password">Confirm New Password</Label>
-					<PasswordInput
-						id="confirm-password"
-						value={confirmPassword}
-						onChange={event => setConfirmPassword(event.target.value)}
-						autoComplete="new-password"
-						disabled={isLoading || resetPasswordMutation.isPending}
-					/>
-				</div>
-
-				{newPassword ? (
-					<div className="border-border bg-muted/30 rounded-md border p-3">
-						<PasswordStrength password={newPassword} />
-					</div>
-				) : null}
-
-				<div className="flex flex-wrap gap-2">
-					<Button
-						onClick={() => void handleSubmit()}
-						disabled={isLoading || resetPasswordMutation.isPending}
+		<main className={styles.page}>
+			<Card className={styles.card}>
+				<CardHeader className={styles.header}>
+					<p className={styles.eyebrow}>ACCOUNT SECURITY</p>
+					<CardTitle>
+						<h1 className={styles.title}>Set your new password</h1>
+					</CardTitle>
+					<CardDescription className={styles.description}>{reasonLabel}</CardDescription>
+				</CardHeader>
+				<CardContent className={styles.content}>
+					<form
+						className={styles.form}
+						onSubmit={handleSubmit}
+						aria-busy={resetPasswordMutation.isPending}
 					>
-						{resetPasswordMutation.isPending ? "Updating..." : "Update Password"}
-					</Button>
-					<Button
-						variant="outline"
-						onClick={() => void handleSignOut()}
-						disabled={resetPasswordMutation.isPending}
-					>
-						Sign Out
-					</Button>
-				</div>
-			</CardContent>
-		</Card>
+						<div className={styles.field}>
+							<Label htmlFor="current-password">Current Password</Label>
+							<PasswordInput
+								id="current-password"
+								value={currentPassword}
+								onChange={event => setCurrentPassword(event.target.value)}
+								autoComplete="current-password"
+								required
+								aria-describedby="current-password-help"
+								disabled={isLoading || resetPasswordMutation.isPending}
+							/>
+							<p id="current-password-help" className={styles.hint}>
+								Enter your current or temporary password.
+							</p>
+						</div>
+
+						<div className={styles.field}>
+							<Label htmlFor="new-password">New Password</Label>
+							<PasswordInput
+								id="new-password"
+								aria-describedby="new-password-help"
+								value={newPassword}
+								onChange={event => setNewPassword(event.target.value)}
+								autoComplete="new-password"
+								required
+								maxLength={128}
+								disabled={isLoading || resetPasswordMutation.isPending}
+							/>
+							<p id="new-password-help" className={styles.hint}>
+								12–128 characters, uppercase, lowercase, number, and symbol.
+							</p>
+						</div>
+
+						<div className={styles.field}>
+							<Label htmlFor="confirm-password">Confirm New Password</Label>
+							<PasswordInput
+								id="confirm-password"
+								aria-invalid={confirmPassword.length > 0 && confirmPassword !== newPassword}
+								aria-describedby={
+									confirmPassword.length > 0 && confirmPassword !== newPassword
+										? "password-mismatch"
+										: undefined
+								}
+								value={confirmPassword}
+								onChange={event => setConfirmPassword(event.target.value)}
+								autoComplete="new-password"
+								required
+								maxLength={128}
+								disabled={isLoading || resetPasswordMutation.isPending}
+							/>
+							{confirmPassword.length > 0 && confirmPassword !== newPassword ? (
+								<p id="password-mismatch" className={styles.error} role="status">
+									Passwords do not match.
+								</p>
+							) : null}
+						</div>
+
+						{newPassword ? (
+							<div className={styles.strength}>
+								<PasswordStrength password={newPassword} />
+							</div>
+						) : null}
+
+						<div className={styles.actions}>
+							<Button type="submit" disabled={isLoading || resetPasswordMutation.isPending}>
+								{resetPasswordMutation.isPending ? "Updating..." : "Update password & continue"}
+							</Button>
+							<Button
+								type="button"
+								variant="outline"
+								onClick={() => void handleSignOut()}
+								disabled={resetPasswordMutation.isPending}
+							>
+								Sign Out
+							</Button>
+						</div>
+					</form>
+				</CardContent>
+			</Card>
+		</main>
 	)
 }

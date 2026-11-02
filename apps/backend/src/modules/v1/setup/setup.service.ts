@@ -8,6 +8,7 @@ import {
 import { createHash } from "node:crypto"
 import { inArray, sql } from "drizzle-orm"
 
+import { BIR_FORM_CODES } from "@repo/contracts/bir-filing"
 import { createDBClient, type DBClient } from "@repo/db/client"
 import { financeChartAccounts } from "@repo/db/schema"
 
@@ -16,7 +17,7 @@ import {
 	loadSystemProviderProfile,
 	normalizeProviderSoftwareName,
 } from "@/common/provider/system-provider-profile"
-import { requireCurrentActor } from "@/common/security/actor-policy"
+import { isPlatformAdministrator, requireCurrentActor } from "@/common/security/actor-policy"
 import {
 	loadSetupCompletionState,
 	type SetupCompletionState,
@@ -630,11 +631,13 @@ export class SetupService {
 					skippedSteps: OnboardingStep[]
 					finishedAt: Date | null
 					templateSaved: boolean
+					quanbyBirAdmin?: boolean
 					registeredTaxTypes: unknown
 				}>(
 					await this.db.execute(sql`
 					SELECT p.skipped_steps AS "skippedSteps", p.finished_at AS "finishedAt",
                         c.registered_tax_types AS "registeredTaxTypes",
+                        EXISTS (SELECT 1 FROM users a WHERE a.id = ${userId} AND a.company_id = c.id AND a."isAdmin" = true AND lower(trim(a.email)) = 'admin@quanby.com') AS "quanbyBirAdmin",
 						EXISTS (SELECT 1 FROM receipt_templates t WHERE t.company_id = c.id) AS "templateSaved"
 					FROM companies c LEFT JOIN company_onboarding_progress p ON p.company_id = c.id
 					WHERE c.id = ${state.companyId}
@@ -651,13 +654,16 @@ export class SetupService {
 		return {
 			...state,
 			onboardingFinished: state.isComplete || Boolean(progress?.finishedAt),
-			registeredBirForms: Array.isArray(progress?.registeredTaxTypes)
-				? progress.registeredTaxTypes.flatMap((row: unknown) => {
-						if (!row || typeof row !== "object") return []
-						const code = (row as Record<string, unknown>).formType
-						return typeof code === "string" && code.trim() ? [code.trim()] : []
-					})
-				: [],
+			registeredBirForms:
+				progress?.quanbyBirAdmin === true || isPlatformAdministrator(userId)
+					? [...BIR_FORM_CODES]
+					: Array.isArray(progress?.registeredTaxTypes)
+						? progress.registeredTaxTypes.flatMap((row: unknown) => {
+								if (!row || typeof row !== "object") return []
+								const code = (row as Record<string, unknown>).formType
+								return typeof code === "string" && code.trim() ? [code.trim()] : []
+							})
+						: [],
 			skippedSteps: (progress?.skippedSteps ?? []).filter(step => !setupSteps[step]),
 			setupSteps,
 		}
