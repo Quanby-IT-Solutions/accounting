@@ -55,7 +55,9 @@ shared bucket.
 
 ## Prepare a deployment without changing the live database connection
 
-Copy `.env.hybrid.example` privately to `.env.hybrid`. Set the existing remote
+Merge the settings in `.env.hybrid.aws.example` into the existing root `.env`,
+preferably with the private helper in [hybrid-targets.md](hybrid-targets.md).
+Keep unrelated root settings and existing private tokens. Set the existing remote
 application connection in `HYBRID_DATABASE_URL` and its direct/session connection
 in `HYBRID_REALTIME_DATABASE_URL`. Preserve the existing `BETTER_AUTH_SECRET` and
 S3 configuration in `apps/backend/.env`. Use a trusted database CA, or explicitly
@@ -89,7 +91,7 @@ systemd configuration automatically.
 Use the same project and files for every hybrid command:
 
 ```sh
-docker compose -p qaccounting-hybrid --env-file .env.hybrid -f docker-compose.yml -f docker-compose.hybrid.yml config --quiet
+docker compose -p qaccounting-hybrid --env-file .env -f docker-compose.yml -f docker-compose.hybrid.yml config --quiet
 ```
 
 Do not combine this overlay with `docker-compose.onprem.yml` or
@@ -97,9 +99,9 @@ Do not combine this overlay with `docker-compose.onprem.yml` or
 Build the images before the maintenance window:
 
 ```sh
-docker compose -p qaccounting-hybrid --env-file .env.hybrid -f docker-compose.yml -f docker-compose.hybrid.yml build backend
-docker compose -p qaccounting-hybrid --env-file .env.hybrid -f docker-compose.yml -f docker-compose.hybrid.yml build web
-docker compose -p qaccounting-hybrid --env-file .env.hybrid -f docker-compose.yml -f docker-compose.hybrid.yml build ocr-worker
+docker compose -p qaccounting-hybrid --env-file .env -f docker-compose.yml -f docker-compose.hybrid.yml build backend
+docker compose -p qaccounting-hybrid --env-file .env -f docker-compose.yml -f docker-compose.hybrid.yml build web
+docker compose -p qaccounting-hybrid --env-file .env -f docker-compose.yml -f docker-compose.hybrid.yml build ocr-worker
 ```
 
 After a database backup and schema review, apply only the new additive file
@@ -109,7 +111,7 @@ workers before the version-2 upgrade; this is a maintenance operation, not a
 rolling mixed-version upgrade. Use the already-built backend image:
 
 ```sh
-docker compose -p qaccounting-hybrid --env-file .env.hybrid -f docker-compose.yml -f docker-compose.hybrid.yml run --rm --no-deps --pull never -T --entrypoint node backend apps/backend/dist/modules/storage-mirror/schema-command.js --apply
+docker compose -p qaccounting-hybrid --env-file .env -f docker-compose.yml -f docker-compose.hybrid.yml run --rm --no-deps --pull never -T --entrypoint node backend apps/backend/dist/modules/storage-mirror/schema-command.js --apply
 ```
 
 Omitting `--apply` inspects the catalog without changes and fails if the expected

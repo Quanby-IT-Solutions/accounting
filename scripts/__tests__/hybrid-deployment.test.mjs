@@ -6,6 +6,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs"
@@ -88,13 +89,13 @@ test(
 test("hybrid rollout preflights without schema writes and tolerates only optional service failure", () => {
 	const directory = mkdtempSync(join(tmpdir(), "qcas-hybrid-setup-"))
 	try {
-		for (const folder of ["scripts", "bin", "apps/backend", "apps/web"])
+		for (const folder of ["scripts", "bin", "apps/backend", "apps/web", "caller"])
 			mkdirSync(join(directory, folder), { recursive: true })
 		copyFileSync(
 			join(root, "scripts/setup-hybrid-files.sh"),
 			join(directory, "scripts/setup-hybrid-files.sh")
 		)
-		writeFileSync(join(directory, ".env.hybrid"), "# synthetic\n")
+		writeFileSync(join(directory, ".env"), "# synthetic\n")
 		writeFileSync(join(directory, "apps/backend/.env"), "PRESERVE=true\n")
 		const log = join(directory, "calls")
 		const mock = join(directory, "bin/docker")
@@ -112,9 +113,9 @@ esac
 		)
 		chmodSync(mock, 0o700)
 		const environment = { PATH: `${join(directory, "bin")}:${process.env.PATH}`, DOCKER_LOG: log }
-		const run = extra =>
-			spawnSync("sh", ["scripts/setup-hybrid-files.sh", "--no-build"], {
-				cwd: directory,
+		const run = (extra, args = []) =>
+			spawnSync("sh", [join(directory, "scripts/setup-hybrid-files.sh"), "--no-build", ...args], {
+				cwd: join(directory, "caller"),
 				encoding: "utf8",
 				env: { ...environment, ...extra },
 			})
@@ -122,6 +123,13 @@ esac
 		assert.equal(result.status, 0, result.stderr)
 		assert.match(result.stderr, /Cloud writes can continue/)
 		const calls = readFileSync(log, "utf8")
+		assert.ok(
+			calls
+				.trim()
+				.split("\n")
+				.filter(call => call.startsWith("compose "))
+				.every(call => call.includes(`--env-file ${join(directory, ".env")} `))
+		)
 		assert.doesNotMatch(calls, /--apply|bootstrap|seed|--ensure-models|compose.* build /)
 		assert.ok(calls.indexOf("schema-command.js") < calls.indexOf("up -d"))
 		assert.ok(
@@ -135,6 +143,14 @@ esac
 		writeFileSync(log, "")
 		assert.equal(run({ FAIL_API: "true" }).status, 1)
 		assert.doesNotMatch(readFileSync(log, "utf8"), /\blocal-files$/m)
+		writeFileSync(log, "")
+		writeFileSync(join(directory, "caller", "selected.env"), "# optional separate profile\n")
+		assert.equal(run({}, ["--env-file", "selected.env"]).status, 0)
+		assert.ok(
+			readFileSync(log, "utf8").includes(
+				`--env-file ${join(realpathSync(join(directory, "caller")), "selected.env")} `
+			)
+		)
 	} finally {
 		rmSync(directory, { recursive: true, force: true })
 	}
@@ -233,16 +249,16 @@ for (const databaseMirror of [false, true])
 		}
 	)
 
-test("laptop setup selects its private env, isolated project and optional database volumes", () => {
+test("laptop setup selects repository root env, isolated project and optional database volumes", () => {
 	const directory = mkdtempSync(join(tmpdir(), "qcas-laptop-setup-"))
 	try {
-		for (const folder of ["scripts", "bin", "apps/backend", "apps/web"])
+		for (const folder of ["scripts", "bin", "apps/backend", "apps/web", "caller"])
 			mkdirSync(join(directory, folder), { recursive: true })
 		copyFileSync(
 			join(root, "scripts/setup-hybrid-files.sh"),
 			join(directory, "scripts/setup-hybrid-files.sh")
 		)
-		writeFileSync(join(directory, ".env.hybrid.laptop"), "# synthetic\n")
+		writeFileSync(join(directory, ".env"), "# synthetic\n")
 		const log = join(directory, "calls")
 		const mock = join(directory, "bin/docker")
 		writeFileSync(
@@ -255,9 +271,15 @@ case "$*" in *"config --images "*) printf '%s\\n' qaccounting-hybrid-laptop-back
 		chmodSync(mock, 0o700)
 		const result = spawnSync(
 			"sh",
-			["scripts/setup-hybrid-files.sh", "--target", "laptop", "--database-mirror", "--no-build"],
+			[
+				join(directory, "scripts/setup-hybrid-files.sh"),
+				"--target",
+				"laptop",
+				"--database-mirror",
+				"--no-build",
+			],
 			{
-				cwd: directory,
+				cwd: join(directory, "caller"),
 				encoding: "utf8",
 				env: { PATH: `${join(directory, "bin")}:${process.env.PATH}`, DOCKER_LOG: log },
 			}
@@ -266,7 +288,7 @@ case "$*" in *"config --images "*) printf '%s\\n' qaccounting-hybrid-laptop-back
 		const calls = readFileSync(log, "utf8").trim().split("\n")
 		const composeCalls = calls.filter(call => call.startsWith("compose "))
 		assert.ok(composeCalls.every(call => call.includes("--project-name qaccounting-hybrid-laptop")))
-		assert.ok(composeCalls.every(call => call.includes(".env.hybrid.laptop")))
+		assert.ok(composeCalls.every(call => call.includes(`--env-file ${join(directory, ".env")} `)))
 		assert.ok(
 			composeCalls.every(call =>
 				call.includes(

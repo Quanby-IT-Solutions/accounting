@@ -309,8 +309,17 @@ const defaultReceiptTemplate = {
 	showDraftBadge: true,
 } as const
 
+// Keep the historical placeholder out of rendered invoices without retaining its text.
+const RETIRED_GENERATED_ADDRESS_SHA256 =
+	"f653184a42eb3691f99f9dd6e9141aa0be95bda1c7b9494b787418146ac1782a"
+
 function replaceLegacyQuanbyTemplateValue(value: string | null | undefined, fallback: string) {
 	if (!value) return fallback
+	if (
+		createHash("sha256").update(value.trim().toLowerCase()).digest("hex") ===
+		RETIRED_GENERATED_ADDRESS_SHA256
+	)
+		return fallback
 	const legacy = new Set([
 		"Quanby",
 		"Quanby Solutions Inc.",
@@ -319,7 +328,6 @@ function replaceLegacyQuanbyTemplateValue(value: string | null | undefined, fall
 		"/quanby.png",
 		"/qaccounting.png",
 		"000-000-000-000",
-		"Unit 1201 Ortigas Center, Pasig City, Metro Manila",
 	])
 	return legacy.has(value.trim()) ? fallback : value
 }

@@ -104,7 +104,9 @@ An optional local PostgreSQL target is prepared in
 It adds only a private PostgreSQL service and leaves the backend's existing cloud
 connection and dependencies unchanged. Set separate
 `LOCAL_MIRROR_ADMIN_PASSWORD` and `LOCAL_MIRROR_APP_PASSWORD` values privately in
-`.env.hybrid` (generate each separately with `openssl rand -hex 32`). Select
+the existing root `.env` (generate each separately with `openssl rand -hex 32`).
+Keep unrelated settings and existing tokens. Both hybrid targets use root `.env`
+by default; a separate private profile requires explicit `--env-file PATH`. Select
 `LOCAL_MIRROR_POSTGRES_IMAGE` after inspecting the source version. Its default is
 `postgres:16-alpine`; the bind target uses the PostgreSQL 16/17 directory layout,
 so other major versions also need an image/data-directory review.
@@ -115,7 +117,7 @@ target database service:
 
 ```sh
 sh scripts/prepare-data-disk.sh --check
-docker compose -p qaccounting-hybrid --env-file .env.hybrid \
+docker compose -p qaccounting-hybrid --env-file .env \
   -f docker-compose.yml -f docker-compose.hybrid.yml \
   -f docker-compose.database-mirror.yml \
   up -d --wait --no-build postgres

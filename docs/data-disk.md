@@ -21,6 +21,11 @@ using Docker's current data root. It does not copy data from the existing remote
 database, bucket or named volumes. Changing mounts alone can expose an empty
 installation; it is not a migration.
 
+For hybrid local/S3 files with the existing remote database, use the separate
+[hybrid profiles](hybrid-targets.md) and this machine's existing root `.env`.
+Those profiles have their own mount layout and must not be combined with the
+on-premise/data-disk overlays described here.
+
 ## Prepare the host directories during the planned deployment
 
 From `/home/ubuntu/accounting`, after the 100 GB disk is already mounted at `/data`:

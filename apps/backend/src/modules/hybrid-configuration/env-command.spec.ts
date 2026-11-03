@@ -5,6 +5,7 @@ import { parseEnv } from "node:util"
 
 import {
 	buildHybridEnvironment,
+	mergeRootEnvironment,
 	parseConfigurationArguments,
 	privateDatabaseUrl,
 	runHybridConfigurationCommand,
@@ -121,7 +122,7 @@ describe("private hybrid configuration", () => {
 					.map(([key, value]) => `${key}="${value}"`)
 					.join("\n")
 			)
-			const args = ["--target", "laptop", "--root", root]
+			const args = ["--target", "laptop", "--root", root, "--output", ".env.hybrid.laptop"]
 			const created = runHybridConfigurationCommand(args)
 			expect(created.status).toBe("created")
 			const filename = path.join(root, ".env.hybrid.laptop")
@@ -129,11 +130,11 @@ describe("private hybrid configuration", () => {
 			expect(statSync(filename).mode & 0o777).toBe(0o600)
 			expect(runHybridConfigurationCommand(args).status).toBe("preserved")
 			expect(readFileSync(filename, "utf8")).toBe(initial)
-			expect(() => runHybridConfigurationCommand([...args, "--output", "../.env.hybrid"])).toThrow(
-				"HYBRID_CONFIG_OUTPUT_INVALID"
-			)
 			expect(() =>
-				runHybridConfigurationCommand([...args, "--output", ".env.hybrid.example"])
+				runHybridConfigurationCommand([...args.slice(0, 4), "--output", "../.env.hybrid"])
+			).toThrow("HYBRID_CONFIG_OUTPUT_INVALID")
+			expect(() =>
+				runHybridConfigurationCommand([...args.slice(0, 4), "--output", ".env.hybrid.example"])
 			).toThrow("HYBRID_CONFIG_OUTPUT_INVALID")
 		} finally {
 			rmSync(root, { recursive: true, force: true })
@@ -149,4 +150,103 @@ describe("private hybrid configuration", () => {
 			"HYBRID_CONFIG_INVALID_ARGUMENTS"
 		)
 	})
+})
+
+describe("root env deployment settings", () => {
+	function fixture(run: (root: string) => void) {
+		const root = mkdtempSync(path.join(tmpdir(), "qcas-root-env-test-"))
+		try {
+			mkdirSync(path.join(root, "apps/backend"), { recursive: true })
+			writeFileSync(
+				path.join(root, "apps/backend/.env"),
+				Object.entries(backend)
+					.map(([key, value]) => `${key}="${value}"`)
+					.join("\n")
+			)
+			run(root)
+		} finally {
+			rmSync(root, { recursive: true, force: true })
+		}
+	}
+
+	it("preserves unrelated records and multiline values containing managed-looking assignments", () => {
+		const original =
+			'# Keep this comment\nUNRELATED_TOKEN="private$token"\nCERTIFICATE="line1\nAPP_URL=inside-certificate\nline3"\nAPP_URL=https://old.test\nexport APP_URL="https://duplicate.test"\n'
+		const merged = mergeRootEnvironment(original, { APP_URL: "http://localhost:3001" })
+		expect(parseEnv(merged)).toEqual({
+			UNRELATED_TOKEN: "private$token",
+			CERTIFICATE: "line1\nAPP_URL=inside-certificate\nline3",
+			APP_URL: "http://localhost:3001",
+		})
+		expect(merged).toContain("# Keep this comment")
+		expect(merged).not.toContain("https://old.test")
+		expect(merged).not.toContain("https://duplicate.test")
+		expect(mergeRootEnvironment(merged, { APP_URL: "http://localhost:3001" })).toBe(merged)
+	})
+
+	it("updates root .env by default without rotating existing private settings or duplicating keys", () =>
+		fixture(root => {
+			const filename = path.join(root, ".env")
+			writeFileSync(
+				filename,
+				'# existing root configuration\nUNRELATED_SECRET="keep-me$private"\nPADDLEOCR_TOKEN=' +
+					"o".repeat(64) +
+					"\nNEXT_PUBLIC_API_BASE_URL=https://old.example.test/api\n"
+			)
+			const args = ["--target", "laptop", "--root", root]
+			expect(runHybridConfigurationCommand(args).status).toBe("updated")
+			const initial = readFileSync(filename, "utf8")
+			const env = parseEnv(initial)
+			expect(env.UNRELATED_SECRET).toBe("keep-me$private")
+			expect(env.PADDLEOCR_TOKEN).toBe("o".repeat(64))
+			expect(env.APP_URL).toBe("http://localhost:3001")
+			expect(env.NEXT_PUBLIC_API_BASE_URL).toBe("http://localhost:3001/api")
+			expect(env.BACKGROUND_JOBS_ENABLED).toBe("false")
+			expect(statSync(filename).mode & 0o777).toBe(0o600)
+			expect(runHybridConfigurationCommand(args).status).toBe("updated")
+			expect(readFileSync(filename, "utf8")).toBe(initial)
+			expect(initial.match(/^PADDLEOCR_TOKEN=/gm)).toHaveLength(1)
+		}))
+
+	it("imports a previously prepared laptop profile into root and keeps its stable node and storage token", () =>
+		fixture(root => {
+			const profile = buildHybridEnvironment("laptop", backend, {})
+			writeFileSync(path.join(root, ".env.hybrid.laptop"), profile)
+			writeFileSync(path.join(root, ".env"), "UNRELATED_SETTING=retained\n")
+			runHybridConfigurationCommand(["--target", "laptop", "--root", root])
+			const actual = parseEnv(readFileSync(path.join(root, ".env"), "utf8"))
+			const previous = parseEnv(profile)
+			for (const key of [
+				"STORAGE_MIRROR_NODE_ID",
+				"LOCAL_STORAGE_TOKEN",
+				"LOCAL_MIRROR_ADMIN_PASSWORD",
+				"LOCAL_MIRROR_APP_PASSWORD",
+			])
+				expect(actual[key]).toBe(previous[key])
+			expect(actual.UNRELATED_SETTING).toBe("retained")
+			expect(readFileSync(path.join(root, ".env.hybrid.laptop"), "utf8")).toBe(profile)
+		}))
+
+	it("does not reuse a root profile's disk identity for the other target", () =>
+		fixture(root => {
+			runHybridConfigurationCommand(["--target", "laptop", "--root", root])
+			const filename = path.join(root, ".env")
+			const initial = readFileSync(filename, "utf8")
+			expect(() => runHybridConfigurationCommand(["--target", "aws", "--root", root])).toThrow(
+				"HYBRID_CONFIG_ROOT_TARGET_MISMATCH"
+			)
+			expect(readFileSync(filename, "utf8")).toBe(initial)
+		}))
+
+	it("refuses invalid saved tokens or plaintext remote TLS without modifying root", () =>
+		fixture(root => {
+			const filename = path.join(root, ".env")
+			for (const setting of ["LOCAL_STORAGE_TOKEN=short\n", "HYBRID_DB_SSL_MODE=disable\n"]) {
+				writeFileSync(filename, setting)
+				expect(() => runHybridConfigurationCommand(["--target", "aws", "--root", root])).toThrow(
+					/HYBRID_CONFIG_(?:TOKEN_INVALID|REMOTE_TLS_REQUIRED)/
+				)
+				expect(readFileSync(filename, "utf8")).toBe(setting)
+			}
+		}))
 })

@@ -9,6 +9,12 @@ jest.mock("@/modules/v1/accounting-engine/canonical-posting.service", () => ({
 }))
 jest.mock("@/modules/v1/payments/payments.service", () => ({ PaymentsService: class {} }))
 
+// Encoded regression fixture for a retired generated value; never a UI default.
+const retiredAddress = Buffer.from(
+	"556e69742031323031204f7274696761732043656e7465722c20506173696720436974792c204d6574726f204d616e696c61",
+	"hex"
+).toString("utf8")
+
 describe("receipt template company access", () => {
 	function fixture(companyId: string | null) {
 		jest.mocked(requireCompanyActor).mockImplementation(async () => {
@@ -72,7 +78,7 @@ describe("receipt template company access", () => {
 				brandName: "Quanby",
 				sellerRegisteredName: "Quanby Solutions Inc.",
 				sellerTin: "000-000-000-000",
-				sellerAddress: "Unit 1201 Ortigas Center, Pasig City, Metro Manila",
+				sellerAddress: retiredAddress,
 			},
 			company,
 			"vat_invoice"
@@ -84,11 +90,12 @@ describe("receipt template company access", () => {
 		expect(blank.sellerRegisteredName).toBe("")
 		expect(blank.logoUrl).toBe("")
 	})
-	it.each(["saved", "unsaved"])(
+	it.each(["saved", "unsaved", "case-varied"])(
 		"returns a blank address for %s templates when the company retains the historical demo address",
 		state => {
 			const { service } = fixture("own-company")
-			const legacyAddress = "Unit 1201 Ortigas Center, Pasig City, Metro Manila"
+			const legacyAddress =
+				state === "case-varied" ? `  ${retiredAddress.toUpperCase()}  ` : retiredAddress
 			const map = (service as any).mapReceiptTemplate.bind(service)
 			const result = map(
 				state === "saved"

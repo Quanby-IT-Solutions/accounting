@@ -9,7 +9,7 @@ import {
 	repairLegacyAddresses,
 } from "../dist/repair-legacy-addresses.js"
 
-const legacyAddress = "Unit 1201 Ortigas Center, Pasig City, Metro Manila"
+const legacyAddressFingerprint = "f653184a42eb3691f99f9dd6e9141aa0be95bda1c7b9494b787418146ac1782a"
 const targets = [
 	["companies", "business_address"],
 	["companies", "pos_supplier_address"],
@@ -70,10 +70,10 @@ test("address repair defaults to counts only, changes nothing, and closes its co
 	assert.equal(queries.length, 8)
 	for (const query of queries) {
 		assert.match(query.text, /^SELECT count\(\*\)::integer AS count FROM public\./)
-		assert.deepEqual(query.values, [legacyAddress])
+		assert.deepEqual(query.values, [legacyAddressFingerprint])
 		assert.doesNotMatch(query.text, /\b(?:BEGIN|UPDATE|INSERT|DELETE|CREATE|ALTER|FOR UPDATE)\b/)
 		assert.doesNotMatch(query.text, /SELECT (?:\*|record\.)/)
-		assert.doesNotMatch(query.text, /Ortigas|LIKE|ILIKE/)
+		assert.doesNotMatch(query.text, /LIKE|ILIKE/)
 	}
 })
 
@@ -109,10 +109,13 @@ test("explicit apply backs up exactly seven address fields inside one bounded tr
 	assert.equal(updates.length, 7)
 	for (const [index, query] of updates.entries()) {
 		const [table, field] = targets[index]
-		assert.deepEqual(query.values, [legacyAddress, `public.${table}`, field])
+		assert.deepEqual(query.values, [legacyAddressFingerprint, `public.${table}`, field])
 		assert.match(query.text, /WITH candidates AS MATERIALIZED/)
 		assert.match(query.text, new RegExp(`FROM public\\.${table} record`))
-		assert.match(query.text, /lower\(btrim\(.+\)\) = lower\(\$1\)/)
+		assert.match(
+			query.text,
+			/encode\(sha256\(convert_to\(lower\(btrim\(.+\)\), 'UTF8'\)\), 'hex'\) = \$1/
+		)
 		assert.match(query.text, /FOR UPDATE OF record/)
 		assert.match(query.text, /SELECT record\.id AS id, record\.id::text AS row_id/)
 		assert.match(query.text, /WHERE target\.id = candidates\.id/)
@@ -131,7 +134,7 @@ test("explicit apply backs up exactly seven address fields inside one bounded tr
 		assert.match(query.text, /backup\.field_name = \$3/)
 		assert.match(query.text, new RegExp(`UPDATE public\\.${table} target`))
 		assert.match(query.text, /SELECT count\(\*\)::integer AS count FROM updated/)
-		assert.doesNotMatch(query.text, /Ortigas|LIKE|ILIKE|to_jsonb|jsonb_agg|SELECT record\.\*/)
+		assert.doesNotMatch(query.text, /LIKE|ILIKE|to_jsonb|jsonb_agg|SELECT record\.\*/)
 		assert.doesNotMatch(
 			query.text,
 			/UPDATE public\.(?:audit_logs|sales_invoices|looseleaf_source_documents|bir_report_lines|bir_report_runs)/
@@ -147,7 +150,7 @@ test("explicit apply backs up exactly seven address fields inside one bounded tr
 	assert.equal(queries.filter(query => isMatchCount(query.text)).length, 8)
 	assert.equal(queries.at(-1).text, "COMMIT")
 	assert.equal(calls.at(-1).action, "end")
-	assert.equal(JSON.stringify(result).includes(legacyAddress), false)
+	assert.equal(JSON.stringify(result).includes(legacyAddressFingerprint), false)
 })
 
 test("BIR updates clear only existing root and nested addresses in draft, unfiled forms", async () => {
@@ -171,7 +174,7 @@ test("BIR updates clear only existing root and nested addresses in draft, unfile
 	assert.match(history.text, /record\.status <> 'draft' OR record\.filed_at IS NOT NULL/)
 	assert.match(history.text, /form_data #>> '\{registeredAddress\}'/)
 	assert.match(history.text, /form_data #>> '\{taxpayer,registeredAddress\}'/)
-	assert.match(history.text, /\sOR lower\(btrim\(/)
+	assert.match(history.text, /\sOR encode\(sha256\(convert_to\(lower\(btrim\(/)
 })
 
 test("reapplying an already-clean repair reports zero changes and never overwrites backups", async () => {
@@ -285,7 +288,7 @@ test("only a single explicit apply argument enables writes", () => {
 		["apply"],
 		["--apply", "--help"],
 		["--apply", "--apply"],
-		["--address", legacyAddress],
+		["--address", legacyAddressFingerprint],
 	]) {
 		assert.throws(() => parseLegacyAddressRepairArgs(args), { code: "INVALID_REPAIR_ARGUMENTS" })
 	}

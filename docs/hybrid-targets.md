@@ -2,12 +2,12 @@
 
 The AWS and laptop profiles use the same hybrid file-storage implementation with
 separate public URLs, container/image names and local storage locations. Their
-environment files remain private. Neither profile creates database replication or
+root `.env` remains private on each machine. Neither profile creates database replication or
 enables automatic database failover by selecting a target.
 
 | Setting                   | AWS                                | Laptop                            |
 | ------------------------- | ---------------------------------- | --------------------------------- |
-| Private env file          | `.env.hybrid`                      | `.env.hybrid.laptop`              |
+| Private env file          | Root `.env` on AWS                 | Root `.env` on the laptop         |
 | Template                  | `.env.hybrid.aws.example`          | `.env.hybrid.laptop.example`      |
 | Public app origin         | `https://qaccounting.quanbyit.com` | `http://localhost:3001`           |
 | Authentication policy     | Cloud (existing Google/Gmail)      | On-premise (HTTP local cookies)   |
@@ -30,11 +30,11 @@ bind those same ports simultaneously on one Docker host.
 
 ## Private settings
 
-Generate the private root override on each intended machine from its existing
-`apps/backend/.env`. The helper copies database settings privately, creates
-separate random local-storage/database-target passwords, retains the OCR token,
-and refuses to overwrite an existing output. It writes with owner-only
-permissions and never prints the contents:
+Merge the hybrid settings into the existing root `.env` on each intended machine
+from its existing `apps/backend/.env`. The helper updates the selected target's
+managed settings, preserves unrelated root settings and existing private tokens,
+and creates missing local-storage/database-target passwords. It writes privately
+and never prints the contents. No new env file is required:
 
 ```sh
 # Run from apps/backend with the repository dependencies installed.
@@ -54,12 +54,19 @@ docker compose run --rm --no-deps --user "$(id -u):$(id -g)" \
   --target aws --root /workspace
 ```
 
-The AWS output is `.env.hybrid`; the laptop output is `.env.hybrid.laptop`.
-An existing older output is preserved. Add its stable, unique
-`STORAGE_MIRROR_NODE_ID` and set `BACKGROUND_JOBS_ENABLED=true` on AWS or `false`
-on the laptop before using the new profiles. Keep its existing private tokens;
-do not delete a working private profile merely to regenerate it.
-Use these with the setup commands below. Keep the existing application secrets
+Both commands use that machine's repository-root `.env`. The AWS and laptop
+settings belong to different computers; do not copy the laptop origin/node ID
+over the AWS configuration. When root `.env` has no storage-node identity, the
+helper imports the matching existing legacy profile (`.env.hybrid.aws` or
+`.env.hybrid` for AWS, `.env.hybrid.laptop` for a laptop), retaining its stable
+identity and private tokens. Once root has an identity, selecting the other
+deployment mode is refused rather than reassigning that local file store.
+Older separate hybrid env files remain optional:
+select one explicitly with `--env-file PATH` if retaining it. Ensure such a file
+has its stable, unique `STORAGE_MIRROR_NODE_ID` and the target's correct
+`BACKGROUND_JOBS_ENABLED` value. Keep existing private tokens and do not replace
+the complete root `.env` with an example file.
+Use the root `.env` with the setup commands below. Keep the existing application secrets
 in `apps/backend/.env` and the existing `apps/web/.env` file. Compose supplies the
 correct public URL, API URL, production runtime, database and file settings over
 those files, so no manual secret duplication into a frontend env is needed.
@@ -72,11 +79,13 @@ verification; provision the trusted database certificate before moving that
 deployment to `verify-full`. It does not silently downgrade plaintext remote
 connections into an accepted production configuration.
 
-Use the private configuration helper when available, or copy the appropriate
-example to its private destination without overwriting an existing file. Supply
+Use the private configuration helper, or merge the appropriate example's settings
+into the existing root `.env` without replacing unrelated settings. Supply
 the current remote database URL and a direct/session URL for the same writer,
-private OCR and local-file tokens, and the reviewed database TLS mode. Existing
-S3 credentials, bucket and authentication secret remain in `apps/backend/.env`.
+private OCR and local-file tokens, and the reviewed database TLS mode. The helper
+fills blank optional hybrid placeholders from `.env.example`; no additional env
+file is required. Existing S3 credentials, bucket and authentication secret remain
+in `apps/backend/.env`.
 All app instances sharing the auth tables must use the **same existing**
 `BETTER_AUTH_SECRET`; an unrelated laptop secret can break shared sessions and
 stored two-factor material. Transfer that existing secret privately rather than
@@ -138,23 +147,26 @@ version-2 cloud operation establishes that identity; later mismatches are blocke
 Then run the profile on the intended machine:
 
 ```sh
-# AWS; existing behavior and private .env.hybrid default are retained.
+# AWS; reads this repository's root .env.
 sh scripts/setup-hybrid-files.sh --target aws
 
-# Laptop; uses .env.hybrid.laptop and Docker-managed file volumes.
+# Laptop; reads this computer's root .env and uses Docker-managed file volumes.
 sh scripts/setup-hybrid-files.sh --target laptop
 ```
 
 Use `--no-build` only with the corresponding images and OCR cache already
-prepared. Use `--env-file /absolute/private/path` to override a profile's default
-private env file. The wrapper uses the same project/files for every command.
+prepared. Both targets default to the repository-root `.env`, even when the
+wrapper is invoked from another working directory. Use
+`--env-file /absolute/private/path` for an optional separate profile; explicit
+relative paths resolve from the caller's working directory. The wrapper uses the
+same project/files for every command.
 The old application backend and its schedulers must be stopped during the
 planned cutover before replacing an existing stack on the same ports.
 
 The exact laptop file-only Compose command, useful for logs and status, is:
 
 ```sh
-docker compose -p qaccounting-hybrid-laptop --env-file .env.hybrid.laptop \
+docker compose -p qaccounting-hybrid-laptop --env-file .env \
   -f docker-compose.yml -f docker-compose.hybrid.yml \
   -f docker-compose.hybrid.laptop.yml ps
 ```
@@ -186,7 +198,7 @@ for operator-controlled schema/copy, replication, witness and promotion work.
 The laptop database-target Compose file order is:
 
 ```sh
-docker compose -p qaccounting-hybrid-laptop --env-file .env.hybrid.laptop \
+docker compose -p qaccounting-hybrid-laptop --env-file .env \
   -f docker-compose.yml -f docker-compose.hybrid.yml \
   -f docker-compose.database-mirror.yml -f docker-compose.hybrid.laptop.yml \
   -f docker-compose.database-mirror.laptop.yml ps

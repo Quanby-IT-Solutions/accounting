@@ -50,7 +50,10 @@ UPDATE public.companies c SET
   rdo_code = CASE WHEN c.rdo_code = '043' THEN '' ELSE c.rdo_code END,
   bir_certificate_of_registration_no = '',
   ptu_accreditation_no = '',
-  business_address = CASE WHEN c.business_address = 'Unit 1201 Ortigas Center, Pasig City, Metro Manila' THEN '' ELSE c.business_address END,
+  -- Match the exact retired placeholder without retaining a displayable address.
+  business_address = CASE
+    WHEN encode(sha256(convert_to(c.business_address, 'UTF8')), 'hex') = '2b8ce27a4afa75531a51880193d4c5bd8c0ca3856700f7376d38ca1f6445fa41'
+    THEN '' ELSE c.business_address END,
   registered_email = CASE WHEN c.registered_email = 'setup-' || lower(g.suffix) || '@quanbyit.com' THEN '' ELSE c.registered_email END,
   registered_phone = CASE WHEN c.registered_phone = '+63 2 8000 0000' THEN '' ELSE c.registered_phone END,
   logo_alt = CASE WHEN c.logo_alt IN ('Company logo', 'Setup Store ' || g.suffix || ' logo') THEN NULL ELSE c.logo_alt END,

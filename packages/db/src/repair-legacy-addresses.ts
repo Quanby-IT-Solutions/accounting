@@ -4,7 +4,8 @@ import pg from "pg"
 
 import { databaseConnectionOptions } from "./connection-options.js"
 
-const LEGACY_ADDRESS = "Unit 1201 Ortigas Center, Pasig City, Metro Manila"
+// Fingerprint of the retired generated placeholder, never a display/default address.
+const LEGACY_ADDRESS_SHA256 = "f653184a42eb3691f99f9dd6e9141aa0be95bda1c7b9494b787418146ac1782a"
 
 // Identifiers, paths and replacement expressions are fixed here, never accepted from arguments.
 const TARGETS = [
@@ -58,7 +59,7 @@ function addressExpression(target: Target, alias: string) {
 
 function matchPredicate(target: Target, alias: string) {
 	return (
-		`lower(btrim(${addressExpression(target, alias)})) = lower($1)` +
+		`encode(sha256(convert_to(lower(btrim(${addressExpression(target, alias)})), 'UTF8')), 'hex') = $1` +
 		("path" in target ? ` AND ${alias}.status = 'draft' AND ${alias}.filed_at IS NULL` : "")
 	)
 }
@@ -118,7 +119,7 @@ async function countMatches(client: RepairClient) {
 		const result = await client.query<{ count: unknown }>(
 			`SELECT count(*)::integer AS count FROM public.${target.table} record
 			 WHERE ${matchPredicate(target, "record")}`,
-			[LEGACY_ADDRESS]
+			[LEGACY_ADDRESS_SHA256]
 		)
 		matches[targetKey(target)] = readCount(result.rows)
 	}
@@ -130,10 +131,10 @@ async function countHistoricalForms(client: RepairClient) {
 		`SELECT count(*)::integer AS count FROM public.bir_form_records record
 		 WHERE (record.status <> 'draft' OR record.filed_at IS NOT NULL)
 		 AND (
-			lower(btrim(record.form_data #>> '{registeredAddress}')) = lower($1)
-			OR lower(btrim(record.form_data #>> '{taxpayer,registeredAddress}')) = lower($1)
+			encode(sha256(convert_to(lower(btrim(record.form_data #>> '{registeredAddress}')), 'UTF8')), 'hex') = $1
+			OR encode(sha256(convert_to(lower(btrim(record.form_data #>> '{taxpayer,registeredAddress}')), 'UTF8')), 'hex') = $1
 		 )`,
-		[LEGACY_ADDRESS]
+		[LEGACY_ADDRESS_SHA256]
 	)
 	return readCount(result.rows)
 }
@@ -161,7 +162,7 @@ export async function repairLegacyAddresses(client: RepairClient, apply = false)
 		const updated: Counts = {}
 		for (const target of TARGETS) {
 			const result = await client.query<{ count: unknown }>(updateSql(target), [
-				LEGACY_ADDRESS,
+				LEGACY_ADDRESS_SHA256,
 				`public.${target.table}`,
 				fieldName(target),
 			])

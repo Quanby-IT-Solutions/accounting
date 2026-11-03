@@ -67,6 +67,7 @@ local PostgreSQL database and private file volume; it does not synchronize data
 with the cloud installation.
 
 For local and S3 file copies with durable retries, see [hybrid storage](docs/hybrid-storage.md).
+The [AWS and laptop hybrid setup](docs/hybrid-targets.md) uses each machine's existing root `.env`; no separate hybrid env file is required.
 The existing remote database is retained; [database replication and witness preparation](docs/database-ha.md)
 requires operator setup and does not enable automatic database write failover by itself.
 

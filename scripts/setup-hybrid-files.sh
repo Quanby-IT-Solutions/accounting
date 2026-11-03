@@ -4,6 +4,7 @@ set -eu
 usage() {
 	printf '%s\n' 'Usage: sh scripts/setup-hybrid-files.sh [--target aws|laptop] [--database-mirror] [--no-build] [--env-file PATH]' \
 		'Build and start mirrored file storage using the existing authoritative database.' \
+		'Both targets use the repository root .env by default; --env-file selects an optional separate profile.' \
 		'Apply the explicit storage-mirror schema first. This script does not configure database replication or failover.'
 }
 build_images=true
@@ -21,13 +22,15 @@ while [ "$#" -gt 0 ]; do
 	esac
 done
 case "$target" in aws|laptop) ;; *) printf '%s\n' 'Target must be aws or laptop.' >&2; exit 2 ;; esac
+script_directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+repository_directory=$(CDPATH= cd -- "$script_directory/.." && pwd)
 if [ -z "$env_file" ]; then
-	if [ "$target" = laptop ]; then env_file=.env.hybrid.laptop; else env_file=.env.hybrid; fi
+	env_file="$repository_directory/.env"
+else
+	case "$env_file" in /*) ;; *) env_file="$(pwd)/$env_file" ;; esac
 fi
 if [ "$target" = laptop ]; then project_name=qaccounting-hybrid-laptop; else project_name=qaccounting-hybrid; fi
-case "$env_file" in /*) ;; *) env_file="$(pwd)/$env_file" ;; esac
-script_directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-cd "$script_directory/.."
+cd "$repository_directory"
 [ -r "$env_file" ] || { printf 'Configure the private env file for target %s first: %s\n' "$target" "$env_file" >&2; exit 1; }
 command -v docker >/dev/null 2>&1 || { printf '%s\n' 'Docker Compose is required.' >&2; exit 1; }
 compose() {

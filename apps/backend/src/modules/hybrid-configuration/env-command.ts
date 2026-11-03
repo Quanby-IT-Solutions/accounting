@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto"
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { parseEnv } from "node:util"
 
@@ -9,7 +9,7 @@ export class HybridConfigurationError extends Error {
 		this.name = "HybridConfigurationError"
 	}
 }
-const fail = (code: string): never => {
+function fail(code: string): never {
 	throw new HybridConfigurationError(code)
 }
 type Environment = Record<string, string | undefined>
@@ -124,48 +124,181 @@ export function buildHybridEnvironment(
 		"\n"
 	)
 }
+const ROOT_BLOCK_START = "# BEGIN QCAS HYBRID SETTINGS"
+const ROOT_BLOCK_END = "# END QCAS HYBRID SETTINGS"
+
+/** Keep unrelated records, including multiline values containing assignment-like text. */
+export function mergeRootEnvironment(contents: string, updates: Record<string, string>) {
+	const lines = contents.split(/\r?\n/)
+	const retained: string[] = []
+	for (let index = 0; index < lines.length; index++) {
+		const line = lines[index]!
+		if (line === ROOT_BLOCK_START || line === ROOT_BLOCK_END) continue
+		const record = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/)
+		let last = index
+		const opening = record?.[2]?.[0]
+		if (opening && ["'", '"', "`"].includes(opening)) {
+			let found = false
+			for (; last < lines.length && !found; last++) {
+				const value = last === index ? record![2]! : lines[last]!
+				for (let position = last === index ? 1 : 0; position < value.length; position++) {
+					if (opening === '"' && value[position] === "\\") {
+						position++
+						continue
+					}
+					if (value[position] === opening) {
+						found = true
+						break
+					}
+				}
+			}
+			if (!found) fail("HYBRID_CONFIG_SOURCE_INVALID")
+			last--
+		}
+		if (!record || !Object.hasOwn(updates, record[1]!))
+			retained.push(...lines.slice(index, last + 1))
+		index = last
+	}
+	const original = retained.join("\n").trimEnd()
+	return (
+		(original ? original + "\n\n" : "") +
+		ROOT_BLOCK_START +
+		"\n" +
+		Object.entries(updates)
+			.map(([key, value]) => `${key}=${quote(value)}`)
+			.join("\n") +
+		"\n" +
+		ROOT_BLOCK_END +
+		"\n"
+	)
+}
+
+function readPrivateEnvironment(filename: string): Environment {
+	try {
+		return existsSync(filename) ? parseEnv(readFileSync(filename, "utf8")) : {}
+	} catch {
+		fail("HYBRID_CONFIG_SOURCE_INVALID")
+	}
+}
+
+const STABLE_SETTINGS = [
+	"HYBRID_DATABASE_URL",
+	"HYBRID_REALTIME_DATABASE_URL",
+	"HYBRID_DB_SSL_MODE",
+	"LOCAL_STORAGE_TOKEN",
+	"PADDLEOCR_TOKEN",
+	"LOCAL_MIRROR_POSTGRES_IMAGE",
+	"LOCAL_MIRROR_ADMIN_PASSWORD",
+	"LOCAL_MIRROR_APP_PASSWORD",
+	"LOCAL_FILE_MEMORY_LIMIT",
+	"HYBRID_SMTP_HOST",
+	"HYBRID_SMTP_PORT",
+	"HYBRID_SMTP_SECURE",
+] as const
+
 export function runHybridConfigurationCommand(args: string[]) {
 	const options = parseConfigurationArguments(args)
 	if (options.help) return { status: "help" as const }
-	const filename = path.resolve(
-		options.root,
-		options.output || (options.target === "aws" ? ".env.hybrid" : ".env.hybrid.laptop")
-	)
+	const filename = path.resolve(options.root, options.output || ".env")
 	const relative = path.relative(options.root, filename)
 	if (
 		!relative ||
 		relative.startsWith("..") ||
 		path.isAbsolute(relative) ||
-		!/^\.env\.hybrid(?:\.(?:aws|laptop))?$/.test(relative)
+		!/^(?:\.env|\.env\.hybrid(?:\.(?:aws|laptop))?)$/.test(relative)
 	)
 		fail("HYBRID_CONFIG_OUTPUT_INVALID")
-	if (existsSync(filename)) return { status: "preserved" as const, path: filename }
+	const isRoot = relative === ".env"
+	if (!isRoot && existsSync(filename)) return { status: "preserved" as const, path: filename }
 	const source = path.join(options.root, "apps/backend/.env")
 	if (!existsSync(source)) fail("HYBRID_CONFIG_BACKEND_ENV_MISSING")
-	let backend: Environment
+	if (
+		existsSync(filename) &&
+		(!lstatSync(filename).isFile() || lstatSync(filename).isSymbolicLink())
+	)
+		fail("HYBRID_CONFIG_OUTPUT_NOT_REGULAR")
+	const backend = readPrivateEnvironment(source)
+	const rootFile = path.join(options.root, ".env")
+	let rootContents = ""
 	let root: Environment
 	try {
-		backend = parseEnv(readFileSync(source, "utf8"))
-		root = existsSync(path.join(options.root, ".env"))
-			? parseEnv(readFileSync(path.join(options.root, ".env"), "utf8"))
-			: {}
+		rootContents = existsSync(rootFile) ? readFileSync(rootFile, "utf8") : ""
+		root = parseEnv(rootContents)
 	} catch {
 		fail("HYBRID_CONFIG_SOURCE_INVALID")
 	}
-	const contents = buildHybridEnvironment(options.target, backend!, root!)
-	try {
-		writeFileSync(filename, contents, { mode: 0o600, flag: "wx" })
-	} catch {
-		fail("HYBRID_CONFIG_WRITE_FAILED")
+	let contents = buildHybridEnvironment(options.target, backend, root)
+	let previous = ""
+	if (isRoot) {
+		previous = rootContents
+		const expectedMode = options.target === "aws" ? "cloud" : "onpremise"
+		if (root.STORAGE_MIRROR_NODE_ID && root.DEPLOYMENT_MODE !== expectedMode)
+			fail("HYBRID_CONFIG_ROOT_TARGET_MISMATCH")
+		let profile: Environment = {}
+		if (!root.STORAGE_MIRROR_NODE_ID) {
+			const candidates =
+				options.target === "aws" ? [".env.hybrid.aws", ".env.hybrid"] : [".env.hybrid.laptop"]
+			const legacy = candidates
+				.map(name => path.join(options.root, name))
+				.find(name => existsSync(name))
+			if (legacy) profile = readPrivateEnvironment(legacy)
+			if (profile.DEPLOYMENT_MODE && profile.DEPLOYMENT_MODE !== expectedMode)
+				fail("HYBRID_CONFIG_PROFILE_TARGET_MISMATCH")
+		}
+		const updates: Record<string, string> = {}
+		for (const [key, value] of Object.entries(parseEnv(contents)))
+			if (value !== undefined) updates[key] = value
+		for (const key of STABLE_SETTINGS) {
+			const value = root[key] || profile[key]
+			if (value) updates[key] = key.endsWith("DATABASE_URL") ? privateDatabaseUrl(value) : value
+		}
+		const identity = root.STORAGE_MIRROR_NODE_ID || profile.STORAGE_MIRROR_NODE_ID
+		if (identity) updates.STORAGE_MIRROR_NODE_ID = identity
+		const sameTarget = root.STORAGE_MIRROR_NODE_ID ? root : profile
+		for (const key of ["APP_URL", "GATEWAY_BIND", "GATEWAY_PORT", "BACKGROUND_JOBS_ENABLED"])
+			if (sameTarget[key]) updates[key] = sameTarget[key]!
+		updates.NEXT_PUBLIC_APP_URL = updates.APP_URL!
+		updates.NEXT_PUBLIC_API_BASE_URL = `${updates.APP_URL}/api`
+		updates.NEXT_PUBLIC_API_VERSION = "v1"
+		if (!["verify-full", "verify-ca", "require", "no-verify"].includes(updates.HYBRID_DB_SSL_MODE!))
+			fail("HYBRID_CONFIG_REMOTE_TLS_REQUIRED")
+		if (
+			!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}$/.test(updates.STORAGE_MIRROR_NODE_ID!) ||
+			updates.STORAGE_MIRROR_NODE_ID === "laptop-CHANGE_ME"
+		)
+			fail("HYBRID_CONFIG_NODE_ID_INVALID")
+		if (["LOCAL_STORAGE_TOKEN", "PADDLEOCR_TOKEN"].some(key => (updates[key] || "").length < 32))
+			fail("HYBRID_CONFIG_TOKEN_INVALID")
+		contents = mergeRootEnvironment(previous, updates)
 	}
-	return { status: "created" as const, path: filename }
+	const temporary = path.join(
+		options.root,
+		`.env.root-merge-${randomBytes(12).toString("hex")}.tmp`
+	)
+	try {
+		if (isRoot) {
+			writeFileSync(temporary, contents, { mode: 0o600, flag: "wx" })
+			if ((existsSync(filename) ? readFileSync(filename, "utf8") : "") !== previous)
+				fail("HYBRID_CONFIG_CONCURRENT_EDIT")
+			renameSync(temporary, filename)
+		} else writeFileSync(filename, contents, { mode: 0o600, flag: "wx" })
+	} catch (error) {
+		if (error instanceof HybridConfigurationError) throw error
+		fail("HYBRID_CONFIG_WRITE_FAILED")
+	} finally {
+		if (existsSync(temporary)) unlinkSync(temporary)
+	}
+	return {
+		status: isRoot && previous ? ("updated" as const) : ("created" as const),
+		path: filename,
+	}
 }
 if (require.main === module) {
 	try {
 		const result = runHybridConfigurationCommand(process.argv.slice(2))
 		if (result.status === "help")
 			console.log(
-				"Create private hybrid settings without printing secrets: --target aws|laptop [--root PATH] [--output .env.hybrid|.env.hybrid.aws|.env.hybrid.laptop]. Existing files are preserved."
+				"Merge hybrid settings into root .env without printing secrets: --target aws|laptop [--root PATH]. Unrelated values and existing tokens are preserved. Optional --output .env.hybrid|.env.hybrid.aws|.env.hybrid.laptop creates a separate file without overwriting it."
 			)
 		else
 			console.log(
