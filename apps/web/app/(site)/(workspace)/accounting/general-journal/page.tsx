@@ -17,6 +17,13 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/core/components/ui/select"
+import {
 	Table,
 	TableBody,
 	TableCell,
@@ -27,6 +34,7 @@ import {
 import { extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
+import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
 import { EJournalExportButton } from "@/features/e-journal/components/e-journal-export-button"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModulePagination } from "@/features/gam/components/module-primitives"
@@ -451,10 +459,10 @@ export default function GeneralJournalPage() {
 			title="General Journal"
 			description={description}
 			headerChildren={
-				<div className="flex flex-wrap items-center gap-2">
+				<div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
 					<EJournalExportButton />
 					{canWriteAccounting ? (
-						<Button onClick={openCreate} className="bg-[#204888] text-white hover:bg-[#204888]/90">
+						<Button size="sm" onClick={openCreate}>
 							New Journal
 						</Button>
 					) : (
@@ -467,6 +475,7 @@ export default function GeneralJournalPage() {
 		>
 			<div className="space-y-4">
 				<FinanceSummaryStrip
+					variant="cards"
 					items={[
 						{ label: "Total Entries", value: metrics.total },
 						{ label: "Posted", value: metrics.posted },
@@ -477,158 +486,183 @@ export default function GeneralJournalPage() {
 
 				<div className="space-y-4">
 					<div>
-						<div className="mb-4 flex flex-wrap items-center gap-2">
-							{STATUS_FILTERS.map(status => (
-								<button
-									key={status}
-									type="button"
-									onClick={() => setStatusFilter(status)}
-									className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-										statusFilter === status
-											? "border-[#d72f35] bg-[#d72f35] text-white shadow-sm"
-											: "bg-background dark:border-border border-slate-200 text-slate-600 hover:bg-[#ff4040]/5 dark:text-slate-300"
-									}`}
+						<SourceDocumentToolbar
+							filterGridClassName="xl:grid-cols-[minmax(0,1fr)_180px_180px]"
+							id="general-journal-search"
+							search={search}
+							onSearchChange={setSearch}
+							placeholder="Reference, period, description, or source"
+							countLabel={`${visibleEntries.length} journal entries`}
+							onReset={
+								search || statusFilter !== "All" || generatedOnly
+									? () => {
+											setSearch("")
+											setStatusFilter("All")
+											setGeneratedOnly(false)
+										}
+									: undefined
+							}
+						>
+							<div className="space-y-1.5">
+								<label
+									htmlFor="general-journal-status"
+									className="text-muted-foreground text-xs font-medium"
 								>
-									{status} ({statusCount(status)})
-								</button>
-							))}
-							<button
-								type="button"
-								onClick={() => setGeneratedOnly(v => !v)}
-								className={`ml-2 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-									generatedOnly
-										? "border-[#204888] bg-[#204888] text-white shadow-sm"
-										: "bg-background dark:border-border border-slate-200 text-slate-600 hover:bg-[#204888]/5 dark:text-slate-300"
-								}`}
-							>
-								System entries
-							</button>
-						</div>
-						<div className="mb-4 space-y-2">
-							<label
-								htmlFor="general-journal-search"
-								className="text-muted-foreground text-xs font-medium"
-							>
-								Search journal entries
-							</label>
-							<Input
-								id="general-journal-search"
-								value={search}
-								onChange={e => setSearch(e.target.value)}
-								placeholder="Search by reference, period, description, or source…"
-								className="dark:bg-muted/35 border-[#204888]/15 bg-slate-50/70 focus-visible:ring-[#204888]/30"
-							/>
-						</div>
+									Status
+								</label>
+								<Select
+									value={statusFilter}
+									onValueChange={value => setStatusFilter((value ?? "All") as StatusFilter)}
+								>
+									<SelectTrigger id="general-journal-status" className="h-9 w-full">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										{STATUS_FILTERS.map(status => (
+											<SelectItem key={status} value={status}>
+												{status} ({statusCount(status)})
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+							<div className="space-y-1.5">
+								<label
+									htmlFor="general-journal-origin"
+									className="text-muted-foreground text-xs font-medium"
+								>
+									Entry type
+								</label>
+								<Select
+									value={generatedOnly ? "system" : "all"}
+									onValueChange={value => setGeneratedOnly(value === "system")}
+								>
+									<SelectTrigger id="general-journal-origin" className="h-9 w-full">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="all">All entries</SelectItem>
+										<SelectItem value="system">System entries</SelectItem>
+									</SelectContent>
+								</Select>
+							</div>
+						</SourceDocumentToolbar>
 
-						<Table className="min-w-[1120px] text-xs" containerClassName="border-0 shadow-none">
-							<TableHeader className="bg-muted/40">
-								<TableRow className="hover:bg-transparent">
-									<TableHead className="h-10 px-3">GL DATE</TableHead>
-									<TableHead className="h-10 min-w-72 px-3">
-										BRIEF DESCRIPTION / EXPLANATION
-									</TableHead>
-									<TableHead className="h-10 px-3">REFERENCE</TableHead>
-									<TableHead className="h-10 min-w-64 px-3">ACCOUNT TITLE</TableHead>
-									<TableHead className="h-10 px-3 text-right">DEBIT</TableHead>
-									<TableHead className="h-10 px-3 text-right">CREDIT</TableHead>
-									<TableHead className="h-10 px-3">STATUS</TableHead>
-									<TableHead className="h-10 px-3 text-right">ACTIONS</TableHead>
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{visibleEntries.length === 0 ? (
-									<TableRow>
-										<TableCell colSpan={8} className="text-muted-foreground h-32 text-center">
-											No journal entries match the current filters.
-										</TableCell>
+						<div className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs">
+							<Table className="min-w-[1120px] text-xs" containerClassName="border-0 shadow-none">
+								<TableHeader className="dark:bg-muted/35 bg-gray-50 [&_th]:px-4 [&_th]:py-3 [&_th]:text-xs [&_th]:font-semibold [&_th]:tracking-wide [&_th]:text-slate-500 [&_th]:uppercase dark:[&_th]:text-slate-400">
+									<TableRow className="hover:bg-transparent">
+										<TableHead className="h-10 px-4 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+											GL DATE
+										</TableHead>
+										<TableHead className="h-10 min-w-72 px-3">
+											BRIEF DESCRIPTION / EXPLANATION
+										</TableHead>
+										<TableHead className="h-10 px-3">REFERENCE</TableHead>
+										<TableHead className="h-10 min-w-64 px-3">ACCOUNT TITLE</TableHead>
+										<TableHead className="h-10 px-3 text-right">DEBIT</TableHead>
+										<TableHead className="h-10 px-3 text-right">CREDIT</TableHead>
+										<TableHead className="h-10 px-3">STATUS</TableHead>
+										<TableHead className="h-10 px-3 text-right">ACTIONS</TableHead>
 									</TableRow>
-								) : (
-									pageEntries.map(entry => (
-										<TableRow key={entry.id} className="hover:bg-[#204888]/[0.035]">
-											<TableCell className="px-3 align-top font-medium text-slate-600 dark:text-slate-300">
-												{formatDate(entry.entryDate)}
-											</TableCell>
-											<TableCell className="min-w-72 px-3 align-top whitespace-normal">
-												<div className="dark:text-foreground font-semibold text-slate-800">
-													{entry.description}
-												</div>
-												<div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-													{entry.period} ·{" "}
-													{sourceModuleHref(entry.source.sourceModule) ? (
-														<Link
-															className="font-medium text-[#204888] hover:underline dark:text-blue-300"
-															href={sourceModuleHref(entry.source.sourceModule)!}
-														>
-															{formatSourceModule(entry.source.sourceModule)}
-														</Link>
-													) : (
-														formatSourceModule(entry.source.sourceModule)
-													)}
-												</div>
-												{entry.source.sourceReference ? (
-													<div className="mt-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-														{entry.source.sourceReference}
-													</div>
-												) : null}
-											</TableCell>
-											<TableCell className="px-3 align-top font-mono font-semibold text-slate-700 dark:text-slate-300">
-												{entry.referenceNo}
-												<span
-													className={`ml-1 rounded-full px-1.5 py-0.5 font-sans text-[10px] font-medium ${entry.isManual ? "dark:bg-muted/65 bg-slate-100 text-slate-500 dark:text-slate-400" : "bg-sky-100 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300"}`}
-												>
-													{entry.isManual ? "manual" : "generated"}
-												</span>
-											</TableCell>
-											<TableCell className="min-w-64 px-3 align-top whitespace-normal">
-												<div className="space-y-1">
-													{entry.lines.map(line => (
-														<div
-															key={line.id}
-															className="font-medium text-slate-700 dark:text-slate-300"
-														>
-															{line.accountCode} · {line.accountTitle}
-														</div>
-													))}
-												</div>
-											</TableCell>
-											<TableCell className="px-3 text-right font-mono font-semibold text-slate-700 dark:text-slate-300">
-												{formatCurrency(entry.totalDebit)}
-											</TableCell>
-											<TableCell className="px-3 text-right font-mono font-semibold text-slate-700 dark:text-slate-300">
-												{formatCurrency(entry.totalCredit)}
-											</TableCell>
-											<TableCell className="px-3">
-												<span
-													className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${getStatusBadgeClass(entry.status)}`}
-												>
-													{entry.status}
-												</span>
-											</TableCell>
-											<TableCell className="px-3 text-right">
-												<DataTableRowActions
-													row={entry}
-													onView={row => {
-														setSelectedId(row.id)
-														setReverseReason("")
-													}}
-												/>
+								</TableHeader>
+								<TableBody>
+									{visibleEntries.length === 0 ? (
+										<TableRow>
+											<TableCell colSpan={8} className="text-muted-foreground h-32 text-center">
+												No journal entries match the current filters.
 											</TableCell>
 										</TableRow>
-									))
-								)}
-							</TableBody>
-						</Table>
-						<ModulePagination
-							page={Math.min(page, totalPages)}
-							totalPages={totalPages}
-							totalItems={visibleEntries.length}
-							onPageChange={setPage}
-							pageSize={pageSize}
-							onPageSizeChange={size => {
-								setPageSize(size)
-								setPage(1)
-							}}
-						/>
+									) : (
+										pageEntries.map(entry => (
+											<TableRow key={entry.id} className="hover:bg-muted/30 transition-colors">
+												<TableCell className="px-3 align-top font-medium text-slate-600 dark:text-slate-300">
+													{formatDate(entry.entryDate)}
+												</TableCell>
+												<TableCell className="min-w-72 px-3 align-top whitespace-normal">
+													<div className="dark:text-foreground font-semibold text-slate-800">
+														{entry.description}
+													</div>
+													<div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+														{entry.period} ·{" "}
+														{sourceModuleHref(entry.source.sourceModule) ? (
+															<Link
+																className="font-medium text-[#204888] hover:underline dark:text-blue-300"
+																href={sourceModuleHref(entry.source.sourceModule)!}
+															>
+																{formatSourceModule(entry.source.sourceModule)}
+															</Link>
+														) : (
+															formatSourceModule(entry.source.sourceModule)
+														)}
+													</div>
+													{entry.source.sourceReference ? (
+														<div className="mt-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+															{entry.source.sourceReference}
+														</div>
+													) : null}
+												</TableCell>
+												<TableCell className="px-3 align-top font-mono font-semibold text-slate-700 dark:text-slate-300">
+													{entry.referenceNo}
+													<span
+														className={`ml-1 rounded-full px-1.5 py-0.5 font-sans text-[10px] font-medium ${entry.isManual ? "dark:bg-muted/65 bg-slate-100 text-slate-500 dark:text-slate-400" : "bg-sky-100 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300"}`}
+													>
+														{entry.isManual ? "manual" : "generated"}
+													</span>
+												</TableCell>
+												<TableCell className="min-w-64 px-3 align-top whitespace-normal">
+													<div className="space-y-1">
+														{entry.lines.map(line => (
+															<div
+																key={line.id}
+																className="font-medium text-slate-700 dark:text-slate-300"
+															>
+																{line.accountCode} · {line.accountTitle}
+															</div>
+														))}
+													</div>
+												</TableCell>
+												<TableCell className="px-3 text-right font-mono font-semibold text-slate-700 dark:text-slate-300">
+													{formatCurrency(entry.totalDebit)}
+												</TableCell>
+												<TableCell className="px-3 text-right font-mono font-semibold text-slate-700 dark:text-slate-300">
+													{formatCurrency(entry.totalCredit)}
+												</TableCell>
+												<TableCell className="px-3">
+													<span
+														className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${getStatusBadgeClass(entry.status)}`}
+													>
+														{entry.status}
+													</span>
+												</TableCell>
+												<TableCell className="px-3 text-right">
+													<DataTableRowActions
+														row={entry}
+														onView={row => {
+															setSelectedId(row.id)
+															setReverseReason("")
+														}}
+													/>
+												</TableCell>
+											</TableRow>
+										))
+									)}
+								</TableBody>
+							</Table>
+							<div className="border-t p-3">
+								<ModulePagination
+									page={Math.min(page, totalPages)}
+									totalPages={totalPages}
+									totalItems={visibleEntries.length}
+									onPageChange={setPage}
+									pageSize={pageSize}
+									onPageSizeChange={size => {
+										setPageSize(size)
+										setPage(1)
+									}}
+								/>
+							</div>
+						</div>
 					</div>
 				</div>
 			</div>
