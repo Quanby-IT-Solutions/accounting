@@ -105,6 +105,7 @@ test("hybrid rollout preflights without schema writes and tolerates only optiona
 printf '%s\\n' "$*" >> "$DOCKER_LOG"
 case "$*" in
  *"config --images "*) printf '%s\\n' qaccounting-hybrid-backend qaccounting-hybrid-web nginx:stable-alpine ;;
+ *"document-archive/schema-command.js --inspect-configured") test "\${FAIL_DOCUMENT_SCHEMA:-false}" != true ;;
  *"schema-command.js") test "\${FAIL_SCHEMA:-false}" != true ;;
  *"up "*" local-files") test "\${FAIL_LOCAL:-false}" != true ;;
  *"up "*" backend web gateway") test "\${FAIL_API:-false}" != true ;;
@@ -131,7 +132,14 @@ esac
 				.every(call => call.includes(`--env-file ${join(directory, ".env")} `))
 		)
 		assert.doesNotMatch(calls, /--apply|bootstrap|seed|--ensure-models|compose.* build /)
-		assert.ok(calls.indexOf("schema-command.js") < calls.indexOf("up -d"))
+		assert.ok(
+			calls.indexOf("storage-mirror/schema-command.js") <
+				calls.indexOf("document-archive/schema-command.js --inspect-configured")
+		)
+		assert.ok(
+			calls.indexOf("document-archive/schema-command.js --inspect-configured") <
+				calls.indexOf("up -d")
+		)
 		assert.ok(
 			calls.indexOf("backend web gateway") <
 				calls.indexOf("up -d --no-deps --no-build --pull never local-files")
@@ -139,7 +147,16 @@ esac
 		assert.equal(readFileSync(join(directory, "apps/backend/.env"), "utf8"), "PRESERVE=true\n")
 		writeFileSync(log, "")
 		assert.equal(run({ FAIL_SCHEMA: "true" }).status, 1)
-		assert.doesNotMatch(readFileSync(log, "utf8"), /\bup\b/)
+		assert.doesNotMatch(readFileSync(log, "utf8"), /\bup\b|document-archive\/schema-command/)
+		writeFileSync(log, "")
+		assert.equal(run({ FAIL_DOCUMENT_SCHEMA: "true" }).status, 1)
+		assert.match(readFileSync(log, "utf8"), /storage-mirror\/schema-command\.js/)
+		assert.match(
+			readFileSync(log, "utf8"),
+			/document-archive\/schema-command\.js --inspect-configured/
+		)
+		assert.doesNotMatch(readFileSync(log, "utf8"), /\bup\b|--apply/)
+		assert.equal(readFileSync(join(directory, ".env"), "utf8"), "# synthetic\n")
 		writeFileSync(log, "")
 		assert.equal(run({ FAIL_API: "true" }).status, 1)
 		assert.doesNotMatch(readFileSync(log, "utf8"), /\blocal-files$/m)

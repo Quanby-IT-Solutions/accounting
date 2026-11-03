@@ -51,6 +51,32 @@ describe("upload HTTP operations", () => {
 		storage.getFile.mockResolvedValue(Buffer.from("<script>active</script>"))
 		await expect(controller.downloadContent(session, key)).rejects.toMatchObject({ status: 400 })
 	})
+	it("keeps original TIFF bytes as a supplier attachment and serves a downloadable file", async () => {
+		const { controller, storage } = setup()
+		const key = "companies/company-a/supplier-invoices/11111111-1111-4111-8111-111111111111.tif"
+		const bytes = Buffer.from([0x49, 0x49, 0x2a, 0, 8, 0, 0, 0])
+		const original = {
+			mimetype: "image/tiff",
+			buffer: bytes,
+			size: bytes.length,
+		} as Express.Multer.File
+		storage.uploadFile.mockResolvedValue({ key, url: "https://storage.example/key" })
+		const uploaded = await controller.uploadSingle(session, original, "supplier-invoices")
+		expect(storage.uploadFile).toHaveBeenCalledWith(
+			original,
+			"companies/company-a/supplier-invoices"
+		)
+		expect(uploaded.url).toBe(`/upload/file?key=${encodeURIComponent(key)}`)
+		storage.getFile.mockResolvedValue(bytes)
+		const downloaded = await controller.downloadContent(session, key)
+		expect(downloaded.getHeaders()).toMatchObject({
+			type: "image/tiff",
+			length: bytes.length,
+			disposition: 'attachment; filename="document.tif"',
+		})
+		await expect(controller.deleteFile(session, key)).rejects.toThrow(/retained/)
+		expect(storage.deleteFile).not.toHaveBeenCalled()
+	})
 	it.each(["", "profile/", "companies/company-b/profile/", "companies/company-a/"])(
 		"rejects unscoped listing: %s",
 		async prefix => {

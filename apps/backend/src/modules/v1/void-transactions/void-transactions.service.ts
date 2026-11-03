@@ -15,6 +15,7 @@ import {
 } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
+import { DocumentArchiveService } from "@/modules/document-archive/document-archive.service"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 import { createPostedAdjustmentDocument } from "@/modules/v1/adjustment-documents/adjustment-document.factory"
 
@@ -66,7 +67,10 @@ function stripRejectedPrefix(reason: string) {
 @Injectable()
 export class VoidTransactionsService {
 	private readonly db = createDBClient()
-	constructor(private readonly canonicalPosting: CanonicalPostingService) {}
+	constructor(
+		private readonly canonicalPosting: CanonicalPostingService,
+		private readonly documentArchive: DocumentArchiveService
+	) {}
 
 	async list(input: VoidListInput, actorId: string): Promise<VoidOutput[]> {
 		const workspace = await this.resolveUserWorkspace(actorId)
@@ -255,8 +259,8 @@ export class VoidTransactionsService {
 	}
 
 	async post(input: VoidPostInput, actorId: string): Promise<VoidOutput> {
-		const existing = await this.getVoidRow(input.id)
-		const invoice = await this.assertInvoiceWorkspace(existing.salesInvoiceId, actorId)
+		let existing = await this.getVoidRow(input.id)
+		let invoice = await this.assertInvoiceWorkspace(existing.salesInvoiceId, actorId)
 		if (existing.originalJournalEntryId === null) {
 			throw new BadRequestException("Approval is required before posting void reversal.")
 		}
@@ -269,6 +273,23 @@ export class VoidTransactionsService {
 		this.assertInvoiceCanBeVoided(invoice)
 
 		const reversalEntryId = await this.db.transaction(async tx => {
+			const current = await this.getVoidRow(input.id, tx, true)
+			if (current.voidedAt.getTime() > 0) {
+				if (!current.reversalJournalEntryId)
+					throw new BadRequestException("Posted adjustment has no linked reversal journal.")
+				return current.reversalJournalEntryId
+			}
+			if (current.salesInvoiceId !== invoice.id)
+				throw new BadRequestException("Adjustment invoice changed. Reload before posting.")
+			if (isRejectedReason(current.reason))
+				throw new BadRequestException("Rejected adjustments cannot be posted.")
+			if (current.originalJournalEntryId === null)
+				throw new BadRequestException("Approval is required before posting this adjustment.")
+			existing = current
+			// Match the payment workflow: lock the invoice before acquiring journal/account locks.
+			invoice = await this.getInvoice(invoice.id, tx, true)
+			this.assertInvoiceCanBeVoided(invoice)
+
 			const entryId = await this.createVoidReversalEntry(tx, invoice, existing, actorId)
 
 			await tx
@@ -306,6 +327,7 @@ export class VoidTransactionsService {
 				notes: input.notes,
 			})
 
+			await this.documentArchive.captureInvoice(tx, invoice.id, "invoice_voided", actorId)
 			return entryId
 		})
 
@@ -558,22 +580,16 @@ export class VoidTransactionsService {
 		})
 	}
 
-	private async getInvoice(id: number) {
-		const [invoice] = await this.db
-			.select()
-			.from(salesInvoices)
-			.where(eq(salesInvoices.id, id))
-			.limit(1)
+	private async getInvoice(id: number, client: any = this.db, lock = false) {
+		const query = client.select().from(salesInvoices).where(eq(salesInvoices.id, id)).limit(1)
+		const [invoice] = await (lock ? query.for("update") : query)
 		if (!invoice) throw new NotFoundException(`Sales invoice #${id} not found.`)
-		return invoice
+		return invoice as typeof salesInvoices.$inferSelect
 	}
 
-	private async getVoidRow(id: number) {
-		const [row] = await this.db
-			.select()
-			.from(voidTransactions)
-			.where(eq(voidTransactions.id, id))
-			.limit(1)
+	private async getVoidRow(id: number, client: any = this.db, lock = false) {
+		const query = client.select().from(voidTransactions).where(eq(voidTransactions.id, id)).limit(1)
+		const [row] = await (lock ? query.for("update") : query)
 		if (!row) throw new NotFoundException(`Void transaction #${id} not found.`)
 		return row
 	}

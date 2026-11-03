@@ -171,3 +171,68 @@ describe("invoice PDF network policy", () => {
 		}
 	)
 })
+
+it.each(["voided", "refunded", "cancelled"])(
+	"clearly marks archived %s invoice snapshots",
+	async documentStatus => {
+		const html = await buildInvoicePdfHtml(
+			{ ...receipt, documentStatus, isDraft: false },
+			DEFAULT_RECEIPT_TEMPLATE
+		)
+		expect(html).toContain(`${documentStatus.toUpperCase()} - NOT VALID FOR COLLECTION`)
+	}
+)
+it("keeps a refund receipt distinct from a closed invoice watermark", async () => {
+	const html = await buildInvoicePdfHtml(
+		{
+			...receipt,
+			documentStatus: "refunded",
+			documentLabel: "Refund Receipt",
+			paymentDetails: {
+				kind: "refund",
+				invoiceReference: "000003",
+				method: "cash",
+				reference: "RF-7",
+				amountApplied: -100,
+				amountTendered: -100,
+				change: 0,
+				balanceBefore: 0,
+				balanceAfter: 100,
+			},
+		},
+		{ ...DEFAULT_RECEIPT_TEMPLATE, templateType: "payment_receipt" }
+	)
+	expect(html).toContain("REFUND RECEIPT")
+	expect(html).toContain("AMOUNT REFUNDED")
+	expect(html).toContain("REFUNDED TO:")
+	expect(html).toContain("Refund Date:")
+	expect(html).toContain("Amount returned:</th><td>100.00</td>")
+	expect(html).not.toContain("Amount tendered:")
+	expect(html).not.toContain("Change:</th>")
+	expect(html).not.toContain("NOT VALID FOR COLLECTION")
+})
+it("closes Chromium when the document job is cancelled", async () => {
+	const controller = new AbortController()
+	let rejectPdf!: (error: Error) => void
+	const close = jest.fn(async () => {
+		rejectPdf?.(new Error("Browser closed"))
+	})
+	const page = {
+		route: async () => {},
+		setContent: async () => {},
+		evaluate: async () => {},
+		locator: () => ({ evaluateAll: async () => false }),
+		pdf: jest.fn(
+			async () =>
+				new Promise<Buffer>((_resolve, reject) => {
+					rejectPdf = reject
+					controller.abort()
+				})
+		),
+	}
+	jest.mocked(chromium.launch).mockResolvedValue({ newPage: async () => page, close } as never)
+	await expect(
+		renderInvoicePdf(receipt, DEFAULT_RECEIPT_TEMPLATE, controller.signal)
+	).rejects.toThrow("Browser closed")
+	expect(close).toHaveBeenCalled()
+})

@@ -18,6 +18,7 @@ import {
 } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
+import { DocumentArchiveService } from "@/modules/document-archive/document-archive.service"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 import { createPostedAdjustmentDocument } from "@/modules/v1/adjustment-documents/adjustment-document.factory"
 import { buildSalesReturnPostingLines } from "@/modules/v1/sales-controls/sales-control-posting.rules"
@@ -76,7 +77,10 @@ function stripRejectedPrefix(reason: string) {
 @Injectable()
 export class SalesReturnsService {
 	private readonly db = createDBClient()
-	constructor(private readonly canonicalPosting: CanonicalPostingService) {}
+	constructor(
+		private readonly canonicalPosting: CanonicalPostingService,
+		private readonly documentArchive: DocumentArchiveService
+	) {}
 
 	async list(input: SalesReturnListInput): Promise<SalesReturnOutput[]> {
 		const filters = [
@@ -333,7 +337,7 @@ export class SalesReturnsService {
 	}
 
 	async post(input: SalesReturnPostInput): Promise<SalesReturnOutput> {
-		const existing = await this.getReturnRow(input.id)
+		let existing = await this.getReturnRow(input.id)
 		if (existing.originalJournalEntryId === null) {
 			throw new BadRequestException("Approval is required before posting a sales return.")
 		}
@@ -342,10 +346,27 @@ export class SalesReturnsService {
 		if (isRejectedReason(existing.reason))
 			throw new BadRequestException("Rejected sales returns cannot be posted.")
 
-		const invoice = await this.getInvoice(existing.salesInvoiceId)
+		let invoice = await this.getInvoice(existing.salesInvoiceId)
 		this.assertInvoiceCanBeReturned(invoice)
 
 		const reversalEntryId = await this.db.transaction(async tx => {
+			const current = await this.getReturnRow(input.id, tx, true)
+			if (current.returnedAt.getTime() > 0) {
+				if (!current.reversalJournalEntryId)
+					throw new BadRequestException("Posted adjustment has no linked reversal journal.")
+				return current.reversalJournalEntryId
+			}
+			if (current.salesInvoiceId !== invoice.id)
+				throw new BadRequestException("Adjustment invoice changed. Reload before posting.")
+			if (isRejectedReason(current.reason))
+				throw new BadRequestException("Rejected adjustments cannot be posted.")
+			if (current.originalJournalEntryId === null)
+				throw new BadRequestException("Approval is required before posting this adjustment.")
+			existing = current
+			// Match the payment workflow: lock the invoice before acquiring journal/account locks.
+			invoice = await this.getInvoice(invoice.id, tx, true)
+			this.assertInvoiceCanBeReturned(invoice)
+
 			const entryId = await this.createReturnReversalEntry(
 				tx,
 				invoice,
@@ -393,6 +414,12 @@ export class SalesReturnsService {
 				notes: existing.notes ?? input.notes,
 			})
 
+			await this.documentArchive.captureInvoice(
+				tx,
+				invoice.id,
+				"sales_return",
+				input.postedById?.trim() || existing.processedById || undefined
+			)
 			return entryId
 		})
 
@@ -839,18 +866,16 @@ export class SalesReturnsService {
 		return account.id
 	}
 
-	private async getInvoice(id: number) {
-		const [invoice] = await this.db
-			.select()
-			.from(salesInvoices)
-			.where(eq(salesInvoices.id, id))
-			.limit(1)
+	private async getInvoice(id: number, client: any = this.db, lock = false) {
+		const query = client.select().from(salesInvoices).where(eq(salesInvoices.id, id)).limit(1)
+		const [invoice] = await (lock ? query.for("update") : query)
 		if (!invoice) throw new NotFoundException(`Sales invoice #${id} not found.`)
-		return invoice
+		return invoice as typeof salesInvoices.$inferSelect
 	}
 
-	private async getReturnRow(id: number) {
-		const [row] = await this.db.select().from(salesReturns).where(eq(salesReturns.id, id)).limit(1)
+	private async getReturnRow(id: number, client: any = this.db, lock = false) {
+		const query = client.select().from(salesReturns).where(eq(salesReturns.id, id)).limit(1)
+		const [row] = await (lock ? query.for("update") : query)
 		if (!row) throw new NotFoundException(`Sales return #${id} not found.`)
 		return row
 	}

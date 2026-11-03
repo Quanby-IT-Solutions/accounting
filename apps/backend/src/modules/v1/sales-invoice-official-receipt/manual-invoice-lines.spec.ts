@@ -15,6 +15,9 @@ jest.mock("@/common/security/company-readiness", () => ({
 	requireLiveCompanyProfile: jest.fn(async () => undefined),
 }))
 
+jest.mock("@/modules/document-archive/document-archive.service", () => ({
+	DocumentArchiveService: class {},
+}))
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
 jest.mock("@/modules/v1/accounting-engine/canonical-posting.service", () => ({
 	CanonicalPostingService: class {},
@@ -77,6 +80,7 @@ function fixture(options: { tax?: Record<string, unknown>; products?: any[] } = 
 		return query
 	})
 	const service = Object.create(SalesInvoiceOfficialReceiptService.prototype) as any
+	service.documentArchive = { captureInvoice: jest.fn() }
 	service.db = { select }
 	service.getPostingAccountId = jest.fn(async (_db, _companyId, code) => Number(code))
 	return { service, selectedTables }

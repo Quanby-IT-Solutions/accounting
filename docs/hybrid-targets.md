@@ -144,6 +144,11 @@ Stop all version-1 backends before upgrading, and start the correctly configured
 AWS backend first so it establishes the shared S3 destination before laptops
 join. A version-1 manifest did not record its bucket/endpoint, so the first
 version-2 cloud operation establishes that identity; later mismatches are blocked.
+Before starting either updated backend, also apply the reviewed
+[transaction-document archive migration](transaction-documents.md) explicitly on
+the shared writer. This schema stores the invoice/payment snapshots and durable
+PDF preparation queue. The wrapper checks both schemas read-only before starting
+the API; a missing archive schema stops startup without applying it automatically.
 Then run the profile on the intended machine:
 
 ```sh

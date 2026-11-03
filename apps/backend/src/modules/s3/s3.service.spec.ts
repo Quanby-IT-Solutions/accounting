@@ -300,4 +300,35 @@ describe("S3Service storage facade", () => {
 			else process.env.BACKGROUND_JOBS_ENABLED = originalJobSetting
 		}
 	})
+	it("forwards document cancellation to S3 and stops a stalled download body", async () => {
+		const cloud = new S3Service(
+			config({
+				AWS_REGION: "test",
+				AWS_ACCESS_KEY_ID: "key",
+				AWS_SECRET_ACCESS_KEY: "secret",
+				S3_BUCKET_NAME: "bucket",
+			})
+		)
+		const controller = new AbortController()
+		send.mockResolvedValueOnce({})
+		await cloud.uploadBuffer(
+			Buffer.from("%PDF-1.7"),
+			"documents/company/1/invoice/document.pdf",
+			"application/pdf",
+			undefined,
+			controller.signal
+		)
+		expect(send.mock.calls[0][1]).toEqual({ abortSignal: controller.signal })
+		const body = new Readable({ read() {} })
+		send.mockResolvedValueOnce({ Body: body, ContentLength: 10 })
+		const pending = cloud.getFile(
+			"documents/company/1/invoice/document.pdf",
+			100,
+			controller.signal
+		)
+		await Promise.resolve()
+		controller.abort()
+		await expect(pending).rejects.toThrow("aborted")
+		expect(body.destroyed).toBe(true)
+	})
 })

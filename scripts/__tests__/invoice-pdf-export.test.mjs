@@ -191,6 +191,8 @@ function previewFixture(onExport = async () => {}) {
 			if (name === "react") return hooks
 			if (name === "react/jsx-runtime") return { jsx, jsxs: jsx }
 			if (name === "@/core/components/ui/button") return { Button: "Button" }
+			if (name === "@/features/transaction-documents/components/stored-document-viewer")
+				return { StoredDocumentViewer: "StoredDocumentViewer" }
 			if (name === "@/core/lib/api-error")
 				return { getApiErrorMessage: (error, fallback) => error?.message ?? fallback }
 			throw new Error(`Unexpected PDF import: ${name}`)
@@ -199,11 +201,12 @@ function previewFixture(onExport = async () => {}) {
 	function render(next = {}) {
 		props = { ...props, ...next }
 		index = effectIndex = 0
-		tree = module.exports.InvoicePdfPreview(props)
+		tree = module.exports.CurrentInvoicePdfPreview(props)
 		for (const effect of effects.splice(0)) effect()
 		return tree
 	}
 	const f = {
+		wrapper: next => module.exports.InvoicePdfPreview({ ...props, ...next }),
 		requests,
 		downloads,
 		revoked,
@@ -319,4 +322,16 @@ test("an export tracking timeout keeps the PDF ready and permits another attempt
 	f.render()
 	assert.equal(f.downloads.length, 1)
 	assert.equal(f.requests.length, 1)
+})
+
+test("saved invoice preview uses stored history while unsaved drafts keep their current preview", () => {
+	const f = previewFixture()
+	const saved = f.wrapper({ invoiceId: 12 })
+	assert.equal(saved.type, "StoredDocumentViewer")
+	assert.equal(saved.props.invoiceId, 12)
+	assert.ok(saved.props.legacyInvoicePreview)
+	const unsaved = f.wrapper({ invoiceId: undefined, receipt: { documentNo: "Draft" } })
+	assert.equal(typeof unsaved.type, "function")
+	assert.equal(unsaved.props.receipt.documentNo, "Draft")
+	f.unmount()
 })

@@ -1,5 +1,8 @@
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
+jest.mock("@/modules/document-archive/document-archive.service", () => ({
+	DocumentArchiveService: class {},
+}))
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
 jest.mock("@repo/db/schema", () => ({ salesInvoiceLines: {}, salesInvoices: {} }))
 jest.mock("@/modules/v1/accounting-engine/canonical-posting.service", () => ({
@@ -11,7 +14,11 @@ describe("VAT-exclusive invoice posting", () => {
 	it.each([false, true])(
 		"preserves vatInclusive=%s when recalculating stored lines at posting",
 		async vatInclusive => {
-			const service = new SalesInvoiceOfficialReceiptService({} as never, {} as never)
+			const service = new SalesInvoiceOfficialReceiptService(
+				{} as never,
+				{} as never,
+				{ captureInvoice: jest.fn() } as never
+			)
 			const line = {
 				productServiceId: 1,
 				unit: "PCS",

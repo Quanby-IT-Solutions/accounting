@@ -217,7 +217,9 @@ export class S3Service implements OnModuleInit, OnModuleDestroy {
 				Key: key,
 				Body: file.buffer,
 				ContentType: file.mimetype,
-				ContentDisposition: file.mimetype === "application/pdf" ? "attachment" : "inline",
+				ContentDisposition: ["application/pdf", "image/tiff"].includes(file.mimetype)
+					? "attachment"
+					: "inline",
 				CacheControl: "private, no-store",
 				Metadata: {
 					originalName: file.originalname,
@@ -249,9 +251,11 @@ export class S3Service implements OnModuleInit, OnModuleDestroy {
 		buffer: Buffer,
 		key: string,
 		contentType: string,
-		metadata?: Record<string, string>
+		metadata?: Record<string, string>,
+		signal?: AbortSignal
 	): Promise<UploadResult> {
 		try {
+			signal?.throwIfAborted()
 			if (this.fileStorageMode === "mirror")
 				return this.uploadMirrorBuffer(buffer, key, contentType, metadata)
 			if (this.localStorage) return this.uploadLocalBuffer(buffer, key, contentType, metadata)
@@ -263,7 +267,9 @@ export class S3Service implements OnModuleInit, OnModuleDestroy {
 				Metadata: metadata,
 			})
 
-			await this.s3Client.send(command)
+			await (signal
+				? this.s3Client.send(command, { abortSignal: signal })
+				: this.s3Client.send(command))
 
 			this.logger.log(`Buffer uploaded successfully: ${key}`)
 
@@ -283,8 +289,13 @@ export class S3Service implements OnModuleInit, OnModuleDestroy {
 	/**
 	 * Get a file from S3
 	 */
-	async getFile(key: string, maxBytes: number = 10 * 1024 * 1024): Promise<Buffer> {
+	async getFile(
+		key: string,
+		maxBytes: number = 10 * 1024 * 1024,
+		signal?: AbortSignal
+	): Promise<Buffer> {
 		try {
+			signal?.throwIfAborted()
 			assertReadLimit(maxBytes)
 			if (this.fileStorageMode === "mirror") return (await this.getMirror()).getFile(key, maxBytes)
 			if (this.localStorage) return this.localStorage.getFile(key, maxBytes)
@@ -293,7 +304,9 @@ export class S3Service implements OnModuleInit, OnModuleDestroy {
 				Key: key,
 			})
 
-			const response = await this.s3Client.send(command)
+			const response = await (signal
+				? this.s3Client.send(command, { abortSignal: signal })
+				: this.s3Client.send(command))
 			const stream = response.Body as Readable
 			if ((response.ContentLength ?? 0) > maxBytes) {
 				stream.destroy()
@@ -301,6 +314,14 @@ export class S3Service implements OnModuleInit, OnModuleDestroy {
 			}
 
 			return new Promise((resolve, reject) => {
+				stream.on("error", reject)
+				const abort = () => stream.destroy(new Error("Stored file request aborted"))
+				signal?.addEventListener("abort", abort, { once: true })
+				stream.once("close", () => signal?.removeEventListener("abort", abort))
+				if (signal?.aborted) {
+					abort()
+					return
+				}
 				const chunks: Buffer[] = []
 				let total = 0
 				stream.on("data", chunk => {
@@ -311,7 +332,6 @@ export class S3Service implements OnModuleInit, OnModuleDestroy {
 					}
 					chunks.push(chunk)
 				})
-				stream.on("error", reject)
 				stream.on("end", () => resolve(Buffer.concat(chunks)))
 			})
 		} catch (error) {

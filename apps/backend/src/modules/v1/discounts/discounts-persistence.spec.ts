@@ -1,11 +1,15 @@
-import { salesInvoices } from "@repo/db/schema"
+import { salesDiscounts, salesInvoices } from "@repo/db/schema"
 
 import { DiscountsService } from "./discounts.service"
+
+jest.mock("@/modules/document-archive/document-archive.service", () => ({
+	DocumentArchiveService: class {},
+}))
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
 jest.mock("@repo/db/schema", () => ({
 	salesInvoices: { id: "invoiceId" },
-	salesDiscounts: { id: "discountId", salesInvoiceId: "invoiceId" },
+	salesDiscounts: { id: "discountId", salesInvoiceId: "invoiceId", reversalOfId: "reversalOfId" },
 	customers: { id: "customerId", name: "name" },
 }))
 jest.mock("drizzle-orm", () => ({
@@ -38,14 +42,35 @@ function fixture() {
 	service.getInvoice = jest.fn(async () => ({ ...invoice }))
 	service.getDiscountConfig = jest.fn(async () => null)
 	service.getDiscountRow = jest.fn(async (id: number) => ({ ...rows.find(row => row.id === id) }))
-	service.withTransaction = jest.fn(async (callback: any) => callback({}))
+	service.withTransaction = jest.fn(async (callback: any) => service.db.transaction(callback))
+	service.documentArchive = { captureInvoice: jest.fn() }
 	service.writeAudit = jest.fn()
 	service.db = {
-		select: () => ({
-			from: (table: unknown) => ({
-				where: async () => (table === salesInvoices ? [{ ...invoice }] : []),
-			}),
-		}),
+		select: () => {
+			let table: unknown
+			let condition: { field: string; value: unknown } | undefined
+			const query: any = {
+				from: (value: unknown) => {
+					table = value
+					return query
+				},
+				where: (value: any) => {
+					condition = value
+					return query
+				},
+				limit: () => query,
+				for: () => query,
+				then: (resolve: (value: unknown[]) => unknown) =>
+					Promise.resolve(
+						table === salesInvoices
+							? [{ ...invoice }]
+							: table === salesDiscounts && condition?.field === "reversalOfId"
+								? rows.filter(row => row.reversalOfId === condition?.value).map(row => ({ ...row }))
+								: []
+					).then(resolve),
+			}
+			return query
+		},
 		insert: () => ({
 			values: (values: Record<string, unknown>) => ({
 				returning: async () => {
@@ -57,19 +82,25 @@ function fixture() {
 		}),
 		update: jest.fn(() => ({
 			set: (values: Record<string, unknown>) => ({
-				where: ({ value }: { value: number }) => ({
-					returning: async () => {
-						const row = rows.find(row => row.id === value)
-						if (!row) return []
-						for (const [key, value] of Object.entries(values)) {
-							if (value !== undefined) row[key] = value
-						}
-						return [{ ...row }]
-					},
-				}),
+				where: ({ value }: { value: number }) => {
+					const row = rows.find(row => row.id === value)
+					if (row)
+						for (const [key, entry] of Object.entries(values))
+							if (entry !== undefined) row[key] = entry
+					return { returning: async () => (row ? [{ ...row }] : []) }
+				},
 			}),
 		})),
 	}
+	service.db.transaction = jest.fn(async (callback: any) => {
+		const before = structuredClone(rows)
+		try {
+			return await callback(service.db)
+		} catch (error) {
+			rows.splice(0, rows.length, ...before)
+			throw error
+		}
+	})
 	return { service: service as DiscountsService, internal: service, rows, invoice }
 }
 
@@ -87,6 +118,52 @@ const details = {
 }
 
 describe("discount record persistence", () => {
+	it("rolls back approval metadata when its invoice capture cannot be saved", async () => {
+		const { service, internal, rows } = fixture()
+		const discount = await service.create(details)
+		internal.resolveApproverId = jest.fn(async () => "approver")
+		internal.recalculateInvoiceTotals = jest.fn()
+		internal.documentArchive.captureInvoice.mockRejectedValueOnce(new Error("capture unavailable"))
+		await expect(service.approve({ id: discount.id, approvedById: "approver" })).rejects.toThrow(
+			"capture unavailable"
+		)
+		expect(rows[0]!.approvedById).toBeNull()
+	})
+
+	it("rolls back a reversal source row when its capture fails and archives only one successful reversal", async () => {
+		const { service, internal, rows } = fixture()
+		const discount = await service.create(details)
+		rows[0]!.approvedById = "approver"
+		internal.resolveApproverId = jest.fn(async () => "approver")
+		internal.recalculateInvoiceTotals = jest.fn()
+		internal.documentArchive.captureInvoice.mockRejectedValueOnce(new Error("capture unavailable"))
+		await expect(service.reverse({ id: discount.id, reversedById: "approver" })).rejects.toThrow(
+			"capture unavailable"
+		)
+		expect(rows).toHaveLength(1)
+		const reversed = await service.reverse({ id: discount.id, reversedById: "approver" })
+		const retried = await service.reverse({ id: discount.id, reversedById: "approver" })
+		expect(retried.id).toBe(reversed.id)
+		expect(rows).toHaveLength(2)
+		expect(internal.documentArchive.captureInvoice).toHaveBeenCalledTimes(2)
+	})
+
+	it("rolls back a newly approved discount source if invoice document capture fails", async () => {
+		const { service, internal, rows } = fixture()
+		internal.resolveApproverId = jest.fn(async () => "approver-1")
+		internal.requiresApproval = jest.fn(() => false)
+		internal.recalculateInvoiceTotals = jest.fn()
+		internal.documentArchive.captureInvoice.mockRejectedValueOnce(new Error("capture unavailable"))
+		await expect(service.create(details)).rejects.toThrow("capture unavailable")
+		expect(rows).toHaveLength(0)
+		expect(internal.documentArchive.captureInvoice).toHaveBeenCalledWith(
+			internal.db,
+			10,
+			"discount_updated",
+			"approver-1"
+		)
+	})
+
 	it("retains notes, evidence, and independent beneficiary and approval numbers on create/read", async () => {
 		const { service } = fixture()
 		const created = await service.create(details)

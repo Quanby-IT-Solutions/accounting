@@ -1,6 +1,7 @@
 import { defineRelations, sql } from "drizzle-orm"
 import {
 	check,
+	customType,
 	index,
 	pgEnum,
 	primaryKey,
@@ -1193,6 +1194,77 @@ export const salesPayments = createTable(
 	t => [
 		index("sales_payments_invoice_idx").on(t.salesInvoiceId),
 		index("sales_payments_method_idx").on(t.paymentMethod),
+	]
+)
+
+// Immutable transaction snapshots with a durable PDF delivery outbox.
+const transactionDocumentBytes = customType<{ data: Buffer; driverData: Buffer }>({
+	dataType: () => "bytea",
+})
+export const transactionDocuments = createTable(
+	"transaction_documents",
+	t => ({
+		id: t.uuid("id").primaryKey(),
+		companyId: t
+			.text("company_id")
+			.notNull()
+			.references(() => companies.id, { onDelete: "restrict" }),
+		invoiceId: t
+			.integer("invoice_id")
+			.notNull()
+			.references(() => salesInvoices.id, { onDelete: "restrict" }),
+		paymentId: t.integer("payment_id").references(() => salesPayments.id, { onDelete: "restrict" }),
+		kind: t.text("kind").notNull(),
+		event: t.text("event").notNull(),
+		documentNumber: t.text("document_number").notNull(),
+		storageKey: t.text("storage_key").notNull().unique("transaction_documents_storage_key_key"),
+		snapshot: t.jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
+		actorId: t.text("actor_id"),
+		status: t.text("status").notNull().default("pending"),
+		attempts: t.integer("attempts").notNull().default(0),
+		nextAttemptAt: t
+			.timestamp("next_attempt_at", { withTimezone: true, mode: "date" })
+			.notNull()
+			.defaultNow(),
+		leaseToken: t.uuid("lease_token"),
+		leaseUntil: t.timestamp("lease_until", { withTimezone: true, mode: "date" }),
+		pdfBytes: transactionDocumentBytes("pdf_bytes"),
+		pdfSha256: t.text("pdf_sha256"),
+		byteSize: t.integer("byte_size"),
+		lastErrorCode: t.text("last_error_code"),
+		createdAt: t
+			.timestamp("created_at", { withTimezone: true, mode: "date" })
+			.notNull()
+			.defaultNow(),
+		readyAt: t.timestamp("ready_at", { withTimezone: true, mode: "date" }),
+	}),
+	t => [
+		index("transaction_documents_invoice_idx").on(t.companyId, t.invoiceId, t.createdAt),
+		uniqueIndex("transaction_documents_payment_kind_idx").on(t.paymentId, t.kind),
+		index("transaction_documents_pending_idx")
+			.on(t.nextAttemptAt, t.createdAt)
+			.where(sql`${t.status} <> 'ready'`),
+		check(
+			"transaction_documents_kind_check",
+			sql`${t.kind} IN ('invoice','payment-receipt','refund-receipt')`
+		),
+		check(
+			"transaction_documents_status_check",
+			sql`${t.status} IN ('pending','processing','ready')`
+		),
+		check(
+			"transaction_documents_identity_check",
+			sql`(${t.kind} = 'invoice' AND ${t.paymentId} IS NULL) OR (${t.kind} <> 'invoice' AND ${t.paymentId} IS NOT NULL)`
+		),
+		check("transaction_documents_attempts_check", sql`${t.attempts} >= 0`),
+		check(
+			"transaction_documents_pdf_check",
+			sql`(${t.pdfSha256} IS NULL AND ${t.byteSize} IS NULL AND ${t.pdfBytes} IS NULL) OR (${t.pdfSha256} IS NOT NULL AND ${t.byteSize} IS NOT NULL AND ${t.pdfSha256} ~ '^[a-f0-9]{64}$' AND ${t.byteSize} BETWEEN 1 AND 20971520 AND (${t.pdfBytes} IS NULL OR octet_length(${t.pdfBytes}) = ${t.byteSize}))`
+		),
+		check(
+			"transaction_documents_ready_check",
+			sql`${t.status} <> 'ready' OR (${t.readyAt} IS NOT NULL AND ${t.pdfSha256} IS NOT NULL AND ${t.byteSize} IS NOT NULL)`
+		),
 	]
 )
 
@@ -3485,6 +3557,7 @@ export const relations = defineRelations(
 		salesInvoiceLines,
 		salesDiscounts,
 		salesPayments,
+		transactionDocuments,
 		billingRecords,
 		billingRecordLines,
 		billingCollections,
@@ -3702,6 +3775,7 @@ export const schema = Object.assign(
 		salesInvoiceLines,
 		salesDiscounts,
 		salesPayments,
+		transactionDocuments,
 		voidTransactions,
 		refundTransactions,
 		salesReturns,

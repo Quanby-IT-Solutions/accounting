@@ -125,6 +125,13 @@ copies and retry schedules per node, and verifies that nodes share the same S3
 destination before treating a cloud copy as shared. See the
 [AWS and laptop profiles](hybrid-targets.md) for the portable startup commands.
 
+The updated invoice and payment flows also require the additive
+[transaction-document archive schema](transaction-documents.md). Apply that
+reviewed migration explicitly once on the shared writer before startup. The
+hybrid wrapper inspects it read-only after the mirror schema check and stops
+before replacing application services if either schema is missing or incompatible.
+It does not apply transaction-document migrations automatically.
+
 During the approved maintenance window, stop the old application backend and its
 background schedulers as well as the old web/gateway before starting the hybrid
 project; both projects otherwise compete for the same ports and can run business
@@ -134,7 +141,7 @@ jobs concurrently. Keep the old configuration and data for rollback. Then run:
 sh scripts/setup-hybrid-files.sh --no-build
 ```
 
-The script verifies preloaded API images and the manifest schema, then starts the
+The script verifies preloaded API images, the manifest schema and transaction-document schema, then starts the
 API independently. Local-files and OCR are started separately; their failures are
 reported without stopping the API. This script does not configure database
 replication, promote a database, migrate existing data, or alter host mounts.

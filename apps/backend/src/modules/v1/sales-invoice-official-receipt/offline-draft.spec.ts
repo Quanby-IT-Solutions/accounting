@@ -1,6 +1,9 @@
 import { writeOfflineReceipt } from "../workspace-data/offline-receipts"
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
+jest.mock("@/modules/document-archive/document-archive.service", () => ({
+	DocumentArchiveService: class {},
+}))
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
 jest.mock("@/modules/v1/accounting-engine/canonical-posting.service", () => ({
 	CanonicalPostingService: class {},
@@ -10,7 +13,11 @@ jest.mock("../workspace-data/offline-receipts", () => ({ writeOfflineReceipt: je
 
 describe("offline sales drafts", () => {
 	function fixture() {
-		const service = new SalesInvoiceOfficialReceiptService({} as never, {} as never)
+		const service = new SalesInvoiceOfficialReceiptService(
+			{} as never,
+			{} as never,
+			{ captureInvoice: jest.fn() } as never
+		)
 		let inTransaction = false
 		const invoice = { id: 71, status: "draft", invoiceNo: "SI-100", createdAt: new Date() }
 		const tx = {

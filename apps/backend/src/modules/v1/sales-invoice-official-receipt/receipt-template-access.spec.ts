@@ -2,6 +2,9 @@ import { requireCompanyActor } from "@/common/security/actor-policy"
 
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
+jest.mock("@/modules/document-archive/document-archive.service", () => ({
+	DocumentArchiveService: class {},
+}))
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
 jest.mock("@/common/security/actor-policy", () => ({ requireCompanyActor: jest.fn() }))
 jest.mock("@/modules/v1/accounting-engine/canonical-posting.service", () => ({
@@ -21,7 +24,11 @@ describe("receipt template company access", () => {
 			if (!companyId) throw new Error("A company assignment is required")
 			return { id: "actor", companyId } as never
 		})
-		const service = new SalesInvoiceOfficialReceiptService({} as never, {} as never)
+		const service = new SalesInvoiceOfficialReceiptService(
+			{} as never,
+			{} as never,
+			{ captureInvoice: jest.fn() } as never
+		)
 		const query = {
 			from: jest.fn().mockReturnThis(),
 			where: jest.fn().mockReturnThis(),

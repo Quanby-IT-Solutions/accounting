@@ -1,0 +1,415 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import { resolve } from "node:path"
+import test from "node:test"
+import vm from "node:vm"
+
+const root = resolve(import.meta.dirname, "../..")
+const ts = createRequire(resolve(root, "package.json"))("typescript")
+const compiled = ts.transpileModule(
+	readFileSync(
+		resolve(root, "apps/web/features/transaction-documents/components/stored-document-viewer.tsx"),
+		"utf8"
+	),
+	{
+		compilerOptions: {
+			module: ts.ModuleKind.CommonJS,
+			target: ts.ScriptTarget.ES2022,
+			jsx: ts.JsxEmit.ReactJSX,
+		},
+	}
+).outputText
+const ids = [
+	"11111111-1111-4111-8111-111111111111",
+	"22222222-2222-4222-8222-222222222222",
+	"33333333-3333-4333-8333-333333333333",
+]
+const saved = (id = ids[0], overrides = {}) => ({
+	id,
+	kind: "payment-receipt",
+	event: "payment_recorded",
+	status: "ready",
+	documentNumber: "RCPT-001",
+	createdAt: "2026-11-03T00:00:00Z",
+	...overrides,
+})
+const json = documents => ({ ok: true, json: async () => ({ documents }) })
+const pdf = id => ({
+	ok: true,
+	headers: new Headers({ "content-type": "application/pdf" }),
+	blob: async () => ({ documentId: id }),
+})
+const deferred = () => {
+	let resolve, reject
+	const promise = new Promise((yes, no) => {
+		resolve = yes
+		reject = no
+	})
+	return { promise, resolve, reject }
+}
+function nodes(value) {
+	if (Array.isArray(value)) return value.flatMap(nodes)
+	if (!value || typeof value !== "object") return []
+	return [value, ...nodes(value.props?.children)]
+}
+function text(value) {
+	if (Array.isArray(value)) return value.map(text).join("")
+	if (value == null || typeof value === "boolean") return ""
+	return typeof value === "object" ? text(value.props?.children) : String(value)
+}
+async function settle() {
+	for (let i = 0; i < 12; i++) await Promise.resolve()
+}
+
+async function mount({ props = { paymentId: 7 }, documents = [saved()], request } = {}) {
+	let input = { ...props },
+		cursor = 0,
+		effectCursor = 0,
+		dirty = false,
+		tree,
+		mounted = true
+	const states = [],
+		deps = [],
+		cleanups = [],
+		effects = [],
+		requests = [],
+		blobs = [],
+		revoked = [],
+		downloads = []
+	const timers = new Map()
+	let timerId = 0,
+		updatesAfterUnmount = 0
+	const react = {
+		useState(initial) {
+			const index = cursor++
+			if (!(index in states)) states[index] = typeof initial === "function" ? initial() : initial
+			return [
+				states[index],
+				update => {
+					if (!mounted) {
+						updatesAfterUnmount++
+						return
+					}
+					states[index] = typeof update === "function" ? update(states[index]) : update
+					dirty = true
+				},
+			]
+		},
+		useRef(initial) {
+			const index = cursor++
+			if (!(index in states)) states[index] = { current: initial }
+			return states[index]
+		},
+		useEffect(callback, next) {
+			const index = effectCursor++
+			if (!deps[index] || next.some((item, i) => !Object.is(item, deps[index][i]))) {
+				deps[index] = next
+				effects.push(() => {
+					cleanups[index]?.()
+					cleanups[index] = callback()
+				})
+			}
+		},
+	}
+	const module = { exports: {} }
+	const jsx = (type, props) => ({ type, props })
+	vm.runInNewContext(compiled, {
+		module,
+		exports: module.exports,
+		console,
+		Error,
+		AbortController,
+		AbortSignal,
+		setTimeout(callback, delay) {
+			const id = ++timerId
+			timers.set(id, { callback, delay })
+			return id
+		},
+		clearTimeout(id) {
+			timers.delete(id)
+		},
+		URL: {
+			createObjectURL(blob) {
+				const url = `blob:saved-${blob.documentId}-${blobs.length}`
+				blobs.push({ url, blob })
+				return url
+			},
+			revokeObjectURL(url) {
+				revoked.push(url)
+			},
+		},
+		document: {
+			createElement(tag) {
+				assert.equal(tag, "a")
+				const link = {
+					href: "",
+					download: "",
+					click() {
+						downloads.push({ href: link.href, filename: link.download })
+					},
+				}
+				return link
+			},
+		},
+		fetch: async (url, options = {}) => {
+			requests.push({ url, ...options })
+			if (request) {
+				const custom = request(url, options)
+				if (custom !== undefined) return custom
+			}
+			if (url.includes("/documents?")) return json(documents)
+			if (url.endsWith("/content")) return pdf(url.split("/").at(-2))
+			throw new Error(`Unexpected stored document request: ${url}`)
+		},
+		require(name) {
+			if (name === "react") return react
+			if (name === "react/jsx-runtime") return { jsx, jsxs: jsx }
+			if (name === "@/core/components/ui/button") return { Button: "Button" }
+			if (name === "@/core/lib/utils") return { getApiUrl: () => "/api/v1" }
+			throw new Error(`Unexpected viewer dependency: ${name}`)
+		},
+	})
+	function render() {
+		if (!mounted) return
+		dirty = false
+		cursor = effectCursor = 0
+		tree = module.exports.StoredDocumentViewer(input)
+		for (const effect of effects.splice(0)) effect()
+	}
+	async function flush() {
+		for (let i = 0; i < 12; i++) {
+			await settle()
+			if (dirty) render()
+		}
+	}
+	const fixture = {
+		requests,
+		blobs,
+		revoked,
+		downloads,
+		flush,
+		async props(next) {
+			input = { ...input, ...next }
+			render()
+			await flush()
+		},
+		button(label) {
+			return nodes(tree).find(node => node.type === "Button" && text(node) === label)
+		},
+		async click(label) {
+			const button = this.button(label)
+			assert.ok(button, `Missing ${label}`)
+			assert.notEqual(button.props.disabled, true)
+			button.props.onClick()
+			await flush()
+		},
+		async select(id) {
+			const select = nodes(tree).find(node => node.type === "select")
+			assert.ok(select)
+			select.props.onChange({ target: { value: id } })
+			await flush()
+		},
+		preview() {
+			return nodes(tree).find(node => node.type === "iframe")
+		},
+		text() {
+			return text(tree)
+		},
+		unmount() {
+			if (mounted) {
+				mounted = false
+				for (const cleanup of cleanups) cleanup?.()
+			}
+		},
+		get updatesAfterUnmount() {
+			return updatesAfterUnmount
+		},
+	}
+	render()
+	await flush()
+	return fixture
+}
+
+test("payment scope previews and downloads the same stored receipt bytes without rebuilding the invoice", async t => {
+	const page = await mount({
+		props: { invoiceId: 99, paymentId: 7 },
+		documents: [saved(ids[1], { kind: "invoice" }), saved(ids[0])],
+	})
+	t.after(() => page.unmount())
+	assert.equal(page.requests[0].url, "/api/v1/accounting/documents?paymentId=7")
+	assert.equal(page.requests[1].url, `/api/v1/accounting/documents/${ids[0]}/content`)
+	assert.ok(page.preview().props.src.startsWith(page.blobs[0].url))
+	await page.click("Download receipt")
+	assert.equal(page.downloads[0].href, page.blobs[0].url)
+	assert.match(page.downloads[0].filename, /^receipt-RCPT-001-11111111\.pdf$/)
+	assert.equal(page.requests.length, 2)
+})
+
+test("invoice default chooses the latest financial revision while collections keep their own receipt history", async t => {
+	const page = await mount({
+		props: { invoiceId: 10 },
+		documents: [
+			saved(ids[2], { kind: "invoice", event: "payment_recorded" }),
+			saved(ids[1], { kind: "invoice", event: "discount_updated" }),
+			saved(ids[0], { kind: "invoice", event: "posted" }),
+		],
+	})
+	t.after(() => page.unmount())
+	assert.equal(
+		page.requests.find(item => item.url.endsWith("/content")).url,
+		`/api/v1/accounting/documents/${ids[1]}/content`
+	)
+	await page.select(ids[0])
+	assert.ok(page.preview().props.src.includes(ids[0]))
+})
+
+test("a late document list cannot replace the newly selected payment scope", async t => {
+	const old = deferred()
+	const page = await mount({
+		request: url => (url.endsWith("?paymentId=7") ? old.promise : undefined),
+	})
+	t.after(() => page.unmount())
+	await page.props({ paymentId: 8 })
+	assert.equal(page.requests[0].signal.aborted, true)
+	old.resolve(json([saved(ids[1])]))
+	await page.flush()
+	assert.ok(page.preview().props.src.includes(ids[0]))
+	assert.ok(!page.requests.some(item => item.url.includes(ids[1])))
+})
+
+test("a late stored-PDF response is aborted on scope change and blob URLs are cleaned up", async t => {
+	const old = deferred()
+	const page = await mount({
+		request: url => {
+			if (url.endsWith("?paymentId=8")) return json([saved(ids[1])])
+			if (url.endsWith(`/${ids[0]}/content`)) return old.promise
+		},
+	})
+	t.after(() => page.unmount())
+	const oldContent = page.requests.find(item => item.url.endsWith(`/${ids[0]}/content`))
+	await page.props({ paymentId: 8 })
+	assert.equal(oldContent.signal.aborted, true)
+	old.resolve(pdf(ids[0]))
+	await page.flush()
+	assert.equal(page.blobs.length, 1)
+	assert.equal(page.blobs[0].blob.documentId, ids[1])
+	page.unmount()
+	assert.deepEqual(page.revoked, [page.blobs[0].url])
+})
+
+test("export completion after unmount cannot click a revoked file or update the disposed viewer", async () => {
+	const exported = deferred()
+	const page = await mount({ props: { paymentId: 7, onExport: () => exported.promise } })
+	await page.click("Download receipt")
+	page.unmount()
+	exported.resolve()
+	await page.flush()
+	assert.equal(page.downloads.length, 0)
+	assert.equal(page.updatesAfterUnmount, 0)
+	assert.deepEqual(page.revoked, [page.blobs[0].url])
+})
+
+test("selecting another saved version cancels the previous export continuation", async t => {
+	const exported = deferred()
+	const page = await mount({
+		props: { paymentId: 7, onExport: () => exported.promise },
+		documents: [saved(ids[0]), saved(ids[1])],
+	})
+	t.after(() => page.unmount())
+	await page.click("Download receipt")
+	await page.select(ids[1])
+	exported.resolve()
+	await page.flush()
+	assert.equal(page.downloads.length, 0)
+	assert.ok(page.preview().props.src.includes(ids[1]))
+	assert.ok(page.revoked.includes(page.blobs[0].url))
+})
+
+test("a failed export callback keeps the saved preview but does not download the file", async t => {
+	const page = await mount({
+		props: {
+			paymentId: 7,
+			onExport: async () => {
+				throw new Error("Export audit unavailable")
+			},
+		},
+	})
+	t.after(() => page.unmount())
+	await page.click("Download receipt")
+	assert.equal(page.downloads.length, 0)
+	assert.ok(page.preview())
+	assert.match(page.text(), /Export audit unavailable/)
+})
+
+test("pending PDF retries only document preparation and never submits another financial transaction", async t => {
+	let complete = false
+	const page = await mount({
+		request: (url, options) => {
+			if (url.includes("/documents?"))
+				return json([saved(ids[0], { status: complete ? "ready" : "pending" })])
+			if (url.endsWith("/retry")) {
+				assert.equal(options.method, "POST")
+				complete = true
+				return { ok: true }
+			}
+		},
+	})
+	t.after(() => page.unmount())
+	assert.equal(page.preview(), undefined)
+	assert.equal(page.button("Download receipt").props.disabled, true)
+	assert.match(page.text(), /transaction is saved/)
+	await page.click("Retry PDF preparation")
+	assert.ok(page.preview())
+	assert.deepEqual(
+		page.requests.filter(item => item.method === "POST").map(item => item.url),
+		[`/api/v1/accounting/documents/${ids[0]}/retry`]
+	)
+})
+
+test("switching payment scope aborts a pending retry and ignores its late completion", async t => {
+	const retried = deferred()
+	const page = await mount({
+		request: url => {
+			if (url.endsWith("?paymentId=7")) return json([saved(ids[0], { status: "pending" })])
+			if (url.endsWith("?paymentId=8")) return json([saved(ids[1])])
+			if (url.endsWith("/retry")) return retried.promise
+		},
+	})
+	t.after(() => page.unmount())
+	await page.click("Retry PDF preparation")
+	const retry = page.requests.find(item => item.url.endsWith("/retry"))
+	await page.props({ paymentId: 8 })
+	assert.equal(retry.signal.aborted, true)
+	retried.resolve({ ok: true })
+	await page.flush()
+	assert.ok(page.preview().props.src.includes(ids[1]))
+	assert.equal(page.requests.filter(item => item.url.endsWith("?paymentId=7")).length, 1)
+})
+
+test("rapid export clicks invoke the export callback once and download one stored file", async t => {
+	const exported = deferred()
+	let calls = 0
+	const page = await mount({
+		props: {
+			paymentId: 7,
+			onExport: () => {
+				calls++
+				return exported.promise
+			},
+		},
+	})
+	t.after(() => {
+		exported.resolve()
+		page.unmount()
+	})
+	const button = page.button("Download receipt")
+	button.props.onClick()
+	button.props.onClick()
+	await page.flush()
+	assert.equal(calls, 1)
+	exported.resolve()
+	await page.flush()
+	assert.equal(page.downloads.length, 1)
+	assert.equal(page.downloads[0].href, page.blobs[0].url)
+})

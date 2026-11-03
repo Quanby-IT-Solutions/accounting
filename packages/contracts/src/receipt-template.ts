@@ -69,6 +69,7 @@ export type ReceiptPreviewData = {
 	/** Transaction classification; this never changes the seller's VAT registration. */
 	taxTreatment?: ReceiptTaxTreatment
 	isDraft?: boolean
+	documentStatus?: string
 	companyId: string
 	sellerRegisteredName?: string
 	sellerTradeName?: string
@@ -119,6 +120,18 @@ export type ReceiptPreviewData = {
 	salesType: "cash" | "credit"
 	paymentRecorded?: boolean
 	amountPaid?: number
+	/** Immutable details of one posted collection/refund, not aggregate invoice payments. */
+	paymentDetails?: {
+		kind: "payment" | "refund"
+		invoiceReference: string
+		method: string
+		reference: string
+		amountApplied: number
+		amountTendered: number
+		change: number
+		balanceBefore: number
+		balanceAfter: number
+	}
 	lineItems?: Array<{
 		unit?: string
 		description: string
@@ -432,7 +445,7 @@ export function buildReceiptDocumentMarkup(
 	if (isPaymentReceipt) {
 		return `
 		<article class="qb-receipt-document" style="--qb-receipt-accent:${escapeReceiptHtml(settings.accentColor)}">
-			<div class="qb-receipt-vat-title">PAYMENT RECEIPT</div>
+			<div class="qb-receipt-vat-title">${receipt.paymentDetails?.kind === "refund" ? "REFUND RECEIPT" : "PAYMENT RECEIPT"}</div>
 
 			<section class="qb-receipt-form qb-payment-receipt-form">
 				<div class="qb-receipt-blue-rule"></div>
@@ -457,17 +470,21 @@ export function buildReceiptDocumentMarkup(
 
 				<section class="qb-payment-meta-row">
 					<div class="qb-payment-checks">
-						<label><span class="qb-receipt-checkbox ${receipt.salesType === "cash" ? "is-checked" : ""}"></span> CASH</label>
-						<label><span class="qb-receipt-checkbox ${receipt.salesType === "credit" ? "is-checked" : ""}"></span> CREDIT CARD</label>
+						${
+							receipt.paymentDetails
+								? `<span>METHOD: ${escapeReceiptHtml(receipt.paymentDetails.method.replaceAll("_", " ").toUpperCase())}</span>`
+								: `<label><span class="qb-receipt-checkbox ${receipt.salesType === "cash" ? "is-checked" : ""}"></span> CASH</label>
+						<label><span class="qb-receipt-checkbox ${receipt.salesType === "credit" ? "is-checked" : ""}"></span> CREDIT CARD</label>`
+						}
 					</div>
 					<div class="qb-payment-meta-box">
-						<span>Payment Date:</span><strong>${transactionDate}</strong>
+						<span>${receipt.paymentDetails?.kind === "refund" ? "Refund Date:" : "Payment Date:"}</span><strong>${transactionDate}</strong>
 						<span>Account No.:</span><strong>${escapeReceiptHtml(receipt.terminalCode || receipt.min || "-")}</strong>
 					</div>
 				</section>
 
 				<section class="qb-receipt-sold-to qb-payment-received-from">
-					<div class="qb-receipt-section-label">RECEIVED FROM:</div>
+					<div class="qb-receipt-section-label">${receipt.paymentDetails?.kind === "refund" ? "REFUNDED TO:" : "RECEIVED FROM:"}</div>
 					<div class="qb-receipt-buyer-row"><span>Registered Name</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerName || "Walk-in Customer")}</em></div>
 					<div class="qb-receipt-buyer-row"><span>TIN</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerTin || "-")}</em></div>
 					<div class="qb-receipt-buyer-row"><span>Business Address</span><strong>:</strong><em>${escapeReceiptHtml(receipt.customerAddress || "-")}</em></div>
@@ -482,7 +499,7 @@ export function buildReceiptDocumentMarkup(
 					</thead>
 					<tbody>
 						<tr>
-							<td><span>Payment for</span><i></i></td>
+							<td><span>${receipt.paymentDetails?.kind === "refund" ? "Refund for" : "Payment for"} ${escapeReceiptHtml(receipt.paymentDetails?.invoiceReference || "")}</span><i></i></td>
 							<td class="qb-receipt-right">${formatReceiptCurrency(lineNetAmount)}</td>
 						</tr>
 						<tr aria-hidden="true">
@@ -495,7 +512,22 @@ export function buildReceiptDocumentMarkup(
 				<section class="qb-payment-total-row">
 					<table class="qb-receipt-small-table qb-payment-total-table">
 						<tbody>
-							<tr><th>TOTAL PAID AMOUNT</th><td>${formatReceiptCurrency(totalAmountDue)}</td></tr>
+							<tr><th>${receipt.paymentDetails?.kind === "refund" ? "AMOUNT REFUNDED" : "TOTAL PAID AMOUNT"}</th><td>${formatReceiptCurrency(totalAmountDue)}</td></tr>
+							${
+								receipt.paymentDetails
+									? `
+							<tr><th>${receipt.paymentDetails.kind === "refund" ? "Refund reference:" : "Payment reference:"}</th><td>${escapeReceiptHtml(receipt.paymentDetails.reference || "-")}</td></tr>
+							${
+								receipt.paymentDetails.kind === "refund"
+									? `<tr><th>Amount returned:</th><td>${formatReceiptCurrency(Math.abs(receipt.paymentDetails.amountApplied))}</td></tr>`
+									: `<tr><th>Amount tendered:</th><td>${formatReceiptCurrency(Math.abs(receipt.paymentDetails.amountTendered))}</td></tr>
+							<tr><th>Change:</th><td>${formatReceiptCurrency(receipt.paymentDetails.change)}</td></tr>`
+							}
+							<tr><th>Invoice balance before:</th><td>${formatReceiptCurrency(receipt.paymentDetails.balanceBefore)}</td></tr>
+							<tr><th>Invoice balance after:</th><td>${formatReceiptCurrency(receipt.paymentDetails.balanceAfter)}</td></tr>
+							<tr><th>Invoice payment status:</th><td>${receipt.paymentDetails.balanceAfter > 0 ? "BALANCE REMAINS UNPAID" : "SETTLED"}</td></tr>`
+									: ""
+							}
 							<tr><th>Invoice Reference No.:</th><td>${escapeReceiptHtml(receipt.description.replace(/^Payment for\s*/i, "") || "-")}</td></tr>
 						</tbody>
 					</table>

@@ -4,6 +4,9 @@ import { requireCompanyActor } from "@/common/security/actor-policy"
 
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
+jest.mock("@/modules/document-archive/document-archive.service", () => ({
+	DocumentArchiveService: class {},
+}))
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
 jest.mock("@/common/security/actor-policy", () => ({ requireCompanyActor: jest.fn() }))
 jest.mock("@/modules/v1/accounting-engine/canonical-posting.service", () => ({
@@ -25,7 +28,11 @@ const input = {
 	},
 }
 function fixture() {
-	const service = new SalesInvoiceOfficialReceiptService({} as never, {} as never) as any
+	const service = new SalesInvoiceOfficialReceiptService(
+		{} as never,
+		{} as never,
+		{ captureInvoice: jest.fn() } as never
+	) as any
 	service.post = jest.fn(async () => undefined)
 	service.recordIntegratedQlegalPayment = jest.fn(async () => undefined)
 	service.get = jest.fn(async () => ({ id: 5 }))

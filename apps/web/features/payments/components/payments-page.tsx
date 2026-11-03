@@ -60,9 +60,7 @@ import {
 } from "@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt"
 import { ReceiptDocument } from "@/features/sales-invoice-official-receipt/components/receipt-document"
 import {
-	buildReceiptDocumentMarkup,
 	DEFAULT_RECEIPT_TEMPLATE,
-	RECEIPT_DOCUMENT_CSS,
 	type ReceiptPreviewData,
 	type ReceiptTemplateSettings,
 } from "@/features/sales-invoice-official-receipt/lib/receipt-template"
@@ -70,6 +68,7 @@ import {
 	SourceDocumentOcrDialog,
 	type SourceDocumentOcrResult,
 } from "@/features/source-document-ocr/components/source-document-ocr-dialog"
+import { StoredDocumentViewer } from "@/features/transaction-documents/components/stored-document-viewer"
 import {
 	RecordPagination,
 	useRecordPagination,
@@ -858,7 +857,7 @@ export function ReceiptsPage() {
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<(typeof statusTabs)[number]>("all")
 	const [selectedId, setSelectedId] = useState<number | null>(null)
-	const [invoiceFileId, setInvoiceFileId] = useState<number | null>(null)
+	const [receiptFilePaymentId, setReceiptFilePaymentId] = useState<number | null>(null)
 	const [isCreateOpen, setIsCreateOpen] = useState(false)
 	const [isOcrOpen, setIsOcrOpen] = useState(false)
 	const [formError, setFormError] = useState<string | null>(null)
@@ -871,7 +870,6 @@ export function ReceiptsPage() {
 	}>({ companyId: "", records: [] })
 	const [realtimeRevision, setRealtimeRevision] = useState(0)
 	useRealtimeRefresh(() => setRealtimeRevision(value => value + 1), { enabled: !isPending })
-	const [isExportingPdf, setIsExportingPdf] = useState(false)
 
 	const listInput = useMemo(
 		() => ({
@@ -893,10 +891,9 @@ export function ReceiptsPage() {
 		null
 	const detailPreviewInvoiceId = matchingPayment?.salesInvoiceId ?? null
 	const previewInvoiceId =
-		invoiceFileId ??
-		(isCreateOpen && formState.salesInvoiceId
+		isCreateOpen && formState.salesInvoiceId
 			? Number(formState.salesInvoiceId)
-			: detailPreviewInvoiceId)
+			: detailPreviewInvoiceId
 	const detailInvoiceQuery = useSalesInvoiceQuery(
 		previewInvoiceId,
 		typeof previewInvoiceId === "number" && previewInvoiceId > 0
@@ -1034,9 +1031,7 @@ export function ReceiptsPage() {
 	const calculatedRemainingBalance = Math.max(selectedBalanceDue - amountAppliedValue, 0)
 	const paymentMethodNeedsReference = formState.tenderType !== "cash"
 	const invoiceById = new Map(companyInvoices.map(invoice => [invoice.id, invoice]))
-	const fileInvoice = companyInvoices.find(invoice => invoice.id === invoiceFileId) ?? null
 	const previewInvoice =
-		fileInvoice ??
 		matchingDetailInvoice ??
 		companyInvoices.find(invoice => invoice.id === previewInvoiceId) ??
 		null
@@ -1196,59 +1191,6 @@ export function ReceiptsPage() {
 		}
 	}
 
-	async function exportInvoicePdf(preview: ReceiptPreviewData) {
-		setIsExportingPdf(true)
-		setActionError(null)
-		const canvasHost = document.createElement("div")
-		canvasHost.style.cssText =
-			"position:fixed;left:-10000px;top:0;width:620px;background:#fff;z-index:-1;"
-		canvasHost.innerHTML = `<style data-receipt-export>${RECEIPT_DOCUMENT_CSS}
-			.qb-receipt-sample-box, .qb-receipt-reminder, .qb-receipt-footer-note { display: none !important; }
-		</style>${buildReceiptDocumentMarkup(preview, receiptTemplate)}`
-		document.body.appendChild(canvasHost)
-		try {
-			const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
-				import("html2canvas"),
-				import("jspdf"),
-			])
-			const documentElement = canvasHost.querySelector<HTMLElement>(".qb-receipt-document")
-			if (!documentElement) throw new Error("Invoice template could not be rendered.")
-			const canvas = await html2canvas(documentElement, {
-				backgroundColor: "#ffffff",
-				scale: 2,
-				useCORS: true,
-				logging: false,
-				onclone: clonedDocument => {
-					clonedDocument
-						.querySelectorAll("link[rel=stylesheet], style:not([data-receipt-export])")
-						.forEach(style => style.remove())
-				},
-			})
-			const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" })
-			const margin = 10
-			const pageWidth = 210 - margin * 2
-			const pageHeight = 297 - margin * 2
-			const scale = Math.min(pageWidth / canvas.width, pageHeight / canvas.height)
-			const imageWidth = canvas.width * scale
-			const imageHeight = canvas.height * scale
-			const imageData = canvas.toDataURL("image/png")
-			pdf.addImage(
-				imageData,
-				"PNG",
-				margin + (pageWidth - imageWidth) / 2,
-				margin + (pageHeight - imageHeight) / 2,
-				imageWidth,
-				imageHeight
-			)
-			pdf.save(`${preview.documentNo.replace(/[^a-z0-9-]+/gi, "-") || "invoice"}.pdf`)
-		} catch (error) {
-			setActionError(error instanceof Error ? error.message : "Failed to export the invoice PDF.")
-		} finally {
-			canvasHost.remove()
-			setIsExportingPdf(false)
-		}
-	}
-
 	function openSalesReturn(salesInvoiceId: number) {
 		setActionError(null)
 		router.push(`/accounting/sales-return?invoiceId=${salesInvoiceId}`)
@@ -1399,9 +1341,9 @@ export function ReceiptsPage() {
 																	),
 															},
 															{
-																label: "File",
+																label: "Receipt file",
 																icon: <HugeiconsIcon icon={File01Icon} className="mr-2 h-4 w-4" />,
-																onClick: row => setInvoiceFileId(row.salesInvoiceId),
+																onClick: row => setReceiptFilePaymentId(row.id),
 															},
 															...(canRefundOrReturn
 																? [
@@ -1719,7 +1661,7 @@ export function ReceiptsPage() {
 											<div className="font-medium capitalize">{detail.status}</div>
 										</div>
 										<div>
-											<div className="text-muted-foreground text-xs">Transaction / Receipt</div>
+											<div className="text-muted-foreground text-xs">Transaction / Invoice</div>
 											<div className="font-medium">{detail.saleReference}</div>
 											<div className="text-muted-foreground text-xs">{detail.receiptNo}</div>
 										</div>
@@ -1770,40 +1712,15 @@ export function ReceiptsPage() {
 									</div>
 								) : null}
 							</div>
-							{detail &&
-							(invoicePreview || previewQuery.isLoading || detailInvoiceQuery.isLoading) ? (
+							{detail ? (
 								<div className="min-w-0 space-y-3">
-									<div className="flex items-center justify-between gap-3">
-										<div>
-											<div className="text-sm font-semibold">Invoice Template</div>
-											<div className="text-muted-foreground text-xs">
-												A4-ready invoice preview for this payment.
-											</div>
+									<div>
+										<div className="text-sm font-semibold">Payment receipt</div>
+										<div className="text-muted-foreground text-xs">
+											Saved proof of this payment. The original invoice is a separate document.
 										</div>
-										<Button
-											type="button"
-											variant="outline"
-											disabled={isExportingPdf || !invoicePreview}
-											onClick={() => {
-												if (invoicePreview) void exportInvoicePdf(invoicePreview)
-											}}
-										>
-											{isExportingPdf ? "Preparing PDF..." : "Export PDF"}
-										</Button>
 									</div>
-									<div className="max-h-[560px] overflow-auto rounded-md border bg-sky-50/60 p-3 dark:bg-sky-950/60">
-										{invoicePreview ? (
-											<ReceiptDocument receipt={invoicePreview} template={receiptTemplate} />
-										) : (
-											<InvoicePaperSkeleton />
-										)}
-									</div>
-								</div>
-							) : !detailQuery.isLoading &&
-							  !detailInvoiceQuery.isLoading &&
-							  !previewQuery.isLoading ? (
-								<div className="text-muted-foreground rounded-lg border p-6 text-sm">
-									Invoice template is not available for this payment.
+									<StoredDocumentViewer paymentId={detail.id} />
 								</div>
 							) : null}
 						</div>
@@ -1816,44 +1733,24 @@ export function ReceiptsPage() {
 				</Dialog>
 
 				<Dialog
-					open={invoiceFileId !== null}
-					onOpenChange={open => !open && setInvoiceFileId(null)}
+					open={receiptFilePaymentId !== null}
+					onOpenChange={open => !open && setReceiptFilePaymentId(null)}
 				>
 					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
 						<DialogHeader>
-							<DialogTitle>Invoice File</DialogTitle>
+							<DialogTitle>Receipt file</DialogTitle>
 							<DialogDescription>
-								View the invoice template attached to the selected payment record.
+								The saved PDF for this payment, including its invoice reference and balance at
+								collection.
 							</DialogDescription>
 						</DialogHeader>
-						<div className="rounded-lg border bg-sky-50/70 p-4 dark:bg-sky-950/70">
-							<div className="bg-background mx-auto max-w-[760px] rounded-md p-4">
-								{previewQuery.isLoading && !invoicePreview ? <InvoicePaperSkeleton /> : null}
-								{invoicePreview ? (
-									<ReceiptDocument receipt={invoicePreview} template={receiptTemplate} />
-								) : !previewQuery.isLoading ? (
-									<div className="text-muted-foreground p-6 text-sm">
-										Invoice template is not available for this payment.
-									</div>
-								) : null}
-							</div>
-						</div>
+						{receiptFilePaymentId !== null ? (
+							<StoredDocumentViewer paymentId={receiptFilePaymentId} />
+						) : null}
 						<DialogFooter>
-							<div className="flex items-center gap-2">
-								{invoicePreview ? (
-									<Button
-										type="button"
-										variant="outline"
-										disabled={isExportingPdf}
-										onClick={() => exportInvoicePdf(invoicePreview)}
-									>
-										{isExportingPdf ? "Preparing PDF..." : "Export PDF"}
-									</Button>
-								) : null}
-								<Button type="button" variant="outline" onClick={() => setInvoiceFileId(null)}>
-									Close
-								</Button>
-							</div>
+							<Button type="button" variant="outline" onClick={() => setReceiptFilePaymentId(null)}>
+								Close
+							</Button>
 						</DialogFooter>
 					</DialogContent>
 				</Dialog>

@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
+import {
+	BadRequestException,
+	Injectable,
+	NotFoundException,
+	ServiceUnavailableException,
+} from "@nestjs/common"
 import { randomUUID } from "node:crypto"
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm"
 
@@ -19,7 +24,12 @@ import {
 } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
-import { assertCompanyStorageKey } from "@/modules/upload/upload-policy"
+import { S3Service } from "@/modules/s3/s3.service"
+import {
+	assertCompanyStorageKey,
+	MAX_UPLOAD_BYTES,
+	validateUpload,
+} from "@/modules/upload/upload-policy"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 import { businessDateKey } from "@/modules/v1/sales-controls/business-day"
 
@@ -71,7 +81,10 @@ export class AccountsPayableService {
 	private readonly db = createDBClient()
 	private readonly poTolerance = Number(process.env.AP_PO_TOLERANCE ?? DEFAULT_PO_TOLERANCE)
 
-	constructor(private readonly canonicalPosting: CanonicalPostingService) {}
+	constructor(
+		private readonly canonicalPosting: CanonicalPostingService,
+		private readonly storage: S3Service
+	) {}
 
 	// ── Purchase orders ────────────────────────────────────────────────────────
 
@@ -239,10 +252,59 @@ export class AccountsPayableService {
 		return hydrated
 	}
 
+	private async verifyInvoiceAttachment(input: CreateInvoiceInput, companyId: string) {
+		if (!input.attachmentKey) {
+			if (
+				input.attachmentFileName ||
+				input.attachmentMimeType ||
+				input.attachmentSize !== undefined
+			)
+				throw new BadRequestException(
+					"Upload the supplier invoice before linking its attachment details."
+				)
+			return
+		}
+		assertCompanyStorageKey(input.attachmentKey, companyId)
+		if (!input.attachmentKey.startsWith(`companies/${companyId}/supplier-invoices/`))
+			throw new BadRequestException("Choose an uploaded supplier invoice document.")
+		if (
+			!input.attachmentFileName?.trim() ||
+			/[\u0000\r\n]/.test(input.attachmentFileName) ||
+			!input.attachmentMimeType ||
+			!Number.isInteger(input.attachmentSize) ||
+			!input.attachmentSize ||
+			input.attachmentSize > MAX_UPLOAD_BYTES
+		)
+			throw new BadRequestException(
+				"The supplier invoice attachment details are incomplete or invalid."
+			)
+		let bytes: Buffer
+		try {
+			bytes = await this.storage.getFile(input.attachmentKey, MAX_UPLOAD_BYTES)
+		} catch (error) {
+			const failure = error as { code?: string; name?: string }
+			if (failure.code === "ENOENT" || ["NotFound", "NoSuchKey"].includes(failure.name ?? ""))
+				throw new BadRequestException(
+					"The uploaded supplier invoice was not found. Upload it again before saving."
+				)
+			throw new ServiceUnavailableException(
+				"The uploaded supplier invoice could not be verified. Keep the form open and retry."
+			)
+		}
+		validateUpload(
+			{
+				buffer: bytes,
+				size: input.attachmentSize,
+				mimetype: input.attachmentMimeType,
+			} as Express.Multer.File,
+			"supplier-invoices"
+		)
+	}
+
 	async createInvoice(input: CreateInvoiceInput, actorId: string): Promise<InvoiceOutput> {
 		const workspace = await this.resolveUserWorkspace(actorId)
 		const companyId = workspace.companyId
-		if (input.attachmentKey) assertCompanyStorageKey(input.attachmentKey, companyId)
+		await this.verifyInvoiceAttachment(input, companyId)
 		if (input.attachmentUrl && !input.attachmentKey)
 			throw new BadRequestException(
 				"Upload the supplier invoice through the protected upload endpoint"

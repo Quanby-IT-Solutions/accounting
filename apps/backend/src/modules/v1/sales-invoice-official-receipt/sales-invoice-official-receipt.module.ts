@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common"
 
 import { QlegalAccessModule } from "@/common/qlegal/qlegal-access"
+import { DocumentArchiveModule } from "@/modules/document-archive/document-archive.module"
 import { S3Module } from "@/modules/s3/s3.module"
 import { AccountingEngineModule } from "@/modules/v1/accounting-engine/accounting-engine.module"
 import { PaymentsModule } from "@/modules/v1/payments/payments.module"
@@ -11,7 +12,13 @@ import { SalesInvoiceOfficialReceiptController } from "./sales-invoice-official-
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
 @Module({
-	imports: [QlegalAccessModule, AccountingEngineModule, PaymentsModule, S3Module],
+	imports: [
+		DocumentArchiveModule,
+		QlegalAccessModule,
+		AccountingEngineModule,
+		PaymentsModule,
+		S3Module,
+	],
 	controllers: [SalesInvoiceOfficialReceiptController, InvoicePdfController],
 	providers: [SalesInvoiceOfficialReceiptService, QlegalServiceInvoicesService],
 	exports: [SalesInvoiceOfficialReceiptService],

@@ -38,7 +38,9 @@ export class S3GenerationProvider implements MirrorBlobProvider {
 					Key: this.key(record),
 					Body: bytes,
 					ContentType: record.contentType,
-					ContentDisposition: record.contentType === "application/pdf" ? "attachment" : "inline",
+					ContentDisposition: ["application/pdf", "image/tiff"].includes(record.contentType)
+						? "attachment"
+						: "inline",
 					CacheControl: "private, no-store",
 					IfNoneMatch: "*",
 					ChecksumSHA256: Buffer.from(record.sha256, "hex").toString("base64"),

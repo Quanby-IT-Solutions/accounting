@@ -16,6 +16,15 @@ export class StorageAccessService {
 		const actor = await requireCompanyActor(actorId)
 		if (key.startsWith("companies/")) {
 			assertCompanyStorageKey(key, actor.companyId, actor.id)
+			// Original supplier documents are retained even if their record save must
+			// be retried. Denying deletion before linking also closes the upload/link race.
+			if (
+				operation === "delete" &&
+				key.startsWith(`companies/${actor.companyId}/supplier-invoices/`)
+			)
+				throw new ForbiddenException(
+					"Original supplier invoice documents are retained and cannot be deleted."
+				)
 			return actor
 		}
 		// Generated invoice PDFs are immutable artifacts. A local download still

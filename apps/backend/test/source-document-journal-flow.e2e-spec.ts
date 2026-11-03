@@ -1,4 +1,7 @@
+import { ConfigService } from "@nestjs/config"
 import { randomUUID } from "node:crypto"
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { and, eq } from "drizzle-orm"
 
 import { createDBClient, type PooledDBClient } from "@repo/db/client"
@@ -18,9 +21,12 @@ import {
 	setupChecklist,
 	suppliers,
 	taxConfigurations,
+	transactionDocuments,
 	users,
 } from "@repo/db/schema"
 
+import { DocumentArchiveService } from "@/modules/document-archive/document-archive.service"
+import { S3Service } from "@/modules/s3/s3.service"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 import { AccountsPayableService } from "@/modules/v1/accounts-payable-ap/accounts-payable-ap.service"
 import { GeneralLedgerService } from "@/modules/v1/general-ledger/general-ledger.service"
@@ -95,10 +101,23 @@ isolatedDescribe("source documents and payments → journals (disposable Postgre
 		priorDatabaseUrl = process.env.DATABASE_URL
 		process.env.DATABASE_URL = testUrl!
 		db = createDBClient(testUrl!)
+		// This explicit additive schema install runs only after the disposable-database guard.
+		await db.$client.query(
+			readFileSync(
+				resolve(
+					__dirname,
+					"../../../packages/db/src/migrations/20261103130000_transaction_document_archive.sql"
+				),
+				"utf8"
+			)
+		)
+		const storage = new S3Service(new ConfigService())
+		const archive = new DocumentArchiveService(storage)
+		// Do not call onModuleInit: this suite validates enqueue/financial atomicity without provider I/O.
 		const canonical = new CanonicalPostingService()
-		payments = new PaymentsService(canonical)
-		sales = new SalesInvoiceOfficialReceiptService(canonical, payments)
-		ap = new AccountsPayableService(canonical)
+		payments = new PaymentsService(canonical, archive)
+		sales = new SalesInvoiceOfficialReceiptService(canonical, payments, archive)
+		ap = new AccountsPayableService(canonical, storage)
 		books = new LooseleafBooksService()
 		ledger = new GeneralLedgerService()
 		await db
@@ -137,6 +156,8 @@ isolatedDescribe("source documents and payments → journals (disposable Postgre
 			rdoCode: "000",
 			birCertificateOfRegistrationNo: "TEST-ONLY",
 			businessAddress: "Synthetic test address",
+			zipCode: "1000",
+			businessTaxRegime: "vat",
 			registeredEmail: `${suffix}@example.invalid`,
 			registeredPhone: "0000000000",
 			status: "active",
@@ -351,6 +372,18 @@ isolatedDescribe("source documents and payments → journals (disposable Postgre
 		const invoice = await sales.create(invoiceInput("cash"), {}, workspace.actorId)
 		expect(invoice.postingError).toBeUndefined()
 		expect(invoice.status).toBe("paid")
+		const archiveRows = await db
+			.select()
+			.from(transactionDocuments)
+			.where(eq(transactionDocuments.invoiceId, invoice.id))
+		const issued = archiveRows.find(row => row.event === "invoice_posted")!
+		const receipt = archiveRows.find(row => row.kind === "payment-receipt")!
+		expect(issued).toBeDefined()
+		expect(receipt).toBeDefined()
+		expect(issued.id).not.toBe(receipt.id)
+		expect(issued.storageKey).not.toBe(receipt.storageKey)
+		expect(issued.snapshot).toMatchObject({ receipt: { paymentRecorded: false, amountPaid: 0 } })
+		expect(receipt.snapshot).toMatchObject({ payment: { amount: "1120.00", balanceAfter: "0.00" } })
 		expect(invoice.bookRecordIds).toHaveLength(1)
 		expect(await bookRows("sales_book")).toHaveLength(1)
 		expect(await bookRows("cash_receipts")).toHaveLength(1)
@@ -392,6 +425,7 @@ isolatedDescribe("source documents and payments → journals (disposable Postgre
 			workspace.actorId
 		)
 		expect((await sales.get(draft.id, workspace.actorId)).status).toBe("paid")
+		expect((await payments.get(first.id, workspace.actorId)).balanceDueAfter).toBe("840.00")
 		const refund = await payments.reverse(
 			{ id: first.id, reason: "Synthetic reversal" },
 			workspace.actorId
@@ -400,9 +434,23 @@ isolatedDescribe("source documents and payments → journals (disposable Postgre
 		const updated = await sales.get(draft.id, workspace.actorId)
 		expect(Number(updated.amountPaid)).toBe(840)
 		expect(Number(updated.balanceDue)).toBe(280)
+		expect((await payments.get(first.id, workspace.actorId)).balanceDueAfter).toBe("840.00")
+		expect(refund.balanceDueAfter).toBe("280.00")
 		const receipts = await bookRows("cash_receipts")
 		expect(receipts).toHaveLength(3)
 		expect(receipts.reduce((sum, row) => sum + Number(row.grossAmount), 0)).toBe(840)
+		const documents = await db
+			.select()
+			.from(transactionDocuments)
+			.where(eq(transactionDocuments.invoiceId, draft.id))
+		const originalReceipt = documents.find(
+			row => row.paymentId === first.id && row.kind === "payment-receipt"
+		)!
+		expect(originalReceipt.snapshot).toMatchObject({
+			payment: { amount: "280.00", balanceBefore: "1120.00", balanceAfter: "840.00" },
+		})
+		expect(documents.filter(row => row.kind === "payment-receipt")).toHaveLength(2)
+		expect(documents.filter(row => row.kind === "refund-receipt")).toHaveLength(1)
 		expect(await assertBalancedEntries()).toHaveLength(4)
 	})
 
@@ -562,7 +610,10 @@ isolatedDescribe("source documents and payments → journals (disposable Postgre
 				{ accountCode: "4010", debit: 0, credit: 10 },
 			],
 		}
-		const [first, repeated] = await Promise.all([canonical.post(input), canonical.post(input)])
+		const [first, repeated] = await Promise.all([
+			db.transaction(tx => canonical.postWithinTransaction(tx, input)),
+			db.transaction(tx => canonical.postWithinTransaction(tx, input)),
+		])
 		expect(repeated.journalEntryId).toBe(first.journalEntryId)
 		expect(repeated.batchId).toBe(first.batchId)
 		expect([first.created, repeated.created].filter(Boolean)).toHaveLength(1)
@@ -571,20 +622,22 @@ isolatedDescribe("source documents and payments → journals (disposable Postgre
 
 	it("a timed journal near month end keeps its Manila date and October posting period", async () => {
 		const canonical = new CanonicalPostingService()
-		await canonical.post({
-			companyId: workspace.companyId,
-			entryDate: new Date("2026-09-30T16:30:00Z"),
-			sourceModule: "source-flow-test",
-			sourceDocumentType: "manila-date",
-			sourceDocumentId: randomUUID(),
-			sourceReference: "SYNTHETIC-MANILA-DATE",
-			description: "Synthetic business date boundary",
-			postedById: workspace.actorId,
-			lines: [
-				{ accountCode: "1010", debit: 10, credit: 0 },
-				{ accountCode: "4010", debit: 0, credit: 10 },
-			],
-		})
+		await db.transaction(tx =>
+			canonical.postWithinTransaction(tx, {
+				companyId: workspace.companyId,
+				entryDate: new Date("2026-09-30T16:30:00Z"),
+				sourceModule: "source-flow-test",
+				sourceDocumentType: "manila-date",
+				sourceDocumentId: randomUUID(),
+				sourceReference: "SYNTHETIC-MANILA-DATE",
+				description: "Synthetic business date boundary",
+				postedById: workspace.actorId,
+				lines: [
+					{ accountCode: "1010", debit: 10, credit: 0 },
+					{ accountCode: "4010", debit: 0, credit: 10 },
+				],
+			})
+		)
 		const [journal] = await ledger.listJournalEntries({}, workspace.actorId)
 		expect(journal).toMatchObject({ entryDate: "2026-10-01", period: "October 2026" })
 		const activity = await ledger.getAccountLedger(

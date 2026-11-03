@@ -5,7 +5,10 @@ export const MAX_GENERATED_INVOICE_PDF_BYTES = 20 * 1024 * 1024
 
 /** Persisted generated PDFs can include embedded logos and fonts. */
 export function maxStoredFileBytes(key: string): number {
-	return /^invoices\/[a-zA-Z0-9_-]{1,100}\/[1-9]\d*\/service-invoice\.pdf$/.test(key)
+	return /^invoices\/[a-zA-Z0-9_-]{1,100}\/[1-9]\d*\/service-invoice\.pdf$/.test(key) ||
+		/^documents\/[a-zA-Z0-9_-]{1,100}\/[1-9]\d*\/(?:invoice|payment-receipt|refund-receipt)\/[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.pdf$/.test(
+			key
+		)
 		? MAX_GENERATED_INVOICE_PDF_BYTES
 		: MAX_UPLOAD_BYTES
 }
@@ -50,7 +53,12 @@ export function assertCompanyStorageKey(key: string, companyId: string, actorId?
 		Boolean(actorId) &&
 		parts[1] === actorId &&
 		parts[2] === "signatures"
-	if ((!shared && !personal) || !/^[a-f0-9-]{36}\.(?:png|jpg|webp|pdf)$/.test(parts.at(-1) ?? ""))
+	if (
+		(!shared && !personal) ||
+		!/^[a-f0-9-]{36}\.(?:png|jpg|webp|pdf|tif)$/.test(parts.at(-1) ?? "")
+	)
+		throw new ForbiddenException("File access denied")
+	if (/\.(?:pdf|tif)$/.test(parts.at(-1) ?? "") && parts[0] !== "supplier-invoices")
 		throw new ForbiddenException("File access denied")
 	return key
 }
@@ -69,6 +77,12 @@ export function detectUploadType(buffer: Buffer): { mime: string; extension: str
 		buffer.toString("ascii", 8, 12) === "WEBP"
 	)
 		return { mime: "image/webp", extension: "webp" }
+	if (
+		buffer.length >= 8 &&
+		(buffer.subarray(0, 4).equals(Buffer.from([0x49, 0x49, 0x2a, 0])) ||
+			buffer.subarray(0, 4).equals(Buffer.from([0x4d, 0x4d, 0, 0x2a])))
+	)
+		return { mime: "image/tiff", extension: "tif" }
 	if (buffer.length >= 5 && buffer.toString("ascii", 0, 5) === "%PDF-")
 		return { mime: "application/pdf", extension: "pdf" }
 	return null
@@ -86,9 +100,11 @@ export function validateUpload(
 	if (
 		!detected ||
 		detected.mime !== file.mimetype ||
-		(purpose !== "supplier-invoices" && detected.extension === "pdf")
+		(purpose !== "supplier-invoices" && ["pdf", "tif"].includes(detected.extension))
 	)
-		throw new BadRequestException("Use a PNG, JPEG or WebP image, or a PDF supplier invoice")
+		throw new BadRequestException(
+			"Use a PNG, JPEG or WebP image; supplier invoices also accept PDF or TIFF"
+		)
 	// Reject active PDF actions. Files are downloaded as attachments, never served
 	// as application HTML; SVG/HTML/JS and MIME/extension tricks are not accepted.
 	if (

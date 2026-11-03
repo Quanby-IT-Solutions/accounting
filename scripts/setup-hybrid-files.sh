@@ -5,7 +5,7 @@ usage() {
 	printf '%s\n' 'Usage: sh scripts/setup-hybrid-files.sh [--target aws|laptop] [--database-mirror] [--no-build] [--env-file PATH]' \
 		'Build and start mirrored file storage using the existing authoritative database.' \
 		'Both targets use the repository root .env by default; --env-file selects an optional separate profile.' \
-		'Apply the explicit storage-mirror schema first. This script does not configure database replication or failover.'
+		'Apply the explicit storage-mirror and transaction-document schemas first. This script does not configure database replication or failover.'
 }
 build_images=true
 target=aws
@@ -68,6 +68,7 @@ fi
 # Read-only schema/connection verification before replacing any application.
 # An absent schema requires the separate explicit --apply command in the guide.
 compose run --rm --no-deps --pull "$pull_policy" -T --entrypoint node backend apps/backend/dist/modules/storage-mirror/schema-command.js
+compose run --rm --no-deps --pull "$pull_policy" -T --entrypoint node backend apps/backend/dist/modules/document-archive/schema-command.js --inspect-configured
 printf '%s\n' 'Starting the API independently of the local file disk...'
 compose up -d --no-deps --no-build --pull "$pull_policy" backend web gateway
 if ! compose up -d --no-deps --no-build --pull "$pull_policy" local-files; then

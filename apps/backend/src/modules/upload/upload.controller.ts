@@ -49,7 +49,11 @@ const multipartOptions = {
 		file: Express.Multer.File,
 		callback: (error: Error | null, acceptFile: boolean) => void
 	) => {
-		if (!["image/png", "image/jpeg", "image/webp", "application/pdf"].includes(file.mimetype))
+		if (
+			!["image/png", "image/jpeg", "image/webp", "image/tiff", "application/pdf"].includes(
+				file.mimetype
+			)
+		)
 			return callback(new BadRequestException("Unsupported file type"), false)
 		callback(null, true)
 	},
@@ -145,7 +149,11 @@ export class UploadController {
 		return new StreamableFile(bytes, {
 			type: type.mime,
 			disposition:
-				type.mime === "application/pdf" ? 'attachment; filename="document.pdf"' : "inline",
+				type.mime === "application/pdf"
+					? 'attachment; filename="document.pdf"'
+					: type.mime === "image/tiff"
+						? 'attachment; filename="document.tif"'
+						: "inline",
 			length: bytes.length,
 		})
 	}
