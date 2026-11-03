@@ -2,12 +2,12 @@
 	"tool": "Native React/CSS product illustration and the shared system invoice document renderer; historical assets retained below",
 	"created": "2026-10-26",
 	"hero": {
-		"type": "Interactive native React workspace illustration",
-		"component": "features/landing/components/hero-workspace.tsx",
-		"description": "Native calculator and coin typography detail above an interactive full-width dark workspace stage. Overview, Books and Reports tabs use keyboard navigation. All sample figures are illustrative, explicitly labelled, and do not fetch company data.",
-		"tagline": "Every peso. Accounted for."
+		"type": "Native React/CSS accounting workspace illustration",
+		"component": "features/landing/components/hero-accounting-scene.tsx",
+		"description": "A split text-and-product hero follows the user-supplied Notario layout reference, using original accounting copy and a native dark workspace, sample invoice, and connected-record graphic. Figures are illustrative; no company data is fetched.",
+		"tagline": "Your business. Accounted for."
 	},
-	"dashboardFrame": "A native, illustrative full-width dark workspace preview with three accessible tabs and a sample invoice context pane. It is not the authenticated app and does not represent customer results.",
+	"dashboardFrame": "The accessible interactive workspace preview appears in the platform overview resource tab. Its three sample-data tabs do not fetch authenticated company records.",
 	"assets": [
 		{
 			"file": "/Users/tonzxzzz/apps/quanby/accounting/apps/web/public/landing/liquid-glass-ring.png",
@@ -48,20 +48,24 @@
 	},
 	"overviewArtwork": {
 		"component": "features/landing/components/accounting-sections.tsx",
-		"description": "A wide native invoice-to-ledger-to-report stage with illustrative labels and supporting accounting context."
+		"description": "A capability strip, accessible platform resource tabs, a practical workflow, searchable category FAQs, and audience paths introduce the product using original accounting content."
 	},
 	"capabilityArtwork": {
-		"component": "features/landing/components/accounting-sections.tsx",
-		"description": "A responsive ruled matrix of six supported capability areas with native module icons. The older capability-artwork.tsx illustrations are retained as historical, unused components."
+		"component": "features/landing/components/accounting-solutions.tsx",
+		"description": "Supported accounting record types, native team-workflow illustrations, daily-work and review paths, and an accountant workspace graphic support the business and practitioner sections."
 	},
 	"designSystem": {
 		"radius": "Dark product stages use 12px corners; calls to action use 4px corners, independent of workspace tokens.",
-		"spacing": "Shared 1440px content width, responsive gutters and large section spacing align the typographic hero and product narrative.",
+		"spacing": "Shared 1440px content width, responsive gutters, split text/product compositions, ruled card grids and generous editorial section spacing.",
 		"surfaces": "Near-black and charcoal surfaces, white Inter typography, vivid blue actions, and thin neutral separators. Printed invoice paper stays white."
 	},
 	"updated": "2026-11-03",
 	"designReference": {
 		"url": "https://dovetail.com/",
 		"description": "User-supplied design reference. Inspired by its near-black canvas, oversized Inter headings, vivid blue CTAs, and wide product stages. No Dovetail copy, logos, customer claims, or artwork are included."
+	},
+	"contentLayoutReference": {
+		"url": "https://notario.ph/",
+		"description": "User-supplied reference for split hero and benefits, product/resources, early FAQs, audience paths, supported documents, preparation questions, business spotlight, paired workflow options, practitioner spotlight, and footer. Adapted to Quanby accounting; no notarization claims, legal accreditation, live statistics, logos, or artwork are copied."
 	}
 }

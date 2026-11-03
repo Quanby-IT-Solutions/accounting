@@ -1,178 +1,175 @@
+"use client"
+
+import { useId, useRef, useState } from "react"
 import Link from "next/link"
 
 import styles from "./accounting-sections.module.css"
-import { InvoiceShowcase } from "./invoice-showcase"
-
-const stages = [
-	{
-		kind: "sales" as const,
-		label: "Start with the transaction",
-		title: "Record the work behind every peso.",
-		description:
-			"Keep customer invoices, supplier invoices and payment details together, with the references your team needs.",
-		details: ["Sales & purchases", "Customer collections", "Supplier payments"],
-	},
-	{
-		kind: "books" as const,
-		label: "Keep your books connected",
-		title: "Follow the record through the books.",
-		description:
-			"Review journals and the general ledger alongside source references, so the next step starts with context.",
-		details: ["Journals", "General ledger", "Source references"],
-	},
-	{
-		kind: "reports" as const,
-		label: "Make room for a proper review",
-		title: "Turn records into reports you can review.",
-		description:
-			"Prepare financial statements and supported BIR forms with company details and accounting records in one workspace.",
-		details: ["Financial statements", "BIR form preparation", "Print & export"],
-	},
-]
+import { AccountingSolutions } from "./accounting-solutions"
+import { HeroWorkspace } from "./hero-workspace"
 
 const capabilities = [
 	{
-		kind: "sales" as const,
-		title: "Sales & purchases",
-		description:
-			"Customer and supplier invoices, line items, tax details and supporting references.",
+		kind: "invoice",
+		title: "Invoices & payments",
+		description: "Keep sales, purchases, collections, and supplier payments together.",
 	},
 	{
-		kind: "payments" as const,
-		title: "Collections & payables",
-		description:
-			"Customer payments, AP vouchers and remaining invoice balances, with the details kept together.",
+		kind: "books",
+		title: "Connected books",
+		description: "Follow transactions through journals and the general ledger.",
 	},
 	{
-		kind: "books" as const,
-		title: "Books of accounts",
-		description:
-			"Sales, purchases, cash receipts and cash disbursement journals, plus the general ledger.",
+		kind: "reports",
+		title: "Reports for review",
+		description: "Prepare financial statements and supported BIR forms.",
 	},
 	{
-		kind: "reports" as const,
-		title: "Financial reporting",
-		description:
-			"Trial balance, income statements, balance sheets and cash flow statements for review.",
+		kind: "team",
+		title: "A shared workspace",
+		description: "Give your team access to the company records they need.",
+	},
+] as const
+
+const resourceTabs = [
+	{ id: "overview", label: "Overview" },
+	{ id: "invoicing", label: "Invoicing" },
+	{ id: "getting-started", label: "Getting started" },
+	{ id: "reports", label: "Reports" },
+] as const
+
+type ResourceTab = (typeof resourceTabs)[number]["id"]
+
+const categories = ["General", "Invoicing", "Books & reports", "Team access"] as const
+type Category = (typeof categories)[number]
+
+const faqs: Array<{ category: Category; question: string; answer: string }> = [
+	{
+		category: "General",
+		question: "What is Quanby Computerized Accounting System?",
+		answer:
+			"A web workspace for Philippine businesses to manage sales and purchase records, payments, books of accounts, financial reporting, and supported BIR form preparation.",
 	},
 	{
-		kind: "setup" as const,
-		title: "Company & tax setup",
-		description:
-			"Chart of accounts, opening balances, tax settings, and customer and supplier records.",
+		category: "General",
+		question: "Who is the platform for?",
+		answer:
+			"Business owners, accountants, bookkeepers, and finance teams who want company accounting records and reporting in one connected workspace.",
 	},
 	{
-		kind: "team" as const,
-		title: "Team & audit trail",
-		description:
-			"Assigned company access and recorded activity with available actor, time and source details.",
+		category: "General",
+		question: "How do I get started?",
+		answer:
+			"Create an account, then set up your company details, chart of accounts, opening balances, and tax settings. The Quanby team can help you discuss the setup your business needs.",
+	},
+	{
+		category: "General",
+		question: "Can I see how the workspace works first?",
+		answer:
+			"Explore the interactive preview above to see the layout of an overview, books, and reports. Its figures are illustrative. Contact inquiries@quanbyit.com for a conversation about your own workflow.",
+	},
+	{
+		category: "Invoicing",
+		question: "Can I manage sales and supplier invoices?",
+		answer:
+			"Yes. The workspace includes sales invoices and purchase invoices with line items, tax details, and supporting references. Review each record’s posting status as you work.",
+	},
+	{
+		category: "Invoicing",
+		question: "Can I track customer collections and supplier payments?",
+		answer:
+			"Record customer payments and AP voucher payments, then review the related invoice balances and payment records in the company workspace.",
+	},
+	{
+		category: "Invoicing",
+		question: "Can I prepare an invoice for printing?",
+		answer:
+			"Use the invoice document output and supported print options. The example on this page demonstrates the shared invoice document renderer using sample company details.",
+	},
+	{
+		category: "Books & reports",
+		question: "Which books of accounts are available?",
+		answer:
+			"Review the sales, purchases, cash receipts, and cash disbursement journals, along with the general journal and general ledger.",
+	},
+	{
+		category: "Books & reports",
+		question: "Which financial reports can I prepare?",
+		answer:
+			"The workspace includes a trial balance and financial statements, including income statements, balance sheets, and cash flow statements. Supported reports provide print or export options.",
+	},
+	{
+		category: "Books & reports",
+		question: "Does exporting a BIR form submit it to BIR?",
+		answer:
+			"Preparing or exporting a supported form creates an output for review. Filing and receiving an official acknowledgement are separate steps handled by the responsible user.",
+	},
+	{
+		category: "Books & reports",
+		question: "Do saved report runs change when source records change?",
+		answer:
+			"Saved report runs retain their generated result. Generate a new run when you need a report that reflects updated source records.",
+	},
+	{
+		category: "Team access",
+		question: "Can my team work in the same company?",
+		answer:
+			"Team members use their own accounts with assigned company access and permissions. Their permissions determine the pages and actions available to them.",
+	},
+	{
+		category: "Team access",
+		question: "Can I review recorded activity?",
+		answer:
+			"The audit trail provides recorded activity with available actor, time, and source details, giving your team context for the changes made in the workspace.",
+	},
+	{
+		category: "Team access",
+		question: "Who can help with onboarding?",
+		answer:
+			"Email inquiries@quanbyit.com to discuss company setup, team access, and the accounting workflow you would like to bring into the platform.",
 	},
 ]
 
 const steps = [
 	{
-		label: "Make it yours",
 		title: "Set up your company.",
-		description:
-			"Add your company details, configure accounts and taxes, and assign access to your team.",
+		description: "Add company details, configure accounts and taxes, and assign team access.",
 	},
 	{
-		label: "Build the record",
-		title: "Record your transactions.",
+		title: "Build your records.",
 		description:
-			"Create sales and supplier invoices, record payments and review each record’s posting status.",
+			"Create invoices, record payments, and review the posting status of your transactions.",
 	},
 	{
-		label: "See the whole picture",
-		title: "Review, report, move forward.",
+		title: "Review the whole picture.",
 		description:
-			"Review the books, prepare financial and supported BIR reports, and export the outputs you need.",
+			"Work through your books, prepare reports, and export supported outputs for review.",
 	},
 ]
 
-const faqs = [
+const paths = [
 	{
-		question: "What can I do with the platform?",
-		answer:
-			"Quanby Computerized Accounting System brings sales records, payment records, books of accounts, financial reporting and supported BIR form preparation into one web workspace for Philippine businesses.",
+		kind: "company",
+		title: "I run a business",
+		description:
+			"Bring your invoices, payments, and company records into one accounting workspace.",
+		label: "Explore for businesses",
+		href: "#for-business",
 	},
 	{
-		question: "How do I get started?",
-		answer:
-			"Create an account or sign in to your existing workspace, then set up your company and accounting details. Contact inquiries@quanbyit.com to discuss setup and onboarding with the Quanby team.",
+		kind: "books",
+		title: "I’m an accountant or bookkeeper",
+		description: "Follow the source behind each entry and keep period-end review in context.",
+		label: "Explore for accountants",
+		href: "#for-accountants",
 	},
 	{
-		question: "Can I manage both sales and purchases?",
-		answer:
-			"Yes. Record sales invoices and supplier invoices, then follow customer collections and AP voucher payments. Review each invoice’s posting status and related payment records.",
+		kind: "team",
+		title: "I work with a finance team",
+		description: "Connect day-to-day record keeping with the people responsible for review.",
+		label: "Find your way to work",
+		href: "#ways-to-work",
 	},
-	{
-		question: "Which books and reports are available?",
-		answer:
-			"The workspace includes journals, the general ledger, trial balance and financial statements. Supported reports offer print or export options. Saved report runs retain their generated result; generate a new run when source records change.",
-	},
-	{
-		question: "Does exporting a BIR form submit it to BIR?",
-		answer:
-			"No. Preparing or exporting a supported BIR form creates an output for review. Filing with BIR and receiving an official acknowledgement are separate steps handled by the responsible user.",
-	},
-	{
-		question: "Can my team share a company workspace?",
-		answer:
-			"Team members use their own accounts with assigned company access and permissions. Those permissions determine the available pages and actions. The audit trail provides recorded activity with available actor, time and source details.",
-	},
-]
-
-type ModuleKind = "sales" | "payments" | "books" | "reports" | "setup" | "team"
-
-function ModuleIcon({ kind }: { kind: ModuleKind }) {
-	return (
-		<svg
-			viewBox="0 0 24 24"
-			fill="none"
-			stroke="currentColor"
-			strokeWidth="1.5"
-			strokeLinecap="round"
-			strokeLinejoin="round"
-			aria-hidden="true"
-		>
-			{kind === "sales" ? (
-				<>
-					<path d="M7 3h9l4 4v14H4V3h3Zm8 0v5h5M8 12h8M8 16h5" />
-					<path d="M8 7h3" />
-				</>
-			) : null}
-			{kind === "payments" ? (
-				<>
-					<rect x="3" y="5" width="18" height="15" rx="3" />
-					<path d="M3 9h18M15 14h3M7 15h3M6 5V3h11" />
-				</>
-			) : null}
-			{kind === "books" ? (
-				<>
-					<path d="M12 5c-3-2-7-2-10 0v15c3-2 7-2 10 0 3-2 7-2 10 0V5c-3-2-7-2-10 0Zm0 0v15M5 8h3M5 12h3M16 8h3M16 12h3" />
-				</>
-			) : null}
-			{kind === "reports" ? (
-				<>
-					<path d="M4 3v18h17M8 16v-5M13 16V7M18 16v-8" />
-					<path d="m7 7 6-4 6 1" />
-				</>
-			) : null}
-			{kind === "setup" ? (
-				<>
-					<path d="M4 21V3h16v18M2 21h20M8 7h2M14 7h2M8 11h2M14 11h2M10 21v-6h4v6" />
-				</>
-			) : null}
-			{kind === "team" ? (
-				<>
-					<circle cx="9" cy="7" r="3" />
-					<path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M17 13a5 5 0 0 1 4 5v3" />
-				</>
-			) : null}
-		</svg>
-	)
-}
+] as const
 
 function Arrow() {
 	return (
@@ -185,189 +182,204 @@ function Arrow() {
 			strokeLinejoin="round"
 			aria-hidden="true"
 		>
-			<path d="M4 12h16m-6-6 6 6-6 6" />
+			<path d="M6 18 18 6M6 6h12v12" />
 		</svg>
 	)
 }
 
-function RecordFlowStage() {
+function ModuleIcon({ kind }: { kind: "invoice" | "books" | "reports" | "team" | "company" }) {
 	return (
-		<figure className={styles.recordStage} data-landing-reveal="">
-			<div className={styles.recordStageHeader}>
-				<span>
-					<span className={styles.stageBrand}>Q</span> Connected accounting
-				</span>
-				<span>Illustrative workflow</span>
-			</div>
-			<div className={styles.recordStageBody}>
-				<div className={styles.sourcePanel}>
-					<p className={styles.demoEyebrow}>01 / SOURCE DOCUMENT</p>
-					<div className={styles.invoicePaper}>
-						<div className={styles.paperTop}>
-							<span>QUANBY</span>
-							<ModuleIcon kind="sales" />
-						</div>
-						<strong>Sales invoice</strong>
-						<span className={styles.paperReference}>DEMO-2026-003 · Sample document</span>
-						<div className={styles.paperRule} />
-						<div className={styles.paperLine}>
-							<span>Description</span>
-							<span>Amount</span>
-						</div>
-						<div className={styles.paperLine}>
-							<span>Office supplies</span>
-							<span>₱32,000.00</span>
-						</div>
-						<div className={styles.paperLine}>
-							<span>VAT</span>
-							<span>₱3,840.00</span>
-						</div>
-						<div className={styles.paperTotal}>
-							<span>Total</span>
-							<strong>₱35,840.00</strong>
-						</div>
-					</div>
+		<svg
+			viewBox="0 0 24 24"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth="1.5"
+			strokeLinecap="round"
+			strokeLinejoin="round"
+			aria-hidden="true"
+		>
+			{kind === "invoice" ? <path d="M6 3h8l4 4v14H6V3Zm8 0v5h4M9 12h6M9 16h4" /> : null}
+			{kind === "books" ? (
+				<path d="M12 5c-3-2-7-2-10 0v15c3-2 7-2 10 0 3-2 7-2 10 0V5c-3-2-7-2-10 0Zm0 0v15M5 9h3M16 9h3" />
+			) : null}
+			{kind === "reports" ? <path d="M4 3v18h17M8 16v-5M13 16V7M18 16v-8" /> : null}
+			{kind === "team" ? (
+				<>
+					<circle cx="9" cy="7" r="3" />
+					<path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M17 13a5 5 0 0 1 4 5v3" />
+				</>
+			) : null}
+			{kind === "company" ? (
+				<path d="M4 21V3h16v18M2 21h20M8 7h2M14 7h2M8 11h2M14 11h2M10 21v-6h4v6" />
+			) : null}
+		</svg>
+	)
+}
+
+function ResourceContent({ active }: { active: ResourceTab }) {
+	if (active === "overview") return <HeroWorkspace />
+	if (active === "invoicing")
+		return (
+			<div className={styles.resourceContent}>
+				<div className={styles.resourceCopy}>
+					<p className={styles.eyebrow}>From the first transaction</p>
+					<h3>
+						Every invoice.
+						<br />
+						<span>In the picture.</span>
+					</h3>
+					<p>
+						Keep line items, tax details, and payment references with the record. Follow what has
+						been paid and what still needs attention.
+					</p>
+					<a href="#invoice" className={styles.button}>
+						Explore invoice documents <Arrow />
+					</a>
 				</div>
-				<div className={styles.ledgerPanel}>
-					<p className={styles.demoEyebrow}>02 / BOOKS OF ACCOUNTS</p>
-					<div className={styles.panelHeading}>
-						<ModuleIcon kind="books" />
-						<span>General ledger</span>
+				<div className={styles.invoiceDemo} aria-label="Illustrative invoice workflow">
+					<div className={styles.demoTop}>
+						<span>Sample company</span>
+						<span>Illustrative workflow</span>
 					</div>
-					<div className={styles.ledgerColumns}>
-						<span>Account</span>
-						<span>Debit / Credit</span>
-					</div>
-					<div className={styles.ledgerLine}>
-						<span>Accounts receivable</span>
-						<strong>₱35,840.00</strong>
-					</div>
-					<div className={styles.ledgerLine}>
-						<span>Sales</span>
-						<strong>₱32,000.00</strong>
-					</div>
-					<div className={styles.ledgerLine}>
-						<span>Output VAT</span>
-						<strong>₱3,840.00</strong>
-					</div>
-					<div className={styles.sourceReference}>
-						<span className={styles.referenceDot} />
-						<span>Source reference</span>
+					<div className={styles.demoDocument}>
+						<ModuleIcon kind="invoice" />
+						<p>Sales invoice</p>
 						<strong>DEMO-2026-003</strong>
+						<div>
+							<span>Invoice total</span>
+							<b>₱35,840.00</b>
+						</div>
 					</div>
-				</div>
-				<div className={styles.reportPanel}>
-					<p className={styles.demoEyebrow}>03 / A BIGGER PICTURE</p>
-					<div className={styles.panelHeading}>
-						<ModuleIcon kind="reports" />
-						<span>Review & report</span>
-					</div>
-					<div className={styles.reportBars} aria-hidden="true">
-						<i />
-						<i />
-						<i />
-						<i />
-						<i />
-						<i />
-						<i />
-						<i />
-						<i />
-						<i />
-					</div>
-					<ul className={styles.reportList}>
+					<ol>
 						<li>
-							Trial balance<span>↗</span>
+							<span>01</span> Create the invoice
 						</li>
 						<li>
-							Financial statements<span>↗</span>
+							<span>02</span> Record the collection
 						</li>
 						<li>
-							BIR form preparation<span>↗</span>
+							<span>03</span> Review the source reference
 						</li>
-					</ul>
+					</ol>
 				</div>
 			</div>
-			<figcaption>
-				<span className={styles.referenceDot} />
-				Sample data shows how a source record connects to books and reporting.
-			</figcaption>
-		</figure>
+		)
+	if (active === "getting-started")
+		return (
+			<div className={styles.resourceContent}>
+				<div className={styles.resourceCopy}>
+					<p className={styles.eyebrow}>Make room for better records</p>
+					<h3>
+						Your company.
+						<br />
+						<span>Your workspace.</span>
+					</h3>
+					<p>
+						Start with the details that make your accounting yours. Then bring your transactions and
+						team into the same flow.
+					</p>
+					<Link href="/register" className={styles.button}>
+						Create an account <Arrow />
+					</Link>
+				</div>
+				<div className={styles.setupList}>
+					{steps.map((step, index) => (
+						<div key={step.title}>
+							<span>0{index + 1}</span>
+							<div>
+								<h4>{step.title}</h4>
+								<p>{step.description}</p>
+							</div>
+						</div>
+					))}
+					<a href="mailto:inquiries@quanbyit.com" className={styles.textLink}>
+						Talk to Quanby about onboarding <Arrow />
+					</a>
+				</div>
+			</div>
+		)
+	return (
+		<div className={styles.resourceContent}>
+			<div className={styles.resourceCopy}>
+				<p className={styles.eyebrow}>Bring your work into focus</p>
+				<h3>
+					From records.
+					<br />
+					<span>To review.</span>
+				</h3>
+				<p>
+					Work through your books and prepare financial reports with the context of your company
+					records. Print or export supported outputs.
+				</p>
+				<a href="#features" className={styles.button}>
+					See supported records <Arrow />
+				</a>
+			</div>
+			<div className={styles.reportList}>
+				<p>YOUR REPORTING WORKSPACE</p>
+				{[
+					"Trial balance",
+					"Income statement",
+					"Balance sheet",
+					"Cash flow statement",
+					"Supported BIR forms",
+				].map((report, index) => (
+					<div key={report}>
+						<span>0{index + 1}</span>
+						<strong>{report}</strong>
+						<ModuleIcon kind="reports" />
+					</div>
+				))}
+				<small>Prepare outputs for review. Filing is a separate step.</small>
+			</div>
+		</div>
 	)
 }
 
 export function AccountingSections() {
+	const [activeResource, setActiveResource] = useState<ResourceTab>("overview")
+	const [category, setCategory] = useState<Category>("General")
+	const [query, setQuery] = useState("")
+	const resourceId = useId()
+	const searchId = useId()
+	const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
+	const normalizedQuery = query.trim().toLowerCase()
+	const filteredFaqs = faqs.filter(
+		faq =>
+			faq.category === category &&
+			`${faq.question} ${faq.answer}`.toLowerCase().includes(normalizedQuery)
+	)
+
 	return (
 		<>
-			<section id="overview" className={styles.section} aria-labelledby="accounting-overview-title">
-				<div className={styles.container}>
-					<div className={styles.overviewIntro} data-landing-reveal="">
-						<p className={styles.eyebrow}>One connected workspace</p>
-						<h2 id="accounting-overview-title">
-							Bring every record
-							<br />
-							<span>into focus.</span>
-						</h2>
-						<p className={styles.introDescription}>
-							Your records should tell one story. Bring invoicing, books of accounts and tax
-							preparation into the same place.
-						</p>
-						<div className={styles.headingActions}>
-							<Link href="/register" className={styles.processButton}>
-								Get started <Arrow />
-							</Link>
-							<a href="#features" className={styles.textLink}>
-								Explore the platform <Arrow />
-							</a>
-						</div>
-					</div>
-					<RecordFlowStage />
-					<div className={styles.journey}>
-						{stages.map((stage, index) => (
-							<article key={stage.kind} className={styles.stage} data-landing-reveal="">
-								<span className={styles.stageNumber}>0{index + 1}</span>
-								<h3>{stage.title}</h3>
-								<p>{stage.description}</p>
-								<ul>
-									{stage.details.map(detail => (
-										<li key={detail}>{detail}</li>
-									))}
-								</ul>
-							</article>
-						))}
-					</div>
-				</div>
-			</section>
-
-			<InvoiceShowcase />
-
 			<section
-				id="features"
-				className={`${styles.section} ${styles.featuresSection}`}
-				aria-labelledby="accounting-features-title"
+				id="overview"
+				className={`${styles.section} ${styles.overviewSection}`}
+				aria-labelledby="accounting-overview-title"
 			>
 				<div className={styles.container}>
-					<div className={styles.sectionHeading} data-landing-reveal="">
+					<div className={styles.overviewHeading} data-landing-reveal="">
 						<div>
-							<p className={styles.eyebrow}>Built around your work</p>
-							<h2 id="accounting-features-title">
-								Details that
+							<p className={styles.eyebrow}>
+								<span className={styles.statusDot} /> Connected by design
+							</p>
+							<h2 id="accounting-overview-title">
+								Your accounting,
 								<br />
-								<span>add up.</span>
+								<span>in one place.</span>
 							</h2>
 						</div>
 						<p>
-							From the first transaction to period-end review, give every part of your accounting
-							workflow a connected home.
+							From an invoice to a financial statement, keep the work moving through one connected
+							company workspace.
 						</p>
 					</div>
-					<div className={styles.capabilities}>
+					<div className={styles.capabilityStrip}>
 						{capabilities.map((capability, index) => (
-							<article key={capability.kind} className={styles.capability} data-landing-reveal="">
-								<div className={styles.capabilityTop}>
-									<span className={styles.capabilityIcon}>
-										<ModuleIcon kind={capability.kind} />
-									</span>
-									<span className={styles.capabilityIndex}>0{index + 1}</span>
+							<article key={capability.title}>
+								<div>
+									<ModuleIcon kind={capability.kind} />
+									<span>0{index + 1}</span>
 								</div>
 								<h3>{capability.title}</h3>
 								<p>{capability.description}</p>
@@ -378,50 +390,88 @@ export function AccountingSections() {
 			</section>
 
 			<section
+				id="resources"
+				className={`${styles.section} ${styles.resourceSection}`}
+				aria-labelledby="accounting-resources-title"
+			>
+				<div className={styles.container}>
+					<div className={styles.centerHeading} data-landing-reveal="">
+						<p className={styles.eyebrow}>Meet your accounting workspace</p>
+						<h2 id="accounting-resources-title">
+							A clearer way
+							<br />
+							<span>to work.</span>
+						</h2>
+						<p>Take a look around. See how your records, books, and reporting can come together.</p>
+					</div>
+					<div
+						className={styles.resourceTabs}
+						role="tablist"
+						aria-label="Explore the accounting platform"
+					>
+						{resourceTabs.map((tab, index) => (
+							<button
+								key={tab.id}
+								type="button"
+								role="tab"
+								id={`${resourceId}-${tab.id}-tab`}
+								aria-controls={`${resourceId}-panel`}
+								aria-selected={activeResource === tab.id}
+								tabIndex={activeResource === tab.id ? 0 : -1}
+								ref={element => {
+									tabRefs.current[index] = element
+								}}
+								onClick={() => setActiveResource(tab.id)}
+								onKeyDown={event => {
+									let next: number | undefined
+									if (event.key === "ArrowRight") next = (index + 1) % resourceTabs.length
+									if (event.key === "ArrowLeft")
+										next = (index - 1 + resourceTabs.length) % resourceTabs.length
+									if (event.key === "Home") next = 0
+									if (event.key === "End") next = resourceTabs.length - 1
+									if (next !== undefined) {
+										event.preventDefault()
+										setActiveResource(resourceTabs[next]!.id)
+										tabRefs.current[next]?.focus()
+									}
+								}}
+							>
+								{tab.label}
+							</button>
+						))}
+					</div>
+					<div
+						id={`${resourceId}-panel`}
+						role="tabpanel"
+						aria-labelledby={`${resourceId}-${activeResource}-tab`}
+						tabIndex={0}
+						className={styles.resourcePanel}
+					>
+						<ResourceContent active={activeResource} />
+					</div>
+				</div>
+			</section>
+
+			<section
 				id="how-it-works"
-				className={`${styles.section} ${styles.processSection}`}
+				className={`${styles.section} ${styles.stepsSection}`}
 				aria-labelledby="accounting-process-title"
 			>
 				<span id="workflow" className={styles.anchorAlias} aria-hidden="true" />
 				<div className={styles.container}>
-					<div className={styles.sectionHeading} data-landing-reveal="">
-						<div>
-							<p className={styles.eyebrow}>A practical way forward</p>
-							<h2 id="accounting-process-title">
-								From the first
-								<br />
-								<span>entry, forward.</span>
-							</h2>
-						</div>
-						<p>
-							Set up your company, build the record, then review with the context you need. A
-							straightforward flow for the work that matters.
-						</p>
+					<div className={styles.stepsHeading} data-landing-reveal="">
+						<p className={styles.eyebrow}>A practical place to begin</p>
+						<h2 id="accounting-process-title">How it works.</h2>
 					</div>
-					<ol className={styles.processList}>
+					<ol className={styles.steps}>
 						{steps.map((step, index) => (
-							<li key={step.title} data-landing-reveal="">
-								<div className={styles.processTop}>
-									<span>0{index + 1}</span>
-									<Arrow />
-								</div>
-								<p className={styles.processLabel}>{step.label}</p>
+							<li key={step.title}>
+								<span>0{index + 1}</span>
 								<h3>{step.title}</h3>
 								<p>{step.description}</p>
 							</li>
 						))}
 					</ol>
-					<div className={styles.processFoot} data-landing-reveal="">
-						<p>Give your accounting work a more connected home.</p>
-						<div>
-							<Link href="/register" className={styles.processButton}>
-								Create your workspace <Arrow />
-							</Link>
-							<a href="mailto:inquiries@quanbyit.com" className={styles.textLink}>
-								Talk to our team <Arrow />
-							</a>
-						</div>
-					</div>
 				</div>
 			</section>
 
@@ -430,33 +480,123 @@ export function AccountingSections() {
 				className={`${styles.section} ${styles.faqSection}`}
 				aria-labelledby="accounting-faq-title"
 			>
-				<div className={`${styles.container} ${styles.faqLayout}`}>
-					<div className={styles.faqIntro} data-landing-reveal="">
-						<p className={styles.eyebrow}>Good questions. Clear answers.</p>
-						<h2 id="accounting-faq-title">
-							Before
-							<br />
-							<span>you begin.</span>
-						</h2>
-						<p>A little more about the platform, reporting, and getting started.</p>
+				<div className={styles.container}>
+					<div className={styles.centerHeading} data-landing-reveal="">
+						<p className={styles.eyebrow}>Questions, answered</p>
+						<h2 id="accounting-faq-title">Before you begin.</h2>
+						<p>A little more about the platform, your records, and getting your team started.</p>
+					</div>
+					<div className={styles.faqControls}>
+						<label htmlFor={searchId}>Search FAQs</label>
+						<div className={styles.searchField}>
+							<svg
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								strokeWidth="1.5"
+								aria-hidden="true"
+							>
+								<circle cx="10.5" cy="10.5" r="6.5" />
+								<path d="m16 16 5 5" />
+							</svg>
+							<input
+								id={searchId}
+								type="search"
+								value={query}
+								onChange={event => setQuery(event.target.value)}
+								placeholder="Search questions…"
+							/>
+						</div>
+						<div
+							className={styles.categories}
+							role="group"
+							aria-label="Filter frequently asked questions"
+						>
+							{categories.map(item => (
+								<button
+									key={item}
+									type="button"
+									aria-pressed={category === item}
+									onClick={() => setCategory(item)}
+								>
+									{item}
+								</button>
+							))}
+						</div>
+					</div>
+					<div className={styles.faqStatus}>
+						<p role="status">
+							{filteredFaqs.length} {filteredFaqs.length === 1 ? "answer" : "answers"} in {category}
+						</p>
+						{query ? (
+							<button type="button" onClick={() => setQuery("")}>
+								Clear search
+							</button>
+						) : null}
+					</div>
+					<div className={styles.faqList}>
+						{filteredFaqs.length ? (
+							filteredFaqs.map(faq => (
+								<details key={faq.question} className={styles.faqItem}>
+									<summary>
+										<span>{faq.question}</span>
+										<span className={styles.faqPlus} aria-hidden="true" />
+									</summary>
+									<p>{faq.answer}</p>
+								</details>
+							))
+						) : (
+							<div className={styles.emptySearch}>
+								<h3>No matching questions.</h3>
+								<p>Try a shorter search or choose another category.</p>
+							</div>
+						)}
+					</div>
+					<div className={styles.faqContact}>
+						<p>Still have questions? Let’s talk about your accounting workflow.</p>
 						<a href="mailto:inquiries@quanbyit.com" className={styles.textLink}>
 							Ask the Quanby team <Arrow />
 						</a>
 					</div>
-					<div className={styles.faqList}>
-						{faqs.map((faq, index) => (
-							<details key={faq.question} className={styles.faqItem} data-landing-reveal="">
-								<summary>
-									<span className={styles.faqIndex}>0{index + 1}</span>
-									<span>{faq.question}</span>
-									<span className={styles.faqPlus} aria-hidden="true" />
-								</summary>
-								<p>{faq.answer}</p>
-							</details>
+				</div>
+			</section>
+
+			<section
+				id="solutions"
+				className={`${styles.section} ${styles.pathsSection}`}
+				aria-labelledby="accounting-paths-title"
+			>
+				<div className={styles.container}>
+					<div className={styles.centerHeading} data-landing-reveal="">
+						<p className={styles.eyebrow}>Built around your work</p>
+						<h2 id="accounting-paths-title">
+							How can Quanby
+							<br />
+							<span>help you?</span>
+						</h2>
+						<p>Choose your path. Find a more connected way forward.</p>
+					</div>
+					<div className={styles.paths}>
+						{paths.map((path, index) => (
+							<article key={path.title}>
+								<div className={styles.pathTop}>
+									<span className={styles.pathIcon}>
+										<ModuleIcon kind={path.kind} />
+									</span>
+									<span>0{index + 1}</span>
+								</div>
+								<h3>{path.title}</h3>
+								<p>{path.description}</p>
+								<a href={path.href}>
+									{path.label}
+									<Arrow />
+								</a>
+							</article>
 						))}
 					</div>
 				</div>
 			</section>
+			<AccountingSolutions />
 		</>
 	)
 }

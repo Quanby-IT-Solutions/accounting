@@ -15,9 +15,10 @@ const offices = [
 
 const explore = [
 	{ label: "Platform overview", href: "#overview" },
-	{ label: "Invoicing", href: "#invoice" },
-	{ label: "Capabilities", href: "#features" },
 	{ label: "How it works", href: "#how-it-works" },
+	{ label: "For your business", href: "#for-business" },
+	{ label: "For accountants", href: "#for-accountants" },
+	{ label: "Invoicing & records", href: "#features" },
 	{ label: "FAQs", href: "#faqs" },
 ]
 
@@ -93,7 +94,7 @@ export function LandingFooter() {
 							<QAccountingBrand />
 						</a>
 						<p className={styles.description}>
-							Connected records. Clearer books.
+							Your business. Accounted for.
 							<span>
 								Invoicing, accounting, and BIR form preparation for Philippine businesses.
 							</span>

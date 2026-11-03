@@ -8,14 +8,34 @@ import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 import { useLandingMotion } from "../lib/use-landing-motion"
 import styles from "./accounting-landing.module.css"
 import { AccountingSections } from "./accounting-sections"
-import { HeroWorkspace } from "./hero-workspace"
+import { HeroAccountingScene } from "./hero-accounting-scene"
 import { LandingFooter } from "./landing-footer"
 
 const navigation = [
 	{ label: "Platform", href: "#overview" },
-	{ label: "Invoicing", href: "#invoice" },
-	{ label: "Capabilities", href: "#features" },
+	{ label: "How it works", href: "#how-it-works" },
+	{ label: "For business", href: "#for-business" },
 	{ label: "FAQs", href: "#faqs" },
+	{ label: "Contact", href: "#contact" },
+]
+
+const benefits = [
+	{
+		title: "Built around your business",
+		description: "Company details, accounts, and tax settings in one workspace.",
+	},
+	{
+		title: "Keep the record connected",
+		description: "Follow invoices and payments through your journals and ledger.",
+	},
+	{
+		title: "Less back-and-forth",
+		description: "Bring source documents and reporting into the same workflow.",
+	},
+	{
+		title: "A place for your team",
+		description: "Give each team member assigned company access and permissions.",
+	},
 ]
 
 function Arrow({ diagonal = false }: { diagonal?: boolean }) {
@@ -131,88 +151,50 @@ export function AccountingLanding() {
 			<main id="main" tabIndex={-1}>
 				<section className={styles.hero} aria-labelledby="hero-title" id="home">
 					<div className={styles.heroContainer}>
-						<div className={styles.heroIntro}>
-							<p className={styles.heroEyebrow} data-landing-reveal="">
-								<span aria-hidden="true" />
-								Accounting, connected.
-							</p>
+						<div className={styles.heroLayout}>
 							<div className={styles.heroContent} data-landing-reveal="">
+								<p className={styles.heroEyebrow}>
+									<span aria-hidden="true" /> Connected. Clear. In control.
+								</p>
+								<h1 id="hero-title" className={styles.heroTitle}>
+									Your business.
+									<br />
+									Accounted for.
+								</h1>
 								<p className={styles.heroSubtitle}>
-									The accounting workspace that brings every invoice, payment, and journal entry
-									into a clearer picture of your business.
+									Manage invoices, payments, books of accounts, and financial reports in one
+									connected workspace built for Philippine businesses.
 								</p>
 								<div className={styles.heroActions}>
 									<Link href="/register" className={styles.heroPrimary}>
-										Get started <Arrow />
+										Create your account <Arrow />
 									</Link>
-									<a href="#overview" className={styles.heroSecondary}>
-										Explore the platform <Arrow diagonal />
+									<a href="mailto:inquiries@quanbyit.com" className={styles.heroSecondary}>
+										Talk to our team <Arrow diagonal />
 									</a>
 								</div>
 								<p className={styles.heroNote}>
-									Built for Philippine businesses. Powered by Quanby.
+									Already have a workspace?{" "}
+									<Link href="/login">
+										Log in to Quanby <span aria-hidden="true">↗</span>
+									</Link>
 								</p>
 							</div>
+							<div className={styles.heroVisual} data-landing-reveal="">
+								<HeroAccountingScene />
+							</div>
 						</div>
-						<h1 id="hero-title" className={styles.heroTitle} data-landing-reveal="">
-							<span className={styles.heroTitleLine}>
-								Every peso.
-								<span className={styles.heroObject} aria-hidden="true">
-									<span className={styles.calculator}>
-										<span className={styles.calculatorScreen}>₱</span>
-										<span className={styles.calculatorKeys}>
-											{Array.from({ length: 9 }, (_, i) => (
-												<span key={i} />
-											))}
-										</span>
+						<ul className={styles.heroBenefits} aria-label="A more connected way to work">
+							{benefits.map((benefit, index) => (
+								<li key={benefit.title}>
+									<span className={styles.benefitIndex}>
+										0{index + 1} <Arrow diagonal />
 									</span>
-									<span className={styles.coin}>₱</span>
-								</span>
-							</span>
-							<span className={styles.heroTitleTail}>Accounted for.</span>
-						</h1>
-						<div className={styles.heroVisual} data-landing-reveal="">
-							<HeroWorkspace />
-						</div>
-						<div className={styles.heroFoot}>
-							<p>
-								One connected workflow.
-								<br />
-								<span>A clearer way to work.</span>
-							</p>
-							<ol className={styles.heroDetails} aria-label="Your connected accounting workflow">
-								<li>
-									<a href="#invoice">
-										<span>01</span>
-										<div>
-											<strong>Create with confidence</strong>
-											<small>Invoices & collections</small>
-										</div>
-										<Arrow diagonal />
-									</a>
+									<strong>{benefit.title}</strong>
+									<p>{benefit.description}</p>
 								</li>
-								<li>
-									<a href="#features">
-										<span>02</span>
-										<div>
-											<strong>Keep the books connected</strong>
-											<small>Journals & the general ledger</small>
-										</div>
-										<Arrow diagonal />
-									</a>
-								</li>
-								<li>
-									<a href="#how-it-works">
-										<span>03</span>
-										<div>
-											<strong>See the bigger picture</strong>
-											<small>Financial reports & BIR forms</small>
-										</div>
-										<Arrow diagonal />
-									</a>
-								</li>
-							</ol>
-						</div>
+							))}
+						</ul>
 					</div>
 				</section>
 
@@ -221,11 +203,11 @@ export function AccountingLanding() {
 				<section className={styles.finalCta} aria-labelledby="start-title" id="get-started">
 					<div className={styles.ctaInner}>
 						<div data-landing-reveal="">
-							<p className={styles.ctaEyebrow}>One workspace. Your next step.</p>
+							<p className={styles.ctaEyebrow}>Ready when you are.</p>
 							<h2 id="start-title">
-								Your next chapter.
+								Clearer records.
 								<br />
-								<span>Accounted for.</span>
+								<span>More possibility.</span>
 							</h2>
 							<p className={styles.ctaDescription}>
 								Connect your invoices, accounting records, and reports with Quanby Computerized
