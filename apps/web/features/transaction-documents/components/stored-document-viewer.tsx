@@ -20,6 +20,7 @@ const eventLabels: Record<string, string> = {
 	draft_updated: "Draft edited",
 	posted: "Issued",
 	invoice_posted: "Issued",
+	current_record_preserved: "Current record preserved",
 	payment_recorded: "Payment recorded",
 	payment_reversed: "Payment reversed",
 	discount_updated: "Discount updated",
@@ -239,7 +240,7 @@ export function StoredDocumentViewer({
 	}
 
 	return (
-		<div className="min-w-0 max-w-full space-y-3">
+		<div className="max-w-full min-w-0 space-y-3">
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<div className="text-sm font-medium">Saved {label} PDF</div>
 				<div className="flex items-center gap-2">

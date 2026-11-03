@@ -76,6 +76,51 @@ that it has no archived document. Existing supplier attachments and canonical
 QLegal PDF links remain supported. Historical backfill requires a separate
 reviewed import with explicit provenance.
 
+### Preserve current legacy invoice records explicitly
+
+After taking and verifying a database backup and installing the archive schema,
+an operator can queue a **current** snapshot of each legacy invoice that has no
+invoice archive. This is a preservation of the record as it exists now, not a
+reconstruction of its original issuance or any historical payment receipt.
+The command does not change invoice amounts, statuses, payments, journals,
+numbering, or other source records. It is not a substitute for a complete
+database backup or an inventory of existing uploaded files.
+
+The command defaults to an aggregate, read-only preview. It requires an explicit
+database name and refuses a different connected database. Use the deployment's
+existing private environment; do not place a database URL or credentials in the
+command arguments. For example, using the existing hybrid Compose profile:
+
+```sh
+docker compose -p qaccounting-hybrid --env-file .env \
+  -f docker-compose.yml -f docker-compose.hybrid.yml \
+  run --rm --no-deps -T --entrypoint node backend \
+  apps/backend/dist/modules/document-archive/preserve-current-invoices-command.js \
+  --expected-database accounting_pos --company-id YOUR_COMPANY_ID
+```
+
+Use the actual database and company identifier. To apply the reviewed preview,
+repeat it with `--apply --actor-id OPERATOR_IDENTIFIER`. An apply requires either
+`--company-id` or the explicit `--all-companies` flag; they cannot be combined.
+The operator identifier is stored as provenance. The fixed document event is
+`current_record_preserved`, and its creation timestamp is the current database
+time. Neither field claims that the snapshot was captured at the original sale.
+
+Each invoice is handled in a short transaction: lock its source row, recheck that
+it still has no invoice archive, then call the normal immutable snapshot capture.
+Concurrent command runs serialize on that row, and rerunning skips invoices
+already captured. Existing archived documents remain untouched. If a capture
+fails, that invoice's snapshot transaction rolls back and the command stops with
+aggregate progress; earlier committed snapshots remain queued, so it can be
+rerun safely. Only the command's dedicated database pool is closed.
+
+The command reports queued snapshots, **not completed file uploads**. It does
+not bootstrap the application, start financial schedulers, render PDFs, alter
+storage configuration, apply migrations, or create historical payment/refund
+receipts. The normally running document worker prepares the pending PDFs in the
+configured storage and verifies their content. Check the queue and saved document
+downloads afterward before claiming that all files are stored and viewable.
+
 ## Deploy the additive schema before the new backend
 
 The migration creates the archive table, indexes and immutable-snapshot trigger.
