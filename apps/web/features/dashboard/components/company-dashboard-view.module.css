@@ -16,12 +16,14 @@
 .panel {
 	min-width: 0;
 	border: 1px solid var(--border);
-	border-radius: 16px;
+	border-radius: 14px;
 	background: var(--card);
+	box-shadow: var(--workspace-card-shadow, 0 1px 3px rgb(15 23 42 / 4%));
 }
 
 .metric {
-	padding: 20px;
+	min-height: 170px;
+	padding: 22px;
 	transition: border-color 180ms ease;
 }
 
@@ -38,21 +40,21 @@
 
 .metricHeading h2 {
 	font-size: 13px;
-	font-weight: 500;
+	font-weight: 550;
 	line-height: 1.4;
 	color: var(--muted-foreground);
 }
 
 .metricIcon {
 	display: grid;
-	width: 32px;
-	height: 32px;
+	width: 34px;
+	height: 34px;
 	flex-shrink: 0;
 	place-items: center;
-	border: 1px solid color-mix(in srgb, var(--primary) 9%, transparent);
+	border: 1px solid color-mix(in srgb, var(--primary) 12%, var(--border));
 	border-radius: 10px;
 	color: var(--primary);
-	background: color-mix(in srgb, var(--primary) 5%, var(--card));
+	background: color-mix(in srgb, var(--primary) 7%, var(--card));
 }
 
 .metricIcon svg {
@@ -64,9 +66,9 @@
 	display: flex;
 	align-items: baseline;
 	gap: 7px;
-	margin-top: 14px;
-	font-size: clamp(24px, 1.7vw, 30px);
-	font-weight: 650;
+	margin-top: 18px;
+	font-size: clamp(26px, 1.8vw, 32px);
+	font-weight: 675;
 	letter-spacing: -1px;
 	font-variant-numeric: tabular-nums;
 	line-height: 1.25;
@@ -82,7 +84,7 @@
 
 .metricHelper {
 	max-width: 29ch;
-	margin-top: 9px;
+	margin-top: 10px;
 	color: var(--muted-foreground);
 	font-size: 12px;
 	line-height: 1.6;
@@ -104,10 +106,12 @@
 	align-items: flex-start;
 	justify-content: space-between;
 	gap: 12px;
+	border-bottom: 1px solid var(--border);
+	padding-bottom: 16px;
 }
 
 .panelHeading h2 {
-	font-size: 15px;
+	font-size: 16px;
 	font-weight: 650;
 	letter-spacing: -0.25px;
 	line-height: 1.5;
@@ -127,15 +131,15 @@
 	padding: 5px 9px;
 	font-size: 11px;
 	line-height: 1.5;
-	color: var(--muted-foreground);
-	background: color-mix(in srgb, var(--muted) 20%, var(--card));
+	color: var(--foreground);
+	background: var(--muted);
 }
 
 .chartSummary {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 12px 36px;
-	margin-top: 22px;
+	margin-top: 18px;
 }
 
 .chartSummary > div {
@@ -165,8 +169,8 @@
 }
 
 .chartSummary strong {
-	font-size: 18px;
-	font-weight: 600;
+	font-size: 20px;
+	font-weight: 650;
 	letter-spacing: -0.4px;
 	font-variant-numeric: tabular-nums;
 }
@@ -203,6 +207,11 @@
 
 .calendar {
 	padding-bottom: 18px;
+}
+
+.calendar .panelHeading {
+	border-bottom: 0;
+	padding-bottom: 0;
 }
 
 .calendarIcon {
@@ -277,7 +286,7 @@
 }
 
 .clientList {
-	margin-top: 17px;
+	margin-top: 4px;
 }
 
 .clientList > div {
@@ -301,6 +310,11 @@
 	font-variant-numeric: tabular-nums;
 }
 
+.clientList > div:first-child,
+.outstandingItem:first-child {
+	border-top: 0;
+}
+
 .recent {
 	padding-inline: 0;
 	padding-bottom: 6px;
@@ -314,7 +328,7 @@
 	min-width: 0;
 	max-width: 100%;
 	overflow-x: auto;
-	margin-top: 18px;
+	margin-top: 0;
 	overscroll-behavior-inline: contain;
 }
 
@@ -333,12 +347,12 @@
 
 .salesTable th {
 	padding: 10px 12px;
-	border-block: 1px solid var(--border);
-	background: color-mix(in srgb, var(--muted) 20%, var(--card));
-	font-weight: 500;
+	border-bottom: 1px solid var(--border);
+	background: var(--muted);
+	font-weight: 600;
 	font-size: 11px;
 	white-space: nowrap;
-	color: var(--muted-foreground);
+	color: var(--foreground);
 }
 
 .salesTable th:first-child,
@@ -406,7 +420,7 @@
 }
 
 .outstandingList {
-	margin-top: 17px;
+	margin-top: 4px;
 }
 
 .outstandingItem {
@@ -531,7 +545,8 @@
 
 	.metric {
 		padding: 14px;
-		border-radius: calc(var(--radius) - 4px);
+		min-height: 160px;
+		border-radius: 12px;
 	}
 
 	.metricHeading {
@@ -570,6 +585,10 @@
 
 	.panel {
 		padding: 18px;
+	}
+
+	.panelHeading {
+		padding-bottom: 14px;
 	}
 
 	.analyticsGrid,

@@ -25,12 +25,14 @@
 	--brand-navy: #214984;
 	--brand-red: #ff4040;
 	--brand-gold: #ffc038;
-	--workspace-background: #f5f7fb;
+	--workspace-background: #eef2f7;
 	--workspace-surface: #ffffff;
-	--workspace-sidebar: #fafbfd;
-	--workspace-muted: #eef2f8;
-	--workspace-border: #e1e7f0;
-	--workspace-input: #cfd9e8;
+	--workspace-header: #ffffff;
+	--workspace-sidebar: #f8fafc;
+	--workspace-muted: #e8eef6;
+	--workspace-border: #d4deea;
+	--workspace-input: #c6d2e2;
+	--workspace-card-shadow: 0 1px 2px rgb(18 36 64 / 4%), 0 3px 10px rgb(18 36 64 / 2%);
 	/* Login surface tokens. Keep the login visual language in the global theme. */
 	/* Quanby Computerized Accounting System login theme: Quanby navy with red and gold accounting accents. */
 	--auth-background: #f4f7fb;
@@ -168,11 +170,13 @@
 .dark {
 	color-scheme: dark;
 	--workspace-background: #0d1522;
-	--workspace-surface: #131e2f;
+	--workspace-surface: #172335;
+	--workspace-header: #131e2f;
 	--workspace-sidebar: #101a29;
-	--workspace-muted: #1c2a3e;
-	--workspace-border: #29384e;
-	--workspace-input: #3b4e69;
+	--workspace-muted: #223148;
+	--workspace-border: #34455e;
+	--workspace-input: #465b78;
+	--workspace-card-shadow: 0 1px 2px rgb(0 0 0 / 15%), 0 3px 10px rgb(0 0 0 / 8%);
 	--auth-background: #0b1526;
 	--auth-foreground: #edf3fc;
 	--auth-surface: #162338;

@@ -1,5 +1,5 @@
 .sidebar {
-	--sidebar: var(--workspace-background);
+	--sidebar: var(--workspace-sidebar);
 	--sidebar-foreground: var(--foreground);
 	--sidebar-border: var(--workspace-border);
 	--sidebar-accent: #2f6bd5;
@@ -81,7 +81,7 @@
 	gap: 10px;
 	border: 1px solid var(--sidebar-border);
 	border-radius: 11px;
-	background: transparent;
+	background: var(--workspace-surface);
 	color: var(--sidebar-foreground);
 	box-shadow: none;
 	transition:
@@ -407,7 +407,7 @@
 	gap: 10px;
 	border: 1px solid var(--sidebar-border);
 	border-radius: 12px;
-	background: transparent;
+	background: var(--workspace-surface);
 	color: var(--sidebar-foreground);
 	transition:
 		background 180ms ease,
