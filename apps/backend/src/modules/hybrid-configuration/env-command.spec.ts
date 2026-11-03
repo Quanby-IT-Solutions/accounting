@@ -227,6 +227,45 @@ describe("root env deployment settings", () => {
 			expect(readFileSync(path.join(root, ".env.hybrid.laptop"), "utf8")).toBe(profile)
 		}))
 
+	it("keeps the current AWS gateway and OCR settings while importing stable legacy credentials", () =>
+		fixture(root => {
+			const profile = buildHybridEnvironment("aws", backend, {}).replace(
+				"GATEWAY_PORT='3001'",
+				"GATEWAY_PORT='3999'"
+			)
+			writeFileSync(path.join(root, ".env.hybrid"), profile)
+			const filename = path.join(root, ".env")
+			const ocrToken = "a".repeat(64)
+			writeFileSync(
+				filename,
+				[
+					"APP_URL=https://qaccounting.quanbyit.com",
+					"GATEWAY_BIND=0.0.0.0",
+					"GATEWAY_PORT=3001",
+					`PADDLEOCR_TOKEN=${ocrToken}`,
+				].join("\n")
+			)
+			const args = ["--target", "aws", "--root", root]
+			expect(runHybridConfigurationCommand(args).status).toBe("updated")
+			const merged = readFileSync(filename, "utf8")
+			const actual = parseEnv(merged)
+			const previous = parseEnv(profile)
+			expect(actual.GATEWAY_BIND).toBe("0.0.0.0")
+			expect(actual.GATEWAY_PORT).toBe("3001")
+			expect(actual.PADDLEOCR_TOKEN).toBe(ocrToken)
+			for (const key of [
+				"STORAGE_MIRROR_NODE_ID",
+				"HYBRID_DATABASE_URL",
+				"HYBRID_REALTIME_DATABASE_URL",
+				"LOCAL_STORAGE_TOKEN",
+				"LOCAL_MIRROR_ADMIN_PASSWORD",
+				"LOCAL_MIRROR_APP_PASSWORD",
+			])
+				expect(actual[key]).toBe(previous[key])
+			expect(runHybridConfigurationCommand(args).status).toBe("updated")
+			expect(readFileSync(filename, "utf8")).toBe(merged)
+		}))
+
 	it("does not reuse a root profile's disk identity for the other target", () =>
 		fixture(root => {
 			runHybridConfigurationCommand(["--target", "laptop", "--root", root])

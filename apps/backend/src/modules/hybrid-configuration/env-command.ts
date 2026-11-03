@@ -257,6 +257,8 @@ export function runHybridConfigurationCommand(args: string[]) {
 		const sameTarget = root.STORAGE_MIRROR_NODE_ID ? root : profile
 		for (const key of ["APP_URL", "GATEWAY_BIND", "GATEWAY_PORT", "BACKGROUND_JOBS_ENABLED"])
 			if (sameTarget[key]) updates[key] = sameTarget[key]!
+		// The current host's explicit gateway binding wins over an imported profile.
+		for (const key of ["GATEWAY_BIND", "GATEWAY_PORT"]) if (root[key]) updates[key] = root[key]!
 		updates.NEXT_PUBLIC_APP_URL = updates.APP_URL!
 		updates.NEXT_PUBLIC_API_BASE_URL = `${updates.APP_URL}/api`
 		updates.NEXT_PUBLIC_API_VERSION = "v1"
