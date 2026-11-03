@@ -1,6 +1,6 @@
 .workspace {
 	--card: var(--workspace-background);
-	--sidebar: var(--workspace-sidebar);
+	--sidebar: var(--workspace-background);
 	--muted: var(--workspace-muted);
 	--border: var(--workspace-border);
 	--input: var(--workspace-input);

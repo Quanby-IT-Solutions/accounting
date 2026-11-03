@@ -1,18 +1,19 @@
 .sidebar {
-	--sidebar: #10243e;
-	--sidebar-foreground: #d8e5f8;
-	--sidebar-border: #2b405c;
-	--sidebar-accent: #213c5d;
+	--sidebar: var(--workspace-background);
+	--sidebar-foreground: var(--foreground);
+	--sidebar-border: var(--workspace-border);
+	--sidebar-accent: #2f6bd5;
 	--sidebar-accent-foreground: #ffffff;
 	--sidebar-primary: #2f6bd5;
 	--sidebar-primary-foreground: #ffffff;
-	--sidebar-ring: #9bc9ff;
-	--muted-foreground: #a7b9d3;
+	--sidebar-ring: var(--ring);
+	--nav-muted: var(--muted-foreground);
+	--nav-quiet: color-mix(in srgb, var(--foreground) 4%, transparent);
 	--nav-ease: cubic-bezier(0.22, 1, 0.36, 1);
 	border-right: 1px solid var(--sidebar-border);
 	background: var(--sidebar);
 	color: var(--sidebar-foreground);
-	box-shadow: 6px 0 24px rgb(10 28 51 / 7%);
+	box-shadow: none;
 	font-family:
 		"Workspace Inter",
 		-apple-system,
@@ -23,26 +24,13 @@
 
 .sidebar [data-slot="sidebar-inner"],
 .sidebar[data-mobile="true"] {
-	background:
-		radial-gradient(ellipse at 0 0, rgb(57 112 178 / 24%), transparent 55%),
-		linear-gradient(175deg, #132d4b 0%, #10243e 45%, #101f35 100%);
+	background: var(--sidebar);
 }
 
 .header {
 	position: relative;
 	gap: 0;
 	padding: 24px 16px 20px;
-}
-
-.header::before {
-	position: absolute;
-	top: 0;
-	right: 20px;
-	left: 20px;
-	height: 2px;
-	border-radius: 0 0 3px 3px;
-	background: linear-gradient(90deg, #70b8ff, #477ada 65%, transparent);
-	content: "";
 }
 
 .brandLink {
@@ -59,22 +47,27 @@
 }
 
 .brandLink [data-slot="brand-logo"] {
-	border-color: rgb(255 255 255 / 28%);
-	box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+	border-color: var(--sidebar-border);
+	box-shadow: none;
 }
 
 .brandLink [data-slot="brand-name"] {
-	color: #ffffff;
+	color: var(--sidebar-foreground);
 	font-weight: 600;
 	line-height: 1.35;
 }
 
 .brandLink [data-slot="brand-tagline"] {
-	color: #acbfd9;
+	color: var(--nav-muted);
 }
 
 .brandLink:hover {
-	background: rgb(255 255 255 / 5%);
+	background: var(--sidebar-primary);
+}
+
+.brandLink:hover [data-slot="brand-name"],
+.brandLink:hover [data-slot="brand-tagline"] {
+	color: #ffffff;
 }
 
 .quickActionMenu {
@@ -86,11 +79,11 @@
 	min-height: 44px;
 	padding: 11px 13px;
 	gap: 10px;
-	border: 1px solid rgb(255 255 255 / 75%);
+	border: 1px solid var(--sidebar-border);
 	border-radius: 11px;
-	background: #edf5ff;
-	color: #174478;
-	box-shadow: 0 5px 18px rgb(0 13 33 / 18%);
+	background: transparent;
+	color: var(--sidebar-foreground);
+	box-shadow: none;
 	transition:
 		background 180ms ease,
 		box-shadow 180ms ease,
@@ -102,9 +95,9 @@
 }
 
 .quickAction:hover {
-	background: #ffffff;
-	color: #123c70;
-	box-shadow: 0 7px 22px rgb(0 13 33 / 25%);
+	border-color: var(--sidebar-primary);
+	background: var(--sidebar-primary);
+	color: #ffffff;
 	transform: translateY(-1px);
 }
 
@@ -125,7 +118,7 @@
 .content {
 	overscroll-behavior: contain;
 	scrollbar-width: thin;
-	scrollbar-color: #425b7b transparent;
+	scrollbar-color: var(--sidebar-border) transparent;
 	scroll-padding-block: 16px;
 }
 
@@ -137,7 +130,7 @@
 	height: auto;
 	margin-bottom: 12px;
 	padding: 0 12px;
-	color: #8fa7c6;
+	color: var(--nav-muted);
 	font-size: 9px;
 	font-weight: 650;
 	line-height: 18px;
@@ -183,7 +176,7 @@
 	gap: 10px;
 	border: 1px solid transparent;
 	border-radius: 10px;
-	color: #c3d3e9;
+	color: var(--sidebar-foreground);
 	transition:
 		background 180ms ease,
 		border-color 180ms ease,
@@ -194,11 +187,11 @@
 .mainLink > svg:first-child {
 	width: 28px;
 	height: 28px;
-	border: 1px solid rgb(154 186 226 / 10%);
+	border: 1px solid var(--sidebar-border);
 	border-radius: 8px;
-	background: rgb(155 189 232 / 6%);
+	background: var(--nav-quiet);
 	padding: 5px;
-	color: #9bb6d9;
+	color: var(--nav-muted);
 	transition:
 		background 180ms ease,
 		color 180ms ease,
@@ -206,36 +199,30 @@
 }
 
 .mainLink:hover {
-	border-color: rgb(165 197 239 / 10%);
-	background: rgb(176 204 244 / 7%);
+	border-color: var(--sidebar-primary);
+	background: var(--sidebar-primary);
 	color: #ffffff;
 }
 
 .mainLink:hover > svg:first-child {
-	background: rgb(155 189 232 / 12%);
-	color: #dceaff;
+	border-color: rgb(255 255 255 / 18%);
+	background: rgb(255 255 255 / 12%);
+	color: #ffffff;
 	transform: translateX(1px);
 }
 
-.mainLink[data-active] {
-	border-color: #5a91e6;
-	background: linear-gradient(115deg, #3479e2, #2861bb);
+.mainLink[data-active],
+.mainLink.groupLink[data-active] {
+	border-color: var(--sidebar-primary);
+	background: var(--sidebar-primary);
 	color: #ffffff;
-	box-shadow:
-		0 4px 14px rgb(4 21 47 / 23%),
-		inset 0 1px 0 rgb(255 255 255 / 10%);
+	box-shadow: none;
 }
 
 .mainLink[data-active] > svg:first-child {
 	border-color: rgb(255 255 255 / 13%);
 	background: rgb(255 255 255 / 12%);
 	color: #ffffff;
-}
-
-.mainLink.groupLink[data-active] {
-	border-color: rgb(131 178 244 / 18%);
-	background: #1c385b;
-	box-shadow: none;
 }
 
 .mainLink .linkLabel {
@@ -255,11 +242,11 @@
 	height: 20px;
 	align-items: center;
 	justify-content: center;
-	border: 1px solid rgb(167 194 230 / 10%);
+	border: 1px solid var(--sidebar-border);
 	border-radius: 6px;
-	background: rgb(167 194 230 / 5%);
+	background: var(--nav-quiet);
 	padding-inline: 4px;
-	color: #a7bfdf;
+	color: var(--nav-muted);
 	font-size: 9px;
 	font-weight: 500;
 	font-variant-numeric: tabular-nums;
@@ -268,7 +255,7 @@
 .mainLink .chevron {
 	width: 12px;
 	height: 12px;
-	color: #88a3c5;
+	color: var(--nav-muted);
 	transition:
 		transform 260ms var(--nav-ease),
 		color 180ms ease;
@@ -276,6 +263,15 @@
 
 .chevronClosed {
 	transform: rotate(-90deg);
+}
+
+.mainLink:is(:hover, [data-active]) :is(.groupCount, .chevron) {
+	color: #ffffff;
+}
+
+.mainLink:is(:hover, [data-active]) .groupCount {
+	border-color: rgb(255 255 255 / 22%);
+	background: transparent;
 }
 
 .setupDot {
@@ -310,7 +306,7 @@
 	margin: 5px 0 10px 24px;
 	padding: 1px 0 1px 13px;
 	gap: 3px;
-	border-color: #334e70;
+	border-color: var(--sidebar-border);
 }
 
 .subLink {
@@ -322,7 +318,7 @@
 	gap: 7px;
 	border: 1px solid transparent;
 	border-radius: 8px;
-	color: #aabed9;
+	color: var(--nav-muted);
 	font-size: 12px;
 	line-height: 19px;
 	transition:
@@ -332,16 +328,17 @@
 }
 
 .subLink:hover {
-	background: rgb(176 204 244 / 7%);
-	color: #f3f7ff;
+	border-color: var(--sidebar-primary);
+	background: var(--sidebar-primary);
+	color: #ffffff;
 }
 
 .subLink[data-active] {
-	border-color: rgb(255 255 255 / 65%);
-	background: #e8f2ff;
-	color: #173e70;
+	border-color: var(--sidebar-primary);
+	background: var(--sidebar-primary);
+	color: #ffffff;
 	font-weight: 650;
-	box-shadow: 0 2px 8px rgb(0 12 31 / 12%);
+	box-shadow: none;
 }
 
 .subLink[data-active]::before {
@@ -351,7 +348,7 @@
 	left: -16px;
 	width: 3px;
 	border-radius: 2px;
-	background: #79b8ff;
+	background: var(--sidebar-primary);
 	content: "";
 }
 
@@ -366,20 +363,16 @@
 }
 
 .setupLabel {
-	color: #e7bd78;
+	color: var(--nav-muted);
 	font-size: 10px;
 	font-weight: 500;
 	line-height: 15px;
 }
 
-.subLink[data-active] .setupLabel {
-	color: #825816;
-}
-
 .itemBadge {
 	max-width: 62px;
 	flex-shrink: 0;
-	color: #91a9ca;
+	color: var(--nav-muted);
 	font-size: 9px;
 	font-weight: 400;
 	line-height: 13px;
@@ -387,13 +380,13 @@
 	white-space: normal;
 }
 
-.subLink[data-active] .itemBadge {
-	color: #4c6e99;
+.subLink:is(:hover, [data-active]) :is(.itemBadge, .setupLabel) {
+	color: #edf4ff;
 }
 
 .sectionLabel {
 	padding: 14px 10px 5px;
-	color: #8fa8c9;
+	color: var(--nav-muted);
 	font-size: 9px;
 	font-weight: 600;
 	line-height: 15px;
@@ -403,8 +396,8 @@
 
 .footer {
 	padding: 12px;
-	border-top: 1px solid rgb(143 173 213 / 13%);
-	background: rgb(7 20 38 / 22%);
+	border-top: 1px solid var(--sidebar-border);
+	background: var(--sidebar);
 }
 
 .userButton {
@@ -412,10 +405,10 @@
 	height: auto;
 	padding: 10px;
 	gap: 10px;
-	border: 1px solid rgb(157 188 228 / 13%);
+	border: 1px solid var(--sidebar-border);
 	border-radius: 12px;
-	background: rgb(157 188 228 / 5%);
-	color: #e4edfa;
+	background: transparent;
+	color: var(--sidebar-foreground);
 	transition:
 		background 180ms ease,
 		border-color 180ms ease;
@@ -423,19 +416,19 @@
 
 .userButton:hover,
 .userButton[data-popup-open] {
-	border-color: rgb(157 188 228 / 28%);
-	background: rgb(157 188 228 / 11%);
+	border-color: var(--sidebar-primary);
+	background: var(--sidebar-primary);
 	color: #ffffff;
 }
 
 .userButton [data-slot="avatar-fallback"] {
-	border: 1px solid rgb(141 182 237 / 24%);
-	background: #28466b;
-	color: #d8eaff;
+	border: 1px solid var(--sidebar-border);
+	background: var(--nav-quiet);
+	color: var(--sidebar-foreground);
 }
 
 .userButton > svg {
-	color: #9fb5d3;
+	color: var(--nav-muted);
 	transition: transform 220ms var(--nav-ease);
 }
 
@@ -462,11 +455,21 @@
 
 .userEmail {
 	overflow: hidden;
-	color: #9fb4d1;
+	color: var(--nav-muted);
 	font-size: 10px;
 	line-height: 15px;
 	white-space: nowrap;
 	text-overflow: ellipsis;
+}
+
+.userButton:is(:hover, [data-popup-open]) :is(.userEmail, svg) {
+	color: #edf4ff;
+}
+
+.userButton:is(:hover, [data-popup-open]) [data-slot="avatar-fallback"] {
+	border-color: rgb(255 255 255 / 24%);
+	background: transparent;
+	color: #ffffff;
 }
 
 .sidebar
@@ -478,17 +481,17 @@
 		.userButton,
 		[data-slot="sheet-close"]
 	):focus-visible {
-	outline: 2px solid #9bc9ff;
+	outline: 2px solid var(--sidebar-ring);
 	outline-offset: 2px;
 	box-shadow: none;
 }
 
 .sidebar [data-slot="sheet-close"] {
-	color: #c6d7ee;
+	color: var(--sidebar-foreground);
 }
 
 .sidebar [data-slot="sheet-close"]:hover {
-	background: rgb(176 204 244 / 12%);
+	background: var(--sidebar-primary);
 	color: #ffffff;
 }
 
@@ -503,11 +506,6 @@
 
 :global([data-collapsible="icon"]) .header {
 	padding: 20px 11px 16px;
-}
-
-:global([data-collapsible="icon"]) .header::before {
-	right: 12px;
-	left: 12px;
 }
 
 :global([data-collapsible="icon"]) .brandLink {
@@ -555,6 +553,10 @@
 	min-height: 32px;
 	border: 0;
 	background: transparent;
+}
+
+:global([data-collapsible="icon"]) .userButton:is(:hover, [data-popup-open]) {
+	background: var(--sidebar-primary);
 }
 
 :global([data-collapsible="icon"]) .userCopy,
