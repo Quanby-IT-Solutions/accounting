@@ -373,11 +373,11 @@
 	}
 
 	.dashboard-login-enter {
-		animation: dashboard-enter 520ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+		animation: page-shell-enter 220ms ease-out both;
 	}
 
 	.dashboard-login-card {
-		animation: dashboard-card-enter 560ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+		animation: none;
 	}
 }
 
@@ -399,26 +399,17 @@
 	}
 }
 
-@keyframes dashboard-enter {
-	from {
-		opacity: 0;
-		transform: translateY(16px);
-	}
-	to {
-		opacity: 1;
-		transform: translateY(0);
-	}
-}
-
-@keyframes dashboard-card-enter {
-	from {
-		opacity: 0;
-		transform: translateY(16px) scale(0.98);
-	}
-	to {
-		opacity: 1;
-		transform: translateY(0) scale(1);
-	}
+/* Workspace content stays still while navigation supplies the motion. These
+   hooks include legacy dashboard cards that still carry hover lift utilities. */
+.psms-module-page
+	:is(
+		[data-slot="card"],
+		[data-page-enter-role="card"],
+		[data-page-enter-role="metric"],
+		[data-page-enter-role="surface"]
+	) {
+	translate: none;
+	scale: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -8,6 +8,21 @@ import { ReceiptDocument } from "@/features/sales-invoice-official-receipt/compo
 import { landingInvoiceReceipt, landingInvoiceTemplate } from "../lib/invoice-preview-data"
 import styles from "./invoice-showcase.module.css"
 
+const invoiceDetails = [
+	{
+		title: "Make it yours",
+		description: "Your logo, registered business details and customer information.",
+	},
+	{
+		title: "Keep every line clear",
+		description: "Descriptions, quantities, unit prices and amounts in a structured layout.",
+	},
+	{
+		title: "Bring the totals together",
+		description: "A clear breakdown of sales, VAT and the final amount due.",
+	},
+]
+
 function InvoiceDocument() {
 	return (
 		<ReceiptDocument
@@ -47,15 +62,15 @@ export function InvoiceShowcase() {
 			<div className={styles.container}>
 				<div className={styles.copy}>
 					<div className={styles.intro} data-landing-reveal="">
-						<span className={styles.eyebrow}>Sales invoicing</span>
+						<span className={styles.eyebrow}>From the first line to the final total</span>
 						<h2 id="invoice-showcase-title">
-							Your business.
+							Put your business
 							<br />
-							<span>On every invoice.</span>
+							<span>on every invoice.</span>
 						</h2>
 						<p>
-							Present your business clearly, from customer details and line items to VAT and the
-							final amount due.
+							Give every transaction a clear paper trail. Business details, line items, and tax
+							breakdowns come together in a document your team can review.
 						</p>
 					</div>
 					<figure className={`${styles.showcase} ${styles.paperTray}`} data-landing-reveal="">
@@ -72,9 +87,10 @@ export function InvoiceShowcase() {
 								</svg>
 								<div>
 									<strong>Sales invoice</strong>
-									<span>Quanby Computerized Accounting System · Sample document</span>
+									<span>Document preview</span>
 								</div>
 							</div>
+							<span className={styles.sampleBadge}>Sample</span>
 							<button
 								type="button"
 								className={styles.expandButton}
@@ -82,6 +98,7 @@ export function InvoiceShowcase() {
 								onClick={openInvoice}
 							>
 								<ExpandIcon />
+								<span>Expand</span>
 							</button>
 						</figcaption>
 						<div className={styles.paperStage}>
@@ -92,28 +109,37 @@ export function InvoiceShowcase() {
 								<InvoiceDocument />
 							</div>
 						</div>
+						<div className={styles.previewFootnote}>
+							<span className={styles.previewDot} aria-hidden="true" />
+							Demonstration only. Not an issued tax document.
+						</div>
 					</figure>
 					<div className={styles.detailPanel} data-landing-reveal="">
+						<p className={styles.stageLabel}>THE SOURCE DOCUMENT</p>
+						<h3 className={styles.detailsHeading}>
+							Every detail.
+							<br />
+							In the right place.
+						</h3>
 						<ul className={styles.details} aria-label="Invoice details">
-							<li>
-								<strong>Your business identity</strong>
-								<span>Your logo, registered business and customer details.</span>
-							</li>
-							<li>
-								<strong>Clear line items</strong>
-								<span>Descriptions, quantities, unit prices and amounts.</span>
-							</li>
-							<li>
-								<strong>Totals at a glance</strong>
-								<span>A breakdown of sales, VAT and the amount due.</span>
-							</li>
+							{invoiceDetails.map((detail, index) => (
+								<li key={detail.title}>
+									<span className={styles.detailNumber} aria-hidden="true">
+										0{index + 1}
+									</span>
+									<div>
+										<strong>{detail.title}</strong>
+										<span>{detail.description}</span>
+									</div>
+								</li>
+							))}
 						</ul>
 						<div className={styles.actions}>
 							<button type="button" onClick={openInvoice}>
 								View full invoice <ExpandIcon />
 							</button>
 							<Link href="/accounting/receipt-template">
-								Open in Quanby Computerized Accounting System <ArrowIcon />
+								Open invoice workspace <ArrowIcon />
 							</Link>
 						</div>
 					</div>
@@ -168,6 +194,7 @@ export function InvoiceShowcase() {
 					id="invoice-document-viewer"
 					className={styles.dialogViewport}
 					data-actual-size={actualSize}
+					role="region"
 					tabIndex={0}
 					aria-label="Full invoice document"
 				>

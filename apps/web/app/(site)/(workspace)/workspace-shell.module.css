@@ -1,11 +1,11 @@
 .workspace {
-	--card: var(--workspace-surface);
+	--card: var(--workspace-background);
 	--sidebar: var(--workspace-sidebar);
 	--muted: var(--workspace-muted);
 	--border: var(--workspace-border);
 	--input: var(--workspace-input);
 	--sidebar-border: var(--workspace-border);
-	--shadow-xs: 0 1px 3px color-mix(in srgb, var(--foreground) 4%, transparent);
+	--shadow-xs: 0 0 #0000;
 	background: var(--workspace-background);
 	font-family:
 		"Workspace Inter",
@@ -16,8 +16,16 @@
 }
 
 .inset {
+	--background: var(--workspace-background);
 	max-width: 100%;
+	border-radius: 0;
 	background: var(--workspace-background);
+	box-shadow: none;
+}
+
+.inset :global(.psms-summary-card) {
+	background: var(--card);
+	box-shadow: none;
 }
 
 .header {
@@ -29,8 +37,7 @@
 	flex-shrink: 0;
 	align-items: center;
 	border-bottom: 1px solid var(--workspace-border);
-	background: color-mix(in srgb, var(--workspace-surface) 96%, transparent);
-	backdrop-filter: blur(16px);
+	background: var(--workspace-background);
 }
 
 .headerInner {

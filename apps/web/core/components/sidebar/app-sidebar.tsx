@@ -6,14 +6,15 @@ import { useRouter } from "next/navigation"
 import {
 	Award,
 	BookOpen,
+	ChartHistogramIcon,
 	ClipboardCheck,
 	ClipboardList,
 	File01Icon,
 	Invoice01Icon,
 	LayoutDashboard,
-	NoteIcon,
 	PlusSignIcon,
 	Settings02Icon,
+	Wallet01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import { flushSync } from "react-dom"
@@ -252,11 +253,11 @@ function getQuanbySections(
 					: []),
 				group("Setup", setup, Settings02Icon),
 				group("Source Documents", sourceDocuments, ClipboardList),
-				group("Payments", payments, NoteIcon),
+				group("Payments", payments, Wallet01Icon),
 				group("Books", books, BookOpen),
-				group("Financial Reports", financialReports, NoteIcon),
+				group("Financial Reports", financialReports, ChartHistogramIcon),
 				group("BIR Compliance", birCompliance, ClipboardCheck),
-				group("BIR Forms", birForms, NoteIcon),
+				group("BIR Forms", birForms, File01Icon),
 			],
 		},
 	]

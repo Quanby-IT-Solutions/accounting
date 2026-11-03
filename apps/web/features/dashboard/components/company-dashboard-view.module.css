@@ -18,19 +18,15 @@
 	border: 1px solid var(--border);
 	border-radius: 16px;
 	background: var(--card);
-	box-shadow: 0 2px 5px color-mix(in srgb, var(--brand-navy) 3%, transparent);
 }
 
 .metric {
 	padding: 20px;
-	transition:
-		border-color 180ms ease,
-		box-shadow 180ms ease;
+	transition: border-color 180ms ease;
 }
 
 .metric:hover {
-	border-color: color-mix(in srgb, var(--primary) 28%, var(--border));
-	box-shadow: 0 4px 14px color-mix(in srgb, var(--brand-navy) 5%, transparent);
+	border-color: color-mix(in srgb, var(--primary) 14%, var(--border));
 }
 
 .metricHeading {

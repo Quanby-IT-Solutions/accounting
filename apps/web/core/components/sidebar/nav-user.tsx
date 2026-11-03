@@ -1,7 +1,14 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { BadgeCheck, LogoutIcon, Settings01Icon, UnfoldMoreIcon } from "@hugeicons/core-free-icons"
+import {
+	BadgeCheck,
+	LogoutIcon,
+	Moon02Icon,
+	Settings01Icon,
+	Sun03Icon,
+	UnfoldMoreIcon,
+} from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useTheme } from "next-themes"
 
@@ -103,7 +110,7 @@ export function NavUser({ session }: { session: AuthSession }) {
 						<DropdownMenuSeparator />
 						<DropdownMenuGroup>
 							<DropdownMenuItem onClick={() => setTheme(isDarkMode ? "light" : "dark")}>
-								<HugeiconsIcon icon={Settings01Icon} strokeWidth={2} />
+								<HugeiconsIcon icon={isDarkMode ? Sun03Icon : Moon02Icon} strokeWidth={2} />
 								{isDarkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
 							</DropdownMenuItem>
 						</DropdownMenuGroup>

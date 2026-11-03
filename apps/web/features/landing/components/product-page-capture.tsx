@@ -1,5 +1,7 @@
 "use client"
 
+import type { CSSProperties } from "react"
+
 import type { AuthSession } from "@repo/auth"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
@@ -18,6 +20,7 @@ import { ACCOUNTING_MODULES } from "@/features/accounting-fmis/accounting-module
 import { CompanyDashboardView } from "@/features/dashboard/components/company-dashboard-view"
 import { ReceiptTemplateEditor } from "@/features/sales-invoice-official-receipt/components/receipt-template-editor"
 import { SetupOnboardingProvider } from "@/app/(site)/(workspace)/accounting/components/setup-onboarding-context"
+import workspaceStyles from "@/app/(site)/(workspace)/workspace-shell.module.css"
 
 import { dashboardPreviewData, dashboardPreviewToday } from "../lib/dashboard-preview-data"
 import { landingInvoiceReceipt, landingInvoiceTemplate } from "../lib/invoice-preview-data"
@@ -53,6 +56,7 @@ const setupState: SetupProgressState = {
 
 const allowedRoutes = [
 	"/dashboard",
+	"/accounting/source-documents",
 	...ACCOUNTING_MODULES.map(module => `/accounting/${module.slug}`),
 	"/accounting/accounts-payable",
 	"/accounting/receipts",
@@ -60,23 +64,36 @@ const allowedRoutes = [
 ]
 
 /** Development-only capture surface using the exact system components and static demo data. */
-export function ProductPageCapture({ page }: { page: "dashboard" | "invoice" }) {
+export function ProductPageCapture({
+	page,
+	animate = false,
+}: {
+	page: "dashboard" | "invoice"
+	animate?: boolean
+}) {
 	const invoice = page === "invoice"
 	return (
 		<div data-product-capture="" className="bg-background text-foreground font-sans">
 			<style>{`
 				body > .fixed.bottom-4.left-4.z-9999, nextjs-portal { display: none !important; }
-				[data-product-capture] *, [data-product-capture] *::before, [data-product-capture] *::after {
+				${
+					!animate
+						? `[data-product-capture] *, [data-product-capture] *::before, [data-product-capture] *::after {
 					animation-duration: 0s !important; transition-duration: 0s !important;
+				}`
+						: ""
 				}
 			`}</style>
 			<SetupOnboardingProvider active={false} initialState={setupState}>
-				<SidebarProvider>
+				<SidebarProvider
+					className={workspaceStyles.workspace}
+					style={{ "--sidebar-width": "18.5rem" } as CSSProperties}
+				>
 					<AppSidebar session={displaySession} allowedRoutes={allowedRoutes} />
-					<SidebarInset className="max-w-full">
-						<header className="border-border bg-background sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b">
-							<div className="flex w-full min-w-0 items-center justify-between gap-3 px-6">
-								<div className="flex min-w-0 items-center gap-2">
+					<SidebarInset className={workspaceStyles.inset}>
+						<header className={workspaceStyles.header}>
+							<div className={workspaceStyles.headerInner}>
+								<div className={workspaceStyles.context}>
 									<SidebarTrigger className="-ml-1 shrink-0" />
 									<Separator
 										orientation="vertical"

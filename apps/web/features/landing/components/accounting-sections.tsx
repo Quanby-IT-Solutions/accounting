@@ -1,98 +1,90 @@
-import type { CSSProperties } from "react"
 import Link from "next/link"
 
 import styles from "./accounting-sections.module.css"
-import { CapabilityArtwork } from "./capability-artwork"
 import { InvoiceShowcase } from "./invoice-showcase"
 
-const pillars = [
+const stages = [
 	{
-		artwork: "sales" as const,
-		title: "Invoicing & collections",
+		kind: "sales" as const,
+		label: "Start with the transaction",
+		title: "Record the work behind every peso.",
 		description:
-			"Record sales and customer collections with invoice and payment details in one place.",
-		capabilities: [
-			"Sales invoices and payment receipts",
-			"Customer, product and service records",
-			"Discounts, voids and refunds",
-		],
+			"Keep customer invoices, supplier invoices and payment details together, with the references your team needs.",
+		details: ["Sales & purchases", "Customer collections", "Supplier payments"],
 	},
 	{
-		artwork: "accounting" as const,
-		title: "Computerized accounting",
+		kind: "books" as const,
+		label: "Keep your books connected",
+		title: "Follow the record through the books.",
 		description:
-			"Keep source documents connected to the books and reports your accounting team works with.",
-		capabilities: [
-			"Journals and the general ledger",
-			"Trial balance and financial statements",
-			"Source references and recorded activity",
-		],
+			"Review journals and the general ledger alongside source references, so the next step starts with context.",
+		details: ["Journals", "General ledger", "Source references"],
 	},
 	{
-		artwork: "bir" as const,
-		title: "BIR form preparation",
+		kind: "reports" as const,
+		label: "Make room for a proper review",
+		title: "Turn records into reports you can review.",
 		description:
-			"Prepare supported tax reports and forms using company details and accounting records for review.",
-		capabilities: [
-			"Company and taxpayer information",
-			"Supported BIR reports and forms",
-			"Review and export options",
-		],
+			"Prepare financial statements and supported BIR forms with company details and accounting records in one workspace.",
+		details: ["Financial statements", "BIR form preparation", "Print & export"],
 	},
 ]
 
 const capabilities = [
 	{
-		artwork: "records" as const,
+		kind: "sales" as const,
 		title: "Sales & purchases",
 		description:
-			"Create customer and supplier invoices with line items, tax details and supporting references.",
+			"Customer and supplier invoices, line items, tax details and supporting references.",
 	},
 	{
-		artwork: "payments" as const,
+		kind: "payments" as const,
 		title: "Collections & payables",
 		description:
-			"Record customer payments, manage AP vouchers and follow the remaining balance on an invoice.",
+			"Customer payments, AP vouchers and remaining invoice balances, with the details kept together.",
 	},
 	{
-		artwork: "books" as const,
+		kind: "books" as const,
 		title: "Books of accounts",
 		description:
-			"Review sales, purchases, cash receipts and cash disbursement journals alongside the general ledger.",
+			"Sales, purchases, cash receipts and cash disbursement journals, plus the general ledger.",
 	},
 	{
-		artwork: "statements" as const,
-		title: "Financial statements",
+		kind: "reports" as const,
+		title: "Financial reporting",
 		description:
-			"Prepare income statements, balance sheets and cash flow statements, with review and supported exports.",
+			"Trial balance, income statements, balance sheets and cash flow statements for review.",
 	},
 	{
-		artwork: "setup" as const,
-		title: "Company setup",
+		kind: "setup" as const,
+		title: "Company & tax setup",
 		description:
-			"Maintain your chart of accounts, opening balances, tax settings, customers and suppliers.",
+			"Chart of accounts, opening balances, tax settings, and customer and supplier records.",
 	},
 	{
-		artwork: "team" as const,
+		kind: "team" as const,
 		title: "Team & audit trail",
 		description:
-			"Assign company access and review recorded activity with the available actor, time and source details.",
+			"Assigned company access and recorded activity with available actor, time and source details.",
 	},
 ]
 
-const process = [
+const steps = [
 	{
-		title: "Set up your company",
+		label: "Make it yours",
+		title: "Set up your company.",
 		description:
-			"Enter company details, configure accounts and taxes, and assign access to your team.",
+			"Add your company details, configure accounts and taxes, and assign access to your team.",
 	},
 	{
-		title: "Record transactions",
+		label: "Build the record",
+		title: "Record your transactions.",
 		description:
 			"Create sales and supplier invoices, record payments and review each record’s posting status.",
 	},
 	{
-		title: "Review and report",
+		label: "See the whole picture",
+		title: "Review, report, move forward.",
 		description:
 			"Review the books, prepare financial and supported BIR reports, and export the outputs you need.",
 	},
@@ -100,7 +92,7 @@ const process = [
 
 const faqs = [
 	{
-		question: "What can I do with Quanby Computerized Accounting System?",
+		question: "What can I do with the platform?",
 		answer:
 			"Quanby Computerized Accounting System brings sales records, payment records, books of accounts, financial reporting and supported BIR form preparation into one web workspace for Philippine businesses.",
 	},
@@ -131,190 +123,175 @@ const faqs = [
 	},
 ]
 
-function Arrow() {
-	return <span aria-hidden="true">→</span>
-}
+type ModuleKind = "sales" | "payments" | "books" | "reports" | "setup" | "team"
 
-function RuledLines({
-	x,
-	y,
-	width,
-	count = 3,
-}: {
-	x: number
-	y: number
-	width: number
-	count?: number
-}) {
+function ModuleIcon({ kind }: { kind: ModuleKind }) {
 	return (
-		<g className={styles.artRule}>
-			{Array.from({ length: count }, (_, index) => (
-				<path key={index} d={`M${x} ${y + index * 13}h${width}`} />
-			))}
-		</g>
+		<svg
+			viewBox="0 0 24 24"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth="1.5"
+			strokeLinecap="round"
+			strokeLinejoin="round"
+			aria-hidden="true"
+		>
+			{kind === "sales" ? (
+				<>
+					<path d="M7 3h9l4 4v14H4V3h3Zm8 0v5h5M8 12h8M8 16h5" />
+					<path d="M8 7h3" />
+				</>
+			) : null}
+			{kind === "payments" ? (
+				<>
+					<rect x="3" y="5" width="18" height="15" rx="3" />
+					<path d="M3 9h18M15 14h3M7 15h3M6 5V3h11" />
+				</>
+			) : null}
+			{kind === "books" ? (
+				<>
+					<path d="M12 5c-3-2-7-2-10 0v15c3-2 7-2 10 0 3-2 7-2 10 0V5c-3-2-7-2-10 0Zm0 0v15M5 8h3M5 12h3M16 8h3M16 12h3" />
+				</>
+			) : null}
+			{kind === "reports" ? (
+				<>
+					<path d="M4 3v18h17M8 16v-5M13 16V7M18 16v-8" />
+					<path d="m7 7 6-4 6 1" />
+				</>
+			) : null}
+			{kind === "setup" ? (
+				<>
+					<path d="M4 21V3h16v18M2 21h20M8 7h2M14 7h2M8 11h2M14 11h2M10 21v-6h4v6" />
+				</>
+			) : null}
+			{kind === "team" ? (
+				<>
+					<circle cx="9" cy="7" r="3" />
+					<path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M17 13a5 5 0 0 1 4 5v3" />
+				</>
+			) : null}
+		</svg>
 	)
 }
 
-function PillarArtwork({ kind }: { kind: "sales" | "accounting" | "bir" }) {
-	const paperId = `accounting-${kind}-paper`
-	const edgeId = `accounting-${kind}-edge`
-	const backingId = `accounting-${kind}-backing`
-	const shadowId = `accounting-${kind}-shadow`
-	const materialStyle = {
-		"--art-paper-fill": `url(#${paperId})`,
-		"--art-paper-edge": `url(#${edgeId})`,
-		"--art-paper-backing": `url(#${backingId})`,
-		"--art-paper-shadow": `url(#${shadowId})`,
-	} as CSSProperties
-
+function Arrow() {
 	return (
-		<div className={styles.pillarVisual} aria-hidden="true">
-			<svg
-				viewBox="0 0 360 236"
-				width="360"
-				height="236"
-				fill="none"
-				focusable="false"
-				style={materialStyle}
-			>
-				<defs>
-					<linearGradient id={paperId} x1="0" y1="0" x2="0.9" y2="1">
-						<stop offset="0" stopColor="var(--art-paper-light)" />
-						<stop offset="0.58" stopColor="var(--art-paper-mid)" />
-						<stop offset="1" stopColor="var(--art-paper-low)" />
-					</linearGradient>
-					<linearGradient id={edgeId} x1="0" y1="0" x2="0.7" y2="1">
-						<stop
-							offset="0"
-							stopColor="color-mix(in oklch, var(--primary) 17%, var(--landing-bg))"
-						/>
-						<stop offset="0.45" stopColor="var(--art-line)" />
-						<stop
-							offset="1"
-							stopColor="color-mix(in oklch, var(--primary) 36%, var(--landing-line))"
-						/>
-					</linearGradient>
-					<linearGradient id={backingId} x1="0" y1="0" x2="1" y2="1">
-						<stop offset="0" stopColor="var(--art-backing-light)" />
-						<stop offset="1" stopColor="var(--art-backing-low)" />
-					</linearGradient>
-					<filter
-						id={shadowId}
-						x="-25%"
-						y="-20%"
-						width="160%"
-						height="165%"
-						colorInterpolationFilters="sRGB"
-					>
-						<feDropShadow
-							dx="0"
-							dy="2"
-							stdDeviation="2"
-							floodColor="var(--primary)"
-							floodOpacity="0.07"
-						/>
-						<feDropShadow
-							dx="1"
-							dy="8"
-							stdDeviation="8"
-							floodColor="var(--foreground)"
-							floodOpacity="0.07"
-						/>
-					</filter>
-				</defs>
-				<ellipse className={styles.artGround} cx="180" cy="205" rx="119" ry="10" />
-				<path className={styles.artGuide} d="M22 37V22h15m286 0h15v15M22 199v15h15m286 0h15v-15" />
-				{kind === "sales" ? (
-					<>
-						<path className={styles.artConnector} d="M112 197v16h136v-28M242 191l6-6 6 6" />
-						<rect className={styles.artPaperBack} x="49" y="32" width="159" height="169" rx="6" />
-						<rect className={styles.artPaper} x="41" y="24" width="159" height="169" rx="6" />
-						<path className={styles.artAccentRule} d="M58 45h20" />
-						<text className={styles.artTitle} x="58" y="68">
-							Invoice
-						</text>
-						<RuledLines x={58} y={84} width={122} count={2} />
-						<path className={styles.artRule} d="M58 114h122m-122 22h122m-122 22h122M139 114v44" />
-						<rect className={styles.artField} x="58" y="119" width="42" height="10" rx="2" />
-						<rect className={styles.artField} x="58" y="141" width="58" height="10" rx="2" />
-						<path className={styles.artRule} d="M146 175h34" />
-						<rect className={styles.artPaperBack} x="185" y="82" width="134" height="115" rx="6" />
-						<rect className={styles.artPaper} x="178" y="75" width="134" height="115" rx="6" />
-						<text className={styles.artTitle} x="194" y="101">
-							Collection
-						</text>
-						<path className={styles.artAccentRule} d="M194 113h100" />
-						<RuledLines x={194} y={131} width={100} count={2} />
-						<rect className={styles.artField} x="194" y="157" width="64" height="15" rx="2" />
-					</>
-				) : kind === "accounting" ? (
-					<>
-						<path className={styles.artConnector} d="M106 183v27h148v-27m-6 6 6-6 6 6" />
-						<rect className={styles.artPaperBack} x="41" y="40" width="286" height="145" rx="6" />
-						<rect className={styles.artPaper} x="33" y="32" width="286" height="145" rx="6" />
-						<path className={styles.artAccentRule} d="M50 52h22" />
-						<text className={styles.artTitle} x="83" y="56">
-							General ledger
-						</text>
-						<path
-							className={styles.artRule}
-							d="M33 70h286M182 70v107m63-107v107M33 98h286m-286 26h286m-286 26h286"
-						/>
-						<text className={styles.artSmallLabel} x="50" y="88">
-							Account
-						</text>
-						<text className={styles.artSmallLabel} x="197" y="88">
-							Debit
-						</text>
-						<text className={styles.artSmallLabel} x="261" y="88">
-							Credit
-						</text>
-						<path className={styles.artRule} d="M50 111h87m-87 26h108m-108 26h65" />
-						<rect className={styles.artField} x="196" y="106" width="34" height="10" rx="2" />
-						<rect className={styles.artField} x="260" y="132" width="39" height="10" rx="2" />
-						<path className={styles.artAccentRule} d="M196 163h34m30 0h39" />
-						<path className={styles.artRule} d="M137 203v14m21-14v14m21-14v14m21-14v14m21-14v14" />
-					</>
-				) : (
-					<>
-						<rect className={styles.artPaperBack} x="43" y="35" width="140" height="165" rx="6" />
-						<rect className={styles.artPaper} x="35" y="27" width="140" height="165" rx="6" />
-						<text className={styles.artSmallLabel} x="50" y="48">
-							BIR FORM
-						</text>
-						<text className={styles.artFormNumber} x="50" y="72">
-							2550Q
-						</text>
-						<path className={styles.artAccentRule} d="M50 84h109" />
-						<RuledLines x={50} y={101} width={109} count={3} />
-						<rect className={styles.artField} x="50" y="145" width="109" height="28" rx="2" />
-						<rect className={styles.artPaperBack} x="117" y="53" width="140" height="165" rx="6" />
-						<rect className={styles.artPaper} x="109" y="45" width="140" height="165" rx="6" />
-						<text className={styles.artSmallLabel} x="124" y="66">
-							BIR FORM
-						</text>
-						<text className={styles.artFormNumber} x="124" y="90">
-							1701Q
-						</text>
-						<path className={styles.artAccentRule} d="M124 102h109" />
-						<RuledLines x={124} y={119} width={109} count={3} />
-						<rect className={styles.artField} x="124" y="163" width="109" height="28" rx="2" />
-						<rect className={styles.artPaperBack} x="191" y="74" width="140" height="145" rx="6" />
-						<rect className={styles.artPaper} x="183" y="66" width="140" height="145" rx="6" />
-						<text className={styles.artSmallLabel} x="198" y="87">
-							BIR FORM
-						</text>
-						<text className={styles.artFormNumber} x="198" y="111">
-							0605
-						</text>
-						<path className={styles.artAccentRule} d="M198 123h109" />
-						<RuledLines x={198} y={140} width={109} count={2} />
-						<rect className={styles.artField} x="198" y="169" width="109" height="23" rx="2" />
-						<path className={styles.artRule} d="M231 169v23m38-23v23" />
-					</>
-				)}
-			</svg>
-		</div>
+		<svg
+			viewBox="0 0 24 24"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth="1.6"
+			strokeLinecap="round"
+			strokeLinejoin="round"
+			aria-hidden="true"
+		>
+			<path d="M4 12h16m-6-6 6 6-6 6" />
+		</svg>
+	)
+}
+
+function RecordFlowStage() {
+	return (
+		<figure className={styles.recordStage} data-landing-reveal="">
+			<div className={styles.recordStageHeader}>
+				<span>
+					<span className={styles.stageBrand}>Q</span> Connected accounting
+				</span>
+				<span>Illustrative workflow</span>
+			</div>
+			<div className={styles.recordStageBody}>
+				<div className={styles.sourcePanel}>
+					<p className={styles.demoEyebrow}>01 / SOURCE DOCUMENT</p>
+					<div className={styles.invoicePaper}>
+						<div className={styles.paperTop}>
+							<span>QUANBY</span>
+							<ModuleIcon kind="sales" />
+						</div>
+						<strong>Sales invoice</strong>
+						<span className={styles.paperReference}>DEMO-2026-003 · Sample document</span>
+						<div className={styles.paperRule} />
+						<div className={styles.paperLine}>
+							<span>Description</span>
+							<span>Amount</span>
+						</div>
+						<div className={styles.paperLine}>
+							<span>Office supplies</span>
+							<span>₱32,000.00</span>
+						</div>
+						<div className={styles.paperLine}>
+							<span>VAT</span>
+							<span>₱3,840.00</span>
+						</div>
+						<div className={styles.paperTotal}>
+							<span>Total</span>
+							<strong>₱35,840.00</strong>
+						</div>
+					</div>
+				</div>
+				<div className={styles.ledgerPanel}>
+					<p className={styles.demoEyebrow}>02 / BOOKS OF ACCOUNTS</p>
+					<div className={styles.panelHeading}>
+						<ModuleIcon kind="books" />
+						<span>General ledger</span>
+					</div>
+					<div className={styles.ledgerColumns}>
+						<span>Account</span>
+						<span>Debit / Credit</span>
+					</div>
+					<div className={styles.ledgerLine}>
+						<span>Accounts receivable</span>
+						<strong>₱35,840.00</strong>
+					</div>
+					<div className={styles.ledgerLine}>
+						<span>Sales</span>
+						<strong>₱32,000.00</strong>
+					</div>
+					<div className={styles.ledgerLine}>
+						<span>Output VAT</span>
+						<strong>₱3,840.00</strong>
+					</div>
+					<div className={styles.sourceReference}>
+						<span className={styles.referenceDot} />
+						<span>Source reference</span>
+						<strong>DEMO-2026-003</strong>
+					</div>
+				</div>
+				<div className={styles.reportPanel}>
+					<p className={styles.demoEyebrow}>03 / A BIGGER PICTURE</p>
+					<div className={styles.panelHeading}>
+						<ModuleIcon kind="reports" />
+						<span>Review & report</span>
+					</div>
+					<div className={styles.reportBars} aria-hidden="true">
+						<i />
+						<i />
+						<i />
+						<i />
+						<i />
+						<i />
+						<i />
+						<i />
+						<i />
+						<i />
+					</div>
+					<ul className={styles.reportList}>
+						<li>
+							Trial balance<span>↗</span>
+						</li>
+						<li>
+							Financial statements<span>↗</span>
+						</li>
+						<li>
+							BIR form preparation<span>↗</span>
+						</li>
+					</ul>
+				</div>
+			</div>
+			<figcaption>
+				<span className={styles.referenceDot} />
+				Sample data shows how a source record connects to books and reporting.
+			</figcaption>
+		</figure>
 	)
 }
 
@@ -323,26 +300,38 @@ export function AccountingSections() {
 		<>
 			<section id="overview" className={styles.section} aria-labelledby="accounting-overview-title">
 				<div className={styles.container}>
-					<div className={styles.sectionHeading} data-landing-reveal="">
-						<h2 id="accounting-overview-title">Sales, accounting and tax preparation.</h2>
-						<p>
-							A shared workspace for daily transactions, the books behind them and the reports your
-							business needs.
+					<div className={styles.overviewIntro} data-landing-reveal="">
+						<p className={styles.eyebrow}>One connected workspace</p>
+						<h2 id="accounting-overview-title">
+							Bring every record
+							<br />
+							<span>into focus.</span>
+						</h2>
+						<p className={styles.introDescription}>
+							Your records should tell one story. Bring invoicing, books of accounts and tax
+							preparation into the same place.
 						</p>
+						<div className={styles.headingActions}>
+							<Link href="/register" className={styles.processButton}>
+								Get started <Arrow />
+							</Link>
+							<a href="#features" className={styles.textLink}>
+								Explore the platform <Arrow />
+							</a>
+						</div>
 					</div>
-					<div className={styles.pillars}>
-						{pillars.map(pillar => (
-							<article key={pillar.title} className={styles.pillar} data-landing-reveal="">
-								<PillarArtwork kind={pillar.artwork} />
-								<div className={styles.pillarCopy}>
-									<h3>{pillar.title}</h3>
-									<p>{pillar.description}</p>
-									<ul>
-										{pillar.capabilities.map(capability => (
-											<li key={capability}>{capability}</li>
-										))}
-									</ul>
-								</div>
+					<RecordFlowStage />
+					<div className={styles.journey}>
+						{stages.map((stage, index) => (
+							<article key={stage.kind} className={styles.stage} data-landing-reveal="">
+								<span className={styles.stageNumber}>0{index + 1}</span>
+								<h3>{stage.title}</h3>
+								<p>{stage.description}</p>
+								<ul>
+									{stage.details.map(detail => (
+										<li key={detail}>{detail}</li>
+									))}
+								</ul>
 							</article>
 						))}
 					</div>
@@ -357,32 +346,31 @@ export function AccountingSections() {
 				aria-labelledby="accounting-features-title"
 			>
 				<div className={styles.container}>
-					<div
-						className={`${styles.sectionHeading} ${styles.featuresHeading}`}
-						data-landing-reveal=""
-					>
-						<h2 id="accounting-features-title">The accounting work, connected.</h2>
+					<div className={styles.sectionHeading} data-landing-reveal="">
+						<div>
+							<p className={styles.eyebrow}>Built around your work</p>
+							<h2 id="accounting-features-title">
+								Details that
+								<br />
+								<span>add up.</span>
+							</h2>
+						</div>
 						<p>
-							Maintain your everyday records and follow their accounting context through review and
-							reporting.
+							From the first transaction to period-end review, give every part of your accounting
+							workflow a connected home.
 						</p>
 					</div>
 					<div className={styles.capabilities}>
-						{capabilities.map(capability => (
-							<article
-								key={capability.title}
-								className={styles.capability}
-								data-kind={capability.artwork}
-								data-landing-reveal=""
-								aria-labelledby={`capability-${capability.artwork}-title`}
-							>
-								<div className={styles.capabilityVisual}>
-									<CapabilityArtwork kind={capability.artwork} />
+						{capabilities.map((capability, index) => (
+							<article key={capability.kind} className={styles.capability} data-landing-reveal="">
+								<div className={styles.capabilityTop}>
+									<span className={styles.capabilityIcon}>
+										<ModuleIcon kind={capability.kind} />
+									</span>
+									<span className={styles.capabilityIndex}>0{index + 1}</span>
 								</div>
-								<div className={styles.capabilityCopy}>
-									<h3 id={`capability-${capability.artwork}-title`}>{capability.title}</h3>
-									<p>{capability.description}</p>
-								</div>
+								<h3>{capability.title}</h3>
+								<p>{capability.description}</p>
 							</article>
 						))}
 					</div>
@@ -394,57 +382,78 @@ export function AccountingSections() {
 				className={`${styles.section} ${styles.processSection}`}
 				aria-labelledby="accounting-process-title"
 			>
+				<span id="workflow" className={styles.anchorAlias} aria-hidden="true" />
 				<div className={styles.container}>
 					<div className={styles.sectionHeading} data-landing-reveal="">
-						<h2 id="accounting-process-title">A straightforward accounting workflow.</h2>
+						<div>
+							<p className={styles.eyebrow}>A practical way forward</p>
+							<h2 id="accounting-process-title">
+								From the first
+								<br />
+								<span>entry, forward.</span>
+							</h2>
+						</div>
 						<p>
-							Start with your company setup, record your transactions and review the resulting books
-							and reports.
+							Set up your company, build the record, then review with the context you need. A
+							straightforward flow for the work that matters.
 						</p>
 					</div>
 					<ol className={styles.processList}>
-						{process.map(step => (
+						{steps.map((step, index) => (
 							<li key={step.title} data-landing-reveal="">
-								<span className={styles.processNode} aria-hidden="true" />
+								<div className={styles.processTop}>
+									<span>0{index + 1}</span>
+									<Arrow />
+								</div>
+								<p className={styles.processLabel}>{step.label}</p>
 								<h3>{step.title}</h3>
 								<p>{step.description}</p>
 							</li>
 						))}
 					</ol>
 					<div className={styles.processFoot} data-landing-reveal="">
-						<Link href="/register" className={styles.textLink}>
-							Create your account <Arrow />
-						</Link>
-						<a href="mailto:inquiries@quanbyit.com" className={styles.textLink}>
-							Discuss your requirements <Arrow />
-						</a>
+						<p>Give your accounting work a more connected home.</p>
+						<div>
+							<Link href="/register" className={styles.processButton}>
+								Create your workspace <Arrow />
+							</Link>
+							<a href="mailto:inquiries@quanbyit.com" className={styles.textLink}>
+								Talk to our team <Arrow />
+							</a>
+						</div>
 					</div>
 				</div>
 			</section>
 
-			<section id="faqs" className={styles.section} aria-labelledby="accounting-faq-title">
-				<div className={styles.container}>
-					<div className={styles.faqLayout}>
-						<div className={styles.faqIntro} data-landing-reveal="">
-							<h2 id="accounting-faq-title">
-								Questions about Quanby Computerized Accounting System.
-							</h2>
-							<p>More about the workspace, reporting and getting started.</p>
-							<a href="mailto:inquiries@quanbyit.com" className={styles.textLink}>
-								Contact our team <Arrow />
-							</a>
-						</div>
-						<div className={styles.faqList}>
-							{faqs.map(faq => (
-								<details key={faq.question} className={styles.faqItem} data-landing-reveal="">
-									<summary>
-										<span>{faq.question}</span>
-										<span className={styles.faqPlus} aria-hidden="true" />
-									</summary>
-									<p>{faq.answer}</p>
-								</details>
-							))}
-						</div>
+			<section
+				id="faqs"
+				className={`${styles.section} ${styles.faqSection}`}
+				aria-labelledby="accounting-faq-title"
+			>
+				<div className={`${styles.container} ${styles.faqLayout}`}>
+					<div className={styles.faqIntro} data-landing-reveal="">
+						<p className={styles.eyebrow}>Good questions. Clear answers.</p>
+						<h2 id="accounting-faq-title">
+							Before
+							<br />
+							<span>you begin.</span>
+						</h2>
+						<p>A little more about the platform, reporting, and getting started.</p>
+						<a href="mailto:inquiries@quanbyit.com" className={styles.textLink}>
+							Ask the Quanby team <Arrow />
+						</a>
+					</div>
+					<div className={styles.faqList}>
+						{faqs.map((faq, index) => (
+							<details key={faq.question} className={styles.faqItem} data-landing-reveal="">
+								<summary>
+									<span className={styles.faqIndex}>0{index + 1}</span>
+									<span>{faq.question}</span>
+									<span className={styles.faqPlus} aria-hidden="true" />
+								</summary>
+								<p>{faq.answer}</p>
+							</details>
+						))}
 					</div>
 				</div>
 			</section>

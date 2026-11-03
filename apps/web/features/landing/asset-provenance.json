@@ -1,14 +1,13 @@
 {
-	"tool": "Native React/SVG accounting illustrations and the shared system invoice document renderer; historical assets retained below",
+	"tool": "Native React/CSS product illustration and the shared system invoice document renderer; historical assets retained below",
 	"created": "2026-10-26",
 	"hero": {
-		"type": "Native SVG layered accounting document illustration",
-		"component": "features/landing/components/accounting-flow-art.tsx",
-		"description": "Large invoice, general ledger and BIR preparation documents with one shared radius from globals.css, clipped rounded headers, layered paper/glass gradients, contact shadows and restrained blue luminous rims. Independent ambient motion pauses offscreen, offers pause/resume and respects reduced motion. Conceptual blank fields; no issued transaction or tax approval claims.",
-		"tagline": "Every sale. Every peso. Accounted for.",
-		"visualReference": "https://www.agentql.com/"
+		"type": "Interactive native React workspace illustration",
+		"component": "features/landing/components/hero-workspace.tsx",
+		"description": "Native calculator and coin typography detail above an interactive full-width dark workspace stage. Overview, Books and Reports tabs use keyboard navigation. All sample figures are illustrative, explicitly labelled, and do not fetch company data.",
+		"tagline": "Every peso. Accounted for."
 	},
-	"dashboardFrame": "Removed from the landing page. No dashboard, laptop or settings-page mockups are rendered.",
+	"dashboardFrame": "A native, illustrative full-width dark workspace preview with three accessible tabs and a sample invoice context pane. It is not the authenticated app and does not represent customer results.",
 	"assets": [
 		{
 			"file": "/Users/tonzxzzz/apps/quanby/accounting/apps/web/public/landing/liquid-glass-ring.png",
@@ -49,16 +48,20 @@
 	},
 	"overviewArtwork": {
 		"component": "features/landing/components/accounting-sections.tsx",
-		"description": "Three native SVG document illustrations: invoice and collection records, a debit/credit ledger, and supported BIR forms. Decorative conceptual assets with no transaction values or approval claims."
+		"description": "A wide native invoice-to-ledger-to-report stage with illustrative labels and supporting accounting context."
 	},
 	"capabilityArtwork": {
-		"component": "features/landing/components/capability-artwork.tsx",
-		"visualReference": "https://www.agentql.com/",
-		"description": "Six original native SVG accounting compositions in a responsive card layout: sales and purchase invoices, payment references, an open ledger, financial statements, company accounts and team activity. Themed blue materials, document depth and subtle glows; no dashboard screenshots, invented metrics or approval claims."
+		"component": "features/landing/components/accounting-sections.tsx",
+		"description": "A responsive ruled matrix of six supported capability areas with native module icons. The older capability-artwork.tsx illustrations are retained as historical, unused components."
 	},
 	"designSystem": {
-		"radius": "--landing-radius and --landing-control-radius both inherit globals.css --radius (1.3rem).",
-		"spacing": "Shared content width, responsive gutters and section spacing align hero, overview, invoice, capabilities, workflow, FAQ, call to action and footer.",
-		"surfaces": "Shared panel background, fine blue-tinted border and layered contact/ambient shadows; actual printed invoice output remains unchanged inside its rounded presentation tray."
+		"radius": "Dark product stages use 12px corners; calls to action use 4px corners, independent of workspace tokens.",
+		"spacing": "Shared 1440px content width, responsive gutters and large section spacing align the typographic hero and product narrative.",
+		"surfaces": "Near-black and charcoal surfaces, white Inter typography, vivid blue actions, and thin neutral separators. Printed invoice paper stays white."
+	},
+	"updated": "2026-11-03",
+	"designReference": {
+		"url": "https://dovetail.com/",
+		"description": "User-supplied design reference. Inspired by its near-black canvas, oversized Inter headings, vivid blue CTAs, and wide product stages. No Dovetail copy, logos, customer claims, or artwork are included."
 	}
 }
