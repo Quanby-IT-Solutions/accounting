@@ -1,0 +1,54 @@
+-- OPERATOR TEMPLATE: run only on the dedicated LOCAL mirror, never the cloud DB.
+-- Requires an identical reviewed schema with EMPTY application tables and no writers.
+-- QCAS_SOURCE_REPLICATION_CONNINFO is a private libpq connection string using
+-- sslmode=verify-full, sslrootcert and passfile paths readable INSIDE local Postgres.
+-- It should not contain a plaintext password. Do not echo this environment value.
+-- psql -X service=qcas-local-operator -v expected_database=qaccounting \
+--   -v application_schema=public -v apply=true -f docker/ha/subscriber.sql.example
+\set ON_ERROR_STOP on
+\if :{?apply}
+\else
+  \set apply false
+\endif
+\if :apply
+  SET search_path = pg_catalog;
+  SELECT current_database() = :'expected_database' AS database_matches \gset
+  \if :database_matches
+    \getenv source_conninfo QCAS_SOURCE_REPLICATION_CONNINFO
+    SELECT set_config('qcas.mirror_schema', :'application_schema', false);
+    DO $guard$
+    DECLARE application_table record; has_rows boolean; table_count integer := 0;
+    BEGIN
+      FOR application_table IN
+        SELECT n.nspname, c.relname FROM pg_catalog.pg_class c
+        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = current_setting('qcas.mirror_schema') AND c.relkind IN ('r', 'p')
+      LOOP
+        table_count := table_count + 1;
+        EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I.%I LIMIT 1)',
+          application_table.nspname, application_table.relname) INTO has_rows;
+        IF has_rows THEN RAISE EXCEPTION 'LOCAL_MIRROR_TABLES_NOT_EMPTY'; END IF;
+      END LOOP;
+      IF table_count = 0 THEN RAISE EXCEPTION 'LOCAL_MIRROR_SCHEMA_MISSING'; END IF;
+    END;
+    $guard$;
+    -- Intentionally disabled and no publisher slot is created automatically.
+    -- An operator must provision the matching slot on the source and then ENABLE.
+    CREATE SUBSCRIPTION qcas_from_cloud_v1 CONNECTION :'source_conninfo'
+      PUBLICATION qcas_cloud_to_local_v1
+      WITH (enabled = false, copy_data = true, create_slot = false,
+            slot_name = 'qcas_cloud_to_local_v1');
+  \else
+    SELECT 'UNEXPECTED_DATABASE'::integer;
+  \endif
+\else
+  \echo 'No changes: explicitly set apply=true, expected_database and application_schema after operator review.'
+\endif
+
+-- Separate reviewed operations, deliberately not executed by this template:
+-- SOURCE, after capacity/retention checks:
+--   SELECT * FROM pg_create_logical_replication_slot('qcas_cloud_to_local_v1', 'pgoutput');
+-- LOCAL, promptly after source slot creation:
+--   ALTER SUBSCRIPTION qcas_from_cloud_v1 ENABLE;
+-- Verify all pg_subscription_rel states are ready and replication is caught up.
+-- Do not route application writes to this subscriber.

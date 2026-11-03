@@ -1,0 +1,10 @@
+# Copy privately to ~/.pg_service.conf (chmod 600). This is not an active DSN.
+# Never paste credentials into chat or command-line arguments.
+[qcas-cloud-audit]
+host=REPLACE_WITH_EXISTING_CLOUD_DATABASE_HOST
+port=5432
+dbname=REPLACE_WITH_EXISTING_ACCOUNTING_DATABASE
+user=REPLACE_WITH_METADATA_AUDIT_ROLE
+sslmode=verify-full
+sslrootcert=/private/path/to/cloud-database-ca.pem
+passfile=/private/path/to/cloud-database.pgpass

@@ -15,6 +15,10 @@ and drafts still have their existing scope; they are not a replacement for the
 local database and do not provide complete accounting while disconnected from
 both servers.
 
+To save new uploaded files locally and in S3, see [hybrid storage](hybrid-storage.md).
+Database replication and safe promotion require the separate operator setup in
+that guide; selecting a file-storage mode does not enable database failover.
+
 For an Ubuntu server with a separate disk mounted at `/data`, use the optional
 [data-disk configuration](data-disk.md). It places database files, uploads and OCR
 models under `/data/qcas` using bind mounts instead of the default named volumes.

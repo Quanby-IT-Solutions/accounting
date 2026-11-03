@@ -1,0 +1,56 @@
+# OPTIONAL STANDALONE INFRASTRUCTURE TEMPLATE, not an application overlay.
+# Deploy one member on EACH of three independent hosts after PKI/network review.
+# It preserves the existing cloud database and does not elect a database writer.
+# No database, publication, subscription or failover gateway is created here.
+services:
+  ha-witness:
+    image: gcr.io/etcd-development/etcd:v3.7.3
+    network_mode: host
+    command:
+      - /usr/local/bin/etcd
+      - "--name=${HA_MEMBER_NAME:?Set a unique member name: local, cloud or witness}"
+      - "--data-dir=/etcd-data"
+      - "--listen-client-urls=https://${HA_MEMBER_IP:?Set this host private/VPN IP}:2379"
+      - "--advertise-client-urls=https://${HA_MEMBER_DNS:?Set this host private DNS}:2379"
+      - "--listen-peer-urls=https://${HA_MEMBER_IP:?Set this host private/VPN IP}:2380"
+      - "--initial-advertise-peer-urls=https://${HA_MEMBER_DNS:?Set this host private DNS}:2380"
+      - "--initial-cluster=local=https://${HA_LOCAL_DNS:?Set local DNS}:2380,cloud=https://${HA_CLOUD_DNS:?Set cloud DNS}:2380,witness=https://${HA_WITNESS_DNS:?Set witness DNS}:2380"
+      - "--initial-cluster-token=${HA_CLUSTER_TOKEN:?Set a shared cluster token}"
+      - "--initial-cluster-state=new"
+      - "--client-cert-auth=true"
+      - "--trusted-ca-file=/tls/ca.crt"
+      - "--cert-file=/tls/client.crt"
+      - "--key-file=/tls/client.key"
+      - "--peer-client-cert-auth=true"
+      - "--peer-trusted-ca-file=/tls/ca.crt"
+      - "--peer-cert-file=/tls/peer.crt"
+      - "--peer-key-file=/tls/peer.key"
+      - "--tls-min-version=TLS1.2"
+    volumes:
+      - type: bind
+        source: ${HA_ETCD_DATA:?Set a dedicated existing etcd directory}
+        target: /etcd-data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${HA_TLS_DIRECTORY:?Set this host existing certificate directory}
+        target: /tls
+        read_only: true
+        bind:
+          create_host_path: false
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck:
+      test:
+        - CMD
+        - /usr/local/bin/etcdctl
+        - --endpoints=https://${HA_MEMBER_DNS:?Set this host private DNS}:2379
+        - --cacert=/tls/ca.crt
+        - --cert=/tls/client.crt
+        - --key=/tls/client.key
+        - endpoint
+        - health
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s

@@ -207,12 +207,31 @@ describe("saved QLegal PDF content", () => {
 	}
 	const originalMode = process.env.DEPLOYMENT_MODE
 	const originalFrontend = process.env.FRONTEND_URL
+	const originalStorage = process.env.FILE_STORAGE_MODE
+	beforeEach(() => {
+		delete process.env.FILE_STORAGE_MODE
+	})
 	afterEach(() => {
 		if (originalMode === undefined) delete process.env.DEPLOYMENT_MODE
 		else process.env.DEPLOYMENT_MODE = originalMode
 		if (originalFrontend === undefined) delete process.env.FRONTEND_URL
 		else process.env.FRONTEND_URL = originalFrontend
+		if (originalStorage === undefined) delete process.env.FILE_STORAGE_MODE
+		else process.env.FILE_STORAGE_MODE = originalStorage
 	})
+	it.each(["mirror", "local"])(
+		"uses a protected URL for cloud deployment with %s file storage",
+		async storageMode => {
+			process.env.DEPLOYMENT_MODE = "cloud"
+			process.env.FILE_STORAGE_MODE = storageMode
+			process.env.FRONTEND_URL = "https://accounting.example.invalid"
+			const saved = setup([[generated]])
+			expect((await saved.service.getPdf(10, "actor")).pdfUrl).toBe(
+				"https://accounting.example.invalid/api/v1/sales-invoice-official-receipt/qlegal/service-invoices/10/pdf/content"
+			)
+			expect(saved.s3.getPresignedDownloadUrl).not.toHaveBeenCalled()
+		}
+	)
 	it("returns a same-origin key/session-authenticated content URL locally and leaves cloud signatures unchanged", async () => {
 		process.env.DEPLOYMENT_MODE = "onpremise"
 		process.env.FRONTEND_URL = "http://accounting.lan:3001"

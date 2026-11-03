@@ -7,6 +7,6 @@
 		"typeCheck": true,
 		"deleteOutDir": true,
 		"assets": ["assets/**/*"],
-		"watchAssets": true
+		"watchAssets": false
 	}
 }

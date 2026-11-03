@@ -11,7 +11,11 @@ export const env = createEnv({
 		// Server
 		NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
 		DEPLOYMENT_MODE: z.enum(["cloud", "onpremise"]).default("cloud"),
+		FILE_STORAGE_MODE: z.enum(["cloud", "local", "mirror"]).optional(),
 		LOCAL_STORAGE_PATH: z.string().optional(),
+		LOCAL_STORAGE_URL: z.string().url().optional(),
+		LOCAL_STORAGE_TOKEN: z.string().min(32).optional(),
+		STORAGE_MIRROR_DATABASE_URL: z.string().optional(),
 		PORT: z.coerce.number().int().positive().default(3000),
 		CORS_ORIGINS: z.string(),
 		TRUSTED_PROXY_CIDRS: z.string().optional(),

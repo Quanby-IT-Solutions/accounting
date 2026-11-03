@@ -1,0 +1,36 @@
+# OPTIONAL local logical-replication target. Append AFTER base + hybrid overlays.
+# Existing backend DATABASE_URL remains remote; no application depends on this DB.
+# Prepare /data first. Never share this directory with a running PostgreSQL instance.
+# Review the source version before selecting the target image/PGDATA layout.
+services:
+  postgres:
+    image: ${LOCAL_MIRROR_POSTGRES_IMAGE:-postgres:16-alpine}
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: qaccounting
+      POSTGRES_PASSWORD: ${LOCAL_MIRROR_ADMIN_PASSWORD:?Set a private local mirror administrator password}
+      ONPREM_DB_PASSWORD: ${LOCAL_MIRROR_APP_PASSWORD:?Set a separate private URL-safe local mirror application password of at least 32 characters}
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    # No host ports. All application traffic still uses the existing remote DB.
+    networks:
+      - app-network
+    volumes:
+      - type: bind
+        source: /data/qcas/postgres
+        target: /var/lib/postgresql/data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./docker/postgres/init-app.sh
+        target: /docker-entrypoint-initdb.d/10-init-app.sh
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
