@@ -22,6 +22,12 @@ class Manifest implements StorageMirrorManifest {
 	events: string[] = []
 	failPublish = false
 	failCleanupAck = false
+	cloudFingerprint?: string
+	async assertCloudDestination(fingerprint: string) {
+		if (this.cloudFingerprint && this.cloudFingerprint !== fingerprint)
+			throw new Error("Cloud destination mismatch")
+		this.cloudFingerprint = fingerprint
+	}
 	async current(key: string) {
 		return clone(this.records.get(this.pointers.get(key) ?? ""))
 	}
@@ -54,6 +60,7 @@ class Manifest implements StorageMirrorManifest {
 		}
 		try {
 			return await callback({
+				assertCloudDestination: fingerprint => this.assertCloudDestination(fingerprint),
 				current: () => this.current(key),
 				begin: async (input: MirrorIntentInput) => {
 					this.events.push("intent")
@@ -106,6 +113,11 @@ class Manifest implements StorageMirrorManifest {
 					record[provider === "local" ? "localAttempts" : "cloudAttempts"]++
 					record[provider === "local" ? "localNextRetryAt" : "cloudNextRetryAt"] = retryAfter
 				},
+				markCloudUnreachable: async (generation, retryAfter) => {
+					const record = update(generation)
+					record.cloudAttempts++
+					record.cloudNextRetryAt = retryAfter
+				},
 				markUnavailable: async (generation, provider) => {
 					if (this.pointers.get(key) !== generation) throw new Error("stale")
 					update(generation)[provider === "local" ? "localAvailable" : "cloudAvailable"] = false
@@ -156,7 +168,11 @@ function setup() {
 	const manifest = new Manifest(),
 		local = new Provider(),
 		cloud = new Provider()
-	const storage = new MirrorStorage(manifest, { local, cloud }, { timeoutMs: 30, retryBaseMs: 100 })
+	const storage = new MirrorStorage(
+		manifest,
+		{ local, cloud },
+		{ timeoutMs: 30, retryBaseMs: 100, cloudDestinationFingerprint: () => "a".repeat(64) }
+	)
 	return { manifest, local, cloud, storage }
 }
 
@@ -175,7 +191,7 @@ describe("durable mirrored file operations", () => {
 			const restarted = new MirrorStorage(
 				f.manifest,
 				{ local: f.local, cloud: f.cloud },
-				{ timeoutMs: 30 }
+				{ timeoutMs: 30, cloudDestinationFingerprint: () => "a".repeat(64) }
 			)
 			await restarted.repairBatch()
 			expect(await f.manifest.current(key)).toMatchObject({
@@ -547,5 +563,57 @@ describe("durable mirrored file operations", () => {
 			localAvailable: false,
 			localNextRetryAt: later,
 		})
+	})
+	it("preserves shared S3 availability when this node cannot reach it and respects that node's backoff", async () => {
+		const f = setup()
+		const saved = await f.storage.put(png, key, "image/png")
+		const record = f.manifest.records.get(saved.generation)!
+		record.localAvailable = false
+		f.local.bytes.clear()
+		f.cloud.failRead = true
+		await f.storage.repairBatch()
+		expect(await f.manifest.current(key)).toMatchObject({
+			localAvailable: false,
+			cloudAvailable: true,
+			cloudAttempts: 1,
+		})
+		expect(record.cloudNextRetryAt.getTime()).toBeGreaterThan(Date.now())
+		const requests = f.cloud.gets.length
+		await f.storage.repairBatch()
+		expect(f.cloud.gets).toHaveLength(requests)
+		record.localNextRetryAt = new Date(0)
+		record.cloudNextRetryAt = new Date(0)
+		f.cloud.failRead = false
+		await f.storage.repairBatch()
+		expect(await f.manifest.current(key)).toMatchObject({
+			localAvailable: true,
+			cloudAvailable: true,
+		})
+		expect(await f.storage.getFile(key, 100)).toEqual(png)
+	})
+	it("records a node network backoff even when a foreground read cannot find any reachable source", async () => {
+		const f = setup()
+		await f.storage.put(png, key, "image/png")
+		f.local.bytes.clear()
+		f.cloud.failRead = true
+		await expect(f.storage.getFile(key, 100)).rejects.toMatchObject({ status: 503 })
+		expect(await f.manifest.current(key)).toMatchObject({
+			localAvailable: false,
+			cloudAvailable: true,
+			cloudAttempts: 1,
+		})
+	})
+	it("invalidates a confirmed shared cloud object only on definite absence or failed integrity", async () => {
+		for (const corrupt of [false, true]) {
+			const f = setup()
+			const saved = await f.storage.put(png, key, "image/png")
+			const record = f.manifest.records.get(saved.generation)!
+			record.localAvailable = false
+			f.local.bytes.clear()
+			if (corrupt) f.cloud.bytes.set(`${saved.generation}/${key}`, Buffer.from("damaged"))
+			else f.cloud.bytes.clear()
+			await expect(f.storage.getFile(key, 100)).rejects.toMatchObject({ status: 503 })
+			expect((await f.manifest.current(key))!.cloudAvailable).toBe(false)
+		}
 	})
 })

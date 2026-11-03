@@ -49,7 +49,7 @@ try:
     run([str(binary / "pg_ctl"), "-D", str(root / "data"), "-l", str(root / "postgres.log"),
          "-o", f"-c listen_addresses='' -k {socket} -p {port} -c wal_level=logical -c max_replication_slots=6 -c max_wal_senders=6 -c max_wal_size=64MB -c min_wal_size=32MB", "-w", "start"])
     started = True
-    for database in ("ha_source", "ha_local"):
+    for database in ("ha_source", "ha_local", "ha_laptop"):
         run([str(binary / "createdb"), "-h", str(socket), "-p", port, "-U", "ha_test", database])
         psql(database, "CREATE TABLE public.invoice_fixture (id serial PRIMARY KEY, note text NOT NULL)")
     psql("ha_source", "CREATE TABLE public.unkeyed_fixture (note text)")
@@ -90,6 +90,9 @@ try:
     connection = f"host={socket} port={port} user=ha_test dbname=ha_source"
     subscription_variables = ("apply=true", "expected_database=ha_local", "application_schema=public")
     environment = {**os.environ, "QCAS_SOURCE_REPLICATION_CONNINFO": connection}
+    psql("ha_local", file=subscriber, variables=subscription_variables, environment=environment, expected=3)
+    assert psql("ha_local", "SELECT count(*) FROM pg_subscription").strip() == "0"
+    subscription_variables += ("slot_name=qcas_cloud_to_local_v1",)
     psql("ha_local", "INSERT INTO public.invoice_fixture(note) VALUES ('must-preserve')")
     psql("ha_local", file=subscriber, variables=subscription_variables, environment=environment, expected=3)
     assert psql("ha_local", "SELECT count(*) FROM pg_subscription").strip() == "0"
@@ -108,6 +111,34 @@ try:
     else:
         raise AssertionError("Synthetic logical replication did not copy the fixture")
     assert psql("ha_local", "SELECT note FROM public.invoice_fixture").strip() == "preserved-original-key"
+    # A second independent subscriber needs a second source slot. They can share
+    # a publication; exercise a configurable publication name here as well.
+    psql("ha_source", file=publisher, variables=variables + ("publication_name=qcas_smoke_laptop_publication_v1",))
+    laptop_variables = ("apply=true", "expected_database=ha_laptop", "application_schema=public",
+                        "publication_name=qcas_smoke_laptop_publication_v1", "subscription_name=qcas_laptop_from_cloud_v1",
+                        "slot_name=qcas_cloud_to_laptop_v1")
+    psql("ha_laptop", file=subscriber, variables=laptop_variables, environment=environment)
+    assert psql("ha_laptop", "SELECT subslotname FROM pg_subscription WHERE subname='qcas_laptop_from_cloud_v1'").strip() == "qcas_cloud_to_laptop_v1"
+    psql("ha_source", "SELECT pg_create_logical_replication_slot('qcas_cloud_to_laptop_v1','pgoutput')")
+    psql("ha_laptop", "ALTER SUBSCRIPTION qcas_laptop_from_cloud_v1 ENABLE")
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        if (psql("ha_laptop", "SELECT count(*) FROM public.invoice_fixture").strip() == "1"
+                and psql("ha_laptop", "SELECT count(*) FROM pg_subscription_rel WHERE srsubstate<>'r'").strip() == "0"):
+            break
+        time.sleep(0.1)
+    else:
+        raise AssertionError("Second synthetic logical subscriber did not copy the fixture")
+    psql("ha_source", "INSERT INTO public.invoice_fixture(note) VALUES ('shared-publication-independent-slots')")
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        if all(psql(database, "SELECT count(*) FROM public.invoice_fixture").strip() == "2"
+               for database in ("ha_local", "ha_laptop")):
+            break
+        time.sleep(0.1)
+    else:
+        raise AssertionError("Independent synthetic subscribers did not both receive new rows")
+    assert psql("ha_source", "SELECT count(*) FROM pg_replication_slots WHERE active").strip() == "2"
     if args.readiness_command:
         command_path = args.readiness_command.resolve()
         if not command_path.is_file():
@@ -136,7 +167,7 @@ const factory = role => ({poolFactory: () => new Pool({host: process.argv[2], po
 })().catch(() => {console.error("Native Node readiness smoke failed"); process.exitCode=1});
 """
         print(run(["node", "-e", node_test, str(command_path), str(socket), port]).strip())
-    print("PASS: native PostgreSQL metadata preflight (including limited audit role), wrong-target guard, disabled templates, unkeyed/nonempty refusal, scoped publication and explicit logical replication.")
+    print("PASS: native PostgreSQL metadata preflight (including limited audit role), wrong-target and explicit-slot guards, disabled templates, unkeyed/nonempty refusal, scoped publication and two independent logical subscribers.")
 finally:
     if started:
         subprocess.run([str(binary / "pg_ctl"), "-D", str(root / "data"), "-m", "immediate", "-w", "stop"], capture_output=True, timeout=10)

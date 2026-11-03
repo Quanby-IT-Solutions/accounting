@@ -2,6 +2,7 @@ import { ServiceUnavailableException } from "@nestjs/common"
 import { createHash, randomUUID } from "node:crypto"
 
 import type {
+	LockedMirrorManifest,
 	MirrorGeneration,
 	MirrorProvider,
 	StorageMirrorManifest,
@@ -20,6 +21,17 @@ import {
 } from "./mirror-provider"
 
 const PROVIDERS: MirrorProvider[] = ["local", "cloud"]
+type ReadFailure = { provider: MirrorProvider; missingOrCorrupt: boolean }
+
+function definitelyMissing(error: unknown) {
+	const failure = error as { name?: string; code?: string; $metadata?: { httpStatusCode?: number } }
+	return (
+		failure?.name === "NotFound" ||
+		failure?.name === "NoSuchKey" ||
+		failure?.code === "ENOENT" ||
+		failure?.$metadata?.httpStatusCode === 404
+	)
+}
 
 function notFound() {
 	return Object.assign(new Error("Stored file not found"), { name: "NotFound" })
@@ -32,6 +44,7 @@ function unavailable() {
 }
 
 export interface MirrorStorageOptions {
+	cloudDestinationFingerprint?: () => string
 	timeoutMs?: number
 	retryBaseMs?: number
 	now?: () => Date
@@ -75,6 +88,22 @@ export class MirrorStorage {
 		}
 	}
 
+	private providerCall<T>(
+		provider: MirrorProvider,
+		operation: (signal: AbortSignal) => Promise<T>,
+		store?: LockedMirrorManifest
+	): Promise<T> {
+		return this.bounded(async signal => {
+			if (provider === "cloud") {
+				const fingerprint = this.options.cloudDestinationFingerprint?.()
+				if (!fingerprint) throw new Error("The cloud mirror destination is not configured")
+				await (store ?? this.manifest).assertCloudDestination(fingerprint)
+			}
+			signal.throwIfAborted()
+			return operation(signal)
+		})
+	}
+
 	async put(bytes: Buffer, key: string, contentType: string, metadata?: Record<string, string>) {
 		assertLocalStorageKey(key)
 		validateUpload(
@@ -95,7 +124,11 @@ export class MirrorStorage {
 			const object = generationObject(record)
 			const results = await Promise.allSettled(
 				PROVIDERS.map(provider =>
-					this.bounded(signal => this.providers[provider].put(object, bytes, signal))
+					this.providerCall(
+						provider,
+						signal => this.providers[provider].put(object, bytes, signal),
+						store
+					)
 				)
 			)
 			let saved = 0
@@ -117,7 +150,9 @@ export class MirrorStorage {
 	private async verifiedRead(
 		record: MirrorGeneration,
 		maxBytes: number,
-		failed: MirrorProvider[] = []
+		failed: ReadFailure[] = [],
+		respectBackoff = false,
+		store?: LockedMirrorManifest
 	) {
 		if (record.operation !== "put") throw notFound()
 		if (record.size > maxBytes) throw new Error("Stored file exceeds the permitted size")
@@ -127,19 +162,30 @@ export class MirrorStorage {
 				Number(record[a === "local" ? "localAvailable" : "cloudAvailable"])
 		)
 		for (const provider of ordered) {
+			if (
+				respectBackoff &&
+				record[provider === "local" ? "localNextRetryAt" : "cloudNextRetryAt"].getTime() >
+					this.now().getTime()
+			)
+				continue
+			let corrupt = false
 			try {
-				const bytes = await this.bounded(signal =>
-					this.providers[provider].get(record, maxBytes, signal)
+				const bytes = await this.providerCall(
+					provider,
+					signal => this.providers[provider].get(record, maxBytes, signal),
+					store
 				)
 				if (
 					bytes.length !== record.size ||
 					createHash("sha256").update(bytes).digest("hex") !== record.sha256
-				)
+				) {
+					corrupt = true
 					throw new Error("Storage mirror content failed its integrity check")
+				}
 				return bytes
-			} catch {
+			} catch (error) {
 				// The other independent copy may still be available and valid.
-				failed.push(provider)
+				failed.push({ provider, missingOrCorrupt: corrupt || definitelyMissing(error) })
 			}
 		}
 		throw new ServiceUnavailableException(
@@ -152,7 +198,7 @@ export class MirrorStorage {
 		let missing = 0
 		for (const provider of PROVIDERS) {
 			try {
-				return await this.bounded(signal =>
+				return await this.providerCall(provider, signal =>
 					this.providers[provider].get(reference, maxBytes, signal)
 				)
 			} catch (error) {
@@ -182,23 +228,40 @@ export class MirrorStorage {
 		const record = await this.manifest.current(key)
 		if (record?.operation === "delete") throw notFound()
 		if (!record) return this.legacyRead(key, maxBytes)
-		const failed: MirrorProvider[] = []
-		const bytes = await this.verifiedRead(record, maxBytes, failed)
-		if (failed.length) {
-			try {
-				await this.manifest.withKeyLock(key, async store => {
-					const current = await store.current()
-					if (!current || current.generation !== record.generation) return
-					for (const provider of failed) {
-						if (current[provider === "local" ? "localAvailable" : "cloudAvailable"])
-							await store.markUnavailable(record.generation, provider)
-					}
-				})
-			} catch {
-				this.options.warn?.("File copy repair could not be queued; a later read will retry")
+		const failed: ReadFailure[] = []
+		try {
+			return await this.verifiedRead(record, maxBytes, failed)
+		} finally {
+			if (failed.length) {
+				try {
+					await this.manifest.withKeyLock(key, async store => {
+						const current = await store.current()
+						if (!current || current.generation !== record.generation) return
+						for (const { provider, missingOrCorrupt } of failed) {
+							if (provider === "cloud" && !missingOrCorrupt) {
+								if (current.cloudNextRetryAt.getTime() <= this.now().getTime())
+									await store.markCloudUnreachable(
+										record.generation,
+										this.retryAfter(current, "cloud")
+									)
+								continue
+							}
+							if (current[provider === "local" ? "localAvailable" : "cloudAvailable"])
+								await store.markUnavailable(record.generation, provider)
+						}
+					})
+				} catch {
+					this.options.warn?.("File copy repair could not be queued; a later read will retry")
+				}
 			}
 		}
-		return bytes
+	}
+
+	private retryAfter(record: MirrorGeneration, provider: MirrorProvider) {
+		const attempts = record[provider === "local" ? "localAttempts" : "cloudAttempts"]
+		return new Date(
+			this.now().getTime() + Math.min(3_600_000, this.retryBaseMs * 2 ** Math.min(attempts, 7))
+		)
 	}
 
 	async getFileMetadata(key: string): Promise<StoredFileMetadata> {
@@ -253,7 +316,11 @@ export class MirrorStorage {
 			const reference = { key, generation: record.sourceGeneration }
 			const results = await Promise.allSettled(
 				PROVIDERS.map(provider =>
-					this.bounded(signal => this.providers[provider].delete(reference, signal))
+					this.providerCall(
+						provider,
+						signal => this.providers[provider].delete(reference, signal),
+						store
+					)
 				)
 			)
 			let pending = false
@@ -304,13 +371,25 @@ export class MirrorStorage {
 						if (!record || record.generation !== candidate.generation) return
 						let bytes: Buffer | undefined
 						if (record.operation === "put") {
-							const failed: MirrorProvider[] = []
+							const failed: ReadFailure[] = []
 							try {
-								bytes = await this.verifiedRead(record, maxStoredFileBytes(record.key), failed)
+								bytes = await this.verifiedRead(
+									record,
+									maxStoredFileBytes(record.key),
+									failed,
+									true,
+									store
+								)
 							} catch {
 								/* Retain the durable job until a source becomes available. */
 							}
-							for (const provider of failed) {
+							for (const { provider, missingOrCorrupt } of failed) {
+								if (provider === "cloud" && !missingOrCorrupt) {
+									const retryAt = this.retryAfter(record, "cloud")
+									await store.markCloudUnreachable(record.generation, retryAt)
+									record.cloudNextRetryAt = retryAt
+									continue
+								}
 								const available = provider === "local" ? "localAvailable" : "cloudAvailable"
 								if (!record[available]) continue
 								await store.markUnavailable(record.generation, provider)
@@ -328,27 +407,29 @@ export class MirrorStorage {
 							try {
 								if (record.operation === "put") {
 									if (!bytes) throw new Error("No verified repair source")
-									await this.bounded(signal =>
-										this.providers[provider].put(generationObject(record), bytes!, signal)
+									await this.providerCall(
+										provider,
+										signal =>
+											this.providers[provider].put(generationObject(record), bytes!, signal),
+										store
 									)
 								} else {
-									await this.bounded(signal =>
-										this.providers[provider].delete(
-											{ key: record.key, generation: record.sourceGeneration },
-											signal
-										)
+									await this.providerCall(
+										provider,
+										signal =>
+											this.providers[provider].delete(
+												{ key: record.key, generation: record.sourceGeneration },
+												signal
+											),
+										store
 									)
 								}
 								await store.acknowledge(record.generation, provider)
 							} catch {
-								const attempts = record[provider === "local" ? "localAttempts" : "cloudAttempts"]
 								await store.markRepairFailure(
 									record.generation,
 									provider,
-									new Date(
-										this.now().getTime() +
-											Math.min(3_600_000, this.retryBaseMs * 2 ** Math.min(attempts, 7))
-									)
+									this.retryAfter(record, provider)
 								)
 							}
 						}

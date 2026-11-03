@@ -4,13 +4,35 @@
 -- sslmode=verify-full, sslrootcert and passfile paths readable INSIDE local Postgres.
 -- It should not contain a plaintext password. Do not echo this environment value.
 -- psql -X service=qcas-local-operator -v expected_database=qaccounting \
---   -v application_schema=public -v apply=true -f docker/ha/subscriber.sql.example
+--   -v application_schema=public -v slot_name=qcas_cloud_to_aws_v1 \
+--   -v subscription_name=qcas_aws_from_cloud_v1 -v apply=true \
+--   -f docker/ha/subscriber.sql.example
+-- For a laptop, choose another slot, e.g. qcas_cloud_to_laptop_v1, and subscription.
+-- Never share one publisher slot between subscribers. slot_name is REQUIRED on apply.
+-- publication_name and subscription_name have compatible qcas defaults.
 \set ON_ERROR_STOP on
 \if :{?apply}
 \else
   \set apply false
 \endif
+\if :{?publication_name}
+\else
+  \set publication_name qcas_cloud_to_local_v1
+\endif
+\if :{?subscription_name}
+\else
+  \set subscription_name qcas_from_cloud_v1
+\endif
 \if :apply
+  \if :{?slot_name}
+  \else
+    SELECT 'EXPLICIT_UNIQUE_SLOT_NAME_REQUIRED'::integer;
+  \endif
+  SELECT :'slot_name' ~ '^[a-z0-9_]{1,63}$' AS valid_slot_name \gset
+  \if :valid_slot_name
+  \else
+    SELECT 'INVALID_SLOT_NAME'::integer;
+  \endif
   SET search_path = pg_catalog;
   SELECT current_database() = :'expected_database' AS database_matches \gset
   \if :database_matches
@@ -34,10 +56,10 @@
     $guard$;
     -- Intentionally disabled and no publisher slot is created automatically.
     -- An operator must provision the matching slot on the source and then ENABLE.
-    CREATE SUBSCRIPTION qcas_from_cloud_v1 CONNECTION :'source_conninfo'
-      PUBLICATION qcas_cloud_to_local_v1
+    CREATE SUBSCRIPTION :"subscription_name" CONNECTION :'source_conninfo'
+      PUBLICATION :"publication_name"
       WITH (enabled = false, copy_data = true, create_slot = false,
-            slot_name = 'qcas_cloud_to_local_v1');
+            slot_name = :'slot_name');
   \else
     SELECT 'UNEXPECTED_DATABASE'::integer;
   \endif
@@ -47,8 +69,8 @@
 
 -- Separate reviewed operations, deliberately not executed by this template:
 -- SOURCE, after capacity/retention checks:
---   SELECT * FROM pg_create_logical_replication_slot('qcas_cloud_to_local_v1', 'pgoutput');
+--   SELECT * FROM pg_create_logical_replication_slot('THE_UNIQUE_SLOT_NAME', 'pgoutput');
 -- LOCAL, promptly after source slot creation:
---   ALTER SUBSCRIPTION qcas_from_cloud_v1 ENABLE;
+--   ALTER SUBSCRIPTION THE_TARGET_SUBSCRIPTION_NAME ENABLE;
 -- Verify all pg_subscription_rel states are ready and replication is caught up.
 -- Do not route application writes to this subscriber.

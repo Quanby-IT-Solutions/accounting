@@ -9,7 +9,9 @@ database is required for authorization, the manifest and the queue.
 The existing remote database is retained. The database part is **not automatic
 write failover yet**: [database replication and witness preparation](database-ha.md)
 provides a read-only readiness check, explicit logical-replication examples and
-three-host witness configuration. An operator must enable compatible replication,
+three-host witness configuration. The implemented
+[planned switchover command](planned-database-switchover.md) verifies a prepared
+target before an operator routes writes to it. An operator must enable compatible replication,
 synchronize schema/sequences, configure write fencing and rehearse promotion
 before the app can keep writing through a primary database outage. Two database
 URLs and a witness alone do not provide that guarantee.
@@ -102,7 +104,9 @@ docker compose -p qaccounting-hybrid --env-file .env.hybrid -f docker-compose.ym
 
 After a database backup and schema review, apply only the new additive file
 manifest/queue schema explicitly. This does not run application seeds, schema push
-or unrelated migrations. Use the already-built backend image:
+or unrelated migrations. Stop all version-1 mirror backends and their repair
+workers before the version-2 upgrade; this is a maintenance operation, not a
+rolling mixed-version upgrade. Use the already-built backend image:
 
 ```sh
 docker compose -p qaccounting-hybrid --env-file .env.hybrid -f docker-compose.yml -f docker-compose.hybrid.yml run --rm --no-deps --pull never -T --entrypoint node backend apps/backend/dist/modules/storage-mirror/schema-command.js --apply
@@ -110,7 +114,14 @@ docker compose -p qaccounting-hybrid --env-file .env.hybrid -f docker-compose.ym
 
 Omitting `--apply` inspects the catalog without changes and fails if the expected
 schema is missing or incompatible. Application startup does not apply this schema.
-The migration lives at `packages/db/src/migrations/20261103010000_storage_mirror.sql`.
+The initial migration lives at `packages/db/src/migrations/20261103010000_storage_mirror.sql`;
+the version-2 upgrade is `packages/db/src/migrations/20261103020000_storage_mirror_nodes.sql`.
+The explicit command installs both on a new manifest, or upgrades a compatible
+version-1 schema while preserving file history. Version 2 requires a distinct,
+stable `STORAGE_MIRROR_NODE_ID` for every independent local disk. It tracks local
+copies and retry schedules per node, and verifies that nodes share the same S3
+destination before treating a cloud copy as shared. See the
+[AWS and laptop profiles](hybrid-targets.md) for the portable startup commands.
 
 During the approved maintenance window, stop the old application backend and its
 background schedulers as well as the old web/gateway before starting the hybrid
@@ -139,8 +150,9 @@ restart to verify durable retries. Test both providers unavailable: the save mus
 fail clearly, preserving any prior committed file. Test deletes and QLegal PDFs.
 Do not simulate outages against live business data without a maintenance plan.
 
-Monitor aggregate pending-copy counts in `storage_mirror_generations` joined to
-`storage_mirror_current`, and backend repair logs, to detect a degraded mirror. A successful save can temporarily have one copy;
+Monitor per-node pending-copy state in `storage_mirror_nodes` joined to
+`storage_mirror_generations` and `storage_mirror_current`, and backend repair
+logs, to detect a degraded mirror. A successful save can temporarily have one copy;
 this is asynchronous recovery, not a promise that both copies already exist.
 If the only good copy is permanently lost before repair, the other side cannot
 recover bytes it never received.

@@ -6,6 +6,10 @@ logical replication, and optional witness infrastructure. They do not change
 `DATABASE_URL`, create a database, enable replication, or enable automatic
 database failover when the application starts.
 
+The implemented [planned switchover command](planned-database-switchover.md)
+verifies and promotes a prepared target while both endpoints are reachable and
+all application writers are fenced. It does not enable outage failover.
+
 Dual file storage is separate from database availability. A working local file
 copy does not make accounting records writable when the only database writer is
 unreachable. A missing cloud database connection must not be reported as a saved
@@ -146,6 +150,11 @@ requires the separate gates below.
    connection string through `QCAS_SOURCE_REPLICATION_CONNINFO`, with `passfile`
    and `sslrootcert` paths readable by the PostgreSQL server process. The template
    creates a **disabled** subscription and deliberately creates no source slot.
+   Supply an explicit `slot_name` and target-specific `subscription_name`; every
+   AWS/laptop subscriber requires its own independent source slot. The
+   `publication_name` may be shared by both targets. The
+   [switchover guide](planned-database-switchover.md#separate-aws-and-laptop-mirrors)
+   provides example names.
 4. After retention/capacity review, an operator creates the matching `pgoutput`
    slot on the source and promptly enables the local subscription, following the
    commented commands in that template. Do not leave an unused slot accumulating

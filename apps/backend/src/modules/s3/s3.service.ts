@@ -13,6 +13,7 @@ import {
 } from "@aws-sdk/client-s3"
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner"
 
+import { cloudDestinationFingerprint } from "../storage-mirror/cloud-destination"
 import { detectUploadType } from "../upload/upload-policy"
 import { assertLocalStorageKey, assertReadLimit, LocalStorage } from "./local-storage"
 import { MirrorStorage } from "./mirror-storage"
@@ -73,6 +74,14 @@ export class S3Service implements OnModuleInit, OnModuleDestroy {
 					})),
 				},
 				{
+					cloudDestinationFingerprint: () =>
+						cloudDestinationFingerprint({
+							region: this.configService.get<string>("AWS_REGION"),
+							endpoint: this.configService.get<string>("AWS_ENDPOINT"),
+							bucket:
+								this.configService.get<string>("AWS_S3_BUCKET_NAME") ||
+								this.configService.get<string>("S3_BUCKET_NAME"),
+						}),
 					timeoutMs: Number(this.configService.get<string>("MIRROR_STORAGE_TIMEOUT_MS") || "5000"),
 					warn: message => this.logger.warn(message),
 				}

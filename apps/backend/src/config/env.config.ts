@@ -11,6 +11,7 @@ export const env = createEnv({
 		// Server
 		NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
 		DEPLOYMENT_MODE: z.enum(["cloud", "onpremise"]).default("cloud"),
+		BACKGROUND_JOBS_ENABLED: z.enum(["true", "false"]).default("true"),
 		FILE_STORAGE_MODE: z.enum(["cloud", "local", "mirror"]).optional(),
 		LOCAL_STORAGE_PATH: z.string().optional(),
 		LOCAL_STORAGE_URL: z.string().url().optional(),

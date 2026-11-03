@@ -19,6 +19,7 @@ export default defineConfig({
 	// schema push from treating its durable retry queue as deleted application tables.
 	tablesFilter: [
 		"!storage_mirror_schema",
+		"!storage_mirror_nodes",
 		"!storage_mirror_generations",
 		"!storage_mirror_current",
 	],

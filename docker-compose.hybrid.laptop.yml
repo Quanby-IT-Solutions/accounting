@@ -1,0 +1,22 @@
+# Laptop override: append after base + hybrid. Docker-managed volumes avoid
+# Linux-only /data paths and keep this machine's files private to this project.
+services:
+  backend:
+    image: qaccounting-hybrid-laptop-backend
+    container_name: qaccounting-hybrid-laptop-backend
+    environment:
+      BACKGROUND_JOBS_ENABLED: ${BACKGROUND_JOBS_ENABLED:-false}
+
+  web:
+    image: qaccounting-hybrid-laptop-web
+    container_name: qaccounting-hybrid-laptop-web
+
+  local-files:
+    image: qaccounting-hybrid-laptop-backend
+    volumes:
+      - type: volume
+        source: laptop-private-files
+        target: /data/files
+
+volumes:
+  laptop-private-files:

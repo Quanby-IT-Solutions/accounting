@@ -1,0 +1,220 @@
+# AWS and laptop hybrid profiles
+
+The AWS and laptop profiles use the same hybrid file-storage implementation with
+separate public URLs, container/image names and local storage locations. Their
+environment files remain private. Neither profile creates database replication or
+enables automatic database failover by selecting a target.
+
+| Setting                   | AWS                                | Laptop                            |
+| ------------------------- | ---------------------------------- | --------------------------------- |
+| Private env file          | `.env.hybrid`                      | `.env.hybrid.laptop`              |
+| Template                  | `.env.hybrid.aws.example`          | `.env.hybrid.laptop.example`      |
+| Public app origin         | `https://qaccounting.quanbyit.com` | `http://localhost:3001`           |
+| Authentication policy     | Cloud (existing Google/Gmail)      | On-premise (HTTP local cookies)   |
+| Scheduled business jobs   | `BACKGROUND_JOBS_ENABLED=true`     | `BACKGROUND_JOBS_ENABLED=false`   |
+| Compose project           | `qaccounting-hybrid`               | `qaccounting-hybrid-laptop`       |
+| Local uploaded files      | `/data/qcas/uploads` bind mount    | Project-owned Docker volume       |
+| Optional local PostgreSQL | `/data/qcas/postgres` bind mount   | Project-owned Docker volume       |
+| Authoritative database    | Existing configured remote writer  | Existing configured remote writer |
+
+The laptop profile has no Linux `/data` requirement. Docker Desktop stores its
+named volumes in the Docker-managed virtual disk. Keep those volumes across
+container rebuilds; removing them removes the laptop's local copies. The laptop
+profile binds the gateway to loopback by default. Its web image is built for
+`localhost`, so public browser API/auth requests remain on the laptop's origin.
+
+The AWS profile preserves the existing nginx frontend/API upstreams on ports 3001
+and 3000. Its loopback gateway binding does not change the public HTTPS domain.
+AWS and laptop can use the same ports on different computers. Two stacks cannot
+bind those same ports simultaneously on one Docker host.
+
+## Private settings
+
+Generate the private root override on each intended machine from its existing
+`apps/backend/.env`. The helper copies database settings privately, creates
+separate random local-storage/database-target passwords, retains the OCR token,
+and refuses to overwrite an existing output. It writes with owner-only
+permissions and never prints the contents:
+
+```sh
+# Run from apps/backend with the repository dependencies installed.
+node --import tsx src/modules/hybrid-configuration/env-command.ts --target aws --root ../..
+# On the laptop, select laptop instead.
+node --import tsx src/modules/hybrid-configuration/env-command.ts --target laptop --root ../..
+```
+
+After building the backend image on AWS, the same helper is available without
+installing Node on the host. Run from the repository root; the host-user option
+keeps the generated file owned by your current user:
+
+```sh
+docker compose run --rm --no-deps --user "$(id -u):$(id -g)" \
+  --volume "$PWD:/workspace" --entrypoint node backend \
+  apps/backend/dist/modules/hybrid-configuration/env-command.js \
+  --target aws --root /workspace
+```
+
+The AWS output is `.env.hybrid`; the laptop output is `.env.hybrid.laptop`.
+An existing older output is preserved. Add its stable, unique
+`STORAGE_MIRROR_NODE_ID` and set `BACKGROUND_JOBS_ENABLED=true` on AWS or `false`
+on the laptop before using the new profiles. Keep its existing private tokens;
+do not delete a working private profile merely to regenerate it.
+Use these with the setup commands below. Keep the existing application secrets
+in `apps/backend/.env` and the existing `apps/web/.env` file. Compose supplies the
+correct public URL, API URL, production runtime, database and file settings over
+those files, so no manual secret duplication into a frontend env is needed.
+Only values with a `NEXT_PUBLIC_` prefix may be exposed to the browser; never
+add database, local-storage, OCR or AWS credentials to the frontend env.
+
+The helper retains the existing reviewed PostgreSQL TLS compatibility setting.
+A copied `no-verify` value preserves encrypted connectivity without certificate
+verification; provision the trusted database certificate before moving that
+deployment to `verify-full`. It does not silently downgrade plaintext remote
+connections into an accepted production configuration.
+
+Use the private configuration helper when available, or copy the appropriate
+example to its private destination without overwriting an existing file. Supply
+the current remote database URL and a direct/session URL for the same writer,
+private OCR and local-file tokens, and the reviewed database TLS mode. Existing
+S3 credentials, bucket and authentication secret remain in `apps/backend/.env`.
+All app instances sharing the auth tables must use the **same existing**
+`BETTER_AUTH_SECRET`; an unrelated laptop secret can break shared sessions and
+stored two-factor material. Transfer that existing secret privately rather than
+generating a new one for a connected laptop.
+Do not paste credentials into chat or commit private env files.
+
+AWS uses `DEPLOYMENT_MODE=cloud` to preserve its current Google authentication,
+Gmail delivery and password-check behavior. The laptop uses
+`DEPLOYMENT_MODE=onpremise`, which supports HTTP cookies for its explicit
+`http://localhost:3001` origin and requires an explicit SMTP host for mail.
+The optional root `HYBRID_SMTP_HOST`, `HYBRID_SMTP_PORT` and
+`HYBRID_SMTP_SECURE` settings override the backend's existing `SMTP_*` values
+only when `HYBRID_SMTP_HOST` is nonempty. Sender/password settings remain in
+`apps/backend/.env`. For existing Gmail credentials, the private helper can
+explicitly select `smtp.gmail.com`, port `465`, secure `true` on the laptop.
+Gmail and any other Internet mail provider still require Internet access;
+offline mail delivery requires an independently configured LAN relay.
+
+`STORAGE_MIRROR_NODE_ID` identifies one independent local file store. Keep it
+stable across restarts and use a different value for every laptop/AWS disk. The
+private helper generates a stable laptop ID; replace `laptop-CHANGE_ME` before a
+manual setup. An AWS/laptop pair must not share the same local-copy identity.
+Instances sharing the same manifest database must use the same S3 bucket and
+endpoint, since the cloud copy belongs to that shared storage destination. The
+backend records and checks a credential-free destination fingerprint before S3
+operations. A mismatching node can still use its local provider, but cannot
+publish evidence about a different bucket. Do not change bucket/region/endpoint
+without a reviewed migration of the shared cloud destination.
+
+Changing a profile's `APP_URL` requires rebuilding that profile's web image.
+Do not point a laptop frontend at the AWS public app origin unless deliberately
+configuring DNS/TLS and shared browser-auth behavior.
+
+A laptop connected to the same authoritative database is another application
+instance for that database, not an isolated development dataset. Use a dedicated
+test database for isolated development work. Set `BACKGROUND_JOBS_ENABLED=true`
+on exactly one application instance for a shared database. AWS owns the automatic
+X-reading refresh, Z-reading close and dormant-account suspension/notification
+jobs by default. The laptop defaults to `false`, so those schedules do not write
+or publish duplicate notifications. Manual accounting actions and each node's
+file-copy repair remain enabled. Changing business-job ownership requires an
+explicit operator action; this flag does not elect a leader during an outage.
+
+## Start the selected file-storage profile
+
+Apply the explicit manifest schema only after the database backup/schema review
+in [hybrid-storage.md](hybrid-storage.md). The setup wrapper performs read-only
+schema inspection; it never seeds or changes the database schema automatically.
+The current schema is version 2. The explicit `schema-command.js --apply` installs
+the schema on a new manifest or upgrades the compatible version-1 schema while
+preserving its file generations and pointers. Review and apply it once on the
+shared authoritative database before either updated node starts. Each node then
+tracks its own local availability and provider retry history. It never assumes
+that the other machine's disk is its own local copy.
+Stop all version-1 backends before upgrading, and start the correctly configured
+AWS backend first so it establishes the shared S3 destination before laptops
+join. A version-1 manifest did not record its bucket/endpoint, so the first
+version-2 cloud operation establishes that identity; later mismatches are blocked.
+Then run the profile on the intended machine:
+
+```sh
+# AWS; existing behavior and private .env.hybrid default are retained.
+sh scripts/setup-hybrid-files.sh --target aws
+
+# Laptop; uses .env.hybrid.laptop and Docker-managed file volumes.
+sh scripts/setup-hybrid-files.sh --target laptop
+```
+
+Use `--no-build` only with the corresponding images and OCR cache already
+prepared. Use `--env-file /absolute/private/path` to override a profile's default
+private env file. The wrapper uses the same project/files for every command.
+The old application backend and its schedulers must be stopped during the
+planned cutover before replacing an existing stack on the same ports.
+
+The exact laptop file-only Compose command, useful for logs and status, is:
+
+```sh
+docker compose -p qaccounting-hybrid-laptop --env-file .env.hybrid.laptop \
+  -f docker-compose.yml -f docker-compose.hybrid.yml \
+  -f docker-compose.hybrid.laptop.yml ps
+```
+
+File mode attempts local storage and S3, requires one successful file copy, and
+retries pending copies. Database authorization and the manifest still require an
+available authoritative writer. Starting this profile does not yet provide
+accounting writes while that database is unreachable.
+
+## Optional local database target
+
+After source-version review, configure the separate private
+`LOCAL_MIRROR_ADMIN_PASSWORD` and `LOCAL_MIRROR_APP_PASSWORD` settings. The app
+password must have at least 32 URL-safe characters. The default PostgreSQL image
+uses the version-16/17 data layout; choose a compatible version deliberately.
+Then include the local target explicitly:
+
+```sh
+sh scripts/setup-hybrid-files.sh --target aws --database-mirror
+sh scripts/setup-hybrid-files.sh --target laptop --database-mirror
+```
+
+This starts an empty private PostgreSQL target without changing the backend's
+remote database URL or making the app depend on it. It does not install business
+schema, create an administrator, seed records, copy data or enable replication.
+The setup message reports this distinction. Follow [database-ha.md](database-ha.md)
+for operator-controlled schema/copy, replication, witness and promotion work.
+
+The laptop database-target Compose file order is:
+
+```sh
+docker compose -p qaccounting-hybrid-laptop --env-file .env.hybrid.laptop \
+  -f docker-compose.yml -f docker-compose.hybrid.yml \
+  -f docker-compose.database-mirror.yml -f docker-compose.hybrid.laptop.yml \
+  -f docker-compose.database-mirror.laptop.yml ps
+```
+
+Keep the project and file order when running manual target commands, so the
+Linux bind mounts are replaced by the laptop's named volumes.
+
+## Database cutover status and next steps
+
+The current existing database was inspected read-only on 2026-11-03. It runs
+PostgreSQL 16.15 with `wal_level=replica`; logical replication is not enabled.
+The current application connection uses a superuser role, which must be replaced
+with a dedicated application role before safe write fencing is possible. No
+server setting, live schema, role or data was changed by that inspection.
+
+Both supplied hybrid profiles therefore continue to use the existing remote
+writer. An empty local database container is not a working replicated database.
+An operator must first arrange the shared PostgreSQL restart for logical WAL,
+dedicated roles and private routing, schema copy, one independent replication
+slot per target, and monitored initial data copy. These are described in
+[database-ha.md](database-ha.md).
+
+The implemented [planned switchover command](planned-database-switchover.md)
+checks fencing, a replicated barrier, schema/data parity and sequences before
+activating a prepared target. It does not implement unreachable-source automatic
+failover, update application routing, or provide independent writable laptop
+records that automatically merge later. Until the replication and writer routing
+are configured, losing Internet access on the laptop interrupts database-backed
+accounting and login even when local file copies are present. Local-only
+deployment remains available separately through the on-premise profile.

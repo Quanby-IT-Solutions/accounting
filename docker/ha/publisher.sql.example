@@ -1,11 +1,17 @@
 -- OPERATOR TEMPLATE: existing cloud application database stays in place.
 -- psql -X service=qcas-cloud-operator -v expected_database=accounting_pos \
 --   -v application_schema=public -v apply=true -f docker/ha/publisher.sql.example
+-- Optional publication_name defaults to qcas_cloud_to_local_v1. One publication
+-- may feed AWS and laptop mirrors, each with its OWN source replication slot.
 -- Review the preflight report and the application's table list first.
 \set ON_ERROR_STOP on
 \if :{?apply}
 \else
   \set apply false
+\endif
+\if :{?publication_name}
+\else
+  \set publication_name qcas_cloud_to_local_v1
 \endif
 \if :apply
   BEGIN;
@@ -23,11 +29,11 @@
     FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = :'application_schema' AND c.relkind IN ('r', 'p') \gset
     \if :tables_ready
-      CREATE PUBLICATION qcas_cloud_to_local_v1
+      CREATE PUBLICATION :"publication_name"
         WITH (publish = 'insert, update, delete, truncate');
       -- Explicit current application tables; not FOR ALL TABLES, not other DBs.
       -- Adding a partitioned parent also publishes its partitions.
-      SELECT format('ALTER PUBLICATION qcas_cloud_to_local_v1 ADD TABLE %I.%I', n.nspname, c.relname)
+      SELECT format('ALTER PUBLICATION %I ADD TABLE %I.%I', :'publication_name', n.nspname, c.relname)
       FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = :'application_schema' AND c.relkind IN ('r', 'p') AND NOT c.relispartition
       ORDER BY c.relname \gexec

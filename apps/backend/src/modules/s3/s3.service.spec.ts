@@ -276,7 +276,9 @@ describe("S3Service storage facade", () => {
 		expect(S3Client).not.toHaveBeenCalled()
 	})
 
-	it("starts durable repair only for mirror mode and stops its timer on shutdown", async () => {
+	it("keeps per-node mirror repair active when business schedules are disabled and stops on shutdown", async () => {
+		const originalJobSetting = process.env.BACKGROUND_JOBS_ENABLED
+		process.env.BACKGROUND_JOBS_ENABLED = "false"
 		jest.useFakeTimers()
 		try {
 			const storage = new S3Service(
@@ -294,6 +296,8 @@ describe("S3Service storage facade", () => {
 			expect(repairBatch).toHaveBeenCalledTimes(2)
 		} finally {
 			jest.useRealTimers()
+			if (originalJobSetting === undefined) delete process.env.BACKGROUND_JOBS_ENABLED
+			else process.env.BACKGROUND_JOBS_ENABLED = originalJobSetting
 		}
 	})
 })

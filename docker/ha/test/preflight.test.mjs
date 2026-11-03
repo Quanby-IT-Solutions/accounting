@@ -214,6 +214,7 @@ test(
 				environment,
 				[
 					"APP_URL=https://qaccounting.example.invalid",
+					"STORAGE_MIRROR_NODE_ID=aws-test",
 					"PADDLEOCR_TOKEN=synthetic-ocr-token-at-least-32-characters",
 					"LOCAL_STORAGE_TOKEN=synthetic-local-token-at-least-32-characters",
 					`HYBRID_DATABASE_URL=${source}`,

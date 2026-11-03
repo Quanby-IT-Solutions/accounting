@@ -5,6 +5,7 @@ import { databaseConnectionOptions } from "@repo/db/client"
 
 import {
 	createStorageMirrorManifest,
+	MirrorCloudDestinationMismatchError,
 	MirrorManifestBusyError,
 	MirrorManifestSessionError,
 	MirrorManifestStateError,
@@ -40,7 +41,7 @@ const input: MirrorIntentInput = {
 	metadata: { originalName: "sample.png" },
 	companyId: "company-a",
 }
-function row(overrides = {}) {
+function row(overrides: Record<string, unknown> = {}) {
 	return {
 		logical_key: key,
 		generation,
@@ -61,11 +62,17 @@ function row(overrides = {}) {
 		created_at: now,
 		updated_at: now,
 		...overrides,
+		node_local_available: overrides.local_available ?? true,
+		node_local_attempts: 0,
+		node_cloud_attempts: 2,
+		node_local_next_retry_at: now,
+		node_cloud_next_retry_at: now,
 	}
 }
 function fixture() {
 	const client = {
 		query: jest.fn(async (sql: string, _values?: unknown[]) => {
+			if (sql.includes("SELECT version")) return { rows: [{ version: 2 }] }
 			if (sql.includes("pg_try_advisory_lock")) return { rows: [{ locked: true }] }
 			if (sql.includes("pg_advisory_unlock")) return { rows: [{ unlocked: true }] }
 			return { rows: [row()] }
@@ -83,10 +90,73 @@ function fixture() {
 		query: jest.fn().mockResolvedValue({ rows: [row()] }),
 		connect: jest.fn().mockResolvedValue(raw),
 	}
-	return { client, raw, pool, manifest: new PostgresStorageMirrorManifest(pool as never) }
+	return {
+		client,
+		raw,
+		pool,
+		manifest: new PostgresStorageMirrorManifest(pool as never, "test-node"),
+	}
 }
 
 describe("durable file manifest", () => {
+	it("verifies the shared cloud digest before use and refuses a different destination without rewriting it", async () => {
+		const { manifest, client } = fixture()
+		const fingerprint = "a".repeat(64)
+		const normal = client.query.getMockImplementation()!
+		client.query.mockImplementation(async (sql, values) =>
+			sql.includes("SELECT cloud_destination_fingerprint")
+				? ({ rows: [{ cloud_destination_fingerprint: fingerprint }] } as never)
+				: normal(sql, values)
+		)
+		await manifest.assertCloudDestination(fingerprint)
+		await expect(manifest.assertCloudDestination("b".repeat(64))).rejects.toBeInstanceOf(
+			MirrorCloudDestinationMismatchError
+		)
+		expect(
+			client.query.mock.calls.some(([sql]) => sql.includes("UPDATE public.storage_mirror_schema"))
+		).toBe(false)
+	})
+	it("claims the destination atomically on the existing locked session without borrowing a second pool connection", async () => {
+		const { manifest, client, pool } = fixture()
+		const normal = client.query.getMockImplementation()!
+		client.query.mockImplementation(async (sql, values) =>
+			sql.includes("SELECT cloud_destination_fingerprint")
+				? ({ rows: [{ cloud_destination_fingerprint: null }] } as never)
+				: normal(sql, values)
+		)
+		await manifest.withKeyLock(key, store => store.assertCloudDestination("a".repeat(64)))
+		expect(pool.connect).toHaveBeenCalledTimes(1)
+		const claim = client.query.mock.calls.find(([sql]) =>
+			sql.includes("UPDATE public.storage_mirror_schema")
+		)!
+		expect(claim[0]).toContain("cloud_destination_fingerprint IS NULL")
+		expect(claim[1]).toEqual(["a".repeat(64)])
+	})
+	it("requires a stable deployment identity and refuses a v1 schema before provider work", async () => {
+		for (const nodeId of ["", "with spaces", "../disk", "x".repeat(101)])
+			expect(() => new PostgresStorageMirrorManifest({} as never, nodeId)).toThrow(
+				"STORAGE_MIRROR_NODE_ID"
+			)
+		expect(() =>
+			createStorageMirrorManifest({ REALTIME_DATABASE_URL: "postgresql://host/db" })
+		).toThrow("STORAGE_MIRROR_NODE_ID")
+		const { manifest, client } = fixture()
+		client.query.mockResolvedValueOnce({ rows: [{ locked: true }] } as never)
+		client.query.mockResolvedValueOnce({ rows: [{ version: 1 }] } as never)
+		const providerWork = jest.fn()
+		await expect(manifest.withKeyLock(key, providerWork)).rejects.toThrow("version 2 is required")
+		expect(providerWork).not.toHaveBeenCalled()
+	})
+	it("binds node identity for local status and does not inherit a global disk acknowledgement", async () => {
+		const { manifest, client } = fixture()
+		client.query.mockResolvedValueOnce({ rows: [{ version: 2 }] } as never)
+		const foreignDisk = row()
+		delete (foreignDisk as Record<string, unknown>).node_local_available
+		client.query.mockResolvedValueOnce({ rows: [foreignDisk] } as never)
+		expect((await manifest.current(key))?.localAvailable).toBe(false)
+		expect(client.query.mock.calls.at(-1)?.[1]).toEqual([key, "test-node"])
+		expect(client.query.mock.calls.at(-1)?.[0]).toContain("n.node_id = $2")
+	})
 	it("uses the explicit direct/session connection to the same authoritative database", () => {
 		jest.mocked(Pool).mockClear()
 		const registry = (
@@ -96,9 +166,14 @@ describe("durable file manifest", () => {
 		const direct =
 			"postgresql://synthetic-role:synthetic-password@writer.example.invalid/accounting"
 		expect(
-			createStorageMirrorManifest({ REALTIME_DATABASE_URL: direct, DATABASE_URL: direct })
+			createStorageMirrorManifest({
+				STORAGE_MIRROR_NODE_ID: "test-node",
+				REALTIME_DATABASE_URL: direct,
+				DATABASE_URL: direct,
+			})
 		).toBeInstanceOf(PostgresStorageMirrorManifest)
 		expect(databaseConnectionOptions).toHaveBeenCalledWith(direct, {
+			STORAGE_MIRROR_NODE_ID: "test-node",
 			REALTIME_DATABASE_URL: direct,
 			DATABASE_URL: direct,
 		})
@@ -112,23 +187,39 @@ describe("durable file manifest", () => {
 				allowExitOnIdle: true,
 			})
 		)
-		createStorageMirrorManifest({ REALTIME_DATABASE_URL: direct, DATABASE_URL: direct })
+		createStorageMirrorManifest({
+			STORAGE_MIRROR_NODE_ID: "test-node",
+			REALTIME_DATABASE_URL: direct,
+			DATABASE_URL: direct,
+		})
 		expect(Pool).toHaveBeenCalledTimes(1)
 	})
 	it("isolates pool capacity settings, replaces ended pools, and consumes idle errors without secrets", () => {
 		const direct = "postgresql://role:private-test-password@dedicated.example.invalid/accounting"
 		jest.mocked(Pool).mockClear()
-		createStorageMirrorManifest({ REALTIME_DATABASE_URL: direct, STORAGE_MIRROR_DB_POOL_MAX: "2" })
+		createStorageMirrorManifest({
+			STORAGE_MIRROR_NODE_ID: "test-node",
+			REALTIME_DATABASE_URL: direct,
+			STORAGE_MIRROR_DB_POOL_MAX: "2",
+		})
 		const first = jest.mocked(Pool).mock.results[0]!.value as Pool
 		expect(jest.mocked(Pool).mock.calls[0]![0]).toMatchObject({ max: 2, allowExitOnIdle: true })
 		const log = jest.spyOn(console, "error").mockImplementation(() => {})
 		expect(() => first.emit("error", new Error("private-test-password"))).not.toThrow()
 		expect(JSON.stringify(log.mock.calls)).not.toContain("private-test-password")
 		log.mockRestore()
-		createStorageMirrorManifest({ REALTIME_DATABASE_URL: direct, STORAGE_MIRROR_DB_POOL_MAX: "3" })
+		createStorageMirrorManifest({
+			STORAGE_MIRROR_NODE_ID: "test-node",
+			REALTIME_DATABASE_URL: direct,
+			STORAGE_MIRROR_DB_POOL_MAX: "3",
+		})
 		expect(Pool).toHaveBeenCalledTimes(2)
 		Object.defineProperty(first, "ended", { value: true })
-		createStorageMirrorManifest({ REALTIME_DATABASE_URL: direct, STORAGE_MIRROR_DB_POOL_MAX: "2" })
+		createStorageMirrorManifest({
+			STORAGE_MIRROR_NODE_ID: "test-node",
+			REALTIME_DATABASE_URL: direct,
+			STORAGE_MIRROR_DB_POOL_MAX: "2",
+		})
 		expect(Pool).toHaveBeenCalledTimes(3)
 	})
 	it.each(["0", "21", "1.5", "-1", "NaN", "4x"])(
@@ -137,6 +228,7 @@ describe("durable file manifest", () => {
 			const before = jest.mocked(Pool).mock.calls.length
 			expect(() =>
 				createStorageMirrorManifest({
+					STORAGE_MIRROR_NODE_ID: "test-node",
 					REALTIME_DATABASE_URL: "postgresql://writer/db",
 					STORAGE_MIRROR_DB_POOL_MAX: value,
 				})
@@ -155,20 +247,30 @@ describe("durable file manifest", () => {
 			"postgresql://host/db?pool_mode=transaction",
 			"postgresql://host/db?host=other",
 		])
-			expect(() => resolveMirrorSessionDatabaseUrl({ REALTIME_DATABASE_URL: endpoint })).toThrow(
-				"direct/session"
-			)
+			expect(() =>
+				resolveMirrorSessionDatabaseUrl({
+					STORAGE_MIRROR_NODE_ID: "test-node",
+					REALTIME_DATABASE_URL: endpoint,
+				})
+			).toThrow("direct/session")
 		expect(() =>
 			resolveMirrorSessionDatabaseUrl({
+				STORAGE_MIRROR_NODE_ID: "test-node",
 				REALTIME_DATABASE_URL: "postgresql://writer/db-a",
 				DATABASE_URL: "postgresql://writer/db-b",
 			})
 		).toThrow("same database")
 		const session = "postgresql://h.pooler.supabase.com:5432/db"
-		expect(resolveMirrorSessionDatabaseUrl({ REALTIME_DATABASE_URL: session })).toBe(session)
+		expect(
+			resolveMirrorSessionDatabaseUrl({
+				STORAGE_MIRROR_NODE_ID: "test-node",
+				REALTIME_DATABASE_URL: session,
+			})
+		).toBe(session)
 		expect(
 			resolveMirrorSessionDatabaseUrl({
 				STORAGE_MIRROR_DATABASE_URL: "postgresql://direct/db",
+				STORAGE_MIRROR_NODE_ID: "test-node",
 				REALTIME_DATABASE_URL: session,
 			})
 		).toBe("postgresql://direct/db")
@@ -311,18 +413,19 @@ describe("durable file manifest", () => {
 	})
 	it("returns tombstones from reads but excludes them from listing and staged rows from repair", async () => {
 		const { manifest, client } = fixture()
+		client.query.mockResolvedValueOnce({ rows: [{ version: 2 }] } as never)
 		client.query.mockResolvedValueOnce({
 			rows: [row({ operation: "delete", sha256: null, byte_size: 0, content_type: null })],
 		})
 		expect((await manifest.current(key))?.operation).toBe("delete")
 		await manifest.listCurrent("companies/company-a/", 50)
 		await manifest.dueRepairs(10)
-		const list = client.query.mock.calls[1]![0]
-		const repair = client.query.mock.calls[2]![0]
+		const list = client.query.mock.calls.find(([sql]) => sql.includes("ORDER BY c.logical_key"))![0]
+		const repair = client.query.mock.calls.find(([sql]) => sql.includes("ORDER BY least"))![0]
 		expect(list).toContain("g.operation = 'put'")
 		expect(repair).toContain("JOIN public.storage_mirror_current")
 		expect(repair).toContain("g.status = 'published'")
-		expect(repair).toContain("cloud_next_retry_at <= now()")
+		expect(repair).toContain("n.cloud_next_retry_at")
 	})
 	it("provider repair updates require the generation to still be current and pending", async () => {
 		const { manifest, client } = fixture()
@@ -330,11 +433,11 @@ describe("durable file manifest", () => {
 			store.markRepairFailure(generation, "cloud", now)
 		)
 		const query = client.query.mock.calls.find(([sql]) =>
-			sql.includes("cloud_attempts = cloud_attempts + 1")
+			sql.includes("cloud_attempts = storage_mirror_nodes.cloud_attempts + 1")
 		)!
-		expect(query[0]).toContain("AND NOT cloud_available")
+		expect(query[0]).toContain("AND NOT g.cloud_available")
 		expect(query[0]).toContain("c.logical_key = $2 AND c.generation = $1")
-		expect(query[1]).toEqual([generation, key, now])
+		expect(query[1]).toEqual([generation, key, now, "test-node"])
 	})
 	it.each([
 		{ ...input, size: 0 },

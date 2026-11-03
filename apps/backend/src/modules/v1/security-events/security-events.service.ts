@@ -12,6 +12,7 @@ import { createDBClient } from "@repo/db/client"
 import { securityEvents, users } from "@repo/db/schema"
 
 import { RealtimeService } from "@/common/realtime/realtime.service"
+import { backgroundJobsEnabled } from "@/common/scheduling/background-jobs"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
 import { NotificationsService } from "../notifications/notifications.service"
@@ -181,6 +182,7 @@ export class SecurityEventsService {
 
 	@Cron(CronExpression.EVERY_DAY_AT_1AM)
 	async reviewDormantAccounts() {
+		if (!backgroundJobsEnabled()) return { flaggedCount: 0, skipped: true }
 		const now = new Date()
 		const threshold = new Date(now.getTime() - DORMANT_ACCOUNT_DAYS * DAY_IN_MS)
 		const allUsers = await this.db.select().from(users)

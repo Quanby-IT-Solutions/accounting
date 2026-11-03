@@ -41,6 +41,7 @@ export interface MirrorGeneration {
 
 /** Every mutation is scoped to the key protected by the session advisory lock. */
 export interface LockedMirrorManifest {
+	assertCloudDestination(fingerprint: string): Promise<void>
 	current(): Promise<MirrorGeneration | null>
 	begin(input: MirrorIntentInput): Promise<MirrorGeneration>
 	acknowledge(generation: string, provider: MirrorProvider): Promise<void>
@@ -50,9 +51,12 @@ export interface LockedMirrorManifest {
 	/** Reopen repair when a previously confirmed copy disappears or fails its hash. */
 	markUnavailable(generation: string, provider: MirrorProvider): Promise<void>
 	markRepairFailure(generation: string, provider: MirrorProvider, retryAfter: Date): Promise<void>
+	/** A node's WAN failure is not evidence that the shared S3 object disappeared. */
+	markCloudUnreachable(generation: string, retryAfter: Date): Promise<void>
 }
 
 export interface StorageMirrorManifest {
+	assertCloudDestination(fingerprint: string): Promise<void>
 	withKeyLock<T>(key: string, callback: (store: LockedMirrorManifest) => Promise<T>): Promise<T>
 	current(key: string): Promise<MirrorGeneration | null>
 	listCurrent(prefix: string, maxKeys: number): Promise<MirrorGeneration[]>
@@ -81,13 +85,40 @@ export class MirrorManifestStateError extends Error {
 	}
 }
 
+export class MirrorCloudDestinationMismatchError extends Error {
+	constructor() {
+		super("The cloud file destination differs from this database's configured mirror destination")
+		this.name = "MirrorCloudDestinationMismatchError"
+	}
+}
+
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 const MAX_STORED_BYTES = 20 * 1024 * 1024
+// Never project v1's global local flag onto an independent disk. Missing node
+// state intentionally means unconfirmed/due, including after a v1 upgrade.
+const NODE_PROJECTION = `g.*, coalesce(n.local_available, false) AS node_local_available,
+	coalesce(n.local_attempts, 0) AS node_local_attempts,
+	coalesce(n.cloud_attempts, 0) AS node_cloud_attempts,
+	coalesce(n.local_next_retry_at, '-infinity'::timestamptz) AS node_local_next_retry_at,
+	coalesce(n.cloud_next_retry_at, '-infinity'::timestamptz) AS node_cloud_next_retry_at`
 const SELECT_CURRENT = `
-	SELECT g.* FROM public.storage_mirror_current c
+	SELECT ${NODE_PROJECTION} FROM public.storage_mirror_current c
 	JOIN public.storage_mirror_generations g ON g.generation = c.generation AND g.logical_key = c.logical_key
+	LEFT JOIN public.storage_mirror_nodes n ON n.generation = g.generation AND n.node_id = $2
 	WHERE c.logical_key = $1 AND g.status = 'published'
 `
+
+export function assertMirrorNodeId(nodeId: string): void {
+	if (typeof nodeId !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}$/.test(nodeId))
+		throw new Error("Configure a stable, unique STORAGE_MIRROR_NODE_ID for this deployment")
+}
+
+function retryDate(value: unknown): Date {
+	// pg represents PostgreSQL -infinity as numeric -Infinity.
+	return value === -Infinity || value === "-infinity" || value == null
+		? new Date(0)
+		: new Date(value as string | number | Date)
+}
 
 function assertKey(key: string, allowEmpty = false) {
 	if (
@@ -148,12 +179,12 @@ function fromRow(row: Record<string, any>): MirrorGeneration {
 		metadata: row.metadata,
 		companyId: row.company_id,
 		status: row.status,
-		localAvailable: row.local_available,
+		localAvailable: row.node_local_available ?? false,
 		cloudAvailable: row.cloud_available,
-		localAttempts: row.local_attempts,
-		cloudAttempts: row.cloud_attempts,
-		localNextRetryAt: new Date(row.local_next_retry_at),
-		cloudNextRetryAt: new Date(row.cloud_next_retry_at),
+		localAttempts: row.node_local_attempts ?? 0,
+		cloudAttempts: row.node_cloud_attempts ?? 0,
+		localNextRetryAt: retryDate(row.node_local_next_retry_at),
+		cloudNextRetryAt: retryDate(row.node_cloud_next_retry_at),
 		createdAt: new Date(row.created_at),
 		updatedAt: new Date(row.updated_at),
 	}
@@ -209,11 +240,65 @@ function query(client: GuardedSession, text: string, values?: unknown[]) {
  * Intents and provider acknowledgements commit independently and survive a crash.
  */
 export class PostgresStorageMirrorManifest implements StorageMirrorManifest {
-	constructor(private readonly pool: ManifestPool) {}
+	constructor(
+		private readonly pool: ManifestPool,
+		private readonly nodeId: string
+	) {
+		assertMirrorNodeId(nodeId)
+	}
+
+	private async assertSchema(client: GuardedSession) {
+		const result = await query(
+			client,
+			"SELECT version FROM public.storage_mirror_schema WHERE singleton = true"
+		)
+		if (result.rows.length !== 1 || result.rows[0]?.version !== 2)
+			throw new Error(
+				"File mirror schema version 2 is required; run the explicit schema upgrade before starting this backend"
+			)
+	}
+
+	private async verifyCloudDestination(client: GuardedSession, fingerprint: string) {
+		if (!/^[a-f0-9]{64}$/.test(fingerprint)) throw new MirrorCloudDestinationMismatchError()
+		const read = () =>
+			query(
+				client,
+				`SELECT cloud_destination_fingerprint
+			FROM public.storage_mirror_schema WHERE singleton = true AND version = 2`
+			)
+		const existing = await read()
+		if (existing.rows.length !== 1) throw new MirrorCloudDestinationMismatchError()
+		if (existing.rows[0]?.cloud_destination_fingerprint === fingerprint) return
+		if (existing.rows[0]?.cloud_destination_fingerprint != null)
+			throw new MirrorCloudDestinationMismatchError()
+		// The first correctly configured deployment claims the shared destination.
+		// Later nodes cannot silently replace it. Only a digest is persisted.
+		const result = await query(
+			client,
+			`
+			UPDATE public.storage_mirror_schema SET cloud_destination_fingerprint = $1
+			WHERE singleton = true AND version = 2
+				AND cloud_destination_fingerprint IS NULL
+			RETURNING cloud_destination_fingerprint
+		`,
+			[fingerprint]
+		)
+		if (result.rows.length === 1) return
+		// Another deployment may have claimed it while this one was reading.
+		const claimed = await read()
+		if (claimed.rows.length !== 1 || claimed.rows[0]?.cloud_destination_fingerprint !== fingerprint)
+			throw new MirrorCloudDestinationMismatchError()
+	}
+
+	async assertCloudDestination(fingerprint: string) {
+		await this.withSession(client => this.verifyCloudDestination(client, fingerprint))
+	}
 
 	async current(key: string) {
 		assertKey(key)
-		const result = await this.withSession(client => query(client, SELECT_CURRENT, [key]))
+		const result = await this.withSession(client =>
+			query(client, SELECT_CURRENT, [key, this.nodeId])
+		)
 		return result.rows[0] ? fromRow(result.rows[0]) : null
 	}
 
@@ -224,13 +309,14 @@ export class PostgresStorageMirrorManifest implements StorageMirrorManifest {
 			query(
 				client,
 				`
-			SELECT g.* FROM public.storage_mirror_current c
+			SELECT ${NODE_PROJECTION} FROM public.storage_mirror_current c
 			JOIN public.storage_mirror_generations g ON g.generation = c.generation AND g.logical_key = c.logical_key
+			LEFT JOIN public.storage_mirror_nodes n ON n.generation = g.generation AND n.node_id = $3
 			WHERE g.status = 'published' AND g.operation = 'put'
 				AND left(c.logical_key, length($1::text)) = $1
 			ORDER BY c.logical_key LIMIT $2
 		`,
-				[prefix, maxKeys]
+				[prefix, maxKeys, this.nodeId]
 			)
 		)
 		return result.rows.map(fromRow)
@@ -242,15 +328,19 @@ export class PostgresStorageMirrorManifest implements StorageMirrorManifest {
 			query(
 				client,
 				`
-			SELECT g.* FROM public.storage_mirror_generations g
+			SELECT ${NODE_PROJECTION} FROM public.storage_mirror_generations g
 			JOIN public.storage_mirror_current c ON c.generation = g.generation AND c.logical_key = g.logical_key
+			LEFT JOIN public.storage_mirror_nodes n ON n.generation = g.generation AND n.node_id = $2
 			WHERE g.status = 'published' AND (
-				(NOT g.local_available AND g.local_next_retry_at <= now()) OR
-				(NOT g.cloud_available AND g.cloud_next_retry_at <= now())
+				(NOT coalesce(n.local_available, false)
+					AND coalesce(n.local_next_retry_at, '-infinity'::timestamptz) <= now()
+					AND (g.operation = 'delete' OR coalesce(n.cloud_next_retry_at, '-infinity'::timestamptz) <= now())) OR
+				(NOT g.cloud_available AND coalesce(n.cloud_next_retry_at, '-infinity'::timestamptz) <= now())
 			)
-			ORDER BY least(g.local_next_retry_at, g.cloud_next_retry_at), g.generation LIMIT $1
+			ORDER BY least(coalesce(n.local_next_retry_at, '-infinity'::timestamptz),
+				coalesce(n.cloud_next_retry_at, '-infinity'::timestamptz)), g.generation LIMIT $1
 		`,
-				[limit]
+				[limit, this.nodeId]
 			)
 		)
 		return result.rows.map(fromRow)
@@ -260,6 +350,7 @@ export class PostgresStorageMirrorManifest implements StorageMirrorManifest {
 		const client = guardedSession(await this.pool.connect())
 		let failed = false
 		try {
+			await this.assertSchema(client)
 			const result = await callback(client)
 			client.assertAlive()
 			return result
@@ -287,6 +378,7 @@ export class PostgresStorageMirrorManifest implements StorageMirrorManifest {
 			)
 			if (result.rows[0]?.locked !== true) throw new MirrorManifestBusyError()
 			locked = true
+			await this.assertSchema(client)
 			const value = await callback(this.lockedStore(client, key))
 			client.assertAlive()
 			return value
@@ -315,9 +407,48 @@ export class PostgresStorageMirrorManifest implements StorageMirrorManifest {
 		const changed = (rows: unknown[]) => {
 			if (!rows.length) throw new MirrorManifestStateError()
 		}
+		const failure = async (
+			generation: string,
+			provider: MirrorProvider,
+			retryAfter: Date,
+			requireMissing: boolean
+		) => {
+			if (
+				!UUID.test(generation) ||
+				!["local", "cloud"].includes(provider) ||
+				!(retryAfter instanceof Date) ||
+				!Number.isFinite(retryAfter.getTime())
+			)
+				throw new MirrorManifestStateError()
+			const attempts = provider === "local" ? "local_attempts" : "cloud_attempts"
+			const retry = provider === "local" ? "local_next_retry_at" : "cloud_next_retry_at"
+			const missing = !requireMissing
+				? ""
+				: provider === "local"
+					? "AND NOT coalesce(n.local_available, false)"
+					: "AND NOT g.cloud_available"
+			const result = await query(
+				client,
+				`
+				INSERT INTO public.storage_mirror_nodes (node_id, generation, ${attempts}, ${retry})
+				SELECT $4, g.generation, 1, $3 FROM public.storage_mirror_generations g
+				LEFT JOIN public.storage_mirror_nodes n ON n.generation = g.generation AND n.node_id = $4
+				WHERE g.generation = $1 AND g.logical_key = $2 AND g.status = 'published'
+					${missing} AND EXISTS (
+						SELECT 1 FROM public.storage_mirror_current c WHERE c.logical_key = $2 AND c.generation = $1
+					)
+				ON CONFLICT (node_id, generation) DO UPDATE SET
+					${attempts} = storage_mirror_nodes.${attempts} + 1, ${retry} = $3, updated_at = now()
+				RETURNING generation
+			`,
+				[generation, key, retryAfter, this.nodeId]
+			)
+			changed(result.rows)
+		}
 		return {
+			assertCloudDestination: fingerprint => this.verifyCloudDestination(client, fingerprint),
 			current: async () => {
-				const result = await query(client, SELECT_CURRENT, [key])
+				const result = await query(client, SELECT_CURRENT, [key, this.nodeId])
 				return result.rows[0] ? fromRow(result.rows[0]) : null
 			},
 			begin: async input => {
@@ -351,6 +482,7 @@ export class PostgresStorageMirrorManifest implements StorageMirrorManifest {
 				const result = await query(
 					client,
 					`
+					WITH acknowledged AS (
 					UPDATE public.storage_mirror_generations g SET ${column} = true,
 						acknowledged_at = coalesce(acknowledged_at, now()), updated_at = now()
 					WHERE g.generation = $1 AND g.logical_key = $2 AND (
@@ -358,8 +490,14 @@ export class PostgresStorageMirrorManifest implements StorageMirrorManifest {
 							SELECT 1 FROM public.storage_mirror_current c WHERE c.logical_key = $2 AND c.generation = $1
 						))
 					) RETURNING g.generation
+					)
+					INSERT INTO public.storage_mirror_nodes (node_id, generation, ${provider === "local" ? "local_available" : "cloud_attempts"})
+					SELECT $3, generation, ${provider === "local" ? "true" : "0"} FROM acknowledged
+					ON CONFLICT (node_id, generation) DO UPDATE SET
+						${provider === "local" ? "local_available = true, local_attempts = 0, local_next_retry_at = now()" : "cloud_attempts = 0, cloud_next_retry_at = now()"}, updated_at = now()
+					RETURNING generation
 				`,
-					[generation, key]
+					[generation, key, this.nodeId]
 				)
 				changed(result.rows)
 			},
@@ -381,9 +519,10 @@ export class PostgresStorageMirrorManifest implements StorageMirrorManifest {
 						ON CONFLICT (logical_key) DO UPDATE SET generation = EXCLUDED.generation
 						RETURNING generation
 					)
-					SELECT published.* FROM published JOIN pointed USING (generation)
+					SELECT ${NODE_PROJECTION} FROM published g JOIN pointed USING (generation)
+					LEFT JOIN public.storage_mirror_nodes n ON n.generation = g.generation AND n.node_id = $3
 				`,
-					[generation, key]
+					[generation, key, this.nodeId]
 				)
 				changed(result.rows)
 				return fromRow(result.rows[0]!)
@@ -404,46 +543,36 @@ export class PostgresStorageMirrorManifest implements StorageMirrorManifest {
 			markUnavailable: async (generation, provider) => {
 				if (!UUID.test(generation) || !["local", "cloud"].includes(provider))
 					throw new MirrorManifestStateError()
-				const available = provider === "local" ? "local_available" : "cloud_available"
+				const eligible =
+					provider === "cloud"
+						? `
+					UPDATE public.storage_mirror_generations g SET cloud_available = false, updated_at = now()
+					WHERE g.generation = $1 AND g.logical_key = $2 AND g.status = 'published'
+						AND EXISTS (SELECT 1 FROM public.storage_mirror_current c WHERE c.logical_key = $2 AND c.generation = $1)
+					RETURNING g.generation`
+						: `
+					SELECT g.generation FROM public.storage_mirror_generations g
+					WHERE g.generation = $1 AND g.logical_key = $2 AND g.status = 'published'
+						AND EXISTS (SELECT 1 FROM public.storage_mirror_current c WHERE c.logical_key = $2 AND c.generation = $1)`
 				const retry = provider === "local" ? "local_next_retry_at" : "cloud_next_retry_at"
 				const result = await query(
 					client,
 					`
-					UPDATE public.storage_mirror_generations g SET ${available} = false,
-						${retry} = now(), updated_at = now()
-					WHERE g.generation = $1 AND g.logical_key = $2 AND g.status = 'published'
-						AND EXISTS (
-							SELECT 1 FROM public.storage_mirror_current c WHERE c.logical_key = $2 AND c.generation = $1
-						) RETURNING g.generation
+					WITH eligible AS (${eligible})
+					INSERT INTO public.storage_mirror_nodes (node_id, generation, ${retry})
+					SELECT $3, generation, now() FROM eligible
+					ON CONFLICT (node_id, generation) DO UPDATE SET
+						${provider === "local" ? "local_available = false," : ""} ${retry} = now(), updated_at = now()
+					RETURNING generation
 				`,
-					[generation, key]
+					[generation, key, this.nodeId]
 				)
 				changed(result.rows)
 			},
-			markRepairFailure: async (generation, provider, retryAfter) => {
-				if (
-					!UUID.test(generation) ||
-					!["local", "cloud"].includes(provider) ||
-					!(retryAfter instanceof Date) ||
-					!Number.isFinite(retryAfter.getTime())
-				)
-					throw new MirrorManifestStateError()
-				const available = provider === "local" ? "local_available" : "cloud_available"
-				const attempts = provider === "local" ? "local_attempts" : "cloud_attempts"
-				const retry = provider === "local" ? "local_next_retry_at" : "cloud_next_retry_at"
-				const result = await query(
-					client,
-					`
-					UPDATE public.storage_mirror_generations g SET ${attempts} = ${attempts} + 1, ${retry} = $3, updated_at = now()
-					WHERE g.generation = $1 AND g.logical_key = $2 AND g.status = 'published'
-						AND NOT ${available} AND EXISTS (
-							SELECT 1 FROM public.storage_mirror_current c WHERE c.logical_key = $2 AND c.generation = $1
-						) RETURNING g.generation
-				`,
-					[generation, key, retryAfter]
-				)
-				changed(result.rows)
-			},
+			markRepairFailure: (generation, provider, retryAfter) =>
+				failure(generation, provider, retryAfter, true),
+			markCloudUnreachable: (generation, retryAfter) =>
+				failure(generation, "cloud", retryAfter, false),
 		}
 	}
 }
@@ -497,6 +626,8 @@ export function createStorageMirrorManifest(
 	environment: Record<string, string | undefined> = process.env
 ): StorageMirrorManifest {
 	const connectionString = resolveMirrorSessionDatabaseUrl(environment)
+	const nodeId = environment.STORAGE_MIRROR_NODE_ID?.trim() ?? ""
+	assertMirrorNodeId(nodeId)
 	const configuredMaximum = environment.STORAGE_MIRROR_DB_POOL_MAX?.trim() || "4"
 	if (!/^[1-9]\d?$/.test(configuredMaximum) || Number(configuredMaximum) > 20)
 		throw new Error("STORAGE_MIRROR_DB_POOL_MAX must be an integer between 1 and 20")
@@ -509,7 +640,7 @@ export function createStorageMirrorManifest(
 		keepAliveInitialDelayMillis: 10000,
 		allowExitOnIdle: true,
 	}
-	const registryKey = JSON.stringify(configuration)
+	const registryKey = JSON.stringify({ ...configuration, nodeId })
 	let pool = mirrorPools.get(registryKey)
 	if (!pool || pool.ending || pool.ended) {
 		pool = new Pool(configuration)
@@ -522,5 +653,5 @@ export function createStorageMirrorManifest(
 		})
 		mirrorPools.set(registryKey, pool)
 	}
-	return new PostgresStorageMirrorManifest(pool)
+	return new PostgresStorageMirrorManifest(pool, nodeId)
 }

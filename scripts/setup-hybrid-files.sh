@@ -2,27 +2,45 @@
 set -eu
 
 usage() {
-	printf '%s\n' 'Usage: sh scripts/setup-hybrid-files.sh [--no-build] [--env-file PATH]' \
+	printf '%s\n' 'Usage: sh scripts/setup-hybrid-files.sh [--target aws|laptop] [--database-mirror] [--no-build] [--env-file PATH]' \
 		'Build and start mirrored file storage using the existing authoritative database.' \
 		'Apply the explicit storage-mirror schema first. This script does not configure database replication or failover.'
 }
 build_images=true
-env_file=.env.hybrid
+target=aws
+database_mirror=false
+env_file=
 while [ "$#" -gt 0 ]; do
 	case "$1" in
+		--target) [ "$#" -ge 2 ] || { usage >&2; exit 2; }; target=$2; shift 2 ;;
+		--database-mirror) database_mirror=true; shift ;;
 		--no-build) build_images=false; shift ;;
 		--env-file) [ "$#" -ge 2 ] || { usage >&2; exit 2; }; env_file=$2; shift 2 ;;
 		--help|-h) usage; exit 0 ;;
 		*) usage >&2; exit 2 ;;
 	esac
 done
+case "$target" in aws|laptop) ;; *) printf '%s\n' 'Target must be aws or laptop.' >&2; exit 2 ;; esac
+if [ -z "$env_file" ]; then
+	if [ "$target" = laptop ]; then env_file=.env.hybrid.laptop; else env_file=.env.hybrid; fi
+fi
+if [ "$target" = laptop ]; then project_name=qaccounting-hybrid-laptop; else project_name=qaccounting-hybrid; fi
 case "$env_file" in /*) ;; *) env_file="$(pwd)/$env_file" ;; esac
 script_directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 cd "$script_directory/.."
-[ -r "$env_file" ] || { printf '%s\n' 'Configure a private .env.hybrid from .env.hybrid.example first.' >&2; exit 1; }
+[ -r "$env_file" ] || { printf 'Configure the private env file for target %s first: %s\n' "$target" "$env_file" >&2; exit 1; }
 command -v docker >/dev/null 2>&1 || { printf '%s\n' 'Docker Compose is required.' >&2; exit 1; }
 compose() {
-	docker compose --project-name qaccounting-hybrid --env-file "$env_file" -f docker-compose.yml -f docker-compose.hybrid.yml "$@"
+	if [ "$target" = laptop ]; then
+		if [ "$database_mirror" = true ]; then
+			set -- -f docker-compose.database-mirror.yml -f docker-compose.hybrid.laptop.yml -f docker-compose.database-mirror.laptop.yml "$@"
+		else
+			set -- -f docker-compose.hybrid.laptop.yml "$@"
+		fi
+	elif [ "$database_mirror" = true ]; then
+		set -- -f docker-compose.database-mirror.yml "$@"
+	fi
+	docker compose --project-name "$project_name" --env-file "$env_file" -f docker-compose.yml -f docker-compose.hybrid.yml "$@"
 }
 for application_env in apps/backend/.env apps/web/.env; do
 	if [ ! -e "$application_env" ]; then (umask 077; set -C; : > "$application_env"); fi
@@ -51,6 +69,13 @@ printf '%s\n' 'Starting the API independently of the local file disk...'
 compose up -d --no-deps --no-build --pull "$pull_policy" backend web gateway
 if ! compose up -d --no-deps --no-build --pull "$pull_policy" local-files; then
 	printf '%s\n' 'Local file service is unavailable. Cloud writes can continue; missing local copies will be retried.' >&2
+fi
+if [ "$database_mirror" = true ]; then
+	if compose up -d --no-deps --no-build --pull "$pull_policy" postgres; then
+		printf '%s\n' 'Local PostgreSQL target started. Replication and controlled promotion require the separate database setup; the remote writer is unchanged.'
+	else
+		printf '%s\n' 'Local PostgreSQL target is unavailable. The existing remote writer is unchanged.' >&2
+	fi
 fi
 if [ "$build_images" = true ]; then
 	if ! compose run --rm --no-deps --pull "$pull_policy" -T ocr-worker python -m worker --ensure-models; then

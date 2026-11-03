@@ -34,6 +34,8 @@ yarn-error.log*
 .env
 .env.onprem
 .env.hybrid
+.env.hybrid.aws
+.env.hybrid.laptop
 .env.ha
 .env*.local
 .env.before-login-repair.*

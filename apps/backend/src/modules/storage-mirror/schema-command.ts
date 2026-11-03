@@ -4,9 +4,13 @@ import type { Pool } from "pg"
 
 import { createDBClient } from "@repo/db/client"
 
-export const MIRROR_MIGRATION_PATH = resolve(
+export const MIRROR_BASE_MIGRATION_PATH = resolve(
 	__dirname,
 	"../../../../../packages/db/src/migrations/20261103010000_storage_mirror.sql"
+)
+export const MIRROR_MIGRATION_PATH = resolve(
+	__dirname,
+	"../../../../../packages/db/src/migrations/20261103020000_storage_mirror_nodes.sql"
 )
 
 /** Catalog-only contract; no business rows or file metadata are inspected. */
@@ -15,6 +19,7 @@ export const MIRROR_SCHEMA_COLUMNS = {
 		singleton: ["bool", false],
 		version: ["int4", false],
 		installed_at: ["timestamptz", false],
+		cloud_destination_fingerprint: ["text", true],
 	},
 	storage_mirror_generations: {
 		generation: ["uuid", false],
@@ -38,6 +43,16 @@ export const MIRROR_SCHEMA_COLUMNS = {
 		updated_at: ["timestamptz", false],
 	},
 	storage_mirror_current: { logical_key: ["text", false], generation: ["uuid", false] },
+	storage_mirror_nodes: {
+		node_id: ["text", false],
+		generation: ["uuid", false],
+		local_available: ["bool", false],
+		local_attempts: ["int4", false],
+		cloud_attempts: ["int4", false],
+		local_next_retry_at: ["timestamptz", false],
+		cloud_next_retry_at: ["timestamptz", false],
+		updated_at: ["timestamptz", false],
+	},
 } as const
 
 const EXPECTED_CONSTRAINTS = [
@@ -52,10 +67,17 @@ const EXPECTED_CONSTRAINTS = [
 	"storage_mirror_publication_ack",
 	"storage_mirror_abandon_ack",
 ] as const
+const NODE_CONSTRAINTS = [
+	"storage_mirror_cloud_destination_check",
+	"storage_mirror_nodes_pkey",
+	"storage_mirror_nodes_generation_fkey",
+	"storage_mirror_nodes_id_check",
+	"storage_mirror_nodes_attempts_check",
+]
 
 type QueryPool = Pick<Pool, "query">
 export interface MirrorSchemaInspection {
-	status: "missing" | "compatible" | "incompatible"
+	status: "missing" | "compatible" | "upgrade-required" | "incompatible"
 	version: number | null
 }
 
@@ -70,8 +92,27 @@ export async function inspectMirrorSchema(pool: QueryPool): Promise<MirrorSchema
 	)
 	if (!rows.length) return { status: "missing", version: null }
 	const actual = new Map(rows.map(row => [`${row.table_name}.${row.column_name}`, row]))
+	const versions = await pool.query(
+		"SELECT version FROM public.storage_mirror_schema WHERE singleton = true"
+	)
+	const version =
+		versions.rows.length === 1 && Number.isInteger(versions.rows[0]?.version)
+			? Number(versions.rows[0].version)
+			: null
+	if (version !== 1 && version !== 2) return { status: "incompatible", version }
 	for (const [table, columns] of Object.entries(MIRROR_SCHEMA_COLUMNS)) {
+		if (table === "storage_mirror_nodes" && version === 1) {
+			// A partial node migration is not a clean v1 schema.
+			if (rows.some(row => row.table_name === table)) return { status: "incompatible", version }
+			continue
+		}
 		for (const [name, [type, nullable]] of Object.entries(columns)) {
+			if (
+				table === "storage_mirror_schema" &&
+				name === "cloud_destination_fingerprint" &&
+				version === 1
+			)
+				continue
 			const column = actual.get(`${table}.${name}`)
 			if (!column || column.udt_name !== type || (column.is_nullable === "YES") !== nullable)
 				return { status: "incompatible", version: null }
@@ -89,14 +130,9 @@ export async function inspectMirrorSchema(pool: QueryPool): Promise<MirrorSchema
 	const names = new Set(constraints.rows.map(row => row.conname))
 	if (EXPECTED_CONSTRAINTS.some(name => !names.has(name)))
 		return { status: "incompatible", version: null }
-	const versions = await pool.query(
-		"SELECT version FROM public.storage_mirror_schema WHERE singleton = true"
-	)
-	const version =
-		versions.rows.length === 1 && Number.isInteger(versions.rows[0]?.version)
-			? Number(versions.rows[0].version)
-			: null
-	return { status: version === 1 ? "compatible" : "incompatible", version }
+	if (version === 2 && NODE_CONSTRAINTS.some(name => !names.has(name)))
+		return { status: "incompatible", version }
+	return { status: version === 2 ? "compatible" : "upgrade-required", version }
 }
 
 export class MirrorSchemaCommandError extends Error {
@@ -115,7 +151,7 @@ export function parseMirrorSchemaArguments(args: string[]): "inspect" | "apply" 
 
 interface SchemaCommandDependencies {
 	poolFactory?: (url: string) => Pick<Pool, "query" | "end">
-	readSql?: () => string
+	readSql?: (path: string) => string
 }
 
 export async function runMirrorSchemaCommand(
@@ -134,9 +170,9 @@ export async function runMirrorSchemaCommand(
 		if (action === "inspect" || before.status === "compatible") return before
 		if (before.status === "incompatible")
 			throw new MirrorSchemaCommandError("MIRROR_SCHEMA_INCOMPATIBLE")
-		await pool.query(
-			(dependencies.readSql ?? (() => readFileSync(MIRROR_MIGRATION_PATH, "utf8")))()
-		)
+		const readSql = dependencies.readSql ?? (path => readFileSync(path, "utf8"))
+		if (before.status === "missing") await pool.query(readSql(MIRROR_BASE_MIGRATION_PATH))
+		await pool.query(readSql(MIRROR_MIGRATION_PATH))
 		const after = await inspectMirrorSchema(pool)
 		if (after.status !== "compatible")
 			throw new MirrorSchemaCommandError("MIRROR_SCHEMA_VERIFY_FAILED")
@@ -151,11 +187,12 @@ if (require.main === module) {
 		.then(result => {
 			if (result.status === "help")
 				console.log(
-					"Inspect: node apps/backend/dist/modules/storage-mirror/schema-command.js\nApply the reviewed additive migration: append --apply. DATABASE_URL must be explicit."
+					"Inspect: node apps/backend/dist/modules/storage-mirror/schema-command.js\nInstall/upgrade the reviewed additive schema to v2: append --apply. Stop v1 backends first. DATABASE_URL must be explicit."
 				)
 			else {
 				console.log(`File mirror schema: ${result.status}; version ${result.version ?? "none"}.`)
-				if (result.status === "incompatible" || result.status === "missing") process.exitCode = 1
+				if (["incompatible", "missing", "upgrade-required"].includes(result.status))
+					process.exitCode = 1
 			}
 		})
 		.catch(error => {

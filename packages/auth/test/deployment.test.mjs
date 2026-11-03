@@ -237,8 +237,66 @@ test("explicit SMTP TLS and optional credentials are honored, while invalid sett
 	}
 })
 
+test("empty hybrid SMTP aliases preserve the backend relay and explicit aliases override as a group", () => {
+	const environment = {
+		DEPLOYMENT_MODE: "onpremise",
+		SMTP_HOST: "existing.lan",
+		SMTP_PORT: "2465",
+		SMTP_SECURE: "true",
+		EMAIL_USER: "sender@example.invalid",
+		HYBRID_SMTP_HOST: "",
+		HYBRID_SMTP_PORT: "",
+		HYBRID_SMTP_SECURE: "",
+	}
+	const existing = deployment.getMailDeliveryConfiguration(environment)
+	assert.equal(existing.transport.host, "existing.lan")
+	assert.equal(existing.transport.port, 2465)
+	assert.equal(existing.transport.secure, true)
+	const overridden = deployment.getMailDeliveryConfiguration({
+		...environment,
+		HYBRID_SMTP_HOST: "new.lan",
+	})
+	assert.equal(overridden.transport.host, "new.lan")
+	assert.equal(overridden.transport.port, 25)
+	assert.equal(overridden.transport.secure, false)
+	for (const overrides of [
+		{ HYBRID_SMTP_HOST: "https://mail.lan" },
+		{ HYBRID_SMTP_HOST: "mail.lan", HYBRID_SMTP_PORT: "65536" },
+		{ HYBRID_SMTP_HOST: "mail.lan", HYBRID_SMTP_SECURE: "yes" },
+	]) {
+		assert.throws(() => deployment.getMailDeliveryConfiguration({ ...environment, ...overrides }))
+	}
+})
+
+test("explicit hybrid Gmail relay supports laptop OTP with inherited email credentials", async () => {
+	const local = fixture({
+		...cloudMail,
+		DEPLOYMENT_MODE: "onpremise",
+		FRONTEND_URL: "http://localhost:3001",
+		HYBRID_SMTP_HOST: "smtp.gmail.com",
+		HYBRID_SMTP_PORT: "465",
+		HYBRID_SMTP_SECURE: "true",
+	})
+	for (const transport of local.transports) {
+		assert.equal(transport.host, "smtp.gmail.com")
+		assert.equal(transport.port, 465)
+		assert.equal(transport.secure, true)
+		assert.equal(transport.auth.user, cloudMail.EMAIL_USER)
+	}
+	const plugin = local.options.plugins.find(plugin => plugin.id === "two-factor")
+	await plugin.options.otpOptions.sendOTP({
+		user: { email: "operator@example.invalid" },
+		otp: "123456",
+	})
+	assert.equal(local.sent.length, 1)
+})
+
 test("cloud mode retains Gmail delivery with existing email credentials", async () => {
-	const cloud = fixture({ ...cloudMail, SMTP_HOST: "ignored.lan" })
+	const cloud = fixture({
+		...cloudMail,
+		SMTP_HOST: "ignored.lan",
+		HYBRID_SMTP_HOST: "ignored-hybrid.lan",
+	})
 	for (const transport of cloud.transports) {
 		assert.equal(transport.service, "Gmail")
 		assert.equal(transport.host, "smtp.gmail.com")

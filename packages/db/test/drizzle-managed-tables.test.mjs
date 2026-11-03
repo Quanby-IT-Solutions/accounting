@@ -59,6 +59,7 @@ test("schema push excludes exactly the separately managed mirror tables using in
 	const config = actualConfig()
 	assert.deepEqual(Array.from(config.tablesFilter), [
 		"!storage_mirror_schema",
+		"!storage_mirror_nodes",
 		"!storage_mirror_generations",
 		"!storage_mirror_current",
 	])
@@ -69,6 +70,7 @@ test("schema push excludes exactly the separately managed mirror tables using in
 	)
 	for (const name of [
 		"storage_mirror_schema",
+		"storage_mirror_nodes",
 		"storage_mirror_generations",
 		"storage_mirror_current",
 	])
