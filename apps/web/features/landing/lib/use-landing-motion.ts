@@ -5,15 +5,10 @@ import { useEffect, useState, type RefObject } from "react"
 export const LANDING_SECTIONS = [
 	{ id: "home", label: "Welcome" },
 	{ id: "overview", label: "Platform" },
-	{ id: "resources", label: "Explore the platform" },
+	{ id: "invoice", label: "Invoicing" },
+	{ id: "features", label: "Capabilities" },
 	{ id: "how-it-works", label: "How it works" },
 	{ id: "faqs", label: "Questions" },
-	{ id: "solutions", label: "Find your path" },
-	{ id: "features", label: "Records" },
-	{ id: "invoice", label: "Invoicing" },
-	{ id: "for-business", label: "For business" },
-	{ id: "ways-to-work", label: "Your workflow" },
-	{ id: "for-accountants", label: "For accountants" },
 	{ id: "get-started", label: "Get started" },
 	{ id: "contact", label: "Contact" },
 ] as const

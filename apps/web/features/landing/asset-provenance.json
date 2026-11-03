@@ -1,13 +1,14 @@
 {
-	"tool": "Native React/CSS product illustration and the shared system invoice document renderer; historical assets retained below",
+	"tool": "Native React/SVG accounting illustrations and the shared system invoice document renderer; historical assets retained below",
 	"created": "2026-10-26",
 	"hero": {
-		"type": "Native React/CSS accounting workspace illustration",
-		"component": "features/landing/components/hero-accounting-scene.tsx",
-		"description": "A split text-and-product hero follows the user-supplied Notario layout reference, using original accounting copy and a native dark workspace, sample invoice, and connected-record graphic. Figures are illustrative; no company data is fetched.",
-		"tagline": "Your business. Accounted for."
+		"type": "Native SVG layered accounting document illustration",
+		"component": "features/landing/components/accounting-flow-art.tsx",
+		"description": "Large invoice, general ledger and BIR preparation documents with one shared radius from globals.css, clipped rounded headers, layered paper/glass gradients, contact shadows and restrained blue luminous rims. Independent ambient motion pauses offscreen, offers pause/resume and respects reduced motion. Conceptual blank fields; no issued transaction or tax approval claims.",
+		"tagline": "Every sale. Every peso. Accounted for.",
+		"visualReference": "https://www.agentql.com/"
 	},
-	"dashboardFrame": "The accessible interactive workspace preview appears in the platform overview resource tab. Its three sample-data tabs do not fetch authenticated company records.",
+	"dashboardFrame": "Removed from the landing page. No dashboard, laptop or settings-page mockups are rendered.",
 	"assets": [
 		{
 			"file": "/Users/tonzxzzz/apps/quanby/accounting/apps/web/public/landing/liquid-glass-ring.png",
@@ -48,24 +49,16 @@
 	},
 	"overviewArtwork": {
 		"component": "features/landing/components/accounting-sections.tsx",
-		"description": "A capability strip, accessible platform resource tabs, a practical workflow, searchable category FAQs, and audience paths introduce the product using original accounting content."
+		"description": "Three native SVG document illustrations: invoice and collection records, a debit/credit ledger, and supported BIR forms. Decorative conceptual assets with no transaction values or approval claims."
 	},
 	"capabilityArtwork": {
-		"component": "features/landing/components/accounting-solutions.tsx",
-		"description": "Supported accounting record types, native team-workflow illustrations, daily-work and review paths, and an accountant workspace graphic support the business and practitioner sections."
+		"component": "features/landing/components/capability-artwork.tsx",
+		"visualReference": "https://www.agentql.com/",
+		"description": "Six original native SVG accounting compositions in a responsive card layout: sales and purchase invoices, payment references, an open ledger, financial statements, company accounts and team activity. Themed blue materials, document depth and subtle glows; no dashboard screenshots, invented metrics or approval claims."
 	},
 	"designSystem": {
-		"radius": "Dark product stages use 12px corners; calls to action use 4px corners, independent of workspace tokens.",
-		"spacing": "Shared 1440px content width, responsive gutters, split text/product compositions, ruled card grids and generous editorial section spacing.",
-		"surfaces": "Near-black and charcoal surfaces, white Inter typography, vivid blue actions, and thin neutral separators. Printed invoice paper stays white."
-	},
-	"updated": "2026-11-03",
-	"designReference": {
-		"url": "https://dovetail.com/",
-		"description": "User-supplied design reference. Inspired by its near-black canvas, oversized Inter headings, vivid blue CTAs, and wide product stages. No Dovetail copy, logos, customer claims, or artwork are included."
-	},
-	"contentLayoutReference": {
-		"url": "https://notario.ph/",
-		"description": "User-supplied reference for split hero and benefits, product/resources, early FAQs, audience paths, supported documents, preparation questions, business spotlight, paired workflow options, practitioner spotlight, and footer. Adapted to Quanby accounting; no notarization claims, legal accreditation, live statistics, logos, or artwork are copied."
+		"radius": "--landing-radius and --landing-control-radius both inherit globals.css --radius (1.3rem).",
+		"spacing": "Shared content width, responsive gutters and section spacing align hero, overview, invoice, capabilities, workflow, FAQ, call to action and footer.",
+		"surfaces": "Shared panel background, fine blue-tinted border and layered contact/ambient shadows; actual printed invoice output remains unchanged inside its rounded presentation tray."
 	}
 }
