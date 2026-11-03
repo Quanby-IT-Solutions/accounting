@@ -17,6 +17,7 @@ import type { AppCapability } from "@repo/contracts"
 
 import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
+import { DirectorySummaryCard } from "@/core/components/directory-summary-card"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
@@ -314,6 +315,7 @@ export function SetupModulePage({
 	columnsByTab,
 	fields,
 	formSections = [],
+	metrics,
 	previewSections,
 	linkedActions = [],
 	formDescription,
@@ -414,6 +416,7 @@ export function SetupModulePage({
 		})
 	}, [rows, search, statusFilter, activeTab])
 	const visibleColumns = columnsByTab?.[activeTab] ?? columns
+	const summaryMetrics = metrics(rows)
 
 	const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE))
 	const pageRows = filteredRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
@@ -1894,6 +1897,22 @@ export function SetupModulePage({
 		>
 			<div className="space-y-4">
 				{beforeContent}
+				{!profileLayout && summaryMetrics.length > 0 ? (
+					<section
+						aria-label={`${shortTitle} overview`}
+						className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+					>
+						{summaryMetrics.map(metric => (
+							<DirectorySummaryCard
+								key={metric.label}
+								label={metric.label}
+								value={metric.value}
+								description={metric.detail}
+								icon={metric.icon}
+							/>
+						))}
+					</section>
+				) : null}
 				{!dialogMode && !pendingRowAction && (formError || rowActionError) ? (
 					<div
 						role="alert"
@@ -2056,7 +2075,25 @@ export function SetupModulePage({
 						</Button>
 					</section>
 				) : (
-					<div className="bg-card min-w-0 rounded-lg border p-4">
+					<section
+						aria-labelledby="setup-records-heading"
+						data-page-enter-item=""
+						data-page-enter-role="card"
+						className="bg-card min-w-0 overflow-hidden rounded-xl border p-4 shadow-sm"
+					>
+						<div className="-mx-4 -mt-4 mb-4 flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4">
+							<div className="min-w-0 space-y-1">
+								<h2 id="setup-records-heading" className="text-base font-semibold tracking-tight">
+									{shortTitle} records
+								</h2>
+								<p className="text-muted-foreground text-sm">
+									Review your records and use the filters to find what you need.
+								</p>
+							</div>
+							<span className="bg-muted text-muted-foreground rounded-md border px-2.5 py-1 text-xs font-medium tabular-nums">
+								{filteredRows.length} {filteredRows.length === 1 ? "record" : "records"}
+							</span>
+						</div>
 						<div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 							{tabs.length > 0 ? (
 								<div
@@ -2218,7 +2255,7 @@ export function SetupModulePage({
 							totalItems={filteredRows.length}
 							onPageChange={setPage}
 						/>
-					</div>
+					</section>
 				)}
 
 				{linkedActions.length > 0 ? (

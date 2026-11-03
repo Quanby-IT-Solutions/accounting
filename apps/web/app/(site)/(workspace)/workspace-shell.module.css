@@ -5,7 +5,14 @@
 	--border: var(--workspace-border);
 	--input: var(--workspace-input);
 	--sidebar-border: var(--workspace-border);
+	--shadow-xs: 0 1px 3px color-mix(in srgb, var(--foreground) 4%, transparent);
 	background: var(--workspace-background);
+	font-family:
+		"Workspace Inter",
+		-apple-system,
+		BlinkMacSystemFont,
+		"Segoe UI",
+		sans-serif;
 }
 
 .inset {
@@ -90,11 +97,11 @@
 	scroll-margin-top: 84px;
 }
 
-.content > :global(.psms-module-page) {
+.content :global(.psms-module-page) {
 	width: 100%;
 	max-width: 1760px;
 	margin-inline: auto;
-	padding: 28px;
+	padding: 28px 32px 40px;
 }
 
 .skipLink {
@@ -148,8 +155,8 @@
 		gap: 4px;
 	}
 
-	.content > :global(.psms-module-page) {
-		padding: 22px 16px;
+	.content :global(.psms-module-page) {
+		padding: 20px 16px 32px;
 	}
 }
 

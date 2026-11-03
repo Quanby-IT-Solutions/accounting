@@ -13,6 +13,13 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Alert, AlertDescription, AlertTitle } from "@/core/components/ui/alert"
 import { Button } from "@/core/components/ui/button"
 import {
+	Card,
+	CardContent,
+	CardDescription,
+	CardHeader,
+	CardTitle,
+} from "@/core/components/ui/card"
+import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
@@ -359,167 +366,183 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 					]}
 				/>
 
-				<div className="space-y-4">
-					<div className="grid gap-3 md:grid-cols-4">
-						<div className="md:col-span-1">
-							<Label htmlFor={`${kind}-search`}>Search</Label>
-							<Input
-								id={`${kind}-search`}
-								value={search}
-								onChange={event => setSearch(event.target.value)}
-								placeholder="Name, TIN, invoice, reference…"
-								className="mt-1.5"
-							/>
-						</div>
-						<div>
-							<Label>Tax Treatment</Label>
-							<Select value={taxTreatment} onValueChange={value => setTaxTreatment(value ?? "all")}>
-								<SelectTrigger className="mt-1.5 w-full">
-									<SelectValue />
-								</SelectTrigger>
-								<SelectContent>
-									<SelectItem value="all">All treatments</SelectItem>
-									{TAX_TREATMENTS.map(option => (
-										<SelectItem key={option.value} value={option.value}>
-											{option.label}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-						</div>
-						<div>
-							<Label htmlFor={`${kind}-from`}>Date From</Label>
-							<Input
-								id={`${kind}-from`}
-								type="date"
-								value={dateFrom}
-								onChange={event => setDateFrom(event.target.value)}
-								className="mt-1.5"
-							/>
-						</div>
-						<div>
-							<Label htmlFor={`${kind}-to`}>Date To</Label>
-							<Input
-								id={`${kind}-to`}
-								type="date"
-								value={dateTo}
-								onChange={event => setDateTo(event.target.value)}
-								className="mt-1.5"
-							/>
-						</div>
-					</div>
-
-					<Table className="w-full table-fixed text-sm" style={{ minWidth: tableLayout.minWidth }}>
-						<colgroup>
-							{tableLayout.columns.map(column => (
-								<col key={column.key} style={{ width: column.width }} />
-							))}
-							<col style={{ width: ACTIONS_COLUMN_WIDTH }} />
-						</colgroup>
-						<TableHeader>
-							<TableRow className="bg-muted/60 border-b text-left">
-								{tableLayout.columns.map(column => (
-									<TableHead
-										key={column.key}
-										className={`px-3 py-2 align-top font-semibold [overflow-wrap:anywhere] whitespace-normal ${
-											column.format === "currency" ? "text-right" : ""
-										}`}
-									>
-										{column.label}
-									</TableHead>
-								))}
-								<TableHead className="px-3 py-2 text-right align-top font-semibold">
-									Actions
-								</TableHead>
-							</TableRow>
-						</TableHeader>
-						<TableBody>
-							{records.length === 0 ? (
-								<TableRow>
-									<TableCell
-										colSpan={definition.columns.length + 1}
-										className="h-40 text-center text-slate-500 dark:text-slate-400"
-									>
-										No source documents match the current filters.
-									</TableCell>
-								</TableRow>
-							) : (
-								pageRecords.map(record => (
-									<TableRow key={record.id} className="hover:bg-[#204888]/[0.025]">
-										{tableLayout.columns.map(column => (
-											<TableCell
-												key={column.key}
-												className={`px-3 py-3 align-top ${
-													column.format === "currency"
-														? "text-right font-medium whitespace-nowrap tabular-nums"
-														: column.format === "date"
-															? "whitespace-nowrap"
-															: "[overflow-wrap:anywhere] whitespace-normal"
-												}`}
-											>
-												<span
-													className={
-														column.format === "currency" || column.format === "date"
-															? "block [overflow-wrap:normal] whitespace-nowrap"
-															: "block max-w-full min-w-0 [overflow-wrap:anywhere] whitespace-normal"
-													}
-												>
-													{displayValue(record, column.key, column.format)}
-												</span>
-											</TableCell>
+				<Card className="gap-0 py-0">
+					<CardHeader className="border-b py-5">
+						<CardTitle>Book entries</CardTitle>
+						<CardDescription>
+							Search and review the source documents recorded in this journal.
+						</CardDescription>
+					</CardHeader>
+					<CardContent className="px-0">
+						<div className="bg-muted/10 grid gap-4 border-b p-4 md:grid-cols-4">
+							<div className="md:col-span-1">
+								<Label htmlFor={`${kind}-search`}>Search</Label>
+								<Input
+									id={`${kind}-search`}
+									value={search}
+									onChange={event => setSearch(event.target.value)}
+									placeholder="Name, TIN, invoice, reference…"
+									className="mt-1.5"
+								/>
+							</div>
+							<div>
+								<Label>Tax Treatment</Label>
+								<Select
+									value={taxTreatment}
+									onValueChange={value => setTaxTreatment(value ?? "all")}
+								>
+									<SelectTrigger className="mt-1.5 w-full">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="all">All treatments</SelectItem>
+										{TAX_TREATMENTS.map(option => (
+											<SelectItem key={option.value} value={option.value}>
+												{option.label}
+											</SelectItem>
 										))}
-										<TableCell className="px-3 py-3 align-top">
-											<div className="flex flex-nowrap justify-end gap-1">
-												<Button
-													variant="ghost"
-													size="icon"
-													aria-label={`View ${record.referenceNo}`}
-													onClick={() => setSelected(record)}
-												>
-													<HugeiconsIcon icon={ViewIcon} className="size-4" />
-												</Button>
-												{!isGeneratedBookRecord(record) ? (
-													<>
-														<Button
-															variant="ghost"
-															size="icon"
-															aria-label={`Edit ${record.referenceNo}`}
-															onClick={() => openEdit(record)}
-														>
-															<HugeiconsIcon icon={Edit02Icon} className="size-4" />
-														</Button>
-														<Button
-															variant="ghost"
-															size="icon"
-															aria-label={`Delete ${record.referenceNo}`}
-															onClick={() => setDeleting(record)}
-														>
-															<HugeiconsIcon
-																icon={Delete02Icon}
-																className="size-4 text-rose-600 dark:text-rose-400"
-															/>
-														</Button>
-													</>
-												) : null}
-											</div>
+									</SelectContent>
+								</Select>
+							</div>
+							<div>
+								<Label htmlFor={`${kind}-from`}>Date From</Label>
+								<Input
+									id={`${kind}-from`}
+									type="date"
+									value={dateFrom}
+									onChange={event => setDateFrom(event.target.value)}
+									className="mt-1.5"
+								/>
+							</div>
+							<div>
+								<Label htmlFor={`${kind}-to`}>Date To</Label>
+								<Input
+									id={`${kind}-to`}
+									type="date"
+									value={dateTo}
+									onChange={event => setDateTo(event.target.value)}
+									className="mt-1.5"
+								/>
+							</div>
+						</div>
+
+						<Table
+							containerClassName="rounded-none border-0"
+							className="w-full table-fixed text-sm"
+							style={{ minWidth: tableLayout.minWidth }}
+						>
+							<colgroup>
+								{tableLayout.columns.map(column => (
+									<col key={column.key} style={{ width: column.width }} />
+								))}
+								<col style={{ width: ACTIONS_COLUMN_WIDTH }} />
+							</colgroup>
+							<TableHeader>
+								<TableRow className="bg-muted/60 border-b text-left">
+									{tableLayout.columns.map(column => (
+										<TableHead
+											key={column.key}
+											className={`px-3 py-2 align-top font-semibold [overflow-wrap:anywhere] whitespace-normal ${
+												column.format === "currency" ? "text-right" : ""
+											}`}
+										>
+											{column.label}
+										</TableHead>
+									))}
+									<TableHead className="px-3 py-2 text-right align-top font-semibold">
+										Actions
+									</TableHead>
+								</TableRow>
+							</TableHeader>
+							<TableBody>
+								{records.length === 0 ? (
+									<TableRow>
+										<TableCell
+											colSpan={definition.columns.length + 1}
+											className="h-40 text-center text-slate-500 dark:text-slate-400"
+										>
+											No source documents match the current filters.
 										</TableCell>
 									</TableRow>
-								))
-							)}
-						</TableBody>
-					</Table>
-					<ModulePagination
-						page={Math.min(page, totalPages)}
-						totalPages={totalPages}
-						totalItems={records.length}
-						onPageChange={setPage}
-						pageSize={pageSize}
-						onPageSizeChange={size => {
-							setPageSize(size)
-							setPage(1)
-						}}
-					/>
-				</div>
+								) : (
+									pageRecords.map(record => (
+										<TableRow key={record.id} className="hover:bg-[#204888]/[0.025]">
+											{tableLayout.columns.map(column => (
+												<TableCell
+													key={column.key}
+													className={`px-3 py-3 align-top ${
+														column.format === "currency"
+															? "text-right font-medium whitespace-nowrap tabular-nums"
+															: column.format === "date"
+																? "whitespace-nowrap"
+																: "[overflow-wrap:anywhere] whitespace-normal"
+													}`}
+												>
+													<span
+														className={
+															column.format === "currency" || column.format === "date"
+																? "block [overflow-wrap:normal] whitespace-nowrap"
+																: "block max-w-full min-w-0 [overflow-wrap:anywhere] whitespace-normal"
+														}
+													>
+														{displayValue(record, column.key, column.format)}
+													</span>
+												</TableCell>
+											))}
+											<TableCell className="px-3 py-3 align-top">
+												<div className="flex flex-nowrap justify-end gap-1">
+													<Button
+														variant="ghost"
+														size="icon"
+														aria-label={`View ${record.referenceNo}`}
+														onClick={() => setSelected(record)}
+													>
+														<HugeiconsIcon icon={ViewIcon} className="size-4" />
+													</Button>
+													{!isGeneratedBookRecord(record) ? (
+														<>
+															<Button
+																variant="ghost"
+																size="icon"
+																aria-label={`Edit ${record.referenceNo}`}
+																onClick={() => openEdit(record)}
+															>
+																<HugeiconsIcon icon={Edit02Icon} className="size-4" />
+															</Button>
+															<Button
+																variant="ghost"
+																size="icon"
+																aria-label={`Delete ${record.referenceNo}`}
+																onClick={() => setDeleting(record)}
+															>
+																<HugeiconsIcon
+																	icon={Delete02Icon}
+																	className="size-4 text-rose-600 dark:text-rose-400"
+																/>
+															</Button>
+														</>
+													) : null}
+												</div>
+											</TableCell>
+										</TableRow>
+									))
+								)}
+							</TableBody>
+						</Table>
+						<ModulePagination
+							className="mt-0 px-4 py-4"
+							page={Math.min(page, totalPages)}
+							totalPages={totalPages}
+							totalItems={records.length}
+							onPageChange={setPage}
+							pageSize={pageSize}
+							onPageSizeChange={size => {
+								setPageSize(size)
+								setPage(1)
+							}}
+						/>
+					</CardContent>
+				</Card>
 			</div>
 
 			<Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>

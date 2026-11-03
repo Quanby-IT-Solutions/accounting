@@ -306,9 +306,12 @@ export function WorkspaceSkeletonContent({ spec }: { spec: WorkspaceLoadingSpec 
 			)
 		case "source-links":
 			return (
-				<div data-loading-layout="source-links" className="grid min-w-0 gap-x-10 sm:grid-cols-2">
+				<div data-loading-layout="source-links" className="grid min-w-0 gap-4 sm:grid-cols-2">
 					{Array.from({ length: spec.cards ?? 2 }, (_, index) => (
-						<div key={index} className="flex min-w-0 items-center gap-5 border-b py-6">
+						<div
+							key={index}
+							className="bg-card flex min-w-0 items-center gap-5 rounded-2xl border p-6"
+						>
 							<div className="min-w-0 flex-1 space-y-3">
 								<Skeleton className="h-5 w-48 max-w-full" />
 								<Skeleton className="h-3 w-full" />
@@ -584,9 +587,9 @@ export function WorkspacePageSkeleton({
 			{contentOnly ? null : (
 				<div
 					aria-hidden="true"
-					className="psms-page-header flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"
+					className="psms-page-header bg-card flex min-w-0 flex-col gap-5 rounded-2xl border p-5 sm:p-7 xl:flex-row xl:items-center xl:justify-between"
 				>
-					<div className="min-w-0 flex-1 space-y-2">
+					<div className="border-primary min-w-0 flex-1 space-y-2 border-l-[3px] pl-4">
 						<Skeleton className="h-8 w-72 max-w-full" />
 						<Skeleton className="h-4 w-[36rem] max-w-full" />
 					</div>

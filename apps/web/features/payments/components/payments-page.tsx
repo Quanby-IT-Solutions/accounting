@@ -10,6 +10,13 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import {
+	Card,
+	CardContent,
+	CardDescription,
+	CardHeader,
+	CardTitle,
+} from "@/core/components/ui/card"
+import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
@@ -465,15 +472,22 @@ function PurchasePaymentView() {
 					{ label: "Unpaid Invoices", value: payable.length },
 				]}
 			/>
-			<div className="w-full max-w-full min-w-0 space-y-4 overflow-hidden">
-				<div>
+			<Card className="w-full max-w-full min-w-0 gap-0 py-0">
+				<CardHeader className="border-b py-5">
 					<div className="flex flex-wrap items-center justify-between gap-3">
-						<span className="text-muted-foreground text-sm">{vouchers.length} payments</span>
+						<div className="space-y-1">
+							<CardTitle>Purchase payments</CardTitle>
+							<CardDescription>
+								Review supplier payments and apply funds to outstanding invoices.
+							</CardDescription>
+						</div>
 						<Button type="button" size="sm" onClick={openPayment}>
 							Record Purchase Payment
 						</Button>
 					</div>
-					<div className="mt-4 grid gap-3 md:grid-cols-[minmax(0,1fr)_220px] md:items-end">
+				</CardHeader>
+				<CardContent className="px-0">
+					<div className="bg-muted/10 grid gap-4 border-b p-4 md:grid-cols-[minmax(0,1fr)_220px] md:items-end">
 						<div className="space-y-1.5">
 							<Label htmlFor="purchase-payments-search">Search</Label>
 							<Input
@@ -501,80 +515,82 @@ function PurchasePaymentView() {
 							</Select>
 						</div>
 					</div>
-				</div>
-				<RecordTableViewport className="w-full max-w-full min-w-0">
-					<table className="w-full min-w-[960px] text-sm">
-						<thead>
-							<tr className="bg-muted/60 border-b text-left">
-								<th className="px-3 py-2 font-semibold">Payment</th>
-								<th className="px-3 py-2 font-semibold">Purchase Invoice</th>
-								<th className="px-3 py-2 font-semibold">Supplier</th>
-								<th className="px-3 py-2 font-semibold">Mode</th>
-								<th className="px-3 py-2 font-semibold">Amount</th>
-								<th className="px-3 py-2 font-semibold">Payment Reference</th>
-								<th className="px-3 py-2 font-semibold">Status</th>
-								<th className="px-3 py-2 font-semibold">Actions</th>
-							</tr>
-						</thead>
-						<tbody>
-							{vouchersQuery.isLoading ? (
-								<TableSkeletonRows columnCount={8} rowCount={voucherPagination.pageSize} />
-							) : (
-								voucherPagination.pageItems.map(voucher => (
-									<tr key={voucher.id} className="border-b last:border-0">
-										<td className="px-3 py-3 align-top">
-											<div className="font-medium">{voucher.voucherNo}</div>
-											<div className="text-muted-foreground text-xs">
-												{formatDateTime(voucher.createdAt)}
-											</div>
-										</td>
-										<td className="px-3 py-3 align-top font-medium">{voucher.supplierInvoiceNo}</td>
-										<td className="px-3 py-3 align-top">{voucher.supplierName ?? "-"}</td>
-										<td className="px-3 py-3 align-top">
-											{modeOfPaymentLabel(voucher.paymentMethod ?? "-")}
-										</td>
-										<td className="px-3 py-3 align-top font-medium">
-											{formatCurrency(voucher.amount)}
-										</td>
-										<td className="px-3 py-3 align-top">{voucher.paymentReference ?? "-"}</td>
-										<td className="px-3 py-3 align-top">
-											<Badge variant={voucher.status === "paid" ? "default" : "outline"}>
-												{voucher.status}
-											</Badge>
-										</td>
-										<td className="px-3 py-3 text-right align-top">
-											<DataTableRowActions
-												row={voucher}
-												customActions={[
-													{
-														label: "View purchase invoice",
-														onClick: () => {
-															const invoice = invoices.find(
-																item => item.id === voucher.supplierInvoiceId
-															)
-															if (invoice) setViewInvoice(invoice)
+					<RecordTableViewport className="w-full max-w-full min-w-0">
+						<table className="w-full min-w-[960px] text-sm">
+							<thead>
+								<tr className="bg-muted/60 border-b text-left">
+									<th className="px-3 py-2 font-semibold">Payment</th>
+									<th className="px-3 py-2 font-semibold">Purchase Invoice</th>
+									<th className="px-3 py-2 font-semibold">Supplier</th>
+									<th className="px-3 py-2 font-semibold">Mode</th>
+									<th className="px-3 py-2 font-semibold">Amount</th>
+									<th className="px-3 py-2 font-semibold">Payment Reference</th>
+									<th className="px-3 py-2 font-semibold">Status</th>
+									<th className="px-3 py-2 font-semibold">Actions</th>
+								</tr>
+							</thead>
+							<tbody>
+								{vouchersQuery.isLoading ? (
+									<TableSkeletonRows columnCount={8} rowCount={voucherPagination.pageSize} />
+								) : (
+									voucherPagination.pageItems.map(voucher => (
+										<tr key={voucher.id} className="border-b last:border-0">
+											<td className="px-3 py-3 align-top">
+												<div className="font-medium">{voucher.voucherNo}</div>
+												<div className="text-muted-foreground text-xs">
+													{formatDateTime(voucher.createdAt)}
+												</div>
+											</td>
+											<td className="px-3 py-3 align-top font-medium">
+												{voucher.supplierInvoiceNo}
+											</td>
+											<td className="px-3 py-3 align-top">{voucher.supplierName ?? "-"}</td>
+											<td className="px-3 py-3 align-top">
+												{modeOfPaymentLabel(voucher.paymentMethod ?? "-")}
+											</td>
+											<td className="px-3 py-3 align-top font-medium">
+												{formatCurrency(voucher.amount)}
+											</td>
+											<td className="px-3 py-3 align-top">{voucher.paymentReference ?? "-"}</td>
+											<td className="px-3 py-3 align-top">
+												<Badge variant={voucher.status === "paid" ? "default" : "outline"}>
+													{voucher.status}
+												</Badge>
+											</td>
+											<td className="px-3 py-3 text-right align-top">
+												<DataTableRowActions
+													row={voucher}
+													customActions={[
+														{
+															label: "View purchase invoice",
+															onClick: () => {
+																const invoice = invoices.find(
+																	item => item.id === voucher.supplierInvoiceId
+																)
+																if (invoice) setViewInvoice(invoice)
+															},
 														},
-													},
-												]}
-											/>
+													]}
+												/>
+											</td>
+										</tr>
+									))
+								)}
+								{!vouchersQuery.isLoading && voucherPagination.pageItems.length === 0 && (
+									<tr>
+										<td colSpan={8} className="text-muted-foreground px-3 py-10 text-center">
+											No purchase payment records found.
 										</td>
 									</tr>
-								))
-							)}
-							{!vouchersQuery.isLoading && voucherPagination.pageItems.length === 0 && (
-								<tr>
-									<td colSpan={8} className="text-muted-foreground px-3 py-10 text-center">
-										No purchase payment records found.
-									</td>
-								</tr>
-							)}
-						</tbody>
-					</table>
-				</RecordTableViewport>
-				<div className="border-t p-3">
-					<RecordPagination {...voucherPagination} itemLabel="purchase payments" />
-				</div>
-			</div>
+								)}
+							</tbody>
+						</table>
+					</RecordTableViewport>
+					<div className="px-4 pb-4 [&>div]:mt-0">
+						<RecordPagination {...voucherPagination} itemLabel="purchase payments" />
+					</div>
+				</CardContent>
+			</Card>
 			<Dialog open={isOpen} onOpenChange={setIsOpen}>
 				<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-6xl">
 					<DialogHeader>
@@ -1219,176 +1235,190 @@ export function ReceiptsPage() {
 					]}
 				/>
 
-				<div className="w-full max-w-full min-w-0 space-y-4 overflow-hidden">
-					<div>
-						{actionError ? (
-							<div className="mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
-								{actionError}
-							</div>
-						) : null}
-						<div className="mt-4 grid gap-3 md:grid-cols-[minmax(0,1fr)_220px] md:items-end">
-							<div className="space-y-1.5">
-								<Label htmlFor="payments-search">Search</Label>
-								<Input
-									id="payments-search"
-									value={search}
-									onChange={event => setSearch(event.target.value)}
-									placeholder="Search payment no., invoice no., transaction no., customer"
-								/>
-							</div>
-							<div className="space-y-1.5">
-								<Label htmlFor="payments-status">Status</Label>
-								<Select
-									value={statusFilter}
-									onValueChange={value => setStatusFilter((value ?? "all") as typeof statusFilter)}
-								>
-									<SelectTrigger id="payments-status" className="h-9 w-full">
-										<SelectValue />
-									</SelectTrigger>
-									<SelectContent>
-										{statusTabs.map(status => (
-											<SelectItem key={status} value={status}>
-												{status === "all" ? "All" : status}
-											</SelectItem>
-										))}
-									</SelectContent>
-								</Select>
+				<Card className="w-full max-w-full min-w-0 gap-0 py-0">
+					<CardHeader className="border-b py-5">
+						<CardTitle>Customer receipts</CardTitle>
+						<CardDescription>
+							Find customer payments, review amounts, and manage receipt records.
+						</CardDescription>
+					</CardHeader>
+					<CardContent className="px-0">
+						<div className="bg-muted/10 border-b p-4">
+							{actionError ? (
+								<div className="mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
+									{actionError}
+								</div>
+							) : null}
+							<div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_220px] md:items-end">
+								<div className="space-y-1.5">
+									<Label htmlFor="payments-search">Search</Label>
+									<Input
+										id="payments-search"
+										value={search}
+										onChange={event => setSearch(event.target.value)}
+										placeholder="Search payment no., invoice no., transaction no., customer"
+									/>
+								</div>
+								<div className="space-y-1.5">
+									<Label htmlFor="payments-status">Status</Label>
+									<Select
+										value={statusFilter}
+										onValueChange={value =>
+											setStatusFilter((value ?? "all") as typeof statusFilter)
+										}
+									>
+										<SelectTrigger id="payments-status" className="h-9 w-full">
+											<SelectValue />
+										</SelectTrigger>
+										<SelectContent>
+											{statusTabs.map(status => (
+												<SelectItem key={status} value={status}>
+													{status === "all" ? "All" : status}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
+								</div>
 							</div>
 						</div>
-					</div>
 
-					<RecordTableViewport className="w-full max-w-full min-w-0">
-						<table className="w-full min-w-[960px] text-sm">
-							<thead>
-								<tr className="bg-muted/60 border-b text-left">
-									<th className="px-3 py-2 font-semibold">Payment</th>
-									<th className="px-3 py-2 font-semibold">Invoice</th>
-									<th className="px-3 py-2 font-semibold">Customer</th>
-									<th className="px-3 py-2 font-semibold">Mode</th>
-									<th className="px-3 py-2 font-semibold">Tendered</th>
-									<th className="px-3 py-2 font-semibold">Applied</th>
-									<th className="px-3 py-2 font-semibold">Change</th>
-									<th className="px-3 py-2 font-semibold">Payment Reference</th>
-									<th className="px-3 py-2 font-semibold">Status</th>
-									<th className="px-3 py-2 font-semibold">Actions</th>
-								</tr>
-							</thead>
-							<tbody>
-								{paymentsQuery.isLoading ? (
-									<TableSkeletonRows columnCount={10} rowCount={paymentPagination.pageSize} />
-								) : (
-									paymentPagination.pageItems.map(payment => {
-										const linkedInvoice = invoiceById.get(payment.salesInvoiceId)
-										const canRefundOrReturn =
-											payment.status === "posted" && linkedInvoice?.status === "paid"
-
-										return (
-											<tr key={payment.id} className="border-b last:border-0">
-												<td className="px-3 py-3 align-top">
-													<div className="font-medium">{payment.paymentCode}</div>
-													<div className="text-muted-foreground text-xs">
-														{formatDateTime(payment.createdAt)}
-													</div>
-												</td>
-												<td className="px-3 py-3 align-top">
-													<div className="font-medium">{payment.primaryDocumentNo}</div>
-													<div className="text-muted-foreground text-xs">
-														{payment.saleReference}
-													</div>
-													<div className="text-muted-foreground text-xs">{payment.receiptNo}</div>
-												</td>
-												<td className="px-3 py-3 align-top">
-													<div>{payment.customerName ?? "-"}</div>
-												</td>
-												<td className="px-3 py-3 align-top capitalize">
-													{modeOfPaymentLabel(payment.tenderType)}
-												</td>
-												<td className="px-3 py-3 align-top">
-													{formatCurrency(payment.amountTendered)}
-												</td>
-												<td className="px-3 py-3 align-top">
-													{formatCurrency(payment.amountApplied)}
-												</td>
-												<td className="px-3 py-3 align-top">
-													{formatCurrency(payment.changeAmount)}
-												</td>
-												<td className="px-3 py-3 align-top">
-													<div>{payment.bankName ?? "-"}</div>
-													<div className="text-muted-foreground text-xs">
-														{payment.referenceNo ?? "-"}
-													</div>
-												</td>
-												<td className="px-3 py-3 align-top">
-													<span
-														className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(payment.status)}`}
-													>
-														{payment.status}
-													</span>
-												</td>
-												<td className="px-3 py-3 text-right align-top">
-													<DataTableRowActions
-														row={payment}
-														onView={row => setSelectedId(row.id)}
-														customActions={[
-															{
-																label: `Reconciliation: ${payment.reconciliationStatus === "reconciled" ? "Reconciled" : "Pending"}`,
-																onClick: row =>
-																	void updateReconciliation(
-																		row.id,
-																		row.reconciliationStatus === "reconciled"
-																			? "pending"
-																			: "reconciled"
-																	),
-															},
-															{
-																label: "Receipt file",
-																icon: <HugeiconsIcon icon={File01Icon} className="mr-2 h-4 w-4" />,
-																onClick: row => setReceiptFilePaymentId(row.id),
-															},
-															...(canRefundOrReturn
-																? [
-																		{
-																			label: "Refund",
-																			icon: (
-																				<HugeiconsIcon
-																					icon={ReceiptDollarIcon}
-																					className="mr-2 h-4 w-4"
-																				/>
-																			),
-																			onClick: (row: typeof payment) => handleRefund(row.id),
-																		},
-																		{
-																			label: "Return",
-																			icon: (
-																				<HugeiconsIcon
-																					icon={ReturnRequestIcon}
-																					className="mr-2 h-4 w-4"
-																				/>
-																			),
-																			onClick: (row: typeof payment) =>
-																				openSalesReturn(row.salesInvoiceId),
-																		},
-																	]
-																: []),
-														]}
-													/>
-												</td>
-											</tr>
-										)
-									})
-								)}
-								{!paymentsQuery.isLoading && payments.length === 0 ? (
-									<tr>
-										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={10}>
-											No payment records match current filters.
-										</td>
+						<RecordTableViewport className="w-full max-w-full min-w-0">
+							<table className="w-full min-w-[960px] text-sm">
+								<thead>
+									<tr className="bg-muted/60 border-b text-left">
+										<th className="px-3 py-2 font-semibold">Payment</th>
+										<th className="px-3 py-2 font-semibold">Invoice</th>
+										<th className="px-3 py-2 font-semibold">Customer</th>
+										<th className="px-3 py-2 font-semibold">Mode</th>
+										<th className="px-3 py-2 font-semibold">Tendered</th>
+										<th className="px-3 py-2 font-semibold">Applied</th>
+										<th className="px-3 py-2 font-semibold">Change</th>
+										<th className="px-3 py-2 font-semibold">Payment Reference</th>
+										<th className="px-3 py-2 font-semibold">Status</th>
+										<th className="px-3 py-2 font-semibold">Actions</th>
 									</tr>
-								) : null}
-							</tbody>
-						</table>
-					</RecordTableViewport>
-					<RecordPagination {...paymentPagination} itemLabel="payments" />
-				</div>
+								</thead>
+								<tbody>
+									{paymentsQuery.isLoading ? (
+										<TableSkeletonRows columnCount={10} rowCount={paymentPagination.pageSize} />
+									) : (
+										paymentPagination.pageItems.map(payment => {
+											const linkedInvoice = invoiceById.get(payment.salesInvoiceId)
+											const canRefundOrReturn =
+												payment.status === "posted" && linkedInvoice?.status === "paid"
+
+											return (
+												<tr key={payment.id} className="border-b last:border-0">
+													<td className="px-3 py-3 align-top">
+														<div className="font-medium">{payment.paymentCode}</div>
+														<div className="text-muted-foreground text-xs">
+															{formatDateTime(payment.createdAt)}
+														</div>
+													</td>
+													<td className="px-3 py-3 align-top">
+														<div className="font-medium">{payment.primaryDocumentNo}</div>
+														<div className="text-muted-foreground text-xs">
+															{payment.saleReference}
+														</div>
+														<div className="text-muted-foreground text-xs">{payment.receiptNo}</div>
+													</td>
+													<td className="px-3 py-3 align-top">
+														<div>{payment.customerName ?? "-"}</div>
+													</td>
+													<td className="px-3 py-3 align-top capitalize">
+														{modeOfPaymentLabel(payment.tenderType)}
+													</td>
+													<td className="px-3 py-3 align-top">
+														{formatCurrency(payment.amountTendered)}
+													</td>
+													<td className="px-3 py-3 align-top">
+														{formatCurrency(payment.amountApplied)}
+													</td>
+													<td className="px-3 py-3 align-top">
+														{formatCurrency(payment.changeAmount)}
+													</td>
+													<td className="px-3 py-3 align-top">
+														<div>{payment.bankName ?? "-"}</div>
+														<div className="text-muted-foreground text-xs">
+															{payment.referenceNo ?? "-"}
+														</div>
+													</td>
+													<td className="px-3 py-3 align-top">
+														<span
+															className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(payment.status)}`}
+														>
+															{payment.status}
+														</span>
+													</td>
+													<td className="px-3 py-3 text-right align-top">
+														<DataTableRowActions
+															row={payment}
+															onView={row => setSelectedId(row.id)}
+															customActions={[
+																{
+																	label: `Reconciliation: ${payment.reconciliationStatus === "reconciled" ? "Reconciled" : "Pending"}`,
+																	onClick: row =>
+																		void updateReconciliation(
+																			row.id,
+																			row.reconciliationStatus === "reconciled"
+																				? "pending"
+																				: "reconciled"
+																		),
+																},
+																{
+																	label: "Receipt file",
+																	icon: (
+																		<HugeiconsIcon icon={File01Icon} className="mr-2 h-4 w-4" />
+																	),
+																	onClick: row => setReceiptFilePaymentId(row.id),
+																},
+																...(canRefundOrReturn
+																	? [
+																			{
+																				label: "Refund",
+																				icon: (
+																					<HugeiconsIcon
+																						icon={ReceiptDollarIcon}
+																						className="mr-2 h-4 w-4"
+																					/>
+																				),
+																				onClick: (row: typeof payment) => handleRefund(row.id),
+																			},
+																			{
+																				label: "Return",
+																				icon: (
+																					<HugeiconsIcon
+																						icon={ReturnRequestIcon}
+																						className="mr-2 h-4 w-4"
+																					/>
+																				),
+																				onClick: (row: typeof payment) =>
+																					openSalesReturn(row.salesInvoiceId),
+																			},
+																		]
+																	: []),
+															]}
+														/>
+													</td>
+												</tr>
+											)
+										})
+									)}
+									{!paymentsQuery.isLoading && payments.length === 0 ? (
+										<tr>
+											<td className="text-muted-foreground px-3 py-8 text-center" colSpan={10}>
+												No payment records match current filters.
+											</td>
+										</tr>
+									) : null}
+								</tbody>
+							</table>
+						</RecordTableViewport>
+						<div className="px-4 pb-4 [&>div]:mt-0">
+							<RecordPagination {...paymentPagination} itemLabel="payments" />
+						</div>
+					</CardContent>
+				</Card>
 
 				<Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
 					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-6xl">

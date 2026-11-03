@@ -1,0 +1,110 @@
+.header {
+	position: relative;
+	display: flex;
+	min-width: 0;
+	align-items: center;
+	justify-content: space-between;
+	gap: 24px;
+	border: 1px solid var(--border);
+	border-radius: 16px;
+	background: var(--card);
+	padding: 26px 28px;
+	box-shadow: 0 2px 4px color-mix(in srgb, var(--foreground) 2%, transparent);
+}
+
+.copy {
+	min-width: 0;
+	border-left: 3px solid var(--primary);
+	padding-left: 18px;
+}
+
+.title {
+	color: var(--foreground);
+	font-size: clamp(1.5rem, 1.65vw + 0.4rem, 1.875rem);
+	font-weight: 650;
+	line-height: 1.25;
+	letter-spacing: -0.045em;
+	text-wrap: balance;
+	overflow-wrap: anywhere;
+}
+
+.description {
+	max-width: 72ch;
+	margin-top: 8px;
+	color: var(--muted-foreground);
+	font-size: 0.875rem;
+	line-height: 1.65;
+	text-wrap: pretty;
+}
+
+.actions {
+	display: flex;
+	min-width: 0;
+	max-width: 100%;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+.actions > div {
+	max-width: 100%;
+}
+
+.actions :global([data-slot="button"]) {
+	min-height: 36px;
+	border-radius: 9px;
+}
+
+@media (max-width: 1199px) {
+	.header {
+		flex-wrap: wrap;
+		gap: 20px;
+	}
+
+	.actions {
+		justify-content: flex-start;
+	}
+}
+
+@media (max-width: 639px) {
+	.header {
+		flex-direction: column;
+		align-items: stretch;
+		gap: 18px;
+		border-radius: 12px;
+		padding: 20px;
+	}
+
+	.copy {
+		padding-left: 14px;
+	}
+
+	.title {
+		font-size: 1.5rem;
+	}
+
+	.description {
+		font-size: 0.8125rem;
+	}
+
+	.actions,
+	.actions > div {
+		width: 100%;
+	}
+
+	.actions :global([data-slot="button"]) {
+		max-width: 100%;
+		height: auto;
+		white-space: normal;
+	}
+}
+
+@media print {
+	.header {
+		break-inside: avoid;
+		border: 0;
+		padding: 0 0 20px;
+		box-shadow: none;
+	}
+}

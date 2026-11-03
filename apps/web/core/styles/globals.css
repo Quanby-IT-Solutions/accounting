@@ -2,6 +2,23 @@
 
 @custom-variant dark (&:is(.dark *));
 
+@font-face {
+	font-family: "Workspace Inter";
+	src: url("/fonts/landing/inter-variable.woff2") format("woff2");
+	font-style: normal;
+	font-weight: 100 900;
+	font-display: swap;
+}
+
+.psms-module-page {
+	font-family:
+		"Workspace Inter",
+		-apple-system,
+		BlinkMacSystemFont,
+		"Segoe UI",
+		sans-serif;
+}
+
 :root {
 	color-scheme: light;
 	/* Dominant blue sampled from the QAS logo. */

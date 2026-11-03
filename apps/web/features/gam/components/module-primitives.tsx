@@ -4,14 +4,31 @@ import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/core/components/ui/tooltip"
 import { cn } from "@/core/lib/utils"
 
+import styles from "./module-primitives.module.css"
+
 export function ModuleSection({
 	children,
 	className,
+	variant = "panel",
 }: {
 	children: ReactNode
 	className?: string
+	variant?: "panel" | "plain"
 }) {
-	return <section className={cn("min-w-0 p-0", className)}>{children}</section>
+	return (
+		<section
+			data-page-enter-item=""
+			data-page-enter-role="surface"
+			className={cn(
+				"min-w-0",
+				variant === "panel" &&
+					"psms-content-panel border-border bg-card text-card-foreground rounded-2xl border p-4 shadow-xs sm:p-5",
+				className
+			)}
+		>
+			{children}
+		</section>
+	)
 }
 
 export function ModuleSearchFilterRow({
@@ -145,6 +162,7 @@ export function ModuleMetricCard({
 			data-page-enter-role="metric"
 			role={onClick ? "button" : undefined}
 			tabIndex={onClick ? 0 : undefined}
+			aria-pressed={onClick ? Boolean(active) : undefined}
 			onClick={onClick}
 			onKeyDown={
 				onClick
@@ -157,33 +175,34 @@ export function ModuleMetricCard({
 					: undefined
 			}
 			className={cn(
-				"psms-metric-card border-border min-w-0 border-b py-3",
+				"psms-metric-card psms-summary-card border-border bg-card text-card-foreground to-muted/20 flex h-full min-h-32 min-w-0 flex-col justify-between gap-4 rounded-2xl border bg-linear-to-br from-transparent p-5 shadow-xs",
+				styles.metric,
 				onClick &&
-					"hover:bg-muted/40 focus-visible:ring-ring cursor-pointer rounded-sm px-2 outline-none focus-visible:ring-2",
-				active && "border-primary text-primary",
+					"hover:border-primary/40 hover:bg-accent/30 focus-visible:ring-ring cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
+				active && "border-primary/60 bg-accent/40 ring-primary/10 ring-1",
 				className
 			)}
 		>
 			<div className="flex items-start justify-between gap-3">
-				<div>
-					<p className="text-muted-foreground text-xs font-medium">{label}</p>
-					<p className="text-foreground mt-1 text-2xl leading-tight font-semibold tabular-nums">
-						{value}
-					</p>
-				</div>
+				<p className="text-muted-foreground min-w-0 text-xs leading-relaxed font-medium [overflow-wrap:anywhere]">
+					{label}
+				</p>
 				{icon && (
-					<div className="text-muted-foreground mt-1 flex size-5 items-center justify-center [&_svg]:size-4">
+					<div className="bg-primary/5 text-primary border-primary/10 flex size-8 shrink-0 items-center justify-center rounded-lg border [&_svg]:size-4">
 						{icon}
 					</div>
 				)}
 			</div>
+			<p className="text-foreground min-w-0 text-2xl leading-tight font-semibold tracking-tight [overflow-wrap:anywhere] tabular-nums">
+				{value}
+			</p>
 		</div>
 	)
 
 	if (onClick) {
 		return (
 			<Tooltip>
-				<TooltipTrigger render={<div />}>{card}</TooltipTrigger>
+				<TooltipTrigger render={<div className={styles.metricTrigger} />}>{card}</TooltipTrigger>
 				<TooltipContent>{tooltipText ?? `Click to filter ${label}`}</TooltipContent>
 			</Tooltip>
 		)

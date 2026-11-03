@@ -418,7 +418,28 @@ export function StaticAccountingRecordPage({
 						</Button>
 					</div>
 				) : null}
-				<div className="bg-card min-w-0 overflow-hidden rounded-lg border">
+				<section
+					aria-labelledby={`${module.slug}-records-heading`}
+					data-page-enter-item=""
+					data-page-enter-role="card"
+					className="bg-card min-w-0 overflow-hidden rounded-xl border shadow-sm"
+				>
+					<div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4">
+						<div className="min-w-0 space-y-1">
+							<h2
+								id={`${module.slug}-records-heading`}
+								className="text-base font-semibold tracking-tight"
+							>
+								{module.shortTitle} records
+							</h2>
+							<p className="text-muted-foreground text-sm">
+								Search, review, and manage your {module.shortTitle.toLowerCase()} records.
+							</p>
+						</div>
+						<span className="bg-muted text-muted-foreground rounded-md border px-2.5 py-1 text-xs font-medium tabular-nums">
+							{visibleRows.length} {visibleRows.length === 1 ? "record" : "records"}
+						</span>
+					</div>
 					<div className="flex flex-col gap-2 border-b p-4 sm:flex-row sm:items-center">
 						<div className="min-w-0 flex-1 sm:max-w-sm">
 							<Label htmlFor={`${module.slug}-search`} className="sr-only">
@@ -536,7 +557,7 @@ export function StaticAccountingRecordPage({
 					<div className="px-4 pb-4">
 						<RecordPagination {...rowPagination} />
 					</div>
-				</div>
+				</section>
 
 				{module.linkedPages.length > 0 ? (
 					<nav aria-label="Related pages" className="flex flex-wrap gap-x-5 gap-y-2 text-sm">

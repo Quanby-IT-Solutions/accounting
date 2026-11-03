@@ -1763,7 +1763,7 @@ export function GamReportWorkbench({
 			}
 		>
 			<div className="space-y-4">
-				<ModuleSection>
+				<ModuleSection variant="plain">
 					<div className="psms-stats-grid grid gap-3 md:grid-cols-5">
 						<ModuleMetricCard
 							label="Total"
@@ -1824,9 +1824,7 @@ export function GamReportWorkbench({
 				</ModuleSection>
 
 				<ModuleSection>
-					<div
-						className={`rounded-lg border p-4 ${reportCode === "IIRUP" ? "bg-card text-card-foreground" : "bg-background"}`}
-					>
+					<div>
 						<ModuleSearchFilterRow>
 							<input
 								value={search}
