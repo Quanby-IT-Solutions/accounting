@@ -37,6 +37,7 @@ function load(path, imports = {}, globals = {}, appended = "") {
 					name.startsWith("@hugeicons/") ||
 					name.endsWith("/receipt-document") ||
 					name.endsWith("/finance-summary-strip") ||
+					name.endsWith("/source-document-toolbar") ||
 					name.endsWith("/module-loading-skeleton") ||
 					name.endsWith("/source-document-ocr-dialog") ||
 					name.endsWith("/stored-document-viewer") ||
@@ -67,7 +68,11 @@ const nodes = value =>
 	Array.isArray(value)
 		? value.flatMap(nodes)
 		: value && typeof value === "object"
-			? [value, ...nodes(value.props?.children)]
+			? [
+					value,
+					...nodes(value.props?.children),
+					...nodes(value.type === "PsmsModulePage" ? value.props?.headerChildren : null),
+				]
 			: []
 const text = value =>
 	Array.isArray(value)
@@ -197,7 +202,7 @@ async function mount({ upload, save, invoices } = {}) {
 	function render() {
 		cursor = effectCursor = 0
 		dirty = false
-		tree = Page()
+		tree = Page({ breadcrumbs: [] })
 		for (const effect of effects.splice(0)) effect()
 	}
 	async function flush() {

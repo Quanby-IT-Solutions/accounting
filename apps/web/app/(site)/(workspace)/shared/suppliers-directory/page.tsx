@@ -552,170 +552,274 @@ export default function Page() {
 				</div>
 			</div>
 
+
 			{/* ── Add / Edit Modal ───────────────────────────────────────────────── */}
 			<Dialog open={formOpen} onOpenChange={setFormOpen}>
-				<DialogContent className="max-w-2xl">
-					<DialogHeader>
-						<DialogTitle>{editingId ? "Edit Supplier" : "Add New Supplier"}</DialogTitle>
-						<DialogDescription>
-							{editingId
-								? "Update the supplier details below."
-								: "Fill in the details to register a new supplier."}
-						</DialogDescription>
+				<DialogContent className="scrollbar-track-transparent scrollbar-thumb-primary/50 flex max-h-[90dvh] w-[calc(100%-1rem)] max-w-3xl flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-background p-0 shadow-2xl sm:w-[calc(100%-2rem)]">
+
+					{/* Header */}
+					<DialogHeader className="shrink-0 border-b border-border bg-muted/30 px-5 py-5 sm:px-7 sm:py-6">
+						<div className="flex items-start gap-3">
+							<div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+								<span className="text-lg font-bold">s</span>
+							</div>
+							<div className="min-w-0 flex-1 space-y-1">
+								<DialogTitle className="text-lg font-semibold tracking-tight sm:text-xl">
+									{editingId ? "Edit Supplier" : "Add New Supplier"}
+								</DialogTitle>
+								<DialogDescription className="text-sm leading-relaxed text-muted-foreground">
+									{editingId
+										? "Update the supplier's business and contact information."
+										: "Register a new supplier by providing their business and contact information."}
+								</DialogDescription>
+							</div>
+						</div>
 					</DialogHeader>
 
-					<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-						{/* Name */}
-						<div className="sm:col-span-2">
-							<label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-								Supplier Name <span className="text-red-500 dark:text-red-400">*</span>
-							</label>
-							<Input
-								placeholder="e.g. ABC Trading Corporation"
-								value={form.name}
-								onChange={e => setField("name", e.target.value)}
-							/>
+					{/* Form Content */}
+					<div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-7 sm:py-6">
+						<div className="space-y-7">
+
+							{/* 01 — Business Information */}
+							<section className="space-y-4">
+								<div className="flex items-center gap-3">
+									<span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-bold text-primary">
+										01
+									</span>
+									<div>
+										<h3 className="text-sm font-semibold text-foreground">
+											Business Information
+										</h3>
+										<p className="text-xs text-muted-foreground">
+											Basic identification and registration details
+										</p>
+									</div>
+								</div>
+
+								<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+									{/* Name */}
+									<div className="space-y-1.5 sm:col-span-2">
+										<label className="text-sm font-medium text-foreground">
+											Supplier Name <span className="text-destructive">*</span>
+										</label>
+										<Input
+											className="h-10 rounded-lg border-border bg-background px-3 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
+											placeholder="e.g. ABC Trading Corporation"
+											value={form.name}
+											onChange={e => setField("name", e.target.value)}
+										/>
+									</div>
+
+									{/* TIN */}
+									<div className="space-y-1.5">
+										<label className="text-sm font-medium text-foreground">
+											TIN <span className="text-xs font-normal text-muted-foreground">(Tax Identification Number)</span>
+										</label>
+										<Input
+											className="h-10 rounded-lg border-border bg-background px-3 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
+											placeholder="e.g. 123-456-789-000"
+											value={form.tin}
+											onChange={e => setField("tin", e.target.value)}
+										/>
+									</div>
+
+									{/* PhilGEPS */}
+									<div className="space-y-1.5">
+										<label className="text-sm font-medium text-foreground">
+											PhilGEPS Registration No.
+										</label>
+										<Input
+											className="h-10 rounded-lg border-border bg-background px-3 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
+											placeholder="e.g. 1234567"
+											value={form.philgepsNo}
+											onChange={e => setField("philgepsNo", e.target.value)}
+										/>
+									</div>
+
+									{/* Address */}
+									<div className="space-y-1.5 sm:col-span-2">
+										<label className="text-sm font-medium text-foreground">
+											Business Address
+										</label>
+										<Input
+											className="h-10 rounded-lg border-border bg-background px-3 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
+											placeholder="e.g. 123 Quezon Ave., Quezon City"
+											value={form.address}
+											onChange={e => setField("address", e.target.value)}
+										/>
+									</div>
+								</div>
+							</section>
+
+							<div className="border-t border-border" />
+
+							{/* 02 — Contact Information */}
+							<section className="space-y-4">
+								<div className="flex items-center gap-3">
+									<span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-bold text-primary">
+										02
+									</span>
+									<div>
+										<h3 className="text-sm font-semibold text-foreground">
+											Contact Information
+										</h3>
+										<p className="text-xs text-muted-foreground">
+											How to reach this supplier
+										</p>
+									</div>
+								</div>
+
+								<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+									{/* Contact Person */}
+									<div className="space-y-1.5">
+										<label className="text-sm font-medium text-foreground">
+											Contact Person
+										</label>
+										<Input
+											className="h-10 rounded-lg border-border bg-background px-3 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
+											placeholder="e.g. Juan dela Cruz"
+											value={form.contactPerson}
+											onChange={e => setField("contactPerson", e.target.value)}
+										/>
+									</div>
+
+									{/* Contact No */}
+									<div className="space-y-1.5">
+										<label className="text-sm font-medium text-foreground">
+											Contact Number
+										</label>
+										<Input
+											className="h-10 rounded-lg border-border bg-background px-3 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
+											placeholder="e.g. 09XX-XXX-XXXX"
+											value={form.contactNo}
+											onChange={e => setField("contactNo", e.target.value)}
+										/>
+									</div>
+
+									{/* Email */}
+									<div className="space-y-1.5 sm:col-span-2">
+										<label className="text-sm font-medium text-foreground">
+											Email Address
+										</label>
+										<Input
+											type="email"
+											className="h-10 rounded-lg border-border bg-background px-3 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
+											placeholder="e.g. supplier@company.com"
+											value={form.email}
+											onChange={e => setField("email", e.target.value)}
+										/>
+									</div>
+								</div>
+							</section>
+
+							<div className="border-t border-border" />
+
+							{/* 03 — Classification & Notes */}
+							<section className="space-y-4">
+								<div className="flex items-center gap-3">
+									<span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-bold text-primary">
+										03
+									</span>
+									<div>
+										<h3 className="text-sm font-semibold text-foreground">
+											Classification & Notes
+										</h3>
+										<p className="text-xs text-muted-foreground">
+											Categorize and manage supplier records
+										</p>
+									</div>
+								</div>
+
+								<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+									{/* Category */}
+									<div className="space-y-1.5">
+										<label className="text-sm font-medium text-foreground">
+											Category
+										</label>
+										<select
+											className="h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground shadow-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary/20"
+											value={form.category}
+											onChange={e => setField("category", e.target.value)}
+										>
+											<option value="">— Select category —</option>
+											{SUPPLIER_CATEGORIES.map(c => (
+												<option key={c} value={c}>
+													{c}
+												</option>
+											))}
+										</select>
+									</div>
+
+									{/* Status */}
+									<div className="space-y-1.5">
+										<label className="text-sm font-medium text-foreground">
+											Status
+										</label>
+										<select
+											className="h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground shadow-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary/20"
+											value={form.status}
+											onChange={e => setField("status", e.target.value as SupplierStatus)}
+										>
+											<option value="Active">Active</option>
+											<option value="Inactive">Inactive</option>
+											<option value="Blacklisted">Blacklisted</option>
+										</select>
+									</div>
+
+									{/* Notes */}
+									<div className="space-y-1.5 sm:col-span-2">
+										<label className="text-sm font-medium text-foreground">
+											Notes <span className="text-xs font-normal text-muted-foreground">(Optional)</span>
+										</label>
+										<textarea
+											rows={3}
+											placeholder="Add any additional remarks or notes about this supplier..."
+											value={form.notes}
+											onChange={e => setField("notes", e.target.value)}
+											className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground shadow-sm outline-none transition-colors placeholder:text-muted-foreground/70 focus-visible:ring-2 focus-visible:ring-primary/20"
+										/>
+									</div>
+								</div>
+							</section>
 						</div>
 
-						{/* TIN */}
-						<div>
-							<label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-								TIN (Tax ID Number)
-							</label>
-							<Input
-								placeholder="e.g. 123-456-789-000"
-								value={form.tin}
-								onChange={e => setField("tin", e.target.value)}
-							/>
-						</div>
-
-						{/* PhilGEPS */}
-						<div>
-							<label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-								PhilGEPS Registration No.
-							</label>
-							<Input
-								placeholder="e.g. 1234567"
-								value={form.philgepsNo}
-								onChange={e => setField("philgepsNo", e.target.value)}
-							/>
-						</div>
-
-						{/* Address */}
-						<div className="sm:col-span-2">
-							<label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-								Address
-							</label>
-							<Input
-								placeholder="e.g. 123 Quezon Ave., Quezon City"
-								value={form.address}
-								onChange={e => setField("address", e.target.value)}
-							/>
-						</div>
-
-						{/* Contact Person */}
-						<div>
-							<label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-								Contact Person
-							</label>
-							<Input
-								placeholder="e.g. Juan dela Cruz"
-								value={form.contactPerson}
-								onChange={e => setField("contactPerson", e.target.value)}
-							/>
-						</div>
-
-						{/* Contact No */}
-						<div>
-							<label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-								Contact Number
-							</label>
-							<Input
-								placeholder="e.g. 09XX-XXX-XXXX"
-								value={form.contactNo}
-								onChange={e => setField("contactNo", e.target.value)}
-							/>
-						</div>
-
-						{/* Email */}
-						<div>
-							<label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-								Email Address
-							</label>
-							<Input
-								type="email"
-								placeholder="e.g. supplier@company.com"
-								value={form.email}
-								onChange={e => setField("email", e.target.value)}
-							/>
-						</div>
-
-						{/* Category */}
-						<div>
-							<label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-								Category
-							</label>
-							<select
-								className="border-input focus:ring-primary/20 h-8 w-full rounded-lg border bg-transparent px-2.5 text-sm text-slate-700 outline-none focus:ring-2 dark:text-slate-300"
-								value={form.category}
-								onChange={e => setField("category", e.target.value)}
-							>
-								<option value="">— Select category —</option>
-								{SUPPLIER_CATEGORIES.map(c => (
-									<option key={c} value={c}>
-										{c}
-									</option>
-								))}
-							</select>
-						</div>
-
-						{/* Status */}
-						<div>
-							<label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-								Status
-							</label>
-							<select
-								className="border-input focus:ring-primary/20 h-8 w-full rounded-lg border bg-transparent px-2.5 text-sm text-slate-700 outline-none focus:ring-2 dark:text-slate-300"
-								value={form.status}
-								onChange={e => setField("status", e.target.value as SupplierStatus)}
-							>
-								<option value="Active">Active</option>
-								<option value="Inactive">Inactive</option>
-								<option value="Blacklisted">Blacklisted</option>
-							</select>
-						</div>
-
-						{/* Notes */}
-						<div className="sm:col-span-2">
-							<label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
-								Notes
-							</label>
-							<textarea
-								rows={2}
-								placeholder="Optional remarks or notes about this supplier."
-								value={form.notes}
-								onChange={e => setField("notes", e.target.value)}
-								className="border-input focus:ring-primary/20 w-full resize-none rounded-lg border bg-transparent px-2.5 py-1.5 text-sm text-slate-700 outline-none placeholder:text-slate-400 focus:ring-2 dark:text-slate-300"
-							/>
-						</div>
+						{/* Error */}
+						{formError && (
+							<div className="mt-5 flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/5 px-3.5 py-3 text-sm text-destructive">
+								<p>{formError}</p>
+							</div>
+						)}
 					</div>
 
-					{formError && <p className="text-xs text-red-600 dark:text-red-400">{formError}</p>}
-
-					<DialogFooter>
+					{/* Footer */}
+					<DialogFooter className="shrink-0 flex-col-reverse gap-2 border-t border-border bg-muted/20 px-5 py-4 sm:flex-row sm:items-center sm:justify-end sm:px-7">
 						<DialogClose
 							render={
-								<Button variant="outline" size="sm">
+								<Button variant="outline" size="default" className="h-10 w-full rounded-lg px-5 sm:w-auto">
 									Cancel
 								</Button>
 							}
 						/>
-						<Button size="sm" onClick={handleSubmit} disabled={isSaving}>
-							{isSaving ? "Saving…" : editingId ? "Save Changes" : "Add Supplier"}
+						<Button
+							size="default"
+							className="h-10 w-full rounded-lg px-6 font-medium shadow-sm transition-all sm:w-auto"
+							onClick={handleSubmit}
+							disabled={isSaving}
+						>
+							{isSaving ? (
+								<>
+									Saving...
+								</>
+							) : (
+								<>
+									{editingId ? "Save Changes" : "Add Supplier"}
+								</>
+							)}
 						</Button>
 					</DialogFooter>
 				</DialogContent>
 			</Dialog>
+
 
 			{/* ── Delete Confirm Modal ───────────────────────────────────────────── */}
 			<Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>

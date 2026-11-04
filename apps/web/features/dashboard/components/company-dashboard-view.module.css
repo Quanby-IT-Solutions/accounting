@@ -1,5 +1,4 @@
 .dashboard {
-	--dashboard-collections: #14796f;
 	display: grid;
 	min-width: 0;
 	gap: 20px;
@@ -16,19 +15,19 @@
 .panel {
 	min-width: 0;
 	border: 1px solid var(--border);
-	border-radius: 14px;
+	border-radius: var(--radius);
 	background: var(--card);
-	box-shadow: var(--workspace-card-shadow, 0 1px 3px rgb(15 23 42 / 4%));
 }
 
 .metric {
-	min-height: 170px;
-	padding: 22px;
-	transition: border-color 180ms ease;
+	padding: 20px;
+	transition:
+		border-color 180ms ease,
+		box-shadow 180ms ease;
 }
 
 .metric:hover {
-	border-color: color-mix(in srgb, var(--primary) 14%, var(--border));
+	border-color: color-mix(in srgb, var(--primary) 28%, var(--border));
 }
 
 .metricHeading {
@@ -39,22 +38,22 @@
 }
 
 .metricHeading h2 {
-	font-size: 13px;
-	font-weight: 550;
+	font-size: var(--type-md);
+	font-weight: 500;
 	line-height: 1.4;
 	color: var(--muted-foreground);
 }
 
 .metricIcon {
 	display: grid;
-	width: 34px;
-	height: 34px;
+	width: 32px;
+	height: 32px;
 	flex-shrink: 0;
 	place-items: center;
-	border: 1px solid color-mix(in srgb, var(--primary) 12%, var(--border));
+	border: 1px solid color-mix(in srgb, var(--primary) 9%, transparent);
 	border-radius: 10px;
 	color: var(--primary);
-	background: color-mix(in srgb, var(--primary) 7%, var(--card));
+	background: color-mix(in srgb, var(--primary) 5%, var(--card));
 }
 
 .metricIcon svg {
@@ -66,9 +65,9 @@
 	display: flex;
 	align-items: baseline;
 	gap: 7px;
-	margin-top: 18px;
-	font-size: clamp(26px, 1.8vw, 32px);
-	font-weight: 675;
+	margin-top: 14px;
+	font-size: var(--type-metric);
+	font-weight: 650;
 	letter-spacing: -1px;
 	font-variant-numeric: tabular-nums;
 	line-height: 1.25;
@@ -77,16 +76,16 @@
 
 .metricValue > span {
 	color: var(--muted-foreground);
-	font-size: 12px;
+	font-size: var(--type-sm);
 	font-weight: 500;
 	letter-spacing: 0;
 }
 
 .metricHelper {
 	max-width: 29ch;
-	margin-top: 10px;
+	margin-top: 9px;
 	color: var(--muted-foreground);
-	font-size: 12px;
+	font-size: var(--type-sm);
 	line-height: 1.6;
 }
 
@@ -106,12 +105,10 @@
 	align-items: flex-start;
 	justify-content: space-between;
 	gap: 12px;
-	border-bottom: 1px solid var(--border);
-	padding-bottom: 16px;
 }
 
 .panelHeading h2 {
-	font-size: 16px;
+	font-size: var(--type-15);
 	font-weight: 650;
 	letter-spacing: -0.25px;
 	line-height: 1.5;
@@ -119,7 +116,7 @@
 
 .panelHeading p {
 	margin-top: 3px;
-	font-size: 13px;
+	font-size: var(--type-md);
 	line-height: 1.6;
 	color: var(--muted-foreground);
 }
@@ -129,17 +126,17 @@
 	border: 1px solid var(--border);
 	border-radius: 7px;
 	padding: 5px 9px;
-	font-size: 11px;
+	font-size: var(--type-xs);
 	line-height: 1.5;
-	color: var(--foreground);
-	background: var(--muted);
+	color: var(--muted-foreground);
+	background: color-mix(in srgb, var(--muted) 20%, var(--card));
 }
 
 .chartSummary {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 12px 36px;
-	margin-top: 18px;
+	margin-top: 22px;
 }
 
 .chartSummary > div {
@@ -151,7 +148,7 @@
 	display: flex;
 	align-items: center;
 	gap: 7px;
-	font-size: 12px;
+	font-size: var(--type-sm);
 	line-height: 1.5;
 	color: var(--muted-foreground);
 }
@@ -165,12 +162,12 @@
 }
 
 .collectionsDot {
-	background: var(--dashboard-collections);
+	background: var(--chart-2);
 }
 
 .chartSummary strong {
-	font-size: 20px;
-	font-weight: 650;
+	font-size: var(--type-2xl);
+	font-weight: 600;
 	letter-spacing: -0.4px;
 	font-variant-numeric: tabular-nums;
 }
@@ -186,7 +183,7 @@
 .chartEmpty {
 	margin-top: 12px;
 	color: var(--muted-foreground);
-	font-size: 12px;
+	font-size: var(--type-sm);
 }
 
 .tooltipRow {
@@ -209,11 +206,6 @@
 	padding-bottom: 18px;
 }
 
-.calendar .panelHeading {
-	border-bottom: 0;
-	padding-bottom: 0;
-}
-
 .calendarIcon {
 	width: 18px;
 	height: 18px;
@@ -223,7 +215,7 @@
 
 .calendarMonth {
 	margin-top: 24px;
-	font-size: 14px;
+	font-size: var(--type-base);
 	font-weight: 600;
 }
 
@@ -237,7 +229,7 @@
 
 .weekday {
 	padding-block: 3px 7px;
-	font-size: 11px;
+	font-size: var(--type-xs);
 	font-weight: 500;
 	color: var(--muted-foreground);
 }
@@ -247,7 +239,7 @@
 	min-width: 0;
 	height: 30px;
 	place-items: center;
-	font-size: 12px;
+	font-size: var(--type-sm);
 	font-variant-numeric: tabular-nums;
 }
 
@@ -256,7 +248,6 @@
 	color: var(--primary-foreground);
 	background: var(--primary);
 	font-weight: 600;
-	box-shadow: 0 3px 6px color-mix(in srgb, var(--primary) 14%, transparent);
 }
 
 .todaySummary {
@@ -266,14 +257,14 @@
 }
 
 .todaySummary > span {
-	font-size: 11px;
+	font-size: var(--type-xs);
 	font-weight: 500;
 	color: var(--primary);
 }
 
 .todaySummary p {
 	margin-top: 3px;
-	font-size: 12px;
+	font-size: var(--type-sm);
 	line-height: 1.6;
 	color: var(--muted-foreground);
 }
@@ -286,7 +277,7 @@
 }
 
 .clientList {
-	margin-top: 4px;
+	margin-top: 17px;
 }
 
 .clientList > div {
@@ -299,20 +290,15 @@
 }
 
 .clientList dt {
-	font-size: 12px;
+	font-size: var(--type-sm);
 	color: var(--muted-foreground);
 }
 
 .clientList dd {
-	font-size: 20px;
+	font-size: var(--type-3xl);
 	font-weight: 600;
 	letter-spacing: -0.5px;
 	font-variant-numeric: tabular-nums;
-}
-
-.clientList > div:first-child,
-.outstandingItem:first-child {
-	border-top: 0;
 }
 
 .recent {
@@ -328,7 +314,7 @@
 	min-width: 0;
 	max-width: 100%;
 	overflow-x: auto;
-	margin-top: 0;
+	margin-top: 18px;
 	overscroll-behavior-inline: contain;
 }
 
@@ -342,17 +328,17 @@
 	min-width: 400px;
 	border-collapse: collapse;
 	text-align: left;
-	font-size: 12px;
+	font-size: var(--type-sm);
 }
 
 .salesTable th {
 	padding: 10px 12px;
-	border-bottom: 1px solid var(--border);
-	background: var(--muted);
-	font-weight: 600;
-	font-size: 11px;
+	border-block: 1px solid var(--border);
+	background: color-mix(in srgb, var(--muted) 20%, var(--card));
+	font-weight: 500;
+	font-size: var(--type-xs);
 	white-space: nowrap;
-	color: var(--foreground);
+	color: var(--muted-foreground);
 }
 
 .salesTable th:first-child,
@@ -365,8 +351,8 @@
 	padding-right: 22px;
 }
 
-.salesTable th:nth-child(2),
-.salesTable td:nth-child(2) {
+.salesTable th:nth-child(4),
+.salesTable td:nth-child(4) {
 	text-align: right;
 	white-space: nowrap;
 	font-variant-numeric: tabular-nums;
@@ -386,7 +372,7 @@
 .salesTable td:first-child > span {
 	display: block;
 	margin-top: 4px;
-	font-size: 12px;
+	font-size: var(--type-sm);
 	color: var(--muted-foreground);
 	overflow-wrap: anywhere;
 }
@@ -398,7 +384,7 @@
 	border: 1px solid color-mix(in srgb, var(--primary) 12%, var(--border));
 	border-radius: 6px;
 	padding: 3px 7px;
-	font-size: 12px;
+	font-size: var(--type-sm);
 	line-height: 1.5;
 	color: var(--primary);
 	background: color-mix(in srgb, var(--primary) 4%, var(--card));
@@ -406,9 +392,9 @@
 }
 
 .paid {
-	border-color: color-mix(in srgb, var(--dashboard-collections) 14%, var(--border));
-	color: var(--dashboard-collections);
-	background: color-mix(in srgb, var(--dashboard-collections) 5%, var(--card));
+	border-color: color-mix(in srgb, var(--chart-2) 28%, var(--border));
+	color: var(--chart-2);
+	background: color-mix(in srgb, var(--chart-2) 12%, var(--card));
 }
 
 .paid::before {
@@ -420,7 +406,7 @@
 }
 
 .outstandingList {
-	margin-top: 4px;
+	margin-top: 17px;
 }
 
 .outstandingItem {
@@ -431,7 +417,7 @@
 	gap: 8px 14px;
 	padding-block: 14px;
 	border-top: 1px solid var(--border);
-	font-size: 12px;
+	font-size: var(--type-sm);
 }
 
 .outstandingItem > div {
@@ -441,12 +427,12 @@
 .outstandingItem p {
 	margin-top: 4px;
 	color: var(--muted-foreground);
-	font-size: 12px;
+	font-size: var(--type-sm);
 	overflow-wrap: anywhere;
 }
 
 .outstandingItem > span {
-	font-size: 12px;
+	font-size: var(--type-sm);
 	font-weight: 600;
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
@@ -454,7 +440,7 @@
 
 .empty {
 	padding-block: 22px 12px;
-	font-size: 12px;
+	font-size: var(--type-sm);
 	line-height: 1.6;
 	color: var(--muted-foreground);
 }
@@ -463,8 +449,108 @@
 	padding-inline: 22px;
 }
 
-:global(.dark) .dashboard {
-	--dashboard-collections: #5ec6b4;
+.coverage {
+	display: grid;
+	width: 2.4rem;
+	height: 2.4rem;
+	flex-shrink: 0;
+}
+
+.coverage svg {
+	width: 100%;
+	height: 100%;
+	transform: rotate(-90deg);
+}
+
+.coverageTrack,
+.coverageValue {
+	fill: none;
+	stroke-width: 3.5;
+}
+
+.coverageTrack {
+	stroke: var(--workspace-muted);
+}
+
+.coverageValue {
+	stroke: var(--chart-2);
+	stroke-linecap: round;
+}
+
+.deadlineDay:not(.today) {
+	border-radius: 0.5rem;
+	box-shadow: var(--marker-ring);
+}
+
+.deadlines {
+	margin-top: 1.1rem;
+}
+
+.deadlines h3 {
+	margin: 0;
+	font-size: var(--type-sm);
+	font-weight: 650;
+}
+
+.deadlines ul {
+	margin: 0.6rem 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.deadlines a {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 0.75rem;
+	padding-block: 0.65rem;
+	border-top: 1px solid var(--border);
+	color: inherit;
+	font-size: var(--type-sm);
+}
+
+.deadlines a:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 2px;
+}
+
+.deadlines a span {
+	flex-shrink: 0;
+	color: var(--setup-marker-foreground);
+	font-weight: 650;
+}
+
+.deadlines a strong {
+	min-width: 0;
+	font-weight: 550;
+	text-align: right;
+}
+
+.deadlineNote {
+	margin-top: 0.4rem;
+	color: var(--muted-foreground);
+	font-size: var(--type-xs);
+	line-height: 1.5;
+}
+
+.client {
+	display: flex;
+	min-width: 0;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+.avatar {
+	display: grid;
+	width: 1.7rem;
+	height: 1.7rem;
+	flex-shrink: 0;
+	place-items: center;
+	border-radius: 0.45rem;
+	background: var(--accent);
+	color: var(--accent-foreground);
+	font-size: var(--type-2xs);
+	font-weight: 700;
 }
 
 @media (max-width: 1280px) {
@@ -477,7 +563,7 @@
 	}
 
 	.metricValue {
-		font-size: 24px;
+		font-size: var(--type-4xl);
 	}
 
 	.detailsGrid {
@@ -545,8 +631,7 @@
 
 	.metric {
 		padding: 14px;
-		min-height: 160px;
-		border-radius: 12px;
+		border-radius: calc(var(--radius) - 4px);
 	}
 
 	.metricHeading {
@@ -554,7 +639,7 @@
 	}
 
 	.metricHeading h2 {
-		font-size: 12px;
+		font-size: var(--type-sm);
 	}
 
 	.metricIcon {
@@ -571,24 +656,20 @@
 	.metricValue {
 		flex-wrap: wrap;
 		gap: 2px 6px;
-		font-size: 22px;
+		font-size: var(--type-metric-compact);
 		letter-spacing: -0.7px;
 	}
 
 	.metricValue > span {
-		font-size: 10px;
+		font-size: var(--type-2xs);
 	}
 
 	.metricHelper {
-		font-size: 12px;
+		font-size: var(--type-sm);
 	}
 
 	.panel {
 		padding: 18px;
-	}
-
-	.panelHeading {
-		padding-bottom: 14px;
 	}
 
 	.analyticsGrid,
@@ -599,11 +680,11 @@
 
 	.period {
 		padding: 4px 6px;
-		font-size: 11px;
+		font-size: var(--type-xs);
 	}
 
 	.panelHeading h2 {
-		font-size: 14px;
+		font-size: var(--type-base);
 	}
 
 	.chartSummary {
@@ -611,7 +692,7 @@
 	}
 
 	.chartSummary strong {
-		font-size: 16px;
+		font-size: var(--type-lg);
 	}
 
 	.chart {

@@ -139,7 +139,7 @@ export function isFilingDate(value: unknown): value is string {
 		Number(value.slice(0, 4)) < 1900
 	)
 		return false
-	const d = new Date(value + "T00:00:00Z")
+	const d = new Date(`${value  }T00:00:00Z`)
 	return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === value
 }
 const date = (y: number, m: number, d: number) =>

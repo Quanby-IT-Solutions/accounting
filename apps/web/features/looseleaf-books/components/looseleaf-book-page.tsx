@@ -1,6 +1,6 @@
 "use client"
 
-import { useDeferredValue, useEffect, useMemo, useState } from "react"
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
 import type { Route } from "next"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Delete02Icon, Edit02Icon, PlusSignIcon, ViewIcon } from "@hugeicons/core-free-icons"
@@ -12,13 +12,6 @@ import { LOOSELEAF_BOOK_DEFINITIONS, type LooseleafBookKind } from "@repo/contra
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Alert, AlertDescription, AlertTitle } from "@/core/components/ui/alert"
 import { Button } from "@/core/components/ui/button"
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/core/components/ui/card"
 import {
 	Dialog,
 	DialogContent,
@@ -46,6 +39,7 @@ import {
 } from "@/core/components/ui/table"
 import { Textarea } from "@/core/components/ui/textarea"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
+import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
 import { EJournalExportButton } from "@/features/e-journal/components/e-journal-export-button"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModulePagination } from "@/features/gam/components/module-primitives"
@@ -219,6 +213,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 	const [dateTo, setDateTo] = useState("")
 	const [page, setPage] = useState(1)
 	const [pageSize, setPageSize] = useState(10)
+	const tableShellRef = useRef<HTMLDivElement>(null)
 	const [selected, setSelected] = useState<LooseleafSourceDocument | null>(null)
 	const [editing, setEditing] = useState<LooseleafSourceDocument | null>(null)
 	const [deleting, setDeleting] = useState<LooseleafSourceDocument | null>(null)
@@ -290,6 +285,14 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 		const vatable = records.reduce((total, record) => total + Number(record.vatableAmount), 0)
 		return { count: records.length, gross, vat, vatable }
 	}, [records])
+
+	function scrollColumns(direction: -1 | 1) {
+		const viewport = tableShellRef.current?.querySelector<HTMLElement>(
+			"[data-record-table-viewport]"
+		)
+		if (!viewport) return
+		viewport.scrollBy({ left: direction * viewport.clientWidth * 0.75, behavior: "smooth" })
+	}
 
 	function openCreate() {
 		router.push(sourceCreationRoute(definition.journalKind, definition.documentType))
@@ -367,10 +370,10 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 			title={definition.title}
 			description={definition.description}
 			headerChildren={
-				<div className="flex flex-wrap items-center gap-2">
+				<div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
 					<EJournalExportButton />
-					<Button onClick={openCreate}>
-						<HugeiconsIcon icon={PlusSignIcon} className="mr-2 size-4" />
+					<Button size="sm" className="gap-1.5" onClick={openCreate}>
+						<HugeiconsIcon icon={PlusSignIcon} className="size-4" />
 						New Source Document
 					</Button>
 				</div>
@@ -385,6 +388,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 				) : null}
 
 				<FinanceSummaryStrip
+					variant="cards"
 					items={[
 						{ label: "Records", value: metrics.count },
 						{ label: "Gross Amount", value: currency(metrics.gross) },
@@ -393,69 +397,84 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 					]}
 				/>
 
-				<Card className="gap-0 py-0">
-					<CardHeader className="border-b py-5">
-						<CardTitle>Book entries</CardTitle>
-						<CardDescription>
-							Search and review the source documents recorded in this journal.
-						</CardDescription>
-					</CardHeader>
-					<CardContent className="px-0">
-						<div className="bg-muted/10 grid gap-4 border-b p-4 md:grid-cols-4">
-							<div className="md:col-span-1">
-								<Label htmlFor={`${kind}-search`}>Search</Label>
-								<Input
-									id={`${kind}-search`}
-									value={search}
-									onChange={event => setSearch(event.target.value)}
-									placeholder="Name, TIN, invoice, reference…"
-									className="mt-1.5"
-								/>
-							</div>
-							<div>
-								<Label>Tax Treatment</Label>
-								<Select
-									value={taxTreatment}
-									onValueChange={value => setTaxTreatment(value ?? "all")}
-								>
-									<SelectTrigger className="mt-1.5 w-full">
-										<SelectValue />
-									</SelectTrigger>
-									<SelectContent>
-										<SelectItem value="all">All treatments</SelectItem>
-										{TAX_TREATMENTS.map(option => (
-											<SelectItem key={option.value} value={option.value}>
-												{option.label}
-											</SelectItem>
-										))}
-									</SelectContent>
-								</Select>
-							</div>
-							<div>
-								<Label htmlFor={`${kind}-from`}>Date From</Label>
-								<Input
-									id={`${kind}-from`}
-									type="date"
-									value={dateFrom}
-									onChange={event => setDateFrom(event.target.value)}
-									className="mt-1.5"
-								/>
-							</div>
-							<div>
-								<Label htmlFor={`${kind}-to`}>Date To</Label>
-								<Input
-									id={`${kind}-to`}
-									type="date"
-									value={dateTo}
-									onChange={event => setDateTo(event.target.value)}
-									className="mt-1.5"
-								/>
+				<div className="space-y-4">
+					<SourceDocumentToolbar
+						id={`${kind}-search`}
+						search={search}
+						onSearchChange={setSearch}
+						placeholder="Name, TIN, invoice, or reference"
+						countLabel={`${records.length} records`}
+						onReset={
+							search || taxTreatment !== "all" || dateFrom || dateTo
+								? () => {
+										setSearch("")
+										setTaxTreatment("all")
+										setDateFrom("")
+										setDateTo("")
+									}
+								: undefined
+						}
+					>
+						<div>
+							<Label className="text-muted-foreground text-xs font-medium">Tax Treatment</Label>
+							<Select value={taxTreatment} onValueChange={value => setTaxTreatment(value ?? "all")}>
+								<SelectTrigger className="h-9 w-full">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="all">All treatments</SelectItem>
+									{TAX_TREATMENTS.map(option => (
+										<SelectItem key={option.value} value={option.value}>
+											{option.label}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+						<div>
+							<Label htmlFor={`${kind}-from`} className="text-muted-foreground text-xs font-medium">
+								Date From
+							</Label>
+							<Input
+								id={`${kind}-from`}
+								type="date"
+								value={dateFrom}
+								onChange={event => setDateFrom(event.target.value)}
+								className="h-9"
+							/>
+						</div>
+						<div>
+							<Label htmlFor={`${kind}-to`} className="text-muted-foreground text-xs font-medium">
+								Date To
+							</Label>
+							<Input
+								id={`${kind}-to`}
+								type="date"
+								value={dateTo}
+								onChange={event => setDateTo(event.target.value)}
+								className="h-9"
+							/>
+						</div>
+					</SourceDocumentToolbar>
+
+					<div
+						ref={tableShellRef}
+						className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs"
+					>
+						<div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2">
+							<p className="text-muted-foreground text-xs">Scroll to view all book columns</p>
+							<div className="flex items-center gap-2">
+								<Button type="button" size="sm" variant="outline" onClick={() => scrollColumns(-1)}>
+									Previous columns
+								</Button>
+								<Button type="button" size="sm" variant="outline" onClick={() => scrollColumns(1)}>
+									Next columns
+								</Button>
 							</div>
 						</div>
-
 						<Table
-							containerClassName="rounded-none border-0"
 							className="w-full table-fixed text-sm"
+							containerClassName="rounded-none border-0 shadow-none"
 							style={{ minWidth: tableLayout.minWidth }}
 						>
 							<colgroup>
@@ -465,18 +484,18 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 								<col style={{ width: ACTIONS_COLUMN_WIDTH }} />
 							</colgroup>
 							<TableHeader>
-								<TableRow className="bg-muted/60 border-b text-left">
+								<TableRow className="dark:bg-muted/35 border-b bg-gray-50 text-left">
 									{tableLayout.columns.map(column => (
 										<TableHead
 											key={column.key}
-											className={`px-3 py-2 align-top font-semibold [overflow-wrap:anywhere] whitespace-normal ${
+											className={`px-4 py-3 align-top text-xs font-semibold tracking-wide [overflow-wrap:anywhere] whitespace-normal text-slate-500 uppercase dark:text-slate-400 ${
 												column.format === "currency" ? "text-right" : ""
-											}`}
+											} ${column.key === "documentDate" ? "dark:bg-muted sticky left-0 z-10 bg-gray-50" : column.key === "partyTin" ? "dark:bg-muted sticky left-32 z-10 bg-gray-50" : ""}`}
 										>
 											{column.label}
 										</TableHead>
 									))}
-									<TableHead className="px-3 py-2 text-right align-top font-semibold">
+									<TableHead className="px-4 py-3 text-right align-top text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 										Actions
 									</TableHead>
 								</TableRow>
@@ -486,14 +505,14 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 									<TableRow>
 										<TableCell
 											colSpan={definition.columns.length + 1}
-											className="h-40 text-center text-slate-500 dark:text-slate-400"
+											className="h-24 text-center text-slate-500 dark:text-slate-400"
 										>
 											No source documents match the current filters.
 										</TableCell>
 									</TableRow>
 								) : (
 									pageRecords.map(record => (
-										<TableRow key={record.id} className="hover:bg-[#204888]/[0.025]">
+										<TableRow key={record.id} className="hover:bg-muted/30 transition-colors">
 											{tableLayout.columns.map(column => (
 												<TableCell
 													key={column.key}
@@ -503,7 +522,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 															: column.format === "date"
 																? "whitespace-nowrap"
 																: "[overflow-wrap:anywhere] whitespace-normal"
-													}`}
+													} ${column.key === "documentDate" ? "bg-background sticky left-0 z-10" : column.key === "partyTin" ? "bg-background sticky left-32 z-10" : ""}`}
 												>
 													<span
 														className={
@@ -573,20 +592,21 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 								)}
 							</TableBody>
 						</Table>
-						<ModulePagination
-							className="mt-0 px-4 py-4"
-							page={Math.min(page, totalPages)}
-							totalPages={totalPages}
-							totalItems={records.length}
-							onPageChange={setPage}
-							pageSize={pageSize}
-							onPageSizeChange={size => {
-								setPageSize(size)
-								setPage(1)
-							}}
-						/>
-					</CardContent>
-				</Card>
+						<div className="border-t p-3">
+							<ModulePagination
+								page={Math.min(page, totalPages)}
+								totalPages={totalPages}
+								totalItems={records.length}
+								onPageChange={setPage}
+								pageSize={pageSize}
+								onPageSizeChange={size => {
+									setPageSize(size)
+									setPage(1)
+								}}
+							/>
+						</div>
+					</div>
+				</div>
 			</div>
 
 			<Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>

@@ -91,6 +91,7 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 						const categoryActive =
 							pathname === "/accounting" &&
 							Boolean(item.categorySlug && activeCategory === item.categorySlug)
+						const isCurrent = Boolean(item.url && pathname === item.url)
 						const isActive = matchesRoute(item.url) || Boolean(activeChild) || categoryActive
 						const hasChildren = Boolean(item.items?.length)
 						const groupKey = item.categorySlug ?? item.title
@@ -132,7 +133,13 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 												? closeMobileNavigation
 												: undefined
 									}
-									className={`${styles.mainLink} ${hasChildren ? styles.groupLink : ""}`}
+									className={[
+										styles.mainLink,
+										hasChildren ? styles.groupLink : "",
+										isCurrent ? styles.currentPage : "",
+									]
+										.filter(Boolean)
+										.join(" ")}
 								>
 									<HugeiconsIcon
 										aria-hidden="true"

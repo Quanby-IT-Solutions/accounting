@@ -274,14 +274,14 @@ function QuickSourceDocumentAction() {
 			description: "Create customer invoices that feed the Sales Book Journal.",
 			manualHref: "/accounting/sales-invoice?create=1",
 			icon: Invoice01Icon,
-			iconClassName: "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300",
+			iconClassName: styles.sourceInvoiceIcon,
 		},
 		{
 			title: "Purchase Invoice",
 			description: "Create supplier invoices that feed the Purchases Book Journal.",
 			manualHref: "/accounting/accounts-payable?tab=invoices&create=1",
 			icon: File01Icon,
-			iconClassName: "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300",
+			iconClassName: styles.sourcePurchaseIcon,
 		},
 	] as const
 

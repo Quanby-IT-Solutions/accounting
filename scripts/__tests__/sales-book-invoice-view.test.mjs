@@ -33,6 +33,7 @@ function load(path, imports = {}) {
 					name.startsWith("@/core/components/") ||
 					name.startsWith("@hugeicons/") ||
 					name === "@/features/accounting-fmis/components/finance-summary-strip" ||
+					name === "@/features/accounting-fmis/components/source-document-toolbar" ||
 					name === "@/features/e-journal/components/e-journal-export-button" ||
 					name === "@/features/gam/components/module-loading-skeleton" ||
 					name === "@/features/gam/components/module-primitives" ||
@@ -139,6 +140,11 @@ function mount(records, kind = "sales-book-journal") {
 		dirty = false
 	const searchParams = new URLSearchParams()
 	const react = {
+		useRef(initial) {
+			const index = cursor++
+			if (!Object.hasOwn(states, index)) states[index] = { current: initial }
+			return states[index]
+		},
 		useState(initial) {
 			const index = cursor++
 			if (!Object.hasOwn(states, index))

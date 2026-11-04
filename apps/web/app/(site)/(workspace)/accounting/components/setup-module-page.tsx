@@ -1328,56 +1328,161 @@ export function SetupModulePage({
 						: "max-h-[90vh] overflow-y-auto sm:max-w-3xl"
 				}
 			>
-				<DialogHeader className={profileLayout ? "border-b px-6 py-5" : undefined}>
-					<DialogTitle className={profileLayout ? "text-lg font-semibold" : undefined}>
-						{dialogMode === "view"
-							? `View ${shortTitle}`
-							: dialogMode === "edit"
-								? `Edit ${shortTitle}`
-								: `Add ${shortTitle}`}
-					</DialogTitle>
-					<DialogDescription>
-						{dialogMode === "view"
-							? selectedRecord?.referenceNo
-							: (formDescription ?? "Workspace setup fields are marked by the form labels.")}
-					</DialogDescription>
+				<DialogHeader
+					className={
+						profileLayout && dialogMode === "view"
+							? "dark:border-border dark:via-background border-b border-slate-200 bg-gradient-to-br from-slate-50 via-white to-blue-50 px-6 py-7 text-left sm:px-8 dark:from-slate-950 dark:to-slate-900"
+							: profileLayout
+								? "border-b px-6 py-5"
+								: undefined
+					}
+				>
+					{profileLayout && dialogMode === "view" && selectedRecord ? (
+						<div className="flex items-start gap-4 pr-7 sm:gap-5">
+							<div className="dark:border-border dark:bg-card flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-white text-xl font-semibold text-[#204888] shadow-sm sm:size-20">
+								{selectedRecord.logoUrl ? (
+									<Image
+										src={selectedRecord.logoUrl}
+										alt={
+											selectedRecord.logoAlt ||
+											`${selectedRecord.tradeName || selectedRecord.legalName} logo`
+										}
+										width={80}
+										height={80}
+										className="size-full object-contain p-2"
+										unoptimized
+									/>
+								) : (
+									String(selectedRecord.tradeName || selectedRecord.legalName || "Company")
+										.split(/\s+/)
+										.filter(Boolean)
+										.slice(0, 2)
+										.map(word => word[0]?.toUpperCase())
+										.join("")
+								)}
+							</div>
+							<div className="min-w-0 flex-1">
+								<p className="text-xs font-semibold tracking-[0.16em] text-[#204888] uppercase dark:text-blue-300">
+									Company profile
+								</p>
+								<DialogTitle className="dark:text-foreground mt-2 text-xl leading-tight font-semibold tracking-tight break-words text-[#152b4d] sm:text-2xl">
+									{selectedRecord.tradeName || selectedRecord.legalName || "Company profile"}
+								</DialogTitle>
+								<DialogDescription className="mt-1 break-words">
+									{selectedRecord.legalName && selectedRecord.legalName !== selectedRecord.tradeName
+										? selectedRecord.legalName
+										: selectedRecord.referenceNo}
+								</DialogDescription>
+								<div className="mt-4 flex flex-wrap gap-2 text-xs">
+									<span className="dark:border-border dark:bg-card dark:text-muted-foreground rounded-full border border-slate-200 bg-white px-3 py-1.5 text-slate-600">
+										{selectedRecord.referenceNo}
+									</span>
+									{selectedRecord.tin ? (
+										<span className="dark:border-border dark:bg-card dark:text-muted-foreground rounded-full border border-slate-200 bg-white px-3 py-1.5 text-slate-600">
+											TIN {selectedRecord.tin}
+										</span>
+									) : null}
+									<span className="rounded-full bg-blue-100 px-3 py-1.5 font-medium text-[#204888] dark:bg-blue-950 dark:text-blue-200">
+										{selectedRecord.status}
+									</span>
+								</div>
+							</div>
+						</div>
+					) : (
+						<>
+							<DialogTitle className={profileLayout ? "text-lg font-semibold" : undefined}>
+								{dialogMode === "view"
+									? `View ${shortTitle}`
+									: dialogMode === "edit"
+										? `Edit ${shortTitle}`
+										: `Add ${shortTitle}`}
+							</DialogTitle>
+							<DialogDescription>
+								{dialogMode === "view"
+									? selectedRecord?.referenceNo
+									: (formDescription ?? "Workspace setup fields are marked by the form labels.")}
+							</DialogDescription>
+						</>
+					)}
 				</DialogHeader>
 
 				{dialogMode === "view" && selectedRecord ? (
-					<div className="grid gap-4">
-						{renderReadinessSummary(selectedRecord, selectedIssues)}
-						{previewSections.map(section => (
-							<div key={section.title} className="rounded-lg border p-4">
-								<h3 className="font-semibold">{section.title}</h3>
-								<div className="mt-3 grid gap-3 sm:grid-cols-2">
-									{section.fields
-										.filter(
-											fieldKey => fieldByKey.get(fieldKey)?.visibleWhen?.(selectedRecord) ?? true
-										)
-										.map(fieldKey => {
-											const field = fields.find(item => item.key === fieldKey)
-											return (
-												<div
-													key={fieldKey}
-													className={`${field?.fullWidth || field?.type === "textarea" ? "sm:col-span-2" : ""} ${selectedIssues[fieldKey] ? "rounded-lg border border-red-200 bg-red-50 p-3 dark:border-red-900 dark:bg-red-950/20" : ""}`}
-												>
-													<div className="text-muted-foreground text-xs font-medium">
-														{field?.label ?? fieldKey}
-													</div>
-													<div className="mt-1 text-sm font-medium">
-														{recordValue(fieldKey, selectedRecord) || "-"}
-													</div>
-													{selectedIssues[fieldKey] ? (
-														<p className="mt-2 text-xs leading-5 text-red-700 dark:text-red-300">
-															{selectedIssues[fieldKey]}
-														</p>
-													) : null}
-												</div>
-											)
-										})}
-								</div>
+					<div
+						className={
+							profileLayout
+								? "dark:bg-background grid gap-4 bg-slate-50 p-4 sm:grid-cols-2 sm:p-6"
+								: "grid gap-4"
+						}
+					>
+						{profileLayout ? (
+							<div className="sm:col-span-2">
+								{renderReadinessSummary(selectedRecord, selectedIssues)}
 							</div>
-						))}
+						) : (
+							renderReadinessSummary(selectedRecord, selectedIssues)
+						)}
+						{previewSections
+							.filter(section => !profileLayout || section.title !== "Company Identity")
+							.map((section, index) => (
+								<div
+									key={section.title}
+									className={
+										profileLayout
+											? `dark:border-border dark:bg-card rounded-2xl border border-slate-200 bg-white p-5 shadow-sm ${section.title === "BIR Registration" || section.title === "Registered Taxes" ? "sm:col-span-2" : ""}`
+											: "rounded-lg border p-4"
+									}
+								>
+									<h3
+										className={
+											profileLayout
+												? "dark:text-foreground flex items-center gap-3 text-base font-semibold text-[#152b4d]"
+												: "font-semibold"
+										}
+									>
+										{profileLayout ? (
+											<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-xs font-semibold text-[#204888] dark:bg-blue-950 dark:text-blue-200">
+												{String(index + 1).padStart(2, "0")}
+											</span>
+										) : null}
+										{section.title}
+									</h3>
+									<div
+										className={
+											profileLayout
+												? "mt-5 grid gap-x-6 gap-y-5 sm:grid-cols-2"
+												: "mt-3 grid gap-3 sm:grid-cols-2"
+										}
+									>
+										{section.fields
+											.filter(
+												fieldKey =>
+													(fieldByKey.get(fieldKey)?.visibleWhen?.(selectedRecord) ?? true) &&
+													(!profileLayout || fieldKey !== "logoUrl")
+											)
+											.map(fieldKey => {
+												const field = fields.find(item => item.key === fieldKey)
+												return (
+													<div
+														key={fieldKey}
+														className={`${field?.fullWidth || field?.type === "textarea" || field?.type === "registered-taxes" ? "sm:col-span-2" : ""} ${selectedIssues[fieldKey] ? "rounded-lg border border-red-200 bg-red-50 p-3 dark:border-red-900 dark:bg-red-950/20" : ""}`}
+													>
+														<div className="text-muted-foreground text-xs font-medium">
+															{field?.label ?? fieldKey}
+														</div>
+														<div className="mt-1 text-sm font-medium break-words">
+															{recordValue(fieldKey, selectedRecord) || "-"}
+														</div>
+														{selectedIssues[fieldKey] ? (
+															<p className="mt-2 text-xs leading-5 text-red-700 dark:text-red-300">
+																{selectedIssues[fieldKey]}
+															</p>
+														) : null}
+													</div>
+												)
+											})}
+									</div>
+								</div>
+							))}
 					</div>
 				) : profileLayout && formSections.length ? (
 					<div className="dark:bg-background bg-slate-50 p-4 sm:p-6">

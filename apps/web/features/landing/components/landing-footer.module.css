@@ -1,7 +1,7 @@
 .footer {
 	position: relative;
 	isolation: isolate;
-	margin-top: var(--landing-section-gap);
+	margin-top: var(--landing-rhythm);
 	padding-top: clamp(56px, 5.5vw, 80px);
 	overflow: clip;
 	border-top: 1px solid var(--landing-line);
@@ -39,7 +39,7 @@
 	max-width: 360px;
 	margin: 24px 0 0;
 	color: var(--landing-muted);
-	font-size: 15px;
+	font-size: var(--type-15);
 	line-height: 1.75;
 }
 
@@ -58,7 +58,7 @@
 	width: fit-content;
 	max-width: 100%;
 	color: var(--landing-muted);
-	font-size: 14px;
+	font-size: var(--type-base);
 	line-height: 1.75;
 }
 
@@ -108,7 +108,7 @@
 	margin: 0 0 22px;
 	color: var(--landing-action);
 	font-family: var(--landing-font);
-	font-size: 11px;
+	font-size: var(--type-xs);
 	font-weight: 500;
 	letter-spacing: 0.16em;
 	line-height: 1.5;
@@ -134,7 +134,7 @@
 	gap: 10px;
 	min-height: 36px;
 	color: var(--landing-muted);
-	font-size: 14px;
+	font-size: var(--type-base);
 	line-height: 1.5;
 }
 
@@ -150,7 +150,7 @@
 	max-width: 290px;
 	margin: 0;
 	color: var(--landing-muted);
-	font-size: 15px;
+	font-size: var(--type-15);
 	line-height: 1.75;
 }
 
@@ -190,7 +190,7 @@
 	display: block;
 	margin-top: 28px;
 	color: var(--landing-muted);
-	font-size: 10px;
+	font-size: var(--type-2xs);
 	font-weight: 500;
 	letter-spacing: 0.09em;
 	line-height: 1.7;
@@ -200,14 +200,14 @@
 .companyLink {
 	margin-top: 8px;
 	color: var(--landing-ink);
-	font-size: 13px;
+	font-size: var(--type-md);
 }
 
 .loginLink {
 	display: flex;
 	width: fit-content;
 	max-width: 100%;
-	font-size: 13px;
+	font-size: var(--type-md);
 }
 
 .footer :where(a) {
@@ -227,7 +227,7 @@
 	padding-block: 30px 0;
 	border-top: 1px solid var(--landing-line);
 	color: var(--landing-muted);
-	font-size: 11px;
+	font-size: var(--type-xs);
 	line-height: 1.7;
 }
 
@@ -256,31 +256,17 @@
 	color: var(--landing-ink);
 }
 
-.wave {
-	position: relative;
-	width: 100%;
-	height: clamp(110px, 11vw, 170px);
-	margin-top: 28px;
-	pointer-events: none;
-}
-
-.footer .wave > svg {
-	display: block;
-	width: 100%;
-	height: 100%;
-}
-
 @media (max-width: 1000px) {
 	.top {
 		grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.65fr) minmax(0, 1fr);
 		gap: 30px;
 	}
 	.contactRow {
-		font-size: 13px;
+		font-size: var(--type-md);
 	}
 	.description,
 	.connect > p {
-		font-size: 14px;
+		font-size: var(--type-base);
 	}
 }
 
@@ -300,7 +286,7 @@
 		gap: 18px 30px;
 	}
 	.contactRow {
-		font-size: 14px;
+		font-size: var(--type-base);
 	}
 	.email {
 		grid-column: 1 / -1;
@@ -351,10 +337,6 @@
 	.copyright {
 		justify-items: start;
 		gap: 6px;
-	}
-	.wave {
-		height: 110px;
-		margin-top: 20px;
 	}
 }
 

@@ -36,6 +36,7 @@ function load(path, imports, globals = {}) {
 					name.startsWith("@hugeicons/") ||
 					name.endsWith("/receipt-document") ||
 					name.endsWith("/finance-summary-strip") ||
+					name.endsWith("/source-document-toolbar") ||
 					name.endsWith("/module-loading-skeleton") ||
 					name.endsWith("/source-document-ocr-dialog") ||
 					name.endsWith("/table-skeleton-rows") ||

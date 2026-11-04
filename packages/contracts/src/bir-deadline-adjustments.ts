@@ -231,7 +231,7 @@ const DAY_BY_GROUP = { A: 15, B: 14, C: 13, D: 12, E: 11 } as const
 const isoDate = (year: number, month: number, day: number) =>
 	new Date(Date.UTC(year, month, day)).toISOString().slice(0, 10)
 const nextDay = (value: string) => {
-	const d = new Date(value + "T00:00:00Z")
+	const d = new Date(`${value  }T00:00:00Z`)
 	d.setUTCDate(d.getUTCDate() + 1)
 	return d.toISOString().slice(0, 10)
 }
@@ -251,7 +251,7 @@ export function nextNationalBusinessDay(
 		if (![2026, 2027].includes(Number(current.slice(0, 4)))) return null
 		const calendar = current.startsWith("2026-") ? NATIONAL_HOLIDAYS_2026 : NATIONAL_HOLIDAYS_2027
 		const holiday = calendar.find(row => row[0] === current) ?? localHoliday(current, locality)
-		const weekday = new Date(current + "T00:00:00Z").getUTCDay()
+		const weekday = new Date(`${current  }T00:00:00Z`).getUTCDay()
 		if (!holiday && weekday !== 0 && weekday !== 6) return current
 		const next = nextDay(current)
 		adjustments.push({
@@ -473,9 +473,9 @@ export function calculateAdjustedBirDeadline(
 	]
 	out.warnings.push(
 		input.locality
-			? "Local preview scope: " +
-					LOCAL_HOLIDAY_SCOPES.find(scope => scope.id === input.locality)!.coverage +
-					". Confirm applicability to the filing/payment location; this does not change the company address or RDO."
+			? `Local preview scope: ${
+					LOCAL_HOLIDAY_SCOPES.find(scope => scope.id === input.locality)!.coverage
+					}. Confirm applicability to the filing/payment location; this does not change the company address or RDO.`
 			: "No local holiday scope selected. Only national holidays are applied; unlisted locations require review."
 	)
 	if (filing > out.checkedThrough || (payment && payment > out.checkedThrough))
