@@ -15,17 +15,8 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 
 import { ACCOUNTING_MODULES } from "@/features/accounting-fmis/accounting-modules"
 
-import { dashboardPreviewData } from "../lib/dashboard-preview-data"
 import { landingInvoiceReceipt } from "../lib/invoice-preview-data"
 import styles from "./landing-option-b.module.css"
-
-const pipeline: { title: string; detail: string; icon: IconSvgElement }[] = [
-	{ title: "Source documents", detail: "Invoices and receipts", icon: Invoice01Icon },
-	{ title: "Journals", detail: "Books of accounts", icon: BookOpen },
-	{ title: "General ledger", detail: "Posted activity", icon: NoteIcon },
-	{ title: "Financial statements", detail: "Review and export", icon: ChartLineData01Icon },
-	{ title: "BIR forms", detail: "Drafts for review", icon: File01Icon },
-]
 
 const moduleSlugs = [
 	"sales-invoice",
@@ -37,6 +28,17 @@ const moduleSlugs = [
 	"x-reading",
 	"audit-trail",
 ] as const
+
+const moduleIcons: Record<(typeof moduleSlugs)[number], IconSvgElement> = {
+	"sales-invoice": Invoice01Icon,
+	"payments": NoteIcon,
+	"general-journal": BookOpen,
+	"general-ledger": NoteIcon,
+	"financial-statements": ChartLineData01Icon,
+	"bir-reports": File01Icon,
+	"x-reading": ChartLineData01Icon,
+	"audit-trail": Shield01Icon,
+}
 
 const faqs = [
 	{
@@ -75,19 +77,123 @@ function money(value: number) {
 	return `PHP ${value.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
+function oneLine(description: string) {
+	const sentence = description.split(". ")[0] ?? description
+	return sentence.endsWith(".") ? sentence : `${sentence}.`
+}
+
+function SampleMark() {
+	return <p className={styles.sample}>Sample</p>
+}
+
+export function HeroProductCards() {
+	const invoice = landingInvoiceReceipt
+	return (
+		<div className={styles.heroCards}>
+			<article className={styles.card} aria-label="Sample sales invoice">
+				<SampleMark />
+				<div className={styles.cardHead}>
+					<strong>Sales invoice</strong>
+					<span>{invoice.documentNo}</span>
+				</div>
+				<p className={styles.cardMeta}>{invoice.customerName}</p>
+				<table>
+					<tbody>
+						<tr>
+							<th scope="row">Description</th>
+							<td>{invoice.description}</td>
+						</tr>
+						<tr>
+							<th scope="row">Vatable sales</th>
+							<td>{money(invoice.vatableSales)}</td>
+						</tr>
+						<tr>
+							<th scope="row">Output VAT</th>
+							<td>{money(invoice.outputVat)}</td>
+						</tr>
+					</tbody>
+				</table>
+				<p className={styles.cardTotal}>
+					<span>Total</span>
+					<strong>{money(invoice.netAmount)}</strong>
+				</p>
+				<p className={styles.sampleNote}>Demonstration only. Not an issued tax document.</p>
+			</article>
+			<div className={styles.supportRow}>
+				<article className={styles.card} aria-label="Sample payment">
+					<SampleMark />
+					<strong>Payment received</strong>
+					<p className={styles.cardTotal}>
+						<span>Posted</span>
+						<strong>{money(invoice.netAmount)}</strong>
+					</p>
+					<p className={styles.sampleNote}>
+						Sample collection against invoice {invoice.documentNo}.
+					</p>
+				</article>
+				<article className={styles.card} aria-label="Sample BIR draft">
+					<SampleMark />
+					<strong>BIR 2550Q</strong>
+					<p className={styles.cardMeta}>Draft ready for review</p>
+					<p className={styles.sampleNote}>Sample draft. Filing with BIR is a separate step.</p>
+				</article>
+			</div>
+		</div>
+	)
+}
+
 function Pipeline() {
+	const invoice = landingInvoiceReceipt
+	const steps: { title: string; line: string; amount: string; icon: IconSvgElement }[] = [
+		{
+			title: "Source document",
+			line: `Invoice ${invoice.documentNo}`,
+			amount: money(invoice.netAmount),
+			icon: Invoice01Icon,
+		},
+		{
+			title: "Journal entry",
+			line: "Debit Cash",
+			amount: money(invoice.netAmount),
+			icon: BookOpen,
+		},
+		{
+			title: "Ledger line",
+			line: "Credit Sales",
+			amount: money(invoice.vatableSales),
+			icon: NoteIcon,
+		},
+		{
+			title: "Statement line",
+			line: "Revenue",
+			amount: money(invoice.vatableSales),
+			icon: ChartLineData01Icon,
+		},
+		{
+			title: "BIR form",
+			line: "2550Q draft",
+			amount: money(invoice.outputVat),
+			icon: File01Icon,
+		},
+	]
 	return (
 		<section id="overview" className={styles.band} aria-labelledby="pipeline-title">
 			<div className={styles.bandInner}>
 				<h2 id="pipeline-title">One system, from receipt to BIR filing</h2>
+				<p className={styles.bandLead}>
+					Each step below is a sample card for the same demonstration invoice. It is not a live
+					company record.
+				</p>
 				<ol className={styles.pipeline}>
-					{pipeline.map(step => (
-						<li key={step.title}>
+					{steps.map(step => (
+						<li key={step.title} className={styles.stepCard}>
+							<SampleMark />
 							<span className={styles.stepIcon} aria-hidden="true">
 								<HugeiconsIcon icon={step.icon} />
 							</span>
 							<strong>{step.title}</strong>
-							<span>{step.detail}</span>
+							<span>{step.line}</span>
+							<span className={styles.stepAmount}>{step.amount}</span>
 						</li>
 					))}
 				</ol>
@@ -98,7 +204,6 @@ function Pipeline() {
 
 function FeatureRows() {
 	const invoice = landingInvoiceReceipt
-	const sales = dashboardPreviewData.totalSales
 	return (
 		<section id="invoice" className={styles.features} aria-labelledby="features-title">
 			<div className={styles.featureInner}>
@@ -152,27 +257,39 @@ function FeatureRows() {
 							ledger. The journal below uses sample rows.
 						</p>
 					</div>
-					<div className={styles.visual} aria-label="Sample cash receipts journal">
-						<p className={styles.sample}>Sample</p>
-						<strong>Cash receipts journal</strong>
+					<div className={styles.visual} aria-label="Sample journal entry">
+						<SampleMark />
+						<div className={styles.cardHead}>
+							<strong>Journal entry</strong>
+							<span>Invoice {invoice.documentNo}</span>
+						</div>
 						<table>
 							<thead>
 								<tr>
-									<th scope="col">Date</th>
-									<th scope="col">Customer</th>
-									<th scope="col">Amount</th>
+									<th scope="col">Account</th>
+									<th scope="col">Debit</th>
+									<th scope="col">Credit</th>
 								</tr>
 							</thead>
 							<tbody>
-								{dashboardPreviewData.recentSales.map(row => (
-									<tr key={row.id}>
-										<td>Sample</td>
-										<td>{row.customer}</td>
-										<td>{money(row.amount)}</td>
-									</tr>
-								))}
+								<tr>
+									<td>Cash</td>
+									<td>{money(invoice.netAmount)}</td>
+									<td>—</td>
+								</tr>
+								<tr>
+									<td>Sales</td>
+									<td>—</td>
+									<td>{money(invoice.vatableSales)}</td>
+								</tr>
+								<tr>
+									<td>Output VAT</td>
+									<td>—</td>
+									<td>{money(invoice.outputVat)}</td>
+								</tr>
 							</tbody>
 						</table>
+						<p className={styles.sampleNote}>Sample entry. Not a posted company journal.</p>
 					</div>
 				</article>
 				<article className={styles.feature}>
@@ -188,7 +305,7 @@ function FeatureRows() {
 						<p className={styles.sample}>Sample</p>
 						<div className={styles.invoiceHead}>
 							<strong>BIR Form 2550Q draft</strong>
-							<span>{money(sales)}</span>
+							<span>{money(invoice.outputVat)}</span>
 						</div>
 						<table>
 							<tbody>
@@ -228,8 +345,11 @@ function Modules() {
 				<ul className={styles.tiles}>
 					{modules.map(module => (
 						<li key={module.slug}>
+							<span className={styles.tileIcon} aria-hidden="true">
+								<HugeiconsIcon icon={moduleIcons[module.slug as keyof typeof moduleIcons]} />
+							</span>
 							<strong>{module.shortTitle}</strong>
-							<span>{module.description}</span>
+							<span>{oneLine(module.description)}</span>
 						</li>
 					))}
 				</ul>
@@ -266,11 +386,30 @@ function Security() {
 				<ul className={styles.securityGrid}>
 					{cards.map(card => (
 						<li key={card.title}>
-							<span aria-hidden="true">
+							<span className={styles.tileIcon} aria-hidden="true">
 								<HugeiconsIcon icon={card.icon} />
 							</span>
 							<strong>{card.title}</strong>
 							<p>{card.detail}</p>
+							{card.title === "Role-based access" ? (
+								<ul className={styles.miniList} aria-label="Sample roles">
+									<li>Sample · Accountant</li>
+									<li>Sample · Company administrator</li>
+								</ul>
+							) : null}
+							{card.title === "Audit trail" ? (
+								<ul className={styles.miniList} aria-label="Sample audit rows">
+									<li>Sample actor saved an invoice</li>
+									<li>Sample source · recorded time</li>
+								</ul>
+							) : null}
+							{card.title === "Cloud or on-premise" ? (
+								<ul className={styles.miniList} aria-label="Documented deployment options">
+									<li>Cloud installation</li>
+									<li>On-premise installation</li>
+									<li>Hybrid storage copies</li>
+								</ul>
+							) : null}
 						</li>
 					))}
 				</ul>
@@ -321,14 +460,29 @@ function Closing() {
 	return (
 		<section id="get-started" className={styles.closing} aria-labelledby="closing-title">
 			<div className={styles.closingInner}>
-				<h2 id="closing-title">Get your books BIR-ready</h2>
-				<p>Set up your company workspace and prepare supported BIR form drafts for review.</p>
-				<div className={styles.closingActions}>
-					<Link href="/register">Get started</Link>
-					<a href="mailto:inquiries@quanbyit.com?subject=Quanby%20Computerized%20Accounting%20System%20inquiry">
-						Talk to our team
-					</a>
+				<div>
+					<h2 id="closing-title">Get your books BIR-ready</h2>
+					<p>Set up your company workspace and prepare supported BIR form drafts for review.</p>
+					<div className={styles.closingActions}>
+						<Link href="/register">Get started</Link>
+						<a href="mailto:inquiries@quanbyit.com?subject=Quanby%20Computerized%20Accounting%20System%20inquiry">
+							Talk to our team
+						</a>
+					</div>
 				</div>
+				<article className={styles.card} aria-label="Sample receipt accent">
+					<SampleMark />
+					<div className={styles.cardHead}>
+						<strong>Receipt</strong>
+						<span>{landingInvoiceReceipt.documentNo}</span>
+					</div>
+					<p className={styles.cardMeta}>{landingInvoiceReceipt.customerName}</p>
+					<p className={styles.cardTotal}>
+						<span>Amount</span>
+						<strong>{money(landingInvoiceReceipt.netAmount)}</strong>
+					</p>
+					<p className={styles.sampleNote}>Sample receipt. Not an issued tax document.</p>
+				</article>
 			</div>
 		</section>
 	)

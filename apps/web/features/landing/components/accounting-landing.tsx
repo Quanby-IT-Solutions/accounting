@@ -6,12 +6,10 @@ import { useTheme } from "next-themes"
 
 import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 
-import { dashboardPreviewData } from "../lib/dashboard-preview-data"
 import { useLandingMotion } from "../lib/use-landing-motion"
 import styles from "./accounting-landing.module.css"
-import { HeroDashboardShot } from "./hero-dashboard-shot"
 import { LandingFooter } from "./landing-footer"
-import { LandingOptionB } from "./landing-option-b"
+import { HeroProductCards, LandingOptionB } from "./landing-option-b"
 import { BlurText } from "./react-bits/blur-text"
 
 const navigation = [
@@ -206,31 +204,7 @@ export function AccountingLanding() {
 							</p>
 						</div>
 						<div className={styles.heroVisual} data-landing-reveal="">
-							<div className={styles.tilt}>
-								<HeroDashboardShot frame="hero" />
-								<ul className={styles.chips} aria-label="Sample product highlights">
-									<li>
-										<strong>Sample invoice</strong>
-										<span>
-											{dashboardPreviewData.recentSales[0]?.invoice} ·{" "}
-											{dashboardPreviewData.recentSales[0]?.status === "paid" ? "Paid" : "Posted"}
-										</span>
-									</li>
-									<li>
-										<strong>BIR 2550Q</strong>
-										<span>Draft ready for review</span>
-									</li>
-									<li>
-										<strong>
-											PHP{" "}
-											{dashboardPreviewData.totalSales.toLocaleString("en-PH", {
-												maximumFractionDigits: 0,
-											})}
-										</strong>
-										<span>Sample sales</span>
-									</li>
-								</ul>
-							</div>
+							<HeroProductCards />
 						</div>
 					</div>
 				</section>
