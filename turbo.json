@@ -6,7 +6,7 @@
 			"dependsOn": ["^topo"]
 		},
 		"build": {
-			"dependsOn": ["^build", "^lint", "^typecheck"],
+			"dependsOn": ["^build", "^typecheck"],
 			"outputs": [".cache/tsbuildinfo.json", "dist/**"],
 			"cache": true
 		},
@@ -23,10 +23,17 @@
 			"outputs": [".cache/.prettiercache"],
 			"outputLogs": "new-only"
 		},
+		"format:fix": {
+			"cache": false
+		},
 		"lint": {
 			"dependsOn": ["^topo", "^build"],
 			"outputs": [".cache/.eslintcache"],
 			"cache": true
+		},
+		"lint:fix": {
+			"cache": false,
+			"dependsOn": ["^topo", "^build"]
 		},
 		"typecheck": {
 			"dependsOn": ["^topo", "^build"],
@@ -36,7 +43,7 @@
 		"test": {
 			"dependsOn": ["^test"],
 			"cache": true,
-			"outputs": ["coverage/**"]
+			"outputs": ["coverage/**", "dist/**"]
 		},
 		"test:e2e": {
 			"cache": false,
