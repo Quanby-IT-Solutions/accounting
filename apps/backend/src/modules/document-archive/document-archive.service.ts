@@ -143,13 +143,14 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 
 	async list(
 		companyId: string,
-		filter: { invoiceId?: number; paymentId?: number } = {}
+		filter: { invoiceId?: number; paymentId?: number; kind?: DocumentKind } = {}
 	): Promise<DocumentMetadata[]> {
 		const conditions = [sql`company_id=${companyId}`]
 		if (filter.invoiceId !== undefined && filter.invoiceId !== null)
 			conditions.push(sql`invoice_id=${filter.invoiceId}`)
 		if (filter.paymentId !== undefined && filter.paymentId !== null)
 			conditions.push(sql`payment_id=${filter.paymentId}`)
+		if (filter.kind !== undefined) conditions.push(sql`kind=${filter.kind}`)
 		return rows(
 			await this.db.execute(sql`
 			SELECT id,kind,event,CASE WHEN status='ready' THEN 'ready' ELSE 'pending' END AS status,

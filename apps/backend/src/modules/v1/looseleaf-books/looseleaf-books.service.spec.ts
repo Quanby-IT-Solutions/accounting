@@ -1,4 +1,9 @@
-import { ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common"
+import {
+	BadRequestException,
+	ConflictException,
+	ForbiddenException,
+	NotFoundException,
+} from "@nestjs/common"
 import { PgDialect } from "drizzle-orm/pg-core"
 
 import { projectLooseleafDocument, projectLooseleafSalesSnapshot } from "@repo/contracts"
@@ -168,6 +173,90 @@ describe("looseleaf source register integrity", () => {
 			vatAmount: "120.00",
 		})
 	})
+
+	it("adds a source invoice link without changing mixed-tax invoice amounts", async () => {
+		const { service } = fixture([{ document: record, invoice: snapshot, sourceInvoiceId: 45 }])
+		const result = await service.get(7, "actor")
+		expect(result.sourceInvoiceId).toBe(45)
+		expect(result).toMatchObject(projectLooseleafSalesSnapshot(record.grossAmount, snapshot)!)
+	})
+
+	it("resolves every generated invoice source through its identity or invoice foreign key", async () => {
+		const { service, selections } = fixture()
+		await service.list({}, "actor")
+		const link = new PgDialect().sqlToQuery(selections[2]!.leftJoin.mock.calls[3][1])
+		for (const [module, table] of [
+			["payments", "sales_payments"],
+			["discounts", "sales_discounts"],
+			["void-transactions", "void_transactions"],
+			["sales-returns", "sales_returns"],
+			["refund-transactions", "refund_transactions"],
+		]) {
+			expect(link.sql).toContain(`= '${module}' THEN (SELECT sales_invoice_id FROM public.${table}`)
+		}
+		expect(link.sql).toContain("= 'sales-invoice' THEN CASE")
+		expect(link.sql).toContain(
+			'"linked_book_invoice"."company_id" = "looseleaf_source_documents"."company_id"'
+		)
+		expect(link.sql).toContain('"linked_book_invoice"."status" <>')
+		expect(link.params).toEqual(expect.arrayContaining(["draft", "sale"]))
+		expect(link.sql).toContain('"original_book_source"."source_record_id"')
+		expect(link.sql).toContain("~ '^[0-9]{1,10}$'")
+		expect(link.sql).toContain("ELSE NULL END")
+		expect(link.sql).not.toContain("invoice_no")
+		const original = new PgDialect().sqlToQuery(selections[2]!.leftJoin.mock.calls[0][1])
+		expect(original.sql).toContain(
+			'"original_book_source"."company_id" = "looseleaf_source_documents"."company_id"'
+		)
+	})
+
+	it.each(["posted", "reversed"])(
+		"authorizes linked %s Sales Book records",
+		async postingStatus => {
+			const { service } = fixture([
+				{ document: { ...record, postingStatus }, invoice: null, sourceInvoiceId: 45 },
+			])
+			await expect(service.resolveSalesBookInvoice(7, "actor")).resolves.toEqual({
+				companyId: company.id,
+				invoiceId: 45,
+			})
+		}
+	)
+
+	it.each([
+		{ label: "manual", changes: {} },
+		{ label: "import", changes: { sourceModule: "import", sourceRecordId: "45" } },
+		{ label: "malformed", changes: { sourceModule: "sales-invoice", sourceRecordId: "45;DROP" } },
+		{ label: "foreign invoice", changes: { sourceModule: "sales-invoice", sourceRecordId: "46" } },
+	])("does not guess an invoice for a $label source", async ({ changes }) => {
+		const { service } = fixture([
+			{ document: { ...record, ...changes }, invoice: null, sourceInvoiceId: null },
+		])
+		await expect(service.resolveSalesBookInvoice(7, "actor")).rejects.toThrow(NotFoundException)
+	})
+
+	it.each([
+		{ documentType: "purchase" },
+		{ journalKind: "cash_receipts" },
+		{ postingStatus: "draft" },
+		{ postingStatus: "unposted" },
+	])("does not expose source invoices for an ineligible journal record: %j", async changes => {
+		const { service } = fixture([
+			{ document: { ...record, ...changes }, invoice: null, sourceInvoiceId: 45 },
+		])
+		await expect(service.resolveSalesBookInvoice(7, "actor")).rejects.toThrow(NotFoundException)
+	})
+
+	it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, NaN])(
+		"rejects invalid journal identity %s before looking up company records",
+		async id => {
+			const { service, db } = fixture()
+			await expect(service.resolveSalesBookInvoice(id, "actor")).rejects.toThrow(
+				BadRequestException
+			)
+			expect(db.select).not.toHaveBeenCalled()
+		}
+	)
 })
 
 describe("signed book projections", () => {

@@ -49,6 +49,7 @@ import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finan
 import { EJournalExportButton } from "@/features/e-journal/components/e-journal-export-button"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModulePagination } from "@/features/gam/components/module-primitives"
+import { InvoicePdfPreview } from "@/features/sales-invoice-official-receipt/components/invoice-pdf-preview"
 
 import {
 	useCreateLooseleafSourceDocumentMutation,
@@ -188,8 +189,13 @@ function displayValue(
 	return value ? String(value) : "—"
 }
 
+function isInvoiceId(value: unknown): value is number {
+	return typeof value === "number" && Number.isSafeInteger(value) && value > 0
+}
+
 export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 	const definition = LOOSELEAF_BOOK_DEFINITIONS[kind]
+	const isSalesBook = kind === "sales-book-journal"
 	const router = useRouter()
 	const searchParams = useSearchParams()
 	const [search, setSearch] = useState("")
@@ -205,6 +211,8 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 	const [isFormOpen, setIsFormOpen] = useState(false)
 	const [form, setForm] = useState<SourceForm>(() => emptyForm(definition.documentType ?? "sale"))
 	const [formError, setFormError] = useState<string | null>(null)
+	const selectedInvoiceId = selected?.sourceInvoiceId
+	const hasLinkedInvoice = isSalesBook && isInvoiceId(selectedInvoiceId)
 
 	const query = useLooseleafBooksQuery({
 		documentType: definition.documentType,
@@ -485,7 +493,20 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 																: "block max-w-full min-w-0 [overflow-wrap:anywhere] whitespace-normal"
 														}
 													>
-														{displayValue(record, column.key, column.format)}
+														{isSalesBook &&
+														column.key === "invoiceNo" &&
+														isInvoiceId(record.sourceInvoiceId) ? (
+															<button
+																type="button"
+																onClick={() => setSelected(record)}
+																aria-label={`View invoice ${record.invoiceNo ?? record.referenceNo}`}
+																className="text-primary focus-visible:outline-ring rounded-sm font-medium underline decoration-current/40 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-4"
+															>
+																{displayValue(record, column.key, column.format)}
+															</button>
+														) : (
+															displayValue(record, column.key, column.format)
+														)}
 													</span>
 												</TableCell>
 											))}
@@ -696,37 +717,90 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 			</Dialog>
 
 			<Dialog open={Boolean(selected)} onOpenChange={open => !open && setSelected(null)}>
-				<DialogContent className="sm:max-w-2xl">
+				<DialogContent
+					className={`max-h-[90dvh] overflow-y-auto ${hasLinkedInvoice ? "sm:max-w-6xl" : "sm:max-w-2xl"}`}
+				>
 					<DialogHeader>
-						<DialogTitle>{selected?.referenceNo ?? "Source Document"}</DialogTitle>
-						<DialogDescription>Source and calculated looseleaf values.</DialogDescription>
+						<DialogTitle className="pr-6 [overflow-wrap:anywhere]">
+							{isSalesBook && selected?.invoiceNo
+								? `Invoice ${selected.invoiceNo}`
+								: (selected?.referenceNo ?? "Source Document")}
+						</DialogTitle>
+						<DialogDescription>
+							{isSalesBook
+								? "Review the journal details and source invoice."
+								: "Source and calculated looseleaf values."}
+						</DialogDescription>
 					</DialogHeader>
 					{selected ? (
-						<div className="grid gap-3 py-2 md:grid-cols-2">
-							{[
-								["Date", dateLabel(selected.documentDate)],
-								["Type", selected.documentType === "sale" ? "Sale" : "Purchase"],
-								["Customer / Vendor", selected.partyName],
-								["TIN", selected.partyTin ?? "—"],
-								["Invoice No.", selected.invoiceNo ?? "—"],
-								["Tax Treatment", taxLabel(selected.taxTreatment)],
-								["Gross Amount", currency(selected.grossAmount)],
-								["VAT Exclusive", currency(selected.vatExclusiveAmount)],
-								["VAT Amount", currency(selected.vatAmount)],
-								["Description", selected.description],
-							].map(([label, value]) => (
-								<div
-									key={label}
-									className="dark:border-border dark:bg-muted/35 rounded-lg border border-slate-200 bg-slate-50 p-3"
+						<div
+							className={`grid min-w-0 gap-6 py-2 ${hasLinkedInvoice ? "lg:grid-cols-[minmax(240px,0.8fr)_minmax(0,1.6fr)]" : ""}`}
+						>
+							<section className="min-w-0 space-y-3">
+								{isSalesBook ? <h3 className="text-sm font-semibold">Journal entry</h3> : null}
+								<dl className="grid gap-3 sm:grid-cols-2">
+									{[
+										["Date", dateLabel(selected.documentDate)],
+										["Type", selected.documentType === "sale" ? "Sale" : "Purchase"],
+										["Customer / Vendor", selected.partyName],
+										["TIN", selected.partyTin ?? "—"],
+										["Invoice No.", selected.invoiceNo ?? "—"],
+										...(isSalesBook ? [["Reference No.", selected.referenceNo]] : []),
+										["Tax Treatment", taxLabel(selected.taxTreatment)],
+										["Gross Amount", currency(selected.grossAmount)],
+										["VAT Exclusive", currency(selected.vatExclusiveAmount)],
+										["VAT Amount", currency(selected.vatAmount)],
+										["Description", selected.description],
+									].map(([label, value]) => (
+										<div
+											key={label}
+											className={`bg-muted/30 min-w-0 rounded-lg border p-3 ${label === "Description" ? "sm:col-span-2" : ""}`}
+										>
+											<dt className="text-muted-foreground text-[11px] font-semibold tracking-wide uppercase">
+												{label}
+											</dt>
+											<dd className="mt-1 text-sm [overflow-wrap:anywhere]">{value}</dd>
+										</div>
+									))}
+								</dl>
+							</section>
+							{isSalesBook ? (
+								<section
+									aria-label="Source invoice"
+									className={`min-w-0 space-y-3 ${hasLinkedInvoice ? "order-first lg:order-last" : ""}`}
 								>
-									<p className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-										{label}
-									</p>
-									<p className="dark:text-foreground mt-1 text-sm text-slate-900">{value}</p>
-								</div>
-							))}
+									<div>
+										<h3 className="text-sm font-semibold">Source invoice</h3>
+										{hasLinkedInvoice ? (
+											<p className="text-muted-foreground mt-1 text-xs leading-relaxed">
+												View the linked invoice and choose from its saved versions.
+											</p>
+										) : null}
+									</div>
+									{hasLinkedInvoice ? (
+										<InvoicePdfPreview
+											key={selected.id}
+											bookSourceId={selected.id}
+											invoiceId={selectedInvoiceId}
+											documentNumber={selected.invoiceNo ?? undefined}
+										/>
+									) : (
+										<p
+											role="status"
+											className="text-muted-foreground bg-muted/30 rounded-lg border p-4 text-sm"
+										>
+											No linked invoice is available for this journal entry.
+										</p>
+									)}
+								</section>
+							) : null}
 						</div>
 					) : null}
+					<DialogFooter className="border-t pt-4">
+						<Button type="button" variant="outline" onClick={() => setSelected(null)}>
+							Close
+						</Button>
+					</DialogFooter>
 				</DialogContent>
 			</Dialog>
 

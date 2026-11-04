@@ -64,20 +64,31 @@ function readDocuments(payload: unknown, payment: boolean): StoredDocument[] {
 export function StoredDocumentViewer({
 	invoiceId,
 	paymentId,
+	bookSourceId,
 	onExport,
 	legacyInvoicePreview,
 }: {
 	invoiceId?: number
 	paymentId?: number
+	bookSourceId?: number
 	onExport?: () => Promise<unknown>
 	legacyInvoicePreview?: ReactNode
 }) {
-	const payment = typeof paymentId === "number"
-	const scope = payment ? `paymentId=${paymentId}` : `invoiceId=${invoiceId}`
+	const book = bookSourceId !== undefined
+	const payment = !book && typeof paymentId === "number"
+	const scope = book
+		? `bookSourceId=${bookSourceId}`
+		: payment
+			? `paymentId=${paymentId}`
+			: `invoiceId=${invoiceId}`
+	const documentsBase = book
+		? `${getApiUrl()}/looseleaf-books/source-documents/${bookSourceId}/invoice-documents`
+		: `${getApiUrl()}/accounting/documents`
+	const listUrl = book ? documentsBase : `${documentsBase}?${scope}`
 	const label = payment ? "receipt" : "invoice"
 	const [list, setList] = useState<{ scope: string; documents: StoredDocument[] } | null>(null)
 	const [selectedId, setSelectedId] = useState<string | null>(null)
-	const [file, setFile] = useState<{ id: string; url: string } | null>(null)
+	const [file, setFile] = useState<{ scope: string; id: string; url: string } | null>(null)
 	const [error, setError] = useState<string | null>(null)
 	const [fileError, setFileError] = useState<string | null>(null)
 	const [revision, setRevision] = useState(0)
@@ -93,7 +104,7 @@ export function StoredDocumentViewer({
 		documents?.[0] ??
 		null
 	const selectedReady = selected?.status === "ready"
-	const ready = file?.id === selected?.id ? file : null
+	const ready = file?.scope === scope && file?.id === selected?.id ? file : null
 	const viewKey = `${scope}/${selected?.id ?? ""}/${ready?.url ?? ""}`
 	const currentViewKey = useRef(viewKey)
 	currentViewKey.current = viewKey
@@ -115,7 +126,7 @@ export function StoredDocumentViewer({
 		setError(null)
 		async function load() {
 			try {
-				const response = await fetch(`${getApiUrl()}/accounting/documents?${scope}`, {
+				const response = await fetch(listUrl, {
 					cache: "no-store",
 					credentials: "include",
 					signal: controller.signal,
@@ -137,7 +148,7 @@ export function StoredDocumentViewer({
 			controller.abort()
 			if (timer) clearTimeout(timer)
 		}
-	}, [scope, payment, revision])
+	}, [scope, listUrl, payment, revision])
 
 	useEffect(() => {
 		const controller = new AbortController()
@@ -147,20 +158,17 @@ export function StoredDocumentViewer({
 		if (selected && selectedReady) {
 			void (async () => {
 				try {
-					const response = await fetch(
-						`${getApiUrl()}/accounting/documents/${selected.id}/content`,
-						{
-							cache: "no-store",
-							credentials: "include",
-							signal: controller.signal,
-						}
-					)
+					const response = await fetch(`${documentsBase}/${selected.id}/content`, {
+						cache: "no-store",
+						credentials: "include",
+						signal: controller.signal,
+					})
 					if (!response.ok || !response.headers.get("content-type")?.includes("application/pdf"))
 						throw new Error(`The saved ${label} PDF is temporarily unavailable. Try refreshing.`)
 					const blob = await response.blob()
 					if (controller.signal.aborted) return
 					url = URL.createObjectURL(blob)
-					setFile({ id: selected.id, url })
+					setFile({ scope, id: selected.id, url })
 				} catch (failure) {
 					if (!controller.signal.aborted)
 						setFileError(
@@ -173,11 +181,12 @@ export function StoredDocumentViewer({
 			controller.abort()
 			if (url) URL.revokeObjectURL(url)
 		}
-	}, [selected?.id, selectedReady, label, revision])
+	}, [documentsBase, scope, selected?.id, selectedReady, label, revision])
 
 	async function retry() {
 		const current = operation.current
-		if (!selected || !current || current.retrying) return
+		if (book || !selected || !current || current.retrying || currentViewKey.current !== viewKey)
+			return
 		const requestedView = viewKey
 		current.retrying = true
 		const controller = new AbortController()
@@ -214,7 +223,7 @@ export function StoredDocumentViewer({
 		setFileError(null)
 		let timeout: ReturnType<typeof setTimeout> | undefined
 		try {
-			if (onExport)
+			if (onExport && !book)
 				await Promise.race([
 					onExport(),
 					new Promise<never>((_, reject) => {
@@ -295,15 +304,21 @@ export function StoredDocumentViewer({
 						The transaction is saved. Its {label} PDF is being prepared and will appear here when
 						ready.
 					</p>
-					<Button
-						className="mt-3"
-						type="button"
-						variant="outline"
-						disabled={retrying}
-						onClick={() => void retry()}
-					>
-						{retrying ? "Preparing…" : "Retry PDF preparation"}
-					</Button>
+					{book ? (
+						<p className="text-muted-foreground mt-2">
+							Use Refresh to check when the saved invoice is ready.
+						</p>
+					) : (
+						<Button
+							className="mt-3"
+							type="button"
+							variant="outline"
+							disabled={retrying}
+							onClick={() => void retry()}
+						>
+							{retrying ? "Preparing…" : "Retry PDF preparation"}
+						</Button>
+					)}
 				</div>
 			) : null}
 			{ready ? (

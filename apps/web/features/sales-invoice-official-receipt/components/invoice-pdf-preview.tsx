@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react"
 
 import { Button } from "@/core/components/ui/button"
 import { getApiErrorMessage } from "@/core/lib/api-error"
+import { getApiUrl } from "@/core/lib/utils"
 import { StoredDocumentViewer } from "@/features/transaction-documents/components/stored-document-viewer"
 
 import type { ReceiptPreviewData } from "../lib/receipt-template"
@@ -11,14 +12,17 @@ import type { ReceiptPreviewData } from "../lib/receipt-template"
 interface InvoicePdfPreviewProps {
 	receipt?: ReceiptPreviewData
 	invoiceId?: number
+	bookSourceId?: number
+	documentNumber?: string
 	onExport?: () => Promise<unknown>
 }
 
 /** Persisted records use immutable stored PDFs; unsaved drafts remain live previews. */
 export function InvoicePdfPreview(props: InvoicePdfPreviewProps) {
-	return props.invoiceId ? (
+	return props.invoiceId || props.bookSourceId !== undefined ? (
 		<StoredDocumentViewer
 			invoiceId={props.invoiceId}
+			bookSourceId={props.bookSourceId}
 			onExport={props.onExport}
 			legacyInvoicePreview={<CurrentInvoicePdfPreview {...props} />}
 		/>
@@ -31,13 +35,20 @@ export function InvoicePdfPreview(props: InvoicePdfPreviewProps) {
 export function CurrentInvoicePdfPreview({
 	receipt,
 	invoiceId,
+	bookSourceId,
+	documentNumber,
 	onExport,
 }: {
 	receipt?: ReceiptPreviewData
 	invoiceId?: number
+	bookSourceId?: number
+	documentNumber?: string
 	onExport?: () => Promise<unknown>
 }) {
-	const payload = JSON.stringify(invoiceId ? { id: invoiceId } : { receipt })
+	const book = bookSourceId !== undefined
+	const payload = JSON.stringify(
+		book ? { bookSourceId } : invoiceId ? { id: invoiceId } : { receipt }
+	)
 	const [result, setResult] = useState<{ payload: string; url: string } | null>(null)
 	const [error, setError] = useState<string | null>(null)
 	const [attempt, setAttempt] = useState(0)
@@ -57,12 +68,21 @@ export function CurrentInvoicePdfPreview({
 		setExporting(false)
 		const timer = setTimeout(async () => {
 			try {
-				const response = await fetch("/api/accounting/invoice-pdf", {
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: payload,
-					signal: controller.signal,
-				})
+				const response = await fetch(
+					book
+						? `${getApiUrl()}/looseleaf-books/source-documents/${bookSourceId}/invoice-pdf`
+						: "/api/accounting/invoice-pdf",
+					{
+						...(book
+							? { method: "GET", cache: "no-store", credentials: "include" }
+							: {
+									method: "POST",
+									headers: { "Content-Type": "application/json" },
+									body: payload,
+								}),
+						signal: controller.signal,
+					}
+				)
 				if (!response.ok) {
 					const body = await response.json().catch(() => null)
 					throw new Error(body?.message || "Unable to generate the invoice PDF.")
@@ -83,7 +103,7 @@ export function CurrentInvoicePdfPreview({
 			controller.abort()
 			if (url) URL.revokeObjectURL(url)
 		}
-	}, [payload, attempt])
+	}, [payload, book, bookSourceId, attempt])
 	async function download() {
 		if (!ready || exportRequest.current) return
 		const request = {}
@@ -93,7 +113,7 @@ export function CurrentInvoicePdfPreview({
 		setExportError(null)
 		let timeout: ReturnType<typeof setTimeout> | undefined
 		try {
-			if (onExport) {
+			if (onExport && !book) {
 				await Promise.race([
 					onExport(),
 					new Promise<never>((_, reject) => {
@@ -108,7 +128,7 @@ export function CurrentInvoicePdfPreview({
 			if (controller?.signal.aborted || exportRequest.current !== request) return
 			const link = document.createElement("a")
 			link.href = ready.url
-			link.download = `invoice-${String(receipt?.documentNo || invoiceId || "preview").replace(/[^a-zA-Z0-9_-]/g, "-")}.pdf`
+			link.download = `invoice-${String(documentNumber || receipt?.documentNo || invoiceId || bookSourceId || "preview").replace(/[^a-zA-Z0-9_-]/g, "-")}.pdf`
 			link.click()
 		} catch (error) {
 			if (!controller?.signal.aborted && exportRequest.current === request) {
@@ -125,9 +145,11 @@ export function CurrentInvoicePdfPreview({
 		}
 	}
 	return (
-		<div className="min-w-0 max-w-full space-y-3">
+		<div className="max-w-full min-w-0 space-y-3">
 			<div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-				<span className="text-muted-foreground text-xs">Invoice PDF</span>
+				<span className="text-muted-foreground text-xs">
+					{book ? "Current invoice preview" : "Invoice PDF"}
+				</span>
 				{ready ? (
 					<a
 						href={ready.url}

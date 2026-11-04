@@ -1,0 +1,308 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import { resolve } from "node:path"
+import test from "node:test"
+import vm from "node:vm"
+
+const root = resolve(import.meta.dirname, "../..")
+const ts = createRequire(resolve(root, "package.json"))("typescript")
+const names = new Proxy({}, { get: (_, name) => name })
+const jsx = (type, props, key) => ({ type, props, key })
+
+function load(path, imports = {}) {
+	const module = { exports: {} }
+	vm.runInNewContext(
+		ts.transpileModule(readFileSync(resolve(root, path), "utf8"), {
+			compilerOptions: {
+				module: ts.ModuleKind.CommonJS,
+				target: ts.ScriptTarget.ES2022,
+				esModuleInterop: true,
+				jsx: ts.JsxEmit.ReactJSX,
+			},
+		}).outputText,
+		{
+			module,
+			exports: module.exports,
+			Error,
+			console,
+			require(name) {
+				if (Object.hasOwn(imports, name)) return imports[name]
+				if (name === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "Fragment" }
+				if (
+					name.startsWith("@/core/components/") ||
+					name.startsWith("@hugeicons/") ||
+					name === "@/features/accounting-fmis/components/finance-summary-strip" ||
+					name === "@/features/e-journal/components/e-journal-export-button" ||
+					name === "@/features/gam/components/module-loading-skeleton" ||
+					name === "@/features/gam/components/module-primitives" ||
+					name === "@/features/sales-invoice-official-receipt/components/invoice-pdf-preview"
+				)
+					return names
+				throw new Error(`Unexpected Sales Book dependency: ${name}`)
+			},
+		}
+	)
+	return module.exports
+}
+
+const definitions = load(
+	"packages/contracts/src/modules/v1/looseleaf-books/looseleaf-books.projection.ts"
+)
+
+function nodes(value) {
+	if (Array.isArray(value)) return value.flatMap(nodes)
+	if (!value || typeof value !== "object" || (value.type === "Dialog" && !value.props.open))
+		return []
+	return [value, ...nodes(value.props?.children), ...nodes(value.props?.headerChildren)]
+}
+
+function text(value) {
+	if (Array.isArray(value)) return value.map(text).join("")
+	if (value === null || value === undefined || typeof value === "boolean") return ""
+	if (typeof value !== "object") return String(value)
+	if (value.type === "Dialog" && !value.props.open) return ""
+	return text(value.props?.children)
+}
+
+function row(id, invoiceId, overrides = {}) {
+	return {
+		id,
+		companyId: "company-a",
+		branchId: null,
+		documentType: "sale",
+		journalKind: "sales_book",
+		documentDate: "2026-11-04",
+		partyTin: "000-000-000",
+		partyName: `Test customer ${id}`,
+		partyAddress: "Test address",
+		invoiceNo: "SI-SHARED-NUMBER",
+		referenceNo: `REF-${id}`,
+		sourceModule: "sales-invoice",
+		sourceRecordId: String(invoiceId),
+		sourceInvoiceId: invoiceId,
+		postingStatus: "posted",
+		canonicalJournalEntryId: id + 100,
+		reversalOfId: null,
+		description: `Test journal entry ${id}`,
+		taxTreatment: "vatable",
+		grossAmount: "1120.00",
+		vatRate: "0.12",
+		vatExclusiveAmount: "1000.00",
+		vatAmount: "120.00",
+		vatableAmount: "1120.00",
+		taxExemptAmount: "0.00",
+		zeroRatedAmount: "0.00",
+		createdById: "test-actor",
+		createdAt: "2026-11-04T00:00:00Z",
+		updatedAt: "2026-11-04T00:00:00Z",
+		...overrides,
+	}
+}
+
+function mount(records, kind = "sales-book-journal") {
+	const states = [],
+		dependencies = [],
+		cleanups = [],
+		effects = [],
+		writes = [],
+		navigation = []
+	let cursor = 0,
+		effectCursor = 0,
+		tree,
+		dirty = false
+	const searchParams = new URLSearchParams()
+	const react = {
+		useState(initial) {
+			const index = cursor++
+			if (!Object.hasOwn(states, index))
+				states[index] = typeof initial === "function" ? initial() : initial
+			return [
+				states[index],
+				update => {
+					const next = typeof update === "function" ? update(states[index]) : update
+					if (!Object.is(next, states[index])) {
+						states[index] = next
+						dirty = true
+					}
+				},
+			]
+		},
+		useDeferredValue: value => value,
+		useMemo: callback => callback(),
+		useEffect(callback, next) {
+			const index = effectCursor++
+			if (
+				!dependencies[index] ||
+				next.some((value, i) => !Object.is(value, dependencies[index][i]))
+			) {
+				dependencies[index] = next
+				effects.push(() => {
+					cleanups[index]?.()
+					cleanups[index] = callback()
+				})
+			}
+		},
+	}
+	const mutation = name => () => ({
+		isPending: false,
+		mutateAsync: async input => {
+			writes.push({ name, input })
+			throw new Error("Viewing a book entry cannot write financial records.")
+		},
+	})
+	const { LooseleafBookPage } = load(
+		"apps/web/features/looseleaf-books/components/looseleaf-book-page.tsx",
+		{
+			react,
+			"@repo/contracts": definitions,
+			"next/navigation": {
+				useRouter: () => ({
+					push: value => navigation.push(value),
+					replace: value => navigation.push(value),
+				}),
+				useSearchParams: () => searchParams,
+			},
+			"sonner": { toast: { success() {}, error() {} } },
+			"../api/use-looseleaf-books": {
+				useLooseleafBooksQuery: () => ({
+					data: {
+						company: {
+							id: "company-a",
+							legalName: "Test company",
+							tin: "000",
+							businessAddress: "",
+						},
+						records,
+					},
+					isLoading: false,
+					isError: false,
+				}),
+				useCreateLooseleafSourceDocumentMutation: mutation("create"),
+				useUpdateLooseleafSourceDocumentMutation: mutation("update"),
+				useDeleteLooseleafSourceDocumentMutation: mutation("delete"),
+			},
+		}
+	)
+	function render() {
+		cursor = effectCursor = 0
+		dirty = false
+		tree = LooseleafBookPage({ kind })
+		for (const effect of effects.splice(0)) effect()
+	}
+	function flush() {
+		for (let i = 0; i < 10; i++) {
+			render()
+			if (!dirty) return
+		}
+		throw new Error("Book view did not settle.")
+	}
+	flush()
+	return {
+		writes,
+		navigation,
+		get nodes() {
+			return nodes(tree)
+		},
+		get text() {
+			return text(tree)
+		},
+		view(record) {
+			const action = nodes(tree).find(
+				node => node.type === "Button" && node.props["aria-label"] === `View ${record.referenceNo}`
+			)
+			assert.ok(action, "journal row has its View action")
+			action.props.onClick()
+			flush()
+		},
+		close() {
+			const dialog = nodes(tree).find(node => node.type === "Dialog" && node.props.open)
+			assert.ok(dialog, "a journal detail dialog is open")
+			dialog.props.onOpenChange(false)
+			flush()
+		},
+		clickInvoiceNumber(record) {
+			const tableRow = nodes(tree).find(node => node.type === "TableRow" && node.key === record.id)
+			assert.ok(tableRow, "the selected journal row exists")
+			const action = nodes(tableRow).find(
+				node => node.type === "button" && text(node) === record.invoiceNo
+			)
+			assert.ok(action, "a linked invoice number is an accessible button")
+			action.props.onClick()
+			flush()
+		},
+	}
+}
+
+test("Sales Book View opens the exact source invoice and changes safely between journal records", () => {
+	const first = row(7, 41),
+		second = row(8, 84)
+	const page = mount([first, second])
+	assert.equal(page.nodes.filter(node => node.type === "InvoicePdfPreview").length, 0)
+	page.view(first)
+	let previews = page.nodes.filter(node => node.type === "InvoicePdfPreview")
+	assert.equal(previews.length, 1)
+	assert.equal(previews[0].props.bookSourceId, first.id)
+	assert.equal(previews[0].props.invoiceId, first.sourceInvoiceId)
+	assert.equal(previews[0].props.documentNumber, first.invoiceNo)
+	assert.match(page.text, /Source invoice/)
+	assert.match(page.text, /Test journal entry 7/)
+	page.close()
+	assert.equal(page.nodes.filter(node => node.type === "InvoicePdfPreview").length, 0)
+	page.view(second)
+	previews = page.nodes.filter(node => node.type === "InvoicePdfPreview")
+	assert.equal(previews.length, 1)
+	assert.equal(previews[0].props.bookSourceId, second.id)
+	assert.equal(previews[0].props.invoiceId, second.sourceInvoiceId)
+	assert.equal(page.writes.length, 0)
+	assert.equal(page.navigation.length, 0)
+})
+
+test("the invoice number opens the matching source even when two rows share a printed number", () => {
+	const first = row(7, 41),
+		second = row(8, 84)
+	const page = mount([first, second])
+	page.clickInvoiceNumber(second)
+	const preview = page.nodes.find(node => node.type === "InvoicePdfPreview")
+	assert.ok(preview)
+	assert.equal(preview.props.bookSourceId, second.id)
+	assert.equal(preview.props.invoiceId, 84)
+	assert.equal(page.writes.length, 0)
+})
+
+test("manual or unresolved entries do not guess an invoice from its printed number or source id", () => {
+	for (const overrides of [
+		{
+			sourceModule: null,
+			sourceRecordId: null,
+			canonicalJournalEntryId: null,
+			sourceInvoiceId: null,
+		},
+		{ sourceModule: "sales-invoice", sourceRecordId: "41", sourceInvoiceId: undefined },
+		{ sourceInvoiceId: 0 },
+		{ sourceInvoiceId: -1 },
+		{ sourceInvoiceId: "41" },
+		{ sourceInvoiceId: 41.5 },
+		{ sourceInvoiceId: Number.MAX_SAFE_INTEGER + 1 },
+	]) {
+		const missing = row(7, 41, { ...overrides, invoiceNo: "41" })
+		const page = mount([missing])
+		page.view(missing)
+		assert.equal(page.nodes.filter(node => node.type === "InvoicePdfPreview").length, 0)
+		const unavailable = page.nodes.find(node => node.props?.role === "status")
+		assert.ok(unavailable, "an unavailable source is announced accessibly")
+		assert.match(text(unavailable), /No linked invoice is available for this journal entry\./)
+		assert.match(page.text, /Test journal entry 7/)
+		assert.equal(page.writes.length, 0)
+	}
+})
+
+test("ordinary book views retain their journal details without a Sales Book invoice pane", () => {
+	const purchase = row(9, 41, { documentType: "purchase", journalKind: "purchases_book" })
+	const page = mount([purchase], "purchases-book-journal")
+	page.view(purchase)
+	assert.match(page.text, /Test journal entry 9/)
+	assert.doesNotMatch(page.text, /Source invoice/)
+	assert.equal(page.nodes.filter(node => node.type === "InvoicePdfPreview").length, 0)
+	assert.equal(page.writes.length, 0)
+})

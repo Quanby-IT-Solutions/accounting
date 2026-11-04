@@ -158,7 +158,7 @@ async function mount({ props = { paymentId: 7 }, documents = [saved()], request 
 				const custom = request(url, options)
 				if (custom !== undefined) return custom
 			}
-			if (url.includes("/documents?")) return json(documents)
+			if (url.includes("/documents?") || url.endsWith("/invoice-documents")) return json(documents)
 			if (url.endsWith("/content")) return pdf(url.split("/").at(-2))
 			throw new Error(`Unexpected stored document request: ${url}`)
 		},
@@ -208,6 +208,14 @@ async function mount({ props = { paymentId: 7 }, documents = [saved()], request 
 			const select = nodes(tree).find(node => node.type === "select")
 			assert.ok(select)
 			select.props.onChange({ target: { value: id } })
+			await flush()
+		},
+		async fireTimer(delay) {
+			for (const [id, timer] of [...timers]) {
+				if (timer.delay !== delay) continue
+				timers.delete(id)
+				await timer.callback()
+			}
 			await flush()
 		},
 		preview() {
@@ -262,6 +270,96 @@ test("invoice default chooses the latest financial revision while collections ke
 	)
 	await page.select(ids[0])
 	assert.ok(page.preview().props.src.includes(ids[0]))
+})
+
+test("journal source scope uses only its authorized invoice endpoints for versions and downloads", async t => {
+	let exportCalls = 0
+	const page = await mount({
+		props: {
+			bookSourceId: 42,
+			invoiceId: 99,
+			paymentId: 7,
+			onExport: async () => {
+				exportCalls++
+			},
+		},
+		documents: [
+			saved(ids[2]),
+			saved(ids[1], { kind: "invoice", event: "updated", documentNumber: "INV-042" }),
+			saved(ids[0], { kind: "invoice", event: "posted", documentNumber: "INV-042" }),
+		],
+	})
+	t.after(() => page.unmount())
+	const base = "/api/v1/looseleaf-books/source-documents/42/invoice-documents"
+	assert.equal(page.requests[0].url, base)
+	assert.equal(page.requests[1].url, `${base}/${ids[1]}/content`)
+	await page.select(ids[0])
+	assert.equal(page.requests.at(-1).url, `${base}/${ids[0]}/content`)
+	await page.click("Download invoice")
+	assert.equal(page.downloads[0].href, page.blobs.at(-1).url)
+	assert.equal(page.downloads[0].filename, "invoice-INV-042-11111111.pdf")
+	assert.equal(exportCalls, 0)
+	for (const request of page.requests) {
+		assert.equal(request.credentials, "include")
+		assert.equal(request.cache, "no-store")
+		assert.notEqual(request.method, "POST")
+		assert.ok(!request.url.includes("?"))
+	}
+})
+
+test("changing journal rows cancels old content even when both rows resolve to the same saved document", async t => {
+	const oldContent = deferred()
+	const page = await mount({
+		props: { bookSourceId: 42 },
+		documents: [saved(ids[0], { kind: "invoice", event: "posted" })],
+		request: url => {
+			if (url.includes("/source-documents/42/") && url.endsWith("/content"))
+				return oldContent.promise
+			if (url.includes("/source-documents/43/") && url.endsWith("/content")) return pdf("source-43")
+		},
+	})
+	t.after(() => page.unmount())
+	const firstRequest = page.requests.find(item => item.url.endsWith("/content"))
+	await page.props({ bookSourceId: 43 })
+	assert.equal(firstRequest.signal.aborted, true)
+	oldContent.resolve(pdf("source-42"))
+	await page.flush()
+	assert.equal(page.blobs.length, 1)
+	assert.equal(page.blobs[0].blob.documentId, "source-43")
+	await page.click("Download invoice")
+	assert.equal(page.downloads[0].href, page.blobs[0].url)
+})
+
+test("pending journal PDFs are read-only and can be refreshed or polled without preparation writes", async t => {
+	let ready = false
+	const page = await mount({
+		props: { bookSourceId: 42 },
+		request: url =>
+			url.endsWith("/invoice-documents")
+				? json([saved(ids[0], { kind: "invoice", status: ready ? "ready" : "pending" })])
+				: undefined,
+	})
+	t.after(() => page.unmount())
+	assert.equal(page.button("Retry PDF preparation"), undefined)
+	assert.equal(page.preview(), undefined)
+	assert.match(page.text(), /Use Refresh to check/)
+	await page.click("Refresh")
+	ready = true
+	await page.fireTimer(5000)
+	assert.ok(page.preview())
+	assert.ok(page.requests.filter(item => item.url.endsWith("/invoice-documents")).length >= 3)
+	assert.ok(page.requests.every(item => item.method !== "POST"))
+})
+
+test("journal records without archives clearly show the supplied current invoice preview", async t => {
+	const page = await mount({
+		props: { bookSourceId: 42, legacyInvoicePreview: "Current preview content" },
+		documents: [],
+	})
+	t.after(() => page.unmount())
+	assert.match(page.text(), /Showing a current invoice preview below/)
+	assert.match(page.text(), /Current preview content/)
+	assert.equal(page.requests.length, 1)
 })
 
 test("a late document list cannot replace the newly selected payment scope", async t => {

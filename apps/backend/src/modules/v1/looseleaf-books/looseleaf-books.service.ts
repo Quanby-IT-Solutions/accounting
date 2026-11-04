@@ -15,6 +15,7 @@ import {
 	inArray,
 	isNull,
 	lte,
+	ne,
 	or,
 	sql,
 	type SQLWrapper,
@@ -76,6 +77,18 @@ function numericSourceId(value: SQLWrapper) {
 	>`CASE WHEN ${value} ~ '^[0-9]{1,10}$' THEN ${value}::bigint ELSE NULL END`
 }
 
+function invoiceSourceIdentity(source: { sourceModule: SQLWrapper; sourceRecordId: SQLWrapper }) {
+	const id = numericSourceId(source.sourceRecordId)
+	return sql<number | null>`CASE
+		WHEN ${source.sourceModule} = 'sales-invoice' THEN ${id}
+		WHEN ${source.sourceModule} = 'payments' THEN (SELECT sales_invoice_id FROM public.sales_payments WHERE id = ${id})
+		WHEN ${source.sourceModule} = 'discounts' THEN (SELECT sales_invoice_id FROM public.sales_discounts WHERE id = ${id})
+		WHEN ${source.sourceModule} = 'void-transactions' THEN (SELECT sales_invoice_id FROM public.void_transactions WHERE id = ${id})
+		WHEN ${source.sourceModule} = 'sales-returns' THEN (SELECT sales_invoice_id FROM public.sales_returns WHERE id = ${id})
+		WHEN ${source.sourceModule} = 'refund-transactions' THEN (SELECT sales_invoice_id FROM public.refund_transactions WHERE id = ${id})
+		ELSE NULL END`
+}
+
 @Injectable()
 export class LooseleafBooksService {
 	private readonly db = createDBClient()
@@ -115,7 +128,7 @@ export class LooseleafBooksService {
 		return {
 			company,
 			records: rows
-				.map(row => this.mapDocument(row.document, row.invoice))
+				.map(row => this.mapDocument(row.document, row.invoice, row.sourceInvoiceId))
 				.filter(row => {
 					if (!input.taxTreatment) return true
 					const bucket = {
@@ -136,7 +149,21 @@ export class LooseleafBooksService {
 			)
 			.limit(1)
 		if (!row) throw new NotFoundException(`Source document #${id} not found.`)
-		return this.mapDocument(row.document, row.invoice)
+		return this.mapDocument(row.document, row.invoice, row.sourceInvoiceId)
+	}
+
+	async resolveSalesBookInvoice(id: number, actorId: string) {
+		if (!Number.isSafeInteger(id) || id <= 0)
+			throw new BadRequestException("Select a valid Sales Book record.")
+		const record = await this.get(id, actorId)
+		if (
+			record.documentType !== "sale" ||
+			record.journalKind !== "sales_book" ||
+			!["posted", "reversed"].includes(record.postingStatus) ||
+			!record.sourceInvoiceId
+		)
+			throw new NotFoundException("No linked invoice is available for this Sales Book record.")
+		return { companyId: record.companyId, invoiceId: record.sourceInvoiceId }
 	}
 
 	async create(input: CreateInput, actorId: string): Promise<DocumentOutput> {
@@ -303,51 +330,72 @@ export class LooseleafBooksService {
 
 	private sourceQuery() {
 		const original = alias(looseleafSourceDocuments, "original_book_source")
-		return this.db
-			.select({
-				document: looseleafSourceDocuments,
-				invoice: {
-					vatableAmount: salesInvoices.vatableAmount,
-					vatExemptAmount: salesInvoices.vatExemptAmount,
-					zeroRatedAmount: salesInvoices.zeroRatedAmount,
-					outputVatAmount: salesInvoices.outputVatAmount,
-				},
-			})
-			.from(looseleafSourceDocuments)
-			.leftJoin(
-				original,
-				and(
-					eq(original.id, looseleafSourceDocuments.reversalOfId),
-					eq(original.companyId, looseleafSourceDocuments.companyId)
-				)
-			)
-			.leftJoin(
-				salesPayments,
-				and(
-					eq(looseleafSourceDocuments.sourceModule, "payments"),
-					eq(salesPayments.id, numericSourceId(looseleafSourceDocuments.sourceRecordId))
-				)
-			)
-			.leftJoin(
-				salesInvoices,
-				and(
-					eq(salesInvoices.companyId, looseleafSourceDocuments.companyId),
-					or(
-						and(
-							eq(looseleafSourceDocuments.sourceModule, "sales-invoice"),
-							eq(salesInvoices.id, numericSourceId(looseleafSourceDocuments.sourceRecordId))
-						),
-						and(
-							eq(original.sourceModule, "sales-invoice"),
-							eq(salesInvoices.id, numericSourceId(original.sourceRecordId))
-						),
-						eq(salesPayments.salesInvoiceId, salesInvoices.id)
+		const linkedInvoice = alias(salesInvoices, "linked_book_invoice")
+		return (
+			this.db
+				.select({
+					document: looseleafSourceDocuments,
+					sourceInvoiceId: linkedInvoice.id,
+					invoice: {
+						vatableAmount: salesInvoices.vatableAmount,
+						vatExemptAmount: salesInvoices.vatExemptAmount,
+						zeroRatedAmount: salesInvoices.zeroRatedAmount,
+						outputVatAmount: salesInvoices.outputVatAmount,
+					},
+				})
+				.from(looseleafSourceDocuments)
+				.leftJoin(
+					original,
+					and(
+						eq(original.id, looseleafSourceDocuments.reversalOfId),
+						eq(original.companyId, looseleafSourceDocuments.companyId)
 					)
 				)
-			)
+				.leftJoin(
+					salesPayments,
+					and(
+						eq(looseleafSourceDocuments.sourceModule, "payments"),
+						eq(salesPayments.id, numericSourceId(looseleafSourceDocuments.sourceRecordId))
+					)
+				)
+				.leftJoin(
+					salesInvoices,
+					and(
+						eq(salesInvoices.companyId, looseleafSourceDocuments.companyId),
+						or(
+							and(
+								eq(looseleafSourceDocuments.sourceModule, "sales-invoice"),
+								eq(salesInvoices.id, numericSourceId(looseleafSourceDocuments.sourceRecordId))
+							),
+							and(
+								eq(original.sourceModule, "sales-invoice"),
+								eq(salesInvoices.id, numericSourceId(original.sourceRecordId))
+							),
+							eq(salesPayments.salesInvoiceId, salesInvoices.id)
+						)
+					)
+				)
+				// Resolve source identity separately so historical tax projections keep their existing behavior.
+				.leftJoin(
+					linkedInvoice,
+					and(
+						eq(linkedInvoice.companyId, looseleafSourceDocuments.companyId),
+						ne(linkedInvoice.status, "draft"),
+						eq(looseleafSourceDocuments.documentType, "sale"),
+						eq(
+							linkedInvoice.id,
+							sql`coalesce(${invoiceSourceIdentity(looseleafSourceDocuments)}, ${invoiceSourceIdentity(original)})`
+						)
+					)
+				)
+		)
 	}
 
-	private mapDocument(row: DocumentRow, invoice?: SalesSnapshot | null): DocumentOutput {
+	private mapDocument(
+		row: DocumentRow,
+		invoice?: SalesSnapshot | null,
+		sourceInvoiceId?: number | null
+	): DocumentOutput {
 		const projection =
 			(invoice ? projectLooseleafSalesSnapshot(row.grossAmount, invoice) : null) ??
 			projectLooseleafDocument({
@@ -358,6 +406,7 @@ export class LooseleafBooksService {
 			})
 		return {
 			...row,
+			sourceInvoiceId: sourceInvoiceId ?? null,
 			documentDate: formatDateInManila(row.documentDate),
 			grossAmount: Number(row.grossAmount).toFixed(2),
 			vatRate: Number(row.vatRate).toFixed(6),
