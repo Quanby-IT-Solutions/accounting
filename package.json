@@ -28,7 +28,7 @@
 		"format:fix": "turbo run format --continue -- --write --cache --cache-location .cache/.prettiercache",
 		"lint": "turbo run lint --continue -- --cache --cache-location .cache/.eslintcache",
 		"lint:fix": "turbo run lint --continue -- --fix --cache --cache-location .cache/.eslintcache",
-		"lint:ws": "pnpm dlx sherif@latest",
+		"lint:ws": "pnpm dlx sherif@1.13.0",
 		"postinstall": "pnpm lint:ws",
 		"test:e2e": "turbo run test:e2e",
 		"typecheck": "turbo run typecheck",
