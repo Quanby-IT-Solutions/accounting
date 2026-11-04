@@ -58,8 +58,8 @@ function addressExpression(target: Target, alias: string) {
 
 function matchPredicate(target: Target, alias: string) {
 	return (
-		`lower(btrim(${addressExpression(target, alias)})) = lower($1)` +
-		("path" in target ? ` AND ${alias}.status = 'draft' AND ${alias}.filed_at IS NULL` : "")
+		`lower(btrim(${addressExpression(target, alias)})) = lower($1)${ 
+		"path" in target ? ` AND ${alias}.status = 'draft' AND ${alias}.filed_at IS NULL` : ""}`
 	)
 }
 
