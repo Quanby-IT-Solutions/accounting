@@ -29,7 +29,7 @@
 	--type-metric-compact: 1.375rem;
 	--type-section: clamp(2.125rem, 3.8vw, 3rem);
 	--type-display: clamp(2.25rem, 4.2vw, 3.625rem);
-	--type-hero: clamp(3.25rem, 6.4vw, 5.25rem);
+	--type-hero: clamp(3.75rem, 7.4vw, 6.25rem);
 	--type-hero-compact: clamp(2.125rem, 8.7vw, 3rem);
 	--landing-hero-band: 72rem;
 	--landing-hero-background:
@@ -84,6 +84,14 @@
 	);
 	--landing-canvas: color-mix(in srgb, var(--muted) 42%, var(--background));
 	--landing-gold-foreground: var(--brand-navy);
+	--landing-rhythm: 1.5rem;
+	--landing-paper: repeating-linear-gradient(
+		to bottom,
+		transparent 0,
+		transparent 1.35rem,
+		color-mix(in srgb, var(--foreground) 7%, transparent) 1.35rem,
+		color-mix(in srgb, var(--foreground) 7%, transparent) calc(1.35rem + 1px)
+	);
 	/* Login surface tokens. Keep the login visual language in the global theme. */
 	/* Quanby Computerized Accounting System login theme: Quanby navy with red and gold accounting accents. */
 	--auth-background: #f4f7fb;

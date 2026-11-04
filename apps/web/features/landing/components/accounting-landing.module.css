@@ -28,9 +28,9 @@
 	--landing-heading-font: "Landing Roobert", "Landing Inter", sans-serif;
 	--landing-radius: var(--radius);
 	--landing-control-radius: var(--landing-radius);
-	--landing-content-width: 1256px;
-	--landing-page-gutter: 64px;
-	--landing-section-gap: clamp(72px, 7.2vw, 104px);
+	--landing-content-width: 78rem;
+	--landing-page-gutter: 1.25rem;
+	--landing-section-gap: var(--landing-rhythm);
 	--landing-ink: var(--foreground);
 	--landing-muted: color-mix(in oklch, var(--foreground) 72%, var(--background));
 	--landing-action: var(--primary);
@@ -304,13 +304,13 @@
 }
 .hero {
 	position: relative;
-	padding: 2.5rem 0 3.5rem;
+	padding: 1.75rem 0 0.5rem;
 	overflow: clip;
 	text-align: left;
 }
 .heroGrid {
 	display: grid;
-	gap: 2rem;
+	gap: 1.15rem;
 	width: min(100%, var(--landing-content-width));
 	margin-inline: auto;
 	padding-inline: var(--landing-page-gutter);
@@ -617,7 +617,7 @@
 @media (max-width: 600px) {
 	.shell {
 		--landing-page-gutter: 1.5rem;
-		--landing-section-gap: 4rem;
+		--landing-section-gap: var(--landing-rhythm);
 	}
 	.announcement {
 		font-size: var(--type-xs);

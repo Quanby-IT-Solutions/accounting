@@ -1,4 +1,3 @@
-import { useId } from "react"
 import Link from "next/link"
 
 import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
@@ -79,8 +78,6 @@ function SocialIcon({ kind }: { kind: (typeof socials)[number]["kind"] }) {
 }
 
 export function LandingFooter() {
-	const waveId = `footer-wave-${useId().replaceAll(":", "")}`
-
 	return (
 		<footer
 			id="contact"
@@ -204,49 +201,6 @@ export function LandingFooter() {
 						<a href="#home">Back to top ↑</a>
 					</div>
 				</div>
-			</div>
-
-			<div className={styles.wave} aria-hidden="true">
-				<svg viewBox="0 0 1600 180" preserveAspectRatio="none" fill="none" focusable="false">
-					<defs>
-						<linearGradient
-							id={waveId}
-							x1="0"
-							y1="0"
-							x2="1500"
-							y2="180"
-							gradientUnits="userSpaceOnUse"
-						>
-							<stop stopColor="var(--primary)" />
-							<stop offset="1" stopColor="var(--brand-navy)" />
-						</linearGradient>
-					</defs>
-					<path
-						d="M0 48C180 6 322 102 528 91c218-12 299 61 545 21 211-34 353-87 527-51v119H0V48Z"
-						fill="var(--brand-navy)"
-						opacity=".9"
-					/>
-					<path
-						d="M0 63C177 21 326 113 537 103c214-11 318 50 547 17 223-32 344-74 516-45v105H0V63Z"
-						fill="var(--background)"
-						opacity=".55"
-					/>
-					<path
-						d="M0 83c185-43 319 46 532 39 213-8 323 37 549 11 213-25 350-71 519-34v81H0V83Z"
-						fill={`url(#${waveId})`}
-						opacity=".6"
-					/>
-					<path
-						d="M0 106c189-40 328 42 537 32 209-10 326 28 547 6 224-23 353-55 516-27v63H0v-74Z"
-						fill={`url(#${waveId})`}
-					/>
-					<path
-						d="M706 131c217 26 389-47 581-49 116-1 217 25 313 9"
-						stroke="var(--brand-red)"
-						strokeWidth="1.5"
-						opacity=".8"
-					/>
-				</svg>
 			</div>
 		</footer>
 	)

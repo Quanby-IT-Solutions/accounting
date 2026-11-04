@@ -5,11 +5,13 @@ import Link from "next/link"
 import {
 	BookOpen,
 	Building,
-	ChartLineData01Icon,
+	CloudServerIcon,
 	File01Icon,
+	Globe02Icon,
 	Invoice01Icon,
 	NoteIcon,
-	Shield01Icon,
+	ServerStack01Icon,
+	ShieldUserIcon,
 	UserGroupIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
@@ -27,6 +29,13 @@ import styles from "./landing-option-b.module.css"
 const formCount = BIR_FORM_CODES.length
 const sampleDate = new Date(2026, 10, 4, 9)
 const invoice = landingInvoiceReceipt
+const sampleLines = [
+	{ description: "Consulting service", qty: 1, amount: 400 },
+	{ description: "Office supplies", qty: 1, amount: 250 },
+	{ description: "Delivery", qty: 1, amount: 150 },
+	{ description: "Software support", qty: 1, amount: 500 },
+	{ description: "Training session", qty: 1, amount: 300 },
+] as const
 
 function money(value: number) {
 	return `PHP ${value.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -64,10 +73,15 @@ export function HeroScene() {
 				className={styles.canvas}
 				aria-label="Sample path from a receipt to a BIR draft"
 			>
-				<article className={styles.flowCard}>
+				<ul className={styles.floaters} aria-hidden="true">
+					<li>OR extracted</li>
+					<li>Posted to ledger</li>
+					<li>Ready for review</li>
+				</ul>
+				<article className={`${styles.flowCard} ${styles.receipt}`}>
 					<SampleMark />
 					<h2>Capture source document</h2>
-					<p className={styles.muted}>Sample official receipt</p>
+					<p className={styles.muted}>Sample official receipt · {invoice.documentNo}</p>
 					<dl>
 						<div>
 							<dt>Vendor</dt>
@@ -77,6 +91,12 @@ export function HeroScene() {
 							<dt>TIN</dt>
 							<dd>Sample TIN</dd>
 						</div>
+						{sampleLines.map(line => (
+							<div key={line.description}>
+								<dt>{line.description}</dt>
+								<dd>{money(line.amount)}</dd>
+							</div>
+						))}
 						<div>
 							<dt>VATable sales</dt>
 							<dd>{money(invoice.vatableSales)}</dd>
@@ -84,6 +104,10 @@ export function HeroScene() {
 						<div>
 							<dt>VAT 12%</dt>
 							<dd>{money(invoice.outputVat)}</dd>
+						</div>
+						<div>
+							<dt>Total</dt>
+							<dd>{money(invoice.netAmount)}</dd>
 						</div>
 					</dl>
 				</article>
@@ -107,24 +131,40 @@ export function HeroScene() {
 								<th scope="row">Credit Output VAT</th>
 								<td>{money(invoice.outputVat)}</td>
 							</tr>
+							<tr>
+								<th scope="row">Balance</th>
+								<td>0.00</td>
+							</tr>
 						</tbody>
 					</table>
+					<p className={styles.note}>Sample cash receipt entry. Not a posted company journal.</p>
 				</article>
 				<span className={styles.arrow} aria-hidden="true">
 					→
 				</span>
-				<article className={styles.flowCard}>
+				<article className={`${styles.flowCard} ${styles.birCard}`}>
 					<SampleMark />
 					<p className={styles.goldBadge}>Auto-filled</p>
 					<h2>BIR 2550Q</h2>
+					<table>
+						<tbody>
+							<tr className={styles.filled}>
+								<th scope="row">VATable sales</th>
+								<td>{money(invoice.vatableSales)}</td>
+							</tr>
+							<tr className={styles.filled}>
+								<th scope="row">Output VAT</th>
+								<td>{money(invoice.outputVat)}</td>
+							</tr>
+							<tr className={styles.filled}>
+								<th scope="row">Total amount</th>
+								<td>{money(invoice.netAmount)}</td>
+							</tr>
+						</tbody>
+					</table>
 					<p className={styles.ok}>Balanced</p>
 					<p className={styles.muted}>Sample draft for review. Not filed with BIR.</p>
 				</article>
-				<ul className={styles.floaters} aria-hidden="true">
-					<li>OR extracted</li>
-					<li>Posted to ledger</li>
-					<li>Ready for review</li>
-				</ul>
 			</div>
 			<ul className={styles.moduleStrip} aria-label="Workspace modules">
 				{moduleSlugs.flatMap(slug => {
@@ -154,14 +194,16 @@ function InvoicePanel() {
 						</tr>
 					</thead>
 					<tbody>
-						<tr>
-							<td>{invoice.description}</td>
-							<td>{invoice.quantity}</td>
-							<td>{money(invoice.grossAmount)}</td>
-						</tr>
+						{sampleLines.map(line => (
+							<tr key={line.description}>
+								<td>{line.description}</td>
+								<td>{line.qty}</td>
+								<td>{money(line.amount)}</td>
+							</tr>
+						))}
 					</tbody>
 				</table>
-				<dl className={styles.split}>
+				<dl className={styles.totals}>
 					<div>
 						<dt>VATable sales</dt>
 						<dd>{money(invoice.vatableSales)}</dd>
@@ -180,10 +222,23 @@ function InvoicePanel() {
 			<article className={styles.panel} aria-label="Sample activity">
 				<SampleMark />
 				<h3>Activity</h3>
-				<ol>
-					<li>Sample receipt fields captured</li>
-					<li>Sample journal lines prepared</li>
-					<li>Ready for review</li>
+				<ol className={styles.timeline}>
+					<li>
+						<strong>Sample receipt fields captured</strong>
+						<span>Source document {invoice.documentNo}</span>
+					</li>
+					<li>
+						<strong>Sample journal lines prepared</strong>
+						<span>Cash, sales, and output VAT</span>
+					</li>
+					<li>
+						<strong>BIR draft fields filled</strong>
+						<span>2550Q sample rows for review</span>
+					</li>
+					<li>
+						<strong>Ready for review</strong>
+						<span>Filing with BIR stays a separate step</span>
+					</li>
 				</ol>
 			</article>
 		</div>
@@ -191,88 +246,173 @@ function InvoicePanel() {
 }
 
 function BooksPanel() {
+	const books = ["general-journal", "general-ledger", "financial-statements"].flatMap(slug => {
+		const entry = ACCOUNTING_MODULES.find(item => item.slug === slug)
+		return entry ? [entry] : []
+	})
 	return (
-		<article className={styles.panel} aria-label="Sample journal and ledger">
-			<SampleMark />
-			<h3>Cash and sales</h3>
-			<table>
-				<thead>
-					<tr>
-						<th scope="col">Account</th>
-						<th scope="col">Debit</th>
-						<th scope="col">Credit</th>
-					</tr>
-				</thead>
-				<tbody>
-					<tr>
-						<td>Cash</td>
-						<td>{money(invoice.netAmount)}</td>
-						<td>—</td>
-					</tr>
-					<tr>
-						<td>Sales</td>
-						<td>—</td>
-						<td>{money(invoice.vatableSales)}</td>
-					</tr>
-					<tr>
-						<td>Output VAT</td>
-						<td>—</td>
-						<td>{money(invoice.outputVat)}</td>
-					</tr>
-				</tbody>
-			</table>
-			<p className={styles.note}>Sample journal. Not a posted company book.</p>
-		</article>
+		<div className={styles.panelGrid}>
+			<article className={styles.panel} aria-label="Sample journal and ledger">
+				<SampleMark />
+				<h3>Cash and sales</h3>
+				<table>
+					<thead>
+						<tr>
+							<th scope="col">Account</th>
+							<th scope="col">Debit</th>
+							<th scope="col">Credit</th>
+							<th scope="col">Balance</th>
+						</tr>
+					</thead>
+					<tbody>
+						<tr>
+							<td>Cash</td>
+							<td>{money(invoice.netAmount)}</td>
+							<td>—</td>
+							<td>{money(invoice.netAmount)}</td>
+						</tr>
+						<tr>
+							<td>Sales</td>
+							<td>—</td>
+							<td>{money(invoice.vatableSales)}</td>
+							<td>{money(invoice.vatableSales)}</td>
+						</tr>
+						<tr>
+							<td>Output VAT</td>
+							<td>—</td>
+							<td>{money(invoice.outputVat)}</td>
+							<td>{money(invoice.outputVat)}</td>
+						</tr>
+						<tr>
+							<td>Discount</td>
+							<td>{money(invoice.discountAmount)}</td>
+							<td>—</td>
+							<td>{money(invoice.discountAmount)}</td>
+						</tr>
+						<tr>
+							<td>Check</td>
+							<td>{money(invoice.netAmount)}</td>
+							<td>{money(invoice.netAmount)}</td>
+							<td>0.00</td>
+						</tr>
+					</tbody>
+				</table>
+				<p className={styles.note}>Sample journal. Not a posted company book.</p>
+			</article>
+			<article className={styles.panel} aria-label="Books in the workspace">
+				<SampleMark />
+				<h3>Books in the workspace</h3>
+				<ul className={styles.moduleList}>
+					{books.map(entry => (
+						<li key={entry.slug}>
+							<strong>{entry.shortTitle}</strong>
+							<span>{entry.description}</span>
+						</li>
+					))}
+				</ul>
+			</article>
+		</div>
 	)
 }
 
 function CompliancePanel() {
+	const forms = ["2550Q", "1601-C", "0619-E"].flatMap(code => {
+		const entry = findBirForm(code)
+		return entry ? [entry] : []
+	})
 	return (
-		<article className={styles.panel} aria-label="Sample BIR form draft">
-			<SampleMark />
-			<h3>BIR Form 2550Q draft</h3>
-			<table>
-				<tbody>
-					<tr className={styles.filled}>
-						<th scope="row">VATable sales</th>
-						<td>{money(invoice.vatableSales)}</td>
-					</tr>
-					<tr className={styles.filled}>
-						<th scope="row">Output VAT</th>
-						<td>{money(invoice.outputVat)}</td>
-					</tr>
-					<tr>
-						<th scope="row">Status</th>
-						<td>Draft for review</td>
-					</tr>
-				</tbody>
-			</table>
-			<p className={styles.note}>
-				Gold rows are sample values. Filing with BIR is a separate step.
-			</p>
-		</article>
+		<div className={styles.panelGrid}>
+			<article className={styles.panel} aria-label="Sample BIR form draft">
+				<SampleMark />
+				<h3>BIR Form 2550Q draft</h3>
+				<table>
+					<tbody>
+						<tr className={styles.filled}>
+							<th scope="row">VATable sales</th>
+							<td>{money(invoice.vatableSales)}</td>
+						</tr>
+						<tr className={styles.filled}>
+							<th scope="row">Output VAT</th>
+							<td>{money(invoice.outputVat)}</td>
+						</tr>
+						<tr className={styles.filled}>
+							<th scope="row">Total amount</th>
+							<td>{money(invoice.netAmount)}</td>
+						</tr>
+						<tr>
+							<th scope="row">Status</th>
+							<td>Draft for review</td>
+						</tr>
+					</tbody>
+				</table>
+				<p className={styles.note}>
+					Gold rows are sample values. Filing with BIR is a separate step.
+				</p>
+			</article>
+			<article className={styles.panel} aria-label="Supported form drafts">
+				<SampleMark />
+				<h3>{formCount} supported form drafts</h3>
+				<ul className={styles.formStack}>
+					{forms.map(form => (
+						<li key={form.formNo}>
+							<strong>{form.formNo}</strong>
+							<span>{form.shortTitle}</span>
+						</li>
+					))}
+				</ul>
+				<p className={styles.note}>
+					Shown forms are part of the supported catalog. Not filed with BIR.
+				</p>
+			</article>
+		</div>
 	)
 }
 
 function ReportsPanel() {
+	const reports = ["financial-statements", "bir-reports", "x-reading"].flatMap(slug => {
+		const entry = ACCOUNTING_MODULES.find(item => item.slug === slug)
+		return entry ? [entry] : []
+	})
 	return (
-		<article className={styles.panel} aria-label="Sample income statement lines">
-			<SampleMark />
-			<h3>Income statement lines</h3>
-			<table>
-				<tbody>
-					<tr>
-						<th scope="row">Sales</th>
-						<td>{money(invoice.vatableSales)}</td>
-					</tr>
-					<tr>
-						<th scope="row">Output VAT payable</th>
-						<td>{money(invoice.outputVat)}</td>
-					</tr>
-				</tbody>
-			</table>
-			<p className={styles.note}>Sample statement lines from the demonstration invoice.</p>
-		</article>
+		<div className={styles.panelGrid}>
+			<article className={styles.panel} aria-label="Sample income statement lines">
+				<SampleMark />
+				<h3>Income statement lines</h3>
+				<table>
+					<tbody>
+						<tr>
+							<th scope="row">Sales</th>
+							<td>{money(invoice.vatableSales)}</td>
+						</tr>
+						<tr>
+							<th scope="row">Output VAT payable</th>
+							<td>{money(invoice.outputVat)}</td>
+						</tr>
+						<tr>
+							<th scope="row">Discount</th>
+							<td>{money(invoice.discountAmount)}</td>
+						</tr>
+						<tr>
+							<th scope="row">Net amount</th>
+							<td>{money(invoice.netAmount)}</td>
+						</tr>
+					</tbody>
+				</table>
+				<p className={styles.note}>Sample statement lines from the demonstration invoice.</p>
+			</article>
+			<article className={styles.panel} aria-label="Reports in the workspace">
+				<SampleMark />
+				<h3>Reports in the workspace</h3>
+				<ul className={styles.moduleList}>
+					{reports.map(entry => (
+						<li key={entry.slug}>
+							<strong>{entry.shortTitle}</strong>
+							<span>{entry.description}</span>
+						</li>
+					))}
+				</ul>
+			</article>
+		</div>
 	)
 }
 
@@ -337,7 +477,7 @@ function Bento() {
 		const entry = findBirForm(code)
 		return entry ? [entry] : []
 	})
-	const bars = [42, 55, 48, 70, 64, 88]
+	const bars = [28, 36, 32, 44, 40, 52, 48, 60, 58, 74]
 	return (
 		<section id="features" className={styles.section} aria-labelledby="bento-title">
 			<div className={styles.inner}>
@@ -348,16 +488,46 @@ function Bento() {
 					<article className={styles.bentoCard}>
 						<SampleMark />
 						<h3>Books that stay balanced</h3>
-						<p>Sample ledger lines for the demonstration invoice.</p>
+						<p>Sample cash-account lines for the demonstration receipt.</p>
 						<table>
+							<thead>
+								<tr>
+									<th scope="col">Account</th>
+									<th scope="col">Debit</th>
+									<th scope="col">Credit</th>
+									<th scope="col">Balance</th>
+								</tr>
+							</thead>
 							<tbody>
 								<tr>
-									<th scope="row">Cash</th>
+									<td>Cash</td>
+									<td>{money(invoice.netAmount)}</td>
+									<td>—</td>
 									<td>{money(invoice.netAmount)}</td>
 								</tr>
 								<tr>
-									<th scope="row">Sales</th>
+									<td>Sales</td>
+									<td>—</td>
 									<td>{money(invoice.vatableSales)}</td>
+									<td>{money(invoice.vatableSales)}</td>
+								</tr>
+								<tr>
+									<td>Output VAT</td>
+									<td>—</td>
+									<td>{money(invoice.outputVat)}</td>
+									<td>{money(invoice.outputVat)}</td>
+								</tr>
+								<tr>
+									<td>Discount</td>
+									<td>{money(invoice.discountAmount)}</td>
+									<td>—</td>
+									<td>{money(invoice.discountAmount)}</td>
+								</tr>
+								<tr>
+									<td>Check</td>
+									<td>{money(invoice.netAmount)}</td>
+									<td>{money(invoice.netAmount)}</td>
+									<td>0.00</td>
 								</tr>
 							</tbody>
 						</table>
@@ -389,7 +559,19 @@ function Bento() {
 					<article className={styles.bentoCard}>
 						<SampleMark />
 						<h3>Never miss a deadline</h3>
-						<p>Base statutory dates for a sample calendar-year, non-eFPS filer.</p>
+						<p>November 2026. Base dates for a sample non-eFPS filer.</p>
+						<div className={styles.calendar} aria-hidden="true">
+							{["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map(day => (
+								<span key={day} className={styles.weekday}>
+									{day}
+								</span>
+							))}
+							{Array.from({ length: 30 }, (_, index) => index + 1).map(day => (
+								<span key={day} className={day === 10 ? styles.dueDay : undefined}>
+									{day}
+								</span>
+							))}
+						</div>
 						<ul className={styles.chips}>
 							{deadlines.map(item => (
 								<li key={item.formNo}>
@@ -403,8 +585,18 @@ function Bento() {
 						<h3>Every change on record</h3>
 						<p>The audit trail can store the actor, time, and source that were available.</p>
 						<ul className={styles.audit}>
-							<li>Sample actor saved an invoice</li>
-							<li>Sample source · recorded time</li>
+							<li>
+								<i>SA</i>
+								<span>Sample actor saved invoice {invoice.documentNo}</span>
+							</li>
+							<li>
+								<i>AA</i>
+								<span>Sample source · recorded time</span>
+							</li>
+							<li>
+								<i>SA</i>
+								<span>Sample draft marked ready for review</span>
+							</li>
 						</ul>
 					</article>
 				</div>
@@ -446,26 +638,76 @@ function Industries() {
 	)
 }
 
+function Thumb({ rows }: { rows: { label: string; value: string; gold?: boolean }[] }) {
+	return (
+		<div className={styles.thumb} aria-hidden="true">
+			{rows.map(row => (
+				<p key={row.label} className={row.gold ? styles.thumbGold : undefined}>
+					<span>{row.label}</span>
+					<span>{row.value}</span>
+				</p>
+			))}
+		</div>
+	)
+}
+
 function HowItWorks() {
-	const steps = [
-		{ title: "Capture the document", detail: `Sample invoice ${invoice.documentNo}` },
-		{ title: "Review the journal", detail: "Debit cash, credit sales and VAT" },
-		{ title: "Prepare the BIR draft", detail: "2550Q sample fields" },
-		{ title: "Export for review", detail: "Filing stays a separate step" },
-	]
 	return (
 		<section id="how-it-works" className={styles.section} aria-labelledby="steps-title">
 			<div className={styles.inner}>
 				<h2 id="steps-title">How it works</h2>
 				<ol className={styles.steps}>
-					{steps.map((step, index) => (
-						<li key={step.title}>
-							<span>{index + 1}</span>
-							<strong>{step.title}</strong>
-							<small>{step.detail}</small>
-							<p className={styles.thumb}>Sample</p>
-						</li>
-					))}
+					<li>
+						<span>1</span>
+						<strong>Capture the document</strong>
+						<small>Sample invoice {invoice.documentNo}</small>
+						<Thumb
+							rows={[
+								...sampleLines.slice(0, 3).map(line => ({
+									label: line.description,
+									value: money(line.amount),
+								})),
+								{ label: "Total", value: money(invoice.netAmount) },
+							]}
+						/>
+					</li>
+					<li>
+						<span>2</span>
+						<strong>Review the journal</strong>
+						<small>Debit cash, credit sales and VAT</small>
+						<Thumb
+							rows={[
+								{ label: "Debit Cash", value: money(invoice.netAmount) },
+								{ label: "Credit Sales", value: money(invoice.vatableSales) },
+								{ label: "Credit Output VAT", value: money(invoice.outputVat) },
+								{ label: "Balance", value: "0.00" },
+							]}
+						/>
+					</li>
+					<li>
+						<span>3</span>
+						<strong>Prepare the BIR draft</strong>
+						<small>2550Q sample fields</small>
+						<Thumb
+							rows={[
+								{ label: "VATable sales", value: money(invoice.vatableSales), gold: true },
+								{ label: "Output VAT", value: money(invoice.outputVat), gold: true },
+								{ label: "Total amount", value: money(invoice.netAmount), gold: true },
+							]}
+						/>
+					</li>
+					<li>
+						<span>4</span>
+						<strong>Export for review</strong>
+						<small>Filing stays a separate step</small>
+						<Thumb
+							rows={[
+								{ label: "Document", value: invoice.documentNo },
+								{ label: "Form", value: "2550Q" },
+								{ label: "Status", value: "Ready for review" },
+							]}
+						/>
+					</li>
 				</ol>
 			</div>
 		</section>
@@ -481,18 +723,30 @@ function Deployment() {
 				</h2>
 				<ul className={styles.deploy}>
 					<li>
+						<span className={styles.deployIcon}>
+							<HugeiconsIcon icon={CloudServerIcon} aria-hidden="true" />
+						</span>
 						<strong>Cloud</strong>
-						<p>Documented cloud installation.</p>
+						<p>The web workspace has a documented cloud installation.</p>
 					</li>
 					<li>
+						<span className={styles.deployIcon}>
+							<HugeiconsIcon icon={ServerStack01Icon} aria-hidden="true" />
+						</span>
 						<strong>On-premise</strong>
-						<p>Documented on-premise installation.</p>
+						<p>An on-premise installation is documented for the same workspace.</p>
 					</li>
 					<li>
+						<span className={styles.deployIcon}>
+							<HugeiconsIcon icon={Globe02Icon} aria-hidden="true" />
+						</span>
 						<strong>Hybrid</strong>
-						<p>Hybrid storage can keep local and S3 copies.</p>
+						<p>Hybrid storage can keep a local copy and an S3 copy.</p>
 					</li>
 					<li>
+						<span className={styles.deployIcon}>
+							<HugeiconsIcon icon={ShieldUserIcon} aria-hidden="true" />
+						</span>
 						<strong>Role-based access</strong>
 						<p>Assigned permissions decide which pages and actions are available.</p>
 						<ul className={styles.roles}>
@@ -593,11 +847,22 @@ function Closing() {
 						<a href="#scene">See the platform</a>
 					</div>
 				</div>
-				<article aria-label="Sample receipt">
+				<article className={styles.floatReceipt} aria-label="Sample receipt">
 					<SampleMark />
 					<strong>Receipt {invoice.documentNo}</strong>
 					<p>{invoice.customerName}</p>
-					<p>{money(invoice.netAmount)}</p>
+					<dl>
+						{sampleLines.slice(0, 4).map(line => (
+							<div key={line.description}>
+								<dt>{line.description}</dt>
+								<dd>{money(line.amount)}</dd>
+							</div>
+						))}
+						<div>
+							<dt>Total</dt>
+							<dd>{money(invoice.netAmount)}</dd>
+						</div>
+					</dl>
 					<small>Sample. Not an issued tax document.</small>
 				</article>
 			</div>
