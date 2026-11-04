@@ -5,7 +5,10 @@ import { useEffect, useRef, useState } from "react"
 import { Button } from "@/core/components/ui/button"
 import { getApiErrorMessage } from "@/core/lib/api-error"
 import { getApiUrl } from "@/core/lib/utils"
-import { StoredDocumentViewer } from "@/features/transaction-documents/components/stored-document-viewer"
+import {
+	StoredDocumentViewer,
+	type InvoiceBookKind,
+} from "@/features/transaction-documents/components/stored-document-viewer"
 
 import type { ReceiptPreviewData } from "../lib/receipt-template"
 
@@ -13,6 +16,7 @@ interface InvoicePdfPreviewProps {
 	receipt?: ReceiptPreviewData
 	invoiceId?: number
 	bookSourceId?: number
+	bookKind?: InvoiceBookKind
 	documentNumber?: string
 	onExport?: () => Promise<unknown>
 }
@@ -23,6 +27,7 @@ export function InvoicePdfPreview(props: InvoicePdfPreviewProps) {
 		<StoredDocumentViewer
 			invoiceId={props.invoiceId}
 			bookSourceId={props.bookSourceId}
+			bookKind={props.bookKind}
 			onExport={props.onExport}
 			legacyInvoicePreview={<CurrentInvoicePdfPreview {...props} />}
 		/>
@@ -36,18 +41,20 @@ export function CurrentInvoicePdfPreview({
 	receipt,
 	invoiceId,
 	bookSourceId,
+	bookKind = "sales-book-journal",
 	documentNumber,
 	onExport,
 }: {
 	receipt?: ReceiptPreviewData
 	invoiceId?: number
 	bookSourceId?: number
+	bookKind?: InvoiceBookKind
 	documentNumber?: string
 	onExport?: () => Promise<unknown>
 }) {
 	const book = bookSourceId !== undefined
 	const payload = JSON.stringify(
-		book ? { bookSourceId } : invoiceId ? { id: invoiceId } : { receipt }
+		book ? { bookSourceId, bookKind } : invoiceId ? { id: invoiceId } : { receipt }
 	)
 	const [result, setResult] = useState<{ payload: string; url: string } | null>(null)
 	const [error, setError] = useState<string | null>(null)
@@ -70,7 +77,7 @@ export function CurrentInvoicePdfPreview({
 			try {
 				const response = await fetch(
 					book
-						? `${getApiUrl()}/looseleaf-books/source-documents/${bookSourceId}/invoice-pdf`
+						? `${getApiUrl()}/looseleaf-books${bookKind === "cash-receipts-journal" ? "/cash-receipts" : ""}/source-documents/${bookSourceId}/invoice-pdf`
 						: "/api/accounting/invoice-pdf",
 					{
 						...(book
@@ -103,7 +110,7 @@ export function CurrentInvoicePdfPreview({
 			controller.abort()
 			if (url) URL.revokeObjectURL(url)
 		}
-	}, [payload, book, bookSourceId, attempt])
+	}, [payload, book, bookSourceId, bookKind, attempt])
 	async function download() {
 		if (!ready || exportRequest.current) return
 		const request = {}

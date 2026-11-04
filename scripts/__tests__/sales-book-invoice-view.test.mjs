@@ -39,7 +39,7 @@ function load(path, imports = {}) {
 					name === "@/features/sales-invoice-official-receipt/components/invoice-pdf-preview"
 				)
 					return names
-				throw new Error(`Unexpected Sales Book dependency: ${name}`)
+				throw new Error(`Unexpected looseleaf book dependency: ${name}`)
 			},
 		}
 	)
@@ -98,6 +98,17 @@ function row(id, invoiceId, overrides = {}) {
 		updatedAt: "2026-11-04T00:00:00Z",
 		...overrides,
 	}
+}
+
+function receipt(id, invoiceId, paymentId, overrides = {}) {
+	return row(id, invoiceId, {
+		journalKind: "cash_receipts",
+		sourceModule: "payments",
+		sourceRecordId: String(paymentId),
+		paymentId,
+		referenceNo: `OR-${paymentId}`,
+		...overrides,
+	})
 }
 
 function mount(records, kind = "sales-book-journal") {
@@ -244,6 +255,7 @@ test("Sales Book View opens the exact source invoice and changes safely between 
 	assert.equal(previews.length, 1)
 	assert.equal(previews[0].props.bookSourceId, first.id)
 	assert.equal(previews[0].props.invoiceId, first.sourceInvoiceId)
+	assert.equal(previews[0].props.bookKind, "sales-book-journal")
 	assert.equal(previews[0].props.documentNumber, first.invoiceNo)
 	assert.match(page.text, /Source invoice/)
 	assert.match(page.text, /Test journal entry 7/)
@@ -268,6 +280,64 @@ test("the invoice number opens the matching source even when two rows share a pr
 	assert.equal(preview.props.bookSourceId, second.id)
 	assert.equal(preview.props.invoiceId, 84)
 	assert.equal(page.writes.length, 0)
+})
+
+test("Cash Receipts View opens the paid invoice rather than the payment source record", () => {
+	const first = receipt(71, 41, 941),
+		second = receipt(72, 84, 984)
+	const page = mount([first, second], "cash-receipts-journal")
+	assert.equal(page.nodes.filter(node => node.type === "InvoicePdfPreview").length, 0)
+	for (const record of [first, second]) {
+		page.view(record)
+		const previews = page.nodes.filter(node => node.type === "InvoicePdfPreview")
+		assert.equal(previews.length, 1)
+		assert.equal(previews[0].props.bookSourceId, record.id)
+		assert.equal(previews[0].props.bookKind, "cash-receipts-journal")
+		assert.equal(previews[0].props.invoiceId, record.sourceInvoiceId)
+		assert.notEqual(previews[0].props.invoiceId, record.paymentId)
+		assert.notEqual(previews[0].props.invoiceId, Number(record.sourceRecordId))
+		assert.equal(previews[0].props.documentNumber, record.invoiceNo)
+		assert.match(page.text, /Paid invoice/)
+		assert.match(page.text, new RegExp(`Test journal entry ${record.id}`))
+		page.close()
+		assert.equal(page.nodes.filter(node => node.type === "InvoicePdfPreview").length, 0)
+	}
+	assert.equal(page.writes.length, 0)
+	assert.equal(page.navigation.length, 0)
+})
+
+test("a Cash Receipts invoice number opens its selected invoice despite duplicate printed numbers", () => {
+	const first = receipt(71, 41, 941),
+		second = receipt(72, 84, 984)
+	const page = mount([first, second], "cash-receipts-journal")
+	page.clickInvoiceNumber(second)
+	const previews = page.nodes.filter(node => node.type === "InvoicePdfPreview")
+	assert.equal(previews.length, 1)
+	assert.equal(previews[0].props.bookSourceId, second.id)
+	assert.equal(previews[0].props.bookKind, "cash-receipts-journal")
+	assert.equal(previews[0].props.invoiceId, second.sourceInvoiceId)
+	assert.equal(page.writes.length, 0)
+	assert.equal(page.navigation.length, 0)
+})
+
+test("an unresolved receipt never substitutes its payment ID or printed invoice number", () => {
+	const linked = receipt(71, 84, 941)
+	for (const sourceInvoiceId of [null, undefined, 0, -1, "41", 41.5]) {
+		const unresolved = receipt(72, sourceInvoiceId, 41, { invoiceNo: "41" })
+		const page = mount([linked, unresolved], "cash-receipts-journal")
+		page.view(linked)
+		assert.equal(page.nodes.filter(node => node.type === "InvoicePdfPreview").length, 1)
+		page.close()
+		page.view(unresolved)
+		assert.equal(page.nodes.filter(node => node.type === "InvoicePdfPreview").length, 0)
+		const unavailable = page.nodes.find(node => node.props?.role === "status")
+		assert.ok(unavailable, "the missing paid invoice is announced accessibly")
+		assert.match(text(unavailable), /No linked invoice is available for this receipt entry\./)
+		assert.match(page.text, /Paid invoice/)
+		assert.match(page.text, /Test journal entry 72/)
+		assert.equal(page.writes.length, 0)
+		assert.equal(page.navigation.length, 0)
+	}
 })
 
 test("manual or unresolved entries do not guess an invoice from its printed number or source id", () => {
@@ -297,12 +367,18 @@ test("manual or unresolved entries do not guess an invoice from its printed numb
 	}
 })
 
-test("ordinary book views retain their journal details without a Sales Book invoice pane", () => {
-	const purchase = row(9, 41, { documentType: "purchase", journalKind: "purchases_book" })
-	const page = mount([purchase], "purchases-book-journal")
-	page.view(purchase)
-	assert.match(page.text, /Test journal entry 9/)
-	assert.doesNotMatch(page.text, /Source invoice/)
-	assert.equal(page.nodes.filter(node => node.type === "InvoicePdfPreview").length, 0)
-	assert.equal(page.writes.length, 0)
+test("purchases and cash disbursements retain their journal details without an invoice pane", () => {
+	for (const [kind, journalKind] of [
+		["purchases-book-journal", "purchases_book"],
+		["cash-disbursements-journal", "cash_disbursements"],
+	]) {
+		const purchase = row(9, 41, { documentType: "purchase", journalKind })
+		const page = mount([purchase], kind)
+		page.view(purchase)
+		assert.match(page.text, /Test journal entry 9/)
+		assert.doesNotMatch(page.text, /Source invoice|Paid invoice/)
+		assert.equal(page.nodes.filter(node => node.type === "InvoicePdfPreview").length, 0)
+		assert.equal(page.writes.length, 0)
+		assert.equal(page.navigation.length, 0)
+	}
 })

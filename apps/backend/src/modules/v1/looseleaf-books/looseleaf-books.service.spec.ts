@@ -257,6 +257,100 @@ describe("looseleaf source register integrity", () => {
 			expect(db.select).not.toHaveBeenCalled()
 		}
 	)
+
+	it.each([
+		{ label: "fully paid", grossAmount: "1820.00", postingStatus: "posted" },
+		{ label: "partially paid", grossAmount: "910.00", postingStatus: "posted" },
+		{ label: "reversed partial payment", grossAmount: "-910.00", postingStatus: "reversed" },
+	])(
+		"resolves the source invoice for a $label cash receipt through the payment ID",
+		async changes => {
+			const { service } = fixture([
+				{
+					document: {
+						...record,
+						...changes,
+						journalKind: "cash_receipts",
+						sourceModule: "payments",
+						sourceRecordId: "8",
+					},
+					invoice: snapshot,
+					sourceInvoiceId: 45,
+				},
+			])
+			await expect(service.resolveCashReceiptsInvoice(7, "actor")).resolves.toEqual({
+				companyId: company.id,
+				invoiceId: 45,
+			})
+		}
+	)
+
+	it.each([
+		{ label: "manual", changes: {} },
+		{ label: "malformed payment", changes: { sourceModule: "payments", sourceRecordId: "8;45" } },
+		{ label: "unknown source", changes: { sourceModule: "import", sourceRecordId: "45" } },
+		{ label: "foreign invoice", changes: { sourceModule: "payments", sourceRecordId: "46" } },
+		{ label: "draft invoice", changes: { sourceModule: "payments", sourceRecordId: "47" } },
+	])("does not expose a linked invoice for a $label cash receipt", async ({ changes }) => {
+		const { service } = fixture([
+			{
+				document: { ...record, ...changes, journalKind: "cash_receipts" },
+				invoice: null,
+				sourceInvoiceId: null,
+			},
+		])
+		await expect(service.resolveCashReceiptsInvoice(7, "actor")).rejects.toThrow(NotFoundException)
+	})
+
+	it.each([
+		{ journalKind: "sales_book" },
+		{ journalKind: "cash_disbursements" },
+		{ documentType: "purchase" },
+		{ postingStatus: "unposted" },
+		{ postingStatus: "draft" },
+	])("rejects a non-Cash-Receipts or unposted record at the cash endpoint: %j", async changes => {
+		const { service } = fixture([
+			{
+				document: { ...record, journalKind: "cash_receipts", ...changes },
+				invoice: null,
+				sourceInvoiceId: 45,
+			},
+		])
+		await expect(service.resolveCashReceiptsInvoice(7, "actor")).rejects.toThrow(NotFoundException)
+	})
+
+	it("scopes cash receipt source lookup to the actor company", async () => {
+		const { service, selections } = fixture()
+		await expect(service.resolveCashReceiptsInvoice(7, "actor")).rejects.toThrow(NotFoundException)
+		const filter = new PgDialect().sqlToQuery(selections[2]!.where.mock.calls[0][0])
+		expect(filter.params).toEqual(expect.arrayContaining([company.id, 7]))
+	})
+
+	it("preserves proportional mixed-tax amounts when resolving a partial collection's invoice", async () => {
+		const { service } = fixture([
+			{
+				document: {
+					...record,
+					journalKind: "cash_receipts",
+					sourceModule: "payments",
+					sourceRecordId: "8",
+					grossAmount: "910.00",
+				},
+				invoice: snapshot,
+				sourceInvoiceId: 45,
+			},
+		])
+		const result = await service.get(7, "actor")
+		expect(result).toMatchObject({
+			sourceInvoiceId: 45,
+			sourceRecordId: "8",
+			grossAmount: "910.00",
+			vatableAmount: "560.00",
+			taxExemptAmount: "250.00",
+			zeroRatedAmount: "100.00",
+			vatAmount: "60.00",
+		})
+	})
 })
 
 describe("signed book projections", () => {

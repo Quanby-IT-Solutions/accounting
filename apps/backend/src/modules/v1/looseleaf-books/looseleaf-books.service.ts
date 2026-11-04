@@ -153,16 +153,29 @@ export class LooseleafBooksService {
 	}
 
 	async resolveSalesBookInvoice(id: number, actorId: string) {
+		return this.resolveJournalInvoice(id, actorId, "sales_book")
+	}
+
+	async resolveCashReceiptsInvoice(id: number, actorId: string) {
+		return this.resolveJournalInvoice(id, actorId, "cash_receipts")
+	}
+
+	private async resolveJournalInvoice(
+		id: number,
+		actorId: string,
+		journalKind: "sales_book" | "cash_receipts"
+	) {
+		const journalName = journalKind === "sales_book" ? "Sales Book" : "Cash Receipts"
 		if (!Number.isSafeInteger(id) || id <= 0)
-			throw new BadRequestException("Select a valid Sales Book record.")
+			throw new BadRequestException(`Select a valid ${journalName} record.`)
 		const record = await this.get(id, actorId)
 		if (
 			record.documentType !== "sale" ||
-			record.journalKind !== "sales_book" ||
+			record.journalKind !== journalKind ||
 			!["posted", "reversed"].includes(record.postingStatus) ||
 			!record.sourceInvoiceId
 		)
-			throw new NotFoundException("No linked invoice is available for this Sales Book record.")
+			throw new NotFoundException(`No linked invoice is available for this ${journalName} record.`)
 		return { companyId: record.companyId, invoiceId: record.sourceInvoiceId }
 	}
 

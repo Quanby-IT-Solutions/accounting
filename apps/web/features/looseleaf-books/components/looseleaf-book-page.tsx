@@ -195,7 +195,10 @@ function isInvoiceId(value: unknown): value is number {
 
 export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 	const definition = LOOSELEAF_BOOK_DEFINITIONS[kind]
-	const isSalesBook = kind === "sales-book-journal"
+	const isCashReceipts = kind === "cash-receipts-journal"
+	const invoiceBookKind = kind === "sales-book-journal" || isCashReceipts ? kind : undefined
+	const supportsInvoicePreview = invoiceBookKind !== undefined
+	const invoicePaneTitle = isCashReceipts ? "Paid invoice" : "Source invoice"
 	const router = useRouter()
 	const searchParams = useSearchParams()
 	const [search, setSearch] = useState("")
@@ -212,7 +215,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 	const [form, setForm] = useState<SourceForm>(() => emptyForm(definition.documentType ?? "sale"))
 	const [formError, setFormError] = useState<string | null>(null)
 	const selectedInvoiceId = selected?.sourceInvoiceId
-	const hasLinkedInvoice = isSalesBook && isInvoiceId(selectedInvoiceId)
+	const hasLinkedInvoice = supportsInvoicePreview && isInvoiceId(selectedInvoiceId)
 
 	const query = useLooseleafBooksQuery({
 		documentType: definition.documentType,
@@ -493,7 +496,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 																: "block max-w-full min-w-0 [overflow-wrap:anywhere] whitespace-normal"
 														}
 													>
-														{isSalesBook &&
+														{supportsInvoicePreview &&
 														column.key === "invoiceNo" &&
 														isInvoiceId(record.sourceInvoiceId) ? (
 															<button
@@ -722,14 +725,16 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 				>
 					<DialogHeader>
 						<DialogTitle className="pr-6 [overflow-wrap:anywhere]">
-							{isSalesBook && selected?.invoiceNo
+							{supportsInvoicePreview && selected?.invoiceNo
 								? `Invoice ${selected.invoiceNo}`
 								: (selected?.referenceNo ?? "Source Document")}
 						</DialogTitle>
 						<DialogDescription>
-							{isSalesBook
-								? "Review the journal details and source invoice."
-								: "Source and calculated looseleaf values."}
+							{isCashReceipts
+								? "Review the receipt entry and the invoice this payment applies to."
+								: supportsInvoicePreview
+									? "Review the journal details and source invoice."
+									: "Source and calculated looseleaf values."}
 						</DialogDescription>
 					</DialogHeader>
 					{selected ? (
@@ -737,7 +742,11 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 							className={`grid min-w-0 gap-6 py-2 ${hasLinkedInvoice ? "lg:grid-cols-[minmax(240px,0.8fr)_minmax(0,1.6fr)]" : ""}`}
 						>
 							<section className="min-w-0 space-y-3">
-								{isSalesBook ? <h3 className="text-sm font-semibold">Journal entry</h3> : null}
+								{supportsInvoicePreview ? (
+									<h3 className="text-sm font-semibold">
+										{isCashReceipts ? "Receipt entry" : "Journal entry"}
+									</h3>
+								) : null}
 								<dl className="grid gap-3 sm:grid-cols-2">
 									{[
 										["Date", dateLabel(selected.documentDate)],
@@ -745,9 +754,12 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 										["Customer / Vendor", selected.partyName],
 										["TIN", selected.partyTin ?? "—"],
 										["Invoice No.", selected.invoiceNo ?? "—"],
-										...(isSalesBook ? [["Reference No.", selected.referenceNo]] : []),
+										...(supportsInvoicePreview ? [["Reference No.", selected.referenceNo]] : []),
 										["Tax Treatment", taxLabel(selected.taxTreatment)],
-										["Gross Amount", currency(selected.grossAmount)],
+										[
+											isCashReceipts ? "Receipt amount" : "Gross Amount",
+											currency(selected.grossAmount),
+										],
 										["VAT Exclusive", currency(selected.vatExclusiveAmount)],
 										["VAT Amount", currency(selected.vatAmount)],
 										["Description", selected.description],
@@ -764,23 +776,26 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 									))}
 								</dl>
 							</section>
-							{isSalesBook ? (
+							{supportsInvoicePreview ? (
 								<section
-									aria-label="Source invoice"
+									aria-label={invoicePaneTitle}
 									className={`min-w-0 space-y-3 ${hasLinkedInvoice ? "order-first lg:order-last" : ""}`}
 								>
 									<div>
-										<h3 className="text-sm font-semibold">Source invoice</h3>
+										<h3 className="text-sm font-semibold">{invoicePaneTitle}</h3>
 										{hasLinkedInvoice ? (
 											<p className="text-muted-foreground mt-1 text-xs leading-relaxed">
-												View the linked invoice and choose from its saved versions.
+												{isCashReceipts
+													? "View the invoice associated with this receipt and its saved versions."
+													: "View the linked invoice and choose from its saved versions."}
 											</p>
 										) : null}
 									</div>
 									{hasLinkedInvoice ? (
 										<InvoicePdfPreview
-											key={selected.id}
+											key={`${kind}:${selected.id}`}
 											bookSourceId={selected.id}
+											bookKind={invoiceBookKind}
 											invoiceId={selectedInvoiceId}
 											documentNumber={selected.invoiceNo ?? undefined}
 										/>
@@ -789,7 +804,9 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 											role="status"
 											className="text-muted-foreground bg-muted/30 rounded-lg border p-4 text-sm"
 										>
-											No linked invoice is available for this journal entry.
+											{isCashReceipts
+												? "No linked invoice is available for this receipt entry."
+												: "No linked invoice is available for this journal entry."}
 										</p>
 									)}
 								</section>

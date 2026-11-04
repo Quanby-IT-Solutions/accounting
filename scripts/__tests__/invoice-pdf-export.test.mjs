@@ -294,6 +294,32 @@ test("journal current preview uses the scoped read-only GET and downloads withou
 	f.unmount()
 })
 
+test("cash journal current preview uses its own GET and resets when the same source changes book kind", async () => {
+	let exportCalls = 0
+	const f = previewFixture(async () => {
+		exportCalls++
+	})
+	f.render({ bookSourceId: 42, bookKind: "cash-receipts-journal" })
+	await f.fireTimer(600)
+	assert.equal(
+		f.requests[0].url,
+		"/api/v1/looseleaf-books/cash-receipts/source-documents/42/invoice-pdf"
+	)
+	assert.equal(f.requests[0].method, "GET")
+	assert.equal(f.requests[0].credentials, "include")
+	assert.equal(f.requests[0].cache, "no-store")
+	assert.equal(f.requests[0].body, undefined)
+	await f.download()
+	assert.equal(exportCalls, 0)
+	f.render({ bookKind: "sales-book-journal" })
+	assert.equal(f.requests[0].signal.aborted, true)
+	assert.deepEqual(f.revoked, ["blob:invoice-1"])
+	assert.ok(!nodes(f.tree).some(node => node.type === "iframe"))
+	await f.fireTimer(600)
+	assert.equal(f.requests[1].url, "/api/v1/looseleaf-books/source-documents/42/invoice-pdf")
+	f.unmount()
+})
+
 test("failed audit tracking blocks export, and retry uses the ready PDF without regenerating it", async () => {
 	let calls = 0
 	const f = previewFixture(async () => {
@@ -358,10 +384,17 @@ test("saved invoice preview uses stored history while unsaved drafts keep their 
 	assert.equal(saved.type, "StoredDocumentViewer")
 	assert.equal(saved.props.invoiceId, 12)
 	assert.ok(saved.props.legacyInvoicePreview)
-	const book = f.wrapper({ invoiceId: undefined, bookSourceId: 42, documentNumber: "INV-042" })
+	const book = f.wrapper({
+		invoiceId: undefined,
+		bookSourceId: 42,
+		bookKind: "cash-receipts-journal",
+		documentNumber: "INV-042",
+	})
 	assert.equal(book.type, "StoredDocumentViewer")
 	assert.equal(book.props.bookSourceId, 42)
+	assert.equal(book.props.bookKind, "cash-receipts-journal")
 	assert.equal(book.props.legacyInvoicePreview.props.bookSourceId, 42)
+	assert.equal(book.props.legacyInvoicePreview.props.bookKind, "cash-receipts-journal")
 	assert.equal(book.props.legacyInvoicePreview.props.documentNumber, "INV-042")
 	assert.equal(typeof book.props.legacyInvoicePreview.type, "function")
 	const unsaved = f.wrapper({ invoiceId: undefined, receipt: { documentNo: "Draft" } })

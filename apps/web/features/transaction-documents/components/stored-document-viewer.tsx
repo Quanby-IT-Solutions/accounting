@@ -5,6 +5,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Button } from "@/core/components/ui/button"
 import { getApiUrl } from "@/core/lib/utils"
 
+export type InvoiceBookKind = "sales-book-journal" | "cash-receipts-journal"
+
 interface StoredDocument {
 	id: string
 	kind: "invoice" | "payment-receipt" | "refund-receipt"
@@ -65,24 +67,26 @@ export function StoredDocumentViewer({
 	invoiceId,
 	paymentId,
 	bookSourceId,
+	bookKind = "sales-book-journal",
 	onExport,
 	legacyInvoicePreview,
 }: {
 	invoiceId?: number
 	paymentId?: number
 	bookSourceId?: number
+	bookKind?: InvoiceBookKind
 	onExport?: () => Promise<unknown>
 	legacyInvoicePreview?: ReactNode
 }) {
 	const book = bookSourceId !== undefined
 	const payment = !book && typeof paymentId === "number"
 	const scope = book
-		? `bookSourceId=${bookSourceId}`
+		? `${bookKind}/bookSourceId=${bookSourceId}`
 		: payment
 			? `paymentId=${paymentId}`
 			: `invoiceId=${invoiceId}`
 	const documentsBase = book
-		? `${getApiUrl()}/looseleaf-books/source-documents/${bookSourceId}/invoice-documents`
+		? `${getApiUrl()}/looseleaf-books${bookKind === "cash-receipts-journal" ? "/cash-receipts" : ""}/source-documents/${bookSourceId}/invoice-documents`
 		: `${getApiUrl()}/accounting/documents`
 	const listUrl = book ? documentsBase : `${documentsBase}?${scope}`
 	const label = payment ? "receipt" : "invoice"

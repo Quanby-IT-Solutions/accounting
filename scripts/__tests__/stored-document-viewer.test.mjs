@@ -307,6 +307,58 @@ test("journal source scope uses only its authorized invoice endpoints for versio
 	}
 })
 
+test("cash receipts journal uses only cash-scoped invoice archive GETs and read-only downloads", async t => {
+	let exportCalls = 0
+	const page = await mount({
+		props: {
+			bookSourceId: 42,
+			bookKind: "cash-receipts-journal",
+			onExport: async () => {
+				exportCalls++
+			},
+		},
+		documents: [saved(ids[1], { kind: "invoice" }), saved(ids[0], { kind: "invoice" })],
+	})
+	t.after(() => page.unmount())
+	const base = "/api/v1/looseleaf-books/cash-receipts/source-documents/42/invoice-documents"
+	assert.equal(page.requests[0].url, base)
+	assert.equal(page.requests[1].url, `${base}/${ids[1]}/content`)
+	await page.select(ids[0])
+	assert.equal(page.requests.at(-1).url, `${base}/${ids[0]}/content`)
+	await page.click("Download invoice")
+	assert.equal(page.downloads[0].href, page.blobs.at(-1).url)
+	assert.equal(exportCalls, 0)
+	assert.ok(
+		page.requests.every(
+			item => item.method !== "POST" && item.credentials === "include" && item.cache === "no-store"
+		)
+	)
+})
+
+test("switching journal kind with the same source ID cancels stale archive content", async t => {
+	const oldContent = deferred()
+	const page = await mount({
+		props: { bookSourceId: 42 },
+		documents: [saved(ids[0], { kind: "invoice", event: "posted" })],
+		request: url => {
+			if (url.endsWith("/content"))
+				return url.includes("/cash-receipts/") ? pdf("cash-source-42") : oldContent.promise
+		},
+	})
+	t.after(() => page.unmount())
+	const oldList = page.requests[0]
+	const oldRequest = page.requests.find(item => item.url.endsWith("/content"))
+	await page.props({ bookKind: "cash-receipts-journal" })
+	assert.equal(oldList.signal.aborted, true)
+	assert.equal(oldRequest.signal.aborted, true)
+	oldContent.resolve(pdf("sales-source-42"))
+	await page.flush()
+	assert.equal(page.blobs.length, 1)
+	assert.equal(page.blobs[0].blob.documentId, "cash-source-42")
+	await page.click("Download invoice")
+	assert.equal(page.downloads[0].href, page.blobs[0].url)
+})
+
 test("changing journal rows cancels old content even when both rows resolve to the same saved document", async t => {
 	const oldContent = deferred()
 	const page = await mount({
@@ -330,10 +382,10 @@ test("changing journal rows cancels old content even when both rows resolve to t
 	assert.equal(page.downloads[0].href, page.blobs[0].url)
 })
 
-test("pending journal PDFs are read-only and can be refreshed or polled without preparation writes", async t => {
+test("pending cash journal PDFs are read-only and can be refreshed or polled without preparation writes", async t => {
 	let ready = false
 	const page = await mount({
-		props: { bookSourceId: 42 },
+		props: { bookSourceId: 42, bookKind: "cash-receipts-journal" },
 		request: url =>
 			url.endsWith("/invoice-documents")
 				? json([saved(ids[0], { kind: "invoice", status: ready ? "ready" : "pending" })])

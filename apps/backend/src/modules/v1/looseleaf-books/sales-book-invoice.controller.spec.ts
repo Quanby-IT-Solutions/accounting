@@ -6,14 +6,24 @@ import {
 } from "@nestjs/common"
 import { HEADERS_METADATA, METHOD_METADATA, PATH_METADATA } from "@nestjs/common/constants"
 
+import { createDBClient } from "@repo/db/client"
+
 import { requireCompanyActor } from "@/common/security/actor-policy"
+import { assertActionPageAccess } from "@/common/security/page-access"
 import { REQUIRED_PAGE_ACCESS } from "@/common/security/require-any-page"
 import { renderQlegalInvoicePdf } from "@/modules/v1/sales-invoice-official-receipt/qlegal-invoice-pdf"
 
 import { SalesBookInvoiceController } from "./sales-book-invoice.controller"
 
 jest.mock("@thallesp/nestjs-better-auth", () => ({ Session: () => () => undefined }))
-jest.mock("@/common/security/actor-policy", () => ({ requireCompanyActor: jest.fn() }))
+jest.mock("@/common/security/actor-policy", () => ({
+	requireCompanyActor: jest.fn(),
+	isPlatformAdministrator: jest.fn(() => false),
+}))
+jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn() }))
+jest.mock("@repo/contracts", () =>
+	jest.requireActual("../../../../../../packages/contracts/src/app-routes")
+)
 jest.mock("@/modules/document-archive/document-archive.service", () => ({
 	DocumentArchiveService: class {},
 }))
@@ -41,7 +51,10 @@ function fixture() {
 		.mocked(requireCompanyActor)
 		.mockResolvedValue({ id: "actor-a", companyId: "company-a" } as never)
 	jest.mocked(renderQlegalInvoicePdf).mockResolvedValue(Buffer.from("%PDF-current"))
-	const books = { resolveSalesBookInvoice: jest.fn().mockResolvedValue(source) }
+	const books = {
+		resolveSalesBookInvoice: jest.fn().mockResolvedValue(source),
+		resolveCashReceiptsInvoice: jest.fn().mockResolvedValue(source),
+	}
 	const documents = {
 		list: jest.fn().mockResolvedValue([document]),
 		getContent: jest.fn().mockResolvedValue({
@@ -83,11 +96,14 @@ function fixture() {
 afterEach(() => jest.clearAllMocks())
 
 it("requires Sales Book page access explicitly on every read-only endpoint", () => {
-	expect(Reflect.getMetadata(PATH_METADATA, SalesBookInvoiceController)).toBe(
-		"looseleaf-books/source-documents"
-	)
-	for (const method of ["list", "content", "currentPreview"] as const) {
+	expect(Reflect.getMetadata(PATH_METADATA, SalesBookInvoiceController)).toBe("looseleaf-books")
+	for (const [method, path] of [
+		["list", "source-documents/:id/invoice-documents"],
+		["content", "source-documents/:id/invoice-documents/:documentId/content"],
+		["currentPreview", "source-documents/:id/invoice-pdf"],
+	] as const) {
 		const handler = SalesBookInvoiceController.prototype[method]
+		expect(Reflect.getMetadata(PATH_METADATA, handler)).toBe(path)
 		expect(Reflect.getMetadata(METHOD_METADATA, handler)).toBe(RequestMethod.GET)
 		expect(Reflect.getMetadata(REQUIRED_PAGE_ACCESS, handler)).toEqual({
 			routes: ["/accounting/sales-book-journal"],
@@ -215,4 +231,156 @@ it.each([
 	await expect(controller.currentPreview(session, 7)).rejects.toThrow(NotFoundException)
 	expect(invoices.preview).not.toHaveBeenCalled()
 	expect(renderQlegalInvoicePdf).not.toHaveBeenCalled()
+})
+
+describe("Cash Receipts source invoice access", () => {
+	it("registers distinct cash routes with Cash Receipts-only page grants", () => {
+		for (const [method, path] of [
+			["cashReceiptsList", "cash-receipts/source-documents/:id/invoice-documents"],
+			[
+				"cashReceiptsContent",
+				"cash-receipts/source-documents/:id/invoice-documents/:documentId/content",
+			],
+			["cashReceiptsCurrentPreview", "cash-receipts/source-documents/:id/invoice-pdf"],
+		] as const) {
+			const handler = SalesBookInvoiceController.prototype[method]
+			expect(Reflect.getMetadata(PATH_METADATA, handler)).toBe(path)
+			expect(Reflect.getMetadata(METHOD_METADATA, handler)).toBe(RequestMethod.GET)
+			expect(Reflect.getMetadata(REQUIRED_PAGE_ACCESS, handler)).toEqual({
+				routes: ["/accounting/cash-receipts-journal"],
+			})
+			expect(Reflect.getMetadata(HEADERS_METADATA, handler)).toContainEqual({
+				name: "Cache-Control",
+				value: "private, no-store",
+			})
+		}
+	})
+
+	it.each(["/accounting/cash-receipts-journal", "/accounting/sales-book-journal"])(
+		"page access helper grants %s readers only their own journal endpoints",
+		async grant => {
+			jest.mocked(createDBClient).mockReturnValue({
+				select: () => ({
+					from: () => ({ where: jest.fn().mockResolvedValue([{ routePath: grant }]) }),
+				}),
+			} as never)
+			for (const [method, page] of [
+				["list", "/accounting/sales-book-journal"],
+				["content", "/accounting/sales-book-journal"],
+				["currentPreview", "/accounting/sales-book-journal"],
+				["cashReceiptsList", "/accounting/cash-receipts-journal"],
+				["cashReceiptsContent", "/accounting/cash-receipts-journal"],
+				["cashReceiptsCurrentPreview", "/accounting/cash-receipts-journal"],
+			] as const) {
+				const requirement = Reflect.getMetadata(
+					REQUIRED_PAGE_ACCESS,
+					SalesBookInvoiceController.prototype[method]
+				)
+				const access = assertActionPageAccess(
+					{ id: "actor-a", companyId: "company-a", role: "viewer", isAdmin: false } as never,
+					requirement,
+					{}
+				)
+				if (page === grant) await expect(access).resolves.toBeUndefined()
+				else await expect(access).rejects.toThrow(ForbiddenException)
+			}
+		}
+	)
+
+	it("uses the cash-specific record resolver and resolved invoice ID for all document reads", async () => {
+		const { controller, books, documents } = fixture()
+		await expect(controller.cashReceiptsList(session, 8)).resolves.toEqual({
+			documents: [document],
+		})
+		await controller.cashReceiptsContent(session, 8, documentId)
+		expect(books.resolveCashReceiptsInvoice).toHaveBeenCalledWith(8, "actor-a")
+		expect(books.resolveSalesBookInvoice).not.toHaveBeenCalled()
+		expect(documents.list).toHaveBeenCalledWith("company-a", { invoiceId: 45, kind: "invoice" })
+		expect(documents.getContent).toHaveBeenCalledWith("company-a", documentId)
+		expect(documents.captureInvoice).not.toHaveBeenCalled()
+		expect(documents.processDocument).not.toHaveBeenCalled()
+	})
+
+	it("rejects a Sales Book or missing source record without reading its invoice archives", async () => {
+		const { controller, books, documents } = fixture()
+		books.resolveCashReceiptsInvoice.mockRejectedValue(new NotFoundException())
+		await expect(controller.cashReceiptsList(session, 7)).rejects.toThrow(NotFoundException)
+		await expect(controller.cashReceiptsContent(session, 7, documentId)).rejects.toThrow(
+			NotFoundException
+		)
+		await expect(controller.cashReceiptsCurrentPreview(session, 7)).rejects.toThrow(
+			NotFoundException
+		)
+		expect(books.resolveSalesBookInvoice).not.toHaveBeenCalled()
+		expect(documents.list).not.toHaveBeenCalled()
+		expect(documents.getContent).not.toHaveBeenCalled()
+	})
+
+	it("rejects foreign cash receipt sources and unavailable actors before archive access", async () => {
+		const { controller, books, documents } = fixture()
+		books.resolveCashReceiptsInvoice.mockResolvedValue({ ...source, companyId: "company-b" })
+		await expect(controller.cashReceiptsList(session, 8)).rejects.toThrow(ForbiddenException)
+		await expect(controller.cashReceiptsContent(session, 8, documentId)).rejects.toThrow(
+			ForbiddenException
+		)
+		await expect(controller.cashReceiptsCurrentPreview(session, 8)).rejects.toThrow(
+			ForbiddenException
+		)
+		jest.mocked(requireCompanyActor).mockRejectedValue(new ForbiddenException())
+		await expect(controller.cashReceiptsList(session, 8)).rejects.toThrow(ForbiddenException)
+		expect(documents.list).not.toHaveBeenCalled()
+		expect(documents.getContent).not.toHaveBeenCalled()
+	})
+
+	it.each([
+		{ metadata: [] },
+		{ metadata: [{ ...document, invoiceId: 99 }] },
+		{ metadata: [{ ...document, kind: "payment-receipt" }] },
+		{ metadata: [{ ...document, kind: "refund-receipt" }] },
+	])("rejects a saved document unrelated to the cash receipt invoice: %j", async ({ metadata }) => {
+		const { controller, documents } = fixture()
+		documents.list.mockResolvedValue(metadata)
+		await expect(controller.cashReceiptsContent(session, 8, documentId)).rejects.toThrow(
+			NotFoundException
+		)
+		expect(documents.getContent).not.toHaveBeenCalled()
+	})
+
+	it.each(["ready", "pending"])(
+		"keeps %s invoice archives authoritative in Cash Receipts",
+		async status => {
+			const { controller, documents, invoices } = fixture()
+			documents.list.mockResolvedValue([{ ...document, status }])
+			await expect(controller.cashReceiptsCurrentPreview(session, 8)).rejects.toThrow(
+				ConflictException
+			)
+			expect(invoices.get).not.toHaveBeenCalled()
+			expect(renderQlegalInvoicePdf).not.toHaveBeenCalled()
+		}
+	)
+
+	it("renders only the resolved cash source invoice as a read-only legacy preview", async () => {
+		const { controller, books, documents, invoices } = fixture()
+		documents.list.mockResolvedValue([])
+		await controller.cashReceiptsCurrentPreview(session, 8)
+		expect(books.resolveCashReceiptsInvoice).toHaveBeenCalledWith(8, "actor-a")
+		expect(invoices.get).toHaveBeenCalledWith(45, "actor-a")
+		expect(invoices.preview).toHaveBeenCalledWith(45, "actor-a")
+		expect(invoices.getTemplate).toHaveBeenCalledWith("company-a", "vat_invoice", "actor-a")
+		expect(documents.captureInvoice).not.toHaveBeenCalled()
+		expect(invoices.recordPrint).not.toHaveBeenCalled()
+	})
+
+	it.each([
+		{ companyId: "company-b", status: "paid" },
+		{ companyId: "company-a", status: "draft" },
+	])("revalidates draft and company scope for legacy Cash Receipts previews: %j", async changes => {
+		const { controller, documents, invoices, invoice } = fixture()
+		documents.list.mockResolvedValue([])
+		invoices.get.mockResolvedValue({ ...invoice, ...changes })
+		await expect(controller.cashReceiptsCurrentPreview(session, 8)).rejects.toThrow(
+			NotFoundException
+		)
+		expect(renderQlegalInvoicePdf).not.toHaveBeenCalled()
+	})
 })
