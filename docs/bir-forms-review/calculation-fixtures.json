@@ -1,0 +1,979 @@
+{
+  "schemaVersion": 1,
+  "purpose": "Arithmetic examples for implementation, not executed application tests or legal approvals.",
+  "operandConvention": "Each step arg names an input or previous step. Round each result half-up to case precision. Rate inputs are percent units.",
+  "cases": [
+    {
+      "id": "CALC-0605",
+      "formType": "0605",
+      "precision": 2,
+      "assumptions": "Approved completed-return obligation; paid amount is principal only; no other credits or penalties.",
+      "inputs": {
+        "principal": "9000",
+        "paid": "2000",
+        "surcharge": "100",
+        "interest": "50"
+      },
+      "steps": [
+        {
+          "name": "basicTax",
+          "op": "subtract",
+          "args": [
+            "principal",
+            "paid"
+          ]
+        },
+        {
+          "name": "payable",
+          "op": "sum",
+          "args": [
+            "basicTax",
+            "surcharge",
+            "interest"
+          ]
+        }
+      ],
+      "expected": {
+        "basicTax": "7000.00",
+        "payable": "7150.00"
+      }
+    },
+    {
+      "id": "CALC-0619-E",
+      "formType": "0619-e",
+      "precision": 2,
+      "assumptions": "Eligible first/second month; verified same-month remittance; no penalties.",
+      "inputs": {
+        "withheld": "12000",
+        "paid": "2000"
+      },
+      "steps": [
+        {
+          "name": "payable",
+          "op": "subtract",
+          "args": [
+            "withheld",
+            "paid"
+          ]
+        }
+      ],
+      "expected": {
+        "payable": "10000.00"
+      }
+    },
+    {
+      "id": "CALC-0619-F",
+      "formType": "0619-f",
+      "precision": 2,
+      "assumptions": "Exactly two separate category returns; never one combined return; no penalties.",
+      "inputs": {
+        "wbTax": "4000",
+        "wbPaid": "500",
+        "wfTax": "6000",
+        "wfPaid": "1000"
+      },
+      "steps": [
+        {
+          "name": "wbPayable",
+          "op": "subtract",
+          "args": [
+            "wbTax",
+            "wbPaid"
+          ]
+        },
+        {
+          "name": "wfPayable",
+          "op": "subtract",
+          "args": [
+            "wfTax",
+            "wfPaid"
+          ]
+        }
+      ],
+      "expected": {
+        "wbPayable": "3500.00",
+        "wfPayable": "5000.00"
+      }
+    },
+    {
+      "id": "CALC-1601-C",
+      "formType": "1601-c",
+      "precision": 2,
+      "assumptions": "Approved payroll results; non-taxable buckets do not overlap; no penalties.",
+      "inputs": {
+        "gross": "1000000",
+        "nonTaxable": "200000",
+        "notSubject": "50000",
+        "withheld": "60000",
+        "adjustment": "1000",
+        "paid": "5000"
+      },
+      "steps": [
+        {
+          "name": "taxable",
+          "op": "subtract",
+          "args": [
+            "gross",
+            "nonTaxable"
+          ]
+        },
+        {
+          "name": "netTaxable",
+          "op": "subtract",
+          "args": [
+            "taxable",
+            "notSubject"
+          ]
+        },
+        {
+          "name": "remittance",
+          "op": "sum",
+          "args": [
+            "withheld",
+            "adjustment"
+          ]
+        },
+        {
+          "name": "payable",
+          "op": "subtract",
+          "args": [
+            "remittance",
+            "paid"
+          ]
+        }
+      ],
+      "expected": {
+        "taxable": "800000.00",
+        "netTaxable": "750000.00",
+        "remittance": "61000.00",
+        "payable": "56000.00"
+      }
+    },
+    {
+      "id": "CALC-1601-EQ",
+      "formType": "1601-eq",
+      "precision": 2,
+      "assumptions": "Fixture ATC rates are approved test inputs; no event-versus-group rounding difference, carryover or penalties.",
+      "inputs": {
+        "baseA": "100000",
+        "rateA": "2",
+        "baseB": "200000",
+        "rateB": "5",
+        "month1": "2000",
+        "month2": "3000"
+      },
+      "steps": [
+        {
+          "name": "taxA",
+          "op": "percent",
+          "args": [
+            "baseA",
+            "rateA"
+          ]
+        },
+        {
+          "name": "taxB",
+          "op": "percent",
+          "args": [
+            "baseB",
+            "rateB"
+          ]
+        },
+        {
+          "name": "totalTax",
+          "op": "sum",
+          "args": [
+            "taxA",
+            "taxB"
+          ]
+        },
+        {
+          "name": "paid",
+          "op": "sum",
+          "args": [
+            "month1",
+            "month2"
+          ]
+        },
+        {
+          "name": "payable",
+          "op": "subtract",
+          "args": [
+            "totalTax",
+            "paid"
+          ]
+        }
+      ],
+      "expected": {
+        "taxA": "2000.00",
+        "taxB": "10000.00",
+        "totalTax": "12000.00",
+        "paid": "5000.00",
+        "payable": "7000.00"
+      }
+    },
+    {
+      "id": "CALC-1601-FQ",
+      "formType": "1601-fq",
+      "precision": 2,
+      "assumptions": "Treaty eligibility/rate and FQ routing are assumed approved for the fixture; no penalties.",
+      "inputs": {
+        "regularTax": "10000",
+        "treatyBase": "100000",
+        "treatyRate": "10",
+        "month1": "5000",
+        "month2": "3000"
+      },
+      "steps": [
+        {
+          "name": "treatyTax",
+          "op": "percent",
+          "args": [
+            "treatyBase",
+            "treatyRate"
+          ]
+        },
+        {
+          "name": "totalTax",
+          "op": "sum",
+          "args": [
+            "regularTax",
+            "treatyTax"
+          ]
+        },
+        {
+          "name": "paid",
+          "op": "sum",
+          "args": [
+            "month1",
+            "month2"
+          ]
+        },
+        {
+          "name": "payable",
+          "op": "subtract",
+          "args": [
+            "totalTax",
+            "paid"
+          ]
+        }
+      ],
+      "expected": {
+        "treatyTax": "10000.00",
+        "totalTax": "20000.00",
+        "paid": "8000.00",
+        "payable": "12000.00"
+      }
+    },
+    {
+      "id": "CALC-1604-C",
+      "formType": "1604-c",
+      "precision": 2,
+      "assumptions": "Twelve complete months; documented negative December adjustment; verified remittance evidence.",
+      "inputs": {
+        "monthlyWithheld": "10000",
+        "months": "12",
+        "adjustment": "-1000",
+        "penalties": "200"
+      },
+      "steps": [
+        {
+          "name": "annualWithheld",
+          "op": "multiply",
+          "args": [
+            "monthlyWithheld",
+            "months"
+          ]
+        },
+        {
+          "name": "remitted",
+          "op": "sum",
+          "args": [
+            "annualWithheld",
+            "adjustment",
+            "penalties"
+          ]
+        }
+      ],
+      "expected": {
+        "annualWithheld": "120000.00",
+        "remitted": "119200.00"
+      }
+    },
+    {
+      "id": "CALC-1604-E",
+      "formType": "1604-e",
+      "precision": 2,
+      "assumptions": "Annual streams reconciled separately; 1606 is imported evidence; exempt income has no withholding; no penalties.",
+      "inputs": {
+        "base": "1000000",
+        "rate": "2",
+        "ewtRemitted": "20000",
+        "form1606Remitted": "5000",
+        "exemptIncome": "50000"
+      },
+      "steps": [
+        {
+          "name": "schedule3Tax",
+          "op": "percent",
+          "args": [
+            "base",
+            "rate"
+          ]
+        },
+        {
+          "name": "remitted",
+          "op": "sum",
+          "args": [
+            "ewtRemitted",
+            "form1606Remitted"
+          ]
+        }
+      ],
+      "expected": {
+        "schedule3Tax": "20000.00",
+        "remitted": "25000.00"
+      }
+    },
+    {
+      "id": "CALC-1604-F",
+      "formType": "1604-f",
+      "precision": 2,
+      "assumptions": "All rates/gross-up are approved fixture facts; external 1602Q/1603Q evidence complete; no penalties.",
+      "inputs": {
+        "finalBase": "100000",
+        "finalRate": "10",
+        "grossedUpFringe": "20000",
+        "fringeRate": "35",
+        "interestRemitted": "3000",
+        "exemptIncome": "50000"
+      },
+      "steps": [
+        {
+          "name": "finalTax",
+          "op": "percent",
+          "args": [
+            "finalBase",
+            "finalRate"
+          ]
+        },
+        {
+          "name": "fringeTax",
+          "op": "percent",
+          "args": [
+            "grossedUpFringe",
+            "fringeRate"
+          ]
+        },
+        {
+          "name": "remitted",
+          "op": "sum",
+          "args": [
+            "finalTax",
+            "fringeTax",
+            "interestRemitted"
+          ]
+        }
+      ],
+      "expected": {
+        "finalTax": "10000.00",
+        "fringeTax": "7000.00",
+        "remitted": "20000.00"
+      }
+    },
+    {
+      "id": "CALC-1700",
+      "formType": "1700",
+      "precision": 0,
+      "assumptions": "Approved resident graduated table equivalent to 2023 table; no spouse, installment, foreign credit or penalties.",
+      "inputs": {
+        "gross": "600000",
+        "nonTaxable": "100000",
+        "credits": "40000"
+      },
+      "steps": [
+        {
+          "name": "taxable",
+          "op": "subtract",
+          "args": [
+            "gross",
+            "nonTaxable"
+          ]
+        },
+        {
+          "name": "tax",
+          "op": "graduated2023",
+          "args": [
+            "taxable"
+          ]
+        },
+        {
+          "name": "payable",
+          "op": "subtract",
+          "args": [
+            "tax",
+            "credits"
+          ]
+        }
+      ],
+      "expected": {
+        "taxable": "500000",
+        "tax": "42500",
+        "payable": "2500"
+      }
+    },
+    {
+      "id": "CALC-1701",
+      "formType": "1701",
+      "precision": 0,
+      "assumptions": "Graduated/itemized resident business; no compensation, special regime, losses, installments or penalties.",
+      "inputs": {
+        "sales": "1000000",
+        "cost": "300000",
+        "deductions": "200000",
+        "credits": "30000",
+        "bookNet": "480000",
+        "addBack": "20000"
+      },
+      "steps": [
+        {
+          "name": "grossIncome",
+          "op": "subtract",
+          "args": [
+            "sales",
+            "cost"
+          ]
+        },
+        {
+          "name": "taxable",
+          "op": "subtract",
+          "args": [
+            "grossIncome",
+            "deductions"
+          ]
+        },
+        {
+          "name": "reconciled",
+          "op": "sum",
+          "args": [
+            "bookNet",
+            "addBack"
+          ]
+        },
+        {
+          "name": "tax",
+          "op": "graduated2023",
+          "args": [
+            "taxable"
+          ]
+        },
+        {
+          "name": "payable",
+          "op": "subtract",
+          "args": [
+            "tax",
+            "credits"
+          ]
+        }
+      ],
+      "expected": {
+        "grossIncome": "700000",
+        "taxable": "500000",
+        "reconciled": "500000",
+        "tax": "42500",
+        "payable": "12500"
+      }
+    },
+    {
+      "id": "CALC-1701-MS",
+      "formType": "1701-ms",
+      "precision": 0,
+      "assumptions": "Approved micro/small single activity, graduated/itemized; no spouse, relief, installment or penalties.",
+      "inputs": {
+        "sales": "800000",
+        "cost": "200000",
+        "deductions": "100000",
+        "credits": "40000"
+      },
+      "steps": [
+        {
+          "name": "grossIncome",
+          "op": "subtract",
+          "args": [
+            "sales",
+            "cost"
+          ]
+        },
+        {
+          "name": "taxable",
+          "op": "subtract",
+          "args": [
+            "grossIncome",
+            "deductions"
+          ]
+        },
+        {
+          "name": "tax",
+          "op": "graduated2023",
+          "args": [
+            "taxable"
+          ]
+        },
+        {
+          "name": "payable",
+          "op": "subtract",
+          "args": [
+            "tax",
+            "credits"
+          ]
+        }
+      ],
+      "expected": {
+        "grossIncome": "600000",
+        "taxable": "500000",
+        "tax": "42500",
+        "payable": "2500"
+      }
+    },
+    {
+      "id": "CALC-1701A",
+      "formType": "1701a",
+      "precision": 0,
+      "assumptions": "Approved business-only 8% election and reduction; no compensation, other income, installment or penalties.",
+      "inputs": {
+        "sales": "1000000",
+        "reduction": "250000",
+        "rate": "8",
+        "credits": "40000"
+      },
+      "steps": [
+        {
+          "name": "taxable",
+          "op": "subtract",
+          "args": [
+            "sales",
+            "reduction"
+          ]
+        },
+        {
+          "name": "tax",
+          "op": "percent",
+          "args": [
+            "taxable",
+            "rate"
+          ]
+        },
+        {
+          "name": "payable",
+          "op": "subtract",
+          "args": [
+            "tax",
+            "credits"
+          ]
+        }
+      ],
+      "expected": {
+        "taxable": "750000",
+        "tax": "60000",
+        "payable": "20000"
+      }
+    },
+    {
+      "id": "CALC-1701Q",
+      "formType": "1701q",
+      "precision": 0,
+      "assumptions": "Q2 approved graduated election; credits are cumulative allowed amounts, not duplicate claims; no penalties.",
+      "inputs": {
+        "currentTaxable": "300000",
+        "priorTaxable": "200000",
+        "credits": "20000"
+      },
+      "steps": [
+        {
+          "name": "cumulativeTaxable",
+          "op": "sum",
+          "args": [
+            "currentTaxable",
+            "priorTaxable"
+          ]
+        },
+        {
+          "name": "tax",
+          "op": "graduated2023",
+          "args": [
+            "cumulativeTaxable"
+          ]
+        },
+        {
+          "name": "payable",
+          "op": "subtract",
+          "args": [
+            "tax",
+            "credits"
+          ]
+        }
+      ],
+      "expected": {
+        "cumulativeTaxable": "500000",
+        "tax": "42500",
+        "payable": "22500"
+      }
+    },
+    {
+      "id": "CALC-1702Q",
+      "formType": "1702q",
+      "precision": 0,
+      "assumptions": "Approved regular corporate fixture rates/MCIT applicability; no prior excess MCIT, special regime or penalties.",
+      "inputs": {
+        "currentTaxable": "400000",
+        "priorTaxable": "600000",
+        "normalRate": "25",
+        "mcitBase": "2000000",
+        "mcitRate": "2",
+        "credits": "100000"
+      },
+      "steps": [
+        {
+          "name": "cumulativeTaxable",
+          "op": "sum",
+          "args": [
+            "currentTaxable",
+            "priorTaxable"
+          ]
+        },
+        {
+          "name": "normal",
+          "op": "percent",
+          "args": [
+            "cumulativeTaxable",
+            "normalRate"
+          ]
+        },
+        {
+          "name": "mcit",
+          "op": "percent",
+          "args": [
+            "mcitBase",
+            "mcitRate"
+          ]
+        },
+        {
+          "name": "tax",
+          "op": "max",
+          "args": [
+            "normal",
+            "mcit"
+          ]
+        },
+        {
+          "name": "payable",
+          "op": "subtract",
+          "args": [
+            "tax",
+            "credits"
+          ]
+        }
+      ],
+      "expected": {
+        "cumulativeTaxable": "1000000",
+        "normal": "250000",
+        "mcit": "40000",
+        "tax": "250000",
+        "payable": "150000"
+      }
+    },
+    {
+      "id": "CALC-1702-EX",
+      "formType": "1702-ex",
+      "precision": 0,
+      "assumptions": "Fully evidenced exemption for all income; comparison tax is relief support only; no penalties.",
+      "inputs": {
+        "sales": "1000000",
+        "cost": "300000",
+        "deductions": "200000",
+        "comparisonRate": "25",
+        "exemptTax": "0",
+        "credits": "0"
+      },
+      "steps": [
+        {
+          "name": "grossIncome",
+          "op": "subtract",
+          "args": [
+            "sales",
+            "cost"
+          ]
+        },
+        {
+          "name": "income",
+          "op": "subtract",
+          "args": [
+            "grossIncome",
+            "deductions"
+          ]
+        },
+        {
+          "name": "regularTaxOtherwiseDue",
+          "op": "percent",
+          "args": [
+            "income",
+            "comparisonRate"
+          ]
+        },
+        {
+          "name": "payable",
+          "op": "subtract",
+          "args": [
+            "exemptTax",
+            "credits"
+          ]
+        }
+      ],
+      "expected": {
+        "grossIncome": "700000",
+        "income": "500000",
+        "regularTaxOtherwiseDue": "125000",
+        "payable": "0"
+      }
+    },
+    {
+      "id": "CALC-1702-RT",
+      "formType": "1702-rt",
+      "precision": 0,
+      "assumptions": "Approved regular/itemized corporate rates and MCIT base; no carryforward claims, special deductions or penalties.",
+      "inputs": {
+        "sales": "2000000",
+        "cost": "800000",
+        "deductions": "200000",
+        "normalRate": "25",
+        "mcitRate": "2",
+        "credits": "180000"
+      },
+      "steps": [
+        {
+          "name": "grossIncome",
+          "op": "subtract",
+          "args": [
+            "sales",
+            "cost"
+          ]
+        },
+        {
+          "name": "taxable",
+          "op": "subtract",
+          "args": [
+            "grossIncome",
+            "deductions"
+          ]
+        },
+        {
+          "name": "normal",
+          "op": "percent",
+          "args": [
+            "taxable",
+            "normalRate"
+          ]
+        },
+        {
+          "name": "mcit",
+          "op": "percent",
+          "args": [
+            "grossIncome",
+            "mcitRate"
+          ]
+        },
+        {
+          "name": "tax",
+          "op": "max",
+          "args": [
+            "normal",
+            "mcit"
+          ]
+        },
+        {
+          "name": "payable",
+          "op": "subtract",
+          "args": [
+            "tax",
+            "credits"
+          ]
+        }
+      ],
+      "expected": {
+        "grossIncome": "1200000",
+        "taxable": "1000000",
+        "normal": "250000",
+        "mcit": "24000",
+        "tax": "250000",
+        "payable": "70000"
+      }
+    },
+    {
+      "id": "CALC-1702-MX",
+      "formType": "1702-mx",
+      "precision": 0,
+      "assumptions": "Separate approved activity bases/rates; no MCIT dominance, agency share, cross-regime disallowed credits or penalties.",
+      "inputs": {
+        "regularBase": "1000000",
+        "regularRate": "25",
+        "specialBase": "500000",
+        "specialRate": "5",
+        "exemptTax": "0",
+        "credits": "100000"
+      },
+      "steps": [
+        {
+          "name": "regularTax",
+          "op": "percent",
+          "args": [
+            "regularBase",
+            "regularRate"
+          ]
+        },
+        {
+          "name": "specialTax",
+          "op": "percent",
+          "args": [
+            "specialBase",
+            "specialRate"
+          ]
+        },
+        {
+          "name": "tax",
+          "op": "sum",
+          "args": [
+            "regularTax",
+            "specialTax",
+            "exemptTax"
+          ]
+        },
+        {
+          "name": "payable",
+          "op": "subtract",
+          "args": [
+            "tax",
+            "credits"
+          ]
+        }
+      ],
+      "expected": {
+        "regularTax": "250000",
+        "specialTax": "25000",
+        "tax": "275000",
+        "payable": "175000"
+      }
+    },
+    {
+      "id": "CALC-2000-DST",
+      "formType": "2000-dst",
+      "precision": 2,
+      "assumptions": "Instrument taxes are reviewed results, not inferred percentages; receipts disjoint and approved; no penalties.",
+      "inputs": {
+        "instrumentA": "1500",
+        "instrumentB": "500",
+        "balance": "100",
+        "constructive": "400",
+        "advance": "300"
+      },
+      "steps": [
+        {
+          "name": "tax",
+          "op": "sum",
+          "args": [
+            "instrumentA",
+            "instrumentB"
+          ]
+        },
+        {
+          "name": "deductions",
+          "op": "sum",
+          "args": [
+            "balance",
+            "constructive",
+            "advance"
+          ]
+        },
+        {
+          "name": "payable",
+          "op": "subtract",
+          "args": [
+            "tax",
+            "deductions"
+          ]
+        }
+      ],
+      "expected": {
+        "tax": "2000.00",
+        "deductions": "800.00",
+        "payable": "1200.00"
+      }
+    },
+    {
+      "id": "CALC-2550Q",
+      "formType": "2550q",
+      "precision": 2,
+      "assumptions": "Approved domestic ordinary VAT, eligible input and credit evidence; all advanced schedules explicitly nil/N/A; no penalties.",
+      "inputs": {
+        "sales": "1000000",
+        "output": "120000",
+        "eligibleInput": "60000",
+        "withheldCredit": "10000"
+      },
+      "steps": [
+        {
+          "name": "netVat",
+          "op": "subtract",
+          "args": [
+            "output",
+            "eligibleInput"
+          ]
+        },
+        {
+          "name": "payable",
+          "op": "subtract",
+          "args": [
+            "netVat",
+            "withheldCredit"
+          ]
+        }
+      ],
+      "expected": {
+        "netVat": "60000.00",
+        "payable": "50000.00"
+      }
+    },
+    {
+      "id": "CALC-2551Q",
+      "formType": "2551q",
+      "precision": 2,
+      "assumptions": "Approved PT010 3% fixture, eligible non-VAT entity; no incompatible 8% election, rate transition or penalties.",
+      "inputs": {
+        "base": "500000",
+        "ratePercent": "3",
+        "credit": "2000"
+      },
+      "steps": [
+        {
+          "name": "tax",
+          "op": "percent",
+          "args": [
+            "base",
+            "ratePercent"
+          ]
+        },
+        {
+          "name": "payable",
+          "op": "subtract",
+          "args": [
+            "tax",
+            "credit"
+          ]
+        }
+      ],
+      "expected": {
+        "tax": "15000.00",
+        "payable": "13000.00"
+      }
+    }
+  ]
+}
