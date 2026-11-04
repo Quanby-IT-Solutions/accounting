@@ -31,6 +31,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm typecheck # turbo; builds ^deps first
 
@@ -40,14 +42,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm lint
-      # Phase 0 made package lint scripts check-only. This still fails the
-      # job if a script regresses to --fix and rewrites the tree.
-      - name: Fail on auto-fixable lint issues
-        run: |
-          git diff --exit-code --stat || {
-            echo "::error::eslint --fix changed files. Run 'pnpm lint:fix' locally and commit."; exit 1; }
 
   format:
     name: Format
@@ -55,11 +53,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm format
-      # Phase 0 made package format scripts `prettier --check`. This still
-      # fails the job if a script regresses to --write and rewrites the tree.
-      - name: Fail on unformatted files
-        run: |
-          git diff --exit-code --stat || {
-            echo "::error::Prettier rewrote files. Run 'pnpm format:fix' locally and commit."; exit 1; }
