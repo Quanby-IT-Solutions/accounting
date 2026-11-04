@@ -17,6 +17,7 @@ jest.mock("@/common/security/actor-policy", () => ({ requireCompanyActor: jest.f
 
 const keyA = "companies/company-a/supplier-invoices/11111111-1111-4111-8111-111111111111.pdf"
 const keyB = "companies/company-b/supplier-invoices/22222222-2222-4222-8222-222222222222.pdf"
+const proofKey = keyA.replace("supplier-invoices", "payment-proofs")
 
 it("allows larger generated PDFs only under the exact immutable document-key layout", () => {
 	const id = "11111111-1111-4111-8111-111111111111"
@@ -85,6 +86,40 @@ describe("upload resource and content policy", () => {
 		expect(() => validateUpload(large, "profile")).toThrow()
 		expect(() => validateUpload(undefined, "profile")).toThrow(BadRequestException)
 	})
+	it("accepts original payment evidence bytes while retaining the ordinary 5 MB upload limit", () => {
+		for (const [bytes, mime, extension] of [
+			[Buffer.from("%PDF-1.4 transfer confirmation"), "application/pdf", "pdf"],
+			[Buffer.from([0x49, 0x49, 0x2a, 0, 8, 0, 0, 0]), "image/tiff", "tif"],
+			[Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), "image/png", "png"],
+		] as const)
+			expect(validateUpload(file(bytes, mime), "payment-proofs").extension).toBe(extension)
+		expect(maxStoredFileBytes(proofKey)).toBe(MAX_UPLOAD_BYTES)
+		expect(() =>
+			validateUpload(
+				file(Buffer.from("%PDF-1.4 /Launch 1 0 R"), "application/pdf"),
+				"payment-proofs"
+			)
+		).toThrow()
+		expect(() =>
+			validateUpload(file(Buffer.from("not a receipt"), "image/png"), "payment-proofs")
+		).toThrow()
+		expect(() =>
+			validateUpload(file(Buffer.alloc(MAX_UPLOAD_BYTES + 1), "image/png"), "payment-proofs")
+		).toThrow()
+	})
+	it("accepts only exact company payment-proof keys without opening adjacent folders or nested paths", () => {
+		expect(assertCompanyStorageKey(proofKey, "company-a")).toBe(proofKey)
+		for (const invalid of [
+			proofKey.replace("company-a", "company-a2"),
+			proofKey.replace("company-a", "company-b"),
+			proofKey.replace("payment-proofs/", "payment-proofs-old/"),
+			proofKey.replace("payment-proofs/", "payment-proofs/nested/"),
+			proofKey.replace("payment-proofs/", "payment-proofs/../"),
+			proofKey + "%2f..",
+			proofKey + "?download=1",
+		])
+			expect(() => assertCompanyStorageKey(invalid, "company-a")).toThrow()
+	})
 	it.each([
 		keyB,
 		"companies/company-a2/supplier-invoices/11111111-1111-4111-8111-111111111111.pdf",
@@ -150,6 +185,15 @@ describe("stored object ownership", () => {
 				"delete"
 			)
 		).resolves.toMatchObject({ companyId: "company-a" })
+		expect(where).not.toHaveBeenCalled()
+	})
+	it("retains payment proofs and requires record-scoped reads even for members of their company", async () => {
+		const { access, where } = setup()
+		await expect(access.authorize(proofKey, "user-a")).rejects.toThrow(/payment records/)
+		await expect(access.authorize(proofKey, "user-a", "delete")).rejects.toThrow(/payment records/)
+		await expect(
+			access.authorize(proofKey.replace("company-a", "company-b"), "user-a")
+		).rejects.toThrow()
 		expect(where).not.toHaveBeenCalled()
 	})
 	it.each(

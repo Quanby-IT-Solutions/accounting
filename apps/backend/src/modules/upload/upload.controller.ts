@@ -20,6 +20,7 @@ import { FileInterceptor, FilesInterceptor } from "@nestjs/platform-express"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
 import { requireCompanyActor } from "@/common/security/actor-policy"
+import { assertActionPageAccess } from "@/common/security/page-access"
 
 import { S3Service } from "../s3/s3.service"
 import { StorageAccessService } from "./storage-access.service"
@@ -77,6 +78,8 @@ export class UploadController {
 	) {
 		const actor = await requireCompanyActor(session.user.id)
 		const purpose = resolveUploadFolder(folder)
+		if (purpose === "payment-proofs")
+			await assertActionPageAccess(actor, { routes: ["/accounting/payments"] }, {})
 		validateUpload(file, purpose)
 		this.budget.consume(actor.companyId, file.buffer.length)
 		const storageFolder = purpose === "signatures" ? `users/${actor.id}/signatures` : purpose
@@ -97,6 +100,8 @@ export class UploadController {
 	) {
 		const actor = await requireCompanyActor(session.user.id)
 		const purpose = resolveUploadFolder(folder)
+		if (purpose === "payment-proofs")
+			await assertActionPageAccess(actor, { routes: ["/accounting/payments"] }, {})
 		if (!files?.length || files.length > 4)
 			throw new BadRequestException("Provide between one and four files")
 		for (const file of files) validateUpload(file, purpose)
@@ -187,6 +192,8 @@ export class UploadController {
 		if (resolved === `${scope}${personal}`)
 			return { files: await this.s3Service.listFiles(resolved, 100) }
 		const purpose = resolveUploadFolder(resolved.slice(scope.length, -1))
+		if (purpose === "payment-proofs")
+			throw new ForbiddenException("Access payment proofs through their payment records.")
 		if (purpose === "signatures")
 			throw new ForbiddenException("Signatures are private to their owner")
 		return { files: await this.s3Service.listFiles(`${scope}${purpose}/`, 100) }

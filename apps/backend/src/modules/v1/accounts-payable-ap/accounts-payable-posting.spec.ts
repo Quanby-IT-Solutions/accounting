@@ -92,6 +92,13 @@ const baseVoucher = {
 	paymentReference: "request-001",
 	paymentJournalEntryId: 302,
 }
+const paymentProofBytes = Buffer.from("%PDF-1.4 payment confirmation")
+const paymentProof = {
+	proofAttachmentKey: "companies/company-a/payment-proofs/11111111-1111-4111-8111-111111111111.pdf",
+	proofAttachmentFileName: "payment-confirmation.pdf",
+	proofAttachmentMimeType: "application/pdf",
+	proofAttachmentSize: paymentProofBytes.length,
+}
 function service(fixture = transactionFixture()) {
 	const target: any = Object.create(AccountsPayableService.prototype)
 	target.db = fixture.db
@@ -112,6 +119,7 @@ function service(fixture = transactionFixture()) {
 	target.canonicalPosting = {
 		postWithinTransaction: jest.fn().mockResolvedValue({ journalEntryId: 301 }),
 	}
+	target.storage = { getFile: jest.fn().mockResolvedValue(paymentProofBytes) }
 	return target
 }
 
@@ -456,5 +464,180 @@ describe("AP account and book accuracy", () => {
 			canonicalJournalEntryId: 301,
 		})
 		expect(fixture.pending[0]?.values).toMatchObject({ vatRate: "0.050000", grossAmount: "525.00" })
+	})
+})
+
+describe("AP payment proof persistence and retry safety", () => {
+	it("saves verified proof on the voucher without changing the posted amount or payable balance", async () => {
+		const fixture = transactionFixture({ ap_supplier_invoices: [baseInvoice] })
+		const target = service(fixture)
+		await target.createVoucher(
+			{
+				supplierInvoiceId: 7,
+				amount: 100,
+				paymentMethod: "cash",
+				payImmediately: true,
+				...paymentProof,
+			},
+			"actor-a"
+		)
+		expect(target.storage.getFile.mock.invocationCallOrder[0]).toBeLessThan(
+			fixture.db.transaction.mock.invocationCallOrder[0]!
+		)
+		expect(
+			fixture.committed.find(write => write.operation === "insert" && write.table === "ap_vouchers")
+				?.values
+		).toMatchObject({ ...paymentProof, amount: "100.00", supplierInvoiceId: 7 })
+		expect(target.canonicalPosting.postWithinTransaction).toHaveBeenCalledTimes(1)
+		expect(target.canonicalPosting.postWithinTransaction).toHaveBeenCalledWith(
+			fixture.tx,
+			expect.objectContaining({
+				sourceDocumentType: "ap_voucher_payment",
+				lines: [
+					{ primaryAccountId: 21, debit: 100, credit: 0, memo: "AP control" },
+					{ primaryAccountId: 10, debit: 0, credit: 100, memo: "Cash / bank" },
+				],
+			})
+		)
+		expect(
+			fixture.committed.find(write => write.table === "ap_supplier_invoices")?.values
+		).toMatchObject({ amountPaid: "100.00", balanceDue: "1020.00" })
+		expect(
+			fixture.committed.find(write => write.table === "looseleaf_source_documents")?.values
+		).toMatchObject({ journalKind: "cash_disbursements", grossAmount: "100.00" })
+	})
+
+	it("does not open a financial transaction if payment proof cannot be verified", async () => {
+		const fixture = transactionFixture({ ap_supplier_invoices: [baseInvoice] })
+		const target = service(fixture)
+		await expect(
+			target.createVoucher(
+				{
+					supplierInvoiceId: 7,
+					amount: 100,
+					payImmediately: true,
+					...paymentProof,
+					proofAttachmentSize: 1,
+				},
+				"actor-a"
+			)
+		).rejects.toThrow()
+		expect(fixture.db.transaction).not.toHaveBeenCalled()
+		expect(fixture.committed).toEqual([])
+		expect(target.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+	})
+
+	for (const operation of ["createVoucher", "payVoucher"] as const) {
+		const input =
+			operation === "createVoucher"
+				? {
+						supplierInvoiceId: 7,
+						amount: 100,
+						paymentMethod: "cash",
+						paymentReference: "request-001",
+						payImmediately: true,
+					}
+				: { id: 9, amount: 100 }
+
+		it(`${operation} accepts identical proof retries and omission without rewriting saved proof or reposting`, async () => {
+			for (const retryProof of [paymentProof, {}]) {
+				const fixture = transactionFixture({
+					ap_supplier_invoices: [baseInvoice],
+					ap_vouchers: [{ ...baseVoucher, ...paymentProof, status: "paid" }],
+				})
+				const target = service(fixture)
+				await expect(target[operation]({ ...input, ...retryProof }, "actor-a")).resolves.toEqual({
+					id: 9,
+				})
+				expect(fixture.committed).toEqual([])
+				expect(target.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+				if (!Object.keys(retryProof).length) expect(target.storage.getFile).not.toHaveBeenCalled()
+			}
+		})
+
+		it(`${operation} refuses replacement proof on the same payment`, async () => {
+			for (const status of ["approved", "paid"])
+				for (const conflict of [
+					{
+						proofAttachmentKey: paymentProof.proofAttachmentKey.replace(
+							"11111111-1111",
+							"22222222-2222"
+						),
+					},
+					{ proofAttachmentFileName: "different-confirmation.pdf" },
+				]) {
+					const fixture = transactionFixture({
+						ap_supplier_invoices: [baseInvoice],
+						ap_vouchers: [{ ...baseVoucher, ...paymentProof, status }],
+					})
+					const target = service(fixture)
+					await expect(
+						target[operation]({ ...input, ...paymentProof, ...conflict }, "actor-a")
+					).rejects.toThrow("different proof document")
+					expect(fixture.committed).toEqual([])
+					expect(target.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+				}
+		})
+
+		it(`${operation} can attach proof once to an existing paid voucher without creating another payment`, async () => {
+			const fixture = transactionFixture({
+				ap_supplier_invoices: [baseInvoice],
+				ap_vouchers: [{ ...baseVoucher, status: "paid" }],
+			})
+			const target = service(fixture)
+			await target[operation]({ ...input, ...paymentProof }, "actor-a")
+			expect(fixture.committed).toHaveLength(1)
+			expect(fixture.committed[0]).toMatchObject({
+				operation: "update",
+				table: "ap_vouchers",
+				values: paymentProof,
+			})
+			expect(target.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+		})
+	}
+
+	it("pays an existing approved voucher with its proof metadata in the same transaction", async () => {
+		const fixture = transactionFixture({
+			ap_supplier_invoices: [baseInvoice],
+			ap_vouchers: [baseVoucher],
+		})
+		const target = service(fixture)
+		await target.payVoucher({ id: 9, amount: 100, ...paymentProof }, "actor-a")
+		expect(
+			fixture.committed.find(
+				write => write.table === "ap_vouchers" && write.values.proofAttachmentKey
+			)?.values
+		).toMatchObject({ ...paymentProof, amount: "100.00" })
+		expect(target.canonicalPosting.postWithinTransaction).toHaveBeenCalledTimes(1)
+		expect(fixture.locks).toEqual(["ap_supplier_invoices:update", "ap_vouchers:update"])
+	})
+
+	it("returns saved proof metadata and nullable fields for historical vouchers", async () => {
+		for (const saved of [paymentProof, {}]) {
+			const fixture = transactionFixture({
+				ap_supplier_invoices: [{ id: 7, invoiceNo: "SUP-007", supplierId: null }],
+			})
+			const target = service(fixture)
+			target.db = fixture.tx
+			const [result] = await target.hydrateVouchers([
+				{
+					...baseVoucher,
+					...saved,
+					voucherJournalEntryId: null,
+					paymentJournalEntryId: null,
+				},
+			])
+			expect(result).toMatchObject(
+				Object.keys(saved).length
+					? paymentProof
+					: {
+							proofAttachmentKey: null,
+							proofAttachmentFileName: null,
+							proofAttachmentMimeType: null,
+							proofAttachmentSize: null,
+						}
+			)
+			expect(fixture.pending).toEqual([])
+		}
 	})
 })

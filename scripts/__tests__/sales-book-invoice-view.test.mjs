@@ -36,6 +36,8 @@ function load(path, imports = {}) {
 					name === "@/features/e-journal/components/e-journal-export-button" ||
 					name === "@/features/gam/components/module-loading-skeleton" ||
 					name === "@/features/gam/components/module-primitives" ||
+					name === "./supplier-invoice-attachment-viewer" ||
+					name === "./payment-proof-attachment-viewer" ||
 					name === "@/features/sales-invoice-official-receipt/components/invoice-pdf-preview"
 				)
 					return names
@@ -107,6 +109,19 @@ function receipt(id, invoiceId, paymentId, overrides = {}) {
 		sourceRecordId: String(paymentId),
 		paymentId,
 		referenceNo: `OR-${paymentId}`,
+		...overrides,
+	})
+}
+
+function purchase(id, purchaseInvoiceId, overrides = {}) {
+	return row(id, null, {
+		documentType: "purchase",
+		journalKind: "purchases_book",
+		sourceModule: "accounts-payable",
+		sourceRecordId: String(purchaseInvoiceId),
+		sourcePurchaseInvoiceId: purchaseInvoiceId,
+		invoiceNo: "SUPPLIER-SHARED-NUMBER",
+		referenceNo: `PI-${id}`,
 		...overrides,
 	})
 }
@@ -257,6 +272,7 @@ test("Sales Book View opens the exact source invoice and changes safely between 
 	assert.equal(previews[0].props.invoiceId, first.sourceInvoiceId)
 	assert.equal(previews[0].props.bookKind, "sales-book-journal")
 	assert.equal(previews[0].props.documentNumber, first.invoiceNo)
+	assert.equal(page.nodes.filter(node => node.type === "SupplierInvoiceAttachmentViewer").length, 0)
 	assert.match(page.text, /Source invoice/)
 	assert.match(page.text, /Test journal entry 7/)
 	page.close()
@@ -297,6 +313,10 @@ test("Cash Receipts View opens the paid invoice rather than the payment source r
 		assert.notEqual(previews[0].props.invoiceId, record.paymentId)
 		assert.notEqual(previews[0].props.invoiceId, Number(record.sourceRecordId))
 		assert.equal(previews[0].props.documentNumber, record.invoiceNo)
+		assert.equal(
+			page.nodes.filter(node => node.type === "SupplierInvoiceAttachmentViewer").length,
+			0
+		)
 		assert.match(page.text, /Paid invoice/)
 		assert.match(page.text, new RegExp(`Test journal entry ${record.id}`))
 		page.close()
@@ -367,18 +387,135 @@ test("manual or unresolved entries do not guess an invoice from its printed numb
 	}
 })
 
-test("purchases and cash disbursements retain their journal details without an invoice pane", () => {
-	for (const [kind, journalKind] of [
-		["purchases-book-journal", "purchases_book"],
-		["cash-disbursements-journal", "cash_disbursements"],
-	]) {
-		const purchase = row(9, 41, { documentType: "purchase", journalKind })
-		const page = mount([purchase], kind)
-		page.view(purchase)
-		assert.match(page.text, /Test journal entry 9/)
-		assert.doesNotMatch(page.text, /Source invoice|Paid invoice/)
+test("Purchases View opens the uploaded supplier invoice for the exact selected journal entry", () => {
+	const first = purchase(21, 701),
+		second = purchase(22, 702)
+	const page = mount([first, second], "purchases-book-journal")
+	assert.equal(page.nodes.filter(node => node.type === "SupplierInvoiceAttachmentViewer").length, 0)
+	for (const record of [first, second]) {
+		page.view(record)
+		const viewers = page.nodes.filter(node => node.type === "SupplierInvoiceAttachmentViewer")
+		assert.equal(viewers.length, 1)
+		assert.equal(viewers[0].props.bookSourceId, record.id)
+		assert.notEqual(viewers[0].props.bookSourceId, record.sourcePurchaseInvoiceId)
 		assert.equal(page.nodes.filter(node => node.type === "InvoicePdfPreview").length, 0)
+		assert.match(page.text, /Supplier invoice/)
+		assert.match(page.text, new RegExp(`Test journal entry ${record.id}`))
+		page.close()
+		assert.equal(
+			page.nodes.filter(node => node.type === "SupplierInvoiceAttachmentViewer").length,
+			0
+		)
+	}
+	assert.equal(page.writes.length, 0)
+	assert.equal(page.navigation.length, 0)
+})
+
+test("Purchases View does not infer an upload link from a source record, sales ID, or invoice number", () => {
+	const linked = purchase(21, 701)
+	for (const sourcePurchaseInvoiceId of [
+		null,
+		undefined,
+		0,
+		-1,
+		"701",
+		701.5,
+		Number.MAX_SAFE_INTEGER + 1,
+	]) {
+		const unresolved = purchase(22, sourcePurchaseInvoiceId, {
+			sourceRecordId: "701",
+			sourceInvoiceId: 701,
+			invoiceNo: "701",
+		})
+		const page = mount([linked, unresolved], "purchases-book-journal")
+		page.view(linked)
+		assert.equal(
+			page.nodes.filter(node => node.type === "SupplierInvoiceAttachmentViewer").length,
+			1
+		)
+		page.close()
+		page.view(unresolved)
+		assert.equal(
+			page.nodes.filter(node => node.type === "SupplierInvoiceAttachmentViewer").length,
+			0
+		)
+		assert.equal(page.nodes.filter(node => node.type === "InvoicePdfPreview").length, 0)
+		const unavailable = page.nodes.find(node => node.props?.role === "status")
+		assert.ok(unavailable, "a missing supplier invoice link is announced accessibly")
+		assert.match(
+			text(unavailable),
+			/No linked purchase invoice is available for this journal entry\./
+		)
+		assert.match(page.text, /Supplier invoice/)
+		assert.match(page.text, /Test journal entry 22/)
 		assert.equal(page.writes.length, 0)
 		assert.equal(page.navigation.length, 0)
+	}
+})
+
+test("unlinked cash disbursements do not substitute a sales or supplier invoice for payment proof", () => {
+	const disbursement = purchase(9, 701, {
+		journalKind: "cash_disbursements",
+		sourceInvoiceId: 41,
+	})
+	const page = mount([disbursement], "cash-disbursements-journal")
+	page.view(disbursement)
+	assert.match(page.text, /Test journal entry 9/)
+	assert.doesNotMatch(page.text, /Source invoice|Paid invoice|Supplier invoice/)
+	assert.equal(page.nodes.filter(node => node.type === "InvoicePdfPreview").length, 0)
+	assert.equal(page.nodes.filter(node => node.type === "SupplierInvoiceAttachmentViewer").length, 0)
+	assert.equal(page.nodes.filter(node => node.type === "PaymentProofAttachmentViewer").length, 0)
+	assert.match(page.text, /No linked purchase payment is available for this journal entry\./)
+	assert.equal(page.writes.length, 0)
+	assert.equal(page.navigation.length, 0)
+})
+
+test("Cash Disbursements View selects proof by the exact journal entry and its trusted voucher link", () => {
+	const first = purchase(31, 701, {
+			journalKind: "cash_disbursements",
+			sourcePaymentVoucherId: 91,
+		}),
+		second = purchase(32, 701, { journalKind: "cash_disbursements", sourcePaymentVoucherId: 92 })
+	const page = mount([first, second], "cash-disbursements-journal")
+	for (const record of [first, second]) {
+		page.view(record)
+		const viewers = page.nodes.filter(node => node.type === "PaymentProofAttachmentViewer")
+		assert.equal(viewers.length, 1)
+		assert.equal(viewers[0].props.bookSourceId, record.id)
+		assert.notEqual(viewers[0].props.bookSourceId, record.sourcePaymentVoucherId)
+		assert.notEqual(viewers[0].props.bookSourceId, record.sourcePurchaseInvoiceId)
+		assert.match(page.text, /Proof of payment/)
+		assert.equal(page.nodes.filter(node => node.type === "InvoicePdfPreview").length, 0)
+		assert.equal(
+			page.nodes.filter(node => node.type === "SupplierInvoiceAttachmentViewer").length,
+			0
+		)
+		page.close()
+		assert.equal(page.nodes.filter(node => node.type === "PaymentProofAttachmentViewer").length, 0)
+	}
+	assert.equal(page.writes.length, 0)
+})
+
+test("Cash Disbursements never guesses proof from sourceRecordId, invoice ID, or a printed reference", () => {
+	for (const sourcePaymentVoucherId of [
+		null,
+		undefined,
+		0,
+		-1,
+		"91",
+		91.5,
+		Number.MAX_SAFE_INTEGER + 1,
+	]) {
+		const record = purchase(31, 91, {
+			journalKind: "cash_disbursements",
+			sourcePaymentVoucherId,
+			sourceRecordId: "91",
+			sourceInvoiceId: 91,
+		})
+		const page = mount([record], "cash-disbursements-journal")
+		page.view(record)
+		assert.equal(page.nodes.filter(node => node.type === "PaymentProofAttachmentViewer").length, 0)
+		assert.match(page.text, /No linked purchase payment is available for this journal entry\./)
+		assert.equal(page.writes.length, 0)
 	}
 })

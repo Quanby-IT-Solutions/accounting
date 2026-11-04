@@ -42,6 +42,8 @@ export const LooseleafSourceDocumentSchema = z.object({
 	sourceModule: z.string().nullable(),
 	sourceRecordId: z.string().nullable(),
 	sourceInvoiceId: z.number().int().positive().nullable().optional(),
+	sourcePurchaseInvoiceId: z.number().int().positive().nullable().optional(),
+	sourcePaymentVoucherId: z.number().int().positive().nullable().optional(),
 	postingStatus: z.string(),
 	canonicalJournalEntryId: z.number().int().positive().nullable(),
 	reversalOfId: z.number().int().positive().nullable(),

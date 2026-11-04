@@ -353,6 +353,111 @@ describe("looseleaf source register integrity", () => {
 	})
 })
 
+describe("cash disbursement proof source identity", () => {
+	it.each(["posted", "reversed"])(
+		"reads a %s payment proof through its voucher, preserving journal values",
+		async postingStatus => {
+			const { service, db } = fixture([
+				{
+					document: {
+						...record,
+						documentType: "purchase",
+						journalKind: "cash_disbursements",
+						postingStatus,
+						sourceModule: "accounts-payable",
+						sourceRecordId: "91",
+					},
+					invoice: null,
+					sourcePurchaseInvoiceId: 701,
+					sourcePaymentVoucherId: 91,
+				},
+			])
+			const attachment = {
+				attachmentKey: "proof-key",
+				fileName: "proof.pdf",
+				contentType: "application/pdf",
+				size: 100,
+			}
+			const voucherQuery = query([attachment])
+			db.select.mockReturnValueOnce(voucherQuery)
+			await expect(service.getCashDisbursementPaymentProof(7, "actor")).resolves.toEqual({
+				companyId: company.id,
+				attachment,
+			})
+			const filter = new PgDialect().sqlToQuery(voucherQuery.where.mock.calls[0][0])
+			expect(filter.params).toEqual(expect.arrayContaining([91, company.id, "paid", "reversed"]))
+			expect(filter.params).not.toContain(701)
+			expect(db.update).not.toHaveBeenCalled()
+			expect(db.insert).not.toHaveBeenCalled()
+		}
+	)
+	it("resolves only company-scoped paid vouchers for Cash Disbursements, including reversals", async () => {
+		const { service, selections } = fixture()
+		await service.list({}, "actor")
+		const join = new PgDialect().sqlToQuery(selections[2]!.leftJoin.mock.calls[5][1])
+		expect(join.sql).toContain(
+			'"linked_payment_voucher"."company_id" = "looseleaf_source_documents"."company_id"'
+		)
+		expect(join.sql).toContain("accounts-payable-reversal")
+		expect(join.sql).toContain('"original_book_source"."source_record_id"')
+		expect(join.sql).not.toContain("invoice_no")
+		expect(join.params).toEqual(
+			expect.arrayContaining(["paid", "reversed", "purchase", "cash_disbursements"])
+		)
+	})
+	it.each([
+		{ documentType: "sale" },
+		{ journalKind: "purchases_book" },
+		{ journalKind: "cash_receipts" },
+		{ postingStatus: "draft" },
+		{ sourcePaymentVoucherId: null },
+	])("rejects ineligible or unlinked journal records: %j", async changes => {
+		const { sourcePaymentVoucherId = 91, ...documentChanges } = changes as Record<string, unknown>
+		const { service, db } = fixture([
+			{
+				document: {
+					...record,
+					documentType: "purchase",
+					journalKind: "cash_disbursements",
+					...documentChanges,
+				},
+				invoice: null,
+				sourcePaymentVoucherId,
+			},
+		])
+		await expect(service.getCashDisbursementPaymentProof(7, "actor")).rejects.toThrow(
+			NotFoundException
+		)
+		expect(db.select).toHaveBeenCalledTimes(3)
+	})
+	it("keeps older payments with no proof distinct from missing vouchers", async () => {
+		const { service, db } = fixture([
+			{
+				document: { ...record, documentType: "purchase", journalKind: "cash_disbursements" },
+				invoice: null,
+				sourcePaymentVoucherId: 91,
+			},
+		])
+		db.select.mockReturnValueOnce(
+			query([{ attachmentKey: null, fileName: null, contentType: null, size: null }])
+		)
+		await expect(service.getCashDisbursementPaymentProof(7, "actor")).resolves.toEqual({
+			companyId: company.id,
+			attachment: null,
+		})
+	})
+	it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+		"rejects invalid record identity %s before lookup",
+		async id => {
+			const { service, db } = fixture()
+			await expect(service.getCashDisbursementPaymentProof(id, "actor")).rejects.toThrow(
+				BadRequestException
+			)
+			expect(db.select).not.toHaveBeenCalled()
+		}
+	)
+})
+
 describe("signed book projections", () => {
 	it.each(["sale", "purchase"] as const)(
 		"reverses %s gross and VAT without clamping away the movement",
@@ -382,4 +487,138 @@ describe("signed book projections", () => {
 			zeroRatedAmount: "-100.00",
 		})
 	})
+})
+
+describe("Purchases Book supplier invoice identity", () => {
+	const purchase = {
+		...record,
+		documentType: "purchase",
+		journalKind: "purchases_book",
+		sourceModule: "accounts-payable",
+		sourceRecordId: "41",
+	}
+
+	it("resolves AP invoice primary keys and reversals only in the Purchases Book", async () => {
+		const { service, selections } = fixture()
+		await service.list({}, "actor")
+		const link = new PgDialect().sqlToQuery(selections[2]!.leftJoin.mock.calls[4][1])
+		expect(link.sql).toContain(
+			'"linked_purchase_invoice"."company_id" = "looseleaf_source_documents"."company_id"'
+		)
+		expect(link.params).toEqual(
+			expect.arrayContaining(["purchase", "purchases_book", "posted", "reversed"])
+		)
+		expect(link.sql).toContain("IN ('accounts-payable', 'accounts-payable-reversal')")
+		expect(link.sql).toContain('"original_book_source"."source_record_id"')
+		expect(link.sql).toContain('"original_book_source"."journal_kind" = \'purchases_book\'')
+		expect(link.sql).toContain("~ '^[0-9]{1,10}$'")
+		expect(link.sql).not.toContain("invoice_no")
+	})
+
+	it.each([
+		{ sourceModule: "accounts-payable", postingStatus: "posted", grossAmount: "1120.00" },
+		{
+			sourceModule: "accounts-payable-reversal",
+			postingStatus: "posted",
+			grossAmount: "-1120.00",
+			reversalOfId: 6,
+		},
+		{ sourceModule: "accounts-payable", postingStatus: "reversed", grossAmount: "1120.00" },
+	])("resolves the same AP supplier invoice for its eligible movement: %j", async changes => {
+		const { service } = fixture([
+			{ document: { ...purchase, ...changes }, invoice: null, sourcePurchaseInvoiceId: 41 },
+		])
+		await expect(service.resolvePurchasesBookInvoice(7, "actor")).resolves.toEqual({
+			companyId: company.id,
+			purchaseInvoiceId: 41,
+		})
+	})
+
+	it.each([
+		{ label: "manual", sourceModule: null, sourceRecordId: null },
+		{ label: "imported", sourceModule: "seeded-vat-book", sourceRecordId: "41" },
+		{ label: "malformed", sourceModule: "accounts-payable", sourceRecordId: "41;DROP" },
+		{ label: "foreign AP invoice", sourceModule: "accounts-payable", sourceRecordId: "42" },
+		{ label: "unposted AP invoice", sourceModule: "accounts-payable", sourceRecordId: "43" },
+	])("does not guess a supplier attachment for a $label movement", async changes => {
+		const { service } = fixture([
+			{ document: { ...purchase, ...changes }, invoice: null, sourcePurchaseInvoiceId: null },
+		])
+		await expect(service.resolvePurchasesBookInvoice(7, "actor")).rejects.toThrow(NotFoundException)
+	})
+
+	it.each([
+		{ documentType: "sale" },
+		{ journalKind: "sales_book" },
+		{ journalKind: "cash_disbursements", sourceRecordId: "41" },
+		{ postingStatus: "unposted" },
+		{ postingStatus: "draft" },
+	])("rejects sales, voucher identities and unposted movements: %j", async changes => {
+		const { service } = fixture([
+			{ document: { ...purchase, ...changes }, invoice: null, sourcePurchaseInvoiceId: 41 },
+		])
+		await expect(service.resolvePurchasesBookInvoice(7, "actor")).rejects.toThrow(NotFoundException)
+	})
+
+	it("preserves purchase VAT math while adding supplier source identity", async () => {
+		const { service } = fixture([
+			{ document: purchase, invoice: null, sourcePurchaseInvoiceId: 41 },
+		])
+		expect(await service.get(7, "actor")).toMatchObject({
+			sourceInvoiceId: null,
+			sourcePurchaseInvoiceId: 41,
+			...projectLooseleafDocument(purchase as never),
+		})
+	})
+
+	it("reads attachment fields only from the resolved same-company posted AP row", async () => {
+		const { service, db } = fixture([
+			{ document: purchase, invoice: null, sourcePurchaseInvoiceId: 41 },
+		])
+		const attachment = {
+			attachmentKey:
+				"companies/company-a/supplier-invoices/11111111-1111-4111-8111-111111111111.pdf",
+			attachmentUrl: "/upload/file?key=ignored-by-controller",
+			fileName: "invoice.pdf",
+			contentType: "application/pdf",
+			size: 20,
+		}
+		const attachmentQuery = query([attachment])
+		db.select.mockReturnValueOnce(attachmentQuery)
+		await expect(service.getPurchasesBookInvoiceAttachment(7, "actor")).resolves.toEqual({
+			companyId: company.id,
+			attachment,
+		})
+		const filter = new PgDialect().sqlToQuery(attachmentQuery.where.mock.calls[0][0])
+		expect(filter.params).toEqual(expect.arrayContaining([41, company.id, "posted", "reversed"]))
+	})
+
+	it("distinguishes a linked supplier invoice without an upload from an unavailable AP invoice", async () => {
+		for (const rows of [[{ attachmentKey: null }], []]) {
+			const { service, db } = fixture([
+				{ document: purchase, invoice: null, sourcePurchaseInvoiceId: 41 },
+			])
+			db.select.mockReturnValueOnce(query(rows))
+			if (rows.length)
+				await expect(service.getPurchasesBookInvoiceAttachment(7, "actor")).resolves.toEqual({
+					companyId: company.id,
+					attachment: null,
+				})
+			else
+				await expect(service.getPurchasesBookInvoiceAttachment(7, "actor")).rejects.toThrow(
+					NotFoundException
+				)
+		}
+	})
+
+	it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+		"rejects malformed Purchases Book ID %s",
+		async id => {
+			const { service, db } = fixture()
+			await expect(service.resolvePurchasesBookInvoice(id, "actor")).rejects.toThrow(
+				BadRequestException
+			)
+			expect(db.select).not.toHaveBeenCalled()
+		}
+	)
 })

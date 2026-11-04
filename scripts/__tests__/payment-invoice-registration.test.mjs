@@ -38,7 +38,8 @@ function load(path, imports, globals = {}) {
 					name.endsWith("/finance-summary-strip") ||
 					name.endsWith("/module-loading-skeleton") ||
 					name.endsWith("/source-document-ocr-dialog") ||
-					name.endsWith("/table-skeleton-rows")
+					name.endsWith("/table-skeleton-rows") ||
+					name.endsWith("/stored-document-viewer")
 				)
 					return names
 				throw new Error(`Unexpected payment page import: ${name}`)
@@ -50,7 +51,8 @@ function load(path, imports, globals = {}) {
 const template = load("packages/contracts/src/receipt-template.ts", {})
 function nodes(value) {
 	if (Array.isArray(value)) return value.flatMap(nodes)
-	if (!value || typeof value !== "object") return []
+	if (!value || typeof value !== "object" || (value.type === "Dialog" && !value.props.open))
+		return []
 	return [value, ...nodes(value.props?.children)]
 }
 function text(value) {
@@ -200,6 +202,12 @@ async function mount({
 				extractAppRoleOrDefault: () => "admin",
 			},
 			"@/core/lib/utils": { getApiUrl: () => "/api" },
+			"@/features/accounts-payable/lib/payment-proof-attachment": {
+				createPaymentProofAttachmentUploader: () => async () => {
+					throw new Error("Unexpected purchase payment proof upload")
+				},
+				validatePaymentProofFile: () => null,
+			},
 			"@/services/better-auth/auth-client": {
 				authClient: {
 					useSession: () => ({
@@ -302,11 +310,14 @@ async function mount({
 		},
 		async file(index) {
 			const action = nodes(tree).filter(node => node.type === "DataTableRowActions")[index]
-			action.props.customActions.find(item => item.label === "File").onClick(action.props.row)
+			action.props.customActions
+				.find(item => item.label === "Receipt file")
+				.onClick(action.props.row)
 			render()
 			await flush()
 		},
 		preview: () => nodes(tree).find(node => node.type === "ReceiptDocument"),
+		archives: () => nodes(tree).filter(node => node.type === "StoredDocumentViewer"),
 		html() {
 			const paper = this.preview()
 			assert.ok(paper)
@@ -321,65 +332,55 @@ async function mount({
 	}
 }
 
+// Issued receipts are immutable stored documents; current company templates must not rebuild them.
 for (const registration of ["non_vat", "vat", "unconfigured"]) {
-	test(`payment detail and PDF export use the company's ${registration} registration with zero VAT totals`, async () => {
+	test(`saved payment receipts use their payment identity for ${registration} companies`, async () => {
 		const page = await mount({ registration })
 		await page.select(0)
-		const paper = page.preview()
-		assert.equal(paper.props.receipt.sellerVatRegistrationType, registration)
-		assert.equal(paper.props.receipt.companyId, "company-a")
-		assert.equal(paper.props.receipt.documentNo, "000001")
-		assert.equal(paper.props.receipt.documentLabel, "Sales Invoice")
-		assert.equal(paper.props.template.templateType, "vat_invoice")
-		assert.equal(paper.props.receipt.outputVat, 0)
-		await page.export()
-		assert.deepEqual(page.downloads, ["000001.pdf"])
-		for (const html of [page.html(), page.hosts.at(-1).innerHTML]) {
-			if (registration === "non_vat") assert.match(html, /NON-VAT REGISTERED TIN 123-456-789-00000/)
-			else if (registration === "vat") {
-				assert.match(html, /VAT REGISTERED TIN/)
-				assert.doesNotMatch(html, /NON-VAT REGISTERED TIN/)
-			} else assert.doesNotMatch(html, /(?:NON-VAT|VAT) REGISTERED TIN/)
-		}
+		const stored = page.archives().at(-1)
+		assert.ok(stored)
+		assert.equal(stored.props.paymentId, 1)
+		assert.equal(stored.props.invoiceId, undefined)
+		assert.equal(page.preview(), undefined)
+		assert.equal(page.downloads.length, 0)
 		assert.equal(page.mutations.length, 0)
-		assert.ok(page.requests.every(item => item.template !== "quanby-company-demo"))
 	})
 }
 
-test("an authoritative invoice preview overrides an older VAT template for the same client", async () => {
+test("changing the current VAT template cannot rebuild an issued payment receipt", async () => {
 	const page = await mount({
 		templateData: settings("company-a", "vat"),
 		previewData: preview(1, "non_vat"),
 	})
 	await page.select(0)
-	assert.match(page.html(), /NON-VAT REGISTERED TIN/)
-	await page.export()
-	assert.match(page.hosts.at(-1).innerHTML, /NON-VAT REGISTERED TIN/)
+	page.state.templateData = settings("company-a", "non_vat")
+	page.render()
+	await page.flush()
+	assert.equal(page.archives().at(-1).props.paymentId, 1)
+	assert.equal(page.preview(), undefined)
+	assert.equal(page.mutations.length, 0)
 })
 
-test("while the API preview loads, the invoice fallback uses the client's saved Non-VAT template identity", async () => {
+test("an issued receipt remains available while the mutable invoice preview loads", async () => {
 	const page = await mount({ previewData: null })
 	await page.select(0)
-	assert.match(page.html(), /NON-VAT REGISTERED TIN 123-456-789-00000/)
-	assert.equal(page.preview().props.receipt.sellerRegisteredName, "Saved Client")
-	await page.export()
-	assert.match(page.hosts.at(-1).innerHTML, /NON-VAT REGISTERED TIN/)
+	assert.equal(page.archives().at(-1).props.paymentId, 1)
+	assert.equal(page.preview(), undefined)
 })
 
-test("late details and preview responses cannot replace the newly selected payment's invoice", async () => {
+test("late payment and invoice details cannot change the selected receipt identity", async () => {
 	const page = await mount({ invoices: [invoice(1), invoice(2)] })
 	await page.select(0)
 	page.state.detailData = payment(1, 1)
 	page.state.invoiceData = invoice(1)
 	page.state.previewData = preview(1, "vat")
 	await page.select(1)
-	assert.equal(page.preview().props.receipt.documentNo, "000002")
-	assert.match(page.html(), /NON-VAT REGISTERED TIN/)
-	await page.export()
-	assert.deepEqual(page.downloads, ["000002.pdf"])
+	assert.equal(page.archives().at(-1).props.paymentId, 2)
+	assert.equal(page.preview(), undefined)
+	assert.equal(page.mutations.length, 0)
 })
 
-test("a late template for another company cannot leak branding or VAT registration", async () => {
+test("a stale company template cannot supply receipt branding or document bytes", async () => {
 	const page = await mount({
 		companyId: "company-b",
 		invoices: [invoice(2, "company-b")],
@@ -387,28 +388,21 @@ test("a late template for another company cannot leak branding or VAT registrati
 		previewData: null,
 	})
 	await page.select(0)
-	assert.equal(page.preview().props.receipt.companyId, "company-b")
-	assert.equal(page.preview().props.receipt.sellerVatRegistrationType, "unconfigured")
-	assert.doesNotMatch(page.html(), /Saved Client|Client Brand|VAT REGISTERED TIN/)
-	page.state.templateData = settings("company-b", "non_vat")
-	page.render()
-	await page.flush()
-	assert.match(page.html(), /NON-VAT REGISTERED TIN/)
-	assert.ok(page.requests.some(item => item.template === "company-b"))
+	assert.equal(page.archives().at(-1).props.paymentId, 1)
+	assert.equal(page.preview(), undefined)
+	assert.equal(page.downloads.length, 0)
 })
 
-test("opening a different invoice file does not reuse the payment detail's older invoice", async () => {
+test("the File action opens the exact payment receipt rather than the older invoice", async () => {
 	const page = await mount({ invoices: [invoice(1), invoice(2)] })
 	await page.select(0)
-	page.state.previewData = preview(2, "non_vat")
 	await page.file(1)
-	assert.equal(page.preview().props.receipt.documentNo, "000002")
-	assert.match(page.html(), /NON-VAT REGISTERED TIN/)
-	await page.export()
-	assert.deepEqual(page.downloads, ["000002.pdf"])
+	assert.equal(page.archives().at(-1).props.paymentId, 2)
+	assert.equal(page.archives().at(-1).props.invoiceId, undefined)
+	assert.equal(page.mutations.length, 0)
 })
 
-test("cached invoice and preview data from a previous company are never shown for the current company", async () => {
+test("foreign cached invoice data cannot be rendered as a current receipt", async () => {
 	const page = await mount({
 		companyId: "company-b",
 		invoices: [invoice(1, "company-a")],
