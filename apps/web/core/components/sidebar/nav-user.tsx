@@ -68,7 +68,7 @@ export function NavUser({ session }: { session: AuthSession }) {
 					</DropdownMenuTrigger>
 
 					<DropdownMenuContent
-						className="border-border/70 w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-xl shadow-[0_20px_40px_-30px_rgba(20,26,78,0.4)]"
+						className="border-border/70 w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-xl"
 						side={isMobile ? "bottom" : "right"}
 						align="end"
 						sideOffset={4}

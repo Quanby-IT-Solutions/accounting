@@ -16,6 +16,8 @@ import {
 } from "@/services/realtime/socket-client"
 import { useOfflineWorkspace } from "@/features/offline/components/offline-provider"
 
+import styles from "./connection-status.module.css"
+
 function subscribeToConnectionChanges(onChange: () => void) {
 	window.addEventListener("online", onChange)
 	window.addEventListener("offline", onChange)
@@ -49,6 +51,7 @@ export function ConnectionStatus() {
 		getConnectionSnapshot,
 		getServerSnapshot
 	)
+	const state = online === null ? "checking" : online ? "online" : "offline"
 	const label = online === null ? "Checking" : online ? "Online" : "Offline"
 	const description =
 		online === null
@@ -70,7 +73,8 @@ export function ConnectionStatus() {
 			<PopoverTrigger
 				aria-label="Network connection and saved workspace"
 				title={description}
-				className="border-border bg-muted/45 hover:bg-muted focus-visible:ring-ring inline-flex h-9 shrink-0 items-center gap-1 rounded-[10px] border px-2.5 transition-colors outline-none focus-visible:ring-2"
+				className={styles.trigger}
+				data-state={state}
 			>
 				<span
 					role="status"
@@ -78,27 +82,13 @@ export function ConnectionStatus() {
 					aria-live="polite"
 					aria-atomic="true"
 					aria-busy={online === null}
-					className={`inline-flex shrink-0 items-center justify-center gap-2 text-[11px] font-medium whitespace-nowrap ${
-						online === false ? "text-red-700 dark:text-red-400" : "text-muted-foreground"
-					}`}
+					className={styles.status}
 				>
-					<span
-						aria-hidden="true"
-						className={`size-2 shrink-0 rounded-full ${
-							online === null
-								? "bg-muted-foreground"
-								: online
-									? "bg-emerald-600 dark:bg-emerald-400"
-									: "bg-red-600 dark:bg-red-400"
-						}`}
-					/>
-					<span className="hidden sm:inline">{label}</span>
+					<span aria-hidden="true" className={styles.dot} />
+					<span className={styles.label}>{label}</span>
 				</span>
 				{pending > 0 ? (
-					<span
-						className="bg-muted text-muted-foreground rounded px-1 text-[10px]"
-						aria-label={`${pending} unsynced drafts`}
-					>
+					<span className={styles.pending} aria-label={`${pending} unsynced drafts`}>
 						{pending}
 					</span>
 				) : null}

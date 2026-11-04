@@ -28,9 +28,9 @@
 	--landing-heading-font: "Landing Roobert", "Landing Inter", sans-serif;
 	--landing-radius: var(--radius);
 	--landing-control-radius: var(--landing-radius);
-	--landing-content-width: 1256px;
-	--landing-page-gutter: 64px;
-	--landing-section-gap: clamp(72px, 7.2vw, 104px);
+	--landing-content-width: 78rem;
+	--landing-page-gutter: 1.25rem;
+	--landing-section-gap: var(--landing-rhythm);
 	--landing-ink: var(--foreground);
 	--landing-muted: color-mix(in oklch, var(--foreground) 72%, var(--background));
 	--landing-action: var(--primary);
@@ -62,19 +62,21 @@
 	scroll-padding-block-start: var(--landing-header-height);
 	scroll-behavior: smooth;
 	font-family: var(--landing-font);
-	font-size: 16px;
+	font-size: var(--type-lg);
 	font-weight: 400;
 	line-height: 1.5;
 	letter-spacing: normal;
 	color: var(--landing-ink);
-	background: var(--landing-bg);
+	background-color: var(--landing-bg);
+	background-image: var(--landing-dots);
+	background-size: 1.15rem 1.15rem;
 }
 :global(.dark) .shell {
 	--landing-glow-blue: color-mix(in oklch, var(--primary) 15%, transparent);
 	--landing-glow-navy: color-mix(in oklch, var(--brand-navy) 14%, transparent);
 	--landing-panel-bg: color-mix(in oklch, var(--brand-navy) 14%, var(--card));
 	--landing-surface-shadow:
-		0 1px 2px #00000030, 0 20px 48px -26px #00000080,
+		0 1px 2px var(--shadow-ink), 0 20px 48px -26px var(--shadow-ink),
 		inset 0 1px 0 color-mix(in oklch, var(--foreground) 7%, transparent);
 }
 .shell a {
@@ -130,51 +132,71 @@
 .skipLink:focus {
 	top: 12px;
 }
+.announcementWrap {
+	margin: 0;
+	background: var(--brand-navy);
+	text-align: center;
+}
+.announcement {
+	display: inline-flex;
+	padding: 0.45rem 1rem;
+	color: var(--auth-rail-foreground);
+	font-size: var(--type-sm);
+	line-height: 1.4;
+}
 .header {
 	position: sticky;
 	top: 0;
 	z-index: 40;
 	width: 100%;
-	padding: 20px var(--landing-page-gutter) 0;
-	margin-bottom: -94px;
+	padding: 0.65rem var(--landing-page-gutter) 0.75rem;
+	border-bottom: 1px solid var(--border);
+	background: var(--background);
 	pointer-events: none;
 }
 .navInner {
-	display: flex;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
 	align-items: center;
-	justify-content: space-between;
-	gap: 24px;
-	width: min(100%, 1128px);
-	min-height: 74px;
+	gap: 1rem;
+	width: min(100%, var(--landing-content-width));
+	min-height: 3.25rem;
 	margin-inline: auto;
-	padding: 14px 20px;
-	border: 1px solid var(--landing-surface-border);
-	border-radius: var(--landing-radius);
-	background: color-mix(in oklch, var(--landing-bg) 94%, transparent);
-	box-shadow: var(--landing-surface-shadow);
-	backdrop-filter: blur(18px);
 	pointer-events: auto;
 }
 .brand {
-	flex: 0 1 340px;
+	grid-column: 1;
+	justify-self: start;
 	min-width: 0;
+	max-width: 18rem;
 	color: var(--landing-ink);
 }
 .brand [data-slot="qaccounting-brand"] {
 	max-width: 100%;
 }
+.brand [data-slot="brand-logo"] {
+	width: 2.25rem;
+	height: 2.25rem;
+	border-radius: 0.7rem;
+}
 .brand [data-slot="brand-name"] {
-	line-height: 1.2;
+	font-size: var(--type-sm);
+	line-height: 1.25;
+}
+.brand [data-slot="brand-tagline"] {
+	display: none;
 }
 .desktopNav {
+	grid-column: 2;
 	display: flex;
 	align-items: center;
-	gap: 4px;
+	justify-content: center;
+	gap: 0.15rem;
 }
 .desktopNav a {
-	padding: 9px 13px;
+	padding: 0.5rem 0.75rem;
 	color: var(--landing-muted);
-	font-size: 13px;
+	font-size: var(--type-md);
 	white-space: nowrap;
 	transition: color 180ms;
 }
@@ -183,10 +205,12 @@
 	color: var(--landing-action);
 }
 .navActions {
+	grid-column: 3;
 	display: flex;
 	flex-shrink: 0;
 	align-items: center;
-	gap: 13px;
+	justify-self: end;
+	gap: 0.35rem;
 }
 .themeToggle,
 .menuToggle {
@@ -218,21 +242,40 @@
 :global(.dark) .moonIcon {
 	display: none;
 }
-.signIn {
+.loginLink,
+.getStarted {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	gap: 18px;
-	padding: 10px 16px;
-	border-radius: var(--landing-control-radius);
-	color: var(--landing-bg);
-	background: var(--landing-ink);
-	font-size: 13px;
+	min-height: 2.4rem;
+	padding: 0.45rem 0.95rem;
+	border-radius: calc(var(--radius) + 0.5rem);
+	font-size: var(--type-md);
+	font-weight: 600;
 	white-space: nowrap;
 }
-.signIn svg {
-	width: 15px;
-	height: 15px;
+.loginLink {
+	color: var(--foreground);
+	background: transparent;
+}
+.loginLink:hover {
+	color: var(--primary);
+}
+.seePlatform,
+.getStarted {
+	border-radius: 0.55rem;
+}
+.seePlatform {
+	background: var(--brand-gold);
+	color: var(--landing-gold-foreground);
+}
+.getStarted {
+	background: var(--brand-navy);
+	color: var(--auth-rail-foreground);
+}
+.seePlatform:hover,
+.getStarted:hover {
+	filter: brightness(0.96);
 }
 .menuToggle {
 	display: none;
@@ -254,43 +297,30 @@
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	padding: 16px 0;
+	padding: 1rem 0;
 	border-bottom: 1px solid var(--landing-line);
 	color: var(--landing-ink);
-	font-size: 15px;
+	font-size: var(--type-15);
 }
 .hero {
 	position: relative;
-	isolation: isolate;
-	padding: 152px 0 56px;
+	padding: 1.75rem 0 0.5rem;
 	overflow: clip;
+	text-align: left;
 }
-.hero::before {
-	position: absolute;
-	z-index: -2;
-	inset: 0;
-	content: "";
-	background: radial-gradient(ellipse at 75% 55%, var(--landing-glow-blue), transparent 62%);
-	pointer-events: none;
-}
-.hero::after {
-	position: absolute;
-	z-index: -1;
-	inset: auto 0 0;
-	height: 38%;
-	content: "";
-	background-image: linear-gradient(
-		90deg,
-		transparent calc(50% - 0.5px),
-		var(--landing-glow-edge) 50%,
-		transparent calc(50% + 0.5px)
-	);
-	background-size: 160px 100%;
-	mask-image: linear-gradient(transparent, #000 92%);
-	opacity: 0.2;
-	pointer-events: none;
+.heroGrid {
+	display: grid;
+	gap: 1.15rem;
+	width: min(100%, var(--landing-content-width));
+	margin-inline: auto;
+	padding-inline: var(--landing-page-gutter);
 }
 .heroContent {
+	position: relative;
+	min-width: 0;
+	text-align: left;
+}
+.heroVisual {
 	position: relative;
 	min-width: 0;
 	text-align: left;
@@ -301,66 +331,68 @@
 	margin-inline: auto;
 	padding-inline: var(--landing-page-gutter);
 }
-.heroLayout {
-	display: grid;
-	grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
-	align-items: center;
-	gap: 36px;
-}
-.heroVisual {
-	position: relative;
-	min-width: 0;
-	width: 100%;
-	pointer-events: none;
-}
-.heroVisual::before {
-	position: absolute;
-	z-index: -1;
-	inset: 5% -8%;
-	content: "";
-	background:
-		radial-gradient(
-			ellipse at 35% 65%,
-			color-mix(in oklch, var(--primary) 20%, transparent),
-			transparent 55%
-		),
-		radial-gradient(ellipse at 72% 35%, var(--landing-glow-navy), transparent 60%);
-	filter: blur(32px);
-}
-.heroEyebrow {
-	margin: 0 0 26px;
-	font-size: 12px;
-	font-weight: 500;
-	letter-spacing: 0.13em;
-	text-transform: uppercase;
-	color: var(--landing-action);
+.heroStage {
+	width: min(100%, 72rem);
+	margin: 3rem auto 0;
 }
 .heroContent h1 {
 	margin: 0;
-	font-size: clamp(46px, 4.8vw, 68px);
+	font-size: var(--type-hero);
 	font-weight: 500;
 	letter-spacing: -0.045em;
-	line-height: 1.08;
+	line-height: 0.98;
 }
 .heroContent h1 > span {
 	display: block;
 }
 .heroContent h1 > .heroSaleLine {
+	display: block;
+	font-family: var(--landing-heading-font);
+	font-weight: 500;
+	text-align: left;
+}
+.signupBar {
 	display: flex;
 	flex-wrap: wrap;
-	justify-content: flex-start;
-	column-gap: 0.24em;
+	align-items: center;
+	gap: 0.5rem;
+	max-width: 32rem;
+	margin-top: 1.5rem;
+	border: 1px solid var(--border);
+	border-radius: 0.7rem;
+	background: var(--background);
+	padding: 0.35rem;
+}
+.signupPrompt {
+	flex: 1;
+	min-width: 12rem;
+	padding: 0.55rem 0.8rem;
+	color: var(--muted-foreground);
+	font-size: var(--type-base);
+	text-align: left;
+}
+.signupAction {
+	display: inline-flex;
+	align-items: center;
+	border-radius: 0.5rem;
+	background: var(--brand-gold);
+	padding: 0.65rem 1rem;
+	color: var(--landing-gold-foreground);
+	font-size: var(--type-sm);
+	font-weight: 700;
 }
 .heroSaleLine > span {
 	white-space: nowrap;
 }
 .heroTitleSecond {
-	color: var(--landing-action);
+	font-family: var(--landing-font);
+	font-weight: 400;
+	color: var(--landing-ink);
 }
 .heroSubtitle {
-	max-width: 465px;
-	margin: 26px 0 0;
-	font-size: 17px;
+	max-width: 34rem;
+	margin: 1.4rem 0 0;
+	font-size: var(--type-xl);
 	font-weight: 400;
 	line-height: 1.7;
 	color: var(--landing-muted);
@@ -371,8 +403,8 @@
 	align-items: center;
 	justify-content: flex-start;
 	flex-wrap: wrap;
-	gap: 12px;
-	margin-top: 30px;
+	gap: 0.75rem;
+	margin-top: 1.7rem;
 }
 .heroPrimary,
 .heroSecondary,
@@ -380,12 +412,12 @@
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	gap: 24px;
-	min-height: 50px;
-	padding: 14px 22px;
+	gap: 0.6rem;
+	min-height: 3rem;
+	padding: 0.8rem 1.35rem;
 	border: 1px solid transparent;
-	border-radius: var(--landing-control-radius);
-	font-size: 14px;
+	border-radius: calc(var(--radius) + 0.6rem);
+	font-size: var(--type-base);
 	font-weight: 500;
 	white-space: nowrap;
 	transition:
@@ -394,16 +426,13 @@
 		border-color 220ms ease;
 }
 .heroPrimary {
-	background: color-mix(in oklch, var(--primary) 84%, #000);
+	background: var(--primary);
 	color: var(--primary-foreground);
-	box-shadow:
-		inset 0 1px 0 #ffffff30,
-		0 5px 14px -8px color-mix(in oklch, var(--primary) 45%, transparent);
 }
 .heroSecondary {
-	border-color: var(--landing-surface-border);
+	border-color: var(--border);
 	color: var(--landing-ink);
-	background: var(--landing-bg);
+	background: var(--background);
 }
 .heroPrimary:hover,
 .heroSecondary:hover,
@@ -423,8 +452,8 @@
 	grid-template-columns: repeat(3, minmax(0, 1fr));
 	width: 100%;
 	gap: 40px;
-	margin: 46px 0 0;
-	padding: 28px 0 0;
+	margin: 2.75rem auto 0;
+	padding: 1.75rem 0 0;
 	border-top: 1px solid var(--landing-line);
 	list-style: none;
 	text-align: left;
@@ -446,25 +475,22 @@
 	display: block;
 }
 .heroDetails strong {
-	font-size: 14px;
+	font-size: var(--type-base);
 	font-weight: 500;
 	line-height: 1.6;
 }
 .heroDetails span {
-	margin-top: 4px;
-	font-size: 12px;
+	margin-top: 0.25rem;
+	font-size: var(--type-sm);
 	line-height: 1.6;
 	color: var(--landing-muted);
 }
 .heroNote {
-	max-width: 390px;
-	margin: 25px 0 0;
-	font-size: 11px;
+	max-width: 34rem;
+	margin: 1.1rem 0 0;
+	font-size: var(--type-xs);
 	line-height: 1.6;
 	color: var(--landing-muted);
-}
-.heroNote svg {
-	display: none;
 }
 .finalCta {
 	position: relative;
@@ -491,9 +517,9 @@
 	padding: 76px 40px 36px;
 }
 .ctaEyebrow {
-	margin: 0 0 24px;
+	margin: 0 0 1.5rem;
 	color: var(--landing-action);
-	font-size: 12px;
+	font-size: var(--type-sm);
 	font-weight: 500;
 	letter-spacing: 0.08em;
 	line-height: 1.6;
@@ -501,7 +527,7 @@
 }
 .ctaInner h2 {
 	margin: 0 0 22px;
-	font-size: clamp(36px, 4.2vw, 58px);
+	font-size: var(--type-display);
 	letter-spacing: -0.035em;
 	line-height: 1.15;
 }
@@ -511,7 +537,7 @@
 .ctaDescription {
 	margin: 0;
 	color: var(--landing-muted);
-	font-size: 16px;
+	font-size: var(--type-lg);
 	line-height: 1.7;
 }
 .ctaActions {
@@ -523,15 +549,14 @@
 }
 .primaryButton {
 	color: var(--primary-foreground);
-	background: color-mix(in oklch, var(--primary) 84%, #000);
-	box-shadow: inset 0 1px 0 #ffffff30;
+	background: var(--primary);
 }
 .textLink {
 	display: inline-flex;
 	align-items: center;
 	gap: 15px;
 	color: var(--landing-ink);
-	font-size: 14px;
+	font-size: var(--type-base);
 }
 .textLink svg {
 	width: 17px;
@@ -540,7 +565,7 @@
 .ctaSignature {
 	display: block;
 	margin-top: 52px;
-	font-size: 11px;
+	font-size: var(--type-xs);
 	line-height: 1.6;
 	color: var(--landing-muted);
 }
@@ -559,203 +584,122 @@
 	}
 }
 @media (max-width: 980px) {
-	.heroLayout {
-		grid-template-columns: 1fr;
-		gap: 32px;
-	}
-	.heroContent {
-		width: min(100%, 640px);
-		margin-inline: auto;
-		text-align: center;
-	}
-	.heroContent h1 > .heroSaleLine,
-	.heroActions {
-		justify-content: center;
-	}
-	.heroSubtitle {
-		max-width: 570px;
-		margin-inline: auto;
-	}
-	.heroNote {
-		margin-inline: auto;
-	}
-	.heroVisual {
-		width: min(100%, 620px);
-		margin-inline: auto;
-	}
-	.heroDetails {
-		max-width: 640px;
-		margin-inline: auto;
-	}
-}
-@media (max-width: 900px) {
 	.desktopNav {
 		display: none;
 	}
 	.menuToggle {
 		display: grid;
 	}
-	.hero {
-		padding-top: 144px;
+	.heroGrid {
+		grid-template-columns: 1fr;
+	}
+	.heroContent {
+		text-align: center;
+	}
+	.heroContent h1,
+	.heroContent h1 > .heroSaleLine,
+	.heroSubtitle,
+	.heroNote {
+		text-align: center;
+	}
+	.heroSubtitle,
+	.heroNote {
+		margin-inline: auto;
+	}
+	.heroActions {
+		justify-content: center;
 	}
 	.heroContent h1 {
-		font-size: clamp(44px, 6.8vw, 64px);
+		font-size: var(--type-hero-compact);
+		line-height: 1.05;
 	}
 }
 @media (max-width: 600px) {
 	.shell {
-		--landing-page-gutter: 24px;
-		--landing-section-gap: 64px;
+		--landing-page-gutter: 1.5rem;
+		--landing-section-gap: var(--landing-rhythm);
+	}
+	.announcement {
+		font-size: var(--type-xs);
+		text-align: center;
 	}
 	.header {
-		padding: 12px 12px 0;
-		margin-bottom: -77px;
+		padding: 0.5rem 0.75rem;
 	}
 	.navInner {
-		min-height: 65px;
-		gap: 8px;
-		padding: 10px 12px;
+		min-height: 3rem;
+		gap: 0.4rem;
 	}
-	.navActions {
-		gap: 5px;
+	.brand {
+		max-width: 11rem;
 	}
 	.brand [data-slot="brand-logo"] {
-		width: 32px;
-		height: 32px;
+		width: 2rem;
+		height: 2rem;
 	}
 	.brand [data-slot="brand-name"] {
-		font-size: 12px;
+		font-size: var(--type-xs);
 	}
-	.brand [data-slot="brand-tagline"] {
-		font-size: 6.5px;
-	}
-	.themeToggle,
-	.menuToggle {
-		width: 30px;
-		height: 34px;
-		padding: 7px;
-	}
-	.signIn {
-		padding: 9px 13px;
-		font-size: 12px;
-	}
-	.signIn svg {
+	.seePlatform,
+	.getStarted {
 		display: none;
 	}
+	.signupBar {
+		flex-direction: column;
+		align-items: stretch;
+	}
 	.mobileNav {
-		inset-inline: 12px;
+		inset-inline: 0.75rem;
 	}
 	.hero {
-		padding: 130px 0 48px;
-	}
-	.heroLayout {
-		gap: 24px;
-	}
-	.heroEyebrow {
-		margin-bottom: 23px;
-		font-size: 10px;
-		letter-spacing: 0.1em;
-	}
-	.heroContent h1 {
-		font-size: clamp(34px, 8.7vw, 48px);
-		line-height: 1.13;
+		padding-top: 1.5rem;
 	}
 	.heroSubtitle {
-		margin-top: 23px;
-		font-size: 15px;
-		line-height: 1.7;
-	}
-	.heroActions {
-		gap: 10px;
-		margin-top: 27px;
+		font-size: var(--type-15);
 	}
 	.heroPrimary,
 	.heroSecondary {
-		padding: 13px 16px;
-		gap: 14px;
-		font-size: 13px;
+		font-size: var(--type-md);
 	}
 	.heroDetails {
-		gap: 14px;
-		margin-top: 42px;
-		padding-top: 22px;
+		gap: 0.85rem;
 		text-align: center;
 	}
 	.heroDetails li {
 		align-items: center;
 		flex-direction: column;
-		gap: 8px;
 	}
 	.heroDetails strong {
-		font-size: 11px;
-		line-height: 1.5;
+		font-size: var(--type-xs);
 	}
-	.heroDetails span {
-		font-size: 10px;
-		line-height: 1.6;
-	}
-	.heroDetails svg {
-		width: 18px;
-		height: 18px;
-	}
-	.heroNote {
-		max-width: 270px;
-		margin: 22px auto 0;
-		font-size: 10px;
+	.heroDetails span,
+	.heroNote,
+	.ctaSignature {
+		font-size: var(--type-2xs);
 	}
 	.ctaInner {
-		padding: 52px 24px 28px;
+		padding: 3.25rem 1.5rem 1.75rem;
 	}
 	.ctaInner h2 {
-		font-size: 36px;
+		font-size: var(--type-display);
 	}
 	.ctaDescription {
-		font-size: 14px;
+		font-size: var(--type-base);
 	}
 	.ctaActions {
 		flex-direction: column;
-		gap: 22px;
-	}
-	.ctaSignature {
-		margin-top: 40px;
-		font-size: 10px;
+		gap: 1.25rem;
 	}
 }
 @media (max-width: 360px) {
 	.shell {
-		--landing-page-gutter: 20px;
-	}
-	.navInner {
-		padding-inline: 8px;
-		gap: 3px;
-	}
-	.navActions {
-		gap: 2px;
-	}
-	.brand [data-slot="qaccounting-brand"] {
-		gap: 6px;
-	}
-	.brand [data-slot="brand-logo"] {
-		width: 27px;
-		height: 27px;
-	}
-	.brand [data-slot="brand-name"] {
-		font-size: 11px;
-	}
-	.brand [data-slot="brand-tagline"] {
-		font-size: 5.5px;
-	}
-	.hero {
-		padding-inline: 0;
+		--landing-page-gutter: 1.25rem;
 	}
 	.heroActions {
 		flex-direction: column;
 	}
 	.heroActions > a {
-		min-width: 190px;
-	}
-	.heroDetails {
-		gap: 10px;
+		min-width: 12rem;
 	}
 }
 @media (prefers-reduced-motion: reduce) {

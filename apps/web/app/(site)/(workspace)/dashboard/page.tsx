@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import {
 	Alert02Icon,
@@ -33,6 +33,7 @@ import { useDashboardRoleSnapshotQuery } from "@/features/dashboard/api/use-dash
 import { CompanyDashboardView } from "@/features/dashboard/components/company-dashboard-view"
 import { EnduserDashboard } from "@/features/dashboard/components/enduser-dashboard"
 import { SupplyDashboard } from "@/features/dashboard/components/supply-dashboard"
+import { dashboardGreeting, dashboardPeriod } from "@/features/dashboard/lib/dashboard-greeting"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 
 type DashboardRole = AppRole
@@ -109,10 +110,12 @@ function QuanbyDashboard({
 	activeRole,
 	roleLabel,
 	roleDescription,
+	today,
 }: {
 	activeRole: QuanbyAppRole
 	roleLabel: string
 	roleDescription: string
+	today?: Date
 }) {
 	const dashboardQuery = useCompanyDashboard()
 	if (dashboardQuery.isPending)
@@ -138,6 +141,7 @@ function QuanbyDashboard({
 			roleLabel={roleLabel}
 			roleDescription={roleDescription}
 			data={dashboardQuery.data}
+			today={today}
 		/>
 	)
 }
@@ -155,8 +159,17 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 		!isSessionLoading && !isQuanbyRole
 	)
 
-	const roleLabel = `Welcome back ${sessionName ?? "User"}!`
-	const roleDescription = `Welcome to Quanby Computerized Accounting System. ${roleDescriptionMap[activeRole]}`
+	const [clock, setClock] = useState<Date | null>(null)
+	useEffect(() => {
+		setClock(new Date())
+	}, [])
+	const displayName = sessionName ?? "there"
+	const roleLabel =
+		isQuanbyRole && clock ? dashboardGreeting(clock, displayName) : `Welcome back ${displayName}!`
+	const roleDescription =
+		isQuanbyRole && clock
+			? dashboardPeriod(clock)
+			: `Welcome to Quanby Computerized Accounting System. ${roleDescriptionMap[activeRole]}`
 	const generatedLabel = useMemo(() => {
 		const value = snapshotQuery.data?.generatedAt
 		if (!value) return null
@@ -242,6 +255,7 @@ function RoleDashboard({ forcedRole }: { forcedRole?: DashboardRole }) {
 				activeRole={activeRole}
 				roleLabel={roleLabel}
 				roleDescription={roleDescription}
+				today={clock ?? undefined}
 			/>
 		)
 	}
