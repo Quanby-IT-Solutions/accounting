@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [staging]
+  push:
+    branches: [staging]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  TURBO_TELEMETRY_DISABLED: "1"
+
+# Non-blocking on purpose. `staging` is not a protected branch and these
+# job names are not required status checks, so a red run does not block
+# merge. `continue-on-error` is left unset so each job's conclusion stays
+# the real pass or fail. Do not mark Typecheck, Lint, or Format required
+# until the existing lint and format errors are cleaned up (Phase 5).
+# No secrets. Test jobs are a later phase.
+
+jobs:
+  typecheck:
+    name: Typecheck
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: pnpm typecheck # turbo; builds ^deps first
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: pnpm lint
+      # Phase 0 made package lint scripts check-only. This still fails the
+      # job if a script regresses to --fix and rewrites the tree.
+      - name: Fail on auto-fixable lint issues
+        run: |
+          git diff --exit-code --stat || {
+            echo "::error::eslint --fix changed files. Run 'pnpm lint:fix' locally and commit."; exit 1; }
+
+  format:
+    name: Format
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: pnpm format
+      # Phase 0 made package format scripts `prettier --check`. This still
+      # fails the job if a script regresses to --write and rewrites the tree.
+      - name: Fail on unformatted files
+        run: |
+          git diff --exit-code --stat || {
+            echo "::error::Prettier rewrote files. Run 'pnpm format:fix' locally and commit."; exit 1; }

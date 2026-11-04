@@ -1,0 +1,14 @@
+name: Setup pnpm + Node
+description: Install pnpm (from packageManager), Node (from .nvmrc) and workspace deps
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v6 # reads "packageManager": "pnpm@10.27.0"
+    - uses: actions/setup-node@v7
+      with:
+        node-version-file: .nvmrc
+        cache: pnpm
+    - name: Install
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      run: pnpm install --frozen-lockfile
