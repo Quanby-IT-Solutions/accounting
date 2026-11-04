@@ -66,6 +66,11 @@ installation, see [on-premise setup](docs/onpremise.md). That mode uses its own
 local PostgreSQL database and private file volume; it does not synchronize data
 with the cloud installation.
 
+For local and S3 file copies with durable retries, see [hybrid storage](docs/hybrid-storage.md).
+The [AWS and laptop hybrid setup](docs/hybrid-targets.md) uses each machine's existing root `.env`; no separate hybrid env file is required.
+The existing remote database is retained; [database replication and witness preparation](docs/database-ha.md)
+requires operator setup and does not enable automatic database write failover by itself.
+
 Docker Compose serves the application through one gateway: `https://qaccounting.quanbyit.com` for the frontend and `https://qaccounting.quanbyit.com/api/v1` for the API. The gateway keeps both original host ports: frontend `127.0.0.1:3001` and API `127.0.0.1:3000` by default. Both ports reach the same gateway, which retains the web's API adapters. The web and backend containers and the OCR worker remain inside the Docker network.
 
 For a new deployment, create the root Compose environment file:

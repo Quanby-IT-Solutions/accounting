@@ -27,6 +27,7 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 		documentLabel: invoice.documentType === "service_invoice" ? "Service Invoice" : "Sales Invoice",
 		taxTreatment: preview.taxTreatment,
 		isDraft: invoice.status === "draft",
+		documentStatus: invoice.status,
 		companyId: invoice.companyId,
 		sellerRegisteredName: preview.taxpayerName,
 		sellerTradeName: preview.tradeName,
@@ -114,8 +115,10 @@ export async function buildQlegalInvoiceHtml(
 
 export async function buildInvoicePdfHtml(
 	receipt: ReceiptPreviewData,
-	template: ReceiptTemplateSettings
+	template: ReceiptTemplateSettings,
+	signal?: AbortSignal
 ) {
+	signal?.throwIfAborted()
 	const assets = resolve(__dirname, "../../../assets")
 	const [regular, bold, defaultLogo] = await Promise.all([
 		readFile(resolve(assets, "fonts/LiberationSans-Regular.ttf")),
@@ -131,7 +134,10 @@ export async function buildInvoicePdfHtml(
 	if (settings.logoUrl.startsWith("/upload/file?")) {
 		const key = new URL(settings.logoUrl, "https://local.invalid").searchParams.get("key") ?? ""
 		assertCompanyStorageKey(key, receipt.companyId)
-		const bytes = await new S3Service(new ConfigService()).getFile(key, MAX_UPLOAD_BYTES)
+		const storage = new S3Service(new ConfigService())
+		const bytes = await (signal
+			? storage.getFile(key, MAX_UPLOAD_BYTES, signal)
+			: storage.getFile(key, MAX_UPLOAD_BYTES))
 		const type = detectUploadType(bytes)
 		if (!type || !type.mime.startsWith("image/")) throw new Error("Invoice logo must be an image")
 		protectedLogo = `data:${type.mime};base64,${bytes.toString("base64")}`
@@ -139,6 +145,12 @@ export async function buildInvoicePdfHtml(
 	}
 	// Embed after template sanitization: the UI intentionally limits saved URLs
 	// to 1,000 characters, while an embedded PNG is substantially larger.
+	const watermark = receipt.isDraft
+		? "DRAFT - NOT ISSUED"
+		: !receipt.paymentDetails &&
+			  ["voided", "refunded", "cancelled"].includes(receipt.documentStatus || "")
+			? `${receipt.documentStatus!.toUpperCase()} - NOT VALID FOR COLLECTION`
+			: ""
 	return buildReceiptExportHtml(receipt, settings)
 		.replace('src="/quanby.png"', `src="data:image/png;base64,${defaultLogo.toString("base64")}"`)
 		.replace('src="/protected-company-logo"', `src="${protectedLogo ?? ""}"`)
@@ -161,6 +173,17 @@ export async function buildInvoicePdfHtml(
 			display: flex; flex-direction: column;
 			flex: 1 1 auto; min-height: 0; height: auto;
 		}
+		/* Payment documents have a natural-height form. Flex sizing under CSS zoom
+		   can underestimate the compliance grid and leave text outside its border. */
+		.qb-receipt-preview-fit .qb-payment-receipt-form {
+			display: block; flex: 0 0 auto; height: auto; min-height: 0;
+		}
+		.qb-receipt-preview-fit .qb-payment-receipt-form .qb-payment-total-row {
+			margin-bottom: 18px;
+		}
+		.qb-receipt-preview-fit .qb-payment-receipt-form .qb-receipt-compliance {
+			margin-top: 18px; min-height: 48px; align-items: start;
+		}
 		.qb-receipt-preview-fit .qb-receipt-lines { flex: 1; }
 		.qb-receipt-preview-fit .qb-receipt-compliance {
 			margin-top: auto; flex-shrink: 0; break-inside: avoid;
@@ -169,7 +192,7 @@ export async function buildInvoicePdfHtml(
 		)
 		.replace(
 			"<body>",
-			`<body>${receipt.isDraft ? '<div style="position:fixed;top:43%;left:12%;transform:rotate(-25deg);font:bold 34px Arial;color:#64748b;opacity:0.14;z-index:10">DRAFT - NOT ISSUED</div>' : ""}<div class="qb-receipt-preview-fit">`
+			`<body>${watermark ? `<div style="position:fixed;top:43%;left:12%;transform:rotate(-25deg);font:bold 34px Arial;color:#64748b;opacity:0.14;z-index:10">${watermark}</div>` : ""}<div class="qb-receipt-preview-fit">`
 		)
 		.replace("</body>", "</div></body>")
 }
@@ -185,14 +208,23 @@ export async function renderQlegalInvoicePdf(
 
 export async function renderInvoicePdf(
 	receipt: ReceiptPreviewData,
-	template: ReceiptTemplateSettings
+	template: ReceiptTemplateSettings,
+	signal?: AbortSignal
 ): Promise<Buffer> {
-	const html = await buildInvoicePdfHtml(receipt, template)
+	signal?.throwIfAborted()
+	const html = await buildInvoicePdfHtml(receipt, template, signal)
+	signal?.throwIfAborted()
 	const browser = await chromium.launch({
+		timeout: 30000,
 		headless: true,
 		executablePath: process.env.INVOICE_PDF_CHROMIUM_EXECUTABLE_PATH || undefined,
 	})
+	const abort = () => {
+		void browser.close().catch(() => {})
+	}
+	signal?.addEventListener("abort", abort, { once: true })
 	try {
+		signal?.throwIfAborted()
 		const page = await browser.newPage({
 			javaScriptEnabled: false,
 			viewport: { width: 794, height: 1123 },
@@ -233,8 +265,14 @@ export async function renderInvoicePdf(
 					? "Invoice logo could not load. Upload the company logo to this local installation."
 					: "Invoice logo could not load. Configure its trusted HTTPS origin in INVOICE_PDF_ASSET_ORIGINS."
 			)
-		return await page.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true })
+		const pdfDeadline = setTimeout(abort, 30000)
+		try {
+			return await page.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true })
+		} finally {
+			clearTimeout(pdfDeadline)
+		}
 	} finally {
+		signal?.removeEventListener("abort", abort)
 		await browser.close()
 	}
 }

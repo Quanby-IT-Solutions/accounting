@@ -24,6 +24,7 @@ import {
 } from "@repo/db/schema"
 
 import type { V1Outputs } from "@/config/contract-types"
+import { DocumentArchiveService } from "@/modules/document-archive/document-archive.service"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 import { buildDiscountPostingLines } from "@/modules/v1/sales-controls/sales-control-posting.rules"
 
@@ -79,7 +80,10 @@ function approvalRef(id: number) {
 @Injectable()
 export class DiscountsService {
 	private readonly db = createDBClient()
-	constructor(private readonly canonicalPosting: CanonicalPostingService) {}
+	constructor(
+		private readonly canonicalPosting: CanonicalPostingService,
+		private readonly documentArchive: DocumentArchiveService
+	) {}
 
 	async list(input: ListDiscountInput): Promise<DiscountOutput[]> {
 		const filters = [
@@ -153,30 +157,30 @@ export class DiscountsService {
 			config?.isVatExempt
 		)
 
-		const [created] = await this.db
-			.insert(salesDiscounts)
-			.values({
-				salesInvoiceId: invoice.id,
-				discountConfigId: config?.id ?? null,
-				discountType: input.discountType,
-				beneficiaryName: input.beneficiaryName?.trim() || null,
-				beneficiaryIdNo: input.beneficiaryIdNo?.trim() || null,
-				beneficiaryEvidence: input.beneficiaryEvidence?.trim() || null,
-				discountBasis: input.discountBasis?.trim() || null,
-				// Empty distinguishes an explicitly unlinked reference from legacy null rows.
-				referenceNo: input.referenceNo?.trim() ?? "",
-				notes: input.notes?.trim() || null,
-				rate: computed.rate.toFixed(4),
-				amount: computed.amount.toFixed(2),
-				vatImpactAmount: vatImpactAmount.toFixed(2),
-				approvedById,
-				createdAt: new Date(),
-			})
-			.returning()
+		const created = await this.db.transaction(async tx => {
+			const [created] = await tx
+				.insert(salesDiscounts)
+				.values({
+					salesInvoiceId: invoice.id,
+					discountConfigId: config?.id ?? null,
+					discountType: input.discountType,
+					beneficiaryName: input.beneficiaryName?.trim() || null,
+					beneficiaryIdNo: input.beneficiaryIdNo?.trim() || null,
+					beneficiaryEvidence: input.beneficiaryEvidence?.trim() || null,
+					discountBasis: input.discountBasis?.trim() || null,
+					// Empty distinguishes an explicitly unlinked reference from legacy null rows.
+					referenceNo: input.referenceNo?.trim() ?? "",
+					notes: input.notes?.trim() || null,
+					rate: computed.rate.toFixed(4),
+					amount: computed.amount.toFixed(2),
+					vatImpactAmount: vatImpactAmount.toFixed(2),
+					approvedById,
+					createdAt: new Date(),
+				})
+				.returning()
 
-		if (!created) throw new BadRequestException("Failed to create discount.")
+			if (!created) throw new BadRequestException("Failed to create discount.")
 
-		await this.withTransaction(async tx => {
 			if (approvedById) {
 				await this.recalculateInvoiceTotals(tx, invoice.id)
 				if (["posted", "paid", "partially_paid"].includes(invoice.status)) {
@@ -205,6 +209,14 @@ export class DiscountsService {
 					: `Created ${discountCode(created.id)} for approval`,
 				note: input.notes,
 			})
+			if (approvedById)
+				await this.documentArchive.captureInvoice(
+					tx,
+					invoice.id,
+					"discount_updated",
+					approvedById ?? undefined
+				)
+			return created
 		})
 
 		return this.get(created.id)
@@ -278,7 +290,7 @@ export class DiscountsService {
 	}
 
 	async approve(input: ApproveDiscountInput): Promise<DiscountOutput> {
-		const discount = await this.getDiscountRow(input.id)
+		let discount = await this.getDiscountRow(input.id)
 		if (discount.approvedById) {
 			throw new BadRequestException("Discount is already approved/applied.")
 		}
@@ -287,6 +299,11 @@ export class DiscountsService {
 		const approverId = await this.resolveApproverId(input.approvedById, invoice.companyId)
 
 		await this.withTransaction(async tx => {
+			const current = await this.getDiscountRow(input.id, tx, true)
+			if (current.approvedById) return
+			if (current.salesInvoiceId !== invoice.id)
+				throw new BadRequestException("Discount invoice changed. Reload before approval.")
+			discount = current
 			await tx
 				.update(salesDiscounts)
 				.set({ approvedById: approverId })
@@ -317,6 +334,12 @@ export class DiscountsService {
 				activity: `Approved ${discountCode(input.id)} (${input.approvalReference?.trim() || approvalRef(input.id)})`,
 				note: input.notes,
 			})
+			await this.documentArchive.captureInvoice(
+				tx,
+				invoice.id,
+				"discount_updated",
+				approverId ?? undefined
+			)
 		})
 
 		return this.get(input.id)
@@ -356,30 +379,43 @@ export class DiscountsService {
 		const invoice = await this.getInvoice(original.salesInvoiceId)
 		const reversedBy = await this.resolveApproverId(input.reversedById, invoice.companyId)
 
-		const [reversal] = await this.db
-			.insert(salesDiscounts)
-			.values({
-				salesInvoiceId: original.salesInvoiceId,
-				discountConfigId: original.discountConfigId,
-				discountType: original.discountType,
-				beneficiaryName: original.beneficiaryName,
-				beneficiaryIdNo: original.beneficiaryIdNo,
-				referenceNo: original.referenceNo,
-				notes: original.notes,
-				beneficiaryEvidence: original.beneficiaryEvidence,
-				discountBasis: original.discountBasis,
-				rate: (-Math.abs(toNumber(original.rate))).toFixed(4),
-				amount: (-Math.abs(toNumber(original.amount))).toFixed(2),
-				vatImpactAmount: (-Math.abs(toNumber(original.vatImpactAmount))).toFixed(2),
-				reversalOfId: original.id,
-				approvedById: reversedBy,
-				createdAt: new Date(),
-			})
-			.returning()
+		const reversal = await this.db.transaction(async tx => {
+			const current = await this.getDiscountRow(input.id, tx, true)
+			const [existing] = await tx
+				.select()
+				.from(salesDiscounts)
+				.where(eq(salesDiscounts.reversalOfId, current.id))
+				.limit(1)
+			if (existing) return existing
+			if (
+				current.salesInvoiceId !== invoice.id ||
+				!current.approvedById ||
+				toNumber(current.amount) <= 0
+			)
+				throw new BadRequestException("Only applied discounts can be reversed.")
+			const [reversal] = await tx
+				.insert(salesDiscounts)
+				.values({
+					salesInvoiceId: original.salesInvoiceId,
+					discountConfigId: original.discountConfigId,
+					discountType: original.discountType,
+					beneficiaryName: original.beneficiaryName,
+					beneficiaryIdNo: original.beneficiaryIdNo,
+					referenceNo: original.referenceNo,
+					notes: original.notes,
+					beneficiaryEvidence: original.beneficiaryEvidence,
+					discountBasis: original.discountBasis,
+					rate: (-Math.abs(toNumber(original.rate))).toFixed(4),
+					amount: (-Math.abs(toNumber(original.amount))).toFixed(2),
+					vatImpactAmount: (-Math.abs(toNumber(original.vatImpactAmount))).toFixed(2),
+					reversalOfId: original.id,
+					approvedById: reversedBy,
+					createdAt: new Date(),
+				})
+				.returning()
 
-		if (!reversal) throw new BadRequestException("Failed to create reversal discount.")
+			if (!reversal) throw new BadRequestException("Failed to create reversal discount.")
 
-		await this.withTransaction(async tx => {
 			await this.recalculateInvoiceTotals(tx, invoice.id)
 			if (["posted", "paid", "partially_paid"].includes(invoice.status)) {
 				await this.createDiscountJournalAdjustment(tx, {
@@ -406,6 +442,13 @@ export class DiscountsService {
 				activity: `Reversed ${discountCode(input.id)} -> ${discountCode(reversal.id)}`,
 				note: input.reason,
 			})
+			await this.documentArchive.captureInvoice(
+				tx,
+				invoice.id,
+				"discount_reversed",
+				reversedBy ?? undefined
+			)
+			return reversal
 		})
 
 		return this.get(reversal.id)
@@ -881,12 +924,9 @@ export class DiscountsService {
 		return invoice
 	}
 
-	private async getDiscountRow(id: number) {
-		const [discount] = await this.db
-			.select()
-			.from(salesDiscounts)
-			.where(eq(salesDiscounts.id, id))
-			.limit(1)
+	private async getDiscountRow(id: number, client: any = this.db, lock = false) {
+		const query = client.select().from(salesDiscounts).where(eq(salesDiscounts.id, id)).limit(1)
+		const [discount] = await (lock ? query.for("update") : query)
 		if (!discount) throw new NotFoundException(`Discount #${id} not found.`)
 		return discount
 	}

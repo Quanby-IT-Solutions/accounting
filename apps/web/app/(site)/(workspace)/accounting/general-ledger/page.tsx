@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react"
 import {
+	Add01Icon,
 	Alert02Icon,
 	CheckmarkCircle02Icon,
 	Download01Icon,
@@ -503,16 +504,18 @@ export default function GeneralLedgerPage() {
 			description="Review account balances and posted transactions."
 			breadcrumbs={breadcrumbs}
 			headerChildren={
-				<div className="flex flex-wrap items-center gap-2">
+				<div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
 					<EJournalExportButton />
 					<Button
 						type="button"
 						size="sm"
+						className="gap-1.5"
 						onClick={() => {
 							resetEntryDraft()
 							setIsCreateEntryOpen(true)
 						}}
 					>
+						<HugeiconsIcon icon={Add01Icon} className="size-4" />
 						New Journal Entry
 					</Button>
 					<Button
@@ -530,10 +533,14 @@ export default function GeneralLedgerPage() {
 		>
 			<div className="space-y-4">
 				<FinanceSummaryStrip
+					variant="cards"
 					items={metrics.map(metric => ({ ...metric, value: ledger ? metric.value : "—" }))}
 				/>
 
-				<form className="space-y-3" onSubmit={handleFetchLedger}>
+				<form
+					className="bg-background space-y-3 rounded-lg border p-4 shadow-xs"
+					onSubmit={handleFetchLedger}
+				>
 					<div>
 						<div className="flex flex-wrap items-center justify-between gap-3">
 							<h2 className="text-sm font-medium">Filter ledger</h2>
@@ -677,93 +684,100 @@ export default function GeneralLedgerPage() {
 						</div>
 					) : ledger && ledger.lines.length > 0 ? (
 						<div className="space-y-5">
-							<div className="overflow-x-auto">
-								<Table className="min-w-[1120px]">
-									<TableHeader>
-										<TableRow>
-											<TableHead>GL DATE</TableHead>
-											<TableHead className="min-w-64">BRIEF DESCRIPTION / EXPLANATION</TableHead>
-											<TableHead>REFERENCE</TableHead>
-											<TableHead className="min-w-64">ACCOUNT TITLE</TableHead>
-											<TableHead className="text-right">DEBIT</TableHead>
-											<TableHead className="text-right">CREDIT</TableHead>
-											<TableHead className="text-right">BALANCE</TableHead>
-										</TableRow>
-									</TableHeader>
-									<TableBody>
-										<TableRow className="bg-muted/40">
-											<TableCell colSpan={6} className="font-medium">
-												Beginning balance
-											</TableCell>
-											<TableCell className="text-right font-medium">
-												{formatCurrency(ledger.beginningBalance)}
-											</TableCell>
-										</TableRow>
-										{pageLines.map(line => {
-											return (
-												<TableRow key={line.lineId}>
-													<TableCell className="align-top whitespace-nowrap">
-														{line.entryDate}
-													</TableCell>
-													<TableCell className="align-top">
-														<div>{line.description}</div>
-														{line.remarks ? (
-															<div className="text-muted-foreground text-xs">{line.remarks}</div>
-														) : null}
-														{line.source.sourceModule ? (
-															<div className="text-muted-foreground text-xs">
-																Source: {line.source.sourceReference ?? line.source.sourceModule}
+							<div className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs">
+								<div className="overflow-x-auto">
+									<Table className="min-w-[1120px]" containerClassName="border-0 shadow-none">
+										<TableHeader className="dark:bg-muted/35 bg-gray-50 [&_th]:px-4 [&_th]:py-3 [&_th]:text-xs [&_th]:font-semibold [&_th]:tracking-wide [&_th]:text-slate-500 [&_th]:uppercase dark:[&_th]:text-slate-400">
+											<TableRow>
+												<TableHead>GL DATE</TableHead>
+												<TableHead className="min-w-64">BRIEF DESCRIPTION / EXPLANATION</TableHead>
+												<TableHead>REFERENCE</TableHead>
+												<TableHead className="min-w-64">ACCOUNT TITLE</TableHead>
+												<TableHead className="text-right">DEBIT</TableHead>
+												<TableHead className="text-right">CREDIT</TableHead>
+												<TableHead className="text-right">BALANCE</TableHead>
+											</TableRow>
+										</TableHeader>
+										<TableBody>
+											<TableRow className="bg-muted/40">
+												<TableCell colSpan={6} className="font-medium">
+													Beginning balance
+												</TableCell>
+												<TableCell className="text-right font-medium">
+													{formatCurrency(ledger.beginningBalance)}
+												</TableCell>
+											</TableRow>
+											{pageLines.map(line => {
+												return (
+													<TableRow
+														key={line.lineId}
+														className="hover:bg-muted/30 transition-colors"
+													>
+														<TableCell className="align-top whitespace-nowrap">
+															{line.entryDate}
+														</TableCell>
+														<TableCell className="align-top">
+															<div>{line.description}</div>
+															{line.remarks ? (
+																<div className="text-muted-foreground text-xs">{line.remarks}</div>
+															) : null}
+															{line.source.sourceModule ? (
+																<div className="text-muted-foreground text-xs">
+																	Source: {line.source.sourceReference ?? line.source.sourceModule}
+																</div>
+															) : null}
+														</TableCell>
+														<TableCell className="align-top font-medium whitespace-nowrap">
+															{line.referenceNo}
+														</TableCell>
+														<TableCell className="align-top">
+															<div className="font-medium">
+																{line.accountCode} · {line.accountTitle}
 															</div>
-														) : null}
-													</TableCell>
-													<TableCell className="align-top font-medium whitespace-nowrap">
-														{line.referenceNo}
-													</TableCell>
-													<TableCell className="align-top">
-														<div className="font-medium">
-															{line.accountCode} · {line.accountTitle}
-														</div>
-													</TableCell>
-													<TableCell className="text-right align-top">
-														{Number(line.debit) > 0 ? formatCurrency(line.debit) : "—"}
-													</TableCell>
-													<TableCell className="text-right align-top">
-														{Number(line.credit) > 0 ? formatCurrency(line.credit) : "—"}
-													</TableCell>
-													<TableCell className="text-right align-top font-medium">
-														{formatCurrency(line.runningBalance)}
-													</TableCell>
-												</TableRow>
-											)
-										})}
-										<TableRow className="bg-muted/40">
-											<TableCell colSpan={4} className="font-semibold">
-												Ending balance
-											</TableCell>
-											<TableCell className="text-right font-semibold">
-												{formatCurrency(ledger.totalDebit)}
-											</TableCell>
-											<TableCell className="text-right font-semibold">
-												{formatCurrency(ledger.totalCredit)}
-											</TableCell>
-											<TableCell className="text-right font-semibold">
-												{formatCurrency(ledger.endingBalance)}
-											</TableCell>
-										</TableRow>
-									</TableBody>
-								</Table>
+														</TableCell>
+														<TableCell className="text-right align-top">
+															{Number(line.debit) > 0 ? formatCurrency(line.debit) : "—"}
+														</TableCell>
+														<TableCell className="text-right align-top">
+															{Number(line.credit) > 0 ? formatCurrency(line.credit) : "—"}
+														</TableCell>
+														<TableCell className="text-right align-top font-medium">
+															{formatCurrency(line.runningBalance)}
+														</TableCell>
+													</TableRow>
+												)
+											})}
+											<TableRow className="bg-muted/40">
+												<TableCell colSpan={4} className="font-semibold">
+													Ending balance
+												</TableCell>
+												<TableCell className="text-right font-semibold">
+													{formatCurrency(ledger.totalDebit)}
+												</TableCell>
+												<TableCell className="text-right font-semibold">
+													{formatCurrency(ledger.totalCredit)}
+												</TableCell>
+												<TableCell className="text-right font-semibold">
+													{formatCurrency(ledger.endingBalance)}
+												</TableCell>
+											</TableRow>
+										</TableBody>
+									</Table>
+								</div>
+								<div className="border-t p-3">
+									<ModulePagination
+										page={Math.min(page, totalPages)}
+										totalPages={totalPages}
+										totalItems={ledger.lines.length}
+										onPageChange={setPage}
+										pageSize={pageSize}
+										onPageSizeChange={size => {
+											setPageSize(size)
+											setPage(1)
+										}}
+									/>
+								</div>
 							</div>
-							<ModulePagination
-								page={Math.min(page, totalPages)}
-								totalPages={totalPages}
-								totalItems={ledger.lines.length}
-								onPageChange={setPage}
-								pageSize={pageSize}
-								onPageSizeChange={size => {
-									setPageSize(size)
-									setPage(1)
-								}}
-							/>
 						</div>
 					) : (
 						<div className="text-muted-foreground py-12 text-center text-sm">

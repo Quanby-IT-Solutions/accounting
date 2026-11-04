@@ -42,6 +42,10 @@ import {
 	type ApSupplierInvoice,
 } from "@/features/accounts-payable/api/use-accounts-payable-ap"
 import { normalizePurchaseInvoiceOcr } from "@/features/accounts-payable/lib/purchase-invoice-ocr"
+import {
+	createSupplierInvoiceAttachmentUploader,
+	validateSupplierInvoiceFile,
+} from "@/features/accounts-payable/lib/supplier-invoice-attachment"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { useSuppliersQuery } from "@/features/gam/suppliers/api/use-suppliers"
 import {
@@ -163,6 +167,7 @@ export default function AccountsPayablePage() {
 	const [poForm, setPoForm] = useState<PoForm>(EMPTY_PO)
 	const [invForm, setInvForm] = useState<InvForm>(EMPTY_INV)
 	const [supplierInvoiceFile, setSupplierInvoiceFile] = useState<File | null>(null)
+	const uploadSupplierInvoice = useRef(createSupplierInvoiceAttachmentUploader())
 	const [isUploadingInvoice, setIsUploadingInvoice] = useState(false)
 	const [viewInvoice, setViewInvoice] = useState<ApSupplierInvoice | null>(null)
 	const [attachmentPreviewUrl, setAttachmentPreviewUrl] = useState<string | null>(null)
@@ -278,13 +283,9 @@ export default function AccountsPayablePage() {
 			setSupplierInvoiceFile(null)
 			return
 		}
-		const supported = file.type === "application/pdf" || file.type.startsWith("image/")
-		if (!supported) {
-			setFormError("Upload a PDF or image of the supplier invoice.")
-			return
-		}
-		if (file.size > 10 * 1024 * 1024) {
-			setFormError("The supplier invoice document must not exceed 10 MB.")
+		const invalid = validateSupplierInvoiceFile(file)
+		if (invalid) {
+			setFormError(invalid)
 			return
 		}
 		setSupplierInvoiceFile(file)
@@ -385,32 +386,15 @@ export default function AccountsPayablePage() {
 			setFormError("Each line item needs a description.")
 			return
 		}
+		let attachmentSaved = false
 		try {
 			setIsUploadingInvoice(true)
 			if (!invForm.supplierId.trim()) {
 				setFormError("Select a supplier before creating the purchase invoice.")
 				return
 			}
-			const uploadBody = new FormData()
-			uploadBody.append("file", supplierInvoiceFile)
-			const uploadResponse = await fetch("/upload/single?folder=supplier-invoices", {
-				method: "POST",
-				body: uploadBody,
-			})
-			if (!uploadResponse.ok) {
-				const payload = (await uploadResponse.json().catch(() => null)) as {
-					message?: string
-					error?: { message?: string }
-				} | null
-				throw new Error(
-					payload?.error?.message || payload?.message || "Supplier invoice upload failed."
-				)
-			}
-			const attachment = (await uploadResponse.json()) as {
-				key: string
-				url: string
-				size: number
-			}
+			const attachment = await uploadSupplierInvoice.current(supplierInvoiceFile)
+			attachmentSaved = true
 			await createInvoice.mutateAsync({
 				supplierId: Number(invForm.supplierId),
 				invoiceNo: invForm.invoiceNo.trim(),
@@ -418,8 +402,8 @@ export default function AccountsPayablePage() {
 				hasReceipt: true,
 				attachmentKey: attachment.key,
 				attachmentUrl: attachment.url,
-				attachmentFileName: supplierInvoiceFile.name,
-				attachmentMimeType: supplierInvoiceFile.type || "application/octet-stream",
+				attachmentFileName: attachment.fileName,
+				attachmentMimeType: attachment.mimeType,
 				attachmentSize: attachment.size,
 				lines: invForm.lines.map(line => ({
 					description: line.description.trim(),
@@ -436,7 +420,12 @@ export default function AccountsPayablePage() {
 			setOcrReview([])
 			setOcrSupplier(null)
 		} catch (error) {
-			setFormError(error instanceof Error ? error.message : "Failed to create purchase invoice.")
+			const message = error instanceof Error ? error.message : "Failed to create purchase invoice."
+			setFormError(
+				attachmentSaved
+					? `${message} Your uploaded document is retained. Check whether the invoice was created before retrying.`
+					: message
+			)
 		} finally {
 			setIsUploadingInvoice(false)
 		}
@@ -1257,13 +1246,13 @@ export default function AccountsPayablePage() {
 											{supplierInvoiceFile ? supplierInvoiceFile.name : "Upload supplier invoice"}
 										</span>
 										<span className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-											PDF, JPG, PNG, WEBP, or other image up to 10 MB
+											PDF, JPG, PNG, WebP or TIFF up to 5 MB
 										</span>
 									</label>
 									<Input
 										id="purchase-invoice-file"
 										type="file"
-										accept="application/pdf,image/*"
+										accept="application/pdf,image/jpeg,image/png,image/webp,image/tiff,.tif,.tiff"
 										className="mb-1.5 block text-xs font-medium lg:sr-only"
 										onChange={event => selectSupplierInvoiceFile(event.target.files?.[0])}
 									/>
@@ -1408,6 +1397,10 @@ export default function AccountsPayablePage() {
 												src={`${attachmentPreviewUrl}#view=FitH&zoom=page-width`}
 												className="h-[60dvh] min-h-64 w-full max-w-full rounded-xl border bg-white sm:min-h-96 lg:h-[calc(70dvh-4rem)] lg:min-h-[560px]"
 											/>
+										) : viewInvoice.attachmentMimeType === "image/tiff" ? (
+											<div className="text-muted-foreground flex min-h-48 items-center justify-center p-6 text-center text-sm">
+												The original TIFF is saved. Use the link above to download it for viewing.
+											</div>
 										) : (
 											<img
 												src={attachmentPreviewUrl}

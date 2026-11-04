@@ -1,5 +1,8 @@
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
+jest.mock("@/modules/document-archive/document-archive.service", () => ({
+	DocumentArchiveService: class {},
+}))
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
 jest.mock("@/modules/v1/accounting-engine/canonical-posting.service", () => ({
 	CanonicalPostingService: class {},
@@ -15,7 +18,11 @@ describe("invoice issuing scope", () => {
 		["goods_and_services", "sales_invoice", true],
 		["goods_and_services", "service_invoice", true],
 	])("%s allows %s: %s", async (scope, type, allowed) => {
-		const service = new SalesInvoiceOfficialReceiptService({} as never, {} as never)
+		const service = new SalesInvoiceOfficialReceiptService(
+			{} as never,
+			{} as never,
+			{ captureInvoice: jest.fn() } as never
+		)
 		jest.spyOn(service as any, "getCompany").mockResolvedValue({ issuingScope: scope })
 		const result = service.assertInvoiceScope("company", type as string)
 		if (allowed) await expect(result).resolves.toBeUndefined()

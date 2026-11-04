@@ -6,10 +6,14 @@ import { companies, salesInvoices } from "@repo/db/schema"
 
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
+jest.mock("@/modules/document-archive/document-archive.service", () => ({
+	DocumentArchiveService: class {},
+}))
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
 
 function allocationFixture(digits: number, nextNo: string, endNo = "999999999999") {
 	const service: any = Object.create(SalesInvoiceOfficialReceiptService.prototype)
+	service.documentArchive = { captureInvoice: jest.fn() }
 	const state = { nextNo, invoice: null as Record<string, unknown> | null }
 	const execute = jest.fn(async (_query: SQL) => ({
 		rows: [{ id: 1, nextNo: state.nextNo, endNo, invoiceNumberDigits: digits }],
@@ -88,6 +92,7 @@ describe("company invoice number length", () => {
 
 function templateFixture(initialDigits = 6) {
 	const service: any = Object.create(SalesInvoiceOfficialReceiptService.prototype)
+	service.documentArchive = { captureInvoice: jest.fn() }
 	const company = { id: "company", invoiceNumberDigits: initialDigits }
 	service.getCompany = jest.fn(async () => ({ ...company }))
 	const templateWrites = jest.fn((values: Record<string, unknown>) => ({

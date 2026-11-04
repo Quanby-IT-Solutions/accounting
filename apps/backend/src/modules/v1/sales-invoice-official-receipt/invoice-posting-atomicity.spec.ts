@@ -2,6 +2,10 @@ import { salesInvoiceLines, salesInvoices } from "@repo/db/schema"
 
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
+jest.mock("@/modules/document-archive/document-archive.service", () => ({
+	DocumentArchiveService: class {},
+}))
+
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
 
 function fixture() {
@@ -21,6 +25,7 @@ function fixture() {
 		books: [] as any[],
 		journals: [] as any[],
 		collections: [] as any[],
+		documents: [] as any[],
 	}
 	const line = {
 		productServiceId: 1,
@@ -95,7 +100,18 @@ function fixture() {
 			return { id: 10 }
 		}),
 	}
-	const service = new SalesInvoiceOfficialReceiptService(canonical as never, payments as never)
+	const archive = {
+		captureInvoice: jest.fn(async (client: unknown, id: number, event: string) => {
+			expect(client).toBe(tx)
+			expect(insideTransaction).toBe(true)
+			state.documents.push({ id, event, invoice: structuredClone(state.invoice) })
+		}),
+	}
+	const service = new SalesInvoiceOfficialReceiptService(
+		canonical as never,
+		payments as never,
+		archive as never
+	)
 	Object.defineProperty(service, "db", { value: { transaction } })
 	jest.spyOn(service as any, "getInvoiceRow").mockImplementation(async () => state.invoice)
 	jest.spyOn(service as any, "assertCompany").mockResolvedValue(undefined)
@@ -115,10 +131,21 @@ function fixture() {
 		{ accountId: 4000, debit: "0.00", credit: "100.00" },
 	])
 	jest.spyOn(service, "get").mockImplementation(async () => ({ ...state.invoice }) as never)
-	return { service, payments, canonical, transaction, state, tx, locks }
+	return { service, payments, canonical, archive, transaction, state, tx, locks }
 }
 
 describe("invoice to journal posting transaction", () => {
+	it("rolls back issued status and accounting writes when durable invoice capture fails", async () => {
+		const { service, archive, state, payments } = fixture()
+		archive.captureInvoice.mockRejectedValueOnce(new Error("archive schema unavailable"))
+		await expect(service.post(5, "actor")).rejects.toThrow("archive schema unavailable")
+		expect(state.invoice.status).toBe("draft")
+		expect(state.invoice.canonicalJournalEntryId).toBeNull()
+		expect(state.books).toHaveLength(0)
+		expect(state.journals).toHaveLength(0)
+		expect(state.documents).toHaveLength(0)
+		expect(payments.createWithinTransaction).not.toHaveBeenCalled()
+	})
 	it("allocates a twelve-digit number for a legacy draft with an unassigned invoice number", async () => {
 		const { service, state, tx } = fixture()
 		state.invoice.invoiceNo = ""
@@ -137,9 +164,20 @@ describe("invoice to journal posting transaction", () => {
 	})
 
 	it("commits a cash invoice, sales book, and cash collection together", async () => {
-		const { service, state, payments, transaction, locks, tx } = fixture()
+		const { service, state, payments, archive, transaction, locks, tx } = fixture()
 		const result = await service.post(5, "actor")
 		expect(result.status).toBe("paid")
+		expect(archive.captureInvoice).toHaveBeenCalledWith(tx, 5, "invoice_posted", "actor")
+		expect(state.documents).toEqual([
+			expect.objectContaining({
+				event: "invoice_posted",
+				invoice: expect.objectContaining({
+					status: "posted",
+					amountPaid: "0.00",
+					balanceDue: "100.00",
+				}),
+			}),
+		])
 		expect(state.books).toHaveLength(1)
 		expect(state.journals).toHaveLength(1)
 		expect(state.collections).toHaveLength(1)
@@ -172,9 +210,10 @@ describe("invoice to journal posting transaction", () => {
 	})
 
 	it("does not post or collect twice after a successful cash invoice retry", async () => {
-		const { service, payments, canonical, state } = fixture()
+		const { service, payments, canonical, archive, state } = fixture()
 		await service.post(5, "actor")
 		await service.post(5, "actor")
+		expect(archive.captureInvoice).toHaveBeenCalledTimes(1)
 		expect(canonical.postWithinTransaction).toHaveBeenCalledTimes(1)
 		expect(payments.createWithinTransaction).toHaveBeenCalledTimes(1)
 		expect(state.books).toHaveLength(1)

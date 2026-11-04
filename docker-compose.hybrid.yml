@@ -1,0 +1,66 @@
+# Hybrid files: append to docker-compose.yml. Existing remote database stays the
+# authoritative connection until replication and controlled failover are configured.
+# Do not combine this with docker-compose.onprem.yml / data-disk.yml.
+services:
+  backend:
+    image: qaccounting-hybrid-backend
+    container_name: qaccounting-hybrid-backend
+    environment:
+      DEPLOYMENT_MODE: ${DEPLOYMENT_MODE:-onpremise}
+      BACKGROUND_JOBS_ENABLED: ${BACKGROUND_JOBS_ENABLED:-true}
+      # Empty aliases preserve any explicit SMTP_* values in apps/backend/.env.
+      HYBRID_SMTP_HOST: ${HYBRID_SMTP_HOST:-}
+      HYBRID_SMTP_PORT: ${HYBRID_SMTP_PORT:-}
+      HYBRID_SMTP_SECURE: ${HYBRID_SMTP_SECURE:-}
+      FILE_STORAGE_MODE: mirror
+      STORAGE_MIRROR_NODE_ID: ${STORAGE_MIRROR_NODE_ID:?Set a stable unique identity for this local file store}
+      DATABASE_URL: ${HYBRID_DATABASE_URL:?Set HYBRID_DATABASE_URL to the existing authoritative database or approved writer endpoint}
+      REALTIME_DATABASE_URL: ${HYBRID_REALTIME_DATABASE_URL:?Set HYBRID_REALTIME_DATABASE_URL to its direct/session connection}
+      STORAGE_MIRROR_DATABASE_URL: ${HYBRID_REALTIME_DATABASE_URL:?Set HYBRID_REALTIME_DATABASE_URL to the same writer database via a direct/session connection}
+      DB_SSL_MODE: ${HYBRID_DB_SSL_MODE:-verify-full}
+      DB_ALLOW_LOCAL_PLAINTEXT: "false"
+      DB_ALLOW_UNVERIFIED_TLS_IN_DEVELOPMENT: "false"
+      LOCAL_STORAGE_URL: http://local-files:8002
+      LOCAL_STORAGE_TOKEN: ${LOCAL_STORAGE_TOKEN:?Set a private local storage token of at least 32 characters}
+    # Replace the inherited /data/files volume with an ephemeral placeholder.
+    # All durable local file I/O is isolated in local-files. The API does not
+    # depend on that service being healthy to accept a cloud-backed file write.
+    volumes:
+      - type: tmpfs
+        target: /data/files
+
+  web:
+    container_name: qaccounting-hybrid-web
+
+  ocr-worker:
+    command: ["python", "-m", "worker"]
+
+  local-files:
+    image: qaccounting-hybrid-backend
+    command: ["node", "apps/backend/dist/modules/storage-local/server.js"]
+    user: "1001:1001"
+    environment:
+      LOCAL_STORAGE_PATH: /data/files
+      LOCAL_STORAGE_PORT: "8002"
+      LOCAL_STORAGE_TOKEN: ${LOCAL_STORAGE_TOKEN:?Set a private local storage token of at least 32 characters}
+    volumes:
+      - type: bind
+        source: /data/qcas/uploads
+        target: /data/files
+        bind:
+          create_host_path: false
+    networks:
+      - app-network
+    expose:
+      - "8002"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8002/ready"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+    mem_limit: ${LOCAL_FILE_MEMORY_LIMIT:-512m}
+    pids_limit: 64
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

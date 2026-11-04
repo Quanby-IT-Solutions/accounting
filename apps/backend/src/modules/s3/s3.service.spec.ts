@@ -63,6 +63,7 @@ describe("S3Service storage facade", () => {
 		expect(await local.listFiles("companies/a/profile/")).toEqual([])
 		expect((settings.get as jest.Mock).mock.calls.map(([key]) => key)).toEqual([
 			"DEPLOYMENT_MODE",
+			"FILE_STORAGE_MODE",
 			"LOCAL_STORAGE_PATH",
 		])
 		expect(S3Client).not.toHaveBeenCalled()
@@ -208,5 +209,126 @@ describe("S3Service storage facade", () => {
 		send.mockResolvedValueOnce({ Body: Readable.from([png, png]), ContentLength: 1 })
 		await expect(cloud.getFile("a.png", png.length)).rejects.toThrow("permitted size")
 		await expect(cloud.getFile("a.png", NaN)).rejects.toThrow("size limit")
+	})
+
+	it("keeps deployment mode separate from an explicit file storage choice", async () => {
+		const local = new S3Service(
+			config({
+				DEPLOYMENT_MODE: "cloud",
+				FILE_STORAGE_MODE: "local",
+				LOCAL_STORAGE_PATH: temporary,
+			})
+		)
+		expect((await local.uploadFile(file, "companies/a/profile")).bucket).toBe("local")
+		expect(S3Client).not.toHaveBeenCalled()
+		const cloud = new S3Service(
+			config({
+				DEPLOYMENT_MODE: "onpremise",
+				FILE_STORAGE_MODE: "cloud",
+				AWS_REGION: "region",
+				AWS_ACCESS_KEY_ID: "key",
+				AWS_SECRET_ACCESS_KEY: "secret",
+				S3_BUCKET_NAME: "bucket",
+			})
+		)
+		expect(await cloud.getPresignedDownloadUrl("a.pdf")).toBe("https://signed.example/download")
+		expect(S3Client).toHaveBeenCalledTimes(1)
+	})
+
+	it("routes all mirror operations through stable authenticated logical keys", async () => {
+		const storage = new S3Service(config({ FILE_STORAGE_MODE: "mirror" }))
+		const engine = {
+			put: jest.fn(),
+			getFile: jest.fn().mockResolvedValue(png),
+			deleteFile: jest.fn(),
+			listFiles: jest.fn().mockResolvedValue(["a.png"]),
+			fileExists: jest.fn().mockResolvedValue(true),
+			copyFile: jest.fn(),
+			getFileMetadata: jest.fn().mockResolvedValue({ size: png.length, contentType: "image/png" }),
+			repairBatch: jest.fn(),
+		}
+		Object.defineProperty(storage, "mirrorStorage", { value: Promise.resolve(engine) })
+		const uploaded = await storage.uploadFile(file, "companies/a/profile")
+		expect(uploaded).toMatchObject({
+			bucket: "mirror",
+			size: png.length,
+			url: `/upload/file?key=${encodeURIComponent(uploaded.key)}`,
+		})
+		expect(engine.put).toHaveBeenCalledWith(
+			png,
+			uploaded.key,
+			"image/png",
+			expect.objectContaining({ originalName: "original.png" })
+		)
+		await storage.uploadBuffer(png, "a.png", "image/png")
+		expect(await storage.getFile("a.png", 100)).toEqual(png)
+		expect(await storage.getPresignedDownloadUrl("a.png")).toBe("/upload/file?key=a.png")
+		await expect(storage.getPresignedUploadUrl("a.png")).rejects.toThrow(
+			"authenticated upload endpoint"
+		)
+		expect(await storage.listFiles("a", 100)).toEqual(["a.png"])
+		expect(await storage.fileExists("a.png")).toBe(true)
+		await storage.copyFile("a.png", "b.png")
+		await storage.deleteFiles(["a.png", "b.png"])
+		expect(engine.deleteFile.mock.calls).toEqual([["a.png"], ["b.png"]])
+		expect(await storage.getFileMetadata("a.png")).toMatchObject({ size: png.length })
+		expect(getSignedUrl).not.toHaveBeenCalled()
+		expect(S3Client).not.toHaveBeenCalled()
+	})
+
+	it("keeps per-node mirror repair active when business schedules are disabled and stops on shutdown", async () => {
+		const originalJobSetting = process.env.BACKGROUND_JOBS_ENABLED
+		process.env.BACKGROUND_JOBS_ENABLED = "false"
+		jest.useFakeTimers()
+		try {
+			const storage = new S3Service(
+				config({ FILE_STORAGE_MODE: "mirror", MIRROR_STORAGE_RETRY_INTERVAL_MS: "1000" })
+			)
+			const repairBatch = jest.fn().mockResolvedValue(undefined)
+			Object.defineProperty(storage, "mirrorStorage", { value: Promise.resolve({ repairBatch }) })
+			await storage.onModuleInit()
+			await Promise.resolve()
+			expect(repairBatch).toHaveBeenCalledTimes(1)
+			await jest.advanceTimersByTimeAsync(1000)
+			expect(repairBatch).toHaveBeenCalledTimes(2)
+			storage.onModuleDestroy()
+			await jest.advanceTimersByTimeAsync(1000)
+			expect(repairBatch).toHaveBeenCalledTimes(2)
+		} finally {
+			jest.useRealTimers()
+			if (originalJobSetting === undefined) delete process.env.BACKGROUND_JOBS_ENABLED
+			else process.env.BACKGROUND_JOBS_ENABLED = originalJobSetting
+		}
+	})
+	it("forwards document cancellation to S3 and stops a stalled download body", async () => {
+		const cloud = new S3Service(
+			config({
+				AWS_REGION: "test",
+				AWS_ACCESS_KEY_ID: "key",
+				AWS_SECRET_ACCESS_KEY: "secret",
+				S3_BUCKET_NAME: "bucket",
+			})
+		)
+		const controller = new AbortController()
+		send.mockResolvedValueOnce({})
+		await cloud.uploadBuffer(
+			Buffer.from("%PDF-1.7"),
+			"documents/company/1/invoice/document.pdf",
+			"application/pdf",
+			undefined,
+			controller.signal
+		)
+		expect(send.mock.calls[0][1]).toEqual({ abortSignal: controller.signal })
+		const body = new Readable({ read() {} })
+		send.mockResolvedValueOnce({ Body: body, ContentLength: 10 })
+		const pending = cloud.getFile(
+			"documents/company/1/invoice/document.pdf",
+			100,
+			controller.signal
+		)
+		await Promise.resolve()
+		controller.abort()
+		await expect(pending).rejects.toThrow("aborted")
+		expect(body.destroyed).toBe(true)
 	})
 })

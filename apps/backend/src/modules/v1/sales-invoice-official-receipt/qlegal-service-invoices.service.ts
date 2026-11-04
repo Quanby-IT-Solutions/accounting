@@ -161,7 +161,11 @@ export class QlegalServiceInvoicesService {
 	): Promise<V1Outputs["salesInvoices"]["getQlegalInvoicePdf"]> {
 		const row = await this.getSavedPdf(id, actorId)
 		let pdfUrl: string
-		if (process.env.DEPLOYMENT_MODE === "onpremise") {
+		if (
+			process.env.DEPLOYMENT_MODE === "onpremise" ||
+			process.env.FILE_STORAGE_MODE === "mirror" ||
+			process.env.FILE_STORAGE_MODE === "local"
+		) {
 			this.assertGeneratedPdfKey(row)
 			let frontend: URL
 			try {

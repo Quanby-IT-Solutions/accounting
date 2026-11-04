@@ -65,13 +65,17 @@ export function getMailDeliveryConfiguration(
 			},
 		}
 	}
-	const host = environment.SMTP_HOST?.trim()
+	// Root-profile aliases override SMTP_* only as a group when a host is explicit.
+	// Empty Compose aliases must preserve an existing backend SMTP configuration.
+	const smtpPrefix = environment.HYBRID_SMTP_HOST?.trim() ? "HYBRID_SMTP" : "SMTP"
+	const host = environment[`${smtpPrefix}_HOST`]?.trim()
 	if (!host || !sender) return null
-	if (!/^[a-zA-Z0-9.:[\]_-]+$/.test(host)) throw new Error("Invalid SMTP_HOST")
-	const secure = environment.SMTP_SECURE || "false"
-	if (secure !== "true" && secure !== "false") throw new Error("Invalid SMTP_SECURE")
-	const port = Number(environment.SMTP_PORT || (secure === "true" ? "465" : "25"))
-	if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid SMTP_PORT")
+	if (!/^[a-zA-Z0-9.:[\]_-]+$/.test(host)) throw new Error(`Invalid ${smtpPrefix}_HOST`)
+	const secure = environment[`${smtpPrefix}_SECURE`] || "false"
+	if (secure !== "true" && secure !== "false") throw new Error(`Invalid ${smtpPrefix}_SECURE`)
+	const port = Number(environment[`${smtpPrefix}_PORT`] || (secure === "true" ? "465" : "25"))
+	if (!Number.isInteger(port) || port < 1 || port > 65535)
+		throw new Error(`Invalid ${smtpPrefix}_PORT`)
 	return {
 		sender,
 		transport: {

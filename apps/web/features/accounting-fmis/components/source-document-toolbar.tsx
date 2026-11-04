@@ -13,6 +13,7 @@ export function SourceDocumentToolbar({
 	placeholder,
 	countLabel,
 	onReset,
+	filterGridClassName,
 	children,
 }: {
 	id: string
@@ -21,6 +22,7 @@ export function SourceDocumentToolbar({
 	placeholder: string
 	countLabel?: string
 	onReset?: () => void
+	filterGridClassName?: string
 	children?: ReactNode
 }) {
 	return (
@@ -38,7 +40,8 @@ export function SourceDocumentToolbar({
 			<div
 				className={cn(
 					"grid gap-3",
-					children && "sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_180px_170px_170px]"
+					children && "sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_180px_170px_170px]",
+					filterGridClassName
 				)}
 			>
 				<div className="min-w-0 space-y-1.5">

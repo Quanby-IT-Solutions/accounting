@@ -2,7 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
-import { File01Icon, ReceiptDollarIcon, ReturnRequestIcon } from "@hugeicons/core-free-icons"
+import {
+	Add01Icon,
+	File01Icon,
+	ReceiptDollarIcon,
+	ReturnRequestIcon,
+} from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
@@ -37,6 +42,7 @@ import {
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
+import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
 import {
 	useApSupplierInvoicesQuery,
 	useApVouchersQuery,
@@ -60,9 +66,7 @@ import {
 } from "@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt"
 import { ReceiptDocument } from "@/features/sales-invoice-official-receipt/components/receipt-document"
 import {
-	buildReceiptDocumentMarkup,
 	DEFAULT_RECEIPT_TEMPLATE,
-	RECEIPT_DOCUMENT_CSS,
 	type ReceiptPreviewData,
 	type ReceiptTemplateSettings,
 } from "@/features/sales-invoice-official-receipt/lib/receipt-template"
@@ -70,6 +74,7 @@ import {
 	SourceDocumentOcrDialog,
 	type SourceDocumentOcrResult,
 } from "@/features/source-document-ocr/components/source-document-ocr-dialog"
+import { StoredDocumentViewer } from "@/features/transaction-documents/components/stored-document-viewer"
 import {
 	RecordPagination,
 	useRecordPagination,
@@ -328,7 +333,7 @@ function getStatusChipClass(status: string) {
 	return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
 }
 
-function PurchasePaymentView() {
+function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; href?: string }[] }) {
 	const searchParams = useSearchParams()
 	const router = useRouter()
 	const [search, setSearch] = useState("")
@@ -454,40 +459,58 @@ function PurchasePaymentView() {
 	}
 
 	return (
-		<div className="grid w-full max-w-full min-w-0 grid-cols-1 gap-4">
-			<FinanceSummaryStrip
-				items={[
-					{ label: "Total Paid", value: formatCurrency(totalPaid) },
-					{ label: "Outstanding", value: formatCurrency(totalOutstanding) },
-					{
-						label: "Paid Records",
-						value: vouchers.filter(voucher => voucher.status === "paid").length,
-					},
-					{ label: "Unpaid Invoices", value: payable.length },
-				]}
-			/>
-			<div className="w-full max-w-full min-w-0 space-y-4 overflow-hidden">
-				<div>
-					<div className="flex flex-wrap items-center justify-between gap-3">
-						<span className="text-muted-foreground text-sm">{vouchers.length} payments</span>
-						<Button type="button" size="sm" onClick={openPayment}>
-							Record Purchase Payment
-						</Button>
-					</div>
-					<div className="mt-4 grid gap-3 md:grid-cols-[minmax(0,1fr)_220px] md:items-end">
+		<PsmsModulePage
+			title="Payments"
+			description="Record supplier payments and review outstanding balances."
+			breadcrumbs={breadcrumbs}
+			headerChildren={
+				<div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
+					<Button type="button" size="sm" className="gap-1.5" onClick={openPayment}>
+						<HugeiconsIcon icon={Add01Icon} className="size-4" />
+						Record Purchase Payment
+					</Button>
+				</div>
+			}
+		>
+			<div className="grid w-full max-w-full min-w-0 grid-cols-1 gap-4">
+				<FinanceSummaryStrip
+					variant="cards"
+					items={[
+						{ label: "Total Paid", value: formatCurrency(totalPaid) },
+						{ label: "Outstanding", value: formatCurrency(totalOutstanding) },
+						{
+							label: "Paid Records",
+							value: vouchers.filter(voucher => voucher.status === "paid").length,
+						},
+						{ label: "Unpaid Invoices", value: payable.length },
+					]}
+				/>
+				<div className="w-full max-w-full min-w-0 space-y-4 overflow-hidden">
+					<SourceDocumentToolbar
+						filterGridClassName="sm:grid-cols-[minmax(0,1fr)_180px] xl:grid-cols-[minmax(0,1fr)_180px]"
+						id="purchase-payments-search"
+						search={search}
+						onSearchChange={setSearch}
+						placeholder="Payment no., invoice no., supplier, or reference"
+						countLabel={`${filteredVouchers.length} payments`}
+						onReset={
+							search || statusFilter !== "all"
+								? () => {
+										setSearch("")
+										setStatusFilter("all")
+									}
+								: undefined
+						}
+					>
 						<div className="space-y-1.5">
-							<Label htmlFor="purchase-payments-search">Search</Label>
-							<Input
-								id="purchase-payments-search"
-								value={search}
-								onChange={event => setSearch(event.target.value)}
-								placeholder="Search payment no., invoice no., supplier, reference"
-							/>
-						</div>
-						<div className="space-y-1.5">
-							<Label htmlFor="purchase-payments-status">Status</Label>
+							<Label
+								htmlFor="purchase-payments-status"
+								className="text-muted-foreground text-xs font-medium"
+							>
+								Status
+							</Label>
 							<Select value={statusFilter} onValueChange={value => setStatusFilter(value ?? "all")}>
-								<SelectTrigger id="purchase-payments-status">
+								<SelectTrigger id="purchase-payments-status" className="h-9 w-full">
 									<SelectValue />
 								</SelectTrigger>
 								<SelectContent>
@@ -501,350 +524,375 @@ function PurchasePaymentView() {
 								</SelectContent>
 							</Select>
 						</div>
+					</SourceDocumentToolbar>
+					<div className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs">
+						<RecordTableViewport className="w-full max-w-full min-w-0">
+							<table className="w-full min-w-[960px] text-sm">
+								<thead>
+									<tr className="dark:bg-muted/35 border-b bg-gray-50 text-left">
+										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+											Payment
+										</th>
+										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+											Purchase Invoice
+										</th>
+										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+											Supplier
+										</th>
+										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+											Mode
+										</th>
+										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+											Amount
+										</th>
+										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+											Payment Reference
+										</th>
+										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+											Status
+										</th>
+										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+											Actions
+										</th>
+									</tr>
+								</thead>
+								<tbody>
+									{vouchersQuery.isLoading ? (
+										<TableSkeletonRows columnCount={8} rowCount={voucherPagination.pageSize} />
+									) : (
+										voucherPagination.pageItems.map(voucher => (
+											<tr
+												key={voucher.id}
+												className="hover:bg-muted/30 border-b transition-colors last:border-0"
+											>
+												<td className="px-4 py-3 align-top">
+													<div className="font-medium">{voucher.voucherNo}</div>
+													<div className="text-muted-foreground text-xs">
+														{formatDateTime(voucher.createdAt)}
+													</div>
+												</td>
+												<td className="px-4 py-3 align-top font-medium">
+													{voucher.supplierInvoiceNo}
+												</td>
+												<td className="px-4 py-3 align-top">{voucher.supplierName ?? "-"}</td>
+												<td className="px-4 py-3 align-top">
+													{modeOfPaymentLabel(voucher.paymentMethod ?? "-")}
+												</td>
+												<td className="px-4 py-3 align-top font-medium">
+													{formatCurrency(voucher.amount)}
+												</td>
+												<td className="px-4 py-3 align-top">{voucher.paymentReference ?? "-"}</td>
+												<td className="px-4 py-3 align-top">
+													<Badge variant={voucher.status === "paid" ? "default" : "outline"}>
+														{voucher.status}
+													</Badge>
+												</td>
+												<td className="px-4 py-3 text-right align-top">
+													<DataTableRowActions
+														row={voucher}
+														customActions={[
+															{
+																label: "View purchase invoice",
+																onClick: () => {
+																	const invoice = invoices.find(
+																		item => item.id === voucher.supplierInvoiceId
+																	)
+																	if (invoice) setViewInvoice(invoice)
+																},
+															},
+														]}
+													/>
+												</td>
+											</tr>
+										))
+									)}
+									{!vouchersQuery.isLoading && voucherPagination.pageItems.length === 0 && (
+										<tr>
+											<td colSpan={8} className="text-muted-foreground px-3 py-10 text-center">
+												No purchase payment records found.
+											</td>
+										</tr>
+									)}
+								</tbody>
+							</table>
+						</RecordTableViewport>
+						<div className="border-t p-3">
+							<RecordPagination {...voucherPagination} itemLabel="purchase payments" />
+						</div>
 					</div>
 				</div>
-				<RecordTableViewport className="w-full max-w-full min-w-0">
-					<table className="w-full min-w-[960px] text-sm">
-						<thead>
-							<tr className="bg-muted/60 border-b text-left">
-								<th className="px-3 py-2 font-semibold">Payment</th>
-								<th className="px-3 py-2 font-semibold">Purchase Invoice</th>
-								<th className="px-3 py-2 font-semibold">Supplier</th>
-								<th className="px-3 py-2 font-semibold">Mode</th>
-								<th className="px-3 py-2 font-semibold">Amount</th>
-								<th className="px-3 py-2 font-semibold">Payment Reference</th>
-								<th className="px-3 py-2 font-semibold">Status</th>
-								<th className="px-3 py-2 font-semibold">Actions</th>
-							</tr>
-						</thead>
-						<tbody>
-							{vouchersQuery.isLoading ? (
-								<TableSkeletonRows columnCount={8} rowCount={voucherPagination.pageSize} />
-							) : (
-								voucherPagination.pageItems.map(voucher => (
-									<tr key={voucher.id} className="border-b last:border-0">
-										<td className="px-3 py-3 align-top">
-											<div className="font-medium">{voucher.voucherNo}</div>
-											<div className="text-muted-foreground text-xs">
-												{formatDateTime(voucher.createdAt)}
-											</div>
-										</td>
-										<td className="px-3 py-3 align-top font-medium">{voucher.supplierInvoiceNo}</td>
-										<td className="px-3 py-3 align-top">{voucher.supplierName ?? "-"}</td>
-										<td className="px-3 py-3 align-top">
-											{modeOfPaymentLabel(voucher.paymentMethod ?? "-")}
-										</td>
-										<td className="px-3 py-3 align-top font-medium">
-											{formatCurrency(voucher.amount)}
-										</td>
-										<td className="px-3 py-3 align-top">{voucher.paymentReference ?? "-"}</td>
-										<td className="px-3 py-3 align-top">
-											<Badge variant={voucher.status === "paid" ? "default" : "outline"}>
-												{voucher.status}
-											</Badge>
-										</td>
-										<td className="px-3 py-3 text-right align-top">
-											<DataTableRowActions
-												row={voucher}
-												customActions={[
-													{
-														label: "View purchase invoice",
-														onClick: () => {
-															const invoice = invoices.find(
-																item => item.id === voucher.supplierInvoiceId
-															)
-															if (invoice) setViewInvoice(invoice)
-														},
-													},
-												]}
-											/>
-										</td>
-									</tr>
-								))
-							)}
-							{!vouchersQuery.isLoading && voucherPagination.pageItems.length === 0 && (
-								<tr>
-									<td colSpan={8} className="text-muted-foreground px-3 py-10 text-center">
-										No purchase payment records found.
-									</td>
-								</tr>
-							)}
-						</tbody>
-					</table>
-				</RecordTableViewport>
-				<div className="border-t p-3">
-					<RecordPagination {...voucherPagination} itemLabel="purchase payments" />
-				</div>
-			</div>
-			<Dialog open={isOpen} onOpenChange={setIsOpen}>
-				<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-6xl">
-					<DialogHeader>
-						<DialogTitle>Record Purchase Payment</DialogTitle>
-						<DialogDescription>Add a payment and apply it to a purchase invoice.</DialogDescription>
-					</DialogHeader>
-					<div className="mt-3 grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(380px,1.1fr)]">
-						<div className="bg-background min-w-0 rounded-xl border p-4 shadow-sm">
-							<div className="mb-4 border-b pb-3">
-								<div className="text-sm font-semibold">Payment details</div>
-								<div className="text-muted-foreground mt-1 text-xs">
-									Choose an outstanding purchase invoice, then enter how the payment was made.
-								</div>
-							</div>
-							<div className="grid content-start gap-4 md:grid-cols-2">
-								<div className="space-y-2 md:col-span-2">
-									<Label htmlFor="purchase-payment-invoice">Purchase Invoice Reference</Label>
-									<Select
-										value={selectedId}
-										onValueChange={value => {
-											const next = value ?? ""
-											const invoice = payable.find(item => String(item.id) === next)
-											setSelectedId(next)
-											setAmount(invoice?.balanceDue ?? "")
-											setAmountTendered(invoice?.balanceDue ?? "")
-										}}
-									>
-										<SelectTrigger id="purchase-payment-invoice" className="h-10 w-full">
-											<SelectValue placeholder="Select unpaid purchase invoice">
-												{selected
-													? `${selected.supplierName ?? "Supplier"} · ${selected.invoiceNo}`
-													: "Select unpaid purchase invoice"}
-											</SelectValue>
-										</SelectTrigger>
-										<SelectContent>
-											{payable.map(invoice => (
-												<SelectItem key={invoice.id} value={String(invoice.id)}>
-													{invoice.invoiceNo} - {invoice.supplierName ?? "Supplier"} -{" "}
-													{formatCurrency(invoice.balanceDue)} due
-												</SelectItem>
-											))}
-										</SelectContent>
-									</Select>
-								</div>
-								{selected ? (
-									<div className="border-primary/20 bg-primary/[0.04] rounded-lg border p-3 text-sm md:col-span-2">
-										<div className="grid gap-2 md:grid-cols-3">
-											<div>
-												<div className="text-muted-foreground text-xs">Invoice</div>
-												<div className="font-medium">{selected.invoiceNo}</div>
-											</div>
-											<div>
-												<div className="text-muted-foreground text-xs">Supplier</div>
-												<div>{selected.supplierName ?? "-"}</div>
-											</div>
-											<div>
-												<div className="text-muted-foreground text-xs">Balance Due</div>
-												<div className="font-medium">{formatCurrency(selected.balanceDue)}</div>
-											</div>
-										</div>
-									</div>
-								) : null}
-								<div className="text-muted-foreground text-[11px] font-semibold tracking-[0.12em] uppercase md:col-span-2">
-									Payment entry
-								</div>
-								<div className="space-y-2">
-									<Label htmlFor="purchase-payment-method">Mode of Payment</Label>
-									<Select
-										value={paymentMethod}
-										onValueChange={value => setPaymentMethod(value ?? "bank_transfer")}
-									>
-										<SelectTrigger id="purchase-payment-method" className="h-10 w-full">
-											<SelectValue />
-										</SelectTrigger>
-										<SelectContent>
-											{modeOfPaymentOptions.map(method => (
-												<SelectItem key={method} value={method}>
-													{modeOfPaymentLabel(method)}
-												</SelectItem>
-											))}
-										</SelectContent>
-									</Select>
-								</div>
-								<div className="space-y-2">
-									<Label htmlFor="purchase-payment-tendered">Amount Tendered</Label>
-									<Input
-										id="purchase-payment-tendered"
-										className="h-10 font-mono tabular-nums"
-										value={amountTendered}
-										onChange={event => {
-											setAmountTendered(event.target.value)
-											setAmount(event.target.value)
-										}}
-										placeholder="Amount Tendered"
-									/>
-								</div>
-								<div className="space-y-2">
-									<Label htmlFor="purchase-payment-applied">Amount Applied</Label>
-									<Input
-										id="purchase-payment-applied"
-										className="h-10 font-mono tabular-nums"
-										value={amount}
-										onChange={event => setAmount(event.target.value)}
-										placeholder="Amount Applied"
-									/>
-								</div>
-								<div className="bg-muted/20 rounded-lg border p-3 text-sm md:col-span-2">
-									<div className="grid gap-3 sm:grid-cols-3">
-										<div>
-											<div className="text-muted-foreground text-xs">Invoice balance</div>
-											<div className="font-medium tabular-nums">
-												{formatCurrency(selected?.balanceDue)}
-											</div>
-										</div>
-										<div>
-											<div className="text-muted-foreground text-xs">Change</div>
-											<div className="font-medium tabular-nums">
-												{formatCurrency(
-													Math.max(parseNumeric(amountTendered) - parseNumeric(amount), 0)
-												)}
-											</div>
-										</div>
-										<div>
-											<div className="text-muted-foreground text-xs">Remaining balance</div>
-											<div className="font-medium tabular-nums">
-												{formatCurrency(
-													Math.max(parseNumeric(selected?.balanceDue) - parseNumeric(amount), 0)
-												)}
-											</div>
-										</div>
+				<Dialog open={isOpen} onOpenChange={setIsOpen}>
+					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-6xl">
+						<DialogHeader>
+							<DialogTitle>Record Purchase Payment</DialogTitle>
+							<DialogDescription>
+								Add a payment and apply it to a purchase invoice.
+							</DialogDescription>
+						</DialogHeader>
+						<div className="mt-3 grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(380px,1.1fr)]">
+							<div className="bg-background min-w-0 rounded-xl border p-4 shadow-sm">
+								<div className="mb-4 border-b pb-3">
+									<div className="text-sm font-semibold">Payment details</div>
+									<div className="text-muted-foreground mt-1 text-xs">
+										Choose an outstanding purchase invoice, then enter how the payment was made.
 									</div>
 								</div>
-								<div className="text-muted-foreground mt-1 border-t pt-4 text-[11px] font-semibold tracking-[0.12em] uppercase md:col-span-2">
-									Reference details
-								</div>
-								<div className="space-y-2">
-									<Label htmlFor="purchase-payment-reference">Reference Number</Label>
-									<Input
-										id="purchase-payment-reference"
-										className="h-10"
-										value={reference}
-										onChange={event => setReference(event.target.value)}
-										placeholder="Payment reference number"
-									/>
-								</div>
-								<div className="space-y-2">
-									<Label htmlFor="purchase-payment-bank">Bank / Provider</Label>
-									<Input
-										id="purchase-payment-bank"
-										className="h-10"
-										value={bankName}
-										onChange={event => setBankName(event.target.value)}
-										placeholder="Bank / Provider"
-									/>
-								</div>
-								<div className="space-y-2 md:col-span-2">
-									<Label htmlFor="purchase-payment-notes">Notes</Label>
-									<Input
-										id="purchase-payment-notes"
-										className="h-10"
-										value={notes}
-										onChange={event => setNotes(event.target.value)}
-										placeholder="Notes"
-									/>
-								</div>
-								{error && (
-									<div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 md:col-span-2 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
-										{error}
-									</div>
-								)}
-							</div>
-						</div>
-						<div className="min-h-[520px] rounded-lg border bg-sky-50/60 p-3 dark:bg-sky-950/60">
-							<div className="mb-3 flex items-center justify-between gap-3">
-								<div>
-									<div className="text-sm font-semibold">Attached Purchase Invoice</div>
-									<div className="text-muted-foreground text-xs">
-										{selected?.attachmentFileName ?? "No document attached"}
-									</div>
-								</div>
-								{selected?.attachmentMimeType ? (
-									<Badge variant="outline">
-										{selected.attachmentMimeType === "application/pdf" ? "PDF" : "Image"}
-									</Badge>
-								) : null}
-							</div>
-							<div className="bg-background h-full max-h-[620px] overflow-auto rounded-md p-5">
-								<div className="mx-auto max-w-xl space-y-6 text-sm">
-									<div className="border-b pb-4">
-										<div className="text-muted-foreground text-xs tracking-wide uppercase">
-											Supplier invoice
-										</div>
-										<div className="mt-1 text-xl font-semibold">
-											{selected?.invoiceNo ?? "Select an invoice"}
-										</div>
+								<div className="grid content-start gap-4 md:grid-cols-2">
+									<div className="space-y-2 md:col-span-2">
+										<Label htmlFor="purchase-payment-invoice">Purchase Invoice Reference</Label>
+										<Select
+											value={selectedId}
+											onValueChange={value => {
+												const next = value ?? ""
+												const invoice = payable.find(item => String(item.id) === next)
+												setSelectedId(next)
+												setAmount(invoice?.balanceDue ?? "")
+												setAmountTendered(invoice?.balanceDue ?? "")
+											}}
+										>
+											<SelectTrigger id="purchase-payment-invoice" className="h-10 w-full">
+												<SelectValue placeholder="Select unpaid purchase invoice">
+													{selected
+														? `${selected.supplierName ?? "Supplier"} · ${selected.invoiceNo}`
+														: "Select unpaid purchase invoice"}
+												</SelectValue>
+											</SelectTrigger>
+											<SelectContent>
+												{payable.map(invoice => (
+													<SelectItem key={invoice.id} value={String(invoice.id)}>
+														{invoice.invoiceNo} - {invoice.supplierName ?? "Supplier"} -{" "}
+														{formatCurrency(invoice.balanceDue)} due
+													</SelectItem>
+												))}
+											</SelectContent>
+										</Select>
 									</div>
 									{selected ? (
-										<>
-											<div className="grid gap-4 sm:grid-cols-2">
+										<div className="border-primary/20 bg-primary/[0.04] rounded-lg border p-3 text-sm md:col-span-2">
+											<div className="grid gap-2 md:grid-cols-3">
+												<div>
+													<div className="text-muted-foreground text-xs">Invoice</div>
+													<div className="font-medium">{selected.invoiceNo}</div>
+												</div>
 												<div>
 													<div className="text-muted-foreground text-xs">Supplier</div>
-													<div className="font-medium">{selected.supplierName ?? "-"}</div>
+													<div>{selected.supplierName ?? "-"}</div>
 												</div>
 												<div>
-													<div className="text-muted-foreground text-xs">Invoice date</div>
-													<div>{new Date(selected.invoiceDate).toLocaleDateString("en-PH")}</div>
+													<div className="text-muted-foreground text-xs">Balance Due</div>
+													<div className="font-medium">{formatCurrency(selected.balanceDue)}</div>
 												</div>
 											</div>
-											<div className="rounded-lg border p-4">
-												<div className="flex justify-between gap-4">
-													<span>Invoice total</span>
-													<span className="font-medium">
-														{formatCurrency(selected.totalAmount)}
-													</span>
-												</div>
-												<div className="mt-3 flex justify-between gap-4">
-													<span>Balance due</span>
-													<span className="text-lg font-semibold">
-														{formatCurrency(selected.balanceDue)}
-													</span>
+										</div>
+									) : null}
+									<div className="text-muted-foreground text-[11px] font-semibold tracking-[0.12em] uppercase md:col-span-2">
+										Payment entry
+									</div>
+									<div className="space-y-2">
+										<Label htmlFor="purchase-payment-method">Mode of Payment</Label>
+										<Select
+											value={paymentMethod}
+											onValueChange={value => setPaymentMethod(value ?? "bank_transfer")}
+										>
+											<SelectTrigger id="purchase-payment-method" className="h-10 w-full">
+												<SelectValue />
+											</SelectTrigger>
+											<SelectContent>
+												{modeOfPaymentOptions.map(method => (
+													<SelectItem key={method} value={method}>
+														{modeOfPaymentLabel(method)}
+													</SelectItem>
+												))}
+											</SelectContent>
+										</Select>
+									</div>
+									<div className="space-y-2">
+										<Label htmlFor="purchase-payment-tendered">Amount Tendered</Label>
+										<Input
+											id="purchase-payment-tendered"
+											className="h-10 font-mono tabular-nums"
+											value={amountTendered}
+											onChange={event => {
+												setAmountTendered(event.target.value)
+												setAmount(event.target.value)
+											}}
+											placeholder="Amount Tendered"
+										/>
+									</div>
+									<div className="space-y-2">
+										<Label htmlFor="purchase-payment-applied">Amount Applied</Label>
+										<Input
+											id="purchase-payment-applied"
+											className="h-10 font-mono tabular-nums"
+											value={amount}
+											onChange={event => setAmount(event.target.value)}
+											placeholder="Amount Applied"
+										/>
+									</div>
+									<div className="bg-muted/20 rounded-lg border p-3 text-sm md:col-span-2">
+										<div className="grid gap-3 sm:grid-cols-3">
+											<div>
+												<div className="text-muted-foreground text-xs">Invoice balance</div>
+												<div className="font-medium tabular-nums">
+													{formatCurrency(selected?.balanceDue)}
 												</div>
 											</div>
-											{attachmentPreviewUrl ? (
-												selected.attachmentMimeType === "application/pdf" ||
-												selected.attachmentFileName?.toLowerCase().endsWith(".pdf") ? (
-													<iframe
-														title={`Supplier invoice ${selected.invoiceNo}`}
-														src={attachmentPreviewUrl}
-														className="h-[360px] w-full rounded-lg border bg-white"
-													/>
-												) : (
-													<img
-														src={attachmentPreviewUrl}
-														alt={`Supplier invoice ${selected.invoiceNo}`}
-														className="max-h-[420px] w-full rounded-lg border bg-white object-contain p-2"
-													/>
-												)
-											) : (
-												<div className="text-muted-foreground rounded-lg border border-dashed p-8 text-center">
-													{selected.attachmentKey
-														? "Loading attached document…"
-														: "No supplier invoice document was uploaded."}
+											<div>
+												<div className="text-muted-foreground text-xs">Change</div>
+												<div className="font-medium tabular-nums">
+													{formatCurrency(
+														Math.max(parseNumeric(amountTendered) - parseNumeric(amount), 0)
+													)}
 												</div>
-											)}
-										</>
-									) : (
-										<p className="text-muted-foreground">
-											Select a purchase invoice to preview its payment details.
-										</p>
+											</div>
+											<div>
+												<div className="text-muted-foreground text-xs">Remaining balance</div>
+												<div className="font-medium tabular-nums">
+													{formatCurrency(
+														Math.max(parseNumeric(selected?.balanceDue) - parseNumeric(amount), 0)
+													)}
+												</div>
+											</div>
+										</div>
+									</div>
+									<div className="text-muted-foreground mt-1 border-t pt-4 text-[11px] font-semibold tracking-[0.12em] uppercase md:col-span-2">
+										Reference details
+									</div>
+									<div className="space-y-2">
+										<Label htmlFor="purchase-payment-reference">Reference Number</Label>
+										<Input
+											id="purchase-payment-reference"
+											className="h-10"
+											value={reference}
+											onChange={event => setReference(event.target.value)}
+											placeholder="Payment reference number"
+										/>
+									</div>
+									<div className="space-y-2">
+										<Label htmlFor="purchase-payment-bank">Bank / Provider</Label>
+										<Input
+											id="purchase-payment-bank"
+											className="h-10"
+											value={bankName}
+											onChange={event => setBankName(event.target.value)}
+											placeholder="Bank / Provider"
+										/>
+									</div>
+									<div className="space-y-2 md:col-span-2">
+										<Label htmlFor="purchase-payment-notes">Notes</Label>
+										<Input
+											id="purchase-payment-notes"
+											className="h-10"
+											value={notes}
+											onChange={event => setNotes(event.target.value)}
+											placeholder="Notes"
+										/>
+									</div>
+									{error && (
+										<div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 md:col-span-2 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
+											{error}
+										</div>
 									)}
 								</div>
 							</div>
+							<div className="min-h-[520px] rounded-lg border bg-sky-50/60 p-3 dark:bg-sky-950/60">
+								<div className="mb-3 flex items-center justify-between gap-3">
+									<div>
+										<div className="text-sm font-semibold">Attached Purchase Invoice</div>
+										<div className="text-muted-foreground text-xs">
+											{selected?.attachmentFileName ?? "No document attached"}
+										</div>
+									</div>
+									{selected?.attachmentMimeType ? (
+										<Badge variant="outline">
+											{selected.attachmentMimeType === "application/pdf" ? "PDF" : "Image"}
+										</Badge>
+									) : null}
+								</div>
+								<div className="bg-background h-full max-h-[620px] overflow-auto rounded-md p-5">
+									<div className="mx-auto max-w-xl space-y-6 text-sm">
+										<div className="border-b pb-4">
+											<div className="text-muted-foreground text-xs tracking-wide uppercase">
+												Supplier invoice
+											</div>
+											<div className="mt-1 text-xl font-semibold">
+												{selected?.invoiceNo ?? "Select an invoice"}
+											</div>
+										</div>
+										{selected ? (
+											<>
+												<div className="grid gap-4 sm:grid-cols-2">
+													<div>
+														<div className="text-muted-foreground text-xs">Supplier</div>
+														<div className="font-medium">{selected.supplierName ?? "-"}</div>
+													</div>
+													<div>
+														<div className="text-muted-foreground text-xs">Invoice date</div>
+														<div>{new Date(selected.invoiceDate).toLocaleDateString("en-PH")}</div>
+													</div>
+												</div>
+												<div className="rounded-lg border p-4">
+													<div className="flex justify-between gap-4">
+														<span>Invoice total</span>
+														<span className="font-medium">
+															{formatCurrency(selected.totalAmount)}
+														</span>
+													</div>
+													<div className="mt-3 flex justify-between gap-4">
+														<span>Balance due</span>
+														<span className="text-lg font-semibold">
+															{formatCurrency(selected.balanceDue)}
+														</span>
+													</div>
+												</div>
+												{attachmentPreviewUrl ? (
+													selected.attachmentMimeType === "application/pdf" ||
+													selected.attachmentFileName?.toLowerCase().endsWith(".pdf") ? (
+														<iframe
+															title={`Supplier invoice ${selected.invoiceNo}`}
+															src={attachmentPreviewUrl}
+															className="h-[360px] w-full rounded-lg border bg-white"
+														/>
+													) : (
+														<img
+															src={attachmentPreviewUrl}
+															alt={`Supplier invoice ${selected.invoiceNo}`}
+															className="max-h-[420px] w-full rounded-lg border bg-white object-contain p-2"
+														/>
+													)
+												) : (
+													<div className="text-muted-foreground rounded-lg border border-dashed p-8 text-center">
+														{selected.attachmentKey
+															? "Loading attached document…"
+															: "No supplier invoice document was uploaded."}
+													</div>
+												)}
+											</>
+										) : (
+											<p className="text-muted-foreground">
+												Select a purchase invoice to preview its payment details.
+											</p>
+										)}
+									</div>
+								</div>
+							</div>
 						</div>
-					</div>
-					<DialogFooter>
-						<Button type="button" variant="outline" onClick={() => setIsOpen(false)}>
-							Cancel
-						</Button>
-						<Button
-							type="button"
-							onClick={() => void submit()}
-							disabled={createVoucher.isPending || !selected}
-						>
-							Record Payment
-						</Button>
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
-		</div>
+						<DialogFooter>
+							<Button type="button" variant="outline" onClick={() => setIsOpen(false)}>
+								Cancel
+							</Button>
+							<Button
+								type="button"
+								onClick={() => void submit()}
+								disabled={createVoucher.isPending || !selected}
+							>
+								Record Payment
+							</Button>
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
+			</div>
+		</PsmsModulePage>
 	)
 }
 
@@ -858,7 +906,7 @@ export function ReceiptsPage() {
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<(typeof statusTabs)[number]>("all")
 	const [selectedId, setSelectedId] = useState<number | null>(null)
-	const [invoiceFileId, setInvoiceFileId] = useState<number | null>(null)
+	const [receiptFilePaymentId, setReceiptFilePaymentId] = useState<number | null>(null)
 	const [isCreateOpen, setIsCreateOpen] = useState(false)
 	const [isOcrOpen, setIsOcrOpen] = useState(false)
 	const [formError, setFormError] = useState<string | null>(null)
@@ -871,7 +919,6 @@ export function ReceiptsPage() {
 	}>({ companyId: "", records: [] })
 	const [realtimeRevision, setRealtimeRevision] = useState(0)
 	useRealtimeRefresh(() => setRealtimeRevision(value => value + 1), { enabled: !isPending })
-	const [isExportingPdf, setIsExportingPdf] = useState(false)
 
 	const listInput = useMemo(
 		() => ({
@@ -893,10 +940,9 @@ export function ReceiptsPage() {
 		null
 	const detailPreviewInvoiceId = matchingPayment?.salesInvoiceId ?? null
 	const previewInvoiceId =
-		invoiceFileId ??
-		(isCreateOpen && formState.salesInvoiceId
+		isCreateOpen && formState.salesInvoiceId
 			? Number(formState.salesInvoiceId)
-			: detailPreviewInvoiceId)
+			: detailPreviewInvoiceId
 	const detailInvoiceQuery = useSalesInvoiceQuery(
 		previewInvoiceId,
 		typeof previewInvoiceId === "number" && previewInvoiceId > 0
@@ -1034,9 +1080,7 @@ export function ReceiptsPage() {
 	const calculatedRemainingBalance = Math.max(selectedBalanceDue - amountAppliedValue, 0)
 	const paymentMethodNeedsReference = formState.tenderType !== "cash"
 	const invoiceById = new Map(companyInvoices.map(invoice => [invoice.id, invoice]))
-	const fileInvoice = companyInvoices.find(invoice => invoice.id === invoiceFileId) ?? null
 	const previewInvoice =
-		fileInvoice ??
 		matchingDetailInvoice ??
 		companyInvoices.find(invoice => invoice.id === previewInvoiceId) ??
 		null
@@ -1196,59 +1240,6 @@ export function ReceiptsPage() {
 		}
 	}
 
-	async function exportInvoicePdf(preview: ReceiptPreviewData) {
-		setIsExportingPdf(true)
-		setActionError(null)
-		const canvasHost = document.createElement("div")
-		canvasHost.style.cssText =
-			"position:fixed;left:-10000px;top:0;width:620px;background:#fff;z-index:-1;"
-		canvasHost.innerHTML = `<style data-receipt-export>${RECEIPT_DOCUMENT_CSS}
-			.qb-receipt-sample-box, .qb-receipt-reminder, .qb-receipt-footer-note { display: none !important; }
-		</style>${buildReceiptDocumentMarkup(preview, receiptTemplate)}`
-		document.body.appendChild(canvasHost)
-		try {
-			const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
-				import("html2canvas"),
-				import("jspdf"),
-			])
-			const documentElement = canvasHost.querySelector<HTMLElement>(".qb-receipt-document")
-			if (!documentElement) throw new Error("Invoice template could not be rendered.")
-			const canvas = await html2canvas(documentElement, {
-				backgroundColor: "#ffffff",
-				scale: 2,
-				useCORS: true,
-				logging: false,
-				onclone: clonedDocument => {
-					clonedDocument
-						.querySelectorAll("link[rel=stylesheet], style:not([data-receipt-export])")
-						.forEach(style => style.remove())
-				},
-			})
-			const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" })
-			const margin = 10
-			const pageWidth = 210 - margin * 2
-			const pageHeight = 297 - margin * 2
-			const scale = Math.min(pageWidth / canvas.width, pageHeight / canvas.height)
-			const imageWidth = canvas.width * scale
-			const imageHeight = canvas.height * scale
-			const imageData = canvas.toDataURL("image/png")
-			pdf.addImage(
-				imageData,
-				"PNG",
-				margin + (pageWidth - imageWidth) / 2,
-				margin + (pageHeight - imageHeight) / 2,
-				imageWidth,
-				imageHeight
-			)
-			pdf.save(`${preview.documentNo.replace(/[^a-z0-9-]+/gi, "-") || "invoice"}.pdf`)
-		} catch (error) {
-			setActionError(error instanceof Error ? error.message : "Failed to export the invoice PDF.")
-		} finally {
-			canvasHost.remove()
-			setIsExportingPdf(false)
-		}
-	}
-
 	function openSalesReturn(salesInvoiceId: number) {
 		setActionError(null)
 		router.push(`/accounting/sales-return?invoiceId=${salesInvoiceId}`)
@@ -1260,8 +1251,9 @@ export function ReceiptsPage() {
 			description="Record and review customer receipts from sales invoices."
 			breadcrumbs={breadcrumbs}
 			headerChildren={
-				<div className="flex flex-wrap items-center gap-2">
-					<Button type="button" size="sm" onClick={openCreateDialog}>
+				<div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
+					<Button type="button" size="sm" className="gap-1.5" onClick={openCreateDialog}>
+						<HugeiconsIcon icon={Add01Icon} className="size-4" />
 						Record Payment
 					</Button>
 				</div>
@@ -1269,6 +1261,7 @@ export function ReceiptsPage() {
 		>
 			<div className="grid w-full max-w-full min-w-0 grid-cols-1 gap-4">
 				<FinanceSummaryStrip
+					variant="cards"
 					items={[
 						{ label: "Total Applied", value: formatCurrency(totalApplied) },
 						{ label: "Total Change", value: formatCurrency(totalChange) },
@@ -1284,18 +1277,29 @@ export function ReceiptsPage() {
 								{actionError}
 							</div>
 						) : null}
-						<div className="mt-4 grid gap-3 md:grid-cols-[minmax(0,1fr)_220px] md:items-end">
+						<SourceDocumentToolbar
+							filterGridClassName="sm:grid-cols-[minmax(0,1fr)_180px] xl:grid-cols-[minmax(0,1fr)_180px]"
+							id="payments-search"
+							search={search}
+							onSearchChange={setSearch}
+							placeholder="Payment no., invoice no., transaction no., or customer"
+							countLabel={`${payments.length} receipts`}
+							onReset={
+								search || statusFilter !== "all"
+									? () => {
+											setSearch("")
+											setStatusFilter("all")
+										}
+									: undefined
+							}
+						>
 							<div className="space-y-1.5">
-								<Label htmlFor="payments-search">Search</Label>
-								<Input
-									id="payments-search"
-									value={search}
-									onChange={event => setSearch(event.target.value)}
-									placeholder="Search payment no., invoice no., transaction no., customer"
-								/>
-							</div>
-							<div className="space-y-1.5">
-								<Label htmlFor="payments-status">Status</Label>
+								<Label
+									htmlFor="payments-status"
+									className="text-muted-foreground text-xs font-medium"
+								>
+									Status
+								</Label>
 								<Select
 									value={statusFilter}
 									onValueChange={value => setStatusFilter((value ?? "all") as typeof statusFilter)}
@@ -1312,140 +1316,168 @@ export function ReceiptsPage() {
 									</SelectContent>
 								</Select>
 							</div>
+						</SourceDocumentToolbar>
+					</div>
+					<div className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs">
+						<RecordTableViewport className="w-full max-w-full min-w-0">
+							<table className="w-full min-w-[960px] text-sm">
+								<thead>
+									<tr className="dark:bg-muted/35 border-b bg-gray-50 text-left">
+										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+											Payment
+										</th>
+										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+											Invoice
+										</th>
+										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+											Customer
+										</th>
+										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+											Mode
+										</th>
+										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+											Tendered
+										</th>
+										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+											Applied
+										</th>
+										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+											Change
+										</th>
+										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+											Payment Reference
+										</th>
+										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+											Status
+										</th>
+										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+											Actions
+										</th>
+									</tr>
+								</thead>
+								<tbody>
+									{paymentsQuery.isLoading ? (
+										<TableSkeletonRows columnCount={10} rowCount={paymentPagination.pageSize} />
+									) : (
+										paymentPagination.pageItems.map(payment => {
+											const linkedInvoice = invoiceById.get(payment.salesInvoiceId)
+											const canRefundOrReturn =
+												payment.status === "posted" && linkedInvoice?.status === "paid"
+
+											return (
+												<tr
+													key={payment.id}
+													className="hover:bg-muted/30 border-b transition-colors last:border-0"
+												>
+													<td className="px-4 py-3 align-top">
+														<div className="font-medium">{payment.paymentCode}</div>
+														<div className="text-muted-foreground text-xs">
+															{formatDateTime(payment.createdAt)}
+														</div>
+													</td>
+													<td className="px-4 py-3 align-top">
+														<div className="font-medium">{payment.primaryDocumentNo}</div>
+														<div className="text-muted-foreground text-xs">
+															{payment.saleReference}
+														</div>
+														<div className="text-muted-foreground text-xs">{payment.receiptNo}</div>
+													</td>
+													<td className="px-4 py-3 align-top">
+														<div>{payment.customerName ?? "-"}</div>
+													</td>
+													<td className="px-4 py-3 align-top capitalize">
+														{modeOfPaymentLabel(payment.tenderType)}
+													</td>
+													<td className="px-4 py-3 align-top">
+														{formatCurrency(payment.amountTendered)}
+													</td>
+													<td className="px-4 py-3 align-top">
+														{formatCurrency(payment.amountApplied)}
+													</td>
+													<td className="px-4 py-3 align-top">
+														{formatCurrency(payment.changeAmount)}
+													</td>
+													<td className="px-4 py-3 align-top">
+														<div>{payment.bankName ?? "-"}</div>
+														<div className="text-muted-foreground text-xs">
+															{payment.referenceNo ?? "-"}
+														</div>
+													</td>
+													<td className="px-4 py-3 align-top">
+														<span
+															className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(payment.status)}`}
+														>
+															{payment.status}
+														</span>
+													</td>
+													<td className="px-4 py-3 text-right align-top">
+														<DataTableRowActions
+															row={payment}
+															onView={row => setSelectedId(row.id)}
+															customActions={[
+																{
+																	label: `Reconciliation: ${payment.reconciliationStatus === "reconciled" ? "Reconciled" : "Pending"}`,
+																	onClick: row =>
+																		void updateReconciliation(
+																			row.id,
+																			row.reconciliationStatus === "reconciled"
+																				? "pending"
+																				: "reconciled"
+																		),
+																},
+																{
+																	label: "File",
+																	icon: (
+																		<HugeiconsIcon icon={File01Icon} className="mr-2 h-4 w-4" />
+																	),
+																	onClick: row => setReceiptFilePaymentId(row.id),
+																},
+																...(canRefundOrReturn
+																	? [
+																			{
+																				label: "Refund",
+																				icon: (
+																					<HugeiconsIcon
+																						icon={ReceiptDollarIcon}
+																						className="mr-2 h-4 w-4"
+																					/>
+																				),
+																				onClick: (row: typeof payment) => handleRefund(row.id),
+																			},
+																			{
+																				label: "Return",
+																				icon: (
+																					<HugeiconsIcon
+																						icon={ReturnRequestIcon}
+																						className="mr-2 h-4 w-4"
+																					/>
+																				),
+																				onClick: (row: typeof payment) =>
+																					openSalesReturn(row.salesInvoiceId),
+																			},
+																		]
+																	: []),
+															]}
+														/>
+													</td>
+												</tr>
+											)
+										})
+									)}
+									{!paymentsQuery.isLoading && payments.length === 0 ? (
+										<tr>
+											<td className="text-muted-foreground px-3 py-8 text-center" colSpan={10}>
+												No payment records match current filters.
+											</td>
+										</tr>
+									) : null}
+								</tbody>
+							</table>
+						</RecordTableViewport>
+						<div className="border-t p-3">
+							<RecordPagination {...paymentPagination} itemLabel="receipts" />
 						</div>
 					</div>
-
-					<RecordTableViewport className="w-full max-w-full min-w-0">
-						<table className="w-full min-w-[960px] text-sm">
-							<thead>
-								<tr className="bg-muted/60 border-b text-left">
-									<th className="px-3 py-2 font-semibold">Payment</th>
-									<th className="px-3 py-2 font-semibold">Invoice</th>
-									<th className="px-3 py-2 font-semibold">Customer</th>
-									<th className="px-3 py-2 font-semibold">Mode</th>
-									<th className="px-3 py-2 font-semibold">Tendered</th>
-									<th className="px-3 py-2 font-semibold">Applied</th>
-									<th className="px-3 py-2 font-semibold">Change</th>
-									<th className="px-3 py-2 font-semibold">Payment Reference</th>
-									<th className="px-3 py-2 font-semibold">Status</th>
-									<th className="px-3 py-2 font-semibold">Actions</th>
-								</tr>
-							</thead>
-							<tbody>
-								{paymentsQuery.isLoading ? (
-									<TableSkeletonRows columnCount={10} rowCount={paymentPagination.pageSize} />
-								) : (
-									paymentPagination.pageItems.map(payment => {
-										const linkedInvoice = invoiceById.get(payment.salesInvoiceId)
-										const canRefundOrReturn =
-											payment.status === "posted" && linkedInvoice?.status === "paid"
-
-										return (
-											<tr key={payment.id} className="border-b last:border-0">
-												<td className="px-3 py-3 align-top">
-													<div className="font-medium">{payment.paymentCode}</div>
-													<div className="text-muted-foreground text-xs">
-														{formatDateTime(payment.createdAt)}
-													</div>
-												</td>
-												<td className="px-3 py-3 align-top">
-													<div className="font-medium">{payment.primaryDocumentNo}</div>
-													<div className="text-muted-foreground text-xs">
-														{payment.saleReference}
-													</div>
-													<div className="text-muted-foreground text-xs">{payment.receiptNo}</div>
-												</td>
-												<td className="px-3 py-3 align-top">
-													<div>{payment.customerName ?? "-"}</div>
-												</td>
-												<td className="px-3 py-3 align-top capitalize">
-													{modeOfPaymentLabel(payment.tenderType)}
-												</td>
-												<td className="px-3 py-3 align-top">
-													{formatCurrency(payment.amountTendered)}
-												</td>
-												<td className="px-3 py-3 align-top">
-													{formatCurrency(payment.amountApplied)}
-												</td>
-												<td className="px-3 py-3 align-top">
-													{formatCurrency(payment.changeAmount)}
-												</td>
-												<td className="px-3 py-3 align-top">
-													<div>{payment.bankName ?? "-"}</div>
-													<div className="text-muted-foreground text-xs">
-														{payment.referenceNo ?? "-"}
-													</div>
-												</td>
-												<td className="px-3 py-3 align-top">
-													<span
-														className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${getStatusChipClass(payment.status)}`}
-													>
-														{payment.status}
-													</span>
-												</td>
-												<td className="px-3 py-3 text-right align-top">
-													<DataTableRowActions
-														row={payment}
-														onView={row => setSelectedId(row.id)}
-														customActions={[
-															{
-																label: `Reconciliation: ${payment.reconciliationStatus === "reconciled" ? "Reconciled" : "Pending"}`,
-																onClick: row =>
-																	void updateReconciliation(
-																		row.id,
-																		row.reconciliationStatus === "reconciled"
-																			? "pending"
-																			: "reconciled"
-																	),
-															},
-															{
-																label: "File",
-																icon: <HugeiconsIcon icon={File01Icon} className="mr-2 h-4 w-4" />,
-																onClick: row => setInvoiceFileId(row.salesInvoiceId),
-															},
-															...(canRefundOrReturn
-																? [
-																		{
-																			label: "Refund",
-																			icon: (
-																				<HugeiconsIcon
-																					icon={ReceiptDollarIcon}
-																					className="mr-2 h-4 w-4"
-																				/>
-																			),
-																			onClick: (row: typeof payment) => handleRefund(row.id),
-																		},
-																		{
-																			label: "Return",
-																			icon: (
-																				<HugeiconsIcon
-																					icon={ReturnRequestIcon}
-																					className="mr-2 h-4 w-4"
-																				/>
-																			),
-																			onClick: (row: typeof payment) =>
-																				openSalesReturn(row.salesInvoiceId),
-																		},
-																	]
-																: []),
-														]}
-													/>
-												</td>
-											</tr>
-										)
-									})
-								)}
-								{!paymentsQuery.isLoading && payments.length === 0 ? (
-									<tr>
-										<td className="text-muted-foreground px-3 py-8 text-center" colSpan={10}>
-											No payment records match current filters.
-										</td>
-									</tr>
-								) : null}
-							</tbody>
-						</table>
-					</RecordTableViewport>
-					<RecordPagination {...paymentPagination} itemLabel="payments" />
 				</div>
 
 				<Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
@@ -1719,7 +1751,7 @@ export function ReceiptsPage() {
 											<div className="font-medium capitalize">{detail.status}</div>
 										</div>
 										<div>
-											<div className="text-muted-foreground text-xs">Transaction / Receipt</div>
+											<div className="text-muted-foreground text-xs">Transaction / Invoice</div>
 											<div className="font-medium">{detail.saleReference}</div>
 											<div className="text-muted-foreground text-xs">{detail.receiptNo}</div>
 										</div>
@@ -1770,40 +1802,15 @@ export function ReceiptsPage() {
 									</div>
 								) : null}
 							</div>
-							{detail &&
-							(invoicePreview || previewQuery.isLoading || detailInvoiceQuery.isLoading) ? (
+							{detail ? (
 								<div className="min-w-0 space-y-3">
-									<div className="flex items-center justify-between gap-3">
-										<div>
-											<div className="text-sm font-semibold">Invoice Template</div>
-											<div className="text-muted-foreground text-xs">
-												A4-ready invoice preview for this payment.
-											</div>
+									<div>
+										<div className="text-sm font-semibold">Payment receipt</div>
+										<div className="text-muted-foreground text-xs">
+											Saved proof of this payment. The original invoice is a separate document.
 										</div>
-										<Button
-											type="button"
-											variant="outline"
-											disabled={isExportingPdf || !invoicePreview}
-											onClick={() => {
-												if (invoicePreview) void exportInvoicePdf(invoicePreview)
-											}}
-										>
-											{isExportingPdf ? "Preparing PDF..." : "Export PDF"}
-										</Button>
 									</div>
-									<div className="max-h-[560px] overflow-auto rounded-md border bg-sky-50/60 p-3 dark:bg-sky-950/60">
-										{invoicePreview ? (
-											<ReceiptDocument receipt={invoicePreview} template={receiptTemplate} />
-										) : (
-											<InvoicePaperSkeleton />
-										)}
-									</div>
-								</div>
-							) : !detailQuery.isLoading &&
-							  !detailInvoiceQuery.isLoading &&
-							  !previewQuery.isLoading ? (
-								<div className="text-muted-foreground rounded-lg border p-6 text-sm">
-									Invoice template is not available for this payment.
+									<StoredDocumentViewer paymentId={detail.id} />
 								</div>
 							) : null}
 						</div>
@@ -1816,44 +1823,24 @@ export function ReceiptsPage() {
 				</Dialog>
 
 				<Dialog
-					open={invoiceFileId !== null}
-					onOpenChange={open => !open && setInvoiceFileId(null)}
+					open={receiptFilePaymentId !== null}
+					onOpenChange={open => !open && setReceiptFilePaymentId(null)}
 				>
 					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
 						<DialogHeader>
-							<DialogTitle>Invoice File</DialogTitle>
+							<DialogTitle>Receipt file</DialogTitle>
 							<DialogDescription>
-								View the invoice template attached to the selected payment record.
+								The saved PDF for this payment, including its invoice reference and balance at
+								collection.
 							</DialogDescription>
 						</DialogHeader>
-						<div className="rounded-lg border bg-sky-50/70 p-4 dark:bg-sky-950/70">
-							<div className="bg-background mx-auto max-w-[760px] rounded-md p-4">
-								{previewQuery.isLoading && !invoicePreview ? <InvoicePaperSkeleton /> : null}
-								{invoicePreview ? (
-									<ReceiptDocument receipt={invoicePreview} template={receiptTemplate} />
-								) : !previewQuery.isLoading ? (
-									<div className="text-muted-foreground p-6 text-sm">
-										Invoice template is not available for this payment.
-									</div>
-								) : null}
-							</div>
-						</div>
+						{receiptFilePaymentId !== null ? (
+							<StoredDocumentViewer paymentId={receiptFilePaymentId} />
+						) : null}
 						<DialogFooter>
-							<div className="flex items-center gap-2">
-								{invoicePreview ? (
-									<Button
-										type="button"
-										variant="outline"
-										disabled={isExportingPdf}
-										onClick={() => exportInvoicePdf(invoicePreview)}
-									>
-										{isExportingPdf ? "Preparing PDF..." : "Export PDF"}
-									</Button>
-								) : null}
-								<Button type="button" variant="outline" onClick={() => setInvoiceFileId(null)}>
-									Close
-								</Button>
-							</div>
+							<Button type="button" variant="outline" onClick={() => setReceiptFilePaymentId(null)}>
+								Close
+							</Button>
 						</DialogFooter>
 					</DialogContent>
 				</Dialog>
@@ -1902,13 +1889,5 @@ export default function PurchasePaymentsPage() {
 			</PsmsModulePage>
 		)
 	}
-	return (
-		<PsmsModulePage
-			title="Payments"
-			description="Record supplier payments and review outstanding balances."
-			breadcrumbs={breadcrumbs}
-		>
-			<PurchasePaymentView />
-		</PsmsModulePage>
-	)
+	return <PurchasePaymentView breadcrumbs={breadcrumbs} />
 }

@@ -21,6 +21,7 @@ import {
 } from "@repo/db/schema"
 
 import { RealtimeService } from "@/common/realtime/realtime.service"
+import { backgroundJobsEnabled } from "@/common/scheduling/background-jobs"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { endOfBusinessDay, startOfBusinessDay } from "@/modules/v1/sales-controls/business-day"
 import {
@@ -96,6 +97,7 @@ export class ZReadingsService {
 	 */
 	@Cron("15 * * * *", { timeZone: "Asia/Manila" })
 	async closePreviousBusinessDayAutomatically() {
+		if (!backgroundJobsEnabled()) return { closedCount: 0, skipped: true }
 		const startedAt = new Date()
 		let terminalCount = 0
 		let closedCount = 0

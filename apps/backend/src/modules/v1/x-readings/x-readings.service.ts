@@ -19,6 +19,7 @@ import {
 } from "@repo/db/schema"
 
 import { RealtimeService } from "@/common/realtime/realtime.service"
+import { backgroundJobsEnabled } from "@/common/scheduling/background-jobs"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { endOfBusinessDay, startOfBusinessDay } from "@/modules/v1/sales-controls/business-day"
 import { buildTenderBreakdown } from "@/modules/v1/sales-controls/sales-control-posting.rules"
@@ -91,6 +92,7 @@ export class XReadingsService {
 	 */
 	@Cron("*/5 * * * *", { timeZone: "Asia/Manila" })
 	async syncCurrentBusinessDayReadings() {
+		if (!backgroundJobsEnabled()) return { syncedCount: 0, skipped: true }
 		const startedAt = new Date()
 		let terminalCount = 0
 		let syncedCount = 0

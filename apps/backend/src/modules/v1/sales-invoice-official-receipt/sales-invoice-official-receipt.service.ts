@@ -44,6 +44,7 @@ import { requireCompanyActor } from "@/common/security/actor-policy"
 import { requireLiveCompanyProfile } from "@/common/security/company-readiness"
 import { loadSetupCompletionState } from "@/common/security/setup-completion"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
+import { DocumentArchiveService } from "@/modules/document-archive/document-archive.service"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 import { PaymentsService } from "@/modules/v1/payments/payments.service"
 import { writeOfflineReceipt } from "@/modules/v1/workspace-data/offline-receipts"
@@ -309,8 +310,17 @@ const defaultReceiptTemplate = {
 	showDraftBadge: true,
 } as const
 
+// Keep the historical placeholder out of rendered invoices without retaining its text.
+const RETIRED_GENERATED_ADDRESS_SHA256 =
+	"f653184a42eb3691f99f9dd6e9141aa0be95bda1c7b9494b787418146ac1782a"
+
 function replaceLegacyQuanbyTemplateValue(value: string | null | undefined, fallback: string) {
 	if (!value) return fallback
+	if (
+		createHash("sha256").update(value.trim().toLowerCase()).digest("hex") ===
+		RETIRED_GENERATED_ADDRESS_SHA256
+	)
+		return fallback
 	const legacy = new Set([
 		"Quanby",
 		"Quanby Solutions Inc.",
@@ -319,7 +329,6 @@ function replaceLegacyQuanbyTemplateValue(value: string | null | undefined, fall
 		"/quanby.png",
 		"/qaccounting.png",
 		"000-000-000-000",
-		"Unit 1201 Ortigas Center, Pasig City, Metro Manila",
 	])
 	return legacy.has(value.trim()) ? fallback : value
 }
@@ -380,7 +389,8 @@ export class SalesInvoiceOfficialReceiptService {
 
 	constructor(
 		private readonly canonicalPosting: CanonicalPostingService,
-		private readonly paymentsService: PaymentsService
+		private readonly paymentsService: PaymentsService,
+		private readonly documentArchive: DocumentArchiveService
 	) {}
 
 	async list(input: SalesInvoiceListInput, actorId: string): Promise<SalesInvoiceOutput[]> {
@@ -571,6 +581,7 @@ export class SalesInvoiceOfficialReceiptService {
 				})
 			}
 
+			await this.documentArchive.captureInvoice(tx, invoice.id, "draft_created", actorId)
 			return invoice
 		})
 
@@ -686,6 +697,7 @@ export class SalesInvoiceOfficialReceiptService {
 					updatedAt: now,
 				}))
 			)
+			await this.documentArchive.captureInvoice(tx, input.id, "draft_updated", actorId)
 		})
 
 		return this.get(input.id, actorId)
@@ -871,6 +883,8 @@ export class SalesInvoiceOfficialReceiptService {
 				).toFixed(6),
 				createdById: invoice.cashierId ?? actorId ?? null,
 			})
+			// Preserve the issued invoice before an automatic cash collection creates its receipt.
+			await this.documentArchive.captureInvoice(tx, invoice.id, "invoice_posted", actorId)
 			const cashBalance = computeBalanceDue(totals.netAmount, invoice.amountPaid)
 			if (invoice.salesType === "cash" && actorId && toNumber(cashBalance) > 0.009) {
 				await this.paymentsService.createWithinTransaction(

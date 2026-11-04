@@ -1,0 +1,11 @@
+# Optional laptop PostgreSQL target: append after database-mirror + laptop files.
+# No backend connection is changed and no replication is enabled by this file.
+services:
+  postgres:
+    volumes:
+      - type: volume
+        source: laptop-postgres-data
+        target: /var/lib/postgresql/data
+
+volumes:
+  laptop-postgres-data:

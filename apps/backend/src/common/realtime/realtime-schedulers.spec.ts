@@ -29,6 +29,65 @@ const totals = {
 }
 
 describe("scheduled company data invalidation", () => {
+	const originalJobSetting = process.env.BACKGROUND_JOBS_ENABLED
+	beforeEach(() => {
+		delete process.env.BACKGROUND_JOBS_ENABLED
+	})
+	afterEach(() => {
+		if (originalJobSetting === undefined) delete process.env.BACKGROUND_JOBS_ENABLED
+		else process.env.BACKGROUND_JOBS_ENABLED = originalJobSetting
+	})
+
+	it("skips all business cron writes and notifications on a secondary instance", async () => {
+		process.env.BACKGROUND_JOBS_ENABLED = "false"
+		const realtime = { emitCollectionUpdated: jest.fn() }
+		const notifications = { publishSystem: jest.fn() }
+		const x = new XReadingsService(realtime as any) as any
+		const z = new ZReadingsService(realtime as any) as any
+		const security = new SecurityEventsService(notifications as any, realtime as any) as any
+		const select = jest.fn(() => {
+			throw new Error("A secondary instance must not query business cron data")
+		})
+		for (const service of [x, z, security]) service.db = { select }
+		x.recordAutomationRun = jest.fn()
+		z.recordAutomationRun = jest.fn()
+		security.log = jest.fn()
+		expect(await x.syncCurrentBusinessDayReadings()).toEqual({ syncedCount: 0, skipped: true })
+		expect(await z.closePreviousBusinessDayAutomatically()).toEqual({
+			closedCount: 0,
+			skipped: true,
+		})
+		expect(await security.reviewDormantAccounts()).toEqual({ flaggedCount: 0, skipped: true })
+		expect(select).not.toHaveBeenCalled()
+		expect(x.recordAutomationRun).not.toHaveBeenCalled()
+		expect(z.recordAutomationRun).not.toHaveBeenCalled()
+		expect(security.log).not.toHaveBeenCalled()
+		expect(notifications.publishSystem).not.toHaveBeenCalled()
+		expect(realtime.emitCollectionUpdated).not.toHaveBeenCalled()
+	})
+
+	it("runs each business cron on the selected owner", async () => {
+		process.env.BACKGROUND_JOBS_ENABLED = "true"
+		const realtime = { emitCollectionUpdated: jest.fn() }
+		const x = new XReadingsService(realtime as any) as any
+		const z = new ZReadingsService(realtime as any) as any
+		const security = new SecurityEventsService({} as any, realtime as any) as any
+		const select = jest.fn(() => ({ from: () => ({ where: async () => [] }) }))
+		for (const service of [x, z]) {
+			service.db = { select }
+			service.recordAutomationRun = jest.fn()
+		}
+		const selectUsers = jest.fn(() => ({ from: async () => [] }))
+		security.db = { select: selectUsers }
+		expect(await x.syncCurrentBusinessDayReadings()).toEqual({ syncedCount: 0 })
+		expect(await z.closePreviousBusinessDayAutomatically()).toEqual({ closedCount: 0 })
+		expect(await security.reviewDormantAccounts()).toEqual({ flaggedCount: 0 })
+		expect(select).toHaveBeenCalledTimes(2)
+		expect(selectUsers).toHaveBeenCalledTimes(1)
+		expect(x.recordAutomationRun).toHaveBeenCalledTimes(1)
+		expect(z.recordAutomationRun).toHaveBeenCalledTimes(1)
+	})
+
 	function xFixture(options: { failure?: boolean; noActivity?: boolean } = {}) {
 		let committed = false
 		const realtime = { emitCollectionUpdated: jest.fn(() => expect(committed).toBe(true)) }

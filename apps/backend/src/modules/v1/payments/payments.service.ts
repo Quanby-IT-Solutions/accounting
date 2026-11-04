@@ -19,6 +19,7 @@ import {
 } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
+import { DocumentArchiveService } from "@/modules/document-archive/document-archive.service"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 
 import { paymentCode } from "./payment-code"
@@ -104,6 +105,7 @@ function encodeMeta(input: {
 	amountTendered?: string
 	notes?: string
 	reconciliationStatus?: "pending" | "reconciled"
+	balanceDueAfter?: string
 }) {
 	return JSON.stringify(input)
 }
@@ -113,6 +115,7 @@ function decodeMeta(value: string | null): {
 	amountTendered?: string
 	notes?: string
 	reconciliationStatus?: "pending" | "reconciled"
+	balanceDueAfter?: string
 } {
 	if (!value) return {}
 	try {
@@ -123,6 +126,7 @@ function decodeMeta(value: string | null): {
 			amountTendered?: string
 			notes?: string
 			reconciliationStatus?: "pending" | "reconciled"
+			balanceDueAfter?: string
 		}
 	} catch {
 		return {}
@@ -133,7 +137,10 @@ function decodeMeta(value: string | null): {
 export class PaymentsService {
 	private readonly db = createDBClient()
 
-	constructor(private readonly canonicalPosting: CanonicalPostingService) {}
+	constructor(
+		private readonly canonicalPosting: CanonicalPostingService,
+		private readonly documentArchive: DocumentArchiveService
+	) {}
 
 	async list(input: ListPaymentsInput, actorId: string): Promise<PaymentOutput[]> {
 		const companyId = await this.resolveUserCompanyId(actorId)
@@ -304,7 +311,7 @@ export class PaymentsService {
 		}
 
 		const paymentMethod = tenderTypeToPaymentMethod(tenderType)
-		const metadata = encodeMeta({
+		let metadata = encodeMeta({
 			tenderType,
 			amountTendered: toMoney(amountTendered),
 			notes: input.notes,
@@ -329,10 +336,11 @@ export class PaymentsService {
 			.returning()
 		if (!payment) throw new BadRequestException("Failed to create payment record.")
 
-		await this.applyPaymentToInvoice(tx, {
+		const balanceDueAfter = await this.applyPaymentToInvoice(tx, {
 			invoiceId: invoice.id,
 			amountDelta: amountApplied,
 		})
+		metadata = encodeMeta({ ...decodeMeta(metadata), balanceDueAfter })
 		const canonical = await this.createPaymentJournal(tx, {
 			companyId: invoice.companyId,
 			branchId: invoice.branchId,
@@ -347,7 +355,7 @@ export class PaymentsService {
 		})
 		await tx
 			.update(salesPayments)
-			.set({ canonicalJournalEntryId: canonical.journalEntryId })
+			.set({ canonicalJournalEntryId: canonical.journalEntryId, ewalletProvider: metadata })
 			.where(eq(salesPayments.id, payment.id))
 		await this.createCashReceiptRecord(tx, {
 			invoice,
@@ -366,7 +374,13 @@ export class PaymentsService {
 			activity: `Created payment ${paymentCode(payment.id, payment.receivedAt)} on ${invoice.transactionNo}`,
 			note: input.notes,
 		})
-		return { ...payment, canonicalJournalEntryId: canonical.journalEntryId }
+		await this.documentArchive.captureInvoice(tx, invoice.id, "payment_recorded", actorId)
+		await this.documentArchive.capturePayment(tx, payment.id, "payment_recorded", actorId)
+		return {
+			...payment,
+			canonicalJournalEntryId: canonical.journalEntryId,
+			ewalletProvider: metadata,
+		}
 	}
 
 	async recordQlegalPayment(input: QlegalPaymentInput, actorId: string): Promise<PaymentOutput> {
@@ -457,7 +471,7 @@ export class PaymentsService {
 				.returning()
 			if (!refund) throw new BadRequestException("Failed to create refund payment record.")
 
-			await this.applyPaymentToInvoice(tx, {
+			const balanceDueAfter = await this.applyPaymentToInvoice(tx, {
 				invoiceId: invoice.id,
 				amountDelta: -amount,
 			})
@@ -479,6 +493,7 @@ export class PaymentsService {
 				.set({
 					canonicalJournalEntryId: canonical.journalEntryId,
 					reversalJournalEntryId: original.canonicalJournalEntryId,
+					ewalletProvider: encodeMeta({ ...decodeMeta(refund.ewalletProvider), balanceDueAfter }),
 				})
 				.where(eq(salesPayments.id, refund.id))
 
@@ -516,6 +531,8 @@ export class PaymentsService {
 				.update(salesPayments)
 				.set({ reversalJournalEntryId: canonical.journalEntryId })
 				.where(eq(salesPayments.id, original.id))
+			await this.documentArchive.captureInvoice(tx, invoice.id, "payment_reversed", actorId)
+			await this.documentArchive.capturePayment(tx, refund.id, "payment_reversed", actorId)
 			return refund
 		})
 		return this.get(created.id, actorId)
@@ -625,7 +642,10 @@ export class PaymentsService {
 				amountTendered: toMoney(amountTendered),
 				amountApplied: toMoney(amountApplied),
 				changeAmount: toMoney(changeAmount),
-				balanceDueAfter: toMoney(invoice.balanceDue),
+				balanceDueAfter:
+					typeof meta.balanceDueAfter === "string" && /^\d+\.\d{2}$/.test(meta.balanceDueAfter)
+						? meta.balanceDueAfter
+						: toMoney(invoice.balanceDue),
 				referenceNo: row.referenceNo,
 				bankName: row.bankName,
 				terminalId: invoice.terminalId,
@@ -673,6 +693,7 @@ export class PaymentsService {
 				updatedAt: new Date(),
 			})
 			.where(eq(salesInvoices.id, input.invoiceId))
+		return toMoney(balanceDue)
 	}
 
 	private async createPaymentJournal(

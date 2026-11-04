@@ -6,6 +6,8 @@ import { Pool } from "pg"
 import { databaseConnectionOptions } from "./connection-options.js"
 import { schema } from "./schema.js"
 
+export { databaseConnectionOptions }
+
 /**
  * Type for the Drizzle database client
  */

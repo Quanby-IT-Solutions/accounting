@@ -1,0 +1,238 @@
+import {
+	Injectable,
+	Logger,
+	NotFoundException,
+	ServiceUnavailableException,
+	type OnModuleDestroy,
+	type OnModuleInit,
+} from "@nestjs/common"
+import { createHash, randomUUID } from "node:crypto"
+import { sql } from "drizzle-orm"
+
+import { createDBClient } from "@repo/db/client"
+
+import { S3Service } from "../s3/s3.service"
+import { renderInvoicePdf } from "../v1/sales-invoice-official-receipt/qlegal-invoice-pdf"
+import { buildDocumentSnapshot, type SnapshotSource } from "./archive-snapshot"
+import type { ArchiveJob, ArchiveRepository, DocumentKind, DocumentMetadata } from "./archive-types"
+import { ArchiveWorker } from "./archive-worker"
+
+type Transaction = { execute(query: any): Promise<any> }
+const rows = (result: any): any[] => (Array.isArray(result) ? result : result?.rows || [])
+const LIMIT = 20 * 1024 * 1024
+const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
+
+@Injectable()
+export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
+	private readonly db = createDBClient()
+	private readonly logger = new Logger(DocumentArchiveService.name)
+	private timer?: ReturnType<typeof setInterval>
+	private running = false
+	private readonly worker: ArchiveWorker
+	constructor(private readonly storage: S3Service) {
+		this.worker = new ArchiveWorker(
+			this.repository(),
+			(snapshot, signal) => renderInvoicePdf(snapshot.receipt, snapshot.template, signal),
+			(bytes, key, signal) =>
+				this.storage.uploadBuffer(bytes, key, "application/pdf", undefined, signal)
+		)
+	}
+	onModuleInit() {
+		this.timer = setInterval(() => {
+			void this.drain()
+		}, 15_000)
+		this.timer.unref()
+		void this.drain()
+	}
+	onModuleDestroy() {
+		if (this.timer) clearInterval(this.timer)
+	}
+	private async drain() {
+		if (this.running) return
+		this.running = true
+		try {
+			for (let index = 0; index < 3; index++) if (!(await this.worker.process())) break
+		} catch {
+			this.logger.warn("Document archive processing unavailable; durable retry will continue")
+		} finally {
+			this.running = false
+		}
+	}
+
+	async captureInvoice(tx: Transaction, invoiceId: number, event: string, actorId?: string) {
+		return this.capture(tx, invoiceId, null, "invoice", event, actorId)
+	}
+	async capturePayment(
+		tx: Transaction,
+		paymentId: number,
+		event: "payment_recorded" | "payment_reversed",
+		actorId?: string
+	) {
+		const payment = rows(
+			await tx.execute(
+				sql`SELECT sales_invoice_id FROM public.sales_payments WHERE id=${paymentId}`
+			)
+		)[0]
+		if (!payment) throw new Error("DOCUMENT_PAYMENT_SOURCE_MISSING")
+		return this.capture(
+			tx,
+			Number(payment.sales_invoice_id),
+			paymentId,
+			event === "payment_reversed" ? "refund-receipt" : "payment-receipt",
+			event,
+			actorId
+		)
+	}
+	private async capture(
+		tx: Transaction,
+		invoiceId: number,
+		paymentId: number | null,
+		kind: DocumentKind,
+		event: string,
+		actorId?: string
+	) {
+		if (!Number.isSafeInteger(invoiceId) || invoiceId <= 0 || !event || event.length > 100)
+			throw new Error("DOCUMENT_SOURCE_INVALID")
+		const source = rows(
+			await tx.execute(sql`
+			SELECT to_jsonb(i) AS invoice,to_jsonb(c) AS company,to_jsonb(b) AS branch,
+			 to_jsonb(t) AS terminal,to_jsonb(u) AS customer,
+			 (SELECT coalesce(jsonb_agg(to_jsonb(l) ORDER BY l.line_no),'[]'::jsonb) FROM sales_invoice_lines l WHERE l.sales_invoice_id=i.id) AS lines,
+			 (SELECT coalesce(jsonb_agg(to_jsonb(discount)), '[]'::jsonb) FROM sales_discounts discount WHERE discount.sales_invoice_id=i.id) AS discounts,
+			 (SELECT coalesce(jsonb_agg(DISTINCT tax.tax_type), '[]'::jsonb) FROM sales_invoice_lines line JOIN tax_configurations tax ON tax.id=line.tax_config_id AND tax.company_id=i.company_id WHERE line.sales_invoice_id=i.id) AS "taxTypes",
+			 (SELECT to_jsonb(rt) FROM receipt_templates rt WHERE rt.company_id=i.company_id AND rt.template_type=${kind === "invoice" ? "vat_invoice" : "payment_receipt"} LIMIT 1) AS template,
+			 (SELECT to_jsonb(p) FROM system_provider_profile p WHERE p.id='quanby' LIMIT 1) AS provider,
+			 (SELECT CASE
+				 WHEN count(*) FILTER(WHERE ds.document_type=i.document_type)=1 THEN (jsonb_agg(to_jsonb(ds)) FILTER(WHERE ds.document_type=i.document_type))->0
+				 WHEN count(*) FILTER(WHERE ds.document_type=i.document_type)=0 AND count(*)=1 THEN jsonb_agg(to_jsonb(ds))->0 ELSE NULL END
+				 FROM document_series ds WHERE ds.company_id=i.company_id AND ds.document_type IN (i.document_type,'invoice') AND ds.is_primary=true
+				 AND (CASE WHEN i.invoice_no ~ '^[0-9]+$' THEN i.invoice_no::numeric ELSE NULL END) BETWEEN ds.start_no AND ds.end_no) AS series,
+			 (SELECT to_jsonb(pay) FROM sales_payments pay WHERE pay.id=${paymentId} AND pay.sales_invoice_id=i.id) AS payment
+			FROM sales_invoices i JOIN companies c ON c.id=i.company_id
+			LEFT JOIN branches b ON b.id=i.branch_id AND b.company_id=i.company_id LEFT JOIN pos_terminals t ON t.id=i.terminal_id AND t.branch_id=b.id
+			LEFT JOIN customers u ON u.id=i.customer_id AND u.company_id=i.company_id WHERE i.id=${invoiceId}
+		`)
+		)[0] as SnapshotSource | undefined
+		if (!source) throw new Error("DOCUMENT_INVOICE_SOURCE_MISSING")
+		const snapshot = buildDocumentSnapshot(source, kind)
+		const id = randomUUID(),
+			storageKey = `documents/${source.invoice.company_id}/${invoiceId}/${kind}/${id}.pdf`
+		const inserted = rows(
+			await tx.execute(sql`
+			INSERT INTO transaction_documents(id,company_id,invoice_id,payment_id,kind,event,document_number,storage_key,snapshot,actor_id)
+			VALUES(${id}::uuid,${source.invoice.company_id},${invoiceId},${paymentId},${kind},${event},${snapshot.receipt.documentNo},${storageKey},${JSON.stringify(snapshot)}::jsonb,${actorId || null})
+			ON CONFLICT(payment_id,kind) DO NOTHING RETURNING id
+		`)
+		)[0]
+		if (inserted) return String(inserted.id)
+		const existing = rows(
+			await tx.execute(
+				sql`SELECT id FROM transaction_documents WHERE payment_id=${paymentId} AND kind=${kind}`
+			)
+		)[0]
+		if (!existing) throw new Error("DOCUMENT_CAPTURE_FAILED")
+		return String(existing.id)
+	}
+
+	async list(
+		companyId: string,
+		filter: { invoiceId?: number; paymentId?: number } = {}
+	): Promise<DocumentMetadata[]> {
+		const conditions = [sql`company_id=${companyId}`]
+		if (filter.invoiceId != null) conditions.push(sql`invoice_id=${filter.invoiceId}`)
+		if (filter.paymentId != null) conditions.push(sql`payment_id=${filter.paymentId}`)
+		return rows(
+			await this.db.execute(sql`
+			SELECT id,kind,event,CASE WHEN status='ready' THEN 'ready' ELSE 'pending' END AS status,
+			document_number AS "documentNumber",invoice_id AS "invoiceId",payment_id AS "paymentId",
+			created_at AS "createdAt",ready_at AS "readyAt",attempts,last_error_code AS "lastErrorCode"
+			FROM transaction_documents WHERE ${sql.join(conditions, sql` AND `)} ORDER BY created_at DESC,id DESC LIMIT 100
+		`)
+		).map(row => ({
+			...row,
+			createdAt: new Date(row.createdAt).toISOString(),
+			readyAt: row.readyAt ? new Date(row.readyAt).toISOString() : null,
+		})) as DocumentMetadata[]
+	}
+	async processDocument(companyId: string, id: string) {
+		if (!UUID.test(id)) throw new NotFoundException("Document not found")
+		return this.worker.process(companyId, id)
+	}
+	async getContent(companyId: string, id: string): Promise<{ bytes: Buffer; filename: string }> {
+		if (!UUID.test(id)) throw new NotFoundException("Document not found")
+		const row = rows(
+			await this.db.execute(
+				sql`SELECT status,storage_key,pdf_sha256,byte_size,document_number,kind FROM transaction_documents WHERE id=${id}::uuid AND company_id=${companyId}`
+			)
+		)[0]
+		if (!row) throw new NotFoundException("Document not found")
+		if (row.status !== "ready")
+			throw new ServiceUnavailableException(
+				"Document saved; its PDF is pending storage. Retry the document download, not the invoice or payment."
+			)
+		const bytes = await this.storage.getFile(row.storage_key, LIMIT)
+		if (
+			bytes.length !== Number(row.byte_size) ||
+			createHash("sha256").update(bytes).digest("hex") !== row.pdf_sha256
+		)
+			throw new ServiceUnavailableException("Archived document failed its integrity check")
+		const name = String(row.document_number).replace(/[^a-zA-Z0-9_-]/g, "-")
+		return { bytes, filename: `${row.kind}-${name}-${id}.pdf` }
+	}
+	private repository(): ArchiveRepository {
+		return {
+			claim: async (companyId, id) => {
+				const token = randomUUID()
+				const scope = companyId && id ? sql`AND company_id=${companyId} AND id=${id}::uuid` : sql``
+				const row = rows(
+					await this.db.execute(sql`
+					WITH candidate AS (SELECT id FROM transaction_documents
+					 WHERE status<>'ready' AND next_attempt_at<=now() AND (lease_until IS NULL OR lease_until<now()) ${scope}
+					 ORDER BY next_attempt_at,created_at FOR UPDATE SKIP LOCKED LIMIT 1)
+					UPDATE transaction_documents d SET status='processing',lease_token=${token}::uuid,lease_until=now()+interval '120 seconds',attempts=attempts+1
+					FROM candidate c WHERE d.id=c.id RETURNING d.*
+				`)
+				)[0]
+				return row
+					? ({
+							id: row.id,
+							companyId: row.company_id,
+							invoiceId: row.invoice_id,
+							paymentId: row.payment_id,
+							kind: row.kind,
+							event: row.event,
+							documentNumber: row.document_number,
+							storageKey: row.storage_key,
+							snapshot: row.snapshot,
+							leaseToken: row.lease_token,
+							attempts: row.attempts,
+							pdfBytes: row.pdf_bytes,
+							pdfSha256: row.pdf_sha256,
+							byteSize: row.byte_size,
+						} as ArchiveJob)
+					: null
+			},
+			checkpoint: async (job, bytes, hash) =>
+				rows(
+					await this.db.execute(sql`
+				UPDATE transaction_documents SET pdf_bytes=${bytes},pdf_sha256=${hash},byte_size=${bytes.length}
+				WHERE id=${job.id}::uuid AND lease_token=${job.leaseToken}::uuid AND lease_until>now() AND status='processing' AND pdf_sha256 IS NULL RETURNING id
+			`)
+				).length === 1,
+			complete: async job =>
+				rows(
+					await this.db.execute(sql`
+				UPDATE transaction_documents SET status='ready',ready_at=now(),pdf_bytes=NULL,lease_token=NULL,lease_until=NULL,last_error_code=NULL
+				WHERE id=${job.id}::uuid AND lease_token=${job.leaseToken}::uuid AND lease_until>now() AND status='processing' RETURNING id
+			`)
+				).length === 1,
+			fail: async job => {
+				await this.db.execute(sql`
+				UPDATE transaction_documents SET status='pending',lease_token=NULL,lease_until=NULL,last_error_code='DOCUMENT_RENDER_OR_STORAGE_UNAVAILABLE',
+				next_attempt_at=now()+(least(3600,30*power(2,least(attempts-1,7)))::integer*interval '1 second')
+				WHERE id=${job.id}::uuid AND lease_token=${job.leaseToken}::uuid AND status='processing'
+			`)
+			},
+		}
+	}
+}

@@ -4,11 +4,31 @@ import { useEffect, useRef, useState } from "react"
 
 import { Button } from "@/core/components/ui/button"
 import { getApiErrorMessage } from "@/core/lib/api-error"
+import { StoredDocumentViewer } from "@/features/transaction-documents/components/stored-document-viewer"
 
 import type { ReceiptPreviewData } from "../lib/receipt-template"
 
+interface InvoicePdfPreviewProps {
+	receipt?: ReceiptPreviewData
+	invoiceId?: number
+	onExport?: () => Promise<unknown>
+}
+
+/** Persisted records use immutable stored PDFs; unsaved drafts remain live previews. */
+export function InvoicePdfPreview(props: InvoicePdfPreviewProps) {
+	return props.invoiceId ? (
+		<StoredDocumentViewer
+			invoiceId={props.invoiceId}
+			onExport={props.onExport}
+			legacyInvoicePreview={<CurrentInvoicePdfPreview {...props} />}
+		/>
+	) : (
+		<CurrentInvoicePdfPreview {...props} />
+	)
+}
+
 /** The embedded preview and download use the exact same PDF bytes. */
-export function InvoicePdfPreview({
+export function CurrentInvoicePdfPreview({
 	receipt,
 	invoiceId,
 	onExport,
@@ -105,7 +125,7 @@ export function InvoicePdfPreview({
 		}
 	}
 	return (
-		<div className="max-w-full min-w-0 space-y-3">
+		<div className="min-w-0 max-w-full space-y-3">
 			<div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
 				<span className="text-muted-foreground text-xs">Invoice PDF</span>
 				{ready ? (
