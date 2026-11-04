@@ -29,22 +29,23 @@ export function LandingPageSkeleton() {
 				</header>
 				<main aria-hidden="true">
 					<section className={styles.hero}>
-						<div className={styles.heroContainer}>
+						<div className={styles.heroGrid}>
 							<div className={styles.heroContent}>
 								<div className="space-y-3">
-									<Skeleton className="mx-auto h-12 w-full max-w-xl" />
-									<Skeleton className="mx-auto h-12 w-4/5 max-w-lg" />
+									<Skeleton className="h-12 w-full" />
+									<Skeleton className="h-12 w-4/5" />
+									<Skeleton className="h-12 w-3/5" />
 								</div>
-								<div className="mx-auto mt-6 max-w-lg space-y-2">
+								<div className="mt-6 space-y-2">
 									<Skeleton className="h-4 w-full" />
-									<Skeleton className="mx-auto h-4 w-4/5" />
+									<Skeleton className="h-4 w-4/5" />
 								</div>
-								<div className="mt-6 flex justify-center gap-3">
+								<div className="mt-6 flex gap-3">
 									<Skeleton className="h-12 w-36 rounded-full" />
 									<Skeleton className="h-12 w-44 rounded-full" />
 								</div>
 							</div>
-							<Skeleton className="mx-auto mt-10 h-80 w-full max-w-5xl rounded-2xl" />
+							<Skeleton className="h-80 w-full rounded-2xl" />
 						</div>
 					</section>
 				</main>

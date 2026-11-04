@@ -21,7 +21,7 @@ function initials(name: string) {
 }
 
 /** Decorative product shot. It uses the public demo figures, not a live company. */
-export function HeroDashboardShot() {
+export function HeroDashboardShot({ frame = "standalone" }: { frame?: "standalone" | "hero" }) {
 	const today = dashboardPreviewToday
 	const data = dashboardPreviewData
 	const period = dashboardPeriod(today)
@@ -49,7 +49,9 @@ export function HeroDashboardShot() {
 		.join(" ")
 
 	return (
-		<figure className={styles.showcase}>
+		<figure
+			className={frame === "hero" ? `${styles.showcase} ${styles.heroFrame}` : styles.showcase}
+		>
 			<div className={`dark ${styles.stage}`}>
 				<div className={styles.canvas} aria-hidden="true">
 					<aside className={styles.sidebar}>

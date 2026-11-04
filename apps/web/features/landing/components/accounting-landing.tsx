@@ -6,11 +6,12 @@ import { useTheme } from "next-themes"
 
 import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 
+import { dashboardPreviewData } from "../lib/dashboard-preview-data"
 import { useLandingMotion } from "../lib/use-landing-motion"
 import styles from "./accounting-landing.module.css"
-import { AccountingSections } from "./accounting-sections"
 import { HeroDashboardShot } from "./hero-dashboard-shot"
 import { LandingFooter } from "./landing-footer"
+import { LandingOptionB } from "./landing-option-b"
 import { BlurText } from "./react-bits/blur-text"
 
 const navigation = [
@@ -172,11 +173,13 @@ export function AccountingLanding() {
 
 			<main id="main" tabIndex={-1}>
 				<section className={styles.hero} aria-labelledby="hero-title" id="home">
-					<div className={styles.heroContainer}>
+					<div className={styles.heroGrid}>
 						<div className={styles.heroContent}>
 							<h1 id="hero-title" data-landing-reveal="">
 								<span className={styles.heroSaleLine}>
-									<BlurText text="Every sale." root={scrollRef} delay={85} />{" "}
+									<BlurText text="Every sale." root={scrollRef} delay={85} />
+								</span>
+								<span className={styles.heroSaleLine}>
 									<BlurText text="Every peso." root={scrollRef} delay={85} />
 								</span>
 								<BlurText
@@ -187,8 +190,8 @@ export function AccountingLanding() {
 								/>
 							</h1>
 							<p className={styles.heroSubtitle} data-landing-reveal="">
-								From your first invoice to your financial reports. Keep your records connected,
-								maintain accurate books, and prepare BIR forms in one accounting system.
+								Record sales, keep the books, and prepare supported BIR forms in one workspace for
+								Philippine businesses.
 							</p>
 							<div className={styles.heroActions} data-landing-reveal="">
 								<Link href="/register" className={styles.heroPrimary}>
@@ -202,103 +205,36 @@ export function AccountingLanding() {
 								Built for Philippine businesses. Powered by Quanby Solutions Inc.
 							</p>
 						</div>
-						<div className={styles.heroStage} data-landing-reveal="">
-							<HeroDashboardShot />
+						<div className={styles.heroVisual} data-landing-reveal="">
+							<div className={styles.tilt}>
+								<HeroDashboardShot frame="hero" />
+								<ul className={styles.chips} aria-label="Sample product highlights">
+									<li>
+										<strong>Sample invoice</strong>
+										<span>
+											{dashboardPreviewData.recentSales[0]?.invoice} ·{" "}
+											{dashboardPreviewData.recentSales[0]?.status === "paid" ? "Paid" : "Posted"}
+										</span>
+									</li>
+									<li>
+										<strong>BIR 2550Q</strong>
+										<span>Draft ready for review</span>
+									</li>
+									<li>
+										<strong>
+											PHP{" "}
+											{dashboardPreviewData.totalSales.toLocaleString("en-PH", {
+												maximumFractionDigits: 0,
+											})}
+										</strong>
+										<span>Sample sales</span>
+									</li>
+								</ul>
+							</div>
 						</div>
-						<ul
-							className={styles.heroDetails}
-							aria-label="Explore Quanby Computerized Accounting System"
-						>
-							<li data-landing-reveal="">
-								<svg
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									strokeWidth="1.5"
-									strokeLinecap="round"
-									strokeLinejoin="round"
-									aria-hidden="true"
-								>
-									<rect x="3" y="3" width="18" height="12" rx="2" />
-									<path d="M9 15v4m6-4v4M6 21h12M7 7h4M7 11h8" />
-								</svg>
-								<div>
-									<strong>Invoicing & collections</strong>
-									<span>Sales, invoices & collections.</span>
-								</div>
-							</li>
-							<li data-landing-reveal="">
-								<svg
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									strokeWidth="1.5"
-									strokeLinecap="round"
-									strokeLinejoin="round"
-									aria-hidden="true"
-								>
-									<path d="M4 4h6v16H4V4ZM14 4h6v16h-6V4ZM7 8v4M17 8v4M4 17h6M14 17h6" />
-								</svg>
-								<div>
-									<strong>Computerized accounting</strong>
-									<span>Journals, ledger & financial reports.</span>
-								</div>
-							</li>
-							<li data-landing-reveal="">
-								<svg
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									strokeWidth="1.5"
-									strokeLinecap="round"
-									strokeLinejoin="round"
-									aria-hidden="true"
-								>
-									<path d="M6 3h8l4 4v14H6V3ZM14 3v5h4M9 12h6M9 16h6" />
-								</svg>
-								<div>
-									<strong>BIR forms</strong>
-									<span>Prepare, review & export.</span>
-								</div>
-							</li>
-						</ul>
 					</div>
 				</section>
-
-				<AccountingSections />
-
-				<section className={styles.finalCta} aria-labelledby="start-title" id="get-started">
-					<div className={styles.ctaGrid} aria-hidden="true" />
-					<div className={styles.ctaInner}>
-						<p className={styles.ctaEyebrow} data-landing-reveal="">
-							Quanby Computerized Accounting System for your business
-						</p>
-						<h2 id="start-title" data-landing-reveal="">
-							Less scattered.
-							<br />
-							<span>More accounted for.</span>
-						</h2>
-						<p className={styles.ctaDescription} data-landing-reveal="">
-							Bring your invoices, accounting records, and BIR form preparation together.
-							<br />
-							Start with Quanby Computerized Accounting System.
-						</p>
-						<div className={styles.ctaActions} data-landing-reveal="">
-							<Link href="/register" className={styles.primaryButton}>
-								Create your account <Arrow />
-							</Link>
-							<a
-								href="mailto:inquiries@quanbyit.com?subject=Quanby%20Computerized%20Accounting%20System%20inquiry"
-								className={styles.textLink}
-							>
-								Talk to our team <Arrow diagonal />
-							</a>
-						</div>
-						<span className={styles.ctaSignature} data-landing-reveal="">
-							Quanby Computerized Accounting System <span>/</span> powered by Quanby Solutions Inc
-						</span>
-					</div>
-				</section>
+				<LandingOptionB />
 			</main>
 
 			<LandingFooter />

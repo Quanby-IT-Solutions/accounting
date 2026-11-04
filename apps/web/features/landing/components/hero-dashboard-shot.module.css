@@ -1,6 +1,17 @@
 .showcase {
 	width: min(100%, 70rem);
 	margin-inline: auto;
+	text-align: left;
+}
+
+.heroFrame {
+	width: 100%;
+	margin: 0;
+	text-align: left;
+}
+
+.heroFrame .stage {
+	height: clamp(16rem, 68cqi, 30rem);
 }
 
 .stage {
@@ -22,7 +33,9 @@
 	transform: scale(calc(100cqi / 80rem));
 	transform-origin: top left;
 	background: var(--workspace-background);
+	color: var(--foreground);
 	font-size: var(--type-sm);
+	text-align: left;
 }
 
 .sidebar {
