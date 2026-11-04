@@ -77,6 +77,13 @@
 	);
 	--landing-cta-foreground: var(--brand-navy);
 	--landing-sample-highlight: color-mix(in srgb, var(--brand-gold) 42%, var(--workspace-surface));
+	--landing-dots: radial-gradient(
+		circle,
+		color-mix(in srgb, var(--foreground) 16%, transparent) 1px,
+		transparent 1.15px
+	);
+	--landing-canvas: color-mix(in srgb, var(--muted) 42%, var(--background));
+	--landing-gold-foreground: var(--brand-navy);
 	/* Login surface tokens. Keep the login visual language in the global theme. */
 	/* Quanby Computerized Accounting System login theme: Quanby navy with red and gold accounting accents. */
 	--auth-background: #f4f7fb;

@@ -4,6 +4,7 @@ import { useId, useState } from "react"
 import Link from "next/link"
 import {
 	BookOpen,
+	Building,
 	ChartLineData01Icon,
 	File01Icon,
 	Invoice01Icon,
@@ -13,10 +14,27 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 
+import { APP_ROLE_LABELS, QUANBY_APP_ROLES } from "@repo/contracts"
+import { BIR_FORM_CODES } from "@repo/contracts/bir-filing"
+
 import { ACCOUNTING_MODULES } from "@/features/accounting-fmis/accounting-modules"
+import { findBirForm } from "@/features/accounting-fmis/bir-form-catalog"
+import { upcomingBaseDeadlines } from "@/features/dashboard/lib/upcoming-bir-deadlines"
 
 import { landingInvoiceReceipt } from "../lib/invoice-preview-data"
 import styles from "./landing-option-b.module.css"
+
+const formCount = BIR_FORM_CODES.length
+const sampleDate = new Date(2026, 10, 4, 9)
+const invoice = landingInvoiceReceipt
+
+function money(value: number) {
+	return `PHP ${value.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
+function SampleMark() {
+	return <p className={styles.sample}>Sample</p>
+}
 
 const moduleSlugs = [
 	"sales-invoice",
@@ -29,15 +47,464 @@ const moduleSlugs = [
 	"audit-trail",
 ] as const
 
-const moduleIcons: Record<(typeof moduleSlugs)[number], IconSvgElement> = {
-	"sales-invoice": Invoice01Icon,
-	"payments": NoteIcon,
-	"general-journal": BookOpen,
-	"general-ledger": NoteIcon,
-	"financial-statements": ChartLineData01Icon,
-	"bir-reports": File01Icon,
-	"x-reading": ChartLineData01Icon,
-	"audit-trail": Shield01Icon,
+const tabs = [
+	{ id: "invoicing", label: "Invoicing" },
+	{ id: "books", label: "Books" },
+	{ id: "compliance", label: "Compliance" },
+	{ id: "reports", label: "Reports" },
+] as const
+
+type TabId = (typeof tabs)[number]["id"]
+
+export function HeroScene() {
+	return (
+		<div className={styles.sceneWrap}>
+			<div
+				id="scene"
+				className={styles.canvas}
+				aria-label="Sample path from a receipt to a BIR draft"
+			>
+				<article className={styles.flowCard}>
+					<SampleMark />
+					<h2>Capture source document</h2>
+					<p className={styles.muted}>Sample official receipt</p>
+					<dl>
+						<div>
+							<dt>Vendor</dt>
+							<dd>Sample company</dd>
+						</div>
+						<div>
+							<dt>TIN</dt>
+							<dd>Sample TIN</dd>
+						</div>
+						<div>
+							<dt>VATable sales</dt>
+							<dd>{money(invoice.vatableSales)}</dd>
+						</div>
+						<div>
+							<dt>VAT 12%</dt>
+							<dd>{money(invoice.outputVat)}</dd>
+						</div>
+					</dl>
+				</article>
+				<span className={styles.arrow} aria-hidden="true">
+					→
+				</span>
+				<article className={styles.flowCard}>
+					<SampleMark />
+					<h2>Journal entry</h2>
+					<table>
+						<tbody>
+							<tr>
+								<th scope="row">Debit Cash</th>
+								<td>{money(invoice.netAmount)}</td>
+							</tr>
+							<tr>
+								<th scope="row">Credit Sales</th>
+								<td>{money(invoice.vatableSales)}</td>
+							</tr>
+							<tr>
+								<th scope="row">Credit Output VAT</th>
+								<td>{money(invoice.outputVat)}</td>
+							</tr>
+						</tbody>
+					</table>
+				</article>
+				<span className={styles.arrow} aria-hidden="true">
+					→
+				</span>
+				<article className={styles.flowCard}>
+					<SampleMark />
+					<p className={styles.goldBadge}>Auto-filled</p>
+					<h2>BIR 2550Q</h2>
+					<p className={styles.ok}>Balanced</p>
+					<p className={styles.muted}>Sample draft for review. Not filed with BIR.</p>
+				</article>
+				<ul className={styles.floaters} aria-hidden="true">
+					<li>OR extracted</li>
+					<li>Posted to ledger</li>
+					<li>Ready for review</li>
+				</ul>
+			</div>
+			<ul className={styles.moduleStrip} aria-label="Workspace modules">
+				{moduleSlugs.flatMap(slug => {
+					const entry = ACCOUNTING_MODULES.find(item => item.slug === slug)
+					return entry ? [<li key={entry.slug}>{entry.shortTitle}</li>] : []
+				})}
+			</ul>
+		</div>
+	)
+}
+
+function InvoicePanel() {
+	return (
+		<div className={styles.panelGrid}>
+			<article className={styles.panel} aria-label="Sample invoice editor">
+				<SampleMark />
+				<div className={styles.panelHead}>
+					<strong>Sales invoice {invoice.documentNo}</strong>
+					<span className={styles.post}>Post</span>
+				</div>
+				<table>
+					<thead>
+						<tr>
+							<th scope="col">Description</th>
+							<th scope="col">Qty</th>
+							<th scope="col">Amount</th>
+						</tr>
+					</thead>
+					<tbody>
+						<tr>
+							<td>{invoice.description}</td>
+							<td>{invoice.quantity}</td>
+							<td>{money(invoice.grossAmount)}</td>
+						</tr>
+					</tbody>
+				</table>
+				<dl className={styles.split}>
+					<div>
+						<dt>VATable sales</dt>
+						<dd>{money(invoice.vatableSales)}</dd>
+					</div>
+					<div>
+						<dt>Output VAT</dt>
+						<dd>{money(invoice.outputVat)}</dd>
+					</div>
+					<div>
+						<dt>Total</dt>
+						<dd>{money(invoice.netAmount)}</dd>
+					</div>
+				</dl>
+				<p className={styles.note}>Sample editor. Posting is not available from this page.</p>
+			</article>
+			<article className={styles.panel} aria-label="Sample activity">
+				<SampleMark />
+				<h3>Activity</h3>
+				<ol>
+					<li>Sample receipt fields captured</li>
+					<li>Sample journal lines prepared</li>
+					<li>Ready for review</li>
+				</ol>
+			</article>
+		</div>
+	)
+}
+
+function BooksPanel() {
+	return (
+		<article className={styles.panel} aria-label="Sample journal and ledger">
+			<SampleMark />
+			<h3>Cash and sales</h3>
+			<table>
+				<thead>
+					<tr>
+						<th scope="col">Account</th>
+						<th scope="col">Debit</th>
+						<th scope="col">Credit</th>
+					</tr>
+				</thead>
+				<tbody>
+					<tr>
+						<td>Cash</td>
+						<td>{money(invoice.netAmount)}</td>
+						<td>—</td>
+					</tr>
+					<tr>
+						<td>Sales</td>
+						<td>—</td>
+						<td>{money(invoice.vatableSales)}</td>
+					</tr>
+					<tr>
+						<td>Output VAT</td>
+						<td>—</td>
+						<td>{money(invoice.outputVat)}</td>
+					</tr>
+				</tbody>
+			</table>
+			<p className={styles.note}>Sample journal. Not a posted company book.</p>
+		</article>
+	)
+}
+
+function CompliancePanel() {
+	return (
+		<article className={styles.panel} aria-label="Sample BIR form draft">
+			<SampleMark />
+			<h3>BIR Form 2550Q draft</h3>
+			<table>
+				<tbody>
+					<tr className={styles.filled}>
+						<th scope="row">VATable sales</th>
+						<td>{money(invoice.vatableSales)}</td>
+					</tr>
+					<tr className={styles.filled}>
+						<th scope="row">Output VAT</th>
+						<td>{money(invoice.outputVat)}</td>
+					</tr>
+					<tr>
+						<th scope="row">Status</th>
+						<td>Draft for review</td>
+					</tr>
+				</tbody>
+			</table>
+			<p className={styles.note}>
+				Gold rows are sample values. Filing with BIR is a separate step.
+			</p>
+		</article>
+	)
+}
+
+function ReportsPanel() {
+	return (
+		<article className={styles.panel} aria-label="Sample income statement lines">
+			<SampleMark />
+			<h3>Income statement lines</h3>
+			<table>
+				<tbody>
+					<tr>
+						<th scope="row">Sales</th>
+						<td>{money(invoice.vatableSales)}</td>
+					</tr>
+					<tr>
+						<th scope="row">Output VAT payable</th>
+						<td>{money(invoice.outputVat)}</td>
+					</tr>
+				</tbody>
+			</table>
+			<p className={styles.note}>Sample statement lines from the demonstration invoice.</p>
+		</article>
+	)
+}
+
+function SystemTabs() {
+	const baseId = useId()
+	const [tab, setTab] = useState<TabId>("invoicing")
+	return (
+		<section id="overview" className={styles.section} aria-labelledby="system-title">
+			<div className={styles.inner}>
+				<h2 id="system-title">One system for your books.</h2>
+				<p className={styles.lede}>From receipt to BIR filing, without the spreadsheets.</p>
+				<div
+					id="invoice"
+					className={styles.tabList}
+					role="tablist"
+					aria-label="Product areas"
+					onKeyDown={event => {
+						if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return
+						event.preventDefault()
+						const index = tabs.findIndex(item => item.id === tab)
+						const delta = event.key === "ArrowRight" ? 1 : -1
+						const next = tabs[(index + delta + tabs.length) % tabs.length]
+						if (!next) return
+						setTab(next.id)
+						document.getElementById(`${baseId}-${next.id}`)?.focus()
+					}}
+				>
+					{tabs.map(item => (
+						<button
+							key={item.id}
+							id={`${baseId}-${item.id}`}
+							type="button"
+							role="tab"
+							aria-selected={tab === item.id}
+							aria-controls={`${baseId}-panel-${item.id}`}
+							tabIndex={tab === item.id ? 0 : -1}
+							onClick={() => setTab(item.id)}
+						>
+							{item.label}
+						</button>
+					))}
+				</div>
+				<div
+					role="tabpanel"
+					id={`${baseId}-panel-${tab}`}
+					aria-labelledby={`${baseId}-${tab}`}
+					className={styles.tabPanel}
+				>
+					{tab === "invoicing" ? <InvoicePanel /> : null}
+					{tab === "books" ? <BooksPanel /> : null}
+					{tab === "compliance" ? <CompliancePanel /> : null}
+					{tab === "reports" ? <ReportsPanel /> : null}
+				</div>
+			</div>
+		</section>
+	)
+}
+
+function Bento() {
+	const deadlines = upcomingBaseDeadlines(["2550Q", "1601-C", "0619-E"], sampleDate)
+	const forms = ["2550Q", "1601-C", "0619-E"].flatMap(code => {
+		const entry = findBirForm(code)
+		return entry ? [entry] : []
+	})
+	const bars = [42, 55, 48, 70, 64, 88]
+	return (
+		<section id="features" className={styles.section} aria-labelledby="bento-title">
+			<div className={styles.inner}>
+				<h2 id="bento-title" className={styles.srOnly}>
+					Books, BIR drafts, numbers, deadlines, and the audit trail
+				</h2>
+				<div className={styles.bento}>
+					<article className={styles.bentoCard}>
+						<SampleMark />
+						<h3>Books that stay balanced</h3>
+						<p>Sample ledger lines for the demonstration invoice.</p>
+						<table>
+							<tbody>
+								<tr>
+									<th scope="row">Cash</th>
+									<td>{money(invoice.netAmount)}</td>
+								</tr>
+								<tr>
+									<th scope="row">Sales</th>
+									<td>{money(invoice.vatableSales)}</td>
+								</tr>
+							</tbody>
+						</table>
+						<p className={styles.ok}>Balanced</p>
+					</article>
+					<article className={styles.bentoCard}>
+						<SampleMark />
+						<h3>BIR forms, drafted for you</h3>
+						<ul className={styles.formStack}>
+							{forms.map(form => (
+								<li key={form.formNo}>
+									<strong>{form.formNo}</strong>
+									<span>{form.shortTitle}</span>
+								</li>
+							))}
+						</ul>
+					</article>
+					<article className={styles.bentoCard}>
+						<SampleMark />
+						<h3>Know your numbers</h3>
+						<p>Sample bars and collections line. Not company results.</p>
+						<div className={styles.chart} aria-hidden="true">
+							{bars.map(height => (
+								<span key={height} style={{ height: `${height}%` }} />
+							))}
+							<i />
+						</div>
+					</article>
+					<article className={styles.bentoCard}>
+						<SampleMark />
+						<h3>Never miss a deadline</h3>
+						<p>Base statutory dates for a sample calendar-year, non-eFPS filer.</p>
+						<ul className={styles.chips}>
+							{deadlines.map(item => (
+								<li key={item.formNo}>
+									{item.dueLabel} · {item.formNo}
+								</li>
+							))}
+						</ul>
+					</article>
+					<article className={styles.bentoCard}>
+						<SampleMark />
+						<h3>Every change on record</h3>
+						<p>The audit trail can store the actor, time, and source that were available.</p>
+						<ul className={styles.audit}>
+							<li>Sample actor saved an invoice</li>
+							<li>Sample source · recorded time</li>
+						</ul>
+					</article>
+				</div>
+			</div>
+		</section>
+	)
+}
+
+function Industries() {
+	const tiles: { label: string; icon: IconSvgElement }[] = [
+		{ label: "Retail", icon: Invoice01Icon },
+		{ label: "Restaurants", icon: NoteIcon },
+		{ label: "Services", icon: UserGroupIcon },
+		{ label: "Distribution", icon: File01Icon },
+		{ label: "Professionals", icon: BookOpen },
+		{ label: "Multi-branch", icon: Building },
+	]
+	return (
+		<section className={styles.navy} aria-labelledby="industries-title">
+			<div className={styles.innerNavy}>
+				<div>
+					<h2 id="industries-title">Built for how Philippine businesses work.</h2>
+					<p>
+						Use one workspace for sales documents, the books, and supported BIR form drafts. Branch
+						records are available when you maintain more than one location.
+					</p>
+				</div>
+				<ul className={styles.industries}>
+					{tiles.map(tile => (
+						<li key={tile.label}>
+							<HugeiconsIcon icon={tile.icon} aria-hidden="true" />
+							{tile.label}
+						</li>
+					))}
+					<li className={styles.formCount}>{formCount} BIR forms supported</li>
+				</ul>
+			</div>
+		</section>
+	)
+}
+
+function HowItWorks() {
+	const steps = [
+		{ title: "Capture the document", detail: `Sample invoice ${invoice.documentNo}` },
+		{ title: "Review the journal", detail: "Debit cash, credit sales and VAT" },
+		{ title: "Prepare the BIR draft", detail: "2550Q sample fields" },
+		{ title: "Export for review", detail: "Filing stays a separate step" },
+	]
+	return (
+		<section id="how-it-works" className={styles.section} aria-labelledby="steps-title">
+			<div className={styles.inner}>
+				<h2 id="steps-title">How it works</h2>
+				<ol className={styles.steps}>
+					{steps.map((step, index) => (
+						<li key={step.title}>
+							<span>{index + 1}</span>
+							<strong>{step.title}</strong>
+							<small>{step.detail}</small>
+							<p className={styles.thumb}>Sample</p>
+						</li>
+					))}
+				</ol>
+			</div>
+		</section>
+	)
+}
+
+function Deployment() {
+	return (
+		<section className={styles.section} aria-labelledby="deploy-title">
+			<div className={styles.inner}>
+				<h2 id="deploy-title" className={styles.srOnly}>
+					Deployment and access
+				</h2>
+				<ul className={styles.deploy}>
+					<li>
+						<strong>Cloud</strong>
+						<p>Documented cloud installation.</p>
+					</li>
+					<li>
+						<strong>On-premise</strong>
+						<p>Documented on-premise installation.</p>
+					</li>
+					<li>
+						<strong>Hybrid</strong>
+						<p>Hybrid storage can keep local and S3 copies.</p>
+					</li>
+					<li>
+						<strong>Role-based access</strong>
+						<p>Assigned permissions decide which pages and actions are available.</p>
+						<ul className={styles.roles}>
+							{QUANBY_APP_ROLES.map(role => (
+								<li key={role}>{APP_ROLE_LABELS[role]}</li>
+							))}
+						</ul>
+					</li>
+				</ul>
+			</div>
+		</section>
+	)
 }
 
 const faqs = [
@@ -73,365 +540,23 @@ const faqs = [
 	},
 ]
 
-function money(value: number) {
-	return `PHP ${value.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-}
-
-function oneLine(description: string) {
-	const sentence = description.split(". ")[0] ?? description
-	return sentence.endsWith(".") ? sentence : `${sentence}.`
-}
-
-function SampleMark() {
-	return <p className={styles.sample}>Sample</p>
-}
-
-export function HeroProductCards() {
-	const invoice = landingInvoiceReceipt
-	return (
-		<div className={styles.heroCards}>
-			<article className={styles.card} aria-label="Sample sales invoice">
-				<SampleMark />
-				<div className={styles.cardHead}>
-					<strong>Sales invoice</strong>
-					<span>{invoice.documentNo}</span>
-				</div>
-				<p className={styles.cardMeta}>{invoice.customerName}</p>
-				<table>
-					<tbody>
-						<tr>
-							<th scope="row">Description</th>
-							<td>{invoice.description}</td>
-						</tr>
-						<tr>
-							<th scope="row">Vatable sales</th>
-							<td>{money(invoice.vatableSales)}</td>
-						</tr>
-						<tr>
-							<th scope="row">Output VAT</th>
-							<td>{money(invoice.outputVat)}</td>
-						</tr>
-					</tbody>
-				</table>
-				<p className={styles.cardTotal}>
-					<span>Total</span>
-					<strong>{money(invoice.netAmount)}</strong>
-				</p>
-				<p className={styles.sampleNote}>Demonstration only. Not an issued tax document.</p>
-			</article>
-			<div className={styles.supportRow}>
-				<article className={styles.card} aria-label="Sample payment">
-					<SampleMark />
-					<strong>Payment received</strong>
-					<p className={styles.cardTotal}>
-						<span>Posted</span>
-						<strong>{money(invoice.netAmount)}</strong>
-					</p>
-					<p className={styles.sampleNote}>
-						Sample collection against invoice {invoice.documentNo}.
-					</p>
-				</article>
-				<article className={styles.card} aria-label="Sample BIR draft">
-					<SampleMark />
-					<strong>BIR 2550Q</strong>
-					<p className={styles.cardMeta}>Draft ready for review</p>
-					<p className={styles.sampleNote}>Sample draft. Filing with BIR is a separate step.</p>
-				</article>
-			</div>
-		</div>
-	)
-}
-
-function Pipeline() {
-	const invoice = landingInvoiceReceipt
-	const steps: { title: string; line: string; amount: string; icon: IconSvgElement }[] = [
-		{
-			title: "Source document",
-			line: `Invoice ${invoice.documentNo}`,
-			amount: money(invoice.netAmount),
-			icon: Invoice01Icon,
-		},
-		{
-			title: "Journal entry",
-			line: "Debit Cash",
-			amount: money(invoice.netAmount),
-			icon: BookOpen,
-		},
-		{
-			title: "Ledger line",
-			line: "Credit Sales",
-			amount: money(invoice.vatableSales),
-			icon: NoteIcon,
-		},
-		{
-			title: "Statement line",
-			line: "Revenue",
-			amount: money(invoice.vatableSales),
-			icon: ChartLineData01Icon,
-		},
-		{
-			title: "BIR form",
-			line: "2550Q draft",
-			amount: money(invoice.outputVat),
-			icon: File01Icon,
-		},
-	]
-	return (
-		<section id="overview" className={styles.band} aria-labelledby="pipeline-title">
-			<div className={styles.bandInner}>
-				<h2 id="pipeline-title">One system, from receipt to BIR filing</h2>
-				<p className={styles.bandLead}>
-					Each step below is a sample card for the same demonstration invoice. It is not a live
-					company record.
-				</p>
-				<ol className={styles.pipeline}>
-					{steps.map(step => (
-						<li key={step.title} className={styles.stepCard}>
-							<SampleMark />
-							<span className={styles.stepIcon} aria-hidden="true">
-								<HugeiconsIcon icon={step.icon} />
-							</span>
-							<strong>{step.title}</strong>
-							<span>{step.line}</span>
-							<span className={styles.stepAmount}>{step.amount}</span>
-						</li>
-					))}
-				</ol>
-			</div>
-		</section>
-	)
-}
-
-function FeatureRows() {
-	const invoice = landingInvoiceReceipt
-	return (
-		<section id="invoice" className={styles.features} aria-labelledby="features-title">
-			<div className={styles.featureInner}>
-				<h2 id="features-title" className={styles.srOnly}>
-					Invoicing, books, and BIR form preparation
-				</h2>
-				<article className={styles.feature}>
-					<div>
-						<p className={styles.kicker}>Invoicing</p>
-						<h3>Create professional sales invoices.</h3>
-						<p>
-							Record line items, tax, and customer details, then follow the invoice through posting
-							and collection. Figures below are sample data.
-						</p>
-					</div>
-					<div className={styles.visual} aria-label="Sample sales invoice">
-						<p className={styles.sample}>Sample</p>
-						<div className={styles.invoiceHead}>
-							<strong>Sales invoice {invoice.documentNo}</strong>
-							<span>{money(invoice.netAmount)}</span>
-						</div>
-						<table>
-							<tbody>
-								<tr>
-									<th scope="row">Customer</th>
-									<td>{invoice.customerName}</td>
-								</tr>
-								<tr>
-									<th scope="row">Vatable sales</th>
-									<td>{money(invoice.vatableSales)}</td>
-								</tr>
-								<tr>
-									<th scope="row">Output VAT</th>
-									<td>{money(invoice.outputVat)}</td>
-								</tr>
-								<tr>
-									<th scope="row">Total</th>
-									<td>{money(invoice.netAmount)}</td>
-								</tr>
-							</tbody>
-						</table>
-						<p className={styles.sampleNote}>Demonstration only. Not an issued tax document.</p>
-					</div>
-				</article>
-				<article className={`${styles.feature} ${styles.flip}`}>
-					<div>
-						<p className={styles.kicker}>Books</p>
-						<h3>Track all your daily transactions.</h3>
-						<p>
-							Sales, purchases, cash receipts, and cash disbursements stay connected to the general
-							ledger. The journal below uses sample rows.
-						</p>
-					</div>
-					<div className={styles.visual} aria-label="Sample journal entry">
-						<SampleMark />
-						<div className={styles.cardHead}>
-							<strong>Journal entry</strong>
-							<span>Invoice {invoice.documentNo}</span>
-						</div>
-						<table>
-							<thead>
-								<tr>
-									<th scope="col">Account</th>
-									<th scope="col">Debit</th>
-									<th scope="col">Credit</th>
-								</tr>
-							</thead>
-							<tbody>
-								<tr>
-									<td>Cash</td>
-									<td>{money(invoice.netAmount)}</td>
-									<td>—</td>
-								</tr>
-								<tr>
-									<td>Sales</td>
-									<td>—</td>
-									<td>{money(invoice.vatableSales)}</td>
-								</tr>
-								<tr>
-									<td>Output VAT</td>
-									<td>—</td>
-									<td>{money(invoice.outputVat)}</td>
-								</tr>
-							</tbody>
-						</table>
-						<p className={styles.sampleNote}>Sample entry. Not a posted company journal.</p>
-					</div>
-				</article>
-				<article className={styles.feature}>
-					<div>
-						<p className={styles.kicker}>Compliance</p>
-						<h3>Stay ahead of tax deadlines.</h3>
-						<p>
-							Prepare supported BIR form drafts from company and accounting records. Gold rows below
-							are marked as sample values filled for review, not a filed return.
-						</p>
-					</div>
-					<div className={styles.visual} aria-label="Sample BIR form draft">
-						<p className={styles.sample}>Sample</p>
-						<div className={styles.invoiceHead}>
-							<strong>BIR Form 2550Q draft</strong>
-							<span>{money(invoice.outputVat)}</span>
-						</div>
-						<table>
-							<tbody>
-								<tr className={styles.filled}>
-									<th scope="row">Sample output VAT</th>
-									<td>{money(invoice.outputVat)}</td>
-								</tr>
-								<tr className={styles.filled}>
-									<th scope="row">Sample vatable sales</th>
-									<td>{money(invoice.vatableSales)}</td>
-								</tr>
-								<tr>
-									<th scope="row">Status</th>
-									<td>Draft for review</td>
-								</tr>
-							</tbody>
-						</table>
-						<p className={styles.sampleNote}>
-							Auto-filled highlights are sample values. Filing with BIR is a separate step.
-						</p>
-					</div>
-				</article>
-			</div>
-		</section>
-	)
-}
-
-function Modules() {
-	const modules = moduleSlugs.flatMap(slug => {
-		const entry = ACCOUNTING_MODULES.find(item => item.slug === slug)
-		return entry ? [entry] : []
-	})
-	return (
-		<section id="features" className={styles.band} aria-labelledby="modules-title">
-			<div className={styles.bandInner}>
-				<h2 id="modules-title">Explore all modules</h2>
-				<ul className={styles.tiles}>
-					{modules.map(module => (
-						<li key={module.slug}>
-							<span className={styles.tileIcon} aria-hidden="true">
-								<HugeiconsIcon icon={moduleIcons[module.slug as keyof typeof moduleIcons]} />
-							</span>
-							<strong>{module.shortTitle}</strong>
-							<span>{oneLine(module.description)}</span>
-						</li>
-					))}
-				</ul>
-			</div>
-		</section>
-	)
-}
-
-function Security() {
-	const cards = [
-		{
-			title: "Role-based access",
-			detail:
-				"Each person uses their own account. Assigned company permissions decide which pages and actions are available.",
-			icon: UserGroupIcon,
-		},
-		{
-			title: "Audit trail",
-			detail:
-				"Recorded activity can include the actor, time, and source that were available when the action was saved.",
-			icon: Shield01Icon,
-		},
-		{
-			title: "Cloud or on-premise",
-			detail:
-				"The product can run as a cloud installation or an on-premise installation. Hybrid storage can keep local and S3 copies.",
-			icon: File01Icon,
-		},
-	]
-	return (
-		<section id="how-it-works" className={styles.security} aria-labelledby="security-title">
-			<div className={styles.featureInner}>
-				<h2 id="security-title">Security and deployment</h2>
-				<ul className={styles.securityGrid}>
-					{cards.map(card => (
-						<li key={card.title}>
-							<span className={styles.tileIcon} aria-hidden="true">
-								<HugeiconsIcon icon={card.icon} />
-							</span>
-							<strong>{card.title}</strong>
-							<p>{card.detail}</p>
-							{card.title === "Role-based access" ? (
-								<ul className={styles.miniList} aria-label="Sample roles">
-									<li>Sample · Accountant</li>
-									<li>Sample · Company administrator</li>
-								</ul>
-							) : null}
-							{card.title === "Audit trail" ? (
-								<ul className={styles.miniList} aria-label="Sample audit rows">
-									<li>Sample actor saved an invoice</li>
-									<li>Sample source · recorded time</li>
-								</ul>
-							) : null}
-							{card.title === "Cloud or on-premise" ? (
-								<ul className={styles.miniList} aria-label="Documented deployment options">
-									<li>Cloud installation</li>
-									<li>On-premise installation</li>
-									<li>Hybrid storage copies</li>
-								</ul>
-							) : null}
-						</li>
-					))}
-				</ul>
-			</div>
-		</section>
-	)
-}
-
 function Faq() {
 	const baseId = useId()
 	const [open, setOpen] = useState(0)
 	return (
-		<section id="faqs" className={styles.faq} aria-labelledby="faq-title">
-			<div className={styles.featureInner}>
-				<h2 id="faq-title">Questions</h2>
+		<section id="faqs" className={styles.section} aria-labelledby="faq-title">
+			<div className={styles.faqGrid}>
+				<div>
+					<h2 id="faq-title">FAQ</h2>
+					<p>Answers about the workspace, books, and BIR form drafts.</p>
+				</div>
 				<div className={styles.accordion}>
 					{faqs.map((item, index) => {
 						const expanded = open === index
 						const panelId = `${baseId}-panel-${index}`
 						const buttonId = `${baseId}-button-${index}`
 						return (
-							<div key={item.question} className={styles.faqItem}>
+							<div key={item.question}>
 								<h3>
 									<button
 										id={buttonId}
@@ -458,30 +583,22 @@ function Faq() {
 
 function Closing() {
 	return (
-		<section id="get-started" className={styles.closing} aria-labelledby="closing-title">
-			<div className={styles.closingInner}>
+		<section id="get-started" className={styles.close} aria-labelledby="close-title">
+			<div className={styles.closeInner}>
 				<div>
-					<h2 id="closing-title">Get your books BIR-ready</h2>
-					<p>Set up your company workspace and prepare supported BIR form drafts for review.</p>
-					<div className={styles.closingActions}>
+					<h2 id="close-title">Get your books BIR-ready.</h2>
+					<p>Create your company workspace and prepare supported BIR form drafts for review.</p>
+					<div className={styles.closeActions}>
 						<Link href="/register">Get started</Link>
-						<a href="mailto:inquiries@quanbyit.com?subject=Quanby%20Computerized%20Accounting%20System%20inquiry">
-							Talk to our team
-						</a>
+						<a href="#scene">See the platform</a>
 					</div>
 				</div>
-				<article className={styles.card} aria-label="Sample receipt accent">
+				<article aria-label="Sample receipt">
 					<SampleMark />
-					<div className={styles.cardHead}>
-						<strong>Receipt</strong>
-						<span>{landingInvoiceReceipt.documentNo}</span>
-					</div>
-					<p className={styles.cardMeta}>{landingInvoiceReceipt.customerName}</p>
-					<p className={styles.cardTotal}>
-						<span>Amount</span>
-						<strong>{money(landingInvoiceReceipt.netAmount)}</strong>
-					</p>
-					<p className={styles.sampleNote}>Sample receipt. Not an issued tax document.</p>
+					<strong>Receipt {invoice.documentNo}</strong>
+					<p>{invoice.customerName}</p>
+					<p>{money(invoice.netAmount)}</p>
+					<small>Sample. Not an issued tax document.</small>
 				</article>
 			</div>
 		</section>
@@ -491,10 +608,11 @@ function Closing() {
 export function LandingOptionB() {
 	return (
 		<>
-			<Pipeline />
-			<FeatureRows />
-			<Modules />
-			<Security />
+			<SystemTabs />
+			<Bento />
+			<Industries />
+			<HowItWorks />
+			<Deployment />
 			<Faq />
 			<Closing />
 		</>

@@ -68,9 +68,8 @@
 	letter-spacing: normal;
 	color: var(--landing-ink);
 	background-color: var(--landing-bg);
-	background-image: var(--landing-hero-background);
-	background-repeat: no-repeat;
-	background-size: 100% var(--landing-hero-band);
+	background-image: var(--landing-dots);
+	background-size: 1.15rem 1.15rem;
 }
 :global(.dark) .shell {
 	--landing-glow-blue: color-mix(in oklch, var(--primary) 15%, transparent);
@@ -134,25 +133,16 @@
 	top: 12px;
 }
 .announcementWrap {
-	display: flex;
-	justify-content: center;
-	padding: 0.85rem var(--landing-page-gutter) 0;
+	margin: 0;
+	background: var(--brand-navy);
+	text-align: center;
 }
 .announcement {
 	display: inline-flex;
-	align-items: center;
-	gap: 0.4rem;
-	border: 1px solid var(--border);
-	border-radius: calc(var(--radius) + 0.5rem);
-	background: color-mix(in srgb, var(--background) 72%, transparent);
-	padding: 0.35rem 0.9rem;
-	color: var(--foreground);
+	padding: 0.45rem 1rem;
+	color: var(--auth-rail-foreground);
 	font-size: var(--type-sm);
 	line-height: 1.4;
-}
-.announcement strong {
-	color: var(--primary);
-	font-weight: 650;
 }
 .header {
 	position: sticky;
@@ -160,8 +150,8 @@
 	z-index: 40;
 	width: 100%;
 	padding: 0.65rem var(--landing-page-gutter) 0.75rem;
-	background: color-mix(in srgb, var(--background) 42%, transparent);
-	backdrop-filter: blur(16px);
+	border-bottom: 1px solid var(--border);
+	background: var(--background);
 	pointer-events: none;
 }
 .navInner {
@@ -271,12 +261,21 @@
 .loginLink:hover {
 	color: var(--primary);
 }
+.seePlatform,
 .getStarted {
-	background: var(--primary);
-	color: var(--primary-foreground);
+	border-radius: 0.55rem;
 }
+.seePlatform {
+	background: var(--brand-gold);
+	color: var(--landing-gold-foreground);
+}
+.getStarted {
+	background: var(--brand-navy);
+	color: var(--auth-rail-foreground);
+}
+.seePlatform:hover,
 .getStarted:hover {
-	background: color-mix(in srgb, var(--primary) 88%, var(--foreground));
+	filter: brightness(0.96);
 }
 .menuToggle {
 	display: none;
@@ -311,8 +310,6 @@
 }
 .heroGrid {
 	display: grid;
-	grid-template-columns: minmax(0, 0.92fr) minmax(18rem, 1.08fr);
-	align-items: center;
 	gap: 2rem;
 	width: min(100%, var(--landing-content-width));
 	margin-inline: auto;
@@ -353,6 +350,36 @@
 	font-family: var(--landing-heading-font);
 	font-weight: 500;
 	text-align: left;
+}
+.signupBar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem;
+	max-width: 32rem;
+	margin-top: 1.5rem;
+	border: 1px solid var(--border);
+	border-radius: 0.7rem;
+	background: var(--background);
+	padding: 0.35rem;
+}
+.signupPrompt {
+	flex: 1;
+	min-width: 12rem;
+	padding: 0.55rem 0.8rem;
+	color: var(--muted-foreground);
+	font-size: var(--type-base);
+	text-align: left;
+}
+.signupAction {
+	display: inline-flex;
+	align-items: center;
+	border-radius: 0.5rem;
+	background: var(--brand-gold);
+	padding: 0.65rem 1rem;
+	color: var(--landing-gold-foreground);
+	font-size: var(--type-sm);
+	font-weight: 700;
 }
 .heroSaleLine > span {
 	white-space: nowrap;
@@ -613,8 +640,13 @@
 	.brand [data-slot="brand-name"] {
 		font-size: var(--type-xs);
 	}
+	.seePlatform,
 	.getStarted {
 		display: none;
+	}
+	.signupBar {
+		flex-direction: column;
+		align-items: stretch;
 	}
 	.mobileNav {
 		inset-inline: 0.75rem;

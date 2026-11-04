@@ -16,10 +16,11 @@ const offices = [
 
 const explore = [
 	{ label: "Platform", href: "#overview" },
-	{ label: "Invoicing", href: "#invoice" },
+	{ label: "Solutions", href: "#invoice" },
 	{ label: "Capabilities", href: "#features" },
 	{ label: "How it works", href: "#how-it-works" },
 	{ label: "FAQs", href: "#faqs" },
+	{ label: "Privacy", href: "/privacy" },
 ]
 
 const socials = [

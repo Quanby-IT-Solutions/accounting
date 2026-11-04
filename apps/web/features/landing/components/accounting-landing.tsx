@@ -9,12 +9,11 @@ import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 import { useLandingMotion } from "../lib/use-landing-motion"
 import styles from "./accounting-landing.module.css"
 import { LandingFooter } from "./landing-footer"
-import { HeroProductCards, LandingOptionB } from "./landing-option-b"
-import { BlurText } from "./react-bits/blur-text"
+import { HeroScene, LandingOptionB } from "./landing-option-b"
 
 const navigation = [
 	{ label: "Platform", href: "#overview" },
-	{ label: "Invoicing", href: "#invoice" },
+	{ label: "Solutions", href: "#invoice" },
 	{ label: "Capabilities", href: "#features" },
 	{ label: "FAQs", href: "#faqs" },
 ]
@@ -57,7 +56,7 @@ export function AccountingLanding() {
 			</a>
 			<p className={styles.announcementWrap}>
 				<a className={styles.announcement} href="#features">
-					<strong>New:</strong> Automated drafts for all 21 BIR forms
+					Automated drafts for all 21 BIR forms
 				</a>
 			</p>
 			<header
@@ -124,6 +123,9 @@ export function AccountingLanding() {
 						<Link href="/login" className={styles.loginLink}>
 							Log in
 						</Link>
+						<a href="#scene" className={styles.seePlatform}>
+							See the platform
+						</a>
 						<Link href="/register" className={styles.getStarted}>
 							Get started
 						</Link>
@@ -161,6 +163,10 @@ export function AccountingLanding() {
 							Log in
 							<Arrow />
 						</Link>
+						<a href="#scene" onClick={() => setMenuOpen(false)}>
+							See the platform
+							<Arrow />
+						</a>
 						<Link href="/register" onClick={() => setMenuOpen(false)}>
 							Get started
 							<Arrow />
@@ -173,39 +179,24 @@ export function AccountingLanding() {
 				<section className={styles.hero} aria-labelledby="hero-title" id="home">
 					<div className={styles.heroGrid}>
 						<div className={styles.heroContent}>
-							<h1 id="hero-title" data-landing-reveal="">
-								<span className={styles.heroSaleLine}>
-									<BlurText text="Every sale." root={scrollRef} delay={85} />
-								</span>
-								<span className={styles.heroSaleLine}>
-									<BlurText text="Every peso." root={scrollRef} delay={85} />
-								</span>
-								<BlurText
-									text="Accounted for."
-									root={scrollRef}
-									delay={85}
-									className={styles.heroTitleSecond}
-								/>
+							<h1 id="hero-title">
+								<span className={styles.heroSaleLine}>Every sale. Every peso.</span>
+								<span className={styles.heroTitleSecond}>Accounted for.</span>
 							</h1>
-							<p className={styles.heroSubtitle} data-landing-reveal="">
-								Record sales, keep the books, and prepare supported BIR forms in one workspace for
-								Philippine businesses.
+							<p className={styles.heroSubtitle}>
+								Record sales, keep the books, and prepare supported BIR forms in one workspace.
 							</p>
-							<div className={styles.heroActions} data-landing-reveal="">
-								<Link href="/register" className={styles.heroPrimary}>
+							<div className={styles.signupBar}>
+								<Link href="/register" className={styles.signupPrompt}>
+									Create your company account
+								</Link>
+								<Link href="/register" className={styles.signupAction}>
 									Get started
 								</Link>
-								<a href="#overview" className={styles.heroSecondary}>
-									Explore the platform
-								</a>
 							</div>
-							<p className={styles.heroNote} data-landing-reveal="">
-								Built for Philippine businesses. Powered by Quanby Solutions Inc.
-							</p>
+							<p className={styles.heroNote}>Built for Philippine businesses</p>
 						</div>
-						<div className={styles.heroVisual} data-landing-reveal="">
-							<HeroProductCards />
-						</div>
+						<HeroScene />
 					</div>
 				</section>
 				<LandingOptionB />
