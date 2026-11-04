@@ -10,7 +10,7 @@ import {
 	formatMoney,
 	type Bir0605FormData,
 } from "./0605-model"
-import { drawPdfWrappedText } from "./pdf-character-cells"
+import { drawPdfWrappedText, pdfDateDigitsFallback } from "./pdf-character-cells"
 
 export const BIR_0605_TEMPLATE_URL = "/bir-forms/0605version1999_09.02.2022_copy.pdf"
 
@@ -289,8 +289,12 @@ function drawCharactersInCells(
 			? sanitizePdfText(value)
 					.replace(/[^a-z0-9]/gi, "")
 					.toUpperCase()
-					.slice(0, cells.length)
-			: value.replace(/\D/g, "").slice(0, cells.length)
+			: value.replace(/\D/g, "")
+	if (normalized.length > cells.length) {
+		throw new Error(
+			`This value is too long for this form box (${cells.length} characters maximum).`
+		)
+	}
 	const size = 8
 	const y = baselineForFieldBottom(font, size, fieldBottom)
 	for (const [index, character] of [...normalized].entries()) {
@@ -312,7 +316,7 @@ function drawCheck(page: PDFPage, font: PDFFont, checked: boolean, x: number, y:
 
 function dateDigits(value: string) {
 	const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/)
-	return match ? `${match[2]}${match[3]}${match[1]}` : value.replace(/\D/g, "").slice(0, 8)
+	return match ? `${match[2]}${match[3]}${match[1]}` : pdfDateDigitsFallback(value)
 }
 
 function drawMachineValidationDetails(page: PDFPage, font: PDFFont, value: string) {

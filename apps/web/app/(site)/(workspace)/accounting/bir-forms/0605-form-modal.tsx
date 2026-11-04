@@ -507,7 +507,7 @@ export function Bir0605FormModal({
 														id="bir-0605-name"
 														label="Taxpayer's Name"
 														value={form.taxpayerName}
-														onChange={value => setField("taxpayerName", value.slice(0, 120))}
+														onChange={value => setField("taxpayerName", value)}
 														maxLength={120}
 														readOnly={isReportLinked}
 													/>
@@ -515,7 +515,7 @@ export function Bir0605FormModal({
 														id="bir-0605-telephone"
 														label="Telephone Number"
 														value={form.telephone}
-														onChange={value => setField("telephone", value.slice(0, 24))}
+														onChange={value => setField("telephone", value)}
 														inputMode="tel"
 														maxLength={24}
 														readOnly={isReportLinked}
@@ -529,7 +529,7 @@ export function Bir0605FormModal({
 														id="bir-0605-address"
 														label="Registered Address"
 														value={form.registeredAddress}
-														onChange={value => setField("registeredAddress", value.slice(0, 150))}
+														onChange={value => setField("registeredAddress", value)}
 														maxLength={150}
 														readOnly={isReportLinked}
 													/>

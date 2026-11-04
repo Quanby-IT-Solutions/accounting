@@ -36,6 +36,14 @@
 		"./bir-deadline-adjustments": {
 			"types": "./dist/bir-deadline-adjustments.d.ts",
 			"default": "./dist/bir-deadline-adjustments.js"
+		},
+		"./bir-form-limits": {
+			"types": "./dist/bir-form-limits.d.ts",
+			"default": "./dist/bir-form-limits.js"
+		},
+		"./bir-company-header": {
+			"types": "./dist/bir-company-header.d.ts",
+			"default": "./dist/bir-company-header.js"
 		}
 	},
 	"scripts": {

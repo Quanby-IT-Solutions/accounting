@@ -225,12 +225,12 @@ export function validateBir1604EForm(data: Bir1604EFormData): Bir1604EValidation
 	if (!/^\d{4}$/.test(data.zipCode)) errors.zipCode = "Enter a four-digit ZIP code."
 	if (data.withholdingAgentName.trim().length > 40)
 		errors.withholdingAgentName =
-			"The withholding agent's name must fit the 40 characters on the printed form."
+			"Withholding agent name is too long for this form box (40 characters maximum)."
 	if (data.registeredAddress.trim().length > 71)
 		errors.registeredAddress =
-			"The registered address must fit the 71 characters on the printed form."
+			"Registered address is too long for this form box (71 characters maximum)."
 	if (data.emailAddress.trim().length > 29)
-		errors.emailAddress = "The email address must fit the 29 characters on the printed form."
+		errors.emailAddress = "Email address is too long for this form box (29 characters maximum)."
 	return {
 		...errors,
 		...validateBirAmounts(data, false),

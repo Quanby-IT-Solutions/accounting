@@ -120,6 +120,8 @@
 			"^@repo/contracts/company-readiness$": "<rootDir>/../../../packages/contracts/src/company-readiness.ts",
 			"^@repo/contracts/bir-filing$": "<rootDir>/../../../packages/contracts/src/bir-filing.ts",
 			"^@repo/contracts/bir-deadline-adjustments$": "<rootDir>/../../../packages/contracts/src/bir-deadline-adjustments.ts",
+			"^@repo/contracts/bir-form-limits$": "<rootDir>/../../../packages/contracts/src/bir-form-limits.ts",
+			"^@repo/contracts/bir-company-header$": "<rootDir>/../../../packages/contracts/src/bir-company-header.ts",
 			"^\\./bir-filing\\.js$": "<rootDir>/../../../packages/contracts/src/bir-filing.ts"
 		}
 	}

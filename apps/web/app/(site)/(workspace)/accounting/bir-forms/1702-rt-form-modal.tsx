@@ -79,10 +79,15 @@ function Control({
 				value={value}
 				readOnly={readOnly}
 				aria-invalid={Boolean(error)}
+				aria-describedby={error ? `${id}-error` : undefined}
 				onChange={event => onChange?.(event.target.value)}
 				className={readOnly ? "bg-muted/50 font-medium tabular-nums" : undefined}
 			/>
-			{error ? <p className="text-destructive text-xs">{error}</p> : null}
+			{error ? (
+				<p id={`${id}-error`} role="alert" className="text-destructive text-xs">
+					{error}
+				</p>
+			) : null}
 		</div>
 	)
 }
@@ -161,7 +166,15 @@ export function Bir1702RtFormModal(props: Props) {
 	function editable(id: string, label: string, key: keyof Bir1702RtFormData) {
 		const value = form[key]
 		if (typeof value !== "string") return null
-		return <Control key={id} id={id} label={label} value={value} onChange={next => setField(key, next)} />
+		return (
+			<Control
+				key={id}
+				id={id}
+				label={label}
+				value={value}
+				onChange={next => setField(key, next)}
+			/>
+		)
 	}
 
 	function money(id: string, label: string, key: keyof Bir1702RtFormData) {

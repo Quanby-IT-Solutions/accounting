@@ -177,12 +177,12 @@ export function validateBir0619FForm(data: Bir0619FFormData): Bir0619FValidation
 	}
 	if (data.withholdingAgentName.trim().length > 40)
 		errors.withholdingAgentName =
-			"The withholding agent's name must fit the 40 characters on the printed form."
+			"Withholding agent name is too long for this form box (40 characters maximum)."
 	if (data.registeredAddress.trim().length > 68)
 		errors.registeredAddress =
-			"The registered address must fit the 68 characters on the printed form."
+			"Registered address is too long for this form box (68 characters maximum)."
 	if (data.emailAddress.trim().length > 40)
-		errors.emailAddress = "The email address must fit the 40 characters on the printed form."
+		errors.emailAddress = "Email address is too long for this form box (40 characters maximum)."
 	return {
 		...errors,
 		...validateBirAmounts(data, false),

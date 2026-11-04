@@ -255,7 +255,7 @@ export function Bir2550QWorkspace() {
 			}
 			if (!vatPreviewQuery.data || vatPreviewQuery.data.sourceCount === 0) {
 				toast.error(
-					"There are no posted Sales Book or Purchases Book records in this return period."
+					"There are no posted Sales Book, Cash Receipts, Purchases Book, or Cash Disbursements records in this return period."
 				)
 				return
 			}
@@ -474,30 +474,71 @@ export function Bir2550QWorkspace() {
 					</div>
 					<details className="text-muted-foreground text-xs">
 						<summary className="w-fit cursor-pointer py-1">View book totals</summary>
-						<dl className="mt-2 grid gap-3 sm:grid-cols-4">
-							{[
-								["Output VAT", sourceSummary?.outputVat],
-								["Input VAT", sourceSummary?.inputVat],
-								["VAT before adjustments", sourceSummary?.vatPayable],
-							].map(([label, amount]) => (
-								<div key={label}>
-									<dt>{label}</dt>
-									<dd className="text-foreground mt-1 font-medium tabular-nums">
-										{amount === undefined ? "—" : `PHP ${formatMoney(Number(amount))}`}
-									</dd>
-								</div>
-							))}
-							<div>
-								<dt>Posted source records</dt>
-								<dd className="text-foreground mt-1 font-medium tabular-nums">
-									{vatPreviewQuery.data?.sourceCount ?? "—"}
-								</dd>
-							</div>
-						</dl>
-						<p className="mt-3">
-							Based on posted Sales Book and Purchases Book records. Collections and disbursements
-							are excluded to prevent double counting.
-						</p>
+						{vatPreviewQuery.isLoading ? (
+							<p role="status" className="mt-2">
+								Loading journal totals for {selectedPeriod.label}…
+							</p>
+						) : vatPreviewQuery.isError ? (
+							<p role="alert" className="text-destructive mt-2">
+								Journal totals could not be loaded. Retry before generating this return.
+							</p>
+						) : vatPreviewQuery.data?.sourceCount === 0 ? (
+							<p className="mt-2">
+								No posted Sales Book, Cash Receipts, Purchases Book, or Cash Disbursements rows for{" "}
+								{selectedPeriod.label}.
+							</p>
+						) : (
+							<>
+								<dl className="mt-2 grid gap-3 sm:grid-cols-4">
+									{[
+										["Output VAT", sourceSummary?.outputVat],
+										["Input VAT", sourceSummary?.inputVat],
+										["VAT before adjustments", sourceSummary?.vatPayable],
+									].map(([label, amount]) => (
+										<div key={label}>
+											<dt>{label}</dt>
+											<dd className="text-foreground mt-1 font-medium tabular-nums">
+												{amount === undefined ? "—" : `PHP ${formatMoney(Number(amount))}`}
+											</dd>
+										</div>
+									))}
+									<div>
+										<dt>Posted source records</dt>
+										<dd className="text-foreground mt-1 font-medium tabular-nums">
+											{vatPreviewQuery.data?.sourceCount ?? "—"}
+										</dd>
+									</div>
+								</dl>
+								<dl className="mt-3 grid gap-3 sm:grid-cols-4">
+									{(
+										[
+											["sales_book", "Sales Book"],
+											["cash_receipts", "Cash Receipts"],
+											["purchases_book", "Purchases Book"],
+											["cash_disbursements", "Cash Disbursements"],
+										] as const
+									).map(([kind, label]) => {
+										const posted = sourceSummary?.journalCounts?.[kind] ?? 0
+										const included = sourceSummary?.includedJournalCounts?.[kind] ?? 0
+										return (
+											<div key={kind}>
+												<dt>{label}</dt>
+												<dd className="text-foreground mt-1 font-medium tabular-nums">
+													{posted} posted, {included} in the VAT totals
+												</dd>
+											</div>
+										)
+									})}
+								</dl>
+								<p className="mt-3">
+									Totals use the Sales Book, Cash Receipts, Purchases Book, and Cash Disbursements
+									for {selectedPeriod.periodFrom} to {selectedPeriod.periodTo}. A cash receipt or
+									disbursement that settles an invoice already on the sales or purchases book is not
+									added again. Importations, capital goods, and zero-rated purchases that the books
+									cannot separate stay manual.
+								</p>
+							</>
+						)}
 					</details>
 				</div>
 

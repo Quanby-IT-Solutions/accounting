@@ -582,7 +582,12 @@ export async function buildFilledBir1701Ms(
 		const { x, y, width, height } = overlay.rect
 		let size = Math.min(7.25, Math.max(5, height * 0.56))
 		if (overlay.combed && overlay.maxLength) {
-			const value = overlay.value.slice(0, overlay.maxLength)
+			if (overlay.value.length > overlay.maxLength) {
+				throw new Error(
+					`The text is too long for this form box (${overlay.maxLength} characters maximum).`
+				)
+			}
+			const value = overlay.value
 			const cellWidth = width / overlay.maxLength
 			const offset =
 				overlay.alignment === TextAlignment.Right

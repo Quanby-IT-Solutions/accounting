@@ -203,12 +203,12 @@ export function validateBir2551QForm(data: Bir2551QFormData) {
 		errors.scheduleRows = "Complete each Schedule 1 row you use; unused rows may stay blank."
 	}
 	if (data.taxpayerName.trim().length > 40)
-		errors.taxpayerName = "The taxpayer name must fit the 40 characters on the printed form."
+		errors.taxpayerName = "Taxpayer name is too long for this form box (40 characters maximum)."
 	if (data.registeredAddress.trim().length > 70)
 		errors.registeredAddress =
-			"The registered address must fit the 70 characters on the printed form."
+			"Registered address is too long for this form box (70 characters maximum)."
 	if (data.emailAddress.trim().length > 28)
-		errors.emailAddress = "The email address must fit the 28 characters on the printed form."
+		errors.emailAddress = "Email address is too long for this form box (28 characters maximum)."
 	if (data.numberOfSheets && !/^\d{1,2}$/.test(data.numberOfSheets))
 		errors.numberOfSheets = "Enter at most two digits for attached sheets."
 	return {

@@ -124,6 +124,7 @@ export type Bir2550QFormData = {
 	commonInputTax: string
 	withholdingRows: WithholdingRow[]
 	advanceVatRows: AdvanceVatRow[]
+	fieldSources?: Record<string, { autoFilled: boolean; source: string }>
 }
 
 export function amountValue(value: string) {
@@ -490,12 +491,12 @@ export function validateBir2550QForm(data: Bir2550QFormData) {
 	if (!data.contactNumber.trim()) errors.contactNumber = "Contact number is required."
 	if (!data.emailAddress.trim()) errors.emailAddress = "Email address is required."
 	if (data.taxpayerName.trim().length > 40)
-		errors.taxpayerName = "The taxpayer name must fit the 40 characters on the printed form."
+		errors.taxpayerName = "Taxpayer name is too long for this form box (40 characters maximum)."
 	if (data.registeredAddress.trim().length > 71)
 		errors.registeredAddress =
-			"The registered address must fit the 71 characters on the printed form."
+			"Registered address is too long for this form box (71 characters maximum)."
 	if (data.emailAddress.trim().length > 27)
-		errors.emailAddress = "The email address must fit the 27 characters on the printed form."
+		errors.emailAddress = "Email address is too long for this form box (27 characters maximum)."
 	return {
 		...errors,
 		...validateBirAmounts(data, false),

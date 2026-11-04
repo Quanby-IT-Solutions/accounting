@@ -1,10 +1,56 @@
+export type BirJournalKind =
+	"sales_book" | "cash_receipts" | "purchases_book" | "cash_disbursements"
+
+export type BirJournalCounts = Record<BirJournalKind, number>
+
 export type BirBookSnapshot = {
-	journalKind: "sales_book" | "cash_receipts" | "purchases_book" | "cash_disbursements"
+	journalKind: BirJournalKind
 	taxTreatment: "vatable" | "tax_exempt" | "zero_rated"
 	grossAmount: string | number
 	vatRate: string | number
 	/** Frozen, cent-rounded source amounts; required for mixed tax treatments. */
 	taxComponents?: BirTaxComponents
+	/** Module that posted the book row, when the row came from an application document. */
+	sourceModule?: string | null
+	/** Invoice number used to recognise a collection or disbursement of a booked invoice. */
+	invoiceNo?: string | null
+}
+
+const EMPTY_JOURNAL_COUNTS = (): BirJournalCounts => ({
+	sales_book: 0,
+	cash_receipts: 0,
+	purchases_book: 0,
+	cash_disbursements: 0,
+})
+
+const INVOICE_SETTLEMENT_MODULES = new Set([
+	"payments",
+	"refund-transactions",
+	"accounts-payable",
+	"accounts-payable-reversal",
+])
+
+function invoiceKey(row: BirBookSnapshot) {
+	return (row.invoiceNo ?? "").trim().toUpperCase()
+}
+
+/**
+ * Sales and purchases books recognise VAT. Cash receipts and cash disbursements
+ * are included only when they are not the collection or payment of an invoice
+ * already on those books, so a receipt is not counted as a second sale.
+ */
+export function rowFeeds2550QVat(
+	row: BirBookSnapshot,
+	salesInvoices: ReadonlySet<string>,
+	purchaseInvoices: ReadonlySet<string>
+) {
+	if (row.journalKind === "sales_book" || row.journalKind === "purchases_book") return true
+	if (row.journalKind !== "cash_receipts" && row.journalKind !== "cash_disbursements") return false
+	if (row.sourceModule && INVOICE_SETTLEMENT_MODULES.has(row.sourceModule)) return false
+	const key = invoiceKey(row)
+	if (row.journalKind === "cash_receipts" && key && salesInvoices.has(key)) return false
+	if (row.journalKind === "cash_disbursements" && key && purchaseInvoices.has(key)) return false
+	return true
 }
 
 export type BirTaxComponents = {
@@ -86,12 +132,7 @@ export function section116Rate(periodStart: string, periodEnd: string) {
 }
 
 export type BirRecordStatus =
-	| "draft"
-	| "generated"
-	| "reviewed"
-	| "finalized"
-	| "submitted"
-	| "voided"
+	"draft" | "generated" | "reviewed" | "finalized" | "submitted" | "voided"
 
 export type BusinessTaxRegime = "unconfigured" | "vat" | "non_vat"
 export type AutomatedBirReturnType = "2550Q" | "2551Q"
@@ -169,11 +210,35 @@ export function compute2550QSummary(rows: BirBookSnapshot[]) {
 	let exemptPurchases = 0n
 	let zeroRatedPurchases = 0n
 	let inputVat = 0n
+	const includedJournalCounts = EMPTY_JOURNAL_COUNTS()
+	const salesInvoices = new Set(
+		rows.flatMap(row =>
+			row.journalKind === "sales_book" && invoiceKey(row) ? [invoiceKey(row)] : []
+		)
+	)
+	const purchaseInvoices = new Set(
+		rows.flatMap(row =>
+			row.journalKind === "purchases_book" && invoiceKey(row) ? [invoiceKey(row)] : []
+		)
+	)
 
 	for (const row of rows) {
-		if (row.journalKind !== "sales_book" && row.journalKind !== "purchases_book") continue
-		const isSale = row.journalKind === "sales_book"
-		const components = row.taxComponents
+		if (!rowFeeds2550QVat(row, salesInvoices, purchaseInvoices)) continue
+		includedJournalCounts[row.journalKind] += 1
+		const isSale = row.journalKind === "sales_book" || row.journalKind === "cash_receipts"
+		let components = row.taxComponents
+		// A book row can already say zero-rated. The purchase splitter cannot,
+		// and leaves that amount in the exempt bucket with zero-rated hard-coded
+		// to 0. Honor the book label when the row has no input VAT.
+		if (
+			components &&
+			!isSale &&
+			row.taxTreatment === "zero_rated" &&
+			cents(components.vat) === 0n &&
+			cents(components.zeroRated) === 0n
+		) {
+			components = { ...components, zeroRated: components.exempt, exempt: "0.00" }
+		}
 		if (components) {
 			const base = cents(components.vatableNet)
 			const exempt = cents(components.exempt)
@@ -222,6 +287,109 @@ export function compute2550QSummary(rows: BirBookSnapshot[]) {
 		inputVat: centsMoney(inputVat),
 		vatAdjustments: "0.00",
 		vatPayable: centsMoney(outputVat - inputVat),
+		includedJournalCounts,
+	}
+}
+
+const JOURNAL_LABEL: Record<BirJournalKind, string> = {
+	sales_book: "Sales Book",
+	cash_receipts: "Cash Receipts",
+	purchases_book: "Purchases Book",
+	cash_disbursements: "Cash Disbursements",
+}
+
+export type Bir2550QFieldSource = {
+	autoFilled: boolean
+	source: string
+}
+
+function journalList(counts: BirJournalCounts, kinds: readonly BirJournalKind[]) {
+	return kinds.filter(kind => counts[kind] > 0).map(kind => JOURNAL_LABEL[kind])
+}
+
+function prefilledSource(journals: string[], periodStart: string, periodEnd: string, extra = "") {
+	const period = `${periodStart} to ${periodEnd}`
+	const origin = journals.length
+		? `Prefilled from ${journals.join(" and ")} for ${period}.`
+		: `Prefilled as 0.00 because those journals have no contributing rows for ${period}.`
+	return {
+		autoFilled: true,
+		source: `${origin} You can change this amount.${extra}`,
+	}
+}
+
+function manualSource(reason: string): Bir2550QFieldSource {
+	return { autoFilled: false, source: `Not auto-filled. ${reason}` }
+}
+
+export function describe2550QFieldSources(
+	periodStart: string,
+	periodEnd: string,
+	summary: {
+		includedJournalCounts?: Partial<BirJournalCounts>
+		zeroRatedPurchases?: string
+	}
+): Record<string, Bir2550QFieldSource> {
+	const legacy = summary.includedJournalCounts === undefined
+	const counts: BirJournalCounts = {
+		...EMPTY_JOURNAL_COUNTS(),
+		...summary.includedJournalCounts,
+	}
+	const sales = legacy ? ["Sales Book"] : journalList(counts, ["sales_book", "cash_receipts"])
+	const purchases = legacy
+		? ["Purchases Book"]
+		: journalList(counts, ["purchases_book", "cash_disbursements"])
+	const salesSource = prefilledSource(sales, periodStart, periodEnd)
+	const purchaseSource = prefilledSource(purchases, periodStart, periodEnd)
+	const zeroRatedNote =
+		summary.zeroRatedPurchases && summary.zeroRatedPurchases !== "0.00"
+			? " Book rows labeled zero-rated are included here."
+			: " Zero-rated purchases are not stored separately and are not auto-filled on their own."
+	const noInputSource = prefilledSource(
+		purchases,
+		periodStart,
+		periodEnd,
+		` Purchases with no input VAT come from the purchases journals.${zeroRatedNote}`
+	)
+	return {
+		vatableSales: salesSource,
+		vatableOutputTax: salesSource,
+		zeroRatedSales: salesSource,
+		exemptSales: salesSource,
+		exemptSalesForAllocation: salesSource,
+		totalSalesForAllocation: salesSource,
+		domesticPurchases: purchaseSource,
+		domesticPurchasesInputTax: purchaseSource,
+		domesticPurchasesNoInputTax: noInputSource,
+		outputVatUncollected: manualSource(
+			"Uncollected receivables are not derived from the journals."
+		),
+		outputVatRecovered: manualSource("Recovered receivables are not derived from the journals."),
+		inputTaxCarriedOver: manualSource("Prior-period input VAT has no source on the journals."),
+		inputTaxDeferredPrevious: manualSource(
+			"Deferred input VAT from a previous quarter has no source on the journals."
+		),
+		transitionalInputTax: manualSource("Transitional input VAT has no journal source."),
+		presumptiveInputTax: manualSource("Presumptive input VAT has no journal source."),
+		otherPreviousInputTax: manualSource("Other previous input VAT has no journal source."),
+		nonResidentServices: manualSource("Non-resident services have no journal source."),
+		nonResidentServicesInputTax: manualSource("Non-resident services have no journal source."),
+		importations: manualSource("Importations have no journal source."),
+		importationsInputTax: manualSource("Importations have no journal source."),
+		otherCurrentPurchases: manualSource("Other current purchases have no journal source."),
+		otherCurrentInputTax: manualSource("Other current purchases have no journal source."),
+		vatExemptImportations: manualSource("VAT-exempt importations have no journal source."),
+		capitalGoodsDeferredCurrent: manualSource(
+			"Capital goods and deferred input VAT have no journal source."
+		),
+		exemptDirectInputTax: manualSource(
+			"Direct input VAT attributable to exempt sales has no journal source."
+		),
+		commonInputTax: manualSource("Common input VAT has no journal source."),
+		vatRefundClaimed: manualSource("VAT refunds have no journal source."),
+		inputVatUnpaidPayables: manualSource("Input VAT on unpaid payables has no journal source."),
+		otherInputDeduction: manualSource("Other input deductions have no journal source."),
+		settledUnpaidInputVat: manualSource("Settled unpaid input VAT has no journal source."),
 	}
 }
 
