@@ -115,10 +115,15 @@ export default async function RootLayout({
 										/>
 										<div className={styles.pageContext}>
 											<span className={styles.workspaceLabel}>Workspace</span>
+											<span className={styles.crumbSlash} aria-hidden="true">
+												/
+											</span>
 											<WorkspaceBreadcrumbs />
 										</div>
 									</div>
-									<HeaderSearch />
+									<div className={styles.search}>
+										<HeaderSearch />
+									</div>
 									<div className={styles.actions}>
 										<ConnectionStatus />
 										<PageTourLauncher userId={session.user.id} companyId={setupState.companyId} />

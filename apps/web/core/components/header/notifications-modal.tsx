@@ -87,7 +87,10 @@ export function NotificationsModal() {
 				<HugeiconsIcon icon={Bell} strokeWidth={2} className="h-5 w-5" />
 				{unreadCount > 0 && (
 					<>
-						<span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-red-500" />
+						<span
+							className="absolute top-1 right-1 size-2 rounded-full"
+							style={{ background: "var(--notification-dot)" }}
+						/>
 						<span className="sr-only">{unreadCount} unread notifications</span>
 					</>
 				)}

@@ -1,6 +1,7 @@
 "use client"
 
-import { useId } from "react"
+import type { Route } from "next"
+import Link from "next/link"
 import {
 	Building,
 	ChartLineData01Icon,
@@ -8,7 +9,7 @@ import {
 	TimeQuarterPassIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts"
+import { Bar, CartesianGrid, ComposedChart, Line, XAxis, YAxis } from "recharts"
 
 import type { QuanbyAppRole } from "@repo/contracts"
 
@@ -22,6 +23,8 @@ import {
 import { canAccessAnyCapability } from "@/core/lib/app-access"
 import { ACCOUNTING_MODULES } from "@/features/accounting-fmis/accounting-modules"
 import type { CompanyDashboard } from "@/features/dashboard/api/use-company-dashboard"
+import { upcomingBaseDeadlines } from "@/features/dashboard/lib/upcoming-bir-deadlines"
+import { useSetupProgress } from "@/app/(site)/(workspace)/accounting/components/setup-onboarding-context"
 
 import styles from "./company-dashboard-view.module.css"
 
@@ -40,7 +43,9 @@ export function CompanyDashboardView({
 	data,
 	today = new Date(),
 }: CompanyDashboardViewProps) {
-	const chartId = useId().replace(/:/g, "")
+	const { state: setupState } = useSetupProgress()
+	const registeredForms = setupState.registeredBirForms ?? []
+	const deadlines = upcomingBaseDeadlines(registeredForms, today)
 	const visibleModules = ACCOUNTING_MODULES.filter(module =>
 		canAccessAnyCapability(activeRole, [module.accessCapability])
 	)
@@ -78,7 +83,7 @@ export function CompanyDashboardView({
 		},
 		collections: {
 			label: "Collections",
-			color: "var(--dashboard-collections)",
+			color: "var(--chart-2)",
 		},
 	} satisfies ChartConfig
 	const number = (value: number) =>
@@ -112,10 +117,11 @@ export function CompanyDashboardView({
 		},
 		{
 			label: "Setup coverage",
-			value: `${data.setupCompleted} / 5`,
+			value: `${data.setupCompleted}/5`,
 			currency: false,
 			helper: "Required company setup steps completed.",
 			icon: TaskDone01Icon,
+			coverage: data.setupCompleted / 5,
 		},
 		{
 			label: "Available modules",
@@ -125,6 +131,13 @@ export function CompanyDashboardView({
 			icon: Building,
 		},
 	]
+	const deadlineDays = new Set(
+		deadlines
+			.filter(
+				item => item.due.getFullYear() === currentYear && item.due.getMonth() === currentMonth
+			)
+			.map(item => item.due.getDate())
+	)
 	const clientSummaries = [
 		{ label: "Active clients", value: data.activeClients },
 		{ label: "New this month", value: data.newClients },
@@ -161,9 +174,28 @@ export function CompanyDashboardView({
 						>
 							<div className={styles.metricHeading}>
 								<h2>{card.label}</h2>
-								<span className={styles.metricIcon} aria-hidden="true">
-									<HugeiconsIcon icon={card.icon} />
-								</span>
+								{"coverage" in card && typeof card.coverage === "number" ? (
+									<span
+										className={styles.coverage}
+										role="img"
+										aria-label={`${data.setupCompleted} of 5 setup steps completed`}
+									>
+										<svg viewBox="0 0 36 36" aria-hidden="true">
+											<circle className={styles.coverageTrack} cx="18" cy="18" r="15.5" />
+											<circle
+												className={styles.coverageValue}
+												cx="18"
+												cy="18"
+												r="15.5"
+												strokeDasharray={`${card.coverage * 97.4} 97.4`}
+											/>
+										</svg>
+									</span>
+								) : (
+									<span className={styles.metricIcon} aria-hidden="true">
+										<HugeiconsIcon icon={card.icon} />
+									</span>
+								)}
 							</div>
 							<p
 								className={styles.metricValue}
@@ -204,7 +236,7 @@ export function CompanyDashboardView({
 							<p className={styles.chartEmpty}>No posted sales or collections in this period.</p>
 						)}
 						<ChartContainer config={dashboardChartConfig} className={styles.chart}>
-							<AreaChart
+							<ComposedChart
 								accessibilityLayer
 								data={dashboardChartData}
 								margin={{ left: 0, right: 8, top: 14, bottom: 2 }}
@@ -243,39 +275,21 @@ export function CompanyDashboardView({
 										/>
 									}
 								/>
-								<defs>
-									<linearGradient id={`${chartId}-sales`} x1="0" y1="0" x2="0" y2="1">
-										<stop offset="0%" stopColor="var(--primary)" stopOpacity={0.2} />
-										<stop offset="100%" stopColor="var(--primary)" stopOpacity={0.01} />
-									</linearGradient>
-									<linearGradient id={`${chartId}-collections`} x1="0" y1="0" x2="0" y2="1">
-										<stop offset="0%" stopColor="var(--dashboard-collections)" stopOpacity={0.12} />
-										<stop
-											offset="100%"
-											stopColor="var(--dashboard-collections)"
-											stopOpacity={0.01}
-										/>
-									</linearGradient>
-								</defs>
-								<Area
+								<Bar
 									dataKey="sales"
-									type="monotone"
-									fill={`url(#${chartId}-sales)`}
-									fillOpacity={1}
-									stroke="var(--color-sales)"
-									strokeWidth={2.5}
-									activeDot={{ r: 4, strokeWidth: 3, stroke: "var(--card)" }}
+									fill="var(--color-sales)"
+									radius={[6, 6, 0, 0]}
+									maxBarSize={42}
 								/>
-								<Area
+								<Line
 									dataKey="collections"
 									type="monotone"
-									fill={`url(#${chartId}-collections)`}
-									fillOpacity={1}
 									stroke="var(--color-collections)"
-									strokeWidth={2}
+									strokeWidth={2.5}
+									dot={false}
 									activeDot={{ r: 4, strokeWidth: 3, stroke: "var(--card)" }}
 								/>
-							</AreaChart>
+							</ComposedChart>
 						</ChartContainer>
 					</section>
 
@@ -304,13 +318,42 @@ export function CompanyDashboardView({
 							{calendarCells.map((day, index) => (
 								<div
 									key={`${day ?? "blank"}-${index}`}
-									className={`${styles.day} ${day === todayDate ? styles.today : ""}`}
+									className={`${styles.day} ${day === todayDate ? styles.today : ""} ${
+										day && deadlineDays.has(day) ? styles.deadlineDay : ""
+									}`}
 									aria-current={day === todayDate ? "date" : undefined}
 									aria-hidden={!day || undefined}
 								>
 									{day}
 								</div>
 							))}
+						</div>
+						<div className={styles.deadlines}>
+							<h3>Upcoming BIR deadlines</h3>
+							{registeredForms.length === 0 ? (
+								<p className={styles.empty}>No BIR forms are registered yet.</p>
+							) : deadlines.length === 0 ? (
+								<p className={styles.empty}>
+									Base dates could not be calculated for the registered forms.
+								</p>
+							) : (
+								<ul>
+									{deadlines.map(item => (
+										<li key={item.formNo}>
+											<Link href={item.href as Route}>
+												<span>{item.dueLabel}</span>
+												<strong>
+													{item.formNo} {item.label}
+												</strong>
+											</Link>
+										</li>
+									))}
+								</ul>
+							)}
+							<p className={styles.deadlineNote}>
+								Base statutory dates. Holiday, weekend, and eFPS adjustments are confirmed on the
+								form.
+							</p>
 						</div>
 						<div className={styles.todaySummary}>
 							<span>Today</span>
@@ -357,9 +400,10 @@ export function CompanyDashboardView({
 									<caption className="sr-only">Latest posted and paid company invoices</caption>
 									<thead>
 										<tr>
-											<th scope="col">Invoice / customer</th>
-											<th scope="col">Amount</th>
+											<th scope="col">Invoice No.</th>
+											<th scope="col">Client</th>
 											<th scope="col">Status</th>
+											<th scope="col">Amount (PHP)</th>
 										</tr>
 									</thead>
 									<tbody>
@@ -367,9 +411,20 @@ export function CompanyDashboardView({
 											<tr key={sale.id}>
 												<td>
 													<strong>{sale.invoice}</strong>
-													<span>{sale.customer}</span>
 												</td>
-												<td>{sale.amount}</td>
+												<td>
+													<span className={styles.client}>
+														<span className={styles.avatar} aria-hidden="true">
+															{sale.customer
+																.split(/\s+/)
+																.filter(Boolean)
+																.slice(0, 2)
+																.map(part => part[0]?.toUpperCase() ?? "")
+																.join("")}
+														</span>
+														<span>{sale.customer}</span>
+													</span>
+												</td>
 												<td>
 													<span
 														className={`${styles.status} ${sale.status === "Paid" ? styles.paid : ""}`}
@@ -377,6 +432,7 @@ export function CompanyDashboardView({
 														{sale.status}
 													</span>
 												</td>
+												<td>{sale.amount.replace(/^PHP\s/, "")}</td>
 											</tr>
 										))}
 									</tbody>

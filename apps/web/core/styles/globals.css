@@ -14,6 +14,56 @@
 	--workspace-muted: #eef2f8;
 	--workspace-border: #e1e7f0;
 	--workspace-input: #cfd9e8;
+	--type-2xs: 0.625rem;
+	--type-xs: 0.6875rem;
+	--type-sm: 0.75rem;
+	--type-md: 0.8125rem;
+	--type-base: 0.875rem;
+	--type-15: 0.9375rem;
+	--type-lg: 1rem;
+	--type-xl: 1.0625rem;
+	--type-2xl: 1.125rem;
+	--type-3xl: 1.25rem;
+	--type-4xl: 1.5rem;
+	--type-metric: clamp(1.5rem, 1.7vw, 1.875rem);
+	--type-metric-compact: 1.375rem;
+	--type-section: clamp(2.125rem, 3.8vw, 3rem);
+	--type-display: clamp(2.25rem, 4.2vw, 3.625rem);
+	--type-hero: clamp(3.25rem, 6.4vw, 5.25rem);
+	--type-hero-compact: clamp(2.125rem, 8.7vw, 3rem);
+	--landing-hero-band: 72rem;
+	--landing-hero-background:
+		radial-gradient(
+			ellipse 72% 58% at 0% 0%,
+			color-mix(in srgb, var(--brand-gold) 32%, transparent),
+			transparent 64%
+		),
+		radial-gradient(
+			ellipse 68% 52% at 100% 6%,
+			color-mix(in srgb, var(--brand-navy) 16%, transparent),
+			transparent 66%
+		),
+		radial-gradient(
+			ellipse 42% 32% at 76% 38%,
+			color-mix(in srgb, var(--brand-red) 9%, transparent),
+			transparent 72%
+		),
+		linear-gradient(
+			180deg,
+			color-mix(in srgb, var(--brand-navy) 5%, var(--background)) 0%,
+			var(--background) 82%
+		);
+	--landing-shot-shadow: 0 28px 64px -24px var(--shadow-ink);
+	--shadow-ink: color-mix(in srgb, var(--brand-navy) 28%, transparent);
+	--shadow-raise-sm: 0 3px 8px var(--shadow-ink);
+	--marker-ring: inset 0 0 0 1px var(--brand-gold);
+	--dashboard-collections: var(--chart-2);
+	--status-online: var(--chart-2);
+	--status-offline: var(--destructive);
+	--status-checking: var(--muted-foreground);
+	--notification-dot: var(--brand-red);
+	--setup-marker: var(--brand-gold);
+	--setup-marker-foreground: color-mix(in srgb, var(--brand-gold) 38%, var(--foreground));
 	/* Login surface tokens. Keep the login visual language in the global theme. */
 	/* Quanby Computerized Accounting System login theme: Quanby navy with red and gold accounting accents. */
 	--auth-background: #f4f7fb;
@@ -156,6 +206,29 @@
 	--workspace-muted: #1c2a3e;
 	--workspace-border: #29384e;
 	--workspace-input: #3b4e69;
+	--landing-hero-background:
+		radial-gradient(
+			ellipse 70% 56% at 0% 0%,
+			color-mix(in srgb, var(--brand-gold) 14%, transparent),
+			transparent 62%
+		),
+		radial-gradient(
+			ellipse 66% 50% at 100% 0%,
+			color-mix(in srgb, var(--brand-navy) 55%, transparent),
+			transparent 64%
+		),
+		radial-gradient(
+			ellipse 38% 28% at 72% 36%,
+			color-mix(in srgb, var(--brand-red) 16%, transparent),
+			transparent 70%
+		),
+		linear-gradient(
+			180deg,
+			color-mix(in srgb, var(--brand-navy) 42%, var(--background)) 0%,
+			var(--background) 84%
+		);
+	--shadow-ink: color-mix(in srgb, var(--brand-navy) 72%, transparent);
+	--setup-marker-foreground: var(--brand-gold);
 	--auth-background: #0b1526;
 	--auth-foreground: #edf3fc;
 	--auth-surface: #162338;

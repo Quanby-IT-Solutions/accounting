@@ -7,9 +7,9 @@ import { useTheme } from "next-themes"
 import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 
 import { useLandingMotion } from "../lib/use-landing-motion"
-import { AccountingFlowArt } from "./accounting-flow-art"
 import styles from "./accounting-landing.module.css"
 import { AccountingSections } from "./accounting-sections"
+import { HeroDashboardShot } from "./hero-dashboard-shot"
 import { LandingFooter } from "./landing-footer"
 import { BlurText } from "./react-bits/blur-text"
 
@@ -56,6 +56,11 @@ export function AccountingLanding() {
 			<a className={styles.skipLink} href="#main">
 				Skip to main content
 			</a>
+			<p className={styles.announcementWrap}>
+				<a className={styles.announcement} href="#features">
+					<strong>New:</strong> Automated drafts for all 21 BIR forms
+				</a>
+			</p>
 			<header
 				className={styles.header}
 				ref={headerRef}
@@ -74,10 +79,7 @@ export function AccountingLanding() {
 						aria-label="Quanby Computerized Accounting System home"
 						onClick={() => setMenuOpen(false)}
 					>
-						<QAccountingBrand
-							className="gap-2.5 [&_[data-slot=brand-logo]]:size-10 [&_[data-slot=brand-logo]]:rounded-lg [&_[data-slot=brand-name]]:text-[17px] [&_[data-slot=brand-tagline]]:text-[8px]"
-							priority
-						/>
+						<QAccountingBrand priority />
 					</a>
 					<nav className={styles.desktopNav} aria-label="Main navigation">
 						{navigation.map(item => (
@@ -120,8 +122,11 @@ export function AccountingLanding() {
 								<path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
 							</svg>
 						</button>
-						<Link href="/login" className={styles.signIn}>
-							Log in <Arrow diagonal />
+						<Link href="/login" className={styles.loginLink}>
+							Log in
+						</Link>
+						<Link href="/register" className={styles.getStarted}>
+							Get started
 						</Link>
 						<button
 							type="button"
@@ -153,8 +158,12 @@ export function AccountingLanding() {
 								<Arrow />
 							</a>
 						))}
-						<Link href="/register">
-							Create an account
+						<Link href="/login" onClick={() => setMenuOpen(false)}>
+							Log in
+							<Arrow />
+						</Link>
+						<Link href="/register" onClick={() => setMenuOpen(false)}>
+							Get started
 							<Arrow />
 						</Link>
 					</nav>
@@ -164,53 +173,37 @@ export function AccountingLanding() {
 			<main id="main" tabIndex={-1}>
 				<section className={styles.hero} aria-labelledby="hero-title" id="home">
 					<div className={styles.heroContainer}>
-						<div className={styles.heroLayout}>
-							<div className={styles.heroContent}>
-								<p className={styles.heroEyebrow} data-landing-reveal="">
-									Invoicing. Accounting. BIR forms.
-								</p>
-								<h1 id="hero-title" data-landing-reveal="">
-									<span className={styles.heroSaleLine}>
-										<BlurText text="Every sale." root={scrollRef} delay={85} />{" "}
-										<BlurText text="Every peso." root={scrollRef} delay={85} />
-									</span>
-									<BlurText
-										text="Accounted for."
-										root={scrollRef}
-										delay={85}
-										className={styles.heroTitleSecond}
-									/>
-								</h1>
-								<p className={styles.heroSubtitle} data-landing-reveal="">
-									From your first invoice to your financial reports. Keep your records connected,
-									maintain accurate books, and prepare BIR forms in one accounting system.
-								</p>
-								<div className={styles.heroActions} data-landing-reveal="">
-									<Link href="/register" className={styles.heroPrimary}>
-										Get started <Arrow />
-									</Link>
-									<a href="#overview" className={styles.heroSecondary}>
-										Explore the platform <Arrow diagonal />
-									</a>
-								</div>
-								<p className={styles.heroNote} data-landing-reveal="">
-									<svg
-										viewBox="0 0 20 20"
-										fill="none"
-										stroke="currentColor"
-										strokeWidth="1.2"
-										aria-hidden="true"
-									>
-										<circle cx="10" cy="10" r="7" />
-										<ellipse cx="10" cy="10" rx="3" ry="7" />
-										<path d="M3 10h14M4.5 6h11M4.5 14h11" />
-									</svg>
-									Built for Philippine businesses. Powered by Quanby Solutions Inc.
-								</p>
+						<div className={styles.heroContent}>
+							<h1 id="hero-title" data-landing-reveal="">
+								<span className={styles.heroSaleLine}>
+									<BlurText text="Every sale." root={scrollRef} delay={85} />{" "}
+									<BlurText text="Every peso." root={scrollRef} delay={85} />
+								</span>
+								<BlurText
+									text="Accounted for."
+									root={scrollRef}
+									delay={85}
+									className={styles.heroTitleSecond}
+								/>
+							</h1>
+							<p className={styles.heroSubtitle} data-landing-reveal="">
+								From your first invoice to your financial reports. Keep your records connected,
+								maintain accurate books, and prepare BIR forms in one accounting system.
+							</p>
+							<div className={styles.heroActions} data-landing-reveal="">
+								<Link href="/register" className={styles.heroPrimary}>
+									Get started
+								</Link>
+								<a href="#overview" className={styles.heroSecondary}>
+									Explore the platform
+								</a>
 							</div>
-							<div className={styles.heroVisual} data-landing-reveal="">
-								<AccountingFlowArt />
-							</div>
+							<p className={styles.heroNote} data-landing-reveal="">
+								Built for Philippine businesses. Powered by Quanby Solutions Inc.
+							</p>
+						</div>
+						<div className={styles.heroStage} data-landing-reveal="">
+							<HeroDashboardShot />
 						</div>
 						<ul
 							className={styles.heroDetails}

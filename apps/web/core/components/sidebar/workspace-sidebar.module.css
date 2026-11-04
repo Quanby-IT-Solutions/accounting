@@ -41,24 +41,31 @@
 	min-height: 42px;
 	padding: 10px 12px;
 	gap: 9px;
-	border: 1px solid color-mix(in srgb, var(--primary), white 9%);
-	border-radius: 10px;
+	border: 1px solid color-mix(in srgb, var(--primary) 82%, var(--primary-foreground));
+	border-radius: 0.7rem;
 	background: var(--primary);
 	color: var(--primary-foreground);
-	box-shadow: 0 3px 6px color-mix(in srgb, var(--primary), transparent 90%);
-	transition:
-		background 180ms ease,
-		box-shadow 180ms ease;
+	transition: background 180ms ease;
 }
 
 .quickAction:hover {
-	background: color-mix(in srgb, var(--primary), black 10%);
+	background: color-mix(in srgb, var(--primary) 88%, var(--foreground));
 	color: var(--primary-foreground);
-	box-shadow: 0 4px 10px color-mix(in srgb, var(--primary), transparent 85%);
+}
+
+.sourceInvoiceIcon,
+.sourcePurchaseIcon {
+	background: color-mix(in srgb, var(--chart-2) 16%, var(--card));
+	color: var(--chart-2);
+}
+
+.sourcePurchaseIcon {
+	background: color-mix(in srgb, var(--brand-gold) 20%, var(--card));
+	color: var(--setup-marker-foreground);
 }
 
 .quickActionLabel {
-	font-size: 13px;
+	font-size: var(--type-md);
 	font-weight: 600;
 	line-height: 18px;
 }
@@ -78,7 +85,7 @@
 	margin-bottom: 10px;
 	padding: 0 11px;
 	color: var(--muted-foreground);
-	font-size: 10px;
+	font-size: var(--type-2xs);
 	font-weight: 600;
 	line-height: 18px;
 	letter-spacing: 0.12em;
@@ -102,23 +109,38 @@
 		color 160ms ease;
 }
 
-.mainLink[data-active] {
-	background: var(--primary);
-	color: var(--primary-foreground);
-	box-shadow: 0 2px 4px color-mix(in srgb, var(--primary), transparent 91%);
+.sidebar .mainLink[data-active] {
+	background: var(--sidebar-accent);
+	color: var(--sidebar-accent-foreground);
+	box-shadow: none;
 }
 
-.mainLink.groupLink[data-active] {
-	background: color-mix(in srgb, var(--primary), transparent 92%);
-	color: var(--primary);
-	box-shadow: none;
+.sidebar .mainLink.groupLink[data-active] {
+	background: transparent;
+	color: var(--sidebar-foreground);
+}
+
+.sidebar .currentPage[data-active] {
+	background: var(--sidebar-accent);
+	color: var(--sidebar-accent-foreground);
+}
+
+.sidebar .currentPage[data-active]::before {
+	position: absolute;
+	top: 0.45rem;
+	bottom: 0.45rem;
+	left: 0;
+	width: 0.18rem;
+	border-radius: var(--radius);
+	background: var(--primary);
+	content: "";
 }
 
 .mainLink .linkLabel {
 	min-width: 0;
 	flex: 1;
 	overflow: visible;
-	font-size: 13px;
+	font-size: var(--type-md);
 	font-weight: 600;
 	line-height: 19px;
 	white-space: normal;
@@ -127,12 +149,24 @@
 
 .groupCount {
 	display: inline-flex;
-	min-width: 19px;
+	min-width: 1.2rem;
 	align-items: center;
 	justify-content: center;
+	border-radius: var(--radius);
+	background: var(--muted);
 	color: var(--muted-foreground);
-	font-size: 10px;
+	padding-inline: 0.3rem;
+	font-size: var(--type-2xs);
+	font-weight: 650;
 	font-variant-numeric: tabular-nums;
+}
+
+.groupLink .linkLabel {
+	color: var(--muted-foreground);
+	font-size: var(--type-2xs);
+	font-weight: 650;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
 }
 
 .mainLink .chevron {
@@ -151,7 +185,7 @@
 	height: 6px;
 	flex-shrink: 0;
 	border-radius: 50%;
-	background: #d99118;
+	background: var(--setup-marker);
 }
 
 .submenu {
@@ -167,17 +201,29 @@
 	padding: 7px 9px;
 	gap: 6px;
 	border-radius: 7px;
-	font-size: 13px;
+	font-size: var(--type-md);
 	line-height: 19px;
 	transition:
 		background 160ms ease,
 		color 160ms ease;
 }
 
-.subLink[data-active] {
-	background: color-mix(in srgb, var(--primary), transparent 90%);
-	color: var(--primary);
+.sidebar .subLink[data-active] {
+	position: relative;
+	background: var(--sidebar-accent);
+	color: var(--sidebar-accent-foreground);
 	font-weight: 600;
+}
+
+.sidebar .subLink[data-active]::before {
+	position: absolute;
+	top: 0.4rem;
+	bottom: 0.4rem;
+	left: 0;
+	width: 0.15rem;
+	border-radius: var(--radius);
+	background: var(--primary);
+	content: "";
 }
 
 .subLink .subLinkCopy {
@@ -191,21 +237,17 @@
 }
 
 .setupLabel {
-	color: #946210;
-	font-size: 10px;
+	color: var(--setup-marker-foreground);
+	font-size: var(--type-2xs);
 	font-weight: 500;
 	line-height: 15px;
-}
-
-:global(.dark) .setupLabel {
-	color: #edc77a;
 }
 
 .itemBadge {
 	max-width: 62px;
 	flex-shrink: 0;
 	color: var(--muted-foreground);
-	font-size: 9px;
+	font-size: var(--type-2xs);
 	font-weight: 400;
 	line-height: 13px;
 	text-align: right;
@@ -215,7 +257,7 @@
 .sectionLabel {
 	padding: 13px 9px 5px;
 	color: var(--muted-foreground);
-	font-size: 10px;
+	font-size: var(--type-2xs);
 	font-weight: 600;
 	line-height: 15px;
 	letter-spacing: 0.08em;
@@ -232,8 +274,9 @@
 	height: auto;
 	padding: 9px;
 	gap: 10px;
-	border: 1px solid transparent;
-	border-radius: 10px;
+	border: 1px solid var(--sidebar-border);
+	border-radius: 0.7rem;
+	background: color-mix(in srgb, var(--sidebar-accent) 65%, transparent);
 }
 
 .userButton:hover,
@@ -252,7 +295,7 @@
 
 .userName {
 	overflow: hidden;
-	font-size: 12px;
+	font-size: var(--type-sm);
 	font-weight: 600;
 	line-height: 17px;
 	white-space: nowrap;
@@ -262,10 +305,15 @@
 .userEmail {
 	overflow: hidden;
 	color: var(--muted-foreground);
-	font-size: 10px;
+	font-size: var(--type-2xs);
 	line-height: 15px;
 	white-space: nowrap;
 	text-overflow: ellipsis;
+}
+
+:global([data-collapsible="icon"]) .currentPage[data-active]::before,
+:global([data-collapsible="icon"]) .subLink[data-active]::before {
+	display: none;
 }
 
 :global([data-collapsible="icon"]) .header {
