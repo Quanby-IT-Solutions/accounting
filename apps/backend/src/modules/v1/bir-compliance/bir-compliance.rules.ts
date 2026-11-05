@@ -80,18 +80,27 @@ export function manilaPeriodEnd(value: string) {
 	return new Date(`${value}T23:59:59.999+08:00`)
 }
 
+export function taxConfigurationCoversPeriod(
+	configuration: { effectiveFrom: Date; effectiveTo: Date | null },
+	periodStart: string,
+	periodEnd: string
+) {
+	// Setup persists calendar dates at UTC midnight. Compare those dates, not
+	// instants against Manila midnight; the effective-to date is inclusive.
+	return (
+		configuration.effectiveFrom.toISOString().slice(0, 10) <= periodStart &&
+		(!configuration.effectiveTo ||
+			configuration.effectiveTo.toISOString().slice(0, 10) >= periodEnd)
+	)
+}
+
 export function section116Rate(periodStart: string, periodEnd: string) {
 	assertBirPeriod(periodStart, periodEnd, true)
 	return periodStart >= "2020-07-01" && periodEnd <= "2023-06-30" ? "0.0100" : "0.0300"
 }
 
 export type BirRecordStatus =
-	| "draft"
-	| "generated"
-	| "reviewed"
-	| "finalized"
-	| "submitted"
-	| "voided"
+	"draft" | "generated" | "reviewed" | "finalized" | "submitted" | "voided"
 
 export type BusinessTaxRegime = "unconfigured" | "vat" | "non_vat"
 export type AutomatedBirReturnType = "2550Q" | "2551Q"

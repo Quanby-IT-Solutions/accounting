@@ -59,6 +59,7 @@ import {
 	manilaPeriodEnd,
 	manilaPeriodStart,
 	section116Rate,
+	taxConfigurationCoversPeriod,
 	type BirRecordStatus,
 	type BirTaxComponents,
 } from "./bir-compliance.rules"
@@ -394,12 +395,8 @@ export class BirComplianceService {
 						eq(taxConfigurations.isActive, true)
 					)
 				)
-			const quarterStart = manilaPeriodStart(input.periodStart)
-			const quarterEnd = manilaPeriodEnd(input.periodEnd)
-			const applicable = configs.filter(
-				config =>
-					config.effectiveFrom <= quarterStart &&
-					(!config.effectiveTo || config.effectiveTo >= quarterEnd)
+			const applicable = configs.filter(config =>
+				taxConfigurationCoversPeriod(config, input.periodStart, input.periodEnd)
 			)
 			const preferred = applicable.filter(config => config.isDefault)
 			const candidates = preferred.length ? preferred : applicable
@@ -1487,8 +1484,7 @@ export class BirComplianceService {
 
 		const applicable = configurations.filter(
 			config =>
-				config.effectiveFrom <= manilaPeriodStart(report.periodStart) &&
-				(!config.effectiveTo || config.effectiveTo >= manilaPeriodEnd(report.periodEnd)) &&
+				taxConfigurationCoversPeriod(config, report.periodStart, report.periodEnd) &&
 				(report.summary.taxConfigurationId === undefined ||
 					report.summary.taxConfigurationId === config.id)
 		)
