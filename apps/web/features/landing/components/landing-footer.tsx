@@ -95,25 +95,8 @@ export function LandingFooter() {
 							<QAccountingBrand />
 						</a>
 						<p className={styles.description}>
-							Bring your invoices, books, and BIR form preparation into one clearer workspace.
+							A clearer workspace for invoicing, computerized accounting, and BIR form preparation.
 						</p>
-						<span className={styles.companyLine}>Powered by Quanby Solutions Inc.</span>
-					</div>
-
-					<nav className={styles.explore} aria-label="Footer navigation" data-landing-reveal="">
-						<h2>Explore</h2>
-						{explore.map(item => (
-							<a key={item.href} href={item.href}>
-								{item.label}
-							</a>
-						))}
-						<Link href="/register" className={styles.accountLink}>
-							Create an account <ExternalArrow />
-						</Link>
-					</nav>
-
-					<div className={styles.contact} data-landing-reveal="">
-						<h2>Get in touch</h2>
 						<address className={styles.addresses}>
 							{offices.map(office => (
 								<a
@@ -155,9 +138,21 @@ export function LandingFooter() {
 						</address>
 					</div>
 
+					<nav className={styles.explore} aria-label="Footer navigation" data-landing-reveal="">
+						<h2>Explore</h2>
+						{explore.map(item => (
+							<a key={item.href} href={item.href}>
+								{item.label}
+							</a>
+						))}
+						<Link href="/register">
+							Create an account <ExternalArrow />
+						</Link>
+					</nav>
+
 					<div className={styles.connect} data-landing-reveal="">
 						<h2>Connect</h2>
-						<p>Product updates and news from Quanby Solutions.</p>
+						<p>Follow Quanby Solutions for product news and company updates.</p>
 						<div className={styles.socials} role="group" aria-label="Quanby Solutions social media">
 							{socials.map(social => (
 								<a
@@ -171,6 +166,7 @@ export function LandingFooter() {
 								</a>
 							))}
 						</div>
+						<span className={styles.companyLine}>Powered by Quanby Solutions Inc.</span>
 						<a
 							href="https://quanbyit.com/"
 							target="_blank"
@@ -180,7 +176,7 @@ export function LandingFooter() {
 							Visit our company website <ExternalArrow />
 						</a>
 						<Link href="/login" className={styles.loginLink}>
-							Log in to your workspace <ExternalArrow />
+							Log in to Quanby Computerized Accounting System <ExternalArrow />
 						</Link>
 					</div>
 				</div>
