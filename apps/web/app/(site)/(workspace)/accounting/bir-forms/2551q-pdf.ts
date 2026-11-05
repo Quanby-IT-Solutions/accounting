@@ -20,7 +20,7 @@ import {
 } from "./pdf-character-cells"
 
 export const BIR_2551Q_TEMPLATE_URL = "/bir-forms/2551Q-Jan-2018-ENCS-final-rev-3.pdf"
-export const BIR_2551Q_OVERLAY_REVISION = "template-grid-alignment-v2"
+export const BIR_2551Q_OVERLAY_REVISION = "template-grid-alignment-v4"
 const PAGE_HEIGHT = 936
 // Keep local text, checkmarks, and amount cells on the same measured baseline
 // as the shared character-row renderer and the validated 0605 overlay.
@@ -397,13 +397,25 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir2551QFormData) {
 }
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir2551QFormData) {
-	characters(page, font, pdfTinDigits(data.taxpayerTin), equalCells(23.76, 221.33, 14), 129.5)
+	// Use the measured input-row border with the same bottom spacing as the
+	// other character fields, including the registered address on page 1.
+	const identityBottom = 126.26
+	characters(
+		page,
+		font,
+		pdfTinDigits(data.taxpayerTin),
+		equalCells(23.76, 221.33, 14),
+		identityBottom,
+		7.2,
+		true,
+		BOTTOM_GAP
+	)
 	drawPdfCharacterRows(
 		page,
 		font,
 		data.taxpayerName,
-		[{ left: 221.81, right: 589.42, columns: 26, fieldBottom: 129.5 }],
-		{ size: 6.2, bottomGap: BOTTOM_GAP, overflow: "fit" }
+		[{ left: 221.81, right: 589.42, columns: 26, fieldBottom: identityBottom }],
+		{ size: 6.8, bottomGap: BOTTOM_GAP, overflow: "fit" }
 	)
 
 	const rowBottoms = [180.26, 198.5, 216.74, 234.98, 253.22, 271.49]
