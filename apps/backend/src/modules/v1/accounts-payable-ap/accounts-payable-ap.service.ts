@@ -5,7 +5,7 @@ import {
 	ServiceUnavailableException,
 } from "@nestjs/common"
 import { randomUUID } from "node:crypto"
-import { and, desc, eq, inArray, ne, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, ne, or, sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
@@ -552,13 +552,14 @@ export class AccountsPayableService {
 				{ accountId: accounts.apControl, debit: 0, credit: total, memo: "AP control" },
 			],
 		})
-		const [supplier] = inv.supplierId
-			? await tx
-					.select({ name: suppliers.name, tin: suppliers.tin, address: suppliers.address })
-					.from(suppliers)
-					.where(eq(suppliers.id, inv.supplierId))
-					.limit(1)
-			: []
+		const [supplier] =
+			inv.supplierId && inv.companyId
+				? await tx
+						.select({ name: suppliers.name, tin: suppliers.tin, address: suppliers.address })
+						.from(suppliers)
+						.where(and(eq(suppliers.id, inv.supplierId), eq(suppliers.companyId, inv.companyId)))
+						.limit(1)
+				: []
 		const invoiceLines = await tx
 			.select({ description: apSupplierInvoiceLines.description })
 			.from(apSupplierInvoiceLines)
@@ -1170,13 +1171,19 @@ export class AccountsPayableService {
 			voucherReference?: string
 		}
 	) {
-		const [supplier] = input.invoice.supplierId
-			? await tx
-					.select({ name: suppliers.name, tin: suppliers.tin, address: suppliers.address })
-					.from(suppliers)
-					.where(eq(suppliers.id, input.invoice.supplierId))
-					.limit(1)
-			: []
+		const [supplier] =
+			input.invoice.supplierId && input.invoice.companyId
+				? await tx
+						.select({ name: suppliers.name, tin: suppliers.tin, address: suppliers.address })
+						.from(suppliers)
+						.where(
+							and(
+								eq(suppliers.id, input.invoice.supplierId),
+								eq(suppliers.companyId, input.invoice.companyId)
+							)
+						)
+						.limit(1)
+				: []
 
 		const reversal = input.isReversal ?? Boolean(input.reversalOfId)
 		const invoiceGross = toNumber(input.invoice.grossAmount)
@@ -1440,7 +1447,7 @@ export class AccountsPayableService {
 
 	private async hydratePos(rows: PoRow[]): Promise<PoOutput[]> {
 		if (rows.length === 0) return []
-		const supplierMap = await this.supplierMap(rows.map(r => r.supplierId))
+		const supplierMap = await this.supplierMap(rows)
 		const lineRows = await this.db
 			.select()
 			.from(apPurchaseOrderLines)
@@ -1458,7 +1465,9 @@ export class AccountsPayableService {
 			linesByPo.set(line.purchaseOrderId, list)
 		}
 		return rows.map(row => {
-			const supplier = row.supplierId ? supplierMap.get(row.supplierId) : undefined
+			const supplier = row.supplierId
+				? supplierMap.get(`${row.companyId}:${row.supplierId}`)
+				: undefined
 			const lines = (linesByPo.get(row.id) ?? []).map(l => ({
 				id: l.id,
 				lineNo: l.lineNo,
@@ -1491,7 +1500,7 @@ export class AccountsPayableService {
 
 	private async hydrateInvoices(rows: InvoiceRow[]): Promise<InvoiceOutput[]> {
 		if (rows.length === 0) return []
-		const supplierMap = await this.supplierMap(rows.map(r => r.supplierId))
+		const supplierMap = await this.supplierMap(rows)
 		const poIds = rows
 			.map(r => r.purchaseOrderId)
 			.filter((id): id is number => typeof id === "number")
@@ -1558,7 +1567,9 @@ export class AccountsPayableService {
 		}
 
 		return rows.map(row => {
-			const supplier = row.supplierId ? supplierMap.get(row.supplierId) : undefined
+			const supplier = row.supplierId
+				? supplierMap.get(`${row.companyId}:${row.supplierId}`)
+				: undefined
 			const lines = (linesByInv.get(row.id) ?? []).map(l => ({
 				id: l.id,
 				lineNo: l.lineNo,
@@ -1613,6 +1624,7 @@ export class AccountsPayableService {
 		const invRows = await this.db
 			.select({
 				id: apSupplierInvoices.id,
+				companyId: apSupplierInvoices.companyId,
 				invoiceNo: apSupplierInvoices.invoiceNo,
 				supplierId: apSupplierInvoices.supplierId,
 			})
@@ -1624,7 +1636,7 @@ export class AccountsPayableService {
 				)
 			)
 		const invMap = new Map(invRows.map(i => [i.id, i]))
-		const supplierMap = await this.supplierMap(invRows.map(i => i.supplierId))
+		const supplierMap = await this.supplierMap(invRows)
 		const entryIds = rows
 			.flatMap(r => [r.voucherJournalEntryId, r.paymentJournalEntryId])
 			.filter((id): id is number => typeof id === "number")
@@ -1666,7 +1678,9 @@ export class AccountsPayableService {
 
 		return rows.map(row => {
 			const inv = invMap.get(row.supplierInvoiceId)
-			const supplier = inv?.supplierId ? supplierMap.get(inv.supplierId) : undefined
+			const supplier = inv?.supplierId
+				? supplierMap.get(`${row.companyId}:${inv.supplierId}`)
+				: undefined
 			return {
 				id: row.id,
 				branchId: row.branchId,
@@ -1702,17 +1716,39 @@ export class AccountsPayableService {
 		})
 	}
 
-	private async supplierMap(ids: Array<number | null>) {
-		const supplierIds = Array.from(
-			new Set(ids.filter((id): id is number => typeof id === "number"))
-		)
-		const rows = supplierIds.length
+	private async supplierMap(
+		references: Array<{ supplierId: number | null; companyId: string | null }>
+	) {
+		const ownedReferences = new Map<string, { supplierId: number; companyId: string }>()
+		for (const reference of references) {
+			if (typeof reference.supplierId === "number" && reference.companyId) {
+				ownedReferences.set(`${reference.companyId}:${reference.supplierId}`, {
+					supplierId: reference.supplierId,
+					companyId: reference.companyId,
+				})
+			}
+		}
+		const rows = ownedReferences.size
 			? await this.db
-					.select({ id: suppliers.id, name: suppliers.name, tin: suppliers.tin })
+					.select({
+						id: suppliers.id,
+						companyId: suppliers.companyId,
+						name: suppliers.name,
+						tin: suppliers.tin,
+					})
 					.from(suppliers)
-					.where(inArray(suppliers.id, supplierIds))
+					.where(
+						or(
+							...Array.from(ownedReferences.values(), reference =>
+								and(
+									eq(suppliers.id, reference.supplierId),
+									eq(suppliers.companyId, reference.companyId)
+								)
+							)
+						)
+					)
 			: []
-		return new Map(rows.map(s => [s.id, s]))
+		return new Map(rows.map(s => [`${s.companyId}:${s.id}`, s]))
 	}
 
 	private async getVoucher(id: number, actorId?: string): Promise<VoucherOutput> {
@@ -1723,8 +1759,12 @@ export class AccountsPayableService {
 		return hydrated
 	}
 
-	private async getSupplier(id: number, _companyId: string) {
-		const [supplier] = await this.db.select().from(suppliers).where(eq(suppliers.id, id)).limit(1)
+	private async getSupplier(id: number, companyId: string) {
+		const [supplier] = await this.db
+			.select()
+			.from(suppliers)
+			.where(and(eq(suppliers.id, id), eq(suppliers.companyId, companyId)))
+			.limit(1)
 		if (!supplier) throw new NotFoundException(`Supplier #${id} not found.`)
 		return supplier
 	}

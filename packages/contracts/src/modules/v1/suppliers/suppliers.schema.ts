@@ -2,7 +2,6 @@ import { z } from "zod"
 
 export const SupplierSchema = z.object({
 	id: z.number(),
-	companyId: z.string().nullable(),
 	name: z.string(),
 	tin: z.string().nullable(),
 	philgepsNo: z.string().nullable(),
@@ -22,7 +21,6 @@ export const SupplierIdSchema = z.object({
 })
 
 export const CreateSupplierSchema = z.object({
-	companyId: z.string().nullable(),
 	name: z.string().min(1),
 	tin: z.string().optional(),
 	philgepsNo: z.string().optional(),
@@ -37,7 +35,6 @@ export const CreateSupplierSchema = z.object({
 
 export const UpdateSupplierSchema = z.object({
 	id: z.number(),
-	companyId: z.string().min(1).optional(),
 	name: z.string().min(1).optional(),
 	tin: z.string().nullable().optional(),
 	philgepsNo: z.string().nullable().optional(),

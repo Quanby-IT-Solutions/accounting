@@ -1,8 +1,10 @@
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common"
-import { asc, eq } from "drizzle-orm"
+import { and, asc, eq } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import { suppliers } from "@repo/db/schema"
+
+import { requireCompanyActor } from "@/common/security/actor-policy"
 
 function nullableText(value: string | null | undefined) {
 	return value?.trim() || null
@@ -15,7 +17,6 @@ export class SuppliersService {
 	private toSupplierDirectoryRecord(row: typeof suppliers.$inferSelect) {
 		return {
 			id: row.id,
-			companyId: row.companyId,
 			name: row.name,
 			tin: row.tin,
 			philgepsNo: row.philgepsNo,
@@ -31,9 +32,13 @@ export class SuppliersService {
 		}
 	}
 
-	async findAll(params?: { search?: string; status?: string; category?: string }) {
-
-		const rows = await this.db.select().from(suppliers).orderBy(asc(suppliers.name))
+	async findAll(params: { search?: string; status?: string; category?: string }, actorId: string) {
+		const { companyId } = await requireCompanyActor(actorId)
+		const rows = await this.db
+			.select()
+			.from(suppliers)
+			.where(eq(suppliers.companyId, companyId))
+			.orderBy(asc(suppliers.name))
 
 		let filtered = rows
 
@@ -43,6 +48,7 @@ export class SuppliersService {
 				s =>
 					s.name.toLowerCase().includes(q) ||
 					(s.tin ?? "").toLowerCase().includes(q) ||
+					(s.philgepsNo ?? "").toLowerCase().includes(q) ||
 					(s.supplierNo ?? "").toLowerCase().includes(q) ||
 					(s.phone ?? "").toLowerCase().includes(q) ||
 					(s.email ?? "").toLowerCase().includes(q)
@@ -61,29 +67,41 @@ export class SuppliersService {
 		return filtered.map(row => this.toSupplierDirectoryRecord(row))
 	}
 
-	async findOne(id: number) {
-		const [row] = await this.db.select().from(suppliers).where(eq(suppliers.id, id)).limit(1)
+	async findOne(id: number, actorId: string) {
+		const { companyId } = await requireCompanyActor(actorId)
+		return this.findCompanySupplier(id, companyId)
+	}
+
+	private async findCompanySupplier(id: number, companyId: string) {
+		const [row] = await this.db
+			.select()
+			.from(suppliers)
+			.where(and(eq(suppliers.id, id), eq(suppliers.companyId, companyId)))
+			.limit(1)
 		if (!row) throw new NotFoundException(`Supplier #${id} not found`)
 		return this.toSupplierDirectoryRecord(row)
 	}
 
-	async create(input: {
-		companyId: string | null
-		name: string
-		tin?: string
-		philgepsNo?: string
-		address?: string
-		contactPerson?: string
-		contactNo?: string
-		email?: string
-		category?: string
-		status?: string
-		notes?: string
-	}) {
+	async create(
+		input: {
+			name: string
+			tin?: string
+			philgepsNo?: string
+			address?: string
+			contactPerson?: string
+			contactNo?: string
+			email?: string
+			category?: string
+			status?: string
+			notes?: string
+		},
+		actorId: string
+	) {
+		const { companyId } = await requireCompanyActor(actorId)
 		const [created] = await this.db
 			.insert(suppliers)
 			.values({
-				companyId: input.companyId,
+				companyId,
 				supplierNo: `SUP-${Date.now()}`,
 				name: input.name,
 				tin: nullableText(input.tin),
@@ -106,7 +124,6 @@ export class SuppliersService {
 	async update(
 		id: number,
 		input: {
-			companyId?: string,
 			name?: string
 			tin?: string | null
 			philgepsNo?: string | null
@@ -117,9 +134,11 @@ export class SuppliersService {
 			category?: string | null
 			status?: string
 			notes?: string | null
-		}
+		},
+		actorId: string
 	) {
-		await this.findOne(id)
+		const { companyId } = await requireCompanyActor(actorId)
+		await this.findCompanySupplier(id, companyId)
 
 		const [updated] = await this.db
 			.update(suppliers)
@@ -140,15 +159,18 @@ export class SuppliersService {
 					: { status: input.status, isActive: input.status === "Active" }),
 				updatedAt: new Date(),
 			})
-			.where(eq(suppliers.id, id))
+			.where(and(eq(suppliers.id, id), eq(suppliers.companyId, companyId)))
 			.returning()
 
 		if (!updated) throw new NotFoundException(`Supplier #${id} not found`)
 		return this.toSupplierDirectoryRecord(updated)
 	}
 
-	async remove(id: number) {
-		await this.findOne(id)
-		await this.db.delete(suppliers).where(eq(suppliers.id, id))
+	async remove(id: number, actorId: string) {
+		const { companyId } = await requireCompanyActor(actorId)
+		await this.findCompanySupplier(id, companyId)
+		await this.db
+			.delete(suppliers)
+			.where(and(eq(suppliers.id, id), eq(suppliers.companyId, companyId)))
 	}
 }

@@ -1567,9 +1567,8 @@ export const suppliers = createTable(
 	"suppliers",
 	t => ({
 		id: t.serial("id").primaryKey(),
-		companyId: t
-			.text("company_id")
-			.references(() => companies.id, { onDelete: "cascade" }),
+		// Unresolved legacy ownership stays null until it can be established safely.
+		companyId: t.text("company_id").references(() => companies.id, { onDelete: "cascade" }),
 		supplierNo: t.text("supplier_no").notNull().unique(),
 		name: t.text("name").notNull(),
 		tin: t.text("tin"),
@@ -1586,8 +1585,8 @@ export const suppliers = createTable(
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
 	t => [
+		index("suppliers_company_name_idx").on(t.companyId, t.name),
 		index("suppliers_name_idx").on(t.name),
-		index("suppliers_company_id_idx").on(t.companyId),
 		check(
 			"suppliers_status_allowed",
 			sql`${t.status} IS NULL OR ${t.status} IN ('Active', 'Inactive', 'Blacklisted')`

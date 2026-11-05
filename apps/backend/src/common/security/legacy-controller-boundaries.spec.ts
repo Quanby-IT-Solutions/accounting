@@ -14,7 +14,6 @@ describe("legacy HTTP controller isolation coverage", () => {
 		"accounts-receivable",
 		"treasury",
 		"reconciliation",
-		"suppliers",
 	])("protects %s until its legacy ownership is mapped", moduleName => {
 		const path = resolve(__dirname, "../../modules/v1", moduleName, `${moduleName}.controller.ts`)
 		const source = ts.createSourceFile(

@@ -1,53 +1,61 @@
 import { Controller } from "@nestjs/common"
 import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
+import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
-import { PlatformAdministration } from "@/common/security/platform-administration"
+import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
 
 import { SuppliersService } from "./suppliers.service"
 
-@PlatformAdministration()
 @Controller()
 export class SuppliersController {
 	constructor(private readonly svc: SuppliersService) {}
 
 	@Implement(v1.suppliers.list)
-	async list() {
+	@RequireAnyPage("/shared/suppliers-directory", "/accounting/accounts-payable")
+	async list(@Session() session: UserSession) {
 		return implement(v1.suppliers.list).handler(async ({ input }) => {
-			return this.svc.findAll({
-				search: input?.search,
-				status: input?.status,
-				category: input?.category,
-			})
+			return this.svc.findAll(
+				{
+					search: input?.search,
+					status: input?.status,
+					category: input?.category,
+				},
+				session.user.id
+			)
 		})
 	}
 
 	@Implement(v1.suppliers.get)
-	async get() {
+	@RequireAnyPage("/shared/suppliers-directory", "/accounting/accounts-payable")
+	async get(@Session() session: UserSession) {
 		return implement(v1.suppliers.get).handler(async ({ input }) => {
-			return this.svc.findOne(input.id)
+			return this.svc.findOne(input.id, session.user.id)
 		})
 	}
 
 	@Implement(v1.suppliers.create)
-	async create() {
+	@RequireAnyPage("/shared/suppliers-directory")
+	async create(@Session() session: UserSession) {
 		return implement(v1.suppliers.create).handler(async ({ input }) => {
-			return this.svc.create(input)
+			return this.svc.create(input, session.user.id)
 		})
 	}
 
 	@Implement(v1.suppliers.update)
-	async update() {
+	@RequireAnyPage("/shared/suppliers-directory")
+	async update(@Session() session: UserSession) {
 		return implement(v1.suppliers.update).handler(async ({ input }) => {
-			return this.svc.update(input.id, input)
+			return this.svc.update(input.id, input, session.user.id)
 		})
 	}
 
 	@Implement(v1.suppliers.delete)
-	async remove() {
+	@RequireAnyPage("/shared/suppliers-directory")
+	async remove(@Session() session: UserSession) {
 		return implement(v1.suppliers.delete).handler(async ({ input }) => {
-			await this.svc.remove(input.id)
+			await this.svc.remove(input.id, session.user.id)
 		})
 	}
 }
