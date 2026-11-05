@@ -261,7 +261,7 @@ export function CompanyRegisteredTaxesEditor({
 																<SelectItem
 																	key={form.slug}
 																	value={form.formNo}
-																	label={form.formNo + " (" + form.shortTitle + ")"}
+																	label={`${form.formNo} (${form.shortTitle})`}
 																>
 																	<span className="text-foreground">{form.formNo}</span>
 																	<span className="text-gray-500 dark:text-gray-400">

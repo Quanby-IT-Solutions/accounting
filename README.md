@@ -16,7 +16,7 @@ Quanby Computerized Accounting System by Quanby Solutions Inc. Accounting, sourc
 
 ## Development
 
-Use Node.js 22.20 or later, pnpm 10.27 and PostgreSQL. Create local environment files from the examples and supply the correct database connection, authentication secret, application URLs and allowed origins.
+Use Node.js 22.22.1 or later, pnpm 10.27 and PostgreSQL. Create local environment files from the examples and supply the correct database connection, authentication secret, application URLs and allowed origins.
 
 ```sh
 pnpm install --frozen-lockfile
