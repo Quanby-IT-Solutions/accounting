@@ -7,7 +7,7 @@
 	"license": "UNLICENSED",
 	"scripts": {
 		"build": "nest build",
-		"dev": "nest start --watch --watchAssets",
+		"dev": "node ../../scripts/ensure-backend-dev-dependencies.mjs && nest start --watch --watchAssets",
 		"format": "prettier --write \"src/**/*.ts\"",
 		"start": "node dist/main.js",
 		"lint": "eslint --flag unstable_native_nodejs_ts_config \"src/**/*.ts\" --fix",

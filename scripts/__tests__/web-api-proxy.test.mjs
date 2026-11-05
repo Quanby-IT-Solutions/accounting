@@ -86,6 +86,53 @@ function routeFixture({ upstream = internalApi, fetchImpl, resolveBase } = {}) {
 
 const parameters = path => ({ params: Promise.resolve({ path }) })
 
+test("supplier BIR upload preserves the multipart file, boundary and authenticated session", async () => {
+	const bytes = Buffer.from("%PDF-1.7\nSynthetic supplier registration document\n%%EOF")
+	const form = new FormData()
+	form.append("file", new Blob([bytes], { type: "application/pdf" }), "BIR Form 2303.pdf")
+	const cookie = "better-auth.session_token=synthetic-supplier-session"
+	const fixture = routeFixture({
+		fetchImpl: async (url, options) => {
+			const forwarded = new Request(url, options)
+			const received = (await forwarded.formData()).get("file")
+			assert.equal(received.name, "BIR Form 2303.pdf")
+			assert.equal(received.type, "application/pdf")
+			assert.deepEqual(Buffer.from(await received.arrayBuffer()), bytes)
+			assert.equal(forwarded.headers.get("cookie"), cookie)
+			return Response.json({ id: 42, bir2303FileName: received.name })
+		},
+	})
+	const request = new NextRequest(`${frontend}/api/v1/suppliers/42/bir2303`, {
+		method: "POST",
+		body: form,
+		headers: { cookie, origin: frontend },
+	})
+	const response = await fixture.route.POST(request, parameters(["suppliers", "42", "bir2303"]))
+	assert.equal(response.status, 200)
+	assert.deepEqual(await response.json(), { id: 42, bir2303FileName: "BIR Form 2303.pdf" })
+	assert.equal(fixture.calls.length, 1)
+	assert.equal(fixture.calls[0][0], `${internalApi}/suppliers/42/bir2303`)
+	assert.equal(fixture.calls[0][1].headers.get("content-type"), request.headers.get("content-type"))
+	assert.match(request.headers.get("content-type"), /^multipart\/form-data; boundary=/)
+})
+
+test("supplier BIR upload returns validation and access failures without a false success", async () => {
+	for (const status of [400, 401, 403, 413]) {
+		const message = status === 413 ? "File is too large" : "Upload rejected"
+		const fixture = routeFixture({
+			fetchImpl: async () => Response.json({ message }, { status }),
+		})
+		const form = new FormData()
+		form.append("file", new Blob(["synthetic"], { type: "application/pdf" }), "registration.pdf")
+		const response = await fixture.route.POST(
+			new NextRequest(`${frontend}/api/v1/suppliers/42/bir2303`, { method: "POST", body: form }),
+			parameters(["suppliers", "42", "bir2303"])
+		)
+		assert.equal(response.status, status)
+		assert.deepEqual(await response.json(), { message })
+	}
+})
+
 test("login proxy forwards its body, query and auth headers once to the runtime backend", async () => {
 	const cookies = [
 		"__Secure-better-auth.session_token=synthetic-session; Path=/; HttpOnly; Secure; SameSite=Lax",

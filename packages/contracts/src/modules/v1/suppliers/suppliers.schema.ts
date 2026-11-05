@@ -29,7 +29,7 @@ export const SupplierIdSchema = z.object({
 })
 
 export const CreateSupplierSchema = z.object({
-	name: z.string().min(1),
+	name: z.string().trim().min(1).max(250),
 	tin: z.string().optional(),
 	philgepsNo: z.string().optional(),
 	address: z.string().optional(),
@@ -39,11 +39,15 @@ export const CreateSupplierSchema = z.object({
 	category: z.string().optional(),
 	status: z.enum(["Active", "Inactive", "Blacklisted"]).default("Active"),
 	notes: z.string().optional(),
+	taxpayerClassification: z.string().trim().max(250).nullable().optional(),
+	vatRegistration: z.string().trim().max(50).nullable().optional(),
+	atc: z.string().trim().max(50).nullable().optional(),
+	taxTypeCode: z.string().trim().max(50).nullable().optional(),
 })
 
 export const UpdateSupplierSchema = z.object({
 	id: z.number(),
-	name: z.string().min(1).optional(),
+	name: z.string().trim().min(1).max(250).optional(),
 	tin: z.string().nullable().optional(),
 	philgepsNo: z.string().nullable().optional(),
 	address: z.string().nullable().optional(),
@@ -53,6 +57,10 @@ export const UpdateSupplierSchema = z.object({
 	category: z.string().nullable().optional(),
 	status: z.enum(["Active", "Inactive", "Blacklisted"]).optional(),
 	notes: z.string().nullable().optional(),
+	taxpayerClassification: z.string().trim().max(250).nullable().optional(),
+	vatRegistration: z.string().trim().max(50).nullable().optional(),
+	atc: z.string().trim().max(50).nullable().optional(),
+	taxTypeCode: z.string().trim().max(50).nullable().optional(),
 })
 
 export const ListSuppliersSchema = z.object({

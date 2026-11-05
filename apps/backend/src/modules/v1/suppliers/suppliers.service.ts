@@ -1,4 +1,11 @@
-import { ConflictException, Injectable, NotFoundException } from "@nestjs/common"
+import {
+	BadRequestException,
+	ConflictException,
+	Injectable,
+	Logger,
+	NotFoundException,
+} from "@nestjs/common"
+import { randomUUID } from "node:crypto"
 import { and, asc, eq } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
@@ -15,6 +22,7 @@ function nullableText(value: string | null | undefined) {
 @Injectable()
 export class SuppliersService {
 	private readonly db = createDBClient()
+	private readonly logger = new Logger(SuppliersService.name)
 
 	constructor(private readonly storage: S3Service) {}
 
@@ -42,37 +50,45 @@ export class SuppliersService {
 			bir2303Key: row.bir2303Key,
 			bir2303FileName: row.bir2303FileName,
 			bir2303MimeType: row.bir2303MimeType,
-			bir2303Url: row.bir2303Key
-				? `/upload/file?key=${encodeURIComponent(row.bir2303Key)}`
-				: null,
+			bir2303Url: row.bir2303Key ? `/upload/file?key=${encodeURIComponent(row.bir2303Key)}` : null,
 
 			createdAt: row.createdAt,
 			updatedAt: row.updatedAt,
 		}
 	}
 
-	async uploadBir2303(id: number, file: Express.Multer.File, actorId: string) {
+	async uploadBir2303(id: number, file: Express.Multer.File | undefined, actorId: string) {
 		const { companyId } = await requireCompanyActor(actorId)
 		await this.findCompanySupplier(id, companyId)
-		validateUpload(file, "supplier-invoices")
-
+		validateUpload(file, "supplier-documents")
+		// validateUpload rejects a missing file before storage or metadata is touched.
+		const original = file!
 		const uploaded = await this.storage.uploadFile(
-			file,
-			`${companyStoragePrefix(companyId)}supplier-invoices`
+			original,
+			`${companyStoragePrefix(companyId)}supplier-documents`
 		)
-		const [updated] = await this.db
-			.update(suppliers)
-			.set({
-				bir2303Key: uploaded.key,
-				bir2303FileName: file.originalname,
-				bir2303MimeType: file.mimetype,
-				updatedAt: new Date(),
-			})
-			.where(and(eq(suppliers.id, id), eq(suppliers.companyId, companyId)))
-			.returning()
+		try {
+			const [updated] = await this.db
+				.update(suppliers)
+				.set({
+					bir2303Key: uploaded.key,
+					bir2303FileName: original.originalname,
+					bir2303MimeType: original.mimetype,
+					updatedAt: new Date(),
+				})
+				.where(and(eq(suppliers.id, id), eq(suppliers.companyId, companyId)))
+				.returning()
 
-		if (!updated) throw new NotFoundException(`Supplier #${id} not found`)
-		return this.toSupplierDirectoryRecord(updated)
+			if (!updated) throw new NotFoundException(`Supplier #${id} not found`)
+			return this.toSupplierDirectoryRecord(updated)
+		} catch (error) {
+			// The previous certificate remains linked until the metadata write succeeds.
+			// Clean up only this request's new, unlinked upload; retained originals stay intact.
+			await this.storage.deleteFile(uploaded.key).catch(() => {
+				this.logger.warn("Failed to clean up an unlinked supplier certificate upload")
+			})
+			throw error
+		}
 	}
 
 	async findAll(params: { search?: string; status?: string; category?: string }, actorId: string) {
@@ -137,31 +153,24 @@ export class SuppliersService {
 			category?: string
 			status?: string
 			notes?: string
+			taxpayerClassification?: string | null
+			vatRegistration?: string | null
+			atc?: string | null
+			taxTypeCode?: string | null
 		},
-		actorId: string,
-		bir2303File?: Express.Multer.File
+		actorId: string
 	) {
 		const { companyId } = await requireCompanyActor(actorId)
 
-		let uploadedKey: string | undefined
-
-		if (bir2303File) {
-			validateUpload(bir2303File, "supplier-documents")
-
-			const uploaded = await this.storage.uploadFile(
-				bir2303File,
-				`${companyStoragePrefix(companyId)}supplier-documents`
-			)
-
-			uploadedKey = uploaded.key
-		}
+		const name = input.name.trim()
+		if (!name) throw new BadRequestException("Supplier name is required")
 
 		const [created] = await this.db
 			.insert(suppliers)
 			.values({
 				companyId,
-				supplierNo: `SUP-${Date.now()}`,
-				name: input.name,
+				supplierNo: `SUP-${randomUUID()}`,
+				name,
 				tin: nullableText(input.tin),
 				address: nullableText(input.address),
 				philgepsNo: nullableText(input.philgepsNo),
@@ -172,9 +181,13 @@ export class SuppliersService {
 				email: nullableText(input.email),
 				status: input.status ?? "Active",
 				isActive: (input.status ?? "Active") === "Active",
-				bir2303Key: uploadedKey ?? null,
-				bir2303FileName: bir2303File?.originalname ?? null,
-				bir2303MimeType: bir2303File?.mimetype ?? null,
+				taxpayerClassification: nullableText(input.taxpayerClassification),
+				vatRegistration: nullableText(input.vatRegistration),
+				atc: nullableText(input.atc),
+				taxTypeCode: nullableText(input.taxTypeCode),
+				bir2303Key: null,
+				bir2303FileName: null,
+				bir2303MimeType: null,
 			})
 			.returning()
 
@@ -183,7 +196,6 @@ export class SuppliersService {
 		return this.toSupplierDirectoryRecord(created)
 	}
 
-	
 	async update(
 		id: number,
 		input: {
@@ -197,16 +209,22 @@ export class SuppliersService {
 			category?: string | null
 			status?: string
 			notes?: string | null
+			taxpayerClassification?: string | null
+			vatRegistration?: string | null
+			atc?: string | null
+			taxTypeCode?: string | null
 		},
 		actorId: string
 	) {
 		const { companyId } = await requireCompanyActor(actorId)
 		await this.findCompanySupplier(id, companyId)
+		if (input.name !== undefined && !input.name.trim())
+			throw new BadRequestException("Supplier name is required")
 
 		const [updated] = await this.db
 			.update(suppliers)
 			.set({
-				...(input.name === undefined ? {} : { name: input.name }),
+				...(input.name === undefined ? {} : { name: input.name.trim() }),
 				...(input.tin === undefined ? {} : { tin: nullableText(input.tin) }),
 				...(input.address === undefined ? {} : { address: nullableText(input.address) }),
 				...(input.philgepsNo === undefined ? {} : { philgepsNo: nullableText(input.philgepsNo) }),
@@ -217,6 +235,16 @@ export class SuppliersService {
 				...(input.notes === undefined ? {} : { notes: nullableText(input.notes) }),
 				...(input.contactNo === undefined ? {} : { phone: nullableText(input.contactNo) }),
 				...(input.email === undefined ? {} : { email: nullableText(input.email) }),
+				...(input.taxpayerClassification === undefined
+					? {}
+					: { taxpayerClassification: nullableText(input.taxpayerClassification) }),
+				...(input.vatRegistration === undefined
+					? {}
+					: { vatRegistration: nullableText(input.vatRegistration) }),
+				...(input.atc === undefined ? {} : { atc: nullableText(input.atc) }),
+				...(input.taxTypeCode === undefined
+					? {}
+					: { taxTypeCode: nullableText(input.taxTypeCode) }),
 				...(input.status === undefined
 					? {}
 					: { status: input.status, isActive: input.status === "Active" }),

@@ -23,6 +23,60 @@ type Transaction = { execute(query: any): Promise<any> }
 const rows = (result: any): any[] => (Array.isArray(result) ? result : result?.rows || [])
 const LIMIT = 20 * 1024 * 1024
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
+const FAILURE_LOG_INTERVAL_MS = 60_000
+const DATABASE_ERROR_CODES = new Set([
+	"42P01",
+	"42703",
+	"42501",
+	"28P01",
+	"28000",
+	"3D000",
+	"53300",
+	"57P01",
+	"57P02",
+	"57P03",
+	"08000",
+	"08001",
+	"08003",
+	"08004",
+	"08006",
+	"08007",
+	"08P01",
+	"ECONNREFUSED",
+	"ECONNRESET",
+	"ENOTFOUND",
+	"ETIMEDOUT",
+	"EAI_AGAIN",
+	"DEPTH_ZERO_SELF_SIGNED_CERT",
+	"SELF_SIGNED_CERT_IN_CHAIN",
+	"UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+	"CERT_HAS_EXPIRED",
+	"ERR_TLS_CERT_ALTNAME_INVALID",
+])
+
+function archiveFailureCode(error: unknown): string {
+	// Drizzle wraps driver errors in cause. Never log messages, SQL, stack traces,
+	// or arbitrary provider-supplied codes, which may contain connection details.
+	let current = error
+	const seen = new Set<object>()
+	for (let depth = 0; depth < 5 && current && typeof current === "object"; depth++) {
+		if (seen.has(current)) break
+		seen.add(current)
+		const { code, cause } = current as { code?: unknown; cause?: unknown }
+		if (typeof code === "string" && DATABASE_ERROR_CODES.has(code)) return code
+		current = cause
+	}
+	return "UNKNOWN"
+}
+
+function archiveFailureAction(code: string): string {
+	if (code === "42P01" || code === "42703") return "check the document archive schema migration"
+	if (code === "42501") return "check document archive database privileges"
+	if (code === "28P01" || code === "28000") return "check database authentication"
+	if (code.includes("CERT") || code === "UNABLE_TO_VERIFY_LEAF_SIGNATURE")
+		return "check the configured database TLS certificate"
+	return "check database connectivity and availability"
+}
 export const DOCUMENT_ARCHIVE_DATABASE = Symbol("DOCUMENT_ARCHIVE_DATABASE")
 
 @Injectable()
@@ -31,6 +85,7 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 	private readonly logger = new Logger(DocumentArchiveService.name)
 	private timer?: ReturnType<typeof setInterval>
 	private running = false
+	private lastDrainFailure?: { code: string; warnedAt: number }
 	private readonly worker: ArchiveWorker
 	constructor(
 		private readonly storage: S3Service,
@@ -59,8 +114,25 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 		this.running = true
 		try {
 			for (let index = 0; index < 3; index++) if (!(await this.worker.process())) break
-		} catch {
-			this.logger.warn("Document archive processing unavailable; durable retry will continue")
+			if (this.lastDrainFailure) {
+				this.logger.log(
+					"Document archive database processing recovered; durable retries remain active"
+				)
+				this.lastDrainFailure = undefined
+			}
+		} catch (error) {
+			const code = archiveFailureCode(error)
+			const now = Date.now()
+			if (
+				!this.lastDrainFailure ||
+				this.lastDrainFailure.code !== code ||
+				now - this.lastDrainFailure.warnedAt >= FAILURE_LOG_INTERVAL_MS
+			) {
+				this.logger.warn(
+					`Document archive processing unavailable [${code}]; ${archiveFailureAction(code)}; durable retry will continue`
+				)
+				this.lastDrainFailure = { code, warnedAt: now }
+			}
 		} finally {
 			this.running = false
 		}

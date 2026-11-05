@@ -49,11 +49,11 @@ export function assertCompanyStorageKey(key: string, companyId: string, actorId?
 	const shared =
 		parts.length === 2 &&
 		[
-			"profile", 
-			"receipt-template-logos", 
-			"supplier-invoices", 
+			"profile",
+			"receipt-template-logos",
+			"supplier-invoices",
 			"payment-proofs",
-			"supplier-documents"
+			"supplier-documents",
 		].includes(parts[0] ?? "")
 	const personal =
 		parts.length === 4 &&
@@ -78,7 +78,7 @@ export function assertCompanyStorageKey(key: string, companyId: string, actorId?
 		!["supplier-invoices", "payment-proofs", "supplier-documents"].includes(parts[0] ?? "")
 	)
 		throw new ForbiddenException("File access denied")
-	
+
 	return key
 }
 
@@ -120,10 +120,11 @@ export function validateUpload(
 		!detected ||
 		detected.mime !== file.mimetype ||
 		(!["supplier-invoices", "payment-proofs"].includes(purpose) &&
-			["pdf", "tif"].includes(detected.extension))
+			["pdf", "tif"].includes(detected.extension) &&
+			!(purpose === "supplier-documents" && detected.extension === "pdf"))
 	)
 		throw new BadRequestException(
-			"Use a PNG, JPEG or WebP image; supplier invoices also accept PDF or TIFF"
+			"Use a PNG, JPEG or WebP image; supplier documents also accept PDF, and supplier invoices or payment proofs accept PDF or TIFF"
 		)
 	// Reject active PDF actions. Files are downloaded as attachments, never served
 	// as application HTML; SVG/HTML/JS and MIME/extension tricks are not accepted.

@@ -86,6 +86,19 @@ describe("upload resource and content policy", () => {
 		expect(() => validateUpload(large, "profile")).toThrow()
 		expect(() => validateUpload(undefined, "profile")).toThrow(BadRequestException)
 	})
+	it("accepts a passive PDF for supplier certificates while excluding TIFF and active PDF content", () => {
+		expect(
+			validateUpload(
+				file(Buffer.from("%PDF-1.4 certificate"), "application/pdf"),
+				"supplier-documents"
+			).extension
+		).toBe("pdf")
+		for (const original of [
+			file(Buffer.from("%PDF-1.4 /JavaScript 1 0 R"), "application/pdf"),
+			file(Buffer.from([0x49, 0x49, 0x2a, 0, 8, 0, 0, 0]), "image/tiff"),
+		])
+			expect(() => validateUpload(original, "supplier-documents")).toThrow()
+	})
 	it("accepts original payment evidence bytes while retaining the ordinary 5 MB upload limit", () => {
 		for (const [bytes, mime, extension] of [
 			[Buffer.from("%PDF-1.4 transfer confirmation"), "application/pdf", "pdf"],
@@ -195,6 +208,15 @@ describe("stored object ownership", () => {
 			access.authorize(proofKey.replace("company-a", "company-b"), "user-a")
 		).rejects.toThrow()
 		expect(where).not.toHaveBeenCalled()
+	})
+	it("authorizes supplier certificate reads for their company and retains original certificate files", async () => {
+		const { access } = setup()
+		const key = keyA.replace("supplier-invoices", "supplier-documents")
+		await expect(access.authorize(key, "user-a")).resolves.toMatchObject({ companyId: "company-a" })
+		await expect(access.authorize(key, "user-a", "delete")).rejects.toThrow(/retained/)
+		await expect(
+			access.authorize(key.replace("company-a", "company-b"), "user-a")
+		).rejects.toThrow()
 	})
 	it.each(
 		[

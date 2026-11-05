@@ -35,17 +35,31 @@ const optionalFields = [
 	"notes",
 	"email",
 	"phone",
+	"taxpayerClassification",
+	"vatRegistration",
+	"atc",
+	"taxTypeCode",
 ] as const
 
 function fixture(initial: Record<string, unknown>[] = []) {
 	const rows = initial.map(row => ({ ...row }))
 	const service = Object.create(SuppliersService.prototype) as SuppliersService
+	let updateFailure: Error | null = null
+	const storage = {
+		uploadFile: jest.fn().mockResolvedValue({
+			key: "companies/company-a/supplier-documents/11111111-1111-4111-8111-111111111111.pdf",
+		}),
+		deleteFile: jest.fn().mockResolvedValue(undefined),
+	}
+	const logger = { warn: jest.fn() }
 	const snapshot = (row: Record<string, unknown>) => ({ ...row })
 	const matches = (row: Record<string, unknown>, condition: Condition): boolean =>
 		"all" in condition
 			? condition.all.every(item => matches(row, item))
 			: row[condition.field] === condition.value
 	Object.assign(service, {
+		storage,
+		logger,
 		db: {
 			select: () => ({
 				from: () => ({
@@ -68,6 +82,7 @@ function fixture(initial: Record<string, unknown>[] = []) {
 				set: (values: Record<string, unknown>) => ({
 					where: (condition: Condition) => ({
 						returning: async () => {
+							if (updateFailure) throw updateFailure
 							const row = rows.find(item => matches(item, condition))
 							if (!row) return []
 							for (const [key, value] of Object.entries(values)) {
@@ -86,7 +101,15 @@ function fixture(initial: Record<string, unknown>[] = []) {
 			}),
 		},
 	})
-	return { service, rows }
+	return {
+		service,
+		rows,
+		storage,
+		logger,
+		failUpdates(error: Error) {
+			updateFailure = error
+		},
+	}
 }
 
 const details = {
@@ -100,6 +123,10 @@ const details = {
 	category: "Office Supplies",
 	status: "Active",
 	notes: "Original notes",
+	taxpayerClassification: "Non-individual",
+	vatRegistration: "NON-VAT",
+	atc: "WI010",
+	taxTypeCode: "PT",
 }
 
 describe("supplier directory persistence", () => {
@@ -118,6 +145,10 @@ describe("supplier directory persistence", () => {
 			category: "Other",
 			status: "Blacklisted",
 			notes: "Updated notes",
+			taxpayerClassification: "Individual",
+			vatRegistration: "VAT",
+			atc: "WI020",
+			taxTypeCode: "VT",
 		}
 		await service.update(created.id, updated, actorId)
 		expect(await service.findAll({}, actorId)).toEqual([expect.objectContaining(updated)])
@@ -150,6 +181,10 @@ describe("supplier directory persistence", () => {
 				notes: value,
 				email: value,
 				contactNo: value,
+				taxpayerClassification: value,
+				vatRegistration: value,
+				atc: value,
+				taxTypeCode: value,
 			},
 			actorId
 		)
@@ -238,4 +273,124 @@ describe("supplier directory persistence", () => {
 			1,
 		])
 	})
+})
+
+it("trims supplier names and refuses blank names on both create and edit", async () => {
+	const { service, rows } = fixture()
+	const created = await service.create({ ...details, name: "  Supplier  " }, actorId)
+	expect(created.name).toBe("Supplier")
+	await service.update(created.id, { name: "  Renamed  " }, actorId)
+	expect((await service.findOne(created.id, actorId)).name).toBe("Renamed")
+	await expect(service.create({ name: "   " }, actorId)).rejects.toThrow(
+		"Supplier name is required"
+	)
+	await expect(service.update(created.id, { name: "   " }, actorId)).rejects.toThrow(
+		"Supplier name is required"
+	)
+	expect(rows).toHaveLength(1)
+})
+
+it("allocates distinct supplier numbers for creates within the same millisecond", async () => {
+	const { service, rows } = fixture()
+	const clock = jest.spyOn(Date, "now").mockReturnValue(1234)
+	try {
+		await Promise.all([service.create(details, actorId), service.create(details, actorId)])
+		expect(new Set(rows.map(row => row.supplierNo)).size).toBe(2)
+		for (const row of rows) expect(row.supplierNo).toMatch(/^SUP-[a-f0-9-]{36}$/)
+	} finally {
+		clock.mockRestore()
+	}
+})
+
+const oldCertificate = {
+	bir2303Key: "companies/company-a/supplier-documents/22222222-2222-4222-8222-222222222222.pdf",
+	bir2303FileName: "original-cor.pdf",
+	bir2303MimeType: "application/pdf",
+}
+function uploadFile(
+	buffer = Buffer.from("%PDF-1.4 certificate of registration"),
+	mimetype = "application/pdf"
+) {
+	return {
+		originalname: "replacement-2303.pdf",
+		buffer,
+		size: buffer.length,
+		mimetype,
+	} as Express.Multer.File
+}
+
+describe("supplier certificate uploads", () => {
+	it("persists a validated PDF certificate and stable authenticated read URL", async () => {
+		const { service, storage } = fixture([
+			{ id: 1, companyId: "company-a", ...details, ...oldCertificate },
+		])
+		const file = uploadFile()
+		const uploaded = await service.uploadBir2303(1, file, actorId)
+		expect(storage.uploadFile).toHaveBeenCalledWith(file, "companies/company-a/supplier-documents")
+		expect(uploaded).toMatchObject({
+			bir2303Key: (await storage.uploadFile.mock.results[0]!.value).key,
+			bir2303FileName: file.originalname,
+			bir2303MimeType: "application/pdf",
+		})
+		expect(uploaded.bir2303Url).toBe(`/upload/file?key=${encodeURIComponent(uploaded.bir2303Key!)}`)
+		expect(await service.findOne(1, actorId)).toMatchObject(uploaded)
+		expect(storage.deleteFile).not.toHaveBeenCalled()
+	})
+	it.each([
+		undefined,
+		uploadFile(Buffer.from("<html>not a PDF</html>")),
+		uploadFile(Buffer.from("%PDF-1.4 /OpenAction /JavaScript 1 0 R")),
+		uploadFile(Buffer.from("%PDF-1.4"), "image/png"),
+		uploadFile(Buffer.from([0x49, 0x49, 0x2a, 0, 8, 0, 0, 0]), "image/tiff"),
+		{ ...uploadFile(), size: 1 },
+		{ ...uploadFile(), buffer: Buffer.alloc(5 * 1024 * 1024 + 1), size: 5 * 1024 * 1024 + 1 },
+	])(
+		"rejects missing or invalid certificate bytes without replacing the saved certificate",
+		async invalid => {
+			const { service, rows, storage } = fixture([
+				{ id: 1, companyId: "company-a", ...details, ...oldCertificate },
+			])
+			const before = structuredClone(rows)
+			await expect(
+				service.uploadBir2303(1, invalid as Express.Multer.File | undefined, actorId)
+			).rejects.toThrow()
+			expect(storage.uploadFile).not.toHaveBeenCalled()
+			expect(rows).toEqual(before)
+		}
+	)
+	it("checks company ownership before accepting any file", async () => {
+		const { service, storage } = fixture([{ id: 1, companyId: "company-b", ...details }])
+		await expect(service.uploadBir2303(1, uploadFile(), actorId)).rejects.toThrow("not found")
+		expect(storage.uploadFile).not.toHaveBeenCalled()
+	})
+	it("retains the previous certificate on storage failure", async () => {
+		const { service, rows, storage } = fixture([
+			{ id: 1, companyId: "company-a", ...details, ...oldCertificate },
+		])
+		storage.uploadFile.mockRejectedValueOnce(new Error("storage unavailable"))
+		await expect(service.uploadBir2303(1, uploadFile(), actorId)).rejects.toThrow(
+			"storage unavailable"
+		)
+		expect(rows[0]).toMatchObject(oldCertificate)
+		expect(storage.deleteFile).not.toHaveBeenCalled()
+	})
+	it.each([false, true])(
+		"cleans up only the new orphan if metadata persistence fails (cleanup failure: %s)",
+		async cleanupFails => {
+			const { service, rows, storage, failUpdates, logger } = fixture([
+				{ id: 1, companyId: "company-a", ...details, ...oldCertificate },
+			])
+			failUpdates(new Error("database unavailable"))
+			if (cleanupFails) storage.deleteFile.mockRejectedValueOnce(new Error("cleanup unavailable"))
+			await expect(service.uploadBir2303(1, uploadFile(), actorId)).rejects.toThrow(
+				"database unavailable"
+			)
+			expect(rows[0]).toMatchObject(oldCertificate)
+			expect(storage.deleteFile).toHaveBeenCalledWith(
+				"companies/company-a/supplier-documents/11111111-1111-4111-8111-111111111111.pdf"
+			)
+			expect(storage.deleteFile).not.toHaveBeenCalledWith(oldCertificate.bir2303Key)
+			if (cleanupFails) expect(logger.warn).toHaveBeenCalled()
+		}
+	)
 })

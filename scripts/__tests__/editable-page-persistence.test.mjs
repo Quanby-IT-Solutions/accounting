@@ -114,8 +114,18 @@ function supplierHandler(mutation, state, name = "Updated Supplier") {
 				category: "",
 				status: "Blacklisted",
 				notes: "",
+				taxpayerClassification: "",
+				vatRegistration: "",
+				atc: "",
+				taxTypeCode: "",
 			},
 			editingId: 7,
+			savedSupplierId: { current: 7 },
+			savePendingRef: { current: false },
+			pendingDocument: null,
+			setSavePending() {},
+			refetch: async () => {},
+			getApiErrorMessage: (error, fallback) => error.message || fallback,
 			updateMutation: { mutateAsync: mutation },
 			setFormError: state.setter("error"),
 			setFormOpen: state.setter("dialog"),
@@ -141,6 +151,10 @@ test("Supplier edit sends cleared directory fields and Blacklisted status to the
 		"email",
 		"category",
 		"notes",
+		"taxpayerClassification",
+		"vatRegistration",
+		"atc",
+		"taxTypeCode",
 	])
 		assert.equal(sent[key], "", `The clear for ${key} must survive JSON serialization`)
 	assert.ok(state.changes.some(([key, value]) => key === "dialog" && value === false))
@@ -259,6 +273,7 @@ test("Supplier mutations await invalidation of the actual ORPC list/detail query
 			module,
 			exports: module.exports,
 			require(name) {
+				if (name === "@/core/lib/api-error") return { getApiErrorMessage: error => error.message }
 				if (name === "@tanstack/react-query")
 					return {
 						useQuery: options => {

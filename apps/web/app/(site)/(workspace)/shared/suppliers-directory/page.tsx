@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import {
 	Add01Icon,
 	Building03Icon,
@@ -27,12 +27,16 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { getApiErrorMessage } from "@/core/lib/api-error"
 import {
 	useCreateSupplierMutation,
 	useDeleteSupplierMutation,
 	useSuppliersQuery,
 	useUpdateSupplierMutation,
+	useUploadSupplierBir2303Mutation,
+	type SupplierBirDocument,
 } from "@/features/gam/suppliers/api/use-suppliers"
+import { validateSupplierDocument } from "@/features/gam/suppliers/lib/supplier-document"
 import { TableSkeletonRows } from "@/app/(site)/(workspace)/accounting/components/table-skeleton-rows"
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -50,6 +54,10 @@ type SupplierFormData = {
 	category: string
 	status: SupplierStatus
 	notes: string
+	taxpayerClassification: string
+	vatRegistration: string
+	atc: string
+	taxTypeCode: string
 }
 
 const EMPTY_FORM: SupplierFormData = {
@@ -63,6 +71,10 @@ const EMPTY_FORM: SupplierFormData = {
 	category: "",
 	status: "Active",
 	notes: "",
+	taxpayerClassification: "",
+	vatRegistration: "",
+	atc: "",
+	taxTypeCode: "",
 }
 
 const SUPPLIER_CATEGORIES = [
@@ -101,11 +113,17 @@ export default function Page() {
 	const [deletingId, setDeletingId] = useState<number | null>(null)
 	const [form, setForm] = useState<SupplierFormData>(EMPTY_FORM)
 	const [formError, setFormError] = useState("")
+	const [pendingDocument, setPendingDocument] = useState<File | null>(null)
+	const [savedDocument, setSavedDocument] = useState<SupplierBirDocument | null>(null)
+	const [savePending, setSavePending] = useState(false)
+	const savePendingRef = useRef(false)
+	const savedSupplierId = useRef<number | null>(null)
 
 	const { data: suppliers = [], isLoading, isError, error, refetch } = useSuppliersQuery()
 	const createMutation = useCreateSupplierMutation()
 	const updateMutation = useUpdateSupplierMutation()
 	const deleteMutation = useDeleteSupplierMutation()
+	const uploadMutation = useUploadSupplierBir2303Mutation()
 
 	// ─── Derived data ──────────────────────────────────────────────────────────
 
@@ -149,13 +167,19 @@ export default function Page() {
 	// ─── Handlers ─────────────────────────────────────────────────────────────
 
 	function openCreate() {
+		if (savePendingRef.current) return
+		savedSupplierId.current = null
 		setEditingId(null)
 		setForm(EMPTY_FORM)
 		setFormError("")
+		setPendingDocument(null)
+		setSavedDocument(null)
 		setFormOpen(true)
 	}
 
 	function openEdit(supplier: (typeof suppliers)[number]) {
+		if (savePendingRef.current) return
+		savedSupplierId.current = supplier.id
 		setEditingId(supplier.id)
 		setForm({
 			name: supplier.name,
@@ -168,7 +192,13 @@ export default function Page() {
 			category: supplier.category ?? "",
 			status: (supplier.status as SupplierStatus) ?? "Active",
 			notes: supplier.notes ?? "",
+			taxpayerClassification: supplier.taxpayerClassification ?? "",
+			vatRegistration: supplier.vatRegistration ?? "",
+			atc: supplier.atc ?? "",
+			taxTypeCode: supplier.taxTypeCode ?? "",
 		})
+		setPendingDocument(null)
+		setSavedDocument(supplier)
 		setFormError("")
 		setFormOpen(true)
 	}
@@ -179,15 +209,30 @@ export default function Page() {
 	}
 
 	function setField<K extends keyof SupplierFormData>(key: K, value: SupplierFormData[K]) {
+		if (savePendingRef.current) return
 		setForm(prev => ({ ...prev, [key]: value }))
 	}
 
+	function selectDocument(file?: File) {
+		if (!file || savePendingRef.current) return
+		const issue = validateSupplierDocument(file)
+		if (issue) {
+			setFormError(issue)
+			return
+		}
+		setPendingDocument(file)
+		setFormError("")
+	}
+
 	async function handleSubmit() {
+		if (savePendingRef.current) return
 		if (!form.name.trim()) {
 			setFormError("Supplier name is required.")
 			return
 		}
 		setFormError("")
+		savePendingRef.current = true
+		setSavePending(true)
 		const payload = {
 			name: form.name.trim(),
 			tin: form.tin.trim(),
@@ -199,16 +244,43 @@ export default function Page() {
 			category: form.category.trim(),
 			status: form.status,
 			notes: form.notes.trim(),
+			taxpayerClassification: form.taxpayerClassification.trim(),
+			vatRegistration: form.vatRegistration.trim(),
+			atc: form.atc.trim(),
+			taxTypeCode: form.taxTypeCode.trim(),
 		}
+		let detailsSaved = false
+		let uploadingDocument = false
 		try {
-			if (editingId !== null) {
-				await updateMutation.mutateAsync({ id: editingId, ...payload })
+			let id = savedSupplierId.current
+			if (id !== null) {
+				await updateMutation.mutateAsync({ id, ...payload })
 			} else {
-				await createMutation.mutateAsync(payload)
+				const saved = await createMutation.mutateAsync(payload)
+				id = saved.id
+				savedSupplierId.current = id
+				setEditingId(id)
 			}
+			detailsSaved = true
+			if (pendingDocument) {
+				uploadingDocument = true
+				const uploaded = await uploadMutation.mutateAsync({ id, file: pendingDocument })
+				uploadingDocument = false
+				setSavedDocument(uploaded)
+				setPendingDocument(null)
+			}
+			await refetch()
 			setFormOpen(false)
 		} catch (error) {
-			setFormError(error instanceof Error ? error.message : "Unable to save this supplier.")
+			const reason = getApiErrorMessage(error, "Unable to save this supplier.")
+			setFormError(
+				detailsSaved && uploadingDocument
+					? `Supplier details were saved, but the document upload failed: ${reason} Your selected file is still ready to retry.`
+					: reason
+			)
+		} finally {
+			savePendingRef.current = false
+			setSavePending(false)
 		}
 	}
 
@@ -218,7 +290,8 @@ export default function Page() {
 		setDeleteOpen(false)
 	}
 
-	const isSaving = createMutation.isPending || updateMutation.isPending
+	const isSaving =
+		savePending || createMutation.isPending || updateMutation.isPending || uploadMutation.isPending
 
 	// ─── Render ───────────────────────────────────────────────────────────────
 
@@ -552,23 +625,27 @@ export default function Page() {
 				</div>
 			</div>
 
-
 			{/* ── Add / Edit Modal ───────────────────────────────────────────────── */}
-			<Dialog open={formOpen} onOpenChange={setFormOpen}>
+			<Dialog
+				open={formOpen}
+				disablePointerDismissal={isSaving}
+				onOpenChange={(open, details) => {
+					if (savePendingRef.current) {
+						details.cancel()
+						return
+					}
+					setFormOpen(open)
+				}}
+			>
 				<DialogContent
-					className="
-						flex w-[calc(100%-1rem)] max-w-4xl
-						max-h-[min(92dvh,900px)]
-						flex-col gap-0 overflow-hidden
-						rounded-2xl border border-border
-						bg-background p-0 shadow-2xl
-						sm:w-[calc(100%-2rem)]
-					"
+					showCloseButton={!isSaving}
+					aria-busy={isSaving}
+					className="border-border bg-background flex h-[min(92dvh,900px)] max-h-[min(92dvh,900px)] w-[calc(100%-1rem)] max-w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden rounded-2xl border p-0 shadow-2xl sm:w-[calc(100%-3rem)] sm:max-w-6xl"
 				>
 					{/* HEADER */}
-					<DialogHeader className="shrink-0 border-b border-border bg-muted/30 px-4 py-4 sm:px-6 sm:py-5 lg:px-8">
+					<DialogHeader className="border-border bg-muted/30 shrink-0 border-b px-4 py-4 sm:px-6 sm:py-5 lg:px-8">
 						<div className="flex items-start gap-3">
-							<div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary sm:size-11">
+							<div className="bg-primary/10 text-primary flex size-10 shrink-0 items-center justify-center rounded-xl sm:size-11">
 								<span className="text-lg font-bold">S</span>
 							</div>
 
@@ -577,7 +654,7 @@ export default function Page() {
 									{editingId ? "Edit Supplier" : "Add New Supplier"}
 								</DialogTitle>
 
-								<DialogDescription className="text-xs leading-relaxed text-muted-foreground sm:text-sm">
+								<DialogDescription className="text-muted-foreground text-xs leading-relaxed sm:text-sm">
 									{editingId
 										? "Update the supplier's business, contact, and registration information."
 										: "Register a new supplier by providing their business, contact, and registration information."}
@@ -587,484 +664,531 @@ export default function Page() {
 					</DialogHeader>
 
 					{/* FORM CONTENT */}
-					<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
-						<div className="mx-auto max-w-3xl space-y-7 sm:space-y-8">
-
-							{/* ========================================= */}
-							{/* 01 - BUSINESS INFORMATION */}
-							{/* ========================================= */}
-							<section className="space-y-4">
-								<div className="flex items-center gap-3">
-									<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-bold text-primary">
-										01
-									</span>
-
-									<div className="min-w-0">
-										<h3 className="text-sm font-semibold text-foreground">
-											Business Information
-										</h3>
-										<p className="text-xs text-muted-foreground">
-											Business identification and registration details
-										</p>
-									</div>
-								</div>
-
-								<div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
-
-									{/* Supplier Name */}
-									<div className="space-y-1.5 sm:col-span-2">
-										<label className="text-sm font-medium text-foreground">
-											Registered Business Name <span className="text-destructive">*</span>
-										</label>
-
-										<Input
-											className="h-11 w-full rounded-xl border-border bg-background px-3.5 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
-											placeholder="e.g. ABC Trading Corporation"
-											value={form.name}
-											onChange={e => setField("name", e.target.value)}
-										/>
-									</div>
-
-									{/* TIN */}
-									<div className="space-y-1.5">
-										<label className="text-sm font-medium text-foreground">
-											TIN
-										</label>
-
-										<Input
-											className="h-11 w-full rounded-xl border-border bg-background px-3.5 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
-											placeholder="e.g. 123-456-789-000"
-											value={form.tin}
-											onChange={e => setField("tin", e.target.value)}
-										/>
-
-										<p className="text-[11px] text-muted-foreground">
-											Tax Identification Number
-										</p>
-									</div>
-
-									{/* PhilGEPS */}
-									<div className="space-y-1.5">
-										<label className="text-sm font-medium text-foreground">
-											PhilGEPS Registration No.
-										</label>
-
-										<Input
-											className="h-11 w-full rounded-xl border-border bg-background px-3.5 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
-											placeholder="e.g. 1234567"
-											value={form.philgepsNo}
-											onChange={e => setField("philgepsNo", e.target.value)}
-										/>
-									</div>
-
-									{/* Business Address */}
-									<div className="space-y-1.5 sm:col-span-2">
-										<label className="text-sm font-medium text-foreground">
-											Registered Business Address
-										</label>
-
-										<Input
-											className="h-11 w-full rounded-xl border-border bg-background px-3.5 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
-											placeholder="e.g. 123 Quezon Ave., Quezon City"
-											value={form.address}
-											onChange={e => setField("address", e.target.value)}
-										/>
-									</div>
-								</div>
-							</section>
-
-							<div className="border-t border-border" />
-
-							{/* ========================================= */}
-							{/* 02 - CONTACT INFORMATION */}
-							{/* ========================================= */}
-							<section className="space-y-4">
-								<div className="flex items-center gap-3">
-									<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-bold text-primary">
-										02
-									</span>
-
-									<div className="min-w-0">
-										<h3 className="text-sm font-semibold text-foreground">
-											Contact Information
-										</h3>
-										<p className="text-xs text-muted-foreground">
-											Contact details for supplier communication
-										</p>
-									</div>
-								</div>
-
-								<div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
-
-									{/* Contact Person */}
-									<div className="space-y-1.5">
-										<label className="text-sm font-medium text-foreground">
-											Contact Person
-										</label>
-
-										<Input
-											className="h-11 w-full rounded-xl border-border bg-background px-3.5 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
-											placeholder="e.g. Juan dela Cruz"
-											value={form.contactPerson}
-											onChange={e => setField("contactPerson", e.target.value)}
-										/>
-									</div>
-
-									{/* Contact Number */}
-									<div className="space-y-1.5">
-										<label className="text-sm font-medium text-foreground">
-											Contact Number
-										</label>
-
-										<Input
-											className="h-11 w-full rounded-xl border-border bg-background px-3.5 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
-											placeholder="e.g. 09XX-XXX-XXXX"
-											value={form.contactNo}
-											onChange={e => setField("contactNo", e.target.value)}
-										/>
-									</div>
-
-									{/* Email */}
-									<div className="space-y-1.5 sm:col-span-2">
-										<label className="text-sm font-medium text-foreground">
-											Email Address
-										</label>
-
-										<Input
-											type="email"
-											className="h-11 w-full rounded-xl border-border bg-background px-3.5 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
-											placeholder="e.g. supplier@company.com"
-											value={form.email}
-											onChange={e => setField("email", e.target.value)}
-										/>
-									</div>
-								</div>
-							</section>
-
-							<div className="border-t border-border" />
-
-							{/* ========================================= */}
-							{/* 03 - CLASSIFICATION & NOTES */}
-							{/* ========================================= */}
-							<section className="space-y-4">
-								<div className="flex items-center gap-3">
-									<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-bold text-primary">
-										03
-									</span>
-
-									<div className="min-w-0">
-										<h3 className="text-sm font-semibold text-foreground">
-											Classification & Notes
-										</h3>
-										<p className="text-xs text-muted-foreground">
-											Categorize and manage supplier records
-										</p>
-									</div>
-								</div>
-
-								<div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
-
-									{/* Category */}
-									<div className="space-y-1.5">
-										<label className="text-sm font-medium text-foreground">
-											Supplier Category
-										</label>
-
-										<select
-											className="h-11 w-full rounded-xl border border-border bg-background px-3.5 text-sm text-foreground shadow-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary/20"
-											value={form.category}
-											onChange={e => setField("category", e.target.value)}
-										>
-											<option value="">— Select category —</option>
-
-											{SUPPLIER_CATEGORIES.map(c => (
-												<option key={c} value={c}>
-													{c}
-												</option>
-											))}
-										</select>
-									</div>
-
-									{/* Status */}
-									<div className="space-y-1.5">
-										<label className="text-sm font-medium text-foreground">
-											Status
-										</label>
-
-										<select
-											className="h-11 w-full rounded-xl border border-border bg-background px-3.5 text-sm text-foreground shadow-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary/20"
-											value={form.status}
-											onChange={e => setField("status", e.target.value as SupplierStatus)}
-										>
-											<option value="Active">Active</option>
-											<option value="Inactive">Inactive</option>
-											<option value="Blacklisted">Blacklisted</option>
-										</select>
-									</div>
-
-									{/* Notes */}
-									<div className="space-y-1.5 sm:col-span-2">
-										<label className="text-sm font-medium text-foreground">
-											Notes <span className="text-xs font-normal text-muted-foreground">(Optional)</span>
-										</label>
-
-										<textarea
-											rows={4}
-											placeholder="Add any additional remarks or notes about this supplier..."
-											value={form.notes}
-											onChange={e => setField("notes", e.target.value)}
-											className="min-h-24 w-full resize-y rounded-xl border border-border bg-background px-3.5 py-3 text-sm text-foreground shadow-sm outline-none transition-colors placeholder:text-muted-foreground/70 focus-visible:ring-2 focus-visible:ring-primary/20"
-										/>
-									</div>
-								</div>
-							</section>
-
-							<div className="border-t border-border" />
-
-							{/* ========================================= */}
-							{/* 04 - TAX INFORMATION */}
-							{/* ========================================= */}
-							<section className="space-y-4">
-								<div className="flex items-center gap-3">
-									<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-bold text-primary">
-										04
-									</span>
-
-									<div className="min-w-0">
-										<h3 className="text-sm font-semibold text-foreground">
-											Tax Information
-										</h3>
-										<p className="text-xs text-muted-foreground">
-											Supplier tax classification and registration details
-										</p>
-									</div>
-								</div>
-
-								<div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
-
-									{/* Taxpayer Classification */}
-									<div className="space-y-1.5 sm:col-span-2">
-										<label className="text-sm font-medium text-foreground">
-											Taxpayer Classification
-										</label>
-
-										<select
-											defaultValue=""
-											className="h-11 w-full rounded-xl border border-border bg-background px-3.5 text-sm text-foreground shadow-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary/20"
-										>
-											<option value="" disabled>
-												Select taxpayer classification
-											</option>
-											<option value="individual">
-												Individual / Sole Proprietor
-											</option>
-											<option value="corporation">
-												Corporation / Partnership
-											</option>
-										</select>
-									</div>
-
-									{/* VAT Registration */}
-									<div className="space-y-2 sm:col-span-2">
-										<label className="text-sm font-medium text-foreground">
-											VAT Registration
-										</label>
-
-										<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-
-											<label className="flex cursor-pointer items-center gap-3 rounded-xl border border-border bg-background p-3.5 transition-colors hover:bg-muted/50">
-												<input
-													type="radio"
-													name="vatRegistration"
-													value="vat"
-													className="size-4 shrink-0 accent-primary"
-												/>
-
-												<div className="min-w-0">
-													<p className="text-sm font-medium text-foreground">
-														VAT Registered
-													</p>
-													<p className="text-xs text-muted-foreground">
-														Registered as a VAT taxpayer
-													</p>
-												</div>
-											</label>
-
-											<label className="flex cursor-pointer items-center gap-3 rounded-xl border border-border bg-background p-3.5 transition-colors hover:bg-muted/50">
-												<input
-													type="radio"
-													name="vatRegistration"
-													value="non-vat"
-													className="size-4 shrink-0 accent-primary"
-												/>
-
-												<div className="min-w-0">
-													<p className="text-sm font-medium text-foreground">
-														Non-VAT Registered
-													</p>
-													<p className="text-xs text-muted-foreground">
-														Not registered as a VAT taxpayer
-													</p>
-												</div>
-											</label>
-										</div>
-									</div>
-
-									{/* ATC */}
-									<div className="space-y-1.5">
-										<label className="text-sm font-medium text-foreground">
-											ATC
-										</label>
-
-										<Input
-											className="h-11 w-full rounded-xl border-border bg-background px-3.5 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
-											placeholder="e.g. WC010"
-										/>
-
-										<p className="text-[11px] text-muted-foreground">
-											Alphanumeric Tax Code
-										</p>
-									</div>
-
-									{/* Tax Type Code */}
-									<div className="space-y-1.5">
-										<label className="text-sm font-medium text-foreground">
-											Tax Type Code
-										</label>
-
-										<Input
-											className="h-11 w-full rounded-xl border-border bg-background px-3.5 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
-											placeholder="Enter tax type code"
-										/>
-
-										<p className="text-[11px] text-muted-foreground">
-											Registered tax type classification
-										</p>
-									</div>
-								</div>
-							</section>
-
-							<div className="border-t border-border" />
-
-							{/* ========================================= */}
-							{/* 05 - BIR REGISTRATION DOCUMENT */}
-							{/* ========================================= */}
-							<section className="space-y-4">
-								<div className="flex items-center gap-3">
-									<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-bold text-primary">
-										05
-									</span>
-
-									<div className="min-w-0">
-										<h3 className="text-sm font-semibold text-foreground">
-											BIR Registration Document
-										</h3>
-										<p className="text-xs text-muted-foreground">
-											Manage the supplier's Certificate of Registration
-										</p>
-									</div>
-								</div>
-
-								<div className="space-y-4 rounded-2xl border border-border bg-muted/20 p-3.5 sm:p-5">
-
-									{/* Document Header */}
-									<div className="flex flex-wrap items-center gap-3">
-										<div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-											<span className="text-lg font-bold">PDF</span>
-										</div>
-
-										<div className="min-w-0 flex-1">
-											<p className="text-sm font-semibold text-foreground">
-												BIR Certificate of Registration
-											</p>
-											<p className="text-xs text-muted-foreground">
-												BIR Form 2303
-											</p>
-										</div>
-
-										<span className="rounded-full border border-border bg-background px-2.5 py-1 text-[10px] font-medium text-muted-foreground">
-											Required Document
-										</span>
-									</div>
-
-									{/* Upload Area - UI only */}
-									<label className="flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-border bg-background px-4 py-8 text-center transition-colors hover:border-primary/50 hover:bg-primary/5 sm:py-10">
-
-										<div className="flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
-											<span className="text-2xl">↑</span>
-										</div>
-
-										<div className="space-y-1">
-											<p className="text-sm font-semibold text-foreground">
-												Upload BIR Form 2303
-											</p>
-
-											<p className="text-xs text-muted-foreground">
-												Click to browse or drag and drop your document
-											</p>
-										</div>
-
-										<span className="rounded-lg bg-muted px-3 py-1.5 text-xs font-medium text-muted-foreground">
-											Browse Files
+					<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6 sm:py-6 lg:overflow-hidden lg:px-8">
+						<fieldset
+							disabled={isSaving}
+							aria-label="Supplier registration"
+							className="grid min-h-0 w-full min-w-0 gap-5 lg:h-full lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"
+						>
+							<div className="border-border min-w-0 space-y-7 rounded-xl border p-4 sm:space-y-8 sm:p-5 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain">
+								{/* ========================================= */}
+								{/* 01 - BUSINESS INFORMATION */}
+								{/* ========================================= */}
+								<section className="space-y-4">
+									<div className="flex items-center gap-3">
+										<span className="bg-primary/10 text-primary flex size-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold">
+											01
 										</span>
 
-										<p className="text-[10px] text-muted-foreground">
-											PDF, JPG or PNG · Maximum file size 10 MB
-										</p>
-
-										<input
-											type="file"
-											accept=".pdf,.jpg,.jpeg,.png"
-											className="sr-only"
-											disabled
-										/>
-									</label>
-
-									{/* Empty Document State */}
-									<div className="flex items-start gap-3 rounded-xl border border-border bg-background p-3.5">
-										<div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-											<span className="text-lg">📄</span>
-										</div>
-
-										<div className="min-w-0 flex-1">
-											<p className="text-xs font-medium text-foreground">
-												No document uploaded
-											</p>
-
-											<p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-												The supplier's BIR Certificate of Registration will appear here once uploaded.
+										<div className="min-w-0">
+											<h3 className="text-foreground text-sm font-semibold">
+												Business Information
+											</h3>
+											<p className="text-muted-foreground text-xs">
+												Business identification and registration details
 											</p>
 										</div>
 									</div>
-								</div>
-							</section>
-						</div>
 
-						{/* ERROR MESSAGE */}
-						{formError && (
-							<div className="mx-auto mt-6 flex max-w-3xl items-start gap-2 rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-								<p>{formError}</p>
+									<div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+										{/* Supplier Name */}
+										<div className="space-y-1.5 sm:col-span-2">
+											<label className="text-foreground text-sm font-medium">
+												Registered Business Name <span className="text-destructive">*</span>
+											</label>
+
+											<Input
+												className="border-border bg-background focus-visible:ring-primary/20 h-11 w-full rounded-xl px-3.5 text-sm shadow-sm transition-colors"
+												placeholder="e.g. ABC Trading Corporation"
+												value={form.name}
+												onChange={e => setField("name", e.target.value)}
+											/>
+										</div>
+
+										{/* TIN */}
+										<div className="space-y-1.5">
+											<label className="text-foreground text-sm font-medium">TIN</label>
+
+											<Input
+												className="border-border bg-background focus-visible:ring-primary/20 h-11 w-full rounded-xl px-3.5 text-sm shadow-sm transition-colors"
+												placeholder="e.g. 123-456-789-000"
+												value={form.tin}
+												onChange={e => setField("tin", e.target.value)}
+											/>
+
+											<p className="text-muted-foreground text-[11px]">Tax Identification Number</p>
+										</div>
+
+										{/* PhilGEPS */}
+										<div className="space-y-1.5">
+											<label className="text-foreground text-sm font-medium">
+												PhilGEPS Registration No.
+											</label>
+
+											<Input
+												className="border-border bg-background focus-visible:ring-primary/20 h-11 w-full rounded-xl px-3.5 text-sm shadow-sm transition-colors"
+												placeholder="e.g. 1234567"
+												value={form.philgepsNo}
+												onChange={e => setField("philgepsNo", e.target.value)}
+											/>
+										</div>
+
+										{/* Business Address */}
+										<div className="space-y-1.5 sm:col-span-2">
+											<label className="text-foreground text-sm font-medium">
+												Registered Business Address
+											</label>
+
+											<Input
+												className="border-border bg-background focus-visible:ring-primary/20 h-11 w-full rounded-xl px-3.5 text-sm shadow-sm transition-colors"
+												placeholder="e.g. 123 Quezon Ave., Quezon City"
+												value={form.address}
+												onChange={e => setField("address", e.target.value)}
+											/>
+										</div>
+									</div>
+								</section>
+
+								<div className="border-border border-t" />
+
+								{/* ========================================= */}
+								{/* 02 - CONTACT INFORMATION */}
+								{/* ========================================= */}
+								<section className="space-y-4">
+									<div className="flex items-center gap-3">
+										<span className="bg-primary/10 text-primary flex size-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold">
+											02
+										</span>
+
+										<div className="min-w-0">
+											<h3 className="text-foreground text-sm font-semibold">Contact Information</h3>
+											<p className="text-muted-foreground text-xs">
+												Contact details for supplier communication
+											</p>
+										</div>
+									</div>
+
+									<div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+										{/* Contact Person */}
+										<div className="space-y-1.5">
+											<label className="text-foreground text-sm font-medium">Contact Person</label>
+
+											<Input
+												className="border-border bg-background focus-visible:ring-primary/20 h-11 w-full rounded-xl px-3.5 text-sm shadow-sm transition-colors"
+												placeholder="e.g. Juan dela Cruz"
+												value={form.contactPerson}
+												onChange={e => setField("contactPerson", e.target.value)}
+											/>
+										</div>
+
+										{/* Contact Number */}
+										<div className="space-y-1.5">
+											<label className="text-foreground text-sm font-medium">Contact Number</label>
+
+											<Input
+												className="border-border bg-background focus-visible:ring-primary/20 h-11 w-full rounded-xl px-3.5 text-sm shadow-sm transition-colors"
+												placeholder="e.g. 09XX-XXX-XXXX"
+												value={form.contactNo}
+												onChange={e => setField("contactNo", e.target.value)}
+											/>
+										</div>
+
+										{/* Email */}
+										<div className="space-y-1.5 sm:col-span-2">
+											<label className="text-foreground text-sm font-medium">Email Address</label>
+
+											<Input
+												type="email"
+												className="border-border bg-background focus-visible:ring-primary/20 h-11 w-full rounded-xl px-3.5 text-sm shadow-sm transition-colors"
+												placeholder="e.g. supplier@company.com"
+												value={form.email}
+												onChange={e => setField("email", e.target.value)}
+											/>
+										</div>
+									</div>
+								</section>
+
+								<div className="border-border border-t" />
+
+								{/* ========================================= */}
+								{/* 03 - CLASSIFICATION & NOTES */}
+								{/* ========================================= */}
+								<section className="space-y-4">
+									<div className="flex items-center gap-3">
+										<span className="bg-primary/10 text-primary flex size-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold">
+											03
+										</span>
+
+										<div className="min-w-0">
+											<h3 className="text-foreground text-sm font-semibold">
+												Classification & Notes
+											</h3>
+											<p className="text-muted-foreground text-xs">
+												Categorize and manage supplier records
+											</p>
+										</div>
+									</div>
+
+									<div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+										{/* Category */}
+										<div className="space-y-1.5">
+											<label className="text-foreground text-sm font-medium">
+												Supplier Category
+											</label>
+
+											<select
+												className="border-border bg-background text-foreground focus-visible:ring-primary/20 h-11 w-full rounded-xl border px-3.5 text-sm shadow-sm transition-colors outline-none focus-visible:ring-2"
+												value={form.category}
+												onChange={e => setField("category", e.target.value)}
+											>
+												<option value="">— Select category —</option>
+
+												{SUPPLIER_CATEGORIES.map(c => (
+													<option key={c} value={c}>
+														{c}
+													</option>
+												))}
+											</select>
+										</div>
+
+										{/* Status */}
+										<div className="space-y-1.5">
+											<label className="text-foreground text-sm font-medium">Status</label>
+
+											<select
+												className="border-border bg-background text-foreground focus-visible:ring-primary/20 h-11 w-full rounded-xl border px-3.5 text-sm shadow-sm transition-colors outline-none focus-visible:ring-2"
+												value={form.status}
+												onChange={e => setField("status", e.target.value as SupplierStatus)}
+											>
+												<option value="Active">Active</option>
+												<option value="Inactive">Inactive</option>
+												<option value="Blacklisted">Blacklisted</option>
+											</select>
+										</div>
+
+										{/* Notes */}
+										<div className="space-y-1.5 sm:col-span-2">
+											<label className="text-foreground text-sm font-medium">
+												Notes{" "}
+												<span className="text-muted-foreground text-xs font-normal">
+													(Optional)
+												</span>
+											</label>
+
+											<textarea
+												rows={4}
+												placeholder="Add any additional remarks or notes about this supplier..."
+												value={form.notes}
+												onChange={e => setField("notes", e.target.value)}
+												className="border-border bg-background text-foreground placeholder:text-muted-foreground/70 focus-visible:ring-primary/20 min-h-24 w-full resize-y rounded-xl border px-3.5 py-3 text-sm shadow-sm transition-colors outline-none focus-visible:ring-2"
+											/>
+										</div>
+									</div>
+								</section>
+
+								<div className="border-border border-t" />
+
+								{/* ========================================= */}
+								{/* 04 - TAX INFORMATION */}
+								{/* ========================================= */}
+								<section className="space-y-4">
+									<div className="flex items-center gap-3">
+										<span className="bg-primary/10 text-primary flex size-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold">
+											04
+										</span>
+
+										<div className="min-w-0">
+											<h3 className="text-foreground text-sm font-semibold">Tax Information</h3>
+											<p className="text-muted-foreground text-xs">
+												Supplier tax classification and registration details
+											</p>
+										</div>
+									</div>
+
+									<div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+										{/* Taxpayer Classification */}
+										<div className="space-y-1.5 sm:col-span-2">
+											<label className="text-foreground text-sm font-medium">
+												Taxpayer Classification
+											</label>
+
+											<select
+												value={form.taxpayerClassification}
+												onChange={e => setField("taxpayerClassification", e.target.value)}
+												aria-label="Taxpayer Classification"
+												className="border-border bg-background text-foreground focus-visible:ring-primary/20 h-11 w-full rounded-xl border px-3.5 text-sm shadow-sm transition-colors outline-none focus-visible:ring-2"
+											>
+												<option value="">Not specified</option>
+												<option value="individual">Individual / Sole Proprietor</option>
+												<option value="corporation">Corporation / Partnership</option>
+											</select>
+										</div>
+
+										{/* VAT Registration */}
+										<div className="space-y-2 sm:col-span-2">
+											<label className="text-foreground text-sm font-medium">
+												VAT Registration
+											</label>
+
+											<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+												<label className="border-border bg-background hover:bg-muted/50 flex cursor-pointer items-center gap-3 rounded-xl border p-3.5 transition-colors">
+													<input
+														type="radio"
+														name="vatRegistration"
+														value="vat"
+														checked={form.vatRegistration === "vat"}
+														onChange={() => setField("vatRegistration", "vat")}
+														className="accent-primary size-4 shrink-0"
+													/>
+
+													<div className="min-w-0">
+														<p className="text-foreground text-sm font-medium">VAT Registered</p>
+														<p className="text-muted-foreground text-xs">
+															Registered as a VAT taxpayer
+														</p>
+													</div>
+												</label>
+
+												<label className="border-border bg-background hover:bg-muted/50 flex cursor-pointer items-center gap-3 rounded-xl border p-3.5 transition-colors">
+													<input
+														type="radio"
+														name="vatRegistration"
+														value="non-vat"
+														checked={form.vatRegistration === "non-vat"}
+														onChange={() => setField("vatRegistration", "non-vat")}
+														className="accent-primary size-4 shrink-0"
+													/>
+
+													<div className="min-w-0">
+														<p className="text-foreground text-sm font-medium">
+															Non-VAT Registered
+														</p>
+														<p className="text-muted-foreground text-xs">
+															Not registered as a VAT taxpayer
+														</p>
+													</div>
+												</label>
+											</div>
+										</div>
+
+										{form.vatRegistration && (
+											<button
+												type="button"
+												className="text-primary text-left text-xs underline sm:col-span-2"
+												onClick={() => setField("vatRegistration", "")}
+											>
+												Clear VAT selection
+											</button>
+										)}
+
+										{/* ATC */}
+										<div className="space-y-1.5">
+											<label className="text-foreground text-sm font-medium">ATC</label>
+
+											<Input
+												className="border-border bg-background focus-visible:ring-primary/20 h-11 w-full rounded-xl px-3.5 text-sm shadow-sm transition-colors"
+												placeholder="e.g. WC010"
+												value={form.atc}
+												onChange={e => setField("atc", e.target.value)}
+												aria-label="ATC"
+												maxLength={50}
+											/>
+
+											<p className="text-muted-foreground text-[11px]">Alphanumeric Tax Code</p>
+										</div>
+
+										{/* Tax Type Code */}
+										<div className="space-y-1.5">
+											<label className="text-foreground text-sm font-medium">Tax Type Code</label>
+
+											<Input
+												className="border-border bg-background focus-visible:ring-primary/20 h-11 w-full rounded-xl px-3.5 text-sm shadow-sm transition-colors"
+												placeholder="Enter tax type code"
+												value={form.taxTypeCode}
+												onChange={e => setField("taxTypeCode", e.target.value)}
+												aria-label="Tax Type Code"
+												maxLength={50}
+											/>
+
+											<p className="text-muted-foreground text-[11px]">
+												Registered tax type classification
+											</p>
+										</div>
+									</div>
+								</section>
 							</div>
-						)}
+
+							<aside
+								aria-label="BIR registration document"
+								className="border-border bg-muted/10 min-w-0 rounded-xl border p-4 sm:p-5 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain"
+							>
+								{/* ========================================= */}
+								{/* 05 - BIR REGISTRATION DOCUMENT */}
+								{/* ========================================= */}
+								<section className="space-y-4">
+									<div className="flex items-center gap-3">
+										<span className="bg-primary/10 text-primary flex size-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold">
+											05
+										</span>
+
+										<div className="min-w-0">
+											<h3 className="text-foreground text-sm font-semibold">
+												BIR Registration Document
+											</h3>
+											<p className="text-muted-foreground text-xs">
+												Manage the supplier's Certificate of Registration
+											</p>
+										</div>
+									</div>
+
+									<div className="border-border bg-muted/20 space-y-4 rounded-2xl border p-3.5 sm:p-5">
+										{/* Document Header */}
+										<div className="flex flex-wrap items-center gap-3">
+											<div className="bg-primary/10 text-primary flex size-11 shrink-0 items-center justify-center rounded-xl">
+												<span className="text-lg font-bold">PDF</span>
+											</div>
+
+											<div className="min-w-0 flex-1">
+												<p className="text-foreground text-sm font-semibold">
+													BIR Certificate of Registration
+												</p>
+												<p className="text-muted-foreground text-xs">BIR Form 2303</p>
+											</div>
+
+											<span className="border-border bg-background text-muted-foreground rounded-full border px-2.5 py-1 text-[10px] font-medium">
+												{pendingDocument
+													? "Ready to upload"
+													: savedDocument?.bir2303Key
+														? "Uploaded"
+														: "Optional document"}
+											</span>
+										</div>
+
+										<label
+											className="border-border bg-background hover:border-primary/50 hover:bg-primary/5 flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed px-4 py-8 text-center transition-colors sm:py-10"
+											onDragOver={event => event.preventDefault()}
+											onDrop={event => {
+												event.preventDefault()
+												if (savePendingRef.current) return
+												if (event.dataTransfer.files.length !== 1) {
+													setFormError("Choose one BIR registration document at a time.")
+													return
+												}
+												selectDocument(event.dataTransfer.files[0])
+											}}
+										>
+											<div className="bg-primary/10 text-primary flex size-12 items-center justify-center rounded-xl">
+												<span className="text-2xl">↑</span>
+											</div>
+
+											<div className="space-y-1">
+												<p className="text-foreground text-sm font-semibold">
+													Upload BIR Form 2303
+												</p>
+
+												<p className="text-muted-foreground text-xs">
+													Click to browse or drag and drop your document
+												</p>
+											</div>
+
+											<span className="bg-muted text-muted-foreground rounded-lg px-3 py-1.5 text-xs font-medium">
+												Browse Files
+											</span>
+
+											<p className="text-muted-foreground text-[10px]">
+												PDF, JPG or PNG · Maximum file size 5 MB
+											</p>
+
+											<input
+												type="file"
+												accept=".pdf,.jpg,.jpeg,.png"
+												className="sr-only"
+												aria-label="Upload BIR Form 2303"
+												disabled={isSaving}
+												onChange={event => {
+													selectDocument(event.target.files?.[0])
+													event.target.value = ""
+												}}
+											/>
+										</label>
+
+										{/* Empty Document State */}
+										<div className="border-border bg-background flex items-start gap-3 rounded-xl border p-3.5">
+											<div className="bg-muted text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-lg">
+												<span className="text-lg">📄</span>
+											</div>
+
+											<div className="min-w-0 flex-1">
+												<p className="text-foreground text-xs font-medium break-all">
+													{pendingDocument?.name ||
+														savedDocument?.bir2303FileName ||
+														"No document uploaded"}
+												</p>
+
+												<p
+													role="status"
+													className="text-muted-foreground mt-0.5 text-xs leading-relaxed"
+												>
+													{uploadMutation.isPending
+														? "Uploading document…"
+														: pendingDocument
+															? `${(pendingDocument.size / 1024).toFixed(1)} KB · Uploads when you save the supplier.`
+															: savedDocument?.bir2303Key
+																? "Saved BIR registration document."
+																: "Choose a document to save with this supplier."}
+												</p>
+												{pendingDocument && (
+													<Button
+														type="button"
+														size="sm"
+														variant="outline"
+														disabled={isSaving}
+														className="mt-3"
+														onClick={() => {
+															if (!savePendingRef.current) {
+																setPendingDocument(null)
+																setFormError("")
+															}
+														}}
+													>
+														Remove selected file
+													</Button>
+												)}
+												{savedDocument?.bir2303Url && (
+													<a
+														href={savedDocument.bir2303Url}
+														target="_blank"
+														rel="noopener noreferrer"
+														className="text-primary mt-3 block text-xs font-medium underline"
+													>
+														View / download saved document
+													</a>
+												)}
+											</div>
+										</div>
+									</div>
+								</section>
+							</aside>
+						</fieldset>
 					</div>
+					{formError && (
+						<div
+							role="alert"
+							className="border-destructive/20 bg-destructive/5 text-destructive mx-4 mb-3 max-h-28 shrink-0 overflow-y-auto rounded-xl border px-4 py-3 text-sm sm:mx-6 lg:mx-8"
+						>
+							{formError}
+						</div>
+					)}
 
 					{/* FOOTER */}
-					<DialogFooter
-						className="
-							shrink-0 flex-col-reverse gap-2
-							border-t border-border bg-muted/20
-							px-4 py-3
-							sm:flex-row sm:items-center
-							sm:justify-end sm:px-6 sm:py-4
-							lg:px-8
-						"
-					>
+					<DialogFooter className="border-border bg-muted/20 shrink-0 flex-col-reverse gap-2 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-end sm:px-6 sm:py-4 lg:px-8">
 						<DialogClose
 							render={
 								<Button
 									variant="outline"
 									size="default"
 									className="h-11 w-full rounded-xl px-6 sm:w-auto"
+									disabled={isSaving}
 								>
 									Cancel
 								</Button>
@@ -1077,11 +1201,7 @@ export default function Page() {
 							onClick={handleSubmit}
 							disabled={isSaving}
 						>
-							{isSaving ? (
-								"Saving..."
-							) : (
-								editingId ? "Save Changes" : "Add Supplier"
-							)}
+							{isSaving ? "Saving..." : editingId ? "Save Changes" : "Add Supplier"}
 						</Button>
 					</DialogFooter>
 				</DialogContent>

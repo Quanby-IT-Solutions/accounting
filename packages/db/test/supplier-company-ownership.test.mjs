@@ -14,6 +14,10 @@ const migration = readFileSync(
 	new URL("../src/migrations/20261105090000_supplier_company_ownership.sql", import.meta.url),
 	"utf8"
 )
+const taxMigration = readFileSync(
+	new URL("../src/migrations/20261105130000_supplier_tax_documents.sql", import.meta.url),
+	"utf8"
+)
 
 test("suppliers have indexed company ownership and preserve unresolved legacy rows", () => {
 	const columns = getTableColumns(suppliers)
@@ -84,6 +88,23 @@ test(
 			await client.query("UPDATE suppliers SET company_id = 'company-a' WHERE id = 6")
 			await client.query(migration)
 			await client.query(migration)
+			await client.query(taxMigration)
+			await client.query(
+				"UPDATE suppliers SET vat_registration = 'Non-VAT', bir_2303_key = 'supplier-documents/test.png' WHERE id = 1"
+			)
+			await client.query(taxMigration)
+			const taxDetails = await client.query(
+				"SELECT taxpayer_classification, vat_registration, atc, tax_type_code, bir_2303_key, bir_2303_file_name, bir_2303_mime_type FROM suppliers WHERE id = 1"
+			)
+			assert.deepEqual(taxDetails.rows[0], {
+				taxpayer_classification: null,
+				vat_registration: "Non-VAT",
+				atc: null,
+				tax_type_code: null,
+				bir_2303_key: "supplier-documents/test.png",
+				bir_2303_file_name: null,
+				bir_2303_mime_type: null,
+			})
 			await client.query(
 				"ALTER TABLE suppliers RENAME CONSTRAINT suppliers_company_id_companies_id_fk TO legacy_supplier_company_fk"
 			)

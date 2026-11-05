@@ -22,13 +22,20 @@ import { MAX_UPLOAD_BYTES } from "@/modules/upload/upload-policy"
 import { SuppliersService } from "./suppliers.service"
 
 const bir2303UploadOptions = {
-	limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 0, parts: 1 },
+	limits: {
+		fileSize: MAX_UPLOAD_BYTES,
+		files: 1,
+		fields: 0,
+		parts: 1,
+		fieldNameSize: 64,
+		headerPairs: 32,
+	},
 	fileFilter: (
 		_request: unknown,
 		file: Express.Multer.File,
 		callback: (error: Error | null, acceptFile: boolean) => void
 	) => {
-		if (!["image/png", "image/jpeg", "image/webp"].includes(file.mimetype))
+		if (!["application/pdf", "image/png", "image/jpeg", "image/webp"].includes(file.mimetype))
 			return callback(new BadRequestException("Unsupported file type"), false)
 
 		callback(null, true)
@@ -46,7 +53,7 @@ export class SuppliersController {
 	@UseInterceptors(FileInterceptor("file", bir2303UploadOptions))
 	async uploadBir2303(
 		@Param("id", ParseIntPipe) id: number,
-		@UploadedFile() file: Express.Multer.File,
+		@UploadedFile() file: Express.Multer.File | undefined,
 		@Session() session: UserSession
 	) {
 		return this.svc.uploadBir2303(id, file, session.user.id)

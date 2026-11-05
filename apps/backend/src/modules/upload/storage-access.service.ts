@@ -23,10 +23,11 @@ export class StorageAccessService {
 			// be retried. Denying deletion before linking also closes the upload/link race.
 			if (
 				operation === "delete" &&
-				key.startsWith(`companies/${actor.companyId}/supplier-invoices/`)
+				(key.startsWith(`companies/${actor.companyId}/supplier-invoices/`) ||
+					key.startsWith(`companies/${actor.companyId}/supplier-documents/`))
 			)
 				throw new ForbiddenException(
-					"Original supplier invoice documents are retained and cannot be deleted."
+					"Original supplier documents are retained and cannot be deleted."
 				)
 			return actor
 		}
