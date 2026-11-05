@@ -70,6 +70,7 @@ for (const migration of [
 	"20261103130000_transaction_document_archive.sql",
 	"20261104010000_add_ap_voucher_payment_proofs.sql",
 	"20261105090000_supplier_company_ownership.sql",
+	"20261105100000_company_bi_dashboards.sql",
 ]) {
 	await db.execute(
 		sql.raw(readFileSync(new URL(`./migrations/${migration}`, import.meta.url), "utf8"))

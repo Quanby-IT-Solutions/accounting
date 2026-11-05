@@ -93,12 +93,21 @@ export class FreshActorGuard implements CanActivate {
 			isPasswordChange ||
 			(request.method === "PATCH" && pathname === ownPath) ||
 			(request.method === "POST" && pathname === `${ownPath}/esign`)
+		// This POST only records an export audit/snapshot; it never changes accounting data.
+		// Require the fresh company and BI grant here even if handler metadata is absent.
+		const isCompanyBiExport =
+			request.method === "POST" && pathname === "/bi-analytics/company-dashboard/export"
+		if (isCompanyBiExport) {
+			if (!actor.companyId) throw new ForbiddenException("Company workspace access is required")
+			await assertActionPageAccess(actor, { routes: ["/accounting/bi-analytics"] }, request)
+		}
 		if (
 			!["GET", "HEAD", "OPTIONS"].includes(request.method) &&
 			!actor.isAdmin &&
 			!canWriteCompanyAccounting(actor) &&
 			!isPlatformAdministrator(actor.id) &&
-			!isOwnAccountChange
+			!isOwnAccountChange &&
+			!isCompanyBiExport
 		) {
 			throw new ForbiddenException("This account has read-only company access")
 		}

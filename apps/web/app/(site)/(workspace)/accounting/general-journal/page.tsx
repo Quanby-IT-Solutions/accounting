@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react"
 import type { Route } from "next"
 import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 import { toast } from "sonner"
 
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
@@ -159,18 +160,24 @@ function getErrorMessage(error: unknown, fallback: string) {
 }
 
 export default function GeneralJournalPage() {
+	const searchParams = useSearchParams()
+	const sourceSearch = searchParams.get("search") ?? ""
 	const { data: session } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const canWriteAccounting = currentRole === "super_administrator" || currentRole === "accountant"
 	const userId = (session?.user as { id?: string } | undefined)?.id
 
 	const [statusFilter, setStatusFilter] = useState<StatusFilter>("All")
-	const [search, setSearch] = useState("")
+	const [search, setSearch] = useState(sourceSearch)
 	const [generatedOnly, setGeneratedOnly] = useState(false)
 	const [page, setPage] = useState(1)
 	const [pageSize, setPageSize] = useState(10)
 	const [selectedId, setSelectedId] = useState<number | null>(null)
 	const [reverseReason, setReverseReason] = useState("")
+	useEffect(() => {
+		setSearch(sourceSearch)
+		setPage(1)
+	}, [sourceSearch])
 
 	const [isCreateOpen, setIsCreateOpen] = useState(false)
 	const [formMode, setFormMode] = useState<"create" | "edit">("create")

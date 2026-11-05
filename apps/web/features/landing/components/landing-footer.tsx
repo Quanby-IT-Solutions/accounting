@@ -15,11 +15,12 @@ const offices = [
 
 const explore = [
 	{ label: "Platform", href: "#overview" },
-	{ label: "Solutions", href: "#invoice" },
+	{ label: "BIR preparation", href: "#bir-preparation" },
 	{ label: "Capabilities", href: "#features" },
 	{ label: "How it works", href: "#how-it-works" },
 	{ label: "FAQs", href: "#faqs" },
-	{ label: "Privacy", href: "/privacy" },
+	{ label: "Pricing & onboarding", href: "#pricing" },
+	{ label: "Privacy enquiries", href: "mailto:inquiries@quanbyit.com?subject=Privacy%20enquiry" },
 ]
 
 const socials = [
@@ -95,7 +96,8 @@ export function LandingFooter() {
 							<QAccountingBrand />
 						</a>
 						<p className={styles.description}>
-							A clearer workspace for invoicing, computerized accounting, and BIR form preparation.
+							Connected accounting for Philippine businesses. Manage sales, purchases, payments,
+							books, and BIR form drafts in one workspace.
 						</p>
 						<address className={styles.addresses}>
 							{offices.map(office => (

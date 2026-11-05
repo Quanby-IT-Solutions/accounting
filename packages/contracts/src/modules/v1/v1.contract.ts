@@ -13,6 +13,7 @@ import {
 	biDashboardWidgetsContract,
 	biKpisContract,
 } from "./bi-analytics/bi-analytics.contract.js"
+import { companyBiDashboardContract } from "./bi-analytics/company-bi.contract.js"
 import {
 	billingCollectionsContract,
 	billingRecordsContract,
@@ -101,6 +102,7 @@ export const v1Contract = oc.prefix("/v1").router(
 		users: usersContract,
 		arInvoices: arInvoicesContract,
 		biDashboard: biDashboardContract,
+		companyBiDashboard: companyBiDashboardContract,
 		biDashboardWidgets: biDashboardWidgetsContract,
 		biKpis: biKpisContract,
 		biAnnotations: biAnnotationsContract,

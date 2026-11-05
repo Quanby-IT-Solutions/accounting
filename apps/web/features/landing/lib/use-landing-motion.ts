@@ -5,9 +5,13 @@ import { useEffect, useState, type RefObject } from "react"
 export const LANDING_SECTIONS = [
 	{ id: "home", label: "Welcome" },
 	{ id: "overview", label: "Platform" },
-	{ id: "invoice", label: "Invoicing" },
-	{ id: "features", label: "Capabilities" },
 	{ id: "how-it-works", label: "How it works" },
+	{ id: "features", label: "Capabilities" },
+	{ id: "bir-preparation", label: "BIR preparation" },
+	{ id: "who-its-for", label: "Who it serves" },
+	{ id: "team-access", label: "Team access" },
+	{ id: "product-in-practice", label: "Product in practice" },
+	{ id: "pricing", label: "Pricing" },
 	{ id: "faqs", label: "Questions" },
 	{ id: "get-started", label: "Get started" },
 	{ id: "contact", label: "Contact" },
@@ -33,9 +37,7 @@ export function useLandingMotion(
 		const updatePosition = () => {
 			frame = 0
 			const sections = Array.from(
-				scroller.querySelectorAll<HTMLElement>(
-					":scope > main > section, :scope > main #invoice, :scope > footer"
-				)
+				scroller.querySelectorAll<HTMLElement>(":scope > main > section, :scope > footer")
 			)
 			const readingEdge = scroller.getBoundingClientRect().top + header.offsetHeight + 32
 			let current = sections[0]?.id ?? "home"

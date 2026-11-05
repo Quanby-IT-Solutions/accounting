@@ -1026,7 +1026,9 @@ export function ReceiptsPage() {
 	const router = useRouter()
 	const searchParams = useSearchParams()
 	const currentRole = extractAppRoleOrDefault(session?.user)
-	const [search, setSearch] = useState("")
+	const sourceSearch = searchParams.get("search") ?? ""
+	const [search, setSearch] = useState(sourceSearch)
+	useEffect(() => setSearch(sourceSearch), [sourceSearch])
 	const [statusFilter, setStatusFilter] = useState<(typeof statusTabs)[number]>("all")
 	const [selectedId, setSelectedId] = useState<number | null>(null)
 	const [receiptFilePaymentId, setReceiptFilePaymentId] = useState<number | null>(null)

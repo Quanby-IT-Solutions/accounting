@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import Image from "next/image"
 import Link from "next/link"
 import { useTheme } from "next-themes"
 
@@ -8,17 +9,18 @@ import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 
 import { useLandingMotion } from "../lib/use-landing-motion"
 import styles from "./accounting-landing.module.css"
+import { ConnectedLandingSections } from "./connected-landing-sections"
+import { LandingBuyingSections } from "./landing-buying-sections"
 import { LandingFooter } from "./landing-footer"
-import { HeroScene, LandingOptionB } from "./landing-option-b"
 
 const navigation = [
 	{ label: "Platform", href: "#overview" },
-	{ label: "Solutions", href: "#invoice" },
-	{ label: "Capabilities", href: "#features" },
-	{ label: "FAQs", href: "#faqs" },
+	{ label: "How it works", href: "#how-it-works" },
+	{ label: "BIR preparation", href: "#bir-preparation" },
+	{ label: "Pricing", href: "#pricing" },
 ]
 
-function Arrow({ diagonal = false }: { diagonal?: boolean }) {
+function Arrow() {
 	return (
 		<svg
 			viewBox="0 0 24 24"
@@ -29,7 +31,7 @@ function Arrow({ diagonal = false }: { diagonal?: boolean }) {
 			strokeLinejoin="round"
 			aria-hidden="true"
 		>
-			<path d={diagonal ? "M6 18 18 6M6 6h12v12" : "M4 12h16m-6-6 6 6-6 6"} />
+			<path d="M4 12h16m-6-6 6 6-6 6" />
 		</svg>
 	)
 }
@@ -41,8 +43,9 @@ export function AccountingLanding() {
 	const scrollRef = useRef<HTMLDivElement>(null)
 	const headerRef = useRef<HTMLElement>(null)
 	const activeSection = useLandingMotion(scrollRef, headerRef)
+
 	useEffect(() => {
-		const desktop = window.matchMedia("(min-width: 981px)")
+		const desktop = window.matchMedia("(min-width: 1101px)")
 		const closeDesktopMenu = () => {
 			if (desktop.matches) setMenuOpen(false)
 		}
@@ -56,17 +59,20 @@ export function AccountingLanding() {
 			ref={scrollRef}
 			data-landing-scroll=""
 			role="region"
-			aria-label="Quanby Computerized Accounting System website"
+			aria-label="Quanby accounting website"
 			tabIndex={0}
 		>
 			<a className={styles.skipLink} href="#main">
 				Skip to main content
 			</a>
-			<p className={styles.announcementWrap}>
-				<a className={styles.announcement} href="#features">
-					Automated drafts for all 21 BIR forms
+			<div className={styles.announcementWrap}>
+				<a className={styles.announcement} href="#bir-preparation">
+					<span className={styles.statusDot} />
+					Philippine accounting, connected.
+					<span className={styles.announcementDetail}>21 supported BIR form drafts</span>
+					<Arrow />
 				</a>
-			</p>
+			</div>
 			<header
 				className={styles.header}
 				ref={headerRef}
@@ -82,10 +88,14 @@ export function AccountingLanding() {
 					<a
 						href="#home"
 						className={styles.brand}
-						aria-label="Quanby Computerized Accounting System home"
+						aria-label="Quanby Accounting home"
 						onClick={() => setMenuOpen(false)}
 					>
-						<QAccountingBrand priority />
+						<QAccountingBrand compact priority />
+						<span className={styles.brandCopy}>
+							<strong>Quanby</strong>
+							<span>ACCOUNTING</span>
+						</span>
 					</a>
 					<nav className={styles.desktopNav} aria-label="Main navigation">
 						{navigation.map(item => (
@@ -133,6 +143,7 @@ export function AccountingLanding() {
 						</Link>
 						<Link href="/register" className={styles.getStarted}>
 							Get started
+							<Arrow />
 						</Link>
 						<button
 							type="button"
@@ -156,9 +167,9 @@ export function AccountingLanding() {
 						</button>
 					</div>
 				</div>
-				{menuOpen ? (
+				{menuOpen && (
 					<nav id="landing-mobile-nav" className={styles.mobileNav} aria-label="Mobile navigation">
-						{navigation.map(item => (
+						{[...navigation, { label: "FAQs", href: "#faqs" }].map(item => (
 							<a key={item.href} href={item.href} onClick={() => setMenuOpen(false)}>
 								{item.label}
 								<Arrow />
@@ -172,39 +183,114 @@ export function AccountingLanding() {
 							Get started
 							<Arrow />
 						</Link>
+						<button
+							type="button"
+							onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+						>
+							Switch color theme
+							<Arrow />
+						</button>
 					</nav>
-				) : null}
+				)}
 			</header>
-
 			<main id="main" tabIndex={-1}>
 				<section className={styles.hero} aria-labelledby="hero-title" id="home">
 					<div className={styles.heroGrid}>
 						<div className={styles.heroContent}>
+							<p className={styles.eyebrow}>
+								<span />
+								CONNECTED ACCOUNTING. BUILT FOR THE PHILIPPINES.
+							</p>
 							<h1 id="hero-title">
-								<span className={styles.heroSaleLine}>
-									<span>Every sale.</span> <span>Every peso.</span>
-								</span>
-								<span className={styles.heroTitleSecond}>Accounted for.</span>
+								Every sale.
+								<br />
+								Every peso.
+								<br />
+								<span>Accounted for.</span>
 							</h1>
 							<p className={styles.heroSubtitle}>
-								Record sales, keep the books, and prepare supported BIR forms in one workspace.
+								Manage sales, purchases, payments, books, and BIR form drafts in one accounting
+								workspace built for Philippine businesses.
 							</p>
-							<div className={styles.signupBar}>
-								<Link href="/register" className={styles.signupPrompt}>
-									Create your company account
-								</Link>
-								<Link href="/register" className={styles.signupAction}>
+							<div className={styles.heroActions}>
+								<Link href="/register" className={styles.primaryButton}>
 									Get started
+									<Arrow />
 								</Link>
+								<a href="#how-it-works" className={styles.textLink}>
+									See how it connects<span aria-hidden="true">↘</span>
+								</a>
 							</div>
-							<p className={styles.heroNote}>Built for Philippine businesses</p>
+							<p className={styles.heroNote}>Your daily records. A clearer picture.</p>
 						</div>
-						<HeroScene />
+						<figure className={styles.productStage}>
+							<div className={styles.stageTop}>
+								<span>
+									<i /> YOUR BUSINESS, AT A GLANCE
+								</span>
+								<span>01 / WORKSPACE</span>
+							</div>
+							<div className={styles.browserFrame}>
+								<div className={styles.browserBar}>
+									<span className={styles.windowDots}>
+										<i />
+										<i />
+										<i />
+									</span>
+									<span>Quanby / Dashboard</span>
+									<span className={styles.demoBadge}>Demo company</span>
+								</div>
+								<Image
+									src="/landing/dashboard-page.png"
+									alt="Actual Quanby dashboard with demonstration company data showing sales, outstanding balances, sales analytics, and an accounting calendar."
+									width={1905}
+									height={1099}
+									sizes="(max-width: 900px) 94vw, 58vw"
+									preload
+									className={styles.dashboardLight}
+								/>
+								<Image
+									src="/landing/dashboard-page-dark.png"
+									alt="Actual Quanby dashboard in dark mode with demonstration company sales, outstanding balances, sales analytics, and an accounting calendar."
+									width={1905}
+									height={1099}
+									sizes="(max-width: 900px) 94vw, 58vw"
+									className={styles.dashboardDark}
+								/>
+							</div>
+							<figcaption className={styles.stageCaption}>
+								<span>Actual product. Demonstration data.</span>
+								<a href="#features">
+									Meet your workspace
+									<Arrow />
+								</a>
+							</figcaption>
+							<div className={styles.connectedNote}>
+								<span aria-hidden="true">↳</span>
+								<p>
+									From the first entry
+									<br />
+									<strong>to the bigger picture.</strong>
+								</p>
+							</div>
+						</figure>
+					</div>
+					<div className={styles.heroRail}>
+						<span>ONE CONNECTED WORKSPACE</span>
+						<ul>
+							<li>Sales & purchases</li>
+							<li>Payments & balances</li>
+							<li>Books & reports</li>
+							<li>BIR form drafts</li>
+						</ul>
+						<a href="#overview" aria-label="Discover the business benefits">
+							Scroll to discover<span aria-hidden="true">↓</span>
+						</a>
 					</div>
 				</section>
-				<LandingOptionB />
+				<ConnectedLandingSections />
+				<LandingBuyingSections />
 			</main>
-
 			<LandingFooter />
 		</div>
 	)

@@ -23,6 +23,7 @@ const activeAccountingContract = {
 	biDashboard: v1Contract.biDashboard,
 	biDashboardWidgets: v1Contract.biDashboardWidgets,
 	biKpis: v1Contract.biKpis,
+	companyBiDashboard: v1Contract.companyBiDashboard,
 	billingCollections: v1Contract.billingCollections,
 	billingRecords: v1Contract.billingRecords,
 	birForms: v1Contract.birForms,

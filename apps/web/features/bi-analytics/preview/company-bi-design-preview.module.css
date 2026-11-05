@@ -1,0 +1,91 @@
+.previewBanner {
+	border-bottom: 1px solid var(--workspace-border);
+	background: color-mix(in srgb, var(--primary) 5%, var(--card));
+	padding: 16px 32px;
+}
+
+.previewIntro {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 6px 14px;
+	font-size: 12px;
+}
+
+.previewIntro strong {
+	color: var(--primary);
+}
+.previewIntro span,
+.previewHint {
+	color: var(--muted-foreground);
+}
+
+.controls {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px;
+	margin-top: 12px;
+}
+
+.controls label {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	font-size: 11px;
+}
+.controls select {
+	min-height: 30px;
+	max-width: 190px;
+	border: 1px solid var(--border);
+	border-radius: 7px;
+	background: var(--card);
+	padding: 4px 8px;
+	color: var(--foreground);
+	font-size: 11px;
+}
+
+.diagnostics {
+	border-inline-start: 1px solid var(--border);
+	padding-inline-start: 12px;
+	font-size: 11px;
+}
+.diagnostics strong {
+	color: var(--primary);
+	font-size: 16px;
+	font-variant-numeric: tabular-nums;
+}
+.diagnostics span {
+	display: block;
+	color: var(--muted-foreground);
+	font-size: 10px;
+}
+.previewHint {
+	margin-top: 10px;
+	font-size: 10px;
+	line-height: 1.6;
+}
+.search {
+	width: 100%;
+	border: 1px solid var(--border);
+	border-radius: 999px;
+	background: var(--muted);
+	padding: 9px 16px;
+	font-size: 12px;
+}
+
+@media (max-width: 767px) {
+	.previewBanner {
+		padding: 14px 16px;
+	}
+	.controls {
+		gap: 10px;
+	}
+	.controls label {
+		flex-wrap: wrap;
+	}
+	.diagnostics {
+		border: 0;
+		padding: 0;
+	}
+}
