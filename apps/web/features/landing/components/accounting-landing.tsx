@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useTheme } from "next-themes"
 
@@ -9,7 +9,8 @@ import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 import { useLandingMotion } from "../lib/use-landing-motion"
 import styles from "./accounting-landing.module.css"
 import { LandingFooter } from "./landing-footer"
-import { HeroScene, LandingOptionB } from "./landing-option-b"
+import { LandingHeroPreview } from "./landing-hero-preview"
+import { LandingOptionB } from "./landing-option-b"
 
 const navigation = [
 	{ label: "Platform", href: "#overview" },
@@ -41,6 +42,14 @@ export function AccountingLanding() {
 	const scrollRef = useRef<HTMLDivElement>(null)
 	const headerRef = useRef<HTMLElement>(null)
 	const activeSection = useLandingMotion(scrollRef, headerRef)
+	useEffect(() => {
+		const desktop = window.matchMedia("(min-width: 851px)")
+		const closeDesktopMenu = () => {
+			if (desktop.matches) setMenuOpen(false)
+		}
+		desktop.addEventListener("change", closeDesktopMenu)
+		return () => desktop.removeEventListener("change", closeDesktopMenu)
+	}, [])
 
 	return (
 		<div
@@ -55,8 +64,10 @@ export function AccountingLanding() {
 				Skip to main content
 			</a>
 			<p className={styles.announcementWrap}>
-				<a className={styles.announcement} href="#features">
-					Automated drafts for all 21 BIR forms
+				<a className={styles.announcement} href="#overview">
+					<span className={styles.announcementLabel}>Made for your business</span>
+					<span>From everyday transactions to BIR form preparation</span>
+					<Arrow />
 				</a>
 			</p>
 			<header
@@ -77,7 +88,11 @@ export function AccountingLanding() {
 						aria-label="Quanby Computerized Accounting System home"
 						onClick={() => setMenuOpen(false)}
 					>
-						<QAccountingBrand priority />
+						<QAccountingBrand compact priority />
+						<span className={styles.brandCopy}>
+							<strong>Quanby</strong>
+							<span>Accounting System</span>
+						</span>
 					</a>
 					<nav className={styles.desktopNav} aria-label="Main navigation">
 						{navigation.map(item => (
@@ -123,11 +138,8 @@ export function AccountingLanding() {
 						<Link href="/login" className={styles.loginLink}>
 							Log in
 						</Link>
-						<a href="#scene" className={styles.seePlatform}>
-							See the platform
-						</a>
 						<Link href="/register" className={styles.getStarted}>
-							Get started
+							Get started <Arrow />
 						</Link>
 						<button
 							type="button"
@@ -163,7 +175,7 @@ export function AccountingLanding() {
 							Log in
 							<Arrow />
 						</Link>
-						<a href="#scene" onClick={() => setMenuOpen(false)}>
+						<a href="#overview" onClick={() => setMenuOpen(false)}>
 							See the platform
 							<Arrow />
 						</a>
@@ -179,24 +191,58 @@ export function AccountingLanding() {
 				<section className={styles.hero} aria-labelledby="hero-title" id="home">
 					<div className={styles.heroGrid}>
 						<div className={styles.heroContent}>
+							<p className={styles.eyebrow}>
+								<span aria-hidden="true" /> Your business, in balance
+							</p>
 							<h1 id="hero-title">
-								<span className={styles.heroSaleLine}>Every sale. Every peso.</span>
+								<span>Every sale.</span>
+								<span>Every peso.</span>
 								<span className={styles.heroTitleSecond}>Accounted for.</span>
 							</h1>
 							<p className={styles.heroSubtitle}>
-								Record sales, keep the books, and prepare supported BIR forms in one workspace.
+								Bring your invoices, payments, books, and BIR form preparation into one clear
+								workspace.
 							</p>
-							<div className={styles.signupBar}>
-								<Link href="/register" className={styles.signupPrompt}>
-									Create your company account
+							<div className={styles.heroActions}>
+								<Link href="/register" className={styles.heroPrimary}>
+									Create your workspace <Arrow />
 								</Link>
-								<Link href="/register" className={styles.signupAction}>
-									Get started
-								</Link>
+								<a href="#overview" className={styles.heroSecondary}>
+									Explore the platform <Arrow diagonal />
+								</a>
 							</div>
-							<p className={styles.heroNote}>Built for Philippine businesses</p>
+							<p className={styles.heroNote}>
+								<svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+									<path
+										d="m5 10 3 3 7-7"
+										stroke="currentColor"
+										strokeWidth="1.7"
+										strokeLinecap="round"
+										strokeLinejoin="round"
+									/>
+								</svg>
+								Built for Philippine businesses
+							</p>
 						</div>
-						<HeroScene />
+						<LandingHeroPreview />
+					</div>
+					<div className={styles.workflowRail}>
+						<p>
+							One workspace.
+							<br />
+							<strong>A clearer way forward.</strong>
+						</p>
+						<ol>
+							<li>
+								<span>01</span> Invoice &amp; collect
+							</li>
+							<li>
+								<span>02</span> Keep your books
+							</li>
+							<li>
+								<span>03</span> Prepare &amp; review
+							</li>
+						</ol>
 					</div>
 				</section>
 				<LandingOptionB />

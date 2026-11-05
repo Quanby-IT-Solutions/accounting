@@ -5,6 +5,7 @@ import Link from "next/link"
 import {
 	BookOpen,
 	Building,
+	ChartLineData01Icon,
 	CloudServerIcon,
 	File01Icon,
 	Globe02Icon,
@@ -45,136 +46,14 @@ function SampleMark() {
 	return <p className={styles.sample}>Sample</p>
 }
 
-const moduleSlugs = [
-	"sales-invoice",
-	"payments",
-	"general-journal",
-	"general-ledger",
-	"financial-statements",
-	"bir-reports",
-	"x-reading",
-	"audit-trail",
-] as const
-
 const tabs = [
-	{ id: "invoicing", label: "Invoicing" },
-	{ id: "books", label: "Books" },
-	{ id: "compliance", label: "Compliance" },
-	{ id: "reports", label: "Reports" },
+	{ id: "invoicing", label: "Invoicing", icon: Invoice01Icon },
+	{ id: "books", label: "Books of accounts", icon: BookOpen },
+	{ id: "compliance", label: "BIR compliance", icon: File01Icon },
+	{ id: "reports", label: "Reports", icon: ChartLineData01Icon },
 ] as const
 
 type TabId = (typeof tabs)[number]["id"]
-
-export function HeroScene() {
-	return (
-		<div className={styles.sceneWrap}>
-			<div
-				id="scene"
-				className={styles.canvas}
-				aria-label="Sample path from a receipt to a BIR draft"
-			>
-				<ul className={styles.floaters} aria-hidden="true">
-					<li>OR extracted</li>
-					<li>Posted to ledger</li>
-					<li>Ready for review</li>
-				</ul>
-				<article className={`${styles.flowCard} ${styles.receipt}`}>
-					<SampleMark />
-					<h2>Capture source document</h2>
-					<p className={styles.muted}>Sample official receipt · {invoice.documentNo}</p>
-					<dl>
-						<div>
-							<dt>Vendor</dt>
-							<dd>Sample company</dd>
-						</div>
-						<div>
-							<dt>TIN</dt>
-							<dd>Sample TIN</dd>
-						</div>
-						{sampleLines.map(line => (
-							<div key={line.description}>
-								<dt>{line.description}</dt>
-								<dd>{money(line.amount)}</dd>
-							</div>
-						))}
-						<div>
-							<dt>VATable sales</dt>
-							<dd>{money(invoice.vatableSales)}</dd>
-						</div>
-						<div>
-							<dt>VAT 12%</dt>
-							<dd>{money(invoice.outputVat)}</dd>
-						</div>
-						<div>
-							<dt>Total</dt>
-							<dd>{money(invoice.netAmount)}</dd>
-						</div>
-					</dl>
-				</article>
-				<span className={styles.arrow} aria-hidden="true">
-					→
-				</span>
-				<article className={styles.flowCard}>
-					<SampleMark />
-					<h2>Journal entry</h2>
-					<table>
-						<tbody>
-							<tr>
-								<th scope="row">Debit Cash</th>
-								<td>{money(invoice.netAmount)}</td>
-							</tr>
-							<tr>
-								<th scope="row">Credit Sales</th>
-								<td>{money(invoice.vatableSales)}</td>
-							</tr>
-							<tr>
-								<th scope="row">Credit Output VAT</th>
-								<td>{money(invoice.outputVat)}</td>
-							</tr>
-							<tr>
-								<th scope="row">Balance</th>
-								<td>0.00</td>
-							</tr>
-						</tbody>
-					</table>
-					<p className={styles.note}>Sample cash receipt entry. Not a posted company journal.</p>
-				</article>
-				<span className={styles.arrow} aria-hidden="true">
-					→
-				</span>
-				<article className={`${styles.flowCard} ${styles.birCard}`}>
-					<SampleMark />
-					<p className={styles.goldBadge}>Auto-filled</p>
-					<h2>BIR 2550Q</h2>
-					<table>
-						<tbody>
-							<tr className={styles.filled}>
-								<th scope="row">VATable sales</th>
-								<td>{money(invoice.vatableSales)}</td>
-							</tr>
-							<tr className={styles.filled}>
-								<th scope="row">Output VAT</th>
-								<td>{money(invoice.outputVat)}</td>
-							</tr>
-							<tr className={styles.filled}>
-								<th scope="row">Total amount</th>
-								<td>{money(invoice.netAmount)}</td>
-							</tr>
-						</tbody>
-					</table>
-					<p className={styles.ok}>Balanced</p>
-					<p className={styles.muted}>Sample draft for review. Not filed with BIR.</p>
-				</article>
-			</div>
-			<ul className={styles.moduleStrip} aria-label="Workspace modules">
-				{moduleSlugs.flatMap(slug => {
-					const entry = ACCOUNTING_MODULES.find(item => item.slug === slug)
-					return entry ? [<li key={entry.slug}>{entry.shortTitle}</li>] : []
-				})}
-			</ul>
-		</div>
-	)
-}
 
 function InvoicePanel() {
 	return (
@@ -416,55 +295,114 @@ function ReportsPanel() {
 	)
 }
 
+function SectionHeading({
+	eyebrow,
+	title,
+	description,
+	id,
+}: {
+	eyebrow: string
+	title: string
+	description: string
+	id: string
+}) {
+	return (
+		<div className={styles.sectionHeading} data-landing-reveal="">
+			<p className={styles.eyebrow}>
+				<span aria-hidden="true" />
+				{eyebrow}
+			</p>
+			<h2 id={id}>{title}</h2>
+			<p className={styles.lede}>{description}</p>
+		</div>
+	)
+}
+
 function SystemTabs() {
 	const baseId = useId()
 	const [tab, setTab] = useState<TabId>("invoicing")
 	return (
 		<section id="overview" className={styles.section} aria-labelledby="system-title">
 			<div className={styles.inner}>
-				<h2 id="system-title">One system for your books.</h2>
-				<p className={styles.lede}>From receipt to BIR filing, without the spreadsheets.</p>
-				<div
-					id="invoice"
-					className={styles.tabList}
-					role="tablist"
-					aria-label="Product areas"
-					onKeyDown={event => {
-						if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return
-						event.preventDefault()
-						const index = tabs.findIndex(item => item.id === tab)
-						const delta = event.key === "ArrowRight" ? 1 : -1
-						const next = tabs[(index + delta + tabs.length) % tabs.length]
-						if (!next) return
-						setTab(next.id)
-						document.getElementById(`${baseId}-${next.id}`)?.focus()
-					}}
-				>
-					{tabs.map(item => (
-						<button
-							key={item.id}
-							id={`${baseId}-${item.id}`}
-							type="button"
-							role="tab"
-							aria-selected={tab === item.id}
-							aria-controls={`${baseId}-panel-${item.id}`}
-							tabIndex={tab === item.id ? 0 : -1}
-							onClick={() => setTab(item.id)}
-						>
-							{item.label}
-						</button>
-					))}
-				</div>
-				<div
-					role="tabpanel"
-					id={`${baseId}-panel-${tab}`}
-					aria-labelledby={`${baseId}-${tab}`}
-					className={styles.tabPanel}
-				>
-					{tab === "invoicing" ? <InvoicePanel /> : null}
-					{tab === "books" ? <BooksPanel /> : null}
-					{tab === "compliance" ? <CompliancePanel /> : null}
-					{tab === "reports" ? <ReportsPanel /> : null}
+				<SectionHeading
+					eyebrow="The connected workspace"
+					id="system-title"
+					title="Your daily work, connected."
+					description="Invoicing, books, and BIR preparation. One place to see how it all adds up."
+				/>
+				<div className={styles.productFrame} data-landing-reveal="">
+					<div className={styles.previewBar}>
+						<span className={styles.previewBrand}>
+							<span aria-hidden="true">Q</span> Accounting workspace
+						</span>
+						<span className={styles.previewStatus}>
+							<i aria-hidden="true" /> Sample workspace
+						</span>
+					</div>
+					<div
+						id="invoice"
+						className={styles.tabList}
+						role="tablist"
+						aria-label="Product areas"
+						onKeyDown={event => {
+							if (
+								!(event.target instanceof HTMLElement) ||
+								event.target.getAttribute("role") !== "tab"
+							)
+								return
+							const index = tabs.findIndex(item => item.id === tab)
+							let nextIndex: number
+							switch (event.key) {
+								case "ArrowRight":
+									nextIndex = (index + 1) % tabs.length
+									break
+								case "ArrowLeft":
+									nextIndex = (index - 1 + tabs.length) % tabs.length
+									break
+								case "Home":
+									nextIndex = 0
+									break
+								case "End":
+									nextIndex = tabs.length - 1
+									break
+								default:
+									return
+							}
+							event.preventDefault()
+							const next = tabs[nextIndex]
+							if (!next) return
+							setTab(next.id)
+							document.getElementById(`${baseId}-${next.id}`)?.focus()
+						}}
+					>
+						{tabs.map(item => (
+							<button
+								key={item.id}
+								id={`${baseId}-${item.id}`}
+								type="button"
+								role="tab"
+								aria-selected={tab === item.id}
+								aria-controls={`${baseId}-panel-${item.id}`}
+								tabIndex={tab === item.id ? 0 : -1}
+								onClick={() => setTab(item.id)}
+							>
+								<HugeiconsIcon icon={item.icon} aria-hidden="true" />
+								{item.label}
+							</button>
+						))}
+					</div>
+					<div
+						role="tabpanel"
+						tabIndex={0}
+						id={`${baseId}-panel-${tab}`}
+						aria-labelledby={`${baseId}-${tab}`}
+						className={styles.tabPanel}
+					>
+						{tab === "invoicing" ? <InvoicePanel /> : null}
+						{tab === "books" ? <BooksPanel /> : null}
+						{tab === "compliance" ? <CompliancePanel /> : null}
+						{tab === "reports" ? <ReportsPanel /> : null}
+					</div>
 				</div>
 			</div>
 		</section>
@@ -481,9 +419,12 @@ function Bento() {
 	return (
 		<section id="features" className={styles.section} aria-labelledby="bento-title">
 			<div className={styles.inner}>
-				<h2 id="bento-title" className={styles.srOnly}>
-					Books, BIR drafts, numbers, deadlines, and the audit trail
-				</h2>
+				<SectionHeading
+					eyebrow="Clarity in every detail"
+					id="bento-title"
+					title="Less searching. More understanding."
+					description="See the records behind your numbers, the next deadline, and the work already done."
+				/>
 				<div className={styles.bento}>
 					<article className={styles.bentoCard}>
 						<SampleMark />
@@ -558,7 +499,7 @@ function Bento() {
 					</article>
 					<article className={styles.bentoCard}>
 						<SampleMark />
-						<h3>Never miss a deadline</h3>
+						<h3>The next deadline, in view</h3>
 						<p>November 2026. Base dates for a sample non-eFPS filer.</p>
 						<div className={styles.calendar} aria-hidden="true">
 							{["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map(day => (
@@ -582,7 +523,7 @@ function Bento() {
 					</article>
 					<article className={styles.bentoCard}>
 						<SampleMark />
-						<h3>Every change on record</h3>
+						<h3>A trail you can follow</h3>
 						<p>The audit trail can store the actor, time, and source that were available.</p>
 						<ul className={styles.audit}>
 							<li>
@@ -618,7 +559,11 @@ function Industries() {
 		<section className={styles.navy} aria-labelledby="industries-title">
 			<div className={styles.innerNavy}>
 				<div>
-					<h2 id="industries-title">Built for how Philippine businesses work.</h2>
+					<p className={styles.eyebrow}>Made for the way you work</p>
+					<h2 id="industries-title">
+						Philippine businesses.
+						<br />A shared ambition.
+					</h2>
 					<p>
 						Use one workspace for sales documents, the books, and supported BIR form drafts. Branch
 						records are available when you maintain more than one location.
@@ -631,7 +576,14 @@ function Industries() {
 							{tile.label}
 						</li>
 					))}
-					<li className={styles.formCount}>{formCount} BIR forms supported</li>
+					<li className={styles.formCount}>
+						<strong>{formCount}</strong>
+						<span>
+							BIR form drafts
+							<br />
+							in one workspace
+						</span>
+					</li>
 				</ul>
 			</div>
 		</section>
@@ -655,15 +607,20 @@ function HowItWorks() {
 	return (
 		<section id="how-it-works" className={styles.section} aria-labelledby="steps-title">
 			<div className={styles.inner}>
-				<h2 id="steps-title">How it works</h2>
+				<SectionHeading
+					eyebrow="A clear path forward"
+					id="steps-title"
+					title="From the first record to the bigger picture."
+					description="Capture the details once, follow the connected records, and review the result."
+				/>
 				<ol className={styles.steps}>
 					<li>
-						<span>1</span>
+						<span>01</span>
 						<strong>Capture the document</strong>
 						<small>Sample invoice {invoice.documentNo}</small>
 						<Thumb
 							rows={[
-								...sampleLines.slice(0, 3).map(line => ({
+								...sampleLines.map(line => ({
 									label: line.description,
 									value: money(line.amount),
 								})),
@@ -672,7 +629,7 @@ function HowItWorks() {
 						/>
 					</li>
 					<li>
-						<span>2</span>
+						<span>02</span>
 						<strong>Review the journal</strong>
 						<small>Debit cash, credit sales and VAT</small>
 						<Thumb
@@ -685,7 +642,7 @@ function HowItWorks() {
 						/>
 					</li>
 					<li>
-						<span>3</span>
+						<span>03</span>
 						<strong>Prepare the BIR draft</strong>
 						<small>2550Q sample fields</small>
 						<Thumb
@@ -697,7 +654,7 @@ function HowItWorks() {
 						/>
 					</li>
 					<li>
-						<span>4</span>
+						<span>04</span>
 						<strong>Export for review</strong>
 						<small>Filing stays a separate step</small>
 						<Thumb
@@ -718,37 +675,40 @@ function Deployment() {
 	return (
 		<section className={styles.section} aria-labelledby="deploy-title">
 			<div className={styles.inner}>
-				<h2 id="deploy-title" className={styles.srOnly}>
-					Deployment and access
-				</h2>
+				<SectionHeading
+					eyebrow="A fit for your business"
+					id="deploy-title"
+					title="Your workspace. Your setup."
+					description="Choose the installation that suits your business, with access shaped around your team."
+				/>
 				<ul className={styles.deploy}>
 					<li>
 						<span className={styles.deployIcon}>
 							<HugeiconsIcon icon={CloudServerIcon} aria-hidden="true" />
 						</span>
 						<strong>Cloud</strong>
-						<p>The web workspace has a documented cloud installation.</p>
+						<p>Work in a hosted web workspace.</p>
 					</li>
 					<li>
 						<span className={styles.deployIcon}>
 							<HugeiconsIcon icon={ServerStack01Icon} aria-hidden="true" />
 						</span>
 						<strong>On-premise</strong>
-						<p>An on-premise installation is documented for the same workspace.</p>
+						<p>Run the workspace on infrastructure you manage.</p>
 					</li>
 					<li>
 						<span className={styles.deployIcon}>
 							<HugeiconsIcon icon={Globe02Icon} aria-hidden="true" />
 						</span>
 						<strong>Hybrid</strong>
-						<p>Hybrid storage can keep a local copy and an S3 copy.</p>
+						<p>Keep local and S3 copies of your stored files.</p>
 					</li>
 					<li>
 						<span className={styles.deployIcon}>
 							<HugeiconsIcon icon={ShieldUserIcon} aria-hidden="true" />
 						</span>
 						<strong>Role-based access</strong>
-						<p>Assigned permissions decide which pages and actions are available.</p>
+						<p>Give each team member access to the pages and actions they need.</p>
 						<ul className={styles.roles}>
 							{QUANBY_APP_ROLES.map(role => (
 								<li key={role}>{APP_ROLE_LABELS[role]}</li>
@@ -801,8 +761,16 @@ function Faq() {
 		<section id="faqs" className={styles.section} aria-labelledby="faq-title">
 			<div className={styles.faqGrid}>
 				<div>
-					<h2 id="faq-title">FAQ</h2>
-					<p>Answers about the workspace, books, and BIR form drafts.</p>
+					<p className={styles.eyebrow}>Good questions</p>
+					<h2 id="faq-title">
+						A few things,
+						<br />
+						answered.
+					</h2>
+					<p>Get to know your workspace before you get started.</p>
+					<a className={styles.faqContact} href="mailto:inquiries@quanbyit.com">
+						Talk to our team <span aria-hidden="true">↗</span>
+					</a>
 				</div>
 				<div className={styles.accordion}>
 					{faqs.map((item, index) => {
@@ -819,8 +787,10 @@ function Faq() {
 										aria-controls={panelId}
 										onClick={() => setOpen(expanded ? -1 : index)}
 									>
-										{item.question}
-										<span aria-hidden="true">{expanded ? "–" : "+"}</span>
+										<span>{item.question}</span>
+										<span className={styles.accordionIcon} aria-hidden="true">
+											{expanded ? "–" : "+"}
+										</span>
 									</button>
 								</h3>
 								<div id={panelId} role="region" aria-labelledby={buttonId} hidden={!expanded}>
@@ -840,11 +810,23 @@ function Closing() {
 		<section id="get-started" className={styles.close} aria-labelledby="close-title">
 			<div className={styles.closeInner}>
 				<div>
-					<h2 id="close-title">Get your books BIR-ready.</h2>
-					<p>Create your company workspace and prepare supported BIR form drafts for review.</p>
+					<p className={styles.eyebrow}>Bring it all together</p>
+					<h2 id="close-title">
+						Make room for
+						<br />
+						<span>clearer books.</span>
+					</h2>
+					<p>
+						Give your records a home. Bring invoicing, your books, and BIR preparation into one
+						connected workspace.
+					</p>
 					<div className={styles.closeActions}>
-						<Link href="/register">Get started</Link>
-						<a href="#scene">See the platform</a>
+						<Link href="/register">
+							Create your workspace <span aria-hidden="true">↗</span>
+						</Link>
+						<a href="#overview">
+							Explore the platform <span aria-hidden="true">→</span>
+						</a>
 					</div>
 				</div>
 				<article className={styles.floatReceipt} aria-label="Sample receipt">
@@ -852,7 +834,7 @@ function Closing() {
 					<strong>Receipt {invoice.documentNo}</strong>
 					<p>{invoice.customerName}</p>
 					<dl>
-						{sampleLines.slice(0, 4).map(line => (
+						{sampleLines.map(line => (
 							<div key={line.description}>
 								<dt>{line.description}</dt>
 								<dd>{money(line.amount)}</dd>

@@ -10,20 +10,31 @@ export function LandingPageSkeleton() {
 				Loading Quanby Computerized Accounting System
 			</span>
 			<div className={styles.shell} aria-busy="true" data-loading-layout="landing">
-				<div className={styles.announcementWrap} aria-hidden="true">
-					<Skeleton className="h-8 w-80 max-w-full rounded-full" />
+				<div
+					className={`${styles.announcementWrap} flex min-h-9 items-center justify-center px-4 py-3`}
+					aria-hidden="true"
+				>
+					<Skeleton className="h-3 w-96 max-w-full rounded-sm" />
 				</div>
 				<header className={styles.header} aria-hidden="true">
 					<div className={styles.navInner}>
-						<QAccountingBrand />
-						<div className="hidden gap-4 md:flex">
+						<span className={styles.brand}>
+							<QAccountingBrand compact />
+							<span className={styles.brandCopy}>
+								<strong>Quanby</strong>
+								<span>Accounting System</span>
+							</span>
+						</span>
+						<div className={styles.desktopNav}>
 							{[0, 1, 2, 3].map(index => (
 								<Skeleton key={index} className="h-4 w-16" />
 							))}
 						</div>
-						<div className="flex justify-end gap-2">
-							<Skeleton className="size-9 rounded-full" />
-							<Skeleton className="h-9 w-24 rounded-full" />
+						<div className={styles.navActions}>
+							<Skeleton className="size-10 rounded-lg" />
+							<Skeleton className="h-4 w-10 rounded-sm" />
+							<Skeleton className="hidden h-10 w-32 rounded-lg min-[561px]:block" />
+							<Skeleton className="size-10 rounded-lg min-[851px]:hidden" />
 						</div>
 					</div>
 				</header>
@@ -31,6 +42,7 @@ export function LandingPageSkeleton() {
 					<section className={styles.hero}>
 						<div className={styles.heroGrid}>
 							<div className={styles.heroContent}>
+								<Skeleton className="mb-6 h-3 w-40 max-[850px]:mx-auto" />
 								<div className="space-y-3">
 									<Skeleton className="h-12 w-full" />
 									<Skeleton className="h-12 w-4/5" />
@@ -40,12 +52,12 @@ export function LandingPageSkeleton() {
 									<Skeleton className="h-4 w-full" />
 									<Skeleton className="h-4 w-4/5" />
 								</div>
-								<div className="mt-6 flex gap-3">
-									<Skeleton className="h-12 w-36 rounded-full" />
-									<Skeleton className="h-12 w-44 rounded-full" />
+								<div className={styles.heroActions}>
+									<Skeleton className="h-12 w-36 rounded-lg" />
+									<Skeleton className="h-12 w-44 rounded-lg" />
 								</div>
 							</div>
-							<Skeleton className="h-80 w-full rounded-2xl" />
+							<Skeleton className="h-[500px] w-full max-w-[620px] justify-self-center rounded-2xl min-[851px]:h-[600px]" />
 						</div>
 					</section>
 				</main>

@@ -33,12 +33,15 @@ export function useLandingMotion(
 		const updatePosition = () => {
 			frame = 0
 			const sections = Array.from(
-				scroller.querySelectorAll<HTMLElement>(":scope > main > section, :scope > footer")
+				scroller.querySelectorAll<HTMLElement>(
+					":scope > main > section, :scope > main #invoice, :scope > footer"
+				)
 			)
 			const readingEdge = scroller.getBoundingClientRect().top + header.offsetHeight + 32
 			let current = sections[0]?.id ?? "home"
 			for (const section of sections) {
-				if (section.getBoundingClientRect().top <= readingEdge) current = section.id
+				// Anchor scrolling rounds to whole pixels while layout positions can be fractional.
+				if (section.getBoundingClientRect().top <= readingEdge + 2) current = section.id
 				else break
 			}
 			setActiveSection(previous => (previous === current ? previous : current))
