@@ -178,23 +178,14 @@
 	grid-row: 1;
 	min-width: 0;
 	padding: 42px 38px 34px;
-	overflow: hidden;
-	border: 1px solid #ffffff1f;
-	border-radius: 22px;
-	background-color: #214984;
-	background-image:
-		linear-gradient(#ffffff09 1px, transparent 1px),
-		linear-gradient(90deg, #ffffff09 1px, transparent 1px);
-	background-size: 32px 32px;
-	color: #fff;
-	box-shadow: 0 16px 48px #1633610c;
+	color: var(--auth-foreground);
 }
 .eyebrow {
 	display: flex;
 	align-items: center;
 	gap: 8px;
 	margin: 0 0 26px;
-	color: #ffffffeb;
+	color: var(--auth-label);
 	font-size: 11px;
 	letter-spacing: 0.04em;
 	line-height: 1.6;
@@ -214,12 +205,12 @@
 	line-height: 1.12;
 }
 .marketing h2 span {
-	color: #c6dcfc;
+	color: var(--auth-primary-soft);
 }
 .intro {
 	max-width: 365px;
 	margin: 20px 0 0;
-	color: #ffffffde;
+	color: var(--auth-label);
 	font-size: 14px;
 	line-height: 1.75;
 }
@@ -236,7 +227,7 @@
 	grid-template-columns: 25px 1fr;
 	gap: 14px;
 	padding: 17px 0;
-	border-top: 1px solid #ffffff25;
+	border-top: 1px solid var(--auth-border);
 }
 .features li:not(:last-child)::before {
 	position: absolute;
@@ -244,7 +235,7 @@
 	bottom: -17px;
 	left: 11px;
 	width: 1px;
-	background: #ffffff25;
+	background: var(--auth-border);
 	content: "";
 }
 .features li:last-child {
@@ -255,10 +246,10 @@
 	width: 23px;
 	height: 23px;
 	place-items: center;
-	border: 1px solid #ffffff35;
+	border: 1px solid var(--auth-border);
 	border-radius: 6px;
-	background: #214984;
-	color: #d5e5fc;
+	background: transparent;
+	color: var(--auth-primary-soft);
 	font-size: 10px;
 	font-weight: 500;
 	font-variant-numeric: tabular-nums;
@@ -274,7 +265,7 @@
 .featureDescription {
 	max-width: 340px;
 	margin: 0;
-	color: #ffffffd6;
+	color: var(--auth-label);
 	font-size: 12px;
 	line-height: 1.8;
 }
@@ -315,17 +306,6 @@
 	border-color: #333337;
 	border-top-color: #93b9eb;
 	box-shadow: none;
-}
-:global(.dark) .marketing {
-	border-color: #2b2b2d;
-	background-color: #0d0d0f;
-	box-shadow: none;
-}
-:global(.dark) .featureNumber {
-	background: #0d0d0f;
-}
-:global(.dark) .marketing h2 span {
-	color: #93b9eb;
 }
 @media (max-width: 1000px) {
 	.content {
