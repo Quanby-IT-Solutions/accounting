@@ -10,7 +10,10 @@
 	--auth-primary-soft: #2457a1;
 	--auth-focus: #2457a1;
 	--login-card: #fff;
+	--login-grid-line: rgb(33 73 132 / 7%);
+	--login-grid-major: rgb(33 73 132 / 3%);
 	position: relative;
+	isolation: isolate;
 	display: flex;
 	min-height: 100svh;
 	flex-direction: column;
@@ -18,12 +21,32 @@
 	background: #fff;
 	color: var(--auth-foreground);
 }
+.page::before {
+	position: absolute;
+	z-index: -1;
+	inset: 0;
+	background-image:
+		linear-gradient(var(--login-grid-major) 1px, transparent 1px),
+		linear-gradient(90deg, var(--login-grid-major) 1px, transparent 1px),
+		linear-gradient(var(--login-grid-line) 1px, transparent 1px),
+		linear-gradient(90deg, var(--login-grid-line) 1px, transparent 1px);
+	background-size:
+		240px 240px,
+		240px 240px,
+		48px 48px,
+		48px 48px;
+	mask-image: radial-gradient(ellipse at 50% 45%, #000 35%, #0008 78%, transparent 100%);
+	content: "";
+	pointer-events: none;
+}
 .topbar {
 	display: flex;
 	width: 100%;
 	align-items: center;
 	justify-content: space-between;
 	gap: 16px;
+	padding-bottom: 14px;
+	border-bottom: 1px solid var(--login-grid-line);
 }
 .backLink {
 	display: inline-flex;
@@ -78,17 +101,20 @@
 	width: 100%;
 	max-width: 1120px;
 	grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
-	align-items: center;
+	align-items: stretch;
 	gap: clamp(32px, 5vw, 72px);
 	margin: auto;
 	padding: 44px 0 62px;
 }
 .card {
+	display: flex;
 	grid-column: 2;
 	grid-row: 1;
 	width: 100%;
 	max-width: 480px;
 	min-width: 0;
+	flex-direction: column;
+	justify-content: center;
 	justify-self: end;
 	padding: 36px;
 	border: 1px solid var(--auth-border-subtle);
@@ -96,13 +122,13 @@
 	border-radius: 18px;
 	background: var(--login-card);
 	color: var(--auth-foreground);
-	box-shadow: 0 12px 40px #16336106;
-	animation: enter 450ms ease-out both;
+	box-shadow: 0 16px 48px #1633610a;
 }
 .brand {
 	display: inline-flex;
 	max-width: 100%;
 	align-items: center;
+	align-self: flex-start;
 	gap: 11px;
 	margin-bottom: 34px;
 	border-radius: 8px;
@@ -155,9 +181,13 @@
 	overflow: hidden;
 	border: 1px solid #ffffff1f;
 	border-radius: 22px;
-	background: #214984;
+	background-color: #214984;
+	background-image:
+		linear-gradient(#ffffff09 1px, transparent 1px),
+		linear-gradient(90deg, #ffffff09 1px, transparent 1px);
+	background-size: 32px 32px;
 	color: #fff;
-	animation: enter 550ms 70ms ease-out both;
+	box-shadow: 0 16px 48px #1633610c;
 }
 .eyebrow {
 	display: flex;
@@ -201,18 +231,34 @@
 	list-style: none;
 }
 .features li {
+	position: relative;
 	display: grid;
 	grid-template-columns: 25px 1fr;
 	gap: 14px;
 	padding: 17px 0;
 	border-top: 1px solid #ffffff25;
 }
+.features li:not(:last-child)::before {
+	position: absolute;
+	top: 39px;
+	bottom: -17px;
+	left: 11px;
+	width: 1px;
+	background: #ffffff25;
+	content: "";
+}
 .features li:last-child {
 	padding-bottom: 0;
 }
 .featureNumber {
-	padding-top: 3px;
-	color: #bed5f6;
+	display: grid;
+	width: 23px;
+	height: 23px;
+	place-items: center;
+	border: 1px solid #ffffff35;
+	border-radius: 6px;
+	background: #214984;
+	color: #d5e5fc;
 	font-size: 10px;
 	font-weight: 500;
 	font-variant-numeric: tabular-nums;
@@ -233,10 +279,21 @@
 	line-height: 1.8;
 }
 .footer {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 14px;
 	color: var(--auth-muted);
 	text-align: center;
 	font-size: 10px;
 	line-height: 1.6;
+}
+.footer::before,
+.footer::after {
+	width: 48px;
+	height: 1px;
+	background: var(--login-grid-line);
+	content: "";
 }
 :global(.dark) .page {
 	--auth-foreground: #f4f4f5;
@@ -250,6 +307,8 @@
 	--auth-primary-soft: #9dc1f2;
 	--auth-focus: #9dc1f2;
 	--login-card: #101011;
+	--login-grid-line: rgb(255 255 255 / 6%);
+	--login-grid-major: rgb(255 255 255 / 2%);
 	background: #000;
 }
 :global(.dark) .card {
@@ -259,20 +318,14 @@
 }
 :global(.dark) .marketing {
 	border-color: #2b2b2d;
+	background-color: #0d0d0f;
+	box-shadow: none;
+}
+:global(.dark) .featureNumber {
 	background: #0d0d0f;
 }
 :global(.dark) .marketing h2 span {
 	color: #93b9eb;
-}
-@keyframes enter {
-	from {
-		opacity: 0;
-		transform: translateY(8px);
-	}
-	to {
-		opacity: 1;
-		transform: translateY(0);
-	}
 }
 @media (max-width: 1000px) {
 	.content {
