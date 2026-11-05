@@ -21,10 +21,13 @@
 	"scripts": {
 		"build": "tsc",
 		"dev": "tsc --watch",
-		"format": "prettier --write \"src/**/*.ts\"",
-		"lint": "eslint --flag unstable_native_nodejs_ts_config \"src/**/*.ts\" --fix",
+		"format": "prettier --check \"src/**/*.ts\"",
+		"format:fix": "prettier --write \"src/**/*.ts\"",
+		"lint": "eslint --flag unstable_native_nodejs_ts_config \"src/**/*.ts\"",
+		"lint:fix": "eslint --flag unstable_native_nodejs_ts_config \"src/**/*.ts\" --fix",
 		"typecheck": "tsc --noEmit",
-		"generate": "better-auth generate"
+		"generate": "better-auth generate",
+		"test": "pnpm build && node --test test/*.test.mjs"
 	},
 	"dependencies": {
 		"@repo/contracts": "workspace:*",
