@@ -32,7 +32,6 @@ export function AuthPageSkeleton({ mode = "login" }: { mode?: "login" | "registe
 							<Skeleton className="h-9 w-4/5 max-w-full" />
 							<Skeleton className="mt-3 h-4 w-full" />
 						</div>
-						{mode === "login" ? <Skeleton className="mb-6 h-12 w-full rounded-xl" /> : null}
 						<div className="space-y-5">
 							{Array.from({ length: mode === "register" ? 3 : 2 }, (_, index) => (
 								<div key={index} className="space-y-2">

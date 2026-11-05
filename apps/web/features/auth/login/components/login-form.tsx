@@ -67,16 +67,9 @@ export function LoginForm({
 				}}
 			>
 				<div className={styles.formHeader}>
-					<h1>Nice to see you again.</h1>
-					<p>
-						Sign in to your <span>Quanby</span> account.
-					</p>
+					<h1>Welcome back.</h1>
+					<p>Sign in to your company’s accounting workspace.</p>
 				</div>
-
-				<nav className={styles.accountTabs} aria-label="Account access">
-					<span aria-current="page">Sign in</span>
-					<Link href="/register">Sign up</Link>
-				</nav>
 
 				<FieldGroup className="w-full gap-5">
 					{registered ? (

@@ -22,49 +22,6 @@
 	line-height: 1.6;
 }
 
-.formHeader p span {
-	color: var(--auth-primary-soft);
-}
-
-.accountTabs {
-	display: grid;
-	grid-template-columns: 1fr 1fr;
-	gap: 0.25rem;
-	margin-bottom: 1.45rem;
-	padding: 0.25rem;
-	border: 1px solid var(--auth-border-subtle);
-	border-radius: 0.8rem;
-	background: var(--auth-surface-subtle);
-}
-
-.accountTabs > * {
-	display: flex;
-	min-height: 2.5rem;
-	align-items: center;
-	justify-content: center;
-	border: 1px solid transparent;
-	border-radius: 0.6rem;
-	color: var(--auth-muted);
-	font-size: 0.9rem;
-	font-weight: 500;
-	text-decoration: none;
-	transition:
-		color 160ms ease,
-		background-color 160ms ease;
-}
-
-.accountTabs [aria-current="page"] {
-	border-color: var(--auth-border-subtle);
-	background: var(--auth-surface);
-	color: var(--auth-foreground);
-	box-shadow: 0 1px 3px #0000000a;
-}
-
-.accountTabs a:hover {
-	background: var(--auth-surface-muted);
-	color: var(--auth-foreground);
-}
-
 .registeredMessage {
 	margin: 0;
 	padding: 0.8rem 0.9rem;
@@ -179,7 +136,6 @@
 	text-underline-offset: 3px;
 }
 
-.accountTabs a:focus-visible,
 .forgotButton:focus-visible,
 .submitButton:focus-visible,
 .accountLink a:focus-visible {
