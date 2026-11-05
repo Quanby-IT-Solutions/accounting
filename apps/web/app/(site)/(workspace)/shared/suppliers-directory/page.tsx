@@ -555,55 +555,70 @@ export default function Page() {
 
 			{/* ── Add / Edit Modal ───────────────────────────────────────────────── */}
 			<Dialog open={formOpen} onOpenChange={setFormOpen}>
-				<DialogContent className="scrollbar-track-transparent scrollbar-thumb-primary/50 flex max-h-[90dvh] w-[calc(100%-1rem)] max-w-3xl flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-background p-0 shadow-2xl sm:w-[calc(100%-2rem)]">
-
-					{/* Header */}
-					<DialogHeader className="shrink-0 border-b border-border bg-muted/30 px-5 py-5 sm:px-7 sm:py-6">
+				<DialogContent
+					className="
+						flex w-[calc(100%-1rem)] max-w-4xl
+						max-h-[min(92dvh,900px)]
+						flex-col gap-0 overflow-hidden
+						rounded-2xl border border-border
+						bg-background p-0 shadow-2xl
+						sm:w-[calc(100%-2rem)]
+					"
+				>
+					{/* HEADER */}
+					<DialogHeader className="shrink-0 border-b border-border bg-muted/30 px-4 py-4 sm:px-6 sm:py-5 lg:px-8">
 						<div className="flex items-start gap-3">
-							<div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-								<span className="text-lg font-bold">s</span>
+							<div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary sm:size-11">
+								<span className="text-lg font-bold">S</span>
 							</div>
+
 							<div className="min-w-0 flex-1 space-y-1">
-								<DialogTitle className="text-lg font-semibold tracking-tight sm:text-xl">
+								<DialogTitle className="text-base font-semibold tracking-tight sm:text-lg">
 									{editingId ? "Edit Supplier" : "Add New Supplier"}
 								</DialogTitle>
-								<DialogDescription className="text-sm leading-relaxed text-muted-foreground">
+
+								<DialogDescription className="text-xs leading-relaxed text-muted-foreground sm:text-sm">
 									{editingId
-										? "Update the supplier's business and contact information."
-										: "Register a new supplier by providing their business and contact information."}
+										? "Update the supplier's business, contact, and registration information."
+										: "Register a new supplier by providing their business, contact, and registration information."}
 								</DialogDescription>
 							</div>
 						</div>
 					</DialogHeader>
 
-					{/* Form Content */}
-					<div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-7 sm:py-6">
-						<div className="space-y-7">
+					{/* FORM CONTENT */}
+					<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
+						<div className="mx-auto max-w-3xl space-y-7 sm:space-y-8">
 
-							{/* 01 — Business Information */}
+							{/* ========================================= */}
+							{/* 01 - BUSINESS INFORMATION */}
+							{/* ========================================= */}
 							<section className="space-y-4">
 								<div className="flex items-center gap-3">
-									<span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-bold text-primary">
+									<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-bold text-primary">
 										01
 									</span>
-									<div>
+
+									<div className="min-w-0">
 										<h3 className="text-sm font-semibold text-foreground">
 											Business Information
 										</h3>
 										<p className="text-xs text-muted-foreground">
-											Basic identification and registration details
+											Business identification and registration details
 										</p>
 									</div>
 								</div>
 
-								<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-									{/* Name */}
+								<div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+
+									{/* Supplier Name */}
 									<div className="space-y-1.5 sm:col-span-2">
 										<label className="text-sm font-medium text-foreground">
-											Supplier Name <span className="text-destructive">*</span>
+											Registered Business Name <span className="text-destructive">*</span>
 										</label>
+
 										<Input
-											className="h-10 rounded-lg border-border bg-background px-3 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
+											className="h-11 w-full rounded-xl border-border bg-background px-3.5 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
 											placeholder="e.g. ABC Trading Corporation"
 											value={form.name}
 											onChange={e => setField("name", e.target.value)}
@@ -613,14 +628,19 @@ export default function Page() {
 									{/* TIN */}
 									<div className="space-y-1.5">
 										<label className="text-sm font-medium text-foreground">
-											TIN <span className="text-xs font-normal text-muted-foreground">(Tax Identification Number)</span>
+											TIN
 										</label>
+
 										<Input
-											className="h-10 rounded-lg border-border bg-background px-3 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
+											className="h-11 w-full rounded-xl border-border bg-background px-3.5 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
 											placeholder="e.g. 123-456-789-000"
 											value={form.tin}
 											onChange={e => setField("tin", e.target.value)}
 										/>
+
+										<p className="text-[11px] text-muted-foreground">
+											Tax Identification Number
+										</p>
 									</div>
 
 									{/* PhilGEPS */}
@@ -628,21 +648,23 @@ export default function Page() {
 										<label className="text-sm font-medium text-foreground">
 											PhilGEPS Registration No.
 										</label>
+
 										<Input
-											className="h-10 rounded-lg border-border bg-background px-3 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
+											className="h-11 w-full rounded-xl border-border bg-background px-3.5 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
 											placeholder="e.g. 1234567"
 											value={form.philgepsNo}
 											onChange={e => setField("philgepsNo", e.target.value)}
 										/>
 									</div>
 
-									{/* Address */}
+									{/* Business Address */}
 									<div className="space-y-1.5 sm:col-span-2">
 										<label className="text-sm font-medium text-foreground">
-											Business Address
+											Registered Business Address
 										</label>
+
 										<Input
-											className="h-10 rounded-lg border-border bg-background px-3 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
+											className="h-11 w-full rounded-xl border-border bg-background px-3.5 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
 											placeholder="e.g. 123 Quezon Ave., Quezon City"
 											value={form.address}
 											onChange={e => setField("address", e.target.value)}
@@ -653,43 +675,49 @@ export default function Page() {
 
 							<div className="border-t border-border" />
 
-							{/* 02 — Contact Information */}
+							{/* ========================================= */}
+							{/* 02 - CONTACT INFORMATION */}
+							{/* ========================================= */}
 							<section className="space-y-4">
 								<div className="flex items-center gap-3">
-									<span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-bold text-primary">
+									<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-bold text-primary">
 										02
 									</span>
-									<div>
+
+									<div className="min-w-0">
 										<h3 className="text-sm font-semibold text-foreground">
 											Contact Information
 										</h3>
 										<p className="text-xs text-muted-foreground">
-											How to reach this supplier
+											Contact details for supplier communication
 										</p>
 									</div>
 								</div>
 
-								<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+								<div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+
 									{/* Contact Person */}
 									<div className="space-y-1.5">
 										<label className="text-sm font-medium text-foreground">
 											Contact Person
 										</label>
+
 										<Input
-											className="h-10 rounded-lg border-border bg-background px-3 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
+											className="h-11 w-full rounded-xl border-border bg-background px-3.5 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
 											placeholder="e.g. Juan dela Cruz"
 											value={form.contactPerson}
 											onChange={e => setField("contactPerson", e.target.value)}
 										/>
 									</div>
 
-									{/* Contact No */}
+									{/* Contact Number */}
 									<div className="space-y-1.5">
 										<label className="text-sm font-medium text-foreground">
 											Contact Number
 										</label>
+
 										<Input
-											className="h-10 rounded-lg border-border bg-background px-3 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
+											className="h-11 w-full rounded-xl border-border bg-background px-3.5 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
 											placeholder="e.g. 09XX-XXX-XXXX"
 											value={form.contactNo}
 											onChange={e => setField("contactNo", e.target.value)}
@@ -701,9 +729,10 @@ export default function Page() {
 										<label className="text-sm font-medium text-foreground">
 											Email Address
 										</label>
+
 										<Input
 											type="email"
-											className="h-10 rounded-lg border-border bg-background px-3 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
+											className="h-11 w-full rounded-xl border-border bg-background px-3.5 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
 											placeholder="e.g. supplier@company.com"
 											value={form.email}
 											onChange={e => setField("email", e.target.value)}
@@ -714,13 +743,16 @@ export default function Page() {
 
 							<div className="border-t border-border" />
 
-							{/* 03 — Classification & Notes */}
+							{/* ========================================= */}
+							{/* 03 - CLASSIFICATION & NOTES */}
+							{/* ========================================= */}
 							<section className="space-y-4">
 								<div className="flex items-center gap-3">
-									<span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-bold text-primary">
+									<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-bold text-primary">
 										03
 									</span>
-									<div>
+
+									<div className="min-w-0">
 										<h3 className="text-sm font-semibold text-foreground">
 											Classification & Notes
 										</h3>
@@ -730,18 +762,21 @@ export default function Page() {
 									</div>
 								</div>
 
-								<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+								<div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+
 									{/* Category */}
 									<div className="space-y-1.5">
 										<label className="text-sm font-medium text-foreground">
-											Category
+											Supplier Category
 										</label>
+
 										<select
-											className="h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground shadow-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary/20"
+											className="h-11 w-full rounded-xl border border-border bg-background px-3.5 text-sm text-foreground shadow-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary/20"
 											value={form.category}
 											onChange={e => setField("category", e.target.value)}
 										>
 											<option value="">— Select category —</option>
+
 											{SUPPLIER_CATEGORIES.map(c => (
 												<option key={c} value={c}>
 													{c}
@@ -755,8 +790,9 @@ export default function Page() {
 										<label className="text-sm font-medium text-foreground">
 											Status
 										</label>
+
 										<select
-											className="h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground shadow-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary/20"
+											className="h-11 w-full rounded-xl border border-border bg-background px-3.5 text-sm text-foreground shadow-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary/20"
 											value={form.status}
 											onChange={e => setField("status", e.target.value as SupplierStatus)}
 										>
@@ -771,55 +807,285 @@ export default function Page() {
 										<label className="text-sm font-medium text-foreground">
 											Notes <span className="text-xs font-normal text-muted-foreground">(Optional)</span>
 										</label>
+
 										<textarea
-											rows={3}
+											rows={4}
 											placeholder="Add any additional remarks or notes about this supplier..."
 											value={form.notes}
 											onChange={e => setField("notes", e.target.value)}
-											className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground shadow-sm outline-none transition-colors placeholder:text-muted-foreground/70 focus-visible:ring-2 focus-visible:ring-primary/20"
+											className="min-h-24 w-full resize-y rounded-xl border border-border bg-background px-3.5 py-3 text-sm text-foreground shadow-sm outline-none transition-colors placeholder:text-muted-foreground/70 focus-visible:ring-2 focus-visible:ring-primary/20"
 										/>
+									</div>
+								</div>
+							</section>
+
+							<div className="border-t border-border" />
+
+							{/* ========================================= */}
+							{/* 04 - TAX INFORMATION */}
+							{/* ========================================= */}
+							<section className="space-y-4">
+								<div className="flex items-center gap-3">
+									<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-bold text-primary">
+										04
+									</span>
+
+									<div className="min-w-0">
+										<h3 className="text-sm font-semibold text-foreground">
+											Tax Information
+										</h3>
+										<p className="text-xs text-muted-foreground">
+											Supplier tax classification and registration details
+										</p>
+									</div>
+								</div>
+
+								<div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+
+									{/* Taxpayer Classification */}
+									<div className="space-y-1.5 sm:col-span-2">
+										<label className="text-sm font-medium text-foreground">
+											Taxpayer Classification
+										</label>
+
+										<select
+											defaultValue=""
+											className="h-11 w-full rounded-xl border border-border bg-background px-3.5 text-sm text-foreground shadow-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary/20"
+										>
+											<option value="" disabled>
+												Select taxpayer classification
+											</option>
+											<option value="individual">
+												Individual / Sole Proprietor
+											</option>
+											<option value="corporation">
+												Corporation / Partnership
+											</option>
+										</select>
+									</div>
+
+									{/* VAT Registration */}
+									<div className="space-y-2 sm:col-span-2">
+										<label className="text-sm font-medium text-foreground">
+											VAT Registration
+										</label>
+
+										<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+
+											<label className="flex cursor-pointer items-center gap-3 rounded-xl border border-border bg-background p-3.5 transition-colors hover:bg-muted/50">
+												<input
+													type="radio"
+													name="vatRegistration"
+													value="vat"
+													className="size-4 shrink-0 accent-primary"
+												/>
+
+												<div className="min-w-0">
+													<p className="text-sm font-medium text-foreground">
+														VAT Registered
+													</p>
+													<p className="text-xs text-muted-foreground">
+														Registered as a VAT taxpayer
+													</p>
+												</div>
+											</label>
+
+											<label className="flex cursor-pointer items-center gap-3 rounded-xl border border-border bg-background p-3.5 transition-colors hover:bg-muted/50">
+												<input
+													type="radio"
+													name="vatRegistration"
+													value="non-vat"
+													className="size-4 shrink-0 accent-primary"
+												/>
+
+												<div className="min-w-0">
+													<p className="text-sm font-medium text-foreground">
+														Non-VAT Registered
+													</p>
+													<p className="text-xs text-muted-foreground">
+														Not registered as a VAT taxpayer
+													</p>
+												</div>
+											</label>
+										</div>
+									</div>
+
+									{/* ATC */}
+									<div className="space-y-1.5">
+										<label className="text-sm font-medium text-foreground">
+											ATC
+										</label>
+
+										<Input
+											className="h-11 w-full rounded-xl border-border bg-background px-3.5 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
+											placeholder="e.g. WC010"
+										/>
+
+										<p className="text-[11px] text-muted-foreground">
+											Alphanumeric Tax Code
+										</p>
+									</div>
+
+									{/* Tax Type Code */}
+									<div className="space-y-1.5">
+										<label className="text-sm font-medium text-foreground">
+											Tax Type Code
+										</label>
+
+										<Input
+											className="h-11 w-full rounded-xl border-border bg-background px-3.5 text-sm shadow-sm transition-colors focus-visible:ring-primary/20"
+											placeholder="Enter tax type code"
+										/>
+
+										<p className="text-[11px] text-muted-foreground">
+											Registered tax type classification
+										</p>
+									</div>
+								</div>
+							</section>
+
+							<div className="border-t border-border" />
+
+							{/* ========================================= */}
+							{/* 05 - BIR REGISTRATION DOCUMENT */}
+							{/* ========================================= */}
+							<section className="space-y-4">
+								<div className="flex items-center gap-3">
+									<span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-xs font-bold text-primary">
+										05
+									</span>
+
+									<div className="min-w-0">
+										<h3 className="text-sm font-semibold text-foreground">
+											BIR Registration Document
+										</h3>
+										<p className="text-xs text-muted-foreground">
+											Manage the supplier's Certificate of Registration
+										</p>
+									</div>
+								</div>
+
+								<div className="space-y-4 rounded-2xl border border-border bg-muted/20 p-3.5 sm:p-5">
+
+									{/* Document Header */}
+									<div className="flex flex-wrap items-center gap-3">
+										<div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+											<span className="text-lg font-bold">PDF</span>
+										</div>
+
+										<div className="min-w-0 flex-1">
+											<p className="text-sm font-semibold text-foreground">
+												BIR Certificate of Registration
+											</p>
+											<p className="text-xs text-muted-foreground">
+												BIR Form 2303
+											</p>
+										</div>
+
+										<span className="rounded-full border border-border bg-background px-2.5 py-1 text-[10px] font-medium text-muted-foreground">
+											Required Document
+										</span>
+									</div>
+
+									{/* Upload Area - UI only */}
+									<label className="flex cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-border bg-background px-4 py-8 text-center transition-colors hover:border-primary/50 hover:bg-primary/5 sm:py-10">
+
+										<div className="flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
+											<span className="text-2xl">↑</span>
+										</div>
+
+										<div className="space-y-1">
+											<p className="text-sm font-semibold text-foreground">
+												Upload BIR Form 2303
+											</p>
+
+											<p className="text-xs text-muted-foreground">
+												Click to browse or drag and drop your document
+											</p>
+										</div>
+
+										<span className="rounded-lg bg-muted px-3 py-1.5 text-xs font-medium text-muted-foreground">
+											Browse Files
+										</span>
+
+										<p className="text-[10px] text-muted-foreground">
+											PDF, JPG or PNG · Maximum file size 10 MB
+										</p>
+
+										<input
+											type="file"
+											accept=".pdf,.jpg,.jpeg,.png"
+											className="sr-only"
+											disabled
+										/>
+									</label>
+
+									{/* Empty Document State */}
+									<div className="flex items-start gap-3 rounded-xl border border-border bg-background p-3.5">
+										<div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+											<span className="text-lg">📄</span>
+										</div>
+
+										<div className="min-w-0 flex-1">
+											<p className="text-xs font-medium text-foreground">
+												No document uploaded
+											</p>
+
+											<p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+												The supplier's BIR Certificate of Registration will appear here once uploaded.
+											</p>
+										</div>
 									</div>
 								</div>
 							</section>
 						</div>
 
-						{/* Error */}
+						{/* ERROR MESSAGE */}
 						{formError && (
-							<div className="mt-5 flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/5 px-3.5 py-3 text-sm text-destructive">
+							<div className="mx-auto mt-6 flex max-w-3xl items-start gap-2 rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive">
 								<p>{formError}</p>
 							</div>
 						)}
 					</div>
 
-					{/* Footer */}
-					<DialogFooter className="shrink-0 flex-col-reverse gap-2 border-t border-border bg-muted/20 px-5 py-4 sm:flex-row sm:items-center sm:justify-end sm:px-7">
+					{/* FOOTER */}
+					<DialogFooter
+						className="
+							shrink-0 flex-col-reverse gap-2
+							border-t border-border bg-muted/20
+							px-4 py-3
+							sm:flex-row sm:items-center
+							sm:justify-end sm:px-6 sm:py-4
+							lg:px-8
+						"
+					>
 						<DialogClose
 							render={
-								<Button variant="outline" size="default" className="h-10 w-full rounded-lg px-5 sm:w-auto">
+								<Button
+									variant="outline"
+									size="default"
+									className="h-11 w-full rounded-xl px-6 sm:w-auto"
+								>
 									Cancel
 								</Button>
 							}
 						/>
+
 						<Button
 							size="default"
-							className="h-10 w-full rounded-lg px-6 font-medium shadow-sm transition-all sm:w-auto"
+							className="h-11 w-full rounded-xl px-7 font-medium shadow-sm transition-all sm:w-auto"
 							onClick={handleSubmit}
 							disabled={isSaving}
 						>
 							{isSaving ? (
-								<>
-									Saving...
-								</>
+								"Saving..."
 							) : (
-								<>
-									{editingId ? "Save Changes" : "Add Supplier"}
-								</>
+								editingId ? "Save Changes" : "Add Supplier"
 							)}
 						</Button>
 					</DialogFooter>
 				</DialogContent>
 			</Dialog>
-
 
 			{/* ── Delete Confirm Modal ───────────────────────────────────────────── */}
 			<Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>

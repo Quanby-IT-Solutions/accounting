@@ -19,6 +19,7 @@ export const UPLOAD_FOLDERS = [
 	"receipt-template-logos",
 	"supplier-invoices",
 	"payment-proofs",
+	"supplier-documents",
 ] as const
 export type UploadFolder = (typeof UPLOAD_FOLDERS)[number]
 
@@ -47,9 +48,13 @@ export function assertCompanyStorageKey(key: string, companyId: string, actorId?
 	const parts = key.slice(prefix.length).split("/")
 	const shared =
 		parts.length === 2 &&
-		["profile", "receipt-template-logos", "supplier-invoices", "payment-proofs"].includes(
-			parts[0] ?? ""
-		)
+		[
+			"profile", 
+			"receipt-template-logos", 
+			"supplier-invoices", 
+			"payment-proofs",
+			"supplier-documents"
+		].includes(parts[0] ?? "")
 	const personal =
 		parts.length === 4 &&
 		parts[0] === "users" &&
@@ -70,9 +75,10 @@ export function assertCompanyStorageKey(key: string, companyId: string, actorId?
 		throw new ForbiddenException("File access denied")
 	if (
 		/\.(?:pdf|tif)$/.test(parts.at(-1) ?? "") &&
-		!["supplier-invoices", "payment-proofs"].includes(parts[0] ?? "")
+		!["supplier-invoices", "payment-proofs", "supplier-documents"].includes(parts[0] ?? "")
 	)
 		throw new ForbiddenException("File access denied")
+	
 	return key
 }
 
