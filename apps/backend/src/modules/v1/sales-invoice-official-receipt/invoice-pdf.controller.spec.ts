@@ -125,3 +125,25 @@ it.each(["draft", "posted", "paid"])(
 		)
 	}
 )
+
+it.each([
+	{ taxTreatment: "vatable" },
+	{ taxTreatment: "zero_rated" },
+	{ outputVat: 12 },
+	{ additionalVat: 3 },
+])("rejects incompatible NON-VAT draft tax data %j before rendering", async invalidTax => {
+	const service = {
+		getTemplate: jest
+			.fn()
+			.mockResolvedValue({ ...DEFAULT_RECEIPT_TEMPLATE, sellerVatRegistrationType: "non_vat" }),
+		assertInvoiceScope: jest.fn(),
+	}
+	jest.mocked(renderInvoicePdf).mockClear()
+	await expect(
+		new InvoicePdfController(service as never).pdf(
+			{ receipt: { ...draftReceipt, ...invalidTax } },
+			{ user: { id: "actor" } } as never
+		)
+	).rejects.toThrow("NON-VAT businesses cannot issue a VAT invoice.")
+	expect(renderInvoicePdf).not.toHaveBeenCalled()
+})

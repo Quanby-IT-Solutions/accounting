@@ -66,22 +66,32 @@ async function queryAllSteps(userId: string) {
 					)
 				)
 			) AS company_profile,
-			-- 2. Chart of Accounts: all 12 required posting accounts present
+			-- 2. Chart of Accounts: common accounts plus output VAT only for VAT sellers
 			EXISTS (
 				SELECT 1 FROM chart_of_accounts coa
 				WHERE coa.company_id = t.company_id
+				  AND c.business_tax_regime IN ('vat', 'non_vat')
 				  AND coa.is_active = true
-				  AND coa.account_code IN (
+				  AND (coa.account_code IN (
 				    '1010','1020','1100','1300',
-				    '2000','2100',
+				    '2000',
 				    '3100',
 				    '4000','4010','4020','4030','5000'
-				  )
+				  ) OR (c.business_tax_regime = 'vat' AND coa.account_code = '2100'))
 				GROUP BY coa.company_id
-				HAVING COUNT(DISTINCT coa.account_code) >= 12
+				HAVING COUNT(DISTINCT coa.account_code) >=
+				  CASE WHEN c.business_tax_regime = 'vat' THEN 12 ELSE 11 END
 			) AS chart_of_accounts,
-			-- 3. Tax Configuration: active VAT + at least one non-VAT type
-			(
+			-- 3. Tax Configuration: invoice treatments for the company's registration
+			CASE WHEN c.business_tax_regime = 'non_vat' THEN
+				EXISTS (
+					SELECT 1 FROM tax_configurations tc_nonvat
+					WHERE tc_nonvat.company_id = t.company_id
+					  AND tc_nonvat.is_active = true
+					  AND tc_nonvat.tax_type IN ('non_vat', 'vat_exempt', 'out_of_scope')
+					  AND tc_nonvat.rate = 0
+				)
+			WHEN c.business_tax_regime = 'vat' THEN (
 				EXISTS (
 					SELECT 1 FROM tax_configurations tc_vat
 					WHERE tc_vat.company_id = t.company_id
@@ -95,7 +105,7 @@ async function queryAllSteps(userId: string) {
 					  AND tc_other.is_active = true
 					  AND tc_other.tax_type IN ('vat_exempt', 'zero_rated', 'non_vat', 'out_of_scope')
 				)
-			) AS tax_configuration,
+			) ELSE false END AS tax_configuration,
 			-- 4. Document Series: company-level primary invoice series
 			EXISTS (
 				SELECT 1 FROM document_series ds
@@ -189,14 +199,15 @@ const STEP_META: Omit<ChecklistStep, "complete">[] = [
 		id: "chart-of-accounts",
 		label: "Chart of Accounts",
 		description:
-			"All 12 required posting accounts for sales, service revenue, AR, VAT, and inventory.",
+			"Required posting accounts for sales, service revenue, AR, inventory, and applicable taxes.",
 		href: "/accounting/chart-of-accounts",
 		isRequired: true,
 	},
 	{
 		id: "tax-configuration",
 		label: "Tax Configuration",
-		description: "Active VAT 12% and at least one non-VAT or exempt mapping.",
+		description:
+			"Active sales treatments and tax mappings appropriate to the business registration.",
 		href: "/accounting/tax-configuration",
 		isRequired: true,
 	},

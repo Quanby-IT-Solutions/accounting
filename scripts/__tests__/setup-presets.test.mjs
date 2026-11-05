@@ -300,6 +300,9 @@ test("chart and tax pages offer separate presets while loading only company reco
 				"../components/setup-module-page": { SetupModulePage: "SetupModulePage" },
 				"../components/setup-preset-panel": { SetupPresetPanel: "SetupPresetPanel" },
 				"./chart-of-account-records": { CHART_OF_ACCOUNT_RECORDS: accounts },
+				"@/features/company-profile/api/use-company-tax-registration": {
+					useCompanyTaxRegistration: () => ({ regime: "vat", error: null }),
+				},
 			},
 			async url => {
 				requests.push(url)
@@ -313,6 +316,121 @@ test("chart and tax pages offer separate presets while loading only company reco
 		assert.equal(requests.length, 0)
 		assert.equal((await props.initialLoad()).length, 0)
 		assert.deepEqual(requests, [`/api/setup/module-records?module=${page}`])
+	}
+})
+
+function registrationPage(
+	page,
+	regime,
+	fetch = async () => ({ ok: true, json: async () => ({ records: [] }) })
+) {
+	const accounts = source(
+		`${accounting}/chart-of-accounts/chart-of-account-records.ts`,
+		{}
+	).CHART_OF_ACCOUNT_RECORDS
+	return source(
+		`${accounting}/${page}/page.tsx`,
+		{
+			"../components/setup-module-page": { SetupModulePage: "SetupModulePage" },
+			"../components/setup-preset-panel": { SetupPresetPanel: "SetupPresetPanel" },
+			"./chart-of-account-records": { CHART_OF_ACCOUNT_RECORDS: accounts },
+			"@/features/company-profile/api/use-company-tax-registration": {
+				useCompanyTaxRegistration: () => ({ regime, error: null }),
+			},
+		},
+		fetch
+	).default()
+}
+
+test("NON-VAT presets omit output VAT accounts and VAT sales treatments", () => {
+	const chart = registrationPage("chart-of-accounts", "non_vat").props
+	const accountRows = chart.beforeContent.props.rows
+	assert.equal(accountRows.length, 13)
+	assert.equal(
+		accountRows.some(row => row.code === "2100"),
+		false
+	)
+	assert.equal(
+		accountRows.some(row => row.code === "2190" && row.name === "Percentage Tax Payable"),
+		true
+	)
+	assert.equal(
+		accountRows.some(row => row.code === "5100" && row.name === "Percentage Tax Expense"),
+		true
+	)
+	const tax = registrationPage("tax-configuration", "non_vat").props
+	assert.deepEqual(
+		Array.from(tax.beforeContent.props.rows, row => row.code),
+		["NONVAT", "VATEX", "OOS"]
+	)
+	assert.deepEqual(Array.from(tax.fields.find(field => field.key === "taxType").options), [
+		"Non-VAT",
+		"Exempt sales (no VAT / percentage tax)",
+		"Out of Scope",
+	])
+	assert.equal(tax.defaultDraft.taxType, "Non-VAT")
+	assert.equal(
+		tax.columns.some(column => column.key === "outputVatAccount"),
+		false
+	)
+	assert.match(tax.description, /seller's liability/)
+	assert.match(tax.description, /8% election/)
+	assert.match(tax.description, /Withholding can still apply/)
+})
+
+test("NON-VAT sales classifications need no output VAT account or payment-form mapping and cannot charge tax", () => {
+	const props = registrationPage("tax-configuration", "non_vat").props
+	const exempt = "Exempt sales (no VAT / percentage tax)"
+	const draft = {
+		id: "new",
+		code: "CUSTOM",
+		taxType: "Non-VAT",
+		rate: "0",
+		effectiveFrom: "2026-11-05",
+		status: "Active",
+	}
+	assert.equal(props.validateDraft(draft, []), null)
+	assert.equal(props.validateDraft({ ...draft, taxType: exempt }, []), null)
+	assert.match(props.validateDraft({ ...draft, rate: "3" }, []), /zero-tax/)
+	assert.match(props.validateDraft({ ...draft, taxType: "VATable" }, []), /NON-VAT companies/)
+	assert.match(props.validateDraft({ ...draft, taxType: "Zero Rated" }, []), /NON-VAT companies/)
+	assert.equal(
+		props.fields.find(field => field.key === "outputVatAccount").visibleWhen(draft),
+		false
+	)
+	const requirements = props.requirements([draft])
+	assert.equal(requirements.find(item => item.label === "NON-VAT sales classification").met, true)
+	assert.equal(requirements.find(item => item.label === "No VAT sales rules").met, true)
+	assert.equal(
+		props
+			.requirements([{ ...draft, taxType: "VATable" }])
+			.find(item => item.label === "No VAT sales rules").met,
+		false
+	)
+	assert.equal(props.canArchive({ code: "VAT12", taxType: "VATable", isDefault: "No" }, []), null)
+})
+
+test("NON-VAT lists label exempt sales and retain existing company rows", async () => {
+	const props = registrationPage("tax-configuration", "non_vat", async () => ({
+		ok: true,
+		json: async () => ({
+			records: [
+				{ id: "historic", code: "VATEX", taxType: "VAT Exempt" },
+				{ id: "old-vat", code: "VAT12", taxType: "VATable" },
+			],
+		}),
+	})).props
+	const rows = await props.initialLoad()
+	assert.equal(rows[0].taxType, "Exempt sales (no VAT / percentage tax)")
+	assert.equal(rows[1].code, "VAT12")
+})
+
+test("presets wait for company registration and ask for configuration when it is missing", () => {
+	for (const page of ["chart-of-accounts", "tax-configuration"]) {
+		assert.equal(registrationPage(page, "loading").type, "p")
+		const tree = registrationPage(page, "unconfigured")
+		assert.equal(tree.props.beforeContent.type, "p")
+		assert.match(text(tree.props.beforeContent), /Business Tax Registration in Company Profile/)
 	}
 })
 

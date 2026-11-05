@@ -1437,3 +1437,107 @@ for (const sellerVatRegistrationType of ["non_vat", "vat", "unconfigured"]) {
 		assert.equal(page.writes.length, 0)
 	})
 }
+
+test("NON-VAT invoices offer zero-VAT classifications and fixed selling price", async () => {
+	const page = await mount({
+		series: salesSeries,
+		templateSettings: { sellerVatRegistrationType: "non_vat" },
+		taxes: [
+			{ id: "vat", code: "VAT12", name: "VAT 12%", taxType: "vatable", rate: "0.12" },
+			{ id: "zero", code: "ZERO", name: "Zero-Rated", taxType: "zero_rated", rate: "0" },
+			{ id: "non-vat", code: "NONVAT", name: "Non-VAT", taxType: "non_vat", rate: "0" },
+			{ id: "exempt", code: "VATEX", name: "Exempt", taxType: "vat_exempt", rate: "0" },
+			{
+				id: "bad-rate",
+				code: "WRONG",
+				name: "Wrong percentage charge",
+				taxType: "non_vat",
+				rate: "0.03",
+			},
+		],
+	})
+	await page.create()
+	const basis = page.nodes().find(node => node.props.id === "invoice-price-basis")
+	assert.equal(basis.props.value, "No VAT — selling price")
+	assert.equal(basis.props.disabled, true)
+	const options = page
+		.nodes()
+		.filter(node => node.type === "SelectItem")
+		.map(node => node.props.value)
+	assert.ok(options.includes("non-vat"))
+	assert.ok(options.includes("exempt"))
+	assert.ok(!options.includes("vat") && !options.includes("zero") && !options.includes("bad-rate"))
+	assert.equal(page.draft().taxConfigId, "non-vat")
+	assert.equal(page.draft().priceBasis, "exclusive")
+	assert.doesNotMatch(page.text(), /Less: VAT|Add: VAT|Total Sales \(VAT Inclusive\)/)
+})
+
+test("NON-VAT preview never extracts 12% or adds a percentage tax to the invoice", () => {
+	for (const taxes of [[], [{ id: "stale-vat", taxType: "vatable", rate: "0.12" }]]) {
+		const totals = formModel.calculateInvoiceEditorTotals(
+			[
+				formModel.createSalesInvoiceEditorLine({
+					quantity: "1",
+					unitPrice: "1120.00",
+					taxConfigId: "stale-vat",
+					vatInclusive: true,
+				}),
+			],
+			{ scPwdDiscount: "0", withholdingTax: "20", additionalVat: "120" },
+			taxes,
+			0.12,
+			{ taxConfigId: "stale-vat", priceBasis: "inclusive", sellerIsNonVat: true }
+		)
+		assert.equal(totals.vatAmount, "0.00")
+		assert.equal(totals.amountNetOfVat, "1120.00")
+		assert.equal(totals.additionalVat, "0.00")
+		assert.equal(totals.totalAmountDue, "1100.00")
+	}
+})
+
+test("a mixed NON-VAT draft preserves each saved line classification after a settings refresh", async () => {
+	const page = await mount({
+		series: salesSeries,
+		templateSettings: { sellerVatRegistrationType: "non_vat" },
+		taxes: [
+			{ id: "1", code: "NONVAT", name: "Non-VAT", taxType: "non_vat", rate: "0" },
+			{ id: "2", code: "VATEX", name: "Exempt", taxType: "vat_exempt", rate: "0" },
+		],
+		invoices: [
+			{
+				...numberedInvoice,
+				lineItems: [
+					{
+						...numberedInvoice.lineItems[0],
+						taxConfigId: 1,
+						unitPrice: "1000.00",
+						vatInclusive: false,
+					},
+					{
+						...numberedInvoice.lineItems[0],
+						id: 2,
+						taxConfigId: 2,
+						unitPrice: "120.00",
+						vatInclusive: false,
+					},
+				],
+			},
+		],
+	})
+	await page.edit()
+	assert.equal(page.draft().taxConfigId, "")
+	assert.deepEqual(
+		Array.from(page.draft().lineItems, line => line.taxConfigId),
+		["1", "2"]
+	)
+	assert.equal(page.preview().props.receipt.taxTreatment, "mixed")
+	assert.equal(page.preview().props.receipt.nonVatSales, 1000)
+	assert.equal(page.preview().props.receipt.exemptSales, 120)
+	page.refresh()
+	await page.flush()
+	assert.deepEqual(
+		Array.from(page.draft().lineItems, line => line.taxConfigId),
+		["1", "2"]
+	)
+	assert.equal(page.preview().props.receipt.taxTreatment, "mixed")
+})

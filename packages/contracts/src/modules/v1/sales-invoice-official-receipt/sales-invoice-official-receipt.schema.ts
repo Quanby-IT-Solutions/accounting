@@ -78,6 +78,7 @@ export const SalesInvoiceLineSchema = z.object({
 	unitPrice: MoneyStringSchema,
 	discountAmount: MoneyStringSchema,
 	taxConfigId: z.number().int().positive().nullable(),
+	taxType: ReceiptTaxTreatmentSchema.exclude(["mixed"]).nullable().optional(),
 	vatInclusive: z.boolean(),
 	vatAmount: MoneyStringSchema,
 	netAmount: MoneyStringSchema,
@@ -106,6 +107,7 @@ export const SalesPaymentSchema = z.object({
 
 export const SalesInvoiceSchema = z.object({
 	postingError: z.string().optional(),
+	sellerVatRegistrationType: SellerVatRegistrationTypeSchema.nullable().optional(),
 	id: z.number().int().positive(),
 	companyId: z.string(),
 	branchId: z.number().int().positive().nullable(),
@@ -436,6 +438,8 @@ export const SalesInvoiceReceiptPreviewSchema = z.object({
 		discountTotal: MoneyStringSchema,
 		vatableSales: MoneyStringSchema,
 		vatExemptSales: MoneyStringSchema,
+		nonVatSales: MoneyStringSchema.optional(),
+		exemptSales: MoneyStringSchema.optional(),
 		zeroRatedSales: MoneyStringSchema,
 		outputVat: MoneyStringSchema,
 		grandTotal: MoneyStringSchema,

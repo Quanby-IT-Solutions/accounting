@@ -236,3 +236,63 @@ it("closes Chromium when the document job is cancelled", async () => {
 	).rejects.toThrow("Browser closed")
 	expect(close).toHaveBeenCalled()
 })
+
+it("prints explicit NON-VAT sales breakdown without a buyer VAT charge", async () => {
+	const html = await buildInvoicePdfHtml(
+		{
+			...receipt,
+			sellerVatRegistrationType: "non_vat",
+			taxTreatment: "mixed",
+			grossAmount: 1120,
+			netAmount: 1120,
+			vatableSales: 0,
+			outputVat: 0,
+			nonVatSales: 1000,
+			exemptSales: 120,
+			withholdingTax: 20,
+			totalAmountDue: 1100,
+		},
+		DEFAULT_RECEIPT_TEMPLATE
+	)
+	expect(html).toContain("Sales Subject to<br />Percentage Tax</th><td>1,000.00")
+	expect(html).toContain("Exempt Sales</th><td>120.00")
+	expect(html).not.toContain("<th>Add: VAT</th>")
+	expect(html).toContain("THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX.")
+	expect(html).toContain("TOTAL AMOUNT DUE</th><td>1,100.00")
+})
+
+it("prints EXEMPT when a NON-VAT sale is explicitly exempt from business tax", async () => {
+	const html = await buildInvoicePdfHtml(
+		{
+			...receipt,
+			sellerVatRegistrationType: "non_vat",
+			taxTreatment: "vat_exempt",
+			vatableSales: 0,
+			nonVatSales: 0,
+			exemptSales: 100,
+		},
+		DEFAULT_RECEIPT_TEMPLATE
+	)
+	expect(html).toContain("Tax treatment: EXEMPT")
+	expect(html).not.toContain("Tax treatment: VAT-EXEMPT SALE")
+})
+
+it("keeps legacy NON-VAT sales separate from withholding without inventing percentage-tax classification", async () => {
+	const html = await buildInvoicePdfHtml(
+		{
+			...receipt,
+			sellerVatRegistrationType: "non_vat",
+			taxTreatment: "non_vat",
+			grossAmount: 1120,
+			netAmount: 1100,
+			vatExemptSales: 1120,
+			vatableSales: 0,
+			withholdingTax: 20,
+			totalAmountDue: 1100,
+		},
+		DEFAULT_RECEIPT_TEMPLATE
+	)
+	expect(html).toContain("Non-VAT Sales</th><td>1,120.00")
+	expect(html).not.toContain("Sales Subject to<br />Percentage Tax")
+	expect(html).toContain("TOTAL AMOUNT DUE</th><td>1,100.00")
+})

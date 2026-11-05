@@ -92,6 +92,14 @@ export class InvoicePdfController {
 		)
 		// Draft branding and seller identity always come from the authenticated company's template.
 		if (!("id" in input)) {
+			if (
+				template.sellerVatRegistrationType === "non_vat" &&
+				(["vatable", "zero_rated"].includes(receipt.taxTreatment || "") ||
+					receipt.outputVat > 0 ||
+					(receipt.additionalVat ?? 0) > 0)
+			) {
+				throw new BadRequestException("NON-VAT businesses cannot issue a VAT invoice.")
+			}
 			receipt = {
 				...receipt,
 				sellerRegisteredName: template.sellerRegisteredName,

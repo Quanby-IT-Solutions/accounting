@@ -86,6 +86,19 @@ const DEFAULT_TAX_CODES = [
 	["OOS", "Out of Scope", "out_of_scope", "0.0000", false],
 ] as const
 
+const NON_VAT_TAX_CODES = [
+	["NONVAT", "Non-VAT sales (percentage tax if applicable)", "non_vat", "0.0000", true],
+	["VATEX", "Exempt sales (no VAT / percentage tax)", "vat_exempt", "0.0000", false],
+	["OOS", "Out of Scope", "out_of_scope", "0.0000", false],
+] as const
+
+type PresetAccount = readonly [string, string, string, string]
+const NON_VAT_ACCOUNTS: readonly PresetAccount[] = [
+	...REQUIRED_ACCOUNTS.filter(account => account[0] !== "2100"),
+	["2190", "Percentage Tax Payable", "liability", "credit"],
+	["5100", "Percentage Tax Expense", "expense", "debit"],
+]
+
 const OPENING_ENTRY_DATE = new Date("2026-01-01T00:00:00+08:00")
 
 const ACCOUNT_CODE_FALLBACKS: Record<string, string[]> = {
@@ -221,7 +234,8 @@ function accountStatus(value: unknown) {
 function taxType(value: unknown) {
 	const normalized = typeof value === "string" ? value.trim().toLowerCase() : ""
 	if (normalized === "vatable") return "vatable"
-	if (normalized === "vat exempt" || normalized === "vat_exempt") return "vat_exempt"
+	if (["vat exempt", "vat_exempt", "exempt sales (no vat / percentage tax)"].includes(normalized))
+		return "vat_exempt"
 	if (normalized === "zero rated" || normalized === "zero_rated") return "zero_rated"
 	if (normalized === "non-vat" || normalized === "non vat" || normalized === "non_vat") {
 		return "non_vat"
@@ -429,18 +443,22 @@ export class SetupService {
      WHERE id = ${id} AND company_id = ${companyId} RETURNING id`)
 			} else {
 				const values = taxDraftValues(draft)
+				await this.validateTaxRegistration(companyId, values.type, values.rate)
 				const accountCode = stringValue(draft, "outputVatAccount", "").split(" - ")[0]?.trim()
-				if (!accountCode)
+				if (!accountCode && values.type === "vatable")
 					throw new BadRequestException("Choose an Output VAT account in your company.")
-				const [account] = rowsFromExecuteResult<{ id: number }>(
-					await this.db.execute(
-						sql`SELECT id FROM chart_of_accounts WHERE company_id = ${companyId} AND account_code = ${accountCode} LIMIT 1`
-					)
-				)
-				if (!account) throw new BadRequestException("Choose an Output VAT account in your company.")
+				const [account] = accountCode
+					? rowsFromExecuteResult<{ id: number }>(
+							await this.db.execute(
+								sql`SELECT id FROM chart_of_accounts WHERE company_id = ${companyId} AND account_code = ${accountCode} LIMIT 1`
+							)
+						)
+					: []
+				if (accountCode && !account)
+					throw new BadRequestException("Choose an Output VAT account in your company.")
 				result = await this.db.execute(sql`UPDATE tax_configurations SET
      code = ${code}, name = ${name}, tax_type = ${values.type}::tax_type, rate = ${values.rate},
-     output_vat_account_id = ${account.id}, is_default = ${values.isDefault}, is_active = ${values.status === "active"}, status = ${values.status},
+     output_vat_account_id = ${account?.id ?? null}, is_default = ${values.isDefault}, is_active = ${values.status === "active"}, status = ${values.status},
      effective_from = ${values.effectiveFrom}, effective_to = ${values.effectiveTo},
      discount_vat_rule = ${nullableStringValue(draft, "discountVatRule")}, tax_notes = ${nullableStringValue(draft, "taxNotes")},
      bir_payment_tax_type_code = ${nullableStringValue(draft, "birPaymentTaxTypeCode")}, bir_payment_atc = ${nullableStringValue(draft, "birPaymentAtc")}, updated_at = now()
@@ -466,15 +484,23 @@ export class SetupService {
 		if (!companyId) throw new BadRequestException("Save Company Profile first.")
 		const table = moduleKey === "accounts" ? sql`"chart_of_accounts"` : sql`"tax_configurations"`
 		await this.db.transaction(async tx => {
-			const [record] = rowsFromExecuteResult<{ id: number; isSystemRequired: boolean }>(
+			const [record] = rowsFromExecuteResult<{
+				id: number
+				isSystemRequired: boolean
+				taxType?: string
+				rate?: string
+			}>(
 				await tx.execute(sql`
-					SELECT id, ${moduleKey === "accounts" ? sql`is_system_required` : sql`false`} AS "isSystemRequired"
+					SELECT id, ${moduleKey === "accounts" ? sql`is_system_required` : sql`false`} AS "isSystemRequired",
+					${moduleKey === "tax" ? sql`tax_type::text` : sql`NULL`} AS "taxType", ${moduleKey === "tax" ? sql`rate` : sql`NULL`} AS rate
 					FROM ${table} WHERE id = ${id} AND company_id = ${companyId} FOR UPDATE
 				`)
 			)
 			if (!record) throw new NotFoundException("Record not found in your company.")
 			if (status === "Archived" && record.isSystemRequired)
 				throw new ConflictException("System-required accounts cannot be archived.")
+			if (moduleKey === "tax" && status === "Active")
+				await this.validateTaxRegistration(companyId, record.taxType ?? "", record.rate ?? "0", tx)
 			// Status changes must not overwrite fields from a potentially stale browser snapshot.
 			await tx.execute(sql`
 				UPDATE ${table} SET is_active = ${status === "Active"},
@@ -525,12 +551,19 @@ export class SetupService {
 	) {
 		return this.db.transaction(async tx => {
 			// Serialize explicit presets for this company without touching another tenant's data.
-			const [company] = rowsFromExecuteResult<{ id: string }>(
-				await tx.execute(sql`SELECT id FROM companies WHERE id = ${companyId} FOR UPDATE`)
+			const [company] = rowsFromExecuteResult<{ id: string; businessTaxRegime?: string }>(
+				await tx.execute(
+					sql`SELECT id, business_tax_regime AS "businessTaxRegime" FROM companies WHERE id = ${companyId} FOR UPDATE`
+				)
 			)
 			if (!company) throw new NotFoundException("Company not found.")
+			if (businessTaxRegime(company.businessTaxRegime) === "unconfigured")
+				throw new BadRequestException(
+					"Choose Business Tax Registration in Company Profile before applying a preset."
+				)
+			const nonVat = businessTaxRegime(company.businessTaxRegime) === "non_vat"
 			let added = 0
-			const insertAccount = async (account: (typeof REQUIRED_ACCOUNTS)[number]) => {
+			const insertAccount = async (account: PresetAccount) => {
 				const [code, name, type, balance] = account
 				const inserted = rowsFromExecuteResult(
 					await tx.execute(sql`
@@ -538,17 +571,18 @@ export class SetupService {
 							(company_id, account_code, account_name, account_type, normal_balance,
 							 is_posting_account, is_system_required, is_active, status, created_at, updated_at)
 						VALUES (${companyId}, ${code}, ${name}, ${type}::account_type,
-							${balance}::account_normal_balance, true, true, true, 'active', now(), now())
+							${balance}::account_normal_balance, true, ${code !== "2190" && code !== "5100"}, true, 'active', now(), now())
 						ON CONFLICT (company_id, account_code) DO NOTHING RETURNING id
 					`)
 				)
 				return inserted.length
 			}
 			if (moduleKey === "accounts") {
-				for (const account of REQUIRED_ACCOUNTS) added += await insertAccount(account)
+				for (const account of nonVat ? NON_VAT_ACCOUNTS : REQUIRED_ACCOUNTS)
+					added += await insertAccount(account)
 			} else {
 				// A tax preset needs only its output account, never the whole chart or demo records.
-				await insertAccount(REQUIRED_ACCOUNTS.find(account => account[0] === "2100")!)
+				if (!nonVat) await insertAccount(REQUIRED_ACCOUNTS.find(account => account[0] === "2100")!)
 				const [account] = rowsFromExecuteResult<{
 					id: number
 					isActive: boolean
@@ -559,7 +593,7 @@ export class SetupService {
 						FROM chart_of_accounts WHERE company_id = ${companyId} AND account_code = '2100' LIMIT 1
 					`)
 				)
-				if (!account?.isActive || !account.isPosting)
+				if (!nonVat && (!account?.isActive || !account.isPosting))
 					throw new BadRequestException(
 						"Account 2100 must be an active posting account in your company. Review it before applying the tax preset."
 					)
@@ -569,13 +603,15 @@ export class SetupService {
 						AND is_default = true AND is_active = true LIMIT 1
 					`)
 				)
-				for (const [code, name, type, rate, isDefault] of DEFAULT_TAX_CODES) {
+				for (const [code, name, type, rate, isDefault] of nonVat
+					? NON_VAT_TAX_CODES
+					: DEFAULT_TAX_CODES) {
 					const inserted = rowsFromExecuteResult(
 						await tx.execute(sql`
 							INSERT INTO tax_configurations
 								(company_id, code, name, tax_type, rate, output_vat_account_id,
 								 is_default, is_active, status, effective_from, created_at, updated_at)
-							VALUES (${companyId}, ${code}, ${name}, ${type}::tax_type, ${rate}, ${account.id},
+							VALUES (${companyId}, ${code}, ${name}, ${type}::tax_type, ${rate}, ${nonVat ? null : account!.id},
 								${isDefault && !existingDefault}, true, 'active', ${effectiveFrom}, now(), now())
 							ON CONFLICT (company_id, code) DO NOTHING RETURNING id
 						`)
@@ -858,6 +894,8 @@ export class SetupService {
 							WHEN '1300' THEN 'Inventory item purchases and returns'
 							WHEN '2000' THEN 'Supplier invoices and payments'
 							WHEN '2100' THEN 'Output VAT credit and reversal'
+							WHEN '2190' THEN 'Accrue and settle percentage tax when applicable'
+							WHEN '5100' THEN 'Record percentage tax expense when applicable'
 							WHEN '3100' THEN 'Closing entry and equity balance'
 							WHEN '4000' THEN 'Product sales revenue'
 							WHEN '4010' THEN 'Service sales revenue'
@@ -868,6 +906,8 @@ export class SetupService {
 						END AS "postingUse",
 						CASE "account_code"
 							WHEN '2100' THEN 'VAT12'
+							WHEN '2190' THEN 'Percentage tax, if applicable'
+							WHEN '5100' THEN 'Percentage tax, if applicable'
 							WHEN '4000' THEN 'VATable and non-VAT sales'
 							WHEN '4010' THEN 'VATable and non-VAT sales'
 							WHEN '4020' THEN 'VAT reversal'
@@ -881,6 +921,8 @@ export class SetupService {
 							WHEN '1300' THEN 'Inventory control'
 							WHEN '2000' THEN 'AP control'
 							WHEN '2100' THEN 'Output VAT'
+							WHEN '2190' THEN 'Optional business tax liability'
+							WHEN '5100' THEN 'Optional business tax expense'
 							WHEN '3100' THEN 'Equity close'
 							WHEN '4000' THEN 'Sales revenue'
 							WHEN '4010' THEN 'Service revenue'
@@ -936,7 +978,7 @@ export class SetupService {
 						t."name",
 						t."tax_type"::text AS "taxType",
 						t."rate",
-						CONCAT(coa."account_code", ' - ', coa."account_name") AS "outputVatAccount",
+						CASE WHEN coa."id" IS NOT NULL THEN CONCAT(coa."account_code", ' - ', coa."account_name") ELSE '' END AS "outputVatAccount",
 						t."effective_from" AS "effectiveFrom",
 						t."effective_to" AS "effectiveTo",
 						t."is_default" AS "isDefault",
@@ -1671,7 +1713,7 @@ export class SetupService {
 
 	private async upsertTaxCode(
 		companyId: string,
-		outputVatAccountId: number,
+		outputVatAccountId: number | null,
 		code: string,
 		name: string,
 		type: string,
@@ -1764,19 +1806,22 @@ export class SetupService {
 		const draftName = stringValue(draft, "name", "")
 		const values = draftCode && draftName ? taxDraftValues(draft) : undefined
 		const outputCode = stringValue(draft, "outputVatAccount", "").split(" - ")[0]?.trim()
-		if (values && !outputCode)
+		if (values && !outputCode && values.type === "vatable")
 			throw new BadRequestException("Choose an Output VAT account in your company.")
 		const effectiveFrom = values?.effectiveFrom ?? new Date()
 
 		if (draftCode && draftName && values) {
-			const [outputAccount] = rowsFromExecuteResult<{ id: number }>(
-				await this.db.execute(
-					sql`SELECT id FROM chart_of_accounts WHERE company_id = ${companyId} AND account_code = ${outputCode} LIMIT 1`
-				)
-			)
-			if (!outputAccount)
+			await this.validateTaxRegistration(companyId, values.type, values.rate)
+			const [outputAccount] = outputCode
+				? rowsFromExecuteResult<{ id: number }>(
+						await this.db.execute(
+							sql`SELECT id FROM chart_of_accounts WHERE company_id = ${companyId} AND account_code = ${outputCode} LIMIT 1`
+						)
+					)
+				: []
+			if (outputCode && !outputAccount)
 				throw new BadRequestException("Choose an Output VAT account in your company.")
-			const outputVatAccountId = outputAccount.id
+			const outputVatAccountId = outputAccount?.id ?? null
 			await this.upsertTaxCode(
 				companyId,
 				outputVatAccountId,
@@ -1792,6 +1837,30 @@ export class SetupService {
 				draft,
 				true
 			)
+		}
+	}
+
+	private async validateTaxRegistration(
+		companyId: string,
+		type: string,
+		rate: string,
+		executor: Pick<typeof this.db, "execute"> = this.db
+	) {
+		const [company] = rowsFromExecuteResult<{ businessTaxRegime?: string }>(
+			await executor.execute(
+				sql`SELECT business_tax_regime AS "businessTaxRegime" FROM companies WHERE id = ${companyId} LIMIT 1`
+			)
+		)
+		if (!company) throw new NotFoundException("Company not found.")
+		if (businessTaxRegime(company?.businessTaxRegime) === "non_vat") {
+			if (type === "vatable" || type === "zero_rated")
+				throw new BadRequestException(
+					"NON-VAT companies cannot configure VATable or zero-rated sales. Choose Non-VAT, Exempt sales, or Out of Scope."
+				)
+			if (Number(rate) !== 0)
+				throw new BadRequestException(
+					"NON-VAT invoice tax rates must be zero. Percentage tax is the seller's liability and is not added to the invoice."
+				)
 		}
 	}
 

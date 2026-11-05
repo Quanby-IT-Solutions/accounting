@@ -156,7 +156,9 @@ function invoiceDocumentLabel(documentType: InvoiceDocumentType) {
 	return documentType === "service_invoice" ? "Service Invoice" : "Sales Invoice"
 }
 
-function taxTreatmentLabel(tax: TaxOption) {
+function taxTreatmentLabel(tax: TaxOption, sellerIsNonVat = false) {
+	if (sellerIsNonVat && tax.taxType === "non_vat") return "Sales subject to percentage tax"
+	if (sellerIsNonVat && tax.taxType === "vat_exempt") return "Exempt sales"
 	if (tax.taxType === "vatable") return `VATable (${Number(tax.rate) * 100}% VAT)`
 	if (tax.taxType === "vat_exempt") return "VAT-Exempt"
 	if (tax.taxType === "zero_rated") return "Zero-Rated"
@@ -682,7 +684,10 @@ function buildFormFromInvoice(invoice: SalesInvoiceRow): InvoiceFormState {
 			usableInvoiceNumber(invoice.receiptNo),
 		documentType: invoice.documentType === "service_invoice" ? "service_invoice" : "sales_invoice",
 		priceBasis: invoice.lineItems[0]?.vatInclusive === false ? "exclusive" : "inclusive",
-		taxConfigId: String(firstLine?.taxConfigId ?? ""),
+		taxConfigId:
+			new Set(invoice.lineItems.map(line => line.taxConfigId)).size === 1
+				? String(firstLine?.taxConfigId ?? "")
+				: "",
 		discountEnabled: Boolean(invoice.oscaPwdIdNo),
 		discountCardName: invoice.discountBeneficiaryName ?? "",
 		discountCardNumber: invoice.oscaPwdIdNo ?? "",
@@ -697,6 +702,8 @@ function buildFormFromInvoice(invoice: SalesInvoiceRow): InvoiceFormState {
 		lineItems: invoice.lineItems.map(line =>
 			createSalesInvoiceEditorLine({
 				id: `invoice-line-${line.id}`,
+				taxConfigId: String(line.taxConfigId ?? ""),
+				vatInclusive: line.vatInclusive,
 				productServiceId: String(line.productServiceId ?? ""),
 				unit: line.unit,
 				description: line.description,
@@ -844,9 +851,11 @@ export default function SalesInvoicePage() {
 					tax => tax.taxType === "vatable" && Math.abs(Number(tax.rate) - inferredTax.rate) < 0.0001
 				)
 			: undefined
-		const appliedTaxId = recognizedTax?.id || (keepCurrent ? formState.taxConfigId : "") || ""
-		const priceBasis =
-			inferredTax?.priceBasis ?? (keepCurrent ? formState.priceBasis : EMPTY_FORM.priceBasis)
+		const appliedTaxId =
+			(sellerIsNonVat ? "" : recognizedTax?.id) || (keepCurrent ? formState.taxConfigId : "") || ""
+		const priceBasis = sellerIsNonVat
+			? "exclusive"
+			: (inferredTax?.priceBasis ?? (keepCurrent ? formState.priceBasis : EMPTY_FORM.priceBasis))
 		const defaultDocumentType = keepCurrent
 			? formState.documentType
 			: issuingScope === "services_only"
@@ -966,7 +975,7 @@ export default function SalesInvoicePage() {
 				cardholderSignature: extracted.cardholderSignature || base.cardholderSignature,
 				scPwdDiscount: extracted.scPwdDiscount || base.scPwdDiscount,
 				withholdingTax: extracted.withholdingTax || base.withholdingTax,
-				additionalVat: extracted.additionalVat || base.additionalVat,
+				additionalVat: sellerIsNonVat ? "0.00" : extracted.additionalVat || base.additionalVat,
 				lineItems,
 				productServiceId: lineItems[0]?.productServiceId ?? "",
 				productServiceName: lineItems[0]?.productServiceName ?? "",
@@ -1016,6 +1025,41 @@ export default function SalesInvoicePage() {
 		templateQuery.data.templateType === DEFAULT_RECEIPT_TEMPLATE.templateType
 			? templateQuery.data
 			: undefined
+	const sellerIsNonVat = matchingTemplate?.sellerVatRegistrationType === "non_vat"
+	const invoiceTaxOptions = setupOptions.taxes.filter(
+		tax =>
+			!sellerIsNonVat ||
+			(["non_vat", "vat_exempt", "out_of_scope"].includes(tax.taxType) && Number(tax.rate) === 0)
+	)
+	useEffect(() => {
+		if (!sellerIsNonVat) return
+		setFormState(current => {
+			const allowedTaxes = setupOptions.taxes.filter(
+				tax =>
+					["non_vat", "vat_exempt", "out_of_scope"].includes(tax.taxType) && Number(tax.rate) === 0
+			)
+			const selected = allowedTaxes.find(tax => tax.id === current.taxConfigId)
+			const defaultTax = allowedTaxes.find(tax => tax.taxType === "non_vat")
+			const hasLineTreatment = current.lineItems.some(line =>
+				allowedTaxes.some(tax => tax.id === line.taxConfigId)
+			)
+			const taxConfigId =
+				selected?.id || (ocrImported.current || hasLineTreatment ? "" : defaultTax?.id) || ""
+			return {
+				...current,
+				priceBasis: "exclusive",
+				additionalVat: "0.00",
+				taxConfigId,
+				lineItems: current.lineItems.map(line => ({
+					...line,
+					vatInclusive: false,
+					taxConfigId: allowedTaxes.some(tax => tax.id === line.taxConfigId)
+						? line.taxConfigId
+						: taxConfigId,
+				})),
+			}
+		})
+	}, [sellerIsNonVat, setupOptions.taxes])
 	const templateSettingsError =
 		templateQuery.isError || (templateQuery.data && !matchingTemplate)
 			? "Unable to load invoice template settings for this company. Please retry."
@@ -1501,6 +1545,14 @@ export default function SalesInvoicePage() {
 					discountAmount: parseMoney(previewData.summary.discountTotal),
 					vatableSales: parseMoney(previewData.summary.vatableSales),
 					vatExemptSales: parseMoney(previewData.summary.vatExemptSales),
+					nonVatSales:
+						previewData.summary.nonVatSales === undefined
+							? undefined
+							: parseMoney(previewData.summary.nonVatSales),
+					exemptSales:
+						previewData.summary.exemptSales === undefined
+							? undefined
+							: parseMoney(previewData.summary.exemptSales),
 					vatZeroRatedSales: parseMoney(previewData.summary.zeroRatedSales),
 					outputVat: parseMoney(previewData.summary.outputVat),
 					netAmount: parseMoney(previewData.summary.grandTotal),
@@ -1526,9 +1578,22 @@ export default function SalesInvoicePage() {
 	const selectedBranch = lookupById(setupOptions.branches, formState.branchId)
 	const selectedTerminal = lookupById(setupOptions.terminals, formState.terminalId)
 	const firstEditorLine = formState.lineItems[0] ?? createSalesInvoiceEditorLine()
-	const selectedTax = setupOptions.taxes.find(
+	const selectedTax = invoiceTaxOptions.find(
 		tax => tax.id === (formState.taxConfigId || firstEditorLine.taxConfigId)
 	)
+	const lineTaxTreatments = [
+		...new Set(
+			formState.lineItems
+				.map(
+					line =>
+						invoiceTaxOptions.find(tax => tax.id === (formState.taxConfigId || line.taxConfigId))
+							?.taxType
+				)
+				.filter(Boolean)
+		),
+	]
+	const hasMixedLineTreatments = lineTaxTreatments.length > 1
+	const draftTaxTreatment = hasMixedLineTreatments ? "mixed" : selectedTax?.taxType
 	const selectedItem = lookupById(
 		setupOptions.items,
 		firstEditorLine.productServiceId || formState.productServiceId
@@ -1559,9 +1624,9 @@ export default function SalesInvoicePage() {
 			withholdingTax: formState.withholdingTax,
 			additionalVat: formState.additionalVat,
 		},
-		setupOptions.taxes,
-		ocrNeedsTaxReview ? 0 : 0.12,
-		{ taxConfigId: formState.taxConfigId, priceBasis: formState.priceBasis }
+		invoiceTaxOptions,
+		ocrNeedsTaxReview || sellerIsNonVat ? 0 : 0.12,
+		{ taxConfigId: formState.taxConfigId, priceBasis: formState.priceBasis, sellerIsNonVat }
 	)
 	const ocrTotalsMismatch = Boolean(
 		ocrSourceAmounts &&
@@ -1646,7 +1711,7 @@ export default function SalesInvoicePage() {
 		sellerTradeName: receiptTemplate.brandName,
 		sellerTin: receiptTemplate.sellerTin,
 		sellerVatRegistrationType: receiptTemplate.sellerVatRegistrationType,
-		taxTreatment: formState.discountEnabled ? "vat_exempt" : selectedTax?.taxType,
+		taxTreatment: formState.discountEnabled ? "vat_exempt" : draftTaxTreatment,
 		sellerAddress: receiptTemplate.sellerAddress || selectedBranch?.address || "",
 		sellerBranchCode: selectedBranch?.code || "",
 		sellerSoftwareVersion: selectedTerminal?.softwareVersion || "",
@@ -1695,6 +1760,8 @@ export default function SalesInvoicePage() {
 		discountAmount: discountPreviewAmount,
 		vatableSales: vatablePreviewAmount,
 		vatExemptSales: parseMoney(editorTotals.vatExemptSales),
+		nonVatSales: parseMoney(editorTotals.nonVatSales),
+		exemptSales: parseMoney(editorTotals.exemptSales),
 		vatZeroRatedSales: parseMoney(editorTotals.vatZeroRatedSales),
 		outputVat: outputVatPreviewAmount,
 		netAmount: netPreviewAmount,
@@ -1772,7 +1839,10 @@ export default function SalesInvoicePage() {
 					unitPrice: itemUnitPrice(firstItem, "0.00"),
 				}),
 			],
-			taxConfigId: taxConfigIdForItem(firstItem, setupOptions.taxes),
+			taxConfigId: sellerIsNonVat
+				? invoiceTaxOptions.find(tax => tax.taxType === "non_vat")?.id || ""
+				: taxConfigIdForItem(firstItem, invoiceTaxOptions),
+			priceBasis: sellerIsNonVat ? "exclusive" : prev.priceBasis,
 			quantity: "1",
 			unitPrice: itemUnitPrice(firstItem, "0.00"),
 			discountAmount: "0.00",
@@ -1878,6 +1948,7 @@ export default function SalesInvoicePage() {
 				}
 			}
 			if (key === "taxConfigId") {
+				if (value === "__per_line__") return { ...prev, taxConfigId: "" }
 				return {
 					...prev,
 					taxConfigId: value,
@@ -2101,6 +2172,10 @@ export default function SalesInvoicePage() {
 			) {
 				throw new Error(`Enter a valid, non-negative unit price on line ${index + 1}.`)
 			}
+			const effectiveTaxId = formState.taxConfigId || line.taxConfigId
+			if (sellerIsNonVat && !invoiceTaxOptions.some(tax => tax.id === effectiveTaxId)) {
+				throw new Error(`Select a Non-VAT sales treatment on line ${index + 1}.`)
+			}
 			return {
 				productServiceId,
 				unit: line.unit.trim() || "unit",
@@ -2113,7 +2188,7 @@ export default function SalesInvoicePage() {
 					: line.taxConfigId
 						? Number(line.taxConfigId)
 						: undefined,
-				vatInclusive: formState.priceBasis === "inclusive",
+				vatInclusive: !sellerIsNonVat && formState.priceBasis === "inclusive",
 			}
 		})
 		const manualNotes = [
@@ -2151,7 +2226,7 @@ export default function SalesInvoicePage() {
 			cardholderSignature: formState.cardholderSignature.trim() || undefined,
 			scPwdDiscount: formState.scPwdDiscount || "0.00",
 			withholdingTax: formState.withholdingTax || "0.00",
-			additionalVat: formState.additionalVat || "0.00",
+			additionalVat: sellerIsNonVat ? "0.00" : formState.additionalVat || "0.00",
 			notes: manualNotes || undefined,
 			lineItems,
 		}
@@ -2239,11 +2314,20 @@ export default function SalesInvoicePage() {
 		const firstLine = invoice.lineItems[0]
 		const quantity = parseMoney(firstLine?.quantity ?? "1")
 		const unitPrice = parseMoney(firstLine?.unitPrice ?? invoice.netAmount)
+		const treatments = [...new Set(invoice.lineItems.map(line => line.taxType).filter(Boolean))]
 
 		return {
 			documentNo: invoiceNumber(invoice),
 			documentLabel: invoice.documentLabel ?? documentTitle.toUpperCase(),
 			companyId: invoice.companyId,
+			sellerVatRegistrationType:
+				invoice.sellerVatRegistrationType ??
+				(parseMoney(invoice.outputVatAmount) > 0 ||
+				parseMoney(invoice.vatableAmount) > 0 ||
+				parseMoney(invoice.zeroRatedAmount) > 0
+					? "vat"
+					: undefined),
+			taxTreatment: treatments.length > 1 ? "mixed" : (treatments[0] ?? undefined),
 			branchId: String(invoice.branchId ?? ""),
 			terminalId: String(invoice.terminalId ?? ""),
 			customerName:
@@ -2849,48 +2933,75 @@ export default function SalesInvoicePage() {
 											</div>
 											<div className="min-w-0 space-y-2">
 												<Label htmlFor="invoice-price-basis">Price Basis</Label>
-												<Select
-													value={formState.priceBasis}
-													onValueChange={value => updateForm("priceBasis", value ?? "inclusive")}
-												>
-													<SelectTrigger id="invoice-price-basis" className="h-9 w-full">
-														<SelectValue>
-															{value => (value === "exclusive" ? "VAT Exclusive" : "VAT Inclusive")}
-														</SelectValue>
-													</SelectTrigger>
-													<SelectContent>
-														<SelectItem value="inclusive">VAT Inclusive</SelectItem>
-														<SelectItem value="exclusive">VAT Exclusive</SelectItem>
-													</SelectContent>
-												</Select>
+												{sellerIsNonVat ? (
+													<Input
+														id="invoice-price-basis"
+														value="No VAT — selling price"
+														readOnly
+														disabled
+													/>
+												) : (
+													<Select
+														value={formState.priceBasis}
+														onValueChange={value => updateForm("priceBasis", value ?? "inclusive")}
+													>
+														<SelectTrigger id="invoice-price-basis" className="h-9 w-full">
+															<SelectValue>
+																{value =>
+																	value === "exclusive" ? "VAT Exclusive" : "VAT Inclusive"
+																}
+															</SelectValue>
+														</SelectTrigger>
+														<SelectContent>
+															<SelectItem value="inclusive">VAT Inclusive</SelectItem>
+															<SelectItem value="exclusive">VAT Exclusive</SelectItem>
+														</SelectContent>
+													</Select>
+												)}
 												<p className="text-muted-foreground text-xs">
-													Applies to every line in this invoice.
+													{sellerIsNonVat
+														? "The entered price is the selling price. No VAT is added or extracted."
+														: "Applies to every line in this invoice."}
 												</p>
 											</div>
 											<div className="min-w-0 space-y-2">
 												<Label htmlFor="invoice-tax-treatment">Tax Treatment</Label>
 												<Select
-													value={formState.taxConfigId || firstEditorLine.taxConfigId || ""}
+													value={
+														hasMixedLineTreatments
+															? "__per_line__"
+															: formState.taxConfigId || firstEditorLine.taxConfigId || ""
+													}
 													onValueChange={value => updateForm("taxConfigId", value ?? "")}
 												>
 													<SelectTrigger id="invoice-tax-treatment" className="h-9 w-full">
 														<SelectValue placeholder="Select tax treatment">
 															{value => {
-																const tax = setupOptions.taxes.find(item => item.id === value)
-																return tax ? taxTreatmentLabel(tax) : "Select tax treatment"
+																if (value === "__per_line__") return "Use saved line treatments"
+																const tax = invoiceTaxOptions.find(item => item.id === value)
+																return tax
+																	? taxTreatmentLabel(tax, sellerIsNonVat)
+																	: "Select tax treatment"
 															}}
 														</SelectValue>
 													</SelectTrigger>
 													<SelectContent>
-														{setupOptions.taxes.map(tax => (
+														{hasMixedLineTreatments && (
+															<SelectItem value="__per_line__">
+																Use saved line treatments
+															</SelectItem>
+														)}
+														{invoiceTaxOptions.map(tax => (
 															<SelectItem key={tax.id} value={tax.id}>
-																{taxTreatmentLabel(tax)}
+																{taxTreatmentLabel(tax, sellerIsNonVat)}
 															</SelectItem>
 														))}
 													</SelectContent>
 												</Select>
 												<p className="text-muted-foreground text-xs">
-													Applies consistently to every line in this invoice.
+													{sellerIsNonVat
+														? "Keep sales classified for percentage tax or exemption. Use Exempt sales when no percentage tax applies, including a valid 8% election."
+														: "Applies consistently to every line in this invoice."}
 												</p>
 											</div>
 											<div className="min-w-0 space-y-2">
@@ -3329,12 +3440,18 @@ export default function SalesInvoicePage() {
 										</div>
 										<div className="grid md:grid-cols-2 md:divide-x">
 											<div className="divide-y">
-												{[
-													["VATable Sales", editorTotals.vatableSales],
-													["VAT-Exempt Sales", editorTotals.vatExemptSales],
-													["VAT Zero Rated Sales", editorTotals.vatZeroRatedSales],
-													["VAT Amount", editorTotals.vatAmount],
-												].map(([label, value]) => (
+												{(sellerIsNonVat
+													? [
+															["Sales Subject to Percentage Tax", editorTotals.nonVatSales],
+															["Exempt Sales", editorTotals.exemptSales],
+														]
+													: [
+															["VATable Sales", editorTotals.vatableSales],
+															["VAT-Exempt Sales", editorTotals.vatExemptSales],
+															["VAT Zero Rated Sales", editorTotals.vatZeroRatedSales],
+															["VAT Amount", editorTotals.vatAmount],
+														]
+												).map(([label, value]) => (
 													<div
 														key={label}
 														className="flex items-center justify-between gap-4 px-4 py-3"
@@ -3345,11 +3462,14 @@ export default function SalesInvoicePage() {
 												))}
 											</div>
 											<div className="divide-y border-t md:border-t-0">
-												{[
-													["Total Sales (VAT Inclusive)", editorTotals.totalSalesVatInclusive],
-													["Less: VAT", editorTotals.lessVat],
-													["Amount: Net of VAT", editorTotals.amountNetOfVat],
-												].map(([label, value]) => (
+												{(sellerIsNonVat
+													? [["Total Sales", editorTotals.totalSalesVatInclusive]]
+													: [
+															["Total Sales (VAT Inclusive)", editorTotals.totalSalesVatInclusive],
+															["Less: VAT", editorTotals.lessVat],
+															["Amount: Net of VAT", editorTotals.amountNetOfVat],
+														]
+												).map(([label, value]) => (
 													<div
 														key={label}
 														className="flex items-center justify-between gap-4 px-4 py-3"
@@ -3374,12 +3494,14 @@ export default function SalesInvoicePage() {
 													<span className="text-sm font-medium">Amount Due</span>
 													<span className="tabular-nums">{editorTotals.amountDue}</span>
 												</div>
-												<div className="grid grid-cols-[minmax(0,1fr)_minmax(0,8.75rem)] items-center gap-2 px-3 py-2 sm:gap-4 sm:px-4">
-													<Label htmlFor="invoice-additional-vat">Add: VAT</Label>
-													<span className="bg-muted/30 rounded-md border px-3 py-2 text-right tabular-nums">
-														{editorTotals.additionalVat}
-													</span>
-												</div>
+												{!sellerIsNonVat && (
+													<div className="grid grid-cols-[minmax(0,1fr)_minmax(0,8.75rem)] items-center gap-2 px-3 py-2 sm:gap-4 sm:px-4">
+														<Label htmlFor="invoice-additional-vat">Add: VAT</Label>
+														<span className="bg-muted/30 rounded-md border px-3 py-2 text-right tabular-nums">
+															{editorTotals.additionalVat}
+														</span>
+													</div>
+												)}
 												<div className="bg-primary/5 flex items-center justify-between gap-4 px-4 py-4">
 													<span className="text-base font-bold">Total Amount Due</span>
 													<span className="text-primary text-lg font-bold tabular-nums">

@@ -75,8 +75,13 @@ export function calculateInvoiceEditorTotals(
 	adjustments: SalesInvoiceAdjustments,
 	taxOptions: InvoiceTaxOption[] = [],
 	unconfiguredTaxRate = 0.12,
-	invoiceSettings?: { taxConfigId: string; priceBasis: "inclusive" | "exclusive" }
+	invoiceSettings?: {
+		taxConfigId: string
+		priceBasis: "inclusive" | "exclusive"
+		sellerIsNonVat?: boolean
+	}
 ) {
+	const sellerIsNonVat = invoiceSettings?.sellerIsNonVat === true
 	const gross = lines.reduce(
 		(total, line) =>
 			total + Math.max(numberValue(line.quantity), 0) * Math.max(numberValue(line.unitPrice), 0),
@@ -95,9 +100,12 @@ export function calculateInvoiceEditorTotals(
 				numberValue(line.quantity) * numberValue(line.unitPrice) - numberValue(line.discountAmount),
 				0
 			)
-			if (tax && tax.taxType !== "vatable") {
+			if (sellerIsNonVat || (tax && tax.taxType !== "vatable")) {
 				if (tax?.taxType === "zero_rated") total.zeroRated += taxable
 				else total.exempt += taxable
+				if (tax?.taxType === "non_vat") total.nonVat += taxable
+				else if (tax?.taxType === "vat_exempt" || tax?.taxType === "out_of_scope")
+					total.exemptNonVat += taxable
 				total.total += taxable
 				return total
 			}
@@ -114,28 +122,38 @@ export function calculateInvoiceEditorTotals(
 			}
 			return total
 		},
-		{ vatable: 0, exempt: 0, zeroRated: 0, vat: 0, total: 0 }
+		{ vatable: 0, exempt: 0, zeroRated: 0, vat: 0, total: 0, nonVat: 0, exemptNonVat: 0 }
 	)
 	const totalSalesVatInclusive = taxOptions.length
 		? lineTaxTotals.total
 		: Math.max(gross - lineDiscount, 0)
-	const vatAmount = taxOptions.length
-		? lineTaxTotals.vat
-		: totalSalesVatInclusive > 0
-			? totalSalesVatInclusive - totalSalesVatInclusive / (1 + unconfiguredTaxRate)
-			: 0
+	const vatAmount = sellerIsNonVat
+		? 0
+		: taxOptions.length
+			? lineTaxTotals.vat
+			: totalSalesVatInclusive > 0
+				? totalSalesVatInclusive - totalSalesVatInclusive / (1 + unconfiguredTaxRate)
+				: 0
 	const amountNetOfVat = Math.max(totalSalesVatInclusive - vatAmount, 0)
 	const scPwdDiscount = Math.max(numberValue(adjustments.scPwdDiscount), 0)
 	const withholdingTax = Math.max(numberValue(adjustments.withholdingTax), 0)
 	const enteredAdditionalVat = Math.max(numberValue(adjustments.additionalVat), 0)
-	const additionalVat = enteredAdditionalVat > 0 ? enteredAdditionalVat : vatAmount
+	const additionalVat = sellerIsNonVat
+		? 0
+		: enteredAdditionalVat > 0
+			? enteredAdditionalVat
+			: vatAmount
 	const amountDue = Math.max(amountNetOfVat - scPwdDiscount - withholdingTax, 0)
 
 	return {
 		grossAmount: money(gross),
 		lineDiscount: money(lineDiscount),
-		vatableSales: money(taxOptions.length ? lineTaxTotals.vatable : amountNetOfVat),
+		vatableSales: money(
+			sellerIsNonVat ? 0 : taxOptions.length ? lineTaxTotals.vatable : amountNetOfVat
+		),
 		vatExemptSales: money(taxOptions.length ? lineTaxTotals.exempt : 0),
+		nonVatSales: money(lineTaxTotals.nonVat),
+		exemptSales: money(lineTaxTotals.exemptNonVat),
 		vatZeroRatedSales: money(taxOptions.length ? lineTaxTotals.zeroRated : 0),
 		vatAmount: money(vatAmount),
 		totalSalesVatInclusive: money(totalSalesVatInclusive),

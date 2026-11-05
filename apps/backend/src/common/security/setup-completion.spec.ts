@@ -41,6 +41,33 @@ function company(overrides: Record<string, unknown> = {}) {
 }
 
 describe("shared setup completion", () => {
+	it("allows zero-VAT sales treatments to complete NON-VAT tax setup without an output VAT account", async () => {
+		const { db, execute } = fixture(company(completeRequirements))
+		await loadSetupCompletionState(db, { companyId: "company-a" })
+		const query = new PgDialect().sqlToQuery(execute.mock.calls[0]![0])
+		const nonVatBranch = query.sql
+			.split("CASE WHEN tc.business_tax_regime = 'non_vat' THEN")[1]
+			?.split("WHEN tc.business_tax_regime = 'vat' THEN")[0]
+		expect(nonVatBranch).toBeDefined()
+		expect(nonVatBranch).toContain("tax.company_id = tc.id")
+		expect(nonVatBranch).toContain("tax.is_active = true")
+		expect(nonVatBranch).toContain("tax.tax_type IN ('non_vat', 'vat_exempt', 'out_of_scope')")
+		expect(nonVatBranch).toContain("tax.rate = 0")
+		expect(nonVatBranch).not.toContain("output_vat_account_id")
+	})
+
+	it("retains the mapped VATable requirement for VAT setup and rejects unconfigured registration", async () => {
+		const { db, execute } = fixture(company(completeRequirements))
+		await loadSetupCompletionState(db, { companyId: "company-a" })
+		const query = new PgDialect().sqlToQuery(execute.mock.calls[0]![0])
+		const vatBranch = query.sql
+			.split("WHEN tc.business_tax_regime = 'vat' THEN")[1]
+			?.split('AS "taxConfiguration"')[0]
+		expect(vatBranch).toContain("tax.tax_type = 'vatable'")
+		expect(vatBranch).toContain("tax.output_vat_account_id IS NOT NULL")
+		expect(vatBranch).toContain("ELSE false END")
+	})
+
 	it("checks certificate facts instead of requiring separate COR and PTU numbers", async () => {
 		const { db, execute } = fixture(company(completeRequirements))
 		await loadSetupCompletionState(db, { companyId: "company-a" })

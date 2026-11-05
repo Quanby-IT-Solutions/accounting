@@ -42,11 +42,16 @@ const activeVat = {
 	outputVatAccountId: 2100,
 }
 
-function fixture(options: { tax?: Record<string, unknown>; products?: any[] } = {}) {
+function fixture(
+	options: { tax?: Record<string, unknown>; products?: any[]; regime?: "vat" | "non_vat" } = {}
+) {
 	const tax = { ...activeVat, ...options.tax }
 	const selectedTables: unknown[] = []
 	const rows = new Map<unknown, any[]>([
-		[companies, [{ issuingScope: "goods_and_services" }]],
+		[
+			companies,
+			[{ issuingScope: "goods_and_services", businessTaxRegime: options.regime ?? "vat" }],
+		],
 		[productsServices, options.products ?? []],
 		[taxConfigurations, [tax]],
 		[
@@ -312,4 +317,88 @@ describe("manual and scanned invoice lines", () => {
 			])
 		}
 	)
+})
+
+describe("NON-VAT invoice totals", () => {
+	it.each([true, false])(
+		"keeps 1,120 as selling price and revenue regardless of legacy VAT basis %s",
+		async vatInclusive => {
+			const { service } = fixture({
+				regime: "non_vat",
+				tax: { taxType: "non_vat", rate: "0", outputVatAccountId: null },
+			})
+			const totals = await service.computeTotals(
+				[{ ...manualLine, quantity: "1", unitPrice: "1120.00", taxConfigId: 7, vatInclusive }],
+				"company-a"
+			)
+			expect(totals).toMatchObject({
+				sellerVatRegistrationType: "non_vat",
+				netAmount: "1120.00",
+				outputVatAmount: "0.00",
+				vatableAmount: "0.00",
+			})
+			expect(totals.lines[0]).toMatchObject({
+				vatInclusive: false,
+				taxType: "non_vat",
+				revenueAmount: "1120.00",
+				vatAmount: "0.00",
+			})
+		}
+	)
+	it.each(["vatable", "zero_rated"])(
+		"rejects %s when NON-VAT registration is authoritative",
+		async taxType => {
+			const { service } = fixture({ regime: "non_vat", tax: { taxType, rate: "0" } })
+			await expect(
+				service.computeTotals([{ ...manualLine, taxConfigId: 7 }], "company-a")
+			).rejects.toThrow("NON-VAT businesses must select")
+		}
+	)
+	it("rejects an unclassified NON-VAT sale", async () => {
+		const { service } = fixture({ regime: "non_vat" })
+		await expect(service.computeTotals([manualLine], "company-a")).rejects.toThrow(
+			"NON-VAT businesses must select"
+		)
+	})
+	it("rejects an additional VAT charge and a nonzero Non-VAT rate", async () => {
+		const { service } = fixture({ regime: "non_vat", tax: { taxType: "non_vat", rate: "0.03" } })
+		await expect(
+			service.computeTotals([{ ...manualLine, taxConfigId: 7 }], "company-a")
+		).rejects.toThrow("NON-VAT businesses must select")
+		await expect(
+			service.computeTotals([{ ...manualLine, taxConfigId: 7 }], "company-a", false, false, "12.00")
+		).rejects.toThrow("cannot add VAT")
+	})
+})
+
+it("persists the posted line tax snapshot and amounts together with recalculated invoice totals", async () => {
+	const { service, tx } = postingFixture("sales_invoice")
+	const writtenLines: Record<string, unknown>[] = []
+	const originalUpdate = tx.update
+	jest.spyOn(tx, "update").mockImplementation(table => {
+		const update = originalUpdate(table)
+		return {
+			set(values: Record<string, unknown>) {
+				if (table === salesInvoiceLines) writtenLines.push(values)
+				return update.set(values)
+			},
+		}
+	})
+	await service.post(5)
+	expect(writtenLines).toEqual([
+		expect.objectContaining({
+			taxConfigId: 7,
+			taxType: "vatable",
+			vatInclusive: true,
+			grossAmount: "224.00",
+			discountAmount: "0.00",
+			outputVatAmount: "24.00",
+			netAmount: "224.00",
+		}),
+	])
+	expect(await service.getInvoiceRow(5)).toMatchObject({
+		sellerVatRegistrationType: "vat",
+		netAmount: "224.00",
+		outputVatAmount: "24.00",
+	})
 })

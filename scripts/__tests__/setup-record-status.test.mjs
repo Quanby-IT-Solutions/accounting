@@ -35,6 +35,10 @@ function loadSource(path, modules, fetch) {
 			console,
 			require(name) {
 				if (Object.hasOwn(modules, name)) return modules[name]
+				if (name === "sonner") return { toast: { success() {}, error() {} } }
+				if (name.endsWith(".module.css")) return { default: {}, __esModule: true }
+				if (name === "@/features/company-profile/api/use-company-tax-registration")
+					return { useCompanyTaxRegistration: () => ({ regime: "vat", error: null }) }
 				if (name === "../components/setup-preset-panel")
 					return { SetupPresetPanel: "SetupPresetPanel" }
 				if (

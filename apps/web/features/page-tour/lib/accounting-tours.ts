@@ -136,7 +136,7 @@ const staticGuides: Record<string, PageTourDefinition> = {
 			),
 			step(
 				"Set the applicable business registration",
-				"Business Tax Registration controls whether the quarterly VAT or percentage-tax preparation is available. Taxpayer size and tax-relief details are separate settings: enter the actual classification and the supporting legal-basis details when applicable.",
+				"Business Tax Registration controls account and tax templates, invoice tax choices, and quarterly VAT or percentage-tax preparation. Non-VAT invoices use the selling price without adding or extracting VAT. Percentage-tax obligations depend on the applicable tax rules and any valid 8% income-tax election; taxpayer size and tax relief are separate settings.",
 				button("Edit Profile")
 			),
 			step(
@@ -183,7 +183,7 @@ const staticGuides: Record<string, PageTourDefinition> = {
 			),
 			step(
 				"Connect the mappings",
-				"Tax Configuration uses posting accounts for tax rules. Products and Services maps sales and, where applicable, inventory and COGS accounts. General Journal uses accounts in balanced entries, while Opening Trial Balance records the starting balances separately.",
+				"Tax Configuration uses posting accounts for tax rules. The Non-VAT template provides percentage-tax expense/payable accounts instead of an output VAT account. Products and Services maps sales and, where applicable, inventory and COGS accounts. Opening Trial Balance records starting balances separately.",
 				page
 			),
 			step(
@@ -230,7 +230,7 @@ const staticGuides: Record<string, PageTourDefinition> = {
 			),
 			step(
 				"Keep registration consistent",
-				"Company Profile holds the business VAT/Non-VAT registration. A tax-code change does not by itself change that registration. During initial setup, Save and Continue advances to Invoice Template after this step is saved.",
+				"Company Profile holds the business VAT/Non-VAT registration. Non-VAT still needs sales treatments to distinguish percentage-taxable and exempt sales, with zero invoice VAT. A tax-code change does not change the registration. During initial setup, Save and Continue advances to Invoice Template.",
 				page
 			),
 		]
@@ -526,7 +526,7 @@ const staticGuides: Record<string, PageTourDefinition> = {
 			),
 			step(
 				"Review the transaction tax treatment",
-				"Use the supported VAT, non-VAT, exempt, or zero-rated treatment appropriate to the transaction and company configuration. Inspect the VAT and discount breakdown after line changes; a catalog item does not by itself establish the invoice's tax treatment.",
+				"Choose the treatment appropriate to the sale and company registration. Non-VAT uses the selling price without VAT-inclusive/exclusive calculations, and still distinguishes sales subject to percentage tax from exempt sales. A valid 8% income-tax election or another exemption can affect that classification. Review discounts and withholding separately.",
 				page
 			),
 			step(

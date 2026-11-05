@@ -146,6 +146,9 @@ export type ReceiptPreviewData = {
 	discountAmount: number
 	vatableSales: number
 	vatExemptSales?: number
+	/** Explicit NON-VAT sales classification; never calculated as a tax charged to the buyer. */
+	nonVatSales?: number
+	exemptSales?: number
 	vatZeroRatedSales?: number
 	outputVat: number
 	netAmount: number
@@ -280,12 +283,15 @@ export function buildReceiptDocumentMarkup(
 	// transaction's VAT treatment or the chosen layout. Omitted status is legacy.
 	const sellerVatRegistrationType =
 		receipt.sellerVatRegistrationType ?? settings.sellerVatRegistrationType
+	const recordedVat =
+		sellerVatRegistrationType === "vat" &&
+		(receipt.outputVat > 0 || receipt.vatableSales > 0 || (receipt.vatZeroRatedSales ?? 0) > 0)
 	const sellerIsNonVat =
 		sellerVatRegistrationType === "non_vat" ||
 		(sellerVatRegistrationType === undefined && (isNonVat || isMixedNonVat))
 	const sellerRegistrationUnknown = sellerVatRegistrationType === "unconfigured"
 	const usesSimplifiedVatTotals =
-		sellerIsNonVat || isNonVat || isVatExempt || isZeroRated || isMixedNonVat
+		!recordedVat && (sellerIsNonVat || isNonVat || isVatExempt || isZeroRated || isMixedNonVat)
 	const documentTitle = receipt.documentLabel || settings.documentTitle
 	const safeDocumentTitle = escapeReceiptHtml(documentTitle)
 	const normalizedDocumentTitle = documentTitle.trim().toLowerCase()
@@ -350,7 +356,9 @@ export function buildReceiptDocumentMarkup(
 	const displayedTaxTreatment = receipt.taxTreatment ?? inferredTaxTreatment
 	const taxTreatmentLabel =
 		displayedTaxTreatment && Object.hasOwn(taxTreatmentLabels, displayedTaxTreatment)
-			? taxTreatmentLabels[displayedTaxTreatment]
+			? sellerIsNonVat && ["vat_exempt", "out_of_scope"].includes(displayedTaxTreatment)
+				? "EXEMPT"
+				: taxTreatmentLabels[displayedTaxTreatment]
 			: ""
 	const transactionDate = escapeReceiptHtml(formatReceiptDate(receipt.transactionDate))
 	const dateIssued = escapeReceiptHtml(formatReceiptDate(receipt.dateIssued || ""))
@@ -437,6 +445,7 @@ export function buildReceiptDocumentMarkup(
 			<div>ACCREDITED POS SUPPLIER: ${escapeReceiptHtml(receipt.posSupplierName || "CONFIGURATION REQUIRED")}<br />${escapeReceiptHtml(receipt.posSupplierAddress || "Supplier address required")}<br />TIN: ${escapeReceiptHtml(receipt.posSupplierTin || "-")} · ACCREDITATION NO.: ${escapeReceiptHtml(receipt.posSupplierAccreditationNo || "-")}<br />ACCREDITATION ISSUED: ${escapeReceiptHtml(formatReceiptDate(receipt.posSupplierAccreditationIssuedAt || ""))} · VALID UNTIL: ${escapeReceiptHtml(formatReceiptDate(receipt.posSupplierAccreditationValidUntil || ""))}</div>
 		</section>`
 	const invoiceComplianceMarkup = `
+		${sellerIsNonVat ? '<div class="qb-receipt-footer-note">THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX.</div>' : ""}
 		<section class="qb-receipt-compliance qb-receipt-invoice-compliance qb-receipt-loose-leaf-compliance">
 			<div>PERMIT TO USE LOOSE LEAF NO.: ${escapeReceiptHtml(receipt.looseLeafPermitNo || "")}<br />DATE ISSUED: ${escapeReceiptHtml(formatReceiptDate(receipt.looseLeafPermitIssuedAt || ""))}</div>
 			<div>BIR AUTHORITY TO PRINT: ${escapeReceiptHtml(receipt.atpNo || "")}<br />DATE ISSUED: ${escapeReceiptHtml(formatReceiptDate(receipt.atpIssuedAt || ""))}<br />APPROVED SERIES: ${escapeReceiptHtml(receipt.approvedInclusiveSeries || "")}</div>
@@ -545,28 +554,33 @@ export function buildReceiptDocumentMarkup(
 	`
 	}
 
-	const vatSummaryMarkup = isMixedNonVat
-		? `
+	const nonVatSales = receipt.nonVatSales
+	const exemptSales = receipt.exemptSales
+	const hasNonVatBreakdown = nonVatSales !== undefined && exemptSales !== undefined
+	const legacyNonVatSales =
+		receipt.vatExemptSales ?? Math.max(receipt.grossAmount - receipt.discountAmount, 0)
+	const vatSummaryMarkup =
+		!recordedVat && (sellerIsNonVat || isMixedNonVat)
+			? `
 						<table class="qb-receipt-small-table qb-receipt-mixed-sales-table">
 							<tbody>
-								<tr><th>Exempt Sales</th><td>${formatReceiptCurrency(receipt.vatableSales)}</td></tr>
-								<tr><th>Sales Subject to<br />Percentage Tax</th><td>${formatReceiptCurrency(0)}</td></tr>
+								${hasNonVatBreakdown ? `<tr><th>Exempt Sales</th><td>${formatReceiptCurrency(exemptSales)}</td></tr><tr><th>Sales Subject to<br />Percentage Tax</th><td>${formatReceiptCurrency(nonVatSales)}</td></tr>` : `<tr><th>Non-VAT Sales</th><td>${formatReceiptCurrency(legacyNonVatSales)}</td></tr>`}
 							</tbody>
 						</table>
 					`
-		: sellerIsNonVat || isNonVat
-			? `
+			: sellerIsNonVat || isNonVat
+				? `
 						<div class="qb-receipt-received qb-receipt-non-vat-received">
 							<label><span class="qb-receipt-checkbox"></span> Received the amount of</label>
 							<div class="qb-receipt-sign-line"></div>
 						</div>
 						
 					`
-			: isVatExempt || isZeroRated
-				? `
+				: isVatExempt || isZeroRated
+					? `
 					
 					`
-				: `
+					: `
 						<table class="qb-receipt-small-table">
 							<tbody>
 								<tr><th>VATable Sales</th><td>${settings.showVatBreakdown ? formatReceiptCurrency(receipt.vatableSales) : ""}</td></tr>
@@ -584,7 +598,7 @@ export function buildReceiptDocumentMarkup(
 		? `
 								<tr><th>${isZeroRated ? "Total Zero-rated Sales" : isVatExempt ? "Total VAT-Exempt Sales" : "Total Sales"}</th><td>${formatReceiptCurrency(receipt.grossAmount)}</td></tr>
 								<tr><th>Less: Discount<br /><small>[SC/PWD/NAAC/MOV/SP]</small></th><td>${formatReceiptCurrency(scPwdDiscount)}</td></tr>
-								<tr><th>Add: VAT</th><td>${formatReceiptCurrency(additionalVat)}</td></tr>
+								${(sellerIsNonVat || isNonVat || isMixedNonVat) && additionalVat === 0 ? "" : `<tr><th>Add: VAT</th><td>${formatReceiptCurrency(additionalVat)}</td></tr>`}
 								<tr><th>Less: Withholding Tax</th><td>${formatReceiptCurrency(withholdingTax)}</td></tr>
 								<tr class="qb-receipt-grand"><th>TOTAL AMOUNT DUE</th><td>${formatReceiptCurrency(totalAmountDue)}</td></tr>
 					`

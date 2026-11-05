@@ -122,7 +122,15 @@ export async function loadSetupCompletionState(
 						AND coa.is_active = true
 						AND coa.is_posting_account = true
 				) AS "chartOfAccounts",
-				(
+				CASE WHEN tc.business_tax_regime = 'non_vat' THEN
+					EXISTS (
+						SELECT 1 FROM "tax_configurations" tax
+						WHERE tax.company_id = tc.id
+							AND tax.is_active = true
+							AND tax.tax_type IN ('non_vat', 'vat_exempt', 'out_of_scope')
+							AND tax.rate = 0
+					)
+				WHEN tc.business_tax_regime = 'vat' THEN (
 					EXISTS (
 						SELECT 1 FROM "tax_configurations" tax
 						WHERE tax.company_id = tc.id
@@ -136,7 +144,7 @@ export async function loadSetupCompletionState(
 							AND tax.is_active = true
 							AND tax.tax_type IN ('vat_exempt', 'zero_rated', 'non_vat', 'out_of_scope')
 					)
-				) AS "taxConfiguration",
+				) ELSE false END AS "taxConfiguration",
 				EXISTS (
 					SELECT 1 FROM "document_series" ds
 					WHERE ds.company_id = tc.id

@@ -119,6 +119,8 @@ function fixture() {
 	jest.spyOn(service as any, "assertPostingPreconditions").mockResolvedValue(undefined)
 	jest.spyOn(service as any, "computeTotals").mockResolvedValue({
 		grossAmount: "100.00",
+		lines: [{ ...line, lineNo: 1, taxType: "non_vat" }],
+		sellerVatRegistrationType: "non_vat",
 		netAmount: "100.00",
 		discountAmount: "0.00",
 		vatableAmount: "0.00",

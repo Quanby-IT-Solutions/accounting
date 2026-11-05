@@ -378,7 +378,7 @@ it.each([
 	}
 )
 
-it("identifies mixed Non-VAT and out-of-scope lines inside a shared non-taxable amount bucket", async () => {
+it("retains generic Non-VAT classification for legacy lines without tax snapshots", async () => {
 	const { service } = fixture(
 		[],
 		{ vatExemptAmount: "100.00", lineItems: [{ taxConfigId: 7 }, { taxConfigId: 8 }] },
@@ -388,7 +388,7 @@ it("identifies mixed Non-VAT and out-of-scope lines inside a shared non-taxable 
 			{ id: 8, taxType: "out_of_scope" },
 		]
 	)
-	expect(await service.preview(1)).toMatchObject({ taxTreatment: "mixed" })
+	expect(await service.preview(1)).toMatchObject({ taxTreatment: "non_vat" })
 })
 
 it.each(["vat", "non_vat"])(
@@ -404,3 +404,46 @@ it.each(["vat", "non_vat"])(
 		})
 	}
 )
+
+it("uses saved mixed NON-VAT line classifications after tax configuration edits", async () => {
+	const { service } = fixture(
+		[],
+		{
+			sellerVatRegistrationType: "non_vat",
+			vatExemptAmount: "1120.00",
+			lineItems: [
+				{ taxConfigId: 7, taxType: "non_vat", netAmount: "1000.00" },
+				{ taxConfigId: 8, taxType: "vat_exempt", netAmount: "120.00" },
+			],
+		},
+		{ businessTaxRegime: "vat" },
+		[
+			{ id: 7, taxType: "vatable" },
+			{ id: 8, taxType: "non_vat" },
+		]
+	)
+	expect(await service.preview(1)).toMatchObject({
+		sellerVatRegistrationType: "non_vat",
+		taxTreatment: "mixed",
+		summary: { nonVatSales: "1000.00", exemptSales: "120.00" },
+	})
+})
+
+it("preserves recorded VAT after a legacy issuer changes to NON-VAT", async () => {
+	const { service } = fixture(
+		[],
+		{
+			vatableAmount: "1000.00",
+			outputVatAmount: "120.00",
+			netAmount: "1120.00",
+			lineItems: [{ taxConfigId: 7 }],
+		},
+		{ businessTaxRegime: "non_vat" },
+		[{ id: 7, taxType: "non_vat" }]
+	)
+	expect(await service.preview(1)).toMatchObject({
+		sellerVatRegistrationType: "vat",
+		taxTreatment: "vatable",
+		summary: { vatableSales: "1000.00", outputVat: "120.00" },
+	})
+})

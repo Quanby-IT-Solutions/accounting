@@ -752,10 +752,7 @@ export const taxConfigurations = createTable(
 		name: t.text("name").notNull(),
 		taxType: taxTypeEnum("tax_type").notNull(),
 		rate: t.numeric("rate", { precision: 7, scale: 4 }).notNull().default("0"),
-		outputVatAccountId: t
-			.integer("output_vat_account_id")
-			.notNull()
-			.references(() => chartOfAccounts.id),
+		outputVatAccountId: t.integer("output_vat_account_id").references(() => chartOfAccounts.id),
 		isDefault: t.boolean("is_default").notNull().default(false),
 		isActive: t.boolean("is_active").notNull().default(true),
 		// Legacy rows retain their boolean active/archived state until explicitly edited.
@@ -1043,6 +1040,8 @@ export const salesInvoices = createTable(
 		invoiceNo: t.text("invoice_no"),
 		documentType: seriesDocTypeEnum("document_type").notNull().default("sales_invoice"),
 		transactionNo: t.text("transaction_no").notNull().unique(),
+		/** Registration captured with the invoice; null only for legacy rows. */
+		sellerVatRegistrationType: businessTaxRegimeEnum("seller_vat_registration_type"),
 		transactionDate: t.timestamp("transaction_date", { mode: "date" }).defaultNow().notNull(),
 		dueDate: t.timestamp("due_date", { mode: "date" }),
 		salesType: salesTypeEnum("sales_type").notNull().default("cash"),
@@ -1126,6 +1125,8 @@ export const salesInvoiceLines = createTable(
 			.notNull()
 			.default("0"),
 		taxConfigId: t.integer("tax_config_id").references(() => taxConfigurations.id),
+		/** Treatment captured when saved, independent of later configuration edits. */
+		taxType: taxTypeEnum("tax_type"),
 		outputVatAmount: t
 			.numeric("output_vat_amount", { precision: 16, scale: 2 })
 			.notNull()

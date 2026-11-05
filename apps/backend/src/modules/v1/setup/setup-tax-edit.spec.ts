@@ -38,7 +38,7 @@ const editedDraft = {
 	birPaymentAtc: "PT010",
 }
 
-function fixture(overrides: Record<string, unknown> = {}) {
+function fixture(overrides: Record<string, unknown> = {}, businessTaxRegime = "vat") {
 	const service = new SetupService()
 	const record: Record<string, unknown> = {
 		id: 4,
@@ -69,6 +69,7 @@ function fixture(overrides: Record<string, unknown> = {}) {
 	const execute = jest.fn(async (statement: Parameters<PgDialect["sqlToQuery"]>[0]) => {
 		const query = dialect.sqlToQuery(statement)
 		queries.push(query)
+		if (query.sql.startsWith("SELECT business_tax_regime")) return { rows: [{ businessTaxRegime }] }
 		if (query.sql.startsWith("SELECT id FROM chart_of_accounts")) {
 			return {
 				rows: accounts.filter(
@@ -93,7 +94,14 @@ function fixture(overrides: Record<string, unknown> = {}) {
 			return {
 				rows:
 					query.params[0] === record.id && query.params[1] === record.companyId
-						? [{ id: record.id, isSystemRequired: false }]
+						? [
+								{
+									id: record.id,
+									isSystemRequired: false,
+									taxType: record.taxType,
+									rate: record.rate,
+								},
+							]
 						: [],
 			}
 		}
@@ -131,6 +139,46 @@ function fixture(overrides: Record<string, unknown> = {}) {
 }
 
 describe("persisted tax configuration edits", () => {
+	it.each(["Non-VAT", "Exempt sales (no VAT / percentage tax)", "Out of Scope"])(
+		"saves %s with no output VAT mapping for NON-VAT companies",
+		async taxType => {
+			const { service, record } = fixture({}, "non_vat")
+			await service.updateRecord(
+				"tax",
+				4,
+				{ ...editedDraft, taxType, rate: "0", outputVatAccount: "" },
+				"actor"
+			)
+			expect(record.outputVatAccountId).toBeNull()
+			expect(record.rate).toBe("0.0000")
+			const [reloaded] = (await service.listModuleRecords("actor", "tax-configuration")).records
+			expect((reloaded as Record<string, unknown>)?.outputVatAccount).toBe("")
+		}
+	)
+
+	it("permits archiving a historical VAT rule but blocks reactivating it after switching to NON-VAT", async () => {
+		const { service, record } = fixture({}, "non_vat")
+		await service.updateRecordStatus("tax", 4, "Archived", "actor")
+		expect(record.isActive).toBe(false)
+		await expect(service.updateRecordStatus("tax", 4, "Active", "actor")).rejects.toThrow(
+			"NON-VAT companies cannot configure"
+		)
+		expect(record.isActive).toBe(false)
+	})
+
+	it.each(["VATable", "Zero Rated"])(
+		"rejects editing a NON-VAT company's rule to %s",
+		async taxType => {
+			const { service, record, queries } = fixture({}, "non_vat")
+			const previous = { ...record }
+			await expect(
+				service.updateRecord("tax", 4, { ...editedDraft, taxType, rate: "0" }, "actor")
+			).rejects.toThrow("NON-VAT companies cannot configure")
+			expect(record).toEqual(previous)
+			expect(queries.some(query => /UPDATE|INSERT/.test(query.sql))).toBe(false)
+		}
+	)
+
 	it.each([
 		["Draft", "draft"],
 		["Active", "active"],
@@ -159,8 +207,9 @@ describe("persisted tax configuration edits", () => {
 			birPaymentTaxTypeCode: editedDraft.birPaymentTaxTypeCode,
 			birPaymentAtc: editedDraft.birPaymentAtc,
 		})
-		expect(queries[1]!.sql).toMatch(/WHERE id = \$\d+ AND company_id = \$\d+ RETURNING id/)
-		expect(queries[1]!.sql).not.toContain("ON CONFLICT")
+		const updateQuery = queries.find(query => query.sql.includes("UPDATE tax_configurations"))!
+		expect(updateQuery.sql).toMatch(/WHERE id = \$\d+ AND company_id = \$\d+ RETURNING id/)
+		expect(updateQuery.sql).not.toContain("ON CONFLICT")
 		expect((await service.listModuleRecords("actor", "tax-configuration")).records).toEqual([
 			expect.objectContaining({ id: "4", ...editedDraft, rate: "0.5000", status }),
 		])
@@ -317,7 +366,12 @@ describe("persisted tax configuration edits", () => {
 			const { service, record, queries } = fixture()
 			const before = { ...record }
 			await expect(
-				service.updateRecord("tax", 4, { ...editedDraft, outputVatAccount }, "actor")
+				service.updateRecord(
+					"tax",
+					4,
+					{ ...editedDraft, taxType: "VATable", outputVatAccount },
+					"actor"
+				)
 			).rejects.toThrow("Choose an Output VAT account in your company.")
 			expect(queries.some(query => /UPDATE|INSERT/.test(query.sql))).toBe(false)
 			expect(record).toEqual(before)

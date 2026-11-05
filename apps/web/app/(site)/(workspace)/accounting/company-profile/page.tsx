@@ -81,7 +81,8 @@ const COMPANY_FORM_SECTIONS: readonly SetupFormSection[] = [
 	{
 		id: "tax-settings",
 		title: "Tax Settings",
-		description: "Operational settings used when preparing company tax returns.",
+		description:
+			"Business registration used for account templates, invoice taxes, and tax returns.",
 		fields: ["businessTaxRegime", "vatTaxpayerClassification", "taxRelief", "taxReliefDetails"],
 	},
 	{
@@ -525,7 +526,7 @@ export default function CompanyProfilePage() {
 					required: true,
 					options: BUSINESS_TAX_REGIME_OPTIONS,
 					helpText:
-						"System VAT / Non-VAT setting. Recording certificate entries does not change this automatically.",
+						"Controls account and tax templates and invoice tax options. Non-VAT uses the selling price without VAT; keep the applicable non-VAT or exempt sales treatment. COR entries do not change this setting automatically.",
 				},
 				{
 					key: "vatTaxpayerClassification",
@@ -575,6 +576,8 @@ export default function CompanyProfilePage() {
 				"RDO Code is required for live invoicing and tax finalization. Optional COR reference details may remain empty.",
 				"PTU No. is optional and belongs to your company. The optional system supplier accreditation number is filled automatically and locked.",
 				"Business Tax Registration controls whether this company may generate 2550Q (VAT) or 2551Q (Non-VAT).",
+				"Non-VAT invoices do not add or extract VAT. Classify sales as subject to percentage tax or exempt as applicable; withholding can still apply.",
+				"Non-VAT does not automatically mean 3% percentage tax: a valid 8% income-tax election or another exemption can change the obligation. Neither rate is added automatically to the customer invoice.",
 				"Record the COR taxpayer type, PSIC, registered activity, category, and business registration date when available.",
 				"Each registered tax entry records its tax type, form type, filing start date, frequency, and due-date instructions as printed on the COR.",
 				"COR taxpayer type, PSIC, registered activity, category, dates, and registered tax entries are optional reference details.",
@@ -603,7 +606,7 @@ export default function CompanyProfilePage() {
 				{
 					label: "Tax Configuration",
 					href: "/accounting/tax-configuration",
-					note: "VAT and non-VAT rules used by products and sales.",
+					note: "Sales treatments and posting mappings for your business tax registration.",
 				},
 				{
 					label: "Invoice Template",

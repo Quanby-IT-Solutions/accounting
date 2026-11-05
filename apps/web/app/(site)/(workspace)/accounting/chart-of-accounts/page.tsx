@@ -1,5 +1,7 @@
 "use client"
 
+import { useCompanyTaxRegistration } from "@/features/company-profile/api/use-company-tax-registration"
+
 import {
 	SetupModulePage,
 	type SetupRecord,
@@ -8,13 +10,17 @@ import {
 import { SetupPresetPanel } from "../components/setup-preset-panel"
 import { CHART_OF_ACCOUNT_RECORDS } from "./chart-of-account-records"
 
-async function loadChartOfAccounts(): Promise<SetupRecord[]> {
+async function loadChartOfAccounts(nonVat = false): Promise<SetupRecord[]> {
 	const response = await fetch("/api/setup/module-records?module=chart-of-accounts", {
 		cache: "no-store",
 	})
 	if (!response.ok) throw new Error("Unable to load chart of accounts. Please try again.")
 	const data = (await response.json()) as { records?: SetupRecord[] }
-	return data.records ?? []
+	return (data.records ?? []).map(row =>
+		nonVat && ["4000", "4010", "4020", "4030"].includes(String(row.accountCode))
+			? { ...row, taxMapping: "NON-VAT sales · no output VAT" }
+			: row
+	)
 }
 
 function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
@@ -35,34 +41,75 @@ function buildRequirements(rows: SetupRecord[]): SetupRequirement[] {
 }
 
 export default function ChartOfAccountsPage() {
+	const { regime, error } = useCompanyTaxRegistration()
+	const nonVat = regime === "non_vat"
+	const presetRecords = nonVat
+		? [
+				...CHART_OF_ACCOUNT_RECORDS.filter(row => row.accountCode !== "2100"),
+				{
+					accountCode: "2190",
+					accountName: "Percentage Tax Payable",
+					accountType: "Liability",
+					normalBalance: "Credit",
+				},
+				{
+					accountCode: "5100",
+					accountName: "Percentage Tax Expense",
+					accountType: "Expense",
+					normalBalance: "Debit",
+				},
+			]
+		: CHART_OF_ACCOUNT_RECORDS
+	if (regime === "loading")
+		return (
+			<p role="status" className="text-muted-foreground p-6 text-sm">
+				Loading company tax registration…
+			</p>
+		)
 	return (
 		<SetupModulePage
+			key={regime}
 			title="Chart of Accounts"
 			shortTitle="Account"
-			description="Maintain posting accounts used by POS sales, VAT, receivables, payables, inventory, discounts, refunds, and books."
+			description={
+				nonVat
+					? "Maintain accounts for NON-VAT sales, receivables, payables, inventory, discounts, refunds, and applicable business taxes."
+					: "Maintain posting accounts used by POS sales, VAT, receivables, payables, inventory, discounts, refunds, and books."
+			}
 			category="Setup"
 			accessCapability="setup.chart_of_accounts"
 			setupStep="accounts"
 			prefix="COA"
 			records={[]}
 			beforeContent={
-				<SetupPresetPanel
-					module="accounts"
-					title="Standard chart of accounts"
-					description="Start with 12 posting accounts for cash, receivables, inventory, payables, tax, equity, sales and costs. You can also add your own accounts."
-					rows={CHART_OF_ACCOUNT_RECORDS.map(row => ({
-						code: row.accountCode!,
-						name:
-							row.accountCode === "1010"
-								? "Cash on Hand"
-								: row.accountCode === "1100"
-									? "Accounts Receivable"
-									: row.accountName!,
-						detail: `${row.accountType} · ${row.normalBalance}`,
-					}))}
-				/>
+				regime === "unconfigured" ? (
+					<p role="status" className="text-muted-foreground text-sm">
+						{error ??
+							"Choose Business Tax Registration in Company Profile to preview the applicable preset."}
+					</p>
+				) : (
+					<SetupPresetPanel
+						module="accounts"
+						title={nonVat ? "NON-VAT chart of accounts" : "Standard chart of accounts"}
+						description={
+							nonVat
+								? "Start with 13 posting accounts, including percentage tax payable and expense for use when applicable. No Output VAT account is added. Percentage tax is recorded separately from sales invoices; confirm the applicable tax regime, including any valid 8% election."
+								: "Start with 12 posting accounts for cash, receivables, inventory, payables, tax, equity, sales and costs. You can also add your own accounts."
+						}
+						rows={presetRecords.map(row => ({
+							code: row.accountCode!,
+							name:
+								row.accountCode === "1010"
+									? "Cash on Hand"
+									: row.accountCode === "1100"
+										? "Accounts Receivable"
+										: row.accountName!,
+							detail: `${row.accountType} · ${row.normalBalance}`,
+						}))}
+					/>
+				)
 			}
-			initialLoad={loadChartOfAccounts}
+			initialLoad={() => loadChartOfAccounts(nonVat)}
 			showOnboardingRecords
 			responsiveTable
 			columns={[
@@ -167,7 +214,9 @@ export default function ChartOfAccountsPage() {
 				"Chart export for accountant review.",
 			]}
 			seedNotes={[
-				"The optional preset contains 12 standard posting accounts.",
+				nonVat
+					? "The NON-VAT preset contains 13 posting accounts; percentage tax accounts are optional and can be archived if inapplicable."
+					: "The optional preset contains 12 standard posting accounts.",
 				"A new company starts empty. Apply a preset explicitly or add your own accounts.",
 				"Applying a preset adds missing codes and preserves existing accounts, including archived records.",
 			]}
@@ -175,7 +224,9 @@ export default function ChartOfAccountsPage() {
 				{
 					label: "Tax Configuration",
 					href: "/accounting/tax-configuration",
-					note: "Map VAT codes to Output VAT (2100).",
+					note: nonVat
+						? "Classify NON-VAT and exempt sales without output VAT."
+						: "Map VAT codes to Output VAT (2100).",
 				},
 				{
 					label: "Products and Services",

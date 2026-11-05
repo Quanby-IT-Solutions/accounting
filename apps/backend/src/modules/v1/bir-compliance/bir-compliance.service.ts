@@ -5,7 +5,7 @@ import {
 	NotFoundException,
 } from "@nestjs/common"
 import { createHash } from "node:crypto"
-import { and, asc, desc, eq, gte, inArray, isNotNull, lte } from "drizzle-orm"
+import { and, asc, desc, eq, gte, inArray, isNotNull, lte, sql } from "drizzle-orm"
 
 import { toAppRole } from "@repo/contracts"
 import {
@@ -1590,8 +1590,10 @@ export class BirComplianceService {
 						netAmount: salesInvoiceLines.netAmount,
 						outputVatAmount: salesInvoiceLines.outputVatAmount,
 						vatInclusive: salesInvoiceLines.vatInclusive,
-						taxType: taxConfigurations.taxType,
-						taxCompanyId: taxConfigurations.companyId,
+						taxType: sql<
+							typeof taxConfigurations.$inferSelect.taxType
+						>`coalesce(${salesInvoiceLines.taxType}, ${taxConfigurations.taxType})`,
+						taxCompanyId: sql<string>`case when ${salesInvoiceLines.taxType} is not null then ${salesInvoices.companyId} else ${taxConfigurations.companyId} end`,
 					})
 					.from(salesInvoiceLines)
 					.innerJoin(salesInvoices, eq(salesInvoiceLines.salesInvoiceId, salesInvoices.id))

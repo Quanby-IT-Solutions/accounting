@@ -95,6 +95,10 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 		discountAmount: Number(preview.summary.discountTotal),
 		vatableSales: Number(preview.summary.vatableSales),
 		vatExemptSales: Number(preview.summary.vatExemptSales),
+		nonVatSales:
+			preview.summary.nonVatSales === undefined ? undefined : Number(preview.summary.nonVatSales),
+		exemptSales:
+			preview.summary.exemptSales === undefined ? undefined : Number(preview.summary.exemptSales),
 		vatZeroRatedSales: Number(preview.summary.zeroRatedSales),
 		outputVat: Number(preview.summary.outputVat),
 		netAmount: Number(preview.summary.grandTotal),

@@ -78,6 +78,7 @@ type ComputedLine = {
 	unitPrice: string
 	discountAmount: string
 	taxConfigId: number | null
+	taxType: Exclude<ReceiptTaxTreatment, "mixed"> | null
 	vatInclusive: boolean
 	vatAmount: string
 	netAmount: string
@@ -93,6 +94,7 @@ type ComputedLine = {
 }
 
 type ComputedTotals = {
+	sellerVatRegistrationType: SellerVatRegistrationType
 	grossAmount: string
 	discountAmount: string
 	vatableAmount: string
@@ -160,9 +162,11 @@ function savedInvoiceTaxTreatment(
 	if (recordedBuckets.length > 1) return "mixed"
 	const recorded = recordedBuckets[0]?.treatment
 	if (recorded === "vatable" || recorded === "zero_rated") return recorded
+	if (sellerRegistration === "non_vat" && invoice.lineItems.some(line => !line.taxType))
+		return "non_vat"
 	const taxById = new Map(taxes.map(tax => [tax.id, tax.taxType]))
-	const lineTreatments = invoice.lineItems.map(line =>
-		line.taxConfigId ? taxById.get(line.taxConfigId) : undefined
+	const lineTreatments = invoice.lineItems.map(
+		line => line.taxType ?? (line.taxConfigId ? taxById.get(line.taxConfigId) : undefined)
 	)
 	const configured = [...new Set(lineTreatments.filter(treatment => treatment !== undefined))]
 	const allLinesResolved = lineTreatments.length > 0 && lineTreatments.every(Boolean)
@@ -462,7 +466,9 @@ export class SalesInvoiceOfficialReceiptService {
 		const totals = await this.computeTotals(
 			input.lineItems,
 			input.companyId,
-			Boolean(input.oscaPwdIdNo?.trim())
+			Boolean(input.oscaPwdIdNo?.trim()),
+			false,
+			input.additionalVat
 		)
 		const now = new Date()
 
@@ -532,6 +538,7 @@ export class SalesInvoiceOfficialReceiptService {
 					cardholderSignature: input.cardholderSignature?.trim() || null,
 					status: "draft",
 					notes: input.notes?.trim() || null,
+					sellerVatRegistrationType: totals.sellerVatRegistrationType,
 					grossAmount: totals.grossAmount,
 					discountAmount: totals.discountAmount,
 					vatableAmount: totals.vatableAmount,
@@ -563,6 +570,7 @@ export class SalesInvoiceOfficialReceiptService {
 					grossAmount: line.grossAmount,
 					discountAmount: line.discountAmount,
 					taxConfigId: line.taxConfigId,
+					taxType: line.taxType,
 					vatInclusive: line.vatInclusive,
 					outputVatAmount: line.vatAmount,
 					netAmount: line.netAmount,
@@ -626,7 +634,9 @@ export class SalesInvoiceOfficialReceiptService {
 		const totals = await this.computeTotals(
 			input.lineItems,
 			input.companyId,
-			Boolean(input.oscaPwdIdNo?.trim())
+			Boolean(input.oscaPwdIdNo?.trim()),
+			false,
+			input.additionalVat
 		)
 		const now = new Date()
 
@@ -659,6 +669,7 @@ export class SalesInvoiceOfficialReceiptService {
 					discountBeneficiaryAddress: input.discountBeneficiaryAddress?.trim() || null,
 					cardholderSignature: input.cardholderSignature?.trim() || null,
 					notes: input.notes?.trim() || null,
+					sellerVatRegistrationType: totals.sellerVatRegistrationType,
 					grossAmount: totals.grossAmount,
 					discountAmount: totals.discountAmount,
 					vatableAmount: totals.vatableAmount,
@@ -690,6 +701,7 @@ export class SalesInvoiceOfficialReceiptService {
 					grossAmount: line.grossAmount,
 					discountAmount: line.discountAmount,
 					taxConfigId: line.taxConfigId,
+					taxType: line.taxType,
 					vatInclusive: line.vatInclusive,
 					outputVatAmount: line.vatAmount,
 					netAmount: line.netAmount,
@@ -748,7 +760,8 @@ export class SalesInvoiceOfficialReceiptService {
 				})),
 				invoice.companyId,
 				false,
-				true
+				true,
+				invoice.additionalVat
 			)
 
 			const documentType = normalizedInvoiceDocumentType(invoice.documentType)
@@ -806,6 +819,7 @@ export class SalesInvoiceOfficialReceiptService {
 				.set({
 					receiptNo: invoiceNo,
 					invoiceNo,
+					sellerVatRegistrationType: totals.sellerVatRegistrationType,
 					grossAmount: totals.grossAmount,
 					discountAmount: totals.discountAmount,
 					vatableAmount: totals.vatableAmount,
@@ -819,6 +833,27 @@ export class SalesInvoiceOfficialReceiptService {
 					updatedAt: now,
 				})
 				.where(eq(salesInvoices.id, invoice.id))
+
+			for (const line of totals.lines) {
+				await tx
+					.update(salesInvoiceLines)
+					.set({
+						taxConfigId: line.taxConfigId,
+						taxType: line.taxType,
+						vatInclusive: line.vatInclusive,
+						grossAmount: line.grossAmount,
+						discountAmount: line.discountAmount,
+						outputVatAmount: line.outputVatAmount,
+						netAmount: line.netAmount,
+						updatedAt: now,
+					})
+					.where(
+						and(
+							eq(salesInvoiceLines.salesInvoiceId, invoice.id),
+							eq(salesInvoiceLines.lineNo, line.lineNo)
+						)
+					)
+			}
 
 			const accountAggregates = await this.buildPostingAggregates(
 				invoice.companyId,
@@ -1184,7 +1219,23 @@ export class SalesInvoiceOfficialReceiptService {
 						)
 					)
 			: []
-		const sellerVatRegistrationType = companyVatRegistrationType(company)
+		const sellerVatRegistrationType =
+			invoice.sellerVatRegistrationType ??
+			(toNumber(invoice.outputVatAmount) > 0 ||
+			toNumber(invoice.vatableAmount) > 0 ||
+			toNumber(invoice.zeroRatedAmount) > 0
+				? "vat"
+				: companyVatRegistrationType(company))
+		const classifiedNonVatSales = invoice.lineItems.reduce(
+			(totals, line) => {
+				const treatment = line.taxType
+				if (treatment === "non_vat") totals.nonVat += toNumber(line.netAmount)
+				else if (treatment === "vat_exempt" || treatment === "out_of_scope")
+					totals.exempt += toNumber(line.netAmount)
+				return totals
+			},
+			{ nonVat: 0, exempt: 0 }
+		)
 
 		return {
 			invoiceId: invoice.id,
@@ -1254,6 +1305,12 @@ export class SalesInvoiceOfficialReceiptService {
 				discountTotal: invoice.discountAmount,
 				vatableSales: invoice.vatableAmount,
 				vatExemptSales: invoice.vatExemptAmount,
+				nonVatSales: invoice.lineItems.every(line => line.taxType)
+					? classifiedNonVatSales.nonVat.toFixed(2)
+					: undefined,
+				exemptSales: invoice.lineItems.every(line => line.taxType)
+					? classifiedNonVatSales.exempt.toFixed(2)
+					: undefined,
 				zeroRatedSales: invoice.zeroRatedAmount,
 				outputVat: invoice.outputVatAmount,
 				grandTotal: invoice.netAmount,
@@ -1728,19 +1785,27 @@ export class SalesInvoiceOfficialReceiptService {
 		}>,
 		companyId: string,
 		pwdEligible = false,
-		requirePostingMappings = false
+		requirePostingMappings = false,
+		additionalVat?: string
 	): Promise<ComputedTotals> {
 		if (inputLines.length === 0) {
 			throw new BadRequestException("At least one line item is required.")
 		}
 
 		const [company] = await this.db
-			.select({ issuingScope: companies.issuingScope })
+			.select({
+				issuingScope: companies.issuingScope,
+				businessTaxRegime: companies.businessTaxRegime,
+			})
 			.from(companies)
 			.where(eq(companies.id, companyId))
 			.limit(1)
 		if (!company) throw new BadRequestException("Company not found for sales invoice.")
 		const allowedProductTypes = allowedProductTypesForScope(company.issuingScope)
+		const sellerIsNonVat = company.businessTaxRegime === "non_vat"
+		if (sellerIsNonVat && toNumber(additionalVat) > 0) {
+			throw new BadRequestException("NON-VAT businesses cannot add VAT to an invoice.")
+		}
 
 		const productIds = Array.from(
 			new Set(
@@ -1894,6 +1959,17 @@ export class SalesInvoiceOfficialReceiptService {
 						: `Tax configuration ${taxConfigId} is inactive or unavailable.`
 				)
 			}
+			if (
+				sellerIsNonVat &&
+				(!tax ||
+					!["non_vat", "vat_exempt", "out_of_scope"].includes(tax.taxType) ||
+					toNumber(tax.rate) !== 0)
+			) {
+				throw new BadRequestException(
+					"NON-VAT businesses must select a Non-VAT, exempt, or out-of-scope sales treatment."
+				)
+			}
+			const vatInclusive = sellerIsNonVat ? false : (line.vatInclusive ?? true)
 
 			const taxRate = tax ? toNumber(tax.rate) : 0
 			let lineVat = 0
@@ -1902,7 +1978,7 @@ export class SalesInvoiceOfficialReceiptService {
 			let lineZeroRated = 0
 
 			if (tax?.taxType === "vatable") {
-				if (line.vatInclusive ?? true) {
+				if (vatInclusive) {
 					const divisor = 1 + taxRate
 					lineVatable = divisor > 0 ? round2(taxable / divisor) : taxable
 					lineVat = round2(taxable - lineVatable)
@@ -1922,7 +1998,7 @@ export class SalesInvoiceOfficialReceiptService {
 			vatExemptAmount += lineVatExempt
 			zeroRatedAmount += lineZeroRated
 			outputVatAmount += lineVat
-			netAmount += (line.vatInclusive ?? true) ? taxable : taxable + lineVat
+			netAmount += vatInclusive ? taxable : taxable + lineVat
 
 			const lineDescription =
 				line.description?.trim() || product?.description || product?.name || `Line ${index + 1}`
@@ -1939,12 +2015,13 @@ export class SalesInvoiceOfficialReceiptService {
 				unitPrice: unitPrice.toFixed(2),
 				discountAmount: discount.toFixed(2),
 				taxConfigId: taxConfigId ?? null,
-				vatInclusive: line.vatInclusive ?? true,
+				taxType: tax?.taxType ?? null,
+				vatInclusive,
 				vatAmount: lineVat.toFixed(2),
 				netAmount: taxable.toFixed(2),
 				grossAmount: gross.toFixed(2),
 				cogsAmount: cogsAmount.toFixed(2),
-				revenueAmount: round2(taxable - ((line.vatInclusive ?? true) ? lineVat : 0)).toFixed(2),
+				revenueAmount: round2(taxable - (vatInclusive ? lineVat : 0)).toFixed(2),
 				outputVatAmount: lineVat.toFixed(2),
 				inventoryReduction: cogsAmount.toFixed(2),
 				salesAccountId: product?.salesAccountId ?? null,
@@ -1955,6 +2032,7 @@ export class SalesInvoiceOfficialReceiptService {
 		})
 
 		return {
+			sellerVatRegistrationType: companyVatRegistrationType(company as CompanyRow),
 			grossAmount: round2(grossAmount).toFixed(2),
 			discountAmount: round2(discountAmount).toFixed(2),
 			vatableAmount: round2(vatableAmount).toFixed(2),
@@ -2127,6 +2205,7 @@ export class SalesInvoiceOfficialReceiptService {
 			const enteredAdditionalVat = toNumber(row.additionalVat)
 			return {
 				id: row.id,
+				sellerVatRegistrationType: row.sellerVatRegistrationType ?? null,
 				companyId: row.companyId,
 				branchId: row.branchId,
 				terminalId: row.terminalId,
@@ -2191,6 +2270,7 @@ export class SalesInvoiceOfficialReceiptService {
 					unitPrice: toNumericString(line.unitPrice),
 					discountAmount: toNumericString(line.discountAmount),
 					taxConfigId: line.taxConfigId,
+					taxType: line.taxType,
 					vatInclusive: line.vatInclusive,
 					vatAmount: toNumericString(line.outputVatAmount),
 					netAmount: toNumericString(line.netAmount),

@@ -45,6 +45,8 @@ function loadSource(path, modules, fetch, globals = {}) {
 			require(name) {
 				if (name === "sonner") return { toast: { success: () => {} } }
 				if (Object.hasOwn(modules, name)) return modules[name]
+				if (name === "@/features/company-profile/api/use-company-tax-registration")
+					return { useCompanyTaxRegistration: () => ({ regime: "vat", error: null }) }
 				if (name.endsWith(".module.css"))
 					return { __esModule: true, default: new Proxy({}, { get: (_, key) => String(key) }) }
 				if (name === "@repo/contracts/company-readiness")
@@ -773,7 +775,7 @@ test("a readiness chip in an old View Record opens the latest realtime company d
 	assert.ok(view, "saved profile review must be available")
 	view.props.onClick()
 	fixture.render()
-	assert.match(text(fixture.pending()), /View Company Profile/)
+	assert.match(text(fixture.pending()), /Company profile/i)
 	server.externalUpdate({
 		tradeName: "Current business name from another session",
 		tin: "987-654-321-00000",
@@ -1347,7 +1349,7 @@ test("tax edit saves every editable field by record ID and preserves its percent
 	const changes = {
 		code: "RENAMED-TAX",
 		name: "Updated rule",
-		taxType: "Non-VAT",
+		taxType: "VATable",
 		rate: "0.5000",
 		outputVatAccount: "2110 - Tax Control",
 		birPaymentTaxTypeCode: "PT",
@@ -1401,17 +1403,32 @@ test("tax notes and expiry can be cleared and remain cleared after reload", asyn
 		assert.equal(reloaded.row()[key], "")
 })
 
-test("tax requires an explicit posting account rather than silently restoring a cleared mapping", async () => {
+test("VATable tax requires an explicit posting account rather than restoring a cleared mapping", async () => {
 	const server = taxServerFixture()
 	const page = await mountTax(server)
 	page.edit()
-	page.set("taxType", "VAT Exempt")
 	page.set("outputVatAccount", "")
 	await page.save()
 	page.render()
 	assert.ok(page.pending())
 	assert.match(page.text(), /Output VAT Account is required/)
 	assert.equal(server.requests.length, 1)
+})
+
+test("exempt sales can clear the output VAT mapping and save without one", async () => {
+	const server = taxServerFixture()
+	const page = await mountTax(server)
+	page.edit()
+	page.set("outputVatAccount", "")
+	page.set("taxType", "VAT Exempt")
+	page.set("rate", "0")
+	assert.equal(page.field("outputVatAccount"), undefined)
+	await page.save()
+	page.render()
+	assert.equal(page.pending(), undefined)
+	const reloaded = await mountTax(server)
+	assert.equal(reloaded.row().taxType, "VAT Exempt")
+	assert.equal(reloaded.row().outputVatAccount, "")
 })
 
 for (const failure of ["network", "http"]) {

@@ -6,7 +6,7 @@ jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
 
 type StoredRow = Record<string, unknown>
 
-function fixture() {
+function fixture(businessTaxRegime = "vat") {
 	const service = new SetupService()
 	const dialect = new PgDialect()
 	const accounts: StoredRow[] = []
@@ -17,7 +17,8 @@ function fixture() {
 		const query = dialect.sqlToQuery(statement)
 		queries.push(query)
 		const text = query.sql.replace(/"/g, "").replace(/\s+/g, " ").trim()
-		if (text.startsWith("SELECT id FROM companies")) return { rows: [{ id: query.params[0] }] }
+		if (text.includes("FROM companies") && text.startsWith("SELECT"))
+			return { rows: [{ id: query.params[0], businessTaxRegime }] }
 		if (text.startsWith("UPDATE companies")) return { rows: [] }
 		if (text.startsWith("INSERT INTO")) {
 			const match = text.match(/INSERT INTO (\w+)\s*\((.*?)\)\s*VALUES\s*\((.*)\)\s*ON CONFLICT/)
@@ -88,6 +89,95 @@ function fixture() {
 }
 
 describe("explicit company setup presets", () => {
+	it.each(["accounts", "tax"])(
+		"requires explicit tax registration before applying %s preset",
+		async module => {
+			const { service, accounts, taxes } = fixture("unconfigured")
+			await expect(service.initializeRecords(module, "a")).rejects.toThrow(
+				"Choose Business Tax Registration"
+			)
+			expect(accounts).toHaveLength(0)
+			expect(taxes).toHaveLength(0)
+		}
+	)
+	it("uses a NON-VAT chart without an output VAT account and keeps percentage tax accounts optional", async () => {
+		const { service, accounts } = fixture("non_vat")
+		await expect(service.initializeRecords("accounts", "a")).resolves.toMatchObject({ added: 13 })
+		expect(accounts.some(row => row.account_code === "2100")).toBe(false)
+		expect(accounts.filter(row => ["2190", "5100"].includes(String(row.account_code)))).toEqual([
+			expect.objectContaining({
+				account_code: "2190",
+				account_name: "Percentage Tax Payable",
+				is_system_required: false,
+			}),
+			expect.objectContaining({
+				account_code: "5100",
+				account_name: "Percentage Tax Expense",
+				is_system_required: false,
+			}),
+		])
+		await expect(service.initializeRecords("accounts", "a")).resolves.toMatchObject({ added: 0 })
+	})
+
+	it("adds zero-tax NON-VAT classifications without creating VAT accounts or changing historical VAT codes", async () => {
+		const { service, accounts, taxes } = fixture("non_vat")
+		taxes.push({
+			id: 90,
+			company_id: "a-company",
+			code: "VAT12",
+			is_active: false,
+			status: "archived",
+		})
+		const previous = structuredClone(taxes[0])
+		await expect(service.initializeRecords("tax", "a")).resolves.toMatchObject({ added: 3 })
+		expect(accounts).toHaveLength(0)
+		expect(taxes[0]).toEqual(previous)
+		expect(taxes.slice(1).map(row => row.code)).toEqual(["NONVAT", "VATEX", "OOS"])
+		expect(
+			taxes.slice(1).every(row => row.rate === "0.0000" && row.output_vat_account_id === null)
+		).toBe(true)
+		expect(taxes.find(row => row.code === "NONVAT")?.is_default).toBe(true)
+		await expect(service.initializeRecords("tax", "a")).resolves.toMatchObject({ added: 0 })
+	})
+
+	it.each(["VATable", "Zero Rated"])(
+		"rejects %s custom rules for NON-VAT companies",
+		async taxType => {
+			const { service, taxes } = fixture("non_vat")
+			await expect(
+				(service as any).ensureTaxConfigurations("a-company", {
+					code: "INVALID",
+					name: "Invalid",
+					taxType,
+					rate: "0",
+					outputVatAccount: "2100",
+					isDefault: "No",
+					effectiveFrom: "2026-11-05",
+				})
+			).rejects.toThrow("NON-VAT companies cannot configure")
+			expect(taxes).toHaveLength(0)
+		}
+	)
+
+	it("saves a NON-VAT classification without VAT mapping and rejects percentage tax as an invoice rate", async () => {
+		const { service, accounts, taxes } = fixture("non_vat")
+		const draft = {
+			code: "CUSTOM",
+			name: "Non-VAT",
+			taxType: "Non-VAT",
+			rate: "0",
+			isDefault: "Yes",
+			effectiveFrom: "2026-11-05",
+		}
+		await (service as any).ensureTaxConfigurations("a-company", draft)
+		expect(accounts).toHaveLength(0)
+		expect(taxes[0]?.output_vat_account_id).toBeNull()
+		await expect(
+			(service as any).ensureTaxConfigurations("a-company", { ...draft, code: "PT3", rate: "3" })
+		).rejects.toThrow("seller's liability")
+		expect(taxes).toHaveLength(1)
+	})
+
 	it("creates exactly one custom account in an empty company without any defaults", async () => {
 		const { service, accounts, taxes, queries } = fixture()
 		await (service as any).ensureRequiredAccounts("a-company", {
