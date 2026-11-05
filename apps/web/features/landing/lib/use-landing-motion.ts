@@ -5,13 +5,9 @@ import { useEffect, useState, type RefObject } from "react"
 export const LANDING_SECTIONS = [
 	{ id: "home", label: "Welcome" },
 	{ id: "overview", label: "Platform" },
-	{ id: "how-it-works", label: "How it works" },
+	{ id: "invoice", label: "Invoicing" },
 	{ id: "features", label: "Capabilities" },
-	{ id: "bir-preparation", label: "BIR preparation" },
-	{ id: "who-its-for", label: "Who it serves" },
-	{ id: "team-access", label: "Team access" },
-	{ id: "product-in-practice", label: "Product in practice" },
-	{ id: "pricing", label: "Pricing" },
+	{ id: "how-it-works", label: "How it works" },
 	{ id: "faqs", label: "Questions" },
 	{ id: "get-started", label: "Get started" },
 	{ id: "contact", label: "Contact" },
@@ -42,8 +38,7 @@ export function useLandingMotion(
 			const readingEdge = scroller.getBoundingClientRect().top + header.offsetHeight + 32
 			let current = sections[0]?.id ?? "home"
 			for (const section of sections) {
-				// Anchor scrolling rounds to whole pixels while layout positions can be fractional.
-				if (section.getBoundingClientRect().top <= readingEdge + 2) current = section.id
+				if (section.getBoundingClientRect().top <= readingEdge) current = section.id
 				else break
 			}
 			setActiveSection(previous => (previous === current ? previous : current))

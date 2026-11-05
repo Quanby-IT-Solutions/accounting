@@ -5,9 +5,9 @@ import { getSession } from "@/services/better-auth/auth-server"
 import { AccountingLanding } from "@/features/landing/components/accounting-landing"
 
 export const metadata: Metadata = {
-	title: "Quanby | Connected accounting for Philippine businesses",
+	title: "QAccounting powered by Quanby Solutions Inc",
 	description:
-		"Every sale. Every peso. Accounted for. Manage sales, purchases, payments, books, and BIR form drafts in one accounting workspace built for Philippine businesses.",
+		"Every sale. Every peso. Accounted for. Bring POS, computerized accounting and BIR form preparation together with QAccounting for Philippine businesses.",
 	icons: { icon: "/QAS.jpeg", apple: "/QAS.jpeg" },
 }
 
