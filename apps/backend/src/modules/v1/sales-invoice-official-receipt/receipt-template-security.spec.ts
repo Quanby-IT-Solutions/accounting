@@ -62,9 +62,15 @@ describe("receipt HTML sinks", () => {
 			expect(historical).toEqual(snapshot)
 		}
 	)
-	it("keeps document accent fallbacks, subtitle and payment number monochrome", () => {
+	it("keeps rendered heading, subtitle and document-number accent fallbacks monochrome", () => {
 		expect(RECEIPT_DOCUMENT_CSS).not.toMatch(/var\(--qb-receipt-accent, (?!#000000)[^)]+\)/)
-		expect(RECEIPT_DOCUMENT_CSS).toMatch(/\.qb-receipt-title-subtitle\s*\{\s*color: #000000;/)
+		for (const selector of ["qb-receipt-brand-subtitle", "qb-receipt-title", "qb-receipt-number"]) {
+			const declarations = RECEIPT_DOCUMENT_CSS.match(
+				new RegExp(`\\.${selector}\\s*\\{([^}]*)\\}`)
+			)?.[1]
+			expect(declarations).toBeDefined()
+			expect(declarations).toMatch(/color:\s*var\(--qb-receipt-accent, #000000\);/)
+		}
 		expect(RECEIPT_DOCUMENT_CSS).toMatch(/\.qb-payment-number\s*\{\s*color: #000000;/)
 	})
 	it.each([

@@ -27,7 +27,7 @@ export const salesInvoiceStatuses = [
 ] as const
 export const SalesInvoiceStatusSchema = z.enum(salesInvoiceStatuses)
 
-export const paymentStatuses = ["unpaid", "partially_paid", "paid"] as const
+export const paymentStatuses = ["unconfirmed", "unpaid", "partially_paid", "paid"] as const
 export const PaymentStatusSchema = z.enum(paymentStatuses)
 
 export const postingStatuses = ["not_posted", "posted"] as const
@@ -68,6 +68,21 @@ export const ReceiptTaxTreatmentSchema = z.enum([
 	"mixed",
 ])
 
+const RecordOriginSchema = z.enum(["system_issued", "historical"])
+const HistoricalEvidenceTypeSchema = z.enum(["client_ledger_extract", "original_invoice"])
+const HistoricalCaptureFields = {
+	sourceCustomerName: z.string().trim().min(1).max(240).optional(),
+	sourceCustomerTin: z.string().trim().max(40).optional(),
+	sourceCustomerAddress: z.string().trim().max(1000).optional(),
+	recordOrigin: RecordOriginSchema.optional(),
+	originalInvoiceNo: z.string().trim().min(1).max(100).optional(),
+	sourceReference: z.string().trim().min(1).max(1000).optional(),
+	evidenceType: HistoricalEvidenceTypeSchema.optional(),
+	historicalSellerVatRegistrationType: z.enum(["vat", "non_vat"]).optional(),
+	historicalFactsConfirmed: z.boolean().optional(),
+	historicalReceivableConfirmed: z.boolean().optional(),
+}
+
 export const SalesInvoiceLineSchema = z.object({
 	id: z.number().int().positive(),
 	lineNo: z.number().int().positive(),
@@ -86,6 +101,8 @@ export const SalesInvoiceLineSchema = z.object({
 })
 
 export const CreateSalesInvoiceLineSchema = z.object({
+	historicalTaxType: ReceiptTaxTreatmentSchema.exclude(["mixed"]).optional(),
+	recordedVatAmount: NonNegativeMoneyStringSchema.optional(),
 	productServiceId: z.number().int().positive().optional(),
 	unit: z.string().trim().max(40).optional(),
 	description: z.string().optional(),
@@ -106,6 +123,16 @@ export const SalesPaymentSchema = z.object({
 })
 
 export const SalesInvoiceSchema = z.object({
+	sourceCustomerName: z.string().nullable().optional(),
+	sourceCustomerTin: z.string().nullable().optional(),
+	sourceCustomerAddress: z.string().nullable().optional(),
+	recordOrigin: RecordOriginSchema.optional(),
+	originalInvoiceNo: z.string().nullable().optional(),
+	sourceReference: z.string().nullable().optional(),
+	evidenceType: HistoricalEvidenceTypeSchema.nullable().optional(),
+	historicalSellerVatRegistrationType: z.enum(["vat", "non_vat"]).nullable().optional(),
+	historicalFactsConfirmed: z.boolean().optional(),
+	historicalReceivableConfirmed: z.boolean().optional(),
 	postingError: z.string().optional(),
 	sellerVatRegistrationType: SellerVatRegistrationTypeSchema.nullable().optional(),
 	id: z.number().int().positive(),
@@ -174,10 +201,11 @@ export const RecordSalesInvoicePrintSchema = SalesInvoiceIdSchema.extend({
 })
 
 export const CreateSalesInvoiceSchema = z.object({
+	...HistoricalCaptureFields,
 	companyId: z.string().min(1),
 	branchId: z.number().int().positive().optional(),
 	terminalId: z.number().int().positive().optional(),
-	customerId: z.number().int().positive(),
+	customerId: z.number().int().positive().optional(),
 	cashierId: z.string().optional(),
 	transactionDate: DateStringSchema,
 	dueDate: DateStringSchema.optional(),
@@ -197,11 +225,12 @@ export const CreateSalesInvoiceSchema = z.object({
 })
 
 export const UpdateSalesInvoiceSchema = z.object({
+	...HistoricalCaptureFields,
 	id: z.number().int().positive(),
 	companyId: z.string().min(1),
 	branchId: z.number().int().positive().optional(),
 	terminalId: z.number().int().positive().optional(),
-	customerId: z.number().int().positive(),
+	customerId: z.number().int().positive().optional(),
 	cashierId: z.string().optional(),
 	transactionDate: DateStringSchema,
 	dueDate: DateStringSchema.optional(),

@@ -46,6 +46,7 @@ export const PaymentSchema = z.object({
 	bookRecordIds: z.array(z.number().int().positive()),
 	notes: z.string().nullable(),
 	createdAt: DateTimeStringSchema,
+	receivedAt: DateTimeStringSchema.optional(),
 })
 
 export const ListPaymentsSchema = z.object({
@@ -67,6 +68,10 @@ export const UpdateReconciliationSchema = z.object({
 })
 
 export const CreatePaymentSchema = z.object({
+	receivedDate: z
+		.string()
+		.regex(/^\d{4}-\d{2}-\d{2}$/)
+		.optional(),
 	salesInvoiceId: z.number().int().positive(),
 	tenderType: PaymentTenderTypeSchema,
 	amountTendered: MoneyStringSchema,

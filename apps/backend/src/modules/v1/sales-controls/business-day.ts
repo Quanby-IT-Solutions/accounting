@@ -6,6 +6,11 @@ export function businessDateKey(date: Date) {
 	return new Date(date.getTime() + MANILA_UTC_OFFSET_MS).toISOString().slice(0, 10)
 }
 
+/** Preserve the instant while making the Philippine calendar day explicit in exports. */
+export function businessTimestamp(date: Date) {
+	return new Date(date.getTime() + MANILA_UTC_OFFSET_MS).toISOString().replace(/Z$/, "+08:00")
+}
+
 /**
  * Returns the start of the Philippine business day that contains `date`.
  *

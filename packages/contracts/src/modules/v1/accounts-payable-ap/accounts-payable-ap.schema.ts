@@ -2,6 +2,7 @@ import { z } from "zod"
 
 const DateTimeStringSchema = z.string()
 const MoneyStringSchema = z.string()
+export const ApDateInputSchema = z.union([z.iso.date(), z.iso.datetime({ offset: true })])
 
 export const apPurchaseOrderStatuses = ["draft", "approved", "closed", "cancelled"] as const
 export const ApPurchaseOrderStatusSchema = z.enum(apPurchaseOrderStatuses)
@@ -94,6 +95,10 @@ export const ApSupplierInvoiceSchema = z.object({
 	id: z.number().int().positive(),
 	branchId: z.number().int().positive().nullable(),
 	invoiceNo: z.string(),
+	historicalRecord: z.boolean().default(false),
+	historicalBuyerVatRegistrationType: z.enum(["vat", "non_vat"]).nullable().default(null),
+	historicalFactsConfirmed: z.boolean().default(false),
+	historicalPayableConfirmed: z.boolean().default(false),
 	supplierId: z.number().int().positive().nullable(),
 	supplierName: z.string().nullable(),
 	supplierTin: z.string().nullable(),
@@ -128,28 +133,73 @@ export const ApSupplierInvoiceSchema = z.object({
 	createdAt: DateTimeStringSchema,
 })
 
-export const CreateApSupplierInvoiceSchema = z.object({
-	supplierId: z.number().int().positive(),
-	invoiceNo: z.string().min(1),
-	invoiceDate: z.string().optional(),
-	dueDate: z.string().optional(),
-	purchaseOrderId: z.number().int().positive().optional(),
-	hasReceipt: z.boolean().optional(),
-	lines: z.array(CreateApLineSchema).min(1),
-	attachmentKey: z.string().min(1).optional(),
-	attachmentUrl: z.string().min(1).optional(),
-	attachmentFileName: z.string().min(1).optional(),
-	attachmentMimeType: z.string().min(1).optional(),
-	attachmentSize: z.number().int().nonnegative().optional(),
-	notes: z.string().optional(),
-	createdById: z.string().optional(),
-})
+export const CreateApSupplierInvoiceSchema = z
+	.object({
+		supplierId: z.number().int().positive(),
+		invoiceNo: z.string().min(1),
+		invoiceDate: ApDateInputSchema.optional(),
+		dueDate: ApDateInputSchema.optional(),
+		historicalRecord: z.boolean().optional(),
+		historicalBuyerVatRegistrationType: z.enum(["vat", "non_vat"]).optional(),
+		purchaseOrderId: z.number().int().positive().optional(),
+		hasReceipt: z.boolean().optional(),
+		lines: z.array(CreateApLineSchema).min(1),
+		attachmentKey: z.string().min(1).optional(),
+		attachmentUrl: z.string().min(1).optional(),
+		attachmentFileName: z.string().min(1).optional(),
+		attachmentMimeType: z.string().min(1).optional(),
+		attachmentSize: z.number().int().nonnegative().optional(),
+		notes: z.string().optional(),
+		createdById: z.string().optional(),
+	})
+	.superRefine((input, context) => {
+		if (input.historicalRecord && !input.invoiceDate)
+			context.addIssue({
+				code: "custom",
+				path: ["invoiceDate"],
+				message: "The original invoice date is required for a historical record.",
+			})
+		if (input.historicalRecord && input.lines.some(line => line.taxAmount === undefined))
+			context.addIssue({
+				code: "custom",
+				path: ["lines"],
+				message:
+					"Enter the tax amount shown by the source for every historical line, including zero.",
+			})
+		if (
+			input.historicalRecord &&
+			input.lines.some(
+				line =>
+					Number(line.quantity.toFixed(4)) !== line.quantity ||
+					Number(line.unitCost.toFixed(2)) !== line.unitCost ||
+					(line.taxAmount !== undefined && Number(line.taxAmount.toFixed(2)) !== line.taxAmount)
+			)
+		)
+			context.addIssue({
+				code: "custom",
+				path: ["lines"],
+				message:
+					"Historical quantities support four decimal places; source prices and tax support two. Values must be preserved without rounding.",
+			})
+	})
 
 export const ApSupplierInvoiceIdSchema = z.object({ id: z.number().int().positive() })
 
 export const ApproveSupplierInvoiceSchema = z.object({
 	id: z.number().int().positive(),
 	actorById: z.string().optional(),
+	historicalFactsConfirmed: z.literal(true).optional(),
+	historicalPayableConfirmed: z.literal(true).optional(),
+	historicalBuyerVatRegistrationType: z.enum(["vat", "non_vat"]).optional(),
+	attachmentKey: z.string().min(1).optional(),
+	attachmentFileName: z.string().min(1).optional(),
+	attachmentMimeType: z.string().min(1).optional(),
+	attachmentSize: z
+		.number()
+		.int()
+		.positive()
+		.max(5 * 1024 * 1024)
+		.optional(),
 })
 
 export const DisputeSupplierInvoiceSchema = z.object({
@@ -223,6 +273,7 @@ export const CreateApVoucherSchema = z.object({
 		.optional(),
 	// Post the disbursement payment (AP control -> cash/bank) immediately on creation.
 	payImmediately: z.boolean().optional(),
+	paidAt: ApDateInputSchema.optional(),
 	notes: z.string().optional(),
 	actorById: z.string().optional(),
 })
@@ -244,6 +295,7 @@ export const PayApVoucherSchema = z.object({
 		.max(5 * 1024 * 1024)
 		.optional(),
 	actorById: z.string().optional(),
+	paidAt: ApDateInputSchema.optional(),
 })
 
 export const ReverseApVoucherSchema = z.object({

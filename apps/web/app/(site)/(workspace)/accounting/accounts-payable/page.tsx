@@ -32,12 +32,14 @@ import { authClient } from "@/services/better-auth/auth-client"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
 import {
+	useApproveApSupplierInvoiceMutation,
 	useApPurchaseOrdersQuery,
 	useApSupplierInvoicesQuery,
 	useApVouchersQuery,
 	useCreateApPurchaseOrderMutation,
 	useCreateApSupplierInvoiceMutation,
 	useCreateApVoucherMutation,
+	usePostApSupplierInvoiceMutation,
 	useReverseApVoucherMutation,
 	type ApSupplierInvoice,
 } from "@/features/accounts-payable/api/use-accounts-payable-ap"
@@ -88,7 +90,14 @@ function chip(status: string) {
 	if (s !== "none") return "bg-sky-100 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300"
 	return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
 }
-function paymentStatus(invoice: Pick<ApSupplierInvoice, "paymentStatus">) {
+function paymentStatus(
+	invoice: Pick<
+		ApSupplierInvoice,
+		"paymentStatus" | "historicalRecord" | "historicalFactsConfirmed" | "postingStatus"
+	>
+) {
+	if (invoice.historicalRecord && invoice.postingStatus === "unposted")
+		return invoice.historicalFactsConfirmed ? "Ready to post" : "Historical draft · unconfirmed"
 	return invoice.paymentStatus === "paid" ? "Paid" : "For Payment"
 }
 
@@ -108,6 +117,8 @@ type InvoiceLineForm = {
 	taxAmount: string
 }
 type InvForm = {
+	historicalRecord: boolean
+	historicalBuyerVatRegistrationType: "" | "vat" | "non_vat"
 	supplierId: string
 	invoiceNo: string
 	invoiceDate: string
@@ -125,6 +136,8 @@ const EMPTY_PO: PoForm = {
 	notes: "",
 }
 const EMPTY_INV: InvForm = {
+	historicalRecord: false,
+	historicalBuyerVatRegistrationType: "",
 	supplierId: "",
 	invoiceNo: "",
 	invoiceDate: new Date().toISOString().slice(0, 10),
@@ -170,6 +183,11 @@ export default function AccountsPayablePage() {
 	const uploadSupplierInvoice = useRef(createSupplierInvoiceAttachmentUploader())
 	const [isUploadingInvoice, setIsUploadingInvoice] = useState(false)
 	const [viewInvoice, setViewInvoice] = useState<ApSupplierInvoice | null>(null)
+	const [historyRegistration, setHistoryRegistration] = useState<"" | "vat" | "non_vat">("")
+	const [historyConfirmed, setHistoryConfirmed] = useState(false)
+	const [historyPayableConfirmed, setHistoryPayableConfirmed] = useState(false)
+	const [historyFile, setHistoryFile] = useState<File | null>(null)
+	const [historyError, setHistoryError] = useState<string | null>(null)
 	const [attachmentPreviewUrl, setAttachmentPreviewUrl] = useState<string | null>(null)
 	const [voucherForm, setVoucherForm] = useState<VoucherForm>(EMPTY_VOUCHER)
 	const voucherRequestReference = useRef("")
@@ -181,8 +199,17 @@ export default function AccountsPayablePage() {
 
 	const createPo = useCreateApPurchaseOrderMutation()
 	const createInvoice = useCreateApSupplierInvoiceMutation()
+	const approveInvoice = useApproveApSupplierInvoiceMutation()
+	const postInvoice = usePostApSupplierInvoiceMutation()
 	const createVoucher = useCreateApVoucherMutation()
 	const reverseVoucher = useReverseApVoucherMutation()
+	useEffect(() => {
+		setHistoryRegistration(viewInvoice?.historicalBuyerVatRegistrationType ?? "")
+		setHistoryConfirmed(false)
+		setHistoryPayableConfirmed(false)
+		setHistoryFile(null)
+		setHistoryError(null)
+	}, [viewInvoice?.id])
 
 	useEffect(() => {
 		let cancelled = false
@@ -263,11 +290,12 @@ export default function AccountsPayablePage() {
 	const voucherPagination = useRecordPagination(vouchers, `${activeTab}|${search}|vouchers`)
 
 	const metrics = useMemo(() => {
-		const payable = invoices.reduce((sum, inv) => sum + parseNumeric(inv.balanceDue), 0)
+		const posted = invoices.filter(inv => inv.postingStatus === "posted")
+		const payable = posted.reduce((sum, inv) => sum + parseNumeric(inv.balanceDue), 0)
 		return {
 			pos: pos.length,
 			invoices: invoices.length,
-			forPayment: invoices.filter(inv => parseNumeric(inv.balanceDue) > 0.009).length,
+			forPayment: posted.filter(inv => parseNumeric(inv.balanceDue) > 0.009).length,
 			payable,
 		}
 	}, [pos, invoices])
@@ -354,8 +382,17 @@ export default function AccountsPayablePage() {
 			setFormError("Supplier invoice number is required.")
 			return
 		}
-		if (!supplierInvoiceFile) {
+		if (!supplierInvoiceFile && !invForm.historicalRecord) {
 			setFormError("Upload the supplier-issued invoice before creating the record.")
+			return
+		}
+		if (
+			invForm.historicalRecord &&
+			(!invForm.invoiceDate || invForm.lines.some(line => !line.taxAmount.trim()))
+		) {
+			setFormError(
+				"Enter the original date and each line's source tax amount, including zero. Leave unverified registration and payment facts unconfirmed."
+			)
 			return
 		}
 		if (
@@ -393,18 +430,28 @@ export default function AccountsPayablePage() {
 				setFormError("Select a supplier before creating the purchase invoice.")
 				return
 			}
-			const attachment = await uploadSupplierInvoice.current(supplierInvoiceFile)
-			attachmentSaved = true
+			const attachment = supplierInvoiceFile
+				? await uploadSupplierInvoice.current(supplierInvoiceFile)
+				: null
+			attachmentSaved = Boolean(attachment)
 			await createInvoice.mutateAsync({
+				historicalRecord: invForm.historicalRecord,
+				historicalBuyerVatRegistrationType: invForm.historicalRecord
+					? invForm.historicalBuyerVatRegistrationType || undefined
+					: undefined,
 				supplierId: Number(invForm.supplierId),
 				invoiceNo: invForm.invoiceNo.trim(),
 				invoiceDate: invForm.invoiceDate || undefined,
-				hasReceipt: true,
-				attachmentKey: attachment.key,
-				attachmentUrl: attachment.url,
-				attachmentFileName: attachment.fileName,
-				attachmentMimeType: attachment.mimeType,
-				attachmentSize: attachment.size,
+				hasReceipt: Boolean(attachment),
+				...(attachment
+					? {
+							attachmentKey: attachment.key,
+							attachmentUrl: attachment.url,
+							attachmentFileName: attachment.fileName,
+							attachmentMimeType: attachment.mimeType,
+							attachmentSize: attachment.size,
+						}
+					: {}),
 				lines: invForm.lines.map(line => ({
 					description: line.description.trim(),
 					quantity: parseNumeric(line.quantity),
@@ -559,6 +606,55 @@ export default function AccountsPayablePage() {
 		}
 	}
 
+	async function confirmHistoricalInvoice() {
+		if (!viewInvoice || !historyConfirmed || !historyPayableConfirmed || !historyRegistration) {
+			setHistoryError(
+				"Verify the source facts and select the buyer's registration on the original date."
+			)
+			return
+		}
+		if (!viewInvoice.attachmentKey && !historyFile) {
+			setHistoryError("Upload the original supplier invoice before confirming this draft.")
+			return
+		}
+		try {
+			setHistoryError(null)
+			const attachment = historyFile ? await uploadSupplierInvoice.current(historyFile) : null
+			const confirmed = await approveInvoice.mutateAsync({
+				id: viewInvoice.id,
+				historicalFactsConfirmed: true,
+				historicalPayableConfirmed: true,
+				historicalBuyerVatRegistrationType: historyRegistration,
+				...(attachment
+					? {
+							attachmentKey: attachment.key,
+							attachmentFileName: attachment.fileName,
+							attachmentMimeType: attachment.mimeType,
+							attachmentSize: attachment.size,
+						}
+					: {}),
+			})
+			setViewInvoice(confirmed)
+			setHistoryConfirmed(false)
+		} catch (error) {
+			setHistoryError(
+				error instanceof Error ? error.message : "Unable to confirm this historical invoice."
+			)
+		}
+	}
+
+	async function postHistoricalInvoice() {
+		if (!viewInvoice) return
+		try {
+			setHistoryError(null)
+			setViewInvoice(await postInvoice.mutateAsync({ id: viewInvoice.id }))
+		} catch (error) {
+			setHistoryError(
+				error instanceof Error ? error.message : "Unable to post this historical invoice."
+			)
+		}
+	}
+
 	if (isPending) {
 		return (
 			<PsmsModulePage
@@ -612,7 +708,7 @@ export default function AccountsPayablePage() {
 						{activeTab === "purchase-orders" ? (
 							<div className="min-w-0 space-y-5">
 								<RecordTableViewport>
-									<table className="w-full min-w-5xl text-sm">
+									<table className="min-w-5xl w-full text-sm">
 										<thead>
 											<tr className="bg-muted/60 border-b text-left">
 												<th className="px-3 py-2 font-semibold">PO No.</th>
@@ -665,7 +761,7 @@ export default function AccountsPayablePage() {
 						) : null}
 
 						{activeTab === "invoices" ? (
-							<div className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs">
+							<div className="bg-background shadow-xs min-w-0 overflow-hidden rounded-lg border">
 								<RecordTableViewport label="Purchase invoices" sizing="natural" stackOnSmallScreens>
 									<table role="table" className="w-full text-sm">
 										<colgroup>
@@ -675,22 +771,22 @@ export default function AccountsPayablePage() {
 										</colgroup>
 										<thead>
 											<tr className="dark:bg-muted/35 border-b bg-gray-50 text-left">
-												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+												<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 													Invoice No.
 												</th>
-												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+												<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 													Supplier
 												</th>
-												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+												<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 													Matched PO
 												</th>
-												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+												<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 													Total / Balance
 												</th>
-												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+												<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 													Payment Status
 												</th>
-												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+												<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 													Actions
 												</th>
 											</tr>
@@ -718,7 +814,9 @@ export default function AccountsPayablePage() {
 															<div className="text-right tabular-nums">
 																<p className="font-medium">{formatCurrency(inv.totalAmount)}</p>
 																<p className="text-muted-foreground text-xs">
-																	Balance: {formatCurrency(inv.balanceDue)}
+																	{inv.historicalRecord && inv.postingStatus === "unposted"
+																		? "Balance unconfirmed"
+																		: `Balance: ${formatCurrency(inv.balanceDue)}`}
 																</p>
 															</div>
 														</div>
@@ -731,7 +829,7 @@ export default function AccountsPayablePage() {
 																</span>
 															) : (
 																<span className="inline-flex rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
-																	For Payment
+																	{paymentStatus(inv)}
 																</span>
 															)}
 														</div>
@@ -782,7 +880,7 @@ export default function AccountsPayablePage() {
 						{activeTab === "vouchers" ? (
 							<div className="min-w-0 space-y-5">
 								<RecordTableViewport>
-									<table className="w-full min-w-5xl text-sm">
+									<table className="min-w-5xl w-full text-sm">
 										<thead>
 											<tr className="bg-muted/60 border-b text-left">
 												<th className="px-3 py-2 font-semibold">Voucher No.</th>
@@ -934,11 +1032,14 @@ export default function AccountsPayablePage() {
 							</div>
 							<div>
 								<DialogTitle className="dark:text-foreground text-lg tracking-tight text-slate-950">
-									Create Purchase Invoice
+									{invForm.historicalRecord
+										? "Capture Historical Purchase Invoice"
+										: "Create Purchase Invoice"}
 								</DialogTitle>
 								<DialogDescription className="mt-1 leading-5">
-									Record the supplier invoice and its individual items. It will appear as For
-									Payment until you record its payment under Payments.
+									{invForm.historicalRecord
+										? "Preserve the original supplier number and date. Save a draft while registration, documents or settlement facts are being verified."
+										: "Record the supplier invoice and its individual items. It will appear as For Payment until you record its payment under Payments."}
 								</DialogDescription>
 							</div>
 						</div>
@@ -977,6 +1078,39 @@ export default function AccountsPayablePage() {
 					</DialogHeader>
 					<div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-6 sm:py-5">
 						<div className="space-y-5">
+							<div className="bg-background space-y-2 rounded-xl border p-4">
+								<Label htmlFor="purchase-capture-mode">Record type</Label>
+								<Select
+									value={invForm.historicalRecord ? "historical" : "current"}
+									onValueChange={value =>
+										setInvForm(current => ({
+											...current,
+											historicalRecord: value === "historical",
+											historicalBuyerVatRegistrationType: "",
+											invoiceDate:
+												value === "historical" ? "" : new Date().toISOString().slice(0, 10),
+											lines: current.lines.map(line => ({
+												...line,
+												taxAmount: value === "historical" ? "" : line.taxAmount,
+											})),
+										}))
+									}
+								>
+									<SelectTrigger id="purchase-capture-mode">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="current">New purchase invoice</SelectItem>
+										<SelectItem value="historical">Historical record · save draft</SelectItem>
+									</SelectContent>
+								</Select>
+								{invForm.historicalRecord ? (
+									<p className="text-muted-foreground text-xs">
+										Enter source amounts, including zero tax where shown. A draft does not establish
+										an unpaid balance or record a payment.
+									</p>
+								) : null}
+							</div>
 							<section className="dark:border-border dark:bg-card rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
 								<div className="mb-4 flex items-center gap-3">
 									<span className="flex size-6 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
@@ -1051,6 +1185,36 @@ export default function AccountsPayablePage() {
 											}
 										/>
 									</div>
+									{invForm.historicalRecord ? (
+										<div className="space-y-2 md:col-span-2">
+											<Label htmlFor="purchase-historical-registration">
+												Buyer VAT registration on the original invoice date
+											</Label>
+											<Select
+												value={invForm.historicalBuyerVatRegistrationType || "unconfirmed"}
+												onValueChange={value =>
+													setInvForm(current => ({
+														...current,
+														historicalBuyerVatRegistrationType:
+															value === "vat" || value === "non_vat" ? value : "",
+													}))
+												}
+											>
+												<SelectTrigger id="purchase-historical-registration">
+													<SelectValue />
+												</SelectTrigger>
+												<SelectContent>
+													<SelectItem value="unconfirmed">Unconfirmed</SelectItem>
+													<SelectItem value="vat">VAT registered</SelectItem>
+													<SelectItem value="non_vat">NON-VAT registered</SelectItem>
+												</SelectContent>
+											</Select>
+											<p className="text-muted-foreground text-xs">
+												Use the registration applicable to that date. Today's company profile does
+												not establish historical eligibility for input VAT.
+											</p>
+										</div>
+									) : null}
 								</div>
 							</section>
 
@@ -1075,7 +1239,7 @@ export default function AccountsPayablePage() {
 								</div>
 								<div className="overflow-x-auto">
 									<div className="min-w-0 px-3 py-4 sm:px-5 lg:min-w-[860px]">
-										<div className="hidden grid-cols-[minmax(220px,1fr)_100px_130px_120px_120px_36px] gap-3 px-1 pb-2 text-[11px] font-semibold tracking-wide text-slate-500 uppercase lg:grid dark:text-slate-400">
+										<div className="hidden grid-cols-[minmax(220px,1fr)_100px_130px_120px_120px_36px] gap-3 px-1 pb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500 lg:grid dark:text-slate-400">
 											<span>Description</span>
 											<span>Qty</span>
 											<span>Unit cost</span>
@@ -1091,7 +1255,7 @@ export default function AccountsPayablePage() {
 												return (
 													<div
 														key={line.id}
-														className="dark:bg-muted/35 grid min-w-0 grid-cols-2 items-end gap-3 rounded-xl border bg-slate-50/80 p-3 lg:grid-cols-[minmax(220px,1fr)_100px_130px_120px_120px_36px] lg:items-center lg:border-0 lg:p-2 [&>div]:min-w-0 [&>div:first-child]:col-span-2 lg:[&>div:first-child]:col-span-1"
+														className="dark:bg-muted/35 grid min-w-0 grid-cols-2 items-end gap-3 rounded-xl border bg-slate-50/80 p-3 lg:grid-cols-[minmax(220px,1fr)_100px_130px_120px_120px_36px] lg:items-center lg:border-0 lg:p-2 [&>div:first-child]:col-span-2 lg:[&>div:first-child]:col-span-1 [&>div]:min-w-0"
 													>
 														<div>
 															<Label
@@ -1169,7 +1333,7 @@ export default function AccountsPayablePage() {
 																}
 															/>
 														</div>
-														<div className="dark:text-foreground min-w-0 pr-1 text-right text-sm font-semibold text-slate-800 tabular-nums">
+														<div className="dark:text-foreground min-w-0 pr-1 text-right text-sm font-semibold tabular-nums text-slate-800">
 															{formatCurrency(lineTotal)}
 														</div>
 														<Button
@@ -1198,10 +1362,10 @@ export default function AccountsPayablePage() {
 												+ Add line item
 											</Button>
 											<div className="flex items-baseline gap-4">
-												<span className="text-xs font-medium tracking-wide text-slate-500 uppercase dark:text-slate-400">
+												<span className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
 													Subtotal
 												</span>
-												<span className="dark:text-foreground text-lg font-bold text-slate-950 tabular-nums">
+												<span className="dark:text-foreground text-lg font-bold tabular-nums text-slate-950">
 													{formatCurrency(invoiceSubtotal)}
 												</span>
 											</div>
@@ -1236,7 +1400,11 @@ export default function AccountsPayablePage() {
 								<div className="space-y-2 md:col-span-2">
 									<Label htmlFor="purchase-invoice-file">
 										Supplier Invoice Document{" "}
-										<span className="text-rose-500 dark:text-rose-400">*</span>
+										{invForm.historicalRecord ? (
+											"(optional for draft)"
+										) : (
+											<span className="text-rose-500 dark:text-rose-400">*</span>
+										)}
 									</Label>
 									<label
 										htmlFor="purchase-invoice-file"
@@ -1274,7 +1442,9 @@ export default function AccountsPayablePage() {
 								? "Uploading invoice..."
 								: createInvoice.isPending
 									? "Creating..."
-									: "Create Purchase Invoice"}
+									: invForm.historicalRecord
+										? "Save Historical Draft"
+										: "Create Purchase Invoice"}
 						</Button>
 					</DialogFooter>
 				</DialogContent>
@@ -1294,7 +1464,7 @@ export default function AccountsPayablePage() {
 								<div className="dark:bg-card rounded-2xl border bg-white p-5 text-sm shadow-sm">
 									<div className="mb-4 flex items-center justify-between border-b pb-3">
 										<div>
-											<div className="text-xs font-semibold tracking-[0.16em] text-slate-400 uppercase">
+											<div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
 												Invoice summary
 											</div>
 											<div className="dark:text-foreground mt-1 text-sm font-semibold text-slate-900">
@@ -1307,7 +1477,7 @@ export default function AccountsPayablePage() {
 											{paymentStatus(viewInvoice)}
 										</span>
 									</div>
-									<div className="grid min-w-0 gap-x-5 gap-y-4 wrap-anywhere sm:grid-cols-2">
+									<div className="wrap-anywhere grid min-w-0 gap-x-5 gap-y-4 sm:grid-cols-2">
 										{[
 											[
 												"Supplier",
@@ -1316,12 +1486,16 @@ export default function AccountsPayablePage() {
 											["Supplier TIN", viewInvoice.supplierTin || "-"],
 											[
 												"Invoice Date",
-												new Date(viewInvoice.invoiceDate).toLocaleDateString("en-PH"),
+												new Date(viewInvoice.invoiceDate).toLocaleDateString("en-PH", {
+													timeZone: "Asia/Manila",
+												}),
 											],
 											[
 												"Due Date",
 												viewInvoice.dueDate
-													? new Date(viewInvoice.dueDate).toLocaleDateString("en-PH")
+													? new Date(viewInvoice.dueDate).toLocaleDateString("en-PH", {
+															timeZone: "Asia/Manila",
+														})
 													: "-",
 											],
 											["Matched PO", viewInvoice.purchaseOrderNo || "Direct purchase"],
@@ -1341,7 +1515,7 @@ export default function AccountsPayablePage() {
 									{viewInvoice.lines.map(line => (
 										<div
 											key={line.id}
-											className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-3 border-b px-4 py-3 text-sm wrap-anywhere last:border-0"
+											className="wrap-anywhere grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-3 border-b px-4 py-3 text-sm last:border-0"
 										>
 											<div>
 												<div className="font-medium">{line.description}</div>
@@ -1360,11 +1534,107 @@ export default function AccountsPayablePage() {
 										{viewInvoice.notes}
 									</div>
 								) : null}
+								{viewInvoice.historicalRecord && viewInvoice.postingStatus === "unposted" ? (
+									<section className="bg-background space-y-3 rounded-xl border p-4">
+										<h3 className="font-semibold">Review historical record</h3>
+										<p className="text-muted-foreground text-sm">
+											This draft has no journal or payment. Confirm the original source values and
+											settlement facts before posting it.
+										</p>
+										{!viewInvoice.historicalFactsConfirmed ? (
+											<>
+												<Label htmlFor="history-buyer-registration">
+													Buyer registration on the original date
+												</Label>
+												<Select
+													value={historyRegistration || "unconfirmed"}
+													onValueChange={value =>
+														setHistoryRegistration(
+															value === "vat" || value === "non_vat" ? value : ""
+														)
+													}
+												>
+													<SelectTrigger id="history-buyer-registration">
+														<SelectValue />
+													</SelectTrigger>
+													<SelectContent>
+														<SelectItem value="unconfirmed">Unconfirmed</SelectItem>
+														<SelectItem value="vat">VAT registered</SelectItem>
+														<SelectItem value="non_vat">NON-VAT registered</SelectItem>
+													</SelectContent>
+												</Select>
+												<Label htmlFor="history-source-document">
+													Original supplier invoice{" "}
+													{viewInvoice.attachmentKey
+														? "(already attached; replace if needed)"
+														: "(required to confirm)"}
+												</Label>
+												<Input
+													id="history-source-document"
+													type="file"
+													accept="application/pdf,image/jpeg,image/png,image/webp,image/tiff"
+													onChange={event => {
+														const file = event.target.files?.[0] ?? null
+														const invalid = file ? validateSupplierInvoiceFile(file) : null
+														setHistoryError(invalid)
+														setHistoryFile(invalid ? null : file)
+													}}
+												/>
+												<label className="flex gap-2 text-sm">
+													<input
+														type="checkbox"
+														checked={historyConfirmed}
+														onChange={event => setHistoryConfirmed(event.target.checked)}
+													/>
+													<span>
+														I verified the original document amounts, date and buyer registration.
+													</span>
+												</label>
+												<label className="flex gap-2 text-sm">
+													<input
+														type="checkbox"
+														checked={historyPayableConfirmed}
+														onChange={event => setHistoryPayableConfirmed(event.target.checked)}
+													/>
+													<span>
+														I verified that the full invoice amount remains unpaid and payable. Keep
+														this draft unconfirmed if the outstanding balance is unknown.
+													</span>
+												</label>
+												<Button
+													type="button"
+													onClick={confirmHistoricalInvoice}
+													disabled={
+														approveInvoice.isPending ||
+														!historyConfirmed ||
+														!historyPayableConfirmed ||
+														!historyRegistration
+													}
+												>
+													{approveInvoice.isPending ? "Confirming…" : "Confirm source facts"}
+												</Button>
+											</>
+										) : (
+											<Button
+												type="button"
+												onClick={postHistoricalInvoice}
+												disabled={postInvoice.isPending}
+											>
+												{postInvoice.isPending ? "Posting…" : "Post confirmed purchase invoice"}
+											</Button>
+										)}
+										{historyError ? (
+											<p role="alert" className="text-destructive text-sm">
+												{historyError}
+											</p>
+										) : null}
+									</section>
+								) : null}
 							</div>
 							<div className="dark:bg-card flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-white shadow-sm lg:min-h-[620px]">
 								<div className="dark:bg-card flex items-center justify-between border-b bg-white px-5 py-4">
 									<div className="min-w-0">
-										<div className="text-xs font-semibold tracking-[0.16em] text-slate-400 uppercase">
+										<div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
 											Attached document
 										</div>
 										<div

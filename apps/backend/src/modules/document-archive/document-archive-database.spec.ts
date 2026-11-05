@@ -49,3 +49,12 @@ it("keeps existing mixed document histories unchanged when no kind is requested"
 	expect(query.params).toEqual(["company-a", 45, 9])
 	expect(query.sql).not.toMatch(/AND kind=/)
 })
+
+it("does not queue a newly rendered tax invoice for a historical source record", async () => {
+	const execute = jest.fn().mockResolvedValue([{ invoice: { record_origin: "historical" } }])
+	const service = new DocumentArchiveService({} as never, { execute } as never)
+	await expect(
+		service.captureInvoice({ execute } as never, 45, "draft_created", "actor")
+	).resolves.toBeNull()
+	expect(execute).toHaveBeenCalledTimes(1)
+})

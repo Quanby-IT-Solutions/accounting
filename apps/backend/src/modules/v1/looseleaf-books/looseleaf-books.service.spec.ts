@@ -82,6 +82,19 @@ function fixture(rows: unknown[] = []) {
 }
 
 describe("looseleaf source register integrity", () => {
+	it("keeps historical Philippine midnight inside a single-day list and preserves its displayed source date", async () => {
+		const historical = { ...record, documentDate: new Date("2024-12-31T16:00:00.000Z") }
+		const { service, selections } = fixture([{ document: historical, invoice: null }])
+		const result = await service.list({ dateFrom: "2025-01-01", dateTo: "2025-01-01" }, "actor")
+		expect(result.records[0]?.documentDate).toBe("2025-01-01")
+		const filter = new PgDialect().sqlToQuery(selections[2]!.where.mock.calls[0][0])
+		const parameters = filter.params.map(value =>
+			value instanceof Date ? value.toISOString() : String(value)
+		)
+		expect(parameters).toEqual(
+			expect.arrayContaining(["2024-12-31T16:00:00.000Z", "2025-01-01T15:59:59.999Z"])
+		)
+	})
 	it("uses the actor's company and posted/reversal movements instead of the first company", async () => {
 		const { service, selections } = fixture([{ document: record, invoice: null }])
 		const result = await service.list({}, "actor")

@@ -20,6 +20,10 @@ import {
 	users,
 } from "@repo/db/schema"
 
+import {
+	parsePhilippineBusinessDate,
+	philippineDateOnly,
+} from "@/common/dates/philippine-business-date"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { DocumentArchiveService } from "@/modules/document-archive/document-archive.service"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
@@ -108,6 +112,7 @@ function encodeMeta(input: {
 	notes?: string
 	reconciliationStatus?: "pending" | "reconciled"
 	balanceDueAfter?: string
+	receivedDate?: string
 }) {
 	return JSON.stringify(input)
 }
@@ -118,6 +123,7 @@ function decodeMeta(value: string | null): {
 	notes?: string
 	reconciliationStatus?: "pending" | "reconciled"
 	balanceDueAfter?: string
+	receivedDate?: string
 } {
 	if (!value) return {}
 	try {
@@ -129,6 +135,7 @@ function decodeMeta(value: string | null): {
 			notes?: string
 			reconciliationStatus?: "pending" | "reconciled"
 			balanceDueAfter?: string
+			receivedDate?: string
 		}
 	} catch {
 		return {}
@@ -238,6 +245,29 @@ export class PaymentsService {
 	): Promise<PaymentRow> {
 		const invoice = await this.getInvoice(input.salesInvoiceId, tx, true)
 		if (actorId) await this.assertCompany(invoice.companyId, actorId, tx)
+		if (
+			invoice.recordOrigin === "historical" &&
+			(!invoice.historicalFactsConfirmed || !invoice.historicalReceivableConfirmed)
+		)
+			throw new BadRequestException(
+				"Review historical invoice and outstanding-receivable facts before recording a collection."
+			)
+		if (invoice.recordOrigin === "historical" && input.receivedDate === undefined)
+			throw new BadRequestException(
+				"A historical invoice collection requires its actual received date."
+			)
+		const receivedAt =
+			input.receivedDate !== undefined
+				? parsePhilippineBusinessDate(input.receivedDate, "Received date")
+				: new Date()
+		if (
+			input.receivedDate !== undefined &&
+			invoice.transactionDate &&
+			input.receivedDate < philippineDateOnly(new Date(invoice.transactionDate))
+		)
+			throw new BadRequestException(
+				"Received date cannot precede the source invoice date. Record a deposit through its own workflow."
+			)
 		const tenderType = input.tenderType
 		if (tenderType === "on_account") {
 			throw new BadRequestException(
@@ -254,6 +284,18 @@ export class PaymentsService {
 			throw new BadRequestException("Payment amount must be greater than zero.")
 		}
 		const referenceNo = input.referenceNo?.trim()
+		if (invoice.recordOrigin === "historical" && !referenceNo)
+			throw new BadRequestException(
+				"An original receipt or source reference is required for a historical collection."
+			)
+		if (
+			input.receivedDate !== undefined &&
+			input.receivedDate < philippineDateOnly(new Date()) &&
+			!referenceNo
+		)
+			throw new BadRequestException(
+				"An original receipt or source reference is required for a past received date."
+			)
 		if (options.idempotentReference && referenceNo) {
 			const existing = await this.findPostedPaymentByReference(invoice.id, referenceNo, tx)
 			if (existing) {
@@ -267,7 +309,9 @@ export class PaymentsService {
 				if (
 					Math.abs(toNumber(existing.amount) - expectedApplied) > 0.009 ||
 					Math.abs(recordedTendered - amountTendered) > 0.009 ||
-					existing.paymentMethod !== tenderTypeToPaymentMethod(input.tenderType)
+					existing.paymentMethod !== tenderTypeToPaymentMethod(input.tenderType) ||
+					(input.receivedDate !== undefined &&
+						philippineDateOnly(existing.receivedAt) !== input.receivedDate)
 				) {
 					throw new ConflictException(
 						`Payment reference ${referenceNo} already exists with different payment details.`
@@ -318,6 +362,7 @@ export class PaymentsService {
 			tenderType,
 			amountTendered: toMoney(amountTendered),
 			notes: input.notes,
+			receivedDate: input.receivedDate,
 		})
 
 		const now = new Date()
@@ -333,7 +378,7 @@ export class PaymentsService {
 				ewalletProvider: metadata,
 				status: "posted",
 				receivedById: input.receivedById?.trim() || actorId || null,
-				receivedAt: now,
+				receivedAt,
 				createdAt: now,
 			})
 			.returning()
@@ -353,7 +398,7 @@ export class PaymentsService {
 			amountApplied,
 			paymentMethod,
 			memo: `Apply ${paymentCode(payment.id, payment.receivedAt)} to ${invoice.invoiceNo ?? invoice.transactionNo}`,
-			entryDate: now,
+			entryDate: receivedAt,
 			postedById: payment.receivedById,
 		})
 		await tx
@@ -366,7 +411,7 @@ export class PaymentsService {
 			amountApplied,
 			createdById: payment.receivedById,
 			canonicalJournalEntryId: canonical.journalEntryId,
-			entryDate: now,
+			entryDate: receivedAt,
 		})
 		await this.writeAudit(tx, {
 			companyId: invoice.companyId,
@@ -375,7 +420,9 @@ export class PaymentsService {
 			action: "create",
 			entityId: String(payment.id),
 			activity: `Created payment ${paymentCode(payment.id, payment.receivedAt)} on ${invoice.transactionNo}`,
-			note: input.notes,
+			note: input.receivedDate
+				? [input.notes, `Source received date: ${input.receivedDate}`].filter(Boolean).join(" · ")
+				: input.notes,
 		})
 		await this.documentArchive.captureInvoice(tx, invoice.id, "payment_recorded", actorId)
 		await this.documentArchive.capturePayment(tx, payment.id, "payment_recorded", actorId)
@@ -552,6 +599,7 @@ export class PaymentsService {
 				receiptNo: salesInvoices.receiptNo,
 				invoiceNo: salesInvoices.invoiceNo,
 				customerId: salesInvoices.customerId,
+				sourceCustomerName: salesInvoices.sourceCustomerName,
 				balanceDue: salesInvoices.balanceDue,
 				status: salesInvoices.status,
 				terminalId: salesInvoices.terminalId,
@@ -638,9 +686,9 @@ export class PaymentsService {
 				invoiceNo: invoice.invoiceNo,
 				primaryDocumentNo: invoice.invoiceNo ?? invoice.receiptNo,
 				customerId: invoice.customerId,
-				customerName: invoice.customerId
-					? (customerMap.get(invoice.customerId)?.name ?? null)
-					: null,
+				customerName:
+					invoice.sourceCustomerName ||
+					(invoice.customerId ? (customerMap.get(invoice.customerId)?.name ?? null) : null),
 				tenderType,
 				amountTendered: toMoney(amountTendered),
 				amountApplied: toMoney(amountApplied),
@@ -664,6 +712,7 @@ export class PaymentsService {
 					: [],
 				notes: meta.notes ?? null,
 				createdAt: toTimestamp(row.receivedAt ?? row.createdAt),
+				receivedAt: toTimestamp(row.receivedAt),
 			}
 		})
 	}
@@ -864,9 +913,15 @@ export class PaymentsService {
 			documentType: "sale",
 			journalKind: "cash_receipts",
 			documentDate: input.entryDate,
-			partyTin: customer?.tin ?? null,
-			partyName: customer?.name ?? "Walk-in Customer",
-			partyAddress: customer?.address ?? null,
+			partyTin:
+				input.invoice.recordOrigin === "historical"
+					? input.invoice.sourceCustomerTin
+					: (customer?.tin ?? null),
+			partyName: input.invoice.sourceCustomerName || customer?.name || "Walk-in Customer",
+			partyAddress:
+				input.invoice.recordOrigin === "historical"
+					? input.invoice.sourceCustomerAddress
+					: (customer?.address ?? null),
 			invoiceNo: invoiceReference,
 			referenceNo: `${invoiceReference} / ${paymentCode(input.paymentId, input.entryDate)}`,
 			sourceModule: "payments",

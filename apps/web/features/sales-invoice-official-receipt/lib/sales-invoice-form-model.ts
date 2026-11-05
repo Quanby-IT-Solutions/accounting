@@ -79,6 +79,8 @@ export function calculateInvoiceEditorTotals(
 		taxConfigId: string
 		priceBasis: "inclusive" | "exclusive"
 		sellerIsNonVat?: boolean
+		historicalRecord?: boolean
+		recordedVatAmounts?: Record<string, string>
 	}
 ) {
 	const sellerIsNonVat = invoiceSettings?.sellerIsNonVat === true
@@ -100,6 +102,22 @@ export function calculateInvoiceEditorTotals(
 				numberValue(line.quantity) * numberValue(line.unitPrice) - numberValue(line.discountAmount),
 				0
 			)
+			if (invoiceSettings?.historicalRecord) {
+				const vat = sellerIsNonVat
+					? 0
+					: Math.max(numberValue(invoiceSettings.recordedVatAmounts?.[line.id]), 0)
+				const inclusive = invoiceSettings.priceBasis === "inclusive"
+				const base = Math.max(taxable - (inclusive ? vat : 0), 0)
+				if (tax?.taxType === "vatable") total.vatable += base
+				else if (tax?.taxType === "zero_rated") total.zeroRated += base
+				else total.exempt += base
+				if (tax?.taxType === "non_vat") total.nonVat += base
+				else if (tax?.taxType === "vat_exempt" || tax?.taxType === "out_of_scope")
+					total.exemptNonVat += base
+				total.vat += vat
+				total.total += taxable + (inclusive ? 0 : vat)
+				return total
+			}
 			if (sellerIsNonVat || (tax && tax.taxType !== "vatable")) {
 				if (tax?.taxType === "zero_rated") total.zeroRated += taxable
 				else total.exempt += taxable

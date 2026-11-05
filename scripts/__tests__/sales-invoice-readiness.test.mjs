@@ -116,6 +116,7 @@ async function mount({
 	seriesByType = {},
 	delay,
 	fail,
+	onCreate,
 } = {}) {
 	const states = [],
 		dependencies = [],
@@ -195,10 +196,11 @@ async function mount({
 		if (url === "/api/v1/customers") return reply({ records: customers })
 		throw new Error(`Unexpected invoice request: ${url}`)
 	}
-	const mutation = () => ({
+	const mutation = (kind = "other") => ({
 		isPending: false,
-		mutateAsync: async () => {
-			writes.push({ mutation: true })
+		mutateAsync: async payload => {
+			writes.push({ mutation: true, kind, payload })
+			if (kind === "create" && onCreate) return onCreate(payload)
 			throw new Error("Regression tests must not create invoices.")
 		},
 	})
@@ -238,7 +240,7 @@ async function mount({
 			isError: templateQueryState.isError ?? false,
 			refetch: refetchTemplate,
 		}),
-		useCreateSalesInvoiceMutation: mutation,
+		useCreateSalesInvoiceMutation: () => mutation("create"),
 		useUpdateSalesInvoiceMutation: mutation,
 		usePostSalesInvoiceMutation: mutation,
 		useRecordSalesInvoicePrintMutation: mutation,
@@ -414,6 +416,17 @@ async function mount({
 			assert.ok(button, "failed numbering can be rechecked without discarding the draft")
 			button.props.onClick()
 			render()
+			await flush()
+		},
+		async submit(label = "Save Historical Draft") {
+			const button = nodes(tree).find(node => node.type === "Button" && text(node) === label)
+			assert.ok(button, `${label} action is available`)
+			assert.equal(
+				button.props.disabled,
+				false,
+				`${label} is not blocked by current-series settings`
+			)
+			await button.props.onClick()
 			await flush()
 		},
 		async submitBlocked() {
@@ -1540,4 +1553,395 @@ test("a mixed NON-VAT draft preserves each saved line classification after a set
 		["1", "2"]
 	)
 	assert.equal(page.preview().props.receipt.taxTreatment, "mixed")
+})
+
+const sourceCustomer = {
+	id: "42",
+	customerNo: "SOURCE-CUSTOMER",
+	name: "Verified source customer",
+	tin: "",
+	address: "",
+	status: "Active",
+}
+async function historicalPage(options = {}) {
+	const page = await mount({
+		customers: [sourceCustomer],
+		templateSettings: { sellerVatRegistrationType: "vat" },
+		onCreate: async payload => ({
+			id: 99,
+			...payload,
+			status: "draft",
+			paymentStatus: "unconfirmed",
+		}),
+		...options,
+	})
+	await page.create()
+	await page.select("invoice-record-origin", "historical")
+	return page
+}
+function fillHistoricalSource(page) {
+	page.input("invoice-source-provenance", "Source Ledger.xlsx / Fees 2025!C8:E8")
+	page.input("invoice-date", "2025-03-31")
+	page.input("invoice-customer-name", sourceCustomer.name)
+	page.input("invoice-line-0-articles", "Source-backed service fee")
+	page.input("invoice-line-0-source-amount", "1250.00")
+}
+
+test("historical mode keeps unknown identity and official number blank and bypasses unavailable current numbering", async () => {
+	const page = await historicalPage({ seriesStatus: 404, templateQueryState: { isError: true } })
+	assert.equal(page.draft().recordOrigin, "historical")
+	for (const key of [
+		"invoiceNo",
+		"customerId",
+		"customerName",
+		"customerTin",
+		"customerAddress",
+		"transactionDate",
+		"branchId",
+		"terminalId",
+	])
+		assert.equal(page.draft()[key], "", `${key} must not copy a current default`)
+	assert.equal(page.draft().lineItems[0].description, "")
+	assert.equal(page.preview(), undefined, "history must not render a newly issued invoice")
+	assert.ok(page.nodes().some(node => node.props["data-testid"] === "historical-source-summary"))
+	assert.equal(
+		page.nodes().some(node => node.type === "InvoiceSeriesSetup"),
+		false
+	)
+	assert.match(page.text(), /Client ledger extract, not an original invoice image/)
+	assert.match(page.text(), /filing treatment remains unconfirmed/)
+	const callsBefore = page.calls.filter(url => url.startsWith("/api/setup/document-series/")).length
+	page.refresh()
+	await page.flush()
+	assert.equal(
+		page.calls.filter(url => url.startsWith("/api/setup/document-series/")).length,
+		callsBefore
+	)
+})
+
+test("historical ledger save carries exact source date, Non-VAT snapshot and provenance without invented invoice or collection", async () => {
+	const page = await historicalPage({ templateQueryState: { isError: true } })
+	fillHistoricalSource(page)
+	await page.select("invoice-historical-vat-registration", "non_vat")
+	await page.submit()
+	assert.equal(page.writes.length, 1)
+	const saved = page.writes[0]
+	assert.equal(saved.kind, "create")
+	assert.deepEqual(JSON.parse(JSON.stringify(saved.payload)), {
+		recordOrigin: "historical",
+		sourceReference: "Source Ledger.xlsx / Fees 2025!C8:E8",
+		evidenceType: "client_ledger_extract",
+		historicalSellerVatRegistrationType: "non_vat",
+		historicalFactsConfirmed: false,
+		historicalReceivableConfirmed: false,
+		sourceCustomerName: "Verified source customer",
+		companyId: "test-company",
+		transactionDate: "2025-03-31",
+		documentType: "sales_invoice",
+		salesType: "cash",
+		terms: "Cash",
+		scPwdDiscount: "0.00",
+		withholdingTax: "0.00",
+		additionalVat: "0.00",
+		notes:
+			"Historical evidence: client_ledger_extract; source: Source Ledger.xlsx / Fees 2025!C8:E8\nSold to: Verified source customer",
+		lineItems: [
+			{
+				unit: "source record",
+				description: "Source-backed service fee",
+				quantity: "1",
+				unitPrice: "1250.00",
+				discountAmount: "0.00",
+				historicalTaxType: "non_vat",
+				recordedVatAmount: "0.00",
+				vatInclusive: false,
+			},
+		],
+	})
+	assert.equal(saved.payload.originalInvoiceNo, undefined)
+	assert.equal(saved.payload.customerId, undefined)
+	assert.equal(saved.payload.sourceCustomerTin, undefined)
+	assert.equal(saved.payload.sourceCustomerAddress, undefined)
+	assert.equal(saved.payload.lineItems[0].taxConfigId, undefined)
+	assert.doesNotMatch(saved.payload.notes, /TIN:|Business address:/)
+})
+
+test("ledger extracts capture one aggregate source amount without claiming physical quantity or original itemization", async () => {
+	const page = await historicalPage()
+	fillHistoricalSource(page)
+	await page.select("invoice-historical-vat-registration", "non_vat")
+	page.input("invoice-number", "OR/INV-000042")
+	assert.match(page.text(), /One aggregate ledger record/)
+	assert.match(page.text(), /Original invoice itemization is unconfirmed/)
+	assert.match(page.text(), /Source Document Reference/)
+	assert.ok(
+		page
+			.nodes()
+			.some(node => node.props.id === "invoice-document-type" && node.props.value === "Unconfirmed")
+	)
+	for (const id of [
+		"invoice-line-0-quantity",
+		"invoice-line-0-unit",
+		"invoice-line-0-unit-price",
+		"invoice-discount-enabled",
+	])
+		assert.equal(
+			page.nodes().some(node => node.props.id === id),
+			false,
+			`${id} cannot imply original facts`
+		)
+	assert.equal(
+		page.nodes().some(node => node.type === "Button" && text(node) === "Add line item"),
+		false
+	)
+	await page.submit()
+	assert.equal(page.writes.length, 1)
+	const { lineItems } = page.writes[0].payload
+	assert.equal(lineItems.length, 1)
+	assert.equal(lineItems[0].unit, "source record")
+	assert.equal(lineItems[0].quantity, "1")
+	assert.equal(lineItems[0].unitPrice, "1250.00")
+	assert.equal(lineItems[0].description, "Source-backed service fee")
+	assert.equal(page.writes[0].payload.originalInvoiceNo, "OR/INV-000042")
+})
+
+test("switching original itemization to ledger evidence preserves its total as an aggregate source amount", async () => {
+	const page = await historicalPage()
+	fillHistoricalSource(page)
+	await page.select("invoice-evidence-type", "original_invoice")
+	await page.select("invoice-historical-vat-registration", "vat")
+	await page.select("invoice-tax-treatment", "vatable")
+	await page.select("invoice-price-basis", "exclusive")
+	page.input("invoice-line-0-quantity", "2")
+	page.input("invoice-line-0-unit-price", "100.00")
+	page.input("invoice-line-0-recorded-vat", "10.00")
+	await page.select("invoice-evidence-type", "client_ledger_extract")
+	assert.equal(page.draft().lineItems[0].quantity, "1")
+	assert.equal(page.draft().lineItems[0].unit, "source record")
+	assert.equal(page.draft().lineItems[0].unitPrice, "210.00")
+	assert.equal(page.draft().priceBasis, "inclusive")
+	await page.submit()
+	assert.equal(page.writes[0].payload.lineItems[0].unitPrice, "210.00")
+	assert.equal(page.writes[0].payload.lineItems[0].recordedVatAmount, "10.00")
+	assert.equal(page.writes[0].payload.lineItems[0].vatInclusive, true)
+})
+
+test("ledger source amounts remain face amounts when correcting a Non-VAT snapshot to recorded VAT", async () => {
+	const page = await historicalPage()
+	fillHistoricalSource(page)
+	await page.select("invoice-historical-vat-registration", "non_vat")
+	await page.select("invoice-historical-vat-registration", "vat")
+	await page.select("invoice-tax-treatment", "vatable")
+	page.input("invoice-line-0-recorded-vat", "50.00")
+	const review = page
+		.nodes()
+		.find(node => node.props["data-testid"] === "historical-source-summary")
+	assert.match(text(review), /1,250\.00/)
+	assert.doesNotMatch(text(review), /1,300\.00/)
+	await page.submit()
+	assert.equal(page.writes[0].payload.lineItems[0].unitPrice, "1250.00")
+	assert.equal(page.writes[0].payload.lineItems[0].recordedVatAmount, "50.00")
+	assert.equal(page.writes[0].payload.lineItems[0].vatInclusive, true)
+})
+
+test("historical original-invoice mode preserves letters, prefixes and leading zeros exactly", async () => {
+	const page = await historicalPage()
+	fillHistoricalSource(page)
+	await page.select("invoice-historical-vat-registration", "non_vat")
+	await page.select("invoice-evidence-type", "original_invoice")
+	assert.ok(page.nodes().some(node => node.props.id === "invoice-line-0-quantity"))
+	assert.ok(page.nodes().some(node => node.props.id === "invoice-line-0-unit-price"))
+	assert.ok(page.nodes().some(node => node.props.id === "invoice-line-0-unit"))
+	assert.equal(
+		page.nodes().some(node => node.props.id === "invoice-line-0-source-amount"),
+		false
+	)
+	page.input("invoice-number", "SI-OLD-000042-A")
+	await page.submit()
+	assert.equal(page.writes[0].payload.originalInvoiceNo, "SI-OLD-000042-A")
+	assert.equal(page.writes[0].payload.historicalFactsConfirmed, false)
+})
+
+test("historical validation rejects missing source, original date and required original number before any record write", async () => {
+	const page = await historicalPage()
+	await page.submit()
+	assert.match(page.text(), /Enter the source workbook/)
+	assert.equal(page.writes.length, 0)
+	page.input("invoice-source-provenance", "Source Ledger.xlsx / Fees!C8")
+	await page.submit()
+	assert.match(page.text(), /Source record date is required/)
+	assert.equal(page.writes.length, 0)
+	fillHistoricalSource(page)
+	await page.select("invoice-evidence-type", "original_invoice")
+	await page.submit()
+	assert.match(page.text(), /official number printed on the original invoice/)
+	assert.equal(page.writes.length, 0)
+})
+
+test("historical VAT uses the exact recorded amount rather than a current tax rate", async () => {
+	const page = await historicalPage({
+		templateSettings: { sellerVatRegistrationType: "non_vat" },
+		taxes: [{ id: "15", code: "VAT", name: "Current VAT", taxType: "vatable", rate: "0.12" }],
+	})
+	fillHistoricalSource(page)
+	await page.select("invoice-evidence-type", "original_invoice")
+	page.input("invoice-number", "VAT-SOURCE-1")
+	await page.select("invoice-historical-vat-registration", "vat")
+	await page.select("invoice-tax-treatment", "vatable")
+	await page.select("invoice-price-basis", "exclusive")
+	page.input("invoice-line-0-unit-price", "100.00")
+	page.input("invoice-line-0-recorded-vat", "10.00")
+	await page.submit()
+	assert.equal(page.writes[0].payload.lineItems[0].recordedVatAmount, "10.00")
+	assert.equal(page.writes[0].payload.lineItems[0].historicalTaxType, "vatable")
+	assert.equal(page.writes[0].payload.historicalSellerVatRegistrationType, "vat")
+	const totals = formModel.calculateInvoiceEditorTotals(
+		[
+			formModel.createSalesInvoiceEditorLine({
+				id: "source",
+				quantity: "1",
+				unitPrice: "100",
+				taxConfigId: "vatable",
+				vatInclusive: false,
+			}),
+		],
+		{ scPwdDiscount: "0", withholdingTax: "0", additionalVat: "0" },
+		[{ id: "vatable", taxType: "vatable", rate: "0.12" }],
+		0.12,
+		{
+			historicalRecord: true,
+			recordedVatAmounts: { source: "10" },
+			taxConfigId: "vatable",
+			priceBasis: "exclusive",
+		}
+	)
+	assert.equal(totals.vatAmount, "10.00")
+	assert.equal(totals.totalAmountDue, "110.00")
+})
+
+test("saved historical drafts reopen their original reference and source registration independently of today's company", async () => {
+	const invoice = {
+		...numberedInvoice,
+		recordOrigin: "historical",
+		originalInvoiceNo: "SOURCE-000009-X",
+		sourceReference: "Original Ledger.xlsx / Apr!D5",
+		evidenceType: "client_ledger_extract",
+		historicalFactsConfirmed: false,
+		sourceCustomerName: "Verified source customer",
+		sourceCustomerTin: null,
+		sourceCustomerAddress: null,
+		sellerVatRegistrationType: "non_vat",
+		paymentStatus: "unconfirmed",
+		lineItems: [
+			{
+				...numberedInvoice.lineItems[0],
+				taxConfigId: null,
+				taxType: "non_vat",
+				vatInclusive: false,
+			},
+		],
+	}
+	const page = await mount({
+		invoices: [invoice],
+		customers: [
+			{
+				...sourceCustomer,
+				id: "1",
+				name: "Current directory name",
+				tin: "CURRENT-ONLY",
+				address: "Current directory address",
+			},
+		],
+		templateSettings: { sellerVatRegistrationType: "vat" },
+	})
+	const post = page.nodes().find(node => node.type === "DropdownMenuItem" && text(node) === "Post")
+	assert.ok(post)
+	assert.equal(post.props.disabled, true)
+	assert.match(page.text(), /SOURCE-000009-X/)
+	assert.match(page.text(), /Historical · Unconfirmed/)
+	await page.edit()
+	assert.equal(page.draft().recordOrigin, "historical")
+	assert.equal(page.draft().invoiceNo, "SOURCE-000009-X")
+	assert.equal(page.draft().sourceReference, invoice.sourceReference)
+	assert.equal(page.draft().historicalSellerVatRegistrationType, "non_vat")
+	assert.equal(page.draft().lineItems[0].taxConfigId, "non_vat")
+	assert.equal(page.draft().customerName, "Verified source customer")
+	assert.equal(page.draft().customerTin, "")
+	assert.equal(page.draft().customerAddress, "")
+	assert.equal(page.preview(), undefined)
+	assert.equal(
+		page.nodes().some(node => node.type === "InvoiceSeriesSetup"),
+		false
+	)
+})
+
+test("unconfirmed historical face amounts do not become outstanding balances or financial-summary sales", async () => {
+	const historical = {
+		...numberedInvoice,
+		recordOrigin: "historical",
+		originalInvoiceNo: null,
+		sourceReference: "Fee source.xlsx / Mar!C8",
+		evidenceType: "client_ledger_extract",
+		historicalFactsConfirmed: false,
+		paymentStatus: "unconfirmed",
+		netAmount: "900.00",
+		balanceDue: "900.00",
+	}
+	const page = await mount({
+		invoices: [
+			historical,
+			{ ...numberedInvoice, id: 129, netAmount: "50.00", balanceDue: "20.00" },
+		],
+	})
+	const summary = page.nodes().find(node => node.type === "FinanceSummaryStrip")
+	assert.ok(summary)
+	const rendered = JSON.stringify(summary.props)
+	assert.match(rendered, /50\.00/)
+	assert.match(rendered, /20\.00/)
+	assert.doesNotMatch(rendered, /950\.00|920\.00|900\.00/)
+	const balanceCells = page
+		.nodes()
+		.filter(node => node.type === "TableCell" && node.props["data-label"] === "Balance")
+	assert.equal(text(balanceCells[0]), "Unconfirmed")
+	assert.match(page.text(), /Source amount/)
+	assert.match(page.text(), /Source record date/)
+	const typeCells = page
+		.nodes()
+		.filter(node => node.type === "TableCell" && node.props["data-label"] === "Type")
+	assert.equal(text(typeCells[0]), "Original document type unconfirmed")
+})
+
+test("historical draft reopening preserves different line classifications without a global overwrite", async () => {
+	const invoice = {
+		...numberedInvoice,
+		recordOrigin: "historical",
+		originalInvoiceNo: null,
+		sourceReference: "Source.xlsx / Apr!A2:C2",
+		evidenceType: "client_ledger_extract",
+		historicalFactsConfirmed: false,
+		sellerVatRegistrationType: "non_vat",
+		paymentStatus: "unconfirmed",
+		lineItems: [
+			{
+				...numberedInvoice.lineItems[0],
+				taxConfigId: null,
+				taxType: "non_vat",
+				vatInclusive: false,
+			},
+			{
+				...numberedInvoice.lineItems[0],
+				id: 2,
+				taxConfigId: null,
+				taxType: "vat_exempt",
+				vatInclusive: false,
+			},
+		],
+	}
+	const page = await mount({ invoices: [invoice] })
+	await page.edit()
+	assert.equal(page.draft().taxConfigId, "")
+	assert.deepEqual(
+		page.draft().lineItems.map(line => line.taxConfigId),
+		["non_vat", "vat_exempt"]
+	)
 })

@@ -66,11 +66,26 @@ export function buildDocumentSnapshot(
 	} = source
 	const branch = b || {},
 		terminal = t || {},
-		customer = u || {},
+		customer =
+			i.record_origin === "historical"
+				? {
+						name: i.source_customer_name,
+						tin: i.source_customer_tin,
+						address: i.source_customer_address,
+					}
+				: u || {},
 		saved = s || {},
 		provider = p || {},
 		series = d || {}
 	const isPayment = kind !== "invoice"
+	const registration =
+		i.record_origin === "historical"
+			? i.seller_vat_registration_type || "unconfigured"
+			: c.business_tax_regime || "unconfigured"
+	const taxTypes =
+		i.record_origin === "historical"
+			? [...new Set(source.lines.map(line => line.tax_type).filter(Boolean))]
+			: source.taxTypes
 	const invoiceNo = text(i.invoice_no) || text(i.receipt_no) || text(i.transaction_no)
 	const template = sanitizeReceiptTemplate({
 		...DEFAULT_RECEIPT_TEMPLATE,
@@ -97,7 +112,7 @@ export function buildDocumentSnapshot(
 		footerHtml: text(saved.footer_html),
 		showVatBreakdown: !isPayment && saved.show_vat_breakdown !== false,
 		showDraftBadge: true,
-		sellerVatRegistrationType: c.business_tax_regime || "unconfigured",
+		sellerVatRegistrationType: registration,
 	})
 	const receipt: ReceiptPreviewData = {
 		companyId: i.company_id,
@@ -110,11 +125,9 @@ export function buildDocumentSnapshot(
 		sellerTin: template.sellerTin,
 		sellerAddress: template.sellerAddress,
 		sellerVatRegistrationType: template.sellerVatRegistrationType,
-		taxTreatment: source.taxTypes?.length
-			? ((source.taxTypes.length > 1
-					? "mixed"
-					: source.taxTypes[0]) as ReceiptPreviewData["taxTreatment"])
-			: c.business_tax_regime === "non_vat"
+		taxTreatment: taxTypes?.length
+			? ((taxTypes.length > 1 ? "mixed" : taxTypes[0]) as ReceiptPreviewData["taxTreatment"])
+			: registration === "non_vat"
 				? "non_vat"
 				: undefined,
 		discountDetails: (source.discounts || []).map(row => ({

@@ -139,7 +139,7 @@ export function createPreservationRepository(
 		invoiceId: number,
 		event: string,
 		actorId?: string
-	) => Promise<string>,
+	) => Promise<string | null>,
 	compatibleSchema: () => Promise<boolean>
 ): PreservationRepository {
 	const scopeCondition = (scope: Scope) =>
@@ -185,8 +185,8 @@ export function createPreservationRepository(
 			`)
 				)[0]
 				if (existing) return "skipped"
-				await captureInvoice(tx, invoice.id, CURRENT_RECORD_EVENT, actorId)
-				return "queued"
+				const archiveId = await captureInvoice(tx, invoice.id, CURRENT_RECORD_EVENT, actorId)
+				return archiveId ? "queued" : "skipped"
 			}),
 	}
 }

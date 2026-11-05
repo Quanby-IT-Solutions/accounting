@@ -1036,6 +1036,18 @@ export const salesInvoices = createTable(
 			.references(() => posTerminals.id, { onDelete: "restrict" }),
 		customerId: t.integer("customer_id").references(() => customers.id, { onDelete: "set null" }),
 		cashierId: t.text("cashier_id").references(() => users.id, { onDelete: "set null" }),
+		recordOrigin: t.text("record_origin").notNull().default("system_issued"),
+		sourceReference: t.text("source_reference"),
+		sourceCustomerName: t.text("source_customer_name"),
+		sourceCustomerTin: t.text("source_customer_tin"),
+		sourceCustomerAddress: t.text("source_customer_address"),
+		evidenceType: t.text("evidence_type"),
+		historicalFactsConfirmed: t.boolean("historical_facts_confirmed").notNull().default(false),
+		historicalReceivableConfirmed: t
+			.boolean("historical_receivable_confirmed")
+			.notNull()
+			.default(false),
+		documentNumberKey: t.text("document_number_key"),
 		receiptNo: t.text("receipt_no").notNull(),
 		invoiceNo: t.text("invoice_no"),
 		documentType: seriesDocTypeEnum("document_type").notNull().default("sales_invoice"),
@@ -1096,6 +1108,11 @@ export const salesInvoices = createTable(
 	}),
 	t => [
 		uniqueIndex("sales_receipt_company_idx").on(t.companyId, t.receiptNo),
+		uniqueIndex("sales_document_number_key_idx").on(
+			t.companyId,
+			t.documentType,
+			t.documentNumberKey
+		),
 		index("sales_branch_date_idx").on(t.branchId, t.transactionDate),
 		index("sales_terminal_status_idx").on(t.terminalId, t.status),
 		index("sales_terminal_date_status_idx").on(t.terminalId, t.transactionDate, t.status),
@@ -1835,6 +1852,12 @@ export const apSupplierInvoices = createTable(
 		purchaseOrderId: t
 			.integer("purchase_order_id")
 			.references(() => apPurchaseOrders.id, { onDelete: "set null" }),
+		historicalRecord: t.boolean("historical_record").notNull().default(false),
+		historicalBuyerVatRegistrationType: businessTaxRegimeEnum(
+			"historical_buyer_vat_registration_type"
+		),
+		historicalFactsConfirmed: t.boolean("historical_facts_confirmed").notNull().default(false),
+		historicalPayableConfirmed: t.boolean("historical_payable_confirmed").notNull().default(false),
 		hasReceipt: t.boolean("has_receipt").notNull().default(true),
 		grossAmount: t.numeric("gross_amount", { precision: 16, scale: 2 }).notNull().default("0"),
 		taxAmount: t.numeric("tax_amount", { precision: 16, scale: 2 }).notNull().default("0"),

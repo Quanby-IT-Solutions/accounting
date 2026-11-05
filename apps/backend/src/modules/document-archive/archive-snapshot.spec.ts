@@ -141,3 +141,26 @@ it("retains a VAT-exclusive 100 plus 12 invoice and its captured discounts/permi
 	})
 	expect(snapshot.receipt.ptuNo).toBe("PTU-SNAPSHOT")
 })
+
+it("keeps the historical source customer and registration on a later receipt without directory placeholders", () => {
+	const original = source()
+	Object.assign(original.invoice, {
+		record_origin: "historical",
+		source_customer_name: "Verified Historical Client",
+		source_customer_tin: null,
+		source_customer_address: null,
+		seller_vat_registration_type: "vat",
+	})
+	original.customer = {
+		name: "Changed directory name",
+		tin: "Invented later",
+		address: "Invented later",
+	}
+	const snapshot = buildDocumentSnapshot(original, "payment-receipt")
+	expect(snapshot.receipt).toMatchObject({
+		customerName: "Verified Historical Client",
+		customerTin: "",
+		customerAddress: "",
+		sellerVatRegistrationType: "vat",
+	})
+})

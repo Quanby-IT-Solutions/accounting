@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable } from "@nestjs/common"
-import { and, asc, desc, eq, gte, inArray, lte } from "drizzle-orm"
+import { and, asc, desc, eq, exists, gte, inArray, lte, sql } from "drizzle-orm"
 
 import { toAppRole } from "@repo/contracts"
 import { createDBClient } from "@repo/db/client"
@@ -22,6 +22,7 @@ import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
 import {
 	businessDateKey,
+	businessTimestamp,
 	endOfBusinessDay,
 	startOfBusinessDay,
 } from "../sales-controls/business-day"
@@ -182,6 +183,22 @@ export class EJournalService {
 						gte(looseleafSourceDocuments.documentDate, startOfDate(input.periodStart)),
 						lte(looseleafSourceDocuments.documentDate, endOfDate(input.periodEnd)),
 						branch ? eq(looseleafSourceDocuments.branchId, branch.id) : undefined,
+						input.terminalId
+							? exists(
+									this.db
+										.select({ id: glJournalEntries.id })
+										.from(glJournalEntries)
+										.where(
+											and(
+												eq(glJournalEntries.id, looseleafSourceDocuments.canonicalJournalEntryId),
+												eq(glJournalEntries.companyId, looseleafSourceDocuments.companyId),
+												sql`${glJournalEntries.branchId} IS NOT DISTINCT FROM ${looseleafSourceDocuments.branchId}`,
+												eq(glJournalEntries.terminalId, input.terminalId),
+												inArray(glJournalEntries.status, ["Posted", "Reversed"])
+											)
+										)
+								)
+							: undefined,
 						eq(looseleafSourceDocuments.postingStatus, "posted")
 					)
 				),
@@ -204,19 +221,19 @@ export class EJournalService {
 						.innerJoin(salesInvoices, eq(salesDiscounts.salesInvoiceId, salesInvoices.id))
 						.where(inArray(salesDiscounts.salesInvoiceId, invoiceIds))
 				: Promise.resolve([]),
-			invoiceIds.length
-				? this.db
-						.select({ payment: salesPayments, invoice: salesInvoices })
-						.from(salesPayments)
-						.innerJoin(salesInvoices, eq(salesPayments.salesInvoiceId, salesInvoices.id))
-						.where(
-							and(
-								inArray(salesPayments.salesInvoiceId, invoiceIds),
-								gte(salesPayments.receivedAt, startOfDate(input.periodStart)),
-								lte(salesPayments.receivedAt, endOfDate(input.periodEnd))
-							)
-						)
-				: Promise.resolve([]),
+			this.db
+				.select({ payment: salesPayments, invoice: salesInvoices })
+				.from(salesPayments)
+				.innerJoin(salesInvoices, eq(salesPayments.salesInvoiceId, salesInvoices.id))
+				.where(
+					and(
+						eq(salesInvoices.companyId, workspace.companyId),
+						gte(salesPayments.receivedAt, startOfDate(input.periodStart)),
+						lte(salesPayments.receivedAt, endOfDate(input.periodEnd)),
+						branch ? eq(salesInvoices.branchId, branch.id) : undefined,
+						input.terminalId ? eq(salesInvoices.terminalId, input.terminalId) : undefined
+					)
+				),
 			this.db
 				.select()
 				.from(glJournalEntries)
@@ -286,7 +303,7 @@ export class EJournalService {
 				sourceDocumentNo: invoice.invoiceNo ?? invoice.receiptNo,
 				originalDocumentNo: "",
 				journalReference: invoice.transactionNo,
-				transactionAt: invoice.transactionDate.toISOString(),
+				transactionAt: businessTimestamp(invoice.transactionDate),
 				taxTreatment: Number(invoice.vatableAmount)
 					? "vatable"
 					: Number(invoice.zeroRatedAmount)
@@ -305,7 +322,7 @@ export class EJournalService {
 				sourceDocumentNo: book.invoiceNo ?? book.referenceNo,
 				originalDocumentNo: "",
 				journalReference: book.referenceNo,
-				transactionAt: book.documentDate.toISOString(),
+				transactionAt: businessTimestamp(book.documentDate),
 				taxTreatment: book.taxTreatment,
 				taxableAmount: money(book.grossAmount),
 				vatAmount:
@@ -327,7 +344,7 @@ export class EJournalService {
 					sourceDocumentNo: adjustment.documentNo,
 					originalDocumentNo: adjustment.originalDocumentNo,
 					journalReference: String(snapshot.journalReference ?? ""),
-					transactionAt: adjustment.issuedAt.toISOString(),
+					transactionAt: businessTimestamp(adjustment.issuedAt),
 					taxTreatment: "vatable",
 					taxableAmount: money(snapshot.adjustmentAmount as string | number),
 					vatAmount: money(snapshot.vatReversal as string | number),
@@ -345,7 +362,7 @@ export class EJournalService {
 					sourceDocumentNo: `DISC-${String(row.discount.id).padStart(6, "0")}`,
 					originalDocumentNo: row.invoice.invoiceNo ?? row.invoice.receiptNo,
 					journalReference: String(row.discount.canonicalJournalEntryId ?? ""),
-					transactionAt: row.discount.createdAt.toISOString(),
+					transactionAt: businessTimestamp(row.discount.createdAt),
 					taxTreatment: Number(row.discount.vatImpactAmount) ? "tax_exempt" : "vatable",
 					taxableAmount: money(row.invoice.vatableAmount),
 					vatAmount: money(row.discount.vatImpactAmount),
@@ -360,7 +377,7 @@ export class EJournalService {
 				sourceDocumentNo: row.payment.referenceNo ?? `PAY-${row.payment.id}`,
 				originalDocumentNo: row.invoice.invoiceNo ?? row.invoice.receiptNo,
 				journalReference: String(row.payment.canonicalJournalEntryId ?? ""),
-				transactionAt: row.payment.receivedAt.toISOString(),
+				transactionAt: businessTimestamp(row.payment.receivedAt),
 				taxTreatment: "",
 				taxableAmount: money(row.payment.amount),
 				vatAmount: "0.00",
@@ -376,7 +393,7 @@ export class EJournalService {
 					sourceDocumentNo: entry.sourceDocumentId ?? entry.referenceNo,
 					originalDocumentNo: "",
 					journalReference: entry.referenceNo,
-					transactionAt: entry.entryDate.toISOString(),
+					transactionAt: businessTimestamp(entry.entryDate),
 					taxTreatment: "",
 					taxableAmount: "0.00",
 					vatAmount: "0.00",

@@ -137,6 +137,8 @@ async function mount({ upload, save, invoices } = {}) {
 			invoiceNo: "PI-17",
 			supplierName: "Recorded Supplier",
 			paymentStatus: "for_payment",
+			postingStatus: "posted",
+			historicalRecord: false,
 			balanceDue: "1500.00",
 			netAmount: "1500.00",
 			grossAmount: "1500.00",
@@ -425,4 +427,51 @@ test("removing selected proof records a payment without attachment fields", asyn
 		Object.keys(page.payments[0]).some(name => name.startsWith("proofAttachment")),
 		false
 	)
+})
+
+test("historical purchase payments require the actual date and send the verified date unchanged", async () => {
+	const page = await mount({
+		invoices: [
+			{
+				id: 17,
+				invoiceNo: "HIST-17",
+				supplierName: "Recorded Supplier",
+				paymentStatus: "for_payment",
+				postingStatus: "posted",
+				historicalRecord: true,
+				balanceDue: "1500.00",
+			},
+		],
+	})
+	await page.click("Record Payment")
+	assert.equal(page.payments.length, 0)
+	assert.match(page.text(), /verified actual payment date/)
+	await page.change("purchase-payment-date", "2024-05-03")
+	await page.click("Record Payment")
+	assert.equal(page.payments.length, 0)
+	assert.match(page.text(), /verified original payment reference/)
+	await page.change("purchase-payment-reference", "BANK-ORIGINAL-9")
+	await page.click("Record Payment")
+	assert.equal(page.payments[0].paidAt, "2024-05-03")
+})
+
+test("unposted historical drafts cannot be selected or paid", async () => {
+	const page = await mount({
+		invoices: [
+			{
+				id: 17,
+				invoiceNo: "HIST-DRAFT",
+				supplierName: "Recorded Supplier",
+				paymentStatus: "for_payment",
+				postingStatus: "unposted",
+				historicalRecord: true,
+				balanceDue: "1500.00",
+			},
+		],
+	})
+	assert.equal(page.button("Record Payment").props.disabled, true)
+	page.button("Record Payment").props.onClick()
+	await page.flush()
+	assert.equal(page.payments.length, 0)
+	assert.match(page.text(), /Select an unpaid purchase invoice/)
 })

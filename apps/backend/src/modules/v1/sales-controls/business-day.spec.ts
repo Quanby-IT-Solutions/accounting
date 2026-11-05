@@ -1,23 +1,23 @@
-import { businessDateKey, endOfBusinessDay, startOfBusinessDay } from "./business-day"
+import {
+	businessDateKey,
+	businessTimestamp,
+	endOfBusinessDay,
+	startOfBusinessDay,
+} from "./business-day"
 
-describe("Philippine business-day boundaries", () => {
-	it("uses the Philippine calendar date at month and year boundaries", () => {
-		expect(businessDateKey(new Date("2026-09-30T15:59:59.999Z"))).toBe("2026-09-30")
-		expect(businessDateKey(new Date("2026-09-30T16:00:00Z"))).toBe("2026-10-01")
-		expect(businessDateKey(new Date("2026-12-31T16:00:00Z"))).toBe("2027-01-01")
+describe("Philippine source day boundaries", () => {
+	it("keeps source midnight on its business date in timestamp exports without changing the instant", () => {
+		const source = new Date("2024-12-31T16:00:00.000Z")
+		expect(businessTimestamp(source)).toBe("2025-01-01T00:00:00.000+08:00")
+		expect(new Date(businessTimestamp(source)).getTime()).toBe(source.getTime())
+		expect(businessDateKey(source)).toBe("2025-01-01")
 	})
-	it("uses the same Asia/Manila day for date-only values on every server time zone", () => {
-		const input = new Date("2026-05-15")
-
-		expect(startOfBusinessDay(input).toISOString()).toBe("2026-05-14T16:00:00.000Z")
-		expect(endOfBusinessDay(input).toISOString()).toBe("2026-05-15T15:59:59.999Z")
-	})
-
-	it("keeps sales at the local midnight boundary in the correct daily window", () => {
-		const justBeforeMidnight = new Date("2026-05-15T15:59:59.999Z")
-		const midnight = new Date("2026-05-15T16:00:00.000Z")
-
-		expect(startOfBusinessDay(justBeforeMidnight).toISOString()).toBe("2026-05-14T16:00:00.000Z")
-		expect(startOfBusinessDay(midnight).toISOString()).toBe("2026-05-15T16:00:00.000Z")
+	it("includes both ends of the Philippine day and excludes the neighboring instants", () => {
+		const start = startOfBusinessDay(new Date("2025-01-01")),
+			end = endOfBusinessDay(new Date("2025-01-01"))
+		expect(start.toISOString()).toBe("2024-12-31T16:00:00.000Z")
+		expect(end.toISOString()).toBe("2025-01-01T15:59:59.999Z")
+		expect(businessDateKey(new Date(start.getTime() - 1))).toBe("2024-12-31")
+		expect(businessDateKey(new Date(end.getTime() + 1))).toBe("2025-01-02")
 	})
 })

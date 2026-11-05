@@ -193,6 +193,7 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 		`)
 		)[0] as SnapshotSource | undefined
 		if (!source) throw new Error("DOCUMENT_INVOICE_SOURCE_MISSING")
+		if (kind === "invoice" && source.invoice.record_origin === "historical") return null
 		const snapshot = buildDocumentSnapshot(source, kind)
 		const id = randomUUID(),
 			storageKey = `documents/${source.invoice.company_id}/${invoiceId}/${kind}/${id}.pdf`

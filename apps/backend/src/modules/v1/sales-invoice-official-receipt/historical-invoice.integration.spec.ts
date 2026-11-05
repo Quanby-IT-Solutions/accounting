@@ -1,0 +1,364 @@
+import { ConflictException, NotFoundException } from "@nestjs/common"
+import { spawnSync } from "node:child_process"
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
+import { eq } from "drizzle-orm"
+import { drizzle } from "drizzle-orm/node-postgres"
+import { getTableConfig, type PgTable } from "drizzle-orm/pg-core"
+import { Pool } from "pg"
+
+import { createDBClient } from "@repo/db/client"
+import {
+	apSupplierInvoices,
+	branches,
+	customers,
+	documentSeries,
+	journalBatches,
+	looseleafSourceDocuments,
+	posTerminals,
+	salesInvoiceLines,
+	salesInvoices,
+	salesPayments,
+	users,
+} from "@repo/db/schema"
+
+import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
+
+jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn() }))
+jest.mock("@/common/security/page-access", () => ({ assertActionPageAccess: jest.fn() }))
+jest.mock("@/modules/document-archive/document-archive.service", () => ({
+	DocumentArchiveService: class {},
+}))
+
+// Only an explicit, private Unix-socket test cluster. Never application credentials.
+const postgresBin = process.env.HISTORICAL_INVOICE_TEST_POSTGRES_BIN
+const integration = postgresBin ? describe : describe.skip
+const quote = (value: string) => `"${value.replaceAll('"', '""')}"`
+const tables = [
+	salesInvoices,
+	salesInvoiceLines,
+	salesPayments,
+	users,
+	customers,
+	branches,
+	posTerminals,
+	documentSeries,
+	apSupplierInvoices,
+	journalBatches,
+	looseleafSourceDocuments,
+]
+const addedSales = new Set([
+	"record_origin",
+	"source_reference",
+	"source_customer_name",
+	"source_customer_tin",
+	"source_customer_address",
+	"evidence_type",
+	"historical_facts_confirmed",
+	"historical_receivable_confirmed",
+	"document_number_key",
+])
+
+integration("historical invoice capture with real PostgreSQL migration and ownership", () => {
+	let directory: string,
+		pool: Pool,
+		started = false
+	let db: ReturnType<typeof drizzle>, service: SalesInvoiceOfficialReceiptService
+	const archive = { captureInvoice: jest.fn() },
+		canonical = { postWithinTransaction: jest.fn() },
+		payments = { createWithinTransaction: jest.fn() }
+	const run = (command: string, args: string[]) => {
+		const result = spawnSync(join(postgresBin!, command), args, { encoding: "utf8" })
+		if (result.status !== 0) throw new Error(result.stderr || result.stdout)
+	}
+	const capture = (overrides: Record<string, unknown> = {}) => ({
+		companyId: "company-a",
+		recordOrigin: "historical" as const,
+		sourceCustomerName: "Verified Client Legal Name",
+		originalInvoiceNo: "0002359",
+		transactionDate: "2025-01-02",
+		documentType: "service_invoice" as const,
+		salesType: "cash" as const,
+		sourceReference: "AGTS/January.xlsx · JANUARY ACTUAL EXPENSES · B137:L137",
+		evidenceType: "client_ledger_extract" as const,
+		historicalSellerVatRegistrationType: "non_vat" as const,
+		lineItems: [
+			{
+				description: "LOA full-payment source fee",
+				quantity: "1",
+				unitPrice: "20000",
+				historicalTaxType: "non_vat" as const,
+				recordedVatAmount: "0",
+			},
+		],
+		...overrides,
+	})
+	const migration = () =>
+		readFileSync(
+			resolve(
+				__dirname,
+				"../../../../../../packages/db/src/migrations/20261105140000_historical_transaction_capture.sql"
+			),
+			"utf8"
+		)
+	beforeAll(async () => {
+		directory = mkdtempSync(join(realpathSync(tmpdir()), "historical-invoices-"))
+		run("initdb", ["-D", join(directory, "data"), "-A", "trust", "--no-locale", "-U", "postgres"])
+		run("pg_ctl", [
+			"-D",
+			join(directory, "data"),
+			"-l",
+			join(directory, "postgres.log"),
+			"-o",
+			`-F -k ${directory} -c listen_addresses=''`,
+			"-w",
+			"start",
+		])
+		started = true
+		pool = new Pool({ host: directory, user: "postgres", database: "postgres" })
+		db = drizzle({ client: pool })
+		jest.mocked(createDBClient).mockReturnValue(db as never)
+		await pool.query("CREATE TYPE business_tax_regime AS ENUM ('unconfigured','vat','non_vat')")
+		for (const table of tables) {
+			const config = getTableConfig(table as PgTable)
+			const columns = config.columns.filter(
+				column =>
+					!(table === salesInvoices && addedSales.has(column.name)) &&
+					!(table === apSupplierInvoices && column.name.startsWith("historical_"))
+			)
+			await pool.query(
+				`CREATE TABLE ${quote(config.name)} (${columns.map(column => `${quote(column.name)} ${column.enumValues ? "text" : column.getSQLType()}${column.primary ? " PRIMARY KEY" : ""}`).join(",")})`
+			)
+		}
+		// Existing legacy aliases are not rewritten and do not make the additive migration fail.
+		await pool.query(
+			"INSERT INTO sales_invoices(id,company_id,receipt_no,invoice_no,document_type,transaction_no) VALUES (900,'company-a','legacy-A','DUP','service_invoice','legacy-A'),(901,'company-a','legacy-B','DUP','service_invoice','legacy-B')"
+		)
+		await pool.query(migration())
+		await pool.query(migration())
+		const legacy = await pool.query(
+			"SELECT document_number_key FROM sales_invoices WHERE id IN(900,901)"
+		)
+		expect(legacy.rows.map(row => row.document_number_key)).toEqual([null, null])
+		await pool.query("UPDATE sales_invoices SET invoice_no=invoice_no WHERE id=900")
+		service = new SalesInvoiceOfficialReceiptService(
+			canonical as never,
+			payments as never,
+			archive as never
+		)
+	})
+	afterAll(async () => {
+		await pool?.end()
+		if (started) run("pg_ctl", ["-D", join(directory, "data"), "-m", "immediate", "-w", "stop"])
+		if (directory) rmSync(directory, { recursive: true, force: true })
+	})
+	beforeEach(async () => {
+		jest.clearAllMocks()
+		await pool.query(
+			`TRUNCATE ${tables.map(table => quote(getTableConfig(table as PgTable).name)).join(",")} RESTART IDENTITY`
+		)
+		await db.insert(users).values([
+			{
+				id: "actor-a",
+				companyId: "company-a",
+				role: "accountant",
+				isAdmin: false,
+				isSuspended: false,
+				lockedAt: null,
+				mustChangePassword: false,
+			},
+			{
+				id: "actor-b",
+				companyId: "company-b",
+				role: "accountant",
+				isAdmin: false,
+				isSuspended: false,
+				lockedAt: null,
+				mustChangePassword: false,
+			},
+		] as never)
+	})
+	it("captures original number/date/name without customer-directory creation, current tax lookup, series use, posting or archive", async () => {
+		const created = await service.create(capture(), {}, "actor-a")
+		expect(created).toMatchObject({
+			invoiceNo: "0002359",
+			primaryDocumentNo: "0002359",
+			transactionDate: "2025-01-02",
+			recordOrigin: "historical",
+			status: "draft",
+			paymentStatus: "unconfirmed",
+			customerId: null,
+			sourceCustomerName: "Verified Client Legal Name",
+			sourceCustomerTin: null,
+			sourceCustomerAddress: null,
+			historicalFactsConfirmed: false,
+			historicalReceivableConfirmed: false,
+			amountPaid: "0.00",
+			balanceDue: "0.00",
+			netAmount: "20000.00",
+			sellerVatRegistrationType: "non_vat",
+		})
+		expect(await db.select().from(customers)).toHaveLength(0)
+		expect(await db.select().from(documentSeries)).toHaveLength(0)
+		expect(canonical.postWithinTransaction).not.toHaveBeenCalled()
+		expect(payments.createWithinTransaction).not.toHaveBeenCalled()
+		expect(archive.captureInvoice).not.toHaveBeenCalled()
+		await expect(service.post(created.id, "actor-a")).rejects.toThrow("unconfirmed drafts")
+		await expect(service.preview(created.id, "actor-a")).rejects.toThrow("source-review")
+		await expect(service.recordPrint({ id: created.id, mode: "pdf" }, "actor-a")).rejects.toThrow(
+			"cannot be printed"
+		)
+	})
+	it("keeps a missing official number unknown instead of allocating or displaying an invented invoice", async () => {
+		const created = await service.create(capture({ originalInvoiceNo: undefined }), {}, "actor-a")
+		expect(created.invoiceNo).toBeNull()
+		expect(created.primaryDocumentNo).toBe("Unconfirmed historical reference")
+		expect(created.receiptNo).toMatch(/^HIST-/)
+	})
+	it("preserves historical snapshots while editing and rejects origin changes", async () => {
+		const created = await service.create(capture(), {}, "actor-a")
+		const updated = await service.update(
+			{
+				...capture({
+					originalInvoiceNo: "0002361",
+					transactionDate: "2025-01-06",
+					lineItems: [
+						{
+							description: "December source fee",
+							quantity: "1",
+							unitPrice: "7000",
+							historicalTaxType: "non_vat",
+							recordedVatAmount: "0",
+						},
+					],
+				}),
+				id: created.id,
+			} as never,
+			"actor-a"
+		)
+		expect(updated).toMatchObject({
+			invoiceNo: "0002361",
+			transactionDate: "2025-01-06",
+			netAmount: "7000.00",
+			sourceCustomerName: "Verified Client Legal Name",
+			status: "draft",
+			paymentStatus: "unconfirmed",
+		})
+		await expect(
+			service.update({ ...capture(), id: created.id, recordOrigin: "system_issued" }, "actor-a")
+		).rejects.toThrow("origin cannot be changed")
+	})
+	it("requires separate outstanding-receivable confirmation and never auto-collects a reviewed historical cash invoice", async () => {
+		canonical.postWithinTransaction.mockResolvedValue({ journalEntryId: 77 })
+		const input = capture({ evidenceType: "original_invoice", historicalFactsConfirmed: true })
+		const unconfirmed = await service.create(input, {}, "actor-a")
+		await expect(service.post(unconfirmed.id, "actor-a")).rejects.toThrow("outstanding-balance")
+		const reviewed = await service.update(
+			{ ...input, id: unconfirmed.id, historicalReceivableConfirmed: true },
+			"actor-a"
+		)
+		jest.spyOn(service as any, "assertPostingPreconditions").mockResolvedValue(undefined)
+		const aggregates = jest.spyOn(service as any, "buildPostingAggregates").mockResolvedValue([
+			{ accountId: 1, debit: 20000, credit: 0 },
+			{ accountId: 2, debit: 0, credit: 20000 },
+		])
+		try {
+			const posted = await service.post(reviewed.id, "actor-a")
+			expect(posted).toMatchObject({
+				status: "posted",
+				paymentStatus: "unpaid",
+				balanceDue: "20000.00",
+				invoiceNo: "0002359",
+				sourceCustomerName: "Verified Client Legal Name",
+			})
+			expect(posted.receiptNo).toMatch(/^HIST-/)
+			await service.post(reviewed.id, "actor-a")
+			expect(canonical.postWithinTransaction).toHaveBeenCalledTimes(1)
+			expect(aggregates).toHaveBeenCalledWith(
+				"company-a",
+				expect.objectContaining({ sellerVatRegistrationType: "non_vat", netAmount: "20000.00" }),
+				"service_invoice"
+			)
+			expect(payments.createWithinTransaction).not.toHaveBeenCalled()
+			expect(archive.captureInvoice).not.toHaveBeenCalled()
+		} finally {
+			jest.restoreAllMocks()
+		}
+	})
+
+	it("isolates company ownership on captures, reads and updates", async () => {
+		await expect(
+			service.create(capture({ companyId: "company-b" }), {}, "actor-a")
+		).rejects.toBeInstanceOf(NotFoundException)
+		const created = await service.create(capture(), {}, "actor-a")
+		await expect(service.get(created.id, "actor-b")).rejects.toBeInstanceOf(NotFoundException)
+		await expect(
+			service.update({ ...capture(), id: created.id }, "actor-b")
+		).rejects.toBeInstanceOf(NotFoundException)
+	})
+	it("serializes concurrent original-number captures including leading-zero aliases", async () => {
+		const results = await Promise.allSettled([
+			service.create(capture(), {}, "actor-a"),
+			service.create(capture({ originalInvoiceNo: "2359" }), {}, "actor-a"),
+		])
+		expect(results.filter(result => result.status === "fulfilled")).toHaveLength(1)
+		const rejected = results.find(result => result.status === "rejected") as PromiseRejectedResult
+		expect(rejected.reason).toBeInstanceOf(ConflictException)
+		expect(await db.select().from(salesInvoices)).toHaveLength(1)
+	})
+	it("serializes a legacy generic-invoice namespace against a sales-invoice capture", async () => {
+		const results = await Promise.allSettled([
+			pool.query(
+				"INSERT INTO sales_invoices(company_id,receipt_no,invoice_no,document_type,transaction_no) VALUES ('company-a','SYS-222','000222','invoice','SYS-222')"
+			),
+			service.create(
+				capture({ originalInvoiceNo: "222", documentType: "sales_invoice" }),
+				{},
+				"actor-a"
+			),
+		])
+		expect(results.filter(result => result.status === "fulfilled")).toHaveLength(1)
+		expect(await db.select().from(salesInvoices)).toHaveLength(1)
+	})
+	it("rejects an invalid historical due day without normalizing or writing source facts", async () => {
+		await expect(service.create(capture({ dueDate: "2025-02-30" }), {}, "actor-a")).rejects.toThrow(
+			"actual calendar date"
+		)
+		expect(await db.select().from(salesInvoices)).toHaveLength(0)
+	})
+
+	it("rejects current invoice adjustments that would alter the recorded historical face value", async () => {
+		await expect(service.create(capture({ additionalVat: "12" }), {}, "actor-a")).rejects.toThrow(
+			"original source line amounts"
+		)
+		expect(await db.select().from(salesInvoices)).toHaveLength(0)
+	})
+
+	it("checks current-system aliases but permits distinct companies, document types and prefixed series", async () => {
+		await db.insert(salesInvoices).values({
+			companyId: "company-a",
+			receiptNo: "000002359",
+			invoiceNo: "000002359",
+			documentType: "service_invoice",
+			transactionNo: "SYSTEM-1",
+		})
+		await expect(service.create(capture(), {}, "actor-a")).rejects.toBeInstanceOf(ConflictException)
+		await service.create(capture({ companyId: "company-b" }), {}, "actor-b")
+		await service.create(capture({ documentType: "sales_invoice" }), {}, "actor-a")
+		await service.create(capture({ originalInvoiceNo: "SERIES-A-2359" }), {}, "actor-a")
+		await service.create(capture({ originalInvoiceNo: "SERIES-B-2359" }), {}, "actor-a")
+		expect(await db.select().from(salesInvoices)).toHaveLength(5)
+	})
+	it("prevents new captures of legacy duplicate original numbers without modifying existing rows", async () => {
+		await pool.query("ALTER TABLE sales_invoices DISABLE TRIGGER sales_document_number_guard")
+		await pool.query(
+			"INSERT INTO sales_invoices(company_id,receipt_no,invoice_no,document_type,transaction_no) VALUES ('company-a','legacy-A','DUP','service_invoice','legacy-A'),('company-a','legacy-B','DUP','service_invoice','legacy-B')"
+		)
+		await pool.query("ALTER TABLE sales_invoices ENABLE TRIGGER sales_document_number_guard")
+		await expect(
+			service.create(capture({ originalInvoiceNo: "dup" }), {}, "actor-a")
+		).rejects.toBeInstanceOf(ConflictException)
+		expect(await db.select().from(salesInvoices)).toHaveLength(2)
+	})
+})

@@ -17,6 +17,7 @@ jest.mock("@/modules/document-archive/document-archive.service", () => ({
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
 
 const invoiceSeed = {
+	transactionDate: new Date("2025-01-01T16:00:00Z"),
 	id: 5,
 	companyId: "company-a",
 	customerId: null,
@@ -563,4 +564,90 @@ describe("source payment journal integrity", () => {
 			expect(locks).toContain(salesInvoices)
 		}
 	)
+})
+
+describe("original customer receipt date", () => {
+	it("uses the explicit Philippine day in the payment, canonical journal, book and receipt snapshot", async () => {
+		const { service, state, canonical } = fixture()
+		await service.create(
+			{ ...input, referenceNo: "SOURCE-RECEIPT", receivedDate: "2025-01-02" },
+			"actor"
+		)
+		const expected = new Date("2025-01-01T16:00:00Z")
+		expect(state.payments[0]?.receivedAt).toEqual(expected)
+		expect(state.books[0]?.documentDate).toEqual(expected)
+		expect(canonical.postWithinTransaction).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ entryDate: expected })
+		)
+		expect(state.documents.find(row => row.kind === "payment")?.payment.receivedAt).toEqual(
+			expected
+		)
+		expect(JSON.parse(state.payments[0]!.ewalletProvider)).toMatchObject({
+			receivedDate: "2025-01-02",
+		})
+		await service.create(
+			{ ...input, referenceNo: "SOURCE-RECEIPT", receivedDate: "2025-01-02" },
+			"actor"
+		)
+		expect(state.payments).toHaveLength(1)
+		await expect(
+			service.create(
+				{ ...input, referenceNo: "SOURCE-RECEIPT", receivedDate: "2025-01-03" },
+				"actor"
+			)
+		).rejects.toThrow("different payment details")
+	})
+	it.each(["", "2025-02-30", "2999-01-01"])(
+		"rejects explicit invalid/future date %s without writes",
+		async receivedDate => {
+			const { service, state, canonical } = fixture()
+			await expect(service.create({ ...input, receivedDate }, "actor")).rejects.toThrow()
+			expect(state.payments).toHaveLength(0)
+			expect(state.books).toHaveLength(0)
+			expect(canonical.postWithinTransaction).not.toHaveBeenCalled()
+		}
+	)
+})
+
+it.each([undefined, "   "])(
+	"requires an original source reference for a past cash receipt (%s)",
+	async referenceNo => {
+		const { service, state, canonical } = fixture()
+		await expect(
+			service.create({ ...input, receivedDate: "2025-01-02", referenceNo }, "actor")
+		).rejects.toThrow("original receipt or source reference")
+		expect(state.payments).toHaveLength(0)
+		expect(canonical.postWithinTransaction).not.toHaveBeenCalled()
+	}
+)
+
+it("rejects collections dated before the source invoice day", async () => {
+	const { service, state, canonical } = fixture()
+	state.invoice.transactionDate = new Date("2025-01-02T16:00:00Z")
+	await expect(
+		service.create({ ...input, receivedDate: "2025-01-02", referenceNo: "SOURCE-REF" }, "actor")
+	).rejects.toThrow("cannot precede")
+	expect(state.payments).toHaveLength(0)
+	expect(canonical.postWithinTransaction).not.toHaveBeenCalled()
+})
+it("requires explicit date/reference and reviewed outstanding balance for historical collections", async () => {
+	const { service, state, canonical } = fixture()
+	Object.assign(state.invoice, {
+		recordOrigin: "historical",
+		historicalFactsConfirmed: true,
+		historicalReceivableConfirmed: false,
+	})
+	await expect(
+		service.create({ ...input, receivedDate: "2025-01-02", referenceNo: "SOURCE-REF" }, "actor")
+	).rejects.toThrow("Review historical")
+	Object.assign(state.invoice, { historicalReceivableConfirmed: true })
+	await expect(service.create({ ...input, referenceNo: "SOURCE-REF" }, "actor")).rejects.toThrow(
+		"actual received date"
+	)
+	await expect(service.create({ ...input, receivedDate: "2025-01-02" }, "actor")).rejects.toThrow(
+		"source reference"
+	)
+	expect(state.payments).toHaveLength(0)
+	expect(canonical.postWithinTransaction).not.toHaveBeenCalled()
 })

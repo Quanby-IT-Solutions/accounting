@@ -36,6 +36,8 @@ import {
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 import { businessDateKey } from "@/modules/v1/sales-controls/business-day"
 
+import { apPaidAt, apSourceDate } from "./ap-source-date"
+
 type PoOutput = V1Outputs["accountsPayable"]["listPurchaseOrders"][number]
 type InvoiceOutput = V1Outputs["accountsPayable"]["listInvoices"][number]
 type VoucherOutput = V1Outputs["accountsPayable"]["listVouchers"][number]
@@ -55,6 +57,10 @@ type PaymentProof = {
 	proofAttachmentSize: number
 }
 type PaymentProofInput = Partial<PaymentProof>
+type InvoiceAttachmentInput = Pick<
+	CreateInvoiceInput,
+	"attachmentKey" | "attachmentUrl" | "attachmentFileName" | "attachmentMimeType" | "attachmentSize"
+>
 type PostingLine = {
 	accountId?: number
 	accountCode?: string
@@ -269,7 +275,7 @@ export class AccountsPayableService {
 		return hydrated
 	}
 
-	private async verifyInvoiceAttachment(input: CreateInvoiceInput, companyId: string) {
+	private async verifyInvoiceAttachment(input: InvoiceAttachmentInput, companyId: string) {
 		if (!input.attachmentKey) {
 			if (
 				input.attachmentFileName ||
@@ -321,6 +327,28 @@ export class AccountsPayableService {
 	async createInvoice(input: CreateInvoiceInput, actorId: string): Promise<InvoiceOutput> {
 		const workspace = await this.resolveUserWorkspace(actorId)
 		const companyId = workspace.companyId
+		const historicalRecord = input.historicalRecord === true
+		const invoiceDate =
+			apSourceDate(input.invoiceDate, "Original invoice date", historicalRecord) ?? new Date()
+		const dueDate = apSourceDate(input.dueDate, "Due date")
+		if (historicalRecord && businessDateKey(invoiceDate) > businessDateKey(new Date()))
+			throw new BadRequestException("A historical invoice date cannot be in the future.")
+		if (historicalRecord && input.lines.some(line => line.taxAmount === undefined))
+			throw new BadRequestException(
+				"Enter every historical line's source tax amount, including zero."
+			)
+		if (
+			historicalRecord &&
+			input.lines.some(
+				line =>
+					Number(line.quantity.toFixed(4)) !== line.quantity ||
+					Number(line.unitCost.toFixed(2)) !== line.unitCost ||
+					(line.taxAmount !== undefined && Number(line.taxAmount.toFixed(2)) !== line.taxAmount)
+			)
+		)
+			throw new BadRequestException(
+				"Historical quantities support four decimal places; source prices and tax support two. Values must be preserved without rounding."
+			)
 		await this.verifyInvoiceAttachment(input, companyId)
 		if (input.attachmentUrl && !input.attachmentKey)
 			throw new BadRequestException(
@@ -334,7 +362,7 @@ export class AccountsPayableService {
 		this.assertLines(input.lines)
 
 		const totals = this.lineTotals(input.lines)
-		const hasReceipt = input.hasReceipt ?? true
+		const hasReceipt = input.hasReceipt ?? !historicalRecord
 		if (input.attachmentUrl && !input.attachmentFileName) {
 			throw new BadRequestException("The supplier invoice attachment filename is required.")
 		}
@@ -379,8 +407,14 @@ export class AccountsPayableService {
 					branchId: workspace.branchId,
 					supplierId: supplier.id,
 					invoiceNo: input.invoiceNo.trim(),
-					invoiceDate: parseDate(input.invoiceDate) ?? new Date(),
-					dueDate: parseDate(input.dueDate),
+					invoiceDate,
+					dueDate,
+					historicalRecord,
+					historicalBuyerVatRegistrationType: historicalRecord
+						? (input.historicalBuyerVatRegistrationType ?? null)
+						: null,
+					historicalFactsConfirmed: false,
+					historicalPayableConfirmed: false,
 					purchaseOrderId: input.purchaseOrderId ?? null,
 					hasReceipt,
 					grossAmount: toMoney(totals.gross),
@@ -391,8 +425,8 @@ export class AccountsPayableService {
 					discrepancyStatus: discrepancy.status,
 					discrepancyNotes: discrepancy.notes,
 					// Creation, posting and its source-book record commit together.
-					approvalStatus: "approved",
-					approvedById: createdById ?? undefined,
+					approvalStatus: historicalRecord ? "pending" : "approved",
+					approvedById: historicalRecord ? null : createdById,
 					postingStatus: "unposted",
 					attachmentKey: input.attachmentKey?.trim() || null,
 					attachmentUrl: input.attachmentKey
@@ -416,7 +450,7 @@ export class AccountsPayableService {
 				input.lines,
 				matchedPoLineIds
 			)
-			await this.postInvoiceWithinTransaction(tx, inv, actorId)
+			if (!historicalRecord) await this.postInvoiceWithinTransaction(tx, inv, actorId)
 			await this.writeAudit(
 				{
 					companyId,
@@ -424,7 +458,7 @@ export class AccountsPayableService {
 					action: "create",
 					entityName: "ap_supplier_invoice",
 					entityId: String(inv.id),
-					activity: `Created and posted supplier invoice ${input.invoiceNo.trim()} for ${supplier.name}`,
+					activity: `${historicalRecord ? "Captured historical draft" : "Created and posted supplier invoice"} ${input.invoiceNo.trim()} for ${supplier.name}`,
 					note: input.notes,
 				},
 				tx
@@ -464,11 +498,64 @@ export class AccountsPayableService {
 				throw new BadRequestException("Resolve the dispute before approving the invoice.")
 			if (inv.discrepancyStatus === "duplicate")
 				throw new BadRequestException("Duplicate invoices cannot be approved.")
+			let historicalConfirmation = {}
+			if (inv.historicalRecord) {
+				if (!inv.historicalFactsConfirmed && input.historicalFactsConfirmed !== true)
+					throw new BadRequestException(
+						"Confirm the historical source facts before approving this draft."
+					)
+				if (!inv.historicalPayableConfirmed && input.historicalPayableConfirmed !== true)
+					throw new BadRequestException(
+						"Confirm that the full historical invoice amount remains an unpaid payable before approval."
+					)
+				const registration =
+					input.historicalBuyerVatRegistrationType ?? inv.historicalBuyerVatRegistrationType
+				if (!["vat", "non_vat"].includes(registration ?? ""))
+					throw new BadRequestException(
+						"Confirm the buyer's VAT registration on the original invoice date."
+					)
+				if (inv.historicalFactsConfirmed && registration !== inv.historicalBuyerVatRegistrationType)
+					throw new BadRequestException(
+						"The confirmed historical registration cannot be changed through approval."
+					)
+				const attachment: InvoiceAttachmentInput = input.attachmentKey
+					? input
+					: {
+							attachmentKey: inv.attachmentKey ?? undefined,
+							attachmentFileName: inv.attachmentFileName ?? undefined,
+							attachmentMimeType: inv.attachmentMimeType ?? undefined,
+							attachmentSize: inv.attachmentSize ?? undefined,
+						}
+				if (!attachment.attachmentKey || !inv.companyId)
+					throw new BadRequestException(
+						"Upload the original supplier invoice before confirming this historical draft."
+					)
+				if (inv.postingStatus === "posted" && attachment.attachmentKey !== inv.attachmentKey)
+					throw new BadRequestException(
+						"A posted invoice's source attachment cannot be replaced through approval."
+					)
+				await this.verifyInvoiceAttachment(attachment, inv.companyId)
+				historicalConfirmation = {
+					historicalFactsConfirmed: true,
+					historicalPayableConfirmed: true,
+					...(inv.discrepancyStatus === "missing_receipt"
+						? { discrepancyStatus: "none", discrepancyNotes: null }
+						: {}),
+					historicalBuyerVatRegistrationType: registration,
+					hasReceipt: true,
+					attachmentKey: attachment.attachmentKey,
+					attachmentUrl: `/upload/file?key=${encodeURIComponent(attachment.attachmentKey)}`,
+					attachmentFileName: attachment.attachmentFileName,
+					attachmentMimeType: attachment.attachmentMimeType,
+					attachmentSize: attachment.attachmentSize,
+				}
+			}
 			await tx
 				.update(apSupplierInvoices)
 				.set({
 					approvalStatus: "approved",
 					approvedById: actorId,
+					...historicalConfirmation,
 					updatedAt: new Date(),
 				})
 				.where(eq(apSupplierInvoices.id, input.id))
@@ -479,7 +566,9 @@ export class AccountsPayableService {
 					action: "update",
 					entityName: "ap_supplier_invoice",
 					entityId: String(input.id),
-					activity: `Approved supplier invoice ${inv.invoiceNo}`,
+					activity: inv.historicalRecord
+						? `Confirmed historical source facts and full unpaid payable for invoice ${inv.invoiceNo}; buyer registration ${input.historicalBuyerVatRegistrationType ?? inv.historicalBuyerVatRegistrationType}`
+						: `Approved supplier invoice ${inv.invoiceNo}`,
 				},
 				tx
 			)
@@ -544,7 +633,33 @@ export class AccountsPayableService {
 		const gross = Math.abs(toNumber(inv.grossAmount))
 		const tax = Math.abs(toNumber(inv.taxAmount))
 		const total = round2(gross + tax)
-		const registration = await this.buyerVatRegistration(tx, inv.companyId)
+		if (
+			inv.historicalRecord &&
+			(!inv.historicalFactsConfirmed ||
+				!inv.historicalPayableConfirmed ||
+				!["vat", "non_vat"].includes(inv.historicalBuyerVatRegistrationType ?? ""))
+		)
+			throw new BadRequestException(
+				"Confirm historical facts and the original buyer VAT registration before posting."
+			)
+		if (inv.historicalRecord) {
+			if (!inv.attachmentKey || !inv.companyId)
+				throw new BadRequestException(
+					"The original supplier invoice document is required before historical posting."
+				)
+			await this.verifyInvoiceAttachment(
+				{
+					attachmentKey: inv.attachmentKey,
+					attachmentFileName: inv.attachmentFileName ?? undefined,
+					attachmentMimeType: inv.attachmentMimeType ?? undefined,
+					attachmentSize: inv.attachmentSize ?? undefined,
+				},
+				inv.companyId
+			)
+		}
+		const registration = inv.historicalRecord
+			? inv.historicalBuyerVatRegistrationType
+			: await this.buyerVatRegistration(tx, inv.companyId)
 		const recoverableTax = registration === "vat" ? tax : 0
 		const purchaseCost = round2(gross + tax - recoverableTax)
 		const id = await this.postJournal(tx, {
@@ -780,8 +895,16 @@ export class AccountsPayableService {
 	}
 
 	async createVoucher(input: CreateVoucherInput, actorId: string): Promise<VoucherOutput> {
+		if (input.paidAt !== undefined && !input.payImmediately)
+			throw new BadRequestException(
+				"A payment date can be recorded only when posting an actual payment."
+			)
 		const current = await this.getInvoiceRow(input.supplierInvoiceId)
 		await this.assertCompany(current.companyId, actorId, current.branchId)
+		if (current.historicalRecord && input.payImmediately && !input.paymentReference?.trim())
+			throw new BadRequestException(
+				"Enter the verified original payment reference for a historical payment."
+			)
 		const proof = await this.verifyPaymentProofAttachment(input, current.companyId)
 		const method = this.paymentMethod(input.paymentMethod)
 		const reference = input.paymentReference?.trim() || null
@@ -812,6 +935,7 @@ export class AccountsPayableService {
 						throw new BadRequestException(
 							"This payment reference was already used with different payment details."
 						)
+					this.assertPaymentDateRetry(existing, input.paidAt, inv.invoiceDate)
 					const proofUpdate = this.paymentProofUpdate(existing, proof)
 					if (proofUpdate)
 						await tx
@@ -827,7 +951,8 @@ export class AccountsPayableService {
 							amount,
 							actorId,
 							method,
-							existing.voucherNo
+							existing.voucherNo,
+							input.paidAt
 						)
 					}
 					return existing.id
@@ -861,7 +986,16 @@ export class AccountsPayableService {
 				.set({ voucherNo: voucherNo(voucher.id) })
 				.where(eq(apVouchers.id, voucher.id))
 			if (input.payImmediately)
-				await this.applyPayment(tx, voucher.id, inv, amount, actorId, method, voucherNo(voucher.id))
+				await this.applyPayment(
+					tx,
+					voucher.id,
+					inv,
+					amount,
+					actorId,
+					method,
+					voucherNo(voucher.id),
+					input.paidAt
+				)
 			await this.writeAudit(
 				{
 					companyId: inv.companyId,
@@ -891,6 +1025,7 @@ export class AccountsPayableService {
 			const inv = await this.lockInvoice(tx, current.supplierInvoiceId)
 			const voucher = await this.lockVoucher(tx, current.id)
 			if (voucher.status === "paid") {
+				this.assertPaymentDateRetry(voucher, input.paidAt, inv.invoiceDate)
 				if (
 					(input.amount !== undefined &&
 						Math.abs(toNumber(voucher.amount) - round2(input.amount)) > 0.009) ||
@@ -915,6 +1050,14 @@ export class AccountsPayableService {
 				throw new BadRequestException("Cancelled/reversed vouchers cannot be paid.")
 			this.assertPayableInvoice(inv)
 			const amount = this.paymentAmount(input.amount ?? toNumber(voucher.amount), inv)
+			if (
+				inv.historicalRecord &&
+				!input.paymentReference?.trim() &&
+				!voucher.paymentReference?.trim()
+			)
+				throw new BadRequestException(
+					"Enter the verified original payment reference for a historical payment."
+				)
 			const method = this.paymentMethod(input.paymentMethod || voucher.paymentMethod)
 			const proofUpdate = this.paymentProofUpdate(voucher, proof)
 			await tx
@@ -926,7 +1069,16 @@ export class AccountsPayableService {
 					...proofUpdate,
 				})
 				.where(eq(apVouchers.id, voucher.id))
-			await this.applyPayment(tx, voucher.id, inv, amount, actorId, method, voucher.voucherNo)
+			await this.applyPayment(
+				tx,
+				voucher.id,
+				inv,
+				amount,
+				actorId,
+				method,
+				voucher.voucherNo,
+				input.paidAt
+			)
 			await this.writeAudit(
 				{
 					companyId: voucher.companyId,
@@ -1114,6 +1266,22 @@ export class AccountsPayableService {
 
 	// ── Internal helpers ───────────────────────────────────────────────────────
 
+	private assertPaymentDateRetry(
+		voucher: VoucherRow,
+		value: string | undefined,
+		invoiceDate: Date
+	) {
+		if (value === undefined || voucher.status !== "paid") return
+		const requested = apPaidAt(value, invoiceDate)
+		if (
+			!voucher.paidAt ||
+			(value.length === 10
+				? businessDateKey(voucher.paidAt) !== businessDateKey(requested)
+				: voucher.paidAt.getTime() !== requested.getTime())
+		)
+			throw new BadRequestException("This voucher is already paid with a different payment date.")
+	}
+
 	private async applyPayment(
 		tx: any,
 		voucherId: number,
@@ -1121,8 +1289,13 @@ export class AccountsPayableService {
 		amount: number,
 		actorById: string | null,
 		paymentMethod: string,
-		voucherReference: string
+		voucherReference: string,
+		paidAtInput?: string
 	) {
+		if (inv.historicalRecord && !paidAtInput)
+			throw new BadRequestException(
+				"Enter the verified actual payment date for a historical invoice."
+			)
 		const accounts = await this.accountMap(tx, inv.companyId, paymentMethod)
 		const originalLines = await this.postedJournalLines(tx, inv.companyId, inv.journalEntryId)
 		const payableLines = originalLines.filter(
@@ -1133,7 +1306,7 @@ export class AccountsPayableService {
 				"The posted AP control account could not be identified. Review the original invoice journal."
 			)
 		const payable = payableLines[0]!
-		const paidAt = new Date()
+		const paidAt = apPaidAt(paidAtInput, inv.invoiceDate)
 		const paymentEntryId = await this.postJournal(tx, {
 			companyId: inv.companyId,
 			branchId: inv.branchId,
@@ -1679,6 +1852,14 @@ export class AccountsPayableService {
 				id: row.id,
 				branchId: row.branchId,
 				invoiceNo: row.invoiceNo,
+				historicalRecord: row.historicalRecord ?? false,
+				historicalBuyerVatRegistrationType:
+					row.historicalBuyerVatRegistrationType === "vat" ||
+					row.historicalBuyerVatRegistrationType === "non_vat"
+						? row.historicalBuyerVatRegistrationType
+						: null,
+				historicalFactsConfirmed: row.historicalFactsConfirmed ?? false,
+				historicalPayableConfirmed: row.historicalPayableConfirmed ?? false,
 				supplierId: row.supplierId,
 				supplierName: supplier?.name ?? null,
 				supplierTin: supplier?.tin ?? null,

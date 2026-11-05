@@ -157,6 +157,7 @@ function invoiceDocumentLabel(documentType: InvoiceDocumentType) {
 }
 
 function taxTreatmentLabel(tax: TaxOption, sellerIsNonVat = false) {
+	if (tax.code === "historical_source") return tax.name
 	if (sellerIsNonVat && tax.taxType === "non_vat") return "Sales subject to percentage tax"
 	if (sellerIsNonVat && tax.taxType === "vat_exempt") return "Exempt sales"
 	if (tax.taxType === "vatable") return `VATable (${Number(tax.rate) * 100}% VAT)`
@@ -227,7 +228,26 @@ type InvoicePreviewFields = {
 	}>
 }
 
+type HistoricalEditorLine = SalesInvoiceEditorLine & { recordedVatAmount?: string }
+
+function aggregateSourceLine(line: HistoricalEditorLine): HistoricalEditorLine {
+	return {
+		...line,
+		unit: "source record",
+		quantity: "1",
+		unitPrice: (
+			parseMoney(line.quantity) * parseMoney(line.unitPrice) +
+			(line.vatInclusive ? 0 : parseMoney(line.recordedVatAmount ?? "0"))
+		).toFixed(2),
+		vatInclusive: true,
+	}
+}
+
 type InvoiceFormState = {
+	recordOrigin: "system_issued" | "historical"
+	sourceReference: string
+	evidenceType: "client_ledger_extract" | "original_invoice"
+	historicalSellerVatRegistrationType: "vat" | "non_vat" | ""
 	companyId: string
 	branchId: string
 	terminalId: string
@@ -253,7 +273,7 @@ type InvoiceFormState = {
 	scPwdDiscount: string
 	withholdingTax: string
 	additionalVat: string
-	lineItems: SalesInvoiceEditorLine[]
+	lineItems: HistoricalEditorLine[]
 	productServiceId: string
 	productServiceName: string
 	description: string
@@ -353,7 +373,49 @@ type InvoiceSetupOptions = {
 	taxes: TaxOption[]
 }
 
+const HISTORICAL_TAX_OPTIONS: TaxOption[] = [
+	{
+		id: "non_vat",
+		code: "historical_source",
+		name: "Non-VAT from source (filing treatment unconfirmed)",
+		taxType: "non_vat",
+		rate: "0",
+	},
+	{
+		id: "vatable",
+		code: "historical_source",
+		name: "VATable from source (record VAT separately)",
+		taxType: "vatable",
+		rate: "0",
+	},
+	{
+		id: "vat_exempt",
+		code: "historical_source",
+		name: "Exempt sale from source",
+		taxType: "vat_exempt",
+		rate: "0",
+	},
+	{
+		id: "zero_rated",
+		code: "historical_source",
+		name: "Zero-rated from source",
+		taxType: "zero_rated",
+		rate: "0",
+	},
+	{
+		id: "out_of_scope",
+		code: "historical_source",
+		name: "Out of scope from source",
+		taxType: "out_of_scope",
+		rate: "0",
+	},
+]
+
 const EMPTY_FORM: InvoiceFormState = {
+	recordOrigin: "system_issued",
+	sourceReference: "",
+	evidenceType: "client_ledger_extract",
+	historicalSellerVatRegistrationType: "",
 	companyId: "",
 	branchId: "",
 	terminalId: "",
@@ -599,6 +661,13 @@ function usableInvoiceNumber(value: string | null | undefined) {
 }
 
 function invoiceNumber(invoice: SalesInvoiceRow) {
+	if (invoice.recordOrigin === "historical")
+		return (
+			invoice.originalInvoiceNo?.trim() ||
+			(invoice.evidenceType === "client_ledger_extract"
+				? "Source reference not supplied"
+				: "Official number not supplied")
+		)
 	return (
 		usableInvoiceNumber(invoice.primaryDocumentNo) ||
 		usableInvoiceNumber(invoice.invoiceNo) ||
@@ -627,6 +696,15 @@ function displayInvoiceStatus(invoice: SalesInvoiceRow): DisplayInvoiceStatus {
 function displayStatusLabel(status: DisplayInvoiceStatus) {
 	if (status === "refunded") return "refund"
 	return status.replaceAll("_", " ")
+}
+
+function isUnconfirmedHistoricalInvoice(invoice: SalesInvoiceRow) {
+	return (
+		invoice.recordOrigin === "historical" &&
+		(invoice.status === "draft" ||
+			invoice.historicalFactsConfirmed !== true ||
+			invoice.historicalReceivableConfirmed !== true)
+	)
 }
 
 function canVoidInvoice(invoice: SalesInvoiceRow) {
@@ -668,6 +746,16 @@ function statusClass(status: DisplayInvoiceStatus) {
 function buildFormFromInvoice(invoice: SalesInvoiceRow): InvoiceFormState {
 	const firstLine = invoice.lineItems[0]
 	return {
+		recordOrigin: invoice.recordOrigin ?? "system_issued",
+		sourceReference: invoice.sourceReference ?? "",
+		evidenceType: invoice.evidenceType ?? "client_ledger_extract",
+		historicalSellerVatRegistrationType:
+			invoice.recordOrigin === "historical"
+				? invoice.sellerVatRegistrationType === "vat" ||
+					invoice.sellerVatRegistrationType === "non_vat"
+					? invoice.sellerVatRegistrationType
+					: ""
+				: "",
 		companyId: invoice.companyId,
 		branchId: String(invoice.branchId ?? ""),
 		terminalId: String(invoice.terminalId ?? ""),
@@ -679,14 +767,24 @@ function buildFormFromInvoice(invoice: SalesInvoiceRow): InvoiceFormState {
 		transactionDate: invoice.transactionDate ?? new Date().toISOString().slice(0, 10),
 		dueDate: invoice.dueDate ?? "",
 		invoiceNo:
-			usableInvoiceNumber(invoice.invoiceNo) ||
-			usableInvoiceNumber(invoice.primaryDocumentNo) ||
-			usableInvoiceNumber(invoice.receiptNo),
+			invoice.recordOrigin === "historical"
+				? (invoice.originalInvoiceNo ?? "")
+				: usableInvoiceNumber(invoice.invoiceNo) ||
+					usableInvoiceNumber(invoice.primaryDocumentNo) ||
+					usableInvoiceNumber(invoice.receiptNo),
 		documentType: invoice.documentType === "service_invoice" ? "service_invoice" : "sales_invoice",
 		priceBasis: invoice.lineItems[0]?.vatInclusive === false ? "exclusive" : "inclusive",
 		taxConfigId:
-			new Set(invoice.lineItems.map(line => line.taxConfigId)).size === 1
-				? String(firstLine?.taxConfigId ?? "")
+			new Set(
+				invoice.lineItems.map(line =>
+					invoice.recordOrigin === "historical" ? line.taxType : line.taxConfigId
+				)
+			).size === 1
+				? String(
+						invoice.recordOrigin === "historical"
+							? (firstLine?.taxType ?? "")
+							: (firstLine?.taxConfigId ?? "")
+					)
 				: "",
 		discountEnabled: Boolean(invoice.oscaPwdIdNo),
 		discountCardName: invoice.discountBeneficiaryName ?? "",
@@ -796,6 +894,7 @@ export default function SalesInvoicePage() {
 	const [issuingScopeError, setIssuingScopeError] = useState<string | null>(null)
 	const allowedDocumentTypes = invoiceDocumentTypeOptions.filter(
 		option =>
+			formState.recordOrigin === "historical" ||
 			issuingScope === "goods_and_services" ||
 			(issuingScope === "goods_only" && option.value === "sales_invoice") ||
 			(issuingScope === "services_only" && option.value === "service_invoice")
@@ -949,7 +1048,15 @@ export default function SalesInvoicePage() {
 			return {
 				...base,
 				documentType,
-				taxConfigId: appliedTaxId,
+				invoiceNo:
+					base.recordOrigin === "historical"
+						? extracted.invoiceNumber || base.invoiceNo
+						: base.invoiceNo,
+				sourceReference:
+					base.recordOrigin === "historical"
+						? base.sourceReference || result.sourceFile.name
+						: base.sourceReference,
+				taxConfigId: base.recordOrigin === "historical" ? base.taxConfigId : appliedTaxId,
 				priceBasis,
 				salesType: extracted.salesType ?? base.salesType,
 				customerId:
@@ -1016,7 +1123,13 @@ export default function SalesInvoicePage() {
 
 	const invoicesQuery = useSalesInvoicesQuery(listInput, !isPending)
 	const detailQuery = useSalesInvoiceQuery(detailId, typeof detailId === "number")
-	const previewQuery = useSalesInvoicePreviewQuery(detailId, typeof detailId === "number")
+	const historicalPreview = invoicesQuery.data?.some(
+		invoice => invoice.id === detailId && invoice.recordOrigin === "historical"
+	)
+	const previewQuery = useSalesInvoicePreviewQuery(
+		detailId,
+		typeof detailId === "number" && !historicalPreview
+	)
 	const templateCompanyId = formState.companyId.trim()
 	const templateQuery = useReceiptTemplateQuery(templateCompanyId, !isPending)
 	const refetchTemplate = templateQuery.refetch
@@ -1025,8 +1138,14 @@ export default function SalesInvoicePage() {
 		templateQuery.data.templateType === DEFAULT_RECEIPT_TEMPLATE.templateType
 			? templateQuery.data
 			: undefined
-	const sellerIsNonVat = matchingTemplate?.sellerVatRegistrationType === "non_vat"
-	const invoiceTaxOptions = setupOptions.taxes.filter(
+	const isHistoricalRecord = formState.recordOrigin === "historical"
+	const isLedgerExtract = isHistoricalRecord && formState.evidenceType === "client_ledger_extract"
+	const sellerIsNonVat = isHistoricalRecord
+		? formState.historicalSellerVatRegistrationType === "non_vat"
+		: matchingTemplate?.sellerVatRegistrationType === "non_vat"
+	const invoiceTaxOptions = (
+		isHistoricalRecord ? HISTORICAL_TAX_OPTIONS : setupOptions.taxes
+	).filter(
 		tax =>
 			!sellerIsNonVat ||
 			(["non_vat", "vat_exempt", "out_of_scope"].includes(tax.taxType) && Number(tax.rate) === 0)
@@ -1034,7 +1153,9 @@ export default function SalesInvoicePage() {
 	useEffect(() => {
 		if (!sellerIsNonVat) return
 		setFormState(current => {
-			const allowedTaxes = setupOptions.taxes.filter(
+			const allowedTaxes = (
+				current.recordOrigin === "historical" ? HISTORICAL_TAX_OPTIONS : setupOptions.taxes
+			).filter(
 				tax =>
 					["non_vat", "vat_exempt", "out_of_scope"].includes(tax.taxType) && Number(tax.rate) === 0
 			)
@@ -1045,21 +1166,23 @@ export default function SalesInvoicePage() {
 			)
 			const taxConfigId =
 				selected?.id || (ocrImported.current || hasLineTreatment ? "" : defaultTax?.id) || ""
+			const aggregateSource =
+				current.recordOrigin === "historical" && current.evidenceType === "client_ledger_extract"
 			return {
 				...current,
-				priceBasis: "exclusive",
+				priceBasis: aggregateSource ? "inclusive" : "exclusive",
 				additionalVat: "0.00",
 				taxConfigId,
 				lineItems: current.lineItems.map(line => ({
 					...line,
-					vatInclusive: false,
+					vatInclusive: aggregateSource,
 					taxConfigId: allowedTaxes.some(tax => tax.id === line.taxConfigId)
 						? line.taxConfigId
 						: taxConfigId,
 				})),
 			}
 		})
-	}, [sellerIsNonVat, setupOptions.taxes])
+	}, [sellerIsNonVat, setupOptions.taxes, isHistoricalRecord])
 	const templateSettingsError =
 		templateQuery.isError || (templateQuery.data && !matchingTemplate)
 			? "Unable to load invoice template settings for this company. Please retry."
@@ -1107,6 +1230,7 @@ export default function SalesInvoicePage() {
 					if (editorMode.current !== "create") return
 					// Late setup reads may fill optional locations without replacing typed invoice data.
 					setFormState(prev => {
+						if (prev.recordOrigin === "historical") return prev
 						const terminal = options.terminals.find(
 							item => !prev.branchId || item.branchId === prev.branchId
 						)
@@ -1290,6 +1414,12 @@ export default function SalesInvoicePage() {
 	useEffect(() => {
 		let cancelled = false
 		if (isPending || !formState.companyId) return
+		if (isHistoricalRecord) {
+			invoiceSeriesRevision.current++
+			invoiceSeriesRequest.current?.abort()
+			setInvoiceSeriesLoading(false)
+			return
+		}
 		const controller = new AbortController()
 		const documentType = formState.documentType
 		const context = `${formState.companyId}:${documentType}`
@@ -1362,6 +1492,7 @@ export default function SalesInvoicePage() {
 		realtimeRevision,
 		settingsAttempt,
 		numberingAttempt,
+		isHistoricalRecord,
 	])
 
 	function handleNumberingSaved(series: InvoiceNumbering) {
@@ -1568,8 +1699,12 @@ export default function SalesInvoicePage() {
 		selectedPreview ?? (detailInvoice ? buildInvoicePreviewFromInvoice(detailInvoice) : null)
 	const isInvoiceDataLoading = invoicesQuery.isLoading
 	const invoiceListUnavailable = invoicesQuery.isError && invoicesQuery.data === undefined
-	const totalSales = rawInvoices.reduce((sum, invoice) => sum + Number(invoice.netAmount), 0)
-	const totalBalance = rawInvoices.reduce((sum, invoice) => sum + Number(invoice.balanceDue), 0)
+	const financialInvoices = rawInvoices.filter(invoice => !isUnconfirmedHistoricalInvoice(invoice))
+	const totalSales = financialInvoices.reduce((sum, invoice) => sum + Number(invoice.netAmount), 0)
+	const totalBalance = financialInvoices.reduce(
+		(sum, invoice) => sum + Number(invoice.balanceDue),
+		0
+	)
 	const draftCount = rawInvoices.filter(invoice => invoice.status === "draft").length
 	const submittedCount = rawInvoices.filter(
 		invoice => displayInvoiceStatus(invoice) === "submitted"
@@ -1625,8 +1760,16 @@ export default function SalesInvoicePage() {
 			additionalVat: formState.additionalVat,
 		},
 		invoiceTaxOptions,
-		ocrNeedsTaxReview || sellerIsNonVat ? 0 : 0.12,
-		{ taxConfigId: formState.taxConfigId, priceBasis: formState.priceBasis, sellerIsNonVat }
+		ocrNeedsTaxReview || sellerIsNonVat || isHistoricalRecord ? 0 : 0.12,
+		{
+			taxConfigId: formState.taxConfigId,
+			priceBasis: formState.priceBasis,
+			sellerIsNonVat,
+			historicalRecord: isHistoricalRecord,
+			recordedVatAmounts: Object.fromEntries(
+				formState.lineItems.map(line => [line.id, line.recordedVatAmount ?? ""])
+			),
+		}
 	)
 	const ocrTotalsMismatch = Boolean(
 		ocrSourceAmounts &&
@@ -1673,6 +1816,7 @@ export default function SalesInvoicePage() {
 			? Math.max(6, formState.invoiceNo.length)
 			: normalizeInvoiceNumberDigits(matchingTemplate?.invoiceNumberDigits)
 	const invoiceNumberLengthError =
+		!isHistoricalRecord &&
 		formMode === "create" &&
 		matchingTemplate &&
 		!templateSettingsLoading &&
@@ -1773,18 +1917,19 @@ export default function SalesInvoicePage() {
 	const invoiceSettingsError =
 		issuingScopeError ||
 		setupOptionsError ||
-		templateSettingsError ||
-		(formMode === "create" ? invoiceSeriesError : null)
+		(!isHistoricalRecord
+			? templateSettingsError || (formMode === "create" ? invoiceSeriesError : null)
+			: null)
 	const invoiceSettingsLoading =
-		issuingScopeLoading || setupOptionsLoading || templateSettingsLoading
-	const needsInvoiceSeries = formMode === "create" && !matchingInvoiceSeries
+		issuingScopeLoading || setupOptionsLoading || (!isHistoricalRecord && templateSettingsLoading)
+	const needsInvoiceSeries = !isHistoricalRecord && formMode === "create" && !matchingInvoiceSeries
 	const invoiceSettingsBlocked =
 		invoiceSettingsLoading ||
 		Boolean(invoiceSettingsError) ||
 		Boolean(invoiceNumberLengthError) ||
 		!issuingScope ||
 		!formState.companyId ||
-		(formMode === "create" && (invoiceSeriesLoading || needsInvoiceSeries))
+		(!isHistoricalRecord && formMode === "create" && (invoiceSeriesLoading || needsInvoiceSeries))
 
 	function openCreateDialog() {
 		ocrImported.current = false
@@ -1812,6 +1957,10 @@ export default function SalesInvoicePage() {
 		const firstItem = firstItemForDocumentType(setupOptions.items, documentType)
 		setFormState(prev => ({
 			...prev,
+			recordOrigin: "system_issued",
+			sourceReference: "",
+			evidenceType: "client_ledger_extract",
+			historicalSellerVatRegistrationType: "",
 			documentType,
 			invoiceNo: "",
 			branchId: firstTerminal?.branchId || firstBranch?.id || prev.branchId,
@@ -1863,32 +2012,93 @@ export default function SalesInvoicePage() {
 		const customer = lookupById(setupOptions.customers, invoice.customerId)
 		const firstLine = invoice.lineItems[0]
 		const item = lookupById(setupOptions.items, firstLine?.productServiceId)
+		const ledgerExtract =
+			invoice.recordOrigin === "historical" && invoice.evidenceType === "client_ledger_extract"
 		setFormMode("edit")
 		setEditingId(invoice.id)
 		setFormError(null)
 		setFormState({
 			...buildFormFromInvoice(invoice),
+			...(ledgerExtract ? { priceBasis: "inclusive" } : {}),
 			lineItems: invoice.lineItems.map(line => {
 				const lineItem = lookupById(setupOptions.items, line.productServiceId)
-				return createSalesInvoiceEditorLine({
-					id: `invoice-line-${line.id}`,
-					productServiceId: String(line.productServiceId ?? ""),
-					productServiceName: lineItem?.name || "",
-					unit: line.unit,
-					description: line.description,
-					quantity: line.quantity,
-					unitPrice: line.unitPrice,
-					discountAmount: line.discountAmount,
-					taxConfigId: String(line.taxConfigId ?? ""),
-					vatInclusive: line.vatInclusive ?? true,
-				})
+				const editorLine = {
+					...createSalesInvoiceEditorLine({
+						id: `invoice-line-${line.id}`,
+						productServiceId: String(line.productServiceId ?? ""),
+						productServiceName: lineItem?.name || "",
+						unit: line.unit,
+						description: line.description,
+						quantity: line.quantity,
+						unitPrice: line.unitPrice,
+						discountAmount: line.discountAmount,
+						taxConfigId: String(
+							invoice.recordOrigin === "historical"
+								? (line.taxType ?? "")
+								: (line.taxConfigId ?? "")
+						),
+						vatInclusive: line.vatInclusive ?? true,
+					}),
+					recordedVatAmount: invoice.recordOrigin === "historical" ? line.vatAmount : undefined,
+				}
+				return ledgerExtract ? aggregateSourceLine(editorLine) : editorLine
 			}),
-			customerName: customer?.name || "",
-			customerTin: customer?.tin || "",
-			customerAddress: customer?.address || "",
+			customerName:
+				invoice.recordOrigin === "historical"
+					? (invoice.sourceCustomerName ?? "")
+					: customer?.name || "",
+			customerTin:
+				invoice.recordOrigin === "historical"
+					? (invoice.sourceCustomerTin ?? "")
+					: customer?.tin || "",
+			customerAddress:
+				invoice.recordOrigin === "historical"
+					? (invoice.sourceCustomerAddress ?? "")
+					: customer?.address || "",
 			productServiceName: item?.name || "",
 		})
 		setIsFormOpen(true)
+	}
+
+	function changeRecordOrigin(value: string | null) {
+		if (formMode === "edit") return
+		const historical = value === "historical"
+		setFormError(null)
+		setOpenProductServiceLineId(null)
+		setCreateItemLineId(null)
+		setOcrNeedsSalesTypeReview(false)
+		setOcrNeedsDocumentTypeReview(false)
+		setFormState(current => ({
+			...current,
+			recordOrigin: historical ? "historical" : "system_issued",
+			invoiceNo: historical ? ocrSourceReference : "",
+			sourceReference: "",
+			evidenceType: "client_ledger_extract",
+			historicalSellerVatRegistrationType: "",
+			branchId: historical ? "" : current.branchId,
+			terminalId: historical ? "" : current.terminalId,
+			customerId: "",
+			customerName: "",
+			customerTin: "",
+			customerAddress: "",
+			transactionDate: historical ? "" : new Date().toISOString().slice(0, 10),
+			priceBasis: historical ? "inclusive" : current.priceBasis,
+			taxConfigId: "",
+			discountEnabled: false,
+			scPwdDiscount: "0.00",
+			additionalVat: "0.00",
+			lineItems: [
+				createSalesInvoiceEditorLine({
+					unit: historical ? "source record" : "unit",
+					vatInclusive: historical,
+				}),
+			],
+			productServiceId: "",
+			productServiceName: "",
+			description: "",
+			quantity: "1",
+			unitPrice: "0.00",
+		}))
 	}
 
 	function updateForm(key: keyof InvoiceFormState, value: string) {
@@ -1896,6 +2106,16 @@ export default function SalesInvoicePage() {
 		if (key === "salesType" && value) setOcrNeedsSalesTypeReview(false)
 		if (key === "documentType" && value) setOcrNeedsDocumentTypeReview(false)
 		setFormState(prev => {
+			if (key === "evidenceType" && value === "client_ledger_extract") {
+				return {
+					...prev,
+					evidenceType: "client_ledger_extract",
+					priceBasis: "inclusive",
+					lineItems: prev.lineItems.map(line =>
+						aggregateSourceLine({ ...line, vatInclusive: prev.priceBasis === "inclusive" })
+					),
+				}
+			}
 			if (key === "branchId") {
 				const nextTerminal =
 					setupOptions.terminals.find(terminal => terminal.branchId === value) ?? null
@@ -2002,7 +2222,7 @@ export default function SalesInvoicePage() {
 
 	function updateLine(
 		lineId: string,
-		key: keyof SalesInvoiceEditorLine,
+		key: keyof HistoricalEditorLine,
 		value: string | boolean,
 		options = setupOptions
 	) {
@@ -2029,9 +2249,11 @@ export default function SalesInvoicePage() {
 							: item?.name || item?.description || line.description,
 						taxConfigId:
 							current.taxConfigId ||
-							(line.id.startsWith("ocr-line-")
+							(current.recordOrigin === "historical"
 								? line.taxConfigId
-								: taxConfigIdForItem(item, options.taxes)),
+								: line.id.startsWith("ocr-line-")
+									? line.taxConfigId
+									: taxConfigIdForItem(item, options.taxes)),
 						unitPrice: line.id.startsWith("ocr-line-")
 							? line.unitPrice
 							: itemUnitPrice(item, line.unitPrice),
@@ -2127,8 +2349,22 @@ export default function SalesInvoicePage() {
 		const terminalId = formState.terminalId
 			? toPositiveNumber(formState.terminalId, "Terminal ID")
 			: undefined
-		const customerId = customerIdOverride ?? toPositiveNumber(formState.customerId, "Customer ID")
+		const customerId = isHistoricalRecord
+			? formState.customerId
+				? toPositiveNumber(formState.customerId, "Customer ID")
+				: undefined
+			: (customerIdOverride ?? toPositiveNumber(formState.customerId, "Customer ID"))
 		if (!formState.transactionDate) throw new Error("Invoice date is required.")
+		if (isHistoricalRecord && !formState.sourceReference.trim())
+			throw new Error(
+				"Enter the source workbook, sheet and cell reference or original invoice reference."
+			)
+		if (
+			isHistoricalRecord &&
+			formState.evidenceType === "original_invoice" &&
+			!formState.invoiceNo.trim()
+		)
+			throw new Error("Enter the official number printed on the original invoice.")
 		if (ocrNeedsDocumentTypeReview && allowedDocumentTypes.length > 1)
 			throw new Error("Review and select the invoice type before saving.")
 		if (ocrNeedsSalesTypeReview)
@@ -2141,7 +2377,10 @@ export default function SalesInvoicePage() {
 			formState.lineItems.some(line => !line.taxConfigId)
 		)
 			throw new Error("Review and select the invoice tax treatment before saving.")
-		if (!formState.customerName.trim()) throw new Error("Registered name is required.")
+		if (!formState.customerName.trim())
+			throw new Error(
+				isHistoricalRecord ? "Source customer name is required." : "Registered name is required."
+			)
 		if (!formState.lineItems.length) throw new Error("At least one line item is required.")
 		if (formState.discountEnabled) {
 			if (!formState.discountCardName.trim()) throw new Error("PWD cardholder name is required.")
@@ -2150,8 +2389,17 @@ export default function SalesInvoicePage() {
 				throw new Error("PWD cardholder address is required.")
 		}
 		const lineItems = formState.lineItems.map((line, index) => {
-			const selectedItem = setupOptions.items.find(item => item.id === line.productServiceId)
 			if (
+				isHistoricalRecord &&
+				line.recordedVatAmount?.trim() &&
+				(!Number.isFinite(Number(line.recordedVatAmount)) || Number(line.recordedVatAmount) < 0)
+			)
+				throw new Error(`Enter a valid recorded VAT amount on line ${index + 1}.`)
+			const selectedItem = isHistoricalRecord
+				? undefined
+				: setupOptions.items.find(item => item.id === line.productServiceId)
+			if (
+				!isHistoricalRecord &&
 				line.productServiceId &&
 				(!selectedItem || !itemMatchesDocumentType(selectedItem, formState.documentType))
 			) {
@@ -2170,7 +2418,11 @@ export default function SalesInvoicePage() {
 				!Number.isFinite(Number(line.unitPrice)) ||
 				Number(line.unitPrice) < 0
 			) {
-				throw new Error(`Enter a valid, non-negative unit price on line ${index + 1}.`)
+				throw new Error(
+					isLedgerExtract
+						? `Enter a valid, non-negative source amount for ledger record ${index + 1}.`
+						: `Enter a valid, non-negative unit price on line ${index + 1}.`
+				)
 			}
 			const effectiveTaxId = formState.taxConfigId || line.taxConfigId
 			if (sellerIsNonVat && !invoiceTaxOptions.some(tax => tax.id === effectiveTaxId)) {
@@ -2178,21 +2430,36 @@ export default function SalesInvoicePage() {
 			}
 			return {
 				productServiceId,
-				unit: line.unit.trim() || "unit",
+				unit: isLedgerExtract ? "source record" : line.unit.trim() || "unit",
 				description,
-				quantity: line.quantity,
-				unitPrice: line.unitPrice,
+				quantity: isLedgerExtract ? "1" : line.quantity,
+				unitPrice: isLedgerExtract
+					? (Number(line.quantity) * Number(line.unitPrice)).toFixed(2)
+					: line.unitPrice,
 				discountAmount: line.discountAmount || "0.00",
-				taxConfigId: formState.taxConfigId
-					? Number(formState.taxConfigId)
-					: line.taxConfigId
-						? Number(line.taxConfigId)
-						: undefined,
+				historicalTaxType: isHistoricalRecord
+					? HISTORICAL_TAX_OPTIONS.find(tax => tax.id === effectiveTaxId)?.taxType
+					: undefined,
+				recordedVatAmount: isHistoricalRecord
+					? sellerIsNonVat
+						? "0.00"
+						: line.recordedVatAmount?.trim() || undefined
+					: undefined,
+				taxConfigId: isHistoricalRecord
+					? undefined
+					: formState.taxConfigId
+						? Number(formState.taxConfigId)
+						: line.taxConfigId
+							? Number(line.taxConfigId)
+							: undefined,
 				vatInclusive: !sellerIsNonVat && formState.priceBasis === "inclusive",
 			}
 		})
 		const manualNotes = [
 			formState.notes.trim(),
+			isHistoricalRecord
+				? `Historical evidence: ${formState.evidenceType}; source: ${formState.sourceReference.trim()}`
+				: "",
 			ocrSourceReference.trim() ? `Source invoice no.: ${ocrSourceReference.trim()}` : "",
 			`Sold to: ${formState.customerName.trim()}`,
 			formState.customerTin.trim() ? `TIN: ${formState.customerTin.trim()}` : "",
@@ -2204,6 +2471,20 @@ export default function SalesInvoicePage() {
 			.join("\n")
 
 		return {
+			recordOrigin: formState.recordOrigin,
+			originalInvoiceNo: isHistoricalRecord ? formState.invoiceNo.trim() || undefined : undefined,
+			sourceReference: isHistoricalRecord ? formState.sourceReference.trim() : undefined,
+			evidenceType: isHistoricalRecord ? formState.evidenceType : undefined,
+			historicalSellerVatRegistrationType: isHistoricalRecord
+				? formState.historicalSellerVatRegistrationType || undefined
+				: undefined,
+			historicalFactsConfirmed: isHistoricalRecord ? false : undefined,
+			historicalReceivableConfirmed: isHistoricalRecord ? false : undefined,
+			sourceCustomerName: isHistoricalRecord ? formState.customerName.trim() : undefined,
+			sourceCustomerTin: isHistoricalRecord ? formState.customerTin.trim() || undefined : undefined,
+			sourceCustomerAddress: isHistoricalRecord
+				? formState.customerAddress.trim() || undefined
+				: undefined,
 			companyId,
 			branchId,
 			terminalId,
@@ -2242,7 +2523,23 @@ export default function SalesInvoicePage() {
 						invoiceSeriesSetupMessage ||
 						"Wait for company invoice settings to load before saving."
 				)
-			const customerId = await resolveCustomerForSubmit()
+			if (isHistoricalRecord && !formState.sourceReference.trim())
+				throw new Error(
+					"Enter the source workbook, sheet and cell reference or original invoice reference."
+				)
+			if (isHistoricalRecord && !formState.transactionDate)
+				throw new Error(
+					formState.evidenceType === "client_ledger_extract"
+						? "Source record date is required."
+						: "Original invoice date is required."
+				)
+			if (
+				isHistoricalRecord &&
+				formState.evidenceType === "original_invoice" &&
+				!formState.invoiceNo.trim()
+			)
+				throw new Error("Enter the official number printed on the original invoice.")
+			const customerId = isHistoricalRecord ? undefined : await resolveCustomerForSubmit()
 			const payload = buildPayload(customerId)
 			if (formMode === "edit") {
 				if (!editingId) throw new Error("Select an invoice to edit.")
@@ -2262,6 +2559,16 @@ export default function SalesInvoicePage() {
 	async function postInvoice(invoice: SalesInvoiceRow) {
 		setActionError(null)
 		try {
+			if (
+				invoice.recordOrigin === "historical" &&
+				(!invoice.historicalFactsConfirmed ||
+					!invoice.historicalReceivableConfirmed ||
+					invoice.evidenceType !== "original_invoice" ||
+					!invoice.originalInvoiceNo)
+			)
+				throw new Error(
+					"Review the original invoice evidence before posting this historical record."
+				)
 			await postMutation.mutateAsync({ id: invoice.id })
 		} catch (error) {
 			setActionError(error instanceof Error ? error.message : "Failed to post the invoice.")
@@ -2331,10 +2638,17 @@ export default function SalesInvoicePage() {
 			branchId: String(invoice.branchId ?? ""),
 			terminalId: String(invoice.terminalId ?? ""),
 			customerName:
+				(invoice.recordOrigin === "historical" ? invoice.sourceCustomerName : null) ??
 				lookupById(setupOptions.customers, invoice.customerId)?.name ??
 				`Customer #${invoice.customerId ?? "-"}`,
-			customerTin: lookupById(setupOptions.customers, invoice.customerId)?.tin ?? "",
-			customerAddress: lookupById(setupOptions.customers, invoice.customerId)?.address ?? "",
+			customerTin:
+				invoice.recordOrigin === "historical"
+					? (invoice.sourceCustomerTin ?? "")
+					: (lookupById(setupOptions.customers, invoice.customerId)?.tin ?? ""),
+			customerAddress:
+				invoice.recordOrigin === "historical"
+					? (invoice.sourceCustomerAddress ?? "")
+					: (lookupById(setupOptions.customers, invoice.customerId)?.address ?? ""),
 			businessStyle: invoice.businessStyle ?? "",
 			terms: invoice.terms ?? "",
 			oscaPwdIdNo: invoice.oscaPwdIdNo ?? "",
@@ -2601,7 +2915,14 @@ export default function SalesInvoicePage() {
 										const isFinalStatus = ["voided", "refunded", "cancelled"].includes(
 											invoice.status
 										)
-										const canPost = invoice.status === "draft"
+										const canEdit = invoice.status === "draft"
+										const canPost =
+											canEdit &&
+											(invoice.recordOrigin !== "historical" ||
+												(invoice.historicalFactsConfirmed === true &&
+													invoice.historicalReceivableConfirmed === true &&
+													invoice.evidenceType === "original_invoice" &&
+													Boolean(invoice.originalInvoiceNo)))
 										const canVoid = canVoidInvoice(invoice)
 										const canRefund = !isFinalStatus && canRefundInvoice(invoice)
 										const canReturn = !isFinalStatus && canReturnInvoice(invoice)
@@ -2624,36 +2945,64 @@ export default function SalesInvoicePage() {
 													</div>
 												</TableCell>
 												<TableCell data-label="Invoice Date">
-													<div>{formatDate(invoice.transactionDate)}</div>
+													<div>
+														{isUnconfirmedHistoricalInvoice(invoice) &&
+														invoice.evidenceType === "client_ledger_extract" ? (
+															<span className="text-muted-foreground block text-xs">
+																Source record date
+															</span>
+														) : null}
+														{formatDate(invoice.transactionDate)}
+													</div>
 												</TableCell>
 												<TableCell data-label="Type">
 													<div>
 														<Badge variant="outline" className="max-w-full whitespace-normal">
-															{invoice.documentLabel ??
-																(invoice.documentType === "service_invoice"
-																	? "Service Invoice"
-																	: "Sales Invoice")}
+															{invoice.recordOrigin === "historical" &&
+															invoice.evidenceType === "client_ledger_extract"
+																? "Original document type unconfirmed"
+																: (invoice.documentLabel ??
+																	(invoice.documentType === "service_invoice"
+																		? "Service Invoice"
+																		: "Sales Invoice"))}
 														</Badge>
 													</div>
 												</TableCell>
 												<TableCell data-label="Customer">
 													<div>
-														{lookupById(setupOptions.customers, invoice.customerId)?.name ??
+														{(invoice.recordOrigin === "historical"
+															? invoice.sourceCustomerName
+															: null) ??
+															lookupById(setupOptions.customers, invoice.customerId)?.name ??
 															`Customer #${invoice.customerId ?? "-"}`}
 													</div>
 												</TableCell>
 												<TableCell className="text-right" data-label="Net">
-													<div>{formatCurrency(invoice.netAmount)}</div>
+													<div>
+														{isUnconfirmedHistoricalInvoice(invoice) ? (
+															<span className="text-muted-foreground block text-xs">
+																Source amount
+															</span>
+														) : null}
+														{formatCurrency(invoice.netAmount)}
+													</div>
 												</TableCell>
 												<TableCell className="text-right" data-label="Balance">
-													<div>{formatCurrency(invoice.balanceDue)}</div>
+													<div>
+														{isUnconfirmedHistoricalInvoice(invoice)
+															? "Unconfirmed"
+															: formatCurrency(invoice.balanceDue)}
+													</div>
 												</TableCell>
 												<TableCell data-label="Status">
 													<div>
 														<span
 															className={`inline-flex rounded-full px-2 py-1 text-xs font-medium capitalize ${statusClass(visibleStatus)}`}
 														>
-															{displayStatusLabel(visibleStatus)}
+															{invoice.recordOrigin === "historical" &&
+															!invoice.historicalFactsConfirmed
+																? "Historical · Unconfirmed"
+																: displayStatusLabel(visibleStatus)}
 														</span>
 													</div>
 												</TableCell>
@@ -2680,7 +3029,7 @@ export default function SalesInvoicePage() {
 																	View
 																</DropdownMenuItem>
 																<DropdownMenuItem
-																	disabled={!canPost}
+																	disabled={!canEdit}
 																	onClick={() => openEditDialog(invoice)}
 																>
 																	<HugeiconsIcon icon={Edit} className="mr-2 h-4 w-4" />
@@ -2756,13 +3105,35 @@ export default function SalesInvoicePage() {
 					<DialogContent className="flex h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] min-h-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-7xl">
 						<DialogHeader className="max-h-[35dvh] shrink-0 overflow-y-auto border-b px-4 py-3 pr-10 sm:px-6 sm:py-4 sm:pr-10">
 							<DialogTitle>
-								{formMode === "edit" ? `Edit ${documentTitle} Draft` : `Create ${documentTitle}`}
+								{isHistoricalRecord
+									? `${formMode === "edit" ? "Edit" : "Create"} Historical Record`
+									: formMode === "edit"
+										? `Edit ${documentTitle} Draft`
+										: `Create ${documentTitle}`}
 							</DialogTitle>
 							<DialogDescription>
-								{formMode === "edit"
-									? "The invoice number is assigned automatically from the configured document series."
-									: "The invoice number is assigned automatically from the configured document series."}
+								{isHistoricalRecord
+									? "Preserve an existing source record. Saving keeps it unconfirmed and does not issue a new invoice or record a collection."
+									: formMode === "edit"
+										? "The invoice number is assigned automatically from the configured document series."
+										: "The invoice number is assigned automatically from the configured document series."}
 							</DialogDescription>
+							<div className="mt-3 max-w-md space-y-2">
+								<Label htmlFor="invoice-record-origin">Entry Mode</Label>
+								<Select
+									value={formState.recordOrigin}
+									disabled={formMode === "edit"}
+									onValueChange={changeRecordOrigin}
+								>
+									<SelectTrigger id="invoice-record-origin">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="system_issued">New Invoice</SelectItem>
+										<SelectItem value="historical">Historical Record</SelectItem>
+									</SelectContent>
+								</Select>
+							</div>
 							<Button
 								type="button"
 								variant="outline"
@@ -2809,27 +3180,109 @@ export default function SalesInvoicePage() {
 								<div className="min-w-0 space-y-5 xl:min-h-0 xl:overflow-y-auto xl:pr-2">
 									<section className="space-y-4 rounded-md border p-4">
 										<div className="flex items-center justify-between gap-3">
-											<div className="text-sm font-semibold">Primary Invoice</div>
+											<div className="text-sm font-semibold">
+												{isHistoricalRecord ? "Historical Source" : "Primary Invoice"}
+											</div>
 											<div className="text-muted-foreground text-xs font-medium">
-												Automatic number
+												{isHistoricalRecord ? "Unconfirmed draft" : "Automatic number"}
 											</div>
 										</div>
 										<div className="grid gap-4 md:grid-cols-2">
 											<div className="min-w-0 space-y-2 md:col-span-2">
-												<Label htmlFor="invoice-number">Invoice No.</Label>
+												<Label htmlFor="invoice-number">
+													{isLedgerExtract
+														? "Source Document Reference (if supplied)"
+														: isHistoricalRecord
+															? "Original Official Invoice No. (if supplied)"
+															: "Invoice No."}
+												</Label>
 												<Input
 													id="invoice-number"
-													value={
-														(formMode === "edit" && formState.invoiceNo) || invoiceSeriesPreview
+													onChange={event => updateForm("invoiceNo", event.target.value)}
+													placeholder={
+														isHistoricalRecord
+															? "Leave blank when the source does not provide it"
+															: undefined
 													}
-													disabled
-													aria-readonly="true"
+													value={
+														isHistoricalRecord
+															? formState.invoiceNo
+															: (formMode === "edit" && formState.invoiceNo) || invoiceSeriesPreview
+													}
+													disabled={!isHistoricalRecord}
+													aria-readonly={!isHistoricalRecord}
 													className="bg-muted/50 font-medium"
 												/>
 												<p className="text-muted-foreground text-xs">
-													From your company’s invoice series. The number is confirmed when saved.
+													{isLedgerExtract
+														? "Copy the source document reference literally. Its original document type remains unconfirmed."
+														: isHistoricalRecord
+															? "Copy only the number printed on the original invoice. A ledger reference is not an official invoice number."
+															: "From your company’s invoice series. The number is confirmed when saved."}
 												</p>
 											</div>
+											{isHistoricalRecord ? (
+												<div className="space-y-4 md:col-span-2">
+													<div className="space-y-2">
+														<Label htmlFor="invoice-evidence-type">Evidence Type</Label>
+														<Select
+															value={formState.evidenceType}
+															onValueChange={value =>
+																updateForm("evidenceType", value ?? "client_ledger_extract")
+															}
+														>
+															<SelectTrigger id="invoice-evidence-type">
+																<SelectValue />
+															</SelectTrigger>
+															<SelectContent>
+																<SelectItem value="client_ledger_extract">
+																	Client ledger extract
+																</SelectItem>
+																<SelectItem value="original_invoice">Original invoice</SelectItem>
+															</SelectContent>
+														</Select>
+													</div>
+													<div className="space-y-2">
+														<Label htmlFor="invoice-source-provenance">
+															Source Workbook / Sheet / Cells or Invoice Reference
+														</Label>
+														<Textarea
+															id="invoice-source-provenance"
+															value={formState.sourceReference}
+															onChange={event => updateForm("sourceReference", event.target.value)}
+															placeholder="Identify the original file, worksheet and exact source cells"
+														/>
+													</div>
+													<div className="space-y-2">
+														<Label htmlFor="invoice-historical-vat-registration">
+															Seller Tax Registration on Source
+														</Label>
+														<Select
+															value={formState.historicalSellerVatRegistrationType}
+															onValueChange={value =>
+																updateForm("historicalSellerVatRegistrationType", value ?? "")
+															}
+														>
+															<SelectTrigger id="invoice-historical-vat-registration">
+																<SelectValue placeholder="Unconfirmed — select only when supported" />
+															</SelectTrigger>
+															<SelectContent>
+																<SelectItem value="non_vat">NON-VAT</SelectItem>
+																<SelectItem value="vat">VAT-registered</SelectItem>
+															</SelectContent>
+														</Select>
+														<p className="text-muted-foreground text-xs">
+															Use the registration shown by the historical source. Non-VAT filing
+															treatment remains unconfirmed.
+														</p>
+													</div>
+													<p role="status" className="bg-muted/40 rounded-md border p-3 text-sm">
+														Saved as an unconfirmed historical draft. Review original evidence
+														before posting or recording a receipt. Leave unknown customer TIN,
+														address and contact details blank.
+													</p>
+												</div>
+											) : null}
 											{ocrImported.current ? (
 												<div className="min-w-0 space-y-2 md:col-span-2">
 													<Label htmlFor="invoice-source-reference">Source Invoice Reference</Label>
@@ -2845,42 +3298,49 @@ export default function SalesInvoicePage() {
 												</div>
 											) : null}
 											<div className="min-w-0 space-y-2 md:col-span-2">
-												<Label htmlFor="invoice-document-type">Invoice Type</Label>
-												<Select
-													value={
-														ocrNeedsDocumentTypeReview && allowedDocumentTypes.length > 1
-															? ""
-															: formState.documentType
-													}
-													disabled={allowedDocumentTypes.length < 2}
-													onValueChange={value =>
-														updateForm("documentType", value ?? "sales_invoice")
-													}
-												>
-													<SelectTrigger id="invoice-document-type" className="h-10 w-full">
-														<SelectValue placeholder="Choose invoice type">
-															{value =>
-																invoiceDocumentTypeOptions.find(option => option.value === value)
-																	?.label ?? "Choose invoice type"
-															}
-														</SelectValue>
-													</SelectTrigger>
-													<SelectContent>
-														{allowedDocumentTypes.map(option => (
-															<SelectItem key={option.value} value={option.value}>
-																<div className="flex flex-col items-start gap-0.5">
-																	<span>{option.label}</span>
-																	<span className="text-muted-foreground text-xs">
-																		{option.description}
-																	</span>
-																</div>
-															</SelectItem>
-														))}
-													</SelectContent>
-												</Select>
+												<Label htmlFor="invoice-document-type">
+													{isLedgerExtract ? "Original Document Type" : "Invoice Type"}
+												</Label>
+												{isLedgerExtract ? (
+													<Input id="invoice-document-type" value="Unconfirmed" readOnly disabled />
+												) : (
+													<Select
+														value={
+															ocrNeedsDocumentTypeReview && allowedDocumentTypes.length > 1
+																? ""
+																: formState.documentType
+														}
+														disabled={allowedDocumentTypes.length < 2}
+														onValueChange={value =>
+															updateForm("documentType", value ?? "sales_invoice")
+														}
+													>
+														<SelectTrigger id="invoice-document-type" className="h-10 w-full">
+															<SelectValue placeholder="Choose invoice type">
+																{value =>
+																	invoiceDocumentTypeOptions.find(option => option.value === value)
+																		?.label ?? "Choose invoice type"
+																}
+															</SelectValue>
+														</SelectTrigger>
+														<SelectContent>
+															{allowedDocumentTypes.map(option => (
+																<SelectItem key={option.value} value={option.value}>
+																	<div className="flex flex-col items-start gap-0.5">
+																		<span>{option.label}</span>
+																		<span className="text-muted-foreground text-xs">
+																			{option.description}
+																		</span>
+																	</div>
+																</SelectItem>
+															))}
+														</SelectContent>
+													</Select>
+												)}
 												<p className="text-muted-foreground text-xs">
-													This prints as the prominent invoice heading and determines the document
-													series.
+													{isLedgerExtract
+														? "The ledger does not establish whether the original was an invoice or an official receipt."
+														: "This prints as the prominent invoice heading and determines the document series."}
 												</p>
 											</div>
 											<div className="min-w-0 space-y-2">
@@ -2897,7 +3357,13 @@ export default function SalesInvoicePage() {
 												</p>
 											</div>
 											<div className="min-w-0 space-y-2">
-												<Label htmlFor="invoice-date">Date</Label>
+												<Label htmlFor="invoice-date">
+													{isLedgerExtract
+														? "Source Record Date"
+														: isHistoricalRecord
+															? "Original Invoice Date"
+															: "Date"}
+												</Label>
 												<Input
 													id="invoice-date"
 													type="date"
@@ -2907,33 +3373,46 @@ export default function SalesInvoicePage() {
 											</div>
 
 											<div className="min-w-0 space-y-2">
-												<Label htmlFor="invoice-sales-type">Sales Type</Label>
-												<Select
-													value={ocrNeedsSalesTypeReview ? "" : formState.salesType}
-													onValueChange={value =>
-														updateForm("salesType", value === "credit" ? "credit" : "cash")
-													}
-												>
-													<SelectTrigger id="invoice-sales-type" className="h-9 w-full">
-														<SelectValue>
-															{value =>
-																value === "credit"
-																	? "Charge Sales"
-																	: value === "cash"
-																		? "Cash Sales"
-																		: "Select sales type"
-															}
-														</SelectValue>
-													</SelectTrigger>
-													<SelectContent>
-														<SelectItem value="cash">Cash Sales</SelectItem>
-														<SelectItem value="credit">Charge Sales</SelectItem>
-													</SelectContent>
-												</Select>
+												<Label htmlFor="invoice-sales-type">
+													{isLedgerExtract ? "Settlement" : "Sales Type"}
+												</Label>
+												{isLedgerExtract ? (
+													<Input id="invoice-sales-type" value="Unconfirmed" readOnly disabled />
+												) : (
+													<Select
+														value={ocrNeedsSalesTypeReview ? "" : formState.salesType}
+														onValueChange={value =>
+															updateForm("salesType", value === "credit" ? "credit" : "cash")
+														}
+													>
+														<SelectTrigger id="invoice-sales-type" className="h-9 w-full">
+															<SelectValue>
+																{value =>
+																	value === "credit"
+																		? "Charge Sales"
+																		: value === "cash"
+																			? "Cash Sales"
+																			: "Select sales type"
+																}
+															</SelectValue>
+														</SelectTrigger>
+														<SelectContent>
+															<SelectItem value="cash">Cash Sales</SelectItem>
+															<SelectItem value="credit">Charge Sales</SelectItem>
+														</SelectContent>
+													</Select>
+												)}
 											</div>
 											<div className="min-w-0 space-y-2">
 												<Label htmlFor="invoice-price-basis">Price Basis</Label>
-												{sellerIsNonVat ? (
+												{isLedgerExtract ? (
+													<Input
+														id="invoice-price-basis"
+														value="Aggregate source amount"
+														readOnly
+														disabled
+													/>
+												) : sellerIsNonVat ? (
 													<Input
 														id="invoice-price-basis"
 														value="No VAT — selling price"
@@ -2959,9 +3438,11 @@ export default function SalesInvoicePage() {
 													</Select>
 												)}
 												<p className="text-muted-foreground text-xs">
-													{sellerIsNonVat
-														? "The entered price is the selling price. No VAT is added or extracted."
-														: "Applies to every line in this invoice."}
+													{isLedgerExtract
+														? "Copy the recorded face amount. Original invoice unit prices remain unconfirmed."
+														: sellerIsNonVat
+															? "The entered price is the selling price. No VAT is added or extracted."
+															: "Applies to every line in this invoice."}
 												</p>
 											</div>
 											<div className="min-w-0 space-y-2">
@@ -2999,9 +3480,11 @@ export default function SalesInvoicePage() {
 													</SelectContent>
 												</Select>
 												<p className="text-muted-foreground text-xs">
-													{sellerIsNonVat
-														? "Keep sales classified for percentage tax or exemption. Use Exempt sales when no percentage tax applies, including a valid 8% election."
-														: "Applies consistently to every line in this invoice."}
+													{isHistoricalRecord
+														? "Record the tax classification shown by the source. Tax filing eligibility remains unconfirmed."
+														: sellerIsNonVat
+															? "Keep sales classified for percentage tax or exemption. Use Exempt sales when no percentage tax applies, including a valid 8% election."
+															: "Applies consistently to every line in this invoice."}
 												</p>
 											</div>
 											<div className="min-w-0 space-y-2">
@@ -3027,7 +3510,9 @@ export default function SalesInvoicePage() {
 										<div className="text-sm font-semibold">Customer Information</div>
 										<div className="grid gap-4 md:grid-cols-2">
 											<div className="min-w-0 space-y-2">
-												<Label htmlFor="invoice-customer-name">Registered Name</Label>
+												<Label htmlFor="invoice-customer-name">
+													{isHistoricalRecord ? "Customer Name on Source" : "Registered Name"}
+												</Label>
 												<Input
 													id="invoice-customer-name"
 													value={formState.customerName}
@@ -3056,462 +3541,549 @@ export default function SalesInvoicePage() {
 										</div>
 									</section>
 
-									<section className="space-y-3 rounded-md border p-4">
-										<div className="flex items-start gap-3">
-											<input
-												type="checkbox"
-												id="invoice-discount-enabled"
-												checked={formState.discountEnabled}
-												aria-describedby="invoice-discount-help"
-												onChange={event => {
-													const enabled = event.target.checked
-													setFormState(prev => {
-														const pwdTax = setupOptions.taxes.find(
-															tax => tax.taxType === "vat_exempt"
-														)
-														const lineItems = prev.lineItems.map(line => {
-															const gross = Math.max(
-																parseMoney(line.quantity) * parseMoney(line.unitPrice),
-																0
+									{!isLedgerExtract ? (
+										<section className="space-y-3 rounded-md border p-4">
+											<div className="flex items-start gap-3">
+												<input
+													type="checkbox"
+													id="invoice-discount-enabled"
+													checked={formState.discountEnabled}
+													aria-describedby="invoice-discount-help"
+													onChange={event => {
+														const enabled = event.target.checked
+														setFormState(prev => {
+															const pwdTax = setupOptions.taxes.find(
+																tax => tax.taxType === "vat_exempt"
 															)
+															const lineItems = prev.lineItems.map(line => {
+																const gross = Math.max(
+																	parseMoney(line.quantity) * parseMoney(line.unitPrice),
+																	0
+																)
+																return {
+																	...line,
+																	discountAmount: enabled ? (gross * 0.2).toFixed(2) : "0.00",
+																	taxConfigId: enabled
+																		? (pwdTax?.id ?? line.taxConfigId)
+																		: prev.taxConfigId || line.taxConfigId,
+																}
+															})
 															return {
-																...line,
-																discountAmount: enabled ? (gross * 0.2).toFixed(2) : "0.00",
+																...prev,
+																discountEnabled: enabled,
 																taxConfigId: enabled
-																	? (pwdTax?.id ?? line.taxConfigId)
-																	: prev.taxConfigId || line.taxConfigId,
+																	? (pwdTax?.id ?? prev.taxConfigId)
+																	: prev.taxConfigId,
+																lineItems,
+																oscaPwdIdNo: enabled ? prev.discountCardNumber : "",
+																scPwdDiscount: enabled
+																	? lineItems
+																			.reduce(
+																				(sum, line) => sum + parseMoney(line.discountAmount),
+																				0
+																			)
+																			.toFixed(2)
+																	: "0.00",
+																...(enabled
+																	? {}
+																	: {
+																			discountCardName: "",
+																			discountCardNumber: "",
+																			discountCardAddress: "",
+																		}),
 															}
 														})
-														return {
-															...prev,
-															discountEnabled: enabled,
-															taxConfigId: enabled
-																? (pwdTax?.id ?? prev.taxConfigId)
-																: prev.taxConfigId,
-															lineItems,
-															oscaPwdIdNo: enabled ? prev.discountCardNumber : "",
-															scPwdDiscount: enabled
-																? lineItems
-																		.reduce((sum, line) => sum + parseMoney(line.discountAmount), 0)
-																		.toFixed(2)
-																: "0.00",
-															...(enabled
-																? {}
-																: {
-																		discountCardName: "",
-																		discountCardNumber: "",
-																		discountCardAddress: "",
-																	}),
-														}
-													})
-												}}
-												className="mt-1 size-4"
-											/>
-											<div>
-												<Label htmlFor="invoice-discount-enabled">Apply PWD Discount</Label>
-												<p id="invoice-discount-help" className="text-muted-foreground text-xs">
-													Requires verified PWD card details. Applies 20% discount and VAT
-													exemption.
-												</p>
-											</div>
-										</div>
-										{formState.discountEnabled ? (
-											<div className="grid gap-4 border-t pt-3 md:grid-cols-2">
-												<div className="min-w-0 space-y-2">
-													<Label htmlFor="invoice-discount-card-name">PWD Cardholder Name</Label>
-													<Input
-														id="invoice-discount-card-name"
-														required
-														aria-required="true"
-														value={formState.discountCardName}
-														onChange={event => updateForm("discountCardName", event.target.value)}
-														placeholder="Full name on PWD card"
-													/>
-												</div>
-												<div className="min-w-0 space-y-2">
-													<Label htmlFor="invoice-discount-card-number">PWD Card Number</Label>
-													<Input
-														id="invoice-discount-card-number"
-														required
-														aria-required="true"
-														value={formState.discountCardNumber}
-														onChange={event => {
-															updateForm("discountCardNumber", event.target.value)
-															updateForm("oscaPwdIdNo", event.target.value)
-														}}
-														placeholder="PWD ID/card number"
-													/>
-												</div>
-												<div className="min-w-0 space-y-2 md:col-span-2">
-													<Label htmlFor="invoice-discount-card-address">
-														PWD Cardholder Address
-													</Label>
-													<Input
-														id="invoice-discount-card-address"
-														required
-														aria-required="true"
-														value={formState.discountCardAddress}
-														onChange={event =>
-															updateForm("discountCardAddress", event.target.value)
-														}
-														placeholder="Address on verification record"
-													/>
+													}}
+													className="mt-1 size-4"
+												/>
+												<div>
+													<Label htmlFor="invoice-discount-enabled">Apply PWD Discount</Label>
+													<p id="invoice-discount-help" className="text-muted-foreground text-xs">
+														Requires verified PWD card details. Applies 20% discount and VAT
+														exemption.
+													</p>
 												</div>
 											</div>
-										) : null}
-									</section>
+											{formState.discountEnabled ? (
+												<div className="grid gap-4 border-t pt-3 md:grid-cols-2">
+													<div className="min-w-0 space-y-2">
+														<Label htmlFor="invoice-discount-card-name">PWD Cardholder Name</Label>
+														<Input
+															id="invoice-discount-card-name"
+															required
+															aria-required="true"
+															value={formState.discountCardName}
+															onChange={event => updateForm("discountCardName", event.target.value)}
+															placeholder="Full name on PWD card"
+														/>
+													</div>
+													<div className="min-w-0 space-y-2">
+														<Label htmlFor="invoice-discount-card-number">PWD Card Number</Label>
+														<Input
+															id="invoice-discount-card-number"
+															required
+															aria-required="true"
+															value={formState.discountCardNumber}
+															onChange={event => {
+																updateForm("discountCardNumber", event.target.value)
+																updateForm("oscaPwdIdNo", event.target.value)
+															}}
+															placeholder="PWD ID/card number"
+														/>
+													</div>
+													<div className="min-w-0 space-y-2 md:col-span-2">
+														<Label htmlFor="invoice-discount-card-address">
+															PWD Cardholder Address
+														</Label>
+														<Input
+															id="invoice-discount-card-address"
+															required
+															aria-required="true"
+															value={formState.discountCardAddress}
+															onChange={event =>
+																updateForm("discountCardAddress", event.target.value)
+															}
+															placeholder="Address on verification record"
+														/>
+													</div>
+												</div>
+											) : null}
+										</section>
+									) : null}
 
-									<section className="space-y-4 rounded-md border p-4">
-										<div className="flex flex-wrap items-center justify-between gap-3">
-											<div className="text-sm font-semibold">
-												{formState.documentType === "service_invoice"
-													? "Nature of Service"
-													: "Item Description"}
+									{isLedgerExtract ? (
+										<section
+											className="space-y-4 rounded-md border p-4"
+											data-testid="aggregate-ledger-editor"
+										>
+											<h3 className="text-sm font-semibold">
+												{formState.lineItems.length === 1
+													? "One aggregate ledger record"
+													: "Aggregate ledger records"}
+											</h3>
+											<p className="text-muted-foreground text-sm">
+												Original invoice itemization is unconfirmed. The source amount does not
+												establish physical quantities or unit prices.
+											</p>
+											{formState.lineItems.map((line, index) => (
+												<div key={line.id} className="space-y-3">
+													<div className="space-y-2">
+														<Label htmlFor={`invoice-line-${index}-articles`}>
+															Literal description on source
+														</Label>
+														<Textarea
+															id={`invoice-line-${index}-articles`}
+															value={line.description}
+															onChange={event =>
+																updateLine(line.id, "description", event.target.value)
+															}
+															placeholder="Copy the ledger description without adding itemization"
+														/>
+													</div>
+													<div className="space-y-2">
+														<Label htmlFor={`invoice-line-${index}-source-amount`}>
+															Aggregate source amount
+														</Label>
+														<Input
+															id={`invoice-line-${index}-source-amount`}
+															inputMode="decimal"
+															value={line.unitPrice}
+															onChange={event =>
+																updateLine(line.id, "unitPrice", event.target.value)
+															}
+															placeholder="Exact amount recorded in the ledger"
+														/>
+													</div>
+												</div>
+											))}
+										</section>
+									) : (
+										<section className="space-y-4 rounded-md border p-4">
+											<div className="flex flex-wrap items-center justify-between gap-3">
+												<div className="text-sm font-semibold">
+													{formState.documentType === "service_invoice"
+														? "Nature of Service"
+														: "Item Description"}
+												</div>
+												<Button type="button" variant="outline" size="sm" onClick={addLine}>
+													<HugeiconsIcon icon={PlusSignIcon} className="size-4" />
+													Add line item
+												</Button>
 											</div>
-											<Button type="button" variant="outline" size="sm" onClick={addLine}>
-												<HugeiconsIcon icon={PlusSignIcon} className="size-4" />
-												Add line item
-											</Button>
-										</div>
-										<div className="rounded-md border" data-testid="sales-invoice-editor-table">
-											<Table sizing="natural" className="block w-full">
-												<TableHeader className="hidden">
-													<TableRow>
-														<TableHead className="w-24">Qty</TableHead>
-														<TableHead className="w-28">Unit</TableHead>
-														<TableHead>
-															{formState.documentType === "service_invoice"
-																? "Nature of Service"
-																: "Item Description"}
-														</TableHead>
-														<TableHead className="w-36 text-right">Unit Price</TableHead>
-														<TableHead className="w-36 text-right">Amount</TableHead>
-														<TableHead className="w-12">
-															<span className="sr-only">Actions</span>
-														</TableHead>
-													</TableRow>
-												</TableHeader>
-												<TableBody className="block">
-													{formState.lineItems.map((line, index) => {
-														const taxableLineAmount = Math.max(
-															parseMoney(line.quantity) * parseMoney(line.unitPrice) -
-																parseMoney(line.discountAmount),
-															0
-														)
-														const lineTax = setupOptions.taxes.find(
-															tax => tax.id === (formState.taxConfigId || line.taxConfigId)
-														)
-														const lineAmount =
-															formState.priceBasis === "exclusive" && lineTax?.taxType === "vatable"
-																? taxableLineAmount * (1 + parseMoney(lineTax.rate))
-																: taxableLineAmount
-														const documentItems = setupOptions.items.filter(item => {
-															if (!itemMatchesDocumentType(item, formState.documentType))
-																return false
-															if (item.id === line.productServiceId) return true
-															return !formState.lineItems.some(
-																otherLine =>
-																	otherLine.id !== line.id && otherLine.productServiceId === item.id
+											<div className="rounded-md border" data-testid="sales-invoice-editor-table">
+												<Table sizing="natural" className="block w-full">
+													<TableHeader className="hidden">
+														<TableRow>
+															<TableHead className="w-24">Qty</TableHead>
+															<TableHead className="w-28">Unit</TableHead>
+															<TableHead>
+																{formState.documentType === "service_invoice"
+																	? "Nature of Service"
+																	: "Item Description"}
+															</TableHead>
+															<TableHead className="w-36 text-right">Unit Price</TableHead>
+															<TableHead className="w-36 text-right">Amount</TableHead>
+															<TableHead className="w-12">
+																<span className="sr-only">Actions</span>
+															</TableHead>
+														</TableRow>
+													</TableHeader>
+													<TableBody className="block">
+														{formState.lineItems.map((line, index) => {
+															const taxableLineAmount = Math.max(
+																parseMoney(line.quantity) * parseMoney(line.unitPrice) -
+																	parseMoney(line.discountAmount),
+																0
 															)
-														})
-														const selectedItem = setupOptions.items.find(
-															item => item.id === line.productServiceId
-														)
-														return (
-															<TableRow
-																key={line.id}
-																data-testid="sales-invoice-line"
-																className="grid grid-cols-2 gap-2 border-b p-2 last:border-b-0"
-															>
-																<TableCell className="order-2 block p-0 align-top">
-																	<div className="text-muted-foreground mb-1 text-xs font-medium">
-																		Quantity
-																	</div>
-																	<Input
-																		id={`invoice-line-${index}-quantity`}
-																		aria-label={`Quantity line ${index + 1}`}
-																		type="number"
-																		min="0.0001"
-																		step="0.0001"
-																		value={line.quantity}
-																		onChange={event =>
-																			updateLine(line.id, "quantity", event.target.value)
-																		}
-																	/>
-																</TableCell>
-																<TableCell className="order-3 block p-0 align-top">
-																	<div className="text-muted-foreground mb-1 text-xs font-medium">
-																		Unit
-																	</div>
-																	<Select
-																		value={line.unit}
-																		onValueChange={value =>
-																			updateLine(line.id, "unit", value ?? "")
-																		}
-																	>
-																		<SelectTrigger
-																			id={`invoice-line-${index}-unit`}
-																			aria-label={`Unit line ${index + 1}`}
-																			className="h-9 w-full"
-																		>
-																			<SelectValue />
-																		</SelectTrigger>
-																		<SelectContent>
-																			{[...new Set([...invoiceUnitOptions, line.unit])]
-																				.filter(Boolean)
-																				.map(unit => (
-																					<SelectItem key={unit} value={unit}>
-																						{unit}
-																					</SelectItem>
-																				))}
-																		</SelectContent>
-																	</Select>
-																</TableCell>
-																<TableCell className="order-first col-span-2 block p-0 align-top">
-																	<div className="text-muted-foreground mb-1 text-xs font-medium">
-																		{formState.documentType === "service_invoice"
-																			? "Service"
-																			: "Product"}{" "}
-																		catalog link (optional)
-																	</div>
-																	<Popover
-																		open={openProductServiceLineId === line.id}
-																		onOpenChange={open =>
-																			setOpenProductServiceLineId(open ? line.id : null)
-																		}
-																	>
-																		<PopoverTrigger
-																			render={
-																				<Button
-																					type="button"
-																					variant="outline"
-																					role="combobox"
-																					aria-expanded={openProductServiceLineId === line.id}
-																					aria-label={`${formState.documentType === "service_invoice" ? "Service" : "Product"} line ${index + 1}`}
-																					className="mb-2 h-9 w-full justify-start overflow-hidden px-3 text-left font-normal"
-																				>
-																					<span className="truncate">
-																						{productServiceDisplay(selectedItem) ||
-																							"Use invoice description only"}
-																					</span>
-																				</Button>
+															const lineTax = setupOptions.taxes.find(
+																tax => tax.id === (formState.taxConfigId || line.taxConfigId)
+															)
+															const lineAmount =
+																formState.priceBasis === "exclusive" &&
+																lineTax?.taxType === "vatable"
+																	? taxableLineAmount * (1 + parseMoney(lineTax.rate))
+																	: taxableLineAmount
+															const documentItems = setupOptions.items.filter(item => {
+																if (!itemMatchesDocumentType(item, formState.documentType))
+																	return false
+																if (item.id === line.productServiceId) return true
+																return !formState.lineItems.some(
+																	otherLine =>
+																		otherLine.id !== line.id &&
+																		otherLine.productServiceId === item.id
+																)
+															})
+															const selectedItem = setupOptions.items.find(
+																item => item.id === line.productServiceId
+															)
+															return (
+																<TableRow
+																	key={line.id}
+																	data-testid="sales-invoice-line"
+																	className="grid grid-cols-2 gap-2 border-b p-2 last:border-b-0"
+																>
+																	<TableCell className="order-2 block p-0 align-top">
+																		<div className="text-muted-foreground mb-1 text-xs font-medium">
+																			Quantity
+																		</div>
+																		<Input
+																			id={`invoice-line-${index}-quantity`}
+																			aria-label={`Quantity line ${index + 1}`}
+																			type="number"
+																			min="0.0001"
+																			step="0.0001"
+																			value={line.quantity}
+																			onChange={event =>
+																				updateLine(line.id, "quantity", event.target.value)
 																			}
-																		></PopoverTrigger>
-																		<PopoverContent
-																			align="start"
-																			className="w-[min(32rem,calc(100vw-4rem))] p-0"
-																		>
-																			<Command>
-																				<CommandInput
-																					placeholder={`Search ${formState.documentType === "service_invoice" ? "services" : "products"} by name...`}
-																				/>
-																				<CommandList>
-																					<CommandEmpty>
-																						No matching{" "}
-																						{formState.documentType === "service_invoice"
-																							? "services"
-																							: "products"}{" "}
-																						found.
-																					</CommandEmpty>
-																					{documentItems.map(item => (
-																						<CommandItem
-																							key={item.id}
-																							value={`${item.name} ${item.sku} ${item.description}`}
-																							onSelect={() => {
-																								updateLine(line.id, "productServiceId", item.id)
-																								setOpenProductServiceLineId(null)
-																							}}
-																						>
-																							<div className="min-w-0">
-																								<div className="truncate font-medium">
-																									{item.name}
-																								</div>
-																							</div>
-																						</CommandItem>
-																					))}
-																				</CommandList>
-																			</Command>
-																			<div className="border-t p-2">
-																				<Button
-																					type="button"
-																					variant="ghost"
-																					className="mb-2 w-full"
-																					onClick={() => {
-																						updateLine(line.id, "productServiceId", "")
-																						setOpenProductServiceLineId(null)
-																					}}
-																				>
-																					Use invoice description only
-																				</Button>
-																				<Button
-																					type="button"
-																					variant="outline"
-																					className="w-full"
-																					onClick={() => {
-																						setOpenProductServiceLineId(null)
-																						setCreateItemLineId(line.id)
-																					}}
-																				>
-																					+ Create{" "}
-																					{formState.documentType === "service_invoice"
-																						? "Service"
-																						: "Product"}
-																				</Button>
-																			</div>
-																		</PopoverContent>
-																	</Popover>
-																	<div className="text-muted-foreground mb-1 text-xs font-medium">
-																		{formState.documentType === "service_invoice"
-																			? "Nature of Service"
-																			: "Item Description"}
-																	</div>
-																	<Textarea
-																		id={`invoice-line-${index}-articles`}
-																		rows={2}
-																		className="min-h-16 resize-y"
-																		aria-label={`Articles line ${index + 1}`}
-																		value={line.description}
-																		onChange={event =>
-																			updateLine(line.id, "description", event.target.value)
-																		}
-																		placeholder={
-																			formState.documentType === "service_invoice"
-																				? "Describe the nature of service"
-																				: "Describe the item"
-																		}
-																	/>
-																	<div className="text-muted-foreground mt-1 text-xs">
-																		Enter the description printed on the invoice. A catalog link is
-																		optional.
-																	</div>
-																</TableCell>
-																<TableCell className="order-4 block p-0 align-top">
-																	<div className="text-muted-foreground mb-1 text-xs font-medium">
-																		Unit Price
-																	</div>
-																	<Input
-																		id={`invoice-line-${index}-unit-price`}
-																		aria-label={`Unit price line ${index + 1}`}
-																		type="number"
-																		min="0"
-																		step="0.01"
-																		value={line.unitPrice}
-																		onChange={event =>
-																			updateLine(line.id, "unitPrice", event.target.value)
-																		}
-																		className="text-right tabular-nums"
-																	/>
-																</TableCell>
-																<TableCell className="order-5 block p-0 text-right align-middle font-medium tabular-nums">
-																	<div className="text-muted-foreground mb-1 text-xs font-medium">
-																		Amount
-																	</div>
-																	{formatReceiptCurrency(lineAmount)}
-																</TableCell>
-																<TableCell className="order-6 col-span-2 block p-0 text-right align-middle">
-																	<Button
-																		type="button"
-																		variant="ghost"
-																		size="icon"
-																		aria-label={`Remove line ${index + 1}`}
-																		disabled={formState.lineItems.length === 1}
-																		onClick={() => removeLine(line.id)}
-																	>
-																		<HugeiconsIcon
-																			icon={Delete02Icon}
-																			className="text-destructive size-4"
 																		/>
-																	</Button>
-																</TableCell>
-															</TableRow>
-														)
-													})}
-												</TableBody>
-											</Table>
-										</div>
-									</section>
-
-									<section
-										className="overflow-hidden rounded-md border"
-										data-testid="sales-invoice-totals"
-									>
-										<div className="bg-muted/60 border-b px-4 py-3 text-sm font-semibold">
-											Sales and Amount Due
-										</div>
-										<div className="grid md:grid-cols-2 md:divide-x">
-											<div className="divide-y">
-												{(sellerIsNonVat
-													? [
-															["Sales Subject to Percentage Tax", editorTotals.nonVatSales],
-															["Exempt Sales", editorTotals.exemptSales],
-														]
-													: [
-															["VATable Sales", editorTotals.vatableSales],
-															["VAT-Exempt Sales", editorTotals.vatExemptSales],
-															["VAT Zero Rated Sales", editorTotals.vatZeroRatedSales],
-															["VAT Amount", editorTotals.vatAmount],
-														]
-												).map(([label, value]) => (
-													<div
-														key={label}
-														className="flex items-center justify-between gap-4 px-4 py-3"
-													>
-														<span className="text-sm font-medium">{label}</span>
-														<span className="tabular-nums">{value}</span>
-													</div>
-												))}
+																	</TableCell>
+																	<TableCell className="order-3 block p-0 align-top">
+																		<div className="text-muted-foreground mb-1 text-xs font-medium">
+																			Unit
+																		</div>
+																		<Select
+																			value={line.unit}
+																			onValueChange={value =>
+																				updateLine(line.id, "unit", value ?? "")
+																			}
+																		>
+																			<SelectTrigger
+																				id={`invoice-line-${index}-unit`}
+																				aria-label={`Unit line ${index + 1}`}
+																				className="h-9 w-full"
+																			>
+																				<SelectValue />
+																			</SelectTrigger>
+																			<SelectContent>
+																				{[...new Set([...invoiceUnitOptions, line.unit])]
+																					.filter(Boolean)
+																					.map(unit => (
+																						<SelectItem key={unit} value={unit}>
+																							{unit}
+																						</SelectItem>
+																					))}
+																			</SelectContent>
+																		</Select>
+																	</TableCell>
+																	<TableCell className="order-first col-span-2 block p-0 align-top">
+																		<div className="text-muted-foreground mb-1 text-xs font-medium">
+																			{formState.documentType === "service_invoice"
+																				? "Service"
+																				: "Product"}{" "}
+																			catalog link (optional)
+																		</div>
+																		<Popover
+																			open={openProductServiceLineId === line.id}
+																			onOpenChange={open =>
+																				setOpenProductServiceLineId(open ? line.id : null)
+																			}
+																		>
+																			<PopoverTrigger
+																				render={
+																					<Button
+																						type="button"
+																						variant="outline"
+																						role="combobox"
+																						aria-expanded={openProductServiceLineId === line.id}
+																						disabled={isHistoricalRecord}
+																						aria-label={`${formState.documentType === "service_invoice" ? "Service" : "Product"} line ${index + 1}`}
+																						className="mb-2 h-9 w-full justify-start overflow-hidden px-3 text-left font-normal"
+																					>
+																						<span className="truncate">
+																							{productServiceDisplay(selectedItem) ||
+																								"Use invoice description only"}
+																						</span>
+																					</Button>
+																				}
+																			></PopoverTrigger>
+																			<PopoverContent
+																				align="start"
+																				className="w-[min(32rem,calc(100vw-4rem))] p-0"
+																			>
+																				<Command>
+																					<CommandInput
+																						placeholder={`Search ${formState.documentType === "service_invoice" ? "services" : "products"} by name...`}
+																					/>
+																					<CommandList>
+																						<CommandEmpty>
+																							No matching{" "}
+																							{formState.documentType === "service_invoice"
+																								? "services"
+																								: "products"}{" "}
+																							found.
+																						</CommandEmpty>
+																						{documentItems.map(item => (
+																							<CommandItem
+																								key={item.id}
+																								value={`${item.name} ${item.sku} ${item.description}`}
+																								onSelect={() => {
+																									updateLine(line.id, "productServiceId", item.id)
+																									setOpenProductServiceLineId(null)
+																								}}
+																							>
+																								<div className="min-w-0">
+																									<div className="truncate font-medium">
+																										{item.name}
+																									</div>
+																								</div>
+																							</CommandItem>
+																						))}
+																					</CommandList>
+																				</Command>
+																				<div className="border-t p-2">
+																					<Button
+																						type="button"
+																						variant="ghost"
+																						className="mb-2 w-full"
+																						onClick={() => {
+																							updateLine(line.id, "productServiceId", "")
+																							setOpenProductServiceLineId(null)
+																						}}
+																					>
+																						Use invoice description only
+																					</Button>
+																					<Button
+																						type="button"
+																						variant="outline"
+																						disabled={isHistoricalRecord}
+																						className="w-full"
+																						onClick={() => {
+																							setOpenProductServiceLineId(null)
+																							setCreateItemLineId(line.id)
+																						}}
+																					>
+																						+ Create{" "}
+																						{formState.documentType === "service_invoice"
+																							? "Service"
+																							: "Product"}
+																					</Button>
+																				</div>
+																			</PopoverContent>
+																		</Popover>
+																		<div className="text-muted-foreground mb-1 text-xs font-medium">
+																			{formState.documentType === "service_invoice"
+																				? "Nature of Service"
+																				: "Item Description"}
+																		</div>
+																		<Textarea
+																			id={`invoice-line-${index}-articles`}
+																			rows={2}
+																			className="min-h-16 resize-y"
+																			aria-label={`Articles line ${index + 1}`}
+																			value={line.description}
+																			onChange={event =>
+																				updateLine(line.id, "description", event.target.value)
+																			}
+																			placeholder={
+																				formState.documentType === "service_invoice"
+																					? "Describe the nature of service"
+																					: "Describe the item"
+																			}
+																		/>
+																		<div className="text-muted-foreground mt-1 text-xs">
+																			Enter the description printed on the invoice. A catalog link
+																			is optional.
+																		</div>
+																	</TableCell>
+																	<TableCell className="order-4 block p-0 align-top">
+																		<div className="text-muted-foreground mb-1 text-xs font-medium">
+																			Unit Price
+																		</div>
+																		<Input
+																			id={`invoice-line-${index}-unit-price`}
+																			aria-label={`Unit price line ${index + 1}`}
+																			type="number"
+																			min="0"
+																			step="0.01"
+																			value={line.unitPrice}
+																			onChange={event =>
+																				updateLine(line.id, "unitPrice", event.target.value)
+																			}
+																			className="text-right tabular-nums"
+																		/>
+																	</TableCell>
+																	<TableCell className="order-5 block p-0 text-right align-middle font-medium tabular-nums">
+																		<div className="text-muted-foreground mb-1 text-xs font-medium">
+																			Amount
+																		</div>
+																		{formatReceiptCurrency(lineAmount)}
+																	</TableCell>
+																	<TableCell className="order-6 col-span-2 block p-0 text-right align-middle">
+																		<Button
+																			type="button"
+																			variant="ghost"
+																			size="icon"
+																			aria-label={`Remove line ${index + 1}`}
+																			disabled={formState.lineItems.length === 1}
+																			onClick={() => removeLine(line.id)}
+																		>
+																			<HugeiconsIcon
+																				icon={Delete02Icon}
+																				className="text-destructive size-4"
+																			/>
+																		</Button>
+																	</TableCell>
+																</TableRow>
+															)
+														})}
+													</TableBody>
+												</Table>
 											</div>
-											<div className="divide-y border-t md:border-t-0">
-												{(sellerIsNonVat
-													? [["Total Sales", editorTotals.totalSalesVatInclusive]]
-													: [
-															["Total Sales (VAT Inclusive)", editorTotals.totalSalesVatInclusive],
-															["Less: VAT", editorTotals.lessVat],
-															["Amount: Net of VAT", editorTotals.amountNetOfVat],
-														]
-												).map(([label, value]) => (
-													<div
-														key={label}
-														className="flex items-center justify-between gap-4 px-4 py-3"
-													>
-														<span className="text-sm font-medium">{label}</span>
-														<span className="tabular-nums">{value}</span>
-													</div>
-												))}
-												<div className="grid grid-cols-[minmax(0,1fr)_minmax(0,8.75rem)] items-center gap-2 px-3 py-2 sm:gap-4 sm:px-4">
-													<Label htmlFor="invoice-sc-pwd-discount">Less: SC/PWD-Discount</Label>
-													<span className="bg-muted/30 rounded-md border px-3 py-2 text-right tabular-nums">
-														{editorTotals.scPwdDiscount}
-													</span>
+										</section>
+									)}
+
+									{!isLedgerExtract ? (
+										<section
+											className="overflow-hidden rounded-md border"
+											data-testid="sales-invoice-totals"
+										>
+											<div className="bg-muted/60 border-b px-4 py-3 text-sm font-semibold">
+												Sales and Amount Due
+											</div>
+											<div className="grid md:grid-cols-2 md:divide-x">
+												<div className="divide-y">
+													{(sellerIsNonVat
+														? [
+																["Sales Subject to Percentage Tax", editorTotals.nonVatSales],
+																["Exempt Sales", editorTotals.exemptSales],
+															]
+														: [
+																["VATable Sales", editorTotals.vatableSales],
+																["VAT-Exempt Sales", editorTotals.vatExemptSales],
+																["VAT Zero Rated Sales", editorTotals.vatZeroRatedSales],
+																["VAT Amount", editorTotals.vatAmount],
+															]
+													).map(([label, value]) => (
+														<div
+															key={label}
+															className="flex items-center justify-between gap-4 px-4 py-3"
+														>
+															<span className="text-sm font-medium">{label}</span>
+															<span className="tabular-nums">{value}</span>
+														</div>
+													))}
 												</div>
-												<div className="grid grid-cols-[minmax(0,1fr)_minmax(0,8.75rem)] items-center gap-2 px-3 py-2 sm:gap-4 sm:px-4">
-													<Label htmlFor="invoice-withholding-tax">Less: Withholding Tax</Label>
-													<span className="bg-muted/30 rounded-md border px-3 py-2 text-right tabular-nums">
-														{editorTotals.withholdingTax}
-													</span>
-												</div>
-												<div className="flex items-center justify-between gap-4 px-4 py-3">
-													<span className="text-sm font-medium">Amount Due</span>
-													<span className="tabular-nums">{editorTotals.amountDue}</span>
-												</div>
-												{!sellerIsNonVat && (
+												<div className="divide-y border-t md:border-t-0">
+													{(sellerIsNonVat
+														? [["Total Sales", editorTotals.totalSalesVatInclusive]]
+														: [
+																[
+																	"Total Sales (VAT Inclusive)",
+																	editorTotals.totalSalesVatInclusive,
+																],
+																["Less: VAT", editorTotals.lessVat],
+																["Amount: Net of VAT", editorTotals.amountNetOfVat],
+															]
+													).map(([label, value]) => (
+														<div
+															key={label}
+															className="flex items-center justify-between gap-4 px-4 py-3"
+														>
+															<span className="text-sm font-medium">{label}</span>
+															<span className="tabular-nums">{value}</span>
+														</div>
+													))}
 													<div className="grid grid-cols-[minmax(0,1fr)_minmax(0,8.75rem)] items-center gap-2 px-3 py-2 sm:gap-4 sm:px-4">
-														<Label htmlFor="invoice-additional-vat">Add: VAT</Label>
+														<Label htmlFor="invoice-sc-pwd-discount">Less: SC/PWD-Discount</Label>
 														<span className="bg-muted/30 rounded-md border px-3 py-2 text-right tabular-nums">
-															{editorTotals.additionalVat}
+															{editorTotals.scPwdDiscount}
 														</span>
 													</div>
-												)}
-												<div className="bg-primary/5 flex items-center justify-between gap-4 px-4 py-4">
-													<span className="text-base font-bold">Total Amount Due</span>
-													<span className="text-primary text-lg font-bold tabular-nums">
-														{editorTotals.totalAmountDue}
-													</span>
+													<div className="grid grid-cols-[minmax(0,1fr)_minmax(0,8.75rem)] items-center gap-2 px-3 py-2 sm:gap-4 sm:px-4">
+														<Label htmlFor="invoice-withholding-tax">Less: Withholding Tax</Label>
+														<span className="bg-muted/30 rounded-md border px-3 py-2 text-right tabular-nums">
+															{editorTotals.withholdingTax}
+														</span>
+													</div>
+													<div className="flex items-center justify-between gap-4 px-4 py-3">
+														<span className="text-sm font-medium">Amount Due</span>
+														<span className="tabular-nums">{editorTotals.amountDue}</span>
+													</div>
+													{!sellerIsNonVat && (
+														<div className="grid grid-cols-[minmax(0,1fr)_minmax(0,8.75rem)] items-center gap-2 px-3 py-2 sm:gap-4 sm:px-4">
+															<Label htmlFor="invoice-additional-vat">Add: VAT</Label>
+															<span className="bg-muted/30 rounded-md border px-3 py-2 text-right tabular-nums">
+																{editorTotals.additionalVat}
+															</span>
+														</div>
+													)}
+													<div className="bg-primary/5 flex items-center justify-between gap-4 px-4 py-4">
+														<span className="text-base font-bold">Total Amount Due</span>
+														<span className="text-primary text-lg font-bold tabular-nums">
+															{editorTotals.totalAmountDue}
+														</span>
+													</div>
 												</div>
 											</div>
-										</div>
-									</section>
+										</section>
+									) : null}
 
+									{isHistoricalRecord && !sellerIsNonVat ? (
+										<section className="space-y-3 rounded-md border p-4">
+											<div className="text-sm font-semibold">VAT Recorded on Source</div>
+											<p className="text-muted-foreground text-xs">
+												Enter the exact VAT for each line only when shown. A blank amount remains
+												unconfirmed.
+											</p>
+											{formState.lineItems.map((line, index) => (
+												<div key={line.id} className="space-y-2">
+													<Label htmlFor={`invoice-line-${index}-recorded-vat`}>
+														Recorded VAT — line {index + 1}
+													</Label>
+													<Input
+														id={`invoice-line-${index}-recorded-vat`}
+														inputMode="decimal"
+														value={line.recordedVatAmount ?? ""}
+														onChange={event =>
+															updateLine(line.id, "recordedVatAmount", event.target.value)
+														}
+														placeholder="Unconfirmed"
+													/>
+												</div>
+											))}
+										</section>
+									) : null}
 									<section className="space-y-2 rounded-md border p-4">
 										<Label htmlFor="invoice-notes">Notes</Label>
 										<Textarea
@@ -3527,7 +4099,9 @@ export default function SalesInvoicePage() {
 									<div className="flex items-start justify-between gap-3">
 										<div>
 											<div className="text-sm font-semibold">
-												{invoiceDocumentLabel(formState.documentType)}
+												{isLedgerExtract
+													? "Ledger source record"
+													: invoiceDocumentLabel(formState.documentType)}
 											</div>
 										</div>
 									</div>
@@ -3563,7 +4137,7 @@ export default function SalesInvoicePage() {
 											</a>
 										</p>
 									) : null}
-									{formMode === "create" && matchingInvoiceSeries ? (
+									{!isHistoricalRecord && formMode === "create" && matchingInvoiceSeries ? (
 										<section className="border-primary/20 bg-primary/5 space-y-3 rounded-md border p-4">
 											<div className="flex flex-wrap items-center justify-between gap-2">
 												<h3 className="text-sm font-semibold">
@@ -3590,13 +4164,16 @@ export default function SalesInvoicePage() {
 											</p>
 										</section>
 									) : null}
-									{formMode === "create" && invoiceSeriesLoading ? (
+									{!isHistoricalRecord && formMode === "create" && invoiceSeriesLoading ? (
 										<p role="status" className="text-muted-foreground text-xs">
 											{matchingInvoiceSeries ? "Refreshing" : "Loading"}{" "}
 											{invoiceDocumentLabel(formState.documentType)} numbering…
 										</p>
 									) : null}
-									{formMode === "create" && invoiceSeriesSetupMessage && !matchingInvoiceSeries ? (
+									{!isHistoricalRecord &&
+									formMode === "create" &&
+									invoiceSeriesSetupMessage &&
+									!matchingInvoiceSeries ? (
 										<div className="space-y-3">
 											<p role="status" className="text-muted-foreground text-sm">
 												{invoiceSeriesSetupMessage}
@@ -3626,10 +4203,81 @@ export default function SalesInvoicePage() {
 										</p>
 									) : null}
 									<div className="bg-muted/30 rounded-md border p-3">
-										{issuingScope &&
-										formState.companyId &&
-										!templateSettingsLoading &&
-										!templateSettingsError ? (
+										{isHistoricalRecord ? (
+											<div className="space-y-3" data-testid="historical-source-summary">
+												<h3 className="font-semibold">Historical Record — Unconfirmed</h3>
+												<p className="text-sm">
+													{formState.evidenceType === "client_ledger_extract"
+														? "Client ledger extract, not an original invoice image."
+														: "Original invoice evidence pending review."}
+												</p>
+												<dl className="space-y-2 text-sm">
+													<div>
+														<dt className="text-muted-foreground">Customer on source</dt>
+														<dd>{formState.customerName || "Not supplied"}</dd>
+													</div>
+													<div>
+														<dt className="text-muted-foreground">
+															{isLedgerExtract
+																? "Source document reference"
+																: "Original official number"}
+														</dt>
+														<dd>{formState.invoiceNo || "Not supplied"}</dd>
+													</div>
+													{isLedgerExtract ? (
+														<div>
+															<dt className="text-muted-foreground">Original document type</dt>
+															<dd>Unconfirmed</dd>
+															<p>
+																{formState.lineItems.length === 1
+																	? "One aggregate ledger record"
+																	: "Aggregate ledger records"}
+																; original invoice itemization unconfirmed.
+															</p>
+															{formState.lineItems.map(line => (
+																<p key={line.id}>
+																	{line.description || "Description not supplied"}
+																</p>
+															))}
+														</div>
+													) : null}
+													<div>
+														<dt className="text-muted-foreground">
+															{formState.evidenceType === "client_ledger_extract"
+																? "Source record date"
+																: "Original invoice date"}
+														</dt>
+														<dd>{formState.transactionDate || "Not supplied"}</dd>
+													</div>
+													<div>
+														<dt className="text-muted-foreground">Source reference</dt>
+														<dd className="break-words">
+															{formState.sourceReference || "Not supplied"}
+														</dd>
+													</div>
+													<div>
+														<dt className="text-muted-foreground">Seller registration on source</dt>
+														<dd>
+															{formState.historicalSellerVatRegistrationType === "non_vat"
+																? "NON-VAT"
+																: formState.historicalSellerVatRegistrationType === "vat"
+																	? "VAT-registered"
+																	: "Unconfirmed"}
+														</dd>
+													</div>
+													<div>
+														<dt className="text-muted-foreground">Recorded amount</dt>
+														<dd>{formatCurrency(editorTotals.totalAmountDue)}</dd>
+													</div>
+												</dl>
+												<p className="text-muted-foreground text-xs">
+													Payment status is unconfirmed. This save does not establish a collection.
+												</p>
+											</div>
+										) : issuingScope &&
+										  formState.companyId &&
+										  !templateSettingsLoading &&
+										  !templateSettingsError ? (
 											<InvoicePdfPreview receipt={draftReceiptPreview} />
 										) : templateSettingsLoading ? (
 											<p role="status">Loading invoice template settings…</p>
@@ -3676,11 +4324,13 @@ export default function SalesInvoicePage() {
 									postMutation.isPending
 								}
 							>
-								{formMode === "edit"
-									? "Save Changes"
-									: formState.salesType === "cash"
-										? "Create Paid Invoice"
-										: "Create Invoice"}
+								{isHistoricalRecord
+									? "Save Historical Draft"
+									: formMode === "edit"
+										? "Save Changes"
+										: formState.salesType === "cash"
+											? "Create Paid Invoice"
+											: "Create Invoice"}
 							</Button>
 						</DialogFooter>
 					</DialogContent>
@@ -3689,9 +4339,19 @@ export default function SalesInvoicePage() {
 				<Dialog open={detailId !== null} onOpenChange={open => !open && setDetailId(null)}>
 					<DialogContent className="flex max-h-[calc(100dvh-1rem)] min-h-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
 						<DialogHeader className="shrink-0 border-b px-4 py-3 pr-10 sm:px-6 sm:py-4 sm:pr-10">
-							<DialogTitle>{documentTitle} Preview</DialogTitle>
+							<DialogTitle>
+								{detailInvoice?.recordOrigin === "historical"
+									? "Historical Source Record"
+									: `${documentTitle} Preview`}
+							</DialogTitle>
 							<DialogDescription>
-								Primary {documentTitle.toLowerCase()} number, BIR details, and line item totals.
+								{detailInvoice?.recordOrigin === "historical" ? (
+									"Source provenance and face amount. Settlement remains unconfirmed until independently established."
+								) : (
+									<>
+										Primary {documentTitle.toLowerCase()} number, BIR details, and line item totals.
+									</>
+								)}
 							</DialogDescription>
 						</DialogHeader>
 
@@ -3706,7 +4366,90 @@ export default function SalesInvoicePage() {
 									Failed to load the invoice preview.
 								</div>
 							) : null}
-							{modalInvoicePreview ? (
+							{detailInvoice?.recordOrigin === "historical" ? (
+								<div className="space-y-3 rounded-md border p-4">
+									<Badge variant="outline">
+										{!isUnconfirmedHistoricalInvoice(detailInvoice)
+											? "Historical evidence reviewed"
+											: "Historical · Unconfirmed"}
+									</Badge>
+									<dl className="space-y-3 text-sm">
+										<div>
+											<dt>Customer on source</dt>
+											<dd>{detailInvoice.sourceCustomerName || "Not supplied"}</dd>
+										</div>
+										<div>
+											<dt>Customer TIN / address</dt>
+											<dd>
+												{detailInvoice.sourceCustomerTin || "Not supplied"} /{" "}
+												{detailInvoice.sourceCustomerAddress || "Not supplied"}
+											</dd>
+										</div>
+										<div>
+											<dt>Evidence type</dt>
+											<dd>
+												{detailInvoice.evidenceType === "client_ledger_extract"
+													? "Client ledger extract, not an original invoice image"
+													: "Original invoice"}
+											</dd>
+										</div>
+										<div>
+											<dt>
+												{detailInvoice.evidenceType === "client_ledger_extract"
+													? "Source document reference"
+													: "Original official number"}
+											</dt>
+											<dd>{detailInvoice.originalInvoiceNo || "Not supplied"}</dd>
+										</div>
+										{detailInvoice.evidenceType === "client_ledger_extract" ? (
+											<div>
+												<dt>Original document type</dt>
+												<dd>Unconfirmed</dd>
+												<p>
+													Original invoice itemization unconfirmed. Only aggregate ledger
+													descriptions and amounts are preserved.
+												</p>
+												{detailInvoice.lineItems.map(line => (
+													<p key={line.id}>{line.description}</p>
+												))}
+											</div>
+										) : null}
+										<div>
+											<dt>Source reference</dt>
+											<dd className="break-words">{detailInvoice.sourceReference}</dd>
+										</div>
+										<div>
+											<dt>
+												{detailInvoice.evidenceType === "client_ledger_extract"
+													? "Source record date"
+													: "Original invoice date"}
+											</dt>
+											<dd>{detailInvoice.transactionDate}</dd>
+										</div>
+										<div>
+											<dt>Seller registration on source</dt>
+											<dd>
+												{detailInvoice.sellerVatRegistrationType === "non_vat"
+													? "NON-VAT"
+													: detailInvoice.sellerVatRegistrationType === "vat"
+														? "VAT-registered"
+														: "Unconfirmed"}
+											</dd>
+										</div>
+										<div>
+											<dt>Recorded amount</dt>
+											<dd>{formatCurrency(detailInvoice.netAmount)}</dd>
+										</div>
+									</dl>
+									<p className="text-muted-foreground text-sm">
+										Payment status:{" "}
+										{detailInvoice.paymentStatus === "unconfirmed"
+											? "Unconfirmed"
+											: detailInvoice.paymentStatus}
+										. Historical evidence is preserved separately from a newly issued invoice.
+									</p>
+								</div>
+							) : modalInvoicePreview ? (
 								<div className="bg-background rounded-lg border p-4">
 									<InvoicePdfPreview
 										invoiceId={detailId ?? undefined}

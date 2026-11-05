@@ -12,7 +12,7 @@ jest.mock("@/modules/v1/payments/payments.service", () => ({ PaymentsService: cl
 
 describe("VAT-exclusive invoice posting", () => {
 	it.each([false, true])(
-		"preserves vatInclusive=%s when recalculating stored lines at posting",
+		"preserves vatInclusive=%s and the recorded additional VAT when recalculating stored lines",
 		async vatInclusive => {
 			const service = new SalesInvoiceOfficialReceiptService(
 				{} as never,
@@ -34,7 +34,11 @@ describe("VAT-exclusive invoice posting", () => {
 				where: jest.fn().mockReturnThis(),
 				orderBy: jest.fn().mockResolvedValue([line]),
 				limit: jest.fn().mockReturnThis(),
-				for: jest.fn().mockResolvedValue([{ id: 1, companyId: "company", status: "draft" }]),
+				for: jest
+					.fn()
+					.mockResolvedValue([
+						{ id: 1, companyId: "company", status: "draft", additionalVat: "12.34" },
+					]),
 			}
 			Object.defineProperty(service, "db", {
 				value: {
@@ -50,7 +54,7 @@ describe("VAT-exclusive invoice posting", () => {
 			const stop = new Error("Stop before database writes")
 			const compute = jest.spyOn(service as any, "computeTotals").mockRejectedValue(stop)
 			await expect(service.post(1)).rejects.toBe(stop)
-			expect(compute).toHaveBeenCalledWith([line], "company", false, true)
+			expect(compute).toHaveBeenCalledWith([line], "company", false, true, "12.34")
 		}
 	)
 })

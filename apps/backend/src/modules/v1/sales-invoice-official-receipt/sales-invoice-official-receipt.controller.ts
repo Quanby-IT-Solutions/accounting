@@ -25,10 +25,21 @@ async function templateResponse<T>(operation: Promise<T>): Promise<T> {
 	} catch (error) {
 		if (error instanceof HttpException) {
 			const status = error.getStatus()
-			if (status === 400 || status === 404) {
-				throw new ORPCError(status === 400 ? "BAD_REQUEST" : "NOT_FOUND", {
-					message: error.message,
-				})
+			if ([400, 401, 403, 404, 409].includes(status)) {
+				throw new ORPCError(
+					status === 401
+						? "UNAUTHORIZED"
+						: status === 403
+							? "FORBIDDEN"
+							: status === 409
+								? "CONFLICT"
+								: status === 400
+									? "BAD_REQUEST"
+									: "NOT_FOUND",
+					{
+						message: error.message,
+					}
+				)
 			}
 		}
 		throw error
@@ -150,7 +161,7 @@ export class SalesInvoiceOfficialReceiptController {
 	@Implement(v1.salesInvoices.preview)
 	async preview(@Session() session: UserSession) {
 		return implement(v1.salesInvoices.preview).handler(async ({ input }) =>
-			this.service.preview(input.id, session.user.id)
+			templateResponse(this.service.preview(input.id, session.user.id))
 		)
 	}
 

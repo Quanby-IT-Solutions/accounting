@@ -54,7 +54,7 @@ function nodes(value) {
 	if (Array.isArray(value)) return value.flatMap(nodes)
 	if (!value || typeof value !== "object" || (value.type === "Dialog" && !value.props.open))
 		return []
-	return [value, ...nodes(value.props?.children)]
+	return [value, ...nodes(value.props?.children), ...nodes(value.props?.headerChildren)]
 }
 function text(value) {
 	if (Array.isArray(value)) return value.map(text).join("")
@@ -133,6 +133,10 @@ async function mount({
 	invoices = [invoice(1)],
 	templateData = settings(companyId, registration),
 	previewData = preview(1, registration),
+	createSucceeds = false,
+	now,
+	paymentRows,
+	customers = [],
 } = {}) {
 	let cursor = 0,
 		effectCursor = 0,
@@ -172,7 +176,7 @@ async function mount({
 		},
 	}
 	const q = data => ({ data, isLoading: false })
-	const records = invoices.map((item, index) => payment(index + 1, item.id))
+	const records = paymentRows ?? invoices.map((item, index) => payment(index + 1, item.id))
 	const state = {
 		templateData,
 		previewData,
@@ -183,10 +187,12 @@ async function mount({
 	const requests = [],
 		hosts = [],
 		downloads = [],
-		mutations = []
+		mutations = [],
+		formattedDates = []
 	const mutation = () => ({
 		mutateAsync: async input => {
 			mutations.push(input)
+			if (createSucceeds) return { id: 99, ...input }
 			throw new Error("Unexpected financial mutation")
 		},
 	})
@@ -241,8 +247,8 @@ async function mount({
 			"@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt": {
 				useSalesInvoicesQuery: () => q(invoices),
 				useSalesInvoiceQuery: id => q(state.invoiceData ?? invoices.find(item => item.id === id)),
-				useSalesInvoicePreviewQuery: id => {
-					requests.push({ preview: id })
+				useSalesInvoicePreviewQuery: (id, enabled) => {
+					requests.push({ preview: id, enabled })
 					return q(state.previewData)
 				},
 				useReceiptTemplateQuery: (id, enabled) => {
@@ -274,7 +280,24 @@ async function mount({
 		},
 		{
 			URLSearchParams,
-			fetch: async () => ({ ok: true, json: async () => ({ records: [] }) }),
+			crypto: { randomUUID: () => "test-receipt" },
+			...(now
+				? {
+						Date: class extends Date {
+							constructor(...args) {
+								super(...(args.length ? args : [now]))
+							}
+							static now() {
+								return new Date(now).getTime()
+							}
+							toLocaleString(locale, options) {
+								formattedDates.push({ value: this.toISOString(), options })
+								return super.toLocaleString(locale, options)
+							}
+						},
+					}
+				: {}),
+			fetch: async () => ({ ok: true, json: async () => ({ records: customers }) }),
 			document: {
 				createElement: () => ({ style: {}, innerHTML: "", querySelector: () => ({}), remove() {} }),
 				body: { appendChild: host => hosts.push(host) },
@@ -301,8 +324,44 @@ async function mount({
 		hosts,
 		downloads,
 		mutations,
+		formattedDates,
 		render,
 		flush,
+		control: id => nodes(tree).find(node => node.props?.id === id),
+		text: () => text(tree),
+		async click(label) {
+			const button = nodes(tree).find(node => node.type === "Button" && text(node) === label)
+			assert.ok(button, `Missing button ${label}`)
+			await button.props.onClick()
+			render()
+			await flush()
+		},
+		async change(id, value) {
+			const control = this.control(id)
+			assert.ok(control, `Missing control ${id}`)
+			control.props.onChange({ target: { value } })
+			render()
+			await flush()
+		},
+		async selectValue(id, value) {
+			const control = nodes(tree).find(
+				node =>
+					node.type === "Select" && nodes(node.props.children).some(child => child.props?.id === id)
+			)
+			assert.ok(control, `Missing select ${id}`)
+			control.props.onValueChange(value)
+			render()
+			await flush()
+		},
+		async scan(fields) {
+			const scanner = nodes(tree).find(node => node.type === "SourceDocumentOcrDialog")
+			assert.ok(scanner)
+			scanner.props.onApply({
+				fields: Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, { value }])),
+			})
+			render()
+			await flush()
+		},
 		async select(index) {
 			const action = nodes(tree).filter(node => node.type === "DataTableRowActions")[index]
 			action.props.onView(action.props.row)
@@ -414,4 +473,235 @@ test("foreign cached invoice data cannot be rendered as a current receipt", asyn
 	assert.equal(page.preview(), undefined)
 	assert.ok(page.requests.every(item => item.template !== "company-a"))
 	assert.equal(page.downloads.length, 0)
+})
+
+test("receipt defaults use the Philippine calendar and submit a selected historical received date", async () => {
+	const page = await mount({
+		createSucceeds: true,
+		now: "2026-11-04T16:30:00.000Z",
+		invoices: [{ ...invoice(1), transactionDate: "2025-01-01" }],
+	})
+	await page.click("Record Payment")
+	assert.equal(page.control("payment-received-date").props.value, "2026-11-05")
+	assert.equal(page.control("payment-received-date").props.max, "2026-11-05")
+	await page.change("payment-received-date", "2025-01-06")
+	assert.equal(page.control("payment-reference").props.value, "")
+	await page.change("payment-reference", "SOURCE-RECEIPT-2361")
+	await page.click("Create Payment")
+	assert.equal(page.mutations.length, 1)
+	assert.equal(page.mutations[0].receivedDate, "2025-01-06")
+	assert.equal(page.mutations[0].salesInvoiceId, 1)
+	assert.equal(page.mutations[0].amountApplied, "100.00")
+	assert.equal(page.mutations[0].referenceNo, "SOURCE-RECEIPT-2361")
+})
+
+test("future and invalid receipt dates never reach the mutation", async () => {
+	const page = await mount({ createSucceeds: true, now: "2026-11-04T16:30:00.000Z" })
+	await page.click("Record Payment")
+	await page.change("payment-received-date", "2026-11-06")
+	await page.click("Create Payment")
+	assert.match(page.text(), /Date received cannot be in the future/)
+	await page.change("payment-received-date", "2026-02-30")
+	await page.click("Create Payment")
+	assert.match(page.text(), /Enter the actual date/)
+	assert.equal(page.mutations.length, 0)
+})
+
+test("OCR preserves the source receipt date in the submitted payment", async () => {
+	const page = await mount({
+		createSucceeds: true,
+		now: "2026-11-04T16:30:00.000Z",
+		invoices: [{ ...invoice(1), transactionDate: "2025-01-01" }],
+	})
+	await page.scan({ receipt_number: "000001", amount: "100.00", document_date: "2025-01-06" })
+	assert.equal(page.control("payment-received-date").props.value, "2025-01-06")
+	await page.click("Create Payment")
+	assert.equal(page.mutations[0].receivedDate, "2025-01-06")
+})
+
+test("OCR with a missing or impossible date requires correction instead of using today", async () => {
+	const page = await mount({ createSucceeds: true, now: "2026-11-04T16:30:00.000Z" })
+	await page.click("Record Payment")
+	for (const date of ["", "2025-02-30"]) {
+		await page.scan({ receipt_number: "000001", amount: "100.00", document_date: date })
+		assert.equal(page.control("payment-received-date").props.value, "")
+		await page.click("Create Payment")
+	}
+	assert.equal(page.mutations.length, 0)
+})
+
+test("collections on confirmed historical invoices show their source instead of rebuilding a tax invoice", async () => {
+	const historical = {
+		...invoice(1),
+		recordOrigin: "historical",
+		originalInvoiceNo: "OLD-1",
+		sourceReference: "Original invoice archive/OLD-1.pdf",
+		sourceCustomerName: "Original customer",
+		evidenceType: "original_invoice",
+		historicalFactsConfirmed: true,
+		historicalReceivableConfirmed: true,
+		customerId: 9,
+	}
+	const page = await mount({
+		invoices: [historical],
+		createSucceeds: true,
+		customers: [{ id: "9", name: "Edited directory customer", tin: "", address: "" }],
+	})
+	await page.click("Record Payment")
+	assert.match(page.text(), /Historical source record/)
+	assert.match(page.text(), /Original invoice archive\/OLD-1.pdf/)
+	assert.match(page.text(), /Original customer/)
+	assert.doesNotMatch(page.text(), /Edited directory customer/)
+	assert.equal(page.control("payment-reference").props.value, "")
+	assert.equal(page.preview(), undefined)
+	assert.ok(page.requests.filter(item => item.preview === 1).every(item => item.enabled === false))
+})
+
+test("unconfirmed historical invoice facts cannot become a customer receipt", async () => {
+	const page = await mount({
+		createSucceeds: true,
+		invoices: [
+			{
+				...invoice(1),
+				recordOrigin: "historical",
+				evidenceType: "client_ledger_extract",
+				historicalFactsConfirmed: false,
+				historicalReceivableConfirmed: false,
+			},
+		],
+	})
+	await page.click("Record Payment")
+	assert.match(page.text(), /No unpaid sales invoices are available/)
+	await page.click("Create Payment")
+	assert.match(page.text(), /Select an issued sales invoice/)
+	assert.equal(page.mutations.length, 0)
+})
+
+test("a historical invoice requires an actual receipt date instead of defaulting to today", async () => {
+	const historical = {
+		...invoice(1),
+		transactionDate: "2025-01-01",
+		recordOrigin: "historical",
+		originalInvoiceNo: "OLD-1",
+		evidenceType: "original_invoice",
+		historicalFactsConfirmed: true,
+		historicalReceivableConfirmed: true,
+	}
+	const page = await mount({
+		createSucceeds: true,
+		now: "2026-11-04T16:30:00.000Z",
+		invoices: [historical],
+	})
+	await page.click("Record Payment")
+	assert.equal(page.control("payment-received-date").props.value, "")
+	await page.change("payment-reference", "ORIGINAL-RECEIPT")
+	await page.click("Create Payment")
+	assert.match(page.text(), /Enter the actual date/)
+	assert.equal(page.mutations.length, 0)
+	await page.change("payment-received-date", "2025-01-06")
+	await page.click("Create Payment")
+	assert.equal(page.mutations[0].receivedDate, "2025-01-06")
+})
+
+test("selecting historical invoices clears only an unverified default receipt date", async () => {
+	const historical = {
+		...invoice(2),
+		transactionDate: "2025-01-01",
+		recordOrigin: "historical",
+		originalInvoiceNo: "OLD-2",
+		evidenceType: "original_invoice",
+		historicalFactsConfirmed: true,
+		historicalReceivableConfirmed: true,
+	}
+	const page = await mount({
+		now: "2026-11-04T16:30:00.000Z",
+		invoices: [{ ...invoice(1), transactionDate: "2025-01-01" }, historical],
+	})
+	await page.click("Record Payment")
+	assert.equal(page.control("payment-received-date").props.value, "2026-11-05")
+	await page.selectValue("payment-sales-invoice", "2")
+	assert.equal(page.control("payment-received-date").props.value, "")
+	await page.change("payment-received-date", "2025-01-06")
+	await page.selectValue("payment-sales-invoice", "1")
+	await page.selectValue("payment-sales-invoice", "2")
+	assert.equal(page.control("payment-received-date").props.value, "2025-01-06")
+	await page.scan({ receipt_number: "000002", document_date: "2025-01-07" })
+	await page.selectValue("payment-sales-invoice", "1")
+	await page.selectValue("payment-sales-invoice", "2")
+	assert.equal(page.control("payment-received-date").props.value, "2025-01-07")
+})
+
+test("backdating requires a real source reference rather than a generated request reference", async () => {
+	const page = await mount({
+		createSucceeds: true,
+		now: "2026-11-04T16:30:00.000Z",
+		invoices: [{ ...invoice(1), transactionDate: "2025-01-01" }],
+	})
+	await page.click("Record Payment")
+	assert.match(page.control("payment-reference").props.value, /^CASH-/)
+	await page.change("payment-received-date", "2025-01-02")
+	await page.click("Create Payment")
+	assert.match(page.text(), /Enter the original receipt or source reference/)
+	assert.equal(page.mutations.length, 0)
+})
+
+test("invoice settlements cannot be dated before the original invoice", async () => {
+	const page = await mount({ createSucceeds: true, now: "2026-11-04T16:30:00.000Z" })
+	await page.click("Record Payment")
+	await page.change("payment-received-date", "2025-01-02")
+	await page.change("payment-reference", "SOURCE-RECEIPT")
+	await page.click("Create Payment")
+	assert.match(page.text(), /cannot precede the linked invoice date/)
+	assert.equal(page.mutations.length, 0)
+})
+
+test("a generated reference cannot retain source confirmation after date and tender changes", async () => {
+	const page = await mount({
+		createSucceeds: true,
+		now: "2026-11-04T16:30:00.000Z",
+		invoices: [{ ...invoice(1), transactionDate: "2025-01-01" }],
+	})
+	await page.click("Record Payment")
+	await page.change("payment-received-date", "2025-01-06")
+	await page.change("payment-reference", "REAL-SOURCE-REF")
+	await page.change("payment-received-date", "2026-11-05")
+	await page.selectValue("payment-tender-type", "card")
+	assert.match(page.control("payment-reference").props.value, /^CARD-/)
+	await page.change("payment-received-date", "2025-01-06")
+	assert.equal(page.control("payment-reference").props.value, "")
+	await page.click("Create Payment")
+	assert.match(page.text(), /Enter the original receipt or source reference/)
+	assert.equal(page.mutations.length, 0)
+})
+
+test("source receipt dates render in Philippine time even when stored at the prior UTC day", async () => {
+	const page = await mount({
+		now: "2026-11-04T16:30:00.000Z",
+		paymentRows: [{ ...payment(1, 1), createdAt: "2025-01-05T16:00:00.000Z" }],
+	})
+	assert.ok(
+		page.formattedDates.some(
+			item => item.value === "2025-01-05T16:00:00.000Z" && item.options.timeZone === "Asia/Manila"
+		)
+	)
+})
+
+test("historical bank collections cannot keep a generated provider label as source data", async () => {
+	const page = await mount({
+		createSucceeds: true,
+		now: "2026-11-04T16:30:00.000Z",
+		invoices: [{ ...invoice(1), transactionDate: "2025-01-01" }],
+	})
+	await page.click("Record Payment")
+	await page.selectValue("payment-tender-type", "bank_transfer")
+	await page.change("payment-reference", "ACTUAL-BANK-REFERENCE")
+	await page.change("payment-received-date", "2025-01-06")
+	assert.equal(page.control("payment-bank").props.value, "")
+	await page.click("Create Payment")
+	assert.match(page.text(), /A bank or payment provider is required/)
+	assert.equal(page.mutations.length, 0)
+	await page.change("payment-bank", "Source Bank")
+	await page.click("Create Payment")
+	assert.equal(page.mutations[0].bankName, "Source Bank")
+	assert.equal(page.mutations[0].receivedDate, "2025-01-06")
 })

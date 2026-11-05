@@ -160,22 +160,47 @@ type InvoicePreviewFields = {
 
 type FormState = {
 	salesInvoiceId: string
+	receivedDate: string
+	receivedDateEntered: boolean
 	tenderType: (typeof modeOfPaymentOptions)[number]
 	amountTendered: string
 	amountApplied: string
 	referenceNo: string
+	referenceEntered: boolean
 	bankName: string
+	bankEntered: boolean
 	notes: string
 }
 
 const EMPTY_FORM: FormState = {
 	salesInvoiceId: "",
+	receivedDate: "",
+	receivedDateEntered: false,
 	tenderType: "cash",
 	amountTendered: "",
 	amountApplied: "",
 	referenceNo: "",
+	referenceEntered: false,
 	bankName: "",
+	bankEntered: false,
 	notes: "",
+}
+
+function receiptToday() {
+	const parts = new Intl.DateTimeFormat("en", {
+		timeZone: "Asia/Manila",
+		year: "numeric",
+		month: "2-digit",
+		day: "2-digit",
+	}).formatToParts(new Date())
+	const part = (type: string) => parts.find(item => item.type === type)?.value ?? ""
+	return `${part("year")}-${part("month")}-${part("day")}`
+}
+
+function validReceiptDate(value: string) {
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+	const date = new Date(`${value}T00:00:00.000Z`)
+	return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
 }
 
 function parseNumeric(value: string | number | undefined) {
@@ -193,7 +218,7 @@ function formatCurrency(value: string | number | undefined) {
 
 function formatDateTime(value: string | null) {
 	if (!value) return "-"
-	return new Date(value).toLocaleString("en-PH")
+	return new Date(value).toLocaleString("en-PH", { timeZone: "Asia/Manila" })
 }
 
 function invoiceDisplayNo(invoice: SalesInvoice) {
@@ -208,8 +233,10 @@ function customerForInvoice(invoice: SalesInvoice | null, customers: CustomerOpt
 }
 
 function customerLabel(invoice: SalesInvoice | null, customers: CustomerOption[]) {
+	if (invoice?.recordOrigin === "historical" && invoice.sourceCustomerName)
+		return invoice.sourceCustomerName
 	const customer = invoice ? customerForInvoice(invoice, customers) : null
-	return customer?.name || "Walk-in Customer"
+	return customer?.name || invoice?.sourceCustomerName || "Walk-in Customer"
 }
 
 function paymentReferenceFor(invoice: SalesInvoice, tenderType: FormState["tenderType"]) {
@@ -349,6 +376,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 	const [paymentMethod, setPaymentMethod] = useState("bank_transfer")
 	const [reference, setReference] = useState("")
 	const paymentRequestReference = useRef("")
+	const [paidAt, setPaidAt] = useState("")
 	const [bankName, setBankName] = useState("")
 	const [notes, setNotes] = useState("")
 	const [proofFile, setProofFile] = useState<File | null>(null)
@@ -364,7 +392,10 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 	const createVoucher = useCreateApVoucherMutation()
 	const invoices = invoicesQuery.data ?? []
 	const payable = invoices.filter(
-		invoice => invoice.paymentStatus === "for_payment" && parseNumeric(invoice.balanceDue) > 0.009
+		invoice =>
+			invoice.postingStatus === "posted" &&
+			invoice.paymentStatus === "for_payment" &&
+			parseNumeric(invoice.balanceDue) > 0.009
 	)
 	const selected = payable.find(invoice => String(invoice.id) === selectedId) ?? null
 	const vouchers = vouchersQuery.data ?? []
@@ -395,6 +426,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 	useEffect(() => {
 		if (searchParams.get("create") !== "1") return
 		paymentRequestReference.current = `PAY-${crypto.randomUUID()}`
+		setPaidAt("")
 		setProofFile(null)
 		setProofInputKey(value => value + 1)
 		setIsOpen(true)
@@ -426,6 +458,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 
 	function openPayment() {
 		paymentRequestReference.current = `PAY-${crypto.randomUUID()}`
+		setPaidAt("")
 		setError(null)
 		const invoice = payable[0]
 		setSelectedId(invoice ? String(invoice.id) : "")
@@ -458,6 +491,14 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 			setError("The payment amount cannot exceed the invoice's remaining balance.")
 			return
 		}
+		if (selected.historicalRecord && !paidAt) {
+			setError("Enter the verified actual payment date for this historical invoice.")
+			return
+		}
+		if (selected.historicalRecord && !reference.trim()) {
+			setError("Enter the verified original payment reference for this historical payment.")
+			return
+		}
 		const invalidProof = proofFile ? validatePaymentProofFile(proofFile) : null
 		if (invalidProof) {
 			setError(invalidProof)
@@ -467,6 +508,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 			supplierInvoiceId: selected.id,
 			amount: parseNumeric(amount),
 			paymentMethod,
+			paidAt: paidAt || undefined,
 			paymentReference:
 				reference.trim() || (paymentRequestReference.current ||= `PAY-${crypto.randomUUID()}`),
 			notes: notes.trim() || undefined,
@@ -617,7 +659,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 												<td className="px-4 py-3 align-top">
 													<div className="font-medium">{voucher.voucherNo}</div>
 													<div className="text-muted-foreground text-xs">
-														{formatDateTime(voucher.createdAt)}
+														{formatDateTime(voucher.paidAt ?? voucher.createdAt)}
 													</div>
 												</td>
 												<td className="px-4 py-3 align-top font-medium">
@@ -771,6 +813,24 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 										</Select>
 									</div>
 									<div className="space-y-2">
+										<Label htmlFor="purchase-payment-date">
+											Actual payment date {selected?.historicalRecord ? "(required)" : "(optional)"}
+										</Label>
+										<Input
+											id="purchase-payment-date"
+											type="date"
+											value={paidAt}
+											disabled={isSubmitting}
+											onChange={event => setPaidAt(event.target.value)}
+										/>
+										<p className="text-muted-foreground text-xs">
+											Use the date funds were actually paid.{" "}
+											{selected?.historicalRecord
+												? "Leave an unverified settlement unrecorded."
+												: "Leave blank for a payment made now."}
+										</p>
+									</div>
+									<div className="space-y-2">
 										<Label htmlFor="purchase-payment-tendered">Amount Tendered</Label>
 										<Input
 											id="purchase-payment-tendered"
@@ -823,7 +883,11 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 										Reference details
 									</div>
 									<div className="space-y-2">
-										<Label htmlFor="purchase-payment-reference">Reference Number</Label>
+										<Label htmlFor="purchase-payment-reference">
+											{selected?.historicalRecord
+												? "Original payment reference (required)"
+												: "Reference Number"}
+										</Label>
 										<Input
 											id="purchase-payment-reference"
 											className="h-10"
@@ -946,7 +1010,11 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 													</div>
 													<div>
 														<div className="text-muted-foreground text-xs">Invoice date</div>
-														<div>{new Date(selected.invoiceDate).toLocaleDateString("en-PH")}</div>
+														<div>
+															{new Date(selected.invoiceDate).toLocaleDateString("en-PH", {
+																timeZone: "Asia/Manila",
+															})}
+														</div>
 													</div>
 												</div>
 												<div className="rounded-lg border p-4">
@@ -1064,15 +1132,12 @@ export function ReceiptsPage() {
 		paymentsQuery.data?.find(payment => payment.id === selectedId) ??
 		null
 	const detailPreviewInvoiceId = matchingPayment?.salesInvoiceId ?? null
-	const previewInvoiceId =
-		isCreateOpen && formState.salesInvoiceId
+	const previewInvoiceId = isCreateOpen
+		? formState.salesInvoiceId
 			? Number(formState.salesInvoiceId)
-			: detailPreviewInvoiceId
+			: null
+		: detailPreviewInvoiceId
 	const detailInvoiceQuery = useSalesInvoiceQuery(
-		previewInvoiceId,
-		typeof previewInvoiceId === "number" && previewInvoiceId > 0
-	)
-	const previewQuery = useSalesInvoicePreviewQuery(
 		previewInvoiceId,
 		typeof previewInvoiceId === "number" && previewInvoiceId > 0
 	)
@@ -1081,6 +1146,18 @@ export function ReceiptsPage() {
 		(!sessionCompanyId || detailInvoiceQuery.data.companyId === sessionCompanyId)
 			? detailInvoiceQuery.data
 			: null
+	const sourceInvoice =
+		matchingDetailInvoice ??
+		companyInvoices.find(invoice => invoice.id === previewInvoiceId) ??
+		null
+	const historicalInvoice = sourceInvoice?.recordOrigin === "historical" ? sourceInvoice : null
+	const previewQuery = useSalesInvoicePreviewQuery(
+		previewInvoiceId,
+		typeof previewInvoiceId === "number" &&
+			previewInvoiceId > 0 &&
+			!!sourceInvoice &&
+			!historicalInvoice
+	)
 	const templateCompanyId =
 		matchingDetailInvoice?.companyId ??
 		companyInvoices.find(invoice => invoice.id === previewInvoiceId)?.companyId ??
@@ -1193,7 +1270,18 @@ export function ReceiptsPage() {
 	const totalChange = payments.reduce((sum, payment) => sum + parseNumeric(payment.changeAmount), 0)
 	const payableInvoices = companyInvoices.filter(invoice => {
 		const closedStatus = ["draft", "voided", "cancelled", "refunded"].includes(invoice.status)
-		return !closedStatus && invoice.paymentStatus !== "paid" && parseNumeric(invoice.balanceDue) > 0
+		const unconfirmedHistory =
+			invoice.recordOrigin === "historical" &&
+			(!invoice.historicalFactsConfirmed ||
+				!invoice.historicalReceivableConfirmed ||
+				invoice.evidenceType !== "original_invoice" ||
+				!invoice.originalInvoiceNo?.trim())
+		return (
+			!closedStatus &&
+			!unconfirmedHistory &&
+			invoice.paymentStatus !== "paid" &&
+			parseNumeric(invoice.balanceDue) > 0
+		)
 	})
 	const invoiceReferenceOptions = payableInvoices
 	const selectedInvoice =
@@ -1203,14 +1291,16 @@ export function ReceiptsPage() {
 	const amountAppliedValue = parseNumeric(formState.amountApplied)
 	const calculatedChange = Math.max(amountTenderedValue - amountAppliedValue, 0)
 	const calculatedRemainingBalance = Math.max(selectedBalanceDue - amountAppliedValue, 0)
-	const paymentMethodNeedsReference = formState.tenderType !== "cash"
+	const historicalReceipt =
+		selectedInvoice?.recordOrigin === "historical" ||
+		(validReceiptDate(formState.receivedDate) && formState.receivedDate < receiptToday())
+	const paymentMethodNeedsProvider = formState.tenderType !== "cash"
+	const paymentMethodNeedsReference = paymentMethodNeedsProvider || historicalReceipt
 	const invoiceById = new Map(companyInvoices.map(invoice => [invoice.id, invoice]))
-	const previewInvoice =
-		matchingDetailInvoice ??
-		companyInvoices.find(invoice => invoice.id === previewInvoiceId) ??
-		null
-	const invoicePreview =
-		previewQuery.data?.invoiceId === previewInvoiceId && previewInvoice
+	const previewInvoice = sourceInvoice
+	const invoicePreview = historicalInvoice
+		? null
+		: previewQuery.data?.invoiceId === previewInvoiceId && previewInvoice
 			? buildInvoicePreviewFromApi(
 					previewQuery.data as typeof previewQuery.data & InvoicePreviewFields,
 					previewInvoice.companyId
@@ -1226,11 +1316,15 @@ export function ReceiptsPage() {
 		setFormError(null)
 		setFormState({
 			...EMPTY_FORM,
+			receivedDate: firstInvoice?.recordOrigin === "historical" ? "" : receiptToday(),
 			salesInvoiceId: firstInvoice ? String(firstInvoice.id) : "",
 			amountTendered: firstInvoice?.balanceDue ?? "",
 			amountApplied: firstInvoice?.balanceDue ?? "",
-			referenceNo: firstInvoice ? paymentReferenceFor(firstInvoice, tenderType) : "",
-			bankName: bankNameForTender(tenderType),
+			referenceNo:
+				firstInvoice && firstInvoice.recordOrigin !== "historical"
+					? paymentReferenceFor(firstInvoice, tenderType)
+					: "",
+			bankName: firstInvoice?.recordOrigin === "historical" ? "" : bankNameForTender(tenderType),
 		})
 		setIsCreateOpen(true)
 	}
@@ -1239,19 +1333,28 @@ export function ReceiptsPage() {
 		const value = (key: string) => result.fields[key]?.value?.trim() ?? ""
 		const amount = (value("amount") || value("total_amount")).replace(/[^\d.-]/g, "")
 		const receiptNo = value("receipt_number")
+		const sourceDate = value("document_date")
+		const receivedDate = validReceiptDate(sourceDate) ? sourceDate : ""
 		const invoiceMatch = (salesInvoicesQuery.data ?? []).find(invoice => {
 			const candidate = invoice as SalesInvoice & { invoiceNo?: string; primaryDocumentNo?: string }
 			return [candidate.invoiceNo, candidate.primaryDocumentNo].some(
 				item => item && item === receiptNo
 			)
 		})
-		setFormError(null)
+		setFormError(
+			sourceDate && !receivedDate
+				? "The scanned receipt date is invalid. Enter the actual date received."
+				: null
+		)
 		setFormState(prev => ({
 			...prev,
+			receivedDate,
+			receivedDateEntered: Boolean(receivedDate),
 			salesInvoiceId: invoiceMatch ? String(invoiceMatch.id) : prev.salesInvoiceId,
 			amountTendered: amount || prev.amountTendered,
 			amountApplied: amount || prev.amountApplied,
 			referenceNo: value("reference_number") || receiptNo || prev.referenceNo,
+			referenceEntered: Boolean(value("reference_number") || receiptNo),
 			notes: [
 				value("customer_name") ? `OCR customer: ${value("customer_name")}` : "",
 				value("customer_tin") ? `TIN: ${value("customer_tin")}` : "",
@@ -1269,10 +1372,33 @@ export function ReceiptsPage() {
 		setFormState(prev => ({
 			...prev,
 			salesInvoiceId: invoiceId,
+			receivedDate: prev.receivedDateEntered
+				? prev.receivedDate
+				: invoice?.recordOrigin === "historical"
+					? ""
+					: receiptToday(),
 			amountTendered: invoice?.balanceDue ?? prev.amountTendered,
 			amountApplied: invoice?.balanceDue ?? prev.amountApplied,
-			referenceNo: invoice ? paymentReferenceFor(invoice, prev.tenderType) : prev.referenceNo,
-			bankName: bankNameForTender(prev.tenderType),
+			referenceNo:
+				invoice?.recordOrigin === "historical" || prev.receivedDate < receiptToday()
+					? prev.referenceEntered
+						? prev.referenceNo
+						: ""
+					: invoice
+						? paymentReferenceFor(invoice, prev.tenderType)
+						: prev.referenceNo,
+			referenceEntered:
+				(invoice?.recordOrigin === "historical" || prev.receivedDate < receiptToday()) &&
+				prev.referenceEntered,
+			bankName:
+				invoice?.recordOrigin === "historical" || prev.receivedDate < receiptToday()
+					? prev.bankEntered
+						? prev.bankName
+						: ""
+					: bankNameForTender(prev.tenderType),
+			bankEntered:
+				(invoice?.recordOrigin === "historical" || prev.receivedDate < receiptToday()) &&
+				prev.bankEntered,
 		}))
 	}
 
@@ -1282,17 +1408,66 @@ export function ReceiptsPage() {
 		setFormState(prev => ({
 			...prev,
 			tenderType,
-			referenceNo: selectedInvoice
-				? paymentReferenceFor(selectedInvoice, tenderType)
-				: prev.referenceNo,
-			bankName: bankNameForTender(tenderType),
+			referenceNo:
+				selectedInvoice?.recordOrigin === "historical" || prev.receivedDate < receiptToday()
+					? prev.referenceEntered
+						? prev.referenceNo
+						: ""
+					: selectedInvoice
+						? paymentReferenceFor(selectedInvoice, tenderType)
+						: prev.referenceNo,
+			referenceEntered:
+				(selectedInvoice?.recordOrigin === "historical" || prev.receivedDate < receiptToday()) &&
+				prev.referenceEntered,
+			bankName:
+				selectedInvoice?.recordOrigin === "historical" || prev.receivedDate < receiptToday()
+					? prev.bankEntered
+						? prev.bankName
+						: ""
+					: bankNameForTender(tenderType),
+			bankEntered:
+				(selectedInvoice?.recordOrigin === "historical" || prev.receivedDate < receiptToday()) &&
+				prev.bankEntered,
+		}))
+	}
+
+	function selectReceivedDate(receivedDate: string) {
+		setFormState(prev => ({
+			...prev,
+			receivedDate,
+			receivedDateEntered: Boolean(receivedDate),
+			...(receivedDate < receiptToday() && !prev.referenceEntered ? { referenceNo: "" } : {}),
+			...(receivedDate < receiptToday() && !prev.bankEntered ? { bankName: "" } : {}),
 		}))
 	}
 
 	async function handleCreate() {
 		setFormError(null)
+		if (!validReceiptDate(formState.receivedDate)) {
+			setFormError("Enter the actual date the payment was received.")
+			return
+		}
+		if (formState.receivedDate > receiptToday()) {
+			setFormError("Date received cannot be in the future.")
+			return
+		}
+		if (historicalReceipt && !formState.receivedDateEntered) {
+			setFormError("Enter the actual date this historical payment was received.")
+			return
+		}
+		if (historicalReceipt && (!formState.referenceEntered || !formState.referenceNo.trim())) {
+			setFormError("Enter the original receipt or source reference for this historical collection.")
+			return
+		}
 		if (!formState.salesInvoiceId.trim()) {
 			setFormError("Select an issued sales invoice with an outstanding balance.")
+			return
+		}
+		if (
+			selectedInvoice?.transactionDate &&
+			formState.receivedDate < selectedInvoice.transactionDate
+		) {
+			setFormError("Date received cannot precede the linked invoice date.")
 			return
 		}
 		if (!formState.tenderType) {
@@ -1319,7 +1494,10 @@ export function ReceiptsPage() {
 			setFormError("A reference number is required for this payment method.")
 			return
 		}
-		if (paymentMethodNeedsReference && !formState.bankName.trim()) {
+		if (
+			paymentMethodNeedsProvider &&
+			(!formState.bankName.trim() || (historicalReceipt && !formState.bankEntered))
+		) {
 			setFormError("A bank or payment provider is required for this payment method.")
 			return
 		}
@@ -1327,6 +1505,7 @@ export function ReceiptsPage() {
 		try {
 			await createMutation.mutateAsync({
 				salesInvoiceId: Number(formState.salesInvoiceId),
+				receivedDate: formState.receivedDate,
 				tenderType: formState.tenderType,
 				amountTendered: formState.amountTendered,
 				amountApplied: formState.amountApplied.trim() || undefined,
@@ -1685,6 +1864,21 @@ export function ReceiptsPage() {
 									<div className="text-muted-foreground text-[11px] font-semibold tracking-[0.12em] uppercase md:col-span-2">
 										Payment entry
 									</div>
+									<div className="space-y-2 md:col-span-2">
+										<Label htmlFor="payment-received-date">Date received</Label>
+										<Input
+											id="payment-received-date"
+											type="date"
+											max={receiptToday()}
+											min={selectedInvoice?.transactionDate ?? undefined}
+											required
+											value={formState.receivedDate}
+											onChange={event => selectReceivedDate(event.target.value)}
+										/>
+										<p className="text-muted-foreground text-xs">
+											Use the actual receipt date from your records, in Philippine time.
+										</p>
+									</div>
 									<div className="space-y-2">
 										<Label htmlFor="payment-tender-type">Mode of Payment</Label>
 										<Select value={formState.tenderType} onValueChange={selectTenderType}>
@@ -1755,14 +1949,21 @@ export function ReceiptsPage() {
 									</div>
 									<div className="space-y-2">
 										<Label htmlFor="payment-reference">
-											Reference Number{paymentMethodNeedsReference ? " *" : ""}
+											{historicalReceipt
+												? "Original receipt / source reference"
+												: "Reference Number"}
+											{paymentMethodNeedsReference ? " *" : ""}
 										</Label>
 										<Input
 											id="payment-reference"
 											className="h-10"
 											value={formState.referenceNo}
 											onChange={event =>
-												setFormState(prev => ({ ...prev, referenceNo: event.target.value }))
+												setFormState(prev => ({
+													...prev,
+													referenceNo: event.target.value,
+													referenceEntered: true,
+												}))
 											}
 											placeholder={
 												paymentMethodNeedsReference
@@ -1773,17 +1974,21 @@ export function ReceiptsPage() {
 									</div>
 									<div className="space-y-2">
 										<Label htmlFor="payment-bank">
-											Bank / Provider{paymentMethodNeedsReference ? " *" : ""}
+											Bank / Provider{paymentMethodNeedsProvider ? " *" : ""}
 										</Label>
 										<Input
 											id="payment-bank"
 											className="h-10"
 											value={formState.bankName}
 											onChange={event =>
-												setFormState(prev => ({ ...prev, bankName: event.target.value }))
+												setFormState(prev => ({
+													...prev,
+													bankName: event.target.value,
+													bankEntered: true,
+												}))
 											}
 											placeholder={
-												paymentMethodNeedsReference
+												paymentMethodNeedsProvider
 													? "Required bank or payment provider"
 													: "Optional for cash"
 											}
@@ -1806,16 +2011,38 @@ export function ReceiptsPage() {
 							<div className="min-h-[520px] rounded-lg border bg-sky-50/60 p-3 dark:bg-sky-950/60">
 								<div className="mb-3 flex items-center justify-between gap-2">
 									<div>
-										<div className="text-sm font-semibold">Invoice Template</div>
+										<div className="text-sm font-semibold">
+											{historicalInvoice ? "Historical source record" : "Invoice Template"}
+										</div>
 										<div className="text-muted-foreground text-xs">
-											Uses the saved template from /accounting/receipt-template.
+											{historicalInvoice
+												? "This collection refers to an existing invoice. Its original tax document is not reissued."
+												: "Uses the saved template from /accounting/receipt-template."}
 										</div>
 									</div>
-									<Badge variant="outline">{receiptTemplate.templateType}</Badge>
+									<Badge variant="outline">
+										{historicalInvoice ? "Historical" : receiptTemplate.templateType}
+									</Badge>
 								</div>
 								<div className="bg-background max-h-[620px] overflow-auto rounded-md p-4">
-									{previewQuery.isLoading && !invoicePreview ? <InvoicePaperSkeleton /> : null}
-									{invoicePreview ? (
+									{historicalInvoice ? (
+										<div className="space-y-3 p-3 text-sm">
+											<div>
+												<div className="text-muted-foreground text-xs">Original invoice number</div>
+												<div>{historicalInvoice.originalInvoiceNo || "Unconfirmed"}</div>
+											</div>
+											<div>
+												<div className="text-muted-foreground text-xs">Source reference</div>
+												<div className="break-words">{historicalInvoice.sourceReference}</div>
+											</div>
+											<div>
+												<div className="text-muted-foreground text-xs">Recorded source amount</div>
+												<div>{formatCurrency(historicalInvoice.netAmount)}</div>
+											</div>
+										</div>
+									) : previewQuery.isLoading && !invoicePreview ? (
+										<InvoicePaperSkeleton />
+									) : invoicePreview ? (
 										<ReceiptDocument receipt={invoicePreview} template={receiptTemplate} />
 									) : !previewQuery.isLoading ? (
 										<div className="text-muted-foreground p-6 text-sm">
