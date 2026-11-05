@@ -1,16 +1,21 @@
+import { ForbiddenException } from "@nestjs/common"
+
 import { requireCompanyActor } from "@/common/security/actor-policy"
+import { assertActionPageAccess } from "@/common/security/page-access"
 
 import { StorageAccessService } from "./storage-access.service"
 import { UploadController } from "./upload.controller"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
 jest.mock("@/common/security/actor-policy", () => ({ requireCompanyActor: jest.fn() }))
+jest.mock("@/common/security/page-access", () => ({ assertActionPageAccess: jest.fn() }))
 jest.mock("@thallesp/nestjs-better-auth", () => ({ Session: () => () => {} }))
 jest.mock("../s3/s3.service", () => ({ S3Service: class {} }))
 const session = { user: { id: "user-a" } } as any
 const foreign = "companies/company-b/profile/22222222-2222-4222-8222-222222222222.png"
 
 function setup() {
+	jest.mocked(assertActionPageAccess).mockReset().mockResolvedValue(undefined)
 	jest
 		.mocked(requireCompanyActor)
 		.mockResolvedValue({ id: "user-a", companyId: "company-a" } as never)
@@ -111,5 +116,85 @@ describe("upload HTTP operations", () => {
 		const result = await controller.uploadSingle(session, valid, "profile")
 		expect(storage.uploadFile).toHaveBeenCalledWith(valid, "companies/company-a/profile")
 		expect(result.url).toBe(`/upload/file?key=${encodeURIComponent(result.key)}`)
+		expect(assertActionPageAccess).not.toHaveBeenCalled()
+	})
+	it("uploads evidence only to the authenticated company after checking the payments workspace grant", async () => {
+		const { controller, storage } = setup()
+		const key = "companies/company-a/payment-proofs/11111111-1111-4111-8111-111111111111.pdf"
+		const bytes = Buffer.from("%PDF-1.4 transfer confirmation")
+		const original = {
+			buffer: bytes,
+			size: bytes.length,
+			mimetype: "application/pdf",
+		} as Express.Multer.File
+		storage.uploadFile.mockResolvedValue({ key, url: "https://storage.example/key" })
+		const result = await controller.uploadSingle(session, original, "payment-proofs")
+		expect(assertActionPageAccess).toHaveBeenCalledWith(
+			{ id: "user-a", companyId: "company-a" },
+			{ routes: ["/accounting/payments"] },
+			{}
+		)
+		expect(storage.uploadFile).toHaveBeenCalledWith(original, "companies/company-a/payment-proofs")
+		expect(result.url).toBe(`/upload/file?key=${encodeURIComponent(key)}`)
+	})
+	it("denies single and batch proof uploads before storage when the payments workspace is unavailable", async () => {
+		for (const operation of ["single", "multiple"]) {
+			const { controller, storage } = setup()
+			jest
+				.mocked(assertActionPageAccess)
+				.mockRejectedValue(new ForbiddenException("Missing payments access"))
+			const bytes = Buffer.from("%PDF-1.4 transfer confirmation")
+			const original = {
+				buffer: bytes,
+				size: bytes.length,
+				mimetype: "application/pdf",
+			} as Express.Multer.File
+			const request =
+				operation === "single"
+					? controller.uploadSingle(session, original, "payment-proofs")
+					: controller.uploadMultiple(session, [original], "payment-proofs")
+			await expect(request).rejects.toMatchObject({ status: 403 })
+			expect(storage.uploadFile).not.toHaveBeenCalled()
+		}
+	})
+	it("validates every proof in a batch before writing the first object", async () => {
+		const { controller, storage } = setup()
+		const pdf = Buffer.from("%PDF-1.4 transfer confirmation")
+		const unsupported = Buffer.from("<script>fake proof</script>")
+		await expect(
+			controller.uploadMultiple(
+				session,
+				[
+					{ buffer: pdf, size: pdf.length, mimetype: "application/pdf" } as Express.Multer.File,
+					{
+						buffer: unsupported,
+						size: unsupported.length,
+						mimetype: "application/pdf",
+					} as Express.Multer.File,
+				],
+				"payment-proofs"
+			)
+		).rejects.toThrow()
+		expect(assertActionPageAccess).toHaveBeenCalledTimes(1)
+		expect(storage.uploadFile).not.toHaveBeenCalled()
+	})
+	it("blocks generic payment-proof reads, presigned URLs, listing and deletion before storage access", async () => {
+		const { controller, storage } = setup()
+		const key = "companies/company-a/payment-proofs/11111111-1111-4111-8111-111111111111.pdf"
+		await expect(controller.getPresignedDownloadUrl(session, key)).rejects.toMatchObject({
+			status: 403,
+		})
+		await expect(controller.getPresignedDownloadUrlByQuery(session, key)).rejects.toMatchObject({
+			status: 403,
+		})
+		await expect(controller.downloadContent(session, key)).rejects.toMatchObject({ status: 403 })
+		await expect(controller.deleteFile(session, key)).rejects.toMatchObject({ status: 403 })
+		await expect(
+			controller.listFiles(session, "companies/company-a/payment-proofs/")
+		).rejects.toMatchObject({ status: 403 })
+		expect(storage.getPresignedDownloadUrl).not.toHaveBeenCalled()
+		expect(storage.getFile).not.toHaveBeenCalled()
+		expect(storage.deleteFile).not.toHaveBeenCalled()
+		expect(storage.listFiles).not.toHaveBeenCalled()
 	})
 })

@@ -196,134 +196,141 @@ export default function Page() {
 				</div>
 			}
 		>
-			<ModuleSection>
-				<div className="mb-4 grid gap-3 md:grid-cols-4">
-					<ModuleMetricCard
-						label="Total Logs"
-						value={stats.total}
-						icon={<HugeiconsIcon icon={Activity02Icon} className="h-5 w-5" />}
-					/>
-					<ModuleMetricCard
-						label="Upsert Actions"
-						value={stats.upserts}
-						icon={<HugeiconsIcon icon={TaskDone02Icon} className="h-5 w-5" />}
-					/>
-					<ModuleMetricCard
-						label="Delete Actions"
-						value={stats.deletes}
-						icon={<HugeiconsIcon icon={Delete02Icon} className="h-5 w-5" />}
-					/>
-					<ModuleMetricCard
-						label="Other Actions"
-						value={stats.other}
-						icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="h-5 w-5" />}
-					/>
-				</div>
-
-				<ModuleSearchFilterRow>
-					<input
-						value={search}
-						onChange={event => setSearch(event.target.value)}
-						placeholder="Search actor, action, module, description"
-						className="rounded-md border px-3 py-2 text-sm md:col-span-2"
-					/>
-					<select
-						value={moduleKey}
-						onChange={event => setModuleKey(event.target.value)}
-						className="rounded-md border px-3 py-2 text-sm"
-					>
-						<option value="">All Modules</option>
-						{availableModules.map(item => (
-							<option key={item} value={item}>
-								{prettyModule(item)}
-							</option>
-						))}
-					</select>
-					<select
-						value={action}
-						onChange={event => setAction(event.target.value)}
-						className="rounded-md border px-3 py-2 text-sm"
-					>
-						<option value="">All Actions</option>
-						{availableActions.map(item => (
-							<option key={item} value={item}>
-								{prettyAction(item)}
-							</option>
-						))}
-					</select>
-				</ModuleSearchFilterRow>
-
-				{loading ? (
-					<div className="p-3">
-						<DataTableSkeleton columnCount={7} rowCount={10} />
+			<div className="space-y-4">
+				<ModuleSection variant="plain">
+					<div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+						<ModuleMetricCard
+							label="Total Logs"
+							value={stats.total}
+							icon={<HugeiconsIcon icon={Activity02Icon} className="h-5 w-5" />}
+						/>
+						<ModuleMetricCard
+							label="Upsert Actions"
+							value={stats.upserts}
+							icon={<HugeiconsIcon icon={TaskDone02Icon} className="h-5 w-5" />}
+						/>
+						<ModuleMetricCard
+							label="Delete Actions"
+							value={stats.deletes}
+							icon={<HugeiconsIcon icon={Delete02Icon} className="h-5 w-5" />}
+						/>
+						<ModuleMetricCard
+							label="Other Actions"
+							value={stats.other}
+							icon={<HugeiconsIcon icon={TimeQuarterPassIcon} className="h-5 w-5" />}
+						/>
 					</div>
-				) : (
-					<ModuleTableShell>
-						(
-						<table className="min-w-full border-collapse text-[15px]">
-							<thead className="dark:bg-muted/35 bg-gray-50">
-								<tr className="border-b">
-									<th className="border-r px-4 py-3 text-left font-semibold">Timestamp</th>
-									<th className="border-r px-4 py-3 text-left font-semibold">Actor</th>
-									<th className="border-r px-4 py-3 text-left font-semibold">Action</th>
-									<th className="border-r px-4 py-3 text-left font-semibold">Module</th>
-									<th className="border-r px-4 py-3 text-left font-semibold">Collection</th>
-									<th className="border-r px-4 py-3 text-left font-semibold">Description</th>
-									<th className="px-4 py-3 text-center font-semibold">Actions</th>
-								</tr>
-							</thead>
-							<tbody>
-								{records.length === 0 && (
-									<tr>
-										<td colSpan={7} className="text-muted-foreground px-4 py-8 text-center text-sm">
-											No audit logs found.
-										</td>
-									</tr>
-								)}
-								{records.map(row => (
-									<tr key={row.id} className="border-b align-top">
-										<td className="border-r px-4 py-4">{formatDateTime(row.createdAt)}</td>
-										<td className="border-r px-4 py-4">{row.actor}</td>
-										<td className="border-r px-4 py-4">
-											<span className="bg-primary/15 text-primary rounded-full px-2.5 py-1 text-xs font-semibold">
-												{prettyAction(row.action)}
-											</span>
-										</td>
-										<td className="border-r px-4 py-4">{prettyModule(row.moduleKey)}</td>
-										<td className="border-r px-4 py-4">{row.collectionKey}</td>
-										<td className="text-muted-foreground border-r px-4 py-4 text-sm">
-											{row.description || "No description"}
-										</td>
-										<td className="px-4 py-4 text-center">
-											<DataTableRowActions
-												row={row}
-												onView={target => setSelectedLog(target)}
-												onEdit={target => setSelectedLog(target)}
-												onDelete={target => setSelectedLog(target)}
-											/>
-										</td>
-									</tr>
-								))}
-							</tbody>
-						</table>
-						)
-					</ModuleTableShell>
-				)}
+				</ModuleSection>
 
-				<ModulePagination
-					page={page}
-					totalPages={totalPages}
-					onPageChange={setPage}
-					pageSize={pageSize}
-					onPageSizeChange={size => {
-						setPageSize(size)
-						setPage(1)
-					}}
-				/>
-				<p className="text-muted-foreground mt-2 text-sm">
-					Showing {records.length} of {total} logs
-				</p>
-			</ModuleSection>
+				<ModuleSection>
+					<ModuleSearchFilterRow>
+						<input
+							value={search}
+							onChange={event => setSearch(event.target.value)}
+							placeholder="Search actor, action, module, description"
+							className="rounded-md border px-3 py-2 text-sm md:col-span-2"
+						/>
+						<select
+							value={moduleKey}
+							onChange={event => setModuleKey(event.target.value)}
+							className="rounded-md border px-3 py-2 text-sm"
+						>
+							<option value="">All Modules</option>
+							{availableModules.map(item => (
+								<option key={item} value={item}>
+									{prettyModule(item)}
+								</option>
+							))}
+						</select>
+						<select
+							value={action}
+							onChange={event => setAction(event.target.value)}
+							className="rounded-md border px-3 py-2 text-sm"
+						>
+							<option value="">All Actions</option>
+							{availableActions.map(item => (
+								<option key={item} value={item}>
+									{prettyAction(item)}
+								</option>
+							))}
+						</select>
+					</ModuleSearchFilterRow>
+
+					{loading ? (
+						<div className="p-3">
+							<DataTableSkeleton columnCount={7} rowCount={10} />
+						</div>
+					) : (
+						<ModuleTableShell>
+							(
+							<table className="min-w-full border-collapse text-[15px]">
+								<thead className="dark:bg-muted/35 bg-gray-50">
+									<tr className="border-b">
+										<th className="border-r px-4 py-3 text-left font-semibold">Timestamp</th>
+										<th className="border-r px-4 py-3 text-left font-semibold">Actor</th>
+										<th className="border-r px-4 py-3 text-left font-semibold">Action</th>
+										<th className="border-r px-4 py-3 text-left font-semibold">Module</th>
+										<th className="border-r px-4 py-3 text-left font-semibold">Collection</th>
+										<th className="border-r px-4 py-3 text-left font-semibold">Description</th>
+										<th className="px-4 py-3 text-center font-semibold">Actions</th>
+									</tr>
+								</thead>
+								<tbody>
+									{records.length === 0 && (
+										<tr>
+											<td
+												colSpan={7}
+												className="text-muted-foreground px-4 py-8 text-center text-sm"
+											>
+												No audit logs found.
+											</td>
+										</tr>
+									)}
+									{records.map(row => (
+										<tr key={row.id} className="border-b align-top">
+											<td className="border-r px-4 py-4">{formatDateTime(row.createdAt)}</td>
+											<td className="border-r px-4 py-4">{row.actor}</td>
+											<td className="border-r px-4 py-4">
+												<span className="bg-primary/15 text-primary rounded-full px-2.5 py-1 text-xs font-semibold">
+													{prettyAction(row.action)}
+												</span>
+											</td>
+											<td className="border-r px-4 py-4">{prettyModule(row.moduleKey)}</td>
+											<td className="border-r px-4 py-4">{row.collectionKey}</td>
+											<td className="text-muted-foreground border-r px-4 py-4 text-sm">
+												{row.description || "No description"}
+											</td>
+											<td className="px-4 py-4 text-center">
+												<DataTableRowActions
+													row={row}
+													onView={target => setSelectedLog(target)}
+													onEdit={target => setSelectedLog(target)}
+													onDelete={target => setSelectedLog(target)}
+												/>
+											</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+							)
+						</ModuleTableShell>
+					)}
+
+					<ModulePagination
+						page={page}
+						totalPages={totalPages}
+						onPageChange={setPage}
+						pageSize={pageSize}
+						onPageSizeChange={size => {
+							setPageSize(size)
+							setPage(1)
+						}}
+					/>
+					<p className="text-muted-foreground mt-2 text-sm">
+						Showing {records.length} of {total} logs
+					</p>
+				</ModuleSection>
+			</div>
 
 			<Dialog open={!!selectedLog} onOpenChange={open => !open && setSelectedLog(null)}>
 				<DialogContent className="sm:max-w-2xl">

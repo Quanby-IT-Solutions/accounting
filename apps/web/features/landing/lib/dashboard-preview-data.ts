@@ -11,12 +11,12 @@ export const dashboardPreviewData: CompanyDashboardViewProps["data"] = {
 	hasTemplate: true,
 	setupCompleted: 5,
 	chart: [
-		{ month: "May", sales: 33120, collections: 28800 },
-		{ month: "Jun", sales: 41280, collections: 36000 },
-		{ month: "Jul", sales: 49280, collections: 41280 },
-		{ month: "Aug", sales: 56000, collections: 46800 },
-		{ month: "Sep", sales: 67200, collections: 53760 },
-		{ month: "Oct", sales: 95840, collections: 59920 },
+		{ month: "Jun 2026", sales: 33120, collections: 28800 },
+		{ month: "Jul 2026", sales: 41280, collections: 36000 },
+		{ month: "Aug 2026", sales: 49280, collections: 41280 },
+		{ month: "Sep 2026", sales: 56000, collections: 46800 },
+		{ month: "Oct 2026", sales: 67200, collections: 53760 },
+		{ month: "Nov 2026", sales: 95840, collections: 59920 },
 	],
 	recentSales: [
 		{
@@ -73,4 +73,4 @@ export const dashboardPreviewData: CompanyDashboardViewProps["data"] = {
 	generatedAt: "2026-10-26T04:00:00.000Z",
 }
 
-export const dashboardPreviewToday = new Date(2026, 9, 26, 12)
+export const dashboardPreviewToday = new Date(2026, 10, 4, 9)

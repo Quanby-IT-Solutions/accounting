@@ -23,7 +23,7 @@ function Table({
 			data-slot="table-container"
 			{...(stackOnSmallScreens ? { sizing, stackOnSmallScreens } : {})}
 			className={cn(
-				"bg-card relative w-full max-w-full min-w-0 overflow-x-auto rounded-lg border",
+				"bg-card relative w-full max-w-full min-w-0 overflow-x-auto rounded-xl border",
 				containerClassName
 			)}
 		>

@@ -2,6 +2,23 @@
 
 @custom-variant dark (&:is(.dark *));
 
+@font-face {
+	font-family: "Workspace Inter";
+	src: url("/fonts/landing/inter-variable.woff2") format("woff2");
+	font-style: normal;
+	font-weight: 100 900;
+	font-display: swap;
+}
+
+.psms-module-page {
+	font-family:
+		"Workspace Inter",
+		-apple-system,
+		BlinkMacSystemFont,
+		"Segoe UI",
+		sans-serif;
+}
+
 :root {
 	color-scheme: light;
 	/* Dominant blue sampled from the QAS logo. */
@@ -10,10 +27,90 @@
 	--brand-gold: #ffc038;
 	--workspace-background: #f5f7fb;
 	--workspace-surface: #ffffff;
+	--workspace-header: #ffffff;
+	--workspace-card-shadow: 0 1px 2px rgb(18 36 64 / 4%), 0 3px 10px rgb(18 36 64 / 2%);
 	--workspace-sidebar: #fafbfd;
 	--workspace-muted: #eef2f8;
 	--workspace-border: #e1e7f0;
 	--workspace-input: #cfd9e8;
+	--type-2xs: 0.625rem;
+	--type-xs: 0.6875rem;
+	--type-sm: 0.75rem;
+	--type-md: 0.8125rem;
+	--type-base: 0.875rem;
+	--type-15: 0.9375rem;
+	--type-lg: 1rem;
+	--type-xl: 1.0625rem;
+	--type-2xl: 1.125rem;
+	--type-3xl: 1.25rem;
+	--type-4xl: 1.5rem;
+	--type-metric: clamp(1.5rem, 1.7vw, 1.875rem);
+	--type-metric-compact: 1.375rem;
+	--type-section: clamp(2.125rem, 3.8vw, 3rem);
+	--type-display: clamp(2.25rem, 4.2vw, 3.625rem);
+	--type-hero: clamp(3.75rem, 7.4vw, 6.25rem);
+	--type-hero-compact: clamp(2.125rem, 8.7vw, 3rem);
+	--landing-hero-band: 72rem;
+	--landing-hero-background:
+		radial-gradient(
+			ellipse 72% 58% at 0% 0%,
+			color-mix(in srgb, var(--brand-gold) 32%, transparent),
+			transparent 64%
+		),
+		radial-gradient(
+			ellipse 68% 52% at 100% 6%,
+			color-mix(in srgb, var(--brand-navy) 16%, transparent),
+			transparent 66%
+		),
+		radial-gradient(
+			ellipse 42% 32% at 76% 38%,
+			color-mix(in srgb, var(--brand-red) 9%, transparent),
+			transparent 72%
+		),
+		linear-gradient(
+			180deg,
+			color-mix(in srgb, var(--brand-navy) 5%, var(--background)) 0%,
+			var(--background) 82%
+		);
+	--landing-shot-shadow: 0 28px 64px -24px var(--shadow-ink);
+	--shadow-ink: color-mix(in srgb, var(--brand-navy) 28%, transparent);
+	--shadow-raise-sm: 0 3px 8px var(--shadow-ink);
+	--marker-ring: inset 0 0 0 1px var(--brand-gold);
+	--dashboard-collections: var(--chart-2);
+	--status-online: var(--chart-2);
+	--status-offline: var(--destructive);
+	--status-checking: var(--muted-foreground);
+	--notification-dot: var(--brand-red);
+	--setup-marker: var(--brand-gold);
+	--setup-marker-foreground: color-mix(in srgb, var(--brand-gold) 38%, var(--foreground));
+	--landing-navy-band: color-mix(in srgb, var(--brand-navy) 82%, var(--auth-command-background));
+	--landing-navy-foreground: var(--auth-rail-foreground);
+	--landing-navy-muted: color-mix(in srgb, var(--auth-rail-foreground) 74%, transparent);
+	--landing-navy-card: color-mix(in srgb, var(--auth-rail-foreground) 8%, transparent);
+	--landing-navy-line: color-mix(in srgb, var(--auth-rail-foreground) 24%, transparent);
+	--landing-cta-background: linear-gradient(
+		100deg,
+		color-mix(in srgb, var(--brand-gold) 62%, var(--background)) 0%,
+		color-mix(in srgb, var(--brand-navy) 22%, var(--background)) 46%,
+		color-mix(in srgb, var(--brand-navy) 78%, var(--background)) 100%
+	);
+	--landing-cta-foreground: var(--brand-navy);
+	--landing-sample-highlight: color-mix(in srgb, var(--brand-gold) 42%, var(--workspace-surface));
+	--landing-dots: radial-gradient(
+		circle,
+		color-mix(in srgb, var(--foreground) 16%, transparent) 1px,
+		transparent 1.15px
+	);
+	--landing-canvas: color-mix(in srgb, var(--muted) 42%, var(--background));
+	--landing-gold-foreground: var(--brand-navy);
+	--landing-rhythm: 1.5rem;
+	--landing-paper: repeating-linear-gradient(
+		to bottom,
+		transparent 0,
+		transparent 1.35rem,
+		color-mix(in srgb, var(--foreground) 7%, transparent) 1.35rem,
+		color-mix(in srgb, var(--foreground) 7%, transparent) calc(1.35rem + 1px)
+	);
 	/* Login surface tokens. Keep the login visual language in the global theme. */
 	/* Quanby Computerized Accounting System login theme: Quanby navy with red and gold accounting accents. */
 	--auth-background: #f4f7fb;
@@ -152,10 +249,43 @@
 	color-scheme: dark;
 	--workspace-background: #0d1522;
 	--workspace-surface: #131e2f;
+	--workspace-header: #131e2f;
 	--workspace-sidebar: #101a29;
+	--workspace-card-shadow: 0 1px 2px rgb(0 0 0 / 15%), 0 3px 10px rgb(0 0 0 / 8%);
 	--workspace-muted: #1c2a3e;
 	--workspace-border: #29384e;
 	--workspace-input: #3b4e69;
+	--landing-hero-background:
+		radial-gradient(
+			ellipse 70% 56% at 0% 0%,
+			color-mix(in srgb, var(--brand-gold) 14%, transparent),
+			transparent 62%
+		),
+		radial-gradient(
+			ellipse 66% 50% at 100% 0%,
+			color-mix(in srgb, var(--brand-navy) 55%, transparent),
+			transparent 64%
+		),
+		radial-gradient(
+			ellipse 38% 28% at 72% 36%,
+			color-mix(in srgb, var(--brand-red) 16%, transparent),
+			transparent 70%
+		),
+		linear-gradient(
+			180deg,
+			color-mix(in srgb, var(--brand-navy) 42%, var(--background)) 0%,
+			var(--background) 84%
+		);
+	--shadow-ink: color-mix(in srgb, var(--brand-navy) 72%, transparent);
+	--setup-marker-foreground: var(--brand-gold);
+	--landing-navy-band: color-mix(in srgb, var(--brand-navy) 55%, var(--background));
+	--landing-cta-background: linear-gradient(
+		100deg,
+		color-mix(in srgb, var(--brand-gold) 24%, var(--background)) 0%,
+		color-mix(in srgb, var(--brand-navy) 48%, var(--background)) 100%
+	);
+	--landing-cta-foreground: var(--foreground);
+	--landing-sample-highlight: color-mix(in srgb, var(--brand-gold) 28%, var(--workspace-surface));
 	--auth-background: #0b1526;
 	--auth-foreground: #edf3fc;
 	--auth-surface: #162338;
@@ -356,11 +486,11 @@
 	}
 
 	.dashboard-login-enter {
-		animation: dashboard-enter 520ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+		animation: page-shell-enter 220ms ease-out both;
 	}
 
 	.dashboard-login-card {
-		animation: dashboard-card-enter 560ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+		animation: none;
 	}
 }
 
@@ -382,26 +512,17 @@
 	}
 }
 
-@keyframes dashboard-enter {
-	from {
-		opacity: 0;
-		transform: translateY(16px);
-	}
-	to {
-		opacity: 1;
-		transform: translateY(0);
-	}
-}
-
-@keyframes dashboard-card-enter {
-	from {
-		opacity: 0;
-		transform: translateY(16px) scale(0.98);
-	}
-	to {
-		opacity: 1;
-		transform: translateY(0) scale(1);
-	}
+/* Workspace content stays still while navigation supplies the motion. These
+   hooks include legacy dashboard cards that still carry hover lift utilities. */
+.psms-module-page
+	:is(
+		[data-slot="card"],
+		[data-page-enter-role="card"],
+		[data-page-enter-role="metric"],
+		[data-page-enter-role="surface"]
+	) {
+	translate: none;
+	scale: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

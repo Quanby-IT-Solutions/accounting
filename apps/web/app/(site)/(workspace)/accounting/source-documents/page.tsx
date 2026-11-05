@@ -23,13 +23,13 @@ export default function SourceDocumentsPage() {
 			title="Source Documents"
 			description="Start with a customer or supplier invoice."
 		>
-			<div className="grid gap-x-10 sm:grid-cols-2">
+			<div className="grid gap-4 sm:grid-cols-2">
 				{sources.map(source => (
 					<Link
 						key={source.title}
 						href={source.href as never}
 						aria-label={`Open ${source.title}`}
-						className="group focus-visible:ring-ring flex items-start justify-between gap-6 border-b py-6 outline-none focus-visible:ring-2"
+						className="group bg-card hover:border-primary/40 focus-visible:ring-ring flex min-w-0 items-start justify-between gap-6 rounded-2xl border p-6 shadow-xs transition-colors outline-none focus-visible:ring-2"
 					>
 						<div>
 							<h2 className="group-hover:text-primary text-base font-semibold">{source.title}</h2>

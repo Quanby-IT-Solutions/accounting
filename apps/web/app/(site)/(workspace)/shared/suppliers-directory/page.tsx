@@ -552,7 +552,7 @@ export default function Page() {
 				</div>
 			</div>
 
-			
+
 			{/* ── Add / Edit Modal ───────────────────────────────────────────────── */}
 			<Dialog open={formOpen} onOpenChange={setFormOpen}>
 				<DialogContent className="scrollbar-track-transparent scrollbar-thumb-primary/50 flex max-h-[90dvh] w-[calc(100%-1rem)] max-w-3xl flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-background p-0 shadow-2xl sm:w-[calc(100%-2rem)]">

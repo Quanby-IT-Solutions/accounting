@@ -6,14 +6,15 @@ import { useRouter } from "next/navigation"
 import {
 	Award,
 	BookOpen,
+	ChartHistogramIcon,
 	ClipboardCheck,
 	ClipboardList,
 	File01Icon,
 	Invoice01Icon,
 	LayoutDashboard,
-	NoteIcon,
 	PlusSignIcon,
 	Settings02Icon,
+	Wallet01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import { flushSync } from "react-dom"
@@ -252,11 +253,11 @@ function getQuanbySections(
 					: []),
 				group("Setup", setup, Settings02Icon),
 				group("Source Documents", sourceDocuments, ClipboardList),
-				group("Payments", payments, NoteIcon),
+				group("Payments", payments, Wallet01Icon),
 				group("Books", books, BookOpen),
-				group("Financial Reports", financialReports, NoteIcon),
+				group("Financial Reports", financialReports, ChartHistogramIcon),
 				group("BIR Compliance", birCompliance, ClipboardCheck),
-				group("BIR Forms", birForms, NoteIcon),
+				group("BIR Forms", birForms, File01Icon),
 			],
 		},
 	]
@@ -273,14 +274,14 @@ function QuickSourceDocumentAction() {
 			description: "Create customer invoices that feed the Sales Book Journal.",
 			manualHref: "/accounting/sales-invoice?create=1",
 			icon: Invoice01Icon,
-			iconClassName: "bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300",
+			iconClassName: styles.sourceInvoiceIcon,
 		},
 		{
 			title: "Purchase Invoice",
 			description: "Create supplier invoices that feed the Purchases Book Journal.",
 			manualHref: "/accounting/accounts-payable?tab=invoices&create=1",
 			icon: File01Icon,
-			iconClassName: "bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300",
+			iconClassName: styles.sourcePurchaseIcon,
 		},
 	] as const
 

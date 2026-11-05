@@ -49,6 +49,10 @@ import {
 	useCreateApVoucherMutation,
 	type ApSupplierInvoice,
 } from "@/features/accounts-payable/api/use-accounts-payable-ap"
+import {
+	createPaymentProofAttachmentUploader,
+	validatePaymentProofFile,
+} from "@/features/accounts-payable/lib/payment-proof-attachment"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	useCreatePaymentMutation,
@@ -347,6 +351,11 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 	const paymentRequestReference = useRef("")
 	const [bankName, setBankName] = useState("")
 	const [notes, setNotes] = useState("")
+	const [proofFile, setProofFile] = useState<File | null>(null)
+	const [proofInputKey, setProofInputKey] = useState(0)
+	const [isSubmitting, setIsSubmitting] = useState(false)
+	const submissionLock = useRef(false)
+	const uploadPaymentProof = useRef(createPaymentProofAttachmentUploader())
 	const [viewInvoice, setViewInvoice] = useState<ApSupplierInvoice | null>(null)
 	const [attachmentPreviewUrl, setAttachmentPreviewUrl] = useState<string | null>(null)
 	const [error, setError] = useState<string | null>(null)
@@ -386,6 +395,8 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 	useEffect(() => {
 		if (searchParams.get("create") !== "1") return
 		paymentRequestReference.current = `PAY-${crypto.randomUUID()}`
+		setProofFile(null)
+		setProofInputKey(value => value + 1)
 		setIsOpen(true)
 		router.replace("/accounting/payments", { scroll: false })
 	}, [router, searchParams])
@@ -423,10 +434,13 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 		setReference("")
 		setBankName("")
 		setNotes("")
+		setProofFile(null)
+		setProofInputKey(value => value + 1)
 		setIsOpen(true)
 	}
 
 	async function submit() {
+		if (submissionLock.current) return
 		if (!selected) {
 			setError("Select an unpaid purchase invoice.")
 			return
@@ -440,21 +454,56 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 			setError("Enter a positive payment amount that does not exceed the amount tendered.")
 			return
 		}
+		if (Number(amount) > parseNumeric(selected.balanceDue) + 0.009) {
+			setError("The payment amount cannot exceed the invoice's remaining balance.")
+			return
+		}
+		const invalidProof = proofFile ? validatePaymentProofFile(proofFile) : null
+		if (invalidProof) {
+			setError(invalidProof)
+			return
+		}
+		const payment = {
+			supplierInvoiceId: selected.id,
+			amount: parseNumeric(amount),
+			paymentMethod,
+			paymentReference:
+				reference.trim() || (paymentRequestReference.current ||= `PAY-${crypto.randomUUID()}`),
+			notes: notes.trim() || undefined,
+			payImmediately: true,
+		}
+		submissionLock.current = true
+		setIsSubmitting(true)
+		let proofUploaded = false
 		try {
 			setError(null)
+			const proof = proofFile ? await uploadPaymentProof.current(proofFile) : null
+			proofUploaded = Boolean(proof)
 			await createVoucher.mutateAsync({
-				supplierInvoiceId: selected.id,
-				amount: parseNumeric(amount),
-				paymentMethod,
-				paymentReference:
-					reference.trim() || (paymentRequestReference.current ||= `PAY-${crypto.randomUUID()}`),
-				notes: notes.trim() || undefined,
-				payImmediately: true,
+				...payment,
+				...(proof
+					? {
+							proofAttachmentKey: proof.key,
+							proofAttachmentFileName: proof.fileName,
+							proofAttachmentMimeType: proof.mimeType,
+							proofAttachmentSize: proof.size,
+						}
+					: {}),
 			})
 			setIsOpen(false)
+			setProofFile(null)
+			setProofInputKey(value => value + 1)
 			await Promise.all([invoicesQuery.refetch(), vouchersQuery.refetch()])
 		} catch (e) {
-			setError(e instanceof Error ? e.message : "Failed to record purchase payment.")
+			const message = e instanceof Error ? e.message : "Failed to record purchase payment."
+			setError(
+				proofUploaded
+					? `${message} Your proof upload is retained. Retry with the same payment details to confirm.`
+					: message
+			)
+		} finally {
+			submissionLock.current = false
+			setIsSubmitting(false)
 		}
 	}
 
@@ -621,7 +670,12 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 						</div>
 					</div>
 				</div>
-				<Dialog open={isOpen} onOpenChange={setIsOpen}>
+				<Dialog
+					open={isOpen}
+					onOpenChange={open => {
+						if (!submissionLock.current) setIsOpen(open)
+					}}
+				>
 					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-6xl">
 						<DialogHeader>
 							<DialogTitle>Record Purchase Payment</DialogTitle>
@@ -637,14 +691,23 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 										Choose an outstanding purchase invoice, then enter how the payment was made.
 									</div>
 								</div>
-								<div className="grid content-start gap-4 md:grid-cols-2">
+								<fieldset
+									disabled={isSubmitting}
+									className="grid min-w-0 content-start gap-4 md:grid-cols-2"
+								>
 									<div className="space-y-2 md:col-span-2">
 										<Label htmlFor="purchase-payment-invoice">Purchase Invoice Reference</Label>
 										<Select
 											value={selectedId}
+											disabled={isSubmitting}
 											onValueChange={value => {
 												const next = value ?? ""
 												const invoice = payable.find(item => String(item.id) === next)
+												if (next !== selectedId) {
+													setProofFile(null)
+													setProofInputKey(value => value + 1)
+													setError(null)
+												}
 												setSelectedId(next)
 												setAmount(invoice?.balanceDue ?? "")
 												setAmountTendered(invoice?.balanceDue ?? "")
@@ -692,6 +755,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 										<Label htmlFor="purchase-payment-method">Mode of Payment</Label>
 										<Select
 											value={paymentMethod}
+											disabled={isSubmitting}
 											onValueChange={value => setPaymentMethod(value ?? "bank_transfer")}
 										>
 											<SelectTrigger id="purchase-payment-method" className="h-10 w-full">
@@ -788,12 +852,66 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 											placeholder="Notes"
 										/>
 									</div>
+									<div className="bg-muted/20 space-y-3 rounded-lg border p-4 md:col-span-2">
+										<div>
+											<Label htmlFor="purchase-payment-proof">Proof of payment (optional)</Label>
+											<p
+												id="purchase-payment-proof-help"
+												className="text-muted-foreground mt-1 text-xs leading-relaxed"
+											>
+												Attach a transfer receipt, deposit slip, or other payment proof. PDF, JPG,
+												PNG, WebP or TIFF, up to 5 MB. It will appear in the Cash Disbursements
+												record.
+											</p>
+										</div>
+										<Input
+											key={proofInputKey}
+											id="purchase-payment-proof"
+											type="file"
+											accept="application/pdf,image/png,image/jpeg,image/webp,image/tiff,.pdf,.png,.jpg,.jpeg,.webp,.tif,.tiff"
+											aria-describedby="purchase-payment-proof-help"
+											onChange={event => {
+												const file = event.target.files?.[0]
+												if (!file) return
+												const invalid = validatePaymentProofFile(file)
+												if (invalid) {
+													setError(invalid)
+													setProofFile(file)
+													return
+												}
+												setError(null)
+												setProofFile(file)
+											}}
+										/>
+										{proofFile ? (
+											<div className="flex items-center justify-between gap-3 text-xs">
+												<span className="min-w-0 break-all">
+													{proofFile.name} · {Math.ceil(proofFile.size / 1024)} KB
+												</span>
+												<Button
+													type="button"
+													variant="ghost"
+													size="sm"
+													onClick={() => {
+														setProofFile(null)
+														setError(null)
+														setProofInputKey(value => value + 1)
+													}}
+												>
+													Remove
+												</Button>
+											</div>
+										) : null}
+									</div>
 									{error && (
-										<div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 md:col-span-2 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
+										<div
+											role="alert"
+											className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 md:col-span-2 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300"
+										>
 											{error}
 										</div>
 									)}
-								</div>
+								</fieldset>
 							</div>
 							<div className="min-h-[520px] rounded-lg border bg-sky-50/60 p-3 dark:bg-sky-950/60">
 								<div className="mb-3 flex items-center justify-between gap-3">
@@ -878,15 +996,20 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 							</div>
 						</div>
 						<DialogFooter>
-							<Button type="button" variant="outline" onClick={() => setIsOpen(false)}>
+							<Button
+								type="button"
+								variant="outline"
+								onClick={() => setIsOpen(false)}
+								disabled={isSubmitting}
+							>
 								Cancel
 							</Button>
 							<Button
 								type="button"
 								onClick={() => void submit()}
-								disabled={createVoucher.isPending || !selected}
+								disabled={isSubmitting || createVoucher.isPending || !selected}
 							>
-								Record Payment
+								{isSubmitting ? "Saving payment…" : "Record Payment"}
 							</Button>
 						</DialogFooter>
 					</DialogContent>
@@ -1426,7 +1549,7 @@ export function ReceiptsPage() {
 																		),
 																},
 																{
-																	label: "File",
+																	label: "Receipt file",
 																	icon: (
 																		<HugeiconsIcon icon={File01Icon} className="mr-2 h-4 w-4" />
 																	),

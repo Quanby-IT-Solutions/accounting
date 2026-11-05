@@ -1,0 +1,14 @@
+/* Metrics follow their available panel width, including when the sidebar is open. */
+:global(.grid):has(> .metric),
+:global(.grid):has(> .metricTrigger) {
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+
+.metric,
+.metricTrigger {
+	min-width: 0;
+}
+
+.metricTrigger {
+	height: 100%;
+}

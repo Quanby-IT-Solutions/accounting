@@ -187,6 +187,16 @@ export const ApVoucherSchema = z.object({
 	status: ApVoucherStatusSchema,
 	paymentMethod: z.string().nullable(),
 	paymentReference: z.string().nullable(),
+	proofAttachmentKey: z.string().nullable().optional(),
+	proofAttachmentFileName: z.string().nullable().optional(),
+	proofAttachmentMimeType: z.string().nullable().optional(),
+	proofAttachmentSize: z
+		.number()
+		.int()
+		.positive()
+		.max(5 * 1024 * 1024)
+		.nullable()
+		.optional(),
 	voucherJournalRef: z.string().nullable(),
 	paymentJournalRef: z.string().nullable(),
 	canonicalJournalEntryId: z.number().int().positive().nullable(),
@@ -202,6 +212,15 @@ export const CreateApVoucherSchema = z.object({
 	amount: z.number().positive().optional(),
 	paymentMethod: z.string().optional(),
 	paymentReference: z.string().optional(),
+	proofAttachmentKey: z.string().min(1).optional(),
+	proofAttachmentFileName: z.string().min(1).optional(),
+	proofAttachmentMimeType: z.string().min(1).optional(),
+	proofAttachmentSize: z
+		.number()
+		.int()
+		.positive()
+		.max(5 * 1024 * 1024)
+		.optional(),
 	// Post the disbursement payment (AP control -> cash/bank) immediately on creation.
 	payImmediately: z.boolean().optional(),
 	notes: z.string().optional(),
@@ -215,6 +234,15 @@ export const PayApVoucherSchema = z.object({
 	amount: z.number().positive().optional(),
 	paymentMethod: z.string().optional(),
 	paymentReference: z.string().optional(),
+	proofAttachmentKey: z.string().min(1).optional(),
+	proofAttachmentFileName: z.string().min(1).optional(),
+	proofAttachmentMimeType: z.string().min(1).optional(),
+	proofAttachmentSize: z
+		.number()
+		.int()
+		.positive()
+		.max(5 * 1024 * 1024)
+		.optional(),
 	actorById: z.string().optional(),
 })
 

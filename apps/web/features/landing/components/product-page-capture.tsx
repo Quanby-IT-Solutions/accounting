@@ -1,23 +1,25 @@
 "use client"
 
+import type { CSSProperties } from "react"
+
 import type { AuthSession } from "@repo/auth"
 
+import { ConnectionStatus } from "@/core/components/header/connection-status"
+import { HeaderSearch } from "@/core/components/header/header-search"
+import { NotificationsModal } from "@/core/components/header/notifications-modal"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { AppSidebar } from "@/core/components/sidebar/app-sidebar"
 import { Badge } from "@/core/components/ui/badge"
-import {
-	Breadcrumb,
-	BreadcrumbItem,
-	BreadcrumbList,
-	BreadcrumbPage,
-} from "@/core/components/ui/breadcrumb"
 import { Separator } from "@/core/components/ui/separator"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/core/components/ui/sidebar"
 import type { SetupProgressState } from "@/core/lib/setup-progress"
 import { ACCOUNTING_MODULES } from "@/features/accounting-fmis/accounting-modules"
 import { CompanyDashboardView } from "@/features/dashboard/components/company-dashboard-view"
+import { dashboardGreeting, dashboardPeriod } from "@/features/dashboard/lib/dashboard-greeting"
+import { PageTourLauncher } from "@/features/page-tour/components/page-tour-launcher"
 import { ReceiptTemplateEditor } from "@/features/sales-invoice-official-receipt/components/receipt-template-editor"
 import { SetupOnboardingProvider } from "@/app/(site)/(workspace)/accounting/components/setup-onboarding-context"
+import shell from "@/app/(site)/(workspace)/workspace-shell.module.css"
 
 import { dashboardPreviewData, dashboardPreviewToday } from "../lib/dashboard-preview-data"
 import { landingInvoiceReceipt, landingInvoiceTemplate } from "../lib/invoice-preview-data"
@@ -49,10 +51,12 @@ const setupState: SetupProgressState = {
 	onboardingFinished: true,
 	skippedSteps: [],
 	setupSteps: { company: true, accounts: true, tax: true, template: true, opening: true },
+	registeredBirForms: ["2550Q", "1601-C"],
 }
 
 const allowedRoutes = [
 	"/dashboard",
+	"/accounting/source-documents",
 	...ACCOUNTING_MODULES.map(module => `/accounting/${module.slug}`),
 	"/accounting/accounts-payable",
 	"/accounting/receipts",
@@ -60,39 +64,58 @@ const allowedRoutes = [
 ]
 
 /** Development-only capture surface using the exact system components and static demo data. */
-export function ProductPageCapture({ page }: { page: "dashboard" | "invoice" }) {
+export function ProductPageCapture({
+	page,
+	animate = false,
+}: {
+	page: "dashboard" | "invoice"
+	animate?: boolean
+}) {
 	const invoice = page === "invoice"
 	return (
-		<div data-product-capture="" className="bg-background text-foreground font-sans">
+		<div data-product-capture="" className={`${shell.workspace} text-foreground font-sans`}>
 			<style>{`
 				body > .fixed.bottom-4.left-4.z-9999, nextjs-portal { display: none !important; }
-				[data-product-capture] *, [data-product-capture] *::before, [data-product-capture] *::after {
+				${
+					!animate
+						? `[data-product-capture] *, [data-product-capture] *::before, [data-product-capture] *::after {
 					animation-duration: 0s !important; transition-duration: 0s !important;
+				}`
+						: ""
 				}
 			`}</style>
 			<SetupOnboardingProvider active={false} initialState={setupState}>
-				<SidebarProvider>
+				<SidebarProvider
+					className={shell.workspace}
+					style={{ "--sidebar-width": "18.5rem" } as CSSProperties}
+				>
 					<AppSidebar session={displaySession} allowedRoutes={allowedRoutes} />
-					<SidebarInset className="max-w-full">
-						<header className="border-border bg-background sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b">
-							<div className="flex w-full min-w-0 items-center justify-between gap-3 px-6">
-								<div className="flex min-w-0 items-center gap-2">
-									<SidebarTrigger className="-ml-1 shrink-0" />
+					<SidebarInset className={shell.inset}>
+						<header className={shell.header}>
+							<div className={shell.headerInner}>
+								<div className={shell.context}>
+									<SidebarTrigger className={shell.sidebarTrigger} />
 									<Separator
 										orientation="vertical"
-										className="mr-1 h-4 data-[orientation=vertical]:w-px"
+										className="mr-1 hidden h-4 data-[orientation=vertical]:w-px sm:block"
 									/>
-									<Breadcrumb>
-										<BreadcrumbList>
-											<BreadcrumbItem>
-												<BreadcrumbPage>
-													{invoice ? "Invoice Template" : "Dashboard"}
-												</BreadcrumbPage>
-											</BreadcrumbItem>
-										</BreadcrumbList>
-									</Breadcrumb>
+									<div className={shell.pageContext}>
+										<span className={shell.workspaceLabel}>Workspace</span>
+										<span className={shell.crumbSlash} aria-hidden="true">
+											/
+										</span>
+										<span>{invoice ? "Invoice Template" : "Dashboard"}</span>
+									</div>
 								</div>
-								<Badge variant="outline">Demonstration company</Badge>
+								<div className={shell.search}>
+									<HeaderSearch />
+								</div>
+								<div className={shell.actions}>
+									<ConnectionStatus />
+									<PageTourLauncher userId={displaySession.user.id} companyId="landing-demo" />
+									<NotificationsModal />
+									<Badge variant="outline">Demonstration company</Badge>
+								</div>
 							</div>
 						</header>
 						{invoice ? (
@@ -115,13 +138,15 @@ export function ProductPageCapture({ page }: { page: "dashboard" | "invoice" }) 
 								/>
 							</PsmsModulePage>
 						) : (
-							<CompanyDashboardView
-								activeRole="accountant"
-								roleLabel="Welcome back Demo accountant!"
-								roleDescription="Welcome to Quanby Computerized Accounting System. Manage your company’s accounting, invoices, collections, and reports."
-								data={dashboardPreviewData}
-								today={dashboardPreviewToday}
-							/>
+							<div className={shell.content}>
+								<CompanyDashboardView
+									activeRole="accountant"
+									roleLabel={dashboardGreeting(dashboardPreviewToday, "Demo accountant")}
+									roleDescription={dashboardPeriod(dashboardPreviewToday)}
+									data={dashboardPreviewData}
+									today={dashboardPreviewToday}
+								/>
+							</div>
 						)}
 					</SidebarInset>
 				</SidebarProvider>

@@ -473,8 +473,8 @@ export function calculateAdjustedBirDeadline(
 	]
 	out.warnings.push(
 		input.locality
-			? `Local preview scope: ${ 
-					LOCAL_HOLIDAY_SCOPES.find(scope => scope.id === input.locality)!.coverage 
+			? `Local preview scope: ${
+					LOCAL_HOLIDAY_SCOPES.find(scope => scope.id === input.locality)!.coverage
 					}. Confirm applicability to the filing/payment location; this does not change the company address or RDO.`
 			: "No local holiday scope selected. Only national holidays are applied; unlisted locations require review."
 	)

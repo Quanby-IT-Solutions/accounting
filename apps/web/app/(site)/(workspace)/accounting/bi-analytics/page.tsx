@@ -1379,11 +1379,8 @@ export default function BiAnalyticsPage() {
 
 				<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
 					{executiveMetrics.map(metric => (
-						<Card
-							key={metric.label}
-							className="rounded-none border-0 border-b bg-transparent shadow-none"
-						>
-							<CardContent className="space-y-3 px-0 py-4">
+						<Card key={metric.label}>
+							<CardContent className="space-y-4">
 								<div className="flex items-start justify-between gap-3">
 									<div>
 										<p className="text-muted-foreground text-sm">{metric.label}</p>

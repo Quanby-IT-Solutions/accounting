@@ -1515,6 +1515,7 @@ export default function SalesInvoicePage() {
 	const modalInvoicePreview =
 		selectedPreview ?? (detailInvoice ? buildInvoicePreviewFromInvoice(detailInvoice) : null)
 	const isInvoiceDataLoading = invoicesQuery.isLoading
+	const invoiceListUnavailable = invoicesQuery.isError && invoicesQuery.data === undefined
 	const totalSales = rawInvoices.reduce((sum, invoice) => sum + Number(invoice.netAmount), 0)
 	const totalBalance = rawInvoices.reduce((sum, invoice) => sum + Number(invoice.balanceDue), 0)
 	const draftCount = rawInvoices.filter(invoice => invoice.status === "draft").length
@@ -2300,35 +2301,65 @@ export default function SalesInvoicePage() {
 			}
 		>
 			<div className="space-y-4">
-				<FinanceSummaryStrip
-					variant="cards"
-					items={[
-						{
-							label: "Total Invoiced",
-							value: isInvoiceDataLoading ? (
-								<Skeleton className="h-6 w-28" />
-							) : (
-								formatCurrency(totalSales)
-							),
-						},
-						{
-							label: "Outstanding",
-							value: isInvoiceDataLoading ? (
-								<Skeleton className="h-6 w-28" />
-							) : (
-								formatCurrency(totalBalance)
-							),
-						},
-						{
-							label: "Submitted",
-							value: isInvoiceDataLoading ? <Skeleton className="h-6 w-28" /> : submittedCount,
-						},
-						{
-							label: "Drafts",
-							value: isInvoiceDataLoading ? <Skeleton className="h-6 w-28" /> : draftCount,
-						},
-					]}
-				/>
+				{invoicesQuery.isError ? (
+					<div
+						role="alert"
+						className="border-destructive/30 bg-card flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between"
+					>
+						<div className="space-y-1 text-sm">
+							<p className="font-semibold">
+								{invoiceListUnavailable
+									? "Invoice records could not be loaded."
+									: "Invoice records could not be refreshed."}
+							</p>
+							<p className="text-muted-foreground">
+								{invoiceListUnavailable
+									? "Check your connection and retry loading your records."
+									: "Showing the last loaded records. Totals and statuses may be out of date."}
+							</p>
+						</div>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							disabled={invoicesQuery.isFetching}
+							onClick={() => void invoicesQuery.refetch()}
+						>
+							{invoicesQuery.isFetching ? "Retrying…" : "Retry invoices"}
+						</Button>
+					</div>
+				) : null}
+				{!invoiceListUnavailable ? (
+					<FinanceSummaryStrip
+						variant="cards"
+						items={[
+							{
+								label: "Total Invoiced",
+								value: isInvoiceDataLoading ? (
+									<Skeleton className="h-6 w-28" />
+								) : (
+									formatCurrency(totalSales)
+								),
+							},
+							{
+								label: "Outstanding",
+								value: isInvoiceDataLoading ? (
+									<Skeleton className="h-6 w-28" />
+								) : (
+									formatCurrency(totalBalance)
+								),
+							},
+							{
+								label: "Submitted",
+								value: isInvoiceDataLoading ? <Skeleton className="h-6 w-28" /> : submittedCount,
+							},
+							{
+								label: "Drafts",
+								value: isInvoiceDataLoading ? <Skeleton className="h-6 w-28" /> : draftCount,
+							},
+						]}
+					/>
+				) : null}
 
 				<div className="space-y-4">
 					<SourceDocumentToolbar
@@ -2336,7 +2367,9 @@ export default function SalesInvoicePage() {
 						search={search}
 						onSearchChange={setSearch}
 						placeholder="Invoice no., transaction no., or customer"
-						countLabel={`${invoices.length} invoices`}
+						countLabel={
+							invoiceListUnavailable ? "Records unavailable" : `${invoices.length} invoices`
+						}
 						onReset={
 							search || statusFilter !== "all" || dateFrom || dateTo
 								? () => {
@@ -2614,7 +2647,14 @@ export default function SalesInvoicePage() {
 											</TableRow>
 										)
 									})}
-							{!isInvoiceDataLoading && invoices.length === 0 ? (
+							{invoiceListUnavailable ? (
+								<TableRow>
+									<TableCell colSpan={8} className="text-muted-foreground h-24 text-center">
+										Invoice records are currently unavailable. Use Retry invoices to load them.
+									</TableCell>
+								</TableRow>
+							) : null}
+							{!isInvoiceDataLoading && !invoiceListUnavailable && invoices.length === 0 ? (
 								<TableRow>
 									<TableCell colSpan={8} className="text-muted-foreground h-24 text-center">
 										No {documentTitle.toLowerCase()} records found.
@@ -2623,7 +2663,9 @@ export default function SalesInvoicePage() {
 							) : null}
 						</TableBody>
 					</Table>
-					<RecordPagination {...invoicePagination} itemLabel={documentTitle.toLowerCase()} />
+					{!invoiceListUnavailable ? (
+						<RecordPagination {...invoicePagination} itemLabel={documentTitle.toLowerCase()} />
+					) : null}
 				</div>
 
 				<Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>

@@ -10,6 +10,13 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import {
+	Card,
+	CardContent,
+	CardDescription,
+	CardHeader,
+	CardTitle,
+} from "@/core/components/ui/card"
+import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
@@ -212,112 +219,122 @@ export default function AuditTrailPage() {
 			}
 		>
 			<div className="space-y-4">
-				<div className="grid gap-3 border-b pb-4 sm:grid-cols-2 lg:grid-cols-4">
-					<div className="sm:col-span-2">
-						<Label>Search all audit evidence</Label>
-						<Input
-							className="mt-1.5"
-							value={search}
-							onChange={event => setSearch(event.target.value)}
-							placeholder="Activity, user, source number, or value"
-						/>
-					</div>
-					<div>
-						<Label>Source / reference</Label>
-						<Input
-							className="mt-1.5"
-							value={reference}
-							onChange={event => setReference(event.target.value)}
-							placeholder="SI-2026-0001"
-						/>
-					</div>
-					<div>
-						<Label>Module</Label>
-						<Select value={module} onValueChange={value => setModule(value ?? ALL)}>
-							<SelectTrigger className="mt-1.5 w-full">
-								<SelectValue>
-									{module === ALL ? "All modules" : module.replaceAll("_", " ")}
-								</SelectValue>
-							</SelectTrigger>
-							<SelectContent>
-								<SelectItem value={ALL}>All modules</SelectItem>
-								{modules.map(item => (
-									<SelectItem key={item} value={item}>
-										{item}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
-					</div>
-					<div>
-						<Label>Action</Label>
-						<Select value={action} onValueChange={value => setAction(value ?? ALL)}>
-							<SelectTrigger className="mt-1.5 w-full">
-								<SelectValue>
-									{action === ALL ? "All actions" : action.replaceAll("_", " ")}
-								</SelectValue>
-							</SelectTrigger>
-							<SelectContent>
-								<SelectItem value={ALL}>All actions</SelectItem>
-								{actionOptions.map(item => (
-									<SelectItem key={item} value={item}>
-										{item}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
-					</div>
-					<div>
-						<Label>Role</Label>
-						<Select value={role} onValueChange={value => setRole(value ?? ALL)}>
-							<SelectTrigger className="mt-1.5 w-full">
-								<SelectValue>{role === ALL ? "All roles" : role.replaceAll("_", " ")}</SelectValue>
-							</SelectTrigger>
-							<SelectContent>
-								<SelectItem value={ALL}>All roles</SelectItem>
-								<SelectItem value="super_administrator">Super administrator</SelectItem>
-							</SelectContent>
-						</Select>
-					</div>
-					<div>
-						<Label>Branch ID</Label>
-						<Input
-							className="mt-1.5"
-							inputMode="numeric"
-							value={branchId}
-							onChange={event => setBranchId(event.target.value.replace(/\D/g, ""))}
-							placeholder="All branches"
-						/>
-					</div>
-					<div>
-						<Label>Terminal ID</Label>
-						<Input
-							className="mt-1.5"
-							inputMode="numeric"
-							value={terminalId}
-							onChange={event => setTerminalId(event.target.value.replace(/\D/g, ""))}
-							placeholder="All terminals"
-						/>
-					</div>
-					<div>
-						<Label>From (Asia/Manila)</Label>
-						<Input
-							className="mt-1.5"
-							type="date"
-							value={dateFrom}
-							onChange={event => setDateFrom(event.target.value)}
-						/>
-					</div>
-					<div>
-						<Label>To (Asia/Manila)</Label>
-						<Input
-							className="mt-1.5"
-							type="date"
-							value={dateTo}
-							onChange={event => setDateTo(event.target.value)}
-						/>
-					</div>
-				</div>
+				<Card>
+					<CardHeader>
+						<CardTitle>Filter audit activity</CardTitle>
+						<CardDescription>
+							Narrow the activity log by source, role, location, or date.
+						</CardDescription>
+					</CardHeader>
+					<CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+						<div className="sm:col-span-2">
+							<Label>Search all audit evidence</Label>
+							<Input
+								className="mt-1.5"
+								value={search}
+								onChange={event => setSearch(event.target.value)}
+								placeholder="Activity, user, source number, or value"
+							/>
+						</div>
+						<div>
+							<Label>Source / reference</Label>
+							<Input
+								className="mt-1.5"
+								value={reference}
+								onChange={event => setReference(event.target.value)}
+								placeholder="SI-2026-0001"
+							/>
+						</div>
+						<div>
+							<Label>Module</Label>
+							<Select value={module} onValueChange={value => setModule(value ?? ALL)}>
+								<SelectTrigger className="mt-1.5 w-full">
+									<SelectValue>
+										{module === ALL ? "All modules" : module.replaceAll("_", " ")}
+									</SelectValue>
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value={ALL}>All modules</SelectItem>
+									{modules.map(item => (
+										<SelectItem key={item} value={item}>
+											{item}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+						<div>
+							<Label>Action</Label>
+							<Select value={action} onValueChange={value => setAction(value ?? ALL)}>
+								<SelectTrigger className="mt-1.5 w-full">
+									<SelectValue>
+										{action === ALL ? "All actions" : action.replaceAll("_", " ")}
+									</SelectValue>
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value={ALL}>All actions</SelectItem>
+									{actionOptions.map(item => (
+										<SelectItem key={item} value={item}>
+											{item}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+						<div>
+							<Label>Role</Label>
+							<Select value={role} onValueChange={value => setRole(value ?? ALL)}>
+								<SelectTrigger className="mt-1.5 w-full">
+									<SelectValue>
+										{role === ALL ? "All roles" : role.replaceAll("_", " ")}
+									</SelectValue>
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value={ALL}>All roles</SelectItem>
+									<SelectItem value="super_administrator">Super administrator</SelectItem>
+								</SelectContent>
+							</Select>
+						</div>
+						<div>
+							<Label>Branch ID</Label>
+							<Input
+								className="mt-1.5"
+								inputMode="numeric"
+								value={branchId}
+								onChange={event => setBranchId(event.target.value.replace(/\D/g, ""))}
+								placeholder="All branches"
+							/>
+						</div>
+						<div>
+							<Label>Terminal ID</Label>
+							<Input
+								className="mt-1.5"
+								inputMode="numeric"
+								value={terminalId}
+								onChange={event => setTerminalId(event.target.value.replace(/\D/g, ""))}
+								placeholder="All terminals"
+							/>
+						</div>
+						<div>
+							<Label>From (Asia/Manila)</Label>
+							<Input
+								className="mt-1.5"
+								type="date"
+								value={dateFrom}
+								onChange={event => setDateFrom(event.target.value)}
+							/>
+						</div>
+						<div>
+							<Label>To (Asia/Manila)</Label>
+							<Input
+								className="mt-1.5"
+								type="date"
+								value={dateTo}
+								onChange={event => setDateTo(event.target.value)}
+							/>
+						</div>
+					</CardContent>
+				</Card>
 
 				{error ? (
 					<div className="border-destructive/30 bg-destructive/5 text-destructive rounded-lg border p-3 text-sm">

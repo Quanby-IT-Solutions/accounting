@@ -1,16 +1,38 @@
 .workspace {
 	--card: var(--workspace-surface);
+	--card-foreground: var(--foreground);
 	--sidebar: var(--workspace-sidebar);
 	--muted: var(--workspace-muted);
 	--border: var(--workspace-border);
 	--input: var(--workspace-input);
 	--sidebar-border: var(--workspace-border);
+	--shadow-xs: var(--workspace-card-shadow);
 	background: var(--workspace-background);
+	font-family:
+		"Workspace Inter",
+		-apple-system,
+		BlinkMacSystemFont,
+		"Segoe UI",
+		sans-serif;
 }
 
 .inset {
+	--background: var(--workspace-background);
 	max-width: 100%;
+	border-radius: 0;
 	background: var(--workspace-background);
+	box-shadow: none;
+}
+
+.inset :global(.psms-summary-card) {
+	background: var(--card);
+	box-shadow: var(--workspace-card-shadow);
+}
+
+.inset :global([data-slot="table-container"]) {
+	border-color: var(--workspace-border);
+	background: var(--card);
+	box-shadow: var(--workspace-card-shadow);
 }
 
 .header {
@@ -22,18 +44,17 @@
 	flex-shrink: 0;
 	align-items: center;
 	border-bottom: 1px solid var(--workspace-border);
-	background: color-mix(in srgb, var(--workspace-surface) 96%, transparent);
-	backdrop-filter: blur(16px);
+	background: var(--workspace-header);
 }
 
 .headerInner {
-	display: flex;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(12rem, 28rem) minmax(0, 1fr);
 	width: 100%;
 	min-width: 0;
 	align-items: center;
-	justify-content: space-between;
-	gap: 20px;
-	padding: 10px 28px;
+	gap: 1rem;
+	padding: 0.65rem 1.5rem;
 }
 
 .context {
@@ -50,29 +71,43 @@
 	flex-shrink: 0;
 	border: 1px solid var(--workspace-border);
 	border-radius: 10px;
+	background: var(--workspace-sidebar);
 	color: var(--muted-foreground);
 }
 
 .pageContext {
 	display: flex;
 	min-width: 0;
-	flex-direction: column;
-	gap: 3px;
+	align-items: center;
+	gap: 0.4rem;
 }
 
-.workspaceLabel {
+.workspaceLabel,
+.crumbSlash {
 	color: var(--muted-foreground);
-	font-size: 10px;
+	font-size: var(--type-sm);
 	font-weight: 500;
 	line-height: 1.2;
-	letter-spacing: 0.04em;
+}
+
+.search {
+	width: 100%;
+	min-width: 0;
+	justify-self: center;
+}
+
+.search > div {
+	max-width: none;
+	flex: none;
+	width: 100%;
 }
 
 .actions {
 	display: flex;
 	flex-shrink: 0;
 	align-items: center;
-	gap: 8px;
+	justify-self: end;
+	gap: 0.5rem;
 }
 
 .actions [data-tour-launcher] {
@@ -90,11 +125,11 @@
 	scroll-margin-top: 84px;
 }
 
-.content > :global(.psms-module-page) {
+.content :global(.psms-module-page) {
 	width: 100%;
 	max-width: 1760px;
 	margin-inline: auto;
-	padding: 28px;
+	padding: 28px 32px 40px;
 }
 
 .skipLink {
@@ -107,7 +142,7 @@
 	background: var(--primary);
 	padding: 10px 16px;
 	color: var(--primary-foreground);
-	font-size: 14px;
+	font-size: var(--type-base);
 	font-weight: 600;
 }
 
@@ -117,16 +152,15 @@
 	outline-offset: 3px;
 }
 
-@media (min-width: 1280px) {
-	.context {
-		max-width: 34%;
-	}
-}
-
 @media (max-width: 1279px) {
 	.headerInner {
-		gap: 12px;
-		padding-inline: 24px;
+		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+		gap: 0.75rem;
+		padding-inline: 1.25rem;
+	}
+
+	.search {
+		width: auto;
 	}
 }
 
@@ -148,8 +182,8 @@
 		gap: 4px;
 	}
 
-	.content > :global(.psms-module-page) {
-		padding: 22px 16px;
+	.content :global(.psms-module-page) {
+		padding: 20px 16px 32px;
 	}
 }
 
@@ -162,7 +196,8 @@
 		display: none;
 	}
 
-	.workspaceLabel {
+	.workspaceLabel,
+	.crumbSlash {
 		display: none;
 	}
 

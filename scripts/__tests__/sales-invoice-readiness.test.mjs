@@ -105,6 +105,7 @@ async function mount({
 	seriesStatus = series ? 200 : 404,
 	isAdmin = true,
 	invoices = [],
+	invoicesQueryState = {},
 	branches = [],
 	terminals = [],
 	items = [],
@@ -159,6 +160,7 @@ async function mount({
 	const calls = [],
 		writes = []
 	let templateRefetches = 0
+	let invoiceRefetches = 0
 	async function fetch(url, options = {}) {
 		if (options.method && options.method !== "GET") writes.push({ url, options })
 		assert.equal(
@@ -206,7 +208,17 @@ async function mount({
 		await templateQueryState.refetch?.()
 	}
 	const api = {
-		useSalesInvoicesQuery: () => ({ data: invoices, isLoading: false }),
+		useSalesInvoicesQuery: () => ({
+			data: invoices,
+			isLoading: false,
+			isError: false,
+			isFetching: false,
+			...invoicesQueryState,
+			refetch: async () => {
+				invoiceRefetches++
+				await invoicesQueryState.refetch?.()
+			},
+		}),
 		useSalesInvoiceQuery: emptyQuery,
 		useSalesInvoicePreviewQuery: emptyQuery,
 		useReceiptTemplateQuery: companyId => ({
@@ -315,6 +327,9 @@ async function mount({
 		get templateRefetches() {
 			return templateRefetches
 		},
+		get invoiceRefetches() {
+			return invoiceRefetches
+		},
 		render,
 		flush,
 		saveNumbering,
@@ -379,6 +394,15 @@ async function mount({
 			assert.ok(button, "failed settings can be retried without leaving the invoice")
 			button.props.onClick()
 			render()
+			await flush()
+		},
+		async retryInvoices() {
+			const button = nodes(tree).find(
+				node => node.type === "Button" && text(node) === "Retry invoices"
+			)
+			assert.ok(button, "failed invoice reads can be retried")
+			assert.equal(button.props.disabled, false)
+			button.props.onClick()
 			await flush()
 		},
 		async retryNumbering() {
@@ -976,6 +1000,61 @@ const numberedInvoice = {
 		},
 	],
 }
+
+test("a failed initial invoice read shows a safe retry state instead of zero totals or an empty register", async () => {
+	const query = {
+		data: undefined,
+		isError: true,
+		error: new Error("SELECT private_column FROM private_table failed"),
+	}
+	const page = await mount({ invoicesQueryState: query })
+	assert.match(page.text(), /Invoice records could not be loaded/)
+	assert.doesNotMatch(page.text(), /private_column|private_table|No invoice records found/)
+	assert.equal(
+		page.nodes().some(node => node.type === "FinanceSummaryStrip"),
+		false
+	)
+	assert.equal(
+		page.nodes().some(node => node.type === "RecordPagination"),
+		false
+	)
+	assert.equal(
+		page.nodes().find(node => node.type === "SourceDocumentToolbar").props.countLabel,
+		"Records unavailable"
+	)
+	query.refetch = () => {
+		query.data = [numberedInvoice]
+		query.isError = false
+	}
+	await page.retryInvoices()
+	assert.equal(page.invoiceRefetches, 1)
+	assert.match(page.text(), /000128/)
+	assert.doesNotMatch(page.text(), /Invoice records could not be loaded/)
+	assert.ok(page.nodes().some(node => node.type === "FinanceSummaryStrip"))
+	assert.equal(page.writes.length, 0, "retrying a read cannot create or replace invoices")
+})
+
+test("a failed invoice refresh keeps cached records and totals visible with a stale-data notice", async () => {
+	const query = { isError: true, isFetching: false }
+	const page = await mount({ invoices: [numberedInvoice], invoicesQueryState: query })
+	assert.match(page.text(), /Invoice records could not be refreshed/)
+	assert.match(page.text(), /Showing the last loaded records/)
+	assert.match(page.text(), /000128/)
+	assert.doesNotMatch(page.text(), /No invoice records found/)
+	const summary = page.nodes().find(node => node.type === "FinanceSummaryStrip")
+	assert.ok(summary)
+	assert.match(String(summary.props.items[0].value), /100\.00/)
+	assert.equal(
+		page.nodes().find(node => node.type === "SourceDocumentToolbar").props.countLabel,
+		"1 invoices"
+	)
+	query.isFetching = true
+	page.render()
+	const retry = page.nodes().find(node => node.type === "Button" && text(node) === "Retrying…")
+	assert.ok(retry)
+	assert.equal(retry.props.disabled, true, "an active retry cannot be duplicated")
+	assert.equal(page.writes.length, 0)
+})
 
 for (const seriesFailure of [404, 503]) {
 	test(`a numbered existing invoice remains editable when new numbering lookup returns ${seriesFailure}`, async () => {

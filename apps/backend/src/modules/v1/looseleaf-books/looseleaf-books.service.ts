@@ -15,6 +15,7 @@ import {
 	inArray,
 	isNull,
 	lte,
+	ne,
 	or,
 	sql,
 	type SQLWrapper,
@@ -24,6 +25,8 @@ import { alias } from "drizzle-orm/pg-core"
 import { projectLooseleafDocument, projectLooseleafSalesSnapshot } from "@repo/contracts"
 import { createDBClient } from "@repo/db/client"
 import {
+	apSupplierInvoices,
+	apVouchers,
 	companies,
 	looseleafSourceDocuments,
 	salesInvoices,
@@ -76,6 +79,38 @@ function numericSourceId(value: SQLWrapper) {
 	>`CASE WHEN ${value} ~ '^[0-9]{1,10}$' THEN ${value}::bigint ELSE NULL END`
 }
 
+function invoiceSourceIdentity(source: { sourceModule: SQLWrapper; sourceRecordId: SQLWrapper }) {
+	const id = numericSourceId(source.sourceRecordId)
+	return sql<number | null>`CASE
+		WHEN ${source.sourceModule} = 'sales-invoice' THEN ${id}
+		WHEN ${source.sourceModule} = 'payments' THEN (SELECT sales_invoice_id FROM public.sales_payments WHERE id = ${id})
+		WHEN ${source.sourceModule} = 'discounts' THEN (SELECT sales_invoice_id FROM public.sales_discounts WHERE id = ${id})
+		WHEN ${source.sourceModule} = 'void-transactions' THEN (SELECT sales_invoice_id FROM public.void_transactions WHERE id = ${id})
+		WHEN ${source.sourceModule} = 'sales-returns' THEN (SELECT sales_invoice_id FROM public.sales_returns WHERE id = ${id})
+		WHEN ${source.sourceModule} = 'refund-transactions' THEN (SELECT sales_invoice_id FROM public.refund_transactions WHERE id = ${id})
+		ELSE NULL END`
+}
+
+function purchaseInvoiceSourceIdentity(source: {
+	sourceModule: SQLWrapper
+	sourceRecordId: SQLWrapper
+	journalKind: SQLWrapper
+}) {
+	return sql<number | null>`CASE WHEN ${source.journalKind} = 'purchases_book'
+		AND ${source.sourceModule} IN ('accounts-payable', 'accounts-payable-reversal')
+		THEN ${numericSourceId(source.sourceRecordId)} ELSE NULL END`
+}
+
+function paymentVoucherSourceIdentity(source: {
+	sourceModule: SQLWrapper
+	sourceRecordId: SQLWrapper
+	journalKind: SQLWrapper
+}) {
+	return sql<number | null>`CASE WHEN ${source.journalKind} = 'cash_disbursements'
+		AND ${source.sourceModule} IN ('accounts-payable', 'accounts-payable-reversal')
+		THEN ${numericSourceId(source.sourceRecordId)} ELSE NULL END`
+}
+
 @Injectable()
 export class LooseleafBooksService {
 	private readonly db = createDBClient()
@@ -115,7 +150,15 @@ export class LooseleafBooksService {
 		return {
 			company,
 			records: rows
-				.map(row => this.mapDocument(row.document, row.invoice))
+				.map(row =>
+					this.mapDocument(
+						row.document,
+						row.invoice,
+						row.sourceInvoiceId,
+						row.sourcePurchaseInvoiceId,
+						row.sourcePaymentVoucherId
+					)
+				)
 				.filter(row => {
 					if (!input.taxTreatment) return true
 					const bucket = {
@@ -136,7 +179,110 @@ export class LooseleafBooksService {
 			)
 			.limit(1)
 		if (!row) throw new NotFoundException(`Source document #${id} not found.`)
-		return this.mapDocument(row.document, row.invoice)
+		return this.mapDocument(
+			row.document,
+			row.invoice,
+			row.sourceInvoiceId,
+			row.sourcePurchaseInvoiceId,
+			row.sourcePaymentVoucherId
+		)
+	}
+
+	async resolvePurchasesBookInvoice(id: number, actorId: string) {
+		if (!Number.isSafeInteger(id) || id <= 0)
+			throw new BadRequestException("Select a valid Purchases Book record.")
+		const record = await this.get(id, actorId)
+		if (
+			record.documentType !== "purchase" ||
+			record.journalKind !== "purchases_book" ||
+			!["posted", "reversed"].includes(record.postingStatus) ||
+			!record.sourcePurchaseInvoiceId
+		)
+			throw new NotFoundException(
+				"No linked supplier invoice is available for this Purchases Book record."
+			)
+		return { companyId: record.companyId, purchaseInvoiceId: record.sourcePurchaseInvoiceId }
+	}
+
+	async getCashDisbursementPaymentProof(id: number, actorId: string) {
+		if (!Number.isSafeInteger(id) || id <= 0)
+			throw new BadRequestException("Select a valid Cash Disbursements record.")
+		const record = await this.get(id, actorId)
+		if (
+			record.documentType !== "purchase" ||
+			record.journalKind !== "cash_disbursements" ||
+			!["posted", "reversed"].includes(record.postingStatus) ||
+			!record.sourcePaymentVoucherId
+		)
+			throw new NotFoundException("No linked purchase payment is available for this journal entry.")
+		const [voucher] = await this.db
+			.select({
+				attachmentKey: apVouchers.proofAttachmentKey,
+				fileName: apVouchers.proofAttachmentFileName,
+				contentType: apVouchers.proofAttachmentMimeType,
+				size: apVouchers.proofAttachmentSize,
+			})
+			.from(apVouchers)
+			.where(
+				and(
+					eq(apVouchers.id, record.sourcePaymentVoucherId),
+					eq(apVouchers.companyId, record.companyId),
+					inArray(apVouchers.status, ["paid", "reversed"])
+				)
+			)
+			.limit(1)
+		if (!voucher) throw new NotFoundException("The linked purchase payment is unavailable.")
+		return { companyId: record.companyId, attachment: voucher.attachmentKey ? voucher : null }
+	}
+
+	async getPurchasesBookInvoiceAttachment(id: number, actorId: string) {
+		const source = await this.resolvePurchasesBookInvoice(id, actorId)
+		const [invoice] = await this.db
+			.select({
+				attachmentKey: apSupplierInvoices.attachmentKey,
+				attachmentUrl: apSupplierInvoices.attachmentUrl,
+				fileName: apSupplierInvoices.attachmentFileName,
+				contentType: apSupplierInvoices.attachmentMimeType,
+				size: apSupplierInvoices.attachmentSize,
+			})
+			.from(apSupplierInvoices)
+			.where(
+				and(
+					eq(apSupplierInvoices.id, source.purchaseInvoiceId),
+					eq(apSupplierInvoices.companyId, source.companyId),
+					inArray(apSupplierInvoices.postingStatus, ["posted", "reversed"])
+				)
+			)
+			.limit(1)
+		if (!invoice) throw new NotFoundException("The linked supplier invoice is unavailable.")
+		return { companyId: source.companyId, attachment: invoice.attachmentKey ? invoice : null }
+	}
+
+	async resolveSalesBookInvoice(id: number, actorId: string) {
+		return this.resolveJournalInvoice(id, actorId, "sales_book")
+	}
+
+	async resolveCashReceiptsInvoice(id: number, actorId: string) {
+		return this.resolveJournalInvoice(id, actorId, "cash_receipts")
+	}
+
+	private async resolveJournalInvoice(
+		id: number,
+		actorId: string,
+		journalKind: "sales_book" | "cash_receipts"
+	) {
+		const journalName = journalKind === "sales_book" ? "Sales Book" : "Cash Receipts"
+		if (!Number.isSafeInteger(id) || id <= 0)
+			throw new BadRequestException(`Select a valid ${journalName} record.`)
+		const record = await this.get(id, actorId)
+		if (
+			record.documentType !== "sale" ||
+			record.journalKind !== journalKind ||
+			!["posted", "reversed"].includes(record.postingStatus) ||
+			!record.sourceInvoiceId
+		)
+			throw new NotFoundException(`No linked invoice is available for this ${journalName} record.`)
+		return { companyId: record.companyId, invoiceId: record.sourceInvoiceId }
 	}
 
 	async create(input: CreateInput, actorId: string): Promise<DocumentOutput> {
@@ -303,51 +449,104 @@ export class LooseleafBooksService {
 
 	private sourceQuery() {
 		const original = alias(looseleafSourceDocuments, "original_book_source")
-		return this.db
-			.select({
-				document: looseleafSourceDocuments,
-				invoice: {
-					vatableAmount: salesInvoices.vatableAmount,
-					vatExemptAmount: salesInvoices.vatExemptAmount,
-					zeroRatedAmount: salesInvoices.zeroRatedAmount,
-					outputVatAmount: salesInvoices.outputVatAmount,
-				},
-			})
-			.from(looseleafSourceDocuments)
-			.leftJoin(
-				original,
-				and(
-					eq(original.id, looseleafSourceDocuments.reversalOfId),
-					eq(original.companyId, looseleafSourceDocuments.companyId)
-				)
-			)
-			.leftJoin(
-				salesPayments,
-				and(
-					eq(looseleafSourceDocuments.sourceModule, "payments"),
-					eq(salesPayments.id, numericSourceId(looseleafSourceDocuments.sourceRecordId))
-				)
-			)
-			.leftJoin(
-				salesInvoices,
-				and(
-					eq(salesInvoices.companyId, looseleafSourceDocuments.companyId),
-					or(
-						and(
-							eq(looseleafSourceDocuments.sourceModule, "sales-invoice"),
-							eq(salesInvoices.id, numericSourceId(looseleafSourceDocuments.sourceRecordId))
-						),
-						and(
-							eq(original.sourceModule, "sales-invoice"),
-							eq(salesInvoices.id, numericSourceId(original.sourceRecordId))
-						),
-						eq(salesPayments.salesInvoiceId, salesInvoices.id)
+		const linkedInvoice = alias(salesInvoices, "linked_book_invoice")
+		const linkedPurchaseInvoice = alias(apSupplierInvoices, "linked_purchase_invoice")
+		const linkedPaymentVoucher = alias(apVouchers, "linked_payment_voucher")
+		return (
+			this.db
+				.select({
+					document: looseleafSourceDocuments,
+					sourceInvoiceId: linkedInvoice.id,
+					sourcePurchaseInvoiceId: linkedPurchaseInvoice.id,
+					sourcePaymentVoucherId: linkedPaymentVoucher.id,
+					invoice: {
+						vatableAmount: salesInvoices.vatableAmount,
+						vatExemptAmount: salesInvoices.vatExemptAmount,
+						zeroRatedAmount: salesInvoices.zeroRatedAmount,
+						outputVatAmount: salesInvoices.outputVatAmount,
+					},
+				})
+				.from(looseleafSourceDocuments)
+				.leftJoin(
+					original,
+					and(
+						eq(original.id, looseleafSourceDocuments.reversalOfId),
+						eq(original.companyId, looseleafSourceDocuments.companyId)
 					)
 				)
-			)
+				.leftJoin(
+					salesPayments,
+					and(
+						eq(looseleafSourceDocuments.sourceModule, "payments"),
+						eq(salesPayments.id, numericSourceId(looseleafSourceDocuments.sourceRecordId))
+					)
+				)
+				.leftJoin(
+					salesInvoices,
+					and(
+						eq(salesInvoices.companyId, looseleafSourceDocuments.companyId),
+						or(
+							and(
+								eq(looseleafSourceDocuments.sourceModule, "sales-invoice"),
+								eq(salesInvoices.id, numericSourceId(looseleafSourceDocuments.sourceRecordId))
+							),
+							and(
+								eq(original.sourceModule, "sales-invoice"),
+								eq(salesInvoices.id, numericSourceId(original.sourceRecordId))
+							),
+							eq(salesPayments.salesInvoiceId, salesInvoices.id)
+						)
+					)
+				)
+				// Resolve source identity separately so historical tax projections keep their existing behavior.
+				.leftJoin(
+					linkedInvoice,
+					and(
+						eq(linkedInvoice.companyId, looseleafSourceDocuments.companyId),
+						ne(linkedInvoice.status, "draft"),
+						eq(looseleafSourceDocuments.documentType, "sale"),
+						eq(
+							linkedInvoice.id,
+							sql`coalesce(${invoiceSourceIdentity(looseleafSourceDocuments)}, ${invoiceSourceIdentity(original)})`
+						)
+					)
+				)
+				.leftJoin(
+					linkedPurchaseInvoice,
+					and(
+						eq(linkedPurchaseInvoice.companyId, looseleafSourceDocuments.companyId),
+						inArray(linkedPurchaseInvoice.postingStatus, ["posted", "reversed"]),
+						eq(looseleafSourceDocuments.documentType, "purchase"),
+						eq(looseleafSourceDocuments.journalKind, "purchases_book"),
+						eq(
+							linkedPurchaseInvoice.id,
+							sql`coalesce(${purchaseInvoiceSourceIdentity(looseleafSourceDocuments)}, ${purchaseInvoiceSourceIdentity(original)})`
+						)
+					)
+				)
+				.leftJoin(
+					linkedPaymentVoucher,
+					and(
+						eq(linkedPaymentVoucher.companyId, looseleafSourceDocuments.companyId),
+						inArray(linkedPaymentVoucher.status, ["paid", "reversed"]),
+						eq(looseleafSourceDocuments.documentType, "purchase"),
+						eq(looseleafSourceDocuments.journalKind, "cash_disbursements"),
+						eq(
+							linkedPaymentVoucher.id,
+							sql`coalesce(${paymentVoucherSourceIdentity(looseleafSourceDocuments)}, ${paymentVoucherSourceIdentity(original)})`
+						)
+					)
+				)
+		)
 	}
 
-	private mapDocument(row: DocumentRow, invoice?: SalesSnapshot | null): DocumentOutput {
+	private mapDocument(
+		row: DocumentRow,
+		invoice?: SalesSnapshot | null,
+		sourceInvoiceId?: number | null,
+		sourcePurchaseInvoiceId?: number | null,
+		sourcePaymentVoucherId?: number | null
+	): DocumentOutput {
 		const projection =
 			(invoice ? projectLooseleafSalesSnapshot(row.grossAmount, invoice) : null) ??
 			projectLooseleafDocument({
@@ -358,6 +557,9 @@ export class LooseleafBooksService {
 			})
 		return {
 			...row,
+			sourceInvoiceId: sourceInvoiceId ?? null,
+			sourcePurchaseInvoiceId: sourcePurchaseInvoiceId ?? null,
+			sourcePaymentVoucherId: sourcePaymentVoucherId ?? null,
 			documentDate: formatDateInManila(row.documentDate),
 			grossAmount: Number(row.grossAmount).toFixed(2),
 			vatRate: Number(row.vatRate).toFixed(6),

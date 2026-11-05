@@ -43,6 +43,7 @@ import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/sou
 import { EJournalExportButton } from "@/features/e-journal/components/e-journal-export-button"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModulePagination } from "@/features/gam/components/module-primitives"
+import { InvoicePdfPreview } from "@/features/sales-invoice-official-receipt/components/invoice-pdf-preview"
 
 import {
 	useCreateLooseleafSourceDocumentMutation,
@@ -51,6 +52,8 @@ import {
 	useUpdateLooseleafSourceDocumentMutation,
 	type LooseleafSourceDocument,
 } from "../api/use-looseleaf-books"
+import { PaymentProofAttachmentViewer } from "./payment-proof-attachment-viewer"
+import { SupplierInvoiceAttachmentViewer } from "./supplier-invoice-attachment-viewer"
 
 type SourceForm = {
 	documentType: "sale" | "purchase"
@@ -182,8 +185,25 @@ function displayValue(
 	return value ? String(value) : "—"
 }
 
+function isInvoiceId(value: unknown): value is number {
+	return typeof value === "number" && Number.isSafeInteger(value) && value > 0
+}
+
 export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 	const definition = LOOSELEAF_BOOK_DEFINITIONS[kind]
+	const isCashReceipts = kind === "cash-receipts-journal"
+	const isPurchasesBook = kind === "purchases-book-journal"
+	const isCashDisbursements = kind === "cash-disbursements-journal"
+	const invoiceBookKind = kind === "sales-book-journal" || isCashReceipts ? kind : undefined
+	const supportsInvoicePreview = invoiceBookKind !== undefined || isPurchasesBook
+	const supportsDocumentPreview = supportsInvoicePreview || isCashDisbursements
+	const invoicePaneTitle = isCashDisbursements
+		? "Proof of payment"
+		: isPurchasesBook
+			? "Supplier invoice"
+			: isCashReceipts
+				? "Paid invoice"
+				: "Source invoice"
 	const router = useRouter()
 	const searchParams = useSearchParams()
 	const [search, setSearch] = useState("")
@@ -200,6 +220,13 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 	const [isFormOpen, setIsFormOpen] = useState(false)
 	const [form, setForm] = useState<SourceForm>(() => emptyForm(definition.documentType ?? "sale"))
 	const [formError, setFormError] = useState<string | null>(null)
+	const selectedInvoiceId = selected?.sourceInvoiceId
+	const hasLinkedSalesInvoice = invoiceBookKind !== undefined && isInvoiceId(selectedInvoiceId)
+	const hasLinkedPurchaseInvoice = isPurchasesBook && isInvoiceId(selected?.sourcePurchaseInvoiceId)
+	const hasLinkedInvoice = hasLinkedSalesInvoice || hasLinkedPurchaseInvoice
+	const hasLinkedPaymentVoucher =
+		isCashDisbursements && isInvoiceId(selected?.sourcePaymentVoucherId)
+	const hasLinkedDocument = hasLinkedInvoice || hasLinkedPaymentVoucher
 
 	const query = useLooseleafBooksQuery({
 		documentType: definition.documentType,
@@ -504,7 +531,24 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 																: "block max-w-full min-w-0 [overflow-wrap:anywhere] whitespace-normal"
 														}
 													>
-														{displayValue(record, column.key, column.format)}
+														{supportsInvoicePreview &&
+														column.key === "invoiceNo" &&
+														isInvoiceId(
+															isPurchasesBook
+																? record.sourcePurchaseInvoiceId
+																: record.sourceInvoiceId
+														) ? (
+															<button
+																type="button"
+																onClick={() => setSelected(record)}
+																aria-label={`View invoice ${record.invoiceNo ?? record.referenceNo}`}
+																className="text-primary focus-visible:outline-ring rounded-sm font-medium underline decoration-current/40 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-4"
+															>
+																{displayValue(record, column.key, column.format)}
+															</button>
+														) : (
+															displayValue(record, column.key, column.format)
+														)}
 													</span>
 												</TableCell>
 											))}
@@ -716,37 +760,130 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 			</Dialog>
 
 			<Dialog open={Boolean(selected)} onOpenChange={open => !open && setSelected(null)}>
-				<DialogContent className="sm:max-w-2xl">
+				<DialogContent
+					className={`max-h-[90dvh] overflow-y-auto ${hasLinkedDocument ? "sm:max-w-6xl" : "sm:max-w-2xl"}`}
+				>
 					<DialogHeader>
-						<DialogTitle>{selected?.referenceNo ?? "Source Document"}</DialogTitle>
-						<DialogDescription>Source and calculated looseleaf values.</DialogDescription>
+						<DialogTitle className="pr-6 [overflow-wrap:anywhere]">
+							{supportsInvoicePreview && selected?.invoiceNo
+								? `${isPurchasesBook ? "Purchase invoice" : "Invoice"} ${selected.invoiceNo}`
+								: (selected?.referenceNo ?? "Source Document")}
+						</DialogTitle>
+						<DialogDescription>
+							{isCashDisbursements
+								? "Review the disbursement entry and its saved proof of payment."
+								: isPurchasesBook
+									? "Review the journal entry and its supplier invoice attachment."
+									: isCashReceipts
+										? "Review the receipt entry and the invoice this payment applies to."
+										: supportsInvoicePreview
+											? "Review the journal details and source invoice."
+											: "Source and calculated looseleaf values."}
+						</DialogDescription>
 					</DialogHeader>
 					{selected ? (
-						<div className="grid gap-3 py-2 md:grid-cols-2">
-							{[
-								["Date", dateLabel(selected.documentDate)],
-								["Type", selected.documentType === "sale" ? "Sale" : "Purchase"],
-								["Customer / Vendor", selected.partyName],
-								["TIN", selected.partyTin ?? "—"],
-								["Invoice No.", selected.invoiceNo ?? "—"],
-								["Tax Treatment", taxLabel(selected.taxTreatment)],
-								["Gross Amount", currency(selected.grossAmount)],
-								["VAT Exclusive", currency(selected.vatExclusiveAmount)],
-								["VAT Amount", currency(selected.vatAmount)],
-								["Description", selected.description],
-							].map(([label, value]) => (
-								<div
-									key={label}
-									className="dark:border-border dark:bg-muted/35 rounded-lg border border-slate-200 bg-slate-50 p-3"
+						<div
+							className={`grid min-w-0 gap-6 py-2 ${hasLinkedDocument ? "lg:grid-cols-[minmax(240px,0.8fr)_minmax(0,1.6fr)]" : ""}`}
+						>
+							<section className="min-w-0 space-y-3">
+								{supportsDocumentPreview ? (
+									<h3 className="text-sm font-semibold">
+										{isCashDisbursements
+											? "Disbursement entry"
+											: isCashReceipts
+												? "Receipt entry"
+												: "Journal entry"}
+									</h3>
+								) : null}
+								<dl className="grid gap-3 sm:grid-cols-2">
+									{[
+										["Date", dateLabel(selected.documentDate)],
+										["Type", selected.documentType === "sale" ? "Sale" : "Purchase"],
+										["Customer / Vendor", selected.partyName],
+										["TIN", selected.partyTin ?? "—"],
+										["Invoice No.", selected.invoiceNo ?? "—"],
+										...(supportsDocumentPreview ? [["Reference No.", selected.referenceNo]] : []),
+										["Tax Treatment", taxLabel(selected.taxTreatment)],
+										[
+											isCashReceipts ? "Receipt amount" : "Gross Amount",
+											currency(selected.grossAmount),
+										],
+										["VAT Exclusive", currency(selected.vatExclusiveAmount)],
+										["VAT Amount", currency(selected.vatAmount)],
+										["Description", selected.description],
+									].map(([label, value]) => (
+										<div
+											key={label}
+											className={`bg-muted/30 min-w-0 rounded-lg border p-3 ${label === "Description" ? "sm:col-span-2" : ""}`}
+										>
+											<dt className="text-muted-foreground text-[11px] font-semibold tracking-wide uppercase">
+												{label}
+											</dt>
+											<dd className="mt-1 text-sm [overflow-wrap:anywhere]">{value}</dd>
+										</div>
+									))}
+								</dl>
+							</section>
+							{supportsDocumentPreview ? (
+								<section
+									aria-label={invoicePaneTitle}
+									className={`min-w-0 space-y-3 ${hasLinkedDocument ? "order-first lg:order-last" : ""}`}
 								>
-									<p className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-										{label}
-									</p>
-									<p className="dark:text-foreground mt-1 text-sm text-slate-900">{value}</p>
-								</div>
-							))}
+									<div>
+										<h3 className="text-sm font-semibold">{invoicePaneTitle}</h3>
+										{hasLinkedDocument ? (
+											<p className="text-muted-foreground mt-1 text-xs leading-relaxed">
+												{isCashDisbursements
+													? "View the proof uploaded with this purchase payment."
+													: isPurchasesBook
+														? "View the supplier document attached to this purchase."
+														: isCashReceipts
+															? "View the invoice associated with this receipt and its saved versions."
+															: "View the linked invoice and choose from its saved versions."}
+											</p>
+										) : null}
+									</div>
+									{hasLinkedPaymentVoucher ? (
+										<PaymentProofAttachmentViewer
+											key={`${kind}:${selected.id}`}
+											bookSourceId={selected.id}
+										/>
+									) : hasLinkedPurchaseInvoice ? (
+										<SupplierInvoiceAttachmentViewer
+											key={`${kind}:${selected.id}`}
+											bookSourceId={selected.id}
+										/>
+									) : hasLinkedSalesInvoice ? (
+										<InvoicePdfPreview
+											key={`${kind}:${selected.id}`}
+											bookSourceId={selected.id}
+											bookKind={invoiceBookKind}
+											invoiceId={selectedInvoiceId}
+											documentNumber={selected.invoiceNo ?? undefined}
+										/>
+									) : (
+										<p
+											role="status"
+											className="text-muted-foreground bg-muted/30 rounded-lg border p-4 text-sm"
+										>
+											{isCashDisbursements
+												? "No linked purchase payment is available for this journal entry."
+												: isPurchasesBook
+													? "No linked purchase invoice is available for this journal entry."
+													: isCashReceipts
+														? "No linked invoice is available for this receipt entry."
+														: "No linked invoice is available for this journal entry."}
+										</p>
+									)}
+								</section>
+							) : null}
 						</div>
 					) : null}
+					<DialogFooter className="border-t pt-4">
+						<Button type="button" variant="outline" onClick={() => setSelected(null)}>
+							Close
+						</Button>
+					</DialogFooter>
 				</DialogContent>
 			</Dialog>
 

@@ -1892,6 +1892,10 @@ export const apVouchers = createTable(
 		status: apVoucherStatusEnum("status").notNull().default("draft"),
 		paymentMethod: t.text("payment_method"),
 		paymentReference: t.text("payment_reference"),
+		proofAttachmentKey: t.text("proof_attachment_key"),
+		proofAttachmentFileName: t.text("proof_attachment_file_name"),
+		proofAttachmentMimeType: t.text("proof_attachment_mime_type"),
+		proofAttachmentSize: t.integer("proof_attachment_size"),
 		voucherJournalEntryId: t.integer("voucher_journal_entry_id"),
 		paymentJournalEntryId: t.integer("payment_journal_entry_id"),
 		reversalJournalEntryId: t.integer("reversal_journal_entry_id"),
@@ -1905,6 +1909,10 @@ export const apVouchers = createTable(
 		index("ap_vouchers_invoice_idx").on(t.supplierInvoiceId),
 		index("ap_vouchers_status_idx").on(t.status),
 		index("ap_vouchers_company_branch_idx").on(t.companyId, t.branchId),
+		check(
+			"ap_vouchers_proof_attachment_size_check",
+			sql`${t.proofAttachmentSize} IS NULL OR ${t.proofAttachmentSize} BETWEEN 1 AND 5242880`
+		),
 	]
 )
 

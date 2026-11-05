@@ -45,6 +45,13 @@ type PoRow = typeof apPurchaseOrders.$inferSelect
 type InvoiceRow = typeof apSupplierInvoices.$inferSelect
 type VoucherRow = typeof apVouchers.$inferSelect
 type LineInput = CreatePoInput["lines"][number]
+type PaymentProof = {
+	proofAttachmentKey: string
+	proofAttachmentFileName: string
+	proofAttachmentMimeType: string
+	proofAttachmentSize: number
+}
+type PaymentProofInput = Partial<PaymentProof>
 
 const DEFAULT_PO_TOLERANCE = 0.05
 
@@ -762,6 +769,7 @@ export class AccountsPayableService {
 	async createVoucher(input: CreateVoucherInput, actorId: string): Promise<VoucherOutput> {
 		const current = await this.getInvoiceRow(input.supplierInvoiceId)
 		await this.assertCompany(current.companyId, actorId, current.branchId)
+		const proof = await this.verifyPaymentProofAttachment(input, current.companyId)
 		const method = this.paymentMethod(input.paymentMethod)
 		const reference = input.paymentReference?.trim() || null
 		const voucherId = await this.db.transaction(async tx => {
@@ -791,6 +799,12 @@ export class AccountsPayableService {
 						throw new BadRequestException(
 							"This payment reference was already used with different payment details."
 						)
+					const proofUpdate = this.paymentProofUpdate(existing, proof)
+					if (proofUpdate)
+						await tx
+							.update(apVouchers)
+							.set({ ...proofUpdate, updatedAt: new Date() })
+							.where(eq(apVouchers.id, existing.id))
 					if (input.payImmediately && existing.status !== "paid") {
 						const amount = this.paymentAmount(toNumber(existing.amount), inv)
 						await this.applyPayment(
@@ -818,6 +832,10 @@ export class AccountsPayableService {
 					status: "approved",
 					paymentMethod: method,
 					paymentReference: reference,
+					proofAttachmentKey: proof?.proofAttachmentKey ?? null,
+					proofAttachmentFileName: proof?.proofAttachmentFileName ?? null,
+					proofAttachmentMimeType: proof?.proofAttachmentMimeType ?? null,
+					proofAttachmentSize: proof?.proofAttachmentSize ?? null,
 					notes: input.notes?.trim() || null,
 					approvedById: actorId,
 					createdAt: new Date(),
@@ -854,6 +872,7 @@ export class AccountsPayableService {
 	): Promise<VoucherOutput> {
 		const current = await this.getVoucherRow(input.id)
 		await this.assertCompany(current.companyId, actorId, current.branchId)
+		const proof = await this.verifyPaymentProofAttachment(input, current.companyId)
 		await this.db.transaction(async tx => {
 			// All settlement paths acquire invoice before voucher to keep lock order consistent.
 			const inv = await this.lockInvoice(tx, current.supplierInvoiceId)
@@ -871,6 +890,12 @@ export class AccountsPayableService {
 					throw new BadRequestException(
 						"This voucher is already paid with different payment details."
 					)
+				const proofUpdate = this.paymentProofUpdate(voucher, proof)
+				if (proofUpdate)
+					await tx
+						.update(apVouchers)
+						.set({ ...proofUpdate, updatedAt: new Date() })
+						.where(eq(apVouchers.id, voucher.id))
 				return
 			}
 			if (voucher.status === "cancelled" || voucher.status === "reversed")
@@ -878,12 +903,14 @@ export class AccountsPayableService {
 			this.assertPayableInvoice(inv)
 			const amount = this.paymentAmount(input.amount ?? toNumber(voucher.amount), inv)
 			const method = this.paymentMethod(input.paymentMethod || voucher.paymentMethod)
+			const proofUpdate = this.paymentProofUpdate(voucher, proof)
 			await tx
 				.update(apVouchers)
 				.set({
 					amount: toMoney(amount),
 					paymentMethod: method,
 					paymentReference: input.paymentReference?.trim() || voucher.paymentReference,
+					...proofUpdate,
 				})
 				.where(eq(apVouchers.id, voucher.id))
 			await this.applyPayment(tx, voucher.id, inv, amount, actorId, method, voucher.voucherNo)
@@ -900,6 +927,82 @@ export class AccountsPayableService {
 			)
 		})
 		return this.getVoucher(input.id, actorId)
+	}
+
+	private async verifyPaymentProofAttachment(
+		input: PaymentProofInput,
+		companyId: string | null
+	): Promise<PaymentProof | null> {
+		if (input.proofAttachmentKey === undefined) {
+			if (
+				input.proofAttachmentFileName !== undefined ||
+				input.proofAttachmentMimeType !== undefined ||
+				input.proofAttachmentSize !== undefined
+			)
+				throw new BadRequestException(
+					"Upload the payment proof before linking its attachment details."
+				)
+			return null
+		}
+		if (!companyId) throw new BadRequestException("A company is required for payment proof.")
+		const key = input.proofAttachmentKey
+		assertCompanyStorageKey(key, companyId)
+		if (!key.startsWith(`companies/${companyId}/payment-proofs/`))
+			throw new BadRequestException("Choose an uploaded payment proof document.")
+		if (
+			!input.proofAttachmentFileName?.trim() ||
+			/[\u0000\r\n]/.test(input.proofAttachmentFileName) ||
+			!input.proofAttachmentMimeType ||
+			!Number.isSafeInteger(input.proofAttachmentSize) ||
+			!input.proofAttachmentSize ||
+			input.proofAttachmentSize < 1 ||
+			input.proofAttachmentSize > MAX_UPLOAD_BYTES
+		)
+			throw new BadRequestException(
+				"The payment proof attachment details are incomplete or invalid."
+			)
+		let bytes: Buffer
+		try {
+			bytes = await this.storage.getFile(key, MAX_UPLOAD_BYTES)
+		} catch (error) {
+			const failure = error as { code?: string; name?: string }
+			if (failure.code === "ENOENT" || ["NotFound", "NoSuchKey"].includes(failure.name ?? ""))
+				throw new BadRequestException(
+					"The uploaded payment proof was not found. Upload it again before saving."
+				)
+			throw new ServiceUnavailableException(
+				"The uploaded payment proof could not be verified. Keep the form open and retry."
+			)
+		}
+		validateUpload(
+			{
+				buffer: bytes,
+				size: input.proofAttachmentSize,
+				mimetype: input.proofAttachmentMimeType,
+			} as Express.Multer.File,
+			"payment-proofs"
+		)
+		return {
+			proofAttachmentKey: key,
+			proofAttachmentFileName: input.proofAttachmentFileName.trim(),
+			proofAttachmentMimeType: input.proofAttachmentMimeType,
+			proofAttachmentSize: input.proofAttachmentSize,
+		}
+	}
+
+	private paymentProofUpdate(voucher: VoucherRow, proof: PaymentProof | null) {
+		if (!proof) return undefined
+		if (!voucher.proofAttachmentKey) return proof
+		if (
+			voucher.proofAttachmentKey !== proof.proofAttachmentKey ||
+			voucher.proofAttachmentFileName !== proof.proofAttachmentFileName ||
+			voucher.proofAttachmentMimeType !== proof.proofAttachmentMimeType ||
+			voucher.proofAttachmentSize !== proof.proofAttachmentSize
+		)
+			throw new BadRequestException(
+				"This payment already has a different proof document. Its saved proof cannot be replaced."
+			)
+		return undefined
 	}
 
 	async reverseVoucher(
@@ -1575,6 +1678,10 @@ export class AccountsPayableService {
 				status: row.status,
 				paymentMethod: row.paymentMethod,
 				paymentReference: row.paymentReference,
+				proofAttachmentKey: row.proofAttachmentKey ?? null,
+				proofAttachmentFileName: row.proofAttachmentFileName ?? null,
+				proofAttachmentMimeType: row.proofAttachmentMimeType ?? null,
+				proofAttachmentSize: row.proofAttachmentSize ?? null,
 				voucherJournalRef: row.voucherJournalEntryId
 					? (entryMap.get(row.voucherJournalEntryId) ?? null)
 					: null,

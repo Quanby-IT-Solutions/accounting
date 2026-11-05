@@ -6,6 +6,7 @@ import { Download01Icon, RefreshIcon, Search01Icon } from "@hugeicons/core-free-
 import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
 
+import { DirectorySummaryCard } from "@/core/components/directory-summary-card"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import {
@@ -475,7 +476,10 @@ export function InventoryListing() {
 				</div>
 			) : report ? (
 				<div className="min-w-0 space-y-5">
-					<dl className="grid grid-cols-2 gap-4 border-y py-4 xl:grid-cols-4">
+					<section
+						aria-label="Inventory summary"
+						className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 xl:grid-cols-4"
+					>
 						{[
 							{
 								label: "Products counted",
@@ -501,14 +505,15 @@ export function InventoryListing() {
 								detail: "Inventory listing less accounting balance",
 							},
 						].map(metric => (
-							<div key={metric.label} className="min-w-0">
-								<dt className="text-muted-foreground text-xs font-medium">{metric.label}</dt>
-								<dd className="mt-1 text-lg font-semibold break-words tabular-nums sm:text-xl">
-									{metric.value}
-								</dd>
-							</div>
+							<DirectorySummaryCard
+								key={metric.label}
+								label={metric.label}
+								value={metric.value}
+								description={metric.detail}
+								valueClassName="text-xl 2xl:text-2xl"
+							/>
 						))}
-					</dl>
+					</section>
 					{hasReviewIssues && (
 						<div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
 							<p className="font-medium">

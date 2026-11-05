@@ -1,0 +1,64 @@
+.trigger {
+	display: inline-flex;
+	height: 2.25rem;
+	flex-shrink: 0;
+	align-items: center;
+	gap: 0.35rem;
+	border: 1px solid var(--border);
+	border-radius: calc(var(--radius) + 0.4rem);
+	background: var(--workspace-muted);
+	padding-inline: 0.7rem;
+	color: var(--foreground);
+	font-size: var(--type-xs);
+	font-weight: 600;
+}
+
+.trigger:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 2px;
+}
+
+.status {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.45rem;
+	white-space: nowrap;
+}
+
+.dot {
+	width: 0.5rem;
+	height: 0.5rem;
+	flex-shrink: 0;
+	border-radius: 50%;
+	background: var(--status-checking);
+}
+
+.trigger[data-state="online"] .dot {
+	background: var(--status-online);
+}
+
+.trigger[data-state="offline"] {
+	color: var(--status-offline);
+}
+
+.trigger[data-state="offline"] .dot {
+	background: var(--status-offline);
+}
+
+.pending {
+	border-radius: 0.3rem;
+	background: var(--muted);
+	color: var(--muted-foreground);
+	padding-inline: 0.25rem;
+	font-size: var(--type-2xs);
+}
+
+.label {
+	display: none;
+}
+
+@media (min-width: 640px) {
+	.label {
+		display: inline;
+	}
+}

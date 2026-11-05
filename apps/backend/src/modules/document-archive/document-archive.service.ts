@@ -1,7 +1,9 @@
 import {
+	Inject,
 	Injectable,
 	Logger,
 	NotFoundException,
+	Optional,
 	ServiceUnavailableException,
 	type OnModuleDestroy,
 	type OnModuleInit,
@@ -9,7 +11,7 @@ import {
 import { createHash, randomUUID } from "node:crypto"
 import { sql } from "drizzle-orm"
 
-import { createDBClient } from "@repo/db/client"
+import { createDBClient, type PooledDBClient } from "@repo/db/client"
 
 import { S3Service } from "../s3/s3.service"
 import { renderInvoicePdf } from "../v1/sales-invoice-official-receipt/qlegal-invoice-pdf"
@@ -21,15 +23,20 @@ type Transaction = { execute(query: any): Promise<any> }
 const rows = (result: any): any[] => (Array.isArray(result) ? result : result?.rows || [])
 const LIMIT = 20 * 1024 * 1024
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
+export const DOCUMENT_ARCHIVE_DATABASE = Symbol("DOCUMENT_ARCHIVE_DATABASE")
 
 @Injectable()
 export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
-	private readonly db = createDBClient()
+	private readonly db: PooledDBClient
 	private readonly logger = new Logger(DocumentArchiveService.name)
 	private timer?: ReturnType<typeof setInterval>
 	private running = false
 	private readonly worker: ArchiveWorker
-	constructor(private readonly storage: S3Service) {
+	constructor(
+		private readonly storage: S3Service,
+		@Optional() @Inject(DOCUMENT_ARCHIVE_DATABASE) database?: PooledDBClient
+	) {
+		this.db = database ?? createDBClient()
 		this.worker = new ArchiveWorker(
 			this.repository(),
 			(snapshot, signal) => renderInvoicePdf(snapshot.receipt, snapshot.template, signal),
@@ -136,11 +143,14 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 
 	async list(
 		companyId: string,
-		filter: { invoiceId?: number; paymentId?: number } = {}
+		filter: { invoiceId?: number; paymentId?: number; kind?: DocumentKind } = {}
 	): Promise<DocumentMetadata[]> {
 		const conditions = [sql`company_id=${companyId}`]
-		if (filter.invoiceId != null) conditions.push(sql`invoice_id=${filter.invoiceId}`)
-		if (filter.paymentId != null) conditions.push(sql`payment_id=${filter.paymentId}`)
+		if (filter.invoiceId !== undefined && filter.invoiceId !== null)
+			conditions.push(sql`invoice_id=${filter.invoiceId}`)
+		if (filter.paymentId !== undefined && filter.paymentId !== null)
+			conditions.push(sql`payment_id=${filter.paymentId}`)
+		if (filter.kind !== undefined) conditions.push(sql`kind=${filter.kind}`)
 		return rows(
 			await this.db.execute(sql`
 			SELECT id,kind,event,CASE WHEN status='ready' THEN 'ready' ELSE 'pending' END AS status,

@@ -1,4 +1,3 @@
-import { useId } from "react"
 import Link from "next/link"
 
 import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
@@ -16,10 +15,11 @@ const offices = [
 
 const explore = [
 	{ label: "Platform", href: "#overview" },
-	{ label: "Invoicing", href: "#invoice" },
+	{ label: "Solutions", href: "#invoice" },
 	{ label: "Capabilities", href: "#features" },
 	{ label: "How it works", href: "#how-it-works" },
 	{ label: "FAQs", href: "#faqs" },
+	{ label: "Privacy", href: "/privacy" },
 ]
 
 const socials = [
@@ -78,8 +78,6 @@ function SocialIcon({ kind }: { kind: (typeof socials)[number]["kind"] }) {
 }
 
 export function LandingFooter() {
-	const waveId = `footer-wave-${useId().replaceAll(":", "")}`
-
 	return (
 		<footer
 			id="contact"
@@ -97,8 +95,25 @@ export function LandingFooter() {
 							<QAccountingBrand />
 						</a>
 						<p className={styles.description}>
-							A clearer workspace for invoicing, computerized accounting, and BIR form preparation.
+							Bring your invoices, books, and BIR form preparation into one clearer workspace.
 						</p>
+						<span className={styles.companyLine}>Powered by Quanby Solutions Inc.</span>
+					</div>
+
+					<nav className={styles.explore} aria-label="Footer navigation" data-landing-reveal="">
+						<h2>Explore</h2>
+						{explore.map(item => (
+							<a key={item.href} href={item.href}>
+								{item.label}
+							</a>
+						))}
+						<Link href="/register" className={styles.accountLink}>
+							Create an account <ExternalArrow />
+						</Link>
+					</nav>
+
+					<div className={styles.contact} data-landing-reveal="">
+						<h2>Get in touch</h2>
 						<address className={styles.addresses}>
 							{offices.map(office => (
 								<a
@@ -140,22 +155,10 @@ export function LandingFooter() {
 						</address>
 					</div>
 
-					<nav className={styles.explore} aria-label="Footer navigation" data-landing-reveal="">
-						<h2>Explore</h2>
-						{explore.map(item => (
-							<a key={item.href} href={item.href}>
-								{item.label}
-							</a>
-						))}
-						<Link href="/register">
-							Create an account <ExternalArrow />
-						</Link>
-					</nav>
-
 					<div className={styles.connect} data-landing-reveal="">
 						<h2>Connect</h2>
-						<p>Follow Quanby Solutions for product news and company updates.</p>
-						<div className={styles.socials} aria-label="Quanby Solutions social media">
+						<p>Product updates and news from Quanby Solutions.</p>
+						<div className={styles.socials} role="group" aria-label="Quanby Solutions social media">
 							{socials.map(social => (
 								<a
 									key={social.kind}
@@ -168,7 +171,6 @@ export function LandingFooter() {
 								</a>
 							))}
 						</div>
-						<span className={styles.companyLine}>Powered by Quanby Solutions Inc.</span>
 						<a
 							href="https://quanbyit.com/"
 							target="_blank"
@@ -178,7 +180,7 @@ export function LandingFooter() {
 							Visit our company website <ExternalArrow />
 						</a>
 						<Link href="/login" className={styles.loginLink}>
-							Log in to Quanby Computerized Accounting System <ExternalArrow />
+							Log in to your workspace <ExternalArrow />
 						</Link>
 					</div>
 				</div>
@@ -203,49 +205,6 @@ export function LandingFooter() {
 						<a href="#home">Back to top ↑</a>
 					</div>
 				</div>
-			</div>
-
-			<div className={styles.wave} aria-hidden="true">
-				<svg viewBox="0 0 1600 180" preserveAspectRatio="none" fill="none" focusable="false">
-					<defs>
-						<linearGradient
-							id={waveId}
-							x1="0"
-							y1="0"
-							x2="1500"
-							y2="180"
-							gradientUnits="userSpaceOnUse"
-						>
-							<stop stopColor="var(--primary)" />
-							<stop offset="1" stopColor="var(--brand-navy)" />
-						</linearGradient>
-					</defs>
-					<path
-						d="M0 48C180 6 322 102 528 91c218-12 299 61 545 21 211-34 353-87 527-51v119H0V48Z"
-						fill="var(--brand-navy)"
-						opacity=".9"
-					/>
-					<path
-						d="M0 63C177 21 326 113 537 103c214-11 318 50 547 17 223-32 344-74 516-45v105H0V63Z"
-						fill="var(--background)"
-						opacity=".55"
-					/>
-					<path
-						d="M0 83c185-43 319 46 532 39 213-8 323 37 549 11 213-25 350-71 519-34v81H0V83Z"
-						fill={`url(#${waveId})`}
-						opacity=".6"
-					/>
-					<path
-						d="M0 106c189-40 328 42 537 32 209-10 326 28 547 6 224-23 353-55 516-27v63H0v-74Z"
-						fill={`url(#${waveId})`}
-					/>
-					<path
-						d="M706 131c217 26 389-47 581-49 116-1 217 25 313 9"
-						stroke="var(--brand-red)"
-						strokeWidth="1.5"
-						opacity=".8"
-					/>
-				</svg>
 			</div>
 		</footer>
 	)

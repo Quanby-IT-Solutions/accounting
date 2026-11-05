@@ -408,13 +408,13 @@ export function HeaderSearch() {
 					onClick={() => setOpen(true)}
 					aria-label="Search pages and data"
 					aria-keyshortcuts="Meta+K Control+K"
-					className="border-border bg-muted/45 text-muted-foreground hover:border-primary/30 hover:text-primary focus-visible:ring-ring flex h-10 w-full items-center gap-2.5 rounded-xl border px-3 text-[13px] transition-colors focus-visible:ring-2 focus-visible:outline-none"
+					className="border-border bg-muted/45 text-muted-foreground hover:border-primary/30 hover:text-primary focus-visible:ring-ring flex h-10 w-full items-center gap-2.5 rounded-full border px-3 text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
 				>
 					<span className="inline-flex items-center justify-center">
 						<HugeiconsIcon icon={SearchIcon} strokeWidth={2} className="size-4 shrink-0" />
 					</span>
 					<span className="truncate">Search pages, records, and more…</span>
-					<span className="border-border/80 bg-background/75 text-muted-foreground ml-auto rounded-md border px-2 py-0.5 text-[11px] font-medium">
+					<span className="border-border/80 bg-background/75 text-muted-foreground ml-auto rounded-md border px-2 py-0.5 text-xs font-medium">
 						⌘K
 					</span>
 				</button>
