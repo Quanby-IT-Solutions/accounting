@@ -15,6 +15,7 @@ export class SuppliersService {
 	private toSupplierDirectoryRecord(row: typeof suppliers.$inferSelect) {
 		return {
 			id: row.id,
+			companyId: row.companyId,
 			name: row.name,
 			tin: row.tin,
 			philgepsNo: row.philgepsNo,
@@ -31,6 +32,7 @@ export class SuppliersService {
 	}
 
 	async findAll(params?: { search?: string; status?: string; category?: string }) {
+
 		const rows = await this.db.select().from(suppliers).orderBy(asc(suppliers.name))
 
 		let filtered = rows
@@ -66,6 +68,7 @@ export class SuppliersService {
 	}
 
 	async create(input: {
+		companyId: string | null
 		name: string
 		tin?: string
 		philgepsNo?: string
@@ -80,6 +83,7 @@ export class SuppliersService {
 		const [created] = await this.db
 			.insert(suppliers)
 			.values({
+				companyId: input.companyId,
 				supplierNo: `SUP-${Date.now()}`,
 				name: input.name,
 				tin: nullableText(input.tin),
@@ -102,6 +106,7 @@ export class SuppliersService {
 	async update(
 		id: number,
 		input: {
+			companyId?: string,
 			name?: string
 			tin?: string | null
 			philgepsNo?: string | null
