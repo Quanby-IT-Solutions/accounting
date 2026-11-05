@@ -18,6 +18,7 @@ import {
 	SelectValue,
 } from "@/core/components/ui/select"
 import { getBirFormCatalogEntry } from "@/features/accounting-fmis/bir-form-catalog"
+import { useCompanyHeaderPrefill } from "@/features/bir-compliance/api/use-company-header-prefill"
 import { useManualBirRecords } from "@/features/bir-compliance/api/use-manual-bir-records"
 
 import { TableSkeletonRows } from "../components/table-skeleton-rows"
@@ -47,6 +48,7 @@ type Bir1702ExRecord = {
 export function Bir1702ExWorkspace() {
 	const formMeta = getBirFormCatalogEntry("1702-ex")
 	const manual = useManualBirRecords("1702-EX", createBlankBir1702ExForm)
+	const companyHeader = useCompanyHeaderPrefill("1702-EX")
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<"all" | Bir1702ExRecord["status"]>("all")
 	const [form, setForm] = useState<Bir1702ExFormData>(() => createBlankBir1702ExForm())
@@ -104,11 +106,13 @@ export function Bir1702ExWorkspace() {
 	}, [form, isOpen, templateBytes])
 
 	function openCreateForm() {
-		setForm(createBlankBir1702ExForm())
+		const initial = createBlankBir1702ExForm()
+		setForm(initial)
 		setEditingRecordId(null)
 		setPreviewSource(BIR_1702_EX_TEMPLATE_URL)
 		setPreviewError(null)
 		setIsOpen(true)
+		void companyHeader.prefill(initial, setForm)
 	}
 
 	function openEditForm(record: Bir1702ExRecord) {
@@ -122,6 +126,7 @@ export function Bir1702ExWorkspace() {
 	function closeForm(open: boolean) {
 		setIsOpen(open)
 		if (!open) {
+			companyHeader.cancel()
 			setPreviewSource(BIR_1702_EX_TEMPLATE_URL)
 			setPreviewError(null)
 		}

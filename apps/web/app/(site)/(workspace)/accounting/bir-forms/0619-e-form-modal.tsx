@@ -357,7 +357,7 @@ export function Bir0619EFormModal({
 														label="Withholding Agent's Name"
 														value={form.withholdingAgentName}
 														onChange={value =>
-															setField("withholdingAgentName", value.toUpperCase().slice(0, 40))
+															setField("withholdingAgentName", value.toUpperCase())
 														}
 														maxLength={40}
 														error={errors.withholdingAgentName}
@@ -368,9 +368,7 @@ export function Bir0619EFormModal({
 														id="bir-0619-e-address"
 														label="Registered Address"
 														value={form.registeredAddress}
-														onChange={value =>
-															setField("registeredAddress", value.toUpperCase().slice(0, 68))
-														}
+														onChange={value => setField("registeredAddress", value.toUpperCase())}
 														maxLength={68}
 														error={errors.registeredAddress}
 													/>
@@ -387,7 +385,7 @@ export function Bir0619EFormModal({
 													id="bir-0619-e-contact"
 													label="Contact Number"
 													value={form.contactNumber}
-													onChange={value => setField("contactNumber", value.slice(0, 24))}
+													onChange={value => setField("contactNumber", value)}
 													inputMode="tel"
 													maxLength={24}
 												/>
@@ -415,9 +413,7 @@ export function Bir0619EFormModal({
 														label="Email Address"
 														type="email"
 														value={form.emailAddress}
-														onChange={value =>
-															setField("emailAddress", value.toUpperCase().slice(0, 40))
-														}
+														onChange={value => setField("emailAddress", value.toUpperCase())}
 														inputMode="email"
 														maxLength={40}
 														error={errors.emailAddress}

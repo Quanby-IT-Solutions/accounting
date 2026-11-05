@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react"
 import { toast } from "sonner"
 
+import { applyCompanyHeader, type CompanyHeaderSource } from "@repo/contracts/bir-company-header"
+
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
@@ -408,27 +410,9 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 				periodEnd,
 			})
 			if (request !== companyPrefillRequest.current) return
-			const company = result.formData
-			const details = {
-				tin: company.taxpayerTin,
-				withholdingAgentName: company.taxpayerName,
-				registeredAddress: company.registeredAddress,
-				zipCode: company.zipCode,
-				contactNumber: company.contactNumber,
-				emailAddress: company.emailAddress,
-				rdoCode: company.rdoCode,
-			}
-			update(current => {
-				const next = { ...current }
-				for (const [key, value] of Object.entries(details)) {
-					const field = key as keyof TData
-					// A late profile response must not replace anything the user has typed.
-					if (field in initial && current[field] === initial[field] && typeof value === "string") {
-						next[field] = value as TData[keyof TData]
-					}
-				}
-				return next
-			})
+			update(current =>
+				applyCompanyHeader(initial, current, result.formData as CompanyHeaderSource)
+			)
 		} catch {
 			if (request === companyPrefillRequest.current)
 				toast.error("Company details could not be loaded. Enter the taxpayer details manually.")
@@ -1367,11 +1351,13 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	}, [form1702Q, is1702QOpen, template1702QBytes])
 
 	function openCreateForm() {
-		setForm(createBlankBir0605Form())
+		const initial = createBlankBir0605Form()
+		setForm(initial)
 		setEditingRecordId(null)
 		setPreviewSource(BIR_0605_TEMPLATE_URL)
 		setPreviewError(null)
 		setIsFormOpen(true)
+		void prefillCompany(initial, setForm)
 	}
 
 	function openEditForm(record: BirFormRecord) {
@@ -1385,6 +1371,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	function closeForm(open: boolean) {
 		setIsFormOpen(open)
 		if (!open) {
+			companyPrefillRequest.current += 1
 			setPreviewSource(BIR_0605_TEMPLATE_URL)
 			setPreviewError(null)
 		}
@@ -1607,11 +1594,13 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	}
 
 	function openCreate1700Form() {
-		setForm1700(createBlankBir1700Form())
+		const initial = createBlankBir1700Form()
+		setForm1700(initial)
 		setEditing1700RecordId(null)
 		setPreview1700Source(BIR_1700_TEMPLATE_URL)
 		setPreview1700Error(null)
 		setIs1700Open(true)
+		void prefillCompany(initial, setForm1700)
 	}
 
 	function openEdit1700Form(record: Bir1700Record) {
@@ -1625,17 +1614,20 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	function close1700Form(open: boolean) {
 		setIs1700Open(open)
 		if (!open) {
+			companyPrefillRequest.current += 1
 			setPreview1700Source(BIR_1700_TEMPLATE_URL)
 			setPreview1700Error(null)
 		}
 	}
 
 	function openCreate1701Form() {
-		setForm1701(createBlankBir1701Form())
+		const initial = createBlankBir1701Form()
+		setForm1701(initial)
 		setEditing1701RecordId(null)
 		setPreview1701Source(BIR_1701_TEMPLATE_URL)
 		setPreview1701Error(null)
 		setIs1701Open(true)
+		void prefillCompany(initial, setForm1701)
 	}
 
 	function openEdit1701Form(record: Bir1701Record) {
@@ -1649,17 +1641,20 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	function close1701Form(open: boolean) {
 		setIs1701Open(open)
 		if (!open) {
+			companyPrefillRequest.current += 1
 			setPreview1701Source(BIR_1701_TEMPLATE_URL)
 			setPreview1701Error(null)
 		}
 	}
 
 	function openCreate1701MsForm() {
-		setForm1701Ms(createBlankBir1701MsForm())
+		const initial = createBlankBir1701MsForm()
+		setForm1701Ms(initial)
 		setEditing1701MsRecordId(null)
 		setPreview1701MsSource(BIR_1701_MS_TEMPLATE_URL)
 		setPreview1701MsError(null)
 		setIs1701MsOpen(true)
+		void prefillCompany(initial, setForm1701Ms)
 	}
 
 	function openEdit1701MsForm(record: Bir1701MsRecord) {
@@ -1673,17 +1668,20 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	function close1701MsForm(open: boolean) {
 		setIs1701MsOpen(open)
 		if (!open) {
+			companyPrefillRequest.current += 1
 			setPreview1701MsSource(BIR_1701_MS_TEMPLATE_URL)
 			setPreview1701MsError(null)
 		}
 	}
 
 	function openCreate1701AForm() {
-		setForm1701A(createBlankBir1701AForm())
+		const initial = createBlankBir1701AForm()
+		setForm1701A(initial)
 		setEditing1701ARecordId(null)
 		setPreview1701ASource(BIR_1701A_TEMPLATE_URL)
 		setPreview1701AError(null)
 		setIs1701AOpen(true)
+		void prefillCompany(initial, setForm1701A)
 	}
 
 	function openEdit1701AForm(record: Bir1701ARecord) {
@@ -1697,17 +1695,20 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	function close1701AForm(open: boolean) {
 		setIs1701AOpen(open)
 		if (!open) {
+			companyPrefillRequest.current += 1
 			setPreview1701ASource(BIR_1701A_TEMPLATE_URL)
 			setPreview1701AError(null)
 		}
 	}
 
 	function openCreate1701QForm() {
-		setForm1701Q(createBlankBir1701QForm())
+		const initial = createBlankBir1701QForm()
+		setForm1701Q(initial)
 		setEditing1701QRecordId(null)
 		setPreview1701QSource(BIR_1701Q_TEMPLATE_URL)
 		setPreview1701QError(null)
 		setIs1701QOpen(true)
+		void prefillCompany(initial, setForm1701Q)
 	}
 
 	function openEdit1701QForm(record: Bir1701QRecord) {
@@ -1721,17 +1722,20 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	function close1701QForm(open: boolean) {
 		setIs1701QOpen(open)
 		if (!open) {
+			companyPrefillRequest.current += 1
 			setPreview1701QSource(BIR_1701Q_TEMPLATE_URL)
 			setPreview1701QError(null)
 		}
 	}
 
 	function openCreate1702QForm() {
-		setForm1702Q(createBlankBir1702QForm())
+		const initial = createBlankBir1702QForm()
+		setForm1702Q(initial)
 		setEditing1702QRecordId(null)
 		setPreview1702QSource(BIR_1702Q_TEMPLATE_URL)
 		setPreview1702QError(null)
 		setIs1702QOpen(true)
+		void prefillCompany(initial, setForm1702Q)
 	}
 
 	function openEdit1702QForm(record: Bir1702QRecord) {
@@ -1745,6 +1749,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	function close1702QForm(open: boolean) {
 		setIs1702QOpen(open)
 		if (!open) {
+			companyPrefillRequest.current += 1
 			setPreview1702QSource(BIR_1702Q_TEMPLATE_URL)
 			setPreview1702QError(null)
 		}

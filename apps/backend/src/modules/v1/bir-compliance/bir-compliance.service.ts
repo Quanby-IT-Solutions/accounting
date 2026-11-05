@@ -54,11 +54,13 @@ import {
 	compute2550QSummary,
 	compute2551QSummary,
 	decimalUnits,
+	describe2550QFieldSources,
 	hasBir0605PaymentMapping,
 	isEligibleStatutorySalesStatus,
 	manilaPeriodEnd,
 	manilaPeriodStart,
 	section116Rate,
+	type BirJournalKind,
 	type BirRecordStatus,
 	type BirTaxComponents,
 } from "./bir-compliance.rules"
@@ -90,6 +92,27 @@ type Workspace = {
 	quanbyBirAdmin?: boolean
 }
 type BookRow = typeof looseleafSourceDocuments.$inferSelect & { taxComponents?: BirTaxComponents }
+
+const VAT_JOURNAL_KINDS = [
+	"sales_book",
+	"cash_receipts",
+	"purchases_book",
+	"cash_disbursements",
+] as const satisfies readonly BirJournalKind[]
+
+const INVOICE_JOURNAL_KINDS = [
+	"sales_book",
+	"purchases_book",
+] as const satisfies readonly BirJournalKind[]
+
+function emptyJournalCounts() {
+	return {
+		sales_book: 0,
+		cash_receipts: 0,
+		purchases_book: 0,
+		cash_disbursements: 0,
+	}
+}
 type AutomatedReturnType = "2550Q" | "2551Q"
 type StatutorySalesReportType =
 	| "bir_sales_summary"
@@ -302,10 +325,10 @@ export class BirComplianceService {
 	}
 
 	/**
-	 * A read-only, live calculation for the 2550Q workspace. It intentionally
-	 * reads only the posted Sales Book and Purchases Book rows, so collections
-	 * and disbursements cannot double-count the VAT already recognised by their
-	 * source invoice.
+	 * A read-only, live calculation for the 2550Q workspace. It reads the posted
+	 * Sales Book, Cash Receipts, Purchases Book, and Cash Disbursements for the
+	 * quarter. A cash receipt or disbursement that settles an invoice already
+	 * recognised on the sales or purchases book is not added a second time.
 	 */
 	async preview2550Q(
 		input: Preview2550QInput,
@@ -324,19 +347,10 @@ export class BirComplianceService {
 			workspace.companyId,
 			branchId,
 			input.periodStart,
-			input.periodEnd
+			input.periodEnd,
+			VAT_JOURNAL_KINDS
 		)
-		const summary = calculation(() =>
-			compute2550QSummary(
-				books.map(row => ({
-					journalKind: row.journalKind,
-					taxTreatment: row.taxTreatment,
-					grossAmount: row.grossAmount,
-					vatRate: row.vatRate,
-					taxComponents: row.taxComponents,
-				}))
-			)
-		)
+		const summary = this.summarize2550Q(books, input.periodStart, input.periodEnd)
 
 		return {
 			periodStart: input.periodStart,
@@ -366,20 +380,15 @@ export class BirComplianceService {
 			workspace.companyId,
 			branchId,
 			input.periodStart,
-			input.periodEnd
+			input.periodEnd,
+			input.reportType === "2550Q" ? VAT_JOURNAL_KINDS : INVOICE_JOURNAL_KINDS
 		)
-		const snapshots = books.map(row => ({
-			journalKind: row.journalKind,
-			taxTreatment: row.taxTreatment,
-			grossAmount: row.grossAmount,
-			vatRate: row.vatRate,
-			taxComponents: row.taxComponents,
-		}))
+		const snapshots = books.map(row => this.computationSnapshot(row))
 
 		let summary: Record<string, unknown> = {}
 		if (input.reportType === "2550Q") {
 			summary = {
-				...calculation(() => compute2550QSummary(snapshots)),
+				...this.summarize2550Q(books, input.periodStart, input.periodEnd),
 				sourceCount: books.length,
 				calculationVersion: "exact-cent-v2",
 			}
@@ -1039,24 +1048,7 @@ export class BirComplianceService {
 				lockedVatData = Object.fromEntries(
 					(input.formType === "2551Q"
 						? ["periodType", "yearEndedMonth", "yearEndedYear", "quarter", "scheduleRows"]
-						: [
-								"periodType",
-								"yearEndedMonth",
-								"yearEndedYear",
-								"quarter",
-								"periodFrom",
-								"periodTo",
-								"vatableSales",
-								"vatableOutputTax",
-								"zeroRatedSales",
-								"exemptSales",
-								"domesticPurchases",
-								"domesticPurchasesInputTax",
-								"domesticPurchasesNoInputTax",
-								"vatExemptImportations",
-								"exemptSalesForAllocation",
-								"totalSalesForAllocation",
-							]
+						: ["periodType", "yearEndedMonth", "yearEndedYear", "quarter", "periodFrom", "periodTo"]
 					).map(key => [key, prefill.formData[key]])
 				)
 			}
@@ -1405,13 +1397,20 @@ export class BirComplianceService {
 				exemptSales: report.summary.exemptSales ?? "0.00",
 				domesticPurchases: report.summary.vatablePurchases ?? "0.00",
 				domesticPurchasesInputTax: report.summary.inputVat ?? "0.00",
-				// The source books currently do not distinguish local non-creditable
-				// purchases from exempt importations. Keep all no-input purchase
-				// movement on line 48 until an importation source classification exists.
+				// Exempt purchases are on the purchases journals. Zero-rated purchases
+				// are included only when the book row itself is labeled zero-rated;
+				// accounts payable still cannot separate them. Importations stay manual.
 				domesticPurchasesNoInputTax: purchasesWithoutInputVat,
-				vatExemptImportations: "0.00",
 				exemptSalesForAllocation: report.summary.exemptSales ?? "0.00",
 				totalSalesForAllocation,
+				fieldSources: describe2550QFieldSources(report.periodStart, report.periodEnd, {
+					includedJournalCounts:
+						report.summary.includedJournalCounts &&
+						typeof report.summary.includedJournalCounts === "object"
+							? (report.summary.includedJournalCounts as Partial<Record<BirJournalKind, number>>)
+							: undefined,
+					zeroRatedPurchases: String(report.summary.zeroRatedPurchases ?? "0.00"),
+				}),
 			}
 		} else if (input.formType === "2551Q") {
 			formData = {
@@ -1548,11 +1547,37 @@ export class BirComplianceService {
 		if (!eligibility.eligible) throw new BadRequestException(eligibility.reason)
 	}
 
+	private computationSnapshot(row: BookRow) {
+		return {
+			journalKind: row.journalKind,
+			taxTreatment: row.taxTreatment,
+			grossAmount: row.grossAmount,
+			vatRate: row.vatRate,
+			taxComponents: row.taxComponents,
+			sourceModule: row.sourceModule,
+			invoiceNo: row.invoiceNo,
+		}
+	}
+
+	private summarize2550Q(books: BookRow[], periodStart: string, periodEnd: string) {
+		const computed = calculation(() =>
+			compute2550QSummary(books.map(row => this.computationSnapshot(row)))
+		)
+		const journalCounts = emptyJournalCounts()
+		for (const row of books) journalCounts[row.journalKind] += 1
+		return {
+			...computed,
+			journalCounts,
+			fieldSources: describe2550QFieldSources(periodStart, periodEnd, computed),
+		}
+	}
+
 	private async loadPostedBooks(
 		companyId: string,
 		branchId: number | null,
 		periodStart: string,
-		periodEnd: string
+		periodEnd: string,
+		journalKinds: readonly BirJournalKind[] = INVOICE_JOURNAL_KINDS
 	): Promise<BookRow[]> {
 		const rows: BookRow[] = await this.db
 			.select()
@@ -1561,7 +1586,7 @@ export class BirComplianceService {
 				and(
 					eq(looseleafSourceDocuments.companyId, companyId),
 					eq(looseleafSourceDocuments.postingStatus, "posted"),
-					inArray(looseleafSourceDocuments.journalKind, ["sales_book", "purchases_book"]),
+					inArray(looseleafSourceDocuments.journalKind, [...journalKinds]),
 					gte(looseleafSourceDocuments.documentDate, manilaPeriodStart(periodStart)),
 					lte(looseleafSourceDocuments.documentDate, manilaPeriodEnd(periodEnd)),
 					branchId ? eq(looseleafSourceDocuments.branchId, branchId) : undefined

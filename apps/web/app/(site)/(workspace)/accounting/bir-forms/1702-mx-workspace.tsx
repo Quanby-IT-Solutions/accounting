@@ -18,6 +18,7 @@ import {
 	SelectValue,
 } from "@/core/components/ui/select"
 import { getBirFormCatalogEntry } from "@/features/accounting-fmis/bir-form-catalog"
+import { useCompanyHeaderPrefill } from "@/features/bir-compliance/api/use-company-header-prefill"
 import { useManualBirRecords } from "@/features/bir-compliance/api/use-manual-bir-records"
 
 import { TableSkeletonRows } from "../components/table-skeleton-rows"
@@ -47,6 +48,7 @@ type Record = {
 export function Bir1702MxWorkspace() {
 	const meta = getBirFormCatalogEntry("1702-mx")
 	const manual = useManualBirRecords("1702-MX", createBlankBir1702MxForm)
+	const companyHeader = useCompanyHeaderPrefill("1702-MX")
 	const [form, setForm] = useState(() => createBlankBir1702MxForm())
 	const records = manual.records
 	const [search, setSearch] = useState("")
@@ -99,10 +101,12 @@ export function Bir1702MxWorkspace() {
 	}, [form, open, template])
 
 	function createForm() {
-		setForm(createBlankBir1702MxForm())
+		const initial = createBlankBir1702MxForm()
+		setForm(initial)
 		setEditingId(null)
 		setPreview(BIR_1702_MX_TEMPLATE_URL)
 		setOpen(true)
+		void companyHeader.prefill(initial, setForm)
 	}
 
 	function editForm(record: Record) {
@@ -299,7 +303,10 @@ export function Bir1702MxWorkspace() {
 				editing={Boolean(editingId)}
 				form={form}
 				onFormChange={setForm}
-				onOpenChange={setOpen}
+				onOpenChange={nextOpen => {
+					if (!nextOpen) companyHeader.cancel()
+					setOpen(nextOpen)
+				}}
 				onSave={save}
 				onDownload={download}
 				isGenerating={generating}

@@ -1,3 +1,5 @@
+import { headerFieldLengthErrors } from "@repo/contracts/bir-form-limits"
+
 import {
 	assertBirPeriod,
 	cents,
@@ -123,6 +125,8 @@ export function validatePersistedBirData(formType: string, data: Record<string, 
 		}
 	}
 	visit(data, "")
+	const lengthError = Object.values(headerFieldLengthErrors(formType, data))[0]
+	if (lengthError) throw new Error(lengthError)
 	for (const key of ["periodFrom", "periodTo", "returnPeriod", "dueDate"]) {
 		const value = data[key]
 		if (value && (typeof value !== "string" || !isBirDate(value)))

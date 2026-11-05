@@ -55,19 +55,6 @@ type Props = {
 	previewError: string | null
 }
 
-const SYSTEM_CALCULATED_AMOUNT_FIELDS = new Set<string>([
-	"vatableSales",
-	"vatableOutputTax",
-	"zeroRatedSales",
-	"exemptSales",
-	"domesticPurchases",
-	"domesticPurchasesInputTax",
-	"domesticPurchasesNoInputTax",
-	"vatExemptImportations",
-	"exemptSalesForAllocation",
-	"totalSalesForAllocation",
-])
-
 function Control({
 	id,
 	label,
@@ -77,6 +64,7 @@ function Control({
 	maxLength,
 	readOnly,
 	error,
+	hint,
 }: {
 	id: string
 	label: string
@@ -86,7 +74,11 @@ function Control({
 	maxLength?: number
 	readOnly?: boolean
 	error?: string
+	hint?: string
 }) {
+	const errorId = `${id}-error`
+	const hintId = `${id}-source`
+	const describedBy = [error ? errorId : "", hint ? hintId : ""].filter(Boolean).join(" ")
 	return (
 		<div className="space-y-1.5">
 			<Label htmlFor={id}>{label}</Label>
@@ -98,9 +90,19 @@ function Control({
 				readOnly={readOnly}
 				onChange={event => onChange?.(event.target.value)}
 				aria-invalid={Boolean(error)}
+				aria-describedby={describedBy || undefined}
 				className={readOnly ? "bg-muted/50 font-medium tabular-nums" : undefined}
 			/>
-			{error ? <p className="text-destructive text-xs">{error}</p> : null}
+			{hint ? (
+				<p id={hintId} className="text-muted-foreground text-xs">
+					{hint}
+				</p>
+			) : null}
+			{error ? (
+				<p id={errorId} role="alert" className="text-destructive text-xs">
+					{error}
+				</p>
+			) : null}
 		</div>
 	)
 }
@@ -275,13 +277,14 @@ export function Bir2550QFormModal({
 			| "totalSalesForAllocation"
 			| "commonInputTax"
 	) {
+		const source = form.fieldSources?.[key]
 		return (
 			<Control
 				id={id}
 				label={label}
 				value={form[key]}
 				onChange={value => setField(key, normalizeAmount(value))}
-				readOnly={sourceGenerated && SYSTEM_CALCULATED_AMOUNT_FIELDS.has(key)}
+				hint={source?.source}
 			/>
 		)
 	}
@@ -454,7 +457,6 @@ export function Bir2550QFormModal({
 											value={form.taxpayerName}
 											onChange={value => setField("taxpayerName", value)}
 											error={errors.taxpayerName}
-											maxLength={40}
 										/>
 										<Control
 											id="vat-address"
@@ -462,7 +464,6 @@ export function Bir2550QFormModal({
 											value={form.registeredAddress}
 											onChange={value => setField("registeredAddress", value)}
 											error={errors.registeredAddress}
-											maxLength={71}
 										/>
 										<Control
 											id="vat-zip"
@@ -485,7 +486,6 @@ export function Bir2550QFormModal({
 											value={form.emailAddress}
 											onChange={value => setField("emailAddress", value)}
 											error={errors.emailAddress}
-											maxLength={27}
 										/>
 										<Group title="Taxpayer Classification">
 											<div className="flex flex-wrap gap-4">

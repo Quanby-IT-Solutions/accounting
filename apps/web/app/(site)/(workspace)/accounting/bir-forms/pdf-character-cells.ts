@@ -31,7 +31,18 @@ function normalizePdfCharacters(value: string) {
  * Only the nine taxpayer-identification digits are editable overlay content.
  */
 export function editableTinDigits(value: string) {
-	return value.replace(/\D/g, "").slice(0, 9)
+	const digits = value.replace(/\D/g, "")
+	if (digits.length <= 9) return digits
+	if (digits.length === 12 || digits.length === 14) return digits.slice(0, 9)
+	throw new Error("The TIN is too long for this form box (9 taxpayer digits maximum).")
+}
+
+/** Keep a short date. Longer digit strings used to be cut to eight with no error. */
+export function pdfDateDigitsFallback(value: string) {
+	const digits = value.replace(/\D/g, "")
+	if (digits.length > 8)
+		throw new Error("The date is too long for this form box (8 digits maximum).")
+	return digits
 }
 
 /** Normalize both legacy 12-digit TINs and current 14-digit TINs for the
@@ -45,9 +56,7 @@ export function pdfTinDigits(value: string) {
 
 export function assertPdfTextFits(value: string, capacity: number) {
 	if (value.length > capacity) {
-		throw new Error(
-			`The text is too long for the BIR form field (${capacity} characters maximum). Shorten the value before generating the PDF.`
-		)
+		throw new Error(`This value is too long for this form box (${capacity} characters maximum).`)
 	}
 }
 
@@ -173,12 +182,10 @@ export function drawPdfCharacterRows(
 	const bottomGap = options.bottomGap ?? 2.5
 	const capacity = rows.reduce((total, row) => total + row.columns, 0)
 	const normalizedValue = normalizePdfCharacters(value)
-	// Preserve the established behavior of older form renderers. New returns
-	// opt into strict drawing through drawStrictPdfCharacterRows below.
+	// Only an explicit "truncate" drops characters. The default fails so a value
+	// that does not fit the printed box is not silently shortened.
 	const normalized =
-		options.overflow === undefined || options.overflow === "truncate"
-			? normalizedValue.slice(0, capacity)
-			: normalizedValue
+		options.overflow === "truncate" ? normalizedValue.slice(0, capacity) : normalizedValue
 	if (normalized.length > capacity && options.overflow === "fit" && rows.length === 1) {
 		const row = rows[0]!
 		let fittedSize = size
@@ -189,7 +196,7 @@ export function drawPdfCharacterRows(
 			fittedSize -= 0.25
 		if (font.widthOfTextAtSize(normalized, fittedSize) > row.right - row.left - 5) {
 			throw new Error(
-				"The text is too long for the BIR form field. Shorten the value before generating the PDF."
+				"This value is too long for this form box. Shorten it before generating the PDF."
 			)
 		}
 		page.drawText(normalized, {

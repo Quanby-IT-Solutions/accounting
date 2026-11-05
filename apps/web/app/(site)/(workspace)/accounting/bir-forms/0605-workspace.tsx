@@ -21,6 +21,7 @@ import {
 import { getBirFormCatalogEntry } from "@/features/accounting-fmis/bir-form-catalog"
 import { useBirReportQuery } from "@/features/bir-compliance/api/use-bir-compliance"
 import { useBirFormWorkspace } from "@/features/bir-compliance/api/use-bir-form-workspace"
+import { useCompanyHeaderPrefill } from "@/features/bir-compliance/api/use-company-header-prefill"
 import { useValidatedBirSource } from "@/features/bir-compliance/api/use-validated-bir-source"
 
 import { TableSkeletonRows } from "../components/table-skeleton-rows"
@@ -87,6 +88,7 @@ export function Bir0605Workspace() {
 	const linkedReportQuery = useBirReportQuery(linkedReportParam)
 	const { persistDraft, prefillMutation, persistedRecords, recordsQuery, isSaving } =
 		useBirFormWorkspace("0605")
+	const companyHeader = useCompanyHeaderPrefill("0605")
 	const [form, setForm] = useState<Bir0605FormData>(() => createBlankBir0605Form())
 	const [open, setOpen] = useState(false)
 	const [editingId, setEditingId] = useState<number | null>(null)
@@ -194,12 +196,14 @@ export function Bir0605Workspace() {
 	function createManualForm() {
 		preparationRequest.current += 1
 		attemptedLinkedReport.current = linkedReportParam
-		setForm(createBlankBir0605Form())
+		const initial = createBlankBir0605Form()
+		setForm(initial)
 		setEditingId(null)
 		setLinkedReportId(null)
 		setPreview(BIR_0605_TEMPLATE_URL)
 		setPreviewError(null)
 		setOpen(true)
+		void companyHeader.prefill(initial, setForm)
 	}
 
 	function editForm(record: PaymentRecord) {
@@ -451,7 +455,10 @@ export function Bir0605Workspace() {
 				form={form}
 				onFormChange={setForm}
 				onOpenChange={value => {
-					if (!value) preparationRequest.current += 1
+					if (!value) {
+						preparationRequest.current += 1
+						companyHeader.cancel()
+					}
 					setOpen(value)
 				}}
 				onSave={() => void save()}

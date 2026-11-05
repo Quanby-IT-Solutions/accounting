@@ -109,6 +109,18 @@ export const PreviewBir2550QSchema = z.object({
 	branchId: z.number().int().positive().optional(),
 })
 
+const BirJournalCountsSchema = z.object({
+	sales_book: z.number().int().nonnegative(),
+	cash_receipts: z.number().int().nonnegative(),
+	purchases_book: z.number().int().nonnegative(),
+	cash_disbursements: z.number().int().nonnegative(),
+})
+
+const Bir2550QFieldSourceSchema = z.object({
+	autoFilled: z.boolean(),
+	source: z.string(),
+})
+
 export const Bir2550QPreviewSchema = z.object({
 	periodStart: DateSchema,
 	periodEnd: DateSchema,
@@ -124,6 +136,9 @@ export const Bir2550QPreviewSchema = z.object({
 		inputVat: z.string(),
 		vatAdjustments: z.string(),
 		vatPayable: z.string(),
+		includedJournalCounts: BirJournalCountsSchema,
+		journalCounts: BirJournalCountsSchema,
+		fieldSources: z.record(z.string(), Bir2550QFieldSourceSchema),
 	}),
 })
 

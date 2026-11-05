@@ -1,3 +1,5 @@
+import { headerFieldLengthErrors } from "@repo/contracts/bir-form-limits"
+
 import { birContactCapacity, birContactNumberIssue } from "./contact-number"
 
 /** BIR calculations use integer minor units and round half up at each printed line. */
@@ -446,7 +448,7 @@ export function manilaFilingDate() {
 
 /** Cross-field checks are kept independent from rendering and run for drafts and PDFs. */
 export function validateBirRelationships(data: object, formCode: string) {
-	const errors: Record<string, string> = {}
+	const errors: Record<string, string> = headerFieldLengthErrors(formCode, data)
 	const record = data as Record<string, unknown>
 	const text = (key: string) => (typeof record[key] === "string" ? (record[key] as string) : "")
 	const validateContact = (

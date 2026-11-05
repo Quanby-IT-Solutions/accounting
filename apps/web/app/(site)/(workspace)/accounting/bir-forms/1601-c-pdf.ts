@@ -23,6 +23,7 @@ import {
 	drawStrictPdfCharacterRows as drawPdfCharacterRows,
 	drawPdfDecimalAmountCells,
 	drawPdfWrappedText,
+	pdfDateDigitsFallback,
 	pdfSignatoryDetails,
 	pdfTinDigits,
 } from "./pdf-character-cells"
@@ -122,7 +123,7 @@ function drawCharactersInCells(
 
 function dateDigits(value: string) {
 	const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/)
-	return match ? `${match[2]}${match[3]}${match[1]}` : value.replace(/\D/g, "").slice(0, 8)
+	return match ? `${match[2]}${match[3]}${match[1]}` : pdfDateDigitsFallback(value)
 }
 
 function formattedDate(value: string) {
