@@ -5,13 +5,17 @@ import { useTheme } from "next-themes"
 
 import styles from "./auth-page-shell.module.css"
 
-export function AuthThemeControls() {
+export function AuthThemeControls({ className }: { className?: string } = {}) {
 	const { resolvedTheme, setTheme } = useTheme()
 	const [mounted, setMounted] = useState(false)
 	useEffect(() => setMounted(true), [])
 
 	return (
-		<div className={styles.themeControls} role="group" aria-label="Color theme">
+		<div
+			className={[styles.themeControls, className].filter(Boolean).join(" ")}
+			role="group"
+			aria-label="Color theme"
+		>
 			<button
 				type="button"
 				className={styles.themeChoice}

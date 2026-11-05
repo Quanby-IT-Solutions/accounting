@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { LockIcon, Mail01Icon, SecurityCheckIcon } from "@hugeicons/core-free-icons"
+import { SecurityCheckIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useForm } from "@tanstack/react-form"
 import { createPortal } from "react-dom"
@@ -11,12 +11,12 @@ import { Button } from "@/core/components/ui/button"
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/core/components/ui/field"
 import { Input } from "@/core/components/ui/input"
 import { cn } from "@/core/lib/utils"
-import styles from "@/features/auth/components/auth-page-shell.module.css"
 import { PasswordInput } from "@/features/auth/components/password-input"
 
 import { useLoginMutation } from "../api/login.hooks"
 import { LoginSchema } from "../api/login.schema"
 import { ForgotPasswordModal } from "./forgot-password-modal"
+import styles from "./login-form.module.css"
 
 export function LoginForm({
 	className,
@@ -68,12 +68,12 @@ export function LoginForm({
 			>
 				<div className={styles.formHeader}>
 					<h1>Welcome back.</h1>
-					<p>Sign in to your accounting workspace.</p>
+					<p>Sign in to your company’s accounting workspace.</p>
 				</div>
 
 				<FieldGroup className="w-full gap-5">
 					{registered ? (
-						<p role="status" className="rounded-lg border p-3 text-sm">
+						<p role="status" className={styles.registeredMessage}>
 							Your account was created. Please sign in to continue.
 						</p>
 					) : null}
@@ -93,15 +93,9 @@ export function LoginForm({
 							return (
 								<Field data-invalid={isInvalid} className="gap-0">
 									<FieldLabel className={cn(styles.fieldLabel, "mb-2")} htmlFor={field.name}>
-										Email Address
+										Email
 									</FieldLabel>
 									<div className="relative">
-										<HugeiconsIcon
-											icon={Mail01Icon}
-											aria-hidden="true"
-											className="pointer-events-none absolute top-1/2 left-4 z-10 size-4 -translate-y-1/2 text-[var(--auth-muted)]"
-											strokeWidth={2}
-										/>
 										<Input
 											id={field.name}
 											name={field.name}
@@ -114,7 +108,7 @@ export function LoginForm({
 											autoComplete="email"
 											required
 											disabled={!isReady || isPending}
-											className={cn(styles.input, "pr-4 pl-11")}
+											className={styles.input}
 										/>
 									</div>
 									{isInvalid ? (
@@ -145,12 +139,6 @@ export function LoginForm({
 										</Button>
 									</div>
 									<div className={cn(styles.passwordField, "relative")}>
-										<HugeiconsIcon
-											icon={LockIcon}
-											aria-hidden="true"
-											className="pointer-events-none absolute top-1/2 left-4 z-10 size-4 -translate-y-1/2 text-[var(--auth-muted)]"
-											strokeWidth={2}
-										/>
 										<PasswordInput
 											id={field.name}
 											name={field.name}
@@ -162,7 +150,7 @@ export function LoginForm({
 											autoComplete="current-password"
 											disabled={!isReady || isPending}
 											placeholder="Enter your password"
-											className={cn(styles.input, "pr-12 pl-11")}
+											className={cn(styles.input, "pr-12")}
 										/>
 									</div>
 									{isInvalid ? (
@@ -181,14 +169,13 @@ export function LoginForm({
 							size="lg"
 							className={styles.submitButton}
 						>
-							{isPending ? "Signing in..." : "Sign in"}
+							{isPending ? "Signing in..." : "Sign in with email"}
 						</Button>
 					</Field>
 				</FieldGroup>
 
 				<p className={styles.accountLink}>
-					New to Quanby Computerized Accounting System?{" "}
-					<Link href="/register">Create an account</Link>
+					Don’t have an account? <Link href="/register">Sign up</Link>
 				</p>
 				<div className={styles.securityNote}>
 					<HugeiconsIcon

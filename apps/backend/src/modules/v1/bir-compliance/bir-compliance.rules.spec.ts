@@ -5,7 +5,30 @@ import {
 	compute2551QSummary,
 	hasBir0605PaymentMapping,
 	isEligibleStatutorySalesStatus,
+	taxConfigurationCoversPeriod,
 } from "./bir-compliance.rules"
+
+describe("tax configuration calendar coverage", () => {
+	it.each([
+		["2026-07-01", "2026-09-30", true],
+		["2026-07-01", null, true],
+		["2026-06-30", "2026-10-01", true],
+		["2026-07-02", "2026-09-30", false],
+		["2026-07-01", "2026-09-29", false],
+		["2026-10-01", null, false],
+	])("covers Q3 for inclusive dates %s to %s: %s", (start, end, expected) => {
+		expect(
+			taxConfigurationCoversPeriod(
+				{
+					effectiveFrom: new Date(`${start}T00:00:00.000Z`),
+					effectiveTo: end ? new Date(`${end}T00:00:00.000Z`) : null,
+				},
+				"2026-07-01",
+				"2026-09-30"
+			)
+		).toBe(expected)
+	})
+})
 
 describe("BIR compliance computations", () => {
 	it("computes 2550Q sales, purchases, VAT, and payable from posted book snapshots", () => {

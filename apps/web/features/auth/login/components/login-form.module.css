@@ -1,0 +1,173 @@
+.form {
+	width: 100%;
+}
+
+.formHeader {
+	margin-bottom: 1.35rem;
+}
+
+.formHeader h1 {
+	margin: 0;
+	color: var(--auth-foreground);
+	font-size: clamp(1.625rem, 2.3vw, 2rem);
+	font-weight: 650;
+	letter-spacing: -0.045em;
+	line-height: 1.2;
+}
+
+.formHeader p {
+	margin: 0.65rem 0 0;
+	color: var(--auth-muted);
+	font-size: 0.9rem;
+	line-height: 1.6;
+}
+
+.registeredMessage {
+	margin: 0;
+	padding: 0.8rem 0.9rem;
+	border: 1px solid var(--auth-border);
+	border-radius: 0.65rem;
+	background: var(--auth-surface-muted);
+	color: var(--auth-foreground);
+	font-size: 0.8125rem;
+	line-height: 1.5;
+}
+
+.fieldLabel {
+	color: var(--auth-foreground);
+	font-size: 0.85rem;
+	font-weight: 500;
+	line-height: 1.4;
+}
+
+.input {
+	width: 100%;
+	height: 3rem;
+	padding-inline: 0.9rem;
+	border: 1px solid var(--auth-border);
+	border-radius: 0.65rem;
+	background: var(--auth-surface);
+	color: var(--auth-foreground);
+	font-size: 0.9rem;
+	box-shadow: 0 1px 2px #00000002;
+	transition:
+		border-color 160ms ease,
+		box-shadow 160ms ease;
+}
+
+.input::placeholder {
+	color: var(--auth-muted);
+}
+
+.input:focus-visible {
+	border-color: var(--auth-focus);
+	outline: none;
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--auth-focus) 15%, transparent);
+}
+
+.input[aria-invalid="true"] {
+	border-color: var(--auth-error-foreground);
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--auth-error-foreground) 12%, transparent);
+}
+
+.input[aria-invalid="true"]:focus-visible {
+	outline: 2px solid var(--auth-focus);
+	outline-offset: 2px;
+}
+
+.passwordField button {
+	right: 0.55rem;
+	width: 2rem;
+	height: 2rem;
+	color: var(--auth-foreground);
+}
+
+.forgotButton {
+	height: auto;
+	padding: 0;
+	color: var(--auth-primary-soft);
+	font-size: 0.8rem;
+	font-weight: 400;
+	text-transform: none;
+}
+
+.forgotButton:hover {
+	color: var(--auth-foreground);
+}
+
+.submitButton {
+	width: 100%;
+	height: 3rem;
+	border: 1px solid transparent;
+	border-radius: 0.65rem;
+	background: var(--auth-primary);
+	color: var(--auth-primary-foreground);
+	font-size: 0.9rem;
+	font-weight: 550;
+	box-shadow: 0 2px 4px #00000008;
+	transition:
+		background-color 160ms ease,
+		box-shadow 160ms ease;
+}
+
+.submitButton:hover {
+	background: var(--auth-primary-hover);
+	box-shadow: 0 3px 8px #00000012;
+}
+
+.accountLink {
+	margin: 1.35rem 0 0;
+	padding-top: 1.2rem;
+	border-top: 1px solid var(--auth-border-subtle);
+	color: var(--auth-muted);
+	text-align: center;
+	font-size: 0.85rem;
+	line-height: 1.7;
+}
+
+.accountLink a {
+	color: var(--auth-primary-soft);
+	font-weight: 500;
+	text-decoration: none;
+}
+
+.accountLink a:hover {
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+
+.forgotButton:focus-visible,
+.submitButton:focus-visible,
+.accountLink a:focus-visible {
+	outline: 2px solid var(--auth-focus);
+	outline-offset: 4px;
+}
+
+.securityNote {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.4rem;
+	margin-top: 0.75rem;
+	color: var(--auth-muted);
+	font-size: 0.6875rem;
+	line-height: 1.5;
+}
+
+@media (max-width: 639px) {
+	.input {
+		font-size: 1rem;
+	}
+
+	.formHeader h1 {
+		font-size: 1.75rem;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.form *,
+	.form *::before,
+	.form *::after {
+		transition: none !important;
+	}
+}

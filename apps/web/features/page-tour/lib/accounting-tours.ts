@@ -1401,47 +1401,42 @@ const staticGuides: Record<string, PageTourDefinition> = {
 	"/accounting/bi-analytics": guide(
 		"bi-analytics",
 		"Business Intelligence & Analytics",
-		"Review scoped financial trends, maintain KPIs, and annotate the evidence.",
+		"Explore company performance and arrange a shared dashboard around the decisions you make.",
 		[
 			step(
 				"Set the dashboard scope",
-				"Choose the fiscal year and, where needed, dates, branch, terminal, customer type, product category, and payment method. Apply Filters commits the selected scope; Reset restores the dashboard defaults.",
+				"Choose a date preset or custom range, a company branch, and daily, weekly, or monthly grouping. Filters refresh the displayed data without changing the shared widget layout. Dates use Philippine business days.",
 				heading
 			),
 			step(
 				"Read metrics with their source",
-				"Dashboard charts and summaries use the loaded financial data for that scope. Open Source View follows supported source details so a large variance can be checked against the underlying records before being explained.",
+				"Revenue, expenses, and profit use posted ledger entries, including reversals. Customer collections use receipt dates. Current net receivables and payables use ledger balances through now, independently of the selected transaction period. Missing sources show an explanation instead of a zero.",
 				page
 			),
 			step(
-				"Maintain useful dashboard widgets",
-				"Dashboard's widget controls allow New Widget, Edit, and Delete. Enter a title, widget type, metric source, and position order, then save. A widget changes presentation of its metric source rather than posting a new accounting transaction.",
-				tabs
+				"Create a useful chart or summary",
+				"Company administrators can choose Create widget, enter a title, select a dataset and compatible chart or table, and check a live preview. Add to dashboard saves the shared widget automatically. The widget menu also supports editing, duplication, and removal.",
+				page
 			),
 			step(
-				"Set and review measurable KPIs",
-				"KPI Monitor supports KPI name, metric type, target value, unit, and description. Create KPI or Save KPI persists that target; compare actual and target in the same units and scope before interpreting performance.",
-				tabs
+				"Arrange the company canvas",
+				"Administrators can enable Customize to drag a widget by its handle or resize its corner. The widget menu offers keyboard-accessible Move earlier, Move later, and size actions. Each completed change autosaves; wait for All changes saved before leaving.",
+				page
 			),
 			step(
-				"Interpret predictive signals cautiously",
-				"Predictive Analytics shows the system's outlooks and signals, with Open Signal Source where available. Use the source data and displayed context to investigate a signal; an outlook is not a recorded sale, cash receipt, or approved budget.",
-				tabs
+				"Investigate the underlying records",
+				"Click a total or chart bucket to open paginated records and its signed aggregate total. Open source follows the selected reference when your account can access that page. Use Enlarge widget for a closer look and chart legends to toggle series.",
+				page
 			),
 			step(
-				"Inspect financial health in context",
-				"Financial Health brings the supported financial-health indicators together. Compare their reporting scope and data availability with the dashboard rather than treating an unavailable measure as a zero balance.",
-				tabs
-			),
-			step(
-				"Add an evidence-based annotation",
-				"The annotation editor links a comment to a widget, KPI, or general note. Add Annotation or Save Annotation persists the context; search and row Edit/Delete controls maintain saved comments. Include the record or period behind a claimed explanation.",
+				"Recover a failed layout save",
+				"If saving fails, your draft stays visible. Retry save sends it again, while Discard unsaved changes restores the saved layout. If another administrator has changed the dashboard, reload the latest layout before continuing so neither person's work is silently overwritten.",
 				page
 			),
 			step(
 				"Export the current analysis",
-				"Export PDF and Export XLSX produce the supported dashboard outputs when data is available. Apply and check the filters first so the shared report represents the intended year and transaction scope.",
-				button("Export PDF")
+				"PDF and XLSX export the saved widgets with the selected filters and a company-scoped audit reference. Check the period and branch first. Current balances are labeled separately from period activity in the exported report.",
+				button("PDF")
 			),
 		]
 	),

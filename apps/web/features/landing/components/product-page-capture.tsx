@@ -1,8 +1,10 @@
 "use client"
 
-import type { CSSProperties } from "react"
+import { useEffect, useState, type CSSProperties } from "react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 
 import type { AuthSession } from "@repo/auth"
+import { LOOSELEAF_BOOK_DEFINITIONS } from "@repo/contracts"
 
 import { ConnectionStatus } from "@/core/components/header/connection-status"
 import { HeaderSearch } from "@/core/components/header/header-search"
@@ -13,14 +15,24 @@ import { Badge } from "@/core/components/ui/badge"
 import { Separator } from "@/core/components/ui/separator"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/core/components/ui/sidebar"
 import type { SetupProgressState } from "@/core/lib/setup-progress"
+import { orpc } from "@/services/orpc/client"
 import { ACCOUNTING_MODULES } from "@/features/accounting-fmis/accounting-modules"
 import { CompanyDashboardView } from "@/features/dashboard/components/company-dashboard-view"
 import { dashboardGreeting, dashboardPeriod } from "@/features/dashboard/lib/dashboard-greeting"
+import { LooseleafBookPage } from "@/features/looseleaf-books/components/looseleaf-book-page"
 import { PageTourLauncher } from "@/features/page-tour/components/page-tour-launcher"
 import { ReceiptTemplateEditor } from "@/features/sales-invoice-official-receipt/components/receipt-template-editor"
+import { Bir2550QFormModal } from "@/app/(site)/(workspace)/accounting/bir-forms/2550q-form-modal"
+import { createSystemGeneratedBir2550QForm } from "@/app/(site)/(workspace)/accounting/bir-forms/2550q-model"
+import {
+	BIR_2550Q_TEMPLATE_URL,
+	buildFilledBir2550Q,
+	pdf2550QBlobFromBytes,
+} from "@/app/(site)/(workspace)/accounting/bir-forms/2550q-pdf"
 import { SetupOnboardingProvider } from "@/app/(site)/(workspace)/accounting/components/setup-onboarding-context"
 import shell from "@/app/(site)/(workspace)/workspace-shell.module.css"
 
+import { bookPreviewData } from "../lib/book-preview-data"
 import { dashboardPreviewData, dashboardPreviewToday } from "../lib/dashboard-preview-data"
 import { landingInvoiceReceipt, landingInvoiceTemplate } from "../lib/invoice-preview-data"
 
@@ -68,10 +80,36 @@ export function ProductPageCapture({
 	page,
 	animate = false,
 }: {
-	page: "dashboard" | "invoice"
+	page: "dashboard" | "invoice" | "purchases" | "books" | "bir"
 	animate?: boolean
 }) {
 	const invoice = page === "invoice"
+	const bookKind =
+		page === "purchases" ? "purchases-book-journal" : page === "books" ? "sales-book-journal" : null
+	const [captureQueries] = useState(() => {
+		const client = new QueryClient({
+			defaultOptions: {
+				queries: { retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false },
+			},
+		})
+		for (const kind of ["purchases-book-journal", "sales-book-journal"] as const) {
+			const definition = LOOSELEAF_BOOK_DEFINITIONS[kind]
+			client.setQueryData(
+				orpc.looseleafBooks.list.queryKey({
+					input: {
+						documentType: definition.documentType,
+						journalKind: definition.journalKind,
+						taxTreatment: undefined,
+						search: undefined,
+						dateFrom: undefined,
+						dateTo: undefined,
+					},
+				}),
+				bookPreviewData(kind === "purchases-book-journal")
+			)
+		}
+		return client
+	})
 	return (
 		<div data-product-capture="" className={`${shell.workspace} text-foreground font-sans`}>
 			<style>{`
@@ -104,7 +142,15 @@ export function ProductPageCapture({
 										<span className={shell.crumbSlash} aria-hidden="true">
 											/
 										</span>
-										<span>{invoice ? "Invoice Template" : "Dashboard"}</span>
+										<span>
+											{bookKind
+												? LOOSELEAF_BOOK_DEFINITIONS[bookKind].title
+												: page === "bir"
+													? "BIR 2550Q draft"
+													: invoice
+														? "Invoice Template"
+														: "Dashboard"}
+										</span>
 									</div>
 								</div>
 								<div className={shell.search}>
@@ -118,7 +164,15 @@ export function ProductPageCapture({
 								</div>
 							</div>
 						</header>
-						{invoice ? (
+						{page === "bir" ? (
+							<BirDraftCapture />
+						) : bookKind ? (
+							<QueryClientProvider client={captureQueries}>
+								<div inert>
+									<LooseleafBookPage kind={bookKind} />
+								</div>
+							</QueryClientProvider>
+						) : invoice ? (
 							<PsmsModulePage
 								title="Invoice Template"
 								description="Customize your company's invoice template."
@@ -152,5 +206,67 @@ export function ProductPageCapture({
 				</SidebarProvider>
 			</SetupOnboardingProvider>
 		</div>
+	)
+}
+
+/** Actual product draft modal, with no records loaded or saved. */
+function BirDraftCapture() {
+	const [form] = useState(() => ({
+		...createSystemGeneratedBir2550QForm(),
+		yearEndedYear: "2026",
+		quarter: "fourth" as const,
+		periodFrom: "2026-10-01",
+		periodTo: "2026-12-31",
+		taxpayerTin: "00000000000000",
+		contactNumber: "00000000000",
+		emailAddress: "books@example.test",
+		rdoCode: "067",
+		taxpayerName: "DEMONSTRATION COMPANY",
+		registeredAddress: "LEGAZPI CITY, ALBAY",
+		zipCode: "4500",
+		vatableSales: "10000.00",
+		vatableOutputTax: "1200.00",
+		domesticPurchases: "5000.00",
+		domesticPurchasesInputTax: "600.00",
+		totalSalesForAllocation: "10000.00",
+	}))
+	const [preview, setPreview] = useState("")
+	const [previewError, setPreviewError] = useState<string | null>(null)
+	useEffect(() => {
+		let active = true
+		let objectUrl: string | undefined
+		void fetch(BIR_2550Q_TEMPLATE_URL)
+			.then(response => response.arrayBuffer())
+			.then(template => buildFilledBir2550Q(form, template))
+			.then(bytes => {
+				if (!active) return
+				objectUrl = URL.createObjectURL(pdf2550QBlobFromBytes(bytes))
+				setPreview(objectUrl)
+			})
+			.catch(error => {
+				if (active)
+					setPreviewError(error instanceof Error ? error.message : "Unable to display demo draft.")
+			})
+		return () => {
+			active = false
+			if (objectUrl) URL.revokeObjectURL(objectUrl)
+		}
+	}, [form])
+	return (
+		<Bir2550QFormModal
+			open
+			editing
+			sourceGenerated
+			readOnly
+			downloadDisabled
+			form={form}
+			onFormChange={() => {}}
+			onOpenChange={() => {}}
+			onSave={() => {}}
+			onDownload={() => {}}
+			isGenerating={false}
+			previewSource={preview}
+			previewError={previewError}
+		/>
 	)
 }

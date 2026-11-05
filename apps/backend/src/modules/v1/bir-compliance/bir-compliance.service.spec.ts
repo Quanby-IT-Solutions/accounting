@@ -590,6 +590,42 @@ describe("BIR generation and prefill validation", () => {
 		).rejects.toThrow(/complete calendar quarter/)
 		expect(select).not.toHaveBeenCalled()
 	})
+	it.each(["2026-09-30", null])(
+		"accepts a rule starting on the quarter's first date and ending %s",
+		async effectiveTo => {
+			const { service } = fixture([
+				[
+					{
+						id: 93,
+						code: "NONVAT-3",
+						rate: "0.0300",
+						isDefault: true,
+						effectiveFrom: new Date("2026-07-01T00:00:00.000Z"),
+						effectiveTo: effectiveTo ? new Date(`${effectiveTo}T00:00:00.000Z`) : null,
+					},
+				],
+				[{ id: 23 }],
+			])
+			const internals = service as unknown as Internals
+			jest
+				.spyOn(internals, "resolveWorkspace")
+				.mockResolvedValue({ companyId: "company-a", branchId: null, userName: "Actor" })
+			jest.spyOn(internals, "getCompany").mockResolvedValue({
+				businessTaxRegime: "non_vat",
+				registeredTaxTypes: [{ formType: "2551Q", filingStartDate: "2024-01-01" }],
+			})
+			jest.spyOn(internals, "resolveBranch").mockResolvedValue(null)
+			jest.spyOn(internals, "loadPostedBooks").mockResolvedValue([])
+			const getReport = jest.spyOn(service, "getReport").mockResolvedValue({ id: 23 } as never)
+			await expect(
+				service.generateReport(
+					{ reportType: "2551Q", periodStart: "2026-07-01", periodEnd: "2026-09-30" },
+					"actor"
+				)
+			).resolves.toEqual({ id: 23 })
+			expect(getReport).toHaveBeenCalledWith(23, "actor")
+		}
+	)
 	it("does not silently apply a present-day tax configuration to a historical quarter", async () => {
 		const { service } = fixture([
 			[

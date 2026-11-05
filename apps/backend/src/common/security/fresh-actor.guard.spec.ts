@@ -212,6 +212,35 @@ describe("explicit accounting action page grants", () => {
 })
 
 describe("fresh session state guard", () => {
+	it("permits BI-authorized read-only viewers to audit an export without granting layout mutations", async () => {
+		const s = fixture(
+			{ isAdmin: false, role: "user" },
+			{ path: "/api/v1/bi-analytics/company-dashboard/export" },
+			{ routes: ["/accounting/bi-analytics"] },
+			["/accounting/bi-analytics"]
+		)
+		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+		s.request.method = "PUT"
+		s.request.path = "/api/v1/bi-analytics/company-dashboard/definition"
+		await expect(s.guard.canActivate(s.context)).rejects.toThrow("read-only")
+	})
+	it("requires current BI access, company assignment and workspace binding for the export exception", async () => {
+		const path = "/api/v1/bi-analytics/company-dashboard/export"
+		for (const overrides of [
+			{ isAdmin: false, role: "user" },
+			{ isAdmin: true, companyId: null },
+		]) {
+			const s = fixture(overrides, { path })
+			await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
+		}
+		const stale = fixture(
+			{ isAdmin: false, role: "user", companyId: "company-b" },
+			{ path, headers: { "x-workspace-company-id": "company-a", "x-workspace-user-id": "a" } },
+			undefined,
+			["/accounting/bi-analytics"]
+		)
+		await expect(stale.guard.canActivate(stale.context)).rejects.toThrow("Workspace changed")
+	})
 	it.each(["GET", "POST"])("accepts matching workspace bindings for %s requests", async method => {
 		const s = fixture(
 			{},

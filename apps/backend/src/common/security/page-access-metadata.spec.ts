@@ -43,6 +43,17 @@ function policy(prototype: Record<string, object>, method: string) {
 }
 
 describe("critical accounting mutations declare page authorization", () => {
+	it("requires BI page access for every company dashboard endpoint", () => {
+		const companyBi = controller(
+			"modules/v1/bi-analytics/company-bi.controller.ts",
+			"CompanyBiController"
+		)
+		expect(Reflect.getMetadata(decorators.REQUIRED_PAGE_ACCESS, companyBi.constructor)).toEqual({
+			routes: ["/accounting/bi-analytics"],
+		})
+		for (const method of ["definition", "saveDefinition", "data", "records", "exportDashboard"])
+			expect(companyBi[method]).toBeDefined()
+	})
 	it("allows supplier lookup from AP and limits directory mutations to the supplier page", () => {
 		const suppliers = controller(
 			"modules/v1/suppliers/suppliers.controller.ts",

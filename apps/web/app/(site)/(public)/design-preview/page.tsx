@@ -18,7 +18,11 @@ export default async function DesignPreviewPage({
 			await import("@/features/landing/components/product-page-capture")
 		return (
 			<ProductPageCapture
-				page={page === "invoice" ? "invoice" : "dashboard"}
+				page={
+					page === "invoice" || page === "purchases" || page === "books" || page === "bir"
+						? page
+						: "dashboard"
+				}
 				animate={motion === "1"}
 			/>
 		)

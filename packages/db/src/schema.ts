@@ -9,6 +9,8 @@ import {
 	type AnyPgColumn,
 } from "drizzle-orm/pg-core"
 
+import type { CompanyBiDefinition } from "@repo/contracts/company-bi"
+
 import { createTable } from "./utils/table.js"
 
 // ============================================================================
@@ -2764,6 +2766,26 @@ export const eJournalExportManifests = createTable(
 // BUSINESS INTELLIGENCE AND ANALYTICS
 // ============================================================================
 
+export const biCompanyDashboards = createTable(
+	"bi_company_dashboards",
+	t => ({
+		companyId: t
+			.text("company_id")
+			.primaryKey()
+			.references(() => companies.id, { onDelete: "cascade" }),
+		definition: t.jsonb("definition").$type<CompanyBiDefinition>().notNull(),
+		revision: t.integer("revision").notNull().default(1),
+		updatedById: t.text("updated_by_id").references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		index("bi_company_dashboards_updated_by_idx").on(t.updatedById),
+		check("bi_company_dashboards_revision_positive", sql`${t.revision} > 0`),
+		check("bi_company_dashboards_definition_object", sql`jsonb_typeof(${t.definition}) = 'object'`),
+	]
+)
+
 export const biDashboardWidgets = createTable(
 	"bi_dashboard_widgets",
 	t => ({
@@ -3847,6 +3869,7 @@ export const schema = Object.assign(
 		eJournalExportManifests,
 		birFormRecords,
 		biDashboardWidgets,
+		biCompanyDashboards,
 		biKpiDefinitions,
 		biAnnotations,
 		taskManagerTemplates,
