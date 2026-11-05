@@ -4,7 +4,7 @@ import {
 	Injectable,
 	NotFoundException,
 } from "@nestjs/common"
-import { and, desc, eq, inArray } from "drizzle-orm"
+import { and, desc, eq, gt, inArray, isNotNull, isNull } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
@@ -13,8 +13,10 @@ import {
 	customers,
 	journalBatches,
 	looseleafSourceDocuments,
+	refundTransactions,
 	salesInvoices,
 	salesPayments,
+	salesReturns,
 	users,
 } from "@repo/db/schema"
 
@@ -280,7 +282,8 @@ export class PaymentsService {
 			)
 		}
 
-		const payableBalance = toNumber(invoice.balanceDue)
+		const effectiveAmount = await this.getEffectiveInvoiceAmount(tx, invoice)
+		const payableBalance = Math.max(round2(effectiveAmount - toNumber(invoice.amountPaid)), 0)
 		if (payableBalance <= 0.009) {
 			throw new BadRequestException("The selected invoice is already fully settled.")
 		}
@@ -669,13 +672,13 @@ export class PaymentsService {
 		const invoice = await this.getInvoice(input.invoiceId, tx, true)
 
 		const amountPaid = round2(toNumber(invoice.amountPaid) + input.amountDelta)
-		const netAmount = toNumber(invoice.netAmount)
-		if (amountPaid < -0.009 || amountPaid - netAmount > 0.009) {
+		const effectiveAmount = await this.getEffectiveInvoiceAmount(tx, invoice)
+		if (amountPaid < -0.009 || (input.amountDelta >= 0 && amountPaid - effectiveAmount > 0.009)) {
 			throw new BadRequestException(
 				"Payment would exceed the invoice's recorded amount or balance."
 			)
 		}
-		const balanceDue = Math.max(round2(netAmount - amountPaid), 0)
+		const balanceDue = Math.max(round2(effectiveAmount - amountPaid), 0)
 
 		let status = invoice.status
 		if (!["voided", "refunded", "cancelled"].includes(status)) {
@@ -692,8 +695,77 @@ export class PaymentsService {
 				status,
 				updatedAt: new Date(),
 			})
-			.where(eq(salesInvoices.id, input.invoiceId))
+			.where(
+				and(
+					eq(salesInvoices.id, input.invoiceId),
+					eq(salesInvoices.companyId, invoice.companyId),
+					invoice.branchId === null
+						? isNull(salesInvoices.branchId)
+						: eq(salesInvoices.branchId, invoice.branchId)
+				)
+			)
 		return toMoney(balanceDue)
+	}
+
+	private async getEffectiveInvoiceAmount(tx: any, invoice: typeof salesInvoices.$inferSelect) {
+		// The caller holds this invoice's row lock, shared with adjustment posting.
+		const scope = and(
+			eq(salesInvoices.id, invoice.id),
+			eq(salesInvoices.companyId, invoice.companyId),
+			invoice.branchId === null
+				? isNull(salesInvoices.branchId)
+				: eq(salesInvoices.branchId, invoice.branchId)
+		)
+		const returns: { returnAmount: string; linkedRefundId: number | null; reason: string }[] =
+			await tx
+				.select({
+					returnAmount: salesReturns.returnAmount,
+					linkedRefundId: salesReturns.linkedRefundId,
+					reason: salesReturns.reason,
+				})
+				.from(salesReturns)
+				.innerJoin(salesInvoices, eq(salesInvoices.id, salesReturns.salesInvoiceId))
+				.where(
+					and(
+						scope,
+						gt(salesReturns.returnedAt, new Date(0)),
+						isNotNull(salesReturns.reversalJournalEntryId)
+					)
+				)
+		const refunds: { id: number; refundAmount: string; reason: string }[] = await tx
+			.select({
+				id: refundTransactions.id,
+				refundAmount: refundTransactions.refundAmount,
+				reason: refundTransactions.reason,
+			})
+			.from(refundTransactions)
+			.innerJoin(salesInvoices, eq(salesInvoices.id, refundTransactions.salesInvoiceId))
+			.where(
+				and(
+					scope,
+					gt(refundTransactions.refundedAt, new Date(0)),
+					isNotNull(refundTransactions.reversalJournalEntryId)
+				)
+			)
+		const postedReturns = returns.filter(
+			row => !row.reason?.trim().toUpperCase().startsWith("[REJECTED]")
+		)
+		const pairedRefundIds = new Set(
+			postedReturns.map(row => row.linkedRefundId).filter((id): id is number => id !== null)
+		)
+		const returnTotal = postedReturns.reduce(
+			(total, row) => total + Math.max(toNumber(row.returnAmount), 0),
+			0
+		)
+		const standaloneRefundTotal = refunds.reduce(
+			(total, row) =>
+				total +
+				(pairedRefundIds.has(row.id) || row.reason?.trim().toUpperCase().startsWith("[REJECTED]")
+					? 0
+					: Math.max(toNumber(row.refundAmount), 0)),
+			0
+		)
+		return Math.max(round2(toNumber(invoice.netAmount) - returnTotal - standaloneRefundTotal), 0)
 	}
 
 	private async createPaymentJournal(

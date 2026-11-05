@@ -5,6 +5,7 @@ import { RefundTransactionsService } from "@/modules/v1/refund-transactions/refu
 import { SalesReturnsService } from "@/modules/v1/sales-returns/sales-returns.service"
 import { VoidTransactionsService } from "@/modules/v1/void-transactions/void-transactions.service"
 
+jest.mock("@/common/security/page-access", () => ({ assertActionPageAccess: jest.fn() }))
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
 jest.mock("@/modules/document-archive/document-archive.service", () => ({
 	DocumentArchiveService: class {},
@@ -28,7 +29,7 @@ const kinds = [
 		timestamp: "refundedAt",
 		event: "invoice_refunded",
 		entryMethod: "createRefundReversalEntry",
-		status: "partially_paid",
+		status: "paid",
 	},
 	{
 		Service: SalesReturnsService,
@@ -144,6 +145,35 @@ function fixture(kind: (typeof kinds)[number], raced = false) {
 		state.journals.push(77)
 		return 77
 	})
+	if (kind.Service === RefundTransactionsService) {
+		service.requireWorkspace = jest.fn(async () => ({
+			actorId: "actor",
+			companyId: "company-a",
+			branchId: null,
+		}))
+		service.validateInvoiceReferences = jest.fn()
+		service.validateRefundReferences = jest.fn()
+		service.getOwnedJournal = jest.fn()
+		service.getLinkedReturn = jest.fn(async () => null)
+		service.refundFinancialState = jest.fn(async () => ({
+			postedReturns: 0,
+			postedStandaloneRefunds: 0,
+		}))
+	}
+	if (kind.Service === SalesReturnsService) {
+		service.requireWorkspace = jest.fn(async (_actor, _write, client) => ({
+			actor: { id: "actor" },
+			companyId: "company-a",
+			branchId: null,
+			client: client ?? service.db,
+		}))
+		service.validateInvoiceReferences = jest.fn()
+		service.validateReturnReferences = jest.fn()
+		service.getLine = jest.fn(async () => ({}))
+		service.assertReturnAllocation = jest.fn()
+		service.getPostedReturnTotal = jest.fn(async () => 100)
+		service.getStandaloneRefundTotal = jest.fn(async () => 0)
+	}
 	service.writeAudit = jest.fn()
 	service.get = jest.fn(async () => ({ id: 6 }))
 	jest.mocked(createPostedAdjustmentDocument).mockImplementation(async () => {
@@ -158,7 +188,20 @@ describe.each(kinds)("$event document capture", kind => {
 		const { service, archive, state, tx, locks } = fixture(kind)
 		await service.post({ id: 6, postedById: "actor" }, "actor")
 		expect(locks).toContain(kind.table)
-		expect(service.getInvoice).toHaveBeenCalledWith(5, tx, true)
+		if (kind.Service === RefundTransactionsService)
+			expect(service.getInvoice).toHaveBeenCalledWith(
+				5,
+				expect.objectContaining({ companyId: "company-a" }),
+				tx,
+				true
+			)
+		else if (kind.Service === SalesReturnsService)
+			expect(service.getInvoice).toHaveBeenCalledWith(
+				5,
+				expect.objectContaining({ companyId: "company-a", client: tx }),
+				true
+			)
+		else expect(service.getInvoice).toHaveBeenCalledWith(5, tx, true)
 		expect(service.getInvoice.mock.invocationCallOrder.at(-1)).toBeLessThan(
 			service[kind.entryMethod].mock.invocationCallOrder[0]
 		)

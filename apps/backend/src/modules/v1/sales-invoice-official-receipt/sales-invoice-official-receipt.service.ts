@@ -2227,7 +2227,12 @@ export class SalesInvoiceOfficialReceiptService {
 				discountBeneficiaryAddress: row.discountBeneficiaryAddress,
 				cardholderSignature: row.cardholderSignature,
 				status: row.status,
-				paymentStatus: derivePaymentStatus(row.amountPaid, row.netAmount),
+				paymentStatus:
+					toNumber(row.amountPaid) <= 0.009
+						? "unpaid"
+						: toNumber(row.balanceDue) <= 0.009
+							? "paid"
+							: "partially_paid",
 				postingStatus: derivePostingStatus(row.status),
 				notes: row.notes,
 				grossAmount: toNumericString(row.grossAmount),

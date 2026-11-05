@@ -1,4 +1,5 @@
 import * as nest from "@nestjs/common"
+import { FileInterceptor } from "@nestjs/platform-express"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { runInNewContext } from "node:vm"
@@ -24,6 +25,7 @@ function controller(path: string, exportName: string) {
 			exports: module.exports,
 			require(name: string) {
 				if (name === "@nestjs/common") return nest
+				if (name === "@nestjs/platform-express") return { FileInterceptor }
 				if (name === "@/common/security/require-any-page") return decorators
 				if (name === "@orpc/nest") return { Implement: noDecorator }
 				if (name === "@thallesp/nestjs-better-auth") return { Session: noDecorator }
@@ -64,7 +66,7 @@ describe("critical accounting mutations declare page authorization", () => {
 				"/shared/suppliers-directory",
 				"/accounting/accounts-payable",
 			])
-		for (const method of ["create", "update", "remove"])
+		for (const method of ["create", "update", "remove", "uploadBir2303"])
 			expect(policy(suppliers, method).routes).toEqual(["/shared/suppliers-directory"])
 	})
 	it("protects invoice writes and template changes without restricting shared preview reads", () => {

@@ -1,6 +1,12 @@
 import { PgDialect } from "drizzle-orm/pg-core"
 
-import { looseleafSourceDocuments, salesInvoices, salesPayments } from "@repo/db/schema"
+import {
+	looseleafSourceDocuments,
+	refundTransactions,
+	salesInvoices,
+	salesPayments,
+	salesReturns,
+} from "@repo/db/schema"
 
 import { PaymentsService } from "./payments.service"
 
@@ -33,8 +39,11 @@ function fixture() {
 		payments: [] as any[],
 		books: [] as any[],
 		documents: [] as any[],
+		returns: [] as any[],
+		refunds: [] as any[],
 	}
 	const locks: unknown[] = []
+	const reads: { table: unknown; sql: string; params: unknown[] }[] = []
 	const dialect = new PgDialect()
 	const tx = {
 		select: jest.fn(() => {
@@ -49,13 +58,16 @@ function fixture() {
 					filter = value
 					return query
 				}),
+				innerJoin: jest.fn(() => query),
 				limit: jest.fn(() => query),
 				for: jest.fn(() => {
 					locks.push(table)
 					return query
 				}),
 				then(resolve: (value: unknown[]) => unknown) {
-					const params = filter ? dialect.sqlToQuery(filter).params : []
+					const compiled = filter ? dialect.sqlToQuery(filter) : { sql: "", params: [] }
+					const params = compiled.params
+					reads.push({ table, ...compiled })
 					const rows =
 						table === salesInvoices
 							? [state.invoice]
@@ -63,9 +75,23 @@ function fixture() {
 								? state.payments.filter(
 										row => params.includes(row.referenceNo) && params.includes(row.status)
 									)
-								: table === looseleafSourceDocuments
-									? state.books
-									: []
+								: table === salesReturns
+									? state.returns.filter(
+											row =>
+												row.salesInvoiceId === state.invoice.id &&
+												row.returnedAt.getTime() > 0 &&
+												row.reversalJournalEntryId !== null
+										)
+									: table === refundTransactions
+										? state.refunds.filter(
+												row =>
+													row.salesInvoiceId === state.invoice.id &&
+													row.refundedAt.getTime() > 0 &&
+													row.reversalJournalEntryId !== null
+											)
+										: table === looseleafSourceDocuments
+											? state.books
+											: []
 					return Promise.resolve(rows).then(resolve)
 				},
 			}
@@ -131,7 +157,7 @@ function fixture() {
 		.spyOn(service as any, "getPostingAccountId")
 		.mockImplementation(async (_tx, _company, code) => Number(code))
 	jest.spyOn(service, "get").mockImplementation(async id => ({ id }) as never)
-	return { service, tx, transaction, canonical, archive, state, locks }
+	return { service, tx, transaction, canonical, archive, state, locks, reads }
 }
 
 describe("source payment journal integrity", () => {
@@ -348,4 +374,193 @@ describe("source payment journal integrity", () => {
 			})
 		)
 	})
+	it("collects only the effective balance after a posted return and does not reopen the credit", async () => {
+		const { service, state } = fixture()
+		state.returns.push({
+			salesInvoiceId: 5,
+			returnAmount: "40.00",
+			linkedRefundId: null,
+			returnedAt: new Date(),
+			reversalJournalEntryId: 80,
+		})
+		state.invoice.balanceDue = "60.00"
+		await service.create({ ...input, amountTendered: "60.00" }, "actor")
+		expect(state.invoice).toMatchObject({ amountPaid: "60.00", balanceDue: "0.00", status: "paid" })
+		expect(JSON.parse(state.payments[0].ewalletProvider).balanceDueAfter).toBe("0.00")
+	})
+
+	it("rejects excess positive collection even when the invoice header balance is stale", async () => {
+		const { service, state, canonical } = fixture()
+		state.returns.push({
+			salesInvoiceId: 5,
+			returnAmount: "40.00",
+			linkedRefundId: null,
+			returnedAt: new Date(),
+			reversalJournalEntryId: 80,
+		})
+		await expect(
+			service.create({ ...input, amountTendered: "100.00", amountApplied: "100.00" }, "actor")
+		).rejects.toThrow("payable balance")
+		expect(state.payments).toHaveLength(0)
+		expect(canonical.postWithinTransaction).not.toHaveBeenCalled()
+		await service.create({ ...input, amountTendered: "100.00" }, "actor")
+		expect(state.payments[0].amount).toBe("60.00")
+		expect(state.invoice.balanceDue).toBe("0.00")
+	})
+
+	it("permits reversal of existing excess collections and reopens only the actual remaining amount", async () => {
+		const { service, state } = fixture()
+		const payment20 = await service.create({ ...input, amountTendered: "20.00" }, "actor")
+		const payment30 = await service.create({ ...input, amountTendered: "30.00" }, "actor")
+		await service.create({ ...input, amountTendered: "50.00" }, "actor")
+		state.returns.push({
+			salesInvoiceId: 5,
+			returnAmount: "40.00",
+			linkedRefundId: null,
+			returnedAt: new Date(),
+			reversalJournalEntryId: 80,
+		})
+		jest
+			.spyOn(service as any, "getPaymentRow")
+			.mockImplementation(async id => state.payments.find(row => row.id === id))
+		await service.reverse({ id: payment20.id }, "actor")
+		expect(state.invoice).toMatchObject({ amountPaid: "80.00", balanceDue: "0.00", status: "paid" })
+		await service.reverse({ id: payment30.id }, "actor")
+		expect(state.invoice).toMatchObject({
+			amountPaid: "50.00",
+			balanceDue: "10.00",
+			status: "partially_paid",
+		})
+	})
+
+	it.each([false, true])(
+		"counts posted standalone refunds and counts posted return/refund pairs once (paired=%s)",
+		async paired => {
+			const { service, state } = fixture()
+			state.refunds.push({
+				id: 9,
+				salesInvoiceId: 5,
+				refundAmount: "40.00",
+				refundedAt: new Date(),
+				reversalJournalEntryId: 90,
+			})
+			if (paired)
+				state.returns.push({
+					salesInvoiceId: 5,
+					returnAmount: "40.00",
+					linkedRefundId: 9,
+					returnedAt: new Date(),
+					reversalJournalEntryId: 80,
+				})
+			await service.create({ ...input, amountTendered: "60.00" }, "actor")
+			expect(state.invoice).toMatchObject({
+				amountPaid: "60.00",
+				balanceDue: "0.00",
+				status: "paid",
+			})
+		}
+	)
+
+	it("ignores pending/unlinked postings and foreign invoice adjustments without erasing a posted refund through a pending return link", async () => {
+		const { service, state } = fixture()
+		state.refunds.push(
+			{
+				id: 9,
+				salesInvoiceId: 5,
+				refundAmount: "20.00",
+				refundedAt: new Date(),
+				reversalJournalEntryId: 90,
+			},
+			{
+				id: 10,
+				salesInvoiceId: 5,
+				refundAmount: "70.00",
+				refundedAt: new Date(),
+				reversalJournalEntryId: null,
+			}
+		)
+		state.returns.push(
+			{
+				salesInvoiceId: 5,
+				returnAmount: "20.00",
+				linkedRefundId: 9,
+				returnedAt: new Date(0),
+				reversalJournalEntryId: null,
+			},
+			{
+				salesInvoiceId: 5,
+				returnAmount: "70.00",
+				linkedRefundId: null,
+				returnedAt: new Date(),
+				reversalJournalEntryId: null,
+			},
+			{
+				salesInvoiceId: 999,
+				returnAmount: "500.00",
+				linkedRefundId: null,
+				returnedAt: new Date(),
+				reversalJournalEntryId: 99,
+			}
+		)
+		await service.create({ ...input, amountTendered: "80.00" }, "actor")
+		expect(state.invoice).toMatchObject({ amountPaid: "80.00", balanceDue: "0.00", status: "paid" })
+	})
+
+	it("ignores rejected adjustments and does not let a rejected return suppress a posted refund", async () => {
+		const { service, state } = fixture()
+		state.returns.push({
+			salesInvoiceId: 5,
+			returnAmount: "20.00",
+			linkedRefundId: 9,
+			returnedAt: new Date(),
+			reversalJournalEntryId: 80,
+			reason: "[REJECTED] Legacy return",
+		})
+		state.refunds.push(
+			{
+				id: 9,
+				salesInvoiceId: 5,
+				refundAmount: "20.00",
+				refundedAt: new Date(),
+				reversalJournalEntryId: 90,
+				reason: "Posted refund",
+			},
+			{
+				id: 10,
+				salesInvoiceId: 5,
+				refundAmount: "70.00",
+				refundedAt: new Date(),
+				reversalJournalEntryId: 91,
+				reason: "[REJECTED] Legacy refund",
+			}
+		)
+		await service.create({ ...input, amountTendered: "80.00" }, "actor")
+		expect(state.invoice).toMatchObject({ amountPaid: "80.00", balanceDue: "0.00", status: "paid" })
+	})
+
+	it.each([null, 2])(
+		"queries adjustments through the locked invoice company and branch %s",
+		async branchId => {
+			const { service, state, reads, locks } = fixture()
+			Object.assign(state.invoice, { branchId })
+			await service.create(input, "actor")
+			const adjustmentQueries = reads.filter(
+				read => read.table === salesReturns || read.table === refundTransactions
+			)
+			expect(adjustmentQueries.length).toBeGreaterThan(0)
+			for (const query of adjustmentQueries) {
+				expect(query.sql).toContain('"sales_invoices"."company_id" =')
+				expect(query.params).toContain("company-a")
+				expect(query.params).toContain(5)
+				expect(query.sql).toContain(
+					branchId === null
+						? '"sales_invoices"."branch_id" is null'
+						: '"sales_invoices"."branch_id" ='
+				)
+				if (branchId !== null) expect(query.params).toContain(branchId)
+				expect(query.sql).toContain("is not null")
+			}
+			expect(locks).toContain(salesInvoices)
+		}
+	)
 })

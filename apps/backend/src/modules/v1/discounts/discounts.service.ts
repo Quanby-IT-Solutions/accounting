@@ -1,5 +1,10 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
-import { and, desc, eq, inArray } from "drizzle-orm"
+import {
+	BadRequestException,
+	ForbiddenException,
+	Injectable,
+	NotFoundException,
+} from "@nestjs/common"
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm"
 
 import {
 	type ApproveDiscountInput,
@@ -12,10 +17,13 @@ import {
 import { createDBClient } from "@repo/db/client"
 import {
 	auditLogs,
+	branches,
 	chartOfAccounts,
 	customers,
 	discountConfigurations,
+	glJournalEntries,
 	looseleafSourceDocuments,
+	posTerminals,
 	salesDiscounts,
 	salesInvoiceLines,
 	salesInvoices,
@@ -23,6 +31,8 @@ import {
 	users,
 } from "@repo/db/schema"
 
+import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
+import { assertActionPageAccess } from "@/common/security/page-access"
 import type { V1Outputs } from "@/config/contract-types"
 import { DocumentArchiveService } from "@/modules/document-archive/document-archive.service"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
@@ -33,6 +43,7 @@ type ListDiscountInput = NonNullable<ListDiscountsInput>
 type RejectDiscountOutput = V1Outputs["discounts"]["reject"]
 
 type DiscountRow = typeof salesDiscounts.$inferSelect
+type DiscountWorkspace = { actorId: string; companyId: string; branchId: number | null }
 
 type DiscountStatus = DiscountOutput["status"]
 
@@ -85,20 +96,24 @@ export class DiscountsService {
 		private readonly documentArchive: DocumentArchiveService
 	) {}
 
-	async list(input: ListDiscountInput): Promise<DiscountOutput[]> {
+	async list(input: ListDiscountInput, actorId: string): Promise<DiscountOutput[]> {
+		const workspace = await this.resolveWorkspace(actorId)
 		const filters = [
+			this.invoiceScope(workspace),
 			input.discountType ? eq(salesDiscounts.discountType, input.discountType) : undefined,
 			input.salesInvoiceId ? eq(salesDiscounts.salesInvoiceId, input.salesInvoiceId) : undefined,
 		].filter(Boolean)
 
-		const query = this.db.select().from(salesDiscounts)
-		const rows =
-			filters.length > 0
-				? await query.where(and(...filters)).orderBy(desc(salesDiscounts.id))
-				: await query.orderBy(desc(salesDiscounts.id))
+		const matches = await this.db
+			.select({ discount: salesDiscounts })
+			.from(salesDiscounts)
+			.innerJoin(salesInvoices, eq(salesInvoices.id, salesDiscounts.salesInvoiceId))
+			.where(and(...filters))
+			.orderBy(desc(salesDiscounts.id))
+		const rows = matches.map(match => match.discount)
 
 		const activeRows = rows.filter(row => ALLOWED_DISCOUNT_TYPES.has(row.discountType))
-		const hydrated = await this.hydrate(activeRows)
+		const hydrated = await this.hydrate(activeRows, workspace)
 		const search = input.search?.trim().toLowerCase()
 		return hydrated.filter(discount => {
 			const statusMatches = input.status ? discount.status === input.status : true
@@ -120,44 +135,43 @@ export class DiscountsService {
 		})
 	}
 
-	async get(id: number): Promise<DiscountOutput> {
-		const row = await this.getDiscountRow(id)
-		const [result] = await this.hydrate([row])
+	async get(id: number, actorId: string): Promise<DiscountOutput> {
+		const workspace = await this.resolveWorkspace(actorId)
+		const row = await this.getDiscountRow(id, workspace)
+		const [result] = await this.hydrate([row], workspace)
 		if (!result) throw new NotFoundException(`Discount #${id} not found.`)
 		return result
 	}
 
-	async create(input: CreateDiscountInput): Promise<DiscountOutput> {
-		const invoice = await this.getInvoice(input.salesInvoiceId)
-		this.validateDiscountType(input.discountType)
-		const config = await this.getDiscountConfig(
-			invoice.companyId,
-			input.discountType,
-			input.discountConfigId
-		)
-		this.validateStatutory(input.discountType, input.beneficiaryIdNo)
-
-		const computed = this.computeRateAndAmount({
-			rate: input.rate,
-			amount: input.amount,
-			defaultRate: config?.rate,
-			saleAmount: invoice.grossAmount,
-		})
-
-		const requiresApproval = this.requiresApproval(computed.amount, computed.rate, config?.rate)
-		const approvedById = requiresApproval
-			? null
-			: await this.resolveApproverId(
-					input.requestedById ?? invoice.cashierId ?? undefined,
-					invoice.companyId
-				)
-		const vatImpactAmount = this.computeVatImpact(
-			computed.amount,
-			input.discountType,
-			config?.isVatExempt
-		)
-
+	async create(input: CreateDiscountInput, actorId: string): Promise<DiscountOutput> {
+		await this.resolveWorkspace(actorId, true)
 		const created = await this.db.transaction(async tx => {
+			const workspace = await this.resolveWorkspace(actorId, true, tx)
+			const invoice = await this.getInvoice(input.salesInvoiceId, workspace, tx, true)
+			this.assertInvoiceMutable(invoice)
+			this.validateDiscountType(input.discountType)
+			const config = await this.getDiscountConfig(
+				invoice.companyId,
+				input.discountType,
+				input.discountConfigId,
+				tx
+			)
+			this.validateStatutory(input.discountType, input.beneficiaryIdNo)
+			const computed = this.computeRateAndAmount({
+				rate: input.rate,
+				amount: input.amount,
+				defaultRate: config?.rate,
+				saleAmount: invoice.grossAmount,
+			})
+			const approvedById = this.requiresApproval(computed.amount, computed.rate, config?.rate)
+				? null
+				: workspace.actorId
+			const vatImpactAmount = this.invoiceVatImpact(
+				invoice,
+				computed.amount,
+				input.discountType,
+				config?.isVatExempt
+			)
 			const [created] = await tx
 				.insert(salesDiscounts)
 				.values({
@@ -168,7 +182,6 @@ export class DiscountsService {
 					beneficiaryIdNo: input.beneficiaryIdNo?.trim() || null,
 					beneficiaryEvidence: input.beneficiaryEvidence?.trim() || null,
 					discountBasis: input.discountBasis?.trim() || null,
-					// Empty distinguishes an explicitly unlinked reference from legacy null rows.
 					referenceNo: input.referenceNo?.trim() ?? "",
 					notes: input.notes?.trim() || null,
 					rate: computed.rate.toFixed(4),
@@ -178,12 +191,10 @@ export class DiscountsService {
 					createdAt: new Date(),
 				})
 				.returning()
-
 			if (!created) throw new BadRequestException("Failed to create discount.")
-
 			if (approvedById) {
-				await this.recalculateInvoiceTotals(tx, invoice.id)
-				if (["posted", "paid", "partially_paid"].includes(invoice.status)) {
+				await this.recalculateInvoiceTotals(tx, invoice.id, workspace)
+				if (["posted", "paid", "partially_paid"].includes(invoice.status))
 					await this.createDiscountJournalAdjustment(tx, {
 						companyId: invoice.companyId,
 						branchId: invoice.branchId,
@@ -192,16 +203,14 @@ export class DiscountsService {
 						invoiceId: invoice.id,
 						discountAmount: computed.amount,
 						vatImpactAmount,
-						postedById: approvedById,
+						postedById: workspace.actorId,
 						memo: `Apply ${discountCode(created.id)}`,
 					})
-				}
 			}
-
 			await this.writeAudit(tx, {
 				companyId: invoice.companyId,
 				branchId: invoice.branchId,
-				userId: approvedById,
+				userId: workspace.actorId,
 				action: "create",
 				entityId: String(created.id),
 				activity: approvedById
@@ -214,102 +223,102 @@ export class DiscountsService {
 					tx,
 					invoice.id,
 					"discount_updated",
-					approvedById ?? undefined
+					workspace.actorId
 				)
 			return created
 		})
-
-		return this.get(created.id)
+		return this.get(created.id, actorId)
 	}
 
-	async update(input: UpdateDiscountInput): Promise<DiscountOutput> {
-		const discount = await this.getDiscountRow(input.id)
-		if (discount.approvedById) {
-			throw new BadRequestException("Applied discounts are locked from direct edit.")
-		}
-
-		const invoice = await this.getInvoice(discount.salesInvoiceId)
-		if (invoice.status !== "draft") {
-			throw new BadRequestException("Posted discounts are locked from direct edit.")
-		}
-
-		const beneficiaryIdNo =
-			input.beneficiaryIdNo === undefined
-				? discount.beneficiaryIdNo
-				: input.beneficiaryIdNo.trim() || null
-		this.validateStatutory(discount.discountType, beneficiaryIdNo ?? undefined)
-
-		const computed = this.computeRateAndAmount({
-			rate: input.rate ?? String(discount.rate),
-			amount: input.amount ?? String(discount.amount),
-			defaultRate: undefined,
-			saleAmount: invoice.grossAmount,
-		})
-
-		const [updated] = await this.db
-			.update(salesDiscounts)
-			.set({
-				rate: computed.rate.toFixed(4),
-				amount: computed.amount.toFixed(2),
-				vatImpactAmount: this.computeVatImpact(computed.amount, discount.discountType).toFixed(2),
-				beneficiaryName:
-					input.beneficiaryName === undefined
-						? discount.beneficiaryName
-						: input.beneficiaryName.trim() || null,
-				beneficiaryIdNo,
-				beneficiaryEvidence:
-					input.beneficiaryEvidence === undefined
-						? discount.beneficiaryEvidence
-						: input.beneficiaryEvidence.trim() || null,
-				discountBasis:
-					input.discountBasis === undefined
-						? discount.discountBasis
-						: input.discountBasis.trim() || null,
-				referenceNo:
-					input.referenceNo === undefined ? discount.referenceNo : input.referenceNo.trim(),
-				notes: input.notes === undefined ? discount.notes : input.notes.trim() || null,
-			})
-			.where(eq(salesDiscounts.id, input.id))
-			.returning()
-
-		if (!updated) throw new NotFoundException(`Discount #${input.id} not found.`)
-
+	async update(input: UpdateDiscountInput, actorId: string): Promise<DiscountOutput> {
+		await this.resolveWorkspace(actorId, true)
 		await this.withTransaction(async tx => {
+			const workspace = await this.resolveWorkspace(actorId, true, tx)
+			const discount = await this.getDiscountRow(input.id, workspace, tx, true)
+			if (discount.approvedById)
+				throw new BadRequestException("Applied discounts are locked from direct edit.")
+			const invoice = await this.getInvoice(discount.salesInvoiceId, workspace, tx, true)
+			if (invoice.status !== "draft")
+				throw new BadRequestException("Posted discounts are locked from direct edit.")
+			const beneficiaryIdNo =
+				input.beneficiaryIdNo === undefined
+					? discount.beneficiaryIdNo
+					: input.beneficiaryIdNo.trim() || null
+			this.validateStatutory(discount.discountType, beneficiaryIdNo ?? undefined)
+			const computed = this.computeRateAndAmount({
+				rate: input.rate ?? String(discount.rate),
+				amount: input.amount ?? String(discount.amount),
+				defaultRate: undefined,
+				saleAmount: invoice.grossAmount,
+			})
+			const [updated] = await tx
+				.update(salesDiscounts)
+				.set({
+					rate: computed.rate.toFixed(4),
+					amount: computed.amount.toFixed(2),
+					vatImpactAmount: this.invoiceVatImpact(
+						invoice,
+						computed.amount,
+						discount.discountType
+					).toFixed(2),
+					beneficiaryName:
+						input.beneficiaryName === undefined
+							? discount.beneficiaryName
+							: input.beneficiaryName.trim() || null,
+					beneficiaryIdNo,
+					beneficiaryEvidence:
+						input.beneficiaryEvidence === undefined
+							? discount.beneficiaryEvidence
+							: input.beneficiaryEvidence.trim() || null,
+					discountBasis:
+						input.discountBasis === undefined
+							? discount.discountBasis
+							: input.discountBasis.trim() || null,
+					referenceNo:
+						input.referenceNo === undefined ? discount.referenceNo : input.referenceNo.trim(),
+					notes: input.notes === undefined ? discount.notes : input.notes.trim() || null,
+				})
+				.where(and(eq(salesDiscounts.id, input.id), eq(salesDiscounts.salesInvoiceId, invoice.id)))
+				.returning()
+			if (!updated) throw new NotFoundException(`Discount #${input.id} not found.`)
 			await this.writeAudit(tx, {
 				companyId: invoice.companyId,
 				branchId: invoice.branchId,
-				userId: invoice.cashierId,
+				userId: workspace.actorId,
 				action: "update",
 				entityId: String(input.id),
 				activity: `Updated ${discountCode(input.id)}`,
 				note: input.notes,
 			})
 		})
-
-		return this.get(input.id)
+		return this.get(input.id, actorId)
 	}
 
-	async approve(input: ApproveDiscountInput): Promise<DiscountOutput> {
-		let discount = await this.getDiscountRow(input.id)
+	async approve(input: ApproveDiscountInput, actorId: string): Promise<DiscountOutput> {
+		const workspace = await this.resolveWorkspace(actorId, true)
+		let discount = await this.getDiscountRow(input.id, workspace)
 		if (discount.approvedById) {
 			throw new BadRequestException("Discount is already approved/applied.")
 		}
 
-		const invoice = await this.getInvoice(discount.salesInvoiceId)
-		const approverId = await this.resolveApproverId(input.approvedById, invoice.companyId)
+		let invoice = await this.getInvoice(discount.salesInvoiceId, workspace)
+		const approverId = workspace.actorId
 
 		await this.withTransaction(async tx => {
-			const current = await this.getDiscountRow(input.id, tx, true)
+			const workspace = await this.resolveWorkspace(actorId, true, tx)
+			const current = await this.getDiscountRow(input.id, workspace, tx, true)
 			if (current.approvedById) return
 			if (current.salesInvoiceId !== invoice.id)
 				throw new BadRequestException("Discount invoice changed. Reload before approval.")
+			invoice = await this.getInvoice(current.salesInvoiceId, workspace, tx, true)
+			this.assertInvoiceMutable(invoice)
 			discount = current
 			await tx
 				.update(salesDiscounts)
 				.set({ approvedById: approverId })
-				.where(eq(salesDiscounts.id, input.id))
+				.where(and(eq(salesDiscounts.id, input.id), eq(salesDiscounts.salesInvoiceId, invoice.id)))
 
-			await this.recalculateInvoiceTotals(tx, invoice.id)
+			await this.recalculateInvoiceTotals(tx, invoice.id, workspace)
 
 			if (["posted", "paid", "partially_paid"].includes(invoice.status)) {
 				await this.createDiscountJournalAdjustment(tx, {
@@ -342,20 +351,22 @@ export class DiscountsService {
 			)
 		})
 
-		return this.get(input.id)
+		return this.get(input.id, actorId)
 	}
 
-	async reject(input: RejectDiscountInput): Promise<RejectDiscountOutput> {
-		const discount = await this.getDiscountRow(input.id)
-		if (discount.approvedById) {
-			throw new BadRequestException("Only pending discounts can be rejected.")
-		}
-
-		const invoice = await this.getInvoice(discount.salesInvoiceId)
-		const rejectedBy = await this.resolveApproverId(input.rejectedById, invoice.companyId)
+	async reject(input: RejectDiscountInput, actorId: string): Promise<RejectDiscountOutput> {
+		await this.resolveWorkspace(actorId, true)
+		const rejectedBy = actorId
 
 		await this.withTransaction(async tx => {
-			await tx.delete(salesDiscounts).where(eq(salesDiscounts.id, input.id))
+			const workspace = await this.resolveWorkspace(actorId, true, tx)
+			const discount = await this.getDiscountRow(input.id, workspace, tx, true)
+			if (discount.approvedById)
+				throw new BadRequestException("Only pending discounts can be rejected.")
+			const invoice = await this.getInvoice(discount.salesInvoiceId, workspace, tx, true)
+			await tx
+				.delete(salesDiscounts)
+				.where(and(eq(salesDiscounts.id, input.id), eq(salesDiscounts.salesInvoiceId, invoice.id)))
 			await this.writeAudit(tx, {
 				companyId: invoice.companyId,
 				branchId: invoice.branchId,
@@ -370,21 +381,28 @@ export class DiscountsService {
 		return { ok: true, id: input.id }
 	}
 
-	async reverse(input: ReverseDiscountInput): Promise<DiscountOutput> {
-		const original = await this.getDiscountRow(input.id)
+	async reverse(input: ReverseDiscountInput, actorId: string): Promise<DiscountOutput> {
+		const workspace = await this.resolveWorkspace(actorId, true)
+		const original = await this.getDiscountRow(input.id, workspace)
 		if (!original.approvedById || toNumber(original.amount) <= 0) {
 			throw new BadRequestException("Only applied discounts can be reversed.")
 		}
 
-		const invoice = await this.getInvoice(original.salesInvoiceId)
-		const reversedBy = await this.resolveApproverId(input.reversedById, invoice.companyId)
+		let invoice = await this.getInvoice(original.salesInvoiceId, workspace)
+		const reversedBy = workspace.actorId
 
 		const reversal = await this.db.transaction(async tx => {
-			const current = await this.getDiscountRow(input.id, tx, true)
+			const workspace = await this.resolveWorkspace(actorId, true, tx)
+			const current = await this.getDiscountRow(input.id, workspace, tx, true)
 			const [existing] = await tx
 				.select()
 				.from(salesDiscounts)
-				.where(eq(salesDiscounts.reversalOfId, current.id))
+				.where(
+					and(
+						eq(salesDiscounts.reversalOfId, current.id),
+						eq(salesDiscounts.salesInvoiceId, invoice.id)
+					)
+				)
 				.limit(1)
 			if (existing) return existing
 			if (
@@ -393,22 +411,55 @@ export class DiscountsService {
 				toNumber(current.amount) <= 0
 			)
 				throw new BadRequestException("Only applied discounts can be reversed.")
+			invoice = await this.getInvoice(current.salesInvoiceId, workspace, tx, true)
+			this.assertInvoiceMutable(invoice)
+			if (current.discountConfigId)
+				await this.getDiscountConfig(
+					workspace.companyId,
+					current.discountType,
+					current.discountConfigId,
+					tx,
+					false
+				)
+			if (current.canonicalJournalEntryId) {
+				const [journal] = await tx
+					.select({ id: glJournalEntries.id })
+					.from(glJournalEntries)
+					.where(
+						and(
+							eq(glJournalEntries.id, current.canonicalJournalEntryId),
+							eq(glJournalEntries.companyId, workspace.companyId),
+							eq(glJournalEntries.sourceModule, "discounts"),
+							eq(glJournalEntries.status, "Posted"),
+							eq(glJournalEntries.sourceDocumentId, String(current.id)),
+							eq(glJournalEntries.sourceDocumentType, "sales_discount"),
+							invoice.branchId === null
+								? isNull(glJournalEntries.branchId)
+								: eq(glJournalEntries.branchId, invoice.branchId)
+						)
+					)
+					.limit(1)
+				if (!journal)
+					throw new NotFoundException(
+						"The original discount journal was not found in this company."
+					)
+			}
 			const [reversal] = await tx
 				.insert(salesDiscounts)
 				.values({
-					salesInvoiceId: original.salesInvoiceId,
-					discountConfigId: original.discountConfigId,
-					discountType: original.discountType,
-					beneficiaryName: original.beneficiaryName,
-					beneficiaryIdNo: original.beneficiaryIdNo,
-					referenceNo: original.referenceNo,
-					notes: original.notes,
-					beneficiaryEvidence: original.beneficiaryEvidence,
-					discountBasis: original.discountBasis,
-					rate: (-Math.abs(toNumber(original.rate))).toFixed(4),
-					amount: (-Math.abs(toNumber(original.amount))).toFixed(2),
-					vatImpactAmount: (-Math.abs(toNumber(original.vatImpactAmount))).toFixed(2),
-					reversalOfId: original.id,
+					salesInvoiceId: current.salesInvoiceId,
+					discountConfigId: current.discountConfigId,
+					discountType: current.discountType,
+					beneficiaryName: current.beneficiaryName,
+					beneficiaryIdNo: current.beneficiaryIdNo,
+					referenceNo: current.referenceNo,
+					notes: current.notes,
+					beneficiaryEvidence: current.beneficiaryEvidence,
+					discountBasis: current.discountBasis,
+					rate: (-Math.abs(toNumber(current.rate))).toFixed(4),
+					amount: (-Math.abs(toNumber(current.amount))).toFixed(2),
+					vatImpactAmount: (-Math.abs(toNumber(current.vatImpactAmount))).toFixed(2),
+					reversalOfId: current.id,
 					approvedById: reversedBy,
 					createdAt: new Date(),
 				})
@@ -416,7 +467,7 @@ export class DiscountsService {
 
 			if (!reversal) throw new BadRequestException("Failed to create reversal discount.")
 
-			await this.recalculateInvoiceTotals(tx, invoice.id)
+			await this.recalculateInvoiceTotals(tx, invoice.id, workspace)
 			if (["posted", "paid", "partially_paid"].includes(invoice.status)) {
 				await this.createDiscountJournalAdjustment(tx, {
 					companyId: invoice.companyId,
@@ -427,8 +478,8 @@ export class DiscountsService {
 					discountAmount: toNumber(reversal.amount),
 					vatImpactAmount: toNumber(reversal.vatImpactAmount),
 					postedById: reversedBy,
-					reversesJournalEntryId: original.canonicalJournalEntryId,
-					reversalOfDiscountId: original.id,
+					reversesJournalEntryId: current.canonicalJournalEntryId,
+					reversalOfDiscountId: current.id,
 					memo: `Reverse ${discountCode(input.id)}`,
 				})
 			}
@@ -451,10 +502,13 @@ export class DiscountsService {
 			return reversal
 		})
 
-		return this.get(reversal.id)
+		return this.get(reversal.id, actorId)
 	}
 
-	private async hydrate(rows: DiscountRow[]): Promise<DiscountOutput[]> {
+	private async hydrate(
+		rows: DiscountRow[],
+		workspace: DiscountWorkspace
+	): Promise<DiscountOutput[]> {
 		if (rows.length === 0) return []
 
 		const invoiceIds = Array.from(new Set(rows.map(row => row.salesInvoiceId)))
@@ -465,9 +519,21 @@ export class DiscountsService {
 				receiptNo: salesInvoices.receiptNo,
 				customerId: salesInvoices.customerId,
 				status: salesInvoices.status,
+				branchId: salesInvoices.branchId,
+				terminalId: salesInvoices.terminalId,
 			})
 			.from(salesInvoices)
-			.where(inArray(salesInvoices.id, invoiceIds))
+			.where(and(inArray(salesInvoices.id, invoiceIds), this.invoiceScope(workspace)))
+		for (const invoice of invoices) await this.assertInvoiceRelations(invoice, workspace)
+		for (const row of rows)
+			if (row.discountConfigId)
+				await this.getDiscountConfig(
+					workspace.companyId,
+					row.discountType,
+					row.discountConfigId,
+					this.db,
+					false
+				)
 		const invoiceMap = new Map(invoices.map(invoice => [invoice.id, invoice]))
 
 		const customerIds = Array.from(
@@ -479,7 +545,9 @@ export class DiscountsService {
 			? await this.db
 					.select({ id: customers.id, name: customers.name })
 					.from(customers)
-					.where(inArray(customers.id, customerIds))
+					.where(
+						and(inArray(customers.id, customerIds), eq(customers.companyId, workspace.companyId))
+					)
 			: []
 		const customerMap = new Map(customerRows.map(customer => [customer.id, customer]))
 
@@ -598,13 +666,22 @@ export class DiscountsService {
 		return 0
 	}
 
-	private async recalculateInvoiceTotals(tx: any, invoiceId: number) {
-		const [invoice] = await tx
-			.select()
-			.from(salesInvoices)
-			.where(eq(salesInvoices.id, invoiceId))
-			.limit(1)
-		if (!invoice) throw new NotFoundException(`Sales invoice #${invoiceId} not found.`)
+	private invoiceVatImpact(
+		invoice: { outputVatAmount?: string; sellerVatRegistrationType?: string | null },
+		amount: number,
+		discountType: string,
+		isVatExempt?: boolean
+	) {
+		if (invoice.sellerVatRegistrationType === "non_vat" || toNumber(invoice.outputVatAmount) <= 0)
+			return 0
+		return Math.min(
+			toNumber(invoice.outputVatAmount),
+			this.computeVatImpact(amount, discountType, isVatExempt)
+		)
+	}
+
+	private async recalculateInvoiceTotals(tx: any, invoiceId: number, workspace: DiscountWorkspace) {
+		const invoice = await this.getInvoice(invoiceId, workspace, tx, true)
 
 		const lines = await tx
 			.select({
@@ -612,10 +689,18 @@ export class DiscountsService {
 				discountAmount: salesInvoiceLines.discountAmount,
 				netAmount: salesInvoiceLines.netAmount,
 				outputVatAmount: salesInvoiceLines.outputVatAmount,
-				taxType: taxConfigurations.taxType,
+				taxConfigId: salesInvoiceLines.taxConfigId,
+				linkedTaxConfigId: taxConfigurations.id,
+				taxType: sql`coalesce(${salesInvoiceLines.taxType}, ${taxConfigurations.taxType})`,
 			})
 			.from(salesInvoiceLines)
-			.leftJoin(taxConfigurations, eq(salesInvoiceLines.taxConfigId, taxConfigurations.id))
+			.leftJoin(
+				taxConfigurations,
+				and(
+					eq(salesInvoiceLines.taxConfigId, taxConfigurations.id),
+					eq(taxConfigurations.companyId, workspace.companyId)
+				)
+			)
 			.where(eq(salesInvoiceLines.salesInvoiceId, invoiceId))
 
 		if (lines.length === 0) {
@@ -651,6 +736,12 @@ export class DiscountsService {
 		let zeroRatedBase = 0
 
 		for (const line of lines) {
+			if (
+				line.taxConfigId !== null &&
+				line.taxConfigId !== undefined &&
+				line.linkedTaxConfigId !== line.taxConfigId
+			)
+				throw new NotFoundException("Invoice tax configuration not found in this company.")
 			const lineNet = toNumber(line.netAmount)
 			const lineVat = toNumber(line.outputVatAmount)
 			gross += toNumber(line.grossAmount)
@@ -697,7 +788,7 @@ export class DiscountsService {
 				status: nextStatus,
 				updatedAt: new Date(),
 			})
-			.where(eq(salesInvoices.id, invoiceId))
+			.where(and(eq(salesInvoices.id, invoiceId), this.invoiceScope(workspace)))
 	}
 
 	private async createDiscountJournalAdjustment(
@@ -755,7 +846,12 @@ export class DiscountsService {
 		await tx
 			.update(salesDiscounts)
 			.set({ canonicalJournalEntryId: canonical.journalEntryId })
-			.where(eq(salesDiscounts.id, input.discountId))
+			.where(
+				and(
+					eq(salesDiscounts.id, input.discountId),
+					eq(salesDiscounts.salesInvoiceId, input.invoiceId)
+				)
+			)
 
 		const [originalBook] = await tx
 			.select()
@@ -839,40 +935,34 @@ export class DiscountsService {
 		})
 	}
 
-	private async resolveApproverId(preferredId: string | undefined, companyId: string) {
-		if (preferredId?.trim()) {
-			const [existing] = await this.db
-				.select({ id: users.id })
-				.from(users)
-				.where(eq(users.id, preferredId))
-				.limit(1)
-			if (existing) return existing.id
-		}
-
-		const [companyUser] = await this.db
-			.select({ id: users.id })
-			.from(users)
-			.where(eq(users.companyId, companyId))
-			.limit(1)
-		if (companyUser) return companyUser.id
-
-		const [anyUser] = await this.db.select({ id: users.id }).from(users).limit(1)
-		if (!anyUser) throw new BadRequestException("No available user found for approval action.")
-		return anyUser.id
-	}
-
-	private async getDiscountConfig(companyId: string, type: string, explicitId?: number) {
+	private async getDiscountConfig(
+		companyId: string,
+		type: string,
+		explicitId?: number,
+		executor: any = this.db,
+		activeOnly = true
+	) {
 		if (explicitId) {
-			const [row] = await this.db
+			const [row] = await executor
 				.select()
 				.from(discountConfigurations)
-				.where(eq(discountConfigurations.id, explicitId))
+				.where(
+					and(
+						eq(discountConfigurations.id, explicitId),
+						eq(discountConfigurations.companyId, companyId),
+						eq(
+							discountConfigurations.discountType,
+							type as typeof discountConfigurations.discountType._.data
+						),
+						activeOnly ? eq(discountConfigurations.isActive, true) : undefined
+					)
+				)
 				.limit(1)
-			if (!row) throw new NotFoundException(`Discount configuration #${explicitId} not found.`)
+			if (!row) throw new NotFoundException("Discount configuration not found in this company.")
 			return row
 		}
 
-		const [row] = await this.db
+		const [row] = await executor
 			.select()
 			.from(discountConfigurations)
 			.where(
@@ -902,7 +992,8 @@ export class DiscountsService {
 				and(
 					eq(chartOfAccounts.companyId, companyId),
 					eq(chartOfAccounts.accountCode, accountCode),
-					eq(chartOfAccounts.isActive, true)
+					eq(chartOfAccounts.isActive, true),
+					eq(chartOfAccounts.isPostingAccount, true)
 				)
 			)
 			.limit(1)
@@ -914,21 +1005,151 @@ export class DiscountsService {
 		return account.id
 	}
 
-	private async getInvoice(id: number) {
-		const [invoice] = await this.db
+	private async getInvoice(
+		id: number,
+		workspace: DiscountWorkspace,
+		client: any = this.db,
+		lock = false
+	) {
+		const query = client
 			.select()
 			.from(salesInvoices)
-			.where(eq(salesInvoices.id, id))
+			.where(and(eq(salesInvoices.id, id), this.invoiceScope(workspace)))
 			.limit(1)
-		if (!invoice) throw new NotFoundException(`Sales invoice #${id} not found.`)
+		const [invoice] = await (lock ? query.for("update") : query)
+		if (!invoice)
+			throw new NotFoundException("Sales invoice not found in this company and branch workspace.")
+		await this.assertInvoiceRelations(invoice, workspace, client)
 		return invoice
 	}
 
-	private async getDiscountRow(id: number, client: any = this.db, lock = false) {
-		const query = client.select().from(salesDiscounts).where(eq(salesDiscounts.id, id)).limit(1)
-		const [discount] = await (lock ? query.for("update") : query)
-		if (!discount) throw new NotFoundException(`Discount #${id} not found.`)
-		return discount
+	private async getDiscountRow(
+		id: number,
+		workspace: DiscountWorkspace,
+		client: any = this.db,
+		lock = false
+	): Promise<DiscountRow> {
+		const query = client
+			.select({ discount: salesDiscounts })
+			.from(salesDiscounts)
+			.innerJoin(salesInvoices, eq(salesInvoices.id, salesDiscounts.salesInvoiceId))
+			.where(and(eq(salesDiscounts.id, id), this.invoiceScope(workspace)))
+			.limit(1)
+		const [match] = await (lock ? query.for("update") : query)
+		if (!match)
+			throw new NotFoundException("Discount not found in this company and branch workspace.")
+		if (match.discount.discountConfigId)
+			await this.getDiscountConfig(
+				workspace.companyId,
+				match.discount.discountType,
+				match.discount.discountConfigId,
+				client,
+				false
+			)
+		return match.discount
+	}
+
+	private assertInvoiceMutable(invoice: { status: string }) {
+		if (!["draft", "posted", "paid", "partially_paid"].includes(invoice.status))
+			throw new BadRequestException("Cancelled or voided invoices cannot be adjusted.")
+	}
+
+	private invoiceScope(workspace: DiscountWorkspace) {
+		return and(
+			eq(salesInvoices.companyId, workspace.companyId),
+			workspace.branchId === null ? undefined : eq(salesInvoices.branchId, workspace.branchId)
+		)
+	}
+
+	private async resolveWorkspace(
+		actorId: string,
+		write = false,
+		client: any = this.db
+	): Promise<DiscountWorkspace> {
+		const actor = await requireCompanyActor(actorId)
+		if (write && !canWriteCompanyAccounting(actor))
+			throw new ForbiddenException("This account has read-only company access")
+		const query = client
+			.select({ branchId: users.branchId, isAdmin: users.isAdmin, role: users.role })
+			.from(users)
+			.where(
+				and(
+					eq(users.id, actor.id),
+					eq(users.companyId, actor.companyId),
+					eq(users.isSuspended, false),
+					isNull(users.lockedAt),
+					eq(users.mustChangePassword, false)
+				)
+			)
+			.limit(1)
+		const [assignment] = await (write && client !== this.db ? query.for("share") : query)
+		if (
+			!assignment ||
+			(write && !canWriteCompanyAccounting({ ...assignment, companyId: actor.companyId }))
+		)
+			throw new ForbiddenException("Company workspace assignment is unavailable")
+		await assertActionPageAccess(
+			{ ...actor, ...assignment },
+			{ routes: ["/accounting/discounts"] },
+			{}
+		)
+		const workspace = {
+			actorId: actor.id,
+			companyId: actor.companyId,
+			branchId: assignment.isAdmin ? null : (assignment.branchId ?? null),
+		}
+		if (workspace.branchId !== null) {
+			const [branch] = await client
+				.select({ id: branches.id })
+				.from(branches)
+				.where(
+					and(eq(branches.id, workspace.branchId), eq(branches.companyId, workspace.companyId))
+				)
+				.limit(1)
+			if (!branch) throw new ForbiddenException("Branch workspace assignment is unavailable")
+		}
+		return workspace
+	}
+
+	private async assertInvoiceRelations(
+		invoice: { branchId: number | null; terminalId?: number | null; customerId?: number | null },
+		workspace: DiscountWorkspace,
+		client: any = this.db
+	) {
+		if (invoice.branchId !== null) {
+			const [branch] = await client
+				.select({ id: branches.id })
+				.from(branches)
+				.where(and(eq(branches.id, invoice.branchId), eq(branches.companyId, workspace.companyId)))
+				.limit(1)
+			if (!branch) throw new NotFoundException("Invoice branch not found in this company.")
+		}
+		if (invoice.terminalId !== null && invoice.terminalId !== undefined) {
+			if (invoice.branchId === null)
+				throw new NotFoundException("Invoice terminal has no company branch.")
+			const [terminal] = await client
+				.select({ id: posTerminals.id })
+				.from(posTerminals)
+				.where(
+					and(
+						eq(posTerminals.id, invoice.terminalId),
+						invoice.branchId === null ? undefined : eq(posTerminals.branchId, invoice.branchId)
+					)
+				)
+				.limit(1)
+			if (!terminal)
+				throw new NotFoundException("Invoice terminal not found in this company and branch.")
+		}
+		if (invoice.customerId !== null && invoice.customerId !== undefined) {
+			const [customer] = await client
+				.select({ id: customers.id })
+				.from(customers)
+				.where(
+					and(eq(customers.id, invoice.customerId), eq(customers.companyId, workspace.companyId))
+				)
+				.limit(1)
+			if (!customer) throw new NotFoundException("Invoice customer not found in this company.")
+		}
 	}
 
 	private async withTransaction(work: (tx: any) => Promise<void>) {
