@@ -246,7 +246,6 @@
 	display: none;
 }
 .loginLink,
-.seePlatform,
 .getStarted {
 	display: inline-flex;
 	align-items: center;
@@ -265,19 +264,13 @@
 .loginLink:hover {
 	color: var(--primary);
 }
-.seePlatform,
 .getStarted {
 	border-radius: 0.55rem;
-}
-.seePlatform {
-	background: var(--brand-gold);
-	color: var(--landing-gold-foreground);
 }
 .getStarted {
 	background: var(--brand-navy);
 	color: var(--auth-rail-foreground);
 }
-.seePlatform:hover,
 .getStarted:hover {
 	filter: brightness(0.96);
 }
@@ -602,7 +595,6 @@
 		gap: 0.25rem;
 	}
 	.loginLink,
-	.seePlatform,
 	.getStarted {
 		padding-inline: 10px;
 		font-size: var(--type-sm);
@@ -679,7 +671,6 @@
 	.brand [data-slot="brand-name"] {
 		font-size: var(--type-xs);
 	}
-	.seePlatform,
 	.getStarted {
 		display: none;
 	}

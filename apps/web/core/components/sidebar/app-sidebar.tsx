@@ -190,25 +190,16 @@ function getQuanbySections(
 		) ?? placeholderItem("Schedules"),
 	].filter(item => item !== null)
 
-	const birForms: NavMainItem[] = [
-		...[
-			routeItem(
-				"Company BIR Forms",
-				"/accounting/bir-forms",
-				"Browse BIR forms by tax type and filing frequency."
-			),
-		].filter(item => item !== null),
-		...getCompanyBirFormGroups(registeredBirForms).flatMap(category =>
-			category.forms.flatMap(form => {
-				const item = routeItem(
-					`BIR ${form.formNo}`,
-					birFormPath(form.slug),
-					`${category.title}. ${form.frequency}. ${form.description}`
-				)
-				return item ? [{ ...item, badge: form.frequency, sectionTitle: category.shortTitle }] : []
-			})
-		),
-	]
+	const birForms: NavMainItem[] = getCompanyBirFormGroups(registeredBirForms).flatMap(category =>
+		category.forms.flatMap(form => {
+			const item = routeItem(
+				`BIR ${form.formNo}`,
+				birFormPath(form.slug),
+				`${category.title}. ${form.frequency}. ${form.description}`
+			)
+			return item ? [{ ...item, badge: form.frequency, sectionTitle: category.shortTitle }] : []
+		})
+	)
 
 	const birCompliance = [
 		takeModule("company-profile", "Company"),

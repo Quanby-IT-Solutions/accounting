@@ -131,9 +131,6 @@ export function AccountingLanding() {
 						<Link href="/login" className={styles.loginLink}>
 							Log in
 						</Link>
-						<a href="#scene" className={styles.seePlatform}>
-							See the platform
-						</a>
 						<Link href="/register" className={styles.getStarted}>
 							Get started
 						</Link>
@@ -171,10 +168,6 @@ export function AccountingLanding() {
 							Log in
 							<Arrow />
 						</Link>
-						<a href="#scene" onClick={() => setMenuOpen(false)}>
-							See the platform
-							<Arrow />
-						</a>
 						<Link href="/register" onClick={() => setMenuOpen(false)}>
 							Get started
 							<Arrow />

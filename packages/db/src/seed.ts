@@ -6118,6 +6118,7 @@ async function bootstrap() {
 		.insert(suppliers)
 		.values([
 			{
+				companyId: company.id,
 				supplierNo: "SUP-001",
 				name: "Quanby Office Supplies Partner",
 				tin: "123-456-789-000",
@@ -6127,6 +6128,7 @@ async function bootstrap() {
 				updatedAt: now,
 			},
 			{
+				companyId: company.id,
 				supplierNo: "SUP-002",
 				name: "Quanby Legal Services Partner",
 				tin: "987-654-321-000",
@@ -6136,6 +6138,7 @@ async function bootstrap() {
 				updatedAt: now,
 			},
 			{
+				companyId: company.id,
 				supplierNo: "SUP-003",
 				name: "Makati Business Systems Corporation",
 				tin: "456-789-123-000",
@@ -6147,6 +6150,7 @@ async function bootstrap() {
 				updatedAt: now,
 			},
 			{
+				companyId: company.id,
 				supplierNo: "SUP-004",
 				name: "Pacific Office and Janitorial Supplies",
 				tin: "321-654-987-000",
@@ -6158,6 +6162,7 @@ async function bootstrap() {
 				updatedAt: now,
 			},
 			{
+				companyId: company.id,
 				supplierNo: "SUP-005",
 				name: "Northstar IT Equipment Trading",
 				tin: "654-321-789-000",
@@ -6169,6 +6174,7 @@ async function bootstrap() {
 				updatedAt: now,
 			},
 			{
+				companyId: company.id,
 				supplierNo: "SUP-006",
 				name: "Brightline Printing and Publishing",
 				tin: "789-123-456-000",
@@ -6180,6 +6186,7 @@ async function bootstrap() {
 				updatedAt: now,
 			},
 			{
+				companyId: company.id,
 				supplierNo: "SUP-007",
 				name: "Cedar Facilities and Maintenance Services",
 				tin: "147-258-369-000",

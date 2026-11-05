@@ -36,6 +36,8 @@
 }
 
 .header {
+	container-name: workspace-header;
+	container-type: inline-size;
 	position: sticky;
 	top: 0;
 	z-index: 20;
@@ -49,7 +51,7 @@
 
 .headerInner {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) minmax(12rem, 28rem) minmax(0, 1fr);
+	grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto;
 	width: 100%;
 	min-width: 0;
 	align-items: center;
@@ -80,6 +82,14 @@
 	min-width: 0;
 	align-items: center;
 	gap: 0.4rem;
+	overflow: hidden;
+}
+
+.pageContext > :last-child {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .workspaceLabel,
@@ -93,6 +103,7 @@
 .search {
 	width: 100%;
 	min-width: 0;
+	max-width: 28rem;
 	justify-self: center;
 }
 
@@ -107,6 +118,7 @@
 	flex-shrink: 0;
 	align-items: center;
 	justify-self: end;
+	justify-content: flex-end;
 	gap: 0.5rem;
 }
 
@@ -152,15 +164,106 @@
 	outline-offset: 3px;
 }
 
+@media (min-width: 1024px) {
+	/* Give the navigation and workspace their own surfaces, with a gutter that
+	   continues beside both the header and the page content. */
+	.workspace:global([data-slot="sidebar-wrapper"]) {
+		--workspace-panel-gap: 12px;
+		--workspace-panel-radius: 16px;
+		gap: var(--workspace-panel-gap);
+		padding: var(--workspace-panel-gap) var(--workspace-panel-gap) var(--workspace-panel-gap) 0;
+		background: color-mix(in srgb, var(--workspace-background) 65%, var(--workspace-border));
+	}
+
+	.workspace > :global([data-slot="sidebar"]) > :global([data-slot="sidebar-container"]) {
+		inset-block: var(--workspace-panel-gap);
+		left: var(--workspace-panel-gap);
+		width: calc(var(--sidebar-width) - var(--workspace-panel-gap));
+		height: calc(100svh - 2 * var(--workspace-panel-gap));
+		border: 1px solid var(--workspace-border);
+		border-radius: var(--workspace-panel-radius);
+		box-shadow: var(--workspace-card-shadow);
+	}
+
+	.workspace > :global([data-slot="sidebar"]) :global([data-slot="sidebar-inner"]) {
+		border-radius: inherit;
+	}
+
+	.workspace
+		> :global([data-slot="sidebar"][data-collapsible="icon"])
+		> :global([data-slot="sidebar-gap"]) {
+		width: calc(var(--sidebar-width-icon) + var(--workspace-panel-gap));
+	}
+
+	.workspace
+		> :global([data-slot="sidebar"][data-collapsible="icon"])
+		> :global([data-slot="sidebar-container"]) {
+		width: var(--sidebar-width-icon);
+	}
+
+	.inset {
+		min-height: calc(100svh - 2 * var(--workspace-panel-gap));
+		border: 1px solid var(--workspace-border);
+		border-radius: var(--workspace-panel-radius);
+		box-shadow: var(--workspace-card-shadow);
+	}
+
+	.header {
+		top: var(--workspace-panel-gap);
+		border-start-start-radius: calc(var(--workspace-panel-radius) - 1px);
+		border-start-end-radius: calc(var(--workspace-panel-radius) - 1px);
+	}
+}
+
 @media (max-width: 1279px) {
 	.headerInner {
-		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
 		gap: 0.75rem;
 		padding-inline: 1.25rem;
 	}
 
 	.search {
 		width: auto;
+	}
+}
+
+/* The available header space changes when the desktop sidebar is toggled.
+   Switch search controls using that space rather than the viewport width. */
+@container workspace-header (max-width: 1050px) {
+	.headerInner {
+		grid-template-columns: minmax(0, 1fr) auto auto;
+	}
+
+	.search {
+		width: auto;
+	}
+
+	.search > div {
+		display: none;
+	}
+
+	.search > button {
+		display: inline-flex;
+	}
+}
+
+@container workspace-header (max-width: 720px) {
+	.workspaceLabel,
+	.crumbSlash {
+		display: none;
+	}
+}
+
+@container workspace-header (max-width: 640px) {
+	.actions {
+		max-width: min(11rem, 45cqi);
+		flex-wrap: wrap;
+	}
+
+	.actions > [data-slot="badge"] {
+		max-width: 100%;
+		white-space: normal;
+		overflow-wrap: anywhere;
+		text-align: center;
 	}
 }
 

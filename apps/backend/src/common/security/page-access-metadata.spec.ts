@@ -43,6 +43,19 @@ function policy(prototype: Record<string, object>, method: string) {
 }
 
 describe("critical accounting mutations declare page authorization", () => {
+	it("allows supplier lookup from AP and limits directory mutations to the supplier page", () => {
+		const suppliers = controller(
+			"modules/v1/suppliers/suppliers.controller.ts",
+			"SuppliersController"
+		)
+		for (const method of ["list", "get"])
+			expect(policy(suppliers, method).routes).toEqual([
+				"/shared/suppliers-directory",
+				"/accounting/accounts-payable",
+			])
+		for (const method of ["create", "update", "remove"])
+			expect(policy(suppliers, method).routes).toEqual(["/shared/suppliers-directory"])
+	})
 	it("protects invoice writes and template changes without restricting shared preview reads", () => {
 		const invoices = controller(
 			"modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.controller.ts",
