@@ -9,8 +9,7 @@ import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 import { useLandingMotion } from "../lib/use-landing-motion"
 import styles from "./accounting-landing.module.css"
 import { LandingFooter } from "./landing-footer"
-import { LandingHeroPreview } from "./landing-hero-preview"
-import { LandingOptionB } from "./landing-option-b"
+import { HeroScene, LandingOptionB } from "./landing-option-b"
 
 const navigation = [
 	{ label: "Platform", href: "#overview" },
@@ -43,7 +42,7 @@ export function AccountingLanding() {
 	const headerRef = useRef<HTMLElement>(null)
 	const activeSection = useLandingMotion(scrollRef, headerRef)
 	useEffect(() => {
-		const desktop = window.matchMedia("(min-width: 851px)")
+		const desktop = window.matchMedia("(min-width: 981px)")
 		const closeDesktopMenu = () => {
 			if (desktop.matches) setMenuOpen(false)
 		}
@@ -64,10 +63,8 @@ export function AccountingLanding() {
 				Skip to main content
 			</a>
 			<p className={styles.announcementWrap}>
-				<a className={styles.announcement} href="#overview">
-					<span className={styles.announcementLabel}>Made for your business</span>
-					<span>From everyday transactions to BIR form preparation</span>
-					<Arrow />
+				<a className={styles.announcement} href="#features">
+					Automated drafts for all 21 BIR forms
 				</a>
 			</p>
 			<header
@@ -88,11 +85,7 @@ export function AccountingLanding() {
 						aria-label="Quanby Computerized Accounting System home"
 						onClick={() => setMenuOpen(false)}
 					>
-						<QAccountingBrand compact priority />
-						<span className={styles.brandCopy}>
-							<strong>Quanby</strong>
-							<span>Accounting System</span>
-						</span>
+						<QAccountingBrand priority />
 					</a>
 					<nav className={styles.desktopNav} aria-label="Main navigation">
 						{navigation.map(item => (
@@ -138,8 +131,11 @@ export function AccountingLanding() {
 						<Link href="/login" className={styles.loginLink}>
 							Log in
 						</Link>
+						<a href="#scene" className={styles.seePlatform}>
+							See the platform
+						</a>
 						<Link href="/register" className={styles.getStarted}>
-							Get started <Arrow />
+							Get started
 						</Link>
 						<button
 							type="button"
@@ -175,7 +171,7 @@ export function AccountingLanding() {
 							Log in
 							<Arrow />
 						</Link>
-						<a href="#overview" onClick={() => setMenuOpen(false)}>
+						<a href="#scene" onClick={() => setMenuOpen(false)}>
 							See the platform
 							<Arrow />
 						</a>
@@ -191,58 +187,26 @@ export function AccountingLanding() {
 				<section className={styles.hero} aria-labelledby="hero-title" id="home">
 					<div className={styles.heroGrid}>
 						<div className={styles.heroContent}>
-							<p className={styles.eyebrow}>
-								<span aria-hidden="true" /> Your business, in balance
-							</p>
 							<h1 id="hero-title">
-								<span>Every sale.</span>
-								<span>Every peso.</span>
+								<span className={styles.heroSaleLine}>
+									<span>Every sale.</span> <span>Every peso.</span>
+								</span>
 								<span className={styles.heroTitleSecond}>Accounted for.</span>
 							</h1>
 							<p className={styles.heroSubtitle}>
-								Bring your invoices, payments, books, and BIR form preparation into one clear
-								workspace.
+								Record sales, keep the books, and prepare supported BIR forms in one workspace.
 							</p>
-							<div className={styles.heroActions}>
-								<Link href="/register" className={styles.heroPrimary}>
-									Create your workspace <Arrow />
+							<div className={styles.signupBar}>
+								<Link href="/register" className={styles.signupPrompt}>
+									Create your company account
 								</Link>
-								<a href="#overview" className={styles.heroSecondary}>
-									Explore the platform <Arrow diagonal />
-								</a>
+								<Link href="/register" className={styles.signupAction}>
+									Get started
+								</Link>
 							</div>
-							<p className={styles.heroNote}>
-								<svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-									<path
-										d="m5 10 3 3 7-7"
-										stroke="currentColor"
-										strokeWidth="1.7"
-										strokeLinecap="round"
-										strokeLinejoin="round"
-									/>
-								</svg>
-								Built for Philippine businesses
-							</p>
+							<p className={styles.heroNote}>Built for Philippine businesses</p>
 						</div>
-						<LandingHeroPreview />
-					</div>
-					<div className={styles.workflowRail}>
-						<p>
-							One workspace.
-							<br />
-							<strong>A clearer way forward.</strong>
-						</p>
-						<ol>
-							<li>
-								<span>01</span> Invoice &amp; collect
-							</li>
-							<li>
-								<span>02</span> Keep your books
-							</li>
-							<li>
-								<span>03</span> Prepare &amp; review
-							</li>
-						</ol>
+						<HeroScene />
 					</div>
 				</section>
 				<LandingOptionB />
