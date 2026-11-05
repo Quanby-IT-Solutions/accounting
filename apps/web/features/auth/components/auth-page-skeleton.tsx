@@ -1,12 +1,14 @@
 import { Card, CardContent, CardHeader } from "@/core/components/ui/card"
 import { Skeleton } from "@/core/components/ui/skeleton"
 import { cn } from "@/core/lib/utils"
+import loginStyles from "@/features/auth/login/components/login-form.module.css"
 
 import { AuthPageShell } from "./auth-page-shell"
 import styles from "./auth-page-shell.module.css"
 
 export function AuthPageSkeleton({ mode = "login" }: { mode?: "login" | "register" }) {
 	const label = mode === "register" ? "Loading registration" : "Loading sign in"
+	const formStyles = mode === "login" ? loginStyles : styles
 	return (
 		<>
 			<span className="sr-only" role="status">
@@ -25,11 +27,12 @@ export function AuthPageSkeleton({ mode = "login" }: { mode?: "login" | "registe
 						</div>
 					}
 				>
-					<div className={styles.form} aria-hidden="true">
-						<div className={styles.formHeader}>
+					<div className={formStyles.form} aria-hidden="true">
+						<div className={formStyles.formHeader}>
 							<Skeleton className="h-9 w-4/5 max-w-full" />
 							<Skeleton className="mt-3 h-4 w-full" />
 						</div>
+						{mode === "login" ? <Skeleton className="mb-6 h-12 w-full rounded-xl" /> : null}
 						<div className="space-y-5">
 							{Array.from({ length: mode === "register" ? 3 : 2 }, (_, index) => (
 								<div key={index} className="space-y-2">
@@ -37,11 +40,21 @@ export function AuthPageSkeleton({ mode = "login" }: { mode?: "login" | "registe
 										<Skeleton className="h-3 w-24" />
 										{mode === "login" && index === 1 ? <Skeleton className="h-3 w-24" /> : null}
 									</div>
-									<Skeleton className="h-[3.125rem] w-full rounded-full" />
+									<Skeleton
+										className={cn(
+											"h-[3.125rem] w-full",
+											mode === "login" ? "rounded-xl" : "rounded-full"
+										)}
+									/>
 								</div>
 							))}
 							{mode === "register" ? <Skeleton className="h-3 w-44" /> : null}
-							<Skeleton className="h-[3.125rem] w-full rounded-full" />
+							<Skeleton
+								className={cn(
+									"h-[3.125rem] w-full",
+									mode === "login" ? "rounded-xl" : "rounded-full"
+								)}
+							/>
 						</div>
 						<Skeleton className="mx-auto mt-6 h-4 w-4/5" />
 						<Skeleton className="mx-auto mt-5 h-3 w-3/4" />

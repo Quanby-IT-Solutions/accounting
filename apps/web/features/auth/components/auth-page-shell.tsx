@@ -6,6 +6,7 @@ import { QasHero } from "@/features/landing/components/qas-hero"
 
 import styles from "./auth-page-shell.module.css"
 import { AuthThemeControls } from "./auth-theme-controls"
+import { LoginPageShell } from "./login-page-shell"
 
 interface AuthPageShellProps {
 	children: React.ReactNode
@@ -22,6 +23,12 @@ export function AuthPageShell({
 	contentClassName,
 	artwork,
 }: AuthPageShellProps) {
+	if (mode === "login")
+		return (
+			<LoginPageShell label={label} contentClassName={contentClassName}>
+				{children}
+			</LoginPageShell>
+		)
 	return (
 		<main className={styles.page}>
 			<div className={styles.scene} aria-hidden="true">
