@@ -3,11 +3,13 @@ import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { pathToFileURL } from "node:url"
 import { eq } from "drizzle-orm"
 import { drizzle } from "drizzle-orm/node-postgres"
 import { getTableConfig, type PgTable } from "drizzle-orm/pg-core"
 import { Pool } from "pg"
 
+import { SalesInvoiceSchema } from "@repo/contracts/src/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.schema"
 import { createDBClient } from "@repo/db/client"
 import {
 	apSupplierInvoices,
@@ -65,6 +67,16 @@ integration("historical invoice capture with real PostgreSQL migration and owner
 		pool: Pool,
 		started = false
 	let db: ReturnType<typeof drizzle>, service: SalesInvoiceOfficialReceiptService
+	let recovery: {
+		before: unknown
+		after: unknown
+		inspection: { status: string; applied: boolean; missing: string[] }
+		applied: { status: string; applied: boolean }
+		retried: { status: string; applied: boolean }
+		legacyList: unknown[]
+		emptyList: unknown[]
+		failureCode: string | undefined
+	}
 	const archive = { captureInvoice: jest.fn() },
 		canonical = { postWithinTransaction: jest.fn() },
 		payments = { createWithinTransaction: jest.fn() }
@@ -94,14 +106,34 @@ integration("historical invoice capture with real PostgreSQL migration and owner
 		],
 		...overrides,
 	})
-	const migration = () =>
-		readFileSync(
-			resolve(
-				__dirname,
-				"../../../../../../packages/db/src/migrations/20261105140000_historical_transaction_capture.sql"
-			),
-			"utf8"
+	// Only the standalone helper; no application env files or configured connections.
+	const command = (apply = false, expectFailure = false) => {
+		const commandModule = resolve(
+			__dirname,
+			"../../../../../../packages/db/dist/historical-schema.js"
 		)
+		const result = spawnSync(
+			process.execPath,
+			[
+				"--input-type=module",
+				"-e",
+				`
+				import pg from ${JSON.stringify(pathToFileURL(require.resolve("pg")).href)};
+				import { runHistoricalSchemaCommand } from ${JSON.stringify(pathToFileURL(commandModule).href)};
+				try {
+					const result = await runHistoricalSchemaCommand(new pg.Client({host:${JSON.stringify(directory)},user:'postgres',database:'postgres'}),{apply:${apply},expectedDatabase:'postgres'});
+					console.log(JSON.stringify(result));
+				} catch(error) {
+					if(!${expectFailure}) throw error;
+					console.log(JSON.stringify({error:error.code}));
+				}
+				`,
+			],
+			{ encoding: "utf8" }
+		)
+		if (result.status !== 0) throw new Error(result.stderr || result.stdout)
+		return JSON.parse(result.stdout)
+	}
 	beforeAll(async () => {
 		directory = mkdtempSync(join(realpathSync(tmpdir()), "historical-invoices-"))
 		run("initdb", ["-D", join(directory, "data"), "-A", "trust", "--no-locale", "-U", "postgres"])
@@ -135,8 +167,42 @@ integration("historical invoice capture with real PostgreSQL migration and owner
 		await pool.query(
 			"INSERT INTO sales_invoices(id,company_id,receipt_no,invoice_no,document_type,transaction_no) VALUES (900,'company-a','legacy-A','DUP','service_invoice','legacy-A'),(901,'company-a','legacy-B','DUP','service_invoice','legacy-B')"
 		)
-		await pool.query(migration())
-		await pool.query(migration())
+		service = new SalesInvoiceOfficialReceiptService(
+			canonical as never,
+			payments as never,
+			archive as never
+		)
+		await pool.query(
+			"INSERT INTO users(id,company_id,is_suspended) VALUES ('legacy-actor','legacy-company',false),('empty-actor','empty-company',false)"
+		)
+		await pool.query(`INSERT INTO sales_invoices(id,company_id,receipt_no,invoice_no,document_type,transaction_no,transaction_date,sales_type,status,gross_amount,net_amount,amount_paid,balance_due,created_at,updated_at)
+		 VALUES(902,'legacy-company','000007','000007','service_invoice','legacy-007','2025-01-02T00:00:00+08:00','credit','draft',123.45,123.45,0,123.45,'2025-01-02T00:00:00+08:00','2025-01-02T00:00:00+08:00')`)
+		let failureCode: string | undefined
+		try {
+			await service.list({}, "legacy-actor")
+		} catch (error) {
+			failureCode = (error as { cause?: { code?: string } }).cause?.code
+		}
+		const before = (await pool.query("SELECT to_jsonb(s) AS row FROM sales_invoices s ORDER BY id"))
+			.rows
+		const inspection = await command()
+		const applied = await command(true)
+		const retried = await command(true)
+		const after = (
+			await pool.query("SELECT to_jsonb(s)-$1::text[] AS row FROM sales_invoices s ORDER BY id", [
+				[...addedSales],
+			])
+		).rows
+		recovery = {
+			before,
+			after,
+			inspection,
+			applied,
+			retried,
+			failureCode,
+			legacyList: await service.list({}, "legacy-actor"),
+			emptyList: await service.list({}, "empty-actor"),
+		}
 		const legacy = await pool.query(
 			"SELECT document_number_key FROM sales_invoices WHERE id IN(900,901)"
 		)
@@ -178,6 +244,70 @@ integration("historical invoice capture with real PostgreSQL migration and owner
 				mustChangePassword: false,
 			},
 		] as never)
+	})
+	it("recovers legacy invoice lists using the exact inspected migration without rewriting transactions or leaking tenants", () => {
+		expect(recovery.failureCode).toBe("42703")
+		expect(recovery.inspection).toMatchObject({ status: "missing", applied: false })
+		expect(recovery.inspection.missing).toContain("sales_invoices.record_origin")
+		expect(recovery.applied).toMatchObject({ status: "ready", applied: true })
+		expect(recovery.retried).toMatchObject({ status: "ready", applied: false })
+		expect(recovery.after).toEqual(recovery.before)
+		expect(recovery.emptyList).toEqual([])
+		expect(recovery.legacyList).toHaveLength(1)
+		expect(SalesInvoiceSchema.parse(recovery.legacyList[0])).toMatchObject({
+			companyId: "legacy-company",
+			invoiceNo: "000007",
+			recordOrigin: "system_issued",
+			transactionDate: "2025-01-02",
+			netAmount: "123.45",
+			status: "draft",
+		})
+	})
+	it("refuses a stale normalizing function with existing expression-index keys without changing records or schema", async () => {
+		await service.create(capture(), {}, "actor-a")
+		const snapshot = async () => ({
+			records: (await pool.query("SELECT to_jsonb(s) AS row FROM sales_invoices s ORDER BY id"))
+				.rows,
+			function: (
+				await pool.query(
+					"SELECT oid,prosrc FROM pg_proc WHERE oid='public.accounting_document_number_key(text)'::regprocedure"
+				)
+			).rows,
+			indexes: (
+				await pool.query(
+					"SELECT oid,relfilenode FROM pg_class WHERE oid='public.sales_legacy_document_lookup_idx'::regclass"
+				)
+			).rows,
+		})
+		try {
+			await pool.query(
+				"CREATE OR REPLACE FUNCTION public.accounting_document_number_key(value text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$ SELECT lower(btrim(value)) $$"
+			)
+			// Build real stale keys: this implementation retains numeric padding.
+			await pool.query("REINDEX INDEX public.sales_legacy_document_lookup_idx")
+			const before = await snapshot()
+			expect(command()).toMatchObject({
+				status: "incompatible",
+				incompatible: expect.arrayContaining([
+					"dependency:stale_number_function_with_existing_lookup_index",
+				]),
+			})
+			expect(command(true, true)).toEqual({
+				error: "HISTORICAL_SCHEMA_STALE_NUMBER_FUNCTION_WITH_INDEX",
+			})
+			expect(await snapshot()).toEqual(before)
+		} finally {
+			await pool.query(
+				readFileSync(
+					resolve(
+						__dirname,
+						"../../../../../../packages/db/src/migrations/20261105140000_historical_transaction_capture.sql"
+					),
+					"utf8"
+				)
+			)
+			await pool.query("REINDEX INDEX public.sales_legacy_document_lookup_idx")
+		}
 	})
 	it("captures original number/date/name without customer-directory creation, current tax lookup, series use, posting or archive", async () => {
 		const created = await service.create(capture(), {}, "actor-a")

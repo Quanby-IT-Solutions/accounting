@@ -38,6 +38,7 @@
 		"fix-enum": "tsx src/fix-enum.ts",
 		"apply-qlegal-service-invoice": "tsx src/apply-qlegal-service-invoice.ts",
 		"apply-custom-migrations": "tsx src/apply-custom-migrations.ts",
+		"historical-schema": "tsx src/historical-schema-command.ts",
 		"repair:auth": "tsx src/repair-auth.ts",
 		"repair:company-profile": "tsx src/repair-company-profile.ts",
 		"repair:addresses": "tsx src/repair-legacy-addresses.ts",

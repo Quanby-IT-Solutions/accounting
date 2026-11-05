@@ -71,7 +71,36 @@ Original spelling is retained; numeric padding and case are normalized only for
 duplicate comparison. Existing legacy duplicates are not backfilled or repaired.
 
 Use the deployment's private connection configuration and independently check the
-target database. For example, after selecting a reviewed PostgreSQL service:
+target database. The targeted command defaults to catalog-only inspection. Supply
+the backend's reviewed `DATABASE_URL` and TLS settings through the deployment's
+private environment wrapper; the command does not discover or print credentials.
+Do not assume the package's local `.env` points to the backend's database.
+
+```sh
+pnpm --filter @repo/db historical-schema --expected-database YOUR_DATABASE
+pnpm --filter @repo/db historical-schema --expected-database YOUR_DATABASE --apply
+pnpm --filter @repo/db historical-schema --expected-database YOUR_DATABASE
+```
+
+Inspection reports `ready`, `missing`, or `incompatible`, with schema-object names
+only. A non-ready inspection exits with code `1`. Applying requires an explicit
+database name, checks it against the connected database, and runs only the linked
+historical migration under an advisory lock and one bounded transaction. It
+verifies column types, nullability/defaults, both document-number indexes, the
+function bodies, and the enabled trigger before committing. An incompatible
+existing column or index is rejected; failed application/verification rolls back.
+A ready schema returns `applied: false` without running the migration again.
+The command never seeds records or updates existing financial transaction values.
+
+`HISTORICAL_SCHEMA_STALE_NUMBER_FUNCTION_WITH_INDEX` means the existing immutable
+number-normalizing function differs from the reviewed version while its lookup
+expression index exists. Replacing the function alone would leave index keys
+computed by the old implementation. The command refuses this case without DDL;
+there is no force/reindex option. Stop for separately reviewed function/index
+maintenance rather than bypassing the diagnostic with direct SQL.
+
+Alternatively, after selecting a reviewed PostgreSQL service, apply the exact file
+directly with a transaction:
 
 ```sh
 PGSERVICE=YOUR_REVIEWED_SERVICE psql -X -c 'SELECT current_database();'
@@ -98,6 +127,7 @@ Run from the repository root. These focused suites use mocks or synthetic fixtur
 ```sh
 pnpm --filter @repo/contracts build
 pnpm --filter @repo/db build
+node --test packages/db/test/historical-schema.test.mjs
 node --test scripts/__tests__/sales-invoice-readiness.test.mjs \
   scripts/__tests__/ap-historical-capture.test.mjs \
   scripts/__tests__/payment-invoice-registration.test.mjs \

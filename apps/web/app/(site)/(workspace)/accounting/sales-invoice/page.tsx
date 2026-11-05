@@ -2871,7 +2871,7 @@ export default function SalesInvoicePage() {
 								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Balance
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+								<TableHead className="min-w-32 px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Status
 								</TableHead>
 								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
@@ -2957,7 +2957,10 @@ export default function SalesInvoicePage() {
 												</TableCell>
 												<TableCell data-label="Type">
 													<div>
-														<Badge variant="outline" className="max-w-full whitespace-normal">
+														<Badge
+															variant="outline"
+															className="h-auto max-w-full py-1 text-left leading-snug wrap-normal whitespace-normal"
+														>
 															{invoice.recordOrigin === "historical" &&
 															invoice.evidenceType === "client_ledger_extract"
 																? "Original document type unconfirmed"
@@ -2994,10 +2997,10 @@ export default function SalesInvoicePage() {
 															: formatCurrency(invoice.balanceDue)}
 													</div>
 												</TableCell>
-												<TableCell data-label="Status">
+												<TableCell className="min-w-32" data-label="Status">
 													<div>
 														<span
-															className={`inline-flex rounded-full px-2 py-1 text-xs font-medium capitalize ${statusClass(visibleStatus)}`}
+															className={`inline-flex max-w-full rounded-full px-2 py-1 text-xs leading-snug font-medium wrap-normal whitespace-normal capitalize ${statusClass(visibleStatus)}`}
 														>
 															{invoice.recordOrigin === "historical" &&
 															!invoice.historicalFactsConfirmed
