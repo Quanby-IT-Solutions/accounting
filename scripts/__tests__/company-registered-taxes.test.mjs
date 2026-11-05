@@ -304,7 +304,7 @@ test("existing certificate frequency is not silently replaced by the catalog", (
 	assert.equal(view.rows[0].filingFrequency, "Quarterly")
 })
 
-test("sidebar intersects company registrations with route permissions", () => {
+function loadSidebarSections(modules = []) {
 	const sidebarModule = { exports: {} }
 	const filename = resolve(repoRoot, "apps/web/core/components/sidebar/app-sidebar.tsx")
 	const source = readFileSync(filename, "utf8") + "\nexport { getQuanbySections as testSections }"
@@ -322,7 +322,7 @@ test("sidebar intersects company registrations with route permissions", () => {
 			require(name) {
 				if (name === "@/features/accounting-fmis/bir-form-catalog") return catalogModule.exports
 				if (name === "@/features/accounting-fmis/accounting-modules")
-					return { getAccountingModulesByCategory: () => [] }
+					return { getAccountingModulesByCategory: () => [["Accounting", modules]] }
 				if (name === "@/core/lib/route-access")
 					return { canAccessRouteForUser: (_role, url, allowed) => allowed.includes(url) }
 				if (name === "@/core/lib/app-access") return { canAccessAnyCapability: () => true }
@@ -330,10 +330,13 @@ test("sidebar intersects company registrations with route permissions", () => {
 			},
 		}
 	)
+	return sidebarModule.exports.testSections
+}
+
+test("sidebar intersects company registrations with route permissions", () => {
+	const sections = loadSidebarSections()
 	const forms = (registered, allowed) =>
-		JSON.stringify(
-			sidebarModule.exports.testSections("Accountant", "Invoice", allowed, [], registered)
-		)
+		JSON.stringify(sections("Accountant", "Invoice", allowed, [], registered))
 	const allowed = [
 		"/accounting/bir-forms",
 		"/accounting/bir-forms/2550q",
@@ -344,4 +347,53 @@ test("sidebar intersects company registrations with route permissions", () => {
 	assert.match(forms(["2551Q"], allowed), /BIR 2551Q/)
 	assert.doesNotMatch(forms(["2550Q"], ["/accounting/bir-forms"]), /BIR 2550Q/)
 	assert.doesNotMatch(forms([], allowed), /BIR 255[01]Q/)
+})
+
+test("sidebar keeps Company Profile under Setup and removes only Company and Task Manager from BIR Compliance", () => {
+	const remainingModules = [
+		"products-services",
+		"customers",
+		"discounts",
+		"void-transactions",
+		"refund-transactions",
+		"sales-return",
+		"audit-trail",
+		"backup-disaster-recovery",
+	]
+	const modules = ["company-profile", "task-manager", ...remainingModules].map(slug => ({
+		slug,
+		shortTitle: slug,
+		accessCapability: "test",
+		prefix: "TEST",
+		description: "Test module",
+	}))
+	const allowed = [
+		...modules.map(module => `/accounting/${module.slug}`),
+		"/accounting/inventory-listing",
+		"/accounting/bi-analytics",
+		"/shared/suppliers-directory",
+	]
+	const workspace = loadSidebarSections(modules)("Accountant", "Invoice", allowed, [])[0]
+	const setup = workspace.items.find(item => item.title === "Setup")
+	const compliance = workspace.items.find(item => item.title === "BIR Compliance")
+	assert.equal(setup.items.filter(item => item.url === "/accounting/company-profile").length, 1)
+	assert.equal(
+		setup.items.find(item => item.url === "/accounting/company-profile").title,
+		"Company Profile"
+	)
+	assert.deepEqual(
+		Array.from(compliance.items, item => item.url),
+		[
+			"/accounting/products-services",
+			"/accounting/inventory-listing",
+			"/accounting/customers",
+			"/accounting/discounts",
+			"/accounting/void-transactions",
+			"/accounting/refund-transactions",
+			"/accounting/sales-return",
+			"/accounting/audit-trail",
+			"/accounting/backup-disaster-recovery",
+			"/accounting/bi-analytics",
+		]
+	)
 })

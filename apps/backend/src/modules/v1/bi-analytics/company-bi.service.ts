@@ -146,7 +146,7 @@ export function assembleCompanyBiDatasets(
 				unavailableDataset(
 					key,
 					!mapped
-						? `The company's ${key === "receivables" ? "receivables control account (1100)" : key === "payables" ? "payables control account (2110)" : `${key === "profit" ? "income and expense" : key === "revenue" ? "income" : "expense"} account mappings`} are not available.`
+						? `The company's ${key === "receivables" ? "receivables control account (1100)" : key === "payables" ? "payables control accounts (2000 or 2110)" : `${key === "profit" ? "income and expense" : key === "revenue" ? "income" : "expense"} account mappings`} are not available.`
 						: ledgerIssue
 				)
 			)

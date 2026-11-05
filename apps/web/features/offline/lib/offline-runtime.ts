@@ -195,7 +195,7 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 		]
 		if (path === "/api/v1/bir-forms") {
 			const form = url.searchParams.get("formType")
-			if (!form) return null
+			if (!form) return { label: "BIR Forms", route: "/accounting/bir-forms" }
 			return { label: `BIR ${form}`, route: `/accounting/bir-forms/${form.toLowerCase()}` }
 		}
 		const item = sources.find(([endpoint]) => path === endpoint || path.startsWith(`${endpoint}/`))
@@ -246,6 +246,7 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 		for (const row of rows.sort((a, b) => b.savedAt.localeCompare(a.savedAt)).slice(80)) {
 			await store("snapshots", "readwrite", store => store.delete(row.key))
 		}
+		return true
 	}
 
 	window.fetch = async (input, init) => {
@@ -468,37 +469,14 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 				"/accounting-records/backup-disaster-recovery",
 				`/products-services/inventory-listing?asOf=${asOf}`,
 			].map(path => `/api/v1${path}`)
-			if (context!.allowedRoutes.includes("/accounting/bir-forms")) {
-				for (const form of [
-					"0605",
-					"0619-E",
-					"0619-F",
-					"1601-C",
-					"1601-EQ",
-					"1601-FQ",
-					"1604-C",
-					"1604-E",
-					"1604-F",
-					"1700",
-					"1701",
-					"1701-MS",
-					"1701A",
-					"1701Q",
-					"1702-EX",
-					"1702-MX",
-					"1702-RT",
-					"1702Q",
-					"2000-DST",
-					"2550Q",
-					"2551Q",
-				])
-					paths.push(`/api/v1/bir-forms?formType=${form}`)
-			}
-			for (const route of context!.allowedRoutes)
-				if (/^\/accounting\/bir-forms\/[a-z0-9-]+$/.test(route))
-					paths.push(
-						`/api/v1/bir-forms?formType=${encodeURIComponent(route.split("/").pop()!.toUpperCase())}`
-					)
+			// The broad list returns only registered forms. Limited grants refresh
+			// their explicit pages, allowing the server to recheck registration.
+			if (context!.allowedRoutes.includes("/accounting/bir-forms")) paths.push("/api/v1/bir-forms")
+			else
+				for (const route of context!.allowedRoutes) {
+					if (/^\/accounting\/bir-forms\/[a-z0-9-]+$/.test(route))
+						paths.push(`/api/v1/bir-forms?formType=${route.split("/").at(-1)!.toUpperCase()}`)
+				}
 			const refreshGeneration = generation,
 				refreshScope = scope()
 			let unavailable = 0
@@ -509,8 +487,22 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 				if (!descriptor || !allowed(descriptor.route)) continue
 				try {
 					const response = await request(path)
-					if (response.ok) await snapshot(url, response, refreshScope, refreshGeneration)
-					else {
+					if (response.ok) {
+						const savedReplacement = await snapshot(url, response, refreshScope, refreshGeneration)
+						if (savedReplacement && path === "/api/v1/bir-forms") {
+							// Retire per-form copies only after saving their scoped replacement.
+							for (const saved of await all<OfflineSnapshot>("snapshots")) {
+								if (generation !== refreshGeneration || scope() !== refreshScope) break
+								const savedUrl = new URL(saved.url, location.origin)
+								if (
+									saved.scope === refreshScope &&
+									savedUrl.pathname === "/api/v1/bir-forms" &&
+									savedUrl.searchParams.has("formType")
+								)
+									await store("snapshots", "readwrite", store => store.delete(saved.key))
+							}
+						}
+					} else {
 						unavailable++
 						if (response.status === 401 || response.status === 403)
 							await store("snapshots", "readwrite", store =>

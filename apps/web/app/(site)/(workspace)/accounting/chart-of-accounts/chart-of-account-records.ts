@@ -2,6 +2,19 @@ import type { SetupRecord } from "../components/setup-module-page"
 
 export const CHART_OF_ACCOUNT_RECORDS: SetupRecord[] = [
 	{
+		id: "coa-1310",
+		referenceNo: "COA-1310",
+		status: "Active",
+		accountCode: "1310",
+		accountName: "Input VAT",
+		accountType: "Asset",
+		normalBalance: "Debit",
+		isPostingAccount: "Yes",
+		isSystemRequired: "Yes",
+		postingUse: "Recoverable purchase VAT for VAT-registered buyers",
+		taxMapping: "Input VAT",
+	},
+	{
 		id: "coa-1010",
 		referenceNo: "COA-2026-0001",
 		status: "Active",

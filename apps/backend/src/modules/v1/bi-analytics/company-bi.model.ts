@@ -58,7 +58,7 @@ export function companyBiLedgerCte(companyId: string, input: CompanyBiFilters, a
 			SELECT COALESCE(bool_or(account_type IN ('income', 'contra_income')), false) AS income,
 				COALESCE(bool_or(account_type = 'expense'), false) AS expense,
 				COALESCE(bool_or(account_code = '1100'), false) AS receivables,
-				COALESCE(bool_or(account_code = '2110'), false) AS payables
+				COALESCE(bool_or(account_code IN ('2000', '2110')), false) AS payables
 			FROM owned_accounts
 		), ledger AS MATERIALIZED (
 			SELECT e.id AS entry_id, l.id AS line_id, e.entry_date,
@@ -76,7 +76,7 @@ export function companyBiLedgerCte(companyId: string, input: CompanyBiFilters, a
 					THEN l.debit_amount - l.credit_amount ELSE 0::numeric END AS expenses,
 				CASE WHEN f.account_code = '1100'
 					THEN l.debit_amount - l.credit_amount ELSE 0::numeric END AS receivables,
-				CASE WHEN f.account_code = '2110'
+				CASE WHEN f.account_code IN ('2000', '2110')
 					THEN l.credit_amount - l.debit_amount ELSE 0::numeric END AS payables,
 				date_trunc(${filters.granularity}, e.entry_date AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Manila')::date AS bucket
 			FROM gl_journal_entries e
@@ -137,7 +137,7 @@ export function companyBiLedgerAggregateSql(
 				count(*) FILTER (WHERE account_type IN ('income', 'contra_income') AND entry_date >= p.period_from AND entry_date < p.period_to)::int AS revenue_count,
 				count(*) FILTER (WHERE account_type = 'expense' AND entry_date >= p.period_from AND entry_date < p.period_to)::int AS expense_count,
 				count(*) FILTER (WHERE account_code = '1100' AND entry_date <= p.as_of)::int AS receivable_count,
-				count(*) FILTER (WHERE account_code = '2110' AND entry_date <= p.as_of)::int AS payable_count,
+				count(*) FILTER (WHERE account_code IN ('2000', '2110') AND entry_date <= p.as_of)::int AS payable_count,
 				count(*) FILTER (WHERE (unmapped OR invalid_amount) AND entry_date >= p.previous_from AND entry_date < p.period_to)::int AS period_issues,
 				count(*) FILTER (WHERE (unmapped OR invalid_amount) AND entry_date <= p.as_of)::int AS current_issues
 			FROM ledger CROSS JOIN p
@@ -249,7 +249,7 @@ export function companyBiLedgerRecordsSql(
 				: dataset === "receivables"
 					? sql`account_code = '1100'`
 					: dataset === "payables"
-						? sql`account_code = '2110'`
+						? sql`account_code IN ('2000', '2110')`
 						: sql`account_type IN ('income', 'contra_income', 'expense')`
 	let bucketFilter = sql`true`
 	if (bucket !== undefined && bucket !== "total") {

@@ -40,6 +40,7 @@ import {
 	useRequestRefundTransactionMutation,
 } from "@/features/refund-transactions/api/use-refund-transactions"
 
+import { AccountingRecordLoadError } from "../components/accounting-record-load-error"
 import {
 	ComplianceCallout,
 	ComplianceDialogContent,
@@ -65,7 +66,7 @@ type FormState = {
 }
 
 const EMPTY_FORM: FormState = {
-	salesInvoiceId: "1",
+	salesInvoiceId: "",
 	refundReason: "",
 	refundMethod: "cash",
 	refundAmount: "",
@@ -157,6 +158,23 @@ export default function RefundTransactionsPage() {
 				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					You do not have access to this accounting page.
 				</div>
+			</PsmsModulePage>
+		)
+	}
+
+	if (refundsQuery.isError) {
+		return (
+			<PsmsModulePage
+				title={accountingModule.title}
+				description={accountingModule.description}
+				breadcrumbs={breadcrumbs}
+			>
+				<AccountingRecordLoadError
+					title="refunds"
+					error={refundsQuery.error}
+					isRetrying={refundsQuery.isFetching}
+					onRetry={() => refundsQuery.refetch()}
+				/>
 			</PsmsModulePage>
 		)
 	}

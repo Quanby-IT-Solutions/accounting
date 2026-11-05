@@ -391,6 +391,16 @@ export function normalizeAllowedRoutes(
 }
 
 export function isRouteAllowedByUser(pathname: string, allowedRoutes: readonly string[]) {
+	// Preserve invoice access when following bookmarks to the retired editor URL.
+	if (
+		pathname === "/accounting/sales-invoice" ||
+		pathname === "/accounting/sales-invoice-official-receipt"
+	) {
+		return (
+			allowedRoutes.includes("/accounting/sales-invoice") ||
+			allowedRoutes.includes("/accounting/sales-invoice-official-receipt")
+		)
+	}
 	// Moving the existing stock view out of the catalog must preserve its existing access grant.
 	if (pathname === "/accounting/inventory-listing") {
 		return (

@@ -223,6 +223,37 @@ integration("company BI with real PostgreSQL aggregation and transactions", () =
 		)
 		expect(JSON.stringify(snapshot)).not.toContain("Secret")
 	})
+	it("reconciles canonical and legacy payable accounts in totals and drilldown without foreign entries", async () => {
+		await pool.query(`
+			INSERT INTO finance_chart_accounts VALUES (7,'2000');
+			INSERT INTO chart_of_accounts VALUES
+				('company-a','2000','Accounts Payable','liability',true),
+				('company-b','2000','Secret payables','liability',true);
+			INSERT INTO gl_journal_entries VALUES
+				(13,'company-a','2026-05-20','JE-13','Canonical payable',null,1,1,'Posted'),
+				(14,'company-b','2026-05-20','SECRET-AP','Foreign payable',null,null,2,'Posted');
+			INSERT INTO gl_journal_entry_lines VALUES (23,13,7,0,75,null),(24,14,7,0,99999,null);
+		`)
+		const snapshot = await service.getData(filters, "admin-a")
+		expect(Number(metric(snapshot, "payables").total)).toBe(325)
+		const records = await service.getRecords(
+			{ ...filters, datasetKey: "payables", page: 1, pageSize: 25 },
+			"admin-a"
+		)
+		expect(Number(records.aggregateTotal)).toBe(325)
+		expect(records.rows).toHaveLength(4)
+		expect(records.rows.some(row => row.reference === "JE-13")).toBe(true)
+		expect(JSON.stringify(records)).not.toContain("SECRET-AP")
+	})
+	it("recognizes a company configured only with the canonical payable account", async () => {
+		await pool.query(`
+			UPDATE finance_chart_accounts SET account_code='2000' WHERE account_code='2110';
+			UPDATE chart_of_accounts SET account_code='2000' WHERE company_id='company-a' AND account_code='2110';
+		`)
+		const snapshot = await service.getData(filters, "admin-a")
+		expect(metric(snapshot, "payables").status).toBe("ready")
+		expect(Number(metric(snapshot, "payables").total)).toBe(250)
+	})
 	it("applies owned branch filters to current balances too and rejects foreign branches", async () => {
 		const snapshot = await service.getData({ ...filters, branchId: 3 }, "admin-a")
 		expect(Number(metric(snapshot, "revenue").total)).toBe(10)

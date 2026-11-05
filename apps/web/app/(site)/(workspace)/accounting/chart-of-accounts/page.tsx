@@ -45,7 +45,9 @@ export default function ChartOfAccountsPage() {
 	const nonVat = regime === "non_vat"
 	const presetRecords = nonVat
 		? [
-				...CHART_OF_ACCOUNT_RECORDS.filter(row => row.accountCode !== "2100"),
+				...CHART_OF_ACCOUNT_RECORDS.filter(
+					row => !["1310", "2100"].includes(row.accountCode ?? "")
+				),
 				{
 					accountCode: "2190",
 					accountName: "Percentage Tax Payable",
@@ -93,8 +95,8 @@ export default function ChartOfAccountsPage() {
 						title={nonVat ? "NON-VAT chart of accounts" : "Standard chart of accounts"}
 						description={
 							nonVat
-								? "Start with 13 posting accounts, including percentage tax payable and expense for use when applicable. No Output VAT account is added. Percentage tax is recorded separately from sales invoices; confirm the applicable tax regime, including any valid 8% election."
-								: "Start with 12 posting accounts for cash, receivables, inventory, payables, tax, equity, sales and costs. You can also add your own accounts."
+								? "Start with 13 posting accounts, including percentage tax payable and expense for use when applicable. No Input VAT or Output VAT account is added. Percentage tax is recorded separately from sales invoices; confirm the applicable tax regime, including any valid 8% election."
+								: "Start with 13 posting accounts for cash, receivables, inventory, payables, tax, equity, sales and costs. You can also add your own accounts."
 						}
 						rows={presetRecords.map(row => ({
 							code: row.accountCode!,
@@ -216,7 +218,7 @@ export default function ChartOfAccountsPage() {
 			seedNotes={[
 				nonVat
 					? "The NON-VAT preset contains 13 posting accounts; percentage tax accounts are optional and can be archived if inapplicable."
-					: "The optional preset contains 12 standard posting accounts.",
+					: "The optional preset contains 13 standard posting accounts.",
 				"A new company starts empty. Apply a preset explicitly or add your own accounts.",
 				"Applying a preset adds missing codes and preserves existing accounts, including archived records.",
 			]}

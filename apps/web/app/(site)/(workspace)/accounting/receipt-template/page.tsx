@@ -93,7 +93,8 @@ function sampleReceiptForTitle(
 	template: ReceiptTemplateSettings,
 	series: InvoiceNumbering | null
 ): ReceiptPreviewData {
-	const suppressVat = templateType !== "vat_invoice"
+	const suppressVat =
+		template.sellerVatRegistrationType === "non_vat" || templateType !== "vat_invoice"
 	const documentType = documentTitle === "Service Invoice" ? "service_invoice" : "sales_invoice"
 	const matchingSeries =
 		series?.companyId === companyId && series.documentType === documentType ? series : null

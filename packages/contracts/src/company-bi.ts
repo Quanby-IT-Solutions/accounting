@@ -65,7 +65,8 @@ export const COMPANY_BI_DATASETS: readonly {
 	{
 		key: "payables",
 		label: "Current net payables",
-		description: "Current ledger account 2110 balance. The transaction date range does not apply.",
+		description:
+			"Current ledger balances for payable control accounts 2000 and 2110. The transaction date range does not apply.",
 		visualizations: ["metric", "table"],
 		current: true,
 	},

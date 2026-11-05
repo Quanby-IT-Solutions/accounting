@@ -16,7 +16,10 @@ import {
 	apVouchers,
 	auditLogs,
 	chartOfAccounts,
+	companies,
+	financeChartAccounts,
 	glJournalEntries,
+	glJournalEntryLines,
 	journalBatches,
 	looseleafSourceDocuments,
 	suppliers,
@@ -52,6 +55,13 @@ type PaymentProof = {
 	proofAttachmentSize: number
 }
 type PaymentProofInput = Partial<PaymentProof>
+type PostingLine = {
+	accountId?: number
+	accountCode?: string
+	debit: number
+	credit: number
+	memo: string
+}
 
 const DEFAULT_PO_TOLERANCE = 0.05
 
@@ -534,6 +544,9 @@ export class AccountsPayableService {
 		const gross = Math.abs(toNumber(inv.grossAmount))
 		const tax = Math.abs(toNumber(inv.taxAmount))
 		const total = round2(gross + tax)
+		const registration = await this.buyerVatRegistration(tx, inv.companyId)
+		const recoverableTax = registration === "vat" ? tax : 0
+		const purchaseCost = round2(gross + tax - recoverableTax)
 		const id = await this.postJournal(tx, {
 			companyId: inv.companyId,
 			branchId: inv.branchId,
@@ -545,9 +558,14 @@ export class AccountsPayableService {
 			description: `AP invoice ${inv.invoiceNo} posting`,
 			postedById: actorId,
 			lines: [
-				{ accountId: accounts.expense, debit: gross, credit: 0, memo: "Inventory / expense" },
-				...(tax > 0
-					? [{ accountId: accounts.inputTax, debit: tax, credit: 0, memo: "Input tax" }]
+				{
+					accountId: accounts.expense,
+					debit: purchaseCost,
+					credit: 0,
+					memo: "Inventory / expense",
+				},
+				...(recoverableTax > 0
+					? [{ accountId: accounts.inputTax, debit: recoverableTax, credit: 0, memo: "Input tax" }]
 					: []),
 				{ accountId: accounts.apControl, debit: 0, credit: total, memo: "AP control" },
 			],
@@ -618,7 +636,10 @@ export class AccountsPayableService {
 				action: "post",
 				entityName: "ap_supplier_invoice",
 				entityId: String(inv.id),
-				activity: `Posted AP invoice ${inv.invoiceNo} to inventory/expense, input tax, and AP control`,
+				activity:
+					recoverableTax > 0
+						? `Posted AP invoice ${inv.invoiceNo} to inventory/expense, input tax, and AP control`
+						: `Posted AP invoice ${inv.invoiceNo} to inventory/expense (including nonrecoverable tax) and AP control`,
 			},
 			tx
 		)
@@ -640,10 +661,7 @@ export class AccountsPayableService {
 				)
 			let reversalId: number | null = null
 			if (inv.postingStatus === "posted" && inv.journalEntryId) {
-				const accounts = await this.accountMap(tx, inv.companyId)
-				const gross = Math.abs(toNumber(inv.grossAmount))
-				const tax = Math.abs(toNumber(inv.taxAmount))
-				const total = round2(gross + tax)
+				const originalLines = await this.postedJournalLines(tx, inv.companyId, inv.journalEntryId)
 				reversalId = await this.postJournal(tx, {
 					companyId: inv.companyId,
 					branchId: inv.branchId,
@@ -655,18 +673,12 @@ export class AccountsPayableService {
 					description: `AP invoice ${inv.invoiceNo} reversal`,
 					postedById: actorId,
 					reversesJournalEntryId: inv.journalEntryId,
-					lines: [
-						{ accountId: accounts.apControl, debit: total, credit: 0, memo: "Reverse AP control" },
-						...(tax > 0
-							? [{ accountId: accounts.inputTax, debit: 0, credit: tax, memo: "Reverse input tax" }]
-							: []),
-						{
-							accountId: accounts.expense,
-							debit: 0,
-							credit: gross,
-							memo: "Reverse inventory / expense",
-						},
-					],
+					lines: originalLines.map(line => ({
+						...line,
+						debit: line.credit,
+						credit: line.debit,
+						memo: "Reverse AP invoice posting",
+					})),
 				})
 				const [originalBook] = await tx
 					.select()
@@ -1023,10 +1035,10 @@ export class AccountsPayableService {
 				throw new BadRequestException(
 					"The invoice paid balance does not match this voucher. Reconcile it before reversing."
 				)
-			const accounts = await this.accountMap(
+			const originalLines = await this.postedJournalLines(
 				tx,
 				voucher.companyId,
-				this.paymentMethod(voucher.paymentMethod)
+				voucher.paymentJournalEntryId
 			)
 			const reversalDate = new Date()
 			const reversalId = await this.postJournal(tx, {
@@ -1040,10 +1052,12 @@ export class AccountsPayableService {
 				description: `Voucher ${voucher.voucherNo} payment reversal`,
 				postedById: actorId,
 				reversesJournalEntryId: voucher.paymentJournalEntryId,
-				lines: [
-					{ accountId: accounts.cash, debit: amount, credit: 0, memo: "Reverse cash/bank" },
-					{ accountId: accounts.apControl, debit: 0, credit: amount, memo: "Restore AP control" },
-				],
+				lines: originalLines.map(line => ({
+					...line,
+					debit: line.credit,
+					credit: line.debit,
+					memo: "Reverse voucher payment",
+				})),
 			})
 			await tx
 				.update(apVouchers)
@@ -1110,6 +1124,15 @@ export class AccountsPayableService {
 		voucherReference: string
 	) {
 		const accounts = await this.accountMap(tx, inv.companyId, paymentMethod)
+		const originalLines = await this.postedJournalLines(tx, inv.companyId, inv.journalEntryId)
+		const payableLines = originalLines.filter(
+			line => line.debit === 0 && Math.abs(line.credit - toNumber(inv.totalAmount)) < 0.009
+		)
+		if (payableLines.length !== 1)
+			throw new BadRequestException(
+				"The posted AP control account could not be identified. Review the original invoice journal."
+			)
+		const payable = payableLines[0]!
 		const paidAt = new Date()
 		const paymentEntryId = await this.postJournal(tx, {
 			companyId: inv.companyId,
@@ -1122,7 +1145,13 @@ export class AccountsPayableService {
 			description: `Voucher payment for invoice ${inv.invoiceNo}`,
 			postedById: actorById,
 			lines: [
-				{ accountId: accounts.apControl, debit: amount, credit: 0, memo: "AP control" },
+				{
+					accountId: payable.accountId,
+					accountCode: payable.accountCode,
+					debit: amount,
+					credit: 0,
+					memo: "AP control",
+				},
 				{ accountId: accounts.cash, debit: 0, credit: amount, memo: "Cash / bank" },
 			],
 		})
@@ -1368,36 +1397,101 @@ export class AccountsPayableService {
 		}
 	}
 
+	private async buyerVatRegistration(tx: any, companyId: string | null) {
+		if (!companyId) throw new BadRequestException("A company is required for AP posting.")
+		const [company] = await tx
+			.select({ businessTaxRegime: companies.businessTaxRegime })
+			.from(companies)
+			.where(eq(companies.id, companyId))
+			.limit(1)
+		if (!company || !["vat", "non_vat"].includes(company.businessTaxRegime))
+			throw new BadRequestException(
+				"Choose Business Tax Registration in Company Profile before posting purchases."
+			)
+		return company.businessTaxRegime as "vat" | "non_vat"
+	}
+
+	private async postedJournalLines(
+		tx: any,
+		companyId: string | null,
+		entryId: number | null
+	): Promise<PostingLine[]> {
+		if (!companyId || !entryId)
+			throw new BadRequestException("The original posted AP journal is required.")
+		const rows = await tx
+			.select({
+				accountCode: financeChartAccounts.accountCode,
+				debit: glJournalEntryLines.debitAmount,
+				credit: glJournalEntryLines.creditAmount,
+				memo: glJournalEntryLines.remarks,
+			})
+			.from(glJournalEntryLines)
+			.innerJoin(glJournalEntries, eq(glJournalEntryLines.entryId, glJournalEntries.id))
+			.innerJoin(financeChartAccounts, eq(glJournalEntryLines.accountId, financeChartAccounts.id))
+			.where(
+				and(
+					eq(glJournalEntries.id, entryId),
+					eq(glJournalEntries.companyId, companyId),
+					eq(glJournalEntries.sourceModule, "accounts-payable"),
+					inArray(glJournalEntries.status, ["Posted", "Reversed"])
+				)
+			)
+		const lines: PostingLine[] = rows.map((row: any) => ({
+			accountCode: row.accountCode,
+			debit: toNumber(row.debit),
+			credit: toNumber(row.credit),
+			memo: row.memo || "AP posting",
+		}))
+		if (
+			lines.length < 2 ||
+			lines.some(line => !line.accountCode) ||
+			Math.abs(lines.reduce((total, line) => total + line.debit - line.credit, 0)) > 0.009
+		)
+			throw new BadRequestException(
+				"The original posted AP journal is missing or unbalanced. Review it before settling or reversing."
+			)
+		return lines
+	}
+
 	private async accountMap(tx: any, companyId: string | null, paymentMethod = "bank_transfer") {
 		if (!companyId) throw new BadRequestException("A company is required for AP account mapping.")
 		const rows = await tx
 			.select({ id: chartOfAccounts.id, accountCode: chartOfAccounts.accountCode })
 			.from(chartOfAccounts)
-			.where(and(eq(chartOfAccounts.companyId, companyId), eq(chartOfAccounts.isActive, true)))
+			.where(
+				and(
+					eq(chartOfAccounts.companyId, companyId),
+					eq(chartOfAccounts.isActive, true),
+					eq(chartOfAccounts.isPostingAccount, true)
+				)
+			)
 		const byCode = new Map<string, number>(
 			(rows as Array<{ id: number; accountCode: string }>).map(row => [row.accountCode, row.id])
 		)
-		const requireAccount = (code: string, purpose: string) => {
-			const id = byCode.get(code)
+		const requireAccount = (codes: string[], purpose: string) => {
+			const id = codes.map(code => byCode.get(code)).find(Boolean)
 			if (!id) {
 				throw new BadRequestException(
-					`AP posting blocked: active account ${code} is required for ${purpose}.`
+					`AP posting blocked: active posting account ${codes.join(" or ")} is required for ${purpose}.`
 				)
 			}
 			return id
 		}
 		return {
 			get expense() {
-				return requireAccount("5020", "inventory or expense")
+				return requireAccount(["5020", "5000"], "inventory or expense")
 			},
 			get inputTax() {
-				return requireAccount("1310", "input VAT")
+				return requireAccount(["1310"], "input VAT")
 			},
 			get apControl() {
-				return requireAccount("2110", "accounts payable control")
+				return requireAccount(["2110", "2000"], "accounts payable control")
 			},
 			get cash() {
-				return requireAccount(paymentMethod === "cash" ? "1010" : "1020", "cash or bank settlement")
+				return requireAccount(
+					[paymentMethod === "cash" ? "1010" : "1020"],
+					"cash or bank settlement"
+				)
 			},
 		}
 	}
@@ -1415,7 +1509,7 @@ export class AccountsPayableService {
 			description: string
 			postedById: string | null
 			reversesJournalEntryId?: number | null
-			lines: Array<{ accountId: number; debit: number; credit: number; memo: string }>
+			lines: PostingLine[]
 		}
 	) {
 		if (!input.companyId)
@@ -1436,7 +1530,9 @@ export class AccountsPayableService {
 			postedById: input.postedById,
 			reversesJournalEntryId: input.reversesJournalEntryId ?? null,
 			lines: drafts.map(draft => ({
-				primaryAccountId: draft.accountId,
+				...(draft.accountId
+					? { primaryAccountId: draft.accountId }
+					: { accountCode: draft.accountCode }),
 				debit: draft.debit,
 				credit: draft.credit,
 				memo: draft.memo,

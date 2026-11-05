@@ -46,6 +46,7 @@ import {
 	useSalesReturnsQuery,
 } from "@/features/sales-returns/api/use-sales-returns"
 
+import { AccountingRecordLoadError } from "../components/accounting-record-load-error"
 import {
 	ComplianceCallout,
 	ComplianceDialogContent,
@@ -211,6 +212,23 @@ export default function SalesReturnPage() {
 				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					You do not have access to this accounting page.
 				</div>
+			</PsmsModulePage>
+		)
+	}
+
+	if (returnsQuery.isError) {
+		return (
+			<PsmsModulePage
+				title={accountingModule.title}
+				description={accountingModule.description}
+				breadcrumbs={breadcrumbs}
+			>
+				<AccountingRecordLoadError
+					title="sales returns"
+					error={returnsQuery.error}
+					isRetrying={returnsQuery.isFetching}
+					onRetry={() => returnsQuery.refetch()}
+				/>
 			</PsmsModulePage>
 		)
 	}

@@ -68,6 +68,7 @@ const REQUIRED_ACCOUNTS = [
 	["1020", "Cash in Bank", "asset", "debit"],
 	["1100", "Accounts Receivable", "asset", "debit"],
 	["1300", "Inventory", "asset", "debit"],
+	["1310", "Input VAT", "asset", "debit"],
 	["2000", "Accounts Payable", "liability", "credit"],
 	["2100", "Output VAT Payable", "liability", "credit"],
 	["3100", "Retained Earnings", "equity", "credit"],
@@ -94,7 +95,7 @@ const NON_VAT_TAX_CODES = [
 
 type PresetAccount = readonly [string, string, string, string]
 const NON_VAT_ACCOUNTS: readonly PresetAccount[] = [
-	...REQUIRED_ACCOUNTS.filter(account => account[0] !== "2100"),
+	...REQUIRED_ACCOUNTS.filter(account => !["1310", "2100"].includes(account[0])),
 	["2190", "Percentage Tax Payable", "liability", "credit"],
 	["5100", "Percentage Tax Expense", "expense", "debit"],
 ]

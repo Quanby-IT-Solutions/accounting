@@ -100,10 +100,23 @@ describe("explicit company setup presets", () => {
 			expect(taxes).toHaveLength(0)
 		}
 	)
+	it("includes Input VAT only when the VAT accounts preset is explicitly applied", async () => {
+		const { service, accounts } = fixture("vat")
+		expect(accounts).toEqual([])
+		await service.initializeRecords("accounts", "a")
+		expect(accounts.find(row => row.account_code === "1310")).toMatchObject({
+			account_name: "Input VAT",
+			account_type: "asset",
+			normal_balance: "debit",
+			is_posting_account: true,
+		})
+		await expect(service.initializeRecords("accounts", "a")).resolves.toMatchObject({ added: 0 })
+	})
+
 	it("uses a NON-VAT chart without an output VAT account and keeps percentage tax accounts optional", async () => {
 		const { service, accounts } = fixture("non_vat")
 		await expect(service.initializeRecords("accounts", "a")).resolves.toMatchObject({ added: 13 })
-		expect(accounts.some(row => row.account_code === "2100")).toBe(false)
+		expect(accounts.some(row => ["1310", "2100"].includes(String(row.account_code)))).toBe(false)
 		expect(accounts.filter(row => ["2190", "5100"].includes(String(row.account_code)))).toEqual([
 			expect.objectContaining({
 				account_code: "2190",
@@ -262,15 +275,15 @@ describe("explicit company setup presets", () => {
 		await expect(service.initializeRecords("accounts", "a")).resolves.toEqual({
 			ok: true,
 			companyId: "a-company",
-			added: 11,
+			added: 12,
 		})
-		expect(accounts).toHaveLength(14)
+		expect(accounts).toHaveLength(15)
 		await expect(service.initializeRecords("accounts", "a")).resolves.toEqual({
 			ok: true,
 			companyId: "a-company",
 			added: 0,
 		})
-		expect(accounts).toHaveLength(14)
+		expect(accounts).toHaveLength(15)
 		expect(accounts.slice(0, 3)).toEqual(preserved)
 		expect(taxes).toHaveLength(0)
 	})

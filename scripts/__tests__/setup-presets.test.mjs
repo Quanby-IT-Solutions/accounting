@@ -284,11 +284,11 @@ test("account previews use natural code order without changing the source preset
 
 test("chart and tax pages offer separate presets while loading only company records", async () => {
 	for (const [page, module, count] of [
-		["chart-of-accounts", "accounts", 12],
+		["chart-of-accounts", "accounts", 13],
 		["tax-configuration", "tax", 5],
 	]) {
 		const requests = []
-		const accounts = Array.from({ length: 12 }, (_, index) => ({
+		const accounts = Array.from({ length: 13 }, (_, index) => ({
 			accountCode: String(index),
 			accountName: `Account ${index}`,
 			accountType: "Asset",
@@ -347,7 +347,7 @@ test("NON-VAT presets omit output VAT accounts and VAT sales treatments", () => 
 	const accountRows = chart.beforeContent.props.rows
 	assert.equal(accountRows.length, 13)
 	assert.equal(
-		accountRows.some(row => row.code === "2100"),
+		accountRows.some(row => ["1310", "2100"].includes(row.code)),
 		false
 	)
 	assert.equal(

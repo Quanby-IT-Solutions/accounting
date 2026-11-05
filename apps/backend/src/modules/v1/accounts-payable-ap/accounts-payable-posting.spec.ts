@@ -1,5 +1,6 @@
 import { BadRequestException } from "@nestjs/common"
 import { getTableName } from "drizzle-orm"
+import { PgDialect } from "drizzle-orm/pg-core"
 
 import { AccountsPayableService } from "./accounts-payable-ap.service"
 
@@ -9,6 +10,7 @@ function transactionFixture(rows: Record<string, any[]> = {}) {
 	const pending: Write[] = []
 	const committed: Write[] = []
 	const locks: string[] = []
+	const conditions: Array<{ table: string; condition: unknown }> = []
 	let sequence = 40
 	const tx: any = {
 		execute: jest.fn().mockResolvedValue([]),
@@ -17,7 +19,11 @@ function transactionFixture(rows: Record<string, any[]> = {}) {
 				const name = getTableName(table)
 				const result = rows[name] ?? []
 				const query: any = {
-					where: () => query,
+					innerJoin: () => query,
+					where: (condition: unknown) => {
+						conditions.push({ table: name, condition })
+						return query
+					},
 					limit: () => query,
 					orderBy: () => query,
 					for: (mode: string) => {
@@ -61,7 +67,7 @@ function transactionFixture(rows: Record<string, any[]> = {}) {
 			}
 		}),
 	}
-	return { tx, db, pending, committed, locks }
+	return { tx, db, pending, committed, locks, conditions }
 }
 
 const baseInvoice = {
@@ -116,6 +122,19 @@ function service(fixture = transactionFixture()) {
 	target.accountMap = jest
 		.fn()
 		.mockResolvedValue({ expense: 50, inputTax: 13, apControl: 21, cash: 10 })
+	target.buyerVatRegistration = jest.fn().mockResolvedValue("vat")
+	target.postedJournalLines = jest.fn(async (_tx, _companyId, entryId) =>
+		entryId === 302
+			? [
+					{ accountId: 21, debit: 100, credit: 0, memo: "AP control" },
+					{ accountId: 10, debit: 0, credit: 100, memo: "Cash / bank" },
+				]
+			: [
+					{ accountId: 50, debit: 1000, credit: 0, memo: "Inventory / expense" },
+					{ accountId: 13, debit: 120, credit: 0, memo: "Input tax" },
+					{ accountId: 21, debit: 0, credit: 1120, memo: "AP control" },
+				]
+	)
 	target.canonicalPosting = {
 		postWithinTransaction: jest.fn().mockResolvedValue({ journalEntryId: 301 }),
 	}
@@ -640,4 +659,227 @@ describe("AP payment proof persistence and retry safety", () => {
 			expect(fixture.pending).toEqual([])
 		}
 	})
+})
+
+describe("AP posting accounts and buyer VAT registration", () => {
+	it("uses canonical setup accounts when legacy AP codes are absent", async () => {
+		const fixture = transactionFixture({
+			chart_of_accounts: [
+				{ id: 5, accountCode: "5000" },
+				{ id: 2, accountCode: "2000" },
+				{ id: 1, accountCode: "1010" },
+			],
+		})
+		const target = service(fixture)
+		const accounts = await AccountsPayableService.prototype["accountMap"].call(
+			target,
+			fixture.tx,
+			"company-a",
+			"cash"
+		)
+		expect(accounts.expense).toBe(5)
+		expect(accounts.apControl).toBe(2)
+		expect(accounts.cash).toBe(1)
+		const accountFilter = fixture.conditions.find(
+			item => item.table === "chart_of_accounts"
+		)!.condition
+		const query = new PgDialect().sqlToQuery(accountFilter as never)
+		expect(query.params).toEqual(["company-a", true, true])
+		expect(query.sql).toContain('"company_id"')
+		expect(query.sql).toContain('"is_posting_account"')
+		expect(() => accounts.inputTax).toThrow("1310")
+	})
+	it("retains configured legacy AP mappings when both canonical and legacy codes exist", async () => {
+		const fixture = transactionFixture({
+			chart_of_accounts: [
+				{ id: 50, accountCode: "5020" },
+				{ id: 5, accountCode: "5000" },
+				{ id: 21, accountCode: "2110" },
+				{ id: 2, accountCode: "2000" },
+			],
+		})
+		const accounts = await AccountsPayableService.prototype["accountMap"].call(
+			service(fixture),
+			fixture.tx,
+			"company-a"
+		)
+		expect(accounts.expense).toBe(50)
+		expect(accounts.apControl).toBe(21)
+	})
+	it("posts a NON-VAT buyer's complete supplier invoice to cost without an input-VAT account", async () => {
+		const fixture = transactionFixture({
+			companies: [{ businessTaxRegime: "non_vat" }],
+			chart_of_accounts: [
+				{ id: 5, accountCode: "5000" },
+				{ id: 2, accountCode: "2000" },
+			],
+		})
+		const target = service(fixture)
+		target.accountMap = AccountsPayableService.prototype["accountMap"].bind(target)
+		target.buyerVatRegistration =
+			AccountsPayableService.prototype["buyerVatRegistration"].bind(target)
+		await target.createInvoice(sourceInput, "actor-a")
+		expect(target.canonicalPosting.postWithinTransaction).toHaveBeenCalledWith(
+			fixture.tx,
+			expect.objectContaining({
+				lines: [
+					{ primaryAccountId: 5, debit: 1120, credit: 0, memo: "Inventory / expense" },
+					{ primaryAccountId: 2, debit: 0, credit: 1120, memo: "AP control" },
+				],
+			})
+		)
+		expect(
+			fixture.committed.find(
+				write => write.table === "ap_supplier_invoices" && write.operation === "insert"
+			)?.values
+		).toMatchObject({ grossAmount: "1000.00", taxAmount: "120.00", totalAmount: "1120.00" })
+		expect(
+			fixture.committed.find(write => write.table === "looseleaf_source_documents")?.values
+		).toMatchObject({ grossAmount: "1120.00", vatRate: "0.120000", taxTreatment: "vatable" })
+	})
+	it("continues to split VAT buyer purchase cost and input VAT", async () => {
+		const fixture = transactionFixture()
+		const target = service(fixture)
+		await target.createInvoice(sourceInput, "actor-a")
+		expect(target.canonicalPosting.postWithinTransaction).toHaveBeenCalledWith(
+			fixture.tx,
+			expect.objectContaining({
+				lines: [
+					{ primaryAccountId: 50, debit: 1000, credit: 0, memo: "Inventory / expense" },
+					{ primaryAccountId: 13, debit: 120, credit: 0, memo: "Input tax" },
+					{ primaryAccountId: 21, debit: 0, credit: 1120, memo: "AP control" },
+				],
+			})
+		)
+	})
+	it.each(["unconfigured", undefined])(
+		"blocks new postings when buyer registration is unknown (%s)",
+		async businessTaxRegime => {
+			const fixture = transactionFixture({
+				companies: businessTaxRegime ? [{ businessTaxRegime }] : [],
+			})
+			const target = service(fixture)
+			target.buyerVatRegistration =
+				AccountsPayableService.prototype["buyerVatRegistration"].bind(target)
+			await expect(target.createInvoice(sourceInput, "actor-a")).rejects.toThrow(
+				"Business Tax Registration"
+			)
+			expect(fixture.committed).toEqual([])
+			expect(target.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+		}
+	)
+	it("settles the liability actually posted on the invoice when current mappings differ", async () => {
+		const fixture = transactionFixture({ ap_supplier_invoices: [baseInvoice] })
+		const target = service(fixture)
+		target.accountMap.mockResolvedValue({ apControl: 999, cash: 10 })
+		await target.createVoucher(
+			{ supplierInvoiceId: 7, amount: 100, paymentMethod: "cash", payImmediately: true },
+			"actor-a"
+		)
+		expect(target.canonicalPosting.postWithinTransaction).toHaveBeenCalledWith(
+			fixture.tx,
+			expect.objectContaining({
+				lines: [
+					{ primaryAccountId: 21, debit: 100, credit: 0, memo: "AP control" },
+					{ primaryAccountId: 10, debit: 0, credit: 100, memo: "Cash / bank" },
+				],
+			})
+		)
+	})
+	it("reverses recorded VAT lines even after the buyer becomes NON-VAT and account mappings change", async () => {
+		const fixture = transactionFixture({
+			ap_supplier_invoices: [baseInvoice],
+			gl_journal_entry_lines: [
+				{ accountCode: "5020", debit: "1000.00", credit: "0.00" },
+				{ accountCode: "1310", debit: "120.00", credit: "0.00" },
+				{ accountCode: "2110", debit: "0.00", credit: "1120.00" },
+			],
+		})
+		const target = service(fixture)
+		target.postedJournalLines = AccountsPayableService.prototype["postedJournalLines"].bind(target)
+		target.accountMap.mockRejectedValue(new Error("Current chart must not reconstruct history"))
+		target.buyerVatRegistration.mockResolvedValue("non_vat")
+		await target.cancelInvoice({ id: 7 }, "actor-a")
+		expect(target.canonicalPosting.postWithinTransaction).toHaveBeenCalledWith(
+			fixture.tx,
+			expect.objectContaining({
+				reversesJournalEntryId: 301,
+				lines: [
+					{ accountCode: "5020", debit: 0, credit: 1000, memo: "Reverse AP invoice posting" },
+					{ accountCode: "1310", debit: 0, credit: 120, memo: "Reverse AP invoice posting" },
+					{ accountCode: "2110", debit: 1120, credit: 0, memo: "Reverse AP invoice posting" },
+				],
+			})
+		)
+		expect(target.accountMap).not.toHaveBeenCalled()
+		expect(target.buyerVatRegistration).not.toHaveBeenCalled()
+		const journalFilter = fixture.conditions.find(
+			item => item.table === "gl_journal_entry_lines"
+		)!.condition
+		const query = new PgDialect().sqlToQuery(journalFilter as never)
+		expect(query.params).toEqual([301, "company-a", "accounts-payable", "Posted", "Reversed"])
+		expect(query.sql).toContain('"company_id"')
+	})
+	it("reverses a NON-VAT purchase including nonrecoverable VAT as one historical cost credit", async () => {
+		const fixture = transactionFixture({ ap_supplier_invoices: [baseInvoice] })
+		const target = service(fixture)
+		target.postedJournalLines.mockResolvedValue([
+			{ accountId: 5, debit: 1120, credit: 0, memo: "Cost" },
+			{ accountId: 2, debit: 0, credit: 1120, memo: "AP" },
+		])
+		await target.cancelInvoice({ id: 7 }, "actor-a")
+		expect(target.canonicalPosting.postWithinTransaction).toHaveBeenCalledWith(
+			fixture.tx,
+			expect.objectContaining({
+				lines: [
+					{ primaryAccountId: 5, debit: 0, credit: 1120, memo: "Reverse AP invoice posting" },
+					{ primaryAccountId: 2, debit: 1120, credit: 0, memo: "Reverse AP invoice posting" },
+				],
+			})
+		)
+	})
+})
+
+it("reverses the original voucher accounts and amounts without using current settlement mappings", async () => {
+	const fixture = transactionFixture({
+		ap_supplier_invoices: [{ ...baseInvoice, amountPaid: "100.00" }],
+		ap_vouchers: [{ ...baseVoucher, status: "paid" }],
+	})
+	const target = service(fixture)
+	target.accountMap.mockRejectedValue(new Error("Current settlement mappings are irrelevant"))
+	await target.reverseVoucher({ id: 9 }, "actor-a")
+	expect(target.canonicalPosting.postWithinTransaction).toHaveBeenCalledWith(
+		fixture.tx,
+		expect.objectContaining({
+			reversesJournalEntryId: 302,
+			lines: [
+				{ primaryAccountId: 21, debit: 0, credit: 100, memo: "Reverse voucher payment" },
+				{ primaryAccountId: 10, debit: 100, credit: 0, memo: "Reverse voucher payment" },
+			],
+		})
+	)
+	expect(target.accountMap).not.toHaveBeenCalled()
+})
+
+it.each(
+	[
+		[],
+		[
+			{ accountCode: "5020", debit: "1000.00", credit: "0.00" },
+			{ accountCode: "2110", debit: "0.00", credit: "1120.00" },
+		],
+	].map(original => ({ original }))
+)("refuses to settle or reverse missing or unbalanced original journals", async ({ original }) => {
+	const fixture = transactionFixture({
+		ap_supplier_invoices: [baseInvoice],
+		gl_journal_entry_lines: original,
+	})
+	const target = service(fixture)
+	target.postedJournalLines = AccountsPayableService.prototype["postedJournalLines"].bind(target)
+	await expect(
+		target.createVoucher({ supplierInvoiceId: 7, amount: 100, payImmediately: true }, "actor-a")
+	).rejects.toThrow("missing or unbalanced")
+	await expect(target.cancelInvoice({ id: 7 }, "actor-a")).rejects.toThrow("missing or unbalanced")
+	expect(fixture.committed).toEqual([])
+	expect(target.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
 })

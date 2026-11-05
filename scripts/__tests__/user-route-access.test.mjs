@@ -70,6 +70,50 @@ test("verified route grants stay authoritative even for an administrator", async
 	assert.equal(f.errors.length, 0)
 })
 
+test("a legacy-only invoice grant remains valid after redirecting to the active invoice editor", async () => {
+	const oldPath = "/accounting/sales-invoice-official-receipt"
+	const newPath = "/accounting/sales-invoice"
+	const f = fixture(() => response({ userId: "user-a", allowedRoutes: [oldPath] }))
+	const access = await f.loadUserRouteAccess("user-a", false)
+	assert.equal(routes.isRouteAllowedByUser(oldPath, access.allowedRoutes), true)
+	let destination
+	const legacy = load(
+		"apps/web/app/(site)/(workspace)/accounting/sales-invoice-official-receipt/page.tsx",
+		{
+			"next/navigation": {
+				redirect(path) {
+					destination = path
+					throw new Error("NEXT_REDIRECT")
+				},
+			},
+		}
+	)
+	assert.throws(() => legacy.default(), /NEXT_REDIRECT/)
+	assert.equal(destination, newPath)
+	assert.equal(routes.isRouteAllowedByUser(destination, access.allowedRoutes), true)
+	assert.equal(
+		routes.isRouteAllowedByUser("/accounting/company-profile", access.allowedRoutes),
+		false
+	)
+})
+
+test("invoice aliases accept only an invoice grant and preserve canonical-only bookmarks", () => {
+	for (const pathname of [
+		"/accounting/sales-invoice",
+		"/accounting/sales-invoice-official-receipt",
+	]) {
+		assert.equal(routes.isRouteAllowedByUser(pathname, ["/accounting/sales-invoice"]), true)
+		for (const grants of [
+			[],
+			["/dashboard"],
+			["/accounting"],
+			["/accounting/payments"],
+			["/accounting/sales-invoice/other"],
+		])
+			assert.equal(routes.isRouteAllowedByUser(pathname, grants), false)
+	}
+})
+
 test("a failed route lookup never turns a legacy role label or truthy value into authority", async () => {
 	for (const flag of [undefined, false, "super_administrator", "system_admin", "true", 1, null]) {
 		const f = fixture(() => response({ message: "Unavailable" }, 503))

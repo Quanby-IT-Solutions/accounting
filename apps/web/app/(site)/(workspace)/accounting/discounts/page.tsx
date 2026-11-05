@@ -40,6 +40,7 @@ import {
 } from "@/features/discounts/api/use-discounts"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 
+import { AccountingRecordLoadError } from "../components/accounting-record-load-error"
 import {
 	ComplianceDialogContent,
 	ComplianceError,
@@ -227,6 +228,23 @@ export default function DiscountsPage() {
 				<div className="text-muted-foreground bg-background rounded-lg border p-8 text-sm">
 					You do not have access to this accounting page.
 				</div>
+			</PsmsModulePage>
+		)
+	}
+
+	if (discountsQuery.isError) {
+		return (
+			<PsmsModulePage
+				title={accountingModule.title}
+				description={discountPolicyDescription}
+				breadcrumbs={breadcrumbs}
+			>
+				<AccountingRecordLoadError
+					title="discounts"
+					error={discountsQuery.error}
+					isRetrying={discountsQuery.isFetching}
+					onRetry={() => discountsQuery.refetch()}
+				/>
 			</PsmsModulePage>
 		)
 	}

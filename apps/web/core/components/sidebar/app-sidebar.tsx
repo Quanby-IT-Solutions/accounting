@@ -202,7 +202,6 @@ function getQuanbySections(
 	)
 
 	const birCompliance = [
-		takeModule("company-profile", "Company"),
 		takeModule("products-services", "Products and Services"),
 		routeItem(
 			"Inventory Listing",
@@ -214,7 +213,6 @@ function getQuanbySections(
 		takeModule("void-transactions", "Void Transactions"),
 		takeModule("refund-transactions", "Refund Transactions"),
 		takeModule("sales-return", "Sales Return"),
-		takeModule("task-manager", "Task Manager"),
 		takeModule("audit-trail", "Audit Trail"),
 		takeModule("backup-disaster-recovery", "Backup and Disaster Recovery"),
 		canAccessAnyCapability(role, ["module.accounting.business-intelligence-and-analytics"]) &&

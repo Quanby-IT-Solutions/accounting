@@ -1,4 +1,5 @@
-import { and, eq } from "drizzle-orm"
+import { BadRequestException, NotFoundException } from "@nestjs/common"
+import { and, eq, isNull } from "drizzle-orm"
 
 import {
 	adjustmentDocuments,
@@ -50,6 +51,25 @@ export async function createPostedAdjustmentDocument(
 	tx: any,
 	input: PostedAdjustmentDocumentInput
 ) {
+	if (
+		!input.companyId ||
+		input.originalInvoice.companyId !== input.companyId ||
+		input.originalInvoice.branchId !== input.branchId ||
+		input.originalInvoice.terminalId !== input.terminalId
+	)
+		throw new BadRequestException("The adjustment must belong to the original invoice workspace.")
+	const journalScope = and(
+		eq(glJournalEntries.companyId, input.companyId),
+		input.branchId === null
+			? isNull(glJournalEntries.branchId)
+			: eq(glJournalEntries.branchId, input.branchId)
+	)
+	const bookScope = and(
+		eq(looseleafSourceDocuments.companyId, input.companyId),
+		input.branchId === null
+			? isNull(looseleafSourceDocuments.branchId)
+			: eq(looseleafSourceDocuments.branchId, input.branchId)
+	)
 	const [customer, branch, terminal, invoiceLines, journal] = await Promise.all([
 		input.originalInvoice.customerId
 			? tx
@@ -60,7 +80,12 @@ export async function createPostedAdjustmentDocument(
 						address: customers.address,
 					})
 					.from(customers)
-					.where(eq(customers.id, input.originalInvoice.customerId))
+					.where(
+						and(
+							eq(customers.id, input.originalInvoice.customerId),
+							eq(customers.companyId, input.companyId)
+						)
+					)
 					.then((rows: any[]) => rows[0] ?? null)
 			: Promise.resolve(null),
 		tx
@@ -71,7 +96,7 @@ export async function createPostedAdjustmentDocument(
 				address: branches.address,
 			})
 			.from(branches)
-			.where(eq(branches.id, input.branchId ?? -1))
+			.where(and(eq(branches.id, input.branchId ?? -1), eq(branches.companyId, input.companyId)))
 			.then((rows: any[]) => rows[0] ?? null),
 		tx
 			.select({
@@ -80,7 +105,12 @@ export async function createPostedAdjustmentDocument(
 				min: posTerminals.machineIdentificationNo,
 			})
 			.from(posTerminals)
-			.where(eq(posTerminals.id, input.terminalId ?? -1))
+			.where(
+				and(
+					eq(posTerminals.id, input.terminalId ?? -1),
+					eq(posTerminals.branchId, input.branchId ?? -1)
+				)
+			)
 			.then((rows: any[]) => rows[0] ?? null),
 		tx
 			.select({
@@ -104,10 +134,19 @@ export async function createPostedAdjustmentDocument(
 						sourceReference: glJournalEntries.sourceReference,
 					})
 					.from(glJournalEntries)
-					.where(eq(glJournalEntries.id, input.journalEntryId))
+					.where(and(eq(glJournalEntries.id, input.journalEntryId), journalScope))
 					.then((rows: any[]) => rows[0] ?? null)
 			: Promise.resolve(null),
 	])
+	if (
+		(input.originalInvoice.customerId !== null && !customer) ||
+		(input.branchId !== null && !branch) ||
+		(input.terminalId !== null && !terminal) ||
+		(input.journalEntryId !== null && !journal)
+	)
+		throw new NotFoundException(
+			"The adjustment evidence references an unavailable workspace record."
+		)
 
 	const originalNo = originalDocumentNo(input.originalInvoice)
 	const issuedAt = new Date()
@@ -188,7 +227,12 @@ export async function createPostedAdjustmentDocument(
 	await tx
 		.update(adjustmentDocuments)
 		.set({ documentNo })
-		.where(eq(adjustmentDocuments.id, created.id))
+		.where(
+			and(
+				eq(adjustmentDocuments.id, created.id),
+				eq(adjustmentDocuments.companyId, input.companyId)
+			)
+		)
 	if (input.journalEntryId) {
 		await tx
 			.update(glJournalEntries)
@@ -197,13 +241,14 @@ export async function createPostedAdjustmentDocument(
 					.filter(Boolean)
 					.join(" · "),
 			})
-			.where(eq(glJournalEntries.id, input.journalEntryId))
+			.where(and(eq(glJournalEntries.id, input.journalEntryId), journalScope))
 	}
 	const bookRows = await tx
 		.select({ id: looseleafSourceDocuments.id, description: looseleafSourceDocuments.description })
 		.from(looseleafSourceDocuments)
 		.where(
 			and(
+				bookScope,
 				eq(looseleafSourceDocuments.sourceModule, input.sourceModule),
 				eq(looseleafSourceDocuments.sourceRecordId, String(input.sourceRecordId))
 			)
@@ -215,7 +260,7 @@ export async function createPostedAdjustmentDocument(
 				description: `${bookRow.description} · ${documentNo} adjusts ${originalNo}`,
 				updatedAt: issuedAt,
 			})
-			.where(eq(looseleafSourceDocuments.id, bookRow.id))
+			.where(and(eq(looseleafSourceDocuments.id, bookRow.id), bookScope))
 	}
 
 	await tx.insert(auditLogs).values({
