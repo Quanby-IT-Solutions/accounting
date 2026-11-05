@@ -1584,6 +1584,18 @@ export const suppliers = createTable(
 		notes: t.text("notes"),
 		status: t.text("status"),
 		isActive: t.boolean("is_active").notNull().default(true),
+
+		// Tax Information
+		taxpayerClassification: t.text("taxpayer_classification"),
+		vatRegistration: t.text("vat_registration"),
+		atc: t.text("atc"),
+		taxTypeCode: t.text("tax_type_code"),
+
+		// BIR Form 2303 Document Metadata
+		bir2303Key: t.text("bir_2303_key"),
+		bir2303FileName: t.text("bir_2303_file_name"),
+		bir2303MimeType: t.text("bir_2303_mime_type"),
+
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),

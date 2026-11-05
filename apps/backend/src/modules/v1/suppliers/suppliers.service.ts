@@ -5,6 +5,8 @@ import { createDBClient } from "@repo/db/client"
 import { suppliers } from "@repo/db/schema"
 
 import { requireCompanyActor } from "@/common/security/actor-policy"
+import { S3Service } from "@/modules/s3/s3.service"
+import { companyStoragePrefix, validateUpload } from "@/modules/upload/upload-policy"
 
 function nullableText(value: string | null | undefined) {
 	return value?.trim() || null
@@ -13,6 +15,8 @@ function nullableText(value: string | null | undefined) {
 @Injectable()
 export class SuppliersService {
 	private readonly db = createDBClient()
+
+	constructor(private readonly storage: S3Service) {}
 
 	private toSupplierDirectoryRecord(row: typeof suppliers.$inferSelect) {
 		return {
@@ -27,9 +31,48 @@ export class SuppliersService {
 			category: row.category,
 			status: row.status ?? (row.isActive ? "Active" : "Inactive"),
 			notes: row.notes,
+
+			// Tax Information
+			taxpayerClassification: row.taxpayerClassification,
+			vatRegistration: row.vatRegistration,
+			atc: row.atc,
+			taxTypeCode: row.taxTypeCode,
+
+			// BIR Form 2303 Document Metadata
+			bir2303Key: row.bir2303Key,
+			bir2303FileName: row.bir2303FileName,
+			bir2303MimeType: row.bir2303MimeType,
+			bir2303Url: row.bir2303Key
+				? `/upload/file?key=${encodeURIComponent(row.bir2303Key)}`
+				: null,
+
 			createdAt: row.createdAt,
 			updatedAt: row.updatedAt,
 		}
+	}
+
+	async uploadBir2303(id: number, file: Express.Multer.File, actorId: string) {
+		const { companyId } = await requireCompanyActor(actorId)
+		await this.findCompanySupplier(id, companyId)
+		validateUpload(file, "supplier-invoices")
+
+		const uploaded = await this.storage.uploadFile(
+			file,
+			`${companyStoragePrefix(companyId)}supplier-invoices`
+		)
+		const [updated] = await this.db
+			.update(suppliers)
+			.set({
+				bir2303Key: uploaded.key,
+				bir2303FileName: file.originalname,
+				bir2303MimeType: file.mimetype,
+				updatedAt: new Date(),
+			})
+			.where(and(eq(suppliers.id, id), eq(suppliers.companyId, companyId)))
+			.returning()
+
+		if (!updated) throw new NotFoundException(`Supplier #${id} not found`)
+		return this.toSupplierDirectoryRecord(updated)
 	}
 
 	async findAll(params: { search?: string; status?: string; category?: string }, actorId: string) {
@@ -95,9 +138,24 @@ export class SuppliersService {
 			status?: string
 			notes?: string
 		},
-		actorId: string
+		actorId: string,
+		bir2303File?: Express.Multer.File
 	) {
 		const { companyId } = await requireCompanyActor(actorId)
+
+		let uploadedKey: string | undefined
+
+		if (bir2303File) {
+			validateUpload(bir2303File, "supplier-documents")
+
+			const uploaded = await this.storage.uploadFile(
+				bir2303File,
+				`${companyStoragePrefix(companyId)}supplier-documents`
+			)
+
+			uploadedKey = uploaded.key
+		}
+
 		const [created] = await this.db
 			.insert(suppliers)
 			.values({
@@ -114,13 +172,18 @@ export class SuppliersService {
 				email: nullableText(input.email),
 				status: input.status ?? "Active",
 				isActive: (input.status ?? "Active") === "Active",
+				bir2303Key: uploadedKey ?? null,
+				bir2303FileName: bir2303File?.originalname ?? null,
+				bir2303MimeType: bir2303File?.mimetype ?? null,
 			})
 			.returning()
 
 		if (!created) throw new ConflictException("Failed to create supplier")
+
 		return this.toSupplierDirectoryRecord(created)
 	}
 
+	
 	async update(
 		id: number,
 		input: {

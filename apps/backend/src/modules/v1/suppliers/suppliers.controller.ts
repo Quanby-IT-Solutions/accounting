@@ -1,16 +1,56 @@
-import { Controller } from "@nestjs/common"
+import {
+	BadRequestException,
+	Controller,
+	Param,
+	ParseIntPipe,
+	Post,
+	UploadedFile,
+	UseGuards,
+	UseInterceptors,
+	Version,
+} from "@nestjs/common"
+import { FileInterceptor } from "@nestjs/platform-express"
 import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
 import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
+import { UploadAdmissionGuard } from "@/modules/upload/upload-admission.guard"
+import { MAX_UPLOAD_BYTES } from "@/modules/upload/upload-policy"
 
 import { SuppliersService } from "./suppliers.service"
+
+const bir2303UploadOptions = {
+	limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 0, parts: 1 },
+	fileFilter: (
+		_request: unknown,
+		file: Express.Multer.File,
+		callback: (error: Error | null, acceptFile: boolean) => void
+	) => {
+		if (!["image/png", "image/jpeg", "image/webp"].includes(file.mimetype))
+			return callback(new BadRequestException("Unsupported file type"), false)
+
+		callback(null, true)
+	},
+}
 
 @Controller()
 export class SuppliersController {
 	constructor(private readonly svc: SuppliersService) {}
+
+	@Post("suppliers/:id/bir2303")
+	@Version("1")
+	@RequireAnyPage("/shared/suppliers-directory")
+	@UseGuards(UploadAdmissionGuard)
+	@UseInterceptors(FileInterceptor("file", bir2303UploadOptions))
+	async uploadBir2303(
+		@Param("id", ParseIntPipe) id: number,
+		@UploadedFile() file: Express.Multer.File,
+		@Session() session: UserSession
+	) {
+		return this.svc.uploadBir2303(id, file, session.user.id)
+	}
 
 	@Implement(v1.suppliers.list)
 	@RequireAnyPage("/shared/suppliers-directory", "/accounting/accounts-payable")
