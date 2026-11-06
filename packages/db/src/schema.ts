@@ -3749,7 +3749,35 @@ export const finalWithholdingRemittances = createTable(
 	]
 )
 
+export const finalWithholdingQuarterReviews = createTable(
+	"final_withholding_quarter_reviews",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t
+			.text("company_id")
+			.notNull()
+			.references(() => companies.id),
+		eventId: t
+			.integer("event_id")
+			.notNull()
+			.references(() => finalWithholdingEvents.id),
+		destination: t.text("destination").notNull(),
+		evidence: t.jsonb("evidence").$type<Record<string, unknown>>().notNull(),
+		reviewedById: t
+			.text("reviewed_by_id")
+			.notNull()
+			.references(() => users.id),
+		createdAt: t.timestamp("created_at").defaultNow().notNull(),
+	}),
+	t => [
+		uniqueIndex("fwt_quarter_review_event_idx").on(t.eventId),
+		index("fwt_quarter_review_company_idx").on(t.companyId),
+		check("fwt_quarter_destination", sql`${t.destination} IN ('1601-FQ','1602Q','1603Q')`),
+	]
+)
+
 export const schema = Object.assign(
+	{ finalWithholdingQuarterReviews },
 	{ finalWithholdingRules, finalWithholdingEvents, finalWithholdingRemittances },
 	{
 		userRoleEnum,

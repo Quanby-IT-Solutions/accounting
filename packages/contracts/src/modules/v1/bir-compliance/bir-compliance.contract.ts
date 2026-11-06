@@ -28,6 +28,7 @@ import {
 	FwtRuleInputSchema,
 	FwtStateSchema,
 } from "./final-withholding.schema.js"
+import { FqPeriodSchema, FqReviewSchema, FqStateSchema } from "./quarterly-withholding.schema.js"
 
 export const birReportsContract = {
 	preview2550Q: oc
@@ -69,6 +70,18 @@ export const birReportsContract = {
 } as const
 
 export const birFormsContract = {
+	fqState: oc
+		.route({ method: "GET", path: "/bir-forms/quarterly-withholding/state", tags: ["BIR Forms"] })
+		.input(FqPeriodSchema)
+		.output(FqStateSchema),
+	fqReview: oc
+		.route({
+			method: "POST",
+			path: "/bir-forms/quarterly-withholding/reviews",
+			tags: ["BIR Forms"],
+		})
+		.input(FqReviewSchema)
+		.output(z.object({ id: z.number() })),
 	fwtState: oc
 		.route({ method: "GET", path: "/bir-forms/final-withholding/state", tags: ["BIR Forms"] })
 		.input(z.object({ month: z.string().regex(/^\d{4}-\d{2}$/) }))
