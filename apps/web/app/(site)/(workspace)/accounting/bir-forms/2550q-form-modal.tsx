@@ -2,6 +2,12 @@
 
 import { useState, type ReactNode } from "react"
 
+import {
+	VAT_PURCHASE_FIELDS,
+	vatReturnIssues,
+	type VatPurchaseReview,
+} from "@repo/contracts/bir-2550q"
+
 import { Button } from "@/core/components/ui/button"
 import {
 	Card,
@@ -56,6 +62,7 @@ type Props = {
 }
 
 const SYSTEM_CALCULATED_AMOUNT_FIELDS = new Set<string>([
+	...VAT_PURCHASE_FIELDS,
 	"vatableSales",
 	"vatableOutputTax",
 	"zeroRatedSales",
@@ -156,7 +163,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Group({ title, children }: { title: string; children: ReactNode }) {
 	return (
 		<div className="bg-muted/20 space-y-3 rounded-lg border p-3">
-			<h3 className="text-xs font-semibold tracking-wide uppercase">{title}</h3>
+			<h3 className="text-xs font-semibold uppercase tracking-wide">{title}</h3>
 			{children}
 		</div>
 	)
@@ -186,9 +193,10 @@ export function Bir2550QFormModal({
 	const [fullscreen, setFullscreen] = useState(false)
 	const computed = calculateBir2550Q(form)
 	const errors = validateBir2550QForm(form)
+	const reviewIssues = vatReturnIssues(form, true)
 
 	function setField<Key extends keyof Bir2550QFormData>(key: Key, value: Bir2550QFormData[Key]) {
-		if (!readOnly) onFormChange({ ...form, [key]: value })
+		if (!readOnly) onFormChange({ ...form, adjustmentsReviewed: false, [key]: value })
 	}
 
 	function setSignatory(
@@ -281,7 +289,11 @@ export function Bir2550QFormModal({
 				label={label}
 				value={form[key]}
 				onChange={value => setField(key, normalizeAmount(value))}
-				readOnly={sourceGenerated && SYSTEM_CALCULATED_AMOUNT_FIELDS.has(key)}
+				readOnly={
+					(sourceGenerated && SYSTEM_CALCULATED_AMOUNT_FIELDS.has(key)) ||
+					key === "inputTaxDeferredPrevious" ||
+					key === "capitalGoodsDeferredCurrent"
+				}
 			/>
 		)
 	}
@@ -865,6 +877,124 @@ export function Bir2550QFormModal({
 									</Fields>
 								</Section>
 
+								<Section title="Source purchase review">
+									<p className="text-muted-foreground text-sm">
+										Classify each posted purchase using its invoice and tax evidence. Unreviewed
+										purchases do not claim input VAT. Amounts remain linked to the original books.
+									</p>
+									{(form.purchaseReviewRows ?? []).map((row, index) => (
+										<Group key={row.sourceId} title={row.reference}>
+											<p className="text-sm">
+												Taxable base: {row.taxableBase} | No-input base: {row.noInputBase} |
+												Recorded VAT: {row.recordedVat}
+											</p>
+											<Fields>
+												<label className="text-sm">
+													Purchase category
+													<select
+														aria-label={`Purchase category ${row.reference}`}
+														className="bg-background mt-1 w-full rounded border p-2"
+														value={row.category}
+														onChange={event =>
+															setField(
+																"purchaseReviewRows",
+																form.purchaseReviewRows!.map((item, candidate) =>
+																	candidate === index
+																		? {
+																				...item,
+																				category: event.target
+																					.value as VatPurchaseReview["category"],
+																			}
+																		: item
+																)
+															)
+														}
+													>
+														<option value="pending">Select category</option>
+														<option value="domestic">Domestic</option>
+														<option value="import">Importation</option>
+														<option value="nonresident">Nonresident services</option>
+														<option value="other">Other</option>
+													</select>
+												</label>
+												<label className="text-sm">
+													Input VAT use
+													<select
+														aria-label={`Input VAT use ${row.reference}`}
+														className="bg-background mt-1 w-full rounded border p-2"
+														value={row.inputUse}
+														onChange={event =>
+															setField(
+																"purchaseReviewRows",
+																form.purchaseReviewRows!.map((item, candidate) =>
+																	candidate === index
+																		? {
+																				...item,
+																				inputUse: event.target
+																					.value as VatPurchaseReview["inputUse"],
+																			}
+																		: item
+																)
+															)
+														}
+													>
+														<option value="pending">Select use</option>
+														<option value="taxable">
+															Creditable: taxable / zero-rated activity
+														</option>
+														<option value="exempt">Directly attributable to exempt activity</option>
+														<option value="common">Common to taxable and exempt activities</option>
+														<option value="noncreditable">No creditable input VAT</option>
+													</select>
+												</label>
+												<Control
+													id={`vat-purchase-evidence-${row.sourceId}`}
+													label="Supporting invoice / tax evidence"
+													value={row.evidence}
+													onChange={value =>
+														setField(
+															"purchaseReviewRows",
+															form.purchaseReviewRows!.map((item, candidate) =>
+																candidate === index ? { ...item, evidence: value } : item
+															)
+														)
+													}
+												/>
+											</Fields>
+										</Group>
+									))}
+								</Section>
+								<Section title="Return review">
+									<label className="flex items-start gap-2 text-sm">
+										<input
+											type="checkbox"
+											checked={form.adjustmentsReviewed === true}
+											onChange={event => setField("adjustmentsReviewed", event.target.checked)}
+										/>
+										I reviewed prior balances, credits, adjustments and supporting records,
+										including amounts left at zero.
+									</label>
+									{form.nilReturn && (
+										<label className="flex items-start gap-2 text-sm">
+											<input
+												type="checkbox"
+												checked={form.nilReturnConfirmed === true}
+												onChange={event => setField("nilReturnConfirmed", event.target.checked)}
+											/>
+											I confirmed that this period has no unposted or missing transactions.
+										</label>
+									)}
+									{Object.keys(reviewIssues).length > 0 && (
+										<div className="text-sm text-amber-800" role="status">
+											<p>Complete before review or download:</p>
+											<ul className="list-disc pl-5">
+												{[...new Set(Object.values(reviewIssues))].map(issue => (
+													<li key={issue}>{issue}</li>
+												))}
+											</ul>
+										</div>
+									)}
+								</Section>
 								<Section title="Part V - Schedule 1 Capital Goods">
 									{form.capitalGoodRows.map((row, index) => (
 										<Group key={index} title={`Capital Good ${index + 1}`}>
@@ -878,6 +1008,7 @@ export function Bir2550QFormModal({
 														"previousInputTaxBalance",
 														"estimatedLife",
 														"remainingLife",
+														"monthsInUse",
 														"allowableInputTax",
 														"nextPeriodBalance",
 													] as const
@@ -885,9 +1016,10 @@ export function Bir2550QFormModal({
 													<Control
 														key={key}
 														id={`vat-capital-${index}-${key}`}
+														readOnly={key === "nextPeriodBalance" || key === "allowableInputTax"}
 														label={fieldLabel(key)}
 														type={key === "date" ? "date" : "text"}
-														value={row[key]}
+														value={row[key] ?? ""}
 														onChange={value =>
 															setCapitalGood(
 																index,

@@ -1,9 +1,14 @@
 import { ConfigService } from "@nestjs/config"
-import { randomUUID } from "node:crypto"
+import { randomInt, randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { and, eq } from "drizzle-orm"
 
+import {
+	calculateVatReturn,
+	mergeVatPurchaseReviews,
+	type VatPurchaseReview,
+} from "@repo/contracts/bir-2550q"
 import { createDBClient, type PooledDBClient } from "@repo/db/client"
 import {
 	apSupplierInvoices,
@@ -29,17 +34,19 @@ import { DocumentArchiveService } from "@/modules/document-archive/document-arch
 import { S3Service } from "@/modules/s3/s3.service"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 import { AccountsPayableService } from "@/modules/v1/accounts-payable-ap/accounts-payable-ap.service"
+import { BirComplianceService } from "@/modules/v1/bir-compliance/bir-compliance.service"
 import { GeneralLedgerService } from "@/modules/v1/general-ledger/general-ledger.service"
 import { LooseleafBooksService } from "@/modules/v1/looseleaf-books/looseleaf-books.service"
 import { PaymentsService } from "@/modules/v1/payments/payments.service"
 import { SalesInvoiceOfficialReceiptService } from "@/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.service"
 
 // Load the real pure projections without the unrelated ESM ORPC contract barrel.
-jest.mock("@repo/contracts", () =>
-	jest.requireActual(
+jest.mock("@repo/contracts", () => ({
+	...jest.requireActual("../../../packages/contracts/src/app-roles"),
+	...jest.requireActual(
 		"../../../packages/contracts/src/modules/v1/looseleaf-books/looseleaf-books.projection"
-	)
-)
+	),
+}))
 
 // This suite never falls back to .env or the application's configured database.
 // Run only against the disposable local PostgreSQL database created for this check.
@@ -283,6 +290,7 @@ isolatedDescribe("source documents and payments → journals (disposable Postgre
 		const [supplier] = await db
 			.insert(suppliers)
 			.values({
+				companyId,
 				supplierNo: `TEST-${suffix}`,
 				name: "Synthetic Supplier",
 				tin: "000-000-000-000",
@@ -765,5 +773,140 @@ isolatedDescribe("source documents and payments → journals (disposable Postgre
 			})
 		}
 		expect(await assertBalancedEntries()).toHaveLength(2)
+	})
+	it("2550Q generates from posted sources, survives payments and refresh, saves reviewed credits, and links the final 0605 amount", async () => {
+		await db
+			.update(companies)
+			.set({
+				legalName: "2550Q E2E TEST COMPANY",
+				tin: String(randomInt(100000000, 999999999)),
+				rdoCode: "045",
+				registeredEmail: "vat-e2e@example.invalid",
+				registeredTaxTypes: ["2550Q", "0605"].map(formType => ({
+					id: formType,
+					taxType: "VAT",
+					formType,
+					filingStartDate: "2026-01-01",
+					filingFrequency: "quarterly",
+					filingDueDate: "25 days",
+				})),
+			})
+			.where(eq(companies.id, workspace.companyId))
+		await db
+			.update(taxConfigurations)
+			.set({
+				effectiveFrom: new Date("2026-01-01"),
+				isDefault: true,
+				birPaymentTaxTypeCode: "VT",
+				birPaymentAtc: "VB010",
+			})
+			.where(eq(taxConfigurations.id, workspace.vatId))
+		const bir = new BirComplianceService()
+		const period = { periodStart: "2026-10-01", periodEnd: "2026-12-31" }
+		const nil = await bir.prefillForm({ formType: "2550Q", ...period }, workspace.actorId)
+		expect(nil.formData.nilReturn).toBe(true)
+		const draft = await sales.create(invoiceInput("credit", "112000.00"), {}, workspace.actorId)
+		expect((await bir.preview2550Q(period, workspace.actorId)).sourceCount).toBe(0)
+		await sales.post(draft.id, workspace.actorId)
+		const purchase = await ap.createInvoice(
+			{
+				supplierId: workspace.supplierId,
+				invoiceNo: "VAT-PUR-" + randomUUID(),
+				invoiceDate: "2026-10-21",
+				hasReceipt: true,
+				lines: [{ description: "VAT E2E purchase", quantity: 1, unitCost: 50000, taxAmount: 6000 }],
+			},
+			workspace.actorId
+		)
+		const generated = await bir.prefillForm({ formType: "2550Q", ...period }, workspace.actorId)
+		expect(generated.reportRun!.summary).toMatchObject({
+			vatableSales: "100000.00",
+			outputVat: "12000.00",
+			inputVat: "6000.00",
+			vatPayable: "6000.00",
+			sourceCount: 2,
+		})
+		expect(generated.formData.domesticPurchasesInputTax).toBe("0.00")
+		const review = (generated.formData.purchaseReviewRows as VatPurchaseReview[]).map(row => ({
+			...row,
+			category: "domestic" as const,
+			inputUse: "taxable" as const,
+			evidence: "Synthetic invoice checked for VAT E2E",
+		}))
+		const data = {
+			...generated.formData,
+			purchaseReviewRows: review,
+			inputTaxCarriedOver: "1000.00",
+			withholdingRows: [
+				{
+					periodCovered: "Q4 2026",
+					agentName: "E2E agent",
+					incomePayment: "10000.00",
+					taxWithheld: "500.00",
+				},
+			],
+			surcharge: "100.00",
+			adjustmentsReviewed: true,
+			domesticPurchasesInputTax: "999999.00",
+		}
+		const input = {
+			formType: "2550Q",
+			reportRunId: generated.reportRun!.id,
+			filingYear: 2026,
+			...period,
+			formNumber: "VAT-E2E-" + randomUUID(),
+			formData: data,
+			templatePath: "/bir-forms/2550Q-April-2024-ENCS-Final.pdf",
+			status: "generated" as const,
+		}
+		const saved = await bir.saveForm(input, workspace.actorId)
+		expect(saved.formData.domesticPurchasesInputTax).toBe("6000.00")
+		expect(calculateVatReturn(saved.formData)).toMatchObject({
+			netVatPayable: 5000,
+			taxStillPayable: 4500,
+			totalAmountPayable: 4600,
+		})
+		await payments.create(
+			{
+				salesInvoiceId: draft.id,
+				tenderType: "cash",
+				amountTendered: "112000",
+				amountApplied: "112000",
+				referenceNo: "VAT-E2E-collection",
+			},
+			workspace.actorId
+		)
+		await ap.createVoucher(
+			{
+				supplierInvoiceId: purchase.id,
+				amount: 56000,
+				paymentMethod: "cash",
+				paymentReference: "VAT-E2E-disbursement",
+				payImmediately: true,
+			},
+			workspace.actorId
+		)
+		const refreshed = await bir.prefillForm({ formType: "2550Q", ...period }, workspace.actorId)
+		expect(refreshed.reportRun!.id).toBe(generated.reportRun!.id)
+		expect(refreshed.reportRun!.summary.sourceCount).toBe(2)
+		const reopened = await bir.getForm(saved.id, workspace.actorId)
+		expect(reopened.formData.withholdingRows).toEqual(data.withholdingRows)
+		expect(
+			mergeVatPurchaseReviews(
+				refreshed.formData.purchaseReviewRows as VatPurchaseReview[],
+				reopened.formData.purchaseReviewRows
+			)[0]?.inputUse
+		).toBe("taxable")
+		await bir.setFormStatus({ id: saved.id, status: "reviewed" }, workspace.actorId)
+		await bir.setFormStatus({ id: saved.id, status: "finalized" }, workspace.actorId)
+		const payment = await bir.prefillForm(
+			{ formType: "0605", reportRunId: generated.reportRun!.id, ...period },
+			workspace.actorId
+		)
+		expect(payment.supported).toBe(true)
+		expect(payment.formData).toMatchObject({ basicTax: "4500.00", surcharge: "100.00" })
+		await expect(bir.saveForm({ ...input, id: saved.id }, workspace.actorId)).rejects.toThrow(
+			/immutable/
+		)
 	})
 })

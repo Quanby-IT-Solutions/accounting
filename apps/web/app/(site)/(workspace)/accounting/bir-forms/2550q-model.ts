@@ -1,10 +1,14 @@
 import {
-	addTaxAmounts,
+	calculateVatReturn,
+	normalizeVatReturn,
+	vatReturnIssues,
+	type VatPurchaseReview,
+} from "@repo/contracts/bir-2550q"
+
+import {
 	birAmountValue,
 	manilaFilingDate,
 	normalizeBirAmount,
-	proratedTaxAmount,
-	subtractTaxAmounts,
 	validateBirAmounts,
 	validateBirRelationships,
 } from "@/features/bir-compliance/lib/tax-arithmetic"
@@ -29,6 +33,7 @@ export type PaymentRow = {
 }
 
 export type CapitalGoodRow = {
+	monthsInUse?: string
 	date: string
 	sourceCode: string
 	description: string
@@ -56,6 +61,12 @@ export type AdvanceVatRow = {
 }
 
 export type Bir2550QFormData = {
+	vatReviewVersion?: number
+	purchaseReviewRows?: VatPurchaseReview[]
+	adjustmentsReviewed?: boolean
+	nilReturn?: boolean
+	nilReturnConfirmed?: boolean
+	sourceReportLinked?: boolean
 	periodType: PeriodType
 	yearEndedMonth: string
 	yearEndedYear: string
@@ -145,112 +156,11 @@ export function formatMoney(value: number) {
 	})
 }
 
-function sum(values: readonly string[]) {
-	return values.reduce((total, value) => addTaxAmounts(total, amountValue(value)), 0)
-}
-
 export function calculateBir2550Q(data: Bir2550QFormData) {
-	const totalSales = addTaxAmounts(
-		amountValue(data.vatableSales),
-		amountValue(data.zeroRatedSales),
-		amountValue(data.exemptSales)
-	)
-	const totalOutputTax = amountValue(data.vatableOutputTax)
-	const adjustedOutputTax = addTaxAmounts(
-		subtractTaxAmounts(totalOutputTax, amountValue(data.outputVatUncollected)),
-		amountValue(data.outputVatRecovered)
-	)
-	const previousInputTax = addTaxAmounts(
-		amountValue(data.inputTaxCarriedOver),
-		amountValue(data.inputTaxDeferredPrevious),
-		amountValue(data.transitionalInputTax),
-		amountValue(data.presumptiveInputTax),
-		amountValue(data.otherPreviousInputTax)
-	)
-	const currentPurchases = addTaxAmounts(
-		amountValue(data.domesticPurchases),
-		amountValue(data.nonResidentServices),
-		amountValue(data.importations),
-		amountValue(data.otherCurrentPurchases),
-		amountValue(data.domesticPurchasesNoInputTax),
-		amountValue(data.vatExemptImportations)
-	)
-	const currentInputTax = addTaxAmounts(
-		amountValue(data.domesticPurchasesInputTax),
-		amountValue(data.nonResidentServicesInputTax),
-		amountValue(data.importationsInputTax),
-		amountValue(data.otherCurrentInputTax)
-	)
-	const availableInputTax = addTaxAmounts(previousInputTax, currentInputTax)
-	const ratableExemptInputTax =
-		amountValue(data.totalSalesForAllocation) === 0
-			? 0
-			: proratedTaxAmount(
-					data.exemptSalesForAllocation,
-					data.totalSalesForAllocation,
-					data.commonInputTax
-				)
-	const exemptInputTax = addTaxAmounts(
-		amountValue(data.exemptDirectInputTax),
-		ratableExemptInputTax
-	)
-	const inputTaxDeductions = addTaxAmounts(
-		amountValue(data.capitalGoodsDeferredCurrent),
-		exemptInputTax,
-		amountValue(data.vatRefundClaimed),
-		amountValue(data.inputVatUnpaidPayables),
-		amountValue(data.otherInputDeduction)
-	)
-	const adjustedInputTaxDeductions = addTaxAmounts(
-		inputTaxDeductions,
-		amountValue(data.settledUnpaidInputVat)
-	)
-	const allowableInputTax = subtractTaxAmounts(availableInputTax, adjustedInputTaxDeductions)
-	const netVatPayable = subtractTaxAmounts(adjustedOutputTax, allowableInputTax)
-	const creditableVatWithheld = sum(data.withholdingRows.map(row => row.taxWithheld))
-	const advanceVatPayments = sum(data.advanceVatRows.map(row => row.amountPaid))
-	const totalTaxCredits = addTaxAmounts(
-		creditableVatWithheld,
-		advanceVatPayments,
-		amountValue(data.vatPaidPreviously),
-		amountValue(data.otherCreditsAmount)
-	)
-	const taxStillPayable = subtractTaxAmounts(netVatPayable, totalTaxCredits)
-	const totalPenalties = addTaxAmounts(
-		amountValue(data.surcharge),
-		amountValue(data.interest),
-		amountValue(data.compromise)
-	)
-	const totalAmountPayable = addTaxAmounts(taxStillPayable, totalPenalties)
-	const scheduleOnePreviousBalance = sum(
-		data.capitalGoodRows.map(row => row.previousInputTaxBalance)
-	)
-	const scheduleOneNextBalance = sum(data.capitalGoodRows.map(row => row.nextPeriodBalance))
-
-	return {
-		totalSales,
-		totalOutputTax,
-		adjustedOutputTax,
-		previousInputTax,
-		currentPurchases,
-		currentInputTax,
-		availableInputTax,
-		ratableExemptInputTax,
-		exemptInputTax,
-		inputTaxDeductions,
-		adjustedInputTaxDeductions,
-		allowableInputTax,
-		netVatPayable,
-		creditableVatWithheld,
-		advanceVatPayments,
-		totalTaxCredits,
-		taxStillPayable,
-		totalPenalties,
-		totalAmountPayable,
-		scheduleOnePreviousBalance,
-		scheduleOneNextBalance,
-	}
+	return calculateVatReturn(data)
 }
+
+export { normalizeVatReturn, vatReturnIssues }
 
 export function quarterLabel(value: Quarter) {
 	return `${value[0]!.toUpperCase()}${value.slice(1)} Quarter`
@@ -500,5 +410,6 @@ export function validateBir2550QForm(data: Bir2550QFormData) {
 		...errors,
 		...validateBirAmounts(data, false),
 		...validateBirRelationships(data, "2550q"),
+		...vatReturnIssues(data),
 	}
 }

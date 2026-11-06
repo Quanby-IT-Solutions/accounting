@@ -113,6 +113,7 @@
 		"coverageDirectory": "../coverage",
 		"testEnvironment": "node",
 		"moduleNameMapper": {
+			"^@repo/contracts/bir-2550q$": "<rootDir>/../../../packages/contracts/src/bir-2550q.ts",
 			"^\\.\\./\\.\\./\\.\\./receipt-template\\.js$": "<rootDir>/../../../packages/contracts/src/receipt-template.ts",
 			"^@/(.*)$": "<rootDir>/$1",
 			"^@repo/contracts/receipt-template$": "<rootDir>/../../../packages/contracts/src/receipt-template.ts",

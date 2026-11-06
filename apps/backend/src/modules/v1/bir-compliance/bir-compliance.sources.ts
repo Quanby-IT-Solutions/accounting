@@ -15,6 +15,7 @@ export function invoiceTaxComponents(lines: InvoiceLine[], postedGross: string):
 		zeroRated = 0n,
 		vat = 0n,
 		percentageTaxable = 0n
+	let outOfScope = 0n
 	for (const line of lines) {
 		const net = cents(line.netAmount)
 		const tax = cents(line.outputVatAmount)
@@ -29,17 +30,19 @@ export function invoiceTaxComponents(lines: InvoiceLine[], postedGross: string):
 			if (tax !== 0n)
 				throw new Error("The source tax classification conflicts with its posted VAT amount.")
 			if (line.taxType === "zero_rated") zeroRated += gross
-			else if (["vat_exempt", "out_of_scope", "non_vat"].includes(line.taxType ?? "")) {
+			else if (line.taxType === "out_of_scope") outOfScope += gross
+			else if (["vat_exempt", "non_vat"].includes(line.taxType ?? "")) {
 				exempt += gross
 				if (line.taxType === "non_vat") percentageTaxable += gross
 			} else throw new Error("The posted invoice's tax classification is missing or unavailable.")
 		}
 	}
-	if (vatableNet + exempt + zeroRated + vat !== cents(postedGross))
+	if (vatableNet + exempt + zeroRated + vat + outOfScope !== cents(postedGross))
 		throw new Error(
 			"The invoice tax-detail amounts do not reconcile with the posted Sales Book. Review the source invoice before automatic generation."
 		)
 	return {
+		...(outOfScope !== 0n ? { outOfScope: centsMoney(outOfScope) } : {}),
 		vatableNet: centsMoney(vatableNet),
 		exempt: centsMoney(exempt),
 		zeroRated: centsMoney(zeroRated),
