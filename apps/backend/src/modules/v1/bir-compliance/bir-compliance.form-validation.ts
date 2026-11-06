@@ -1,3 +1,4 @@
+import { fwtIssues } from "@repo/contracts/bir-0619f"
 import { vatReturnIssues } from "@repo/contracts/bir-2550q"
 
 import {
@@ -65,6 +66,10 @@ function cleanDecimal(value: unknown, path: string) {
 /** Validate JSON at the trust boundary, including drafts saved directly by API clients. */
 export function validatePersistedBirData(formType: string, data: Record<string, unknown>) {
 	if (!SUPPORTED_BIR_FORMS.has(formType)) throw new Error("Unsupported BIR form type.")
+	if (formType === "0619-F") {
+		const issues = fwtIssues(data)
+		if (Object.keys(issues).length) throw new Error(Object.values(issues)[0])
+	}
 	if (formType === "2550Q") {
 		const issues = vatReturnIssues(data)
 		if (Object.keys(issues).length) throw new Error(Object.values(issues)[0])

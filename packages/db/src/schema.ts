@@ -2574,6 +2574,16 @@ export const birFormRecords = createTable(
 	}),
 	t => [
 		uniqueIndex("bir_form_records_company_number_idx").on(t.companyId, t.formNumber),
+		uniqueIndex("bir_0619f_generation_identity_idx")
+			.on(
+				t.companyId,
+				sql`(${t.formData}->>'monthOf')`,
+				sql`(${t.formData}->>'taxTypeCode')`,
+				sql`(COALESCE(${t.formData}->>'originalFormId','0'))`
+			)
+			.where(
+				sql`${t.formType} = '0619-F' AND ${t.formData}->>'fwtVersion' = '1' AND ${t.status} <> 'voided'`
+			),
 		uniqueIndex("bir_form_records_linked_0605_report_uidx")
 			.on(t.reportRunId)
 			.where(sql`form_type = '0605' AND report_run_id IS NOT NULL`),
@@ -3639,7 +3649,108 @@ export const relations = defineRelations(
 // SCHEMA
 // ============================================================================
 
+// Append-only reviewed classifications. Corrections use reversing/replacement journals.
+export const finalWithholdingRules = createTable(
+	"final_withholding_rules",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t
+			.text("company_id")
+			.notNull()
+			.references(() => companies.id),
+		category: t.text("category").notNull(),
+		payableAccountId: t
+			.integer("payable_account_id")
+			.notNull()
+			.references(() => financeChartAccounts.id),
+		effectiveFrom: t.date("effective_from").notNull(),
+		effectiveTo: t.date("effective_to").notNull(),
+		configuration: t.jsonb("configuration").$type<Record<string, unknown>>().notNull(),
+		reviewedById: t
+			.text("reviewed_by_id")
+			.notNull()
+			.references(() => users.id),
+		createdAt: t.timestamp("created_at").defaultNow().notNull(),
+	}),
+	t => [
+		index("fwt_rules_company_idx").on(t.companyId),
+		check("fwt_rules_category", sql`${t.category} IN ('WB', 'WF')`),
+		check("fwt_rules_dates", sql`${t.effectiveFrom} <= ${t.effectiveTo}`),
+	]
+)
+
+export const finalWithholdingEvents = createTable(
+	"final_withholding_events",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t
+			.text("company_id")
+			.notNull()
+			.references(() => companies.id),
+		ruleId: t
+			.integer("rule_id")
+			.notNull()
+			.references(() => finalWithholdingRules.id),
+		journalLineId: t
+			.integer("journal_line_id")
+			.notNull()
+			.references(() => glJournalEntryLines.id),
+		supplierId: t
+			.integer("supplier_id")
+			.notNull()
+			.references(() => suppliers.id),
+		purchaseInvoiceId: t.integer("purchase_invoice_id").references(() => apSupplierInvoices.id),
+		recognitionDate: t.date("recognition_date").notNull(),
+		taxBase: t.numeric("tax_base", { precision: 16, scale: 2 }).notNull(),
+		taxWithheld: t.numeric("tax_withheld", { precision: 16, scale: 2 }).notNull(),
+		snapshot: t.jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
+		reviewedById: t
+			.text("reviewed_by_id")
+			.notNull()
+			.references(() => users.id),
+		createdAt: t.timestamp("created_at").defaultNow().notNull(),
+	}),
+	t => [
+		uniqueIndex("fwt_event_line_idx").on(t.journalLineId),
+		index("fwt_events_period_idx").on(t.companyId, t.recognitionDate),
+		check("fwt_events_amounts", sql`${t.taxBase} >= 0 AND ${t.taxWithheld} > 0`),
+	]
+)
+
+export const finalWithholdingRemittances = createTable(
+	"final_withholding_remittances",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t
+			.text("company_id")
+			.notNull()
+			.references(() => companies.id),
+		formId: t
+			.integer("form_id")
+			.notNull()
+			.references(() => birFormRecords.id),
+		journalLineId: t
+			.integer("journal_line_id")
+			.notNull()
+			.references(() => glJournalEntryLines.id),
+		basicTax: t.numeric("basic_tax", { precision: 16, scale: 2 }).notNull(),
+		paymentDate: t.date("payment_date").notNull(),
+		snapshot: t.jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
+		reviewedById: t
+			.text("reviewed_by_id")
+			.notNull()
+			.references(() => users.id),
+		createdAt: t.timestamp("created_at").defaultNow().notNull(),
+	}),
+	t => [
+		uniqueIndex("fwt_remittance_line_idx").on(t.journalLineId),
+		index("fwt_remittance_form_idx").on(t.companyId, t.formId),
+		check("fwt_remittance_positive", sql`${t.basicTax} > 0`),
+	]
+)
+
 export const schema = Object.assign(
+	{ finalWithholdingRules, finalWithholdingEvents, finalWithholdingRemittances },
 	{
 		userRoleEnum,
 		companyStatusEnum,

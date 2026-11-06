@@ -86,6 +86,7 @@ import {
 	reverseTaxComponents,
 } from "./bir-compliance.sources"
 import { assertVatReturnReady, vatPurchaseSources } from "./bir-compliance.vat"
+import { FinalWithholdingService } from "./final-withholding.service"
 
 type ReportListInput = NonNullable<V1Inputs["birReports"]["list"]>
 type ReportGenerateInput = V1Inputs["birReports"]["generate"]
@@ -1026,6 +1027,29 @@ export class BirComplianceService {
 		if (input.formType === "1701")
 			assert1701IdentityBinding(company, input.filingYear, input.formData)
 		let branchId = await this.resolveBranch(input.branchId, workspace)
+		if (
+			input.formType === "0619-F" &&
+			["reviewed", "finalized", "submitted"].includes(input.status ?? "draft")
+		)
+			await new FinalWithholdingService().verify(input.formData, actorId, true)
+		if (input.formType === "0619-F" && input.formData.fwtVersion === 1) {
+			if (input.branchId)
+				throw new BadRequestException(
+					"Automatic 0619-F currently requires company-wide consolidation."
+				)
+			branchId = null
+			const verified = await new FinalWithholdingService().verify(input.formData, actorId)
+			input = {
+				...input,
+				formData: {
+					...input.formData,
+					...verified,
+					...this.companyPrefill(company),
+					tin: birTinWithBranch(company),
+					withholdingAgentName: company.legalName,
+				},
+			}
+		}
 		let linkedReport: ReportDetailOutput | null = null
 		let lockedLinked0605Data: Record<string, unknown> | null = null
 		let lockedVatData: Record<string, unknown> | null = null
@@ -1115,11 +1139,34 @@ export class BirComplianceService {
 		const linkedPeriodEnd = linkedReport
 			? new Date(`${linkedReport.periodEnd}T00:00:00.000Z`)
 			: null
-		const formNumber =
-			linkedReport && input.formType === "0605"
-				? `BIR-0605-${linkedReport.reportType}-${linkedReport.id}`
-				: input.formNumber?.trim() ||
-					`BIR-${input.formType}-${input.filingYear}-${Date.now().toString(36).toUpperCase()}`
+		let formNumber =
+			input.formType === "0619-F" && input.formData.fwtVersion === 1
+				? `BIR-0619-F-${input.formData.monthOf}-${input.formData.taxTypeCode}-${input.formData.originalFormId || "original"}`
+				: linkedReport && input.formType === "0605"
+					? `BIR-0605-${linkedReport.reportType}-${linkedReport.id}`
+					: input.formNumber?.trim() ||
+						`BIR-${input.formType}-${input.filingYear}-${Date.now().toString(36).toUpperCase()}`
+		if (input.formType === "0619-F" && input.formData.fwtVersion === 1) {
+			const prior = await this.db
+				.select()
+				.from(birFormRecords)
+				.where(
+					and(
+						eq(birFormRecords.companyId, workspace.companyId),
+						eq(birFormRecords.formType, "0619-F")
+					)
+				)
+			const sameIdentity = prior.filter(
+				row =>
+					row.formData.fwtVersion === 1 &&
+					row.formData.monthOf === input.formData.monthOf &&
+					row.formData.taxTypeCode === input.formData.taxTypeCode &&
+					(row.formData.originalFormId ?? null) === (input.formData.originalFormId ?? null)
+			)
+			const active = sameIdentity.find(row => row.status !== "voided")
+			if (active) formNumber = active.formNumber
+			else if (sameIdentity.length) formNumber += `-R${sameIdentity.length + 1}`
+		}
 		let formData = lockedLinked0605Data
 			? { ...input.formData, ...lockedLinked0605Data }
 			: { ...input.formData, ...lockedVatData }
@@ -1196,6 +1243,14 @@ export class BirComplianceService {
 		const existingId = input.id ?? matchingNumber?.id ?? matchingLinked0605?.id
 		if (existingId) {
 			const current = await this.getForm(existingId, actorId)
+			if (
+				current.formType === "0619-F" &&
+				current.formData.fwtVersion === 1 &&
+				input.formData.fwtVersion !== 1
+			)
+				throw new BadRequestException(
+					"A generated withholding return cannot be converted to a manual draft."
+				)
 			if (["reviewed", "finalized", "submitted", "voided"].includes(current.status)) {
 				throw new BadRequestException(
 					"Reviewed, finalized, submitted, or voided forms are immutable."
@@ -1280,6 +1335,11 @@ export class BirComplianceService {
 
 	async setFormStatus(input: FormStatusInput, actorId: string): Promise<FormOutput> {
 		const current = await this.getForm(input.id, actorId)
+		if (
+			current.formType === "0619-F" &&
+			["reviewed", "finalized", "submitted"].includes(input.status)
+		)
+			await new FinalWithholdingService().verify(current.formData, actorId, true)
 		if (["finalized", "submitted"].includes(input.status))
 			await requireLiveCompanyProfile(current.companyId)
 		if (
@@ -1354,6 +1414,8 @@ export class BirComplianceService {
 
 	async exportForm(input: FormExportInput, actorId: string) {
 		const form = await this.getForm(input.id, actorId)
+		if (form.formType === "0619-F" && form.status !== "submitted")
+			await new FinalWithholdingService().verify(form.formData, actorId, true)
 		const fileName = `BIR-${form.formType}-${form.formNumber}.json`.replace(
 			/[^A-Za-z0-9._-]+/g,
 			"-"
@@ -1399,6 +1461,45 @@ export class BirComplianceService {
 		const company = await this.getCompany(workspace.companyId)
 		this.assertRegisteredForm(company, input.formType, actorId, workspace.quanbyBirAdmin)
 		let report = input.reportRunId ? await this.getReport(input.reportRunId, actorId) : null
+		if (input.formType === "0619-F") {
+			if (!input.fwtCategory)
+				return {
+					supported: false,
+					reason:
+						"Select WB or WF in the final-withholding register to generate financial amounts.",
+					reportRun: null,
+					formData: this.companyPrefill(company),
+				}
+			if (input.branchId || input.reportRunId)
+				throw new BadRequestException("0619-F uses the company-wide final-withholding register.")
+			const generated = await new FinalWithholdingService().generate(
+				{
+					monthOf: input.periodStart.slice(0, 7),
+					taxTypeCode: input.fwtCategory,
+					originalFormId: input.originalFormId,
+					completenessConfirmed: input.completenessConfirmed,
+				},
+				actorId
+			)
+			calculation(() =>
+				validateBirFormMetadata("0619-F", generated, {
+					filingYear: Number(input.periodStart.slice(0, 4)),
+					periodStart: input.periodStart,
+					periodEnd: input.periodEnd,
+				})
+			)
+			return {
+				supported: true,
+				reason: null,
+				reportRun: null,
+				formData: {
+					...this.companyPrefill(company),
+					tin: birTinWithBranch(company),
+					withholdingAgentName: company.legalName,
+					...generated,
+				},
+			}
+		}
 		if (
 			report &&
 			(report.status === "voided" ||

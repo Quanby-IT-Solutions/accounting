@@ -90,6 +90,7 @@ for (const migration of [
 	"20261105120000_invoice_tax_snapshots.sql",
 	"20261105130000_supplier_tax_documents.sql",
 	"20261105140000_historical_transaction_capture.sql",
+	"20261106120000_final_withholding_register.sql",
 ]) {
 	await db.execute(
 		sql.raw(compatibleSql(new URL(`./migrations/${migration}`, import.meta.url), "utf8"))

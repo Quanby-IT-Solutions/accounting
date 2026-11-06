@@ -117,6 +117,7 @@ async function mount({
 	delay,
 	fail,
 	onCreate,
+	onUpdate,
 	onCustomerCreate,
 	initialSearch = "",
 } = {}) {
@@ -208,6 +209,7 @@ async function mount({
 		mutateAsync: async payload => {
 			writes.push({ mutation: true, kind, payload })
 			if (kind === "create" && onCreate) return onCreate(payload)
+			if (kind === "update" && onUpdate) return onUpdate(payload)
 			throw new Error("Regression tests must not create invoices.")
 		},
 	})
@@ -252,7 +254,7 @@ async function mount({
 			refetch: refetchTemplate,
 		}),
 		useCreateSalesInvoiceMutation: () => mutation("create"),
-		useUpdateSalesInvoiceMutation: mutation,
+		useUpdateSalesInvoiceMutation: () => mutation("update"),
 		usePostSalesInvoiceMutation: mutation,
 		useRecordSalesInvoicePrintMutation: mutation,
 	}
@@ -1598,20 +1600,52 @@ const sourceCustomer = {
 	address: "",
 	status: "Active",
 }
+const historicalDraft = {
+	...numberedInvoice,
+	id: 99,
+	recordOrigin: "historical",
+	originalInvoiceNo: null,
+	sourceReference: "Source Ledger.xlsx / Fees 2025!C8:E8",
+	evidenceType: "client_ledger_extract",
+	historicalFactsConfirmed: false,
+	historicalReceivableConfirmed: false,
+	sourceCustomerName: sourceCustomer.name,
+	sourceCustomerTin: null,
+	sourceCustomerAddress: null,
+	sellerVatRegistrationType: null,
+	customerId: null,
+	transactionDate: "2025-03-31",
+	salesType: "cash",
+	terms: "Cash",
+	netAmount: "1250.00",
+	amountPaid: "0.00",
+	balanceDue: "0.00",
+	paymentStatus: "unconfirmed",
+	lineItems: [
+		{
+			...numberedInvoice.lineItems[0],
+			unit: "source record",
+			description: "Source-backed service fee",
+			unitPrice: "1250.00",
+			netAmount: "1250.00",
+			taxConfigId: null,
+			taxType: null,
+		},
+	],
+}
 async function historicalPage(options = {}) {
 	const page = await mount({
+		invoices: [historicalDraft],
 		customers: [sourceCustomer],
 		templateSettings: { sellerVatRegistrationType: "vat" },
-		onCreate: async payload => ({
-			id: 99,
+		onUpdate: async payload => ({
 			...payload,
 			status: "draft",
 			paymentStatus: "unconfirmed",
 		}),
 		...options,
 	})
-	await page.create()
-	await page.select("invoice-record-origin", "historical")
+	await page.edit()
 	return page
 }
 function fillHistoricalSource(page) {
@@ -1622,21 +1656,22 @@ function fillHistoricalSource(page) {
 	page.input("invoice-line-0-source-amount", "1250.00")
 }
 
-test("historical mode keeps unknown identity and official number blank and bypasses unavailable current numbering", async () => {
+test("reopening historical drafts preserves source facts and blank unknown identity without requiring current numbering", async () => {
 	const page = await historicalPage({ seriesStatus: 404, templateQueryState: { isError: true } })
 	assert.equal(page.draft().recordOrigin, "historical")
 	for (const key of [
 		"invoiceNo",
 		"customerId",
-		"customerName",
 		"customerTin",
 		"customerAddress",
-		"transactionDate",
 		"branchId",
 		"terminalId",
 	])
 		assert.equal(page.draft()[key], "", `${key} must not copy a current default`)
-	assert.equal(page.draft().lineItems[0].description, "")
+	assert.equal(page.draft().customerName, historicalDraft.sourceCustomerName)
+	assert.equal(page.draft().transactionDate, historicalDraft.transactionDate)
+	assert.equal(page.draft().sourceReference, historicalDraft.sourceReference)
+	assert.equal(page.draft().lineItems[0].description, historicalDraft.lineItems[0].description)
 	assert.equal(page.preview(), undefined, "history must not render a newly issued invoice")
 	assert.ok(page.nodes().some(node => node.props["data-testid"] === "historical-source-summary"))
 	assert.equal(
@@ -1661,8 +1696,9 @@ test("historical ledger save carries exact source date, Non-VAT snapshot and pro
 	await page.submit()
 	assert.equal(page.writes.length, 1)
 	const saved = page.writes[0]
-	assert.equal(saved.kind, "create")
+	assert.equal(saved.kind, "update")
 	assert.deepEqual(JSON.parse(JSON.stringify(saved.payload)), {
+		id: historicalDraft.id,
 		recordOrigin: "historical",
 		sourceReference: "Source Ledger.xlsx / Fees 2025!C8:E8",
 		evidenceType: "client_ledger_extract",
@@ -1799,6 +1835,8 @@ test("historical original-invoice mode preserves letters, prefixes and leading z
 
 test("historical validation rejects missing source, original date and required original number before any record write", async () => {
 	const page = await historicalPage()
+	page.input("invoice-source-provenance", "")
+	page.input("invoice-date", "")
 	await page.submit()
 	assert.match(page.text(), /Enter the source workbook/)
 	assert.equal(page.writes.length, 0)

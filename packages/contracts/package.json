@@ -9,6 +9,10 @@
 	"main": "./dist/index.js",
 	"types": "./dist/index.d.ts",
 	"exports": {
+		"./bir-0619f": {
+			"types": "./dist/bir-0619f.d.ts",
+			"default": "./dist/bir-0619f.js"
+		},
 		"./bir-2550q": {
 			"types": "./dist/bir-2550q.d.ts",
 			"default": "./dist/bir-2550q.js"
