@@ -531,6 +531,86 @@ test("manual sales drafts never infer revenue from return or discount accounts",
 	assert.equal(presets.manualJournalPreset("general", accounts).debitAccountId, null)
 })
 
+test("journal tables show the source record explanation for generated entries and the entered explanation for manual entries", () => {
+	const page = mount("general-journal", {
+		entries: {
+			data: [
+				{
+					...journal(),
+					description: "Apply PAY-2026-000016 to INV-3",
+					sourceDescription: "Customer settlement for consulting services",
+				},
+			],
+		},
+	})
+	assert.match(page.text(), /Customer settlement for consulting services/)
+	assert.doesNotMatch(page.text(), /Apply PAY/)
+	page.queries.entries.data = [
+		{
+			...journal(),
+			isManual: true,
+			description: "Explanation entered by the accountant",
+			sourceDescription: "Source default must not replace this",
+		},
+	]
+	page.render()
+	assert.match(page.text(), /Explanation entered by the accountant/)
+	assert.doesNotMatch(page.text(), /Source default must not replace this/)
+	page.queries.entries.data = [{ ...journal(), sourceDescription: null }]
+	page.render()
+	assert.match(page.text(), /Verified synthetic source/)
+})
+
+test("selecting a journal source and record preserves the typed explanation through creation", async () => {
+	const page = mount("general-journal", {
+		accountQuery: {
+			data: [...accounts, { id: 3, accountCode: "1100", title: "Accounts Receivable" }],
+		},
+		sourceQuery: {
+			data: {
+				records: [
+					{
+						id: 77,
+						canonicalJournalEntryId: null,
+						description: "Apply PAY source text",
+						referenceNo: "CR-77",
+						documentDate: "2026-01-01",
+						grossAmount: "100.00",
+					},
+				],
+			},
+		},
+	})
+	await page.click("New Journal")
+	const change = (label, value) => {
+		const group = page
+			.nodes()
+			.find(
+				node =>
+					Array.isArray(node.props?.children) &&
+					node.props.children.some(child => child?.type === "label" && text(child) === label)
+			)
+		const control = group.props.children.find(child => ["Input", "select"].includes(child?.type))
+		control.props.onChange({ target: { value } })
+		page.render()
+	}
+	change("Brief Description / Explanation", "Consulting fees received from customer")
+	change("Manual journal source", "cash_receipts")
+	change("Specific journal record", "77")
+	assert.ok(
+		page
+			.nodes()
+			.some(
+				node =>
+					node.type === "Input" && node.props.value === "Consulting fees received from customer"
+			)
+	)
+	await page.click("Create Journal")
+	assert.equal(page.mutations.length, 1)
+	assert.equal(page.mutations[0].input.description, "Consulting fees received from customer")
+	assert.equal(page.mutations[0].input.source.sourceDocumentId, "77")
+})
+
 test("ledger refetch retains a previously loaded account after it leaves active account options", async () => {
 	const page = mount("general-ledger", {
 		ledgerQuery: { data: { ...ledger(), accountId: 1, accountCode: "1010" } },

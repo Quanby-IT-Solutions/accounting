@@ -390,7 +390,6 @@ export default function GeneralLedgerPage() {
 		const preset = manualJournalPreset(source, ledgerAccounts)
 		setEntryJournalSource(source)
 		setEntrySourceDocumentId("")
-		setEntryDescription(preset.description)
 		setDebitAccountId(preset.debitAccountId)
 		setCreditAccountId(preset.creditAccountId)
 	}
@@ -954,7 +953,6 @@ export default function GeneralLedgerPage() {
 											)
 											setEntrySourceDocumentId(value ?? "")
 											if (record) {
-												setEntryDescription(record.description)
 												setEntryDate(record.documentDate)
 												setEntryPeriodId(periodIdForDate(record.documentDate, periods))
 												setEntryAmount(sourceDocumentAmount(record))

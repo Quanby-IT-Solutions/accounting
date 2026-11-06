@@ -91,6 +91,8 @@ export const GlJournalEntrySchema = z.object({
 	referenceNo: z.string(),
 	entryDate: DateStringSchema,
 	description: z.string(),
+	/** Display-only explanation from an unambiguous company-owned linked book record. */
+	sourceDescription: z.string().nullable().optional(),
 	periodId: z.number().nullable(),
 	period: z.string(),
 	currencyCode: z.string().nullable(),

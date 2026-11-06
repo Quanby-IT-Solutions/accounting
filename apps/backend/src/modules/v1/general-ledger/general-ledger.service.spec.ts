@@ -23,7 +23,10 @@ function selection(rows: unknown[] = []) {
 
 type Internals = {
 	resolveUserCompanyId: (actorId: string) => Promise<string>
-	hydrateJournalEntries: (rows: unknown[]) => Promise<unknown[]>
+	hydrateJournalEntries: (
+		rows: unknown[]
+	) => Promise<{ id: number; description: string; sourceDescription?: string | null }[]>
+	getJournalLineRows: (entryIds: number[]) => Promise<unknown[]>
 	syncFinanceChartAccountsFromPrimaryChart: (companyId: string) => Promise<void>
 	getChartAccountRowForLedger: (input: object) => Promise<unknown>
 	resolveDimensionNames: (rows: unknown[]) => Promise<unknown>
@@ -55,7 +58,7 @@ function fixture(queryCount = 1, rowsByQuery: unknown[][] = []) {
 		customers: new Map(),
 		suppliers: new Map(),
 	})
-	return { service, internals, selections }
+	return { service, internals, selections, select }
 }
 
 function queryFilter(selection: ReturnType<typeof fixture>["selections"][number]) {
@@ -182,5 +185,113 @@ describe("historical manual reversal reporting", () => {
 		const { service, selections } = fixture()
 		await service.getAccountLedger({}, "actor")
 		expectPostedMovements(selections[0]!)
+	})
+})
+
+describe("general journal source explanations", () => {
+	function entry(id: number, options: Record<string, unknown> = {}) {
+		return {
+			id,
+			companyId: "company-a",
+			isManual: false,
+			description: `Apply PAY-${id} to invoice`,
+			referenceNo: `JE-${id}`,
+			entryDate: new Date("2026-11-06T02:00:00Z"),
+			createdAt: new Date("2026-11-06T02:00:00Z"),
+			updatedAt: new Date("2026-11-06T02:00:00Z"),
+			fiscalYear: "2026",
+			period: "November 2026",
+			currencyCode: null,
+			...options,
+		}
+	}
+	function book(entryId: number, description: string, companyId = "company-a") {
+		return { entryId, description, companyId }
+	}
+	function hydrationFixture(books: ReturnType<typeof book>[], generated = true) {
+		const fixtureResult = fixture(generated ? 2 : 1, [[], books])
+		jest.mocked(fixtureResult.internals.hydrateJournalEntries).mockRestore()
+		jest.spyOn(fixtureResult.internals, "getJournalLineRows").mockResolvedValue([])
+		return fixtureResult
+	}
+
+	it("projects the linked book explanation without replacing the canonical payment description", async () => {
+		const { internals, selections, select } = hydrationFixture([
+			book(2069, " Cash received for sales invoice 000003 "),
+			book(2068, "Bookkeeping"),
+		])
+		const rows = [entry(2069), entry(2068)]
+		const result = await internals.hydrateJournalEntries(rows)
+		expect(result).toEqual([
+			expect.objectContaining({
+				id: 2069,
+				description: "Apply PAY-2069 to invoice",
+				sourceDescription: "Cash received for sales invoice 000003",
+			}),
+			expect.objectContaining({
+				id: 2068,
+				description: "Apply PAY-2068 to invoice",
+				sourceDescription: "Bookkeeping",
+			}),
+		])
+		expect(rows[0]!.description).toBe("Apply PAY-2069 to invoice")
+		expect(select).toHaveBeenCalledTimes(2)
+		const filter = queryFilter(selections[1]!)
+		expect(filter.sql).toContain('"looseleaf_source_documents"."company_id" =')
+		expect(filter.sql).toContain('"canonical_journal_entry_id" in')
+		expect(filter.params).toEqual(["company-a", 2069, 2068])
+	})
+
+	it("leaves manual journal explanations authoritative and excludes them from source lookups", async () => {
+		const { internals, selections } = hydrationFixture([
+			book(1, "Unrelated source explanation"),
+			book(2, "Receipt explanation"),
+		])
+		const result = await internals.hydrateJournalEntries([
+			entry(1, { isManual: true, description: "User-entered manual explanation" }),
+			entry(2),
+		])
+		expect(result[0]).toMatchObject({
+			description: "User-entered manual explanation",
+			sourceDescription: null,
+		})
+		expect(result[1]!.sourceDescription).toBe("Receipt explanation")
+		expect(queryFilter(selections[1]!).params).toEqual(["company-a", 2])
+	})
+
+	it("does not read book records when only manual journals are being hydrated", async () => {
+		const { internals, select } = hydrationFixture([], false)
+		const [result] = await internals.hydrateJournalEntries([entry(1, { isManual: true })])
+		expect(result!.sourceDescription).toBeNull()
+		expect(select).toHaveBeenCalledTimes(1)
+	})
+
+	it("falls back for conflicting, empty, or missing explanations and accepts identical linked text", async () => {
+		const { internals } = hydrationFixture([
+			book(1, "Explanation A"),
+			book(1, "Explanation B"),
+			book(2, "   "),
+			book(3, "Same explanation"),
+			book(3, " Same explanation "),
+		])
+		const result = await internals.hydrateJournalEntries([entry(1), entry(2), entry(3), entry(4)])
+		expect(result.map(row => row.sourceDescription)).toEqual([null, null, "Same explanation", null])
+	})
+
+	it("never projects a different company's book text or crosses company-entry pairs", async () => {
+		const { internals, selections } = hydrationFixture([
+			book(1, "Private company B explanation", "company-b"),
+			book(2, "Wrong company A entry", "company-a"),
+			book(2, "Company B receipt", "company-b"),
+			book(1, "Unrequested company explanation", "company-c"),
+		])
+		const result = await internals.hydrateJournalEntries([
+			entry(1),
+			entry(2, { companyId: "company-b" }),
+		])
+		expect(result.map(row => row.sourceDescription)).toEqual([null, "Company B receipt"])
+		const filter = queryFilter(selections[1]!)
+		expect(filter.params).toEqual(["company-a", 1, "company-b", 2])
+		expect(filter.sql).toContain(" or ")
 	})
 })
