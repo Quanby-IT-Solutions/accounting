@@ -60,8 +60,22 @@ ownership result and dependency. The output contains metadata and catalog
 snapshots, not invoice row payloads. A plan is tied to the exact six-table source
 state and direct provenance; changed rows, owner links or tax catalog snapshots
 invalidate it. First deploy canonical code and drain old processes using the
-retired model. Only then invoke the explicitly reviewed archive-and-retire
-operation with that plan:
+retired model before dropping their tables. While the old runtime is still live,
+preserve evidence with the separately reviewed archive-only operation:
+
+```sh
+pnpm --filter @repo/db retire:invoice-models --expected-database DATABASE_NAME --archive-only --approved-plan /private/path/reviewed-plan.json
+```
+
+Archive-only uses the same source/provenance locks, immutable copy, hash checks,
+and canonical fingerprint checks. It preserves all six live source tables and
+their constraints and returns `status: "archived"`. The audit status is
+`archive-awaiting-cutover`. Identical retries retain archive attribution/time and
+add no duplicate audit event. Changed live records fail closed; an existing
+snapshot is never overwritten even after generating a fresh review plan.
+
+Only after the matching canonical runtime is verified and all older processes
+are drained, invoke the reviewed archive-and-retire operation with that plan:
 
 ```sh
 pnpm --filter @repo/db retire:invoice-models --expected-database DATABASE_NAME --apply --approved-plan /private/path/reviewed-plan.json
@@ -74,9 +88,11 @@ then headers with `RESTRICT`, and compare canonical/journal/batch/book/tax rows
 and constraints before commit. Unexpected incoming foreign keys or other
 dependencies abort; no `CASCADE` is used. All changes roll back on failure.
 The ordinary audit event contains only table counts/hashes and zero financial
-change/backfill indicators, never original business payloads. Ownership of tax
+change/backfill indicators plus the operation status, never original business payloads. Ownership of tax
 computations is not backfilled by this operation. Retrying after successful
 retirement verifies archived hashes without creating another audit event.
+`--archive-only` and `--apply` are mutually exclusive; each requires the expected
+database and approved plan. Neither invokes a migration runner or seed.
 
 Read-only inventory and exact source backups must remain private, outside Git.
 No database host, connection URL, credential, client TIN or raw invoice payload

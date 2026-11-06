@@ -40,8 +40,7 @@ type SourceRow = {
 const digest = (rows: string[]) => createHash("sha256").update(JSON.stringify(rows)).digest("hex")
 const provenance = (row: Pick<SourceRow, "company_id" | "ownership_evidence">) =>
 	JSON.stringify({ companyId: row.company_id, evidence: row.ownership_evidence })
-const reason =
-	"Duplicate invoice model retired; exact source evidence retained for later reconciliation."
+const reason = "Exact duplicate invoice source evidence preserved for later reconciliation."
 
 export class InvoiceRetirementError extends Error {
 	constructor(public readonly code: string) {
@@ -164,11 +163,14 @@ async function fingerprints(client: QueryClient) {
 	return values
 }
 
-async function protectedConstraints(client: QueryClient) {
+async function protectedConstraints(
+	client: QueryClient,
+	tables: readonly string[] = protectedTables
+) {
 	return (
 		await client.query(
 			"SELECT oid::text,conrelid::text,confrelid::text,pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid=ANY(SELECT to_regclass('public.'||name) FROM unnest($1::text[]) name) ORDER BY oid",
-			[[...protectedTables]]
+			[[...tables]]
 		)
 	).rows
 }
@@ -203,12 +205,20 @@ async function verifyArchive(client: QueryClient, expected: SourceState) {
 	}
 }
 
-/** Owns a dedicated connection. Only explicit apply + reviewed source hashes enable writes. */
+/** Owns a dedicated connection. Explicit archive-only preserves live legacy tables. */
 export async function runInvoiceRetirement(
 	client: CommandClient,
-	options: { apply?: boolean; expectedDatabase?: string; approvedSources?: SourceState } = {}
+	options: {
+		apply?: boolean
+		archiveOnly?: boolean
+		expectedDatabase?: string
+		approvedSources?: SourceState
+	} = {}
 ) {
-	if (options.apply && (!options.expectedDatabase || !approvedState(options.approvedSources)))
+	if (options.apply && options.archiveOnly)
+		throw new InvoiceRetirementError("INVOICE_RETIREMENT_MODES_EXCLUSIVE")
+	const mutating = options.apply || options.archiveOnly
+	if (mutating && (!options.expectedDatabase || !approvedState(options.approvedSources)))
 		throw new InvoiceRetirementError("INVOICE_RETIREMENT_REVIEWED_PLAN_REQUIRED")
 	let transaction = false
 	try {
@@ -216,12 +226,12 @@ export async function runInvoiceRetirement(
 		const identity = await client.query<{ name: string }>("SELECT current_database() AS name")
 		if (options.expectedDatabase && identity.rows[0]?.name !== options.expectedDatabase)
 			throw new InvoiceRetirementError("INVOICE_RETIREMENT_TARGET_MISMATCH")
-		await client.query(options.apply ? "BEGIN" : "BEGIN READ ONLY")
+		await client.query(mutating ? "BEGIN" : "BEGIN READ ONLY")
 		transaction = true
 		await client.query("SET LOCAL lock_timeout='3s'")
 		await client.query("SET LOCAL statement_timeout='30s'")
 		await client.query("SET LOCAL search_path=public,pg_catalog")
-		if (!options.apply) {
+		if (!mutating) {
 			const result = await inspectInvoiceRetirement(client)
 			await client.query("COMMIT")
 			transaction = false
@@ -256,11 +266,15 @@ export async function runInvoiceRetirement(
 			"SELECT 1 FROM pg_constraint WHERE contype='f' AND confrelid=ANY(SELECT to_regclass('public.'||name) FROM unnest($1::text[]) name) AND NOT(conrelid=ANY(SELECT to_regclass('public.'||name) FROM unnest($1::text[]) name)) LIMIT 1",
 			[[...LEGACY_INVOICE_TABLES]]
 		)
-		if (dependencies.rows.length)
+		if (!options.archiveOnly && dependencies.rows.length)
 			throw new InvoiceRetirementError("INVOICE_RETIREMENT_EXTERNAL_REFERENCE")
 		const protectedBefore = await fingerprints(client)
 		const constraintsBefore = await protectedConstraints(client)
+		const sourceConstraintsBefore = options.archiveOnly
+			? await protectedConstraints(client, LEGACY_INVOICE_TABLES)
+			: null
 		await client.query(RETIRED_ACCOUNTING_RECORDS_DDL)
+		let archivedRows = 0
 		for (const table of LEGACY_INVOICE_TABLES)
 			for (const row of before.rows[table]!) {
 				const hash = createHash("sha256").update(row.record_json).digest("hex")
@@ -273,10 +287,11 @@ export async function runInvoiceRetirement(
 					JSON.stringify(row.ownership_evidence),
 					reason,
 				]
-				await client.query(
-					"INSERT INTO public.retired_accounting_records(source_table,source_record_id,company_id,record_json,record_data,record_sha256,ownership_evidence,archive_reason,archived_by) VALUES($1,$2,$3,$4::text,$4::text::jsonb,$5,$6::jsonb,$7,current_user) ON CONFLICT(source_table,source_record_id) DO NOTHING",
+				const inserted = await client.query(
+					"INSERT INTO public.retired_accounting_records(source_table,source_record_id,company_id,record_json,record_data,record_sha256,ownership_evidence,archive_reason,archived_by) VALUES($1,$2,$3,$4::text,$4::text::jsonb,$5,$6::jsonb,$7,current_user) ON CONFLICT(source_table,source_record_id) DO NOTHING RETURNING source_record_id",
 					values
 				)
+				archivedRows += inserted.rows.length
 				const same = await client.query(
 					"SELECT 1 FROM public.retired_accounting_records WHERE source_table=$1 AND source_record_id=$2 AND company_id IS NOT DISTINCT FROM $3::text AND record_json=$4 AND record_sha256=$5 AND ownership_evidence=$6::jsonb AND archive_reason=$7",
 					values
@@ -293,24 +308,39 @@ export async function runInvoiceRetirement(
 			"ap_invoice_lines",
 			"ap_invoices",
 		])
-			await client.query(`DROP TABLE public.${table} RESTRICT`)
+			if (!options.archiveOnly) await client.query(`DROP TABLE public.${table} RESTRICT`)
+		if (
+			options.archiveOnly &&
+			(JSON.stringify((await collectSources(client)).sourceState) !==
+				JSON.stringify(before.sourceState) ||
+				JSON.stringify(await protectedConstraints(client, LEGACY_INVOICE_TABLES)) !==
+					JSON.stringify(sourceConstraintsBefore))
+		)
+			throw new InvoiceRetirementError("INVOICE_RETIREMENT_LIVE_SOURCE_CHANGED")
 		if (JSON.stringify(await fingerprints(client)) !== JSON.stringify(protectedBefore))
 			throw new InvoiceRetirementError("INVOICE_RETIREMENT_CANONICAL_DATA_CHANGED")
 		if (JSON.stringify(await protectedConstraints(client)) !== JSON.stringify(constraintsBefore))
 			throw new InvoiceRetirementError("INVOICE_RETIREMENT_CANONICAL_CONSTRAINTS_CHANGED")
-		await client.query(
-			"INSERT INTO public.audit_logs(company_id,user_id,action,module,entity_name,entity_id,activity,new_values) VALUES(NULL,NULL,'create','schema-maintenance','retired_accounting_records','legacy-invoice-models','Archived duplicate invoice models without posting transactions',$1::jsonb)",
-			[
-				JSON.stringify({
-					sourceState: before.sourceState,
-					financialRowsChanged: 0,
-					taxOwnershipBackfilled: 0,
-				}),
-			]
-		)
+		if (!options.archiveOnly || archivedRows > 0)
+			await client.query(
+				"INSERT INTO public.audit_logs(company_id,user_id,action,module,entity_name,entity_id,activity,new_values) VALUES(NULL,NULL,'create','schema-maintenance','retired_accounting_records','legacy-invoice-models','Archived duplicate invoice models without posting transactions',$1::jsonb)",
+				[
+					JSON.stringify({
+						status: options.archiveOnly ? "archive-awaiting-cutover" : "retired",
+						sourceState: before.sourceState,
+						financialRowsChanged: 0,
+						taxOwnershipBackfilled: 0,
+					}),
+				]
+			)
 		await client.query("COMMIT")
 		transaction = false
-		return { status: "retired", applied: true, sourceState: before.sourceState }
+		return {
+			status: options.archiveOnly ? "archived" : "retired",
+			applied: true,
+			archivedRows,
+			sourceState: before.sourceState,
+		}
 	} catch (error) {
 		if (transaction) await client.query("ROLLBACK").catch(() => undefined)
 		throw error instanceof InvoiceRetirementError

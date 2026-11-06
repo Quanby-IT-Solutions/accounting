@@ -69,6 +69,21 @@ test("retirement requires a reviewed apply target/plan before connecting and exp
 	assert.throws(() => parseInvoiceRetirementArguments(["--apply"]), {
 		code: "INVOICE_RETIREMENT_REVIEWED_PLAN_REQUIRED",
 	})
+	assert.throws(() => parseInvoiceRetirementArguments(["--archive-only"]), {
+		code: "INVOICE_RETIREMENT_REVIEWED_PLAN_REQUIRED",
+	})
+	assert.throws(() => parseInvoiceRetirementArguments(["--archive-only", "--apply"]), {
+		code: "INVOICE_RETIREMENT_MODES_EXCLUSIVE",
+	})
+	const archiveOptions = parseInvoiceRetirementArguments([
+		"--archive-only",
+		"--expected-database",
+		"private",
+		"--approved-plan",
+		"reviewed.json",
+	])
+	assert.equal(archiveOptions.archiveOnly, true)
+	assert.equal(archiveOptions.apply, false)
 	assert.throws(() => parseInvoiceRetirementArguments(["--approved-plan", "private.json"]), {
 		code: "INVOICE_RETIREMENT_INVALID_ARGUMENTS",
 	})
@@ -83,6 +98,29 @@ test("retirement requires a reviewed apply target/plan before connecting and exp
 			{ apply: true, expectedDatabase: "private" }
 		),
 		{ code: "INVOICE_RETIREMENT_REVIEWED_PLAN_REQUIRED" }
+	)
+	assert.equal(connected, false)
+	await assert.rejects(
+		runInvoiceRetirement(
+			{
+				async connect() {
+					connected = true
+				},
+			},
+			{ archiveOnly: true, expectedDatabase: "private" }
+		),
+		{ code: "INVOICE_RETIREMENT_REVIEWED_PLAN_REQUIRED" }
+	)
+	await assert.rejects(
+		runInvoiceRetirement(
+			{
+				async connect() {
+					connected = true
+				},
+			},
+			{ archiveOnly: true, apply: true }
+		),
+		{ code: "INVOICE_RETIREMENT_MODES_EXCLUSIVE" }
 	)
 	assert.equal(connected, false)
 	const help = spawnSync(
@@ -175,6 +213,12 @@ test(
 				const plan = await runInvoiceRetirement(new pg.Client(options))
 				const state = { client, options, original, plan }
 				return Object.assign(state, {
+					archive: () =>
+						runInvoiceRetirement(new pg.Client(options), {
+							archiveOnly: true,
+							expectedDatabase: name,
+							approvedSources: state.plan.sourceState,
+						}),
 					apply: () =>
 						runInvoiceRetirement(new pg.Client(options), {
 							apply: true,
@@ -220,6 +264,107 @@ test(
 					null
 				)
 			})
+			await t.test(
+				"archive-only preserves all six live tables and exactly seven source rows, and later retirement reuses the archive",
+				async () => {
+					const f = await fixture()
+					await f.client.query("DELETE FROM ar_payments; DELETE FROM ar_credit_memos")
+					f.original.ar_payments = []
+					f.original.ar_credit_memos = []
+					f.plan = await runInvoiceRetirement(new pg.Client(f.options))
+					const result = await f.archive()
+					assert.equal(result.status, "archived")
+					assert.equal(result.applied, true)
+					assert.equal(result.archivedRows, 7)
+					await stillLive(f)
+					for (const table of LEGACY_INVOICE_TABLES) {
+						assert.deepEqual(
+							(
+								await f.client.query(
+									`SELECT row_to_json(t)::text AS value FROM ${table} t ORDER BY id`
+								)
+							).rows.map(r => r.value),
+							f.original[table]
+						)
+						assert.deepEqual(
+							(
+								await f.client.query(
+									"SELECT record_json FROM retired_accounting_records WHERE source_table=$1 ORDER BY(source_record_id)::integer",
+									[table]
+								)
+							).rows.map(r => r.record_json),
+							f.original[table]
+						)
+					}
+					const snapshots = async () =>
+						(
+							await f.client.query(
+								"SELECT row_to_json(t)::text AS value FROM retired_accounting_records t ORDER BY source_table,source_record_id"
+							)
+						).rows
+					const originalArchive = await snapshots()
+					await assert.rejects(
+						f.client.query("UPDATE retired_accounting_records SET archive_reason=archive_reason"),
+						{ code: "55000" }
+					)
+					assert.equal((await f.archive()).archivedRows, 0)
+					assert.deepEqual(await snapshots(), originalArchive)
+					assert.equal(
+						(await f.client.query("SELECT count(*)::int AS count FROM audit_logs")).rows[0].count,
+						1
+					)
+					assert.equal(
+						(await f.client.query("SELECT new_values->>'status' AS status FROM audit_logs")).rows[0]
+							.status,
+						"archive-awaiting-cutover"
+					)
+					assert.equal((await f.apply()).status, "retired")
+					assert.deepEqual(await snapshots(), originalArchive)
+					for (const table of LEGACY_INVOICE_TABLES)
+						assert.equal(
+							(await f.client.query("SELECT to_regclass($1) AS relation", [table])).rows[0]
+								.relation,
+							null
+						)
+					assert.deepEqual(
+						(
+							await f.client.query(
+								"SELECT new_values->>'status' AS status FROM audit_logs ORDER BY id"
+							)
+						).rows.map(r => r.status),
+						["archive-awaiting-cutover", "retired"]
+					)
+				}
+			)
+			await t.test(
+				"changed live sources cannot overwrite an archive-only snapshot even after a fresh review",
+				async () => {
+					const f = await fixture()
+					await f.archive()
+					const archive = (
+						await f.client.query(
+							"SELECT record_json FROM retired_accounting_records WHERE source_table='ap_invoices' AND source_record_id='1'"
+						)
+					).rows[0].record_json
+					await f.client.query("UPDATE ap_invoices SET total_amount=130001 WHERE id=1")
+					await assert.rejects(f.archive(), { code: "INVOICE_RETIREMENT_SOURCE_CHANGED" })
+					f.plan = await runInvoiceRetirement(new pg.Client(f.options))
+					await assert.rejects(f.archive(), { code: "INVOICE_RETIREMENT_ARCHIVE_CONFLICT" })
+					assert.equal(
+						(
+							await f.client.query(
+								"SELECT record_json FROM retired_accounting_records WHERE source_table='ap_invoices' AND source_record_id='1'"
+							)
+						).rows[0].record_json,
+						archive
+					)
+					await stillLive(f)
+					assert.equal(
+						(await f.client.query("SELECT count(*)::int AS count FROM audit_logs")).rows[0].count,
+						1
+					)
+				}
+			)
 			await t.test("conflicting direct ownership links block all changes", async () => {
 				const f = await fixture()
 				await f.client.query(
@@ -285,7 +430,7 @@ test(
 						r => r.sourceTable === "ap_invoices" && r.sourceRecordId === "1"
 					).evidence
 					await f.client.query(
-						"INSERT INTO retired_accounting_records(source_table,source_record_id,company_id,record_json,record_data,record_sha256,ownership_evidence,archive_reason,archived_by,archived_at) VALUES('ap_invoices','1','owner-a',$1::text,$1::text::jsonb,$2,$3::jsonb,'Duplicate invoice model retired; exact source evidence retained for later reconciliation.','original-operator','2020-01-01T00:00:00Z')",
+						"INSERT INTO retired_accounting_records(source_table,source_record_id,company_id,record_json,record_data,record_sha256,ownership_evidence,archive_reason,archived_by,archived_at) VALUES('ap_invoices','1','owner-a',$1::text,$1::text::jsonb,$2,$3::jsonb,'Exact duplicate invoice source evidence preserved for later reconciliation.','original-operator','2020-01-01T00:00:00Z')",
 						[raw, hash, JSON.stringify(evidence)]
 					)
 					assert.equal((await f.apply()).applied, true)
@@ -385,6 +530,7 @@ test(
 					assert.deepEqual(Object.keys(audit[0].new_values).sort(), [
 						"financialRowsChanged",
 						"sourceState",
+						"status",
 						"taxOwnershipBackfilled",
 					])
 					assert.equal((await f.apply()).applied, false)
