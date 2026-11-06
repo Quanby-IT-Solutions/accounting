@@ -206,6 +206,7 @@ import {
 	pdfBlobFromBytes as pdf1701BlobFromBytes,
 	pdfDataUrlFromBytes as pdf1701DataUrlFromBytes,
 } from "./1701-pdf"
+import { useBir1701Prefill } from "./1701-prefill"
 import { Bir1701AFormModal } from "./1701a-form-modal"
 import {
 	calculateAggregatePayable as calculate1701AAggregatePayable,
@@ -578,6 +579,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	const [preview1700Source, setPreview1700Source] = useState(BIR_1700_TEMPLATE_URL)
 	const [preview1700Error, setPreview1700Error] = useState<string | null>(null)
 	const [form1701, setForm1701] = useState<Bir1701FormData>(() => createBlankBir1701Form())
+	const prefill1701 = useBir1701Prefill(form1701, setForm1701, prefillMutation.mutateAsync)
 	const records1701: Bir1701Record[] = savedRecords("1701", createBlankBir1701Form)
 	const [is1701Open, setIs1701Open] = useState(false)
 	const [editing1701RecordId, setEditing1701RecordId] = useState<string | null>(null)
@@ -1247,7 +1249,11 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		let active = true
 		const timer = window.setTimeout(() => {
 			setPreview1701Error(null)
-			void buildFilledBir1701(form1701, template1701Bytes)
+			void buildFilledBir1701(
+				form1701,
+				template1701Bytes,
+				prefill1701.loading || Boolean(prefill1701.error)
+			)
 				.then(pdfBytes => {
 					if (active) setPreview1701Source(pdf1701DataUrlFromBytes(pdfBytes))
 				})
@@ -1264,7 +1270,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 			active = false
 			window.clearTimeout(timer)
 		}
-	}, [form1701, is1701Open, template1701Bytes])
+	}, [form1701, is1701Open, template1701Bytes, prefill1701.loading, prefill1701.error])
 
 	useEffect(() => {
 		if (!is1701AOpen || !template1701ABytes) return
@@ -1631,7 +1637,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	}
 
 	function openCreate1701Form() {
-		setForm1701(createBlankBir1701Form())
+		prefill1701.start(createBlankBir1701Form())
 		setEditing1701RecordId(null)
 		setPreview1701Source(BIR_1701_TEMPLATE_URL)
 		setPreview1701Error(null)
@@ -1639,7 +1645,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	}
 
 	function openEdit1701Form(record: Bir1701Record) {
-		setForm1701(structuredClone(record.data))
+		prefill1701.start(structuredClone(record.data), true)
 		setEditing1701RecordId(record.id)
 		setPreview1701Source(BIR_1701_TEMPLATE_URL)
 		setPreview1701Error(null)
@@ -1649,6 +1655,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	function close1701Form(open: boolean) {
 		setIs1701Open(open)
 		if (!open) {
+			prefill1701.close()
 			setPreview1701Source(BIR_1701_TEMPLATE_URL)
 			setPreview1701Error(null)
 		}
@@ -2131,17 +2138,25 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	}
 
 	async function save1701Record() {
+		if (prefill1701.loading) return
 		await saveCurrentDraft(
 			form1701,
 			editing1701RecordId,
 			BIR_1701_TEMPLATE_URL,
 			validateBir1701Form(form1701),
-			() => setIs1701Open(false)
+			() => close1701Form(false)
 		)
 	}
 
 	async function downloadFilled1701Pdf() {
-		const validationErrors = validateBir1701Form(form1701)
+		if (prefill1701.loading) return
+		if (prefill1701.error) {
+			toast.error(
+				"Reload company sources before downloading a filled return. The last source refresh failed."
+			)
+			return
+		}
+		const validationErrors = validateBir1701Form(form1701, true)
 		if (Object.keys(validationErrors).length > 0) {
 			toast.error("Correct the highlighted 1701 fields before downloading.", {
 				position: "top-center",
@@ -3106,7 +3121,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 											<td className="px-4 py-4 align-top">{record.data.taxpayerTin}</td>
 											<td className="px-4 py-4 align-top">{record.data.year}</td>
 											<td className="px-4 py-4 text-right align-top">
-												PHP {format1701Amount(calculate1701AggregatePayable(record.data))}
+												{Object.keys(validateBir1701Form(record.data, true)).length ? "Pending review" : `PHP ${format1701Amount(calculate1701AggregatePayable(record.data))}`}
 											</td>
 											<td className="px-4 py-4 align-top">
 												<Badge variant={record.status === "Draft" ? "secondary" : "default"}>
@@ -3583,7 +3598,11 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					open={is1701Open}
 					editing={Boolean(editing1701RecordId)}
 					form={form1701}
-					onFormChange={setForm1701}
+					onFormChange={prefill1701.change}
+					sourceLoading={prefill1701.loading}
+					sourceError={prefill1701.error}
+					sourcePeriodChanged={prefill1701.periodChanged}
+					onReloadSources={() => void prefill1701.refresh()}
 					onOpenChange={close1701Form}
 					onSave={save1701Record}
 					onDownload={() => void downloadFilled1701Pdf()}

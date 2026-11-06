@@ -1,4 +1,4 @@
-import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
+import { degrees, PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
 
 import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
 import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
@@ -16,6 +16,7 @@ import {
 	calculateSummary,
 	calculateTaxRelief,
 	ORDINARY_DEDUCTION_LABELS,
+	validateBir1701Form,
 	type Bir1701FormData,
 	type Party,
 } from "./1701-model"
@@ -235,6 +236,53 @@ function text(
 		size: fitted.size,
 		maxWidth: width - 4,
 	})
+}
+
+/** Long registered contact fields use their full printed area, without truncation. */
+function longRegisteredText(
+	page: PDFPage,
+	font: PDFFont,
+	value: string,
+	rows: readonly { left: number; right: number; fieldBottom: number }[],
+	label: string
+) {
+	const source = clean(value).trim().replace(/\s+/g, " ").toUpperCase()
+	if (!source) return
+	for (let size = 7; size >= 4.5; size -= 0.25) {
+		let remaining = source
+		const lines: string[] = []
+		for (const row of rows) {
+			if (!remaining) break
+			const width = row.right - row.left - 5
+			let end = remaining.length
+			while (end > 0 && font.widthOfTextAtSize(remaining.slice(0, end), size) > width) end--
+			if (!end) break
+			if (end < remaining.length) {
+				const wordBreak = remaining.lastIndexOf(" ", end)
+				if (wordBreak > 0) end = wordBreak
+			}
+			lines.push(remaining.slice(0, end))
+			remaining = remaining.slice(end).trimStart()
+		}
+		if (remaining) continue
+		for (const [index, line] of lines.entries()) {
+			const row = rows[index]!
+			const y = baseline(font, size, row.fieldBottom)
+			// Clear only the value interior; the outer field rules and nearby TIN/ZIP stay intact.
+			page.drawRectangle({
+				x: row.left + 1,
+				y: y - 1,
+				width: row.right - row.left - 2,
+				height: font.heightAtSize(size) + 2,
+				color: rgb(1, 1, 1),
+			})
+			page.drawText(line, { x: row.left + 2.5, y, font, size })
+		}
+		return
+	}
+	throw new Error(
+		`${label} cannot fit in the printed field without losing text. The full registered value has been preserved in the form.`
+	)
 }
 
 function characters(
@@ -469,7 +517,8 @@ function drawReturnChoices(page: PDFPage, font: PDFFont, data: Bir1701FormData) 
 		"trust": [363.3, 376.3],
 		"compensation-earner": [429.4, 442.4],
 	} as const
-	check(page, font, true, types[data.taxpayerType][0], types[data.taxpayerType][1], 165.8)
+	const taxpayerType = data.taxpayerType && types[data.taxpayerType]
+	if (taxpayerType) check(page, font, true, taxpayerType[0], taxpayerType[1], 165.8)
 	const atcBoxes: Record<string, [number, number, number]> = {
 		II012: [152.2, 165.2, 177],
 		II014: [294.2, 307.2, 177],
@@ -537,16 +586,17 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 		[{ left: 14.88, right: 598.2, columns: 40, fieldBottom: 226.94 }],
 		{ size: 7.5, bottomGap: 2.35 }
 	)
-	drawPdfCharacterRows(
-		page,
-		font,
-		data.registeredAddress,
-		[
-			{ left: 14.88, right: 598.2, columns: 40, fieldBottom: 253.18 },
-			{ left: 14.88, right: 447.79, columns: 30, fieldBottom: 269.21 },
-		],
-		{ size: 7, bottomGap: 2.35 }
-	)
+	const addressRows = [
+		{ left: 14.88, right: 598.2, columns: 40, fieldBottom: 253.18 },
+		{ left: 14.88, right: 447.79, columns: 30, fieldBottom: 269.21 },
+	]
+	if (clean(data.registeredAddress).trim().length > 70)
+		longRegisteredText(page, font, data.registeredAddress, addressRows, "Registered address")
+	else
+		drawPdfCharacterRows(page, font, data.registeredAddress, addressRows, {
+			size: 7,
+			bottomGap: 2.35,
+		})
 	characters(
 		page,
 		font,
@@ -566,7 +616,15 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 		[{ left: 14.88, right: 126.62, columns: 8, fieldBottom: 295.49 }],
 		{ size: 7, bottomGap: 2.35 }
 	)
-	textInCells(page, font, data.emailAddress, EMAIL_CELLS, 295.49)
+	if (clean(data.emailAddress).trim().length > EMAIL_CELLS.length)
+		longRegisteredText(
+			page,
+			font,
+			data.emailAddress,
+			[{ left: EMAIL_CELLS[0]![0], right: EMAIL_CELLS.at(-1)![1], fieldBottom: 295.49 }],
+			"Registered email"
+		)
+	else textInCells(page, font, data.emailAddress, EMAIL_CELLS, 295.49)
 	drawPdfCharacterRows(
 		page,
 		font,
@@ -590,7 +648,8 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 		"legally-separated": [413, 426],
 		"widowed": [517.2, 530.2],
 	} as const
-	check(page, font, true, civilBoxes[data.civilStatus][0], civilBoxes[data.civilStatus][1], 342.8)
+	const civilStatus = data.civilStatus && civilBoxes[data.civilStatus]
+	if (civilStatus) check(page, font, true, civilStatus[0], civilStatus[1], 342.8)
 	check(page, font, data.spouseHasIncome === "yes", 193.6, 206.6, 359.7)
 	check(page, font, data.spouseHasIncome === "no", 259.4, 272.4, 359.7)
 	centeredCheck(page, font, data.filingStatus === "joint", [438.48, 352.8, 451.2, 364.08])
@@ -710,7 +769,8 @@ function drawSpouseChoices(page: PDFPage, font: PDFFont, data: Bir1701FormData) 
 		"trust": [437.5, 450.5],
 		"compensation-earner": [437.5, 450.5],
 	} as const
-	check(page, font, true, types[data.spouseType][0], types[data.spouseType][1], 136.2)
+	const spouseType = data.spouseType && types[data.spouseType]
+	if (spouseType) check(page, font, true, spouseType[0], spouseType[1], 136.2)
 	const atcBoxes: Record<string, [number, number, number]> = {
 		II012: [152.2, 165.2, 149.3],
 		II014: [294.2, 307.2, 149.3],
@@ -777,8 +837,11 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 	const employerBottoms = [385.85, 417.77]
 	for (const [index, employer] of data.employers.entries()) {
 		const bottom = employerBottoms[index]!
-		check(page, font, employer.owner === "taxpayer", 30.5, 43.5, bottom - 10)
-		check(page, font, employer.owner === "spouse", 30.5, 43.5, bottom)
+		const supplied = Boolean(
+			employer.name || employer.tin || employer.compensationIncome || employer.taxWithheld
+		)
+		check(page, font, supplied && employer.owner === "taxpayer", 30.5, 43.5, bottom - 10)
+		check(page, font, supplied && employer.owner === "spouse", 30.5, 43.5, bottom)
 		drawPdfCharacterRows(
 			page,
 			font,
@@ -1053,7 +1116,11 @@ function drawPageFour(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 	text(page, font, data.taxpayerCredits.otherDescription, 168, 154, 431.69, 5.5)
 }
 
-export async function buildFilledBir1701(data: Bir1701FormData, template?: ArrayBuffer) {
+export async function buildFilledBir1701(
+	data: Bir1701FormData,
+	template?: ArrayBuffer,
+	unconfirmed = false
+) {
 	assertValidBirAmounts(data, true)
 	let bytes: ArrayBuffer
 	if (template) {
@@ -1074,6 +1141,26 @@ export async function buildFilledBir1701(data: Bir1701FormData, template?: Array
 	drawPageTwo(pdf.getPage(1), font, data)
 	drawPageThree(pdf.getPage(2), font, data)
 	drawPageFour(pdf.getPage(3), font, data)
+	if (unconfirmed || Object.keys(validateBir1701Form(data, true)).length > 0) {
+		for (const page of pdf.getPages()) {
+			page.drawText("UNCONFIRMED DRAFT", {
+				x: 78,
+				y: 390,
+				size: 36,
+				font,
+				rotate: degrees(35),
+				color: rgb(0.65, 0.1, 0.1),
+				opacity: 0.25,
+			})
+			page.drawText("UNCONFIRMED DRAFT - NOT REVIEWED FOR FILING", {
+				x: 120,
+				y: PAGE_HEIGHT - 12,
+				size: 8,
+				font,
+				color: rgb(0.65, 0.1, 0.1),
+			})
+		}
+	}
 	return pdf.save()
 }
 

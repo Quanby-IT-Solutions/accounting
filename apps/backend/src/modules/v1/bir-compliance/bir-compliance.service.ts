@@ -42,10 +42,16 @@ import {
 	users,
 } from "@repo/db/schema"
 
-import { isPlatformAdministrator } from "@/common/security/actor-policy"
+import {
+	canWriteCompanyAccounting,
+	isPlatformAdministrator,
+	requireCompanyActor,
+} from "@/common/security/actor-policy"
 import { requireLiveCompanyProfile } from "@/common/security/company-readiness"
+import { assertActionPageAccess } from "@/common/security/page-access"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
+import { annual1701Year, loadAnnual1701Ledger, wholePesoBookIncome } from "./bir-1701-prefill"
 import {
 	SUPPORTED_BIR_FORMS,
 	validateBirFormMetadata,
@@ -1377,6 +1383,7 @@ export class BirComplianceService {
 			input.periodEnd,
 			input.formType === "2550Q" || input.formType === "2551Q"
 		)
+		if (input.formType === "1701") return this.prefill1701(input, actorId)
 		const workspace = await this.resolveWorkspace(actorId)
 		const company = await this.getCompany(workspace.companyId)
 		this.assertRegisteredForm(company, input.formType, actorId, workspace.quanbyBirAdmin)
@@ -1513,6 +1520,93 @@ export class BirComplianceService {
 			throw new BadRequestException("Unsupported automatic BIR form type.")
 		}
 		return { supported: true, reason: null, reportRun: report, formData }
+	}
+
+	private async prefill1701(
+		input: FormPrefillInput,
+		actorId: string
+	): Promise<V1Outputs["birForms"]["prefill"]> {
+		const actor = await requireCompanyActor(actorId)
+		const year = annual1701Year(input.periodStart, input.periodEnd)
+		if (input.branchId !== undefined)
+			throw new BadRequestException(
+				"1701 annual autofill requires consolidated company books, not a branch-specific return."
+			)
+		if (input.reportRunId !== undefined)
+			throw new BadRequestException(
+				"1701 annual autofill cannot use an unrelated sales-tax report."
+			)
+		return this.db.transaction(
+			async tx => {
+				const [current] = await tx
+					.select()
+					.from(users)
+					.where(and(eq(users.id, actorId), eq(users.companyId, actor.companyId)))
+					.limit(1)
+				if (!current || current.isSuspended || current.lockedAt || current.mustChangePassword)
+					throw new ForbiddenException("The active company account is unavailable.")
+				if (!canWriteCompanyAccounting(current))
+					throw new ForbiddenException(
+						"Company accounting access is required for income-tax autofill."
+					)
+				await assertActionPageAccess(current, { routes: ["/accounting/bir-forms"] }, {})
+				if (!current.isAdmin && current.branchId !== null)
+					throw new ForbiddenException(
+						"Consolidated annual income-tax autofill requires company-wide accounting access."
+					)
+				const [company] = await tx
+					.select()
+					.from(companies)
+					.where(eq(companies.id, actor.companyId))
+					.limit(1)
+				if (!company) throw new NotFoundException("Company workspace not found.")
+				this.assertRegisteredForm(
+					company,
+					"1701",
+					actorId,
+					current.isAdmin && current.email?.trim().toLowerCase() === "admin@quanby.com"
+				)
+				const sourceReview = await loadAnnual1701Ledger(
+					tx,
+					company.id,
+					input.periodStart,
+					input.periodEnd
+				)
+				const formData: Record<string, unknown> = {
+					year: String(year),
+					taxpayerTin: birTinWithBranch(company),
+					taxpayerName: company.legalName,
+					taxpayerRdoCode: company.rdoCode,
+					registeredAddress: company.businessAddress,
+					zipCode: company.zipCode,
+					emailAddress: company.registeredEmail,
+					taxpayerContactNumber: company.registeredPhone,
+				}
+				for (const [field, value] of Object.entries(formData)) {
+					if (field !== "year" && !String(value ?? "").trim())
+						sourceReview.unresolvedFields.push({
+							field,
+							reason: "This registered company-profile field has not been supplied or is invalid.",
+						})
+				}
+				if (sourceReview.status === "available")
+					formData.taxpayerReconciliation = { netIncomePerBooks: wholePesoBookIncome(sourceReview) }
+				else
+					sourceReview.unresolvedFields.push({
+						field: "taxpayerReconciliation.netIncomePerBooks",
+						reason: "Validated annual book income is unavailable; no nil return is assumed.",
+					})
+				return {
+					supported: true,
+					reason:
+						"Partial autofill from the saved company profile and posted books. Review unresolved facts before preparing or filing the return.",
+					reportRun: null,
+					formData,
+					sourceReview,
+				}
+			},
+			{ isolationLevel: "repeatable read", accessMode: "read only" }
+		)
 	}
 
 	private async prepareLinked0605Form(
