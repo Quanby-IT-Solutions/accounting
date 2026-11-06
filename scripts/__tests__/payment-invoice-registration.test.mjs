@@ -137,6 +137,7 @@ async function mount({
 	now,
 	paymentRows,
 	customers = [],
+	initialSearch = "",
 } = {}) {
 	let cursor = 0,
 		effectCursor = 0,
@@ -202,7 +203,7 @@ async function mount({
 			react,
 			"next/navigation": {
 				useRouter: () => ({ replace() {}, push() {} }),
-				useSearchParams: () => new URLSearchParams(),
+				useSearchParams: () => new URLSearchParams(initialSearch ? { search: initialSearch } : {}),
 			},
 			"@/core/lib/app-access": {
 				canAccessAnyCapability: () => true,
@@ -237,7 +238,10 @@ async function mount({
 				getAccountingCategorySlug: () => "sales",
 			},
 			"@/features/payments/api/use-payments": {
-				usePaymentsQuery: () => q(records),
+				usePaymentsQuery: input => {
+					requests.push({ paymentList: input })
+					return q(records)
+				},
 				usePaymentQuery: id => q(state.detailData ?? records.find(item => item.id === id)),
 				useCreatePaymentMutation: mutation,
 				useReversePaymentMutation: mutation,
@@ -704,4 +708,15 @@ test("historical bank collections cannot keep a generated provider label as sour
 	await page.click("Create Payment")
 	assert.equal(page.mutations[0].bankName, "Source Bank")
 	assert.equal(page.mutations[0].receivedDate, "2025-01-06")
+})
+
+test("canonical receivable links filter existing receipts without opening or creating a collection", async () => {
+	const page = await mount({ initialSearch: "TXN-canonical/503" })
+	assert.equal(page.control("payments-search").props.search, "TXN-canonical/503")
+	assert.equal(
+		page.requests.filter(request => request.paymentList).at(-1).paymentList.search,
+		"TXN-canonical/503"
+	)
+	assert.equal(page.control("payment-received-date"), undefined)
+	assert.equal(page.mutations.length, 0)
 })

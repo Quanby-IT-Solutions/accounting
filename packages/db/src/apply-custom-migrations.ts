@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs"
 import { sql } from "drizzle-orm"
 
 import { createDBClient } from "./client.js"
+import { RETIRED_ACCOUNTING_RECORDS_DDL } from "./invoice-retirement.js"
 import { adaptInvoiceTableSql } from "./invoice-schema.js"
 
 // Keep reviewed historical SQL intact while executing its physical identifiers
@@ -11,6 +12,10 @@ function compatibleSql(file: URL, encoding: "utf8") {
 }
 
 const db = createDBClient()
+
+// Fresh explicit bootstrap installs evidence guards too; this does not retire
+// source tables or archive/backfill records. Application startup never runs it.
+await db.execute(sql.raw(RETIRED_ACCOUNTING_RECORDS_DDL))
 
 await db.execute(
 	sql.raw(

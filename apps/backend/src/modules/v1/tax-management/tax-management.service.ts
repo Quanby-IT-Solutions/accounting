@@ -1,26 +1,37 @@
 import {
 	BadRequestException,
 	ConflictException,
+	ForbiddenException,
 	Injectable,
 	NotFoundException,
 } from "@nestjs/common"
-import { and, asc, desc, eq, gte, ilike, inArray, lt, or } from "drizzle-orm"
+import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm"
 
-import { createDBClient } from "@repo/db/client"
+import { createDBClient, type DBClient } from "@repo/db/client"
 import {
-	apInvoiceLines,
-	apInvoices,
-	arInvoiceLines,
-	arInvoices,
+	apSupplierInvoiceLines,
 	auditLogs,
+	chartOfAccounts,
 	financeChartAccounts,
 	glJournalEntries,
+	salesInvoiceLines,
 	taxComputationRecords,
 	taxScheduleTemplates,
 	taxTypes,
+	users,
 } from "@repo/db/schema"
 
+import { parsePhilippineBusinessDate } from "@/common/dates/philippine-business-date"
+import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
+import { assertActionPageAccess } from "@/common/security/page-access"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
+
+import {
+	canonicalTaxSources,
+	rows,
+	type CanonicalTaxSource,
+	type TaxSourceScope,
+} from "./canonical-tax-sources"
 
 type TaxTypeOutput = V1Outputs["taxManagement"]["taxTypes"]["list"][number]
 type TaxTypeListInput = NonNullable<V1Inputs["taxManagement"]["taxTypes"]["list"]>
@@ -52,24 +63,149 @@ type TaxComputationRow = typeof taxComputationRecords.$inferSelect
 type TaxApplicability = TaxTypeOutput["applicability"]
 type TaxComputationStatus = TaxComputationOutput["status"]
 
-type TaxSourceLine = {
-	source: TaxValidationIssueOutput["source"]
-	invoiceId: number
-	invoiceNo: string
-	lineId: number
-	lineNo: number
-	accountCode: string | null
-	taxTypeId: number | null
-	lineTotal: string
-	period: string
-}
-
-const AP_COMPUTATION_STATUSES = ["Pending", "Matched", "For Payment", "Paid"] as const
-const AR_COMPUTATION_STATUSES = ["Sent", "Partially Paid", "Paid", "Overdue"] as const
+type TaxSourceLine = CanonicalTaxSource
 
 @Injectable()
 export class TaxManagementService {
 	private readonly db = createDBClient()
+
+	private async sourceScope(
+		actorId: string,
+		write = false,
+		client: DBClient = this.db
+	): Promise<TaxSourceScope> {
+		const actor = await requireCompanyActor(actorId)
+		const [workspace] = await client
+			.select({
+				branchId: users.branchId,
+				role: users.role,
+				isAdmin: users.isAdmin,
+				isSuspended: users.isSuspended,
+				lockedAt: users.lockedAt,
+				mustChangePassword: users.mustChangePassword,
+			})
+			.from(users)
+			.where(and(eq(users.id, actor.id), eq(users.companyId, actor.companyId)))
+			.limit(1)
+			.for("share")
+		if (!workspace || workspace.isSuspended || workspace.lockedAt || workspace.mustChangePassword)
+			throw new ForbiddenException("The company workspace is unavailable.")
+		const current = { ...actor, ...workspace }
+		await assertActionPageAccess(current, { routes: ["/accounting/tax-management"] }, {})
+		if (write && !canWriteCompanyAccounting(current))
+			throw new ForbiddenException("Accountant or company administrator access is required.")
+		return {
+			companyId: actor.companyId,
+			branchId: current.isAdmin ? null : (workspace.branchId ?? null),
+		}
+	}
+
+	async listSourceLines(
+		input: V1Inputs["taxManagement"]["sourceLines"]["list"],
+		actorId: string
+	): Promise<V1Outputs["taxManagement"]["sourceLines"]["list"]> {
+		const scope = await this.sourceScope(actorId)
+		const { start, end } = this.parseMonthPeriod(input.period)
+		const [lines, accounts] = await Promise.all([
+			canonicalTaxSources(this.db, scope, start, end, input.period, input.applicability ?? "All"),
+			this.db
+				.select({
+					accountCode: chartOfAccounts.accountCode,
+					accountName: chartOfAccounts.accountName,
+				})
+				.from(chartOfAccounts)
+				.where(
+					and(eq(chartOfAccounts.companyId, scope.companyId), eq(chartOfAccounts.isActive, true))
+				)
+				.orderBy(asc(chartOfAccounts.accountCode)),
+		])
+		return { lines, accounts }
+	}
+
+	async assignSourceLine(
+		input: V1Inputs["taxManagement"]["sourceLines"]["assign"],
+		actorId: string
+	) {
+		await this.db.transaction(async tx => {
+			const scope = await this.sourceScope(actorId, true, tx)
+			const [taxType] = await tx
+				.select()
+				.from(taxTypes)
+				.where(eq(taxTypes.id, input.taxTypeId))
+				.limit(1)
+				.for("share")
+			if (!taxType) throw new NotFoundException("Filing tax type was not found.")
+			if (!taxType.isActive || ![input.source, "All"].includes(taxType.applicability))
+				throw new BadRequestException(
+					"Choose an active filing tax type applicable to this invoice."
+				)
+			const accountCode = this.normalizeRequiredAccountCode(input.accountCode)
+			const [account] = await tx
+				.select({ id: chartOfAccounts.id })
+				.from(chartOfAccounts)
+				.where(
+					and(
+						eq(chartOfAccounts.companyId, scope.companyId),
+						eq(chartOfAccounts.accountCode, accountCode),
+						eq(chartOfAccounts.isActive, true)
+					)
+				)
+				.limit(1)
+				.for("share")
+			if (!account)
+				throw new BadRequestException(
+					"Choose an active account from this company’s chart of accounts."
+				)
+			const branch = scope.branchId === null ? sql`true` : sql`i.branch_id=${scope.branchId}`
+			const selected =
+				input.source === "AP"
+					? rows<{ id: number; accountCode: string | null; taxTypeId: number | null }>(
+							await tx.execute(sql`
+				SELECT l.id,l.filing_account_code AS "accountCode",l.filing_tax_type_id AS "taxTypeId" FROM purchase_invoice_line l JOIN purchase_invoice i ON i.id=l.supplier_invoice_id
+				WHERE l.id=${input.lineId} AND i.company_id=${scope.companyId} AND ${branch}
+				AND i.posting_status='posted' AND i.journal_entry_id IS NOT NULL AND i.approval_status='approved'
+				AND (NOT i.historical_record OR (i.historical_facts_confirmed AND i.historical_payable_confirmed AND i.attachment_key IS NOT NULL))
+ AND EXISTS(SELECT 1 FROM gl_journal_entries e WHERE e.id=i.journal_entry_id AND e.company_id=i.company_id AND e.branch_id IS NOT DISTINCT FROM i.branch_id AND e.status='Posted' AND e.source_module='accounts-payable' AND e.source_document_type='ap_supplier_invoice' AND e.source_document_id=i.id::text) FOR UPDATE OF i,l
+			`)
+						)
+					: rows<{ id: number; accountCode: string | null; taxTypeId: number | null }>(
+							await tx.execute(sql`
+				SELECT l.id,l.filing_account_code AS "accountCode",l.filing_tax_type_id AS "taxTypeId" FROM sales_invoice_line l JOIN sales_invoice i ON i.id=l.sales_invoice_id
+				WHERE l.id=${input.lineId} AND i.company_id=${scope.companyId} AND ${branch}
+				AND i.status IN ('posted','partially_paid','paid') AND i.canonical_journal_entry_id IS NOT NULL AND i.posted_at IS NOT NULL
+				AND nullif(btrim(i.invoice_no),'') IS NOT NULL AND (i.record_origin<>'historical' OR (i.historical_facts_confirmed AND i.historical_receivable_confirmed AND i.evidence_type='original_invoice'))
+ AND EXISTS(SELECT 1 FROM gl_journal_entries e WHERE e.id=i.canonical_journal_entry_id AND e.company_id=i.company_id AND e.branch_id IS NOT DISTINCT FROM i.branch_id AND e.status IN ('Posted','Reversed') AND e.source_module='sales-invoice' AND e.source_document_type='sales_invoice' AND e.source_document_id=i.id::text) FOR UPDATE OF i,l
+			`)
+						)
+			if (!selected[0])
+				throw new NotFoundException("Issued invoice line was not found in this company and branch.")
+			const metadata = { filingTaxTypeId: taxType.id, filingAccountCode: accountCode }
+			if (input.source === "AP")
+				await tx
+					.update(apSupplierInvoiceLines)
+					.set(metadata)
+					.where(eq(apSupplierInvoiceLines.id, input.lineId))
+			else
+				await tx
+					.update(salesInvoiceLines)
+					.set(metadata)
+					.where(eq(salesInvoiceLines.id, input.lineId))
+			await tx.insert(auditLogs).values({
+				companyId: scope.companyId,
+				branchId: scope.branchId,
+				userId: actorId,
+				action: "update",
+				module: "tax-management",
+				entityName: input.source === "AP" ? "purchase_invoice_line" : "sales_invoice_line",
+				entityId: String(input.lineId),
+				activity:
+					"Assigned filing classification to an existing canonical invoice line; invoice amounts and posting are unchanged.",
+				oldValues: selected[0],
+				newValues: metadata,
+			})
+		})
+		return { ok: true, lineId: input.lineId }
+	}
 
 	async listTaxTypes(input: TaxTypeListInput): Promise<TaxTypeOutput[]> {
 		const search = input.search?.trim()
@@ -264,8 +400,17 @@ export class TaxManagementService {
 		return { ok: true, id }
 	}
 
-	async listTaxComputations(input: TaxComputationListInput): Promise<TaxComputationOutput[]> {
+	async listTaxComputations(
+		input: TaxComputationListInput,
+		actorId: string
+	): Promise<TaxComputationOutput[]> {
+		const actor = await this.sourceScope(actorId)
+		if (actor.branchId !== null)
+			throw new ForbiddenException(
+				"Company-wide accounting access is required to view tax computations."
+			)
 		const conditions = [
+			eq(taxComputationRecords.companyId, actor.companyId),
 			input.status ? eq(taxComputationRecords.status, input.status) : undefined,
 			input.taxTypeId ? eq(taxComputationRecords.taxTypeId, input.taxTypeId) : undefined,
 			input.period ? eq(taxComputationRecords.period, input.period) : undefined,
@@ -300,9 +445,23 @@ export class TaxManagementService {
 	}
 
 	async createTaxComputation(
-		input: TaxComputationCreateInput
+		input: TaxComputationCreateInput,
+		actorId: string
 	): Promise<TaxComputationCreateOutput> {
-		const taxType = await this.getTaxTypeRow(input.taxTypeId)
+		return this.db.transaction(tx => this.computeTaxComputation(input, actorId, tx), {
+			isolationLevel: "serializable",
+		})
+	}
+
+	private async computeTaxComputation(
+		input: TaxComputationCreateInput,
+		actorId: string,
+		tx: DBClient
+	): Promise<TaxComputationCreateOutput> {
+		const scope = await this.sourceScope(actorId, true, tx)
+		if (scope.branchId !== null)
+			throw new ForbiddenException("Company-wide accounting access is required to compute tax.")
+		const taxType = await this.getTaxTypeRow(input.taxTypeId, tx)
 		if (!taxType.isActive) {
 			throw new BadRequestException(`Tax type ${taxType.code} is inactive.`)
 		}
@@ -312,7 +471,7 @@ export class TaxManagementService {
 			)
 		}
 
-		const activeTemplates = await this.db
+		const activeTemplates = await tx
 			.select()
 			.from(taxScheduleTemplates)
 			.where(
@@ -335,10 +494,12 @@ export class TaxManagementService {
 			)
 		)
 		const sourceLines = await this.listComputationSourceLines(
+			scope,
 			taxType.applicability as TaxApplicability,
 			periodInfo.start,
 			periodInfo.end,
-			input.period
+			input.period,
+			tx
 		)
 
 		let taxableAmount = 0
@@ -347,9 +508,14 @@ export class TaxManagementService {
 
 		for (const line of sourceLines) {
 			const accountCode = this.normalizeAccountCode(line.accountCode)
-			if (!accountCode || !accountCodeSet.has(accountCode)) continue
+			if (accountCode && !accountCodeSet.has(accountCode) && line.taxTypeId !== taxType.id) continue
 
-			if (line.taxTypeId === taxType.id) {
+			if (
+				accountCode &&
+				accountCodeSet.has(accountCode) &&
+				line.taxTypeId === taxType.id &&
+				!line.validationMessage
+			) {
 				taxableAmount += this.toNumber(line.lineTotal)
 				matchedLineCount += 1
 				continue
@@ -362,13 +528,24 @@ export class TaxManagementService {
 				lineId: line.lineId,
 				lineNo: line.lineNo,
 				accountCode,
-				message: line.taxTypeId
-					? `Line tax type does not match ${taxType.code} for account ${accountCode}.`
-					: `Line matches account ${accountCode} but has no assigned tax type.`,
+				message:
+					line.validationMessage ??
+					(accountCode && !accountCodeSet.has(accountCode)
+						? `Filing account ${accountCode} is not included in the active ${taxType.code} template. Review the template and line classification.`
+						: !accountCode
+							? "Assign a filing account and tax type to this canonical invoice line."
+							: line.taxTypeId
+								? `Line tax type does not match ${taxType.code} for account ${accountCode}.`
+								: `Line matches account ${accountCode} but has no assigned tax type.`),
 				expectedTaxTypeId: taxType.id,
 				assignedTaxTypeId: line.taxTypeId ?? null,
 				period: line.period,
 			})
+		}
+		if (validationIssues.length) {
+			throw new BadRequestException(
+				`Review Source Lines before computing: ${validationIssues.length} invoice line(s) need an explicit filing account/tax classification.`
+			)
 		}
 
 		const adjustments = this.normalizeSignedMoney(input.adjustments ?? "0", "Adjustments")
@@ -380,9 +557,29 @@ export class TaxManagementService {
 
 		// VAT / sales breakdown for filing support. Output VAT applies to the sales
 		// (AR) side, input VAT to the purchases (AP) side.
-		const isApSide = taxType.applicability === "AP"
-		const outputVat = isApSide ? "0.00" : computedTax
-		const inputVat = isApSide ? computedTax : "0.00"
+		const matchedLines = sourceLines.filter(
+			line =>
+				line.taxTypeId === taxType.id &&
+				accountCodeSet.has(this.normalizeAccountCode(line.accountCode) ?? "")
+		)
+		const outputVat = matchedLines
+			.reduce((total, line) => total + this.toNumber(line.outputVat), 0)
+			.toFixed(2)
+		const inputVat = matchedLines
+			.reduce((total, line) => total + this.toNumber(line.inputVat), 0)
+			.toFixed(2)
+		// The existing VAT filing catalog has an explicit VAT code. Never substitute
+		// a current rate for a different recorded input/output amount.
+		if (taxType.code === "VAT") {
+			const recorded = taxType.applicability === "AP" ? inputVat : outputVat
+			if (
+				taxType.applicability === "All" ||
+				Math.abs(Number(recorded) - Number(computedTax)) > 0.009
+			)
+				throw new BadRequestException(
+					"The VAT filing rate/base does not reconcile to recorded invoice VAT. Review Source Lines and the filing template before computing."
+				)
+		}
 		const taxableSales = taxableAmount.toFixed(2)
 		const grossSales = input.grossSales
 			? this.normalizeSignedMoney(input.grossSales, "Gross sales")
@@ -398,13 +595,14 @@ export class TaxManagementService {
 		const dueDate = this.parseNullableDate(input.dueDate)
 		const notes = this.normalizeNullableText(input.notes)
 
-		const persisted = await this.db.transaction(async tx => {
+		const persisted = await (async () => {
 			// Prevent duplicate active records for the same period + tax type.
 			const [activeDuplicate] = await tx
 				.select({ id: taxComputationRecords.id, status: taxComputationRecords.status })
 				.from(taxComputationRecords)
 				.where(
 					and(
+						eq(taxComputationRecords.companyId, scope.companyId),
 						eq(taxComputationRecords.period, input.period),
 						eq(taxComputationRecords.taxTypeId, taxType.id),
 						inArray(taxComputationRecords.status, [...ACTIVE_COMPUTATION_STATUSES])
@@ -423,6 +621,7 @@ export class TaxManagementService {
 				.from(taxComputationRecords)
 				.where(
 					and(
+						eq(taxComputationRecords.companyId, scope.companyId),
 						eq(taxComputationRecords.period, input.period),
 						eq(taxComputationRecords.taxTypeId, taxType.id),
 						eq(taxComputationRecords.status, "Draft")
@@ -431,6 +630,8 @@ export class TaxManagementService {
 				.limit(1)
 
 			const values = {
+				companyId: scope.companyId,
+				createdById: actorId,
 				fiscalYear: periodInfo.fiscalYear,
 				taxableAmount: taxableSales,
 				computedTax,
@@ -479,13 +680,18 @@ export class TaxManagementService {
 			}
 
 			return created
-		})
+		})()
 
-		await this.appendAudit({
-			action: "create",
-			entityId: String(persisted.id),
-			activity: `Computed ${taxType.code} tax for ${input.period} (source pull: ${matchedLineCount} line(s) matched, ${validationIssues.length} exception(s)).`,
-		})
+		await this.appendAudit(
+			{
+				companyId: scope.companyId,
+				actorId,
+				action: "create",
+				entityId: String(persisted.id),
+				activity: `Computed ${taxType.code} tax for ${input.period} (source pull: ${matchedLineCount} line(s) matched, ${validationIssues.length} exception(s)).`,
+			},
+			tx
+		)
 
 		return {
 			record: this.mapTaxComputation(persisted, taxType),
@@ -495,9 +701,15 @@ export class TaxManagementService {
 	}
 
 	async setTaxComputationStatus(
-		input: TaxComputationSetStatusInput
+		input: TaxComputationSetStatusInput,
+		actorId: string
 	): Promise<TaxComputationOutput> {
-		const existing = await this.getTaxComputationRow(input.id)
+		const scope = await this.sourceScope(actorId, true)
+		if (scope.branchId !== null)
+			throw new ForbiddenException(
+				"Company-wide accounting access is required to change tax computations."
+			)
+		const existing = await this.getTaxComputationRow(input.id, scope.companyId)
 		const currentStatus = existing.status as TaxComputationStatus
 		const nextStatus = input.status
 
@@ -518,7 +730,7 @@ export class TaxManagementService {
 			updatedAt: now,
 		}
 		let activity = `Tax record moved from ${currentStatus} to ${nextStatus}.`
-		let action: "create" | "update" | "export" = "update"
+		const action = "update" as const
 
 		switch (nextStatus) {
 			case "Draft":
@@ -546,7 +758,7 @@ export class TaxManagementService {
 				changes.filingReference = filingReference
 				changes.filingDate = this.parseNullableDate(input.filingDate) ?? now
 				if (input.journalEntryId) {
-					await this.ensureJournalEntryExists(input.journalEntryId)
+					await this.ensureJournalEntryExists(input.journalEntryId, scope.companyId)
 					changes.journalEntryId = input.journalEntryId
 				}
 				activity = `Filed ${existing.period} tax record (ref ${filingReference}).`
@@ -564,9 +776,10 @@ export class TaxManagementService {
 				}
 				changes.paymentReference = paymentReference
 				changes.paidDate = this.parseNullableDate(input.paidDate) ?? now
-				if (input.treasuryTransactionId) {
-					changes.treasuryTransactionId = input.treasuryTransactionId
-				}
+				if (input.treasuryTransactionId)
+					throw new BadRequestException(
+						"A treasury link requires verified company ownership; enter the actual payment reference instead."
+					)
 				activity = `Paid ${existing.period} tax record (ref ${paymentReference}).`
 				break
 			}
@@ -584,21 +797,41 @@ export class TaxManagementService {
 		const [updated] = await this.db
 			.update(taxComputationRecords)
 			.set(changes)
-			.where(eq(taxComputationRecords.id, input.id))
+			.where(
+				and(
+					eq(taxComputationRecords.id, input.id),
+					eq(taxComputationRecords.companyId, scope.companyId),
+					eq(taxComputationRecords.status, currentStatus)
+				)
+			)
 			.returning()
 
 		if (!updated) {
 			throw new NotFoundException(`Tax computation #${input.id} not found.`)
 		}
 
-		await this.appendAudit({ action, entityId: String(updated.id), activity })
+		await this.appendAudit({
+			companyId: scope.companyId,
+			actorId,
+			action,
+			entityId: String(updated.id),
+			activity,
+		})
 
 		const taxType = await this.getTaxTypeRow(updated.taxTypeId ?? 0)
 		return this.mapTaxComputation(updated, taxType)
 	}
 
-	async amendTaxComputation(input: TaxComputationAmendInput): Promise<TaxComputationOutput> {
-		const original = await this.getTaxComputationRow(input.id)
+	async amendTaxComputation(
+		input: TaxComputationAmendInput,
+		actorId: string
+	): Promise<TaxComputationOutput> {
+		const scope = await this.sourceScope(actorId, true)
+		if (scope.branchId !== null)
+			throw new ForbiddenException(
+				"Company-wide accounting access is required to amend tax computations."
+			)
+		const original = await this.getTaxComputationRow(input.id, scope.companyId)
 		const originalStatus = original.status as TaxComputationStatus
 
 		if (originalStatus !== "Filed" && originalStatus !== "Paid") {
@@ -618,6 +851,8 @@ export class TaxManagementService {
 			const [created] = await tx
 				.insert(taxComputationRecords)
 				.values({
+					companyId: scope.companyId,
+					createdById: actorId,
 					period: original.period,
 					taxTypeId: original.taxTypeId,
 					fiscalYear: original.fiscalYear,
@@ -646,15 +881,26 @@ export class TaxManagementService {
 				throw new ConflictException("Failed to create amended tax record.")
 			}
 
-			await tx
+			const [superseded] = await tx
 				.update(taxComputationRecords)
 				.set({ status: "Amended", updatedAt: now })
-				.where(eq(taxComputationRecords.id, original.id))
+				.where(
+					and(
+						eq(taxComputationRecords.id, original.id),
+						eq(taxComputationRecords.companyId, scope.companyId),
+						eq(taxComputationRecords.status, originalStatus)
+					)
+				)
+				.returning()
+			if (!superseded)
+				throw new ConflictException("The original tax record changed. Reload before amending.")
 
 			return created
 		})
 
 		await this.appendAudit({
+			companyId: scope.companyId,
+			actorId,
 			action: "create",
 			entityId: String(amended.id),
 			activity: `Amended tax record #${original.id} (${taxType.code} ${original.period}) into new draft #${amended.id}.`,
@@ -664,9 +910,11 @@ export class TaxManagementService {
 	}
 
 	async exportTaxComputations(
-		input: TaxComputationExportInput
+		input: TaxComputationExportInput,
+		actorId: string
 	): Promise<TaxComputationExportOutput> {
-		const records = await this.listTaxComputations(input)
+		const actor = await requireCompanyActor(actorId)
+		const records = await this.listTaxComputations(input, actorId)
 		const header = [
 			"Reference No",
 			"Period",
@@ -712,6 +960,8 @@ export class TaxManagementService {
 		const csv = [header.map(value => this.toCsvCell(value)).join(","), ...rows].join("\r\n")
 
 		await this.appendAudit({
+			companyId: actor.companyId,
+			actorId,
 			action: "export",
 			entityId: null,
 			activity: `Exported ${records.length} tax record(s) as filing-support CSV.`,
@@ -757,8 +1007,11 @@ export class TaxManagementService {
 	}
 
 	private mapTaxComputation(row: TaxComputationRow, taxType: TaxTypeRow): TaxComputationOutput {
+		if (!row.companyId)
+			throw new NotFoundException("Tax computation has no verified company owner.")
 		return {
 			id: row.id,
+			companyId: row.companyId,
 			referenceNo: `TAX-${row.period.replace(/-/g, "")}-${taxType.code}-${String(row.id).padStart(4, "0")}`,
 			period: row.period,
 			fiscalYear: row.fiscalYear ?? null,
@@ -832,98 +1085,15 @@ export class TaxManagementService {
 	}
 
 	private async listComputationSourceLines(
+		scope: TaxSourceScope,
 		applicability: TaxApplicability,
 		start: Date,
 		end: Date,
-		period: string
+		period: string,
+		client: DBClient = this.db
 	): Promise<TaxSourceLine[]> {
-		const includeAp = applicability === "AP" || applicability === "All"
-		const includeAr = applicability === "AR" || applicability === "All"
-
-		const [apLines, arLines] = await Promise.all([
-			includeAp ? this.listApSourceLines(start, end, period) : Promise.resolve([]),
-			includeAr ? this.listArSourceLines(start, end, period) : Promise.resolve([]),
-		])
-
-		return [...apLines, ...arLines]
-	}
-
-	private async listApSourceLines(
-		start: Date,
-		end: Date,
-		period: string
-	): Promise<TaxSourceLine[]> {
-		const rows = await this.db
-			.select({
-				invoiceId: apInvoices.id,
-				invoiceNo: apInvoices.invoiceNo,
-				lineId: apInvoiceLines.id,
-				lineNo: apInvoiceLines.lineNo,
-				accountCode: apInvoiceLines.accountCode,
-				taxTypeId: apInvoiceLines.taxTypeId,
-				lineTotal: apInvoiceLines.lineTotal,
-			})
-			.from(apInvoiceLines)
-			.innerJoin(apInvoices, eq(apInvoiceLines.invoiceId, apInvoices.id))
-			.where(
-				and(
-					gte(apInvoices.invoiceDate, start),
-					lt(apInvoices.invoiceDate, end),
-					inArray(apInvoices.status, [...AP_COMPUTATION_STATUSES])
-				)
-			)
-			.orderBy(desc(apInvoices.invoiceDate), asc(apInvoiceLines.lineNo))
-
-		return rows.map(row => ({
-			source: "AP",
-			invoiceId: row.invoiceId,
-			invoiceNo: row.invoiceNo,
-			lineId: row.lineId,
-			lineNo: row.lineNo,
-			accountCode: row.accountCode ?? null,
-			taxTypeId: row.taxTypeId ?? null,
-			lineTotal: row.lineTotal,
-			period,
-		}))
-	}
-
-	private async listArSourceLines(
-		start: Date,
-		end: Date,
-		period: string
-	): Promise<TaxSourceLine[]> {
-		const rows = await this.db
-			.select({
-				invoiceId: arInvoices.id,
-				invoiceNo: arInvoices.invoiceNo,
-				lineId: arInvoiceLines.id,
-				lineNo: arInvoiceLines.lineNo,
-				accountCode: arInvoiceLines.accountCode,
-				taxTypeId: arInvoiceLines.taxTypeId,
-				lineTotal: arInvoiceLines.lineTotal,
-			})
-			.from(arInvoiceLines)
-			.innerJoin(arInvoices, eq(arInvoiceLines.invoiceId, arInvoices.id))
-			.where(
-				and(
-					gte(arInvoices.invoiceDate, start),
-					lt(arInvoices.invoiceDate, end),
-					inArray(arInvoices.status, [...AR_COMPUTATION_STATUSES])
-				)
-			)
-			.orderBy(desc(arInvoices.invoiceDate), asc(arInvoiceLines.lineNo))
-
-		return rows.map(row => ({
-			source: "AR",
-			invoiceId: row.invoiceId,
-			invoiceNo: row.invoiceNo,
-			lineId: row.lineId,
-			lineNo: row.lineNo,
-			accountCode: row.accountCode ?? null,
-			taxTypeId: row.taxTypeId ?? null,
-			lineTotal: row.lineTotal,
-			period,
-		}))
+		if (applicability === "Payroll") return []
+		return canonicalTaxSources(client, scope, start, end, period, applicability)
 	}
 
 	private parseMonthPeriod(period: string, fiscalYear?: string) {
@@ -939,8 +1109,18 @@ export class TaxManagementService {
 		}
 
 		return {
-			start: new Date(Date.UTC(year, month - 1, 1)),
-			end: new Date(Date.UTC(year, month, 1)),
+			start: parsePhilippineBusinessDate(
+				`${year}-${String(month).padStart(2, "0")}-01`,
+				"Period start",
+				new Date(),
+				true
+			),
+			end: parsePhilippineBusinessDate(
+				`${month === 12 ? year + 1 : year}-${String(month === 12 ? 1 : month + 1).padStart(2, "0")}-01`,
+				"Period end",
+				new Date(),
+				true
+			),
 			fiscalYear: fiscalYear?.trim() || String(year),
 		}
 	}
@@ -983,14 +1163,14 @@ export class TaxManagementService {
 				.where(eq(taxComputationRecords.taxTypeId, id))
 				.limit(1),
 			this.db
-				.select({ id: apInvoiceLines.id })
-				.from(apInvoiceLines)
-				.where(eq(apInvoiceLines.taxTypeId, id))
+				.select({ id: apSupplierInvoiceLines.id })
+				.from(apSupplierInvoiceLines)
+				.where(eq(apSupplierInvoiceLines.filingTaxTypeId, id))
 				.limit(1),
 			this.db
-				.select({ id: arInvoiceLines.id })
-				.from(arInvoiceLines)
-				.where(eq(arInvoiceLines.taxTypeId, id))
+				.select({ id: salesInvoiceLines.id })
+				.from(salesInvoiceLines)
+				.where(eq(salesInvoiceLines.filingTaxTypeId, id))
 				.limit(1),
 		])
 
@@ -1001,8 +1181,8 @@ export class TaxManagementService {
 		}
 	}
 
-	private async getTaxTypeRow(id: number) {
-		const [row] = await this.db.select().from(taxTypes).where(eq(taxTypes.id, id)).limit(1)
+	private async getTaxTypeRow(id: number, client: DBClient = this.db) {
+		const [row] = await client.select().from(taxTypes).where(eq(taxTypes.id, id)).limit(1)
 		if (!row) {
 			throw new NotFoundException(`Tax type #${id} not found.`)
 		}
@@ -1022,11 +1202,11 @@ export class TaxManagementService {
 		return row
 	}
 
-	private async getTaxComputationRow(id: number) {
+	private async getTaxComputationRow(id: number, companyId: string) {
 		const [row] = await this.db
 			.select()
 			.from(taxComputationRecords)
-			.where(eq(taxComputationRecords.id, id))
+			.where(and(eq(taxComputationRecords.id, id), eq(taxComputationRecords.companyId, companyId)))
 			.limit(1)
 
 		if (!row) {
@@ -1089,11 +1269,11 @@ export class TaxManagementService {
 		return parsed
 	}
 
-	private async ensureJournalEntryExists(id: number) {
+	private async ensureJournalEntryExists(id: number, companyId: string) {
 		const [row] = await this.db
 			.select({ id: glJournalEntries.id })
 			.from(glJournalEntries)
-			.where(eq(glJournalEntries.id, id))
+			.where(and(eq(glJournalEntries.id, id), eq(glJournalEntries.companyId, companyId)))
 			.limit(1)
 		if (!row) {
 			throw new NotFoundException(`Journal entry #${id} not found.`)
@@ -1108,12 +1288,19 @@ export class TaxManagementService {
 		return text
 	}
 
-	private async appendAudit(entry: {
-		action: "create" | "update" | "export" | "read"
-		entityId: string | null
-		activity: string
-	}) {
-		await this.db.insert(auditLogs).values({
+	private async appendAudit(
+		entry: {
+			companyId: string
+			actorId: string
+			action: "create" | "update" | "export" | "read"
+			entityId: string | null
+			activity: string
+		},
+		client: DBClient = this.db
+	) {
+		await client.insert(auditLogs).values({
+			companyId: entry.companyId,
+			userId: entry.actorId,
 			action: entry.action,
 			module: "tax-management",
 			entityName: "tax_computation_records",

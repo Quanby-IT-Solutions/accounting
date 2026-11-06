@@ -16,21 +16,29 @@ const historicalSql = readFileSync(
 	"utf8"
 )
 
-test("canonical physical invoice names retain stable exports and the active legacy AP/AR ledgers", () => {
+test("canonical physical invoice exports are the sole invoice models", () => {
 	for (const [table, name] of [
 		[schema.salesInvoices, "sales_invoice"],
 		[schema.salesInvoiceLines, "sales_invoice_line"],
 		[schema.apSupplierInvoices, "purchase_invoice"],
 		[schema.apSupplierInvoiceLines, "purchase_invoice_line"],
-		[schema.apInvoices, "ap_invoices"],
-		[schema.apInvoiceLines, "ap_invoice_lines"],
-		[schema.arInvoices, "ar_invoices"],
-		[schema.arInvoiceLines, "ar_invoice_lines"],
-		[schema.arPayments, "ar_payments"],
+		[schema.salesPayments, "sales_payments"],
+		[schema.apVouchers, "ap_vouchers"],
 	])
 		assert.equal(getTableName(table), name)
 	assert.equal(schema.apPayments, undefined)
 	assert.equal(schema.schema.apPayments, undefined)
+	for (const name of [
+		"apInvoices",
+		"apInvoiceLines",
+		"arInvoices",
+		"arInvoiceLines",
+		"arPayments",
+		"arCreditMemos",
+	]) {
+		assert.equal(schema[name], undefined)
+		assert.equal(schema.schema[name], undefined)
+	}
 })
 
 test("historical SQL adaptation changes exact physical identifiers and installs the stable guard without changing archived files", () => {

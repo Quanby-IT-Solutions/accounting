@@ -69,11 +69,12 @@ const text = value =>
 				? ""
 				: String(value)
 
-async function mount(invoices = []) {
+async function mount(invoices = [], initialSearch = "") {
 	const states = [],
 		deps = [],
 		effects = [],
 		creates = [],
+		invoiceInputs = [],
 		approvals = [],
 		posts = [],
 		uploads = []
@@ -118,7 +119,10 @@ async function mount(invoices = []) {
 	})
 	const api = {
 		useApPurchaseOrdersQuery: () => q([]),
-		useApSupplierInvoicesQuery: () => q(invoices),
+		useApSupplierInvoicesQuery: input => {
+			invoiceInputs.push(input)
+			return q(invoices)
+		},
 		useApVouchersQuery: () => q([]),
 		useCreateApPurchaseOrderMutation: () => mutation(),
 		useCreateApVoucherMutation: () => mutation(),
@@ -166,7 +170,7 @@ async function mount(invoices = []) {
 			react,
 			"next/navigation": {
 				useRouter: () => ({ replace() {} }),
-				useSearchParams: () => new URLSearchParams(),
+				useSearchParams: () => new URLSearchParams(initialSearch ? { search: initialSearch } : {}),
 			},
 			"@/core/lib/utils": { getApiUrl: () => "/api" },
 			"@/services/better-auth/auth-client": {
@@ -222,6 +226,7 @@ async function mount(invoices = []) {
 	}
 	const page = {
 		creates,
+		invoiceInputs,
 		approvals,
 		posts,
 		uploads,
@@ -336,4 +341,13 @@ test("historical review requires separate full-payable confirmation and a source
 	assert.equal(page.posts.length, 0)
 	await page.click("Post confirmed purchase invoice")
 	assert.equal(page.posts.length, 1)
+})
+
+test("tax source links filter purchase invoices without creating or posting a purchase", async () => {
+	const page = await mount([], "SOURCE-000042")
+	assert.equal(page.node("ap-search").props.search, "SOURCE-000042")
+	assert.equal(page.invoiceInputs.at(-1).search, "SOURCE-000042")
+	assert.equal(page.creates.length, 0)
+	assert.equal(page.posts.length, 0)
+	assert.ok(!page.all().some(node => node.type === "Dialog" && node.props.open))
 })

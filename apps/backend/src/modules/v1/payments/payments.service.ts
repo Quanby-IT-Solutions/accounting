@@ -28,6 +28,12 @@ import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { DocumentArchiveService } from "@/modules/document-archive/document-archive.service"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 
+import {
+	effectiveInvoiceAmount,
+	formatMoneyCents,
+	type RecordedInvoiceRefund,
+	type RecordedInvoiceReturn,
+} from "./effective-invoice-amount"
 import { paymentCode } from "./payment-code"
 
 type PaymentOutput = V1Outputs["payments"]["list"][number]
@@ -765,27 +771,30 @@ export class PaymentsService {
 				? isNull(salesInvoices.branchId)
 				: eq(salesInvoices.branchId, invoice.branchId)
 		)
-		const returns: { returnAmount: string; linkedRefundId: number | null; reason: string }[] =
-			await tx
-				.select({
-					returnAmount: salesReturns.returnAmount,
-					linkedRefundId: salesReturns.linkedRefundId,
-					reason: salesReturns.reason,
-				})
-				.from(salesReturns)
-				.innerJoin(salesInvoices, eq(salesInvoices.id, salesReturns.salesInvoiceId))
-				.where(
-					and(
-						scope,
-						gt(salesReturns.returnedAt, new Date(0)),
-						isNotNull(salesReturns.reversalJournalEntryId)
-					)
+		const returns: RecordedInvoiceReturn[] = await tx
+			.select({
+				returnAmount: salesReturns.returnAmount,
+				linkedRefundId: salesReturns.linkedRefundId,
+				reason: salesReturns.reason,
+				returnedAt: salesReturns.returnedAt,
+				reversalJournalEntryId: salesReturns.reversalJournalEntryId,
+			})
+			.from(salesReturns)
+			.innerJoin(salesInvoices, eq(salesInvoices.id, salesReturns.salesInvoiceId))
+			.where(
+				and(
+					scope,
+					gt(salesReturns.returnedAt, new Date(0)),
+					isNotNull(salesReturns.reversalJournalEntryId)
 				)
-		const refunds: { id: number; refundAmount: string; reason: string }[] = await tx
+			)
+		const refunds: RecordedInvoiceRefund[] = await tx
 			.select({
 				id: refundTransactions.id,
 				refundAmount: refundTransactions.refundAmount,
 				reason: refundTransactions.reason,
+				refundedAt: refundTransactions.refundedAt,
+				reversalJournalEntryId: refundTransactions.reversalJournalEntryId,
 			})
 			.from(refundTransactions)
 			.innerJoin(salesInvoices, eq(salesInvoices.id, refundTransactions.salesInvoiceId))
@@ -796,25 +805,9 @@ export class PaymentsService {
 					isNotNull(refundTransactions.reversalJournalEntryId)
 				)
 			)
-		const postedReturns = returns.filter(
-			row => !row.reason?.trim().toUpperCase().startsWith("[REJECTED]")
+		return Number(
+			formatMoneyCents(effectiveInvoiceAmount(invoice.netAmount, returns, refunds).effectiveCents)
 		)
-		const pairedRefundIds = new Set(
-			postedReturns.map(row => row.linkedRefundId).filter((id): id is number => id !== null)
-		)
-		const returnTotal = postedReturns.reduce(
-			(total, row) => total + Math.max(toNumber(row.returnAmount), 0),
-			0
-		)
-		const standaloneRefundTotal = refunds.reduce(
-			(total, row) =>
-				total +
-				(pairedRefundIds.has(row.id) || row.reason?.trim().toUpperCase().startsWith("[REJECTED]")
-					? 0
-					: Math.max(toNumber(row.refundAmount), 0)),
-			0
-		)
-		return Math.max(round2(toNumber(invoice.netAmount) - returnTotal - standaloneRefundTotal), 0)
 	}
 
 	private async createPaymentJournal(

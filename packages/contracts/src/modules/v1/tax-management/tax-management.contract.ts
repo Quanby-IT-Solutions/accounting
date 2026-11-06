@@ -3,10 +3,13 @@ import { z } from "zod"
 
 import {
 	AmendTaxComputationSchema,
+	AssignCanonicalTaxSourceSchema,
+	CanonicalTaxSourcesSchema,
 	CreateTaxComputationSchema,
 	CreateTaxTemplateSchema,
 	CreateTaxTypeSchema,
 	ExportTaxComputationsSchema,
+	ListCanonicalTaxSourcesSchema,
 	ListTaxComputationsSchema,
 	ListTaxTemplatesSchema,
 	ListTaxTypesSchema,
@@ -25,6 +28,26 @@ import {
 const TAX_MANAGEMENT_TAG = "Tax Management"
 
 export const taxManagementContract = {
+	sourceLines: {
+		list: oc
+			.route({
+				method: "GET",
+				path: "/tax-management/source-lines",
+				summary: "Review canonical invoice lines for company tax filing",
+				tags: [TAX_MANAGEMENT_TAG],
+			})
+			.input(ListCanonicalTaxSourcesSchema)
+			.output(CanonicalTaxSourcesSchema),
+		assign: oc
+			.route({
+				method: "PATCH",
+				path: "/tax-management/source-lines/classification",
+				summary: "Classify an existing invoice line for tax filing",
+				tags: [TAX_MANAGEMENT_TAG],
+			})
+			.input(AssignCanonicalTaxSourceSchema)
+			.output(z.object({ ok: z.boolean(), lineId: z.number() })),
+	},
 	taxTypes: {
 		list: oc
 			.route({

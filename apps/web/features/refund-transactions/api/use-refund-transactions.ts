@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { orpc } from "@/services/orpc/client"
 import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
+import { invalidateAccountingPostingQueries } from "@/features/accounting-engine/lib/invalidate-accounting-posting-queries"
 
 export type RefundTransaction = V1Outputs["refundTransactions"]["list"][number]
 export type RefundTransactionListInput = V1Inputs["refundTransactions"]["list"]
@@ -15,7 +16,7 @@ export type PostRefundInput = V1Inputs["refundTransactions"]["post"]
 
 async function invalidateRefundQueries(queryClient: ReturnType<typeof useQueryClient>) {
 	await queryClient.invalidateQueries({ queryKey: orpc.refundTransactions.key() })
-	await queryClient.invalidateQueries({ queryKey: orpc.salesInvoices.key() })
+	await invalidateAccountingPostingQueries(queryClient)
 }
 
 export function useRefundTransactionsQuery(input?: RefundTransactionListInput, enabled = true) {

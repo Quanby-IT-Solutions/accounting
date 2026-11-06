@@ -1125,6 +1125,12 @@ export const salesInvoiceLines = createTable(
 			.notNull()
 			.references(() => salesInvoices.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull(),
+		// Filing classification is explicitly assigned; it is separate from the
+		// invoice's VAT treatment and never inferred from a similar tax rate.
+		filingTaxTypeId: t.integer("filing_tax_type_id").references(() => taxTypes.id, {
+			onDelete: "restrict",
+		}),
+		filingAccountCode: t.text("filing_account_code"),
 		productServiceId: t
 			.integer("product_service_id")
 			.references(() => productsServices.id, { onDelete: "set null" }),
@@ -1710,62 +1716,6 @@ export const glJournalEntryLines = createTable(
 )
 
 // ============================================================================
-// ACCOUNTS PAYABLE / RECEIVABLE (restored — source data for Tax Management #26)
-// These tables were defined at commit 815eb06 and dropped in merge bedd2c8 while
-// the AP/AR/Tax backend services that depend on them survived. Restored here as
-// the source ledgers Tax Management pulls taxable lines from.
-// ============================================================================
-
-export const apInvoices = createTable(
-	"ap_invoices",
-	t => ({
-		id: t.serial("id").primaryKey(),
-		invoiceNo: t.text("invoice_no").notNull().unique(),
-		supplierId: t.integer("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
-		poReference: t.text("po_reference"),
-		invoiceDate: t.timestamp("invoice_date", { mode: "date" }),
-		dueDate: t.timestamp("due_date", { mode: "date" }),
-		totalAmount: t.numeric("total_amount", { precision: 16, scale: 2 }).notNull().default("0"),
-		status: t.text("status").notNull().default("Pending"),
-		fiscalYear: t.text("fiscal_year"),
-		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
-		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
-	}),
-	t => [
-		index("ap_invoices_status_idx").on(t.status),
-		index("ap_invoices_supplier_idx").on(t.supplierId),
-		index("ap_invoices_due_date_idx").on(t.dueDate),
-	]
-)
-
-export const apInvoiceLines = createTable(
-	"ap_invoice_lines",
-	t => ({
-		id: t.serial("id").primaryKey(),
-		invoiceId: t
-			.integer("invoice_id")
-			.notNull()
-			.references(() => apInvoices.id, { onDelete: "cascade" }),
-		lineNo: t.integer("line_no").notNull().default(1),
-		description: t.text("description").notNull(),
-		accountCode: t.text("account_code"),
-		taxTypeId: t.integer("tax_type_id").references(() => taxTypes.id, { onDelete: "set null" }),
-		quantity: t.numeric("quantity", { precision: 14, scale: 2 }).notNull().default("0"),
-		unitPrice: t.numeric("unit_price", { precision: 16, scale: 2 }).notNull().default("0"),
-		lineTotal: t.numeric("line_total", { precision: 16, scale: 2 }).notNull().default("0"),
-		remarks: t.text("remarks"),
-		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
-		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
-	}),
-	t => [
-		index("ap_invoice_lines_invoice_idx").on(t.invoiceId),
-		index("ap_invoice_lines_invoice_line_idx").on(t.invoiceId, t.lineNo),
-		index("ap_invoice_lines_account_code_idx").on(t.accountCode),
-		index("ap_invoice_lines_tax_type_idx").on(t.taxTypeId),
-	]
-)
-
-// ============================================================================
 // ACCOUNTS PAYABLE: PO -> SUPPLIER INVOICE -> VOUCHER -> PAYMENT
 // ============================================================================
 
@@ -1878,6 +1828,10 @@ export const apSupplierInvoiceLines = createTable(
 			.notNull()
 			.references(() => apSupplierInvoices.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
+		filingTaxTypeId: t.integer("filing_tax_type_id").references(() => taxTypes.id, {
+			onDelete: "restrict",
+		}),
+		filingAccountCode: t.text("filing_account_code"),
 		description: t.text("description").notNull(),
 		quantity: t.numeric("quantity", { precision: 14, scale: 4 }).notNull().default("0"),
 		unitCost: t.numeric("unit_cost", { precision: 16, scale: 2 }).notNull().default("0"),
@@ -1928,113 +1882,38 @@ export const apVouchers = createTable(
 	]
 )
 
-export const arInvoices = createTable(
-	"ar_invoices",
-	t => ({
-		id: t.serial("id").primaryKey(),
-		invoiceNo: t.text("invoice_no").notNull().unique(),
-		customerId: t.integer("customer_id").references(() => customers.id, { onDelete: "set null" }),
-		memberCustomerName: t.text("member_customer_name").notNull(),
-		creditLimit: t.numeric("credit_limit", { precision: 16, scale: 2 }).notNull().default("0"),
-		invoiceDate: t.timestamp("invoice_date", { mode: "date" }),
-		dueDate: t.timestamp("due_date", { mode: "date" }),
-		paymentTerms: t.text("payment_terms"),
-		totalAmount: t.numeric("total_amount", { precision: 16, scale: 2 }).notNull().default("0"),
-		amountPaid: t.numeric("amount_paid", { precision: 16, scale: 2 }).notNull().default("0"),
-		creditMemoAmount: t
-			.numeric("credit_memo_amount", { precision: 16, scale: 2 })
-			.notNull()
-			.default("0"),
-		status: t.text("status").notNull().default("Draft"),
-		sourceSalesInvoiceId: t
-			.integer("source_sales_invoice_id")
-			.references(() => salesInvoices.id, { onDelete: "set null" }),
-		sourceSalesInvoiceNo: t.text("source_sales_invoice_no"),
-		notes: t.text("notes"),
-		fiscalYear: t.text("fiscal_year"),
-		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
-		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
-	}),
-	t => [
-		index("ar_invoices_status_idx").on(t.status),
-		index("ar_invoices_customer_idx").on(t.customerId),
-		index("ar_invoices_due_date_idx").on(t.dueDate),
-		index("ar_invoices_fiscal_year_idx").on(t.fiscalYear),
-	]
-)
+// ============================================================================
+// Retired source evidence is immutable and never serves as an invoice ledger.
+// Canonical accounting APIs must not use it as transaction/posting input.
+// ============================================================================
 
-export const arInvoiceLines = createTable(
-	"ar_invoice_lines",
+export const retiredAccountingRecords = createTable(
+	"retired_accounting_records",
 	t => ({
-		id: t.serial("id").primaryKey(),
-		invoiceId: t
-			.integer("invoice_id")
-			.notNull()
-			.references(() => arInvoices.id, { onDelete: "cascade" }),
-		lineNo: t.integer("line_no").notNull().default(1),
-		description: t.text("description").notNull(),
-		accountCode: t.text("account_code"),
-		taxTypeId: t.integer("tax_type_id").references(() => taxTypes.id, { onDelete: "set null" }),
-		quantity: t.numeric("quantity", { precision: 14, scale: 2 }).notNull().default("0"),
-		unitPrice: t.numeric("unit_price", { precision: 16, scale: 2 }).notNull().default("0"),
-		lineTotal: t.numeric("line_total", { precision: 16, scale: 2 }).notNull().default("0"),
-		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
-		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+		sourceTable: t.text("source_table").notNull(),
+		sourceRecordId: t.text("source_record_id").notNull(),
+		companyId: t.text("company_id").references(() => companies.id, { onDelete: "restrict" }),
+		recordJson: t.text("record_json").notNull(),
+		recordData: t.jsonb("record_data").$type<Record<string, unknown>>().notNull(),
+		recordSha256: t.text("record_sha256").notNull(),
+		ownershipEvidence: t.jsonb("ownership_evidence").$type<Record<string, unknown>>().notNull(),
+		archiveReason: t.text("archive_reason").notNull(),
+		archivedBy: t.text("archived_by").notNull(),
+		archivedAt: t
+			.timestamp("archived_at", { withTimezone: true, mode: "date" })
+			.defaultNow()
+			.notNull(),
 	}),
 	t => [
-		index("ar_invoice_lines_invoice_idx").on(t.invoiceId),
-		index("ar_invoice_lines_invoice_line_idx").on(t.invoiceId, t.lineNo),
-		index("ar_invoice_lines_account_code_idx").on(t.accountCode),
-		index("ar_invoice_lines_tax_type_idx").on(t.taxTypeId),
-	]
-)
-
-export const arPayments = createTable(
-	"ar_payments",
-	t => ({
-		id: t.serial("id").primaryKey(),
-		paymentDate: t.timestamp("payment_date", { mode: "date" }),
-		invoiceId: t
-			.integer("invoice_id")
-			.notNull()
-			.references(() => arInvoices.id, { onDelete: "cascade" }),
-		amountPaid: t.numeric("amount_paid", { precision: 16, scale: 2 }).notNull().default("0"),
-		paymentMethod: t.text("payment_method"),
-		receiptNo: t.text("receipt_no"),
-		recordedById: t.text("recorded_by_id").references(() => users.id, { onDelete: "set null" }),
-		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
-		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
-	}),
-	t => [
-		index("ar_payments_invoice_idx").on(t.invoiceId),
-		index("ar_payments_date_idx").on(t.paymentDate),
-	]
-)
-
-export const arCreditMemos = createTable(
-	"ar_credit_memos",
-	t => ({
-		id: t.serial("id").primaryKey(),
-		memoNo: t.text("memo_no").notNull().unique(),
-		invoiceId: t
-			.integer("invoice_id")
-			.notNull()
-			.references(() => arInvoices.id, { onDelete: "cascade" }),
-		customerId: t.integer("customer_id").references(() => customers.id, { onDelete: "set null" }),
-		memoDate: t.timestamp("memo_date", { mode: "date" }),
-		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
-		reason: t.text("reason").notNull(),
-		status: t.text("status").notNull().default("Draft"),
-		notes: t.text("notes"),
-		createdById: t.text("created_by_id").references(() => users.id, { onDelete: "set null" }),
-		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
-		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
-	}),
-	t => [
-		index("ar_credit_memos_invoice_idx").on(t.invoiceId),
-		index("ar_credit_memos_customer_idx").on(t.customerId),
-		index("ar_credit_memos_date_idx").on(t.memoDate),
-		index("ar_credit_memos_status_idx").on(t.status),
+		primaryKey({
+			name: "retired_accounting_records_pkey",
+			columns: [t.sourceTable, t.sourceRecordId],
+		}),
+		index("retired_accounting_records_company_source_idx").on(t.companyId, t.sourceTable),
+		check(
+			"retired_accounting_record_payload_check",
+			sql`${t.recordData} = ${t.recordJson}::jsonb AND ${t.recordSha256} = encode(sha256(convert_to(${t.recordJson}, 'UTF8')), 'hex')`
+		),
 	]
 )
 
@@ -2088,6 +1967,8 @@ export const taxComputationRecords = createTable(
 	"tax_computation_records",
 	t => ({
 		id: t.serial("id").primaryKey(),
+		// Unresolved legacy ownership remains null and is excluded from tenant APIs.
+		companyId: t.text("company_id").references(() => companies.id, { onDelete: "restrict" }),
 		period: t.text("period").notNull(),
 		taxTypeId: t.integer("tax_type_id").references(() => taxTypes.id),
 		taxableAmount: t.numeric("taxable_amount", { precision: 16, scale: 2 }).notNull().default("0"),
@@ -2131,6 +2012,7 @@ export const taxComputationRecords = createTable(
 	}),
 	t => [
 		index("tax_computation_records_period_idx").on(t.period),
+		index("tax_computation_company_period_idx").on(t.companyId, t.period),
 		index("tax_computation_records_tax_type_idx").on(t.taxTypeId),
 		index("tax_computation_records_status_idx").on(t.status),
 		index("tax_computation_records_amended_from_idx").on(t.amendedFromId),
@@ -3836,17 +3718,13 @@ export const schema = Object.assign(
 		suppliers,
 		glJournalEntries,
 		glJournalEntryLines,
-		apInvoices,
-		apInvoiceLines,
 		apPurchaseOrders,
 		apPurchaseOrderLines,
 		apSupplierInvoices,
 		apSupplierInvoiceLines,
 		apVouchers,
-		arInvoices,
-		arInvoiceLines,
-		arPayments,
 		taxTypes,
+		retiredAccountingRecords,
 		taxScheduleTemplates,
 		taxComputationRecords,
 		journalBatches,

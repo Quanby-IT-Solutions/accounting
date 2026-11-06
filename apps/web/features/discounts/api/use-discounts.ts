@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { orpc } from "@/services/orpc/client"
 import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
+import { invalidateAccountingPostingQueries } from "@/features/accounting-engine/lib/invalidate-accounting-posting-queries"
 
 export type Discount = V1Outputs["discounts"]["list"][number]
 export type DiscountListInput = V1Inputs["discounts"]["list"]
@@ -15,6 +16,7 @@ export type ReverseDiscountInput = V1Inputs["discounts"]["reverse"]
 
 async function invalidateDiscountQueries(queryClient: ReturnType<typeof useQueryClient>) {
 	await queryClient.invalidateQueries({ queryKey: orpc.discounts.key() })
+	await invalidateAccountingPostingQueries(queryClient)
 }
 
 export function useDiscountsQuery(input?: DiscountListInput, enabled = true) {

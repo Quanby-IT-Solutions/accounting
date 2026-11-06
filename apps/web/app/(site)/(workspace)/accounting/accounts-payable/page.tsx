@@ -159,7 +159,9 @@ export default function AccountsPayablePage() {
 	const router = useRouter()
 	const searchParams = useSearchParams()
 	const [activeTab, setActiveTab] = useState<Tab>("invoices")
-	const [search, setSearch] = useState("")
+	const sourceSearch = searchParams.get("search") ?? ""
+	const [search, setSearch] = useState(sourceSearch)
+	useEffect(() => setSearch(sourceSearch), [sourceSearch])
 	const [isFormOpen, setIsFormOpen] = useState(false)
 	const [isOcrOpen, setIsOcrOpen] = useState(false)
 	const ocrSession = useRef({ returnToForm: false, applied: false })
@@ -1210,7 +1212,7 @@ export default function AccountsPayablePage() {
 												</SelectContent>
 											</Select>
 											<p className="text-muted-foreground text-xs">
-												Use the registration applicable to that date. Today's company profile does
+												Use the registration applicable to that date. Today&apos;s company profile does
 												not establish historical eligibility for input VAT.
 											</p>
 										</div>

@@ -5,7 +5,7 @@ import ts from "typescript"
 // Coverage over the registered surface catches a dropped class guard even if a
 // handler's service mock has no data. The guard's actor policy is tested separately.
 describe("legacy HTTP controller isolation coverage", () => {
-	it.each(["x-readings", "z-readings", "accounts-receivable", "treasury", "reconciliation"])(
+	it.each(["x-readings", "z-readings", "treasury", "reconciliation"])(
 		"protects %s until its legacy ownership is mapped",
 		moduleName => {
 			const path = resolve(__dirname, "../../modules/v1", moduleName, `${moduleName}.controller.ts`)

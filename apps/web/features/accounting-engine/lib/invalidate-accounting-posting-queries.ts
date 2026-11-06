@@ -9,6 +9,8 @@ export async function invalidateAccountingPostingQueries(queryClient: QueryClien
 			orpc.salesInvoices.key(),
 			orpc.payments.key(),
 			orpc.accountsPayable.key(),
+			orpc.arInvoices.key(),
+			orpc.taxManagement.key(),
 			orpc.looseleafBooks.key(),
 			orpc.glJournalEntries.key(),
 			orpc.glAccountBalances.key(),

@@ -712,36 +712,36 @@ const staticGuides: Record<string, PageTourDefinition> = {
 	"/accounting/accounts-receivable": guide(
 		"accounts-receivable",
 		"Accounts Receivable",
-		"Create receivable invoices, record collections, and monitor outstanding balances.",
+		"Review issued sales invoices, recorded collections, and outstanding balances.",
 		[
 			step(
 				"Review invoice balances and aging",
-				"The register summarizes customer receivables and their payment/overdue state. Status buttons and the invoice/customer/terms search narrow the list so you can investigate one customer or outstanding invoice.",
+				"The register reads issued sales invoices and their actual remaining balances. Use status, aging bucket, invoice-date range, and search filters to investigate a customer or invoice. Unconfirmed historical drafts are excluded.",
 				heading
 			),
 			step(
-				"Prepare the receivable invoice",
-				"The invoice-entry area requests the customer ID/name, payment terms, line description, quantity, unit price, and notes. Use the intended customer and agreement details; Create Invoice saves a new receivable record.",
+				"Inspect the source details",
+				"Details shows the original amount, posted adjustments, collections, effective amount, outstanding balance, and any customer credit. Customer information and historical provenance come from the source invoice.",
 				page
 			),
 			step(
-				"Edit and send deliberately",
-				"Edit loads an invoice into the entry form, where the action becomes Update Invoice. Reset clears the draft. The row's Send action changes eligible invoice status to Sent; inspect the saved record before progressing it.",
+				"Open the existing invoice",
+				"View invoice opens the Invoice register filtered to the same source transaction. Review and manage the original invoice there; Accounts Receivable does not create a second invoice or change its status.",
 				records
 			),
 			step(
-				"Record a collection against an invoice",
-				"Record Collection uses the invoice ID, amount, payment method, and optional receipt number. Apply the actual amount collected and then inspect the updated balance; partial collections should leave the unpaid remainder visible.",
+				"Follow recorded collections",
+				"Collections opens Receipts filtered to the same source transaction. Review its actual payment references and saved payment documents there. Opening that link does not record a collection or assume a payment date.",
 				page
 			),
 			step(
-				"Apply a supported credit memo",
-				"Apply Credit Memo uses an invoice ID, amount, reason, and notes. Document why the customer's obligation is reduced and check the resulting balance; a credit memo is different from receiving cash.",
+				"Use the source adjustment workflow",
+				"Eligible paid invoices offer Sales return, which opens the existing return workflow with the source invoice selected. Posted returns and standalone refunds reduce the source balance through their controlled accounting actions.",
 				page
 			),
 			step(
 				"Review the remaining exposure",
-				"Compare the register and aging amounts after invoices, collections, or credit memos change. Follow the invoice and receipt references when reconciling the receivable ledger, and retain the underlying customer agreement and evidence.",
+				"Compare the filtered invoice balances and aging summary after source collections or adjustments change. Aging counts only outstanding balances; an unspecified due date remains unspecified rather than becoming an assumed overdue date.",
 				records
 			),
 		]
@@ -1494,7 +1494,7 @@ const staticGuides: Record<string, PageTourDefinition> = {
 			),
 			step(
 				"Handle customer amounts due",
-				"Open Accounts Receivable for receivable invoices, collections, credit memos, and aging. Open Billing & Collections for the dedicated bill/payment-reference and overdue-bill workflow.",
+				"Open Accounts Receivable to review issued sales invoice balances, recorded collections, and aging. Its source links open Invoice, Receipts, and the existing return workflow. Open Billing & Collections for the dedicated bill/payment-reference and overdue-bill workflow.",
 				page
 			),
 			step(

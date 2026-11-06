@@ -104,6 +104,7 @@ export const TaxTemplateIdSchema = z.object({
 
 export const TaxComputationRecordSchema = z.object({
 	id: z.number(),
+	companyId: z.string(),
 	referenceNo: z.string(),
 	period: MonthPeriodSchema,
 	fiscalYear: z.string().nullable(),
@@ -210,6 +211,40 @@ export const TaxComputationExportSchema = z.object({
 	filename: z.string(),
 	csv: z.string(),
 	rowCount: z.number().int().nonnegative(),
+})
+
+export const ListCanonicalTaxSourcesSchema = z.object({
+	period: MonthPeriodSchema,
+	applicability: z.enum(["AP", "AR", "All"]).optional(),
+})
+
+export const CanonicalTaxSourceSchema = z.object({
+	source: TaxValidationIssueSourceSchema,
+	invoiceId: z.number().int().positive(),
+	invoiceNo: z.string(),
+	lineId: z.number().int().positive(),
+	lineNo: z.number().int().positive(),
+	description: z.string(),
+	documentDate: z.string(),
+	accountCode: z.string().nullable(),
+	taxTypeId: z.number().int().positive().nullable(),
+	lineTotal: MoneyStringSchema,
+	outputVat: MoneyStringSchema,
+	inputVat: MoneyStringSchema,
+	validationMessage: z.string().nullable(),
+	period: MonthPeriodSchema,
+})
+
+export const CanonicalTaxSourcesSchema = z.object({
+	lines: z.array(CanonicalTaxSourceSchema),
+	accounts: z.array(z.object({ accountCode: z.string(), accountName: z.string() })),
+})
+
+export const AssignCanonicalTaxSourceSchema = z.object({
+	source: TaxValidationIssueSourceSchema,
+	lineId: z.number().int().positive(),
+	accountCode: z.string().min(1),
+	taxTypeId: z.number().int().positive(),
 })
 
 export type TaxApplicability = z.infer<typeof TaxApplicabilitySchema>

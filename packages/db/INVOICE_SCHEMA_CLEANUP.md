@@ -3,9 +3,11 @@
 The current physical tables are `sales_invoice`, `sales_invoice_line`,
 `purchase_invoice`, and `purchase_invoice_line`. Existing TypeScript exports,
 API names, foreign-key columns, document types, and explicit index/check names
-remain stable. The separate AP/AR tax ledgers remain in use. Only the unused
-`ap_payments` table definition was removed; removal of the physical table requires
-verification that it is empty and has no unexpected incoming dependencies.
+remain stable. The initial naming cleanup removed the unused `ap_payments`
+definition after verifying it was empty. The later consolidation of duplicate
+AP/AR models is documented in [INVOICE_MODEL_RETIREMENT.md](INVOICE_MODEL_RETIREMENT.md);
+it preserves original rows as immutable evidence rather than inventing canonical
+transactions.
 
 For an existing environment, prepare and test all code first, then stop old
 application/worker processes for the name cutover. A physical rename immediately

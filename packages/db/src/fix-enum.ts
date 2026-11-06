@@ -7,6 +7,7 @@
 import { config } from "dotenv"
 import pg from "pg"
 
+import { assertInvoiceRetirementPushReady } from "./invoice-retirement.js"
 import { assertLegacyUserTypePushReady } from "./legacy-user-type.js"
 
 config()
@@ -347,6 +348,7 @@ async function main() {
 		// An existing DB must retire this column with the guarded command only
 		// after older application instances have stopped selecting/writing it.
 		await assertLegacyUserTypePushReady(client)
+		await assertInvoiceRetirementPushReady(client)
 		const availableColumnsResult = await client.query<{
 			table_name: string
 			column_name: string

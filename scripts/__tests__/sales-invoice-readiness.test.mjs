@@ -117,6 +117,7 @@ async function mount({
 	delay,
 	fail,
 	onCreate,
+	initialSearch = "",
 } = {}) {
 	const states = [],
 		dependencies = [],
@@ -209,18 +210,22 @@ async function mount({
 		templateRefetches++
 		await templateQueryState.refetch?.()
 	}
+	const invoiceListInputs = []
 	const api = {
-		useSalesInvoicesQuery: () => ({
-			data: invoices,
-			isLoading: false,
-			isError: false,
-			isFetching: false,
-			...invoicesQueryState,
-			refetch: async () => {
-				invoiceRefetches++
-				await invoicesQueryState.refetch?.()
-			},
-		}),
+		useSalesInvoicesQuery: input => {
+			invoiceListInputs.push(input)
+			return {
+				data: invoices,
+				isLoading: false,
+				isError: false,
+				isFetching: false,
+				...invoicesQueryState,
+				refetch: async () => {
+					invoiceRefetches++
+					await invoicesQueryState.refetch?.()
+				},
+			}
+		},
 		useSalesInvoiceQuery: emptyQuery,
 		useSalesInvoicePreviewQuery: emptyQuery,
 		useReceiptTemplateQuery: companyId => ({
@@ -246,6 +251,7 @@ async function mount({
 		useRecordSalesInvoicePrintMutation: mutation,
 	}
 	const searchParams = new URLSearchParams()
+	if (initialSearch) searchParams.set("search", initialSearch)
 	const router = { replace() {}, push() {}, refresh() {} }
 	const Page = load(
 		pagePath,
@@ -325,6 +331,7 @@ async function mount({
 	await flush()
 	return {
 		calls,
+		invoiceListInputs,
 		writes,
 		get templateRefetches() {
 			return templateRefetches
@@ -353,6 +360,11 @@ async function mount({
 		refresh() {
 			revision()
 			render()
+		},
+		async setSourceSearch(value) {
+			searchParams.set("search", value)
+			render()
+			await flush()
 		},
 		text: () => text(tree),
 		nodes: () => nodes(tree),
@@ -464,6 +476,23 @@ async function mount({
 		},
 	}
 }
+
+test("source links filter the Invoice register by canonical transaction without opening or creating an invoice", async () => {
+	const page = await mount({ initialSearch: "TXN-canonical/503" })
+	assert.equal(
+		page.nodes().find(node => node.props.id === "sales-invoice-search").props.search,
+		"TXN-canonical/503"
+	)
+	assert.equal(page.invoiceListInputs.at(-1).search, "TXN-canonical/503")
+	assert.equal(
+		page.nodes().some(node => node.type === "Dialog" && node.props.open),
+		false
+	)
+	assert.equal(page.writes.length, 0)
+	await page.setSourceSearch("TXN-canonical/504")
+	assert.equal(page.invoiceListInputs.at(-1).search, "TXN-canonical/504")
+	assert.equal(page.writes.length, 0)
+})
 
 test("a new company with no document series stops loading and shows its draft invoice", async () => {
 	const page = await mount()

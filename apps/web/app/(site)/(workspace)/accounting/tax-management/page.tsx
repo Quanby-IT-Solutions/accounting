@@ -28,10 +28,11 @@ import {
 	useTaxTypesQuery,
 	type TaxComputationRecord,
 } from "@/features/tax-management/api/use-tax-management"
+import { CanonicalTaxSourceLines } from "@/features/tax-management/components/canonical-tax-source-lines"
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
-type ActiveTab = "records" | "templates" | "calendar"
+type ActiveTab = "records" | "templates" | "calendar" | "sources"
 
 type TaxStatus = TaxComputationRecord["status"]
 
@@ -307,12 +308,39 @@ export default function TaxManagementPage() {
 
 	const isLoading = computationsQuery.isLoading || typesQuery.isLoading || templatesQuery.isLoading
 	const description =
-		"Schedule, compute, file, and settle tax obligations across AP, AR, and journal sources."
+		"Review invoice source lines, compute tax, and track filing and settlement for your company."
 
 	if (isLoading) {
 		return (
 			<PsmsModulePage title="Tax Management" description={description}>
 				<ModuleLoadingSkeleton />
+			</PsmsModulePage>
+		)
+	}
+	if (computationsQuery.isError || typesQuery.isError || templatesQuery.isError) {
+		return (
+			<PsmsModulePage title="Tax Management" description={description}>
+				<div
+					role="alert"
+					className="border-destructive/30 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4 text-sm"
+				>
+					<p>
+						Tax records or filing configuration could not be loaded. Reload them before computing or
+						changing a filing.
+					</p>
+					<Button
+						variant="outline"
+						onClick={() =>
+							void Promise.all([
+								computationsQuery.refetch(),
+								typesQuery.refetch(),
+								templatesQuery.refetch(),
+							])
+						}
+					>
+						Retry tax records
+					</Button>
+				</div>
 			</PsmsModulePage>
 		)
 	}
@@ -362,6 +390,7 @@ export default function TaxManagementPage() {
 							["records", "Tax Records"],
 							["templates", "Schedule Templates"],
 							["calendar", "Filing Calendar"],
+							["sources", "Source Lines"],
 						] as Array<[ActiveTab, string]>
 					).map(([tab, label]) => (
 						<button
@@ -380,6 +409,7 @@ export default function TaxManagementPage() {
 				</div>
 
 				{/* ── Records ── */}
+				{activeTab === "sources" && <CanonicalTaxSourceLines />}
 				{activeTab === "records" && (
 					<div className="bg-background rounded-lg border p-4">
 						<div className="mb-3 flex flex-wrap gap-2">

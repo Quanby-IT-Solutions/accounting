@@ -20,6 +20,10 @@
 		"./invoice-schema": {
 			"types": "./dist/invoice-schema.d.ts",
 			"default": "./dist/invoice-schema.js"
+		},
+		"./invoice-retirement": {
+			"types": "./dist/invoice-retirement.d.ts",
+			"default": "./dist/invoice-retirement.js"
 		}
 	},
 	"typesVersions": {
@@ -32,6 +36,9 @@
 			],
 			"invoice-schema": [
 				"./dist/invoice-schema.d.ts"
+			],
+			"invoice-retirement": [
+				"./dist/invoice-retirement.d.ts"
 			]
 		}
 	},
@@ -47,6 +54,7 @@
 		"apply-custom-migrations": "tsx src/apply-custom-migrations.ts",
 		"historical-schema": "tsx src/historical-schema-command.ts",
 		"retire:user-type": "tsx src/retire-legacy-user-type.ts",
+		"retire:invoice-models": "tsx src/invoice-retirement-command.ts",
 		"repair:auth": "tsx src/repair-auth.ts",
 		"repair:company-profile": "tsx src/repair-company-profile.ts",
 		"repair:addresses": "tsx src/repair-legacy-addresses.ts",

@@ -11,15 +11,11 @@ import { createDBClient } from "./client.js"
 import {
 	accounts,
 	adjustmentDocuments,
-	apInvoiceLines,
-	apInvoices,
 	apPurchaseOrderLines,
 	apPurchaseOrders,
 	apSupplierInvoiceLines,
 	apSupplierInvoices,
 	apVouchers,
-	arInvoiceLines,
-	arInvoices,
 	auditLogs,
 	backupJobs,
 	billingCollections,
@@ -6561,120 +6557,8 @@ async function bootstrap() {
 		},
 	])
 
-	// ── AP invoices + lines (VAT / EWT source for period 2026-03) ────────────
-	const apInvoiceRows = await db
-		.insert(apInvoices)
-		.values([
-			{
-				invoiceNo: "AP-2026-0001",
-				supplierId: supplierId("SUP-001"),
-				poReference: "PO-2026-0001",
-				invoiceDate: new Date("2026-03-10T00:00:00+08:00"),
-				dueDate: new Date("2026-04-10T00:00:00+08:00"),
-				totalAmount: "130000.00",
-				status: "For Payment",
-				fiscalYear: "2026",
-				createdAt: now,
-				updatedAt: now,
-			},
-			{
-				invoiceNo: "AP-2026-0002",
-				supplierId: supplierId("SUP-001"),
-				invoiceDate: new Date("2026-03-15T00:00:00+08:00"),
-				dueDate: new Date("2026-04-15T00:00:00+08:00"),
-				totalAmount: "30000.00",
-				status: "Paid",
-				fiscalYear: "2026",
-				createdAt: now,
-				updatedAt: now,
-			},
-		])
-		.returning({ id: apInvoices.id, invoiceNo: apInvoices.invoiceNo })
-	const apInvoiceId = (no: string) =>
-		requireRow(
-			apInvoiceRows.find(row => row.invoiceNo === no),
-			`ap invoice ${no}`
-		).id
-
-	await db.insert(apInvoiceLines).values([
-		{
-			invoiceId: apInvoiceId("AP-2026-0001"),
-			lineNo: 1,
-			description: "Office supplies (VAT-able purchase)",
-			accountCode: "5020",
-			taxTypeId: taxTypeId("VAT"),
-			quantity: "1.00",
-			unitPrice: "50000.00",
-			lineTotal: "50000.00",
-			createdAt: now,
-			updatedAt: now,
-		},
-		{
-			invoiceId: apInvoiceId("AP-2026-0001"),
-			lineNo: 2,
-			description: "Legal retainer (subject to EWT)",
-			accountCode: "5030",
-			taxTypeId: taxTypeId("EWT"),
-			quantity: "1.00",
-			unitPrice: "80000.00",
-			lineTotal: "80000.00",
-			createdAt: now,
-			updatedAt: now,
-		},
-		{
-			invoiceId: apInvoiceId("AP-2026-0002"),
-			lineNo: 1,
-			description: "Additional office supplies (VAT-able)",
-			accountCode: "5020",
-			taxTypeId: taxTypeId("VAT"),
-			quantity: "1.00",
-			unitPrice: "30000.00",
-			lineTotal: "30000.00",
-			createdAt: now,
-			updatedAt: now,
-		},
-	])
-
-	// ── AR invoices + lines (OPT source for period 2026-03) ──────────────────
-	const arInvoiceRows = await db
-		.insert(arInvoices)
-		.values([
-			{
-				invoiceNo: "AR-2026-0001",
-				memberCustomerName: "Quanby Solutions Inc.",
-				creditLimit: "500000.00",
-				invoiceDate: new Date("2026-03-12T00:00:00+08:00"),
-				dueDate: new Date("2026-04-12T00:00:00+08:00"),
-				paymentTerms: "30 days",
-				totalAmount: "100000.00",
-				amountPaid: "0.00",
-				status: "Sent",
-				fiscalYear: "2026",
-				createdAt: now,
-				updatedAt: now,
-			},
-		])
-		.returning({ id: arInvoices.id, invoiceNo: arInvoices.invoiceNo })
-	const arInvoiceId = (no: string) =>
-		requireRow(
-			arInvoiceRows.find(row => row.invoiceNo === no),
-			`ar invoice ${no}`
-		).id
-
-	await db.insert(arInvoiceLines).values([
-		{
-			invoiceId: arInvoiceId("AR-2026-0001"),
-			lineNo: 1,
-			description: "IT consulting services (subject to percentage tax)",
-			accountCode: "4020",
-			taxTypeId: taxTypeId("OPT"),
-			quantity: "1.00",
-			unitPrice: "100000.00",
-			lineTotal: "100000.00",
-			createdAt: now,
-			updatedAt: now,
-		},
-	])
+	// Tax source lines use explicitly classified canonical invoices. The retired
+	// duplicate AP/AR demo fixtures are intentionally not recreated.
 
 	// ── GL periods (one Closed for closed-period locks) ──────────────────────
 	const glPeriodRows = await db

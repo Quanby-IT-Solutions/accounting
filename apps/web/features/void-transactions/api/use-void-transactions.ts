@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { orpc } from "@/services/orpc/client"
 import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
+import { invalidateAccountingPostingQueries } from "@/features/accounting-engine/lib/invalidate-accounting-posting-queries"
 
 export type VoidTransaction = V1Outputs["voidTransactions"]["list"][number]
 export type VoidTransactionListInput = V1Inputs["voidTransactions"]["list"]
@@ -15,7 +16,7 @@ export type PostVoidInput = V1Inputs["voidTransactions"]["post"]
 
 async function invalidateVoidQueries(queryClient: ReturnType<typeof useQueryClient>) {
 	await queryClient.invalidateQueries({ queryKey: orpc.voidTransactions.key() })
-	await queryClient.invalidateQueries({ queryKey: orpc.salesInvoices.key() })
+	await invalidateAccountingPostingQueries(queryClient)
 }
 
 export function useVoidTransactionsQuery(input?: VoidTransactionListInput, enabled = true) {

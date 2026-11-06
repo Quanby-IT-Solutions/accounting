@@ -25,6 +25,26 @@ export type SetTaxComputationStatusInput = V1Inputs["taxManagement"]["taxComputa
 export type AmendTaxComputationInput = V1Inputs["taxManagement"]["taxComputations"]["amend"]
 export type ExportTaxComputationsInput = V1Inputs["taxManagement"]["taxComputations"]["export"]
 export type TaxComputationExport = V1Outputs["taxManagement"]["taxComputations"]["export"]
+export type CanonicalTaxSource = V1Outputs["taxManagement"]["sourceLines"]["list"]["lines"][number]
+
+export function useCanonicalTaxSourcesQuery(period: string) {
+	return useQuery(
+		orpc.taxManagement.sourceLines.list.queryOptions({
+			input: { period },
+			enabled: /^\d{4}-\d{2}$/.test(period),
+			staleTime: 0,
+		})
+	)
+}
+
+export function useAssignCanonicalTaxSourceMutation() {
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.taxManagement.sourceLines.assign.mutationOptions({
+			onSuccess: async () => invalidateTaxManagementQueries(queryClient),
+		})
+	)
+}
 
 async function invalidateTaxManagementQueries(queryClient: ReturnType<typeof useQueryClient>) {
 	await queryClient.invalidateQueries({ queryKey: orpc.taxManagement.key() })

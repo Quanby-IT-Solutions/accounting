@@ -28,6 +28,7 @@ test("catalog expectations preserve PostgreSQL array types and serial column sto
 		"sales_invoice_line",
 		"purchase_invoice",
 		"purchase_invoice_line",
+		"retired_accounting_records",
 	])
 		assert.ok(ONPREM_EXPECTED_COLUMNS.some(column => column.table_name === table))
 	assert.ok(
@@ -38,6 +39,12 @@ test("catalog expectations preserve PostgreSQL array types and serial column sto
 				"ap_supplier_invoices",
 				"ap_supplier_invoice_lines",
 				"ap_payments",
+				"ap_invoices",
+				"ap_invoice_lines",
+				"ar_invoices",
+				"ar_invoice_lines",
+				"ar_payments",
+				"ar_credit_memos",
 			].includes(column.table_name)
 		)
 	)

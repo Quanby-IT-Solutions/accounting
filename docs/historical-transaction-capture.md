@@ -11,9 +11,21 @@ The current invoice tables are `sales_invoice`, `sales_invoice_line`,
 retain their existing names. Table renames preserve IDs, records, foreign keys,
 document references, archives and posted accounting history.
 
-The separate `ap_invoices`/`ap_invoice_lines` tax sources and the `ar_invoices`
-receivable family remain active. The unused, empty `ap_payments` table is retired;
-current supplier payments use `ap_vouchers`.
+Accounts Receivable is a read-only view of `sales_invoice`, its actual collections
+in `sales_payments`, and posted adjustments. It does not maintain a second invoice,
+payment or credit-memo register. Tax Management uses the canonical issued sales
+and posted purchase lines; filing classification changes metadata without changing
+invoice amounts or posting a transaction. Current supplier payments use
+`ap_vouchers`; the unused, empty `ap_payments` table is retired.
+
+The separate legacy AP/AR invoice families are no longer runtime sources. Their
+separately reviewed retirement preserves exact original rows and ownership evidence
+in the immutable `retired_accounting_records` archive. The archive does not become
+an invoice, receivable, tax or payment source and has no mutation endpoint. See
+[Invoice model retirement](../packages/db/INVOICE_MODEL_RETIREMENT.md) for its
+inspection, rollout and explicit archive-and-retire procedure. Historical capture
+and application startup do not run that operation or infer financial transactions
+from archived records.
 
 ## Sales records and evidence
 

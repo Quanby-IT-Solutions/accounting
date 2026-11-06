@@ -833,7 +833,9 @@ export default function SalesInvoicePage() {
 	const router = useRouter()
 	const searchParams = useSearchParams()
 	const currentRole = extractAppRoleOrDefault(session?.user)
-	const [search, setSearch] = useState("")
+	const sourceSearch = searchParams.get("search") ?? ""
+	const [search, setSearch] = useState(sourceSearch)
+	useEffect(() => setSearch(sourceSearch), [sourceSearch])
 	const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
 	const [dateFrom, setDateFrom] = useState("")
 	const [dateTo, setDateTo] = useState("")
