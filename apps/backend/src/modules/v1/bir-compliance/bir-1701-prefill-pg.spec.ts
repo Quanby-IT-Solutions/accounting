@@ -9,11 +9,18 @@ import { Pool } from "pg"
 
 import { createDBClient } from "@repo/db/client"
 import {
+	auditLogs,
+	birFormRecords,
 	chartOfAccounts,
 	companies,
 	financeChartAccounts,
+	gamPageCollections,
 	glJournalEntries,
 	glJournalEntryLines,
+	salesInvoices,
+	salesPayments,
+	taxComputationRecords,
+	taxTypes,
 	userPageAccess,
 	users,
 } from "@repo/db/schema"
@@ -39,6 +46,13 @@ const tables = [
 	financeChartAccounts,
 	glJournalEntries,
 	glJournalEntryLines,
+	birFormRecords,
+	taxTypes,
+	taxComputationRecords,
+	salesInvoices,
+	salesPayments,
+	gamPageCollections,
+	auditLogs,
 ]
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`
 const input = { formType: "1701", periodStart: "2025-01-01", periodEnd: "2025-12-31" }
@@ -95,7 +109,9 @@ integration("1701 prefill from actual company-owned annual PostgreSQL books", ()
 	 (SELECT count(*)::int FROM gl_journal_entries) AS entries,
 	 (SELECT count(*)::int FROM gl_journal_entry_lines) AS lines,
 	 (SELECT count(*)::int FROM chart_of_accounts) AS accounts,
-	 (SELECT count(*)::int FROM users) AS users`)
+	 (SELECT count(*)::int FROM users) AS users,
+	 (SELECT count(*)::int FROM bir_form_records) AS forms,
+	 (SELECT count(*)::int FROM audit_logs) AS audits`)
 		).rows[0]
 	const prefill = () => service.prefillForm(input, "actor-a")
 	beforeAll(async () => {
@@ -153,7 +169,7 @@ integration("1701 prefill from actual company-owned annual PostgreSQL books", ()
 	beforeEach(async () => {
 		sequence = 0
 		await pool.query(
-			"TRUNCATE gl_journal_entry_lines,gl_journal_entries,finance_chart_accounts,chart_of_accounts,user_page_access,users,companies RESTART IDENTITY"
+			"TRUNCATE gl_journal_entry_lines,gl_journal_entries,finance_chart_accounts,chart_of_accounts,user_page_access,users,companies,bir_form_records,tax_types,tax_computation_records,sales_invoice,sales_payments,gam_page_collections,audit_logs RESTART IDENTITY"
 		)
 		await pool.query(`INSERT INTO companies(id,legal_name,tin,branch_code,rdo_code,business_address,zip_code,registered_email,registered_phone,registered_tax_types)
 		 VALUES ('company-a','Registered Individual','123456789','00000','045','Recorded registered address','1200','registered@example.test','09171234567','[{"formType":"1701"}]'),
@@ -409,10 +425,213 @@ integration("1701 prefill from actual company-owned annual PostgreSQL books", ()
 		{ ...input, reportRunId: 99 },
 		{ ...input, periodStart: "2025-02-01", periodEnd: "2026-01-31" },
 		{ ...input, periodEnd: "2025-03-31" },
+		{ ...input, periodStart: "2017-01-01", periodEnd: "2017-12-31" },
 	])("rejects branch/report/short/fiscal captures before source queries: %j", async request => {
 		await expect(service.prefillForm(request, "actor-a")).rejects.toThrow()
 		expect(statements.some(statement => statement.includes("FROM gl_journal_entries e"))).toBe(
 			false
 		)
 	})
+	it("inventories actual draft/filed candidates by company and year without claiming filed proofs, elections or credits", async () => {
+		await pool.query(`INSERT INTO bir_form_records(company_id,form_type,filing_year,status,form_data,taxpayer_tin) VALUES
+		 ('company-a','1701',2025,'draft','{}','123456789'),
+		 ('company-a','1701Q',2025,'draft','{"taxpayer":{"tin":"123456789","taxRate":"eight-percent"}}','123456789'),
+		 ('company-a','1701Q',2025,'submitted','{"taxpayer":{"tin":"123456789","deductionMethod":"osd"}}','123456789'),
+		 ('company-a','1701Q',2025,'submitted','{"taxpayer":{"tin":"999999999","taxRate":"eight-percent"}}','123456789'),
+		 ('company-a','1701',2024,'submitted','{"taxpayerTin":"123456789","dateOfBirth":"1990-01-02"}','123456789'),
+		 ('company-b','1701Q',2025,'submitted','{}','987654321'),
+		 ('company-a','1701Q',2024,'submitted','{}','123456789'),
+		 ('company-a','1701',2023,'submitted','{}','123456789')`)
+		const result = await prefill()
+		const checks = result.sourceReview!.sourceChecks!
+		expect(checks.find(check => check.source === "current_annual_returns")).toMatchObject({
+			status: "review_required",
+			recordCount: 1,
+			reason: expect.stringContaining("1 draft"),
+		})
+		expect(checks.find(check => check.source === "quarterly_1701q_returns")).toMatchObject({
+			status: "review_required",
+			recordCount: 3,
+			reason: expect.stringContaining("1 draft, 0 finalized and 2 submitted"),
+		})
+		expect(checks.find(check => check.source === "prior_annual_returns")).toMatchObject({
+			recordCount: 1,
+		})
+		expect(checks.find(check => check.source === "annual_elections")).toMatchObject({
+			status: "review_required",
+			recordCount: 2,
+		})
+		expect(checks.find(check => check.source === "personal_facts")).toMatchObject({
+			recordCount: 1,
+		})
+		for (const field of ["taxpayerTaxRate", "taxpayerCredits", "dateOfBirth"])
+			expect(result.formData).not.toHaveProperty(field)
+	})
+	it("qualifies income-tax payment candidates without counting vendor withholding, foreign years, tenants or unproved Paid labels", async () => {
+		await pool.query(
+			`INSERT INTO tax_types(id,code,name) VALUES (1,'IT','Individual Income Tax'),(2,'EWT','Expanded Withholding Tax')`
+		)
+		await pool.query(`INSERT INTO tax_computation_records(company_id,period,fiscal_year,tax_type_id,status,final_tax,paid_date,payment_reference) VALUES
+		 ('company-a','2025-Q1','2025',1,'Draft',50,null,null),
+		 ('company-a','2025-Q1','2025',1,'Paid',50,'2025-05-10','ACTUAL-REF'),
+		 ('company-a','2025-Q2','2025',1,'Paid',50,'2025-08-10',null),
+		 ('company-a','2025-Q3','2025',1,'Paid','NaN','2025-11-10','INVALID-AMOUNT'),
+		 ('company-a','2025-Q3',null,1,'Paid',50,'2025-11-10','RECORDED-PERIOD'),
+		 ('company-a','2025-Q1','2025',2,'Paid',999,'2025-05-10','VENDOR-EWT'),
+		 ('company-a','2024-Q1','2024',1,'Paid',999,'2025-01-01','PRIOR-YEAR'),
+		 ('company-b','2025-Q1','2025',1,'Paid',999,'2025-05-10','FOREIGN')`)
+		const result = await prefill()
+		expect(
+			result.sourceReview!.sourceChecks!.find(check => check.source === "income_tax_computations")
+		).toMatchObject({ recordCount: 5 })
+		expect(
+			result.sourceReview!.sourceChecks!.find(
+				check => check.source === "recorded_income_tax_payments"
+			)
+		).toMatchObject({ status: "review_required", recordCount: 2 })
+		expect(result.formData).not.toHaveProperty("taxpayerCredits")
+	})
+	it("reports owned payroll aggregates as unsupported personal-compensation evidence and preserves the ledger-only hash", async () => {
+		await entry()
+		const before = await prefill()
+		await pool.query(`INSERT INTO gam_page_collections(module_key,collection_key,payload) VALUES
+		 ('accounting:payroll','company-a','[{"payrollPeriod":"2025","grossPayroll":"1000"},{"payrollPeriod":"2024","grossPayroll":"2000"}]'),
+		 ('accounting:payroll','company-b','[{"grossPayroll":"99999"},{"grossPayroll":"99999"},{"grossPayroll":"99999"}]')`)
+		const result = await prefill()
+		expect(
+			result.sourceReview!.sourceChecks!.find(check => check.source === "payroll_records")
+		).toMatchObject({ status: "unsupported", recordCount: 2 })
+		expect(result.sourceReview!.sourceHash).toBe(before.sourceReview!.sourceHash)
+		expect(result.formData).not.toHaveProperty("employers")
+		expect(result.formData.taxpayerReconciliation).toEqual({ netIncomePerBooks: "101" })
+	})
+	it("counts only canonical owned invoices and collections; invoice withholding never becomes certificate credit", async () => {
+		const invoiceId = (
+			await pool.query(`INSERT INTO sales_invoice(company_id,invoice_no,status,transaction_date,posted_at,record_origin,withholding_tax)
+		 VALUES('company-a','REAL-1','paid','2025-06-01','2025-06-01','system_issued',12) RETURNING id`)
+		).rows[0].id
+		const journalId = await entry()
+		await pool.query(
+			`UPDATE gl_journal_entries SET source_document_type='sales_invoice',source_document_id=$2 WHERE id=$1`,
+			[journalId, String(invoiceId)]
+		)
+		await pool.query(`UPDATE sales_invoice SET canonical_journal_entry_id=$2 WHERE id=$1`, [
+			invoiceId,
+			journalId,
+		])
+		const paymentId = (
+			await pool.query(
+				`INSERT INTO sales_payments(sales_invoice_id,status,amount,received_at) VALUES($1,'posted',100.50,'2025-06-01') RETURNING id`,
+				[invoiceId]
+			)
+		).rows[0].id
+		const receiptJournalId = await entry({
+			module: "payments",
+			lines: [
+				["1010", "100.50", "0"],
+				["1100", "0", "100.50"],
+			],
+		})
+		await pool.query(
+			`UPDATE gl_journal_entries SET source_document_type='sales_payment',source_document_id=$2 WHERE id=$1`,
+			[receiptJournalId, String(paymentId)]
+		)
+		await pool.query(`UPDATE sales_payments SET canonical_journal_entry_id=$2 WHERE id=$1`, [
+			paymentId,
+			receiptJournalId,
+		])
+		await pool.query(
+			`INSERT INTO sales_invoice(company_id,invoice_no,status,transaction_date,posted_at,record_origin,withholding_tax) VALUES ('company-b','FOREIGN','paid','2025-06-01','2025-06-01','system_issued',999)`
+		)
+		const result = await prefill()
+		const checks = result.sourceReview!.sourceChecks!
+		for (const source of ["issued_invoices", "customer_collections"])
+			expect(checks.find(check => check.source === source)).toMatchObject({
+				status: "available",
+				recordCount: 1,
+			})
+		expect(checks.find(check => check.source === "invoice_withholding")).toMatchObject({
+			status: "review_required",
+			recordCount: 1,
+		})
+		expect(checks.find(check => check.source === "received_2307")?.status).toBe("unsupported")
+		expect(result.formData).not.toHaveProperty("taxpayerCredits")
+	})
+	it("validates stored identity formats, preserves a fitting original contact and never pads missing digits", async () => {
+		await pool.query(
+			`UPDATE companies SET rdo_code='48',zip_code='12300',registered_email='invalid',registered_phone='098213922' WHERE id='company-a'`
+		)
+		const result = await prefill()
+		expect(result.formData).toMatchObject({
+			taxpayerRdoCode: "",
+			zipCode: "",
+			emailAddress: "",
+			taxpayerContactNumber: "098213922",
+		})
+		expect(
+			result.sourceReview!.sourceChecks!.find(check => check.source === "company_profile")?.status
+		).toBe("review_required")
+		expect(
+			result.sourceReview!.sourceChecks!.find(check => check.source === "registered_contact")
+				?.reason
+		).toContain("not independently verified")
+	})
+	it.each([
+		{ taxpayerTin: "99999999900000" },
+		{ taxpayerTin: "invalid123456789" },
+		{ systemPrefill: { companyId: "company-b", filingYear: 2025 } },
+		{ systemPrefill: { companyId: "company-a", filingYear: 2024 } },
+		{ systemPrefill: { companyId: "company-a", filingYear: "2025" } },
+	])(
+		"rejects a foreign taxpayer/source snapshot through public save before writing any form or audit: %j",
+		async fields => {
+			const before = await recordCounts()
+			await expect(
+				service.saveForm(
+					{
+						formType: "1701",
+						filingYear: 2025,
+						formNumber: "MUST-NOT-SAVE",
+						periodStart: input.periodStart,
+						periodEnd: input.periodEnd,
+						templatePath: "/bir-forms/1701.pdf",
+						formData: { year: "2025", ...fields },
+						status: "draft",
+					},
+					"actor-a"
+				)
+			).rejects.toThrow()
+			expect(await recordCounts()).toEqual(before)
+			expect(statements.some(statement => /\b(insert|update|delete)\b/i.test(statement))).toBe(
+				false
+			)
+		}
+	)
+	it.each(["", "123456789", "123-456-789-00000"])(
+		"keeps blank drafts and the company's matching TIN representations saveable: %j",
+		async taxpayerTin => {
+			const prefilled = await prefill()
+			const saved = await service.saveForm(
+				{
+					formType: "1701",
+					filingYear: 2025,
+					formNumber: "OWN-TAXPAYER-DRAFT",
+					periodStart: input.periodStart,
+					periodEnd: input.periodEnd,
+					templatePath: "/bir-forms/1701.pdf",
+					status: "draft",
+					formData: { year: "2025", taxpayerTin, systemPrefill: prefilled.sourceReview },
+				},
+				"actor-a"
+			)
+			expect(saved.companyId).toBe("company-a")
+			expect(saved.formData.taxpayerTin).toBe(taxpayerTin)
+			expect((saved.formData.systemPrefill as Record<string, unknown>).sourceChecks).toHaveLength(
+				18
+			)
+			expect((await pool.query("SELECT company_id FROM bir_form_records")).rows).toEqual([
+				{ company_id: "company-a" },
+			])
+		}
+	)
 })

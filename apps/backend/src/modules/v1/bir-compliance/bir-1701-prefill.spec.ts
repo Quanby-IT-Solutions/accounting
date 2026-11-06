@@ -45,6 +45,7 @@ describe("1701 partial annual book prefill", () => {
 		expect(annual1701Year(start, end)).toBe(year)
 	})
 	it.each([
+		["2017-01-01", "2017-12-31"],
 		["2025-02-30", "2025-12-31"],
 		["2025-02-01", "2026-01-31"],
 		["2025-01-01", "2025-03-31"],

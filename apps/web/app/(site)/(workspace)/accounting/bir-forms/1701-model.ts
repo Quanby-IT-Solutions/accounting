@@ -634,10 +634,74 @@ export function validateBir1701Form(data: Bir1701FormData, completion = false) {
 		errors.taxpayerRdoCode = "Enter a three-digit RDO code."
 	}
 	if (!/^\d{4}$/.test(data.zipCode)) errors.zipCode = "Enter a four-digit ZIP code."
+	if (data.spouseType === "estate" || data.spouseType === "trust")
+		errors.spouseType =
+			"Choose a spouse classification printed on Form 1701: Single Proprietor, Professional or Compensation Earner."
+	for (const [key, value, maximum] of [
+		["taxpayerName", data.taxpayerName, 40],
+		["taxpayerLastName", data.taxpayerLastName, 26],
+		["spouseName", data.spouseName, 40],
+		["taxpayerCitizenship", data.taxpayerCitizenship, 15],
+		["spouseCitizenship", data.spouseCitizenship, 18],
+		["taxpayerForeignTaxNumber", data.taxpayerForeignTaxNumber, 16],
+		["spouseForeignTaxNumber", data.spouseForeignTaxNumber, 17],
+		...data.employers.map((row, index) => [`employers.${index}.name`, row.name, 35] as const),
+	] as const) {
+		if (value.trim().toUpperCase().length > maximum)
+			errors[key] =
+				`The printed Form 1701 field holds ${maximum} characters. Review this value or use a supporting attachment; it will not be truncated.`
+	}
+	if (data.spouseTin && !/^(?:\d{9}|\d{12}|\d{14})$/.test(data.spouseTin))
+		errors.spouseTin = "Enter a 9-digit spouse TIN with an optional 3- or 5-digit branch code."
+	if (data.spouseRdoCode && !/^\d{3}$/.test(data.spouseRdoCode))
+		errors.spouseRdoCode = "Enter a three-digit spouse RDO code."
+	for (const [index, employer] of data.employers.entries())
+		if (employer.tin && !/^(?:\d{9}|\d{12}|\d{14})$/.test(employer.tin))
+			errors[`employers.${index}.tin`] =
+				"Enter a 9-digit employer TIN with an optional 3- or 5-digit branch code."
 	for (const party of ["taxpayer", "spouse"] as const) {
+		if (
+			data[`${party}TaxRate`] === "eight-percent" &&
+			amountValue(data[`${party}Graduated`].gppShare) > 0
+		)
+			errors[`${party}Graduated.gppShare`] =
+				"The 8% option is unavailable for a partner's income from a General Professional Partnership. Review the GPP income and applicable tax treatment."
+		if (
+			amountValue(data[`${party}GovernmentAgencyShare`]) >
+			amountValue(data[`${party}SpecialRateTaxDue`])
+		)
+			errors[`${party}GovernmentAgencyShare`] =
+				"The government agency share cannot exceed this party's special-rate tax due."
+		if (
+			amountValue(data[`${party}Credits`].foreignTaxCredits) > 0 &&
+			data[`${party}ClaimsForeignTaxCredits`] !== "yes"
+		)
+			errors[`${party}Credits.foreignTaxCredits`] =
+				"A positive foreign tax credit requires an explicit Yes for the foreign tax credit choice and supporting records."
+		const compensation = calculateCompensation(data, party)
+		if (compensation.nonTaxable > compensation.gross)
+			errors[`${party}NonTaxableCompensation`] =
+				"Non-taxable compensation cannot exceed the gross compensation recorded for this party."
+		if (data[`${party}TaxRate`] === "eight-percent" && Number(data.year) > 2026)
+			errors[`${party}TaxRate`] =
+				"Verify the updated 8% eligibility threshold and rules for the selected year. The PHP 3,000,000 threshold is verified only for 2018–2026."
+		if (
+			data[`${party}TaxRate`] === "eight-percent" &&
+			Number(data.year) >= 2018 &&
+			Number(data.year) <= 2026 &&
+			addTaxAmounts(
+				amountValue(data[`${party}EightPercent`].sales),
+				amountValue(data[`${party}EightPercent`].otherAmount)
+			) > 3_000_000
+		)
+			errors[`${party}EightPercent.sales`] =
+				"The 8% option is unavailable when gross sales / receipts plus other non-operating income exceed PHP 3,000,000. Review the applicable tax regime."
 		const computed = calculatePayable(data, party)
 		const installment = amountValue(data[`${party}Payable`].secondInstallment)
-		if (installment > Math.max(0, Math.min(computed.taxPayable, computed.taxDue / 2)))
+		if (installment > 0 && computed.taxDue <= 2_000)
+			errors[`${party}Payable.secondInstallment`] =
+				"A second installment is available only when income tax due exceeds PHP 2,000."
+		else if (installment > Math.max(0, Math.min(computed.taxPayable, computed.taxDue / 2)))
 			errors[`${party}Payable.secondInstallment`] =
 				"The second installment cannot exceed the unpaid tax or 50% of income tax due."
 	}
@@ -692,6 +756,8 @@ export function validateBir1701Form(data: Bir1701FormData, completion = false) {
 				require(key, data[key], label)
 			if (data.spouseTaxRate === "graduated")
 				require("spouseDeductionMethod", data.spouseDeductionMethod, "Spouse deduction method")
+			if (data.spouseClaimsForeignTaxCredits === "yes")
+				require("spouseForeignTaxNumber", data.spouseForeignTaxNumber, "Spouse foreign tax number")
 		}
 		for (const party of [
 			"taxpayer",

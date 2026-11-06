@@ -53,6 +53,11 @@ import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
 import { annual1701Year, loadAnnual1701Ledger, wholePesoBookIncome } from "./bir-1701-prefill"
 import {
+	assert1701IdentityBinding,
+	audit1701Sources,
+	profile1701Identity,
+} from "./bir-1701-source-checks"
+import {
 	SUPPORTED_BIR_FORMS,
 	validateBirFormMetadata,
 	validatePersistedBirData,
@@ -1014,6 +1019,8 @@ export class BirComplianceService {
 		const workspace = await this.resolveWorkspace(actorId)
 		const company = await this.getCompany(workspace.companyId)
 		this.assertRegisteredForm(company, input.formType, actorId, workspace.quanbyBirAdmin)
+		if (input.formType === "1701")
+			assert1701IdentityBinding(company, input.filingYear, input.formData)
 		let branchId = await this.resolveBranch(input.branchId, workspace)
 		let linkedReport: ReportDetailOutput | null = null
 		let lockedLinked0605Data: Record<string, unknown> | null = null
@@ -1572,23 +1579,15 @@ export class BirComplianceService {
 					input.periodStart,
 					input.periodEnd
 				)
-				const formData: Record<string, unknown> = {
-					year: String(year),
-					taxpayerTin: birTinWithBranch(company),
-					taxpayerName: company.legalName,
-					taxpayerRdoCode: company.rdoCode,
-					registeredAddress: company.businessAddress,
-					zipCode: company.zipCode,
-					emailAddress: company.registeredEmail,
-					taxpayerContactNumber: company.registeredPhone,
-				}
-				for (const [field, value] of Object.entries(formData)) {
-					if (field !== "year" && !String(value ?? "").trim())
-						sourceReview.unresolvedFields.push({
-							field,
-							reason: "This registered company-profile field has not been supplied or is invalid.",
-						})
-				}
+				const profile = profile1701Identity(company, year)
+				const formData: Record<string, unknown> = { ...profile.identity }
+				sourceReview.unresolvedFields.push(...profile.issues)
+				sourceReview.sourceChecks = await audit1701Sources(
+					tx,
+					company,
+					sourceReview,
+					profile.issues
+				)
 				if (sourceReview.status === "available")
 					formData.taxpayerReconciliation = { netIncomePerBooks: wholePesoBookIncome(sourceReview) }
 				else

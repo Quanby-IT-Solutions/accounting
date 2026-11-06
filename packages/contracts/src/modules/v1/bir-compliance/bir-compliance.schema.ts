@@ -212,6 +212,13 @@ export const PrefillBirFormSchema = z.object({
 	branchId: z.number().int().positive().optional(),
 	reportRunId: z.number().int().positive().optional(),
 })
+export const Bir1701SourceCheckSchema = z.object({
+	source: z.string(),
+	label: z.string(),
+	status: z.enum(["available", "missing", "review_required", "unsupported"]),
+	recordCount: z.number().int().nonnegative().optional(),
+	reason: z.string(),
+})
 export const Bir1701SourceReviewSchema = z.object({
 	kind: z.literal("posted_annual_ledger"),
 	companyId: z.string(),
@@ -238,6 +245,7 @@ export const Bir1701SourceReviewSchema = z.object({
 	bookNetIncome: z.string(),
 	unresolvedFields: z.array(z.object({ field: z.string(), reason: z.string() })),
 	warnings: z.array(z.string()),
+	sourceChecks: z.array(Bir1701SourceCheckSchema).optional(),
 })
 export type Bir1701SourceReview = z.infer<typeof Bir1701SourceReviewSchema>
 export const BirFormPrefillSchema = z.object({

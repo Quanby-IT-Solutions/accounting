@@ -56,6 +56,7 @@ import {
 	type TaxReliefInput,
 } from "./1701-model"
 import { BIR_1701_TEMPLATE_URL } from "./1701-pdf"
+import { Bir1701SourceChecks } from "./1701-source-checks"
 
 type Props = {
 	open: boolean
@@ -347,15 +348,17 @@ export function Bir1701FormModal({
 		]
 		return (
 			<ChoiceGroup legend={`${name} Type`}>
-				{options.map(([value, label]) => (
-					<Choice
-						key={value}
-						id={`bir-1701-${party}-type-${value}`}
-						label={`${name} Type - ${label}`}
-						checked={form[field] === value}
-						onChange={() => setField(field, value)}
-					/>
-				))}
+				{options
+					.filter(([value]) => party === "taxpayer" || (value !== "estate" && value !== "trust"))
+					.map(([value, label]) => (
+						<Choice
+							key={value}
+							id={`bir-1701-${party}-type-${value}`}
+							label={`${name} Type - ${label}`}
+							checked={form[field] === value}
+							onChange={() => setField(field, value)}
+						/>
+					))}
 			</ChoiceGroup>
 		)
 	}
@@ -1027,6 +1030,7 @@ export function Bir1701FormModal({
 								))}
 							</ul>
 						) : null}
+						<Bir1701SourceChecks review={sourceReview} />
 						<details>
 							<summary className="cursor-pointer font-medium">
 								Source accounts and facts still needed
