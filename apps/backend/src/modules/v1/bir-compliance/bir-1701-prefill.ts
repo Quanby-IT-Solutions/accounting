@@ -45,6 +45,10 @@ export function annual1701Year(periodStart: string, periodEnd: string) {
 		)
 	}
 	const year = Number(periodStart.slice(0, 4))
+	if (year < 2018)
+		throw new BadRequestException(
+			"The current Form 1701 template supports filing years from 2018 onward. Use the correct historical form for earlier years."
+		)
 	if (periodStart !== `${year}-01-01` || periodEnd !== `${year}-12-31`)
 		throw new BadRequestException(
 			"1701 autofill requires one complete calendar year, January 1 through December 31. Prepare short-period returns manually."

@@ -10,6 +10,11 @@ type PrefillResult = V1Outputs["birForms"]["prefill"]
 export type Bir1701SourceReview = NonNullable<PrefillResult["sourceReview"]>
 type Load = (input: V1Inputs["birForms"]["prefill"]) => Promise<PrefillResult>
 
+const primaryTin = (value: unknown) =>
+	typeof value === "string" ? value.replace(/\D/g, "").slice(0, 9) : ""
+const IDENTITY_ERROR =
+	"The taxpayer TIN differs from the company supplying these books. Restore the registered TIN or prepare the return in the correct company workspace."
+
 const IDENTITY_FIELDS = [
 	"taxpayerTin",
 	"taxpayerName",
@@ -64,6 +69,7 @@ export function useBir1701Prefill(
 	const editing = useRef(false)
 	const touched = useRef(new Set<string>())
 	const automatic = useRef(new Map<string, string>())
+	const boundTin = useRef("")
 	const [loading, setLoading] = useState(false)
 	const [error, setError] = useState<string | null>(null)
 	const [periodChanged, setPeriodChanged] = useState(false)
@@ -71,6 +77,20 @@ export function useBir1701Prefill(
 	function update(next: Bir1701FormData) {
 		current.current = next
 		setForm(next)
+	}
+
+	function detachBookSource(form: Bir1701FormData) {
+		const next = structuredClone(form)
+		const path = "taxpayerReconciliation.netIncomePerBooks"
+		if (
+			!touched.current.has(path) &&
+			automatic.current.has(path) &&
+			readPath(next, path) === automatic.current.get(path)
+		)
+			writePath(next, path, "")
+		automatic.current.delete(path)
+		delete next.systemPrefill
+		return next
 	}
 
 	async function refresh() {
@@ -108,6 +128,15 @@ export function useBir1701Prefill(
 				throw new Error(
 					"The company source response does not match this filing year. Reload company sources."
 				)
+			boundTin.current = primaryTin(result.formData.taxpayerTin)
+			if (
+				boundTin.current &&
+				touched.current.has("taxpayerTin") &&
+				primaryTin(current.current.taxpayerTin) !== boundTin.current
+			) {
+				update(detachBookSource(current.current))
+				throw new Error(IDENTITY_ERROR)
+			}
 			const next = structuredClone(current.current)
 			const patch: Array<[string, string]> = IDENTITY_FIELDS.flatMap(key =>
 				typeof result.formData[key] === "string"
@@ -154,6 +183,7 @@ export function useBir1701Prefill(
 		editing.current = saved
 		touched.current = new Set()
 		automatic.current = new Map()
+		boundTin.current = form.systemPrefill ? primaryTin(form.taxpayerTin) : ""
 		setLoading(false)
 		setError(null)
 		setPeriodChanged(false)
@@ -165,6 +195,7 @@ export function useBir1701Prefill(
 		for (const path of leafChanges(current.current, form)) touched.current.add(path)
 		const yearChanged = form.year !== current.current.year
 		const shortPeriodChanged = form.shortPeriodReturn !== current.current.shortPeriodReturn
+		const tinChanged = form.taxpayerTin !== current.current.taxpayerTin
 		let next = form
 		if (yearChanged) setPeriodChanged(true)
 		if (yearChanged && !editing.current) {
@@ -189,8 +220,21 @@ export function useBir1701Prefill(
 			automatic.current.delete(path)
 			delete next.systemPrefill
 		}
+		if (tinChanged && boundTin.current) {
+			if (primaryTin(form.taxpayerTin) !== boundTin.current) {
+				epoch.current++
+				setLoading(false)
+				setError(IDENTITY_ERROR)
+				next = detachBookSource(next)
+			} else setError(null)
+		}
 		update(next)
-		if ((yearChanged || shortPeriodChanged) && !editing.current) void refresh()
+		if (
+			(yearChanged || shortPeriodChanged || (tinChanged && boundTin.current)) &&
+			!editing.current &&
+			(!boundTin.current || primaryTin(next.taxpayerTin) === boundTin.current)
+		)
+			void refresh()
 	}
 
 	function close() {

@@ -1,7 +1,13 @@
 import { degrees, PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
 
-import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
-import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
+import {
+	birContactCapacity,
+	normalizeBirContactNumber,
+} from "@/features/bir-compliance/lib/contact-number"
+import {
+	assertValidBirAmounts,
+	subtractTaxAmounts,
+} from "@/features/bir-compliance/lib/tax-arithmetic"
 
 import {
 	amountValue,
@@ -20,7 +26,12 @@ import {
 	type Bir1701FormData,
 	type Party,
 } from "./1701-model"
-import { drawPdfCharacterRows, drawPdfWholeAmountCells, pdfTinDigits } from "./pdf-character-cells"
+import {
+	drawPdfWholeAmountCells,
+	drawStrictPdfCharacterRows,
+	pdfTinDigits,
+	type PdfCharacterRow,
+} from "./pdf-character-cells"
 
 export const BIR_1701_TEMPLATE_URL = "/bir-forms/1701-Jan-2018-final-with-rates.pdf"
 
@@ -186,11 +197,26 @@ function equalCells(left: number, right: number, count: number): Cell[] {
 }
 
 function clean(value: string) {
-	return value
+	const normalized = value
+		.replace(/[\r\n\t]/g, " ")
 		.replace(/[–—]/g, "-")
 		.replace(/[‘’]/g, "'")
 		.replace(/[“”]/g, '"')
-		.replace(/[^\u0020-\u007e\u00a0-\u00ff]/g, " ")
+	if (/[^\u0020-\u007e\u00a0-\u00ff]/.test(normalized))
+		throw new Error(
+			"A Form 1701 text field contains characters unsupported by the PDF font. Review the value or use a supporting attachment; no characters have been removed."
+		)
+	return normalized
+}
+
+function drawPdfCharacterRows(
+	page: PDFPage,
+	font: PDFFont,
+	value: string,
+	rows: readonly PdfCharacterRow[],
+	options: { size?: number; bottomGap?: number } = {}
+) {
+	return drawStrictPdfCharacterRows(page, font, clean(value), rows, options)
 }
 
 function fit(font: PDFFont, value: string, width: number, preferred: number) {
@@ -198,11 +224,83 @@ function fit(font: PDFFont, value: string, width: number, preferred: number) {
 	let size = preferred
 	while (size > 3.5 && font.widthOfTextAtSize(source, size) > width - 4) size -= 0.25
 	if (font.widthOfTextAtSize(source, size) <= width - 4) return { text: source, size }
-	let shortened = source
-	while (shortened.length > 1 && font.widthOfTextAtSize(`${shortened}...`, size) > width - 4) {
-		shortened = shortened.slice(0, -1)
-	}
-	return { text: `${shortened}...`, size }
+	throw new Error(
+		"The full text cannot fit in the printed Form 1701 field. Review the description or use a supporting attachment; no text has been truncated."
+	)
+}
+
+function sharedDescription(taxpayer: string, spouse: string) {
+	const first = taxpayer.trim(),
+		second = spouse.trim()
+	if (!second || first === second) return first
+	return first ? `Taxpayer: ${first}; Spouse: ${second}` : `Spouse: ${second}`
+}
+
+function usesBusinessRate(
+	data: Bir1701FormData,
+	party: Party,
+	rate: "graduated" | "eight-percent"
+) {
+	return data[`${party}TaxRate`] === rate && data[`${party}Type`] !== "compensation-earner"
+}
+
+function usesItemized(data: Bir1701FormData, party: Party) {
+	return (
+		usesBusinessRate(data, party, "graduated") && data[`${party}DeductionMethod`] === "itemized"
+	)
+}
+
+function hasTaxCalculation(data: Bir1701FormData, party: Party) {
+	return (
+		data[`${party}TaxRate`] === "eight-percent" ||
+		(data[`${party}TaxRate`] === "graduated" &&
+			(data[`${party}Type`] === "compensation-earner" || Boolean(data[`${party}DeductionMethod`])))
+	)
+}
+
+function entered(value: string) {
+	return value.trim() !== ""
+}
+function anyAmount(values: readonly string[]) {
+	return values.some(entered)
+}
+function compIncomeEntered(data: Bir1701FormData, party: Party) {
+	return data.employers.some(row => row.owner === party && entered(row.compensationIncome))
+}
+function compWithheldEntered(data: Bir1701FormData, party: Party) {
+	return data.employers.some(row => row.owner === party && entered(row.taxWithheld))
+}
+function creditsEntered(data: Bir1701FormData, party: Party) {
+	const { otherDescription: _description, ...amounts } = data[`${party}Credits`]
+	return anyAmount(Object.values(amounts)) || compWithheldEntered(data, party)
+}
+function ordinaryEntered(data: Bir1701FormData, party: Party) {
+	return anyAmount(
+		ORDINARY_DEDUCTION_LABELS.map(([key]) => data[`${party}OrdinaryDeductions`][key])
+	)
+}
+function specialEntered(data: Bir1701FormData, party: Party) {
+	return data[`${party}SpecialDeductions`].some(row => entered(row.amount))
+}
+function nolcoEntered(data: Bir1701FormData, party: Party) {
+	return data[`${party}Nolco`].some(row => entered(row.appliedCurrent))
+}
+function incomeCalculationEntered(data: Bir1701FormData, party: Party) {
+	if (!hasTaxCalculation(data, party)) return false
+	const compReady =
+		compIncomeEntered(data, party) && entered(data[`${party}NonTaxableCompensation`])
+	if (data[`${party}Type`] === "compensation-earner") return compReady
+	if (["II013", "II016"].includes(data[`${party}Atc`]) && !compReady) return false
+	if (usesBusinessRate(data, party, "eight-percent"))
+		return entered(data[`${party}EightPercent`].sales)
+	const input = data[`${party}Graduated`]
+	return (
+		entered(input.sales) &&
+		entered(input.returns) &&
+		(data[`${party}DeductionMethod`] === "osd" ||
+			(entered(input.costOfSales) &&
+				(ordinaryEntered(data, party) || specialEntered(data, party) || nolcoEntered(data, party))))
+	)
 }
 
 function baseline(font: PDFFont, size: number, fieldBottom: number) {
@@ -293,7 +391,11 @@ function characters(
 	fieldBottom: number,
 	size = 7
 ) {
-	const normalized = value.replace(/\D/g, "").slice(0, cells.length)
+	const normalized = value.replace(/\D/g, "")
+	if (normalized.length > cells.length)
+		throw new Error(
+			`The number exceeds the ${cells.length} cells available on Form 1701; no digits have been truncated.`
+		)
 	const y = baseline(font, size, fieldBottom)
 	for (const [index, character] of [...normalized].entries()) {
 		const [left, right] = cells[index]!
@@ -481,16 +583,17 @@ function dateText(value: string) {
 function money(
 	page: PDFPage,
 	font: PDFFont,
-	value: number,
+	value: number | string,
 	x: number,
 	width: number,
 	bottom: number,
 	size = 7
 ) {
+	if (typeof value === "string" && !entered(value)) return
 	drawPdfWholeAmountCells(
 		page,
 		font,
-		value,
+		typeof value === "string" ? amountValue(value) : value,
 		{
 			left: x,
 			right: x + width,
@@ -505,8 +608,43 @@ const TAXPAYER_X = 328.15
 const SPOUSE_X = 462.34
 const AMOUNT_WIDTH = 134.1
 
-function partyAmount(page: PDFPage, font: PDFFont, party: Party, value: number, bottom: number) {
+function partyAmount(
+	page: PDFPage,
+	font: PDFFont,
+	party: Party,
+	value: number | string,
+	bottom: number
+) {
 	money(page, font, value, party === "taxpayer" ? TAXPAYER_X : SPOUSE_X, AMOUNT_WIDTH, bottom)
+}
+
+function partyOperatingResult(
+	page: PDFPage,
+	font: PDFFont,
+	party: Party,
+	value: number,
+	bottom: number
+) {
+	if (value >= 0) return partyAmount(page, font, party, value, bottom)
+	const amount = `(${Math.round(Math.abs(value))})`
+	const columns = Math.round(AMOUNT_WIDTH / 15.2)
+	if (amount.length > columns)
+		throw new Error("The operating loss exceeds the printed Form 1701 amount field.")
+	const x = party === "taxpayer" ? TAXPAYER_X : SPOUSE_X
+	drawPdfCharacterRows(
+		page,
+		font,
+		amount,
+		[
+			{
+				left: x + ((columns - amount.length) * AMOUNT_WIDTH) / columns,
+				right: x + AMOUNT_WIDTH,
+				columns: amount.length,
+				fieldBottom: bottom,
+			},
+		],
+		{ size: 7, bottomGap: BOTTOM_GAP }
+	)
 }
 
 function drawReturnChoices(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
@@ -536,21 +674,28 @@ function drawReturnChoices(page: PDFPage, font: PDFFont, data: Bir1701FormData) 
 
 function drawPageOneAmounts(page: PDFPage, font: PDFFont, data: Bir1701FormData, party: Party) {
 	const result = calculatePayable(data, party)
+	const payable = data[`${party}Payable`]
+	const incomeReady = incomeCalculationEntered(data, party)
+	const creditReady = creditsEntered(data, party)
+	const balanceReady = incomeReady && creditReady
+	const penaltiesReady = anyAmount([payable.interest, payable.surcharge, payable.compromise])
 	const values = [
-		result.taxDue,
-		result.credits,
-		result.taxPayable,
-		result.secondInstallment,
-		result.amountTaxPayable,
-		result.interest,
-		result.surcharge,
-		result.compromise,
-		result.penalties,
-		result.totalAmountPayable,
+		incomeReady ? result.taxDue : null,
+		creditReady ? result.credits : null,
+		balanceReady ? result.taxPayable : null,
+		payable.secondInstallment,
+		balanceReady && entered(payable.secondInstallment) ? result.amountTaxPayable : null,
+		payable.interest,
+		payable.surcharge,
+		payable.compromise,
+		penaltiesReady ? result.penalties : null,
+		balanceReady && entered(payable.secondInstallment) && penaltiesReady
+			? result.totalAmountPayable
+			: null,
 	]
 	const bottoms = [481.39, 498.43, 515.47, 533.83, 550.99, 568.03, 585.19, 602.23, 619.39, 636.46]
 	for (const [index, value] of values.entries()) {
-		partyAmount(page, font, party, value, bottoms[index]!)
+		if (value !== null) partyAmount(page, font, party, value, bottoms[index]!)
 	}
 }
 
@@ -670,11 +815,30 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 	)
 	check(page, font, data.taxpayerTaxRate === "graduated", 61, 74, 394.4)
 	check(page, font, data.taxpayerTaxRate === "eight-percent", 61, 74, 426.5)
-	check(page, font, data.taxpayerDeductionMethod === "itemized", 223.5, 236.5, 394.4)
-	check(page, font, data.taxpayerDeductionMethod === "osd", 354.3, 367.3, 394.4)
+	check(page, font, usesItemized(data, "taxpayer"), 223.5, 236.5, 394.4)
+	check(
+		page,
+		font,
+		usesBusinessRate(data, "taxpayer", "graduated") && data.taxpayerDeductionMethod === "osd",
+		354.3,
+		367.3,
+		394.4
+	)
 	drawPageOneAmounts(page, font, data, "taxpayer")
 	drawPageOneAmounts(page, font, data, "spouse")
-	money(page, font, calculateAggregatePayable(data), 328.63, 269.81, 652.42)
+	if (
+		["taxpayer", ...(data.spouseHasIncome === "yes" ? ["spouse"] : [])].every(party => {
+			const side = party as Party,
+				payable = data[`${side}Payable`]
+			return (
+				incomeCalculationEntered(data, side) &&
+				creditsEntered(data, side) &&
+				entered(payable.secondInstallment) &&
+				anyAmount([payable.interest, payable.surcharge, payable.compromise])
+			)
+		})
+	)
+		money(page, font, calculateAggregatePayable(data), 328.63, 269.81, 652.42)
 	check(page, font, data.overpaymentChoice === "refund", 60.4, 73.4, 672)
 	check(page, font, data.overpaymentChoice === "tcc", 158.3, 171.3, 672)
 	check(page, font, data.overpaymentChoice === "carryover", 352.8, 365.8, 672)
@@ -704,7 +868,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 			[{ left: 343.03, right: 462.45, columns: 8, fieldBottom: bottom }],
 			{ size: 6.5, bottomGap: BOTTOM_GAP }
 		)
-		money(page, font, amountValue(row.amount), 463.18, 134.9, bottom)
+		money(page, font, row.amount, 463.18, 134.9, bottom)
 	}
 	drawPdfCharacterRows(
 		page,
@@ -734,7 +898,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 		[{ left: 343.03, right: 462.45, columns: 8, fieldBottom: 849.48 }],
 		{ size: 5.5, bottomGap: BOTTOM_GAP }
 	)
-	money(page, font, amountValue(data.otherPaymentAmount), 463.18, 134.9, 849.48)
+	money(page, font, data.otherPaymentAmount, 463.18, 134.9, 849.48)
 	text(page, font, data.machineValidationDetails, 14.3, 379.5, 897.9, 6)
 	text(page, font, data.receivingOfficeDetails, 393.8, 202, 897.9, 6, "center")
 }
@@ -762,11 +926,13 @@ function drawPageHeader(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 }
 
 function drawSpouseChoices(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
+	if (data.spouseType === "estate" || data.spouseType === "trust")
+		throw new Error(
+			"Form 1701 spouse classification must be Single Proprietor, Professional or Compensation Earner."
+		)
 	const types = {
 		"single-proprietor": [122.3, 135.3],
 		"professional": [272.9, 285.9],
-		"estate": [437.5, 450.5],
-		"trust": [437.5, 450.5],
 		"compensation-earner": [437.5, 450.5],
 	} as const
 	const spouseType = data.spouseType && types[data.spouseType]
@@ -805,7 +971,11 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 	drawPdfCharacterRows(
 		page,
 		font,
-		normalizeBirContactNumber(data.spouseContactNumber, 11),
+		normalizeBirContactNumber(
+			data.spouseContactNumber,
+			birContactCapacity("1701", "spouse"),
+			"Spouse contact number"
+		),
 		[{ left: 99.5, right: 257.21, columns: 11, fieldBottom: 209.54 }],
 		{ size: 7, bottomGap: 2.35 }
 	)
@@ -831,8 +1001,15 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 	check(page, font, data.spouseSpecialRateIncome === "no", 553, 566, 240)
 	check(page, font, data.spouseTaxRate === "graduated", 61, 74, 261)
 	check(page, font, data.spouseTaxRate === "eight-percent", 61, 74, 281)
-	check(page, font, data.spouseDeductionMethod === "itemized", 223.5, 236.5, 261)
-	check(page, font, data.spouseDeductionMethod === "osd", 354.3, 367.3, 261)
+	check(page, font, usesItemized(data, "spouse"), 223.5, 236.5, 261)
+	check(
+		page,
+		font,
+		usesBusinessRate(data, "spouse", "graduated") && data.spouseDeductionMethod === "osd",
+		354.3,
+		367.3,
+		261
+	)
 
 	const employerBottoms = [385.85, 417.77]
 	for (const [index, employer] of data.employers.entries()) {
@@ -849,217 +1026,291 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 			[{ left: 89.18, right: 598.92, columns: 35, fieldBottom: bottom - 15.96 }],
 			{ size: 6.5, bottomGap: BOTTOM_GAP }
 		)
-		characters(
-			page,
-			font,
-			employer.tin.replace(/\D/g, "").padEnd(14, "0"),
-			equalCells(386.11, 598.92, 14),
-			bottom,
-			6.5
-		)
+		characters(page, font, pdfTinDigits(employer.tin), equalCells(386.11, 598.92, 14), bottom, 6.5)
 	}
 	const employerContinuation = [443.45, 459.43]
 	for (const [index, employer] of data.employers.entries()) {
-		partyAmount(
-			page,
-			font,
-			"taxpayer",
-			amountValue(employer.compensationIncome),
-			employerContinuation[index]!
-		)
-		money(
-			page,
-			font,
-			amountValue(employer.taxWithheld),
-			SPOUSE_X,
-			AMOUNT_WIDTH,
-			employerContinuation[index]!
-		)
+		partyAmount(page, font, "taxpayer", employer.compensationIncome, employerContinuation[index]!)
+		money(page, font, employer.taxWithheld, SPOUSE_X, AMOUNT_WIDTH, employerContinuation[index]!)
 	}
 	const taxpayerComp = calculateCompensation(data, "taxpayer")
 	const spouseComp = calculateCompensation(data, "spouse")
-	partyAmount(page, font, "taxpayer", taxpayerComp.gross, 477.07)
-	money(page, font, spouseComp.gross, TAXPAYER_X, AMOUNT_WIDTH, 494.83)
-	money(page, font, taxpayerComp.withheld, SPOUSE_X, AMOUNT_WIDTH, 477.07)
-	money(page, font, spouseComp.withheld, SPOUSE_X, AMOUNT_WIDTH, 494.83)
+	if (compIncomeEntered(data, "taxpayer"))
+		partyAmount(page, font, "taxpayer", taxpayerComp.gross, 477.07)
+	if (compIncomeEntered(data, "spouse"))
+		money(page, font, spouseComp.gross, TAXPAYER_X, AMOUNT_WIDTH, 494.83)
+	if (compWithheldEntered(data, "taxpayer"))
+		money(page, font, taxpayerComp.withheld, SPOUSE_X, AMOUNT_WIDTH, 477.07)
+	if (compWithheldEntered(data, "spouse"))
+		money(page, font, spouseComp.withheld, SPOUSE_X, AMOUNT_WIDTH, 494.83)
 	for (const party of ["taxpayer", "spouse"] as Party[]) {
 		const comp = calculateCompensation(data, party)
+		const compGrossReady = compIncomeEntered(data, party)
+		const compReady = compGrossReady && entered(data[`${party}NonTaxableCompensation`])
 		for (const [value, bottom] of [
-			[comp.gross, 532.15],
-			[comp.nonTaxable, 548.11],
-			[comp.taxable, 564.07],
-			[comp.taxDue, 580.03],
+			[compGrossReady ? comp.gross : null, 532.15],
+			[data[`${party}NonTaxableCompensation`], 548.11],
+			[compReady ? comp.taxable : null, 564.07],
+			[compReady ? comp.taxDue : null, 580.03],
 		] as const) {
-			partyAmount(page, font, party, value, bottom)
+			if (value !== null) partyAmount(page, font, party, value, bottom)
 		}
+		if (!usesBusinessRate(data, party, "graduated")) continue
 		const graduated = calculateGraduatedBusiness(data, party)
+		const itemized = usesItemized(data, party)
+		const method = data[`${party}DeductionMethod`]
 		const input = party === "taxpayer" ? data.taxpayerGraduated : data.spouseGraduated
+		const netReady = entered(input.sales) && entered(input.returns)
+		const grossReady = netReady && entered(input.costOfSales)
+		const deductionsReady =
+			ordinaryEntered(data, party) || specialEntered(data, party) || nolcoEntered(data, party)
+		const incomeReady = incomeCalculationEntered(data, party)
 		const scheduleValues = [
-			amountValue(input.sales),
-			amountValue(input.returns),
-			graduated.netSales,
-			amountValue(input.costOfSales),
-			graduated.grossIncome,
-			graduated.ordinaryDeductions,
-			graduated.specialDeductions,
-			graduated.nolco,
-			graduated.totalItemizedDeductions,
-			graduated.osd,
-			graduated.netIncome,
-			amountValue(input.other1Amount),
-			amountValue(input.other2Amount),
-			amountValue(input.gppShare),
-			graduated.totalOtherIncome,
-			graduated.taxableBusinessIncome,
-			graduated.totalTaxableIncome,
-			graduated.taxDue,
+			input.sales,
+			input.returns,
+			netReady ? graduated.netSales : null,
+			itemized ? input.costOfSales : null,
+			itemized && grossReady ? graduated.grossIncome : null,
+			itemized && ordinaryEntered(data, party) ? graduated.ordinaryDeductions : null,
+			itemized && specialEntered(data, party) ? graduated.specialDeductions : null,
+			itemized && nolcoEntered(data, party) ? graduated.nolco : null,
+			itemized && deductionsReady ? graduated.totalItemizedDeductions : null,
+			method === "osd" && netReady ? graduated.osd : null,
+			incomeReady ? graduated.netIncome : null,
+			input.other1Amount,
+			input.other2Amount,
+			input.gppShare,
+			anyAmount([input.other1Amount, input.other2Amount, input.gppShare])
+				? graduated.totalOtherIncome
+				: null,
+			incomeReady ? graduated.taxableBusinessIncome : null,
+			incomeReady ? graduated.totalTaxableIncome : null,
+			incomeReady ? graduated.taxDue : null,
 		]
 		const bottoms = [
 			619.03, 635.02, 650.98, 666.94, 682.9, 708.46, 724.42, 740.38, 756.34, 782.02, 797.98, 822.48,
 			837.24, 852, 866.88, 881.64, 898.08, 918.6,
 		]
 		for (const [index, value] of scheduleValues.entries()) {
-			partyAmount(page, font, party, value, bottoms[index]!)
+			if (value !== null) partyAmount(page, font, party, value, bottoms[index]!)
 		}
 	}
-	text(page, font, data.taxpayerGraduated.other1Description, 30.5, 285.6, 822.48, 6)
-	text(page, font, data.taxpayerGraduated.other2Description, 30.5, 285.6, 837.24, 6)
+	text(
+		page,
+		font,
+		sharedDescription(
+			usesBusinessRate(data, "taxpayer", "graduated")
+				? data.taxpayerGraduated.other1Description
+				: "",
+			usesBusinessRate(data, "spouse", "graduated") ? data.spouseGraduated.other1Description : ""
+		),
+		30.5,
+		285.6,
+		822.48,
+		6
+	)
+	text(
+		page,
+		font,
+		sharedDescription(
+			usesBusinessRate(data, "taxpayer", "graduated")
+				? data.taxpayerGraduated.other2Description
+				: "",
+			usesBusinessRate(data, "spouse", "graduated") ? data.spouseGraduated.other2Description : ""
+		),
+		30.5,
+		285.6,
+		837.24,
+		6
+	)
 }
 
 function drawPageThree(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 	drawPageHeader(page, font, data)
 	for (const party of ["taxpayer", "spouse"] as Party[]) {
+		if (!usesBusinessRate(data, party, "eight-percent")) continue
 		const input = party === "taxpayer" ? data.taxpayerEightPercent : data.spouseEightPercent
 		const eight = calculateEightPercentBusiness(data, party)
+		const ready = entered(input.sales)
 		const values = [
-			amountValue(input.sales),
-			amountValue(input.otherAmount),
-			eight.totalIncome,
-			eight.reduction,
-			eight.taxableIncome,
-			eight.businessTaxDue,
-			eight.totalTaxDue,
+			input.sales,
+			input.otherAmount,
+			ready ? eight.totalIncome : null,
+			ready ? eight.reduction : null,
+			ready ? eight.taxableIncome : null,
+			ready ? eight.businessTaxDue : null,
+			incomeCalculationEntered(data, party) ? eight.totalTaxDue : null,
 		]
 		const bottoms = [133.46, 161.42, 177.38, 196.22, 212.18, 228.14, 245.06]
 		for (const [index, value] of values.entries()) {
-			partyAmount(page, font, party, value, bottoms[index]!)
+			if (value !== null) partyAmount(page, font, party, value, bottoms[index]!)
 		}
 	}
-	text(page, font, data.taxpayerEightPercent.otherDescription, 30.5, 285.6, 161.42, 6)
+	text(
+		page,
+		font,
+		sharedDescription(
+			usesBusinessRate(data, "taxpayer", "eight-percent")
+				? data.taxpayerEightPercent.otherDescription
+				: "",
+			usesBusinessRate(data, "spouse", "eight-percent")
+				? data.spouseEightPercent.otherDescription
+				: ""
+		),
+		30.5,
+		285.6,
+		161.42,
+		6
+	)
 
 	const ordinaryBottoms = [
 		275.33, 291.29, 307.25, 323.21, 339.17, 355.13, 371.09, 387.05, 403.01, 418.97, 434.93, 450.79,
 		466.75, 482.71, 498.67, 514.63, 541.99, 559.15, 576.19, 593.35,
 	]
 	for (const party of ["taxpayer", "spouse"] as Party[]) {
+		if (!usesItemized(data, party)) continue
 		const deductions =
 			party === "taxpayer" ? data.taxpayerOrdinaryDeductions : data.spouseOrdinaryDeductions
 		for (const [index, [key]] of ORDINARY_DEDUCTION_LABELS.entries()) {
-			partyAmount(page, font, party, amountValue(deductions[key]), ordinaryBottoms[index]!)
+			partyAmount(page, font, party, deductions[key], ordinaryBottoms[index]!)
 		}
-		partyAmount(
-			page,
-			font,
-			party,
-			calculateGraduatedBusiness(data, party).ordinaryDeductions,
-			609.31
-		)
+		if (ordinaryEntered(data, party))
+			partyAmount(
+				page,
+				font,
+				party,
+				calculateGraduatedBusiness(data, party).ordinaryDeductions,
+				609.31
+			)
 	}
-	text(page, font, data.taxpayerOrdinaryDeductions.otherDescription, 42, 278.5, 593.35, 6)
+	text(
+		page,
+		font,
+		sharedDescription(
+			usesItemized(data, "taxpayer") ? data.taxpayerOrdinaryDeductions.otherDescription : "",
+			usesItemized(data, "spouse") ? data.spouseOrdinaryDeductions.otherDescription : ""
+		),
+		42,
+		278.5,
+		593.35,
+		6
+	)
 
 	for (const party of ["taxpayer", "spouse"] as Party[]) {
+		if (!usesItemized(data, party)) continue
 		const rows =
 			party === "taxpayer" ? data.taxpayerSpecialDeductions : data.spouseSpecialDeductions
 		const bottoms = party === "taxpayer" ? [649.3, 665.26] : [707.86, 723.82]
 		for (const [index, row] of rows.entries()) {
 			text(page, font, row.description, 28, 281, bottoms[index]!, 6)
 			text(page, font, row.legalBasis, 328.75, 134.67, bottoms[index]!, 6)
-			money(page, font, amountValue(row.amount), 463.78, 134.67, bottoms[index]!)
+			money(page, font, row.amount, 463.78, 134.67, bottoms[index]!)
 		}
+		if (specialEntered(data, party))
+			money(
+				page,
+				font,
+				calculateGraduatedBusiness(data, party).specialDeductions,
+				463.78,
+				134.67,
+				party === "taxpayer" ? 681.22 : 739.78
+			)
+		const grad = calculateGraduatedBusiness(data, party)
+		const input = data[`${party}Graduated`]
+		const grossReady = [input.sales, input.returns, input.costOfSales].every(entered)
+		for (const [value, bottom] of [
+			[grossReady ? grad.grossIncome : null, 789.46],
+			[ordinaryEntered(data, party) ? grad.ordinaryDeductions : null, 805.42],
+		] as const) {
+			if (value !== null) partyAmount(page, font, party, value, bottom)
+		}
+		if (grossReady && ordinaryEntered(data, party))
+			partyOperatingResult(
+				page,
+				font,
+				party,
+				subtractTaxAmounts(grad.grossIncome, grad.ordinaryDeductions),
+				821.28
+			)
+	}
+	const taxpayerNolco = calculateNolco(data, "taxpayer")
+	for (const [index, row] of (usesItemized(data, "taxpayer") ? data.taxpayerNolco : []).entries()) {
+		const bottom = [869.88, 880.68, 891.48, 902.4][index]!
+		text(page, font, row.yearIncurred, 28, 55, bottom, 6.5, "center")
+		money(page, font, row.amount, 84.98, 99.36, bottom, 6.5)
+		money(page, font, row.appliedPrevious, 184.82, 100.11, bottom, 6.5)
+		money(page, font, row.expired, 285.41, 102.02, bottom, 6.5)
+		money(page, font, row.appliedCurrent, 387.91, 105.63, bottom, 6.5)
+		if ([row.amount, row.appliedPrevious, row.expired, row.appliedCurrent].every(entered))
+			money(page, font, taxpayerNolco[index]!.remaining, 494.02, 104.18, bottom, 6.5)
+	}
+	if (usesItemized(data, "taxpayer") && nolcoEntered(data, "taxpayer"))
 		money(
 			page,
 			font,
-			calculateGraduatedBusiness(data, party).specialDeductions,
-			463.78,
-			134.67,
-			party === "taxpayer" ? 681.22 : 739.78
+			taxpayerNolco.reduce((sum, row) => sum + row.appliedCurrent, 0),
+			387.91,
+			105.63,
+			913.32,
+			6.5
 		)
-		const grad = calculateGraduatedBusiness(data, party)
-		for (const [value, bottom] of [
-			[grad.grossIncome, 789.46],
-			[grad.ordinaryDeductions, 805.42],
-			[Math.max(0, grad.grossIncome - grad.ordinaryDeductions), 821.28],
-		] as const) {
-			partyAmount(page, font, party, value, bottom)
-		}
-	}
-	const taxpayerNolco = calculateNolco(data, "taxpayer")
-	for (const [index, row] of data.taxpayerNolco.entries()) {
-		const bottom = [869.88, 880.68, 891.48, 902.4][index]!
-		text(page, font, row.yearIncurred, 28, 55, bottom, 6.5, "center")
-		money(page, font, amountValue(row.amount), 84.98, 99.36, bottom, 6.5)
-		money(page, font, amountValue(row.appliedPrevious), 184.82, 100.11, bottom, 6.5)
-		money(page, font, amountValue(row.expired), 285.41, 102.02, bottom, 6.5)
-		money(page, font, amountValue(row.appliedCurrent), 387.91, 105.63, bottom, 6.5)
-		money(page, font, taxpayerNolco[index]!.remaining, 494.02, 104.18, bottom, 6.5)
-	}
-	money(
-		page,
-		font,
-		taxpayerNolco.reduce((sum, row) => sum + row.appliedCurrent, 0),
-		387.91,
-		105.63,
-		913.32,
-		6.5
-	)
 }
 
 function drawPageFour(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 	drawPageHeader(page, font, data)
 	const spouseNolco = calculateNolco(data, "spouse")
-	for (const [index, row] of data.spouseNolco.entries()) {
+	for (const [index, row] of (usesItemized(data, "spouse") ? data.spouseNolco : []).entries()) {
 		const bottom = [152.42, 163.22, 174.14, 184.94][index]!
 		text(page, font, row.yearIncurred, 28, 55, bottom, 6.5, "center")
-		money(page, font, amountValue(row.amount), 84.98, 99.36, bottom, 6.5)
-		money(page, font, amountValue(row.appliedPrevious), 184.82, 100.11, bottom, 6.5)
-		money(page, font, amountValue(row.expired), 285.41, 102.02, bottom, 6.5)
-		money(page, font, amountValue(row.appliedCurrent), 387.91, 105.63, bottom, 6.5)
-		money(page, font, spouseNolco[index]!.remaining, 494.02, 104.18, bottom, 6.5)
+		money(page, font, row.amount, 84.98, 99.36, bottom, 6.5)
+		money(page, font, row.appliedPrevious, 184.82, 100.11, bottom, 6.5)
+		money(page, font, row.expired, 285.41, 102.02, bottom, 6.5)
+		money(page, font, row.appliedCurrent, 387.91, 105.63, bottom, 6.5)
+		if ([row.amount, row.appliedPrevious, row.expired, row.appliedCurrent].every(entered))
+			money(page, font, spouseNolco[index]!.remaining, 494.02, 104.18, bottom, 6.5)
 	}
-	money(
-		page,
-		font,
-		spouseNolco.reduce((sum, row) => sum + row.appliedCurrent, 0),
-		387.91,
-		105.63,
-		195.86,
-		6.5
-	)
+	if (usesItemized(data, "spouse") && nolcoEntered(data, "spouse"))
+		money(
+			page,
+			font,
+			spouseNolco.reduce((sum, row) => sum + row.appliedCurrent, 0),
+			387.91,
+			105.63,
+			195.86,
+			6.5
+		)
 	for (const party of ["taxpayer", "spouse"] as Party[]) {
 		const summary = calculateSummary(data, party)
+		const specialDue = data[`${party}SpecialRateTaxDue`],
+			governmentShare = data[`${party}GovernmentAgencyShare`]
+		const incomeReady = incomeCalculationEntered(data, party)
+		const specialReady = entered(specialDue) && entered(governmentShare)
 		const summaryValues = [
-			summary.regularTaxDue,
-			summary.specialTaxDue,
-			summary.governmentAgencyShare,
-			summary.netSpecialRateTaxDue,
-			summary.totalIncomeTaxDue,
+			incomeReady ? summary.regularTaxDue : null,
+			specialDue,
+			governmentShare,
+			specialReady ? summary.netSpecialRateTaxDue : null,
+			incomeReady && (specialReady || data[`${party}SpecialRateIncome`] === "no")
+				? summary.totalIncomeTaxDue
+				: null,
 		]
 		for (const [index, value] of summaryValues.entries()) {
-			partyAmount(page, font, party, value, [224.9, 239.78, 254.54, 269.33, 284.21][index]!)
+			if (value !== null)
+				partyAmount(page, font, party, value, [224.9, 239.78, 254.54, 269.33, 284.21][index]!)
 		}
 		const credits = party === "taxpayer" ? data.taxpayerCredits : data.spouseCredits
 		const compensation = calculateCompensation(data, party)
 		const creditValues = [
-			amountValue(credits.priorYearExcess),
-			amountValue(credits.firstThreeQuarterPayments),
-			amountValue(credits.firstThreeQuarterWithheld),
-			amountValue(credits.fourthQuarterWithheld),
-			compensation.withheld,
-			amountValue(credits.previouslyFiled),
-			amountValue(credits.foreignTaxCredits),
-			amountValue(credits.specialTaxCredit),
-			amountValue(credits.otherAmount),
-			calculateCredits(data, party),
+			credits.priorYearExcess,
+			credits.firstThreeQuarterPayments,
+			credits.firstThreeQuarterWithheld,
+			credits.fourthQuarterWithheld,
+			compWithheldEntered(data, party) ? compensation.withheld : "",
+			credits.previouslyFiled,
+			credits.foreignTaxCredits,
+			credits.specialTaxCredit,
+			credits.otherAmount,
+			creditsEntered(data, party) ? calculateCredits(data, party) : "",
 		]
 		for (const [index, value] of creditValues.entries()) {
 			partyAmount(
@@ -1072,17 +1323,26 @@ function drawPageFour(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 		}
 		const relief = calculateTaxRelief(data, party)
 		const reliefInput = party === "taxpayer" ? data.taxpayerTaxRelief : data.spouseTaxRelief
+		const specialRelief = anyAmount([
+			reliefInput.specialRegularTaxOtherwiseDue,
+			reliefInput.specialDeductionTaxRelief,
+		])
+		const specialBalance = specialRelief && entered(reliefInput.specialIncomeTaxDue)
+		const exemptRelief = anyAmount([
+			reliefInput.exemptRegularTaxOtherwiseDue,
+			reliefInput.exemptDeductionTaxRelief,
+		])
 		const reliefValues = [
-			amountValue(reliefInput.specialRegularTaxOtherwiseDue),
-			amountValue(reliefInput.specialDeductionTaxRelief),
-			relief.specialSubtotal,
-			amountValue(reliefInput.specialIncomeTaxDue),
-			relief.specialBeforeCredit,
-			relief.specialCredit,
-			relief.specialTotal,
-			amountValue(reliefInput.exemptRegularTaxOtherwiseDue),
-			amountValue(reliefInput.exemptDeductionTaxRelief),
-			relief.exemptTotal,
+			reliefInput.specialRegularTaxOtherwiseDue,
+			reliefInput.specialDeductionTaxRelief,
+			specialRelief ? relief.specialSubtotal : "",
+			reliefInput.specialIncomeTaxDue,
+			specialBalance ? relief.specialBeforeCredit : "",
+			credits.specialTaxCredit,
+			specialBalance && entered(credits.specialTaxCredit) ? relief.specialTotal : "",
+			reliefInput.exemptRegularTaxOtherwiseDue,
+			reliefInput.exemptDeductionTaxRelief,
+			exemptRelief ? relief.exemptTotal : "",
 		]
 		const reliefBottoms = [
 			485.83, 502.99, 517.87, 532.63, 547.39, 562.15, 577.03, 605.71, 622.75, 637.66,
@@ -1093,27 +1353,79 @@ function drawPageFour(page: PDFPage, font: PDFFont, data: Bir1701FormData) {
 		const reconciliation =
 			party === "taxpayer" ? data.taxpayerReconciliation : data.spouseReconciliation
 		const result = calculateReconciliation(data, party)
-		partyAmount(page, font, party, amountValue(reconciliation.netIncomePerBooks), 676.42)
+		const addbacksReviewed = reconciliation.nonDeductible.some(row => entered(row.amount))
+		const deductionsReviewed = [
+			...reconciliation.nonTaxable,
+			...reconciliation.specialDeductions,
+		].some(row => entered(row.amount))
+		const bookEntered = entered(reconciliation.netIncomePerBooks)
+		partyAmount(page, font, party, reconciliation.netIncomePerBooks, 676.42)
 		for (const [index, row] of reconciliation.nonDeductible.entries()) {
 			const bottom = [701.02, 715.78, 730.54][index]!
-			if (party === "taxpayer") text(page, font, row.description, 35, 272, bottom, 6)
-			partyAmount(page, font, party, amountValue(row.amount), bottom)
+			if (party === "taxpayer")
+				text(
+					page,
+					font,
+					sharedDescription(
+						row.description,
+						data.spouseReconciliation.nonDeductible[index]!.description
+					),
+					35,
+					272,
+					bottom,
+					6
+				)
+			partyAmount(page, font, party, row.amount, bottom)
 		}
-		partyAmount(page, font, party, result.totalBeforeDeductions, 745.42)
+		if (bookEntered && addbacksReviewed)
+			partyAmount(page, font, party, result.totalBeforeDeductions, 745.42)
 		for (const [index, row] of reconciliation.nonTaxable.entries()) {
 			const bottom = [769.9, 784.66][index]!
-			if (party === "taxpayer") text(page, font, row.description, 35, 272, bottom, 6)
-			partyAmount(page, font, party, amountValue(row.amount), bottom)
+			if (party === "taxpayer")
+				text(
+					page,
+					font,
+					sharedDescription(
+						row.description,
+						data.spouseReconciliation.nonTaxable[index]!.description
+					),
+					35,
+					272,
+					bottom,
+					6
+				)
+			partyAmount(page, font, party, row.amount, bottom)
 		}
 		for (const [index, row] of reconciliation.specialDeductions.entries()) {
 			const bottom = [809.14, 823.92][index]!
-			if (party === "taxpayer") text(page, font, row.description, 35, 272, bottom, 6)
-			partyAmount(page, font, party, amountValue(row.amount), bottom)
+			if (party === "taxpayer")
+				text(
+					page,
+					font,
+					sharedDescription(
+						row.description,
+						data.spouseReconciliation.specialDeductions[index]!.description
+					),
+					35,
+					272,
+					bottom,
+					6
+				)
+			partyAmount(page, font, party, row.amount, bottom)
 		}
-		partyAmount(page, font, party, result.deductions, 838.8)
-		partyAmount(page, font, party, result.netTaxableIncome, 853.68)
+		if (deductionsReviewed) partyAmount(page, font, party, result.deductions, 838.8)
+		if (bookEntered && addbacksReviewed && deductionsReviewed)
+			partyAmount(page, font, party, result.netTaxableIncome, 853.68)
 	}
-	text(page, font, data.taxpayerCredits.otherDescription, 168, 154, 431.69, 5.5)
+	text(
+		page,
+		font,
+		sharedDescription(data.taxpayerCredits.otherDescription, data.spouseCredits.otherDescription),
+		168,
+		154,
+		431.69,
+		5.5
+	)
 }
 
 export async function buildFilledBir1701(

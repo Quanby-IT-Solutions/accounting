@@ -27,7 +27,7 @@ export function normalizeBirContactNumber(value: string, capacity = 15, label = 
 /** Printed capacities shared by PDF drawing and draft validation. */
 export function birContactCapacity(formCode: string, party: "taxpayer" | "spouse" = "taxpayer") {
 	if (formCode === "1700") return party === "spouse" ? 11 : 13
-	if (formCode === "1701") return party === "spouse" ? 15 : 12
+	if (formCode === "1701") return party === "spouse" ? 11 : 12
 	if (formCode === "1701a") return party === "spouse" ? 11 : 12
 	if (formCode === "0605" || formCode === "1701-ms") return 15
 	if (formCode.startsWith("1604") || formCode.startsWith("1702")) return 11
