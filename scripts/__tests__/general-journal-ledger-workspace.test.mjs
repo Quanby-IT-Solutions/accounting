@@ -1,0 +1,572 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import { resolve } from "node:path"
+import test from "node:test"
+import vm from "node:vm"
+
+const root = resolve(import.meta.dirname, "../..")
+const ts = createRequire(resolve(root, "package.json"))("typescript")
+const accounting = "apps/web/app/(site)/(workspace)/accounting"
+const jsx = (type, props) => ({ type, props })
+const names = new Proxy({}, { get: (_, name) => name })
+const clone = value => JSON.parse(JSON.stringify(value))
+
+function load(path, imports, DateClass = Date) {
+	const module = { exports: {} }
+	vm.runInNewContext(
+		ts.transpileModule(readFileSync(resolve(root, path), "utf8"), {
+			compilerOptions: {
+				module: ts.ModuleKind.CommonJS,
+				target: ts.ScriptTarget.ES2022,
+				jsx: ts.JsxEmit.ReactJSX,
+				esModuleInterop: true,
+			},
+		}).outputText,
+		{
+			module,
+			exports: module.exports,
+			Date: DateClass,
+			fetch() {
+				throw new Error("No direct application requests are allowed in this fixture.")
+			},
+			require(name) {
+				if (Object.hasOwn(imports, name)) return imports[name]
+				if (name === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "Fragment" }
+				if (name === "next/link") return { __esModule: true, default: "Link" }
+				if (
+					name.startsWith("@/core/components/") ||
+					name.startsWith("@hugeicons/") ||
+					name.startsWith("@/features/accounting-fmis/components/") ||
+					name.startsWith("@/features/gam/components/") ||
+					name.endsWith("/e-journal-export-button")
+				)
+					return names
+				throw new Error(`Unexpected journal import: ${name}`)
+			},
+		}
+	)
+	return module.exports
+}
+const presets = load("apps/web/features/general-ledger/lib/manual-journal-presets.ts", {})
+
+function nodes(value) {
+	if (Array.isArray(value)) return value.flatMap(nodes)
+	if (!value || typeof value !== "object") return []
+	if (["Dialog", "CreateRecordModal"].includes(value.type) && !value.props.open) return [value]
+	return [
+		value,
+		...nodes(value.props?.children),
+		...nodes(value.props?.headerChildren),
+		...nodes(value.props?.form),
+		...nodes(value.props?.preview),
+	]
+}
+function text(value) {
+	if (Array.isArray(value)) return value.map(text).join("")
+	if (value === null || value === undefined || typeof value === "boolean") return ""
+	if (typeof value !== "object") return String(value)
+	if (["Dialog", "CreateRecordModal"].includes(value.type) && !value.props.open) return ""
+	return (
+		text(value.props?.children) +
+		text(value.props?.headerChildren) +
+		text(value.props?.form) +
+		text(value.props?.preview)
+	)
+}
+const journal = () => ({
+	id: 101,
+	referenceNo: "GJ-TEST-0001",
+	entryDate: "2026-01-01",
+	description: "Verified synthetic source",
+	period: "January 2026",
+	periodId: 1,
+	status: "Posted",
+	isManual: false,
+	reversedEntryId: null,
+	totalDebit: "250.25",
+	totalCredit: "250.25",
+	source: { sourceModule: "sales-invoice", sourceReference: "SOURCE-42" },
+	lines: [
+		{
+			id: 501,
+			accountId: 1,
+			accountCode: "1010",
+			accountTitle: "Cash",
+			debitAmount: "250.25",
+			creditAmount: "0.00",
+		},
+		{
+			id: 502,
+			accountId: 2,
+			accountCode: "4000",
+			accountTitle: "Sales",
+			debitAmount: "0.00",
+			creditAmount: "250.25",
+		},
+	],
+})
+const ledger = () => ({
+	accountId: 0,
+	accountCode: "ALL",
+	title: "All Accounts",
+	normalBalance: "debit",
+	beginningBalance: "0.00",
+	totalDebit: "250.25",
+	totalCredit: "250.25",
+	endingBalance: "0.00",
+	hasImbalanceWarning: false,
+	lines: journal().lines.map((line, index) => ({
+		...line,
+		lineId: line.id,
+		entryId: 101,
+		entryDate: "2026-01-01",
+		referenceNo: "GJ-TEST-0001",
+		description: "Verified synthetic source",
+		debit: line.debitAmount,
+		credit: line.creditAmount,
+		runningBalance: index ? "0.00" : "250.25",
+		source: journal().source,
+	})),
+})
+const accounts = [
+	{ id: 1, accountCode: "1010", title: "Cash", accountName: "Cash" },
+	{ id: 2, accountCode: "4000", title: "Sales", accountName: "Sales" },
+]
+
+function mount(
+	page,
+	{
+		role = "accountant",
+		entries = {},
+		accountQuery = {},
+		periodQuery = {},
+		ledgerQuery = {},
+		sourceQuery = {},
+		now = "2026-01-01T17:00:00.000Z",
+		search = "",
+	} = {}
+) {
+	const state = [],
+		dependencies = [],
+		requests = [],
+		mutations = [],
+		messages = []
+	let cursor = 0,
+		effectIndex = 0,
+		effects = [],
+		tree
+	const query = (kind, data, override) => ({
+		data,
+		isError: false,
+		isLoading: false,
+		isFetching: false,
+		isRefetching: false,
+		refetch: async () => {
+			requests.push({ kind: `refetch-${kind}` })
+			return { data }
+		},
+		...override,
+	})
+	const queries = {
+		entries: query("entries", [journal()], entries),
+		accounts: query("accounts", accounts, accountQuery),
+		periods: query(
+			"periods",
+			[{ id: 1, label: "January 2026", status: "Open", fiscalYear: 2026 }],
+			periodQuery
+		),
+		ledger: query("ledger", ledger(), ledgerQuery),
+		sources: query("sources", { records: [] }, sourceQuery),
+	}
+	const react = {
+		useState(initial) {
+			const slot = cursor++
+			if (!Object.hasOwn(state, slot))
+				state[slot] = typeof initial === "function" ? initial() : initial
+			return [
+				state[slot],
+				value => {
+					state[slot] = typeof value === "function" ? value(state[slot]) : value
+				},
+			]
+		},
+		useMemo: callback => callback(),
+		useEffect(callback, values) {
+			const slot = effectIndex++
+			if (
+				!dependencies[slot] ||
+				values.some((value, index) => value !== dependencies[slot][index])
+			) {
+				dependencies[slot] = values
+				effects.push(callback)
+			}
+		},
+	}
+	const mutation = kind => ({
+		isPending: false,
+		mutateAsync: async input => {
+			mutations.push({ kind, input: clone(input) })
+			return { ...journal(), status: "Draft", referenceNo: "GJ-SAVED-0002" }
+		},
+	})
+	const hooks = {
+		useGlJournalEntriesQuery: () => queries.entries,
+		useGlChartAccountsQuery: () => queries.accounts,
+		useGlPeriodsQuery: () => queries.periods,
+		useGlAccountLedgerQuery(input) {
+			requests.push({ kind: "ledger-input", input: clone(input) })
+			return queries.ledger
+		},
+		useCreateGlJournalEntryMutation: () => mutation("create"),
+		useUpdateGlJournalEntryMutation: () => mutation("update"),
+		usePostGlJournalEntryMutation: () => mutation("post"),
+		useReverseGlJournalEntryMutation: () => mutation("reverse"),
+		useReviewGlJournalEntryMutation: () => mutation("review"),
+		useExportGlLedgerMutation: () => mutation("export"),
+	}
+	class FixedDate extends Date {
+		constructor(...args) {
+			super(...(args.length ? args : [now]))
+		}
+		static now() {
+			return Date.parse(now)
+		}
+	}
+	const { default: Page } = load(
+		`${accounting}/${page}/page.tsx`,
+		{
+			"react": react,
+			"next/navigation": { useSearchParams: () => new URLSearchParams({ search }) },
+			"sonner": {
+				toast: {
+					success: message => messages.push(message),
+					error: message => messages.push(message),
+					message: message => messages.push(message),
+				},
+			},
+			"@/core/lib/app-access": {
+				extractAppRoleOrDefault: () => role,
+				canAccessAnyCapability: () => true,
+			},
+			"@/services/better-auth/auth-client": {
+				authClient: {
+					useSession: () => ({ data: { user: { id: "fixture-user" } }, isPending: false }),
+				},
+			},
+			"@/features/general-ledger/api/use-general-ledger": hooks,
+			"@/features/general-ledger/lib/manual-journal-presets": presets,
+			"@/features/looseleaf-books/api/use-looseleaf-books": {
+				useLooseleafBooksQuery: () => queries.sources,
+			},
+			"@/features/accounting-fmis/accounting-modules": {
+				ACCOUNTING_MODULES: [
+					{
+						slug: "general-ledger",
+						title: "General Ledger",
+						shortTitle: "General Ledger",
+						category: "Books",
+						accessCapability: "accounting.general_ledger",
+					},
+				],
+				getAccountingCategorySlug: () => "books",
+			},
+		},
+		FixedDate
+	)
+	const render = () => {
+		cursor = effectIndex = 0
+		tree = Page()
+		for (const effect of effects.splice(0)) effect()
+		return tree
+	}
+	render()
+	const fixture = {
+		render,
+		queries,
+		requests,
+		mutations,
+		messages,
+		get tree() {
+			return tree
+		},
+		nodes: () => nodes(tree),
+		text: () => text(tree),
+		modal: () => nodes(tree).find(node => node.type === "CreateRecordModal"),
+		async click(label) {
+			const button = nodes(tree).find(node => node.type === "Button" && text(node) === label)
+			assert.ok(button, label)
+			assert.ok(!button.props.disabled, `${label} is enabled`)
+			await button.props.onClick()
+			render()
+		},
+		async submit() {
+			await nodes(tree)
+				.find(node => node.type === "form")
+				.props.onSubmit({ preventDefault() {} })
+			render()
+		},
+		change(label, value) {
+			const form = fixture.modal().props.form
+			const group = nodes(form).find(
+				node =>
+					Array.isArray(node.props?.children) &&
+					node.props.children.some(
+						child => ["label", "Label"].includes(child?.type) && text(child).trim() === label
+					)
+			)
+			assert.ok(group, label)
+			const control = group.props.children.find(child => ["Input", "Select"].includes(child?.type))
+			assert.ok(control, label)
+			if (control.type === "Select") control.props.onValueChange(value)
+			else control.props.onChange({ target: { value } })
+			render()
+		},
+	}
+	return fixture
+}
+
+test("journal load failures show unavailable and a read-only retry instead of zero or a false empty register", async () => {
+	const page = mount("general-journal", {
+		entries: { data: undefined, isError: true, error: new Error("private SQL details") },
+	})
+	assert.match(page.text(), /Journal entries could not be loaded/)
+	assert.doesNotMatch(page.text(), /No journal entries match|private SQL/)
+	assert.equal(
+		page.nodes().some(node => node.type === "FinanceSummaryStrip"),
+		false
+	)
+	assert.match(
+		page.nodes().find(node => node.type === "SourceDocumentToolbar").props.countLabel,
+		/unavailable/
+	)
+	await page.click("Retry journal entries")
+	assert.equal(page.requests.filter(request => request.kind === "refetch-entries").length, 1)
+	assert.equal(page.mutations.length, 0)
+})
+
+test("failed journal refresh retains the persisted source, totals and Philippine date outside browser timezone", async () => {
+	const prior = process.env.TZ
+	process.env.TZ = "America/Los_Angeles"
+	try {
+		const page = mount("general-journal", { entries: { isError: true } })
+		assert.match(page.text(), /Showing the last loaded records/)
+		assert.match(page.text(), /GJ-TEST-0001/)
+		assert.match(page.text(), /Jan 01, 2026/)
+		assert.doesNotMatch(page.text(), /Dec 31, 2025/)
+		assert.equal(
+			page.nodes().find(node => node.type === "FinanceSummaryStrip").props.items[0].value,
+			1
+		)
+		assert.equal(page.nodes().filter(node => node.type === "DataTableRowActions").length, 1)
+	} finally {
+		if (prior === undefined) delete process.env.TZ
+		else process.env.TZ = prior
+	}
+})
+
+test("journal dependency errors are actionable while saved entries remain visible", async () => {
+	const page = mount("general-journal", {
+		accountQuery: { data: undefined, isError: true },
+		periodQuery: { data: undefined, isError: true },
+	})
+	assert.match(page.text(), /company accounts could not be loaded/)
+	assert.match(page.text(), /posting periods could not be loaded/)
+	assert.match(page.text(), /GJ-TEST-0001/)
+	assert.equal(
+		page.nodes().find(node => node.type === "Button" && text(node) === "New Journal").props
+			.disabled,
+		true
+	)
+	await page.click("Retry company accounts")
+	await page.click("Retry posting periods")
+	assert.equal(page.requests.filter(request => request.kind.startsWith("refetch-")).length, 2)
+	assert.equal(page.mutations.length, 0)
+})
+
+test("ledger source filters use canonical modules and unchanged Fetch explicitly rereads saved activity", async () => {
+	const page = mount("general-ledger")
+	const select = page
+		.nodes()
+		.find(
+			node =>
+				node.type === "Select" &&
+				nodes(node).some(
+					option => option.type === "SelectItem" && option.props.value === "accounts-payable"
+				)
+		)
+	const values = nodes(select)
+		.filter(node => node.type === "SelectItem")
+		.map(node => node.props.value)
+	for (const value of [
+		"sales-invoice",
+		"payments",
+		"sales-returns",
+		"accounts-payable",
+		"accounts-payable-reversal",
+		"discounts",
+	])
+		assert.ok(values.includes(value))
+	assert.ok(!values.includes("sales") && !values.includes("sales-return"))
+	select.props.onValueChange("sales-invoice")
+	page.render()
+	await page.submit()
+	assert.equal(page.requests.at(-1).input.sourceModule, "sales-invoice")
+	assert.equal(page.requests.filter(request => request.kind === "refetch-ledger").length, 0)
+	await page.submit()
+	assert.equal(page.requests.filter(request => request.kind === "refetch-ledger").length, 1)
+	assert.equal(page.mutations.length, 0)
+})
+
+test("ledger failures distinguish unavailable from cached records and offer a read-only retry", async () => {
+	const absent = mount("general-ledger", { ledgerQuery: { data: undefined, isError: true } })
+	assert.match(absent.text(), /ledger could not be loaded/)
+	assert.doesNotMatch(absent.text(), /No posted activity/)
+	assert.ok(
+		absent
+			.nodes()
+			.find(node => node.type === "FinanceSummaryStrip")
+			.props.items.every(item => item.value === "—")
+	)
+	await absent.click("Retry ledger")
+	assert.equal(absent.requests.filter(request => request.kind === "refetch-ledger").length, 1)
+	const cached = mount("general-ledger", { ledgerQuery: { isError: true } })
+	assert.match(cached.text(), /Showing the last loaded records/)
+	assert.match(cached.text(), /GJ-TEST-0001/)
+	assert.equal(
+		cached
+			.nodes()
+			.filter(
+				node =>
+					node.type === "TableRow" &&
+					node.props.children?.some?.(cell => text(cell) === "GJ-TEST-0001")
+			).length,
+		2
+	)
+	assert.equal(cached.mutations.length, 0)
+})
+
+test("ledger preparation uses Philippine today before 08:00 and preserves user-entered source date in its saved draft", async () => {
+	const page = mount("general-ledger")
+	await page.click("New Journal Entry")
+	const date = () =>
+		nodes(page.modal().props.form).find(node => node.type === "Input" && node.props.type === "date")
+			.props.value
+	assert.equal(date(), "2026-01-02")
+	page.change("GL Date", "2025-12-20")
+	page.change("Period", "1")
+	page.change("Brief Description / Explanation", "Reviewed synthetic accrual")
+	page.change("Debit account", "1")
+	page.change("Credit account", "2")
+	page.change("Amount", "150.50")
+	assert.equal(page.modal().props.createLabel, "Save Draft")
+	await page.modal().props.onCreate()
+	page.render()
+	assert.equal(page.mutations.length, 1)
+	assert.equal(page.mutations[0].kind, "create")
+	assert.equal(page.mutations[0].input.entryDate, "2025-12-20")
+	assert.equal(page.mutations[0].input.lines[0].debitAmount, "150.50")
+	assert.equal(page.modal().props.open, false)
+	assert.match(page.text(), /Draft GJ-SAVED-0002 is saved/)
+	assert.ok(
+		page
+			.nodes()
+			.some(
+				node =>
+					node.type === "Link" &&
+					node.props.href === "/accounting/general-journal?search=GJ-SAVED-0002"
+			)
+	)
+	assert.match(page.messages.at(-1), /Draft .* saved/)
+	assert.ok(!page.mutations.some(mutation => mutation.kind === "post"))
+	await page.click("New Journal Entry")
+	assert.equal(date(), "2026-01-02")
+})
+
+test("read-only ledger and journal users do not receive preparation or posting controls", async () => {
+	for (const route of ["general-ledger", "general-journal"]) {
+		const page = mount(route, {
+			role: "cashier",
+			entries: { data: [{ ...journal(), isManual: true, status: "Draft" }] },
+		})
+		assert.ok(
+			!page
+				.nodes()
+				.some(
+					node =>
+						node.type === "Button" && ["New Journal Entry", "New Journal"].includes(text(node))
+				)
+		)
+		const action = page.nodes().find(node => node.type === "DataTableRowActions")
+		if (action) {
+			action.props.onView(action.props.row)
+			page.render()
+		}
+		assert.ok(
+			!page
+				.nodes()
+				.some(
+					node =>
+						node.type === "Button" &&
+						["Post", "Edit", "Submit for Review", "Reverse"].includes(text(node))
+				)
+		)
+		assert.equal(page.mutations.length, 0)
+	}
+})
+
+test("manual sales drafts never infer revenue from return or discount accounts", () => {
+	const contra = [
+		{ id: 7, accountCode: "4020", accountName: "Sales Returns" },
+		{ id: 8, accountCode: "4030", accountName: "Sales Discounts" },
+	]
+	assert.equal(presets.manualJournalPreset("sales_book", contra).creditAccountId, null)
+	assert.equal(
+		presets.manualJournalPreset("sales_book", [
+			...contra,
+			{ id: 9, accountCode: "4010", accountName: "Service Revenue" },
+		]).creditAccountId,
+		9
+	)
+	assert.equal(presets.manualJournalPreset("general", accounts).debitAccountId, null)
+})
+
+test("ledger refetch retains a previously loaded account after it leaves active account options", async () => {
+	const page = mount("general-ledger", {
+		ledgerQuery: { data: { ...ledger(), accountId: 1, accountCode: "1010" } },
+	})
+	const accountSelect = page.nodes().find(node => node.type === "select")
+	accountSelect.props.onChange({ target: { value: "1010" } })
+	page.render()
+	await page.submit()
+	page.queries.accounts.data = []
+	page.render()
+	await page.submit()
+	assert.equal(page.requests.filter(request => request.kind === "refetch-ledger").length, 1)
+	assert.match(page.text(), /GJ-TEST-0001/)
+	assert.ok(!page.messages.some(message => /Select an account/.test(message)))
+})
+
+test("book journal source read failures are visible and retry without saving in either page", async () => {
+	for (const route of ["general-journal", "general-ledger"]) {
+		const page = mount(route, { sourceQuery: { data: undefined, isError: true } })
+		await page.click(route === "general-journal" ? "New Journal" : "New Journal Entry")
+		if (route === "general-journal") {
+			const source = page
+				.nodes()
+				.find(
+					node =>
+						node.type === "select" &&
+						nodes(node).some(
+							option => option.type === "option" && option.props.value === "sales_book"
+						)
+				)
+			source.props.onChange({ target: { value: "sales_book" } })
+			page.render()
+		} else page.change("Manual journal source", "sales_book")
+		assert.match(page.text(), /Source records could not be loaded/)
+		await page.click("Retry source records")
+		assert.equal(page.requests.filter(request => request.kind === "refetch-sources").length, 1)
+		assert.equal(page.mutations.length, 0)
+	}
+})

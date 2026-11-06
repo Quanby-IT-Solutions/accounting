@@ -1,6 +1,8 @@
 "use client"
 
 import { useEffect, useMemo, useState, type FormEvent } from "react"
+import type { Route } from "next"
+import Link from "next/link"
 import {
 	Add01Icon,
 	Alert02Icon,
@@ -69,11 +71,16 @@ const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === modul
 const ALL_ACCOUNTS_VALUE = "all"
 
 const SOURCE_MODULES = [
-	"sales",
+	"sales-invoice",
 	"payments",
+	"accounts-payable",
+	"accounts-payable-reversal",
+	"discounts",
 	"void-transactions",
 	"refund-transactions",
-	"sales-return",
+	"sales-returns",
+	"accounting-engine",
+	"general-ledger",
 	"x-reading",
 	"z-reading",
 	"sales-book-journal",
@@ -95,6 +102,17 @@ function formatCurrency(value: string | number | null | undefined) {
 	const amount = typeof value === "number" ? value : Number(value ?? 0)
 	const safe = Number.isFinite(amount) ? amount : 0
 	return `PHP ${safe.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
+function journalToday() {
+	const parts = new Intl.DateTimeFormat("en", {
+		timeZone: "Asia/Manila",
+		year: "numeric",
+		month: "2-digit",
+		day: "2-digit",
+	}).formatToParts(new Date())
+	const part = (type: string) => parts.find(item => item.type === type)?.value ?? ""
+	return `${part("year")}-${part("month")}-${part("day")}`
 }
 
 function sourceDocumentLabel(record: LooseleafSourceDocument) {
@@ -130,6 +148,7 @@ function triggerCsvDownload(fileName: string, content: string, mimeType: string)
 export default function GeneralLedgerPage() {
 	const { data: session, isPending } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
+	const canWriteAccounting = currentRole === "super_administrator" || currentRole === "accountant"
 
 	const [accountCode, setAccountCode] = useState<string>(ALL_ACCOUNTS_VALUE)
 	const [periodId, setPeriodId] = useState<number | null>(null)
@@ -146,7 +165,7 @@ export default function GeneralLedgerPage() {
 		sourceModule: "all",
 	})
 	const [isCreateEntryOpen, setIsCreateEntryOpen] = useState(false)
-	const [entryDate, setEntryDate] = useState(() => new Date().toISOString().slice(0, 10))
+	const [entryDate, setEntryDate] = useState(journalToday)
 	const [entryPeriodId, setEntryPeriodId] = useState<number | null>(null)
 	const [entryDescription, setEntryDescription] = useState("")
 	const [entryJournalSource, setEntryJournalSource] = useState<ManualJournalSource>("general")
@@ -156,6 +175,7 @@ export default function GeneralLedgerPage() {
 	const [entryAmount, setEntryAmount] = useState("")
 	const [entryNotes, setEntryNotes] = useState("")
 	const [entryFormError, setEntryFormError] = useState<string | null>(null)
+	const [savedDraftReference, setSavedDraftReference] = useState<string | null>(null)
 
 	const hasAccess = canAccessAnyCapability(
 		currentRole,
@@ -314,7 +334,9 @@ export default function GeneralLedgerPage() {
 
 	async function handleFetchLedger(event?: FormEvent<HTMLFormElement>) {
 		event?.preventDefault()
-		if (accountCode !== ALL_ACCOUNTS_VALUE && !selectedDraftAccount) {
+		const savedSelection =
+			submittedFilters.accountCode === accountCode && ledger?.accountCode === accountCode
+		if (accountCode !== ALL_ACCOUNTS_VALUE && !selectedDraftAccount && !savedSelection) {
 			toast.error("Select an account from Chart of Accounts before fetching the ledger.")
 			return
 		}
@@ -328,24 +350,31 @@ export default function GeneralLedgerPage() {
 				ledgerAccounts.find(account => account.accountCode === accountCode) ??
 				accountsQuery.data?.find(account => account.accountCode === accountCode) ??
 				null
-			if (!ledgerAccount || accountsQuery.isError) {
+			if ((!ledgerAccount || accountsQuery.isError) && !savedSelection) {
 				const refreshedAccounts = await accountsQuery.refetch()
 				ledgerAccount =
 					refreshedAccounts.data?.find(account => account.accountCode === accountCode) ?? null
 			}
 		}
-		setSubmittedFilters({
-			accountId: ledgerAccount?.id,
+		const nextFilters: LedgerFilters = {
+			accountId: ledgerAccount?.id ?? (savedSelection ? ledger?.accountId : undefined),
 			accountCode,
 			periodId,
 			dateFrom,
 			dateTo,
 			sourceModule,
-		})
+		}
+		if (
+			Object.entries(nextFilters).every(
+				([key, value]) => submittedFilters[key as keyof LedgerFilters] === value
+			)
+		) {
+			await ledgerQuery.refetch()
+		} else setSubmittedFilters(nextFilters)
 	}
 
 	function resetEntryDraft() {
-		setEntryDate(new Date().toISOString().slice(0, 10))
+		setEntryDate(journalToday())
 		setEntryPeriodId(periodId)
 		setEntryDescription("")
 		setEntryJournalSource("general")
@@ -367,6 +396,10 @@ export default function GeneralLedgerPage() {
 	}
 
 	async function handleCreateJournalEntry() {
+		if (!canWriteAccounting) {
+			setEntryFormError("Admin or Accountant access is required to prepare a journal.")
+			return
+		}
 		const amount = Number(entryAmount)
 		if (!entryPeriodId) {
 			setEntryFormError("Select a posting period.")
@@ -450,7 +483,8 @@ export default function GeneralLedgerPage() {
 			)
 			setIsCreateEntryOpen(false)
 			resetEntryDraft()
-			toast.success(`Created journal entry ${result.referenceNo}.`)
+			setSavedDraftReference(result.referenceNo)
+			toast.success(`Draft ${result.referenceNo} saved. Review and post it in General Journal.`)
 		} catch (error) {
 			setEntryFormError(
 				error instanceof Error ? error.message : "Failed to create the journal entry."
@@ -506,18 +540,24 @@ export default function GeneralLedgerPage() {
 			headerChildren={
 				<div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
 					<EJournalExportButton />
-					<Button
-						type="button"
-						size="sm"
-						className="gap-1.5"
-						onClick={() => {
-							resetEntryDraft()
-							setIsCreateEntryOpen(true)
-						}}
-					>
-						<HugeiconsIcon icon={Add01Icon} className="size-4" />
-						New Journal Entry
-					</Button>
+					{canWriteAccounting ? (
+						<Button
+							type="button"
+							size="sm"
+							className="gap-1.5"
+							onClick={() => {
+								resetEntryDraft()
+								setIsCreateEntryOpen(true)
+							}}
+						>
+							<HugeiconsIcon icon={Add01Icon} className="size-4" />
+							New Journal Entry
+						</Button>
+					) : (
+						<span className="text-muted-foreground text-xs">
+							Manual journals require Admin or Accountant access.
+						</span>
+					)}
 					<Button
 						type="button"
 						size="sm"
@@ -532,6 +572,58 @@ export default function GeneralLedgerPage() {
 			}
 		>
 			<div className="space-y-4">
+				{savedDraftReference ? (
+					<div role="status" className="bg-background space-y-2 rounded-lg border p-4 text-sm">
+						<p>
+							Draft {savedDraftReference} is saved. It will appear in the ledger after review and
+							posting.
+						</p>
+						<Link
+							href={
+								`/accounting/general-journal?search=${encodeURIComponent(savedDraftReference)}` as Route
+							}
+							className="text-primary underline"
+						>
+							Review in General Journal
+						</Link>
+					</div>
+				) : null}
+				{ledgerQuery.isError ? (
+					<div
+						role="alert"
+						className="border-destructive/30 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4 text-sm"
+					>
+						<p>
+							{ledger
+								? "The ledger could not be refreshed. Showing the last loaded records."
+								: "The ledger could not be loaded."}
+						</p>
+						<Button
+							variant="outline"
+							size="sm"
+							onClick={() => void ledgerQuery.refetch()}
+							disabled={ledgerQuery.isFetching}
+						>
+							Retry ledger
+						</Button>
+					</div>
+				) : null}
+				{periodsQuery.isError ? (
+					<div
+						role="alert"
+						className="border-destructive/30 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4 text-sm"
+					>
+						<p>Posting periods could not be loaded.</p>
+						<Button
+							variant="outline"
+							size="sm"
+							onClick={() => void periodsQuery.refetch()}
+							disabled={periodsQuery.isFetching}
+						>
+							Retry posting periods
+						</Button>
+					</div>
+				) : null}
 				<FinanceSummaryStrip
 					variant="cards"
 					items={metrics.map(metric => ({ ...metric, value: ledger ? metric.value : "—" }))}
@@ -676,9 +768,9 @@ export default function GeneralLedgerPage() {
 						<div className="text-muted-foreground py-12 text-center text-sm">
 							Loading ledger account mapping...
 						</div>
-					) : ledgerQuery.isLoading ? (
+					) : ledgerQuery.isLoading && !ledger ? (
 						<div className="text-muted-foreground py-12 text-center text-sm">Loading ledger…</div>
-					) : ledgerQuery.isError ? (
+					) : ledgerQuery.isError && !ledger ? (
 						<div className="text-destructive py-12 text-center text-sm">
 							Failed to load the ledger for this account.
 						</div>
@@ -787,11 +879,11 @@ export default function GeneralLedgerPage() {
 				</div>
 			</div>
 			<CreateRecordModal
-				open={isCreateEntryOpen}
+				open={canWriteAccounting && isCreateEntryOpen}
 				onOpenChange={setIsCreateEntryOpen}
 				title="New Journal Entry"
 				description="Create a balanced manual journal entry. Post it in General Journal for it to appear in the ledger."
-				createLabel="Create Entry"
+				createLabel="Save Draft"
 				form={
 					<div className="space-y-4">
 						<div className="grid gap-3 md:grid-cols-2">
@@ -886,6 +978,19 @@ export default function GeneralLedgerPage() {
 											))}
 										</SelectContent>
 									</Select>
+									{sourceDocumentsQuery.isError && isBookJournalSource(entryJournalSource) ? (
+										<p role="alert" className="text-destructive text-xs">
+											Source records could not be loaded.{" "}
+											<Button
+												variant="outline"
+												size="sm"
+												onClick={() => void sourceDocumentsQuery.refetch()}
+												disabled={sourceDocumentsQuery.isFetching}
+											>
+												Retry source records
+											</Button>
+										</p>
+									) : null}
 									{selectedSourceDocument ? (
 										<p className="text-primary mt-2 text-xs font-medium">
 											PHP {sourceDocumentAmount(selectedSourceDocument)} was applied to both sides.

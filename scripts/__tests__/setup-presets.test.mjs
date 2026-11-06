@@ -859,6 +859,7 @@ function ledgerPage({ accounts = [], selected = "all", ledger } = {}) {
 	let cursor = 0
 	const componentImports = new Proxy({}, { get: (_, key) => key })
 	const pageImports = {
+		"next/link": { default: "Link" },
 		"react": {
 			useMemo: callback => callback(),
 			useEffect() {},
