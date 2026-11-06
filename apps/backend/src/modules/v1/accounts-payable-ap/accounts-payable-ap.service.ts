@@ -408,6 +408,7 @@ export class AccountsPayableService {
 					supplierId: supplier.id,
 					invoiceNo: input.invoiceNo.trim(),
 					invoiceDate,
+					atc: input.atc?.trim() || null,
 					dueDate,
 					historicalRecord,
 					historicalBuyerVatRegistrationType: historicalRecord
@@ -1852,6 +1853,7 @@ export class AccountsPayableService {
 				id: row.id,
 				branchId: row.branchId,
 				invoiceNo: row.invoiceNo,
+				atc: row.atc,
 				historicalRecord: row.historicalRecord ?? false,
 				historicalBuyerVatRegistrationType:
 					row.historicalBuyerVatRegistrationType === "vat" ||
