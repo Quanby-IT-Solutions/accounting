@@ -7,7 +7,7 @@ import {
 } from "./bir-filing.js"
 
 /** Reviewed source snapshot, not a live holiday/issuance feed. Never extrapolate a calendar year. */
-export const ADJUSTMENT_VERSION = "ph-2026-2027-local-2026-10-28-v2"
+export const ADJUSTMENT_VERSION = "ph-2026-2027-local-2026-11-06-v3"
 export const EFPS_GROUPS = ["A", "B", "C", "D", "E"] as const
 export type AdjustedDeadlineInput = BirDeadlineInput & {
 	efpsGroup?: (typeof EFPS_GROUPS)[number]
@@ -100,7 +100,16 @@ export const NATIONAL_HOLIDAYS_2027 = [
 
 // Explicit preview scopes; these are not inferred company settings or exhaustive local calendars.
 export const LOCAL_HOLIDAY_SCOPES = [
-	{ id: "quezon-city", label: "Quezon City, NCR", coverage: "Quezon Day (RA 6741)" },
+	{
+		id: "ncr",
+		label: "National Capital Region (NCR)",
+		coverage: "November 16–18, 2026 only (Proclamation 1447); city holidays need review",
+	},
+	{
+		id: "quezon-city",
+		label: "Quezon City, NCR",
+		coverage: "Quezon Day (RA 6741) and November 16–18, 2026 (Proclamation 1447)",
+	},
 	{
 		id: "quezon-province",
 		label: "Quezon Province",
@@ -115,7 +124,7 @@ export const LOCAL_HOLIDAY_SCOPES = [
 	{
 		id: "manila-city",
 		label: "City of Manila, NCR",
-		coverage: "June 24, 2026 only (Proclamation 1320)",
+		coverage: "June 24, 2026 (Proclamation 1320) and November 16–18, 2026 (Proclamation 1447)",
 	},
 ] as const
 export type LocalHolidayScope = (typeof LOCAL_HOLIDAY_SCOPES)[number]["id"]
@@ -129,6 +138,15 @@ function localHoliday(
 	const year = Number(date.slice(0, 4)),
 		day = date.slice(5)
 	if (![2026, 2027].includes(year)) return undefined
+	if (
+		["ncr", "quezon-city", "manila-city"].includes(scope ?? "") &&
+		["2026-11-16", "2026-11-17", "2026-11-18"].includes(date)
+	)
+		return [
+			date,
+			"NCR special non-working day (Proclamation 1447)",
+			"https://elibrary.judiciary.gov.ph/thebookshelf/showdocs/7/102893",
+		]
 	if (
 		["quezon-city", "quezon-province", "aurora-province"].includes(scope ?? "") &&
 		day === "08-19"
@@ -231,7 +249,7 @@ const DAY_BY_GROUP = { A: 15, B: 14, C: 13, D: 12, E: 11 } as const
 const isoDate = (year: number, month: number, day: number) =>
 	new Date(Date.UTC(year, month, day)).toISOString().slice(0, 10)
 const nextDay = (value: string) => {
-	const d = new Date(`${value  }T00:00:00Z`)
+	const d = new Date(`${value}T00:00:00Z`)
 	d.setUTCDate(d.getUTCDate() + 1)
 	return d.toISOString().slice(0, 10)
 }
@@ -251,7 +269,7 @@ export function nextNationalBusinessDay(
 		if (![2026, 2027].includes(Number(current.slice(0, 4)))) return null
 		const calendar = current.startsWith("2026-") ? NATIONAL_HOLIDAYS_2026 : NATIONAL_HOLIDAYS_2027
 		const holiday = calendar.find(row => row[0] === current) ?? localHoliday(current, locality)
-		const weekday = new Date(`${current  }T00:00:00Z`).getUTCDay()
+		const weekday = new Date(`${current}T00:00:00Z`).getUTCDay()
 		if (!holiday && weekday !== 0 && weekday !== 6) return current
 		const next = nextDay(current)
 		adjustments.push({
@@ -301,7 +319,7 @@ export function calculateAdjustedBirDeadline(
 		calendarYears: [2026, 2027],
 		locality: input.locality ?? null,
 		localityLabel: LOCAL_HOLIDAY_SCOPES.find(scope => scope.id === input.locality)?.label ?? null,
-		checkedThrough: "2026-10-28",
+		checkedThrough: "2026-11-06",
 		companyRdo: normalizeRdo(company.rdoCode),
 		ruleVersion: ADJUSTMENT_VERSION,
 	}
@@ -475,7 +493,7 @@ export function calculateAdjustedBirDeadline(
 		input.locality
 			? `Local preview scope: ${
 					LOCAL_HOLIDAY_SCOPES.find(scope => scope.id === input.locality)!.coverage
-					}. Confirm applicability to the filing/payment location; this does not change the company address or RDO.`
+				}. Confirm applicability to the filing/payment location; this does not change the company address or RDO.`
 			: "No local holiday scope selected. Only national holidays are applied; unlisted locations require review."
 	)
 	if (filing > out.checkedThrough || (payment && payment > out.checkedThrough))

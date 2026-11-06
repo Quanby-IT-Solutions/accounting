@@ -4,12 +4,17 @@
 	"testEnvironment": "node",
 	"testRegex": ".e2e-spec.ts$",
 	"moduleNameMapper": {
+		"^@repo/contracts/bir-1601fq$": "<rootDir>/../../../packages/contracts/src/bir-1601fq.ts",
+		"^\\./bir-0619f\\.js$": "<rootDir>/../../../packages/contracts/src/bir-0619f.ts",
+		"^@repo/contracts/bir-0619f$": "<rootDir>/../../../packages/contracts/src/bir-0619f.ts",
 		"^@repo/contracts/bir-2550q$": "<rootDir>/../../../packages/contracts/src/bir-2550q.ts",
 		"^@repo/contracts/bir-filing$": "<rootDir>/../../../packages/contracts/src/bir-filing.ts",
 		"^@repo/contracts/bir-deadline-adjustments$": "<rootDir>/../../../packages/contracts/src/bir-deadline-adjustments.ts",
 		"^@repo/contracts/company-readiness$": "<rootDir>/../../../packages/contracts/src/company-readiness.ts",
 		"^\\./bir-filing\\.js$": "<rootDir>/../../../packages/contracts/src/bir-filing.ts",
-		"^@/(.*)$": "<rootDir>/../src/$1"
+		"^@/(.*)$": "<rootDir>/../src/$1",
+		"^@repo/contracts/bir-1604f$": "<rootDir>/../../../packages/contracts/src/bir-1604f.ts",
+		"^\\.\\./\\.\\./\\.\\./bir-1604f\\.js$": "<rootDir>/../../../packages/contracts/src/bir-1604f.ts"
 	},
 	"transform": {
 		"^.+\\.(t|j)s$": [

@@ -117,6 +117,8 @@ async function mount({
 	delay,
 	fail,
 	onCreate,
+	onUpdate,
+	onCustomerCreate,
 	initialSearch = "",
 } = {}) {
 	const states = [],
@@ -165,6 +167,11 @@ async function mount({
 	let invoiceRefetches = 0
 	async function fetch(url, options = {}) {
 		if (options.method && options.method !== "GET") writes.push({ url, options })
+		if (url === "/api/v1/customers" && options.method === "POST" && onCustomerCreate) {
+			const created = await onCustomerCreate(JSON.parse(options.body))
+			customers = [...customers, created]
+			return reply({ ok: true })
+		}
 		assert.equal(
 			options.method ?? "GET",
 			"GET",
@@ -202,6 +209,7 @@ async function mount({
 		mutateAsync: async payload => {
 			writes.push({ mutation: true, kind, payload })
 			if (kind === "create" && onCreate) return onCreate(payload)
+			if (kind === "update" && onUpdate) return onUpdate(payload)
 			throw new Error("Regression tests must not create invoices.")
 		},
 	})
@@ -246,7 +254,7 @@ async function mount({
 			refetch: refetchTemplate,
 		}),
 		useCreateSalesInvoiceMutation: () => mutation("create"),
-		useUpdateSalesInvoiceMutation: mutation,
+		useUpdateSalesInvoiceMutation: () => mutation("update"),
 		usePostSalesInvoiceMutation: mutation,
 		useRecordSalesInvoicePrintMutation: mutation,
 	}
@@ -1592,20 +1600,52 @@ const sourceCustomer = {
 	address: "",
 	status: "Active",
 }
+const historicalDraft = {
+	...numberedInvoice,
+	id: 99,
+	recordOrigin: "historical",
+	originalInvoiceNo: null,
+	sourceReference: "Source Ledger.xlsx / Fees 2025!C8:E8",
+	evidenceType: "client_ledger_extract",
+	historicalFactsConfirmed: false,
+	historicalReceivableConfirmed: false,
+	sourceCustomerName: sourceCustomer.name,
+	sourceCustomerTin: null,
+	sourceCustomerAddress: null,
+	sellerVatRegistrationType: null,
+	customerId: null,
+	transactionDate: "2025-03-31",
+	salesType: "cash",
+	terms: "Cash",
+	netAmount: "1250.00",
+	amountPaid: "0.00",
+	balanceDue: "0.00",
+	paymentStatus: "unconfirmed",
+	lineItems: [
+		{
+			...numberedInvoice.lineItems[0],
+			unit: "source record",
+			description: "Source-backed service fee",
+			unitPrice: "1250.00",
+			netAmount: "1250.00",
+			taxConfigId: null,
+			taxType: null,
+		},
+	],
+}
 async function historicalPage(options = {}) {
 	const page = await mount({
+		invoices: [historicalDraft],
 		customers: [sourceCustomer],
 		templateSettings: { sellerVatRegistrationType: "vat" },
-		onCreate: async payload => ({
-			id: 99,
+		onUpdate: async payload => ({
 			...payload,
 			status: "draft",
 			paymentStatus: "unconfirmed",
 		}),
 		...options,
 	})
-	await page.create()
-	await page.select("invoice-record-origin", "historical")
+	await page.edit()
 	return page
 }
 function fillHistoricalSource(page) {
@@ -1616,21 +1656,22 @@ function fillHistoricalSource(page) {
 	page.input("invoice-line-0-source-amount", "1250.00")
 }
 
-test("historical mode keeps unknown identity and official number blank and bypasses unavailable current numbering", async () => {
+test("reopening historical drafts preserves source facts and blank unknown identity without requiring current numbering", async () => {
 	const page = await historicalPage({ seriesStatus: 404, templateQueryState: { isError: true } })
 	assert.equal(page.draft().recordOrigin, "historical")
 	for (const key of [
 		"invoiceNo",
 		"customerId",
-		"customerName",
 		"customerTin",
 		"customerAddress",
-		"transactionDate",
 		"branchId",
 		"terminalId",
 	])
 		assert.equal(page.draft()[key], "", `${key} must not copy a current default`)
-	assert.equal(page.draft().lineItems[0].description, "")
+	assert.equal(page.draft().customerName, historicalDraft.sourceCustomerName)
+	assert.equal(page.draft().transactionDate, historicalDraft.transactionDate)
+	assert.equal(page.draft().sourceReference, historicalDraft.sourceReference)
+	assert.equal(page.draft().lineItems[0].description, historicalDraft.lineItems[0].description)
 	assert.equal(page.preview(), undefined, "history must not render a newly issued invoice")
 	assert.ok(page.nodes().some(node => node.props["data-testid"] === "historical-source-summary"))
 	assert.equal(
@@ -1655,8 +1696,9 @@ test("historical ledger save carries exact source date, Non-VAT snapshot and pro
 	await page.submit()
 	assert.equal(page.writes.length, 1)
 	const saved = page.writes[0]
-	assert.equal(saved.kind, "create")
+	assert.equal(saved.kind, "update")
 	assert.deepEqual(JSON.parse(JSON.stringify(saved.payload)), {
+		id: historicalDraft.id,
 		recordOrigin: "historical",
 		sourceReference: "Source Ledger.xlsx / Fees 2025!C8:E8",
 		evidenceType: "client_ledger_extract",
@@ -1793,6 +1835,8 @@ test("historical original-invoice mode preserves letters, prefixes and leading z
 
 test("historical validation rejects missing source, original date and required original number before any record write", async () => {
 	const page = await historicalPage()
+	page.input("invoice-source-provenance", "")
+	page.input("invoice-date", "")
 	await page.submit()
 	assert.match(page.text(), /Enter the source workbook/)
 	assert.equal(page.writes.length, 0)
@@ -1973,4 +2017,249 @@ test("historical draft reopening preserves different line classifications withou
 		page.draft().lineItems.map(line => line.taxConfigId),
 		["non_vat", "vat_exempt"]
 	)
+})
+
+const directoryCustomerA = {
+	id: "41",
+	customerNo: "CUST-A",
+	name: "Same Registered Name",
+	tin: "123-456-789-000",
+	address: "First registered address",
+	status: "Active",
+	arStatus: "Good Standing",
+}
+const directoryCustomerB = {
+	id: "42",
+	customerNo: "CUST-B",
+	name: "Same Registered Name",
+	tin: "987-654-321-000",
+	address: "Second registered address",
+	status: "Active",
+	arStatus: "Good Standing",
+}
+const customerDraft = {
+	customerId: "41",
+	customerName: directoryCustomerA.name,
+	customerTin: directoryCustomerA.tin,
+	customerAddress: directoryCustomerA.address,
+	notes: "Keep invoice data",
+}
+
+test("choosing a directory customer copies exact identity, including blank details, without mutating the previous draft", () => {
+	const selected = formModel.selectInvoiceCustomer(customerDraft, {
+		...directoryCustomerB,
+		tin: "",
+		address: null,
+	})
+	assert.equal(selected.customerId, "42")
+	assert.equal(selected.customerName, directoryCustomerB.name)
+	assert.equal(selected.customerTin, "")
+	assert.equal(selected.customerAddress, "")
+	assert.equal(selected.notes, "Keep invoice data")
+	assert.equal(customerDraft.customerTin, directoryCustomerA.tin)
+})
+
+test("changing a bound customer name detaches its ID and stale TIN/address but preserves manual unbound values", () => {
+	const edited = formModel.editInvoiceCustomerName(customerDraft, "A different buyer", [
+		directoryCustomerA,
+	])
+	assert.equal(edited.customerId, "")
+	assert.equal(edited.customerTin, "")
+	assert.equal(edited.customerAddress, "")
+	assert.equal(edited.notes, customerDraft.notes)
+	const manual = {
+		...edited,
+		customerTin: "Entered source TIN",
+		customerAddress: "Entered source address",
+	}
+	const typed = formModel.editInvoiceCustomerName(manual, "A different buyer Ltd", [
+		directoryCustomerA,
+	])
+	assert.equal(typed.customerTin, manual.customerTin)
+	assert.equal(typed.customerAddress, manual.customerAddress)
+	const same = formModel.editInvoiceCustomerName(customerDraft, "  SAME REGISTERED NAME  ", [
+		directoryCustomerA,
+	])
+	assert.equal(same.customerId, customerDraft.customerId)
+	assert.equal(same.customerTin, customerDraft.customerTin)
+	assert.equal(same.customerAddress, customerDraft.customerAddress)
+})
+
+test("renaming a customer whose old directory record is unavailable still clears its stale linked identity", () => {
+	const edited = formModel.editInvoiceCustomerName(customerDraft, "New manual source buyer", [])
+	assert.equal(edited.customerId, "")
+	assert.equal(edited.customerTin, "")
+	assert.equal(edited.customerAddress, "")
+})
+
+test("submission honors an explicitly selected later ID before an earlier customer with the same name", () => {
+	const current = formModel.selectInvoiceCustomer(customerDraft, directoryCustomerB)
+	const result = formModel.findInvoiceCustomerForSubmit(current, [
+		directoryCustomerA,
+		directoryCustomerB,
+	])
+	assert.equal(result.customer.id, "42")
+	assert.equal(result.ambiguous, false)
+	const identicalDetails = {
+		...directoryCustomerB,
+		tin: directoryCustomerA.tin,
+		address: directoryCustomerA.address,
+	}
+	const explicit = formModel.findInvoiceCustomerForSubmit(
+		formModel.selectInvoiceCustomer(customerDraft, identicalDetails),
+		[directoryCustomerA, identicalDetails]
+	)
+	assert.equal(explicit.customer.id, "42")
+})
+
+test("submission can reuse a unique exact customer number or disambiguate a duplicate name by compatible metadata", () => {
+	const byNumber = formModel.findInvoiceCustomerForSubmit(
+		{
+			...customerDraft,
+			customerId: "",
+			customerName: " cust-b ",
+			customerTin: "987654321000",
+			customerAddress: "SECOND REGISTERED ADDRESS",
+		},
+		[directoryCustomerA, directoryCustomerB]
+	)
+	assert.equal(byNumber.customer.id, "42")
+	const byMetadata = formModel.findInvoiceCustomerForSubmit(
+		{ ...customerDraft, customerId: "", customerTin: directoryCustomerB.tin, customerAddress: "" },
+		[directoryCustomerA, directoryCustomerB]
+	)
+	assert.equal(byMetadata.customer.id, "42")
+	assert.equal(byMetadata.ambiguous, false)
+})
+
+test("duplicate names and existing names with conflicting metadata require explicit correction instead of creating another customer", () => {
+	for (const [current, customers] of [
+		[
+			{ ...customerDraft, customerId: "", customerTin: "", customerAddress: "" },
+			[directoryCustomerA, directoryCustomerB],
+		],
+		[{ ...customerDraft, customerTin: "Different TIN" }, [directoryCustomerA]],
+		[{ ...customerDraft, customerAddress: "Different address" }, [directoryCustomerA]],
+	]) {
+		const result = formModel.findInvoiceCustomerForSubmit(current, customers)
+		assert.equal(result.customer, undefined)
+		assert.equal(result.ambiguous, true)
+	}
+})
+
+test("inactive, draft and blocked exact-name records cannot be bypassed by creating an active duplicate", () => {
+	for (const customer of [
+		{ ...directoryCustomerA, status: "Archived" },
+		{ ...directoryCustomerA, status: "Draft" },
+		{ ...directoryCustomerA, status: "For Review" },
+		{ ...directoryCustomerA, arStatus: "Blocked" },
+	]) {
+		const result = formModel.findInvoiceCustomerForSubmit(customerDraft, [customer])
+		assert.equal(result.customer, undefined)
+		assert.equal(result.ambiguous, true)
+	}
+	const manual = formModel.findInvoiceCustomerForSubmit(
+		{ ...customerDraft, customerId: "", customerName: "Distinct new buyer" },
+		[directoryCustomerA]
+	)
+	assert.equal(manual.customer, undefined)
+	assert.equal(manual.ambiguous, false)
+})
+
+test("the invoice picker starts without an invented customer, selects exact directory details and clears stale metadata when typing a new buyer", async () => {
+	const emptyCustomer = {
+		...directoryCustomerB,
+		name: "Buyer without TIN or address",
+		tin: "",
+		address: "",
+	}
+	const blocked = { ...directoryCustomerA, id: "43", name: "Blocked buyer", arStatus: "Blocked" }
+	const page = await mount({
+		series: salesSeries,
+		customers: [directoryCustomerA, emptyCustomer, blocked],
+	})
+	await page.create()
+	assert.equal(page.draft().customerId, "")
+	assert.equal(page.draft().customerName, "")
+	const choose = async id => {
+		const option = page
+			.nodes()
+			.find(node => node.type === "CommandItem" && node.props.value?.startsWith(`${id} `))
+		assert.ok(option)
+		option.props.onSelect()
+		page.render()
+		await page.flush()
+	}
+	assert.ok(
+		!page.nodes().some(node => node.type === "CommandItem" && node.props.value?.startsWith("43 "))
+	)
+	await choose("41")
+	assert.equal(page.draft().customerTin, directoryCustomerA.tin)
+	assert.equal(page.draft().customerAddress, directoryCustomerA.address)
+	await choose("42")
+	assert.equal(page.draft().customerTin, "")
+	assert.equal(page.draft().customerAddress, "")
+	await choose("41")
+	page.input("invoice-customer-name", "Manual new buyer")
+	assert.equal(page.draft().customerId, "")
+	assert.equal(page.draft().customerTin, "")
+	assert.equal(page.draft().customerAddress, "")
+	page.input("invoice-customer-tin", "Entered TIN")
+	page.input("invoice-customer-address", "Entered address")
+	page.input("invoice-customer-name", "Manual new buyer Ltd")
+	assert.equal(page.draft().customerTin, "Entered TIN")
+	assert.equal(page.draft().customerAddress, "Entered address")
+	assert.equal(page.writes.length, 0)
+})
+
+test("ambiguous typed directory names cannot create customers or invoices before the user chooses a matching record", async () => {
+	const page = await mount({
+		series: salesSeries,
+		customers: [directoryCustomerA, directoryCustomerB],
+	})
+	await page.create()
+	page.input("invoice-customer-name", directoryCustomerA.name)
+	await page.submit("Create Paid Invoice")
+	assert.match(page.text(), /Choose a matching active customer/)
+	assert.equal(page.writes.length, 0)
+})
+
+test("an archived exact-name customer remains visible to duplicate checks while hidden from selectable customers", async () => {
+	const archived = { ...directoryCustomerA, status: "Archived" }
+	const page = await mount({ series: salesSeries, customers: [archived] })
+	await page.create()
+	assert.ok(
+		!page.nodes().some(node => node.type === "CommandItem" && node.props.value?.startsWith("41 "))
+	)
+	page.input("invoice-customer-name", archived.name)
+	await page.submit("Create Paid Invoice")
+	assert.match(page.text(), /Choose a matching active customer/)
+	assert.equal(page.writes.length, 0)
+})
+
+test("a distinct manually typed buyer remains saveable through the existing customer endpoint and canonical invoice customer ID", async () => {
+	const page = await mount({
+		series: salesSeries,
+		customers: [directoryCustomerA],
+		onCustomerCreate: async body => ({ id: "105", ...body }),
+		onCreate: async payload => ({ id: 99, ...payload, status: "paid" }),
+	})
+	await page.create()
+	page.input("invoice-customer-name", "New typed buyer")
+	page.input("invoice-customer-tin", "12345678900000")
+	page.input("invoice-customer-address", "Entered business address")
+	page.input("invoice-line-0-articles", "User entered service")
+	page.input("invoice-line-0-unit-price", "100")
+	await page.submit("Create Paid Invoice")
+	const customerWrite = page.writes.find(write => write.url === "/api/v1/customers")
+	assert.ok(customerWrite)
+	const body = JSON.parse(customerWrite.options.body)
+	assert.equal(body.name, "New typed buyer")
+	assert.equal(body.tin, "12345678900000")
+	assert.equal(body.address, "Entered business address")
+	assert.equal(body.email, "")
+	assert.equal(body.phone, "")
+	const invoiceWrite = page.writes.find(write => write.kind === "create")
+	assert.ok(invoiceWrite)
+	assert.equal(invoiceWrite.payload.customerId, 105)
 })

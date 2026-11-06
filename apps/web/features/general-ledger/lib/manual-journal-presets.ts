@@ -1,12 +1,12 @@
 export const MANUAL_JOURNAL_SOURCES = [
-	"general",
 	"sales_book",
 	"cash_receipts",
 	"purchases_book",
 	"cash_disbursements",
 ] as const
 
-export type ManualJournalSource = (typeof MANUAL_JOURNAL_SOURCES)[number]
+// Existing General Journal entries retain their source labels and edit behavior.
+export type ManualJournalSource = (typeof MANUAL_JOURNAL_SOURCES)[number] | "general"
 
 export function isBookJournalSource(
 	source: ManualJournalSource
@@ -28,7 +28,7 @@ export function manualJournalSourceLabel(source: ManualJournalSource) {
 			sales_book: "Sales Book Journal",
 			cash_receipts: "Cash Receipts Journal",
 			purchases_book: "Purchases Book Journal",
-			cash_disbursements: "Cash Disbursements Journal",
+			cash_disbursements: "Cash Disbursement Journal",
 		} as const
 	)[source]
 }

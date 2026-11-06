@@ -6,12 +6,76 @@ import {
 	amountValue,
 	calculateAggregatePayable,
 	calculatePartyTax,
+	hasBir1701QSpouse,
 	type Bir1701QFormData,
 	type Party,
 } from "./1701q-model"
 import { drawPdfCharacterRows, drawPdfWholeAmountCells, pdfTinDigits } from "./pdf-character-cells"
 
 export const BIR_1701Q_TEMPLATE_URL = "/bir-forms/1701Q-Jan-2018-final-rev2-copy.pdf"
+export const BIR_1701Q_TEMPLATE_DATA_URL = "/api/bir-forms/1701q/template"
+
+function assertBir1701QTemplate(bytes: ArrayBuffer | Uint8Array) {
+	const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
+	const header = String.fromCharCode(...view.subarray(0, 8))
+	if (!/^%PDF-\d\.\d/.test(header)) {
+		throw new Error("The 1701Q template response is not a PDF. Reload the template and try again.")
+	}
+}
+
+async function readBir1701QTemplate(bytes: ArrayBuffer | Uint8Array) {
+	assertBir1701QTemplate(bytes)
+	let source: PDFDocument
+	let pageCount: number
+	try {
+		source = await PDFDocument.load(bytes, { ignoreEncryption: true })
+		pageCount = source.getPageCount()
+	} catch {
+		throw new Error("The 1701Q PDF template could not be read. Reload the template and try again.")
+	}
+	if (pageCount !== 2) throw new Error("The BIR 1701Q template must contain two pages.")
+	return source
+}
+
+export async function loadBir1701QTemplate(signal?: AbortSignal): Promise<ArrayBuffer> {
+	// JSON transport avoids browser download managers taking over the PDF request.
+	const response = await fetch(BIR_1701Q_TEMPLATE_DATA_URL, {
+		cache: "no-store",
+		headers: { Accept: "application/json" },
+		signal,
+	})
+	if (!response.ok) throw new Error("The BIR Form 1701Q template could not be loaded. Try again.")
+	const contentType = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase()
+	if (contentType && contentType !== "application/json") {
+		throw new Error(
+			"The 1701Q template request did not return its preview data. Reload the template and try again."
+		)
+	}
+	const payload: unknown = await response.json().catch(() => null)
+	const base64 =
+		payload && typeof payload === "object" && "base64" in payload ? payload.base64 : null
+	if (
+		typeof base64 !== "string" ||
+		!base64 ||
+		base64.length % 4 !== 0 ||
+		!/^[A-Za-z0-9+/]+={0,2}$/.test(base64)
+	) {
+		throw new Error("The 1701Q preview data is incomplete. Reload the template and try again.")
+	}
+	let binary: string
+	try {
+		binary = atob(base64)
+	} catch {
+		throw new Error(
+			"The 1701Q preview data could not be decoded. Reload the template and try again."
+		)
+	}
+	const bytes = new ArrayBuffer(binary.length)
+	const view = new Uint8Array(bytes)
+	for (let index = 0; index < binary.length; index += 1) view[index] = binary.charCodeAt(index)
+	await readBir1701QTemplate(bytes)
+	return bytes
+}
 
 const PAGE_HEIGHT = 936
 const BOTTOM_GAP = 2.25
@@ -755,16 +819,19 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701QFormData) {
 	check(page, font, data.taxpayer.deductionMethod === "itemized", 227.3, 240.6, 341.9)
 	check(page, font, data.taxpayer.deductionMethod === "osd", 358, 371.4, 341.8)
 
-	drawPartyBackground(page, font, data, "spouse")
-	textInCells(page, font, data.spouse.name, SP_NAME_CELLS, 476.59)
-	textInCells(page, font, data.spouse.citizenship, SP_CITIZEN_CELLS, 504.55)
-	textInCells(page, font, data.spouse.foreignTaxNumber, SP_FOREIGN_CELLS, 504.55)
-	check(page, font, data.spouse.claimsForeignTaxCredits === "yes", 504.2, 515.5, 504.6)
-	check(page, font, data.spouse.claimsForeignTaxCredits === "no", 550.7, 562, 504.6)
-	check(page, font, data.spouse.taxRate === "graduated", 60, 73.3, 528.2)
-	check(page, font, data.spouse.taxRate === "eight-percent", 60.4, 73.8, 550)
-	check(page, font, data.spouse.deductionMethod === "itemized", 227.2, 240.6, 528.2)
-	check(page, font, data.spouse.deductionMethod === "osd", 358, 371.4, 528.2)
+	const hasSpouse = hasBir1701QSpouse(data)
+	if (hasSpouse) {
+		drawPartyBackground(page, font, data, "spouse")
+		textInCells(page, font, data.spouse.name, SP_NAME_CELLS, 476.59)
+		textInCells(page, font, data.spouse.citizenship, SP_CITIZEN_CELLS, 504.55)
+		textInCells(page, font, data.spouse.foreignTaxNumber, SP_FOREIGN_CELLS, 504.55)
+		check(page, font, data.spouse.claimsForeignTaxCredits === "yes", 504.2, 515.5, 504.6)
+		check(page, font, data.spouse.claimsForeignTaxCredits === "no", 550.7, 562, 504.6)
+		check(page, font, data.spouse.taxRate === "graduated", 60, 73.3, 528.2)
+		check(page, font, data.spouse.taxRate === "eight-percent", 60.4, 73.8, 550)
+		check(page, font, data.spouse.deductionMethod === "itemized", 227.2, 240.6, 528.2)
+		check(page, font, data.spouse.deductionMethod === "osd", 358, 371.4, 528.2)
+	}
 
 	const taxpayer = calculatePartyTax(data, "taxpayer")
 	const spouse = calculatePartyTax(data, "spouse")
@@ -785,7 +852,7 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1701QFormData) {
 	]
 	for (const [index, bottom] of partThreeBottoms.entries()) {
 		amount(page, font, taxpayerValues[index]!, 362.6, 116.4, bottom)
-		amount(page, font, spouseValues[index]!, 479.5, 115.3, bottom)
+		if (hasSpouse) amount(page, font, spouseValues[index]!, 479.5, 115.3, bottom)
 	}
 	amount(page, font, calculateAggregatePayable(data), 362.6, 232.2, 681.9)
 
@@ -896,12 +963,18 @@ function drawScheduleAmounts(
 }
 
 function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1701QFormData) {
+	const hasSpouse = hasBir1701QSpouse(data)
+	const description = (taxpayer: string, spouse: string) =>
+		[taxpayer, ...(hasSpouse ? [spouse] : [])].filter(value => value.trim()).join(" / ")
 	characters(page, font, pdfTinDigits(data.taxpayer.tin), HEADER_TIN_CELLS, 114.5, 6.5)
 	textInCells(page, font, data.taxpayer.name, HEADER_NAME_CELLS, 114.5)
 	text(
 		page,
 		font,
-		`${data.taxpayerGraduated.nonOperatingDescription} / ${data.spouseGraduated.nonOperatingDescription}`,
+		description(
+			data.taxpayerGraduated.nonOperatingDescription,
+			data.spouseGraduated.nonOperatingDescription
+		),
 		185.18,
 		160.13,
 		310.37,
@@ -910,7 +983,10 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1701QFormData) {
 	text(
 		page,
 		font,
-		`${data.taxpayerEightPercent.nonOperatingDescription} / ${data.spouseEightPercent.nonOperatingDescription}`,
+		description(
+			data.taxpayerEightPercent.nonOperatingDescription,
+			data.spouseEightPercent.nonOperatingDescription
+		),
 		173.54,
 		175.25,
 		406.61,
@@ -919,14 +995,22 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1701QFormData) {
 	text(
 		page,
 		font,
-		`${data.taxpayerCredits.otherDescription} / ${data.spouseCredits.otherDescription}`,
+		description(data.taxpayerCredits.otherDescription, data.spouseCredits.otherDescription),
 		175,
 		175,
 		631.7,
 		4.6
 	)
 	drawScheduleAmounts(page, font, data, "taxpayer", 355.99)
-	drawScheduleAmounts(page, font, data, "spouse", 476.5)
+	if (hasSpouse) drawScheduleAmounts(page, font, data, "spouse", 476.5)
+}
+
+/** Blank previews remove only the source form's preprinted branch-code glyphs. */
+export async function buildBlankBir1701Q(templateBytes?: ArrayBuffer | Uint8Array) {
+	const bytes = templateBytes ? templateBytes.slice(0) : await loadBir1701QTemplate()
+	const source = await readBir1701QTemplate(bytes)
+	clearPrintedTinValues(source)
+	return source.save({ useObjectStreams: false })
 }
 
 export async function buildFilledBir1701Q(
@@ -934,15 +1018,10 @@ export async function buildFilledBir1701Q(
 	templateBytes?: ArrayBuffer | Uint8Array
 ) {
 	assertValidBirAmounts(data, true)
-	const bytes: ArrayBuffer | Uint8Array =
-		templateBytes ??
-		(await fetch(BIR_1701Q_TEMPLATE_URL).then(response => {
-			if (!response.ok) throw new Error("Unable to load the BIR 1701Q PDF template.")
-			return response.arrayBuffer()
-		}))
-	const source = await PDFDocument.load(bytes, { ignoreEncryption: true })
+	// TIN cleanup and overlapping preview renders each own their template bytes.
+	const bytes = templateBytes ? templateBytes.slice(0) : await loadBir1701QTemplate()
+	const source = await readBir1701QTemplate(bytes)
 	clearPrintedTinValues(source)
-	if (source.getPageCount() !== 2) throw new Error("The BIR 1701Q template must contain two pages.")
 
 	const output = await PDFDocument.create()
 	const pages = await output.copyPages(source, [0, 1])

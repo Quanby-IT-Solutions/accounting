@@ -31,6 +31,16 @@ export function useApSupplierInvoicesQuery(input?: V1Inputs["accountsPayable"]["
 	)
 }
 
+export function useApSupplierInvoiceQuery(id: number | null, enabled = true) {
+	return useQuery(
+		orpc.accountsPayable.getInvoice.queryOptions({
+			input: { id: id ?? 0 },
+			enabled: enabled && typeof id === "number" && Number.isSafeInteger(id) && id > 0,
+			staleTime: 0,
+		})
+	)
+}
+
 export function useApVouchersQuery(input?: V1Inputs["accountsPayable"]["listVouchers"]) {
 	return useQuery(
 		orpc.accountsPayable.listVouchers.queryOptions({ input: input ?? {}, staleTime: 30_000 })

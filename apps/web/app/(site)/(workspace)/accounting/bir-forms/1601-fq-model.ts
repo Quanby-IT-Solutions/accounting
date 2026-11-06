@@ -30,6 +30,15 @@ export type TreatyScheduleRow = {
 }
 
 export type Bir1601FQFormData = {
+	fqVersion?: number
+	fqSourceHash?: string
+	fqSources?: Record<string, unknown>[]
+	fqExcluded?: Record<string, unknown>[]
+	fqRemittances?: Record<string, unknown>[]
+	originalFormId?: number | null
+	completenessConfirmed?: boolean
+	filingDetailsConfirmed?: boolean
+	pageTwoLastName?: string
 	year: string
 	quarter: Quarter
 	amendedReturn: YesNo

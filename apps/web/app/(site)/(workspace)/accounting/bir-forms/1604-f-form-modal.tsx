@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useRef, useState, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react"
 
 import { Button } from "@/core/components/ui/button"
 import {
@@ -46,6 +46,8 @@ import {
 	type QuarterlyRemittanceRow,
 } from "./1604-f-model"
 import { BIR_1604_F_TEMPLATE_URL } from "./1604-f-pdf"
+
+export const Bir1604FGeneratedContext = createContext(false)
 
 type Props = {
 	open: boolean
@@ -103,6 +105,13 @@ function TextControl({
 	readOnly,
 	type = "text",
 }: TextControlProps) {
+	const generated = useContext(Bir1604FGeneratedContext)
+	readOnly =
+		readOnly ||
+		(generated &&
+			/^bir-1604-f-(year|sheets|tin$|rdo|agent-name$|address$|zip|contact|email|relief|schedule|s[456]-)/.test(
+				id
+			))
 	return (
 		<div className="space-y-1.5">
 			<Label htmlFor={id}>{label}</Label>
@@ -138,9 +147,11 @@ function Choice({
 	checked: boolean
 	onChange: (checked: boolean) => void
 }) {
+	const generated = useContext(Bir1604FGeneratedContext)
 	return (
 		<label htmlFor={id} className="flex items-start gap-2 text-sm leading-5">
 			<Checkbox
+				disabled={generated && /bir-1604-f-(amended|relief)/.test(id)}
 				id={id}
 				aria-label={label}
 				checked={checked}
@@ -176,7 +187,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Group({ title, children }: { title: string; children: ReactNode }) {
 	return (
 		<div className="bg-muted/20 space-y-3 rounded-lg border p-3">
-			<h3 className="text-xs font-semibold tracking-wide uppercase">{title}</h3>
+			<h3 className="text-xs font-semibold uppercase tracking-wide">{title}</h3>
 			{children}
 		</div>
 	)
@@ -210,6 +221,30 @@ export function Bir1604FFormModal({
 	)
 
 	function setField<Key extends keyof Bir1604FFormData>(key: Key, value: Bir1604FFormData[Key]) {
+		if (
+			form.afVersion === 1 &&
+			[
+				"year",
+				"tin",
+				"rdoCode",
+				"withholdingAgentName",
+				"registeredAddress",
+				"zipCode",
+				"contactNumber",
+				"emailAddress",
+				"sheetsAttached",
+				"amendedReturn",
+				"hasTaxRelief",
+				"taxReliefDetails",
+				"schedule1",
+				"schedule2",
+				"schedule3",
+				"schedule4",
+				"schedule5",
+				"schedule6",
+			].includes(key)
+		)
+			return
 		onFormChange({ ...form, [key]: value })
 	}
 
@@ -269,7 +304,7 @@ export function Bir1604FFormModal({
 						</DialogTitle>
 						<DialogDescription>
 							Enter each field in the same order as the printed form. Changes are overlaid onto the
-							fixed two-page BIR PDF preview.
+							BIR PDF preview, including generated annual attachments.
 						</DialogDescription>
 					</DialogHeader>
 
@@ -294,6 +329,44 @@ export function Bir1604FFormModal({
 									) : null}
 									<fieldset disabled={readOnly || isSaving} className="min-w-0 space-y-6">
 										<Section title="Return Details">
+											{form.afVersion === 1 && (
+												<div className="space-y-3 rounded-md border p-3">
+													<p className="text-sm">
+														Generated from {form.afIncome?.length ?? 0} income sources and{" "}
+														{form.afPayments?.length ?? 0} BIR payments. Correct financial values in
+														Annual source review, then refresh.
+													</p>
+													<label className="grid gap-1 text-sm">
+														Withholding agent registration
+														<select
+															aria-label="Withholding agent registration"
+															className="h-9 rounded border px-2"
+															value={form.agentKind ?? ""}
+															onChange={e =>
+																setField("agentKind", e.target.value as "individual" | "entity")
+															}
+														>
+															<option value="">Choose registration</option>
+															<option value="entity">Non-individual / company</option>
+															<option value="individual">Individual</option>
+														</select>
+													</label>
+													{form.agentKind === "individual" && (
+														<TextControl
+															id="bir-1604-f-agent-surname"
+															label="Individual agent surname (page 2)"
+															value={form.agentLastName ?? ""}
+															onChange={v => setField("agentLastName", v)}
+														/>
+													)}
+													<Choice
+														id="bir-1604-f-confirmation"
+														label="I have reviewed the registration, signatory, relief, quarterly reconciliation and attachments."
+														checked={form.filingDetailsConfirmed === true}
+														onChange={v => setField("filingDetailsConfirmed", v)}
+													/>
+												</div>
+											)}
 											<div data-bir-1604-f-fields-grid className="grid gap-3 sm:grid-cols-2">
 												<TextControl
 													id="bir-1604-f-year"
@@ -935,7 +1008,8 @@ export function Bir1604FFormModal({
 									<div className="space-y-1">
 										<CardTitle>Fixed PDF Preview</CardTitle>
 										<CardDescription>
-											The supplied flattened two-page template updates with every entered value.
+											The BIR template and complete annual attachments update with the reviewed
+											values.
 										</CardDescription>
 									</div>
 									<Button
@@ -1000,7 +1074,9 @@ export function Bir1604FFormModal({
 				<DialogContent className="flex h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none">
 					<DialogHeader className="shrink-0 border-b px-6 py-4">
 						<DialogTitle>BIR Form 1604-F - Fullscreen PDF Preview</DialogTitle>
-						<DialogDescription>Review both populated pages before downloading.</DialogDescription>
+						<DialogDescription>
+							Review the populated form and all attachments before downloading.
+						</DialogDescription>
 					</DialogHeader>
 					<div className="min-h-0 flex-1 overflow-hidden bg-white">
 						<iframe

@@ -20,7 +20,73 @@ import {
 } from "./pdf-character-cells"
 
 export const BIR_2551Q_TEMPLATE_URL = "/bir-forms/2551Q-Jan-2018-ENCS-final-rev-3.pdf"
+export const BIR_2551Q_TEMPLATE_DATA_URL = "/api/bir-forms/2551q/template"
 export const BIR_2551Q_OVERLAY_REVISION = "template-grid-alignment-v4"
+
+/** Reject cached login/error pages before handing their bytes to the PDF parser. */
+export function assertBir2551QTemplate(bytes: ArrayBuffer) {
+	const header = new Uint8Array(bytes, 0, Math.min(8, bytes.byteLength))
+	if (header.length < 8 || String.fromCharCode(...header).match(/^%PDF-\d\.\d/) === null) {
+		throw new Error("The 2551Q template response is not a PDF. Reload the template and try again.")
+	}
+}
+
+async function readBir2551QTemplate(bytes: ArrayBuffer) {
+	assertBir2551QTemplate(bytes)
+	let source: PDFDocument
+	let pageCount: number
+	try {
+		source = await PDFDocument.load(bytes)
+		pageCount = source.getPageCount()
+	} catch {
+		throw new Error("The 2551Q PDF template could not be read. Reload the template and try again.")
+	}
+	if (pageCount !== 2) {
+		throw new Error("The BIR Form 2551Q template must have two pages.")
+	}
+	return source
+}
+
+export async function loadBir2551QTemplate(signal?: AbortSignal): Promise<ArrayBuffer> {
+	// PDF downloads can be intercepted by browser download-manager extensions.
+	// Keep preview transport as JSON and create the PDF blob inside this page.
+	const response = await fetch(BIR_2551Q_TEMPLATE_DATA_URL, {
+		cache: "no-store",
+		headers: { Accept: "application/json" },
+		signal,
+	})
+	if (!response.ok) throw new Error("The BIR Form 2551Q template could not be loaded. Try again.")
+	const contentType = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase()
+	if (contentType && contentType !== "application/json") {
+		throw new Error(
+			"The 2551Q template request did not return its preview data. Reload the template and try again."
+		)
+	}
+	const payload: unknown = await response.json().catch(() => null)
+	const base64 =
+		payload && typeof payload === "object" && "base64" in payload ? payload.base64 : null
+	if (
+		typeof base64 !== "string" ||
+		!base64 ||
+		base64.length % 4 !== 0 ||
+		!/^[A-Za-z0-9+/]+={0,2}$/.test(base64)
+	) {
+		throw new Error("The 2551Q preview data is incomplete. Reload the template and try again.")
+	}
+	let binary: string
+	try {
+		binary = atob(base64)
+	} catch {
+		throw new Error(
+			"The 2551Q preview data could not be decoded. Reload the template and try again."
+		)
+	}
+	const bytes = new ArrayBuffer(binary.length)
+	const view = new Uint8Array(bytes)
+	for (let index = 0; index < binary.length; index += 1) view[index] = binary.charCodeAt(index)
+	await readBir2551QTemplate(bytes)
+	return bytes
+}
 const PAGE_HEIGHT = 936
 // Keep local text, checkmarks, and amount cells on the same measured baseline
 // as the shared character-row renderer and the validated 0605 overlay.
@@ -439,17 +505,12 @@ export async function buildFilledBir2551Q(data: Bir2551QFormData, templateBytes?
 	assertPdfScheduleFits(data.paymentRows.length, 4)
 	assertPdfScheduleFits(data.scheduleRows.length, 6)
 
-	let sourceBytes: ArrayBuffer
-	if (templateBytes) sourceBytes = templateBytes
-	else {
-		sourceBytes = await fetch(BIR_2551Q_TEMPLATE_URL).then(response => {
-			if (!response.ok) throw new Error("The BIR Form 2551Q template could not be loaded.")
-			return response.arrayBuffer()
-		})
-	}
-	const source = await PDFDocument.load(sourceBytes)
+	// Each preview owns its bytes, so overlapping renders cannot consume or alter
+	// the cached template used by the next edit or download.
+	const sourceBytes = templateBytes ? templateBytes.slice(0) : await loadBir2551QTemplate()
+	const source = await readBir2551QTemplate(sourceBytes)
 	const output = await PDFDocument.create()
-	const embeddedPages = await output.embedPdf(sourceBytes, source.getPageIndices())
+	const embeddedPages = await output.embedPdf(source, source.getPageIndices())
 	for (const embeddedPage of embeddedPages) {
 		const page = output.addPage([embeddedPage.width, embeddedPage.height])
 		page.drawPage(embeddedPage)

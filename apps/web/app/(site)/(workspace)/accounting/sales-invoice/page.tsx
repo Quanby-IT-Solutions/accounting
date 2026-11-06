@@ -106,9 +106,12 @@ import {
 import {
 	calculateInvoiceEditorTotals,
 	createSalesInvoiceEditorLine,
+	editInvoiceCustomerName,
+	findInvoiceCustomerForSubmit,
 	inferInvoiceOcrTax,
 	normalizeSalesInvoiceOcr,
 	reconcileSalesInvoiceOcrCustomer,
+	selectInvoiceCustomer,
 	type SalesInvoiceEditorLine,
 } from "@/features/sales-invoice-official-receipt/lib/sales-invoice-form-model"
 import {
@@ -290,6 +293,7 @@ type CustomerOption = {
 	tin: string
 	address: string
 	status: string
+	arStatus?: string
 }
 
 type BranchOption = {
@@ -481,10 +485,6 @@ async function fetchRecords<T>(
 	return data.records ?? []
 }
 
-function normalizeLookup(value: string | null | undefined) {
-	return value?.trim().toLowerCase() ?? ""
-}
-
 async function createManualCustomerRecord(formState: InvoiceFormState) {
 	const customerNo = `MAN-${Date.now()}`
 	const response = await fetch("/api/v1/customers", {
@@ -514,7 +514,6 @@ async function createManualCustomerRecord(formState: InvoiceFormState) {
 
 	const customerRows = await fetchRecords<Record<string, unknown>>("/api/v1/customers", "no-store")
 	const customers = customerRows
-		.filter(row => String(row.status ?? "") !== "Archived")
 		.map(row => ({
 			id: String(row.id ?? ""),
 			customerNo: String(row.customerNo ?? ""),
@@ -522,6 +521,7 @@ async function createManualCustomerRecord(formState: InvoiceFormState) {
 			tin: String(row.tin ?? ""),
 			address: String(row.address ?? ""),
 			status: String(row.status ?? ""),
+			arStatus: String(row.arStatus ?? ""),
 		}))
 		.filter(customer => customer.id && customer.name)
 	const created = customers.find(customer => customer.customerNo === customerNo)
@@ -546,7 +546,6 @@ async function loadInvoiceSetupOptions(signal?: AbortSignal): Promise<InvoiceSet
 		const { itemRows, taxes } = itemData
 		const options: InvoiceSetupOptions = {
 			customers: customerRows
-				.filter(row => String(row.status ?? "") !== "Archived")
 				.map(row => ({
 					id: String(row.id ?? ""),
 					customerNo: String(row.customerNo ?? ""),
@@ -554,6 +553,7 @@ async function loadInvoiceSetupOptions(signal?: AbortSignal): Promise<InvoiceSet
 					tin: String(row.tin ?? ""),
 					address: String(row.address ?? ""),
 					status: String(row.status ?? ""),
+					arStatus: String(row.arStatus ?? ""),
 				}))
 				.filter(customer => customer.id && customer.name),
 			branches: branchRows
@@ -844,6 +844,7 @@ export default function SalesInvoicePage() {
 	const [detailId, setDetailId] = useState<number | null>(null)
 	const [isFormOpen, setIsFormOpen] = useState(false)
 	const [openProductServiceLineId, setOpenProductServiceLineId] = useState<string | null>(null)
+	const [openCustomerPicker, setOpenCustomerPicker] = useState(false)
 	const [createItemLineId, setCreateItemLineId] = useState<string | null>(null)
 	const [isOcrOpen, setIsOcrOpen] = useState(false)
 	const [realtimeRevision, setRealtimeRevision] = useState(0)
@@ -917,7 +918,7 @@ export default function SalesInvoicePage() {
 			setFormMode("create")
 			setEditingId(null)
 			setFormError(null)
-			setFormState(prev => ({ ...prev, invoiceNo: "" }))
+			setFormState(prev => ({ ...prev, recordOrigin: "system_issued", invoiceNo: "" }))
 			setIsFormOpen(true)
 			router.replace("/accounting/sales-invoice", { scroll: false })
 		}
@@ -1255,8 +1256,7 @@ export default function SalesInvoicePage() {
 					const imported = ocrImported.current
 					const firstCustomer = imported
 						? matchInvoiceOcrParty(options.customers, prev.customerName, prev.customerTin)
-						: (options.customers.find(customer => customer.id === prev.customerId) ??
-							options.customers[0])
+						: options.customers.find(customer => customer.id === prev.customerId)
 					const firstItem =
 						options.items.find(
 							item =>
@@ -1712,6 +1712,9 @@ export default function SalesInvoicePage() {
 		invoice => displayInvoiceStatus(invoice) === "submitted"
 	).length
 	const selectedCustomer = lookupById(setupOptions.customers, formState.customerId)
+	const selectableCustomers = setupOptions.customers.filter(
+		customer => customer.status === "Active" && customer.arStatus !== "Blocked"
+	)
 	const selectedBranch = lookupById(setupOptions.branches, formState.branchId)
 	const selectedTerminal = lookupById(setupOptions.terminals, formState.terminalId)
 	const firstEditorLine = formState.lineItems[0] ?? createSalesInvoiceEditorLine()
@@ -1934,6 +1937,7 @@ export default function SalesInvoicePage() {
 		(!isHistoricalRecord && formMode === "create" && (invoiceSeriesLoading || needsInvoiceSeries))
 
 	function openCreateDialog() {
+		setOpenCustomerPicker(false)
 		ocrImported.current = false
 		setOcrSourceAmounts(null)
 		setOcrReview([])
@@ -1948,7 +1952,6 @@ export default function SalesInvoicePage() {
 		const firstTerminal =
 			setupOptions.terminals.find(terminal => terminal.branchId === firstBranch?.id) ??
 			setupOptions.terminals[0]
-		const firstCustomer = setupOptions.customers[0]
 		const documentType = allowedDocumentTypes.some(
 			option => option.value === formState.documentType
 		)
@@ -1967,10 +1970,10 @@ export default function SalesInvoicePage() {
 			invoiceNo: "",
 			branchId: firstTerminal?.branchId || firstBranch?.id || prev.branchId,
 			terminalId: firstTerminal?.id || prev.terminalId,
-			customerId: firstCustomer?.id || prev.customerId,
-			customerName: firstCustomer?.name || "",
-			customerTin: firstCustomer?.tin || "",
-			customerAddress: firstCustomer?.address || "",
+			customerId: "",
+			customerName: "",
+			customerTin: "",
+			customerAddress: "",
 			businessStyle: "",
 			productServiceId: firstItem?.id || prev.productServiceId,
 			productServiceName: firstItem?.name || "",
@@ -2004,6 +2007,7 @@ export default function SalesInvoicePage() {
 	}
 
 	function openEditDialog(invoice: SalesInvoiceRow) {
+		setOpenCustomerPicker(false)
 		ocrImported.current = false
 		setOcrSourceAmounts(null)
 		setOcrReview([])
@@ -2060,47 +2064,6 @@ export default function SalesInvoicePage() {
 			productServiceName: item?.name || "",
 		})
 		setIsFormOpen(true)
-	}
-
-	function changeRecordOrigin(value: string | null) {
-		if (formMode === "edit") return
-		const historical = value === "historical"
-		setFormError(null)
-		setOpenProductServiceLineId(null)
-		setCreateItemLineId(null)
-		setOcrNeedsSalesTypeReview(false)
-		setOcrNeedsDocumentTypeReview(false)
-		setFormState(current => ({
-			...current,
-			recordOrigin: historical ? "historical" : "system_issued",
-			invoiceNo: historical ? ocrSourceReference : "",
-			sourceReference: "",
-			evidenceType: "client_ledger_extract",
-			historicalSellerVatRegistrationType: "",
-			branchId: historical ? "" : current.branchId,
-			terminalId: historical ? "" : current.terminalId,
-			customerId: "",
-			customerName: "",
-			customerTin: "",
-			customerAddress: "",
-			transactionDate: historical ? "" : new Date().toISOString().slice(0, 10),
-			priceBasis: historical ? "inclusive" : current.priceBasis,
-			taxConfigId: "",
-			discountEnabled: false,
-			scPwdDiscount: "0.00",
-			additionalVat: "0.00",
-			lineItems: [
-				createSalesInvoiceEditorLine({
-					unit: historical ? "source record" : "unit",
-					vatInclusive: historical,
-				}),
-			],
-			productServiceId: "",
-			productServiceName: "",
-			description: "",
-			quantity: "1",
-			unitPrice: "0.00",
-		}))
 	}
 
 	function updateForm(key: keyof InvoiceFormState, value: string) {
@@ -2208,15 +2171,11 @@ export default function SalesInvoicePage() {
 					unitPrice: itemUnitPrice(item, prev.unitPrice),
 				}
 			}
+			if (key === "customerName")
+				return editInvoiceCustomerName(prev, value, setupOptions.customers)
 			if (key === "customerId") {
 				const customer = setupOptions.customers.find(option => option.id === value)
-				return {
-					...prev,
-					customerId: value,
-					customerName: customer?.name || prev.customerName,
-					customerTin: customer?.tin || prev.customerTin,
-					customerAddress: customer?.address || prev.customerAddress,
-				}
+				return customer ? selectInvoiceCustomer(prev, customer) : { ...prev, customerId: "" }
 			}
 			return { ...prev, [key]: value }
 		})
@@ -2306,27 +2265,15 @@ export default function SalesInvoicePage() {
 
 	async function resolveCustomerForSubmit() {
 		const typedName = formState.customerName.trim()
-		const typedTin = formState.customerTin.trim()
-		const typedAddress = formState.customerAddress.trim()
-		const selected = setupOptions.customers.find(customer => {
-			const normalizedTyped = normalizeLookup(typedName)
-			const matchesSelectedRecord =
-				customer.id === formState.customerId &&
-				(!typedName || normalizeLookup(customer.name) === normalizedTyped)
-			return (
-				matchesSelectedRecord ||
-				normalizeLookup(customer.name) === normalizedTyped ||
-				normalizeLookup(customer.customerNo) === normalizedTyped
+		const { customer: selected, ambiguous } = findInvoiceCustomerForSubmit(
+			formState,
+			setupOptions.customers
+		)
+		if (selected) return Number(selected.id)
+		if (ambiguous)
+			throw new Error(
+				"Choose a matching active customer from the directory, or use a distinct name for a new customer. Review the saved TIN and address if they differ."
 			)
-		})
-
-		if (
-			selected &&
-			(!typedTin || normalizeLookup(selected.tin) === normalizeLookup(typedTin)) &&
-			(!typedAddress || normalizeLookup(selected.address) === normalizeLookup(typedAddress))
-		) {
-			return Number(selected.id)
-		}
 
 		if (!typedName) throw new Error("Registered name is required.")
 
@@ -3123,22 +3070,6 @@ export default function SalesInvoicePage() {
 										? "The invoice number is assigned automatically from the configured document series."
 										: "The invoice number is assigned automatically from the configured document series."}
 							</DialogDescription>
-							<div className="mt-3 max-w-md space-y-2">
-								<Label htmlFor="invoice-record-origin">Entry Mode</Label>
-								<Select
-									value={formState.recordOrigin}
-									disabled={formMode === "edit"}
-									onValueChange={changeRecordOrigin}
-								>
-									<SelectTrigger id="invoice-record-origin">
-										<SelectValue />
-									</SelectTrigger>
-									<SelectContent>
-										<SelectItem value="system_issued">New Invoice</SelectItem>
-										<SelectItem value="historical">Historical Record</SelectItem>
-									</SelectContent>
-								</Select>
-							</div>
 							<Button
 								type="button"
 								variant="outline"
@@ -3518,12 +3449,68 @@ export default function SalesInvoicePage() {
 												<Label htmlFor="invoice-customer-name">
 													{isHistoricalRecord ? "Customer Name on Source" : "Registered Name"}
 												</Label>
-												<Input
-													id="invoice-customer-name"
-													value={formState.customerName}
-													onChange={event => updateForm("customerName", event.target.value)}
-													placeholder="Customer registered name"
-												/>
+												<div className="flex gap-2">
+													<Input
+														id="invoice-customer-name"
+														value={formState.customerName}
+														onChange={event => updateForm("customerName", event.target.value)}
+														placeholder="Select or enter customer name"
+														aria-describedby="invoice-customer-help"
+													/>
+													<Popover open={openCustomerPicker} onOpenChange={setOpenCustomerPicker}>
+														<PopoverTrigger
+															render={
+																<Button
+																	type="button"
+																	variant="outline"
+																	role="combobox"
+																	aria-label="Choose existing customer"
+																	aria-expanded={openCustomerPicker}
+																	className="shrink-0"
+																	disabled={setupOptionsLoading}
+																>
+																	Choose
+																</Button>
+															}
+														/>
+														<PopoverContent
+															align="start"
+															className="w-[min(28rem,calc(100vw-4rem))] p-0"
+														>
+															<Command>
+																<CommandInput placeholder="Search customers by name, TIN, or number..." />
+																<CommandList>
+																	<CommandEmpty>
+																		No matching customers. You can enter a name manually.
+																	</CommandEmpty>
+																	{selectableCustomers.map(customer => (
+																		<CommandItem
+																			key={customer.id}
+																			value={`${customer.id} ${customer.name} ${customer.customerNo} ${customer.tin}`}
+																			onSelect={() => {
+																				updateForm("customerId", customer.id)
+																				setOpenCustomerPicker(false)
+																			}}
+																		>
+																			<div className="min-w-0">
+																				<div className="font-medium">{customer.name}</div>
+																				<div className="text-muted-foreground text-xs">
+																					{[customer.customerNo, customer.tin]
+																						.filter(Boolean)
+																						.join(" · ")}
+																				</div>
+																			</div>
+																		</CommandItem>
+																	))}
+																</CommandList>
+															</Command>
+														</PopoverContent>
+													</Popover>
+												</div>
+												<p id="invoice-customer-help" className="text-muted-foreground text-xs">
+													Choose a saved customer to fill their TIN and address, or enter a name
+													manually.
+												</p>
 											</div>
 											<div className="min-w-0 space-y-2">
 												<Label htmlFor="invoice-customer-tin">TIN</Label>

@@ -95,6 +95,10 @@ function formatDate(value: string | null | undefined) {
 	})
 }
 
+function journalExplanation(entry: GlJournalEntry) {
+	return (!entry.isManual && entry.sourceDescription?.trim()) || entry.description
+}
+
 function formatSourceModule(value: string | null | undefined) {
 	if (!value) return "—"
 	if (value === "accounting-engine") return "System Posting"
@@ -191,7 +195,7 @@ export default function GeneralJournalPage() {
 	const [createPeriodId, setCreatePeriodId] = useState("")
 	const [createDescription, setCreateDescription] = useState("")
 	const [createNotes, setCreateNotes] = useState("")
-	const [createJournalSource, setCreateJournalSource] = useState<ManualJournalSource>("general")
+	const [createJournalSource, setCreateJournalSource] = useState<ManualJournalSource>("sales_book")
 	const [createSourceDocumentId, setCreateSourceDocumentId] = useState("")
 	const [createLines, setCreateLines] = useState<LineDraft[]>([emptyLine(), emptyLine()])
 	const [createError, setCreateError] = useState<string | null>(null)
@@ -238,7 +242,7 @@ export default function GeneralJournalPage() {
 				[
 					entry.referenceNo,
 					entry.period,
-					entry.description,
+					journalExplanation(entry),
 					entry.source.sourceModule ?? "",
 					entry.source.sourceDocumentId ?? "",
 					entry.source.sourceReference ?? "",
@@ -293,9 +297,7 @@ export default function GeneralJournalPage() {
 		setCreatePeriodId(periods.find(p => p.status !== "Closed")?.id?.toString() ?? "")
 		setCreateDescription("")
 		setCreateNotes("")
-		setCreateJournalSource("general")
-		setCreateSourceDocumentId("")
-		setCreateLines([emptyLine(), emptyLine()])
+		applyJournalSource("sales_book")
 		setCreateError(null)
 		setIsCreateOpen(true)
 	}
@@ -304,7 +306,6 @@ export default function GeneralJournalPage() {
 		const preset = manualJournalPreset(source, accounts)
 		setCreateJournalSource(source)
 		setCreateSourceDocumentId("")
-		setCreateDescription(preset.description)
 		setCreateLines([
 			{ ...emptyLine(), accountId: preset.debitAccountId ? String(preset.debitAccountId) : "" },
 			{ ...emptyLine(), accountId: preset.creditAccountId ? String(preset.creditAccountId) : "" },
@@ -315,7 +316,6 @@ export default function GeneralJournalPage() {
 		const preset = manualJournalPreset(createJournalSource, accounts)
 		const amount = sourceDocumentAmount(record)
 		setCreateSourceDocumentId(String(record.id))
-		setCreateDescription(record.description)
 		setCreateDate(record.documentDate)
 		const matchingPeriodId = periodIdForDate(record.documentDate, periods)
 		if (matchingPeriodId) setCreatePeriodId(String(matchingPeriodId))
@@ -657,7 +657,7 @@ export default function GeneralJournalPage() {
 												</TableCell>
 												<TableCell className="min-w-72 px-3 align-top whitespace-normal">
 													<div className="dark:text-foreground font-semibold text-slate-800">
-														{entry.description}
+														{journalExplanation(entry)}
 													</div>
 													<div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
 														{entry.period} ·{" "}

@@ -237,6 +237,7 @@ export function ProductsServicesManager({
 								label: "Item Type",
 								type: "select",
 								options: allowedItemTypes,
+								createOptions: allowedItemTypes.filter(type => type !== "Fee"),
 								required: true,
 							},
 							{ key: "name", label: "Product / Service Name", required: true },
@@ -331,15 +332,17 @@ export function ProductsServicesManager({
 				"Billing Unit is optional because recurring schedules depend on the client agreement.",
 			]}
 			initialLoad={loadItems}
-			onSave={(draft, mode) =>
-				saveItem(
+			onSave={async (draft, mode) => {
+				if (mode === "create" && draft.type === "Fee")
+					return "Choose Product or Service for a new item."
+				return saveItem(
 					inlineCreate
 						? { ...draft, description: draft.description?.trim() || draft.name || "" }
 						: draft,
 					mode,
 					inlineCreate?.onCreated
 				)
-			}
+			}}
 			onArchive={archiveItem}
 			fieldOptions={{
 				salesAccount: accountOptions,

@@ -1,5 +1,7 @@
 import type { PDFFont, PDFPage } from "pdf-lib"
 
+import { assertFwtReady, fwtIssues } from "@repo/contracts/bir-0619f"
+
 import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
 import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
 
@@ -276,9 +278,13 @@ function drawMachineValidationDetails(page: PDFPage, font: PDFFont, value: strin
 
 export async function buildFilledBir0619F(
 	data: Bir0619FFormData,
-	cachedTemplateBytes?: ArrayBuffer
+	cachedTemplateBytes?: ArrayBuffer,
+	options: { final?: boolean } = {}
 ) {
 	assertValidBirAmounts(data, false)
+	const issues = fwtIssues(data)
+	if (Object.keys(issues).length) throw new Error(Object.values(issues)[0])
+	if (options.final) assertFwtReady(data)
 	const { PDFDocument, StandardFonts } = await import("pdf-lib")
 	let templateBytes = cachedTemplateBytes
 	if (!templateBytes) {
@@ -442,6 +448,10 @@ export async function buildFilledBir0619F(
 	drawCharactersInCells(page, font, dateDigits(data.othersDate), SEGMENTED_CELLS.othersDate, 714.58)
 	drawMachineValidationDetails(page, font, data.machineValidationDetails)
 
+	if (!options.final) {
+		const { rgb } = await import("pdf-lib")
+		page.drawText("DRAFT - FOR REVIEW", { x: 245, y: 5, size: 9, font, color: rgb(0.7, 0.1, 0.1) })
+	}
 	return pdf.save()
 }
 

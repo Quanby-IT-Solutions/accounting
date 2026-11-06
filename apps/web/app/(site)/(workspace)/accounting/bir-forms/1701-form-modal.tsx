@@ -56,6 +56,7 @@ import {
 	type TaxReliefInput,
 } from "./1701-model"
 import { BIR_1701_TEMPLATE_URL } from "./1701-pdf"
+import { Bir1701SourceChecks } from "./1701-source-checks"
 
 type Props = {
 	open: boolean
@@ -70,6 +71,10 @@ type Props = {
 	readOnly?: boolean
 	previewSource: string
 	previewError: string | null
+	sourceLoading?: boolean
+	sourceError?: string | null
+	sourcePeriodChanged?: boolean
+	onReloadSources?: () => void
 }
 
 function TextControl({
@@ -184,13 +189,20 @@ export function Bir1701FormModal({
 	readOnly = false,
 	previewSource,
 	previewError,
+	sourceLoading = false,
+	sourceError = null,
+	sourcePeriodChanged = false,
+	onReloadSources,
 }: Props) {
 	const [fullscreen, setFullscreen] = useState(false)
+	const [completionAttempted, setCompletionAttempted] = useState(false)
 	const scrollAreaRef = useRef<HTMLDivElement>(null)
-	const errors = validateBir1701Form(form)
+	const errors = validateBir1701Form(form, completionAttempted)
+	const sourceReview = form.systemPrefill
 
 	useEffect(() => {
 		if (!open) return
+		setCompletionAttempted(false)
 		const frame = requestAnimationFrame(() => {
 			if (scrollAreaRef.current) scrollAreaRef.current.scrollTop = 0
 		})
@@ -303,7 +315,7 @@ export function Bir1701FormModal({
 	function yesNoChoices(
 		legend: string,
 		prefix: string,
-		value: "yes" | "no",
+		value: "" | "yes" | "no",
 		onChange: (value: "yes" | "no") => void
 	) {
 		return (
@@ -336,15 +348,17 @@ export function Bir1701FormModal({
 		]
 		return (
 			<ChoiceGroup legend={`${name} Type`}>
-				{options.map(([value, label]) => (
-					<Choice
-						key={value}
-						id={`bir-1701-${party}-type-${value}`}
-						label={`${name} Type - ${label}`}
-						checked={form[field] === value}
-						onChange={() => setField(field, value)}
-					/>
-				))}
+				{options
+					.filter(([value]) => party === "taxpayer" || (value !== "estate" && value !== "trust"))
+					.map(([value, label]) => (
+						<Choice
+							key={value}
+							id={`bir-1701-${party}-type-${value}`}
+							label={`${name} Type - ${label}`}
+							checked={form[field] === value}
+							onChange={() => setField(field, value)}
+						/>
+					))}
 			</ChoiceGroup>
 		)
 	}
@@ -931,6 +945,137 @@ export function Bir1701FormModal({
 
 	const fieldContent = (
 		<div className="space-y-7">
+			<section
+				aria-label="Company sources"
+				className="bg-muted/20 space-y-3 rounded-lg border p-4 text-sm"
+			>
+				<div className="flex flex-wrap items-center justify-between gap-2">
+					<h3 className="font-semibold">
+						{editing ? "Saved company source snapshot" : "Company sources for this return"}
+					</h3>
+					{!editing && !readOnly && onReloadSources ? (
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							onClick={onReloadSources}
+							disabled={sourceLoading || isSaving}
+						>
+							{sourceLoading ? "Loading sources…" : "Reload company sources"}
+						</Button>
+					) : null}
+				</div>
+				{sourceLoading ? (
+					<p role="status">
+						Loading registered identity and recorded annual books for {form.year}…
+					</p>
+				) : null}
+				{sourceError ? (
+					<p role="alert" className="text-destructive">
+						{sourceError}{" "}
+						{sourceReview
+							? "The previous source snapshot and manually entered values remain visible; they have not been reverified."
+							: "Source figures are unavailable; this does not establish zero income."}
+					</p>
+				) : null}
+				{sourcePeriodChanged ? (
+					<p role="alert">
+						The filing year changed. Manually entered figures are retained and must be reviewed for
+						the selected year.
+					</p>
+				) : null}
+				{form.shortPeriodReturn === "yes" ? (
+					<p role="alert">
+						Short-period returns require the actual period dates and a separate source review.
+						Full-year book figures are not used for this short period; no dates are assumed.
+					</p>
+				) : null}
+				{sourceReview ? (
+					<>
+						<p>
+							{sourceReview.periodStart} to {sourceReview.periodEnd} · {sourceReview.entryCount}{" "}
+							posted entries · {sourceReview.lineCount} journal lines
+						</p>
+						{sourceReview.filingYear !== Number(form.year) ? (
+							<p role="alert" className="text-destructive">
+								This saved source snapshot is for a different filing year. Its figures have not been
+								refreshed.
+							</p>
+						) : null}
+						{sourceReview.status === "available" ? (
+							<dl className="grid gap-2 sm:grid-cols-2">
+								{[
+									["Recorded book revenue", sourceReview.bookRevenue],
+									["Recorded contra revenue", sourceReview.bookContraRevenue],
+									["Recorded book expenses", sourceReview.bookExpenses],
+									["Net income / loss per books", sourceReview.bookNetIncome],
+								].map(([label, value]) => (
+									<div key={label}>
+										<dt className="text-muted-foreground text-xs">{label}</dt>
+										<dd>PHP {value}</dd>
+									</div>
+								))}
+							</dl>
+						) : (
+							<p role="alert">
+								{sourceReview.status === "empty"
+									? "No posted book activity was found for this year. No income amount is assumed from an empty source."
+									: "Book figures could not be validated. No new book income amount has been copied; manually edited values remain for review."}
+							</p>
+						)}
+						{sourceReview.warnings.length ? (
+							<ul className="list-disc space-y-1 pl-5">
+								{sourceReview.warnings.map((warning, index) => (
+									<li key={index}>{warning}</li>
+								))}
+							</ul>
+						) : null}
+						<Bir1701SourceChecks review={sourceReview} />
+						<details>
+							<summary className="cursor-pointer font-medium">
+								Source accounts and facts still needed
+							</summary>
+							<ul className="mt-2 list-disc space-y-1 pl-5">
+								{sourceReview.unresolvedFields.map(item => (
+									<li key={item.field}>{item.reason}</li>
+								))}
+							</ul>
+							{sourceReview.accountTotals.length ? (
+								<div className="mt-3 overflow-x-auto">
+									<table className="w-full text-left text-xs">
+										<thead>
+											<tr>
+												<th scope="col">Account</th>
+												<th scope="col">Debits</th>
+												<th scope="col">Credits</th>
+											</tr>
+										</thead>
+										<tbody>
+											{sourceReview.accountTotals.map(account => (
+												<tr key={account.accountCode}>
+													<td className="py-1">
+														{account.accountCode} · {account.accountName}
+													</td>
+													<td>{account.debit}</td>
+													<td>{account.credit}</td>
+												</tr>
+											))}
+										</tbody>
+									</table>
+								</div>
+							) : null}
+							<p className="text-muted-foreground mt-2 text-xs break-all">
+								Snapshot {sourceReview.generatedAt} · {sourceReview.sourceHash}
+							</p>
+						</details>
+					</>
+				) : null}
+				<p className="font-medium">
+					Only registered identity and validated net income per books can be supplied here. Schedule
+					3 sales, returns, costs, deductions, credits and tax elections still require confirmation.
+					Blank schedules do not mean zero taxable income; the PDF preview is an unconfirmed draft.
+				</p>
+			</section>
 			<Section title="Return Details">
 				<Fields>
 					<TextControl
@@ -976,6 +1121,9 @@ export function Bir1701FormModal({
 						value={form.taxpayerName}
 						onChange={value => setField("taxpayerName", value)}
 					/>
+					<p className="text-muted-foreground text-xs">
+						Loaded registered name; review the form’s required name order.
+					</p>
 					<TextControl
 						id="bir-1701-taxpayer-last-name"
 						label="Taxpayer Last Name"
@@ -1485,11 +1633,18 @@ export function Bir1701FormModal({
 							type="button"
 							variant="secondary"
 							onClick={onSave}
-							disabled={isSaving || readOnly || isGenerating}
+							disabled={isSaving || readOnly || isGenerating || sourceLoading}
 						>
 							{isSaving ? "Saving..." : "Save Draft"}
 						</Button>
-						<Button type="button" onClick={onDownload} disabled={isGenerating || isSaving}>
+						<Button
+							type="button"
+							onClick={() => {
+								setCompletionAttempted(true)
+								onDownload()
+							}}
+							disabled={isGenerating || isSaving || sourceLoading}
+						>
 							{isGenerating ? "Generating…" : "Fill & Download PDF"}
 						</Button>
 					</DialogFooter>

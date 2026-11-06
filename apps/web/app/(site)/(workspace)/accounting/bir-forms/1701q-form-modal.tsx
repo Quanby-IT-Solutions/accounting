@@ -41,7 +41,6 @@ import {
 	type SpouseInformation,
 	type TaxpayerInformation,
 } from "./1701q-model"
-import { BIR_1701Q_TEMPLATE_URL } from "./1701q-pdf"
 
 type Props = {
 	open: boolean
@@ -56,6 +55,11 @@ type Props = {
 	readOnly?: boolean
 	previewSource: string
 	previewError: string | null
+	blankPreviewSource?: string
+	onRetryPreview?: () => void
+	returnPeriodContent?: ReactNode
+	isPreparing?: boolean
+	downloadDisabled?: boolean
 }
 
 function TextControl({
@@ -168,12 +172,21 @@ export function Bir1701QFormModal({
 	readOnly = false,
 	previewSource,
 	previewError,
+	blankPreviewSource,
+	onRetryPreview,
+	returnPeriodContent,
+	isPreparing = false,
+	downloadDisabled = false,
 }: Props) {
 	const [fullscreen, setFullscreen] = useState(false)
 	const scrollAreaRef = useRef<HTMLDivElement>(null)
 	const errors = validateBir1701QForm(form)
 	const taxpayer = calculatePartyTax(form, "taxpayer")
 	const spouse = calculatePartyTax(form, "spouse")
+
+	useEffect(() => {
+		if (!open) setFullscreen(false)
+	}, [open])
 
 	useEffect(() => {
 		if (!open) return
@@ -610,30 +623,34 @@ export function Bir1701QFormModal({
 		<div className="space-y-6">
 			<Section title="Return Details">
 				<Fields>
-					<TextControl
-						id="1701q-year"
-						label="For the Year"
-						value={form.year}
-						onChange={value => setField("year", digitsOnly(value, 4))}
-						error={errors.year}
-					/>
+					{!returnPeriodContent && (
+						<TextControl
+							id="1701q-year"
+							label="For the Year"
+							value={form.year}
+							onChange={value => setField("year", digitsOnly(value, 4))}
+							error={errors.year}
+						/>
+					)}
 					<TextControl
 						id="1701q-attachments"
 						label="Number of Sheets Attached"
 						value={form.numberOfAttachments}
 						onChange={value => setField("numberOfAttachments", digitsOnly(value, 2))}
 					/>
-					<ChoiceGroup legend="Quarter">
-						{(["first", "second", "third"] as const).map(quarter => (
-							<Choice
-								key={quarter}
-								id={`1701q-quarter-${quarter}`}
-								label={`Quarter - ${quarter[0]!.toUpperCase()}${quarter.slice(1)}`}
-								checked={form.quarter === quarter}
-								onChange={() => setField("quarter", quarter)}
-							/>
-						))}
-					</ChoiceGroup>
+					{!returnPeriodContent && (
+						<ChoiceGroup legend="Quarter">
+							{(["first", "second", "third"] as const).map(quarter => (
+								<Choice
+									key={quarter}
+									id={`1701q-quarter-${quarter}`}
+									label={`Quarter - ${quarter[0]!.toUpperCase()}${quarter.slice(1)}`}
+									checked={form.quarter === quarter}
+									onChange={() => setField("quarter", quarter)}
+								/>
+							))}
+						</ChoiceGroup>
+					)}
 					<ChoiceGroup legend="Amended Return">
 						<Choice
 							id="1701q-amended-yes"
@@ -821,8 +838,7 @@ export function Bir1701QFormModal({
 							{editing ? "Edit" : "Create"} BIR Form No. 1701Q - Quarterly Income Tax Return
 						</DialogTitle>
 						<DialogDescription>
-							All two-page January 2018 ENCS fields can be entered and overlaid live on the official
-							BIR template.
+							Choose the return period, review the filing deadline, and complete the two-page form.
 						</DialogDescription>
 					</DialogHeader>
 					<div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-hidden p-4 xl:grid-cols-[2fr_3fr]">
@@ -837,8 +853,9 @@ export function Bir1701QFormModal({
 								ref={setScrollAreaRef}
 								className="h-full overflow-y-auto px-4 pt-5 pb-32"
 							>
+								{returnPeriodContent}
 								<BirValidationSummary data={form} errors={errors} />
-								<fieldset disabled={isSaving || readOnly}>{editor}</fieldset>
+								<fieldset disabled={isSaving || readOnly || isPreparing}>{editor}</fieldset>
 							</CardContent>
 						</Card>
 						<Card
@@ -848,7 +865,7 @@ export function Bir1701QFormModal({
 							<CardHeader className="border-b py-4">
 								<div className="flex items-start justify-between gap-3">
 									<div>
-										<CardTitle>Fixed PDF Preview</CardTitle>
+										<CardTitle>PDF Preview</CardTitle>
 										<CardDescription>
 											Values appear as a live, static two-page PDF overlay.
 										</CardDescription>
@@ -858,28 +875,46 @@ export function Bir1701QFormModal({
 									</Button>
 								</div>
 							</CardHeader>
-							<CardContent className="min-h-0 flex-1 p-4">
-								{previewError ? (
-									<div className="text-destructive flex h-full items-center justify-center text-sm">
+							<CardContent className="flex min-h-0 flex-1 flex-col overflow-hidden p-4">
+								{previewError && (
+									<div
+										role="alert"
+										className="border-destructive/50 bg-destructive/5 text-destructive mb-3 rounded-lg border p-4 text-sm"
+									>
 										{previewError}
 									</div>
-								) : previewSource ? (
+								)}
+								{onRetryPreview && (
+									<Button type="button" variant="outline" className="mb-3" onClick={onRetryPreview}>
+										Reload PDF preview
+									</Button>
+								)}
+								{previewSource ? (
 									<iframe
 										title="BIR Form 1701Q PDF preview"
 										src={previewSource}
-										className="h-full min-h-[32rem] w-full rounded-md border"
+										className="min-h-0 w-full flex-1 rounded-md border"
 									/>
 								) : (
-									<div className="text-muted-foreground flex h-full items-center justify-center text-sm">
-										Preparing preview...
+									<div
+										role="status"
+										className="text-muted-foreground flex h-full items-center justify-center text-sm"
+									>
+										{previewError
+											? "Reload the template to restore the PDF preview."
+											: "Loading the PDF template…"}
 									</div>
 								)}
 							</CardContent>
 						</Card>
 					</div>
 					<DialogFooter className="bg-background border-t px-4 py-3">
-						<a href={BIR_1701Q_TEMPLATE_URL} download>
-							<Button type="button" variant="outline">
+						<a
+							href={blankPreviewSource || undefined}
+							download="bir-form-1701q-blank.pdf"
+							aria-disabled={!blankPreviewSource}
+						>
+							<Button type="button" variant="outline" disabled={!blankPreviewSource}>
 								Download Blank PDF
 							</Button>
 						</a>
@@ -895,18 +930,22 @@ export function Bir1701QFormModal({
 							type="button"
 							variant="secondary"
 							onClick={onSave}
-							disabled={isSaving || readOnly || isGenerating}
+							disabled={isSaving || readOnly || isGenerating || isPreparing}
 						>
 							{isSaving ? "Saving..." : "Save Draft"}
 						</Button>
-						<Button type="button" onClick={onDownload} disabled={isGenerating || isSaving}>
+						<Button
+							type="button"
+							onClick={onDownload}
+							disabled={isGenerating || isSaving || isPreparing || downloadDisabled}
+						>
 							{isGenerating ? "Generating..." : "Fill & Download PDF"}
 						</Button>
 					</DialogFooter>
 				</DialogContent>
 			</Dialog>
 
-			<Dialog open={fullscreen} onOpenChange={setFullscreen}>
+			<Dialog open={open && fullscreen} onOpenChange={setFullscreen}>
 				<DialogContent className="flex h-[96vh] w-[96vw] max-w-none flex-col gap-3 p-4 sm:max-w-[96vw]">
 					<DialogHeader>
 						<DialogTitle>BIR Form 1701Q - Fullscreen PDF Preview</DialogTitle>

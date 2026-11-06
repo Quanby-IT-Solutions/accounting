@@ -9,6 +9,18 @@
 	"main": "./dist/index.js",
 	"types": "./dist/index.d.ts",
 	"exports": {
+		"./bir-1604f": {
+			"types": "./dist/bir-1604f.d.ts",
+			"default": "./dist/bir-1604f.js"
+		},
+		"./bir-1601fq": {
+			"types": "./dist/bir-1601fq.d.ts",
+			"default": "./dist/bir-1601fq.js"
+		},
+		"./bir-0619f": {
+			"types": "./dist/bir-0619f.d.ts",
+			"default": "./dist/bir-0619f.js"
+		},
 		"./bir-2550q": {
 			"types": "./dist/bir-2550q.d.ts",
 			"default": "./dist/bir-2550q.js"

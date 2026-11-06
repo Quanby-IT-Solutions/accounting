@@ -6,11 +6,70 @@ import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
 
+import { AnnualWithholdingService } from "./annual-withholding.service"
 import { BirComplianceService } from "./bir-compliance.service"
+import { FinalWithholdingService } from "./final-withholding.service"
+import { QuarterlyWithholdingService } from "./quarterly-withholding.service"
 
 @Controller()
 export class BirComplianceController {
-	constructor(private readonly service: BirComplianceService) {}
+	constructor(
+		private readonly service: BirComplianceService,
+		private readonly fwt: FinalWithholdingService,
+		private readonly fq: QuarterlyWithholdingService,
+		private readonly af: AnnualWithholdingService
+	) {}
+
+	@Implement(v1.birForms.afState)
+	@RequireAnyPage("/accounting/bir-forms")
+	async afState(@Session() session: UserSession) {
+		return implement(v1.birForms.afState).handler(({ input }) =>
+			this.run(() => this.af.state(input.year, session.user.id))
+		)
+	}
+
+	@Implement(v1.birForms.fqState)
+	@RequireAnyPage("/accounting/bir-forms")
+	async fqState(@Session() session: UserSession) {
+		return implement(v1.birForms.fqState).handler(({ input }) =>
+			this.run(() => this.fq.state(input, session.user.id))
+		)
+	}
+	@Implement(v1.birForms.fqReview)
+	@RequireAnyPage("/accounting/bir-forms")
+	async fqReview(@Session() session: UserSession) {
+		return implement(v1.birForms.fqReview).handler(({ input }) =>
+			this.run(() => this.fq.review(input, session.user.id))
+		)
+	}
+	@Implement(v1.birForms.fwtState)
+	@RequireAnyPage("/accounting/bir-forms")
+	async fwtState(@Session() session: UserSession) {
+		return implement(v1.birForms.fwtState).handler(({ input }) =>
+			this.run(() => this.fwt.state(input.month, session.user.id))
+		)
+	}
+	@Implement(v1.birForms.fwtRule)
+	@RequireAnyPage("/accounting/bir-forms")
+	async fwtRule(@Session() session: UserSession) {
+		return implement(v1.birForms.fwtRule).handler(({ input }) =>
+			this.run(() => this.fwt.addRule(input, session.user.id))
+		)
+	}
+	@Implement(v1.birForms.fwtEvent)
+	@RequireAnyPage("/accounting/bir-forms")
+	async fwtEvent(@Session() session: UserSession) {
+		return implement(v1.birForms.fwtEvent).handler(({ input }) =>
+			this.run(() => this.fwt.addEvent(input, session.user.id))
+		)
+	}
+	@Implement(v1.birForms.fwtRemittance)
+	@RequireAnyPage("/accounting/bir-forms")
+	async fwtRemittance(@Session() session: UserSession) {
+		return implement(v1.birForms.fwtRemittance).handler(({ input }) =>
+			this.run(() => this.fwt.addRemittance(input, session.user.id))
+		)
+	}
 
 	private async run<T>(operation: () => Promise<T>): Promise<T> {
 		try {

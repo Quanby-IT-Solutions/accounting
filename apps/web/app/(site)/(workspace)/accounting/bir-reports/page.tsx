@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
+import Link from "next/link"
 import { Download01Icon, ViewIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
@@ -445,6 +446,18 @@ export default function BirReportsPage() {
 												>
 													<HugeiconsIcon icon={Download01Icon} className="size-4" />
 												</Button>
+												{row.reportType === "2551Q" && row.status !== "voided" ? (
+													<Button
+														size="sm"
+														variant="outline"
+														nativeButton={false}
+														render={
+															<Link href={`/accounting/bir-forms/2551q?reportRunId=${row.id}`} />
+														}
+													>
+														Open 2551Q Form
+													</Button>
+												) : null}
 												{row.status === "generated" && row.reportType !== "0605" ? (
 													<Button
 														size="sm"

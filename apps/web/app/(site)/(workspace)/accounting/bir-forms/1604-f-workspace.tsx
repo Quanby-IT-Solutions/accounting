@@ -1,0 +1,581 @@
+"use client"
+
+import { useEffect, useState } from "react"
+import Link from "next/link"
+import { useMutation, useQuery } from "@tanstack/react-query"
+import { toast } from "sonner"
+
+import { afAlphalist, afPeriod, AfReviewSchema } from "@repo/contracts/bir-1604f"
+
+import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { Button } from "@/core/components/ui/button"
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogHeader,
+	DialogTitle,
+} from "@/core/components/ui/dialog"
+import { Input } from "@/core/components/ui/input"
+import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { useAuth } from "@/services/better-auth/context/auth-provider"
+import { orpc } from "@/services/orpc/client"
+import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
+import { useBirFormsQuery } from "@/features/bir-compliance/api/use-bir-compliance"
+
+import { Bir1604FFormModal, Bir1604FGeneratedContext } from "./1604-f-form-modal"
+import {
+	calculateSchedule4Total,
+	calculateSchedule5Total,
+	createBlankBir1604FForm,
+	type Bir1604FFormData,
+} from "./1604-f-model"
+import { BIR_1604_F_TEMPLATE_URL, buildFilledBir1604F, pdfBlobFromBytes } from "./1604-f-pdf"
+import {
+	AnnualSourceReview,
+	initialAnnualReview,
+	type AnnualReviewDraft,
+} from "./1604-f-source-review"
+
+type RecordRow = V1Outputs["birForms"]["get"]
+function download(blob: Blob, filename: string) {
+	const url = URL.createObjectURL(blob),
+		a = document.createElement("a")
+	a.href = url
+	a.download = filename
+	a.click()
+	setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+const formValue = (row: RecordRow) =>
+	({ ...createBlankBir1604FForm(), ...row.formData }) as Bir1604FFormData
+export function Bir1604FWorkspace() {
+	const [year, setYear] = useState(String(new Date().getFullYear())),
+		[original, setOriginal] = useState("")
+	const [generation, setGeneration] = useState(false),
+		[editor, setEditor] = useState(false)
+	const [review, setReview] = useState<AnnualReviewDraft | null>(null)
+	const [record, setRecord] = useState<RecordRow | null>(null),
+		[sourceRecord, setSourceRecord] = useState<RecordRow | null>(null)
+	const [form, setForm] = useState(createBlankBir1604FForm),
+		[error, setError] = useState("")
+	const [busy, setBusy] = useState(false),
+		[search, setSearch] = useState(""),
+		[filter, setFilter] = useState("all")
+	const [preview, setPreview] = useState(BIR_1604_F_TEMPLATE_URL),
+		[previewError, setPreviewError] = useState<string | null>(null)
+	const { session } = useAuth(),
+		actor = session?.user?.id
+	const forms = useBirFormsQuery({ formType: "1604-F" })
+	const options = orpc.birForms.afState.queryOptions({ input: { year: Number(year) || 2026 } })
+	const state = useQuery({
+		...options,
+		queryKey: [...options.queryKey, actor],
+		enabled: generation && /^\d{4}$/.test(year) && !!actor,
+	})
+	const prefill = useMutation(
+		orpc.birForms.prefill.mutationOptions({ meta: { toast: { silent: true } } })
+	)
+	const save = useMutation(
+		orpc.birForms.save.mutationOptions({ meta: { toast: { silent: true } } })
+	)
+	const status = useMutation(
+		orpc.birForms.setStatus.mutationOptions({ meta: { toast: { silent: true } } })
+	)
+	const verify = useMutation(
+		orpc.birForms.export.mutationOptions({ meta: { toast: { silent: true } } })
+	)
+	const readOnly = !!record && !["draft", "generated"].includes(record.status)
+	const records = (forms.data ?? []).filter(
+		r =>
+			(filter === "all" || r.status === filter) &&
+			`${r.formNumber} ${r.taxpayerName} ${r.filingYear}`
+				.toLowerCase()
+				.includes(search.toLowerCase())
+	)
+	useEffect(() => {
+		if (generation && state.data && !review) setReview(initialAnnualReview(state.data))
+	}, [generation, state.data, review])
+	useEffect(() => {
+		if (!editor) return
+		let cancelled = false,
+			url: string | undefined
+		const timer = setTimeout(
+			() =>
+				void buildFilledBir1604F(form)
+					.then(bytes => {
+						if (cancelled) return
+						url = URL.createObjectURL(pdfBlobFromBytes(bytes))
+						setPreview(url)
+						setPreviewError(null)
+					})
+					.catch(e => {
+						if (!cancelled) {
+							setPreview(BIR_1604_F_TEMPLATE_URL)
+							setPreviewError(e.message)
+						}
+					}),
+			250
+		)
+		return () => {
+			cancelled = true
+			clearTimeout(timer)
+			if (url) URL.revokeObjectURL(url)
+		}
+	}, [editor, form])
+	async function run(action: () => Promise<unknown>) {
+		if (busy) return
+		setBusy(true)
+		setError("")
+		try {
+			await action()
+		} catch (e) {
+			const message = e instanceof Error ? e.message : "Unable to complete this action."
+			setError(message)
+			toast.error(message)
+		} finally {
+			setBusy(false)
+		}
+	}
+	function openGeneration(row?: RecordRow) {
+		setRecord(row ?? null)
+		setError("")
+		if (row) {
+			setYear(String(row.formData.year))
+			setOriginal(String(row.formData.originalFormId ?? ""))
+			setReview(
+				row.formData.afReview
+					? {
+							...(row.formData.afReview as AnnualReviewDraft),
+							completenessConfirmed: false,
+							remittancePresentationConfirmed: false,
+						}
+					: null
+			)
+		} else {
+			setOriginal("")
+			setReview(null)
+		}
+		setGeneration(true)
+	}
+	async function generate(manual = false) {
+		const period = afPeriod(year)
+		const result = await prefill.mutateAsync({
+			formType: "1604-F",
+			periodStart: period.start,
+			periodEnd: period.end,
+			originalFormId: original ? Number(original) : undefined,
+			afReview: manual ? undefined : AfReviewSchema.parse(review),
+		})
+		if (!manual && !result.supported)
+			throw new Error(result.reason ?? "Annual sources are not ready.")
+		const existing = manual
+			? null
+			: (forms.data?.find(
+					r =>
+						r.status !== "voided" &&
+						r.formData.afVersion === 1 &&
+						r.formData.year === year &&
+						Number(r.formData.originalFormId ?? 0) === Number(original || 0)
+				) ?? null)
+		if (existing && !["draft", "generated"].includes(existing.status))
+			throw new Error(
+				"This annual return is already reviewed/filed. Open it or prepare an amendment from the filed original."
+			)
+		setRecord(existing)
+		setForm({
+			...createBlankBir1604FForm(),
+			...existing?.formData,
+			...result.formData,
+			year,
+			tin: String(result.formData.tin ?? result.formData.taxpayerTin ?? ""),
+			withholdingAgentName: String(
+				result.formData.withholdingAgentName ?? result.formData.taxpayerName ?? ""
+			),
+			filingDetailsConfirmed: false,
+		} as Bir1604FFormData)
+		setGeneration(false)
+		setEditor(true)
+	}
+	async function saveDraft() {
+		const p = afPeriod(form.year)
+		const saved = await save.mutateAsync({
+			id: record?.id,
+			formType: "1604-F",
+			formVersion: "January 2018",
+			filingYear: Number(form.year),
+			periodStart: p.start,
+			periodEnd: p.end,
+			status: form.afVersion === 1 ? "generated" : "draft",
+			formData: form,
+			templatePath: BIR_1604_F_TEMPLATE_URL,
+		})
+		setRecord(saved)
+		setForm(formValue(saved))
+		await forms.refetch()
+		toast.success("1604-F draft saved.", { position: "top-center", id: "annual-draft-saved" })
+		return saved
+	}
+	async function pdf() {
+		const saved = readOnly ? record! : await saveDraft()
+		if (saved.formData.afVersion === 1) await verify.mutateAsync({ id: saved.id, format: "json" })
+		download(
+			pdfBlobFromBytes(await buildFilledBir1604F(formValue(saved))),
+			`${saved.formNumber}-review.pdf`
+		)
+	}
+	async function alphalist(row: RecordRow) {
+		await verify.mutateAsync({ id: row.id, format: "json" })
+		const file = afAlphalist(row.formData)
+		download(new Blob([file.content], { type: "text/plain;charset=utf-8" }), file.fileName)
+		toast.info(
+			"Annual file prepared. Validate it in the applicable BIR Alphalist module before submission."
+		)
+	}
+	async function advance(row: RecordRow) {
+		const next =
+			row.status === "generated"
+				? "reviewed"
+				: row.status === "reviewed"
+					? "finalized"
+					: "submitted"
+		let annualFilingEvidence: V1Inputs["birForms"]["setStatus"]["annualFilingEvidence"]
+		if (next === "submitted") {
+			const validationReference = window.prompt(
+				"Enter the successful BIR alphalist validation reference for this return."
+			)
+			if (!validationReference) return
+			const filingAcknowledgement = window.prompt(
+				"Enter the actual BIR return and alphalist submission acknowledgement. This records an existing filing; it does not submit the return."
+			)
+			if (!filingAcknowledgement) return
+			annualFilingEvidence = { validationReference, filingAcknowledgement }
+		}
+		await status.mutateAsync({ id: row.id, status: next, annualFilingEvidence })
+		await forms.refetch()
+	}
+	return (
+		<PsmsModulePage
+			title="BIR Form 1604-F"
+			description="Annual Information Return of Income Payments Subjected to Final Withholding Taxes"
+			breadcrumbs={[
+				{ label: "Accounting", href: "/accounting" },
+				{ label: "BIR Forms", href: "/accounting/bir-forms" },
+				{ label: "1604-F" },
+			]}
+		>
+			<div className="space-y-4">
+				<div className="flex flex-wrap items-center justify-between gap-3">
+					<div className="flex gap-2">
+						<Input
+							aria-label="Search annual returns"
+							placeholder="Search returns"
+							value={search}
+							onChange={e => setSearch(e.target.value)}
+						/>
+						<select
+							aria-label="Annual return status"
+							className="rounded border px-2 text-sm"
+							value={filter}
+							onChange={e => setFilter(e.target.value)}
+						>
+							<option value="all">All statuses</option>
+							{["draft", "generated", "reviewed", "finalized", "submitted", "voided"].map(s => (
+								<option key={s}>{s}</option>
+							))}
+						</select>
+					</div>
+					<Button onClick={() => openGeneration()}>Create BIR Form</Button>
+				</div>
+				{error && (
+					<p role="alert" className="text-destructive text-sm">
+						{error}
+					</p>
+				)}
+				{forms.error && <p role="alert">{forms.error.message}</p>}
+				<RecordTableViewport>
+					<table className="w-full text-sm">
+						<thead>
+							<tr className="border-b text-left">
+								{["Form number", "Taxpayer", "Year", "Tax withheld", "Status", "Actions"].map(h => (
+									<th className="p-3" key={h}>
+										{h}
+									</th>
+								))}
+							</tr>
+						</thead>
+						<tbody>
+							{records.map(row => (
+								<tr key={row.id} className="border-b">
+									<td className="p-3">{row.formNumber}</td>
+									<td className="p-3">{row.taxpayerName}</td>
+									<td className="p-3">{row.filingYear}</td>
+									<td className="p-3">
+										{(
+											calculateSchedule4Total(formValue(row)) +
+											calculateSchedule5Total(formValue(row))
+										).toLocaleString("en-PH", { minimumFractionDigits: 2 })}
+									</td>
+									<td className="p-3">{row.status}</td>
+									<td className="p-3">
+										<div className="flex flex-wrap gap-2">
+											<Button
+												size="sm"
+												variant="outline"
+												onClick={() => {
+													setRecord(row)
+													setForm(formValue(row))
+													setEditor(true)
+												}}
+											>
+												Open
+											</Button>
+											{["draft", "generated"].includes(row.status) && (
+												<Button size="sm" variant="outline" onClick={() => openGeneration(row)}>
+													Annual source review
+												</Button>
+											)}
+											{["draft", "generated", "reviewed", "finalized"].includes(row.status) && (
+												<Button
+													size="sm"
+													variant="outline"
+													disabled={busy}
+													onClick={() => {
+														if (
+															window.confirm(
+																"Void this unfiled return? Its history will remain available, and you can generate a replacement from updated sources."
+															)
+														)
+															void run(async () => {
+																await status.mutateAsync({ id: row.id, status: "voided" })
+																await forms.refetch()
+															})
+													}}
+												>
+													Void
+												</Button>
+											)}
+											{row.formData.afVersion === 1 && (
+												<>
+													<Button size="sm" variant="outline" onClick={() => setSourceRecord(row)}>
+														Sources
+													</Button>
+													<Button
+														size="sm"
+														variant="outline"
+														disabled={busy}
+														onClick={() => void run(() => alphalist(row))}
+													>
+														Alphalist file
+													</Button>
+												</>
+											)}
+											{row.formData.afVersion === 1 &&
+												["generated", "reviewed", "finalized"].includes(row.status) && (
+													<Button
+														size="sm"
+														disabled={busy}
+														onClick={() => void run(() => advance(row))}
+													>
+														{row.status === "generated"
+															? "Review"
+															: row.status === "reviewed"
+																? "Finalize"
+																: "Record filing"}
+													</Button>
+												)}
+										</div>
+									</td>
+								</tr>
+							))}
+							{!records.length && (
+								<tr>
+									<td className="text-muted-foreground p-6 text-center" colSpan={6}>
+										{forms.isLoading ? "Loading returns..." : "No annual returns yet."}
+									</td>
+								</tr>
+							)}
+						</tbody>
+					</table>
+				</RecordTableViewport>
+			</div>
+			<Dialog open={generation} onOpenChange={v => !busy && setGeneration(v)}>
+				<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl">
+					<DialogHeader>
+						<DialogTitle>Create BIR Form 1604-F</DialogTitle>
+						<DialogDescription>
+							Review annual source coverage, then generate the return from posted withholding
+							records.
+						</DialogDescription>
+					</DialogHeader>
+					<div className="grid gap-3 sm:grid-cols-2">
+						<label className="grid gap-1 text-sm">
+							Calendar year
+							<Input
+								aria-label="Annual reporting year"
+								value={year}
+								maxLength={4}
+								onChange={e => {
+									setYear(e.target.value)
+									setReview(null)
+								}}
+							/>
+						</label>
+						<label className="grid gap-1 text-sm">
+							Amend filed return
+							<select
+								className="h-9 rounded border px-2"
+								aria-label="Original annual return"
+								value={original}
+								onChange={e => setOriginal(e.target.value)}
+							>
+								<option value="">Original return</option>
+								{forms.data
+									?.filter(
+										r =>
+											r.status === "submitted" &&
+											r.filingYear === Number(year) &&
+											r.formData.afVersion === 1
+									)
+									.map(r => (
+										<option key={r.id} value={r.id}>
+											{r.formNumber}
+										</option>
+									))}
+							</select>
+						</label>
+					</div>
+					<div className="flex flex-wrap gap-3 text-sm underline">
+						<Link href="/accounting/bir-forms/0619-f">Withholding register</Link>
+						<Link href="/accounting/bir-forms/1601-fq">Quarterly returns</Link>
+						<Link href="/accounting/general-journal">General Journal</Link>
+						<Link href="/accounting/general-ledger">General Ledger</Link>
+					</div>
+					{state.isLoading && <p>Loading annual source records...</p>}
+					{state.error && <p role="alert">{state.error.message}</p>}
+					{state.data && review && (
+						<AnnualSourceReview
+							state={state.data}
+							value={review}
+							onChange={setReview}
+							onError={setError}
+						/>
+					)}
+					{error && (
+						<p role="alert" className="text-destructive text-sm">
+							{error}
+						</p>
+					)}
+					<div className="flex flex-wrap justify-end gap-2">
+						<Button
+							variant="outline"
+							disabled={busy || state.isFetching}
+							onClick={() =>
+								void run(async () => {
+									const next = await state.refetch()
+									if (next.data) setReview(initialAnnualReview(next.data))
+								})
+							}
+						>
+							Reload source review
+						</Button>
+						<Button
+							variant="outline"
+							disabled={busy}
+							onClick={() => void run(() => generate(true))}
+						>
+							Create manual draft
+						</Button>
+						<Button
+							disabled={
+								busy ||
+								!review?.completenessConfirmed ||
+								!review.remittancePresentationConfirmed ||
+								!!state.error
+							}
+							onClick={() => void run(() => generate())}
+						>
+							{busy ? "Checking sources..." : "Generate from system data"}
+						</Button>
+					</div>
+				</DialogContent>
+			</Dialog>
+			<Bir1604FGeneratedContext.Provider value={form.afVersion === 1}>
+				<Bir1604FFormModal
+					open={editor}
+					editing={!!record}
+					form={form}
+					onFormChange={setForm}
+					onOpenChange={setEditor}
+					onSave={() => void run(saveDraft)}
+					onDownload={() => void run(pdf)}
+					isGenerating={busy}
+					isSaving={busy}
+					readOnly={readOnly}
+					previewSource={preview}
+					previewError={previewError}
+				/>
+			</Bir1604FGeneratedContext.Provider>
+			<Dialog open={!!sourceRecord} onOpenChange={v => !v && setSourceRecord(null)}>
+				<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl">
+					<DialogHeader>
+						<DialogTitle>Annual source reconciliation</DialogTitle>
+						<DialogDescription>{sourceRecord?.formNumber}</DialogDescription>
+					</DialogHeader>
+					{sourceRecord && (
+						<>
+							<RecordTableViewport>
+								<table className="w-full text-sm">
+									<thead>
+										<tr>
+											{["Source", "Date", "Payee", "Stream", "ATC", "Income", "Tax"].map(h => (
+												<th key={h} className="p-2 text-left">
+													{h}
+												</th>
+											))}
+										</tr>
+									</thead>
+									<tbody>
+										{formValue(sourceRecord).afIncome?.map(r => (
+											<tr key={r.key} className="border-b">
+												<td className="p-2">
+													{r.key}
+													<br />
+													{r.evidenceReference}
+												</td>
+												<td>{r.date}</td>
+												<td>
+													{r.payee.registeredName || `${r.payee.lastName} ${r.payee.firstName}`}
+												</td>
+												<td>{r.stream}</td>
+												<td>{r.atc}</td>
+												<td>{r.base}</td>
+												<td>{r.tax}</td>
+											</tr>
+										))}
+									</tbody>
+								</table>
+							</RecordTableViewport>
+							{formValue(sourceRecord).afReconciliation?.map(r => (
+								<p key={`${r.stream}/${r.quarter}`} className="text-sm">
+									{r.stream} Q{r.quarter}: tax {r.tax}, remitted {r.basic}, difference{" "}
+									{r.difference}. {r.explanation}
+								</p>
+							))}
+							<Button
+								variant="outline"
+								onClick={() =>
+									download(
+										new Blob([JSON.stringify(sourceRecord, null, 2)], { type: "application/json" }),
+										`${sourceRecord.formNumber}-source-workpaper.json`
+									)
+								}
+							>
+								Download source workpaper
+							</Button>
+						</>
+					)}
+				</DialogContent>
+			</Dialog>
+		</PsmsModulePage>
+	)
+}

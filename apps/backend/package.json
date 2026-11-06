@@ -68,7 +68,7 @@
 		"@repo/prettier-config": "workspace:*",
 		"@repo/tsconfig": "workspace:*",
 		"@swc/cli": "^0.6.0",
-		"@swc/core": "^1.16.18",
+		"@swc/core": "^1.16.22",
 		"@types/bcryptjs": "^3.0.0",
 		"@types/express": "^5.0.6",
 		"@types/jest": "^30.0.0",
@@ -113,6 +113,9 @@
 		"coverageDirectory": "../coverage",
 		"testEnvironment": "node",
 		"moduleNameMapper": {
+			"^@repo/contracts/bir-1601fq$": "<rootDir>/../../../packages/contracts/src/bir-1601fq.ts",
+			"^\\./bir-0619f\\.js$": "<rootDir>/../../../packages/contracts/src/bir-0619f.ts",
+			"^@repo/contracts/bir-0619f$": "<rootDir>/../../../packages/contracts/src/bir-0619f.ts",
 			"^@repo/contracts/bir-2550q$": "<rootDir>/../../../packages/contracts/src/bir-2550q.ts",
 			"^\\.\\./\\.\\./\\.\\./receipt-template\\.js$": "<rootDir>/../../../packages/contracts/src/receipt-template.ts",
 			"^@/(.*)$": "<rootDir>/$1",
@@ -122,7 +125,9 @@
 			"^@repo/contracts/company-bi$": "<rootDir>/../../../packages/contracts/src/company-bi.ts",
 			"^@repo/contracts/bir-filing$": "<rootDir>/../../../packages/contracts/src/bir-filing.ts",
 			"^@repo/contracts/bir-deadline-adjustments$": "<rootDir>/../../../packages/contracts/src/bir-deadline-adjustments.ts",
-			"^\\./bir-filing\\.js$": "<rootDir>/../../../packages/contracts/src/bir-filing.ts"
+			"^\\./bir-filing\\.js$": "<rootDir>/../../../packages/contracts/src/bir-filing.ts",
+			"^@repo/contracts/bir-1604f$": "<rootDir>/../../../packages/contracts/src/bir-1604f.ts",
+			"^\\.\\./\\.\\./\\.\\./bir-1604f\\.js$": "<rootDir>/../../../packages/contracts/src/bir-1604f.ts"
 		}
 	}
 }

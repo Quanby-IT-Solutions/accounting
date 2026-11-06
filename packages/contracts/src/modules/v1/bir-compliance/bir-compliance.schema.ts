@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { AfReviewSchema } from "../../../bir-1604f.js"
+
 const DateSchema = z
 	.string()
 	.regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -192,6 +194,12 @@ export const BirFormIdSchema = z.object({ id: z.coerce.number().int().positive()
 export const SetBirFormStatusSchema = z.object({
 	id: z.number().int().positive(),
 	status: BirRecordStatusSchema,
+	annualFilingEvidence: z
+		.object({
+			validationReference: z.string().trim().min(1).max(500),
+			filingAcknowledgement: z.string().trim().min(1).max(500),
+		})
+		.optional(),
 })
 export const ExportBirFormSchema = z.object({
 	id: z.number().int().positive(),
@@ -206,17 +214,58 @@ export const BirComplianceExportSchema = z.object({
 	generatedAt: DateTimeSchema,
 })
 export const PrefillBirFormSchema = z.object({
+	afReview: AfReviewSchema.optional(),
+	fwtCategory: z.enum(["WB", "WF"]).optional(),
+	originalFormId: z.number().int().positive().optional(),
+	completenessConfirmed: z.boolean().optional(),
 	formType: z.string().min(1),
 	periodStart: DateSchema,
 	periodEnd: DateSchema,
 	branchId: z.number().int().positive().optional(),
 	reportRunId: z.number().int().positive().optional(),
 })
+export const Bir1701SourceCheckSchema = z.object({
+	source: z.string(),
+	label: z.string(),
+	status: z.enum(["available", "missing", "review_required", "unsupported"]),
+	recordCount: z.number().int().nonnegative().optional(),
+	reason: z.string(),
+})
+export const Bir1701SourceReviewSchema = z.object({
+	kind: z.literal("posted_annual_ledger"),
+	companyId: z.string(),
+	filingYear: FilingYearSchema,
+	periodStart: DateSchema,
+	periodEnd: DateSchema,
+	generatedAt: DateTimeSchema,
+	status: z.enum(["available", "empty", "blocked"]),
+	entryCount: z.number().int().nonnegative(),
+	lineCount: z.number().int().nonnegative(),
+	sourceHash: z.string(),
+	accountTotals: z.array(
+		z.object({
+			accountCode: z.string(),
+			accountName: z.string(),
+			accountType: z.string(),
+			debit: z.string(),
+			credit: z.string(),
+		})
+	),
+	bookRevenue: z.string(),
+	bookContraRevenue: z.string(),
+	bookExpenses: z.string(),
+	bookNetIncome: z.string(),
+	unresolvedFields: z.array(z.object({ field: z.string(), reason: z.string() })),
+	warnings: z.array(z.string()),
+	sourceChecks: z.array(Bir1701SourceCheckSchema).optional(),
+})
+export type Bir1701SourceReview = z.infer<typeof Bir1701SourceReviewSchema>
 export const BirFormPrefillSchema = z.object({
 	supported: z.boolean(),
 	reason: z.string().nullable(),
 	reportRun: BirReportRunSchema.nullable(),
 	formData: JsonObjectSchema,
+	sourceReview: Bir1701SourceReviewSchema.optional(),
 })
 
 export type SupportedBirReportType = z.infer<typeof SupportedBirReportTypeSchema>
