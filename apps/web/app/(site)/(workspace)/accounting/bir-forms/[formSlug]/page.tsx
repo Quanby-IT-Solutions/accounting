@@ -13,6 +13,7 @@ import {
 import { BirDeadlinePreview } from "@/features/bir-compliance/bir-deadline-preview"
 
 import { Bir0605Workspace } from "../0605-workspace"
+import { Bir1701QWorkspace } from "../1701q-workspace"
 import { Bir1702ExWorkspace } from "../1702-ex-workspace"
 import { Bir1702MxWorkspace } from "../1702-mx-workspace"
 import { Bir1702RtWorkspace } from "../1702-rt-workspace"
@@ -48,7 +49,7 @@ export default async function BirFormPage({
 		notFound()
 	return (
 		<>
-			{formSlug !== "2551q" && (
+			{formSlug !== "2551q" && formSlug !== "1701q" && (
 				<BirDeadlinePreview formType={getBirFormCatalogEntry(formSlug).formNo} />
 			)}
 			{renderWorkspace(formSlug, initialReportRunId)}
@@ -70,6 +71,7 @@ function renderWorkspace(formSlug: BirFormSlug, initialReportRunId?: number) {
 	}
 	if (formSlug === "2550q") return <Bir2550QWorkspace />
 	if (formSlug === "2551q") return <Bir2551QWorkspace initialReportRunId={initialReportRunId} />
+	if (formSlug === "1701q") return <Bir1701QWorkspace />
 
 	return <BirFormsWorkspace formSlug={formSlug} />
 }

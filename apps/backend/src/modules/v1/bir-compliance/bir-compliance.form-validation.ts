@@ -322,6 +322,21 @@ export function validateBirFormMetadata(
 		"3rd": 3,
 		"4th": 4,
 	}
+	if (formType === "1701Q") {
+		const quarter = quarters[String(data.quarter ?? "")]
+		if (typeof quarter !== "number" || quarter < 1 || quarter > 3)
+			throw new Error("Select the first, second, or third quarter for Form 1701Q.")
+		if (metadata.periodStart || metadata.periodEnd) {
+			const start = new Date(Date.UTC(metadata.filingYear, (quarter - 1) * 3, 1))
+				.toISOString()
+				.slice(0, 10)
+			const end = new Date(Date.UTC(metadata.filingYear, quarter * 3, 0)).toISOString().slice(0, 10)
+			if (metadata.periodStart !== start || metadata.periodEnd !== end)
+				throw new Error(
+					"The saved filing period must cover the full calendar quarter printed on Form 1701Q."
+				)
+		}
+	}
 	if (["2550Q", "2551Q", "1601-EQ", "1601-FQ", "1702Q"].includes(formType) && data.quarter) {
 		const quarter = quarters[String(data.quarter)]
 		if (!quarter || (formType === "1702Q" && quarter === 4))
