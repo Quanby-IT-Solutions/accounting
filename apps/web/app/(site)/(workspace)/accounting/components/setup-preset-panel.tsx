@@ -16,6 +16,8 @@ import {
 import { getApiErrorMessage } from "@/core/lib/api-error"
 import { notifyWorkspaceRefresh } from "@/services/realtime/workspace-events"
 
+import type { SetupRecord } from "./setup-module-page"
+
 export type SetupPresetRow = { code: string; name: string; detail: string }
 
 export function SetupPresetPanel({
@@ -23,18 +25,27 @@ export function SetupPresetPanel({
 	title,
 	description,
 	rows,
+	savedRecords,
+	onApplied,
 }: {
 	module: "accounts" | "tax"
 	title: string
 	description: string
 	rows: readonly SetupPresetRow[]
+	savedRecords: readonly SetupRecord[]
+	onApplied: () => Promise<SetupRecord[]>
 }) {
 	const [open, setOpen] = useState(false)
 	const [applying, setApplying] = useState(false)
 	const [error, setError] = useState<string | null>(null)
 	const [message, setMessage] = useState<string | null>(null)
+	const [awaitingVerification, setAwaitingVerification] = useState(false)
 	const requestPending = useRef(false)
+	const savedRequest = useRef<{ added: number | null } | null>(null)
 	const recordLabel = module === "accounts" ? "accounts" : "tax codes"
+	const singleRecordLabel = module === "accounts" ? "account" : "tax code"
+	const codeKey = module === "accounts" ? "accountCode" : "code"
+	const savedByCode = new Map(savedRecords.map(record => [String(record[codeKey]).trim(), record]))
 	const previewRows =
 		module === "accounts"
 			? [...rows].sort((left, right) =>
@@ -42,8 +53,30 @@ export function SetupPresetPanel({
 				)
 			: rows
 
+	async function verifySavedRecords() {
+		const records = await onApplied()
+		const byCode = new Map(records.map(record => [String(record[codeKey]).trim(), record]))
+		const missing = rows.filter(row => !byCode.has(row.code))
+		if (missing.length)
+			throw new Error(
+				`Saved records do not match this preview. Missing codes: ${missing.map(row => row.code).join(", ")}. The web and backend presets may be from different versions.`
+			)
+		const archived = rows.filter(row => byCode.get(row.code)?.status === "Archived").length
+		const added = savedRequest.current?.added
+		setMessage(
+			`${added === 0 ? `All ${rows.length} preset ${rows.length === 1 ? singleRecordLabel : recordLabel} ${rows.length === 1 ? "is" : "are"} already saved.` : typeof added === "number" ? `${added} new ${added === 1 ? singleRecordLabel : recordLabel} saved.` : "Preset save verified."} Verified ${rows.length} saved ${rows.length === 1 ? "code" : "codes"}.${archived ? ` ${archived} ${archived === 1 ? "remains" : "remain"} archived.` : ""} Existing statuses and mappings are preserved.`
+		)
+		savedRequest.current = null
+		setAwaitingVerification(false)
+		setError(null)
+		notifyWorkspaceRefresh()
+		setOpen(false)
+	}
+
 	async function applyPreset() {
 		if (requestPending.current) return
+		// A completed POST is never repeated just because its subsequent read failed.
+		if (savedRequest.current) return retryVerification()
 		requestPending.current = true
 		setApplying(true)
 		setError(null)
@@ -57,15 +90,35 @@ export function SetupPresetPanel({
 			const result = (await response.json().catch(() => null)) as unknown
 			if (!response.ok) throw new Error(getApiErrorMessage(result, "Unable to apply preset."))
 			const added = (result as { added?: number } | null)?.added
-			setMessage(
-				added === 0
-					? "All preset codes already exist in your company."
-					: `Preset applied${typeof added === "number" ? `: ${added} records added` : ""}. Review and save this setup step when ready.`
-			)
-			notifyWorkspaceRefresh()
-			setOpen(false)
+			savedRequest.current = {
+				added: Number.isSafeInteger(added) && Number(added) >= 0 ? Number(added) : null,
+			}
+			setAwaitingVerification(true)
+			await verifySavedRecords()
 		} catch (cause) {
-			setError(cause instanceof Error ? cause.message : "Unable to apply preset.")
+			const reason = cause instanceof Error ? cause.message : "Unable to apply preset."
+			setError(
+				savedRequest.current
+					? `The preset save request succeeded, but reloading or verifying the saved records failed. ${reason} Retry saved records to check again; this will not apply the preset again.`
+					: reason
+			)
+		} finally {
+			requestPending.current = false
+			setApplying(false)
+		}
+	}
+
+	async function retryVerification() {
+		if (requestPending.current || !savedRequest.current) return
+		requestPending.current = true
+		setApplying(true)
+		setError(null)
+		try {
+			await verifySavedRecords()
+		} catch (cause) {
+			setError(
+				`The preset save request succeeded, but reloading or verifying the saved records failed. ${cause instanceof Error ? cause.message : "Unable to reload saved records."} Retry saved records to check again; this will not apply the preset again.`
+			)
 		} finally {
 			requestPending.current = false
 			setApplying(false)
@@ -82,7 +135,7 @@ export function SetupPresetPanel({
 					return
 				}
 				setOpen(nextOpen)
-				if (nextOpen) setError(null)
+				if (nextOpen && !savedRequest.current) setError(null)
 			}}
 		>
 			<section
@@ -116,7 +169,7 @@ export function SetupPresetPanel({
 							</p>
 							<h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
 							<p className="text-sm leading-relaxed text-slate-500 dark:text-slate-400">
-								{rows.length} ready-to-use {recordLabel}. Review before adding to your company.
+								{rows.length} preset {recordLabel} to review for your company.
 							</p>
 						</div>
 					</div>
@@ -144,6 +197,11 @@ export function SetupPresetPanel({
 						{message}
 					</p>
 				) : null}
+				{error && !open ? (
+					<p role="alert" className="text-destructive mt-4 text-sm">
+						{error}
+					</p>
+				) : null}
 			</section>
 			<DialogContent
 				className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-2xl"
@@ -164,7 +222,7 @@ export function SetupPresetPanel({
 						Adds missing codes only to your company. Existing names, statuses, mappings and custom
 						records stay unchanged.
 					</p>
-					<div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
+					<div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
 						<table data-app-table="" className="w-full text-left text-sm">
 							<caption className="sr-only">
 								{title}: {rows.length} {recordLabel} included in this preset
@@ -179,6 +237,9 @@ export function SetupPresetPanel({
 									</th>
 									<th scope="col" className="hidden px-3 py-3 font-medium sm:table-cell">
 										Details
+									</th>
+									<th scope="col" className="w-32 px-3 py-3 font-medium">
+										Saved status
 									</th>
 								</tr>
 							</thead>
@@ -197,36 +258,49 @@ export function SetupPresetPanel({
 										<td className="hidden px-3 py-3 text-slate-500 sm:table-cell dark:text-slate-400">
 											{row.detail}
 										</td>
+										<td className="px-3 py-3 text-xs text-slate-600 dark:text-slate-300">
+											{savedByCode.has(row.code)
+												? `Already saved · ${savedByCode.get(row.code)!.status}`
+												: "Will add"}
+										</td>
 									</tr>
 								))}
 							</tbody>
 						</table>
 					</div>
+				</div>
+				<DialogFooter className="flex-col items-stretch border-slate-200 bg-slate-50 px-5 py-4 sm:flex-col sm:px-6 dark:border-slate-800 dark:bg-slate-900/50">
 					{error ? (
 						<p
 							role="alert"
-							className="mt-4 rounded-lg bg-red-50 px-3 py-2.5 text-sm leading-relaxed text-red-700 dark:bg-red-950/40 dark:text-red-300"
+							className="rounded-lg bg-red-50 px-3 py-2.5 text-sm leading-relaxed text-red-700 dark:bg-red-950/40 dark:text-red-300"
 						>
 							{error}
 						</p>
 					) : null}
-				</div>
-				<DialogFooter className="border-slate-200 bg-slate-50 px-5 py-4 sm:px-6 dark:border-slate-800 dark:bg-slate-900/50">
-					<DialogClose
-						render={
-							<Button type="button" variant="outline" className="h-10 px-4" disabled={applying} />
-						}
-					>
-						Cancel
-					</DialogClose>
-					<Button
-						type="button"
-						className="h-10 bg-[#15395b] px-4 text-white hover:bg-[#1e4b72]"
-						disabled={applying}
-						onClick={() => void applyPreset()}
-					>
-						{applying ? "Applying preset..." : "Apply preset to my company"}
-					</Button>
+					<div className="flex flex-wrap justify-end gap-2">
+						<DialogClose
+							render={
+								<Button type="button" variant="outline" className="h-10 px-4" disabled={applying} />
+							}
+						>
+							{awaitingVerification ? "Close" : "Cancel"}
+						</DialogClose>
+						<Button
+							type="button"
+							className="h-10 bg-[#15395b] px-4 text-white hover:bg-[#1e4b72]"
+							disabled={applying}
+							onClick={() => void (awaitingVerification ? retryVerification() : applyPreset())}
+						>
+							{applying
+								? awaitingVerification
+									? "Verifying saved records..."
+									: "Applying preset..."
+								: awaitingVerification
+									? "Retry saved records"
+									: "Apply preset to my company"}
+						</Button>
+					</div>
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>

@@ -149,25 +149,54 @@ export default function TaxConfigurationPage() {
 			setupStep="tax"
 			prefix="TAX"
 			records={[]}
-			beforeContent={
-				regime === "unconfigured" ? (
+			beforeContent={({ records, refreshRecords }) => {
+				const incompatible = nonVat
+					? records.filter(
+							record =>
+								(record.status === "Active" || record.isDefault === "Yes") &&
+								(!["Non-VAT", EXEMPT_SALES, "Out of Scope"].includes(String(record.taxType)) ||
+									Number(record.rate) !== 0)
+						)
+					: []
+				return regime === "unconfigured" ? (
 					<p role="status" className="text-muted-foreground text-sm">
 						{error ??
 							"Choose Business Tax Registration in Company Profile to preview the applicable preset."}
 					</p>
 				) : (
-					<SetupPresetPanel
-						module="tax"
-						title={nonVat ? "NON-VAT sales classifications" : "Standard tax configurations"}
-						description={
-							nonVat
-								? "Add three zero-tax sales classifications. No Output VAT account is required. Use Non-VAT for sales subject to percentage tax when applicable, or Exempt sales for transactions subject to neither VAT nor percentage tax. Confirm exemptions and any valid 8% election before use."
-								: "Add five common tax treatments. The preset adds Output VAT Payable (2100) if missing and maps these codes to that company account. Review applicability and BIR payment mappings before use."
-						}
-						rows={nonVat ? NON_VAT_PRESET_ROWS : TAX_PRESET_ROWS}
-					/>
+					<div className="space-y-3">
+						{incompatible.length ? (
+							<p
+								role="alert"
+								className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+							>
+								Existing VAT settings are still saved:{" "}
+								{incompatible
+									.map(
+										record =>
+											`${record.code} (${record.name}${record.isDefault === "Yes" ? ", default" : ""})`
+									)
+									.join(", ")}
+								. Applying adds missing codes; it does not rename existing records or change their
+								settings. Review these codes, choose a compatible zero-tax default, and archive
+								incompatible rules when appropriate.
+							</p>
+						) : null}
+						<SetupPresetPanel
+							module="tax"
+							savedRecords={records}
+							onApplied={refreshRecords}
+							title={nonVat ? "NON-VAT sales classifications" : "Standard tax configurations"}
+							description={
+								nonVat
+									? "Add three zero-tax sales classifications. No Output VAT account is required. Use Non-VAT for sales subject to percentage tax when applicable, or Exempt sales for transactions subject to neither VAT nor percentage tax. Confirm exemptions and any valid 8% election before use."
+									: "Add five common tax treatments. The preset adds Output VAT Payable (2100) if missing and maps these codes to that company account. Review applicability and BIR payment mappings before use."
+							}
+							rows={nonVat ? NON_VAT_PRESET_ROWS : TAX_PRESET_ROWS}
+						/>
+					</div>
 				)
-			}
+			}}
 			initialLoad={() => loadTaxConfigurations(nonVat)}
 			showOnboardingRecords
 			columns={[
