@@ -7,7 +7,10 @@ import vm from "node:vm"
 
 import {
 	CompanyBiDefinitionSchema,
+	createCompanyBiOverviewWidgets,
 	createDefaultCompanyBiDefinition,
+	getCompanyBiDataset,
+	getCompanyBiOverviewWidgets,
 } from "../../packages/contracts/dist/company-bi.js"
 
 const root = resolve(import.meta.dirname, "../..")
@@ -18,7 +21,23 @@ function compile(path) {
 		ts.transpileModule(readFileSync(resolve(root, path), "utf8"), {
 			compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 		}).outputText,
-		{ module, exports: module.exports, Intl, Date, console, structuredClone }
+		{
+			module,
+			exports: module.exports,
+			Intl,
+			Date,
+			console,
+			structuredClone,
+			require: name => {
+				if (name === "@repo/contracts/company-bi")
+					return {
+						createCompanyBiOverviewWidgets,
+						getCompanyBiDataset,
+						getCompanyBiOverviewWidgets,
+					}
+				throw new Error(`Unexpected test import: ${name}`)
+			},
+		}
 	)
 	return module.exports
 }
@@ -64,6 +83,31 @@ function fixture() {
 	store.receive(response("Initial"))
 	return { store, writes, confirmations }
 }
+
+test("duplicate-source widgets autosave with separate identities and retain the original widget", async () => {
+	const { store, writes } = fixture()
+	const duplicate = definition("Initial")
+	duplicate.widgets.push({
+		...duplicate.widgets[0],
+		id: "other-widget",
+		title: "Renamed",
+		visualization: "table",
+	})
+	duplicate.layouts.lg.push({ i: "other-widget", x: 0, y: 2, w: 4, h: 2 })
+	store.commit(duplicate)
+	assert.equal(writes.length, 1)
+	assert.deepEqual(structuredClone(writes[0].value), duplicate)
+	assert.equal(writes[0].revision, 0)
+	writes[0].task.resolve({ ...response("Initial", 1), definition: duplicate })
+	await settle()
+	assert.equal(store.getSnapshot().definition.widgets.length, 2)
+	assert.deepEqual(
+		structuredClone(store.getSnapshot().definition.widgets[0]),
+		definition("Initial").widgets[0]
+	)
+	assert.equal(store.getSnapshot().committedRevision, 1)
+	assert.equal(store.getSnapshot().status, "saved")
+})
 
 test("autosave serializes rapid changes with the acknowledged revision and preserves the newest draft", async () => {
 	const { store, writes } = fixture()
@@ -213,7 +257,65 @@ test("widget creation, keyboard movement, resize and removal preserve every auth
 		)
 })
 
-test("exports retain signed amounts, only configured datasets, and unique worksheet names", () => {
+test("section projections do not save or duplicate widgets, and edits preserve the other section and breakpoints", () => {
+	const charts = createDefaultCompanyBiDefinition()
+	const metrics = createCompanyBiOverviewWidgets()
+	const original = {
+		widgets: [...metrics, ...charts.widgets],
+		layouts: {
+			lg: [
+				...metrics.map((widget, i) => ({
+					i: widget.id,
+					x: (i % 3) * 4,
+					y: Math.floor(i / 3) * 2,
+					w: 4,
+					h: 2,
+				})),
+				...charts.layouts.lg.map(item => ({ ...item, y: item.y + 4 })),
+			],
+		},
+	}
+	original.layouts.md = layouts.biLayoutFor(original, "md")
+	original.layouts.sm = layouts.biLayoutFor(original, "sm")
+	const before = JSON.stringify(original)
+	const chartSection = layouts.biSectionDefinition(original, "charts")
+	const metricSection = layouts.biSectionDefinition(original, "metrics")
+	assert.equal(chartSection.widgets.length, 5)
+	assert.equal(metricSection.widgets.length, 6)
+	for (const section of [chartSection, metricSection]) CompanyBiDefinitionSchema.parse(section)
+	assert.equal(chartSection.layouts.lg[0].y, 0)
+	assert.equal(JSON.stringify(original), before)
+	const withCopy = layouts.appendBiWidget(
+		original,
+		{ ...metrics[0], id: "20000000-0000-4000-8000-000000000001", title: "Revenue copy" },
+		"medium"
+	)
+	const metricCopies = layouts.biSectionDefinition(withCopy, "metrics")
+	assert.equal(metricCopies.widgets.length, 7)
+	assert.equal(Math.max(...metricCopies.layouts.lg.map(item => item.y + item.h)), 6)
+	const changed = layouts.resizeBiWidget(chartSection, charts.widgets[1].id, "wide", "md")
+	const merged = layouts.mergeBiSectionDefinition(original, "charts", changed)
+	CompanyBiDefinitionSchema.parse(merged)
+	assert.deepEqual(structuredClone(merged.widgets), original.widgets)
+	assert.deepEqual(structuredClone(merged.layouts.lg), original.layouts.lg)
+	assert.deepEqual(structuredClone(merged.layouts.sm), structuredClone(original.layouts.sm))
+	assert.deepEqual(
+		structuredClone(merged.layouts.md.filter(item => metrics.some(widget => widget.id === item.i))),
+		structuredClone(metricSection.layouts.md)
+	)
+	const removed = layouts.removeBiWidget(chartSection, charts.widgets[0].id)
+	const afterRemove = layouts.mergeBiSectionDefinition(original, "charts", removed)
+	CompanyBiDefinitionSchema.parse(afterRemove)
+	assert.equal(afterRemove.widgets.length, 10)
+	assert.equal(afterRemove.widgets.filter(widget => widget.visualization === "metric").length, 6)
+	for (const layout of Object.values(afterRemove.layouts)) assert.equal(layout.length, 10)
+	const movedMetric = layouts.moveBiWidget(metricSection, metrics[1].id, -1, "lg")
+	CompanyBiDefinitionSchema.parse(
+		layouts.mergeBiSectionDefinition(original, "metrics", movedMetric)
+	)
+})
+
+test("exports retain overview totals, configured widgets and unique sheets; single-widget exports omit the overview", () => {
 	const result = {
 		definition: {
 			widgets: [
@@ -247,6 +349,31 @@ test("exports retain signed amounts, only configured datasets, and unique worksh
 	assert.equal(sheets.length, 3)
 	assert.notEqual(sheets[1].name, sheets[2].name)
 	assert.ok(sheets[1].rows.some(row => row.includes(-12.34)))
+	const overview = exportsModule.companyBiExportOverview(result)
+	assert.equal(overview.length, 7)
+	assert.equal(overview.filter(dataset => dataset.key === "revenue").length, 2)
+	assert.equal(overview.find(dataset => dataset.key === "revenue").total, "-12.34")
+	const receivables = overview.find(dataset => dataset.key === "receivables")
+	assert.equal(receivables.current, true)
+	assert.equal(receivables.status, "unavailable")
+	assert.equal(receivables.total, null)
+	assert.equal(
+		sheets[0].rows.filter(row => row[0] === "Duplicate/title" && row[2] === -12.34).length,
+		2
+	)
+	const single = {
+		...result,
+		widgetId: "1",
+		definition: { widgets: [result.definition.widgets[0]] },
+	}
+	assert.equal(exportsModule.companyBiExportOverview(single).length, 0)
+	assert.equal(exportsModule.companyBiExportSheets(single).length, 2)
+	assert.equal(
+		exportsModule
+			.companyBiExportSheets(single)[0]
+			.rows.some(row => row[0] === "Financial overview"),
+		false
+	)
 	const svg = exportsModule.companyBiChartSvg(result.snapshot.datasets[0], "donut")
 	assert.match(svg, /&lt;script&gt;&amp;/)
 	assert.doesNotMatch(svg, /<script>/)
@@ -275,4 +402,31 @@ test("export charts keep all donut categories and emit valid SVG text attributes
 	assert.match(bar, /First 20 categories/)
 	for (const element of bar.match(/<text[^>]*>/g))
 		assert.equal((element.match(/font-size=/g) ?? []).length, 1)
+})
+
+test("a removed account stays visible as unavailable in exported widgets", () => {
+	const result = {
+		definition: {
+			widgets: [{ ...definition("Removed account").widgets[0], datasetKey: "account:42" }],
+		},
+		snapshot: {
+			filters: { dateFrom: "2026-01-01", dateTo: "2026-11-01", granularity: "month" },
+			branches: [],
+			datasets: [],
+		},
+		revision: 1,
+		generatedAt: "2026-11-01T09:00:00Z",
+		auditEntityId: "test-export",
+		format: "xlsx",
+	}
+	const sheets = exportsModule.companyBiExportSheets(result)
+	assert.equal(sheets.length, 2)
+	assert.ok(
+		sheets[0].rows.some(
+			row => row[0] === "Removed account" && row[1] === "unavailable" && row[2] === "Unavailable"
+		)
+	)
+	assert.ok(
+		sheets[1].rows.some(row => row[0] === "Source" && row[1].includes("no longer available"))
+	)
 })
