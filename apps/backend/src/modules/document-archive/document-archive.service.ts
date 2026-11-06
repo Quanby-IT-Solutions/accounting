@@ -176,9 +176,9 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 			await tx.execute(sql`
 			SELECT to_jsonb(i) AS invoice,to_jsonb(c) AS company,to_jsonb(b) AS branch,
 			 to_jsonb(t) AS terminal,to_jsonb(u) AS customer,
-			 (SELECT coalesce(jsonb_agg(to_jsonb(l) ORDER BY l.line_no),'[]'::jsonb) FROM sales_invoice_lines l WHERE l.sales_invoice_id=i.id) AS lines,
+			 (SELECT coalesce(jsonb_agg(to_jsonb(l) ORDER BY l.line_no),'[]'::jsonb) FROM sales_invoice_line l WHERE l.sales_invoice_id=i.id) AS lines,
 			 (SELECT coalesce(jsonb_agg(to_jsonb(discount)), '[]'::jsonb) FROM sales_discounts discount WHERE discount.sales_invoice_id=i.id) AS discounts,
-			 (SELECT coalesce(jsonb_agg(DISTINCT tax.tax_type), '[]'::jsonb) FROM sales_invoice_lines line JOIN tax_configurations tax ON tax.id=line.tax_config_id AND tax.company_id=i.company_id WHERE line.sales_invoice_id=i.id) AS "taxTypes",
+			 (SELECT coalesce(jsonb_agg(DISTINCT tax.tax_type), '[]'::jsonb) FROM sales_invoice_line line JOIN tax_configurations tax ON tax.id=line.tax_config_id AND tax.company_id=i.company_id WHERE line.sales_invoice_id=i.id) AS "taxTypes",
 			 (SELECT to_jsonb(rt) FROM receipt_templates rt WHERE rt.company_id=i.company_id AND rt.template_type=${kind === "invoice" ? "vat_invoice" : "payment_receipt"} LIMIT 1) AS template,
 			 (SELECT to_jsonb(p) FROM system_provider_profile p WHERE p.id='quanby' LIMIT 1) AS provider,
 			 (SELECT CASE
@@ -187,7 +187,7 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 				 FROM document_series ds WHERE ds.company_id=i.company_id AND ds.document_type IN (i.document_type,'invoice') AND ds.is_primary=true
 				 AND (CASE WHEN i.invoice_no ~ '^[0-9]+$' THEN i.invoice_no::numeric ELSE NULL END) BETWEEN ds.start_no AND ds.end_no) AS series,
 			 (SELECT to_jsonb(pay) FROM sales_payments pay WHERE pay.id=${paymentId} AND pay.sales_invoice_id=i.id) AS payment
-			FROM sales_invoices i JOIN companies c ON c.id=i.company_id
+			FROM sales_invoice i JOIN companies c ON c.id=i.company_id
 			LEFT JOIN branches b ON b.id=i.branch_id AND b.company_id=i.company_id LEFT JOIN pos_terminals t ON t.id=i.terminal_id AND t.branch_id=b.id
 			LEFT JOIN customers u ON u.id=i.customer_id AND u.company_id=i.company_id WHERE i.id=${invoiceId}
 		`)

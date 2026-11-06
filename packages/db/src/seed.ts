@@ -2362,11 +2362,11 @@ async function bootstrap() {
 			${superAdminId},
 			si.created_at,
 			si.updated_at
-		FROM sales_invoices si
+		FROM sales_invoice si
 		LEFT JOIN customers c ON c.id = si.customer_id
 		LEFT JOIN LATERAL (
 			SELECT string_agg(sil.description, '; ' ORDER BY sil.line_no) AS description
-			FROM sales_invoice_lines sil
+			FROM sales_invoice_line sil
 			WHERE sil.sales_invoice_id = si.id
 		) lines ON true
 		WHERE si.company_id = ${company.id}
@@ -3200,7 +3200,7 @@ async function bootstrap() {
 				 WHEN si.zero_rated_amount::numeric > 0 THEN 'zero_rated' ELSE 'tax_exempt' END::looseleaf_tax_treatment,
 			sp.amount, '0.120000', ${superAdminId}, sp.created_at, sp.created_at
 		FROM sales_payments sp
-		JOIN sales_invoices si ON si.id = sp.sales_invoice_id
+		JOIN sales_invoice si ON si.id = sp.sales_invoice_id
 		LEFT JOIN customers c ON c.id = si.customer_id
 		WHERE si.company_id = ${company.id} AND sp.status = 'posted'
 		ON CONFLICT (company_id, journal_kind, reference_no)
@@ -6405,11 +6405,11 @@ async function bootstrap() {
 			api.total_amount, CASE WHEN api.gross_amount::numeric > 0
 				THEN (api.tax_amount::numeric / api.gross_amount::numeric)::numeric ELSE 0 END,
 			${superAdminId}, api.created_at, api.updated_at
-		FROM ap_supplier_invoices api
+		FROM purchase_invoice api
 		LEFT JOIN suppliers s ON s.id = api.supplier_id
 		LEFT JOIN LATERAL (
 			SELECT string_agg(asil.description, '; ' ORDER BY asil.line_no) AS description
-			FROM ap_supplier_invoice_lines asil
+			FROM purchase_invoice_line asil
 			WHERE asil.supplier_invoice_id = api.id
 		) lines ON true
 		WHERE api.company_id = ${company.id}

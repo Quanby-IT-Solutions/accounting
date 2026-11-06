@@ -129,7 +129,7 @@ integration("company BI with real PostgreSQL aggregation and transactions", () =
 			CREATE TABLE suppliers(id integer PRIMARY KEY, company_id text, name text);
 			CREATE TABLE gl_journal_entries(id integer PRIMARY KEY, company_id text, entry_date timestamp, reference_no text, description text, customer_id integer, supplier_id integer, branch_id integer, status text);
 			CREATE TABLE gl_journal_entry_lines(id integer PRIMARY KEY, entry_id integer, account_id integer, debit_amount numeric(16,2), credit_amount numeric(16,2), remarks text);
-			CREATE TABLE sales_invoices(id integer PRIMARY KEY, company_id text, customer_id integer, branch_id integer, invoice_no text, receipt_no text, transaction_no text, transaction_date timestamp, status text);
+			CREATE TABLE sales_invoice(id integer PRIMARY KEY, company_id text, customer_id integer, branch_id integer, invoice_no text, receipt_no text, transaction_no text, transaction_date timestamp, status text);
 			CREATE TABLE sales_payments(id integer PRIMARY KEY, sales_invoice_id integer, received_at timestamp, amount numeric(16,2), status text, reference_no text, payment_method text);
 			CREATE TABLE bi_company_dashboards(company_id text PRIMARY KEY, definition jsonb, revision integer DEFAULT 1, updated_by_id text, created_at timestamp DEFAULT now(), updated_at timestamp DEFAULT now());
 			CREATE TABLE audit_logs(company_id text, user_id text, user_name text, action text, module text, entity_name text, entity_id text, activity text, new_values jsonb);
@@ -137,7 +137,7 @@ integration("company BI with real PostgreSQL aggregation and transactions", () =
 	}, 30000)
 	beforeEach(async () => {
 		await pool.query(`
-			TRUNCATE branches, chart_of_accounts, finance_chart_accounts, customers, suppliers, gl_journal_entries, gl_journal_entry_lines, sales_invoices, sales_payments, bi_company_dashboards, audit_logs;
+			TRUNCATE branches, chart_of_accounts, finance_chart_accounts, customers, suppliers, gl_journal_entries, gl_journal_entry_lines, sales_invoice, sales_payments, bi_company_dashboards, audit_logs;
 			INSERT INTO branches VALUES (1,'company-a','Main'), (2,'company-b','Secret branch'), (3,'company-a','Second');
 			INSERT INTO customers VALUES (1,'company-a','Local customer'), (2,'company-b','Secret customer');
 			INSERT INTO suppliers VALUES (1,'company-a','Local supplier');
@@ -171,7 +171,7 @@ integration("company BI with real PostgreSQL aggregation and transactions", () =
 				(15,8,1,0,10000,null),(16,9,1,0,50,null),(17,9,4,50,0,null),
 				(18,10,3,999,0,null),(19,11,1,0,10,null),(20,11,4,10,0,null),
 				(21,12,3,0,50,null),(22,12,5,50,0,null);
-			INSERT INTO sales_invoices VALUES
+			INSERT INTO sales_invoice VALUES
 				(1,'company-a',1,1,'OLD-1','R-1','T-1','2025-01-01','refunded'),
 				(2,'company-b',2,2,'SECRET','SECRET','SECRET','2026-05-01','posted'),
 				(3,'company-a',2,3,'OLD-3','R-3','T-3','2025-02-01','voided');

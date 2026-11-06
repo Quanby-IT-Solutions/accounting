@@ -4,6 +4,17 @@ Historical capture preserves source evidence without issuing a new tax invoice o
 assuming that an old amount remains unpaid. This document describes the implemented
 workflow and rollout requirements; it does not establish deployment status.
 
+## Storage tables
+
+The current invoice tables are `sales_invoice`, `sales_invoice_line`,
+`purchase_invoice`, and `purchase_invoice_line`. Application exports and API routes
+retain their existing names. Table renames preserve IDs, records, foreign keys,
+document references, archives and posted accounting history.
+
+The separate `ap_invoices`/`ap_invoice_lines` tax sources and the `ar_invoices`
+receivable family remain active. The unused, empty `ap_payments` table is retired;
+current supplier payments use `ap_vouchers`.
+
 ## Sales records and evidence
 
 In **Sales Invoice → Historical Record**, choose the evidence actually available:
@@ -62,9 +73,12 @@ terminal filters also require matching posted journal provenance for book rows.
 
 ## Rollout
 
-Back up and verify the intended database before the schema change. Apply only
+Back up and verify the intended database before the schema change. The source SQL
 [`20261105140000_historical_transaction_capture.sql`](../packages/db/src/migrations/20261105140000_historical_transaction_capture.sql)
-to an existing database with the prerequisite application schema. It adds
+is retained as historical evidence. Use the targeted command below on an existing
+database with the prerequisite application schema. It adapts historical table
+identifiers to the current names and installs the table-name-independent document
+number guard. The update adds
 provenance/review columns and document-number duplicate protection without
 rewriting existing transactions, renumbering legacy rows or seeding records.
 Original spelling is retained; numeric padding and case are normalized only for
@@ -99,15 +113,9 @@ computed by the old implementation. The command refuses this case without DDL;
 there is no force/reindex option. Stop for separately reviewed function/index
 maintenance rather than bypassing the diagnostic with direct SQL.
 
-Alternatively, after selecting a reviewed PostgreSQL service, apply the exact file
-directly with a transaction:
-
-```sh
-PGSERVICE=YOUR_REVIEWED_SERVICE psql -X -c 'SELECT current_database();'
-PGSERVICE=YOUR_REVIEWED_SERVICE psql -X --set=ON_ERROR_STOP=1 \
-  --single-transaction \
-  --file=packages/db/src/migrations/20261105140000_historical_transaction_capture.sql
-```
+Do not execute the historical file directly against the renamed tables. The
+targeted command applies the identifier adapter; the original file still records
+the table names used when that historical change was written.
 
 Do not use the all-migrations custom runner, schema push/reset, `fresh`, or seeds
 as this upgrade procedure. The file is registered in the custom runner for normal

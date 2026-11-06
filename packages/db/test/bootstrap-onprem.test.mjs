@@ -23,6 +23,24 @@ const environment = {
 }
 
 test("catalog expectations preserve PostgreSQL array types and serial column storage types", () => {
+	for (const table of [
+		"sales_invoice",
+		"sales_invoice_line",
+		"purchase_invoice",
+		"purchase_invoice_line",
+	])
+		assert.ok(ONPREM_EXPECTED_COLUMNS.some(column => column.table_name === table))
+	assert.ok(
+		!ONPREM_EXPECTED_COLUMNS.some(column =>
+			[
+				"sales_invoices",
+				"sales_invoice_lines",
+				"ap_supplier_invoices",
+				"ap_supplier_invoice_lines",
+				"ap_payments",
+			].includes(column.table_name)
+		)
+	)
 	for (const [table, column] of [
 		["company_onboarding_progress", "skipped_steps"],
 		["tax_schedule_templates", "applicable_account_codes"],

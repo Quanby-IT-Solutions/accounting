@@ -2,12 +2,19 @@ import { readFileSync } from "node:fs"
 import { sql } from "drizzle-orm"
 
 import { createDBClient } from "./client.js"
+import { adaptInvoiceTableSql } from "./invoice-schema.js"
+
+// Keep reviewed historical SQL intact while executing its physical identifiers
+// against today's schema. This runner remains an explicit operator command.
+function compatibleSql(file: URL, encoding: "utf8") {
+	return adaptInvoiceTableSql(readFileSync(file, encoding))
+}
 
 const db = createDBClient()
 
 await db.execute(
 	sql.raw(
-		readFileSync(
+		compatibleSql(
 			new URL("./migrations/20260916110000_company_setup_initialization.sql", import.meta.url),
 			"utf8"
 		)
@@ -16,7 +23,7 @@ await db.execute(
 
 await db.execute(
 	sql.raw(
-		readFileSync(
+		compatibleSql(
 			new URL("./migrations/20260916123000_accounting_invoice_optional_pos.sql", import.meta.url),
 			"utf8"
 		)
@@ -25,7 +32,7 @@ await db.execute(
 
 await db.execute(
 	sql.raw(
-		readFileSync(
+		compatibleSql(
 			new URL("./migrations/20261017090000_add_product_inventory_counts.sql", import.meta.url),
 			"utf8"
 		)
@@ -34,7 +41,7 @@ await db.execute(
 
 await db.execute(
 	sql.raw(
-		readFileSync(
+		compatibleSql(
 			new URL("./migrations/20261023120000_chart_of_accounts_status.sql", import.meta.url),
 			"utf8"
 		)
@@ -43,7 +50,7 @@ await db.execute(
 
 await db.execute(
 	sql.raw(
-		readFileSync(
+		compatibleSql(
 			new URL("./migrations/20261023140000_suppliers_directory_fields.sql", import.meta.url),
 			"utf8"
 		)
@@ -52,7 +59,10 @@ await db.execute(
 
 await db.execute(
 	sql.raw(
-		readFileSync(new URL("./migrations/20261023143000_discount_notes.sql", import.meta.url), "utf8")
+		compatibleSql(
+			new URL("./migrations/20261023143000_discount_notes.sql", import.meta.url),
+			"utf8"
+		)
 	)
 )
 
@@ -77,7 +87,7 @@ for (const migration of [
 	"20261105140000_historical_transaction_capture.sql",
 ]) {
 	await db.execute(
-		sql.raw(readFileSync(new URL(`./migrations/${migration}`, import.meta.url), "utf8"))
+		sql.raw(compatibleSql(new URL(`./migrations/${migration}`, import.meta.url), "utf8"))
 	)
 }
 
@@ -90,7 +100,7 @@ if (process.env.REMOVE_LEGACY_USER_TYPE === "1") {
 		await tx.execute(sql`SELECT set_config('app.retire_legacy_user_type', 'true', true)`)
 		await tx.execute(
 			sql.raw(
-				readFileSync(
+				compatibleSql(
 					new URL("./migrations/20261106090000_retire_legacy_user_type.sql", import.meta.url),
 					"utf8"
 				)

@@ -13,7 +13,7 @@ export async function GET(session: DataSession): Promise<Response> {
    WITH target AS (SELECT company_id FROM users WHERE id = ${session.user.id}),
    invoices AS (
     SELECT i.*, COALESCE(c.name, 'Walk-in Customer') AS customer_name
-    FROM sales_invoices i LEFT JOIN customers c ON c.id = i.customer_id AND c.company_id = i.company_id
+    FROM sales_invoice i LEFT JOIN customers c ON c.id = i.customer_id AND c.company_id = i.company_id
     WHERE i.company_id = (SELECT company_id FROM target)
      AND i.status IN ('posted', 'paid', 'partially_paid')
    ), periods AS (

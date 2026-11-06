@@ -1020,7 +1020,7 @@ export const receiptTemplates = createTable(
 // ============================================================================
 
 export const salesInvoices = createTable(
-	"sales_invoices",
+	"sales_invoice",
 	t => ({
 		id: t.serial("id").primaryKey(),
 		companyId: t
@@ -1117,7 +1117,7 @@ export const salesInvoices = createTable(
 )
 
 export const salesInvoiceLines = createTable(
-	"sales_invoice_lines",
+	"sales_invoice_line",
 	t => ({
 		id: t.serial("id").primaryKey(),
 		salesInvoiceId: t
@@ -1765,28 +1765,6 @@ export const apInvoiceLines = createTable(
 	]
 )
 
-export const apPayments = createTable(
-	"ap_payments",
-	t => ({
-		id: t.serial("id").primaryKey(),
-		paymentDate: t.timestamp("payment_date", { mode: "date" }),
-		invoiceId: t
-			.integer("invoice_id")
-			.notNull()
-			.references(() => apInvoices.id, { onDelete: "cascade" }),
-		amountPaid: t.numeric("amount_paid", { precision: 16, scale: 2 }).notNull().default("0"),
-		paymentMethod: t.text("payment_method"),
-		bankReference: t.text("bank_reference"),
-		recordedById: t.text("recorded_by_id").references(() => users.id, { onDelete: "set null" }),
-		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
-		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
-	}),
-	t => [
-		index("ap_payments_invoice_idx").on(t.invoiceId),
-		index("ap_payments_date_idx").on(t.paymentDate),
-	]
-)
-
 // ============================================================================
 // ACCOUNTS PAYABLE: PO -> SUPPLIER INVOICE -> VOUCHER -> PAYMENT
 // ============================================================================
@@ -1837,7 +1815,7 @@ export const apPurchaseOrderLines = createTable(
 )
 
 export const apSupplierInvoices = createTable(
-	"ap_supplier_invoices",
+	"purchase_invoice",
 	t => ({
 		id: t.serial("id").primaryKey(),
 		companyId: t.text("company_id").references(() => companies.id, { onDelete: "set null" }),
@@ -1892,7 +1870,7 @@ export const apSupplierInvoices = createTable(
 )
 
 export const apSupplierInvoiceLines = createTable(
-	"ap_supplier_invoice_lines",
+	"purchase_invoice_line",
 	t => ({
 		id: t.serial("id").primaryKey(),
 		supplierInvoiceId: t
@@ -3860,7 +3838,6 @@ export const schema = Object.assign(
 		glJournalEntryLines,
 		apInvoices,
 		apInvoiceLines,
-		apPayments,
 		apPurchaseOrders,
 		apPurchaseOrderLines,
 		apSupplierInvoices,

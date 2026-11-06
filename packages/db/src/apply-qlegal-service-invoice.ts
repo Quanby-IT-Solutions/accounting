@@ -2,17 +2,21 @@ import { readFileSync } from "node:fs"
 import { sql } from "drizzle-orm"
 
 import { createDBClient } from "./client.js"
+import { adaptInvoiceTableSql } from "./invoice-schema.js"
 
 const db = createDBClient()
 try {
-	const migration = readFileSync(
-		new URL("./migrations/20260914110000_qlegal_service_invoice_pdf.sql", import.meta.url),
-		"utf8"
+	const migration = adaptInvoiceTableSql(
+		readFileSync(
+			new URL("./migrations/20260914110000_qlegal_service_invoice_pdf.sql", import.meta.url),
+			"utf8"
+		)
 	)
 	await db.transaction(async tx => {
 		await tx.execute(sql.raw(migration))
 	})
-	const result = await db.execute(sql`SELECT company_id, sku, name, description, unit, unit_price, vat_inclusive
+	const result =
+		await db.execute(sql`SELECT company_id, sku, name, description, unit, unit_price, vat_inclusive
 		FROM products_services WHERE sku = 'QREDITS'`)
 	if (!result.rows.length)
 		throw new Error(

@@ -118,12 +118,12 @@ integration("adjustment evidence with PostgreSQL tenant predicates", () => {
 	}, 30000)
 	beforeEach(async () => {
 		await pool.query(`
-			TRUNCATE adjustment_documents, audit_logs, branches, customers, gl_journal_entries, looseleaf_source_documents, pos_terminals, sales_invoice_lines RESTART IDENTITY;
+			TRUNCATE adjustment_documents, audit_logs, branches, customers, gl_journal_entries, looseleaf_source_documents, pos_terminals, sales_invoice_line RESTART IDENTITY;
 			INSERT INTO customers(id,company_id,name,tin,address) VALUES (1,'company-a','Local customer','local','Local address'),(2,'company-b','Foreign customer','secret','Secret address');
 			INSERT INTO branches(id,company_id,code,name,address) VALUES (1,'company-a','A','Local branch','Local address'),(2,'company-b','B','Foreign branch','Secret address'),(3,'company-a','C','Other branch','Other address');
 			INSERT INTO pos_terminals(id,branch_id,terminal_code,machine_identification_no) VALUES (1,1,'A','A'),(2,2,'B','B');
 			INSERT INTO gl_journal_entries(id,company_id,branch_id,reference_no,source_reference) VALUES (10,'company-a',1,'JE-10','Owned journal'),(20,'company-b',2,'SECRET-JE','Foreign journal'),(30,'company-a',3,'OTHER-JE','Other branch journal');
-			INSERT INTO sales_invoice_lines(id,sales_invoice_id,line_no,description,quantity,unit_price,gross_amount,discount_amount,output_vat_amount,net_amount) VALUES (1,5,1,'Local service',1,100,100,0,0,100);
+			INSERT INTO sales_invoice_line(id,sales_invoice_id,line_no,description,quantity,unit_price,gross_amount,discount_amount,output_vat_amount,net_amount) VALUES (1,5,1,'Local service',1,100,100,0,0,100);
 			INSERT INTO looseleaf_source_documents(id,company_id,branch_id,source_module,source_record_id,description) VALUES (1,'company-a',1,'refund-transactions','6','Owned source'),(2,'company-b',2,'refund-transactions','6','Foreign source'),(3,'company-a',3,'refund-transactions','6','Other branch source');
 		`)
 	})

@@ -1,13 +1,15 @@
 import { readFileSync } from "node:fs"
 import type pg from "pg"
 
+import { adaptInvoiceTableSql } from "./invoice-schema.js"
+
 export const HISTORICAL_MIGRATION_URL = new URL(
 	"../src/migrations/20261105140000_historical_transaction_capture.sql",
 	import.meta.url
 )
 
 const requiredColumns = {
-	sales_invoices: {
+	sales_invoice: {
 		record_origin: ["text", false, "'system_issued'::text"],
 		source_reference: ["text", true, null],
 		source_customer_name: ["text", true, null],
@@ -18,7 +20,7 @@ const requiredColumns = {
 		historical_receivable_confirmed: ["bool", false, "false"],
 		document_number_key: ["text", true, null],
 	},
-	ap_supplier_invoices: {
+	purchase_invoice: {
 		historical_record: ["bool", false, "false"],
 		historical_buyer_vat_registration_type: ["business_tax_regime", true, null],
 		historical_facts_confirmed: ["bool", false, "false"],
@@ -63,12 +65,12 @@ export function parseHistoricalSchemaArguments(args: string[]) {
 }
 
 function migrationBodies() {
-	const migration = readFileSync(HISTORICAL_MIGRATION_URL, "utf8")
+	const migration = adaptInvoiceTableSql(readFileSync(HISTORICAL_MIGRATION_URL, "utf8"))
 	const keyBody = migration.match(
 		/FUNCTION accounting_document_number_key\(value text\)[\s\S]*?AS \$\$([\s\S]*?)\$\$/
 	)?.[1]
 	const guardBody = migration.match(
-		/FUNCTION protect_sales_document_number\(\)[\s\S]*?AS \$\$([\s\S]*?)\$\$/
+		/FUNCTION (?:public\.)?protect_sales_document_number\(\)[\s\S]*?AS \$\$([\s\S]*?)\$\$/
 	)?.[1]
 	if (!keyBody || !guardBody) throw new HistoricalSchemaError("HISTORICAL_SCHEMA_MIGRATION_INVALID")
 	return { migration, keyBody: keyBody.trim(), guardBody: guardBody.trim() }
@@ -82,7 +84,7 @@ export async function inspectHistoricalSchema(client: QueryClient) {
 	const columns = await client.query<Column>(`
 		SELECT table_name,column_name,udt_name,udt_schema,is_nullable,column_default
 		FROM information_schema.columns
-		WHERE table_schema='public' AND table_name IN ('sales_invoices','ap_supplier_invoices')
+		WHERE table_schema='public' AND table_name IN ('sales_invoice','purchase_invoice')
 	`)
 	const actual = new Map(columns.rows.map(row => [`${row.table_name}.${row.column_name}`, row]))
 	for (const [table, names] of Object.entries(requiredColumns)) {
@@ -102,8 +104,8 @@ export async function inspectHistoricalSchema(client: QueryClient) {
 		}
 	}
 	for (const name of ["id", "company_id", "document_type", "invoice_no", "receipt_no"])
-		if (!actual.has(`sales_invoices.${name}`))
-			incompatible.push(`prerequisite:sales_invoices.${name}`)
+		if (!actual.has(`sales_invoice.${name}`))
+			incompatible.push(`prerequisite:sales_invoice.${name}`)
 	const enumRows = await client.query<{ enumlabel: string }>(`
 		SELECT e.enumlabel FROM pg_enum e JOIN pg_type t ON t.oid=e.enumtypid
 		JOIN pg_namespace n ON n.oid=t.typnamespace
@@ -156,7 +158,7 @@ export async function inspectHistoricalSchema(client: QueryClient) {
 		const index = indexes.rows.find(row => row.name === name)
 		if (!index) missing.push(`index:${name}`)
 		else if (
-			index.table_name !== "sales_invoices" ||
+			index.table_name !== "sales_invoice" ||
 			index.table_schema !== "public" ||
 			!index.indisvalid ||
 			!index.indisready ||
@@ -230,7 +232,7 @@ export async function inspectHistoricalSchema(client: QueryClient) {
 		 JOIN pg_attribute a ON a.attrelid=t.tgrelid AND a.attnum=k.attnum ORDER BY a.attname) AS columns,
 		 pg_get_expr(t.tgqual,t.tgrelid) AS qual
 		FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid JOIN pg_namespace n ON n.oid=p.pronamespace
-		WHERE t.tgrelid=to_regclass('public.sales_invoices') AND t.tgname='sales_document_number_guard' AND NOT t.tgisinternal
+		WHERE t.tgrelid=to_regclass('public.sales_invoice') AND t.tgname='sales_document_number_guard' AND NOT t.tgisinternal
 	`)
 	const trigger = triggers.rows[0]
 	if (!trigger) missing.push("trigger:sales_document_number_guard")
@@ -280,7 +282,7 @@ export async function runHistoricalSchemaCommand(
 				"accounting:20261105140000_historical_transaction_capture",
 			])
 			await client.query(
-				"LOCK TABLE public.sales_invoices, public.ap_supplier_invoices IN ACCESS EXCLUSIVE MODE"
+				"LOCK TABLE public.sales_invoice, public.purchase_invoice IN ACCESS EXCLUSIVE MODE"
 			)
 		}
 		const before = await inspectHistoricalSchema(client)

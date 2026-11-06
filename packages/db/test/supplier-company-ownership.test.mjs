@@ -8,11 +8,14 @@ import { getTableColumns } from "drizzle-orm"
 import { getTableConfig } from "drizzle-orm/pg-core"
 import pg from "pg"
 
+import { adaptInvoiceTableSql } from "../dist/invoice-schema.js"
 import { suppliers } from "../dist/schema.js"
 
-const migration = readFileSync(
-	new URL("../src/migrations/20261105090000_supplier_company_ownership.sql", import.meta.url),
-	"utf8"
+const migration = adaptInvoiceTableSql(
+	readFileSync(
+		new URL("../src/migrations/20261105090000_supplier_company_ownership.sql", import.meta.url),
+		"utf8"
+	)
 )
 const taxMigration = readFileSync(
 	new URL("../src/migrations/20261105130000_supplier_tax_documents.sql", import.meta.url),
@@ -68,7 +71,7 @@ test(
 				CREATE TABLE companies(id text PRIMARY KEY);
 				CREATE TABLE suppliers(id integer PRIMARY KEY, supplier_no text, name text, tin text);
 				CREATE TABLE ap_purchase_orders(supplier_id integer, company_id text);
-				CREATE TABLE ap_supplier_invoices(supplier_id integer, company_id text);
+				CREATE TABLE purchase_invoice(supplier_id integer, company_id text);
 				CREATE TABLE gl_journal_entries(supplier_id integer, company_id text);
 				INSERT INTO companies VALUES ('company-a'), ('company-b'), ('quanby-company-demo');
 				INSERT INTO suppliers VALUES
@@ -80,7 +83,7 @@ test(
 					(6, 'D', 'Existing assignment', null),
 					(7, 'SUP-004', 'Pacific Office and Janitorial Supplies', '321-654-987-000');
 				INSERT INTO ap_purchase_orders VALUES (1, 'company-a'), (2, 'company-a');
-				INSERT INTO ap_supplier_invoices VALUES (1, 'company-a'), (2, 'company-b');
+				INSERT INTO purchase_invoice VALUES (1, 'company-a'), (2, 'company-b');
 				INSERT INTO gl_journal_entries VALUES (1, 'company-a'), (6, 'company-b'), (7, 'company-b');
 			`)
 			// Emulate schema push adding the column before the custom migration runs.

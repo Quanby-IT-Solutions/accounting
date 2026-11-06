@@ -109,7 +109,7 @@ export function companyBiCollectionCte(companyId: string, input: CompanyBiFilter
 				date_trunc(${filters.granularity}, pay.received_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Manila')::date AS bucket,
 				(pay.amount::text IN ('NaN', 'Infinity', '-Infinity')) AS invalid_amount
 			FROM sales_payments pay
-			JOIN sales_invoices i ON i.id = pay.sales_invoice_id AND i.company_id = ${companyId}
+			JOIN sales_invoice i ON i.id = pay.sales_invoice_id AND i.company_id = ${companyId}
 			LEFT JOIN customers c ON c.id = i.customer_id AND c.company_id = ${companyId}
 			CROSS JOIN p
 			WHERE pay.status IN ('posted', 'refund')

@@ -11,6 +11,7 @@ import { Pool } from "pg"
 
 import { SalesInvoiceSchema } from "@repo/contracts/src/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.schema"
 import { createDBClient } from "@repo/db/client"
+import { adaptInvoiceTableSql } from "@repo/db/invoice-schema"
 import {
 	apSupplierInvoices,
 	branches,
@@ -165,7 +166,7 @@ integration("historical invoice capture with real PostgreSQL migration and owner
 		}
 		// Existing legacy aliases are not rewritten and do not make the additive migration fail.
 		await pool.query(
-			"INSERT INTO sales_invoices(id,company_id,receipt_no,invoice_no,document_type,transaction_no) VALUES (900,'company-a','legacy-A','DUP','service_invoice','legacy-A'),(901,'company-a','legacy-B','DUP','service_invoice','legacy-B')"
+			"INSERT INTO sales_invoice(id,company_id,receipt_no,invoice_no,document_type,transaction_no) VALUES (900,'company-a','legacy-A','DUP','service_invoice','legacy-A'),(901,'company-a','legacy-B','DUP','service_invoice','legacy-B')"
 		)
 		service = new SalesInvoiceOfficialReceiptService(
 			canonical as never,
@@ -175,7 +176,7 @@ integration("historical invoice capture with real PostgreSQL migration and owner
 		await pool.query(
 			"INSERT INTO users(id,company_id,is_suspended) VALUES ('legacy-actor','legacy-company',false),('empty-actor','empty-company',false)"
 		)
-		await pool.query(`INSERT INTO sales_invoices(id,company_id,receipt_no,invoice_no,document_type,transaction_no,transaction_date,sales_type,status,gross_amount,net_amount,amount_paid,balance_due,created_at,updated_at)
+		await pool.query(`INSERT INTO sales_invoice(id,company_id,receipt_no,invoice_no,document_type,transaction_no,transaction_date,sales_type,status,gross_amount,net_amount,amount_paid,balance_due,created_at,updated_at)
 		 VALUES(902,'legacy-company','000007','000007','service_invoice','legacy-007','2025-01-02T00:00:00+08:00','credit','draft',123.45,123.45,0,123.45,'2025-01-02T00:00:00+08:00','2025-01-02T00:00:00+08:00')`)
 		let failureCode: string | undefined
 		try {
@@ -183,13 +184,13 @@ integration("historical invoice capture with real PostgreSQL migration and owner
 		} catch (error) {
 			failureCode = (error as { cause?: { code?: string } }).cause?.code
 		}
-		const before = (await pool.query("SELECT to_jsonb(s) AS row FROM sales_invoices s ORDER BY id"))
+		const before = (await pool.query("SELECT to_jsonb(s) AS row FROM sales_invoice s ORDER BY id"))
 			.rows
 		const inspection = await command()
 		const applied = await command(true)
 		const retried = await command(true)
 		const after = (
-			await pool.query("SELECT to_jsonb(s)-$1::text[] AS row FROM sales_invoices s ORDER BY id", [
+			await pool.query("SELECT to_jsonb(s)-$1::text[] AS row FROM sales_invoice s ORDER BY id", [
 				[...addedSales],
 			])
 		).rows
@@ -204,10 +205,10 @@ integration("historical invoice capture with real PostgreSQL migration and owner
 			emptyList: await service.list({}, "empty-actor"),
 		}
 		const legacy = await pool.query(
-			"SELECT document_number_key FROM sales_invoices WHERE id IN(900,901)"
+			"SELECT document_number_key FROM sales_invoice WHERE id IN(900,901)"
 		)
 		expect(legacy.rows.map(row => row.document_number_key)).toEqual([null, null])
-		await pool.query("UPDATE sales_invoices SET invoice_no=invoice_no WHERE id=900")
+		await pool.query("UPDATE sales_invoice SET invoice_no=invoice_no WHERE id=900")
 		service = new SalesInvoiceOfficialReceiptService(
 			canonical as never,
 			payments as never,
@@ -248,7 +249,7 @@ integration("historical invoice capture with real PostgreSQL migration and owner
 	it("recovers legacy invoice lists using the exact inspected migration without rewriting transactions or leaking tenants", () => {
 		expect(recovery.failureCode).toBe("42703")
 		expect(recovery.inspection).toMatchObject({ status: "missing", applied: false })
-		expect(recovery.inspection.missing).toContain("sales_invoices.record_origin")
+		expect(recovery.inspection.missing).toContain("sales_invoice.record_origin")
 		expect(recovery.applied).toMatchObject({ status: "ready", applied: true })
 		expect(recovery.retried).toMatchObject({ status: "ready", applied: false })
 		expect(recovery.after).toEqual(recovery.before)
@@ -266,7 +267,7 @@ integration("historical invoice capture with real PostgreSQL migration and owner
 	it("refuses a stale normalizing function with existing expression-index keys without changing records or schema", async () => {
 		await service.create(capture(), {}, "actor-a")
 		const snapshot = async () => ({
-			records: (await pool.query("SELECT to_jsonb(s) AS row FROM sales_invoices s ORDER BY id"))
+			records: (await pool.query("SELECT to_jsonb(s) AS row FROM sales_invoice s ORDER BY id"))
 				.rows,
 			function: (
 				await pool.query(
@@ -298,12 +299,14 @@ integration("historical invoice capture with real PostgreSQL migration and owner
 			expect(await snapshot()).toEqual(before)
 		} finally {
 			await pool.query(
-				readFileSync(
-					resolve(
-						__dirname,
-						"../../../../../../packages/db/src/migrations/20261105140000_historical_transaction_capture.sql"
-					),
-					"utf8"
+				adaptInvoiceTableSql(
+					readFileSync(
+						resolve(
+							__dirname,
+							"../../../../../../packages/db/src/migrations/20261105140000_historical_transaction_capture.sql"
+						),
+						"utf8"
+					)
 				)
 			)
 			await pool.query("REINDEX INDEX public.sales_legacy_document_lookup_idx")
@@ -440,7 +443,7 @@ integration("historical invoice capture with real PostgreSQL migration and owner
 	it("serializes a legacy generic-invoice namespace against a sales-invoice capture", async () => {
 		const results = await Promise.allSettled([
 			pool.query(
-				"INSERT INTO sales_invoices(company_id,receipt_no,invoice_no,document_type,transaction_no) VALUES ('company-a','SYS-222','000222','invoice','SYS-222')"
+				"INSERT INTO sales_invoice(company_id,receipt_no,invoice_no,document_type,transaction_no) VALUES ('company-a','SYS-222','000222','invoice','SYS-222')"
 			),
 			service.create(
 				capture({ originalInvoiceNo: "222", documentType: "sales_invoice" }),
@@ -481,11 +484,11 @@ integration("historical invoice capture with real PostgreSQL migration and owner
 		expect(await db.select().from(salesInvoices)).toHaveLength(5)
 	})
 	it("prevents new captures of legacy duplicate original numbers without modifying existing rows", async () => {
-		await pool.query("ALTER TABLE sales_invoices DISABLE TRIGGER sales_document_number_guard")
+		await pool.query("ALTER TABLE sales_invoice DISABLE TRIGGER sales_document_number_guard")
 		await pool.query(
-			"INSERT INTO sales_invoices(company_id,receipt_no,invoice_no,document_type,transaction_no) VALUES ('company-a','legacy-A','DUP','service_invoice','legacy-A'),('company-a','legacy-B','DUP','service_invoice','legacy-B')"
+			"INSERT INTO sales_invoice(company_id,receipt_no,invoice_no,document_type,transaction_no) VALUES ('company-a','legacy-A','DUP','service_invoice','legacy-A'),('company-a','legacy-B','DUP','service_invoice','legacy-B')"
 		)
-		await pool.query("ALTER TABLE sales_invoices ENABLE TRIGGER sales_document_number_guard")
+		await pool.query("ALTER TABLE sales_invoice ENABLE TRIGGER sales_document_number_guard")
 		await expect(
 			service.create(capture({ originalInvoiceNo: "dup" }), {}, "actor-a")
 		).rejects.toBeInstanceOf(ConflictException)

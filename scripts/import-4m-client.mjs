@@ -125,7 +125,7 @@ const plan = {
  accountAccess: "Internal administrator, explicitly authorized by user",
  companySetup: "Draft; missing registration details and opening trial balance remain unresolved",
  archiveStorage: "company-owned accounting_migration_exceptions; not operational AR/AP/payroll",
- avoidedTables: ["suppliers", "ar_invoices", "ap_supplier_invoices", "sales_invoices", "sales_payments", "gam_page_collections", "audit_logs"],
+ avoidedTables: ["suppliers", "ar_invoices", "purchase_invoice", "sales_invoice", "sales_payments", "gam_page_collections", "audit_logs"],
  avoidedSideEffects: "No setup/posting engines, email, schema changes, resets, or notification-pruning triggers",
 }
 fs.writeFileSync(path.join(INPUT, "production-import-plan.json"), JSON.stringify(plan, null, 2), { mode: 0o600 })

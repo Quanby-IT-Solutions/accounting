@@ -153,7 +153,7 @@ export function createPreservationRepository(
 				await db.execute(sql`
 				SELECT count(*)::integer AS invoices,
 				 count(*) FILTER(WHERE EXISTS(SELECT 1 FROM public.transaction_documents d WHERE d.invoice_id=i.id AND d.company_id=i.company_id AND d.kind='invoice'))::integer AS archived
-				FROM public.sales_invoices i WHERE ${scopeCondition(scope)}
+				FROM public.sales_invoice i WHERE ${scopeCondition(scope)}
 			`)
 			)[0]
 			const invoices = Number(result?.invoices ?? 0),
@@ -163,7 +163,7 @@ export function createPreservationRepository(
 		candidates: async (scope, afterId) =>
 			rows(
 				await db.execute(sql`
-			SELECT i.id,i.company_id AS "companyId" FROM public.sales_invoices i
+			SELECT i.id,i.company_id AS "companyId" FROM public.sales_invoice i
 			WHERE ${scopeCondition(scope)} AND i.id>${afterId}
 			 AND NOT EXISTS(SELECT 1 FROM public.transaction_documents d WHERE d.invoice_id=i.id AND d.company_id=i.company_id AND d.kind='invoice')
 			ORDER BY i.id LIMIT 100
@@ -175,7 +175,7 @@ export function createPreservationRepository(
 				await tx.execute(sql`SET LOCAL lock_timeout='3000'`)
 				const current = rows(
 					await tx.execute(sql`
-				SELECT id FROM public.sales_invoices WHERE id=${invoice.id} AND company_id=${invoice.companyId} FOR UPDATE
+				SELECT id FROM public.sales_invoice WHERE id=${invoice.id} AND company_id=${invoice.companyId} FOR UPDATE
 			`)
 				)[0]
 				if (!current) return "skipped"

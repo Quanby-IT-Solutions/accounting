@@ -10,15 +10,16 @@ import {
 	parseHistoricalSchemaArguments,
 	runHistoricalSchemaCommand,
 } from "../dist/historical-schema.js"
+import { adaptInvoiceTableSql } from "../dist/invoice-schema.js"
 
-const migration = readFileSync(HISTORICAL_MIGRATION_URL, "utf8")
+const migration = adaptInvoiceTableSql(readFileSync(HISTORICAL_MIGRATION_URL, "utf8"))
 const columns = [
 	...["id", "company_id", "document_type", "invoice_no", "receipt_no"].map(column_name => ({
-		table_name: "sales_invoices",
+		table_name: "sales_invoice",
 		column_name,
 	})),
 	...[
-		["sales_invoices", "record_origin", "text", false, "'system_issued'::text"],
+		["sales_invoice", "record_origin", "text", false, "'system_issued'::text"],
 		...[
 			"source_reference",
 			"source_customer_name",
@@ -26,19 +27,19 @@ const columns = [
 			"source_customer_address",
 			"evidence_type",
 			"document_number_key",
-		].map(name => ["sales_invoices", name, "text", true, null]),
+		].map(name => ["sales_invoice", name, "text", true, null]),
 		...["historical_facts_confirmed", "historical_receivable_confirmed"].map(name => [
-			"sales_invoices",
+			"sales_invoice",
 			name,
 			"bool",
 			false,
 			"false",
 		]),
 		...["historical_record", "historical_facts_confirmed", "historical_payable_confirmed"].map(
-			name => ["ap_supplier_invoices", name, "bool", false, "false"]
+			name => ["purchase_invoice", name, "bool", false, "false"]
 		),
 		[
-			"ap_supplier_invoices",
+			"purchase_invoice",
 			"historical_buyer_vat_registration_type",
 			"business_tax_regime",
 			true,
@@ -56,7 +57,7 @@ const columns = [
 const indexes = [
 	{
 		name: "sales_document_number_key_idx",
-		table_name: "sales_invoices",
+		table_name: "sales_invoice",
 		table_schema: "public",
 		indisunique: true,
 		indisvalid: true,
@@ -70,7 +71,7 @@ const indexes = [
 	},
 	{
 		name: "sales_legacy_document_lookup_idx",
-		table_name: "sales_invoices",
+		table_name: "sales_invoice",
 		table_schema: "public",
 		indisunique: false,
 		indisvalid: true,
@@ -106,7 +107,7 @@ const functions = [
 		proparallel: "u",
 		prosecdef: false,
 		prosrc: migration.match(
-			/FUNCTION protect_sales_document_number\(\)[\s\S]*?AS \$\$([\s\S]*?)\$\$/
+			/FUNCTION (?:public\.)?protect_sales_document_number\(\)[\s\S]*?AS \$\$([\s\S]*?)\$\$/
 		)[1],
 	},
 ]
@@ -121,7 +122,7 @@ const trigger = {
 }
 const ready = () => structuredClone({ columns, indexes, functions, triggers: [trigger] })
 const legacy = () => ({
-	columns: [...columns.slice(0, 5), { table_name: "ap_supplier_invoices", column_name: "id" }],
+	columns: [...columns.slice(0, 5), { table_name: "purchase_invoice", column_name: "id" }],
 	indexes: [],
 	functions: [],
 	triggers: [],
@@ -169,13 +170,13 @@ test("historical schema command defaults to catalog-only inspection and reports 
 	assert.equal(result.status, "missing")
 	assert.equal(result.applied, false)
 	assert.equal(result.missing.filter(name => !name.includes(":")).length, 13)
-	assert.ok(result.missing.includes("sales_invoices.record_origin"))
+	assert.ok(result.missing.includes("sales_invoice.record_origin"))
 	assert.ok(result.missing.includes("trigger:sales_document_number_guard"))
 	assert.equal(calls[0].text, "CONNECT")
 	assert.equal(calls.at(-1).text, "END")
 	for (const { text } of calls.slice(1, -1)) {
 		assert.match(text.trim(), /^SELECT /)
-		assert.doesNotMatch(text, /FROM (?:public\.)?(?:sales_invoices|ap_supplier_invoices)\b/)
+		assert.doesNotMatch(text, /FROM (?:public\.)?(?:sales_invoice|purchase_invoice)\b/)
 	}
 })
 
@@ -203,7 +204,7 @@ test("apply locks and applies exactly the reviewed file in one transaction, then
 	assert.ok(
 		texts.indexOf(migration) >
 			texts.indexOf(
-				"LOCK TABLE public.sales_invoices, public.ap_supplier_invoices IN ACCESS EXCLUSIVE MODE"
+				"LOCK TABLE public.sales_invoice, public.purchase_invoice IN ACCESS EXCLUSIVE MODE"
 			)
 	)
 	assert.match(texts.at(-3), /FROM pg_trigger/)
@@ -211,7 +212,7 @@ test("apply locks and applies exactly the reviewed file in one transaction, then
 	assert.equal(texts.at(-1), "END")
 	assert.doesNotMatch(
 		migration.replace(/--[^\n]*/g, ""),
-		/\b(?:TRUNCATE|DELETE|UPDATE\s+sales_invoices\s+SET|INSERT\s+INTO)\b/i
+		/\b(?:TRUNCATE|DELETE|UPDATE\s+sales_invoice\s+SET|INSERT\s+INTO)\b/i
 	)
 })
 

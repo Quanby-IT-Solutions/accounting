@@ -550,13 +550,13 @@ describe("source payment journal integrity", () => {
 			)
 			expect(adjustmentQueries.length).toBeGreaterThan(0)
 			for (const query of adjustmentQueries) {
-				expect(query.sql).toContain('"sales_invoices"."company_id" =')
+				expect(query.sql).toContain('"sales_invoice"."company_id" =')
 				expect(query.params).toContain("company-a")
 				expect(query.params).toContain(5)
 				expect(query.sql).toContain(
 					branchId === null
-						? '"sales_invoices"."branch_id" is null'
-						: '"sales_invoices"."branch_id" ='
+						? '"sales_invoice"."branch_id" is null'
+						: '"sales_invoice"."branch_id" ='
 				)
 				if (branchId !== null) expect(query.params).toContain(branchId)
 				expect(query.sql).toContain("is not null")

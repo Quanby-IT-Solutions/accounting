@@ -154,7 +154,7 @@ describe("AP source-to-journal transaction safety", () => {
 	it("commits a purchase invoice, canonical journal and linked purchase-book row together", async () => {
 		const fixture = transactionFixture({
 			suppliers: [{ name: "Supplier", tin: "000", address: "Test address" }],
-			ap_supplier_invoice_lines: [{ description: "Paper" }],
+			purchase_invoice_line: [{ description: "Paper" }],
 		})
 		const target = service(fixture)
 		await target.createInvoice(sourceInput, "actor-a")
@@ -180,7 +180,7 @@ describe("AP source-to-journal transaction safety", () => {
 		})
 		expect(
 			fixture.committed.some(
-				write => write.table === "ap_supplier_invoices" && write.values.postingStatus === "posted"
+				write => write.table === "purchase_invoice" && write.values.postingStatus === "posted"
 			)
 		).toBe(true)
 	})
@@ -199,7 +199,7 @@ describe("AP source-to-journal transaction safety", () => {
 	})
 
 	it("checks supplier invoice duplicates under the transaction lock and scopes them to company", async () => {
-		const fixture = transactionFixture({ ap_supplier_invoices: [{ id: 17 }] })
+		const fixture = transactionFixture({ purchase_invoice: [{ id: 17 }] })
 		const target = service(fixture)
 		await expect(target.createInvoice(sourceInput, "actor-a")).rejects.toThrow(
 			"Duplicate supplier invoice"
@@ -210,18 +210,18 @@ describe("AP source-to-journal transaction safety", () => {
 
 	it("can post a legacy unposted invoice through the same transactional book writer", async () => {
 		const fixture = transactionFixture({
-			ap_supplier_invoices: [{ ...baseInvoice, postingStatus: "unposted", journalEntryId: null }],
+			purchase_invoice: [{ ...baseInvoice, postingStatus: "unposted", journalEntryId: null }],
 		})
 		const target = service(fixture)
 		await target.postInvoice({ id: 7 }, "actor-a")
-		expect(fixture.locks).toEqual(["ap_supplier_invoices:update"])
+		expect(fixture.locks).toEqual(["purchase_invoice:update"])
 		expect(
 			fixture.committed.find(write => write.table === "looseleaf_source_documents")?.values
 		).toMatchObject({ postingStatus: "posted", canonicalJournalEntryId: 301 })
 	})
 
 	it("does not create a second canonical entry when an already-posted invoice is retried", async () => {
-		const fixture = transactionFixture({ ap_supplier_invoices: [baseInvoice] })
+		const fixture = transactionFixture({ purchase_invoice: [baseInvoice] })
 		const target = service(fixture)
 		await target.postInvoice({ id: 7 }, "actor-a")
 		expect(target.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
@@ -231,7 +231,7 @@ describe("AP source-to-journal transaction safety", () => {
 
 describe("AP disbursement balance and retry safety", () => {
 	it("posts a partial cash payment, its CDJ row and the payable balance in one transaction", async () => {
-		const fixture = transactionFixture({ ap_supplier_invoices: [baseInvoice] })
+		const fixture = transactionFixture({ purchase_invoice: [baseInvoice] })
 		const target = service(fixture)
 		await target.createVoucher(
 			{ supplierInvoiceId: 7, amount: 100, paymentMethod: "cash", payImmediately: true },
@@ -256,12 +256,12 @@ describe("AP disbursement balance and retry safety", () => {
 			canonicalJournalEntryId: 301,
 		})
 		expect(
-			fixture.committed.find(write => write.table === "ap_supplier_invoices")?.values
+			fixture.committed.find(write => write.table === "purchase_invoice")?.values
 		).toMatchObject({ amountPaid: "100.00", balanceDue: "1020.00" })
 	})
 
 	it("rolls back a voucher if its journal cannot be posted", async () => {
-		const fixture = transactionFixture({ ap_supplier_invoices: [baseInvoice] })
+		const fixture = transactionFixture({ purchase_invoice: [baseInvoice] })
 		const target = service(fixture)
 		target.canonicalPosting.postWithinTransaction.mockRejectedValue(
 			new BadRequestException("Missing account")
@@ -277,7 +277,7 @@ describe("AP disbursement balance and retry safety", () => {
 
 	it("never turns an old reversed payment reference into a fresh payment", async () => {
 		const fixture = transactionFixture({
-			ap_supplier_invoices: [baseInvoice],
+			purchase_invoice: [baseInvoice],
 			ap_vouchers: [{ ...baseVoucher, status: "reversed" }],
 		})
 		const target = service(fixture)
@@ -298,7 +298,7 @@ describe("AP disbursement balance and retry safety", () => {
 
 	it("uses the locked current invoice balance, rejecting a stale concurrent overpayment", async () => {
 		const fixture = transactionFixture({
-			ap_supplier_invoices: [{ ...baseInvoice, amountPaid: "1100", balanceDue: "20" }],
+			purchase_invoice: [{ ...baseInvoice, amountPaid: "1100", balanceDue: "20" }],
 		})
 		const target = service(fixture)
 		await expect(
@@ -307,13 +307,13 @@ describe("AP disbursement balance and retry safety", () => {
 				"actor-a"
 			)
 		).rejects.toThrow("exceeds")
-		expect(fixture.locks).toEqual(["ap_supplier_invoices:update"])
+		expect(fixture.locks).toEqual(["purchase_invoice:update"])
 		expect(fixture.committed).toEqual([])
 	})
 
 	it("reuses an already-paid voucher for the same invoice and payment reference", async () => {
 		const fixture = transactionFixture({
-			ap_supplier_invoices: [{ ...baseInvoice, balanceDue: "0", amountPaid: "1120" }],
+			purchase_invoice: [{ ...baseInvoice, balanceDue: "0", amountPaid: "1120" }],
 			ap_vouchers: [{ ...baseVoucher, amount: "1120", status: "paid" }],
 		})
 		const target = service(fixture)
@@ -335,7 +335,7 @@ describe("AP disbursement balance and retry safety", () => {
 
 	it("rejects changed payment details on a reused reference", async () => {
 		const fixture = transactionFixture({
-			ap_supplier_invoices: [baseInvoice],
+			purchase_invoice: [baseInvoice],
 			ap_vouchers: [baseVoucher],
 		})
 		const target = service(fixture)
@@ -356,19 +356,19 @@ describe("AP disbursement balance and retry safety", () => {
 
 	it("locks invoice before voucher and ignores a duplicate payment submission", async () => {
 		const fixture = transactionFixture({
-			ap_supplier_invoices: [baseInvoice],
+			purchase_invoice: [baseInvoice],
 			ap_vouchers: [{ ...baseVoucher, status: "paid" }],
 		})
 		const target = service(fixture)
 		await target.payVoucher({ id: 9, amount: 100 }, "actor-a")
-		expect(fixture.locks).toEqual(["ap_supplier_invoices:update", "ap_vouchers:update"])
+		expect(fixture.locks).toEqual(["purchase_invoice:update", "ap_vouchers:update"])
 		expect(fixture.committed).toEqual([])
 		expect(target.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
 	})
 
 	it("validates a voucher payment against the balance read after locking", async () => {
 		const fixture = transactionFixture({
-			ap_supplier_invoices: [{ ...baseInvoice, balanceDue: "30" }],
+			purchase_invoice: [{ ...baseInvoice, balanceDue: "30" }],
 			ap_vouchers: [baseVoucher],
 		})
 		const target = service(fixture)
@@ -378,19 +378,19 @@ describe("AP disbursement balance and retry safety", () => {
 
 	it("does not reverse a paid voucher twice after reloading its locked status", async () => {
 		const fixture = transactionFixture({
-			ap_supplier_invoices: [baseInvoice],
+			purchase_invoice: [baseInvoice],
 			ap_vouchers: [{ ...baseVoucher, status: "reversed" }],
 		})
 		const target = service(fixture)
 		await target.reverseVoucher({ id: 9 }, "actor-a")
-		expect(fixture.locks).toEqual(["ap_supplier_invoices:update", "ap_vouchers:update"])
+		expect(fixture.locks).toEqual(["purchase_invoice:update", "ap_vouchers:update"])
 		expect(fixture.committed).toEqual([])
 		expect(target.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
 	})
 
 	it("writes a negative disbursement reversal even if a legacy original book link is missing", async () => {
 		const fixture = transactionFixture({
-			ap_supplier_invoices: [{ ...baseInvoice, amountPaid: "100", balanceDue: "1020" }],
+			purchase_invoice: [{ ...baseInvoice, amountPaid: "100", balanceDue: "1020" }],
 			ap_vouchers: [{ ...baseVoucher, status: "paid" }],
 		})
 		const target = service(fixture)
@@ -403,7 +403,7 @@ describe("AP disbursement balance and retry safety", () => {
 			vatRate: "0.120000",
 		})
 		expect(
-			fixture.committed.find(write => write.table === "ap_supplier_invoices")?.values
+			fixture.committed.find(write => write.table === "purchase_invoice")?.values
 		).toMatchObject({ amountPaid: "0.00", balanceDue: "1120.00" })
 	})
 
@@ -418,13 +418,13 @@ describe("AP disbursement balance and retry safety", () => {
 
 	it("blocks cancelling an invoice paid by a concurrent transaction before the lock", async () => {
 		const fixture = transactionFixture({
-			ap_supplier_invoices: [{ ...baseInvoice, amountPaid: "100", balanceDue: "1020" }],
+			purchase_invoice: [{ ...baseInvoice, amountPaid: "100", balanceDue: "1020" }],
 		})
 		const target = service(fixture)
 		await expect(target.cancelInvoice({ id: 7 }, "actor-a")).rejects.toThrow(
 			"reverse the voucher first"
 		)
-		expect(fixture.locks).toEqual(["ap_supplier_invoices:update"])
+		expect(fixture.locks).toEqual(["purchase_invoice:update"])
 		expect(fixture.committed).toEqual([])
 	})
 
@@ -442,7 +442,7 @@ describe("AP disbursement balance and retry safety", () => {
 describe("AP account and book accuracy", () => {
 	it("keeps a voucher's original document number when it is paid in a later year", async () => {
 		const fixture = transactionFixture({
-			ap_supplier_invoices: [baseInvoice],
+			purchase_invoice: [baseInvoice],
 			ap_vouchers: [{ ...baseVoucher, voucherNo: "DV-2020-000009" }],
 		})
 		const target = service(fixture)
@@ -488,7 +488,7 @@ describe("AP account and book accuracy", () => {
 
 describe("AP payment proof persistence and retry safety", () => {
 	it("saves verified proof on the voucher without changing the posted amount or payable balance", async () => {
-		const fixture = transactionFixture({ ap_supplier_invoices: [baseInvoice] })
+		const fixture = transactionFixture({ purchase_invoice: [baseInvoice] })
 		const target = service(fixture)
 		await target.createVoucher(
 			{
@@ -519,7 +519,7 @@ describe("AP payment proof persistence and retry safety", () => {
 			})
 		)
 		expect(
-			fixture.committed.find(write => write.table === "ap_supplier_invoices")?.values
+			fixture.committed.find(write => write.table === "purchase_invoice")?.values
 		).toMatchObject({ amountPaid: "100.00", balanceDue: "1020.00" })
 		expect(
 			fixture.committed.find(write => write.table === "looseleaf_source_documents")?.values
@@ -527,7 +527,7 @@ describe("AP payment proof persistence and retry safety", () => {
 	})
 
 	it("does not open a financial transaction if payment proof cannot be verified", async () => {
-		const fixture = transactionFixture({ ap_supplier_invoices: [baseInvoice] })
+		const fixture = transactionFixture({ purchase_invoice: [baseInvoice] })
 		const target = service(fixture)
 		await expect(
 			target.createVoucher(
@@ -561,7 +561,7 @@ describe("AP payment proof persistence and retry safety", () => {
 		it(`${operation} accepts identical proof retries and omission without rewriting saved proof or reposting`, async () => {
 			for (const retryProof of [paymentProof, {}]) {
 				const fixture = transactionFixture({
-					ap_supplier_invoices: [baseInvoice],
+					purchase_invoice: [baseInvoice],
 					ap_vouchers: [{ ...baseVoucher, ...paymentProof, status: "paid" }],
 				})
 				const target = service(fixture)
@@ -586,7 +586,7 @@ describe("AP payment proof persistence and retry safety", () => {
 					{ proofAttachmentFileName: "different-confirmation.pdf" },
 				]) {
 					const fixture = transactionFixture({
-						ap_supplier_invoices: [baseInvoice],
+						purchase_invoice: [baseInvoice],
 						ap_vouchers: [{ ...baseVoucher, ...paymentProof, status }],
 					})
 					const target = service(fixture)
@@ -600,7 +600,7 @@ describe("AP payment proof persistence and retry safety", () => {
 
 		it(`${operation} can attach proof once to an existing paid voucher without creating another payment`, async () => {
 			const fixture = transactionFixture({
-				ap_supplier_invoices: [baseInvoice],
+				purchase_invoice: [baseInvoice],
 				ap_vouchers: [{ ...baseVoucher, status: "paid" }],
 			})
 			const target = service(fixture)
@@ -617,7 +617,7 @@ describe("AP payment proof persistence and retry safety", () => {
 
 	it("pays an existing approved voucher with its proof metadata in the same transaction", async () => {
 		const fixture = transactionFixture({
-			ap_supplier_invoices: [baseInvoice],
+			purchase_invoice: [baseInvoice],
 			ap_vouchers: [baseVoucher],
 		})
 		const target = service(fixture)
@@ -628,13 +628,13 @@ describe("AP payment proof persistence and retry safety", () => {
 			)?.values
 		).toMatchObject({ ...paymentProof, amount: "100.00" })
 		expect(target.canonicalPosting.postWithinTransaction).toHaveBeenCalledTimes(1)
-		expect(fixture.locks).toEqual(["ap_supplier_invoices:update", "ap_vouchers:update"])
+		expect(fixture.locks).toEqual(["purchase_invoice:update", "ap_vouchers:update"])
 	})
 
 	it("returns saved proof metadata and nullable fields for historical vouchers", async () => {
 		for (const saved of [paymentProof, {}]) {
 			const fixture = transactionFixture({
-				ap_supplier_invoices: [{ id: 7, invoiceNo: "SUP-007", supplierId: null }],
+				purchase_invoice: [{ id: 7, invoiceNo: "SUP-007", supplierId: null }],
 			})
 			const target = service(fixture)
 			target.db = fixture.tx
@@ -730,7 +730,7 @@ describe("AP posting accounts and buyer VAT registration", () => {
 		)
 		expect(
 			fixture.committed.find(
-				write => write.table === "ap_supplier_invoices" && write.operation === "insert"
+				write => write.table === "purchase_invoice" && write.operation === "insert"
 			)?.values
 		).toMatchObject({ grossAmount: "1000.00", taxAmount: "120.00", totalAmount: "1120.00" })
 		expect(
@@ -769,7 +769,7 @@ describe("AP posting accounts and buyer VAT registration", () => {
 		}
 	)
 	it("settles the liability actually posted on the invoice when current mappings differ", async () => {
-		const fixture = transactionFixture({ ap_supplier_invoices: [baseInvoice] })
+		const fixture = transactionFixture({ purchase_invoice: [baseInvoice] })
 		const target = service(fixture)
 		target.accountMap.mockResolvedValue({ apControl: 999, cash: 10 })
 		await target.createVoucher(
@@ -788,7 +788,7 @@ describe("AP posting accounts and buyer VAT registration", () => {
 	})
 	it("reverses recorded VAT lines even after the buyer becomes NON-VAT and account mappings change", async () => {
 		const fixture = transactionFixture({
-			ap_supplier_invoices: [baseInvoice],
+			purchase_invoice: [baseInvoice],
 			gl_journal_entry_lines: [
 				{ accountCode: "5020", debit: "1000.00", credit: "0.00" },
 				{ accountCode: "1310", debit: "120.00", credit: "0.00" },
@@ -821,7 +821,7 @@ describe("AP posting accounts and buyer VAT registration", () => {
 		expect(query.sql).toContain('"company_id"')
 	})
 	it("reverses a NON-VAT purchase including nonrecoverable VAT as one historical cost credit", async () => {
-		const fixture = transactionFixture({ ap_supplier_invoices: [baseInvoice] })
+		const fixture = transactionFixture({ purchase_invoice: [baseInvoice] })
 		const target = service(fixture)
 		target.postedJournalLines.mockResolvedValue([
 			{ accountId: 5, debit: 1120, credit: 0, memo: "Cost" },
@@ -842,7 +842,7 @@ describe("AP posting accounts and buyer VAT registration", () => {
 
 it("reverses the original voucher accounts and amounts without using current settlement mappings", async () => {
 	const fixture = transactionFixture({
-		ap_supplier_invoices: [{ ...baseInvoice, amountPaid: "100.00" }],
+		purchase_invoice: [{ ...baseInvoice, amountPaid: "100.00" }],
 		ap_vouchers: [{ ...baseVoucher, status: "paid" }],
 	})
 	const target = service(fixture)
@@ -871,7 +871,7 @@ it.each(
 	].map(original => ({ original }))
 )("refuses to settle or reverse missing or unbalanced original journals", async ({ original }) => {
 	const fixture = transactionFixture({
-		ap_supplier_invoices: [baseInvoice],
+		purchase_invoice: [baseInvoice],
 		gl_journal_entry_lines: original,
 	})
 	const target = service(fixture)

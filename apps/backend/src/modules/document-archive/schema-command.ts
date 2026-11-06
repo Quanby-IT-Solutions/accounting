@@ -3,6 +3,7 @@ import { resolve } from "node:path"
 import { Pool } from "pg"
 
 import { databaseConnectionOptions } from "@repo/db/client"
+import { adaptInvoiceTableSql } from "@repo/db/invoice-schema"
 
 const migration = resolve(
 	__dirname,
@@ -111,7 +112,7 @@ export async function inspectDocumentArchiveSchema(pool: Pick<Pool, "query">) {
 	const guarded = await pool.query(
 		"SELECT p.prosrc FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid JOIN pg_namespace n ON n.oid=p.pronamespace WHERE t.tgrelid=to_regclass('public.transaction_documents') AND t.tgname='transaction_documents_immutable' AND t.tgenabled='O' AND t.tgtype=27 AND n.nspname='public' AND p.proname='protect_transaction_document_snapshot'"
 	)
-	const expectedBody = readFileSync(migration, "utf8")
+	const expectedBody = adaptInvoiceTableSql(readFileSync(migration, "utf8"))
 		.match(
 			/CREATE OR REPLACE FUNCTION public\.protect_transaction_document_snapshot\(\)[\s\S]*?AS \$guard\$([\s\S]*?)\$guard\$/
 		)?.[1]
@@ -150,7 +151,7 @@ export async function runDocumentArchiveSchemaCommand(
 		if (apply) {
 			if (before.status === "incompatible" && !before.validColumns)
 				throw new Error("DOCUMENT_SCHEMA_INCOMPATIBLE")
-			await pool.query(readFileSync(migration, "utf8"))
+			await pool.query(adaptInvoiceTableSql(readFileSync(migration, "utf8")))
 		}
 		const after = apply ? await inspectDocumentArchiveSchema(pool) : before
 		if (lost) throw new Error("DOCUMENT_SCHEMA_CONNECTION_LOST")

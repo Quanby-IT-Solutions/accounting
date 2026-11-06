@@ -7,6 +7,8 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import vm from "node:vm"
 
+import { adaptInvoiceTableSql } from "../../../packages/db/dist/invoice-schema.js"
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..")
 const require = createRequire(path.join(root, "apps/backend/package.json"))
 const { Client } = require("pg"),
@@ -38,6 +40,7 @@ function load(filename) {
 	modules.set(filename, module.exports)
 	const localRequire = name => {
 		if (name === "@repo/db/client") return { createDBClient: () => db }
+		if (name === "@repo/db/invoice-schema") return { adaptInvoiceTableSql }
 		if (name === "../s3/s3.service") return { S3Service: class {} }
 		if (name.endsWith("/qlegal-invoice-pdf"))
 			return { renderInvoicePdf: async () => Buffer.from("%PDF-1.7 synthetic") }
@@ -68,21 +71,23 @@ function load(filename) {
 try {
 	await client.query(`
  CREATE TABLE companies(id text PRIMARY KEY,legal_name text,trade_name text,business_address text,business_tax_regime text,tin text,invoice_number_digits integer);
- CREATE TABLE sales_invoices(id integer PRIMARY KEY,company_id text,branch_id integer,terminal_id integer,customer_id integer,invoice_no text,receipt_no text,transaction_no text,document_type text,status text,transaction_date timestamptz,net_amount numeric(16,2),gross_amount numeric(16,2),amount_paid numeric(16,2),balance_due numeric(16,2),sales_type text);
- CREATE TABLE sales_invoice_lines(id integer PRIMARY KEY,sales_invoice_id integer,line_no integer,description text,quantity numeric,unit_price numeric,net_amount numeric,tax_config_id integer);
+ CREATE TABLE sales_invoice(id integer PRIMARY KEY,company_id text,branch_id integer,terminal_id integer,customer_id integer,invoice_no text,receipt_no text,transaction_no text,document_type text,status text,transaction_date timestamptz,net_amount numeric(16,2),gross_amount numeric(16,2),amount_paid numeric(16,2),balance_due numeric(16,2),sales_type text);
+ CREATE TABLE sales_invoice_line(id integer PRIMARY KEY,sales_invoice_id integer,line_no integer,description text,quantity numeric,unit_price numeric,net_amount numeric,tax_config_id integer);
  CREATE TABLE sales_payments(id integer PRIMARY KEY,sales_invoice_id integer,status text,amount numeric(16,2),payment_method text,received_at timestamptz,ewallet_provider text,reference_no text);
  CREATE TABLE branches(id integer,company_id text);CREATE TABLE pos_terminals(id integer,branch_id integer);CREATE TABLE customers(id integer,company_id text);
  CREATE TABLE receipt_templates(company_id text,template_type text);CREATE TABLE system_provider_profile(id text);
  CREATE TABLE sales_discounts(sales_invoice_id integer);CREATE TABLE tax_configurations(id integer,tax_type text,company_id text);
  CREATE TABLE document_series(company_id text,document_type text,is_primary boolean,created_at timestamptz,start_no bigint,end_no bigint);
  INSERT INTO companies VALUES('company-1','Real Seller Inc','Real Seller','10 Main St','non_vat','123',6);
- INSERT INTO sales_invoices VALUES(1,'company-1',NULL,NULL,NULL,'000001','000001','TXN-1','sales_invoice','posted',now(),1000,1000,300,700,'credit');
- INSERT INTO sales_invoice_lines VALUES(1,1,1,'Service',1,1000,1000,NULL);
+ INSERT INTO sales_invoice VALUES(1,'company-1',NULL,NULL,NULL,'000001','000001','TXN-1','sales_invoice','posted',now(),1000,1000,300,700,'credit');
+ INSERT INTO sales_invoice_line VALUES(1,1,1,'Service',1,1000,1000,NULL);
  INSERT INTO sales_payments VALUES(7,1,'posted',300,'cash',now(),'{"amountTendered":"500.00","tenderType":"cash"}','PAYREF');
  `)
-	const migration = readFileSync(
-		path.join(root, "packages/db/src/migrations/20261103130000_transaction_document_archive.sql"),
-		"utf8"
+	const migration = adaptInvoiceTableSql(
+		readFileSync(
+			path.join(root, "packages/db/src/migrations/20261103130000_transaction_document_archive.sql"),
+			"utf8"
+		)
 	)
 	await client.query(migration)
 	await client.query(migration)

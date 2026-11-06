@@ -93,7 +93,7 @@ describe("explicit mirror schema command", () => {
 		})
 		for (const [query] of pool.query.mock.calls)
 			expect(query).not.toMatch(
-				/\b(?:users|companies|sales_invoices|storage_mirror_generations\s+WHERE)\b/
+				/\b(?:users|companies|sales_invoice|storage_mirror_generations\s+WHERE)\b/
 			)
 	})
 	it.each([
