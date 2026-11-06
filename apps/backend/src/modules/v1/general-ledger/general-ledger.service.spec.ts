@@ -132,7 +132,7 @@ describe("General ledger calendar-date filters", () => {
 		expectManilaWindow(selections[1]!)
 	})
 
-	it("the consolidated ledger and its exports use a complete calendar-day window", async () => {
+	it("the consolidated ledger uses a complete calendar-day window", async () => {
 		const { service, selections } = fixture()
 		await service.getAccountLedger({ dateFrom: "2026-10-17", dateTo: "2026-10-17" }, "actor")
 		expectManilaWindow(selections[0]!)
@@ -178,7 +178,7 @@ describe("historical manual reversal reporting", () => {
 		expectPostedMovements(selections[1]!)
 	})
 
-	it("uses the same posted/reversed scope in consolidated ledgers and exports", async () => {
+	it("uses the same posted/reversed scope in consolidated ledgers", async () => {
 		const { service, selections } = fixture()
 		await service.getAccountLedger({}, "actor")
 		expectPostedMovements(selections[0]!)

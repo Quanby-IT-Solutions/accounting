@@ -53,7 +53,7 @@ export function manualJournalPreset(source: ManualJournalSource, accounts: Accou
 	const cash = accountIdByCodes(accounts, ["1010", "1020"])
 	const receivable = accountIdByCodes(accounts, ["1120", "1100", "1210"])
 	const payable = accountIdByCodes(accounts, ["2110", "2000"])
-	const revenue = accountIdByCodes(accounts, ["4030", "4000", "4020"])
+	const revenue = accountIdByCodes(accounts, ["4000", "4010"])
 	const purchaseExpense = accountIdByCodes(accounts, ["5020", "5000", "5030"])
 
 	switch (source) {

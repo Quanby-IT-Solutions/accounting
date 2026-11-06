@@ -60,6 +60,11 @@ export type SetupRecord = {
 export type SetupLoadResult =
 	SetupRecord[] | { records: SetupRecord[]; managedFields?: Partial<SetupRecord> }
 
+export type SetupRecordsContext = {
+	records: SetupRecord[]
+	refreshRecords: () => Promise<SetupRecord[]>
+}
+
 export type SetupColumn = {
 	key: string
 	label: string
@@ -135,7 +140,7 @@ export type SetupModulePageProps = {
 	seedNotes: readonly string[]
 	linkedActions?: readonly { label: string; href: string; note: string }[]
 	formDescription?: string
-	beforeContent?: ReactNode
+	beforeContent?: ReactNode | ((context: SetupRecordsContext) => ReactNode)
 	profileLayout?: boolean
 	showOnboardingRecords?: boolean
 	responsiveTable?: boolean
@@ -352,6 +357,7 @@ export function SetupModulePage({
 	const [hasMounted, setHasMounted] = useState(false)
 	const [recordsLoading, setRecordsLoading] = useState(Boolean(initialLoad))
 	const profileReadSucceeded = useRef(!initialLoad)
+	const recordsLoadError = useRef<string | null>(null)
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [rows, setRows] = useState<SetupRecord[]>(() => (initialLoad ? [] : records))
 	const [managedFields, setManagedFields] = useState<Partial<SetupRecord>>({})
@@ -462,6 +468,9 @@ export function SetupModulePage({
 	}, [focusField, dialogMode, shortTitle])
 
 	function applyLoadResult(result: SetupLoadResult) {
+		const staleLoadError = recordsLoadError.current
+		recordsLoadError.current = null
+		if (staleLoadError) setFormError(current => (current === staleLoadError ? null : current))
 		if (Array.isArray(result)) {
 			setManagedFields({})
 			return result
@@ -477,6 +486,24 @@ export function SetupModulePage({
 		)
 		return result.records
 	}
+
+	async function refreshRecords() {
+		if (!initialLoad) throw new Error("Saved records cannot be reloaded on this page.")
+		if (mutationPending.current)
+			throw new Error("Another setup change is being saved. Retry loading the saved records.")
+		const revision = ++snapshotRevision.current
+		const loaded = await initialLoad()
+		if (mutationPending.current || revision !== snapshotRevision.current)
+			throw new Error("Setup changed while records were loading. Retry loading the saved records.")
+		const loadedRecords = applyLoadResult(loaded)
+		setRows(loadedRecords)
+		return loadedRecords
+	}
+
+	const renderedBeforeContent =
+		typeof beforeContent === "function"
+			? beforeContent({ records: rows, refreshRecords })
+			: beforeContent
 
 	function fieldValue(key: string, record: SetupRecord) {
 		return fieldByKey.get(key)?.readOnly && Object.hasOwn(managedFields, key)
@@ -525,7 +552,11 @@ export function SetupModulePage({
 				}
 			})
 			.catch(error => {
-				if (active) setFormError(error instanceof Error ? error.message : "Unable to load records.")
+				if (active) {
+					const message = error instanceof Error ? error.message : "Unable to load records."
+					recordsLoadError.current = message
+					setFormError(message)
+				}
 			})
 			.finally(() => {
 				if (active) setRecordsLoading(false)
@@ -1687,7 +1718,9 @@ export function SetupModulePage({
 							</div>
 						</div>
 
-						{beforeContent ? <div className="px-5 pt-5 md:px-7">{beforeContent}</div> : null}
+						{renderedBeforeContent ? (
+							<div className="px-5 pt-5 md:px-7">{renderedBeforeContent}</div>
+						) : null}
 
 						{!showOnboardingRecords && profileLayout && formSections.length ? (
 							renderProfileForm(`onboarding-${shortTitle}`, true)
@@ -2001,7 +2034,7 @@ export function SetupModulePage({
 			}
 		>
 			<div className="space-y-4">
-				{beforeContent}
+				{renderedBeforeContent}
 				{!profileLayout && summaryMetrics.length > 0 ? (
 					<section
 						aria-label={`${shortTitle} overview`}

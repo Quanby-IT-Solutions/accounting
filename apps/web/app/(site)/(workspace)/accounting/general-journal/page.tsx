@@ -87,7 +87,12 @@ function formatDate(value: string | null | undefined) {
 	if (!value) return "—"
 	const parsed = new Date(value)
 	if (Number.isNaN(parsed.getTime())) return value
-	return parsed.toLocaleDateString("en-PH", { year: "numeric", month: "short", day: "2-digit" })
+	return parsed.toLocaleDateString("en-PH", {
+		timeZone: "Asia/Manila",
+		year: "numeric",
+		month: "short",
+		day: "2-digit",
+	})
 }
 
 function formatSourceModule(value: string | null | undefined) {
@@ -208,6 +213,7 @@ export default function GeneralJournalPage() {
 	)
 
 	const entries = useMemo(() => entriesQuery.data ?? [], [entriesQuery.data])
+	const entriesUnavailable = entriesQuery.isError && entriesQuery.data === undefined
 	const periods = useMemo(() => periodsQuery.data ?? [], [periodsQuery.data])
 	const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data])
 	const sourceDocuments = useMemo(
@@ -411,7 +417,7 @@ export default function GeneralJournalPage() {
 						: undefined,
 					createdById: userId,
 				})
-				toast.success("Manual journal entry created.")
+				toast.success("Journal draft saved. Review and post it when ready for the ledger.")
 			}
 			setIsCreateOpen(false)
 		} catch (error) {
@@ -453,7 +459,7 @@ export default function GeneralJournalPage() {
 
 	const description = "Review source-document postings and manage manual journal entries."
 
-	if (entriesQuery.isLoading) {
+	if (entriesQuery.isLoading && entriesQuery.data === undefined) {
 		return (
 			<PsmsModulePage title="General Journal" description={description}>
 				<ModuleLoadingSkeleton />
@@ -469,7 +475,16 @@ export default function GeneralJournalPage() {
 				<div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
 					<EJournalExportButton />
 					{canWriteAccounting ? (
-						<Button size="sm" onClick={openCreate}>
+						<Button
+							size="sm"
+							onClick={openCreate}
+							disabled={
+								accountsQuery.isLoading ||
+								periodsQuery.isLoading ||
+								accountsQuery.isError ||
+								periodsQuery.isError
+							}
+						>
 							New Journal
 						</Button>
 					) : (
@@ -481,15 +496,59 @@ export default function GeneralJournalPage() {
 			}
 		>
 			<div className="space-y-4">
-				<FinanceSummaryStrip
-					variant="cards"
-					items={[
-						{ label: "Total Entries", value: metrics.total },
-						{ label: "Posted", value: metrics.posted },
-						{ label: "Draft / For Review", value: metrics.pending },
-						{ label: "Reversed", value: metrics.reversed },
-					]}
-				/>
+				{entriesQuery.isError ? (
+					<div
+						role="alert"
+						className="border-destructive/30 bg-background flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4 text-sm"
+					>
+						<p>
+							{entriesUnavailable
+								? "Journal entries could not be loaded."
+								: "Journal entries could not be refreshed. Showing the last loaded records."}
+						</p>
+						<Button
+							variant="outline"
+							size="sm"
+							onClick={() => void entriesQuery.refetch()}
+							disabled={entriesQuery.isFetching}
+						>
+							Retry journal entries
+						</Button>
+					</div>
+				) : null}
+				{[
+					{ label: "company accounts", query: accountsQuery },
+					{ label: "posting periods", query: periodsQuery },
+				]
+					.filter(item => item.query.isError)
+					.map(item => (
+						<div
+							key={item.label}
+							role="alert"
+							className="border-destructive/30 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4 text-sm"
+						>
+							<p>The {item.label} could not be loaded. Reload them before preparing a journal.</p>
+							<Button
+								variant="outline"
+								size="sm"
+								onClick={() => void item.query.refetch()}
+								disabled={item.query.isFetching}
+							>
+								Retry {item.label}
+							</Button>
+						</div>
+					))}
+				{!entriesUnavailable ? (
+					<FinanceSummaryStrip
+						variant="cards"
+						items={[
+							{ label: "Total Entries", value: metrics.total },
+							{ label: "Posted", value: metrics.posted },
+							{ label: "Draft / For Review", value: metrics.pending },
+							{ label: "Reversed", value: metrics.reversed },
+						]}
+					/>
+				) : null}
 
 				<div className="space-y-4">
 					<div>
@@ -499,7 +558,11 @@ export default function GeneralJournalPage() {
 							search={search}
 							onSearchChange={setSearch}
 							placeholder="Reference, period, description, or source"
-							countLabel={`${visibleEntries.length} journal entries`}
+							countLabel={
+								entriesUnavailable
+									? "Journal records unavailable"
+									: `${visibleEntries.length} journal entries`
+							}
 							onReset={
 								search || statusFilter !== "All" || generatedOnly
 									? () => {
@@ -527,7 +590,7 @@ export default function GeneralJournalPage() {
 									<SelectContent>
 										{STATUS_FILTERS.map(status => (
 											<SelectItem key={status} value={status}>
-												{status} ({statusCount(status)})
+												{status} ({entriesUnavailable ? "—" : statusCount(status)})
 											</SelectItem>
 										))}
 									</SelectContent>
@@ -574,7 +637,13 @@ export default function GeneralJournalPage() {
 									</TableRow>
 								</TableHeader>
 								<TableBody>
-									{visibleEntries.length === 0 ? (
+									{entriesUnavailable ? (
+										<TableRow>
+											<TableCell colSpan={8} className="text-muted-foreground h-32 text-center">
+												Journal records are unavailable.
+											</TableCell>
+										</TableRow>
+									) : visibleEntries.length === 0 ? (
 										<TableRow>
 											<TableCell colSpan={8} className="text-muted-foreground h-32 text-center">
 												No journal entries match the current filters.
@@ -656,19 +725,21 @@ export default function GeneralJournalPage() {
 									)}
 								</TableBody>
 							</Table>
-							<div className="border-t p-3">
-								<ModulePagination
-									page={Math.min(page, totalPages)}
-									totalPages={totalPages}
-									totalItems={visibleEntries.length}
-									onPageChange={setPage}
-									pageSize={pageSize}
-									onPageSizeChange={size => {
-										setPageSize(size)
-										setPage(1)
-									}}
-								/>
-							</div>
+							{!entriesUnavailable ? (
+								<div className="border-t p-3">
+									<ModulePagination
+										page={Math.min(page, totalPages)}
+										totalPages={totalPages}
+										totalItems={visibleEntries.length}
+										onPageChange={setPage}
+										pageSize={pageSize}
+										onPageSizeChange={size => {
+											setPageSize(size)
+											setPage(1)
+										}}
+									/>
+								</div>
+							) : null}
 						</div>
 					</div>
 				</div>
@@ -799,7 +870,7 @@ export default function GeneralJournalPage() {
 										Edit
 									</Button>
 								)}
-								{detail.status === "Draft" && (
+								{canWriteAccounting && detail.status === "Draft" && (
 									<Button
 										size="sm"
 										variant="outline"
@@ -809,33 +880,37 @@ export default function GeneralJournalPage() {
 										Submit for Review
 									</Button>
 								)}
-								{(detail.status === "Draft" || detail.status === "For Review") && (
-									<Button
-										size="sm"
-										onClick={() => handlePost(detail)}
-										disabled={postMutation.isPending}
-									>
-										Post
-									</Button>
-								)}
-								{detail.status === "Posted" && detail.isManual && !detail.reversedEntryId && (
-									<div className="flex w-full flex-wrap items-center gap-2">
-										<Input
-											value={reverseReason}
-											onChange={e => setReverseReason(e.target.value)}
-											placeholder="Reversal reason (optional)"
-											className="h-8 max-w-xs"
-										/>
+								{canWriteAccounting &&
+									(detail.status === "Draft" || detail.status === "For Review") && (
 										<Button
 											size="sm"
-											variant="outline"
-											onClick={() => handleReverse(detail)}
-											disabled={reverseMutation.isPending}
+											onClick={() => handlePost(detail)}
+											disabled={postMutation.isPending}
 										>
-											Reverse
+											Post
 										</Button>
-									</div>
-								)}
+									)}
+								{canWriteAccounting &&
+									detail.status === "Posted" &&
+									detail.isManual &&
+									!detail.reversedEntryId && (
+										<div className="flex w-full flex-wrap items-center gap-2">
+											<Input
+												value={reverseReason}
+												onChange={e => setReverseReason(e.target.value)}
+												placeholder="Reversal reason (optional)"
+												className="h-8 max-w-xs"
+											/>
+											<Button
+												size="sm"
+												variant="outline"
+												onClick={() => handleReverse(detail)}
+												disabled={reverseMutation.isPending}
+											>
+												Reverse
+											</Button>
+										</div>
+									)}
 								{detail.status === "Posted" || detail.status === "Reversed" ? (
 									<span className="text-muted-foreground text-xs">
 										{detail.isManual
@@ -932,6 +1007,19 @@ export default function GeneralJournalPage() {
 												</option>
 											))}
 										</select>
+										{sourceDocumentsQuery.isError ? (
+											<p role="alert" className="text-destructive text-xs">
+												Source records could not be loaded.{" "}
+												<Button
+													variant="outline"
+													size="sm"
+													onClick={() => void sourceDocumentsQuery.refetch()}
+													disabled={sourceDocumentsQuery.isFetching}
+												>
+													Retry source records
+												</Button>
+											</p>
+										) : null}
 										{selectedSourceDocument ? (
 											<p className="text-xs font-medium text-[#204888] dark:text-blue-300">
 												{formatCurrency(sourceDocumentAmount(selectedSourceDocument))} was applied

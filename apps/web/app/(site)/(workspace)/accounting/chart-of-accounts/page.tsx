@@ -83,7 +83,7 @@ export default function ChartOfAccountsPage() {
 			setupStep="accounts"
 			prefix="COA"
 			records={[]}
-			beforeContent={
+			beforeContent={({ records, refreshRecords }) =>
 				regime === "unconfigured" ? (
 					<p role="status" className="text-muted-foreground text-sm">
 						{error ??
@@ -92,6 +92,8 @@ export default function ChartOfAccountsPage() {
 				) : (
 					<SetupPresetPanel
 						module="accounts"
+						savedRecords={records}
+						onApplied={refreshRecords}
 						title={nonVat ? "NON-VAT chart of accounts" : "Standard chart of accounts"}
 						description={
 							nonVat

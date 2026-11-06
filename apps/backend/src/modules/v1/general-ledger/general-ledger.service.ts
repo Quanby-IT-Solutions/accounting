@@ -20,7 +20,6 @@ import {
 	glPeriods,
 	looseleafSourceDocuments,
 	posTerminals,
-	users,
 } from "@repo/db/schema"
 
 import {
@@ -59,6 +58,10 @@ type AccountLedgerOutput = V1Outputs["glAccountBalances"]["ledger"]
 type AccountLedgerInput = V1Inputs["glAccountBalances"]["ledger"]
 type LedgerLineOutput = AccountLedgerOutput["lines"][number]
 type SourceTrace = LedgerLineOutput["source"]
+type LedgerReadResult = {
+	ledger: AccountLedgerOutput
+	periodByEntry: Map<number, string>
+}
 
 type LedgerExportOutput = V1Outputs["glLedger"]["export"]
 type LedgerExportInput = V1Inputs["glLedger"]["export"]
@@ -1140,8 +1143,21 @@ export class GeneralLedgerService {
 
 	async getAccountLedger(input: AccountLedgerInput, actorId: string): Promise<AccountLedgerOutput> {
 		const companyId = await this.resolveUserCompanyId(actorId)
+		return (await this.readCompanyAccountLedger(input, companyId)).ledger
+	}
+
+	private async readCompanyAccountLedger(
+		input: AccountLedgerInput,
+		companyId: string,
+		options: { includeBeginningBalance?: boolean } = {}
+	): Promise<LedgerReadResult> {
+		const period = input.periodId ? await this.getPeriodRow(input.periodId) : null
+		if (period?.companyId && period.companyId !== companyId)
+			throw new BadRequestException(
+				"The selected period is outside the authenticated company workspace."
+			)
 		if (!input.accountId && !input.accountCode) {
-			return this.getAllAccountsLedger(input, companyId)
+			return this.getAllAccountsLedger(input, companyId, period)
 		}
 
 		const account = await this.getChartAccountRowForLedger(input, companyId)
@@ -1149,7 +1165,6 @@ export class GeneralLedgerService {
 		const normalBalance = this.resolveNormalBalance(account.normalBalance, account.classification)
 		const sign = normalBalance === "debit" ? 1 : -1
 
-		const period = input.periodId ? await this.getPeriodRow(input.periodId) : null
 		const dimensionConditions = [
 			eq(glJournalEntries.companyId, companyId),
 			input.sourceModule ? eq(glJournalEntries.sourceModule, input.sourceModule) : undefined,
@@ -1163,7 +1178,7 @@ export class GeneralLedgerService {
 
 		// Beginning balance: net posted movement on this account strictly before the window.
 		let beginningBalance = 0
-		if (input.dateFrom) {
+		if (input.dateFrom && options.includeBeginningBalance !== false) {
 			const priorRows = await this.db
 				.select({
 					debit: glJournalEntryLines.debitAmount,
@@ -1202,6 +1217,7 @@ export class GeneralLedgerService {
 				lineId: glJournalEntryLines.id,
 				entryId: glJournalEntries.id,
 				entryDate: glJournalEntries.entryDate,
+				period: glJournalEntries.period,
 				referenceNo: glJournalEntries.referenceNo,
 				description: glJournalEntries.description,
 				accountCode: financeChartAccounts.accountCode,
@@ -1277,26 +1293,29 @@ export class GeneralLedgerService {
 		const hasImbalanceWarning = endingBalance < -0.009 && netMovement < -0.009
 
 		return {
-			accountId: account.id,
-			accountCode: account.accountCode,
-			title: account.title,
-			classification: account.classification,
-			normalBalance,
-			beginningBalance: beginningBalance.toFixed(2),
-			totalDebit: totalDebit.toFixed(2),
-			totalCredit: totalCredit.toFixed(2),
-			endingBalance: endingBalance.toFixed(2),
-			hasImbalanceWarning,
-			lines,
+			ledger: {
+				accountId: account.id,
+				accountCode: account.accountCode,
+				title: account.title,
+				classification: account.classification,
+				normalBalance,
+				beginningBalance: beginningBalance.toFixed(2),
+				totalDebit: totalDebit.toFixed(2),
+				totalCredit: totalCredit.toFixed(2),
+				endingBalance: endingBalance.toFixed(2),
+				hasImbalanceWarning,
+				lines,
+			},
+			periodByEntry: new Map(lineRows.map(row => [row.entryId, row.period])),
 		}
 	}
 
 	private async getAllAccountsLedger(
 		input: AccountLedgerInput,
-		companyId: string
-	): Promise<AccountLedgerOutput> {
+		companyId: string,
+		period: PeriodRow | null
+	): Promise<LedgerReadResult> {
 		await this.syncFinanceChartAccountsFromPrimaryChart(companyId)
-		const period = input.periodId ? await this.getPeriodRow(input.periodId) : null
 		const conditions = [
 			inArray(glJournalEntries.status, ["Posted", "Reversed"]),
 			eq(glJournalEntries.companyId, companyId),
@@ -1320,6 +1339,7 @@ export class GeneralLedgerService {
 				lineId: glJournalEntryLines.id,
 				entryId: glJournalEntries.id,
 				entryDate: glJournalEntries.entryDate,
+				period: glJournalEntries.period,
 				referenceNo: glJournalEntries.referenceNo,
 				description: glJournalEntries.description,
 				accountCode: financeChartAccounts.accountCode,
@@ -1389,44 +1409,31 @@ export class GeneralLedgerService {
 		})
 
 		return {
-			accountId: 0,
-			accountCode: "ALL",
-			title: "All Accounts",
-			classification: null,
-			normalBalance: "debit",
-			beginningBalance: "0.00",
-			totalDebit: totalDebit.toFixed(2),
-			totalCredit: totalCredit.toFixed(2),
-			endingBalance: runningBalance.toFixed(2),
-			hasImbalanceWarning: false,
-			lines,
+			ledger: {
+				accountId: 0,
+				accountCode: "ALL",
+				title: "All Accounts",
+				classification: null,
+				normalBalance: "debit",
+				beginningBalance: "0.00",
+				totalDebit: totalDebit.toFixed(2),
+				totalCredit: totalCredit.toFixed(2),
+				endingBalance: runningBalance.toFixed(2),
+				hasImbalanceWarning: false,
+				lines,
+			},
+			periodByEntry: new Map(lineRows.map(row => [row.entryId, row.period])),
 		}
 	}
 
 	async exportLedger(input: LedgerExportInput, actorId: string): Promise<LedgerExportOutput> {
 		const companyId = await this.resolveUserCompanyId(actorId)
-		const account =
-			input.accountId || input.accountCode
-				? await this.getChartAccountRowForLedger(input, companyId)
-				: null
-		const accountId = account?.id
-		// Always restrict exports to posted activity for the selected filters.
-		const entries = await this.listJournalEntries(
-			{
-				status: "Posted",
-				accountId,
-				periodId: input.periodId,
-				fiscalYear: input.fiscalYear,
-				dateFrom: input.dateFrom,
-				dateTo: input.dateTo,
-				sourceModule: input.sourceModule,
-				branchId: input.branchId,
-				terminalId: input.terminalId,
-				customerId: input.customerId,
-				supplierId: input.supplierId,
-			},
-			actorId
-		)
+		// Export the same selected posted movements as the ledger, never whole
+		// matching journals (which also contain the other accounts' counterpart lines).
+		const { ledger, periodByEntry } = await this.readCompanyAccountLedger(input, companyId, {
+			includeBeginningBalance: false,
+		})
+		const accountId = ledger.accountId || null
 
 		const header = [
 			"Reference No",
@@ -1451,32 +1458,30 @@ export class GeneralLedgerService {
 		}
 
 		const rows: string[] = [header.join(",")]
-		for (const entry of entries) {
-			const sourceDocument = [entry.source.sourceDocumentType, entry.source.sourceDocumentId]
+		for (const line of ledger.lines) {
+			const sourceDocument = [line.source.sourceDocumentType, line.source.sourceDocumentId]
 				.filter(Boolean)
 				.join(" #")
-			for (const line of entry.lines) {
-				rows.push(
-					[
-						entry.referenceNo,
-						entry.entryDate,
-						entry.period,
-						line.accountCode,
-						line.accountTitle,
-						entry.description,
-						line.debitAmount,
-						line.creditAmount,
-						entry.source.sourceModule,
-						sourceDocument,
-						entry.source.branchName,
-						entry.source.terminalCode,
-						entry.source.customerName,
-						entry.source.supplierName,
-					]
-						.map(escape)
-						.join(",")
-				)
-			}
+			rows.push(
+				[
+					line.referenceNo,
+					line.entryDate,
+					periodByEntry.get(line.entryId) ?? "",
+					line.accountCode,
+					line.accountTitle,
+					line.description,
+					line.debit,
+					line.credit,
+					line.source.sourceModule,
+					sourceDocument,
+					line.source.branchName,
+					line.source.terminalCode,
+					line.source.customerName,
+					line.source.supplierName,
+				]
+					.map(escape)
+					.join(",")
+			)
 		}
 
 		const rowCount = rows.length - 1
@@ -1486,7 +1491,8 @@ export class GeneralLedgerService {
 		// Audit the export with the filter set used, so reviews can trace who pulled what.
 		try {
 			await this.db.insert(auditLogs).values({
-				userId: input.exportedById ?? null,
+				companyId,
+				userId: actorId,
 				action: "export",
 				module: "general-ledger",
 				entityName: "General Ledger Export",
@@ -1494,12 +1500,16 @@ export class GeneralLedgerService {
 				activity: `Exported ${rowCount} ledger line(s).`,
 				newValues: {
 					accountId: accountId ?? null,
-					accountCode: input.accountCode ?? account?.accountCode ?? null,
+					accountCode: accountId ? ledger.accountCode : null,
 					periodId: input.periodId ?? null,
 					fiscalYear: input.fiscalYear ?? null,
 					dateFrom: input.dateFrom ?? null,
 					dateTo: input.dateTo ?? null,
 					sourceModule: input.sourceModule ?? null,
+					branchId: input.branchId ?? null,
+					terminalId: input.terminalId ?? null,
+					customerId: input.customerId ?? null,
+					supplierId: input.supplierId ?? null,
 					rowCount,
 				},
 				createdAt: generatedAt,

@@ -212,11 +212,40 @@ export const PrefillBirFormSchema = z.object({
 	branchId: z.number().int().positive().optional(),
 	reportRunId: z.number().int().positive().optional(),
 })
+export const Bir1701SourceReviewSchema = z.object({
+	kind: z.literal("posted_annual_ledger"),
+	companyId: z.string(),
+	filingYear: FilingYearSchema,
+	periodStart: DateSchema,
+	periodEnd: DateSchema,
+	generatedAt: DateTimeSchema,
+	status: z.enum(["available", "empty", "blocked"]),
+	entryCount: z.number().int().nonnegative(),
+	lineCount: z.number().int().nonnegative(),
+	sourceHash: z.string(),
+	accountTotals: z.array(
+		z.object({
+			accountCode: z.string(),
+			accountName: z.string(),
+			accountType: z.string(),
+			debit: z.string(),
+			credit: z.string(),
+		})
+	),
+	bookRevenue: z.string(),
+	bookContraRevenue: z.string(),
+	bookExpenses: z.string(),
+	bookNetIncome: z.string(),
+	unresolvedFields: z.array(z.object({ field: z.string(), reason: z.string() })),
+	warnings: z.array(z.string()),
+})
+export type Bir1701SourceReview = z.infer<typeof Bir1701SourceReviewSchema>
 export const BirFormPrefillSchema = z.object({
 	supported: z.boolean(),
 	reason: z.string().nullable(),
 	reportRun: BirReportRunSchema.nullable(),
 	formData: JsonObjectSchema,
+	sourceReview: Bir1701SourceReviewSchema.optional(),
 })
 
 export type SupportedBirReportType = z.infer<typeof SupportedBirReportTypeSchema>
