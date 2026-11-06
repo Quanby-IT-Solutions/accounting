@@ -184,6 +184,8 @@ export function validateBir2551QForm(data: Bir2551QFormData) {
 	const errors: Record<string, string> = {}
 	if (!/^(0[1-9]|1[0-2])$/.test(data.yearEndedMonth))
 		errors.yearEndedMonth = "Enter a two-digit month."
+	else if (data.periodType === "calendar" && data.yearEndedMonth !== "12")
+		errors.yearEndedMonth = "Calendar-year returns must end in December (12)."
 	if (!/^\d{4}$/.test(data.yearEndedYear)) errors.yearEndedYear = "Enter a four-digit year."
 	if (!/^\d{14}$/.test(data.taxpayerTin))
 		errors.taxpayerTin = "Enter the 14-digit TIN and branch code."

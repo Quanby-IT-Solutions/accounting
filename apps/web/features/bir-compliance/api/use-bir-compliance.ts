@@ -19,9 +19,15 @@ export function use2550QPreviewQuery(
 }
 
 export function useBirReportsQuery(input?: V1Inputs["birReports"]["list"], enabled = true) {
-	return useQuery(
-		orpc.birReports.list.queryOptions({ input: input ?? {}, enabled, staleTime: 30_000 })
-	)
+	const { session, isLoading } = useAuth()
+	const actorId = session?.user?.id
+	const options = orpc.birReports.list.queryOptions({ input: input ?? {}, staleTime: 30_000 })
+	return useQuery({
+		...options,
+		// Reports must stay isolated when a different account signs in on this device.
+		queryKey: [...options.queryKey, { actorId: actorId ?? null }],
+		enabled: enabled && !isLoading && Boolean(actorId),
+	})
 }
 
 export function useBirReportQuery(id: number | null) {

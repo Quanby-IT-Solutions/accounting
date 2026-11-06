@@ -25,10 +25,21 @@ export function generateStaticParams() {
 	return BIR_FORM_CATALOG.map(form => ({ formSlug: form.slug }))
 }
 
-export default async function BirFormPage({ params }: { params: Promise<{ formSlug: string }> }) {
+export default async function BirFormPage({
+	params,
+	searchParams,
+}: {
+	params: Promise<{ formSlug: string }>
+	searchParams?: Promise<{ reportRunId?: string | string[] }>
+}) {
 	const { formSlug } = await params
 	if (!isBirFormSlug(formSlug)) notFound()
 	const state = await getSetupCompletionState()
+	const rawReportId = (await searchParams)?.reportRunId
+	const parsedReportId =
+		typeof rawReportId === "string" && /^\d+$/.test(rawReportId) ? Number(rawReportId) : undefined
+	const initialReportRunId =
+		parsedReportId && Number.isSafeInteger(parsedReportId) ? parsedReportId : undefined
 	if (
 		!getCompanyBirFormGroups(state.registeredBirForms ?? []).some(group =>
 			group.forms.some(form => form.slug === formSlug)
@@ -37,13 +48,15 @@ export default async function BirFormPage({ params }: { params: Promise<{ formSl
 		notFound()
 	return (
 		<>
-			<BirDeadlinePreview formType={getBirFormCatalogEntry(formSlug).formNo} />
-			{renderWorkspace(formSlug)}
+			{formSlug !== "2551q" && (
+				<BirDeadlinePreview formType={getBirFormCatalogEntry(formSlug).formNo} />
+			)}
+			{renderWorkspace(formSlug, initialReportRunId)}
 		</>
 	)
 }
 
-function renderWorkspace(formSlug: BirFormSlug) {
+function renderWorkspace(formSlug: BirFormSlug, initialReportRunId?: number) {
 	if (formSlug === "1702-ex") return <Bir1702ExWorkspace />
 	if (formSlug === "1702-mx") return <Bir1702MxWorkspace />
 	if (formSlug === "1702-rt") return <Bir1702RtWorkspace />
@@ -56,7 +69,7 @@ function renderWorkspace(formSlug: BirFormSlug) {
 		)
 	}
 	if (formSlug === "2550q") return <Bir2550QWorkspace />
-	if (formSlug === "2551q") return <Bir2551QWorkspace />
+	if (formSlug === "2551q") return <Bir2551QWorkspace initialReportRunId={initialReportRunId} />
 
 	return <BirFormsWorkspace formSlug={formSlug} />
 }

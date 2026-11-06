@@ -2,6 +2,7 @@ import { PgDialect } from "drizzle-orm/pg-core"
 
 import { BIR_FORM_CODES } from "@repo/contracts/bir-filing"
 import { createDBClient } from "@repo/db/client"
+import { birReportRuns, taxConfigurations } from "@repo/db/schema"
 
 import { EJournalService } from "../e-journal/e-journal.service"
 import { BirComplianceService } from "./bir-compliance.service"
@@ -36,15 +37,21 @@ function fixture(responses: unknown[][] = []) {
 	}
 	updateBuilder.set.mockReturnValue(updateBuilder)
 	updateBuilder.where.mockReturnValue(updateBuilder)
-	jest.mocked(createDBClient).mockReturnValue({
+	const db = {
 		select,
 		update: jest.fn().mockReturnValue(updateBuilder),
-	} as unknown as ReturnType<typeof createDBClient>)
-	return { service: new BirComplianceService(), selections, select, updateBuilder }
+	}
+	jest.mocked(createDBClient).mockReturnValue(db as unknown as ReturnType<typeof createDBClient>)
+	return { service: new BirComplianceService(), selections, select, updateBuilder, db }
 }
 type Internals = {
 	writeAudit: () => Promise<void>
-	resolveWorkspace: () => Promise<{ companyId: string; branchId: null; userName: string }>
+	resolveWorkspace: () => Promise<{
+		companyId: string
+		branchId: null
+		userName: string
+		quanbyBirAdmin?: boolean
+	}>
 	getCompany: () => Promise<Record<string, unknown>>
 	resolveBranch: () => Promise<null>
 	loadPostedBooks: (
@@ -622,99 +629,205 @@ describe("BIR generation and prefill validation", () => {
 		).rejects.toThrow(/complete calendar quarter/)
 		expect(select).not.toHaveBeenCalled()
 	})
-	it.each(["2026-09-30", null])(
-		"accepts a rule starting on the quarter's first date and ending %s",
-		async effectiveTo => {
-			const { service } = fixture([
-				[
-					{
-						id: 93,
-						code: "NONVAT-3",
-						rate: "0.0300",
-						isDefault: true,
-						effectiveFrom: new Date("2026-07-01T00:00:00.000Z"),
-						effectiveTo: effectiveTo ? new Date(`${effectiveTo}T00:00:00.000Z`) : null,
-					},
-				],
-				[{ id: 23 }],
-			])
-			const internals = service as unknown as Internals
-			jest
-				.spyOn(internals, "resolveWorkspace")
-				.mockResolvedValue({ companyId: "company-a", branchId: null, userName: "Actor" })
-			jest.spyOn(internals, "getCompany").mockResolvedValue({
-				businessTaxRegime: "non_vat",
-				registeredTaxTypes: [{ formType: "2551Q", filingStartDate: "2024-01-01" }],
+})
+
+describe("2551Q registered-period liability", () => {
+	const quarter = { periodStart: "2026-07-01", periodEnd: "2026-09-30" }
+	const rule = {
+		id: 87,
+		code: "NONVAT",
+		rate: "0.0000",
+		isDefault: false,
+		effectiveFrom: new Date("2026-09-27T00:00:00.000Z"),
+		effectiveTo: null as Date | null,
+	}
+	const registered = [{ formType: "2551Q", filingStartDate: "2019-03-11" }]
+	const source = {
+		...book,
+		grossAmount: "1000.00",
+		vatRate: "0.0000",
+		taxComponents: {
+			vatableNet: "0.00",
+			exempt: "1000.00",
+			zeroRated: "0.00",
+			vat: "0.00",
+			percentageTaxable: "1000.00",
+		},
+	}
+	function nonVatFixture({
+		configs = [rule],
+		registrations = registered as unknown,
+		books = [source] as Array<Record<string, unknown>>,
+		regime = "non_vat",
+		admin = false,
+	} = {}) {
+		const f = fixture()
+		const readTables: unknown[] = []
+		f.select.mockImplementation(() => {
+			const query = selection([])
+			query.from.mockImplementation(table => {
+				readTables.push(table)
+				if (table === taxConfigurations) return selection(configs)
+				if (table === birReportRuns) return query
+				throw new Error("Unexpected generation table")
 			})
-			jest.spyOn(internals, "resolveBranch").mockResolvedValue(null)
-			jest.spyOn(internals, "loadPostedBooks").mockResolvedValue([])
-			const getReport = jest.spyOn(service, "getReport").mockResolvedValue({ id: 23 } as never)
-			await expect(
-				service.generateReport(
-					{ reportType: "2551Q", periodStart: "2026-07-01", periodEnd: "2026-09-30" },
-					"actor"
-				)
-			).resolves.toEqual({ id: 23 })
-			expect(getReport).toHaveBeenCalledWith(23, "actor")
+			return query
+		})
+		const internals = f.service as unknown as Internals
+		jest.spyOn(internals, "resolveWorkspace").mockResolvedValue({
+			companyId: "company-a",
+			branchId: null,
+			userName: "Actor",
+			quanbyBirAdmin: admin,
+		})
+		jest.spyOn(internals, "getCompany").mockResolvedValue({
+			businessTaxRegime: regime,
+			registeredTaxTypes: registrations,
+		})
+		jest.spyOn(internals, "resolveBranch").mockResolvedValue(null)
+		const loadBooks = jest.spyOn(internals, "loadPostedBooks").mockResolvedValue(books)
+		const values = jest.fn().mockReturnValue({
+			returning: jest.fn().mockResolvedValue([{ id: 23 }]),
+		})
+		const transaction = jest.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
+			callback({ insert: jest.fn().mockReturnValue({ values }) })
+		)
+		Object.assign(f.db, { transaction })
+		jest.spyOn(f.service, "getReport").mockResolvedValue({ id: 23 } as never)
+		const generate = (period = quarter) =>
+			f.service.generateReport({ reportType: "2551Q", ...period }, "actor")
+		return { ...f, generate, values, transaction, readTables, loadBooks }
+	}
+
+	it.each([
+		["2026-07-01", "2026-09-30", "3.0000", "30.00"],
+		["2023-04-01", "2023-06-30", "1.0000", "10.00"],
+	])(
+		"uses registration and posted sales for %s to %s",
+		async (periodStart, periodEnd, percentageTaxRate, percentageTaxDue) => {
+			const { generate, values, readTables, db } = nonVatFixture()
+			await expect(generate({ periodStart, periodEnd })).resolves.toEqual({ id: 23 })
+			expect(values.mock.calls[0]![0].summary).toEqual(
+				expect.objectContaining({
+					grossTaxableSales: "1000.00",
+					percentageTaxRate,
+					percentageTaxDue,
+					percentageTaxAtc: "PT010",
+					registrationStartDate: "2019-03-11",
+					percentageTaxBasis: "section-116-v1",
+				})
+			)
+			expect(values.mock.calls[0]![0].summary).not.toHaveProperty("taxConfigurationId")
+			expect(readTables).toEqual([birReportRuns])
+			expect(db.update).not.toHaveBeenCalled()
 		}
 	)
-	it("does not silently apply a present-day tax configuration to a historical quarter", async () => {
-		const { service } = fixture([
-			[
-				{
-					id: 1,
-					rate: "0.0300",
-					isDefault: true,
-					effectiveFrom: new Date("2025-01-01"),
-					effectiveTo: null,
-				},
-			],
-		])
-		const internals = service as unknown as Internals
-		jest
-			.spyOn(internals, "resolveWorkspace")
-			.mockResolvedValue({ companyId: "company-a", branchId: null, userName: "Actor" })
-		jest.spyOn(internals, "getCompany").mockResolvedValue({
-			businessTaxRegime: "non_vat",
-			registeredTaxTypes: [{ formType: "2551Q", filingStartDate: "2024-01-01" }],
+
+	it.each(["2026-09-27", "2026-10-27"])(
+		"does not backdate or require invoice rule %s for historical Q3",
+		async effectiveFrom => {
+			const config = { ...rule, effectiveFrom: new Date(`${effectiveFrom}T00:00:00.000Z`) }
+			const before = { ...config }
+			const { generate, values, readTables, db } = nonVatFixture({ configs: [config] })
+			await expect(generate()).resolves.toEqual({ id: 23 })
+			expect(values.mock.calls[0]![0].summary.percentageTaxDue).toBe("30.00")
+			expect(config).toEqual(before)
+			expect(readTables).not.toContain(taxConfigurations)
+			expect(db.update).not.toHaveBeenCalled()
+		}
+	)
+
+	it.each([
+		{ configs: [] },
+		{ configs: [rule, { ...rule, id: 88, code: "OTHER", isDefault: true }] },
+	])(
+		"does not require unique current invoice codes for a registered quarter: %p",
+		async ({ configs }) => {
+			const { generate, values, readTables } = nonVatFixture({ configs })
+			await generate()
+			expect(values.mock.calls[0]![0].summary.percentageTaxDue).toBe("30.00")
+			expect(readTables).not.toContain(taxConfigurations)
+		}
+	)
+
+	it("supports a nil Q3 return without changing a code entered September 27", async () => {
+		const { generate, values, readTables } = nonVatFixture({ books: [] })
+		await generate()
+		expect(values.mock.calls[0]![0].summary).toMatchObject({
+			sourceCount: 0,
+			grossTaxableSales: "0.00",
+			percentageTaxDue: "0.00",
+			registrationStartDate: "2019-03-11",
 		})
-		jest.spyOn(internals, "resolveBranch").mockResolvedValue(null)
-		jest.spyOn(internals, "loadPostedBooks").mockResolvedValue([])
-		await expect(
-			service.generateReport(
-				{ reportType: "2551Q", periodStart: "2023-04-01", periodEnd: "2023-06-30" },
-				"actor"
-			)
-		).rejects.toThrow(/effective throughout/)
+		expect(readTables).toEqual([birReportRuns])
 	})
-	it("rejects an invalid legal-period percentage-tax rate instead of generating a wrong liability", async () => {
-		const { service } = fixture([
-			[
+
+	it.each([
+		{ registrations: [{ formType: "2551Q" }] },
+		{ registrations: [{ formType: "2551Q", filingStartDate: "invalid" }] },
+		{ registrations: [{ formType: "2551Q", filingStartDate: "2026-02-30" }] },
+		{ registrations: [...registered, { formType: "2551Q", filingStartDate: "2020-01-01" }] },
+	])(
+		"fails closed for missing or conflicting registration dates: %p",
+		async ({ registrations }) => {
+			const { generate, transaction, loadBooks } = nonVatFixture({ registrations })
+			await expect(generate()).rejects.toThrow(
+				/unambiguous registered filing start date in Company Profile/
+			)
+			expect(loadBooks).not.toHaveBeenCalled()
+			expect(transaction).not.toHaveBeenCalled()
+		}
+	)
+
+	it.each(["2026-07-02", "2026-09-27", "2026-10-01"])(
+		"requires manual first-period review for actual registration %s",
+		async filingStartDate => {
+			const { generate, transaction } = nonVatFixture({
+				registrations: [{ formType: "2551Q", filingStartDate }],
+			})
+			await expect(generate()).rejects.toThrow(/actual registration.*first or short-period/)
+			expect(transaction).not.toHaveBeenCalled()
+		}
+	)
+
+	it("accepts registration on the quarter's first day and identical canonical duplicates", async () => {
+		const { generate } = nonVatFixture({
+			registrations: [
+				{ formType: "2551Q", filingStartDate: "2026-07-01" },
+				{ formType: "2551-q", filingStartDate: "2026-07-01" },
+			],
+		})
+		await expect(generate()).resolves.toEqual({ id: 23 })
+	})
+
+	it.each([false, true])(
+		"never invents a registration for an unregistered company, admin=%s",
+		async admin => {
+			const { generate, transaction } = nonVatFixture({ registrations: [], admin })
+			await expect(generate()).rejects.toThrow(
+				admin ? /registered filing start date/ : /not registered/
+			)
+			expect(transaction).not.toHaveBeenCalled()
+		}
+	)
+
+	it("retains VAT-registration eligibility checks", async () => {
+		const { generate, transaction } = nonVatFixture({ regime: "vat" })
+		await expect(generate()).rejects.toThrow(/only to companies configured as Non-VAT/)
+		expect(transaction).not.toHaveBeenCalled()
+	})
+
+	it("rejects VAT-bearing posted sales regardless of current invoice configuration", async () => {
+		const { generate, transaction } = nonVatFixture({
+			books: [
 				{
-					id: 1,
-					rate: "0.0300",
-					isDefault: true,
-					effectiveFrom: new Date("2020-01-01"),
-					effectiveTo: null,
+					...source,
+					taxComponents: { ...source.taxComponents, vat: "20.00" },
 				},
 			],
-		])
-		const internals = service as unknown as Internals
-		jest
-			.spyOn(internals, "resolveWorkspace")
-			.mockResolvedValue({ companyId: "company-a", branchId: null, userName: "Actor" })
-		jest.spyOn(internals, "getCompany").mockResolvedValue({
-			businessTaxRegime: "non_vat",
-			registeredTaxTypes: [{ formType: "2551Q", filingStartDate: "2024-01-01" }],
 		})
-		jest.spyOn(internals, "resolveBranch").mockResolvedValue(null)
-		jest.spyOn(internals, "loadPostedBooks").mockResolvedValue([])
-		await expect(
-			service.generateReport(
-				{ reportType: "2551Q", periodStart: "2023-04-01", periodEnd: "2023-06-30" },
-				"actor"
-			)
-		).rejects.toThrow(/verified 1% rate/)
+		await expect(generate()).rejects.toThrow(/cannot include sales with output VAT/)
+		expect(transaction).not.toHaveBeenCalled()
 	})
 })
 

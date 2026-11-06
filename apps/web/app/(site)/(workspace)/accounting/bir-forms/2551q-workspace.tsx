@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
@@ -19,21 +19,33 @@ import {
 } from "@/core/components/ui/select"
 import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import { getBirFormCatalogEntry } from "@/features/accounting-fmis/bir-form-catalog"
+import {
+	useBirReportsQuery,
+	type BirReport,
+} from "@/features/bir-compliance/api/use-bir-compliance"
 import { useBirFormWorkspace } from "@/features/bir-compliance/api/use-bir-form-workspace"
 import { useValidatedBirSource } from "@/features/bir-compliance/api/use-validated-bir-source"
 import {
-	birCalendarQuarterPeriods,
+	Bir2551QDeadlines,
+	format2551QDate,
+} from "@/features/bir-compliance/components/bir-2551q-deadlines"
+import {
+	create2551QPeriod,
+	isSame2551QPeriod,
+	latestCompleted2551QPeriod,
+	parse2551QYear,
+} from "@/features/bir-compliance/lib/2551q-period"
+import {
 	birFormFilingPeriod,
 	hasInvalidDraftFields,
 } from "@/features/bir-compliance/lib/form-draft"
 
+import { useSetupProgress } from "../components/setup-onboarding-context"
 import { TableSkeletonRows } from "../components/table-skeleton-rows"
 import { Bir2551QFormModal } from "./2551q-form-modal"
 import {
-	calculateBir2551Q,
 	createBlankBir2551QForm,
 	formatMoney,
-	quarterLabel,
 	validateBir2551QForm,
 	type Bir2551QFormData,
 } from "./2551q-model"
@@ -41,8 +53,8 @@ import {
 	BIR_2551Q_OVERLAY_REVISION,
 	BIR_2551Q_TEMPLATE_URL,
 	buildFilledBir2551Q,
+	loadBir2551QTemplate,
 	pdf2551QBlobFromBytes,
-	pdf2551QDataUrlFromBytes,
 } from "./2551q-pdf"
 
 type Bir2551QRecord = {
@@ -52,6 +64,8 @@ type Bir2551QRecord = {
 	data: Bir2551QFormData
 	status: string
 	reportRunId: number | null
+	periodStart: string | null
+	periodEnd: string | null
 }
 
 type BusinessTaxRegime = "loading" | "unconfigured" | "vat" | "non_vat"
@@ -77,8 +91,17 @@ function quarterPeriod(
 	return { periodStart, periodEnd }
 }
 
-export function Bir2551QWorkspace() {
+export function Bir2551QWorkspace({ initialReportRunId }: { initialReportRunId?: number } = {}) {
+	const { state: setupState } = useSetupProgress()
 	const meta = getBirFormCatalogEntry("2551q")
+	const reportsQuery = useBirReportsQuery({ reportType: "2551Q" })
+	const reports = useMemo(
+		() => (reportsQuery.data ?? []).filter(report => report.reportType === "2551Q"),
+		[reportsQuery.data]
+	)
+	const [selectedReportId, setSelectedReportId] = useState<number | null>(null)
+	const [reportLinkError, setReportLinkError] = useState<string | null>(null)
+	const handledReportLink = useRef<number | null>(null)
 	const { persistDraft, prefillMutation, persistedRecords, recordsQuery, isSaving } =
 		useBirFormWorkspace("2551Q", true)
 	const [form, setForm] = useState(() => createBlankBir2551QForm())
@@ -89,41 +112,105 @@ export function Bir2551QWorkspace() {
 	const [reportRunId, setReportRunId] = useState<number | null>(null)
 	const [generating, setGenerating] = useState(false)
 	const [template, setTemplate] = useState<ArrayBuffer | null>(null)
-	const [preview, setPreview] = useState(BIR_2551Q_TEMPLATE_URL)
+	const [templatePreview, setTemplatePreview] = useState("")
+	const [templateRetry, setTemplateRetry] = useState(0)
+	const [preview, setPreview] = useState("")
 	const [previewError, setPreviewError] = useState<string | null>(null)
+	const [templateLoadError, setTemplateLoadError] = useState<string | null>(null)
 	const [taxRegime, setTaxRegime] = useState<BusinessTaxRegime>("loading")
+	const [companyProfileError, setCompanyProfileError] = useState<string | null>(null)
+	const [profileRetry, setProfileRetry] = useState(0)
 	const preparationRequest = useRef(0)
-	const returnPeriods = birCalendarQuarterPeriods()
-	const [returnPeriodKey, setReturnPeriodKey] = useState(() => returnPeriods[1]!.key)
-	const selectedPeriod =
-		returnPeriods.find(period => period.key === returnPeriodKey) ?? returnPeriods[1]!
-	const records: Bir2551QRecord[] = persistedRecords.map(record => ({
-		id: record.id,
-		branchId: record.branchId,
-		formNo: record.formNumber,
-		data: asBir2551QFormData(record.formData),
-		status: record.status,
-		reportRunId: record.reportRunId,
-	}))
-	const selectedRecord = records.find(record => {
-		if (record.branchId !== null) return false
-		try {
-			const period = quarterPeriod(record.data)
-			return (
-				period.periodStart === selectedPeriod.periodStart &&
-				period.periodEnd === selectedPeriod.periodEnd
-			)
-		} catch {
-			return false
-		}
-	})
+	const modalCompany = useRef(setupState.companyId)
+	const [initialPeriod] = useState(() => latestCompleted2551QPeriod())
+	const [returnYear, setReturnYear] = useState(() => String(initialPeriod.year))
+	const [returnQuarter, setReturnQuarter] = useState(initialPeriod.quarter)
+	const [locality, setLocality] = useState("")
+	const [preparationError, setPreparationError] = useState<string | null>(null)
+	const parsedYear = parse2551QYear(returnYear)
+	const selectedPeriod = parsedYear === null ? null : create2551QPeriod(parsedYear, returnQuarter)
+	const records: Bir2551QRecord[] = useMemo(
+		() =>
+			persistedRecords.map(record => {
+				let periodStart = record.periodStart
+				let periodEnd = record.periodEnd
+				const raw = record.formData
+				if (
+					periodStart === null &&
+					periodEnd === null &&
+					parse2551QYear(String(raw.yearEndedYear ?? "")) !== null &&
+					["first", "second", "third", "fourth"].includes(String(raw.quarter)) &&
+					["calendar", "fiscal"].includes(String(raw.periodType)) &&
+					/^(0?[1-9]|1[0-2])$/.test(String(raw.yearEndedMonth ?? "")) &&
+					(raw.periodType !== "calendar" || Number(raw.yearEndedMonth) === 12)
+				) {
+					try {
+						;({ periodStart, periodEnd } = quarterPeriod(raw as Bir2551QFormData))
+					} catch {
+						/* Leave incomplete legacy periods for review. */
+					}
+				}
+				return {
+					id: record.id,
+					branchId: record.branchId,
+					formNo: record.formNumber,
+					data: asBir2551QFormData(record.formData),
+					status: record.status,
+					reportRunId: record.reportRunId,
+					periodStart,
+					periodEnd,
+				}
+			}),
+		[persistedRecords]
+	)
+	const availableReports = reports.filter(
+		report =>
+			report.status !== "voided" &&
+			report.branchId === null &&
+			selectedPeriod !== null &&
+			isSame2551QPeriod(report.periodStart, report.periodEnd, selectedPeriod)
+	)
+	const selectedReport =
+		availableReports.find(report => report.id === selectedReportId) ??
+		(availableReports.length === 1 ? availableReports[0] : undefined)
+
 	const editingRecord = editingId ? records.find(record => record.id === editingId) : undefined
+	const isReadOnly =
+		taxRegime !== "non_vat" ||
+		Boolean(companyProfileError) ||
+		Boolean(editingRecord && !["draft", "generated"].includes(editingRecord.status))
+	const preparationRequired = reportRunId === null && editingId === null
+	const deadlinePeriod =
+		selectedPeriod && editingRecord?.periodStart && editingRecord.periodEnd
+			? {
+					...selectedPeriod,
+					label: `${editingRecord.data.periodType === "fiscal" ? "FY " : ""}${editingRecord.data.yearEndedYear} · Q${["first", "second", "third", "fourth"].indexOf(editingRecord.data.quarter) + 1}`,
+					periodStart: editingRecord.periodStart,
+					periodEnd: editingRecord.periodEnd,
+				}
+			: selectedPeriod
 	const sourceGuard = useValidatedBirSource(open ? reportRunId : null, "2551Q")
 	const [realtimeRevision, setRealtimeRevision] = useState(0)
 	useRealtimeRefresh(() => setRealtimeRevision(value => value + 1))
 
 	useEffect(() => {
+		if (modalCompany.current === setupState.companyId) return
+		modalCompany.current = setupState.companyId
+		preparationRequest.current += 1
+		handledReportLink.current = null
+		setOpen(false)
+		setEditingId(null)
+		setReportRunId(null)
+		setSelectedReportId(null)
+		setPreparationError(null)
+		setReportLinkError(null)
+		setForm(createBlankBir2551QForm())
+		setPreview(templatePreview)
+	}, [setupState.companyId, templatePreview])
+
+	useEffect(() => {
 		let active = true
+		setCompanyProfileError(null)
 		void fetch("/api/setup/module-records?module=company-profile", { cache: "no-store" })
 			.then(async response => {
 				if (!response.ok) throw new Error("Unable to load Company Profile.")
@@ -132,81 +219,171 @@ export function Bir2551QWorkspace() {
 			.then(payload => {
 				if (active) setTaxRegime(normalizeTaxRegime(payload.records?.[0]?.businessTaxRegime))
 			})
-			.catch(() => {
-				if (active) setTaxRegime("unconfigured")
+			.catch(error => {
+				if (active) {
+					setTaxRegime("loading")
+					setCompanyProfileError(
+						error instanceof Error ? error.message : "Unable to load Company Profile."
+					)
+				}
 			})
 		return () => {
 			active = false
 		}
-	}, [realtimeRevision])
+	}, [realtimeRevision, setupState.companyId, profileRetry])
 
 	useEffect(() => {
 		let active = true
-		void fetch(BIR_2551Q_TEMPLATE_URL)
-			.then(response => {
-				if (!response.ok) throw new Error("The BIR Form 2551Q template could not be loaded.")
-				return response.arrayBuffer()
-			})
+		const controller = new AbortController()
+		let blankUrl = ""
+		setTemplate(null)
+		setTemplatePreview("")
+		setPreview("")
+		setPreviewError(null)
+		setTemplateLoadError(null)
+		void loadBir2551QTemplate(controller.signal)
 			.then(bytes => {
-				if (active) setTemplate(bytes)
+				if (!active) return
+				blankUrl = URL.createObjectURL(pdf2551QBlobFromBytes(new Uint8Array(bytes)))
+				setTemplate(bytes)
+				setTemplatePreview(blankUrl)
+				setPreview(blankUrl)
 			})
 			.catch(error => {
 				if (active)
-					setPreviewError(error instanceof Error ? error.message : "Template load failed.")
+					setTemplateLoadError(
+						error instanceof Error
+							? error.message
+							: "Template load failed. Reload the PDF preview to try again."
+					)
 			})
 		return () => {
 			active = false
+			controller.abort()
+			if (blankUrl) URL.revokeObjectURL(blankUrl)
 		}
-	}, [])
+	}, [templateRetry])
 
 	useEffect(() => {
-		if (!open || !template) return
-		if (!sourceGuard.ready) {
-			setPreview(BIR_2551Q_TEMPLATE_URL)
+		if (!open || !template || !templatePreview) return
+		if (!sourceGuard.ready || preparationRequired) {
+			setPreview(templatePreview)
 			return
 		}
 		let active = true
+		let filledUrl = ""
 		const timer = window.setTimeout(() => {
 			void buildFilledBir2551Q(form, template)
 				.then(bytes => {
 					if (active) {
-						setPreview(pdf2551QDataUrlFromBytes(bytes))
+						filledUrl = URL.createObjectURL(pdf2551QBlobFromBytes(bytes))
+						setPreview(filledUrl)
 						setPreviewError(null)
 					}
 				})
 				.catch(error => {
-					if (active) setPreviewError(error instanceof Error ? error.message : "Preview failed.")
+					if (active) {
+						setPreview(templatePreview)
+						setPreviewError(
+							error instanceof Error
+								? error.message
+								: "Preview failed. Reload the PDF template and try again."
+						)
+					}
 				})
 		}, 180)
 		return () => {
 			active = false
 			window.clearTimeout(timer)
+			if (filledUrl) URL.revokeObjectURL(filledUrl)
 		}
-	}, [form, open, template, BIR_2551Q_OVERLAY_REVISION, sourceGuard.ready])
+	}, [
+		form,
+		open,
+		template,
+		templatePreview,
+		preparationRequired,
+		BIR_2551Q_OVERLAY_REVISION,
+		sourceGuard.ready,
+	])
 
-	async function createForm(refresh = false) {
+	function changeReturnPeriod(year: string, quarter: number) {
+		if (editingId !== null || isSaving || generating) return
+		preparationRequest.current += 1
+		setSelectedReportId(null)
+		setReturnYear(year)
+		setReturnQuarter(quarter)
+		setReportRunId(null)
+		setPreparationError(null)
+		setPreviewError(null)
+		setPreview(templatePreview)
+		setForm({
+			...createBlankBir2551QForm(),
+			periodType: "calendar",
+			yearEndedMonth: "12",
+			yearEndedYear: year,
+			quarter: (["first", "second", "third", "fourth"] as const)[quarter - 1]!,
+		})
+	}
+
+	function openCreate() {
+		const period = latestCompleted2551QPeriod()
+		preparationRequest.current += 1
+		setSelectedReportId(null)
+		setEditingId(null)
+		setReportRunId(null)
+		setPreparationError(null)
+		setPreviewError(null)
+		setReturnYear(String(period.year))
+		setReturnQuarter(period.quarter)
+		setForm({
+			...createBlankBir2551QForm(),
+			yearEndedYear: String(period.year),
+			quarter: (["first", "second", "third", "fourth"] as const)[period.quarter - 1]!,
+		})
+		setPreview(templatePreview)
+		setOpen(true)
+	}
+
+	async function loadSelectedReport() {
+		const report =
+			reportRunId !== null ? reports.find(item => item.id === reportRunId) : selectedReport
+		if (
+			!report ||
+			report.status === "voided" ||
+			report.branchId !== null ||
+			companyProfileError ||
+			prefillMutation.isPending ||
+			isSaving ||
+			generating ||
+			recordsQuery.isError
+		)
+			return
 		if (taxRegime !== "non_vat") {
-			toast.error("Automatic 2551Q preparation requires a Non-VAT company registration.")
+			toast.error("Form 2551Q preparation requires a Non-VAT company registration.")
 			return
 		}
-		if (prefillMutation.isPending) return
-		const request = ++preparationRequest.current
-		const period = selectedPeriod
-		const existing = selectedRecord
-		if (existing && (!refresh || !["draft", "generated"].includes(existing.status))) {
+		const existing = records.find(
+			record => record.reportRunId === report.id && record.status !== "voided"
+		)
+		if (existing && editingId !== existing.id) {
 			editForm(existing)
+			setSelectedReportId(report.id)
 			return
 		}
+		if (existing && !["draft", "generated"].includes(existing.status)) return
+		const request = ++preparationRequest.current
+		setPreparationError(null)
 		try {
 			const result = await prefillMutation.mutateAsync({
 				formType: "2551Q",
-				periodStart: period.periodStart,
-				periodEnd: period.periodEnd,
+				reportRunId: report.id,
+				periodStart: report.periodStart,
+				periodEnd: report.periodEnd,
 			})
 			if (request !== preparationRequest.current) return
-			if (!result.supported || !result.reportRun) {
-				throw new Error(result.reason ?? "Unable to generate the percentage-tax return.")
-			}
+			if (!result.supported || !result.reportRun || result.reportRun.id !== report.id)
+				throw new Error(result.reason ?? "The selected BIR report could not be loaded.")
 			const sourceKeys = [
 				"periodType",
 				"yearEndedMonth",
@@ -214,48 +391,123 @@ export function Bir2551QWorkspace() {
 				"quarter",
 				"scheduleRows",
 			]
+			const preserveDraft = reportRunId === report.id
 			const data = asBir2551QFormData(
-				existing
+				preserveDraft
 					? {
-							...structuredClone(existing.data),
+							...structuredClone(form),
 							...Object.fromEntries(sourceKeys.map(key => [key, result.formData[key]])),
 						}
 					: result.formData
 			)
-			if (hasInvalidDraftFields(data, validateBir2551QForm(data))) {
+			if (hasInvalidDraftFields(data, validateBir2551QForm(data)))
 				toast.warning(
 					"Review the highlighted automatically filled details before saving this draft.",
 					{ position: "top-center" }
 				)
-			}
-			if (Number(result.reportRun.summary.sourceCount ?? 0) === 0) {
+			if (Number(result.reportRun.summary.sourceCount ?? 0) === 0)
 				toast.warning(
-					"No posted source records were found for this quarter. Verify your books and any nil-filing obligation before completing this return.",
+					"This report contains no posted source records. Verify any nil-filing obligation before completing the return.",
 					{ duration: 10000 }
 				)
-			}
 			setForm(data)
 			setEditingId(existing?.id ?? null)
-			setReportRunId(result.reportRun.id)
-			setPreview(BIR_2551Q_TEMPLATE_URL)
-			setOpen(true)
+			setReportRunId(report.id)
+			setSelectedReportId(report.id)
+			setPreview(templatePreview)
 		} catch (error) {
 			if (request !== preparationRequest.current) return
-			toast.error(error instanceof Error ? error.message : "Unable to generate the 2551Q draft.")
+			const message =
+				error instanceof Error ? error.message : "Unable to load the selected 2551Q report."
+			setPreparationError(message)
+			toast.error(message)
 		}
 	}
 
-	function editForm(record: Bir2551QRecord) {
-		preparationRequest.current += 1
-		setForm(structuredClone(record.data))
-		setEditingId(record.id)
-		setReportRunId(record.reportRunId)
-		setPreview(BIR_2551Q_TEMPLATE_URL)
-		setOpen(true)
-	}
+	const editForm = useCallback(
+		(record: Bir2551QRecord) => {
+			preparationRequest.current += 1
+			setForm(structuredClone(record.data))
+			setEditingId(record.id)
+			setReportRunId(record.reportRunId)
+			setReturnYear(record.data.yearEndedYear)
+			setReturnQuarter(
+				Math.max(1, ["first", "second", "third", "fourth"].indexOf(record.data.quarter) + 1)
+			)
+			setPreparationError(null)
+			setPreviewError(null)
+			setPreview(templatePreview)
+			setOpen(true)
+		},
+		[templatePreview]
+	)
+
+	const openReportSelection = useCallback(
+		(report: BirReport) => {
+			const existing = records.find(
+				record => record.reportRunId === report.id && record.status !== "voided"
+			)
+			setSelectedReportId(report.id)
+			setReportLinkError(null)
+			if (existing) {
+				editForm(existing)
+				return
+			}
+			preparationRequest.current += 1
+			const year = report.periodEnd.slice(0, 4)
+			const quarter = Math.ceil(Number(report.periodStart.slice(5, 7)) / 3)
+			setReturnYear(year)
+			setReturnQuarter(quarter)
+			setEditingId(null)
+			setReportRunId(null)
+			setPreparationError(null)
+			setPreviewError(null)
+			setForm({
+				...createBlankBir2551QForm(),
+				yearEndedYear: year,
+				quarter: (["first", "second", "third", "fourth"] as const)[quarter - 1]!,
+			})
+			setPreview(templatePreview)
+			setOpen(true)
+		},
+		[records, editForm, templatePreview]
+	)
+
+	useEffect(() => {
+		if (
+			!initialReportRunId ||
+			handledReportLink.current === initialReportRunId ||
+			reportsQuery.isPending ||
+			reportsQuery.isError ||
+			recordsQuery.isPending ||
+			recordsQuery.isError
+		)
+			return
+		handledReportLink.current = initialReportRunId
+		const report = reports.find(item => item.id === initialReportRunId)
+		if (!report || report.status === "voided" || report.branchId !== null) {
+			setReportLinkError(
+				"This 2551Q report is unavailable or is not a non-voided consolidated report for this company."
+			)
+			return
+		}
+		openReportSelection(report)
+	}, [
+		initialReportRunId,
+		reports,
+		reportsQuery.isPending,
+		reportsQuery.isError,
+		recordsQuery.isPending,
+		recordsQuery.isError,
+		openReportSelection,
+	])
 
 	async function save() {
 		if (isSaving) return
+		if (preparationRequired || prefillMutation.isPending) {
+			toast.error("Load a generated BIR report before saving this form.")
+			return
+		}
 		if (taxRegime !== "non_vat") {
 			toast.error("Saved percentage-tax returns are read-only for this company registration.")
 			return
@@ -302,6 +554,10 @@ export function Bir2551QWorkspace() {
 	}
 
 	async function download() {
+		if (preparationRequired || prefillMutation.isPending) {
+			toast.error("Load a generated BIR report before downloading this form.")
+			return
+		}
 		if (Object.keys(validateBir2551QForm(form)).length) {
 			toast.error("Correct the highlighted 2551Q fields before downloading.", {
 				position: "top-center",
@@ -328,21 +584,260 @@ export function Bir2551QWorkspace() {
 		}
 	}
 
-	const filtered = records.filter(record => {
-		if (status !== "all" && record.status !== status) return false
+	const filtered = reports.filter(report => {
+		if (status !== "all" && report.status !== status) return false
 		const needle = search.trim().toLowerCase()
 		return (
-			!needle || `${record.formNo} ${JSON.stringify(record.data)}`.toLowerCase().includes(needle)
+			!needle ||
+			`BIR 2551Q #${report.id} ${report.periodStart} ${report.periodEnd} ${report.status}`
+				.toLowerCase()
+				.includes(needle)
 		)
 	})
 
-	const isEligible = taxRegime === "non_vat"
+	const isEligible = taxRegime === "non_vat" && !companyProfileError
 	const setupRequired = taxRegime === "unconfigured"
+
+	const preparationControls = open ? (
+		<div className="space-y-4">
+			<section aria-label="2551Q return period" className="space-y-3 rounded-xl border p-4 sm:p-5">
+				<h2 className="font-semibold">Return period</h2>
+				{editingRecord ? (
+					<div className="space-y-2">
+						<p className="font-medium">{deadlinePeriod?.label ?? "Saved return"}</p>
+						<p>
+							{editingRecord.periodStart && editingRecord.periodEnd
+								? `${format2551QDate(editingRecord.periodStart)} – ${format2551QDate(editingRecord.periodEnd)}`
+								: "Period needs review"}
+						</p>
+						<p className="text-muted-foreground text-sm">
+							This saved form keeps its report period. Create a new form to choose another quarter.
+						</p>
+					</div>
+				) : (
+					<>
+						<div className="grid items-end gap-3 sm:grid-cols-2">
+							<div className="space-y-1.5">
+								<Label htmlFor="percentage-return-year">Year</Label>
+								<Input
+									id="percentage-return-year"
+									inputMode="numeric"
+									maxLength={4}
+									value={returnYear}
+									aria-invalid={parsedYear === null}
+									aria-describedby={parsedYear === null ? "percentage-year-error" : undefined}
+									disabled={
+										Boolean(editingId) || prefillMutation.isPending || isSaving || generating
+									}
+									onChange={event => {
+										changeReturnPeriod(event.target.value, returnQuarter)
+									}}
+								/>
+							</div>
+							<div className="space-y-1.5">
+								<Label htmlFor="percentage-return-quarter">Quarter</Label>
+								<Select
+									value={String(returnQuarter)}
+									onValueChange={value => {
+										if (!value) return
+										changeReturnPeriod(returnYear, Number(value))
+									}}
+									disabled={
+										Boolean(editingId) || prefillMutation.isPending || isSaving || generating
+									}
+								>
+									<SelectTrigger
+										id="percentage-return-quarter"
+										className="w-full"
+										aria-label="2551Q return quarter"
+									>
+										<SelectValue>
+											{
+												[
+													"Q1 — January to March",
+													"Q2 — April to June",
+													"Q3 — July to September",
+													"Q4 — October to December",
+												][returnQuarter - 1]
+											}
+										</SelectValue>
+									</SelectTrigger>
+									<SelectContent>
+										{[
+											"Q1 — January to March",
+											"Q2 — April to June",
+											"Q3 — July to September",
+											"Q4 — October to December",
+										].map((label, index) => (
+											<SelectItem key={index} value={String(index + 1)}>
+												{label}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+							<Button
+								variant="outline"
+								disabled={Boolean(editingId) || prefillMutation.isPending || isSaving || generating}
+								onClick={() => {
+									const period = latestCompleted2551QPeriod()
+									changeReturnPeriod(String(period.year), period.quarter)
+								}}
+							>
+								Latest completed quarter
+							</Button>
+						</div>
+						{selectedPeriod ? (
+							<p className="text-muted-foreground text-sm">
+								{format2551QDate(selectedPeriod.periodStart)} –{" "}
+								{format2551QDate(selectedPeriod.periodEnd)}. This period is used for the deadline,
+								source books, and this form.
+							</p>
+						) : (
+							<p id="percentage-year-error" role="alert" className="text-destructive text-sm">
+								Enter a four-digit year between 1900 and 9999.
+							</p>
+						)}
+						{selectedPeriod?.isInProgress && (
+							<p
+								role="status"
+								className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950/30 dark:text-amber-100"
+							>
+								This quarter is still in progress. You can prepare a working draft; refresh it after
+								quarter-end before completing your return.
+							</p>
+						)}
+						{selectedPeriod?.isFuture && (
+							<p role="status" className="text-muted-foreground text-sm">
+								This quarter has not started. You can check its scheduled deadline; draft creation
+								becomes available when the quarter starts.
+							</p>
+						)}
+						<p className="text-muted-foreground text-sm">
+							Changing the period clears the unsaved form. Load its BIR report again before saving.
+						</p>
+					</>
+				)}
+			</section>
+			<Bir2551QDeadlines
+				period={deadlinePeriod}
+				revision={realtimeRevision}
+				fiscalYearEndMonth={form.periodType === "fiscal" ? Number(form.yearEndedMonth) : 12}
+				locality={locality}
+				onLocalityChange={setLocality}
+			/>
+
+			<section aria-label="Source BIR report" className="space-y-3 rounded-xl border p-4">
+				<h2 className="font-semibold">Source BIR report</h2>
+				<p className="text-muted-foreground text-sm">
+					This form uses the generated 2551Q report from{" "}
+					<a href="/accounting/bir-reports" className="underline">
+						BIR Reports
+					</a>
+					. No separate report is generated here.
+				</p>
+				{!editingRecord && (
+					<>
+						{availableReports.length ? (
+							<div className="space-y-1.5">
+								<Label htmlFor="percentage-source-report">Generated report</Label>
+								<Select
+									value={selectedReport ? String(selectedReport.id) : ""}
+									onValueChange={value => {
+										if (!value) return
+										changeReturnPeriod(returnYear, returnQuarter)
+										setSelectedReportId(Number(value))
+									}}
+									disabled={prefillMutation.isPending || isSaving || generating}
+								>
+									<SelectTrigger
+										id="percentage-source-report"
+										className="w-full"
+										aria-label="2551Q source BIR report"
+									>
+										<SelectValue placeholder="Choose a generated report">
+											{selectedReport
+												? `BIR 2551Q #${selectedReport.id} · ${selectedReport.status}`
+												: "Choose a generated report"}
+										</SelectValue>
+									</SelectTrigger>
+									<SelectContent>
+										{availableReports.map(report => (
+											<SelectItem key={report.id} value={String(report.id)}>
+												BIR 2551Q #{report.id} · {report.status}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+						) : (
+							<p role="status" className="text-sm">
+								{reportsQuery.isPending
+									? "Loading generated BIR reports…"
+									: "No consolidated 2551Q report has been generated for this quarter. Generate it in BIR Reports first."}
+							</p>
+						)}
+					</>
+				)}
+				{reportRunId !== null && (
+					<p className="text-sm font-medium">Linked to BIR 2551Q #{reportRunId}.</p>
+				)}
+				<div className="flex flex-wrap items-center gap-3">
+					{(!editingRecord || editingRecord.reportRunId) && !isReadOnly && (
+						<Button
+							type="button"
+							onClick={() => void loadSelectedReport()}
+							disabled={
+								(!selectedReport && reportRunId === null) ||
+								prefillMutation.isPending ||
+								isSaving ||
+								generating ||
+								!isEligible ||
+								recordsQuery.isError ||
+								reportsQuery.isError
+							}
+						>
+							{prefillMutation.isPending
+								? "Loading BIR report…"
+								: reportRunId
+									? "Reload linked BIR report"
+									: "Load BIR report"}
+						</Button>
+					)}
+					<a href="/accounting/bir-reports" className="text-sm underline underline-offset-2">
+						Open BIR Reports
+					</a>
+				</div>
+				{preparationRequired && (
+					<p className="text-muted-foreground text-sm">
+						Choose the quarter and load its generated report before saving or downloading the form.
+					</p>
+				)}
+			</section>
+
+			{preparationError && (
+				<div
+					role="alert"
+					className="border-destructive text-destructive space-y-2 rounded-lg border p-4 text-sm"
+				>
+					<p>{preparationError}</p>
+					<div className="flex flex-wrap gap-3">
+						<a href="/accounting/tax-configuration" className="underline underline-offset-2">
+							Review Tax Configuration
+						</a>
+						<a href="/accounting/company-profile" className="underline underline-offset-2">
+							Review Company Profile
+						</a>
+					</div>
+				</div>
+			)}
+		</div>
+	) : undefined
 
 	return (
 		<PsmsModulePage
 			title={meta.title}
-			description=""
+			description="Generated 2551Q reports from BIR Reports. Open a report or create its linked filing form."
 			breadcrumbs={[
 				{ label: "Dashboard", href: "/dashboard" },
 				{ label: "Quanby Computerized Accounting System", href: "/accounting" },
@@ -350,40 +845,65 @@ export function Bir2551QWorkspace() {
 				{ label: meta.formNo },
 			]}
 			headerChildren={
-				<div className="flex flex-wrap items-center justify-end gap-2">
-					{selectedRecord && ["draft", "generated"].includes(selectedRecord.status) && (
-						<Button
-							variant="outline"
-							onClick={() => void createForm(true)}
-							disabled={
-								recordsQuery.isFetching ||
-								recordsQuery.isError ||
-								prefillMutation.isPending ||
-								isSaving ||
-								!isEligible
-							}
-						>
-							Refresh from posted books
-						</Button>
-					)}
-
-					<Button
-						type="button"
-						onClick={() => void createForm()}
-						disabled={
-							recordsQuery.isPending ||
-							recordsQuery.isError ||
-							prefillMutation.isPending ||
-							isSaving ||
-							!isEligible
-						}
-					>
-						{prefillMutation.isPending ? "Preparing 2551Q…" : "Create BIR Form 2551Q"}
-					</Button>
-				</div>
+				<Button
+					type="button"
+					onClick={openCreate}
+					disabled={
+						recordsQuery.isPending ||
+						recordsQuery.isError ||
+						prefillMutation.isPending ||
+						isSaving ||
+						!isEligible
+					}
+				>
+					Create BIR Form 2551Q
+				</Button>
 			}
 		>
 			<div className="space-y-4">
+				{reportLinkError && (
+					<div role="alert" className="text-destructive rounded-lg border p-4 text-sm">
+						{reportLinkError}{" "}
+						<a href="/accounting/bir-reports" className="underline">
+							Open BIR Reports
+						</a>
+						.
+					</div>
+				)}
+				<div className="bg-muted/25 rounded-lg border p-4 text-sm">
+					Only generated 2551Q runs from{" "}
+					<a href="/accounting/bir-reports" className="underline">
+						BIR Reports
+					</a>{" "}
+					appear below. Each form keeps the same report ID, period, and computed tax.
+				</div>
+				{reportsQuery.isError && (
+					<div
+						role="alert"
+						className="text-destructive flex flex-wrap items-center gap-3 rounded-lg border p-4 text-sm"
+					>
+						<p>Unable to load generated 2551Q reports.</p>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							onClick={() => void reportsQuery.refetch()}
+						>
+							Retry BIR Reports
+						</Button>
+					</div>
+				)}
+				{companyProfileError && (
+					<div
+						role="alert"
+						className="border-destructive text-destructive flex flex-wrap items-center gap-3 rounded-lg border p-4 text-sm"
+					>
+						<p>{companyProfileError} Existing returns remain available below.</p>
+						<Button variant="outline" size="sm" onClick={() => setProfileRetry(value => value + 1)}>
+							Retry Company Profile
+						</Button>
+					</div>
+				)}
 				{taxRegime !== "loading" && !isEligible && (
 					<div
 						role="status"
@@ -407,28 +927,47 @@ export function Bir2551QWorkspace() {
 						</a>
 					</div>
 				)}
-				<div className="w-full space-y-1.5 sm:w-64">
-					<Label>Return period</Label>
-					<Select
-						value={selectedPeriod.key}
-						onValueChange={value => {
-							preparationRequest.current += 1
-							setReturnPeriodKey(value ?? selectedPeriod.key)
-						}}
-						disabled={prefillMutation.isPending || !isEligible}
-					>
-						<SelectTrigger className="mt-2 w-full sm:w-64" aria-label="2551Q return period">
-							<SelectValue>{selectedPeriod.label}</SelectValue>
-						</SelectTrigger>
-						<SelectContent>
-							{returnPeriods.map(period => (
-								<SelectItem key={period.key} value={period.key}>
-									{period.label}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-				</div>
+				<details className="rounded-xl border p-4 text-sm sm:p-5">
+					<summary className="cursor-pointer font-semibold">
+						How to prepare and use Form 2551Q
+					</summary>
+					<ol className="mt-3 list-decimal space-y-2 pl-5">
+						<li>
+							Click Create BIR Form 2551Q, then choose the year and quarter inside the modal. Check
+							the filing deadline for eBIRForms or eFPS.
+						</li>
+						<li>
+							In{" "}
+							<a href="/accounting/company-profile" className="underline">
+								Company Profile
+							</a>
+							, confirm Non-VAT registration, Form 2551Q, and its actual filing start date. In{" "}
+							<a href="/accounting/tax-configuration" className="underline">
+								Tax Configuration
+							</a>
+							, the Non-VAT code classifies invoices and keeps a 0% invoice tax rate. You do not
+							need a separate code for each quarter. Its setup date does not determine historical
+							return eligibility.
+						</li>
+						<li>
+							Generate the quarter&apos;s return in{" "}
+							<a href="/accounting/bir-reports" className="underline">
+								BIR Reports
+							</a>
+							. Inside the Create modal, choose that report and click Load BIR report. Its taxpayer
+							details and supported PT010 calculation fill the form.
+						</li>
+						<li>
+							Review the form, credits, prior payments, penalties, and signatory details. Save the
+							draft. If the posted sources change, review and regenerate the source in BIR Reports
+							before preparing a new form.
+						</li>
+						<li>
+							Download the reviewed PDF and complete filing and payment through the applicable BIR
+							channel. Saving a draft or downloading a PDF does not file the return or pay the tax.
+						</li>
+					</ol>
+				</details>
 				{recordsQuery.isError ? (
 					<div
 						role="alert"
@@ -465,6 +1004,7 @@ export function Bir2551QWorkspace() {
 									<SelectItem value="reviewed">Reviewed</SelectItem>
 									<SelectItem value="finalized">Finalized</SelectItem>
 									<SelectItem value="submitted">Filed</SelectItem>
+									<SelectItem value="voided">Voided</SelectItem>
 								</SelectContent>
 							</Select>
 						</div>
@@ -473,23 +1013,16 @@ export function Bir2551QWorkspace() {
 
 				<Card className="gap-0 overflow-hidden rounded-lg py-0 shadow-none">
 					<CardContent className="p-0">
-						{recordsQuery.isPending ? (
-							<span role="status" className="sr-only">
-								Loading saved percentage tax returns…
-							</span>
-						) : null}
 						<RecordTableViewport className="overflow-x-auto">
 							<table className="w-full min-w-[840px] text-sm">
 								<thead>
 									<tr className="bg-muted/60 border-b text-left">
 										{[
-											"Form No.",
-											"Taxpayer",
-											"TIN",
-											"Quarter",
-											"Tax Due",
-											"Amount Payable",
-											"Status",
+											"BIR report",
+											"Return period",
+											"Report status",
+											"Sources",
+											"Computed tax",
 											"Action",
 										].map(label => (
 											<th key={label} className="px-4 py-3 font-medium">
@@ -499,48 +1032,68 @@ export function Bir2551QWorkspace() {
 									</tr>
 								</thead>
 								<tbody>
-									{recordsQuery.isPending ? (
-										<TableSkeletonRows columnCount={8} />
-									) : !recordsQuery.isError && filtered.length === 0 ? (
+									{reportsQuery.isPending ? (
+										<TableSkeletonRows columnCount={6} />
+									) : !reportsQuery.isError && filtered.length === 0 ? (
 										<tr>
-											<td colSpan={8} className="text-muted-foreground p-5">
-												No saved returns match these filters.
+											<td colSpan={6} className="text-muted-foreground p-5">
+												No generated 2551Q reports match these filters.{" "}
+												<a href="/accounting/bir-reports" className="underline">
+													Generate a report in BIR Reports
+												</a>
+												.
 											</td>
 										</tr>
 									) : null}
-									{filtered.map(record => {
-										const calculated = calculateBir2551Q(record.data)
-										return (
-											<tr key={record.id} className="border-b last:border-b-0">
-												<td className="px-4 py-3 font-medium">{record.formNo}</td>
-												<td className="px-4 py-3">{record.data.taxpayerName}</td>
-												<td className="px-4 py-3 tabular-nums">{record.data.taxpayerTin}</td>
-												<td className="px-4 py-3">{quarterLabel(record.data.quarter)}</td>
-												<td className="px-4 py-3 text-right tabular-nums">
-													{formatMoney(calculated.totalTaxDue)}
-												</td>
-												<td className="px-4 py-3 text-right tabular-nums">
-													{formatMoney(calculated.totalAmountPayable)}
-												</td>
-												<td className="px-4 py-3">
-													<Badge
-														variant={
-															["finalized", "submitted"].includes(record.status)
-																? "default"
-																: "outline"
-														}
-													>
-														{record.status}
-													</Badge>
-												</td>
-												<td className="px-4 py-3">
-													<Button type="button" variant="outline" onClick={() => editForm(record)}>
-														Open
-													</Button>
-												</td>
-											</tr>
-										)
-									})}
+									{filtered.map(report => (
+										<tr key={report.id} className="border-b last:border-b-0">
+											<td className="px-4 py-3 font-medium">BIR 2551Q #{report.id}</td>
+											<td className="px-4 py-3">
+												{format2551QDate(report.periodStart)} – {format2551QDate(report.periodEnd)}
+											</td>
+											<td className="px-4 py-3">
+												<Badge
+													variant={
+														["finalized", "submitted"].includes(report.status)
+															? "default"
+															: "outline"
+													}
+												>
+													{report.status}
+												</Badge>
+											</td>
+											<td className="px-4 py-3 tabular-nums">
+												{String(report.summary.sourceCount ?? "—")}
+											</td>
+											<td className="px-4 py-3 text-right tabular-nums">
+												{report.summary.percentageTaxDue === undefined
+													? "—"
+													: formatMoney(Number(report.summary.percentageTaxDue))}
+											</td>
+											<td className="px-4 py-3">
+												<Button
+													type="button"
+													variant="outline"
+													onClick={() => openReportSelection(report)}
+													disabled={
+														report.status === "voided" ||
+														report.branchId !== null ||
+														recordsQuery.isPending ||
+														recordsQuery.isError ||
+														prefillMutation.isPending ||
+														isSaving
+													}
+												>
+													Open form
+												</Button>
+												{report.branchId !== null && (
+													<p className="text-muted-foreground mt-1 text-xs">
+														A consolidated company report is required.
+													</p>
+												)}
+											</td>
+										</tr>
+									))}
 								</tbody>
 							</table>
 						</RecordTableViewport>
@@ -561,14 +1114,19 @@ export function Bir2551QWorkspace() {
 				onDownload={download}
 				isGenerating={generating}
 				isSaving={isSaving}
+				isPreparing={prefillMutation.isPending}
+				preparationControls={preparationControls}
+				preparationRequired={preparationRequired}
+				onRetryPreview={() => setTemplateRetry(value => value + 1)}
+				blankPreviewSource={templatePreview}
 				sourceGenerated={Boolean(reportRunId)}
 				readOnly={
 					!isEligible ||
 					Boolean(editingRecord && !["draft", "generated"].includes(editingRecord.status))
 				}
 				previewSource={preview}
-				downloadDisabled={!sourceGuard.ready}
-				previewError={sourceGuard.reason ?? previewError}
+				downloadDisabled={!sourceGuard.ready || preparationRequired || !template}
+				previewError={sourceGuard.reason ?? templateLoadError ?? previewError}
 			/>
 		</PsmsModulePage>
 	)

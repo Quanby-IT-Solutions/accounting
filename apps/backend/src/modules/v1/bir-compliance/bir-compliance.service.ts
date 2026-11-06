@@ -21,6 +21,7 @@ import {
 import {
 	BIR_FORM_CODES,
 	canonicalBirForm,
+	isFilingDate,
 	registeredBirFormCodes,
 } from "@repo/contracts/bir-filing"
 import { createDBClient } from "@repo/db/client"
@@ -59,7 +60,6 @@ import {
 	centsMoney,
 	compute2550QSummary,
 	compute2551QSummary,
-	decimalUnits,
 	hasBir0605PaymentMapping,
 	isEligibleStatutorySalesStatus,
 	manilaPeriodEnd,
@@ -245,6 +245,27 @@ export class BirComplianceService {
 		)
 	}
 
+	private percentageTaxRegistrationStart(
+		company: typeof companies.$inferSelect,
+		periodStart: string,
+		periodEnd: string
+	) {
+		const registrations = Array.isArray(company.registeredTaxTypes)
+			? company.registeredTaxTypes.filter(row => row && canonicalBirForm(row.formType) === "2551Q")
+			: []
+		const dates = [...new Set(registrations.map(row => row.filingStartDate))]
+		if (dates.length !== 1 || !isFilingDate(dates[0]))
+			throw new BadRequestException(
+				"Form 2551Q requires one valid, unambiguous registered filing start date in Company Profile."
+			)
+		const start = dates[0]
+		if (start > periodStart)
+			throw new BadRequestException(
+				`Form 2551Q registration starts on ${start}, after the selected quarter begins (${periodStart} to ${periodEnd}). Review the actual registration and prepare any first or short-period return manually.`
+			)
+		return start
+	}
+
 	async listReports(input: ReportListInput, actorId: string): Promise<ReportOutput[]> {
 		const workspace = await this.resolveWorkspace(actorId)
 		const company = await this.getCompany(workspace.companyId)
@@ -369,6 +390,10 @@ export class BirComplianceService {
 		const workspace = await this.resolveWorkspace(actorId)
 		const company = await this.getCompany(workspace.companyId)
 		this.assertEligibleTaxRegime(company, input.reportType, actorId, workspace.quanbyBirAdmin)
+		const registrationStartDate =
+			input.reportType === "2551Q"
+				? this.percentageTaxRegistrationStart(company, input.periodStart, input.periodEnd)
+				: undefined
 		const branchId = await this.resolveBranch(input.branchId, { ...workspace, branchId: null })
 		const books = await this.loadPostedBooks(
 			workspace.companyId,
@@ -393,35 +418,14 @@ export class BirComplianceService {
 				calculationVersion: "exact-cent-v2",
 			}
 		} else if (input.reportType === "2551Q") {
-			const configs = await this.db
-				.select()
-				.from(taxConfigurations)
-				.where(
-					and(
-						eq(taxConfigurations.companyId, workspace.companyId),
-						eq(taxConfigurations.taxType, "non_vat"),
-						eq(taxConfigurations.isActive, true)
-					)
-				)
-			const applicable = configs.filter(config =>
-				taxConfigurationCoversPeriod(config, input.periodStart, input.periodEnd)
-			)
-			const preferred = applicable.filter(config => config.isDefault)
-			const candidates = preferred.length ? preferred : applicable
-			if (candidates.length !== 1)
-				throw new BadRequestException(
-					"Form 2551Q requires one unambiguous non-VAT tax configuration effective throughout the selected quarter. Review its effective dates and default setting."
-				)
-			const config = candidates[0]!
+			// Invoice-code entry dates/defaults do not establish the company's tax
+			// registration or its historical liability. Use the registered period and
+			// verified posted classifications for this Section 116 (PT010) calculation.
 			const expectedRate = section116Rate(input.periodStart, input.periodEnd)
-			if (calculation(() => decimalUnits(config.rate, 6)) !== decimalUnits(expectedRate, 6))
-				throw new BadRequestException(
-					`Automatic Form 2551Q supports Section 116 (PT010). Configure its verified ${Number(expectedRate) * 100}% rate for the selected quarter; other percentage-tax categories require manual preparation.`
-				)
 			summary = {
-				...calculation(() => compute2551QSummary(snapshots, config.rate)),
-				taxConfigurationCode: config.code,
-				taxConfigurationId: config.id,
+				...calculation(() => compute2551QSummary(snapshots, expectedRate)),
+				registrationStartDate,
+				percentageTaxBasis: "section-116-v1",
 				percentageTaxAtc: "PT010",
 				calculationVersion: "exact-cent-v2",
 				sourceCount: books.length,

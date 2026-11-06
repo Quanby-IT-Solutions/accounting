@@ -68,7 +68,7 @@
 		"@repo/prettier-config": "workspace:*",
 		"@repo/tsconfig": "workspace:*",
 		"@swc/cli": "^0.6.0",
-		"@swc/core": "^1.16.18",
+		"@swc/core": "^1.16.22",
 		"@types/bcryptjs": "^3.0.0",
 		"@types/express": "^5.0.6",
 		"@types/jest": "^30.0.0",
