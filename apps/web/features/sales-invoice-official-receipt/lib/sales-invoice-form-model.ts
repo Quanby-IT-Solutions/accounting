@@ -33,6 +33,87 @@ export type InvoiceTaxOption = {
 	rate: string
 }
 
+export type InvoiceCustomerIdentity = {
+	customerId: string
+	customerName: string
+	customerTin: string
+	customerAddress: string
+}
+
+export type InvoiceCustomerOption = {
+	id: string
+	name: string
+	customerNo?: string
+	tin?: string | null
+	address?: string | null
+	status: string
+	arStatus?: string | null
+}
+
+function customerText(value: string | null | undefined) {
+	return value?.trim().toLowerCase() ?? ""
+}
+
+function customerTin(value: string | null | undefined) {
+	const text = customerText(value)
+	return /^[\d\s-]+$/.test(text) ? text.replace(/\D/g, "") : text
+}
+
+export function selectInvoiceCustomer<T extends InvoiceCustomerIdentity>(
+	current: T,
+	customer: InvoiceCustomerOption
+): T {
+	return {
+		...current,
+		customerId: customer.id,
+		customerName: customer.name,
+		customerTin: customer.tin ?? "",
+		customerAddress: customer.address ?? "",
+	}
+}
+
+export function editInvoiceCustomerName<T extends InvoiceCustomerIdentity>(
+	current: T,
+	name: string,
+	customers: readonly InvoiceCustomerOption[]
+): T {
+	const bound = customers.find(customer => customer.id === current.customerId)
+	const changedIdentity =
+		Boolean(current.customerId) &&
+		customerText(name) !== customerText(bound?.name ?? current.customerName)
+	return {
+		...current,
+		customerName: name,
+		...(changedIdentity ? { customerId: "", customerTin: "", customerAddress: "" } : {}),
+	}
+}
+
+export function findInvoiceCustomerForSubmit<T extends InvoiceCustomerOption>(
+	current: InvoiceCustomerIdentity,
+	customers: readonly T[]
+): { customer?: T; ambiguous: boolean } {
+	const name = customerText(current.customerName)
+	if (!name) return { ambiguous: false }
+	const matchesIdentity = (customer: T) =>
+		customerText(customer.name) === name || customerText(customer.customerNo) === name
+	const eligible = (customer: T) =>
+		customerText(customer.status) === "active" && customerText(customer.arStatus) !== "blocked"
+	const compatible = (customer: T) =>
+		(!customerText(current.customerTin) ||
+			customerTin(current.customerTin) === customerTin(customer.tin)) &&
+		(!customerText(current.customerAddress) ||
+			customerText(current.customerAddress) === customerText(customer.address))
+	const selected = customers.find(customer => customer.id === current.customerId)
+	if (selected && eligible(selected) && matchesIdentity(selected) && compatible(selected))
+		return { customer: selected, ambiguous: false }
+	const named = customers.filter(matchesIdentity)
+	const matching = named.filter(customer => eligible(customer) && compatible(customer))
+	if (matching.length === 1) return { customer: matching[0], ambiguous: false }
+	return {
+		ambiguous: named.length > 0,
+	}
+}
+
 type OcrValue = {
 	value: string | null
 	source?: string
