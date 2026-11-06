@@ -1,3 +1,5 @@
+import { vatReturnIssues } from "@repo/contracts/bir-2550q"
+
 import {
 	assertBirPeriod,
 	cents,
@@ -63,6 +65,10 @@ function cleanDecimal(value: unknown, path: string) {
 /** Validate JSON at the trust boundary, including drafts saved directly by API clients. */
 export function validatePersistedBirData(formType: string, data: Record<string, unknown>) {
 	if (!SUPPORTED_BIR_FORMS.has(formType)) throw new Error("Unsupported BIR form type.")
+	if (formType === "2550Q") {
+		const issues = vatReturnIssues(data)
+		if (Object.keys(issues).length) throw new Error(Object.values(issues)[0])
+	}
 	if (JSON.stringify(data).length > 250_000)
 		throw new Error("The form data exceeds the supported size.")
 	function visit(value: unknown, path: string, key = "", depth = 0) {

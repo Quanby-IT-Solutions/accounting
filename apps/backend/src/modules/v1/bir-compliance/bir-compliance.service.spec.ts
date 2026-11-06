@@ -73,6 +73,38 @@ const book = {
 
 beforeEach(() => jest.clearAllMocks())
 
+describe("2550Q source freshness", () => {
+	it("blocks review when posted sources changed and preserves the report branch", async () => {
+		const { service, updateBuilder } = fixture()
+		jest.spyOn(service, "getForm").mockResolvedValue({
+			id: 9,
+			companyId: "company-a",
+			formType: "2550Q",
+			reportRunId: 12,
+			status: "generated",
+			formData: { vatReviewVersion: 1, purchaseReviewRows: [], adjustmentsReviewed: true },
+		} as unknown as Awaited<ReturnType<BirComplianceService["getForm"]>>)
+		jest.spyOn(service, "getReport").mockResolvedValue({
+			id: 12,
+			branchId: 7,
+			periodStart: "2026-10-01",
+			periodEnd: "2026-12-31",
+			sourceHash: "old",
+		} as Awaited<ReturnType<BirComplianceService["getReport"]>>)
+		const generate = jest.spyOn(service, "generateReport").mockResolvedValue({
+			sourceHash: "changed",
+		} as Awaited<ReturnType<BirComplianceService["generateReport"]>>)
+		await expect(service.setFormStatus({ id: 9, status: "reviewed" }, "actor")).rejects.toThrow(
+			/Posted sources changed/
+		)
+		expect(generate).toHaveBeenCalledWith(
+			{ reportType: "2550Q", branchId: 7, periodStart: "2026-10-01", periodEnd: "2026-12-31" },
+			"actor"
+		)
+		expect(updateBuilder.set).not.toHaveBeenCalled()
+	})
+})
+
 describe("company report scope", () => {
 	it.each(["super_administrator", "tax_management_officer"])(
 		"keeps the company and defaults the correct branch scope for %s",

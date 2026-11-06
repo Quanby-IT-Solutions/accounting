@@ -8,6 +8,7 @@ export type BirBookSnapshot = {
 }
 
 export type BirTaxComponents = {
+	outOfScope?: string
 	vatableNet: string
 	exempt: string
 	zeroRated: string
@@ -188,9 +189,16 @@ export function compute2550QSummary(rows: BirBookSnapshot[]) {
 			const exempt = cents(components.exempt)
 			const zero = cents(components.zeroRated)
 			const vat = cents(components.vat)
-			if (base + exempt + zero + vat !== cents(row.grossAmount))
+			if (
+				base + exempt + zero + vat + cents(components.outOfScope ?? "0") !==
+				cents(row.grossAmount)
+			)
 				throw new Error("Source tax breakdown does not reconcile to its posted gross amount.")
 			if (isSale) {
+				if (cents(components.percentageTaxable) !== 0n)
+					throw new Error(
+						"Classify Non-VAT sales as VATable, VAT-exempt, zero-rated or out of scope before generating Form 2550Q."
+					)
 				vatableSales += base
 				exemptSales += exempt
 				zeroRatedSales += zero

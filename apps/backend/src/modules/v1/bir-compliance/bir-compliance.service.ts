@@ -9,6 +9,12 @@ import { and, asc, desc, eq, gte, inArray, isNotNull, lte, sql } from "drizzle-o
 
 import { toAppRole } from "@repo/contracts"
 import {
+	calculateVatReturn,
+	mergeVatPurchaseReviews,
+	normalizeVatReturn,
+	vatPurchaseAmounts,
+} from "@repo/contracts/bir-2550q"
+import {
 	calculateAdjustedBirDeadline,
 	type AdjustedDeadlineInput,
 } from "@repo/contracts/bir-deadline-adjustments"
@@ -68,6 +74,7 @@ import {
 	purchaseTaxComponents,
 	reverseTaxComponents,
 } from "./bir-compliance.sources"
+import { assertVatReturnReady, vatPurchaseSources } from "./bir-compliance.vat"
 
 type ReportListInput = NonNullable<V1Inputs["birReports"]["list"]>
 type ReportGenerateInput = V1Inputs["birReports"]["generate"]
@@ -381,6 +388,7 @@ export class BirComplianceService {
 		if (input.reportType === "2550Q") {
 			summary = {
 				...calculation(() => compute2550QSummary(snapshots)),
+				vatReviewVersion: 1,
 				sourceCount: books.length,
 				calculationVersion: "exact-cent-v2",
 			}
@@ -1056,6 +1064,21 @@ export class BirComplianceService {
 							]
 					).map(key => [key, prefill.formData[key]])
 				)
+				if (input.formType === "2550Q") {
+					const sources = calculation(() => vatPurchaseSources(report.lines))
+					const purchaseReviewRows = mergeVatPurchaseReviews(
+						sources,
+						input.formData.purchaseReviewRows
+					)
+					lockedVatData = {
+						...lockedVatData,
+						...vatPurchaseAmounts(purchaseReviewRows),
+						purchaseReviewRows,
+						vatReviewVersion: 1,
+						sourceReportLinked: true,
+						nilReturn: report.lines.length === 0,
+					}
+				}
 			}
 			if (input.formType === "0605") {
 				const payment = await this.prepareLinked0605Form(company, report)
@@ -1080,9 +1103,16 @@ export class BirComplianceService {
 				? `BIR-0605-${linkedReport.reportType}-${linkedReport.id}`
 				: input.formNumber?.trim() ||
 					`BIR-${input.formType}-${input.filingYear}-${Date.now().toString(36).toUpperCase()}`
-		const formData = lockedLinked0605Data
+		let formData = lockedLinked0605Data
 			? { ...input.formData, ...lockedLinked0605Data }
 			: { ...input.formData, ...lockedVatData }
+		if (input.formType === "2550Q") {
+			formData = normalizeVatReturn(formData)
+			if (["reviewed", "finalized", "submitted"].includes(requestedStatus)) {
+				calculation(() => assertVatReturnReady(formData))
+				if (input.reportRunId) await this.assertVatSourcesCurrent(input.reportRunId, actorId)
+			}
+		}
 		calculation(() => validatePersistedBirData(input.formType, formData))
 		calculation(() =>
 			validateBirFormMetadata(input.formType, formData, {
@@ -1214,10 +1244,37 @@ export class BirComplianceService {
 		return this.getForm(id, actorId)
 	}
 
+	private async assertVatSourcesCurrent(reportId: number, actorId: string) {
+		const original = await this.getReport(reportId, actorId)
+		const latest = await this.generateReport(
+			{
+				reportType: "2550Q",
+				branchId: original.branchId ?? undefined,
+				periodStart: original.periodStart,
+				periodEnd: original.periodEnd,
+			},
+			actorId
+		)
+		if (latest.sourceHash !== original.sourceHash)
+			throw new BadRequestException(
+				"Posted sources changed. Refresh the draft, or void and regenerate a reviewed return, before finalizing."
+			)
+	}
+
 	async setFormStatus(input: FormStatusInput, actorId: string): Promise<FormOutput> {
 		const current = await this.getForm(input.id, actorId)
 		if (["finalized", "submitted"].includes(input.status))
 			await requireLiveCompanyProfile(current.companyId)
+		if (
+			current.formType === "2550Q" &&
+			["reviewed", "finalized", "submitted"].includes(input.status)
+		) {
+			calculation(() =>
+				assertVatReturnReady({ ...current.formData, sourceReportLinked: !!current.reportRunId })
+			)
+			if (current.reportRunId && input.status !== "submitted")
+				await this.assertVatSourcesCurrent(current.reportRunId, actorId)
+		}
 		if (input.status !== "voided")
 			calculation(() => validatePersistedBirData(current.formType, current.formData))
 		if (!canTransitionBirStatus(current.status as BirRecordStatus, input.status)) {
@@ -1226,22 +1283,44 @@ export class BirComplianceService {
 			)
 		}
 		const now = new Date()
-		await this.db
-			.update(birFormRecords)
-			.set({
-				status: input.status,
-				filedAt:
-					input.status === "submitted" ? now : current.filedAt ? new Date(current.filedAt) : null,
-				updatedById: actorId,
-				updatedAt: now,
-			})
-			.where(
-				and(
-					eq(birFormRecords.id, input.id),
-					eq(birFormRecords.companyId, current.companyId),
-					eq(birFormRecords.status, current.status)
+		await this.db.transaction(async tx => {
+			const [updated] = await tx
+				.update(birFormRecords)
+				.set({
+					status: input.status,
+					filedAt:
+						input.status === "submitted" ? now : current.filedAt ? new Date(current.filedAt) : null,
+					updatedById: actorId,
+					updatedAt: now,
+				})
+				.where(
+					and(
+						eq(birFormRecords.id, input.id),
+						eq(birFormRecords.companyId, current.companyId),
+						eq(birFormRecords.status, current.status)
+					)
 				)
-			)
+				.returning({ id: birFormRecords.id })
+			if (!updated)
+				throw new BadRequestException(
+					"The form changed during review. Reload it before continuing."
+				)
+			if (
+				current.formType === "2550Q" &&
+				current.reportRunId &&
+				["reviewed", "finalized", "submitted"].includes(input.status)
+			) {
+				await tx
+					.update(birReportRuns)
+					.set({ status: input.status })
+					.where(
+						and(
+							eq(birReportRuns.id, current.reportRunId),
+							eq(birReportRuns.companyId, current.companyId)
+						)
+					)
+			}
+		})
 		await this.writeAudit(
 			actorId,
 			current.companyId,
@@ -1369,10 +1448,7 @@ export class BirComplianceService {
 		const common = this.companyPrefill(company)
 		let formData: Record<string, unknown>
 		if (input.formType === "2550Q") {
-			const purchasesWithoutInputVat = centsMoney(
-				cents(String(report.summary.zeroRatedPurchases ?? "0")) +
-					cents(String(report.summary.exemptPurchases ?? "0"))
-			)
+			const purchaseReviewRows = calculation(() => vatPurchaseSources(report.lines))
 			const totalSalesForAllocation = centsMoney(
 				cents(String(report.summary.vatableSales ?? "0")) +
 					cents(String(report.summary.zeroRatedSales ?? "0")) +
@@ -1400,15 +1476,15 @@ export class BirComplianceService {
 				vatableOutputTax: report.summary.outputVat ?? "0.00",
 				zeroRatedSales: report.summary.zeroRatedSales ?? "0.00",
 				exemptSales: report.summary.exemptSales ?? "0.00",
-				domesticPurchases: report.summary.vatablePurchases ?? "0.00",
-				domesticPurchasesInputTax: report.summary.inputVat ?? "0.00",
-				// The source books currently do not distinguish local non-creditable
-				// purchases from exempt importations. Keep all no-input purchase
-				// movement on line 48 until an importation source classification exists.
-				domesticPurchasesNoInputTax: purchasesWithoutInputVat,
-				vatExemptImportations: "0.00",
 				exemptSalesForAllocation: report.summary.exemptSales ?? "0.00",
 				totalSalesForAllocation,
+				...vatPurchaseAmounts(purchaseReviewRows),
+				purchaseReviewRows,
+				vatReviewVersion: 1,
+				sourceReportLinked: true,
+				adjustmentsReviewed: false,
+				nilReturn: report.lines.length === 0,
+				nilReturnConfirmed: false,
 			}
 		} else if (input.formType === "2551Q") {
 			formData = {
@@ -1464,7 +1540,38 @@ export class BirComplianceService {
 				formData: this.companyPrefill(company),
 			}
 		}
-		if (calculation(() => cents(returnLiability(report))) <= 0n)
+		let liability = returnLiability(report)
+		let paymentPenalties: Record<string, unknown> = {}
+		if (report.reportType === "2550Q") {
+			const finalized = await this.db
+				.select()
+				.from(birFormRecords)
+				.where(
+					and(
+						eq(birFormRecords.companyId, company.id),
+						eq(birFormRecords.reportRunId, report.id),
+						eq(birFormRecords.formType, "2550Q"),
+						inArray(birFormRecords.status, ["finalized", "submitted"])
+					)
+				)
+			if (finalized.length !== 1)
+				return {
+					supported: false,
+					reason:
+						"Select a report with exactly one finalized 2550Q form, including reviewed credits and adjustments.",
+					formData: this.companyPrefill(company),
+				}
+			const data = finalized[0]!.formData
+			calculation(() => assertVatReturnReady({ ...data, sourceReportLinked: true }))
+			const calculated = calculateVatReturn(data)
+			liability = calculated.taxStillPayable.toFixed(2)
+			paymentPenalties = {
+				surcharge: data.surcharge ?? "0.00",
+				interest: data.interest ?? "0.00",
+				compromise: data.compromise ?? "0.00",
+			}
+		}
+		if (calculation(() => cents(liability)) <= 0n)
 			return {
 				supported: false,
 				reason: "The finalized return has no positive basic tax liability for Form 0605.",
@@ -1526,7 +1633,8 @@ export class BirComplianceService {
 				quarter: (["1st", "2nd", "3rd", "4th"] as const)[Math.floor(periodEnd.getUTCMonth() / 3)],
 				taxTypeCode,
 				atc,
-				basicTax: returnLiability(report),
+				basicTax: liability,
+				...paymentPenalties,
 				fullPayment: true,
 			},
 		}

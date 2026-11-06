@@ -1,4 +1,6 @@
-import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
+import { degrees, PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
+
+import { normalizeVatReturn, vatReturnIssues } from "@repo/contracts/bir-2550q"
 
 import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
 import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
@@ -715,7 +717,16 @@ function appendScheduleContinuations(pdf: PDFDocument, font: PDFFont, data: Bir2
 	}
 }
 
-export async function buildFilledBir2550Q(data: Bir2550QFormData, templateBytes?: ArrayBuffer) {
+export async function buildFilledBir2550Q(
+	data: Bir2550QFormData,
+	templateBytes?: ArrayBuffer,
+	draftPreview = false
+) {
+	data = normalizeVatReturn(data)
+	if (!draftPreview) {
+		const issues = vatReturnIssues(data, true)
+		if (Object.keys(issues).length) throw new Error(Object.values(issues)[0])
+	}
 	assertValidBirAmounts(data, false)
 	assertPdfScheduleFits(data.paymentRows.length, 4)
 	assertPdfScheduleFits(data.capitalGoodRows.length, 3)
@@ -748,6 +759,18 @@ export async function buildFilledBir2550Q(data: Bir2550QFormData, templateBytes?
 	drawPageOne(output.getPage(0), font, data)
 	drawPageTwo(output.getPage(1), font, data)
 	appendScheduleContinuations(output, font, data)
+	if (draftPreview && Object.keys(vatReturnIssues(data, true)).length) {
+		for (const page of output.getPages())
+			page.drawText("DRAFT - REVIEW REQUIRED", {
+				x: 90,
+				y: page.getHeight() / 2,
+				size: 28,
+				font,
+				rotate: degrees(30),
+				color: rgb(0.65, 0.2, 0.15),
+				opacity: 0.25,
+			})
+	}
 	output.setTitle("BIR Form No. 2550Q - Quarterly Value-Added Tax Return")
 	output.setSubject("April 2024 ENCS")
 	output.setCreator("Quanby Computerized Accounting System")

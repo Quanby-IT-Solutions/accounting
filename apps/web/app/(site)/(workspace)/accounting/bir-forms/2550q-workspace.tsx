@@ -3,6 +3,13 @@
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
+import {
+	mergeVatPurchaseReviews,
+	normalizeVatReturn,
+	vatReturnIssues,
+	type VatPurchaseReview,
+} from "@repo/contracts/bir-2550q"
+
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
@@ -201,7 +208,7 @@ export function Bir2550QWorkspace() {
 		let objectUrl: string | undefined
 		setPreview("")
 		const timer = window.setTimeout(() => {
-			void buildFilledBir2550Q(form, template)
+			void buildFilledBir2550Q(form, template, true)
 				.then(bytes => {
 					if (active) {
 						objectUrl = URL.createObjectURL(pdf2550QBlobFromBytes(bytes))
@@ -245,6 +252,7 @@ export function Bir2550QWorkspace() {
 		try {
 			const existing = records.find(
 				record =>
+					record.status !== "voided" &&
 					record.branchId === null &&
 					record.data.periodFrom === selectedPeriod.periodFrom &&
 					record.data.periodTo === selectedPeriod.periodTo
@@ -253,7 +261,7 @@ export function Bir2550QWorkspace() {
 				editForm(existing)
 				return
 			}
-			if (!vatPreviewQuery.data || vatPreviewQuery.data.sourceCount === 0) {
+			if (!vatPreviewQuery.data) {
 				toast.error(
 					"There are no posted Sales Book or Purchases Book records in this return period."
 				)
@@ -269,7 +277,16 @@ export function Bir2550QWorkspace() {
 			if (!prefill.supported || !prefill.reportRun) {
 				throw new Error(prefill.reason ?? "Unable to prepare the VAT return from posted books.")
 			}
-			const data = asBir2550QFormData({ ...existing?.data, ...prefill.formData })
+			const data = normalizeVatReturn(
+				asBir2550QFormData({
+					...existing?.data,
+					...prefill.formData,
+					purchaseReviewRows: mergeVatPurchaseReviews(
+						(prefill.formData.purchaseReviewRows ?? []) as VatPurchaseReview[],
+						existing?.data.purchaseReviewRows
+					),
+				})
+			)
 			if (hasInvalidDraftFields(data, validateBir2550QForm(data))) {
 				setForm(data)
 				setEditingId(existing?.id ?? null)
@@ -325,7 +342,7 @@ export function Bir2550QWorkspace() {
 			toast.error("Only draft or generated 2550Q returns can be changed in this workspace.")
 			return
 		}
-		const data = structuredClone(form)
+		const data = normalizeVatReturn(structuredClone(form))
 		const quarter = ["first", "second", "third", "fourth"].indexOf(form.quarter) + 1
 		const formNo = currentRecord?.formNo ?? `BIR-2550Q-${form.yearEndedYear}-Q${quarter}`
 		const saved = await persistDraft({
@@ -346,7 +363,7 @@ export function Bir2550QWorkspace() {
 	}
 
 	async function download() {
-		if (Object.keys(validateBir2550QForm(form)).length) {
+		if (Object.keys({ ...validateBir2550QForm(form), ...vatReturnIssues(form, true) }).length) {
 			toast.error("Correct the highlighted 2550Q fields before downloading.", {
 				position: "top-center",
 			})
@@ -381,6 +398,7 @@ export function Bir2550QWorkspace() {
 	})
 	const periodRecord = records.find(
 		record =>
+			record.status !== "voided" &&
 			record.branchId === null &&
 			record.data.periodFrom === selectedPeriod.periodFrom &&
 			record.data.periodTo === selectedPeriod.periodTo
@@ -557,7 +575,7 @@ export function Bir2550QWorkspace() {
 										].map(label => (
 											<th
 												key={label}
-												className={`px-4 py-3 font-medium whitespace-nowrap ${["Net VAT", "Amount Payable"].includes(label) ? "text-right" : ""}`}
+												className={`whitespace-nowrap px-4 py-3 font-medium ${["Net VAT", "Amount Payable"].includes(label) ? "text-right" : ""}`}
 											>
 												{label}
 											</th>
@@ -626,7 +644,7 @@ export function Bir2550QWorkspace() {
 				editing={Boolean(editingId)}
 				sourceGenerated={Boolean(preparedReportId ?? currentRecord?.reportRunId)}
 				form={form}
-				onFormChange={setForm}
+				onFormChange={value => setForm(normalizeVatReturn(value))}
 				onOpenChange={nextOpen => {
 					if (!nextOpen) preparationRequest.current += 1
 					setOpen(nextOpen)
