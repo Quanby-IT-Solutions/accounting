@@ -6,6 +6,7 @@ import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
 
+import { AnnualWithholdingService } from "./annual-withholding.service"
 import { BirComplianceService } from "./bir-compliance.service"
 import { FinalWithholdingService } from "./final-withholding.service"
 import { QuarterlyWithholdingService } from "./quarterly-withholding.service"
@@ -15,8 +16,17 @@ export class BirComplianceController {
 	constructor(
 		private readonly service: BirComplianceService,
 		private readonly fwt: FinalWithholdingService,
-		private readonly fq: QuarterlyWithholdingService
+		private readonly fq: QuarterlyWithholdingService,
+		private readonly af: AnnualWithholdingService
 	) {}
+
+	@Implement(v1.birForms.afState)
+	@RequireAnyPage("/accounting/bir-forms")
+	async afState(@Session() session: UserSession) {
+		return implement(v1.birForms.afState).handler(({ input }) =>
+			this.run(() => this.af.state(input.year, session.user.id))
+		)
+	}
 
 	@Implement(v1.birForms.fqState)
 	@RequireAnyPage("/accounting/bir-forms")
