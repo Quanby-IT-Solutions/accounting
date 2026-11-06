@@ -4,6 +4,7 @@
 	"testEnvironment": "node",
 	"testRegex": ".e2e-spec.ts$",
 	"moduleNameMapper": {
+		"^@repo/contracts/bir-0619f$": "<rootDir>/../../../packages/contracts/src/bir-0619f.ts",
 		"^@repo/contracts/bir-2550q$": "<rootDir>/../../../packages/contracts/src/bir-2550q.ts",
 		"^@repo/contracts/bir-filing$": "<rootDir>/../../../packages/contracts/src/bir-filing.ts",
 		"^@repo/contracts/bir-deadline-adjustments$": "<rootDir>/../../../packages/contracts/src/bir-deadline-adjustments.ts",

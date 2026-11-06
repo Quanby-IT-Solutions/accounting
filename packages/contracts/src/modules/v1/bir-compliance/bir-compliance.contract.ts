@@ -22,6 +22,12 @@ import {
 	SetBirFormStatusSchema,
 	SetBirReportStatusSchema,
 } from "./bir-compliance.schema.js"
+import {
+	FwtEventInputSchema,
+	FwtRemittanceInputSchema,
+	FwtRuleInputSchema,
+	FwtStateSchema,
+} from "./final-withholding.schema.js"
 
 export const birReportsContract = {
 	preview2550Q: oc
@@ -63,6 +69,26 @@ export const birReportsContract = {
 } as const
 
 export const birFormsContract = {
+	fwtState: oc
+		.route({ method: "GET", path: "/bir-forms/final-withholding/state", tags: ["BIR Forms"] })
+		.input(z.object({ month: z.string().regex(/^\d{4}-\d{2}$/) }))
+		.output(FwtStateSchema),
+	fwtRule: oc
+		.route({ method: "POST", path: "/bir-forms/final-withholding/rules", tags: ["BIR Forms"] })
+		.input(FwtRuleInputSchema)
+		.output(z.object({ id: z.number() })),
+	fwtEvent: oc
+		.route({ method: "POST", path: "/bir-forms/final-withholding/events", tags: ["BIR Forms"] })
+		.input(FwtEventInputSchema)
+		.output(z.object({ id: z.number() })),
+	fwtRemittance: oc
+		.route({
+			method: "POST",
+			path: "/bir-forms/final-withholding/remittances",
+			tags: ["BIR Forms"],
+		})
+		.input(FwtRemittanceInputSchema)
+		.output(z.object({ id: z.number() })),
 	list: oc
 		.route({ method: "GET", path: "/bir-forms", tags: ["BIR Forms"] })
 		.input(ListBirFormsSchema.optional())

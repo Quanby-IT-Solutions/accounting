@@ -7,10 +7,43 @@ import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
 
 import { BirComplianceService } from "./bir-compliance.service"
+import { FinalWithholdingService } from "./final-withholding.service"
 
 @Controller()
 export class BirComplianceController {
-	constructor(private readonly service: BirComplianceService) {}
+	constructor(
+		private readonly service: BirComplianceService,
+		private readonly fwt: FinalWithholdingService
+	) {}
+
+	@Implement(v1.birForms.fwtState)
+	@RequireAnyPage("/accounting/bir-forms")
+	async fwtState(@Session() session: UserSession) {
+		return implement(v1.birForms.fwtState).handler(({ input }) =>
+			this.run(() => this.fwt.state(input.month, session.user.id))
+		)
+	}
+	@Implement(v1.birForms.fwtRule)
+	@RequireAnyPage("/accounting/bir-forms")
+	async fwtRule(@Session() session: UserSession) {
+		return implement(v1.birForms.fwtRule).handler(({ input }) =>
+			this.run(() => this.fwt.addRule(input, session.user.id))
+		)
+	}
+	@Implement(v1.birForms.fwtEvent)
+	@RequireAnyPage("/accounting/bir-forms")
+	async fwtEvent(@Session() session: UserSession) {
+		return implement(v1.birForms.fwtEvent).handler(({ input }) =>
+			this.run(() => this.fwt.addEvent(input, session.user.id))
+		)
+	}
+	@Implement(v1.birForms.fwtRemittance)
+	@RequireAnyPage("/accounting/bir-forms")
+	async fwtRemittance(@Session() session: UserSession) {
+		return implement(v1.birForms.fwtRemittance).handler(({ input }) =>
+			this.run(() => this.fwt.addRemittance(input, session.user.id))
+		)
+	}
 
 	private async run<T>(operation: () => Promise<T>): Promise<T> {
 		try {
