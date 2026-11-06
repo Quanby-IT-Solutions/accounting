@@ -50,6 +50,11 @@ type Props = {
 	downloadDisabled?: boolean
 	readOnly?: boolean
 	sourceGenerated?: boolean
+	preparationControls?: ReactNode
+	preparationRequired?: boolean
+	isPreparing?: boolean
+	onRetryPreview?: () => void
+	blankPreviewSource?: string
 	previewSource: string
 	previewError: string | null
 }
@@ -158,12 +163,17 @@ export function Bir2551QFormModal({
 	downloadDisabled = false,
 	readOnly = false,
 	sourceGenerated = false,
+	preparationControls,
+	preparationRequired = false,
+	isPreparing = false,
+	onRetryPreview,
+	blankPreviewSource,
 	previewSource,
 	previewError,
 }: Props) {
 	const [fullscreen, setFullscreen] = useState(false)
 	const computed = calculateBir2551Q(form)
-	const errors = validateBir2551QForm(form)
+	const errors: Record<string, string> = preparationRequired ? {} : validateBir2551QForm(form)
 
 	function setField<Key extends keyof Bir2551QFormData>(key: Key, value: Bir2551QFormData[Key]) {
 		if (
@@ -244,8 +254,8 @@ export function Bir2551QFormModal({
 						{editing ? "Edit" : "Create"} BIR Form No. 2551Q - Quarterly Percentage Tax Return
 					</DialogTitle>
 					<DialogDescription>
-						Every page 1 field and all six Schedule 1 rows update on the fixed January 2018
-						template.
+						Choose the return period, load its generated BIR report, and review the form before
+						saving.
 					</DialogDescription>
 				</DialogHeader>
 
@@ -258,11 +268,12 @@ export function Bir2551QFormModal({
 							</CardDescription>
 						</CardHeader>
 						<CardContent className="space-y-6">
+							{preparationControls}
 							<BirValidationSummary data={form} errors={errors} />
 							{sourceGenerated && (
 								<p className="bg-muted/50 rounded-md border p-3 text-sm">
-									The return period and Schedule 1 are locked to the posted-book snapshot. Review
-									credits, payments, penalties and taxpayer details before downloading.
+									Schedule 1 uses the prepared posted-book snapshot. Review credits, payments,
+									penalties and taxpayer details before downloading.
 								</p>
 							)}
 							{readOnly ? (
@@ -270,55 +281,64 @@ export function Bir2551QFormModal({
 									This saved return is read-only.
 								</p>
 							) : null}
-							<fieldset disabled={readOnly || isSaving} className="min-w-0 space-y-6">
-								<fieldset disabled={sourceGenerated} className="space-y-4">
+							<fieldset
+								disabled={readOnly || isSaving || isPreparing || preparationRequired}
+								className="min-w-0 space-y-6"
+							>
+								<fieldset disabled={sourceGenerated && !preparationControls} className="space-y-4">
 									<Section title="Return Details">
 										<Fields>
-											<Group title="For the">
-												<div className="flex gap-4">
-													<Choice
-														id="percentage-period-calendar"
-														label="Calendar"
-														checked={form.periodType === "calendar"}
-														onChange={() => setField("periodType", "calendar")}
-													/>
-													<Choice
-														id="percentage-period-fiscal"
-														label="Fiscal"
-														checked={form.periodType === "fiscal"}
-														onChange={() => setField("periodType", "fiscal")}
-													/>
-												</div>
-											</Group>
-											<Fields>
-												<Control
-													id="percentage-year-month"
-													label="Year Ended Month"
-													value={form.yearEndedMonth}
-													onChange={value => setField("yearEndedMonth", digitsOnly(value, 2))}
-													error={errors.yearEndedMonth}
-												/>
-												<Control
-													id="percentage-year-year"
-													label="Year Ended Year"
-													value={form.yearEndedYear}
-													onChange={value => setField("yearEndedYear", digitsOnly(value, 4))}
-													error={errors.yearEndedYear}
-												/>
-											</Fields>
-											<Group title="Quarter">
-												<div className="grid grid-cols-2 gap-2">
-													{(["first", "second", "third", "fourth"] as const).map((value, index) => (
-														<Choice
-															key={value}
-															id={`percentage-quarter-${value}`}
-															label={`${index + 1}${index === 0 ? "st" : index === 1 ? "nd" : index === 2 ? "rd" : "th"}`}
-															checked={form.quarter === value}
-															onChange={() => setField("quarter", value)}
+											{!preparationControls && (
+												<>
+													<Group title="For the">
+														<div className="flex gap-4">
+															<Choice
+																id="percentage-period-calendar"
+																label="Calendar"
+																checked={form.periodType === "calendar"}
+																onChange={() => setField("periodType", "calendar")}
+															/>
+															<Choice
+																id="percentage-period-fiscal"
+																label="Fiscal"
+																checked={form.periodType === "fiscal"}
+																onChange={() => setField("periodType", "fiscal")}
+															/>
+														</div>
+													</Group>
+													<Fields>
+														<Control
+															id="percentage-year-month"
+															label="Year Ended Month"
+															value={form.yearEndedMonth}
+															onChange={value => setField("yearEndedMonth", digitsOnly(value, 2))}
+															error={errors.yearEndedMonth}
 														/>
-													))}
-												</div>
-											</Group>
+														<Control
+															id="percentage-year-year"
+															label="Year Ended Year"
+															value={form.yearEndedYear}
+															onChange={value => setField("yearEndedYear", digitsOnly(value, 4))}
+															error={errors.yearEndedYear}
+														/>
+													</Fields>
+													<Group title="Quarter">
+														<div className="grid grid-cols-2 gap-2">
+															{(["first", "second", "third", "fourth"] as const).map(
+																(value, index) => (
+																	<Choice
+																		key={value}
+																		id={`percentage-quarter-${value}`}
+																		label={`${index + 1}${index === 0 ? "st" : index === 1 ? "nd" : index === 2 ? "rd" : "th"}`}
+																		checked={form.quarter === value}
+																		onChange={() => setField("quarter", value)}
+																	/>
+																)
+															)}
+														</div>
+													</Group>
+												</>
+											)}
 											<Group title="Amended Return?">
 												<div className="flex gap-4">
 													<Choice
@@ -660,10 +680,10 @@ export function Bir2551QFormModal({
 					<Card data-testid="bir-2551q-preview-panel" className="h-fit min-w-0 xl:sticky xl:top-0">
 						<CardHeader className="flex-row items-start justify-between gap-4">
 							<div>
-								<CardTitle>Fixed PDF Preview</CardTitle>
+								<CardTitle>PDF Preview</CardTitle>
 								<CardDescription>
-									The supplied flattened template is preserved; entered values appear as a live
-									overlay.
+									Review the official form here. Correct highlighted fields to update the filled
+									preview.
 								</CardDescription>
 							</div>
 							<Button
@@ -675,23 +695,41 @@ export function Bir2551QFormModal({
 							</Button>
 						</CardHeader>
 						<CardContent>
-							{previewError ? (
-								<div className="border-destructive/50 bg-destructive/5 text-destructive rounded-lg border p-4 text-sm">
+							{previewError && (
+								<div
+									role="alert"
+									className="border-destructive/50 bg-destructive/5 text-destructive mb-3 rounded-lg border p-4 text-sm"
+								>
 									{previewError}
 								</div>
-							) : (
+							)}
+							{onRetryPreview && (
+								<Button type="button" variant="outline" className="mb-3" onClick={onRetryPreview}>
+									Reload PDF preview
+								</Button>
+							)}
+							{previewSource ? (
 								<iframe
 									title="BIR Form 2551Q PDF preview"
 									src={previewSource}
 									className={fullscreen ? "h-[calc(100vh-220px)] w-full" : "h-[68vh] w-full"}
 								/>
+							) : (
+								<p role="status" className="text-muted-foreground py-6 text-sm">
+									{previewError
+										? "Reload the template to restore the PDF preview."
+										: "Loading the PDF template…"}
+								</p>
 							)}
 						</CardContent>
 					</Card>
 				</div>
 
 				<DialogFooter className="border-t px-6 py-4">
-					<a href={BIR_2551Q_TEMPLATE_URL} download>
+					<a
+						href={blankPreviewSource || BIR_2551Q_TEMPLATE_URL}
+						download="bir-form-2551q-blank.pdf"
+					>
 						<Button type="button" variant="outline">
 							Download Blank PDF
 						</Button>
@@ -708,14 +746,16 @@ export function Bir2551QFormModal({
 						type="button"
 						variant="secondary"
 						onClick={onSave}
-						disabled={isSaving || readOnly}
+						disabled={isSaving || readOnly || isPreparing || preparationRequired}
 					>
 						Save Draft
 					</Button>
 					<Button
 						type="button"
 						onClick={onDownload}
-						disabled={isGenerating || isSaving || downloadDisabled}
+						disabled={
+							isGenerating || isSaving || isPreparing || preparationRequired || downloadDisabled
+						}
 					>
 						{isGenerating ? "Generating..." : "Fill & Download PDF"}
 					</Button>
