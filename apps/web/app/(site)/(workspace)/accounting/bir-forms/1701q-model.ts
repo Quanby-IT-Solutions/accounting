@@ -393,21 +393,37 @@ export function createBlankBir1701QForm(): Bir1701QFormData {
 	)
 }
 
+/** Default selectors and citizenship alone do not indicate a spouse return. */
+export function hasBir1701QSpouse(data: Bir1701QFormData) {
+	return (
+		[
+			data.spouse.tin,
+			data.spouse.name,
+			data.spouse.rdoCode,
+			data.spouse.foreignTaxNumber,
+			data.spouseGraduated.nonOperatingDescription,
+			data.spouseEightPercent.nonOperatingDescription,
+			data.spouseCredits.otherDescription,
+		].some(value => Boolean(value.trim())) ||
+		[data.spouseGraduated, data.spouseEightPercent, data.spouseCredits, data.spousePenalties].some(
+			input => Object.values(input).some(value => /^-?\d/.test(value) && amountValue(value) !== 0)
+		)
+	)
+}
+
 export function validateBir1701QForm(data: Bir1701QFormData) {
 	const errors: Record<string, string> = {}
-	if (!/^\d{4}$/.test(data.year)) errors.year = "Enter a four-digit year."
+	if (!/^\d{4}$/.test(data.year) || Number(data.year) < 2018 || Number(data.year) > 9999)
+		errors.year = "Enter a year between 2018 and 9999."
+	if (!["first", "second", "third"].includes(data.quarter))
+		errors.quarter = "Select the first, second, or third quarter."
 	if (!/^(?:\d{9}|\d{12}|\d{14})$/.test(data.taxpayer.tin))
 		errors.taxpayerTin = "Enter a valid TIN."
 	if (!data.taxpayer.name.trim()) errors.taxpayerName = "Taxpayer name is required."
 	if (!data.taxpayer.registeredAddress.trim())
 		errors.registeredAddress = "Registered address is required."
 
-	const hasSpouse =
-		Boolean(data.spouse.tin.trim() || data.spouse.name.trim()) ||
-		[data.spouseGraduated, data.spouseEightPercent, data.spouseCredits, data.spousePenalties].some(
-			input => Object.values(input).some(value => /^-?\d/.test(value) && amountValue(value) !== 0)
-		)
-	if (hasSpouse) {
+	if (hasBir1701QSpouse(data)) {
 		if (!/^(?:\d{9}|\d{12}|\d{14})$/.test(data.spouse.tin))
 			errors.spouseTin = "Enter a valid spouse TIN."
 		if (!data.spouse.name.trim()) errors.spouseName = "Spouse name is required."
