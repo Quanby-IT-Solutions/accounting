@@ -55,7 +55,6 @@ export async function seedEmptyAccounts(db: DBClient) {
 				...sample,
 				fullname: sample.name,
 				role: "super_administrator",
-				userType: "SuperAdmin",
 				isAdmin: true,
 				emailVerified: true,
 				companyId: null,

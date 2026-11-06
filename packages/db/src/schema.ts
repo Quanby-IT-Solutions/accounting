@@ -17,8 +17,6 @@ import { createTable } from "./utils/table.js"
 // ENUMS
 // ============================================================================
 
-export const userTypeEnum = pgEnum("user_type", ["SuperAdmin"])
-
 export const userRoleEnum = pgEnum("user_role", ["super_administrator", "accountant"])
 
 export const companyStatusEnum = pgEnum("company_status", ["draft", "active", "inactive"])
@@ -241,7 +239,6 @@ export const users = createTable("users", t => ({
 	username: t.text("username").default(""),
 	password: t.text("password").default(""),
 	position: t.text("position"),
-	userType: userTypeEnum("user_type").default("SuperAdmin"),
 	role: userRoleEnum("role").default("super_administrator").notNull(),
 	isAdmin: t.boolean("isAdmin").default(true).notNull(),
 	profile: t.text("profile").default(""),
@@ -3784,7 +3781,6 @@ export const relations = defineRelations(
 
 export const schema = Object.assign(
 	{
-		userTypeEnum,
 		userRoleEnum,
 		companyStatusEnum,
 		setupCompletionStatusEnum,

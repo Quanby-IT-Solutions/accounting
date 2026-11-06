@@ -15,27 +15,22 @@ try {
 	for (let i = 0; i < 2; i++) {
 		const id = randomUUID(),
 			email = `marker-${id}@example.test`
-		await db
-			.insert(users)
-			.values({
-				id,
-				email,
-				name: "Company isolation QA",
-				role: "super_administrator",
-				userType: "SuperAdmin",
-				isAdmin: true,
-				emailVerified: true,
-				mustChangePassword: false,
-			})
-		await db
-			.insert(accounts)
-			.values({
-				id: randomUUID(),
-				userId: id,
-				accountId: id,
-				providerId: "credential",
-				password: await hashPassword(password),
-			})
+		await db.insert(users).values({
+			id,
+			email,
+			name: "Company isolation QA",
+			role: "super_administrator",
+			isAdmin: true,
+			emailVerified: true,
+			mustChangePassword: false,
+		})
+		await db.insert(accounts).values({
+			id: randomUUID(),
+			userId: id,
+			accountId: id,
+			providerId: "credential",
+			password: await hashPassword(password),
+		})
 		const login = await fetch(base + "/auth/sign-in/email", {
 			method: "POST",
 			headers: { "Content-Type": "application/json", "Origin": "http://localhost:3101" },

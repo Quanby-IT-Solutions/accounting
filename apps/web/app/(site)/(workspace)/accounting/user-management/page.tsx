@@ -88,7 +88,6 @@ type UserRecord = Omit<
 	updatedAt: string
 }
 type UserRole = NonNullable<V1Inputs["users"]["create"]["role"]>
-type UserType = NonNullable<V1Inputs["users"]["create"]["userType"]>
 
 type UserFormState = {
 	email: string
@@ -97,7 +96,6 @@ type UserFormState = {
 	fullname: string
 	username: string
 	position: string
-	userType: UserType
 	role: UserRole
 	isActive: boolean
 	allowedRoutes: AppRoutePath[]
@@ -142,7 +140,6 @@ const DEFAULT_FORM: UserFormState = {
 	fullname: "",
 	username: "",
 	position: getAppRoleDefaultPosition("accountant"),
-	userType: "SuperAdmin",
 	role: "accountant",
 	isActive: true,
 	allowedRoutes: ACCOUNTANT_APP_ROUTE_PATHS,
@@ -190,7 +187,6 @@ function buildFormFromUser(user: UserRecord): UserFormState {
 		fullname: user.fullname ?? "",
 		username: user.username ?? "",
 		position: user.position ?? getAppRoleDefaultPosition(user.role),
-		userType: user.userType ?? "SuperAdmin",
 		role: user.role,
 		isActive: !user.isSuspended,
 		allowedRoutes,
@@ -349,7 +345,6 @@ export default function UserManagementPage() {
 					fullname: form.fullname.trim() || undefined,
 					username: form.username.trim() || undefined,
 					position: form.position.trim() || undefined,
-					userType: form.userType,
 					role: form.role,
 					isSuspended: !form.isActive,
 					allowedRoutes,
@@ -364,7 +359,6 @@ export default function UserManagementPage() {
 					fullname: form.fullname.trim(),
 					username: form.username.trim(),
 					position: form.position.trim(),
-					userType: form.userType,
 					...(roleChanged ? { role: form.role } : {}),
 					...(form.isActive !== editingActive.current ? { isSuspended: !form.isActive } : {}),
 					...(routesChanged && !legacyReadonly && !editingUser?.isPlatformAdmin

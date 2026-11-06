@@ -7,6 +7,8 @@
 import { config } from "dotenv"
 import pg from "pg"
 
+import { assertLegacyUserTypePushReady } from "./legacy-user-type.js"
+
 config()
 
 const roleTargets = [
@@ -72,13 +74,6 @@ async function backfillSetupRequiredFields(client: pg.Client) {
 	await client.query("BEGIN")
 
 	try {
-		await runIfColumnExists(
-			client,
-			{ tableName: "users", columnName: "user_type" },
-			`UPDATE "users"
-			    SET "user_type" = 'SuperAdmin'
-			  WHERE "user_type" IS NULL OR "user_type"::text <> 'SuperAdmin'`
-		)
 		await runIfColumnExists(
 			client,
 			{ tableName: "users", columnName: "isAdmin" },
@@ -349,6 +344,9 @@ async function main() {
 	await client.connect()
 
 	try {
+		// An existing DB must retire this column with the guarded command only
+		// after older application instances have stopped selecting/writing it.
+		await assertLegacyUserTypePushReady(client)
 		const availableColumnsResult = await client.query<{
 			table_name: string
 			column_name: string

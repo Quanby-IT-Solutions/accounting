@@ -39,6 +39,7 @@
 		"apply-qlegal-service-invoice": "tsx src/apply-qlegal-service-invoice.ts",
 		"apply-custom-migrations": "tsx src/apply-custom-migrations.ts",
 		"historical-schema": "tsx src/historical-schema-command.ts",
+		"retire:user-type": "tsx src/retire-legacy-user-type.ts",
 		"repair:auth": "tsx src/repair-auth.ts",
 		"repair:company-profile": "tsx src/repair-company-profile.ts",
 		"repair:addresses": "tsx src/repair-legacy-addresses.ts",

@@ -52,7 +52,6 @@ const userForm = {
 	fullname: "   ",
 	username: "",
 	position: " ",
-	userType: "SuperAdmin",
 	role: "super_administrator",
 	isActive: false,
 	allowedRoutes: ["/dashboard"],
@@ -60,17 +59,30 @@ const userForm = {
 
 function userHandler(mutation, state) {
 	return handler(`${accounting}/user-management/page.tsx`, "handleSave", {
+		submitting: { current: false },
+		canManageUsers: true,
+		canCreateUsers: true,
 		form: userForm,
 		dialogMode: "edit",
 		editingUserId: "user-1",
 		users: [{ id: "user-1", role: "super_administrator" }],
+		editingUser: { id: "user-1", role: "super_administrator" },
+		editingEmail: { current: "original@example.test" },
+		editingActive: { current: true },
+		isSelf: false,
+		roleChanged: false,
+		routesChanged: false,
+		legacyReadonly: false,
 		grantableRoutes: ["/dashboard"],
 		ACCOUNTANT_APP_ROUTE_PATHS: ["/dashboard"],
+		COMPANY_ADMIN_APP_ROUTE_PATHS: ["/dashboard"],
 		normalizeAllowedRoutes: routes => routes,
 		DASHBOARD_ROUTE: "/dashboard",
 		updateMutation: { mutateAsync: mutation },
 		getErrorMessage: (error, fallback) => error.message || fallback,
 		setDialogMode: state.setter("dialog"),
+		setErrors: state.setter("errors"),
+		setIsSubmitting: state.setter("pending"),
 		toast: state.toast,
 	})
 }
@@ -87,6 +99,8 @@ test("User Management transmits explicit clears and updated status instead of om
 	assert.equal(saved.name, "User")
 	assert.equal(saved.email, "user@example.test")
 	assert.equal(saved.isSuspended, true)
+	assert.equal(Object.hasOwn(saved, "userType"), false)
+	assert.equal(Object.hasOwn(saved, "role"), false, "identity edits preserve an unchanged role")
 	assert.ok(state.changes.some(([key, value]) => key === "dialog" && value === null))
 })
 
@@ -95,7 +109,15 @@ test("User Management keeps the editor open when persistence fails", async () =>
 	await userHandler(async () => {
 		throw new Error("Database unavailable")
 	}, state)()
-	assert.deepEqual(state.changes, [["error", "Database unavailable"]])
+	assert.ok(
+		state.changes.some(([key, value]) => key === "error" && value === "Database unavailable")
+	)
+	assert.ok(
+		state.changes.some(([key, value]) => key === "errors" && value.form === "Database unavailable")
+	)
+	assert.ok(!state.changes.some(([key, value]) => key === "dialog" && value === null))
+	assert.equal(state.changes.at(-1)[0], "pending")
+	assert.equal(state.changes.at(-1)[1], false)
 })
 
 function supplierHandler(mutation, state, name = "Updated Supplier") {

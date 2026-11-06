@@ -81,6 +81,24 @@ for (const migration of [
 	)
 }
 
+// Only after role-only code is deployed and every older instance is drained.
+// Prefer the targeted retire:user-type command on existing environments.
+if (process.env.REMOVE_LEGACY_USER_TYPE === "1") {
+	await db.transaction(async tx => {
+		await tx.execute(sql`SET LOCAL lock_timeout = '5s'`)
+		await tx.execute(sql`SET LOCAL statement_timeout = '30s'`)
+		await tx.execute(sql`SELECT set_config('app.retire_legacy_user_type', 'true', true)`)
+		await tx.execute(
+			sql.raw(
+				readFileSync(
+					new URL("./migrations/20261106090000_retire_legacy_user_type.sql", import.meta.url),
+					"utf8"
+				)
+			)
+		)
+	})
+}
+
 // Password expiry has been retired. Clear only records that were created by the
 // former expiry policy; an explicit administrator-set must-change flag with no
 // expiry date remains available for exceptional cases.

@@ -84,12 +84,14 @@ describe("public workspace registration", () => {
 			companyId: null,
 			branchId: null,
 			officeId: null,
+			role: "super_administrator",
 			isAdmin: true,
 			mustChangePassword: false,
 			isSuspended: false,
 			lockedAt: null,
 			failedLoginCount: 0,
 		})
+		expect(user).not.toHaveProperty("userType")
 		expect(f.service.hashPassword).toHaveBeenCalledWith(input.password)
 		expect(f.rows().find(row => row.table === accounts)!.value).toMatchObject({
 			userId: result.id,
@@ -107,18 +109,23 @@ describe("public workspace registration", () => {
 		})
 		expect(JSON.stringify(f.rows())).not.toContain(input.password)
 	})
-	it.each(["companyId", "isAdmin", "role", "allowedRoutes", "emailVerified", "lockedAt"])(
-		"rejects caller-controlled %s before any database work",
-		async key => {
-			const f = fixture()
-			await expect(f.service.register({ ...input, [key]: "malicious" })).rejects.toThrow(
-				"Please check"
-			)
-			expect(f.service.consumeResetBudget).not.toHaveBeenCalled()
-			expect(f.service.hashPassword).not.toHaveBeenCalled()
-			expect(f.service.db.transaction).not.toHaveBeenCalled()
-		}
-	)
+	it.each([
+		"companyId",
+		"isAdmin",
+		"role",
+		"userType",
+		"allowedRoutes",
+		"emailVerified",
+		"lockedAt",
+	])("rejects caller-controlled %s before any database work", async key => {
+		const f = fixture()
+		await expect(f.service.register({ ...input, [key]: "malicious" })).rejects.toThrow(
+			"Please check"
+		)
+		expect(f.service.consumeResetBudget).not.toHaveBeenCalled()
+		expect(f.service.hashPassword).not.toHaveBeenCalled()
+		expect(f.service.db.transaction).not.toHaveBeenCalled()
+	})
 	it("validates whitespace-only names, invalid emails and password bounds", () => {
 		for (const bad of [
 			{ ...input, name: "  " },

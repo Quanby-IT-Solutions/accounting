@@ -84,7 +84,6 @@ function user(id, overrides = {}) {
 		email: `${id}@client.example`,
 		username: "",
 		position: id === "owner" ? "Company Administrator" : "Accountant",
-		userType: "SuperAdmin",
 		role: id === "owner" ? "super_administrator" : "accountant",
 		isAdmin: id === "owner",
 		isPlatformAdmin: false,
@@ -245,7 +244,10 @@ function mount({
 		button(label, within = tree) {
 			const button = nodes(within, true).find(
 				node =>
-					["Button", "button", "AlertDialogAction"].includes(node.type) && text(node) === label
+					["Button", "button", "AlertDialogAction"].includes(node.type) &&
+					(text(node) === label ||
+						node.props["aria-label"] === label ||
+						node.props["aria-label"]?.startsWith(`${label} `))
 			)
 			assert.ok(button, `${label} action must be available`)
 			return button
@@ -367,6 +369,7 @@ test("new Accountant accounts send normalized identity, role routes, active stat
 	assert.equal(input.name, "New Accountant")
 	assert.equal(input.fullname, "New Full Name")
 	assert.equal(input.role, "accountant")
+	assert.equal(Object.hasOwn(input, "userType"), false)
 	assert.equal(input.isSuspended, false)
 	assert.equal(input.companyId, undefined)
 	assert.ok(input.allowedRoutes.includes(routes.DASHBOARD_ROUTE))
@@ -396,6 +399,7 @@ test("choosing Admin loads full company permissions without platform grants", as
 	await fixture.save()
 	const input = fixture.requests[0].input
 	assert.equal(input.role, "super_administrator")
+	assert.equal(Object.hasOwn(input, "userType"), false)
 	assert.deepEqual(
 		[...input.allowedRoutes].sort(),
 		[...routes.COMPANY_ADMIN_APP_ROUTE_PATHS].sort()
@@ -508,6 +512,7 @@ test("editing an account sends only an update and preserves a deliberate role/st
 	assert.equal(fixture.requests[0].kind, "update")
 	assert.equal(fixture.requests[0].input.id, "staff")
 	assert.equal(fixture.requests[0].input.name, "Updated Accountant")
+	assert.equal(Object.hasOwn(fixture.requests[0].input, "userType"), false)
 	assert.equal(fixture.requests[0].input.isSuspended, true)
 	assert.ok(!fixture.requests[0].input.allowedRoutes.includes("/accounting/sales-invoice"))
 	assert.equal(fixture.requests[0].input.password, undefined)

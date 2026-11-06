@@ -20,7 +20,6 @@ try {
 			email,
 			name: "Opening balances QA",
 			role: "super_administrator",
-			userType: "SuperAdmin",
 			isAdmin: true,
 			emailVerified: true,
 			mustChangePassword: false,

@@ -10,7 +10,6 @@ import {
 import { NewPasswordSchema } from "../../../password-policy.js"
 
 export const UserRoleSchema = z.enum(APP_ROLES)
-export const UserTypeSchema = z.enum(["SuperAdmin"])
 const EmailSchema = z.string().trim().toLowerCase().email()
 // Keep the expanded route union named in generated router declarations.
 export interface AppRoutePathValidator extends z.ZodType<AppRoutePath, AppRoutePath> {}
@@ -31,7 +30,6 @@ export const CreateUserSchema = z.object({
 	fullname: z.string().optional(),
 	username: z.string().optional(),
 	position: z.string().optional(),
-	userType: UserTypeSchema.optional(),
 	officeId: z.string().nullable().optional(),
 	role: UserRoleSchema.default("accountant"),
 	allowedRoutes: z.array(AppRoutePathSchema).default(ACCOUNTANT_APP_ROUTE_PATHS),
@@ -54,7 +52,6 @@ export const UpdateUserSchema = z.object({
 	fullname: z.string().optional(),
 	username: z.string().optional(),
 	position: z.string().optional(),
-	userType: UserTypeSchema.optional(),
 	officeId: z.string().nullable().optional(),
 	role: UserRoleSchema.optional(),
 	allowedRoutes: z.array(AppRoutePathSchema).optional(),
@@ -90,7 +87,6 @@ export const UserSchema = z.object({
 	fullname: z.string().nullable(),
 	username: z.string().nullable(),
 	position: z.string().nullable(),
-	userType: UserTypeSchema.nullable(),
 	officeId: z.string().nullable(),
 	role: UserRoleSchema,
 	allowedRoutes: z.array(AppRoutePathSchema),

@@ -13,7 +13,6 @@ const updateUserSchema = z.object({
 	fullname: z.string().optional(),
 	username: z.string().optional(),
 	position: z.string().optional(),
-	userType: z.enum(["SuperAdmin"]).optional(),
 	officeId: z.string().nullable().optional(),
 	role: z.enum(APP_ROLES).optional(),
 	allowedRoutes: z.array(z.enum(APP_ROUTE_PATHS)).optional(),

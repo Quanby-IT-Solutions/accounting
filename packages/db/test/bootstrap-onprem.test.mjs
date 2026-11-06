@@ -147,7 +147,9 @@ test("fresh bootstrap creates the schema explicitly and exactly one administrato
 	const inserts = queries.filter(query => /^INSERT/.test(query.text))
 	assert.equal(inserts.length, 3)
 	assert.match(inserts[0].text, /INSERT INTO public.users/)
-	assert.match(inserts[0].text, /'super_administrator', 'SuperAdmin', true/)
+	assert.match(inserts[0].text, /'super_administrator', true/)
+	assert.doesNotMatch(inserts[0].text, /user_type|SuperAdmin/)
+	assert.ok(!ONPREM_EXPECTED_COLUMNS.some(column => column.column_name === "user_type"))
 	assert.match(inserts[0].text, /true, NULL, NULL, true, NULL/)
 	assert.deepEqual(inserts[0].values, [
 		"synthetic-local-admin-id",

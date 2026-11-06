@@ -50,31 +50,26 @@ export async function seedDemoAccounts(db: DBClient) {
 			if (existing) {
 				await tx.update(users).set(access).where(eq(users.id, userId))
 			} else {
-				await tx
-					.insert(users)
-					.values({
-						...demo,
-						...access,
-						fullname: demo.name,
-						role: "super_administrator",
-						userType: "SuperAdmin",
-						isAdmin: true,
-					})
+				await tx.insert(users).values({
+					...demo,
+					...access,
+					fullname: demo.name,
+					role: "super_administrator",
+					isAdmin: true,
+				})
 			}
 			const credentials = and(eq(accounts.userId, userId), eq(accounts.providerId, "credential"))
 			const [credential] = await tx.select({ id: accounts.id }).from(accounts).where(credentials)
 			if (credential) {
 				await tx.update(accounts).set({ password, updatedAt: new Date() }).where(credentials)
 			} else {
-				await tx
-					.insert(accounts)
-					.values({
-						id: `${userId}-credential`,
-						userId,
-						accountId: userId,
-						providerId: "credential",
-						password,
-					})
+				await tx.insert(accounts).values({
+					id: `${userId}-credential`,
+					userId,
+					accountId: userId,
+					providerId: "credential",
+					password,
+				})
 			}
 			await tx.insert(passwordHistory).values({ userId, passwordHash: password })
 		}

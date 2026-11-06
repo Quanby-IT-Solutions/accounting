@@ -227,9 +227,9 @@ export async function bootstrapOnPremiseDatabase(
 		const userId = (dependencies.createId ?? randomUUID)()
 		await client.query(
 			`INSERT INTO public.users
-				(id, email, name, fullname, username, role, user_type, "isAdmin",
+				(id, email, name, fullname, username, role, "isAdmin",
 				 email_verified, company_id, branch_id, must_change_password, password_expires_at)
-			 VALUES ($1, $2, $3, $3, 'onprem-administrator', 'super_administrator', 'SuperAdmin', true,
+			 VALUES ($1, $2, $3, $3, 'onprem-administrator', 'super_administrator', true,
 				 true, NULL, NULL, true, NULL)`,
 			[userId, administrator.email, administrator.name]
 		)

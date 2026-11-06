@@ -187,6 +187,7 @@ describe("company Admin and Accountant hierarchy", () => {
 		})
 		expect(service.replacePageAccess.mock.calls[0][3]).toBe(admin.id)
 		const created = writes.find(write => write.table === users).value
+		expect(created).not.toHaveProperty("userType")
 		expect(writes.find(write => write.table === accounts).value).toMatchObject({
 			id: expect.stringMatching(/^[\da-f-]{36}$/),
 			accountId: created.id,
