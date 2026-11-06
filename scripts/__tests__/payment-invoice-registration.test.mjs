@@ -177,7 +177,7 @@ async function mount({
 		},
 	}
 	const q = data => ({ data, isLoading: false })
-	const records = paymentRows ?? invoices.map((item, index) => payment(index + 1, item.id))
+	const records = paymentRows ?? invoices.map((item, index) => payment(index + 101, item.id))
 	const state = {
 		templateData,
 		previewData,
@@ -375,7 +375,7 @@ async function mount({
 		async file(index) {
 			const action = nodes(tree).filter(node => node.type === "DataTableRowActions")[index]
 			action.props.customActions
-				.find(item => item.label === "Receipt file")
+				.find(item => item.label === "Sales invoice")
 				.onClick(action.props.row)
 			render()
 			await flush()
@@ -396,22 +396,26 @@ async function mount({
 	}
 }
 
-// Issued receipts are immutable stored documents; current company templates must not rebuild them.
+// Receipt actions open the immutable linked sales invoice; collection IDs never identify that PDF.
+function assertStoredInvoice(page, invoiceId) {
+	const stored = page.archives().at(-1)
+	assert.ok(stored)
+	assert.equal(stored.props.invoiceId, invoiceId)
+	assert.equal(stored.props.paymentId, undefined)
+	assert.equal(stored.props.legacyInvoicePreview, undefined)
+}
 for (const registration of ["non_vat", "vat", "unconfigured"]) {
-	test(`saved payment receipts use their payment identity for ${registration} companies`, async () => {
+	test(`receipt details open the linked sales invoice for ${registration} companies`, async () => {
 		const page = await mount({ registration })
 		await page.select(0)
-		const stored = page.archives().at(-1)
-		assert.ok(stored)
-		assert.equal(stored.props.paymentId, 1)
-		assert.equal(stored.props.invoiceId, undefined)
+		assertStoredInvoice(page, 1)
 		assert.equal(page.preview(), undefined)
 		assert.equal(page.downloads.length, 0)
 		assert.equal(page.mutations.length, 0)
 	})
 }
 
-test("changing the current VAT template cannot rebuild an issued payment receipt", async () => {
+test("changing the current VAT template cannot rebuild the linked sales invoice", async () => {
 	const page = await mount({
 		templateData: settings("company-a", "vat"),
 		previewData: preview(1, "non_vat"),
@@ -420,31 +424,32 @@ test("changing the current VAT template cannot rebuild an issued payment receipt
 	page.state.templateData = settings("company-a", "non_vat")
 	page.render()
 	await page.flush()
-	assert.equal(page.archives().at(-1).props.paymentId, 1)
+	assertStoredInvoice(page, 1)
 	assert.equal(page.preview(), undefined)
 	assert.equal(page.mutations.length, 0)
 })
 
-test("an issued receipt remains available while the mutable invoice preview loads", async () => {
+test("the linked saved invoice remains available while the mutable invoice preview loads", async () => {
 	const page = await mount({ previewData: null })
 	await page.select(0)
-	assert.equal(page.archives().at(-1).props.paymentId, 1)
+	assertStoredInvoice(page, 1)
 	assert.equal(page.preview(), undefined)
 })
 
-test("late payment and invoice details cannot change the selected receipt identity", async () => {
-	const page = await mount({ invoices: [invoice(1), invoice(2)] })
+test("late payment and invoice details cannot replace the selected payment's linked invoice", async () => {
+	const page = await mount({ invoices: [invoice(11), invoice(22)] })
 	await page.select(0)
-	page.state.detailData = payment(1, 1)
-	page.state.invoiceData = invoice(1)
-	page.state.previewData = preview(1, "vat")
+	assertStoredInvoice(page, 11)
+	page.state.detailData = payment(101, 11)
+	page.state.invoiceData = invoice(11)
+	page.state.previewData = preview(11, "vat")
 	await page.select(1)
-	assert.equal(page.archives().at(-1).props.paymentId, 2)
+	assertStoredInvoice(page, 22)
 	assert.equal(page.preview(), undefined)
 	assert.equal(page.mutations.length, 0)
 })
 
-test("a stale company template cannot supply receipt branding or document bytes", async () => {
+test("a stale company template cannot supply linked invoice branding or document bytes", async () => {
 	const page = await mount({
 		companyId: "company-b",
 		invoices: [invoice(2, "company-b")],
@@ -452,21 +457,27 @@ test("a stale company template cannot supply receipt branding or document bytes"
 		previewData: null,
 	})
 	await page.select(0)
-	assert.equal(page.archives().at(-1).props.paymentId, 1)
+	assertStoredInvoice(page, 2)
 	assert.equal(page.preview(), undefined)
 	assert.equal(page.downloads.length, 0)
 })
 
-test("the File action opens the exact payment receipt rather than the older invoice", async () => {
-	const page = await mount({ invoices: [invoice(1), invoice(2)] })
+test("the Sales invoice action opens its row's linked invoice independently of stale selected payment details", async () => {
+	const page = await mount({ invoices: [invoice(11), invoice(22)] })
 	await page.select(0)
 	await page.file(1)
-	assert.equal(page.archives().at(-1).props.paymentId, 2)
-	assert.equal(page.archives().at(-1).props.invoiceId, undefined)
+	assertStoredInvoice(page, 22)
+	page.state.detailData = payment(101, 11)
+	page.state.invoiceData = invoice(11)
+	page.state.previewData = preview(11, "vat")
+	page.render()
+	await page.flush()
+	assertStoredInvoice(page, 22)
+	assert.equal(page.preview(), undefined)
 	assert.equal(page.mutations.length, 0)
 })
 
-test("foreign cached invoice data cannot be rendered as a current receipt", async () => {
+test("foreign cached invoice data cannot replace the payment's canonical invoice document", async () => {
 	const page = await mount({
 		companyId: "company-b",
 		invoices: [invoice(1, "company-a")],
@@ -474,6 +485,7 @@ test("foreign cached invoice data cannot be rendered as a current receipt", asyn
 		previewData: preview(1, "vat"),
 	})
 	await page.select(0)
+	assertStoredInvoice(page, 1)
 	assert.equal(page.preview(), undefined)
 	assert.ok(page.requests.every(item => item.template !== "company-a"))
 	assert.equal(page.downloads.length, 0)
@@ -559,6 +571,16 @@ test("collections on confirmed historical invoices show their source instead of 
 	assert.equal(page.control("payment-reference").props.value, "")
 	assert.equal(page.preview(), undefined)
 	assert.ok(page.requests.filter(item => item.preview === 1).every(item => item.enabled === false))
+	await page.click("Cancel")
+	await page.select(0)
+	assertStoredInvoice(page, 1)
+	assert.equal(page.preview(), undefined)
+	await page.file(0)
+	assertStoredInvoice(page, 1)
+	assert.equal(page.preview(), undefined)
+	assert.ok(page.requests.filter(item => item.preview === 1).every(item => item.enabled === false))
+	assert.equal(page.mutations.length, 0)
+	assert.equal(page.downloads.length, 0)
 })
 
 test("unconfirmed historical invoice facts cannot become a customer receipt", async () => {

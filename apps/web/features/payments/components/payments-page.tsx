@@ -1099,7 +1099,7 @@ export function ReceiptsPage() {
 	useEffect(() => setSearch(sourceSearch), [sourceSearch])
 	const [statusFilter, setStatusFilter] = useState<(typeof statusTabs)[number]>("all")
 	const [selectedId, setSelectedId] = useState<number | null>(null)
-	const [receiptFilePaymentId, setReceiptFilePaymentId] = useState<number | null>(null)
+	const [invoiceFileId, setInvoiceFileId] = useState<number | null>(null)
 	const [isCreateOpen, setIsCreateOpen] = useState(false)
 	const [isOcrOpen, setIsOcrOpen] = useState(false)
 	const [formError, setFormError] = useState<string | null>(null)
@@ -1730,11 +1730,11 @@ export function ReceiptsPage() {
 																		),
 																},
 																{
-																	label: "Receipt file",
+																	label: "Sales invoice",
 																	icon: (
 																		<HugeiconsIcon icon={File01Icon} className="mr-2 h-4 w-4" />
 																	),
-																	onClick: row => setReceiptFilePaymentId(row.id),
+																	onClick: row => setInvoiceFileId(row.salesInvoiceId),
 																},
 																...(canRefundOrReturn
 																	? [
@@ -1788,9 +1788,7 @@ export function ReceiptsPage() {
 					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-6xl">
 						<DialogHeader>
 							<DialogTitle>Record Payment</DialogTitle>
-							<DialogDescription>
-								Add a payment and apply it to a sales invoice or official receipt.
-							</DialogDescription>
+							<DialogDescription>Add a payment and apply it to a sales invoice.</DialogDescription>
 						</DialogHeader>
 						<div className="mt-3 grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(380px,1.1fr)]">
 							<div className="bg-background min-w-0 rounded-xl border p-4 shadow-sm">
@@ -2157,12 +2155,15 @@ export function ReceiptsPage() {
 							{detail ? (
 								<div className="min-w-0 space-y-3">
 									<div>
-										<div className="text-sm font-semibold">Payment receipt</div>
+										<div className="text-sm font-semibold">Sales invoice</div>
 										<div className="text-muted-foreground text-xs">
-											Saved proof of this payment. The original invoice is a separate document.
+											The saved sales invoice linked to this payment.
 										</div>
 									</div>
-									<StoredDocumentViewer paymentId={detail.id} />
+									<StoredDocumentViewer
+										key={`${sessionCompanyId}:${detail.salesInvoiceId}`}
+										invoiceId={detail.salesInvoiceId}
+									/>
 								</div>
 							) : null}
 						</div>
@@ -2175,22 +2176,24 @@ export function ReceiptsPage() {
 				</Dialog>
 
 				<Dialog
-					open={receiptFilePaymentId !== null}
-					onOpenChange={open => !open && setReceiptFilePaymentId(null)}
+					open={invoiceFileId !== null}
+					onOpenChange={open => !open && setInvoiceFileId(null)}
 				>
 					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
 						<DialogHeader>
-							<DialogTitle>Receipt file</DialogTitle>
+							<DialogTitle>Sales invoice</DialogTitle>
 							<DialogDescription>
-								The saved PDF for this payment, including its invoice reference and balance at
-								collection.
+								The saved sales invoice PDF linked to this payment.
 							</DialogDescription>
 						</DialogHeader>
-						{receiptFilePaymentId !== null ? (
-							<StoredDocumentViewer paymentId={receiptFilePaymentId} />
+						{invoiceFileId !== null ? (
+							<StoredDocumentViewer
+								key={`${sessionCompanyId}:${invoiceFileId}`}
+								invoiceId={invoiceFileId}
+							/>
 						) : null}
 						<DialogFooter>
-							<Button type="button" variant="outline" onClick={() => setReceiptFilePaymentId(null)}>
+							<Button type="button" variant="outline" onClick={() => setInvoiceFileId(null)}>
 								Close
 							</Button>
 						</DialogFooter>
