@@ -9,6 +9,7 @@ import { Client } from "pg"
 import { getPasswordPolicyErrors } from "@repo/contracts/password-policy"
 
 import { databaseConnectionOptions } from "./connection-options.js"
+import { historicalDocumentNumberFunctionSql } from "./historical-schema.js"
 import * as schema from "./schema.js"
 
 type Environment = Record<string, string | undefined>
@@ -212,6 +213,9 @@ export async function bootstrapOnPremiseDatabase(
 		// sample-account seeds, invokes fix-enum, or contacts an email service.
 		const administrator = administratorSettings(environment)
 		const passwordHash = await (dependencies.hashPassword ?? hashPassword)(administrator.password)
+		// The current schema declares the lookup expression index. Prepare only
+		// its function, after the fresh-target and credential checks above.
+		await client.query(historicalDocumentNumberFunctionSql())
 		await runCommand(["exec", "drizzle-kit", "push", "--force"], environment)
 		await runCommand(["exec", "tsx", "src/apply-custom-migrations.ts"], environment)
 		const columns = await client.query(ONPREM_SCHEMA_COLUMNS_SQL)

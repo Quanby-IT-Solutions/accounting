@@ -46,6 +46,15 @@ export class HistoricalSchemaError extends Error {
 	}
 }
 
+/** Fresh bootstrap needs this immutable function before its expression index. Returns SQL only. */
+export function historicalDocumentNumberFunctionSql() {
+	const statement = readFileSync(HISTORICAL_MIGRATION_URL, "utf8").match(
+		/^CREATE OR REPLACE FUNCTION accounting_document_number_key\(value text\) RETURNS text\s+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS \$\$[\s\S]*?\$\$;/m
+	)?.[0]
+	if (!statement) throw new HistoricalSchemaError("HISTORICAL_SCHEMA_MIGRATION_INVALID")
+	return statement
+}
+
 export function parseHistoricalSchemaArguments(args: string[]) {
 	let apply = false
 	let expectedDatabase: string | undefined

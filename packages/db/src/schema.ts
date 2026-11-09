@@ -1169,6 +1169,10 @@ export const salesInvoices = createTable(
 			t.documentType,
 			t.documentNumberKey
 		),
+		index("sales_legacy_document_lookup_idx").on(
+			t.companyId,
+			sql`accounting_document_number_key(coalesce(nullif(btrim(${t.invoiceNo}), ''), ${t.receiptNo}))`
+		),
 		index("sales_branch_date_idx").on(t.branchId, t.transactionDate),
 		index("sales_terminal_status_idx").on(t.terminalId, t.status),
 		index("sales_terminal_date_status_idx").on(t.terminalId, t.transactionDate, t.status),
@@ -3343,14 +3347,8 @@ export const auditLogs = createTable(
 		entityName: t.text("entity_name").notNull(),
 		entityId: t.text("entity_id"),
 		activity: t.text("activity").notNull(),
-		oldValues: t
-			.jsonb("old_values")
-			.$type<Record<string, unknown> | null>()
-			.default(sql`null::jsonb`),
-		newValues: t
-			.jsonb("new_values")
-			.$type<Record<string, unknown> | null>()
-			.default(sql`null::jsonb`),
+		oldValues: t.jsonb("old_values").$type<Record<string, unknown> | null>(),
+		newValues: t.jsonb("new_values").$type<Record<string, unknown> | null>(),
 		ipAddress: t.text("ip_address"),
 		userAgent: t.text("user_agent"),
 		terminalId: t
@@ -3534,10 +3532,7 @@ export const reconciliationAuditEvents = createTable(
 		action: t.text("action").notNull(),
 		actorId: t.text("actor_id").references(() => users.id, { onDelete: "set null" }),
 		actorName: t.text("actor_name"),
-		payload: t
-			.jsonb("payload")
-			.$type<Record<string, unknown> | null>()
-			.default(sql`null::jsonb`),
+		payload: t.jsonb("payload").$type<Record<string, unknown> | null>(),
 		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
 	}),
 	t => [

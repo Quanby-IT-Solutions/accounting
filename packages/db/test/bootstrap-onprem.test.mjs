@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
+import { readFileSync } from "node:fs"
 import test from "node:test"
 import { fileURLToPath } from "node:url"
 
@@ -10,6 +11,10 @@ import {
 	ONPREM_SCHEMA_COLUMNS_SQL,
 	resolveOnPremiseBootstrapTarget,
 } from "../dist/bootstrap-onprem.js"
+import {
+	HISTORICAL_MIGRATION_URL,
+	historicalDocumentNumberFunctionSql,
+} from "../dist/historical-schema.js"
 
 const environment = {
 	NODE_ENV: "production",
@@ -195,6 +200,54 @@ test("fresh bootstrap creates the schema explicitly and exactly one administrato
 	assert.doesNotMatch(JSON.stringify(queries), new RegExp(environment.ONPREM_ADMIN_PASSWORD))
 	assert.equal(calls.at(-1).action, "end")
 	assert.match(calls.at(-2).text, /pg_advisory_unlock/)
+})
+
+test("fresh bootstrap prepares the exact immutable number function before creating its lookup index", async () => {
+	const { client, dependencies, calls } = fixture()
+	const originalRun = dependencies.runCommand
+	const statement = historicalDocumentNumberFunctionSql()
+	const migration = readFileSync(HISTORICAL_MIGRATION_URL, "utf8")
+	assert.ok(migration.includes(statement))
+	assert.match(
+		statement,
+		/^CREATE OR REPLACE FUNCTION accounting_document_number_key\(value text\) RETURNS text/
+	)
+	assert.doesNotMatch(
+		statement,
+		/CREATE (?:INDEX|TRIGGER)|ALTER TABLE|INSERT INTO|UPDATE public|DELETE FROM/
+	)
+	dependencies.runCommand = async (args, childEnvironment) => {
+		if (args.includes("drizzle-kit")) {
+			const preparation = calls.filter(call => call.text === statement)
+			assert.equal(
+				preparation.length,
+				1,
+				"the index function must already exist when schema push begins"
+			)
+			const readyCheck = calls.findIndex(call => call.text === ONPREM_DATABASE_OBJECTS_SQL)
+			const passwordHash = calls.findIndex(call => call.action === "hash")
+			const createFunction = calls.findIndex(call => call.text === statement)
+			assert.ok(readyCheck < passwordHash && passwordHash < createFunction)
+		}
+		return originalRun(args, childEnvironment)
+	}
+	await bootstrapOnPremiseDatabase(client, environment, dependencies)
+})
+
+test("function preparation failure stops before schema push and administrator writes", async () => {
+	const { client, dependencies, calls, failure } = fixture({
+		failQuery: text => text.startsWith("CREATE OR REPLACE FUNCTION accounting_document_number_key"),
+	})
+	await assert.rejects(
+		bootstrapOnPremiseDatabase(client, environment, dependencies),
+		error => error === failure
+	)
+	assert.equal(
+		calls.some(call => call.action === "command" || /^INSERT/.test(call.text ?? "")),
+		false
+	)
+	assert.match(calls.at(-2).text, /pg_advisory_unlock/)
+	assert.equal(calls.at(-1).action, "end")
 })
 
 test("invalid administrator settings are rejected before any schema writes", async () => {
