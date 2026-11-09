@@ -173,6 +173,24 @@ afterEach(() => {
 })
 
 describe("company Admin and Accountant hierarchy", () => {
+	it.each([{}, { clientWorkspaceIds: [] }])(
+		"creates an ordinary business account without client assignment prerequisites: %j",
+		async optionalAssignments => {
+			const { service, writes } = fixture()
+			jest.mocked(requireHomeActor).mockRejectedValue(new Error("No accounting firm membership"))
+			service.clientAssignmentFirm = jest
+				.fn()
+				.mockRejectedValue(new Error("Not an accounting firm"))
+			service.replaceClientWorkspaces = jest.fn()
+			await service.create({ ...createInput, ...optionalAssignments }, admin.id)
+			expect(writes.find(write => write.table === users).value).toMatchObject({
+				companyId: admin.companyId,
+				role: "accountant",
+			})
+			expect(service.clientAssignmentFirm).not.toHaveBeenCalled()
+			expect(service.replaceClientWorkspaces).not.toHaveBeenCalled()
+		}
+	)
 	it("creates an Accountant in the authenticated Admin's company and audits the actual actor", async () => {
 		const { service, writes } = fixture()
 		await service.create(createInput, admin.id)

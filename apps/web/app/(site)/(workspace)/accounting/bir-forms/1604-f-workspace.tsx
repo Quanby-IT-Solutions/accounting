@@ -2,6 +2,14 @@
 
 import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
+import {
+	Cancel01Icon,
+	CheckmarkCircle02Icon,
+	Download01Icon,
+	Eye,
+	File01Icon,
+} from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -13,9 +21,11 @@ import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
+	DialogFooter,
 	DialogHeader,
 	DialogTitle,
 } from "@/core/components/ui/dialog"
+import { DropdownMenuItem } from "@/core/components/ui/dropdown-menu"
 import { Input } from "@/core/components/ui/input"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { useAuth } from "@/services/better-auth/context/auth-provider"
@@ -41,6 +51,7 @@ import {
 	initialAnnualReview,
 	type AnnualReviewDraft,
 } from "./1604-f-source-review"
+import { BirFormRowActions } from "./bir-form-row-actions"
 
 type RecordRow = V1Outputs["birForms"]["get"]
 function download(blob: Blob, filename: string) {
@@ -353,27 +364,30 @@ export function Bir1604FWorkspace() {
 									</td>
 									<td className="p-3">{row.status}</td>
 									<td className="p-3">
-										<div className="flex flex-wrap gap-2">
-											<Button
-												size="sm"
-												variant="outline"
+										<BirFormRowActions formNumber={row.formNumber}>
+											<DropdownMenuItem
 												onClick={() => {
 													setRecord(row)
 													setForm(formValue(row))
 													setEditor(true)
 												}}
 											>
+												<HugeiconsIcon icon={Eye} className="mr-2 h-4 w-4" aria-hidden="true" />
 												Open
-											</Button>
+											</DropdownMenuItem>
 											{["draft", "generated"].includes(row.status) && (
-												<Button size="sm" variant="outline" onClick={() => openGeneration(row)}>
+												<DropdownMenuItem onClick={() => openGeneration(row)}>
+													<HugeiconsIcon
+														icon={File01Icon}
+														className="mr-2 h-4 w-4"
+														aria-hidden="true"
+													/>
 													Annual source review
-												</Button>
+												</DropdownMenuItem>
 											)}
 											{["draft", "generated", "reviewed", "finalized"].includes(row.status) && (
-												<Button
-													size="sm"
-													variant="outline"
+												<DropdownMenuItem
+													variant="destructive"
 													disabled={busy}
 													onClick={() => {
 														if (
@@ -387,39 +401,56 @@ export function Bir1604FWorkspace() {
 															})
 													}}
 												>
+													<HugeiconsIcon
+														icon={Cancel01Icon}
+														className="mr-2 h-4 w-4"
+														aria-hidden="true"
+													/>
 													Void
-												</Button>
+												</DropdownMenuItem>
 											)}
 											{row.formData.afVersion === 1 && (
 												<>
-													<Button size="sm" variant="outline" onClick={() => setSourceRecord(row)}>
+													<DropdownMenuItem onClick={() => setSourceRecord(row)}>
+														<HugeiconsIcon
+															icon={File01Icon}
+															className="mr-2 h-4 w-4"
+															aria-hidden="true"
+														/>
 														Sources
-													</Button>
-													<Button
-														size="sm"
-														variant="outline"
+													</DropdownMenuItem>
+													<DropdownMenuItem
 														disabled={busy}
 														onClick={() => void run(() => alphalist(row))}
 													>
+														<HugeiconsIcon
+															icon={Download01Icon}
+															className="mr-2 h-4 w-4"
+															aria-hidden="true"
+														/>
 														Alphalist file
-													</Button>
+													</DropdownMenuItem>
 												</>
 											)}
 											{row.formData.afVersion === 1 &&
 												["generated", "reviewed", "finalized"].includes(row.status) && (
-													<Button
-														size="sm"
+													<DropdownMenuItem
 														disabled={busy}
 														onClick={() => void run(() => advance(row))}
 													>
+														<HugeiconsIcon
+															icon={CheckmarkCircle02Icon}
+															className="mr-2 h-4 w-4"
+															aria-hidden="true"
+														/>
 														{row.status === "generated"
 															? "Review"
 															: row.status === "reviewed"
 																? "Finalize"
 																: "Record filing"}
-													</Button>
+													</DropdownMenuItem>
 												)}
-										</div>
+										</BirFormRowActions>
 									</td>
 								</tr>
 							))}
@@ -557,62 +588,161 @@ export function Bir1604FWorkspace() {
 				/>
 			</Bir1604FGeneratedContext.Provider>
 			<Dialog open={!!sourceRecord} onOpenChange={v => !v && setSourceRecord(null)}>
-				<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl">
-					<DialogHeader>
-						<DialogTitle>Annual source reconciliation</DialogTitle>
-						<DialogDescription>{sourceRecord?.formNumber}</DialogDescription>
+				<DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-6xl">
+					<DialogHeader className="border-b px-5 py-5 pr-12 sm:px-6 sm:pr-12">
+						<DialogTitle className="flex items-center gap-2 text-base font-semibold">
+							<HugeiconsIcon
+								icon={File01Icon}
+								className="text-primary size-5 shrink-0"
+								aria-hidden="true"
+							/>
+							Annual source reconciliation
+						</DialogTitle>
+						<DialogDescription className="break-words">
+							{sourceRecord?.formNumber}
+						</DialogDescription>
 					</DialogHeader>
 					{sourceRecord && (
 						<>
-							<RecordTableViewport>
-								<table className="w-full text-sm">
-									<thead>
-										<tr>
-											{["Source", "Date", "Payee", "Stream", "ATC", "Income", "Tax"].map(h => (
-												<th key={h} className="p-2 text-left">
-													{h}
-												</th>
+							<div className="min-h-0 space-y-6 overflow-y-auto overscroll-contain p-5 sm:p-6">
+								<section aria-label="Source records" className="space-y-3">
+									<div className="flex flex-wrap items-center justify-between gap-2">
+										<h3 className="font-semibold">
+											Source records{" "}
+											<span className="text-muted-foreground ml-1 font-normal">
+												({formValue(sourceRecord).afIncome?.length ?? 0})
+											</span>
+										</h3>
+										<span className="text-muted-foreground text-xs">Amounts in PHP</span>
+									</div>
+									<div className="overflow-hidden rounded-lg border">
+										<RecordTableViewport sizing="natural" label="Annual source records">
+											<table className="w-full min-w-[900px] text-sm">
+												<thead className="bg-muted/60 text-muted-foreground">
+													<tr>
+														{["Source", "Date", "Payee", "Stream", "ATC", "Income", "Tax"].map(
+															h => (
+																<th
+																	key={h}
+																	scope="col"
+																	className={`px-4 py-3 font-medium whitespace-nowrap ${h === "Income" || h === "Tax" ? "text-right" : "text-left"}`}
+																>
+																	{h}
+																</th>
+															)
+														)}
+													</tr>
+												</thead>
+												<tbody className="divide-y">
+													{formValue(sourceRecord).afIncome?.map(r => (
+														<tr key={r.key} className="hover:bg-muted/30 transition-colors">
+															<td className="max-w-72 px-4 py-3 align-top">
+																<div className="font-medium break-words">
+																	{r.evidenceReference || r.key}
+																</div>
+																<div className="text-muted-foreground mt-1 text-xs">{r.key}</div>
+															</td>
+															<td className="px-4 py-3 align-top whitespace-nowrap">{r.date}</td>
+															<td className="max-w-60 px-4 py-3 align-top break-words">
+																{r.payee.registeredName ||
+																	`${r.payee.lastName} ${r.payee.firstName}`}
+															</td>
+															<td className="px-4 py-3 align-top whitespace-nowrap">
+																<span className="bg-muted inline-flex rounded-md px-2 py-0.5 text-xs font-medium">
+																	{r.stream}
+																</span>
+															</td>
+															<td className="px-4 py-3 align-top whitespace-nowrap">{r.atc}</td>
+															<td className="px-4 py-3 text-right align-top whitespace-nowrap tabular-nums">
+																{Number(r.base).toLocaleString("en-PH", {
+																	minimumFractionDigits: 2,
+																	maximumFractionDigits: 2,
+																})}
+															</td>
+															<td className="px-4 py-3 text-right align-top font-medium whitespace-nowrap tabular-nums">
+																{Number(r.tax).toLocaleString("en-PH", {
+																	minimumFractionDigits: 2,
+																	maximumFractionDigits: 2,
+																})}
+															</td>
+														</tr>
+													))}
+													{!formValue(sourceRecord).afIncome?.length && (
+														<tr>
+															<td
+																colSpan={7}
+																className="text-muted-foreground px-4 py-10 text-center"
+															>
+																No source records available for this return.
+															</td>
+														</tr>
+													)}
+												</tbody>
+											</table>
+										</RecordTableViewport>
+									</div>
+								</section>
+								{!!formValue(sourceRecord).afReconciliation?.length && (
+									<section aria-label="Quarterly reconciliation" className="space-y-3">
+										<h3 className="font-semibold">Quarterly reconciliation</h3>
+										<div className="grid gap-3 sm:grid-cols-2">
+											{formValue(sourceRecord).afReconciliation?.map(r => (
+												<div
+													key={`${r.stream}/${r.quarter}`}
+													className="space-y-3 rounded-lg border p-4"
+												>
+													<div className="flex items-center justify-between gap-2">
+														<span className="font-medium">{r.stream}</span>
+														<span className="text-muted-foreground text-xs">
+															Quarter {r.quarter}
+														</span>
+													</div>
+													<dl className="grid grid-cols-3 gap-3 text-sm">
+														{[
+															{ label: "Tax", value: r.tax },
+															{ label: "Remitted", value: r.basic },
+															{ label: "Difference", value: r.difference },
+														].map(({ label, value }) => (
+															<div key={label}>
+																<dt className="text-muted-foreground text-xs">{label}</dt>
+																<dd className="mt-1 font-medium break-words tabular-nums">
+																	{Number(value).toLocaleString("en-PH", {
+																		minimumFractionDigits: 2,
+																		maximumFractionDigits: 2,
+																	})}
+																</dd>
+															</div>
+														))}
+													</dl>
+													{r.explanation && (
+														<p className="text-muted-foreground border-t pt-3 text-xs leading-relaxed break-words">
+															{r.explanation}
+														</p>
+													)}
+												</div>
 											))}
-										</tr>
-									</thead>
-									<tbody>
-										{formValue(sourceRecord).afIncome?.map(r => (
-											<tr key={r.key} className="border-b">
-												<td className="p-2">
-													{r.key}
-													<br />
-													{r.evidenceReference}
-												</td>
-												<td>{r.date}</td>
-												<td>
-													{r.payee.registeredName || `${r.payee.lastName} ${r.payee.firstName}`}
-												</td>
-												<td>{r.stream}</td>
-												<td>{r.atc}</td>
-												<td>{r.base}</td>
-												<td>{r.tax}</td>
-											</tr>
-										))}
-									</tbody>
-								</table>
-							</RecordTableViewport>
-							{formValue(sourceRecord).afReconciliation?.map(r => (
-								<p key={`${r.stream}/${r.quarter}`} className="text-sm">
-									{r.stream} Q{r.quarter}: tax {r.tax}, remitted {r.basic}, difference{" "}
-									{r.difference}. {r.explanation}
-								</p>
-							))}
-							<Button
-								variant="outline"
-								onClick={() =>
-									download(
-										new Blob([JSON.stringify(sourceRecord, null, 2)], { type: "application/json" }),
-										`${sourceRecord.formNumber}-source-workpaper.json`
-									)
-								}
-							>
-								Download source workpaper
-							</Button>
+										</div>
+									</section>
+								)}
+							</div>
+							<DialogFooter className="px-5 sm:px-6">
+								<Button variant="outline" onClick={() => setSourceRecord(null)}>
+									Close
+								</Button>
+								<Button
+									onClick={() =>
+										download(
+											new Blob([JSON.stringify(sourceRecord, null, 2)], {
+												type: "application/json",
+											}),
+											`${sourceRecord.formNumber}-source-workpaper.json`
+										)
+									}
+								>
+									<HugeiconsIcon icon={Download01Icon} className="size-4" aria-hidden="true" />
+									Download source workpaper
+								</Button>
+							</DialogFooter>
 						</>
 					)}
 				</DialogContent>

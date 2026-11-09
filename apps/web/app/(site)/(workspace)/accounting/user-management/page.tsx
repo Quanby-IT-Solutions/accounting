@@ -375,7 +375,10 @@ export default function UserManagementPage() {
 			nextErrors.form = "You cannot change your own role or deactivate your own account."
 		const assignmentEligible =
 			form.role === "accountant" && form.isActive && !editingUser?.isPlatformAdmin
-		if (clientAssignmentsChanged && assignmentEligible) {
+		const savingClientAssignments =
+			assignmentEligible &&
+			(dialogMode === "create" ? form.clientWorkspaceIds.length > 0 : clientAssignmentsChanged)
+		if (savingClientAssignments) {
 			if (!canAssignClients || !clientAssignmentsKnown)
 				nextErrors.clientWorkspaceIds =
 					"Reload client workspaces before saving assignment changes. Your selections are preserved."
@@ -390,10 +393,7 @@ export default function UserManagementPage() {
 		submitting.current = true
 		setIsSubmitting(true)
 		const clientAssignmentInput =
-			assignmentEligible &&
-			canAssignClients &&
-			clientAssignmentsKnown &&
-			(dialogMode === "create" || clientAssignmentsChanged)
+			savingClientAssignments && canAssignClients && clientAssignmentsKnown
 				? { clientWorkspaceIds: [...form.clientWorkspaceIds] }
 				: {}
 
@@ -1271,7 +1271,10 @@ function UserDialog({
 								aria-label="Client workspace assignments"
 							>
 								<div className="flex items-center justify-between gap-3">
-									<h2 className="text-sm font-semibold">Client workspaces</h2>
+									<h2 className="text-sm font-semibold">
+										Client workspaces{" "}
+										<span className="text-muted-foreground ml-1 text-xs font-normal">Optional</span>
+									</h2>
 									<Badge variant="secondary">
 										{clientAssignments.assignmentsKnown
 											? `${form.clientWorkspaceIds.length} assigned`
@@ -1279,8 +1282,8 @@ function UserDialog({
 									</Badge>
 								</div>
 								<p className="text-muted-foreground text-xs leading-5">
-									Choose the clients this Accountant can work on. Each client’s records stay
-									separate.
+									This account can have no assigned clients. Choose clients now or assign them
+									later.
 								</p>
 								<p className="text-muted-foreground text-xs leading-5">
 									Manage existing Viewer and Client Administrator access in{" "}

@@ -82,6 +82,12 @@ test(
 			.values({ ...homeActor, email: "admin@example.invalid", updatedAt: new Date() })
 		await db.insert(schema.companies).values([
 			{
+				id: "ordinary-business",
+				legalName: "Ordinary Business",
+				workspaceType: "business",
+				workspaceStatus: "active",
+			},
+			{
 				id: "firm-a",
 				legalName: "Firm A",
 				workspaceType: "accounting_firm",
@@ -237,14 +243,12 @@ test(
 			service.update(created.id, { clientWorkspaceIds: ["client-a"] }, homeActor.id)
 		)
 		liveHomeActor = homeActor
-		await db
-			.insert(schema.companyWorkspaceMemberships)
-			.values({
-				companyId: "client-old",
-				userId: created.id,
-				role: "accountant",
-				grantedByUserId: homeActor.id,
-			})
+		await db.insert(schema.companyWorkspaceMemberships).values({
+			companyId: "client-old",
+			userId: created.id,
+			role: "accountant",
+			grantedByUserId: homeActor.id,
+		})
 		const reopened = await service.findOne(created.id)
 		assert.deepEqual(JSON.parse(JSON.stringify(reopened.clientWorkspaceIds)).sort(), [
 			"client-a",
@@ -280,6 +284,17 @@ test(
 		)
 		assert.equal((await engine.query("SELECT count(*)::int n FROM users")).rows[0].n, beforeUsers)
 		assert.equal(emails, 1)
+		effectiveActor.companyId = "ordinary-business"
+		liveHomeActor = { ...homeActor, companyId: "ordinary-business" }
+		for (const [index, optionalAssignments] of [{}, { clientWorkspaceIds: [] }].entries()) {
+			const unassigned = await service.create(
+				{ ...input, email: `unassigned-${index}@example.invalid`, ...optionalAssignments },
+				homeActor.id
+			)
+			assert.equal(unassigned.companyId, "ordinary-business")
+			assert.deepEqual(JSON.parse(JSON.stringify(unassigned.clientWorkspaceIds)), [])
+			assert.deepEqual(await members(unassigned.id), [])
+		}
 		assert.ok(
 			(
 				await engine.query(
