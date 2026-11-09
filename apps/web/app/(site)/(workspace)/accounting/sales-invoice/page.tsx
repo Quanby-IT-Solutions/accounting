@@ -4532,7 +4532,7 @@ export default function SalesInvoicePage() {
 											editorTotals.isComplete ? (
 												<div className="min-w-0 space-y-3" data-testid="invoice-ready-preview">
 													<div
-														className="overflow-hidden rounded-lg border bg-white sm:hidden"
+														className="overflow-hidden rounded-lg border bg-white lg:hidden"
 														data-testid="invoice-mobile-fit-preview"
 													>
 														<ReceiptDocument
@@ -4540,7 +4540,7 @@ export default function SalesInvoicePage() {
 															template={receiptTemplate}
 														/>
 													</div>
-													<div className="[&_iframe]:hidden sm:[&_iframe]:block">
+													<div className="[&_iframe]:hidden lg:[&_iframe]:block">
 														<InvoicePdfPreview receipt={draftReceiptPreview} />
 													</div>
 												</div>
