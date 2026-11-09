@@ -90,6 +90,7 @@ export class FreshActorGuard implements CanActivate {
 			(request.method === "POST" && pathname === `${ownPath}/esign`) ||
 			isOwnSignatureUpload
 		let actor = homeActor
+		let resolvedWorkspace = false
 		try {
 			const access = await resolveWorkspaceAccess(createDBClient(), {
 				userId: homeActor.id,
@@ -103,6 +104,7 @@ export class FreshActorGuard implements CanActivate {
 				...access,
 				branchId: access.isClientWorkspace ? null : homeActor.branchId,
 			}
+			resolvedWorkspace = true
 		} catch (error) {
 			if (!(error instanceof WorkspaceAccessError)) throw error
 			if (error.statusCode === 401) throw new UnauthorizedException("Your session has expired")
@@ -118,7 +120,7 @@ export class FreshActorGuard implements CanActivate {
 			(!isWorkspaceIdentity(expectedCompanyId) ||
 				!isWorkspaceIdentity(expectedUserId) ||
 				expectedCompanyId !==
-					(isWorkspaceManagement && activeSession.activeCompanyId
+					(isWorkspaceManagement && !resolvedWorkspace && activeSession.activeCompanyId
 						? activeSession.activeCompanyId
 						: actor.companyId) ||
 				expectedUserId !== actor.id)

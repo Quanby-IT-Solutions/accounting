@@ -39,6 +39,7 @@ export class WorkspaceAccessError extends Error {
 
 type AccessRow = {
 	activeCompanyId: string | null
+	effectiveCompanyId: string | null
 	homeCompanyId: string | null
 	homeRole: HomeRole
 	homeIsAdmin: boolean
@@ -64,9 +65,19 @@ async function resolveAccess(
 	if (!input.userId || !input.sessionId) throw new WorkspaceAccessError("SESSION_UNAVAILABLE")
 	const selection = target
 		? sql`${target.companyId}`
-		: sql`coalesce(s.active_company_id, u.company_id)`
+		: sql`CASE WHEN NOT u."isAdmin" AND u.role = 'accountant'
+			AND home.workspace_type = 'accounting_firm' AND home.workspace_status = 'active'
+			THEN coalesce((
+				SELECT CASE WHEN count(*) = 1 THEN min(client.id) END
+				FROM company_workspace_memberships assignment
+				JOIN companies client ON client.id = assignment.company_id
+				WHERE assignment.user_id = u.id AND client.managing_firm_company_id = home.id
+					AND client.workspace_type = 'business' AND client.workspace_status = 'active'
+					AND assignment.role IN ('administrator', 'accountant', 'viewer')
+			), s.active_company_id, u.company_id)
+			ELSE coalesce(s.active_company_id, u.company_id) END`
 	const result = await db.execute(sql`
-		SELECT s.active_company_id AS "activeCompanyId", u.company_id AS "homeCompanyId",
+		SELECT s.active_company_id AS "activeCompanyId", chosen.company_id AS "effectiveCompanyId", u.company_id AS "homeCompanyId",
 			u.role AS "homeRole", u."isAdmin" AS "homeIsAdmin", u.is_suspended AS "isSuspended", u.locked_at AS "lockedAt",
 			home.id AS "homeId", home.workspace_type AS "homeType", home.workspace_status AS "homeStatus",
 			target.id AS "targetId", target.managing_firm_company_id AS "targetFirmId",
@@ -75,7 +86,8 @@ async function resolveAccess(
 		FROM sessions s
 		JOIN users u ON u.id = s.user_id
 		LEFT JOIN companies home ON home.id = u.company_id
-		LEFT JOIN companies target ON target.id = ${selection}
+		CROSS JOIN LATERAL (SELECT ${selection} AS company_id) chosen
+		LEFT JOIN companies target ON target.id = chosen.company_id
 		LEFT JOIN company_workspace_memberships membership ON membership.company_id = target.id AND membership.user_id = u.id
 		WHERE s.id = ${input.sessionId} AND s.user_id = ${input.userId} AND s.expires_at > now()
 		LIMIT 1
@@ -90,7 +102,7 @@ async function resolveAccess(
 	) {
 		throw new WorkspaceAccessError("WORKSPACE_ACCESS_DENIED")
 	}
-	const selectedCompanyId = target ? target.companyId : (row.activeCompanyId ?? row.homeCompanyId)
+	const selectedCompanyId = row.effectiveCompanyId
 	const home = {
 		companyId: row.homeCompanyId,
 		homeCompanyId: row.homeCompanyId,
@@ -113,11 +125,14 @@ async function resolveAccess(
 		row.targetFirmId !== row.homeCompanyId ||
 		row.targetType !== "business" ||
 		row.targetStatus !== "active" ||
-		!["administrator", "accountant", "viewer"].includes(row.membershipRole ?? "")
+		(!row.homeIsAdmin &&
+			!["administrator", "accountant", "viewer"].includes(row.membershipRole ?? ""))
 	) {
 		throw new WorkspaceAccessError("WORKSPACE_ACCESS_DENIED")
 	}
-	const workspaceRole = row.membershipRole as CompanyWorkspaceRole
+	const workspaceRole: CompanyWorkspaceRole = row.homeIsAdmin
+		? "administrator"
+		: (row.membershipRole as CompanyWorkspaceRole)
 	return {
 		companyId: selectedCompanyId,
 		homeCompanyId: row.homeCompanyId,

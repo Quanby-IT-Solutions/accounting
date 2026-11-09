@@ -22,6 +22,30 @@ jest.mock("@thallesp/nestjs-better-auth", () => ({
 jest.mock("@/config/api-versions.config", () => ({ v1: { users: {} } }))
 
 describe("role-only user contracts", () => {
+	it("distinguishes omitted client assignments from an explicit empty replacement", () => {
+		const input = {
+			id: "accountant",
+			name: "Accountant",
+			email: "accountant@example.test",
+			password: "Separate-role-token-762!",
+		}
+		for (const schema of [
+			CreateUserDto.schema,
+			CreateUserSchema,
+			UpdateUserDto.schema,
+			UpdateUserSchema,
+		]) {
+			expect(schema.parse(input)).not.toHaveProperty("clientWorkspaceIds")
+			expect(schema.parse({ ...input, clientWorkspaceIds: [] }).clientWorkspaceIds).toEqual([])
+			expect(
+				schema.parse({ ...input, clientWorkspaceIds: ["client-a", "client-b"] }).clientWorkspaceIds
+			).toEqual(["client-a", "client-b"])
+			expect(
+				schema.safeParse({ ...input, clientWorkspaceIds: ["client-a", "client-a"] }).success
+			).toBe(false)
+			expect(schema.safeParse({ ...input, clientWorkspaceIds: [""] }).success).toBe(false)
+		}
+	})
 	it.each(APP_ROLES)("retains %s on create without accepting the retired userType field", role => {
 		for (const schema of [CreateUserDto.schema, CreateUserSchema]) {
 			const parsed = schema.parse({

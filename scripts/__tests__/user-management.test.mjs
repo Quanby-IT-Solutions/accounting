@@ -96,6 +96,8 @@ function user(id, overrides = {}) {
 		lastLoginAt: null,
 		createdAt: "2026-10-28T00:00:00Z",
 		updatedAt: "2026-10-28T00:00:00Z",
+		clientWorkspaceIds: [],
+		clientWorkspaces: [],
 		...overrides,
 	}
 }
@@ -106,6 +108,7 @@ function mount({
 	create,
 	update,
 	queryError,
+	workspaceState = {},
 } = {}) {
 	const contexts = new Map()
 	let active, tree
@@ -117,6 +120,18 @@ function mount({
 		isError: Boolean(queryError),
 		error: queryError,
 		refetch: async () => query,
+	}
+	const workspace = {
+		directory: {
+			homeCompanyId: "client-company",
+			activeCompanyId: "client-company",
+			canManage: true,
+			workspaces: [],
+		},
+		isLoading: false,
+		error: null,
+		reload: async () => {},
+		...workspaceState,
 	}
 	const hooks = {
 		useState(initial) {
@@ -196,6 +211,9 @@ function mount({
 				useCreateUserMutation: () => createMutation,
 				useUpdateUserMutation: () => updateMutation,
 			},
+			"@/features/client-workspaces/components/client-workspaces-provider": {
+				useClientWorkspaces: () => workspace,
+			},
 			"../components/record-pagination": {
 				RecordPagination: "RecordPagination",
 				useRecordPagination: records => ({
@@ -212,7 +230,7 @@ function mount({
 		if (Array.isArray(value)) return value.map((child, index) => expand(child, `${path}.${index}`))
 		if (!value || typeof value !== "object") return value
 		if (typeof value.type === "function") {
-			const key = `${path}:${value.type.name}`
+			const key = `${path}:${value.type.name}:${value.key ?? ""}`
 			if (!contexts.has(key)) contexts.set(key, { states: [], dependencies: [], effects: [] })
 			const context = contexts.get(key)
 			context.index = context.effectIndex = 0
@@ -239,6 +257,7 @@ function mount({
 		messages,
 		requests,
 		query,
+		workspace,
 		dialog: () => nodes(tree).find(node => node.type === "Dialog" && node.props.open),
 		confirmation: () => nodes(tree).find(node => node.type === "AlertDialog" && node.props.open),
 		button(label, within = tree) {
@@ -327,6 +346,17 @@ function mount({
 			const control = fixture.route(path)
 			assert.ok(control, `${path} access must be configurable`)
 			control.props.onCheckedChange(enabled)
+			render()
+		},
+		client(name) {
+			return nodes(fixture.dialog()).find(
+				node => node.type === "Checkbox" && node.props["aria-label"] === `Assign ${name}`
+			)
+		},
+		toggleClient(name, checked) {
+			const checkbox = fixture.client(name)
+			assert.ok(checkbox, `${name} must be available for assignment`)
+			checkbox.props.onCheckedChange(checked)
 			render()
 		},
 		fill() {
@@ -796,4 +826,263 @@ test("an invalid temporary password never creates an account or discards the ent
 	assert.ok(explanation)
 	assert.ok(String(field.props["aria-describedby"]).split(/\s+/).includes(explanation.props.id))
 	assert.match(text(explanation), /password/i)
+})
+
+function clientWorkspace(id, name, overrides = {}) {
+	return {
+		id,
+		name,
+		tradeName: null,
+		tin: "123-456-789",
+		isHome: false,
+		isArchived: false,
+		canEnter: false,
+		onboardingFinished: true,
+		role: null,
+		...overrides,
+	}
+}
+function firmDirectory(workspaces, overrides = {}) {
+	return {
+		homeCompanyId: "client-company",
+		activeCompanyId: "client-company",
+		canManage: true,
+		workspaces,
+		...overrides,
+	}
+}
+const alpha = clientWorkspace("client-a", "Alpha Manufacturing")
+const beta = clientWorkspace("client-b", "Beta Services", { tradeName: "Beta Shop" })
+
+test("create starts unassigned and saves only explicitly chosen active client workspaces", async () => {
+	const fixture = mount({
+		workspaceState: {
+			directory: firmDirectory([
+				alpha,
+				beta,
+				clientWorkspace("client-company", "Home Firm", { isHome: true }),
+				clientWorkspace("archived", "Archived Client", { isArchived: true }),
+			]),
+		},
+	})
+	fixture.openCreate()
+	fixture.fill()
+	assert.equal(fixture.client(alpha.name).props.checked, false)
+	assert.equal(fixture.client(beta.name).props.checked, false)
+	assert.equal(fixture.client("Home Firm"), undefined)
+	assert.equal(fixture.client("Archived Client"), undefined)
+	fixture.toggleClient(alpha.name, true)
+	fixture.toggleClient(beta.name, true)
+	assert.match(text(fixture.dialog()), /2 assigned/)
+	await fixture.save()
+	assert.deepEqual(fixture.requests[0].input.clientWorkspaceIds, [alpha.id, beta.id])
+})
+
+test("client search matches legal names, trade names and TIN without changing selections", () => {
+	const fixture = mount({ workspaceState: { directory: firmDirectory([alpha, beta]) } })
+	fixture.openCreate()
+	fixture.toggleClient(alpha.name, true)
+	const search = () =>
+		nodes(fixture.dialog()).find(node => node.props["aria-label"] === "Find a client to assign")
+	search().props.onChange({ target: { value: "Beta Shop" } })
+	fixture.render()
+	assert.equal(fixture.client(alpha.name), undefined)
+	assert.ok(fixture.client(beta.name))
+	assert.match(text(fixture.dialog()), /1 assigned/)
+	search().props.onChange({ target: { value: "123-456" } })
+	fixture.render()
+	assert.equal(fixture.client(alpha.name).props.checked, true)
+	assert.ok(fixture.client(beta.name))
+})
+
+test("opening a different account resets client search so saved assignments stay visible", () => {
+	const fixture = mount({
+		accounts: [user("staff", { clientWorkspaceIds: [alpha.id] })],
+		workspaceState: { directory: firmDirectory([alpha, beta]) },
+	})
+	fixture.openCreate()
+	const search = nodes(fixture.dialog()).find(
+		node => node.props["aria-label"] === "Find a client to assign"
+	)
+	search.props.onChange({ target: { value: "Beta Shop" } })
+	fixture.render()
+	assert.equal(fixture.client(alpha.name), undefined)
+	fixture.dialog().props.onOpenChange(false)
+	fixture.render()
+	fixture.edit("staff")
+	assert.equal(fixture.client(alpha.name).props.checked, true)
+})
+
+test("edit populates assigned clients but identity-only saves omit assignments", async () => {
+	const fixture = mount({
+		accounts: [
+			user("staff", {
+				clientWorkspaceIds: [alpha.id],
+				clientWorkspaces: [{ ...alpha, role: "accountant" }],
+			}),
+		],
+		workspaceState: { directory: firmDirectory([alpha, beta]) },
+	})
+	assert.match(text(fixture.row("staff")), /1 assigned client workspace/)
+	fixture.edit("staff")
+	assert.equal(fixture.client(alpha.name).props.checked, true)
+	fixture.query.data.find(account => account.id === "staff").clientWorkspaceIds = [
+		alpha.id,
+		beta.id,
+	]
+	fixture.render()
+	fixture.set("name", "Updated identity")
+	await fixture.save()
+	assert.equal(Object.hasOwn(fixture.requests[0].input, "clientWorkspaceIds"), false)
+})
+
+test("explicitly clearing all clients sends an empty replacement list", async () => {
+	const fixture = mount({
+		accounts: [user("staff", { clientWorkspaceIds: [alpha.id] })],
+		workspaceState: { directory: firmDirectory([alpha]) },
+	})
+	fixture.edit("staff")
+	fixture.toggleClient(alpha.name, false)
+	await fixture.save()
+	assert.deepEqual(fixture.requests[0].input.clientWorkspaceIds, [])
+})
+
+for (const unavailable of [{ isLoading: true }, { error: "Client directory is offline." }]) {
+	test(`directory ${unavailable.isLoading ? "loading" : "failure"} preserves existing assignments on identity save`, async () => {
+		const fixture = mount({
+			accounts: [user("staff", { clientWorkspaceIds: [alpha.id] })],
+			workspaceState: { directory: undefined, ...unavailable },
+		})
+		fixture.edit("staff")
+		assert.match(text(fixture.dialog()), /1 assigned/)
+		fixture.set("name", "Still assigned")
+		await fixture.save()
+		assert.equal(Object.hasOwn(fixture.requests[0].input, "clientWorkspaceIds"), false)
+	})
+}
+
+test("a failed directory refresh blocks edited assignments and retains selections for retry", async () => {
+	const fixture = mount({
+		accounts: [user("staff", { clientWorkspaceIds: [alpha.id] })],
+		workspaceState: { directory: firmDirectory([alpha, beta]) },
+	})
+	fixture.edit("staff")
+	fixture.toggleClient(beta.name, true)
+	fixture.workspace.error = "Unable to refresh clients."
+	fixture.render()
+	await fixture.save()
+	fixture.render()
+	assert.equal(fixture.requests.length, 0)
+	assert.match(text(fixture.dialog()), /2 assigned/)
+	assert.match(text(fixture.dialog()), /Reload client workspaces before saving assignment changes/)
+	fixture.workspace.error = null
+	fixture.render()
+	assert.equal(fixture.client(beta.name).props.checked, true)
+	await fixture.save()
+	assert.deepEqual(fixture.requests[0].input.clientWorkspaceIds, [alpha.id, beta.id])
+})
+
+test("asynchronously loading a sole client never grants it or resets entered account details", async () => {
+	const fixture = mount({ workspaceState: { directory: undefined, isLoading: true } })
+	fixture.openCreate()
+	fixture.fill()
+	fixture.workspace.directory = firmDirectory([alpha])
+	fixture.workspace.isLoading = false
+	fixture.render()
+	assert.equal(fixture.client(alpha.name).props.checked, false)
+	assert.equal(fixture.field("name").props.value, "  New Accountant  ")
+	await fixture.save()
+	assert.deepEqual(fixture.requests[0].input.clientWorkspaceIds, [])
+})
+
+test("client-context administration cannot assign the firm's clients", async () => {
+	const fixture = mount({
+		workspaceState: { directory: firmDirectory([alpha], { activeCompanyId: alpha.id }) },
+	})
+	fixture.openCreate()
+	fixture.fill()
+	assert.equal(fixture.client(alpha.name), undefined)
+	assert.match(text(fixture.dialog()), /switch to your home company using the client picker/)
+	await fixture.save()
+	assert.equal(Object.hasOwn(fixture.requests[0].input, "clientWorkspaceIds"), false)
+})
+
+for (const change of ["admin", "inactive"]) {
+	test(`changing a pending Accountant to ${change} cannot grant selected client access`, async () => {
+		const fixture = mount({ workspaceState: { directory: firmDirectory([alpha]) } })
+		fixture.openCreate()
+		fixture.fill()
+		fixture.toggleClient(alpha.name, true)
+		if (change === "admin") fixture.setRole("super_administrator")
+		else fixture.setActive(false)
+		await fixture.save()
+		assert.equal(Object.hasOwn(fixture.requests[0].input, "clientWorkspaceIds"), false)
+	})
+}
+
+test("unavailable saved client memberships are not silently dropped from assignment edits", async () => {
+	const archived = clientWorkspace("archived", "Archived Client", { isArchived: true })
+	const fixture = mount({
+		accounts: [
+			user("staff", {
+				clientWorkspaceIds: [archived.id],
+				clientWorkspaces: [{ ...archived, role: "accountant" }],
+			}),
+		],
+		workspaceState: { directory: firmDirectory([alpha, archived]) },
+	})
+	fixture.edit("staff")
+	assert.match(text(fixture.dialog()), /Archived Client/)
+	fixture.toggleClient(alpha.name, true)
+	await fixture.save()
+	fixture.render()
+	assert.equal(fixture.requests.length, 0)
+	assert.match(text(fixture.dialog()), /Remove unavailable client workspaces/)
+	fixture.button("Remove unavailable client Archived Client", fixture.dialog()).props.onClick()
+	fixture.render()
+	await fixture.save()
+	assert.deepEqual(fixture.requests[0].input.clientWorkspaceIds, [alpha.id])
+})
+
+test("unverified saved assignments remain read-only and are omitted from identity updates", async () => {
+	const fixture = mount({
+		accounts: [user("staff", { clientWorkspaceIds: undefined })],
+		workspaceState: { directory: firmDirectory([alpha]) },
+	})
+	fixture.edit("staff")
+	assert.equal(fixture.client(alpha.name), undefined)
+	assert.match(text(fixture.dialog()), /saved assignments could not be verified/)
+	fixture.set("name", "Keep prior memberships")
+	await fixture.save()
+	assert.equal(Object.hasOwn(fixture.requests[0].input, "clientWorkspaceIds"), false)
+})
+
+test("successful create/update invalidate client directory and member summaries", async () => {
+	const invalidated = []
+	const mutation = options => options
+	const hooks = load("apps/web/features/users/api/users.hooks.ts", {
+		"@tanstack/react-query": {
+			useMutation: mutation,
+			useQuery: options => options,
+			useQueryClient: () => ({ invalidateQueries: options => invalidated.push(options.queryKey) }),
+		},
+		"@/services/orpc/client": {
+			orpc: {
+				users: {
+					key: () => ["users"],
+					create: { mutationOptions: mutation },
+					update: { mutationOptions: mutation },
+				},
+			},
+		},
+	})
+	for (const makeMutation of [hooks.useCreateUserMutation, hooks.useUpdateUserMutation]) {
+		invalidated.length = 0
+		await makeMutation().onSuccess()
+		assert.deepEqual(clone(invalidated), [
+			["users"],
+			["client-workspaces"],
+			["client-workspace-members"],
+		])
+	}
 })

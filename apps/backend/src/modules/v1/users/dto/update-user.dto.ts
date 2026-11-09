@@ -4,6 +4,11 @@ import { z } from "zod"
 import { APP_ROLES, APP_ROUTE_PATHS } from "@repo/contracts"
 
 const updateUserSchema = z.object({
+	clientWorkspaceIds: z
+		.array(z.string().trim().min(1).max(200))
+		.max(200)
+		.refine(ids => new Set(ids).size === ids.length, "Select each client only once.")
+		.optional(),
 	companyId: z.string().uuid().optional(),
 	isAdmin: z.boolean().optional(),
 	email: z.string().trim().toLowerCase().email().optional(),

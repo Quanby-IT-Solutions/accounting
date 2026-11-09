@@ -27,6 +27,63 @@ const unauthenticated = error =>
 	error.code === "SESSION_UNAVAILABLE" &&
 	error.statusCode === 401
 
+test(
+	"accountants automatically use exactly one active assigned client and admins can enter only their own firm's clients",
+	{ skip: !hasWorkspacePostgres },
+	async () => {
+		const fixture = await createWorkspaceDatabase()
+		const { postgres, db } = fixture
+		const staff = {
+			userId: "staff",
+			sessionId: "staff-a",
+			homeCompanyId: "firm-a",
+			homeRole: "accountant",
+			homeIsAdmin: false,
+		}
+		try {
+			await fixture.seedClients()
+			assert.equal((await resolveWorkspaceAccess(db, staff)).companyId, "client-a")
+			assert.equal(
+				(await postgres.query("SELECT active_company_id FROM sessions WHERE id='staff-a'")).rows[0]
+					.active_company_id,
+				null
+			)
+			await postgres.exec("UPDATE sessions SET active_company_id='client-b' WHERE id='staff-a'")
+			assert.equal((await resolveWorkspaceAccess(db, staff)).companyId, "client-a")
+			await postgres.exec(
+				"INSERT INTO company_workspace_memberships(company_id,user_id,role) VALUES('client-b','staff','accountant')"
+			)
+			assert.equal((await resolveWorkspaceAccess(db, staff)).companyId, "client-b")
+			await postgres.exec("UPDATE sessions SET active_company_id=NULL WHERE id='staff-a'")
+			assert.equal((await resolveWorkspaceAccess(db, staff)).companyId, "firm-a")
+			await postgres.exec("UPDATE companies SET workspace_status='archived' WHERE id='client-b'")
+			assert.equal((await resolveWorkspaceAccess(db, staff)).companyId, "client-a")
+			await postgres.exec("DELETE FROM company_workspace_memberships WHERE user_id='staff'")
+			assert.equal((await resolveWorkspaceAccess(db, staff)).companyId, "firm-a")
+			await postgres.exec("UPDATE sessions SET active_company_id='client-a' WHERE id='staff-a'")
+			await assert.rejects(resolveWorkspaceAccess(db, staff), denied)
+			await postgres.exec(
+				"UPDATE companies SET workspace_status='active' WHERE id='client-b'; DELETE FROM company_workspace_memberships WHERE user_id='owner'"
+			)
+			assert.equal(
+				(await resolveCompanyWorkspaceAccess(db, { ...owner, companyId: "client-b" })).isAdmin,
+				true
+			)
+			await assert.rejects(
+				resolveCompanyWorkspaceAccess(db, { ...owner, companyId: "foreign-client" }),
+				denied
+			)
+			await postgres.exec("UPDATE companies SET workspace_status='archived' WHERE id='client-a'")
+			await assert.rejects(
+				resolveCompanyWorkspaceAccess(db, { ...owner, companyId: "client-a" }),
+				denied
+			)
+		} finally {
+			await fixture.close()
+		}
+	}
+)
+
 test("workspace schema defaults preserve standalone companies and require explicit unique membership", () => {
 	const company = getTableColumns(companies)
 	assert.equal(company.workspaceType.default, "business")
@@ -101,7 +158,7 @@ test(
 					)
 					assert.deepEqual(
 						[b.companyId, b.role, b.isAdmin, b.workspaceRole],
-						["client-b", "accountant", false, "accountant"]
+						["client-b", "super_administrator", true, "administrator"]
 					)
 					assert.equal(
 						(await postgres.query("SELECT company_id FROM users WHERE id='owner'")).rows[0]
@@ -130,12 +187,12 @@ test(
 				}
 			)
 			await t.test(
-				"revocation fails closed but explicit return home remains authorized",
+				"firm administrators retain access to managed clients without individual memberships",
 				async () => {
 					await postgres.exec(
 						"DELETE FROM company_workspace_memberships WHERE company_id='client-a' AND user_id='owner'"
 					)
-					await assert.rejects(resolveWorkspaceAccess(db, owner), denied)
+					assert.equal((await resolveWorkspaceAccess(db, owner)).workspaceRole, "administrator")
 					assert.equal(
 						(await resolveCompanyWorkspaceAccess(db, { ...owner, companyId: null })).companyId,
 						"firm-a"

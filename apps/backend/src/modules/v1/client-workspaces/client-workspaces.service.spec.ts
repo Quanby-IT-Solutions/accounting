@@ -183,7 +183,7 @@ describe("separate client workspace administration", () => {
 		})
 		expect(revoked.writes).toHaveLength(0)
 	})
-	it("limits staff metadata to assigned clients while managers still need an explicit grant to enter", async () => {
+	it("limits staff metadata to assigned clients while firm administrators can enter every managed client", async () => {
 		const { service } = fixture([
 			[firm],
 			[client, { ...client, id: "unassigned" }],
@@ -197,13 +197,59 @@ describe("separate client workspace administration", () => {
 		expect(result.canManage).toBe(false)
 		expect(result.staff).toEqual([])
 		expect(result.workspaces.map(workspace => workspace.id)).toEqual([firm.id, client.id])
+		expect(result.selectorPolicy).toEqual({
+			visible: false,
+			mode: "accountant",
+			activeClientCount: 1,
+		})
+		expect(result.workspaces.find(workspace => workspace.isHome)?.canEnter).toBe(false)
 		const manager = fixture([[firm], [client], [], [], []])
 		const directory = await manager.service.list(actor.id, "session")
 		expect(directory.workspaces.find(workspace => workspace.id === client.id)).toMatchObject({
-			role: null,
-			canEnter: false,
+			role: "administrator",
+			canEnter: true,
+		})
+		expect(directory.selectorPolicy).toEqual({
+			visible: true,
+			mode: "firm_admin",
+			activeClientCount: 1,
 		})
 	})
+	it.each([0, 1, 2, 3])(
+		"shows an accountant selector only for multiple assigned active clients (%i)",
+		async count => {
+			const clients = Array.from({ length: count }, (_, i) => ({ ...client, id: `client-${i}` }))
+			const archived = { ...client, id: "archived", workspaceStatus: "archived" }
+			const f = fixture([
+				[firm],
+				[...clients, archived, { ...client, id: "unassigned" }],
+				[...clients, archived].map(c => ({ companyId: c.id, role: "accountant" })),
+				[],
+			])
+			jest
+				.mocked(requireHomeActor)
+				.mockResolvedValue({ ...actor, isAdmin: false, role: "accountant" } as never)
+			const directory = await f.service.list(actor.id, "session")
+			expect(directory.selectorPolicy).toEqual({
+				visible: count >= 2,
+				mode: "accountant",
+				activeClientCount: count,
+			})
+			expect(directory.workspaces.some(w => w.id === "unassigned")).toBe(false)
+		}
+	)
+	it.each([
+		{ home: firm, account: { ...actor, isAdmin: false, role: "super_administrator" } },
+		{ home: { ...firm, workspaceType: "business" }, account: actor },
+		{ home: firm, account: actor, noClients: true },
+	])(
+		"keeps the selector hidden for ineligible roles, standalone firms or no clients",
+		async ({ home, account, noClients }) => {
+			const f = fixture([[home], noClients ? [] : [client], [], [], []])
+			jest.mocked(requireHomeActor).mockResolvedValue(account as never)
+			expect((await f.service.list(actor.id, "session")).selectorPolicy.visible).toBe(false)
+		}
+	)
 	it("denies membership changes for a client outside the home firm", async () => {
 		const { service, writes, queries } = fixture([[firm], [{ id: actor.id }], [firm], []])
 		await expect(

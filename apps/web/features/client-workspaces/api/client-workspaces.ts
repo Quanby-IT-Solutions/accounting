@@ -1,6 +1,11 @@
 import { getApiErrorMessage } from "@/core/lib/api-error"
 
 export type ClientWorkspaceRole = "administrator" | "accountant" | "viewer"
+export type ClientWorkspaceSelectorPolicy = {
+	visible: boolean
+	mode: "firm_admin" | "accountant" | "hidden"
+	activeClientCount: number
+}
 export type ClientWorkspace = {
 	id: string
 	name: string
@@ -16,6 +21,7 @@ export type ClientWorkspaceDirectory = {
 	homeCompanyId: string | null
 	activeCompanyId: string | null
 	canManage: boolean
+	selectorPolicy: ClientWorkspaceSelectorPolicy
 	firm: { id: string; name: string; enabled: boolean } | null
 	workspaces: ClientWorkspace[]
 	staff: Array<{ id: string; name: string; email: string }>
@@ -56,5 +62,16 @@ export async function loadClientWorkspaces(signal?: AbortSignal) {
 		typeof directory.canManage !== "boolean"
 	)
 		throw new Error("The client workspace list could not be verified. Please reload.")
-	return directory
+	const policy = directory.selectorPolicy
+	return {
+		...directory,
+		selectorPolicy:
+			policy &&
+			typeof policy.visible === "boolean" &&
+			["firm_admin", "accountant", "hidden"].includes(policy.mode) &&
+			Number.isSafeInteger(policy.activeClientCount) &&
+			policy.activeClientCount >= 0
+				? policy
+				: { visible: false, mode: "hidden" as const, activeClientCount: 0 },
+	}
 }

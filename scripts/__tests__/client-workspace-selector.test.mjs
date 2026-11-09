@@ -1,0 +1,345 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import { resolve } from "node:path"
+import test from "node:test"
+import vm from "node:vm"
+
+const root = resolve(import.meta.dirname, "../..")
+const require = createRequire(resolve(root, "apps/web/package.json"))
+const ts = require("typescript")
+const React = require("react")
+function load(path, modules = {}, globals = {}) {
+	const module = { exports: {} }
+	vm.runInNewContext(
+		ts.transpileModule(readFileSync(resolve(root, path), "utf8"), {
+			compilerOptions: {
+				module: ts.ModuleKind.CommonJS,
+				target: ts.ScriptTarget.ES2022,
+				jsx: ts.JsxEmit.ReactJSX,
+			},
+		}).outputText,
+		{
+			module,
+			exports: module.exports,
+			require: name => {
+				assert.ok(Object.hasOwn(modules, name), name)
+				return modules[name]
+			},
+			...globals,
+		}
+	)
+	return module.exports
+}
+const policy = load("apps/web/features/client-workspaces/lib/client-workspace-selector.ts")
+const home = {
+	id: "home",
+	name: "Example Accounting Firm",
+	tradeName: "Example Firm",
+	tin: "12345678900000",
+	isHome: true,
+	isArchived: false,
+	canEnter: true,
+	role: "administrator",
+	onboardingFinished: true,
+}
+const client = (id, changes = {}) => ({
+	id,
+	name: `Registered Client ${id} Inc.`,
+	tradeName: `Client ${id}`,
+	tin: "98765432100000",
+	isHome: false,
+	isArchived: false,
+	canEnter: true,
+	role: "accountant",
+	onboardingFinished: true,
+	...changes,
+})
+function directory(mode = "firm_admin", clients = [client("a")], changes = {}) {
+	return {
+		homeCompanyId: "home",
+		activeCompanyId: "home",
+		canManage: mode === "firm_admin",
+		firm: { id: "home", name: "Example Firm", enabled: true },
+		selectorPolicy: { visible: true, mode, activeClientCount: clients.length },
+		workspaces: [home, ...clients],
+		staff: [],
+		...changes,
+	}
+}
+
+test("only verified firm admins with active clients or accountants with multiple assigned clients see the picker", () => {
+	assert.equal(policy.clientWorkspaceSelector(directory("firm_admin", [])).visible, false)
+	assert.equal(policy.clientWorkspaceSelector(directory()).visible, true)
+	assert.equal(
+		policy.clientWorkspaceSelector(directory("accountant", [client("a")])).visible,
+		false
+	)
+	const accountant = policy.clientWorkspaceSelector(
+		directory("accountant", [client("a"), client("b")])
+	)
+	assert.equal(accountant.visible, true)
+	assert.equal(accountant.home, undefined)
+	assert.equal(
+		policy.clientWorkspaceSelector(directory("hidden", [client("a"), client("b")])).visible,
+		false
+	)
+	assert.equal(
+		policy.clientWorkspaceSelector(directory("firm_admin", [client("a")], { canManage: false }))
+			.visible,
+		false
+	)
+	assert.equal(
+		policy.clientWorkspaceSelector(
+			directory("firm_admin", [client("a")], { firm: { id: "home", enabled: false } })
+		).visible,
+		false
+	)
+	assert.equal(
+		policy.clientWorkspaceSelector(
+			directory("firm_admin", [client("a")], { firm: { id: "foreign", enabled: true } })
+		).visible,
+		false
+	)
+	assert.equal(policy.clientWorkspaceSelector(undefined).visible, false)
+})
+
+test("home, archived, unavailable and duplicate clients never inflate selector eligibility", () => {
+	const clients = [
+		client("a"),
+		client("a"),
+		client("archived", { isArchived: true }),
+		client("unavailable", { canEnter: false }),
+		{ ...home, isHome: false },
+	]
+	const result = policy.clientWorkspaceSelector(directory("accountant", clients))
+	assert.equal(result.visible, false)
+	assert.equal(result.clients.length, 1)
+	const manager = policy.clientWorkspaceSelector(directory("firm_admin", clients))
+	assert.equal(manager.visible, true)
+	assert.equal(manager.home.id, "home")
+	assert.equal(
+		policy.clientWorkspaceSelector(
+			directory("accountant", [client("a"), client("b")], {
+				selectorPolicy: { visible: false, mode: "accountant", activeClientCount: 2 },
+			})
+		).visible,
+		false
+	)
+	assert.equal(
+		policy.clientWorkspaceSelector(
+			directory("firm_admin", [client("a")], { selectorPolicy: undefined })
+		).visible,
+		false
+	)
+})
+
+test("directory loading honors verified policy and treats missing or malformed policy as hidden", async () => {
+	for (const selectorPolicy of [
+		undefined,
+		null,
+		{ visible: true, mode: "owner", activeClientCount: 2 },
+		{ visible: true, mode: "accountant", activeClientCount: -1 },
+		{ visible: true, mode: "accountant", activeClientCount: "2" },
+	]) {
+		const api = load(
+			"apps/web/features/client-workspaces/api/client-workspaces.ts",
+			{ "@/core/lib/api-error": { getApiErrorMessage: (_payload, fallback) => fallback } },
+			{
+				fetch: async () =>
+					Response.json(directory("firm_admin", [client("a")], { selectorPolicy })),
+			}
+		)
+		const result = await api.loadClientWorkspaces()
+		assert.equal(result.selectorPolicy.visible, false)
+		assert.equal(result.selectorPolicy.mode, "hidden")
+	}
+	const api = load(
+		"apps/web/features/client-workspaces/api/client-workspaces.ts",
+		{ "@/core/lib/api-error": { getApiErrorMessage: (_payload, fallback) => fallback } },
+		{ fetch: async () => Response.json(directory()) }
+	)
+	assert.equal((await api.loadClientWorkspaces()).selectorPolicy.mode, "firm_admin")
+})
+
+function elements(tree, predicate) {
+	const found = []
+	function walk(node) {
+		if (Array.isArray(node)) return node.forEach(walk)
+		if (!React.isValidElement(node)) return
+		if (predicate(node)) found.push(node)
+		walk(node.props.children)
+	}
+	walk(tree)
+	return found
+}
+function text(node) {
+	return Array.isArray(node)
+		? node.map(text).join("")
+		: React.isValidElement(node)
+			? text(node.props.children)
+			: typeof node === "string" || typeof node === "number"
+				? String(node)
+				: ""
+}
+function picker(contextChanges = {}) {
+	const slots = []
+	let cursor = 0,
+		tree
+	const switches = []
+	let reloads = 0
+	const context = {
+		directory: directory(),
+		identity: { userId: "sample-user", sessionId: "sample-session", companyId: "home" },
+		isLoading: false,
+		error: null,
+		isSwitching: false,
+		reload: async () => reloads++,
+		switchTo: async workspace => switches.push(workspace.id),
+		...contextChanges,
+	}
+	const ui = names => Object.fromEntries(names.map(name => [name, name]))
+	const modules = {
+		"react": {
+			createContext: () => ({}),
+			useContext: () => context,
+			useState(initial) {
+				const index = cursor++
+				if (!(index in slots)) slots[index] = initial
+				return [
+					slots[index],
+					value => {
+						slots[index] = typeof value === "function" ? value(slots[index]) : value
+					},
+				]
+			},
+		},
+		"react/jsx-runtime": require("react/jsx-runtime"),
+		"next/link": { __esModule: true, default: "Link" },
+		"@tanstack/react-query": {},
+		"@hugeicons/core-free-icons": {
+			ArrowDown01Icon: "Down",
+			ArrowRight01Icon: "Right",
+			Building03Icon: "Building",
+		},
+		"@hugeicons/react": { HugeiconsIcon: "Icon" },
+		"@/core/components/ui/button": ui(["Button"]),
+		"@/core/components/ui/command": ui([
+			"Command",
+			"CommandEmpty",
+			"CommandGroup",
+			"CommandInput",
+			"CommandItem",
+			"CommandList",
+		]),
+		"@/core/components/ui/popover": ui([
+			"Popover",
+			"PopoverContent",
+			"PopoverDescription",
+			"PopoverTitle",
+			"PopoverTrigger",
+		]),
+		"../api/client-workspaces": {},
+		"../lib/client-workspace-selector": policy,
+		"../lib/workspace-session": {},
+	}
+	const component = load(
+		"apps/web/features/client-workspaces/components/client-workspaces-provider.tsx",
+		modules
+	)
+	return {
+		context,
+		switches,
+		render(props = {}) {
+			cursor = 0
+			tree = component.ClientWorkspaceSwitcher(props)
+			return tree
+		},
+		find(type) {
+			return elements(tree, node => node.type === type)
+		},
+		get reloads() {
+			return reloads
+		},
+	}
+}
+
+test("hidden roles and single-client accountants render no picker or error shell and never auto-switch", () => {
+	for (const data of [
+		undefined,
+		directory("hidden", [client("a"), client("b")]),
+		directory("accountant", [client("a")]),
+		directory("firm_admin", []),
+	]) {
+		const app = picker({ directory: data, isLoading: true, error: "List unavailable" })
+		assert.equal(app.render(), null)
+		assert.equal(app.switches.length, 0)
+	}
+})
+
+test("compact picker uses accessible search and selected rows while keeping the existing switch action", async () => {
+	const app = picker({
+		identity: { userId: "sample-user", sessionId: "sample-session", companyId: "a" },
+	})
+	app.render()
+	const trigger = app.find("PopoverTrigger")[0].props.render
+	assert.equal(trigger.props.role, "combobox")
+	assert.match(trigger.props["aria-label"], /Select client workspace, current Client a/)
+	app.find("Popover")[0].props.onOpenChange(true)
+	app.render()
+	assert.equal(app.find("Popover")[0].props.open, true)
+	assert.equal(app.find("CommandInput")[0].props["aria-label"], "Search client workspaces")
+	const selected = app.find("CommandItem").find(item => item.props["data-checked"])
+	assert.equal(selected.props["aria-current"], "true")
+	assert.match(text(selected), /Current/)
+	assert.match(selected.props.value, /Registered Client a Inc.*98765432100000/)
+	selected.props.onSelect()
+	assert.equal(app.switches.length, 0)
+	app.render()
+	app.find("Popover")[0].props.onOpenChange(true)
+	app.find("CommandInput")[0].props.onValueChange("firm")
+	app.render()
+	app
+		.find("CommandItem")
+		.find(item => item.props.value.startsWith("home "))
+		.props.onSelect()
+	app.render()
+	assert.equal(app.switches.join(), "home")
+	assert.equal(
+		app.find("Popover")[0].props.open,
+		true,
+		"keep failed or cancelled switch feedback visible until navigation"
+	)
+	app.context.error = "Switch failed. Your current client is unchanged."
+	assert.match(text(app.render()), /Switch failed/)
+	app.find("Popover")[0].props.onOpenChange(false)
+	app.render()
+	assert.equal(app.find("CommandInput")[0].props.value, "")
+})
+
+test("accountants only get client options and relevant known selector errors offer retry", async () => {
+	const app = picker({
+		directory: directory("accountant", [client("a"), client("b")]),
+		error: "Unable to refresh clients",
+		isLoading: true,
+	})
+	const tree = app.render({ compact: true })
+	assert.match(tree.props.className, /sm:max-w-sm/)
+	assert.equal(app.find("CommandItem").length, 2)
+	assert.equal(
+		app.find("CommandItem").some(item => item.props.value.startsWith("home ")),
+		false
+	)
+	assert.match(text(tree), /Updating client list/)
+	assert.match(text(tree), /Unable to refresh clients/)
+	assert.match(text(tree), /View assigned clients/)
+	const retry = app.find("Button").find(item => text(item) === "Retry client list")
+	assert.equal(retry.props.disabled, true)
+	app.context.isLoading = false
+	app.render()
+	await app
+		.find("Button")
+		.find(item => text(item) === "Retry client list")
+		.props.onClick()
+	assert.equal(app.reloads, 1)
+})

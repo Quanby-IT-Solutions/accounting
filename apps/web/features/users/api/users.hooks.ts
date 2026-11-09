@@ -71,6 +71,8 @@ export function useCreateUserMutation() {
 		orpc.users.create.mutationOptions({
 			onSuccess: () => {
 				queryClient.invalidateQueries({ queryKey: orpc.users.key() })
+				queryClient.invalidateQueries({ queryKey: ["client-workspaces"] })
+				queryClient.invalidateQueries({ queryKey: ["client-workspace-members"] })
 			},
 		})
 	)
@@ -86,6 +88,8 @@ export function useUpdateUserMutation() {
 		orpc.users.update.mutationOptions({
 			onSuccess: () => {
 				queryClient.invalidateQueries({ queryKey: orpc.users.key() })
+				queryClient.invalidateQueries({ queryKey: ["client-workspaces"] })
+				queryClient.invalidateQueries({ queryKey: ["client-workspace-members"] })
 			},
 		})
 	)

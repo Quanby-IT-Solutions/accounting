@@ -10,15 +10,33 @@ import {
 	type ReactNode,
 } from "react"
 import Link from "next/link"
+import { ArrowDown01Icon, ArrowRight01Icon, Building03Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
 
 import { Button } from "@/core/components/ui/button"
+import {
+	Command,
+	CommandEmpty,
+	CommandGroup,
+	CommandInput,
+	CommandItem,
+	CommandList,
+} from "@/core/components/ui/command"
+import {
+	Popover,
+	PopoverContent,
+	PopoverDescription,
+	PopoverTitle,
+	PopoverTrigger,
+} from "@/core/components/ui/popover"
 
 import {
 	clientWorkspaceRequest,
 	loadClientWorkspaces,
 	type ClientWorkspace,
 } from "../api/client-workspaces"
+import { clientWorkspaceSelector } from "../lib/client-workspace-selector"
 import {
 	installWorkspaceSessionGuard,
 	switchClientWorkspace,
@@ -155,90 +173,160 @@ export function ClientWorkspaceSwitcher({ compact = false }: { compact?: boolean
 		useClientWorkspaces()
 	const [expanded, setExpanded] = useState(false)
 	const [search, setSearch] = useState("")
+	const selector = clientWorkspaceSelector(directory)
 	const active = directory?.workspaces.find(workspace => workspace.id === identity.companyId)
-	const workspaces = (directory?.workspaces ?? []).filter(
-		workspace =>
-			!workspace.isArchived &&
-			workspace.canEnter &&
-			`${workspace.name} ${workspace.tradeName ?? ""} ${workspace.tin ?? ""}`
-				.toLowerCase()
-				.includes(search.trim().toLowerCase())
-	)
+	if (!selector.visible) return null
+	const activeName = active?.tradeName || active?.name || "Select a client"
+	function changeOpen(next: boolean) {
+		setExpanded(next)
+		if (!next) setSearch("")
+	}
+	function option(workspace: ClientWorkspace) {
+		const current = workspace.id === identity.companyId
+		return (
+			<CommandItem
+				key={workspace.id}
+				value={`${workspace.id} ${workspace.name} ${workspace.tradeName ?? ""} ${workspace.tin ?? ""}`}
+				data-checked={current}
+				aria-current={current ? "true" : undefined}
+				disabled={isSwitching}
+				className="data-[checked=true]:bg-primary/5 gap-2.5 rounded-lg px-2.5 py-2.5"
+				onSelect={() => {
+					if (current) changeOpen(false)
+					else void switchTo(workspace)
+				}}
+			>
+				<span
+					aria-hidden="true"
+					className={`flex size-8 shrink-0 items-center justify-center rounded-lg text-xs font-semibold ${current ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}
+				>
+					{(workspace.tradeName || workspace.name).trim().slice(0, 2).toUpperCase()}
+				</span>
+				<span className="min-w-0 flex-1">
+					<span className="flex items-center gap-2">
+						<span className="truncate text-sm font-medium">
+							{workspace.tradeName || workspace.name}
+						</span>
+						{current ? (
+							<span className="text-primary shrink-0 text-[10px] font-medium">Current</span>
+						) : null}
+					</span>
+					<span className="text-muted-foreground mt-0.5 block truncate text-[11px]">
+						{workspace.isHome
+							? "Firm workspace"
+							: workspace.tradeName && workspace.tradeName !== workspace.name
+								? workspace.name
+								: workspace.tin
+									? `TIN ${workspace.tin}`
+									: workspace.onboardingFinished
+										? "Client workspace"
+										: "Continue setup"}
+					</span>
+				</span>
+			</CommandItem>
+		)
+	}
 	return (
 		<div
-			className={`min-w-0 rounded-xl border p-2 ${compact ? "w-full sm:max-w-sm" : "group-data-[collapsible=icon]:hidden"}`}
+			className={`min-w-0 ${compact ? "w-full sm:max-w-sm" : "group-data-[collapsible=icon]:hidden"}`}
 		>
-			<button
-				type="button"
-				className="hover:bg-muted flex w-full min-w-0 flex-col rounded-lg p-2 text-left"
-				aria-expanded={expanded}
-				aria-controls="client-workspace-options"
-				onClick={() => setExpanded(value => !value)}
-			>
-				<span className="text-muted-foreground text-[10px] font-medium tracking-wide uppercase">
-					{directory?.firm?.enabled ? "Client workspace" : "Company workspace"}
-				</span>
-				<span className="w-full truncate text-sm font-semibold">
-					{active?.tradeName ||
-						active?.name ||
-						(isLoading ? "Loading company…" : "Choose a workspace")}
-				</span>
-				{active?.tradeName && active.tradeName !== active.name ? (
-					<span className="text-muted-foreground w-full truncate text-xs">{active.name}</span>
-				) : null}
-			</button>
-			{expanded ? (
-				<div id="client-workspace-options" className="space-y-2 border-t pt-2">
-					<input
-						aria-label="Find client workspace"
-						className="border-input bg-background h-9 w-full rounded-md border px-2 text-sm"
-						placeholder="Find a client…"
-						value={search}
-						onChange={event => setSearch(event.target.value)}
+			<Popover open={expanded} onOpenChange={changeOpen}>
+				<PopoverTrigger
+					render={
+						<Button
+							type="button"
+							variant="ghost"
+							role="combobox"
+							aria-expanded={expanded}
+							aria-label={`Select client workspace, current ${activeName}`}
+							disabled={isSwitching}
+							className="border-sidebar-border/80 bg-sidebar-accent/30 hover:bg-sidebar-accent flex h-auto min-h-16 w-full justify-start gap-2.5 rounded-xl border px-3 py-2.5 text-left shadow-none"
+						/>
+					}
+				>
+					<span
+						aria-hidden="true"
+						className="bg-primary/10 text-primary flex size-9 shrink-0 items-center justify-center rounded-lg"
+					>
+						<HugeiconsIcon icon={Building03Icon} strokeWidth={1.8} className="size-4.5" />
+					</span>
+					<span className="min-w-0 flex-1">
+						<span className="text-muted-foreground block text-[10px] leading-4 font-medium tracking-wider uppercase">
+							Select client
+						</span>
+						<span className="block truncate text-[13px] leading-5 font-semibold">{activeName}</span>
+					</span>
+					<HugeiconsIcon
+						icon={ArrowDown01Icon}
+						strokeWidth={2}
+						aria-hidden="true"
+						className={`text-muted-foreground size-4 shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`}
 					/>
-					<div className="max-h-56 space-y-1 overflow-y-auto">
-						{workspaces.map(workspace => (
-							<button
-								key={workspace.id}
-								type="button"
-								disabled={isSwitching || workspace.id === identity.companyId}
-								aria-current={workspace.id === identity.companyId ? "true" : undefined}
-								className="hover:bg-muted disabled:bg-muted w-full rounded-md p-2 text-left text-sm disabled:opacity-70"
-								onClick={() => void switchTo(workspace)}
-							>
-								<span className="block truncate font-medium">
-									{workspace.tradeName || workspace.name}
-								</span>
-								<span className="text-muted-foreground block text-xs">
-									{workspace.isHome
-										? "Home company"
-										: workspace.onboardingFinished
-											? "Client"
-											: "Continue setup"}
-									{workspace.id === identity.companyId ? " · Current" : ""}
-								</span>
-							</button>
-						))}
-						{!isLoading && !error && !workspaces.length ? (
-							<p className="text-muted-foreground p-2 text-xs">No matching client workspaces.</p>
-						) : null}
+				</PopoverTrigger>
+				<PopoverContent
+					align="start"
+					sideOffset={6}
+					className="w-[var(--anchor-width)] min-w-72 gap-0 overflow-hidden rounded-xl p-0 shadow-xl"
+				>
+					<div className="px-3.5 pt-3 pb-2">
+						<PopoverTitle className="text-sm font-semibold">Choose a client</PopoverTitle>
+						<PopoverDescription className="mt-0.5 text-[11px]">
+							{selector.clients.length} active{" "}
+							{selector.clients.length === 1 ? "client" : "clients"}{" "}
+							{selector.mode === "firm_admin" ? "managed by your firm" : "assigned to you"}
+						</PopoverDescription>
 					</div>
+					<Command className="rounded-none! p-1.5">
+						<CommandInput
+							aria-label="Search client workspaces"
+							placeholder="Search client name or TIN…"
+							value={search}
+							onValueChange={setSearch}
+						/>
+						<CommandList aria-label="Client workspaces" className="max-h-72 py-1.5">
+							<CommandEmpty>No matching clients.</CommandEmpty>
+							{selector.home ? (
+								<CommandGroup heading="Firm workspace">{option(selector.home)}</CommandGroup>
+							) : null}
+							<CommandGroup heading="Clients">{selector.clients.map(option)}</CommandGroup>
+						</CommandList>
+					</Command>
+					{isLoading ? (
+						<p role="status" className="text-muted-foreground px-3.5 pb-3 text-xs">
+							Updating client list…
+						</p>
+					) : null}
 					{error ? (
-						<div role="alert" className="text-destructive space-y-1 p-2 text-xs">
+						<div role="alert" className="text-destructive space-y-2 border-t px-3.5 py-3 text-xs">
 							<p>{error}</p>
-							<button className="underline" onClick={() => void reload()}>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								disabled={isLoading}
+								onClick={() => void reload()}
+							>
 								Retry client list
-							</button>
+							</Button>
 						</div>
 					) : null}
-					<Link
-						href="/accounting/client-workspaces"
-						className="text-primary block rounded-md border p-2 text-center text-xs font-medium"
-					>
-						Client Workspaces
-					</Link>
-				</div>
-			) : null}
+					<div className="border-t p-2">
+						<Link
+							href="/accounting/client-workspaces"
+							onClick={() => changeOpen(false)}
+							className="text-muted-foreground hover:text-foreground hover:bg-muted flex items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium"
+						>
+							{directory?.canManage ? "Manage clients" : "View assigned clients"}
+							<HugeiconsIcon
+								icon={ArrowRight01Icon}
+								strokeWidth={1.8}
+								className="size-3.5"
+								aria-hidden="true"
+							/>
+						</Link>
+					</div>
+				</PopoverContent>
+			</Popover>
 		</div>
 	)
 }

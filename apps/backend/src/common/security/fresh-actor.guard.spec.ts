@@ -267,6 +267,21 @@ describe("fresh session state guard", () => {
 		jest.mocked(resolveWorkspaceAccess).mockResolvedValue(clientAccess("administrator"))
 		await expect(s.guard.canActivate(s.context)).rejects.toThrow("Workspace changed")
 	})
+	it("binds workspace management to the automatically resolved sole client instead of an old saved selection", async () => {
+		const s = fixture(
+			{},
+			{
+				method: "GET",
+				path: "/api/v1/client-workspaces",
+				headers: { "x-workspace-company-id": "client-a", "x-workspace-user-id": "a" },
+			}
+		)
+		s.limit.mockResolvedValue([{ id: "session-a", activeCompanyId: "old-client" }])
+		jest.mocked(resolveWorkspaceAccess).mockResolvedValue(clientAccess("accountant"))
+		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+		s.request.headers["x-workspace-company-id"] = "old-client"
+		await expect(s.guard.canActivate(s.context)).rejects.toThrow("Workspace changed")
+	})
 	it("denies viewer writes before platform-admin bypass but permits explicit workspace recovery", async () => {
 		const s = fixture()
 		jest.mocked(resolveWorkspaceAccess).mockResolvedValue(clientAccess("viewer"))
