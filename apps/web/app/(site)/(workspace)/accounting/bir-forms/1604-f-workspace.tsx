@@ -2,6 +2,14 @@
 
 import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
+import {
+	Cancel01Icon,
+	CheckmarkCircle02Icon,
+	Download01Icon,
+	Eye,
+	File01Icon,
+} from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -363,10 +371,16 @@ export function Bir1604FWorkspace() {
 													setEditor(true)
 												}}
 											>
+												<HugeiconsIcon icon={Eye} className="mr-2 h-4 w-4" aria-hidden="true" />
 												Open
 											</DropdownMenuItem>
 											{["draft", "generated"].includes(row.status) && (
 												<DropdownMenuItem onClick={() => openGeneration(row)}>
+													<HugeiconsIcon
+														icon={File01Icon}
+														className="mr-2 h-4 w-4"
+														aria-hidden="true"
+													/>
 													Annual source review
 												</DropdownMenuItem>
 											)}
@@ -386,18 +400,33 @@ export function Bir1604FWorkspace() {
 															})
 													}}
 												>
+													<HugeiconsIcon
+														icon={Cancel01Icon}
+														className="mr-2 h-4 w-4"
+														aria-hidden="true"
+													/>
 													Void
 												</DropdownMenuItem>
 											)}
 											{row.formData.afVersion === 1 && (
 												<>
 													<DropdownMenuItem onClick={() => setSourceRecord(row)}>
+														<HugeiconsIcon
+															icon={File01Icon}
+															className="mr-2 h-4 w-4"
+															aria-hidden="true"
+														/>
 														Sources
 													</DropdownMenuItem>
 													<DropdownMenuItem
 														disabled={busy}
 														onClick={() => void run(() => alphalist(row))}
 													>
+														<HugeiconsIcon
+															icon={Download01Icon}
+															className="mr-2 h-4 w-4"
+															aria-hidden="true"
+														/>
 														Alphalist file
 													</DropdownMenuItem>
 												</>
@@ -408,6 +437,11 @@ export function Bir1604FWorkspace() {
 														disabled={busy}
 														onClick={() => void run(() => advance(row))}
 													>
+														<HugeiconsIcon
+															icon={CheckmarkCircle02Icon}
+															className="mr-2 h-4 w-4"
+															aria-hidden="true"
+														/>
 														{row.status === "generated"
 															? "Review"
 															: row.status === "reviewed"

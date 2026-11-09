@@ -9,6 +9,8 @@ import {
 	type ReactElement,
 	type ReactNode,
 } from "react"
+import { Cancel01Icon, CheckmarkCircle02Icon, Eye, RefreshIcon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -477,18 +479,33 @@ export function Bir0619FWorkspace() {
 												<td className="px-4 py-4 text-right align-top">
 													<BirFormRowActions formNumber={row.formNumber} disabled={busy}>
 														<DropdownMenuItem onClick={() => openRecord(row)}>
+															<HugeiconsIcon
+																icon={Eye}
+																className="mr-2 h-4 w-4"
+																aria-hidden="true"
+															/>
 															Open Form
 														</DropdownMenuItem>
 														{canAdvance && (
 															<>
 																{editable && (
 																	<DropdownMenuItem onClick={() => openGeneration(row)}>
+																		<HugeiconsIcon
+																			icon={RefreshIcon}
+																			className="mr-2 h-4 w-4"
+																			aria-hidden="true"
+																		/>
 																		Refresh from system data
 																	</DropdownMenuItem>
 																)}
 																<DropdownMenuItem
 																	onClick={() => void run(() => advanceStatus(row))}
 																>
+																	<HugeiconsIcon
+																		icon={CheckmarkCircle02Icon}
+																		className="mr-2 h-4 w-4"
+																		aria-hidden="true"
+																	/>
 																	{editable
 																		? "Mark reviewed"
 																		: row.status === "reviewed"
@@ -499,6 +516,11 @@ export function Bir0619FWorkspace() {
 																	variant="destructive"
 																	onClick={() => void run(() => voidRecord(row))}
 																>
+																	<HugeiconsIcon
+																		icon={Cancel01Icon}
+																		className="mr-2 h-4 w-4"
+																		aria-hidden="true"
+																	/>
 																	Void
 																</DropdownMenuItem>
 															</>

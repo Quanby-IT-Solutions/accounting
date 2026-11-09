@@ -2,6 +2,14 @@
 
 import { useEffect, useState, type FormEvent } from "react"
 import Link from "next/link"
+import {
+	Cancel01Icon,
+	CheckmarkCircle02Icon,
+	Download01Icon,
+	Eye,
+	RefreshIcon,
+} from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -448,9 +456,17 @@ export function Bir1601FQWorkspace() {
 									</td>
 									<td className="p-3">
 										<BirFormRowActions formNumber={row.formNumber}>
-											<DropdownMenuItem onClick={() => open(row)}>Open</DropdownMenuItem>
+											<DropdownMenuItem onClick={() => open(row)}>
+												<HugeiconsIcon icon={Eye} className="mr-2 h-4 w-4" aria-hidden="true" />
+												Open
+											</DropdownMenuItem>
 											{["draft", "generated"].includes(row.status) && (
 												<DropdownMenuItem onClick={() => openGeneration(row)}>
+													<HugeiconsIcon
+														icon={RefreshIcon}
+														className="mr-2 h-4 w-4"
+														aria-hidden="true"
+													/>
 													Refresh sources
 												</DropdownMenuItem>
 											)}
@@ -459,6 +475,11 @@ export function Bir1601FQWorkspace() {
 													disabled={busy}
 													onClick={() => void run(() => advance(row))}
 												>
+													<HugeiconsIcon
+														icon={CheckmarkCircle02Icon}
+														className="mr-2 h-4 w-4"
+														aria-hidden="true"
+													/>
 													{row.status === "generated"
 														? "Mark reviewed"
 														: row.status === "reviewed"
@@ -468,6 +489,11 @@ export function Bir1601FQWorkspace() {
 											)}
 											{row.formData.fqVersion === 1 && (
 												<DropdownMenuItem onClick={() => payeeExport(row)}>
+													<HugeiconsIcon
+														icon={Download01Icon}
+														className="mr-2 h-4 w-4"
+														aria-hidden="true"
+													/>
 													Payee reconciliation
 												</DropdownMenuItem>
 											)}
@@ -487,6 +513,11 @@ export function Bir1601FQWorkspace() {
 															})
 													}}
 												>
+													<HugeiconsIcon
+														icon={Cancel01Icon}
+														className="mr-2 h-4 w-4"
+														aria-hidden="true"
+													/>
 													Void
 												</DropdownMenuItem>
 											)}
