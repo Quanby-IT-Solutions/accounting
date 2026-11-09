@@ -194,6 +194,7 @@ function picker(contextChanges = {}) {
 		isLoading: false,
 		error: null,
 		isSwitching: false,
+		isStale: false,
 		reload: async () => reloads++,
 		switchTo: async workspace => switches.push(workspace.id),
 		...contextChanges,
@@ -218,7 +219,7 @@ function picker(contextChanges = {}) {
 		"next/link": { __esModule: true, default: "Link" },
 		"@tanstack/react-query": {},
 		"@hugeicons/core-free-icons": {
-			ArrowDown01Icon: "Down",
+			UnfoldMoreIcon: "Unfold",
 			ArrowRight01Icon: "Right",
 			Building03Icon: "Building",
 		},
@@ -232,12 +233,13 @@ function picker(contextChanges = {}) {
 			"CommandItem",
 			"CommandList",
 		]),
-		"@/core/components/ui/popover": ui([
-			"Popover",
-			"PopoverContent",
-			"PopoverDescription",
-			"PopoverTitle",
-			"PopoverTrigger",
+		"@/core/components/ui/dialog": ui([
+			"Dialog",
+			"DialogContent",
+			"DialogHeader",
+			"DialogDescription",
+			"DialogTitle",
+			"DialogTrigger",
 		]),
 		"../api/client-workspaces": {},
 		"../lib/client-workspace-selector": policy,
@@ -277,69 +279,130 @@ test("hidden roles and single-client accountants render no picker or error shell
 	}
 })
 
-test("compact picker uses accessible search and selected rows while keeping the existing switch action", async () => {
+test("workspace dialog opens explicitly with the current name and selecting the current workspace resets search without switching", () => {
 	const app = picker({
 		identity: { userId: "sample-user", sessionId: "sample-session", companyId: "a" },
 	})
-	app.render()
-	const trigger = app.find("PopoverTrigger")[0].props.render
-	assert.equal(trigger.props.role, "combobox")
-	assert.match(trigger.props["aria-label"], /Select client workspace, current Client a/)
-	app.find("Popover")[0].props.onOpenChange(true)
-	app.render()
-	assert.equal(app.find("Popover")[0].props.open, true)
-	assert.equal(app.find("CommandInput")[0].props["aria-label"], "Search client workspaces")
+	app.render({ compact: true })
+	const trigger = app.find("DialogTrigger")[0].props.render
+	assert.notEqual(trigger.props.role, "combobox")
+	assert.match(trigger.props["aria-label"], /Switch workspace, current Client a/)
+	assert.equal(app.find("Dialog")[0].props.open, false)
+	assert.equal(app.switches.length, 0)
+	app.find("Dialog")[0].props.onOpenChange(true)
+	app.render({ compact: true })
+	assert.equal(app.find("Dialog")[0].props.open, true)
+	assert.equal(text(app.find("DialogTitle")[0]), "Switch workspace")
+	assert.ok(text(app.find("DialogDescription")[0]).length > 0)
+	const content = app.find("DialogContent")[0]
+	const input = elements(content, node => node.type === "CommandInput")[0]
+	assert.equal(input.props["aria-label"], "Search client workspaces")
+	input.props.onValueChange("registered client")
+	app.render({ compact: true })
+	assert.equal(app.find("CommandInput")[0].props.value, "registered client")
 	const selected = app.find("CommandItem").find(item => item.props["data-checked"])
 	assert.equal(selected.props["aria-current"], "true")
 	assert.match(text(selected), /Current/)
 	assert.match(selected.props.value, /Registered Client a Inc.*98765432100000/)
 	selected.props.onSelect()
+	app.render({ compact: true })
 	assert.equal(app.switches.length, 0)
-	app.render()
-	app.find("Popover")[0].props.onOpenChange(true)
-	app.find("CommandInput")[0].props.onValueChange("firm")
-	app.render()
-	app
-		.find("CommandItem")
-		.find(item => item.props.value.startsWith("home "))
-		.props.onSelect()
-	app.render()
-	assert.equal(app.switches.join(), "home")
-	assert.equal(
-		app.find("Popover")[0].props.open,
-		true,
-		"keep failed or cancelled switch feedback visible until navigation"
-	)
-	app.context.error = "Switch failed. Your current client is unchanged."
-	assert.match(text(app.render()), /Switch failed/)
-	app.find("Popover")[0].props.onOpenChange(false)
-	app.render()
+	assert.equal(app.find("Dialog")[0].props.open, false)
 	assert.equal(app.find("CommandInput")[0].props.value, "")
 })
 
-test("accountants only get client options and relevant known selector errors offer retry", async () => {
+test("cancelled or failed workspace switches retain search and feedback inside the open dialog", async () => {
+	for (const outcome of ["cancelled", "failed"]) {
+		const app = picker({
+			identity: { userId: "sample-user", sessionId: "sample-session", companyId: "a" },
+		})
+		app.context.switchTo = async workspace => {
+			app.switches.push(workspace.id)
+			if (outcome === "failed")
+				app.context.error = "Switch failed. Your current client is unchanged."
+		}
+		app.render()
+		app.find("Dialog")[0].props.onOpenChange(true)
+		app.find("CommandInput")[0].props.onValueChange("firm")
+		app.render()
+		await app
+			.find("CommandItem")
+			.find(item => item.props.value.startsWith("home "))
+			.props.onSelect()
+		app.render()
+		assert.deepEqual(app.switches, ["home"])
+		assert.equal(app.context.identity.companyId, "a")
+		assert.equal(app.find("Dialog")[0].props.open, true)
+		assert.equal(app.find("CommandInput")[0].props.value, "firm")
+		const content = app.find("DialogContent")[0]
+		if (outcome === "failed") {
+			assert.match(text(content), /Switch failed.*current client is unchanged/)
+			assert.ok(elements(content, node => node.props.role === "alert").length > 0)
+		} else assert.doesNotMatch(text(content), /Switch failed/)
+		app.find("Dialog")[0].props.onOpenChange(false)
+		app.render()
+		assert.equal(app.find("CommandInput")[0].props.value, "")
+		app.find("Dialog")[0].props.onOpenChange(true)
+		app.render()
+		assert.equal(app.find("CommandInput")[0].props.value, "")
+		assert.deepEqual(app.switches, ["home"])
+	}
+})
+
+test("switching or stale sessions hide the modal portal and disable options while preserving open intent and search", () => {
+	for (const blockedBy of ["isSwitching", "isStale"]) {
+		const app = picker()
+		app.render()
+		app.find("Dialog")[0].props.onOpenChange(true)
+		app.find("CommandInput")[0].props.onValueChange("retained client search")
+		app.context[blockedBy] = true
+		app.render()
+		assert.equal(app.find("Dialog")[0].props.open, false)
+		assert.equal(app.find("DialogTrigger")[0].props.render.props.disabled, true)
+		assert.ok(app.find("CommandItem").length > 0)
+		assert.ok(app.find("CommandItem").every(item => item.props.disabled === true))
+		app.find("Dialog")[0].props.onOpenChange(false)
+		app.render()
+		assert.equal(app.find("CommandInput")[0].props.value, "retained client search")
+		assert.equal(app.switches.length, 0)
+		app.context[blockedBy] = false
+		app.render()
+		assert.equal(app.find("Dialog")[0].props.open, true)
+		assert.equal(app.find("DialogTrigger")[0].props.render.props.disabled, false)
+		assert.ok(app.find("CommandItem").every(item => item.props.disabled === false))
+		assert.equal(app.find("CommandInput")[0].props.value, "retained client search")
+		assert.equal(app.switches.length, 0)
+	}
+})
+
+test("accountants only get client options and directory errors offer retry within the dialog", async () => {
 	const app = picker({
 		directory: directory("accountant", [client("a"), client("b")]),
 		error: "Unable to refresh clients",
 		isLoading: true,
 	})
 	const tree = app.render({ compact: true })
-	assert.match(tree.props.className, /sm:max-w-sm/)
-	assert.equal(app.find("CommandItem").length, 2)
+	assert.match(tree.props.className, /w-full/)
+	assert.equal(app.switches.length, 0)
+	app.find("Dialog")[0].props.onOpenChange(true)
+	app.render({ compact: true })
+	const content = app.find("DialogContent")[0]
+	assert.equal(elements(content, node => node.type === "CommandItem").length, 2)
 	assert.equal(
 		app.find("CommandItem").some(item => item.props.value.startsWith("home ")),
 		false
 	)
-	assert.match(text(tree), /Updating client list/)
-	assert.match(text(tree), /Unable to refresh clients/)
-	assert.match(text(tree), /View assigned clients/)
+	assert.match(text(content), /Updating client list/)
+	assert.match(text(content), /Unable to refresh clients/)
+	assert.match(text(content), /View assigned clients/)
 	const retry = app.find("Button").find(item => text(item) === "Retry client list")
 	assert.equal(retry.props.disabled, true)
 	app.context.isLoading = false
-	app.render()
+	app.render({ compact: true })
 	await app
 		.find("Button")
 		.find(item => text(item) === "Retry client list")
 		.props.onClick()
 	assert.equal(app.reloads, 1)
+	assert.equal(app.switches.length, 0)
 })

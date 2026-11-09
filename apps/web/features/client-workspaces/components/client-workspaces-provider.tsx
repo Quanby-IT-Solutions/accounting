@@ -10,7 +10,7 @@ import {
 	type ReactNode,
 } from "react"
 import Link from "next/link"
-import { ArrowDown01Icon, ArrowRight01Icon, Building03Icon } from "@hugeicons/core-free-icons"
+import { ArrowRight01Icon, Building03Icon, UnfoldMoreIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
 
@@ -24,12 +24,13 @@ import {
 	CommandList,
 } from "@/core/components/ui/command"
 import {
-	Popover,
-	PopoverContent,
-	PopoverDescription,
-	PopoverTitle,
-	PopoverTrigger,
-} from "@/core/components/ui/popover"
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogHeader,
+	DialogTitle,
+	DialogTrigger,
+} from "@/core/components/ui/dialog"
 
 import {
 	clientWorkspaceRequest,
@@ -49,6 +50,7 @@ type WorkspaceContext = {
 	isLoading: boolean
 	error: string | null
 	isSwitching: boolean
+	isStale: boolean
 	reload: () => Promise<unknown>
 	switchTo: (workspace: ClientWorkspace) => Promise<void>
 }
@@ -131,6 +133,7 @@ export function ClientWorkspacesProvider({
 				isLoading: query.isPending,
 				error: switchError ?? (query.isError ? query.error.message : null),
 				isSwitching,
+				isStale: stale,
 				reload: () => query.refetch(),
 				switchTo,
 			}}
@@ -169,15 +172,18 @@ export function useClientWorkspaces() {
 }
 
 export function ClientWorkspaceSwitcher({ compact = false }: { compact?: boolean }) {
-	const { directory, identity, isLoading, error, isSwitching, reload, switchTo } =
+	const { directory, identity, isLoading, error, isSwitching, isStale, reload, switchTo } =
 		useClientWorkspaces()
 	const [expanded, setExpanded] = useState(false)
 	const [search, setSearch] = useState("")
 	const selector = clientWorkspaceSelector(directory)
 	const active = directory?.workspaces.find(workspace => workspace.id === identity.companyId)
 	if (!selector.visible) return null
-	const activeName = active?.tradeName || active?.name || "Select a client"
+	const activeName = active?.tradeName || active?.name || "Select workspace"
+	const blocked = isSwitching || isStale
 	function changeOpen(next: boolean) {
+		// Preserve the chooser and any error/search when a cancelled switch resumes.
+		if (blocked) return
 		setExpanded(next)
 		if (!next) setSearch("")
 	}
@@ -189,29 +195,25 @@ export function ClientWorkspaceSwitcher({ compact = false }: { compact?: boolean
 				value={`${workspace.id} ${workspace.name} ${workspace.tradeName ?? ""} ${workspace.tin ?? ""}`}
 				data-checked={current}
 				aria-current={current ? "true" : undefined}
-				disabled={isSwitching}
-				className="data-[checked=true]:bg-primary/5 gap-2.5 rounded-lg px-2.5 py-2.5"
+				disabled={blocked}
+				className="data-[checked=true]:bg-primary/5! my-1 gap-3 px-3 py-3 data-[selected=false]:data-[checked=false]:bg-transparent! [[data-slot=dialog-content]_&]:rounded-[10px]!"
 				onSelect={() => {
+					if (blocked) return
 					if (current) changeOpen(false)
 					else void switchTo(workspace)
 				}}
 			>
 				<span
 					aria-hidden="true"
-					className={`flex size-8 shrink-0 items-center justify-center rounded-lg text-xs font-semibold ${current ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}
+					className={`flex size-10 shrink-0 items-center justify-center rounded-lg text-xs font-semibold ${current ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}
 				>
 					{(workspace.tradeName || workspace.name).trim().slice(0, 2).toUpperCase()}
 				</span>
 				<span className="min-w-0 flex-1">
-					<span className="flex items-center gap-2">
-						<span className="truncate text-sm font-medium">
-							{workspace.tradeName || workspace.name}
-						</span>
-						{current ? (
-							<span className="text-primary shrink-0 text-[10px] font-medium">Current</span>
-						) : null}
+					<span className="block text-sm leading-5 font-medium break-words whitespace-normal">
+						{workspace.tradeName || workspace.name}
 					</span>
-					<span className="text-muted-foreground mt-0.5 block truncate text-[11px]">
+					<span className="text-muted-foreground mt-0.5 block text-xs leading-5 break-words whitespace-normal">
 						{workspace.isHome
 							? "Firm workspace"
 							: workspace.tradeName && workspace.tradeName !== workspace.name
@@ -223,110 +225,122 @@ export function ClientWorkspaceSwitcher({ compact = false }: { compact?: boolean
 										: "Continue setup"}
 					</span>
 				</span>
+				{current ? (
+					<span className="bg-primary/10 text-primary shrink-0 rounded-md px-2 py-1 text-[10px] leading-4 font-medium">
+						Current
+					</span>
+				) : null}
 			</CommandItem>
 		)
 	}
 	return (
-		<div
-			className={`min-w-0 ${compact ? "w-full sm:max-w-sm" : "group-data-[collapsible=icon]:hidden"}`}
-		>
-			<Popover open={expanded} onOpenChange={changeOpen}>
-				<PopoverTrigger
+		<div className={`min-w-0 ${compact ? "w-full sm:max-w-sm" : "mt-3"}`}>
+			<Dialog open={expanded && !blocked} onOpenChange={changeOpen}>
+				<DialogTrigger
 					render={
 						<Button
 							type="button"
 							variant="ghost"
-							role="combobox"
-							aria-expanded={expanded}
-							aria-label={`Select client workspace, current ${activeName}`}
-							disabled={isSwitching}
-							className="border-sidebar-border/80 bg-sidebar-accent/30 hover:bg-sidebar-accent flex h-auto min-h-16 w-full justify-start gap-2.5 rounded-xl border px-3 py-2.5 text-left shadow-none"
+							aria-haspopup="dialog"
+							aria-expanded={expanded && !blocked}
+							aria-label={`Switch workspace, current ${activeName}`}
+							title={activeName}
+							disabled={blocked}
+							className="border-border/70 bg-muted/20 hover:bg-accent hover:border-border flex h-12 w-full min-w-0 justify-start gap-2.5 rounded-[10px] border px-2.5 text-left shadow-none group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:border-transparent group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:p-0"
 						/>
 					}
 				>
 					<span
 						aria-hidden="true"
-						className="bg-primary/10 text-primary flex size-9 shrink-0 items-center justify-center rounded-lg"
+						className="bg-primary/10 text-primary flex size-8 shrink-0 items-center justify-center rounded-[7px]"
 					>
-						<HugeiconsIcon icon={Building03Icon} strokeWidth={1.8} className="size-4.5" />
+						<HugeiconsIcon icon={Building03Icon} strokeWidth={1.8} className="size-4" />
 					</span>
-					<span className="min-w-0 flex-1">
-						<span className="text-muted-foreground block text-[10px] leading-4 font-medium tracking-wider uppercase">
-							Select client
-						</span>
+					<span className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
 						<span className="block truncate text-[13px] leading-5 font-semibold">{activeName}</span>
+						<span className="text-muted-foreground block text-[11px] leading-4">
+							Switch workspace
+						</span>
 					</span>
 					<HugeiconsIcon
-						icon={ArrowDown01Icon}
-						strokeWidth={2}
+						icon={UnfoldMoreIcon}
+						strokeWidth={1.8}
 						aria-hidden="true"
-						className={`text-muted-foreground size-4 shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`}
+						className="text-muted-foreground size-3.5 shrink-0 group-data-[collapsible=icon]:hidden"
 					/>
-				</PopoverTrigger>
-				<PopoverContent
-					align="start"
-					sideOffset={6}
-					className="w-[var(--anchor-width)] min-w-72 gap-0 overflow-hidden rounded-xl p-0 shadow-xl"
-				>
-					<div className="px-3.5 pt-3 pb-2">
-						<PopoverTitle className="text-sm font-semibold">Choose a client</PopoverTitle>
-						<PopoverDescription className="mt-0.5 text-[11px]">
-							{selector.clients.length} active{" "}
+				</DialogTrigger>
+				<DialogContent className="flex max-h-[min(640px,calc(100dvh-2rem))] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-xl">
+					<DialogHeader className="border-b px-6 pt-6 pb-4">
+						<DialogTitle className="text-lg font-semibold tracking-tight">
+							Switch workspace
+						</DialogTitle>
+						<DialogDescription className="text-[13px] leading-5">
+							Choose a company to continue. {selector.clients.length} active{" "}
 							{selector.clients.length === 1 ? "client" : "clients"}{" "}
-							{selector.mode === "firm_admin" ? "managed by your firm" : "assigned to you"}
-						</PopoverDescription>
-					</div>
-					<Command className="rounded-none! p-1.5">
+							{selector.mode === "firm_admin" ? "managed by your firm" : "assigned to you"}.
+						</DialogDescription>
+					</DialogHeader>
+					<Command className="h-auto min-h-0 flex-1 rounded-none! bg-transparent p-3">
 						<CommandInput
 							aria-label="Search client workspaces"
-							placeholder="Search client name or TIN…"
+							placeholder="Search company name or TIN…"
 							value={search}
 							onValueChange={setSearch}
 						/>
-						<CommandList aria-label="Client workspaces" className="max-h-72 py-1.5">
-							<CommandEmpty>No matching clients.</CommandEmpty>
+						<CommandList aria-label="Client workspaces" className="max-h-[min(360px,45dvh)] py-2">
+							<CommandEmpty>
+								<p className="font-medium">No matching workspaces</p>
+								<p className="text-muted-foreground mt-1 text-xs">
+									Try another company name or TIN.
+								</p>
+							</CommandEmpty>
 							{selector.home ? (
-								<CommandGroup heading="Firm workspace">{option(selector.home)}</CommandGroup>
+								<CommandGroup heading="Your firm">{option(selector.home)}</CommandGroup>
 							) : null}
-							<CommandGroup heading="Clients">{selector.clients.map(option)}</CommandGroup>
+							<CommandGroup heading="Client workspaces">
+								{selector.clients.map(option)}
+							</CommandGroup>
 						</CommandList>
 					</Command>
 					{isLoading ? (
-						<p role="status" className="text-muted-foreground px-3.5 pb-3 text-xs">
+						<p role="status" className="text-muted-foreground px-6 pb-3 text-xs">
 							Updating client list…
 						</p>
 					) : null}
 					{error ? (
-						<div role="alert" className="text-destructive space-y-2 border-t px-3.5 py-3 text-xs">
+						<div
+							role="alert"
+							className="text-destructive border-destructive/20 bg-destructive/5 mx-4 mb-4 space-y-2 rounded-lg border p-3 text-xs"
+						>
 							<p>{error}</p>
 							<Button
 								type="button"
 								variant="outline"
 								size="sm"
-								disabled={isLoading}
+								disabled={isLoading || blocked}
 								onClick={() => void reload()}
 							>
 								Retry client list
 							</Button>
 						</div>
 					) : null}
-					<div className="border-t p-2">
+					<div className="bg-muted/20 shrink-0 border-t px-4 py-3">
 						<Link
 							href="/accounting/client-workspaces"
 							onClick={() => changeOpen(false)}
-							className="text-muted-foreground hover:text-foreground hover:bg-muted flex items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium"
+							className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex min-h-9 items-center justify-between gap-3 rounded-lg px-2 text-xs font-medium outline-none focus-visible:ring-2"
 						>
 							{directory?.canManage ? "Manage clients" : "View assigned clients"}
 							<HugeiconsIcon
 								icon={ArrowRight01Icon}
 								strokeWidth={1.8}
-								className="size-3.5"
+								className="size-4"
 								aria-hidden="true"
 							/>
 						</Link>
 					</div>
-				</PopoverContent>
-			</Popover>
+				</DialogContent>
+			</Dialog>
 		</div>
 	)
 }
