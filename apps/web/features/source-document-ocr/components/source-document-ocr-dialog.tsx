@@ -100,6 +100,17 @@ function containsOcrData(result: SourceDocumentOcrResult) {
 	)
 }
 
+// A merchant name or stray number alone must not end automatic scanning.
+function isReadableCameraInvoice(result: SourceDocumentOcrResult) {
+	const value = (key: string) => Boolean(result.fields[key]?.value?.trim())
+	return (
+		value("invoice_number") &&
+		value("total_amount_due") &&
+		(value("document_date") ||
+			value(result.documentType === "purchase-invoices" ? "vendor_name" : "customer_name"))
+	)
+}
+
 async function readOcrDocument(type: SourceDocumentOcrType, file: File, signal: AbortSignal) {
 	const body = new FormData()
 	body.append("file", file)
@@ -141,6 +152,8 @@ export function SourceDocumentOcrDialog({
 	const [isLoading, setIsLoading] = useState(false)
 	const [error, setError] = useState<string | null>(null)
 	const [isCameraOpen, setIsCameraOpen] = useState(false)
+	const [cameraView, setCameraView] = useState(false)
+	const [isCapturing, setIsCapturing] = useState(false)
 	const [cameraReady, setCameraReady] = useState(false)
 	const [cameraError, setCameraError] = useState<string | null>(null)
 	const [cameraStatus, setCameraStatus] = useState<LiveCameraStatus | null>(null)
@@ -149,6 +162,7 @@ export function SourceDocumentOcrDialog({
 	const videoRef = useRef<HTMLVideoElement>(null)
 	const cameraStreamRef = useRef<MediaStream | null>(null)
 	const requestRef = useRef<AbortController | null>(null)
+	const captureRevisionRef = useRef<number | null>(null)
 	const revisionRef = useRef(0)
 	const openRef = useRef(open)
 	const typeRef = useRef(type)
@@ -176,6 +190,9 @@ export function SourceDocumentOcrDialog({
 		cancelScan()
 		stopCamera()
 		setIsCameraOpen(false)
+		setCameraView(false)
+		setIsCapturing(false)
+		captureRevisionRef.current = null
 		setCameraReady(false)
 		setIsLoading(false)
 	}, [cancelScan, stopCamera])
@@ -215,6 +232,9 @@ export function SourceDocumentOcrDialog({
 			setError(null)
 			setIsLoading(false)
 			setIsCameraOpen(false)
+			setCameraView(false)
+			setIsCapturing(false)
+			captureRevisionRef.current = null
 			setCameraReady(false)
 			setCameraError(null)
 			setCameraStatus(null)
@@ -266,7 +286,18 @@ export function SourceDocumentOcrDialog({
 				cameraStreamRef.current = stream
 				if (videoRef.current) {
 					videoRef.current.srcObject = stream
-					await videoRef.current.play()
+					const video = videoRef.current
+					await video.play()
+					if (
+						!cancelled &&
+						openRef.current &&
+						revision === revisionRef.current &&
+						video.readyState >= 2 &&
+						video.videoWidth > 0 &&
+						video.videoHeight > 0
+					) {
+						setCameraReady(true)
+					}
 				}
 			} catch (caught) {
 				if (cancelled || !openRef.current || revision !== revisionRef.current) return
@@ -320,6 +351,11 @@ export function SourceDocumentOcrDialog({
 					if (!openRef.current || revision !== revisionRef.current) return true
 					setRecognitionMs(elapsedMs)
 					if (!containsOcrData(payload)) return false
+					if (!isReadableCameraInvoice(payload)) {
+						setFile(image)
+						setResult(payload)
+						return false
+					}
 					acceptResult(payload, image, elapsedMs)
 					return true
 				},
@@ -395,7 +431,8 @@ export function SourceDocumentOcrDialog({
 			}
 		}
 	}
-	function chooseFile(next: File | null) {
+	function chooseFile(next: File | null, fullscreen = false) {
+		if (!next) return
 		cancelScan()
 		closeCamera()
 		setResult(null)
@@ -403,16 +440,17 @@ export function SourceDocumentOcrDialog({
 		setIsLoading(false)
 		setFile(null)
 		setRecognitionMs(null)
-		if (!next) return
 		const invalid = validateOcrFile(next)
 		if (invalid) {
 			setError(invalid)
 			return
 		}
 		setFile(next)
+		setCameraView(fullscreen)
 		void analyzeDocument(next)
 	}
 	async function captureCameraPhoto() {
+		if (captureRevisionRef.current !== null) return
 		const video = videoRef.current
 		const stream = cameraStreamRef.current
 		if (!video || !stream || !video.videoWidth || !video.videoHeight) {
@@ -423,6 +461,9 @@ export function SourceDocumentOcrDialog({
 		try {
 			cancelScan()
 			const capturedRevision = revisionRef.current
+			captureRevisionRef.current = capturedRevision
+			setIsCapturing(true)
+			setCameraError(null)
 			const image = await captureCameraFrame(video, 1)
 			if (
 				!openRef.current ||
@@ -430,7 +471,7 @@ export function SourceDocumentOcrDialog({
 				capturedRevision !== revisionRef.current
 			)
 				return
-			chooseFile(image)
+			chooseFile(image, true)
 		} catch (caught) {
 			if (
 				openRef.current &&
@@ -442,7 +483,38 @@ export function SourceDocumentOcrDialog({
 						? caught.message
 						: "Could not capture this image. Try uploading a photo."
 				)
+		} finally {
+			if (captureRevisionRef.current === revision + 1) {
+				captureRevisionRef.current = null
+				setIsCapturing(false)
+			}
 		}
+	}
+	function startCamera() {
+		cameraTypeRef.current = type
+		cancelScan()
+		setFile(null)
+		setResult(null)
+		setError(null)
+		setRecognitionMs(null)
+		setIsLoading(false)
+		setCameraError(null)
+		setCameraStatus({ phase: "waiting", message: "Starting camera…" })
+		setCameraReady(false)
+		setCameraView(true)
+		setIsCameraOpen(true)
+	}
+	function syncCameraReady() {
+		const video = videoRef.current
+		if (
+			openRef.current &&
+			cameraStreamRef.current &&
+			video &&
+			video.readyState >= 2 &&
+			video.videoWidth > 0 &&
+			video.videoHeight > 0
+		)
+			setCameraReady(true)
 	}
 	function changeOpen(next: boolean) {
 		if (!next) {
@@ -524,395 +596,496 @@ export function SourceDocumentOcrDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={changeOpen}>
-			<DialogContent className="flex max-h-[calc(100dvh-1rem)] min-h-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
-				<DialogHeader className="max-h-[35dvh] shrink-0 overflow-y-auto border-b px-4 py-3 pr-10 sm:px-6 sm:py-4 sm:pr-10">
-					<DialogTitle className="flex items-center gap-2">
-						<HugeiconsIcon icon={File01Icon} className="text-primary size-5" />
-						Scan {TITLES[type]}
-					</DialogTitle>
-					<DialogDescription>
-						{supportsCamera
-							? `Start the camera and point at the invoice. It captures and reads automatically. ${autoApply ? "Clear, confident results fill your new draft; uncertain details stay here for review." : "Review the extracted details before filling your form."}`
-							: "Upload a document, review the extracted details, then fill the form."}
-					</DialogDescription>
-				</DialogHeader>
-				<div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
-					<div className="grid items-start gap-5 lg:grid-cols-[minmax(0,.85fr)_minmax(0,1.15fr)]">
-						<div className="min-w-0 space-y-4">
-							<div className="bg-muted/30 rounded-xl border p-4">
-								<Label htmlFor="source-document-ocr-file" className="sr-only">
-									Source document file
-								</Label>
-								<input
-									ref={uploadRef}
-									id="source-document-ocr-file"
-									type="file"
-									className="sr-only"
-									accept=".jpg,.jpeg,.png,.tif,.tiff,.pdf,image/jpeg,image/png,image/tiff,application/pdf"
-									onChange={event => {
-										chooseFile(event.target.files?.[0] ?? null)
-										event.target.value = ""
-									}}
+			<DialogContent
+				data-invoice-camera={cameraView ? "true" : undefined}
+				showCloseButton={!cameraView}
+				className="flex max-h-[calc(100dvh-1rem)] min-h-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl"
+			>
+				<Label htmlFor="source-document-ocr-file" className="sr-only">
+					Source document file
+				</Label>
+				<input
+					ref={uploadRef}
+					id="source-document-ocr-file"
+					type="file"
+					className="sr-only"
+					accept=".jpg,.jpeg,.png,.tif,.tiff,.pdf,image/jpeg,image/png,image/tiff,application/pdf"
+					onChange={event => {
+						chooseFile(event.target.files?.[0] ?? null, cameraView)
+						event.target.value = ""
+					}}
+				/>
+				{cameraView ? (
+					<>
+						<DialogHeader className="relative z-10 shrink-0 border-b border-white/15 px-4 pt-[max(1rem,env(safe-area-inset-top))] pr-4 pb-3 text-left">
+							<div className="flex items-center justify-between gap-3">
+								<DialogTitle className="text-base font-semibold text-white">
+									Scan {TITLES[type]}
+								</DialogTitle>
+								<Button
+									type="button"
+									variant="ghost"
+									onClick={closeCamera}
+									className="h-10 rounded-lg px-3 text-white hover:bg-white/15 hover:text-white"
+								>
+									<HugeiconsIcon icon={Cancel01Icon} className="size-4" />
+									Close camera
+								</Button>
+							</div>
+							<DialogDescription className="text-xs text-white/70">
+								{isCameraOpen
+									? "Fit the whole invoice in view. Hold steady or tap Capture invoice."
+									: "Check the captured page while we read its details."}
+							</DialogDescription>
+						</DialogHeader>
+						<div
+							className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black"
+							aria-busy={isLoading || isCapturing}
+						>
+							{isCameraOpen ? (
+								<video
+									ref={videoRef}
+									className="absolute inset-0 h-full w-full object-contain"
+									aria-label="Live invoice camera preview"
+									autoPlay
+									muted
+									playsInline
+									onLoadedMetadata={syncCameraReady}
+									onLoadedData={syncCameraReady}
+									onCanPlay={syncCameraReady}
+									onPlaying={syncCameraReady}
 								/>
-								<div className="grid gap-2 sm:flex sm:flex-wrap">
+							) : previewUrl ? (
+								/* eslint-disable-next-line @next/next/no-img-element -- local captured image */ <img
+									src={previewUrl}
+									alt="Captured invoice being processed"
+									className="absolute inset-0 h-full w-full object-contain"
+								/>
+							) : (
+								<HugeiconsIcon icon={File01Icon} className="size-16 text-white/60" />
+							)}
+							{isLoading || isCapturing ? (
+								<div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/65 p-6 text-center">
+									<span className="size-8 animate-spin rounded-full border-2 border-white border-r-transparent motion-reduce:animate-none" />
+									<p className="font-semibold">
+										{isCapturing ? "Capturing invoice…" : "Reading invoice…"}
+									</p>
+									<p className="max-w-xs text-sm text-white/80">
+										Looking for names, invoice details, line items and totals.
+									</p>
+								</div>
+							) : null}
+						</div>
+						<div className="z-10 shrink-0 space-y-3 border-t border-white/15 bg-zinc-950 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+							<div
+								role={cameraError || error ? "alert" : "status"}
+								aria-live="polite"
+								aria-atomic="true"
+								className="text-center text-sm leading-snug text-white/90"
+							>
+								{cameraError ||
+									error ||
+									(isCapturing
+										? "Capturing a clear photo…"
+										: isLoading
+											? "Reading invoice. You can capture again or upload another page."
+											: cameraStatus?.message || "Ready to scan.")}
+							</div>
+							{isCameraOpen && result ? (
+								<Button
+									type="button"
+									variant="outline"
+									className="w-full rounded-lg border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
+									onClick={() => {
+										closeCamera()
+									}}
+								>
+									Review captured details
+								</Button>
+							) : null}
+							<div className="grid grid-cols-2 gap-3">
+								<Button
+									type="button"
+									variant="outline"
+									onClick={() => uploadRef.current?.click()}
+									className="h-12 rounded-lg border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
+								>
+									<HugeiconsIcon icon={File01Icon} className="size-4" />
+									Upload invoice
+								</Button>
+								{isCameraOpen ? (
 									<Button
 										type="button"
-										variant="outline"
-										onClick={() => uploadRef.current?.click()}
+										onClick={() => void captureCameraPhoto()}
+										disabled={!cameraReady || isCapturing}
+										className="h-12 rounded-lg bg-white text-black hover:bg-white/90"
 									>
-										<HugeiconsIcon icon={File01Icon} className="size-4" />
-										Upload invoice
+										<HugeiconsIcon icon={Camera01Icon} className="size-4" />
+										Capture invoice
 									</Button>
-									{supportsCamera ? (
-										<Button
-											type="button"
-											variant="outline"
-											onClick={() => {
-												cameraTypeRef.current = type
-												cancelScan()
-												setFile(null)
-												setResult(null)
-												setError(null)
-												setRecognitionMs(null)
-												setCameraError(null)
-												setCameraStatus({ phase: "waiting", message: "Starting camera…" })
-												setCameraReady(false)
-												setIsCameraOpen(true)
-											}}
-											disabled={isLoading || isCameraOpen}
-										>
-											<HugeiconsIcon icon={Camera01Icon} className="size-4" />
-											Start camera
-										</Button>
-									) : null}
-								</div>
-								<p className="text-muted-foreground mt-3 text-xs leading-relaxed">
-									JPEG, PNG, TIFF or single-page PDF · Up to 5 MB. Include the full page and keep
-									the text in focus. Use clear English for handwriting.
-								</p>
-								{supportsCamera ? (
-									<p className="text-muted-foreground mt-2 text-xs leading-relaxed">
-										While scanning, captured images are sent to your signed-in workspace’s
-										recognition service. The camera stops after a readable result or when you close
-										it.
-									</p>
+								) : (
+									<Button
+										type="button"
+										onClick={startCamera}
+										className="h-12 rounded-lg bg-white text-black hover:bg-white/90"
+									>
+										Retake photo
+									</Button>
+								)}
+							</div>
+							{!isCameraOpen && error && file ? (
+								<Button
+									type="button"
+									variant="ghost"
+									className="w-full rounded-lg text-white hover:bg-white/15 hover:text-white"
+									onClick={() => void analyzeDocument()}
+								>
+									Retry reading
+								</Button>
+							) : null}
+						</div>
+					</>
+				) : (
+					<>
+						<DialogHeader className="max-h-[35dvh] shrink-0 overflow-y-auto border-b px-4 py-3 pr-10 sm:px-6 sm:py-4 sm:pr-10">
+							<DialogTitle className="flex items-center gap-2">
+								<HugeiconsIcon icon={File01Icon} className="text-primary size-5" />
+								Scan {TITLES[type]}
+							</DialogTitle>
+							<DialogDescription>
+								{supportsCamera
+									? "Scan a full page or upload a file. Review uncertain details before filling your invoice."
+									: "Upload a document, review the extracted details, then fill the form."}
+							</DialogDescription>
+						</DialogHeader>
+						<div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
+							<div className="mb-4 space-y-3" aria-live="polite">
+								{" "}
+								{error ? (
+									<div
+										role="alert"
+										className="text-destructive bg-destructive/10 flex items-start gap-2 rounded-lg border p-3 text-sm"
+									>
+										<HugeiconsIcon icon={AlertCircleIcon} className="mt-0.5 size-4 shrink-0" />
+										<span>{error}</span>
+									</div>
+								) : null}
+								{isLoading ? (
+									<div role="status" className="bg-muted/30 rounded-xl border p-6">
+										<div className="flex items-center gap-3 text-sm font-medium">
+											<span className="border-primary size-4 animate-spin rounded-full border-2 border-r-transparent motion-reduce:animate-none" />
+											Reading invoice…
+										</div>
+										<p className="text-muted-foreground mt-3 text-xs leading-relaxed">
+											Looking for invoice details, line items and amounts. You can cancel or choose
+											another file.
+										</p>
+									</div>
 								) : null}
 							</div>
-							{isCameraOpen ? (
-								<div className="space-y-3 rounded-xl border bg-black p-3">
-									<video
-										ref={videoRef}
-										className="max-h-[35dvh] w-full rounded-lg object-contain sm:max-h-80"
-										aria-label="Live invoice camera preview"
-										autoPlay
-										muted
-										playsInline
-										onLoadedData={() => setCameraReady(true)}
-									/>
-									{cameraStatus ? (
-										<p
-											role="status"
-											aria-live="polite"
-											aria-atomic="true"
-											className="px-1 text-sm text-white"
-										>
-											{cameraStatus.message}
+							<div className="grid items-start gap-5 lg:grid-cols-[minmax(0,.85fr)_minmax(0,1.15fr)]">
+								<div className="min-w-0 space-y-4">
+									<div className="bg-muted/30 rounded-xl border p-4">
+										<div className="grid gap-2 sm:flex sm:flex-wrap">
+											<Button
+												type="button"
+												variant="outline"
+												onClick={() => uploadRef.current?.click()}
+											>
+												<HugeiconsIcon icon={File01Icon} className="size-4" />
+												Upload invoice
+											</Button>
+											{supportsCamera ? (
+												<Button
+													type="button"
+													variant="outline"
+													onClick={startCamera}
+													disabled={isLoading || isCameraOpen}
+												>
+													<HugeiconsIcon icon={Camera01Icon} className="size-4" />
+													Start camera
+												</Button>
+											) : null}
+										</div>
+										<p className="text-muted-foreground mt-3 text-xs leading-relaxed">
+											JPEG, PNG, TIFF or single-page PDF · Up to 5 MB. Include the full page and
+											keep the text in focus. Use clear English for handwriting.
 										</p>
-									) : null}
-									{cameraError ? (
-										<p role="alert" className="px-1 text-sm text-white">
-											{cameraError}
-										</p>
-									) : null}
-									<div className="flex flex-wrap justify-end gap-2">
-										<Button type="button" variant="outline" onClick={closeCamera}>
-											<HugeiconsIcon icon={Cancel01Icon} className="size-4" />
-											Close camera
-										</Button>
-										<Button
-											type="button"
-											onClick={() => void captureCameraPhoto()}
-											disabled={!cameraReady || isLoading}
-										>
-											<HugeiconsIcon icon={Camera01Icon} className="size-4" />
-											Capture photo manually
-										</Button>
+										{supportsCamera ? (
+											<p className="text-muted-foreground mt-2 text-xs leading-relaxed">
+												While scanning, captured images are sent to your signed-in workspace’s
+												recognition service. The camera stops after a readable result or when you
+												close it.
+											</p>
+										) : null}
 									</div>
-								</div>
-							) : null}
-							{file ? (
-								<div className="overflow-hidden rounded-xl border">
-									<div className="bg-muted/50 flex min-w-0 items-center gap-2 border-b px-3 py-2">
-										<HugeiconsIcon icon={File01Icon} className="size-4 shrink-0" />
-										<span className="min-w-0 flex-1 truncate text-xs font-medium" title={file.name}>
-											{file.name}
-										</span>
-										<span className="text-muted-foreground text-xs">
-											{(file.size / 1024 / 1024).toFixed(1)} MB
-										</span>
-									</div>
-									{previewUrl ? (
-										/* eslint-disable-next-line @next/next/no-img-element -- local user-selected object URL, never a remote asset */ <img
-											src={previewUrl}
-											alt="Selected invoice for reviewing extracted details"
-											className="max-h-[40dvh] w-full bg-white object-contain sm:max-h-[420px]"
-										/>
+
+									{file ? (
+										<div className="overflow-hidden rounded-xl border">
+											<div className="bg-muted/50 flex min-w-0 items-center gap-2 border-b px-3 py-2">
+												<HugeiconsIcon icon={File01Icon} className="size-4 shrink-0" />
+												<span
+													className="min-w-0 flex-1 truncate text-xs font-medium"
+													title={file.name}
+												>
+													{file.name}
+												</span>
+												<span className="text-muted-foreground text-xs">
+													{(file.size / 1024 / 1024).toFixed(1)} MB
+												</span>
+											</div>
+											{previewUrl ? (
+												/* eslint-disable-next-line @next/next/no-img-element -- local user-selected object URL, never a remote asset */ <img
+													src={previewUrl}
+													alt="Selected invoice for reviewing extracted details"
+													className="max-h-[40dvh] w-full bg-white object-contain sm:max-h-[420px]"
+												/>
+											) : (
+												<div className="text-muted-foreground p-5 text-sm">
+													Document selected. Compare the extracted details with your original file.
+												</div>
+											)}
+											<div className="border-t p-3">
+												<Button
+													type="button"
+													size="sm"
+													variant="outline"
+													onClick={() => void analyzeDocument()}
+													disabled={isLoading}
+												>
+													{isLoading ? "Reading invoice…" : "Scan document"}
+												</Button>
+											</div>
+										</div>
 									) : (
-										<div className="text-muted-foreground p-5 text-sm">
-											Document selected. Compare the extracted details with your original file.
+										<div className="text-muted-foreground flex min-h-48 flex-col items-center justify-center gap-3 rounded-xl border border-dashed p-6 text-center">
+											<HugeiconsIcon icon={Camera01Icon} className="size-8" />
+											<p className="text-sm">Your invoice preview will appear here.</p>
+											<p className="max-w-64 text-xs leading-relaxed">
+												Photograph the invoice on a flat surface in good light. Keep all items, tax
+												amounts and totals visible.
+											</p>
 										</div>
 									)}
-									<div className="border-t p-3">
-										<Button
-											type="button"
-											size="sm"
-											variant="outline"
-											onClick={() => void analyzeDocument()}
-											disabled={isLoading}
-										>
-											{isLoading ? "Reading invoice…" : "Scan document"}
-										</Button>
-									</div>
 								</div>
-							) : (
-								<div className="text-muted-foreground flex min-h-48 flex-col items-center justify-center gap-3 rounded-xl border border-dashed p-6 text-center">
-									<HugeiconsIcon icon={Camera01Icon} className="size-8" />
-									<p className="text-sm">Your invoice preview will appear here.</p>
-									<p className="max-w-64 text-xs leading-relaxed">
-										Photograph the invoice on a flat surface in good light. Keep all items, tax
-										amounts and totals visible.
-									</p>
-								</div>
-							)}
-						</div>
-						<div
-							className="min-w-0 space-y-4 wrap-anywhere"
-							aria-live="polite"
-							aria-busy={isLoading}
-						>
-							{recognitionMs !== null ? (
-								<p className="text-muted-foreground text-xs">
-									Last recognition: {(recognitionMs / 1000).toFixed(1)} s
-									{result?.extractionMethod
-										? ` · ${result.extractionMethod === "pdf-text" ? "PDF text" : "Image recognition"}`
-										: ""}
-									. Processing time depends on the image and connection.
-								</p>
-							) : null}
-							{error ? (
 								<div
-									role="alert"
-									className="text-destructive bg-destructive/10 flex items-start gap-2 rounded-lg border p-3 text-sm"
+									className="min-w-0 space-y-4 wrap-anywhere"
+									aria-live="polite"
+									aria-busy={isLoading}
 								>
-									<HugeiconsIcon icon={AlertCircleIcon} className="mt-0.5 size-4 shrink-0" />
-									<span>{error}</span>
-								</div>
-							) : null}
-							{isLoading ? (
-								<div role="status" className="bg-muted/30 rounded-xl border p-6">
-									<div className="flex items-center gap-3 text-sm font-medium">
-										<span className="border-primary size-4 animate-spin rounded-full border-2 border-r-transparent motion-reduce:animate-none" />
-										Reading invoice…
-									</div>
-									<p className="text-muted-foreground mt-3 text-xs leading-relaxed">
-										Looking for invoice details, line items and amounts. You can cancel or choose
-										another file.
-									</p>
-								</div>
-							) : null}
-							{result && !isLoading ? (
-								<>
-									<div className="flex flex-wrap items-center justify-between gap-3">
-										<h3 className="flex items-center gap-2 text-sm font-semibold">
-											<HugeiconsIcon icon={CheckmarkCircle02Icon} className="text-primary size-4" />
-											Review extracted details
-										</h3>
-										<Badge variant="outline">
-											{Math.round(result.overallConfidence)}% overall confidence
-										</Badge>
-									</div>
-									{result.hasHandwriting ? (
-										<p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
-											Handwriting detected. Check names, dates, quantities and amounts against the
-											photo.
+									{recognitionMs !== null ? (
+										<p className="text-muted-foreground text-xs">
+											Last recognition: {(recognitionMs / 1000).toFixed(1)} s
+											{result?.extractionMethod
+												? ` · ${result.extractionMethod === "pdf-text" ? "PDF text" : "Image recognition"}`
+												: ""}
+											. Processing time depends on the image and connection.
 										</p>
 									) : null}
-									{result.warnings.map(warning => (
-										<p
-											key={warning}
-											className="rounded-lg bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-900 dark:text-amber-200"
-										>
-											{warning}
-										</p>
-									))}
-									<div className="grid gap-3 sm:grid-cols-2">
-										{fields.map(([key, item]) => (
-											<div
-												key={key}
-												className={`min-w-0 rounded-lg border p-3 ${item.source !== "manual" && (item.confidence === null || item.confidence < 90) ? "border-amber-500/40 bg-amber-500/5" : "bg-card"}`}
-											>
-												<Label htmlFor={`ocr-field-${key}`} className="text-xs">
-													{labelForField(key)}
-												</Label>
-												<Input
-													id={`ocr-field-${key}`}
-													value={item.value ?? ""}
-													onChange={event => editField(key, event.target.value)}
-													placeholder="Not detected"
-													className="mt-2 text-sm"
-												/>
-												<p className="text-muted-foreground mt-2 text-[10px]">
-													{confidenceLabel(item)}
+
+									{result && !isLoading ? (
+										<>
+											<div className="flex flex-wrap items-center justify-between gap-3">
+												<h3 className="flex items-center gap-2 text-sm font-semibold">
+													<HugeiconsIcon
+														icon={CheckmarkCircle02Icon}
+														className="text-primary size-4"
+													/>
+													Review extracted details
+												</h3>
+												<Badge variant="outline">
+													{Math.round(result.overallConfidence)}% overall confidence
+												</Badge>
+											</div>
+											{result.hasHandwriting ? (
+												<p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
+													Handwriting detected. Check names, dates, quantities and amounts against
+													the photo.
 												</p>
-											</div>
-										))}
-									</div>
-									{result.tables.map((table, tableIndex) => (
-										<div key={tableIndex} className="overflow-hidden rounded-lg border">
-											<div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
-												<h4 className="text-xs font-semibold">
-													{tableIndex === 0
-														? "Detected line items"
-														: `Detected table ${tableIndex + 1}`}
-												</h4>
-												{supportsCamera ? (
-													<Button
-														type="button"
-														variant="outline"
-														size="sm"
-														onClick={() => addLine(tableIndex)}
-														aria-label={`Add line to table ${tableIndex + 1}`}
+											) : null}
+											{result.warnings.map(warning => (
+												<p
+													key={warning}
+													className="rounded-lg bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-900 dark:text-amber-200"
+												>
+													{warning}
+												</p>
+											))}
+											<div className="grid gap-3 sm:grid-cols-2">
+												{fields.map(([key, item]) => (
+													<div
+														key={key}
+														className={`min-w-0 rounded-lg border p-3 ${item.source !== "manual" && (item.confidence === null || item.confidence < 90) ? "border-amber-500/40 bg-amber-500/5" : "bg-card"}`}
 													>
-														Add line item
-													</Button>
-												) : null}
+														<Label htmlFor={`ocr-field-${key}`} className="text-xs">
+															{labelForField(key)}
+														</Label>
+														<Input
+															id={`ocr-field-${key}`}
+															value={item.value ?? ""}
+															onChange={event => editField(key, event.target.value)}
+															placeholder="Not detected"
+															className="mt-2 text-sm"
+														/>
+														<p className="text-muted-foreground mt-2 text-[10px]">
+															{confidenceLabel(item)}
+														</p>
+													</div>
+												))}
 											</div>
-											<div className="max-h-64 max-w-full overflow-auto overscroll-contain">
-												<table data-app-table="" className="w-full min-w-[480px] text-left text-xs">
-													<thead className="bg-muted sticky top-0">
-														<tr>
-															{table.headers.map((header, columnIndex) => (
-																<th key={columnIndex} className="p-2 font-medium">
-																	{header || `Column ${columnIndex + 1}`}
-																</th>
-															))}
-															{supportsCamera ? (
-																<th className="p-2">
-																	<span className="sr-only">Actions</span>
-																</th>
-															) : null}
-														</tr>
-													</thead>
-													<tbody>
-														{table.rows.map((row, rowIndex) => (
-															<tr key={rowIndex} className="border-t">
-																{table.headers.map((header, columnIndex) => (
-																	<td key={columnIndex} className="p-1.5">
-																		{/description|nature|particular|article|service|item/i.test(
-																			header
-																		) ? (
-																			<Textarea
-																				value={row[columnIndex] ?? ""}
-																				aria-label={`Table ${tableIndex + 1}, row ${rowIndex + 1}, ${header || `column ${columnIndex + 1}`}`}
-																				onChange={event =>
-																					editCell(
-																						tableIndex,
-																						rowIndex,
-																						columnIndex,
-																						event.target.value
-																					)
-																				}
-																				className="min-h-16 min-w-52 text-xs"
-																			/>
-																		) : (
-																			<Input
-																				value={row[columnIndex] ?? ""}
-																				aria-label={`Table ${tableIndex + 1}, row ${rowIndex + 1}, ${table.headers[columnIndex] || `column ${columnIndex + 1}`}`}
-																				onChange={event =>
-																					editCell(
-																						tableIndex,
-																						rowIndex,
-																						columnIndex,
-																						event.target.value
-																					)
-																				}
-																				className="h-8 min-w-24 text-xs"
-																			/>
-																		)}
-																	</td>
+											{result.tables.map((table, tableIndex) => (
+												<div key={tableIndex} className="overflow-hidden rounded-lg border">
+													<div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
+														<h4 className="text-xs font-semibold">
+															{tableIndex === 0
+																? "Detected line items"
+																: `Detected table ${tableIndex + 1}`}
+														</h4>
+														{supportsCamera ? (
+															<Button
+																type="button"
+																variant="outline"
+																size="sm"
+																onClick={() => addLine(tableIndex)}
+																aria-label={`Add line to table ${tableIndex + 1}`}
+															>
+																Add line item
+															</Button>
+														) : null}
+													</div>
+													<div className="max-h-64 max-w-full overflow-auto overscroll-contain">
+														<table
+															data-app-table=""
+															className="w-full min-w-[480px] text-left text-xs"
+														>
+															<thead className="bg-muted sticky top-0">
+																<tr>
+																	{table.headers.map((header, columnIndex) => (
+																		<th key={columnIndex} className="p-2 font-medium">
+																			{header || `Column ${columnIndex + 1}`}
+																		</th>
+																	))}
+																	{supportsCamera ? (
+																		<th className="p-2">
+																			<span className="sr-only">Actions</span>
+																		</th>
+																	) : null}
+																</tr>
+															</thead>
+															<tbody>
+																{table.rows.map((row, rowIndex) => (
+																	<tr key={rowIndex} className="border-t">
+																		{table.headers.map((header, columnIndex) => (
+																			<td key={columnIndex} className="p-1.5">
+																				{/description|nature|particular|article|service|item/i.test(
+																					header
+																				) ? (
+																					<Textarea
+																						value={row[columnIndex] ?? ""}
+																						aria-label={`Table ${tableIndex + 1}, row ${rowIndex + 1}, ${header || `column ${columnIndex + 1}`}`}
+																						onChange={event =>
+																							editCell(
+																								tableIndex,
+																								rowIndex,
+																								columnIndex,
+																								event.target.value
+																							)
+																						}
+																						className="min-h-16 min-w-52 text-xs"
+																					/>
+																				) : (
+																					<Input
+																						value={row[columnIndex] ?? ""}
+																						aria-label={`Table ${tableIndex + 1}, row ${rowIndex + 1}, ${table.headers[columnIndex] || `column ${columnIndex + 1}`}`}
+																						onChange={event =>
+																							editCell(
+																								tableIndex,
+																								rowIndex,
+																								columnIndex,
+																								event.target.value
+																							)
+																						}
+																						className="h-8 min-w-24 text-xs"
+																					/>
+																				)}
+																			</td>
+																		))}
+																		{supportsCamera ? (
+																			<td className="p-1.5">
+																				<Button
+																					type="button"
+																					size="sm"
+																					variant="ghost"
+																					aria-label={`Remove table ${tableIndex + 1} line ${rowIndex + 1}`}
+																					onClick={() => removeLine(tableIndex, rowIndex)}
+																				>
+																					Remove
+																				</Button>
+																			</td>
+																		) : null}
+																	</tr>
 																))}
-																{supportsCamera ? (
-																	<td className="p-1.5">
-																		<Button
-																			type="button"
-																			size="sm"
-																			variant="ghost"
-																			aria-label={`Remove table ${tableIndex + 1} line ${rowIndex + 1}`}
-																			onClick={() => removeLine(tableIndex, rowIndex)}
-																		>
-																			Remove
-																		</Button>
-																	</td>
-																) : null}
-															</tr>
-														))}
-													</tbody>
-												</table>
-											</div>
+															</tbody>
+														</table>
+													</div>
+												</div>
+											))}
+											{supportsCamera && !result.tables.length ? (
+												<Button type="button" variant="outline" onClick={() => addLine()}>
+													Add line item
+												</Button>
+											) : null}
+											{!hasData ? (
+												<p className="text-destructive text-xs">
+													No usable details were detected. Try a clearer photo or enter the missing
+													values above.
+												</p>
+											) : null}
+											<details className="rounded-lg border p-3 text-xs">
+												<summary className="cursor-pointer font-medium">
+													View recognized text
+												</summary>
+												<pre className="text-muted-foreground mt-3 max-h-48 overflow-auto font-sans text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap">
+													{result.extractedText || "No text detected."}
+												</pre>
+											</details>
+										</>
+									) : !isLoading && !error ? (
+										<div className="rounded-xl border p-5">
+											<h3 className="text-sm font-semibold">From invoice to editable draft</h3>
+											<p className="text-muted-foreground mt-3 text-sm leading-relaxed">
+												Invoice details and detected items will appear here. You can correct
+												uncertain values before filling the form.
+											</p>
+											<p className="text-muted-foreground mt-3 text-xs leading-relaxed">
+												Nothing is saved or posted until you complete the invoice form.
+											</p>
 										</div>
-									))}
-									{supportsCamera && !result.tables.length ? (
-										<Button type="button" variant="outline" onClick={() => addLine()}>
-											Add line item
-										</Button>
 									) : null}
-									{!hasData ? (
-										<p className="text-destructive text-xs">
-											No usable details were detected. Try a clearer photo or enter the missing
-											values above.
-										</p>
-									) : null}
-									<details className="rounded-lg border p-3 text-xs">
-										<summary className="cursor-pointer font-medium">View recognized text</summary>
-										<pre className="text-muted-foreground mt-3 max-h-48 overflow-auto font-sans text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap">
-											{result.extractedText || "No text detected."}
-										</pre>
-									</details>
-								</>
-							) : !isLoading && !error ? (
-								<div className="rounded-xl border p-5">
-									<h3 className="text-sm font-semibold">From invoice to editable draft</h3>
-									<p className="text-muted-foreground mt-3 text-sm leading-relaxed">
-										Invoice details and detected items will appear here. You can correct uncertain
-										values before filling the form.
-									</p>
-									<p className="text-muted-foreground mt-3 text-xs leading-relaxed">
-										Nothing is saved or posted until you complete the invoice form.
-									</p>
 								</div>
-							) : null}
+							</div>
 						</div>
-					</div>
-				</div>
-				<DialogFooter className="mx-0 mb-0 shrink-0 border-t px-4 py-3 sm:px-6 sm:py-4">
-					<Button type="button" variant="outline" onClick={() => changeOpen(false)}>
-						Cancel
-					</Button>
-					{result ? (
-						<Button
-							type="button"
-							disabled={!hasData || isLoading || isCameraOpen}
-							onClick={() => {
-								if (!result || !file || appliedRef.current) return
-								appliedRef.current = true
-								onApply(result, file)
-								changeOpen(false)
-							}}
-						>
-							Use extracted data
-						</Button>
-					) : null}
-				</DialogFooter>
+						<DialogFooter className="mx-0 mb-0 shrink-0 border-t px-4 py-3 sm:px-6 sm:py-4">
+							<Button type="button" variant="outline" onClick={() => changeOpen(false)}>
+								Cancel
+							</Button>
+							{result ? (
+								<Button
+									type="button"
+									disabled={!hasData || isLoading || isCameraOpen}
+									onClick={() => {
+										if (!result || !file || appliedRef.current) return
+										appliedRef.current = true
+										onApply(result, file)
+										changeOpen(false)
+									}}
+								>
+									Use extracted data
+								</Button>
+							) : null}
+						</DialogFooter>
+					</>
+				)}
 			</DialogContent>
 		</Dialog>
 	)

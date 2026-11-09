@@ -95,7 +95,11 @@ function result(overrides = {}) {
 	return {
 		documentType: "invoices",
 		sourceFile: { name: "invoice.jpg", contentType: "image/jpeg", size: 5, key: "ocr/test.jpg" },
-		fields: { invoice_number: { value: "INV-101", confidence: 98, source: "text" } },
+		fields: {
+			invoice_number: { value: "INV-101", confidence: 98, source: "text" },
+			document_date: { value: "2026-11-09", confidence: 98, source: "text" },
+			total_amount_due: { value: "100", confidence: 98, source: "text" },
+		},
 		tables: [],
 		extractedText: "INV-101",
 		overallConfidence: 98,
@@ -103,11 +107,12 @@ function result(overrides = {}) {
 		...overrides,
 	}
 }
-function fixture({ ready = true, permission, response } = {}) {
+function fixture({ ready = true, permission, response, capture } = {}) {
 	const runtime = hooks()
 	const requests = []
 	const permissions = []
 	const scans = []
+	const captures = []
 	const applied = []
 	const changes = []
 	const revoked = []
@@ -158,7 +163,10 @@ function fixture({ ready = true, permission, response } = {}) {
 			validateOcrFile: file => (file.size ? null : "This file is empty."),
 		},
 		"../lib/live-camera": {
-			captureCameraFrame: async () => image,
+			captureCameraFrame: async (...args) => {
+				captures.push(args)
+				return capture ? capture.promise : image
+			},
 			createCameraFrameSampler: () => () => null,
 			startLiveCameraScanner(options) {
 				const scan = {
@@ -268,6 +276,7 @@ function fixture({ ready = true, permission, response } = {}) {
 		requests,
 		permissions,
 		scans,
+		captures,
 		stream,
 		image,
 		timers,
@@ -309,7 +318,7 @@ test("camera permission is requested only after Start camera, then scanning need
 	assert.equal(f.permissions[0].video.facingMode.ideal, "environment")
 	assert.equal(f.video.srcObject, f.stream)
 	assert.equal(f.scans.length, 1)
-	assert.ok(f.button("Capture photo manually"))
+	assert.ok(f.button("Capture invoice"))
 	f.unmount()
 })
 
@@ -366,7 +375,7 @@ test("closing while camera permission is pending stops a late stream and never s
 	f.render()
 	f.press("Start camera")
 	f.render()
-	f.press("Cancel")
+	f.press("Close camera")
 	permission.resolve(f.stream)
 	await settle()
 	assert.ok(f.stopped)
@@ -448,7 +457,7 @@ test("uploading while the camera is active cancels automatic scanning and releas
 test("manual capture remains available and uses the same safe auto-fill policy", async () => {
 	const f = fixture()
 	await f.camera()
-	f.press("Capture photo manually")
+	f.press("Capture invoice")
 	await settle()
 	f.render()
 	assert.equal(f.requests.length, 1)
@@ -491,4 +500,131 @@ test("review shows the measured duration and response-provided recognition metho
 		assert.match(text(f.tree), /Processing time depends on the image and connection/)
 		f.unmount()
 	}
+})
+
+test("camera opens a dedicated full viewport layout with an inline uncropped video", async () => {
+	const f = fixture()
+	await f.camera()
+	const popup = elements(f.tree, node => node.props["data-invoice-camera"] === "true")[0]
+	assert.ok(popup)
+	assert.equal(popup.props.showCloseButton, false)
+	const video = elements(f.tree, node => node.type === "video")[0]
+	assert.equal(video.props.playsInline, true)
+	assert.match(video.props.className, /object-contain/)
+	assert.ok(video.props.onLoadedMetadata && video.props.onCanPlay && video.props.onPlaying)
+	assert.equal(f.button("Capture invoice").props.disabled, false)
+	assert.ok(!f.button("Start camera"), "the scrolling editor is replaced while scanning")
+	f.unmount()
+})
+
+test("ready video starts scanning after play without waiting for a loadeddata event", async () => {
+	const f = fixture()
+	f.render()
+	f.press("Start camera")
+	f.render()
+	await settle()
+	f.render()
+	assert.equal(f.scans.length, 1)
+	f.unmount()
+})
+
+test("one weak automatic field stays in the camera and can be explicitly reviewed", async () => {
+	const f = fixture({ ready: false })
+	await f.camera()
+	const partial = result({
+		fields: { invoice_number: { value: "123", confidence: 40, source: "text" } },
+	})
+	assert.equal(f.scans[0].options.onResult(partial, f.image, 100), false)
+	f.render()
+	assert.equal(f.applied.length, 0)
+	assert.equal(f.stopped, 0)
+	f.press("Review captured details")
+	f.render()
+	assert.ok(f.stopped)
+	assert.equal(f.button("Use extracted data").props.disabled, false)
+	f.unmount()
+})
+
+test("manual capture can replace an automatic read, guards rapid taps and shows processing", async () => {
+	const capture = deferred()
+	const response = deferred()
+	const f = fixture({ capture, response: () => response.promise })
+	await f.camera()
+	const scan = f.scans[0]
+	scan.options.onStatus({ phase: "reading", message: "Reading invoice…" })
+	f.render()
+	assert.equal(f.button("Capture invoice").props.disabled, false)
+	f.press("Capture invoice")
+	f.press("Capture invoice")
+	assert.equal(f.captures.length, 1)
+	assert.ok(scan.stops)
+	capture.resolve(f.image)
+	await settle()
+	f.render()
+	assert.equal(f.requests.length, 1)
+	assert.ok(f.stopped)
+	assert.match(text(f.tree), /Reading invoice/)
+	assert.ok(f.button("Retake photo"))
+	assert.ok(elements(f.tree, node => node.props["data-invoice-camera"] === "true").length)
+	scan.options.onResult(result(), f.image, 200)
+	assert.equal(f.applied.length, 0, "cancelled automatic result stays discarded")
+	response.resolve({ ok: true, json: async () => result() })
+	await settle()
+	f.render()
+	assert.equal(f.applied.length, 1)
+	f.unmount()
+})
+
+test("a captured image read failure stays visible full screen and retries the same image", async () => {
+	let attempts = 0
+	const f = fixture({
+		ready: false,
+		response: async () =>
+			++attempts === 1
+				? {
+						ok: false,
+						status: 422,
+						json: async () => ({ message: "No readable text found. Retake in better light." }),
+					}
+				: { ok: true, json: async () => result() },
+	})
+	await f.camera()
+	f.press("Capture invoice")
+	await settle()
+	f.render()
+	assert.match(text(f.tree), /No readable text found/)
+	assert.ok(f.button("Retake photo"))
+	assert.ok(f.button("Upload invoice"))
+	f.press("Retry reading")
+	await settle()
+	f.render()
+	assert.equal(f.requests.length, 2)
+	assert.equal(
+		f.requests[0].options.body.get("file").name,
+		f.requests[1].options.body.get("file").name
+	)
+	assert.ok(f.button("Use extracted data"))
+	assert.equal(f.applied.length, 0)
+	f.unmount()
+})
+
+test("retake aborts the current photo read and discards its late result", async () => {
+	const response = deferred()
+	const f = fixture({ response: () => response.promise })
+	await f.camera()
+	f.press("Capture invoice")
+	await settle()
+	f.render()
+	f.press("Retake photo")
+	f.render()
+	await settle()
+	f.render()
+	assert.equal(f.requests[0].options.signal.aborted, true)
+	assert.equal(f.permissions.length, 2)
+	response.resolve({ ok: true, json: async () => result() })
+	await settle()
+	f.render()
+	assert.equal(f.applied.length, 0)
+	assert.ok(f.button("Capture invoice"))
+	f.unmount()
 })
