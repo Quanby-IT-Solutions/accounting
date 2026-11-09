@@ -16,6 +16,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/core/components/ui/dialog"
+import { DropdownMenuItem } from "@/core/components/ui/dropdown-menu"
 import { Input } from "@/core/components/ui/input"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { useAuth } from "@/services/better-auth/context/auth-provider"
@@ -26,6 +27,7 @@ import { useBirFormsQuery } from "@/features/bir-compliance/api/use-bir-complian
 import { Bir1601FQFormModal, Bir1601FQGeneratedContext } from "./1601-fq-form-modal"
 import { createBlankBir1601FQForm, type Bir1601FQFormData } from "./1601-fq-model"
 import { BIR_1601_FQ_TEMPLATE_URL, buildFilledBir1601FQ, pdfBlobFromBytes } from "./1601-fq-pdf"
+import { BirFormRowActions } from "./bir-form-row-actions"
 
 type RecordRow = V1Outputs["birForms"]["get"]
 const inputClass = "h-9 w-full rounded-md border bg-background px-3 text-sm"
@@ -444,52 +446,51 @@ export function Bir1601FQWorkspace() {
 									<td className="p-3">
 										{row.status === "finalized" ? "Ready for Filing" : row.status}
 									</td>
-									<td className="flex flex-wrap gap-2 p-3">
-										<Button size="sm" variant="outline" onClick={() => open(row)}>
-											Open
-										</Button>
-										{["draft", "generated"].includes(row.status) && (
-											<Button size="sm" variant="outline" onClick={() => openGeneration(row)}>
-												Refresh sources
-											</Button>
-										)}
-										{["generated", "reviewed", "finalized"].includes(row.status) && (
-											<Button
-												size="sm"
-												variant="outline"
-												disabled={busy}
-												onClick={() => void run(() => advance(row))}
-											>
-												{row.status === "generated"
-													? "Mark reviewed"
-													: row.status === "reviewed"
-														? "Ready for filing"
-														: "Record actual filing"}
-											</Button>
-										)}
-										{row.formData.fqVersion === 1 && (
-											<Button size="sm" variant="outline" onClick={() => payeeExport(row)}>
-												Payee reconciliation
-											</Button>
-										)}
-										{row.status !== "submitted" && row.status !== "voided" && (
-											<Button
-												size="sm"
-												variant="outline"
-												disabled={busy}
-												onClick={() => {
-													if (
-														window.confirm("Void this unfiled return while retaining its history?")
-													)
-														void run(async () => {
-															await status.mutateAsync({ id: row.id, status: "voided" })
-															await forms.refetch()
-														})
-												}}
-											>
-												Void
-											</Button>
-										)}
+									<td className="p-3">
+										<BirFormRowActions formNumber={row.formNumber}>
+											<DropdownMenuItem onClick={() => open(row)}>Open</DropdownMenuItem>
+											{["draft", "generated"].includes(row.status) && (
+												<DropdownMenuItem onClick={() => openGeneration(row)}>
+													Refresh sources
+												</DropdownMenuItem>
+											)}
+											{["generated", "reviewed", "finalized"].includes(row.status) && (
+												<DropdownMenuItem
+													disabled={busy}
+													onClick={() => void run(() => advance(row))}
+												>
+													{row.status === "generated"
+														? "Mark reviewed"
+														: row.status === "reviewed"
+															? "Ready for filing"
+															: "Record actual filing"}
+												</DropdownMenuItem>
+											)}
+											{row.formData.fqVersion === 1 && (
+												<DropdownMenuItem onClick={() => payeeExport(row)}>
+													Payee reconciliation
+												</DropdownMenuItem>
+											)}
+											{row.status !== "submitted" && row.status !== "voided" && (
+												<DropdownMenuItem
+													variant="destructive"
+													disabled={busy}
+													onClick={() => {
+														if (
+															window.confirm(
+																"Void this unfiled return while retaining its history?"
+															)
+														)
+															void run(async () => {
+																await status.mutateAsync({ id: row.id, status: "voided" })
+																await forms.refetch()
+															})
+													}}
+												>
+													Void
+												</DropdownMenuItem>
+											)}
+										</BirFormRowActions>
 									</td>
 								</tr>
 							))}

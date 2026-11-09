@@ -16,6 +16,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/core/components/ui/dialog"
+import { DropdownMenuItem } from "@/core/components/ui/dropdown-menu"
 import { Input } from "@/core/components/ui/input"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { useAuth } from "@/services/better-auth/context/auth-provider"
@@ -41,6 +42,7 @@ import {
 	initialAnnualReview,
 	type AnnualReviewDraft,
 } from "./1604-f-source-review"
+import { BirFormRowActions } from "./bir-form-row-actions"
 
 type RecordRow = V1Outputs["birForms"]["get"]
 function download(blob: Blob, filename: string) {
@@ -353,10 +355,8 @@ export function Bir1604FWorkspace() {
 									</td>
 									<td className="p-3">{row.status}</td>
 									<td className="p-3">
-										<div className="flex flex-wrap gap-2">
-											<Button
-												size="sm"
-												variant="outline"
+										<BirFormRowActions formNumber={row.formNumber}>
+											<DropdownMenuItem
 												onClick={() => {
 													setRecord(row)
 													setForm(formValue(row))
@@ -364,16 +364,15 @@ export function Bir1604FWorkspace() {
 												}}
 											>
 												Open
-											</Button>
+											</DropdownMenuItem>
 											{["draft", "generated"].includes(row.status) && (
-												<Button size="sm" variant="outline" onClick={() => openGeneration(row)}>
+												<DropdownMenuItem onClick={() => openGeneration(row)}>
 													Annual source review
-												</Button>
+												</DropdownMenuItem>
 											)}
 											{["draft", "generated", "reviewed", "finalized"].includes(row.status) && (
-												<Button
-													size="sm"
-													variant="outline"
+												<DropdownMenuItem
+													variant="destructive"
 													disabled={busy}
 													onClick={() => {
 														if (
@@ -388,27 +387,24 @@ export function Bir1604FWorkspace() {
 													}}
 												>
 													Void
-												</Button>
+												</DropdownMenuItem>
 											)}
 											{row.formData.afVersion === 1 && (
 												<>
-													<Button size="sm" variant="outline" onClick={() => setSourceRecord(row)}>
+													<DropdownMenuItem onClick={() => setSourceRecord(row)}>
 														Sources
-													</Button>
-													<Button
-														size="sm"
-														variant="outline"
+													</DropdownMenuItem>
+													<DropdownMenuItem
 														disabled={busy}
 														onClick={() => void run(() => alphalist(row))}
 													>
 														Alphalist file
-													</Button>
+													</DropdownMenuItem>
 												</>
 											)}
 											{row.formData.afVersion === 1 &&
 												["generated", "reviewed", "finalized"].includes(row.status) && (
-													<Button
-														size="sm"
+													<DropdownMenuItem
 														disabled={busy}
 														onClick={() => void run(() => advance(row))}
 													>
@@ -417,9 +413,9 @@ export function Bir1604FWorkspace() {
 															: row.status === "reviewed"
 																? "Finalize"
 																: "Record filing"}
-													</Button>
+													</DropdownMenuItem>
 												)}
-										</div>
+										</BirFormRowActions>
 									</td>
 								</tr>
 							))}
