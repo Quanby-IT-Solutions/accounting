@@ -473,16 +473,6 @@ export function WorkspaceSkeletonContent({ spec }: { spec: WorkspaceLoadingSpec 
 					<FormPanel fields={3} />
 				</div>
 			)
-		case "tax-return":
-			return (
-				<div className="min-w-0 space-y-5">
-					<Metrics count={spec.metrics} />
-					<div data-loading-layout="tax-return-generation">
-						<Filters count={spec.filters} />
-					</div>
-					<TablePanel columns={spec.columns} heading />
-				</div>
-			)
 		case "bir-returns":
 			return (
 				<div data-loading-layout="saved-tax-returns" className="min-w-0 space-y-5">

@@ -41,6 +41,7 @@ export function bookPreviewData(purchases: boolean): LooseleafBookPayload {
 			sourceRecordId: String(index + 1),
 			postingStatus: "posted",
 			canonicalJournalEntryId: index + 1,
+			postedAccounts: [],
 			reversalOfId: null,
 			description: row.description,
 			taxTreatment: "vatable",

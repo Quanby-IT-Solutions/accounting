@@ -95,6 +95,9 @@ describe("isInvoiceOcrReadyForAutoApply", () => {
 			"Some line-item text has low recognition confidence.",
 			"Multiple values were found for total amount due.",
 			"Line amounts do not match the printed total.",
+			"Some line-item cells are incomplete.",
+			"Some numeric line-item cells contain ambiguous characters.",
+			"A line-item percentage was recognized under an amount column.",
 		]) {
 			assert.equal(
 				isInvoiceOcrReadyForAutoApply({ ...readableInvoice(), warnings: [warning] }),

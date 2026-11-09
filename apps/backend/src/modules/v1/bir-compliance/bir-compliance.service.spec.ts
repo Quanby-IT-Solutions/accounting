@@ -80,6 +80,62 @@ const book = {
 
 beforeEach(() => jest.clearAllMocks())
 
+describe("2307 dedicated certificate boundaries", () => {
+	it("rejects annual filing evidence before delegating a certificate status change", async () => {
+		const { service, updateBuilder } = fixture()
+		jest.spyOn(service, "getForm").mockResolvedValue({
+			id: 9,
+			companyId: "company-a",
+			formType: "2307",
+			status: "finalized",
+			formData: { direction: "sales" },
+		} as unknown as Awaited<ReturnType<BirComplianceService["getForm"]>>)
+		await expect(
+			service.setFormStatus(
+				{
+					id: 9,
+					status: "submitted",
+					annualFilingEvidence: {
+						validationReference: "ANNUAL-VALIDATION",
+						filingAcknowledgement: "ANNUAL-FILING",
+					},
+				},
+				"actor"
+			)
+		).rejects.toThrow("only recorded with an actual 1604-F filing")
+		expect(updateBuilder.set).not.toHaveBeenCalled()
+	})
+	it("rejects generic saves and prefills that bypass certificate source/identity validation", async () => {
+		const { service, select } = fixture()
+		await expect(service.saveForm({ formType: "2307" } as never, "actor")).rejects.toThrow(
+			"Sales/Purchases"
+		)
+		await expect(service.prefillForm({ formType: "2307" } as never, "actor")).rejects.toThrow(
+			"Sales/Purchases"
+		)
+		expect(select).not.toHaveBeenCalled()
+	})
+	it("excludes certificates from the generic registered-return directory", async () => {
+		const { service, selections } = fixture([[]])
+		jest.spyOn(service as never, "resolveWorkspace" as never).mockResolvedValue({
+			companyId: "company-a",
+			branchId: null,
+			userName: "Actor",
+			quanbyBirAdmin: true,
+		} as never)
+		jest
+			.spyOn(service as never, "getCompany" as never)
+			.mockResolvedValue({ registeredTaxTypes: [] } as never)
+		await service.listForms({}, "actor")
+		const query = new PgDialect().sqlToQuery(selections[0]!.where.mock.calls[0]![0])
+		expect(query.sql).toContain("<>")
+		expect(query.params).toContain("2307")
+		await expect(service.listForms({ formType: "2307" }, "actor")).rejects.toThrow(
+			"direction-specific"
+		)
+	})
+})
+
 describe("2550Q source freshness", () => {
 	it("blocks review when posted sources changed and preserves the report branch", async () => {
 		const { service, updateBuilder } = fixture()

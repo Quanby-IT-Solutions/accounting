@@ -90,6 +90,7 @@ export class FreshActorGuard implements CanActivate {
 			(request.method === "POST" && pathname === `${ownPath}/esign`) ||
 			isOwnSignatureUpload
 		let actor = homeActor
+		let resolvedWorkspace = false
 		try {
 			const access = await resolveWorkspaceAccess(createDBClient(), {
 				userId: homeActor.id,
@@ -103,6 +104,7 @@ export class FreshActorGuard implements CanActivate {
 				...access,
 				branchId: access.isClientWorkspace ? null : homeActor.branchId,
 			}
+			resolvedWorkspace = true
 		} catch (error) {
 			if (!(error instanceof WorkspaceAccessError)) throw error
 			if (error.statusCode === 401) throw new UnauthorizedException("Your session has expired")
@@ -118,7 +120,7 @@ export class FreshActorGuard implements CanActivate {
 			(!isWorkspaceIdentity(expectedCompanyId) ||
 				!isWorkspaceIdentity(expectedUserId) ||
 				expectedCompanyId !==
-					(isWorkspaceManagement && activeSession.activeCompanyId
+					(isWorkspaceManagement && !resolvedWorkspace && activeSession.activeCompanyId
 						? activeSession.activeCompanyId
 						: actor.companyId) ||
 				expectedUserId !== actor.id)
@@ -128,11 +130,35 @@ export class FreshActorGuard implements CanActivate {
 		if (actor.mustChangePassword && !isPasswordChange && !isOwnProfileRead) {
 			throw new ForbiddenException("Change your password before continuing")
 		}
+		// Exporting an existing certificate validates the saved snapshot and writes only an audit.
+		const isCreditableCertificateOutput =
+			request.method === "POST" &&
+			/^\/bir-forms\/creditable-withholding\/[1-9]\d*\/output$/.test(pathname ?? "")
+		if (isCreditableCertificateOutput) {
+			if (!actor.companyId) throw new ForbiddenException("Company workspace access is required")
+			await assertActionPageAccess(
+				actor,
+				{ routes: ["/accounting/bir-forms/2307-sales", "/accounting/bir-forms/2307-purchases"] },
+				request
+			)
+		}
+		// These POST handlers render existing data without saving runs or changing their status.
+		const isFinancialStatementPreview =
+			request.method === "POST" &&
+			(pathname === "/financial-statements/preview" ||
+				pathname === "/financial-statements/preview-document" ||
+				/^\/financial-statements\/runs\/[1-9]\d*\/export-preview$/.test(pathname ?? ""))
+		if (isFinancialStatementPreview) {
+			if (!actor.companyId) throw new ForbiddenException("Company workspace access is required")
+			await assertActionPageAccess(actor, { routes: ["/accounting/financial-statements"] }, request)
+		}
 		if (
 			actor.workspaceRole === "viewer" &&
 			!["GET", "HEAD", "OPTIONS"].includes(request.method) &&
 			!isOwnAccountChange &&
-			!isWorkspaceManagement
+			!isWorkspaceManagement &&
+			!isCreditableCertificateOutput &&
+			!isFinancialStatementPreview
 		)
 			throw new ForbiddenException("This client workspace is read-only")
 		// This POST only records an export audit/snapshot; it never changes accounting data.
@@ -150,7 +176,9 @@ export class FreshActorGuard implements CanActivate {
 			!isPlatformAdministrator(actor.id) &&
 			!isOwnAccountChange &&
 			!isWorkspaceManagement &&
-			!isCompanyBiExport
+			!isCompanyBiExport &&
+			!isCreditableCertificateOutput &&
+			!isFinancialStatementPreview
 		) {
 			throw new ForbiddenException("This account has read-only company access")
 		}

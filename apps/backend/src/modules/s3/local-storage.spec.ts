@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import fsPromises, {
 	appendFile,
 	lstat,
@@ -22,6 +23,25 @@ const png = (text = "test") =>
 	Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.from(text)])
 const filename = (root: string, key: string) =>
 	path.join(root, `${createHash("sha256").update(key).digest("hex")}.qafile`)
+const actualPlatform = Object.getOwnPropertyDescriptor(process, "platform")!
+const directoryLinkType = process.platform === "win32" ? "junction" : "dir"
+
+function supportsFileSymlinks() {
+	if (process.platform !== "win32") return true
+	const directory = mkdtempSync(path.join(tmpdir(), "accounting-symlink-check-"))
+	try {
+		const target = path.join(directory, "target")
+		writeFileSync(target, "probe")
+		symlinkSync(target, path.join(directory, "link"), "file")
+		return true
+	} catch (error) {
+		if (["EPERM", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) return false
+		throw error
+	} finally {
+		rmSync(directory, { recursive: true, force: true })
+	}
+}
+const fileSymlinkIt = supportsFileSymlinks() ? it : it.skip
 
 describe("private persistent local storage", () => {
 	let temporary: string
@@ -33,6 +53,8 @@ describe("private persistent local storage", () => {
 		storage = new LocalStorage(root)
 	})
 	afterEach(async () => {
+		Object.defineProperty(process, "platform", actualPlatform)
+		jest.restoreAllMocks()
 		await rm(temporary, { recursive: true, force: true })
 	})
 
@@ -47,10 +69,106 @@ describe("private persistent local storage", () => {
 			lastModified: expect.any(Date),
 			metadata: { originalName: "original.png", owner: "a" },
 		})
-		expect((await lstat(root)).mode & 0o777).toBe(0o700)
-		expect((await lstat(filename(root, key))).mode & 0o777).toBe(0o600)
+		if (process.platform !== "win32") {
+			expect((await lstat(root)).mode & 0o777).toBe(0o700)
+			expect((await lstat(filename(root, key))).mode & 0o777).toBe(0o600)
+		}
 		expect(await readdir(root)).toEqual([path.basename(filename(root, key))])
 	})
+
+	it("keeps file sync and supports writes and deletion when Windows cannot sync directories", async () => {
+		Object.defineProperty(process, "platform", { ...actualPlatform, value: "win32" })
+		const actualOpen = fsPromises.open
+		const fileSync = jest.fn()
+		const directorySync = jest.fn()
+		jest.spyOn(fsPromises, "open").mockImplementation(async (...args) => {
+			const handle = await actualOpen(...args)
+			if ((await handle.stat()).isDirectory()) {
+				jest.spyOn(handle, "sync").mockImplementation(async () => {
+					directorySync()
+					throw Object.assign(new Error("Unsupported directory flush"), { code: "EPERM" })
+				})
+			} else {
+				const actualSync = handle.sync.bind(handle)
+				jest.spyOn(handle, "sync").mockImplementation(async () => {
+					fileSync()
+					await actualSync()
+				})
+			}
+			return handle
+		})
+		await storage.put(png(), "durable.png", "image/png")
+		expect(fileSync).toHaveBeenCalledTimes(1)
+		expect(await new LocalStorage(root).getFile("durable.png", 100)).toEqual(png())
+		await storage.deleteFile("durable.png")
+		expect(directorySync).toHaveBeenCalledTimes(2)
+		expect(await storage.fileExists("durable.png")).toBe(false)
+	})
+
+	it("propagates Windows file flush failures and removes the uncommitted upload", async () => {
+		Object.defineProperty(process, "platform", { ...actualPlatform, value: "win32" })
+		const actualOpen = fsPromises.open
+		jest.spyOn(fsPromises, "open").mockImplementation(async (...args) => {
+			const handle = await actualOpen(...args)
+			if ((await handle.stat()).isFile())
+				jest
+					.spyOn(handle, "sync")
+					.mockRejectedValue(Object.assign(new Error("File flush failed"), { code: "EPERM" }))
+			return handle
+		})
+		await expect(storage.put(png(), "failed.png", "image/png")).rejects.toMatchObject({
+			code: "EPERM",
+		})
+		expect(await readdir(root)).toEqual([])
+	})
+
+	it.each([
+		["win32", "EIO"],
+		["darwin", "EPERM"],
+	] as const)("propagates %s directory sync error %s", async (platform, code) => {
+		Object.defineProperty(process, "platform", { ...actualPlatform, value: platform })
+		const actualOpen = fsPromises.open
+		jest.spyOn(fsPromises, "open").mockImplementation(async (...args) => {
+			const handle = await actualOpen(...args)
+			if ((await handle.stat()).isDirectory())
+				jest
+					.spyOn(handle, "sync")
+					.mockRejectedValue(Object.assign(new Error("Directory flush failed"), { code }))
+			return handle
+		})
+		await expect(storage.put(png(), "failure.png", "image/png")).rejects.toMatchObject({ code })
+	})
+
+	it("retries transient Windows rename contention without changing the stored bytes", async () => {
+		Object.defineProperty(process, "platform", { ...actualPlatform, value: "win32" })
+		const actualRename = fsPromises.rename
+		const renameAttempt = jest
+			.spyOn(fsPromises, "rename")
+			.mockRejectedValueOnce(Object.assign(new Error("Sharing violation"), { code: "EPERM" }))
+			.mockRejectedValueOnce(Object.assign(new Error("Busy destination"), { code: "EBUSY" }))
+			.mockImplementation(actualRename)
+		await storage.put(png("retained"), "retry.png", "image/png")
+		expect(renameAttempt).toHaveBeenCalledTimes(3)
+		expect(await storage.getFile("retry.png", 100)).toEqual(png("retained"))
+		expect((await readdir(root)).some(name => name.startsWith(".upload-"))).toBe(false)
+	})
+
+	it.each([
+		["win32", "EPERM", 6],
+		["win32", "EIO", 1],
+		["darwin", "EPERM", 1],
+	] as const)(
+		"propagates permanent %s rename error %s after %i attempts",
+		async (platform, code, attempts) => {
+			Object.defineProperty(process, "platform", { ...actualPlatform, value: platform })
+			const renameAttempt = jest
+				.spyOn(fsPromises, "rename")
+				.mockRejectedValue(Object.assign(new Error("Rename failed"), { code }))
+			await expect(storage.put(png(), "failed.png", "image/png")).rejects.toMatchObject({ code })
+			expect(renameAttempt).toHaveBeenCalledTimes(attempts)
+			expect(await readdir(root)).toEqual([])
+		}
+	)
 
 	it("supports bounded prefix listing, copying, existence and idempotent deletion", async () => {
 		await storage.put(png("z"), "companies/a/z.png", "image/png", { tag: "z" })
@@ -59,6 +177,9 @@ describe("private persistent local storage", () => {
 		expect(await storage.listFiles("companies/a/", 1)).toEqual(["companies/a/a.png"])
 		expect(await storage.listFiles("", 1000)).toHaveLength(3)
 		await storage.copyFile("companies/a/z.png", "companies/a/copy.png")
+		expect(await storage.getFile("companies/a/copy.png", 100)).toEqual(png("z"))
+		expect((await storage.getFileMetadata("companies/a/copy.png")).metadata).toEqual({ tag: "z" })
+		await storage.copyFile("companies/a/copy.png", "companies/a/copy.png")
 		expect(await storage.getFile("companies/a/copy.png", 100)).toEqual(png("z"))
 		expect((await storage.getFileMetadata("companies/a/copy.png")).metadata).toEqual({ tag: "z" })
 		expect(await storage.fileExists("companies/a/copy.png")).toBe(true)
@@ -165,34 +286,41 @@ describe("private persistent local storage", () => {
 			await expect(storage.listFiles("", limit)).rejects.toThrow("listing limit")
 	})
 
-	it("refuses symlinked roots, ancestors and final files without reading outside storage", async () => {
+	it("refuses linked roots and ancestors without writing outside storage", async () => {
 		const outside = path.join(temporary, "outside")
-		const externalFile = path.join(temporary, "external-file")
-		await writeFile(externalFile, "private outside content")
-		await symlink(temporary, outside, "dir")
+		await symlink(temporary, outside, directoryLinkType)
 		await expect(
 			new LocalStorage(path.join(outside, "escaped")).put(png(), "a.png", "image/png")
 		).rejects.toThrow("symlinks")
+		await storage.put(png(), "a.png", "image/png")
+		await rename(root, path.join(temporary, "original-root"))
+		await symlink(temporary, root, directoryLinkType)
+		await expect(storage.put(png(), "b.png", "image/png")).rejects.toThrow("symlinks")
+	})
+
+	fileSymlinkIt("refuses linked stored files without reading their outside targets", async () => {
+		const externalFile = path.join(temporary, "external-file")
+		await writeFile(externalFile, "private outside content")
 		await storage.put(png(), "a.png", "image/png")
 		await unlink(filename(root, "a.png"))
 		await symlink(externalFile, filename(root, "a.png"))
 		await expect(storage.getFile("a.png", 100)).rejects.toThrow()
 		await expect(storage.deleteFile("a.png")).rejects.toThrow("Invalid stored file")
 		expect(await readFile(externalFile, "utf8")).toBe("private outside content")
-		await rename(root, path.join(temporary, "original-root"))
-		await symlink(temporary, root, "dir")
-		await expect(storage.put(png(), "b.png", "image/png")).rejects.toThrow("symlinks")
 	})
 
-	it("atomically replaces destination symlinks without touching their targets", async () => {
-		await storage.put(png(), "first.png", "image/png")
-		const external = path.join(temporary, "external")
-		await writeFile(external, "keep")
-		await symlink(external, filename(root, "destination.png"))
-		await storage.copyFile("first.png", "destination.png")
-		expect(await storage.getFile("destination.png", 100)).toEqual(png())
-		expect(await readFile(external, "utf8")).toBe("keep")
-	})
+	fileSymlinkIt(
+		"atomically replaces destination symlinks without touching their targets",
+		async () => {
+			await storage.put(png(), "first.png", "image/png")
+			const external = path.join(temporary, "external")
+			await writeFile(external, "keep")
+			await symlink(external, filename(root, "destination.png"))
+			await storage.copyFile("first.png", "destination.png")
+			expect(await storage.getFile("destination.png", 100)).toEqual(png())
+			expect(await readFile(external, "utf8")).toBe("keep")
+		}
+	)
 
 	it("keeps content and metadata together during concurrent writes and copies", async () => {
 		const key = "source.png"

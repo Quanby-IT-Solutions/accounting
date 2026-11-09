@@ -53,6 +53,7 @@ import {
 	type LooseleafSourceDocument,
 } from "../api/use-looseleaf-books"
 import { PaymentProofAttachmentViewer } from "./payment-proof-attachment-viewer"
+import { PostedAccountCell } from "./posted-account-cell"
 import { SupplierInvoiceAttachmentViewer } from "./supplier-invoice-attachment-viewer"
 
 type SourceForm = {
@@ -76,6 +77,8 @@ const TAX_TREATMENTS = [
 ] as const
 
 const BOOK_COLUMN_WIDTHS: Record<string, number> = {
+	debitAccounts: 280,
+	creditAccounts: 280,
 	documentDate: 128,
 	documentType: 104,
 	partyTin: 160,
@@ -248,7 +251,16 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 	const tableLayout = useMemo(() => {
 		let fixedWidth = ACTIONS_COLUMN_WIDTH
 		let currencyCharacters = 0
-		const columns = definition.columns.map(column => {
+		const displayColumns: typeof definition.columns = definition.columns.flatMap(column =>
+			column.key === "partyName" && kind !== "source-documents"
+				? [
+						column,
+						{ key: "debitAccounts", label: "Debit accounts (COA)" },
+						{ key: "creditAccounts", label: "Credit accounts (COA)" },
+					]
+				: [column]
+		)
+		const columns = displayColumns.map(column => {
 			if (column.format === "currency") {
 				const longestAmount = records.reduce(
 					(longest, record) =>
@@ -265,7 +277,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 			return { ...column, width: `${width}px` }
 		})
 		return { columns, minWidth: `calc(${fixedWidth}px + ${currencyCharacters}ch)` }
-	}, [definition.columns, records])
+	}, [definition.columns, kind, records])
 	const totalPages = Math.max(1, Math.ceil(records.length / pageSize))
 	const pageRecords = useMemo(() => {
 		const start = (page - 1) * pageSize
@@ -333,7 +345,16 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 		try {
 			setFormError(null)
 			if (editing) {
-				await updateMutation.mutateAsync({ id: editing.id, ...form })
+				await updateMutation.mutateAsync({
+					id: editing.id,
+					documentDate: form.documentDate,
+					partyTin: form.partyTin,
+					partyName: form.partyName,
+					partyAddress: form.partyAddress,
+					invoiceNo: form.invoiceNo,
+					referenceNo: form.referenceNo,
+					description: form.description,
+				})
 				toast.success("Source document updated.")
 			} else {
 				await createMutation.mutateAsync({ ...form, journalKind: definition.journalKind })
@@ -504,7 +525,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 								{records.length === 0 ? (
 									<TableRow>
 										<TableCell
-											colSpan={definition.columns.length + 1}
+											colSpan={tableLayout.columns.length + 1}
 											className="h-24 text-center text-slate-500 dark:text-slate-400"
 										>
 											No source documents match the current filters.
@@ -524,32 +545,39 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 																: "[overflow-wrap:anywhere] whitespace-normal"
 													} ${column.key === "documentDate" ? "bg-background sticky left-0 z-10" : column.key === "partyTin" ? "bg-background sticky left-32 z-10" : ""}`}
 												>
-													<span
-														className={
-															column.format === "currency" || column.format === "date"
-																? "block [overflow-wrap:normal] whitespace-nowrap"
-																: "block max-w-full min-w-0 [overflow-wrap:anywhere] whitespace-normal"
-														}
-													>
-														{supportsInvoicePreview &&
-														column.key === "invoiceNo" &&
-														isInvoiceId(
-															isPurchasesBook
-																? record.sourcePurchaseInvoiceId
-																: record.sourceInvoiceId
-														) ? (
-															<button
-																type="button"
-																onClick={() => setSelected(record)}
-																aria-label={`View invoice ${record.invoiceNo ?? record.referenceNo}`}
-																className="text-primary focus-visible:outline-ring rounded-sm font-medium underline decoration-current/40 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-4"
-															>
-																{displayValue(record, column.key, column.format)}
-															</button>
-														) : (
-															displayValue(record, column.key, column.format)
-														)}
-													</span>
+													{column.key === "debitAccounts" || column.key === "creditAccounts" ? (
+														<PostedAccountCell
+															accounts={record.postedAccounts}
+															side={column.key === "debitAccounts" ? "debit" : "credit"}
+														/>
+													) : (
+														<span
+															className={
+																column.format === "currency" || column.format === "date"
+																	? "block [overflow-wrap:normal] whitespace-nowrap"
+																	: "block max-w-full min-w-0 [overflow-wrap:anywhere] whitespace-normal"
+															}
+														>
+															{supportsInvoicePreview &&
+															column.key === "invoiceNo" &&
+															isInvoiceId(
+																isPurchasesBook
+																	? record.sourcePurchaseInvoiceId
+																	: record.sourceInvoiceId
+															) ? (
+																<button
+																	type="button"
+																	onClick={() => setSelected(record)}
+																	aria-label={`View invoice ${record.invoiceNo ?? record.referenceNo}`}
+																	className="text-primary focus-visible:outline-ring rounded-sm font-medium underline decoration-current/40 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-4"
+																>
+																	{displayValue(record, column.key, column.format)}
+																</button>
+															) : (
+																displayValue(record, column.key, column.format)
+															)}
+														</span>
+													)}
 												</TableCell>
 											))}
 											<TableCell className="px-3 py-3 align-top">
@@ -612,9 +640,13 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 			<Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
 				<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
 					<DialogHeader>
-						<DialogTitle>{editing ? "Edit Source Document" : "New Source Document"}</DialogTitle>
+						<DialogTitle>
+							{editing ? "Edit Legacy Record Details" : "New Source Document"}
+						</DialogTitle>
 						<DialogDescription>
-							This record feeds every applicable looseleaf journal automatically.
+							{editing
+								? "Only reference details can be changed here. This legacy row has no linked ledger posting. Create and post the original source document to record amounts and chart-of-accounts entries."
+								: "Create and post the original source document to populate the applicable journals."}
 						</DialogDescription>
 					</DialogHeader>
 					<div className="grid gap-4 py-2 md:grid-cols-2">
@@ -625,7 +657,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 								onValueChange={value =>
 									value && updateField("documentType", value as "sale" | "purchase")
 								}
-								disabled={Boolean(definition.documentType)}
+								disabled={Boolean(editing || definition.documentType)}
 							>
 								<SelectTrigger className="mt-1.5 w-full">
 									<SelectValue />
@@ -700,6 +732,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 							<Label>Tax Treatment</Label>
 							<Select
 								value={form.taxTreatment}
+								disabled={Boolean(editing)}
 								onValueChange={value =>
 									value &&
 									updateField("taxTreatment", value as "vatable" | "tax_exempt" | "zero_rated")
@@ -721,6 +754,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 							<Label htmlFor="looseleaf-amount">Gross Amount</Label>
 							<Input
 								id="looseleaf-amount"
+								disabled={Boolean(editing)}
 								type="number"
 								min="0.01"
 								step="0.01"
@@ -823,6 +857,46 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 										</div>
 									))}
 								</dl>
+								<section
+									aria-label="Posted chart of accounts"
+									className="space-y-2 rounded-lg border p-3"
+								>
+									<h3 className="text-sm font-semibold">Posted accounts</h3>
+									{selected.postedAccounts?.length ? (
+										<div className="overflow-x-auto">
+											<Table>
+												<TableHeader>
+													<TableRow>
+														<TableHead>Account</TableHead>
+														<TableHead className="text-right">Debit</TableHead>
+														<TableHead className="text-right">Credit</TableHead>
+													</TableRow>
+												</TableHeader>
+												<TableBody>
+													{selected.postedAccounts.map((account, index) => (
+														<TableRow key={`${account.accountCode}-${index}`}>
+															<TableCell>
+																{account.accountCode} —{" "}
+																{account.accountName ?? "COA account unavailable; review mapping"}
+															</TableCell>
+															<TableCell className="text-right tabular-nums">
+																{currency(account.debitAmount)}
+															</TableCell>
+															<TableCell className="text-right tabular-nums">
+																{currency(account.creditAmount)}
+															</TableCell>
+														</TableRow>
+													))}
+												</TableBody>
+											</Table>
+										</div>
+									) : (
+										<p className="text-muted-foreground text-sm">
+											No linked posted ledger accounts. This legacy record does not prove a ledger
+											posting; review its original source document.
+										</p>
+									)}
+								</section>
 							</section>
 							{supportsDocumentPreview ? (
 								<section

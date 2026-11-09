@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto"
 import { z } from "zod"
 
+import { isAccountingScheduleType } from "@repo/contracts/accounting-schedule-types"
+
 export const accountingRecordModules = {
 	"schedules": {
 		prefix: "SCH",
@@ -107,8 +109,15 @@ export function parseAccountingRecord(module: AccountingRecordModule, input: unk
 	for (const field of definition.required) {
 		if (!result[field]) throw new Error(`${field} is required.`)
 	}
-	if (module === "schedules" && result.dueDate) {
-		assertCalendarDate(result.dueDate, "Due Date")
+	if (module === "schedules") {
+		const scheduleType = result.scheduleType?.trim() ?? ""
+		if (!isAccountingScheduleType(scheduleType)) {
+			throw new Error(
+				"Schedule Type must be one of the supported schedules available in the system."
+			)
+		}
+		result.scheduleType = scheduleType
+		if (result.dueDate) assertCalendarDate(result.dueDate, "Due Date")
 	}
 	if (module === "time-sheets") {
 		result.regularHours = String(nonnegativeDecimal(result.regularHours, "Regular Hours", 4))

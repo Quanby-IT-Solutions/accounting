@@ -25,6 +25,8 @@ export class UsersController {
 
 	private toContractUser(user: UserRecord) {
 		return {
+			clientWorkspaceIds: user.clientWorkspaceIds ?? [],
+			clientWorkspaces: user.clientWorkspaces ?? [],
 			id: user.id,
 			companyId: user.companyId ?? null,
 			isAdmin: user.isAdmin,

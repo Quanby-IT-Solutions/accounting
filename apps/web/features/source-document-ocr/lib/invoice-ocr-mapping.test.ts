@@ -12,6 +12,7 @@ import {
 	invoiceOcrAmountMismatch,
 	invoiceOcrField,
 	invoiceOcrHasUnreadableAmounts,
+	invoiceOcrLineReviewMessages,
 	invoiceOcrLines,
 	invoiceOcrTotals,
 	matchInvoiceOcrParty,
@@ -86,6 +87,105 @@ test("line mapping derives a price only from readable quantity and amount", () =
 	assert.equal(lines[0]?.unitPrice, "500.00")
 	assert.equal(lines[1]?.quantity, "")
 	assert.equal(lines[1]?.unitPrice, "")
+})
+
+test("compact quantities and explicit line discounts populate the sales editor without changing the printed unit price", () => {
+	const input = {
+		fields: {},
+		tables: [
+			{
+				headers: ["Description", "Qty", "Unit Cost/Price", "Discount amount", "Amount"],
+				rows: [["Paper A4", "2pcs", "350.00", "70.00", "630.00"]],
+			},
+		],
+	}
+	const line = normalizeSalesInvoiceOcr(input).lines[0]!
+	assert.equal(line.quantity, "2")
+	assert.equal(line.unit, "pcs")
+	assert.equal(line.unitPrice, "350.00")
+	assert.equal(line.discountAmount, "70.00")
+	const totals = calculateInvoiceEditorTotals(
+		[line],
+		{ scPwdDiscount: "0", withholdingTax: "0", additionalVat: "0" },
+		[],
+		0
+	)
+	assert.equal(totals.totalAmountDue, "630.00")
+	assert.deepEqual(invoiceOcrLineReviewMessages(input), [])
+	assert.match(invoiceOcrLineReviewMessages(input, true)[0]!, /purchase.*discount/i)
+})
+
+test("a labeled percentage discount uses the explicit quantity and price, while conflicting discounts require review", () => {
+	const input = {
+		fields: {},
+		tables: [
+			{
+				headers: ["Description", "Quantity", "Unit Price", "Discount rate", "Amount"],
+				rows: [["Paper", "2", "350", "10%", "630"]],
+			},
+		],
+	}
+	assert.equal(normalizeSalesInvoiceOcr(input).lines[0]?.discountAmount, "70.00")
+	assert.deepEqual(invoiceOcrLineReviewMessages(input), [])
+	const conflicting = {
+		fields: {},
+		tables: [
+			{
+				headers: [...input.tables[0]!.headers, "Discount amount"],
+				rows: [["Paper", "2", "350", "10%", "630", "25"]],
+			},
+		],
+	}
+	assert.equal(normalizeSalesInvoiceOcr(conflicting).lines[0]?.discountAmount, "25.00")
+	assert.match(invoiceOcrLineReviewMessages(conflicting).join(" "), /do not reconcile/)
+})
+
+test("a discounted net amount never silently replaces an unreadable printed unit price", () => {
+	const input = {
+		fields: {},
+		tables: [
+			{
+				headers: ["Description", "Qty", "Unit Price", "Discount amount", "Amount"],
+				rows: [["Paper", "2", "?", "70", "630"]],
+			},
+		],
+	}
+	assert.equal(invoiceOcrLines(input)[0]?.unitPrice, "")
+	const unreadable = {
+		fields: {},
+		tables: [
+			{
+				headers: ["Description", "Qty", "Unit Price", "Discount rate"],
+				rows: [["Paper", "2", "350", "?%"]],
+			},
+		],
+	}
+	assert.equal(invoiceOcrLines(unreadable)[0]?.discountAmount, undefined)
+	assert.match(invoiceOcrLineReviewMessages(unreadable).join(" "), /unreadable/)
+})
+
+test("an explicit percent sign in a generic discount cell retains its percentage meaning", () => {
+	const input = {
+		fields: {},
+		tables: [
+			{
+				headers: ["Description", "Qty", "Unit Price", "Discount", "Amount"],
+				rows: [["Ruled notebook", "3", "65.00", "10%", "175.50"]],
+			},
+		],
+	}
+	const line = normalizeSalesInvoiceOcr(input).lines[0]!
+	assert.equal(line.unitPrice, "65.00")
+	assert.equal(line.discountAmount, "19.50")
+	assert.equal(
+		calculateInvoiceEditorTotals(
+			[line],
+			{ scPwdDiscount: "0", withholdingTax: "0", additionalVat: "0" },
+			[],
+			0
+		).totalAmountDue,
+		"175.50"
+	)
 })
 
 test("specific description and unit price columns take priority over item numbers and generic prices", () => {

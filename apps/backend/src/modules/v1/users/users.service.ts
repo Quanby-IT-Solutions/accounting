@@ -27,6 +27,7 @@ import { createDBClient } from "@repo/db/client"
 import {
 	accounts,
 	companies,
+	companyWorkspaceMemberships,
 	passwordHistory,
 	securityEvents,
 	sessions,
@@ -73,6 +74,14 @@ type PasswordResetOptions = {
 
 type UserRow = typeof users.$inferSelect
 type UserWithPageAccess = UserRow & {
+	clientWorkspaceIds: string[]
+	clientWorkspaces: {
+		id: string
+		name: string
+		tradeName: string
+		role: "accountant"
+		workspaceStatus: "active" | "archived"
+	}[]
 	allowedRoutes: AppRoutePath[]
 	restrictedRedirectPath: AppRoutePath
 }
@@ -150,8 +159,41 @@ export class UsersService {
 			routes.push(row.routePath as AppRoutePath)
 			accessByUser.set(row.userId, routes)
 		}
+		const homeIds = rows.map(row => row.companyId).filter((id): id is string => Boolean(id))
+		const memberships = homeIds.length
+			? await this.db
+					.select({
+						userId: companyWorkspaceMemberships.userId,
+						id: companies.id,
+						name: companies.legalName,
+						tradeName: companies.tradeName,
+						workspaceStatus: companies.workspaceStatus,
+						managingFirmCompanyId: companies.managingFirmCompanyId,
+					})
+					.from(companyWorkspaceMemberships)
+					.innerJoin(companies, eq(companies.id, companyWorkspaceMemberships.companyId))
+					.where(
+						and(
+							inArray(companyWorkspaceMemberships.userId, ids),
+							eq(companyWorkspaceMemberships.role, "accountant"),
+							inArray(companies.managingFirmCompanyId, homeIds)
+						)
+					)
+			: []
 
 		return rows.map(row => {
+			const clientWorkspaces = memberships
+				.filter(
+					member => member.userId === row.id && member.managingFirmCompanyId === row.companyId
+				)
+				.map(({ id, name, tradeName, workspaceStatus }) => ({
+					id,
+					name,
+					tradeName,
+					workspaceStatus:
+						workspaceStatus === "archived" ? ("archived" as const) : ("active" as const),
+					role: "accountant" as const,
+				}))
 			const storedRoutes = accessByUser.get(row.id)
 			const allowedRoutes = this.normalizeRouteAccess(
 				isPlatformAdministrator(row.id)
@@ -164,12 +206,14 @@ export class UsersService {
 								? storedRoutes
 								: [DASHBOARD_ROUTE]
 			)
-			const restrictedRedirectPath = this.normalizeRestrictedRedirectPath(
-				row.restrictedRedirectPath,
-				allowedRoutes
-			)
+			// Stored redirects can outlive retired pages. Reading an old account must
+			// not fail the entire list; new create/update inputs remain strict below.
+			const restrictedRedirectPath =
+				allowedRoutes.find(route => route === row.restrictedRedirectPath) ?? DASHBOARD_ROUTE
 			return {
 				...row,
+				clientWorkspaceIds: clientWorkspaces.map(client => client.id),
+				clientWorkspaces,
 				allowedRoutes,
 				restrictedRedirectPath,
 			}
@@ -200,6 +244,148 @@ export class UsersService {
 				updatedAt: new Date(),
 			}))
 		)
+	}
+
+	private async clientAssignmentFirm(
+		tx: DbTransaction,
+		actor: Awaited<ReturnType<typeof requireHomeActor>>
+	) {
+		if (
+			!actor.companyId ||
+			!actor.isAdmin ||
+			actor.isSuspended ||
+			actor.lockedAt ||
+			actor.mustChangePassword
+		)
+			throw new ForbiddenException(
+				"A current home-firm administrator is required to assign clients."
+			)
+		const [freshAdmin] = await tx
+			.select({ id: users.id })
+			.from(users)
+			.where(
+				and(
+					eq(users.id, actor.id),
+					eq(users.companyId, actor.companyId),
+					eq(users.isAdmin, true),
+					eq(users.isSuspended, false),
+					isNull(users.lockedAt),
+					eq(users.mustChangePassword, false)
+				)
+			)
+			.for("share")
+		if (!freshAdmin)
+			throw new ForbiddenException(
+				"Home-firm administrator access changed. Reload before assigning clients."
+			)
+		const [firm] = await tx
+			.select()
+			.from(companies)
+			.where(eq(companies.id, actor.companyId))
+			.for("update")
+		if (
+			!firm ||
+			firm.workspaceType !== "accounting_firm" ||
+			firm.workspaceStatus !== "active" ||
+			firm.managingFirmCompanyId
+		)
+			throw new ForbiddenException(
+				"Client assignments require an active accounting firm workspace."
+			)
+		return firm
+	}
+	/** Explicit staff assignment never replaces viewer/administrator memberships or another firm's grants. */
+	private async replaceClientWorkspaces(
+		tx: DbTransaction,
+		actor: Awaited<ReturnType<typeof requireHomeActor>>,
+		target: Pick<UserRow, "id" | "companyId" | "role" | "isAdmin" | "isSuspended" | "lockedAt">,
+		ids: string[],
+		firm: typeof companies.$inferSelect
+	) {
+		if (
+			ids.length > 200 ||
+			new Set(ids).size !== ids.length ||
+			ids.some(id => typeof id !== "string" || !id.trim() || id !== id.trim() || id.length > 200)
+		)
+			throw new BadRequestException("Choose each valid client workspace only once.")
+		if (target.companyId !== actor.companyId)
+			throw new ForbiddenException(
+				"Client assignments are only available for this firm's own staff."
+			)
+		if (
+			ids.length &&
+			(target.role !== "accountant" || target.isAdmin || target.isSuspended || target.lockedAt)
+		)
+			throw new BadRequestException("Only an active Accountant can be assigned client workspaces.")
+		const clients = await tx
+			.select({
+				id: companies.id,
+				workspaceStatus: companies.workspaceStatus,
+				workspaceType: companies.workspaceType,
+			})
+			.from(companies)
+			.where(eq(companies.managingFirmCompanyId, firm.id))
+			.for("share")
+		if (
+			ids.some(
+				id =>
+					!clients.some(
+						client =>
+							client.id === id &&
+							client.workspaceStatus === "active" &&
+							client.workspaceType === "business"
+					)
+			)
+		)
+			throw new BadRequestException("Select active client workspaces managed by this firm only.")
+		const clientIds = clients.map(client => client.id)
+		if (clientIds.length) {
+			const existing = await tx
+				.select({
+					companyId: companyWorkspaceMemberships.companyId,
+					role: companyWorkspaceMemberships.role,
+				})
+				.from(companyWorkspaceMemberships)
+				.where(
+					and(
+						eq(companyWorkspaceMemberships.userId, target.id),
+						inArray(companyWorkspaceMemberships.companyId, clientIds)
+					)
+				)
+				.for("update")
+			if (existing.some(member => ids.includes(member.companyId) && member.role !== "accountant"))
+				throw new ConflictException(
+					"This staff member already has a different access role for a selected client. Review that role in Client Workspaces first."
+				)
+			await tx
+				.delete(companyWorkspaceMemberships)
+				.where(
+					and(
+						eq(companyWorkspaceMemberships.userId, target.id),
+						eq(companyWorkspaceMemberships.role, "accountant"),
+						inArray(companyWorkspaceMemberships.companyId, clientIds)
+					)
+				)
+		}
+		if (ids.length)
+			await tx.insert(companyWorkspaceMemberships).values(
+				ids.map(companyId => ({
+					companyId,
+					userId: target.id,
+					role: "accountant" as const,
+					grantedByUserId: actor.id,
+				}))
+			)
+		await tx.insert(securityEvents).values({
+			eventType: "account_change",
+			userId: target.id,
+			details: {
+				actorId: actor.id,
+				companyId: actor.companyId,
+				action: "client_workspaces_updated",
+				clientWorkspaceIds: ids,
+			},
+		})
 	}
 
 	private async assertAnotherActiveUserManagementAdmin(
@@ -426,12 +612,17 @@ export class UsersService {
 
 	/** Create an invited account inside the authenticated administrator's company. */
 	async create(createUserDto: CreateUserDto, actorId?: string) {
-		const actor = await requireCurrentActor(actorId)
+		const hasClientAssignments = Boolean(createUserDto.clientWorkspaceIds?.length)
+		const actor = await (hasClientAssignments ? requireHomeActor : requireCurrentActor)(actorId)
 		this.assertCompanyUserInput(actor, createUserDto)
 		const platformAdmin = isPlatformAdministrator(actor.id)
 		const companyId = platformAdmin ? (createUserDto.companyId ?? actor.companyId) : actor.companyId
 		if (!companyId)
 			throw new BadRequestException("Select a company before creating a workspace user.")
+		if (hasClientAssignments && companyId !== actor.companyId)
+			throw new ForbiddenException(
+				"Client assignments are only available for this firm's own staff."
+			)
 		if (platformAdmin && createUserDto.companyId && companyId !== actor.companyId) {
 			const [company] = await this.db
 				.select({ id: companies.id })
@@ -480,6 +671,9 @@ export class UsersService {
 
 		const newUser = await this.db
 			.transaction(async tx => {
+				const assignmentFirm = hasClientAssignments
+					? await this.clientAssignmentFirm(tx, actor)
+					: undefined
 				const [createdUser] = await tx
 					.insert(users)
 					.values({
@@ -534,6 +728,14 @@ export class UsersService {
 				if (!createdUser) {
 					throw new ConflictException("Failed to create user")
 				}
+				if (hasClientAssignments)
+					await this.replaceClientWorkspaces(
+						tx,
+						actor,
+						createdUser,
+						createUserDto.clientWorkspaceIds!,
+						assignmentFirm!
+					)
 				await tx.insert(securityEvents).values({
 					eventType: "account_change",
 					userId,
@@ -652,7 +854,11 @@ export class UsersService {
 		])
 		const selfProfileOnly =
 			id === actorId && Object.keys(updateUserDto).every(key => selfFields.has(key))
-		const actor = await (selfProfileOnly ? requireHomeActor : requireCurrentActor)(actorId)
+		const actor = await (
+			selfProfileOnly || updateUserDto.clientWorkspaceIds !== undefined
+				? requireHomeActor
+				: requireCurrentActor
+		)(actorId)
 		const platformAdmin = isPlatformAdministrator(actor.id)
 		if (!platformAdmin && !selfProfileOnly && !isCompanyAdministrator(actor))
 			throw new ForbiddenException(
@@ -702,6 +908,7 @@ export class UsersService {
 
 		const {
 			id: _ignoredId,
+			clientWorkspaceIds,
 			allowedRoutes: allowedRoutesInput,
 			restrictedRedirectPath: restrictedRedirectPathInput,
 			...changes
@@ -744,6 +951,8 @@ export class UsersService {
 
 		const updatedUser = await this.db
 			.transaction(async tx => {
+				const assignmentFirm =
+					clientWorkspaceIds !== undefined ? await this.clientAssignmentFirm(tx, actor) : undefined
 				if (removesAdministrator) {
 					if (currentUser.companyId) {
 						await this.assertAnotherCompanyAdministrator(tx, id, currentUser.companyId)
@@ -773,6 +982,8 @@ export class UsersService {
 						"This user changed while you were editing. Reload User Management and try again."
 					)
 				}
+				if (clientWorkspaceIds !== undefined)
+					await this.replaceClientWorkspaces(tx, actor, row, clientWorkspaceIds, assignmentFirm!)
 
 				if (allowedRoutesInput || roleRoutesChanged) {
 					await this.replacePageAccess(tx, id, nextAllowedRoutes, actor.id)

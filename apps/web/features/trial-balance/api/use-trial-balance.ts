@@ -71,3 +71,13 @@ export function useAnnotateTrialBalanceMutation() {
 export function useExportTrialBalanceMutation() {
 	return useMutation(orpc.trialBalance.export.mutationOptions())
 }
+
+export function useSupportingScheduleQuery(runId: number | null, lineId: number | null) {
+	return useQuery(
+		orpc.trialBalance.supportingSchedule.queryOptions({
+			input: { runId: runId ?? 0, lineId: lineId ?? 0 },
+			enabled: Boolean(runId && lineId),
+			staleTime: 0,
+		})
+	)
+}

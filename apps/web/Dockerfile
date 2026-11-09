@@ -26,15 +26,16 @@ FROM base AS builder
 ARG NEXT_PUBLIC_APP_URL
 ARG NEXT_PUBLIC_API_BASE_URL
 ARG NEXT_PUBLIC_API_VERSION
-ARG WEB_BUILD_MAX_OLD_SPACE_SIZE=1536
+ARG WEB_BUILD_MAX_OLD_SPACE_SIZE=4096
 
 # Set as environment variables for the build process
 ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL
 ENV NEXT_PUBLIC_API_BASE_URL=$NEXT_PUBLIC_API_BASE_URL
 ENV NEXT_PUBLIC_API_VERSION=$NEXT_PUBLIC_API_VERSION
-# Keep the Next.js compiler inside a VM-safe memory envelope. This only
-# applies to the build stage; the production runner remains unrestricted.
+# The production compiler exceeds a 1.5 GiB heap. Keep this configurable
+# and confined to the build stage; it does not change the runtime heap.
 ENV NODE_OPTIONS=--max-old-space-size=${WEB_BUILD_MAX_OLD_SPACE_SIZE}
+ENV NEXT_DISABLE_WEBPACK_CACHE=1
 ENV NEXT_TELEMETRY_DISABLED=1
 
 # First install the dependencies (as they change less often)

@@ -100,3 +100,74 @@ On a Windows host, use Python 3.12 in an isolated virtual environment and an app
 ```
 
 These tests verify upload validation, PDF/TIFF page handling, image limits, authentication, concurrency, error handling and raw-result formatting without downloading models. Verify actual recognition separately using a synthetic invoice and the installed model cache. Printed text and handwriting vary with image quality; all extracted amounts, identifiers and line items require review before applying them to a form.
+
+## Tracing a scan that times out
+
+The browser creates an authenticated scan at `/api/v1/ocr/uploads`, streams its
+bytes through the `/ocr` Socket.IO namespace on the existing `/socket.io` route,
+then requests recognition. The fast path uses two HTTP requests and bounded
+12 KiB binary frames, with four acknowledgements in flight. It avoids a separate
+HTTP request and session lookup for every small piece of the image.
+
+If a browser or proxy blocks WebSockets, the same upload safely falls back to
+3 KiB parts encoded as base64 in JSON bodies of 4,107 bytes or smaller. Both paths
+use the same memory buffer, ownership checks, SHA-256 verification and OCR
+pipeline. The original selected file is transferred unchanged. Camera frames
+use JPEG encoding at the worker's useful resolution to reduce transfer time.
+The 5 MB limit applies to both paths. The camera remains full screen while a
+single scanning flow shows progress and then presents the recognized data.
+
+Upload sessions belong to the authenticated user, login session, and verified
+company workspace. They expire after five minutes and use bounded backend
+memory (32 MiB total, 32 uploads, two per owner). They do not create accounting
+records or retain files in cloud storage. Cancelling cleans up an unfinished
+upload; expired uploads are also cleared. A backend restart discards unfinished
+uploads, so start a fresh scan after a restart. This memory store assumes the
+current single backend instance; multiple replicas would require shared state
+or consistent routing for all requests belonging to an upload.
+
+From the deployed Compose project directory, follow all three request stages:
+
+```sh
+docker compose logs --tail=150 --timestamps -f web backend ocr-worker
+```
+
+The process response returns `X-OCR-Request-Id`, using the upload ID unless a
+valid correlation ID was supplied. That same ID is forwarded through NestJS to
+the worker. Backend logs identify worker response and parsing; worker logs identify upload,
+decode, inference, timeout, and cancellation. These diagnostics omit filenames,
+recognized text, extracted invoice values, cookies, and authentication tokens.
+The legacy multipart `/api/ocr/source-document` handler remains available for
+older clients and logs a random scan ID immediately, with session verification,
+upload, and backend stages. A legacy web `start` record followed by no backend
+start narrows its delay to a stage before worker recognition.
+
+The default deadlines remain 85 seconds for native inference, 90 seconds for the
+backend worker request, and 120 seconds for the complete scan in the browser.
+The legacy multipart web handler has a 110-second budget including session
+verification and upload parsing. Closing or replacing a scan aborts its upstream requests; the
+worker drains cancelled native work before accepting another image and reloads
+its models when required. `/ready` can temporarily return 503 during that reload.
+Automatic camera scanning pauses after permanent upload errors or a full timeout.
+
+Check worker readiness and container pressure separately:
+
+```sh
+docker compose ps
+docker stats --no-stream
+docker compose exec -T ocr-worker python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8001/ready', timeout=10).read().decode())"
+```
+
+A ready worker confirms model availability, rather than successful delivery of a
+particular scan. If application containers were replaced while a gateway still
+uses startup-resolved upstream addresses, validate and reload that gateway:
+
+```sh
+docker compose exec -T gateway nginx -t && docker compose exec -T gateway nginx -s reload
+```
+
+The tracked gateway configuration uses Docker DNS resolution for replacement
+application containers. Check the running configuration and bind mount when a
+VM still has older routing loaded. Rebuild/recreate the affected application
+services to deploy code changes; pulling Git commits alone does not update the
+running images. Preserve the existing model and accounting data volumes.

@@ -36,7 +36,6 @@ import { extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
-import { EJournalExportButton } from "@/features/e-journal/components/e-journal-export-button"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModulePagination } from "@/features/gam/components/module-primitives"
 import {
@@ -51,17 +50,9 @@ import {
 	type GlJournalEntry,
 } from "@/features/general-ledger/api/use-general-ledger"
 import {
-	isBookJournalSource,
-	MANUAL_JOURNAL_SOURCES,
-	manualJournalPreset,
 	manualJournalSourceLabel,
-	manualJournalSourceModule,
 	type ManualJournalSource,
 } from "@/features/general-ledger/lib/manual-journal-presets"
-import {
-	useLooseleafBooksQuery,
-	type LooseleafSourceDocument,
-} from "@/features/looseleaf-books/api/use-looseleaf-books"
 
 type StatusFilter = "All" | GlJournalEntry["status"]
 
@@ -102,6 +93,7 @@ function journalExplanation(entry: GlJournalEntry) {
 function formatSourceModule(value: string | null | undefined) {
 	if (!value) return "—"
 	if (value === "accounting-engine") return "System Posting"
+	if (value === "general-journal") return "General Journal"
 	const journalSource = (
 		{
 			"sales-book-journal": "sales_book",
@@ -119,6 +111,7 @@ function formatSourceModule(value: string | null | undefined) {
 }
 
 function sourceModuleHref(value: string | null | undefined): Route | null {
+	if (value === "general-journal") return "/accounting/general-journal" as Route
 	if (value === "sales-invoice") return "/accounting/sales-invoice" as Route
 	if (value === "payments") return "/accounting/receipts" as Route
 	if (value === "accounts-payable") return "/accounting/accounts-payable" as Route
@@ -128,24 +121,6 @@ function sourceModuleHref(value: string | null | undefined): Route | null {
 	if (value === "cash-disbursements-journal")
 		return "/accounting/cash-disbursements-journal" as Route
 	return null
-}
-
-function sourceDocumentLabel(record: LooseleafSourceDocument) {
-	return [record.invoiceNo ?? record.referenceNo, record.partyName, record.referenceNo]
-		.filter((value, index, values) => Boolean(value) && values.indexOf(value) === index)
-		.join(" · ")
-}
-
-function sourceDocumentAmount(record: LooseleafSourceDocument) {
-	const amount = Number(record.grossAmount)
-	return Number.isFinite(amount) && amount > 0 ? amount.toFixed(2) : "0.00"
-}
-
-function periodIdForDate(date: string, periods: Array<{ id: number; label: string }>) {
-	const parsed = new Date(`${date.slice(0, 10)}T00:00:00Z`)
-	if (Number.isNaN(parsed.getTime())) return null
-	const label = `${parsed.toLocaleString("en-US", { month: "long", timeZone: "UTC" })} ${parsed.getUTCFullYear()}`
-	return periods.find(period => period.label === label)?.id ?? null
 }
 
 function getStatusBadgeClass(status: string) {
@@ -178,7 +153,6 @@ export default function GeneralJournalPage() {
 
 	const [statusFilter, setStatusFilter] = useState<StatusFilter>("All")
 	const [search, setSearch] = useState(sourceSearch)
-	const [generatedOnly, setGeneratedOnly] = useState(false)
 	const [page, setPage] = useState(1)
 	const [pageSize, setPageSize] = useState(10)
 	const [selectedId, setSelectedId] = useState<number | null>(null)
@@ -195,12 +169,10 @@ export default function GeneralJournalPage() {
 	const [createPeriodId, setCreatePeriodId] = useState("")
 	const [createDescription, setCreateDescription] = useState("")
 	const [createNotes, setCreateNotes] = useState("")
-	const [createJournalSource, setCreateJournalSource] = useState<ManualJournalSource>("sales_book")
-	const [createSourceDocumentId, setCreateSourceDocumentId] = useState("")
 	const [createLines, setCreateLines] = useState<LineDraft[]>([emptyLine(), emptyLine()])
 	const [createError, setCreateError] = useState<string | null>(null)
 
-	const entriesQuery = useGlJournalEntriesQuery({})
+	const entriesQuery = useGlJournalEntriesQuery({ journalScope: "manual" })
 	const periodsQuery = useGlPeriodsQuery({})
 	const accountsQuery = useGlChartAccountsQuery({ isActive: true })
 	const createMutation = useCreateGlJournalEntryMutation()
@@ -208,35 +180,16 @@ export default function GeneralJournalPage() {
 	const postMutation = usePostGlJournalEntryMutation()
 	const reverseMutation = useReverseGlJournalEntryMutation()
 	const reviewMutation = useReviewGlJournalEntryMutation()
-	const selectedBookJournalKind = isBookJournalSource(createJournalSource)
-		? createJournalSource
-		: "sales_book"
-	const sourceDocumentsQuery = useLooseleafBooksQuery(
-		{ journalKind: selectedBookJournalKind },
-		isCreateOpen && formMode === "create" && isBookJournalSource(createJournalSource)
-	)
 
 	const entries = useMemo(() => entriesQuery.data ?? [], [entriesQuery.data])
 	const entriesUnavailable = entriesQuery.isError && entriesQuery.data === undefined
 	const periods = useMemo(() => periodsQuery.data ?? [], [periodsQuery.data])
 	const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data])
-	const sourceDocuments = useMemo(
-		() =>
-			(sourceDocumentsQuery.data?.records ?? []).filter(
-				record => record.canonicalJournalEntryId === null
-			),
-		[sourceDocumentsQuery.data]
-	)
-	const selectedSourceDocument = useMemo(
-		() => sourceDocuments.find(record => String(record.id) === createSourceDocumentId) ?? null,
-		[sourceDocuments, createSourceDocumentId]
-	)
 
 	const visibleEntries = useMemo(() => {
 		const q = search.trim().toLowerCase()
 		return entries.filter(entry => {
 			const matchesStatus = statusFilter === "All" || entry.status === statusFilter
-			const matchesGenerated = !generatedOnly || entry.isManual === false
 			const matchesSearch =
 				q.length === 0 ||
 				[
@@ -250,9 +203,9 @@ export default function GeneralJournalPage() {
 					.join(" ")
 					.toLowerCase()
 					.includes(q)
-			return matchesStatus && matchesGenerated && matchesSearch
+			return matchesStatus && matchesSearch
 		})
-	}, [entries, search, statusFilter, generatedOnly])
+	}, [entries, search, statusFilter])
 	const totalPages = Math.max(1, Math.ceil(visibleEntries.length / pageSize))
 	const pageEntries = useMemo(() => {
 		const start = (page - 1) * pageSize
@@ -261,7 +214,7 @@ export default function GeneralJournalPage() {
 
 	useEffect(() => {
 		setPage(1)
-	}, [search, statusFilter, generatedOnly])
+	}, [search, statusFilter])
 
 	useEffect(() => {
 		setPage(current => Math.min(current, totalPages))
@@ -297,42 +250,9 @@ export default function GeneralJournalPage() {
 		setCreatePeriodId(periods.find(p => p.status !== "Closed")?.id?.toString() ?? "")
 		setCreateDescription("")
 		setCreateNotes("")
-		applyJournalSource("sales_book")
+		setCreateLines([emptyLine(), emptyLine()])
 		setCreateError(null)
 		setIsCreateOpen(true)
-	}
-
-	function applyJournalSource(source: ManualJournalSource) {
-		const preset = manualJournalPreset(source, accounts)
-		setCreateJournalSource(source)
-		setCreateSourceDocumentId("")
-		setCreateLines([
-			{ ...emptyLine(), accountId: preset.debitAccountId ? String(preset.debitAccountId) : "" },
-			{ ...emptyLine(), accountId: preset.creditAccountId ? String(preset.creditAccountId) : "" },
-		])
-	}
-
-	function applySourceDocument(record: LooseleafSourceDocument) {
-		const preset = manualJournalPreset(createJournalSource, accounts)
-		const amount = sourceDocumentAmount(record)
-		setCreateSourceDocumentId(String(record.id))
-		setCreateDate(record.documentDate)
-		const matchingPeriodId = periodIdForDate(record.documentDate, periods)
-		if (matchingPeriodId) setCreatePeriodId(String(matchingPeriodId))
-		setCreateLines([
-			{
-				...emptyLine(),
-				accountId: preset.debitAccountId ? String(preset.debitAccountId) : "",
-				debit: amount,
-				credit: "0.00",
-			},
-			{
-				...emptyLine(),
-				accountId: preset.creditAccountId ? String(preset.creditAccountId) : "",
-				debit: "0.00",
-				credit: amount,
-			},
-		])
 	}
 
 	function openEdit(entry: GlJournalEntry) {
@@ -359,13 +279,6 @@ export default function GeneralJournalPage() {
 		if (!createDate) return setCreateError("Journal date is required.")
 		if (!createPeriodId) return setCreateError("Period is required.")
 		if (!createDescription.trim()) return setCreateError("Description is required.")
-		if (
-			formMode === "create" &&
-			isBookJournalSource(createJournalSource) &&
-			!selectedSourceDocument
-		) {
-			return setCreateError("Select the specific source record from the chosen journal.")
-		}
 		if (createLines.length < 2) return setCreateError("At least two journal lines are required.")
 
 		const lines = createLines.map(l => ({
@@ -398,23 +311,12 @@ export default function GeneralJournalPage() {
 				})
 				toast.success("Journal entry updated.")
 			} else {
-				const sourceModule = manualJournalSourceModule(createJournalSource)
 				await createMutation.mutateAsync({
 					entryDate: createDate,
 					description: createDescription.trim(),
 					periodId: Number(createPeriodId),
 					lines,
 					notes: createNotes || undefined,
-					source: sourceModule
-						? {
-								sourceModule,
-								sourceDocumentType: "looseleaf-source-document",
-								sourceDocumentId: String(selectedSourceDocument?.id ?? ""),
-								sourceReference: selectedSourceDocument
-									? sourceDocumentLabel(selectedSourceDocument)
-									: undefined,
-							}
-						: undefined,
 					createdById: userId,
 				})
 				toast.success("Journal draft saved. Review and post it when ready for the ledger.")
@@ -457,7 +359,8 @@ export default function GeneralJournalPage() {
 		}
 	}
 
-	const description = "Review source-document postings and manage manual journal entries."
+	const description =
+		"Only manually prepared General Journal entries appear here. View all posted activity in General Ledger."
 
 	if (entriesQuery.isLoading && entriesQuery.data === undefined) {
 		return (
@@ -473,7 +376,6 @@ export default function GeneralJournalPage() {
 			description={description}
 			headerChildren={
 				<div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:justify-end">
-					<EJournalExportButton />
 					{canWriteAccounting ? (
 						<Button
 							size="sm"
@@ -489,7 +391,7 @@ export default function GeneralJournalPage() {
 						</Button>
 					) : (
 						<span className="text-muted-foreground text-xs">
-							Manual journals require Admin or Accountant access.
+							Creating journal entries requires Admin or Accountant access.
 						</span>
 					)}
 				</div>
@@ -553,7 +455,7 @@ export default function GeneralJournalPage() {
 				<div className="space-y-4">
 					<div>
 						<SourceDocumentToolbar
-							filterGridClassName="xl:grid-cols-[minmax(0,1fr)_180px_180px]"
+							filterGridClassName="xl:grid-cols-[minmax(0,1fr)_180px]"
 							id="general-journal-search"
 							search={search}
 							onSearchChange={setSearch}
@@ -564,11 +466,10 @@ export default function GeneralJournalPage() {
 									: `${visibleEntries.length} journal entries`
 							}
 							onReset={
-								search || statusFilter !== "All" || generatedOnly
+								search || statusFilter !== "All"
 									? () => {
 											setSearch("")
 											setStatusFilter("All")
-											setGeneratedOnly(false)
 										}
 									: undefined
 							}
@@ -593,26 +494,6 @@ export default function GeneralJournalPage() {
 												{status} ({entriesUnavailable ? "—" : statusCount(status)})
 											</SelectItem>
 										))}
-									</SelectContent>
-								</Select>
-							</div>
-							<div className="space-y-1.5">
-								<label
-									htmlFor="general-journal-origin"
-									className="text-muted-foreground text-xs font-medium"
-								>
-									Entry type
-								</label>
-								<Select
-									value={generatedOnly ? "system" : "all"}
-									onValueChange={value => setGeneratedOnly(value === "system")}
-								>
-									<SelectTrigger id="general-journal-origin" className="h-9 w-full">
-										<SelectValue />
-									</SelectTrigger>
-									<SelectContent>
-										<SelectItem value="all">All entries</SelectItem>
-										<SelectItem value="system">System entries</SelectItem>
 									</SelectContent>
 								</Select>
 							</div>
@@ -924,13 +805,11 @@ export default function GeneralJournalPage() {
 				</DialogContent>
 			</Dialog>
 
-			{/* ── Create manual journal (Admin or Accountant) ── */}
+			{/* ── Create journal (Admin or Accountant) ── */}
 			<Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
 				<DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
 					<DialogHeader>
-						<DialogTitle>
-							{formMode === "edit" ? "Edit Journal Entry" : "New Manual Journal"}
-						</DialogTitle>
+						<DialogTitle>{formMode === "edit" ? "Edit Journal Entry" : "New Journal"}</DialogTitle>
 						<DialogDescription>
 							Balanced debit and credit lines are required before posting.
 						</DialogDescription>
@@ -963,77 +842,6 @@ export default function GeneralJournalPage() {
 								</select>
 							</div>
 						</div>
-						{formMode === "create" ? (
-							<div className="space-y-1.5 rounded-lg border border-[#204888]/15 bg-[#204888]/5 p-3">
-								<label className="text-sm font-medium">Manual journal source</label>
-								<select
-									value={createJournalSource}
-									onChange={event => applyJournalSource(event.target.value as ManualJournalSource)}
-									className="bg-background h-9 w-full rounded-md border px-2 text-sm"
-								>
-									{MANUAL_JOURNAL_SOURCES.map(source => (
-										<option key={source} value={source}>
-											{manualJournalSourceLabel(source)}
-										</option>
-									))}
-								</select>
-								<p className="text-xs text-slate-500 dark:text-slate-400">
-									Selecting a source preselects the usual debit and credit accounts. You can change
-									either account below.
-								</p>
-								{isBookJournalSource(createJournalSource) ? (
-									<div className="mt-3 space-y-1.5 border-t border-[#204888]/10 pt-3">
-										<label className="text-sm font-medium">Specific journal record</label>
-										<select
-											value={createSourceDocumentId}
-											onChange={event => {
-												const record = sourceDocuments.find(
-													candidate => String(candidate.id) === event.target.value
-												)
-												if (record) applySourceDocument(record)
-												else setCreateSourceDocumentId("")
-											}}
-											className="bg-background h-9 w-full rounded-md border px-2 text-sm"
-											disabled={sourceDocumentsQuery.isLoading}
-										>
-											<option value="">
-												{sourceDocumentsQuery.isLoading
-													? "Loading source records…"
-													: "— Select a source record —"}
-											</option>
-											{sourceDocuments.map(record => (
-												<option key={record.id} value={record.id}>
-													{sourceDocumentLabel(record)}
-												</option>
-											))}
-										</select>
-										{sourceDocumentsQuery.isError ? (
-											<p role="alert" className="text-destructive text-xs">
-												Source records could not be loaded.{" "}
-												<Button
-													variant="outline"
-													size="sm"
-													onClick={() => void sourceDocumentsQuery.refetch()}
-													disabled={sourceDocumentsQuery.isFetching}
-												>
-													Retry source records
-												</Button>
-											</p>
-										) : null}
-										{selectedSourceDocument ? (
-											<p className="text-xs font-medium text-[#204888] dark:text-blue-300">
-												{formatCurrency(sourceDocumentAmount(selectedSourceDocument))} was applied
-												to the debit and credit lines.
-											</p>
-										) : null}
-										<p className="text-xs text-slate-500 dark:text-slate-400">
-											The selected record is linked once; you can still edit the preset accounts and
-											amounts.
-										</p>
-									</div>
-								) : null}
-							</div>
-						) : null}
 						<div className="space-y-1.5">
 							<label className="text-sm font-medium">Brief Description / Explanation</label>
 							<Input

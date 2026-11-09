@@ -350,9 +350,9 @@ export default function TaxConfigurationPage() {
 					note: "Products inherit tax treatment from active tax codes.",
 				},
 				{
-					label: "BIR Reports",
-					href: "/accounting/bir-reports",
-					note: "VAT, exempt, and zero-rated totals feed BIR reports.",
+					label: "BIR Forms",
+					href: "/accounting/bir-forms",
+					note: "Review applicable BIR forms and supporting tax figures before filing.",
 				},
 			]}
 			defaultDraft={{

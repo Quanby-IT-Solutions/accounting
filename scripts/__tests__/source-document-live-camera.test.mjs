@@ -223,15 +223,29 @@ test("stopping during JPEG encoding prevents even the first recognition request"
 	assert.equal(f.timers.pending.size, 0)
 })
 
-test("blank results retry once at higher resolution then deduplicate unchanged frames", async () => {
+test("two unreadable captures pause with manual guidance instead of polling the same invoice forever", async () => {
 	const f = fixture({ onResult: () => false })
 	await f.timers.advance(3000)
 	assert.deepEqual(f.captures, [0, 1])
 	assert.equal(f.requests.length, 2)
+	assert.equal(f.statuses.at(-1).phase, "paused")
+	assert.match(f.statuses.at(-1).message, /two automatic reads.*manually/)
+	assert.equal(f.timers.pending.size, 0)
 	f.setFrame(frame(1))
-	await f.timers.advance(500)
-	assert.equal(f.requests.length, 3, "a changed invoice view can be recognized again")
-	f.scanner.stop()
+	await f.timers.advance(5000)
+	assert.equal(f.requests.length, 2)
+})
+
+test("changed invoice views can retry before pausing but unreadable automatic results remain bounded", async () => {
+	const f = fixture({ onResult: () => false })
+	await f.timers.advance(1300)
+	assert.equal(f.requests.length, 2)
+	f.setFrame(frame(1))
+	await f.timers.advance(5000)
+	assert.equal(f.requests.length, 4)
+	assert.equal(f.statuses.at(-1).phase, "paused")
+	assert.match(f.statuses.at(-1).message, /Capture a sharp photo manually/)
+	assert.equal(f.timers.pending.size, 0)
 })
 
 test("transient errors back off and eventually pause instead of flooding requests", async () => {
@@ -251,6 +265,12 @@ test("transient errors back off and eventually pause instead of flooding request
 	await f.timers.advance(2000)
 	assert.equal(calls, 3)
 	assert.equal(f.errors.at(-1)[1], false)
+	assert.ok(
+		f.statuses.some(
+			status =>
+				status.phase === "retrying" && /Temporarily unavailable.*manually/.test(status.message)
+		)
+	)
 	assert.equal(f.statuses.at(-1).phase, "paused")
 	assert.equal(f.timers.pending.size, 0)
 })
@@ -282,7 +302,7 @@ test("authentication failures pause immediately and rate limits use a longer ret
 	f.scanner.stop()
 })
 
-test("recognition timeout aborts and reports a useful retryable error", async () => {
+test("recognition timeout aborts and pauses instead of immediately repeating the full timeout", async () => {
 	const f = fixture({
 		requestTimeoutMs: 500,
 		recognize: async (_file, signal) =>
@@ -292,18 +312,18 @@ test("recognition timeout aborts and reports a useful retryable error", async ()
 	})
 	await f.timers.advance(680)
 	assert.match(f.errors[0][0].message, /took too long/)
-	assert.equal(f.errors[0][1], true)
+	assert.equal(f.errors[0][1], false)
 	f.scanner.stop()
 })
 
-test("JPEG capture adapts its resolution, preserves aspect ratio and never upscales", async () => {
+test("JPEG capture starts at the worker useful resolution, preserves aspect ratio and never upscales", async () => {
 	assert.deepEqual(JSON.parse(JSON.stringify(helpers.cameraCaptureSize(4000, 3000))), {
-		width: 1440,
-		height: 1080,
+		width: 2500,
+		height: 1875,
 	})
 	assert.deepEqual(JSON.parse(JSON.stringify(helpers.cameraCaptureSize(3000, 4000, 1))), {
-		width: 1536,
-		height: 2048,
+		width: 1875,
+		height: 2500,
 	})
 	assert.deepEqual(JSON.parse(JSON.stringify(helpers.cameraCaptureSize(640, 480))), {
 		width: 640,
@@ -317,15 +337,224 @@ test("JPEG capture adapts its resolution, preserves aspect ratio and never upsca
 					getContext: () => ({ drawImage() {} }),
 					toBlob(callback, mime, quality) {
 						assert.equal(mime, "image/jpeg")
-						assert.equal(quality, 0.88)
+						assert.equal(quality, 0.9)
 						callback(new Blob(["jpeg"], { type: mime }))
 					},
 				}),
 		},
 	})
 	const image = await h.captureCameraFrame({ readyState: 2, videoWidth: 4000, videoHeight: 3000 })
-	assert.equal(canvas.width, 1440)
-	assert.equal(canvas.height, 1080)
+	assert.equal(canvas.width, 2500)
+	assert.equal(canvas.height, 1875)
 	assert.equal(image.type, "image/jpeg")
 	assert.ok(image.size)
+})
+
+function sparsePaperFrame(horizontal = false) {
+	const width = 240,
+		height = 320
+	const data = new Uint8ClampedArray(width * height * 4)
+	data.fill(255)
+	for (let at = 40; at < 190; at++) {
+		const index = horizontal ? 100 * width + at : at * width + 60
+		data.set([70, 70, 70, 255], index * 4)
+	}
+	return { data, width, height }
+}
+
+test("sparse dark strokes on near-white portrait paper are not rejected as glare or an empty page", async () => {
+	for (const horizontal of [false, true])
+		assert.equal(helpers.assessCameraFrame(sparsePaperFrame(horizontal)).usable, true)
+	const f = fixture()
+	f.setFrame(sparsePaperFrame())
+	await f.timers.advance(180)
+	assert.equal(f.requests.length, 1)
+	assert.equal(f.results.length, 1)
+})
+
+test("a missing preview or unsuitable frame pauses automatic scanning after a bounded wait", async () => {
+	for (const sampled of [null, frame(130)]) {
+		const f = fixture()
+		f.setFrame(sampled)
+		await f.timers.advance(21_000)
+		assert.equal(f.requests.length, 0)
+		assert.equal(f.statuses.at(-1).phase, "paused")
+		assert.match(f.statuses.at(-1).message, /Capture a photo manually/)
+		assert.equal(f.timers.pending.size, 0)
+	}
+})
+
+test("a recognition implementation ignoring abort still times out and a late result is discarded", async () => {
+	const late = deferred()
+	let signal
+	const f = fixture({
+		requestTimeoutMs: 500,
+		recognize: (_file, current) => {
+			signal = current
+			return late.promise
+		},
+	})
+	await f.timers.advance(680)
+	assert.equal(signal.aborted, true)
+	assert.equal(f.errors.length, 1)
+	assert.match(f.errors[0][0].message, /took too long/)
+	assert.match(f.statuses.at(-1).message, /took too long.*capture manually/)
+	late.resolve({ readable: true })
+	await settle()
+	assert.equal(f.results.length, 0)
+	f.scanner.stop()
+	assert.equal(f.timers.pending.size, 0)
+})
+
+test("a capture implementation that never completes has a bounded failure path without an OCR request", async () => {
+	const f = fixture({ capture: () => new Promise(() => {}) })
+	await f.timers.advance(10_180)
+	assert.equal(f.requests.length, 0)
+	assert.equal(f.errors.length, 1)
+	assert.match(f.errors[0][0].message, /Capturing the photo took too long/)
+	f.scanner.stop()
+	assert.equal(f.timers.pending.size, 0)
+})
+
+test("the local stability sampler keeps 320 pixels of portrait detail and preserves smaller native frames", () => {
+	let canvas
+	const h = load({
+		document: {
+			createElement: () =>
+				(canvas = {
+					getContext: (_kind, options) => {
+						assert.equal(options.willReadFrequently, true)
+						return {
+							drawImage() {},
+							getImageData: () => ({
+								width: canvas.width,
+								height: canvas.height,
+								data: new Uint8ClampedArray(canvas.width * canvas.height * 4),
+							}),
+						}
+					},
+				}),
+		},
+	})
+	const video = { readyState: 2, videoWidth: 3000, videoHeight: 4000 }
+	const sample = h.createCameraFrameSampler(video)
+	assert.equal(sample().width, 240)
+	assert.equal(sample().height, 320)
+	video.videoWidth = 80
+	video.videoHeight = 100
+	assert.equal(sample().width, 80)
+	assert.equal(sample().height, 100)
+})
+
+test("manual frame capture bypasses local readability checks and reports supported browser PNG fallback honestly", async () => {
+	assert.equal(helpers.assessCameraFrame(frame(130)).usable, false)
+	const h = load({
+		document: {
+			createElement: () => ({
+				getContext: () => ({ drawImage() {} }),
+				toBlob: callback => callback(new Blob(["png"], { type: "image/png" })),
+			}),
+		},
+	})
+	const image = await h.captureCameraFrame({ readyState: 2, videoWidth: 640, videoHeight: 480 }, 1)
+	assert.equal(image.type, "image/png")
+	assert.match(image.name, /\.png$/)
+	assert.ok(image.size)
+})
+
+test("capture preserves dimensions before bounded compression and rejects persistent image-size overflow", async () => {
+	const large = new Blob([new Uint8Array(5 * 1024 * 1024 + 1)], { type: "image/jpeg" })
+	for (const remainsLarge of [false, true]) {
+		const encodings = []
+		let canvas
+		const h = load({
+			document: {
+				createElement: () =>
+					(canvas = {
+						getContext: () => ({ drawImage() {} }),
+						toBlob(callback, _mime, quality) {
+							encodings.push({ width: canvas.width, height: canvas.height, quality })
+							callback(
+								encodings.length === 1 || remainsLarge
+									? large
+									: new Blob(["jpeg"], { type: "image/jpeg" })
+							)
+						},
+					}),
+			},
+		})
+		const capture = h.captureCameraFrame({ readyState: 2, videoWidth: 4000, videoHeight: 3000 })
+		if (remainsLarge) {
+			await assert.rejects(capture, /exceeds 5 MB/)
+			assert.deepEqual(
+				encodings.map(item => [item.width, item.height]),
+				[
+					[2500, 1875],
+					[2500, 1875],
+					[2000, 1500],
+					[1600, 1200],
+				]
+			)
+		} else {
+			const image = await capture
+			assert.ok(image.size <= 5 * 1024 * 1024)
+			assert.deepEqual(encodings, [
+				{ width: 2500, height: 1875, quality: 0.9 },
+				{ width: 2500, height: 1875, quality: 0.85 },
+			])
+		}
+	}
+})
+
+test("manual encoding failures and callbacks that never arrive produce a clear finite error", async () => {
+	const timers = clock()
+	const h = load({
+		setTimeout: timers.schedule,
+		clearTimeout: timers.cancel,
+		document: { createElement: () => ({ getContext: () => ({ drawImage() {} }), toBlob() {} }) },
+	})
+	const rejected = assert.rejects(
+		h.captureCameraFrame({ readyState: 2, videoWidth: 640, videoHeight: 480 }),
+		/Capturing the photo took too long/
+	)
+	await timers.advance(10_000)
+	await rejected
+	assert.equal(timers.pending.size, 0)
+	for (const value of [null, new Blob()]) {
+		const bad = load({
+			document: {
+				createElement: () => ({
+					getContext: () => ({ drawImage() {} }),
+					toBlob: callback => callback(value),
+				}),
+			},
+		})
+		await assert.rejects(
+			bad.captureCameraFrame({ readyState: 2, videoWidth: 640, videoHeight: 480 }),
+			/Could not capture/
+		)
+	}
+	for (const [width, height] of [
+		[0, 100],
+		[NaN, 100],
+		[100, Infinity],
+	])
+		assert.throws(() => helpers.cameraCaptureSize(width, height), /unavailable/)
+})
+
+test("permanent HTTP failures and exhausted timeouts do not automatically repeat expensive recognition", async () => {
+	for (const status of [400, 408, 413, 415, 422, 500, 504]) {
+		let calls = 0
+		const f = fixture({
+			recognize: async () => {
+				calls++
+				throw Object.assign(new Error("Choose a clearer supported invoice"), { status })
+			},
+		})
+		await f.timers.advance(30_000)
+		assert.equal(calls, 1, String(status))
+		assert.equal(f.errors[0][1], false)
+		assert.equal(f.statuses.at(-1).phase, "paused")
+		assert.equal(f.timers.pending.size, 0)
+	}
 })

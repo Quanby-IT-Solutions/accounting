@@ -151,6 +151,7 @@ export class ClientWorkspacesService {
 				activeCompanyId,
 				canManage: false,
 				firm: null,
+				selectorPolicy: { visible: false, mode: "hidden", activeClientCount: 0 },
 				workspaces: [],
 				staff: [],
 			}
@@ -185,7 +186,11 @@ export class ClientWorkspacesService {
 		const workspaces = [home, ...clients.filter(client => canManage || roles.has(client.id))].map(
 			company => {
 				const isHome = company.id === home.id
-				const role = isHome ? homeRole : (roles.get(company.id) ?? null)
+				const role = isHome
+					? homeRole
+					: canManage
+						? ("administrator" as const)
+						: (roles.get(company.id) ?? null)
 				const isArchived = company.workspaceStatus === "archived"
 				return {
 					id: company.id,
@@ -197,7 +202,7 @@ export class ClientWorkspacesService {
 					isArchived,
 					onboardingFinished: finished.has(company.id),
 					canEnter:
-						!isArchived &&
+						company.workspaceStatus === "active" &&
 						(isHome || Boolean(role)) &&
 						home.workspaceStatus === "active" &&
 						(isHome || home.workspaceType === "accounting_firm"),
@@ -212,10 +217,33 @@ export class ClientWorkspacesService {
 						and(eq(users.companyId, home.id), eq(users.isSuspended, false), isNull(users.lockedAt))
 					)
 			: []
+		const activeClientCount = workspaces.filter(
+			workspace => !workspace.isHome && workspace.canEnter
+		).length
+		const selectorMode =
+			home.workspaceType !== "accounting_firm"
+				? "hidden"
+				: canManage
+					? "firm_admin"
+					: actor.role === "accountant"
+						? "accountant"
+						: "hidden"
+		if (selectorMode === "accountant" && activeClientCount === 1) {
+			const homeWorkspace = workspaces.find(workspace => workspace.isHome)
+			if (homeWorkspace) homeWorkspace.canEnter = false
+		}
 		return {
 			homeCompanyId: home.id,
 			activeCompanyId,
 			canManage,
+			selectorPolicy: {
+				visible:
+					selectorMode === "firm_admin"
+						? activeClientCount > 0
+						: selectorMode === "accountant" && activeClientCount > 1,
+				mode: selectorMode,
+				activeClientCount,
+			},
 			firm: {
 				id: home.id,
 				name: home.legalName || home.tradeName,

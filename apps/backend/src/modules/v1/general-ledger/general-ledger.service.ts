@@ -31,6 +31,8 @@ import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { derivePostingPeriod } from "@/modules/v1/accounting-engine/canonical-posting.rules"
 import { businessDateKey } from "@/modules/v1/sales-controls/business-day"
 
+import { generalJournalScope } from "./general-journal-scope"
+
 type ChartAccountOutput = V1Outputs["glChartAccounts"]["list"][number]
 type ChartAccountListInput = NonNullable<V1Inputs["glChartAccounts"]["list"]>
 type ChartAccountCreateInput = V1Inputs["glChartAccounts"]["create"]
@@ -274,6 +276,9 @@ export class GeneralLedgerService {
 			)
 		const conditions = [
 			eq(glJournalEntries.companyId, companyId),
+			input.journalScope === "manual" || input.journalScope === "general"
+				? generalJournalScope()
+				: undefined,
 			input.status ? eq(glJournalEntries.status, input.status) : undefined,
 			input.fiscalYear ? eq(glJournalEntries.fiscalYear, input.fiscalYear) : undefined,
 			periodFilter ? eq(glJournalEntries.period, periodFilter.label) : undefined,
@@ -376,11 +381,10 @@ export class GeneralLedgerService {
 					status: "Draft",
 					fiscalYear: period.fiscalYear,
 					notes: this.normalizeNullableText(input.notes),
-					// A book-selected entry is still manually prepared. Only the accounting
-					// engine creates non-manual journals.
-					isManual: input.source?.sourceModule !== "accounting-engine",
-					sourceModule: input.source?.sourceModule ?? null,
-					sourceDocumentType: input.source?.sourceDocumentType ?? null,
+					// Keep verified book sources; tag source-free manual GJ on the server.
+					isManual: true,
+					sourceModule: input.source?.sourceModule ?? "general-journal",
+					sourceDocumentType: input.source?.sourceDocumentType ?? "manual-journal",
 					sourceDocumentId: input.source?.sourceDocumentId ?? null,
 					sourceReference:
 						sourceDocument?.sourceReference ??

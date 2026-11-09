@@ -93,6 +93,19 @@ pnpm docker:build:production
 
 The script builds images sequentially, provisions OCR models into a persistent volume and starts the services. Compose uses `APP_URL` for the web's public build arguments and for the backend's `CORS_ORIGINS`, `BETTER_AUTH_TRUSTED_ORIGINS` and `FRONTEND_URL`. Rebuild the web image when changing `APP_URL`, because Next.js embeds public URLs during the build. The internal API address stays `http://backend:3000/api` with `API_VERSION=v1`; do not replace it with the public hostname.
 
+The web compiler defaults to a 4,096 MiB Node.js heap and disables Webpack's
+build cache to reduce memory pressure. These settings apply only while building
+the image. The host needs additional memory for native allocations and running
+services. Use the sequential build script above instead of building all services
+in parallel on a shared host. Override `WEB_BUILD_MAX_OLD_SPACE_SIZE` in the root
+`.env` for the build host; an existing value of `1536` still overrides the new
+default and can cause `JavaScript heap out of memory`. To override it for one
+rollout without editing the existing environment file:
+
+```sh
+WEB_BUILD_MAX_OLD_SPACE_SIZE=4096 pnpm docker:build:production
+```
+
 When starting directly with `docker compose up -d`, the OCR worker also prepares missing models automatically before serving. A valid persistent cache skips provisioning. The backend, web and gateway start independently of OCR readiness; scanning reports unavailable while models download or initialize, and login and other accounting features can start normally.
 
 For an existing worker image reporting `Local model ... is missing`, provision its cache once from the deployed project directory, preserving the same Compose project/volume:

@@ -2,20 +2,32 @@ import {
 	BadGatewayException,
 	BadRequestException,
 	GatewayTimeoutException,
+	HttpException,
 	Logger,
 	PayloadTooLargeException,
 	ServiceUnavailableException,
+	UnprocessableEntityException,
+	UnsupportedMediaTypeException,
 } from "@nestjs/common"
 import { MODULE_METADATA } from "@nestjs/common/constants"
 import type { ConfigService } from "@nestjs/config"
 
+import { OcrUploadGateway } from "./ocr-upload.gateway"
+import { OcrUploadService } from "./ocr-upload.service"
 import { OcrModule } from "./ocr.module"
 import { parsePaddleOcrResult } from "./paddleocr-extractor"
 import { PaddleOcrService } from "./paddleocr.service"
 import type { PaddleOcrResponse } from "./paddleocr.types"
 
+jest.mock("@repo/contracts", () =>
+	jest.requireActual("../../../../../packages/contracts/src/ocr-upload")
+)
 jest.mock("./paddleocr-extractor", () => ({ parsePaddleOcrResult: jest.fn() }))
 jest.mock("@thallesp/nestjs-better-auth", () => ({ Session: () => () => undefined }))
+jest.mock("@/common/realtime/socket-workspace-auth", () => ({
+	authenticateSocketWorkspace: jest.fn(),
+	socketAllowedOrigins: [],
+}))
 
 function pngFile(overrides: Partial<Express.Multer.File> = {}): Express.Multer.File {
 	const buffer = Buffer.concat([
@@ -63,6 +75,7 @@ describe("PaddleOcrService", () => {
 
 	beforeEach(() => {
 		fetchMock = jest.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(workerResult()))
+		jest.spyOn(Logger.prototype, "log").mockImplementation(() => undefined)
 		jest.spyOn(Logger.prototype, "warn").mockImplementation(() => undefined)
 		parser.mockReset().mockReturnValue({
 			fields: { invoice_number: { value: "SI-1001", confidence: 96, source: "text" } },
@@ -78,9 +91,64 @@ describe("PaddleOcrService", () => {
 		jest.useRealTimers()
 	})
 
-	it("registers only the local OCR provider without cloud-storage module imports", () => {
+	it("correlates success and worker failures without logging document contents or credentials", async () => {
+		const id = "a98c7200-1111-4222-8333-a123456789ab"
+		await service({ PADDLEOCR_TOKEN: "synthetic-token-32-characters-long" }).analyze(
+			pngFile(),
+			"invoices",
+			undefined,
+			id
+		)
+		expect(fetchMock.mock.calls[0][1].headers["x-ocr-request-id"]).toBe(id)
+		const success = JSON.parse(jest.mocked(Logger.prototype.log).mock.calls.at(-1)![0] as string)
+		expect(success).toMatchObject({
+			requestId: id,
+			outcome: "success",
+			status: 200,
+			workerStatus: 200,
+			stage: "parse",
+		})
+		expect(success.durationMs).toBeGreaterThanOrEqual(0)
+		fetchMock.mockResolvedValueOnce(new Response("private-worker-body", { status: 504 }))
+		await expect(
+			service().analyze(pngFile(), "invoices", undefined, "private-customer-header")
+		).rejects.toBeInstanceOf(GatewayTimeoutException)
+		const timeout = JSON.parse(jest.mocked(Logger.prototype.log).mock.calls.at(-1)![0] as string)
+		expect(timeout).toMatchObject({
+			outcome: "timeout",
+			status: 504,
+			workerStatus: 504,
+			stage: "worker",
+		})
+		expect(timeout.requestId).toMatch(/^[a-f0-9-]{36}$/)
+		const logs = JSON.stringify(jest.mocked(Logger.prototype.log).mock.calls)
+		for (const secret of [
+			"supplier-name",
+			"SI-1001",
+			"synthetic-token",
+			"private-customer-header",
+			"private-worker-body",
+		])
+			expect(logs).not.toContain(secret)
+	})
+	it("preserves the worker busy status so callers can back off rather than treating it as unavailable", async () => {
+		fetchMock.mockResolvedValueOnce(new Response("private diagnostic", { status: 429 }))
+		const failure = await service()
+			.analyze(pngFile(), "invoices")
+			.catch(error => error)
+		expect(failure.getStatus()).toBe(429)
+		expect(
+			JSON.parse(jest.mocked(Logger.prototype.log).mock.calls.at(-1)![0] as string)
+		).toMatchObject({ outcome: "busy", status: 429 })
+	})
+
+	it("registers only local OCR and memory-upload providers without cloud-storage module imports", () => {
 		expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, OcrModule) ?? []).toEqual([])
-		expect(Reflect.getMetadata(MODULE_METADATA.PROVIDERS, OcrModule)).toEqual([PaddleOcrService])
+		expect(Reflect.getMetadata(MODULE_METADATA.PROVIDERS, OcrModule)).toEqual([
+			PaddleOcrService,
+			OcrUploadService,
+			OcrUploadGateway,
+		])
 	})
 
 	it("sends the uploaded bytes only to the local worker and retains the existing review contract", async () => {
@@ -175,10 +243,10 @@ describe("PaddleOcrService", () => {
 		expect(fetchMock).toHaveBeenCalledWith(
 			"http://ocr-worker:8001/recognize",
 			expect.objectContaining({
-				headers: {
+				headers: expect.objectContaining({
 					Accept: "application/json",
 					Authorization: "Bearer synthetic-token-32-characters-long",
-				},
+				}),
 				redirect: "error",
 			})
 		)
@@ -237,13 +305,13 @@ describe("PaddleOcrService", () => {
 
 	it.each([
 		[400, BadRequestException],
-		[413, BadRequestException],
-		[415, BadRequestException],
-		[422, BadRequestException],
+		[413, PayloadTooLargeException],
+		[415, UnsupportedMediaTypeException],
+		[422, UnprocessableEntityException],
 		[401, ServiceUnavailableException],
 		[403, ServiceUnavailableException],
 		[408, GatewayTimeoutException],
-		[429, ServiceUnavailableException],
+		[429, HttpException],
 		[503, ServiceUnavailableException],
 		[504, GatewayTimeoutException],
 		[500, BadGatewayException],
@@ -257,6 +325,110 @@ describe("PaddleOcrService", () => {
 		expect(error).toBeInstanceOf(ErrorType)
 		expect((error as Error).message).not.toContain("private invoice")
 		expect(parser).not.toHaveBeenCalled()
+	})
+
+	it("preserves processing-size failures for a small upload whose decoded image is too large", async () => {
+		fetchMock.mockResolvedValue(
+			Response.json({ detail: "private invoice dimensions" }, { status: 413 })
+		)
+		const error = await service()
+			.analyze(pngFile(), "invoices")
+			.catch(reason => reason)
+		expect(error).toBeInstanceOf(PayloadTooLargeException)
+		expect(error.getStatus()).toBe(413)
+		expect(error.getResponse()).toEqual({
+			statusCode: 413,
+			code: "OCR_PROCESSING_SIZE_EXCEEDED",
+			message: expect.stringContaining("fewer pixels"),
+		})
+		expect(JSON.stringify(error.getResponse())).not.toContain("private invoice")
+		expect(parser).not.toHaveBeenCalled()
+	})
+
+	it.each([
+		{ detail: "No readable text was found. Upload a clearer image." },
+		{ code: "no_readable_text", detail: "private OCR text and native diagnostics" },
+	])("returns a safe readable-text error for worker failure %j", async payload => {
+		fetchMock.mockResolvedValue(Response.json(payload, { status: 422 }))
+		const error = await service()
+			.analyze(pngFile(), "invoices")
+			.catch(reason => reason)
+		expect(error).toBeInstanceOf(UnprocessableEntityException)
+		expect(error.getResponse()).toEqual({
+			statusCode: 422,
+			code: "OCR_NO_READABLE_TEXT",
+			message: expect.stringContaining("No readable text was found"),
+		})
+		expect(JSON.stringify(error.getResponse())).not.toContain("private OCR")
+		expect(parser).not.toHaveBeenCalled()
+	})
+
+	it.each([
+		{ detail: "Upload a single-page PDF or an image of one invoice." },
+		{ detail: "Upload a single-page image of one invoice." },
+		{ code: "single_page_required", detail: "private document name" },
+	])("explains single-page failures without exposing worker details: %j", async payload => {
+		fetchMock.mockResolvedValue(Response.json(payload, { status: 422 }))
+		const error = await service()
+			.analyze(pngFile(), "invoices")
+			.catch(reason => reason)
+		expect(error.getStatus()).toBe(422)
+		expect(error.getResponse()).toEqual({
+			statusCode: 422,
+			code: "OCR_SINGLE_PAGE_REQUIRED",
+			message: expect.stringContaining("one page at a time"),
+		})
+		expect(JSON.stringify(error.getResponse())).not.toContain("private document")
+	})
+
+	it.each([
+		"{broken json",
+		JSON.stringify({
+			code: "unknown-private-code",
+			detail: "private invoice number and traceback",
+		}),
+		JSON.stringify({ detail: [{ msg: "private form validation details" }] }),
+		JSON.stringify({
+			detail: "No readable text was found. Upload a clearer image. private suffix",
+		}),
+	])("keeps unknown invalid-document errors sanitized", async payload => {
+		fetchMock.mockResolvedValue(new Response(payload, { status: 422 }))
+		const error = await service()
+			.analyze(pngFile(), "invoices")
+			.catch(reason => reason)
+		expect(error.getStatus()).toBe(422)
+		expect(error.getResponse()).toEqual({
+			statusCode: 422,
+			code: "OCR_INVALID_DOCUMENT",
+			message: expect.stringContaining("valid JPEG, PNG, TIFF or unencrypted single-page PDF"),
+		})
+		expect(JSON.stringify(error.getResponse())).not.toContain("private")
+		expect(parser).not.toHaveBeenCalled()
+	})
+
+	it("bounds error bodies and does not trust an oversized failure's code", async () => {
+		const cancel = jest.fn()
+		fetchMock.mockResolvedValue(
+			new Response(
+				new ReadableStream({
+					start(controller) {
+						controller.enqueue(
+							new TextEncoder().encode(
+								JSON.stringify({ code: "no_readable_text", detail: "private".repeat(1000) })
+							)
+						)
+					},
+					cancel,
+				}),
+				{ status: 422 }
+			)
+		)
+		const error = await service()
+			.analyze(pngFile(), "invoices")
+			.catch(reason => reason)
+		expect(error.getResponse()).toMatchObject({ statusCode: 422, code: "OCR_INVALID_DOCUMENT" })
+		expect(cancel).toHaveBeenCalledTimes(1)
+		expect(JSON.stringify(error.getResponse())).not.toContain("private")
 	})
 
 	it("aborts a slow worker within the configured deadline", async () => {
@@ -396,8 +568,13 @@ describe("PaddleOcrService", () => {
 			overallConfidence: 0,
 			warnings: [],
 		})
-		await expect(service().analyze(pngFile(), "invoices")).rejects.toThrow(
-			"No readable text was found"
-		)
+		const error = await service()
+			.analyze(pngFile(), "invoices")
+			.catch(reason => reason)
+		expect(error.getStatus()).toBe(422)
+		expect(error.getResponse()).toMatchObject({
+			code: "OCR_NO_READABLE_TEXT",
+			message: expect.stringContaining("No readable text was found"),
+		})
 	})
 })

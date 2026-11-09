@@ -188,9 +188,16 @@ function getQuanbySections(
 	const financialReports = [
 		takeModule("trial-balance", "Trial Balance"),
 		takeModule("financial-statements", "Financial Statements"),
-		takeModule("bir-reports", "Tax Returns"),
-		{ ...placeholderItem("2307 Withholding Tax - Sales"), badge: "Pending" },
-		{ ...placeholderItem("2307 Withholding Tax - Purchases"), badge: "Pending" },
+		routeItem(
+			"2307 Withholding Tax - Sales",
+			"/accounting/bir-forms/2307-sales",
+			"Record customer certificates received for creditable withholding on sales."
+		),
+		routeItem(
+			"2307 Withholding Tax - Purchases",
+			"/accounting/bir-forms/2307-purchases",
+			"Prepare supplier certificates issued for actual creditable withholding on purchases."
+		),
 		canAccessAnyCapability(role, ["module.accounting.business-intelligence-and-analytics"]) &&
 		canAccessRouteForUser(role, biAnalyticsItem.url, allowedRoutes)
 			? biAnalyticsItem

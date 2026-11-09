@@ -130,7 +130,7 @@ describe("critical accounting mutations declare page authorization", () => {
 			"exportReport",
 			"recordReportOutput",
 		])
-			expect(policy(bir, method).routes).toEqual(["/accounting/bir-reports"])
+			expect(policy(bir, method).routes).toEqual(["/accounting/bir-forms"])
 		for (const method of ["saveForm", "prefillForm", "setFormStatus", "exportForm"])
 			expect(policy(bir, method).routes).toEqual(["/accounting/bir-forms"])
 		for (const method of ["preview2550Q", "listReports", "getReport", "listForms", "getForm"])

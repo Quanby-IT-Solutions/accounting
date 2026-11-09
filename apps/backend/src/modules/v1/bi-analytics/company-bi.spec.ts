@@ -90,6 +90,14 @@ describe("company BI query boundaries", () => {
 		expect(aggregate.sql).toContain("LEFT JOIN ledger")
 		expect(aggregate.sql).toContain("'unavailable'")
 		expect(aggregate.sql).toContain("'empty'")
+		expect(aggregate.sql).toContain("AS opening")
+		expect(aggregate.sql).toContain("AS closing")
+		expect(aggregate.sql).toContain("'balances'")
+		// Balances include history before the comparison period, unlike period movements.
+		expect(aggregate.sql).toContain("l.company_account_id = a.id AND l.entry_date < p.period_to")
+		expect(aggregate.sql).not.toContain(
+			"l.company_account_id = a.id AND l.entry_date >= p.previous_from"
+		)
 	})
 	it("collections use receipt dates and signed payment reversals without filtering parent invoice status", () => {
 		const query = sqlText(companyBiCollectionCte("company-a", filters))
@@ -102,6 +110,18 @@ describe("company BI query boundaries", () => {
 		expect(companyBiSeries("profitability-trend")).toBe("profit")
 		expect(companyBiSeries("profitability-trend", "expenses")).toBe("expenses")
 		expect(() => companyBiSeries("receivables", "revenue")).toThrow(BadRequestException)
+	})
+	it("uses the complete ledger for permitted financial drilldowns and preserves source-page denial", async () => {
+		const service = new CompanyBiService()
+		const actor = { id: "admin-a", companyId: "company-a", isAdmin: true, name: "Administrator" }
+		const access = assertActionPageAccess as jest.Mock
+		access.mockReset().mockResolvedValue(undefined)
+		expect(await service["sourceHref"](actor as never, false)).toBe("/accounting/general-ledger")
+		expect(access).toHaveBeenLastCalledWith(actor, { routes: ["/accounting/general-ledger"] }, {})
+		access.mockRejectedValueOnce(new ForbiddenException("Source page is not enabled"))
+		expect(await service["sourceHref"](actor as never, false)).toBeNull()
+		expect(await service["sourceHref"](actor as never, true)).toBe("/accounting/receipts")
+		access.mockReset()
 	})
 })
 
@@ -462,7 +482,7 @@ integration("company BI with real PostgreSQL aggregation and transactions", () =
 			records.rows.every(
 				row =>
 					row.sourceHref ===
-					`/accounting/general-journal?search=${encodeURIComponent(row.reference)}`
+					`/accounting/general-ledger?search=${encodeURIComponent(row.reference)}`
 			)
 		).toBe(true)
 		const receipts = await service.getRecords(

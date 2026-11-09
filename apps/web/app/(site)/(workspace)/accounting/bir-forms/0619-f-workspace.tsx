@@ -9,6 +9,8 @@ import {
 	type ReactElement,
 	type ReactNode,
 } from "react"
+import { Cancel01Icon, CheckmarkCircle02Icon, Eye, RefreshIcon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -26,12 +28,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/core/components/ui/dialog"
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "@/core/components/ui/dropdown-menu"
+import { DropdownMenuItem } from "@/core/components/ui/dropdown-menu"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
@@ -56,6 +53,7 @@ import {
 	type Bir0619FFormData,
 } from "./0619-f-model"
 import { BIR_0619_F_TEMPLATE_URL, buildFilledBir0619F, pdfBlobFromBytes } from "./0619-f-pdf"
+import { BirFormRowActions } from "./bir-form-row-actions"
 
 type FormRecord = V1Outputs["birForms"]["get"]
 const statusLabels: Record<FormRecord["status"], string> = {
@@ -479,55 +477,55 @@ export function Bir0619FWorkspace() {
 													</Badge>
 												</td>
 												<td className="px-4 py-4 text-right align-top">
-													<div className="flex justify-end gap-2">
-														<Button
-															type="button"
-															variant="outline"
-															size="sm"
-															disabled={busy}
-															onClick={() => openRecord(row)}
-														>
+													<BirFormRowActions formNumber={row.formNumber} disabled={busy}>
+														<DropdownMenuItem onClick={() => openRecord(row)}>
+															<HugeiconsIcon
+																icon={Eye}
+																className="mr-2 h-4 w-4"
+																aria-hidden="true"
+															/>
 															Open Form
-														</Button>
+														</DropdownMenuItem>
 														{canAdvance && (
-															<DropdownMenu>
-																<DropdownMenuTrigger
-																	render={
-																		<Button
-																			variant="outline"
-																			size="sm"
-																			disabled={busy}
-																			aria-label={`More actions for ${row.formNumber}`}
+															<>
+																{editable && (
+																	<DropdownMenuItem onClick={() => openGeneration(row)}>
+																		<HugeiconsIcon
+																			icon={RefreshIcon}
+																			className="mr-2 h-4 w-4"
+																			aria-hidden="true"
 																		/>
-																	}
+																		Refresh from system data
+																	</DropdownMenuItem>
+																)}
+																<DropdownMenuItem
+																	onClick={() => void run(() => advanceStatus(row))}
 																>
-																	More
-																</DropdownMenuTrigger>
-																<DropdownMenuContent align="end">
-																	{editable && (
-																		<DropdownMenuItem onClick={() => openGeneration(row)}>
-																			Refresh from system data
-																		</DropdownMenuItem>
-																	)}
-																	<DropdownMenuItem
-																		onClick={() => void run(() => advanceStatus(row))}
-																	>
-																		{editable
-																			? "Mark reviewed"
-																			: row.status === "reviewed"
-																				? "Finalize"
-																				: "Record actual filing"}
-																	</DropdownMenuItem>
-																	<DropdownMenuItem
-																		variant="destructive"
-																		onClick={() => void run(() => voidRecord(row))}
-																	>
-																		Void
-																	</DropdownMenuItem>
-																</DropdownMenuContent>
-															</DropdownMenu>
+																	<HugeiconsIcon
+																		icon={CheckmarkCircle02Icon}
+																		className="mr-2 h-4 w-4"
+																		aria-hidden="true"
+																	/>
+																	{editable
+																		? "Mark reviewed"
+																		: row.status === "reviewed"
+																			? "Finalize"
+																			: "Record actual filing"}
+																</DropdownMenuItem>
+																<DropdownMenuItem
+																	variant="destructive"
+																	onClick={() => void run(() => voidRecord(row))}
+																>
+																	<HugeiconsIcon
+																		icon={Cancel01Icon}
+																		className="mr-2 h-4 w-4"
+																		aria-hidden="true"
+																	/>
+																	Void
+																</DropdownMenuItem>
+															</>
 														)}
-													</div>
+													</BirFormRowActions>
 												</td>
 											</tr>
 										)

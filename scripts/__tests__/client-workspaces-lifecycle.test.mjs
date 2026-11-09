@@ -6,7 +6,10 @@ import test from "node:test"
 import vm from "node:vm"
 
 const root = resolve(import.meta.dirname, "../..")
-const ts = createRequire(resolve(root, "apps/web/package.json"))("typescript")
+const webRequire = createRequire(resolve(root, "apps/web/package.json"))
+const ts = webRequire("typescript")
+const { unstable_rethrow } = webRequire("next/navigation")
+const { DynamicServerError } = webRequire("next/dist/client/components/hooks-server-context")
 function load(path, globals = {}) {
 	const module = { exports: {} }
 	vm.runInNewContext(
@@ -450,6 +453,7 @@ test("server setup and page-grant reads forward the verified company and user wi
 	const routes = load("packages/contracts/src/app-routes.ts")
 	const modules = {
 		"react": { cache: callback => callback },
+		"next/navigation": { unstable_rethrow },
 		"./cookie-utils": { getCookieHeader: async () => "test-session" },
 		"./utils": { getApiUrl: () => "https://backend.example/api/v1" },
 		"./setup-progress": progress,
@@ -489,4 +493,64 @@ test("server setup and page-grant reads forward the verified company and user wi
 		assert.equal(request.options.headers["x-workspace-user-id"], "user-a")
 		assert.equal(request.options.cache, "no-store")
 	}
+})
+
+test("setup state preserves Next dynamic rendering bailouts instead of logging incomplete setup", async () => {
+	const dynamic = new DynamicServerError("cookies()")
+	const progress = load("apps/web/core/lib/setup-progress.ts")
+	const logs = []
+	let fetched = false
+	const modules = {
+		"react": { cache: callback => callback },
+		"next/navigation": { unstable_rethrow },
+		"@/core/lib/cookie-utils": {
+			getCookieHeader: async () => {
+				throw dynamic
+			},
+		},
+		"@/core/lib/utils": { getApiUrl: () => "https://backend.example/api/v1" },
+		"@/core/lib/setup-progress": progress,
+	}
+	const setup = load("apps/web/core/lib/setup-completion.ts", {
+		require: name => {
+			assert.ok(Object.hasOwn(modules, name), name)
+			return modules[name]
+		},
+		console: { error: (...args) => logs.push(args) },
+		fetch: async () => {
+			fetched = true
+			throw new Error("Should not fetch without cookies")
+		},
+	})
+	await assert.rejects(setup.loadSetupCompletionState(), error => error === dynamic)
+	assert.equal(fetched, false)
+	assert.equal(logs.length, 0)
+})
+
+test("ordinary setup network failures still log and return incomplete requirements", async () => {
+	const failure = new TypeError("Network request failed")
+	const progress = load("apps/web/core/lib/setup-progress.ts")
+	const logs = []
+	const modules = {
+		"react": { cache: callback => callback },
+		"next/navigation": { unstable_rethrow },
+		"@/core/lib/cookie-utils": { getCookieHeader: async () => "test-session" },
+		"@/core/lib/utils": { getApiUrl: () => "https://backend.example/api/v1" },
+		"@/core/lib/setup-progress": progress,
+	}
+	const setup = load("apps/web/core/lib/setup-completion.ts", {
+		require: name => {
+			assert.ok(Object.hasOwn(modules, name), name)
+			return modules[name]
+		},
+		console: { error: (...args) => logs.push(args) },
+		fetch: async () => {
+			throw failure
+		},
+	})
+	const result = await setup.loadSetupCompletionState()
+	assert.equal(result.isComplete, false)
+	assert.ok(Object.values(result.requirements).every(value => value === false))
+	assert.equal(logs.length, 1)
+	assert.equal(logs[0][1], failure)
 })

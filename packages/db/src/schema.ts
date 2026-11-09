@@ -2657,6 +2657,22 @@ export const birFormRecords = createTable(
 		uniqueIndex("bir_form_records_linked_0605_report_uidx")
 			.on(t.reportRunId)
 			.where(sql`form_type = '0605' AND report_run_id IS NOT NULL`),
+		index("bir_2307_direction_period_idx")
+			.on(t.companyId, sql`(${t.formData}->>'direction')`, t.filingYear, t.periodStart)
+			.where(sql`${t.formType} = '2307' AND ${t.formData}->>'cwtVersion' = '1'`),
+		uniqueIndex("bir_2307_reference_identity_idx")
+			.on(
+				t.companyId,
+				sql`(${t.formData}->>'direction')`,
+				sql`(regexp_replace(${t.formData}->>'payeeTin', '[^0-9]', '', 'g'))`,
+				sql`(regexp_replace(${t.formData}->>'payorTin', '[^0-9]', '', 'g'))`,
+				sql`(upper(trim(${t.formData}->>'certificateReference')))`,
+				t.periodStart,
+				t.periodEnd
+			)
+			.where(
+				sql`${t.formType} = '2307' AND ${t.formData}->>'cwtVersion' = '1' AND ${t.status} <> 'voided' AND trim(COALESCE(${t.formData}->>'certificateReference', '')) <> ''`
+			),
 		index("bir_form_records_company_type_year_idx").on(t.companyId, t.formType, t.filingYear),
 		index("bir_form_records_status_idx").on(t.status),
 	]

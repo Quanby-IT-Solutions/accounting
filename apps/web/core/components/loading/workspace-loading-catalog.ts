@@ -11,7 +11,6 @@ export type WorkspaceSkeletonFamily =
 	| "reconciliation"
 	| "settings"
 	| "account"
-	| "tax-return"
 	| "bir-returns"
 	| "inventory"
 	| "approval"
@@ -80,6 +79,10 @@ export const WORKSPACE_LOADING_ROUTES: Readonly<Record<string, WorkspaceLoadingS
 		actions: 0,
 	}),
 	"/accounting/audit-trail": register("Audit Trail", 0, 7, 5, 0, 2),
+	"/accounting/client-workspaces": workspace("information", "Client Workspaces", {
+		cards: 3,
+		filters: 1,
+	}),
 	"/accounting/backup-disaster-recovery": register("Backup & Disaster Recovery", 0, 8, 2),
 	"/accounting/bi-analytics": workspace("analytics", "Business Intelligence & Analytics", {
 		metrics: 4,
@@ -90,15 +93,11 @@ export const WORKSPACE_LOADING_ROUTES: Readonly<Record<string, WorkspaceLoadingS
 	}),
 	"/accounting/billing-collections": register("Billing & Collections", 5, 9, 1, 3, 2),
 	"/accounting/bir-forms": register("BIR Forms", 0, 5, 0, 0, 0),
+	"/accounting/bir-forms/2307-sales": register("2307 Withholding Tax — Sales", 0, 6, 2),
+	"/accounting/bir-forms/2307-purchases": register("2307 Withholding Tax — Purchases", 0, 6, 2),
 	"/accounting/bir-forms/[formSlug]": workspace("bir-returns", "BIR Tax Return", {
 		filters: 2,
 		columns: 7,
-	}),
-	"/accounting/bir-reports": workspace("tax-return", "BIR Reports", {
-		metrics: 4,
-		filters: 3,
-		columns: 6,
-		actions: 0,
 	}),
 	"/accounting/branch-setup": workspace("setup", "Company Profile", {
 		setupVariant: "profile",
@@ -134,7 +133,7 @@ export const WORKSPACE_LOADING_ROUTES: Readonly<Record<string, WorkspaceLoadingS
 		filters: 1,
 		columns: 8,
 		tabs: 6,
-		actions: 2,
+		actions: 1,
 	}),
 	"/accounting/general-ledger": workspace("ledger", "General Ledger", {
 		metrics: 4,

@@ -326,16 +326,22 @@ const prefixPatterns = new Map<string, string>()
 const inlinePatterns = new Map<string, RegExp>()
 const boundaryPatterns = new Map<string, RegExp>()
 
+function invoiceLabelPattern(label: string) {
+	// Printed titles can lose only the space between their fixed invoice words.
+	// Keep the remaining label separators and the start-of-line anchor explicit.
+	return escape(label)
+		.replace(/^(sales|service|purchase) invoice(?= |$)/, "$1[\\s._/-]*invoice")
+		.replace(/ /g, "[\\s._/-]+")
+}
+
 function prefixPattern(label: string) {
 	const cached = prefixPatterns.get(label)
 	if (cached) return cached
-	const pattern = escape(label).replace(/ /g, "[\\s._/-]+")
+	const pattern = invoiceLabelPattern(label)
 	// Invoice forms use both "Invoice No." and "Invoice #", including no space
 	// between the hash and the printed identifier.
 	const number = /^(.*\binvoice|si) (?:number|no)$/.exec(label)
-	const result = number
-		? `(?:${pattern}|${escape(number[1]!).replace(/ /g, "[\\s._/-]+")}\\s*#)`
-		: pattern
+	const result = number ? `(?:${pattern}|${invoiceLabelPattern(number[1]!)}\\s*#)` : pattern
 	prefixPatterns.set(label, result)
 	return result
 }
@@ -506,6 +512,10 @@ const headerAliases: Record<string, string[]> = {
 		"articles nature of service",
 		"articles nature of services",
 		"description of articles nature of service",
+		"description of goods services",
+		"description of goods and services",
+		"articles description",
+		"desc",
 		"particulars",
 		"item",
 		"product",
@@ -513,10 +523,46 @@ const headerAliases: Record<string, string[]> = {
 		"articles",
 	],
 	"Quantity": ["qty", "quantity", "qty ordered"],
-	"Unit": ["unit", "uom", "u m", "unit of measure"],
-	"Unit price": ["unit price", "unit cost", "price", "rate", "cost"],
+	"Unit": ["unit", "units", "uom", "u m", "u o m", "unit of measure"],
+	"Unit price": [
+		"unit price",
+		"unit cost",
+		"unit cost price",
+		"unitcost price",
+		"unit costprice",
+		"unitcostprice",
+		"unitprice",
+		"unit selling price",
+		"selling price",
+		"price per unit",
+		"price",
+		"rate",
+		"cost",
+	],
 	"Amount": ["amount", "line amount", "line total", "total amount", "total"],
 	"VAT": ["vat", "tax", "vat amount", "tax amount"],
+	"Discount amount": ["discount", "disc", "discount amount", "disc amount"],
+	"Discount rate": [
+		"discount rate",
+		"discount percent",
+		"disc rate",
+		"disc pct",
+		"discount %",
+		"disc %",
+		"discount (%)",
+		"disc (%)",
+	],
+	"Tax rate": [
+		"tax rate",
+		"vat rate",
+		"tax percent",
+		"vat percent",
+		"tax %",
+		"vat %",
+		"tax (%)",
+		"vat (%)",
+	],
+	"Tax treatment": ["tax treatment", "tax classification", "vat classification"],
 	"Date": ["date", "transaction date", "work date"],
 	"Reference": ["reference", "reference no", "reference number", "ref", "ref no"],
 	"Debit": ["debit", "withdrawal", "withdrawals"],
@@ -526,6 +572,8 @@ const headerAliases: Record<string, string[]> = {
 }
 
 function headerName(text: string) {
+	if (/^(?:discount|disc)\s*\(?\s*%\s*\)?$/i.test(text.trim())) return "Discount rate"
+	if (/^(?:vat|tax)\s*\(?\s*%\s*\)?$/i.test(text.trim())) return "Tax rate"
 	return Object.entries(headerAliases).find(([, names]) => names.includes(labelText(text)))?.[0]
 }
 
@@ -543,6 +591,15 @@ function tableHeaders(row: TextRow) {
 		) {
 			const next = row.lines[nextIndex]!
 			if (next.left - previous.right > Math.max(20, line.height * 1.5)) break
+			// Complete neighboring headings are columns unless the gap is small
+			// enough to be a word space (e.g. "Unit" + "Price"). Otherwise a
+			// real "Discount" column can incorrectly swallow the "Amount" column.
+			if (
+				headerName(phrase) &&
+				headerName(next.text) &&
+				next.left - previous.right > Math.max(8, Math.min(previous.height, next.height) * 0.75)
+			)
+				break
 			phrase += ` ${next.text}`
 			if (headerName(phrase)) {
 				line = {
@@ -591,18 +648,20 @@ function stackedHeader(row: TextRow, next?: TextRow) {
 	const merged = [...row.lines]
 	let combinations = 0
 	for (const lower of next.lines) {
-		const index = merged.findIndex(
-			upper =>
-				Math.abs(upper.left - lower.left) <= Math.max(upper.height, lower.height) * 1.5 &&
-				headerName(`${upper.text} ${lower.text}`)
-		)
+		const index = merged.findIndex(upper => {
+			const tolerance = Math.max(upper.height, lower.height) * 1.5
+			const aligned =
+				Math.abs(upper.left - lower.left) <= tolerance || Math.abs(upper.cx - lower.cx) <= tolerance
+			return aligned && headerName(`${upper.text} ${lower.text}`)
+		})
 		if (index < 0) return undefined
 		const upper = merged[index]!
 		merged[index] = {
 			...upper,
 			text: `${upper.text} ${lower.text}`,
+			left: Math.min(upper.left, lower.left),
 			right: Math.max(upper.right, lower.right),
-			cx: (upper.left + Math.max(upper.right, lower.right)) / 2,
+			cx: (Math.min(upper.left, lower.left) + Math.max(upper.right, lower.right)) / 2,
 			confidence: Math.min(upper.confidence, lower.confidence),
 		}
 		combinations++
@@ -629,12 +688,95 @@ function tableFooter(row: TextRow) {
 	})
 }
 
-function tableCells(row: TextRow, header: Array<{ name: string; line: PositionedLine }>) {
+type TableHeader = Array<{ name: string; line: PositionedLine }>
+const numericTableHeaders = new Set([
+	"Quantity",
+	"Unit price",
+	"Amount",
+	"VAT",
+	"Discount amount",
+	"Discount rate",
+	"Tax rate",
+	"Debit",
+	"Credit",
+	"Balance",
+	"Hours",
+])
+// Preserve the recognized string, including uncertain O/0 characters, for review.
+const tableNumber = "(?:(?:PHP|USD|₱|\\$)\\s*)?[-(]?[0-9OIl?][0-9OIl?,.]*\\)?%?"
+
+function mergedTableRow(row: TextRow, header: TableHeader) {
+	if (row.lines.length !== 1 || header.length < 3) return undefined
+	const line = row.lines[0]!
+	if (
+		line.left > header[0]!.line.cx + line.height ||
+		line.right < header.at(-1)!.line.cx - line.height
+	)
+		return undefined
+	// Explicit separators supply cell boundaries without estimating character widths.
+	const delimited = line.text.split(/\s*[|\t]\s*/)
+	if (
+		delimited.length === header.length &&
+		header.every(
+			(cell, index) =>
+				!numericTableHeaders.has(cell.name) ||
+				!delimited[index]!.trim() ||
+				isAmount(delimited[index]!)
+		)
+	)
+		return delimited
+	if (
+		!header.some(cell => cell.name === "Description") ||
+		header.filter(cell => numericTableHeaders.has(cell.name)).length < 2 ||
+		header.some(
+			cell => !numericTableHeaders.has(cell.name) && !["Description", "Unit"].includes(cell.name)
+		)
+	)
+		return undefined
+	const pattern = header.map(cell => {
+		if (cell.name === "Description") return "(.+?\\S|\\S)"
+		if (cell.name === "Unit") return "([a-z][a-z.\\/-]{0,20})"
+		return `(${tableNumber})`
+	})
+	const match = new RegExp(`^${pattern.join("\\s+")}$`, "i").exec(line.text.trim())
+	return match?.slice(1)
+}
+
+function splitNumericCells(line: PositionedLine, header: TableHeader) {
+	const matches = [...line.text.matchAll(new RegExp(tableNumber, "gi"))]
+	if (matches.length < 2) return undefined
+	let end = 0
+	for (const match of matches) {
+		if (!/^[\s|;]*$/.test(line.text.slice(end, match.index))) return undefined
+		end = match.index! + match[0].length
+	}
+	if (!/^[\s|;]*$/.test(line.text.slice(end))) return undefined
+	const covered = header
+		.map((cell, index) => ({ ...cell, index }))
+		.filter(
+			cell => cell.line.cx >= line.left - line.height && cell.line.cx <= line.right + line.height
+		)
+	if (
+		covered.length !== matches.length ||
+		covered.some(cell => !numericTableHeaders.has(cell.name))
+	)
+		return undefined
+	return covered.map((cell, index) => ({ column: cell.index, text: matches[index]![0].trim() }))
+}
+
+function tableCells(row: TextRow, header: TableHeader) {
+	const merged = mergedTableRow(row, header)
+	if (merged) return merged
 	const boundaries = header
 		.slice(1)
 		.map((cell, index) => (cell.line.cx + header[index]!.line.cx) / 2)
 	const values = Array.from({ length: header.length }, () => [] as string[])
 	for (const line of row.lines) {
+		const split = splitNumericCells(line, header)
+		if (split) {
+			for (const cell of split) values[cell.column]!.push(cell.text)
+			continue
+		}
 		// Descriptions commonly extend across most of the table. Their left edge belongs
 		// to the description column even when the box centre falls under a numeric header.
 		const position = isAmount(line.text)
@@ -646,6 +788,66 @@ function tableCells(row: TextRow, header: Array<{ name: string; line: Positioned
 	return values.map(value => value.join(" "))
 }
 
+function reviewTableAmounts(table: OcrTable, warnings: Set<string>) {
+	const index = (name: string) => table.headers.indexOf(name)
+	const quantity = index("Quantity"),
+		price = index("Unit price"),
+		amount = index("Amount")
+	const number = (text: string | undefined) => {
+		const match = /^(?:(?:PHP|USD|₱|\$)\s*)?(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,4})?)$/i.exec(
+			text?.trim() ?? ""
+		)
+		return match ? Number(match[1]!.replace(/,/g, "")) : null
+	}
+	for (const row of table.rows) {
+		if ([quantity, price, amount].some(column => column >= 0 && !row[column]?.trim()))
+			warnings.add(
+				"Some line-item cells are incomplete. Review quantities, unit prices, and amounts against the original before using these values."
+			)
+		for (const [column, cell] of row.entries()) {
+			if (
+				numericTableHeaders.has(table.headers[column]!) &&
+				/[OIl?]/.test(cell.replace(/PHP|USD/gi, ""))
+			)
+				warnings.add(
+					"Some numeric line-item cells contain ambiguous characters. Verify quantities, prices, discounts, taxes, and amounts against the original."
+				)
+			if (["VAT", "Discount amount"].includes(table.headers[column]!) && /%\s*$/.test(cell))
+				warnings.add(
+					"A line-item percentage was recognized under an amount column. Confirm its rate or amount before using these values."
+				)
+		}
+		if (quantity < 0 || price < 0 || amount < 0) continue
+		const qty = number(row[quantity]),
+			unitPrice = number(row[price]),
+			lineAmount = number(row[amount])
+		if (qty === null || unitPrice === null || lineAmount === null) continue
+		// A tax/discount column can change the meaning of the printed amount.
+		// Do not choose an inclusive/exclusive basis or invent a missing rate.
+		if (
+			table.headers.some(name =>
+				["VAT", "Tax rate", "Tax treatment", "Discount amount", "Discount rate"].includes(name)
+			)
+		)
+			continue
+		if (
+			qty > 0 &&
+			unitPrice >= 0 &&
+			lineAmount >= 0 &&
+			Math.abs(qty * unitPrice - lineAmount) > 0.02
+		)
+			warnings.add(
+				"The line-item amount does not match its recognized quantity and unit price. Review the original before using these values."
+			)
+	}
+}
+
+function invoiceHeadingKind(text: string) {
+	return /^(sales|service)[\s._/-]*invoice(?:$|\s*(?:(?:no\.?|number)(?=\s|[:#.]|$)|#))/i
+		.exec(text.trim())?.[1]
+		?.toLowerCase()
+}
+
 function parseTables(
 	rows: TextRow[],
 	documentType: SourceDocumentOcrType,
@@ -655,10 +857,15 @@ function parseTables(
 	const tables: OcrTable[] = []
 	const consumed = new Set<PositionedLine>()
 	for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
-		const stacked = stackedHeader(rows[rowIndex]!, rows[rowIndex + 1])
-		const headerRow = stacked ?? rows[rowIndex]!
+		let headerRow = rows[rowIndex]!
+		let headerEnd = rowIndex
+		for (let count = 0; count < 2; count++) {
+			const stacked = stackedHeader(headerRow, rows[headerEnd + 1])
+			if (!stacked) break
+			headerRow = stacked
+			headerEnd++
+		}
 		const header = tableHeaders(headerRow)
-		let headerEnd = rowIndex + (stacked ? 1 : 0)
 		if (pdfWords && header.length) {
 			for (let index = headerEnd + 1; index <= rowIndex + 3 && rows[index]; index++) {
 				const next = rows[index]!
@@ -704,7 +911,9 @@ function parseTables(
 			const row = rows[index]!
 			if (tableFooter(row)) break
 			if (row.top - previousBottom > Math.max(80, (row.bottom - row.top) * 8)) break
-			if (tableHeaders(row).length >= 2) break
+			// An item named "Service" and its UOM "unit" are legitimate data.
+			// A repeated heading must not contain the row's numeric values.
+			if (tableHeaders(row).length >= 2 && !row.lines.some(line => isAmount(line.text))) break
 			const cells = tableCells(row, header)
 			for (const line of row.lines) {
 				consumed.add(line)
@@ -740,7 +949,10 @@ function parseTables(
 			table.rows.push(cells)
 			previousBottom = row.bottom
 		}
-		if (table.rows.length) tables.push(table)
+		if (table.rows.length) {
+			if (invoiceTable) reviewTableAmounts(table, warnings)
+			tables.push(table)
+		}
 	}
 	// Keep an unlabelled grid available for review, without assigning invoice semantics to its columns.
 	if (!tables.length) {
@@ -869,10 +1081,11 @@ export function parsePaddleOcrResult(
 	}
 	const anchors = findAnchors(lines)
 	if (documentType === "invoices" || documentType === "purchase-invoices") {
-		const headings = lines.filter(line =>
-			/^(?:(?:sales|service|purchase|commercial|vat|non vat)\s+)?invoice$/.test(
-				labelText(line.text)
-			)
+		const headings = lines.filter(
+			line =>
+				/^(?:(?:sales|service|purchase|commercial|vat|non vat)\s+)?invoice$/.test(
+					labelText(line.text)
+				) || Boolean(invoiceHeadingKind(line.text))
 		)
 		for (const title of lines.filter(line => /^(sales|service)$/.test(labelText(line.text)))) {
 			const invoice = headings.find(
@@ -893,7 +1106,7 @@ export function parsePaddleOcrResult(
 				})
 		}
 		for (const heading of headings) {
-			const kind = /^(sales|service) invoice$/.exec(labelText(heading.text))?.[1]
+			const kind = invoiceHeadingKind(heading.text)
 			if (kind && heading.top < layout.height * 0.5)
 				add("invoice_document_type", `${kind}_invoice`, [heading], 100)
 		}

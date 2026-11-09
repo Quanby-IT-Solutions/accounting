@@ -25,7 +25,11 @@ export function assessCameraFrame({ data, width, height }: CameraFrame): CameraF
 		gray[index] = value
 		sum += value
 		squared += value * value
-		if (index % width && Math.abs(value - gray[index - 1]!) > 24) edges++
+		if (
+			(index % width && Math.abs(value - gray[index - 1]!) > 16) ||
+			(index >= width && Math.abs(value - gray[index - width]!) > 16)
+		)
+			edges++
 	}
 	const brightness = sum / pixels
 	const contrast = Math.sqrt(Math.max(0, squared / pixels - brightness * brightness))
@@ -33,7 +37,9 @@ export function assessCameraFrame({ data, width, height }: CameraFrame): CameraF
 	for (let index = 0; index < signature.length; index++)
 		signature[index] =
 			gray[Math.min(pixels - 1, Math.floor(((index + 0.5) * pixels) / signature.length))]!
-	const usable = brightness > 25 && brightness < 253 && contrast > 14 && edges / pixels > 0.018
+	// Sparse handwriting on white paper has few edges and can be almost white on
+	// average. This gate rejects flat/dark frames, not lightly printed invoices.
+	const usable = brightness > 25 && contrast >= 4 && edges / pixels >= 0.001
 	return {
 		signature,
 		usable,
@@ -54,8 +60,11 @@ export function cameraFrameDifference(left: Uint8Array, right: Uint8Array) {
 	return difference / left.length
 }
 
-export function cameraCaptureSize(width: number, height: number, attempt = 0) {
-	const longestEdge = attempt ? 2048 : 1440
+export function cameraCaptureSize(width: number, height: number, _attempt = 0) {
+	if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0)
+		throw new Error("The camera frame is unavailable. Wait for the preview or upload a photo.")
+	// Match the recognition worker's useful image limit on the first capture too.
+	const longestEdge = 2500
 	const scale = Math.min(1, longestEdge / Math.max(width, height))
 	return {
 		width: Math.max(1, Math.round(width * scale)),
@@ -69,7 +78,7 @@ export function createCameraFrameSampler(video: HTMLVideoElement) {
 	if (!context) throw new Error("Could not read camera frames. Upload a photo instead.")
 	return (): CameraFrame | null => {
 		if (video.readyState < 2 || !video.videoWidth || !video.videoHeight) return null
-		const scale = Math.min(1, 160 / Math.max(video.videoWidth, video.videoHeight))
+		const scale = Math.min(1, 320 / Math.max(video.videoWidth, video.videoHeight))
 		canvas.width = Math.max(2, Math.round(video.videoWidth * scale))
 		canvas.height = Math.max(2, Math.round(video.videoHeight * scale))
 		context.drawImage(video, 0, 0, canvas.width, canvas.height)
@@ -82,22 +91,58 @@ export async function captureCameraFrame(video: HTMLVideoElement, attempt = 0): 
 		throw new Error("The camera is still starting. Please wait a moment.")
 	const canvas = document.createElement("canvas")
 	const size = cameraCaptureSize(video.videoWidth, video.videoHeight, attempt)
-	canvas.width = size.width
-	canvas.height = size.height
 	const context = canvas.getContext("2d")
 	if (!context) throw new Error("Could not capture this image. Upload a photo instead.")
-	context.drawImage(video, 0, 0, canvas.width, canvas.height)
-	const blob = await new Promise<Blob>((resolve, reject) =>
-		canvas.toBlob(
-			value =>
-				value
-					? resolve(value)
-					: reject(new Error("Could not capture this image. Please try again.")),
-			"image/jpeg",
-			0.88
+	const deadline = Date.now() + 10_000
+	const encode = (quality: number) =>
+		new Promise<Blob>((resolve, reject) => {
+			const timeout = setTimeout(
+				() => reject(new Error("Capturing the photo took too long. Try again or upload a photo.")),
+				Math.max(1, deadline - Date.now())
+			)
+			try {
+				canvas.toBlob(
+					value => {
+						clearTimeout(timeout)
+						if (value?.size) resolve(value)
+						else reject(new Error("Could not capture this image. Please try again."))
+					},
+					"image/jpeg",
+					quality
+				)
+			} catch (error) {
+				clearTimeout(timeout)
+				reject(error)
+			}
+		})
+	// Keep the worker's useful pixel detail while avoiding near-lossless JPEG
+	// camera noise that adds transfer time without clearer text. Spatial detail
+	// is reduced only if full-resolution encodings still exceed the 5 MB limit.
+	for (const [scale, quality] of [
+		[1, 0.9],
+		[1, 0.85],
+		[0.8, 0.9],
+		[0.64, 0.85],
+	] as const) {
+		canvas.width = Math.max(1, Math.round(size.width * scale))
+		canvas.height = Math.max(1, Math.round(size.height * scale))
+		context.imageSmoothingEnabled = true
+		context.imageSmoothingQuality = "high"
+		context.drawImage(video, 0, 0, canvas.width, canvas.height)
+		const blob = await encode(quality)
+		if (blob.size > 5 * 1024 * 1024) continue
+		const mime = blob.type || "image/jpeg"
+		if (mime !== "image/jpeg" && mime !== "image/png")
+			throw new Error(
+				"This browser could not capture a supported photo. Upload a JPEG or PNG instead."
+			)
+		return new File(
+			[blob],
+			`invoice-camera-${Date.now()}.${mime === "image/png" ? "png" : "jpg"}`,
+			{ type: mime }
 		)
-	)
-	return new File([blob], `invoice-camera-${Date.now()}.jpg`, { type: "image/jpeg" })
+	}
+	throw new Error("The camera image exceeds 5 MB. Capture one page or upload a smaller photo.")
 }
 
 type ScannerOptions<Result> = {
@@ -128,11 +173,16 @@ export function startLiveCameraScanner<Result>(options: ScannerOptions<Result>) 
 	let stableFrames = 0
 	let attempts = 0
 	let failures = 0
+	let unreadableResults = 0
+	let waitingSince = now()
+	let cancelPending: (() => void) | null = null
 	const stop = () => {
 		active = false
 		if (timer !== undefined) cancel(timer)
 		if (requestTimer !== undefined) cancel(requestTimer)
 		request?.abort()
+		cancelPending?.()
+		cancelPending = null
 		request = null
 	}
 	const later = (delay = 180) => {
@@ -141,10 +191,23 @@ export function startLiveCameraScanner<Result>(options: ScannerOptions<Result>) 
 	async function tick() {
 		if (!active) return
 		let timeout: ReturnType<typeof setTimeout> | undefined
-		let timedOut = false
+		let timedOut: "capture" | "recognition" | null = null
 		try {
+			if (now() - waitingSince >= 20_000) {
+				options.onStatus({
+					phase: "paused",
+					message:
+						"Automatic capture could not find a steady, readable invoice. Capture a photo manually or upload a clear photo.",
+				})
+				stop()
+				return
+			}
 			const frame = options.sample()
 			if (!frame) {
+				options.onStatus({
+					phase: "waiting",
+					message: "Waiting for the camera preview. You can capture manually once it is ready.",
+				})
 				later()
 				return
 			}
@@ -176,25 +239,51 @@ export function startLiveCameraScanner<Result>(options: ScannerOptions<Result>) 
 				attempts >= 2
 			) {
 				options.onStatus({
-					phase: "waiting",
-					message: "Move closer or adjust the invoice for another automatic scan.",
+					phase: "paused",
+					message:
+						"Complete invoice details were not found in two automatic reads. Capture a sharp photo manually or upload the invoice.",
 				})
-				later()
+				stop()
 				return
 			}
 			submitted = assessment.signature
 			const started = now()
-			const file = await options.capture(attempts++)
+			const file = await Promise.race([
+				options.capture(attempts++),
+				new Promise<never>((_resolve, reject) => {
+					cancelPending = () => reject(new Error("Camera scanning stopped."))
+					timeout = schedule(() => {
+						timedOut = "capture"
+						reject(
+							new Error(
+								"Capturing the photo took too long. Try a manual photo or upload the invoice."
+							)
+						)
+					}, 10_000)
+					requestTimer = timeout
+				}),
+			])
+			if (timeout !== undefined) cancel(timeout)
+			timeout = undefined
+			requestTimer = undefined
+			cancelPending = null
 			if (!active) return
 			const controller = new AbortController()
 			request = controller
-			timeout = schedule(() => {
-				timedOut = true
-				controller.abort()
-			}, options.requestTimeoutMs ?? 120_000)
-			requestTimer = timeout
 			options.onStatus({ phase: "reading", message: "Reading the captured invoice…" })
-			const result = await options.recognize(file, controller.signal)
+			const result = await Promise.race([
+				options.recognize(file, controller.signal),
+				new Promise<never>((_resolve, reject) => {
+					cancelPending = () => reject(new Error("Camera scanning stopped."))
+					timeout = schedule(() => {
+						timedOut = "recognition"
+						controller.abort()
+						reject(new Error("Reading this invoice took too long. Try a clear, single-page photo."))
+					}, options.requestTimeoutMs ?? 120_000)
+					requestTimer = timeout
+				}),
+			])
+			cancelPending = null
 			if (!active) return
 			if (controller.signal.aborted) throw new Error("Invoice recognition was cancelled.")
 			failures = 0
@@ -202,36 +291,61 @@ export function startLiveCameraScanner<Result>(options: ScannerOptions<Result>) 
 				stop()
 				return
 			}
-			options.onStatus({ phase: "retrying", message: "Looking for clearer invoice details…" })
+			if (++unreadableResults >= 4) {
+				options.onStatus({
+					phase: "paused",
+					message:
+						"Automatic reads did not find complete invoice details. Capture a sharp photo manually or upload the invoice.",
+				})
+				stop()
+				return
+			}
+			waitingSince = now()
+			options.onStatus({
+				phase: "retrying",
+				message:
+					"Still looking for complete invoice details. Trying one more steady capture; you can also capture manually.",
+			})
 			later(800)
 		} catch (error) {
 			if (!active) return
 			const status = error && typeof error === "object" && "status" in error ? error.status : null
-			const willRetry = ++failures < 3 && status !== 401 && status !== 403
-			options.onError(
-				timedOut
-					? new Error("Reading this invoice took too long. Try a clear, single-page photo.")
-					: error,
-				willRetry
-			)
+			// Repeating permanent upload failures or a full timeout only adds load.
+			const transient = status === null || status === 429 || status === 502 || status === 503
+			const willRetry = ++failures < 3 && timedOut === null && transient
+			const failure =
+				timedOut === "capture"
+					? new Error(
+							"Capturing the photo took too long. Try a manual photo or upload the invoice."
+						)
+					: timedOut === "recognition"
+						? new Error("Reading this invoice took too long. Try a clear, single-page photo.")
+						: error
+			const failureMessage =
+				failure && typeof failure === "object" && "message" in failure
+					? String(failure.message)
+					: "The invoice could not be read."
+			options.onError(failure, willRetry)
 			if (!willRetry) {
 				options.onStatus({
 					phase: "paused",
-					message: "Automatic scanning paused. Capture a photo or upload an invoice to try again.",
+					message: `${failureMessage} Automatic scanning paused; capture manually or upload an invoice to try again.`,
 				})
 				stop()
 				return
 			}
 			// A failed request can retry the same image, but never in a tight loop.
 			attempts = Math.min(attempts, 1)
+			waitingSince = now()
 			options.onStatus({
 				phase: "retrying",
-				message: "Recognition is unavailable. Waiting before retrying…",
+				message: `${failureMessage} Retrying shortly; you can capture manually instead.`,
 			})
 			later(Math.min(30_000, (status === 429 ? 3000 : 1000) * 2 ** (failures - 1)))
 		} finally {
 			if (timeout !== undefined) cancel(timeout)
 			if (requestTimer === timeout) requestTimer = undefined
+			cancelPending = null
 			request = null
 		}
 	}

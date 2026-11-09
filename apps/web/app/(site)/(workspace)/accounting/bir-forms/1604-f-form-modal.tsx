@@ -62,6 +62,8 @@ type Props = {
 	readOnly?: boolean
 	previewSource: string
 	previewError: string | null
+	blankPreviewSource?: string
+	onReloadPreview?: () => void
 }
 
 type TextControlProps = {
@@ -187,7 +189,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Group({ title, children }: { title: string; children: ReactNode }) {
 	return (
 		<div className="bg-muted/20 space-y-3 rounded-lg border p-3">
-			<h3 className="text-xs font-semibold uppercase tracking-wide">{title}</h3>
+			<h3 className="text-xs font-semibold tracking-wide uppercase">{title}</h3>
 			{children}
 		</div>
 	)
@@ -206,6 +208,8 @@ export function Bir1604FFormModal({
 	readOnly = false,
 	previewSource,
 	previewError,
+	blankPreviewSource,
+	onReloadPreview,
 }: Props) {
 	const [fullscreen, setFullscreen] = useState(false)
 	const initialFocusRef = useRef<HTMLSpanElement>(null)
@@ -1012,14 +1016,22 @@ export function Bir1604FFormModal({
 											values.
 										</CardDescription>
 									</div>
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										onClick={() => setFullscreen(true)}
-									>
-										Fullscreen
-									</Button>
+									<div className="flex flex-wrap gap-2">
+										{onReloadPreview ? (
+											<Button type="button" variant="outline" size="sm" onClick={onReloadPreview}>
+												Reload PDF preview
+											</Button>
+										) : null}
+										<Button
+											type="button"
+											variant="outline"
+											size="sm"
+											onClick={() => setFullscreen(true)}
+											disabled={!previewSource}
+										>
+											Fullscreen
+										</Button>
+									</div>
 								</CardHeader>
 								<CardContent>
 									{previewError ? (
@@ -1028,11 +1040,19 @@ export function Bir1604FFormModal({
 										</div>
 									) : null}
 									<div className="overflow-hidden rounded-lg border bg-white">
-										<iframe
-											title="BIR Form 1604-F PDF preview"
-											src={previewSource}
-											className="h-[70vh] min-h-[680px] w-full"
-										/>
+										{previewSource ? (
+											<iframe
+												title="BIR Form 1604-F PDF preview"
+												src={previewSource}
+												className="h-[70vh] min-h-[680px] w-full"
+											/>
+										) : (
+											<p role="status" className="text-muted-foreground p-6 text-sm">
+												{previewError
+													? "Reload the PDF preview to try again."
+													: "Loading the official PDF template…"}
+											</p>
+										)}
 									</div>
 								</CardContent>
 							</Card>
@@ -1040,13 +1060,15 @@ export function Bir1604FFormModal({
 					</div>
 
 					<DialogFooter className="bg-background shrink-0 border-t px-4 py-3 sm:px-6">
-						<a
-							href={BIR_1604_F_TEMPLATE_URL}
-							download
-							className="border-border bg-background hover:bg-muted inline-flex h-8 items-center justify-center rounded-lg border px-2.5 text-sm font-medium transition"
-						>
-							Download Blank PDF
-						</a>
+						{blankPreviewSource !== "" ? (
+							<a
+								href={blankPreviewSource ?? BIR_1604_F_TEMPLATE_URL}
+								download
+								className="border-border bg-background hover:bg-muted inline-flex h-8 items-center justify-center rounded-lg border px-2.5 text-sm font-medium transition"
+							>
+								Download Blank PDF
+							</a>
+						) : null}
 						<Button
 							type="button"
 							variant="outline"

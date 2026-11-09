@@ -1,11 +1,11 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
-import { and, asc, desc, eq, ilike, inArray, or } from "drizzle-orm"
+import { and, asc, desc, eq, ilike, inArray, lte, or } from "drizzle-orm"
 import PDFDocument from "pdfkit"
 
 import { createDBClient } from "@repo/db/client"
 import {
 	auditLogs,
-	companies,
+	chartOfAccounts,
 	financeChartAccounts,
 	glJournalEntries,
 	glJournalEntryLines,
@@ -18,6 +18,8 @@ import {
 
 import { getWorkspaceActor } from "@/common/security/workspace-context"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
+
+import { calculateBalances, cents, money } from "./trial-balance.calculation"
 
 type TrialBalanceRunSummary = V1Outputs["trialBalance"]["list"][number]
 type TrialBalanceRunDetail = V1Outputs["trialBalance"]["get"]
@@ -35,17 +37,6 @@ type TrialBalanceRunRow = typeof trialBalanceRuns.$inferSelect
 type TrialBalanceLineRow = typeof trialBalanceRunLines.$inferSelect
 type TrialBalanceAnnotationRow = typeof trialBalanceAnnotations.$inferSelect
 type PeriodRow = typeof glPeriods.$inferSelect
-
-type AccountAccumulator = {
-	accountId: number | null
-	accountCode: string
-	accountName: string
-	classification: string | null
-	normalBalance: "debit" | "credit" | null
-	beginningNet: number
-	periodDebit: number
-	periodCredit: number
-}
 
 type TrialBalanceLineSnapshot = {
 	lineNo: number
@@ -73,19 +64,8 @@ type TrialBalanceCalculation = {
 	sourceLineCount: number
 }
 
-const BALANCE_TOLERANCE = 0.009
-
-function toNumber(value: string | number | null | undefined) {
-	const parsed = Number(value ?? 0)
-	return Number.isFinite(parsed) ? parsed : 0
-}
-
-function round2(value: number) {
-	return Math.round((value + Number.EPSILON) * 100) / 100
-}
-
 function toMoney(value: string | number | null | undefined) {
-	return round2(toNumber(value)).toFixed(2)
+	return money(cents(String(value ?? "0")))
 }
 
 function toTimestamp(value: Date | null | undefined) {
@@ -93,7 +73,7 @@ function toTimestamp(value: Date | null | undefined) {
 }
 
 function toDateString(value: Date) {
-	return value.toISOString().slice(0, 10)
+	return new Date(value.getTime() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10)
 }
 
 function normalizeStatus(value: string): TrialBalanceRunSummary["status"] {
@@ -108,20 +88,6 @@ function normalizeMode(value: string): TrialBalanceRunSummary["mode"] {
 function normalizeExportFormat(value: string | null): TrialBalanceRunSummary["exportFormat"] {
 	if (value === "csv" || value === "pdf") return value
 	return null
-}
-
-function inferNormalBalance(classification: string | null): "debit" | "credit" | null {
-	const normalized = classification?.trim().toLowerCase()
-	if (!normalized) return null
-	if (["asset", "expense"].includes(normalized)) return "debit"
-	if (["liability", "equity", "income", "revenue"].includes(normalized)) return "credit"
-	return null
-}
-
-function sideForAmount(value: number): "debit" | "credit" | "zero" {
-	if (value > BALANCE_TOLERANCE) return "debit"
-	if (value < -BALANCE_TOLERANCE) return "credit"
-	return "zero"
 }
 
 function csvValue(value: string | number | null | undefined) {
@@ -425,133 +391,86 @@ export class TrialBalanceService {
 		}
 	}
 
-	private async calculateTrialBalance(
-		period: PeriodRow,
-		companyId: string
-	): Promise<TrialBalanceCalculation> {
-		const periodRows = await this.db
-			.select()
-			.from(glPeriods)
-			.where(and(eq(glPeriods.companyId, companyId), eq(glPeriods.fiscalYear, period.fiscalYear)))
-			.orderBy(asc(glPeriods.periodNo))
-		const periodNoByLabel = new Map(periodRows.map(row => [row.label, row.periodNo] as const))
-
-		const rows = await this.db
+	/** Shared date basis includes posted opening entries and all prior-year movements. */
+	async ledgerRows(
+		companyId: string,
+		cutoff: Date,
+		db: Pick<ReturnType<typeof createDBClient>, "select"> = this.db
+	) {
+		return db
 			.select({
+				primaryAccountId: chartOfAccounts.id,
+				lineId: glJournalEntryLines.id,
 				entryId: glJournalEntries.id,
-				period: glJournalEntries.period,
+				entryDate: glJournalEntries.entryDate,
+				referenceNo: glJournalEntries.referenceNo,
+				description: glJournalEntries.description,
+				sourceModule: glJournalEntries.sourceModule,
+				sourceDocumentType: glJournalEntries.sourceDocumentType,
 				accountId: glJournalEntryLines.accountId,
 				accountCode: financeChartAccounts.accountCode,
-				accountName: financeChartAccounts.title,
-				classification: financeChartAccounts.classification,
-				normalBalance: financeChartAccounts.normalBalance,
+				accountName: chartOfAccounts.accountName,
+				classification: chartOfAccounts.accountType,
+				normalBalance: chartOfAccounts.normalBalance,
 				debitAmount: glJournalEntryLines.debitAmount,
 				creditAmount: glJournalEntryLines.creditAmount,
 			})
 			.from(glJournalEntryLines)
 			.innerJoin(glJournalEntries, eq(glJournalEntryLines.entryId, glJournalEntries.id))
 			.leftJoin(financeChartAccounts, eq(glJournalEntryLines.accountId, financeChartAccounts.id))
+			.leftJoin(
+				chartOfAccounts,
+				and(
+					eq(chartOfAccounts.companyId, glJournalEntries.companyId),
+					eq(chartOfAccounts.accountCode, financeChartAccounts.accountCode)
+				)
+			)
 			.where(
 				and(
 					eq(glJournalEntries.companyId, companyId),
 					inArray(glJournalEntries.status, ["Posted", "Reversed"]),
-					eq(glJournalEntries.fiscalYear, period.fiscalYear)
+					lte(glJournalEntries.entryDate, cutoff)
 				)
 			)
-			.orderBy(asc(financeChartAccounts.accountCode), asc(glJournalEntryLines.lineNo))
+			.orderBy(
+				asc(glJournalEntries.entryDate),
+				asc(glJournalEntries.id),
+				asc(glJournalEntryLines.lineNo)
+			)
+	}
 
-		const accountMap = new Map<string, AccountAccumulator>()
-		const sourceEntryIds = new Set<number>()
-		let sourceLineCount = 0
-
-		for (const row of rows) {
-			const rowPeriodNo = periodNoByLabel.get(row.period)
-			if (!rowPeriodNo || rowPeriodNo > period.periodNo) continue
-
-			const key = row.accountId
-				? `account:${row.accountId}`
-				: `entry:${row.entryId}:${row.accountCode ?? "unknown"}`
-			const current = accountMap.get(key) ?? {
-				accountId: row.accountId,
+	private async calculateTrialBalance(
+		period: PeriodRow,
+		companyId: string
+	): Promise<TrialBalanceCalculation> {
+		const range = this.periodDateRange(period)
+		const [accounts, rows] = await Promise.all([
+			this.db
+				.select({
+					accountId: financeChartAccounts.id,
+					accountCode: chartOfAccounts.accountCode,
+					accountName: chartOfAccounts.accountName,
+					classification: chartOfAccounts.accountType,
+					normalBalance: chartOfAccounts.normalBalance,
+				})
+				.from(chartOfAccounts)
+				.leftJoin(
+					financeChartAccounts,
+					eq(financeChartAccounts.accountCode, chartOfAccounts.accountCode)
+				)
+				.where(eq(chartOfAccounts.companyId, companyId)),
+			this.ledgerRows(companyId, range.end),
+		])
+		return calculateBalances(
+			accounts,
+			rows.map(row => ({
+				...row,
 				accountCode: row.accountCode ?? "UNKNOWN",
-				accountName: row.accountName ?? "Unknown account",
-				classification: row.classification,
-				normalBalance: row.normalBalance ?? inferNormalBalance(row.classification),
-				beginningNet: 0,
-				periodDebit: 0,
-				periodCredit: 0,
-			}
-
-			const debit = toNumber(row.debitAmount)
-			const credit = toNumber(row.creditAmount)
-			if (rowPeriodNo < period.periodNo) {
-				current.beginningNet += debit - credit
-			}
-			if (rowPeriodNo === period.periodNo) {
-				current.periodDebit += debit
-				current.periodCredit += credit
-				sourceEntryIds.add(row.entryId)
-				sourceLineCount += 1
-			}
-
-			accountMap.set(key, current)
-		}
-
-		const lines = Array.from(accountMap.values())
-			.map(account => {
-				const beginningNet = round2(account.beginningNet)
-				const endingNet = round2(account.beginningNet + account.periodDebit - account.periodCredit)
-				const endingDebit = endingNet > BALANCE_TOLERANCE ? endingNet : 0
-				const endingCredit = endingNet < -BALANCE_TOLERANCE ? Math.abs(endingNet) : 0
-
-				return {
-					lineNo: 0,
-					accountId: account.accountId,
-					accountCode: account.accountCode,
-					accountName: account.accountName,
-					classification: account.classification,
-					normalBalance: account.normalBalance,
-					beginningBalance: toMoney(Math.abs(beginningNet)),
-					beginningBalanceSide: sideForAmount(beginningNet),
-					periodDebit: toMoney(account.periodDebit),
-					periodCredit: toMoney(account.periodCredit),
-					endingDebit: toMoney(endingDebit),
-					endingCredit: toMoney(endingCredit),
-					variance: toMoney(endingDebit - endingCredit),
-				}
-			})
-			.filter(line => {
-				return (
-					toNumber(line.beginningBalance) > 0 ||
-					toNumber(line.periodDebit) > 0 ||
-					toNumber(line.periodCredit) > 0 ||
-					toNumber(line.endingDebit) > 0 ||
-					toNumber(line.endingCredit) > 0
-				)
-			})
-			.sort((left, right) =>
-				left.accountCode.localeCompare(right.accountCode, undefined, { numeric: true })
-			)
-			.map((line, index) => ({ ...line, lineNo: index + 1 }))
-
-		const totals = lines.reduce(
-			(sum, line) => ({
-				debit: sum.debit + toNumber(line.endingDebit),
-				credit: sum.credit + toNumber(line.endingCredit),
-			}),
-			{ debit: 0, credit: 0 }
+				accountName: row.accountName ?? "Unmapped company COA account",
+			})),
+			range.start,
+			range.end
 		)
-		const variance = round2(totals.debit - totals.credit)
-
-		return {
-			lines,
-			totalDebit: toMoney(totals.debit),
-			totalCredit: toMoney(totals.credit),
-			variance: toMoney(variance),
-			isBalanced: Math.abs(variance) <= BALANCE_TOLERANCE,
-			sourceEntryCount: sourceEntryIds.size,
-			sourceLineCount,
-		}
 	}
 
 	private async hydrateRun(row: TrialBalanceRunRow): Promise<TrialBalanceRunDetail> {
@@ -681,15 +600,6 @@ export class TrialBalanceService {
 				return actor.companyId
 			}
 		}
-		if (preferredId?.trim()) {
-			const [existing] = await this.db
-				.select({ id: companies.id })
-				.from(companies)
-				.where(eq(companies.id, preferredId.trim()))
-				.limit(1)
-			if (existing) return existing.id
-			throw new NotFoundException(`Company ${preferredId.trim()} not found.`)
-		}
 
 		throw new BadRequestException("The active user is not assigned to a company workspace.")
 	}
@@ -736,8 +646,8 @@ export class TrialBalanceService {
 		const year = Number(period.fiscalYear)
 		const safeYear = Number.isFinite(year) ? year : new Date().getFullYear()
 		const monthIndex = Math.min(Math.max(period.periodNo, 1), 12) - 1
-		const start = new Date(Date.UTC(safeYear, monthIndex, 1, 0, 0, 0, 0))
-		const end = new Date(Date.UTC(safeYear, monthIndex + 1, 0, 23, 59, 59, 999))
+		const start = new Date(Date.UTC(safeYear, monthIndex, 1) - 8 * 60 * 60 * 1000)
+		const end = new Date(Date.UTC(safeYear, monthIndex + 1, 1) - 8 * 60 * 60 * 1000 - 1)
 		return { start, end }
 	}
 

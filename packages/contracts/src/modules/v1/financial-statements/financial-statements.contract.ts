@@ -7,12 +7,16 @@ import {
 	CreateFinancialStatementAnnotationSchema,
 	ExportFinancialStatementRunSchema,
 	FinancialStatementAnnotationSchema,
+	FinancialStatementDocumentArtifactSchema,
 	FinancialStatementExportSchema,
+	FinancialStatementPreviewSchema,
 	FinancialStatementRunDetailSchema,
 	FinancialStatementRunIdSchema,
 	FinancialStatementRunSummarySchema,
 	GenerateFinancialStatementRunSchema,
 	ListFinancialStatementRunsSchema,
+	PreviewFinancialStatementDocumentSchema,
+	PreviewFinancialStatementRunSchema,
 	ReopenFinancialStatementRunSchema,
 	ReviewFinancialStatementRunSchema,
 } from "./financial-statements.schema.js"
@@ -47,6 +51,24 @@ export const financialStatementsContract = {
 		})
 		.input(GenerateFinancialStatementRunSchema)
 		.output(FinancialStatementRunDetailSchema),
+	preview: oc
+		.route({
+			method: "POST",
+			path: "/financial-statements/preview",
+			summary: "Preview a financial statement from posted ledger balances without saving",
+			tags: [FINANCIAL_STATEMENTS_TAG],
+		})
+		.input(PreviewFinancialStatementRunSchema)
+		.output(FinancialStatementPreviewSchema),
+	previewDocument: oc
+		.route({
+			method: "POST",
+			path: "/financial-statements/preview-document",
+			summary: "Preview a PDF or Excel financial statement document without saving a run",
+			tags: [FINANCIAL_STATEMENTS_TAG],
+		})
+		.input(PreviewFinancialStatementDocumentSchema)
+		.output(FinancialStatementDocumentArtifactSchema),
 	review: oc
 		.route({
 			method: "POST",
@@ -60,7 +82,8 @@ export const financialStatementsContract = {
 		.route({
 			method: "POST",
 			path: "/financial-statements/runs/{id}/approve",
-			summary: "Approve a reviewed financial statement (blocked when trial balance is out of balance)",
+			summary:
+				"Approve a reviewed financial statement (blocked when trial balance is out of balance)",
 			tags: [FINANCIAL_STATEMENTS_TAG],
 		})
 		.input(ApproveFinancialStatementRunSchema)
@@ -96,7 +119,16 @@ export const financialStatementsContract = {
 		.route({
 			method: "POST",
 			path: "/financial-statements/runs/{id}/export",
-			summary: "Export an approved financial statement",
+			summary: "Export a financial statement as Excel or PDF",
+			tags: [FINANCIAL_STATEMENTS_TAG],
+		})
+		.input(ExportFinancialStatementRunSchema)
+		.output(FinancialStatementExportSchema),
+	previewExport: oc
+		.route({
+			method: "POST",
+			path: "/financial-statements/runs/{id}/export-preview",
+			summary: "Preview an Excel or PDF export without changing statement status",
 			tags: [FINANCIAL_STATEMENTS_TAG],
 		})
 		.input(ExportFinancialStatementRunSchema)

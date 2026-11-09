@@ -505,6 +505,8 @@ export class CanonicalPostingService {
 						accountType: chartOfAccounts.accountType,
 						normalBalance: chartOfAccounts.normalBalance,
 						isActive: chartOfAccounts.isActive,
+						isPostingAccount: chartOfAccounts.isPostingAccount,
+						status: chartOfAccounts.status,
 					})
 					.from(chartOfAccounts)
 					.where(inArray(chartOfAccounts.id, ids))
@@ -517,7 +519,12 @@ export class CanonicalPostingService {
 			throw new BadRequestException("A primary posting account is unavailable.")
 
 		for (const row of primaryRows as Array<(typeof chartOfAccounts)["$inferSelect"]>) {
-			if (row.companyId !== companyId || !row.isActive) {
+			if (
+				row.companyId !== companyId ||
+				!row.isActive ||
+				!row.isPostingAccount ||
+				(row.status !== null && row.status !== undefined && row.status !== "active")
+			) {
 				throw new BadRequestException(
 					`Account ${row.accountCode} is not an active posting account for this company.`
 				)
@@ -534,7 +541,16 @@ export class CanonicalPostingService {
 					eq(chartOfAccounts.isPostingAccount, true)
 				)
 			)
-		const ownedCodes = new Set(companyRows.map(row => row.accountCode))
+		const ownedCodes = new Set(
+			companyRows
+				.filter(
+					row =>
+						row.isActive &&
+						row.isPostingAccount &&
+						(row.status === null || row.status === undefined || row.status === "active")
+				)
+				.map(row => row.accountCode)
+		)
 		const resolvedLines = lines.map(line => {
 			const accountCode =
 				line.accountCode?.trim() || primaryById.get(line.primaryAccountId ?? -1)?.accountCode

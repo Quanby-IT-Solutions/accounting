@@ -6,6 +6,7 @@ import type {
 import {
 	INVOICE_OCR_FIELD_ALIASES,
 	invoiceOcrFieldEntry,
+	invoiceOcrLineReviewMessages,
 	invoiceOcrLines,
 	normalizeInvoiceOcrLabel,
 	parseInvoiceOcrNumber,
@@ -39,6 +40,8 @@ export function isInvoiceOcrReadyForAutoApply(result: SourceDocumentOcrResult): 
 		invoiceOcrFieldEntry(result, ...INVOICE_OCR_FIELD_ALIASES.total_amount_due)?.value
 	)
 	const lines = invoiceOcrLines(result)
+	if (invoiceOcrLineReviewMessages(result, result.documentType === "purchase-invoices").length)
+		return false
 	if (
 		total === null ||
 		total < 0 ||
@@ -53,7 +56,7 @@ export function isInvoiceOcrReadyForAutoApply(result: SourceDocumentOcrResult): 
 	)
 		return false
 	return !result.warnings.some(warning =>
-		/low[- ](?:recognition[- ]?)?confidence|multiple values|conflict|illegible|unreadable|unlabelled table|does not (?:match|reconcile)|do not (?:match|reconcile)/i.test(
+		/low[- ](?:recognition[- ]?)?confidence|multiple values|conflict|illegible|unreadable|unlabelled table|does not (?:match|reconcile)|do not (?:match|reconcile)|line-item cells are incomplete|ambiguous characters|percentage was recognized under an amount/i.test(
 			warning
 		)
 	)

@@ -16,8 +16,13 @@ export interface AppRoutePathValidator extends z.ZodType<AppRoutePath, AppRouteP
 export const AppRoutePathSchema: AppRoutePathValidator = z.enum(APP_ROUTE_PATHS)
 
 export const UserStatusSchema = z.enum(["active", "inactive"])
+const ClientWorkspaceIdsSchema = z
+	.array(z.string().trim().min(1).max(200))
+	.max(200)
+	.refine(ids => new Set(ids).size === ids.length, "Select each client only once.")
 
 export const CreateUserSchema = z.object({
+	clientWorkspaceIds: ClientWorkspaceIdsSchema.optional(),
 	companyId: z.string().uuid().optional(),
 	isAdmin: z.boolean().default(false),
 	email: EmailSchema,
@@ -42,6 +47,7 @@ export const CreateUserSchema = z.object({
 })
 
 export const UpdateUserSchema = z.object({
+	clientWorkspaceIds: ClientWorkspaceIdsSchema.optional(),
 	id: z.string(),
 	companyId: z.string().uuid().optional(),
 	isAdmin: z.boolean().optional(),
@@ -76,6 +82,18 @@ export const UserIdSchema = z.object({
 })
 
 export const UserSchema = z.object({
+	clientWorkspaceIds: z.array(z.string()).default([]),
+	clientWorkspaces: z
+		.array(
+			z.object({
+				id: z.string(),
+				name: z.string(),
+				tradeName: z.string(),
+				role: z.literal("accountant"),
+				workspaceStatus: z.enum(["active", "archived"]),
+			})
+		)
+		.default([]),
 	id: z.string(),
 	companyId: z.string().min(1).nullable(),
 	isAdmin: z.boolean(),

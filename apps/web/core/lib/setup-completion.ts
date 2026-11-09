@@ -1,4 +1,5 @@
 import { cache } from "react"
+import { unstable_rethrow } from "next/navigation"
 
 import { getCookieHeader } from "@/core/lib/cookie-utils"
 import {
@@ -85,6 +86,7 @@ export async function loadSetupCompletionState(identity?: {
 			? { ...state, ...normalizeSetupProgress(state) }
 			: INCOMPLETE_STATE
 	} catch (error) {
+		unstable_rethrow(error)
 		console.error("[setup-completion] Failed to load setup completion state.", error)
 		return INCOMPLETE_STATE
 	}

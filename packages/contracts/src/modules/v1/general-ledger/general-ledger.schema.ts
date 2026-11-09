@@ -119,6 +119,8 @@ export const GlJournalEntryLineInputSchema = z.object({
 })
 
 export const ListGlJournalEntriesSchema = z.object({
+	/** Manual General Journal entries; "general" remains a compatibility alias. Omitted/all: complete GL. */
+	journalScope: z.enum(["all", "general", "manual"]).optional(),
 	status: GlJournalEntryStatusSchema.optional(),
 	search: z.string().optional(),
 	fiscalYear: z.string().optional(),

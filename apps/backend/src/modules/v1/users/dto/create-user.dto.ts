@@ -10,6 +10,11 @@ import {
 import { NewPasswordSchema } from "@repo/contracts/password-policy"
 
 const createUserSchema = z.object({
+	clientWorkspaceIds: z
+		.array(z.string().trim().min(1).max(200))
+		.max(200)
+		.refine(ids => new Set(ids).size === ids.length, "Select each client only once.")
+		.optional(),
 	companyId: z.string().uuid().optional(),
 	isAdmin: z.boolean().default(false),
 	email: z.string().trim().toLowerCase().email(),
