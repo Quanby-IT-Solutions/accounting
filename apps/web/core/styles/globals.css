@@ -669,6 +669,10 @@
 
 /* Keep the invoice camera and its controls inside the visible browser viewport. */
 [data-slot="dialog-content"][data-invoice-camera="true"] {
+	/* Reset the centered dialog utilities too: LightningCSS may fold translate:none. */
+	--tw-translate-x: 0px;
+	--tw-translate-y: 0px;
+	--tw-translate-z: 0px;
 	inset: 0;
 	width: 100vw;
 	height: 100dvh;
