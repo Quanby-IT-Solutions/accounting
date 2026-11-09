@@ -102,12 +102,39 @@ function user(id, overrides = {}) {
 	}
 }
 
+function loadUserHooks(queryClient) {
+	const mutation = options => options
+	return load("apps/web/features/users/api/users.hooks.ts", {
+		"@tanstack/react-query": {
+			useMutation: mutation,
+			useQuery: options => options,
+			useQueryClient: () => queryClient,
+		},
+		"@/services/orpc/client": {
+			orpc: {
+				users: {
+					key: () => ["users"],
+					list: {
+						queryOptions: options => ({
+							...options,
+							queryKey: [["users", "list"], { input: options.input }],
+						}),
+					},
+					create: { mutationOptions: mutation },
+					update: { mutationOptions: mutation },
+				},
+			},
+		},
+	})
+}
+
 function mount({
 	actor = user("owner"),
 	accounts = [user("staff")],
 	create,
 	update,
 	queryError,
+	invalidate,
 	workspaceState = {},
 } = {}) {
 	const contexts = new Map()
@@ -117,6 +144,7 @@ function mount({
 	const query = {
 		data: [actor, ...accounts],
 		isLoading: false,
+		isFetching: false,
 		isError: Boolean(queryError),
 		error: queryError,
 		refetch: async () => query,
@@ -166,16 +194,28 @@ function mount({
 			}
 		},
 	}
+	const userHooks = loadUserHooks({
+		setQueryData(key, updater) {
+			assert.deepEqual(clone(key), [["users", "list"], { input: {} }])
+			const next = updater(query.data)
+			if (next !== undefined) query.data = next
+		},
+		invalidateQueries: options => invalidate?.(options, query),
+	})
 	function mutation(kind, handler) {
+		const options =
+			kind === "create" ? userHooks.useCreateUserMutation() : userHooks.useUpdateUserMutation()
 		return {
 			isPending: false,
 			async mutateAsync(input) {
 				requests.push({ kind, input: clone(input) })
 				this.isPending = true
 				try {
-					return handler
+					const created = handler
 						? await handler(input)
 						: user(kind === "create" ? "created-user" : input.id, input)
+					await options.onSuccess(created)
+					return created
 				} finally {
 					this.isPending = false
 				}
@@ -214,16 +254,10 @@ function mount({
 			"@/features/client-workspaces/components/client-workspaces-provider": {
 				useClientWorkspaces: () => workspace,
 			},
-			"../components/record-pagination": {
-				RecordPagination: "RecordPagination",
-				useRecordPagination: records => ({
-					pageItems: records,
-					totalItems: records.length,
-					totalPages: 1,
-					page: 1,
-					pageSize: 10,
-				}),
-			},
+			"../components/record-pagination": load(
+				"apps/web/app/(site)/(workspace)/accounting/components/record-pagination.tsx",
+				{ react: hooks }
+			),
 		}
 	)
 	function expand(value, path) {
@@ -258,6 +292,35 @@ function mount({
 		requests,
 		query,
 		workspace,
+		filters() {
+			return {
+				search: nodes(tree).find(node => node.props?.id === "user-search").props.value,
+				role: nodes(tree).find(
+					node =>
+						node.type === "Select" &&
+						nodes(node).some(child => child.props?.id === "user-role-filter")
+				).props.value,
+				status: nodes(tree).find(
+					node =>
+						node.type === "Select" &&
+						nodes(node).some(child => child.props?.id === "user-status-filter")
+				).props.value,
+			}
+		},
+		setFilters({ search = "", role = "all", status = "all" }) {
+			nodes(tree)
+				.find(node => node.props?.id === "user-search")
+				.props.onChange({ target: { value: search } })
+			for (const [id, value] of [
+				["user-role-filter", role],
+				["user-status-filter", status],
+			])
+				nodes(tree)
+					.find(node => node.type === "Select" && nodes(node).some(child => child.props?.id === id))
+					.props.onValueChange(value)
+			render()
+			render()
+		},
 		dialog: () => nodes(tree).find(node => node.type === "Dialog" && node.props.open),
 		confirmation: () => nodes(tree).find(node => node.type === "AlertDialog" && node.props.open),
 		button(label, within = tree) {
@@ -1086,30 +1149,249 @@ test("unverified saved assignments remain read-only and are omitted from identit
 
 test("successful create/update invalidate client directory and member summaries", async () => {
 	const invalidated = []
-	const mutation = options => options
-	const hooks = load("apps/web/features/users/api/users.hooks.ts", {
-		"@tanstack/react-query": {
-			useMutation: mutation,
-			useQuery: options => options,
-			useQueryClient: () => ({ invalidateQueries: options => invalidated.push(options.queryKey) }),
-		},
-		"@/services/orpc/client": {
-			orpc: {
-				users: {
-					key: () => ["users"],
-					create: { mutationOptions: mutation },
-					update: { mutationOptions: mutation },
-				},
-			},
-		},
+	const hooks = loadUserHooks({
+		setQueryData: () => {},
+		invalidateQueries: options => invalidated.push(options.queryKey),
 	})
 	for (const makeMutation of [hooks.useCreateUserMutation, hooks.useUpdateUserMutation]) {
 		invalidated.length = 0
-		await makeMutation().onSuccess()
+		await makeMutation().onSuccess(user("created-user"))
 		assert.deepEqual(clone(invalidated), [
 			["users"],
 			["client-workspaces"],
 			["client-workspace-members"],
 		])
 	}
+})
+
+test("successful create clears every directory filter and shows the returned account", async () => {
+	const fixture = mount()
+	fixture.setFilters({ search: "unrelated old search", role: "admin", status: "inactive" })
+	assert.match(text(fixture.render()), /0 of 2 accounts match/)
+	fixture.openCreate()
+	fixture.fill()
+	await fixture.save()
+	fixture.render()
+	assert.deepEqual(fixture.filters(), { search: "", role: "all", status: "all" })
+	assert.equal(fixture.dialog(), undefined)
+	const rows = nodes(fixture.render(), true).filter(node => node.type === "TableRow" && node.key)
+	assert.match(text(rows[0]), /new.user@client.example/)
+	assert.match(text(fixture.render()), /3 of 3 accounts match/)
+	assert.equal(fixture.query.data[0].id, "created-user")
+})
+
+test("successful create returns a paginated directory to its first page", async () => {
+	const fixture = mount({
+		accounts: Array.from({ length: 15 }, (_, index) => user(`staff-${index}`)),
+	})
+	fixture.button("Next").props.onClick()
+	fixture.render()
+	assert.equal(fixture.button("Previous").props.disabled, false)
+	fixture.openCreate()
+	fixture.fill()
+	await fixture.save()
+	fixture.render()
+	fixture.render()
+	assert.equal(fixture.button("Previous").props.disabled, true)
+	const rows = nodes(fixture.render(), true).filter(node => node.type === "TableRow" && node.key)
+	assert.match(text(rows[0]), /new.user@client.example/)
+	assert.equal(rows.length, 10)
+})
+
+test("failed create preserves search, role and status filters", async () => {
+	const fixture = mount({
+		create: async () => {
+			throw new Error("Create rejected.")
+		},
+	})
+	const filters = { search: "prior search", role: "admin", status: "inactive" }
+	fixture.setFilters(filters)
+	fixture.openCreate()
+	fixture.fill()
+	await fixture.save()
+	fixture.render()
+	assert.deepEqual(fixture.filters(), filters)
+	assert.ok(fixture.dialog())
+	assert.equal(fixture.query.data.length, 2)
+	assert.ok(!fixture.messages.some(([kind]) => kind === "success"))
+})
+
+test("a committed account remains visible with a refresh-error banner rather than a save failure", async () => {
+	const fixture = mount({
+		invalidate: async (options, query) => {
+			if (options.queryKey[0] === "users") {
+				query.isError = true
+				query.error = new Error("Directory refresh is temporarily unavailable.")
+				throw query.error
+			}
+		},
+	})
+	fixture.setFilters({ search: "hidden", role: "admin", status: "inactive" })
+	fixture.openCreate()
+	fixture.fill()
+	await fixture.save()
+	const tree = fixture.render()
+	assert.equal(fixture.dialog(), undefined)
+	assert.match(text(tree), /new.user@client.example/)
+	assert.ok(
+		nodes(tree).some(
+			node =>
+				node.props?.role === "alert" &&
+				text(node).includes("Directory refresh is temporarily unavailable.")
+		)
+	)
+	assert.ok(fixture.button("Try again"))
+	assert.ok(fixture.messages.some(([kind]) => kind === "success"))
+	assert.ok(!fixture.messages.some(([kind]) => kind === "error"))
+	assert.deepEqual(fixture.filters(), { search: "", role: "all", status: "all" })
+})
+
+test("directory refresh is explicit and count reflects filters without hiding the total", async () => {
+	const fixture = mount()
+	let refreshes = 0
+	fixture.query.refetch = async () => {
+		refreshes++
+		return fixture.query
+	}
+	fixture.setFilters({ search: "staff@client.example" })
+	assert.match(text(fixture.render()), /1 of 2 accounts match/)
+	fixture.button("Refresh users").props.onClick()
+	assert.equal(refreshes, 1)
+	assert.equal(fixture.filters().search, "staff@client.example")
+	fixture.query.isFetching = true
+	fixture.render()
+	assert.equal(fixture.button("Refresh users").props.disabled, true)
+})
+
+test("users queries refresh on revisit and window focus instead of retaining a fresh minute-old list", () => {
+	const hooks = loadUserHooks({})
+	for (const role of [undefined, "accountant"]) {
+		const query = hooks.useUsersQuery(role)
+		assert.deepEqual(clone(query.input), role ? { role } : {})
+		assert.equal(query.staleTime, 0)
+		assert.equal(query.refetchOnMount, "always")
+		assert.equal(query.refetchOnWindowFocus, "always")
+	}
+})
+
+function cachedUsers(initial) {
+	const entries = new Map(initial.map(([key, value]) => [JSON.stringify(key), value]))
+	const writes = [],
+		invalidated = []
+	return {
+		entries,
+		writes,
+		invalidated,
+		setQueryData(key, updater) {
+			writes.push(clone(key))
+			const cacheKey = JSON.stringify(key)
+			const next = updater(entries.get(cacheKey))
+			if (next !== undefined) entries.set(cacheKey, next)
+		},
+		invalidateQueries(options) {
+			invalidated.push(clone(options.queryKey))
+		},
+	}
+}
+const defaultUsersKey = [["users", "list"], { input: {} }]
+const accountantUsersKey = [["users", "list"], { input: { role: "accountant" } }]
+
+test("create inserts only the returned server record into the matching default list, newest first and deduplicated", async () => {
+	const prior = user("created-user", { name: "Old cached name" })
+	const roleCache = [user("staff")]
+	const queryClient = cachedUsers([
+		[defaultUsersKey, [user("owner"), prior, user("staff")]],
+		[accountantUsersKey, roleCache],
+	])
+	const hooks = loadUserHooks(queryClient)
+	const created = user("created-user", {
+		name: "Server confirmed name",
+		fullname: "Server confirmed full name",
+		username: "canonical-user",
+		createdAt: "2026-11-09T04:00:00Z",
+		clientWorkspaceIds: ["assigned-client"],
+	})
+	await hooks.useCreateUserMutation().onSuccess(created)
+	const cached = queryClient.entries.get(JSON.stringify(defaultUsersKey))
+	assert.equal(
+		cached[0],
+		created,
+		"retain the actual returned record without constructing defaults"
+	)
+	assert.deepEqual(clone(cached.map(row => row.id)), ["created-user", "owner", "staff"])
+	assert.equal(queryClient.entries.get(JSON.stringify(accountantUsersKey)), roleCache)
+	assert.deepEqual(queryClient.writes, [defaultUsersKey])
+	const newer = user("newer")
+	await hooks.useCreateUserMutation().onSuccess(newer)
+	assert.deepEqual(
+		clone(queryClient.entries.get(JSON.stringify(defaultUsersKey)).map(row => row.id)),
+		["newer", "created-user", "owner", "staff"]
+	)
+})
+
+test("a late company-A create cannot enter the current company-B default list or any role cache", async () => {
+	const companyB = [
+		user("owner-b", { companyId: "company-b" }),
+		user("staff-b", { companyId: "company-b" }),
+	]
+	const companyA = [user("staff-a", { companyId: "company-a" })]
+	const queryClient = cachedUsers([
+		[defaultUsersKey, companyB],
+		[accountantUsersKey, companyA],
+	])
+	await loadUserHooks(queryClient)
+		.useCreateUserMutation()
+		.onSuccess(user("late-a", { companyId: "company-a" }))
+	assert.equal(queryClient.entries.get(JSON.stringify(defaultUsersKey)), companyB)
+	assert.equal(queryClient.entries.get(JSON.stringify(accountantUsersKey)), companyA)
+	assert.ok([...queryClient.entries.values()].every(rows => !rows.some(row => row.id === "late-a")))
+	assert.deepEqual(queryClient.invalidated, [
+		["users"],
+		["client-workspaces"],
+		["client-workspace-members"],
+	])
+})
+
+test("create does not seed a missing, empty, unscoped or differently scoped default cache", async () => {
+	for (const current of [
+		undefined,
+		[],
+		[user("unscoped", { companyId: null })],
+		[user("other", { companyId: "other-company" })],
+	]) {
+		const queryClient = cachedUsers(current === undefined ? [] : [[defaultUsersKey, current]])
+		await loadUserHooks(queryClient).useCreateUserMutation().onSuccess(user("created-user"))
+		assert.equal(queryClient.entries.get(JSON.stringify(defaultUsersKey)), current)
+		assert.equal(queryClient.invalidated.length, 3)
+	}
+	const current = [user("owner")]
+	const queryClient = cachedUsers([[defaultUsersKey, current]])
+	await loadUserHooks(queryClient)
+		.useCreateUserMutation()
+		.onSuccess(user("unscoped-create", { companyId: null }))
+	assert.equal(queryClient.entries.get(JSON.stringify(defaultUsersKey)), current)
+})
+
+test("create publishes its scoped result immediately and awaits invalidations without rejecting a committed save", async () => {
+	const pending = deferred()
+	const queryClient = cachedUsers([[defaultUsersKey, [user("owner")]]])
+	queryClient.invalidateQueries = options =>
+		options.queryKey[0] === "users"
+			? pending.promise
+			: Promise.reject(new Error("Related summary refresh failed."))
+	const created = user("created-user")
+	let finished = false
+	const operation = loadUserHooks(queryClient)
+		.useCreateUserMutation()
+		.onSuccess(created)
+		.then(() => {
+			finished = true
+		})
+	await settle()
+	assert.equal(queryClient.entries.get(JSON.stringify(defaultUsersKey))[0], created)
+	assert.equal(finished, false, "the mutation must await the directory refresh")
+	pending.reject(new Error("Directory refresh failed."))
+	await operation
+	assert.equal(finished, true)
+	assert.equal(queryClient.entries.get(JSON.stringify(defaultUsersKey))[0], created)
 })

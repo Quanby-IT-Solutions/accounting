@@ -1,6 +1,13 @@
 import { PgDialect } from "drizzle-orm/pg-core"
 
-import { accounts, passwordHistory, securityEvents, sessions, users } from "@repo/db/schema"
+import {
+	accounts,
+	passwordHistory,
+	securityEvents,
+	sessions,
+	userPageAccess,
+	users,
+} from "@repo/db/schema"
 
 import { requireCurrentActor, requireHomeActor } from "@/common/security/actor-policy"
 
@@ -367,6 +374,76 @@ describe("company Admin and Accountant hierarchy", () => {
 		expect(query.sql).toContain('"users"."company_id"')
 		expect(query.params).toContain("company-a")
 	})
+
+	it.each(["/accounting/bir-reports", "/accounting/unknown-retired-page"])(
+		"keeps new and legacy company accounts visible when a stored redirect is retired: %s",
+		async restrictedRedirectPath => {
+			const { service, writes } = fixture()
+			const legacy = { ...accountant, id: "legacy-user", restrictedRedirectPath }
+			const newlyCreated = {
+				...accountant,
+				id: "new-user",
+				name: "New company account",
+				restrictedRedirectPath: "/accounting/sales-invoice",
+			}
+			service.hydratePageAccess = (UsersService.prototype as any).hydratePageAccess.bind(service)
+			service.findAll = jest.fn()
+			let companyPredicate: unknown
+			service.db.select = jest.fn(() => ({
+				from: (table: unknown) => {
+					const rows =
+						table === users
+							? [newlyCreated, legacy]
+							: table === userPageAccess
+								? [
+										{ userId: legacy.id, routePath: "/dashboard" },
+										{ userId: legacy.id, routePath: restrictedRedirectPath },
+										{ userId: newlyCreated.id, routePath: "/dashboard" },
+										{ userId: newlyCreated.id, routePath: "/accounting/sales-invoice" },
+									]
+								: []
+					const query: any = {
+						where: (condition: unknown) => {
+							if (table === users) companyPredicate = condition
+							return query
+						},
+						innerJoin: () => query,
+						orderBy: async () => rows,
+						then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(rows).then(resolve),
+					}
+					return query
+				},
+			}))
+			const result = await service.listForActor(admin.id)
+			expect(result.map((user: { id: string }) => user.id)).toEqual([newlyCreated.id, legacy.id])
+			expect(result[0]).toMatchObject({ restrictedRedirectPath: "/accounting/sales-invoice" })
+			expect(result[1]).toMatchObject({
+				restrictedRedirectPath: "/dashboard",
+				allowedRoutes: ["/dashboard"],
+			})
+			expect(legacy.restrictedRedirectPath).toBe(restrictedRedirectPath)
+			const query = new PgDialect().sqlToQuery(companyPredicate as never)
+			expect(query.sql).toContain('"users"."company_id"')
+			expect(query.params).toEqual(["company-a"])
+			expect(service.findAll).not.toHaveBeenCalled()
+			expect(writes).toEqual([])
+		}
+	)
+
+	it.each(["create", "update"])(
+		"still rejects a retired redirect supplied to %s before writes",
+		async operation => {
+			const { service, writes } = fixture()
+			const input = { restrictedRedirectPath: "/accounting/bir-reports" }
+			const result =
+				operation === "create"
+					? service.create({ ...createInput, ...input }, admin.id)
+					: service.update(accountant.id, input, admin.id)
+			await expect(result).rejects.toThrow("Unknown route path")
+			expect(service.db.transaction).not.toHaveBeenCalled()
+			expect(writes).toEqual([])
+		}
+	)
 
 	it("an Accountant sees only their own user record", async () => {
 		const { service } = fixture(accountant)

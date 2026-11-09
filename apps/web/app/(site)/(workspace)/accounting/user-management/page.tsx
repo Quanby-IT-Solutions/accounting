@@ -412,6 +412,9 @@ export default function UserManagementPage() {
 					restrictedRedirectPath,
 					...clientAssignmentInput,
 				})
+				setSearch("")
+				setStatusFilter("all")
+				setRoleFilter("all")
 				toast.success("Account created. The temporary password must be changed at first sign-in.")
 			} else {
 				await updateMutation.mutateAsync({
@@ -472,15 +475,27 @@ export default function UserManagementPage() {
 			title="User Management"
 			description="Manage your team, sign-in status, and access to the company workspace."
 			headerChildren={
-				<Button
-					size="sm"
-					className="w-full gap-1.5 sm:w-auto"
-					onClick={openCreateDialog}
-					disabled={!canCreateUsers || busy || usersQuery.isLoading || usersQuery.isError}
-				>
-					<HugeiconsIcon icon={Add01Icon} className="size-4" />
-					Create Account
-				</Button>
+				<div className="flex w-full flex-wrap gap-2 sm:w-auto">
+					<Button
+						variant="outline"
+						size="sm"
+						className="flex-1 sm:flex-none"
+						onClick={() => void usersQuery.refetch()}
+						disabled={busy || usersQuery.isFetching}
+						aria-busy={usersQuery.isFetching}
+					>
+						Refresh users
+					</Button>
+					<Button
+						size="sm"
+						className="flex-1 gap-1.5 sm:flex-none"
+						onClick={openCreateDialog}
+						disabled={!canCreateUsers || busy || usersQuery.isLoading || usersQuery.isError}
+					>
+						<HugeiconsIcon icon={Add01Icon} className="size-4" />
+						Create Account
+					</Button>
+				</div>
 			}
 		>
 			<div className="space-y-4">
@@ -603,6 +618,11 @@ export default function UserManagementPage() {
 						</Select>
 					</div>
 				</div>
+				{!usersQuery.isLoading ? (
+					<p role="status" className="text-muted-foreground text-sm">
+						{filteredUsers.length} of {users.length} accounts match the current filters.
+					</p>
+				) : null}
 				<section
 					aria-label="Team directory"
 					className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs"

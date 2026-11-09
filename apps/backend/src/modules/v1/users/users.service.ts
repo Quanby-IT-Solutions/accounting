@@ -206,10 +206,10 @@ export class UsersService {
 								? storedRoutes
 								: [DASHBOARD_ROUTE]
 			)
-			const restrictedRedirectPath = this.normalizeRestrictedRedirectPath(
-				row.restrictedRedirectPath,
-				allowedRoutes
-			)
+			// Stored redirects can outlive retired pages. Reading an old account must
+			// not fail the entire list; new create/update inputs remain strict below.
+			const restrictedRedirectPath =
+				allowedRoutes.find(route => route === row.restrictedRedirectPath) ?? DASHBOARD_ROUTE
 			return {
 				...row,
 				clientWorkspaceIds: clientWorkspaces.map(client => client.id),

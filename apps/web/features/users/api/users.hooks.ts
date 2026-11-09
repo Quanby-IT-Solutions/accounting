@@ -15,7 +15,9 @@ export function useUsersQuery(role?: string) {
 	return useQuery(
 		orpc.users.list.queryOptions({
 			input: role ? { role: role as any } : {},
-			staleTime: 60 * 1000, // 1 minute
+			staleTime: 0,
+			refetchOnMount: "always",
+			refetchOnWindowFocus: "always",
 		})
 	)
 }
@@ -69,10 +71,19 @@ export function useCreateUserMutation() {
 
 	return useMutation(
 		orpc.users.create.mutationOptions({
-			onSuccess: () => {
-				queryClient.invalidateQueries({ queryKey: orpc.users.key() })
-				queryClient.invalidateQueries({ queryKey: ["client-workspaces"] })
-				queryClient.invalidateQueries({ queryKey: ["client-workspace-members"] })
+			onSuccess: async created => {
+				queryClient.setQueryData(orpc.users.list.queryOptions({ input: {} }).queryKey, current => {
+					// A workspace switch can finish before this create request returns.
+					if (!created.companyId || !current?.some(user => user.companyId === created.companyId))
+						return current
+					return [created, ...current.filter(user => user.id !== created.id)]
+				})
+				// The account is already committed; a refresh error belongs to the list query.
+				await Promise.allSettled([
+					queryClient.invalidateQueries({ queryKey: orpc.users.key() }),
+					queryClient.invalidateQueries({ queryKey: ["client-workspaces"] }),
+					queryClient.invalidateQueries({ queryKey: ["client-workspace-members"] }),
+				])
 			},
 		})
 	)
