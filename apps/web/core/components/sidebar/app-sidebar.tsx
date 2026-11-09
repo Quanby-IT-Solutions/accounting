@@ -188,7 +188,6 @@ function getQuanbySections(
 	const financialReports = [
 		takeModule("trial-balance", "Trial Balance"),
 		takeModule("financial-statements", "Financial Statements"),
-		takeModule("bir-reports", "Tax Returns"),
 		routeItem(
 			"2307 Withholding Tax - Sales",
 			"/accounting/bir-forms/2307-sales",
