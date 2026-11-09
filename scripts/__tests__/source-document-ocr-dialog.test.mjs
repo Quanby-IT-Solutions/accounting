@@ -628,3 +628,41 @@ test("retake aborts the current photo read and discards its late result", async 
 	assert.ok(f.button("Capture invoice"))
 	f.unmount()
 })
+
+test("failed explicit capture clears a cancelled automatic reading indicator", async () => {
+	const f = fixture({
+		capture: { promise: Promise.reject(new Error("Photo encoding failed. Try again.")) },
+	})
+	await f.camera()
+	f.scans[0].options.onStatus({ phase: "reading", message: "Reading invoice…" })
+	f.render()
+	f.press("Capture invoice")
+	await settle()
+	f.render()
+	assert.match(text(f.tree), /Photo encoding failed/)
+	assert.ok(!text(f.tree).includes("Looking for names"), "old automatic loading overlay must end")
+	assert.equal(f.button("Capture invoice").props.disabled, false)
+	assert.equal(f.requests.length, 0)
+	f.unmount()
+})
+
+test("upload after camera denial clears stale camera errors while the file is processed", async () => {
+	const response = deferred()
+	const f = fixture({
+		permission: { promise: Promise.reject(new DOMException("Denied", "NotAllowedError")) },
+		response: () => response.promise,
+	})
+	f.render()
+	f.press("Start camera")
+	f.render()
+	await settle()
+	f.render()
+	assert.match(text(f.tree), /Camera permission was denied/)
+	f.upload()
+	f.render()
+	assert.ok(!text(f.tree).includes("Camera permission was denied"))
+	assert.match(text(f.tree), /Reading invoice/)
+	response.resolve({ ok: true, json: async () => result() })
+	await settle()
+	f.unmount()
+})

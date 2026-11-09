@@ -435,6 +435,8 @@ export function SourceDocumentOcrDialog({
 		if (!next) return
 		cancelScan()
 		closeCamera()
+		setCameraError(null)
+		setCameraStatus(null)
 		setResult(null)
 		setError(null)
 		setIsLoading(false)
@@ -463,6 +465,7 @@ export function SourceDocumentOcrDialog({
 			const capturedRevision = revisionRef.current
 			captureRevisionRef.current = capturedRevision
 			setIsCapturing(true)
+			setIsLoading(false)
 			setCameraError(null)
 			const image = await captureCameraFrame(video, 1)
 			if (
