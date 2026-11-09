@@ -3,14 +3,12 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm"
 import { createDBClient } from "@repo/db/client"
 import { documentSeries } from "@repo/db/schema"
 
+import { getWorkspaceActor } from "@/common/security/workspace-context"
+
 import type { DataSession } from "./types"
 
 type SeriesDocType =
-	| "invoice"
-	| "sales_invoice"
-	| "service_invoice"
-	| "billing_invoice"
-	| "payment_receipt"
+	"invoice" | "sales_invoice" | "service_invoice" | "billing_invoice" | "payment_receipt"
 
 const VALID_DOC_TYPES: SeriesDocType[] = [
 	"invoice",
@@ -23,6 +21,8 @@ const VALID_DOC_TYPES: SeriesDocType[] = [
 type RawRow = Record<string, unknown>
 
 async function resolveCompanyId(userId: string): Promise<string | null> {
+	const scoped = getWorkspaceActor(userId)
+	if (scoped) return scoped.companyId
 	const db = createDBClient()
 	const result = await db.execute(sql`
 		SELECT company_id

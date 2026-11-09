@@ -226,7 +226,7 @@ test("malformed RDO, split RDO and future coverage remain explicit", () => {
 	const r = run("1701Q", "2026-07-01", "2026-09-30")
 	assert.equal(r.adjustedDueDate, "2026-11-16")
 	assert.ok(r.warnings.some(w => w.includes("Future deadline")))
-	assert.equal(r.checkedThrough, "2026-10-28")
+	assert.equal(r.checkedThrough, "2026-11-06")
 })
 test("deadline controller validates selectors and never forwards client-supplied company/RDO overrides", async () => {
 	const noop = () => () => {}
@@ -319,6 +319,39 @@ test("local holidays are exact scoped and do not become nationwide closures", ()
 		() => rules.nextNationalBusinessDay("2027-02-24", "filing", [], "cebu-province"),
 		/scope/
 	)
+})
+test("1701Q Q3 2026 rolls past the NCR summit holidays for both filing channels", () => {
+	for (const filingChannel of ["non_efps", "efps"]) {
+		for (const locality of ["ncr", "quezon-city", "manila-city"]) {
+			const result = run("1701Q", "2026-07-01", "2026-09-30", { filingChannel, locality })
+			assert.equal(result.baseDueDate, "2026-11-15")
+			assert.equal(result.adjustedDueDate, "2026-11-19")
+			const holidays = result.adjustments.filter(step => step.kind === "holiday")
+			assert.deepEqual(
+				Array.from(
+					holidays.filter(step => step.appliesTo === "filing"),
+					step => step.from
+				),
+				["2026-11-16", "2026-11-17", "2026-11-18"]
+			)
+			assert.ok(holidays.every(step => step.source.endsWith("/102893")))
+		}
+		for (const locality of [undefined, "cebu-city", "quezon-province", "aurora-province"])
+			assert.equal(
+				run("1701Q", "2026-07-01", "2026-09-30", { filingChannel, locality }).adjustedDueDate,
+				"2026-11-16"
+			)
+	}
+})
+test("the NCR summit closure is limited to the three proclaimed 2026 dates", () => {
+	for (const locality of ["ncr", "quezon-city", "manila-city"]) {
+		for (const day of ["2026-11-16", "2026-11-17", "2026-11-18"])
+			assert.equal(rules.nextNationalBusinessDay(day, "filing", [], locality), "2026-11-19")
+		for (const day of ["2026-11-19", "2027-11-16", "2027-11-17", "2027-11-18"])
+			assert.equal(rules.nextNationalBusinessDay(day, "filing", [], locality), day)
+	}
+	// Selecting the region does not assert a city-specific holiday.
+	assert.equal(rules.nextNationalBusinessDay("2026-06-24", "filing", [], "ncr"), "2026-06-24")
 })
 test("local preview never changes RDO relief or bypasses registration", () => {
 	const r = run("0619-E", "2026-07-01", "2026-07-31", {

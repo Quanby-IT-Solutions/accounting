@@ -7,6 +7,7 @@ import {
 	assertPlatformAdministrator,
 	isPlatformAdministrator,
 	requireCurrentActor,
+	requireHomeActor,
 } from "@/common/security/actor-policy"
 
 import { UsersService } from "./users.service"
@@ -59,6 +60,7 @@ jest.mock("@repo/contracts", () => ({
 jest.mock("@/common/security/actor-policy", () => ({
 	...jest.requireActual("@/common/security/actor-policy"),
 	requireCurrentActor: jest.fn(),
+	requireHomeActor: jest.fn(),
 	assertPlatformAdministrator: jest.fn(),
 	isPlatformAdministrator: jest.fn(() => false),
 }))
@@ -94,6 +96,7 @@ function fixture() {
 	target.persistPassword = jest.fn()
 	target.db = { transaction: jest.fn(async (callback: any) => callback({})) }
 	;(requireCurrentActor as jest.Mock).mockResolvedValue(owner)
+	;(requireHomeActor as jest.Mock).mockResolvedValue(owner)
 	;(isPlatformAdministrator as jest.Mock).mockReturnValue(false)
 	;(assertPlatformAdministrator as jest.Mock).mockRejectedValue(
 		new Error("Platform administrator required")
@@ -174,6 +177,19 @@ describe("authorized credential and signature changes", () => {
 			action: "self-service",
 		})
 	})
+	it("changes the home account password from a selected client without applying client ownership", async () => {
+		const s = fixture()
+		jest
+			.mocked(requireCurrentActor)
+			.mockResolvedValue({ ...owner, companyId: "client-a", workspaceRole: "viewer" } as never)
+		await s.resetPassword("a", "new-password", { actorId: "a", currentPassword: "correct" })
+		expect(requireHomeActor).toHaveBeenCalledWith("a", { allowPasswordChangeRequired: true })
+		expect(s.lockPasswordOwner).toHaveBeenCalledWith({}, "a", undefined)
+		expect(s.persistPassword).toHaveBeenCalledWith({}, owner, "new-hash", "old-hash", {
+			mustChangePassword: false,
+			keepSessionId: undefined,
+		})
+	})
 	it("does not report a failed reset after the credential transaction committed when notification fails", async () => {
 		const s = fixture()
 		s.emailService.sendPasswordResetEmail.mockRejectedValue(new Error("Mail unavailable"))
@@ -207,6 +223,9 @@ describe("authorized credential and signature changes", () => {
 	})
 	it("accepts an owned uploaded signature but rejects a foreign key or active image payload", async () => {
 		const s = fixture()
+		jest
+			.mocked(requireCurrentActor)
+			.mockResolvedValue({ ...owner, companyId: "client-a", workspaceRole: "viewer" } as never)
 		const key = "companies/company-a/users/a/signatures/12345678-1234-1234-1234-123456789abc.png"
 		const owned = `/upload/file?key=${encodeURIComponent(key)}`
 		s.db = {
@@ -214,6 +233,7 @@ describe("authorized credential and signature changes", () => {
 			insert: () => ({ values: jest.fn() }),
 		}
 		await expect(s.setEsign("a", owned, "a")).resolves.toEqual({ esign: owned })
+		expect(requireHomeActor).toHaveBeenCalledWith("a")
 		await expect(
 			s.setEsign(
 				"a",

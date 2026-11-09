@@ -6,6 +6,7 @@ import {
 	type ExecutionContext,
 } from "@nestjs/common"
 import type { Request, Response } from "express"
+import type { Observable } from "rxjs"
 
 import { APP_ROLES } from "@repo/contracts"
 
@@ -123,7 +124,7 @@ export class CollectionRealtimeInterceptor implements NestInterceptor {
 
 	constructor(private readonly realtime: RealtimeService) {}
 
-	intercept(context: ExecutionContext, next: CallHandler) {
+	intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
 		if (context.getType() !== "http") return next.handle()
 		const request = context.switchToHttp().getRequest<RealtimeRequest>()
 		const method = String(request.method ?? "").toUpperCase()

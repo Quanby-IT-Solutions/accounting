@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useRef, useState, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react"
 
 import { Button } from "@/core/components/ui/button"
 import {
@@ -42,6 +42,8 @@ import {
 } from "./1601-fq-model"
 import { BIR_1601_FQ_TEMPLATE_URL } from "./1601-fq-pdf"
 
+export const Bir1601FQGeneratedContext = createContext(false)
+
 type Bir1601FQFormModalProps = {
 	open: boolean
 	editing: boolean
@@ -82,6 +84,13 @@ function TextControl({
 	readOnly,
 	type = "text",
 }: TextControlProps) {
+	const generated = useContext(Bir1601FQGeneratedContext)
+	readOnly =
+		readOnly ||
+		(generated &&
+			/bir-1601-fq-(year|tin|rdo|agent-name|address|zip|contact|email|tax-relief|regular-|schedule-|first-remittance|second-remittance|previous-remittance)/.test(
+				id
+			))
 	const errorId = `${id}-error`
 	return (
 		<div className="space-y-1.5">
@@ -119,9 +128,11 @@ function Choice({
 	checked: boolean
 	onChange: (checked: boolean) => void
 }) {
+	const generated = useContext(Bir1601FQGeneratedContext)
 	return (
 		<label htmlFor={id} className="flex items-start gap-2 text-sm leading-5">
 			<Checkbox
+				disabled={generated && /bir-1601-fq-(quarter|amended|withheld|treaty)/.test(id)}
 				id={id}
 				aria-label={label}
 				checked={checked}
@@ -157,7 +168,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function PaymentRow({ title, children }: { title: string; children: ReactNode }) {
 	return (
 		<div className="bg-muted/20 space-y-3 rounded-lg border p-3">
-			<h3 className="text-xs font-semibold tracking-wide uppercase">{title}</h3>
+			<h3 className="text-xs font-semibold uppercase tracking-wide">{title}</h3>
 			{children}
 		</div>
 	)
@@ -198,6 +209,30 @@ export function Bir1601FQFormModal({
 	)
 
 	function setField<Key extends keyof Bir1601FQFormData>(key: Key, value: Bir1601FQFormData[Key]) {
+		if (
+			form.fqVersion === 1 &&
+			[
+				"year",
+				"quarter",
+				"amendedReturn",
+				"taxesWithheld",
+				"regularTaxRows",
+				"treatyScheduleRows",
+				"firstMonthRemittance",
+				"secondMonthRemittance",
+				"previouslyFiledRemittance",
+				"taxTreatyPayees",
+				"taxReliefSpecification",
+				"tin",
+				"withholdingAgentName",
+				"registeredAddress",
+				"zipCode",
+				"rdoCode",
+				"contactNumber",
+				"emailAddress",
+			].includes(key)
+		)
+			return
 		onFormChange({ ...form, [key]: value })
 	}
 
@@ -276,7 +311,7 @@ export function Bir1601FQFormModal({
 								<CardHeader>
 									<CardTitle>BIR Form No. 1601-FQ - Quarterly Remittance Return</CardTitle>
 									<CardDescription>
-										Fields below mirror the January 2018 BIR template.
+										Fields below mirror the September 2020 BIR template.
 									</CardDescription>
 								</CardHeader>
 								<CardContent className="space-y-6">
@@ -287,6 +322,26 @@ export function Bir1601FQFormModal({
 										</p>
 									) : null}
 									<fieldset disabled={readOnly || isSaving} className="min-w-0 space-y-6">
+										{form.fqVersion === 1 && (
+											<Section title="Generated source review">
+												<p className="text-muted-foreground text-sm">
+													Amounts come from the reviewed quarterly register. Correct sources and
+													refresh the draft to change them.
+												</p>
+												<TextControl
+													id="bir-1601-fq-last-name"
+													label="Withholding agent's last name (individuals only, page 2)"
+													value={form.pageTwoLastName ?? ""}
+													onChange={value => setField("pageTwoLastName", value)}
+												/>
+												<Choice
+													id="bir-1601-fq-confirm"
+													label="I verified the filing details, signatory, relief, attachments and penalties. This does not file or pay the return."
+													checked={form.filingDetailsConfirmed === true}
+													onChange={value => setField("filingDetailsConfirmed", value)}
+												/>
+											</Section>
+										)}
 										<Section title="Return Details">
 											<div data-bir-1601-fq-fields-grid className="grid gap-3 sm:grid-cols-2">
 												<TextControl

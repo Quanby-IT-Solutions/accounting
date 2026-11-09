@@ -27,6 +27,7 @@ function load(path, imports = {}, globals = {}, appended = "") {
 			FormData,
 			WeakMap,
 			Error,
+			AbortController,
 			fetch,
 			...globals,
 			require(name) {
@@ -83,7 +84,16 @@ const text = value =>
 				? ""
 				: String(value)
 
-async function mount({ upload, save, invoices } = {}) {
+async function mount({
+	upload,
+	save,
+	invoices,
+	vouchers = [],
+	invoiceQueryState = {},
+	onInvoiceRefetch,
+	documentFetch,
+	autoOpen = true,
+} = {}) {
 	const states = [],
 		dependencies = [],
 		effects = [],
@@ -91,7 +101,10 @@ async function mount({ upload, save, invoices } = {}) {
 	const uploads = [],
 		payments = [],
 		refreshed = [],
-		events = []
+		events = [],
+		invoiceRequests = [],
+		documentRequests = []
+	const invoiceDetailState = { ...invoiceQueryState }
 	let cursor = 0,
 		effectCursor = 0,
 		dirty = false,
@@ -162,7 +175,22 @@ async function mount({ upload, save, invoices } = {}) {
 		},
 		"@/features/accounts-payable/api/use-accounts-payable-ap": {
 			useApSupplierInvoicesQuery: () => query(invoiceData, "invoices"),
-			useApVouchersQuery: () => query([], "vouchers"),
+			useApSupplierInvoiceQuery: (id, enabled = true) => {
+				invoiceRequests.push({ id, enabled })
+				return {
+					data: invoiceData.find(invoice => invoice.id === id),
+					isLoading: false,
+					isFetching: false,
+					isError: false,
+					...invoiceDetailState,
+					refetch: async () => {
+						refreshed.push("invoice")
+						Object.assign(invoiceDetailState, await onInvoiceRefetch?.(id))
+						dirty = true
+					},
+				}
+			},
+			useApVouchersQuery: () => query(vouchers, "vouchers"),
 			useCreateApVoucherMutation: () => ({
 				mutateAsync: async input => {
 					payments.push(input)
@@ -195,7 +223,9 @@ async function mount({ upload, save, invoices } = {}) {
 		{
 			URLSearchParams,
 			crypto: { randomUUID: () => `request-${++uuid}` },
-			fetch: async () => {
+			fetch: async (url, options) => {
+				documentRequests.push({ url, options })
+				if (documentFetch) return documentFetch(url, options)
 				throw new Error("Unexpected document fetch")
 			},
 		},
@@ -218,9 +248,38 @@ async function mount({ upload, save, invoices } = {}) {
 		payments,
 		refreshed,
 		events,
+		invoiceRequests,
+		documentRequests,
+		invoiceDetailState,
+		render,
 		flush,
 		text: () => text(tree),
 		node: type => nodes(tree).find(node => node.type === type),
+		invoiceDialog: () =>
+			nodes(tree).find(
+				node =>
+					node.type === "Dialog" &&
+					node.props.open &&
+					nodes(node).some(
+						child => child.type === "DialogTitle" && /purchase invoice/i.test(text(child))
+					)
+			),
+		attachment() {
+			const component = nodes(this.invoiceDialog()).find(
+				node => typeof node.type === "function" && node.type.name === "PurchaseInvoiceAttachment"
+			)
+			assert.ok(component, "the invoice dialog renders the linked attachment")
+			return component.type(component.props)
+		},
+		async viewInvoice(index = 0) {
+			const action = nodes(tree).filter(node => node.type === "DataTableRowActions")[index]
+			assert.ok(action, "a purchase payment row is available")
+			const view = action.props.customActions.find(item => item.label === "View purchase invoice")
+			assert.ok(view, "the purchase payment exposes its linked invoice")
+			view.onClick(action.props.row)
+			render()
+			await flush()
+		},
 		input(id) {
 			const node = nodes(tree).find(node => node.props?.id === id)
 			assert.ok(node, `Missing input ${id}`)
@@ -250,7 +309,7 @@ async function mount({ upload, save, invoices } = {}) {
 	}
 	render()
 	await flush()
-	await page.click("Record Purchase Payment")
+	if (autoOpen) await page.click("Record Purchase Payment")
 	return page
 }
 
@@ -474,4 +533,272 @@ test("unposted historical drafts cannot be selected or paid", async () => {
 	await page.flush()
 	assert.equal(page.payments.length, 0)
 	assert.match(page.text(), /Select an unpaid purchase invoice/)
+})
+
+test("the invoice detail hook fetches only selected positive IDs and always revalidates a reopened invoice", () => {
+	const queries = []
+	const hooks = load("apps/web/features/accounts-payable/api/use-accounts-payable-ap.ts", {
+		"@tanstack/react-query": {
+			useQuery: options => {
+				queries.push(options)
+				return options
+			},
+			useMutation() {},
+			useQueryClient() {},
+		},
+		"@/services/orpc/client": {
+			orpc: { accountsPayable: { getInvoice: { queryOptions: options => options } } },
+		},
+		"@/features/accounting-engine/lib/invalidate-accounting-posting-queries": {
+			invalidateAccountingPostingQueries() {},
+		},
+	})
+	for (const id of [null, 0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])
+		assert.equal(hooks.useApSupplierInvoiceQuery(id).enabled, false)
+	assert.equal(queries[0].input.id, 0)
+	assert.equal(hooks.useApSupplierInvoiceQuery(17, false).enabled, false)
+	for (let open = 0; open < 2; open++) {
+		const options = hooks.useApSupplierInvoiceQuery(17)
+		assert.equal(options.input.id, 17)
+		assert.equal(options.enabled, true)
+		assert.equal(options.staleTime, 0)
+	}
+})
+
+const paidInvoice = {
+	id: 17,
+	invoiceNo: "PURCHASE-000017",
+	supplierId: 7,
+	supplierName: "Verified Paid Supplier",
+	supplierTin: "123-456-789-000",
+	invoiceDate: "2026-10-27T00:00:00+08:00",
+	dueDate: null,
+	paymentStatus: "paid",
+	postingStatus: "posted",
+	approvalStatus: "approved",
+	discrepancyStatus: "none",
+	historicalRecord: false,
+	balanceDue: "0.00",
+	amountPaid: "1500.00",
+	grossAmount: "1500.00",
+	taxAmount: "0.00",
+	totalAmount: "1500.00",
+	attachmentKey: null,
+	attachmentFileName: null,
+	attachmentMimeType: null,
+	attachmentSize: null,
+	lines: [
+		{
+			id: 1,
+			lineNo: 1,
+			description: "Verified purchased service",
+			quantity: "1",
+			unitCost: "1500.00",
+			taxAmount: "0.00",
+			lineTotal: "1500.00",
+		},
+	],
+}
+const paidVoucher = {
+	id: 501,
+	voucherNo: "PV-000501",
+	supplierInvoiceId: paidInvoice.id,
+	supplierInvoiceNo: paidInvoice.invoiceNo,
+	supplierName: paidInvoice.supplierName,
+	amount: "1500.00",
+	paymentMethod: "cash",
+	paymentReference: "SOURCE-501",
+	status: "paid",
+	createdAt: "2026-10-27T00:00:00+08:00",
+}
+function assertReadOnlyInvoice(page, invoice = paidInvoice) {
+	const dialog = page.invoiceDialog()
+	assert.ok(dialog, "the invoice action opens a visible dialog")
+	assert.ok(text(dialog).includes(invoice.invoiceNo))
+	assert.ok(text(dialog).includes(invoice.supplierName))
+	assert.ok(text(dialog).includes(invoice.lines[0].description))
+	assert.equal(page.payments.length, 0)
+	assert.equal(page.uploads.length, 0)
+}
+
+test("View purchase invoice opens the actual linked fully paid invoice without starting another payment", async () => {
+	const page = await mount({ invoices: [paidInvoice], vouchers: [paidVoucher], autoOpen: false })
+	assert.equal(page.invoiceDialog(), undefined)
+	await page.viewInvoice()
+	assertReadOnlyInvoice(page)
+	assert.equal(page.invoiceRequests.at(-1).id, 17)
+	assert.equal(page.documentRequests.length, 0)
+})
+
+test("a purchase payment opens its invoice while the invoice list is missing and waits for scoped detail", async () => {
+	const page = await mount({
+		invoices: [],
+		vouchers: [paidVoucher],
+		autoOpen: false,
+		invoiceQueryState: { data: undefined, isLoading: true },
+	})
+	await page.viewInvoice()
+	assert.ok(page.invoiceDialog())
+	assert.match(text(page.invoiceDialog()), /Loading purchase invoice/i)
+	assert.equal(page.invoiceRequests.at(-1).id, 17)
+	Object.assign(page.invoiceDetailState, { data: paidInvoice, isLoading: false })
+	page.render()
+	await page.flush()
+	assertReadOnlyInvoice(page)
+})
+
+test("a failed purchase invoice read hides cached details and retries without submitting a payment", async () => {
+	const page = await mount({
+		invoices: [paidInvoice],
+		vouchers: [paidVoucher],
+		autoOpen: false,
+		invoiceQueryState: {
+			data: paidInvoice,
+			isError: true,
+			error: new Error("SELECT private_table failed"),
+		},
+		onInvoiceRefetch: id => {
+			assert.equal(id, 17)
+			return { data: paidInvoice, isError: false }
+		},
+	})
+	await page.viewInvoice()
+	assert.ok(page.invoiceDialog())
+	assert.doesNotMatch(
+		text(page.invoiceDialog()),
+		/PURCHASE-000017|Verified purchased service|private_table/
+	)
+	await page.click("Retry purchase invoice")
+	assertReadOnlyInvoice(page)
+	assert.deepEqual(page.refreshed, ["invoice"])
+})
+
+test("cached purchase invoice details stay hidden until the fresh ownership check finishes", async () => {
+	const page = await mount({
+		invoices: [paidInvoice],
+		vouchers: [paidVoucher],
+		autoOpen: false,
+		invoiceQueryState: { data: paidInvoice, isFetching: true },
+	})
+	await page.viewInvoice()
+	assert.ok(page.invoiceDialog())
+	assert.match(text(page.invoiceDialog()), /Loading purchase invoice/i)
+	assert.doesNotMatch(text(page.invoiceDialog()), /PURCHASE-000017|Verified purchased service/)
+	Object.assign(page.invoiceDetailState, { isFetching: false })
+	page.render()
+	await page.flush()
+	assertReadOnlyInvoice(page)
+})
+
+test("wrong and late purchase invoice IDs cannot replace the selected payment's linked invoice", async () => {
+	const second = {
+		...paidInvoice,
+		id: 28,
+		invoiceNo: "PURCHASE-000028",
+		supplierName: "Second supplier",
+		lines: [{ ...paidInvoice.lines[0], description: "Second invoice service" }],
+	}
+	const page = await mount({
+		invoices: [paidInvoice, second],
+		vouchers: [
+			paidVoucher,
+			{ ...paidVoucher, id: 502, supplierInvoiceId: 28, supplierInvoiceNo: second.invoiceNo },
+		],
+		autoOpen: false,
+		invoiceQueryState: { data: paidInvoice },
+	})
+	await page.viewInvoice(0)
+	assertReadOnlyInvoice(page)
+	await page.viewInvoice(1)
+	assert.equal(page.invoiceRequests.at(-1).id, 28)
+	assert.doesNotMatch(text(page.invoiceDialog()), /PURCHASE-000017|Verified purchased service/)
+	Object.assign(page.invoiceDetailState, { data: second })
+	page.render()
+	await page.flush()
+	assertReadOnlyInvoice(page, second)
+	Object.assign(page.invoiceDetailState, {
+		data: { ...paidInvoice, attachmentKey: "companies/foreign/supplier-invoices/stale.pdf" },
+	})
+	page.render()
+	await page.flush()
+	assert.doesNotMatch(
+		text(page.invoiceDialog()),
+		/PURCHASE-000017|Verified purchased service|Second invoice service/
+	)
+	assert.equal(page.documentRequests.length, 0)
+	assert.equal(page.payments.length, 0)
+	assert.equal(page.uploads.length, 0)
+})
+
+test("attachment failures expose retry and a late old signed URL cannot replace the newly selected invoice file", async () => {
+	const oldKey = "companies/company-a/supplier-invoices/old.pdf"
+	const newKey = "companies/company-a/supplier-invoices/new.pdf"
+	const first = {
+		...paidInvoice,
+		attachmentKey: oldKey,
+		attachmentFileName: "old.pdf",
+		attachmentMimeType: "application/pdf",
+	}
+	const second = {
+		...first,
+		id: 28,
+		invoiceNo: "PURCHASE-000028",
+		attachmentKey: newKey,
+		attachmentFileName: "new.pdf",
+	}
+	const oldResponse = deferred()
+	let oldAttempts = 0
+	const newUrl = "https://storage.invalid/new-invoice.pdf"
+	const oldUrl = "https://storage.invalid/old-invoice.pdf"
+	const page = await mount({
+		invoices: [first, second],
+		vouchers: [paidVoucher, { ...paidVoucher, id: 502, supplierInvoiceId: 28 }],
+		autoOpen: false,
+		documentFetch: url => {
+			const key = new URL(url, "https://frontend.invalid").searchParams.get("key")
+			if (key === oldKey) {
+				oldAttempts++
+				if (oldAttempts === 1) return new Response("", { status: 503 })
+				if (oldAttempts === 2) return Response.json({ url: "javascript:unsafe()" })
+				return oldResponse.promise
+			}
+			assert.equal(key, newKey)
+			return Response.json({ url: newUrl })
+		},
+	})
+	await page.viewInvoice(0)
+	const failed = page.attachment()
+	assert.match(text(failed), /Unable to load the purchase invoice attachment/)
+	assert.doesNotMatch(text(failed), /Loading attached purchase invoice/)
+	assert.ok(nodes(failed).some(node => node.props?.role === "alert"))
+	const retry = nodes(failed).find(
+		node => node.type === "Button" && text(node) === "Retry attachment"
+	)
+	assert.ok(retry)
+	retry.props.onClick()
+	await page.flush()
+	assert.equal(oldAttempts, 2)
+	assert.match(text(page.attachment()), /purchase invoice attachment is unavailable/)
+	assert.doesNotMatch(text(page.attachment()), /Loading attached purchase invoice/)
+	const retryInvalid = nodes(page.attachment()).find(
+		node => node.type === "Button" && text(node) === "Retry attachment"
+	)
+	assert.ok(retryInvalid)
+	retryInvalid.props.onClick()
+	await page.flush()
+	assert.equal(oldAttempts, 3)
+	assert.match(text(page.attachment()), /Loading attached purchase invoice/)
+	const pendingOldRequest = page.documentRequests.at(-1)
+	await page.viewInvoice(1)
+	assert.equal(pendingOldRequest.options.signal.aborted, true)
+	assert.equal(nodes(page.attachment()).find(node => node.type === "iframe").props.src, newUrl)
+	oldResponse.resolve(Response.json({ url: oldUrl }))
+	await page.flush()
+	const current = page.attachment()
+	assert.equal(nodes(current).find(node => node.type === "iframe").props.src, newUrl)
+	assert.equal(nodes(current).find(node => node.type === "a").props.href, newUrl)
+	assert.equal(JSON.stringify(current).includes(oldUrl), false)
+	assert.equal(page.documentRequests.length, 4)
+	assert.equal(page.payments.length, 0)
+	assert.equal(page.uploads.length, 0)
 })

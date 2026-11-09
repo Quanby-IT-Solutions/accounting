@@ -19,7 +19,7 @@ import {
 import { FileInterceptor, FilesInterceptor } from "@nestjs/platform-express"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
-import { requireCompanyActor } from "@/common/security/actor-policy"
+import { requireCompanyActor, requireHomeActor } from "@/common/security/actor-policy"
 import { assertActionPageAccess } from "@/common/security/page-access"
 
 import { S3Service } from "../s3/s3.service"
@@ -68,6 +68,14 @@ export class UploadController {
 		private readonly access: StorageAccessService
 	) {}
 
+	private async uploadActor(userId: string, purpose: string) {
+		const actor =
+			purpose === "signatures" ? await requireHomeActor(userId) : await requireCompanyActor(userId)
+		if (!actor.companyId)
+			throw new ForbiddenException("A home company is required for personal signatures")
+		return { ...actor, companyId: actor.companyId }
+	}
+
 	@Post("single")
 	@UseGuards(UploadAdmissionGuard)
 	@UseInterceptors(FileInterceptor("file", multipartOptions))
@@ -76,8 +84,8 @@ export class UploadController {
 		@UploadedFile() file: Express.Multer.File,
 		@Query("folder") folder?: string
 	) {
-		const actor = await requireCompanyActor(session.user.id)
 		const purpose = resolveUploadFolder(folder)
+		const actor = await this.uploadActor(session.user.id, purpose)
 		if (purpose === "payment-proofs")
 			await assertActionPageAccess(actor, { routes: ["/accounting/payments"] }, {})
 		validateUpload(file, purpose)
@@ -98,8 +106,8 @@ export class UploadController {
 		@UploadedFiles() files: Express.Multer.File[],
 		@Query("folder") folder?: string
 	) {
-		const actor = await requireCompanyActor(session.user.id)
 		const purpose = resolveUploadFolder(folder)
+		const actor = await this.uploadActor(session.user.id, purpose)
 		if (purpose === "payment-proofs")
 			await assertActionPageAccess(actor, { routes: ["/accounting/payments"] }, {})
 		if (!files?.length || files.length > 4)
@@ -181,6 +189,12 @@ export class UploadController {
 
 	@Get("list")
 	async listFiles(@Session() session: UserSession, @Query("prefix") prefix?: string) {
+		if (prefix?.includes(`/users/${session.user.id}/signatures/`)) {
+			const home = await this.uploadActor(session.user.id, "signatures")
+			const personal = `${companyStoragePrefix(home.companyId)}users/${home.id}/signatures/`
+			if (prefix !== personal) throw new ForbiddenException("File access denied")
+			return { files: await this.s3Service.listFiles(personal, 100) }
+		}
 		const actor = await requireCompanyActor(session.user.id)
 		const scope = companyStoragePrefix(actor.companyId)
 		const resolved = prefix ?? `${scope}profile/`

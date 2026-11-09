@@ -61,7 +61,7 @@ def test_returns_bounded_raw_contract(settings: Settings) -> None:
         response = upload(client)
         assert response.status_code == 200
         assert response.json() == {
-            "schemaVersion": 1, "engine": "paddleocr", "width": 40, "height": 30,
+            "schemaVersion": 1, "engine": "paddleocr", "extractionMethod": "paddleocr", "width": 40, "height": 30,
             "lines": [{"text": "Invoice 42", "confidence": 0.99,
                        "box": [[0, 0], [20, 0], [20, 10], [0, 10]]}], "warnings": [],
         }
@@ -161,3 +161,50 @@ def test_ready_probe_recovers_from_transient_startup_failure_with_backoff(settin
             time.sleep(0.01)
         assert response.status_code == 200
         assert recognizer.attempts == 2
+
+
+def test_native_pdf_works_while_neural_models_are_unavailable(settings, digital_pdf) -> None:
+    class MissingModels(Recognizer):
+        def start(self):
+            raise EngineUnavailable("Models are not installed")
+
+        def recognize(self, rgb):
+            pytest.fail("Digital PDF should not invoke the image recognizer")
+
+    with TestClient(create_app(settings, MissingModels())) as client:
+        response = upload(client, data=digital_pdf())
+        assert response.status_code == 200
+        body = response.json()
+        assert body["extractionMethod"] == "pdf-text"
+        assert any(line["text"] == "0000000042" for line in body["lines"])
+        assert body["height"] == 2500
+        readiness = client.get("/ready")
+        assert readiness.status_code == 503
+        assert readiness.json()["capabilities"] == {"pdfText": True, "imageOcr": False}
+        image_response = upload(client)
+        assert image_response.status_code == 503
+        assert image_response.json()["code"] == "image_ocr_unavailable"
+        assert "Upload the original PDF" in image_response.json()["detail"]
+
+
+def test_native_pdf_preserves_authentication_even_without_neural_models(settings, digital_pdf) -> None:
+    with TestClient(create_app(settings, Recognizer())) as client:
+        assert upload(client, token="wrong", data=digital_pdf()).status_code == 401
+
+
+def test_models_still_initializing_return_a_distinct_temporary_error(settings) -> None:
+    release = threading.Event()
+
+    class Initializing(Recognizer):
+        def start(self):
+            assert release.wait(5)
+            self.ready = True
+
+    with TestClient(create_app(settings, Initializing())) as client:
+        try:
+            response = upload(client)
+            assert response.status_code == 503
+            assert response.json()["code"] == "image_ocr_starting"
+            assert "starting" in response.json()["detail"]
+        finally:
+            release.set()

@@ -77,8 +77,53 @@
 .result [role="alert"] {
 	color: var(--destructive);
 }
+.deadlineGrid {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 16px;
+}
+.deadlineCard {
+	min-width: 0;
+	padding: 18px;
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	background: var(--background);
+}
+.channel {
+	color: var(--muted-foreground);
+	font-weight: 500;
+}
+.deadlineDate {
+	font-size: clamp(20px, 3cqi, 28px);
+	font-weight: 600;
+	line-height: 1.4;
+	font-variant-numeric: tabular-nums;
+}
+.details {
+	margin-top: 12px;
+}
+.details > summary {
+	cursor: pointer;
+	color: var(--muted-foreground);
+}
+.details[open] > summary {
+	margin-bottom: 12px;
+}
+.retry {
+	padding: 6px 12px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: var(--background);
+	color: var(--foreground);
+	cursor: pointer;
+}
+.retry:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 2px;
+}
 @container (min-width: 480px) {
-	.fields {
+	.fields,
+	.deadlineGrid {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 	.control {
@@ -88,6 +133,9 @@
 @container (min-width: 960px) {
 	.fields {
 		grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 1fr));
+	}
+	.annualFields {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
 	}
 }
 @media (min-width: 768px) {

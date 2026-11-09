@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm"
 import { createDBClient } from "@repo/db/client"
 import { apSupplierInvoices, salesInvoices } from "@repo/db/schema"
 
-import { requireCompanyActor } from "@/common/security/actor-policy"
+import { requireCompanyActor, requireHomeActor } from "@/common/security/actor-policy"
 
 import { assertCompanyStorageKey } from "./upload-policy"
 
@@ -13,6 +13,12 @@ export class StorageAccessService {
 	private readonly db = createDBClient()
 
 	async authorize(key: string, actorId: string, operation: "read" | "delete" = "read") {
+		if (key.includes(`/users/${actorId}/signatures/`)) {
+			const home = await requireHomeActor(actorId)
+			if (!home.companyId) throw new ForbiddenException("File access denied")
+			assertCompanyStorageKey(key, home.companyId, home.id)
+			return { ...home, companyId: home.companyId }
+		}
 		const actor = await requireCompanyActor(actorId)
 		if (key.startsWith("companies/")) {
 			assertCompanyStorageKey(key, actor.companyId, actor.id)

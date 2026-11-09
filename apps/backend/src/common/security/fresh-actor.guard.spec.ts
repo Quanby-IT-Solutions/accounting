@@ -1,12 +1,14 @@
-import { ExecutionContext } from "@nestjs/common"
-import { Reflector } from "@nestjs/core"
+import type { ExecutionContext } from "@nestjs/common"
+import type { Reflector } from "@nestjs/core"
 
 import { getAuth } from "@repo/auth"
 import { createDBClient } from "@repo/db/client"
+import { resolveWorkspaceAccess, WorkspaceAccessError } from "@repo/db/workspace-access"
 
-import { isPlatformAdministrator, requireCurrentActor } from "./actor-policy"
+import { isPlatformAdministrator, requireHomeActor } from "./actor-policy"
 import { FreshActorGuard } from "./fresh-actor.guard"
 import { REQUIRED_PAGE_ACCESS, type PageAccessRequirement } from "./require-any-page"
+import { getWorkspaceActor, runWorkspaceContext } from "./workspace-context"
 
 jest.mock("@repo/auth", () => ({ getAuth: jest.fn() }))
 jest.mock("better-auth/node", () => ({ fromNodeHeaders: (headers: unknown) => headers }))
@@ -20,8 +22,12 @@ jest.mock("@repo/contracts", () =>
 )
 jest.mock("./actor-policy", () => ({
 	...jest.requireActual("./actor-policy"),
-	requireCurrentActor: jest.fn(),
+	requireHomeActor: jest.fn(),
 	isPlatformAdministrator: jest.fn(() => false),
+}))
+jest.mock("@repo/db/workspace-access", () => ({
+	...jest.requireActual("../../../../../packages/db/src/workspace-access"),
+	resolveWorkspaceAccess: jest.fn(),
 }))
 
 const actor = { id: "a", companyId: "company-a", isAdmin: true, mustChangePassword: false }
@@ -31,7 +37,16 @@ function fixture(
 	requiredPages?: PageAccessRequirement,
 	grants: string[] = []
 ) {
-	;(requireCurrentActor as jest.Mock).mockResolvedValue({ ...actor, ...overrides })
+	;(requireHomeActor as jest.Mock).mockResolvedValue({ ...actor, ...overrides })
+	jest.mocked(resolveWorkspaceAccess).mockImplementation(async (_db, input) => ({
+		companyId: input.homeCompanyId ?? null,
+		homeCompanyId: input.homeCompanyId ?? null,
+		role: input.homeRole,
+		isAdmin: input.homeIsAdmin,
+		isClientWorkspace: false,
+		workspaceRole: null,
+		isReadOnlyWorkspace: false,
+	}))
 	const session = { user: { id: "a", role: "super_administrator" }, session: { id: "session-a" } }
 	;(getAuth as jest.Mock).mockReturnValue({
 		api: { getSession: jest.fn().mockResolvedValue(session) },
@@ -212,6 +227,99 @@ describe("explicit accounting action page grants", () => {
 })
 
 describe("fresh session state guard", () => {
+	const clientAccess = (workspaceRole: "administrator" | "accountant" | "viewer") => ({
+		companyId: "client-a",
+		homeCompanyId: "company-a",
+		role:
+			workspaceRole === "accountant" ? ("accountant" as const) : ("super_administrator" as const),
+		isAdmin: workspaceRole === "administrator",
+		isClientWorkspace: true,
+		workspaceRole,
+		isReadOnlyWorkspace: workspaceRole === "viewer",
+	})
+	it("binds the persisted client workspace and clears the home branch", async () => {
+		const s = fixture(
+			{ branchId: 99 },
+			{
+				method: "GET",
+				headers: { "x-workspace-company-id": "client-a", "x-workspace-user-id": "a" },
+			}
+		)
+		jest.mocked(resolveWorkspaceAccess).mockResolvedValue(clientAccess("accountant"))
+		await runWorkspaceContext(async () => {
+			await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+			expect(getWorkspaceActor("a")).toMatchObject({
+				companyId: "client-a",
+				homeCompanyId: "company-a",
+				branchId: null,
+				workspaceRole: "accountant",
+			})
+		})
+	})
+	it("rejects a stale home tab after the session selects a client", async () => {
+		const s = fixture(
+			{},
+			{
+				method: "GET",
+				headers: { "x-workspace-company-id": "company-a", "x-workspace-user-id": "a" },
+			}
+		)
+		jest.mocked(resolveWorkspaceAccess).mockResolvedValue(clientAccess("administrator"))
+		await expect(s.guard.canActivate(s.context)).rejects.toThrow("Workspace changed")
+	})
+	it("denies viewer writes before platform-admin bypass but permits explicit workspace recovery", async () => {
+		const s = fixture()
+		jest.mocked(resolveWorkspaceAccess).mockResolvedValue(clientAccess("viewer"))
+		jest.mocked(isPlatformAdministrator).mockReturnValue(true)
+		await expect(s.guard.canActivate(s.context)).rejects.toThrow("read-only")
+		s.request.path = "/api/v1/client-workspaces/switch"
+		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+	})
+	it.each(["/upload/single", "/upload/multiple"])(
+		"allows a client viewer's personal signature upload at %s with the selected workspace binding",
+		async path => {
+			const s = fixture(
+				{},
+				{
+					path: `/api/v1${path}`,
+					query: { folder: "signatures" },
+					headers: { "x-workspace-company-id": "client-a", "x-workspace-user-id": "a" },
+				}
+			)
+			jest.mocked(resolveWorkspaceAccess).mockResolvedValue(clientAccess("viewer"))
+			await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+			s.request.query.folder = "attachments"
+			await expect(s.guard.canActivate(s.context)).rejects.toThrow("read-only")
+			s.request.query.folder = "signatures"
+			s.request.headers["x-workspace-company-id"] = "company-a"
+			await expect(s.guard.canActivate(s.context)).rejects.toThrow("Workspace changed")
+		}
+	)
+	it.each([
+		{ method: "PUT", path: "/api/v1/upload/single", query: { folder: "signatures" } },
+		{ path: "/api/v1/upload/other", query: { folder: "signatures" } },
+		{ path: "/api/v1/upload/single", query: { folder: ["signatures"] } },
+		{ path: "/api/v1/upload/single", body: { folder: "signatures" } },
+	])("does not extend personal signature permission to other uploads: %j", async request => {
+		const s = fixture({}, request)
+		jest.mocked(resolveWorkspaceAccess).mockResolvedValue(clientAccess("viewer"))
+		await expect(s.guard.canActivate(s.context)).rejects.toThrow("read-only")
+	})
+	it("uses client membership grants without inheriting or requiring the home page list", async () => {
+		const s = fixture({}, {}, { routes: ["/accounting/sales-invoice"] }, [])
+		jest.mocked(resolveWorkspaceAccess).mockResolvedValue(clientAccess("accountant"))
+		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+		expect(s.loadGrants).not.toHaveBeenCalled()
+	})
+	it("fails closed after revocation and allows only home-authorized workspace management", async () => {
+		const s = fixture({}, { method: "GET" })
+		jest
+			.mocked(resolveWorkspaceAccess)
+			.mockRejectedValue(new WorkspaceAccessError("WORKSPACE_ACCESS_DENIED"))
+		await expect(s.guard.canActivate(s.context)).rejects.toThrow("no longer available")
+		s.request.path = "/api/v1/client-workspaces"
+		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+	})
 	it("permits BI-authorized read-only viewers to audit an export without granting layout mutations", async () => {
 		const s = fixture(
 			{ isAdmin: false, role: "user" },
@@ -275,7 +383,7 @@ describe("fresh session state guard", () => {
 			}
 		)
 		await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
-		expect(requireCurrentActor).toHaveBeenCalledWith("b", { allowPasswordChangeRequired: true })
+		expect(requireHomeActor).toHaveBeenCalledWith("b", { allowPasswordChangeRequired: true })
 		expect(s.request.currentActor).toBeUndefined()
 	})
 	it.each([
@@ -325,7 +433,7 @@ describe("fresh session state guard", () => {
 	it("loads authentication itself when Nest guard ordering has not set the session", async () => {
 		const s = fixture({}, { session: undefined })
 		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
-		expect(requireCurrentActor).toHaveBeenCalledWith("a", { allowPasswordChangeRequired: true })
+		expect(requireHomeActor).toHaveBeenCalledWith("a", { allowPasswordChangeRequired: true })
 		expect(getAuth().api.getSession).toHaveBeenCalledWith({
 			headers: {},
 			query: { disableRefresh: true },
@@ -336,6 +444,17 @@ describe("fresh session state guard", () => {
 		await expect(s.guard.canActivate(s.context)).rejects.toThrow("Change your password")
 		s.request.path = "/api/v1/users/a/reset-password"
 		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+	})
+	it("preserves forced self-password recovery after access to the selected client is revoked", async () => {
+		const s = fixture({ mustChangePassword: true }, { path: "/api/v1/users/a/reset-password" })
+		jest
+			.mocked(resolveWorkspaceAccess)
+			.mockRejectedValue(new WorkspaceAccessError("WORKSPACE_ACCESS_DENIED"))
+		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+		s.request.path = "/api/v1/users/b/reset-password"
+		await expect(s.guard.canActivate(s.context)).rejects.toThrow("no longer available")
+		s.request.path = "/api/v1/client-workspaces/switch"
+		await expect(s.guard.canActivate(s.context)).rejects.toThrow("Change your password")
 	})
 	it("blocks read-only account mutations while preserving self password changes", async () => {
 		const s = fixture({ isAdmin: false })

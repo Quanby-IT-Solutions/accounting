@@ -18,6 +18,7 @@ import {
 	users,
 } from "@repo/db/schema"
 
+import { getWorkspaceActor } from "@/common/security/workspace-context"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
 import {
@@ -436,6 +437,14 @@ export class EJournalService {
 	}
 
 	private async workspace(actorId: string): Promise<Workspace> {
+		const scoped = getWorkspaceActor(actorId)
+		if (scoped?.companyId)
+			return {
+				companyId: scoped.companyId,
+				branchId:
+					toAppRole(scoped.role) === "super_administrator" ? null : (scoped.branchId ?? null),
+				userName: scoped.name,
+			}
 		const [actor] = await this.db
 			.select({
 				companyId: users.companyId,

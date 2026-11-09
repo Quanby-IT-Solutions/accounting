@@ -1,15 +1,18 @@
 import { getAuth } from "@repo/auth"
+import { resolveWorkspaceAccess } from "@repo/db/workspace-access"
 
-import { requireCompanyActor } from "@/common/security/actor-policy"
+import { requireHomeActor } from "@/common/security/actor-policy"
 
 import { RealtimeGateway } from "./realtime.gateway"
 
 jest.mock("@repo/auth", () => ({ getAuth: jest.fn() }))
 jest.mock("@/config/env.config", () => ({ env: { CORS_ORIGINS: "https://app.example.test" } }))
 jest.mock("@/common/security/actor-policy", () => ({
-	requireCompanyActor: jest.fn(),
+	requireHomeActor: jest.fn(),
 	isPlatformAdministrator: (id: string) => id === "platform",
 }))
+jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
+jest.mock("@repo/db/workspace-access", () => ({ resolveWorkspaceAccess: jest.fn() }))
 
 function client(id: string, cookie: string = id) {
 	return {
@@ -46,10 +49,19 @@ describe("authenticated company realtime delivery", () => {
 				},
 			},
 		} as any)
-		jest.mocked(requireCompanyActor).mockImplementation(async id => {
+		jest.mocked(requireHomeActor).mockImplementation(async id => {
 			if (!actors[id!] || actors[id!].isSuspended) throw new Error("Unavailable")
 			return actors[id!]
 		})
+		jest.mocked(resolveWorkspaceAccess).mockImplementation(async (_db, input) => ({
+			companyId: actors[input.userId].companyId,
+			homeCompanyId: actors[input.userId].companyId,
+			role: actors[input.userId].role,
+			isAdmin: Boolean(actors[input.userId].isAdmin),
+			isClientWorkspace: Boolean(actors[input.userId].workspaceRole),
+			workspaceRole: actors[input.userId].workspaceRole ?? null,
+			isReadOnlyWorkspace: actors[input.userId].workspaceRole === "viewer",
+		}))
 	})
 	afterEach(() => {
 		for (const item of (gateway as any).clients.values()) gateway.handleDisconnect(item.client)
@@ -111,6 +123,18 @@ describe("authenticated company realtime delivery", () => {
 		await gateway.handleConnection(a)
 		a.emit.mockClear()
 		actors.a.companyId = "company-b"
+		await (gateway as any).deliver("collection.updated", {}, "company-a")
+		expect(a.disconnect).toHaveBeenCalledWith(true)
+		expect(a.emit).not.toHaveBeenCalled()
+	})
+	it("disconnects a client whose membership was downgraded even when its legacy role is unchanged", async () => {
+		actors.a.workspaceRole = "administrator"
+		actors.a.isAdmin = true
+		const a = client("a")
+		await gateway.handleConnection(a)
+		a.emit.mockClear()
+		actors.a.workspaceRole = "viewer"
+		actors.a.isAdmin = false
 		await (gateway as any).deliver("collection.updated", {}, "company-a")
 		expect(a.disconnect).toHaveBeenCalledWith(true)
 		expect(a.emit).not.toHaveBeenCalled()

@@ -13,7 +13,10 @@ import {
 } from "./upload-policy"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
-jest.mock("@/common/security/actor-policy", () => ({ requireCompanyActor: jest.fn() }))
+jest.mock("@/common/security/actor-policy", () => ({
+	requireCompanyActor: jest.fn(),
+	requireHomeActor: jest.fn(),
+}))
 
 const keyA = "companies/company-a/supplier-invoices/11111111-1111-4111-8111-111111111111.pdf"
 const keyB = "companies/company-b/supplier-invoices/22222222-2222-4222-8222-222222222222.pdf"
@@ -128,16 +131,16 @@ describe("upload resource and content policy", () => {
 			proofKey.replace("payment-proofs/", "payment-proofs-old/"),
 			proofKey.replace("payment-proofs/", "payment-proofs/nested/"),
 			proofKey.replace("payment-proofs/", "payment-proofs/../"),
-			proofKey + "%2f..",
-			proofKey + "?download=1",
+			`${proofKey}%2f..`,
+			`${proofKey}?download=1`,
 		])
 			expect(() => assertCompanyStorageKey(invalid, "company-a")).toThrow()
 	})
 	it.each([
 		keyB,
 		"companies/company-a2/supplier-invoices/11111111-1111-4111-8111-111111111111.pdf",
-		keyA + "/../x",
-		keyA + "%2f..",
+		`${keyA}/../x`,
+		`${keyA}%2f..`,
 		"profile/secret.png",
 		"",
 	])("denies foreign or ambiguous keys: %s", key => {

@@ -14,6 +14,7 @@ import {
 } from "@repo/contracts/company-bi"
 
 import { Button } from "@/core/components/ui/button"
+import { Card, CardContent, CardHeader } from "@/core/components/ui/card"
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -32,11 +33,12 @@ import {
 	resizeBiWidget,
 	type BiWidgetSize,
 } from "./bi-layout"
-import { BiWidgetView, type BiRecordSelection } from "./bi-widget-view"
+import { biMoney, BiWidgetView, type BiRecordSelection } from "./bi-widget-view"
 import styles from "./company-bi-dashboard.module.css"
 
 export function BiDashboardCanvas({
 	definition,
+	totalWidgetCount = definition.widgets.length,
 	datasets,
 	customizing,
 	canEdit,
@@ -49,6 +51,7 @@ export function BiDashboardCanvas({
 	onRecords,
 }: {
 	definition: CompanyBiDefinition
+	totalWidgetCount?: number
 	datasets: CompanyBiDataset[]
 	customizing: boolean
 	canEdit: boolean
@@ -129,14 +132,17 @@ export function BiDashboardCanvas({
 						const dataset = datasets.find(item => item.key === widget.datasetKey)
 						const catalog = getCompanyBiDataset(widget.datasetKey)
 						return (
-							<article
+							<Card
 								key={widget.id}
 								className={styles.widget}
 								data-widget-id={widget.id}
+								data-overview-source={
+									widget.visualization === "metric" ? widget.datasetKey : undefined
+								}
 								data-visualization={widget.visualization}
 								aria-label={widget.title}
 							>
-								<div className={styles.widgetHeader}>
+								<CardHeader className={styles.widgetHeader}>
 									{editable && (
 										<button
 											type="button"
@@ -157,6 +163,14 @@ export function BiDashboardCanvas({
 										<BiIcon name="info" />
 										<span className="sr-only">{dataset?.detail ?? catalog.description}</span>
 									</span>
+									<Button
+										variant="ghost"
+										size="icon-sm"
+										aria-label={`Full screen ${widget.title}`}
+										onClick={() => onExpand(widget)}
+									>
+										<BiIcon name="expand" />
+									</Button>
 									<DropdownMenu>
 										<DropdownMenuTrigger
 											render={
@@ -185,7 +199,7 @@ export function BiDashboardCanvas({
 														Edit widget
 													</DropdownMenuItem>
 													<DropdownMenuItem
-														disabled={blocked || definition.widgets.length >= 24}
+														disabled={blocked || totalWidgetCount >= 24}
 														onClick={() => onDuplicate(widget)}
 													>
 														Duplicate widget
@@ -232,16 +246,31 @@ export function BiDashboardCanvas({
 											)}
 										</DropdownMenuContent>
 									</DropdownMenu>
-								</div>
-								<div className={styles.widgetContent}>
+								</CardHeader>
+								{widget.visualization !== "metric" &&
+									dataset?.total !== null &&
+									dataset?.total !== undefined && (
+										<div className={styles.chartSummary}>
+											<strong>{biMoney(dataset.total)}</strong>
+											<span>
+												{dataset.account
+													? "Net movement · selected period"
+													: widget.datasetKey === "profitability-trend"
+														? "Net profit · selected period"
+														: "Total · selected period"}
+											</span>
+										</div>
+									)}
+								<CardContent className={styles.widgetContent}>
 									<BiWidgetView
+										key={widget.datasetKey}
 										widget={widget}
 										dataset={dataset}
 										loading={loading}
 										onRecords={onRecords}
 									/>
-								</div>
-							</article>
+								</CardContent>
+							</Card>
 						)
 					})}
 				</GridLayout>

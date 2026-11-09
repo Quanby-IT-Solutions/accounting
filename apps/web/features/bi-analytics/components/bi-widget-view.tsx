@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useId, useState } from "react"
 import {
 	Area,
 	AreaChart,
@@ -12,8 +12,6 @@ import {
 	LineChart,
 	Pie,
 	PieChart,
-	ResponsiveContainer,
-	Tooltip,
 	XAxis,
 	YAxis,
 } from "recharts"
@@ -23,6 +21,8 @@ import type {
 	CompanyBiDatasetKey,
 	CompanyBiWidget,
 } from "@repo/contracts/company-bi"
+
+import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/core/components/ui/chart"
 
 import { BiIcon } from "./bi-icon"
 import styles from "./company-bi-dashboard.module.css"
@@ -63,6 +63,7 @@ export function BiWidgetView({
 	loading?: boolean
 	onRecords?: (selection: BiRecordSelection) => void
 }) {
+	const gradientId = useId().replace(/[^a-zA-Z0-9_-]/g, "")
 	const [hiddenSeries, setHiddenSeries] = useState<string[]>([])
 	const [hiddenBuckets, setHiddenBuckets] = useState<string[]>([])
 	if (loading && !dataset)
@@ -239,17 +240,25 @@ export function BiWidgetView({
 		widget.datasetKey
 	)
 	const chartProps = { data: rows, margin: { top: 8, right: 14, left: 0, bottom: 0 } }
+	const config = Object.fromEntries(
+		dataset.series.map((item, index) => [
+			item.key,
+			{ label: item.label, color: colors[index % colors.length] },
+		])
+	)
 	const tooltip = (
-		<Tooltip
-			formatter={value => biMoney(typeof value === "number" ? value : String(value))}
-			contentStyle={{
-				background: "var(--popover)",
-				color: "var(--popover-foreground)",
-				border: "1px solid var(--border)",
-				borderRadius: 10,
-				fontSize: 12,
-			}}
-			labelStyle={{ color: "var(--foreground)", marginBottom: 4 }}
+		<ChartTooltip
+			content={
+				<ChartTooltipContent
+					indicator="line"
+					formatter={(value, name) => (
+						<div className="flex min-w-40 items-center justify-between gap-4">
+							<span className="text-muted-foreground">{name}</span>
+							<span className="font-mono font-medium tabular-nums">{biMoney(String(value))}</span>
+						</div>
+					)}
+				/>
+			}
 		/>
 	)
 	const axis = [
@@ -257,6 +266,15 @@ export function BiWidgetView({
 		<XAxis
 			key="x"
 			dataKey="label"
+			tickFormatter={value =>
+				/^\d{4}-\d{2}-\d{2}$/.test(String(value))
+					? new Intl.DateTimeFormat("en-PH", {
+							month: "short",
+							day: "numeric",
+							timeZone: "UTC",
+						}).format(new Date(`${value}T00:00:00Z`))
+					: String(value)
+			}
 			axisLine={false}
 			tickLine={false}
 			tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
@@ -277,7 +295,7 @@ export function BiWidgetView({
 				<p className={styles.chartNotice}>Bar view includes this period’s credit balances.</p>
 			)}
 			<div className={styles.chartPlot}>
-				<ResponsiveContainer width="100%" height="100%" minHeight={100}>
+				<ChartContainer config={config} className="aspect-auto h-full min-h-24 w-full">
 					{donut ? (
 						<PieChart>
 							<Pie
@@ -326,6 +344,25 @@ export function BiWidgetView({
 						</LineChart>
 					) : widget.visualization === "area" ? (
 						<AreaChart {...chartProps} onClick={(value: unknown) => selectRow(value)}>
+							<defs>
+								{dataset.series.map((item, index) => (
+									<linearGradient
+										key={item.key}
+										id={`${gradientId}-${item.key}`}
+										x1="0"
+										y1="0"
+										x2="0"
+										y2="1"
+									>
+										<stop offset="5%" stopColor={colors[index % colors.length]} stopOpacity={0.3} />
+										<stop
+											offset="95%"
+											stopColor={colors[index % colors.length]}
+											stopOpacity={0.025}
+										/>
+									</linearGradient>
+								))}
+							</defs>
 							{axis}
 							{tooltip}
 							{series.map(item => (
@@ -339,12 +376,8 @@ export function BiWidgetView({
 											dataset.series.findIndex(value => value.key === item.key) % colors.length
 										]
 									}
-									fill={
-										colors[
-											dataset.series.findIndex(value => value.key === item.key) % colors.length
-										]
-									}
-									fillOpacity={0.12}
+									fill={`url(#${gradientId}-${item.key})`}
+									fillOpacity={1}
 									activeDot={activeDot(item.key)}
 									strokeWidth={2}
 									isAnimationActive={false}
@@ -368,13 +401,32 @@ export function BiWidgetView({
 							<YAxis
 								dataKey="label"
 								type="category"
-								width={110}
+								width={120}
 								axisLine={false}
 								tickLine={false}
-								tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-								tickFormatter={value =>
-									String(value).length > 18 ? `${String(value).slice(0, 17)}…` : value
-								}
+								tick={({
+									x,
+									y,
+									payload,
+								}: {
+									x?: number
+									y?: number
+									payload?: { value: string }
+								}) => (
+									<text
+										x={x}
+										y={y}
+										dy={3}
+										textAnchor="end"
+										fill="var(--muted-foreground)"
+										fontSize={10}
+									>
+										<title>{payload?.value}</title>
+										{(payload?.value.length ?? 0) > 20
+											? `${payload!.value.slice(0, 19)}…`
+											: payload?.value}
+									</text>
+								)}
 							/>
 							{tooltip}
 							{series.map((item, index) => (
@@ -414,7 +466,7 @@ export function BiWidgetView({
 							))}
 						</BarChart>
 					)}
-				</ResponsiveContainer>
+				</ChartContainer>
 			</div>
 			<div className={styles.chartLegend} aria-label="Chart series">
 				{donut

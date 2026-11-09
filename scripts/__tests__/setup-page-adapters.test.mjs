@@ -594,12 +594,14 @@ for (const consumer of consumers) {
 	})
 }
 
-test("catalog includes persisted Fee items in its tabs and edit options", () => {
+test("catalog excludes Fee from new-item choices while retaining saved Fee items and edit options", () => {
 	const consumer = consumers.find(consumer => consumer.name === "catalog")
 	const props = page(consumer.path, consumer.exportName, async () => ({ ok: true }))
 	assert.ok(props.tabs.some(tab => tab.value === "Fee"))
 	assert.ok(props.columnsByTab.Fee.some(column => column.key === "name"))
-	assert.ok(props.fields.find(field => field.key === "type").options.includes("Fee"))
+	const itemType = props.fields.find(field => field.key === "type")
+	assert.deepEqual(Array.from(itemType.createOptions), ["Product", "Service"])
+	assert.ok(itemType.options.includes("Fee"))
 	assert.equal(
 		props.validateDraft(
 			{

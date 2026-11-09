@@ -317,6 +317,7 @@ export class GeneralLedgerService {
 			const haystack = [
 				entry.referenceNo,
 				entry.description,
+				entry.sourceDescription ?? "",
 				entry.period,
 				entry.currencyCode ?? "",
 				entry.currencyName ?? "",
@@ -1855,6 +1856,7 @@ export class GeneralLedgerService {
 		const currencyByCode = new Map(currencyRows.map(row => [row.currencyCode, row] as const))
 
 		const dimensionNames = await this.resolveDimensionNames(rows, rows[0]?.companyId ?? "")
+		const sourceDescriptions = await this.resolveJournalSourceDescriptions(rows)
 
 		const linesByEntry = new Map<number, HydratedJournalLineRow[]>()
 		for (const line of lineRows) {
@@ -1893,6 +1895,7 @@ export class GeneralLedgerService {
 				referenceNo: row.referenceNo,
 				entryDate: this.formatDate(row.entryDate),
 				description: row.description,
+				sourceDescription: sourceDescriptions.get(`${row.companyId}:${row.id}`) ?? null,
 				periodId: period?.id ?? null,
 				period: row.period,
 				currencyCode: row.currencyCode ?? null,
@@ -1911,6 +1914,51 @@ export class GeneralLedgerService {
 				lines,
 			}
 		})
+	}
+
+	/** Resolve display explanations without rewriting canonical posting descriptions. */
+	private async resolveJournalSourceDescriptions(rows: JournalEntryRow[]) {
+		const entryIdsByCompany = new Map<string, Set<number>>()
+		for (const row of rows) {
+			if (row.isManual !== false || !row.companyId) continue
+			const ids = entryIdsByCompany.get(row.companyId) ?? new Set<number>()
+			ids.add(row.id)
+			entryIdsByCompany.set(row.companyId, ids)
+		}
+		const descriptions = new Map<string, string>()
+		if (!entryIdsByCompany.size) return descriptions
+
+		const linkedBooks = await this.db
+			.select({
+				companyId: looseleafSourceDocuments.companyId,
+				entryId: looseleafSourceDocuments.canonicalJournalEntryId,
+				description: looseleafSourceDocuments.description,
+			})
+			.from(looseleafSourceDocuments)
+			.where(
+				or(
+					...Array.from(entryIdsByCompany, ([companyId, ids]) =>
+						and(
+							eq(looseleafSourceDocuments.companyId, companyId),
+							inArray(looseleafSourceDocuments.canonicalJournalEntryId, [...ids])
+						)
+					)
+				)
+			)
+		const candidates = new Map<string, Set<string>>()
+		for (const book of linkedBooks) {
+			if (!book.entryId || !entryIdsByCompany.get(book.companyId)?.has(book.entryId)) continue
+			const description = book.description?.trim()
+			if (!description) continue
+			const key = `${book.companyId}:${book.entryId}`
+			const values = candidates.get(key) ?? new Set<string>()
+			values.add(description)
+			candidates.set(key, values)
+		}
+		for (const [key, values] of candidates) {
+			if (values.size === 1) descriptions.set(key, values.values().next().value!)
+		}
+		return descriptions
 	}
 
 	private buildSourceTrace(row: SourceTraceRow, names: DimensionNameMaps): SourceTrace {

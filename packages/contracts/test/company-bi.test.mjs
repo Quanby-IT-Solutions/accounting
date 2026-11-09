@@ -8,14 +8,16 @@ import {
 	CompanyBiFiltersSchema,
 	CompanyBiRecordsQuerySchema,
 	CompanyBiWidgetSchema,
+	createCompanyBiOverviewWidgets,
 	createDefaultCompanyBiDefinition,
+	getCompanyBiOverviewWidgets,
 	SaveCompanyBiDefinitionSchema,
 } from "../dist/company-bi.js"
 
 test("the shared preset is valid, stable, complete, and isolated between readers", () => {
 	const first = createDefaultCompanyBiDefinition()
 	const second = createDefaultCompanyBiDefinition()
-	assert.equal(first.widgets.length, 10)
+	assert.equal(first.widgets.length, 5)
 	assert.deepEqual(first, second)
 	assert.equal(CompanyBiDefinitionSchema.safeParse(first).success, true)
 	assert.equal(COMPANY_BI_DATASETS.length, 11)
@@ -24,8 +26,64 @@ test("the shared preset is valid, stable, complete, and isolated between readers
 	assert.equal(second.layouts.md, undefined)
 })
 
+test("saved metric widgets replace automatic summaries without discarding deliberate copies or custom accounts", () => {
+	const metrics = createCompanyBiOverviewWidgets()
+	metrics[0].title = "My revenue"
+	const charts = createDefaultCompanyBiDefinition().widgets
+	const saved = [...metrics, ...charts]
+	const before = JSON.stringify(saved)
+	assert.deepEqual(getCompanyBiOverviewWidgets(saved), metrics)
+	assert.equal(JSON.stringify(saved), before)
+	const copy = { ...metrics[0], id: "20000000-0000-4000-8000-000000000001", title: "Revenue copy" }
+	const account = {
+		...copy,
+		id: "20000000-0000-4000-8000-000000000002",
+		datasetKey: "account:12",
+		title: "Account balance",
+	}
+	assert.deepEqual(getCompanyBiOverviewWidgets([...saved, copy, account]), [
+		...metrics,
+		copy,
+		account,
+	])
+	assert.equal(getCompanyBiOverviewWidgets(charts).length, 6)
+	const partial = getCompanyBiOverviewWidgets([metrics[0]])
+	assert.equal(partial.length, 6)
+	assert.equal(partial.filter(widget => widget.datasetKey === "revenue").length, 1)
+	assert.equal(partial.find(widget => widget.datasetKey === "revenue").id, metrics[0].id)
+})
+
+test("saves allow repeated sources while requiring distinct widget IDs and layout entries", () => {
+	const definition = createDefaultCompanyBiDefinition()
+	definition.widgets[1] = {
+		...definition.widgets[1],
+		datasetKey: definition.widgets[0].datasetKey,
+		title: `${definition.widgets[0].title} copy`,
+		visualization: "bar",
+	}
+	assert.equal(
+		SaveCompanyBiDefinitionSchema.safeParse({ definition, expectedRevision: 1 }).success,
+		true
+	)
+	definition.widgets[0].datasetKey = "account:12"
+	definition.widgets[1].datasetKey = "account:12"
+	definition.widgets[1].visualization = definition.widgets[0].visualization
+	assert.equal(
+		SaveCompanyBiDefinitionSchema.safeParse({ definition, expectedRevision: 1 }).success,
+		true
+	)
+	definition.widgets[1].id = definition.widgets[0].id
+	const result = SaveCompanyBiDefinitionSchema.safeParse({ definition, expectedRevision: 1 })
+	assert.equal(result.success, false)
+	assert.ok(result.error.issues.some(issue => issue.message === "Widget IDs must be unique."))
+})
+
 test("widget datasets restrict compatible visualizations and reject extra query instructions", () => {
-	const widget = createDefaultCompanyBiDefinition().widgets[0]
+	const widget = {
+		...createDefaultCompanyBiDefinition().widgets[0],
+		datasetKey: "revenue",
+		visualization: "metric",
+	}
 	assert.equal(CompanyBiWidgetSchema.safeParse({ ...widget, visualization: "line" }).success, false)
 	assert.equal(
 		CompanyBiWidgetSchema.safeParse({ ...widget, sql: "SELECT * FROM users" }).success,
@@ -35,6 +93,34 @@ test("widget datasets restrict compatible visualizations and reject extra query 
 	assert.equal(
 		CompanyBiWidgetSchema.safeParse({ ...widget, title: "  Revenue  " }).data.title,
 		"Revenue"
+	)
+})
+
+test("account sources accept stable account IDs and compatible charts while retaining saved summary widgets", () => {
+	const widget = createDefaultCompanyBiDefinition().widgets[0]
+	for (const datasetKey of ["account:1", "account:235", "revenue", "expenses"])
+		assert.equal(
+			CompanyBiWidgetSchema.safeParse({ ...widget, datasetKey, visualization: "metric" }).success,
+			true
+		)
+	for (const datasetKey of [
+		"account:0",
+		"account:-1",
+		"account:1 OR 1=1",
+		"account:",
+		"account:1.5",
+		"account:01",
+		"account:99999999999",
+	])
+		assert.equal(
+			CompanyBiWidgetSchema.safeParse({ ...widget, datasetKey }).success,
+			false,
+			datasetKey
+		)
+	assert.equal(
+		CompanyBiWidgetSchema.safeParse({ ...widget, datasetKey: "account:12", visualization: "donut" })
+			.success,
+		false
 	)
 })
 
@@ -60,7 +146,7 @@ test("every saved breakpoint must contain each widget exactly once within its co
 		copy.layouts.lg[0].h = Number.POSITIVE_INFINITY
 	})
 	invalid(copy => {
-		copy.layouts.lg[1].x = 0
+		copy.layouts.lg[1].y = 0
 	})
 	invalid(copy => {
 		copy.layouts.sm = copy.layouts.lg

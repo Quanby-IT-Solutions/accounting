@@ -2,6 +2,8 @@ import { sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 
+import { workspaceCompanySql } from "@/common/security/workspace-sql"
+
 import type { DataSession } from "./types"
 
 type RawRow = Record<string, unknown>
@@ -19,7 +21,7 @@ async function queryAllSteps(userId: string) {
 
 	const result = await db.execute(sql`
 		WITH target AS (
-			SELECT company_id
+			SELECT ${workspaceCompanySql(userId)} AS company_id
 			FROM users
 			WHERE id = ${userId}
 			LIMIT 1
@@ -148,12 +150,19 @@ async function queryAllSteps(userId: string) {
 				  AND cust.is_active = true
 			) AS customers,
 			-- 8. Users & Roles: one active company administrator
-			EXISTS (
+			(EXISTS (
 				SELECT 1 FROM users u
 				WHERE u.company_id = t.company_id
 				  AND u."isAdmin" = true
 				  AND u.is_suspended = false
-			) AS users_roles
+			) OR EXISTS (
+				SELECT 1 FROM company_workspace_memberships membership
+				JOIN users member ON member.id = membership.user_id
+				JOIN companies firm ON firm.id = member.company_id
+				WHERE membership.company_id = t.company_id AND membership.role = 'administrator'
+					AND firm.id = c.managing_firm_company_id AND firm.workspace_type = 'accounting_firm'
+					AND firm.workspace_status = 'active' AND NOT member.is_suspended AND member.locked_at IS NULL
+			)) AS users_roles
 		FROM target t
 		LEFT JOIN companies c ON c.id = t.company_id
 	`)

@@ -2,6 +2,8 @@ import { sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 
+import { workspaceCompanySql } from "@/common/security/workspace-sql"
+
 import {
 	birDocumentTitleForScope,
 	birTemplateTitleForScope,
@@ -34,7 +36,7 @@ export async function GET(session: DataSession): Promise<Response> {
 		const [company] = rowsFromResult(
 			await db.execute(sql`
 				WITH target AS (
-					SELECT company_id
+					SELECT ${workspaceCompanySql(session.user.id)} AS company_id
 					FROM users
 					WHERE id = ${session.user.id}
 					LIMIT 1

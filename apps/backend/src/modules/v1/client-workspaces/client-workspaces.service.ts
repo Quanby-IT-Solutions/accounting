@@ -1,0 +1,442 @@
+import {
+	BadRequestException,
+	ConflictException,
+	ForbiddenException,
+	Injectable,
+	NotFoundException,
+	UnauthorizedException,
+} from "@nestjs/common"
+import { randomUUID } from "node:crypto"
+import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm"
+
+import { createDBClient, type DBClient } from "@repo/db/client"
+import {
+	auditLogs,
+	companies,
+	companyOnboardingProgress,
+	companyWorkspaceMemberships,
+	sessions,
+	users,
+} from "@repo/db/schema"
+import {
+	resolveCompanyWorkspaceAccess,
+	resolveWorkspaceAccess,
+	WorkspaceAccessError,
+	type CompanyWorkspaceRole,
+} from "@repo/db/workspace-access"
+
+import { requireHomeActor, type CurrentActor } from "@/common/security/actor-policy"
+
+type Client = Pick<DBClient, "select" | "insert" | "update" | "delete" | "execute">
+type Home = typeof companies.$inferSelect
+
+@Injectable()
+export class ClientWorkspacesService {
+	private readonly db = createDBClient()
+
+	private async identity(userId: string) {
+		return requireHomeActor(userId)
+	}
+	private async home(actor: CurrentActor, db: Client = this.db) {
+		if (!actor.companyId) return null
+		const [home] = await db
+			.select()
+			.from(companies)
+			.where(eq(companies.id, actor.companyId))
+			.limit(1)
+		return home ?? null
+	}
+	private canManage(actor: CurrentActor, home: Home | null) {
+		return Boolean(
+			actor.isAdmin && home && !home.managingFirmCompanyId && home.workspaceStatus === "active"
+		)
+	}
+	private async manager(userId: string, db: Client = this.db, lock = false) {
+		const actor = await this.identity(userId)
+		const home = await this.home(actor, db)
+		if (!this.canManage(actor, home))
+			throw new ForbiddenException(
+				"A home-company administrator is required to manage client workspaces."
+			)
+		if (lock) {
+			const [fresh] = await db
+				.select({ id: users.id })
+				.from(users)
+				.where(
+					and(
+						eq(users.id, actor.id),
+						eq(users.companyId, home!.id),
+						eq(users.isAdmin, true),
+						eq(users.isSuspended, false),
+						isNull(users.lockedAt),
+						eq(users.mustChangePassword, false)
+					)
+				)
+				.for("share")
+			if (!fresh)
+				throw new ForbiddenException(
+					"Home-company administrator access changed. Reload before continuing."
+				)
+			const [lockedHome] = await db
+				.select()
+				.from(companies)
+				.where(eq(companies.id, home!.id))
+				.for("update")
+			if (!this.canManage(actor, lockedHome ?? null))
+				throw new ForbiddenException("The firm workspace is unavailable.")
+		}
+		return { actor, home: home! }
+	}
+	private async managedCompany(id: string, home: Home, db: Client = this.db) {
+		const [company] = await db
+			.select()
+			.from(companies)
+			.where(and(eq(companies.id, id), eq(companies.managingFirmCompanyId, home.id)))
+			.limit(1)
+		if (!company) throw new NotFoundException("Client workspace not found in this firm.")
+		return company
+	}
+	private accessInput(actor: CurrentActor, sessionId: string) {
+		return {
+			userId: actor.id,
+			sessionId,
+			homeCompanyId: actor.companyId,
+			homeRole: actor.role,
+			homeIsAdmin: actor.isAdmin,
+		}
+	}
+	private accessError(error: unknown): never {
+		if (error instanceof WorkspaceAccessError) {
+			if (error.statusCode === 401) throw new UnauthorizedException("Your session has expired")
+			throw new ForbiddenException("You do not have access to this client workspace.")
+		}
+		throw error
+	}
+	private async audit(
+		db: Client,
+		actor: CurrentActor,
+		companyId: string,
+		action: "create" | "update" | "delete",
+		activity: string,
+		details: Record<string, unknown>
+	) {
+		await db.insert(auditLogs).values({
+			companyId,
+			userId: actor.id,
+			userName: actor.name,
+			action,
+			module: "client-workspaces",
+			entityName: "Client workspace",
+			entityId: companyId,
+			activity,
+			newValues: { homeCompanyId: actor.companyId, ...details },
+		})
+	}
+
+	async list(userId: string, sessionId: string) {
+		const actor = await this.identity(userId)
+		const home = await this.home(actor)
+		let activeCompanyId: string | null = null
+		try {
+			activeCompanyId = (await resolveWorkspaceAccess(this.db, this.accessInput(actor, sessionId)))
+				.companyId
+		} catch (error) {
+			if (!(error instanceof WorkspaceAccessError) || error.statusCode === 401)
+				this.accessError(error)
+		}
+		const canManage = this.canManage(actor, home)
+		if (!home)
+			return {
+				homeCompanyId: null,
+				activeCompanyId,
+				canManage: false,
+				firm: null,
+				workspaces: [],
+				staff: [],
+			}
+		const clients = await this.db
+			.select()
+			.from(companies)
+			.where(eq(companies.managingFirmCompanyId, home.id))
+		const ids = [home.id, ...clients.map(client => client.id)]
+		const memberships = await this.db
+			.select()
+			.from(companyWorkspaceMemberships)
+			.where(
+				and(
+					eq(companyWorkspaceMemberships.userId, actor.id),
+					inArray(companyWorkspaceMemberships.companyId, ids)
+				)
+			)
+		const roles = new Map(memberships.map(member => [member.companyId, member.role]))
+		const progress = await this.db
+			.select({
+				companyId: companyOnboardingProgress.companyId,
+				finishedAt: companyOnboardingProgress.finishedAt,
+			})
+			.from(companyOnboardingProgress)
+			.where(inArray(companyOnboardingProgress.companyId, ids))
+		const finished = new Set(progress.filter(row => row.finishedAt).map(row => row.companyId))
+		const homeRole: CompanyWorkspaceRole = actor.isAdmin
+			? "administrator"
+			: actor.role === "accountant"
+				? "accountant"
+				: "viewer"
+		const workspaces = [home, ...clients.filter(client => canManage || roles.has(client.id))].map(
+			company => {
+				const isHome = company.id === home.id
+				const role = isHome ? homeRole : (roles.get(company.id) ?? null)
+				const isArchived = company.workspaceStatus === "archived"
+				return {
+					id: company.id,
+					name: company.legalName || company.tradeName || "Untitled client",
+					tradeName: company.tradeName,
+					tin: company.tin.startsWith("PENDING:") ? "" : company.tin,
+					role,
+					isHome,
+					isArchived,
+					onboardingFinished: finished.has(company.id),
+					canEnter:
+						!isArchived &&
+						(isHome || Boolean(role)) &&
+						home.workspaceStatus === "active" &&
+						(isHome || home.workspaceType === "accounting_firm"),
+				}
+			}
+		)
+		const staff = canManage
+			? await this.db
+					.select({ id: users.id, name: users.name, email: users.email })
+					.from(users)
+					.where(
+						and(eq(users.companyId, home.id), eq(users.isSuspended, false), isNull(users.lockedAt))
+					)
+			: []
+		return {
+			homeCompanyId: home.id,
+			activeCompanyId,
+			canManage,
+			firm: {
+				id: home.id,
+				name: home.legalName || home.tradeName,
+				enabled: home.workspaceType === "accounting_firm",
+			},
+			workspaces,
+			staff,
+		}
+	}
+
+	async create(userId: string, input: { legalName: string; tradeName?: string; tin?: string }) {
+		const legalName = input.legalName.trim(),
+			tradeName = input.tradeName?.trim() || legalName
+		if (!legalName || legalName.length > 200 || tradeName.length > 200)
+			throw new BadRequestException("Enter a client legal name of at most 200 characters.")
+		const suppliedTin = input.tin?.trim() ?? ""
+		const digits = suppliedTin.replace(/\D/g, "")
+		if (suppliedTin && (!/^[\d\s-]+$/.test(suppliedTin) || ![9, 12, 14].includes(digits.length)))
+			throw new BadRequestException(
+				"Enter a valid client TIN, or leave it blank until Company Profile is ready."
+			)
+		try {
+			return await this.db.transaction(async tx => {
+				const { actor, home } = await this.manager(userId, tx, true)
+				if (suppliedTin) {
+					await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`client-tin:${digits}`}))`)
+					const existing = await tx
+						.select({ id: companies.id })
+						.from(companies)
+						.where(sql`regexp_replace(${companies.tin}, '[^0-9]', '', 'g') = ${digits}`)
+						.limit(1)
+					if (existing.length)
+						throw new ConflictException(
+							"This TIN already belongs to a company workspace. Existing companies cannot be claimed here."
+						)
+				}
+				const id = randomUUID()
+				await tx
+					.update(companies)
+					.set({ workspaceType: "accounting_firm", updatedAt: new Date() })
+					.where(eq(companies.id, home.id))
+				await tx.insert(companies).values({
+					id,
+					legalName,
+					tradeName,
+					tin: suppliedTin || `PENDING:${id}`,
+					rdoCode: "",
+					birCertificateOfRegistrationNo: "",
+					businessAddress: "",
+					registeredEmail: "",
+					registeredPhone: "",
+					managingFirmCompanyId: home.id,
+					workspaceType: "business",
+					workspaceStatus: "active",
+					status: "draft",
+					accountsInitializedAt: null,
+					taxCodesInitializedAt: null,
+					createdById: actor.id,
+				})
+				await tx.insert(companyOnboardingProgress).values({ companyId: id, updatedById: actor.id })
+				await tx.insert(companyWorkspaceMemberships).values({
+					companyId: id,
+					userId: actor.id,
+					role: "administrator",
+					grantedByUserId: actor.id,
+				})
+				await this.audit(tx, actor, id, "create", "Created a separate client workspace", {
+					managingFirmCompanyId: home.id,
+				})
+				return { companyId: id }
+			})
+		} catch (error) {
+			const failure = error as { code?: string; cause?: { code?: string } }
+			if (failure.code === "23505" || failure.cause?.code === "23505")
+				throw new ConflictException("A company with this TIN already exists.")
+			throw error
+		}
+	}
+
+	async switch(userId: string, sessionId: string, companyId: string) {
+		const actor = await this.identity(userId)
+		return this.db.transaction(async tx => {
+			const [current] = await tx
+				.select()
+				.from(sessions)
+				.where(
+					and(
+						eq(sessions.id, sessionId),
+						eq(sessions.userId, userId),
+						gt(sessions.expiresAt, new Date())
+					)
+				)
+				.for("update")
+			if (!current) throw new UnauthorizedException("Your session has expired")
+			let access
+			try {
+				access = await resolveCompanyWorkspaceAccess(tx, {
+					...this.accessInput(actor, sessionId),
+					companyId,
+				})
+			} catch (error) {
+				this.accessError(error)
+			}
+			if (!access!.companyId) throw new ForbiddenException("This workspace is unavailable.")
+			await tx
+				.update(sessions)
+				.set({
+					activeCompanyId: companyId === actor.companyId ? null : companyId,
+					updatedAt: new Date(),
+				})
+				.where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId)))
+			await this.audit(
+				tx,
+				actor,
+				companyId,
+				"update",
+				"Switched active workspace for this session",
+				{
+					previousCompanyId: current.activeCompanyId ?? actor.companyId,
+					activeCompanyId: companyId,
+					sessionId,
+				}
+			)
+			const [progress] = await tx
+				.select({ finishedAt: companyOnboardingProgress.finishedAt })
+				.from(companyOnboardingProgress)
+				.where(eq(companyOnboardingProgress.companyId, companyId))
+				.limit(1)
+			return {
+				companyId,
+				redirectTo:
+					access!.isAdmin && !progress?.finishedAt
+						? "/accounting/company-profile?setup=1"
+						: "/dashboard",
+			}
+		})
+	}
+
+	async members(userId: string, companyId: string) {
+		const { home } = await this.manager(userId)
+		await this.managedCompany(companyId, home)
+		const members = await this.db
+			.select({
+				userId: users.id,
+				name: users.name,
+				email: users.email,
+				role: companyWorkspaceMemberships.role,
+			})
+			.from(companyWorkspaceMemberships)
+			.innerJoin(users, eq(companyWorkspaceMemberships.userId, users.id))
+			.where(
+				and(eq(companyWorkspaceMemberships.companyId, companyId), eq(users.companyId, home.id))
+			)
+		return { members }
+	}
+	async assign(
+		userId: string,
+		companyId: string,
+		memberUserId: string,
+		role: CompanyWorkspaceRole
+	) {
+		return this.db.transaction(async tx => {
+			const { actor, home } = await this.manager(userId, tx, true)
+			await this.managedCompany(companyId, home, tx)
+			const [staff] = await tx
+				.select({ id: users.id })
+				.from(users)
+				.where(
+					and(
+						eq(users.id, memberUserId),
+						eq(users.companyId, home.id),
+						eq(users.isSuspended, false),
+						isNull(users.lockedAt)
+					)
+				)
+				.for("share")
+			if (!staff) throw new NotFoundException("Staff member not found in this firm.")
+			await tx
+				.insert(companyWorkspaceMemberships)
+				.values({ companyId, userId: memberUserId, role, grantedByUserId: actor.id })
+				.onConflictDoUpdate({
+					target: [companyWorkspaceMemberships.companyId, companyWorkspaceMemberships.userId],
+					set: { role, grantedByUserId: actor.id, updatedAt: new Date() },
+				})
+			await this.audit(tx, actor, companyId, "update", "Assigned client workspace access", {
+				memberUserId,
+				role,
+			})
+			return { ok: true }
+		})
+	}
+	async revoke(userId: string, companyId: string, memberUserId: string) {
+		return this.db.transaction(async tx => {
+			const { actor, home } = await this.manager(userId, tx, true)
+			await this.managedCompany(companyId, home, tx)
+			await tx
+				.delete(companyWorkspaceMemberships)
+				.where(
+					and(
+						eq(companyWorkspaceMemberships.companyId, companyId),
+						eq(companyWorkspaceMemberships.userId, memberUserId)
+					)
+				)
+			await this.audit(tx, actor, companyId, "delete", "Revoked client workspace access", {
+				memberUserId,
+			})
+			return { ok: true }
+		})
+	}
+	async setStatus(userId: string, companyId: string, status: "active" | "archived") {
+		return this.db.transaction(async tx => {
+			const { actor, home } = await this.manager(userId, tx, true)
+			await this.managedCompany(companyId, home, tx)
+			await tx
+				.update(companies)
+				.set({ workspaceStatus: status, updatedAt: new Date() })
+				.where(and(eq(companies.id, companyId), eq(companies.managingFirmCompanyId, home.id)))
+			await this.audit(tx, actor, companyId, "update", "Changed client workspace availability", {
+				status,
+			})
+			return { ok: true, status }
+		})
+	}
+}

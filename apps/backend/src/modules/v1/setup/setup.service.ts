@@ -23,6 +23,7 @@ import {
 	type SetupCompletionState,
 	type SetupRequirementKey,
 } from "@/common/security/setup-completion"
+import { getWorkspaceActor } from "@/common/security/workspace-context"
 
 import { normalizeCompanyCorTaxDetails } from "./company-cor-tax-details"
 import { validateCompanyProfileDraft } from "./company-profile-validation"
@@ -1334,6 +1335,8 @@ export class SetupService {
 	}
 
 	private async getUserCompanyId(userId: string) {
+		const scoped = getWorkspaceActor(userId)
+		if (scoped) return scoped.companyId
 		const user = rowsFromExecuteResult<{ companyId: string | null }>(
 			await this.db.execute(sql`
 				SELECT "company_id" AS "companyId"
@@ -1371,7 +1374,7 @@ export class SetupService {
 	) {
 		const now = new Date()
 		// Serialize company creation for this user, including simultaneous skip/preset clicks.
-		const actor = rowsFromExecuteResult<{
+		const homeActor = rowsFromExecuteResult<{
 			companyId: string | null
 			isAdmin: boolean
 			email: string
@@ -1379,6 +1382,11 @@ export class SetupService {
 			await db.execute(sql`SELECT company_id AS "companyId", "isAdmin" AS "isAdmin", lower(email) AS email
 				FROM users WHERE id = ${userId} FOR UPDATE`)
 		)[0]
+		const scoped = getWorkspaceActor(userId)
+		const actor =
+			homeActor && scoped
+				? { ...homeActor, companyId: scoped.companyId, isAdmin: scoped.isAdmin }
+				: homeActor
 		if (!actor) throw new ForbiddenException("An authenticated company administrator is required.")
 		let existingCompanyId = actor.companyId
 		const shouldUpdateCompany = hasCompanyDraftValues(draft)

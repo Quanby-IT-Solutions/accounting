@@ -2,6 +2,8 @@ import { sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 
+import { workspaceCompanySql } from "@/common/security/workspace-sql"
+
 import type { DataSession } from "./types"
 
 type QueryRow = Record<string, unknown>
@@ -22,7 +24,7 @@ async function getCompany(db: ReturnType<typeof createDBClient>, userId: string)
 			await db.execute(sql`
 				SELECT c.id, c.issuing_scope AS "issuingScope"
 				FROM users u
-				JOIN companies c ON c.id = u.company_id
+				JOIN companies c ON c.id = ${workspaceCompanySql(userId)}
 				WHERE u.id = ${userId}
 				LIMIT 1
 			`)

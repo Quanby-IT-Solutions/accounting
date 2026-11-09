@@ -44,6 +44,7 @@ import {
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
 import {
+	useApSupplierInvoiceQuery,
 	useApSupplierInvoicesQuery,
 	useApVouchersQuery,
 	useCreateApVoucherMutation,
@@ -134,6 +135,80 @@ function InvoicePaperSkeleton() {
 					<Skeleton className="h-2.5 w-1/2" />
 				</div>
 			</div>
+		</div>
+	)
+}
+
+function PurchaseInvoiceAttachment({
+	invoice,
+	preview,
+	onRefresh,
+}: {
+	invoice: ApSupplierInvoice
+	preview: { invoiceId: number; key: string; url?: string; error?: string } | null
+	onRefresh: () => void
+}) {
+	const current =
+		preview?.invoiceId === invoice.id && preview.key === invoice.attachmentKey ? preview : null
+	if (!invoice.attachmentKey)
+		return (
+			<p
+				role="status"
+				className="text-muted-foreground rounded-lg border border-dashed p-6 text-sm"
+			>
+				No supplier invoice document was uploaded.
+			</p>
+		)
+	if (current?.error)
+		return (
+			<div role="alert" className="space-y-3 rounded-lg border p-4 text-sm">
+				<p>{current.error}</p>
+				<Button type="button" variant="outline" onClick={onRefresh}>
+					Retry attachment
+				</Button>
+			</div>
+		)
+	if (!current?.url)
+		return (
+			<p role="status" className="text-muted-foreground rounded-lg border p-6 text-sm">
+				Loading attached purchase invoice…
+			</p>
+		)
+	const fileName = invoice.attachmentFileName?.toLowerCase() ?? ""
+	const pdf = invoice.attachmentMimeType === "application/pdf" || fileName.endsWith(".pdf")
+	const tiff = invoice.attachmentMimeType === "image/tiff" || /\.tiff?$/.test(fileName)
+	return (
+		<div className="space-y-3">
+			<div className="flex flex-wrap items-center gap-3">
+				<Button type="button" variant="outline" size="sm" onClick={onRefresh}>
+					Refresh attachment
+				</Button>
+				<a
+					className="text-primary text-sm underline underline-offset-4"
+					href={current.url}
+					target="_blank"
+					rel="noopener noreferrer"
+				>
+					Open original attachment
+				</a>
+			</div>
+			{pdf ? (
+				<iframe
+					title={`Supplier invoice ${invoice.invoiceNo}`}
+					src={current.url}
+					className="h-[60dvh] min-h-80 w-full rounded-lg border bg-white"
+				/>
+			) : tiff ? (
+				<p role="status" className="text-muted-foreground rounded-lg border p-5 text-sm">
+					Your browser may not support TIFF previews. Open the original attachment to view it.
+				</p>
+			) : (
+				<img
+					src={current.url}
+					alt={`Supplier invoice ${invoice.invoiceNo}`}
+					className="max-h-[60dvh] w-full rounded-lg border bg-white object-contain p-2"
+				/>
+			)}
 		</div>
 	)
 }
@@ -384,8 +459,20 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 	const [isSubmitting, setIsSubmitting] = useState(false)
 	const submissionLock = useRef(false)
 	const uploadPaymentProof = useRef(createPaymentProofAttachmentUploader())
-	const [viewInvoice, setViewInvoice] = useState<ApSupplierInvoice | null>(null)
-	const [attachmentPreviewUrl, setAttachmentPreviewUrl] = useState<string | null>(null)
+	const [viewInvoiceId, setViewInvoiceId] = useState<number | null>(null)
+	const viewInvoiceQuery = useApSupplierInvoiceQuery(viewInvoiceId)
+	const viewInvoiceLoading = viewInvoiceQuery.isLoading || viewInvoiceQuery.isFetching
+	const viewInvoice =
+		!viewInvoiceLoading && !viewInvoiceQuery.isError && viewInvoiceQuery.data?.id === viewInvoiceId
+			? viewInvoiceQuery.data
+			: null
+	const [attachmentPreview, setAttachmentPreview] = useState<{
+		invoiceId: number
+		key: string
+		url?: string
+		error?: string
+	} | null>(null)
+	const [attachmentAttempt, setAttachmentAttempt] = useState(0)
 	const [error, setError] = useState<string | null>(null)
 	const invoicesQuery = useApSupplierInvoicesQuery()
 	const vouchersQuery = useApVouchersQuery()
@@ -432,29 +519,48 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 		setIsOpen(true)
 		router.replace("/accounting/payments", { scroll: false })
 	}, [router, searchParams])
+	const documentInvoice = viewInvoiceId !== null ? viewInvoice : isOpen ? selected : null
+	const documentInvoiceId = documentInvoice?.id
+	const documentAttachmentKey = documentInvoice?.attachmentKey
 	useEffect(() => {
-		let cancelled = false
-		setAttachmentPreviewUrl(null)
-		const documentInvoice = viewInvoice ?? selected
-		if (!documentInvoice?.attachmentKey) return
+		const controller = new AbortController()
+		setAttachmentPreview(null)
+		if (!documentInvoiceId || !documentAttachmentKey) return
 		void fetch(
-			`${getApiUrl()}/upload/presigned-download-url?key=${encodeURIComponent(documentInvoice.attachmentKey)}`,
-			{ credentials: "include" }
+			`${getApiUrl()}/upload/presigned-download-url?key=${encodeURIComponent(documentAttachmentKey)}`,
+			{ credentials: "include", cache: "no-store", signal: controller.signal }
 		)
 			.then(async response => {
-				if (!response.ok) throw new Error("Unable to load the supplier invoice document.")
+				if (!response.ok) throw new Error("Unable to load the purchase invoice attachment.")
 				return (await response.json()) as { url?: string }
 			})
 			.then(payload => {
-				if (!cancelled) setAttachmentPreviewUrl(payload.url ?? null)
+				if (
+					!payload ||
+					typeof payload.url !== "string" ||
+					!/^(?:https?:\/\/|\/(?!\/))/i.test(payload.url.trim())
+				)
+					throw new Error("The purchase invoice attachment is unavailable.")
+				if (!controller.signal.aborted)
+					setAttachmentPreview({
+						invoiceId: documentInvoiceId,
+						key: documentAttachmentKey,
+						url: payload.url.trim(),
+					})
 			})
-			.catch(() => {
-				if (!cancelled) setAttachmentPreviewUrl(null)
+			.catch(failure => {
+				if (!controller.signal.aborted)
+					setAttachmentPreview({
+						invoiceId: documentInvoiceId,
+						key: documentAttachmentKey,
+						error:
+							failure instanceof Error
+								? failure.message
+								: "Unable to load the purchase invoice attachment.",
+					})
 			})
-		return () => {
-			cancelled = true
-		}
-	}, [selected, viewInvoice])
+		return () => controller.abort()
+	}, [documentInvoiceId, documentAttachmentKey, attachmentAttempt])
 
 	function openPayment() {
 		paymentRequestReference.current = `PAY-${crypto.randomUUID()}`
@@ -684,12 +790,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 														customActions={[
 															{
 																label: "View purchase invoice",
-																onClick: () => {
-																	const invoice = invoices.find(
-																		item => item.id === voucher.supplierInvoiceId
-																	)
-																	if (invoice) setViewInvoice(invoice)
-																},
+																onClick: row => setViewInvoiceId(row.supplierInvoiceId),
 															},
 														]}
 													/>
@@ -1031,28 +1132,11 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 														</span>
 													</div>
 												</div>
-												{attachmentPreviewUrl ? (
-													selected.attachmentMimeType === "application/pdf" ||
-													selected.attachmentFileName?.toLowerCase().endsWith(".pdf") ? (
-														<iframe
-															title={`Supplier invoice ${selected.invoiceNo}`}
-															src={attachmentPreviewUrl}
-															className="h-[360px] w-full rounded-lg border bg-white"
-														/>
-													) : (
-														<img
-															src={attachmentPreviewUrl}
-															alt={`Supplier invoice ${selected.invoiceNo}`}
-															className="max-h-[420px] w-full rounded-lg border bg-white object-contain p-2"
-														/>
-													)
-												) : (
-													<div className="text-muted-foreground rounded-lg border border-dashed p-8 text-center">
-														{selected.attachmentKey
-															? "Loading attached document…"
-															: "No supplier invoice document was uploaded."}
-													</div>
-												)}
+												<PurchaseInvoiceAttachment
+													invoice={selected}
+													preview={attachmentPreview}
+													onRefresh={() => setAttachmentAttempt(value => value + 1)}
+												/>
 											</>
 										) : (
 											<p className="text-muted-foreground">
@@ -1082,6 +1166,105 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 						</DialogFooter>
 					</DialogContent>
 				</Dialog>
+				<Dialog
+					open={viewInvoiceId !== null}
+					onOpenChange={open => !open && setViewInvoiceId(null)}
+				>
+					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-6xl">
+						<DialogHeader>
+							<DialogTitle>
+								Purchase Invoice{viewInvoice ? ` ${viewInvoice.invoiceNo}` : ""}
+							</DialogTitle>
+							<DialogDescription>
+								View the purchase invoice linked to this payment.
+							</DialogDescription>
+						</DialogHeader>
+						{viewInvoiceLoading ? (
+							<div role="status" aria-label="Loading purchase invoice" className="space-y-3 py-4">
+								<Skeleton className="h-5 w-1/2" />
+								<Skeleton className="h-32 w-full" />
+								<p className="text-muted-foreground text-sm">Loading purchase invoice…</p>
+							</div>
+						) : viewInvoice ? (
+							<div className="grid gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+								<div className="space-y-4">
+									<dl className="grid gap-3 text-sm sm:grid-cols-2">
+										{[
+											["Supplier", viewInvoice.supplierName || "Not recorded"],
+											["Supplier TIN", viewInvoice.supplierTin || "Not recorded"],
+											["Invoice date", formatDateTime(viewInvoice.invoiceDate)],
+											["Due date", formatDateTime(viewInvoice.dueDate)],
+											[
+												"Payment status",
+												viewInvoice.paymentStatus === "paid" ? "Paid" : "For payment",
+											],
+											["Posting status", viewInvoice.postingStatus],
+											["Invoice total", formatCurrency(viewInvoice.totalAmount)],
+											["Amount paid", formatCurrency(viewInvoice.amountPaid)],
+											["Balance due", formatCurrency(viewInvoice.balanceDue)],
+										].map(([label, value]) => (
+											<div key={label} className="bg-muted/20 rounded-lg border p-3">
+												<dt className="text-muted-foreground text-xs">{label}</dt>
+												<dd className="mt-1 font-medium break-words">{value}</dd>
+											</div>
+										))}
+									</dl>
+									<div className="overflow-x-auto rounded-lg border">
+										<table className="w-full text-left text-sm">
+											<thead className="bg-muted/20">
+												<tr>
+													<th className="p-2">Description</th>
+													<th className="p-2 text-right">Quantity</th>
+													<th className="p-2 text-right">Unit cost</th>
+													<th className="p-2 text-right">Total</th>
+												</tr>
+											</thead>
+											<tbody>
+												{viewInvoice.lines.map(line => (
+													<tr key={line.id} className="border-t">
+														<td className="p-2">{line.description}</td>
+														<td className="p-2 text-right">{line.quantity}</td>
+														<td className="p-2 text-right">{formatCurrency(line.unitCost)}</td>
+														<td className="p-2 text-right">{formatCurrency(line.lineTotal)}</td>
+													</tr>
+												))}
+											</tbody>
+										</table>
+									</div>
+									{viewInvoice.notes ? (
+										<p className="text-muted-foreground text-sm">{viewInvoice.notes}</p>
+									) : null}
+								</div>
+								<div className="min-w-0 space-y-3">
+									<div className="text-sm font-semibold">
+										{viewInvoice.attachmentFileName || "Attached purchase invoice"}
+									</div>
+									<PurchaseInvoiceAttachment
+										invoice={viewInvoice}
+										preview={attachmentPreview}
+										onRefresh={() => setAttachmentAttempt(value => value + 1)}
+									/>
+								</div>
+							</div>
+						) : (
+							<div role="alert" className="space-y-3 rounded-lg border p-4 text-sm">
+								<p>Unable to load this purchase invoice. Retry to check the linked record.</p>
+								<Button
+									type="button"
+									variant="outline"
+									onClick={() => void viewInvoiceQuery.refetch()}
+								>
+									Retry purchase invoice
+								</Button>
+							</div>
+						)}
+						<DialogFooter>
+							<Button type="button" variant="outline" onClick={() => setViewInvoiceId(null)}>
+								Close
+							</Button>
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
 			</div>
 		</PsmsModulePage>
 	)
@@ -1099,7 +1282,7 @@ export function ReceiptsPage() {
 	useEffect(() => setSearch(sourceSearch), [sourceSearch])
 	const [statusFilter, setStatusFilter] = useState<(typeof statusTabs)[number]>("all")
 	const [selectedId, setSelectedId] = useState<number | null>(null)
-	const [receiptFilePaymentId, setReceiptFilePaymentId] = useState<number | null>(null)
+	const [invoiceFileId, setInvoiceFileId] = useState<number | null>(null)
 	const [isCreateOpen, setIsCreateOpen] = useState(false)
 	const [isOcrOpen, setIsOcrOpen] = useState(false)
 	const [formError, setFormError] = useState<string | null>(null)
@@ -1730,11 +1913,11 @@ export function ReceiptsPage() {
 																		),
 																},
 																{
-																	label: "Receipt file",
+																	label: "Sales invoice",
 																	icon: (
 																		<HugeiconsIcon icon={File01Icon} className="mr-2 h-4 w-4" />
 																	),
-																	onClick: row => setReceiptFilePaymentId(row.id),
+																	onClick: row => setInvoiceFileId(row.salesInvoiceId),
 																},
 																...(canRefundOrReturn
 																	? [
@@ -1788,9 +1971,7 @@ export function ReceiptsPage() {
 					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-6xl">
 						<DialogHeader>
 							<DialogTitle>Record Payment</DialogTitle>
-							<DialogDescription>
-								Add a payment and apply it to a sales invoice or official receipt.
-							</DialogDescription>
+							<DialogDescription>Add a payment and apply it to a sales invoice.</DialogDescription>
 						</DialogHeader>
 						<div className="mt-3 grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(380px,1.1fr)]">
 							<div className="bg-background min-w-0 rounded-xl border p-4 shadow-sm">
@@ -2157,12 +2338,15 @@ export function ReceiptsPage() {
 							{detail ? (
 								<div className="min-w-0 space-y-3">
 									<div>
-										<div className="text-sm font-semibold">Payment receipt</div>
+										<div className="text-sm font-semibold">Sales invoice</div>
 										<div className="text-muted-foreground text-xs">
-											Saved proof of this payment. The original invoice is a separate document.
+											The saved sales invoice linked to this payment.
 										</div>
 									</div>
-									<StoredDocumentViewer paymentId={detail.id} />
+									<StoredDocumentViewer
+										key={`${sessionCompanyId}:${detail.salesInvoiceId}`}
+										invoiceId={detail.salesInvoiceId}
+									/>
 								</div>
 							) : null}
 						</div>
@@ -2175,22 +2359,24 @@ export function ReceiptsPage() {
 				</Dialog>
 
 				<Dialog
-					open={receiptFilePaymentId !== null}
-					onOpenChange={open => !open && setReceiptFilePaymentId(null)}
+					open={invoiceFileId !== null}
+					onOpenChange={open => !open && setInvoiceFileId(null)}
 				>
 					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
 						<DialogHeader>
-							<DialogTitle>Receipt file</DialogTitle>
+							<DialogTitle>Sales invoice</DialogTitle>
 							<DialogDescription>
-								The saved PDF for this payment, including its invoice reference and balance at
-								collection.
+								The saved sales invoice PDF linked to this payment.
 							</DialogDescription>
 						</DialogHeader>
-						{receiptFilePaymentId !== null ? (
-							<StoredDocumentViewer paymentId={receiptFilePaymentId} />
+						{invoiceFileId !== null ? (
+							<StoredDocumentViewer
+								key={`${sessionCompanyId}:${invoiceFileId}`}
+								invoiceId={invoiceFileId}
+							/>
 						) : null}
 						<DialogFooter>
-							<Button type="button" variant="outline" onClick={() => setReceiptFilePaymentId(null)}>
+							<Button type="button" variant="outline" onClick={() => setInvoiceFileId(null)}>
 								Close
 							</Button>
 						</DialogFooter>

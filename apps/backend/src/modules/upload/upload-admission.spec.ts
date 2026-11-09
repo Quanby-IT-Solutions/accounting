@@ -1,10 +1,13 @@
 import { EventEmitter } from "node:events"
 
-import { requireCompanyActor } from "@/common/security/actor-policy"
+import { requireCompanyActor, requireHomeActor } from "@/common/security/actor-policy"
 
 import { UploadAdmissionGuard } from "./upload-admission.guard"
 
-jest.mock("@/common/security/actor-policy", () => ({ requireCompanyActor: jest.fn() }))
+jest.mock("@/common/security/actor-policy", () => ({
+	requireCompanyActor: jest.fn(),
+	requireHomeActor: jest.fn(),
+}))
 
 function context(companyId: string, length = "100") {
 	const response = Object.assign(new EventEmitter(), {
@@ -27,6 +30,16 @@ function context(companyId: string, length = "100") {
 }
 
 describe("multipart admission before buffering", () => {
+	it("budgets personal signature uploads against the home company rather than the selected client", async () => {
+		jest.mocked(requireHomeActor).mockResolvedValue({ id: "staff", companyId: "firm" } as never)
+		const guard = new UploadAdmissionGuard()
+		const fixture = context("client")
+		Object.assign(fixture.request, { query: { folder: "signatures" } })
+		await expect(guard.canActivate(fixture.context)).resolves.toBe(true)
+		expect((guard as any).activeByCompany.get("firm")).toBe(1)
+		expect((guard as any).activeByCompany.has("client")).toBe(false)
+		fixture.response.emit("finish")
+	})
 	beforeEach(() =>
 		jest
 			.mocked(requireCompanyActor)

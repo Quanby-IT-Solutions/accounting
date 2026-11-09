@@ -2,6 +2,8 @@ import { sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 
+import { workspaceCompanySql } from "@/common/security/workspace-sql"
+
 import type { DataSession } from "./types"
 
 export async function GET(session: DataSession): Promise<Response> {
@@ -10,7 +12,7 @@ export async function GET(session: DataSession): Promise<Response> {
 	try {
 		const db = createDBClient()
 		const result = await db.execute(sql`
-   WITH target AS (SELECT company_id FROM users WHERE id = ${session.user.id}),
+   WITH target AS (SELECT ${workspaceCompanySql(session.user.id)} AS company_id),
    invoices AS (
     SELECT i.*, COALESCE(c.name, 'Walk-in Customer') AS customer_name
     FROM sales_invoice i LEFT JOIN customers c ON c.id = i.customer_id AND c.company_id = i.company_id

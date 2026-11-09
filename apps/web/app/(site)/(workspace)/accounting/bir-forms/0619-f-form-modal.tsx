@@ -108,16 +108,19 @@ function Choice({
 	label,
 	checked,
 	onChange,
+	disabled = false,
 }: {
 	id: string
 	label: string
 	checked: boolean
 	onChange: (checked: boolean) => void
+	disabled?: boolean
 }) {
 	return (
 		<label htmlFor={id} className="flex items-start gap-2 text-sm leading-5">
 			<Checkbox
 				id={id}
+				disabled={disabled}
 				aria-label={label}
 				checked={checked}
 				onCheckedChange={value => onChange(value === true)}
@@ -152,7 +155,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function PaymentRow({ title, children }: { title: string; children: ReactNode }) {
 	return (
 		<div className="bg-muted/20 space-y-3 rounded-lg border p-3">
-			<h3 className="text-xs font-semibold tracking-wide uppercase">{title}</h3>
+			<h3 className="text-xs font-semibold uppercase tracking-wide">{title}</h3>
 			{children}
 		</div>
 	)
@@ -190,6 +193,19 @@ export function Bir0619FFormModal({
 	)
 
 	function setField<Key extends keyof Bir0619FFormData>(key: Key, value: Bir0619FFormData[Key]) {
+		if (
+			form.fwtVersion === 1 &&
+			[
+				"monthOf",
+				"taxTypeCode",
+				"amendedForm",
+				"taxesWithheld",
+				"wmf10Amount",
+				"wmf20Amount",
+				"previouslyRemittedAmount",
+			].includes(key)
+		)
+			return
 		onFormChange({ ...form, [key]: value })
 	}
 
@@ -251,6 +267,27 @@ export function Bir0619FFormModal({
 								</CardHeader>
 								<CardContent className="space-y-6">
 									<BirValidationSummary data={form} errors={errors} />
+									{form.fwtVersion === 1 && (
+										<div className="space-y-2 rounded border p-3 text-sm">
+											<p>
+												Amounts and period come from the reviewed final-withholding register.
+												Refresh the draft to update its sources.
+											</p>
+											<label className="flex items-start gap-2">
+												<input
+													type="checkbox"
+													checked={form.filingDetailsConfirmed === true}
+													disabled={readOnly}
+													onChange={e => setField("filingDetailsConfirmed", e.target.checked)}
+												/>
+												I verified the applicable due date, penalties, signatory and filing details.
+											</label>
+											<p>
+												{form.fwtSources?.length ?? 0} reviewed source entries ·{" "}
+												{form.taxTypeCode === "WB" ? "WMF10" : "WMF20"}
+											</p>
+										</div>
+									)}
 									{readOnly ? (
 										<p role="status" className="text-muted-foreground text-sm">
 											This saved return is read-only.
@@ -263,6 +300,7 @@ export function Bir0619FFormModal({
 													id="bir-0619-f-month"
 													label="For the Month of"
 													type="month"
+													readOnly={form.fwtVersion === 1}
 													value={form.monthOf}
 													onChange={value => setField("monthOf", value)}
 													error={errors.monthOf}
@@ -279,6 +317,7 @@ export function Bir0619FFormModal({
 													<Choice
 														id="bir-0619-f-amended-yes"
 														label="Amended Form - Yes"
+														disabled={form.fwtVersion === 1}
 														checked={form.amendedForm === "yes"}
 														onChange={checked => {
 															if (checked) setField("amendedForm", "yes")
@@ -287,6 +326,7 @@ export function Bir0619FFormModal({
 													<Choice
 														id="bir-0619-f-amended-no"
 														label="Amended Form - No"
+														disabled={form.fwtVersion === 1}
 														checked={form.amendedForm === "no"}
 														onChange={checked => {
 															if (checked) setField("amendedForm", "no")
@@ -297,6 +337,7 @@ export function Bir0619FFormModal({
 													<Choice
 														id="bir-0619-f-withheld-yes"
 														label="Any Taxes Withheld - Yes"
+														disabled={form.fwtVersion === 1}
 														checked={form.taxesWithheld === "yes"}
 														onChange={checked => {
 															if (checked) setField("taxesWithheld", "yes")
@@ -305,6 +346,7 @@ export function Bir0619FFormModal({
 													<Choice
 														id="bir-0619-f-withheld-no"
 														label="Any Taxes Withheld - No"
+														disabled={form.fwtVersion === 1}
 														checked={form.taxesWithheld === "no"}
 														onChange={checked => {
 															if (checked) setField("taxesWithheld", "no")
@@ -314,6 +356,7 @@ export function Bir0619FFormModal({
 												<TextControl
 													id="bir-0619-f-tax-type"
 													label="Tax Type Code"
+													readOnly={form.fwtVersion === 1}
 													value={form.taxTypeCode}
 													onChange={value =>
 														setField(
@@ -334,6 +377,7 @@ export function Bir0619FFormModal({
 												<TextControl
 													id="bir-0619-f-tin"
 													label="Taxpayer Identification Number"
+													readOnly={form.fwtVersion === 1}
 													value={form.tin}
 													onChange={value => setField("tin", digitsOnly(value, 14))}
 													inputMode="numeric"
@@ -342,6 +386,7 @@ export function Bir0619FFormModal({
 												<TextControl
 													id="bir-0619-f-rdo"
 													label="RDO Code"
+													readOnly={form.fwtVersion === 1}
 													value={form.rdoCode}
 													onChange={value => setField("rdoCode", digitsOnly(value, 3))}
 													inputMode="numeric"
@@ -351,6 +396,7 @@ export function Bir0619FFormModal({
 													<TextControl
 														id="bir-0619-f-agent-name"
 														label="Withholding Agent's Name"
+														readOnly={form.fwtVersion === 1}
 														value={form.withholdingAgentName}
 														onChange={value =>
 															setField("withholdingAgentName", value.toUpperCase().slice(0, 40))
@@ -363,6 +409,7 @@ export function Bir0619FFormModal({
 													<TextControl
 														id="bir-0619-f-address"
 														label="Registered Address"
+														readOnly={form.fwtVersion === 1}
 														value={form.registeredAddress}
 														onChange={value =>
 															setField("registeredAddress", value.toUpperCase().slice(0, 68))
@@ -374,6 +421,7 @@ export function Bir0619FFormModal({
 												<TextControl
 													id="bir-0619-f-zip"
 													label="ZIP Code"
+													readOnly={form.fwtVersion === 1}
 													value={form.zipCode}
 													onChange={value => setField("zipCode", digitsOnly(value, 4))}
 													inputMode="numeric"
@@ -382,6 +430,7 @@ export function Bir0619FFormModal({
 												<TextControl
 													id="bir-0619-f-contact"
 													label="Contact Number"
+													readOnly={form.fwtVersion === 1}
 													value={form.contactNumber}
 													onChange={value => setField("contactNumber", value.slice(0, 24))}
 													inputMode="tel"
@@ -410,6 +459,7 @@ export function Bir0619FFormModal({
 														id="bir-0619-f-email"
 														label="Email Address"
 														type="email"
+														readOnly={form.fwtVersion === 1}
 														value={form.emailAddress}
 														onChange={value =>
 															setField("emailAddress", value.toUpperCase().slice(0, 40))
@@ -427,6 +477,7 @@ export function Bir0619FFormModal({
 												<TextControl
 													id="bir-0619-f-wmf10"
 													label="WMF10 Amount"
+													readOnly={form.fwtVersion === 1}
 													value={form.wmf10Amount}
 													onChange={value => setAmount("wmf10Amount", value)}
 													inputMode="decimal"
@@ -434,6 +485,7 @@ export function Bir0619FFormModal({
 												<TextControl
 													id="bir-0619-f-wmf20"
 													label="WMF20 Amount"
+													readOnly={form.fwtVersion === 1}
 													value={form.wmf20Amount}
 													onChange={value => setAmount("wmf20Amount", value)}
 													inputMode="decimal"
@@ -447,6 +499,7 @@ export function Bir0619FFormModal({
 												<TextControl
 													id="bir-0619-f-previous-remittance"
 													label="Amount Remitted from Previously Filed Form"
+													readOnly={form.fwtVersion === 1}
 													value={form.previouslyRemittedAmount}
 													onChange={value => setAmount("previouslyRemittedAmount", value)}
 													inputMode="decimal"

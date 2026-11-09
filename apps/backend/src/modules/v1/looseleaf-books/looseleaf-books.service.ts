@@ -34,6 +34,7 @@ import {
 	users,
 } from "@repo/db/schema"
 
+import { getWorkspaceActor } from "@/common/security/workspace-context"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
 type ListInput = NonNullable<V1Inputs["looseleafBooks"]["list"]>
@@ -387,11 +388,16 @@ export class LooseleafBooksService {
 
 	private async resolveCompany(preferredId: string | undefined, actorId: string) {
 		if (!actorId) throw new BadRequestException("An authenticated company workspace is required.")
-		const [user] = await this.db
-			.select({ companyId: users.companyId })
-			.from(users)
-			.where(eq(users.id, actorId))
-			.limit(1)
+		const scoped = getWorkspaceActor(actorId)
+		const user =
+			scoped ??
+			(
+				await this.db
+					.select({ companyId: users.companyId })
+					.from(users)
+					.where(eq(users.id, actorId))
+					.limit(1)
+			)[0]
 		if (!user?.companyId)
 			throw new BadRequestException("The active user is not assigned to a company workspace.")
 		if (preferredId?.trim() && preferredId.trim() !== user.companyId) {

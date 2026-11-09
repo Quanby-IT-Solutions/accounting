@@ -85,6 +85,7 @@ export type SetupFormField = {
 	requiredForLive?: boolean
 	readOnly?: boolean
 	options?: readonly string[]
+	createOptions?: readonly string[]
 	placeholder?: string
 	helpText?: string
 	fullWidth?: boolean
@@ -677,6 +678,11 @@ export function SetupModulePage({
 		)
 	}
 
+	function optionsForField(field: SetupFormField) {
+		if (!selectedRecord && dialogMode !== "edit" && field.createOptions) return field.createOptions
+		return fieldOptions?.[field.key] ?? field.options
+	}
+
 	function renderProfileField(field: SetupFormField, idPrefix: string) {
 		const id = `${idPrefix}-${field.key}`
 		const issue = draftIssues[field.key]
@@ -762,7 +768,7 @@ export function SetupModulePage({
 						className={`${inputClass} text-foreground w-full border outline-none focus-visible:ring-4`}
 					>
 						<option value="">Select {field.label.toLowerCase()}</option>
-						{(fieldOptions?.[field.key] ?? field.options)?.map(option => (
+						{optionsForField(field)?.map(option => (
 							<option key={option} value={option}>
 								{option}
 							</option>
@@ -1568,7 +1574,7 @@ export function SetupModulePage({
 											className="border-input bg-background mt-1 h-9 w-full rounded-lg border px-3 text-sm"
 										>
 											<option value="">Select {field.label}</option>
-											{(fieldOptions?.[field.key] ?? field.options)?.map(option => (
+											{optionsForField(field)?.map(option => (
 												<option key={option} value={option}>
 													{option}
 												</option>
@@ -1777,7 +1783,7 @@ export function SetupModulePage({
 														className="bg-background text-foreground dark:border-border mt-1 h-10 w-full rounded-2xl border border-slate-200 px-3 text-sm"
 													>
 														<option value="">Select {field.label}</option>
-														{(fieldOptions?.[field.key] ?? field.options)?.map(option => (
+														{optionsForField(field)?.map(option => (
 															<option key={option} value={option}>
 																{option}
 															</option>

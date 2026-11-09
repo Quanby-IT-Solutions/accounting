@@ -4,6 +4,9 @@ import { roleHasCapability, toAppRole } from "@repo/contracts"
 import { createDBClient } from "@repo/db/client"
 import { auditLogs, gamPageCollections, userPageAccess, users } from "@repo/db/schema"
 
+import { getWorkspaceActor } from "@/common/security/workspace-context"
+import { workspaceUser } from "@/common/security/workspace-user"
+
 import {
 	accountingRecordModule,
 	accountingRecordModules,
@@ -29,7 +32,7 @@ async function context(session: DataSession, moduleKey: string) {
 	const module = accountingRecordModule(moduleKey)
 	if (!module) throw new RecordRequestError("Unsupported accounting record module.", 404)
 	const db = createDBClient()
-	const [actor] = await db
+	const [storedActor] = await db
 		.select({
 			id: users.id,
 			role: users.role,
@@ -41,6 +44,8 @@ async function context(session: DataSession, moduleKey: string) {
 		.from(users)
 		.where(eq(users.id, session.user.id))
 		.limit(1)
+	const scoped = getWorkspaceActor(session.user.id)
+	const actor = workspaceUser(session.user.id, storedActor)
 	const role = toAppRole(actor?.role)
 	if (
 		!actor ||
@@ -50,7 +55,7 @@ async function context(session: DataSession, moduleKey: string) {
 		!roleHasCapability(role, accountingRecordModules[module].capability)
 	)
 		throw new RecordRequestError("You do not have access to these accounting records.", 403)
-	if (role !== "super_administrator") {
+	if (role !== "super_administrator" && !scoped?.isClientWorkspace) {
 		const [grant] = await db
 			.select({ userId: userPageAccess.userId })
 			.from(userPageAccess)

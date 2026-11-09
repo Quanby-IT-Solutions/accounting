@@ -1,0 +1,143 @@
+import { sql } from "drizzle-orm"
+
+import type { DBClient } from "./client.js"
+import type { users } from "./schema.js"
+
+export type CompanyWorkspaceRole = "administrator" | "accountant" | "viewer"
+type HomeRole = typeof users.$inferSelect.role
+
+export type WorkspaceAccess = {
+	companyId: string | null
+	homeCompanyId: string | null
+	role: HomeRole
+	isAdmin: boolean
+	isClientWorkspace: boolean
+	workspaceRole: CompanyWorkspaceRole | null
+	isReadOnlyWorkspace: boolean
+}
+
+export type WorkspaceAccessInput = {
+	userId: string
+	sessionId: string
+	homeCompanyId: string | null | undefined
+	homeRole: HomeRole
+	homeIsAdmin: boolean
+}
+
+export class WorkspaceAccessError extends Error {
+	readonly statusCode: 401 | 403
+	constructor(readonly code: "SESSION_UNAVAILABLE" | "WORKSPACE_ACCESS_DENIED") {
+		super(
+			code === "SESSION_UNAVAILABLE"
+				? "Your session is unavailable."
+				: "Workspace access is unavailable. Choose another workspace."
+		)
+		this.name = "WorkspaceAccessError"
+		this.statusCode = code === "SESSION_UNAVAILABLE" ? 401 : 403
+	}
+}
+
+type AccessRow = {
+	activeCompanyId: string | null
+	homeCompanyId: string | null
+	homeRole: HomeRole
+	homeIsAdmin: boolean
+	isSuspended: boolean
+	lockedAt: Date | null
+	homeId: string | null
+	homeType: string | null
+	homeStatus: string | null
+	targetId: string | null
+	targetFirmId: string | null
+	targetType: string | null
+	targetStatus: string | null
+	membershipRole: string | null
+}
+
+type WorkspaceDatabase = Pick<DBClient, "execute">
+
+async function resolveAccess(
+	db: WorkspaceDatabase,
+	input: WorkspaceAccessInput,
+	target?: { companyId: string | null }
+): Promise<WorkspaceAccess> {
+	if (!input.userId || !input.sessionId) throw new WorkspaceAccessError("SESSION_UNAVAILABLE")
+	const selection = target
+		? sql`${target.companyId}`
+		: sql`coalesce(s.active_company_id, u.company_id)`
+	const result = await db.execute(sql`
+		SELECT s.active_company_id AS "activeCompanyId", u.company_id AS "homeCompanyId",
+			u.role AS "homeRole", u."isAdmin" AS "homeIsAdmin", u.is_suspended AS "isSuspended", u.locked_at AS "lockedAt",
+			home.id AS "homeId", home.workspace_type AS "homeType", home.workspace_status AS "homeStatus",
+			target.id AS "targetId", target.managing_firm_company_id AS "targetFirmId",
+			target.workspace_type AS "targetType", target.workspace_status AS "targetStatus",
+			membership.role AS "membershipRole"
+		FROM sessions s
+		JOIN users u ON u.id = s.user_id
+		LEFT JOIN companies home ON home.id = u.company_id
+		LEFT JOIN companies target ON target.id = ${selection}
+		LEFT JOIN company_workspace_memberships membership ON membership.company_id = target.id AND membership.user_id = u.id
+		WHERE s.id = ${input.sessionId} AND s.user_id = ${input.userId} AND s.expires_at > now()
+		LIMIT 1
+	`)
+	const rows = Array.isArray(result) ? result : result.rows
+	const row = rows[0] as AccessRow | undefined
+	if (!row || row.isSuspended || row.lockedAt) throw new WorkspaceAccessError("SESSION_UNAVAILABLE")
+	if (
+		row.homeCompanyId !== (input.homeCompanyId ?? null) ||
+		row.homeRole !== input.homeRole ||
+		row.homeIsAdmin !== input.homeIsAdmin
+	) {
+		throw new WorkspaceAccessError("WORKSPACE_ACCESS_DENIED")
+	}
+	const selectedCompanyId = target ? target.companyId : (row.activeCompanyId ?? row.homeCompanyId)
+	const home = {
+		companyId: row.homeCompanyId,
+		homeCompanyId: row.homeCompanyId,
+		role: row.homeRole,
+		isAdmin: row.homeIsAdmin,
+		isClientWorkspace: false,
+		workspaceRole: null,
+		isReadOnlyWorkspace: false,
+	} satisfies WorkspaceAccess
+	if (!selectedCompanyId || selectedCompanyId === row.homeCompanyId) {
+		if (row.homeCompanyId && (!row.homeId || row.homeStatus !== "active"))
+			throw new WorkspaceAccessError("WORKSPACE_ACCESS_DENIED")
+		return home
+	}
+	if (
+		!row.homeCompanyId ||
+		row.homeType !== "accounting_firm" ||
+		row.homeStatus !== "active" ||
+		row.targetId !== selectedCompanyId ||
+		row.targetFirmId !== row.homeCompanyId ||
+		row.targetType !== "business" ||
+		row.targetStatus !== "active" ||
+		!["administrator", "accountant", "viewer"].includes(row.membershipRole ?? "")
+	) {
+		throw new WorkspaceAccessError("WORKSPACE_ACCESS_DENIED")
+	}
+	const workspaceRole = row.membershipRole as CompanyWorkspaceRole
+	return {
+		companyId: selectedCompanyId,
+		homeCompanyId: row.homeCompanyId,
+		role: workspaceRole === "accountant" ? "accountant" : "super_administrator",
+		isAdmin: workspaceRole === "administrator",
+		isClientWorkspace: true,
+		workspaceRole,
+		isReadOnlyWorkspace: workspaceRole === "viewer",
+	}
+}
+
+/** Read the selected company from the caller's live session, never request hints. */
+export function resolveWorkspaceAccess(db: WorkspaceDatabase, input: WorkspaceAccessInput) {
+	return resolveAccess(db, input)
+}
+
+/** Authorize a proposed selection without mutating or trusting the current selection. */
+export function resolveCompanyWorkspaceAccess(
+	db: WorkspaceDatabase,
+	input: WorkspaceAccessInput & { companyId: string | null }
+) {
+	return resolveAccess(db, input, { companyId: input.companyId ?? input.homeCompanyId ?? null })
+}

@@ -33,6 +33,7 @@ import {
 
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
 import { assertActionPageAccess } from "@/common/security/page-access"
+import { homeCompanyForWorkspace, workspaceUser } from "@/common/security/workspace-user"
 import type { V1Outputs } from "@/config/contract-types"
 import { DocumentArchiveService } from "@/modules/document-archive/document-archive.service"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
@@ -1075,14 +1076,15 @@ export class DiscountsService {
 			.where(
 				and(
 					eq(users.id, actor.id),
-					eq(users.companyId, actor.companyId),
+					eq(users.companyId, homeCompanyForWorkspace(actor.id, actor.companyId)),
 					eq(users.isSuspended, false),
 					isNull(users.lockedAt),
 					eq(users.mustChangePassword, false)
 				)
 			)
 			.limit(1)
-		const [assignment] = await (write && client !== this.db ? query.for("share") : query)
+		const [homeWorkspaceUser] = await (write && client !== this.db ? query.for("share") : query)
+		const assignment = workspaceUser(actor.id, homeWorkspaceUser)
 		if (
 			!assignment ||
 			(write && !canWriteCompanyAccounting({ ...assignment, companyId: actor.companyId }))

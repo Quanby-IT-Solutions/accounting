@@ -1,9 +1,5 @@
 export type SourceDocumentOcrType =
-	| "invoices"
-	| "purchase-invoices"
-	| "receipts"
-	| "bank-statements"
-	| "time-sheets"
+	"invoices" | "purchase-invoices" | "receipts" | "bank-statements" | "time-sheets"
 
 export type OcrFieldSource = "query" | "form" | "table" | "text" | "expense"
 
@@ -20,6 +16,7 @@ export interface OcrTable {
 
 export interface SourceDocumentOcrResult {
 	documentType: SourceDocumentOcrType
+	extractionMethod?: "pdf-text" | "paddleocr"
 	sourceFile: {
 		name: string
 		contentType: string

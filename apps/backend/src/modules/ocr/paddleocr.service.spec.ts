@@ -120,6 +120,29 @@ describe("PaddleOcrService", () => {
 		expect(scan.type).toBe("application/pdf")
 		expect(Buffer.from(await scan.arrayBuffer())).toEqual(buffer)
 	})
+	it.each(["pdf-text", "paddleocr"] as const)(
+		"retains the validated %s extraction method without changing legacy worker support",
+		async extractionMethod => {
+			fetchMock.mockResolvedValueOnce(
+				new Response(JSON.stringify({ ...workerResult(), extractionMethod }), {
+					headers: { "content-type": "application/json" },
+				})
+			)
+			await expect(service().analyze(pngFile(), "invoices")).resolves.toMatchObject({
+				extractionMethod,
+			})
+		}
+	)
+	it("rejects an unsupported extraction method from the worker", async () => {
+		fetchMock.mockResolvedValueOnce(
+			new Response(JSON.stringify({ ...workerResult(), extractionMethod: "unknown-engine" }), {
+				headers: { "content-type": "application/json" },
+			})
+		)
+		await expect(service().analyze(pngFile(), "invoices")).rejects.toThrow(
+			"invalid recognition data"
+		)
+	})
 
 	it("accepts a single-page TIFF and rejects an additional image directory before inference", async () => {
 		const buffer = Buffer.alloc(14)
@@ -251,6 +274,43 @@ describe("PaddleOcrService", () => {
 		await jest.advanceTimersByTimeAsync(1000)
 		await assertion
 		expect(jest.getTimerCount()).toBe(0)
+	})
+	it("provides an actionable image-engine failure without exposing worker diagnostics", async () => {
+		fetchMock.mockResolvedValue(
+			new Response(
+				JSON.stringify({ code: "image_ocr_unavailable", detail: "private native path" }),
+				{ status: 503 }
+			)
+		)
+		await expect(service().analyze(pngFile(), "invoices")).rejects.toThrow(
+			"Image OCR is unavailable on this computer. Upload the original PDF"
+		)
+	})
+	it("cancels an abandoned scan without reporting it as a timeout", async () => {
+		const controller = new AbortController()
+		fetchMock.mockImplementation(
+			(_url: string, options: RequestInit) =>
+				new Promise((_resolve, reject) =>
+					options.signal!.addEventListener("abort", () =>
+						reject(new DOMException("Aborted", "AbortError"))
+					)
+				)
+		)
+		const pending = service().analyze(pngFile(), "invoices", controller.signal)
+		controller.abort()
+		await expect(pending).rejects.toMatchObject({
+			status: 499,
+			message: "OCR request was cancelled.",
+		})
+		expect(parser).not.toHaveBeenCalled()
+	})
+	it("does not send an already cancelled scan to the worker", async () => {
+		const controller = new AbortController()
+		controller.abort()
+		await expect(service().analyze(pngFile(), "invoices", controller.signal)).rejects.toMatchObject(
+			{ status: 499 }
+		)
+		expect(fetchMock).not.toHaveBeenCalled()
 	})
 
 	it("does not expose connection errors or scan content", async () => {

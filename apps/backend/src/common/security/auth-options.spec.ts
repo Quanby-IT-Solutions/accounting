@@ -43,6 +43,7 @@ function options(
 	}
 	const modules: Record<string, unknown> = {
 		"./deployment.js": deployment,
+		"./workspace-session.js": { workspaceSessionPlugin: () => ({ id: "custom-session" }) },
 		"@t3-oss/env-core": { createEnv: (value: any) => value.runtimeEnv },
 		"better-auth": {
 			betterAuth: (value: any) => {

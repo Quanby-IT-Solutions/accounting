@@ -18,6 +18,7 @@ declare global {
 
 interface OrpcLinkOptions {
 	getCookieHeader?: () => Promise<string>
+	getWorkspaceHeaders?: () => Promise<Record<string, string>>
 }
 
 export function createOrpcLink(options?: OrpcLinkOptions) {
@@ -36,12 +37,16 @@ export function createOrpcLink(options?: OrpcLinkOptions) {
 					headers.set("cookie", cookieHeader)
 				}
 			}
+			if (isServer && options?.getWorkspaceHeaders) {
+				for (const [key, value] of Object.entries(await options.getWorkspaceHeaders()))
+					headers.set(key, value)
+			}
 
 			return fetch(url, {
 				...init,
 				headers,
 				credentials: "include",
-				...(isServer ? { next: { revalidate: 60 } } : {}),
+				cache: "no-store",
 			})
 		},
 	})

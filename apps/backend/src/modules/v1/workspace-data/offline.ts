@@ -9,7 +9,10 @@ import {
 import { eq } from "drizzle-orm"
 
 import {
+	ACCOUNTANT_APP_ROUTE_PATHS,
 	APP_ROUTE_PATHS,
+	COMPANY_ADMIN_APP_ROUTE_PATHS,
+	CORE_APP_ROUTE_PATHS,
 	normalizeAllowedRoutes,
 	roleHasCapability,
 	toAppRole,
@@ -17,6 +20,9 @@ import {
 import { CreateSalesInvoiceSchema } from "@repo/contracts/src/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.schema"
 import { createDBClient } from "@repo/db/client"
 import { salesInvoices, userPageAccess, users } from "@repo/db/schema"
+
+import { getWorkspaceActor } from "@/common/security/workspace-context"
+import { workspaceUser } from "@/common/security/workspace-user"
 
 import { SalesInvoiceOfficialReceiptService } from "../sales-invoice-official-receipt/sales-invoice-official-receipt.service"
 import { SAVE } from "./accounting-records"
@@ -51,7 +57,7 @@ export class OfflineService {
 		} catch {
 			throw new UnauthorizedException("Your session has expired. Sign in again.")
 		}
-		const [actor] = await this.db
+		const [storedActor] = await this.db
 			.select({
 				id: users.id,
 				companyId: users.companyId,
@@ -63,13 +69,20 @@ export class OfflineService {
 			.from(users)
 			.where(eq(users.id, session.user.id))
 			.limit(1)
+		const scoped = getWorkspaceActor(session.user.id)
+		const actor = workspaceUser(session.user.id, storedActor)
 		const role = toAppRole(actor?.role)
 		if (!actor || actor.suspended || actor.lockedAt || !role)
 			throw new ForbiddenException("Your account cannot access this workspace.")
 		if (!actor.companyId)
 			throw new ConflictException("Set up your company before enabling offline work.")
-		const grants =
-			actor.role === "super_administrator"
+		const grants = scoped?.isClientWorkspace
+			? scoped.isAdmin
+				? COMPANY_ADMIN_APP_ROUTE_PATHS
+				: scoped.role === "accountant"
+					? ACCOUNTANT_APP_ROUTE_PATHS
+					: CORE_APP_ROUTE_PATHS
+			: actor.role === "super_administrator"
 				? APP_ROUTE_PATHS
 				: (
 						await this.db

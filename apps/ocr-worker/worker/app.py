@@ -55,12 +55,15 @@ def create_app(settings: Settings | None = None, recognizer: Any | None = None) 
     startup_task: asyncio.Task[None] | None = None
     closing = False
     retry_not_before = 0.0
+    initialization_failed = False
 
     async def initialize() -> None:
-        nonlocal retry_not_before
+        nonlocal retry_not_before, initialization_failed
+        initialization_failed = False
         try:
             await asyncio.to_thread(recognizer.start)
         except Exception:
+            initialization_failed = True
             retry_not_before = monotonic() + 15
             logger.exception("OCR service is unavailable; verify the local model cache")
 
@@ -94,26 +97,41 @@ def create_app(settings: Settings | None = None, recognizer: Any | None = None) 
         # recovery must not depend on a document request reaching the worker.
         restart_if_needed()
         available = recognizer.ready
-        return JSONResponse({"status": "ready" if available else "not_ready", "engine": "paddleocr"}, status_code=200 if available else 503)
+        return JSONResponse({
+            "status": "ready" if available else "not_ready", "engine": "paddleocr",
+            "capabilities": {"pdfText": True, "imageOcr": available},
+            "message": ("Image OCR models are ready." if available else
+                        "Image OCR models are not ready. Verify local model setup and worker logs; supported digital PDFs can still be processed."),
+        }, status_code=200 if available else 503)
 
-    @app.post("/recognize")
-    async def recognize_document(file: UploadFile = File(...), authorization: str | None = Header(None)) -> dict[str, Any]:
+    @app.post("/recognize", response_model=None)
+    async def recognize_document(file: UploadFile = File(...), authorization: str | None = Header(None)) -> dict[str, Any] | JSONResponse:
         try:
             if settings.token and not hmac.compare_digest(authorization or "", f"Bearer {settings.token}"):
                 raise HTTPException(401, "The internal OCR token is invalid.")
-            if not recognizer.ready:
-                restart_if_needed()
-                raise HTTPException(503, "The OCR service is initializing or unavailable.")
             if inference_lock.locked():
                 raise HTTPException(429, "The OCR service is processing another document. Try again shortly.")
             async with inference_lock:
                 data = await file.read(settings.max_file_bytes + 1)
                 document = await asyncio.to_thread(decode_document, data, settings)
-                lines = await asyncio.to_thread(recognizer.recognize, document.rgb)
+                if document.text_lines is not None:
+                    lines = document.text_lines
+                    method = "pdf-text"
+                else:
+                    if not recognizer.ready:
+                        restart_if_needed()
+                        code = "image_ocr_unavailable" if initialization_failed else "image_ocr_starting"
+                        message = ("Image OCR is unavailable on this computer. Upload the original PDF or ask your administrator to start the OCR image service."
+                                   if initialization_failed else
+                                   "Image OCR is starting. Try again shortly or upload the original digital PDF.")
+                        return JSONResponse({"code": code, "detail": message}, status_code=503)
+                    lines = await asyncio.to_thread(recognizer.recognize, document.rgb)
+                    method = "paddleocr"
                 if not lines:
                     raise HTTPException(422, "No readable text was found. Upload a clearer image.")
-                height, width = document.rgb.shape[:2]
-                return {"schemaVersion": 1, "engine": "paddleocr", "width": width, "height": height, "lines": lines, "warnings": document.warnings}
+                return {"schemaVersion": 1, "engine": "paddleocr", "extractionMethod": method,
+                        "width": document.width, "height": document.height,
+                        "lines": lines, "warnings": document.warnings}
         except DocumentError as exc:
             raise HTTPException(exc.status_code, str(exc)) from exc
         except RecognitionTimedOut as exc:

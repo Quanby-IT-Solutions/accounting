@@ -114,13 +114,23 @@ function buildSidebarSearchItems(primaryInvoiceTitle: string): SidebarSearchItem
 			capabilities: ["workspace.dashboard"],
 		},
 		{
+			id: "sidebar-page-client-workspaces",
+			type: "page",
+			title: "Client Workspaces",
+			subtitle: "Setup",
+			description: "Choose a client workspace or manage client staff access.",
+			href: "/accounting/client-workspaces",
+			searchText: "client workspaces accounting firm companies switch manage staff setup",
+		},
+		{
 			id: "sidebar-page-inventory-listing",
 			type: "page",
 			title: "Inventory Listing",
-			subtitle: "Reports",
+			subtitle: "Financial Reports",
 			description: "Stock counts, valuation, and accounting reconciliation.",
 			href: "/accounting/inventory-listing",
-			searchText: "inventory listing stock counts valuation reconciliation downloads",
+			searchText:
+				"inventory listing financial reports stock counts valuation reconciliation downloads",
 			capabilities: ["setup.products_services"],
 		},
 	]
@@ -136,7 +146,7 @@ function buildSidebarSearchItems(primaryInvoiceTitle: string): SidebarSearchItem
 			}))
 		const categoryCapabilities = visibleModules.map(({ module }) => module.accessCapability)
 
-		if (category === "Audit and Compliance") {
+		if (category === "Reports") {
 			categoryCapabilities.push("module.accounting.business-intelligence-and-analytics")
 		}
 
@@ -168,17 +178,17 @@ function buildSidebarSearchItems(primaryInvoiceTitle: string): SidebarSearchItem
 			})
 		}
 
-		if (category === "Audit and Compliance") {
+		if (category === "Reports") {
 			items.push({
 				id: "sidebar-page-bi-analytics",
 				type: "page",
 				title: "BI Analytics",
-				subtitle: "Audit and Compliance",
+				subtitle: "Financial Reports",
 				description:
 					"Business intelligence analytics for accounting controls and operating insight.",
 				href: "/accounting/bi-analytics",
 				badge: "BI",
-				searchText: "bi analytics business intelligence audit compliance accounting",
+				searchText: "bi analytics business intelligence financial reports accounting",
 				capabilities: ["module.accounting.business-intelligence-and-analytics"],
 			})
 		}

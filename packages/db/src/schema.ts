@@ -367,6 +367,10 @@ export const sessions = createTable("sessions", t => ({
 		.text("user_id")
 		.notNull()
 		.references(() => users.id, { onDelete: "cascade" }),
+	// A null selection keeps the user's legacy home workspace.
+	activeCompanyId: t
+		.text("active_company_id")
+		.references(() => companies.id, { onDelete: "restrict" }),
 	expiresAt: t.timestamp("expires_at", { mode: "date" }).notNull(),
 	ipAddress: t.text("ip_address"),
 	userAgent: t.text("user_agent"),
@@ -492,6 +496,19 @@ export const companies = createTable(
 			.default(sql`gen_random_uuid()::text`),
 		legalName: t.text("legal_name").notNull(),
 		tradeName: t.text("trade_name").notNull(),
+		managingFirmCompanyId: t
+			.text("managing_firm_company_id")
+			.references((): AnyPgColumn => companies.id, { onDelete: "restrict" }),
+		workspaceType: t
+			.text("workspace_type")
+			.$type<"business" | "accounting_firm">()
+			.notNull()
+			.default("business"),
+		workspaceStatus: t
+			.text("workspace_status")
+			.$type<"active" | "archived">()
+			.notNull()
+			.default("active"),
 		logoUrl: t.text("logo_url"),
 		logoAlt: t.text("logo_alt"),
 		profileAccentColor: t.text("profile_accent_color").notNull().default("#0b5fff"),
@@ -570,12 +587,54 @@ export const companies = createTable(
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
 	t => [
+		index("companies_managing_firm_idx").on(t.managingFirmCompanyId),
+		check(
+			"companies_workspace_type_allowed",
+			sql`${t.workspaceType} IN ('business', 'accounting_firm')`
+		),
+		check(
+			"companies_workspace_status_allowed",
+			sql`${t.workspaceStatus} IN ('active', 'archived')`
+		),
+		check(
+			"companies_managing_firm_not_self",
+			sql`${t.managingFirmCompanyId} IS NULL OR ${t.managingFirmCompanyId} <> ${t.id}`
+		),
 		check(
 			"companies_invoice_number_digits_allowed",
 			sql`${t.invoiceNumberDigits} BETWEEN 6 AND 12`
 		),
 	]
 )
+
+/** Explicit access to a managed client; a firm role alone grants no client access. */
+export const companyWorkspaceMemberships = createTable(
+	"company_workspace_memberships",
+	t => ({
+		companyId: t
+			.text("company_id")
+			.notNull()
+			.references(() => companies.id, { onDelete: "cascade" }),
+		userId: t
+			.text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		role: t.text("role").$type<"administrator" | "accountant" | "viewer">().notNull(),
+		grantedByUserId: t
+			.text("granted_by_user_id")
+			.references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+	}),
+	t => [
+		primaryKey({ columns: [t.companyId, t.userId], name: "company_workspace_memberships_pk" }),
+		index("company_workspace_memberships_user_idx").on(t.userId),
+		check(
+			"company_workspace_memberships_role_allowed",
+			sql`${t.role} IN ('administrator', 'accountant', 'viewer')`
+		),
+	]
+).enableRLS()
 
 // Recovery copies of old fabricated profiles. Retained independently of company lifecycle.
 export const companyProfilePlaceholderBackups = createTable(
@@ -1772,6 +1831,7 @@ export const apSupplierInvoices = createTable(
 		branchId: t.integer("branch_id").references(() => branches.id, { onDelete: "set null" }),
 		supplierId: t.integer("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
 		invoiceNo: t.text("invoice_no").notNull(),
+		atc: t.text("atc"),
 		invoiceDate: t.timestamp("invoice_date", { mode: "date" }).defaultNow().notNull(),
 		dueDate: t.timestamp("due_date", { mode: "date" }),
 		purchaseOrderId: t
@@ -2574,6 +2634,26 @@ export const birFormRecords = createTable(
 	}),
 	t => [
 		uniqueIndex("bir_form_records_company_number_idx").on(t.companyId, t.formNumber),
+		uniqueIndex("bir_0619f_generation_identity_idx")
+			.on(
+				t.companyId,
+				sql`(${t.formData}->>'monthOf')`,
+				sql`(${t.formData}->>'taxTypeCode')`,
+				sql`(COALESCE(${t.formData}->>'originalFormId','0'))`
+			)
+			.where(
+				sql`${t.formType} = '0619-F' AND ${t.formData}->>'fwtVersion' = '1' AND ${t.status} <> 'voided'`
+			),
+		uniqueIndex("bir_1601fq_generation_identity_idx")
+			.on(
+				t.companyId,
+				sql`(${t.formData}->>'year')`,
+				sql`(${t.formData}->>'quarter')`,
+				sql`(COALESCE(${t.formData}->>'originalFormId','0'))`
+			)
+			.where(
+				sql`${t.formType} = '1601-FQ' AND ${t.formData}->>'fqVersion' = '1' AND ${t.status} <> 'voided'`
+			),
 		uniqueIndex("bir_form_records_linked_0605_report_uidx")
 			.on(t.reportRunId)
 			.where(sql`form_type = '0605' AND report_run_id IS NOT NULL`),
@@ -3466,6 +3546,7 @@ export const relations = defineRelations(
 		securityEvents,
 		systemProviderProfile,
 		companies,
+		companyWorkspaceMemberships,
 		companyOnboardingProgress,
 		companyProfilePlaceholderBackups,
 		setupChecklist,
@@ -3497,6 +3578,10 @@ export const relations = defineRelations(
 	},
 	r => ({
 		users: {
+			workspaceMemberships: r.many.companyWorkspaceMemberships({ alias: "workspace_member" }),
+			grantedWorkspaceMemberships: r.many.companyWorkspaceMemberships({
+				alias: "workspace_grantor",
+			}),
 			sessions: r.many.sessions(),
 			accounts: r.many.accounts(),
 			pageAccess: r.many.userPageAccess({ alias: "user_page_access_owner" }),
@@ -3521,6 +3606,7 @@ export const relations = defineRelations(
 		},
 		sessions: {
 			user: r.one.users({ from: r.sessions.userId, to: r.users.id }),
+			activeCompany: r.one.companies({ from: r.sessions.activeCompanyId, to: r.companies.id }),
 		},
 		accounts: {
 			user: r.one.users({ from: r.accounts.userId, to: r.users.id }),
@@ -3529,6 +3615,13 @@ export const relations = defineRelations(
 			user: r.one.users({ from: r.twoFactors.userId, to: r.users.id }),
 		},
 		companies: {
+			managingFirm: r.one.companies({
+				from: r.companies.managingFirmCompanyId,
+				to: r.companies.id,
+				alias: "managed_company_firm",
+			}),
+			clientWorkspaces: r.many.companies({ alias: "managed_company_firm" }),
+			workspaceMemberships: r.many.companyWorkspaceMemberships(),
 			setupChecklist: r.one.setupChecklist({
 				from: r.companies.id,
 				to: r.setupChecklist.companyId,
@@ -3538,6 +3631,22 @@ export const relations = defineRelations(
 			products: r.many.productsServices(),
 			customers: r.many.customers(),
 			receiptTemplates: r.many.receiptTemplates(),
+		},
+		companyWorkspaceMemberships: {
+			company: r.one.companies({
+				from: r.companyWorkspaceMemberships.companyId,
+				to: r.companies.id,
+			}),
+			user: r.one.users({
+				from: r.companyWorkspaceMemberships.userId,
+				to: r.users.id,
+				alias: "workspace_member",
+			}),
+			grantedBy: r.one.users({
+				from: r.companyWorkspaceMemberships.grantedByUserId,
+				to: r.users.id,
+				alias: "workspace_grantor",
+			}),
 		},
 		setupChecklist: {
 			company: r.one.companies({
@@ -3639,7 +3748,136 @@ export const relations = defineRelations(
 // SCHEMA
 // ============================================================================
 
+// Append-only reviewed classifications. Corrections use reversing/replacement journals.
+export const finalWithholdingRules = createTable(
+	"final_withholding_rules",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t
+			.text("company_id")
+			.notNull()
+			.references(() => companies.id),
+		category: t.text("category").notNull(),
+		payableAccountId: t
+			.integer("payable_account_id")
+			.notNull()
+			.references(() => financeChartAccounts.id),
+		effectiveFrom: t.date("effective_from").notNull(),
+		effectiveTo: t.date("effective_to").notNull(),
+		configuration: t.jsonb("configuration").$type<Record<string, unknown>>().notNull(),
+		reviewedById: t
+			.text("reviewed_by_id")
+			.notNull()
+			.references(() => users.id),
+		createdAt: t.timestamp("created_at").defaultNow().notNull(),
+	}),
+	t => [
+		index("fwt_rules_company_idx").on(t.companyId),
+		check("fwt_rules_category", sql`${t.category} IN ('WB', 'WF')`),
+		check("fwt_rules_dates", sql`${t.effectiveFrom} <= ${t.effectiveTo}`),
+	]
+)
+
+export const finalWithholdingEvents = createTable(
+	"final_withholding_events",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t
+			.text("company_id")
+			.notNull()
+			.references(() => companies.id),
+		ruleId: t
+			.integer("rule_id")
+			.notNull()
+			.references(() => finalWithholdingRules.id),
+		journalLineId: t
+			.integer("journal_line_id")
+			.notNull()
+			.references(() => glJournalEntryLines.id),
+		supplierId: t
+			.integer("supplier_id")
+			.notNull()
+			.references(() => suppliers.id),
+		purchaseInvoiceId: t.integer("purchase_invoice_id").references(() => apSupplierInvoices.id),
+		recognitionDate: t.date("recognition_date").notNull(),
+		taxBase: t.numeric("tax_base", { precision: 16, scale: 2 }).notNull(),
+		taxWithheld: t.numeric("tax_withheld", { precision: 16, scale: 2 }).notNull(),
+		snapshot: t.jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
+		reviewedById: t
+			.text("reviewed_by_id")
+			.notNull()
+			.references(() => users.id),
+		createdAt: t.timestamp("created_at").defaultNow().notNull(),
+	}),
+	t => [
+		uniqueIndex("fwt_event_line_idx").on(t.journalLineId),
+		index("fwt_events_period_idx").on(t.companyId, t.recognitionDate),
+		check("fwt_events_amounts", sql`${t.taxBase} >= 0 AND ${t.taxWithheld} > 0`),
+	]
+)
+
+export const finalWithholdingRemittances = createTable(
+	"final_withholding_remittances",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t
+			.text("company_id")
+			.notNull()
+			.references(() => companies.id),
+		formId: t
+			.integer("form_id")
+			.notNull()
+			.references(() => birFormRecords.id),
+		journalLineId: t
+			.integer("journal_line_id")
+			.notNull()
+			.references(() => glJournalEntryLines.id),
+		basicTax: t.numeric("basic_tax", { precision: 16, scale: 2 }).notNull(),
+		paymentDate: t.date("payment_date").notNull(),
+		snapshot: t.jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
+		reviewedById: t
+			.text("reviewed_by_id")
+			.notNull()
+			.references(() => users.id),
+		createdAt: t.timestamp("created_at").defaultNow().notNull(),
+	}),
+	t => [
+		uniqueIndex("fwt_remittance_line_idx").on(t.journalLineId),
+		index("fwt_remittance_form_idx").on(t.companyId, t.formId),
+		check("fwt_remittance_positive", sql`${t.basicTax} > 0`),
+	]
+)
+
+export const finalWithholdingQuarterReviews = createTable(
+	"final_withholding_quarter_reviews",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t
+			.text("company_id")
+			.notNull()
+			.references(() => companies.id),
+		eventId: t
+			.integer("event_id")
+			.notNull()
+			.references(() => finalWithholdingEvents.id),
+		destination: t.text("destination").notNull(),
+		evidence: t.jsonb("evidence").$type<Record<string, unknown>>().notNull(),
+		reviewedById: t
+			.text("reviewed_by_id")
+			.notNull()
+			.references(() => users.id),
+		createdAt: t.timestamp("created_at").defaultNow().notNull(),
+	}),
+	t => [
+		uniqueIndex("fwt_quarter_review_event_idx").on(t.eventId),
+		index("fwt_quarter_review_company_idx").on(t.companyId),
+		check("fwt_quarter_destination", sql`${t.destination} IN ('1601-FQ','1602Q','1603Q')`),
+	]
+)
+
 export const schema = Object.assign(
+	{ finalWithholdingQuarterReviews },
+	{ finalWithholdingRules, finalWithholdingEvents, finalWithholdingRemittances },
 	{
 		userRoleEnum,
 		companyStatusEnum,
@@ -3683,6 +3921,7 @@ export const schema = Object.assign(
 		securityEvents,
 		systemProviderProfile,
 		companies,
+		companyWorkspaceMemberships,
 		companyOnboardingProgress,
 		companyProfilePlaceholderBackups,
 		setupChecklist,

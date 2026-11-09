@@ -25,6 +25,7 @@ import {
 } from "@/common/dates/philippine-business-date"
 import { requireCompanyActor } from "@/common/security/actor-policy"
 import { assertActionPageAccess } from "@/common/security/page-access"
+import { homeCompanyForWorkspace, workspaceUser } from "@/common/security/workspace-user"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
 import {
@@ -95,19 +96,20 @@ export class AccountsReceivableService {
 			throw new BadRequestException("The start date must not follow the end date.")
 		return this.db.transaction(
 			async tx => {
-				const [current] = await tx
+				const [homeWorkspaceUser] = await tx
 					.select({ branchId: users.branchId, isAdmin: users.isAdmin, role: users.role })
 					.from(users)
 					.where(
 						and(
 							eq(users.id, actor.id),
-							eq(users.companyId, actor.companyId),
+							eq(users.companyId, homeCompanyForWorkspace(actor.id, actor.companyId)),
 							eq(users.isSuspended, false),
 							isNull(users.lockedAt),
 							eq(users.mustChangePassword, false)
 						)
 					)
 					.limit(1)
+				const current = workspaceUser(actor.id, homeWorkspaceUser)
 				if (!current)
 					throw new ForbiddenException("The account's company assignment is unavailable.")
 				await assertActionPageAccess(
@@ -120,7 +122,9 @@ export class AccountsReceivableService {
 					branchId: current.isAdmin ? null : current.branchId,
 				}
 				for (const branchId of new Set(
-					[workspace.branchId, input.branchId].filter((id): id is number => id != null)
+					[workspace.branchId, input.branchId].filter(
+						(id): id is number => id !== null && id !== undefined
+					)
 				)) {
 					if (workspace.branchId !== null && workspace.branchId !== branchId)
 						throw new ForbiddenException("Branch access denied.")

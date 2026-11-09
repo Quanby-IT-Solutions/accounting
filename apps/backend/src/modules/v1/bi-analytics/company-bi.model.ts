@@ -52,7 +52,7 @@ export function companyBiLedgerCte(companyId: string, input: CompanyBiFilters, a
 				${previousFrom}::timestamptz AT TIME ZONE 'UTC' AS previous_from,
 				${asOf}::timestamptz AT TIME ZONE 'UTC' AS as_of
 		), owned_accounts AS (
-			SELECT account_code, account_name, account_type
+			SELECT id, account_code, account_name, account_type, normal_balance, is_active, is_posting_account
 			FROM chart_of_accounts WHERE company_id = ${companyId}
 		), account_availability AS (
 			SELECT COALESCE(bool_or(account_type IN ('income', 'contra_income')), false) AS income,
@@ -63,7 +63,9 @@ export function companyBiLedgerCte(companyId: string, input: CompanyBiFilters, a
 		), ledger AS MATERIALIZED (
 			SELECT e.id AS entry_id, l.id AS line_id, e.entry_date,
 				e.reference_no, e.description, l.remarks,
-				f.account_code, a.account_name, a.account_type,
+				f.account_code, a.id AS company_account_id, a.account_name, a.account_type,
+				CASE WHEN a.normal_balance = 'credit' THEN l.credit_amount - l.debit_amount
+					ELSE l.debit_amount - l.credit_amount END AS account_movement,
 				c.id AS customer_id, COALESCE(c.name, 'Unassigned') AS customer_name,
 				b.id AS branch_id, COALESCE(b.name, 'Unassigned') AS branch_name,
 				COALESCE(c.name, s.name) AS party,
@@ -209,6 +211,56 @@ export function companyBiCollectionAggregateSql(companyId: string, filters: Comp
 	`
 }
 
+/** The account catalog and amounts share the Books' posted ledger, scoped to one company. */
+export function companyBiAccountAggregateSql(
+	companyId: string,
+	filters: CompanyBiFilters,
+	asOf: string
+) {
+	return sql`${companyBiLedgerCte(companyId, filters, asOf)}, account_totals AS (
+		SELECT a.id, a.account_code, a.account_name, a.account_type, a.normal_balance, a.is_active, a.is_posting_account,
+			COALESCE(sum(l.account_movement) FILTER (WHERE l.entry_date >= p.period_from), 0) AS value,
+			COALESCE(sum(l.account_movement) FILTER (WHERE l.entry_date < p.period_from), 0) AS previous,
+			count(l.line_id) FILTER (WHERE l.entry_date >= p.period_from)::int AS count,
+			count(l.line_id) FILTER (WHERE l.invalid_amount)::int AS issues
+		FROM owned_accounts a CROSS JOIN p
+		LEFT JOIN ledger l ON l.company_account_id = a.id AND l.entry_date >= p.previous_from AND l.entry_date < p.period_to
+		GROUP BY a.id, a.account_code, a.account_name, a.account_type, a.normal_balance, a.is_active, a.is_posting_account
+	), buckets AS (
+		SELECT generate_series(date_trunc(${filters.granularity}, ${filters.dateFrom}::date::timestamp),
+			date_trunc(${filters.granularity}, ${filters.dateTo}::date::timestamp),
+			${filters.granularity === "day" ? "1 day" : filters.granularity === "week" ? "1 week" : "1 month"}::interval)::date AS bucket
+	), movements AS (
+		SELECT company_account_id, bucket, sum(account_movement) AS value
+		FROM ledger CROSS JOIN p WHERE entry_date >= p.period_from AND entry_date < p.period_to
+		GROUP BY company_account_id, bucket
+	), trends AS (
+		SELECT a.id, jsonb_agg(jsonb_build_object('key', b.bucket::text, 'label', b.bucket::text,
+			'values', jsonb_build_object('value', COALESCE(m.value, 0)::text)) ORDER BY b.bucket) AS rows
+		FROM account_totals a CROSS JOIN buckets b
+		LEFT JOIN movements m ON m.company_account_id = a.id AND m.bucket = b.bucket
+		WHERE a.count > 0 AND a.issues = 0 GROUP BY a.id
+	)
+	SELECT jsonb_build_object(
+		'key', 'account:' || a.id::text,
+		'label', a.account_code || ' - ' || a.account_name,
+		'account', jsonb_build_object('id', a.id, 'code', a.account_code, 'name', a.account_name,
+			'type', a.account_type, 'normalBalance', a.normal_balance, 'active', a.is_active, 'posting', a.is_posting_account),
+		'status', CASE WHEN a.issues > 0 THEN 'unavailable' WHEN a.count > 0 THEN 'ready' ELSE 'empty' END,
+		'detail', CASE WHEN a.issues > 0 THEN 'This account contains invalid posted amounts. Review the General Journal.'
+			ELSE 'Books / General Ledger: ' || a.account_code || ' - ' || a.account_name || '. ' ||
+			CASE WHEN a.normal_balance = 'credit' THEN 'Credits less debits.' ELSE 'Debits less credits.' END ||
+			' Selected-period movement, not closing balance. Includes posted reversals; excludes drafts. Direct postings only.' END,
+		'current', false,
+		'series', jsonb_build_array(jsonb_build_object('key', 'value', 'label', 'Net movement')),
+		'rows', CASE WHEN a.issues > 0 THEN '[]'::jsonb ELSE COALESCE(t.rows, '[]'::jsonb) END,
+		'total', CASE WHEN a.issues > 0 THEN NULL ELSE a.value::text END,
+		'comparison', CASE WHEN a.issues > 0 THEN NULL ELSE jsonb_build_object('previous', a.previous::text,
+			'change', (a.value - a.previous)::text,
+			'percent', CASE WHEN a.previous <> 0 THEN round((a.value - a.previous) / abs(a.previous) * 100, 4) ELSE NULL END) END
+	) AS payload FROM account_totals a LEFT JOIN trends t ON t.id = a.id ORDER BY a.account_code, a.id`
+}
+
 /** Dataset keys and chart buckets are a whitelist, never SQL identifiers supplied by callers. */
 export function companyBiLedgerRecordsSql(
 	companyId: string,
@@ -221,39 +273,45 @@ export function companyBiLedgerRecordsSql(
 	pageSize: number
 ) {
 	const current = dataset === "receivables" || dataset === "payables"
+	const accountId = dataset.startsWith("account:") ? Number(dataset.slice(8)) : null
 	const measure =
-		dataset === "revenue" ||
-		dataset === "revenue-by-customer" ||
-		dataset === "revenue-by-branch" ||
-		(dataset === "profitability-trend" && series === "revenue")
-			? sql`revenue`
-			: dataset === "expenses" ||
-				  dataset === "expenses-by-account" ||
-				  (dataset === "profitability-trend" && series === "expenses")
-				? sql`expenses`
-				: dataset === "receivables"
-					? sql`receivables`
-					: dataset === "payables"
-						? sql`payables`
-						: sql`revenue - expenses`
+		accountId !== null
+			? sql`account_movement`
+			: dataset === "revenue" ||
+				  dataset === "revenue-by-customer" ||
+				  dataset === "revenue-by-branch" ||
+				  (dataset === "profitability-trend" && series === "revenue")
+				? sql`revenue`
+				: dataset === "expenses" ||
+					  dataset === "expenses-by-account" ||
+					  (dataset === "profitability-trend" && series === "expenses")
+					? sql`expenses`
+					: dataset === "receivables"
+						? sql`receivables`
+						: dataset === "payables"
+							? sql`payables`
+							: sql`revenue - expenses`
 	const relevant =
-		dataset === "revenue" ||
-		dataset === "revenue-by-customer" ||
-		dataset === "revenue-by-branch" ||
-		(dataset === "profitability-trend" && series === "revenue")
-			? sql`account_type IN ('income', 'contra_income')`
-			: dataset === "expenses" ||
-				  dataset === "expenses-by-account" ||
-				  (dataset === "profitability-trend" && series === "expenses")
-				? sql`account_type = 'expense'`
-				: dataset === "receivables"
-					? sql`account_code = '1100'`
-					: dataset === "payables"
-						? sql`account_code IN ('2000', '2110')`
-						: sql`account_type IN ('income', 'contra_income', 'expense')`
+		accountId !== null
+			? sql`company_account_id = ${accountId}`
+			: dataset === "revenue" ||
+				  dataset === "revenue-by-customer" ||
+				  dataset === "revenue-by-branch" ||
+				  (dataset === "profitability-trend" && series === "revenue")
+				? sql`account_type IN ('income', 'contra_income')`
+				: dataset === "expenses" ||
+					  dataset === "expenses-by-account" ||
+					  (dataset === "profitability-trend" && series === "expenses")
+					? sql`account_type = 'expense'`
+					: dataset === "receivables"
+						? sql`account_code = '1100'`
+						: dataset === "payables"
+							? sql`account_code IN ('2000', '2110')`
+							: sql`account_type IN ('income', 'contra_income', 'expense')`
 	let bucketFilter = sql`true`
 	if (bucket !== undefined && bucket !== "total") {
-		if (dataset === "profitability-trend") bucketFilter = sql`bucket::text = ${bucket}`
+		if (dataset === "profitability-trend" || accountId !== null)
+			bucketFilter = sql`bucket::text = ${bucket}`
 		else if (dataset === "expenses-by-account")
 			bucketFilter = sql`'account:' || account_code = ${bucket}`
 		else if (dataset === "revenue-by-customer")

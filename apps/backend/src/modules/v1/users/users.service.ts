@@ -41,6 +41,7 @@ import {
 	isCompanyAdministrator,
 	isPlatformAdministrator,
 	requireCurrentActor,
+	requireHomeActor,
 } from "@/common/security/actor-policy"
 import { assertPasswordNotBreached } from "@/common/security/password-breach-check"
 import { PasswordResetRateLimitException } from "@/common/security/password-reset-rate-limit.exception"
@@ -596,7 +597,9 @@ export class UsersService {
 	}
 
 	async findOneForActor(id: string, actorId: string | undefined) {
-		const actor = await requireCurrentActor(actorId, { allowPasswordChangeRequired: true })
+		const actor = await (id === actorId ? requireHomeActor : requireCurrentActor)(actorId, {
+			allowPasswordChangeRequired: true,
+		})
 		const target = await this.findOne(id)
 		if (actor.id !== id) assertManagedCompanyUser(actor, target)
 		return target
@@ -634,8 +637,6 @@ export class UsersService {
 	 * Update a user
 	 */
 	async update(id: string, updateUserDto: UpdateUserDto & { id?: string }, actorId?: string) {
-		const actor = await requireCurrentActor(actorId)
-		const platformAdmin = isPlatformAdministrator(actor.id)
 		const selfFields = new Set([
 			"id",
 			"name",
@@ -650,7 +651,9 @@ export class UsersService {
 			"image",
 		])
 		const selfProfileOnly =
-			id === actor.id && Object.keys(updateUserDto).every(key => selfFields.has(key))
+			id === actorId && Object.keys(updateUserDto).every(key => selfFields.has(key))
+		const actor = await (selfProfileOnly ? requireHomeActor : requireCurrentActor)(actorId)
+		const platformAdmin = isPlatformAdministrator(actor.id)
 		if (!platformAdmin && !selfProfileOnly && !isCompanyAdministrator(actor))
 			throw new ForbiddenException(
 				"Administrative user changes require company administrator access"
@@ -925,7 +928,10 @@ export class UsersService {
 	 * Reset or change a user's password
 	 */
 	async resetPassword(id: string, newPassword: string, options: PasswordResetOptions = {}) {
-		const actor = await requireCurrentActor(options.actorId, { allowPasswordChangeRequired: true })
+		const actor = await (id === options.actorId ? requireHomeActor : requireCurrentActor)(
+			options.actorId,
+			{ allowPasswordChangeRequired: true }
+		)
 		const selfService = actor.id === id
 		if (selfService && !options.currentPassword)
 			throw new BadRequestException("Current password is required")
@@ -1169,7 +1175,7 @@ export class UsersService {
 	}
 
 	async getEsign(userId: string, actorId?: string) {
-		const actor = await requireCurrentActor(actorId)
+		const actor = await requireHomeActor(actorId)
 		if (actor.id !== userId && !isPlatformAdministrator(actor.id))
 			throw new ForbiddenException("Signature access denied")
 		await this.findOne(userId)
@@ -1186,7 +1192,7 @@ export class UsersService {
 	}
 
 	async setEsign(userId: string, esign: string | null, actorId?: string) {
-		const actor = await requireCurrentActor(actorId)
+		const actor = await requireHomeActor(actorId)
 		if (actor.id !== userId)
 			throw new ForbiddenException("Only the account owner can set their signature")
 		if (esign) {

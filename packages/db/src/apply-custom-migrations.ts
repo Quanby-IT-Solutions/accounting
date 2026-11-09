@@ -90,6 +90,9 @@ for (const migration of [
 	"20261105120000_invoice_tax_snapshots.sql",
 	"20261105130000_supplier_tax_documents.sql",
 	"20261105140000_historical_transaction_capture.sql",
+	"20261106120000_final_withholding_register.sql",
+	"20261106160000_company_client_workspaces.sql",
+	"20261106160000_quarterly_final_withholding.sql",
 ]) {
 	await db.execute(
 		sql.raw(compatibleSql(new URL(`./migrations/${migration}`, import.meta.url), "utf8"))
@@ -233,6 +236,13 @@ await db.execute(sql`
 		INTO actor_name, actor_company_id, actor_branch_id
 		FROM users
 		WHERE id = source_row.updated_by;
+
+		IF source_row.module_key LIKE 'accounting:%' THEN
+			IF actor_company_id IS DISTINCT FROM source_row.collection_key THEN
+				actor_branch_id := NULL;
+			END IF;
+			SELECT id INTO actor_company_id FROM companies WHERE id = source_row.collection_key;
+		END IF;
 
 		IF TG_OP IN ('UPDATE', 'DELETE') THEN
 			old_summary := jsonb_build_object(

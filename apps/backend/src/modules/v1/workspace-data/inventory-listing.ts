@@ -2,6 +2,8 @@ import { sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 
+import { workspaceCompanySql } from "@/common/security/workspace-sql"
+
 import {
 	buildInventoryListing,
 	manilaToday,
@@ -30,7 +32,7 @@ async function getCompany(db: ReturnType<typeof createDBClient>, userId: string)
 				SELECT 1 FROM user_page_access pa
 				WHERE pa.user_id = u.id AND pa.route_path = '/accounting/products-services'
 			 ))) AS allowed
-		FROM users u LEFT JOIN companies c ON c.id = u.company_id
+		FROM users u LEFT JOIN companies c ON c.id = ${workspaceCompanySql(userId)}
 		WHERE u.id = ${userId} LIMIT 1
 	`)
 	)[0]

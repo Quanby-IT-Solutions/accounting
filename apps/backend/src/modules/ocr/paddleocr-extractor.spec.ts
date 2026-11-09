@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+
 import { parsePaddleOcrResult } from "./paddleocr-extractor"
 import type { PaddleOcrLine, PaddleOcrResponse } from "./paddleocr.types"
 
@@ -207,6 +210,7 @@ describe("PaddleOCR invoice extraction", () => {
 		expect(
 			Object.fromEntries(Object.entries(result.fields).map(([key, field]) => [key, field.value]))
 		).toEqual({
+			invoice_document_type: "service_invoice",
 			invoice_number: "SI-2026-0187",
 			document_date: "10/22/2026",
 			vendor_name: "EXAMPLE PROFESSIONAL SERVICES INC.",
@@ -783,5 +787,79 @@ describe("PaddleOCR invoice extraction", () => {
 		expect(result.extractedText).toBe("")
 		expect(result.overallConfidence).toBe(0)
 		expect(result.warnings).toContain("The image is low resolution.")
+	})
+
+	// Measured native-PDF word boxes from the two supplied layouts. Names and TINs
+	// are anonymized; typography, columns, split headings and numeric values remain.
+	function nativeInvoice(kind: "sales" | "service"): PaddleOcrResponse {
+		return JSON.parse(
+			readFileSync(join(__dirname, "fixtures", `native-${kind}-invoice.json`), "utf8")
+		)
+	}
+	it.each(["sales", "service"] as const)(
+		"extracts the %s PDF's word layout without guessing blank fields",
+		kind => {
+			const raw = nativeInvoice(kind)
+			const original = structuredClone(raw)
+			const result = parsePaddleOcrResult(raw, "invoices")
+			const service = kind === "service"
+			expect(result.fields).toMatchObject({
+				invoice_document_type: { value: `${kind}_invoice` },
+				invoice_number: { value: service ? "7000042" : "000000000042" },
+				payment_method: { value: "cash" },
+				document_date: { value: service ? "10/26/2026" : "11/06/2026" },
+				customer_name: { value: service ? "Atty. Juan Tester" : "Sample General Merchants" },
+				customer_tin: { value: service ? "000-111-222-333" : "111-222-333" },
+				vendor_name: { value: "EXAMPLE SERVICES INC." },
+				vendor_tin: { value: "123-456-789-00000" },
+				vendor_address: { value: expect.stringContaining("EXAMPLE") },
+				vat_amount: { value: service ? "160.71" : "91.07" },
+				vatable_sales: { value: service ? "1,339.29" : "758.93" },
+				vat_exempt_sales: { value: "0.00" },
+				vat_zero_rated_sales: { value: "0.00" },
+				total_amount_due: { value: service ? "1,500.00" : "850.00" },
+			})
+			expect(result.tables).toEqual([
+				{
+					headers: ["Description", "Unit", "Quantity", "Unit price", "Amount"],
+					rows: [
+						service
+						? ["DEMO-SERVICE", "PCS", "10", "150.00", "1,500.00"]
+						: ["TEST Office Supply", "piece", "1", "850.00", "850.00"],
+					],
+				},
+			])
+			for (const absent of [
+				"due_date",
+				"terms",
+				"osca_pwd_id_no",
+				"cardholder_signature",
+				"receipt_number",
+				"payment_received_amount",
+			])
+				expect(result.fields[absent]).toBeUndefined()
+			expect(result.warnings.join(" ")).not.toMatch(
+				/Multiple values|could not be identified|could not be assigned/
+			)
+			expect(raw).toEqual(original)
+		}
+	)
+	it("does not infer CASH from unselected printed choices or accept contradictory marks", () => {
+		const raw = nativeInvoice("sales")
+		const mark = raw.lines.find(item => item.text === "x")!
+		raw.lines = raw.lines.filter(item => item !== mark)
+		expect(parsePaddleOcrResult(raw, "invoices").fields.payment_method).toBeUndefined()
+		raw.lines.push(mark, {
+			...mark,
+			box: mark.box.map(([x, y]) => [x, y + 29]) as PaddleOcrLine["box"],
+		})
+		const result = parsePaddleOcrResult(raw, "invoices")
+		expect(result.fields.payment_method).toBeUndefined()
+		expect(result.warnings.join(" ")).toMatch(/Both cash and charge/)
+	})
+	it("does not replace a missing native-PDF invoice number with ATP or approved series metadata", () => {
+		const raw = nativeInvoice("sales")
+		raw.lines = raw.lines.filter(item => item.text !== "000000000042")
+		expect(parsePaddleOcrResult(raw, "invoices").fields.invoice_number).toBeUndefined()
 	})
 })

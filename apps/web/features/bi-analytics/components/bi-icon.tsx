@@ -6,6 +6,8 @@ const paths = {
 	chart: "M4 20V10m7 10V4m7 16v-7M2 22h20",
 	settings: "M4 7h16M4 17h16M8 4v6m8 4v6",
 	expand: "M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5",
+	collapse: "M3 8h5V3m13 5h-5V3M8 21v-5H3m13 5v-5h5",
+	print: "M6 9V3h12v6M6 18H3V9h18v9h-3M6 14h12v7H6zM17 11h1",
 	download: "M12 3v12m-4-4 4 4 4-4M4 16v5h16v-5",
 	arrow: "m8 5 7 7-7 7",
 	check: "m5 12 4 4L19 6",

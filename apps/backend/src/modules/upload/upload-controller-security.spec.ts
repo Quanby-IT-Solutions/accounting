@@ -1,13 +1,16 @@
 import { ForbiddenException } from "@nestjs/common"
 
-import { requireCompanyActor } from "@/common/security/actor-policy"
+import { requireCompanyActor, requireHomeActor } from "@/common/security/actor-policy"
 import { assertActionPageAccess } from "@/common/security/page-access"
 
 import { StorageAccessService } from "./storage-access.service"
 import { UploadController } from "./upload.controller"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
-jest.mock("@/common/security/actor-policy", () => ({ requireCompanyActor: jest.fn() }))
+jest.mock("@/common/security/actor-policy", () => ({
+	requireCompanyActor: jest.fn(),
+	requireHomeActor: jest.fn(),
+}))
 jest.mock("@/common/security/page-access", () => ({ assertActionPageAccess: jest.fn() }))
 jest.mock("@thallesp/nestjs-better-auth", () => ({ Session: () => () => {} }))
 jest.mock("../s3/s3.service", () => ({ S3Service: class {} }))
@@ -15,6 +18,7 @@ const session = { user: { id: "user-a" } } as any
 const foreign = "companies/company-b/profile/22222222-2222-4222-8222-222222222222.png"
 
 function setup() {
+	jest.mocked(requireHomeActor).mockResolvedValue({ id: "user-a", companyId: "company-a" } as never)
 	jest.mocked(assertActionPageAccess).mockReset().mockResolvedValue(undefined)
 	jest
 		.mocked(requireCompanyActor)
@@ -35,6 +39,28 @@ function setup() {
 }
 
 describe("upload HTTP operations", () => {
+	it("keeps personal signature uploads and reads in the staff home company while a client is selected", async () => {
+		const { controller, storage } = setup()
+		jest
+			.mocked(requireCompanyActor)
+			.mockResolvedValue({ id: "user-a", companyId: "client-a" } as never)
+		jest.mocked(requireHomeActor).mockResolvedValue({ id: "user-a", companyId: "firm" } as never)
+		const bytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+		const file = { mimetype: "image/png", buffer: bytes, size: bytes.length } as Express.Multer.File
+		const key = "companies/firm/users/user-a/signatures/11111111-1111-4111-8111-111111111111.png"
+		storage.uploadFile.mockResolvedValue({ key })
+		await controller.uploadSingle(session, file, "signatures")
+		expect(storage.uploadFile).toHaveBeenCalledWith(file, "companies/firm/users/user-a/signatures")
+		await expect(new StorageAccessService().authorize(key, "user-a")).resolves.toMatchObject({
+			companyId: "firm",
+		})
+		await expect(
+			new StorageAccessService().authorize(
+				key.replace("companies/firm/", "companies/client-a/"),
+				"user-a"
+			)
+		).rejects.toThrow()
+	})
 	it("blocks known foreign keys from download and deletion before asking storage", async () => {
 		const { controller, storage } = setup()
 		await expect(controller.getPresignedDownloadUrl(session, foreign)).rejects.toThrow()

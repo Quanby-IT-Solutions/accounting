@@ -5,6 +5,7 @@ import { redirect } from "next/navigation"
 
 import { isRouteAllowedByUser, USER_MANAGEMENT_ROUTE } from "@repo/contracts"
 
+import { QAccountingBrand } from "@/core/components/brand/qaccounting-brand"
 import { ConnectionStatus } from "@/core/components/header/connection-status"
 import { HeaderSearch } from "@/core/components/header/header-search"
 import { NotificationsModal } from "@/core/components/header/notifications-modal"
@@ -23,6 +24,10 @@ import { getSession, SessionVerificationError } from "@/services/better-auth/aut
 import { RealtimeProvider } from "@/services/realtime/realtime-provider"
 import { SessionActivity } from "@/features/auth/components/session-activity"
 import { SessionRecovery } from "@/features/auth/components/session-recovery"
+import {
+	ClientWorkspacesProvider,
+	ClientWorkspaceSwitcher,
+} from "@/features/client-workspaces/components/client-workspaces-provider"
 import { OfflineProvider } from "@/features/offline/components/offline-provider"
 import { PageTourLauncher } from "@/features/page-tour/components/page-tour-launcher"
 
@@ -53,12 +58,56 @@ export default async function RootLayout({
 		redirect("/force-password-change")
 	}
 
-	const pathname = (await headers()).get("x-pathname") ?? ""
+	const requestHeaders = await headers()
+	const pathname = requestHeaders.get("x-pathname") ?? ""
+	const user = session.user as typeof session.user & {
+		companyId?: string | null
+		workspaceAccessUnavailable?: boolean
+	}
+	const isClientDirectory = pathname === "/accounting/client-workspaces"
+	const expectedCompanyId = requestHeaders.get("x-workspace-company-id")
+	const expectedUserId = requestHeaders.get("x-workspace-user-id")
+	if (
+		!isClientDirectory &&
+		((expectedCompanyId && expectedCompanyId !== user.companyId) ||
+			(expectedUserId && expectedUserId !== user.id))
+	)
+		redirect("/accounting/client-workspaces")
+	if (user.workspaceAccessUnavailable && !isClientDirectory)
+		redirect("/accounting/client-workspaces")
+	if (isClientDirectory) {
+		return (
+			<ClientWorkspacesProvider
+				key={`${session.user.id}:${session.session.id}:${user.companyId ?? "none"}`}
+				identity={{
+					userId: session.user.id,
+					sessionId: session.session.id,
+					companyId: user.companyId ?? null,
+				}}
+			>
+				<SessionActivity />
+				<div className="bg-background min-h-screen">
+					<header className="flex flex-wrap items-center justify-between gap-4 border-b p-4 sm:px-6">
+						<QAccountingBrand />
+						<ClientWorkspaceSwitcher compact />
+					</header>
+					{user.workspaceAccessUnavailable ? (
+						<p role="alert" className="mx-auto max-w-7xl px-4 pt-5 text-sm sm:px-6">
+							The selected client workspace is no longer available. Choose an authorized workspace
+							below to continue.
+						</p>
+					) : null}
+					{children}
+				</div>
+			</ClientWorkspacesProvider>
+		)
+	}
 	const isCompanyAdmin = "isAdmin" in session.user && session.user.isAdmin === true
 	const [setupState, userRouteAccess] = await Promise.all([
-		getSetupCompletionState(),
-		getUserRouteAccess(session.user.id, isCompanyAdmin),
+		getSetupCompletionState({ userId: user.id, companyId: user.companyId ?? null }),
+		getUserRouteAccess(session.user.id, isCompanyAdmin, user.companyId ?? null),
 	])
+	if ((user.companyId ?? null) !== setupState.companyId) redirect("/accounting/client-workspaces")
 	if (
 		pathname === "/accounting/users-roles" &&
 		userRouteAccess.allowedRoutes.includes(USER_MANAGEMENT_ROUTE)
@@ -78,66 +127,92 @@ export default async function RootLayout({
 
 	if (needsOnboarding && isSetupRoute(pathname)) {
 		return (
-			<RealtimeProvider userId={session.user.id} companyId={setupState.companyId}>
-				<SessionActivity />
-				<SetupOnboardingProvider key={session.user.id} active initialState={setupState}>
-					<div className="flex min-w-0">
-						<div className="min-w-0 flex-1">{children}</div>
-						<PageTourLauncher userId={session.user.id} companyId={setupState.companyId} floating />
-						<AccountingFlowRail floating />
-					</div>
-				</SetupOnboardingProvider>
-			</RealtimeProvider>
+			<ClientWorkspacesProvider
+				key={`${session.user.id}:${session.session.id}:${setupState.companyId ?? "none"}`}
+				identity={{
+					userId: session.user.id,
+					sessionId: session.session.id,
+					companyId: setupState.companyId,
+				}}
+			>
+				<RealtimeProvider userId={session.user.id} companyId={setupState.companyId}>
+					<SessionActivity />
+					<SetupOnboardingProvider key={session.user.id} active initialState={setupState}>
+						<header className="bg-background flex flex-wrap items-center justify-between gap-4 border-b p-4 sm:px-6">
+							<QAccountingBrand />
+							<ClientWorkspaceSwitcher compact />
+						</header>
+						<div className="flex min-w-0">
+							<div className="min-w-0 flex-1">{children}</div>
+							<PageTourLauncher
+								userId={session.user.id}
+								companyId={setupState.companyId}
+								floating
+							/>
+							<AccountingFlowRail floating />
+						</div>
+					</SetupOnboardingProvider>
+				</RealtimeProvider>
+			</ClientWorkspacesProvider>
 		)
 	}
 
 	return (
-		<RealtimeProvider userId={session.user.id} companyId={setupState.companyId}>
-			<SessionActivity />
-			<SetupOnboardingProvider key={session.user.id} active={false} initialState={setupState}>
-				<OfflineProvider userId={session.user.id} companyId={setupState.companyId}>
-					<SidebarProvider
-						className={styles.workspace}
-						style={{ "--sidebar-width": "18.5rem" } as CSSProperties}
-					>
-						<a href="#workspace-content" className={styles.skipLink}>
-							Skip to content
-						</a>
-						<AppSidebar session={session} allowedRoutes={userRouteAccess.allowedRoutes} />
-						<SidebarInset className={styles.inset}>
-							<header className={styles.header}>
-								<div className={styles.headerInner}>
-									<div className={styles.context}>
-										<SidebarTrigger className={styles.sidebarTrigger} />
-										<Separator
-											orientation="vertical"
-											className="mr-1 hidden h-4 shrink-0 data-[orientation=vertical]:w-px sm:block"
-										/>
-										<div className={styles.pageContext}>
-											<span className={styles.workspaceLabel}>Workspace</span>
-											<span className={styles.crumbSlash} aria-hidden="true">
-												/
-											</span>
-											<WorkspaceBreadcrumbs />
+		<ClientWorkspacesProvider
+			key={`${session.user.id}:${session.session.id}:${setupState.companyId ?? "none"}`}
+			identity={{
+				userId: session.user.id,
+				sessionId: session.session.id,
+				companyId: setupState.companyId,
+			}}
+		>
+			<RealtimeProvider userId={session.user.id} companyId={setupState.companyId}>
+				<SessionActivity />
+				<SetupOnboardingProvider key={session.user.id} active={false} initialState={setupState}>
+					<OfflineProvider userId={session.user.id} companyId={setupState.companyId}>
+						<SidebarProvider
+							className={styles.workspace}
+							style={{ "--sidebar-width": "18.5rem" } as CSSProperties}
+						>
+							<a href="#workspace-content" className={styles.skipLink}>
+								Skip to content
+							</a>
+							<AppSidebar session={session} allowedRoutes={userRouteAccess.allowedRoutes} />
+							<SidebarInset className={styles.inset}>
+								<header className={styles.header}>
+									<div className={styles.headerInner}>
+										<div className={styles.context}>
+											<SidebarTrigger className={styles.sidebarTrigger} />
+											<Separator
+												orientation="vertical"
+												className="mr-1 hidden h-4 shrink-0 data-[orientation=vertical]:w-px sm:block"
+											/>
+											<div className={styles.pageContext}>
+												<span className={styles.workspaceLabel}>Workspace</span>
+												<span className={styles.crumbSlash} aria-hidden="true">
+													/
+												</span>
+												<WorkspaceBreadcrumbs />
+											</div>
+										</div>
+										<div className={styles.search}>
+											<HeaderSearch />
+										</div>
+										<div className={styles.actions}>
+											<ConnectionStatus />
+											<PageTourLauncher userId={session.user.id} companyId={setupState.companyId} />
+											<NotificationsModal />
 										</div>
 									</div>
-									<div className={styles.search}>
-										<HeaderSearch />
-									</div>
-									<div className={styles.actions}>
-										<ConnectionStatus />
-										<PageTourLauncher userId={session.user.id} companyId={setupState.companyId} />
-										<NotificationsModal />
-									</div>
+								</header>
+								<div id="workspace-content" tabIndex={-1} className={styles.content}>
+									{children}
 								</div>
-							</header>
-							<div id="workspace-content" tabIndex={-1} className={styles.content}>
-								{children}
-							</div>
-						</SidebarInset>
-					</SidebarProvider>
-				</OfflineProvider>
-			</SetupOnboardingProvider>
-		</RealtimeProvider>
+							</SidebarInset>
+						</SidebarProvider>
+					</OfflineProvider>
+				</SetupOnboardingProvider>
+			</RealtimeProvider>
+		</ClientWorkspacesProvider>
 	)
 }

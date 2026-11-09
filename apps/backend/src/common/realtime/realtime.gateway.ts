@@ -12,8 +12,10 @@ import type { Server, Socket } from "socket.io"
 
 import { getAuth } from "@repo/auth"
 import { APP_ROLES } from "@repo/contracts"
+import { createDBClient } from "@repo/db/client"
+import { resolveWorkspaceAccess } from "@repo/db/workspace-access"
 
-import { isPlatformAdministrator, requireCompanyActor } from "@/common/security/actor-policy"
+import { isPlatformAdministrator, requireHomeActor } from "@/common/security/actor-policy"
 import { env } from "@/config/env.config"
 
 export type CollectionUpdatedEvent = {
@@ -41,6 +43,8 @@ type Binding = {
 	userId: string
 	companyId: string
 	role: string
+	isAdmin: boolean
+	workspaceRole: string | null
 	sessionId: string
 	timer: ReturnType<typeof setInterval>
 }
@@ -77,7 +81,16 @@ export class RealtimeGateway
 			query: { disableCookieCache: true, disableRefresh: true },
 		})
 		if (!session?.user?.id || !session.session?.id) throw new Error("Session required")
-		const actor = await requireCompanyActor(session.user.id)
+		const home = await requireHomeActor(session.user.id)
+		const access = await resolveWorkspaceAccess(createDBClient(), {
+			userId: home.id,
+			sessionId: session.session.id,
+			homeCompanyId: home.companyId,
+			homeRole: home.role,
+			homeIsAdmin: home.isAdmin,
+		})
+		if (!access.companyId) throw new Error("Company assignment required")
+		const actor = { ...home, ...access, companyId: access.companyId }
 		return { actor, sessionId: session.session.id }
 	}
 
@@ -98,6 +111,8 @@ export class RealtimeGateway
 				userId: actor.id,
 				companyId: actor.companyId,
 				role: actor.role,
+				isAdmin: actor.isAdmin,
+				workspaceRole: actor.workspaceRole,
 				sessionId,
 				timer,
 			})
@@ -138,7 +153,9 @@ export class RealtimeGateway
 				sessionId !== binding.sessionId ||
 				actor.id !== binding.userId ||
 				actor.companyId !== binding.companyId ||
-				actor.role !== binding.role
+				actor.role !== binding.role ||
+				actor.isAdmin !== binding.isAdmin ||
+				actor.workspaceRole !== binding.workspaceRole
 			)
 				throw new Error("Session state changed")
 			return binding
@@ -223,6 +240,7 @@ export class RealtimeGateway
 					)
 						return
 					if (audience && audience !== "all" && audience !== binding.role) return
+					if (audience === "super_administrator" && binding.workspaceRole === "viewer") return
 					binding.client.emit(eventName, event)
 				})
 		)

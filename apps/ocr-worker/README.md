@@ -15,15 +15,23 @@ export PADDLEOCR_MODEL_DIR="$PWD/.cache/models"
 .venv/bin/python -m worker
 ```
 
-Model provisioning downloads the official PP-OCRv5 mobile detection and recognition weights, selected for CPU response times. The local Python serving command requires those files to be installed first; the Docker entrypoint prepares missing models automatically before starting the HTTP server. Recognition uses only the local files. Keep the cache between restarts. For an offline installation, provision and verify the cache beforehand, then copy the complete model cache to the target machine.
+Model provisioning downloads the official PP-OCRv5 mobile detection and recognition weights, selected for CPU response times. Image OCR requires these model files; the local HTTP server can start and extract supported digital PDF text while image models are missing or initializing. The Docker entrypoint prepares missing models automatically before starting its HTTP server. Image recognition uses only local model files. Keep the cache between restarts. For an offline image OCR installation, provision and verify the cache beforehand, then copy the complete model cache to the target machine.
 
 The worker listens on `127.0.0.1:8001` by default. Run one process so the models stay warm and memory usage remains bounded. The backend's default worker URL matches this address.
+
+After installing the worker's Python 3.12 `.venv` and the repository's Node dependencies, restart the local worker from the repository root with:
+
+```sh
+node apps/ocr-worker/start-local.mjs
+```
+
+This launcher uses the worker's isolated Python environment and `.cache/models`, and reads the existing token from `apps/backend/.env` into the child process without printing it or editing any configuration file. Explicit process environment values take precedence. Stop an existing local worker before starting another on the same port. The launcher does not provision models or alter host security settings.
 
 ```sh
 curl --fail http://127.0.0.1:8001/ready
 ```
 
-`/health` indicates the HTTP server is alive. `/ready` returns HTTP 200 only when model loading has completed. Scanning remains unavailable until readiness succeeds.
+`/health` indicates the HTTP server is alive. `/ready` returns HTTP 200 only when image-model loading has completed; its `capabilities` distinguish digital PDF text extraction from image OCR. Supported digital PDFs can be processed while image models are initializing or unavailable. Camera images and scanned PDFs require image-model readiness.
 
 ## Docker
 
@@ -43,7 +51,7 @@ docker compose up -d ocr-worker
 
 Use `python -m worker --ensure-models` for an idempotent cache check that provisions only missing models and validates the resulting files. `--download-models` explicitly invokes provisioning even when a cache already exists. Downloads need outbound network access; the HTTP server starts only after model preparation succeeds.
 
-The backend, web and gateway do not wait for worker readiness. Login and other accounting features can start while OCR is downloading, initializing or unavailable. Scanning remains unavailable until `/ready` succeeds. For an older worker image reporting a missing model, stop it, run the provisioning command above using the same Compose project, and start the stack again. Preserve the `paddleocr-models` volume.
+The backend, web and gateway do not wait for worker readiness. Login and other accounting features can start while OCR is downloading, initializing or unavailable. Camera images and scanned PDFs remain unavailable until image models are ready (`/ready` succeeds). A running worker can still process supported digital PDFs while image models are unavailable. For an older worker image reporting a missing model, stop it, run the provisioning command above using the same Compose project, and start the stack again. Preserve the `paddleocr-models` volume.
 
 The non-root container shares a private network with the backend and has no published host port. Never expose it directly to end users. Backend and worker must have the same token. The application endpoint retains the user's existing session authentication.
 
@@ -70,15 +78,19 @@ For higher-capacity hardware, operators may choose `PP-OCRv5_server_det` and `PP
 
 ## Request and result
 
-`POST /recognize` accepts one multipart `file` and `Authorization: Bearer <token>` when configured. Supported formats are JPEG, PNG, single-page TIFF, and unencrypted single-page PDF. The worker validates the actual bytes, rejects multiple pages, bounds decoded pixels, and renders PDF pages locally. It processes one scan at a time; another concurrent scan receives HTTP 429 rather than joining a queue.
+`POST /recognize` accepts one multipart `file` and `Authorization: Bearer <token>` when configured. Supported formats are JPEG, PNG, single-page TIFF, and unencrypted single-page PDF. The worker validates the actual bytes, rejects multiple pages, and bounds decoded pixels. It processes one scan at a time; another concurrent scan receives HTTP 429 rather than joining a queue.
 
-The response contains `schemaVersion: 1`, `engine: "paddleocr"`, processed `width` and `height`, `lines` with text, confidence from 0 to 1 and four-point bounding boxes, and `warnings`. It deliberately leaves invoice meaning and financial validation to the backend and the user's review. Recognized text is not a handwriting classifier or proof of invoice validity.
+The response contains `schemaVersion: 1`, the existing pipeline identifier `engine: "paddleocr"`, `extractionMethod: "pdf-text" | "paddleocr"`, processed `width` and `height`, `lines` with text, confidence from 0 to 1 and four-point bounding boxes, and `warnings`. It deliberately leaves invoice meaning and financial validation to the backend and the user's review. Recognized text is not a handwriting classifier or proof of invoice validity.
+
+Digital PDFs with a substantial, visible Unicode text layer use local PDFium extraction instead of rendering and neural recognition. The worker preserves printed words, leading zeroes, blank fields and measured coordinates; it does not infer invoice values. Text-layer fidelity is reported as 0.99 confidence with an explicit review warning, rather than a neural recognition score. Rotated or cropped pages, annotations, sparse/hidden/invalid text, and substantial raster content retain the image OCR path. Small logos are allowed, so any information present only in images still needs review. Native extraction uses the same page-size and upload limits and the same authentication and concurrency controls.
 
 Readable scans use one recognition pass. Empty or weak results can receive up to two local retries with contrast adjustment, bounded enlargement, and alternate orientations, within the same inference deadline. Retry budgeting accounts for the enlarged image's pixel count and observed processing time. The worker selects the strongest result and maps its coordinates back to the reported image dimensions. Backend field extraction groups lines in an upright layout when their boxes provide consistent orientation evidence; API coordinates remain relative to the processed image. Uniform blank pages skip recognition. PDF rendering preserves small print up to 300 DPI within the configured image limits. These fallbacks use the existing detection and recognition models; they do not download additional models.
 
 Files are decoded for the current request and are not retained by this service. Multipart uploads may use the framework's temporary file spool, which is closed after the request. Application access logs are disabled and errors returned to callers do not contain scanned text or native diagnostics. Keep infrastructure logging and temporary storage access private as well.
 
-Recognition runs in a separate process so a native timeout can terminate it. After a timeout the worker starts a new model process and returns unavailable until it becomes ready again. Check model cache permissions, memory and CPU capacity when readiness fails.
+Image recognition runs in a separate process so a native timeout can terminate it. After a timeout the worker starts a new model process and image OCR returns unavailable until that process becomes ready again. Supported digital PDF text extraction remains available. Check model cache permissions, memory and CPU capacity when image readiness fails.
+
+On a Windows host, use Python 3.12 in an isolated virtual environment and an approved native runtime. An error such as `DLL load failed while importing tzconversion: An Application Control policy has blocked this file` is an operating-system policy denial during dependency import, before model provisioning; it is not evidence that a model is ready. Have the runtime approved through the host's normal administration process, or run the worker on an approved host. Do not disable Application Control. Digital PDF text extraction can remain available while image OCR is blocked.
 
 ## Verification
 

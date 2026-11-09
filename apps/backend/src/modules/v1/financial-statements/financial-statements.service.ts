@@ -16,6 +16,7 @@ import {
 	users,
 } from "@repo/db/schema"
 
+import { getWorkspaceActor } from "@/common/security/workspace-context"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
 import {
@@ -1329,6 +1330,8 @@ export class FinancialStatementsService {
 	}
 
 	private async resolveActorCompanyId(actorId?: string) {
+		const scoped = getWorkspaceActor(actorId)
+		if (scoped?.companyId) return scoped.companyId
 		if (!actorId) throw new BadRequestException("An authenticated company workspace is required.")
 		const [actor] = await this.db
 			.select({ companyId: users.companyId })

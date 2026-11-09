@@ -344,7 +344,13 @@ export function reconcileSalesInvoiceOcrCustomer<
 
 export function invoiceOcrDocumentType(input: SalesInvoiceOcrInput) {
 	const candidates = [
-		invoiceOcrField(input, "invoice_type", "document_type", "document_title"),
+		invoiceOcrField(
+			input,
+			"invoice_document_type",
+			"invoice_type",
+			"document_type",
+			"document_title"
+		),
 		...(input.extractedText ?? "").split(/\r?\n/),
 	]
 	const recognized = new Set<"sales_invoice" | "service_invoice">()
@@ -358,8 +364,14 @@ export function invoiceOcrDocumentType(input: SalesInvoiceOcrInput) {
 }
 
 export function invoiceOcrSalesType(input: SalesInvoiceOcrInput) {
+	const selected = invoiceOcrField(input, "sales_type", "payment_method", "payment_type")
+	// Selected checkbox fields have already been verified geometrically by the
+	// extractor. Unselected CASH / CHARGE labels in the text are not selections.
+	if (/^(?:cash(?: sales)?|cod)$/i.test(selected.trim())) return "cash"
+	if (/^(?:credit|charge)(?: sales)?$/i.test(selected.trim())) return "credit"
 	const candidates = [
-		invoiceOcrField(input, "sales_type", "payment_type", "payment_terms", "terms"),
+		selected,
+		invoiceOcrField(input, "payment_terms", "terms"),
 		...(input.extractedText ?? "").split(/\r?\n/),
 	]
 	const recognized = new Set<"cash" | "credit">()

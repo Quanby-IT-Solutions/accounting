@@ -200,6 +200,69 @@ describe("BIR filing dates and historical tax rates", () => {
 })
 
 describe("server-side BIR form validation", () => {
+	it.each([
+		{ quarter: "first", year: 2018, start: "2018-01-01", end: "2018-03-31" },
+		{ quarter: "second", year: 2026, start: "2026-04-01", end: "2026-06-30" },
+		{ quarter: "third", year: 2026, start: "2026-07-01", end: "2026-09-30" },
+	])("accepts the full calendar $quarter quarter for 1701Q", ({ quarter, year, start, end }) => {
+		expect(() =>
+			validateBirFormMetadata(
+				"1701Q",
+				{ year: String(year), quarter, taxpayer: { name: "" } },
+				{ filingYear: year, periodStart: start, periodEnd: end }
+			)
+		).not.toThrow()
+	})
+	it("keeps incomplete 1701Q drafts valid when the required quarter is selected", () => {
+		expect(() =>
+			validateBirFormMetadata("1701Q", { year: "2026", quarter: "first" }, { filingYear: 2026 })
+		).not.toThrow()
+	})
+	it.each([undefined, "", "fourth", "4", "4th", "invalid"])(
+		"rejects missing or unsupported 1701Q quarter %s",
+		quarter => {
+			expect(() =>
+				validateBirFormMetadata("1701Q", { year: "2026", quarter }, { filingYear: 2026 })
+			).toThrow(/first, second, or third quarter/)
+		}
+	)
+	it.each([
+		{ periodStart: "2026-04-01", periodEnd: "2026-06-29" },
+		{ periodStart: "2026-04-02", periodEnd: "2026-06-30" },
+		{ periodStart: "2026-01-01", periodEnd: "2026-03-31" },
+		{ periodStart: "2025-04-01", periodEnd: "2025-06-30" },
+		{ periodStart: "2026-04-01" },
+		{ periodEnd: "2026-06-30" },
+	])("rejects mismatched or incomplete 1701Q metadata %j", period => {
+		expect(() =>
+			validateBirFormMetadata(
+				"1701Q",
+				{ year: "2026", quarter: "second" },
+				{ filingYear: 2026, ...period }
+			)
+		).toThrow(/full calendar quarter/)
+	})
+	it.each([
+		{ periodType: "fiscal", yearEndedMonth: "06" },
+		{ shortPeriodReturn: "yes" },
+		{ periodType: "fiscal", yearEndedMonth: "06", shortPeriodReturn: "yes" },
+	])("does not let unrelated period flags bypass 1701Q calendar-quarter validation: %j", flags => {
+		expect(() =>
+			validateBirFormMetadata(
+				"1701Q",
+				{ year: "2026", quarter: "first", ...flags },
+				{ filingYear: 2026, periodStart: "2025-07-01", periodEnd: "2025-09-30" }
+			)
+		).toThrow(/full calendar quarter/)
+	})
+	it("rejects historical and differently printed 1701Q years", () => {
+		expect(() =>
+			validateBirFormMetadata("1701Q", { year: "2017", quarter: "first" }, { filingYear: 2017 })
+		).toThrow(/historical income-tax year/)
+		expect(() =>
+			validateBirFormMetadata("1701Q", { year: "2025", quarter: "first" }, { filingYear: 2026 })
+		).toThrow(/filing year/)
+	})
 	it("accepts a valid DST printed date and reconciles its entire filing month", () => {
 		expect(() =>
 			validateBirFormMetadata(

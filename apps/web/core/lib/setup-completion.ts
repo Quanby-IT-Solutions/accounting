@@ -62,12 +62,18 @@ function isSetupCompletionState(value: unknown): value is SetupCompletionState {
 	return typeof state.isComplete === "boolean" && typeof state.requirements === "object"
 }
 
-export async function loadSetupCompletionState(): Promise<SetupCompletionState> {
+export async function loadSetupCompletionState(identity?: {
+	userId: string
+	companyId: string | null
+}): Promise<SetupCompletionState> {
 	try {
 		const response = await fetch(`${getApiUrl()}/setup/state`, {
 			headers: {
 				"Content-Type": "application/json",
 				"cookie": await getCookieHeader(),
+				...(identity?.companyId
+					? { "x-workspace-company-id": identity.companyId, "x-workspace-user-id": identity.userId }
+					: {}),
 			},
 			cache: "no-store",
 		})

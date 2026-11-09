@@ -1,9 +1,10 @@
+import { fwtIssues, fwtTotals } from "@repo/contracts/bir-0619f"
+
 import {
 	addTaxAmounts,
 	birAmountValue,
 	manilaFilingDate,
 	normalizeBirAmount,
-	subtractTaxAmounts,
 	validateBirAmounts,
 	validateBirRelationships,
 } from "@/features/bir-compliance/lib/tax-arithmetic"
@@ -12,6 +13,13 @@ export type YesNo = "yes" | "no"
 export type WithholdingAgentCategory = "private" | "government"
 
 export type Bir0619FFormData = {
+	fwtVersion?: number
+	fwtSourceHash?: string
+	originalFormId?: number | null
+	completenessConfirmed?: boolean
+	filingDetailsConfirmed?: boolean
+	fwtSources?: Record<string, unknown>[]
+	fwtRemittances?: unknown[]
 	monthOf: string
 	dueDate: string
 	amendedForm: YesNo
@@ -126,12 +134,28 @@ export function moneyValue(value: string) {
 	return birAmountValue(value, 2)
 }
 
+// Keep incomplete input (e.g. "1.") editable without throwing during render.
+// Validation and PDF/save boundaries still inspect the original strings.
+function previewTotals(data: Bir0619FFormData) {
+	const keys = [
+		"wmf10Amount",
+		"wmf20Amount",
+		"previouslyRemittedAmount",
+		"surcharge",
+		"interest",
+		"compromise",
+	] as const
+	return fwtTotals(
+		Object.fromEntries(keys.map(key => [key, Math.max(0, moneyValue(data[key])).toFixed(2)]))
+	)
+}
+
 export function calculateNetRemittance(data: Bir0619FFormData) {
-	return subtractTaxAmounts(calculateAtcTotal(data), moneyValue(data.previouslyRemittedAmount))
+	return Number(previewTotals(data).net)
 }
 
 export function calculateAtcTotal(data: Bir0619FFormData) {
-	return addTaxAmounts(moneyValue(data.wmf10Amount), moneyValue(data.wmf20Amount))
+	return Number(previewTotals(data).gross)
 }
 
 export function calculateTotalPenalties(data: Bir0619FFormData) {
@@ -143,7 +167,7 @@ export function calculateTotalPenalties(data: Bir0619FFormData) {
 }
 
 export function calculateTotalRemittance(data: Bir0619FFormData) {
-	return addTaxAmounts(calculateNetRemittance(data), calculateTotalPenalties(data))
+	return Number(previewTotals(data).total)
 }
 
 export function formatMoney(value: number) {
@@ -187,5 +211,6 @@ export function validateBir0619FForm(data: Bir0619FFormData): Bir0619FValidation
 		...errors,
 		...validateBirAmounts(data, false),
 		...validateBirRelationships(data, "0619-f"),
+		...fwtIssues(data),
 	}
 }

@@ -16,6 +16,7 @@ import {
 	users,
 } from "@repo/db/schema"
 
+import { getWorkspaceActor } from "@/common/security/workspace-context"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
 type TrialBalanceRunSummary = V1Outputs["trialBalance"]["list"][number]
@@ -661,6 +662,12 @@ export class TrialBalanceService {
 	}
 
 	private async resolveCompanyId(preferredId?: string, actorId?: string) {
+		const scoped = getWorkspaceActor(actorId)
+		if (scoped?.companyId) {
+			if (preferredId?.trim() && preferredId.trim() !== scoped.companyId)
+				throw new BadRequestException("The requested company is outside the active workspace.")
+			return scoped.companyId
+		}
 		if (actorId) {
 			const [actor] = await this.db
 				.select({ companyId: users.companyId })

@@ -12,6 +12,7 @@ import { and, eq, sql } from "drizzle-orm"
 import { createDBClient } from "@repo/db/client"
 import { productsServices, salesInvoices, users } from "@repo/db/schema"
 
+import { getWorkspaceActor } from "@/common/security/workspace-context"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { S3Service } from "@/modules/s3/s3.service"
 import { detectUploadType, MAX_GENERATED_INVOICE_PDF_BYTES } from "@/modules/upload/upload-policy"
@@ -45,11 +46,16 @@ export class QlegalServiceInvoicesService {
 	) {}
 
 	async create(input: Input, actorId: string): Promise<Output> {
-		const [actor] = await this.db
-			.select({ companyId: users.companyId })
-			.from(users)
-			.where(eq(users.id, actorId))
-			.limit(1)
+		const scoped = getWorkspaceActor(actorId)
+		const actor =
+			scoped ??
+			(
+				await this.db
+					.select({ companyId: users.companyId })
+					.from(users)
+					.where(eq(users.id, actorId))
+					.limit(1)
+			)[0]
 		if (!actor || actor.companyId !== input.companyId)
 			throw new BadRequestException("Company is not available to this account.")
 		const requestHash = qlegalRequestHash(input)

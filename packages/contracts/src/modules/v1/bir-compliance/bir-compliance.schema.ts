@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { AfReviewSchema } from "../../../bir-1604f.js"
+
 const DateSchema = z
 	.string()
 	.regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -192,6 +194,12 @@ export const BirFormIdSchema = z.object({ id: z.coerce.number().int().positive()
 export const SetBirFormStatusSchema = z.object({
 	id: z.number().int().positive(),
 	status: BirRecordStatusSchema,
+	annualFilingEvidence: z
+		.object({
+			validationReference: z.string().trim().min(1).max(500),
+			filingAcknowledgement: z.string().trim().min(1).max(500),
+		})
+		.optional(),
 })
 export const ExportBirFormSchema = z.object({
 	id: z.number().int().positive(),
@@ -206,6 +214,10 @@ export const BirComplianceExportSchema = z.object({
 	generatedAt: DateTimeSchema,
 })
 export const PrefillBirFormSchema = z.object({
+	afReview: AfReviewSchema.optional(),
+	fwtCategory: z.enum(["WB", "WF"]).optional(),
+	originalFormId: z.number().int().positive().optional(),
+	completenessConfirmed: z.boolean().optional(),
 	formType: z.string().min(1),
 	periodStart: DateSchema,
 	periodEnd: DateSchema,

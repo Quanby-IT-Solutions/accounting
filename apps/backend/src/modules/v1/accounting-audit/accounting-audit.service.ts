@@ -4,6 +4,7 @@ import { and, desc, eq, gte, ilike, isNull, lte, or, sql } from "drizzle-orm"
 import { createDBClient } from "@repo/db/client"
 import { auditLogs, users } from "@repo/db/schema"
 
+import { getWorkspaceActor } from "@/common/security/workspace-context"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
 import { escapeCsvCell, findAuditReference, maskAuditValues } from "./accounting-audit-format"
@@ -244,6 +245,13 @@ export class AccountingAuditService {
 		branchId: number | null
 		userName: string | null
 	}> {
+		const scoped = getWorkspaceActor(actorId)
+		if (scoped?.companyId)
+			return {
+				companyId: scoped.companyId,
+				branchId: scoped.branchId ?? null,
+				userName: scoped.name,
+			}
 		const [actor] = await this.db
 			.select({ companyId: users.companyId, branchId: users.branchId, userName: users.name })
 			.from(users)

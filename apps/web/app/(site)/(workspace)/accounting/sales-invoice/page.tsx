@@ -851,7 +851,7 @@ export default function SalesInvoicePage() {
 	useRealtimeRefresh(() => setRealtimeRevision(value => value + 1), {
 		enabled: !isPending && !isFormOpen && !isOcrOpen,
 	})
-	const ocrSession = useRef({ returnToForm: false, applied: false })
+	const ocrSession = useRef({ returnToForm: false, applied: false, autoApply: true })
 	const ocrImported = useRef(false)
 	const setupOptionsInitialized = useRef(false)
 	const editorActive = useRef(false)
@@ -918,14 +918,25 @@ export default function SalesInvoicePage() {
 			setFormMode("create")
 			setEditingId(null)
 			setFormError(null)
-			setFormState(prev => ({ ...prev, invoiceNo: "" }))
+			setFormState(prev => ({ ...prev, recordOrigin: "system_issued", invoiceNo: "" }))
 			setIsFormOpen(true)
 			router.replace("/accounting/sales-invoice", { scroll: false })
 		}
 	}, [router, searchParams])
 
 	function openInvoiceOcr() {
-		ocrSession.current = { returnToForm: isFormOpen, applied: false }
+		const hasEnteredValues = Boolean(
+			formState.customerName.trim() ||
+			formState.customerTin.trim() ||
+			formState.customerAddress.trim() ||
+			formState.notes.trim() ||
+			formState.lineItems.some(line => line.description.trim() || Number(line.unitPrice) > 0)
+		)
+		ocrSession.current = {
+			returnToForm: isFormOpen,
+			applied: false,
+			autoApply: !isFormOpen || (formMode === "create" && !hasEnteredValues),
+		}
 		setIsFormOpen(false)
 		setIsOcrOpen(true)
 	}
@@ -1078,8 +1089,10 @@ export default function SalesInvoicePage() {
 						? customer?.address || ""
 						: base.customerAddress),
 				businessStyle: extracted.businessStyle || base.businessStyle,
-				transactionDate: extracted.transactionDate || base.transactionDate,
-				dueDate: extracted.dueDate || base.dueDate,
+				transactionDate: extracted.dateNeedsReview
+					? ""
+					: extracted.transactionDate || base.transactionDate,
+				dueDate: extracted.dueDateNeedsReview ? "" : extracted.dueDate || base.dueDate,
 				terms: extracted.terms || base.terms,
 				oscaPwdIdNo: extracted.oscaPwdIdNo || base.oscaPwdIdNo,
 				cardholderSignature: extracted.cardholderSignature || base.cardholderSignature,
@@ -2064,47 +2077,6 @@ export default function SalesInvoicePage() {
 			productServiceName: item?.name || "",
 		})
 		setIsFormOpen(true)
-	}
-
-	function changeRecordOrigin(value: string | null) {
-		if (formMode === "edit") return
-		const historical = value === "historical"
-		setFormError(null)
-		setOpenProductServiceLineId(null)
-		setCreateItemLineId(null)
-		setOcrNeedsSalesTypeReview(false)
-		setOcrNeedsDocumentTypeReview(false)
-		setFormState(current => ({
-			...current,
-			recordOrigin: historical ? "historical" : "system_issued",
-			invoiceNo: historical ? ocrSourceReference : "",
-			sourceReference: "",
-			evidenceType: "client_ledger_extract",
-			historicalSellerVatRegistrationType: "",
-			branchId: historical ? "" : current.branchId,
-			terminalId: historical ? "" : current.terminalId,
-			customerId: "",
-			customerName: "",
-			customerTin: "",
-			customerAddress: "",
-			transactionDate: historical ? "" : new Date().toISOString().slice(0, 10),
-			priceBasis: historical ? "inclusive" : current.priceBasis,
-			taxConfigId: "",
-			discountEnabled: false,
-			scPwdDiscount: "0.00",
-			additionalVat: "0.00",
-			lineItems: [
-				createSalesInvoiceEditorLine({
-					unit: historical ? "source record" : "unit",
-					vatInclusive: historical,
-				}),
-			],
-			productServiceId: "",
-			productServiceName: "",
-			description: "",
-			quantity: "1",
-			unitPrice: "0.00",
-		}))
 	}
 
 	function updateForm(key: keyof InvoiceFormState, value: string) {
@@ -3111,22 +3083,6 @@ export default function SalesInvoicePage() {
 										? "The invoice number is assigned automatically from the configured document series."
 										: "The invoice number is assigned automatically from the configured document series."}
 							</DialogDescription>
-							<div className="mt-3 max-w-md space-y-2">
-								<Label htmlFor="invoice-record-origin">Entry Mode</Label>
-								<Select
-									value={formState.recordOrigin}
-									disabled={formMode === "edit"}
-									onValueChange={changeRecordOrigin}
-								>
-									<SelectTrigger id="invoice-record-origin">
-										<SelectValue />
-									</SelectTrigger>
-									<SelectContent>
-										<SelectItem value="system_issued">New Invoice</SelectItem>
-										<SelectItem value="historical">Historical Record</SelectItem>
-									</SelectContent>
-								</Select>
-							</div>
 							<Button
 								type="button"
 								variant="outline"
@@ -4572,6 +4528,7 @@ export default function SalesInvoicePage() {
 				</Dialog>
 				<SourceDocumentOcrDialog
 					type="invoices"
+					autoApply={ocrSession.current.autoApply}
 					open={isOcrOpen}
 					onOpenChange={changeOcrOpen}
 					onApply={applyOcrResult}
