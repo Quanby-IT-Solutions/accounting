@@ -1,10 +1,10 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
 import { and, asc, desc, eq, ilike, inArray, or } from "drizzle-orm"
-import PDFDocument from "pdfkit"
 
 import { createDBClient } from "@repo/db/client"
 import {
 	auditLogs,
+	companies,
 	financeChartAccounts,
 	financialStatementAnnotations,
 	financialStatementLines,
@@ -17,6 +17,15 @@ import {
 } from "@repo/db/schema"
 
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
+
+import {
+	buildFinancialStatementCsv,
+	buildFinancialStatementPdfBase64,
+	buildFinancialStatementXlsxBase64,
+	statementDocumentFileName,
+	statementDocumentMime,
+	type StatementDocumentModel,
+} from "./financial-statement-document"
 
 type FinancialStatementRunSummary = V1Outputs["financialStatements"]["list"][number]
 type FinancialStatementRunDetail = V1Outputs["financialStatements"]["get"]
@@ -151,14 +160,8 @@ function normalizeStatementType(value: string): StatementType {
 }
 
 function normalizeExportFormat(value: string | null): FinancialStatementRunSummary["exportFormat"] {
-	if (value === "csv" || value === "pdf") return value
+	if (value === "csv" || value === "xlsx" || value === "pdf") return value
 	return null
-}
-
-function csvValue(value: string | number | null | undefined) {
-	const text = String(value ?? "")
-	if (!/[",\r\n]/.test(text)) return text
-	return `"${text.replaceAll('"', '""')}"`
 }
 
 @Injectable()
@@ -211,6 +214,7 @@ export class FinancialStatementsService {
 		input: GenerateInput,
 		defaultGeneratedById?: string
 	): Promise<FinancialStatementRunDetail> {
+		this.assertDistinctComparativePeriod(input.periodId, input.comparativePeriodId)
 		const statementType = input.statementType
 		const period = await this.getPeriodRow(input.periodId)
 
@@ -523,21 +527,15 @@ export class FinancialStatementsService {
 		defaultExportedById?: string
 	): Promise<FinancialStatementExportOutput> {
 		const run = await this.getRunRow(input.id, defaultExportedById)
-		if (run.status !== "approved" && run.status !== "exported") {
-			throw new BadRequestException("Only approved financial statements can be exported.")
+		if (run.status === "archived") {
+			throw new BadRequestException("Archived financial statements cannot be exported.")
 		}
 		const detail = await this.hydrateRun(run)
 		const exportedById = await this.resolveUserId(defaultExportedById ?? input.exportedById)
-		const fileName = this.exportFileName(detail, input.format)
+		const exportContent = await this.buildExportContent(detail)
+		const fileName = statementDocumentFileName(detail.runNo, input.format)
+		const payload = exportContent[input.format]
 		const generatedAt = new Date()
-		const exportContent =
-			input.format === "csv"
-				? { content: this.toCsv(detail), mimeType: "text/csv", encoding: "utf8" as const }
-				: {
-						content: await this.toPdfBase64(detail),
-						mimeType: "application/pdf",
-						encoding: "base64" as const,
-					}
 
 		await this.db
 			.update(financialStatementRuns)
@@ -563,12 +561,184 @@ export class FinancialStatementsService {
 
 		return {
 			fileName,
-			mimeType: exportContent.mimeType,
-			encoding: exportContent.encoding,
-			content: exportContent.content,
+			mimeType: payload.mimeType,
+			encoding: payload.encoding,
+			content: payload.content,
 			rowCount: detail.lines.length,
 			generatedAt: generatedAt.toISOString(),
 			run: this.mapRun(updatedRun),
+		}
+	}
+
+	async previewExport(
+		input: ExportInput,
+		defaultExportedById?: string
+	): Promise<FinancialStatementExportOutput> {
+		const run = await this.getRunRow(input.id, defaultExportedById)
+		if (run.status === "archived") {
+			throw new BadRequestException("Archived financial statements cannot be previewed for export.")
+		}
+		const detail = await this.hydrateRun(run)
+		const exportContent = await this.buildExportContent(detail)
+		const fileName = statementDocumentFileName(detail.runNo, input.format)
+		const payload = exportContent[input.format]
+		return {
+			fileName,
+			mimeType: payload.mimeType,
+			encoding: payload.encoding,
+			content: payload.content,
+			rowCount: detail.lines.length,
+			generatedAt: new Date().toISOString(),
+			run: this.mapRun(run),
+		}
+	}
+
+	async preview(
+		input: GenerateInput,
+		defaultGeneratedById?: string
+	): Promise<V1Outputs["financialStatements"]["preview"]> {
+		this.assertDistinctComparativePeriod(input.periodId, input.comparativePeriodId)
+		const statementType = input.statementType
+		const period = await this.getPeriodRow(input.periodId)
+
+		let comparativePeriod: PeriodRow | null = null
+		if (input.comparativePeriodId) {
+			comparativePeriod = await this.getPeriodRow(input.comparativePeriodId)
+		}
+
+		const companyId = await this.resolveActorCompanyId(defaultGeneratedById)
+		if (input.companyId && input.companyId !== companyId) {
+			throw new BadRequestException("The requested company is outside the authenticated workspace.")
+		}
+		if (period.companyId && period.companyId !== companyId) {
+			throw new BadRequestException(
+				"The selected period is outside the authenticated company workspace."
+			)
+		}
+		if (comparativePeriod?.companyId && comparativePeriod.companyId !== companyId) {
+			throw new BadRequestException(
+				"The comparative period is outside the authenticated company workspace."
+			)
+		}
+
+		const currentBalances = await this.computeBalances(period)
+		if (currentBalances.accounts.length === 0) {
+			throw new BadRequestException(
+				"No posted ledger balances are available for the selected period."
+			)
+		}
+		if (!currentBalances.accounts.some(account => classificationGroup(account.classification))) {
+			throw new BadRequestException(
+				"Required chart account classifications are missing; cannot map ledger balances to statement sections."
+			)
+		}
+
+		const comparativeBalances = comparativePeriod
+			? await this.computeBalances(comparativePeriod)
+			: null
+		const build = this.buildStatement(statementType, currentBalances, comparativeBalances)
+		const isBalanced = Math.abs(currentBalances.variance) <= BALANCE_TOLERANCE
+		const periodRange = this.periodDateRange(period)
+
+		return {
+			statementType,
+			periodId: period.id,
+			fiscalYear: period.fiscalYear,
+			periodLabel: period.label,
+			periodStart: toDateString(periodRange.start),
+			periodEnd: toDateString(periodRange.end),
+			isComparative: Boolean(comparativePeriod),
+			comparativePeriodId: comparativePeriod?.id ?? null,
+			comparativeFiscalYear: comparativePeriod?.fiscalYear ?? null,
+			comparativePeriodLabel: comparativePeriod?.label ?? null,
+			trialBalanceVariance: toMoney(currentBalances.variance),
+			isTrialBalanceBalanced: isBalanced,
+			netAmount: toMoney(build.netAmount),
+			comparativeNetAmount: toMoney(build.comparativeNetAmount),
+			sourceEntryCount: currentBalances.sourceEntryCount,
+			sourceLineCount: currentBalances.sourceLineCount,
+			lines: build.lines.map((line, index) => ({
+				lineNo: index + 1,
+				section: line.section,
+				label: line.label,
+				accountId: line.accountId,
+				accountCode: line.accountCode,
+				classification: line.classification,
+				normalBalance: line.normalBalance,
+				amount: toMoney(line.amount),
+				comparativeAmount: toMoney(line.comparativeAmount),
+				variance: toMoney(line.amount - line.comparativeAmount),
+				isSubtotal: line.isSubtotal,
+				isTotal: line.isTotal,
+			})),
+		}
+	}
+
+	async previewDocument(
+		input: V1Inputs["financialStatements"]["previewDocument"],
+		defaultGeneratedById?: string
+	): Promise<V1Outputs["financialStatements"]["previewDocument"]> {
+		const preview = await this.preview(input, defaultGeneratedById)
+		const companyId = await this.resolveActorCompanyId(defaultGeneratedById ?? input.generatedById)
+		const company = await this.getCompanyHeading(companyId)
+		const model: StatementDocumentModel = {
+			companyName: company.legalName,
+			tradeName: company.tradeName,
+			tin: company.tin,
+			businessAddress: company.businessAddress,
+			statementTitle: STATEMENT_LABELS[preview.statementType],
+			runNo: `PREVIEW-${preview.statementType.replaceAll("_", "-").toUpperCase()}`,
+			status: "preview",
+			periodLabel: preview.periodLabel ?? `${preview.periodStart} to ${preview.periodEnd}`,
+			comparativePeriodLabel: preview.comparativePeriodLabel,
+			isComparative: preview.isComparative,
+			generatedAtLabel: new Date().toLocaleString("en-PH", {
+				dateStyle: "medium",
+				timeStyle: "short",
+			}),
+			currencyCode: "PHP",
+			lines: preview.lines.map(line => ({
+				section: line.section,
+				label: line.label,
+				amount: line.amount,
+				comparativeAmount: line.comparativeAmount,
+				variance: line.variance,
+				isSubtotal: line.isSubtotal,
+				isTotal: line.isTotal,
+			})),
+			netAmount: preview.netAmount,
+		}
+
+		const content =
+			input.format === "pdf"
+				? await buildFinancialStatementPdfBase64(model)
+				: await buildFinancialStatementXlsxBase64(model)
+
+		return {
+			fileName: statementDocumentFileName(model.runNo, input.format),
+			mimeType: statementDocumentMime(input.format),
+			encoding: "base64",
+			content,
+			rowCount: preview.lines.length,
+			generatedAt: new Date().toISOString(),
+			format: input.format,
+			statementType: preview.statementType,
+			periodLabel: preview.periodLabel,
+			comparativePeriodLabel: preview.comparativePeriodLabel,
+			isComparative: preview.isComparative,
+			netAmount: preview.netAmount,
+			isTrialBalanceBalanced: preview.isTrialBalanceBalanced,
+			trialBalanceVariance: preview.trialBalanceVariance,
+			sourceEntryCount: preview.sourceEntryCount,
+			sourceLineCount: preview.sourceLineCount,
+		}
+	}
+
+	private assertDistinctComparativePeriod(periodId: number, comparativePeriodId?: number) {
+		if (typeof comparativePeriodId === "number" && comparativePeriodId === periodId) {
+			throw new BadRequestException(
+				"Comparative period must be different from the reporting period."
+			)
 		}
 	}
 
@@ -1227,63 +1397,80 @@ export class FinancialStatementsService {
 		return `FS-${String(row.id).padStart(6, "0")}`
 	}
 
-	private exportFileName(detail: FinancialStatementRunDetail, format: "csv" | "pdf") {
-		const runNo = detail.runNo.replace(/[^A-Za-z0-9_-]+/g, "-")
-		return `${runNo}.${format}`
+	private async buildExportContent(detail: FinancialStatementRunDetail) {
+		const model = await this.toDocumentModel(detail)
+		const csv = buildFinancialStatementCsv(model)
+		const pdf = await buildFinancialStatementPdfBase64(model)
+		const xlsx = await buildFinancialStatementXlsxBase64(model)
+		return {
+			csv: {
+				content: csv,
+				mimeType: statementDocumentMime("csv"),
+				encoding: "utf8" as const,
+			},
+			xlsx: {
+				content: xlsx,
+				mimeType: statementDocumentMime("xlsx"),
+				encoding: "base64" as const,
+			},
+			pdf: {
+				content: pdf,
+				mimeType: statementDocumentMime("pdf"),
+				encoding: "base64" as const,
+			},
+		}
 	}
 
-	private toCsv(detail: FinancialStatementRunDetail) {
-		const header = ["Section", "Line", "Amount", "Comparative", "Variance"]
-		const rows = detail.lines.map(line => [
-			line.section,
-			line.label,
-			line.amount,
-			line.comparativeAmount,
-			line.variance,
-		])
-		return [header, ...rows].map(row => row.map(csvValue).join(",")).join("\r\n")
+	private async toDocumentModel(
+		detail: FinancialStatementRunDetail
+	): Promise<StatementDocumentModel> {
+		const company = await this.getCompanyHeading(detail.companyId)
+		return {
+			companyName: company.legalName,
+			tradeName: company.tradeName,
+			tin: company.tin,
+			businessAddress: company.businessAddress,
+			statementTitle: STATEMENT_LABELS[detail.statementType],
+			runNo: detail.runNo,
+			status: detail.status,
+			periodLabel: detail.periodLabel ?? `${detail.periodStart} to ${detail.periodEnd}`,
+			comparativePeriodLabel: detail.comparativePeriodLabel,
+			isComparative: detail.isComparative,
+			generatedAtLabel: new Date(detail.generatedAt).toLocaleString("en-PH", {
+				dateStyle: "medium",
+				timeStyle: "short",
+			}),
+			currencyCode: "PHP",
+			lines: detail.lines.map(line => ({
+				section: line.section,
+				label: line.label,
+				amount: line.amount,
+				comparativeAmount: line.comparativeAmount,
+				variance: line.variance,
+				isSubtotal: line.isSubtotal,
+				isTotal: line.isTotal,
+			})),
+			netAmount: detail.netAmount,
+		}
 	}
 
-	private async toPdfBase64(detail: FinancialStatementRunDetail) {
-		return new Promise<string>((resolve, reject) => {
-			const doc = new PDFDocument({ size: "A4", margin: 40 })
-			const chunks: Buffer[] = []
-
-			doc.on("data", chunk => chunks.push(Buffer.from(chunk)))
-			doc.on("end", () => resolve(Buffer.concat(chunks).toString("base64")))
-			doc.on("error", reject)
-
-			doc.fontSize(16).text(STATEMENT_LABELS[detail.statementType], { align: "center" })
-			doc.moveDown(0.5)
-			doc.fontSize(10).text(`Run No.: ${detail.runNo}`)
-			doc.text(`Period: ${detail.periodLabel ?? detail.periodStart}`)
-			doc.text(`Status: ${detail.status}`)
-			doc.moveDown()
-
-			doc.fontSize(8)
-			doc.text("Section / Line", 40, doc.y, { continued: true, width: 330 })
-			doc.text("Amount", 370, doc.y, { continued: true, width: 90, align: "right" })
-			doc.text("Comparative", 460, doc.y, { width: 90, align: "right" })
-			doc.moveDown(0.5)
-
-			for (const line of detail.lines) {
-				if (doc.y > 760) {
-					doc.addPage()
-					doc.fontSize(8)
-				}
-				const label = line.isTotal || line.isSubtotal ? `${line.label}` : `  ${line.label}`
-				doc.text(`${line.section} — ${label}`, 40, doc.y, { continued: true, width: 330 })
-				doc.text(line.amount, 370, doc.y, { continued: true, width: 90, align: "right" })
-				doc.text(detail.isComparative ? line.comparativeAmount : "", 460, doc.y, {
-					width: 90,
-					align: "right",
-				})
-			}
-
-			doc.moveDown()
-			doc.fontSize(9).text(`Headline: ${detail.netAmount}`, { align: "right" })
-			doc.end()
-		})
+	private async getCompanyHeading(companyId: string) {
+		const [company] = await this.db
+			.select({
+				legalName: companies.legalName,
+				tradeName: companies.tradeName,
+				tin: companies.tin,
+				businessAddress: companies.businessAddress,
+			})
+			.from(companies)
+			.where(eq(companies.id, companyId))
+			.limit(1)
+		return {
+			legalName: company?.legalName?.trim() || "Company",
+			tradeName: company?.tradeName ?? null,
+			tin: company?.tin ?? null,
+			businessAddress: company?.businessAddress ?? null,
+		}
 	}
 
 	private async writeAudit(input: {

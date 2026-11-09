@@ -13,6 +13,11 @@ export type FinancialStatementExport = V1Outputs["financialStatements"]["export"
 
 export type FinancialStatementListInput = V1Inputs["financialStatements"]["list"]
 export type FinancialStatementGenerateInput = V1Inputs["financialStatements"]["generate"]
+export type FinancialStatementPreviewInput = V1Inputs["financialStatements"]["preview"]
+export type FinancialStatementDocumentPreviewInput =
+	V1Inputs["financialStatements"]["previewDocument"]
+export type FinancialStatementDocumentArtifact = V1Outputs["financialStatements"]["previewDocument"]
+export type FinancialStatementPreview = V1Outputs["financialStatements"]["preview"]
 export type FinancialStatementReviewInput = V1Inputs["financialStatements"]["review"]
 export type FinancialStatementApproveInput = V1Inputs["financialStatements"]["approve"]
 export type FinancialStatementReopenInput = V1Inputs["financialStatements"]["reopen"]
@@ -116,4 +121,32 @@ export function useAnnotateFinancialStatementMutation() {
 
 export function useExportFinancialStatementMutation() {
 	return useMutation(orpc.financialStatements.export.mutationOptions())
+}
+
+export function usePreviewFinancialStatementExportMutation() {
+	return useMutation(orpc.financialStatements.previewExport.mutationOptions())
+}
+
+export function usePreviewFinancialStatementQuery(
+	input: FinancialStatementPreviewInput | null,
+	enabled = true
+) {
+	return useQuery(
+		orpc.financialStatements.preview.queryOptions({
+			input: input ?? {
+				statementType: "income_statement",
+				periodId: 1,
+			},
+			staleTime: 30 * 1000,
+			gcTime: FINANCIAL_STATEMENT_CACHE_TIME,
+			refetchOnWindowFocus: false,
+			refetchOnReconnect: true,
+			retry: 1,
+			enabled: enabled && input !== null,
+		})
+	)
+}
+
+export function usePreviewFinancialStatementDocumentMutation() {
+	return useMutation(orpc.financialStatements.previewDocument.mutationOptions())
 }

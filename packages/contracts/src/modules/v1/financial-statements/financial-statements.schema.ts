@@ -22,7 +22,7 @@ export const financialStatementStatuses = [
 ] as const
 export const FinancialStatementStatusSchema = z.enum(financialStatementStatuses)
 
-export const financialStatementExportFormats = ["csv", "pdf"] as const
+export const financialStatementExportFormats = ["csv", "xlsx", "pdf"] as const
 export const FinancialStatementExportFormatSchema = z.enum(financialStatementExportFormats)
 
 export const FinancialStatementLedgerDrillDownSchema = z.object({
@@ -114,13 +114,65 @@ export const FinancialStatementRunIdSchema = z.object({
 	id: z.number().int().positive(),
 })
 
-export const GenerateFinancialStatementRunSchema = z.object({
+const ComparativePeriodRefine = (
+	value: { periodId: number; comparativePeriodId?: number },
+	ctx: z.RefinementCtx
+) => {
+	if (value.comparativePeriodId != null && value.comparativePeriodId === value.periodId) {
+		ctx.addIssue({
+			code: z.ZodIssueCode.custom,
+			path: ["comparativePeriodId"],
+			message: "Comparative period must be different from the reporting period.",
+		})
+	}
+}
+
+export const GenerateFinancialStatementRunSchema = z
+	.object({
+		statementType: FinancialStatementTypeSchema,
+		periodId: z.number().int().positive(),
+		comparativePeriodId: z.number().int().positive().optional(),
+		companyId: z.string().optional(),
+		generatedById: z.string().optional(),
+	})
+	.superRefine(ComparativePeriodRefine)
+
+export const FinancialStatementPreviewLineSchema = z.object({
+	lineNo: z.number().int().positive(),
+	section: z.string(),
+	label: z.string(),
+	accountId: z.number().int().positive().nullable(),
+	accountCode: z.string().nullable(),
+	classification: z.string().nullable(),
+	normalBalance: z.enum(["debit", "credit"]).nullable(),
+	amount: MoneyStringSchema,
+	comparativeAmount: MoneyStringSchema,
+	variance: MoneyStringSchema,
+	isSubtotal: z.boolean(),
+	isTotal: z.boolean(),
+})
+
+export const FinancialStatementPreviewSchema = z.object({
 	statementType: FinancialStatementTypeSchema,
 	periodId: z.number().int().positive(),
-	comparativePeriodId: z.number().int().positive().optional(),
-	companyId: z.string().optional(),
-	generatedById: z.string().optional(),
+	fiscalYear: z.string().nullable(),
+	periodLabel: z.string().nullable(),
+	periodStart: DateStringSchema,
+	periodEnd: DateStringSchema,
+	isComparative: z.boolean(),
+	comparativePeriodId: z.number().int().positive().nullable(),
+	comparativeFiscalYear: z.string().nullable(),
+	comparativePeriodLabel: z.string().nullable(),
+	trialBalanceVariance: MoneyStringSchema,
+	isTrialBalanceBalanced: z.boolean(),
+	netAmount: MoneyStringSchema,
+	comparativeNetAmount: MoneyStringSchema,
+	sourceEntryCount: z.number().int().nonnegative(),
+	sourceLineCount: z.number().int().nonnegative(),
+	lines: z.array(FinancialStatementPreviewLineSchema),
 })
+
+export const PreviewFinancialStatementRunSchema = GenerateFinancialStatementRunSchema
 
 export const ReviewFinancialStatementRunSchema = z.object({
 	id: z.number().int().positive(),
@@ -152,6 +204,29 @@ export const CreateFinancialStatementAnnotationSchema = z.object({
 	comment: z.string().min(1),
 })
 
+export const PreviewFinancialStatementDocumentSchema = GenerateFinancialStatementRunSchema.extend({
+	format: z.enum(["pdf", "xlsx"]),
+})
+
+export const FinancialStatementDocumentArtifactSchema = z.object({
+	fileName: z.string(),
+	mimeType: z.string(),
+	encoding: z.enum(["utf8", "base64"]),
+	content: z.string(),
+	rowCount: z.number().int().nonnegative(),
+	generatedAt: DateTimeStringSchema,
+	format: z.enum(["pdf", "xlsx"]),
+	statementType: FinancialStatementTypeSchema,
+	periodLabel: z.string().nullable(),
+	comparativePeriodLabel: z.string().nullable(),
+	isComparative: z.boolean(),
+	netAmount: MoneyStringSchema,
+	isTrialBalanceBalanced: z.boolean(),
+	trialBalanceVariance: MoneyStringSchema,
+	sourceEntryCount: z.number().int().nonnegative(),
+	sourceLineCount: z.number().int().nonnegative(),
+})
+
 export const ExportFinancialStatementRunSchema = z.object({
 	id: z.number().int().positive(),
 	format: FinancialStatementExportFormatSchema,
@@ -176,3 +251,11 @@ export type FinancialStatementRunDetail = z.infer<typeof FinancialStatementRunDe
 export type FinancialStatementLine = z.infer<typeof FinancialStatementLineSchema>
 export type FinancialStatementAnnotation = z.infer<typeof FinancialStatementAnnotationSchema>
 export type FinancialStatementExport = z.infer<typeof FinancialStatementExportSchema>
+export type FinancialStatementPreview = z.infer<typeof FinancialStatementPreviewSchema>
+export type FinancialStatementPreviewLine = z.infer<typeof FinancialStatementPreviewLineSchema>
+export type PreviewFinancialStatementDocument = z.infer<
+	typeof PreviewFinancialStatementDocumentSchema
+>
+export type FinancialStatementDocumentArtifact = z.infer<
+	typeof FinancialStatementDocumentArtifactSchema
+>
