@@ -3150,6 +3150,21 @@ export default function SalesInvoicePage() {
 															ocrSourceAmounts.additionalVat,
 															editorTotals.additionalVat,
 														],
+														[
+															"VATable sales",
+															ocrSourceAmounts.vatableSales,
+															editorTotals.vatableSales,
+														],
+														[
+															"VAT-exempt sales",
+															ocrSourceAmounts.vatExemptSales,
+															editorTotals.vatExemptSales,
+														],
+														[
+															"Zero-rated sales",
+															ocrSourceAmounts.vatZeroRatedSales,
+															editorTotals.vatZeroRatedSales,
+														],
 														["VAT amount", ocrSourceAmounts.vat, editorTotals.vatAmount],
 														[
 															"Withholding tax",

@@ -76,6 +76,9 @@ export function invoiceOcrSummaryAmounts(input: InvoiceOcrInput) {
 		discount: amount("discount_amount") || amount("sc_pwd_discount"),
 		additionalVat: amount("additional_vat"),
 		withholding: amount("withholding_tax"),
+		vatableSales: amount("vatable_sales"),
+		vatExemptSales: amount("vat_exempt_sales"),
+		vatZeroRatedSales: amount("vat_zero_rated_sales"),
 	}
 }
 
@@ -90,6 +93,9 @@ export function invoiceOcrSummaryDifferences(
 		discountBase: string
 		additionalVat: string
 		withholdingTax: string
+		vatableSales?: string
+		vatExemptSales?: string
+		vatZeroRatedSales?: string
 	},
 	source: ReturnType<typeof invoiceOcrSummaryAmounts>
 ) {
@@ -103,9 +109,17 @@ export function invoiceOcrSummaryDifferences(
 		["Discount", source.discount, computed.discountBase],
 		["Add: VAT", source.additionalVat, computed.additionalVat],
 		["Withholding tax", source.withholding, computed.withholdingTax],
+		["VATable sales", source.vatableSales, computed.vatableSales ?? ""],
+		["VAT-exempt sales", source.vatExemptSales, computed.vatExemptSales ?? ""],
+		["Zero-rated sales", source.vatZeroRatedSales, computed.vatZeroRatedSales ?? ""],
 	] as const
 	return comparisons
-		.filter(([, original, calculated]) => invoiceOcrAmountMismatch(Number(calculated), original))
+		.filter(
+			([, original, calculated]) =>
+				original !== "" &&
+				calculated !== "" &&
+				Math.round(Number(calculated) * 100) !== Math.round(Number(original) * 100)
+		)
 		.map(([label, original, calculated]) => ({
 			label,
 			source: original,
@@ -126,6 +140,9 @@ export function invoiceOcrHasUnreadableAmounts(input: InvoiceOcrInput) {
 			"discount_amount",
 			"additional_vat",
 			"withholding_tax",
+			"vatable_sales",
+			"vat_exempt_sales",
+			"vat_zero_rated_sales",
 		].map(key => invoiceOcrField(input, key)),
 	].some(value => {
 		if (!value) return false

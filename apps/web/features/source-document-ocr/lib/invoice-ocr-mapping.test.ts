@@ -969,6 +969,9 @@ test("reconciliation checks every detected summary field independently and omits
 			discount_amount: { value: "20.00" },
 			additional_vat: { value: "21.60" },
 			withholding_tax: { value: "2.00" },
+			vatable_sales: { value: "180.00" },
+			vat_exempt_sales: { value: "0.00" },
+			vat_zero_rated_sales: { value: "0.00" },
 		},
 		tables: [],
 	})
@@ -982,6 +985,9 @@ test("reconciliation checks every detected summary field independently and omits
 		["discount", "Discount"],
 		["additionalVat", "Add: VAT"],
 		["withholding", "Withholding tax"],
+		["vatableSales", "VATable sales"],
+		["vatExemptSales", "VAT-exempt sales"],
+		["vatZeroRatedSales", "Zero-rated sales"],
 	] as const) {
 		const differences = invoiceOcrSummaryDifferences(totals, { ...source, [key]: "1.00" })
 		assert.equal(differences.length, 1)
@@ -1018,4 +1024,66 @@ test("gross sales never stand in for amount due after discount, and generic disc
 	assert.equal(source.discount, "20.00")
 	assert.equal(totals.totalAmountDue, "201.60")
 	assert.deepEqual(invoiceOcrSummaryDifferences(totals, source), [])
+})
+
+test("summary reconciliation shows every cent difference instead of claiming an exact match", () => {
+	const source = invoiceOcrSummaryAmounts({
+		fields: { total_amount_due: { value: "112.00" } },
+		tables: [],
+	})
+	const computed = calculateInvoiceEditorTotals(
+		[createSalesInvoiceEditorLine({ quantity: "1", unitPrice: "112.01", taxConfigId: "non-vat" })],
+		{ scPwdDiscount: "0", withholdingTax: "0", additionalVat: "0" },
+		[{ id: "non-vat", taxType: "non_vat", rate: "0" }],
+		0,
+		{ taxConfigId: "non-vat", priceBasis: "exclusive", sellerIsNonVat: true }
+	)
+	assert.equal(computed.isComplete, true)
+	assert.deepEqual(invoiceOcrSummaryDifferences(computed, source), [
+		{ label: "Total amount due", source: "112.00", calculated: "112.01", difference: "0.01" },
+	])
+})
+
+test("a matching amount due cannot hide a wrong VAT sales bucket, while unknown buckets remain unchecked", () => {
+	const totals = calculateInvoiceEditorTotals(
+		[calculatedLine("1", "112")],
+		noAdjustments,
+		calculationTaxes,
+		0,
+		{ taxConfigId: "vat", priceBasis: "inclusive" }
+	)
+	const source = invoiceOcrSummaryAmounts({
+		fields: {
+			total_amount_due: { value: "112.00" },
+			vatable_sales: { value: "101.00" },
+			vat_exempt_sales: { value: "0.00" },
+			vat_zero_rated_sales: { value: "0.00" },
+		},
+		tables: [],
+	})
+	assert.deepEqual(invoiceOcrSummaryDifferences(totals, source), [
+		{ label: "VATable sales", source: "101.00", calculated: "100.00", difference: "-1.00" },
+	])
+	assert.deepEqual(
+		invoiceOcrSummaryDifferences(
+			{
+				...totals,
+				vatableSales: undefined,
+				vatExemptSales: undefined,
+				vatZeroRatedSales: undefined,
+			},
+			source
+		),
+		[]
+	)
+	for (const key of ["vatable_sales", "vat_exempt_sales", "vat_zero_rated_sales"]) {
+		assert.equal(
+			invoiceOcrHasUnreadableAmounts({ fields: { [key]: { value: "?" } }, tables: [] }),
+			true
+		)
+		assert.equal(
+			invoiceOcrHasUnreadableAmounts({ fields: { [key]: { value: "0.00" } }, tables: [] }),
+			false
+		)
+	}
 })
