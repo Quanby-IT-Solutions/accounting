@@ -1,6 +1,7 @@
 import { oc } from "@orpc/contract"
 import { z } from "zod"
 
+import { AfStateInputSchema, AfStateSchema } from "../../../bir-1604f.js"
 import {
 	Bir2550QPreviewSchema,
 	BirComplianceExportSchema,
@@ -124,6 +125,10 @@ export const birFormsContract = {
 		})
 		.input(CwtIdSchema)
 		.output(BirFormRecordSchema),
+	afState: oc
+		.route({ method: "GET", path: "/bir-forms/annual-withholding/state", tags: ["BIR Forms"] })
+		.input(AfStateInputSchema)
+		.output(AfStateSchema),
 	fqState: oc
 		.route({ method: "GET", path: "/bir-forms/quarterly-withholding/state", tags: ["BIR Forms"] })
 		.input(FqPeriodSchema)

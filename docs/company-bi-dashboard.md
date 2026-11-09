@@ -26,12 +26,31 @@ Failed saves retain the draft; conflicts require reloading the latest definition
 
 ## Accounting basis
 
+The Create widget data source is a searchable company Chart of Accounts catalog,
+grouped by account type and labelled with account code and name. The setup file
+`chart-of-account-records.ts` supplies optional presets only; it is not transaction
+data and is not used as the BI account catalog. Stable `account:<id>` sources are
+validated against the authenticated company when saving and drilling down.
+
+Account charts use the same posted General Ledger entries underlying Books. The
+review covered the Chart of Accounts setup API, source documents and the sales,
+purchase, cash receipt and cash disbursement book projections, General Journal,
+General Ledger, BI access controls, saved definitions and export audit flow.
+Book projections and their ledger entries are not added together.
+
+Each account reports **selected-period net movement**, not opening/closing balance:
+debits less credits for debit-normal accounts, credits less debits for credit-normal
+accounts. Account time buckets, comparisons and record totals share that basis.
+Archived accounts remain available for historical reporting. Non-posting/parent
+accounts show direct postings only, not rolled-up child balances. No activity is
+empty; invalid posted amounts are unavailable, never silently replaced with zero.
+
 - Income and contra-income ledger credits minus debits are revenue.
 - Expense ledger debits minus credits are expenses, including posted cost of sales.
 - Profit is revenue minus expenses and can be negative.
 - Customer collections sum signed posted/refund payments by receipt date, including
   payments against older invoices. Separate sales refunds are not deducted again.
-- Net receivables (1100) and payables (2110) use current ledger balances through
+- Net receivables (1100) and payables (2000 / 2110) use current ledger balances through
   generation time and ignore transaction period filters. Branch selection applies.
 
 Posted and Reversed entries count by their own dates. Account classifications use
@@ -44,6 +63,51 @@ previous value is zero. SQL numeric aggregates return decimal strings.
 Exports create an audit entry and a consistent company snapshot. Client PDF/XLSX
 generation includes the saved widgets, filters, generation time and revision.
 XLSX preserves unusually large decimal values as text to avoid Excel precision loss.
+
+## Dashboard controls
+
+Financial overview contains all saved metric widgets, with their edit, duplicate,
+fullscreen, remove and arrangement controls. Default summaries fill in revenue,
+expenses, net profit, customer collections, current net receivables and current net
+payables only where that source has no saved metric. Saved metric copies remain
+distinct; the overview does not add another automatic copy of the same source.
+Charts & insights contains only charts and tables. Both sections read the same
+company snapshot and filters and open the same underlying-records flow. Rendering
+projects the saved layout without writing it. Section edits merge into the complete
+definition, preserving the other section and untouched responsive breakpoints.
+The current balance cards explicitly state that transaction dates do not apply.
+Charts show trends or breakdowns; their count need not match the overview cards.
+Whole-dashboard PDF/print and Excel exports use the same overview selection,
+with each metric listed once in the summary and charts listed separately. Single-widget
+exports include only the selected widget, identified in the export response.
+
+Company administrators can use Duplicate widget from a card's menu. A copy keeps
+the source and visualization, receives a new UUID and a title ending in "copy",
+and is added to every saved responsive layout. Copies save automatically and can
+be edited or removed independently. Multiple widgets may use the same account or
+summary source; creation, editing and the save API permit this. Widget IDs and
+layout entries remain unique, and the dashboard limit remains 24 widgets.
+Revenue by customer and revenue by branch are distinct breakdowns even when
+their totals are equal.
+
+New dashboards start with five shadcn chart cards: profitability, collections,
+expenses by account, revenue by customer and revenue by branch. Existing saved
+layouts and summary widgets retain their definitions. Area charts use gradient
+fills, shared chart containers and tooltips; negative donut data uses signed bars.
+
+The page separates filters, financial overview and Charts & insights. Export actions
+are grouped in the header Export menu. The dashboard and each widget have full-screen and exit controls. Dashboard mode
+uses the browser Fullscreen API when available, with a viewport fallback. Widget
+full-screen opens a viewport-sized accessible dialog. PDF download and Print / Save
+as PDF are available for the whole dashboard and individual enlarged widgets.
+Print opens an audited PDF in a new tab; the browser must allow that tab, and the
+user can select Save as PDF in the print dialog. Exports require a saved revision.
+Single-widget exports validate membership in the saved dashboard and record the
+selected widget in the audit entry. Removed account sources remain explicitly
+unavailable in the PDF/XLSX instead of disappearing from the export.
+
+No additional database migration is required for these account sources; widget
+definitions remain in the existing company dashboard JSON column.
 
 ## Verification
 

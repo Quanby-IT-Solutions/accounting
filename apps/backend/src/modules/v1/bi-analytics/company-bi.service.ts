@@ -32,6 +32,7 @@ import { requireCompanyActor } from "@/common/security/actor-policy"
 import { assertActionPageAccess } from "@/common/security/page-access"
 
 import {
+	companyBiAccountAggregateSql,
 	companyBiCollectionAggregateSql,
 	companyBiCollectionRecordsSql,
 	companyBiLedgerAggregateSql,
@@ -313,9 +314,31 @@ export class CompanyBiService {
 			)
 		const parsed = SaveCompanyBiDefinitionSchema.safeParse(input)
 		if (!parsed.success)
-			throw new BadRequestException("The dashboard layout contains invalid widgets or positions.")
+			throw new BadRequestException(
+				parsed.error.issues[0]?.message ??
+					"The dashboard layout contains invalid widgets or positions."
+			)
 		const { definition, expectedRevision } = parsed.data
 		return this.db.transaction(async tx => {
+			const accountIds = [
+				...new Set(
+					definition.widgets
+						.filter(widget => widget.datasetKey.startsWith("account:"))
+						.map(widget => Number(widget.datasetKey.slice(8)))
+				),
+			]
+			if (accountIds.length) {
+				const owned = await this.query<{ id: number }>(
+					tx,
+					sql`SELECT id FROM chart_of_accounts
+					WHERE company_id = ${actor.companyId} AND id IN (${sql.join(
+						accountIds.map(id => sql`${id}`),
+						sql`, `
+					)})`
+				)
+				if (owned.length !== accountIds.length)
+					throw new BadRequestException("Choose accounts from this company's Chart of Accounts.")
+			}
 			const serialized = JSON.stringify(definition)
 			const rows =
 				expectedRevision === 0
@@ -384,11 +407,18 @@ export class CompanyBiService {
 		)
 		if (!ledger || !collections)
 			throw new BadRequestException("Accounting data could not be aggregated.")
+		const accounts = await this.query<{ payload: CompanyBiDataset }>(
+			runner,
+			companyBiAccountAggregateSql(actor.companyId, normalized, generatedAt)
+		)
 		return {
 			generatedAt,
 			filters: normalized,
 			branches,
-			datasets: assembleCompanyBiDatasets(ledger.payload, collections.payload),
+			datasets: [
+				...assembleCompanyBiDatasets(ledger.payload, collections.payload),
+				...accounts.map(row => row.payload),
+			],
 		}
 	}
 
@@ -430,7 +460,11 @@ export class CompanyBiService {
 		return this.db.transaction(
 			async tx => {
 				const snapshot = await this.snapshot(tx, actor, filters, generatedAt)
-				const dataset = snapshot.datasets.find(dataset => dataset.key === datasetKey)!
+				const dataset = snapshot.datasets.find(dataset => dataset.key === datasetKey)
+				if (!dataset)
+					throw new NotFoundException(
+						"This account is not available in the company Chart of Accounts."
+					)
 				if (dataset.status === "unavailable") throw new BadRequestException(dataset.detail)
 				if (
 					bucketKey !== undefined &&
@@ -482,7 +516,7 @@ export class CompanyBiService {
 		const actor = await this.actor(actorId)
 		const parsed = CompanyBiExportInputSchema.safeParse(input)
 		if (!parsed.success) throw new BadRequestException("Choose valid export filters and format.")
-		const { revision, format, ...filters } = parsed.data
+		const { revision, format, widgetId, ...filters } = parsed.data
 		const generatedAt = new Date().toISOString()
 		const auditEntityId = `company-bi-${actor.companyId}-${Date.now()}`
 		return this.db.transaction(
@@ -490,18 +524,37 @@ export class CompanyBiService {
 				const definition = await this.definition(tx, actor)
 				if (definition.revision !== revision)
 					throw new ConflictException("The dashboard layout changed. Reload before exporting.")
+				const saved = definition.definition
+				if (widgetId && !saved.widgets.some(widget => widget.id === widgetId))
+					throw new NotFoundException("The selected widget is no longer in the saved dashboard.")
+				const exported = widgetId
+					? {
+							widgets: saved.widgets.filter(widget => widget.id === widgetId),
+							layouts: {
+								lg: saved.layouts.lg.filter(item => item.i === widgetId),
+								...(saved.layouts.md
+									? { md: saved.layouts.md.filter(item => item.i === widgetId) }
+									: {}),
+								...(saved.layouts.sm
+									? { sm: saved.layouts.sm.filter(item => item.i === widgetId) }
+									: {}),
+							},
+						}
+					: saved
 				const snapshot = await this.snapshot(tx, actor, filters, generatedAt)
 				await this.audit(tx, actor, "export", "Company dashboard export", auditEntityId, {
 					format,
 					revision,
 					generatedAt,
 					filters,
-					widgetCount: definition.definition.widgets.length,
+					widgetCount: exported.widgets.length,
+					widgetId: widgetId ?? null,
 					datasets: snapshot.datasets.map(({ key, status, total }) => ({ key, status, total })),
 				})
 				return {
 					snapshot,
-					definition: definition.definition,
+					definition: exported,
+					widgetId,
 					revision,
 					generatedAt,
 					auditEntityId,

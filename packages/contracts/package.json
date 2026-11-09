@@ -13,6 +13,10 @@
 			"types": "./dist/bir-2307.d.ts",
 			"default": "./dist/bir-2307.js"
 		},
+		"./bir-1604f": {
+			"types": "./dist/bir-1604f.d.ts",
+			"default": "./dist/bir-1604f.js"
+		},
 		"./bir-1601fq": {
 			"types": "./dist/bir-1601fq.d.ts",
 			"default": "./dist/bir-1601fq.js"

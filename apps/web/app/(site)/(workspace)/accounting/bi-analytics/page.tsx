@@ -15,7 +15,10 @@ import {
 } from "@/features/bi-analytics/api/use-company-bi"
 import { BiRecordsDialog } from "@/features/bi-analytics/components/bi-records-dialog"
 import { CompanyBiDashboardView } from "@/features/bi-analytics/components/company-bi-dashboard"
-import { downloadCompanyBiExport } from "@/features/bi-analytics/lib/company-bi-export"
+import {
+	downloadCompanyBiExport,
+	openCompanyBiPrintWindow,
+} from "@/features/bi-analytics/lib/company-bi-export"
 import { defaultCompanyBiFilters } from "@/features/bi-analytics/lib/company-bi-format"
 
 export default function BiAnalyticsPage() {
@@ -34,18 +37,27 @@ function CompanyBiWorkspacePage() {
 	const [exporting, setExporting] = useState(false)
 	const loadError = definitionQuery.error ?? dataQuery.error
 
-	async function exportDashboard(format: "pdf" | "xlsx") {
+	async function exportDashboard(action: "pdf" | "xlsx" | "print", widgetId?: string) {
 		if (exporting || editor.status !== "saved") return
+		const format = action === "print" ? "pdf" : action
+		let printWindow: Window | undefined
 		setExporting(true)
 		try {
+			if (action === "print") printWindow = openCompanyBiPrintWindow()
 			const result = await exportMutation.mutateAsync({
 				...filters,
 				format,
 				revision: editor.committedRevision,
+				widgetId,
 			})
-			await downloadCompanyBiExport(result)
-			toast.success(`${format.toUpperCase()} export downloaded.`)
+			await downloadCompanyBiExport(result, printWindow)
+			toast.success(
+				action === "print"
+					? "Print PDF opened. Choose Save as PDF in the print dialog."
+					: `${format.toUpperCase()} export downloaded.`
+			)
 		} catch (error) {
+			printWindow?.close()
 			toast.error(error instanceof Error ? error.message : "Unable to export this dashboard.")
 		} finally {
 			setExporting(false)
@@ -82,7 +94,7 @@ function CompanyBiWorkspacePage() {
 				onRecords={selection =>
 					setRecordsInput({ ...filters, ...selection, page: 1, pageSize: 25 })
 				}
-				onExport={format => void exportDashboard(format)}
+				onExport={(format, widgetId) => void exportDashboard(format, widgetId)}
 				exporting={exporting}
 			/>
 			<BiRecordsDialog

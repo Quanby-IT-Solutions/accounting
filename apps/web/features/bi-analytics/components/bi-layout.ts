@@ -60,6 +60,71 @@ export function biLayoutFor(definition: CompanyBiDefinition, breakpoint: BiBreak
 	)
 }
 
+export type BiWidgetSection = "metrics" | "charts"
+
+/** Project one section without modifying the saved definition or leaving leading empty rows. */
+export function biSectionDefinition(
+	definition: CompanyBiDefinition,
+	section: BiWidgetSection
+): CompanyBiDefinition {
+	const widgets = definition.widgets.filter(
+		widget => (widget.visualization === "metric") === (section === "metrics")
+	)
+	const ids = new Set(widgets.map(widget => widget.id))
+	return {
+		widgets,
+		layouts: Object.fromEntries(
+			Object.entries(definition.layouts).map(([breakpoint, layout]) => {
+				const rows = layout.filter(item => ids.has(item.i)).sort((a, b) => a.y - b.y || a.x - b.x)
+				const projected: CompanyBiGridItem[] = []
+				for (const row of rows) {
+					const item = { ...row, y: 0 }
+					while (projected.some(other => overlaps(item, other))) item.y++
+					projected.push(item)
+				}
+				return [breakpoint, projected]
+			})
+		) as CompanyBiDefinition["layouts"],
+	}
+}
+
+/** Section edits save the complete dashboard, retaining the other section and every breakpoint. */
+export function mergeBiSectionDefinition(
+	definition: CompanyBiDefinition,
+	section: BiWidgetSection,
+	changed: CompanyBiDefinition
+): CompanyBiDefinition {
+	const originalSection = new Set(
+		biSectionDefinition(definition, section).widgets.map(widget => widget.id)
+	)
+	const nextById = new Map(changed.widgets.map(widget => [widget.id, widget]))
+	const widgets = definition.widgets.flatMap(widget =>
+		originalSection.has(widget.id)
+			? nextById.has(widget.id)
+				? [nextById.get(widget.id)!]
+				: []
+			: [widget]
+	)
+	const other = biSectionDefinition(definition, section === "metrics" ? "charts" : "metrics")
+	const metrics = section === "metrics" ? changed : other
+	const charts = section === "charts" ? changed : other
+	const layouts = { ...definition.layouts }
+	for (const breakpoint of ["lg", "md", "sm"] as const) {
+		if (!definition.layouts[breakpoint] && !changed.layouts[breakpoint]) continue
+		// Preserve untouched breakpoint geometry, apart from removing a widget in this section.
+		const before = biSectionDefinition(definition, section).layouts[breakpoint]
+		if (JSON.stringify(before) === JSON.stringify(changed.layouts[breakpoint])) continue
+		const metricRows = biLayoutFor(metrics, breakpoint)
+		const chartRows = biLayoutFor(charts, breakpoint)
+		const offset = Math.max(0, ...metricRows.map(item => item.y + item.h))
+		const combined = [...metricRows, ...chartRows.map(item => ({ ...item, y: item.y + offset }))]
+		layouts[breakpoint] = combined.some(item => item.y > 200 || item.y + item.h > 212)
+			? packBiLayout(combined, BI_COLUMNS[breakpoint])
+			: combined
+	}
+	return { widgets, layouts }
+}
+
 export function appendBiWidget(
 	definition: CompanyBiDefinition,
 	widget: CompanyBiWidget,

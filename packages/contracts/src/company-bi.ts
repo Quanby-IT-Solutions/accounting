@@ -17,11 +17,14 @@ export const companyBiDatasetKeys = [
 	"revenue-by-customer",
 	"revenue-by-branch",
 ] as const
-export const CompanyBiDatasetKeySchema = z.enum(companyBiDatasetKeys)
+export const CompanyBiDatasetKeySchema = z.union([
+	z.enum(companyBiDatasetKeys),
+	z.templateLiteral(["account:", z.string().regex(/^[1-9]\d{0,9}$/)]),
+])
 export type CompanyBiDatasetKey = z.infer<typeof CompanyBiDatasetKeySchema>
 
 export const COMPANY_BI_DATASETS: readonly {
-	key: CompanyBiDatasetKey
+	key: (typeof companyBiDatasetKeys)[number]
 	label: string
 	description: string
 	visualizations: readonly CompanyBiVisualization[]
@@ -108,6 +111,21 @@ export const COMPANY_BI_DATASETS: readonly {
 ]
 
 export function getCompanyBiDataset(key: CompanyBiDatasetKey) {
+	if (key.startsWith("account:"))
+		return {
+			key,
+			label: "Chart of Accounts",
+			description:
+				"Posted Books / General Ledger movements for this account, signed by its normal balance. Period movement, not closing balance.",
+			visualizations: [
+				"area",
+				"bar",
+				"line",
+				"metric",
+				"table",
+			] as readonly CompanyBiVisualization[],
+			current: false,
+		}
 	return COMPANY_BI_DATASETS.find(dataset => dataset.key === key)!
 }
 
@@ -129,6 +147,30 @@ export const CompanyBiWidgetSchema = z
 		}
 	})
 export type CompanyBiWidget = z.infer<typeof CompanyBiWidgetSchema>
+
+/** Fixed financial overview; uses the same datasets as the customizable charts. */
+export function createCompanyBiOverviewWidgets(): CompanyBiWidget[] {
+	return (["revenue", "expenses", "profit", "collections", "receivables", "payables"] as const).map(
+		(datasetKey, index) => ({
+			id: `10000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+			title: getCompanyBiDataset(datasetKey).label,
+			datasetKey,
+			visualization: "metric",
+		})
+	)
+}
+
+/** Saved metrics replace matching default summaries; deliberate copies retain their identities. */
+export function getCompanyBiOverviewWidgets(
+	widgets: readonly CompanyBiWidget[]
+): CompanyBiWidget[] {
+	const metrics = widgets.filter(widget => widget.visualization === "metric")
+	const sources = new Set(metrics.map(widget => widget.datasetKey))
+	return [
+		...createCompanyBiOverviewWidgets().filter(widget => !sources.has(widget.datasetKey)),
+		...metrics,
+	]
+}
 
 export const CompanyBiGridItemSchema = z
 	.object({
@@ -210,16 +252,11 @@ export const CompanyBiDefinitionSchema = z
 export type CompanyBiDefinition = z.infer<typeof CompanyBiDefinitionSchema>
 
 const DEFAULT_WIDGETS: readonly [CompanyBiDatasetKey, CompanyBiVisualization][] = [
-	["revenue", "metric"],
-	["expenses", "metric"],
-	["profit", "metric"],
-	["collections", "metric"],
-	["receivables", "metric"],
-	["payables", "metric"],
-	["profitability-trend", "bar"],
-	["collections-trend", "line"],
+	["profitability-trend", "area"],
+	["collections-trend", "area"],
 	["expenses-by-account", "donut"],
 	["revenue-by-customer", "bar"],
+	["revenue-by-branch", "bar"],
 ]
 
 /** A read-only virtual preset; callers receive a fresh object, never shared state. */
@@ -233,17 +270,13 @@ export function createDefaultCompanyBiDefinition(): CompanyBiDefinition {
 	return {
 		widgets,
 		layouts: {
-			lg: widgets.map((widget, index) =>
-				index < 6
-					? { i: widget.id, x: (index % 3) * 4, y: Math.floor(index / 3) * 2, w: 4, h: 2 }
-					: {
-							i: widget.id,
-							x: ((index - 6) % 2) * 6,
-							y: 4 + Math.floor((index - 6) / 2) * 5,
-							w: 6,
-							h: 5,
-						}
-			),
+			lg: widgets.map((widget, index) => ({
+				i: widget.id,
+				x: index === 0 ? 0 : ((index - 1) % 2) * 6,
+				y: index === 0 ? 0 : 6 + Math.floor((index - 1) / 2) * 6,
+				w: index === 0 ? 12 : 6,
+				h: 6,
+			})),
 		},
 	}
 }
@@ -291,6 +324,17 @@ export type SaveCompanyBiDefinition = z.infer<typeof SaveCompanyBiDefinitionSche
 
 export const CompanyBiDatasetSchema = z.object({
 	key: CompanyBiDatasetKeySchema,
+	account: z
+		.object({
+			id: z.number().int().positive(),
+			code: z.string(),
+			name: z.string(),
+			type: z.string(),
+			normalBalance: z.enum(["debit", "credit"]),
+			active: z.boolean(),
+			posting: z.boolean(),
+		})
+		.optional(),
 	label: z.string(),
 	status: z.enum(["ready", "empty", "unavailable"]),
 	detail: z.string(),
@@ -353,9 +397,11 @@ export type CompanyBiRecordsResponse = z.infer<typeof CompanyBiRecordsResponseSc
 export const CompanyBiExportInputSchema = CompanyBiFiltersSchema.safeExtend({
 	format: z.enum(["pdf", "xlsx"]),
 	revision: z.number().int().nonnegative(),
+	widgetId: z.string().uuid().optional(),
 })
 export type CompanyBiExportInput = z.infer<typeof CompanyBiExportInputSchema>
 export const CompanyBiExportResponseSchema = z.object({
+	widgetId: z.string().uuid().optional(),
 	snapshot: CompanyBiSnapshotSchema,
 	definition: CompanyBiDefinitionSchema,
 	revision: z.number().int().nonnegative(),

@@ -1,3 +1,5 @@
+import type { AfIncome, AfPayment, AfReview } from "@repo/contracts/bir-1604f"
+
 import {
 	addTaxAmounts,
 	birAmountValue,
@@ -22,6 +24,7 @@ export type QuarterlyRemittanceRow = {
 }
 
 export type FinalWithholdingPayee = {
+	actualTaxWithheld?: string
 	sequenceNumber: string
 	tin: string
 	name: string
@@ -34,6 +37,7 @@ export type FinalWithholdingPayee = {
 }
 
 export type FringeBenefitEmployee = {
+	actualTaxWithheld?: string
 	sequenceNumber: string
 	tin: string
 	name: string
@@ -56,6 +60,26 @@ export type ExemptIncomePayee = {
 }
 
 export type Bir1604FFormData = {
+	afVersion?: 1
+	afReview?: AfReview
+	afIncome?: AfIncome[]
+	afPayments?: AfPayment[]
+	afSourceHash?: string
+	afReconciliation?: {
+		stream: string
+		quarter: number
+		status: string
+		tax: string
+		basic: string
+		difference: string
+		explanation: string
+	}[]
+	originalFormId?: number | null
+	agentKind?: "individual" | "entity"
+	agentLastName?: string
+	filingDetailsConfirmed?: boolean
+	alphalistValidationEvidence?: string
+	filingAcknowledgement?: string
 	year: string
 	amendedReturn: YesNo
 	sheetsAttached: string
@@ -136,6 +160,7 @@ export function calculateRemittanceTotal(rows: QuarterlyRemittanceRow[]) {
 }
 
 export function calculateFinalTaxWithheld(row: FinalWithholdingPayee) {
+	if (row.actualTaxWithheld !== undefined) return moneyValue(row.actualTaxWithheld)
 	return multiplyTaxAmounts(
 		moneyValue(row.amountOfIncomePayment),
 		birRateValue(row.taxRate) / 100,
@@ -144,6 +169,7 @@ export function calculateFinalTaxWithheld(row: FinalWithholdingPayee) {
 }
 
 export function calculateFringeTaxWithheld(row: FringeBenefitEmployee) {
+	if (row.actualTaxWithheld !== undefined) return moneyValue(row.actualTaxWithheld)
 	return multiplyTaxAmounts(
 		moneyValue(row.grossedUpMonetaryValue),
 		birRateValue(row.taxRate) / 100,
