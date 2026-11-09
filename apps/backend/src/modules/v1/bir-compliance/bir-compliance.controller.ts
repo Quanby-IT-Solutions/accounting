@@ -8,9 +8,10 @@ import { v1 } from "@/config/api-versions.config"
 
 import { AnnualWithholdingService } from "./annual-withholding.service"
 import { BirComplianceService } from "./bir-compliance.service"
+import { CreditableWithholdingService } from "./creditable-withholding.service"
+import { EwtService } from "./expanded-witholding.service"
 import { FinalWithholdingService } from "./final-withholding.service"
 import { QuarterlyWithholdingService } from "./quarterly-withholding.service"
-import { EwtService } from "./expanded-witholding.service"
 
 @Controller()
 export class BirComplianceController {
@@ -18,9 +19,60 @@ export class BirComplianceController {
 		private readonly service: BirComplianceService,
 		private readonly fwt: FinalWithholdingService,
 		private readonly fq: QuarterlyWithholdingService,
+		private readonly cwt: CreditableWithholdingService,
 		private readonly af: AnnualWithholdingService,
 		private readonly ewt: EwtService
 	) {}
+
+	@Implement(v1.birForms.ewtSources)
+	@RequireAnyPage("/accounting/bir-forms/2307-sales", "/accounting/bir-forms/2307-purchases")
+	async ewtSources(@Session() session: UserSession) {
+		return implement(v1.birForms.ewtSources).handler(({ input }) =>
+			this.run(() => this.cwt.sources(input, session.user.id))
+		)
+	}
+	@Implement(v1.birForms.ewtPrefill)
+	@RequireAnyPage("/accounting/bir-forms/2307-sales", "/accounting/bir-forms/2307-purchases")
+	async ewtPrefill(@Session() session: UserSession) {
+		return implement(v1.birForms.ewtPrefill).handler(({ input }) =>
+			this.run(() => this.cwt.prefill(input, session.user.id))
+		)
+	}
+	@Implement(v1.birForms.ewtList)
+	@RequireAnyPage("/accounting/bir-forms/2307-sales", "/accounting/bir-forms/2307-purchases")
+	async ewtList(@Session() session: UserSession) {
+		return implement(v1.birForms.ewtList).handler(({ input }) =>
+			this.run(() => this.cwt.list(input, session.user.id))
+		)
+	}
+	@Implement(v1.birForms.ewtGet)
+	@RequireAnyPage("/accounting/bir-forms/2307-sales", "/accounting/bir-forms/2307-purchases")
+	async ewtGet(@Session() session: UserSession) {
+		return implement(v1.birForms.ewtGet).handler(({ input }) =>
+			this.run(() => this.cwt.get(input, session.user.id))
+		)
+	}
+	@Implement(v1.birForms.ewtSave)
+	@RequireAnyPage("/accounting/bir-forms/2307-sales", "/accounting/bir-forms/2307-purchases")
+	async ewtSave(@Session() session: UserSession) {
+		return implement(v1.birForms.ewtSave).handler(({ input }) =>
+			this.run(() => this.cwt.save(input, session.user.id))
+		)
+	}
+	@Implement(v1.birForms.ewtStatus)
+	@RequireAnyPage("/accounting/bir-forms/2307-sales", "/accounting/bir-forms/2307-purchases")
+	async ewtStatus(@Session() session: UserSession) {
+		return implement(v1.birForms.ewtStatus).handler(({ input }) =>
+			this.run(() => this.cwt.status(input, session.user.id))
+		)
+	}
+	@Implement(v1.birForms.ewtOutput)
+	@RequireAnyPage("/accounting/bir-forms/2307-sales", "/accounting/bir-forms/2307-purchases")
+	async ewtOutput(@Session() session: UserSession) {
+		return implement(v1.birForms.ewtOutput).handler(({ input }) =>
+			this.run(() => this.cwt.output(input, session.user.id))
+		)
+	}
 
 	@Implement(v1.birForms.afState)
 	@RequireAnyPage("/accounting/bir-forms")
@@ -115,7 +167,7 @@ export class BirComplianceController {
 	}
 
 	@Implement(v1.birReports.generate)
-	@RequireAnyPage("/accounting/bir-reports")
+	@RequireAnyPage("/accounting/bir-forms")
 	async generateReport(@Session() session: UserSession) {
 		return implement(v1.birReports.generate).handler(({ input }) =>
 			this.run(() => this.service.generateReport(input, session.user.id))
@@ -123,7 +175,7 @@ export class BirComplianceController {
 	}
 
 	@Implement(v1.birReports.setStatus)
-	@RequireAnyPage("/accounting/bir-reports")
+	@RequireAnyPage("/accounting/bir-forms")
 	async setReportStatus(@Session() session: UserSession) {
 		return implement(v1.birReports.setStatus).handler(({ input }) =>
 			this.run(() => this.service.setReportStatus(input, session.user.id))
@@ -131,7 +183,7 @@ export class BirComplianceController {
 	}
 
 	@Implement(v1.birReports.review)
-	@RequireAnyPage("/accounting/bir-reports")
+	@RequireAnyPage("/accounting/bir-forms")
 	async reviewReport(@Session() session: UserSession) {
 		return implement(v1.birReports.review).handler(({ input }) =>
 			this.run(() => this.service.reviewReport(input.id, session.user.id))
@@ -139,7 +191,7 @@ export class BirComplianceController {
 	}
 
 	@Implement(v1.birReports.finalize)
-	@RequireAnyPage("/accounting/bir-reports")
+	@RequireAnyPage("/accounting/bir-forms")
 	async finalizeReport(@Session() session: UserSession) {
 		return implement(v1.birReports.finalize).handler(({ input }) =>
 			this.run(() => this.service.finalizeReport(input.id, session.user.id))
@@ -147,7 +199,7 @@ export class BirComplianceController {
 	}
 
 	@Implement(v1.birReports.export)
-	@RequireAnyPage("/accounting/bir-reports")
+	@RequireAnyPage("/accounting/bir-forms")
 	async exportReport(@Session() session: UserSession) {
 		return implement(v1.birReports.export).handler(({ input }) =>
 			this.run(() => this.service.exportReport(input, session.user.id))
@@ -155,7 +207,7 @@ export class BirComplianceController {
 	}
 
 	@Implement(v1.birReports.recordOutput)
-	@RequireAnyPage("/accounting/bir-reports")
+	@RequireAnyPage("/accounting/bir-forms")
 	async recordReportOutput(@Session() session: UserSession) {
 		return implement(v1.birReports.recordOutput).handler(({ input }) =>
 			this.run(() => this.service.recordReportOutput(input, session.user.id))
@@ -209,10 +261,10 @@ export class BirComplianceController {
 	}
 
 	@Implement(v1.birForms.preview0619E)
-    @RequireAnyPage("/accounting/bir-forms")
-    async preview0619E(@Session() session: UserSession) {
-        return implement(v1.birForms.preview0619E).handler(({ input }) =>
-            this.run(() => this.ewt.preview0619E(input, session.user.id))
-        )
-    }
+	@RequireAnyPage("/accounting/bir-forms")
+	async preview0619E(@Session() session: UserSession) {
+		return implement(v1.birForms.preview0619E).handler(({ input }) =>
+			this.run(() => this.ewt.preview0619E(input, session.user.id))
+		)
+	}
 }

@@ -187,12 +187,12 @@ export const birFormsContract = {
 		.route({ method: "POST", path: "/bir-forms/{id}/export", tags: ["BIR Forms"] })
 		.input(ExportBirFormSchema)
 		.output(BirComplianceExportSchema),
-    preview0619E: oc
-        .route({
-            method: "POST",
-            path: "/bir-forms/expanded-withholding/0619e/preview",
-            tags: ["BIR Forms"],
-        })
-        .input(ewtPreviewInputSchema)
-        .output(ewtPreviewResponse0619ESchema),
+	preview0619E: oc
+		.route({
+			method: "POST",
+			path: "/bir-forms/expanded-withholding/0619e/preview",
+			tags: ["BIR Forms"],
+		})
+		.input(ewtPreviewInputSchema)
+		.output(ewtPreviewResponse0619ESchema),
 } as const
