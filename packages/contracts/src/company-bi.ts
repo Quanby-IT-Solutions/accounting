@@ -324,6 +324,14 @@ export type SaveCompanyBiDefinition = z.infer<typeof SaveCompanyBiDefinitionSche
 
 export const CompanyBiDatasetSchema = z.object({
 	key: CompanyBiDatasetKeySchema,
+	balances: z
+		.object({
+			opening: SignedMoneySchema.nullable(),
+			closing: SignedMoneySchema.nullable(),
+			debits: SignedMoneySchema.nullable(),
+			credits: SignedMoneySchema.nullable(),
+		})
+		.optional(),
 	account: z
 		.object({
 			id: z.number().int().positive(),

@@ -267,7 +267,7 @@ export function companyBiExportSheets(result: CompanyBiExportResponse) {
 	return sheets
 }
 
-async function svgPng(svg: string) {
+export async function svgPng(svg: string) {
 	const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }))
 	try {
 		const image = new Image()

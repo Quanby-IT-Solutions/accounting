@@ -90,6 +90,14 @@ describe("company BI query boundaries", () => {
 		expect(aggregate.sql).toContain("LEFT JOIN ledger")
 		expect(aggregate.sql).toContain("'unavailable'")
 		expect(aggregate.sql).toContain("'empty'")
+		expect(aggregate.sql).toContain("AS opening")
+		expect(aggregate.sql).toContain("AS closing")
+		expect(aggregate.sql).toContain("'balances'")
+		// Balances include history before the comparison period, unlike period movements.
+		expect(aggregate.sql).toContain("l.company_account_id = a.id AND l.entry_date < p.period_to")
+		expect(aggregate.sql).not.toContain(
+			"l.company_account_id = a.id AND l.entry_date >= p.previous_from"
+		)
 	})
 	it("collections use receipt dates and signed payment reversals without filtering parent invoice status", () => {
 		const query = sqlText(companyBiCollectionCte("company-a", filters))

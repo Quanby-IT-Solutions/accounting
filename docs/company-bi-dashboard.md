@@ -26,11 +26,77 @@ Failed saves retain the draft; conflicts require reloading the latest definition
 
 ## Accounting basis
 
-The Create widget data source is a searchable company Chart of Accounts catalog,
+The Accounts dropdown is a searchable company Chart of Accounts catalog,
 grouped by account type and labelled with account code and name. The setup file
 `chart-of-account-records.ts` supplies optional presets only; it is not transaction
 data and is not used as the BI account catalog. Stable `account:<id>` sources are
 validated against the authenticated company when saving and drilling down.
+
+### Automatic account templates
+
+The fixed all-account financial overview is available to viewers and admins,
+independently of selected widgets. Account snapshots now include optional
+`balances` with opening, closing, period debits and period credits. Opening uses
+all posted history before the start date; closing uses all posted history through
+the selected end date. Balances follow the account's normal side. Existing account
+movement and previous-period comparisons retain their original date windows.
+Branch and company restrictions apply to historical balances too.
+
+Asset and liability totals convert each account to the category's normal side,
+so contra balances reduce the total. Allocation charts switch from donut to bar
+when a category contains negative balances. Missing mappings or invalid historical
+amounts suppress balances rather than showing a partial total. Monetary sums use
+integer cents before rendering. The searchable table includes every company
+account, including inactive and non-posting entries, without parent rollups that
+would duplicate direct postings.
+
+Cash accounts are explicitly selected from debit-normal asset accounts for the
+current component session. Their period debits, credits and net movement drive the
+cash trend and metrics. Internal transfers remain in gross inflows and outflows
+and cancel in net movement. This is a ledger cash movement view, not an operating /
+investing / financing cash flow statement. Opening entries must be posted to the
+ledger to contribute to balances. Existing exports still cover configured widgets
+and the original financial summary; the fixed all-account overview is on-screen.
+
+Company admins select accounts in a searchable dropdown grouped by account type.
+When accounts are selected, the fixed all-account overview is hidden. Selected
+accounts display allocation donuts grouped by account type: assets, liabilities
+and equity use closing balances; income and expenses use selected-period movement.
+Negative slices switch to bars, and missing data suppresses the affected allocation.
+Individual activity charts default to area for assets, bars for expenses and
+liabilities, and lines for income and equity. Previously saved area templates use
+these defaults at display time too. Activity chart types are automatic for every
+selected account; no chart-type selector is shown. Display defaults do not rewrite
+the saved definition or export. Allocation charts are also on-screen summaries.
+Every allocation and activity card has an accessible information tooltip,
+an expanded viewport dialog, individual PDF / Excel downloads and Print / Save
+as PDF. The same controls are available in the expanded dialog. Individual card
+exports use the currently displayed dataset (including derived allocations),
+preserve filter context and underlying rows, and do not create an export audit
+record. The page-level Export action retains the existing server-audited flow.
+Selecting an account adds one activity chart in one definition commit. Its title
+comes from the account label and it references the stable `account:<id>` dataset.
+The period total and comparison appear inside the activity card above its chart,
+rather than in a separate amount widget. Previously saved metric/chart pairs render
+as one activity card per account without rewriting the saved definition. A legacy
+metric-only selection also renders as an activity card with an integrated amount.
+Period, branch and day/week/month filters apply through the existing snapshot API.
+These are period movement charts, not closing balance or cash-flow statements.
+
+Selection is derived from the saved widgets rather than separate browser state.
+Deselecting an account removes all widgets for that account, including manually
+customized ones; other accounts and company summaries are preserved. Existing
+widget definitions remain compatible. Each new account
+requires one free slot within the existing 24-widget limit. Saving, loading and
+conflict states disable selection. Inactive accounts already selected remain
+available for removal. No database migration or new ledger query is required.
+
+Research references: ERPNext ships a report-driven
+[Profit and Loss chart](https://github.com/frappe/erpnext/blob/develop/erpnext/accounts/dashboard_chart/profit_and_loss/profit_and_loss.json).
+Odoo documents [account-based report formulas](https://www.odoo.com/documentation/17.0/applications/finance/accounting/reporting/customize.html).
+The account-to-card pair is this project's design choice. Cross-account donut
+charts and closing-balance templates would need separate aggregation rules;
+they should not be inferred from period movement totals.
 
 Account charts use the same posted General Ledger entries underlying Books. The
 review covered the Chart of Accounts setup API, source documents and the sales,
