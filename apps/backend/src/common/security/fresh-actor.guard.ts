@@ -128,11 +128,24 @@ export class FreshActorGuard implements CanActivate {
 		if (actor.mustChangePassword && !isPasswordChange && !isOwnProfileRead) {
 			throw new ForbiddenException("Change your password before continuing")
 		}
+		// Exporting an existing certificate validates the saved snapshot and writes only an audit.
+		const isCreditableCertificateOutput =
+			request.method === "POST" &&
+			/^\/bir-forms\/creditable-withholding\/[1-9]\d*\/output$/.test(pathname ?? "")
+		if (isCreditableCertificateOutput) {
+			if (!actor.companyId) throw new ForbiddenException("Company workspace access is required")
+			await assertActionPageAccess(
+				actor,
+				{ routes: ["/accounting/bir-forms/2307-sales", "/accounting/bir-forms/2307-purchases"] },
+				request
+			)
+		}
 		if (
 			actor.workspaceRole === "viewer" &&
 			!["GET", "HEAD", "OPTIONS"].includes(request.method) &&
 			!isOwnAccountChange &&
-			!isWorkspaceManagement
+			!isWorkspaceManagement &&
+			!isCreditableCertificateOutput
 		)
 			throw new ForbiddenException("This client workspace is read-only")
 		// This POST only records an export audit/snapshot; it never changes accounting data.
@@ -150,7 +163,8 @@ export class FreshActorGuard implements CanActivate {
 			!isPlatformAdministrator(actor.id) &&
 			!isOwnAccountChange &&
 			!isWorkspaceManagement &&
-			!isCompanyBiExport
+			!isCompanyBiExport &&
+			!isCreditableCertificateOutput
 		) {
 			throw new ForbiddenException("This account has read-only company access")
 		}

@@ -7,6 +7,7 @@ import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
 
 import { BirComplianceService } from "./bir-compliance.service"
+import { CreditableWithholdingService } from "./creditable-withholding.service"
 import { FinalWithholdingService } from "./final-withholding.service"
 import { QuarterlyWithholdingService } from "./quarterly-withholding.service"
 
@@ -15,8 +16,58 @@ export class BirComplianceController {
 	constructor(
 		private readonly service: BirComplianceService,
 		private readonly fwt: FinalWithholdingService,
-		private readonly fq: QuarterlyWithholdingService
+		private readonly fq: QuarterlyWithholdingService,
+		private readonly cwt: CreditableWithholdingService
 	) {}
+	@Implement(v1.birForms.ewtSources)
+	@RequireAnyPage("/accounting/bir-forms/2307-sales", "/accounting/bir-forms/2307-purchases")
+	async ewtSources(@Session() session: UserSession) {
+		return implement(v1.birForms.ewtSources).handler(({ input }) =>
+			this.run(() => this.cwt.sources(input, session.user.id))
+		)
+	}
+	@Implement(v1.birForms.ewtPrefill)
+	@RequireAnyPage("/accounting/bir-forms/2307-sales", "/accounting/bir-forms/2307-purchases")
+	async ewtPrefill(@Session() session: UserSession) {
+		return implement(v1.birForms.ewtPrefill).handler(({ input }) =>
+			this.run(() => this.cwt.prefill(input, session.user.id))
+		)
+	}
+	@Implement(v1.birForms.ewtList)
+	@RequireAnyPage("/accounting/bir-forms/2307-sales", "/accounting/bir-forms/2307-purchases")
+	async ewtList(@Session() session: UserSession) {
+		return implement(v1.birForms.ewtList).handler(({ input }) =>
+			this.run(() => this.cwt.list(input, session.user.id))
+		)
+	}
+	@Implement(v1.birForms.ewtGet)
+	@RequireAnyPage("/accounting/bir-forms/2307-sales", "/accounting/bir-forms/2307-purchases")
+	async ewtGet(@Session() session: UserSession) {
+		return implement(v1.birForms.ewtGet).handler(({ input }) =>
+			this.run(() => this.cwt.get(input, session.user.id))
+		)
+	}
+	@Implement(v1.birForms.ewtSave)
+	@RequireAnyPage("/accounting/bir-forms/2307-sales", "/accounting/bir-forms/2307-purchases")
+	async ewtSave(@Session() session: UserSession) {
+		return implement(v1.birForms.ewtSave).handler(({ input }) =>
+			this.run(() => this.cwt.save(input, session.user.id))
+		)
+	}
+	@Implement(v1.birForms.ewtStatus)
+	@RequireAnyPage("/accounting/bir-forms/2307-sales", "/accounting/bir-forms/2307-purchases")
+	async ewtStatus(@Session() session: UserSession) {
+		return implement(v1.birForms.ewtStatus).handler(({ input }) =>
+			this.run(() => this.cwt.status(input, session.user.id))
+		)
+	}
+	@Implement(v1.birForms.ewtOutput)
+	@RequireAnyPage("/accounting/bir-forms/2307-sales", "/accounting/bir-forms/2307-purchases")
+	async ewtOutput(@Session() session: UserSession) {
+		return implement(v1.birForms.ewtOutput).handler(({ input }) =>
+			this.run(() => this.cwt.output(input, session.user.id))
+		)
+	}
 
 	@Implement(v1.birForms.fqState)
 	@RequireAnyPage("/accounting/bir-forms")

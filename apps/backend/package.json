@@ -113,6 +113,7 @@
 		"coverageDirectory": "../coverage",
 		"testEnvironment": "node",
 		"moduleNameMapper": {
+			"^@repo/contracts/bir-2307$": "<rootDir>/../../../packages/contracts/src/bir-2307.ts",
 			"^@repo/db/workspace-access$": "<rootDir>/../../../packages/db/src/workspace-access.ts",
 			"^@repo/contracts/bir-1601fq$": "<rootDir>/../../../packages/contracts/src/bir-1601fq.ts",
 			"^\\./bir-0619f\\.js$": "<rootDir>/../../../packages/contracts/src/bir-0619f.ts",

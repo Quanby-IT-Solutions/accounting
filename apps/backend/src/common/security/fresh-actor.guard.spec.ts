@@ -332,6 +332,63 @@ describe("fresh session state guard", () => {
 		s.request.path = "/api/v1/bi-analytics/company-dashboard/definition"
 		await expect(s.guard.canActivate(s.context)).rejects.toThrow("read-only")
 	})
+	it("permits an authorized client viewer to output a saved 2307 without granting certificate mutations", async () => {
+		const s = fixture(
+			{},
+			{
+				path: "/api/v1/bir-forms/creditable-withholding/42/output",
+				headers: { "x-workspace-company-id": "client-a", "x-workspace-user-id": "a" },
+			}
+		)
+		jest.mocked(resolveWorkspaceAccess).mockResolvedValue(clientAccess("viewer"))
+		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+		for (const path of [
+			"/api/v1/bir-forms/creditable-withholding",
+			"/api/v1/bir-forms/creditable-withholding/prefill",
+			"/api/v1/bir-forms/creditable-withholding/42/status",
+			"/api/v1/bir-forms/42/status",
+		]) {
+			s.request.path = path
+			await expect(s.guard.canActivate(s.context)).rejects.toThrow("read-only")
+		}
+	})
+	it("requires current BIR access, company assignment and matching workspace for certificate output", async () => {
+		const path = "/api/v1/bir-forms/creditable-withholding/42/output"
+		for (const overrides of [
+			{ isAdmin: false, role: "user" },
+			{ isAdmin: true, companyId: null },
+		]) {
+			const s = fixture(overrides, { path })
+			await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
+		}
+		for (const route of [
+			"/accounting/bir-forms",
+			"/accounting/bir-forms/2307-sales",
+			"/accounting/bir-forms/2307-purchases",
+		]) {
+			const allowed = fixture({ isAdmin: false, role: "user" }, { path }, undefined, [route])
+			await expect(allowed.guard.canActivate(allowed.context)).resolves.toBe(true)
+		}
+		const stale = fixture(
+			{},
+			{ path, headers: { "x-workspace-company-id": "company-a", "x-workspace-user-id": "a" } }
+		)
+		jest.mocked(resolveWorkspaceAccess).mockResolvedValue(clientAccess("viewer"))
+		await expect(stale.guard.canActivate(stale.context)).rejects.toThrow("Workspace changed")
+	})
+	it.each([
+		["PATCH", "/api/v1/bir-forms/creditable-withholding/42/output"],
+		["POST", "/api/v1/bir-forms/creditable-withholding/42/output/other"],
+		["POST", "/api/v1/bir-forms/creditable-withholding/0/output"],
+		["POST", "/api/v1/bir-forms/creditable-withholding/invented/output"],
+	])(
+		"keeps certificate output permission limited to its exact endpoint: %s %s",
+		async (method, path) => {
+			const s = fixture({}, { method, path })
+			jest.mocked(resolveWorkspaceAccess).mockResolvedValue(clientAccess("viewer"))
+			await expect(s.guard.canActivate(s.context)).rejects.toThrow("read-only")
+		}
+	)
 	it("requires current BI access, company assignment and workspace binding for the export exception", async () => {
 		const path = "/api/v1/bi-analytics/company-dashboard/export"
 		for (const overrides of [

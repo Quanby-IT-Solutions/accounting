@@ -23,6 +23,16 @@ import {
 	SetBirReportStatusSchema,
 } from "./bir-compliance.schema.js"
 import {
+	CwtIdSchema,
+	CwtListSchema,
+	CwtPeriodSchema,
+	CwtPrefillInputSchema,
+	CwtPrefillSchema,
+	CwtSaveInputSchema,
+	CwtSourcesSchema,
+	CwtStatusSchema,
+} from "./creditable-withholding.schema.js"
+import {
 	FwtEventInputSchema,
 	FwtRemittanceInputSchema,
 	FwtRuleInputSchema,
@@ -70,6 +80,50 @@ export const birReportsContract = {
 } as const
 
 export const birFormsContract = {
+	ewtSources: oc
+		.route({
+			method: "GET",
+			path: "/bir-forms/creditable-withholding/sources",
+			tags: ["BIR Forms"],
+		})
+		.input(CwtPeriodSchema)
+		.output(CwtSourcesSchema),
+	ewtPrefill: oc
+		.route({
+			method: "POST",
+			path: "/bir-forms/creditable-withholding/prefill",
+			tags: ["BIR Forms"],
+		})
+		.input(CwtPrefillInputSchema)
+		.output(CwtPrefillSchema),
+	ewtList: oc
+		.route({ method: "GET", path: "/bir-forms/creditable-withholding", tags: ["BIR Forms"] })
+		.input(CwtListSchema)
+		.output(z.array(BirFormRecordSchema)),
+	ewtGet: oc
+		.route({ method: "GET", path: "/bir-forms/creditable-withholding/{id}", tags: ["BIR Forms"] })
+		.input(CwtIdSchema)
+		.output(BirFormRecordSchema),
+	ewtSave: oc
+		.route({ method: "POST", path: "/bir-forms/creditable-withholding", tags: ["BIR Forms"] })
+		.input(CwtSaveInputSchema)
+		.output(BirFormRecordSchema),
+	ewtStatus: oc
+		.route({
+			method: "POST",
+			path: "/bir-forms/creditable-withholding/{id}/status",
+			tags: ["BIR Forms"],
+		})
+		.input(CwtStatusSchema)
+		.output(BirFormRecordSchema),
+	ewtOutput: oc
+		.route({
+			method: "POST",
+			path: "/bir-forms/creditable-withholding/{id}/output",
+			tags: ["BIR Forms"],
+		})
+		.input(CwtIdSchema)
+		.output(BirFormRecordSchema),
 	fqState: oc
 		.route({ method: "GET", path: "/bir-forms/quarterly-withholding/state", tags: ["BIR Forms"] })
 		.input(FqPeriodSchema)

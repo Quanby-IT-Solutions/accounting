@@ -65,6 +65,16 @@ const CORE_VISITABLE_APP_ROUTES = [
 	{ path: "/accounting/financial-statements", label: "Financial Statements", category: "Reports" },
 	{ path: "/accounting/bir-reports", label: "BIR Reports", category: "Reports" },
 	{ path: "/accounting/bir-forms", label: "BIR Forms", category: "Reports" },
+	{
+		path: "/accounting/bir-forms/2307-sales",
+		label: "2307 Withholding Tax - Sales",
+		category: "Reports",
+	},
+	{
+		path: "/accounting/bir-forms/2307-purchases",
+		label: "2307 Withholding Tax - Purchases",
+		category: "Reports",
+	},
 	{ path: "/accounting/schedules", label: "Schedules", category: "Reports" },
 	{ path: "/accounting/payroll", label: "Payroll", category: "Reports" },
 	{ path: "/accounting/bi-analytics", label: "BI Analytics", category: "Reports" },
@@ -392,6 +402,10 @@ export function normalizeAllowedRoutes(
 }
 
 export function isRouteAllowedByUser(pathname: string, allowedRoutes: readonly string[]) {
+	if (
+		["/accounting/bir-forms/2307-sales", "/accounting/bir-forms/2307-purchases"].includes(pathname)
+	)
+		return allowedRoutes.includes(pathname) || allowedRoutes.includes("/accounting/bir-forms")
 	// This account-level chooser lists only server-authorized memberships and remains
 	// reachable when a selected client is unavailable or has restricted page grants.
 	if (pathname === "/accounting/client-workspaces") return true

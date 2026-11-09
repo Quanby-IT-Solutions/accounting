@@ -5,7 +5,7 @@ import {
 	NotFoundException,
 } from "@nestjs/common"
 import { createHash } from "node:crypto"
-import { and, asc, desc, eq, gte, inArray, isNotNull, lte, sql } from "drizzle-orm"
+import { and, asc, desc, eq, gte, inArray, isNotNull, lte, ne, sql } from "drizzle-orm"
 
 import { toAppRole } from "@repo/contracts"
 import { fqPeriod } from "@repo/contracts/bir-1601fq"
@@ -89,6 +89,7 @@ import {
 	reverseTaxComponents,
 } from "./bir-compliance.sources"
 import { assertVatReturnReady, vatPurchaseSources } from "./bir-compliance.vat"
+import { CreditableWithholdingService } from "./creditable-withholding.service"
 import { FinalWithholdingService } from "./final-withholding.service"
 import { QuarterlyWithholdingService } from "./quarterly-withholding.service"
 
@@ -976,6 +977,10 @@ export class BirComplianceService {
 	}
 
 	async listForms(input: FormListInput, actorId: string): Promise<FormOutput[]> {
+		if (input.formType === "2307")
+			throw new BadRequestException(
+				"Use the direction-specific Sales/Purchases Form 2307 certificate lists."
+			)
 		const workspace = await this.resolveWorkspace(actorId)
 		const company = await this.getCompany(workspace.companyId)
 		const registered =
@@ -986,6 +991,7 @@ export class BirComplianceService {
 			this.assertRegisteredForm(company, input.formType, actorId, workspace.quanbyBirAdmin)
 		if (!registered.length) return []
 		const conditions = [
+			ne(birFormRecords.formType, "2307"),
 			inArray(birFormRecords.formType, registered),
 			eq(birFormRecords.companyId, workspace.companyId),
 			input.formType ? eq(birFormRecords.formType, input.formType) : undefined,
@@ -1008,6 +1014,16 @@ export class BirComplianceService {
 			.where(and(eq(birFormRecords.id, id), eq(birFormRecords.companyId, workspace.companyId)))
 			.limit(1)
 		if (!row) throw new NotFoundException("BIR form record not found.")
+		if (row.formType === "2307") {
+			if (row.formData.direction !== "sales" && row.formData.direction !== "purchases")
+				throw new BadRequestException(
+					"Legacy Form 2307 has no verified sales/purchases direction. Review it before migration."
+				)
+			return new CreditableWithholdingService().get(
+				{ id, direction: row.formData.direction },
+				actorId
+			)
+		}
 		this.assertRegisteredForm(
 			await this.getCompany(workspace.companyId),
 			row.formType,
@@ -1018,6 +1034,10 @@ export class BirComplianceService {
 	}
 
 	async saveForm(input: FormSaveInput, actorId: string): Promise<FormOutput> {
+		if (input.formType === "2307")
+			throw new BadRequestException(
+				"Save Form 2307 through its Sales/Purchases certificate workspace so direction, company and supporting sources are validated."
+			)
 		if (!SUPPORTED_BIR_FORMS.has(input.formType))
 			throw new BadRequestException("Unsupported BIR form type.")
 		if (!Number.isInteger(input.filingYear) || input.filingYear < 1900 || input.filingYear > 9999)
@@ -1396,6 +1416,18 @@ export class BirComplianceService {
 
 	async setFormStatus(input: FormStatusInput, actorId: string): Promise<FormOutput> {
 		const current = await this.getForm(input.id, actorId)
+		if (current.formType === "2307") {
+			if (input.status === "draft" || input.status === "generated")
+				throw new BadRequestException("Use the certificate lifecycle for Form 2307.")
+			return new CreditableWithholdingService().status(
+				{
+					id: input.id,
+					direction: current.formData.direction as "sales" | "purchases",
+					status: input.status,
+				},
+				actorId
+			)
+		}
 		if (
 			current.formType === "1601-FQ" &&
 			["generated", "reviewed", "finalized", "submitted"].includes(input.status)
@@ -1484,6 +1516,11 @@ export class BirComplianceService {
 
 	async exportForm(input: FormExportInput, actorId: string) {
 		const form = await this.getForm(input.id, actorId)
+		if (form.formType === "2307")
+			await new CreditableWithholdingService().output(
+				{ id: form.id, direction: form.formData.direction as "sales" | "purchases" },
+				actorId
+			)
 		if (form.formType === "1601-FQ" && form.status !== "submitted")
 			await new QuarterlyWithholdingService().verify(form.formData, actorId, true)
 		if (form.formType === "0619-F" && form.status !== "submitted")
@@ -1521,6 +1558,10 @@ export class BirComplianceService {
 		input: FormPrefillInput,
 		actorId: string
 	): Promise<V1Outputs["birForms"]["prefill"]> {
+		if (input.formType === "2307")
+			throw new BadRequestException(
+				"Prepare Form 2307 in its Sales/Purchases certificate workspace."
+			)
 		if (!SUPPORTED_BIR_FORMS.has(input.formType))
 			throw new BadRequestException("Unsupported BIR form type.")
 		validatePeriod(

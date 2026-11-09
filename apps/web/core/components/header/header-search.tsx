@@ -133,6 +133,19 @@ function buildSidebarSearchItems(primaryInvoiceTitle: string): SidebarSearchItem
 				"inventory listing financial reports stock counts valuation reconciliation downloads",
 			capabilities: ["setup.products_services"],
 		},
+		...(["sales", "purchases"] as const).map(direction => ({
+			id: `sidebar-page-2307-${direction}`,
+			type: "page" as const,
+			title: `2307 Withholding Tax - ${direction === "sales" ? "Sales" : "Purchases"}`,
+			subtitle: "Financial Reports",
+			description:
+				direction === "sales"
+					? "Record creditable withholding certificates received from customers."
+					: "Prepare creditable withholding certificates issued to suppliers.",
+			href: `/accounting/bir-forms/2307-${direction}`,
+			searchText: `2307 withholding tax certificate financial reports ${direction} ${direction === "sales" ? "received customer payee" : "issued supplier payor"}`,
+			capabilities: ["reports.bir"] as AppCapability[],
+		})),
 	]
 
 	for (const [category, modules] of getAccountingModulesByCategory()) {
