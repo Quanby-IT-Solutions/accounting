@@ -115,13 +115,14 @@ export async function captureCameraFrame(video: HTMLVideoElement, attempt = 0): 
 				reject(error)
 			}
 		})
-	// Preserve detail first. Only reduce encoding quality/dimensions when the
-	// actual image exceeds the existing recognition endpoint's 5 MB limit.
+	// Keep the worker's useful pixel detail while avoiding near-lossless JPEG
+	// camera noise that adds transfer time without clearer text. Spatial detail
+	// is reduced only if full-resolution encodings still exceed the 5 MB limit.
 	for (const [scale, quality] of [
-		[1, 0.95],
 		[1, 0.9],
-		[0.8, 0.95],
-		[0.64, 0.9],
+		[1, 0.85],
+		[0.8, 0.9],
+		[0.64, 0.85],
 	] as const) {
 		canvas.width = Math.max(1, Math.round(size.width * scale))
 		canvas.height = Math.max(1, Math.round(size.height * scale))

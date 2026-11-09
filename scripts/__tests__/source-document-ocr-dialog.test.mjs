@@ -107,7 +107,7 @@ function result(overrides = {}) {
 		...overrides,
 	}
 }
-function fixture({ ready = true, permission, response, capture } = {}) {
+function fixture({ ready = true, permission, response, capture, lineWarnings = [] } = {}) {
 	const runtime = hooks()
 	const requests = []
 	const permissions = []
@@ -178,6 +178,9 @@ function fixture({ ready = true, permission, response, capture } = {}) {
 					})
 				return payload
 			},
+		},
+		"../lib/invoice-ocr-mapping": {
+			invoiceOcrLineReviewMessages: () => lineWarnings,
 		},
 		"../lib/live-camera": {
 			captureCameraFrame: async (...args) => {
@@ -580,7 +583,7 @@ test("manual capture can replace an automatic read, guards rapid taps and shows 
 	f.render()
 	assert.equal(f.requests.length, 1)
 	assert.ok(f.stopped)
-	assert.match(text(f.tree), /Reading invoice/)
+	assert.match(text(f.tree), /Reading names, line items, and totals/)
 	assert.ok(f.button("Retake photo"))
 	assert.ok(elements(f.tree, node => node.props["data-invoice-camera"] === "true").length)
 	scan.options.onResult(result(), f.image, 200)
@@ -654,7 +657,7 @@ test("failed explicit capture clears a cancelled automatic reading indicator", a
 	await settle()
 	f.render()
 	assert.match(text(f.tree), /Photo encoding failed/)
-	assert.ok(!text(f.tree).includes("Looking for names"), "old automatic loading overlay must end")
+	assert.ok(!text(f.tree).includes("Scanning invoice"), "old automatic loading overlay must end")
 	assert.equal(f.button("Capture invoice").props.disabled, false)
 	assert.equal(f.requests.length, 0)
 	f.unmount()
@@ -675,34 +678,47 @@ test("upload after camera denial clears stale camera errors while the file is pr
 	f.upload()
 	f.render()
 	assert.ok(!text(f.tree).includes("Camera permission was denied"))
-	assert.match(text(f.tree), /Reading invoice/)
+	assert.match(text(f.tree), /Reading names, line items, and totals/)
 	response.resolve({ ok: true, json: async () => result() })
 	await settle()
 	f.unmount()
 })
 
-test("upload progress is separate from recognition and late progress cannot revive a cancelled scan", async () => {
+test("one scan state covers transfer and recognition without a separate upload step or fake completion percentage", async () => {
 	const reply = deferred()
 	const f = fixture({ response: () => reply.promise })
 	f.render()
 	f.upload()
 	const request = f.requests[0]
-	request.options.onProgress({ phase: "uploading", percent: 42 })
 	f.render()
-	assert.match(text(f.tree), /Uploading invoice 42%/)
-	request.options.onProgress({ phase: "reading", percent: 100 })
-	f.render()
-	assert.match(text(f.tree), /Reading invoice/)
-	assert.doesNotMatch(text(f.tree), /Uploading invoice/)
+	assert.match(text(f.tree), /Scanning invoice/)
+	assert.match(text(f.tree), /Reading names, line items, and totals/)
+	assert.doesNotMatch(text(f.tree), /Uploading invoice|Sending the scan|\d+%/)
 	f.press("Cancel")
 	f.render()
-	request.options.onProgress({ phase: "uploading", percent: 99 })
-	f.render()
 	assert.equal(request.options.signal.aborted, true)
-	assert.doesNotMatch(text(f.tree), /Uploading invoice 99%/)
+	assert.doesNotMatch(text(f.tree), /Scanning invoice/)
 	reply.resolve({ ok: true, json: async () => result() })
 	await settle()
 	f.render()
 	assert.equal(f.applied.length, 0)
+	f.unmount()
+})
+
+test("uncertain line-item warnings remain visible and travel with an explicitly reviewed result", async () => {
+	const warning = "Review the source line discount before saving."
+	const f = fixture({
+		ready: false,
+		lineWarnings: [warning, warning],
+		response: async () => ({ ok: true, json: async () => result({ warnings: [warning] }) }),
+	})
+	f.render()
+	f.upload()
+	await settle()
+	f.render()
+	assert.match(text(f.tree), /Review the source line discount before saving/)
+	assert.equal(f.applied.length, 0)
+	f.press("Use extracted data")
+	assert.deepEqual(Array.from(f.applied[0][0].warnings), [warning])
 	f.unmount()
 })

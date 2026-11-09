@@ -10,13 +10,11 @@ import {
 } from "@nestjs/websockets"
 import type { Server, Socket } from "socket.io"
 
-import { getAuth } from "@repo/auth"
 import { APP_ROLES } from "@repo/contracts"
-import { createDBClient } from "@repo/db/client"
-import { resolveWorkspaceAccess } from "@repo/db/workspace-access"
 
-import { isPlatformAdministrator, requireHomeActor } from "@/common/security/actor-policy"
-import { env } from "@/config/env.config"
+import { isPlatformAdministrator } from "@/common/security/actor-policy"
+
+import { authenticateSocketWorkspace, socketAllowedOrigins } from "./socket-workspace-auth"
 
 export type CollectionUpdatedEvent = {
 	moduleKey: string
@@ -51,11 +49,10 @@ type Binding = {
 const COLLECTION_EVENT = "collection.updated"
 const NOTIFICATION_EVENT = "notification.created"
 const SUBSCRIBE_EVENT = "realtime:subscribe"
-const allowedOrigins = env.CORS_ORIGINS.split(",").map(origin => origin.trim())
 
 @WebSocketGateway({
 	namespace: "/realtime",
-	cors: { origin: allowedOrigins, credentials: true },
+	cors: { origin: socketAllowedOrigins, credentials: true },
 	maxHttpBufferSize: 16 * 1024,
 })
 export class RealtimeGateway
@@ -69,29 +66,7 @@ export class RealtimeGateway
 	server!: Server
 
 	private async authenticate(client: Socket) {
-		const origin = client.handshake.headers.origin
-		if (origin && !allowedOrigins.includes(origin)) throw new Error("Origin denied")
-		const headers = new Headers()
-		for (const [key, value] of Object.entries(client.handshake.headers)) {
-			if (typeof value === "string") headers.set(key, value)
-			else if (Array.isArray(value)) headers.set(key, value.join(", "))
-		}
-		const session = await getAuth().api.getSession({
-			headers,
-			query: { disableCookieCache: true, disableRefresh: true },
-		})
-		if (!session?.user?.id || !session.session?.id) throw new Error("Session required")
-		const home = await requireHomeActor(session.user.id)
-		const access = await resolveWorkspaceAccess(createDBClient(), {
-			userId: home.id,
-			sessionId: session.session.id,
-			homeCompanyId: home.companyId,
-			homeRole: home.role,
-			homeIsAdmin: home.isAdmin,
-		})
-		if (!access.companyId) throw new Error("Company assignment required")
-		const actor = { ...home, ...access, companyId: access.companyId }
-		return { actor, sessionId: session.session.id }
+		return authenticateSocketWorkspace(client)
 	}
 
 	async handleConnection(client: Socket) {

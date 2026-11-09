@@ -56,7 +56,7 @@ const ocrClient = load("apps/web/features/source-document-ocr/lib/ocr-client.ts"
 	"./invoice-ocr-mapping": mapping,
 })
 
-function fixture({ handle, crypto = webcrypto, ticket: changeTicket } = {}) {
+function fixture({ handle, stream, crypto = webcrypto, ticket: changeTicket } = {}) {
 	const requests = [],
 		progress = [],
 		uploads = new Map()
@@ -94,7 +94,7 @@ function fixture({ handle, crypto = webcrypto, ticket: changeTicket } = {}) {
 				bytes = Buffer.from(body.data, "base64")
 			assert.equal(bytes.toString("base64"), body.data)
 			assert.ok(bytes.length <= chunkBytes)
-			assert.equal(upload.parts.has(index), false, "parts are not sent twice")
+			if (upload.parts.has(index)) assert.deepEqual(upload.parts.get(index), bytes)
 			upload.parts.set(index, bytes)
 			return Response.json({ received: true })
 		}
@@ -115,6 +115,10 @@ function fixture({ handle, crypto = webcrypto, ticket: changeTicket } = {}) {
 		{
 			"@repo/contracts": protocol,
 			"./ocr-client": ocrClient,
+			"./ocr-stream": {
+				streamOcrUpload: async (ticket, bytes, signal, onProgress) =>
+					stream ? stream({ ticket, bytes, signal, onProgress, uploads }) : false,
+			},
 		},
 		{ fetch, crypto }
 	)
@@ -207,6 +211,78 @@ test("a maximum 5 MiB source stays byte-identical and every JSON body stays unde
 	assert.equal(parts(f).length, Math.ceil(original.size / chunkBytes))
 	assert.equal(f.uploads.get(uuid(1)).bytes.compare(Buffer.from(await original.arrayBuffer())), 0)
 	assert.equal(processes(f).length, 1)
+})
+
+test("a successful binary stream uses only metadata and one process HTTP request, preserving original bytes", async () => {
+	const f = fixture({
+		stream: async ({ ticket, bytes, onProgress, uploads }) => {
+			const upload = uploads.get(ticket.uploadId)
+			for (let index = 0; index < ticket.totalParts; index++)
+				upload.parts.set(
+					index,
+					Buffer.from(bytes.subarray(index * chunkBytes, (index + 1) * chunkBytes))
+				)
+			onProgress(bytes.length)
+			return true
+		},
+	})
+	const original = file(300_007)
+	await f.upload(original)
+	assert.equal(parts(f).length, 0, "the fast path does not make per-part HTTP calls")
+	assert.equal(f.requests.length, 2)
+	assert.equal(processes(f).length, 1)
+	assert.deepEqual(f.uploads.get(uuid(1)).bytes, Buffer.from(await original.arrayBuffer()))
+})
+
+test("an interrupted stream resumes through idempotent HTTP parts on the same ticket without regressing progress", async () => {
+	let streamCalls = 0
+	const f = fixture({
+		stream: async ({ ticket, bytes, onProgress, uploads }) => {
+			streamCalls++
+			const upload = uploads.get(ticket.uploadId)
+			for (let index = 0; index < 4; index++)
+				upload.parts.set(
+					index,
+					Buffer.from(bytes.subarray(index * chunkBytes, (index + 1) * chunkBytes))
+				)
+			onProgress(chunkBytes * 4)
+			return false
+		},
+	})
+	const original = file()
+	await f.upload(original)
+	assert.equal(streamCalls, 1)
+	assert.equal(f.requests.filter(request => request.url === base).length, 1)
+	assert.equal(parts(f).length, 8)
+	assert.equal(processes(f).length, 1)
+	assert.equal(deletes(f).length, 0)
+	assert.deepEqual(f.uploads.get(uuid(1)).bytes, Buffer.from(await original.arrayBuffer()))
+	assert.ok(
+		f.progress.every(
+			(value, index) => index === 0 || value.percent >= f.progress[index - 1].percent
+		)
+	)
+})
+
+test("cancelling during the stream does not fall back or process a late successful transfer", async () => {
+	const reply = deferred(),
+		controller = new AbortController()
+	let started = false
+	const f = fixture({
+		stream: async () => {
+			started = true
+			return reply.promise
+		},
+	})
+	const pending = f.upload(file(), controller.signal)
+	while (!started) await settle()
+	controller.abort()
+	await assert.rejects(pending, { name: "AbortError" })
+	reply.resolve(true)
+	await settle()
+	assert.equal(parts(f).length, 0)
+	assert.equal(processes(f).length, 0)
+	assert.equal(deletes(f).length, 1)
 })
 
 test("metadata normalization changes only missing transport MIME, never file bytes", async () => {

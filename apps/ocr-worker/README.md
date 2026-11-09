@@ -103,12 +103,19 @@ These tests verify upload validation, PDF/TIFF page handling, image limits, auth
 
 ## Tracing a scan that times out
 
-The browser sends scans through authenticated JSON requests at
-`/api/v1/ocr/uploads`: metadata, 3 KiB binary parts encoded as base64, then a
-process request. Each part's JSON body is 4,107 bytes or smaller. The backend
-reassembles the exact original file and checks its SHA-256 hash before using the
-existing OCR pipeline. This avoids a large multipart request at the public edge
-without reducing the image's quality or changing the 5 MB file limit.
+The browser creates an authenticated scan at `/api/v1/ocr/uploads`, streams its
+bytes through the `/ocr` Socket.IO namespace on the existing `/socket.io` route,
+then requests recognition. The fast path uses two HTTP requests and bounded
+12 KiB binary frames, with four acknowledgements in flight. It avoids a separate
+HTTP request and session lookup for every small piece of the image.
+
+If a browser or proxy blocks WebSockets, the same upload safely falls back to
+3 KiB parts encoded as base64 in JSON bodies of 4,107 bytes or smaller. Both paths
+use the same memory buffer, ownership checks, SHA-256 verification and OCR
+pipeline. The original selected file is transferred unchanged. Camera frames
+use JPEG encoding at the worker's useful resolution to reduce transfer time.
+The 5 MB limit applies to both paths. The camera remains full screen while a
+single scanning flow shows progress and then presents the recognized data.
 
 Upload sessions belong to the authenticated user, login session, and verified
 company workspace. They expire after five minutes and use bounded backend

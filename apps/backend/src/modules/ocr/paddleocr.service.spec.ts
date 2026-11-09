@@ -12,6 +12,7 @@ import {
 import { MODULE_METADATA } from "@nestjs/common/constants"
 import type { ConfigService } from "@nestjs/config"
 
+import { OcrUploadGateway } from "./ocr-upload.gateway"
 import { OcrUploadService } from "./ocr-upload.service"
 import { OcrModule } from "./ocr.module"
 import { parsePaddleOcrResult } from "./paddleocr-extractor"
@@ -23,6 +24,10 @@ jest.mock("@repo/contracts", () =>
 )
 jest.mock("./paddleocr-extractor", () => ({ parsePaddleOcrResult: jest.fn() }))
 jest.mock("@thallesp/nestjs-better-auth", () => ({ Session: () => () => undefined }))
+jest.mock("@/common/realtime/socket-workspace-auth", () => ({
+	authenticateSocketWorkspace: jest.fn(),
+	socketAllowedOrigins: [],
+}))
 
 function pngFile(overrides: Partial<Express.Multer.File> = {}): Express.Multer.File {
 	const buffer = Buffer.concat([
@@ -142,6 +147,7 @@ describe("PaddleOcrService", () => {
 		expect(Reflect.getMetadata(MODULE_METADATA.PROVIDERS, OcrModule)).toEqual([
 			PaddleOcrService,
 			OcrUploadService,
+			OcrUploadGateway,
 		])
 	})
 

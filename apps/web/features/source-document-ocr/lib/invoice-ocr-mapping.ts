@@ -186,6 +186,8 @@ export function invoiceOcrLines(input: InvoiceOcrInput) {
 		unit: string
 		unitPrice: string
 		taxAmount?: string
+		discountAmount?: string
+		reviewReasons?: string[]
 	}> = []
 	for (const table of input.tables) {
 		const descriptionColumn = column(table.headers, [
@@ -225,6 +227,27 @@ export function invoiceOcrLines(input: InvoiceOcrInput) {
 			"total",
 		])
 		const taxColumn = column(table.headers, ["vat", "tax", "vat amount", "tax amount"])
+		const discountAmountColumn = column(table.headers, [
+			"discount amount",
+			"less discount",
+			"discount",
+		])
+		const discountRateColumn = column(table.headers, [
+			"discount rate",
+			"discount percent",
+			"disc percent",
+		])
+		const amountDiscountColumn =
+			discountAmountColumn >= 0 &&
+			!/%|\brate\b|\bpercent\b/i.test(table.headers[discountAmountColumn] ?? "")
+				? discountAmountColumn
+				: -1
+		const percentDiscountColumn =
+			discountRateColumn >= 0
+				? discountRateColumn
+				: table.headers.findIndex(value =>
+						/^(?:disc(?:ount)?)[\s.%]*(?:%|percent|rate)/i.test(value.trim())
+					)
 		for (const row of table.rows) {
 			const description = row[descriptionColumn]?.trim() ?? ""
 			if (
@@ -235,19 +258,74 @@ export function invoiceOcrLines(input: InvoiceOcrInput) {
 			)
 				continue
 			const rawQuantity = quantityColumn >= 0 ? (row[quantityColumn]?.trim() ?? "") : ""
-			const quantityAndUnit = /^(\d+(?:[.,]\d+)?)\s+([a-z][a-z .\/-]*)$/i.exec(rawQuantity)
+			const quantityAndUnit = /^(\d+(?:[.,]\d+)?)\s*([a-z][a-z .\/-]*)$/i.exec(rawQuantity)
 			const quantity = parseInvoiceOcrNumber(quantityAndUnit?.[1] ?? rawQuantity)
 			const amount = amountColumn >= 0 ? parseInvoiceOcrNumber(row[amountColumn]) : null
 			const price = priceColumn >= 0 ? parseInvoiceOcrNumber(row[priceColumn]) : null
 			const tax = taxColumn >= 0 ? parseInvoiceOcrNumber(row[taxColumn]) : null
+			const rawDiscount = amountDiscountColumn >= 0 ? (row[amountDiscountColumn]?.trim() ?? "") : ""
+			const percentageInDiscountCell = /%$/.test(rawDiscount)
+			const rawDiscountRate =
+				(percentDiscountColumn >= 0 ? (row[percentDiscountColumn]?.trim() ?? "") : "") ||
+				(percentageInDiscountCell ? rawDiscount : "")
+			const discount = parseInvoiceOcrNumber(percentageInDiscountCell ? "" : rawDiscount)
+			const discountRate = parseInvoiceOcrNumber(rawDiscountRate.replace(/\s*%$/, ""))
+			const hasDiscount = amountDiscountColumn >= 0 || percentDiscountColumn >= 0
+			const calculatedDiscount =
+				discount !== null && discount >= 0
+					? discount
+					: discountRate !== null &&
+						  discountRate >= 0 &&
+						  discountRate <= 100 &&
+						  quantity !== null &&
+						  quantity > 0 &&
+						  price !== null &&
+						  price >= 0
+						? Math.round(quantity * price * discountRate) / 100
+						: null
 			const unitPrice =
-				price ?? (amount !== null && quantity !== null && quantity > 0 ? amount / quantity : null)
+				price ??
+				(!hasDiscount && amount !== null && quantity !== null && quantity > 0
+					? amount / quantity
+					: null)
+			const reviewReasons: string[] = []
+			if (rawDiscount && !percentageInDiscountCell && (discount === null || discount < 0))
+				reviewReasons.push("Review the unreadable line discount amount against the invoice.")
+			if (rawDiscountRate && (discountRate === null || discountRate < 0 || discountRate > 100))
+				reviewReasons.push("Review the unreadable line discount rate against the invoice.")
+			if (
+				rawDiscountRate &&
+				discountRate !== null &&
+				discountRate >= 0 &&
+				discountRate <= 100 &&
+				calculatedDiscount === null
+			)
+				reviewReasons.push(
+					"Review the quantity and unit price before calculating the line discount."
+				)
+			if (
+				discount !== null &&
+				discountRate !== null &&
+				quantity !== null &&
+				price !== null &&
+				Math.abs(discount - Math.round(quantity * price * discountRate) / 100) > 0.01
+			)
+				reviewReasons.push("The line discount amount and rate do not reconcile.")
+			if (
+				calculatedDiscount !== null &&
+				quantity !== null &&
+				price !== null &&
+				calculatedDiscount > quantity * price
+			)
+				reviewReasons.push("The line discount exceeds its quantity multiplied by unit price.")
 			lines.push({
 				description,
 				quantity: quantity === null || quantity <= 0 ? "" : String(quantity),
 				unit: (unitColumn >= 0 ? row[unitColumn]?.trim() : "") || quantityAndUnit?.[2] || "",
 				unitPrice: unitPrice === null || unitPrice < 0 ? "" : unitPrice.toFixed(2),
 				...(tax !== null && tax >= 0 ? { taxAmount: tax.toFixed(2) } : {}),
+				...(calculatedDiscount !== null ? { discountAmount: calculatedDiscount.toFixed(2) } : {}),
+				...(reviewReasons.length ? { reviewReasons } : {}),
 			})
 		}
 	}
@@ -274,6 +352,20 @@ export function invoiceOcrLines(input: InvoiceOcrInput) {
 		}
 	}
 	return lines
+}
+
+export function invoiceOcrLineReviewMessages(input: InvoiceOcrInput, purchase = false) {
+	const lines = invoiceOcrLines(input)
+	return [
+		...new Set([
+			...lines.flatMap(line => line.reviewReasons ?? []),
+			...(purchase && lines.some(line => Number(line.discountAmount) > 0)
+				? [
+						"The purchase invoice includes line discounts. Review the source amounts before saving; the purchase form has no separate discount field.",
+					]
+				: []),
+		]),
+	]
 }
 
 export function matchInvoiceOcrParty<

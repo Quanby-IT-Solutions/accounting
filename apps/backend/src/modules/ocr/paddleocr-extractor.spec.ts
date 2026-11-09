@@ -310,6 +310,260 @@ describe("PaddleOCR invoice extraction", () => {
 		])
 	})
 
+	it.each(["UNIT COST/PRICE", "UnitCost/Price", "Price per unit"])(
+		"keeps quantities, cost and amounts separate under the %s heading",
+		heading => {
+			const result = parsePaddleOcrResult(
+				response([
+					line("Description of Goods/Services", 100, 100, 500),
+					line("Quantity", 700, 100, 100),
+					line(heading, 930, 100, 180),
+					line("Amount", 1260, 100, 140),
+					line("Printer paper A4", 100, 180, 450),
+					line("2 pcs", 710, 180, 80),
+					line("350.00", 970, 180, 120),
+					line("700.00", 1270, 180, 120),
+				]),
+				"invoices"
+			)
+			expect(result.tables).toEqual([
+				{
+					headers: ["Description", "Quantity", "Unit price", "Amount"],
+					rows: [["Printer paper A4", "2 pcs", "350.00", "700.00"]],
+				},
+			])
+		}
+	)
+
+	it("joins centered three-line cost headings before reading the first item", () => {
+		const result = parsePaddleOcrResult(
+			response([
+				line("Description", 100, 100, 200),
+				line("Qty", 700, 100, 60),
+				line("Unit", 1010, 100, 60),
+				line("Cost /", 995, 130, 90),
+				line("Price", 1000, 160, 80),
+				line("Amount", 1260, 100, 140),
+				line("Paper", 100, 230, 100),
+				line("2", 710, 230, 30),
+				line("350.00", 970, 230, 120),
+				line("700.00", 1270, 230, 120),
+			]),
+			"invoices"
+		)
+		expect(result.tables[0]).toEqual({
+			headers: ["Description", "Quantity", "Unit price", "Amount"],
+			rows: [["Paper", "2", "350.00", "700.00"]],
+		})
+	})
+
+	it("splits merged numeric boxes only across the known numeric columns they cover", () => {
+		const raw = printedInvoice()
+		raw.lines = raw.lines.filter(item => !["350.00", "700.00"].includes(item.text))
+		raw.lines.push(line("PHP 350.00 700.00", 970, 1070, 410))
+		const result = parsePaddleOcrResult(raw, "invoices")
+		expect(result.tables[0]?.rows[0]).toEqual(["2", "pcs", "Paper", "PHP 350.00", "700.00"])
+	})
+
+	it("does not assign a merged numeric box to more columns than its layout supports", () => {
+		const raw = printedInvoice()
+		raw.lines = raw.lines.filter(item => !["350.00", "700.00"].includes(item.text))
+		raw.lines.push(line("350.00 700.00", 1260, 1070, 120))
+		const result = parsePaddleOcrResult(raw, "invoices")
+		expect(result.tables[0]?.rows[0]).toEqual(["2", "pcs", "Paper", "", "350.00 700.00"])
+	})
+
+	it("reads a complete item returned as one box using the explicit column order", () => {
+		const raw = printedInvoice()
+		raw.lines = raw.lines.filter(item => item.box[0][1] !== 1070)
+		raw.lines.push(line("2 pcs Paper A4 350.00 700.00", 120, 1070, 1260))
+		const result = parsePaddleOcrResult(raw, "invoices")
+		expect(result.tables[0]?.rows[0]).toEqual(["2", "pcs", "Paper A4", "350.00", "700.00"])
+	})
+
+	it("retains explicitly delimited missing cells without filling or shifting them", () => {
+		const result = parsePaddleOcrResult(
+			response([
+				line("Description", 100, 100, 300),
+				line("Qty", 700, 100, 60),
+				line("Unit price", 970, 100, 140),
+				line("Amount", 1260, 100, 140),
+				line("Paper A4 | 2 | | 700.00", 100, 180, 1300),
+			]),
+			"invoices"
+		)
+		expect(result.tables[0]?.rows[0]).toEqual(["Paper A4", "2", "", "700.00"])
+		expect(result.warnings.join(" ")).toMatch(/line-item cells are incomplete/)
+	})
+
+	it("retains separate explicit discount and VAT columns, including percent headings", () => {
+		const result = parsePaddleOcrResult(
+			response([
+				line("Description", 80, 100, 240),
+				line("Qty", 470, 100, 50),
+				line("Unit Cost/Price", 620, 100, 170),
+				line("Disc (%)", 840, 100, 100),
+				line("Discount Amount", 970, 100, 160),
+				line("VAT (%)", 1160, 100, 100),
+				line("Amount", 1320, 100, 140),
+				line("Paper A4", 80, 180, 200),
+				line("2", 480, 180, 20),
+				line("350.00", 650, 180, 120),
+				line("10%", 870, 180, 50),
+				line("70.00", 1000, 180, 90),
+				line("12%", 1190, 180, 50),
+				line("705.60", 1330, 180, 120),
+			]),
+			"purchase-invoices"
+		)
+		expect(result.tables[0]).toEqual({
+			headers: [
+				"Description",
+				"Quantity",
+				"Unit price",
+				"Discount rate",
+				"Discount amount",
+				"Tax rate",
+				"Amount",
+			],
+			rows: [["Paper A4", "2", "350.00", "10%", "70.00", "12%", "705.60"]],
+		})
+		expect(result.warnings.join(" ")).not.toMatch(/does not match/)
+	})
+
+	it("warns about inconsistent recognized arithmetic without replacing either number", () => {
+		const raw = printedInvoice()
+		raw.lines.find(item => item.text === "700.00")!.text = "7000.00"
+		const result = parsePaddleOcrResult(raw, "invoices")
+		expect(result.tables[0]?.rows[0]).toEqual(["2", "pcs", "Paper", "350.00", "7000.00"])
+		expect(result.warnings.join(" ")).toMatch(/line-item amount does not match/)
+	})
+
+	it("warns about ambiguous numeric OCR without replacing O with zero", () => {
+		const raw = printedInvoice()
+		raw.lines.find(item => item.text === "350.00")!.text = "35O.OO"
+		const result = parsePaddleOcrResult(raw, "invoices")
+		expect(result.tables[0]?.rows[0]?.[3]).toBe("35O.OO")
+		expect(result.warnings.join(" ")).toMatch(
+			/numeric line-item cells contain ambiguous characters/
+		)
+	})
+
+	it("does not reinterpret a percentage in an amount column as a currency amount", () => {
+		const result = parsePaddleOcrResult(
+			response([
+				line("Description", 80, 100, 240),
+				line("Qty", 470, 100, 50),
+				line("Unit price", 620, 100, 170),
+				line("VAT", 1000, 100, 100),
+				line("Amount", 1320, 100, 140),
+				line("Paper", 80, 180, 200),
+				line("2", 480, 180, 20),
+				line("350.00", 650, 180, 120),
+				line("12%", 1020, 180, 50),
+				line("784.00", 1330, 180, 120),
+			]),
+			"invoices"
+		)
+		expect(result.tables[0]?.rows[0]).toEqual(["Paper", "2", "350.00", "12%", "784.00"])
+		expect(result.warnings.join(" ")).toMatch(/percentage was recognized under an amount column/)
+	})
+
+	// Actual Paddle text and quadrilaterals from the same synthetic six-row camera
+	// fixture encoded at two JPEG qualities. No image or customer record is stored.
+	it.each(["95", "85"])(
+		"keeps dense Discount and Amount headings separate in the quality%s camera layout",
+		quality => {
+			const raw = JSON.parse(
+				readFileSync(join(__dirname, "fixtures", `printed-dense-quality${quality}.json`), "utf8")
+			) as PaddleOcrResponse
+			const original = structuredClone(raw)
+			const result = parsePaddleOcrResult(raw, "invoices")
+			expect(result.fields.invoice_number?.value).toBe("TEST-2026-FAST")
+			expect(result.fields.invoice_document_type?.value).toBe("sales_invoice")
+			expect(result.tables[0]?.headers).toEqual([
+				"Description",
+				"Quantity",
+				"Unit",
+				"Unit price",
+				"Discount amount",
+				"Amount",
+			])
+			expect(result.tables[0]?.rows).toHaveLength(6)
+			expect(result.tables[0]?.rows[0]).toEqual([
+				"P001 A4 Paper",
+				"2",
+				"box",
+				"350.00",
+				"0%",
+				"700.00",
+			])
+			expect(result.tables[0]?.rows[2]).toEqual([
+				"P003 Ruled Notebook",
+				"3",
+				"pcs",
+				"65.00",
+				"10%",
+				"175.50",
+			])
+			expect(result.tables[0]?.rows.map(row => row.at(-1))).toEqual([
+				"700.00",
+				"102.00",
+				"175.50",
+				"125.00",
+				"120.00",
+				"320.00",
+			])
+			expect(result.warnings.join(" ")).toMatch(/percentage was recognized under an amount column/)
+			expect(raw).toEqual(original)
+		}
+	)
+
+	it("still combines word-spaced Discount Amount headings within a single column", () => {
+		const result = parsePaddleOcrResult(
+			response([
+				line("Description", 100, 100, 200),
+				line("Qty", 700, 100, 60),
+				line("Unit", 900, 100, 60),
+				line("Price", 970, 100, 70),
+				line("Discount", 1100, 100, 110),
+				line("Amount", 1220, 100, 95),
+				line("Total", 1370, 100, 100),
+				line("Paper", 100, 180, 150),
+				line("2", 700, 180, 30),
+				line("350.00", 940, 180, 100),
+				line("70.00", 1140, 180, 100),
+				line("630.00", 1370, 180, 100),
+			]),
+			"invoices"
+		)
+		expect(result.tables[0]).toEqual({
+			headers: ["Description", "Quantity", "Unit price", "Discount amount", "Amount"],
+			rows: [["Paper", "2", "350.00", "70.00", "630.00"]],
+		})
+	})
+
+	it.each(["SALESINVOICE NO: INV-0042", "SERVICEINVOICE#INV-0042", "PURCHASEINVOICE No. INV-0042"])(
+		"recognizes only fixed joined invoice label words in %s",
+		heading => {
+			const result = parsePaddleOcrResult(response([line(heading, 100, 100, 900)]), "invoices")
+			expect(result.fields.invoice_number?.value).toBe("INV-0042")
+			if (!heading.startsWith("PURCHASE"))
+				expect(result.fields.invoice_document_type?.value).toBe(
+					heading.startsWith("SALES") ? "sales_invoice" : "service_invoice"
+				)
+		}
+	)
+
+	it.each(["SalesInvoice Notebook", "Reference: SALESINVOICE NO: INV-0042"])(
+		"does not treat unrelated or unanchored joined invoice text as a label: %s",
+		text => {
+			const result = parsePaddleOcrResult(response([line(text, 100, 100, 900)]), "invoices")
+			expect(result.fields.invoice_number?.value).toBeUndefined()
+			expect(result.fields.invoice_document_type?.value).toBeUndefined()
+		}
+	)
+
 	it("reads each explicit metadata label when OCR returns several fields in one box", () => {
 		const result = parsePaddleOcrResult(
 			response([
@@ -706,6 +960,15 @@ describe("PaddleOCR invoice extraction", () => {
 		expect(result.tables[0]?.rows[0]).toEqual(["", "pcs", "Paper", "350.00", "700.00"])
 	})
 
+	it("keeps an item named Service with UOM Unit instead of mistaking it for repeated headings", () => {
+		const raw = printedInvoice()
+		raw.lines.find(item => item.text === "Paper")!.text = "Service"
+		raw.lines.find(item => item.text === "pcs")!.text = "Unit"
+		const result = parsePaddleOcrResult(raw, "invoices")
+		expect(result.tables[0]?.rows).toHaveLength(2)
+		expect(result.tables[0]?.rows[0]).toEqual(["2", "Unit", "Service", "350.00", "700.00"])
+	})
+
 	it("warns on an individual low-confidence line item even when metadata confidence is high", () => {
 		const raw = printedInvoice()
 		raw.lines.find(item => item.text === "350.00")!.confidence = 0.31
@@ -824,8 +1087,8 @@ describe("PaddleOCR invoice extraction", () => {
 					headers: ["Description", "Unit", "Quantity", "Unit price", "Amount"],
 					rows: [
 						service
-						? ["DEMO-SERVICE", "PCS", "10", "150.00", "1,500.00"]
-						: ["TEST Office Supply", "piece", "1", "850.00", "850.00"],
+							? ["DEMO-SERVICE", "PCS", "10", "150.00", "1,500.00"]
+							: ["TEST Office Supply", "piece", "1", "850.00", "850.00"],
 					],
 				},
 			])

@@ -19,6 +19,7 @@ import {
 	OCR_UPLOAD_MAX_PER_OWNER,
 	OCR_UPLOAD_MAX_UPLOADS,
 	OCR_UPLOAD_MIME_TYPES,
+	OCR_UPLOAD_SOCKET_PARTS_PER_FRAME,
 	OCR_UPLOAD_TTL_MS,
 	type OcrUploadMetadata,
 	type OcrUploadTicket,
@@ -199,6 +200,43 @@ export class OcrUploadService implements OnModuleInit, OnModuleDestroy {
 		} finally {
 			decoded.fill(0)
 		}
+	}
+
+	/** A bounded socket frame fills the same bitmap used by the HTTP fallback. */
+	putBinaryParts(owner: OcrUploadOwner, id: string, index: number, bytes: Buffer) {
+		const upload = this.owned(owner, id)
+		if (upload.processing) throw new ConflictException("The OCR upload is already processing.")
+		if (
+			!Number.isSafeInteger(index) ||
+			index < 0 ||
+			index >= upload.parts.length ||
+			index % OCR_UPLOAD_SOCKET_PARTS_PER_FRAME !== 0 ||
+			!Buffer.isBuffer(bytes)
+		)
+			throw new BadRequestException("Invalid OCR scan frame.")
+		const offset = index * OCR_UPLOAD_CHUNK_BYTES
+		const expected = Math.min(
+			OCR_UPLOAD_CHUNK_BYTES * OCR_UPLOAD_SOCKET_PARTS_PER_FRAME,
+			upload.metadata.size - offset
+		)
+		if (bytes.length !== expected) throw new BadRequestException("Invalid OCR scan frame length.")
+		// Validate the whole frame before modifying any byte, including partial
+		// overlap after a dropped connection and an HTTP/socket retry.
+		for (let position = 0; position < bytes.length; position += OCR_UPLOAD_CHUNK_BYTES) {
+			const part = index + position / OCR_UPLOAD_CHUNK_BYTES
+			const current = bytes.subarray(position, position + OCR_UPLOAD_CHUNK_BYTES)
+			if (
+				upload.parts[part] &&
+				!upload.buffer
+					.subarray(offset + position, offset + position + current.length)
+					.equals(current)
+			)
+				throw new ConflictException("This OCR upload part already contains different bytes.")
+		}
+		bytes.copy(upload.buffer, offset)
+		for (let position = 0; position < bytes.length; position += OCR_UPLOAD_CHUNK_BYTES)
+			upload.parts[index + position / OCR_UPLOAD_CHUNK_BYTES] = 1
+		return { received: true }
 	}
 
 	cancel(owner: OcrUploadOwner, id: string) {

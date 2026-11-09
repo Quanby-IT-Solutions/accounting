@@ -10,6 +10,7 @@ import { createHash } from "node:crypto"
 import {
 	OCR_UPLOAD_CHUNK_BYTES,
 	OCR_UPLOAD_MAX_FILE_BYTES,
+	OCR_UPLOAD_SOCKET_PARTS_PER_FRAME,
 	OCR_UPLOAD_TTL_MS,
 } from "@repo/contracts"
 
@@ -97,6 +98,90 @@ describe("OcrUploadService original-byte transport", () => {
 			expect(analyze.mock.calls[0]?.[3]).toBe(ticket.uploadId)
 		}
 	)
+
+	it("reassembles binary frames and HTTP retries through the same original-byte bitmap", async () => {
+		const ticket = service.create(owner, metadata())
+		const frameBytes = OCR_UPLOAD_SOCKET_PARTS_PER_FRAME * OCR_UPLOAD_CHUNK_BYTES
+		service.putPart(owner, ticket.uploadId, 0, { data: png.subarray(0, 3072).toString("base64") })
+		for (let offset = frameBytes; offset < png.length; offset += frameBytes)
+			service.putBinaryParts(
+				owner,
+				ticket.uploadId,
+				offset / 3072,
+				png.subarray(offset, offset + frameBytes)
+			)
+		service.putBinaryParts(owner, ticket.uploadId, 0, png.subarray(0, frameBytes))
+		// A lost acknowledgement can safely replay the same binary or HTTP part.
+		service.putBinaryParts(owner, ticket.uploadId, 0, png.subarray(0, frameBytes))
+		service.putPart(owner, ticket.uploadId, 2, {
+			data: png.subarray(6144, 9216).toString("base64"),
+		})
+		analyze.mockImplementation((file: Express.Multer.File) => {
+			expect(file.buffer.equals(png)).toBe(true)
+			return { exact: true }
+		})
+		await expect(service.process(owner, ticket.uploadId, {})).resolves.toEqual({ exact: true })
+		expect(analyze).toHaveBeenCalledTimes(1)
+	})
+
+	it("rejects a conflicting binary frame atomically without replacing prior bytes or filling new parts", () => {
+		const ticket = service.create(owner, metadata())
+		service.putPart(owner, ticket.uploadId, 2, {
+			data: png.subarray(6144, 9216).toString("base64"),
+		})
+		const wrong = Buffer.from(png.subarray(0, 12288))
+		wrong[6144] = wrong[6144]! ^ 1
+		expect(() => service.putBinaryParts(owner, ticket.uploadId, 0, wrong)).toThrow(
+			ConflictException
+		)
+		const stored = (service as any).uploads.get(ticket.uploadId)
+		expect(stored.parts[0]).toBe(0)
+		expect(stored.parts[1]).toBe(0)
+		expect(stored.parts[2]).toBe(1)
+		expect(stored.buffer.subarray(6144, 9216).equals(png.subarray(6144, 9216))).toBe(true)
+	})
+
+	it.each([
+		[-1, Buffer.alloc(12288)],
+		[1, Buffer.alloc(12288)],
+		[0.5, Buffer.alloc(12288)],
+		[32, Buffer.alloc(12288)],
+		[0, Buffer.alloc(12287)],
+		[0, Buffer.alloc(12289)],
+		[24, Buffer.alloc(12288)],
+	])("bounds binary frame alignment, length and final remainder (%s)", (index, bytes) => {
+		const ticket = service.create(owner, metadata())
+		expect(() =>
+			service.putBinaryParts(owner, ticket.uploadId, index as number, bytes as Buffer)
+		).toThrow(BadRequestException)
+	})
+
+	it.each([
+		{ ...owner, userId: "other-user" },
+		{ ...owner, sessionId: "other-session" },
+		{ ...owner, companyId: "other-company" },
+	])("protects binary frames with all three owner dimensions (%j)", foreign => {
+		const ticket = service.create(owner, metadata())
+		expect(() =>
+			service.putBinaryParts(foreign, ticket.uploadId, 0, png.subarray(0, 12288))
+		).toThrow(NotFoundException)
+	})
+
+	it("does not allow binary frames to mutate a processing upload", async () => {
+		const ticket = complete()
+		let finish!: (value: unknown) => void
+		analyze.mockReturnValue(
+			new Promise(resolve => {
+				finish = resolve
+			})
+		)
+		const pending = service.process(owner, ticket.uploadId, {})
+		expect(() => service.putBinaryParts(owner, ticket.uploadId, 0, png.subarray(0, 12288))).toThrow(
+			ConflictException
+		)
+		finish({ done: true })
+		await pending
+	})
 
 	it.each([
 		{ documentType: "anything" },

@@ -337,7 +337,7 @@ test("JPEG capture starts at the worker useful resolution, preserves aspect rati
 					getContext: () => ({ drawImage() {} }),
 					toBlob(callback, mime, quality) {
 						assert.equal(mime, "image/jpeg")
-						assert.equal(quality, 0.95)
+						assert.equal(quality, 0.9)
 						callback(new Blob(["jpeg"], { type: mime }))
 					},
 				}),
@@ -499,8 +499,8 @@ test("capture preserves dimensions before bounded compression and rejects persis
 			const image = await capture
 			assert.ok(image.size <= 5 * 1024 * 1024)
 			assert.deepEqual(encodings, [
-				{ width: 2500, height: 1875, quality: 0.95 },
 				{ width: 2500, height: 1875, quality: 0.9 },
+				{ width: 2500, height: 1875, quality: 0.85 },
 			])
 		}
 	}

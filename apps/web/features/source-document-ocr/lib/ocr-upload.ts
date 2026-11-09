@@ -9,6 +9,7 @@ import {
 
 import type { SourceDocumentOcrType } from "../components/source-document-ocr-dialog"
 import { ocrErrorMessage, validateOcrFile } from "./ocr-client"
+import { streamOcrUpload } from "./ocr-stream"
 
 const MAX_REQUEST_BODY_BYTES = 4266
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -175,6 +176,14 @@ export async function uploadOcrDocument(
 		id = uploadId(rawTicket)
 		const ticket = validateTicket(rawTicket, bytes.length)
 		const path = `${OCR_UPLOAD_BASE_PATH}/${ticket.uploadId}`
+		let highestPercent = 0
+		const transferred = (completedBytes: number) => {
+			highestPercent = Math.max(highestPercent, Math.floor((completedBytes / bytes.length) * 100))
+			progress({ phase: "uploading", percent: highestPercent })
+		}
+		const streamed = await abortable(controller.signal, () =>
+			streamOcrUpload(ticket, bytes, controller.signal, transferred)
+		)
 		let nextPart = 0,
 			completedBytes = 0
 		let failure: unknown
@@ -194,10 +203,7 @@ export async function uploadOcrDocument(
 					)
 					controller.signal.throwIfAborted()
 					completedBytes += part.byteLength
-					progress({
-						phase: "uploading",
-						percent: Math.floor((completedBytes / bytes.length) * 100),
-					})
+					transferred(completedBytes)
 				}
 			} catch (error) {
 				if (!controller.signal.aborted) {
@@ -207,9 +213,10 @@ export async function uploadOcrDocument(
 				throw error
 			}
 		}
-		await Promise.allSettled(
-			Array.from({ length: Math.min(OCR_UPLOAD_CONCURRENCY, ticket.totalParts) }, worker)
-		)
+		if (!streamed)
+			await Promise.allSettled(
+				Array.from({ length: Math.min(OCR_UPLOAD_CONCURRENCY, ticket.totalParts) }, worker)
+			)
 		if (failure) throw failure
 		controller.signal.throwIfAborted()
 		progress({ phase: "reading", percent: 100 })

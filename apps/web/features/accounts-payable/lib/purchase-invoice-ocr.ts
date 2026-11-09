@@ -2,6 +2,7 @@ import {
 	INVOICE_OCR_FIELD_ALIASES,
 	invoiceOcrAmountMismatch,
 	invoiceOcrField,
+	invoiceOcrLineReviewMessages,
 	invoiceOcrLines,
 	invoiceOcrTotals,
 	normalizeInvoiceOcrDate,
@@ -50,6 +51,7 @@ export function normalizePurchaseInvoiceOcr(input: InvoiceOcrInput) {
 		: null
 	return {
 		sourceAmounts,
+		lineReviewMessages: invoiceOcrLineReviewMessages(input, true),
 		invoiceNo: invoiceOcrField(input, ...INVOICE_OCR_FIELD_ALIASES.invoice_number),
 		invoiceDate: normalizeInvoiceOcrDate(rawDate),
 		dateNeedsReview: Boolean(rawDate && !normalizeInvoiceOcrDate(rawDate)),

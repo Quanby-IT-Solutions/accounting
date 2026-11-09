@@ -1004,6 +1004,7 @@ export default function SalesInvoicePage() {
 		setOcrNeedsTaxReview(missingTax)
 		setOcrReview(
 			[
+				...extracted.lineReviewMessages,
 				!extracted.documentType && allowedDocumentTypes.length > 1
 					? "Select the invoice type; the source heading was missing or ambiguous."
 					: "",

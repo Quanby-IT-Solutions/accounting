@@ -547,6 +547,7 @@ export default function AccountsPayablePage() {
 		else if (!keepCurrent) setSupplierInvoiceFile(null)
 		setOcrReview(
 			[
+				...extracted.lineReviewMessages,
 				!supplier
 					? "Confirm the matching supplier before saving. The scanned supplier identity is shown below."
 					: "",

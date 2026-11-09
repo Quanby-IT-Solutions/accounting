@@ -2,6 +2,7 @@ import {
 	INVOICE_OCR_FIELD_ALIASES,
 	invoiceOcrAmountMismatch,
 	invoiceOcrField,
+	invoiceOcrLineReviewMessages,
 	invoiceOcrLines,
 	matchInvoiceOcrParty,
 	normalizeInvoiceOcrDate,
@@ -276,6 +277,7 @@ export function normalizeSalesInvoiceOcr(input: SalesInvoiceOcrInput) {
 	const rawDueDate = field(...INVOICE_OCR_FIELD_ALIASES.due_date)
 	return {
 		documentType: invoiceOcrDocumentType(input),
+		lineReviewMessages: invoiceOcrLineReviewMessages(input),
 		salesType: invoiceOcrSalesType(input),
 		customerName: field(...INVOICE_OCR_FIELD_ALIASES.customer_name),
 		customerTin: field(...INVOICE_OCR_FIELD_ALIASES.customer_tin),

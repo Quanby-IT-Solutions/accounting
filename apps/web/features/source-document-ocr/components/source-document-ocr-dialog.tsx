@@ -24,6 +24,7 @@ import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { Textarea } from "@/core/components/ui/textarea"
 
+import { invoiceOcrLineReviewMessages } from "../lib/invoice-ocr-mapping"
 import {
 	captureCameraFrame,
 	createCameraFrameSampler,
@@ -36,7 +37,7 @@ import {
 	isOcrResult,
 	validateOcrFile,
 } from "../lib/ocr-client"
-import { uploadOcrDocument, type OcrUploadProgress } from "../lib/ocr-upload"
+import { uploadOcrDocument } from "../lib/ocr-upload"
 
 export type SourceDocumentOcrType =
 	"invoices" | "purchase-invoices" | "receipts" | "bank-statements" | "time-sheets"
@@ -111,18 +112,21 @@ function isReadableCameraInvoice(result: SourceDocumentOcrResult) {
 	)
 }
 
-async function readOcrDocument(
-	type: SourceDocumentOcrType,
-	file: File,
-	signal: AbortSignal,
-	onProgress?: (progress: OcrUploadProgress) => void
-) {
-	const payload = await uploadOcrDocument(type, file, signal, onProgress)
+async function readOcrDocument(type: SourceDocumentOcrType, file: File, signal: AbortSignal) {
+	const payload = await uploadOcrDocument(type, file, signal)
 	if (!isOcrResult(payload) || payload.documentType !== type)
 		throw new Error(
 			"The recognition service returned an incomplete result. Please scan the invoice again."
 		)
-	return payload
+	return {
+		...payload,
+		warnings: [
+			...new Set([
+				...payload.warnings,
+				...invoiceOcrLineReviewMessages(payload, type === "purchase-invoices"),
+			]),
+		],
+	}
 }
 
 export function SourceDocumentOcrDialog({
@@ -136,7 +140,6 @@ export function SourceDocumentOcrDialog({
 	const [previewUrl, setPreviewUrl] = useState<string | null>(null)
 	const [result, setResult] = useState<SourceDocumentOcrResult | null>(null)
 	const [isLoading, setIsLoading] = useState(false)
-	const [uploadProgress, setUploadProgress] = useState<OcrUploadProgress | null>(null)
 	const [error, setError] = useState<string | null>(null)
 	const [isCameraOpen, setIsCameraOpen] = useState(false)
 	const [cameraView, setCameraView] = useState(false)
@@ -160,7 +163,6 @@ export function SourceDocumentOcrDialog({
 	const supportsCamera = type === "invoices" || type === "purchase-invoices"
 
 	const cancelScan = useCallback(() => {
-		setUploadProgress(null)
 		revisionRef.current += 1
 		liveScannerRef.current?.stop()
 		liveScannerRef.current = null
@@ -320,16 +322,11 @@ export function SourceDocumentOcrDialog({
 			scanner = startLiveCameraScanner({
 				sample: createCameraFrameSampler(video),
 				capture: attempt => captureCameraFrame(video, attempt),
-				recognize: (image, signal) =>
-					readOcrDocument(type, image, signal, progress => {
-						if (openRef.current && revision === revisionRef.current && !signal.aborted)
-							setUploadProgress(progress)
-					}),
+				recognize: (image, signal) => readOcrDocument(type, image, signal),
 				onStatus: status => {
 					if (!openRef.current || revision !== revisionRef.current) return
 					setCameraStatus(status)
 					setIsLoading(status.phase === "reading")
-					if (status.phase !== "reading") setUploadProgress(null)
 				},
 				onError: (caught, willRetry) => {
 					if (!openRef.current || revision !== revisionRef.current) return
@@ -372,10 +369,8 @@ export function SourceDocumentOcrDialog({
 		return result ? invoiceOcrReviewFields(result, type) : []
 	}, [result, type])
 	const hasData = !!result && containsOcrData(result)
-	const processingMessage =
-		uploadProgress?.phase === "uploading"
-			? `Uploading invoice ${uploadProgress.percent}%…`
-			: "Reading invoice…"
+	const processingMessage = "Scanning invoice…"
+	const processingDetail = "Reading names, line items, and totals."
 
 	async function analyzeDocument(documentFile: File | null = file) {
 		if (!documentFile) {
@@ -401,10 +396,7 @@ export function SourceDocumentOcrDialog({
 		setError(null)
 		setResult(null)
 		try {
-			const payload = await readOcrDocument(type, documentFile, controller.signal, progress => {
-				if (openRef.current && revision === revisionRef.current && !controller.signal.aborted)
-					setUploadProgress(progress)
-			})
+			const payload = await readOcrDocument(type, documentFile, controller.signal)
 			if (openRef.current && !controller.signal.aborted && revision === revisionRef.current) {
 				acceptResult(payload, documentFile, performance.now() - started)
 			}
@@ -427,7 +419,6 @@ export function SourceDocumentOcrDialog({
 			window.clearTimeout(timeout)
 			if (revision === revisionRef.current) {
 				setIsLoading(false)
-				setUploadProgress(null)
 				requestRef.current = null
 			}
 		}
@@ -675,7 +666,7 @@ export function SourceDocumentOcrDialog({
 										{isCapturing ? "Capturing invoice…" : processingMessage}
 									</p>
 									<p className="max-w-xs text-sm text-white/80">
-										Looking for names, invoice details, line items and totals.
+										{isCapturing ? "Keep the full page in view." : processingDetail}
 									</p>
 								</div>
 							) : null}
@@ -692,7 +683,7 @@ export function SourceDocumentOcrDialog({
 									(isCapturing
 										? "Capturing a clear photo…"
 										: isLoading
-											? `${processingMessage} You can capture again or upload another page.`
+											? processingDetail
 											: cameraStatus?.message || "Ready to scan.")}
 							</div>
 							{isCameraOpen && result ? (
@@ -781,8 +772,7 @@ export function SourceDocumentOcrDialog({
 											{processingMessage}
 										</div>
 										<p className="text-muted-foreground mt-3 text-xs leading-relaxed">
-											Looking for invoice details, line items and amounts. You can cancel or choose
-											another file.
+											{processingDetail} You can cancel or choose another file.
 										</p>
 									</div>
 								) : null}

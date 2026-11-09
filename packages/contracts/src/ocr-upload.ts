@@ -7,6 +7,10 @@ export const OCR_UPLOAD_TTL_MS = 5 * 60 * 1000
 export const OCR_UPLOAD_MAX_BUFFERED_BYTES = 32 * 1024 * 1024
 export const OCR_UPLOAD_MAX_UPLOADS = 32
 export const OCR_UPLOAD_MAX_PER_OWNER = 2
+export const OCR_UPLOAD_SOCKET_NAMESPACE = "/ocr"
+export const OCR_UPLOAD_SOCKET_READY_EVENT = "ocr.ready"
+export const OCR_UPLOAD_SOCKET_PART_EVENT = "ocr:part"
+export const OCR_UPLOAD_SOCKET_PARTS_PER_FRAME = 4
 
 export const OCR_UPLOAD_MIME_TYPES = [
 	"image/jpeg",
