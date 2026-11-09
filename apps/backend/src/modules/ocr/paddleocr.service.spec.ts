@@ -5,6 +5,8 @@ import {
 	Logger,
 	PayloadTooLargeException,
 	ServiceUnavailableException,
+	UnprocessableEntityException,
+	UnsupportedMediaTypeException,
 } from "@nestjs/common"
 import { MODULE_METADATA } from "@nestjs/common/constants"
 import type { ConfigService } from "@nestjs/config"
@@ -237,9 +239,9 @@ describe("PaddleOcrService", () => {
 
 	it.each([
 		[400, BadRequestException],
-		[413, BadRequestException],
-		[415, BadRequestException],
-		[422, BadRequestException],
+		[413, PayloadTooLargeException],
+		[415, UnsupportedMediaTypeException],
+		[422, UnprocessableEntityException],
 		[401, ServiceUnavailableException],
 		[403, ServiceUnavailableException],
 		[408, GatewayTimeoutException],
@@ -257,6 +259,110 @@ describe("PaddleOcrService", () => {
 		expect(error).toBeInstanceOf(ErrorType)
 		expect((error as Error).message).not.toContain("private invoice")
 		expect(parser).not.toHaveBeenCalled()
+	})
+
+	it("preserves processing-size failures for a small upload whose decoded image is too large", async () => {
+		fetchMock.mockResolvedValue(
+			Response.json({ detail: "private invoice dimensions" }, { status: 413 })
+		)
+		const error = await service()
+			.analyze(pngFile(), "invoices")
+			.catch(reason => reason)
+		expect(error).toBeInstanceOf(PayloadTooLargeException)
+		expect(error.getStatus()).toBe(413)
+		expect(error.getResponse()).toEqual({
+			statusCode: 413,
+			code: "OCR_PROCESSING_SIZE_EXCEEDED",
+			message: expect.stringContaining("fewer pixels"),
+		})
+		expect(JSON.stringify(error.getResponse())).not.toContain("private invoice")
+		expect(parser).not.toHaveBeenCalled()
+	})
+
+	it.each([
+		{ detail: "No readable text was found. Upload a clearer image." },
+		{ code: "no_readable_text", detail: "private OCR text and native diagnostics" },
+	])("returns a safe readable-text error for worker failure %j", async payload => {
+		fetchMock.mockResolvedValue(Response.json(payload, { status: 422 }))
+		const error = await service()
+			.analyze(pngFile(), "invoices")
+			.catch(reason => reason)
+		expect(error).toBeInstanceOf(UnprocessableEntityException)
+		expect(error.getResponse()).toEqual({
+			statusCode: 422,
+			code: "OCR_NO_READABLE_TEXT",
+			message: expect.stringContaining("No readable text was found"),
+		})
+		expect(JSON.stringify(error.getResponse())).not.toContain("private OCR")
+		expect(parser).not.toHaveBeenCalled()
+	})
+
+	it.each([
+		{ detail: "Upload a single-page PDF or an image of one invoice." },
+		{ detail: "Upload a single-page image of one invoice." },
+		{ code: "single_page_required", detail: "private document name" },
+	])("explains single-page failures without exposing worker details: %j", async payload => {
+		fetchMock.mockResolvedValue(Response.json(payload, { status: 422 }))
+		const error = await service()
+			.analyze(pngFile(), "invoices")
+			.catch(reason => reason)
+		expect(error.getStatus()).toBe(422)
+		expect(error.getResponse()).toEqual({
+			statusCode: 422,
+			code: "OCR_SINGLE_PAGE_REQUIRED",
+			message: expect.stringContaining("one page at a time"),
+		})
+		expect(JSON.stringify(error.getResponse())).not.toContain("private document")
+	})
+
+	it.each([
+		"{broken json",
+		JSON.stringify({
+			code: "unknown-private-code",
+			detail: "private invoice number and traceback",
+		}),
+		JSON.stringify({ detail: [{ msg: "private form validation details" }] }),
+		JSON.stringify({
+			detail: "No readable text was found. Upload a clearer image. private suffix",
+		}),
+	])("keeps unknown invalid-document errors sanitized", async payload => {
+		fetchMock.mockResolvedValue(new Response(payload, { status: 422 }))
+		const error = await service()
+			.analyze(pngFile(), "invoices")
+			.catch(reason => reason)
+		expect(error.getStatus()).toBe(422)
+		expect(error.getResponse()).toEqual({
+			statusCode: 422,
+			code: "OCR_INVALID_DOCUMENT",
+			message: expect.stringContaining("valid JPEG, PNG, TIFF or unencrypted single-page PDF"),
+		})
+		expect(JSON.stringify(error.getResponse())).not.toContain("private")
+		expect(parser).not.toHaveBeenCalled()
+	})
+
+	it("bounds error bodies and does not trust an oversized failure's code", async () => {
+		const cancel = jest.fn()
+		fetchMock.mockResolvedValue(
+			new Response(
+				new ReadableStream({
+					start(controller) {
+						controller.enqueue(
+							new TextEncoder().encode(
+								JSON.stringify({ code: "no_readable_text", detail: "private".repeat(1000) })
+							)
+						)
+					},
+					cancel,
+				}),
+				{ status: 422 }
+			)
+		)
+		const error = await service()
+			.analyze(pngFile(), "invoices")
+			.catch(reason => reason)
+		expect(error.getResponse()).toMatchObject({ statusCode: 422, code: "OCR_INVALID_DOCUMENT" })
+		expect(cancel).toHaveBeenCalledTimes(1)
+		expect(JSON.stringify(error.getResponse())).not.toContain("private")
 	})
 
 	it("aborts a slow worker within the configured deadline", async () => {
@@ -396,8 +502,13 @@ describe("PaddleOcrService", () => {
 			overallConfidence: 0,
 			warnings: [],
 		})
-		await expect(service().analyze(pngFile(), "invoices")).rejects.toThrow(
-			"No readable text was found"
-		)
+		const error = await service()
+			.analyze(pngFile(), "invoices")
+			.catch(reason => reason)
+		expect(error.getStatus()).toBe(422)
+		expect(error.getResponse()).toMatchObject({
+			code: "OCR_NO_READABLE_TEXT",
+			message: expect.stringContaining("No readable text was found"),
+		})
 	})
 })

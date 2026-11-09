@@ -402,6 +402,8 @@ function workspaceFixture({
 	reports = [],
 	records = [],
 	prepare,
+	generate,
+	reportTransition,
 	regime = "non_vat",
 	profileFailures = 0,
 	templateFailures = 0,
@@ -410,6 +412,9 @@ function workspaceFixture({
 } = {}) {
 	const state = hooks()
 	const preparations = [],
+		generations = [],
+		reportActions = [],
+		navigations = [],
 		persisted = [],
 		notices = [],
 		queryInputs = [],
@@ -418,6 +423,8 @@ function workspaceFixture({
 		revoked = [],
 		sourceChecks = []
 	const timers = new Map()
+	let generatingReport = false
+	let pendingReportAction = null
 	let nextTimer = 1,
 		nextBlob = 1
 	class PreviewURL extends URL {
@@ -440,6 +447,24 @@ function workspaceFixture({
 			scheduleRows: [{ atc: "PT010", taxableAmount: "1000.00", taxRate: "3", taxDue: "30.00" }],
 		},
 	})
+	const transitionReport = async (kind, input) => {
+		reportActions.push({ kind, input })
+		pendingReportAction = kind
+		try {
+			const current = reports.find(report => report.id === input.id) ?? generated(input.id)
+			const updated = reportTransition
+				? await reportTransition(kind, input)
+				: {
+						...current,
+						status:
+							kind === "review" ? "reviewed" : kind === "finalize" ? "finalized" : "submitted",
+					}
+			reports = reports.map(report => (report.id === updated.id ? updated : report))
+			return updated
+		} finally {
+			pendingReportAction = null
+		}
+	}
 	const model = { ...realModel, validateBir2551QForm: () => ({}) }
 	const component = load(
 		"apps/web/app/(site)/(workspace)/accounting/bir-forms/2551q-workspace.tsx",
@@ -477,6 +502,38 @@ function workspaceFixture({
 				getBirFormCatalogEntry: () => ({ title: "BIR Form 2551Q", formNo: "2551Q" }),
 			},
 			"@/features/bir-compliance/api/use-bir-compliance": {
+				useReviewBirReportMutation: () => ({
+					isPending: pendingReportAction === "review",
+					mutateAsync: input => transitionReport("review", input),
+				}),
+				useFinalizeBirReportMutation: () => ({
+					isPending: pendingReportAction === "finalize",
+					mutateAsync: input => transitionReport("finalize", input),
+				}),
+				useSetBirReportStatusMutation: () => ({
+					isPending: pendingReportAction === "submitted",
+					mutateAsync: input => transitionReport("submitted", input),
+				}),
+				useGenerateBirReportMutation() {
+					return {
+						isPending: generatingReport,
+						async mutateAsync(input) {
+							generations.push(input)
+							generatingReport = true
+							try {
+								return generate
+									? await generate(input)
+									: generated(
+											71,
+											Number(input.periodStart.slice(0, 4)),
+											Math.ceil(Number(input.periodStart.slice(5, 7)) / 3)
+										)
+							} finally {
+								generatingReport = false
+							}
+						},
+					}
+				},
 				useBirReportsQuery(input) {
 					queryInputs.push(input)
 					return { data: reports, isPending: false, isError: false, isFetching: false }
@@ -548,6 +605,7 @@ function workspaceFixture({
 			URL: PreviewURL,
 			crypto: { randomUUID: () => "test-form-reference" },
 			window: {
+				location: { assign: value => navigations.push(value) },
 				setTimeout(callback) {
 					const id = nextTimer++
 					timers.set(id, callback)
@@ -587,6 +645,9 @@ function workspaceFixture({
 		flush: state.flush,
 		runTimers,
 		preparations,
+		generations,
+		reportActions,
+		navigations,
 		persisted,
 		notices,
 		queryInputs,
@@ -713,7 +774,7 @@ test("the modal loads the chosen existing report with its exact period and creat
 	assert.equal(f.persisted.length, 0)
 })
 
-test("a quarter with no eligible report links to BIR Reports and cannot invent a source", async () => {
+test("a quarter with no eligible report generates only through an explicit protected action, then loads its exact snapshot", async () => {
 	const f = workspaceFixture({
 		reports: [
 			generated(31, 2026, 2),
@@ -721,13 +782,139 @@ test("a quarter with no eligible report links to BIR Reports and cannot invent a
 			{ ...generated(33), branchId: 5 },
 		],
 	})
-	const view = await openCreate(f)
+	let view = await openCreate(f)
 	assert.match(view.html, /No consolidated 2551Q report has been generated for this quarter/)
-	assert.match(view.html, /href="\/accounting\/bir-reports"/)
+	assert.doesNotMatch(
+		view.html,
+		/accounting\/bir-reports|Open BIR Reports|Generate.*in BIR Reports/
+	)
 	assert.equal(loadButton(view.tree).props.disabled, true)
+	assert.equal(button(view.tree, "Generate report").props.disabled, false)
+	assert.equal(f.generations.length, 0)
 	assert.equal(f.preparations.length, 0)
 	assert.equal(reportButton(view.tree, 32).props.disabled, true)
 	assert.equal(reportButton(view.tree, 33).props.disabled, true)
+	button(view.tree, "Generate report").props.onClick()
+	await settle()
+	view = f.render()
+	assert.deepEqual(json(f.generations), [
+		{ reportType: "2551Q", periodStart: "2026-07-01", periodEnd: "2026-09-30" },
+	])
+	assert.match(view.html, /BIR 2551Q #71/)
+	assert.equal(loadButton(view.tree).props.disabled, false)
+	assert.equal(modal(view).preparationRequired, true)
+	assert.equal(modal(view).downloadDisabled, true)
+	assert.equal(f.preparations.length, 0)
+	assert.equal(f.persisted.length, 0)
+	loadButton(view.tree).props.onClick()
+	await settle()
+	assert.deepEqual(json(f.preparations), [
+		{ formType: "2551Q", reportRunId: 71, periodStart: "2026-07-01", periodEnd: "2026-09-30" },
+	])
+	assert.equal(modal(f.render()).sourceGenerated, true)
+	assert.equal(f.persisted.length, 0)
+})
+
+test("source generation failure stays visible and permits an explicit unchanged retry", async () => {
+	let attempts = 0
+	const f = workspaceFixture({
+		generate: async () => {
+			if (++attempts === 1) throw new Error("Posted percentage-tax sources need review.")
+			return generated(72)
+		},
+	})
+	let view = await openCreate(f)
+	button(view.tree, "Generate report").props.onClick()
+	await settle()
+	view = f.render()
+	assert.match(view.html, /Posted percentage-tax sources need review/)
+	assert.match(view.html, /Review Tax Configuration/)
+	assert.equal(loadButton(view.tree).props.disabled, true)
+	assert.equal(f.preparations.length, 0)
+	button(view.tree, "Generate report").props.onClick()
+	await settle()
+	view = f.render()
+	assert.doesNotMatch(view.html, /Posted percentage-tax sources need review/)
+	assert.match(view.html, /BIR 2551Q #72/)
+	assert.deepEqual(json(f.generations[1]), json(f.generations[0]))
+	assert.equal(f.persisted.length, 0)
+})
+
+test("invalid or future periods cannot generate a report and VAT workspaces remain read-only", async () => {
+	const f = workspaceFixture()
+	let view = await openCreate(f)
+	for (const year of ["", "202", "2027"]) {
+		byId(view.tree, "percentage-return-year").props.onChange({ target: { value: year } })
+		view = f.render()
+		const action = button(view.tree, "Generate report")
+		assert.equal(action.props.disabled, true)
+		action.props.onClick()
+		await settle()
+		assert.equal(f.generations.length, 0)
+	}
+	const vat = workspaceFixture({ regime: "vat" })
+	view = await vat.mount()
+	assert.equal(button(view.tree, "Create BIR Form 2551Q").props.disabled, true)
+	button(view.tree, "Create BIR Form 2551Q").props.onClick()
+	view = vat.render()
+	assert.equal(button(view.tree, "Generate report"), undefined)
+	assert.equal(vat.generations.length, 0)
+})
+
+test("generation rejects foreign, wrong-period, branch and voided report responses", async () => {
+	for (const patch of [
+		{ companyId: "other-company" },
+		{ periodStart: "2026-04-01", periodEnd: "2026-06-30" },
+		{ branchId: 5 },
+		{ status: "voided" },
+		{ reportType: "2550Q" },
+	]) {
+		const f = workspaceFixture({ generate: async () => ({ ...generated(73), ...patch }) })
+		const view = await openCreate(f)
+		button(view.tree, "Generate report").props.onClick()
+		await settle()
+		const next = f.render()
+		assert.match(next.html, /does not match this company/)
+		assert.doesNotMatch(next.html, /BIR 2551Q #73/)
+		assert.equal(loadButton(next.tree).props.disabled, true)
+		assert.equal(f.preparations.length, 0)
+		assert.equal(f.persisted.length, 0)
+	}
+})
+
+test("period changes and modal close ignore late generation responses and prevent duplicate in-flight clicks", async () => {
+	for (const action of ["period", "close"]) {
+		let resolve
+		const pending = new Promise(done => {
+			resolve = done
+		})
+		const f = workspaceFixture({ generate: () => pending })
+		let view = await openCreate(f)
+		const generate = button(view.tree, "Generate report")
+		generate.props.onClick()
+		generate.props.onClick()
+		assert.equal(f.generations.length, 1)
+		view = f.render()
+		assert.equal(button(view.tree, "Generating report…").props.disabled, true)
+		if (action === "period") select(view.tree, "percentage-return-quarter").props.onValueChange("2")
+		else modal(view).onOpenChange(false)
+		resolve(generated(74))
+		await settle()
+		view = f.render()
+		assert.doesNotMatch(view.html, /BIR 2551Q #74/)
+		assert.equal(f.preparations.length, 0)
+		assert.equal(f.persisted.length, 0)
+		assert.equal(modal(view).preparationRequired, true)
+	}
+})
+
+test("the report register excludes cached records from another company", async () => {
+	const f = workspaceFixture({
+		reports: [generated(31), { ...generated(99), companyId: "other-company" }],
+	})
+	const view = await f.mount()
+	assert.match(view.html, /BIR 2551Q #31/)
+	assert.doesNotMatch(view.html, /BIR 2551Q #99/)
 })
 
 test("changing an unsaved quarter clears its loaded snapshot and manual amounts while the table remains unchanged", async () => {
@@ -948,4 +1135,126 @@ test("a failed company-profile read blocks Create and retries without claiming t
 	await f.flush()
 	view = f.render()
 	assert.equal(button(view.tree, "Create BIR Form 2551Q").props.disabled, false)
+})
+
+function reportAction(tree, id, label) {
+	const row = elements(
+		tree,
+		node => node.type === "tr" && text(node).startsWith(`BIR 2551Q #${id}`)
+	)[0]
+	return row ? button(row, label) : undefined
+}
+
+test("2551Q rows keep review, finalize and actual-submission actions explicit and open payment drafts from exact finalized reports", async () => {
+	const f = workspaceFixture({
+		reports: [
+			generated(80, 2026, 3, "draft"),
+			generated(81),
+			generated(82, 2026, 3, "reviewed"),
+			generated(83, 2026, 3, "finalized"),
+			generated(84, 2026, 3, "submitted"),
+			generated(85, 2026, 3, "voided"),
+		],
+	})
+	let view = await f.mount()
+	assert.equal(f.reportActions.length, 0)
+	assert.equal(f.navigations.length, 0)
+	for (const id of [80, 81]) assert.ok(reportAction(view.tree, id, "Review"))
+	assert.ok(reportAction(view.tree, 82, "Finalize"))
+	assert.ok(reportAction(view.tree, 83, "Mark Submitted"))
+	assert.ok(reportAction(view.tree, 83, "Create payment form"))
+	assert.ok(reportAction(view.tree, 84, "Create payment form"))
+	assert.equal(reportAction(view.tree, 81, "Create payment form"), undefined)
+	assert.equal(reportAction(view.tree, 85, "Review"), undefined)
+	assert.equal(reportAction(view.tree, 85, "Create payment form"), undefined)
+	assert.ok(reportAction(view.tree, 81, "Open form"))
+	for (const [id, label] of [
+		[80, "Review"],
+		[81, "Review"],
+		[82, "Finalize"],
+		[83, "Mark Submitted"],
+	]) {
+		reportAction(view.tree, id, label).props.onClick()
+		await settle()
+		view = f.render()
+	}
+	assert.deepEqual(json(f.reportActions), [
+		{ kind: "review", input: { id: 80 } },
+		{ kind: "review", input: { id: 81 } },
+		{ kind: "finalize", input: { id: 82 } },
+		{ kind: "submitted", input: { id: 83, status: "submitted" } },
+	])
+	assert.equal(reportAction(view.tree, 80, "Review"), undefined)
+	assert.ok(reportAction(view.tree, 80, "Finalize"))
+	assert.ok(reportAction(view.tree, 82, "Mark Submitted"))
+	assert.equal(reportAction(view.tree, 83, "Mark Submitted"), undefined)
+	reportAction(view.tree, 84, "Create payment form").props.onClick()
+	assert.deepEqual(f.navigations, ["/accounting/bir-forms/0605?reportRunId=84"])
+	assert.equal(f.persisted.length, 0)
+	assert.equal(f.preparations.length, 0)
+	assert.equal(f.generations.length, 0)
+})
+
+test("report lifecycle controls share a pending guard and show rejected transitions without changing saved status", async () => {
+	let reject
+	const pending = new Promise((_resolve, fail) => {
+		reject = fail
+	})
+	const f = workspaceFixture({
+		reports: [
+			generated(81),
+			generated(82, 2026, 3, "reviewed"),
+			generated(83, 2026, 3, "finalized"),
+		],
+		reportTransition: () => pending,
+	})
+	let view = await f.mount()
+	const review = reportAction(view.tree, 81, "Review")
+	const finalize = reportAction(view.tree, 82, "Finalize")
+	review.props.onClick()
+	review.props.onClick()
+	finalize.props.onClick()
+	assert.equal(f.reportActions.length, 1)
+	view = f.render()
+	for (const [id, label] of [
+		[81, "Review"],
+		[82, "Finalize"],
+		[83, "Mark Submitted"],
+		[83, "Create payment form"],
+		[81, "Open form"],
+	])
+		assert.equal(reportAction(view.tree, id, label).props.disabled, true)
+	reportAction(view.tree, 83, "Create payment form").props.onClick()
+	assert.equal(f.navigations.length, 0)
+	reject(new Error("Source report has changed. Review the current records."))
+	await settle()
+	view = f.render()
+	assert.match(view.html, /Source report has changed/)
+	assert.equal(reportAction(view.tree, 81, "Review").props.disabled, false)
+	assert.equal(reportAction(view.tree, 81, "Finalize"), undefined)
+	assert.equal(f.reportActions.length, 1)
+	assert.equal(f.persisted.length, 0)
+})
+
+test("foreign and branch reports cannot expose lifecycle or payment actions, and VAT history stays read-only", async () => {
+	for (const regime of ["non_vat", "vat"]) {
+		const f = workspaceFixture({
+			regime,
+			reports: [
+				{ ...generated(90, 2026, 3, "finalized"), companyId: "other-company" },
+				{ ...generated(91, 2026, 3, "finalized"), branchId: 5 },
+				generated(92, 2026, 3, "finalized"),
+			],
+		})
+		const view = await f.mount()
+		assert.equal(reportAction(view.tree, 90, "Create payment form"), undefined)
+		assert.equal(reportAction(view.tree, 91, "Create payment form"), undefined)
+		assert.equal(reportAction(view.tree, 91, "Mark Submitted"), undefined)
+		if (regime === "vat") {
+			assert.equal(reportAction(view.tree, 92, "Create payment form"), undefined)
+			assert.equal(reportAction(view.tree, 92, "Mark Submitted"), undefined)
+		} else assert.ok(reportAction(view.tree, 92, "Create payment form"))
+		assert.equal(f.reportActions.length, 0)
+		assert.equal(f.navigations.length, 0)
+	}
 })

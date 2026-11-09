@@ -5,7 +5,10 @@ import {
 	HttpException,
 	Injectable,
 	Logger,
+	PayloadTooLargeException,
 	ServiceUnavailableException,
+	UnprocessableEntityException,
+	UnsupportedMediaTypeException,
 } from "@nestjs/common"
 import { ConfigService } from "@nestjs/config"
 import { z } from "zod"
@@ -107,7 +110,9 @@ async function readWorkerResponse(response: Response): Promise<PaddleOcrResponse
 	return parsed.data
 }
 
-async function workerFailureCode(response: Response): Promise<string | undefined> {
+type WorkerFailureCode = "image_ocr_unavailable" | "no_readable_text" | "single_page_required"
+
+async function workerFailureCode(response: Response): Promise<WorkerFailureCode | undefined> {
 	if (!response.body) return undefined
 	const reader = response.body.getReader()
 	const chunks: Uint8Array[] = []
@@ -124,17 +129,37 @@ async function workerFailureCode(response: Response): Promise<string | undefined
 			chunks.push(chunk.value)
 		}
 		const body: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"))
-		return body &&
-			typeof body === "object" &&
-			"code" in body &&
-			body.code === "image_ocr_unavailable"
-			? body.code
-			: undefined
+		if (!body || typeof body !== "object" || Array.isArray(body)) return undefined
+		const { code, detail } = body as Record<string, unknown>
+		if (
+			code === "image_ocr_unavailable" ||
+			code === "no_readable_text" ||
+			code === "single_page_required"
+		)
+			return code
+		// Older workers return fixed validation details instead of codes. Match
+		// only known literals; never return worker text or native diagnostics.
+		if (detail === "No readable text was found. Upload a clearer image.") return "no_readable_text"
+		if (
+			detail === "Upload a single-page PDF or an image of one invoice." ||
+			detail === "Upload a single-page image of one invoice."
+		)
+			return "single_page_required"
+		return undefined
 	} catch {
 		return undefined
 	} finally {
 		reader.releaseLock()
 	}
+}
+
+function unreadableTextError() {
+	return new UnprocessableEntityException({
+		statusCode: 422,
+		code: "OCR_NO_READABLE_TEXT",
+		message:
+			"No readable text was found. Retake a sharp, well-lit photo of one page or upload the original PDF.",
+	})
 }
 
 @Injectable()
@@ -223,6 +248,28 @@ export class PaddleOcrService {
 				redirect: "error",
 			})
 			if (!response.ok) {
+				if (response.status === 413) {
+					await response.body?.cancel()
+					throw new PayloadTooLargeException({
+						statusCode: 413,
+						code: "OCR_PROCESSING_SIZE_EXCEEDED",
+						message:
+							"The image or PDF exceeds the OCR processing limit. Use one page with fewer pixels, 5 MB or smaller.",
+					})
+				}
+				if (response.status === 422) {
+					const code = await workerFailureCode(response)
+					if (code === "no_readable_text") throw unreadableTextError()
+					throw new UnprocessableEntityException({
+						statusCode: 422,
+						code:
+							code === "single_page_required" ? "OCR_SINGLE_PAGE_REQUIRED" : "OCR_INVALID_DOCUMENT",
+						message:
+							code === "single_page_required"
+								? "OCR accepts one page at a time. Split the document or upload a photo of one page."
+								: "The scan could not be opened. Upload a valid JPEG, PNG, TIFF or unencrypted single-page PDF.",
+					})
+				}
 				if (response.status === 503) {
 					const code = await workerFailureCode(response)
 					throw new ServiceUnavailableException(
@@ -232,10 +279,20 @@ export class PaddleOcrService {
 					)
 				}
 				await response.body?.cancel()
-				if ([400, 413, 415, 422].includes(response.status)) {
-					throw new BadRequestException(
-						"The scan could not be read. Use a clear JPEG, PNG, TIFF or single-page PDF, 5 MB or smaller."
-					)
+				if (response.status === 400) {
+					throw new BadRequestException({
+						statusCode: 400,
+						code: "OCR_INVALID_UPLOAD",
+						message:
+							"The scan upload could not be read. Choose one JPEG, PNG, TIFF or single-page PDF and try again.",
+					})
+				}
+				if (response.status === 415) {
+					throw new UnsupportedMediaTypeException({
+						statusCode: 415,
+						code: "OCR_UNSUPPORTED_FILE_TYPE",
+						message: "OCR supports JPEG, PNG, TIFF and single-page PDF files.",
+					})
 				}
 				if ([401, 403].includes(response.status))
 					throw new ServiceUnavailableException(
@@ -258,9 +315,7 @@ export class PaddleOcrService {
 				!Object.values(result.fields).some(field => field.value?.trim()) &&
 				!result.tables.some(table => table.rows.length)
 			) {
-				throw new BadRequestException(
-					"No readable text was found. Retake a clear, well-lit photo of one page or enter the document manually."
-				)
+				throw unreadableTextError()
 			}
 			return {
 				documentType,

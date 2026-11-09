@@ -91,9 +91,9 @@ export default function AccountingPage() {
 					<Button
 						variant="outline"
 						nativeButton={false}
-						render={<Link href="/accounting/bir-reports" />}
+						render={<Link href="/accounting/bir-forms" />}
 					>
-						Open BIR Reports
+						Open BIR Forms
 					</Button>
 				</div>
 			}

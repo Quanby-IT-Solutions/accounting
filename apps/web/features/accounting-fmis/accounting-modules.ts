@@ -342,8 +342,7 @@ export const ACCOUNTING_MODULES: AccountingModuleSummary[] = [
 		shortTitle: "General Journal",
 		prefix: "GJ",
 		category: "Books of Accounts",
-		description:
-			"Record balanced general-journal entries and adjustments separately from the four special journals.",
+		description: "Create balanced manual General Journal entries and review their posting status.",
 		accessCapability: "accounting.general_journal",
 		capabilities: ["Journal register", "Source trace", "Balanced entries"],
 		linkedPages: [],
@@ -382,18 +381,6 @@ export const ACCOUNTING_MODULES: AccountingModuleSummary[] = [
 			"Generate Income Statement, Balance Sheet, Cash Flow Statement, and Statement of Changes in Equity from ledger data.",
 		accessCapability: "accounting.financial_statements",
 		capabilities: ["Income Statement", "Balance Sheet", "Cash Flow", "Equity statement"],
-		linkedPages: [],
-	},
-	{
-		slug: "bir-reports",
-		title: "BIR Reports",
-		shortTitle: "BIR Reports",
-		prefix: "BIR",
-		category: "Reports",
-		description:
-			"Generate X Reading, Z Reading, Daily Sales, Discount, Void, Refund, VAT, and Sales Summary reports for BIR compliance.",
-		accessCapability: "reports.bir",
-		capabilities: ["Daily Sales", "Discount reports", "VAT report", "Sales Summary"],
 		linkedPages: [],
 	},
 	{

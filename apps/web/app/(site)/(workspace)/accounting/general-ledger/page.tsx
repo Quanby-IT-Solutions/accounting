@@ -70,6 +70,7 @@ const SOURCE_MODULES = [
 	"sales-returns",
 	"accounting-engine",
 	"general-ledger",
+	"general-journal",
 	"x-reading",
 	"z-reading",
 	"sales-book-journal",
@@ -663,13 +664,19 @@ function GeneralLedgerContent() {
 							<Label className="text-xs font-medium">Source module</Label>
 							<Select value={sourceModule} onValueChange={value => setSourceModule(value ?? "")}>
 								<SelectTrigger className="h-10 w-full shadow-xs">
-									<SelectValue>{sourceModule === "all" ? "All sources" : sourceModule}</SelectValue>
+									<SelectValue>
+										{sourceModule === "all"
+											? "All sources"
+											: sourceModule === "general-journal"
+												? "General Journal"
+												: sourceModule}
+									</SelectValue>
 								</SelectTrigger>
 								<SelectContent>
 									<SelectItem value="all">All sources</SelectItem>
 									{SOURCE_MODULES.map(source => (
 										<SelectItem key={source} value={source}>
-											{source}
+											{source === "general-journal" ? "General Journal" : source}
 										</SelectItem>
 									))}
 								</SelectContent>

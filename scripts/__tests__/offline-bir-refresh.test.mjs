@@ -54,7 +54,7 @@ function memoryIndexedDb() {
 	}
 }
 
-function fixture(allowedRoutes) {
+function fixture(allowedRoutes, respond) {
 	const context = {
 		userId: "user-a",
 		companyId: "company-a",
@@ -72,6 +72,7 @@ function fixture(allowedRoutes) {
 			calls.push(String(path))
 			if (path === "/api/v1/offline/context") return Response.json(context)
 			if (denyRegistry) return new Response(null, { status: 403 })
+			if (respond) return respond(String(path))
 			return Response.json([{ id: 1, formType: "2551Q" }])
 		},
 	}
@@ -153,4 +154,51 @@ test("consolidating the current company's forms preserves another company's save
 	const snapshots = await f.runtime.listSnapshots()
 	assert.equal(snapshots.length, 1)
 	assert.equal(snapshots[0].label, "BIR 2551Q")
+})
+
+test("offline warm-up requests the manual journal scope without refreshing legacy general or all-source entries", async () => {
+	const f = fixture(["/accounting/general-journal"])
+	await f.runtime.activate(f.context)
+	await f.runtime.refresh()
+	assert.deepEqual(f.calls, [
+		"/api/v1/offline/context",
+		"/api/v1/general-ledger/journal-entries?journalScope=manual",
+	])
+	const snapshots = await f.runtime.listSnapshots()
+	assert.equal(snapshots.length, 1)
+	assert.equal(snapshots[0].url, "/api/v1/general-ledger/journal-entries?journalScope=manual")
+	assert.equal(snapshots[0].label, "General Journal")
+})
+
+test("manual, legacy general and all-source journal snapshots retain distinct URLs and their proper workspace labels", async () => {
+	const endpoint = "/api/v1/general-ledger/journal-entries"
+	const f = fixture(["/accounting/general-journal", "/accounting/general-ledger"], path =>
+		Response.json([
+			{
+				reference:
+					new URL(path, "https://accounting.example.test").searchParams.get("journalScope") ??
+					"all",
+			},
+		])
+	)
+	await f.runtime.activate(f.context)
+	for (const path of [
+		endpoint,
+		`${endpoint}?journalScope=general`,
+		`${endpoint}?journalScope=manual`,
+	])
+		await f.window.fetch(path)
+	await new Promise(resolve => setImmediate(resolve))
+	const snapshots = await f.runtime.listSnapshots()
+	assert.equal(snapshots.length, 3)
+	for (const [suffix, label, reference] of [
+		["", "Ledger Journal Entries", "all"],
+		["?journalScope=general", "General Journal", "general"],
+		["?journalScope=manual", "General Journal", "manual"],
+	]) {
+		const snapshot = snapshots.find(row => row.url === endpoint + suffix)
+		assert.ok(snapshot)
+		assert.equal(snapshot.label, label)
+		assert.equal(snapshot.data[0].reference, reference)
+	}
 })

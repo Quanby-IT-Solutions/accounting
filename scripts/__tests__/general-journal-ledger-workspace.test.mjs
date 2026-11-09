@@ -146,6 +146,7 @@ function mount(
 	{
 		role = "accountant",
 		entries = {},
+		entriesByScope,
 		accountQuery = {},
 		periodQuery = {},
 		ledgerQuery = {},
@@ -179,6 +180,12 @@ function mount(
 	})
 	const queries = {
 		entries: query("entries", [page === "general-journal" ? generalJournal() : journal()], entries),
+		scopedEntries: Object.fromEntries(
+			Object.entries(entriesByScope ?? {}).map(([scope, overrides]) => [
+				scope,
+				query("entries", undefined, overrides),
+			])
+		),
 		accounts: query("accounts", accounts, accountQuery),
 		periods: query(
 			"periods",
@@ -224,7 +231,7 @@ function mount(
 	const hooks = {
 		useGlJournalEntriesQuery(input) {
 			requests.push({ kind: "entries-input", input: clone(input) })
-			return queries.entries
+			return entriesByScope ? queries.scopedEntries[input?.journalScope ?? "all"] : queries.entries
 		},
 		useGlChartAccountsQuery: () => queries.accounts,
 		useGlPeriodsQuery: () => queries.periods,
@@ -474,6 +481,7 @@ test("ledger source filters use canonical modules and unchanged Fetch explicitly
 		"accounts-payable",
 		"accounts-payable-reversal",
 		"discounts",
+		"general-journal",
 	])
 		assert.ok(values.includes(value))
 	assert.ok(!values.includes("sales") && !values.includes("sales-return"))
@@ -484,6 +492,19 @@ test("ledger source filters use canonical modules and unchanged Fetch explicitly
 	assert.equal(page.requests.filter(request => request.kind === "refetch-ledger").length, 0)
 	await page.submit()
 	assert.equal(page.requests.filter(request => request.kind === "refetch-ledger").length, 1)
+	assert.equal(
+		text(
+			nodes(select).find(
+				node => node.type === "SelectItem" && node.props.value === "general-journal"
+			)
+		),
+		"General Journal"
+	)
+	select.props.onValueChange("general-journal")
+	page.render()
+	await page.submit()
+	assert.equal(page.requests.at(-1).input.sourceModule, "general-journal")
+	assert.equal(Object.hasOwn(page.requests.at(-1).input, "journalScope"), false)
 	assert.equal(page.mutations.length, 0)
 })
 
@@ -673,7 +694,7 @@ test("general journal uses its own query scope and starts with two blank indepen
 	})
 	assert.deepEqual(
 		page.requests.filter(request => request.kind === "entries-input").map(request => request.input),
-		[{ journalScope: "general" }]
+		[{ journalScope: "manual" }]
 	)
 	assert.equal(page.requests.filter(request => request.kind === "sources-input").length, 0)
 	assert.doesNotMatch(page.text(), /Entry type|System entries|All entries/)
@@ -1036,5 +1057,53 @@ test("ledger deep links search visible movements while retaining all-source bala
 			.filter(request => request.kind === "ledger-input")
 			.every(request => Object.keys(request.input).length === 0)
 	)
+	assert.equal(page.mutations.length, 0)
+})
+
+test("manual journal query identity cannot reuse prior general or all-source cached records", () => {
+	const manual = generalJournal({
+		source: {
+			sourceModule: "general-journal",
+			sourceDocumentType: "manual-journal",
+			sourceReference: "MANUAL-ENTRY-101",
+		},
+	})
+	const page = mount("general-journal", {
+		entriesByScope: {
+			all: { data: [{ ...journal(), referenceNo: "ALL-SOURCE-POSTING" }] },
+			general: { data: [{ ...journal(), referenceNo: "OLD-GENERAL-OPENING" }] },
+			manual: { data: undefined, isError: true },
+		},
+	})
+	assert.deepEqual(
+		page.requests.filter(request => request.kind === "entries-input").map(request => request.input),
+		[{ journalScope: "manual" }]
+	)
+	assert.match(page.text(), /Journal entries could not be loaded/)
+	assert.doesNotMatch(page.text(), /ALL-SOURCE-POSTING|OLD-GENERAL-OPENING/)
+	assert.equal(
+		page.nodes().some(node => node.type === "FinanceSummaryStrip"),
+		false
+	)
+	page.queries.scopedEntries.manual.data = [manual]
+	page.queries.scopedEntries.manual.isError = false
+	page.render()
+	assert.match(page.text(), /GJ-TEST-0001/)
+	assert.doesNotMatch(page.text(), /ALL-SOURCE-POSTING|OLD-GENERAL-OPENING/)
+	assert.ok(
+		page
+			.nodes()
+			.some(
+				node =>
+					node.type === "Link" &&
+					node.props.href === "/accounting/general-journal" &&
+					text(node) === "General Journal"
+			)
+	)
+	assert.equal(
+		page.nodes().find(node => node.type === "FinanceSummaryStrip").props.items[0].value,
+		1
+	)
+	assert.match(page.tree.props.description, /Only manually prepared General Journal entries/)
 	assert.equal(page.mutations.length, 0)
 })

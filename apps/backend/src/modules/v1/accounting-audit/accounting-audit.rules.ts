@@ -8,7 +8,7 @@ const MODULE_ROUTES: Record<string, string> = {
 	"general-ledger": "/accounting/general-journal",
 	"trial_balance": "/accounting/trial-balance",
 	"financial_statements": "/accounting/financial-statements",
-	"bir_reports": "/accounting/bir-reports",
+	"bir_reports": "/accounting/bir-forms",
 	"x-readings": "/accounting/x-reading",
 	"x_readings": "/accounting/x-reading",
 	"z-readings": "/accounting/z-reading",

@@ -170,7 +170,7 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 	function source(url: URL): { label: string; route: string } | null {
 		const path = url.pathname
 		if (path === "/api/v1/general-ledger/journal-entries")
-			return url.searchParams.get("journalScope") === "general"
+			return ["general", "manual"].includes(url.searchParams.get("journalScope") ?? "")
 				? { label: "General Journal", route: "/accounting/general-journal" }
 				: { label: "Ledger Journal Entries", route: "/accounting/general-ledger" }
 		const sources: [string, string, string][] = [
@@ -194,7 +194,7 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 				"Financial Statements",
 				"/accounting/financial-statements",
 			],
-			["/api/v1/bir-reports", "BIR Reports", "/accounting/bir-reports"],
+			["/api/v1/bir-reports", "BIR Form Sources", "/accounting/bir-forms"],
 			["/api/v1/accounting-records/schedules", "Schedules", "/accounting/schedules"],
 			[
 				"/api/v1/accounting-records/backup-disaster-recovery",
@@ -487,10 +487,9 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 				"/sales-invoice-official-receipt/invoices",
 				"/ap/supplier-invoices",
 				"/payments",
-				"/general-ledger/journal-entries?journalScope=general",
+				"/general-ledger/journal-entries?journalScope=manual",
 				"/trial-balance/runs",
 				"/financial-statements/runs",
-				"/bir-reports",
 				"/accounting-records/schedules",
 				"/accounting-records/backup-disaster-recovery",
 				`/products-services/inventory-listing?asOf=${asOf}`,

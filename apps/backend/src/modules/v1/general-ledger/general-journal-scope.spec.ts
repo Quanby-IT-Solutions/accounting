@@ -10,7 +10,8 @@ function fixture() {
 	db.exec(`
 		create table gl_journal_entries (
 			id integer primary key, company_id text, source_module text,
-			source_document_type text, reversed_entry_id integer, is_manual integer
+			source_document_type text, reversed_entry_id integer, is_manual integer,
+			source_document_id text
 		);
 		create table looseleaf_source_documents (
 			id integer primary key, company_id text, canonical_journal_entry_id integer,
@@ -23,11 +24,12 @@ function fixture() {
 		type: string | null = null,
 		reversed: number | null = null,
 		company = "company-a",
-		manual = true
+		manual = true,
+		sourceId: string | null = null
 	) =>
 		db
-			.prepare("insert into gl_journal_entries values (?, ?, ?, ?, ?, ?)")
-			.run(id, company, module, type, reversed, Number(manual))
+			.prepare("insert into gl_journal_entries values (?, ?, ?, ?, ?, ?, ?)")
+			.run(id, company, module, type, reversed, Number(manual), sourceId)
 	const book = (id: number, kind: string, company = "company-a", status = "posted") =>
 		db
 			.prepare("insert into looseleaf_source_documents values (?, ?, ?, ?, ?)")
@@ -44,16 +46,37 @@ function fixture() {
 	return { db, entry, book, ids }
 }
 
-describe("independent General Journal classification", () => {
-	it("keeps source-free manual and opening entries, adjustments, and their manual reversals", () => {
+describe("positive manual General Journal classification", () => {
+	it("keeps historical source-free manual entries and exact manual-GJ identities", () => {
 		const f = fixture()
 		try {
 			f.entry(1)
-			f.entry(2, null, null, null, "company-a", false)
-			f.entry(3, "adjustments", "accrual")
-			f.entry(4, "general-ledger", "manual-journal-reversal", 3)
-			f.entry(5, "manual", "manual-journal")
-			expect(f.ids()).toEqual([1, 2, 3, 4, 5])
+			f.entry(2, "  ", "", null, "company-a", true, " ")
+			f.entry(3, "manual", "manual-journal", null, "company-a", true, "reviewed-batch")
+			f.entry(4, "general-journal", "manual-journal")
+			expect(f.ids()).toEqual([1, 2, 3, 4])
+		} finally {
+			f.db.close()
+		}
+	})
+
+	it("excludes automatic, opening, arbitrary-source and partially sourced records", () => {
+		const f = fixture()
+		try {
+			f.entry(1, null, null, null, "company-a", false)
+			f.entry(2, "manual", "manual-journal", null, "company-a", false)
+			f.entry(3, "general-journal", "manual-journal", null, "company-a", false)
+			f.entry(4, "setup", "opening-trial-balance")
+			f.entry(5, "adjustments", "accrual")
+			f.entry(6, "import", "manual-journal")
+			f.entry(7, "general-journal", "manual-adjustment")
+			f.entry(8, "general-ledger", "manual-journal")
+			f.entry(9, "manual-general", "manual-journal")
+			f.entry(10, null, null, null, "company-a", true, "unproven-source")
+			f.entry(11, "manual", null)
+			f.entry(12, null, "manual-journal")
+			f.entry(13, " manual ", "manual-journal")
+			expect(f.ids()).toEqual([])
 		} finally {
 			f.db.close()
 		}
@@ -98,9 +121,10 @@ describe("independent General Journal classification", () => {
 		const f = fixture()
 		try {
 			const kinds = ["sales_book", "cash_receipts", "purchases_book", "cash_disbursements"]
+			const statuses = ["draft", "posted", "reversed", "voided"]
 			for (const [index, kind] of kinds.entries()) {
-				f.entry(index + 1, "legacy-import")
-				f.book(index + 1, kind, "company-a", index % 2 ? "draft" : "posted")
+				f.entry(index + 1, "general-journal", "manual-journal")
+				f.book(index + 1, kind, "company-a", statuses[index])
 			}
 			f.entry(5)
 			f.book(5, "sales_book", "company-b")
@@ -111,19 +135,47 @@ describe("independent General Journal classification", () => {
 		}
 	})
 
-	it("keeps reversals with their original book despite a general-ledger reversal source label", () => {
+	it("accepts reversals only for an eligible original owned by the same company", () => {
 		const f = fixture()
 		try {
 			f.entry(1, "sales-book-journal")
-			f.entry(2, "legacy-import")
+			f.entry(2, "general-journal", "manual-journal")
 			f.book(2, "cash_disbursements")
 			f.entry(3, "general-ledger", "manual-journal-reversal", 1)
 			f.entry(4, "general-ledger", "manual-journal-reversal", 2)
 			f.entry(5)
 			f.entry(6, "general-ledger", "manual-journal-reversal", 5)
-			f.entry(7, "sales-book-journal", null, null, "company-b")
+			f.entry(7, "general-journal", "manual-journal", null, "company-b")
 			f.entry(8, "general-ledger", "manual-journal-reversal", 7)
-			expect(f.ids()).toEqual([5, 6, 8])
+			f.entry(9, "general-ledger", "manual-journal-reversal", 999)
+			f.entry(10, null, null, null, "company-a", false)
+			f.entry(11, "general-ledger", "manual-journal-reversal", 10)
+			f.entry(12, "adjustments", "accrual")
+			f.entry(13, "general-ledger", "manual-journal-reversal", 12)
+			f.entry(14, "general-journal", "manual-journal")
+			f.entry(15, "general-ledger", "manual-journal-reversal", 14)
+			f.entry(16, "manual", "manual-journal")
+			f.entry(17, "general-ledger", "manual-journal-reversal", 16)
+			expect(f.ids()).toEqual([5, 6, 14, 15, 16, 17])
+		} finally {
+			f.db.close()
+		}
+	})
+
+	it("rejects book-linked reversals, non-manual reversals and reversal chains", () => {
+		const f = fixture()
+		try {
+			f.entry(1)
+			f.entry(2, "general-ledger", "manual-journal-reversal", 1)
+			f.book(2, "cash_receipts", "company-a", "draft")
+			f.entry(3, "general-ledger", "manual-journal-reversal", 1, "company-a", false)
+			f.entry(4, "general-journal", "manual-journal", 1)
+			f.entry(5, null, null, 1)
+			f.entry(6, "general-ledger", "manual-journal-reversal", 2)
+			f.entry(7, "general-ledger", "manual-journal-reversal", null)
+			f.entry(8, "general-ledger", "manual-journal-reversal", 1)
+			f.book(8, "sales_book", "company-b")
+			expect(f.ids()).toEqual([1, 8])
 		} finally {
 			f.db.close()
 		}

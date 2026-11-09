@@ -64,6 +64,7 @@ export function companyBiLedgerCte(companyId: string, input: CompanyBiFilters, a
 			SELECT e.id AS entry_id, l.id AS line_id, e.entry_date,
 				e.reference_no, e.description, l.remarks,
 				f.account_code, a.id AS company_account_id, a.account_name, a.account_type,
+				l.debit_amount, l.credit_amount,
 				CASE WHEN a.normal_balance = 'credit' THEN l.credit_amount - l.debit_amount
 					ELSE l.debit_amount - l.credit_amount END AS account_movement,
 				c.id AS customer_id, COALESCE(c.name, 'Unassigned') AS customer_name,
@@ -219,24 +220,30 @@ export function companyBiAccountAggregateSql(
 ) {
 	return sql`${companyBiLedgerCte(companyId, filters, asOf)}, account_totals AS (
 		SELECT a.id, a.account_code, a.account_name, a.account_type, a.normal_balance, a.is_active, a.is_posting_account,
-			COALESCE(sum(l.account_movement) FILTER (WHERE l.entry_date >= p.period_from), 0) AS value,
-			COALESCE(sum(l.account_movement) FILTER (WHERE l.entry_date < p.period_from), 0) AS previous,
-			count(l.line_id) FILTER (WHERE l.entry_date >= p.period_from)::int AS count,
+			COALESCE(sum(l.account_movement) FILTER (WHERE l.entry_date >= p.period_from AND l.entry_date < p.period_to), 0) AS value,
+			COALESCE(sum(l.account_movement) FILTER (WHERE l.entry_date >= p.previous_from AND l.entry_date < p.period_from), 0) AS previous,
+			COALESCE(sum(l.account_movement) FILTER (WHERE l.entry_date < p.period_from), 0) AS opening,
+			COALESCE(sum(l.account_movement), 0) AS closing,
+			COALESCE(sum(l.debit_amount) FILTER (WHERE l.entry_date >= p.period_from), 0) AS debits,
+			COALESCE(sum(l.credit_amount) FILTER (WHERE l.entry_date >= p.period_from), 0) AS credits,
+			count(l.line_id) FILTER (WHERE l.entry_date >= p.period_from AND l.entry_date < p.period_to)::int AS count,
 			count(l.line_id) FILTER (WHERE l.invalid_amount)::int AS issues
 		FROM owned_accounts a CROSS JOIN p
-		LEFT JOIN ledger l ON l.company_account_id = a.id AND l.entry_date >= p.previous_from AND l.entry_date < p.period_to
+		LEFT JOIN ledger l ON l.company_account_id = a.id AND l.entry_date < p.period_to
 		GROUP BY a.id, a.account_code, a.account_name, a.account_type, a.normal_balance, a.is_active, a.is_posting_account
 	), buckets AS (
 		SELECT generate_series(date_trunc(${filters.granularity}, ${filters.dateFrom}::date::timestamp),
 			date_trunc(${filters.granularity}, ${filters.dateTo}::date::timestamp),
 			${filters.granularity === "day" ? "1 day" : filters.granularity === "week" ? "1 week" : "1 month"}::interval)::date AS bucket
 	), movements AS (
-		SELECT company_account_id, bucket, sum(account_movement) AS value
+		SELECT company_account_id, bucket, sum(account_movement) AS value,
+			sum(debit_amount) AS debits, sum(credit_amount) AS credits
 		FROM ledger CROSS JOIN p WHERE entry_date >= p.period_from AND entry_date < p.period_to
 		GROUP BY company_account_id, bucket
 	), trends AS (
 		SELECT a.id, jsonb_agg(jsonb_build_object('key', b.bucket::text, 'label', b.bucket::text,
-			'values', jsonb_build_object('value', COALESCE(m.value, 0)::text)) ORDER BY b.bucket) AS rows
+			'values', jsonb_build_object('value', COALESCE(m.value, 0)::text,
+				'debits', COALESCE(m.debits, 0)::text, 'credits', COALESCE(m.credits, 0)::text)) ORDER BY b.bucket) AS rows
 		FROM account_totals a CROSS JOIN buckets b
 		LEFT JOIN movements m ON m.company_account_id = a.id AND m.bucket = b.bucket
 		WHERE a.count > 0 AND a.issues = 0 GROUP BY a.id
@@ -252,6 +259,11 @@ export function companyBiAccountAggregateSql(
 			CASE WHEN a.normal_balance = 'credit' THEN 'Credits less debits.' ELSE 'Debits less credits.' END ||
 			' Selected-period movement, not closing balance. Includes posted reversals; excludes drafts. Direct postings only.' END,
 		'current', false,
+		'balances', jsonb_build_object(
+			'opening', CASE WHEN a.issues > 0 OR EXISTS (SELECT 1 FROM ledger CROSS JOIN p WHERE entry_date < p.period_to AND (unmapped OR invalid_amount)) THEN NULL ELSE a.opening::text END,
+			'closing', CASE WHEN a.issues > 0 OR EXISTS (SELECT 1 FROM ledger CROSS JOIN p WHERE entry_date < p.period_to AND (unmapped OR invalid_amount)) THEN NULL ELSE a.closing::text END,
+			'debits', CASE WHEN a.issues > 0 THEN NULL ELSE a.debits::text END,
+			'credits', CASE WHEN a.issues > 0 THEN NULL ELSE a.credits::text END),
 		'series', jsonb_build_array(jsonb_build_object('key', 'value', 'label', 'Net movement')),
 		'rows', CASE WHEN a.issues > 0 THEN '[]'::jsonb ELSE COALESCE(t.rows, '[]'::jsonb) END,
 		'total', CASE WHEN a.issues > 0 THEN NULL ELSE a.value::text END,
