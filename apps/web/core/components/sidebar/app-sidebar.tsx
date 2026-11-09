@@ -47,6 +47,7 @@ import { canAccessRouteForUser } from "@/core/lib/route-access"
 import { pendingSetupRoutes } from "@/core/lib/setup-progress"
 import { getAccountingModulesByCategory } from "@/features/accounting-fmis/accounting-modules"
 import { birFormPath, getCompanyBirFormGroups } from "@/features/accounting-fmis/bir-form-catalog"
+import { ClientWorkspaceSwitcher } from "@/features/client-workspaces/components/client-workspaces-provider"
 import { useSetupProgress } from "@/app/(site)/(workspace)/accounting/components/setup-onboarding-context"
 
 import { NavMain, type NavMainItem } from "./nav-main"
@@ -123,6 +124,11 @@ function getQuanbySections(
 	}
 
 	const setup = [
+		routeItem(
+			"Client Workspaces",
+			"/accounting/client-workspaces",
+			"Choose a client or manage separate client workspaces and staff access."
+		),
 		takeModule("company-profile", "Company Profile"),
 		takeModule("chart-of-accounts", "Chart of Accounts"),
 		takeModule("tax-configuration", "Tax Configuration"),
@@ -183,6 +189,17 @@ function getQuanbySections(
 		takeModule("trial-balance", "Trial Balance"),
 		takeModule("financial-statements", "Financial Statements"),
 		takeModule("bir-reports", "Tax Returns"),
+		{ ...placeholderItem("2307 Withholding Tax - Sales"), badge: "Pending" },
+		{ ...placeholderItem("2307 Withholding Tax - Purchases"), badge: "Pending" },
+		canAccessAnyCapability(role, ["module.accounting.business-intelligence-and-analytics"]) &&
+		canAccessRouteForUser(role, biAnalyticsItem.url, allowedRoutes)
+			? biAnalyticsItem
+			: null,
+		routeItem(
+			"Inventory Listing",
+			"/accounting/inventory-listing",
+			"Stock counts, valuation, and reconciliation."
+		),
 		routeItem(
 			"Schedules",
 			"/accounting/schedules",
@@ -203,11 +220,6 @@ function getQuanbySections(
 
 	const birCompliance = [
 		takeModule("products-services", "Products and Services"),
-		routeItem(
-			"Inventory Listing",
-			"/accounting/inventory-listing",
-			"Stock counts, valuation, and reconciliation."
-		),
 		takeModule("customers", "Customers"),
 		takeModule("discounts", "Discounts"),
 		takeModule("void-transactions", "Void Transactions"),
@@ -215,11 +227,6 @@ function getQuanbySections(
 		takeModule("sales-return", "Sales Return"),
 		takeModule("audit-trail", "Audit Trail"),
 		takeModule("backup-disaster-recovery", "Backup and Disaster Recovery"),
-		canAccessAnyCapability(role, ["module.accounting.business-intelligence-and-analytics"]) &&
-		biAnalyticsItem.url &&
-		canAccessRouteForUser(role, biAnalyticsItem.url, allowedRoutes)
-			? biAnalyticsItem
-			: null,
 	].filter(item => item !== null)
 
 	const group = (title: string, items: NavMainItem[], icon: IconSvgElement): NavMainItem => ({
@@ -377,6 +384,7 @@ export function AppSidebar({
 						</SidebarMenuButton>
 					</SidebarMenuItem>
 				</SidebarMenu>
+				<ClientWorkspaceSwitcher />
 				{canAccessRouteForUser(userRole, "/accounting/source-documents", allowedRoutes) ? (
 					<QuickSourceDocumentAction />
 				) : null}

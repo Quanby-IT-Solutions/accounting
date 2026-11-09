@@ -55,15 +55,18 @@ export const getSession = cache(async (): Promise<AuthSession | null> => {
 
 	for (let attempt = 0; attempt < 2; attempt++) {
 		try {
-			const response = await fetch(`${getAuthUrl()}/get-session?disableRefresh=true`, {
-				headers: {
-					"Content-Type": "application/json",
-					"cookie": cookieHeader,
-				},
-				cache: "no-store",
-				redirect: "manual",
-				signal: AbortSignal.timeout(SESSION_LOOKUP_TIMEOUT_MS),
-			})
+			const response = await fetch(
+				`${getAuthUrl()}/get-session?disableRefresh=true&disableCookieCache=true`,
+				{
+					headers: {
+						"Content-Type": "application/json",
+						"cookie": cookieHeader,
+					},
+					cache: "no-store",
+					redirect: "manual",
+					signal: AbortSignal.timeout(SESSION_LOOKUP_TIMEOUT_MS),
+				}
+			)
 
 			if (response.status === 401 || response.status === 403) return null
 			if (!response.ok) {

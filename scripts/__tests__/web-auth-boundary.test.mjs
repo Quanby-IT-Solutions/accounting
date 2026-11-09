@@ -59,7 +59,7 @@ test("frontend session proxy loads without backend auth secrets or database init
 	assert.equal(fetchCalls.length, 1)
 	assert.equal(
 		fetchCalls[0][0],
-		"http://backend.invalid/api/v1/auth/get-session?disableRefresh=true"
+		"http://backend.invalid/api/v1/auth/get-session?disableRefresh=true&disableCookieCache=true"
 	)
 	assert.equal(fetchCalls[0][1].headers.cookie, "test-session-cookie")
 	assert.equal(fetchCalls[0][1].cache, "no-store")

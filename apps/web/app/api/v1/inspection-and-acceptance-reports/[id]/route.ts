@@ -2,13 +2,22 @@ import { NextResponse, type NextRequest } from "next/server"
 
 import { buildInspectionAndAcceptanceReportsUrl } from "@/app/api/_lib/backend-url"
 
+function workspaceHeaders(request: NextRequest) {
+	return Object.fromEntries(
+		["x-workspace-company-id", "x-workspace-user-id"].flatMap(key => {
+			const value = request.headers.get(key)
+			return value === null ? [] : [[key, value]]
+		})
+	)
+}
+
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
 	try {
 		const backendBase = buildInspectionAndAcceptanceReportsUrl()
 		const { id } = await params
 		const cookie = request.headers.get("cookie") ?? ""
 		const res = await fetch(`${backendBase}/${id}`, {
-			headers: { cookie },
+			headers: { cookie, ...workspaceHeaders(request) },
 			cache: "no-store",
 		})
 		const data = await res.text()
@@ -30,7 +39,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 		const body = await request.text()
 		const res = await fetch(`${backendBase}/${id}`, {
 			method: "PATCH",
-			headers: { "Content-Type": "application/json", cookie },
+			headers: { "Content-Type": "application/json", cookie, ...workspaceHeaders(request) },
 			body,
 		})
 		const data = await res.text()
@@ -54,7 +63,7 @@ export async function DELETE(
 		const cookie = request.headers.get("cookie") ?? ""
 		const res = await fetch(`${backendBase}/${id}`, {
 			method: "DELETE",
-			headers: { cookie },
+			headers: { cookie, ...workspaceHeaders(request) },
 		})
 		const data = await res.text()
 		return new NextResponse(data, {

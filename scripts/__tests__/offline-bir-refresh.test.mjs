@@ -86,6 +86,7 @@ function fixture(allowedRoutes) {
 		URL,
 		Request,
 		Response,
+		Headers,
 		AbortSignal,
 		BroadcastChannel: undefined,
 		setInterval() {},

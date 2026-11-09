@@ -1,0 +1,162 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import { betterAuth } from "better-auth"
+import { memoryAdapter } from "better-auth/adapters/memory"
+
+import { createWorkspaceDatabase, hasWorkspacePostgres } from "../../db/test/workspace-fixture.mjs"
+import { projectWorkspaceSession, workspaceSessionPlugin } from "../dist/workspace-session.js"
+
+test(
+	"auth projects only membership authority and preserves identity for unavailable workspace recovery",
+	{ skip: !hasWorkspacePostgres },
+	async () => {
+		const fixture = await createWorkspaceDatabase()
+		try {
+			await fixture.seedClients()
+			const payload = {
+				user: {
+					id: "owner",
+					companyId: "firm-a",
+					role: "super_administrator",
+					isAdmin: true,
+					name: "Synthetic Owner",
+					branchId: 7,
+					officeId: "home-office",
+				},
+				session: { id: "owner-a" },
+			}
+			const home = await projectWorkspaceSession(fixture.db, payload)
+			assert.equal(home.user.companyId, "firm-a")
+			assert.equal(home.user.isAdmin, true)
+			assert.equal(home.user.branchId, 7)
+			await fixture.postgres.exec(
+				"UPDATE sessions SET active_company_id='client-a' WHERE id='owner-a'"
+			)
+			const client = await projectWorkspaceSession(fixture.db, payload)
+			assert.equal(client.user.companyId, "client-a")
+			assert.equal(client.user.homeCompanyId, "firm-a")
+			assert.equal(client.user.isClientWorkspace, true)
+			assert.equal(client.user.branchId, null)
+			assert.equal(client.user.officeId, null)
+			await fixture.postgres.exec(
+				"DELETE FROM company_workspace_memberships WHERE company_id='client-a' AND user_id='owner'"
+			)
+			const denied = await projectWorkspaceSession(fixture.db, payload)
+			assert.equal(denied.user.id, "owner")
+			assert.equal(denied.user.companyId, null)
+			assert.equal(denied.user.homeCompanyId, "firm-a")
+			assert.equal(denied.user.isAdmin, false)
+			assert.equal(denied.user.workspaceAccessUnavailable, true)
+			assert.equal(
+				payload.user.companyId,
+				"firm-a",
+				"Projection must not change the stored home user"
+			)
+			await fixture.postgres.exec("UPDATE users SET is_suspended=true WHERE id='owner'")
+			await assert.rejects(
+				projectWorkspaceSession(fixture.db, payload),
+				error => error.status === "UNAUTHORIZED"
+			)
+		} finally {
+			await fixture.close()
+		}
+	}
+)
+
+test(
+	"real Better Auth GET/native API projection and POST idle renewal retain selected client and cookies",
+	{ skip: !hasWorkspacePostgres },
+	async () => {
+		const fixture = await createWorkspaceDatabase()
+		try {
+			await fixture.seedClients()
+			const storage = { user: [], session: [], account: [], verification: [] }
+			const origin = "http://localhost:39007"
+			const auth = betterAuth({
+				baseURL: origin,
+				basePath: "/auth",
+				secret: "synthetic-workspace-session-secret-1234567890123456",
+				database: memoryAdapter(storage),
+				emailAndPassword: { enabled: true },
+				rateLimit: { enabled: false },
+				user: {
+					additionalFields: {
+						companyId: { type: "string", defaultValue: "firm-a", input: false },
+						role: { type: "string", defaultValue: "super_administrator", input: false },
+						isAdmin: { type: "boolean", defaultValue: true, input: false },
+					},
+				},
+				session: {
+					additionalFields: { activeCompanyId: { type: "string", required: false, input: false } },
+					cookieCache: { enabled: false },
+					deferSessionRefresh: true,
+					expiresIn: 1800,
+					updateAge: 300,
+				},
+				plugins: [workspaceSessionPlugin(fixture.db)],
+			})
+			const signup = await auth.handler(
+				new Request(origin + "/auth/sign-up/email", {
+					method: "POST",
+					headers: { "content-type": "application/json", origin },
+					body: JSON.stringify({
+						name: "Synthetic Owner",
+						email: "owner@example.test",
+						password: "SyntheticPass123!",
+					}),
+				})
+			)
+			assert.equal(signup.status, 200)
+			const cookie = signup.headers
+				.getSetCookie()
+				.map(value => value.split(";")[0])
+				.join("; ")
+			const user = storage.user[0],
+				session = storage.session[0]
+			await fixture.postgres.query(
+				"INSERT INTO users(id,company_id,role,\"isAdmin\",name) VALUES($1,'firm-a','super_administrator',true,'Synthetic Owner')",
+				[user.id]
+			)
+			await fixture.postgres.query(
+				"INSERT INTO sessions(id,user_id,expires_at,active_company_id) VALUES($1,$2,now()+interval '1 hour','client-a')",
+				[session.id, user.id]
+			)
+			await fixture.postgres.query(
+				"INSERT INTO company_workspace_memberships(company_id,user_id,role) VALUES('client-a',$1,'viewer')",
+				[user.id]
+			)
+			const headers = new Headers({ cookie, origin })
+			const dueExpiry = Date.now() + 1499 * 1000
+			session.expiresAt = new Date(dueExpiry)
+			const get = await auth.handler(new Request(origin + "/auth/get-session", { headers }))
+			assert.equal(get.status, 200)
+			const projected = await get.json()
+			assert.equal(projected.needsRefresh, true)
+			assert.equal(projected.user.companyId, "client-a")
+			assert.equal(projected.user.role, "super_administrator")
+			assert.equal(projected.user.isAdmin, false)
+			assert.equal(projected.user.workspaceRole, "viewer")
+			assert.equal(projected.user.isReadOnlyWorkspace, true)
+			assert.equal(session.expiresAt.getTime(), dueExpiry, "GET must never renew idle expiry")
+			const native = await auth.api.getSession({ headers, query: { disableRefresh: true } })
+			assert.equal(native.user.companyId, "client-a")
+			const refresh = await auth.handler(
+				new Request(origin + "/auth/get-session", { method: "POST", headers })
+			)
+			assert.equal(refresh.status, 200)
+			assert.equal((await refresh.json()).user.companyId, "client-a")
+			assert.ok(storage.session[0].expiresAt.getTime() > dueExpiry)
+			assert.match(refresh.headers.get("set-cookie"), /Max-Age=1800/i)
+			await fixture.postgres.query("DELETE FROM company_workspace_memberships WHERE user_id=$1", [
+				user.id,
+			])
+			const revoked = await auth.api.getSession({ headers })
+			assert.equal(revoked.user.id, user.id)
+			assert.equal(revoked.user.companyId, null)
+			assert.equal(revoked.user.isAdmin, false)
+			assert.equal(revoked.user.workspaceAccessUnavailable, true)
+		} finally {
+			await fixture.close()
+		}
+	}
+)

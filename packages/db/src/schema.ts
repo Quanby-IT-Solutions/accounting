@@ -367,6 +367,10 @@ export const sessions = createTable("sessions", t => ({
 		.text("user_id")
 		.notNull()
 		.references(() => users.id, { onDelete: "cascade" }),
+	// A null selection keeps the user's legacy home workspace.
+	activeCompanyId: t
+		.text("active_company_id")
+		.references(() => companies.id, { onDelete: "restrict" }),
 	expiresAt: t.timestamp("expires_at", { mode: "date" }).notNull(),
 	ipAddress: t.text("ip_address"),
 	userAgent: t.text("user_agent"),
@@ -492,6 +496,19 @@ export const companies = createTable(
 			.default(sql`gen_random_uuid()::text`),
 		legalName: t.text("legal_name").notNull(),
 		tradeName: t.text("trade_name").notNull(),
+		managingFirmCompanyId: t
+			.text("managing_firm_company_id")
+			.references((): AnyPgColumn => companies.id, { onDelete: "restrict" }),
+		workspaceType: t
+			.text("workspace_type")
+			.$type<"business" | "accounting_firm">()
+			.notNull()
+			.default("business"),
+		workspaceStatus: t
+			.text("workspace_status")
+			.$type<"active" | "archived">()
+			.notNull()
+			.default("active"),
 		logoUrl: t.text("logo_url"),
 		logoAlt: t.text("logo_alt"),
 		profileAccentColor: t.text("profile_accent_color").notNull().default("#0b5fff"),
@@ -570,12 +587,54 @@ export const companies = createTable(
 		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
 	}),
 	t => [
+		index("companies_managing_firm_idx").on(t.managingFirmCompanyId),
+		check(
+			"companies_workspace_type_allowed",
+			sql`${t.workspaceType} IN ('business', 'accounting_firm')`
+		),
+		check(
+			"companies_workspace_status_allowed",
+			sql`${t.workspaceStatus} IN ('active', 'archived')`
+		),
+		check(
+			"companies_managing_firm_not_self",
+			sql`${t.managingFirmCompanyId} IS NULL OR ${t.managingFirmCompanyId} <> ${t.id}`
+		),
 		check(
 			"companies_invoice_number_digits_allowed",
 			sql`${t.invoiceNumberDigits} BETWEEN 6 AND 12`
 		),
 	]
 )
+
+/** Explicit access to a managed client; a firm role alone grants no client access. */
+export const companyWorkspaceMemberships = createTable(
+	"company_workspace_memberships",
+	t => ({
+		companyId: t
+			.text("company_id")
+			.notNull()
+			.references(() => companies.id, { onDelete: "cascade" }),
+		userId: t
+			.text("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		role: t.text("role").$type<"administrator" | "accountant" | "viewer">().notNull(),
+		grantedByUserId: t
+			.text("granted_by_user_id")
+			.references(() => users.id, { onDelete: "set null" }),
+		createdAt: t.timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+	}),
+	t => [
+		primaryKey({ columns: [t.companyId, t.userId], name: "company_workspace_memberships_pk" }),
+		index("company_workspace_memberships_user_idx").on(t.userId),
+		check(
+			"company_workspace_memberships_role_allowed",
+			sql`${t.role} IN ('administrator', 'accountant', 'viewer')`
+		),
+	]
+).enableRLS()
 
 // Recovery copies of old fabricated profiles. Retained independently of company lifecycle.
 export const companyProfilePlaceholderBackups = createTable(
@@ -3476,6 +3535,7 @@ export const relations = defineRelations(
 		securityEvents,
 		systemProviderProfile,
 		companies,
+		companyWorkspaceMemberships,
 		companyOnboardingProgress,
 		companyProfilePlaceholderBackups,
 		setupChecklist,
@@ -3507,6 +3567,10 @@ export const relations = defineRelations(
 	},
 	r => ({
 		users: {
+			workspaceMemberships: r.many.companyWorkspaceMemberships({ alias: "workspace_member" }),
+			grantedWorkspaceMemberships: r.many.companyWorkspaceMemberships({
+				alias: "workspace_grantor",
+			}),
 			sessions: r.many.sessions(),
 			accounts: r.many.accounts(),
 			pageAccess: r.many.userPageAccess({ alias: "user_page_access_owner" }),
@@ -3531,6 +3595,7 @@ export const relations = defineRelations(
 		},
 		sessions: {
 			user: r.one.users({ from: r.sessions.userId, to: r.users.id }),
+			activeCompany: r.one.companies({ from: r.sessions.activeCompanyId, to: r.companies.id }),
 		},
 		accounts: {
 			user: r.one.users({ from: r.accounts.userId, to: r.users.id }),
@@ -3539,6 +3604,13 @@ export const relations = defineRelations(
 			user: r.one.users({ from: r.twoFactors.userId, to: r.users.id }),
 		},
 		companies: {
+			managingFirm: r.one.companies({
+				from: r.companies.managingFirmCompanyId,
+				to: r.companies.id,
+				alias: "managed_company_firm",
+			}),
+			clientWorkspaces: r.many.companies({ alias: "managed_company_firm" }),
+			workspaceMemberships: r.many.companyWorkspaceMemberships(),
 			setupChecklist: r.one.setupChecklist({
 				from: r.companies.id,
 				to: r.setupChecklist.companyId,
@@ -3548,6 +3620,22 @@ export const relations = defineRelations(
 			products: r.many.productsServices(),
 			customers: r.many.customers(),
 			receiptTemplates: r.many.receiptTemplates(),
+		},
+		companyWorkspaceMemberships: {
+			company: r.one.companies({
+				from: r.companyWorkspaceMemberships.companyId,
+				to: r.companies.id,
+			}),
+			user: r.one.users({
+				from: r.companyWorkspaceMemberships.userId,
+				to: r.users.id,
+				alias: "workspace_member",
+			}),
+			grantedBy: r.one.users({
+				from: r.companyWorkspaceMemberships.grantedByUserId,
+				to: r.users.id,
+				alias: "workspace_grantor",
+			}),
 		},
 		setupChecklist: {
 			company: r.one.companies({
@@ -3794,6 +3882,7 @@ export const schema = Object.assign(
 		securityEvents,
 		systemProviderProfile,
 		companies,
+		companyWorkspaceMemberships,
 		companyOnboardingProgress,
 		companyProfilePlaceholderBackups,
 		setupChecklist,

@@ -26,6 +26,7 @@ import {
 	users,
 } from "@repo/db/schema"
 
+import { getWorkspaceActor } from "@/common/security/workspace-context"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { S3Service } from "@/modules/s3/s3.service"
 import {
@@ -2111,6 +2112,8 @@ export class AccountsPayableService {
 	}
 
 	private async resolveUserWorkspace(actorId: string) {
+		const scoped = getWorkspaceActor(actorId)
+		if (scoped?.companyId) return { companyId: scoped.companyId, branchId: scoped.branchId ?? null }
 		const [actor] = await this.db
 			.select({ companyId: users.companyId, branchId: users.branchId })
 			.from(users)
@@ -2149,7 +2152,9 @@ export class AccountsPayableService {
 		executor: any = this.db
 	) {
 		let branchId = input.branchId ?? null
-		if (branchId === null && input.userId) {
+		const scoped = getWorkspaceActor(input.userId)
+		if (branchId === null && scoped?.isClientWorkspace) branchId = scoped.branchId ?? null
+		else if (branchId === null && input.userId) {
 			const [actor] = await executor
 				.select({ branchId: users.branchId })
 				.from(users)

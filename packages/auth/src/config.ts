@@ -19,12 +19,14 @@ import {
 	users,
 	verifications,
 } from "@repo/db/schema"
+import type { WorkspaceAccess } from "@repo/db/workspace-access"
 
 import {
 	getAuthDeploymentSettings,
 	getMailDeliveryConfiguration,
 	MAIL_UNAVAILABLE_MESSAGE,
 } from "./deployment.js"
+import { workspaceSessionPlugin } from "./workspace-session.js"
 
 const LOCKOUT_THRESHOLD = 3
 const SESSION_IDLE_TIMEOUT_SECONDS = 30 * 60
@@ -292,6 +294,7 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 			},
 		},
 		session: {
+			additionalFields: { activeCompanyId: { type: "string", required: false, input: false } },
 			cookieCache: { enabled: false },
 			// Server guards cannot return cookies. Only browser POST refreshes may renew
 			// expiry so database and browser sessions always move forward together.
@@ -395,6 +398,7 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 				.map(origin => origin.trim())
 				.filter(Boolean) ?? [],
 		plugins: [
+			workspaceSessionPlugin(db),
 			twoFactor({
 				skipVerificationOnEnable: true,
 				otpOptions: {
@@ -499,4 +503,8 @@ export function getAuth(): ReturnType<typeof betterAuth> {
  * Inferred Session type from Better Auth.
  * Export this so web app can use the correct types matching backend config.
  */
-export type Session = ReturnType<typeof getAuth>["$Infer"]["Session"]
+type BaseSession = ReturnType<typeof getAuth>["$Infer"]["Session"]
+export type Session = Omit<BaseSession, "user" | "session"> & {
+	user: BaseSession["user"] & WorkspaceAccess & { workspaceAccessUnavailable: boolean }
+	session: BaseSession["session"] & { activeCompanyId?: string | null }
+}

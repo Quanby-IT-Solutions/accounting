@@ -50,6 +50,8 @@ import {
 } from "@/common/security/actor-policy"
 import { requireLiveCompanyProfile } from "@/common/security/company-readiness"
 import { assertActionPageAccess } from "@/common/security/page-access"
+import { getWorkspaceActor } from "@/common/security/workspace-context"
+import { homeCompanyForWorkspace, workspaceUser } from "@/common/security/workspace-user"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
 import { annual1701Year, loadAnnual1701Ledger, wholePesoBookIncome } from "./bir-1701-prefill"
@@ -1650,11 +1652,17 @@ export class BirComplianceService {
 			)
 		return this.db.transaction(
 			async tx => {
-				const [current] = await tx
+				const [homeWorkspaceUser] = await tx
 					.select()
 					.from(users)
-					.where(and(eq(users.id, actorId), eq(users.companyId, actor.companyId)))
+					.where(
+						and(
+							eq(users.id, actorId),
+							eq(users.companyId, homeCompanyForWorkspace(actor.id, actor.companyId))
+						)
+					)
 					.limit(1)
+				const current = workspaceUser(actor.id, homeWorkspaceUser)
 				if (!current || current.isSuspended || current.lockedAt || current.mustChangePassword)
 					throw new ForbiddenException("The active company account is unavailable.")
 				if (!canWriteCompanyAccounting(current))
@@ -2047,6 +2055,18 @@ export class BirComplianceService {
 	}
 
 	private async resolveWorkspace(actorId: string): Promise<Workspace> {
+		const scoped = getWorkspaceActor(actorId)
+		if (scoped?.companyId)
+			return {
+				companyId: scoped.companyId,
+				branchId:
+					toAppRole(scoped.role) === "super_administrator" ? null : (scoped.branchId ?? null),
+				userName: scoped.name,
+				quanbyBirAdmin:
+					!scoped.isClientWorkspace &&
+					scoped.isAdmin &&
+					scoped.email.trim().toLowerCase() === "admin@quanby.com",
+			}
 		const [actor] = await this.db
 			.select({
 				companyId: users.companyId,

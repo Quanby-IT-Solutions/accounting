@@ -6,6 +6,7 @@ const CORE_VISITABLE_APP_ROUTES = [
 	{ path: "/account", label: "My Account", category: "Workspace" },
 	{ path: "/accounting", label: "Accounting", category: "Workspace" },
 	{ path: "/accounting/company-profile", label: "Company Profile", category: "Setup" },
+	{ path: "/accounting/client-workspaces", label: "Client Workspaces", category: "Setup" },
 	{ path: "/accounting/chart-of-accounts", label: "Chart of Accounts", category: "Setup" },
 	{ path: "/accounting/tax-configuration", label: "Tax Configuration", category: "Setup" },
 	{ path: "/accounting/products-services", label: "Products and Services", category: "Setup" },
@@ -66,7 +67,7 @@ const CORE_VISITABLE_APP_ROUTES = [
 	{ path: "/accounting/bir-forms", label: "BIR Forms", category: "Reports" },
 	{ path: "/accounting/schedules", label: "Schedules", category: "Reports" },
 	{ path: "/accounting/payroll", label: "Payroll", category: "Reports" },
-	{ path: "/accounting/bi-analytics", label: "BI Analytics", category: "Audit and Compliance" },
+	{ path: "/accounting/bi-analytics", label: "BI Analytics", category: "Reports" },
 	{ path: "/accounting/task-manager", label: "Task Manager", category: "Audit and Compliance" },
 	{ path: "/accounting/audit-trail", label: "Audit Trail", category: "Audit and Compliance" },
 	{
@@ -391,6 +392,9 @@ export function normalizeAllowedRoutes(
 }
 
 export function isRouteAllowedByUser(pathname: string, allowedRoutes: readonly string[]) {
+	// This account-level chooser lists only server-authorized memberships and remains
+	// reachable when a selected client is unavailable or has restricted page grants.
+	if (pathname === "/accounting/client-workspaces") return true
 	// Preserve invoice access when following bookmarks to the retired editor URL.
 	if (
 		pathname === "/accounting/sales-invoice" ||

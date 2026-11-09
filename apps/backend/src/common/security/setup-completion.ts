@@ -2,6 +2,8 @@ import { sql } from "drizzle-orm"
 
 import type { DBClient } from "@repo/db/client"
 
+import { getWorkspaceActor } from "./workspace-context"
+
 export type SetupRequirementKey =
 	| "companyProfile"
 	| "chartOfAccounts"
@@ -32,6 +34,10 @@ export async function loadSetupCompletionState(
 	db: DBClient,
 	target: SetupCompletionTarget
 ): Promise<SetupCompletionState> {
+	if ("userId" in target) {
+		const scoped = getWorkspaceActor(target.userId)
+		if (scoped?.companyId) target = { companyId: scoped.companyId }
+	}
 	const companySelection =
 		"userId" in target
 			? sql`
@@ -179,12 +185,19 @@ export async function loadSetupCompletionState(
 					WHERE cust.company_id = tc.id
 						AND cust.is_active = true
 				) AS "customers",
-				EXISTS (
+				(EXISTS (
 					SELECT 1 FROM "users" u
 					WHERE u.company_id = tc.id
 						AND u."isAdmin" = true
 						AND u.is_suspended = false
-				) AS "usersRoles",
+				) OR EXISTS (
+					SELECT 1 FROM company_workspace_memberships membership
+					JOIN users member ON member.id = membership.user_id
+					JOIN companies firm ON firm.id = member.company_id
+					WHERE membership.company_id = tc.id AND membership.role = 'administrator'
+						AND firm.id = tc.managing_firm_company_id AND firm.workspace_type = 'accounting_firm'
+						AND firm.workspace_status = 'active' AND NOT member.is_suspended AND member.locked_at IS NULL
+				)) AS "usersRoles",
 				(tc.setup_completed_at IS NOT NULL) AS "companyMarkedComplete",
 				EXISTS (
 					SELECT 1

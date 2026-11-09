@@ -16,6 +16,8 @@ import { eq } from "drizzle-orm"
 import { createDBClient } from "@repo/db/client"
 import { users } from "@repo/db/schema"
 
+import { clearWorkspaceActor } from "@/common/security/workspace-context"
+
 @Injectable()
 export class QlegalAccessGuard implements CanActivate {
 	private readonly db = createDBClient()
@@ -54,6 +56,7 @@ export class QlegalAccessGuard implements CanActivate {
 				.limit(1)
 			if (!actor || actor.companyId !== companyId || actor.isSuspended || actor.lockedAt)
 				throw new UnauthorizedException("QLegal integration account is unavailable")
+			clearWorkspaceActor()
 			request.qlegalActorId = actor.id
 			return true
 		}

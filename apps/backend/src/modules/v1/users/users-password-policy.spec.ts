@@ -2,7 +2,7 @@ import { ServiceUnavailableException } from "@nestjs/common"
 
 import { users, verifications } from "@repo/db/schema"
 
-import { requireCurrentActor } from "@/common/security/actor-policy"
+import { requireCurrentActor, requireHomeActor } from "@/common/security/actor-policy"
 import { assertPasswordNotBreached } from "@/common/security/password-breach-check"
 
 import { UsersService } from "./users.service"
@@ -34,6 +34,7 @@ jest.mock("@repo/contracts", () => ({
 }))
 jest.mock("@/common/security/actor-policy", () => ({
 	requireCurrentActor: jest.fn(),
+	requireHomeActor: jest.fn(),
 	isPlatformAdministrator: () => true,
 	assertManagedCompanyUser: jest.fn(),
 }))
@@ -79,6 +80,7 @@ function fixture() {
 		transaction: jest.fn(async (callback: any) => callback(tx)),
 	}
 	jest.mocked(requireCurrentActor).mockResolvedValue(account as never)
+	jest.mocked(requireHomeActor).mockResolvedValue(account as never)
 	jest.mocked(assertPasswordNotBreached).mockReset().mockResolvedValue(undefined)
 	return { service, tx }
 }

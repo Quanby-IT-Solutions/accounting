@@ -6,8 +6,58 @@ import type {
 import {
 	INVOICE_OCR_FIELD_ALIASES,
 	invoiceOcrFieldEntry,
+	invoiceOcrLines,
 	normalizeInvoiceOcrLabel,
+	parseInvoiceOcrNumber,
 } from "./invoice-ocr-mapping"
+
+// Auto-fill only an empty editor. Dates and tax treatment still go through the
+// form adapter's review rules; recognition never saves or posts an invoice.
+export function isInvoiceOcrReadyForAutoApply(result: SourceDocumentOcrResult): boolean {
+	if (
+		!isOcrResult(result) ||
+		!["invoices", "purchase-invoices"].includes(result.documentType) ||
+		result.overallConfidence < 85 ||
+		result.hasHandwriting
+	)
+		return false
+	const confident = (aliases: readonly string[]) => {
+		const field = invoiceOcrFieldEntry(result, ...aliases)
+		return Boolean(field?.value?.trim() && field.confidence !== null && field.confidence >= 85)
+	}
+	const party =
+		result.documentType === "invoices"
+			? INVOICE_OCR_FIELD_ALIASES.customer_name
+			: INVOICE_OCR_FIELD_ALIASES.vendor_name
+	if (
+		!confident(INVOICE_OCR_FIELD_ALIASES.invoice_number) ||
+		!confident(party) ||
+		!confident(INVOICE_OCR_FIELD_ALIASES.total_amount_due)
+	)
+		return false
+	const total = parseInvoiceOcrNumber(
+		invoiceOcrFieldEntry(result, ...INVOICE_OCR_FIELD_ALIASES.total_amount_due)?.value
+	)
+	const lines = invoiceOcrLines(result)
+	if (
+		total === null ||
+		total < 0 ||
+		!lines.length ||
+		lines.some(line => !line.description || !line.quantity || !line.unitPrice)
+	)
+		return false
+	if (
+		Object.values(result.fields).some(
+			field => field.value?.trim() && (field.confidence === null || field.confidence < 85)
+		)
+	)
+		return false
+	return !result.warnings.some(warning =>
+		/low[- ](?:recognition[- ]?)?confidence|multiple values|conflict|illegible|unreadable|unlabelled table|does not (?:match|reconcile)|do not (?:match|reconcile)/i.test(
+			warning
+		)
+	)
+}
 
 const CORE_FIELDS = {
 	"invoices": [
@@ -122,6 +172,8 @@ export function isOcrResult(value: unknown): value is SourceDocumentOcrResult {
 			result.documentType as string
 		) &&
 		(result.hasHandwriting === undefined || typeof result.hasHandwriting === "boolean") &&
+		(result.extractionMethod === undefined ||
+			["pdf-text", "paddleocr"].includes(result.extractionMethod as string)) &&
 		typeof result.extractedText === "string" &&
 		typeof result.overallConfidence === "number" &&
 		Number.isFinite(result.overallConfidence) &&

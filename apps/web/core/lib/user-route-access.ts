@@ -33,11 +33,17 @@ function fallbackRouteAccess(verifiedIsAdmin: boolean): UserRouteAccess {
 
 export async function loadUserRouteAccess(
 	userId: string,
-	verifiedIsAdmin = false
+	verifiedIsAdmin = false,
+	companyId?: string | null
 ): Promise<UserRouteAccess> {
 	try {
 		const response = await fetch(`${getApiUrl()}/workspace-data/route-access`, {
-			headers: { cookie: await getCookieHeader() },
+			headers: {
+				cookie: await getCookieHeader(),
+				...(companyId
+					? { "x-workspace-company-id": companyId, "x-workspace-user-id": userId }
+					: {}),
+			},
 			cache: "no-store",
 		})
 		if (!response.ok) throw new Error(`Route access request failed (${response.status}).`)

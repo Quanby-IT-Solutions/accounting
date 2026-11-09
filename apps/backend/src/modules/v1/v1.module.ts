@@ -8,6 +8,7 @@ import { AdjustmentDocumentsModule } from "./adjustment-documents/adjustment-doc
 import { BiAnalyticsModule } from "./bi-analytics/bi-analytics.module"
 import { BillingCollectionsModule } from "./billing-collections/billing-collections.module"
 import { BirComplianceModule } from "./bir-compliance/bir-compliance.module"
+import { ClientWorkspacesModule } from "./client-workspaces/client-workspaces.module"
 import { DiscountsModule } from "./discounts/discounts.module"
 import { EJournalModule } from "./e-journal/e-journal.module"
 import { FinancialStatementsModule } from "./financial-statements/financial-statements.module"
@@ -45,6 +46,7 @@ import { ZReadingsModule } from "./z-readings/z-readings.module"
 		BiAnalyticsModule,
 		BirComplianceModule,
 		BillingCollectionsModule,
+		ClientWorkspacesModule,
 		GeneralLedgerModule,
 		LooseleafBooksModule,
 		GamStateModule,

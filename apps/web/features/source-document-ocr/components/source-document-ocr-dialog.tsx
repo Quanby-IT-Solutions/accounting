@@ -25,7 +25,14 @@ import { Label } from "@/core/components/ui/label"
 import { Textarea } from "@/core/components/ui/textarea"
 
 import {
+	captureCameraFrame,
+	createCameraFrameSampler,
+	startLiveCameraScanner,
+	type LiveCameraStatus,
+} from "../lib/live-camera"
+import {
 	invoiceOcrReviewFields,
+	isInvoiceOcrReadyForAutoApply,
 	isOcrResult,
 	ocrErrorMessage,
 	validateOcrFile,
@@ -47,12 +54,14 @@ export interface SourceDocumentOcrResult {
 	overallConfidence: number
 	warnings: string[]
 	hasHandwriting?: boolean
+	extractionMethod?: "pdf-text" | "paddleocr"
 }
 type Props = {
 	type: SourceDocumentOcrType
 	open: boolean
 	onOpenChange: (open: boolean) => void
 	onApply: (result: SourceDocumentOcrResult, file?: File) => void
+	autoApply?: boolean
 }
 const TITLES: Record<SourceDocumentOcrType, string> = {
 	"invoices": "Invoice",
@@ -84,7 +93,48 @@ function confidenceLabel(field: SourceDocumentOcrField) {
 		: `${Math.round(Math.max(0, Math.min(100, field.confidence)))}% confidence`
 }
 
-export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: Props) {
+function containsOcrData(result: SourceDocumentOcrResult) {
+	return (
+		Object.values(result.fields).some(item => item.value?.trim()) ||
+		result.tables.some(table => table.rows.some(row => row.some(cell => cell.trim())))
+	)
+}
+
+async function readOcrDocument(type: SourceDocumentOcrType, file: File, signal: AbortSignal) {
+	const body = new FormData()
+	body.append("file", file)
+	const response = await fetch(`/api/ocr/source-document?type=${encodeURIComponent(type)}`, {
+		method: "POST",
+		body,
+		signal,
+	})
+	const payload: unknown = await response.json().catch(() => null)
+	if (!response.ok)
+		throw Object.assign(
+			new Error(
+				ocrErrorMessage(
+					payload,
+					response.status === 413
+						? "This file is too large. Choose a file smaller than 5 MB."
+						: undefined
+				)
+			),
+			{ status: response.status }
+		)
+	if (!isOcrResult(payload) || payload.documentType !== type)
+		throw new Error(
+			"The recognition service returned an incomplete result. Please scan the invoice again."
+		)
+	return payload
+}
+
+export function SourceDocumentOcrDialog({
+	type,
+	open,
+	onOpenChange,
+	onApply,
+	autoApply = false,
+}: Props) {
 	const [file, setFile] = useState<File | null>(null)
 	const [previewUrl, setPreviewUrl] = useState<string | null>(null)
 	const [result, setResult] = useState<SourceDocumentOcrResult | null>(null)
@@ -93,6 +143,8 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 	const [isCameraOpen, setIsCameraOpen] = useState(false)
 	const [cameraReady, setCameraReady] = useState(false)
 	const [cameraError, setCameraError] = useState<string | null>(null)
+	const [cameraStatus, setCameraStatus] = useState<LiveCameraStatus | null>(null)
+	const [recognitionMs, setRecognitionMs] = useState<number | null>(null)
 	const uploadRef = useRef<HTMLInputElement>(null)
 	const videoRef = useRef<HTMLVideoElement>(null)
 	const cameraStreamRef = useRef<MediaStream | null>(null)
@@ -100,23 +152,56 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 	const revisionRef = useRef(0)
 	const openRef = useRef(open)
 	const typeRef = useRef(type)
+	const cameraTypeRef = useRef(type)
+	const liveScannerRef = useRef<ReturnType<typeof startLiveCameraScanner> | null>(null)
+	const applyRef = useRef({ autoApply, onApply, onOpenChange })
+	const appliedRef = useRef(false)
 	const supportsCamera = type === "invoices" || type === "purchase-invoices"
 
 	const cancelScan = useCallback(() => {
 		revisionRef.current += 1
+		liveScannerRef.current?.stop()
+		liveScannerRef.current = null
 		requestRef.current?.abort()
 		requestRef.current = null
 	}, [])
 	const stopCamera = useCallback(() => {
+		liveScannerRef.current?.stop()
+		liveScannerRef.current = null
 		cameraStreamRef.current?.getTracks().forEach(track => track.stop())
 		cameraStreamRef.current = null
 		if (videoRef.current) videoRef.current.srcObject = null
 	}, [])
 	const closeCamera = useCallback(() => {
+		cancelScan()
 		stopCamera()
 		setIsCameraOpen(false)
 		setCameraReady(false)
-	}, [stopCamera])
+		setIsLoading(false)
+	}, [cancelScan, stopCamera])
+	useEffect(() => {
+		applyRef.current = { autoApply, onApply, onOpenChange }
+	}, [autoApply, onApply, onOpenChange])
+	const acceptResult = useCallback(
+		(payload: SourceDocumentOcrResult, image: File, elapsedMs: number) => {
+			setFile(image)
+			setResult(payload)
+			setError(null)
+			setRecognitionMs(elapsedMs)
+			closeCamera()
+			if (
+				applyRef.current.autoApply &&
+				!appliedRef.current &&
+				isInvoiceOcrReadyForAutoApply(payload)
+			) {
+				appliedRef.current = true
+				applyRef.current.onApply(payload, image)
+				openRef.current = false
+				applyRef.current.onOpenChange(false)
+			}
+		},
+		[closeCamera]
+	)
 
 	useEffect(() => {
 		openRef.current = open
@@ -132,6 +217,9 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 			setIsCameraOpen(false)
 			setCameraReady(false)
 			setCameraError(null)
+			setCameraStatus(null)
+			setRecognitionMs(null)
+			appliedRef.current = false
 		}
 		return cancelScan
 	}, [open, type, cancelScan, stopCamera])
@@ -152,8 +240,9 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 		return () => URL.revokeObjectURL(url)
 	}, [file])
 	useEffect(() => {
-		if (!isCameraOpen || !open) return
+		if (!isCameraOpen || !open || cameraTypeRef.current !== type) return
 		let cancelled = false
+		const revision = revisionRef.current
 		async function startCamera() {
 			if (!navigator.mediaDevices?.getUserMedia) {
 				setCameraError(
@@ -170,7 +259,7 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 					},
 					audio: false,
 				})
-				if (cancelled) {
+				if (cancelled || !openRef.current || revision !== revisionRef.current) {
 					stream.getTracks().forEach(track => track.stop())
 					return
 				}
@@ -180,7 +269,7 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 					await videoRef.current.play()
 				}
 			} catch (caught) {
-				if (cancelled) return
+				if (cancelled || !openRef.current || revision !== revisionRef.current) return
 				stopCamera()
 				setCameraError(
 					caught instanceof DOMException && caught.name === "NotAllowedError"
@@ -194,15 +283,66 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 			cancelled = true
 			stopCamera()
 		}
-	}, [isCameraOpen, open, stopCamera])
+	}, [isCameraOpen, open, type, stopCamera])
+	useEffect(() => {
+		const video = videoRef.current
+		if (
+			!isCameraOpen ||
+			!cameraReady ||
+			!open ||
+			cameraError ||
+			!video ||
+			cameraTypeRef.current !== type
+		)
+			return
+		const revision = revisionRef.current
+		let scanner: ReturnType<typeof startLiveCameraScanner>
+		try {
+			scanner = startLiveCameraScanner({
+				sample: createCameraFrameSampler(video),
+				capture: attempt => captureCameraFrame(video, attempt),
+				recognize: (image, signal) => readOcrDocument(type, image, signal),
+				onStatus: status => {
+					if (!openRef.current || revision !== revisionRef.current) return
+					setCameraStatus(status)
+					setIsLoading(status.phase === "reading")
+				},
+				onError: (caught, willRetry) => {
+					if (!openRef.current || revision !== revisionRef.current) return
+					if (!willRetry)
+						setCameraError(
+							caught instanceof Error
+								? caught.message
+								: "Could not read the invoice. Upload a photo instead."
+						)
+				},
+				onResult: (payload, image, elapsedMs) => {
+					if (!openRef.current || revision !== revisionRef.current) return true
+					setRecognitionMs(elapsedMs)
+					if (!containsOcrData(payload)) return false
+					acceptResult(payload, image, elapsedMs)
+					return true
+				},
+			})
+			liveScannerRef.current = scanner
+		} catch (caught) {
+			setCameraError(
+				caught instanceof Error
+					? caught.message
+					: "Could not read camera frames. Upload a photo instead."
+			)
+			return
+		}
+		return () => {
+			scanner.stop()
+			if (liveScannerRef.current === scanner) liveScannerRef.current = null
+		}
+	}, [isCameraOpen, cameraReady, open, cameraError, type, acceptResult])
 
 	const fields = useMemo(() => {
 		return result ? invoiceOcrReviewFields(result, type) : []
 	}, [result, type])
-	const hasData =
-		!!result &&
-		(Object.values(result.fields).some(item => item.value?.trim()) ||
-			result.tables.some(table => table.rows.some(row => row.some(cell => cell.trim()))))
+	const hasData = !!result && containsOcrData(result)
 
 	async function analyzeDocument(documentFile: File | null = file) {
 		if (!documentFile) {
@@ -223,32 +363,15 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 			controller.abort()
 		}, 120_000)
 		requestRef.current = controller
+		const started = performance.now()
 		setIsLoading(true)
 		setError(null)
 		setResult(null)
 		try {
-			const body = new FormData()
-			body.append("file", documentFile)
-			const response = await fetch(`/api/ocr/source-document?type=${encodeURIComponent(type)}`, {
-				method: "POST",
-				body,
-				signal: controller.signal,
-			})
-			const payload: unknown = await response.json().catch(() => null)
-			if (!response.ok)
-				throw new Error(
-					ocrErrorMessage(
-						payload,
-						response.status === 413
-							? "This file is too large. Choose a file smaller than 5 MB."
-							: undefined
-					)
-				)
-			if (!isOcrResult(payload) || payload.documentType !== type)
-				throw new Error(
-					"The recognition service returned an incomplete result. Please scan the invoice again."
-				)
-			if (openRef.current && revision === revisionRef.current) setResult(payload)
+			const payload = await readOcrDocument(type, documentFile, controller.signal)
+			if (openRef.current && !controller.signal.aborted && revision === revisionRef.current) {
+				acceptResult(payload, documentFile, performance.now() - started)
+			}
 		} catch (caught) {
 			if (
 				(!controller.signal.aborted || timedOut) &&
@@ -279,6 +402,7 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 		setError(null)
 		setIsLoading(false)
 		setFile(null)
+		setRecognitionMs(null)
 		if (!next) return
 		const invalid = validateOcrFile(next)
 		if (invalid) {
@@ -288,46 +412,42 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 		setFile(next)
 		void analyzeDocument(next)
 	}
-	function captureCameraPhoto() {
+	async function captureCameraPhoto() {
 		const video = videoRef.current
 		const stream = cameraStreamRef.current
 		if (!video || !stream || !video.videoWidth || !video.videoHeight) {
 			setCameraError("The camera is still starting. Please wait a moment.")
 			return
 		}
-		const canvas = document.createElement("canvas")
-		canvas.width = video.videoWidth
-		canvas.height = video.videoHeight
-		const context = canvas.getContext("2d")
-		if (!context) {
-			setCameraError("Could not capture this image. Upload a photo instead.")
-			return
-		}
-		context.drawImage(video, 0, 0, canvas.width, canvas.height)
-		canvas.toBlob(
-			blob => {
-				if (!openRef.current || cameraStreamRef.current !== stream) return
-				if (!blob) {
-					setCameraError("Could not capture this image. Please try again.")
-					return
-				}
-				chooseFile(
-					new File(
-						[blob],
-						`${type === "purchase-invoices" ? "purchase" : "sales"}-invoice-${Date.now()}.jpg`,
-						{ type: "image/jpeg" }
-					)
+		const revision = revisionRef.current
+		try {
+			cancelScan()
+			const capturedRevision = revisionRef.current
+			const image = await captureCameraFrame(video, 1)
+			if (
+				!openRef.current ||
+				cameraStreamRef.current !== stream ||
+				capturedRevision !== revisionRef.current
+			)
+				return
+			chooseFile(image)
+		} catch (caught) {
+			if (
+				openRef.current &&
+				cameraStreamRef.current === stream &&
+				revision + 1 === revisionRef.current
+			)
+				setCameraError(
+					caught instanceof Error
+						? caught.message
+						: "Could not capture this image. Try uploading a photo."
 				)
-			},
-			"image/jpeg",
-			0.94
-		)
+		}
 	}
 	function changeOpen(next: boolean) {
 		if (!next) {
 			openRef.current = false
-			cancelScan()
-			stopCamera()
+			closeCamera()
 		}
 		onOpenChange(next)
 	}
@@ -411,8 +531,9 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 						Scan {TITLES[type]}
 					</DialogTitle>
 					<DialogDescription>
-						Upload a printed or handwritten invoice, or take a photo. Review the details, then fill
-						the form.
+						{supportsCamera
+							? `Start the camera and point at the invoice. It captures and reads automatically. ${autoApply ? "Clear, confident results fill your new draft; uncertain details stay here for review." : "Review the extracted details before filling your form."}`
+							: "Upload a document, review the extracted details, then fill the form."}
 					</DialogDescription>
 				</DialogHeader>
 				<div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
@@ -447,14 +568,21 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 											type="button"
 											variant="outline"
 											onClick={() => {
+												cameraTypeRef.current = type
+												cancelScan()
+												setFile(null)
+												setResult(null)
+												setError(null)
+												setRecognitionMs(null)
 												setCameraError(null)
+												setCameraStatus({ phase: "waiting", message: "Starting camera…" })
 												setCameraReady(false)
 												setIsCameraOpen(true)
 											}}
 											disabled={isLoading || isCameraOpen}
 										>
 											<HugeiconsIcon icon={Camera01Icon} className="size-4" />
-											Open camera
+											Start camera
 										</Button>
 									) : null}
 								</div>
@@ -462,6 +590,13 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 									JPEG, PNG, TIFF or single-page PDF · Up to 5 MB. Include the full page and keep
 									the text in focus. Use clear English for handwriting.
 								</p>
+								{supportsCamera ? (
+									<p className="text-muted-foreground mt-2 text-xs leading-relaxed">
+										While scanning, captured images are sent to your signed-in workspace’s
+										recognition service. The camera stops after a readable result or when you close
+										it.
+									</p>
+								) : null}
 							</div>
 							{isCameraOpen ? (
 								<div className="space-y-3 rounded-xl border bg-black p-3">
@@ -474,6 +609,16 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 										playsInline
 										onLoadedData={() => setCameraReady(true)}
 									/>
+									{cameraStatus ? (
+										<p
+											role="status"
+											aria-live="polite"
+											aria-atomic="true"
+											className="px-1 text-sm text-white"
+										>
+											{cameraStatus.message}
+										</p>
+									) : null}
 									{cameraError ? (
 										<p role="alert" className="px-1 text-sm text-white">
 											{cameraError}
@@ -486,11 +631,11 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 										</Button>
 										<Button
 											type="button"
-											onClick={captureCameraPhoto}
-											disabled={!cameraReady || !!cameraError}
+											onClick={() => void captureCameraPhoto()}
+											disabled={!cameraReady || isLoading}
 										>
 											<HugeiconsIcon icon={Camera01Icon} className="size-4" />
-											Capture photo
+											Capture photo manually
 										</Button>
 									</div>
 								</div>
@@ -545,6 +690,15 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 							aria-live="polite"
 							aria-busy={isLoading}
 						>
+							{recognitionMs !== null ? (
+								<p className="text-muted-foreground text-xs">
+									Last recognition: {(recognitionMs / 1000).toFixed(1)} s
+									{result?.extractionMethod
+										? ` · ${result.extractionMethod === "pdf-text" ? "PDF text" : "Image recognition"}`
+										: ""}
+									. Processing time depends on the image and connection.
+								</p>
+							) : null}
 							{error ? (
 								<div
 									role="alert"
@@ -749,7 +903,8 @@ export function SourceDocumentOcrDialog({ type, open, onOpenChange, onApply }: P
 							type="button"
 							disabled={!hasData || isLoading || isCameraOpen}
 							onClick={() => {
-								if (!result || !file) return
+								if (!result || !file || appliedRef.current) return
+								appliedRef.current = true
 								onApply(result, file)
 								changeOpen(false)
 							}}

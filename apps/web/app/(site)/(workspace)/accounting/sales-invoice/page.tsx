@@ -851,7 +851,7 @@ export default function SalesInvoicePage() {
 	useRealtimeRefresh(() => setRealtimeRevision(value => value + 1), {
 		enabled: !isPending && !isFormOpen && !isOcrOpen,
 	})
-	const ocrSession = useRef({ returnToForm: false, applied: false })
+	const ocrSession = useRef({ returnToForm: false, applied: false, autoApply: true })
 	const ocrImported = useRef(false)
 	const setupOptionsInitialized = useRef(false)
 	const editorActive = useRef(false)
@@ -925,7 +925,18 @@ export default function SalesInvoicePage() {
 	}, [router, searchParams])
 
 	function openInvoiceOcr() {
-		ocrSession.current = { returnToForm: isFormOpen, applied: false }
+		const hasEnteredValues = Boolean(
+			formState.customerName.trim() ||
+			formState.customerTin.trim() ||
+			formState.customerAddress.trim() ||
+			formState.notes.trim() ||
+			formState.lineItems.some(line => line.description.trim() || Number(line.unitPrice) > 0)
+		)
+		ocrSession.current = {
+			returnToForm: isFormOpen,
+			applied: false,
+			autoApply: !isFormOpen || (formMode === "create" && !hasEnteredValues),
+		}
 		setIsFormOpen(false)
 		setIsOcrOpen(true)
 	}
@@ -1078,8 +1089,10 @@ export default function SalesInvoicePage() {
 						? customer?.address || ""
 						: base.customerAddress),
 				businessStyle: extracted.businessStyle || base.businessStyle,
-				transactionDate: extracted.transactionDate || base.transactionDate,
-				dueDate: extracted.dueDate || base.dueDate,
+				transactionDate: extracted.dateNeedsReview
+					? ""
+					: extracted.transactionDate || base.transactionDate,
+				dueDate: extracted.dueDateNeedsReview ? "" : extracted.dueDate || base.dueDate,
 				terms: extracted.terms || base.terms,
 				oscaPwdIdNo: extracted.oscaPwdIdNo || base.oscaPwdIdNo,
 				cardholderSignature: extracted.cardholderSignature || base.cardholderSignature,
@@ -4515,6 +4528,7 @@ export default function SalesInvoicePage() {
 				</Dialog>
 				<SourceDocumentOcrDialog
 					type="invoices"
+					autoApply={ocrSession.current.autoApply}
 					open={isOcrOpen}
 					onOpenChange={changeOcrOpen}
 					onApply={applyOcrResult}

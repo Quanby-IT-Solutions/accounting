@@ -12,14 +12,16 @@ import { and, eq, gt } from "drizzle-orm"
 import { getAuth } from "@repo/auth"
 import { createDBClient } from "@repo/db/client"
 import { sessions } from "@repo/db/schema"
+import { resolveWorkspaceAccess, WorkspaceAccessError } from "@repo/db/workspace-access"
 
 import {
 	canWriteCompanyAccounting,
 	isPlatformAdministrator,
-	requireCurrentActor,
+	requireHomeActor,
 } from "./actor-policy"
 import { assertActionPageAccess } from "./page-access"
 import { REQUIRED_PAGE_ACCESS, type PageAccessRequirement } from "./require-any-page"
+import { bindWorkspaceActor } from "./workspace-context"
 
 const WORKSPACE_CHANGED_MESSAGE = "Workspace changed. Reload before continuing."
 
@@ -56,43 +58,83 @@ export class FreshActorGuard implements CanActivate {
 			if (hasWorkspaceBinding) throw new ForbiddenException(WORKSPACE_CHANGED_MESSAGE)
 			return true
 		}
-		const actor = await requireCurrentActor(session.user.id, { allowPasswordChangeRequired: true })
+		// No request actor has been bound yet: this is the fresh account/home identity.
+		const homeActor = await requireHomeActor(session.user.id, { allowPasswordChangeRequired: true })
 		const [activeSession] = await createDBClient()
-			.select({ id: sessions.id })
+			.select({ id: sessions.id, activeCompanyId: sessions.activeCompanyId })
 			.from(sessions)
 			.where(
 				and(
 					eq(sessions.id, session.session.id),
-					eq(sessions.userId, actor.id),
+					eq(sessions.userId, homeActor.id),
 					gt(sessions.expiresAt, new Date())
 				)
 			)
 			.limit(1)
 		if (!activeSession) throw new UnauthorizedException("Your session has expired")
+		const pathname = String(request.path ?? request.url ?? "")
+			.split("?")[0]
+			?.replace(/^\/api\/v[1-9]\d*/, "")
+		const isWorkspaceManagement = /^\/client-workspaces(?:\/|$)/.test(pathname ?? "")
+		const ownPath = `/users/${encodeURIComponent(homeActor.id)}`
+		const isPasswordChange = request.method === "POST" && pathname === `${ownPath}/reset-password`
+		const isOwnProfileRead =
+			request.method === "GET" && (pathname === ownPath || pathname === `${ownPath}/esign`)
+		const isOwnSignatureUpload =
+			request.method === "POST" &&
+			(pathname === "/upload/single" || pathname === "/upload/multiple") &&
+			request.query?.folder === "signatures"
+		const isOwnAccountChange =
+			isPasswordChange ||
+			(request.method === "PATCH" && pathname === ownPath) ||
+			(request.method === "POST" && pathname === `${ownPath}/esign`) ||
+			isOwnSignatureUpload
+		let actor = homeActor
+		try {
+			const access = await resolveWorkspaceAccess(createDBClient(), {
+				userId: homeActor.id,
+				sessionId: activeSession.id,
+				homeCompanyId: homeActor.companyId,
+				homeRole: homeActor.role,
+				homeIsAdmin: homeActor.isAdmin,
+			})
+			actor = {
+				...homeActor,
+				...access,
+				branchId: access.isClientWorkspace ? null : homeActor.branchId,
+			}
+		} catch (error) {
+			if (!(error instanceof WorkspaceAccessError)) throw error
+			if (error.statusCode === 401) throw new UnauthorizedException("Your session has expired")
+			if (!isWorkspaceManagement && !isOwnProfileRead && !isOwnAccountChange)
+				throw new ForbiddenException(
+					"This workspace is no longer available. Choose an authorized workspace."
+				)
+		}
 		// These optional hints bind queued work to the workspace that created it.
 		// They grant no access: compare only with the verified session's fresh actor.
 		if (
 			hasWorkspaceBinding &&
 			(!isWorkspaceIdentity(expectedCompanyId) ||
 				!isWorkspaceIdentity(expectedUserId) ||
-				expectedCompanyId !== actor.companyId ||
+				expectedCompanyId !==
+					(isWorkspaceManagement && activeSession.activeCompanyId
+						? activeSession.activeCompanyId
+						: actor.companyId) ||
 				expectedUserId !== actor.id)
 		) {
 			throw new ForbiddenException(WORKSPACE_CHANGED_MESSAGE)
 		}
-		const pathname = String(request.path ?? request.url ?? "")
-			.split("?")[0]
-			?.replace(/^\/api\/v[1-9]\d*/, "")
-		const ownPath = `/users/${encodeURIComponent(actor.id)}`
-		const isPasswordChange = request.method === "POST" && pathname === `${ownPath}/reset-password`
-		const isOwnProfileRead = request.method === "GET" && pathname === ownPath
 		if (actor.mustChangePassword && !isPasswordChange && !isOwnProfileRead) {
 			throw new ForbiddenException("Change your password before continuing")
 		}
-		const isOwnAccountChange =
-			isPasswordChange ||
-			(request.method === "PATCH" && pathname === ownPath) ||
-			(request.method === "POST" && pathname === `${ownPath}/esign`)
+		if (
+			actor.workspaceRole === "viewer" &&
+			!["GET", "HEAD", "OPTIONS"].includes(request.method) &&
+			!isOwnAccountChange &&
+			!isWorkspaceManagement
+		)
+			throw new ForbiddenException("This client workspace is read-only")
 		// This POST only records an export audit/snapshot; it never changes accounting data.
 		// Require the fresh company and BI grant here even if handler metadata is absent.
 		const isCompanyBiExport =
@@ -107,6 +149,7 @@ export class FreshActorGuard implements CanActivate {
 			!canWriteCompanyAccounting(actor) &&
 			!isPlatformAdministrator(actor.id) &&
 			!isOwnAccountChange &&
+			!isWorkspaceManagement &&
 			!isCompanyBiExport
 		) {
 			throw new ForbiddenException("This account has read-only company access")
@@ -129,6 +172,7 @@ export class FreshActorGuard implements CanActivate {
 		request.session = { ...session, user: { ...session.user, ...actor } }
 		request.user = request.session.user
 		request.currentActor = actor
+		bindWorkspaceActor(actor, homeActor, activeSession.id)
 		return true
 	}
 }

@@ -4,6 +4,8 @@ import { eq } from "drizzle-orm"
 import { createDBClient } from "@repo/db/client"
 import { users } from "@repo/db/schema"
 
+import { getWorkspaceActor } from "./workspace-context"
+
 export type CurrentActor = Pick<
 	typeof users.$inferSelect,
 	| "id"
@@ -15,7 +17,12 @@ export type CurrentActor = Pick<
 	| "isSuspended"
 	| "lockedAt"
 	| "mustChangePassword"
->
+> & {
+	homeCompanyId?: string | null
+	branchId?: number | null
+	isClientWorkspace?: boolean
+	workspaceRole?: "administrator" | "accountant" | "viewer" | null
+}
 
 /** Platform authority is an explicit deployment grant, never a legacy role label. */
 export function isPlatformAdministrator(actorId: string | null | undefined): boolean {
@@ -29,7 +36,7 @@ export function isPlatformAdministrator(actorId: string | null | undefined): boo
 	)
 }
 
-export async function requireCurrentActor(
+export async function requireHomeActor(
 	actorId: string | null | undefined,
 	options: { allowPasswordChangeRequired?: boolean } = {}
 ): Promise<CurrentActor> {
@@ -38,6 +45,7 @@ export async function requireCurrentActor(
 		.select({
 			id: users.id,
 			companyId: users.companyId,
+			branchId: users.branchId,
 			name: users.name,
 			email: users.email,
 			role: users.role,
@@ -56,6 +64,17 @@ export async function requireCurrentActor(
 		throw new ForbiddenException("Change your password before continuing")
 	}
 	return actor
+}
+
+export async function requireCurrentActor(
+	actorId: string | null | undefined,
+	options: { allowPasswordChangeRequired?: boolean } = {}
+): Promise<CurrentActor> {
+	const scoped = getWorkspaceActor(actorId)
+	if (!scoped) return requireHomeActor(actorId, options)
+	if (scoped.mustChangePassword && !options.allowPasswordChangeRequired)
+		throw new ForbiddenException("Change your password before continuing")
+	return scoped
 }
 
 export async function assertPlatformAdministrator(

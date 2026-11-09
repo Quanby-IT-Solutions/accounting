@@ -715,12 +715,27 @@ async function workspaceFixture({
 	sessionError,
 	sessionNull = false,
 	mustChangePassword = false,
+	workspaceAccessUnavailable = false,
+	expectedCompanyId,
+	expectedUserId,
+	setupCompanyId = companyId,
 } = {}) {
 	const calls = []
 	const accessArguments = []
 	const { default: Layout } = load("apps/web/app/(site)/(workspace)/layout.tsx", {
 		"react": { Fragment: "Fragment" },
-		"next/headers": { headers: async () => ({ get: () => pathname }) },
+		"next/headers": {
+			headers: async () => ({
+				get: key =>
+					key === "x-pathname"
+						? pathname
+						: key === "x-workspace-company-id"
+							? expectedCompanyId
+							: key === "x-workspace-user-id"
+								? expectedUserId
+								: null,
+			}),
+		},
 		"next/navigation": {
 			redirect: href => {
 				throw new Error(`REDIRECT:${href}`)
@@ -734,7 +749,11 @@ async function workspaceFixture({
 		"@/core/lib/setup-completion": {
 			getSetupCompletionState: async () => {
 				calls.push("setup")
-				return { ...clone(progress.EMPTY_SETUP_PROGRESS), companyId, onboardingFinished }
+				return {
+					...clone(progress.EMPTY_SETUP_PROGRESS),
+					companyId: setupCompanyId,
+					onboardingFinished,
+				}
 			},
 			isSetupRoute: path => progress.SETUP_FLOW_STEPS.some(step => path === step.href),
 			SETUP_START_PATH: "/accounting/company-profile",
@@ -750,13 +769,22 @@ async function workspaceFixture({
 			SessionVerificationError,
 			getSession: async () => {
 				if (sessionError) throw sessionError
-				return sessionNull ? null : { user: { id: "user-1", role, isAdmin } }
+				return sessionNull
+					? null
+					: {
+							session: { id: "session-1" },
+							user: { id: "user-1", role, isAdmin, companyId, workspaceAccessUnavailable },
+						}
 			},
 		},
 		"@/services/realtime/realtime-provider": { RealtimeProvider: "RealtimeProvider" },
 		"@/features/auth/components/session-activity": { SessionActivity: "SessionActivity" },
 		"@/features/auth/components/session-recovery": { SessionRecovery: "SessionRecovery" },
 		"@/features/offline/components/offline-provider": { OfflineProvider: "OfflineProvider" },
+		"@/features/client-workspaces/components/client-workspaces-provider": {
+			ClientWorkspacesProvider: "ClientWorkspacesProvider",
+			ClientWorkspaceSwitcher: "ClientWorkspaceSwitcher",
+		},
 		"@/features/page-tour/components/page-tour-launcher": { PageTourLauncher: "PageTourLauncher" },
 		"./accounting/components/company-assignment-required": {
 			CompanyAssignmentRequired: "CompanyAssignmentRequired",
@@ -777,7 +805,7 @@ test("workspace fallback authority comes from the verified Admin flag rather tha
 			onboardingFinished: true,
 		})
 		await fixture.render()
-		assert.deepEqual(fixture.accessArguments, [["user-1", isAdmin === true]])
+		assert.deepEqual(fixture.accessArguments, [["user-1", isAdmin === true, "company-a"]])
 	}
 })
 
@@ -849,6 +877,66 @@ test("actual company Admin can enter setup before their first company is provisi
 	assert.equal(nodes(tree).find(node => node.type === "SetupOnboardingProvider").props.active, true)
 	assert.ok(!nodes(tree).some(node => node.type === "AppSidebar"))
 	assert.equal(nodes(tree).filter(node => node.type === "SessionActivity").length, 1)
+	assert.ok(
+		nodes(tree).some(node => node.type === "ClientWorkspaceSwitcher"),
+		"unfinished client setup must not trap its administrator"
+	)
+})
+
+test("an unavailable selected client redirects to recovery before any tenant setup or page-grant checks", async () => {
+	const fixture = await workspaceFixture({ companyId: null, workspaceAccessUnavailable: true })
+	await assert.rejects(fixture.render(), /REDIRECT:\/accounting\/client-workspaces/)
+	assert.deepEqual(fixture.calls, [])
+})
+
+test("stale client-bound page navigation returns to the directory before tenant reads", async () => {
+	const fixture = await workspaceFixture({
+		companyId: "company-b",
+		expectedCompanyId: "company-a",
+		expectedUserId: "user-1",
+	})
+	await assert.rejects(fixture.render(), /REDIRECT:\/accounting\/client-workspaces/)
+	assert.deepEqual(fixture.calls, [])
+})
+
+test("a concurrent company switch cannot mix verified session identity with another setup context", async () => {
+	const fixture = await workspaceFixture({ companyId: "company-a", setupCompanyId: "company-b" })
+	await assert.rejects(fixture.render(), /REDIRECT:\/accounting\/client-workspaces/)
+	assert.deepEqual(fixture.accessArguments, [["user-1", false, "company-a"]])
+})
+
+test("the client directory remains reachable during revoked access and unfinished onboarding", async () => {
+	for (const workspaceAccessUnavailable of [true, false]) {
+		const fixture = await workspaceFixture({
+			pathname: "/accounting/client-workspaces",
+			companyId: null,
+			workspaceAccessUnavailable,
+			allowedRoutes: [],
+		})
+		const tree = await fixture.render()
+		assert.equal(tree.type, "ClientWorkspacesProvider")
+		assert.equal(tree.props.identity.companyId, null)
+		assert.equal(tree.props.identity.sessionId, "session-1")
+		assert.ok(nodes(tree).some(node => node.type === "ClientWorkspaceSwitcher"))
+		assert.ok(nodes(tree).some(node => node.type === "PageContent"))
+		assert.ok(
+			!nodes(tree).some(node =>
+				["AppSidebar", "OfflineProvider", "SetupOnboardingProvider"].includes(node.type)
+			)
+		)
+		assert.deepEqual(fixture.calls, [])
+	}
+})
+
+test("a selected client's restricted page grants do not hide its account-level directory", async () => {
+	const fixture = await workspaceFixture({
+		pathname: "/accounting/client-workspaces",
+		companyId: "client-b",
+		allowedRoutes: ["/dashboard"],
+	})
+	const tree = await fixture.render()
+	assert.equal(tree.props.identity.companyId, "client-b")
+	assert.deepEqual(fixture.calls, [])
 })
 
 test("a legacy administrator role label never grants company onboarding administration", async () => {

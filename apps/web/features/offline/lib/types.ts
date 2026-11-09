@@ -41,6 +41,8 @@ export type OfflineState = {
 
 export type OfflineRuntime = {
 	activate(context: OfflineContext): Promise<void>
+	/** Stop using the active workspace without deleting its saved records or drafts. */
+	suspend(): Promise<void>
 	getState(): Promise<OfflineState>
 	listSnapshots(): Promise<OfflineSnapshot[]>
 	listMutations(): Promise<OfflineMutation[]>

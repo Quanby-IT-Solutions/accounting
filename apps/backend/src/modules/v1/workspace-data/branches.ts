@@ -2,6 +2,8 @@ import { sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 
+import { getWorkspaceActor } from "@/common/security/workspace-context"
+
 import type { DataSession } from "./types"
 
 type QueryRow = Record<string, unknown>
@@ -14,6 +16,8 @@ function rows<T extends QueryRow>(result: unknown): T[] {
 }
 
 async function getCompanyId(db: ReturnType<typeof createDBClient>, userId: string) {
+	const scoped = getWorkspaceActor(userId)
+	if (scoped) return scoped.companyId
 	return (
 		rows<{ id: string }>(
 			await db.execute(sql`SELECT company_id AS id FROM users WHERE id = ${userId} LIMIT 1`)

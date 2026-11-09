@@ -11,6 +11,7 @@ export interface PaddleOcrLine {
 export interface PaddleOcrResponse {
 	schemaVersion: 1
 	engine: "paddleocr"
+	extractionMethod?: "pdf-text" | "paddleocr"
 	width: number
 	height: number
 	lines: PaddleOcrLine[]

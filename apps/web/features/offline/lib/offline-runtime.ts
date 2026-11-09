@@ -116,8 +116,14 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 		emit()
 	}
 	async function request(path: string, init?: RequestInit) {
+		const headers = new Headers(init?.headers)
+		if (context?.userId && context.companyId) {
+			headers.set("x-workspace-user-id", context.userId)
+			headers.set("x-workspace-company-id", context.companyId)
+		}
 		return fetchOnline(path, {
 			...init,
+			headers,
 			credentials: "include",
 			cache: "no-store",
 			signal: AbortSignal.timeout(15_000),
@@ -255,7 +261,14 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 		const watched = method === "GET" && url.origin === location.origin && source(url) !== null
 		const currentScope = scope(),
 			currentGeneration = generation
-		const response = await fetchOnline(input, init)
+		const requestHeaders = new Headers(
+			init?.headers ?? (input instanceof Request ? input.headers : undefined)
+		)
+		if (watched && valid(context)) {
+			requestHeaders.set("x-workspace-user-id", context.userId)
+			requestHeaders.set("x-workspace-company-id", context.companyId)
+		}
+		const response = await fetchOnline(input, watched ? { ...init, headers: requestHeaders } : init)
 		if (watched && valid(context))
 			void snapshot(url, response.clone(), currentScope, currentGeneration).catch(() => {
 				error =
@@ -284,6 +297,16 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 	})()
 
 	const api: OfflineRuntime = {
+		async suspend() {
+			await initialized
+			if (syncing)
+				throw new Error("Wait for the current offline sync to finish before switching clients.")
+			generation++
+			context = null
+			pending = failed = 0
+			await store("meta", "readwrite", store => store.delete("context"))
+			emit()
+		},
 		async activate(next) {
 			await initialized
 			if (!valid(next))

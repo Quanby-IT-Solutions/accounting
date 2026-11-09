@@ -349,7 +349,7 @@ test("sidebar intersects company registrations with route permissions", () => {
 	assert.doesNotMatch(forms([], allowed), /BIR 255[01]Q/)
 })
 
-test("sidebar keeps Company Profile under Setup and removes only Company and Task Manager from BIR Compliance", () => {
+test("sidebar keeps Company Profile under Setup and report links out of BIR Compliance", () => {
 	const remainingModules = [
 		"products-services",
 		"customers",
@@ -385,7 +385,6 @@ test("sidebar keeps Company Profile under Setup and removes only Company and Tas
 		Array.from(compliance.items, item => item.url),
 		[
 			"/accounting/products-services",
-			"/accounting/inventory-listing",
 			"/accounting/customers",
 			"/accounting/discounts",
 			"/accounting/void-transactions",
@@ -393,7 +392,6 @@ test("sidebar keeps Company Profile under Setup and removes only Company and Tas
 			"/accounting/sales-return",
 			"/accounting/audit-trail",
 			"/accounting/backup-disaster-recovery",
-			"/accounting/bi-analytics",
 		]
 	)
 })

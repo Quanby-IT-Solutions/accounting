@@ -386,6 +386,16 @@ async function mount({
 			render()
 			await flush()
 		},
+		async scanInvoice() {
+			const button = nodes(tree).find(
+				node => node.type === "Button" && text(node) === "Upload or scan invoice"
+			)
+			assert.ok(button)
+			button.props.onClick()
+			render()
+			await flush()
+			return nodes(tree).find(node => node.type === "SourceDocumentOcrDialog")
+		},
 		async select(id, value) {
 			const select = nodes(tree).find(
 				node =>
@@ -1001,6 +1011,38 @@ for (const [label, customers, expectedId] of [
 		assert.equal(page.writes.length, 0)
 	})
 }
+
+test("clear OCR can auto-fill a new invoice while existing draft values require review", async () => {
+	const page = await mount({ series: salesSeries })
+	await page.create()
+	assert.equal((await page.scanInvoice()).props.autoApply, true)
+	const field = value => ({ value, confidence: 99, source: "text" })
+	await page.applyOcr({
+		documentType: "invoices",
+		sourceFile: { name: "invoice.pdf", contentType: "application/pdf", size: 1024, key: "" },
+		fields: {
+			invoice_document_type: field("service_invoice"),
+			payment_method: field("cash"),
+			invoice_number: field("000042"),
+			customer_name: field("Example buyer"),
+			customer_tin: field("123-456-789"),
+			document_date: field("11/06/2026"),
+			total_amount_due: field("700.00"),
+		},
+		tables: [{ headers: ["Description", "Qty", "Unit Price"], rows: [["Inspection", "2", "350"]] }],
+		extractedText: "SERVICE INVOICE\nCASH SALES\nCHARGE SALES",
+		overallConfidence: 99,
+		warnings: [],
+	})
+	assert.equal(page.draft().customerName, "Example buyer")
+	assert.equal(page.draft().salesType, "cash", "selected payment field takes precedence over unselected labels")
+	assert.equal(page.draft().transactionDate, "", "ambiguous numeric dates remain for review")
+	assert.equal(page.draft().lineItems[0].description, "Inspection")
+	assert.equal(page.draft().lineItems[0].quantity, "2")
+	assert.equal(page.draft().lineItems[0].unitPrice, "350.00")
+	assert.equal(page.writes.length, 0, "auto-fill cannot save or post the invoice")
+	assert.equal((await page.scanInvoice()).props.autoApply, false, "filled draft requires explicit review")
+})
 
 test("a saved Non-VAT zero rate remains zero in the real invoice totals model", () => {
 	const line = formModel.createSalesInvoiceEditorLine({

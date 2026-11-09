@@ -88,3 +88,43 @@ def test_exif_orientation_is_applied_before_recognition(settings: Settings) -> N
     document = decode_document(data.getvalue(), settings)
     assert document.rgb.shape[:2] == (40, 20)
     assert document.rgb[0, 19].tolist() == [255, 0, 0]
+
+
+def test_digital_pdf_keeps_exact_visible_words_and_geometry_without_rasterizing(settings, digital_pdf) -> None:
+    document = decode_document(digital_pdf(), settings)
+    assert document.rgb is None
+    assert document.text_lines is not None
+    words = [line["text"] for line in document.text_lines]
+    assert "0000000042" in words
+    assert "850.00" in words
+    assert "ISSUED:" in words
+    assert "Embedded PDF text" in document.warnings[0]
+    assert document.height == 2500
+    assert 1700 < document.width < 1800
+    for line in document.text_lines:
+        assert line["confidence"] == 0.99
+        assert len(line["box"]) == 4
+        assert all(0 <= x <= document.width and 0 <= y <= document.height for x, y in line["box"])
+        assert line["box"][0][0] < line["box"][1][0]
+        assert line["box"][0][1] < line["box"][2][1]
+
+
+@pytest.mark.parametrize("options", [
+    {"mode": 3}, {"white": True}, {"image": True}, {"rotation": 90},
+    {"cropped": True}, {"sparse": True},
+])
+def test_ambiguous_or_incomplete_pdf_text_layers_keep_raster_ocr_fallback(settings, digital_pdf, options) -> None:
+    document = decode_document(digital_pdf(**options), settings)
+    assert document.text_lines is None
+    assert document.rgb is not None
+    assert document.rgb.ndim == 3
+    assert "rendered for recognition" in document.warnings[0]
+
+
+def test_unsupported_pdf_text_extraction_falls_back_without_losing_upload(settings, digital_pdf, monkeypatch) -> None:
+    def unavailable(*args):
+        raise ValueError("Unsupported font")
+    monkeypatch.setattr("worker.documents._pdf_text_lines", unavailable)
+    document = decode_document(digital_pdf(), settings)
+    assert document.text_lines is None
+    assert document.rgb is not None

@@ -52,6 +52,18 @@ export async function assertActionPageAccess(
 	requirement: PageAccessRequirement,
 	request: { body?: unknown; params?: unknown }
 ) {
+	if (actor.isClientWorkspace) {
+		const required = requiredActionPages(requirement, request)
+		const routes: readonly string[] =
+			actor.workspaceRole === "administrator"
+				? COMPANY_ADMIN_APP_ROUTE_PATHS
+				: actor.workspaceRole === "accountant"
+					? ACCOUNTANT_APP_ROUTE_PATHS
+					: CORE_APP_ROUTE_PATHS
+		if (!required.length || !required.some(route => routes.includes(route)))
+			throw new ForbiddenException("This action's workspace page is not enabled for your account")
+		return
+	}
 	// These are verified actor flags, not role labels or caller-supplied hints.
 	// Existing services still enforce company ownership and setup administration.
 	if (isPlatformAdministrator(actor.id)) return

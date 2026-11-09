@@ -2,7 +2,7 @@ import { PgDialect } from "drizzle-orm/pg-core"
 
 import { accounts, passwordHistory, securityEvents, sessions, users } from "@repo/db/schema"
 
-import { requireCurrentActor } from "@/common/security/actor-policy"
+import { requireCurrentActor, requireHomeActor } from "@/common/security/actor-policy"
 
 import { UsersService } from "./users.service"
 
@@ -23,6 +23,7 @@ jest.mock("@repo/contracts", () => ({
 jest.mock("@/common/security/actor-policy", () => ({
 	...jest.requireActual("@/common/security/actor-policy"),
 	requireCurrentActor: jest.fn(),
+	requireHomeActor: jest.fn(),
 }))
 jest.mock("../security-events/security-events.service", () => ({ SecurityEventsService: class {} }))
 jest.mock("./email.service", () => ({ EmailService: class {} }))
@@ -160,6 +161,7 @@ function fixture(
 		}),
 	}
 	jest.mocked(requireCurrentActor).mockResolvedValue(actor as never)
+	jest.mocked(requireHomeActor).mockResolvedValue(actor as never)
 	return { service, writes, tx, predicates }
 }
 
@@ -352,6 +354,34 @@ describe("company Admin and Accountant hierarchy", () => {
 		const { service } = fixture(accountant)
 		await expect(service.listForActor(accountant.id)).resolves.toEqual([accountant])
 		expect(service.db.select).not.toHaveBeenCalled()
+	})
+	it("reads and updates the home-owned self profile while a client viewer workspace is selected", async () => {
+		const { service, writes } = fixture(accountant)
+		jest.mocked(requireCurrentActor).mockResolvedValue({
+			...accountant,
+			companyId: "client-a",
+			role: "super_administrator",
+			workspaceRole: "viewer",
+			isClientWorkspace: true,
+		} as never)
+		await expect(service.findOneForActor(accountant.id, accountant.id)).resolves.toEqual(accountant)
+		await service.update(accountant.id, { name: "Updated profile" }, accountant.id)
+		const write = writes.find(write => write.table === users && !write.deleted)
+		expect(write.value).toMatchObject({ name: "Updated profile" })
+		const query = new PgDialect().sqlToQuery(write.condition)
+		expect(query.params).toContain("company-a")
+		expect(query.params).not.toContain("client-a")
+		expect(writes.some(write => write.table === sessions && write.deleted)).toBe(false)
+	})
+	it("keeps administration of another user bound to the selected client rather than home authority", async () => {
+		const { service, writes } = fixture(admin)
+		jest.mocked(requireCurrentActor).mockResolvedValue({ ...admin, companyId: "client-a" } as never)
+		service.findOne.mockResolvedValue({ ...accountant, companyId: "client-a" })
+		await service.update(accountant.id, { name: "Client user" }, admin.id)
+		const write = writes.find(write => write.table === users && !write.deleted)
+		const query = new PgDialect().sqlToQuery(write.condition)
+		expect(query.params).toContain("client-a")
+		expect(query.params).not.toContain("company-a")
 	})
 
 	it.each(["findOneForActor", "update", "resetPassword", "remove"])(

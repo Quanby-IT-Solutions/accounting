@@ -98,13 +98,28 @@ export async function POST(request: NextRequest) {
 		)
 	}
 	const controller = new AbortController()
-	const timeout = setTimeout(() => controller.abort(), 110000)
+	const abortUpload = () => controller.abort()
+	request.signal.addEventListener("abort", abortUpload, { once: true })
+	if (request.signal.aborted) controller.abort()
+	let timedOut = false
+	const timeout = setTimeout(() => {
+		timedOut = true
+		controller.abort()
+	}, 110000)
 	try {
 		const response = await fetch(
 			`${getApiUrl()}/ocr/source-document?type=${encodeURIComponent(type)}`,
 			{
 				method: "POST",
-				headers: { cookie: request.headers.get("cookie") ?? "" },
+				headers: {
+					cookie: request.headers.get("cookie") ?? "",
+					...(request.headers.has("x-workspace-company-id")
+						? { "x-workspace-company-id": request.headers.get("x-workspace-company-id")! }
+						: {}),
+					...(request.headers.has("x-workspace-user-id")
+						? { "x-workspace-user-id": request.headers.get("x-workspace-user-id")! }
+						: {}),
+				},
 				body: formData,
 				cache: "no-store",
 				signal: controller.signal,
@@ -115,8 +130,9 @@ export async function POST(request: NextRequest) {
 			status: response.status,
 			headers: { "Content-Type": response.headers.get("Content-Type") ?? "application/json" },
 		})
-	} catch (error) {
-		const timedOut = error instanceof Error && error.name === "AbortError"
+	} catch {
+		if (request.signal.aborted)
+			return NextResponse.json({ error: "Scanning was cancelled." }, { status: 499 })
 		return NextResponse.json(
 			{
 				error: timedOut
@@ -127,5 +143,6 @@ export async function POST(request: NextRequest) {
 		)
 	} finally {
 		clearTimeout(timeout)
+		request.signal.removeEventListener("abort", abortUpload)
 	}
 }

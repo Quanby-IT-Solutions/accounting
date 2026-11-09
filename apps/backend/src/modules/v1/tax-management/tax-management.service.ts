@@ -24,6 +24,7 @@ import {
 import { parsePhilippineBusinessDate } from "@/common/dates/philippine-business-date"
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
 import { assertActionPageAccess } from "@/common/security/page-access"
+import { homeCompanyForWorkspace, workspaceUser } from "@/common/security/workspace-user"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
 import {
@@ -75,7 +76,7 @@ export class TaxManagementService {
 		client: DBClient = this.db
 	): Promise<TaxSourceScope> {
 		const actor = await requireCompanyActor(actorId)
-		const [workspace] = await client
+		const [homeWorkspaceUser] = await client
 			.select({
 				branchId: users.branchId,
 				role: users.role,
@@ -85,9 +86,15 @@ export class TaxManagementService {
 				mustChangePassword: users.mustChangePassword,
 			})
 			.from(users)
-			.where(and(eq(users.id, actor.id), eq(users.companyId, actor.companyId)))
+			.where(
+				and(
+					eq(users.id, actor.id),
+					eq(users.companyId, homeCompanyForWorkspace(actor.id, actor.companyId))
+				)
+			)
 			.limit(1)
 			.for("share")
+		const workspace = workspaceUser(actor.id, homeWorkspaceUser)
 		if (!workspace || workspace.isSuspended || workspace.lockedAt || workspace.mustChangePassword)
 			throw new ForbiddenException("The company workspace is unavailable.")
 		const current = { ...actor, ...workspace }

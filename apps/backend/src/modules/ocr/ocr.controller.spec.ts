@@ -1,7 +1,9 @@
 import { BadRequestException, UnauthorizedException, type ExecutionContext } from "@nestjs/common"
 import { INTERCEPTORS_METADATA, PATH_METADATA, VERSION_METADATA } from "@nestjs/common/constants"
+import { EventEmitter } from "node:events"
 import { Readable } from "node:stream"
 import type { UserSession } from "@thallesp/nestjs-better-auth"
+import type { Request, Response } from "express"
 import { of } from "rxjs"
 
 import { OcrController } from "./ocr.controller"
@@ -75,5 +77,22 @@ describe("OcrController", () => {
 		await expect(interceptor.intercept(context, { handle: () => of(null) })).resolves.toBeDefined()
 		expect(request.file?.originalname).toBe("invoice.png")
 		expect(request.file?.buffer.toString()).toBe("image-content")
+	})
+	it("cancels the worker request when the browser closes and removes listeners afterwards", async () => {
+		const request = new EventEmitter() as Request
+		const response = Object.assign(new EventEmitter(), { writableEnded: false }) as Response
+		let forwarded: AbortSignal | undefined
+		analyze.mockImplementation((_file, _type, signal: AbortSignal) => {
+			forwarded = signal
+			return new Promise(resolve =>
+				signal.addEventListener("abort", () => resolve({ cancelled: true }))
+			)
+		})
+		const pending = controller.analyzeSourceDocument(file, "invoices", session, request, response)
+		response.emit("close")
+		await expect(pending).resolves.toEqual({ cancelled: true })
+		expect(forwarded!.aborted).toBe(true)
+		expect(request.listenerCount("aborted")).toBe(0)
+		expect(response.listenerCount("close")).toBe(0)
 	})
 })

@@ -24,6 +24,7 @@ import {
 	parsePhilippineBusinessDate,
 	philippineDateOnly,
 } from "@/common/dates/philippine-business-date"
+import { getWorkspaceActor } from "@/common/security/workspace-context"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { DocumentArchiveService } from "@/modules/document-archive/document-archive.service"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
@@ -1046,6 +1047,8 @@ export class PaymentsService {
 	}
 
 	private async resolveUserCompanyId(actorId: string, client: any = this.db) {
+		const scoped = getWorkspaceActor(actorId)
+		if (scoped?.companyId) return scoped.companyId
 		const [actor] = await client
 			.select({ companyId: users.companyId })
 			.from(users)

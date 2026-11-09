@@ -17,6 +17,8 @@ type Definition = { key: string; labels: string[] }
 type Candidate = { value: string; confidence: number; priority: number }
 
 const invoiceDefinitions: Definition[] = [
+	{ key: "invoice_document_type", labels: [] },
+	{ key: "payment_method", labels: ["payment method", "payment type"] },
 	{
 		key: "invoice_number",
 		labels: [
@@ -41,7 +43,16 @@ const invoiceDefinitions: Definition[] = [
 	{ key: "due_date", labels: ["payment due date", "payment due", "due date"] },
 	{
 		key: "customer_name",
-		labels: ["customer name", "buyer name", "sold to", "bill to", "billed to", "customer", "buyer"],
+		labels: [
+			"customer name",
+			"buyer name",
+			"registered name",
+			"sold to",
+			"bill to",
+			"billed to",
+			"customer",
+			"buyer",
+		],
 	},
 	{
 		key: "customer_tin",
@@ -55,6 +66,7 @@ const invoiceDefinitions: Definition[] = [
 			"billing address",
 			"bill to address",
 			"sold to address",
+			"business address",
 		],
 	},
 	{
@@ -125,6 +137,7 @@ const invoiceDefinitions: Definition[] = [
 		labels: ["less sc pwd discount", "sc pwd discount", "senior citizen discount", "pwd discount"],
 	},
 	{ key: "withholding_tax", labels: ["less withholding tax", "withholding tax", "tax withheld"] },
+	{ key: "discount_amount", labels: ["less discount", "discount"] },
 	{ key: "amount_due", labels: ["amount due"] },
 	{ key: "additional_vat", labels: ["add vat", "additional vat"] },
 	{
@@ -279,16 +292,52 @@ function layoutRows(lines: PositionedLine[]): TextRow[] {
 		.map(row => ({ ...row, lines: row.lines.sort((a, b) => a.left - b.left) }))
 }
 
+/** Embedded PDF text may consist of individual words; preserve the gaps between columns. */
+function joinPdfWords(lines: PositionedLine[]) {
+	return layoutRows(lines).flatMap(row => {
+		const runs: PositionedLine[] = []
+		for (const word of row.lines) {
+			const previous = runs.at(-1)
+			if (
+				previous &&
+				!/^[:#x✓✔☑]$/i.test(word.text) &&
+				!/^[:#x✓✔☑]$/i.test(previous.text) &&
+				word.left - previous.right <= Math.max(2, Math.max(previous.height, word.height) * 0.85)
+			) {
+				previous.text += ` ${word.text}`
+				previous.right = word.right
+				previous.top = Math.min(previous.top, word.top)
+				previous.bottom = Math.max(previous.bottom, word.bottom)
+				previous.height = previous.bottom - previous.top
+				previous.cx = (previous.left + previous.right) / 2
+				previous.cy = (previous.top + previous.bottom) / 2
+				previous.confidence = Math.min(previous.confidence, word.confidence)
+			} else runs.push({ ...word })
+		}
+		return runs
+	})
+}
+
 function escape(value: string) {
 	return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 }
 
+const prefixPatterns = new Map<string, string>()
+const inlinePatterns = new Map<string, RegExp>()
+const boundaryPatterns = new Map<string, RegExp>()
+
 function prefixPattern(label: string) {
+	const cached = prefixPatterns.get(label)
+	if (cached) return cached
 	const pattern = escape(label).replace(/ /g, "[\\s._/-]+")
 	// Invoice forms use both "Invoice No." and "Invoice #", including no space
 	// between the hash and the printed identifier.
 	const number = /^(.*\binvoice|si) (?:number|no)$/.exec(label)
-	return number ? `(?:${pattern}|${escape(number[1]!).replace(/ /g, "[\\s._/-]+")}\\s*#)` : pattern
+	const result = number
+		? `(?:${pattern}|${escape(number[1]!).replace(/ /g, "[\\s._/-]+")}\\s*#)`
+		: pattern
+	prefixPatterns.set(label, result)
+	return result
 }
 
 function matchesLabel(value: string, label: string) {
@@ -309,10 +358,13 @@ function inlineValue(line: string, label: string) {
 	const separator = /^(?:customer|buyer|vendor|seller|supplier)$/.test(label)
 		? "(?::|#)"
 		: "(?::|#|\\s|(?<=#))"
-	const pattern = new RegExp(
-		`^${prefixPattern(label)}\\.?(?:\\s*\\([^)]*\\))?${rate}\\s*${separator}\\s*(\\S.*)$`,
-		"i"
-	)
+	const pattern =
+		inlinePatterns.get(label) ??
+		new RegExp(
+			`^${prefixPattern(label)}\\.?(?:\\s*\\([^)]*\\))?${rate}\\s*${separator}\\s*(\\S.*)$`,
+			"i"
+		)
+	inlinePatterns.set(label, pattern)
 	const value = pattern.exec(line)?.[1]?.trim() ?? ""
 	if (/^(?:vat|total)$/.test(label) && value && !isAmount(value)) return ""
 	return /^\([^)]*\)$/.test(value) ? "" : value
@@ -322,7 +374,10 @@ function cleanValue(value: string, labels: string[]) {
 	let result = value.replace(/^[\s:#]+/, "").trim()
 	// A Paddle line can contain several metadata fields. Do not copy the next label into this value.
 	for (const label of labels) {
-		const boundary = new RegExp(`\\s+(?:${prefixPattern(label)})\\s*[:#]`, "i").exec(result)
+		const pattern =
+			boundaryPatterns.get(label) ?? new RegExp(`\\s+(?:${prefixPattern(label)})\\s*[:#]`, "i")
+		boundaryPatterns.set(label, pattern)
+		const boundary = pattern.exec(result)
 		if (boundary?.index !== undefined) result = result.slice(0, boundary.index).trim()
 	}
 	return result
@@ -591,13 +646,38 @@ function tableCells(row: TextRow, header: Array<{ name: string; line: Positioned
 	return values.map(value => value.join(" "))
 }
 
-function parseTables(rows: TextRow[], documentType: SourceDocumentOcrType, warnings: Set<string>) {
+function parseTables(
+	rows: TextRow[],
+	documentType: SourceDocumentOcrType,
+	warnings: Set<string>,
+	pdfWords = false
+) {
 	const tables: OcrTable[] = []
 	const consumed = new Set<PositionedLine>()
 	for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
 		const stacked = stackedHeader(rows[rowIndex]!, rows[rowIndex + 1])
 		const headerRow = stacked ?? rows[rowIndex]!
 		const header = tableHeaders(headerRow)
+		let headerEnd = rowIndex + (stacked ? 1 : 0)
+		if (pdfWords && header.length) {
+			for (let index = headerEnd + 1; index <= rowIndex + 3 && rows[index]; index++) {
+				const next = rows[index]!
+				if (next.top - rows[headerEnd]!.bottom > Math.max(12, (next.bottom - next.top) * 1.5)) break
+				const cells = tableHeaders(next)
+				if (!cells.length) break
+				for (const cell of cells) {
+					const duplicate = header.find(
+						existing =>
+							existing.name === cell.name &&
+							Math.abs(existing.line.cx - cell.line.cx) <
+								Math.max(existing.line.height, cell.line.height) * 2
+					)
+					if (!duplicate) header.push(cell)
+				}
+				headerEnd = index
+			}
+			header.sort((a, b) => a.line.left - b.line.left)
+		}
 		const names = header.map(cell => cell.name)
 		const invoiceTable =
 			names.includes("Description") &&
@@ -614,8 +694,9 @@ function parseTables(rows: TextRow[], documentType: SourceDocumentOcrType, warni
 			new Set(names).size !== names.length
 		)
 			continue
-		rows[rowIndex]!.lines.forEach(line => consumed.add(line))
-		if (stacked) rows[++rowIndex]!.lines.forEach(line => consumed.add(line))
+		for (let index = rowIndex; index <= headerEnd; index++)
+			rows[index]!.lines.forEach(line => consumed.add(line))
+		rowIndex = headerEnd
 		const table: OcrTable = { headers: names, rows: [] }
 		let previousBottom = headerRow.bottom
 		let pendingDescription = ""
@@ -709,7 +790,9 @@ export function parsePaddleOcrResult(
 	documentType: SourceDocumentOcrType
 ): ParsedPaddleOcrResult {
 	const layout = uprightLayout(raw)
-	const recognizedLines = layout.lines.filter(line => line.text.trim()).map(positioned)
+	const originalLines = layout.lines.filter(line => line.text.trim()).map(positioned)
+	const recognizedLines =
+		raw.extractionMethod === "pdf-text" ? joinPdfWords(originalLines) : originalLines
 	const warnings = new Set(raw.warnings)
 	const definitions =
 		documentType === "invoices" || documentType === "purchase-invoices"
@@ -741,7 +824,18 @@ export function parsePaddleOcrResult(
 		}
 		return result
 	}
-	const { tables, consumed } = parseTables(rows, documentType, warnings)
+	const { tables, consumed } = parseTables(
+		rows,
+		documentType,
+		warnings,
+		raw.extractionMethod === "pdf-text"
+	)
+	const longestLabels = new Map(
+		lines.map(line => [
+			line,
+			labels.find(label => matchesLabel(line.text, label) || inlineValue(line.text, label)),
+		])
+	)
 	const candidates = new Map<string, Candidate[]>()
 	const add = (key: string, value: string, sources: PositionedLine[], priority: number) => {
 		const clean = cleanValue(value, metadataLabels)
@@ -780,6 +874,51 @@ export function parsePaddleOcrResult(
 				labelText(line.text)
 			)
 		)
+		for (const title of lines.filter(line => /^(sales|service)$/.test(labelText(line.text)))) {
+			const invoice = headings.find(
+				line =>
+					labelText(line.text) === "invoice" &&
+					line.top >= title.bottom - 2 &&
+					line.top - title.bottom < Math.max(title.height, line.height) * 1.5 &&
+					title.left < line.right &&
+					title.right > line.left
+			)
+			if (invoice)
+				headings.push({
+					...invoice,
+					text: `${title.text} INVOICE`,
+					top: title.top,
+					height: invoice.bottom - title.top,
+					confidence: Math.min(title.confidence, invoice.confidence),
+				})
+		}
+		for (const heading of headings) {
+			const kind = /^(sales|service) invoice$/.exec(labelText(heading.text))?.[1]
+			if (kind && heading.top < layout.height * 0.5)
+				add("invoice_document_type", `${kind}_invoice`, [heading], 100)
+		}
+		const markedMethods = new Map<string, PositionedLine[]>()
+		for (const label of lines.filter(line => /^(cash|charge)(?:\s+sales)?$/i.test(line.text))) {
+			const marks = lines.filter(
+				mark =>
+					/^[x✓✔☑]$/i.test(mark.text) &&
+					mark.right <= label.left &&
+					label.left - mark.right <= label.height * 2 &&
+					Math.abs(mark.cy - label.cy) <= label.height * 0.6
+			)
+			if (marks.length === 1)
+				markedMethods.set(label.text.toLowerCase().startsWith("cash") ? "cash" : "charge", [
+					label,
+					marks[0]!,
+				])
+		}
+		if (markedMethods.size === 1) {
+			const [method, sources] = [...markedMethods][0]!
+			add("payment_method", method, sources, 150)
+		} else if (markedMethods.size > 1)
+			warnings.add(
+				"Both cash and charge are marked. Select the correct payment method during review."
+			)
 		for (const heading of headings) {
 			for (const nearby of lines.filter(
 				line =>
@@ -792,7 +931,7 @@ export function parsePaddleOcrResult(
 		}
 		if (!anchors.some(anchor => anchor.party === "vendor") && headings.length) {
 			const merchantBottom = Math.min(
-				...headings.map(line => line.top),
+				...headings.map(line => line.bottom),
 				...anchors.filter(anchor => anchor.party === "customer").map(anchor => anchor.line.top)
 			)
 			const merchantHeader = lines.filter(
@@ -820,8 +959,11 @@ export function parsePaddleOcrResult(
 					const detail = partyDetail.exec(line.text)
 					return line.top > headerNames[0]!.bottom && detail && isTin(detail[1] ?? "")
 				})
-			const merchantRows = corporateNames.length
-				? corporateNames
+			const uniqueCorporateNames = [
+				...new Map(corporateNames.map(row => [normalized(row.text), row])).values(),
+			]
+			const merchantRows = uniqueCorporateNames.length
+				? uniqueCorporateNames
 				: supportedHeader
 					? headerNames
 					: []
@@ -848,9 +990,7 @@ export function parsePaddleOcrResult(
 	for (const definition of definitions) {
 		for (const line of lines) {
 			if (consumed.has(line)) continue
-			const longestLabel = labels.find(
-				label => matchesLabel(line.text, label) || inlineValue(line.text, label)
-			)
+			const longestLabel = longestLabels.get(line)
 			for (const label of [...definition.labels].sort((a, b) => b.length - a.length)) {
 				if (label !== longestLabel) continue
 				const inline = inlineValue(line.text, label)
@@ -864,8 +1004,28 @@ export function parsePaddleOcrResult(
 				for (const sibling of row.lines.filter(
 					item => item.left >= line.right - 2 && item !== line
 				)) {
+					if (
+						/amount|sales|vat|subtotal|discount|withholding/.test(definition.key) &&
+						following.some(item => isAmount(item.text))
+					)
+						break
 					if (isLabel(sibling.text) || labels.some(known => inlineValue(sibling.text, known))) break
 					following.push(sibling)
+				}
+				if (
+					!following.length &&
+					/amount|sales|vat|subtotal|discount|withholding/.test(definition.key)
+				) {
+					const nearby = lines
+						.filter(
+							item =>
+								item.left >= line.right &&
+								isAmount(item.text) &&
+								!consumed.has(item) &&
+								Math.abs(item.cy - line.cy) <= Math.max(item.height, line.height) * 0.9
+						)
+						.sort((a, b) => a.left - b.left)[0]
+					if (nearby) following.push(nearby)
 				}
 				if (following.length)
 					add(
@@ -974,12 +1134,19 @@ export function parsePaddleOcrResult(
 							!isAddress(row.text)
 					)
 			if (name) add(`${anchor.party}_name`, name.text, [anchor.line, ...name.lines], 60)
-			const address = relatedRows.filter(
-				row =>
-					row.top > (name?.bottom ?? anchor.line.bottom) &&
-					/[a-z]/i.test(row.text) &&
-					isAddress(row.text)
-			)
+			const address: typeof relatedRows = []
+			for (const row of relatedRows) {
+				if (row.top <= (name?.bottom ?? anchor.line.bottom) || !/[a-z]/i.test(row.text)) continue
+				const previous = address.at(-1)
+				if (
+					isAddress(row.text) ||
+					(previous &&
+						row.top - previous.bottom < (row.bottom - row.top) * 2 &&
+						Math.abs(row.lines[0]!.left - previous.lines[0]!.left) < layout.width * 0.025)
+				)
+					address.push(row)
+				else if (previous) break
+			}
 			if (address.length)
 				add(
 					`${anchor.party}_address`,

@@ -4,6 +4,7 @@ import { describe, it } from "node:test"
 import type { SourceDocumentOcrResult } from "../components/source-document-ocr-dialog"
 import {
 	invoiceOcrReviewFields,
+	isInvoiceOcrReadyForAutoApply,
 	isOcrResult,
 	MAX_OCR_FILE_SIZE,
 	ocrErrorMessage,
@@ -34,6 +35,85 @@ function recognitionResult(): SourceDocumentOcrResult {
 		hasHandwriting: false,
 	}
 }
+
+describe("isInvoiceOcrReadyForAutoApply", () => {
+	const readableInvoice = (): SourceDocumentOcrResult => ({
+		...recognitionResult(),
+		fields: {
+			invoice_number: { value: "000042", confidence: 99, source: "text" },
+			customer_name: { value: "Example buyer", confidence: 99, source: "text" },
+			document_date: { value: "11/06/2026", confidence: 99, source: "text" },
+			total_amount_due: { value: "700.00", confidence: 99, source: "text" },
+		},
+		tables: [{ headers: ["Description", "Qty", "Unit Price"], rows: [["Paper", "2", "350.00"]] }],
+		warnings: [
+			"Review recognized names, dates, TINs, quantities, and amounts against the original before applying the scan. Handwriting recognition may be incomplete.",
+		],
+	})
+
+	it("permits clear invoice values while the form adapter retains ambiguous dates for review", () => {
+		assert.equal(isInvoiceOcrReadyForAutoApply(readableInvoice()), true)
+		const nativePdf = readableInvoice()
+		nativePdf.warnings.push("Read directly from the PDF text layer; review against the original.")
+		assert.equal(isInvoiceOcrReadyForAutoApply(nativePdf), true)
+	})
+
+	it("requires identity, item quantities and prices, and an explicit readable total", () => {
+		for (const key of ["invoice_number", "customer_name", "total_amount_due"]) {
+			const result = readableInvoice()
+			delete result.fields[key]
+			assert.equal(isInvoiceOcrReadyForAutoApply(result), false, key)
+		}
+		for (const row of [
+			["Paper", "", "350"],
+			["Paper", "2", ""],
+			["Paper", "0", "350"],
+		]) {
+			const result = readableInvoice()
+			result.tables[0]!.rows = [row]
+			assert.equal(isInvoiceOcrReadyForAutoApply(result), false)
+		}
+		const unreadableTotal = readableInvoice()
+		unreadableTotal.fields.total_amount_due!.value = "7OO.OO"
+		assert.equal(isInvoiceOcrReadyForAutoApply(unreadableTotal), false)
+	})
+
+	it("keeps weak, conflicting, handwritten, and non-invoice results in review", () => {
+		assert.equal(
+			isInvoiceOcrReadyForAutoApply({ ...readableInvoice(), overallConfidence: 84 }),
+			false
+		)
+		assert.equal(
+			isInvoiceOcrReadyForAutoApply({ ...readableInvoice(), hasHandwriting: true }),
+			false
+		)
+		assert.equal(
+			isInvoiceOcrReadyForAutoApply({ ...readableInvoice(), documentType: "receipts" }),
+			false
+		)
+		for (const warning of [
+			"Some line-item text has low recognition confidence.",
+			"Multiple values were found for total amount due.",
+			"Line amounts do not match the printed total.",
+		]) {
+			assert.equal(
+				isInvoiceOcrReadyForAutoApply({ ...readableInvoice(), warnings: [warning] }),
+				false
+			)
+		}
+		const weakField = readableInvoice()
+		weakField.fields.customer_tin = { value: "123-456-789", confidence: 75, source: "text" }
+		assert.equal(isInvoiceOcrReadyForAutoApply(weakField), false)
+	})
+
+	it("uses the supplier identity for purchase invoices", () => {
+		const result = readableInvoice()
+		result.documentType = "purchase-invoices"
+		assert.equal(isInvoiceOcrReadyForAutoApply(result), false)
+		result.fields.vendor_name = { value: "Example supplier", confidence: 99, source: "text" }
+		assert.equal(isInvoiceOcrReadyForAutoApply(result), true)
+	})
+})
 
 describe("invoiceOcrReviewFields", () => {
 	it("shows aliases in the same core fields the invoice forms apply, with source confidence", () => {
@@ -204,6 +284,13 @@ describe("ocrErrorMessage", () => {
 })
 
 describe("isOcrResult", () => {
+	it("accepts only supported extraction methods when supplied", () => {
+		for (const extractionMethod of ["pdf-text", "paddleocr"])
+			assert.equal(isOcrResult({ ...recognitionResult(), extractionMethod }), true)
+		for (const extractionMethod of ["unknown", 1, null])
+			assert.equal(isOcrResult({ ...recognitionResult(), extractionMethod }), false)
+	})
+
 	it("accepts a complete result with nullable fields and a line-item table", () => {
 		assert.equal(isOcrResult(recognitionResult()), true)
 	})

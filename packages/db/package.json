@@ -24,6 +24,10 @@
 		"./invoice-retirement": {
 			"types": "./dist/invoice-retirement.d.ts",
 			"default": "./dist/invoice-retirement.js"
+		},
+		"./workspace-access": {
+			"types": "./dist/workspace-access.d.ts",
+			"default": "./dist/workspace-access.js"
 		}
 	},
 	"typesVersions": {
@@ -39,6 +43,9 @@
 			],
 			"invoice-retirement": [
 				"./dist/invoice-retirement.d.ts"
+			],
+			"workspace-access": [
+				"./dist/workspace-access.d.ts"
 			]
 		}
 	},

@@ -23,6 +23,7 @@ const workerResponseSchema = z
 	.object({
 		schemaVersion: z.literal(1),
 		engine: z.literal("paddleocr"),
+		extractionMethod: z.enum(["pdf-text", "paddleocr"]).optional(),
 		width: z.number().int().positive().max(50_000),
 		height: z.number().int().positive().max(50_000),
 		lines: z
@@ -106,6 +107,36 @@ async function readWorkerResponse(response: Response): Promise<PaddleOcrResponse
 	return parsed.data
 }
 
+async function workerFailureCode(response: Response): Promise<string | undefined> {
+	if (!response.body) return undefined
+	const reader = response.body.getReader()
+	const chunks: Uint8Array[] = []
+	let length = 0
+	try {
+		while (true) {
+			const chunk = await reader.read()
+			if (chunk.done) break
+			length += chunk.value.byteLength
+			if (length > 4096) {
+				await reader.cancel()
+				return undefined
+			}
+			chunks.push(chunk.value)
+		}
+		const body: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"))
+		return body &&
+			typeof body === "object" &&
+			"code" in body &&
+			body.code === "image_ocr_unavailable"
+			? body.code
+			: undefined
+	} catch {
+		return undefined
+	} finally {
+		reader.releaseLock()
+	}
+}
+
 @Injectable()
 export class PaddleOcrService {
 	private readonly logger = new Logger(PaddleOcrService.name)
@@ -155,15 +186,20 @@ export class PaddleOcrService {
 
 	async analyze(
 		file: Express.Multer.File,
-		documentType: SourceDocumentOcrType
+		documentType: SourceDocumentOcrType,
+		signal?: AbortSignal
 	): Promise<SourceDocumentOcrResult> {
 		if (!OCR_DOCUMENT_TYPES.has(documentType))
 			throw new BadRequestException("Unsupported source document type.")
 		validateOcrFile(file)
 		const configuration = this.workerConfiguration()
 		const controller = new AbortController()
+		const cancel = () => controller.abort()
+		signal?.addEventListener("abort", cancel, { once: true })
+		if (signal?.aborted) cancel()
 		const timer = setTimeout(() => controller.abort(), configuration.timeoutMs)
 		try {
+			if (signal?.aborted) throw new HttpException("OCR request was cancelled.", 499)
 			const form = new FormData()
 			const extensions: Record<string, string> = {
 				"image/jpeg": "jpg",
@@ -187,6 +223,14 @@ export class PaddleOcrService {
 				redirect: "error",
 			})
 			if (!response.ok) {
+				if (response.status === 503) {
+					const code = await workerFailureCode(response)
+					throw new ServiceUnavailableException(
+						code === "image_ocr_unavailable"
+							? "Image OCR is unavailable on this computer. Upload the original PDF or ask your administrator to start the OCR image service."
+							: "The OCR worker is starting or unavailable. Wait a moment and scan again."
+					)
+				}
 				await response.body?.cancel()
 				if ([400, 413, 415, 422].includes(response.status)) {
 					throw new BadRequestException(
@@ -203,10 +247,6 @@ export class PaddleOcrService {
 					)
 				if (response.status === 429)
 					throw new ServiceUnavailableException("OCR is busy. Wait a moment and scan again.")
-				if (response.status === 503)
-					throw new ServiceUnavailableException(
-						"The OCR worker is starting or unavailable. Wait a moment and scan again."
-					)
 				throw new BadGatewayException(
 					"The OCR worker could not process the document. Try again or enter it manually."
 				)
@@ -224,6 +264,7 @@ export class PaddleOcrService {
 			}
 			return {
 				documentType,
+				...(recognition.extractionMethod ? { extractionMethod: recognition.extractionMethod } : {}),
 				sourceFile: {
 					name: file.originalname,
 					contentType: file.mimetype,
@@ -233,6 +274,7 @@ export class PaddleOcrService {
 				...result,
 			}
 		} catch (error) {
+			if (signal?.aborted) throw new HttpException("OCR request was cancelled.", 499)
 			if (
 				controller.signal.aborted ||
 				(error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name))
@@ -248,6 +290,7 @@ export class PaddleOcrService {
 			)
 		} finally {
 			clearTimeout(timer)
+			signal?.removeEventListener("abort", cancel)
 		}
 	}
 }

@@ -7,6 +7,8 @@ import {
 	financialStatementRuns,
 } from "@repo/db/schema"
 
+import { workspaceCompanySql } from "@/common/security/workspace-sql"
+
 import type { DataSession } from "./types"
 
 type RunRow = typeof financialStatementRuns.$inferSelect
@@ -127,7 +129,7 @@ export async function GET(
 			.where(
 				and(
 					eq(financialStatementRuns.id, id),
-					sql`${financialStatementRuns.companyId} = (SELECT company_id FROM users WHERE id = ${session.user.id})`
+					sql`${financialStatementRuns.companyId} = ${workspaceCompanySql(session.user.id)}`
 				)
 			)
 			.limit(1)
