@@ -1,13 +1,14 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
-import type {
-	CompanyBiDefinition,
-	CompanyBiFilters,
-	CompanyBiSnapshot,
-	CompanyBiWidget,
+import {
+	getCompanyBiOverviewWidgets,
+	type CompanyBiDefinition,
+	type CompanyBiFilters,
+	type CompanyBiSnapshot,
+	type CompanyBiWidget,
 } from "@repo/contracts/company-bi"
 
 import { Button } from "@/core/components/ui/button"
@@ -18,6 +19,12 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/core/components/ui/dialog"
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/core/components/ui/dropdown-menu"
 
 import {
 	companyBiDatePreset,
@@ -26,7 +33,15 @@ import {
 } from "../lib/company-bi-format"
 import { BiDashboardCanvas } from "./bi-dashboard-canvas"
 import { BiIcon } from "./bi-icon"
-import { appendBiWidget, resizeBiWidget, updateBiWidget, type BiWidgetSize } from "./bi-layout"
+import {
+	appendBiWidget,
+	biSectionDefinition,
+	mergeBiSectionDefinition,
+	resizeBiWidget,
+	updateBiWidget,
+	type BiWidgetSize,
+} from "./bi-layout"
+import { BiOverview } from "./bi-overview"
 import { BiWidgetEditor } from "./bi-widget-editor"
 import { BiWidgetView, type BiRecordSelection } from "./bi-widget-view"
 import styles from "./company-bi-dashboard.module.css"
@@ -49,7 +64,7 @@ export type CompanyBiDashboardViewProps = {
 	onReload: () => void
 	onRefresh: () => void
 	onRecords: (selection: BiRecordSelection) => void
-	onExport: (format: "pdf" | "xlsx") => void
+	onExport: (format: "pdf" | "xlsx" | "print", widgetId?: string) => void
 	exporting: boolean
 }
 
@@ -58,12 +73,66 @@ export function CompanyBiDashboardView(props: CompanyBiDashboardViewProps) {
 	const [customizing, setCustomizing] = useState(false)
 	const [editor, setEditor] = useState<{ widget?: CompanyBiWidget; epoch: number } | null>(null)
 	const [expanded, setExpanded] = useState<CompanyBiWidget | null>(null)
+	const [fullScreen, setFullScreen] = useState(false)
+	useEffect(() => {
+		if (!fullScreen) return
+		const overflow = document.body.style.overflow
+		document.body.style.overflow = "hidden"
+		const exit = () => {
+			if (!document.fullscreenElement) setFullScreen(false)
+		}
+		const escape = (event: KeyboardEvent) => {
+			if (
+				event.key === "Escape" &&
+				!event.defaultPrevented &&
+				!document.querySelector(
+					'[data-slot="dialog-content"][data-open], [data-slot="popover-content"][data-open]'
+				)
+			)
+				setFullScreen(false)
+		}
+		document.addEventListener("fullscreenchange", exit)
+		document.addEventListener("keydown", escape)
+		return () => {
+			document.body.style.overflow = overflow
+			document.removeEventListener("fullscreenchange", exit)
+			document.removeEventListener("keydown", escape)
+			if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+		}
+	}, [fullScreen])
+	async function toggleFullScreen() {
+		if (fullScreen) {
+			setFullScreen(false)
+			return
+		}
+		setFullScreen(true)
+		// The viewport layout also works where the browser Fullscreen API is unavailable.
+		try {
+			await document.documentElement.requestFullscreen?.()
+		} catch {
+			/* Use viewport mode. */
+		}
+	}
 	const [preset, setPreset] = useState<CompanyBiDatePreset | "custom">("ytd")
 	const blocked = saveStatus === "error" || saveStatus === "conflict"
 	const invalidDates = !filters.dateFrom || !filters.dateTo || filters.dateFrom > filters.dateTo
-	const datasets = snapshot?.datasets ?? []
+	const exportDisabled =
+		!snapshot ||
+		props.exporting ||
+		props.refreshing ||
+		props.loading ||
+		!!props.error ||
+		saveStatus !== "saved" ||
+		invalidDates
+	const datasets = props.error || invalidDates ? [] : (snapshot?.datasets ?? [])
 	const branches = props.branches ?? snapshot?.branches ?? []
 	const unavailableCount = datasets.filter(item => item.status === "unavailable").length
+	const metricDefinition = definition ? biSectionDefinition(definition, "metrics") : null
+	const chartDefinition = definition ? biSectionDefinition(definition, "charts") : null
+	const savedMetricIds = new Set(metricDefinition?.widgets.map(widget => widget.id))
+	const fallbackMetrics = getCompanyBiOverviewWidgets(definition?.widgets ?? []).filter(
+		widget => !savedMetricIds.has(widget.id)
+	)
 	const savedLabel =
 		saveStatus === "saving"
 			? "Saving changes…"
@@ -99,12 +168,12 @@ export function CompanyBiDashboardView(props: CompanyBiDashboardViewProps) {
 	}
 
 	function duplicateWidget(widget: CompanyBiWidget) {
-		if (!definition) return
+		if (!definition || !canEdit || blocked) return
 		try {
 			commit(
 				appendBiWidget(
 					definition,
-					{ ...widget, id: crypto.randomUUID(), title: `${widget.title} copy`.slice(0, 100) },
+					{ ...widget, id: crypto.randomUUID(), title: `${widget.title.slice(0, 95)} copy` },
 					"medium"
 				)
 			)
@@ -114,7 +183,7 @@ export function CompanyBiDashboardView(props: CompanyBiDashboardViewProps) {
 	}
 
 	return (
-		<section className={`psms-module-page ${styles.page}`}>
+		<section className={`psms-module-page ${styles.page} ${fullScreen ? styles.fullScreen : ""}`}>
 			<header className={styles.pageHeader}>
 				<div>
 					<p className={styles.eyebrow}>
@@ -123,49 +192,51 @@ export function CompanyBiDashboardView(props: CompanyBiDashboardViewProps) {
 					</p>
 					<h1>Business intelligence</h1>
 					<p className={styles.subtitle}>
-						Understand performance. Follow the numbers. Decide with confidence.
+						Explore your Chart of Accounts through posted Books and General Ledger activity.
 					</p>
 				</div>
 				<div className={styles.headerActions}>
+					<Button
+						variant="outline"
+						aria-pressed={fullScreen}
+						onClick={() => void toggleFullScreen()}
+					>
+						<BiIcon name={fullScreen ? "collapse" : "expand"} />
+						{fullScreen ? "Exit full screen" : "Full screen"}
+					</Button>
 					<Button variant="outline" onClick={props.onRefresh} disabled={props.refreshing}>
 						<BiIcon name="refresh" />
 						{props.refreshing ? "Refreshing…" : "Refresh"}
 					</Button>
-					<Button
-						variant="outline"
-						onClick={() => props.onExport("pdf")}
-						disabled={
-							!snapshot ||
-							props.exporting ||
-							props.refreshing ||
-							props.loading ||
-							!!props.error ||
-							saveStatus !== "saved" ||
-							invalidDates
-						}
-					>
-						<BiIcon name="download" />
-						PDF
-					</Button>
-					<Button
-						variant="outline"
-						onClick={() => props.onExport("xlsx")}
-						disabled={
-							!snapshot ||
-							props.exporting ||
-							props.refreshing ||
-							props.loading ||
-							!!props.error ||
-							saveStatus !== "saved" ||
-							invalidDates
-						}
-					>
-						XLSX
-					</Button>
+					<DropdownMenu>
+						<DropdownMenuTrigger render={<Button variant="outline" disabled={exportDisabled} />}>
+							<BiIcon name="download" />
+							{props.exporting ? "Exporting…" : "Export"}
+						</DropdownMenuTrigger>
+						<DropdownMenuContent align="end">
+							<DropdownMenuItem onClick={() => props.onExport("pdf")}>
+								<BiIcon name="download" /> Download PDF
+							</DropdownMenuItem>
+							<DropdownMenuItem onClick={() => props.onExport("print")}>
+								<BiIcon name="print" /> Print / Save as PDF
+							</DropdownMenuItem>
+							<DropdownMenuItem onClick={() => props.onExport("xlsx")}>
+								<BiIcon name="download" /> Download Excel
+							</DropdownMenuItem>
+						</DropdownMenuContent>
+					</DropdownMenu>
 					{canEdit && (
 						<Button
 							onClick={() => setEditor({ epoch: Date.now() })}
-							disabled={!definition || blocked || (definition?.widgets.length ?? 0) >= 24}
+							disabled={
+								!definition ||
+								!snapshot ||
+								props.loading ||
+								props.refreshing ||
+								!!props.error ||
+								blocked ||
+								(definition?.widgets.length ?? 0) >= 24
+							}
 						>
 							<BiIcon name="add" />
 							Create widget
@@ -306,16 +377,36 @@ export function CompanyBiDashboardView(props: CompanyBiDashboardViewProps) {
 				</p>
 			)}
 
+			<BiOverview
+				widgets={fallbackMetrics}
+				datasets={datasets}
+				loading={props.loading && !props.error && !invalidDates}
+				onRecords={props.onRecords}
+			>
+				{definition && metricDefinition && metricDefinition.widgets.length > 0 && (
+					<BiDashboardCanvas
+						definition={metricDefinition}
+						totalWidgetCount={definition.widgets.length}
+						datasets={datasets}
+						customizing={customizing}
+						canEdit={canEdit}
+						blocked={blocked}
+						loading={props.loading}
+						onChange={next => commit(mergeBiSectionDefinition(definition, "metrics", next))}
+						onEdit={widget => setEditor({ widget, epoch: Date.now() })}
+						onDuplicate={duplicateWidget}
+						onExpand={setExpanded}
+						onRecords={props.onRecords}
+					/>
+				)}
+			</BiOverview>
+
 			<div className={styles.canvasToolbar}>
-				<div className={styles.dataStamp}>
-					<span className={styles.liveDot} />
-					<span>
-						{snapshot
-							? `Updated ${new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" }).format(new Date(snapshot.generatedAt))}`
-							: "Connecting to company records"}
-					</span>
-					<span className={styles.stampDivider}>·</span>
-					<span>PHP · Philippine business dates</span>
+				<div className={styles.sectionHeading}>
+					<div>
+						<h2>Charts & insights</h2>
+						<p>Explore trends and account breakdowns for your selection.</p>
+					</div>
 				</div>
 				<div className={styles.layoutTools}>
 					{canEdit && (
@@ -326,7 +417,7 @@ export function CompanyBiDashboardView(props: CompanyBiDashboardViewProps) {
 					)}
 					{canEdit && (
 						<Button
-							variant={customizing ? "secondary" : "ghost"}
+							variant={customizing ? "secondary" : "outline"}
 							size="sm"
 							aria-pressed={customizing}
 							onClick={() => setCustomizing(value => !value)}
@@ -338,6 +429,16 @@ export function CompanyBiDashboardView(props: CompanyBiDashboardViewProps) {
 					)}
 				</div>
 			</div>
+			<div className={styles.dataStamp}>
+				<span className={styles.liveDot} />
+				<span>
+					{snapshot
+						? `Updated ${new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" }).format(new Date(snapshot.generatedAt))}`
+						: "Connecting to company records"}
+				</span>
+				<span className={styles.stampDivider}>·</span>
+				<span>PHP · Philippine business dates</span>
+			</div>
 			{customizing && canEdit && (
 				<p className={styles.arrangeHint}>
 					Drag widgets using their handles, resize a corner, or use the widget menu. Each completed
@@ -345,15 +446,16 @@ export function CompanyBiDashboardView(props: CompanyBiDashboardViewProps) {
 				</p>
 			)}
 			{definition ? (
-				definition.widgets.length ? (
+				chartDefinition && chartDefinition.widgets.length ? (
 					<BiDashboardCanvas
-						definition={definition}
+						definition={chartDefinition}
+						totalWidgetCount={definition.widgets.length}
 						datasets={datasets}
 						customizing={customizing}
 						canEdit={canEdit}
 						blocked={blocked}
 						loading={props.loading}
-						onChange={commit}
+						onChange={next => commit(mergeBiSectionDefinition(definition, "charts", next))}
 						onEdit={widget => setEditor({ widget, epoch: Date.now() })}
 						onDuplicate={duplicateWidget}
 						onExpand={setExpanded}
@@ -413,7 +515,9 @@ export function CompanyBiDashboardView(props: CompanyBiDashboardViewProps) {
 						if (!open) setExpanded(null)
 					}}
 				>
-					<DialogContent className={styles.expandedDialog}>
+					<DialogContent
+						className={`${styles.expandedDialog} max-w-none! max-h-none! translate-x-0 translate-y-0`}
+					>
 						<DialogHeader>
 							<DialogTitle>{expanded.title}</DialogTitle>
 							<DialogDescription>
@@ -421,6 +525,28 @@ export function CompanyBiDashboardView(props: CompanyBiDashboardViewProps) {
 									"Company accounting data for the current selection."}
 							</DialogDescription>
 						</DialogHeader>
+						<div className={styles.inlineActions}>
+							<Button variant="outline" onClick={() => setExpanded(null)}>
+								<BiIcon name="collapse" />
+								Exit full screen
+							</Button>
+							<Button
+								variant="outline"
+								disabled={exportDisabled}
+								onClick={() => props.onExport("pdf", expanded.id)}
+							>
+								<BiIcon name="download" />
+								Download chart PDF
+							</Button>
+							<Button
+								variant="outline"
+								disabled={exportDisabled}
+								onClick={() => props.onExport("print", expanded.id)}
+							>
+								<BiIcon name="print" />
+								Print chart / Save as PDF
+							</Button>
+						</div>
 						<div className={styles.expandedChart}>
 							<BiWidgetView
 								widget={expanded}

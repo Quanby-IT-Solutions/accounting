@@ -3,7 +3,6 @@
 import { useState } from "react"
 
 import {
-	COMPANY_BI_DATASETS,
 	getCompanyBiDataset,
 	type CompanyBiDataset,
 	type CompanyBiDatasetKey,
@@ -12,6 +11,15 @@ import {
 } from "@repo/contracts/company-bi"
 
 import { Button } from "@/core/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/core/components/ui/card"
+import {
+	Command,
+	CommandEmpty,
+	CommandGroup,
+	CommandInput,
+	CommandItem,
+	CommandList,
+} from "@/core/components/ui/command"
 import {
 	Dialog,
 	DialogContent,
@@ -21,6 +29,7 @@ import {
 	DialogTitle,
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
+import { Popover, PopoverContent, PopoverTrigger } from "@/core/components/ui/popover"
 
 import type { BiWidgetSize } from "./bi-layout"
 import { BiWidgetView } from "./bi-widget-view"
@@ -48,12 +57,16 @@ export function BiWidgetEditor({
 	onClose: () => void
 	onSave: (widget: CompanyBiWidget, size: BiWidgetSize, sizeChanged: boolean) => void
 }) {
-	const [title, setTitle] = useState(widget?.title ?? "Revenue trend")
+	const accounts = datasets.filter(item => item.account)
+	const initialAccount =
+		accounts.find(item => item.account?.active && item.account.posting) ?? accounts[0]
+	const [sourceOpen, setSourceOpen] = useState(false)
+	const [title, setTitle] = useState(widget?.title ?? initialAccount?.label ?? "Account activity")
 	const [datasetKey, setDatasetKey] = useState<CompanyBiDatasetKey>(
-		widget?.datasetKey ?? "profitability-trend"
+		widget?.datasetKey ?? initialAccount?.key ?? "profitability-trend"
 	)
 	const [visualization, setVisualization] = useState<CompanyBiVisualization>(
-		widget?.visualization ?? "bar"
+		widget?.visualization ?? "area"
 	)
 	const [size, setSize] = useState<BiWidgetSize>(initialSize)
 	const [sizeChanged, setSizeChanged] = useState(false)
@@ -65,12 +78,14 @@ export function BiWidgetEditor({
 		datasetKey,
 		visualization,
 	}
-	const dataset = datasets.find(item => item.key === datasetKey)
+	const dataset =
+		widget || initialAccount ? datasets.find(item => item.key === datasetKey) : undefined
 
 	function chooseDataset(key: CompanyBiDatasetKey) {
 		const next = getCompanyBiDataset(key)
 		setDatasetKey(key)
-		setTitle(next.label)
+		setTitle(datasets.find(item => item.key === key)?.label ?? next.label)
+		setSourceOpen(false)
 		if (!next.visualizations.includes(visualization)) setVisualization(next.visualizations[0]!)
 		setError("")
 	}
@@ -86,12 +101,16 @@ export function BiWidgetEditor({
 				<DialogHeader>
 					<DialogTitle>{widget ? "Edit widget" : "Create a widget"}</DialogTitle>
 					<DialogDescription>
-						Choose a company data source and how you want to see it.
+						Choose a Chart of Accounts entry to visualize its posted Books activity.
 					</DialogDescription>
 				</DialogHeader>
 				<form
 					onSubmit={event => {
 						event.preventDefault()
+						if (!dataset || (!widget && !dataset.account)) {
+							setError("Choose an account from the company's Chart of Accounts.")
+							return
+						}
 						if (!title.trim()) {
 							setError("Enter a widget title.")
 							return
@@ -115,22 +134,79 @@ export function BiWidgetEditor({
 									autoFocus
 								/>
 							</label>
-							<label htmlFor="bi-widget-dataset">
-								Data source
-								<select
-									id="bi-widget-dataset"
-									className={styles.select}
-									value={datasetKey}
-									onChange={event => chooseDataset(event.target.value as CompanyBiDatasetKey)}
-								>
-									{COMPANY_BI_DATASETS.map(item => (
-										<option key={item.key} value={item.key}>
-											{item.label}
-										</option>
-									))}
-								</select>
-							</label>
-							<p className={styles.fieldDescription}>{catalog.description}</p>
+							<div className="grid min-w-0 gap-2">
+								<label id="bi-widget-dataset-label">Data source · Chart of Accounts</label>
+								<Popover open={sourceOpen} onOpenChange={setSourceOpen}>
+									<PopoverTrigger
+										render={
+											<Button
+												type="button"
+												variant="outline"
+												role="combobox"
+												aria-expanded={sourceOpen}
+												aria-labelledby="bi-widget-dataset-label"
+												className="h-auto min-h-10 w-full justify-between whitespace-normal text-left"
+											/>
+										}
+									>
+										{dataset?.label ?? "Select an account"}
+										<span aria-hidden="true">⌄</span>
+									</PopoverTrigger>
+									<PopoverContent align="start" className="w-[var(--anchor-width)] min-w-64 p-0">
+										<Command>
+											<CommandInput placeholder="Search account code or name…" />
+											<CommandList>
+												<CommandEmpty>
+													{accounts.length
+														? "No matching accounts."
+														: "No company accounts available. Check Chart of Accounts setup."}
+												</CommandEmpty>
+												{[...new Set(accounts.map(item => item.account!.type))].sort().map(type => (
+													<CommandGroup
+														key={type}
+														heading={type
+															.replaceAll("_", " ")
+															.replace(/^./, value => value.toUpperCase())}
+													>
+														{accounts
+															.filter(item => item.account?.type === type)
+															.map(item => (
+																<CommandItem
+																	key={item.key}
+																	data-checked={datasetKey === item.key}
+																	className="data-[selected=false]:bg-transparent"
+																	value={`${item.label} ${item.key}`}
+																	onSelect={() => chooseDataset(item.key)}
+																>
+																	<span className="min-w-0 flex-1 whitespace-normal">
+																		{item.label}
+																		{!item.account!.active && (
+																			<span className="text-muted-foreground"> · Inactive</span>
+																		)}
+																		{!item.account!.posting && (
+																			<span className="text-muted-foreground"> · Non-posting</span>
+																		)}
+																	</span>
+																</CommandItem>
+															))}
+													</CommandGroup>
+												))}
+												{widget && !widget.datasetKey.startsWith("account:") && (
+													<CommandGroup heading="Current summary">
+														<CommandItem
+															value={widget.datasetKey}
+															onSelect={() => chooseDataset(widget.datasetKey)}
+														>
+															{getCompanyBiDataset(widget.datasetKey).label}
+														</CommandItem>
+													</CommandGroup>
+												)}
+											</CommandList>
+										</Command>
+									</PopoverContent>
+								</Popover>
+							</div>
+							<p className={styles.fieldDescription}>{dataset?.detail ?? catalog.description}</p>
 							<label htmlFor="bi-widget-visualization">
 								Visualization
 								<select
@@ -173,22 +249,26 @@ export function BiWidgetEditor({
 								</p>
 							)}
 						</div>
-						<div className={styles.previewPanel}>
-							<div className={styles.previewCaption}>
-								<span className={styles.liveDot} />
-								Live preview · company data
-							</div>
-							<h3>{title || "Untitled widget"}</h3>
-							<div className={styles.previewChart}>
+						<Card className={styles.previewPanel}>
+							<CardHeader className="px-0">
+								<div className={styles.previewCaption}>
+									<span className={styles.liveDot} />
+									Live preview · company data
+								</div>
+								<CardTitle>{title || "Untitled widget"}</CardTitle>
+							</CardHeader>
+							<CardContent className={`${styles.previewChart} px-0`}>
 								<BiWidgetView widget={draft} dataset={dataset} />
-							</div>
-						</div>
+							</CardContent>
+						</Card>
 					</div>
 					<DialogFooter className={styles.editorFooter}>
 						<Button type="button" variant="outline" onClick={onClose}>
 							Cancel
 						</Button>
-						<Button type="submit">{widget ? "Update widget" : "Add to dashboard"}</Button>
+						<Button type="submit" disabled={!dataset || (!widget && !dataset.account)}>
+							{widget ? "Update widget" : "Add to dashboard"}
+						</Button>
 					</DialogFooter>
 				</form>
 			</DialogContent>

@@ -1831,6 +1831,7 @@ export const apSupplierInvoices = createTable(
 		branchId: t.integer("branch_id").references(() => branches.id, { onDelete: "set null" }),
 		supplierId: t.integer("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
 		invoiceNo: t.text("invoice_no").notNull(),
+		atc: t.text("atc"),
 		invoiceDate: t.timestamp("invoice_date", { mode: "date" }).defaultNow().notNull(),
 		dueDate: t.timestamp("due_date", { mode: "date" }),
 		purchaseOrderId: t

@@ -35,7 +35,7 @@ import shell from "@/app/(site)/(workspace)/workspace-shell.module.css"
 import { BiRecordsDialog } from "../components/bi-records-dialog"
 import { CompanyBiDashboardView } from "../components/company-bi-dashboard"
 import { createCompanyBiEditorStore } from "../lib/company-bi-editor-store"
-import { downloadCompanyBiExport } from "../lib/company-bi-export"
+import { downloadCompanyBiExport, openCompanyBiPrintWindow } from "../lib/company-bi-export"
 import styles from "./company-bi-design-preview.module.css"
 import {
 	companyBiPreviewRecords,
@@ -227,19 +227,32 @@ export function CompanyBiDesignPreview() {
 			toast.info("Preview navigation is display only. Dashboard controls are interactive.")
 		}
 	}
-	async function exportSample(format: "pdf" | "xlsx") {
+	async function exportSample(action: "pdf" | "xlsx" | "print", widgetId?: string) {
 		if (!editor.definition) return
+		const format = action === "print" ? "pdf" : action
+		let printWindow: Window | undefined
 		setExporting(true)
 		try {
-			await downloadCompanyBiExport({
-				snapshot,
-				definition: editor.definition,
-				revision: editor.committedRevision,
-				generatedAt: snapshot.generatedAt,
-				auditEntityId: "SAMPLE-DEVELOPMENT-PREVIEW-NO-SERVER-AUDIT",
-				format,
-			})
+			if (action === "print") printWindow = openCompanyBiPrintWindow()
+			await downloadCompanyBiExport(
+				{
+					snapshot,
+					widgetId,
+					definition: widgetId
+						? {
+								widgets: editor.definition.widgets.filter(widget => widget.id === widgetId),
+								layouts: { lg: editor.definition.layouts.lg.filter(item => item.i === widgetId) },
+							}
+						: editor.definition,
+					revision: editor.committedRevision,
+					generatedAt: snapshot.generatedAt,
+					auditEntityId: "SAMPLE-DEVELOPMENT-PREVIEW-NO-SERVER-AUDIT",
+					format,
+				},
+				printWindow
+			)
 		} catch (error) {
+			printWindow?.close()
 			toast.error(error instanceof Error ? error.message : "Sample export failed.")
 		} finally {
 			setExporting(false)
@@ -389,7 +402,7 @@ export function CompanyBiDesignPreview() {
 								onRecords={selection =>
 									setRecords({ ...filters, ...selection, page: 1, pageSize: 6 })
 								}
-								onExport={format => void exportSample(format)}
+								onExport={(format, widgetId) => void exportSample(format, widgetId)}
 								exporting={exporting}
 							/>
 						</main>

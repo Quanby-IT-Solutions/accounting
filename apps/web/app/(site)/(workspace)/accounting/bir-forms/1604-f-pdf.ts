@@ -1,5 +1,7 @@
 import { PDFDocument, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
 
+import { afAttachmentSheets } from "@repo/contracts/bir-1604f"
+
 import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
 import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
 
@@ -332,12 +334,27 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1604FFormData) {
 	drawPdfCharacterRows(
 		page,
 		font,
-		data.withholdingAgentName,
+		data.agentKind === "individual" ? (data.agentLastName ?? "") : data.withholdingAgentName,
 		[{ left: 225.65, right: 597.84, columns: 26, fieldBottom: 121.1 }],
 		{ size: 6.5, overflow: "fit" }
 	)
 
-	for (const [index, row] of data.schedule4.entries()) {
+	if (data.afVersion === 1) {
+		for (const [schedule, bottom] of [
+			[4, 199.1],
+			[5, 300.41],
+			[6, 402.65],
+		] as const) {
+			if (data[`schedule${schedule}`].length)
+				drawPlacedText(page, font, `SEE ATTACHED SCHEDULE ${schedule} - COMPLETE PAYEE DETAIL`, {
+					x: 21,
+					width: 576,
+					fieldBottom: bottom,
+					size: 6,
+				})
+		}
+	}
+	for (const [index, row] of (data.afVersion === 1 ? [] : data.schedule4).entries()) {
 		const fieldBottom = [199.1, 209.9, 220.82][index]!
 		drawPlacedText(page, font, row.sequenceNumber, {
 			x: 21,
@@ -397,7 +414,7 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1604FFormData) {
 	}
 	drawAmount(page, font, calculateSchedule4Total(data), 538.9, 58.94, 231.74, 5.5)
 
-	for (const [index, row] of data.schedule5.entries()) {
+	for (const [index, row] of (data.afVersion === 1 ? [] : data.schedule5).entries()) {
 		const fieldBottom = [300.41, 311.21, 322.13][index]!
 		drawPlacedText(page, font, row.sequenceNumber, {
 			x: 21,
@@ -444,7 +461,7 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1604FFormData) {
 	}
 	drawAmount(page, font, calculateSchedule5Total(data), 495.34, 102.5, 333.05, 5.5)
 
-	for (const [index, row] of data.schedule6.entries()) {
+	for (const [index, row] of (data.afVersion === 1 ? [] : data.schedule6).entries()) {
 		const fieldBottom = [402.65, 413.57, 424.37][index]!
 		drawPlacedText(page, font, row.sequenceNumber, {
 			x: 21,
@@ -505,9 +522,13 @@ export async function buildFilledBir1604F(
 	assertPdfScheduleFits(data.schedule1.length, 4)
 	assertPdfScheduleFits(data.schedule2.length, 4)
 	assertPdfScheduleFits(data.schedule3.length, 4)
-	assertPdfScheduleFits(data.schedule4.length, 3)
-	assertPdfScheduleFits(data.schedule5.length, 3)
-	assertPdfScheduleFits(data.schedule6.length, 3)
+	if (data.afVersion !== 1) {
+		assertPdfScheduleFits(data.schedule4.length, 3)
+		assertPdfScheduleFits(data.schedule5.length, 3)
+		assertPdfScheduleFits(data.schedule6.length, 3)
+	} else if (String(afAttachmentSheets(data)) !== data.sheetsAttached) {
+		throw new Error("Refresh the annual draft to reconcile its attachment count.")
+	}
 
 	let templateBytes = cachedTemplateBytes
 	if (!templateBytes) {
@@ -521,7 +542,91 @@ export async function buildFilledBir1604F(
 	const font = await pdf.embedFont(StandardFonts.Helvetica)
 	drawPageOne(pageOne, font, data)
 	drawPageTwo(pageTwo, font, data)
+	if (data.afVersion === 1) drawAnnualAttachments(pdf, font, data)
 	return pdf.save()
+}
+
+function drawAnnualAttachments(pdf: PDFDocument, font: PDFFont, data: Bir1604FFormData) {
+	function heading(title: string) {
+		const page = pdf.addPage([612, 936])
+		page.drawText(title, { x: 36, y: 895, font, size: 13 })
+		page.drawText(`BIR 1604-F | ${data.year} | TIN ${data.tin}`, { x: 36, y: 874, font, size: 9 })
+		page.drawText("Review attachment. Electronic alphalist validation/submission is separate.", {
+			x: 36,
+			y: 856,
+			font,
+			size: 8,
+		})
+		page.drawText(`Page ${pdf.getPageCount()}`, { x: 36, y: 25, font, size: 8 })
+		return page
+	}
+	function paragraph(page: PDFPage, value: string, y: number) {
+		const text = sanitizePdfText(value)
+		let line = ""
+		for (const word of text.split(/\s+/)) {
+			// Split long unbroken references as well as ordinary words; never drop text.
+			for (const piece of word.match(/.{1,80}/g) ?? [""]) {
+				if (font.widthOfTextAtSize(`${line} ${piece}`, 9) > 538) {
+					page.drawText(line, { x: 36, y, font, size: 9 })
+					y -= 12
+					line = ""
+				}
+				line = line ? `${line} ${piece}` : piece
+			}
+		}
+		if (line) {
+			page.drawText(line, { x: 36, y, font, size: 9 })
+			y -= 12
+		}
+		return y
+	}
+	for (const schedule of [4, 5, 6] as const) {
+		const rows = data[`schedule${schedule}`]
+		for (let index = 0; index < rows.length; index += 2) {
+			const page = heading(`Schedule ${schedule} - complete payee detail`)
+			for (const [offset, row] of rows.slice(index, index + 2).entries()) {
+				let y = 820 - offset * 375
+				const fringe = row as (typeof data.schedule5)[number]
+				const regular = row as (typeof data.schedule4)[number]
+				const details = [
+					`${row.sequenceNumber}. ${row.name}`,
+					`TIN: ${row.tin} | ATC: ${row.atc}`,
+					...(schedule === 5 ? [] : [`Status: ${regular.status} | Address: ${regular.address}`]),
+					`Income / benefit: ${schedule === 5 ? fringe.natureOfFringeBenefit : regular.natureOfIncome}`,
+					...(schedule === 5
+						? [
+								`Benefit value: ${fringe.amountOfFringeBenefit}`,
+								`Grossed-up base: ${fringe.grossedUpMonetaryValue}`,
+							]
+						: [`Income base: ${regular.amountOfIncomePayment}`]),
+					...(schedule === 6
+						? []
+						: [
+								`Rate: ${regular.taxRate}% | Actual tax withheld: ${regular.actualTaxWithheld ?? ""}`,
+							]),
+				]
+				for (const line of details) y = paragraph(page, line, y)
+				if (y < 820 - offset * 375 - 350)
+					throw new Error("Payee detail exceeds its attachment area. Review overly long values.")
+			}
+		}
+	}
+	const payments = data.afPayments ?? []
+	for (let i = 0; i < payments.length; i += 6) {
+		const page = heading("Remittance detail - all payment references")
+		for (const [offset, row] of payments.slice(i, i + 6).entries()) {
+			let y = 820 - offset * 125
+			for (const text of [
+				`${row.stream} Q${row.quarter} | Paid ${row.date}`,
+				`Reference: ${row.reference}`,
+				`Basic tax: ${row.basic} | Penalties: ${row.penalties}`,
+				`Source journal line: ${row.journalLineId}`,
+			])
+				y = paragraph(page, text, y)
+			if (y < 820 - offset * 125 - 115)
+				throw new Error("Payment reference is too long for the remittance attachment.")
+		}
+	}
 }
 
 export function pdfBlobFromBytes(bytes: Uint8Array) {

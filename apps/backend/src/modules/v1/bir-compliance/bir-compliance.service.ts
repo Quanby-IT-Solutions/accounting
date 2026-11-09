@@ -9,6 +9,7 @@ import { and, asc, desc, eq, gte, inArray, isNotNull, lte, sql } from "drizzle-o
 
 import { toAppRole } from "@repo/contracts"
 import { fqPeriod } from "@repo/contracts/bir-1601fq"
+import { afPeriod } from "@repo/contracts/bir-1604f"
 import {
 	calculateVatReturn,
 	mergeVatPurchaseReviews,
@@ -55,6 +56,7 @@ import { getWorkspaceActor } from "@/common/security/workspace-context"
 import { homeCompanyForWorkspace, workspaceUser } from "@/common/security/workspace-user"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
+import { AnnualWithholdingService } from "./annual-withholding.service"
 import { annual1701Year, loadAnnual1701Ledger, wholePesoBookIncome } from "./bir-1701-prefill"
 import {
 	assert1701IdentityBinding,
@@ -1032,6 +1034,42 @@ export class BirComplianceService {
 			assert1701IdentityBinding(company, input.filingYear, input.formData)
 		let branchId = await this.resolveBranch(input.branchId, workspace)
 		if (
+			input.formType === "1604-F" &&
+			(input.formData.afVersion === 1 ||
+				["generated", "reviewed", "finalized", "submitted"].includes(input.status ?? "draft"))
+		) {
+			if (input.branchId || input.reportRunId)
+				throw new BadRequestException(
+					"Annual withholding generation requires company-wide sources."
+				)
+			const period = afPeriod(input.formData.year)
+			if (
+				input.filingYear !== Number(period.year) ||
+				input.periodStart !== period.start ||
+				input.periodEnd !== period.end
+			)
+				throw new BadRequestException(
+					"Annual filing year and dates must match the generated calendar-year sources."
+				)
+			branchId = null
+			const verified = await new AnnualWithholdingService().verify(
+				input.formData,
+				actorId,
+				["reviewed", "finalized", "submitted"].includes(input.status ?? "draft"),
+				input.status === "submitted"
+			)
+			input = {
+				...input,
+				formData: {
+					...input.formData,
+					...verified,
+					...this.companyPrefill(company),
+					tin: birTinWithBranch(company),
+					withholdingAgentName: company.legalName,
+				},
+			}
+		}
+		if (
 			input.formType === "1601-FQ" &&
 			(input.formData.fqVersion === 1 ||
 				["generated", "reviewed", "finalized", "submitted"].includes(input.status ?? "draft"))
@@ -1170,14 +1208,36 @@ export class BirComplianceService {
 			? new Date(`${linkedReport.periodEnd}T00:00:00.000Z`)
 			: null
 		let formNumber =
-			input.formType === "1601-FQ" && input.formData.fqVersion === 1
-				? `BIR-1601-FQ-${input.formData.year}-Q${input.formData.quarter}-${input.formData.originalFormId || "original"}`
-				: input.formType === "0619-F" && input.formData.fwtVersion === 1
-					? `BIR-0619-F-${input.formData.monthOf}-${input.formData.taxTypeCode}-${input.formData.originalFormId || "original"}`
-					: linkedReport && input.formType === "0605"
-						? `BIR-0605-${linkedReport.reportType}-${linkedReport.id}`
-						: input.formNumber?.trim() ||
-							`BIR-${input.formType}-${input.filingYear}-${Date.now().toString(36).toUpperCase()}`
+			input.formType === "1604-F" && input.formData.afVersion === 1
+				? `BIR-1604-F-${input.formData.year}-${input.formData.originalFormId || "original"}`
+				: input.formType === "1601-FQ" && input.formData.fqVersion === 1
+					? `BIR-1601-FQ-${input.formData.year}-Q${input.formData.quarter}-${input.formData.originalFormId || "original"}`
+					: input.formType === "0619-F" && input.formData.fwtVersion === 1
+						? `BIR-0619-F-${input.formData.monthOf}-${input.formData.taxTypeCode}-${input.formData.originalFormId || "original"}`
+						: linkedReport && input.formType === "0605"
+							? `BIR-0605-${linkedReport.reportType}-${linkedReport.id}`
+							: input.formNumber?.trim() ||
+								`BIR-${input.formType}-${input.filingYear}-${Date.now().toString(36).toUpperCase()}`
+		if (input.formType === "1604-F" && input.formData.afVersion === 1) {
+			const prior = await this.db
+				.select()
+				.from(birFormRecords)
+				.where(
+					and(
+						eq(birFormRecords.companyId, workspace.companyId),
+						eq(birFormRecords.formType, "1604-F")
+					)
+				)
+			const same = prior.filter(
+				r =>
+					r.formData.afVersion === 1 &&
+					r.formData.year === input.formData.year &&
+					(r.formData.originalFormId ?? null) === (input.formData.originalFormId ?? null)
+			)
+			const active = same.find(r => r.status !== "voided")
+			if (active) formNumber = active.formNumber
+			else if (same.length) formNumber += `-R${same.length + 1}`
+		}
 		if (input.formType === "1601-FQ" && input.formData.fqVersion === 1) {
 			const prior = await this.db
 				.select()
@@ -1297,6 +1357,12 @@ export class BirComplianceService {
 		if (existingId) {
 			const current = await this.getForm(existingId, actorId)
 			if (
+				current.formType === "1604-F" &&
+				current.formData.afVersion === 1 &&
+				input.formData.afVersion !== 1
+			)
+				throw new BadRequestException("A generated annual return cannot become a manual draft.")
+			if (
 				current.formType === "1601-FQ" &&
 				current.formData.fqVersion === 1 &&
 				input.formData.fqVersion !== 1
@@ -1396,6 +1462,27 @@ export class BirComplianceService {
 
 	async setFormStatus(input: FormStatusInput, actorId: string): Promise<FormOutput> {
 		const current = await this.getForm(input.id, actorId)
+		if (input.annualFilingEvidence) {
+			if (current.formType !== "1604-F" || input.status !== "submitted")
+				throw new BadRequestException(
+					"Annual filing evidence is only recorded with an actual 1604-F filing."
+				)
+			current.formData = {
+				...current.formData,
+				alphalistValidationEvidence: input.annualFilingEvidence.validationReference,
+				filingAcknowledgement: input.annualFilingEvidence.filingAcknowledgement,
+			}
+		}
+		if (
+			current.formType === "1604-F" &&
+			["generated", "reviewed", "finalized", "submitted"].includes(input.status)
+		)
+			await new AnnualWithholdingService().verify(
+				current.formData,
+				actorId,
+				input.status !== "generated",
+				input.status === "submitted"
+			)
 		if (
 			current.formType === "1601-FQ" &&
 			["generated", "reviewed", "finalized", "submitted"].includes(input.status)
@@ -1435,6 +1522,7 @@ export class BirComplianceService {
 				.update(birFormRecords)
 				.set({
 					status: input.status,
+					...(input.annualFilingEvidence ? { formData: current.formData } : {}),
 					filedAt:
 						input.status === "submitted" ? now : current.filedAt ? new Date(current.filedAt) : null,
 					updatedById: actorId,
@@ -1484,6 +1572,8 @@ export class BirComplianceService {
 
 	async exportForm(input: FormExportInput, actorId: string) {
 		const form = await this.getForm(input.id, actorId)
+		if (form.formType === "1604-F" && form.formData.afVersion === 1 && form.status !== "submitted")
+			await new AnnualWithholdingService().verify(form.formData, actorId)
 		if (form.formType === "1601-FQ" && form.status !== "submitted")
 			await new QuarterlyWithholdingService().verify(form.formData, actorId, true)
 		if (form.formType === "0619-F" && form.status !== "submitted")
@@ -1533,6 +1623,30 @@ export class BirComplianceService {
 		const company = await this.getCompany(workspace.companyId)
 		this.assertRegisteredForm(company, input.formType, actorId, workspace.quanbyBirAdmin)
 		let report = input.reportRunId ? await this.getReport(input.reportRunId, actorId) : null
+		if (input.formType === "1604-F" && input.afReview) {
+			if (input.branchId || input.reportRunId)
+				throw new BadRequestException(
+					"1604-F generation requires company-wide withholding sources."
+				)
+			const period = afPeriod(input.periodStart.slice(0, 4))
+			if (input.periodStart !== period.start || input.periodEnd !== period.end)
+				throw new BadRequestException("Select a complete calendar year.")
+			const generated = await new AnnualWithholdingService().generate(
+				{ year: period.year, originalFormId: input.originalFormId, afReview: input.afReview },
+				actorId
+			)
+			return {
+				supported: true,
+				reason: null,
+				reportRun: null,
+				formData: {
+					...this.companyPrefill(company),
+					tin: birTinWithBranch(company),
+					withholdingAgentName: company.legalName,
+					...generated,
+				},
+			}
+		}
 		if (input.formType === "1601-FQ" && input.completenessConfirmed === true) {
 			if (input.branchId || input.reportRunId)
 				throw new BadRequestException("1601-FQ requires company-wide withholding sources.")

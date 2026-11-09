@@ -254,6 +254,68 @@ function distribution(rows: Posting[], dimension: "group" | "branch") {
 
 export type BiPreviewDataState = "ready" | "zero" | "unavailable" | "error" | "loading"
 
+const previewAccounts = [
+	{
+		id: 1,
+		code: "4000",
+		name: "Sales Revenue",
+		type: "income",
+		normalBalance: "credit",
+		kind: "revenue",
+	},
+	{
+		id: 2,
+		code: "5000",
+		name: "Cost of sales",
+		type: "expense",
+		normalBalance: "debit",
+		kind: "expense",
+	},
+	{
+		id: 3,
+		code: "6100",
+		name: "Salaries and benefits",
+		type: "expense",
+		normalBalance: "debit",
+		kind: "expense",
+	},
+	{
+		id: 4,
+		code: "6200",
+		name: "Rent and utilities",
+		type: "expense",
+		normalBalance: "debit",
+		kind: "expense",
+	},
+	{
+		id: 5,
+		code: "6300",
+		name: "Operating expenses",
+		type: "expense",
+		normalBalance: "debit",
+		kind: "expense",
+	},
+	{
+		id: 6,
+		code: "1100",
+		name: "Accounts Receivable",
+		type: "asset",
+		normalBalance: "debit",
+		kind: "receivables",
+	},
+	{
+		id: 7,
+		code: "2110",
+		name: "Accounts Payable",
+		type: "liability",
+		normalBalance: "credit",
+		kind: "payables",
+	},
+] as const
+const matchesAccount = (row: Posting, account: (typeof previewAccounts)[number]) =>
+	row.kind === account.kind &&
+	(account.kind !== "expense" || row.group === `account:${account.code}`)
+
 /** Deterministic sample ledger: every chart and records modal reconciles to these same postings. */
 export function companyBiPreviewSnapshot(
 	filters: CompanyBiFilters,
@@ -322,7 +384,7 @@ export function companyBiPreviewSnapshot(
 			"branch"
 		),
 	}
-	const datasets = COMPANY_BI_DATASETS.map(catalog => {
+	const datasets: CompanyBiDataset[] = COMPANY_BI_DATASETS.map(catalog => {
 		const key = catalog.key
 		const baseKey =
 			key === "profitability-trend"
@@ -387,6 +449,35 @@ export function companyBiPreviewSnapshot(
 					]),
 		} satisfies CompanyBiDataset
 	})
+	for (const account of previewAccounts) {
+		const activity = rows.filter(row => matchesAccount(row, account))
+		const total = activity.reduce((value, row) => value + row.amount, 0)
+		const unavailable = state === "unavailable" && account.kind === "expense"
+		datasets.push({
+			key: `account:${account.id}`,
+			label: `${account.code} - ${account.name}`,
+			account: { ...account, active: true, posting: true },
+			current: false,
+			status: unavailable ? "unavailable" : activity.length ? "ready" : "empty",
+			detail: `SAMPLE DATA · Books / General Ledger: ${account.code} - ${account.name}. ${account.normalBalance === "debit" ? "Debits less credits" : "Credits less debits"}. Selected-period movement, not closing balance.`,
+			total: unavailable ? null : decimal(total),
+			comparison: null,
+			series: [{ key: "value", label: "Net movement" }],
+			rows: unavailable
+				? []
+				: bucketKeys(filters).map(key => ({
+						key,
+						label: key,
+						values: {
+							value: decimal(
+								activity
+									.filter(row => bucket(row.date, filters.granularity) === key)
+									.reduce((value, row) => value + row.amount, 0)
+							),
+						},
+					})),
+		})
+	}
 	return { generatedAt: now, filters, branches, datasets }
 }
 
@@ -395,6 +486,7 @@ export function companyBiPreviewRecords(
 	state: BiPreviewDataState
 ): CompanyBiRecordsResponse {
 	const key = input.datasetKey
+	const account = previewAccounts.find(item => key === `account:${item.id}`)
 	const current = key === "receivables" || key === "payables"
 	const series = input.seriesKey ?? (key === "profitability-trend" ? "profit" : "value")
 	const kind =
@@ -411,14 +503,16 @@ export function companyBiPreviewRecords(
 		state === "zero"
 			? []
 			: selected(input, current).filter(row =>
-					kind === "profit"
-						? row.kind === "revenue" || row.kind === "expense"
-						: row.kind ===
-							(kind === "expenses" ? "expense" : kind === "collections" ? "collection" : kind)
+					account
+						? matchesAccount(row, account)
+						: kind === "profit"
+							? row.kind === "revenue" || row.kind === "expense"
+							: row.kind ===
+								(kind === "expenses" ? "expense" : kind === "collections" ? "collection" : kind)
 				)
 	if (input.bucketKey && input.bucketKey !== "total")
 		rows = rows.filter(row =>
-			key.endsWith("-trend")
+			key.endsWith("-trend") || account
 				? bucket(row.date, input.granularity) === input.bucketKey
 				: key === "revenue-by-branch"
 					? `branch:${row.branchId}` === input.bucketKey
@@ -430,21 +524,19 @@ export function companyBiPreviewRecords(
 	rows.sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id))
 	return {
 		datasetKey: key,
-		label: `Sample records · ${COMPANY_BI_DATASETS.find(dataset => dataset.key === key)!.label}`,
+		label: `Sample records · ${account?.name ?? COMPANY_BI_DATASETS.find(dataset => dataset.key === key)?.label ?? "Account"}`,
 		total: rows.length,
 		aggregateTotal: decimal(total),
 		page: input.page,
 		pageSize: input.pageSize,
-		rows: rows
-			.slice((input.page - 1) * input.pageSize, input.page * input.pageSize)
-			.map(row => ({
-				id: row.id,
-				date: `${row.date}T02:00:00.000Z`,
-				reference: row.reference,
-				description: row.description,
-				party: row.party,
-				amount: decimal(amount(row)),
-				sourceHref: null,
-			})),
+		rows: rows.slice((input.page - 1) * input.pageSize, input.page * input.pageSize).map(row => ({
+			id: row.id,
+			date: `${row.date}T02:00:00.000Z`,
+			reference: row.reference,
+			description: row.description,
+			party: row.party,
+			amount: decimal(amount(row)),
+			sourceHref: null,
+		})),
 	}
 }

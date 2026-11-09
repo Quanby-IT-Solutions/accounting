@@ -1,13 +1,15 @@
 import { BadRequestException, ForbiddenException } from "@nestjs/common"
-import { spawnSync } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { mkdtempSync, rmSync } from "node:fs"
+import { createServer } from "node:net"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, join, resolve, sep } from "node:path"
 import { drizzle } from "drizzle-orm/node-postgres"
 import { PgDialect } from "drizzle-orm/pg-core"
 import { Pool } from "pg"
 
 import {
+	CompanyBiDefinitionSchema,
 	CompanyBiSnapshotSchema,
 	createDefaultCompanyBiDefinition,
 	type CompanyBiFilters,
@@ -18,8 +20,10 @@ import { requireCompanyActor } from "@/common/security/actor-policy"
 import { assertActionPageAccess } from "@/common/security/page-access"
 
 import {
+	companyBiAccountAggregateSql,
 	companyBiCollectionCte,
 	companyBiLedgerCte,
+	companyBiLedgerRecordsSql,
 	companyBiRange,
 	companyBiSeries,
 } from "./company-bi.model"
@@ -56,10 +60,36 @@ describe("company BI query boundaries", () => {
 		expect(query.sql).toContain("e.company_id =")
 		expect(query.sql).toContain("e.status IN ('Posted', 'Reversed')")
 		expect(query.sql).toContain("LEFT JOIN owned_accounts a ON a.account_code = f.account_code")
-		expect(query.sql).not.toContain("is_active")
+		expect(query.sql).not.toMatch(/WHERE[^;]*is_active\s*=/)
 		expect(query.params).toContain("company-a")
 		expect(query.params).toContain(1)
 		expect(query.sql).not.toContain("company-a")
+	})
+	it("account drilldowns use parameterized company account IDs and normal-balance movements", () => {
+		const query = sqlText(
+			companyBiLedgerRecordsSql(
+				"company-a",
+				filters,
+				"2026-06-15T12:00:00Z",
+				"account:42",
+				"2026-05-01",
+				"value",
+				1,
+				25
+			)
+		)
+		expect(query.params).toContain(42)
+		expect(query.sql).toContain("company_account_id =")
+		expect(query.sql).toContain("account_movement AS amount")
+		expect(query.sql).toContain("a.normal_balance = 'credit'")
+		expect(query.params).toContain("2026-05-01")
+		const aggregate = sqlText(
+			companyBiAccountAggregateSql("company-a", filters, "2026-06-15T12:00:00Z")
+		)
+		expect(aggregate.sql).toContain("FROM owned_accounts a CROSS JOIN p")
+		expect(aggregate.sql).toContain("LEFT JOIN ledger")
+		expect(aggregate.sql).toContain("'unavailable'")
+		expect(aggregate.sql).toContain("'empty'")
 	})
 	it("collections use receipt dates and signed payment reversals without filtering parent invoice status", () => {
 		const query = sqlText(companyBiCollectionCte("company-a", filters))
@@ -75,7 +105,7 @@ describe("company BI query boundaries", () => {
 	})
 })
 
-// This suite creates its own Unix-socket PostgreSQL cluster. It never uses DATABASE_URL.
+// This suite creates its own disposable PostgreSQL cluster. It never uses DATABASE_URL.
 const postgresBin = process.env.COMPANY_BI_TEST_POSTGRES_BIN
 const integration = postgresBin ? describe : describe.skip
 
@@ -84,25 +114,74 @@ integration("company BI with real PostgreSQL aggregation and transactions", () =
 	let pool: Pool
 	let service: CompanyBiService
 	let started = false
+	let serverProcess: ReturnType<typeof spawn> | undefined
 	const run = (command: string, args: string[]) => {
-		const result = spawnSync(join(postgresBin!, command), args, { encoding: "utf8" })
+		const result = spawnSync(
+			join(postgresBin!, process.platform === "win32" ? `${command}.exe` : command),
+			args,
+			{ encoding: "utf8", windowsHide: true }
+		)
 		if (result.status !== 0) throw new Error(result.stderr || result.stdout)
 	}
 	beforeAll(async () => {
 		directory = mkdtempSync(join(tmpdir(), "company-bi-"))
+		const windows = process.platform === "win32"
+		let port = 5432
+		if (windows) {
+			const server = createServer()
+			await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve))
+			const address = server.address()
+			if (!address || typeof address === "string") throw new Error("Unable to allocate a test port")
+			port = address.port
+			await new Promise<void>((resolve, reject) =>
+				server.close(error => (error ? reject(error) : resolve()))
+			)
+		}
 		run("initdb", ["-D", join(directory, "data"), "-A", "trust", "--no-locale", "-U", "postgres"])
-		run("pg_ctl", [
-			"-D",
-			join(directory, "data"),
-			"-l",
-			join(directory, "postgres.log"),
-			"-o",
-			`-F -k ${directory} -c listen_addresses=''`,
-			"-w",
-			"start",
-		])
+		if (windows) {
+			await new Promise<void>((resolve, reject) => {
+				serverProcess = spawn(
+					join(postgresBin!, "postgres.exe"),
+					["-D", join(directory, "data"), "-F", "-h", "127.0.0.1", "-p", String(port)],
+					{ windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }
+				)
+				const timeout = setTimeout(() => {
+					serverProcess?.kill()
+					reject(new Error("Test PostgreSQL startup timed out"))
+				}, 20000)
+				serverProcess.on("error", error => {
+					clearTimeout(timeout)
+					reject(error)
+				})
+				serverProcess.on("exit", code => {
+					clearTimeout(timeout)
+					reject(new Error(`Test PostgreSQL exited: ${code}`))
+				})
+				serverProcess.stderr?.on("data", (chunk: Buffer) => {
+					if (chunk.toString().includes("ready to accept connections")) {
+						clearTimeout(timeout)
+						resolve()
+					}
+				})
+			})
+		} else
+			run("pg_ctl", [
+				"-D",
+				join(directory, "data"),
+				"-l",
+				join(directory, "postgres.log"),
+				"-o",
+				`-F -k ${directory} -c listen_addresses=''`,
+				"-w",
+				"start",
+			])
 		started = true
-		pool = new Pool({ host: directory, user: "postgres", database: "postgres" })
+		pool = new Pool({
+			host: windows ? "127.0.0.1" : directory,
+			port,
+			user: "postgres",
+			database: "postgres",
+		})
 		const db = drizzle({ client: pool })
 		;(createDBClient as jest.Mock).mockReturnValue(db)
 		;(requireCompanyActor as jest.Mock).mockImplementation(async (id: string) => {
@@ -123,7 +202,7 @@ integration("company BI with real PostgreSQL aggregation and transactions", () =
 		service = new CompanyBiService()
 		await pool.query(`
 			CREATE TABLE branches(id integer PRIMARY KEY, company_id text, name text);
-			CREATE TABLE chart_of_accounts(company_id text, account_code text, account_name text, account_type text, is_active boolean DEFAULT true);
+			CREATE TABLE chart_of_accounts(company_id text, account_code text, account_name text, account_type text, is_active boolean DEFAULT true, id serial PRIMARY KEY, normal_balance text DEFAULT 'debit', is_posting_account boolean DEFAULT true);
 			CREATE TABLE finance_chart_accounts(id integer PRIMARY KEY, account_code text);
 			CREATE TABLE customers(id integer PRIMARY KEY, company_id text, name text);
 			CREATE TABLE suppliers(id integer PRIMARY KEY, company_id text, name text);
@@ -142,11 +221,12 @@ integration("company BI with real PostgreSQL aggregation and transactions", () =
 			INSERT INTO customers VALUES (1,'company-a','Local customer'), (2,'company-b','Secret customer');
 			INSERT INTO suppliers VALUES (1,'company-a','Local supplier');
 			INSERT INTO finance_chart_accounts VALUES (1,'4000'),(2,'4100'),(3,'5000'),(4,'1100'),(5,'2110'),(6,'1000');
-			INSERT INTO chart_of_accounts VALUES
+			INSERT INTO chart_of_accounts (company_id, account_code, account_name, account_type, is_active) VALUES
 				('company-a','4000','Sales','income',false),('company-a','4100','Returns','contra_income',true),
 				('company-a','5000','Cost of sales','expense',true),('company-a','1100','Receivables','asset',true),
 				('company-a','2110','Payables','liability',true),('company-a','1000','Cash','asset',true),
 				('company-b','4000','Secret sales','income',true);
+			UPDATE chart_of_accounts SET normal_balance = 'credit' WHERE account_type IN ('income', 'liability', 'equity');
 			INSERT INTO gl_journal_entries VALUES
 				(1,'company-a','2026-04-30 16:00','JE-1','First boundary sale',1,null,1,'Posted'),
 				(2,'company-a','2026-05-01 00:00','JE-2','Reversed original remains',1,null,1,'Reversed'),
@@ -187,10 +267,81 @@ integration("company BI with real PostgreSQL aggregation and transactions", () =
 	afterAll(async () => {
 		await pool?.end()
 		if (started) run("pg_ctl", ["-D", join(directory, "data"), "-w", "stop"])
-		if (directory) rmSync(directory, { recursive: true, force: true })
+		if (
+			directory &&
+			resolve(directory).startsWith(`${resolve(tmpdir())}${sep}`) &&
+			basename(directory).startsWith("company-bi-")
+		)
+			rmSync(directory, { recursive: true, force: true })
 	}, 30000)
 	const metric = (snapshot: Awaited<ReturnType<CompanyBiService["getData"]>>, key: string) =>
 		snapshot.datasets.find(dataset => dataset.key === key)!
+
+	it("account trends reconcile with journal drilldowns, retain archived accounts, and enforce ownership", async () => {
+		const snapshot = await service.getData({ ...filters, granularity: "day" }, "admin-a")
+		const accounts = snapshot.datasets.filter(dataset => dataset.account)
+		expect(accounts).toHaveLength(6)
+		const sales = accounts.find(dataset => dataset.account?.code === "4000")!
+		expect(sales.account).toMatchObject({ active: false, normalBalance: "credit" })
+		expect(sales.rows).toHaveLength(31)
+		expect(sales.rows.reduce((sum, row) => sum + Number(row.values.value), 0)).toBe(
+			Number(sales.total)
+		)
+		const records = await service.getRecords(
+			{ ...filters, datasetKey: sales.key, page: 1, pageSize: 100 },
+			"admin-a"
+		)
+		expect(Number(records.aggregateTotal)).toBe(Number(sales.total))
+		const bucket = await service.getRecords(
+			{
+				...filters,
+				granularity: "day",
+				datasetKey: sales.key,
+				bucketKey: "2026-05-01",
+				page: 1,
+				pageSize: 100,
+			},
+			"admin-a"
+		)
+		expect(Number(bucket.aggregateTotal)).toBe(Number(sales.rows[0]!.values.value))
+		const foreign = (await service.getData(filters, "admin-b")).datasets.find(
+			dataset => dataset.account
+		)!
+		await expect(
+			service.getRecords({ ...filters, datasetKey: foreign.key, page: 1, pageSize: 25 }, "admin-a")
+		).rejects.toThrow("not available")
+		const definition = createDefaultCompanyBiDefinition()
+		definition.widgets[0]!.datasetKey = sales.key
+		await service.saveDefinition({ definition, expectedRevision: 0 }, "admin-a")
+		expect((await service.getDefinition("admin-a")).definition.widgets[0]!.datasetKey).toBe(
+			sales.key
+		)
+		definition.widgets[0]!.datasetKey = foreign.key
+		await expect(
+			service.saveDefinition({ definition, expectedRevision: 1 }, "admin-a")
+		).rejects.toThrow("this company's")
+	})
+	it("account data distinguishes empty postings, signed reversals and invalid money", async () => {
+		await pool.query(
+			"INSERT INTO chart_of_accounts (company_id, account_code, account_name, account_type) VALUES ('company-a','9999','Unused','asset')"
+		)
+		let snapshot = await service.getData(filters, "admin-a")
+		expect(snapshot.datasets.find(dataset => dataset.account?.code === "9999")).toMatchObject({
+			status: "empty",
+			total: "0",
+			rows: [],
+		})
+		const returns = snapshot.datasets.find(dataset => dataset.account?.code === "4100")!
+		expect(Number(returns.total)).toBe(20)
+		await pool.query("UPDATE gl_journal_entry_lines SET debit_amount = 'NaN' WHERE account_id = 3")
+		snapshot = await service.getData(filters, "admin-a")
+		expect(snapshot.datasets.find(dataset => dataset.account?.code === "5000")).toMatchObject({
+			status: "unavailable",
+			total: null,
+			comparison: null,
+			rows: [],
+		})
+	})
 
 	it("reconciles SQL financial totals, posted adjustments, reversals, current controls and receipt dates", async () => {
 		const snapshot = await service.getData(filters, "admin-a")
@@ -201,6 +352,19 @@ integration("company BI with real PostgreSQL aggregation and transactions", () =
 		expect(Number(metric(snapshot, "receivables").total)).toBe(1299)
 		expect(Number(metric(snapshot, "payables").total)).toBe(250)
 		expect(Number(metric(snapshot, "collections").total)).toBe(95)
+		for (const [summary, chart, series] of [
+			["revenue", "revenue-by-customer", "value"],
+			["revenue", "revenue-by-branch", "value"],
+			["revenue", "profitability-trend", "revenue"],
+			["expenses", "profitability-trend", "expenses"],
+			["profit", "profitability-trend", "profit"],
+			["expenses", "expenses-by-account", "value"],
+			["collections", "collections-trend", "collections"],
+		] as const) {
+			expect(
+				metric(snapshot, chart).rows.reduce((total, row) => total + Number(row.values[series]), 0)
+			).toBe(Number(metric(snapshot, summary).total))
+		}
 		expect(metric(snapshot, "revenue").comparison).toMatchObject({
 			previous: "50.00",
 			change: "240.00",
@@ -415,6 +579,50 @@ integration("company BI with real PostgreSQL aggregation and transactions", () =
 			service.saveDefinition({ ...input, expectedRevision: 1 }, "admin-a")
 		).rejects.toThrow("changed in another session")
 	})
+	it("persists repeated sources and independent edits while rejecting duplicate widget IDs", async () => {
+		const definition = createDefaultCompanyBiDefinition()
+		const duplicate = structuredClone(definition)
+		duplicate.widgets[1] = {
+			...duplicate.widgets[1]!,
+			datasetKey: duplicate.widgets[0]!.datasetKey,
+			title: "Renamed copy",
+			visualization: "bar",
+		}
+		await service.saveDefinition({ definition: duplicate, expectedRevision: 0 }, "admin-a")
+		expect((await service.getDefinition("admin-a")).definition).toEqual(duplicate)
+		duplicate.widgets[1]!.title = "Edited copy"
+		await service.saveDefinition({ definition: duplicate, expectedRevision: 1 }, "admin-a")
+		const loaded = await service.getDefinition("admin-a")
+		expect(loaded.definition).toEqual(duplicate)
+		expect(loaded.definition.widgets[0]).toEqual(definition.widgets[0])
+		expect(loaded.revision).toBe(2)
+		const invalid = structuredClone(duplicate)
+		invalid.widgets[1]!.id = invalid.widgets[0]!.id
+		await expect(
+			service.saveDefinition({ definition: invalid, expectedRevision: 2 }, "admin-a")
+		).rejects.toThrow("Widget IDs must be unique")
+		expect((await service.getDefinition("admin-a")).definition).toEqual(duplicate)
+		expect((await pool.query("SELECT count(*)::int AS count FROM audit_logs")).rows[0].count).toBe(
+			2
+		)
+	})
+	it("loads repeated sources and removes only the selected widget with optimistic revision control", async () => {
+		const definition = createDefaultCompanyBiDefinition()
+		definition.widgets[1]!.datasetKey = definition.widgets[0]!.datasetKey
+		await pool.query(
+			"INSERT INTO bi_company_dashboards (company_id, definition, revision) VALUES ($1, $2::jsonb, 7)",
+			["company-a", JSON.stringify(definition)]
+		)
+		const loaded = await service.getDefinition("admin-a")
+		expect(loaded.definition.widgets).toHaveLength(5)
+		expect(loaded.revision).toBe(7)
+		const removedId = definition.widgets[1]!.id
+		definition.widgets = definition.widgets.filter(widget => widget.id !== removedId)
+		definition.layouts.lg = definition.layouts.lg.filter(item => item.i !== removedId)
+		const saved = await service.saveDefinition({ definition, expectedRevision: 7 }, "admin-a")
+		expect(saved.definition.widgets).toHaveLength(4)
+		expect(saved.revision).toBe(8)
+	})
 	it("exports the company snapshot and exact saved revision with a scoped audit entry", async () => {
 		const output = await service.exportDashboard(
 			{ ...filters, revision: 0, format: "xlsx" },
@@ -429,5 +637,30 @@ integration("company BI with real PostgreSQL aggregation and transactions", () =
 		await expect(
 			service.exportDashboard({ ...filters, revision: 1, format: "pdf" }, "admin-a")
 		).rejects.toThrow("layout changed")
+	})
+	it("exports one saved widget and audits its selection without accepting unknown widget IDs", async () => {
+		const widgetId = createDefaultCompanyBiDefinition().widgets[0]!.id
+		const output = await service.exportDashboard(
+			{ ...filters, revision: 0, format: "pdf", widgetId },
+			"viewer"
+		)
+		expect(output.definition.widgets).toHaveLength(1)
+		expect(output.definition.widgets[0]!.id).toBe(widgetId)
+		expect(output.widgetId).toBe(widgetId)
+		expect(CompanyBiDefinitionSchema.safeParse(output.definition).success).toBe(true)
+		const audit = (await pool.query("SELECT new_values FROM audit_logs WHERE action = 'export'"))
+			.rows[0].new_values
+		expect(audit).toMatchObject({ widgetId, widgetCount: 1 })
+		await expect(
+			service.exportDashboard(
+				{
+					...filters,
+					revision: 0,
+					format: "pdf",
+					widgetId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+				},
+				"viewer"
+			)
+		).rejects.toThrow("no longer")
 	})
 })

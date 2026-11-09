@@ -1,7 +1,10 @@
-import type {
-	CompanyBiDataset,
-	CompanyBiExportResponse,
-	CompanyBiVisualization,
+import {
+	getCompanyBiDataset,
+	getCompanyBiOverviewWidgets,
+	type CompanyBiDataset,
+	type CompanyBiExportResponse,
+	type CompanyBiVisualization,
+	type CompanyBiWidget,
 } from "@repo/contracts/company-bi"
 
 const palette = ["#214984", "#10a779", "#d29518", "#8054b3", "#d65252"]
@@ -25,6 +28,26 @@ const excelMoney = (value: string): string | number => {
 const pdfMoney = (value: string) => {
 	const [integer = "0", fraction = ""] = value.split(".")
 	return `PHP ${value.startsWith("-") ? "-" : ""}${BigInt(integer.replace("-", "")).toLocaleString("en-PH")}.${fraction.padEnd(2, "0")}`
+}
+
+function exportDataset(
+	snapshot: CompanyBiExportResponse["snapshot"],
+	widget: CompanyBiWidget
+): CompanyBiDataset {
+	return (
+		snapshot.datasets.find(item => item.key === widget.datasetKey) ?? {
+			key: widget.datasetKey,
+			label: widget.title,
+			status: "unavailable",
+			detail:
+				"This saved source is no longer available in the company Chart of Accounts. Update the widget's data source.",
+			series: [],
+			rows: [],
+			total: null,
+			comparison: null,
+			current: getCompanyBiDataset(widget.datasetKey).current,
+		}
+	)
 }
 
 /** Pure chart output for the audited snapshot; all labels are escaped and signed values stay signed. */
@@ -141,6 +164,15 @@ export function companyBiChartSvg(
 	return `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="430" viewBox="0 0 1000 430"><rect width="1000" height="430" fill="white"/><g font-family="Arial,sans-serif">${elements.join("")}</g></svg>`
 }
 
+export function companyBiExportOverview(result: CompanyBiExportResponse) {
+	return result.widgetId
+		? []
+		: getCompanyBiOverviewWidgets(result.definition.widgets).map(widget => ({
+				...exportDataset(result.snapshot, widget),
+				label: widget.title,
+			}))
+}
+
 export function companyBiExportSheets(result: CompanyBiExportResponse) {
 	const { snapshot, definition } = result
 	const branch = snapshot.filters.branchId
@@ -161,22 +193,37 @@ export function companyBiExportSheets(result: CompanyBiExportResponse) {
 				["Layout revision", result.revision],
 				["Audit reference", result.auditEntityId],
 				[],
-				["Widget", "Status", "Total (PHP)", "Basis"],
 			],
 		},
 	]
+	const overview = companyBiExportOverview(result)
+	if (overview.length) {
+		sheets[0]!.rows.push(
+			["Financial overview", "Status", "Total (PHP)", "Basis"],
+			...overview.map(dataset => [
+				dataset.label,
+				dataset.status,
+				dataset.total === null ? "Unavailable" : excelMoney(dataset.total),
+				dataset.current
+					? "Current balance; date range does not apply"
+					: "Selected transaction period",
+			]),
+			[]
+		)
+	}
+	sheets[0]!.rows.push(["Widget", "Status", "Total (PHP)", "Basis"])
 	const names = new Set(["overview"])
 	for (const widget of definition.widgets) {
-		const dataset = snapshot.datasets.find(item => item.key === widget.datasetKey)
-		if (!dataset) continue
-		sheets[0]!.rows.push([
-			widget.title,
-			dataset.status,
-			dataset.total === null ? "Unavailable" : excelMoney(dataset.total),
-			dataset.current
-				? "Current balance; date range does not apply"
-				: "Selected transaction period",
-		])
+		const dataset = exportDataset(snapshot, widget)
+		if (result.widgetId || widget.visualization !== "metric")
+			sheets[0]!.rows.push([
+				widget.title,
+				dataset.status,
+				dataset.total === null ? "Unavailable" : excelMoney(dataset.total),
+				dataset.current
+					? "Current balance; date range does not apply"
+					: "Selected transaction period",
+			])
 		const baseName =
 			widget.title
 				.replace(/[\\/?*\[\]:]/g, " ")
@@ -241,7 +288,20 @@ async function svgPng(svg: string) {
 	}
 }
 
-export async function downloadCompanyBiExport(result: CompanyBiExportResponse) {
+/** Open during the user's click, before awaiting the audited export request. */
+export function openCompanyBiPrintWindow() {
+	const preview = window.open("", "_blank")
+	if (!preview) throw new Error("Allow pop-ups for this site to open the print PDF.")
+	preview.opener = null
+	preview.document.title = "Preparing dashboard PDF"
+	preview.document.body.textContent = "Preparing your dashboard PDF…"
+	return preview
+}
+
+export async function downloadCompanyBiExport(
+	result: CompanyBiExportResponse,
+	printWindow?: Window
+) {
 	const sheets = companyBiExportSheets(result)
 	const filename = `company-bi-${result.snapshot.filters.dateFrom}-${result.snapshot.filters.dateTo}`
 	if (result.format === "xlsx") {
@@ -275,9 +335,11 @@ export async function downloadCompanyBiExport(result: CompanyBiExportResponse) {
 	const heading = (title: string) => {
 		doc.setTextColor(33, 73, 132)
 		doc.setFontSize(17)
-		doc.text(title, 14, 17)
+		const lines = doc.splitTextToSize(title, 266) as string[]
+		doc.text(lines, 14, 17)
 		doc.setTextColor(60)
 		doc.setFontSize(9)
+		return 17 + lines.length * 7
 	}
 	heading("Business Intelligence & Analytics")
 	doc.text(
@@ -285,45 +347,83 @@ export async function downloadCompanyBiExport(result: CompanyBiExportResponse) {
 		14,
 		25
 	)
+	const overview = companyBiExportOverview(result)
+	if (overview.length) {
+		doc.setFontSize(11)
+		doc.text("Financial overview", 14, 46)
+		overview.forEach((dataset, index) => {
+			if (index > 0 && index % 6 === 0) {
+				doc.addPage()
+				heading("Financial overview (continued)")
+			}
+			const x = 14 + (index % 3) * 90
+			const y = 52 + Math.floor((index % 6) / 3) * 35
+			doc.setDrawColor(224, 229, 237)
+			doc.setFillColor(248, 250, 253)
+			doc.roundedRect(x, y, 86, 30, 2, 2, "FD")
+			doc.setFontSize(9)
+			doc.setTextColor(70)
+			doc.text(short(dataset.label, 46), x + 5, y + 7)
+			const value = dataset.total === null ? "Unavailable" : pdfMoney(dataset.total)
+			doc.setFontSize(18)
+			doc.setFontSize(Math.max(8, Math.min(18, (18 * 76) / Math.max(1, doc.getTextWidth(value)))))
+			doc.setTextColor(33, 73, 132)
+			doc.text(value, x + 5, y + 18)
+			doc.setFontSize(8)
+			doc.setTextColor(90)
+			doc.text(
+				dataset.current ? "Current balance - all posted dates" : "Selected period",
+				x + 5,
+				y + 25
+			)
+		})
+	}
 	autoTable(doc, {
-		startY: 32,
-		head: [sheets[0]!.rows[10]!.map(String)],
-		body: result.definition.widgets.flatMap(widget => {
-			const dataset = result.snapshot.datasets.find(item => item.key === widget.datasetKey)
-			return dataset
-				? [
-						[
-							widget.title,
-							dataset.status,
-							dataset.total === null ? "Unavailable" : pdfMoney(dataset.total),
-							dataset.current
-								? "Current balance; date range does not apply"
-								: "Selected transaction period",
-						],
-					]
-				: []
-		}),
+		startY: overview.length ? 130 : 42,
+		head: [["Widget", "Status", "Total (PHP)", "Basis"]],
+		body: result.definition.widgets
+			.filter(widget => result.widgetId || widget.visualization !== "metric")
+			.flatMap(widget => {
+				const dataset = exportDataset(result.snapshot, widget)
+				return dataset
+					? [
+							[
+								widget.title,
+								dataset.status,
+								dataset.total === null ? "Unavailable" : pdfMoney(dataset.total),
+								dataset.current
+									? "Current balance; date range does not apply"
+									: "Selected transaction period",
+							],
+						]
+					: []
+			}),
 		styles: { fontSize: 9 },
 		headStyles: { fillColor: [33, 73, 132] },
 	})
+	doc.setPage(1)
+	doc.setFontSize(9)
+	doc.setTextColor(60)
+	doc.text(
+		`Branch: ${sheets[0]!.rows[3]![1]} | Grouping: ${result.snapshot.filters.granularity} | Layout revision: ${result.revision}`,
+		14,
+		31
+	)
+	doc.text(`Audit reference: ${result.auditEntityId}`, 14, 37)
 	for (const widget of result.definition.widgets) {
-		const dataset = result.snapshot.datasets.find(item => item.key === widget.datasetKey)
-		if (!dataset) continue
+		const dataset = exportDataset(result.snapshot, widget)
 		doc.addPage()
-		heading(widget.title)
-		doc.text(
-			doc.splitTextToSize(
-				`${dataset.detail}${dataset.current ? " Current balance: transaction date range does not apply." : ""}`,
-				266
-			),
-			14,
-			25
-		)
+		const headingEnd = heading(widget.title)
+		const description = doc.splitTextToSize(
+			`${dataset.detail}${dataset.current ? " Current balance: transaction date range does not apply." : ""}`,
+			266
+		) as string[]
+		doc.text(description, 14, headingEnd)
 		const svg = companyBiChartSvg(dataset, widget.visualization)
-		let startY = 39
+		let startY = headingEnd + description.length * 4 + 6
 		if (svg) {
-			doc.addImage(await svgPng(svg), "PNG", 14, 39, 265, 114, undefined, "FAST")
-			startY = 158
+			doc.addImage(await svgPng(svg), "PNG", 14, startY, 265, 114, undefined, "FAST")
+			startY += 120
 		}
 		if (dataset.total !== null) {
 			doc.text(`Total: ${pdfMoney(dataset.total)}`, 14, startY)
@@ -345,5 +445,21 @@ export async function downloadCompanyBiExport(result: CompanyBiExportResponse) {
 				headStyles: { fillColor: [33, 73, 132] },
 			})
 	}
-	doc.save(`${filename}.pdf`)
+	for (let page = 1; page <= doc.getNumberOfPages(); page++) {
+		doc.setPage(page)
+		doc.setFontSize(8)
+		doc.setTextColor(110)
+		doc.text(
+			`${result.snapshot.filters.dateFrom} to ${result.snapshot.filters.dateTo} | PHP | Page ${page} of ${doc.getNumberOfPages()}`,
+			14,
+			204
+		)
+	}
+	if (printWindow) {
+		if (printWindow.closed) throw new Error("The print window was closed. Select Print again.")
+		doc.autoPrint()
+		const url = URL.createObjectURL(doc.output("blob"))
+		printWindow.location.replace(url)
+		setTimeout(() => URL.revokeObjectURL(url), 300_000)
+	} else doc.save(`${filename}.pdf`)
 }

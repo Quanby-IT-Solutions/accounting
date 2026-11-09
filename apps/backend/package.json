@@ -126,7 +126,9 @@
 			"^@repo/contracts/company-bi$": "<rootDir>/../../../packages/contracts/src/company-bi.ts",
 			"^@repo/contracts/bir-filing$": "<rootDir>/../../../packages/contracts/src/bir-filing.ts",
 			"^@repo/contracts/bir-deadline-adjustments$": "<rootDir>/../../../packages/contracts/src/bir-deadline-adjustments.ts",
-			"^\\./bir-filing\\.js$": "<rootDir>/../../../packages/contracts/src/bir-filing.ts"
+			"^\\./bir-filing\\.js$": "<rootDir>/../../../packages/contracts/src/bir-filing.ts",
+			"^@repo/contracts/bir-1604f$": "<rootDir>/../../../packages/contracts/src/bir-1604f.ts",
+			"^\\.\\./\\.\\./\\.\\./bir-1604f\\.js$": "<rootDir>/../../../packages/contracts/src/bir-1604f.ts"
 		}
 	}
 }
