@@ -10,6 +10,7 @@ import { AnnualWithholdingService } from "./annual-withholding.service"
 import { BirComplianceService } from "./bir-compliance.service"
 import { FinalWithholdingService } from "./final-withholding.service"
 import { QuarterlyWithholdingService } from "./quarterly-withholding.service"
+import { EwtService } from "./expanded-witholding.service"
 
 @Controller()
 export class BirComplianceController {
@@ -17,7 +18,8 @@ export class BirComplianceController {
 		private readonly service: BirComplianceService,
 		private readonly fwt: FinalWithholdingService,
 		private readonly fq: QuarterlyWithholdingService,
-		private readonly af: AnnualWithholdingService
+		private readonly af: AnnualWithholdingService,
+		private readonly ewt: EwtService
 	) {}
 
 	@Implement(v1.birForms.afState)
@@ -205,4 +207,12 @@ export class BirComplianceController {
 			this.run(() => this.service.exportForm(input, session.user.id))
 		)
 	}
+
+	@Implement(v1.birForms.preview0619E)
+    @RequireAnyPage("/accounting/bir-forms")
+    async preview0619E(@Session() session: UserSession) {
+        return implement(v1.birForms.preview0619E).handler(({ input }) =>
+            this.run(() => this.ewt.preview0619E(input, session.user.id))
+        )
+    }
 }
