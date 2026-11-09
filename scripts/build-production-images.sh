@@ -10,7 +10,7 @@ docker compose run --rm --no-deps ocr-worker python -m worker --ensure-models
 printf '%s\n' "Building backend image..."
 docker compose build backend
 
-printf '%s\n' "Building web image with the low-memory compiler configuration..."
+printf '%s\n' "Building web image with the configured compiler heap and Webpack cache disabled..."
 docker compose build web
 
 printf '%s\n' "Starting production containers..."

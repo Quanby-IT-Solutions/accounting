@@ -46,7 +46,7 @@ services:
         NEXT_PUBLIC_APP_URL: ${APP_URL:-https://qaccounting.quanbyit.com}
         NEXT_PUBLIC_API_BASE_URL: ${APP_URL:-https://qaccounting.quanbyit.com}/api
         NEXT_PUBLIC_API_VERSION: v1
-        WEB_BUILD_MAX_OLD_SPACE_SIZE: ${WEB_BUILD_MAX_OLD_SPACE_SIZE:-1536}
+        WEB_BUILD_MAX_OLD_SPACE_SIZE: ${WEB_BUILD_MAX_OLD_SPACE_SIZE:-4096}
     container_name: turbo-template-web
     expose:
       - "3001"
