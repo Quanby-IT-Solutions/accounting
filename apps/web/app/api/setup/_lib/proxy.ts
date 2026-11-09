@@ -72,6 +72,7 @@ export async function proxySetupRequest(request: NextRequest, backendPath: strin
 			headers,
 			body: hasBody ? await request.arrayBuffer() : undefined,
 			cache: "no-store",
+			signal: request.signal,
 		})
 
 		const responseBody = [204, 304].includes(response.status) ? null : await response.arrayBuffer()

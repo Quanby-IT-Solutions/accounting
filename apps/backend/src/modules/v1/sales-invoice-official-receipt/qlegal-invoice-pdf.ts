@@ -18,6 +18,8 @@ import {
 	MAX_UPLOAD_BYTES,
 } from "@/modules/upload/upload-policy"
 
+import { runInvoicePdfJob } from "./invoice-pdf-job"
+
 type Invoice = V1Outputs["salesInvoices"]["get"]
 type Preview = V1Outputs["salesInvoices"]["preview"]
 
@@ -148,10 +150,11 @@ export async function buildInvoicePdfHtml(
 	signal?.throwIfAborted()
 	const assets = resolve(__dirname, "../../../assets")
 	const [regular, bold, defaultLogo] = await Promise.all([
-		readFile(resolve(assets, "fonts/LiberationSans-Regular.ttf")),
-		readFile(resolve(assets, "fonts/LiberationSans-Bold.ttf")),
-		readFile(resolve(assets, "quanby.png")),
+		readFile(resolve(assets, "fonts/LiberationSans-Regular.ttf"), { signal }),
+		readFile(resolve(assets, "fonts/LiberationSans-Bold.ttf"), { signal }),
+		readFile(resolve(assets, "quanby.png"), { signal }),
 	])
+	signal?.throwIfAborted()
 	const settings = {
 		...template,
 		documentTitle: receipt.documentLabel || template.documentTitle,
@@ -165,6 +168,7 @@ export async function buildInvoicePdfHtml(
 		const bytes = await (signal
 			? storage.getFile(key, MAX_UPLOAD_BYTES, signal)
 			: storage.getFile(key, MAX_UPLOAD_BYTES))
+		signal?.throwIfAborted()
 		const type = detectUploadType(bytes)
 		if (!type || !type.mime.startsWith("image/")) throw new Error("Invoice logo must be an image")
 		protectedLogo = `data:${type.mime};base64,${bytes.toString("base64")}`
@@ -236,70 +240,69 @@ export async function renderQlegalInvoicePdf(
 export async function renderInvoicePdf(
 	receipt: ReceiptPreviewData,
 	template: ReceiptTemplateSettings,
-	signal?: AbortSignal
+	parentSignal?: AbortSignal
 ): Promise<Buffer> {
-	signal?.throwIfAborted()
-	const html = await buildInvoicePdfHtml(receipt, template, signal)
-	signal?.throwIfAborted()
-	const browser = await chromium.launch({
-		timeout: 30000,
-		headless: true,
-		executablePath: process.env.INVOICE_PDF_CHROMIUM_EXECUTABLE_PATH || undefined,
-	})
-	const abort = () => {
-		void browser.close().catch(() => {})
-	}
-	signal?.addEventListener("abort", abort, { once: true })
-	try {
+	return runInvoicePdfJob(async signal => {
 		signal?.throwIfAborted()
-		const page = await browser.newPage({
-			javaScriptEnabled: false,
-			viewport: { width: 794, height: 1123 },
+		const html = await buildInvoicePdfHtml(receipt, template, signal)
+		signal?.throwIfAborted()
+		const browser = await chromium.launch({
+			timeout: 30000,
+			headless: true,
+			executablePath: process.env.INVOICE_PDF_CHROMIUM_EXECUTABLE_PATH || undefined,
 		})
-		const assetOrigins = (process.env.INVOICE_PDF_ASSET_ORIGINS ?? "")
-			.split(",")
-			.map(origin => origin.trim())
-			.filter(Boolean)
-		const bucket = process.env.AWS_S3_BUCKET_NAME || process.env.S3_BUCKET_NAME
-		if (bucket && /^[a-z0-9.-]+$/.test(bucket)) {
-			assetOrigins.push(`https://${bucket}.s3.amazonaws.com`)
-			if (process.env.AWS_REGION)
-				assetOrigins.push(`https://${bucket}.s3.${process.env.AWS_REGION}.amazonaws.com`)
+		let closing: Promise<void> | undefined
+		const closeBrowser = () => (closing ??= Promise.resolve(browser.close()).catch(() => {}))
+		const abort = () => {
+			void closeBrowser()
 		}
-		// Only explicitly trusted company image origins may be requested. Default
-		// branding and fonts are embedded; scripts, stylesheets and frames never load.
-		await page.route("**/*", async route => {
-			if (process.env.DEPLOYMENT_MODE === "onpremise") return route.abort()
-			const url = new URL(route.request().url())
-			if (
-				route.request().resourceType() !== "image" ||
-				url.protocol !== "https:" ||
-				!assetOrigins.includes(url.origin)
-			)
-				return route.abort()
-			const response = await route.fetch({ maxRedirects: 0, timeout: 10000 })
-			if (!response.ok()) return route.abort()
-			return route.fulfill({ response })
-		})
-		await page.setContent(html, { waitUntil: "networkidle", timeout: 30000 })
-		await page.evaluate("document.fonts.ready")
-		const missingImages = await page
-			.locator("img")
-			.evaluateAll("images => images.some(image => !image.complete || image.naturalWidth === 0)")
-		if (missingImages)
-			throw new Error(
-				process.env.DEPLOYMENT_MODE === "onpremise"
-					? "Invoice logo could not load. Upload the company logo to this local installation."
-					: "Invoice logo could not load. Configure its trusted HTTPS origin in INVOICE_PDF_ASSET_ORIGINS."
-			)
-		const pdfDeadline = setTimeout(abort, 30000)
+		signal?.addEventListener("abort", abort, { once: true })
 		try {
+			signal?.throwIfAborted()
+			const page = await browser.newPage({
+				javaScriptEnabled: false,
+				viewport: { width: 794, height: 1123 },
+			})
+			const assetOrigins = (process.env.INVOICE_PDF_ASSET_ORIGINS ?? "")
+				.split(",")
+				.map(origin => origin.trim())
+				.filter(Boolean)
+			const bucket = process.env.AWS_S3_BUCKET_NAME || process.env.S3_BUCKET_NAME
+			if (bucket && /^[a-z0-9.-]+$/.test(bucket)) {
+				assetOrigins.push(`https://${bucket}.s3.amazonaws.com`)
+				if (process.env.AWS_REGION)
+					assetOrigins.push(`https://${bucket}.s3.${process.env.AWS_REGION}.amazonaws.com`)
+			}
+			// Only explicitly trusted company image origins may be requested. Default
+			// branding and fonts are embedded; scripts, stylesheets and frames never load.
+			await page.route("**/*", async route => {
+				if (process.env.DEPLOYMENT_MODE === "onpremise") return route.abort()
+				const url = new URL(route.request().url())
+				if (
+					route.request().resourceType() !== "image" ||
+					url.protocol !== "https:" ||
+					!assetOrigins.includes(url.origin)
+				)
+					return route.abort()
+				const response = await route.fetch({ maxRedirects: 0, timeout: 10000 })
+				if (!response.ok()) return route.abort()
+				return route.fulfill({ response })
+			})
+			await page.setContent(html, { waitUntil: "networkidle", timeout: 30000 })
+			await page.evaluate("document.fonts.ready")
+			const missingImages = await page
+				.locator("img")
+				.evaluateAll("images => images.some(image => !image.complete || image.naturalWidth === 0)")
+			if (missingImages)
+				throw new Error(
+					process.env.DEPLOYMENT_MODE === "onpremise"
+						? "Invoice logo could not load. Upload the company logo to this local installation."
+						: "Invoice logo could not load. Configure its trusted HTTPS origin in INVOICE_PDF_ASSET_ORIGINS."
+				)
 			return await page.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true })
 		} finally {
-			clearTimeout(pdfDeadline)
+			signal?.removeEventListener("abort", abort)
+			await closeBrowser()
 		}
-	} finally {
-		signal?.removeEventListener("abort", abort)
-		await browser.close()
-	}
+	}, parentSignal)
 }

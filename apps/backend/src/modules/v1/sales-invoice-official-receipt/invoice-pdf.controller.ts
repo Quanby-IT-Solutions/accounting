@@ -2,16 +2,22 @@ import {
 	BadRequestException,
 	Body,
 	Controller,
+	GatewayTimeoutException,
 	Header,
 	Post,
+	Req,
+	RequestTimeoutException,
+	Res,
 	StreamableFile,
 	UnauthorizedException,
 } from "@nestjs/common"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
+import type { Request, Response } from "express"
 import { z } from "zod"
 
 import type { ReceiptPreviewData } from "@repo/contracts/receipt-template"
 
+import { InvoicePdfTimeoutError, runInvoicePdfJob } from "./invoice-pdf-job"
 import { qlegalReceiptPreview, renderInvoicePdf } from "./qlegal-invoice-pdf"
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
@@ -73,65 +79,96 @@ export class InvoicePdfController {
 	constructor(private readonly service: SalesInvoiceOfficialReceiptService) {}
 	@Post()
 	@Header("Cache-Control", "private, no-store")
-	async pdf(@Body() body: unknown, @Session() session: UserSession) {
+	async pdf(
+		@Body() body: unknown,
+		@Session() session: UserSession,
+		@Req() request?: Request,
+		@Res({ passthrough: true }) response?: Response
+	) {
 		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
 		const parsed = requestSchema.safeParse(body)
 		if (!parsed.success) throw new BadRequestException("Invalid invoice PDF request.")
 		const input = parsed.data
-		let receipt: ReceiptPreviewData
-		if ("id" in input) {
-			const invoice = await this.service.get(input.id, session.user.id)
-			const preview = await this.service.preview(input.id, session.user.id)
-			receipt = qlegalReceiptPreview(invoice, preview)
-		} else {
-			receipt = {
-				...input.receipt,
-				isDraft: true,
-				paymentRecorded: false,
-			} as ReceiptPreviewData
-			if (
-				receipt.calculationComplete === false ||
-				receipt.lineItems?.some(line => line.calculationComplete === false)
-			)
-				throw new BadRequestException(
-					"Complete the invoice quantities, prices and tax treatments before downloading its calculated PDF."
+		const controller = new AbortController()
+		const cancel = () => controller.abort(new Error("Invoice PDF request was cancelled."))
+		const disconnected = () => {
+			if (!response?.writableEnded) cancel()
+		}
+		request?.once("aborted", cancel)
+		response?.once("close", disconnected)
+		if (request?.aborted || response?.destroyed) cancel()
+		try {
+			return await runInvoicePdfJob(async signal => {
+				let receipt: ReceiptPreviewData
+				if ("id" in input) {
+					const invoice = await this.service.get(input.id, session.user.id)
+					signal.throwIfAborted()
+					const preview = await this.service.preview(input.id, session.user.id)
+					signal.throwIfAborted()
+					receipt = qlegalReceiptPreview(invoice, preview)
+				} else {
+					receipt = {
+						...input.receipt,
+						isDraft: true,
+						paymentRecorded: false,
+					} as ReceiptPreviewData
+					if (
+						receipt.calculationComplete === false ||
+						receipt.lineItems?.some(line => line.calculationComplete === false)
+					)
+						throw new BadRequestException(
+							"Complete the invoice quantities, prices and tax treatments before downloading its calculated PDF."
+						)
+					// Authorization occurs before reading any company template or rendering.
+					await this.service.getTemplate(receipt.companyId, "vat_invoice", session.user.id)
+					signal.throwIfAborted()
+					await this.service.assertInvoiceScope(
+						receipt.companyId,
+						receipt.documentLabel === "Service Invoice" ? "service_invoice" : "sales_invoice"
+					)
+					signal.throwIfAborted()
+				}
+				const template = await this.service.getTemplate(
+					receipt.companyId,
+					"vat_invoice",
+					session.user.id
 				)
-			// Authorization occurs before reading any company template or rendering.
-			await this.service.getTemplate(receipt.companyId, "vat_invoice", session.user.id)
-			await this.service.assertInvoiceScope(
-				receipt.companyId,
-				receipt.documentLabel === "Service Invoice" ? "service_invoice" : "sales_invoice"
-			)
+				signal.throwIfAborted()
+				// Draft branding and seller identity always come from the authenticated company's template.
+				if (!("id" in input)) {
+					if (
+						template.sellerVatRegistrationType === "non_vat" &&
+						(["vatable", "zero_rated"].includes(receipt.taxTreatment || "") ||
+							receipt.outputVat > 0 ||
+							(receipt.additionalVat ?? 0) > 0)
+					) {
+						throw new BadRequestException("NON-VAT businesses cannot issue a VAT invoice.")
+					}
+					receipt = {
+						...receipt,
+						sellerRegisteredName: template.sellerRegisteredName,
+						sellerTradeName: template.brandName,
+						sellerTin: template.sellerTin,
+						sellerVatRegistrationType: template.sellerVatRegistrationType,
+						sellerAddress: template.sellerAddress,
+					}
+				}
+				const pdf = await renderInvoicePdf(receipt, { ...template, showDraftBadge: false }, signal)
+				signal.throwIfAborted()
+				const name = receipt.documentNo.replace(/[^a-zA-Z0-9_-]/g, "-")
+				return new StreamableFile(pdf, {
+					type: "application/pdf",
+					disposition: `inline; filename="${name}.pdf"`,
+				})
+			}, controller.signal)
+		} catch (error) {
+			if (error instanceof InvoicePdfTimeoutError) throw new GatewayTimeoutException(error.message)
+			if (controller.signal.aborted)
+				throw new RequestTimeoutException("Invoice PDF request was cancelled. Please retry.")
+			throw error
+		} finally {
+			request?.removeListener("aborted", cancel)
+			response?.removeListener("close", disconnected)
 		}
-		const template = await this.service.getTemplate(
-			receipt.companyId,
-			"vat_invoice",
-			session.user.id
-		)
-		// Draft branding and seller identity always come from the authenticated company's template.
-		if (!("id" in input)) {
-			if (
-				template.sellerVatRegistrationType === "non_vat" &&
-				(["vatable", "zero_rated"].includes(receipt.taxTreatment || "") ||
-					receipt.outputVat > 0 ||
-					(receipt.additionalVat ?? 0) > 0)
-			) {
-				throw new BadRequestException("NON-VAT businesses cannot issue a VAT invoice.")
-			}
-			receipt = {
-				...receipt,
-				sellerRegisteredName: template.sellerRegisteredName,
-				sellerTradeName: template.brandName,
-				sellerTin: template.sellerTin,
-				sellerVatRegistrationType: template.sellerVatRegistrationType,
-				sellerAddress: template.sellerAddress,
-			}
-		}
-		const pdf = await renderInvoicePdf(receipt, { ...template, showDraftBadge: false })
-		const name = receipt.documentNo.replace(/[^a-zA-Z0-9_-]/g, "-")
-		return new StreamableFile(pdf, {
-			type: "application/pdf",
-			disposition: `inline; filename="${name}.pdf"`,
-		})
 	}
 }

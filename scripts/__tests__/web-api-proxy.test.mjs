@@ -86,6 +86,72 @@ function routeFixture({ upstream = internalApi, fetchImpl, resolveBase } = {}) {
 
 const parameters = path => ({ params: Promise.resolve({ path }) })
 
+function invoicePdfRouteFixture(fetchImpl) {
+	const proxy = loadSource(
+		"apps/web/app/api/setup/_lib/proxy.ts",
+		{
+			"next/server": { NextRequest, NextResponse },
+			"@/app/api/_lib/backend-url": { buildVersionedBackendApiBase: () => internalApi },
+		},
+		{ fetch: fetchImpl }
+	)
+	return loadSource("apps/web/app/api/accounting/invoice-pdf/route.ts", {
+		"../../setup/_lib/proxy": proxy,
+	})
+}
+
+test(
+	"the actual invoice PDF proxy cancels its upstream job when the browser disconnects",
+	{ timeout: 1000 },
+	async () => {
+		let markStarted
+		const started = new Promise(resolveStarted => {
+			markStarted = resolveStarted
+		})
+		let upstreamSignal
+		const route = invoicePdfRouteFixture(async (url, options) => {
+			assert.equal(url, `${internalApi}/accounting/invoice-pdf`)
+			assert.equal(options.headers.get("cookie"), "better-auth.session_token=synthetic-pdf-session")
+			upstreamSignal = options.signal
+			markStarted()
+			return new Promise((_resolve, reject) =>
+				options.signal.addEventListener("abort", () => reject(options.signal.reason), {
+					once: true,
+				})
+			)
+		})
+		const controller = new AbortController()
+		const request = new NextRequest(`${frontend}/api/accounting/invoice-pdf`, {
+			method: "POST",
+			body: JSON.stringify({ receipt: { companyId: "synthetic-company" } }),
+			headers: {
+				"content-type": "application/json",
+				"cookie": "better-auth.session_token=synthetic-pdf-session",
+			},
+			signal: controller.signal,
+		})
+		const pending = route.POST(request)
+		await started
+		assert.equal(upstreamSignal, request.signal)
+		controller.abort(new Error("synthetic-PDF-preview-closed"))
+		const response = await pending
+		assert.equal(upstreamSignal.aborted, true)
+		assert.equal(response.status, 502)
+	}
+)
+
+test("the invoice PDF proxy preserves the backend's retryable timeout response", async () => {
+	const message = "Invoice PDF generation took too long. Please retry."
+	const route = invoicePdfRouteFixture(async () =>
+		Response.json({ statusCode: 504, message }, { status: 504 })
+	)
+	const response = await route.POST(
+		new NextRequest(`${frontend}/api/accounting/invoice-pdf`, { method: "POST", body: "{}" })
+	)
+	assert.equal(response.status, 504)
+	assert.equal((await response.json()).message, message)
+})
+
 test("supplier BIR upload preserves the multipart file, boundary and authenticated session", async () => {
 	const bytes = Buffer.from("%PDF-1.7\nSynthetic supplier registration document\n%%EOF")
 	const form = new FormData()

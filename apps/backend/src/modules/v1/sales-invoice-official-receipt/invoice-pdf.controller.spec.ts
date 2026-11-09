@@ -1,5 +1,8 @@
+import { EventEmitter } from "node:events"
+
 import { DEFAULT_RECEIPT_TEMPLATE } from "@repo/contracts/receipt-template"
 
+import { INVOICE_PDF_TIMEOUT_MESSAGE, INVOICE_PDF_TIMEOUT_MS } from "./invoice-pdf-job"
 import { InvoicePdfController } from "./invoice-pdf.controller"
 import { qlegalReceiptPreview, renderInvoicePdf } from "./qlegal-invoice-pdf"
 
@@ -56,7 +59,8 @@ it.each(["vat", "non_vat", "unconfigured"] as const)(
 		expect(service.assertInvoiceScope).toHaveBeenCalledWith("client-company", "sales_invoice")
 		expect(renderInvoicePdf).toHaveBeenLastCalledWith(
 			expect.objectContaining({ sellerVatRegistrationType, isDraft: true }),
-			expect.objectContaining({ sellerVatRegistrationType })
+			expect.objectContaining({ sellerVatRegistrationType }),
+			expect.any(AbortSignal)
 		)
 	}
 )
@@ -77,7 +81,8 @@ it.each(["vatable", "non_vat", "vat_exempt", "zero_rated", "out_of_scope", "mixe
 		)
 		expect(renderInvoicePdf).toHaveBeenLastCalledWith(
 			expect.objectContaining({ taxTreatment, sellerVatRegistrationType: "vat" }),
-			expect.anything()
+			expect.anything(),
+			expect.any(AbortSignal)
 		)
 	}
 )
@@ -121,7 +126,8 @@ it.each(["draft", "posted", "paid"])(
 		expect(service.preview).toHaveBeenCalledWith(3, "actor-a")
 		expect(renderInvoicePdf).toHaveBeenLastCalledWith(
 			expect.objectContaining({ isDraft: status === "draft" }),
-			expect.anything()
+			expect.anything(),
+			expect.any(AbortSignal)
 		)
 	}
 )
@@ -188,7 +194,8 @@ it("preserves the shared computed summary through PDF validation and refuses inc
 			amountNetOfVat: 100,
 			lineItems: receipt.lineItems,
 		}),
-		expect.anything()
+		expect.anything(),
+		expect.any(AbortSignal)
 	)
 	const count = jest.mocked(renderInvoicePdf).mock.calls.length
 	await expect(
@@ -200,4 +207,117 @@ it("preserves the shared computed summary through PDF validation and refuses inc
 		)
 	).rejects.toThrow("Complete the invoice quantities")
 	expect(renderInvoicePdf).toHaveBeenCalledTimes(count)
+})
+
+describe("invoice PDF request lifetime", () => {
+	afterEach(() => jest.useRealTimers())
+
+	it("returns a retryable timeout and aborts a stalled renderer within the overall budget", async () => {
+		jest.useFakeTimers()
+		const service = {
+			getTemplate: jest.fn().mockResolvedValue(DEFAULT_RECEIPT_TEMPLATE),
+			assertInvoiceScope: jest.fn().mockResolvedValue(undefined),
+		}
+		let signal: AbortSignal | undefined
+		jest.mocked(renderInvoicePdf).mockImplementation((_receipt, _template, jobSignal) => {
+			signal = jobSignal
+			return new Promise((_resolve, reject) =>
+				jobSignal!.addEventListener("abort", () => reject(jobSignal!.reason), { once: true })
+			)
+		})
+		const pending = new InvoicePdfController(service as never).pdf({ receipt: draftReceipt }, {
+			user: { id: "actor" },
+		} as never)
+		const rejected = expect(pending).rejects.toMatchObject({
+			status: 504,
+			message: INVOICE_PDF_TIMEOUT_MESSAGE,
+		})
+		await jest.advanceTimersByTimeAsync(INVOICE_PDF_TIMEOUT_MS)
+		await rejected
+		expect(signal?.aborted).toBe(true)
+	})
+
+	it("bounds company-template reads and discards late authorization results", async () => {
+		jest.useFakeTimers()
+		let finish!: (template: typeof DEFAULT_RECEIPT_TEMPLATE) => void
+		const service = {
+			getTemplate: jest.fn(
+				() =>
+					new Promise(resolve => {
+						finish = resolve
+					})
+			),
+			assertInvoiceScope: jest.fn(),
+		}
+		jest.mocked(renderInvoicePdf).mockClear()
+		const pending = new InvoicePdfController(service as never).pdf({ receipt: draftReceipt }, {
+			user: { id: "actor" },
+		} as never)
+		const rejected = expect(pending).rejects.toMatchObject({ status: 504 })
+		await jest.advanceTimersByTimeAsync(INVOICE_PDF_TIMEOUT_MS)
+		await rejected
+		finish(DEFAULT_RECEIPT_TEMPLATE)
+		await Promise.resolve()
+		await Promise.resolve()
+		expect(service.assertInvoiceScope).not.toHaveBeenCalled()
+		expect(renderInvoicePdf).not.toHaveBeenCalled()
+	})
+
+	it("keeps a normally completed request body alive and removes disconnect listeners on success", async () => {
+		const request = new EventEmitter()
+		const response = Object.assign(new EventEmitter(), { writableEnded: false })
+		const service = {
+			getTemplate: jest.fn().mockResolvedValue(DEFAULT_RECEIPT_TEMPLATE),
+			assertInvoiceScope: jest.fn(),
+		}
+		let signal: AbortSignal | undefined
+		let finish!: (buffer: Buffer) => void
+		jest.mocked(renderInvoicePdf).mockImplementation((_receipt, _template, jobSignal) => {
+			signal = jobSignal
+			return new Promise(resolve => {
+				finish = resolve
+			})
+		})
+		const pending = new InvoicePdfController(service as never).pdf(
+			{ receipt: draftReceipt },
+			{ user: { id: "actor" } } as never,
+			request as never,
+			response as never
+		)
+		for (let index = 0; index < 10; index++) await Promise.resolve()
+		request.emit("close")
+		expect(signal?.aborted).toBe(false)
+		finish(Buffer.from("%PDF-test"))
+		await pending
+		expect(request.listenerCount("aborted")).toBe(0)
+		expect(response.listenerCount("close")).toBe(0)
+	})
+
+	it("aborts a running renderer when the client disconnects before the response completes", async () => {
+		const request = new EventEmitter()
+		const response = Object.assign(new EventEmitter(), { writableEnded: false })
+		const service = {
+			getTemplate: jest.fn().mockResolvedValue(DEFAULT_RECEIPT_TEMPLATE),
+			assertInvoiceScope: jest.fn(),
+		}
+		let signal: AbortSignal | undefined
+		jest.mocked(renderInvoicePdf).mockImplementation((_receipt, _template, jobSignal) => {
+			signal = jobSignal
+			return new Promise((_resolve, reject) =>
+				jobSignal!.addEventListener("abort", () => reject(jobSignal!.reason), { once: true })
+			)
+		})
+		const pending = new InvoicePdfController(service as never).pdf(
+			{ receipt: draftReceipt },
+			{ user: { id: "actor" } } as never,
+			request as never,
+			response as never
+		)
+		for (let index = 0; index < 10; index++) await Promise.resolve()
+		response.emit("close")
+		await expect(pending).rejects.toMatchObject({ status: 408 })
+		expect(signal?.aborted).toBe(true)
+		expect(request.listenerCount("aborted")).toBe(0)
+		expect(response.listenerCount("close")).toBe(0)
+	})
 })

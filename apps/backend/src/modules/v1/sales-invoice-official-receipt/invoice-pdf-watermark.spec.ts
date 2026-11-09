@@ -2,11 +2,19 @@ import { chromium } from "playwright"
 
 import { DEFAULT_RECEIPT_TEMPLATE, type ReceiptPreviewData } from "@repo/contracts/receipt-template"
 
+import { INVOICE_PDF_TIMEOUT_MESSAGE, INVOICE_PDF_TIMEOUT_MS } from "./invoice-pdf-job"
 import { buildInvoicePdfHtml, qlegalReceiptPreview, renderInvoicePdf } from "./qlegal-invoice-pdf"
 
+const mockGetFile = jest.fn()
 jest.mock("node:fs/promises", () => ({ readFile: jest.fn(async () => Buffer.from("test-asset")) }))
 jest.mock("playwright", () => ({ chromium: { launch: jest.fn() } }))
-jest.mock("@/modules/s3/s3.service", () => ({ S3Service: class {} }))
+jest.mock("@/modules/s3/s3.service", () => ({
+	S3Service: class {
+		getFile(...args: unknown[]) {
+			return mockGetFile(...args)
+		}
+	},
+}))
 
 const receipt: ReceiptPreviewData = {
 	companyId: "company-a",
@@ -233,8 +241,91 @@ it("closes Chromium when the document job is cancelled", async () => {
 	jest.mocked(chromium.launch).mockResolvedValue({ newPage: async () => page, close } as never)
 	await expect(
 		renderInvoicePdf(receipt, DEFAULT_RECEIPT_TEMPLATE, controller.signal)
-	).rejects.toThrow("Browser closed")
+	).rejects.toMatchObject({ name: "AbortError" })
 	expect(close).toHaveBeenCalled()
+})
+
+describe("invoice PDF overall deadline", () => {
+	const protectedTemplate = {
+		...DEFAULT_RECEIPT_TEMPLATE,
+		logoUrl:
+			"/upload/file?key=companies%2Fcompany-a%2Fprofile%2F11111111-1111-4111-8111-111111111111.png",
+	}
+	afterEach(() => jest.useRealTimers())
+
+	it("cancels a stalled protected company-logo read before launching Chromium", async () => {
+		jest.useFakeTimers()
+		let signal: AbortSignal | undefined
+		mockGetFile.mockImplementation((_key, _limit, jobSignal: AbortSignal) => {
+			signal = jobSignal
+			return new Promise((_resolve, reject) =>
+				jobSignal.addEventListener("abort", () => reject(jobSignal.reason), { once: true })
+			)
+		})
+		jest.mocked(chromium.launch).mockClear()
+		const pending = renderInvoicePdf(receipt, protectedTemplate)
+		const rejected = expect(pending).rejects.toThrow(INVOICE_PDF_TIMEOUT_MESSAGE)
+		await jest.advanceTimersByTimeAsync(INVOICE_PDF_TIMEOUT_MS)
+		await rejected
+		expect(signal?.aborted).toBe(true)
+		expect(mockGetFile).toHaveBeenLastCalledWith(
+			"companies/company-a/profile/11111111-1111-4111-8111-111111111111.png",
+			expect.any(Number),
+			expect.any(AbortSignal)
+		)
+		expect(chromium.launch).not.toHaveBeenCalled()
+	})
+
+	it("uses the remaining overall budget after logo retrieval and closes a stalled browser job", async () => {
+		jest.useFakeTimers()
+		mockGetFile.mockImplementation(
+			() =>
+				new Promise(resolve =>
+					setTimeout(
+						() => resolve(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+						20_000
+					)
+				)
+		)
+		const close = jest.fn(async () => {})
+		const page = {
+			route: async () => {},
+			setContent: async () => {},
+			evaluate: async () => {},
+			locator: () => ({ evaluateAll: async () => false }),
+			pdf: jest.fn(() => new Promise<Buffer>(() => {})),
+		}
+		jest.mocked(chromium.launch).mockResolvedValue({ newPage: async () => page, close } as never)
+		const pending = renderInvoicePdf(receipt, protectedTemplate)
+		const rejected = expect(pending).rejects.toThrow(INVOICE_PDF_TIMEOUT_MESSAGE)
+		await jest.advanceTimersByTimeAsync(20_000)
+		expect(page.pdf).toHaveBeenCalled()
+		expect(close).not.toHaveBeenCalled()
+		await jest.advanceTimersByTimeAsync(10_000)
+		await rejected
+		expect(close).toHaveBeenCalledTimes(1)
+	})
+
+	it("closes Chromium if a cancelled launch finishes late", async () => {
+		const controller = new AbortController()
+		let finish!: (browser: never) => void
+		const close = jest.fn(async () => {})
+		const newPage = jest.fn()
+		jest.mocked(chromium.launch).mockImplementation(
+			() =>
+				new Promise(resolve => {
+					finish = resolve
+				})
+		)
+		const pending = renderInvoicePdf(receipt, DEFAULT_RECEIPT_TEMPLATE, controller.signal)
+		for (let index = 0; index < 10; index++) await Promise.resolve()
+		controller.abort()
+		await expect(pending).rejects.toMatchObject({ name: "AbortError" })
+		finish({ close, newPage } as never)
+		for (let index = 0; index < 10; index++) await Promise.resolve()
+		expect(close).toHaveBeenCalledTimes(1)
+		expect(newPage).not.toHaveBeenCalled()
+	})
 })
 
 it("prints explicit NON-VAT sales breakdown without a buyer VAT charge", async () => {
