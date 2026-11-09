@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -30,7 +30,12 @@ import {
 	createBlankBir1604FForm,
 	type Bir1604FFormData,
 } from "./1604-f-model"
-import { BIR_1604_F_TEMPLATE_URL, buildFilledBir1604F, pdfBlobFromBytes } from "./1604-f-pdf"
+import {
+	BIR_1604_F_TEMPLATE_URL,
+	buildFilledBir1604F,
+	loadBir1604FTemplate,
+	pdfBlobFromBytes,
+} from "./1604-f-pdf"
 import {
 	AnnualSourceReview,
 	initialAnnualReview,
@@ -61,8 +66,12 @@ export function Bir1604FWorkspace() {
 	const [busy, setBusy] = useState(false),
 		[search, setSearch] = useState(""),
 		[filter, setFilter] = useState("all")
-	const [preview, setPreview] = useState(BIR_1604_F_TEMPLATE_URL),
-		[previewError, setPreviewError] = useState<string | null>(null)
+	const [template, setTemplate] = useState<ArrayBuffer | null>(null)
+	const [blankPreview, setBlankPreview] = useState("")
+	const [preview, setPreview] = useState<{ signature: string; url: string } | null>(null)
+	const [previewError, setPreviewError] = useState<string | null>(null)
+	const [templateRevision, setTemplateRevision] = useState(0)
+	const formSignature = useMemo(() => JSON.stringify(form), [form])
 	const { session } = useAuth(),
 		actor = session?.user?.id
 	const forms = useBirFormsQuery({ formType: "1604-F" })
@@ -97,20 +106,47 @@ export function Bir1604FWorkspace() {
 	}, [generation, state.data, review])
 	useEffect(() => {
 		if (!editor) return
+		const controller = new AbortController()
+		let url = ""
+		setTemplate(null)
+		setBlankPreview("")
+		setPreview(null)
+		setPreviewError(null)
+		void loadBir1604FTemplate(controller.signal)
+			.then(bytes => {
+				if (controller.signal.aborted) return
+				url = URL.createObjectURL(pdfBlobFromBytes(new Uint8Array(bytes)))
+				setTemplate(bytes)
+				setBlankPreview(url)
+			})
+			.catch(cause => {
+				if (!controller.signal.aborted)
+					setPreviewError(
+						cause instanceof Error
+							? cause.message
+							: "Unable to load the official PDF. Reload the preview and try again."
+					)
+			})
+		return () => {
+			controller.abort()
+			if (url) URL.revokeObjectURL(url)
+		}
+	}, [editor, templateRevision])
+	useEffect(() => {
+		if (!editor || !template) return
 		let cancelled = false,
 			url: string | undefined
 		const timer = setTimeout(
 			() =>
-				void buildFilledBir1604F(form)
+				void buildFilledBir1604F(form, template)
 					.then(bytes => {
 						if (cancelled) return
 						url = URL.createObjectURL(pdfBlobFromBytes(bytes))
-						setPreview(url)
+						setPreview({ signature: formSignature, url })
 						setPreviewError(null)
 					})
 					.catch(e => {
 						if (!cancelled) {
-							setPreview(BIR_1604_F_TEMPLATE_URL)
 							setPreviewError(e.message)
 						}
 					}),
@@ -121,7 +157,7 @@ export function Bir1604FWorkspace() {
 			clearTimeout(timer)
 			if (url) URL.revokeObjectURL(url)
 		}
-	}, [editor, form])
+	}, [editor, form, formSignature, template])
 	async function run(action: () => Promise<unknown>) {
 		if (busy) return
 		setBusy(true)
@@ -219,7 +255,7 @@ export function Bir1604FWorkspace() {
 		const saved = readOnly ? record! : await saveDraft()
 		if (saved.formData.afVersion === 1) await verify.mutateAsync({ id: saved.id, format: "json" })
 		download(
-			pdfBlobFromBytes(await buildFilledBir1604F(formValue(saved))),
+			pdfBlobFromBytes(await buildFilledBir1604F(formValue(saved), template ?? undefined)),
 			`${saved.formNumber}-review.pdf`
 		)
 	}
@@ -511,8 +547,13 @@ export function Bir1604FWorkspace() {
 					isGenerating={busy}
 					isSaving={busy}
 					readOnly={readOnly}
-					previewSource={preview}
+					previewSource={preview?.signature === formSignature ? preview.url : blankPreview}
+					blankPreviewSource={blankPreview}
 					previewError={previewError}
+					onReloadPreview={() => {
+						setPreview(null)
+						setTemplateRevision(value => value + 1)
+					}}
 				/>
 			</Bir1604FGeneratedContext.Provider>
 			<Dialog open={!!sourceRecord} onOpenChange={v => !v && setSourceRecord(null)}>

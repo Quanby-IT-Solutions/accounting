@@ -140,12 +140,23 @@ export class FreshActorGuard implements CanActivate {
 				request
 			)
 		}
+		// These POST handlers render existing data without saving runs or changing their status.
+		const isFinancialStatementPreview =
+			request.method === "POST" &&
+			(pathname === "/financial-statements/preview" ||
+				pathname === "/financial-statements/preview-document" ||
+				/^\/financial-statements\/runs\/[1-9]\d*\/export-preview$/.test(pathname ?? ""))
+		if (isFinancialStatementPreview) {
+			if (!actor.companyId) throw new ForbiddenException("Company workspace access is required")
+			await assertActionPageAccess(actor, { routes: ["/accounting/financial-statements"] }, request)
+		}
 		if (
 			actor.workspaceRole === "viewer" &&
 			!["GET", "HEAD", "OPTIONS"].includes(request.method) &&
 			!isOwnAccountChange &&
 			!isWorkspaceManagement &&
-			!isCreditableCertificateOutput
+			!isCreditableCertificateOutput &&
+			!isFinancialStatementPreview
 		)
 			throw new ForbiddenException("This client workspace is read-only")
 		// This POST only records an export audit/snapshot; it never changes accounting data.
@@ -164,7 +175,8 @@ export class FreshActorGuard implements CanActivate {
 			!isOwnAccountChange &&
 			!isWorkspaceManagement &&
 			!isCompanyBiExport &&
-			!isCreditableCertificateOutput
+			!isCreditableCertificateOutput &&
+			!isFinancialStatementPreview
 		) {
 			throw new ForbiddenException("This account has read-only company access")
 		}

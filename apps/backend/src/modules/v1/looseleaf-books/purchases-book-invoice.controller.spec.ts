@@ -343,5 +343,5 @@ it("packages the pinned static sample at the same relative assets path used afte
 			"/service/dist/modules/v1/looseleaf-books",
 			"../../../assets/sample-supplier-invoice.svg"
 		)
-	).toBe("/service/dist/assets/sample-supplier-invoice.svg")
+	).toBe(resolve("/service/dist/assets/sample-supplier-invoice.svg"))
 })

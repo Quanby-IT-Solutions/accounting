@@ -17,7 +17,7 @@ const session = { user: { id: "actor-a" } }
 const id = "b8d1b910-ccf7-41cd-926f-52a376388e11"
 const version = "2026-10-01T01:00:00.000Z"
 const examples = {
-	"schedules": { status: "Draft", scheduleType: "Close", period: "October", owner: "Team" },
+	"schedules": { status: "Draft", scheduleType: "Trial Balance", period: "October", owner: "Team" },
 	"backup-disaster-recovery": { status: "Scheduled", jobNo: "PLAN-1" },
 	"time-sheets": {
 		status: "Submitted",

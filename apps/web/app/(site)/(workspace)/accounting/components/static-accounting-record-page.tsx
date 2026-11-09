@@ -165,19 +165,24 @@ function renderFieldInput({
 	}
 
 	if (field.options?.length) {
+		const knownOptions = [...field.options]
+		const hasCurrent = Boolean(value) && knownOptions.some(option => option === value)
+		const options = hasCurrent || !value ? knownOptions : [...knownOptions, value]
 		return (
 			<Select
 				disabled={disabled}
 				value={value}
-				onValueChange={value => value !== null && onChange(value)}
+				onValueChange={next => next !== null && onChange(next)}
 			>
-				<SelectTrigger className="w-full">
+				<SelectTrigger className="w-full" aria-label={field.label}>
 					<SelectValue placeholder={`Select ${field.label}`} />
 				</SelectTrigger>
 				<SelectContent>
-					{field.options.map(option => (
+					{options.map(option => (
 						<SelectItem key={option} value={option}>
-							{option}
+							{option === value && !hasCurrent
+								? `${option} (unsupported — choose a valid type)`
+								: option}
 						</SelectItem>
 					))}
 				</SelectContent>
@@ -511,7 +516,7 @@ export function StaticAccountingRecordPage({
 												<div
 													className={
 														column.format === "currency"
-															? "font-medium whitespace-nowrap tabular-nums"
+															? "whitespace-nowrap font-medium tabular-nums"
 															: "font-medium"
 													}
 												>
@@ -547,7 +552,11 @@ export function StaticAccountingRecordPage({
 											className="text-muted-foreground px-3 py-8 text-center"
 											colSpan={displayColumns.length + 2}
 										>
-											No records match the current filters.
+											{persisted.enabled && persisted.query.isError
+												? "Records could not be loaded."
+												: search.trim() || statusFilter !== "All"
+													? "No records match the current filters."
+													: `No ${module.shortTitle.toLowerCase()} records are saved yet.`}
 										</td>
 									</tr>
 								) : null}
@@ -585,7 +594,7 @@ export function StaticAccountingRecordPage({
 								<DialogTitle className="text-lg font-semibold tracking-tight">
 									{formMode === "edit" ? "Edit BIR Report" : "New BIR Report"}
 								</DialogTitle>
-								<DialogDescription className="text-muted-foreground text-sm break-words">
+								<DialogDescription className="text-muted-foreground break-words text-sm">
 									{formMode === "edit"
 										? `Update report ${editingRecord?.referenceNo ?? ""} details, scope, and output status.`
 										: "Capture report scope and output details for BIR compliance."}
@@ -605,7 +614,7 @@ export function StaticAccountingRecordPage({
 							</div>
 						</DialogHeader>
 
-						<div className="min-h-0 flex-1 space-y-6 overflow-x-hidden overflow-y-auto px-6 py-5">
+						<div className="min-h-0 flex-1 space-y-6 overflow-y-auto overflow-x-hidden px-6 py-5">
 							{PROFESSIONAL_FORM_SECTIONS.map(group => {
 								const fieldsInGroup = module.formFields.filter(field =>
 									group.fields.includes(field.key)

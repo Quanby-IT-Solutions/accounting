@@ -6,7 +6,7 @@ import {
 
 describe("persisted supporting accounting records", () => {
 	const schedule = {
-		scheduleType: "DEMO inventory reconciliation",
+		scheduleType: "Inventory Listing",
 		period: "October 2026",
 		owner: "Accounting team",
 		status: "Scheduled",
@@ -111,6 +111,13 @@ describe("persisted supporting accounting records", () => {
 			parseAccountingRecord("schedules", { ...schedule, dueDate: "2026-02-30" })
 		).toThrow("valid calendar date")
 		expect(() => parseAccountingRecord("schedules", { ...schedule, status: "Approved" })).toThrow()
+		expect(() =>
+			parseAccountingRecord("schedules", {
+				...schedule,
+				scheduleType: "Accounts Receivable Aging Demo",
+			})
+		).toThrow(/Schedule Type must be one of the supported/)
+		expect(parseAccountingRecord("schedules", schedule).scheduleType).toBe("Inventory Listing")
 		expect(() =>
 			parseAccountingRecord("schedules", { ...schedule, companyId: "another-company" })
 		).toThrow()

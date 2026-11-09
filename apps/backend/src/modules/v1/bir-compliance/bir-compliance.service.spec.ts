@@ -81,6 +81,30 @@ const book = {
 beforeEach(() => jest.clearAllMocks())
 
 describe("2307 dedicated certificate boundaries", () => {
+	it("rejects annual filing evidence before delegating a certificate status change", async () => {
+		const { service, updateBuilder } = fixture()
+		jest.spyOn(service, "getForm").mockResolvedValue({
+			id: 9,
+			companyId: "company-a",
+			formType: "2307",
+			status: "finalized",
+			formData: { direction: "sales" },
+		} as unknown as Awaited<ReturnType<BirComplianceService["getForm"]>>)
+		await expect(
+			service.setFormStatus(
+				{
+					id: 9,
+					status: "submitted",
+					annualFilingEvidence: {
+						validationReference: "ANNUAL-VALIDATION",
+						filingAcknowledgement: "ANNUAL-FILING",
+					},
+				},
+				"actor"
+			)
+		).rejects.toThrow("only recorded with an actual 1604-F filing")
+		expect(updateBuilder.set).not.toHaveBeenCalled()
+	})
 	it("rejects generic saves and prefills that bypass certificate source/identity validation", async () => {
 		const { service, select } = fixture()
 		await expect(service.saveForm({ formType: "2307" } as never, "actor")).rejects.toThrow(
@@ -93,14 +117,12 @@ describe("2307 dedicated certificate boundaries", () => {
 	})
 	it("excludes certificates from the generic registered-return directory", async () => {
 		const { service, selections } = fixture([[]])
-		jest
-			.spyOn(service as never, "resolveWorkspace" as never)
-			.mockResolvedValue({
-				companyId: "company-a",
-				branchId: null,
-				userName: "Actor",
-				quanbyBirAdmin: true,
-			} as never)
+		jest.spyOn(service as never, "resolveWorkspace" as never).mockResolvedValue({
+			companyId: "company-a",
+			branchId: null,
+			userName: "Actor",
+			quanbyBirAdmin: true,
+		} as never)
 		jest
 			.spyOn(service as never, "getCompany" as never)
 			.mockResolvedValue({ registeredTaxTypes: [] } as never)

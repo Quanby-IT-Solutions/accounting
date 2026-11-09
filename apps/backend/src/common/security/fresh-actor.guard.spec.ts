@@ -406,6 +406,47 @@ describe("fresh session state guard", () => {
 		)
 		await expect(stale.guard.canActivate(stale.context)).rejects.toThrow("Workspace changed")
 	})
+	it.each([
+		"/financial-statements/preview",
+		"/financial-statements/preview-document",
+		"/financial-statements/runs/42/export-preview",
+	])("permits only authorized, workspace-bound read-only statement rendering at %s", async path => {
+		const s = fixture(
+			{},
+			{
+				path: `/api/v1${path}`,
+				headers: { "x-workspace-company-id": "client-a", "x-workspace-user-id": "a" },
+			}
+		)
+		jest.mocked(resolveWorkspaceAccess).mockResolvedValue(clientAccess("viewer"))
+		await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+		s.request.headers["x-workspace-company-id"] = "company-a"
+		await expect(s.guard.canActivate(s.context)).rejects.toThrow("Workspace changed")
+		const noGrant = fixture({ isAdmin: false, role: "user" }, { path: `/api/v1${path}` })
+		await expect(noGrant.guard.canActivate(noGrant.context)).rejects.toMatchObject({ status: 403 })
+		const granted = fixture(
+			{ isAdmin: false, role: "user" },
+			{ path: `/api/v1${path}` },
+			undefined,
+			["/accounting/financial-statements"]
+		)
+		await expect(granted.guard.canActivate(granted.context)).resolves.toBe(true)
+		const noCompany = fixture({ companyId: null }, { path: `/api/v1${path}` })
+		await expect(noCompany.guard.canActivate(noCompany.context)).rejects.toMatchObject({
+			status: 403,
+		})
+	})
+	it.each([
+		"/financial-statements/runs",
+		"/financial-statements/runs/42/review",
+		"/financial-statements/runs/42/export",
+		"/financial-statements/runs/42/export-preview/other",
+		"/financial-statements/runs/0/export-preview",
+	])("keeps financial statement writes blocked for a viewer at %s", async path => {
+		const s = fixture({}, { path: `/api/v1${path}` })
+		jest.mocked(resolveWorkspaceAccess).mockResolvedValue(clientAccess("viewer"))
+		await expect(s.guard.canActivate(s.context)).rejects.toThrow("read-only")
+	})
 	it.each(["GET", "POST"])("accepts matching workspace bindings for %s requests", async method => {
 		const s = fixture(
 			{},

@@ -11,6 +11,7 @@ import {
 	type FileHandle,
 } from "node:fs/promises"
 import path from "node:path"
+import { setTimeout as delay } from "node:timers/promises"
 
 import {
 	MAX_GENERATED_INVOICE_PDF_BYTES,
@@ -70,6 +71,34 @@ function isMissing(error: unknown): boolean {
 
 function notFound(): Error {
 	return Object.assign(new Error("Stored file not found"), { name: "NotFound" })
+}
+
+async function syncDirectory(handle: FileHandle) {
+	try {
+		await handle.sync()
+	} catch (error) {
+		// Windows cannot flush a directory handle. File contents are still synced before rename.
+		if (process.platform !== "win32" || (error as NodeJS.ErrnoException).code !== "EPERM")
+			throw error
+	}
+}
+
+async function renameStoredFile(temporary: string, destination: string) {
+	for (let attempt = 0; ; attempt++) {
+		try {
+			await rename(temporary, destination)
+			return
+		} catch (error) {
+			// Windows may briefly deny replacement while another reader holds the destination.
+			if (
+				process.platform !== "win32" ||
+				!["EPERM", "EACCES", "EBUSY"].includes((error as NodeJS.ErrnoException).code ?? "") ||
+				attempt >= 5
+			)
+				throw error
+			await delay(10 * 2 ** attempt)
+		}
+	}
 }
 
 function validMetadata(value: unknown): value is Record<string, string> | undefined {
@@ -291,8 +320,8 @@ export class LocalStorage {
 					await handle.close()
 				}
 				if (process.platform !== "linux") await this.checkDirectories(false)
-				await rename(temporary, this.filename(key, directory))
-				await directoryHandle.sync()
+				await renameStoredFile(temporary, this.filename(key, directory))
+				await syncDirectory(directoryHandle)
 			} finally {
 				await unlink(temporary).catch(error => {
 					if (!isMissing(error)) throw error
@@ -336,7 +365,7 @@ export class LocalStorage {
 				const stat = await lstat(filename)
 				if (stat.isSymbolicLink() || !stat.isFile()) throw new Error("Invalid stored file")
 				await unlink(filename)
-				await handle.sync()
+				await syncDirectory(handle)
 			} catch (error) {
 				if (!isMissing(error)) throw error
 			}
@@ -345,10 +374,12 @@ export class LocalStorage {
 
 	async copyFile(sourceKey: string, destinationKey: string) {
 		assertLocalStorageKey(destinationKey)
-		await this.withObject(sourceKey, async (handle, header, offset) => {
+		const snapshot = await this.withObject(sourceKey, async (handle, header, offset) => {
 			const buffer = await this.readExactly(handle, header.size, offset)
-			await this.put(buffer, destinationKey, header.contentType, header.metadata)
+			return { buffer, contentType: header.contentType, metadata: header.metadata }
 		})
+		// Release the source before replacement, including when both logical keys are equal.
+		await this.put(snapshot.buffer, destinationKey, snapshot.contentType, snapshot.metadata)
 	}
 
 	async listFiles(prefix: string, maxKeys: number) {

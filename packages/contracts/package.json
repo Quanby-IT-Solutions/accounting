@@ -60,6 +60,10 @@
 		"./bir-deadline-adjustments": {
 			"types": "./dist/bir-deadline-adjustments.d.ts",
 			"default": "./dist/bir-deadline-adjustments.js"
+		},
+		"./accounting-schedule-types": {
+			"types": "./dist/accounting-schedule-types.d.ts",
+			"default": "./dist/accounting-schedule-types.js"
 		}
 	},
 	"scripts": {

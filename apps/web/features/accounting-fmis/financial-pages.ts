@@ -1,6 +1,7 @@
 import "server-only"
 
 import type { AppCapability } from "@repo/contracts"
+import { accountingScheduleTypes } from "@repo/contracts/accounting-schedule-types"
 
 import type {
 	AccountingColumnFormat,
@@ -100,7 +101,14 @@ export const SCHEDULES_PAGE: AccountingModuleDefinition = {
 	coverage: "new",
 	capabilities: ["Supporting schedules", "Report preparation", "Due-date tracking"],
 	accessCapability: "accounting.financial_statements" as AppCapability,
-	linkedPages: [],
+	linkedPages: [
+		{ label: "Accounts Receivable", href: "/accounting/accounts-receivable" },
+		{ label: "Accounts Payable", href: "/accounting/accounts-payable" },
+		{ label: "Reconciliation", href: "/accounting/reconciliation" },
+		{ label: "Trial Balance", href: "/accounting/trial-balance" },
+		{ label: "Financial Statements", href: "/accounting/financial-statements" },
+		{ label: "Tax Management", href: "/accounting/tax-management" },
+	],
 	columns: [
 		column("referenceNo", "Schedule No."),
 		column("scheduleType", "Schedule Type"),
@@ -111,17 +119,23 @@ export const SCHEDULES_PAGE: AccountingModuleDefinition = {
 	],
 	formFields: [
 		field("scheduleType", "Schedule Type", {
+			type: "select",
 			required: true,
-			placeholder: "Accounts Receivable Aging",
+			options: accountingScheduleTypes,
 		}),
-		field("period", "Reporting Period", { required: true, placeholder: "July 2026" }),
+		field("period", "Reporting Period", { required: true, placeholder: "Reporting period" }),
 		field("dueDate", "Due Date", { type: "date" }),
-		field("owner", "Owner", { required: true, placeholder: "Accounting team" }),
+		field("owner", "Owner", { required: true, placeholder: "Assigned owner" }),
 		field("notes", "Notes", { type: "textarea" }),
 	],
 	statusTabs: tabs(scheduleStatuses),
 	statusOptions: scheduleStatuses,
-	metrics: metrics("Scheduled", "Completed", "scheduleCount", "Schedules"),
+	metrics: [
+		{ label: "Records", kind: "count", format: "number" },
+		{ label: "Scheduled", kind: "status", statuses: ["Scheduled"], format: "number" },
+		{ label: "Completed", kind: "status", statuses: ["Completed"], format: "number" },
+		{ label: "Filed", kind: "status", statuses: ["Filed"], format: "number" },
+	],
 	previewSections: [
 		section("Schedule Details", ["scheduleType", "period", "dueDate", "owner"]),
 		section("Review", ["status", "notes"]),

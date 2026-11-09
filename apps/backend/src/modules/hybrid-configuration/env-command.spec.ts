@@ -127,7 +127,8 @@ describe("private hybrid configuration", () => {
 			expect(created.status).toBe("created")
 			const filename = path.join(root, ".env.hybrid.laptop")
 			const initial = readFileSync(filename, "utf8")
-			expect(statSync(filename).mode & 0o777).toBe(0o600)
+			// Windows reports DOS file attributes through mode; POSIX owner bits do not describe its ACL.
+			if (process.platform !== "win32") expect(statSync(filename).mode & 0o777).toBe(0o600)
 			expect(runHybridConfigurationCommand(args).status).toBe("preserved")
 			expect(readFileSync(filename, "utf8")).toBe(initial)
 			expect(() =>
@@ -202,7 +203,7 @@ describe("root env deployment settings", () => {
 			expect(env.APP_URL).toBe("http://localhost:3001")
 			expect(env.NEXT_PUBLIC_API_BASE_URL).toBe("http://localhost:3001/api")
 			expect(env.BACKGROUND_JOBS_ENABLED).toBe("false")
-			expect(statSync(filename).mode & 0o777).toBe(0o600)
+			if (process.platform !== "win32") expect(statSync(filename).mode & 0o777).toBe(0o600)
 			expect(runHybridConfigurationCommand(args).status).toBe("updated")
 			expect(readFileSync(filename, "utf8")).toBe(initial)
 			expect(initial.match(/^PADDLEOCR_TOKEN=/gm)).toHaveLength(1)

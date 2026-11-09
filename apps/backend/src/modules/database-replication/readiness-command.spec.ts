@@ -146,6 +146,7 @@ describe("standalone database replication readiness command", () => {
 		)
 		const sql = source
 			.slice(source.indexOf("WITH application_tables AS ("), source.indexOf("\\else"))
+			.replace(/\r\n/g, "\n")
 			.trim()
 			.replaceAll(":'application_schema'", "$1")
 		expect(

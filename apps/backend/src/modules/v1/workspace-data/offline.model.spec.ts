@@ -10,7 +10,7 @@ import {
 describe("offline operation identity and safety", () => {
 	const mutationId = "b8d1b910-ccf7-41cd-926f-52a376388e11"
 	const schedule = {
-		scheduleType: "Inventory count",
+		scheduleType: "Inventory Listing",
 		period: "October 2026",
 		owner: "Accounting",
 		status: "Scheduled",

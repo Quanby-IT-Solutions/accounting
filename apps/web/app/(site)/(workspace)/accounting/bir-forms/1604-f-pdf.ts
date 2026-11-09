@@ -28,6 +28,68 @@ import {
 } from "./pdf-character-cells"
 
 export const BIR_1604_F_TEMPLATE_URL = "/bir-forms/1604-F-Jan-2018-Final-2.pdf"
+export const BIR_1604_F_TEMPLATE_DATA_URL = "/api/bir-forms/1604-f/template"
+
+async function readBir1604FTemplate(bytes: ArrayBuffer | Uint8Array) {
+	// Every preview owns its parser input; overlapping edits never consume cached bytes.
+	const copy = Uint8Array.from(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes))
+	if (!/^%PDF-\d\.\d/.test(String.fromCharCode(...copy.subarray(0, 8))))
+		throw new Error("The 1604-F template response is not a PDF. Reload the preview and try again.")
+	let document: PDFDocument
+	let pages: PDFPage[]
+	try {
+		document = await PDFDocument.load(copy)
+		pages = document.getPages()
+	} catch {
+		throw new Error("The 1604-F PDF template could not be read. Reload the preview and try again.")
+	}
+	if (pages.length !== 2 || pages.some(page => page.getWidth() !== 612 || page.getHeight() !== 936))
+		throw new Error(
+			"The BIR Form 1604-F template must contain two official-size pages. Reload the preview and try again."
+		)
+	return document
+}
+
+/** JSON transport keeps browser download managers from capturing template requests. */
+export async function loadBir1604FTemplate(signal?: AbortSignal): Promise<ArrayBuffer> {
+	const response = await fetch(BIR_1604_F_TEMPLATE_DATA_URL, {
+		cache: "no-store",
+		headers: { Accept: "application/json" },
+		signal,
+	})
+	if (!response.ok)
+		throw new Error(
+			"The BIR Form 1604-F template could not be loaded. Reload the preview and try again."
+		)
+	const contentType = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase()
+	if (contentType && contentType !== "application/json")
+		throw new Error(
+			"The 1604-F request did not return its preview data. Reload the preview and try again."
+		)
+	const payload: unknown = await response.json().catch(() => null)
+	const base64 =
+		payload && typeof payload === "object" && "base64" in payload ? payload.base64 : null
+	if (
+		typeof base64 !== "string" ||
+		!base64 ||
+		base64.length % 4 !== 0 ||
+		!/^[A-Za-z0-9+/]+={0,2}$/.test(base64)
+	)
+		throw new Error("The 1604-F preview data is incomplete. Reload the preview and try again.")
+	let binary: string
+	try {
+		binary = atob(base64)
+	} catch {
+		throw new Error(
+			"The 1604-F preview data could not be decoded. Reload the preview and try again."
+		)
+	}
+	const bytes = new ArrayBuffer(binary.length)
+	const view = new Uint8Array(bytes)
+	for (let index = 0; index < binary.length; index += 1) view[index] = binary.charCodeAt(index)
+	await readBir1604FTemplate(bytes)
+	return bytes
+}
 
 const PDF_PAGE_HEIGHT = 936
 const FIELD_BOTTOM_GAP = 2.5
@@ -516,7 +578,7 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1604FFormData) {
 
 export async function buildFilledBir1604F(
 	data: Bir1604FFormData,
-	cachedTemplateBytes?: ArrayBuffer
+	cachedTemplateBytes?: ArrayBuffer | Uint8Array
 ) {
 	assertValidBirAmounts(data, false)
 	assertPdfScheduleFits(data.schedule1.length, 4)
@@ -530,13 +592,8 @@ export async function buildFilledBir1604F(
 		throw new Error("Refresh the annual draft to reconcile its attachment count.")
 	}
 
-	let templateBytes = cachedTemplateBytes
-	if (!templateBytes) {
-		const response = await fetch(BIR_1604_F_TEMPLATE_URL)
-		if (!response.ok) throw new Error("The BIR Form 1604-F template could not be loaded.")
-		templateBytes = await response.arrayBuffer()
-	}
-	const pdf = await PDFDocument.load(templateBytes)
+	const templateBytes = cachedTemplateBytes ?? (await loadBir1604FTemplate())
+	const pdf = await readBir1604FTemplate(templateBytes)
 	const [pageOne, pageTwo] = pdf.getPages()
 	if (!pageOne || !pageTwo) throw new Error("The BIR Form 1604-F template must have two pages.")
 	const font = await pdf.embedFont(StandardFonts.Helvetica)
@@ -563,21 +620,26 @@ function drawAnnualAttachments(pdf: PDFDocument, font: PDFFont, data: Bir1604FFo
 	function paragraph(page: PDFPage, value: string, y: number) {
 		const text = sanitizePdfText(value)
 		let line = ""
-		for (const word of text.split(/\s+/)) {
-			// Split long unbroken references as well as ordinary words; never drop text.
-			for (const piece of word.match(/.{1,80}/g) ?? [""]) {
-				if (font.widthOfTextAtSize(`${line} ${piece}`, 9) > 538) {
-					page.drawText(line, { x: 36, y, font, size: 9 })
-					y -= 12
-					line = ""
-				}
-				line = line ? `${line} ${piece}` : piece
-			}
-		}
-		if (line) {
+		const flush = () => {
+			if (!line) return
 			page.drawText(line, { x: 36, y, font, size: 9 })
 			y -= 12
+			line = ""
 		}
+		for (const word of text.split(/\s+/)) {
+			const candidate = line ? `${line} ${word}` : word
+			if (font.widthOfTextAtSize(candidate, 9) <= 538) {
+				line = candidate
+				continue
+			}
+			flush()
+			// Character count is not a width limit: wide unbroken references must wrap too.
+			for (const character of word) {
+				if (font.widthOfTextAtSize(line + character, 9) > 538) flush()
+				line += character
+			}
+		}
+		flush()
 		return y
 	}
 	for (const schedule of [4, 5, 6] as const) {
