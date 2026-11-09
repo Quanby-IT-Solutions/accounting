@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import Link from "next/link"
 import { toast } from "sonner"
 
 import {
@@ -575,7 +576,7 @@ export function Bir2550QWorkspace() {
 										].map(label => (
 											<th
 												key={label}
-												className={`whitespace-nowrap px-4 py-3 font-medium ${["Net VAT", "Amount Payable"].includes(label) ? "text-right" : ""}`}
+												className={`px-4 py-3 font-medium whitespace-nowrap ${["Net VAT", "Amount Payable"].includes(label) ? "text-right" : ""}`}
 											>
 												{label}
 											</th>
@@ -618,9 +619,31 @@ export function Bir2550QWorkspace() {
 													</Badge>
 												</td>
 												<td className="px-4 py-3">
-													<Button type="button" variant="outline" onClick={() => editForm(record)}>
-														Open
-													</Button>
+													<div className="flex flex-wrap gap-2">
+														<Button
+															type="button"
+															variant="outline"
+															onClick={() => editForm(record)}
+														>
+															Open
+														</Button>
+														{record.reportRunId !== null &&
+														record.reportRunId > 0 &&
+														record.branchId === null &&
+														["finalized", "submitted"].includes(record.status) ? (
+															<Button
+																variant="outline"
+																nativeButton={false}
+																render={
+																	<Link
+																		href={`/accounting/bir-forms/0605?reportRunId=${record.reportRunId}`}
+																	/>
+																}
+															>
+																Create payment form
+															</Button>
+														) : null}
+													</div>
 												</td>
 											</tr>
 										)

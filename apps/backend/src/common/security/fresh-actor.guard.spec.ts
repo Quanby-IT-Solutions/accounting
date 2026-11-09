@@ -2,6 +2,7 @@ import type { ExecutionContext } from "@nestjs/common"
 import type { Reflector } from "@nestjs/core"
 
 import { getAuth } from "@repo/auth"
+import { isAppRoutePath, normalizeAllowedRoutes } from "@repo/contracts"
 import { createDBClient } from "@repo/db/client"
 import { resolveWorkspaceAccess, WorkspaceAccessError } from "@repo/db/workspace-access"
 
@@ -90,17 +91,43 @@ afterEach(() => {
 
 describe("explicit accounting action page grants", () => {
 	const accountant = { role: "accountant", isAdmin: false }
+	it("excludes the retired Tax Returns page from assignable and normalized grants", () => {
+		expect(isAppRoutePath("/accounting/bir-reports")).toBe(false)
+		expect(normalizeAllowedRoutes(["/accounting/bir-reports", "/accounting/bir-forms"])).toEqual([
+			"/dashboard",
+			"/accounting/bir-forms",
+		])
+	})
 	it.each([
 		"/accounting/sales-invoice",
 		"/accounting/receipt-template",
 		"/accounting/payments",
 		"/accounting/receipts",
 		"/accounting/bir-forms",
-		"/accounting/bir-reports",
 	] as const)("rejects a dashboard-only Accountant's %s mutation", async page => {
 		const s = fixture(accountant, {}, { routes: [page] }, ["/dashboard"])
 		await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
 		expect(s.request.currentActor).toBeUndefined()
+	})
+	it.each([
+		"/api/v1/bir-reports",
+		"/api/v1/bir-reports/1/status",
+		"/api/v1/bir-reports/1/review",
+		"/api/v1/bir-reports/1/finalize",
+		"/api/v1/bir-reports/1/export",
+		"/api/v1/bir-reports/1/output",
+	])("keeps report mutations available only through current BIR Forms grants: %s", async path => {
+		for (const grant of ["/accounting/bir-forms", "/accounting/bir-reports"]) {
+			const s = fixture(
+				accountant,
+				{ method: "POST", path },
+				{ routes: ["/accounting/bir-forms"] },
+				[grant]
+			)
+			if (grant === "/accounting/bir-forms")
+				await expect(s.guard.canActivate(s.context)).resolves.toBe(true)
+			else await expect(s.guard.canActivate(s.context)).rejects.toMatchObject({ status: 403 })
+		}
 	})
 	it.each([
 		["POST", "/api/v1/payments"],

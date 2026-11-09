@@ -164,7 +164,6 @@ const reportingSection: FlowSection = {
 		{ label: "General Ledger", href: "/accounting/general-ledger" },
 		{ label: "Trial Balance", href: "/accounting/trial-balance" },
 		{ label: "Financial Statements / Reports", href: "/accounting/financial-statements" },
-		{ label: "BIR Reports", href: "/accounting/bir-reports" },
 		{ label: "BIR Forms", href: "/accounting/bir-forms" },
 		{ label: "Audit Trail", href: "/accounting/audit-trail" },
 	],

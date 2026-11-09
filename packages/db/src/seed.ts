@@ -133,7 +133,6 @@ const SEEDED_ADMIN_ROUTES = [
 	"/accounting/opening-trial-balance",
 	"/accounting/trial-balance",
 	"/accounting/financial-statements",
-	"/accounting/bir-reports",
 	"/accounting/bir-forms",
 	"/accounting/schedules",
 	"/accounting/payroll",

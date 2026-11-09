@@ -194,7 +194,7 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 				"Financial Statements",
 				"/accounting/financial-statements",
 			],
-			["/api/v1/bir-reports", "BIR Reports", "/accounting/bir-reports"],
+			["/api/v1/bir-reports", "BIR Form Sources", "/accounting/bir-forms"],
 			["/api/v1/accounting-records/schedules", "Schedules", "/accounting/schedules"],
 			[
 				"/api/v1/accounting-records/backup-disaster-recovery",
@@ -490,7 +490,6 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 				"/general-ledger/journal-entries?journalScope=general",
 				"/trial-balance/runs",
 				"/financial-statements/runs",
-				"/bir-reports",
 				"/accounting-records/schedules",
 				"/accounting-records/backup-disaster-recovery",
 				`/products-services/inventory-listing?asOf=${asOf}`,

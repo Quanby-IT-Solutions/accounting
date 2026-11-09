@@ -62,8 +62,8 @@ const staticGuides: Record<string, PageTourDefinition> = {
 			),
 			step(
 				"Prepare tax returns",
-				"Open BIR Reports to generate supported posted-source tax reports, or BIR Forms to choose a particular return. Withholding and income-tax forms still require their applicable supporting figures; opening a form does not file it with the BIR.",
-				link("Open BIR Reports")
+				"Open BIR Forms to choose a particular return. Withholding and income-tax forms still require their applicable supporting figures; opening a form does not file it with the BIR.",
+				link("Open BIR Forms")
 			),
 			step(
 				"Know your connection state",
@@ -1131,48 +1131,6 @@ const staticGuides: Record<string, PageTourDefinition> = {
 			),
 		]
 	),
-	"/accounting/bir-reports": guide(
-		"bir-reports",
-		"BIR Reports",
-		"Generate supported return sources and saved sales-report evidence.",
-		[
-			step(
-				"Choose the supported return source",
-				"Automated return offers 2550Q Quarterly VAT or 2551Q Percentage Tax. Select the correct form and complete Period Start and Period End for the intended quarter; company registration and source validation control what can be generated.",
-				heading
-			),
-			step(
-				"Generate from eligible posted sources",
-				"Generate Return creates a supported report run from its eligible posted accounting sources. Missing classification or inconsistent source records can block generation; correct the source data rather than substituting an assumed zero.",
-				button("Generate Return")
-			),
-			step(
-				"Inspect and review the return run",
-				"View and Export controls open a saved tax report and its supported output. Review the totals and source trace before Review, then Finalize when the report is ready. Finalized snapshots protect the saved source context.",
-				records
-			),
-			step(
-				"Record actual submission status",
-				"Mark Submitted updates an eligible run's internal status. Use it after the actual external filing is completed; it does not send a return to the BIR. Retain the official acknowledgment with your filing records.",
-				records
-			),
-			step(
-				"Create a linked 0605 when appropriate",
-				"Create payment form opens a Form 0605 linked to an eligible tax report. Its payment classification depends on verified tax-type/ATC mappings and the underlying return; inspect the payable amount and source reference before preparing the document.",
-				records
-			),
-			step(
-				"Generate the required sales report",
-				"Sales reports has a separate Report type, From/To, branch, terminal, tax treatment, sales status, and beneficiary scope. Generate saved report persists that selected report with a source snapshot rather than only changing the table filter.",
-				button("Generate saved report")
-			),
-			step(
-				"Inspect source evidence and export",
-				"Open / print loads a saved sales report with its summary, source-record appendix, and source snapshot hash. Use Print or Export PDF after checking its report type and period; the source trace explains which recorded transactions support the totals.",
-				records
-			),
-		]
-	),
 	"/accounting/billing-collections": guide(
 		"billing-collections",
 		"Billing & Collections",
@@ -1504,7 +1462,7 @@ const staticGuides: Record<string, PageTourDefinition> = {
 			),
 			step(
 				"Track taxes and supporting records",
-				"Open Tax Management for supported computations and filing/payment references. BIR Reports and BIR Forms remain their own accounting pages for return sources and documents; internal status updates do not submit filings externally.",
+				"Open Tax Management for supported computations and filing/payment references. BIR Forms provides the supported return documents; internal status updates do not submit filings externally.",
 				link("Open Tax Management")
 			),
 		]
@@ -1808,7 +1766,7 @@ const birDetails: Record<BirFormSlug, BirGuideDetails> = {
 	"0605": {
 		launch: "Manual 0605 payment",
 		preparation:
-			"Manual 0605 payment opens a payment draft. A linked return can also open this page from BIR Reports; check whether Source shows a return reference or Manual payment so you know how the amount and classification were prepared.",
+			"Manual 0605 payment opens a payment draft. Check whether Source shows a saved return reference or Manual payment so you know how the amount and classification were prepared.",
 		steps: [
 			step(
 				"Identify the payment obligation",
@@ -2174,7 +2132,7 @@ const birDetails: Record<BirFormSlug, BirGuideDetails> = {
 	},
 	"2551q": {
 		preparation:
-			"Select the 2551Q Return period and Create BIR Form 2551Q. Creation and editing require the supported Non-VAT company registration; VAT or unconfigured companies show a registration explanation while saved returns remain available for reference.",
+			"Create BIR Form 2551Q opens a blank preparation modal. Choose its return year and quarter, then Generate report from eligible posted sources or select an existing consolidated report. Load BIR report fills the form for review; saving and downloading remain blocked until that report is loaded. Creation and editing require the supported Non-VAT company registration; saved returns remain available for reference.",
 		steps: [
 			step(
 				"Check registration and posted-source scope",
@@ -2185,8 +2143,8 @@ const birDetails: Record<BirFormSlug, BirGuideDetails> = {
 				"Schedule 1 contains ATC, taxable amount, tax rate, and tax due rows. Review each populated row and the computed schedule total against the selected period and actual source classification, then inspect credits, adjustments, and penalties in Total Tax Payable."
 			),
 			step(
-				"Refresh supported drafts deliberately",
-				"Refresh from posted books is offered for an eligible selected draft/generated record. Recheck the source and adjustments after refreshing. Reviewed/finalized/filed returns and records unavailable under current registration are read-only; source verification also protects save/download."
+				"Review and reload saved sources deliberately",
+				"Reload linked BIR report reloads the same saved source run while retaining entered credits and penalties. To capture changed posted sources, start a new form for the quarter and generate a new report. Reviewed/finalized/filed forms and records unavailable under current registration are read-only; source verification also protects save/download."
 			),
 		],
 	},

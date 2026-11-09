@@ -860,14 +860,16 @@ function ledgerPage({ accounts = [], selected = "all", ledger } = {}) {
 	const componentImports = new Proxy({}, { get: (_, key) => key })
 	const pageImports = {
 		"next/link": { default: "Link" },
+		"next/navigation": { useSearchParams: () => new URLSearchParams() },
 		"react": {
+			Suspense: "Suspense",
 			useMemo: callback => callback(),
 			useEffect() {},
 			useState(initial) {
 				const index = cursor++
 				const value = typeof initial === "function" ? initial() : initial
-				if (index === 0) return [selected, () => {}]
-				if (index === 7) return [{ ...value, accountCode: selected }, () => {}]
+				if (index === 1) return [selected, () => {}]
+				if (index === 8) return [{ ...value, accountCode: selected }, () => {}]
 				return [value, () => {}]
 			},
 		},
@@ -923,7 +925,12 @@ function ledgerPage({ accounts = [], selected = "all", ledger } = {}) {
 		"@/features/gam/components/module-primitives",
 	])
 		pageImports[path] = componentImports
-	return source(`${accounting}/general-ledger/page.tsx`, pageImports).default()
+	const render = node => {
+		if (typeof node?.type === "function") return render(node.type(node.props))
+		if (node?.type === "Suspense") return render(node.props.children)
+		return node
+	}
+	return render(source(`${accounting}/general-ledger/page.tsx`, pageImports).default())
 }
 
 test("general ledger account selector shows company API accounts and stays empty for a new company", () => {

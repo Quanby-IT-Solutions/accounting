@@ -51,7 +51,6 @@ const moduleSlugs = [
 	"general-journal",
 	"general-ledger",
 	"financial-statements",
-	"bir-reports",
 	"x-reading",
 	"audit-trail",
 ] as const
@@ -369,7 +368,7 @@ function CompliancePanel() {
 }
 
 function ReportsPanel() {
-	const reports = ["financial-statements", "bir-reports", "x-reading"].flatMap(slug => {
+	const reports = ["financial-statements", "x-reading"].flatMap(slug => {
 		const entry = ACCOUNTING_MODULES.find(item => item.slug === slug)
 		return entry ? [entry] : []
 	})

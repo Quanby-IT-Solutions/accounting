@@ -11,7 +11,6 @@ export type WorkspaceSkeletonFamily =
 	| "reconciliation"
 	| "settings"
 	| "account"
-	| "tax-return"
 	| "bir-returns"
 	| "inventory"
 	| "approval"
@@ -99,12 +98,6 @@ export const WORKSPACE_LOADING_ROUTES: Readonly<Record<string, WorkspaceLoadingS
 	"/accounting/bir-forms/[formSlug]": workspace("bir-returns", "BIR Tax Return", {
 		filters: 2,
 		columns: 7,
-	}),
-	"/accounting/bir-reports": workspace("tax-return", "BIR Reports", {
-		metrics: 4,
-		filters: 3,
-		columns: 6,
-		actions: 0,
 	}),
 	"/accounting/branch-setup": workspace("setup", "Company Profile", {
 		setupVariant: "profile",

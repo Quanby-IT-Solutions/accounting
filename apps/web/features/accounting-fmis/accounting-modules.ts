@@ -385,18 +385,6 @@ export const ACCOUNTING_MODULES: AccountingModuleSummary[] = [
 		linkedPages: [],
 	},
 	{
-		slug: "bir-reports",
-		title: "BIR Reports",
-		shortTitle: "BIR Reports",
-		prefix: "BIR",
-		category: "Reports",
-		description:
-			"Generate X Reading, Z Reading, Daily Sales, Discount, Void, Refund, VAT, and Sales Summary reports for BIR compliance.",
-		accessCapability: "reports.bir",
-		capabilities: ["Daily Sales", "Discount reports", "VAT report", "Sales Summary"],
-		linkedPages: [],
-	},
-	{
 		slug: "task-manager",
 		title: "Task Manager",
 		shortTitle: "Task Manager",

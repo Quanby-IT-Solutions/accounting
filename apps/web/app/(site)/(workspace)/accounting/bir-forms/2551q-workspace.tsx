@@ -21,6 +21,10 @@ import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import { getBirFormCatalogEntry } from "@/features/accounting-fmis/bir-form-catalog"
 import {
 	useBirReportsQuery,
+	useFinalizeBirReportMutation,
+	useGenerateBirReportMutation,
+	useReviewBirReportMutation,
+	useSetBirReportStatusMutation,
 	type BirReport,
 } from "@/features/bir-compliance/api/use-bir-compliance"
 import { useBirFormWorkspace } from "@/features/bir-compliance/api/use-bir-form-workspace"
@@ -95,10 +99,29 @@ export function Bir2551QWorkspace({ initialReportRunId }: { initialReportRunId?:
 	const { state: setupState } = useSetupProgress()
 	const meta = getBirFormCatalogEntry("2551q")
 	const reportsQuery = useBirReportsQuery({ reportType: "2551Q" })
-	const reports = useMemo(
-		() => (reportsQuery.data ?? []).filter(report => report.reportType === "2551Q"),
-		[reportsQuery.data]
-	)
+	const generateReportMutation = useGenerateBirReportMutation()
+	const reviewReportMutation = useReviewBirReportMutation()
+	const finalizeReportMutation = useFinalizeBirReportMutation()
+	const setReportStatusMutation = useSetBirReportStatusMutation()
+	const lifecyclePending =
+		reviewReportMutation.isPending ||
+		finalizeReportMutation.isPending ||
+		setReportStatusMutation.isPending
+	const reportActionPending = useRef(false)
+	const [reportActionError, setReportActionError] = useState<string | null>(null)
+	const [generatedReport, setGeneratedReport] = useState<BirReport | null>(null)
+	const reports = useMemo(() => {
+		const current = (reportsQuery.data ?? []).filter(
+			report => report.reportType === "2551Q" && report.companyId === setupState.companyId
+		)
+		if (
+			generatedReport &&
+			generatedReport.companyId === setupState.companyId &&
+			!current.some(report => report.id === generatedReport.id)
+		)
+			return [generatedReport, ...current]
+		return current
+	}, [reportsQuery.data, generatedReport, setupState.companyId])
 	const [selectedReportId, setSelectedReportId] = useState<number | null>(null)
 	const [reportLinkError, setReportLinkError] = useState<string | null>(null)
 	const handledReportLink = useRef<number | null>(null)
@@ -121,6 +144,7 @@ export function Bir2551QWorkspace({ initialReportRunId }: { initialReportRunId?:
 	const [companyProfileError, setCompanyProfileError] = useState<string | null>(null)
 	const [profileRetry, setProfileRetry] = useState(0)
 	const preparationRequest = useRef(0)
+	const reportGenerationPending = useRef(false)
 	const modalCompany = useRef(setupState.companyId)
 	const [initialPeriod] = useState(() => latestCompleted2551QPeriod())
 	const [returnYear, setReturnYear] = useState(() => String(initialPeriod.year))
@@ -202,6 +226,8 @@ export function Bir2551QWorkspace({ initialReportRunId }: { initialReportRunId?:
 		setEditingId(null)
 		setReportRunId(null)
 		setSelectedReportId(null)
+		setGeneratedReport(null)
+		setReportActionError(null)
 		setPreparationError(null)
 		setReportLinkError(null)
 		setForm(createBlankBir2551QForm())
@@ -345,6 +371,125 @@ export function Bir2551QWorkspace({ initialReportRunId }: { initialReportRunId?:
 		setOpen(true)
 	}
 
+	async function changeReportStatus(
+		report: BirReport,
+		action: "review" | "finalize" | "submitted"
+	) {
+		const current = reports.find(item => item.id === report.id)
+		const allowed =
+			action === "review"
+				? ["draft", "generated"]
+				: action === "finalize"
+					? ["reviewed"]
+					: ["finalized"]
+		if (
+			!current ||
+			current.companyId !== setupState.companyId ||
+			current.branchId !== null ||
+			!allowed.includes(current.status) ||
+			reportActionsDisabled ||
+			reportActionPending.current
+		)
+			return
+		const request = ++preparationRequest.current
+		reportActionPending.current = true
+		setReportActionError(null)
+		try {
+			const updated =
+				action === "review"
+					? await reviewReportMutation.mutateAsync({ id: current.id })
+					: action === "finalize"
+						? await finalizeReportMutation.mutateAsync({ id: current.id })
+						: await setReportStatusMutation.mutateAsync({ id: current.id, status: "submitted" })
+			if (request !== preparationRequest.current) return
+			if (
+				updated.id !== current.id ||
+				updated.companyId !== setupState.companyId ||
+				updated.reportType !== "2551Q" ||
+				updated.branchId !== null
+			)
+				throw new Error("The updated report does not match this company source.")
+			setGeneratedReport(updated)
+			toast.success(`BIR 2551Q #${updated.id} marked ${updated.status}.`)
+		} catch (error) {
+			if (request !== preparationRequest.current) return
+			const message =
+				error instanceof Error ? error.message : "Unable to update the selected 2551Q report."
+			setReportActionError(message)
+			toast.error(message)
+		} finally {
+			reportActionPending.current = false
+		}
+	}
+
+	function createPaymentForm(report: BirReport) {
+		const current = reports.find(item => item.id === report.id)
+		if (
+			!current ||
+			current.companyId !== setupState.companyId ||
+			current.branchId !== null ||
+			!["finalized", "submitted"].includes(current.status) ||
+			reportActionsDisabled ||
+			reportActionPending.current
+		)
+			return
+		window.location.assign(`/accounting/bir-forms/0605?reportRunId=${current.id}`)
+	}
+
+	async function generateSelectedPeriodReport() {
+		if (
+			!selectedPeriod ||
+			selectedPeriod.isFuture ||
+			!setupState.companyId ||
+			taxRegime !== "non_vat" ||
+			companyProfileError ||
+			editingId !== null ||
+			reportRunId !== null ||
+			reportGenerationPending.current ||
+			lifecyclePending ||
+			generateReportMutation.isPending ||
+			prefillMutation.isPending ||
+			isSaving ||
+			generating ||
+			reportsQuery.isPending ||
+			reportsQuery.isError ||
+			recordsQuery.isPending ||
+			recordsQuery.isError
+		)
+			return
+		const request = ++preparationRequest.current
+		reportGenerationPending.current = true
+		setPreparationError(null)
+		try {
+			const report = await generateReportMutation.mutateAsync({
+				reportType: "2551Q",
+				periodStart: selectedPeriod.periodStart,
+				periodEnd: selectedPeriod.periodEnd,
+			})
+			if (request !== preparationRequest.current) return
+			if (
+				report.companyId !== setupState.companyId ||
+				report.reportType !== "2551Q" ||
+				report.branchId !== null ||
+				report.status === "voided" ||
+				!isSame2551QPeriod(report.periodStart, report.periodEnd, selectedPeriod)
+			)
+				throw new Error("The generated report does not match this company's selected quarter.")
+			// Keep the protected response available while the mutation refreshes report queries.
+			setGeneratedReport(report)
+			setSelectedReportId(report.id)
+			toast.success(`BIR 2551Q #${report.id} is ready. Load the report to prepare the form.`)
+		} catch (error) {
+			if (request !== preparationRequest.current) return
+			const message =
+				error instanceof Error ? error.message : "Unable to generate the selected 2551Q report."
+			setPreparationError(message)
+			toast.error(message)
+		} finally {
+			reportGenerationPending.current = false
+		}
+	}
+
 	async function loadSelectedReport() {
 		const report =
 			reportRunId !== null ? reports.find(item => item.id === reportRunId) : selectedReport
@@ -353,6 +498,8 @@ export function Bir2551QWorkspace({ initialReportRunId }: { initialReportRunId?:
 			report.status === "voided" ||
 			report.branchId !== null ||
 			companyProfileError ||
+			lifecyclePending ||
+			generateReportMutation.isPending ||
 			prefillMutation.isPending ||
 			isSaving ||
 			generating ||
@@ -596,6 +743,17 @@ export function Bir2551QWorkspace({ initialReportRunId }: { initialReportRunId?:
 	})
 
 	const isEligible = taxRegime === "non_vat" && !companyProfileError
+	const reportActionsDisabled =
+		!isEligible ||
+		lifecyclePending ||
+		generateReportMutation.isPending ||
+		prefillMutation.isPending ||
+		isSaving ||
+		generating ||
+		reportsQuery.isPending ||
+		reportsQuery.isError ||
+		recordsQuery.isPending ||
+		recordsQuery.isError
 	const setupRequired = taxRegime === "unconfigured"
 
 	const preparationControls = open ? (
@@ -627,7 +785,12 @@ export function Bir2551QWorkspace({ initialReportRunId }: { initialReportRunId?:
 									aria-invalid={parsedYear === null}
 									aria-describedby={parsedYear === null ? "percentage-year-error" : undefined}
 									disabled={
-										Boolean(editingId) || prefillMutation.isPending || isSaving || generating
+										Boolean(editingId) ||
+										lifecyclePending ||
+										generateReportMutation.isPending ||
+										prefillMutation.isPending ||
+										isSaving ||
+										generating
 									}
 									onChange={event => {
 										changeReturnPeriod(event.target.value, returnQuarter)
@@ -643,7 +806,12 @@ export function Bir2551QWorkspace({ initialReportRunId }: { initialReportRunId?:
 										changeReturnPeriod(returnYear, Number(value))
 									}}
 									disabled={
-										Boolean(editingId) || prefillMutation.isPending || isSaving || generating
+										Boolean(editingId) ||
+										lifecyclePending ||
+										generateReportMutation.isPending ||
+										prefillMutation.isPending ||
+										isSaving ||
+										generating
 									}
 								>
 									<SelectTrigger
@@ -678,7 +846,14 @@ export function Bir2551QWorkspace({ initialReportRunId }: { initialReportRunId?:
 							</div>
 							<Button
 								variant="outline"
-								disabled={Boolean(editingId) || prefillMutation.isPending || isSaving || generating}
+								disabled={
+									Boolean(editingId) ||
+									lifecyclePending ||
+									generateReportMutation.isPending ||
+									prefillMutation.isPending ||
+									isSaving ||
+									generating
+								}
 								onClick={() => {
 									const period = latestCompleted2551QPeriod()
 									changeReturnPeriod(String(period.year), period.quarter)
@@ -730,11 +905,8 @@ export function Bir2551QWorkspace({ initialReportRunId }: { initialReportRunId?:
 			<section aria-label="Source BIR report" className="space-y-3 rounded-xl border p-4">
 				<h2 className="font-semibold">Source BIR report</h2>
 				<p className="text-muted-foreground text-sm">
-					This form uses the generated 2551Q report from{" "}
-					<a href="/accounting/bir-reports" className="underline">
-						BIR Reports
-					</a>
-					. No separate report is generated here.
+					Generate a consolidated report from posted source records for this quarter, or choose an
+					existing report. Load it separately to fill the form for review.
 				</p>
 				{!editingRecord && (
 					<>
@@ -748,7 +920,13 @@ export function Bir2551QWorkspace({ initialReportRunId }: { initialReportRunId?:
 										changeReturnPeriod(returnYear, returnQuarter)
 										setSelectedReportId(Number(value))
 									}}
-									disabled={prefillMutation.isPending || isSaving || generating}
+									disabled={
+										lifecyclePending ||
+										generateReportMutation.isPending ||
+										prefillMutation.isPending ||
+										isSaving ||
+										generating
+									}
 								>
 									<SelectTrigger
 										id="percentage-source-report"
@@ -774,7 +952,7 @@ export function Bir2551QWorkspace({ initialReportRunId }: { initialReportRunId?:
 							<p role="status" className="text-sm">
 								{reportsQuery.isPending
 									? "Loading generated BIR reports…"
-									: "No consolidated 2551Q report has been generated for this quarter. Generate it in BIR Reports first."}
+									: "No consolidated 2551Q report has been generated for this quarter. Use Generate report below."}
 							</p>
 						)}
 					</>
@@ -789,6 +967,8 @@ export function Bir2551QWorkspace({ initialReportRunId }: { initialReportRunId?:
 							onClick={() => void loadSelectedReport()}
 							disabled={
 								(!selectedReport && reportRunId === null) ||
+								lifecyclePending ||
+								generateReportMutation.isPending ||
 								prefillMutation.isPending ||
 								isSaving ||
 								generating ||
@@ -804,9 +984,30 @@ export function Bir2551QWorkspace({ initialReportRunId }: { initialReportRunId?:
 									: "Load BIR report"}
 						</Button>
 					)}
-					<a href="/accounting/bir-reports" className="text-sm underline underline-offset-2">
-						Open BIR Reports
-					</a>
+					{!editingRecord && reportRunId === null && !isReadOnly && (
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => void generateSelectedPeriodReport()}
+							disabled={
+								!selectedPeriod ||
+								selectedPeriod.isFuture ||
+								!setupState.companyId ||
+								lifecyclePending ||
+								generateReportMutation.isPending ||
+								prefillMutation.isPending ||
+								isSaving ||
+								generating ||
+								!isEligible ||
+								reportsQuery.isPending ||
+								reportsQuery.isError ||
+								recordsQuery.isPending ||
+								recordsQuery.isError
+							}
+						>
+							{generateReportMutation.isPending ? "Generating report…" : "Generate report"}
+						</Button>
+					)}
 				</div>
 				{preparationRequired && (
 					<p className="text-muted-foreground text-sm">
@@ -837,7 +1038,7 @@ export function Bir2551QWorkspace({ initialReportRunId }: { initialReportRunId?:
 	return (
 		<PsmsModulePage
 			title={meta.title}
-			description="Generated 2551Q reports from BIR Reports. Open a report or create its linked filing form."
+			description="Generate quarterly percentage-tax source reports and prepare their linked filing forms."
 			breadcrumbs={[
 				{ label: "Dashboard", href: "/dashboard" },
 				{ label: "Quanby Computerized Accounting System", href: "/accounting" },
@@ -851,6 +1052,8 @@ export function Bir2551QWorkspace({ initialReportRunId }: { initialReportRunId?:
 					disabled={
 						recordsQuery.isPending ||
 						recordsQuery.isError ||
+						lifecyclePending ||
+						generateReportMutation.isPending ||
 						prefillMutation.isPending ||
 						isSaving ||
 						!isEligible
@@ -863,20 +1066,18 @@ export function Bir2551QWorkspace({ initialReportRunId }: { initialReportRunId?:
 			<div className="space-y-4">
 				{reportLinkError && (
 					<div role="alert" className="text-destructive rounded-lg border p-4 text-sm">
-						{reportLinkError}{" "}
-						<a href="/accounting/bir-reports" className="underline">
-							Open BIR Reports
-						</a>
-						.
+						{reportLinkError} Choose an available report below or create a form for another quarter.
 					</div>
 				)}
 				<div className="bg-muted/25 rounded-lg border p-4 text-sm">
-					Only generated 2551Q runs from{" "}
-					<a href="/accounting/bir-reports" className="underline">
-						BIR Reports
-					</a>{" "}
-					appear below. Each form keeps the same report ID, period, and computed tax.
+					Generated 2551Q source reports appear below. Each form keeps the same report ID, period,
+					and computed tax. Create a form to generate a report for a selected quarter.
 				</div>
+				{reportActionError && (
+					<div role="alert" className="text-destructive rounded-lg border p-4 text-sm">
+						{reportActionError}
+					</div>
+				)}
 				{reportsQuery.isError && (
 					<div
 						role="alert"
@@ -889,7 +1090,7 @@ export function Bir2551QWorkspace({ initialReportRunId }: { initialReportRunId?:
 							size="sm"
 							onClick={() => void reportsQuery.refetch()}
 						>
-							Retry BIR Reports
+							Retry source reports
 						</Button>
 					</div>
 				)}
@@ -950,21 +1151,19 @@ export function Bir2551QWorkspace({ initialReportRunId }: { initialReportRunId?:
 							return eligibility.
 						</li>
 						<li>
-							Generate the quarter&apos;s return in{" "}
-							<a href="/accounting/bir-reports" className="underline">
-								BIR Reports
-							</a>
-							. Inside the Create modal, choose that report and click Load BIR report. Its taxpayer
-							details and supported PT010 calculation fill the form.
+							Inside the Create modal, click Generate report for the selected quarter, or choose an
+							existing report. Then click Load BIR report. Its taxpayer details and supported PT010
+							calculation fill the form from posted source records.
 						</li>
 						<li>
 							Review the form, credits, prior payments, penalties, and signatory details. Save the
-							draft. If the posted sources change, review and regenerate the source in BIR Reports
-							before preparing a new form.
+							draft. If the posted sources change, start a new form for the quarter and generate a
+							current source report before preparing the return again.
 						</li>
 						<li>
-							Download the reviewed PDF and complete filing and payment through the applicable BIR
-							channel. Saving a draft or downloading a PDF does not file the return or pay the tax.
+							Use the report row to Review and Finalize the source. Create payment form opens a
+							linked 0605 draft for eligible finalized reports. Mark Submitted only after actual
+							filing. Saving, finalizing, or downloading does not file the return or pay the tax.
 						</li>
 					</ol>
 				</details>
@@ -1037,11 +1236,8 @@ export function Bir2551QWorkspace({ initialReportRunId }: { initialReportRunId?:
 									) : !reportsQuery.isError && filtered.length === 0 ? (
 										<tr>
 											<td colSpan={6} className="text-muted-foreground p-5">
-												No generated 2551Q reports match these filters.{" "}
-												<a href="/accounting/bir-reports" className="underline">
-													Generate a report in BIR Reports
-												</a>
-												.
+												No generated 2551Q reports match these filters. Create a form to generate a
+												report for the selected quarter.
 											</td>
 										</tr>
 									) : null}
@@ -1080,12 +1276,62 @@ export function Bir2551QWorkspace({ initialReportRunId }: { initialReportRunId?:
 														report.branchId !== null ||
 														recordsQuery.isPending ||
 														recordsQuery.isError ||
+														lifecyclePending ||
+														generateReportMutation.isPending ||
 														prefillMutation.isPending ||
 														isSaving
 													}
 												>
 													Open form
 												</Button>
+												{report.branchId === null && isEligible && (
+													<div className="mt-2 flex flex-wrap gap-2">
+														{["draft", "generated"].includes(report.status) && (
+															<Button
+																type="button"
+																variant="outline"
+																size="sm"
+																disabled={reportActionsDisabled}
+																onClick={() => void changeReportStatus(report, "review")}
+															>
+																Review
+															</Button>
+														)}
+														{report.status === "reviewed" && (
+															<Button
+																type="button"
+																variant="outline"
+																size="sm"
+																disabled={reportActionsDisabled}
+																onClick={() => void changeReportStatus(report, "finalize")}
+															>
+																Finalize
+															</Button>
+														)}
+														{report.status === "finalized" && (
+															<Button
+																type="button"
+																variant="outline"
+																size="sm"
+																disabled={reportActionsDisabled}
+																onClick={() => void changeReportStatus(report, "submitted")}
+															>
+																Mark Submitted
+															</Button>
+														)}
+														{["finalized", "submitted"].includes(report.status) && (
+															<Button
+																type="button"
+																variant="outline"
+																size="sm"
+																disabled={reportActionsDisabled}
+																onClick={() => createPaymentForm(report)}
+															>
+																Create payment form
+															</Button>
+														)}
+													</div>
+												)}
 												{report.branchId !== null && (
 													<p className="text-muted-foreground mt-1 text-xs">
 														A consolidated company report is required.
@@ -1114,7 +1360,9 @@ export function Bir2551QWorkspace({ initialReportRunId }: { initialReportRunId?:
 				onDownload={download}
 				isGenerating={generating}
 				isSaving={isSaving}
-				isPreparing={prefillMutation.isPending}
+				isPreparing={
+					lifecyclePending || generateReportMutation.isPending || prefillMutation.isPending
+				}
 				preparationControls={preparationControls}
 				preparationRequired={preparationRequired}
 				onRetryPreview={() => setTemplateRetry(value => value + 1)}
