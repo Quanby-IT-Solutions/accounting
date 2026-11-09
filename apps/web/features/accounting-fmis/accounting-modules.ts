@@ -342,8 +342,7 @@ export const ACCOUNTING_MODULES: AccountingModuleSummary[] = [
 		shortTitle: "General Journal",
 		prefix: "GJ",
 		category: "Books of Accounts",
-		description:
-			"Record balanced general-journal entries and adjustments separately from the four special journals.",
+		description: "Create balanced manual General Journal entries and review their posting status.",
 		accessCapability: "accounting.general_journal",
 		capabilities: ["Journal register", "Source trace", "Balanced entries"],
 		linkedPages: [],

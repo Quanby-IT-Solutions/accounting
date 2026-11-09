@@ -975,7 +975,7 @@ const staticGuides: Record<string, PageTourDefinition> = {
 		[
 			step(
 				"Review general-journal entries",
-				"This register shows General Journal entries separately from the sales, cash receipts, purchases, and cash disbursements journals. Use status controls and search to find an entry. The General Ledger includes postings from all journals.",
+				"This register contains manually created General Journal entries and their manual reversals. Use status controls and search to find an entry. The General Ledger includes posted entries from all journals.",
 				heading
 			),
 			step(

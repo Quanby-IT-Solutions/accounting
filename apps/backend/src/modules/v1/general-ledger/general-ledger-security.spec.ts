@@ -1,5 +1,7 @@
 import { PgDialect } from "drizzle-orm/pg-core"
 
+import { glJournalEntries } from "@repo/db/schema"
+
 import { assertPlatformAdministrator, requireCompanyActor } from "@/common/security/actor-policy"
 
 import { GeneralLedgerService } from "./general-ledger.service"
@@ -10,6 +12,121 @@ jest.mock("@/common/security/actor-policy", () => ({
 	assertPlatformAdministrator: jest.fn(),
 	requireCompanyActor: jest.fn(),
 }))
+
+function manualCreateFixture() {
+	jest
+		.mocked(requireCompanyActor)
+		.mockResolvedValue({ id: "author-a", companyId: "company-a", isAdmin: true } as never)
+	const headerValues = jest.fn().mockReturnValue({
+		returning: jest.fn().mockResolvedValue([{ id: 71 }]),
+	})
+	const lineValues = jest.fn().mockResolvedValue(undefined)
+	const linkSet = jest.fn().mockReturnValue({ where: jest.fn().mockResolvedValue(undefined) })
+	const tx = {
+		insert: jest.fn((table: unknown) => ({
+			values: table === glJournalEntries ? headerValues : lineValues,
+		})),
+		update: jest.fn(() => ({ set: linkSet })),
+	}
+	const service = new GeneralLedgerService() as any
+	service.db = { transaction: jest.fn((work: (transaction: unknown) => unknown) => work(tx)) }
+	service.getPeriodRow = jest.fn().mockResolvedValue({
+		companyId: "company-a",
+		label: "November 2026",
+		fiscalYear: "2026",
+	})
+	service.resolveUserCompanyId = jest.fn().mockResolvedValue("company-a")
+	service.getCurrencyRow = jest.fn().mockResolvedValue({
+		currencyCode: "PHP",
+		exchangeRateToPhp: "1",
+	})
+	service.normalizeJournalLines = jest.fn().mockResolvedValue([
+		{
+			accountId: 1,
+			debitAmount: "100.00",
+			creditAmount: "0.00",
+			currencyAmount: "100.00",
+			remarks: null,
+		},
+		{
+			accountId: 2,
+			debitAmount: "0.00",
+			creditAmount: "100.00",
+			currencyAmount: "100.00",
+			remarks: null,
+		},
+	])
+	service.generateJournalReference = jest.fn().mockResolvedValue("JE-2026-71")
+	service.auditJournal = jest.fn().mockResolvedValue(undefined)
+	service.getJournalEntry = jest.fn().mockResolvedValue({ id: 71 })
+	const input = {
+		createdById: "author-a",
+		entryDate: "2026-11-09",
+		description: "Manual accrual",
+		periodId: 1,
+		lines: [
+			{ accountId: 1, debitAmount: "100.00", creditAmount: "0.00" },
+			{ accountId: 2, debitAmount: "0.00", creditAmount: "100.00" },
+		],
+	}
+	return { service, input, headerValues, linkSet, tx }
+}
+
+describe("manual journal creation provenance", () => {
+	it("persists the General Journal marker for a new source-free manual entry", async () => {
+		const f = manualCreateFixture()
+		await expect(f.service.createJournalEntry(f.input)).resolves.toEqual({ id: 71 })
+		expect(f.headerValues).toHaveBeenCalledWith(
+			expect.objectContaining({
+				companyId: "company-a",
+				status: "Draft",
+				isManual: true,
+				sourceModule: "general-journal",
+				sourceDocumentType: "manual-journal",
+				sourceDocumentId: null,
+				sourceReference: null,
+			})
+		)
+		expect(f.linkSet).not.toHaveBeenCalled()
+	})
+
+	it("retains a validated special-book identity instead of tagging it as General Journal", async () => {
+		const f = manualCreateFixture()
+		f.service.resolveLooseleafSourceDocument = jest.fn().mockResolvedValue({
+			id: 9,
+			sourceReference: "Original sales book record",
+		})
+		await f.service.createJournalEntry({
+			...f.input,
+			source: {
+				sourceModule: "sales-book-journal",
+				sourceDocumentType: "looseleaf-source-document",
+				sourceDocumentId: "9",
+			},
+		})
+		expect(f.headerValues).toHaveBeenCalledWith(
+			expect.objectContaining({
+				isManual: true,
+				sourceModule: "sales-book-journal",
+				sourceDocumentType: "looseleaf-source-document",
+				sourceDocumentId: "9",
+				sourceReference: "Original sales book record",
+			})
+		)
+		expect(f.linkSet).toHaveBeenCalledWith(expect.objectContaining({ canonicalJournalEntryId: 71 }))
+	})
+
+	it("does not let callers supply the server's manual-GJ source identity", async () => {
+		const f = manualCreateFixture()
+		await expect(
+			f.service.createJournalEntry({
+				...f.input,
+				source: { sourceModule: "general-journal", sourceDocumentType: "manual-journal" },
+			})
+		).rejects.toThrow("Automatic source identities")
+		expect(f.service.db.transaction).not.toHaveBeenCalled()
+	})
+})
 
 describe("company ledger mappings", () => {
 	it.each([

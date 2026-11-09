@@ -93,6 +93,7 @@ function journalExplanation(entry: GlJournalEntry) {
 function formatSourceModule(value: string | null | undefined) {
 	if (!value) return "—"
 	if (value === "accounting-engine") return "System Posting"
+	if (value === "general-journal") return "General Journal"
 	const journalSource = (
 		{
 			"sales-book-journal": "sales_book",
@@ -110,6 +111,7 @@ function formatSourceModule(value: string | null | undefined) {
 }
 
 function sourceModuleHref(value: string | null | undefined): Route | null {
+	if (value === "general-journal") return "/accounting/general-journal" as Route
 	if (value === "sales-invoice") return "/accounting/sales-invoice" as Route
 	if (value === "payments") return "/accounting/receipts" as Route
 	if (value === "accounts-payable") return "/accounting/accounts-payable" as Route
@@ -170,7 +172,7 @@ export default function GeneralJournalPage() {
 	const [createLines, setCreateLines] = useState<LineDraft[]>([emptyLine(), emptyLine()])
 	const [createError, setCreateError] = useState<string | null>(null)
 
-	const entriesQuery = useGlJournalEntriesQuery({ journalScope: "general" })
+	const entriesQuery = useGlJournalEntriesQuery({ journalScope: "manual" })
 	const periodsQuery = useGlPeriodsQuery({})
 	const accountsQuery = useGlChartAccountsQuery({ isActive: true })
 	const createMutation = useCreateGlJournalEntryMutation()
@@ -357,7 +359,8 @@ export default function GeneralJournalPage() {
 		}
 	}
 
-	const description = "Prepare general journal entries and review their posting status."
+	const description =
+		"Only manually prepared General Journal entries appear here. View all posted activity in General Ledger."
 
 	if (entriesQuery.isLoading && entriesQuery.data === undefined) {
 		return (
