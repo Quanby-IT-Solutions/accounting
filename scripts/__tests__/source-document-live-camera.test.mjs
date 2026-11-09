@@ -302,7 +302,7 @@ test("authentication failures pause immediately and rate limits use a longer ret
 	f.scanner.stop()
 })
 
-test("recognition timeout aborts and reports a useful retryable error", async () => {
+test("recognition timeout aborts and pauses instead of immediately repeating the full timeout", async () => {
 	const f = fixture({
 		requestTimeoutMs: 500,
 		recognize: async (_file, signal) =>
@@ -312,7 +312,7 @@ test("recognition timeout aborts and reports a useful retryable error", async ()
 	})
 	await f.timers.advance(680)
 	assert.match(f.errors[0][0].message, /took too long/)
-	assert.equal(f.errors[0][1], true)
+	assert.equal(f.errors[0][1], false)
 	f.scanner.stop()
 })
 
@@ -540,4 +540,21 @@ test("manual encoding failures and callbacks that never arrive produce a clear f
 		[100, Infinity],
 	])
 		assert.throws(() => helpers.cameraCaptureSize(width, height), /unavailable/)
+})
+
+test("permanent HTTP failures and exhausted timeouts do not automatically repeat expensive recognition", async () => {
+	for (const status of [400, 408, 413, 415, 422, 500, 504]) {
+		let calls = 0
+		const f = fixture({
+			recognize: async () => {
+				calls++
+				throw Object.assign(new Error("Choose a clearer supported invoice"), { status })
+			},
+		})
+		await f.timers.advance(30_000)
+		assert.equal(calls, 1, String(status))
+		assert.equal(f.errors[0][1], false)
+		assert.equal(f.statuses.at(-1).phase, "paused")
+		assert.equal(f.timers.pending.size, 0)
+	}
 })

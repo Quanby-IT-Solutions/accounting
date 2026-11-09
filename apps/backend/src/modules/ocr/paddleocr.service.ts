@@ -13,6 +13,7 @@ import {
 import { ConfigService } from "@nestjs/config"
 import { z } from "zod"
 
+import { ocrRequestId } from "./ocr-request-id"
 import type { SourceDocumentOcrResult, SourceDocumentOcrType } from "./ocr.types"
 import { OCR_DOCUMENT_TYPES, validateOcrFile } from "./ocr.validation"
 import { parsePaddleOcrResult } from "./paddleocr-extractor"
@@ -212,12 +213,27 @@ export class PaddleOcrService {
 	async analyze(
 		file: Express.Multer.File,
 		documentType: SourceDocumentOcrType,
-		signal?: AbortSignal
+		signal?: AbortSignal,
+		requestId?: string
 	): Promise<SourceDocumentOcrResult> {
 		if (!OCR_DOCUMENT_TYPES.has(documentType))
 			throw new BadRequestException("Unsupported source document type.")
 		validateOcrFile(file)
 		const configuration = this.workerConfiguration()
+		const scanId = ocrRequestId(requestId)
+		const started = performance.now()
+		let stage = "worker"
+		let outcome = "error"
+		let status = 503
+		let workerStatus: number | null = null
+		this.logger.log(
+			JSON.stringify({
+				event: "ocr.request.start",
+				requestId: scanId,
+				stage,
+				bytes: file.buffer.length,
+			})
+		)
 		const controller = new AbortController()
 		const cancel = () => controller.abort()
 		signal?.addEventListener("abort", cancel, { once: true })
@@ -240,13 +256,15 @@ export class PaddleOcrService {
 			const response = await fetch(configuration.endpoint, {
 				method: "POST",
 				headers: {
-					Accept: "application/json",
+					"Accept": "application/json",
+					"x-ocr-request-id": scanId,
 					...(configuration.token ? { Authorization: `Bearer ${configuration.token}` } : {}),
 				},
 				body: form,
 				signal: controller.signal,
 				redirect: "error",
 			})
+			workerStatus = response.status
 			if (!response.ok) {
 				if (response.status === 413) {
 					await response.body?.cancel()
@@ -303,12 +321,14 @@ export class PaddleOcrService {
 						"OCR timed out. Try a smaller, clearer single-page image."
 					)
 				if (response.status === 429)
-					throw new ServiceUnavailableException("OCR is busy. Wait a moment and scan again.")
+					throw new HttpException("OCR is busy. Wait a moment and scan again.", 429)
 				throw new BadGatewayException(
 					"The OCR worker could not process the document. Try again or enter it manually."
 				)
 			}
+			stage = "response"
 			const recognition = await readWorkerResponse(response)
+			stage = "parse"
 			const result = parsePaddleOcrResult(recognition, documentType)
 			if (
 				!result.extractedText.trim() &&
@@ -317,6 +337,8 @@ export class PaddleOcrService {
 			) {
 				throw unreadableTextError()
 			}
+			outcome = "success"
+			status = 200
 			return {
 				documentType,
 				...(recognition.extractionMethod ? { extractionMethod: recognition.extractionMethod } : {}),
@@ -329,16 +351,26 @@ export class PaddleOcrService {
 				...result,
 			}
 		} catch (error) {
-			if (signal?.aborted) throw new HttpException("OCR request was cancelled.", 499)
+			if (signal?.aborted) {
+				outcome = "cancelled"
+				status = 499
+				throw new HttpException("OCR request was cancelled.", 499)
+			}
 			if (
 				controller.signal.aborted ||
 				(error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name))
 			) {
+				outcome = "timeout"
+				status = 504
 				throw new GatewayTimeoutException(
 					"OCR timed out. Try a smaller, clearer single-page image."
 				)
 			}
-			if (error instanceof HttpException) throw error
+			if (error instanceof HttpException) {
+				status = error.getStatus()
+				outcome = status === 504 ? "timeout" : status === 429 ? "busy" : "error"
+				throw error
+			}
 			this.logger.warn("The local OCR worker request failed.")
 			throw new ServiceUnavailableException(
 				"The local OCR worker is unavailable. Ask the administrator to start the PaddleOCR service, or enter the document manually."
@@ -346,6 +378,17 @@ export class PaddleOcrService {
 		} finally {
 			clearTimeout(timer)
 			signal?.removeEventListener("abort", cancel)
+			this.logger.log(
+				JSON.stringify({
+					event: "ocr.request.complete",
+					requestId: scanId,
+					stage,
+					outcome,
+					status,
+					workerStatus,
+					durationMs: Math.max(0, Math.round(performance.now() - started)),
+				})
+			)
 		}
 	}
 }

@@ -162,6 +162,23 @@ function fixture({ ready = true, permission, response, capture } = {}) {
 			ocrErrorMessage: value => value?.message ?? "Could not read invoice.",
 			validateOcrFile: file => (file.size ? null : "This file is empty."),
 		},
+		"../lib/ocr-upload": {
+			async uploadOcrDocument(type, file, signal, onProgress) {
+				const options = { file, signal, onProgress }
+				requests.push({ type, options })
+				onProgress?.({ phase: "uploading", percent: 0 })
+				onProgress?.({ phase: "reading", percent: 100 })
+				const reply = response
+					? await response(type, options)
+					: { ok: true, json: async () => result() }
+				const payload = await reply.json()
+				if (!reply.ok)
+					throw Object.assign(new Error(payload.message || "Could not read invoice."), {
+						status: reply.status,
+					})
+				return payload
+			},
+		},
 		"../lib/live-camera": {
 			captureCameraFrame: async (...args) => {
 				captures.push(args)
@@ -233,10 +250,10 @@ function fixture({ ready = true, permission, response, capture } = {}) {
 			Error,
 			TypeError,
 			performance,
-			fetch: async (url, options) => {
-				requests.push({ url, options })
-				return response ? response(url, options) : { ok: true, json: async () => result() }
-			},
+			fetch: () =>
+				assert.fail(
+					"The dialog must delegate to the small-part transport, not send multipart files."
+				),
 		}
 	)
 	const props = {
@@ -430,8 +447,8 @@ test("a successful upload fills a new empty draft once and preserves review when
 		await settle()
 		f.render()
 		assert.equal(f.requests.length, 1)
-		assert.equal(f.requests[0].url, "/api/ocr/source-document?type=invoices")
-		assert.equal(f.requests[0].options.body.get("file").name, f.image.name)
+		assert.equal(f.requests[0].type, "invoices")
+		assert.equal(f.requests[0].options.file.name, f.image.name)
 		assert.equal(f.applied.length, autoApply ? 1 : 0)
 		if (!autoApply) assert.equal(f.button("Use extracted data").props.disabled, false)
 		assert.equal(f.timers.size, 0)
@@ -599,10 +616,7 @@ test("a captured image read failure stays visible full screen and retries the sa
 	await settle()
 	f.render()
 	assert.equal(f.requests.length, 2)
-	assert.equal(
-		f.requests[0].options.body.get("file").name,
-		f.requests[1].options.body.get("file").name
-	)
+	assert.equal(f.requests[0].options.file.name, f.requests[1].options.file.name)
 	assert.ok(f.button("Use extracted data"))
 	assert.equal(f.applied.length, 0)
 	f.unmount()
@@ -664,5 +678,31 @@ test("upload after camera denial clears stale camera errors while the file is pr
 	assert.match(text(f.tree), /Reading invoice/)
 	response.resolve({ ok: true, json: async () => result() })
 	await settle()
+	f.unmount()
+})
+
+test("upload progress is separate from recognition and late progress cannot revive a cancelled scan", async () => {
+	const reply = deferred()
+	const f = fixture({ response: () => reply.promise })
+	f.render()
+	f.upload()
+	const request = f.requests[0]
+	request.options.onProgress({ phase: "uploading", percent: 42 })
+	f.render()
+	assert.match(text(f.tree), /Uploading invoice 42%/)
+	request.options.onProgress({ phase: "reading", percent: 100 })
+	f.render()
+	assert.match(text(f.tree), /Reading invoice/)
+	assert.doesNotMatch(text(f.tree), /Uploading invoice/)
+	f.press("Cancel")
+	f.render()
+	request.options.onProgress({ phase: "uploading", percent: 99 })
+	f.render()
+	assert.equal(request.options.signal.aborted, true)
+	assert.doesNotMatch(text(f.tree), /Uploading invoice 99%/)
+	reply.resolve({ ok: true, json: async () => result() })
+	await settle()
+	f.render()
+	assert.equal(f.applied.length, 0)
 	f.unmount()
 })

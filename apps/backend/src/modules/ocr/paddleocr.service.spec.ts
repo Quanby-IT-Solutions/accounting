@@ -2,6 +2,7 @@ import {
 	BadGatewayException,
 	BadRequestException,
 	GatewayTimeoutException,
+	HttpException,
 	Logger,
 	PayloadTooLargeException,
 	ServiceUnavailableException,
@@ -11,11 +12,15 @@ import {
 import { MODULE_METADATA } from "@nestjs/common/constants"
 import type { ConfigService } from "@nestjs/config"
 
+import { OcrUploadService } from "./ocr-upload.service"
 import { OcrModule } from "./ocr.module"
 import { parsePaddleOcrResult } from "./paddleocr-extractor"
 import { PaddleOcrService } from "./paddleocr.service"
 import type { PaddleOcrResponse } from "./paddleocr.types"
 
+jest.mock("@repo/contracts", () =>
+	jest.requireActual("../../../../../packages/contracts/src/ocr-upload")
+)
 jest.mock("./paddleocr-extractor", () => ({ parsePaddleOcrResult: jest.fn() }))
 jest.mock("@thallesp/nestjs-better-auth", () => ({ Session: () => () => undefined }))
 
@@ -65,6 +70,7 @@ describe("PaddleOcrService", () => {
 
 	beforeEach(() => {
 		fetchMock = jest.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(workerResult()))
+		jest.spyOn(Logger.prototype, "log").mockImplementation(() => undefined)
 		jest.spyOn(Logger.prototype, "warn").mockImplementation(() => undefined)
 		parser.mockReset().mockReturnValue({
 			fields: { invoice_number: { value: "SI-1001", confidence: 96, source: "text" } },
@@ -80,9 +86,63 @@ describe("PaddleOcrService", () => {
 		jest.useRealTimers()
 	})
 
-	it("registers only the local OCR provider without cloud-storage module imports", () => {
+	it("correlates success and worker failures without logging document contents or credentials", async () => {
+		const id = "a98c7200-1111-4222-8333-a123456789ab"
+		await service({ PADDLEOCR_TOKEN: "synthetic-token-32-characters-long" }).analyze(
+			pngFile(),
+			"invoices",
+			undefined,
+			id
+		)
+		expect(fetchMock.mock.calls[0][1].headers["x-ocr-request-id"]).toBe(id)
+		const success = JSON.parse(jest.mocked(Logger.prototype.log).mock.calls.at(-1)![0] as string)
+		expect(success).toMatchObject({
+			requestId: id,
+			outcome: "success",
+			status: 200,
+			workerStatus: 200,
+			stage: "parse",
+		})
+		expect(success.durationMs).toBeGreaterThanOrEqual(0)
+		fetchMock.mockResolvedValueOnce(new Response("private-worker-body", { status: 504 }))
+		await expect(
+			service().analyze(pngFile(), "invoices", undefined, "private-customer-header")
+		).rejects.toBeInstanceOf(GatewayTimeoutException)
+		const timeout = JSON.parse(jest.mocked(Logger.prototype.log).mock.calls.at(-1)![0] as string)
+		expect(timeout).toMatchObject({
+			outcome: "timeout",
+			status: 504,
+			workerStatus: 504,
+			stage: "worker",
+		})
+		expect(timeout.requestId).toMatch(/^[a-f0-9-]{36}$/)
+		const logs = JSON.stringify(jest.mocked(Logger.prototype.log).mock.calls)
+		for (const secret of [
+			"supplier-name",
+			"SI-1001",
+			"synthetic-token",
+			"private-customer-header",
+			"private-worker-body",
+		])
+			expect(logs).not.toContain(secret)
+	})
+	it("preserves the worker busy status so callers can back off rather than treating it as unavailable", async () => {
+		fetchMock.mockResolvedValueOnce(new Response("private diagnostic", { status: 429 }))
+		const failure = await service()
+			.analyze(pngFile(), "invoices")
+			.catch(error => error)
+		expect(failure.getStatus()).toBe(429)
+		expect(
+			JSON.parse(jest.mocked(Logger.prototype.log).mock.calls.at(-1)![0] as string)
+		).toMatchObject({ outcome: "busy", status: 429 })
+	})
+
+	it("registers only local OCR and memory-upload providers without cloud-storage module imports", () => {
 		expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, OcrModule) ?? []).toEqual([])
-		expect(Reflect.getMetadata(MODULE_METADATA.PROVIDERS, OcrModule)).toEqual([PaddleOcrService])
+		expect(Reflect.getMetadata(MODULE_METADATA.PROVIDERS, OcrModule)).toEqual([
+			PaddleOcrService,
+			OcrUploadService,
+		])
 	})
 
 	it("sends the uploaded bytes only to the local worker and retains the existing review contract", async () => {
@@ -177,10 +237,10 @@ describe("PaddleOcrService", () => {
 		expect(fetchMock).toHaveBeenCalledWith(
 			"http://ocr-worker:8001/recognize",
 			expect.objectContaining({
-				headers: {
+				headers: expect.objectContaining({
 					Accept: "application/json",
 					Authorization: "Bearer synthetic-token-32-characters-long",
-				},
+				}),
 				redirect: "error",
 			})
 		)
@@ -245,7 +305,7 @@ describe("PaddleOcrService", () => {
 		[401, ServiceUnavailableException],
 		[403, ServiceUnavailableException],
 		[408, GatewayTimeoutException],
-		[429, ServiceUnavailableException],
+		[429, HttpException],
 		[503, ServiceUnavailableException],
 		[504, GatewayTimeoutException],
 		[500, BadGatewayException],

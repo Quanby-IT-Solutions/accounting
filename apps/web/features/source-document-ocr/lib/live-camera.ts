@@ -309,7 +309,9 @@ export function startLiveCameraScanner<Result>(options: ScannerOptions<Result>) 
 		} catch (error) {
 			if (!active) return
 			const status = error && typeof error === "object" && "status" in error ? error.status : null
-			const willRetry = ++failures < 3 && status !== 401 && status !== 403
+			// Repeating permanent upload failures or a full timeout only adds load.
+			const transient = status === null || status === 429 || status === 502 || status === 503
+			const willRetry = ++failures < 3 && timedOut === null && transient
 			const failure =
 				timedOut === "capture"
 					? new Error(
@@ -318,11 +320,15 @@ export function startLiveCameraScanner<Result>(options: ScannerOptions<Result>) 
 					: timedOut === "recognition"
 						? new Error("Reading this invoice took too long. Try a clear, single-page photo.")
 						: error
+			const failureMessage =
+				failure && typeof failure === "object" && "message" in failure
+					? String(failure.message)
+					: "The invoice could not be read."
 			options.onError(failure, willRetry)
 			if (!willRetry) {
 				options.onStatus({
 					phase: "paused",
-					message: "Automatic scanning paused. Capture a photo or upload an invoice to try again.",
+					message: `${failureMessage} Automatic scanning paused; capture manually or upload an invoice to try again.`,
 				})
 				stop()
 				return
@@ -330,10 +336,6 @@ export function startLiveCameraScanner<Result>(options: ScannerOptions<Result>) 
 			// A failed request can retry the same image, but never in a tight loop.
 			attempts = Math.min(attempts, 1)
 			waitingSince = now()
-			const failureMessage =
-				failure && typeof failure === "object" && "message" in failure
-					? String(failure.message)
-					: "The invoice could not be read."
 			options.onStatus({
 				phase: "retrying",
 				message: `${failureMessage} Retrying shortly; you can capture manually instead.`,
