@@ -3,13 +3,26 @@ import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
+import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
 
+import { SupportingScheduleService } from "./supporting-schedule.service"
 import { TrialBalanceService } from "./trial-balance.service"
 
 @Controller()
 export class TrialBalanceController {
-	constructor(private readonly service: TrialBalanceService) {}
+	constructor(
+		private readonly service: TrialBalanceService,
+		private readonly schedules: SupportingScheduleService
+	) {}
+
+	@RequireAnyPage("/accounting/trial-balance", "/accounting/schedules")
+	@Implement(v1.trialBalance.supportingSchedule)
+	async supportingSchedule(@Session() session: UserSession) {
+		return implement(v1.trialBalance.supportingSchedule).handler(async ({ input }) =>
+			this.schedules.get(input, session.user.id)
+		)
+	}
 
 	@Implement(v1.trialBalance.list)
 	async list(@Session() session: UserSession) {

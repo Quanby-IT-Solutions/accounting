@@ -27,7 +27,11 @@ import { createDBClient } from "@repo/db/client"
 import {
 	apSupplierInvoices,
 	apVouchers,
+	chartOfAccounts,
 	companies,
+	financeChartAccounts,
+	glJournalEntries,
+	glJournalEntryLines,
 	looseleafSourceDocuments,
 	salesInvoices,
 	salesPayments,
@@ -148,6 +152,10 @@ export class LooseleafBooksService {
 			.where(and(...conditions))
 			.orderBy(desc(looseleafSourceDocuments.documentDate), asc(looseleafSourceDocuments.id))
 
+		const postedAccounts = await this.loadPostedAccounts(
+			company.id,
+			rows.map(row => row.document.canonicalJournalEntryId)
+		)
 		return {
 			company,
 			records: rows
@@ -157,7 +165,8 @@ export class LooseleafBooksService {
 						row.invoice,
 						row.sourceInvoiceId,
 						row.sourcePurchaseInvoiceId,
-						row.sourcePaymentVoucherId
+						row.sourcePaymentVoucherId,
+						postedAccounts.get(row.document.canonicalJournalEntryId ?? -1) ?? []
 					)
 				)
 				.filter(row => {
@@ -180,12 +189,16 @@ export class LooseleafBooksService {
 			)
 			.limit(1)
 		if (!row) throw new NotFoundException(`Source document #${id} not found.`)
+		const postedAccounts = await this.loadPostedAccounts(company.id, [
+			row.document.canonicalJournalEntryId,
+		])
 		return this.mapDocument(
 			row.document,
 			row.invoice,
 			row.sourceInvoiceId,
 			row.sourcePurchaseInvoiceId,
-			row.sourcePaymentVoucherId
+			row.sourcePaymentVoucherId,
+			postedAccounts.get(row.document.canonicalJournalEntryId ?? -1) ?? []
 		)
 	}
 
@@ -287,45 +300,27 @@ export class LooseleafBooksService {
 	}
 
 	async create(input: CreateInput, actorId: string): Promise<DocumentOutput> {
-		const company = await this.resolveCompany(input.companyId, actorId)
-		const vatRate = input.vatRate ?? "0.12"
-		const journalKind =
-			input.journalKind ?? (input.documentType === "sale" ? "sales_book" : "purchases_book")
-		this.validateBusinessRules({ ...input, vatRate })
-
-		try {
-			const [created] = await this.db
-				.insert(looseleafSourceDocuments)
-				.values({
-					companyId: company.id,
-					documentType: input.documentType,
-					journalKind,
-					documentDate: dateAtStartOfDay(input.documentDate),
-					partyTin: cleanOptional(input.partyTin),
-					partyName: input.partyName.trim(),
-					partyAddress: cleanOptional(input.partyAddress),
-					invoiceNo: cleanOptional(input.invoiceNo),
-					referenceNo: input.referenceNo.trim(),
-					description: input.description.trim(),
-					taxTreatment: input.taxTreatment,
-					grossAmount: Number(input.grossAmount).toFixed(2),
-					vatRate: Number(vatRate).toFixed(6),
-					createdById: actorId,
-				})
-				.returning()
-
-			if (!created) throw new BadRequestException("Unable to create the source document.")
-			return this.mapDocument(created)
-		} catch (error) {
-			this.throwIfDuplicate(error, input.referenceNo)
-			throw error
-		}
+		await this.resolveCompany(input.companyId, actorId)
+		throw new BadRequestException(
+			"Create and post the original sales invoice, receipt, supplier invoice or payment. A book row without chart-of-accounts posting lines cannot be saved as a posted journal."
+		)
 	}
 
 	async update(input: UpdateInput, actorId: string): Promise<DocumentOutput> {
 		const company = await this.resolveCompany(undefined, actorId)
 		const current = await this.getRow(input.id, company.id)
 		this.assertEditable(current)
+		if (
+			input.grossAmount !== undefined ||
+			input.taxTreatment !== undefined ||
+			input.vatRate !== undefined ||
+			input.documentType !== undefined ||
+			input.journalKind !== undefined
+		) {
+			throw new BadRequestException(
+				"This legacy book row has no canonical posting. Create and post the original source document instead of changing journal amounts or accounts here."
+			)
+		}
 		const next = {
 			documentType: input.documentType ?? current.documentType,
 			journalKind: input.journalKind ?? current.journalKind,
@@ -546,12 +541,52 @@ export class LooseleafBooksService {
 		)
 	}
 
+	private async loadPostedAccounts(companyId: string, entryIds: Array<number | null>) {
+		const ids = [...new Set(entryIds.filter((id): id is number => typeof id === "number"))]
+		const result = new Map<number, DocumentOutput["postedAccounts"]>()
+		if (!ids.length) return result
+		const rows = await this.db
+			.select({
+				entryId: glJournalEntries.id,
+				accountId: chartOfAccounts.id,
+				accountCode: financeChartAccounts.accountCode,
+				accountName: chartOfAccounts.accountName,
+				debitAmount: glJournalEntryLines.debitAmount,
+				creditAmount: glJournalEntryLines.creditAmount,
+			})
+			.from(glJournalEntryLines)
+			.innerJoin(glJournalEntries, eq(glJournalEntries.id, glJournalEntryLines.entryId))
+			.innerJoin(financeChartAccounts, eq(financeChartAccounts.id, glJournalEntryLines.accountId))
+			.leftJoin(
+				chartOfAccounts,
+				and(
+					eq(chartOfAccounts.companyId, glJournalEntries.companyId),
+					eq(chartOfAccounts.accountCode, financeChartAccounts.accountCode)
+				)
+			)
+			.where(
+				and(
+					eq(glJournalEntries.companyId, companyId),
+					inArray(glJournalEntries.id, ids),
+					inArray(glJournalEntries.status, ["Posted", "Reversed"])
+				)
+			)
+			.orderBy(glJournalEntries.id, glJournalEntryLines.lineNo)
+		for (const { entryId, ...account } of rows) {
+			const accounts = result.get(entryId) ?? []
+			accounts.push(account)
+			result.set(entryId, accounts)
+		}
+		return result
+	}
+
 	private mapDocument(
 		row: DocumentRow,
 		invoice?: SalesSnapshot | null,
 		sourceInvoiceId?: number | null,
 		sourcePurchaseInvoiceId?: number | null,
-		sourcePaymentVoucherId?: number | null
+		sourcePaymentVoucherId?: number | null,
+		postedAccounts: DocumentOutput["postedAccounts"] = []
 	): DocumentOutput {
 		const projection =
 			(invoice ? projectLooseleafSalesSnapshot(row.grossAmount, invoice) : null) ??
@@ -563,6 +598,7 @@ export class LooseleafBooksService {
 			})
 		return {
 			...row,
+			postedAccounts,
 			sourceInvoiceId: sourceInvoiceId ?? null,
 			sourcePurchaseInvoiceId: sourcePurchaseInvoiceId ?? null,
 			sourcePaymentVoucherId: sourcePaymentVoucherId ?? null,

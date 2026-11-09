@@ -27,6 +27,14 @@ export const LooseleafCompanySchema = z.object({
 	businessAddress: z.string(),
 })
 
+export const LooseleafPostedAccountSchema = z.object({
+	accountId: z.number().int().positive().nullable(),
+	accountCode: z.string(),
+	accountName: z.string().nullable(),
+	debitAmount: z.string(),
+	creditAmount: z.string(),
+})
+
 export const LooseleafSourceDocumentSchema = z.object({
 	id: z.number().int().positive(),
 	companyId: z.string(),
@@ -46,6 +54,7 @@ export const LooseleafSourceDocumentSchema = z.object({
 	sourcePaymentVoucherId: z.number().int().positive().nullable().optional(),
 	postingStatus: z.string(),
 	canonicalJournalEntryId: z.number().int().positive().nullable(),
+	postedAccounts: z.array(LooseleafPostedAccountSchema).default([]),
 	reversalOfId: z.number().int().positive().nullable(),
 	description: z.string(),
 	taxTreatment: LooseleafTaxTreatmentSchema,

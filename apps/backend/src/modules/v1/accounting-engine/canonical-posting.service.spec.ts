@@ -82,9 +82,9 @@ function fixture(
 						row => row.companyId === compiled.params[0] && row.isActive && row.isPostingAccount
 					)
 			}
-			return (options.primaryAccounts ?? defaultCompanyAccounts).filter(row =>
-				compiled.params.includes(row.id)
-			)
+			return (options.primaryAccounts ?? defaultCompanyAccounts)
+				.filter(row => compiled.params.includes(row.id))
+				.map(row => ({ ...row, isPostingAccount: row.isPostingAccount ?? true }))
 		}
 		if (table === financeChartAccounts)
 			return (
@@ -514,5 +514,60 @@ describe("canonical source posting", () => {
 		expect(conflicts.update).toHaveLength(0)
 		expect(conflicts.nothing).toContain(financeChartAccounts)
 		expect(journalWrites(writes)).toHaveLength(0)
+	})
+})
+
+describe("company posting account eligibility", () => {
+	it.each(["draft", "for_review", "archived"])(
+		"rejects code-based posting to a %s company account",
+		async status => {
+			const { tx, writes } = fixture({
+				companyAccounts: [
+					{
+						id: 1,
+						companyId: "company-a",
+						accountCode: "1010",
+						isActive: true,
+						isPostingAccount: true,
+						status,
+					},
+				],
+			})
+			await expect(
+				(new CanonicalPostingService() as any).resolvePrimaryAccountCodes(tx, "company-a", [
+					{ accountCode: "1010", debit: "100", credit: "0" },
+				])
+			).rejects.toThrow(/active company-owned posting account/)
+			expect(writes).toHaveLength(0)
+		}
+	)
+
+	it.each([
+		{ isPostingAccount: false },
+		{ status: "draft" },
+		{ status: "for_review" },
+		{ status: "archived" },
+		{ companyId: "another-company" },
+		{ isActive: false },
+	])("rejects explicit primary account %j before ledger writes", async invalid => {
+		const { tx, writes } = fixture({
+			primaryAccounts: [
+				{
+					id: 1,
+					companyId: "company-a",
+					accountCode: "1010",
+					isActive: true,
+					isPostingAccount: true,
+					...invalid,
+				},
+			],
+		})
+		const service = new CanonicalPostingService()
+		await expect(
+			(service as any).resolvePrimaryAccountCodes(tx, "company-a", [
+				{ primaryAccountId: 1, debit: "100", credit: "0" },
+			])
+		).rejects.toThrow(/not an active posting account/)
+		expect(writes).toHaveLength(0)
 	})
 })

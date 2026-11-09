@@ -22,7 +22,7 @@ function query(rows: unknown[] = []) {
 	const result: any = {
 		then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(rows).then(resolve),
 	}
-	for (const key of ["from", "where", "leftJoin", "orderBy", "limit", "returning"])
+	for (const key of ["from", "where", "leftJoin", "innerJoin", "orderBy", "limit", "returning"])
 		result[key] = jest.fn().mockReturnValue(result)
 	return result
 }
@@ -120,24 +120,164 @@ describe("looseleaf source register integrity", () => {
 		expect(filter.params).toEqual(expect.arrayContaining([company.id, 7]))
 	})
 
-	it("attributes new manual records to the authenticated actor", async () => {
-		const { service, values } = fixture()
-		await service.create(
-			{
-				documentType: "sale",
-				documentDate: "2026-10-17",
-				invoiceNo: "SI-7",
-				referenceNo: "REF-7",
-				partyName: "Customer",
-				description: "Test sale",
-				taxTreatment: "vatable",
-				grossAmount: "1120",
-				vatRate: "0.12",
-				createdById: "spoofed",
-			},
-			"actor"
+	it.each(["sales_book", "cash_receipts", "purchases_book", "cash_disbursements"] as const)(
+		"rejects direct %s creation without a canonical posting",
+		async journalKind => {
+			const { service, db } = fixture()
+			await expect(
+				service.create(
+					{
+						documentType:
+							journalKind === "sales_book" || journalKind === "cash_receipts" ? "sale" : "purchase",
+						journalKind,
+						documentDate: "2026-11-09",
+						partyName: "Customer",
+						invoiceNo: "SI-7",
+						referenceNo: "REF-7",
+						description: "Test",
+						taxTreatment: "tax_exempt",
+						grossAmount: "100",
+						vatRate: "0",
+					},
+					"actor"
+				)
+			).rejects.toThrow(/original sales invoice/)
+			expect(db.insert).not.toHaveBeenCalled()
+		}
+	)
+
+	it.each(["sales_book", "cash_receipts", "purchases_book", "cash_disbursements"] as const)(
+		"reloads %s account IDs and names from company COA through canonical ledger lines",
+		async journalKind => {
+			const { service, db } = fixture([
+				{ document: { ...record, journalKind, canonicalJournalEntryId: 23 }, invoice: null },
+			])
+			const accountsQuery = query([
+				{
+					entryId: 23,
+					accountId: 901,
+					accountCode: "CUSTOM-01",
+					accountName: "Company cash",
+					debitAmount: "100.00",
+					creditAmount: "0.00",
+				},
+			])
+			db.select.mockReturnValueOnce(accountsQuery)
+			const result = await service.list({ journalKind }, "actor")
+			expect(result.records[0]?.postedAccounts[0]).toEqual({
+				accountId: 901,
+				accountCode: "CUSTOM-01",
+				accountName: "Company cash",
+				debitAmount: "100.00",
+				creditAmount: "0.00",
+			})
+			const filter = new PgDialect().sqlToQuery(accountsQuery.where.mock.calls[0][0])
+			expect(filter.params).toEqual(expect.arrayContaining([company.id, 23, "Posted", "Reversed"]))
+			const accountJoin = new PgDialect().sqlToQuery(accountsQuery.leftJoin.mock.calls[0][1])
+			expect(accountJoin.sql).toContain(
+				'"chart_of_accounts"."company_id" = "gl_journal_entries"."company_id"'
+			)
+		}
+	)
+
+	it.each(["sales_book", "cash_receipts", "purchases_book", "cash_disbursements"] as const)(
+		"batches all %s list account lines without N+1 requests or cross-entry inference",
+		async journalKind => {
+			const { service, db } = fixture([
+				{ document: { ...record, journalKind, canonicalJournalEntryId: 23 }, invoice: null },
+				{ document: { ...record, id: 8, journalKind, canonicalJournalEntryId: 24 }, invoice: null },
+				{ document: { ...record, id: 9, journalKind }, invoice: null },
+			])
+			const line = (
+				entryId: number,
+				accountId: number,
+				accountCode: string,
+				debitAmount: string,
+				creditAmount: string
+			) => ({
+				entryId,
+				accountId,
+				accountCode,
+				accountName: `Company ${accountCode}`,
+				debitAmount,
+				creditAmount,
+			})
+			const firstLines = [
+				line(23, 901, "CUSTOM-CASH", "112.00", "0.00"),
+				line(23, 902, "CUSTOM-REVENUE", "0.00", "100.00"),
+				line(23, 903, "CUSTOM-VAT", "0.00", "12.00"),
+			]
+			const secondLines = [
+				line(24, 904, "CUSTOM-EXPENSE", "50.00", "0.00"),
+				line(24, 901, "CUSTOM-CASH", "0.00", "50.00"),
+			]
+			const accountsQuery = query([...firstLines, ...secondLines])
+			db.select.mockReturnValueOnce(accountsQuery)
+			const { records } = await service.list({ journalKind }, "actor")
+			expect(records[0]?.postedAccounts).toEqual(
+				firstLines.map(({ entryId: _entryId, ...account }) => account)
+			)
+			expect(records[1]?.postedAccounts).toEqual(
+				secondLines.map(({ entryId: _entryId, ...account }) => account)
+			)
+			expect(records[2]?.postedAccounts).toEqual([])
+			expect(db.select).toHaveBeenCalledTimes(4)
+			const filter = new PgDialect().sqlToQuery(accountsQuery.where.mock.calls[0][0])
+			expect(filter.params).toEqual(
+				expect.arrayContaining([company.id, 23, 24, "Posted", "Reversed"])
+			)
+		}
+	)
+
+	it.each(["sales_book", "cash_receipts", "purchases_book", "cash_disbursements"] as const)(
+		"hydrates %s detail with the same saved account identity after reload",
+		async journalKind => {
+			const { service, db } = fixture([
+				{ document: { ...record, journalKind, canonicalJournalEntryId: 23 }, invoice: null },
+			])
+			db.select.mockReturnValueOnce(
+				query([
+					{
+						entryId: 23,
+						accountId: 901,
+						accountCode: "CUSTOM-01",
+						accountName: "Company cash",
+						debitAmount: "100.00",
+						creditAmount: "0.00",
+					},
+				])
+			)
+			const result = await service.get(record.id, "actor")
+			expect(result.postedAccounts).toEqual([
+				{
+					accountId: 901,
+					accountCode: "CUSTOM-01",
+					accountName: "Company cash",
+					debitAmount: "100.00",
+					creditAmount: "0.00",
+				},
+			])
+		}
+	)
+
+	it("does not fabricate posting accounts for legacy book rows", async () => {
+		const { service, db } = fixture([{ document: record, invoice: null }])
+		expect((await service.get(record.id, "actor")).postedAccounts).toEqual([])
+		expect(db.select).toHaveBeenCalledTimes(3)
+	})
+
+	it.each([
+		{ grossAmount: "999.00" },
+		{ vatRate: "0.12" },
+		{ taxTreatment: "tax_exempt" as const },
+		{ documentType: "purchase" as const },
+		{ journalKind: "cash_receipts" as const },
+	])("rejects legacy financial edits %j without changing ledger or book data", async patch => {
+		const { service, db } = fixture([record])
+		await expect(service.update({ id: record.id, ...patch }, "actor")).rejects.toThrow(
+			/no canonical posting/
 		)
-		expect(values.mock.calls[0][0].createdById).toBe("actor")
+		expect(db.update).not.toHaveBeenCalled()
 	})
 
 	it.each([
@@ -157,6 +297,23 @@ describe("looseleaf source register integrity", () => {
 		const { service, db } = fixture([{ ...record, sourceModule: "payments" }])
 		await expect(service.remove(7, "actor")).rejects.toThrow(ConflictException)
 		expect(db.delete).not.toHaveBeenCalled()
+	})
+
+	it("saves legacy reference-only edits without writing account or amount changes", async () => {
+		const { service, db, updateQuery } = fixture([record])
+		updateQuery.returning.mockReturnValueOnce(
+			query([{ ...record, description: "Reference corrected" }])
+		)
+		const updated = await service.update(
+			{ id: record.id, description: "Reference corrected" },
+			"actor"
+		)
+		expect(updated.description).toBe("Reference corrected")
+		expect(updated.postedAccounts).toEqual([])
+		const patch = db.update.mock.results[0]!.value.set.mock.calls[0][0]
+		expect(patch.grossAmount).toBeUndefined()
+		expect(patch.taxTreatment).toBeUndefined()
+		expect(db.insert).not.toHaveBeenCalled()
 	})
 
 	it("a concurrent journal linkage prevents a previously manual row from being edited", async () => {

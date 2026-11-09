@@ -137,3 +137,61 @@ export type TrialBalanceRunDetail = z.infer<typeof TrialBalanceRunDetailSchema>
 export type TrialBalanceLine = z.infer<typeof TrialBalanceLineSchema>
 export type TrialBalanceAnnotation = z.infer<typeof TrialBalanceAnnotationSchema>
 export type TrialBalanceExport = z.infer<typeof TrialBalanceExportSchema>
+
+export const SupportingScheduleInputSchema = z.object({
+	runId: z.number().int().positive(),
+	lineId: z.number().int().positive(),
+})
+const SupportingInvoiceLinkSchema = z.object({
+	kind: z.enum(["sales", "purchase"]),
+	id: z.number().int().positive(),
+	invoiceNo: z.string(),
+	bookSourceId: z.number().int().positive().nullable(),
+})
+export const SupportingScheduleSchema = z.object({
+	runId: z.number().int(),
+	lineId: z.number().int(),
+	accountCode: z.string(),
+	accountName: z.string(),
+	periodStart: DateStringSchema,
+	periodEnd: DateStringSchema,
+	basis: z.enum(["debit", "credit"]),
+	status: z.enum(["reconciled", "mismatch", "unsupported", "no-source-data", "stale"]),
+	controlBalance: MoneyStringSchema,
+	ledgerBalance: MoneyStringSchema,
+	scheduleTotal: MoneyStringSchema.nullable(),
+	difference: MoneyStringSchema.nullable(),
+	issues: z.array(z.string()),
+	parties: z.array(
+		z.object({
+			key: z.string(),
+			name: z.string(),
+			opening: MoneyStringSchema,
+			movement: MoneyStringSchema,
+			closing: MoneyStringSchema,
+		})
+	),
+	invoices: z.array(
+		z.object({
+			invoice: SupportingInvoiceLinkSchema,
+			partyKey: z.string(),
+			partyName: z.string(),
+			opening: MoneyStringSchema,
+			movement: MoneyStringSchema,
+			closing: MoneyStringSchema,
+		})
+	),
+	entries: z.array(
+		z.object({
+			lineId: z.number().int(),
+			entryId: z.number().int(),
+			date: DateStringSchema,
+			referenceNo: z.string(),
+			description: z.string(),
+			debit: MoneyStringSchema,
+			credit: MoneyStringSchema,
+			invoice: SupportingInvoiceLinkSchema.nullable(),
+			sourceSupported: z.boolean(),
+		})
+	),
+})

@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
+import Link from "next/link"
 import {
 	CheckmarkCircle02Icon,
 	Download04Icon,
@@ -53,17 +54,12 @@ import {
 	useTrialBalanceRunQuery,
 	useTrialBalanceRunsQuery,
 } from "@/features/trial-balance/api/use-trial-balance"
+import { reportMoney } from "@/features/trial-balance/components/report-money"
 
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === "trial-balance")!
 const statusOptions = ["all", "generated", "variance", "reviewed", "final"] as const
 
-function money(value: string | number) {
-	return new Intl.NumberFormat("en-PH", {
-		style: "currency",
-		currency: "PHP",
-		minimumFractionDigits: 2,
-	}).format(Number(value || 0))
-}
+const money = (value: string | number) => reportMoney(String(value))
 
 function statusClass(status: string) {
 	if (status === "final" || status === "reviewed")
@@ -270,7 +266,21 @@ export default function TrialBalancePage() {
 						</div>
 					</div>
 
-					{actionError ? <p className="text-destructive mt-3 text-sm">{actionError}</p> : null}
+					{actionError ? (
+						<p role="alert" className="text-destructive mt-3 text-sm">
+							{actionError}
+						</p>
+					) : null}
+					{runsQuery.error || periodsQuery.error ? (
+						<p role="alert" className="text-destructive">
+							{runsQuery.error?.message ?? periodsQuery.error?.message}
+						</p>
+					) : null}
+					{runsQuery.isLoading ? (
+						<p role="status" className="text-muted-foreground">
+							Loading Trial Balance runs…
+						</p>
+					) : null}
 					<div className="mt-4 overflow-x-auto rounded-lg border">
 						<Table>
 							<TableHeader>
@@ -353,9 +363,42 @@ export default function TrialBalancePage() {
 					<DialogHeader>
 						<DialogTitle>{detailQuery.data?.runNo ?? "Trial Balance"}</DialogTitle>
 						<DialogDescription>
-							Posted account balances and source counts for the selected period.
+							All company GL accounts, including zero balances and posted opening/prior-year entries
+							through the selected cutoff. Trial Balance equality does not certify supporting
+							schedules; review account schedules before final reporting.
 						</DialogDescription>
 					</DialogHeader>
+					{detailQuery.isLoading ? <p role="status">Loading Trial Balance…</p> : null}
+					{detailQuery.error ? (
+						<p role="alert" className="text-destructive">
+							{detailQuery.error.message}
+						</p>
+					) : null}
+					{detailQuery.data ? (
+						<div
+							role={detailQuery.data.isBalanced ? "status" : "alert"}
+							className={
+								detailQuery.data.isBalanced
+									? "bg-muted rounded-lg p-3 text-sm"
+									: "border-destructive text-destructive rounded-lg border p-3 text-sm"
+							}
+						>
+							<p className="font-semibold">
+								{detailQuery.data.isBalanced
+									? "Debits equal credits"
+									: "Trial Balance is out of balance"}
+							</p>
+							<p>
+								Debit {money(detailQuery.data.totalDebit)} · Credit{" "}
+								{money(detailQuery.data.totalCredit)} · Difference{" "}
+								{money(detailQuery.data.variance)}
+							</p>
+							<p className="text-muted-foreground text-xs">
+								{detailQuery.data.periodStart} to {detailQuery.data.periodEnd} (Asia/Manila).
+								Beginning balances show their recorded debit/credit side.
+							</p>
+						</div>
+					) : null}
 					<div className="min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain rounded-lg border">
 						<Table sizing="natural">
 							<TableHeader>
@@ -366,6 +409,7 @@ export default function TrialBalancePage() {
 									<TableHead className="text-right">Period Credit</TableHead>
 									<TableHead className="text-right">Ending Debit</TableHead>
 									<TableHead className="text-right">Ending Credit</TableHead>
+									<TableHead>Supporting schedule / invoices</TableHead>
 								</TableRow>
 							</TableHeader>
 							<TableBody>
@@ -375,11 +419,32 @@ export default function TrialBalancePage() {
 											<div className="font-medium">{line.accountCode}</div>
 											<div className="text-muted-foreground text-xs">{line.accountName}</div>
 										</TableCell>
-										<TableCell className="text-right">{money(line.beginningBalance)}</TableCell>
+										<TableCell className="text-right">
+											{money(line.beginningBalance)}{" "}
+											<span className="text-muted-foreground text-xs">
+												{line.beginningBalanceSide === "zero"
+													? ""
+													: line.beginningBalanceSide === "credit"
+														? "Cr"
+														: "Dr"}
+											</span>
+										</TableCell>
 										<TableCell className="text-right">{money(line.periodDebit)}</TableCell>
 										<TableCell className="text-right">{money(line.periodCredit)}</TableCell>
 										<TableCell className="text-right">{money(line.endingDebit)}</TableCell>
 										<TableCell className="text-right">{money(line.endingCredit)}</TableCell>
+										<TableCell>
+											<Link
+												className="text-primary text-sm font-medium underline underline-offset-4"
+												href={{
+													pathname: "/accounting/schedules",
+													query: { runId: detailQuery.data!.id, lineId: line.id },
+												}}
+												aria-label={`View supporting schedule and invoices for ${line.accountCode}`}
+											>
+												View schedule &amp; invoices
+											</Link>
+										</TableCell>
 									</TableRow>
 								))}
 							</TableBody>

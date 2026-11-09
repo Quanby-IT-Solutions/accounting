@@ -7,6 +7,8 @@ import {
 	GenerateTrialBalanceRunSchema,
 	ListTrialBalanceRunsSchema,
 	ReviewTrialBalanceRunSchema,
+	SupportingScheduleInputSchema,
+	SupportingScheduleSchema,
 	TrialBalanceAnnotationSchema,
 	TrialBalanceExportSchema,
 	TrialBalanceRunDetailSchema,
@@ -17,6 +19,15 @@ import {
 const TRIAL_BALANCE_TAG = "Trial Balance"
 
 export const trialBalanceContract = {
+	supportingSchedule: oc
+		.route({
+			method: "GET",
+			path: "/trial-balance/runs/{runId}/lines/{lineId}/supporting-schedule",
+			summary: "Reconcile source-backed supporting schedule at the trial balance cutoff",
+			tags: [TRIAL_BALANCE_TAG],
+		})
+		.input(SupportingScheduleInputSchema)
+		.output(SupportingScheduleSchema),
 	list: oc
 		.route({
 			method: "GET",
