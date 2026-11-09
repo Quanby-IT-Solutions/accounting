@@ -266,15 +266,102 @@ function picker(contextChanges = {}) {
 	}
 }
 
-test("hidden roles and single-client accountants render no picker or error shell and never auto-switch", () => {
-	for (const data of [
-		undefined,
-		directory("hidden", [client("a"), client("b")]),
-		directory("accountant", [client("a")]),
-		directory("firm_admin", []),
-	]) {
-		const app = picker({ directory: data, isLoading: true, error: "List unavailable" })
+test("a missing directory or unavailable current company never renders workspace controls", () => {
+	const invalid = [
+		{ directory: undefined },
+		{ directory: directory("hidden", [client("a")]), companyId: "missing-company" },
+		{ directory: directory("hidden", [], { workspaces: [{ ...home, canEnter: false }] }) },
+		{ directory: directory("hidden", [], { workspaces: [{ ...home, isArchived: true }] }) },
+		{ directory: directory("accountant", [client("a", { canEnter: false })]), companyId: "a" },
+		{ directory: directory("accountant", [client("a", { isArchived: true })]), companyId: "a" },
+	]
+	for (const { directory: data, companyId = "home" } of invalid) {
+		const app = picker({
+			directory: data,
+			identity: { userId: "sample-user", sessionId: "sample-session", companyId },
+			isLoading: true,
+			error: "List unavailable",
+		})
 		assert.equal(app.render(), null)
+		assert.equal(app.switches.length, 0)
+	}
+})
+
+test("hidden and single-workspace contexts expose only the valid current company without enabling the client picker", () => {
+	const ordinary = {
+		...home,
+		id: "ordinary-company",
+		name: "Ordinary Company Inc.",
+		tradeName: "Ordinary Company",
+	}
+	const cases = [
+		{
+			data: directory("hidden", [], {
+				homeCompanyId: ordinary.id,
+				activeCompanyId: ordinary.id,
+				firm: null,
+				workspaces: [ordinary],
+			}),
+			active: ordinary,
+		},
+		{ data: directory("hidden", [client("a"), client("b")]), active: home },
+		{ data: directory("accountant", [client("a")]), active: client("a") },
+		{ data: directory("firm_admin", []), active: home },
+		{
+			data: directory("firm_admin", [client("a"), client("b")], { selectorPolicy: undefined }),
+			active: client("a"),
+		},
+		{
+			data: directory("firm_admin", [client("a"), client("b")], {
+				selectorPolicy: { visible: false, mode: "firm_admin", activeClientCount: 2 },
+			}),
+			active: client("a"),
+		},
+		{
+			data: directory("firm_admin", [client("a"), client("b")], {
+				firm: { id: "foreign-firm", enabled: true },
+			}),
+			active: client("a"),
+		},
+	]
+	for (const { data, active } of cases) {
+		assert.equal(policy.clientWorkspaceSelector(data).visible, false)
+		const app = picker({
+			directory: data,
+			identity: { userId: "sample-user", sessionId: "sample-session", companyId: active.id },
+		})
+		app.render({ compact: true })
+		const trigger = app.find("DialogTrigger")[0].props.render
+		assert.equal(
+			trigger.props["aria-label"],
+			`Open company workspace, current ${active.tradeName || active.name}`
+		)
+		assert.equal(app.find("Dialog")[0].props.open, false)
+		assert.equal(app.switches.length, 0)
+		app.find("Dialog")[0].props.onOpenChange(true)
+		app.render({ compact: true })
+		assert.equal(app.find("Dialog")[0].props.open, true)
+		assert.equal(text(app.find("DialogTitle")[0]), "Company workspace")
+		assert.equal(app.find("CommandInput").length, 0)
+		assert.equal(app.find("Command")[0].props.shouldFilter, false)
+		const choices = app.find("CommandItem")
+		assert.equal(choices.length, 1)
+		assert.ok(choices[0].props.value.startsWith(`${active.id} `))
+		assert.equal(choices[0].props["aria-current"], "true")
+		assert.equal(choices[0].props["data-checked"], true)
+		assert.match(text(choices[0]), /Current/)
+		const content = app.find("DialogContent")[0]
+		assert.match(text(content), new RegExp(active.tradeName || active.name))
+		const footer = elements(
+			content,
+			node => node.type === "Link" && node.props.href === "/accounting/client-workspaces"
+		)[0]
+		assert.equal(text(footer), data.canManage ? "Manage clients" : "View workspaces")
+		for (const other of data.workspaces.filter(workspace => workspace.id !== active.id))
+			assert.ok(!text(content).includes(other.name))
+		choices[0].props.onSelect()
+		app.render({ compact: true })
+		assert.equal(app.find("Dialog")[0].props.open, false)
 		assert.equal(app.switches.length, 0)
 	}
 })

@@ -178,8 +178,10 @@ export function ClientWorkspaceSwitcher({ compact = false }: { compact?: boolean
 	const [search, setSearch] = useState("")
 	const selector = clientWorkspaceSelector(directory)
 	const active = directory?.workspaces.find(workspace => workspace.id === identity.companyId)
-	if (!selector.visible) return null
+	const canChooseClients = selector.visible
+	if (!canChooseClients && (!active?.canEnter || active.isArchived)) return null
 	const activeName = active?.tradeName || active?.name || "Select workspace"
+	const modalTitle = canChooseClients ? "Switch workspace" : "Company workspace"
 	const blocked = isSwitching || isStale
 	function changeOpen(next: boolean) {
 		// Preserve the chooser and any error/search when a cancelled switch resumes.
@@ -200,7 +202,7 @@ export function ClientWorkspaceSwitcher({ compact = false }: { compact?: boolean
 				onSelect={() => {
 					if (blocked) return
 					if (current) changeOpen(false)
-					else void switchTo(workspace)
+					else if (canChooseClients) void switchTo(workspace)
 				}}
 			>
 				<span
@@ -214,15 +216,17 @@ export function ClientWorkspaceSwitcher({ compact = false }: { compact?: boolean
 						{workspace.tradeName || workspace.name}
 					</span>
 					<span className="text-muted-foreground mt-0.5 block text-xs leading-5 break-words whitespace-normal">
-						{workspace.isHome
-							? "Firm workspace"
-							: workspace.tradeName && workspace.tradeName !== workspace.name
-								? workspace.name
-								: workspace.tin
-									? `TIN ${workspace.tin}`
-									: workspace.onboardingFinished
-										? "Client workspace"
-										: "Continue setup"}
+						{!canChooseClients
+							? "Current company"
+							: workspace.isHome
+								? "Firm workspace"
+								: workspace.tradeName && workspace.tradeName !== workspace.name
+									? workspace.name
+									: workspace.tin
+										? `TIN ${workspace.tin}`
+										: workspace.onboardingFinished
+											? "Client workspace"
+											: "Continue setup"}
 					</span>
 				</span>
 				{current ? (
@@ -243,7 +247,7 @@ export function ClientWorkspaceSwitcher({ compact = false }: { compact?: boolean
 							variant="ghost"
 							aria-haspopup="dialog"
 							aria-expanded={expanded && !blocked}
-							aria-label={`Switch workspace, current ${activeName}`}
+							aria-label={`${canChooseClients ? "Switch workspace" : "Open company workspace"}, current ${activeName}`}
 							title={activeName}
 							disabled={blocked}
 							className="border-border/70 bg-muted/20 hover:bg-accent hover:border-border flex h-12 w-full min-w-0 justify-start gap-2.5 rounded-[10px] border px-2.5 text-left shadow-none group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:border-transparent group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:p-0"
@@ -258,9 +262,7 @@ export function ClientWorkspaceSwitcher({ compact = false }: { compact?: boolean
 					</span>
 					<span className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
 						<span className="block truncate text-[13px] leading-5 font-semibold">{activeName}</span>
-						<span className="text-muted-foreground block text-[11px] leading-4">
-							Switch workspace
-						</span>
+						<span className="text-muted-foreground block text-[11px] leading-4">{modalTitle}</span>
 					</span>
 					<HugeiconsIcon
 						icon={UnfoldMoreIcon}
@@ -271,35 +273,52 @@ export function ClientWorkspaceSwitcher({ compact = false }: { compact?: boolean
 				</DialogTrigger>
 				<DialogContent className="flex max-h-[min(640px,calc(100dvh-2rem))] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-xl">
 					<DialogHeader className="border-b px-6 pt-6 pb-4">
-						<DialogTitle className="text-lg font-semibold tracking-tight">
-							Switch workspace
-						</DialogTitle>
+						<DialogTitle className="text-lg font-semibold tracking-tight">{modalTitle}</DialogTitle>
 						<DialogDescription className="text-[13px] leading-5">
-							Choose a company to continue. {selector.clients.length} active{" "}
-							{selector.clients.length === 1 ? "client" : "clients"}{" "}
-							{selector.mode === "firm_admin" ? "managed by your firm" : "assigned to you"}.
+							{canChooseClients ? (
+								<>
+									Choose a company to continue. {selector.clients.length} active{" "}
+									{selector.clients.length === 1 ? "client" : "clients"}{" "}
+									{selector.mode === "firm_admin" ? "managed by your firm" : "assigned to you"}.
+								</>
+							) : (
+								"You are working in this company workspace."
+							)}
 						</DialogDescription>
 					</DialogHeader>
-					<Command className="h-auto min-h-0 flex-1 rounded-none! bg-transparent p-3">
-						<CommandInput
-							aria-label="Search client workspaces"
-							placeholder="Search company name or TIN…"
-							value={search}
-							onValueChange={setSearch}
-						/>
+					<Command
+						shouldFilter={canChooseClients}
+						className="h-auto min-h-0 flex-1 rounded-none! bg-transparent p-3"
+					>
+						{canChooseClients ? (
+							<CommandInput
+								aria-label="Search client workspaces"
+								placeholder="Search company name or TIN…"
+								value={search}
+								onValueChange={setSearch}
+							/>
+						) : null}
 						<CommandList aria-label="Client workspaces" className="max-h-[min(360px,45dvh)] py-2">
-							<CommandEmpty>
-								<p className="font-medium">No matching workspaces</p>
-								<p className="text-muted-foreground mt-1 text-xs">
-									Try another company name or TIN.
-								</p>
-							</CommandEmpty>
-							{selector.home ? (
-								<CommandGroup heading="Your firm">{option(selector.home)}</CommandGroup>
+							{canChooseClients ? (
+								<CommandEmpty>
+									<p className="font-medium">No matching workspaces</p>
+									<p className="text-muted-foreground mt-1 text-xs">
+										Try another company name or TIN.
+									</p>
+								</CommandEmpty>
 							) : null}
-							<CommandGroup heading="Client workspaces">
-								{selector.clients.map(option)}
-							</CommandGroup>
+							{canChooseClients ? (
+								<>
+									{selector.home ? (
+										<CommandGroup heading="Your firm">{option(selector.home)}</CommandGroup>
+									) : null}
+									<CommandGroup heading="Client workspaces">
+										{selector.clients.map(option)}
+									</CommandGroup>
+								</>
+							) : active ? (
+								<CommandGroup heading="Current company">{option(active)}</CommandGroup>
+							) : null}
 						</CommandList>
 					</Command>
 					{isLoading ? (
@@ -330,7 +349,11 @@ export function ClientWorkspaceSwitcher({ compact = false }: { compact?: boolean
 							onClick={() => changeOpen(false)}
 							className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex min-h-9 items-center justify-between gap-3 rounded-lg px-2 text-xs font-medium outline-none focus-visible:ring-2"
 						>
-							{directory?.canManage ? "Manage clients" : "View assigned clients"}
+							{directory?.canManage
+								? "Manage clients"
+								: canChooseClients
+									? "View assigned clients"
+									: "View workspaces"}
 							<HugeiconsIcon
 								icon={ArrowRight01Icon}
 								strokeWidth={1.8}
