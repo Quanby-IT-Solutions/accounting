@@ -368,28 +368,24 @@ export class UsersService {
 				)
 		}
 		if (ids.length)
-			await tx
-				.insert(companyWorkspaceMemberships)
-				.values(
-					ids.map(companyId => ({
-						companyId,
-						userId: target.id,
-						role: "accountant" as const,
-						grantedByUserId: actor.id,
-					}))
-				)
-		await tx
-			.insert(securityEvents)
-			.values({
-				eventType: "account_change",
-				userId: target.id,
-				details: {
-					actorId: actor.id,
-					companyId: actor.companyId,
-					action: "client_workspaces_updated",
-					clientWorkspaceIds: ids,
-				},
-			})
+			await tx.insert(companyWorkspaceMemberships).values(
+				ids.map(companyId => ({
+					companyId,
+					userId: target.id,
+					role: "accountant" as const,
+					grantedByUserId: actor.id,
+				}))
+			)
+		await tx.insert(securityEvents).values({
+			eventType: "account_change",
+			userId: target.id,
+			details: {
+				actorId: actor.id,
+				companyId: actor.companyId,
+				action: "client_workspaces_updated",
+				clientWorkspaceIds: ids,
+			},
+		})
 	}
 
 	private async assertAnotherActiveUserManagementAdmin(
@@ -616,15 +612,14 @@ export class UsersService {
 
 	/** Create an invited account inside the authenticated administrator's company. */
 	async create(createUserDto: CreateUserDto, actorId?: string) {
-		const actor = await (
-			createUserDto.clientWorkspaceIds !== undefined ? requireHomeActor : requireCurrentActor
-		)(actorId)
+		const hasClientAssignments = Boolean(createUserDto.clientWorkspaceIds?.length)
+		const actor = await (hasClientAssignments ? requireHomeActor : requireCurrentActor)(actorId)
 		this.assertCompanyUserInput(actor, createUserDto)
 		const platformAdmin = isPlatformAdministrator(actor.id)
 		const companyId = platformAdmin ? (createUserDto.companyId ?? actor.companyId) : actor.companyId
 		if (!companyId)
 			throw new BadRequestException("Select a company before creating a workspace user.")
-		if (createUserDto.clientWorkspaceIds !== undefined && companyId !== actor.companyId)
+		if (hasClientAssignments && companyId !== actor.companyId)
 			throw new ForbiddenException(
 				"Client assignments are only available for this firm's own staff."
 			)
@@ -676,10 +671,9 @@ export class UsersService {
 
 		const newUser = await this.db
 			.transaction(async tx => {
-				const assignmentFirm =
-					createUserDto.clientWorkspaceIds !== undefined
-						? await this.clientAssignmentFirm(tx, actor)
-						: undefined
+				const assignmentFirm = hasClientAssignments
+					? await this.clientAssignmentFirm(tx, actor)
+					: undefined
 				const [createdUser] = await tx
 					.insert(users)
 					.values({
@@ -734,12 +728,12 @@ export class UsersService {
 				if (!createdUser) {
 					throw new ConflictException("Failed to create user")
 				}
-				if (createUserDto.clientWorkspaceIds !== undefined)
+				if (hasClientAssignments)
 					await this.replaceClientWorkspaces(
 						tx,
 						actor,
 						createdUser,
-						createUserDto.clientWorkspaceIds,
+						createUserDto.clientWorkspaceIds!,
 						assignmentFirm!
 					)
 				await tx.insert(securityEvents).values({

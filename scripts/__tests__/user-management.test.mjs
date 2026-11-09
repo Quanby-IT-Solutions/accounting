@@ -878,6 +878,33 @@ test("create starts unassigned and saves only explicitly chosen active client wo
 	assert.deepEqual(fixture.requests[0].input.clientWorkspaceIds, [alpha.id, beta.id])
 })
 
+for (const unavailable of [{}, { isLoading: true }, { error: "Client directory unavailable." }]) {
+	test(`an account can be created without clients while the directory is ${unavailable.isLoading ? "loading" : unavailable.error ? "unavailable" : "ready"}`, async () => {
+		const fixture = mount({ workspaceState: { directory: firmDirectory([alpha]), ...unavailable } })
+		fixture.openCreate()
+		fixture.fill()
+		assert.match(text(fixture.dialog()), /Client workspaces\s+Optional/)
+		assert.match(text(fixture.dialog()), /can have no assigned clients/)
+		await fixture.save()
+		assert.equal(fixture.requests.length, 1)
+		assert.equal(fixture.requests[0].kind, "create")
+		assert.equal(Object.hasOwn(fixture.requests[0].input, "clientWorkspaceIds"), false)
+	})
+}
+
+test("deselecting all clients permits account creation even if the client directory then fails", async () => {
+	const fixture = mount({ workspaceState: { directory: firmDirectory([alpha]) } })
+	fixture.openCreate()
+	fixture.fill()
+	fixture.toggleClient(alpha.name, true)
+	fixture.toggleClient(alpha.name, false)
+	fixture.workspace.error = "Unable to refresh clients."
+	fixture.render()
+	await fixture.save()
+	assert.equal(fixture.requests.length, 1)
+	assert.equal(Object.hasOwn(fixture.requests[0].input, "clientWorkspaceIds"), false)
+})
+
 test("client search matches legal names, trade names and TIN without changing selections", () => {
 	const fixture = mount({ workspaceState: { directory: firmDirectory([alpha, beta]) } })
 	fixture.openCreate()
@@ -992,7 +1019,7 @@ test("asynchronously loading a sole client never grants it or resets entered acc
 	assert.equal(fixture.client(alpha.name).props.checked, false)
 	assert.equal(fixture.field("name").props.value, "  New Accountant  ")
 	await fixture.save()
-	assert.deepEqual(fixture.requests[0].input.clientWorkspaceIds, [])
+	assert.equal(Object.hasOwn(fixture.requests[0].input, "clientWorkspaceIds"), false)
 })
 
 test("client-context administration cannot assign the firm's clients", async () => {
