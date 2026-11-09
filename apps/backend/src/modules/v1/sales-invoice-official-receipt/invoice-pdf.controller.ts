@@ -38,6 +38,13 @@ const draftSchema = z
 		vatableSales: amount,
 		outputVat: amount,
 		netAmount: amount,
+		calculationComplete: z.boolean().optional(),
+		calculationErrors: z.array(text).max(100).optional(),
+		totalSalesVatInclusive: amount.optional(),
+		lessVat: amount.optional(),
+		amountNetOfVat: amount.optional(),
+		discountBase: amount.optional(),
+		statutoryDiscountAmount: amount.optional(),
 		lineItems: z
 			.array(
 				z.object({
@@ -46,6 +53,10 @@ const draftSchema = z
 					quantity: amount,
 					unitPrice: amount,
 					amount,
+					discountAmount: amount.optional(),
+					vatAmount: amount.optional(),
+					vatInclusive: z.boolean().optional(),
+					calculationComplete: z.boolean().optional(),
 				})
 			)
 			.max(100)
@@ -78,6 +89,13 @@ export class InvoicePdfController {
 				isDraft: true,
 				paymentRecorded: false,
 			} as ReceiptPreviewData
+			if (
+				receipt.calculationComplete === false ||
+				receipt.lineItems?.some(line => line.calculationComplete === false)
+			)
+				throw new BadRequestException(
+					"Complete the invoice quantities, prices and tax treatments before downloading its calculated PDF."
+				)
 			// Authorization occurs before reading any company template or rendering.
 			await this.service.getTemplate(receipt.companyId, "vat_invoice", session.user.id)
 			await this.service.assertInvoiceScope(

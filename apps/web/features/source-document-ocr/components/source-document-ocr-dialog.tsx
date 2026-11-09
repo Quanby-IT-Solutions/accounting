@@ -368,6 +368,26 @@ export function SourceDocumentOcrDialog({
 	const fields = useMemo(() => {
 		return result ? invoiceOcrReviewFields(result, type) : []
 	}, [result, type])
+	const fieldGroups = useMemo(() => {
+		const groups = [
+			{ title: "Invoice details", fields: [] as typeof fields },
+			{
+				title: type === "purchase-invoices" ? "Supplier" : "Customer",
+				fields: [] as typeof fields,
+			},
+			{ title: "Printed amounts", fields: [] as typeof fields },
+		]
+		for (const entry of fields) {
+			const key = entry[0]
+			const group = /customer|vendor|supplier|business_style/.test(key)
+				? 1
+				: /amount|vat|sales|discount|withholding|subtotal/.test(key)
+					? 2
+					: 0
+			groups[group]!.fields.push(entry)
+		}
+		return groups.filter(group => group.fields.length)
+	}, [fields, type])
 	const hasData = !!result && containsOcrData(result)
 	const processingMessage = "Scanning invoice…"
 	const processingDetail = "Reading names, line items, and totals."
@@ -778,7 +798,7 @@ export function SourceDocumentOcrDialog({
 								) : null}
 							</div>
 							<div className="grid items-start gap-5 lg:grid-cols-[minmax(0,.85fr)_minmax(0,1.15fr)]">
-								<div className="min-w-0 space-y-4">
+								<div className={`min-w-0 space-y-4 ${result ? "order-2 lg:order-1" : ""}`}>
 									<div className="bg-muted/30 rounded-xl border p-4">
 										<div className="grid gap-2 sm:flex sm:flex-wrap">
 											<Button
@@ -832,7 +852,7 @@ export function SourceDocumentOcrDialog({
 												/* eslint-disable-next-line @next/next/no-img-element -- local user-selected object URL, never a remote asset */ <img
 													src={previewUrl}
 													alt="Selected invoice for reviewing extracted details"
-													className="max-h-[40dvh] w-full bg-white object-contain sm:max-h-[420px]"
+													className="max-h-52 w-full bg-white object-contain sm:max-h-[420px]"
 												/>
 											) : (
 												<div className="text-muted-foreground p-5 text-sm">
@@ -863,7 +883,7 @@ export function SourceDocumentOcrDialog({
 									)}
 								</div>
 								<div
-									className="min-w-0 space-y-4 wrap-anywhere"
+									className={`min-w-0 space-y-4 wrap-anywhere ${result ? "order-1 lg:order-2" : ""}`}
 									aria-live="polite"
 									aria-busy={isLoading}
 								>
@@ -892,41 +912,30 @@ export function SourceDocumentOcrDialog({
 												</Badge>
 											</div>
 											{result.hasHandwriting ? (
-												<p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
+												<p className="text-muted-foreground text-xs leading-relaxed">
 													Handwriting detected. Check names, dates, quantities and amounts against
 													the photo.
 												</p>
 											) : null}
-											{result.warnings.map(warning => (
-												<p
-													key={warning}
-													className="rounded-lg bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-900 dark:text-amber-200"
-												>
-													{warning}
-												</p>
-											))}
-											<div className="grid gap-3 sm:grid-cols-2">
-												{fields.map(([key, item]) => (
-													<div
-														key={key}
-														className={`min-w-0 rounded-lg border p-3 ${item.source !== "manual" && (item.confidence === null || item.confidence < 90) ? "border-amber-500/40 bg-amber-500/5" : "bg-card"}`}
-													>
-														<Label htmlFor={`ocr-field-${key}`} className="text-xs">
-															{labelForField(key)}
-														</Label>
-														<Input
-															id={`ocr-field-${key}`}
-															value={item.value ?? ""}
-															onChange={event => editField(key, event.target.value)}
-															placeholder="Not detected"
-															className="mt-2 text-sm"
-														/>
-														<p className="text-muted-foreground mt-2 text-[10px]">
-															{confidenceLabel(item)}
-														</p>
-													</div>
-												))}
-											</div>
+											{result.warnings.length ? (
+												<div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
+													<p className="mb-1 font-semibold">Review before applying</p>
+													<p>{result.warnings[0]}</p>
+													{result.warnings.length > 1 ? (
+														<details className="mt-2">
+															<summary className="cursor-pointer font-medium">
+																{result.warnings.length - 1} more review{" "}
+																{result.warnings.length === 2 ? "note" : "notes"}
+															</summary>
+															<ul className="mt-2 space-y-2">
+																{result.warnings.slice(1).map(warning => (
+																	<li key={warning}>{warning}</li>
+																))}
+															</ul>
+														</details>
+													) : null}
+												</div>
+											) : null}
 											{result.tables.map((table, tableIndex) => (
 												<div key={tableIndex} className="overflow-hidden rounded-lg border">
 													<div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
@@ -947,16 +956,18 @@ export function SourceDocumentOcrDialog({
 															</Button>
 														) : null}
 													</div>
-													<div className="max-h-64 max-w-full overflow-auto overscroll-contain">
+													<div className="max-w-full overflow-x-auto overscroll-contain p-3 sm:max-h-80 sm:overflow-auto sm:p-0">
 														<table
 															data-app-table=""
-															className="w-full min-w-[480px] text-left text-xs"
+															className="block w-full min-w-0 text-left text-xs sm:table sm:min-w-[480px]"
 														>
-															<thead className="bg-muted sticky top-0">
+															<thead className="bg-muted sticky top-0 hidden sm:table-header-group">
 																<tr>
 																	{table.headers.map((header, columnIndex) => (
 																		<th key={columnIndex} className="p-2 font-medium">
-																			{header || `Column ${columnIndex + 1}`}
+																			{/^(?:amount|line amount|total amount)$/i.test(header.trim())
+																				? "Scanned amount"
+																				: header || `Column ${columnIndex + 1}`}
 																		</th>
 																	))}
 																	{supportsCamera ? (
@@ -966,11 +977,25 @@ export function SourceDocumentOcrDialog({
 																	) : null}
 																</tr>
 															</thead>
-															<tbody>
+															<tbody className="grid gap-3 sm:table-row-group">
 																{table.rows.map((row, rowIndex) => (
-																	<tr key={rowIndex} className="border-t">
+																	<tr
+																		key={rowIndex}
+																		className="grid grid-cols-2 gap-3 rounded-lg border p-3 sm:table-row sm:rounded-none sm:border-x-0 sm:p-0"
+																		data-ocr-line-card=""
+																	>
 																		{table.headers.map((header, columnIndex) => (
-																			<td key={columnIndex} className="p-1.5">
+																			<td
+																				key={columnIndex}
+																				className={`block min-w-0 p-0 sm:table-cell sm:p-1.5 ${/description|nature|particular|article|service|item/i.test(header) ? "col-span-2" : ""}`}
+																			>
+																				<span className="text-muted-foreground mb-1.5 block text-[11px] font-medium sm:hidden">
+																					{/^(?:amount|line amount|total amount)$/i.test(
+																						header.trim()
+																					)
+																						? "Scanned amount"
+																						: header || `Column ${columnIndex + 1}`}
+																				</span>
 																				{/description|nature|particular|article|service|item/i.test(
 																					header
 																				) ? (
@@ -985,7 +1010,7 @@ export function SourceDocumentOcrDialog({
 																								event.target.value
 																							)
 																						}
-																						className="min-h-16 min-w-52 text-xs"
+																						className="min-h-16 w-full min-w-0 rounded-md text-base sm:min-w-52 sm:text-xs"
 																					/>
 																				) : (
 																					<Input
@@ -999,13 +1024,13 @@ export function SourceDocumentOcrDialog({
 																								event.target.value
 																							)
 																						}
-																						className="h-8 min-w-24 text-xs"
+																						className="h-10 w-full min-w-0 rounded-md text-base sm:h-8 sm:min-w-24 sm:text-xs"
 																					/>
 																				)}
 																			</td>
 																		))}
 																		{supportsCamera ? (
-																			<td className="p-1.5">
+																			<td className="col-span-2 block p-0 text-right sm:table-cell sm:p-1.5">
 																				<Button
 																					type="button"
 																					size="sm"
@@ -1023,6 +1048,40 @@ export function SourceDocumentOcrDialog({
 														</table>
 													</div>
 												</div>
+											))}
+											{fieldGroups.map(group => (
+												<section
+													key={group.title}
+													data-ocr-review-group={group.title}
+													className="overflow-hidden rounded-xl border"
+												>
+													<h4 className="bg-muted/40 border-b px-3 py-2 text-xs font-semibold">
+														{group.title}
+													</h4>
+													<div className="grid grid-cols-2 gap-x-3 gap-y-4 p-3">
+														{group.fields.map(([key, item]) => (
+															<div
+																key={key}
+																className={`min-w-0 space-y-1.5 ${/name|address|invoice_number|description/.test(key) ? "col-span-2" : ""}`}
+															>
+																<Label htmlFor={`ocr-field-${key}`} className="text-xs">
+																	{labelForField(key)}
+																</Label>
+																<Input
+																	id={`ocr-field-${key}`}
+																	value={item.value ?? ""}
+																	onChange={event => editField(key, event.target.value)}
+																	placeholder="Not detected"
+																	autoComplete="off"
+																	className={`h-10 rounded-md text-base sm:h-9 sm:text-sm ${item.source !== "manual" && (item.confidence === null || item.confidence < 90) ? "border-amber-500/50 bg-amber-500/5" : ""}`}
+																/>
+																<p className="text-muted-foreground text-[10px] leading-tight">
+																	{confidenceLabel(item)}
+																</p>
+															</div>
+														))}
+													</div>
+												</section>
 											))}
 											{supportsCamera && !result.tables.length ? (
 												<Button type="button" variant="outline" onClick={() => addLine()}>

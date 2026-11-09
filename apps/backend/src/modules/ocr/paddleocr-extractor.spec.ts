@@ -899,6 +899,115 @@ describe("PaddleOCR invoice extraction", () => {
 		expect(result.fields.total_amount_due?.value).toBe("1,120.00")
 	})
 
+	it("keeps a tall handwritten total out of neighboring blank Add VAT and withholding rows", () => {
+		const result = parsePaddleOcrResult(
+			response([
+				line("Add: VAT", 800, 1000, 180),
+				line("Less: Withholding Tax", 800, 1030, 270),
+				line("TOTAL AMOUNT DUE", 800, 1060, 300),
+				line("2,064.00", 1230, 1052, 180, 0.93, 40),
+			]),
+			"invoices"
+		)
+		expect(result.fields.total_amount_due?.value).toBe("2,064.00")
+		expect(result.fields.additional_vat).toBeUndefined()
+		expect(result.fields.withholding_tax).toBeUndefined()
+	})
+
+	it("does not borrow an amount across another financial label in the same row", () => {
+		const result = parsePaddleOcrResult(
+			response([
+				line("VAT", 100, 1000, 150),
+				line("TOTAL AMOUNT DUE", 600, 1000, 300),
+				line("2,064.00", 1200, 1000, 180),
+			]),
+			"invoices"
+		)
+		expect(result.fields.vat_amount).toBeUndefined()
+		expect(result.fields.total_amount_due?.value).toBe("2,064.00")
+	})
+
+	it("leaves a value between two overlapping financial rows unassigned for review", () => {
+		const result = parsePaddleOcrResult(
+			response([
+				line("Less: Withholding Tax", 800, 1000, 270),
+				line("TOTAL AMOUNT DUE", 800, 1030, 300),
+				line("2,064.00", 1230, 1005, 180, 0.93, 45),
+			]),
+			"invoices"
+		)
+		expect(result.fields.withholding_tax).toBeUndefined()
+		expect(result.fields.total_amount_due).toBeUndefined()
+		expect(result.warnings.join(" ")).toMatch(/ambiguous amounts were left empty/)
+	})
+
+	it("does not borrow a total through an unreadable summary label", () => {
+		const result = parsePaddleOcrResult(
+			response([
+				line("Less: Withholding Tax", 800, 1000, 270),
+				line("T0TAL AM0UNT DUE", 800, 1030, 300),
+				line("2,064.00", 1230, 1022, 180, 0.93, 40),
+			]),
+			"invoices"
+		)
+		expect(result.fields.withholding_tax).toBeUndefined()
+		expect(result.fields.total_amount_due).toBeUndefined()
+	})
+
+	it("does not concatenate separate amount tokens into a financial total", () => {
+		const result = parsePaddleOcrResult(
+			response([line("Total Amount Due: 177 1113", 800, 1000, 600)]),
+			"invoices"
+		)
+		expect(result.fields.total_amount_due).toBeUndefined()
+		expect(result.warnings.join(" ")).toMatch(/could not be identified as an amount/)
+		const grouped = parsePaddleOcrResult(
+			response([line("Total Amount Due: PHP 2 064.00", 800, 1000, 600)]),
+			"invoices"
+		)
+		expect(grouped.fields.total_amount_due?.value).toBe("PHP 2 064.00")
+	})
+
+	it("leaves a merged number spanning price and amount columns blank instead of guessing a huge price", () => {
+		const result = parsePaddleOcrResult(
+			response([
+				line("Description", 100, 500, 350),
+				line("Quantity", 600, 500, 100),
+				line("Unit Price", 900, 500, 160),
+				line("Amount", 1200, 500, 120),
+				line("Chicken", 100, 570, 350),
+				line("6.290", 600, 570, 100),
+				line("1,771,113", 900, 570, 500),
+			]),
+			"invoices"
+		)
+		expect(result.tables[0]?.rows[0]).toEqual(["Chicken", "6.290", "", ""])
+		expect(result.extractedText).toContain("1,771,113")
+		expect(result.warnings.join(" ")).toMatch(/number spans multiple line-item columns/)
+	})
+
+	it("keeps an ambiguous numeric row distinct instead of joining its description to the next item", () => {
+		const result = parsePaddleOcrResult(
+			response([
+				line("Description", 100, 500, 350),
+				line("Quantity", 600, 500, 100),
+				line("Unit Price", 900, 500, 160),
+				line("Amount", 1200, 500, 120),
+				line("Chicken", 100, 570, 350),
+				line("1 771 113", 600, 570, 800),
+				line("Pens", 100, 640, 350),
+				line("2", 600, 640, 60),
+				line("50.00", 900, 640, 160),
+				line("100.00", 1200, 640, 120),
+			]),
+			"invoices"
+		)
+		expect(result.tables[0]?.rows).toEqual([
+			["Chicken", "", "", ""],
+			["Pens", "2", "50.00", "100.00"],
+		])
+	})
+
 	it("preserves uncertain handwriting text without replacing letters with invented digits", () => {
 		const result = parsePaddleOcrResult(
 			response([
@@ -941,6 +1050,24 @@ describe("PaddleOCR invoice extraction", () => {
 		expect(result.fields.vat_exempt_sales?.value).toBe("500.00")
 		expect(result.fields.withholding_tax?.value).toBe("100.00")
 		expect(result.fields.vat_amount).toBeUndefined()
+	})
+
+	it("reads inline printed financial labels with their internal colon without swapping amounts", () => {
+		const result = parsePaddleOcrResult(
+			response([
+				line("Less: VAT: 120.00", 800, 1000, 600),
+				line("Amount: Net of VAT: 1,000.00", 800, 1050, 600),
+				line("Less: Discount: 50.00", 800, 1100, 600),
+				line("Add: VAT: 114.00", 800, 1150, 600),
+				line("Less: Withholding Tax: 20.00", 800, 1200, 600),
+			]),
+			"invoices"
+		)
+		expect(result.fields.less_vat?.value).toBe("120.00")
+		expect(result.fields.amount_net_of_vat?.value).toBe("1,000.00")
+		expect(result.fields.discount_amount?.value).toBe("50.00")
+		expect(result.fields.additional_vat?.value).toBe("114.00")
+		expect(result.fields.withholding_tax?.value).toBe("20.00")
 	})
 
 	it("stops inline values before the next explicit metadata label", () => {

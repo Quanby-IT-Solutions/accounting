@@ -25,6 +25,8 @@ function sourceModule(path) {
 			module,
 			exports: module.exports,
 			require(name) {
+				if (name === "@repo/contracts/invoice-calculation")
+					return sourceModule(resolve(root, "packages/contracts/src/invoice-calculation.ts"))
 				assert.ok(name.startsWith("."), `Unexpected runtime dependency: ${name}`)
 				return sourceModule(resolve(dirname(path), `${name.replace(/\.js$/, "")}.ts`))
 			},

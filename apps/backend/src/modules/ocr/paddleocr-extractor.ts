@@ -329,6 +329,9 @@ const boundaryPatterns = new Map<string, RegExp>()
 function invoiceLabelPattern(label: string) {
 	// Printed titles can lose only the space between their fixed invoice words.
 	// Keep the remaining label separators and the start-of-line anchor explicit.
+	const financialPrefix = /^(less|add|amount) (.+)$/.exec(label)
+	if (financialPrefix)
+		return `${financialPrefix[1]}[\\s._:/-]+${escape(financialPrefix[2]!).replace(/ /g, "[\\s._/-]+")}`
 	return escape(label)
 		.replace(/^(sales|service|purchase) invoice(?= |$)/, "$1[\\s._/-]*invoice")
 		.replace(/ /g, "[\\s._/-]+")
@@ -392,6 +395,14 @@ function cleanValue(value: string, labels: string[]) {
 function isAmount(value: string) {
 	// Keep uncertain OCR glyphs for review, but never accept a date, TIN, or a sentence
 	// merely because it starts with a digit (or an I/O mistaken for a digit).
+	const number = value.trim().replace(/^(?:PHP|USD|₱|\$)\s*/i, "")
+	// Two neighboring amounts are sometimes returned in one box. Spaces are
+	// allowed only as complete thousands groups, never stripped to join cells.
+	if (
+		/\S\s+\S/.test(number) &&
+		!/^[-(]?[0-9OIl?]{1,3}(?:\s+[0-9OIl?]{3})+(?:[.,][0-9OIl?]{1,4})?\)?$/.test(number)
+	)
+		return false
 	return (
 		/\d/.test(value) &&
 		/^(?:(?:PHP|USD|₱|\$)\s*)?[-(]?[0-9OIl?][0-9OIl?,.\s]*\)?$/i.test(value.trim())
@@ -743,6 +754,9 @@ function mergedTableRow(row: TextRow, header: TableHeader) {
 }
 
 function splitNumericCells(line: PositionedLine, header: TableHeader) {
+	// A complete grouped amount such as "1 771 113" cannot safely become
+	// three separate quantity/price/amount cells merely because its box is wide.
+	if (isAmount(line.text)) return undefined
 	const matches = [...line.text.matchAll(new RegExp(tableNumber, "gi"))]
 	if (matches.length < 2) return undefined
 	let end = 0
@@ -764,7 +778,19 @@ function splitNumericCells(line: PositionedLine, header: TableHeader) {
 	return covered.map((cell, index) => ({ column: cell.index, text: matches[index]![0].trim() }))
 }
 
-function tableCells(row: TextRow, header: TableHeader) {
+function ambiguousNumericCell(line: PositionedLine, header: TableHeader) {
+	return (
+		isAmount(line.text) &&
+		header.filter(
+			cell =>
+				numericTableHeaders.has(cell.name) &&
+				cell.line.cx >= line.left &&
+				cell.line.cx <= line.right
+		).length > 1
+	)
+}
+
+function tableCells(row: TextRow, header: TableHeader, warnings?: Set<string>) {
 	const merged = mergedTableRow(row, header)
 	if (merged) return merged
 	const boundaries = header
@@ -775,6 +801,12 @@ function tableCells(row: TextRow, header: TableHeader) {
 		const split = splitNumericCells(line, header)
 		if (split) {
 			for (const cell of split) values[cell.column]!.push(cell.text)
+			continue
+		}
+		if (ambiguousNumericCell(line, header)) {
+			warnings?.add(
+				"A recognized number spans multiple line-item columns. Review the original quantities, unit prices, and amounts; the ambiguous cells were left empty."
+			)
 			continue
 		}
 		// Descriptions commonly extend across most of the table. Their left edge belongs
@@ -914,7 +946,7 @@ function parseTables(
 			// An item named "Service" and its UOM "unit" are legitimate data.
 			// A repeated heading must not contain the row's numeric values.
 			if (tableHeaders(row).length >= 2 && !row.lines.some(line => isAmount(line.text))) break
-			const cells = tableCells(row, header)
+			const cells = tableCells(row, header, warnings)
 			for (const line of row.lines) {
 				consumed.add(line)
 				if (line.confidence < 0.8)
@@ -923,6 +955,17 @@ function parseTables(
 					)
 			}
 			const description = names.indexOf("Description")
+			if (
+				description >= 0 &&
+				cells[description] &&
+				row.lines.some(line => ambiguousNumericCell(line, header))
+			) {
+				if (pendingDescription) cells[description] = `${pendingDescription} ${cells[description]}`
+				pendingDescription = ""
+				table.rows.push(cells)
+				previousBottom = row.bottom
+				continue
+			}
 			if (cells.filter(Boolean).length < 2) {
 				if (description >= 0 && cells[description]) {
 					const next = rows[index + 1]
@@ -1048,6 +1091,94 @@ export function parsePaddleOcrResult(
 			labels.find(label => matchesLabel(line.text, label) || inlineValue(line.text, label)),
 		])
 	)
+	const financialAnchors = lines.filter(line => {
+		const label = longestLabels.get(line)
+		return (
+			!consumed.has(line) &&
+			label &&
+			definitions.some(
+				definition =>
+					/amount|sales|vat|subtotal|discount|withholding/.test(definition.key) &&
+					definition.labels.includes(label)
+			)
+		)
+	})
+	const financialAnnotation = (value: string) =>
+		/^(?:\(?\s*vat\s+(?:inclusive|exclusive)\s*\)?|\[[^\]]*\]|\([^)]*\))$/i.test(value.trim())
+	const ownsFinancialValue = (label: PositionedLine, value: PositionedLine, below = false) => {
+		const adjacent = financialAnchors
+			.filter(
+				anchor =>
+					value.left >= anchor.right - 2 &&
+					Math.abs(value.cy - anchor.cy) <= Math.max(value.height, anchor.height) * 0.8
+			)
+			.sort((a, b) => Math.abs(value.cy - a.cy) - Math.abs(value.cy - b.cy))
+		if (adjacent.length) {
+			const closest = adjacent[0]!
+			if (
+				lines.some(
+					other =>
+						other !== closest &&
+						other !== value &&
+						!consumed.has(other) &&
+						!isAmount(other.text) &&
+						!financialAnnotation(other.text) &&
+						other.left >= closest.left - closest.height &&
+						other.right <= value.left + value.height &&
+						Math.abs(other.cy - value.cy) + Math.min(other.height, closest.height) * 0.25 <
+							Math.abs(closest.cy - value.cy)
+				)
+			) {
+				warnings.add(
+					"A financial amount is beside unreadable or unrecognized text. Review the source before using that amount."
+				)
+				return false
+			}
+			const contenders = adjacent.filter(
+				anchor =>
+					Math.abs(value.cy - anchor.cy) - Math.abs(value.cy - closest.cy) <=
+					Math.min(value.height, anchor.height, closest.height) * 0.25
+			)
+			if (
+				contenders.some(
+					anchor => Math.abs(anchor.cy - closest.cy) > Math.min(anchor.height, closest.height) * 0.6
+				)
+			) {
+				warnings.add(
+					"Multiple values or labels could match a financial summary amount. Review the source; ambiguous amounts were left empty."
+				)
+				return false
+			}
+			// On the same baseline, a preceding label in another summary column
+			// cannot borrow a value past the closer label to its right.
+			return contenders.sort((a, b) => b.right - a.right)[0] === label
+		}
+		if (!below) return false
+		if (
+			lines.some(
+				other =>
+					other !== label &&
+					other !== value &&
+					!consumed.has(other) &&
+					other.top >= label.bottom - 2 &&
+					other.bottom <= value.top + 2 &&
+					other.right >= Math.min(label.left, value.left) &&
+					other.left <= Math.max(label.right, value.right) &&
+					!isAmount(other.text) &&
+					!financialAnnotation(other.text)
+			)
+		)
+			return false
+		const above = financialAnchors
+			.filter(
+				anchor =>
+					anchor.bottom <= value.top + 2 &&
+					value.left >= anchor.left - anchor.height &&
+					value.top - anchor.bottom <= Math.max(anchor.height * 2.5, layout.height * 0.035)
+			)
+			.sort((a, b) => b.top - a.top || b.right - a.right)
+		return above[0] === label
+	}
 	const candidates = new Map<string, Candidate[]>()
 	const add = (key: string, value: string, sources: PositionedLine[], priority: number) => {
 		const clean = cleanValue(value, metadataLabels)
@@ -1213,6 +1344,7 @@ export function parsePaddleOcrResult(
 				}
 				if (!matchesLabel(line.text, label)) continue
 				const row = rows.find(item => item.lines.includes(line))!
+				const monetary = /amount|sales|vat|subtotal|discount|withholding/.test(definition.key)
 				const following: PositionedLine[] = []
 				for (const sibling of row.lines.filter(
 					item => item.left >= line.right - 2 && item !== line
@@ -1226,6 +1358,12 @@ export function parsePaddleOcrResult(
 					following.push(sibling)
 				}
 				if (
+					monetary &&
+					following.length &&
+					!following.some(item => isAmount(item.text) && ownsFinancialValue(line, item))
+				)
+					following.length = 0
+				if (
 					!following.length &&
 					/amount|sales|vat|subtotal|discount|withholding/.test(definition.key)
 				) {
@@ -1235,6 +1373,7 @@ export function parsePaddleOcrResult(
 								item.left >= line.right &&
 								isAmount(item.text) &&
 								!consumed.has(item) &&
+								ownsFinancialValue(line, item) &&
 								Math.abs(item.cy - line.cy) <= Math.max(item.height, line.height) * 0.9
 						)
 						.sort((a, b) => a.left - b.left)[0]
@@ -1248,7 +1387,6 @@ export function parsePaddleOcrResult(
 						label.length + 100
 					)
 				else {
-					const monetary = /amount|sales|vat|subtotal|discount|withholding/.test(definition.key)
 					const nextLabelTop = Math.min(
 						Infinity,
 						...lines
@@ -1273,7 +1411,8 @@ export function parsePaddleOcrResult(
 									: Math.abs(item.left - line.left) <
 										Math.max(line.height * 2, layout.width * 0.025)) &&
 								!isLabel(item.text) &&
-								!consumed.has(item)
+								!consumed.has(item) &&
+								(!monetary || ownsFinancialValue(line, item, true))
 						)
 						.sort(
 							(a, b) => a.top - b.top || Math.abs(a.left - line.left) - Math.abs(b.left - line.left)

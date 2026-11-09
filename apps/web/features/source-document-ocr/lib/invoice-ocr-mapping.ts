@@ -61,10 +61,72 @@ export function invoiceOcrTotals(input: InvoiceOcrInput) {
 	}
 }
 
+export function invoiceOcrSummaryAmounts(input: InvoiceOcrInput) {
+	const amount = (...keys: string[]) => {
+		const parsed = parseInvoiceOcrNumber(invoiceOcrField(input, ...keys))
+		return parsed === null || parsed < 0 ? "" : parsed.toFixed(2)
+	}
+	return {
+		...invoiceOcrTotals(input),
+		// Gross sales cannot stand in for the final amount after discounts and withholding.
+		total: amount("total_amount_due", "total_amount"),
+		totalSales: amount("total_sales_vat_inclusive"),
+		lessVat: amount("less_vat"),
+		netOfVat: amount("amount_net_of_vat"),
+		discount: amount("discount_amount") || amount("sc_pwd_discount"),
+		additionalVat: amount("additional_vat"),
+		withholding: amount("withholding_tax"),
+	}
+}
+
+export function invoiceOcrSummaryDifferences(
+	computed: {
+		isComplete: boolean
+		totalAmountDue: string
+		vatAmount: string
+		totalSalesVatInclusive: string
+		lessVat: string
+		amountNetOfVat: string
+		discountBase: string
+		additionalVat: string
+		withholdingTax: string
+	},
+	source: ReturnType<typeof invoiceOcrSummaryAmounts>
+) {
+	if (!computed.isComplete) return []
+	const comparisons = [
+		["Total amount due", source.total, computed.totalAmountDue],
+		["VAT amount", source.vat, computed.vatAmount],
+		["Total sales", source.totalSales, computed.totalSalesVatInclusive],
+		["Less: VAT", source.lessVat, computed.lessVat],
+		["Net of VAT", source.netOfVat, computed.amountNetOfVat],
+		["Discount", source.discount, computed.discountBase],
+		["Add: VAT", source.additionalVat, computed.additionalVat],
+		["Withholding tax", source.withholding, computed.withholdingTax],
+	] as const
+	return comparisons
+		.filter(([, original, calculated]) => invoiceOcrAmountMismatch(Number(calculated), original))
+		.map(([label, original, calculated]) => ({
+			label,
+			source: original,
+			calculated,
+			difference: (Number(calculated) - Number(original)).toFixed(2),
+		}))
+}
+
 export function invoiceOcrHasUnreadableAmounts(input: InvoiceOcrInput) {
 	return [
 		invoiceOcrField(input, ...INVOICE_OCR_FIELD_ALIASES.total_amount_due),
 		invoiceOcrField(input, ...INVOICE_OCR_FIELD_ALIASES.vat_amount),
+		...[
+			"total_sales_vat_inclusive",
+			"less_vat",
+			"amount_net_of_vat",
+			"sc_pwd_discount",
+			"discount_amount",
+			"additional_vat",
+			"withholding_tax",
+		].map(key => invoiceOcrField(input, key)),
 	].some(value => {
 		if (!value) return false
 		const parsed = parseInvoiceOcrNumber(value)
@@ -83,7 +145,13 @@ export function parseInvoiceOcrNumber(value: string | null | undefined): number 
 	let text = (value ?? "")
 		.trim()
 		.replace(/^(?:PHP|USD|₱|\$)\s*|\s*(?:PHP|USD|₱|\$)$/gi, "")
-		.replace(/\s+/g, "")
+		.trim()
+	// OCR may merge adjacent numeric cells. Only validated thousands groups
+	// permit internal spaces; "177 1113" must not become a price of 1771113.
+	if (/\s/.test(text)) {
+		if (!/^-?\d{1,3}(?:\s+\d{3})+(?:[.,]\d{1,2})?$/.test(text)) return null
+		text = text.replace(/\s+/g, "")
+	}
 	if (!text || !/^-?[\d.,]+$/.test(text)) return null
 	if (text.includes(",") && text.includes(".")) {
 		const decimal = text.lastIndexOf(",") > text.lastIndexOf(".") ? "," : "."
@@ -186,6 +254,7 @@ export function invoiceOcrLines(input: InvoiceOcrInput) {
 		unit: string
 		unitPrice: string
 		taxAmount?: string
+		sourceAmount?: string
 		discountAmount?: string
 		reviewReasons?: string[]
 	}> = []
@@ -261,7 +330,8 @@ export function invoiceOcrLines(input: InvoiceOcrInput) {
 			const quantityAndUnit = /^(\d+(?:[.,]\d+)?)\s*([a-z][a-z .\/-]*)$/i.exec(rawQuantity)
 			const quantity = parseInvoiceOcrNumber(quantityAndUnit?.[1] ?? rawQuantity)
 			const amount = amountColumn >= 0 ? parseInvoiceOcrNumber(row[amountColumn]) : null
-			const price = priceColumn >= 0 ? parseInvoiceOcrNumber(row[priceColumn]) : null
+			const rawPrice = priceColumn >= 0 ? (row[priceColumn]?.trim() ?? "") : ""
+			const price = parseInvoiceOcrNumber(rawPrice)
 			const tax = taxColumn >= 0 ? parseInvoiceOcrNumber(row[taxColumn]) : null
 			const rawDiscount = amountDiscountColumn >= 0 ? (row[amountDiscountColumn]?.trim() ?? "") : ""
 			const percentageInDiscountCell = /%$/.test(rawDiscount)
@@ -285,7 +355,7 @@ export function invoiceOcrLines(input: InvoiceOcrInput) {
 						: null
 			const unitPrice =
 				price ??
-				(!hasDiscount && amount !== null && quantity !== null && quantity > 0
+				(!rawPrice && !hasDiscount && amount !== null && quantity !== null && quantity > 0
 					? amount / quantity
 					: null)
 			const reviewReasons: string[] = []
@@ -323,6 +393,7 @@ export function invoiceOcrLines(input: InvoiceOcrInput) {
 				quantity: quantity === null || quantity <= 0 ? "" : String(quantity),
 				unit: (unitColumn >= 0 ? row[unitColumn]?.trim() : "") || quantityAndUnit?.[2] || "",
 				unitPrice: unitPrice === null || unitPrice < 0 ? "" : unitPrice.toFixed(2),
+				...(amount !== null && amount >= 0 ? { sourceAmount: amount.toFixed(2) } : {}),
 				...(tax !== null && tax >= 0 ? { taxAmount: tax.toFixed(2) } : {}),
 				...(calculatedDiscount !== null ? { discountAmount: calculatedDiscount.toFixed(2) } : {}),
 				...(reviewReasons.length ? { reviewReasons } : {}),

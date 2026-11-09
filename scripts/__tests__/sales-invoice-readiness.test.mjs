@@ -51,6 +51,7 @@ function load(path, imports = {}, globals = {}) {
 					name.endsWith("/finance-summary-strip") ||
 					name.endsWith("/source-document-toolbar") ||
 					name.endsWith("/invoice-pdf-preview") ||
+					name.endsWith("/receipt-document") ||
 					name.endsWith("/source-document-ocr-dialog") ||
 					name.endsWith("/invoice-series-setup")
 				)
@@ -63,10 +64,12 @@ function load(path, imports = {}, globals = {}) {
 }
 
 const ocr = load("apps/web/features/source-document-ocr/lib/invoice-ocr-mapping.ts")
+const calculation = load("packages/contracts/src/invoice-calculation.ts")
 const formModel = load(
 	"apps/web/features/sales-invoice-official-receipt/lib/sales-invoice-form-model.ts",
 	{
 		"../../source-document-ocr/lib/invoice-ocr-mapping": ocr,
+		"@repo/contracts/invoice-calculation": calculation,
 	}
 )
 const template = load("packages/contracts/src/receipt-template.ts")
@@ -265,6 +268,7 @@ async function mount({
 		pagePath,
 		{
 			"react": hooks,
+			"@repo/contracts/invoice-calculation": calculation,
 			"next/navigation": { useRouter: () => router, useSearchParams: () => searchParams },
 			"@/core/lib/app-access": {
 				canAccessAnyCapability: () => true,
@@ -1035,13 +1039,21 @@ test("clear OCR can auto-fill a new invoice while existing draft values require 
 		warnings: [],
 	})
 	assert.equal(page.draft().customerName, "Example buyer")
-	assert.equal(page.draft().salesType, "cash", "selected payment field takes precedence over unselected labels")
+	assert.equal(
+		page.draft().salesType,
+		"cash",
+		"selected payment field takes precedence over unselected labels"
+	)
 	assert.equal(page.draft().transactionDate, "", "ambiguous numeric dates remain for review")
 	assert.equal(page.draft().lineItems[0].description, "Inspection")
 	assert.equal(page.draft().lineItems[0].quantity, "2")
 	assert.equal(page.draft().lineItems[0].unitPrice, "350.00")
 	assert.equal(page.writes.length, 0, "auto-fill cannot save or post the invoice")
-	assert.equal((await page.scanInvoice()).props.autoApply, false, "filled draft requires explicit review")
+	assert.equal(
+		(await page.scanInvoice()).props.autoApply,
+		false,
+		"filled draft requires explicit review"
+	)
 })
 
 test("a saved Non-VAT zero rate remains zero in the real invoice totals model", () => {
@@ -1478,7 +1490,7 @@ for (const taxType of ["vatable", "vat_exempt", "zero_rated", "non_vat", "out_of
 	})
 }
 
-test("PWD exemption overrides a selected vatable config in the draft PDF tax label", async () => {
+test("a complete PWD invoice uses the exempt PDF tax label and removes VAT before discount", async () => {
 	const page = await mount({
 		series: salesSeries,
 		templateSettings: { sellerVatRegistrationType: "vat" },
@@ -1488,6 +1500,9 @@ test("PWD exemption overrides a selected vatable config in the draft PDF tax lab
 		],
 	})
 	await page.create()
+	page.input("invoice-line-0-quantity", "1")
+	page.input("invoice-line-0-unit-price", "112.00")
+	await page.select("invoice-tax-treatment", "vat")
 	const discount = page.nodes().find(node => node.props.id === "invoice-discount-enabled")
 	assert.ok(discount)
 	discount.props.onChange({ target: { checked: true } })
@@ -1495,12 +1510,124 @@ test("PWD exemption overrides a selected vatable config in the draft PDF tax lab
 	await page.flush()
 	await page.select("invoice-tax-treatment", "vat")
 	const receipt = page.preview().props.receipt
+	assert.equal(receipt.calculationComplete, true)
+	assert.equal(receipt.totalAmountDue, 80)
+	assert.equal(receipt.lessVat, 12)
+	assert.equal(receipt.discountBase, 20)
+	assert.equal(receipt.statutoryDiscountAmount, 20)
 	assert.equal(receipt.taxTreatment, "vat_exempt")
 	assert.equal(receipt.sellerVatRegistrationType, "vat")
 	assert.match(
 		template.buildReceiptDocumentMarkup(receipt, template.DEFAULT_RECEIPT_TEMPLATE),
 		/VAT-EXEMPT SALE/
 	)
+})
+
+test("turning PWD discount off restores the original per-line tax and trade discount", async () => {
+	const invoice = {
+		...numberedInvoice,
+		lineItems: [
+			{
+				...numberedInvoice.lineItems[0],
+				unitPrice: "112.00",
+				discountAmount: "11.20",
+				taxConfigId: 15,
+			},
+		],
+	}
+	const page = await mount({
+		series: salesSeries,
+		invoices: [invoice],
+		templateSettings: { sellerVatRegistrationType: "vat" },
+		taxes: [
+			{ id: "15", code: "VAT", name: "VAT", taxType: "vatable", rate: "0.12" },
+			{ id: "16", code: "EXEMPT", name: "Exempt", taxType: "vat_exempt", rate: "0" },
+		],
+	})
+	await page.edit()
+	await page.select("invoice-tax-treatment", "15")
+	const toggle = async enabled => {
+		const discount = page.nodes().find(node => node.props.id === "invoice-discount-enabled")
+		assert.ok(discount)
+		discount.props.onChange({ target: { checked: enabled } })
+		page.render()
+		await page.flush()
+	}
+	await toggle(true)
+	assert.equal(page.draft().lineItems[0].vatExemptionRate, "0.12")
+	assert.equal(page.draft().lineItems[0].preDiscountTaxConfigId, "15")
+	assert.equal(page.draft().lineItems[0].preDiscountAmount, "11.20")
+	assert.equal(page.preview().props.receipt.totalAmountDue, 80)
+	await toggle(false)
+	assert.equal(page.draft().taxConfigId, "")
+	assert.equal(page.draft().lineItems[0].taxConfigId, "15")
+	assert.equal(page.draft().lineItems[0].discountAmount, "11.20")
+	assert.equal(page.draft().lineItems[0].vatExemptionRate, undefined)
+	assert.equal(page.preview().props.receipt.taxTreatment, "vatable")
+	assert.equal(page.preview().props.receipt.totalAmountDue, 100.8)
+	assert.equal(page.writes.length, 0)
+})
+
+test("editable line discount and withholding update the computed summary and survive a draft save", async () => {
+	const invoice = {
+		...numberedInvoice,
+		customerName: "Verified test buyer",
+		lineItems: [{ ...numberedInvoice.lineItems[0], unitPrice: "112.00", taxConfigId: 15 }],
+	}
+	const page = await mount({
+		series: salesSeries,
+		invoices: [invoice],
+		customers: [{ id: "1", name: "Verified test buyer", status: "Active" }],
+		templateSettings: { sellerVatRegistrationType: "vat" },
+		taxes: [{ id: "15", code: "VAT", name: "VAT", taxType: "vatable", rate: "0.12" }],
+		onUpdate: async payload => Object.assign(invoice, payload),
+	})
+	await page.edit()
+	await page.select("invoice-tax-treatment", "15")
+	page.input("invoice-line-0-discount", "11.20")
+	let receipt = page.preview().props.receipt
+	assert.equal(receipt.totalSalesVatInclusive, 112)
+	assert.equal(receipt.lessVat, 12)
+	assert.equal(receipt.amountNetOfVat, 100)
+	assert.equal(receipt.discountBase, 10)
+	assert.equal(receipt.outputVat, 10.8)
+	assert.equal(receipt.netAmount, 100.8)
+	assert.equal(receipt.totalAmountDue, 100.8)
+	page.input("invoice-withholding-tax", "5.00")
+	receipt = page.preview().props.receipt
+	assert.equal(receipt.withholdingTax, 5)
+	assert.equal(receipt.outputVat, 10.8)
+	assert.equal(receipt.netAmount, 100.8)
+	assert.equal(receipt.totalAmountDue, 95.8)
+	await page.submit("Save Changes")
+	const update = page.writes.find(write => write.kind === "update")
+	assert.ok(update, "the ordinary discount and withholding draft can be saved")
+	assert.equal(update.payload.lineItems[0].discountAmount, "11.20")
+	assert.equal(update.payload.withholdingTax, "5.00")
+	assert.equal(update.payload.additionalVat, "0.00")
+	assert.equal(update.payload.scPwdDiscount, "0.00")
+	await page.edit()
+	assert.equal(page.draft().lineItems[0].discountAmount, "11.20")
+	assert.equal(page.draft().withholdingTax, "5.00")
+	assert.equal(page.preview().props.receipt.totalAmountDue, 95.8)
+})
+
+test("PWD without an original tax treatment remains pending rather than guessing VAT exemption", async () => {
+	const page = await mount({
+		series: salesSeries,
+		templateSettings: { sellerVatRegistrationType: "vat" },
+	})
+	await page.create()
+	page.input("invoice-line-0-quantity", "1")
+	page.input("invoice-line-0-unit-price", "112.00")
+	const discount = page.nodes().find(node => node.props.id === "invoice-discount-enabled")
+	discount.props.onChange({ target: { checked: true } })
+	page.render()
+	await page.flush()
+	assert.equal(page.draft().lineItems[0].vatExemptionRate, undefined)
+	assert.ok(page.nodes().some(node => node.props["data-testid"] === "invoice-pending-preview"))
+	assert.equal(page.preview(), undefined)
+	assert.equal(page.writes.length, 0)
 })
 
 for (const sellerVatRegistrationType of ["non_vat", "vat", "unconfigured"]) {
@@ -1564,27 +1691,35 @@ test("NON-VAT invoices offer zero-VAT classifications and fixed selling price", 
 	assert.doesNotMatch(page.text(), /Less: VAT|Add: VAT|Total Sales \(VAT Inclusive\)/)
 })
 
-test("NON-VAT preview never extracts 12% or adds a percentage tax to the invoice", () => {
-	for (const taxes of [[], [{ id: "stale-vat", taxType: "vatable", rate: "0.12" }]]) {
-		const totals = formModel.calculateInvoiceEditorTotals(
-			[
-				formModel.createSalesInvoiceEditorLine({
-					quantity: "1",
-					unitPrice: "1120.00",
-					taxConfigId: "stale-vat",
-					vatInclusive: true,
-				}),
-			],
-			{ scPwdDiscount: "0", withholdingTax: "20", additionalVat: "120" },
-			taxes,
-			0.12,
-			{ taxConfigId: "stale-vat", priceBasis: "inclusive", sellerIsNonVat: true }
-		)
-		assert.equal(totals.vatAmount, "0.00")
-		assert.equal(totals.amountNetOfVat, "1120.00")
-		assert.equal(totals.additionalVat, "0.00")
-		assert.equal(totals.totalAmountDue, "1100.00")
-	}
+test("NON-VAT preview never extracts VAT or adds percentage tax, and rejects a stale VAT selection", () => {
+	const line = formModel.createSalesInvoiceEditorLine({
+		quantity: "1",
+		unitPrice: "1120.00",
+		taxConfigId: "non-vat",
+		vatInclusive: true,
+	})
+	const totals = formModel.calculateInvoiceEditorTotals(
+		[line],
+		{ scPwdDiscount: "0", withholdingTax: "20", additionalVat: "120" },
+		[{ id: "non-vat", taxType: "non_vat", rate: "0" }],
+		0.12,
+		{ taxConfigId: "non-vat", priceBasis: "inclusive", sellerIsNonVat: true }
+	)
+	assert.equal(totals.isComplete, true)
+	assert.equal(totals.vatAmount, "0.00")
+	assert.equal(totals.amountNetOfVat, "1120.00")
+	assert.equal(totals.additionalVat, "0.00")
+	assert.equal(totals.totalAmountDue, "1100.00")
+	const stale = formModel.calculateInvoiceEditorTotals(
+		[{ ...line, taxConfigId: "stale-vat" }],
+		{ scPwdDiscount: "0", withholdingTax: "20", additionalVat: "120" },
+		[{ id: "stale-vat", taxType: "vatable", rate: "0.12" }],
+		0.12,
+		{ taxConfigId: "stale-vat", priceBasis: "inclusive", sellerIsNonVat: true }
+	)
+	assert.equal(stale.isComplete, false)
+	assert.match(stale.errors.join(" "), /NON-VAT seller cannot charge VAT/)
+	assert.equal(stale.totalAmountDue, "")
 })
 
 test("a mixed NON-VAT draft preserves each saved line classification after a settings refresh", async () => {

@@ -9,6 +9,11 @@ import { createHash, randomUUID } from "node:crypto"
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm"
 
 import {
+	calculateInvoiceAmounts,
+	invoiceMoney,
+	parseInvoiceMoneyCents,
+} from "@repo/contracts/invoice-calculation"
+import {
 	cleanReceiptHtml,
 	formatInvoiceNumber,
 	isValidInvoiceNumberDigits,
@@ -109,6 +114,7 @@ type ComputedTotals = {
 	zeroRatedAmount: string
 	outputVatAmount: string
 	netAmount: string
+	statutoryDiscountAmount?: string
 	lines: ComputedLine[]
 }
 
@@ -252,14 +258,40 @@ function computeTotalAmountDue(input: {
 	withholdingTax: string | number
 	additionalVat: string | number
 }) {
-	const enteredAdditionalVat = toNumber(input.additionalVat)
-	return Math.max(
-		toNumber(input.netAmount) -
-			toNumber(input.scPwdDiscount) -
-			toNumber(input.withholdingTax) +
-			enteredAdditionalVat,
-		0
-	).toFixed(2)
+	// netAmount already includes line VAT and every line discount. Header VAT
+	// and statutory discount are display metadata, never another adjustment.
+	const net = parseInvoiceMoneyCents(input.netAmount)
+	const withholding = parseInvoiceMoneyCents(input.withholdingTax ?? "0")
+	if (net !== null && withholding !== null)
+		return invoiceMoney(net > withholding ? net - withholding : 0n)
+	return Math.max(toNumber(input.netAmount) - toNumber(input.withholdingTax), 0).toFixed(2)
+}
+
+function normalizedInvoiceAdjustments(
+	input: { withholdingTax?: string; scPwdDiscount?: string; oscaPwdIdNo?: string },
+	totals: { netAmount: string; outputVatAmount: string; statutoryDiscountAmount?: string }
+) {
+	const withholding = parseInvoiceMoneyCents(input.withholdingTax ?? "0")
+	const sc = parseInvoiceMoneyCents(input.scPwdDiscount ?? "0")
+	if (withholding === null || sc === null)
+		throw new BadRequestException("Enter valid nonnegative withholding and discount amounts.")
+	if (
+		withholding > 0n &&
+		withholding >
+			parseInvoiceMoneyCents(totals.netAmount)! - parseInvoiceMoneyCents(totals.outputVatAmount)!
+	)
+		throw new BadRequestException(
+			"Withholding tax cannot exceed the invoice amount net of VAT and discounts."
+		)
+	if (sc > 0n && !input.oscaPwdIdNo?.trim())
+		throw new BadRequestException(
+			"Verify the eligible discount beneficiary before applying a statutory discount; enter trade discounts on the line items."
+		)
+	return {
+		withholdingTax: invoiceMoney(withholding),
+		scPwdDiscount: totals.statutoryDiscountAmount ?? "0.00",
+		additionalVat: "0.00",
+	}
 }
 
 function derivePaymentStatus(amountPaid: string | number, total: string | number) {
@@ -492,6 +524,7 @@ export class SalesInvoiceOfficialReceiptService {
 					false,
 					input.additionalVat
 				)
+		const adjustments = normalizedInvoiceAdjustments(input, totals)
 		const now = new Date()
 
 		const created = await this.db
@@ -586,11 +619,9 @@ export class SalesInvoiceOfficialReceiptService {
 						zeroRatedAmount: totals.zeroRatedAmount,
 						outputVatAmount: totals.outputVatAmount,
 						netAmount: totals.netAmount,
-						scPwdDiscount: Number(input.scPwdDiscount ?? 0).toFixed(2),
-						withholdingTax: Number(input.withholdingTax ?? 0).toFixed(2),
-						additionalVat: Number(input.additionalVat ?? 0).toFixed(2),
+						...adjustments,
 						amountPaid: "0.00",
-						balanceDue: historical ? "0.00" : totals.netAmount,
+						balanceDue: historical ? "0.00" : computeTotalAmountDue({ ...totals, ...adjustments }),
 						createdAt: now,
 						updatedAt: now,
 					})
@@ -726,6 +757,7 @@ export class SalesInvoiceOfficialReceiptService {
 					false,
 					input.additionalVat
 				)
+		const adjustments = normalizedInvoiceAdjustments(input, totals)
 		const now = new Date()
 
 		await this.db
@@ -790,12 +822,13 @@ export class SalesInvoiceOfficialReceiptService {
 						zeroRatedAmount: totals.zeroRatedAmount,
 						outputVatAmount: totals.outputVatAmount,
 						netAmount: totals.netAmount,
-						scPwdDiscount: Number(input.scPwdDiscount ?? 0).toFixed(2),
-						withholdingTax: Number(input.withholdingTax ?? 0).toFixed(2),
-						additionalVat: Number(input.additionalVat ?? 0).toFixed(2),
+						...adjustments,
 						balanceDue: historical
 							? "0.00"
-							: computeBalanceDue(totals.netAmount, locked.amountPaid),
+							: computeBalanceDue(
+									computeTotalAmountDue({ ...totals, ...adjustments }),
+									locked.amountPaid
+								),
 						updatedAt: now,
 					})
 					.where(eq(salesInvoices.id, input.id))
@@ -1926,6 +1959,10 @@ export class SalesInvoiceOfficialReceiptService {
 	}
 
 	private async assertPostingPreconditions(invoice: SalesInvoiceRow) {
+		if (toNumber(invoice.withholdingTax) > 0)
+			throw new BadRequestException(
+				"Posting blocked: this invoice includes withholding tax. Reconcile the withholding certificate and tax-credit account before posting or collecting payment."
+			)
 		await requireLiveCompanyProfile(invoice.companyId)
 		const [customer, setup] = await Promise.all([
 			invoice.customerId ? this.getCustomer(invoice.customerId) : Promise.resolve(null),
@@ -1952,6 +1989,7 @@ export class SalesInvoiceOfficialReceiptService {
 			unitPrice: string
 			discountAmount?: string
 			taxConfigId?: number
+			vatExemptionRate?: string
 			vatInclusive?: boolean
 		}>,
 		companyId: string,
@@ -2022,7 +2060,7 @@ export class SalesInvoiceOfficialReceiptService {
 			.map(product => product.taxConfigId)
 			.filter((value): value is number => typeof value === "number" && value > 0)
 		const taxIds = Array.from(new Set([...taxIdsFromInput, ...taxIdsFromProducts]))
-		const [taxes, pwdTaxRows] = await Promise.all([
+		const [taxes, pwdTaxRows, pwdVatRows] = await Promise.all([
 			taxIds.length
 				? this.db.select().from(taxConfigurations).where(inArray(taxConfigurations.id, taxIds))
 				: Promise.resolve([]),
@@ -2037,6 +2075,18 @@ export class SalesInvoiceOfficialReceiptService {
 					)
 				)
 				.limit(1),
+			pwdEligible && !sellerIsNonVat
+				? this.db
+						.select()
+						.from(taxConfigurations)
+						.where(
+							and(
+								eq(taxConfigurations.companyId, companyId),
+								eq(taxConfigurations.taxType, "vatable"),
+								eq(taxConfigurations.isActive, true)
+							)
+						)
+				: Promise.resolve([]),
 		])
 		const pwdTax = pwdTaxRows[0]
 		if (pwdEligible && !pwdTax) {
@@ -2044,20 +2094,17 @@ export class SalesInvoiceOfficialReceiptService {
 		}
 		const taxById = new Map([...taxes, ...(pwdTax ? [pwdTax] : [])].map(tax => [tax.id, tax]))
 
-		let grossAmount = 0
-		let discountAmount = 0
-		let vatableAmount = 0
-		let vatExemptAmount = 0
-		let zeroRatedAmount = 0
-		let outputVatAmount = 0
-		let netAmount = 0
+		let grossAmount = 0n
+		let discountAmount = 0n
+		let vatableAmount = 0n
+		let vatExemptAmount = 0n
+		let zeroRatedAmount = 0n
+		let outputVatAmount = 0n
+		let netAmount = 0n
+		let statutoryDiscountAmount = 0n
 
 		const lines: ComputedLine[] = inputLines.map((line, index) => {
-			const quantity = toNumber(line.quantity)
-			const unitPrice = toNumber(line.unitPrice)
-
-			if (quantity <= 0.009) throw new BadRequestException("Line quantity must be positive.")
-			if (unitPrice < 0) throw new BadRequestException("Line unit price cannot be negative.")
+			const quantity = Number(line.quantity)
 
 			const product = line.productServiceId ? productById.get(line.productServiceId) : null
 			if (line.productServiceId && !product) {
@@ -2108,14 +2155,15 @@ export class SalesInvoiceOfficialReceiptService {
 				}
 			}
 
-			const gross = round2(quantity * unitPrice)
-			const discount = pwdEligible ? round2(gross * 0.2) : toNumber(line.discountAmount ?? "0")
-			if (discount < 0) throw new BadRequestException("Line discount cannot be negative.")
-			if (discount - gross > 0.009) {
-				throw new BadRequestException("Line discount cannot exceed gross amount.")
-			}
-			const taxable = round2(gross - discount)
-
+			const originalTax = taxById.get(line.taxConfigId ?? product?.taxConfigId ?? -1)
+			if (
+				pwdEligible &&
+				originalTax &&
+				(originalTax.companyId !== companyId || !originalTax.isActive)
+			)
+				throw new BadRequestException(
+					"The selected original tax configuration is inactive or unavailable."
+				)
 			const taxConfigId = pwdEligible
 				? (pwdTax?.id ?? null)
 				: (line.taxConfigId ?? product?.taxConfigId ?? null)
@@ -2142,34 +2190,51 @@ export class SalesInvoiceOfficialReceiptService {
 			}
 			const vatInclusive = sellerIsNonVat ? false : (line.vatInclusive ?? true)
 
-			const taxRate = tax ? toNumber(tax.rate) : 0
-			let lineVat = 0
-			let lineVatable = 0
-			let lineVatExempt = 0
-			let lineZeroRated = 0
-
-			if (tax?.taxType === "vatable") {
-				if (vatInclusive) {
-					const divisor = 1 + taxRate
-					lineVatable = divisor > 0 ? round2(taxable / divisor) : taxable
-					lineVat = round2(taxable - lineVatable)
-				} else {
-					lineVatable = taxable
-					lineVat = round2(taxable * taxRate)
-				}
-			} else if (tax?.taxType === "zero_rated") {
-				lineZeroRated = taxable
-			} else {
-				lineVatExempt = taxable
-			}
-
-			grossAmount += gross
-			discountAmount += discount
-			vatableAmount += lineVatable
-			vatExemptAmount += lineVatExempt
-			zeroRatedAmount += lineZeroRated
-			outputVatAmount += lineVat
-			netAmount += vatInclusive ? taxable : taxable + lineVat
+			const originalRates = [
+				...new Set(
+					pwdVatRows
+						.filter(row => row.companyId === companyId && row.isActive && row.taxType === "vatable")
+						.map(row => row.rate)
+				),
+			]
+			const suppliedRate = line.vatExemptionRate
+			if (
+				pwdEligible &&
+				!sellerIsNonVat &&
+				suppliedRate !== undefined &&
+				!originalRates.some(rate => Number(rate) === Number(suppliedRate)) &&
+				!(Number(suppliedRate) === 0 && originalTax?.taxType === "vat_exempt")
+			)
+				throw new BadRequestException(
+					"The original VAT rate must match a verified company tax configuration before applying the statutory exemption."
+				)
+			const originalRate =
+				suppliedRate ?? (originalTax?.taxType === "vatable" ? originalTax.rate : undefined)
+			const calculated = calculateInvoiceAmounts({
+				lines: [
+					{
+						quantity: line.quantity,
+						unitPrice: line.unitPrice,
+						discountAmount: line.discountAmount ?? "0",
+						taxType: tax?.taxType ?? "vat_exempt",
+						taxRate: tax?.rate,
+						vatInclusive,
+						vatExemptionRate: originalRate,
+					},
+				],
+				sellerIsNonVat,
+				statutoryDiscountEligible: pwdEligible,
+			})
+			if (!calculated.isComplete) throw new BadRequestException(calculated.errors.join(" "))
+			const result = calculated.lines[0]!
+			grossAmount += parseInvoiceMoneyCents(result.grossAmount)!
+			discountAmount += parseInvoiceMoneyCents(result.discountAmount)!
+			vatableAmount += parseInvoiceMoneyCents(calculated.vatableSales)!
+			vatExemptAmount += parseInvoiceMoneyCents(calculated.vatExemptSales)!
+			zeroRatedAmount += parseInvoiceMoneyCents(calculated.vatZeroRatedSales)!
+			outputVatAmount += parseInvoiceMoneyCents(result.vatAmount)!
+			netAmount += parseInvoiceMoneyCents(calculated.netAmount)!
+			statutoryDiscountAmount += parseInvoiceMoneyCents(calculated.scPwdDiscount)!
 
 			const lineDescription =
 				line.description?.trim() || product?.description || product?.name || `Line ${index + 1}`
@@ -2182,18 +2247,18 @@ export class SalesInvoiceOfficialReceiptService {
 				productServiceId: product?.id ?? line.productServiceId ?? null,
 				unit: line.unit?.trim() || "unit",
 				description: lineDescription,
-				quantity: quantity.toFixed(4),
-				unitPrice: unitPrice.toFixed(2),
-				discountAmount: discount.toFixed(2),
+				quantity: result.quantity,
+				unitPrice: result.unitPrice,
+				discountAmount: result.discountAmount,
 				taxConfigId: taxConfigId ?? null,
 				taxType: tax?.taxType ?? null,
 				vatInclusive,
-				vatAmount: lineVat.toFixed(2),
-				netAmount: taxable.toFixed(2),
-				grossAmount: gross.toFixed(2),
+				vatAmount: result.vatAmount,
+				netAmount: result.netAmount,
+				grossAmount: result.grossAmount,
 				cogsAmount: cogsAmount.toFixed(2),
-				revenueAmount: round2(taxable - (vatInclusive ? lineVat : 0)).toFixed(2),
-				outputVatAmount: lineVat.toFixed(2),
+				revenueAmount: result.revenueAmount,
+				outputVatAmount: result.vatAmount,
 				inventoryReduction: cogsAmount.toFixed(2),
 				salesAccountId: product?.salesAccountId ?? null,
 				inventoryAccountId: product?.inventoryAccountId ?? null,
@@ -2202,15 +2267,30 @@ export class SalesInvoiceOfficialReceiptService {
 			}
 		})
 
+		const enteredVat = parseInvoiceMoneyCents(additionalVat ?? "0")
+		if (
+			[grossAmount, discountAmount, netAmount, outputVatAmount].some(
+				value => value > 9_999_999_999_999_999n
+			)
+		)
+			throw new BadRequestException("The invoice exceeds the supported monetary limit.")
+		if (
+			enteredVat === null ||
+			(enteredVat > 0n && enteredVat !== parseInvoiceMoneyCents(invoiceMoney(outputVatAmount)))
+		)
+			throw new BadRequestException(
+				"VAT is calculated from the invoice lines; remove the separate additional VAT adjustment."
+			)
 		return {
+			statutoryDiscountAmount: invoiceMoney(statutoryDiscountAmount),
 			sellerVatRegistrationType: companyVatRegistrationType(company as CompanyRow),
-			grossAmount: round2(grossAmount).toFixed(2),
-			discountAmount: round2(discountAmount).toFixed(2),
-			vatableAmount: round2(vatableAmount).toFixed(2),
-			vatExemptAmount: round2(vatExemptAmount).toFixed(2),
-			zeroRatedAmount: round2(zeroRatedAmount).toFixed(2),
-			outputVatAmount: round2(outputVatAmount).toFixed(2),
-			netAmount: round2(netAmount).toFixed(2),
+			grossAmount: invoiceMoney(grossAmount),
+			discountAmount: invoiceMoney(discountAmount),
+			vatableAmount: invoiceMoney(vatableAmount),
+			vatExemptAmount: invoiceMoney(vatExemptAmount),
+			zeroRatedAmount: invoiceMoney(zeroRatedAmount),
+			outputVatAmount: invoiceMoney(outputVatAmount),
+			netAmount: invoiceMoney(netAmount),
 			lines,
 		}
 	}

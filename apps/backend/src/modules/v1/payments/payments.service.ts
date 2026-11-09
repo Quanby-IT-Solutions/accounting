@@ -333,6 +333,12 @@ export class PaymentsService {
 			)
 		}
 
+		if (toNumber(invoice.withholdingTax) > 0) {
+			throw new BadRequestException(
+				"Payment blocked: reconcile this invoice's withholding certificate and tax-credit posting before collecting payment."
+			)
+		}
+
 		const effectiveAmount = await this.getEffectiveInvoiceAmount(tx, invoice)
 		const payableBalance = Math.max(round2(effectiveAmount - toNumber(invoice.amountPaid)), 0)
 		if (payableBalance <= 0.009) {

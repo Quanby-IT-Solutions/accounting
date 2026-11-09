@@ -722,3 +722,56 @@ test("uncertain line-item warnings remain visible and travel with an explicitly 
 	assert.deepEqual(Array.from(f.applied[0][0].warnings), [warning])
 	f.unmount()
 })
+
+test("responsive review keeps one editable value per field and preserves missing amounts until reviewed", async () => {
+	const original = result({
+		fields: {
+			customer_name: { value: "CABANOAN", confidence: 75, source: "text" },
+			total_amount_due: { value: "2214", confidence: 95, source: "text" },
+		},
+		tables: [
+			{
+				headers: ["Description", "Quantity", "Unit Price", "Amount"],
+				rows: [["Meat", "", "177", "531"]],
+			},
+		],
+	})
+	const f = fixture({
+		ready: false,
+		response: async () => ({ ok: true, json: async () => original }),
+	})
+	f.render()
+	f.upload()
+	await settle()
+	f.render()
+	assert.equal(
+		elements(f.tree, node => node.props["data-ocr-review-group"] === "Customer").length,
+		1
+	)
+	assert.equal(
+		elements(f.tree, node => node.props["data-ocr-review-group"] === "Printed amounts").length,
+		1
+	)
+	assert.equal(elements(f.tree, node => node.props["data-ocr-line-card"] === "").length, 1)
+	const quantityInputs = elements(
+		f.tree,
+		node => node.props["aria-label"] === "Table 1, row 1, Quantity"
+	)
+	assert.equal(quantityInputs.length, 1, "mobile cards and desktop rows share one editable control")
+	assert.equal(quantityInputs[0].props.value, "", "unread quantity is never presented as zero")
+	quantityInputs[0].props.onChange({ target: { value: "3" } })
+	f.render()
+	const customer = elements(f.tree, node => node.props.id === "ocr-field-customer_name")
+	assert.equal(customer.length, 1)
+	customer[0].props.onChange({ target: { value: "CABANOAN LEONARD" } })
+	f.render()
+	f.press("Use extracted data")
+	assert.equal(f.applied[0][0].tables[0].rows[0][1], "3")
+	assert.equal(f.applied[0][0].fields.customer_name.value, "CABANOAN LEONARD")
+	assert.equal(
+		original.tables[0].rows[0][1],
+		"",
+		"review edits do not mutate the recognized source"
+	)
+	f.unmount()
+})

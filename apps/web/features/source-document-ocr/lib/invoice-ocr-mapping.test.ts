@@ -4,6 +4,7 @@ import test from "node:test"
 import { normalizePurchaseInvoiceOcr } from "../../accounts-payable/lib/purchase-invoice-ocr"
 import {
 	calculateInvoiceEditorTotals,
+	createSalesInvoiceEditorLine,
 	inferInvoiceOcrTax,
 	normalizeSalesInvoiceOcr,
 	reconcileSalesInvoiceOcrCustomer,
@@ -14,6 +15,8 @@ import {
 	invoiceOcrHasUnreadableAmounts,
 	invoiceOcrLineReviewMessages,
 	invoiceOcrLines,
+	invoiceOcrSummaryAmounts,
+	invoiceOcrSummaryDifferences,
 	invoiceOcrTotals,
 	matchInvoiceOcrParty,
 	normalizeInvoiceOcrDate,
@@ -66,8 +69,20 @@ test("table mapping handles reordered columns without reading unit price as unit
 		],
 	})
 	assert.deepEqual(lines, [
-		{ description: "Computer monitor", quantity: "2", unit: "", unitPrice: "500.00" },
-		{ description: "HDMI cable", quantity: "1", unit: "", unitPrice: "250.00" },
+		{
+			description: "Computer monitor",
+			quantity: "2",
+			unit: "",
+			unitPrice: "500.00",
+			sourceAmount: "1000.00",
+		},
+		{
+			description: "HDMI cable",
+			quantity: "1",
+			unit: "",
+			unitPrice: "250.00",
+			sourceAmount: "250.00",
+		},
 	])
 })
 
@@ -726,4 +741,281 @@ test("missing or conflicting invoice and payment headings require confirmation",
 	})
 	assert.equal(conflicting.documentType, null)
 	assert.equal(conflicting.salesType, null)
+})
+
+test("OCR does not join adjacent price and amount cells into a million-peso unit price", () => {
+	assert.equal(parseInvoiceOcrNumber("177 1113"), null)
+	assert.equal(parseInvoiceOcrNumber("177 1,113"), null)
+	assert.equal(parseInvoiceOcrNumber("2 064.00"), 2064)
+	assert.equal(parseInvoiceOcrNumber("₱ 2 064.00"), 2064)
+	const line = normalizeSalesInvoiceOcr({
+		fields: {},
+		tables: [
+			{
+				headers: ["Description", "Qty", "Unit Price", "Amount"],
+				rows: [["Handwritten meat item", "?", "177 1113", "?"]],
+			},
+		],
+	}).lines[0]!
+	assert.equal(line.quantity, "")
+	assert.equal(line.unitPrice, "")
+	const readableAmount = normalizeSalesInvoiceOcr({
+		fields: {},
+		tables: [
+			{
+				headers: ["Description", "Qty", "Unit Price", "Amount"],
+				rows: [["Handwritten meat item", "6.290", "177 1113", "1113"]],
+			},
+		],
+	}).lines[0]!
+	assert.equal(readableAmount.quantity, "6.29")
+	assert.equal(readableAmount.unitPrice, "")
+	assert.equal(readableAmount.sourceAmount, "1113.00")
+	const totals = calculateInvoiceEditorTotals(
+		[line],
+		{
+			scPwdDiscount: "0",
+			withholdingTax: "0",
+			additionalVat: "0",
+		},
+		[],
+		0
+	)
+	assert.equal(totals.isComplete, false)
+	assert.equal(totals.lines[0]?.totalAmount, "")
+	assert.equal(totals.totalAmountDue, "")
+})
+
+const calculationTaxes = [
+	{ id: "vat", taxType: "vatable" as const, rate: "0.12" },
+	{ id: "non-vat", taxType: "non_vat" as const, rate: "0" },
+	{ id: "exempt", taxType: "vat_exempt" as const, rate: "0" },
+]
+const noAdjustments = { scPwdDiscount: "0", withholdingTax: "0", additionalVat: "0" }
+
+function calculatedLine(quantity: string, unitPrice: string, discountAmount = "0") {
+	return createSalesInvoiceEditorLine({ quantity, unitPrice, discountAmount, taxConfigId: "vat" })
+}
+
+test("VAT-inclusive and exclusive entry produce the same economic amount without adding VAT twice", () => {
+	for (const [priceBasis, unitPrice] of [
+		["inclusive", "112"],
+		["exclusive", "100"],
+	] as const) {
+		const totals = calculateInvoiceEditorTotals(
+			[calculatedLine("1", unitPrice)],
+			// A previously populated Add VAT display is never another charge.
+			{ ...noAdjustments, additionalVat: "12" },
+			calculationTaxes,
+			0,
+			{ taxConfigId: "vat", priceBasis }
+		)
+		assert.equal(totals.isComplete, true)
+		assert.equal(totals.totalSalesVatInclusive, "112.00")
+		assert.equal(totals.lessVat, "12.00")
+		assert.equal(totals.amountNetOfVat, "100.00")
+		assert.equal(totals.vatAmount, "12.00")
+		assert.equal(totals.additionalVat, "12.00")
+		assert.equal(totals.netAmount, "112.00")
+		assert.equal(totals.totalAmountDue, "112.00")
+		assert.equal(totals.lines[0]?.totalAmount, "112.00")
+	}
+})
+
+test("VAT-inclusive trade discount removes its VAT portion and is deducted once", () => {
+	const totals = calculateInvoiceEditorTotals(
+		[calculatedLine("2", "112", "22.40")],
+		noAdjustments,
+		calculationTaxes,
+		0,
+		{ taxConfigId: "vat", priceBasis: "inclusive" }
+	)
+	assert.equal(totals.isComplete, true)
+	assert.equal(totals.totalSalesVatInclusive, "224.00")
+	assert.equal(totals.lessVat, "24.00")
+	assert.equal(totals.amountNetOfVat, "200.00")
+	assert.equal(totals.lineDiscount, "22.40")
+	assert.equal(totals.discountBase, "20.00")
+	assert.equal(totals.scPwdDiscount, "0.00")
+	assert.equal(totals.vatableSales, "180.00")
+	assert.equal(totals.vatAmount, "21.60")
+	assert.equal(totals.lines[0]?.totalAmount, "201.60")
+	assert.equal(totals.totalAmountDue, "201.60")
+})
+
+test("NON-VAT discount and eligible PWD discount keep VAT removal distinct from discount", () => {
+	const nonVat = calculateInvoiceEditorTotals(
+		[calculatedLine("2", "100", "20")],
+		noAdjustments,
+		calculationTaxes,
+		0,
+		{ taxConfigId: "non-vat", priceBasis: "inclusive", sellerIsNonVat: true }
+	)
+	assert.equal(nonVat.isComplete, true)
+	assert.equal(nonVat.totalSalesVatInclusive, "200.00")
+	assert.equal(nonVat.discountBase, "20.00")
+	assert.equal(nonVat.lessVat, "0.00")
+	assert.equal(nonVat.vatAmount, "0.00")
+	assert.equal(nonVat.totalAmountDue, "180.00")
+	const pwd = calculateInvoiceEditorTotals(
+		[{ ...calculatedLine("1", "112"), vatExemptionRate: "0.12" }],
+		{ ...noAdjustments, scPwdDiscount: "20", additionalVat: "12" },
+		calculationTaxes,
+		0,
+		{ taxConfigId: "exempt", priceBasis: "inclusive", statutoryDiscountEligible: true }
+	)
+	assert.equal(pwd.isComplete, true)
+	assert.equal(pwd.totalSalesVatInclusive, "112.00")
+	assert.equal(pwd.lessVat, "12.00")
+	assert.equal(pwd.amountNetOfVat, "100.00")
+	assert.equal(pwd.discountBase, "20.00")
+	assert.equal(pwd.scPwdDiscount, "20.00")
+	assert.equal(pwd.lines[0]?.discountAmount, "32.00")
+	assert.equal(pwd.lines[0]?.statutoryDiscount, "20.00")
+	assert.equal(pwd.vatAmount, "0.00")
+	assert.equal(pwd.totalAmountDue, "80.00")
+})
+
+test("withholding reduces cash due without changing sales or output VAT", () => {
+	const totals = calculateInvoiceEditorTotals(
+		[calculatedLine("1", "112")],
+		{ ...noAdjustments, withholdingTax: "2" },
+		calculationTaxes,
+		0,
+		{ taxConfigId: "vat", priceBasis: "inclusive" }
+	)
+	assert.equal(totals.isComplete, true)
+	assert.equal(totals.vatableSales, "100.00")
+	assert.equal(totals.vatAmount, "12.00")
+	assert.equal(totals.netAmount, "112.00")
+	assert.equal(totals.withholdingTax, "2.00")
+	assert.equal(totals.totalAmountDue, "110.00")
+})
+
+test("incomplete or invalid quantity, price and tax never become a zero-value invoice", () => {
+	for (const line of [
+		calculatedLine("", "100"),
+		calculatedLine("0", "100"),
+		calculatedLine("1", ""),
+		calculatedLine("1", "177 1113"),
+		calculatedLine("1", "100", "101"),
+	]) {
+		const totals = calculateInvoiceEditorTotals([line], noAdjustments, calculationTaxes, 0, {
+			taxConfigId: "vat",
+			priceBasis: "inclusive",
+		})
+		assert.equal(totals.isComplete, false)
+		assert.ok(totals.errors.length > 0)
+		assert.equal(totals.totalAmountDue, "")
+		assert.equal(totals.lines[0]?.totalAmount, "")
+	}
+	const missingTax = calculateInvoiceEditorTotals(
+		[calculatedLine("1", "100")],
+		noAdjustments,
+		[],
+		0,
+		{ taxConfigId: "", priceBasis: "inclusive" }
+	)
+	assert.equal(missingTax.isComplete, false)
+	assert.match(missingTax.errors.join(" "), /tax treatment/i)
+	assert.equal(missingTax.totalAmountDue, "")
+})
+
+test("fractional quantity is rounded per line and a handwritten total difference stays visible", () => {
+	const source = invoiceOcrSummaryAmounts({
+		fields: { total_amount_due: { value: "2064.00" } },
+		tables: [],
+	})
+	const totals = calculateInvoiceEditorTotals(
+		[calculatedLine("6.290", "177"), calculatedLine("3", "167"), calculatedLine("3", "150")],
+		noAdjustments,
+		calculationTaxes,
+		0,
+		{ taxConfigId: "non-vat", priceBasis: "exclusive", sellerIsNonVat: true }
+	)
+	assert.equal(totals.isComplete, true)
+	assert.deepEqual(
+		totals.lines.map(line => line.totalAmount),
+		["1113.33", "501.00", "450.00"]
+	)
+	assert.equal(totals.totalAmountDue, "2064.33")
+	assert.deepEqual(invoiceOcrSummaryDifferences(totals, source), [
+		{
+			label: "Total amount due",
+			source: "2064.00",
+			calculated: "2064.33",
+			difference: "0.33",
+		},
+	])
+	assert.equal(Number(totals.lines[0]?.quantity), 6.29)
+	assert.equal(totals.lines[0]?.unitPrice, "177.00")
+})
+
+test("reconciliation checks every detected summary field independently and omits unknown values", () => {
+	const totals = calculateInvoiceEditorTotals(
+		[calculatedLine("2", "112", "22.40")],
+		{ ...noAdjustments, withholdingTax: "2" },
+		calculationTaxes,
+		0,
+		{ taxConfigId: "vat", priceBasis: "inclusive" }
+	)
+	const source = invoiceOcrSummaryAmounts({
+		fields: {
+			total_amount_due: { value: "199.60" },
+			vat_amount: { value: "21.60" },
+			total_sales_vat_inclusive: { value: "224.00" },
+			less_vat: { value: "24.00" },
+			amount_net_of_vat: { value: "200.00" },
+			discount_amount: { value: "20.00" },
+			additional_vat: { value: "21.60" },
+			withholding_tax: { value: "2.00" },
+		},
+		tables: [],
+	})
+	assert.deepEqual(invoiceOcrSummaryDifferences(totals, source), [])
+	for (const [key, label] of [
+		["total", "Total amount due"],
+		["vat", "VAT amount"],
+		["totalSales", "Total sales"],
+		["lessVat", "Less: VAT"],
+		["netOfVat", "Net of VAT"],
+		["discount", "Discount"],
+		["additionalVat", "Add: VAT"],
+		["withholding", "Withholding tax"],
+	] as const) {
+		const differences = invoiceOcrSummaryDifferences(totals, { ...source, [key]: "1.00" })
+		assert.equal(differences.length, 1)
+		assert.equal(differences[0]?.label, label)
+	}
+	const unknown = invoiceOcrSummaryAmounts({
+		fields: { total_amount_due: { value: "199.60" }, additional_vat: { value: "?" } },
+		tables: [],
+	})
+	assert.equal(unknown.additionalVat, "")
+	assert.equal(unknown.withholding, "")
+	assert.deepEqual(invoiceOcrSummaryDifferences(totals, unknown), [])
+	assert.deepEqual(invoiceOcrSummaryDifferences({ ...totals, isComplete: false }, source), [])
+})
+
+test("gross sales never stand in for amount due after discount, and generic discount remains distinct from SC metadata", () => {
+	const totals = calculateInvoiceEditorTotals(
+		[calculatedLine("2", "112", "22.40")],
+		noAdjustments,
+		calculationTaxes,
+		0,
+		{ taxConfigId: "vat", priceBasis: "inclusive" }
+	)
+	const source = invoiceOcrSummaryAmounts({
+		fields: {
+			total_sales_vat_inclusive: { value: "224.00" },
+			discount_amount: { value: "20.00" },
+			sc_pwd_discount: { value: "0.00" },
+		},
+		tables: [],
+	})
+	assert.equal(source.total, "")
+	assert.equal(source.totalSales, "224.00")
+	assert.equal(source.discount, "20.00")
+	assert.equal(totals.totalAmountDue, "201.60")
+	assert.deepEqual(invoiceOcrSummaryDifferences(totals, source), [])
 })

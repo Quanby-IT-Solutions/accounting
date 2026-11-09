@@ -16,6 +16,8 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
+import { calculateRecordedInvoiceSummary } from "@repo/contracts/invoice-calculation"
+
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
@@ -92,6 +94,7 @@ import {
 } from "@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt"
 import { InvoicePdfPreview } from "@/features/sales-invoice-official-receipt/components/invoice-pdf-preview"
 import { InvoiceSeriesSetup } from "@/features/sales-invoice-official-receipt/components/invoice-series-setup"
+import { ReceiptDocument } from "@/features/sales-invoice-official-receipt/components/receipt-document"
 import {
 	normalizeInvoiceNumbering,
 	type InvoiceNumbering,
@@ -119,9 +122,9 @@ import {
 	type SourceDocumentOcrResult,
 } from "@/features/source-document-ocr/components/source-document-ocr-dialog"
 import {
-	invoiceOcrAmountMismatch,
 	invoiceOcrHasUnreadableAmounts,
-	invoiceOcrTotals,
+	invoiceOcrSummaryAmounts,
+	invoiceOcrSummaryDifferences,
 	matchInvoiceOcrParty,
 } from "@/features/source-document-ocr/lib/invoice-ocr-mapping"
 import { useRequestVoidTransactionMutation } from "@/features/void-transactions/api/use-void-transactions"
@@ -743,6 +746,24 @@ function statusClass(status: DisplayInvoiceStatus) {
 	return "bg-muted text-muted-foreground"
 }
 
+function recordedInvoiceSummary(invoice: SalesInvoiceRow | null | undefined) {
+	if (!invoice) return {}
+	return calculateRecordedInvoiceSummary({
+		lines: invoice.lineItems.map(line => ({
+			quantity: line.quantity,
+			unitPrice: line.unitPrice,
+			discountAmount: line.discountAmount,
+			taxType: line.taxType ?? (Number(line.vatAmount) > 0 ? "vatable" : "vat_exempt"),
+			vatInclusive: line.vatInclusive,
+			recordedVatAmount: line.vatAmount,
+		})),
+		netAmount: invoice.netAmount,
+		withholdingTax: invoice.withholdingTax,
+		statutoryDiscountAmount: invoice.scPwdDiscount,
+		statutoryDiscountVerified: Boolean(invoice.oscaPwdIdNo),
+	})
+}
+
 function buildFormFromInvoice(invoice: SalesInvoiceRow): InvoiceFormState {
 	const firstLine = invoice.lineItems[0]
 	return {
@@ -863,9 +884,9 @@ export default function SalesInvoicePage() {
 	const [pendingOcr, setPendingOcr] = useState<SourceDocumentOcrResult | null>(null)
 	const [ocrReview, setOcrReview] = useState<string[]>([])
 	const [ocrSourceReference, setOcrSourceReference] = useState("")
-	const [ocrSourceAmounts, setOcrSourceAmounts] = useState<{ total: string; vat: string } | null>(
-		null
-	)
+	const [ocrSourceAmounts, setOcrSourceAmounts] = useState<ReturnType<
+		typeof invoiceOcrSummaryAmounts
+	> | null>(null)
 	const [ocrNeedsTaxReview, setOcrNeedsTaxReview] = useState(false)
 	const [ocrNeedsSalesTypeReview, setOcrNeedsSalesTypeReview] = useState(false)
 	const [ocrNeedsDocumentTypeReview, setOcrNeedsDocumentTypeReview] = useState(false)
@@ -955,7 +976,7 @@ export default function SalesInvoicePage() {
 		ocrImported.current = true
 		const extracted = normalizeSalesInvoiceOcr(result)
 		const keepCurrent = ocrSession.current.returnToForm
-		const sourceAmounts = invoiceOcrTotals(result)
+		const sourceAmounts = invoiceOcrSummaryAmounts(result)
 		setOcrSourceAmounts(sourceAmounts)
 		setOcrSourceReference(extracted.invoiceNumber)
 		const inferredTax = inferInvoiceOcrTax(extracted.lines, sourceAmounts, result)
@@ -1618,6 +1639,7 @@ export default function SalesInvoicePage() {
 	const selectedPreview =
 		previewData && detailId
 			? ({
+					...recordedInvoiceSummary(detailInvoice),
 					documentNo: previewData.receiptNo || previewData.invoiceNo || "—",
 					documentLabel: previewData.documentLabel || documentTitle.toUpperCase(),
 					companyId: previewData.taxpayerName,
@@ -1705,9 +1727,7 @@ export default function SalesInvoicePage() {
 					netAmount: parseMoney(previewData.summary.grandTotal),
 					scPwdDiscount: parseMoney(previewData.summary.scPwdDiscount),
 					withholdingTax: parseMoney(previewData.summary.withholdingTax),
-					additionalVat:
-						parseMoney(previewData.summary.outputVat) +
-						parseMoney(previewData.summary.additionalVat),
+					additionalVat: parseMoney(previewData.summary.outputVat),
 					totalAmountDue: parseMoney(previewData.summary.totalAmountDue),
 				} satisfies ReceiptPreviewData)
 			: null
@@ -1785,21 +1805,21 @@ export default function SalesInvoicePage() {
 			priceBasis: formState.priceBasis,
 			sellerIsNonVat,
 			historicalRecord: isHistoricalRecord,
+			statutoryDiscountEligible: formState.discountEnabled,
 			recordedVatAmounts: Object.fromEntries(
 				formState.lineItems.map(line => [line.id, line.recordedVatAmount ?? ""])
 			),
 		}
 	)
-	const ocrTotalsMismatch = Boolean(
-		ocrSourceAmounts &&
-		(invoiceOcrAmountMismatch(Number(editorTotals.totalAmountDue), ocrSourceAmounts.total) ||
-			invoiceOcrAmountMismatch(Number(editorTotals.vatAmount), ocrSourceAmounts.vat))
-	)
+	const ocrSummaryDifferences = ocrSourceAmounts
+		? invoiceOcrSummaryDifferences(editorTotals, ocrSourceAmounts)
+		: []
+	const ocrTotalsMismatch = ocrSummaryDifferences.length > 0
 	const quantityValue = Math.max(parseMoney(firstEditorLine.quantity), 0)
 	const unitPriceValue = Math.max(parseMoney(firstEditorLine.unitPrice), 0)
-	const grossPreviewAmount = parseMoney(editorTotals.grossAmount)
+	const grossPreviewAmount = parseMoney(editorTotals.totalSalesVatInclusive)
 	const discountPreviewAmount = parseMoney(editorTotals.lineDiscount)
-	const netPreviewAmount = parseMoney(editorTotals.totalSalesVatInclusive)
+	const netPreviewAmount = parseMoney(editorTotals.netAmount)
 	const outputVatPreviewAmount = parseMoney(editorTotals.vatAmount)
 	const vatablePreviewAmount = parseMoney(editorTotals.vatableSales)
 	const matchingInvoiceSeries =
@@ -1906,18 +1926,18 @@ export default function SalesInvoicePage() {
 		salesType: formState.salesType,
 		paymentRecorded: false,
 		amountPaid: 0,
-		lineItems: formState.lineItems.map(line => ({
+		lineItems: formState.lineItems.map((line, index) => ({
 			unit: line.unit,
 			description: line.description,
 			quantity: Math.max(parseMoney(line.quantity), 0),
 			unitPrice: Math.max(parseMoney(line.unitPrice), 0),
-			amount: Math.max(
-				parseMoney(line.quantity) * parseMoney(line.unitPrice) - parseMoney(line.discountAmount),
-				0
-			),
+			amount: parseMoney(editorTotals.lines[index]?.netAmount),
+			discountAmount: parseMoney(editorTotals.lines[index]?.discountAmount),
+			vatAmount: parseMoney(editorTotals.lines[index]?.vatAmount),
+			vatInclusive: formState.priceBasis === "inclusive",
 		})),
 		description: effectiveItemDescription,
-		quantity: quantityValue || 1,
+		quantity: quantityValue,
 		unitPrice: unitPriceValue,
 		grossAmount: grossPreviewAmount,
 		discountAmount: discountPreviewAmount,
@@ -1932,6 +1952,13 @@ export default function SalesInvoicePage() {
 		withholdingTax: parseMoney(editorTotals.withholdingTax),
 		additionalVat: parseMoney(editorTotals.additionalVat),
 		totalAmountDue: parseMoney(editorTotals.totalAmountDue),
+		calculationComplete: editorTotals.isComplete,
+		calculationErrors: editorTotals.errors,
+		totalSalesVatInclusive: parseMoney(editorTotals.totalSalesVatInclusive),
+		lessVat: parseMoney(editorTotals.lessVat),
+		amountNetOfVat: parseMoney(editorTotals.amountNetOfVat),
+		discountBase: parseMoney(editorTotals.discountBase),
+		statutoryDiscountAmount: parseMoney(editorTotals.scPwdDiscount),
 	}
 	const invoiceSettingsError =
 		issuingScopeError ||
@@ -2154,27 +2181,7 @@ export default function SalesInvoicePage() {
 					lineItems: prev.lineItems.map(line => ({ ...line, taxConfigId: value })),
 				}
 			}
-			if (key === "oscaPwdIdNo") {
-				const hasPwdId = value.trim().length > 0
-				const pwdTax = setupOptions.taxes.find(tax => tax.taxType === "vat_exempt")
-				const lineItems = prev.lineItems.map(line => {
-					const gross = Math.max(parseMoney(line.quantity) * parseMoney(line.unitPrice), 0)
-					return {
-						...line,
-						discountAmount: hasPwdId ? (gross * 0.2).toFixed(2) : "0.00",
-						taxConfigId: hasPwdId && pwdTax ? pwdTax.id : prev.taxConfigId || line.taxConfigId,
-					}
-				})
-				return {
-					...prev,
-					oscaPwdIdNo: value,
-					taxConfigId: hasPwdId ? (pwdTax?.id ?? prev.taxConfigId) : prev.taxConfigId,
-					lineItems,
-					scPwdDiscount: hasPwdId
-						? lineItems.reduce((sum, line) => sum + parseMoney(line.discountAmount), 0).toFixed(2)
-						: "0.00",
-				}
-			}
+			if (key === "oscaPwdIdNo") return { ...prev, oscaPwdIdNo: value }
 			if (key === "productServiceId") {
 				const item = setupOptions.items.find(option => option.id === value)
 				return {
@@ -2334,6 +2341,10 @@ export default function SalesInvoicePage() {
 			throw new Error("Review and select Cash Sales or Charge Sales before saving.")
 		if (ocrTotalsMismatch)
 			throw new Error("Match the invoice total and VAT to the source document before saving.")
+		if (!editorTotals.isComplete)
+			throw new Error(
+				editorTotals.errors[0] || "Complete the line items before saving the invoice."
+			)
 		if (
 			ocrNeedsTaxReview &&
 			!formState.taxConfigId &&
@@ -2399,7 +2410,10 @@ export default function SalesInvoicePage() {
 				unitPrice: isLedgerExtract
 					? (Number(line.quantity) * Number(line.unitPrice)).toFixed(2)
 					: line.unitPrice,
-				discountAmount: line.discountAmount || "0.00",
+				discountAmount: formState.discountEnabled
+					? (editorTotals.lines[index]?.discountAmount ?? "")
+					: line.discountAmount || "0.00",
+				vatExemptionRate: formState.discountEnabled ? line.vatExemptionRate : undefined,
 				historicalTaxType: isHistoricalRecord
 					? HISTORICAL_TAX_OPTIONS.find(tax => tax.id === effectiveTaxId)?.taxType
 					: undefined,
@@ -2468,9 +2482,9 @@ export default function SalesInvoicePage() {
 				? formState.discountCardAddress.trim() || undefined
 				: undefined,
 			cardholderSignature: formState.cardholderSignature.trim() || undefined,
-			scPwdDiscount: formState.scPwdDiscount || "0.00",
+			scPwdDiscount: formState.discountEnabled ? editorTotals.scPwdDiscount : "0.00",
 			withholdingTax: formState.withholdingTax || "0.00",
-			additionalVat: sellerIsNonVat ? "0.00" : formState.additionalVat || "0.00",
+			additionalVat: "0.00",
 			notes: manualNotes || undefined,
 			lineItems,
 		}
@@ -2587,6 +2601,7 @@ export default function SalesInvoicePage() {
 		const treatments = [...new Set(invoice.lineItems.map(line => line.taxType).filter(Boolean))]
 
 		return {
+			...recordedInvoiceSummary(invoice),
 			documentNo: invoiceNumber(invoice),
 			documentLabel: invoice.documentLabel ?? documentTitle.toUpperCase(),
 			companyId: invoice.companyId,
@@ -2639,7 +2654,7 @@ export default function SalesInvoicePage() {
 			netAmount: parseMoney(invoice.netAmount),
 			scPwdDiscount: parseMoney(invoice.scPwdDiscount),
 			withholdingTax: parseMoney(invoice.withholdingTax),
-			additionalVat: parseMoney(invoice.additionalVat),
+			additionalVat: parseMoney(invoice.outputVatAmount),
 			totalAmountDue: parseMoney(invoice.totalAmountDue),
 		}
 	}
@@ -3069,7 +3084,7 @@ export default function SalesInvoicePage() {
 
 				<Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
 					<DialogContent className="flex h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] min-h-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-7xl">
-						<DialogHeader className="max-h-[35dvh] shrink-0 overflow-y-auto border-b px-4 py-3 pr-10 sm:px-6 sm:py-4 sm:pr-10">
+						<DialogHeader className="shrink-0 border-b px-4 py-3 pr-10 text-left sm:px-6 sm:py-4 sm:pr-10">
 							<DialogTitle>
 								{isHistoricalRecord
 									? `${formMode === "edit" ? "Edit" : "Create"} Historical Record`
@@ -3087,47 +3102,109 @@ export default function SalesInvoicePage() {
 							<Button
 								type="button"
 								variant="outline"
-								className="mt-3 w-fit"
+								className="mt-2 h-8 w-fit rounded-md text-xs sm:h-9 sm:text-sm"
 								onClick={openInvoiceOcr}
 							>
 								Upload or scan invoice
 							</Button>
-							{ocrReview.length ? (
-								<p role="status" className="text-muted-foreground mt-2 text-xs">
-									{ocrReview.join(" ")}
-								</p>
-							) : null}
-							{ocrSourceAmounts && (ocrSourceAmounts.total || ocrSourceAmounts.vat) ? (
-								<div
-									role={ocrTotalsMismatch ? "alert" : "status"}
-									className="mt-2 rounded-md border px-3 py-2 text-xs"
-								>
-									<p>
-										Source total:{" "}
-										{ocrSourceAmounts.total
-											? formatCurrency(ocrSourceAmounts.total)
-											: "Not detected"}{" "}
-										· Source VAT:{" "}
-										{ocrSourceAmounts.vat ? formatCurrency(ocrSourceAmounts.vat) : "Not detected"}
-									</p>
-									<p
-										className={
-											ocrTotalsMismatch ? "text-destructive mt-1" : "text-muted-foreground mt-1"
-										}
-									>
-										Form total: {formatCurrency(editorTotals.totalAmountDue)} · VAT:{" "}
-										{formatCurrency(editorTotals.vatAmount)}.{" "}
-										{ocrTotalsMismatch
-											? "Review line amounts, price basis and tax treatment to match the source before saving."
-											: "Amounts match the recognized source values."}
-									</p>
-								</div>
-							) : null}
 						</DialogHeader>
 
 						<div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4 sm:px-6 xl:overflow-hidden">
 							<div className="grid min-w-0 gap-6 xl:h-full xl:min-h-0 xl:grid-cols-[minmax(0,3fr)_minmax(420px,2fr)]">
 								<div className="min-w-0 space-y-5 xl:min-h-0 xl:overflow-y-auto xl:pr-2">
+									{ocrReview.length ? (
+										<p
+											role="status"
+											className="text-muted-foreground bg-muted/20 rounded-lg border p-3 text-xs leading-relaxed"
+										>
+											{ocrReview.join(" ")}
+										</p>
+									) : null}
+									{ocrSourceAmounts && Object.values(ocrSourceAmounts).some(Boolean) ? (
+										<section
+											role={editorTotals.isComplete && ocrTotalsMismatch ? "alert" : "status"}
+											className="overflow-hidden rounded-xl border text-xs"
+											data-testid="invoice-source-comparison"
+										>
+											<div className="bg-muted/30 border-b px-3 py-2 font-semibold">
+												Compare with scanned invoice
+											</div>
+											<div className="divide-y">
+												<div className="text-muted-foreground grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2 px-3 py-2 text-[11px] font-medium">
+													<span>Amount</span>
+													<span className="text-right">Recognized source</span>
+													<span className="text-right">Calculated invoice</span>
+												</div>
+												{(
+													[
+														[
+															"Total sales",
+															ocrSourceAmounts.totalSales,
+															editorTotals.totalSalesVatInclusive,
+														],
+														["Less: VAT", ocrSourceAmounts.lessVat, editorTotals.lessVat],
+														["Net of VAT", ocrSourceAmounts.netOfVat, editorTotals.amountNetOfVat],
+														["Discount", ocrSourceAmounts.discount, editorTotals.discountBase],
+														[
+															"Add: VAT",
+															ocrSourceAmounts.additionalVat,
+															editorTotals.additionalVat,
+														],
+														["VAT amount", ocrSourceAmounts.vat, editorTotals.vatAmount],
+														[
+															"Withholding tax",
+															ocrSourceAmounts.withholding,
+															editorTotals.withholdingTax,
+														],
+														[
+															"Total amount due",
+															ocrSourceAmounts.total,
+															editorTotals.totalAmountDue,
+														],
+													] as const
+												)
+													.filter(([, source]) => source !== "")
+													.map(([label, source, calculated]) => {
+														const difference = ocrSummaryDifferences.find(
+															item => item.label === label
+														)
+														return (
+															<div
+																key={label}
+																className={`grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] items-start gap-2 px-3 py-2.5 ${difference ? "bg-amber-500/5" : ""}`}
+															>
+																<div>
+																	<span className="font-medium">{label}</span>
+																	{difference ? (
+																		<p className="mt-1 text-[10px] text-amber-900 dark:text-amber-200">
+																			Difference: {Number(difference.difference) > 0 ? "+" : ""}
+																			{formatCurrency(difference.difference)}
+																		</p>
+																	) : null}
+																</div>
+																<span className="text-right tabular-nums">
+																	{formatCurrency(source)}
+																</span>
+																<span
+																	className={`text-right tabular-nums ${label === "Total amount due" ? "font-semibold" : ""}`}
+																>
+																	{editorTotals.isComplete ? formatCurrency(calculated) : "—"}
+																</span>
+															</div>
+														)
+													})}
+											</div>
+											<p
+												className={`border-t px-3 py-2 leading-relaxed ${!editorTotals.isComplete ? "text-muted-foreground bg-muted/20" : ocrTotalsMismatch ? "bg-amber-500/5 text-amber-900 dark:text-amber-200" : "bg-emerald-500/5 text-emerald-800 dark:text-emerald-200"}`}
+											>
+												{!editorTotals.isComplete
+													? "Complete the quantities, prices and tax treatment to compare totals."
+													: ocrTotalsMismatch
+														? "Totals differ. Review line amounts, price basis and tax treatment against the original invoice."
+														: "Calculated totals match the recognized source values. Verify the scan against your original invoice."}
+											</p>
+										</section>
+									) : null}
 									<section className="space-y-4 rounded-md border p-4">
 										<div className="flex items-center justify-between gap-3">
 											<div className="text-sm font-semibold">
@@ -3562,34 +3639,42 @@ export default function SalesInvoicePage() {
 																tax => tax.taxType === "vat_exempt"
 															)
 															const lineItems = prev.lineItems.map(line => {
-																const gross = Math.max(
-																	parseMoney(line.quantity) * parseMoney(line.unitPrice),
-																	0
+																if (!enabled)
+																	return {
+																		...line,
+																		taxConfigId: line.preDiscountTaxConfigId ?? "",
+																		discountAmount: line.preDiscountAmount ?? "0.00",
+																		vatExemptionRate: undefined,
+																		preDiscountTaxConfigId: undefined,
+																		preDiscountAmount: undefined,
+																	}
+																const originalTaxId = prev.taxConfigId || line.taxConfigId
+																const originalTax = setupOptions.taxes.find(
+																	tax => tax.id === originalTaxId
 																)
 																return {
 																	...line,
-																	discountAmount: enabled ? (gross * 0.2).toFixed(2) : "0.00",
-																	taxConfigId: enabled
-																		? (pwdTax?.id ?? line.taxConfigId)
-																		: prev.taxConfigId || line.taxConfigId,
+																	preDiscountTaxConfigId: originalTaxId,
+																	preDiscountAmount: line.discountAmount,
+																	vatExemptionRate:
+																		sellerIsNonVat || prev.priceBasis !== "inclusive"
+																			? "0"
+																			: originalTax?.taxType === "vatable"
+																				? originalTax.rate
+																				: originalTax
+																					? "0"
+																					: undefined,
+																	discountAmount: "0.00",
+																	taxConfigId: pwdTax?.id ?? line.taxConfigId,
 																}
 															})
 															return {
 																...prev,
 																discountEnabled: enabled,
-																taxConfigId: enabled
-																	? (pwdTax?.id ?? prev.taxConfigId)
-																	: prev.taxConfigId,
+																taxConfigId: enabled ? (pwdTax?.id ?? prev.taxConfigId) : "",
 																lineItems,
 																oscaPwdIdNo: enabled ? prev.discountCardNumber : "",
-																scPwdDiscount: enabled
-																	? lineItems
-																			.reduce(
-																				(sum, line) => sum + parseMoney(line.discountAmount),
-																				0
-																			)
-																			.toFixed(2)
-																	: "0.00",
+																scPwdDiscount: "0.00",
 																...(enabled
 																	? {}
 																	: {
@@ -3704,7 +3789,7 @@ export default function SalesInvoicePage() {
 											))}
 										</section>
 									) : (
-										<section className="space-y-4 rounded-md border p-4">
+										<section className="space-y-4 rounded-xl border p-3 sm:p-4">
 											<div className="flex flex-wrap items-center justify-between gap-3">
 												<div className="text-sm font-semibold">
 													{formState.documentType === "service_invoice"
@@ -3716,7 +3801,19 @@ export default function SalesInvoicePage() {
 													Add line item
 												</Button>
 											</div>
-											<div className="rounded-md border" data-testid="sales-invoice-editor-table">
+											<p className="text-muted-foreground text-xs">
+												Enter the quantity and unit price for each item. Amounts and invoice totals
+												update as you edit.
+												{!sellerIsNonVat
+													? formState.priceBasis === "inclusive"
+														? " Line amounts include VAT."
+														: " Line amounts exclude VAT; VAT is added in the summary."
+													: " No VAT is charged."}
+											</p>
+											<div
+												className="overflow-hidden rounded-xl border"
+												data-testid="sales-invoice-editor-table"
+											>
 												<Table sizing="natural" className="block w-full">
 													<TableHeader className="hidden">
 														<TableRow>
@@ -3736,19 +3833,9 @@ export default function SalesInvoicePage() {
 													</TableHeader>
 													<TableBody className="block">
 														{formState.lineItems.map((line, index) => {
-															const taxableLineAmount = Math.max(
-																parseMoney(line.quantity) * parseMoney(line.unitPrice) -
-																	parseMoney(line.discountAmount),
-																0
-															)
-															const lineTax = setupOptions.taxes.find(
-																tax => tax.id === (formState.taxConfigId || line.taxConfigId)
-															)
-															const lineAmount =
-																formState.priceBasis === "exclusive" &&
-																lineTax?.taxType === "vatable"
-																	? taxableLineAmount * (1 + parseMoney(lineTax.rate))
-																	: taxableLineAmount
+															const lineAmount = editorTotals.lines[index]?.netAmount
+															const hasReadableAmounts =
+																editorTotals.lines[index]?.isComplete === true
 															const documentItems = setupOptions.items.filter(item => {
 																if (!itemMatchesDocumentType(item, formState.documentType))
 																	return false
@@ -3766,7 +3853,7 @@ export default function SalesInvoicePage() {
 																<TableRow
 																	key={line.id}
 																	data-testid="sales-invoice-line"
-																	className="grid grid-cols-2 gap-2 border-b p-2 last:border-b-0"
+																	className="grid min-w-0 grid-cols-2 gap-3 border-b p-3 last:border-b-0 sm:p-4"
 																>
 																	<TableCell className="order-2 block p-0 align-top">
 																		<div className="text-muted-foreground mb-1 text-xs font-medium">
@@ -3779,6 +3866,9 @@ export default function SalesInvoicePage() {
 																			min="0.0001"
 																			step="0.0001"
 																			value={line.quantity}
+																			placeholder="Enter quantity"
+																			aria-invalid={line.quantity.trim() === ""}
+																			className={`h-10 rounded-md text-base sm:h-9 sm:text-sm ${line.quantity.trim() === "" ? "border-amber-500/60 bg-amber-500/5" : ""}`}
 																			onChange={event =>
 																				updateLine(line.id, "quantity", event.target.value)
 																			}
@@ -3943,17 +4033,109 @@ export default function SalesInvoicePage() {
 																			min="0"
 																			step="0.01"
 																			value={line.unitPrice}
+																			placeholder="Enter price"
+																			aria-invalid={line.unitPrice.trim() === ""}
 																			onChange={event =>
 																				updateLine(line.id, "unitPrice", event.target.value)
 																			}
-																			className="text-right tabular-nums"
+																			className={`h-10 rounded-md text-right text-base tabular-nums sm:h-9 sm:text-sm ${line.unitPrice.trim() === "" ? "border-amber-500/60 bg-amber-500/5" : ""}`}
 																		/>
+																		<div className="mt-3 space-y-1.5">
+																			<Label
+																				htmlFor={`invoice-line-${index}-discount`}
+																				className="text-muted-foreground text-xs font-medium"
+																			>
+																				{formState.discountEnabled
+																					? "SC/PWD discount (automatic)"
+																					: "Line discount"}
+																			</Label>
+																			<Input
+																				id={`invoice-line-${index}-discount`}
+																				aria-label={`Discount line ${index + 1}`}
+																				type="number"
+																				min="0"
+																				step="0.01"
+																				value={
+																					formState.discountEnabled
+																						? (editorTotals.lines[index]?.statutoryDiscount ?? "")
+																						: line.discountAmount
+																				}
+																				disabled={formState.discountEnabled}
+																				onChange={event =>
+																					updateLine(line.id, "discountAmount", event.target.value)
+																				}
+																				className="h-10 rounded-md text-right text-base tabular-nums sm:h-9 sm:text-sm"
+																			/>
+																		</div>
 																	</TableCell>
 																	<TableCell className="order-5 block p-0 text-right align-middle font-medium tabular-nums">
 																		<div className="text-muted-foreground mb-1 text-xs font-medium">
-																			Amount
+																			Calculated amount
 																		</div>
-																		{formatReceiptCurrency(lineAmount)}
+																		<div
+																			className={
+																				hasReadableAmounts
+																					? "text-primary text-base font-semibold"
+																					: "text-amber-800 dark:text-amber-200"
+																			}
+																		>
+																			{hasReadableAmounts
+																				? formatReceiptCurrency(lineAmount!)
+																				: "Complete this line"}
+																		</div>
+																		{line.sourceAmount ? (
+																			<div
+																				className="text-muted-foreground mt-1 space-y-1 text-[11px] font-normal"
+																				data-testid={`invoice-line-${index}-source-amount`}
+																			>
+																				<p>
+																					Scanned amount: {formatReceiptCurrency(line.sourceAmount)}
+																				</p>
+																				{hasReadableAmounts &&
+																				Math.abs(
+																					Number(editorTotals.lines[index]?.netAmount) -
+																						Number(line.sourceAmount)
+																				) > 0.01 ? (
+																					<p className="text-amber-800 dark:text-amber-200">
+																						Difference:{" "}
+																						{formatReceiptCurrency(
+																							(
+																								Number(editorTotals.lines[index]?.netAmount) -
+																								Number(line.sourceAmount)
+																							).toFixed(2)
+																						)}
+																						. Check the printed tax basis.
+																					</p>
+																				) : null}
+																			</div>
+																		) : null}
+																		{hasReadableAmounts && formState.discountEnabled ? (
+																			<div className="text-muted-foreground mt-1 space-y-1 text-[11px] font-normal">
+																				{parseMoney(editorTotals.lines[index]?.vatBeforeDiscount) >
+																				0 ? (
+																					<p>
+																						VAT exemption:{" "}
+																						{formatReceiptCurrency(
+																							editorTotals.lines[index]!.vatBeforeDiscount
+																						)}
+																					</p>
+																				) : null}
+																				<p>
+																					SC/PWD discount:{" "}
+																					{formatReceiptCurrency(
+																						editorTotals.lines[index]!.statutoryDiscount
+																					)}
+																				</p>
+																			</div>
+																		) : hasReadableAmounts &&
+																		  parseMoney(editorTotals.lines[index]?.discountAmount) > 0 ? (
+																			<p className="text-muted-foreground mt-1 text-[11px] font-normal">
+																				Line discount:{" "}
+																				{formatReceiptCurrency(
+																					editorTotals.lines[index]!.discountAmount
+																				)}
+																			</p>
+																		) : null}
 																	</TableCell>
 																	<TableCell className="order-6 col-span-2 block p-0 text-right align-middle">
 																		<Button
@@ -3981,12 +4163,29 @@ export default function SalesInvoicePage() {
 
 									{!isLedgerExtract ? (
 										<section
-											className="overflow-hidden rounded-md border"
+											className="overflow-hidden rounded-xl border"
 											data-testid="sales-invoice-totals"
 										>
-											<div className="bg-muted/60 border-b px-4 py-3 text-sm font-semibold">
-												Sales and Amount Due
+											<div className="bg-muted/30 border-b px-4 py-3">
+												<h3 className="text-sm font-semibold">Sales and amount due</h3>
+												<p className="text-muted-foreground mt-1 text-xs">
+													Calculated from the line items, price basis and tax treatment.
+												</p>
 											</div>
+											{!editorTotals.isComplete ? (
+												<div
+													role="status"
+													className="border-b border-amber-500/20 bg-amber-500/5 px-4 py-3 text-xs leading-relaxed text-amber-900 dark:text-amber-200"
+												>
+													<p className="font-semibold">
+														Totals are waiting for complete line items
+													</p>
+													<p className="mt-1">
+														{editorTotals.errors[0] ||
+															"Enter a valid quantity, price and tax treatment for every line."}
+													</p>
+												</div>
+											) : null}
 											<div className="grid md:grid-cols-2 md:divide-x">
 												<div className="divide-y">
 													{(sellerIsNonVat
@@ -4006,7 +4205,9 @@ export default function SalesInvoicePage() {
 															className="flex items-center justify-between gap-4 px-4 py-3"
 														>
 															<span className="text-sm font-medium">{label}</span>
-															<span className="tabular-nums">{value}</span>
+															<span className="shrink-0 tabular-nums">
+																{editorTotals.isComplete && value ? formatCurrency(value) : "—"}
+															</span>
 														</div>
 													))}
 												</div>
@@ -4027,37 +4228,81 @@ export default function SalesInvoicePage() {
 															className="flex items-center justify-between gap-4 px-4 py-3"
 														>
 															<span className="text-sm font-medium">{label}</span>
-															<span className="tabular-nums">{value}</span>
+															<span className="shrink-0 tabular-nums">
+																{editorTotals.isComplete && value ? formatCurrency(value) : "—"}
+															</span>
 														</div>
 													))}
-													<div className="grid grid-cols-[minmax(0,1fr)_minmax(0,8.75rem)] items-center gap-2 px-3 py-2 sm:gap-4 sm:px-4">
-														<Label htmlFor="invoice-sc-pwd-discount">Less: SC/PWD-Discount</Label>
-														<span className="bg-muted/30 rounded-md border px-3 py-2 text-right tabular-nums">
-															{editorTotals.scPwdDiscount}
+													<div className="flex items-start justify-between gap-4 px-4 py-3">
+														<div>
+															<p className="text-sm font-medium">
+																Less:{" "}
+																{formState.discountEnabled ? "SC/PWD Discount" : "Line Discounts"}
+															</p>
+															<p className="text-muted-foreground mt-1 text-xs">
+																{formState.discountEnabled
+																	? "20% of the eligible amount net of VAT."
+																	: "Discount on the amount net of VAT."}
+															</p>
+														</div>
+														<span className="shrink-0 tabular-nums">
+															{editorTotals.isComplete
+																? formatCurrency(editorTotals.discountBase)
+																: "—"}
 														</span>
 													</div>
-													<div className="grid grid-cols-[minmax(0,1fr)_minmax(0,8.75rem)] items-center gap-2 px-3 py-2 sm:gap-4 sm:px-4">
-														<Label htmlFor="invoice-withholding-tax">Less: Withholding Tax</Label>
-														<span className="bg-muted/30 rounded-md border px-3 py-2 text-right tabular-nums">
-															{editorTotals.withholdingTax}
-														</span>
+													<div className="space-y-2 px-4 py-3">
+														<div className="grid grid-cols-[minmax(0,1fr)_minmax(0,8.75rem)] items-center gap-4">
+															<Label htmlFor="invoice-withholding-tax">Less: Withholding Tax</Label>
+															<Input
+																id="invoice-withholding-tax"
+																type="number"
+																min="0"
+																step="0.01"
+																value={formState.withholdingTax}
+																onChange={event => updateForm("withholdingTax", event.target.value)}
+																aria-describedby={
+																	parseMoney(formState.withholdingTax) > 0
+																		? "invoice-withholding-help"
+																		: undefined
+																}
+																className="h-10 rounded-md text-right text-base tabular-nums sm:h-9 sm:text-sm"
+															/>
+														</div>
+														{parseMoney(formState.withholdingTax) > 0 ? (
+															<p
+																id="invoice-withholding-help"
+																className="text-muted-foreground text-xs leading-relaxed"
+															>
+																Withholding invoices can be saved as drafts; posting and collection
+																require reconciliation.
+															</p>
+														) : null}
 													</div>
 													<div className="flex items-center justify-between gap-4 px-4 py-3">
 														<span className="text-sm font-medium">Amount Due</span>
-														<span className="tabular-nums">{editorTotals.amountDue}</span>
+														<span className="shrink-0 tabular-nums">
+															{editorTotals.isComplete
+																? formatCurrency(editorTotals.amountDue)
+																: "—"}
+														</span>
 													</div>
 													{!sellerIsNonVat && (
-														<div className="grid grid-cols-[minmax(0,1fr)_minmax(0,8.75rem)] items-center gap-2 px-3 py-2 sm:gap-4 sm:px-4">
-															<Label htmlFor="invoice-additional-vat">Add: VAT</Label>
-															<span className="bg-muted/30 rounded-md border px-3 py-2 text-right tabular-nums">
-																{editorTotals.additionalVat}
+														<div className="flex items-center justify-between gap-4 px-4 py-3">
+															<span className="text-sm font-medium">Add: VAT</span>
+															<span className="shrink-0 tabular-nums">
+																{editorTotals.isComplete
+																	? formatCurrency(editorTotals.additionalVat)
+																	: "—"}
 															</span>
 														</div>
 													)}
 													<div className="bg-primary/5 flex items-center justify-between gap-4 px-4 py-4">
 														<span className="text-base font-bold">Total Amount Due</span>
 														<span className="text-primary text-lg font-bold tabular-nums">
-															{editorTotals.totalAmountDue}
+															{editorTotals.isComplete
+																? formatCurrency(editorTotals.totalAmountDue)
+																: "—"}
 														</span>
 													</div>
 												</div>
@@ -4284,7 +4529,36 @@ export default function SalesInvoicePage() {
 										  formState.companyId &&
 										  !templateSettingsLoading &&
 										  !templateSettingsError ? (
-											<InvoicePdfPreview receipt={draftReceiptPreview} />
+											editorTotals.isComplete ? (
+												<div className="min-w-0 space-y-3" data-testid="invoice-ready-preview">
+													<div
+														className="overflow-hidden rounded-lg border bg-white sm:hidden"
+														data-testid="invoice-mobile-fit-preview"
+													>
+														<ReceiptDocument
+															receipt={draftReceiptPreview}
+															template={receiptTemplate}
+														/>
+													</div>
+													<div className="[&_iframe]:hidden sm:[&_iframe]:block">
+														<InvoicePdfPreview receipt={draftReceiptPreview} />
+													</div>
+												</div>
+											) : (
+												<div
+													role="status"
+													className="bg-background rounded-lg border border-dashed p-5"
+													data-testid="invoice-pending-preview"
+												>
+													<h3 className="text-sm font-semibold">
+														Complete the line items to preview
+													</h3>
+													<p className="text-muted-foreground mt-2 text-sm">
+														Enter readable quantities and prices, then confirm the tax treatment.
+														The invoice preview will use the calculated totals.
+													</p>
+												</div>
+											)
 										) : templateSettingsLoading ? (
 											<p role="status">Loading invoice template settings…</p>
 										) : templateSettingsError ? (

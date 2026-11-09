@@ -43,7 +43,12 @@ const activeVat = {
 }
 
 function fixture(
-	options: { tax?: Record<string, unknown>; products?: any[]; regime?: "vat" | "non_vat" } = {}
+	options: {
+		tax?: Record<string, unknown>
+		products?: any[]
+		regime?: "vat" | "non_vat"
+		additionalTaxes?: any[]
+	} = {}
 ) {
 	const tax = { ...activeVat, ...options.tax }
 	const selectedTables: unknown[] = []
@@ -53,7 +58,7 @@ function fixture(
 			[{ issuingScope: "goods_and_services", businessTaxRegime: options.regime ?? "vat" }],
 		],
 		[productsServices, options.products ?? []],
-		[taxConfigurations, [tax]],
+		[taxConfigurations, [tax, ...(options.additionalTaxes ?? [])]],
 		[
 			chartOfAccounts,
 			[4700, 1200, 5000].map(id => ({
@@ -166,6 +171,65 @@ describe("manual and scanned invoice lines", () => {
 		])
 		expect(selectedTables).not.toContain(productsServices)
 		expect(totals.netAmount).toBe("224.00")
+	})
+
+	it("calculates the VAT-exclusive and discounted cash amount without charging VAT twice", async () => {
+		const { service } = fixture()
+		const totals = await service.computeTotals(
+			[{ ...manualLine, discountAmount: "22.40", taxConfigId: 7 }],
+			"company-a",
+			false,
+			false,
+			"21.60"
+		)
+		expect(totals).toMatchObject({
+			grossAmount: "224.00",
+			discountAmount: "22.40",
+			netAmount: "201.60",
+			vatableAmount: "180.00",
+			outputVatAmount: "21.60",
+		})
+		await expect(
+			service.computeTotals([{ ...manualLine, taxConfigId: 7 }], "company-a", false, false, "100")
+		).rejects.toThrow("VAT is calculated from the invoice lines")
+	})
+	it.each(["NaN", "1,771,113", "Infinity", "two"])(
+		"rejects malformed scanned unit price %s",
+		async unitPrice => {
+			const { service } = fixture()
+			await expect(
+				service.computeTotals([{ ...manualLine, unitPrice, taxConfigId: 7 }], "company-a")
+			).rejects.toThrow("valid unit price")
+		}
+	)
+	it("removes verified original VAT before the statutory discount, and keeps the same amount when posting stored exempt lines", async () => {
+		const { service } = fixture({
+			additionalTaxes: [{ ...activeVat, id: 8, taxType: "vat_exempt", rate: "0" }],
+		})
+		const totals = await service.computeTotals(
+			[{ ...manualLine, quantity: "1", taxConfigId: 8, vatExemptionRate: "0.12" }],
+			"company-a",
+			true
+		)
+		expect(totals).toMatchObject({
+			netAmount: "80.00",
+			discountAmount: "32.00",
+			outputVatAmount: "0.00",
+			statutoryDiscountAmount: "20.00",
+			vatExemptAmount: "80.00",
+		})
+		const posted = await service.computeTotals(totals.lines, "company-a", false)
+		expect(posted.netAmount).toBe("80.00")
+		await expect(
+			service.computeTotals([{ ...manualLine, taxConfigId: 8 }], "company-a", true)
+		).rejects.toThrow("verify the original VAT rate")
+	})
+	it("blocks unsupported withholding posting before creating journals or collecting cash", async () => {
+		const { service } = postingFixture("sales_invoice")
+		const row = await service.getInvoiceRow(5)
+		row.withholdingTax = "2.00"
+		await expect(service.post(5)).rejects.toThrow("Reconcile the withholding certificate")
+		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
 	})
 
 	it.each([

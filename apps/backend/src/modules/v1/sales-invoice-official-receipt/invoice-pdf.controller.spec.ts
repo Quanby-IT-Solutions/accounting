@@ -147,3 +147,57 @@ it.each([
 	).rejects.toThrow("NON-VAT businesses cannot issue a VAT invoice.")
 	expect(renderInvoicePdf).not.toHaveBeenCalled()
 })
+
+it("preserves the shared computed summary through PDF validation and refuses incomplete OCR drafts", async () => {
+	const service = {
+		getTemplate: jest.fn().mockResolvedValue(DEFAULT_RECEIPT_TEMPLATE),
+		assertInvoiceScope: jest.fn().mockResolvedValue(undefined),
+	}
+	const controller = new InvoicePdfController(service as never)
+	const receipt = {
+		...draftReceipt,
+		calculationComplete: true,
+		calculationErrors: [],
+		totalSalesVatInclusive: 112,
+		lessVat: 12,
+		amountNetOfVat: 100,
+		discountBase: 0,
+		statutoryDiscountAmount: 0,
+		netAmount: 112,
+		outputVat: 12,
+		lineItems: [
+			{
+				description: "Goods",
+				quantity: 1,
+				unitPrice: 112,
+				amount: 112,
+				discountAmount: 0,
+				vatAmount: 12,
+				vatInclusive: true,
+				calculationComplete: true,
+			},
+		],
+	}
+	await controller.pdf({ receipt }, { user: { id: "actor" } } as never)
+	expect(renderInvoicePdf).toHaveBeenLastCalledWith(
+		expect.objectContaining({
+			calculationComplete: true,
+			calculationErrors: [],
+			totalSalesVatInclusive: 112,
+			lessVat: 12,
+			amountNetOfVat: 100,
+			lineItems: receipt.lineItems,
+		}),
+		expect.anything()
+	)
+	const count = jest.mocked(renderInvoicePdf).mock.calls.length
+	await expect(
+		controller.pdf(
+			{
+				receipt: { ...receipt, calculationComplete: false, calculationErrors: ["Review quantity"] },
+			},
+			{ user: { id: "actor" } } as never
+		)
+	).rejects.toThrow("Complete the invoice quantities")
+	expect(renderInvoicePdf).toHaveBeenCalledTimes(count)
+})

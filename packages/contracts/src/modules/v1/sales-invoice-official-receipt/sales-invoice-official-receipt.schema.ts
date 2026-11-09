@@ -110,6 +110,10 @@ export const CreateSalesInvoiceLineSchema = z.object({
 	unitPrice: MoneyStringSchema,
 	discountAmount: MoneyStringSchema.optional(),
 	taxConfigId: z.number().int().positive().optional(),
+	vatExemptionRate: z
+		.string()
+		.regex(/^\d+(?:\.\d{1,6})?$/)
+		.optional(),
 	vatInclusive: z.boolean().default(true),
 })
 

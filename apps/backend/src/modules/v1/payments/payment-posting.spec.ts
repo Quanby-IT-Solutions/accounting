@@ -651,3 +651,14 @@ it("requires explicit date/reference and reviewed outstanding balance for histor
 	expect(state.payments).toHaveLength(0)
 	expect(canonical.postWithinTransaction).not.toHaveBeenCalled()
 })
+
+it("blocks collection of unsupported withholding invoices before writing payment or cash journals", async () => {
+	const { service, state, canonical } = fixture()
+	Object.assign(state.invoice, { withholdingTax: "2.00" })
+	await expect(service.create(input, "actor")).rejects.toThrow(
+		"withholding certificate and tax-credit posting"
+	)
+	expect(state.payments).toHaveLength(0)
+	expect(state.documents).toHaveLength(0)
+	expect(canonical.postWithinTransaction).not.toHaveBeenCalled()
+})

@@ -1,3 +1,5 @@
+import { calculateInvoiceAmounts } from "@repo/contracts/invoice-calculation"
+
 import {
 	INVOICE_OCR_FIELD_ALIASES,
 	invoiceOcrAmountMismatch,
@@ -20,6 +22,10 @@ export type SalesInvoiceEditorLine = {
 	discountAmount: string
 	taxConfigId: string
 	vatInclusive: boolean
+	vatExemptionRate?: string
+	sourceAmount?: string
+	preDiscountTaxConfigId?: string
+	preDiscountAmount?: string
 }
 
 export type SalesInvoiceAdjustments = {
@@ -126,15 +132,6 @@ export type SalesInvoiceOcrInput = {
 	extractedText?: string
 }
 
-function numberValue(value: string | number | null | undefined) {
-	const parsed = Number(String(value ?? "").replace(/[^\d.-]/g, ""))
-	return Number.isFinite(parsed) ? parsed : 0
-}
-
-function money(value: number) {
-	return Math.max(value, 0).toFixed(2)
-}
-
 export function createSalesInvoiceEditorLine(
 	overrides: Partial<SalesInvoiceEditorLine> = {}
 ): SalesInvoiceEditorLine {
@@ -149,6 +146,10 @@ export function createSalesInvoiceEditorLine(
 		discountAmount: overrides.discountAmount ?? "0.00",
 		taxConfigId: overrides.taxConfigId ?? "",
 		vatInclusive: overrides.vatInclusive ?? true,
+		...(overrides.vatExemptionRate !== undefined
+			? { vatExemptionRate: overrides.vatExemptionRate }
+			: {}),
+		...(overrides.sourceAmount !== undefined ? { sourceAmount: overrides.sourceAmount } : {}),
 	}
 }
 
@@ -163,108 +164,50 @@ export function calculateInvoiceEditorTotals(
 		sellerIsNonVat?: boolean
 		historicalRecord?: boolean
 		recordedVatAmounts?: Record<string, string>
+		statutoryDiscountEligible?: boolean
 	}
 ) {
 	const sellerIsNonVat = invoiceSettings?.sellerIsNonVat === true
-	const gross = lines.reduce(
-		(total, line) =>
-			total + Math.max(numberValue(line.quantity), 0) * Math.max(numberValue(line.unitPrice), 0),
-		0
-	)
-	const lineDiscount = lines.reduce(
-		(total, line) => total + Math.max(numberValue(line.discountAmount), 0),
-		0
-	)
-	const lineTaxTotals = lines.reduce(
-		(total, line) => {
+	const eligible = invoiceSettings?.statutoryDiscountEligible === true
+	return calculateInvoiceAmounts({
+		sellerIsNonVat,
+		historicalRecord: invoiceSettings?.historicalRecord,
+		statutoryDiscountEligible: eligible,
+		withholdingTax: adjustments.withholdingTax,
+		lines: lines.map(line => {
 			const tax = taxOptions.find(
 				option => option.id === (invoiceSettings?.taxConfigId || line.taxConfigId)
 			)
-			const taxable = Math.max(
-				numberValue(line.quantity) * numberValue(line.unitPrice) - numberValue(line.discountAmount),
-				0
-			)
-			if (invoiceSettings?.historicalRecord) {
-				const vat = sellerIsNonVat
-					? 0
-					: Math.max(numberValue(invoiceSettings.recordedVatAmounts?.[line.id]), 0)
-				const inclusive = invoiceSettings.priceBasis === "inclusive"
-				const base = Math.max(taxable - (inclusive ? vat : 0), 0)
-				if (tax?.taxType === "vatable") total.vatable += base
-				else if (tax?.taxType === "zero_rated") total.zeroRated += base
-				else total.exempt += base
-				if (tax?.taxType === "non_vat") total.nonVat += base
-				else if (tax?.taxType === "vat_exempt" || tax?.taxType === "out_of_scope")
-					total.exemptNonVat += base
-				total.vat += vat
-				total.total += taxable + (inclusive ? 0 : vat)
-				return total
+			const inclusive = invoiceSettings
+				? invoiceSettings.priceBasis === "inclusive"
+				: line.vatInclusive
+			const fallbackTaxType = sellerIsNonVat
+				? "non_vat"
+				: unconfiguredTaxRate > 0
+					? "vatable"
+					: invoiceSettings
+						? null
+						: "non_vat"
+			return {
+				quantity: line.quantity,
+				unitPrice: line.unitPrice,
+				discountAmount: line.discountAmount,
+				taxType: tax?.taxType ?? fallbackTaxType,
+				taxRate: tax?.rate ?? String(unconfiguredTaxRate),
+				vatInclusive: inclusive,
+				...(invoiceSettings?.historicalRecord
+					? {
+							recordedVatAmount: sellerIsNonVat
+								? "0"
+								: invoiceSettings.recordedVatAmounts?.[line.id],
+						}
+					: {}),
+				...(eligible
+					? { vatExemptionRate: sellerIsNonVat || !inclusive ? "0" : line.vatExemptionRate }
+					: {}),
 			}
-			if (sellerIsNonVat || (tax && tax.taxType !== "vatable")) {
-				if (tax?.taxType === "zero_rated") total.zeroRated += taxable
-				else total.exempt += taxable
-				if (tax?.taxType === "non_vat") total.nonVat += taxable
-				else if (tax?.taxType === "vat_exempt" || tax?.taxType === "out_of_scope")
-					total.exemptNonVat += taxable
-				total.total += taxable
-				return total
-			}
-			const rate = tax ? Math.max(numberValue(tax.rate), 0) : unconfiguredTaxRate
-			if (invoiceSettings ? invoiceSettings.priceBasis === "inclusive" : line.vatInclusive) {
-				const net = rate > 0 ? taxable / (1 + rate) : taxable
-				total.vatable += net
-				total.vat += taxable - net
-				total.total += taxable
-			} else {
-				total.vatable += taxable
-				total.vat += taxable * rate
-				total.total += taxable + taxable * rate
-			}
-			return total
-		},
-		{ vatable: 0, exempt: 0, zeroRated: 0, vat: 0, total: 0, nonVat: 0, exemptNonVat: 0 }
-	)
-	const totalSalesVatInclusive = taxOptions.length
-		? lineTaxTotals.total
-		: Math.max(gross - lineDiscount, 0)
-	const vatAmount = sellerIsNonVat
-		? 0
-		: taxOptions.length
-			? lineTaxTotals.vat
-			: totalSalesVatInclusive > 0
-				? totalSalesVatInclusive - totalSalesVatInclusive / (1 + unconfiguredTaxRate)
-				: 0
-	const amountNetOfVat = Math.max(totalSalesVatInclusive - vatAmount, 0)
-	const scPwdDiscount = Math.max(numberValue(adjustments.scPwdDiscount), 0)
-	const withholdingTax = Math.max(numberValue(adjustments.withholdingTax), 0)
-	const enteredAdditionalVat = Math.max(numberValue(adjustments.additionalVat), 0)
-	const additionalVat = sellerIsNonVat
-		? 0
-		: enteredAdditionalVat > 0
-			? enteredAdditionalVat
-			: vatAmount
-	const amountDue = Math.max(amountNetOfVat - scPwdDiscount - withholdingTax, 0)
-
-	return {
-		grossAmount: money(gross),
-		lineDiscount: money(lineDiscount),
-		vatableSales: money(
-			sellerIsNonVat ? 0 : taxOptions.length ? lineTaxTotals.vatable : amountNetOfVat
-		),
-		vatExemptSales: money(taxOptions.length ? lineTaxTotals.exempt : 0),
-		nonVatSales: money(lineTaxTotals.nonVat),
-		exemptSales: money(lineTaxTotals.exemptNonVat),
-		vatZeroRatedSales: money(taxOptions.length ? lineTaxTotals.zeroRated : 0),
-		vatAmount: money(vatAmount),
-		totalSalesVatInclusive: money(totalSalesVatInclusive),
-		lessVat: money(vatAmount),
-		amountNetOfVat: money(amountNetOfVat),
-		scPwdDiscount: money(scPwdDiscount),
-		withholdingTax: money(withholdingTax),
-		amountDue: money(amountDue),
-		additionalVat: money(additionalVat),
-		totalAmountDue: money(amountDue + additionalVat),
-	}
+		}),
+	})
 }
 
 export function normalizeSalesInvoiceOcr(input: SalesInvoiceOcrInput) {

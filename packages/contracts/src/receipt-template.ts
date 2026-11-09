@@ -138,6 +138,10 @@ export type ReceiptPreviewData = {
 		quantity: number
 		unitPrice: number
 		amount: number
+		discountAmount?: number
+		vatAmount?: number
+		vatInclusive?: boolean
+		calculationComplete?: boolean
 	}>
 	description: string
 	quantity: number
@@ -156,6 +160,14 @@ export type ReceiptPreviewData = {
 	withholdingTax?: number
 	additionalVat?: number
 	totalAmountDue?: number
+	/** Calculated from the invoice lines; absent on older immutable snapshots. */
+	calculationComplete?: boolean
+	calculationErrors?: string[]
+	totalSalesVatInclusive?: number
+	lessVat?: number
+	amountNetOfVat?: number
+	discountBase?: number
+	statutoryDiscountAmount?: number
 }
 
 export const RECEIPT_TEMPLATE_STORAGE_KEY = "quanby:v1:receipt-template"
@@ -317,13 +329,21 @@ export function buildReceiptDocumentMarkup(
 	const lineNetAmount = Math.max(receipt.netAmount, 0)
 	const paymentRecorded = receipt.paymentRecorded ?? (receipt.amountPaid ?? 0) > 0
 	const amountPaid = Math.max(receipt.amountPaid ?? 0, 0)
-	const amountNetOfVat = Math.max(receipt.netAmount - receipt.outputVat, 0)
-	const scPwdDiscount = Math.max(receipt.scPwdDiscount ?? receipt.discountAmount, 0)
+	const discountBase = Math.max(receipt.discountBase ?? receipt.discountAmount, 0)
+	const totalSales = Math.max(receipt.totalSalesVatInclusive ?? receipt.grossAmount, 0)
+	const amountNetOfVat = Math.max(
+		receipt.amountNetOfVat ?? receipt.netAmount - receipt.outputVat + discountBase,
+		0
+	)
+	const lessVat = Math.max(receipt.lessVat ?? totalSales - amountNetOfVat, 0)
+	const scPwdDiscount = Math.max(receipt.statutoryDiscountAmount ?? receipt.scPwdDiscount ?? 0, 0)
 	const withholdingTax = Math.max(receipt.withholdingTax ?? 0, 0)
-	const additionalVat = Math.max(receipt.additionalVat ?? receipt.outputVat, 0)
-	const totalAmountDue =
-		receipt.totalAmountDue ??
-		Math.max(amountNetOfVat - scPwdDiscount - withholdingTax + additionalVat, 0)
+	const additionalVat = Math.max(receipt.outputVat, 0)
+	const totalAmountDue = receipt.totalAmountDue ?? Math.max(receipt.netAmount - withholdingTax, 0)
+	const calculatedCurrency = (value: number) =>
+		receipt.calculationComplete === false ? "Pending" : formatReceiptCurrency(value)
+	const discountLabel =
+		scPwdDiscount > 0 ? "Less: Discount<br /><small>[SC/PWD]</small>" : "Less: Discount"
 	const taxTreatmentLabels: Record<ReceiptTaxTreatment, string> = {
 		vatable: "VAT",
 		vat_exempt: "VAT-EXEMPT SALE",
@@ -368,9 +388,9 @@ export function buildReceiptDocumentMarkup(
 						<tr>
 							<td>${escapeReceiptHtml(line.description || "Product / Service")}</td>
 							<td class="qb-receipt-center">${escapeReceiptHtml(line.unit || "unit")}</td>
-							<td class="qb-receipt-center">${line.quantity.toLocaleString("en-PH")}</td>
-							<td class="qb-receipt-right">${formatReceiptCurrency(line.unitPrice)}</td>
-							<td class="qb-receipt-right">${formatReceiptCurrency(line.amount)}</td>
+							<td class="qb-receipt-center">${line.calculationComplete === false && line.quantity <= 0 ? "Review" : line.quantity.toLocaleString("en-PH")}</td>
+							<td class="qb-receipt-right">${line.calculationComplete === false ? "Review" : formatReceiptCurrency(line.unitPrice)}</td>
+							<td class="qb-receipt-right">${line.calculationComplete === false ? "Pending" : formatReceiptCurrency(line.amount)}</td>
 						</tr>
 			`
 		)
@@ -596,20 +616,20 @@ export function buildReceiptDocumentMarkup(
 					`
 	const totalsMarkup = usesSimplifiedVatTotals
 		? `
-								<tr><th>${isZeroRated ? "Total Zero-rated Sales" : isVatExempt ? "Total VAT-Exempt Sales" : "Total Sales"}</th><td>${formatReceiptCurrency(receipt.grossAmount)}</td></tr>
-								<tr><th>Less: Discount<br /><small>[SC/PWD/NAAC/MOV/SP]</small></th><td>${formatReceiptCurrency(scPwdDiscount)}</td></tr>
-								${(sellerIsNonVat || isNonVat || isMixedNonVat) && additionalVat === 0 ? "" : `<tr><th>Add: VAT</th><td>${formatReceiptCurrency(additionalVat)}</td></tr>`}
-								<tr><th>Less: Withholding Tax</th><td>${formatReceiptCurrency(withholdingTax)}</td></tr>
-								<tr class="qb-receipt-grand"><th>TOTAL AMOUNT DUE</th><td>${formatReceiptCurrency(totalAmountDue)}</td></tr>
+								<tr><th>${isZeroRated ? "Total Zero-rated Sales" : isVatExempt ? "Total VAT-Exempt Sales" : "Total Sales"}</th><td>${calculatedCurrency(totalSales)}</td></tr>
+								<tr><th>${discountLabel}</th><td>${calculatedCurrency(discountBase)}</td></tr>
+								${(sellerIsNonVat || isNonVat || isMixedNonVat) && additionalVat === 0 ? "" : `<tr><th>Add: VAT</th><td>${calculatedCurrency(additionalVat)}</td></tr>`}
+								<tr><th>Less: Withholding Tax</th><td>${calculatedCurrency(withholdingTax)}</td></tr>
+								<tr class="qb-receipt-grand"><th>TOTAL AMOUNT DUE</th><td>${calculatedCurrency(totalAmountDue)}</td></tr>
 					`
 		: `
-								<tr><th>Total Sales<br /><small>(VAT Inclusive)</small></th><td>${formatReceiptCurrency(receipt.grossAmount)}</td></tr>
-								<tr><th>Less: VAT</th><td>${formatReceiptCurrency(receipt.outputVat)}</td></tr>
-								<tr><th>Amount : Net of VAT</th><td>${formatReceiptCurrency(amountNetOfVat)}</td></tr>
-								<tr><th>Less: Discount<br /><small>[SC/PWD/NAAC/MOV/SP]</small></th><td>${formatReceiptCurrency(scPwdDiscount)}</td></tr>
-								<tr><th>Add: VAT</th><td>${formatReceiptCurrency(additionalVat)}</td></tr>
-								<tr><th>Less: Withholding Tax</th><td>${formatReceiptCurrency(withholdingTax)}</td></tr>
-								<tr class="qb-receipt-grand"><th>TOTAL AMOUNT DUE</th><td>${formatReceiptCurrency(totalAmountDue)}</td></tr>
+								<tr><th>Total Sales<br /><small>(VAT Inclusive)</small></th><td>${calculatedCurrency(totalSales)}</td></tr>
+								<tr><th>Less: VAT</th><td>${calculatedCurrency(lessVat)}</td></tr>
+								<tr><th>Amount : Net of VAT</th><td>${calculatedCurrency(amountNetOfVat)}</td></tr>
+								<tr><th>${discountLabel}</th><td>${calculatedCurrency(discountBase)}</td></tr>
+								<tr><th>Add: VAT</th><td>${calculatedCurrency(additionalVat)}</td></tr>
+								<tr><th>Less: Withholding Tax</th><td>${calculatedCurrency(withholdingTax)}</td></tr>
+								<tr class="qb-receipt-grand"><th>TOTAL AMOUNT DUE</th><td>${calculatedCurrency(totalAmountDue)}</td></tr>
 					`
 
 	return `

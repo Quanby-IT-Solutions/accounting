@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises"
 import { resolve } from "node:path"
 import { chromium } from "playwright"
 
+import { calculateRecordedInvoiceSummary } from "@repo/contracts/invoice-calculation"
 import {
 	buildReceiptExportHtml,
 	type ReceiptPreviewData,
@@ -22,7 +23,26 @@ type Preview = V1Outputs["salesInvoices"]["preview"]
 
 /** Same field mapping as the invoice detail preview. Totals are posted values. */
 export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): ReceiptPreviewData {
+	const summary = calculateRecordedInvoiceSummary({
+		lines: preview.lineItems.map((line, index) => {
+			const saved = invoice.lineItems[index]
+			return {
+				quantity: line.quantity,
+				unitPrice: line.unitPrice,
+				discountAmount: saved?.discountAmount ?? "0",
+				taxType: saved?.taxType ?? (Number(saved?.vatAmount ?? 0) > 0 ? "vatable" : undefined),
+				vatInclusive: saved?.vatInclusive,
+				recordedVatAmount: saved?.vatAmount,
+			}
+		}),
+		netAmount: preview.summary.grandTotal,
+		withholdingTax: preview.summary.withholdingTax,
+		sellerIsNonVat: preview.sellerVatRegistrationType === "non_vat",
+		statutoryDiscountAmount: preview.summary.scPwdDiscount,
+		statutoryDiscountVerified: Boolean(preview.oscaPwdIdNo),
+	})
 	return {
+		...summary,
 		documentNo: preview.receiptNo || invoice.primaryDocumentNo,
 		documentLabel: invoice.documentType === "service_invoice" ? "Service Invoice" : "Sales Invoice",
 		taxTreatment: preview.taxTreatment,
@@ -104,8 +124,11 @@ export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): Receip
 		netAmount: Number(preview.summary.grandTotal),
 		scPwdDiscount: Number(preview.summary.scPwdDiscount),
 		withholdingTax: Number(preview.summary.withholdingTax),
-		additionalVat: Number(preview.summary.outputVat) + Number(preview.summary.additionalVat),
-		totalAmountDue: Number(preview.summary.totalAmountDue),
+		additionalVat: Number(preview.summary.outputVat),
+		totalAmountDue: Math.max(
+			Number(preview.summary.grandTotal) - Number(preview.summary.withholdingTax),
+			0
+		),
 	}
 }
 
