@@ -80,6 +80,10 @@ export const WORKSPACE_LOADING_ROUTES: Readonly<Record<string, WorkspaceLoadingS
 		actions: 0,
 	}),
 	"/accounting/audit-trail": register("Audit Trail", 0, 7, 5, 0, 2),
+	"/accounting/client-workspaces": workspace("information", "Client Workspaces", {
+		cards: 3,
+		filters: 1,
+	}),
 	"/accounting/backup-disaster-recovery": register("Backup & Disaster Recovery", 0, 8, 2),
 	"/accounting/bi-analytics": workspace("analytics", "Business Intelligence & Analytics", {
 		metrics: 4,
@@ -136,7 +140,7 @@ export const WORKSPACE_LOADING_ROUTES: Readonly<Record<string, WorkspaceLoadingS
 		filters: 1,
 		columns: 8,
 		tabs: 6,
-		actions: 2,
+		actions: 1,
 	}),
 	"/accounting/general-ledger": workspace("ledger", "General Ledger", {
 		metrics: 4,

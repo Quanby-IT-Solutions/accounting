@@ -432,7 +432,7 @@ export class CompanyBiService {
 	}
 
 	private async sourceHref(actor: Actor, collections: boolean) {
-		const route = collections ? "/accounting/receipts" : "/accounting/general-journal"
+		const route = collections ? "/accounting/receipts" : "/accounting/general-ledger"
 		try {
 			await assertActionPageAccess(actor, { routes: [route] }, {})
 			return route

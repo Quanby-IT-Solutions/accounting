@@ -103,6 +103,18 @@ describe("company BI query boundaries", () => {
 		expect(companyBiSeries("profitability-trend", "expenses")).toBe("expenses")
 		expect(() => companyBiSeries("receivables", "revenue")).toThrow(BadRequestException)
 	})
+	it("uses the complete ledger for permitted financial drilldowns and preserves source-page denial", async () => {
+		const service = new CompanyBiService()
+		const actor = { id: "admin-a", companyId: "company-a", isAdmin: true, name: "Administrator" }
+		const access = assertActionPageAccess as jest.Mock
+		access.mockReset().mockResolvedValue(undefined)
+		expect(await service["sourceHref"](actor as never, false)).toBe("/accounting/general-ledger")
+		expect(access).toHaveBeenLastCalledWith(actor, { routes: ["/accounting/general-ledger"] }, {})
+		access.mockRejectedValueOnce(new ForbiddenException("Source page is not enabled"))
+		expect(await service["sourceHref"](actor as never, false)).toBeNull()
+		expect(await service["sourceHref"](actor as never, true)).toBe("/accounting/receipts")
+		access.mockReset()
+	})
 })
 
 // This suite creates its own disposable PostgreSQL cluster. It never uses DATABASE_URL.
@@ -462,7 +474,7 @@ integration("company BI with real PostgreSQL aggregation and transactions", () =
 			records.rows.every(
 				row =>
 					row.sourceHref ===
-					`/accounting/general-journal?search=${encodeURIComponent(row.reference)}`
+					`/accounting/general-ledger?search=${encodeURIComponent(row.reference)}`
 			)
 		).toBe(true)
 		const receipts = await service.getRecords(

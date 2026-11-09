@@ -31,6 +31,8 @@ import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { derivePostingPeriod } from "@/modules/v1/accounting-engine/canonical-posting.rules"
 import { businessDateKey } from "@/modules/v1/sales-controls/business-day"
 
+import { generalJournalScope } from "./general-journal-scope"
+
 type ChartAccountOutput = V1Outputs["glChartAccounts"]["list"][number]
 type ChartAccountListInput = NonNullable<V1Inputs["glChartAccounts"]["list"]>
 type ChartAccountCreateInput = V1Inputs["glChartAccounts"]["create"]
@@ -274,6 +276,7 @@ export class GeneralLedgerService {
 			)
 		const conditions = [
 			eq(glJournalEntries.companyId, companyId),
+			input.journalScope === "general" ? generalJournalScope() : undefined,
 			input.status ? eq(glJournalEntries.status, input.status) : undefined,
 			input.fiscalYear ? eq(glJournalEntries.fiscalYear, input.fiscalYear) : undefined,
 			periodFilter ? eq(glJournalEntries.period, periodFilter.label) : undefined,

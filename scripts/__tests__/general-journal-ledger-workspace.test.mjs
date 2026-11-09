@@ -27,6 +27,7 @@ function load(path, imports, DateClass = Date) {
 			module,
 			exports: module.exports,
 			Date: DateClass,
+			Error,
 			fetch() {
 				throw new Error("No direct application requests are allowed in this fixture.")
 			},
@@ -106,6 +107,12 @@ const journal = () => ({
 		},
 	],
 })
+const generalJournal = (overrides = {}) => ({
+	...journal(),
+	isManual: true,
+	source: { sourceModule: null, sourceReference: null },
+	...overrides,
+})
 const ledger = () => ({
 	accountId: 0,
 	accountCode: "ALL",
@@ -143,6 +150,7 @@ function mount(
 		periodQuery = {},
 		ledgerQuery = {},
 		sourceQuery = {},
+		mutationErrors = {},
 		now = "2026-01-01T17:00:00.000Z",
 		search = "",
 	} = {}
@@ -152,6 +160,7 @@ function mount(
 		requests = [],
 		mutations = [],
 		messages = []
+	let routeSearch = search
 	let cursor = 0,
 		effectIndex = 0,
 		effects = [],
@@ -169,7 +178,7 @@ function mount(
 		...override,
 	})
 	const queries = {
-		entries: query("entries", [journal()], entries),
+		entries: query("entries", [page === "general-journal" ? generalJournal() : journal()], entries),
 		accounts: query("accounts", accounts, accountQuery),
 		periods: query(
 			"periods",
@@ -180,6 +189,7 @@ function mount(
 		sources: query("sources", { records: [] }, sourceQuery),
 	}
 	const react = {
+		Suspense: "Suspense",
 		useState(initial) {
 			const slot = cursor++
 			if (!Object.hasOwn(state, slot))
@@ -207,11 +217,15 @@ function mount(
 		isPending: false,
 		mutateAsync: async input => {
 			mutations.push({ kind, input: clone(input) })
+			if (mutationErrors[kind]) throw mutationErrors[kind]
 			return { ...journal(), status: "Draft", referenceNo: "GJ-SAVED-0002" }
 		},
 	})
 	const hooks = {
-		useGlJournalEntriesQuery: () => queries.entries,
+		useGlJournalEntriesQuery(input) {
+			requests.push({ kind: "entries-input", input: clone(input) })
+			return queries.entries
+		},
 		useGlChartAccountsQuery: () => queries.accounts,
 		useGlPeriodsQuery: () => queries.periods,
 		useGlAccountLedgerQuery(input) {
@@ -237,7 +251,7 @@ function mount(
 		`${accounting}/${page}/page.tsx`,
 		{
 			"react": react,
-			"next/navigation": { useSearchParams: () => new URLSearchParams({ search }) },
+			"next/navigation": { useSearchParams: () => new URLSearchParams({ search: routeSearch }) },
 			"sonner": {
 				toast: {
 					success: message => messages.push(message),
@@ -255,9 +269,18 @@ function mount(
 				},
 			},
 			"@/features/general-ledger/api/use-general-ledger": hooks,
-			"@/features/general-ledger/lib/manual-journal-presets": presets,
+			"@/features/general-ledger/lib/manual-journal-presets": {
+				...presets,
+				manualJournalPreset(...args) {
+					requests.push({ kind: "preset-input", source: args[0] })
+					throw new Error("Journal preparation must not apply retired source presets.")
+				},
+			},
 			"@/features/looseleaf-books/api/use-looseleaf-books": {
-				useLooseleafBooksQuery: () => queries.sources,
+				useLooseleafBooksQuery(input, enabled) {
+					requests.push({ kind: "sources-input", input: clone(input), enabled })
+					return queries.sources
+				},
 			},
 			"@/features/accounting-fmis/accounting-modules": {
 				ACCOUNTING_MODULES: [
@@ -277,6 +300,9 @@ function mount(
 	const render = () => {
 		cursor = effectIndex = 0
 		tree = Page()
+		while (tree?.type === "Suspense" || typeof tree?.type === "function") {
+			tree = tree.type === "Suspense" ? tree.props.children : tree.type(tree.props)
+		}
 		for (const effect of effects.splice(0)) effect()
 		return tree
 	}
@@ -293,6 +319,49 @@ function mount(
 		nodes: () => nodes(tree),
 		text: () => text(tree),
 		modal: () => nodes(tree).find(node => node.type === "CreateRecordModal"),
+		journalDialog: () =>
+			nodes(tree).find(
+				node =>
+					node.type === "Dialog" &&
+					node.props.open &&
+					nodes(node).some(
+						child =>
+							child.type === "DialogTitle" && /^(New Journal|Edit Journal Entry)$/.test(text(child))
+					)
+			),
+		setRouteSearch(value) {
+			routeSearch = value
+			render()
+			render()
+		},
+		changeJournal(label, value) {
+			const group = nodes(fixture.journalDialog()).find(
+				node =>
+					Array.isArray(node.props?.children) &&
+					node.props.children.some(child => child?.type === "label" && text(child) === label)
+			)
+			assert.ok(group, label)
+			const control = group.props.children.find(child =>
+				["Input", "input", "select"].includes(child?.type)
+			)
+			assert.ok(control, label)
+			control.props.onChange({ target: { value } })
+			render()
+		},
+		journalLineControls(kind) {
+			return nodes(fixture.journalDialog()).filter(node =>
+				kind === "account"
+					? node.type === "select" &&
+						nodes(node).some(option => option.type === "option" && text(option) === "— Account —")
+					: node.type === "Input" && node.props.placeholder === kind
+			)
+		},
+		changeJournalLine(index, kind, value) {
+			const control = fixture.journalLineControls(kind)[index]
+			assert.ok(control, `${kind} line ${index + 1}`)
+			control.props.onChange({ target: { value } })
+			render()
+		},
 		async click(label) {
 			const button = nodes(tree).find(node => node.type === "Button" && text(node) === label)
 			assert.ok(button, label)
@@ -447,25 +516,55 @@ test("ledger failures distinguish unavailable from cached records and offer a re
 })
 
 test("ledger preparation uses Philippine today before 08:00 and preserves user-entered source date in its saved draft", async () => {
-	const page = mount("general-ledger")
+	const page = mount("general-ledger", {
+		periodQuery: { data: [{ id: 9, label: "December 2025", status: "Open", fiscalYear: 2025 }] },
+	})
 	await page.click("New Journal Entry")
 	const date = () =>
 		nodes(page.modal().props.form).find(node => node.type === "Input" && node.props.type === "date")
 			.props.value
 	assert.equal(date(), "2026-01-02")
 	page.change("GL Date", "2025-12-20")
-	page.change("Period", "1")
+	page.change("Period", "9")
 	page.change("Brief Description / Explanation", "Reviewed synthetic accrual")
 	page.change("Debit account", "1")
 	page.change("Credit account", "2")
 	page.change("Amount", "150.50")
+	page.change("Notes", "Confirmed independent accrual")
 	assert.equal(page.modal().props.createLabel, "Save Draft")
 	await page.modal().props.onCreate()
 	page.render()
 	assert.equal(page.mutations.length, 1)
 	assert.equal(page.mutations[0].kind, "create")
-	assert.equal(page.mutations[0].input.entryDate, "2025-12-20")
-	assert.equal(page.mutations[0].input.lines[0].debitAmount, "150.50")
+	assert.deepEqual(page.mutations[0].input, {
+		entryDate: "2025-12-20",
+		description: "Reviewed synthetic accrual",
+		periodId: 9,
+		currencyCode: "PHP",
+		lines: [
+			{
+				accountId: 1,
+				debitAmount: "150.50",
+				creditAmount: "0.00",
+				remarks: "Confirmed independent accrual",
+			},
+			{
+				accountId: 2,
+				debitAmount: "0.00",
+				creditAmount: "150.50",
+				remarks: "Confirmed independent accrual",
+			},
+		],
+		notes: "Confirmed independent accrual",
+		createdById: "fixture-user",
+	})
+	assert.equal(Object.hasOwn(page.mutations[0].input, "source"), false)
+	assert.equal(
+		page.requests.filter(
+			request => request.kind === "sources-input" || request.kind === "preset-input"
+		).length,
+		0
+	)
 	assert.equal(page.modal().props.open, false)
 	assert.match(page.text(), /Draft GJ-SAVED-0002 is saved/)
 	assert.ok(
@@ -515,20 +614,27 @@ test("read-only ledger and journal users do not receive preparation or posting c
 	}
 })
 
-test("manual sales drafts never infer revenue from return or discount accounts", () => {
-	const contra = [
-		{ id: 7, accountCode: "4020", accountName: "Sales Returns" },
-		{ id: 8, accountCode: "4030", accountName: "Sales Discounts" },
-	]
-	assert.equal(presets.manualJournalPreset("sales_book", contra).creditAccountId, null)
-	assert.equal(
-		presets.manualJournalPreset("sales_book", [
-			...contra,
-			{ id: 9, accountCode: "4010", accountName: "Service Revenue" },
-		]).creditAccountId,
-		9
-	)
-	assert.equal(presets.manualJournalPreset("general", accounts).debitAccountId, null)
+test("historical journal source labels remain readable after retiring source presets", () => {
+	assert.deepEqual(Object.keys(presets), ["manualJournalSourceLabel"])
+	for (const [source, label] of Object.entries({
+		general: "General Journal",
+		sales_book: "Sales Book Journal",
+		cash_receipts: "Cash Receipts Journal",
+		purchases_book: "Purchases Book Journal",
+		cash_disbursements: "Cash Disbursement Journal",
+	}))
+		assert.equal(presets.manualJournalSourceLabel(source), label)
+	const page = mount("general-journal", {
+		entries: {
+			data: [
+				generalJournal({
+					source: { sourceModule: "manual-general", sourceReference: "LEGACY-REFERENCE" },
+				}),
+			],
+		},
+	})
+	assert.match(page.text(), /Manual · General Journal/)
+	assert.match(page.text(), /LEGACY-REFERENCE/)
 })
 
 test("journal tables show the source record explanation for generated entries and the entered explanation for manual entries", () => {
@@ -561,54 +667,166 @@ test("journal tables show the source record explanation for generated entries an
 	assert.match(page.text(), /Verified synthetic source/)
 })
 
-test("selecting a journal source and record preserves the typed explanation through creation", async () => {
+test("general journal uses its own query scope and starts with two blank independent lines", async () => {
 	const page = mount("general-journal", {
-		accountQuery: {
-			data: [...accounts, { id: 3, accountCode: "1100", title: "Accounts Receivable" }],
-		},
-		sourceQuery: {
-			data: {
-				records: [
-					{
-						id: 77,
-						canonicalJournalEntryId: null,
-						description: "Apply PAY source text",
-						referenceNo: "CR-77",
-						documentDate: "2026-01-01",
-						grossAmount: "100.00",
-					},
+		sourceQuery: { data: undefined, isError: true },
+	})
+	assert.deepEqual(
+		page.requests.filter(request => request.kind === "entries-input").map(request => request.input),
+		[{ journalScope: "general" }]
+	)
+	assert.equal(page.requests.filter(request => request.kind === "sources-input").length, 0)
+	assert.doesNotMatch(page.text(), /Entry type|System entries|All entries/)
+	assert.equal(
+		page.nodes().some(node => node.type === "EJournalExportButton"),
+		false
+	)
+	await page.click("New Journal")
+	assert.doesNotMatch(
+		page.text(),
+		/Manual journal source|Specific journal record|Source records could not be loaded/
+	)
+	assert.equal(page.requests.filter(request => request.kind === "sources-input").length, 0)
+	assert.deepEqual(
+		page.journalLineControls("account").map(control => control.props.value),
+		["", ""]
+	)
+	assert.deepEqual(
+		page.journalLineControls("Debit").map(control => control.props.value),
+		["0.00", "0.00"]
+	)
+	assert.deepEqual(
+		page.journalLineControls("Credit").map(control => control.props.value),
+		["0.00", "0.00"]
+	)
+	assert.equal(page.mutations.length, 0)
+})
+
+function fillIndependentJournal(page, description = "Accrual entered by the accountant") {
+	page.changeJournal("GL Date", "2026-01-01")
+	page.changeJournal("Period", "1")
+	page.changeJournal("Brief Description / Explanation", description)
+	page.changeJournal("Notes (optional)", "Reviewed source evidence")
+	page.changeJournalLine(0, "account", "1")
+	page.changeJournalLine(1, "account", "2")
+	page.changeJournalLine(0, "Debit", "123.45")
+	page.changeJournalLine(1, "Credit", "123.45")
+}
+
+test("new general journal saves the typed explanation without a special-book source or automatic posting", async () => {
+	const page = mount("general-journal")
+	await page.click("New Journal")
+	fillIndependentJournal(page)
+	await page.click("Create Journal")
+	assert.deepEqual(page.mutations, [
+		{
+			kind: "create",
+			input: {
+				entryDate: "2026-01-01",
+				description: "Accrual entered by the accountant",
+				periodId: 1,
+				lines: [
+					{ accountId: 1, debitAmount: "123.45", creditAmount: "0.00" },
+					{ accountId: 2, debitAmount: "0.00", creditAmount: "123.45" },
 				],
+				notes: "Reviewed source evidence",
+				createdById: "fixture-user",
 			},
 		},
-	})
+	])
+	assert.equal(page.journalDialog(), undefined)
+	assert.match(page.messages.at(-1), /draft saved/)
+	assert.equal(page.requests.filter(request => request.kind === "sources-input").length, 0)
 	await page.click("New Journal")
-	const change = (label, value) => {
-		const group = page
-			.nodes()
-			.find(
-				node =>
-					Array.isArray(node.props?.children) &&
-					node.props.children.some(child => child?.type === "label" && text(child) === label)
-			)
-		const control = group.props.children.find(child => ["Input", "select"].includes(child?.type))
-		control.props.onChange({ target: { value } })
-		page.render()
-	}
-	change("Brief Description / Explanation", "Consulting fees received from customer")
-	change("Manual journal source", "cash_receipts")
-	change("Specific journal record", "77")
+	assert.deepEqual(
+		page.journalLineControls("account").map(control => control.props.value),
+		["", ""]
+	)
+	assert.deepEqual(
+		page.journalLineControls("Debit").map(control => control.props.value),
+		["0.00", "0.00"]
+	)
+})
+
+test("editing an existing general draft keeps its recorded source and updates only editable journal facts", async () => {
+	const original = generalJournal({
+		id: 303,
+		status: "Draft",
+		description: "Original accrual explanation",
+		source: {
+			sourceModule: "general-ledger",
+			sourceDocumentType: "manual-adjustment",
+			sourceDocumentId: "REVIEWED-303",
+			sourceReference: "SOURCE-REVIEW-303",
+		},
+	})
+	const page = mount("general-journal", { entries: { data: [original] } })
+	const action = page.nodes().find(node => node.type === "DataTableRowActions")
+	action.props.onView(action.props.row)
+	page.render()
+	assert.match(page.text(), /SOURCE-REVIEW-303/)
+	await page.click("Edit")
+	assert.deepEqual(
+		page.journalLineControls("account").map(control => control.props.value),
+		["1", "2"]
+	)
+	page.changeJournal("Brief Description / Explanation", "Corrected independent accrual")
+	await page.click("Save Changes")
+	assert.equal(page.mutations.length, 1)
+	assert.equal(page.mutations[0].kind, "update")
+	assert.equal(page.mutations[0].input.id, 303)
+	assert.equal(page.mutations[0].input.description, "Corrected independent accrual")
+	assert.deepEqual(
+		page.mutations[0].input.lines.map(line => [line.debitAmount, line.creditAmount]),
+		[
+			["250.25", "0.00"],
+			["0.00", "250.25"],
+		]
+	)
+	assert.equal(Object.hasOwn(page.mutations[0].input, "source"), false)
+	assert.equal(Object.hasOwn(page.mutations[0].input, "sourceModule"), false)
+	assert.equal(page.queries.entries.data[0].source, original.source)
+	assert.equal(
+		page.mutations.some(mutation => mutation.kind === "post"),
+		false
+	)
+})
+
+test("journal refresh and save failures retain entered independent facts for an unchanged retry", async () => {
+	const mutationErrors = { create: new Error("Journal draft could not be saved.") }
+	const page = mount("general-journal", { mutationErrors })
+	await page.click("New Journal")
+	fillIndependentJournal(page, "Retain this explanation after failure")
+	page.queries.entries.isError = true
+	page.render()
+	await page.click("Retry journal entries")
+	assert.deepEqual(
+		page.journalLineControls("account").map(control => control.props.value),
+		["1", "2"]
+	)
+	await page.click("Create Journal")
+	assert.match(page.text(), /Journal draft could not be saved/)
+	assert.ok(page.journalDialog())
 	assert.ok(
 		page
 			.nodes()
 			.some(
 				node =>
-					node.type === "Input" && node.props.value === "Consulting fees received from customer"
+					node.type === "Input" && node.props.value === "Retain this explanation after failure"
 			)
 	)
+	assert.deepEqual(
+		page.journalLineControls("Debit").map(control => control.props.value),
+		["123.45", "0.00"]
+	)
+	delete mutationErrors.create
 	await page.click("Create Journal")
-	assert.equal(page.mutations.length, 1)
-	assert.equal(page.mutations[0].input.description, "Consulting fees received from customer")
-	assert.equal(page.mutations[0].input.source.sourceDocumentId, "77")
+	assert.equal(page.mutations.length, 2)
+	assert.deepEqual(page.mutations[1], page.mutations[0])
+	assert.equal(Object.hasOwn(page.mutations[1].input, "source"), false)
+	assert.equal(page.requests.filter(request => request.kind === "sources-input").length, 0)
+	assert.equal(page.requests.filter(request => request.kind === "refetch-entries").length, 1)
+	assert.equal(page.journalDialog(), undefined)
 })
 
 test("ledger refetch retains a previously loaded account after it leaves active account options", async () => {
@@ -627,26 +845,196 @@ test("ledger refetch retains a previously loaded account after it leaves active 
 	assert.ok(!page.messages.some(message => /Select an account/.test(message)))
 })
 
-test("book journal source read failures are visible and retry without saving in either page", async () => {
+test("both journal creation forms stay independent without reading special books or applying source presets", async () => {
 	for (const route of ["general-journal", "general-ledger"]) {
 		const page = mount(route, { sourceQuery: { data: undefined, isError: true } })
 		await page.click(route === "general-journal" ? "New Journal" : "New Journal Entry")
-		if (route === "general-journal") {
-			const source = page
-				.nodes()
-				.find(
-					node =>
-						node.type === "select" &&
-						nodes(node).some(
-							option => option.type === "option" && option.props.value === "sales_book"
-						)
-				)
-			source.props.onChange({ target: { value: "sales_book" } })
-			page.render()
-		} else page.change("Manual journal source", "sales_book")
-		assert.match(page.text(), /Source records could not be loaded/)
-		await page.click("Retry source records")
-		assert.equal(page.requests.filter(request => request.kind === "refetch-sources").length, 1)
+		assert.doesNotMatch(
+			page.text(),
+			/Manual journal source|Specific journal record|Source records could not be loaded/
+		)
+		assert.equal(
+			page.requests.filter(
+				request => request.kind === "sources-input" || request.kind === "preset-input"
+			).length,
+			0
+		)
+		if (route === "general-ledger") {
+			const selectors = nodes(page.modal().props.form).filter(node => node.type === "Select")
+			assert.deepEqual(
+				selectors.map(control => control.props.value),
+				["", "", ""]
+			)
+			assert.equal(page.modal().props.disabled, false)
+		}
 		assert.equal(page.mutations.length, 0)
 	}
+})
+
+test("ledger draft preparation requires a period, explanation, distinct accounts and positive amount", async () => {
+	const page = mount("general-ledger")
+	await page.click("New Journal Entry")
+	const attempt = async expected => {
+		await page.modal().props.onCreate()
+		page.render()
+		assert.equal(page.modal().props.error, expected)
+		assert.equal(page.modal().props.open, true)
+		assert.equal(page.mutations.length, 0)
+	}
+	await attempt("Select a posting period.")
+	page.change("Period", "1")
+	await attempt("Description is required.")
+	page.change("Brief Description / Explanation", "Reviewed independent adjustment")
+	await attempt("Select debit and credit accounts.")
+	page.change("Debit account", "1")
+	page.change("Credit account", "1")
+	await attempt("Debit and credit accounts must be different.")
+	page.change("Credit account", "2")
+	page.change("Amount", "0")
+	await attempt("Enter an amount greater than zero.")
+	assert.equal(
+		page.requests.filter(
+			request => request.kind === "sources-input" || request.kind === "preset-input"
+		).length,
+		0
+	)
+})
+
+test("ledger account and period lookup failures disable draft saving and retry without losing posted activity", async () => {
+	const page = mount("general-ledger", {
+		accountQuery: { data: undefined, isError: true },
+		periodQuery: { data: undefined, isError: true },
+	})
+	assert.match(page.text(), /Company accounts could not load/)
+	assert.match(page.text(), /Posting periods could not be loaded/)
+	assert.match(page.text(), /GJ-TEST-0001/)
+	await page.click("New Journal Entry")
+	assert.equal(page.modal().props.disabled, true)
+	await page.click("Reload GL accounts")
+	await page.click("Retry posting periods")
+	assert.equal(page.requests.filter(request => request.kind === "refetch-accounts").length, 1)
+	assert.equal(page.requests.filter(request => request.kind === "refetch-periods").length, 1)
+	assert.equal(page.mutations.length, 0)
+})
+
+test("failed ledger draft save preserves typed facts and retries the same source-free payload", async () => {
+	const mutationErrors = { create: new Error("The journal draft could not be saved.") }
+	const page = mount("general-ledger", { mutationErrors })
+	await page.click("New Journal Entry")
+	page.change("GL Date", "2026-01-01")
+	page.change("Period", "1")
+	page.change("Brief Description / Explanation", "Accrual to retain after failed save")
+	page.change("Debit account", "1")
+	page.change("Credit account", "2")
+	page.change("Amount", "125.75")
+	page.change("Notes", "Reviewed adjustment evidence")
+	await page.modal().props.onCreate()
+	page.render()
+	assert.equal(page.modal().props.error, "The journal draft could not be saved.")
+	assert.equal(page.modal().props.open, true)
+	assert.ok(
+		nodes(page.modal().props.form).some(
+			node => node.type === "Input" && node.props.value === "Accrual to retain after failed save"
+		)
+	)
+	assert.ok(
+		nodes(page.modal().props.form).some(
+			node => node.type === "Input" && node.props.value === "125.75"
+		)
+	)
+	page.queries.ledger.isError = true
+	page.render()
+	await page.click("Retry ledger")
+	assert.ok(
+		nodes(page.modal().props.form).some(
+			node => node.type === "Input" && node.props.value === "125.75"
+		)
+	)
+	delete mutationErrors.create
+	await page.modal().props.onCreate()
+	page.render()
+	assert.equal(page.mutations.length, 2)
+	assert.deepEqual(page.mutations[1], page.mutations[0])
+	assert.equal(Object.hasOwn(page.mutations[1].input, "source"), false)
+	assert.equal(page.modal().props.open, false)
+	assert.equal(page.requests.filter(request => request.kind === "refetch-ledger").length, 1)
+	assert.equal(
+		page.requests.filter(
+			request => request.kind === "sources-input" || request.kind === "preset-input"
+		).length,
+		0
+	)
+	assert.equal(
+		page.mutations.some(mutation => mutation.kind === "post"),
+		false
+	)
+})
+
+test("ledger deep links search visible movements while retaining all-source balances and queries", async () => {
+	const salesLines = ledger().lines.map(line => ({ ...line, referenceNo: "SI-SOURCE-42" }))
+	const purchaseLines = ledger().lines.map((line, index) => ({
+		...line,
+		lineId: 700 + index,
+		entryId: 202,
+		referenceNo: "AP-SOURCE-88",
+		description: "Recorded supplier purchase",
+		source: { sourceModule: "accounts-payable", sourceReference: "PURCHASE-EVIDENCE-88" },
+	}))
+	const page = mount("general-ledger", {
+		search: "SI-SOURCE-42",
+		ledgerQuery: {
+			data: {
+				...ledger(),
+				totalDebit: "500.50",
+				totalCredit: "500.50",
+				lines: [...salesLines, ...purchaseLines],
+			},
+		},
+	})
+	const searchInput = () =>
+		page
+			.nodes()
+			.find(node => node.type === "Input" && node.props.id === "general-ledger-entry-search")
+	const rowsFor = reference =>
+		page.nodes().filter(node => node.type === "TableRow" && text(node).includes(reference))
+	const summary = () =>
+		clone(page.nodes().find(node => node.type === "FinanceSummaryStrip").props.items)
+	const originalSummary = summary()
+	assert.equal(searchInput().props.value, "SI-SOURCE-42")
+	assert.equal(rowsFor("SI-SOURCE-42").length, 2)
+	assert.equal(rowsFor("AP-SOURCE-88").length, 0)
+	assert.match(page.text(), /Balances cover the full selected ledger/)
+	assert.match(originalSummary.find(item => item.label === "Total Debits").value, /500\.50/)
+	assert.equal(page.nodes().find(node => node.type === "ModulePagination").props.totalItems, 2)
+	assert.ok(page.nodes().some(node => node.type === "EJournalExportButton"))
+	assert.ok(
+		page.requests
+			.filter(request => request.kind === "ledger-input")
+			.every(request => Object.keys(request.input).length === 0)
+	)
+
+	await page.click("Clear search")
+	assert.equal(searchInput().props.value, "")
+	assert.equal(rowsFor("SI-SOURCE-42").length, 2)
+	assert.equal(rowsFor("AP-SOURCE-88").length, 2)
+	assert.equal(page.nodes().find(node => node.type === "ModulePagination").props.totalItems, 4)
+	assert.deepEqual(summary(), originalSummary)
+
+	page.setRouteSearch("AP-SOURCE-88")
+	assert.equal(searchInput().props.value, "AP-SOURCE-88")
+	assert.equal(rowsFor("SI-SOURCE-42").length, 0)
+	assert.equal(rowsFor("AP-SOURCE-88").length, 2)
+	searchInput().props.onChange({ target: { value: "purchase-evidence-88" } })
+	page.render()
+	assert.equal(rowsFor("AP-SOURCE-88").length, 2)
+	assert.equal(rowsFor("SI-SOURCE-42").length, 0)
+	page.setRouteSearch("ABSENT-SOURCE")
+	assert.match(page.text(), /No ledger entries match this search/)
+	assert.deepEqual(summary(), originalSummary)
+	assert.ok(
+		page.requests
+			.filter(request => request.kind === "ledger-input")
+			.every(request => Object.keys(request.input).length === 0)
+	)
+	assert.equal(page.mutations.length, 0)
 })

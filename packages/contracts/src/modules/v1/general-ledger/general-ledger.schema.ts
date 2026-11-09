@@ -119,6 +119,8 @@ export const GlJournalEntryLineInputSchema = z.object({
 })
 
 export const ListGlJournalEntriesSchema = z.object({
+	/** General Journal excludes postings belonging to the four special journals. Omitted: all GL entries. */
+	journalScope: z.enum(["all", "general"]).optional(),
 	status: GlJournalEntryStatusSchema.optional(),
 	search: z.string().optional(),
 	fiscalYear: z.string().optional(),

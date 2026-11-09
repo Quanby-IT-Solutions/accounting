@@ -169,6 +169,10 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 	// never enter the snapshot cache, and a denied response never falls back to data.
 	function source(url: URL): { label: string; route: string } | null {
 		const path = url.pathname
+		if (path === "/api/v1/general-ledger/journal-entries")
+			return url.searchParams.get("journalScope") === "general"
+				? { label: "General Journal", route: "/accounting/general-journal" }
+				: { label: "Ledger Journal Entries", route: "/accounting/general-ledger" }
 		const sources: [string, string, string][] = [
 			[
 				"/api/v1/products-services/inventory-listing",
@@ -184,7 +188,6 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 			],
 			["/api/v1/ap/supplier-invoices", "Purchase Invoices", "/accounting/accounts-payable"],
 			["/api/v1/payments", "Payments", "/accounting/payments"],
-			["/api/v1/general-ledger/journal-entries", "Journal Entries", "/accounting/general-journal"],
 			["/api/v1/trial-balance/runs", "Trial Balance", "/accounting/trial-balance"],
 			[
 				"/api/v1/financial-statements/runs",
@@ -484,7 +487,7 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 				"/sales-invoice-official-receipt/invoices",
 				"/ap/supplier-invoices",
 				"/payments",
-				"/general-ledger/journal-entries",
+				"/general-ledger/journal-entries?journalScope=general",
 				"/trial-balance/runs",
 				"/financial-statements/runs",
 				"/bir-reports",

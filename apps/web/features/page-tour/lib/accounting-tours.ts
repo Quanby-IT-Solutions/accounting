@@ -971,21 +971,21 @@ const staticGuides: Record<string, PageTourDefinition> = {
 	"/accounting/general-journal": guide(
 		"general-journal",
 		"General Journal",
-		"Review generated entries and prepare balanced manual journals.",
+		"Prepare balanced general-journal entries and adjustments.",
 		[
 			step(
-				"Distinguish generated and manual entries",
-				"The register labels entries as generated or manual and shows Draft, For Review, Posted, or Reversed state. Status controls, search, and the generated-only filter help find the source entry you need to inspect.",
+				"Review general-journal entries",
+				"This register shows General Journal entries separately from the sales, cash receipts, purchases, and cash disbursements journals. Use status controls and search to find an entry. The General Ledger includes postings from all journals.",
 				heading
 			),
 			step(
 				"Inspect a journal before acting",
-				"Open an entry to review its source reference, accounting period/date, description, account lines, and total debits/credits. Generated entries should be traced back to the source transaction that produced them.",
+				"Open an entry to review its reference, accounting period/date, explanation, account lines, and total debits/credits. Existing source references are retained for the audit trail.",
 				records
 			),
 			step(
 				"Create a manual journal when permitted",
-				"New Journal is restricted to Super Administrator. Choose the intended open period, date, manual journal source, and any supported source record. Manual journal source identifies the transaction context; it is not a substitute for complete supporting evidence.",
+				"Accounting users can choose New Journal, enter the intended open period, date, and explanation, and select accounts for the journal lines. New entries begin with blank account lines and do not require a special-journal source record.",
 				button("New Journal")
 			),
 			step(
@@ -1007,11 +1007,6 @@ const staticGuides: Record<string, PageTourDefinition> = {
 				"Reverse a posted entry through its control",
 				"A posted journal offers Reverse rather than editing its posted lines in place. Inspect the reversal and original references afterward so the history explains why the accounting correction was made.",
 				records
-			),
-			step(
-				"Export complete e-journal evidence",
-				"E-journal TXT opens scope and validation controls for the complete multi-book export. Validate the dates and branch/terminal scope; missing original documents or unbalanced entries can block export. The layout is versioned for accountant/reviewer confirmation.",
-				button("E-journal TXT")
 			),
 		]
 	),
@@ -1042,7 +1037,7 @@ const staticGuides: Record<string, PageTourDefinition> = {
 			),
 			step(
 				"Prepare a journal entry when needed",
-				"New Journal Entry opens an editor using a posting period, manual source, optional specific source record, and account lines. Provide balanced debit/credit lines with supported descriptions; creating a journal follows its validation and posting workflow.",
+				"New Journal Entry opens an independent General Journal draft using a posting period, date, explanation, debit account, credit account, and amount. Save the balanced draft, then review and post it in General Journal.",
 				button("New Journal Entry")
 			),
 			step(
@@ -1064,7 +1059,7 @@ const staticGuides: Record<string, PageTourDefinition> = {
 		[
 			step(
 				"Choose an accounting period",
-				"Accounting period selects the period used for a new trial-balance run. Verify its label and state; the generated result uses posted General Journal entries rather than amounts typed into this report page.",
+				"Accounting period selects the period used for a new trial-balance run. Verify its label and state; the generated result uses posted ledger entries across all journals rather than amounts typed into this report page.",
 				heading
 			),
 			step(

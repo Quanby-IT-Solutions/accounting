@@ -142,6 +142,41 @@ describe("General ledger calendar-date filters", () => {
 	})
 })
 
+describe("General Journal list scope", () => {
+	it("adds the owned special-book and original-reversal exclusions only for the General Journal", async () => {
+		const { service, selections } = fixture()
+		await service.listJournalEntries({ journalScope: "general" }, "actor")
+		const filter = queryFilter(selections[0]!)
+		expect(filter.params).toContain("company-a")
+		expect(filter.params).toEqual(
+			expect.arrayContaining([
+				"sales-book-journal",
+				"cash-receipts-journal",
+				"purchases-book-journal",
+				"cash-disbursements-journal",
+				"sales-invoice",
+				"payments",
+				"accounts-payable",
+			])
+		)
+		expect(filter.sql).toContain('"looseleaf_source_documents"."canonical_journal_entry_id"')
+		expect(filter.sql).toContain('"general_journal_original"."company_id"')
+		expect(filter.sql).toContain('"gl_journal_entries"."reversed_entry_id"')
+	})
+
+	it.each([{}, { journalScope: "all" as const }])(
+		"keeps the default/all ledger entry list unfiltered across books (%j)",
+		async input => {
+			const { service, selections } = fixture()
+			await service.listJournalEntries(input, "actor")
+			const filter = queryFilter(selections[0]!)
+			expect(filter.params).toEqual(["company-a"])
+			expect(filter.sql).not.toContain("general_journal_original")
+			expect(filter.sql).not.toContain("looseleaf_source_documents")
+		}
+	)
+})
+
 describe("historical manual reversal reporting", () => {
 	function expectPostedMovements(query: ReturnType<typeof selection>) {
 		const filter = queryFilter(query)

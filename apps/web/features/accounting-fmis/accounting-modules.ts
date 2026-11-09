@@ -343,7 +343,7 @@ export const ACCOUNTING_MODULES: AccountingModuleSummary[] = [
 		prefix: "GJ",
 		category: "Books of Accounts",
 		description:
-			"Book of original entry for POS-generated and manual accounting entries with source document traceability.",
+			"Record balanced general-journal entries and adjustments separately from the four special journals.",
 		accessCapability: "accounting.general_journal",
 		capabilities: ["Journal register", "Source trace", "Balanced entries"],
 		linkedPages: [],
