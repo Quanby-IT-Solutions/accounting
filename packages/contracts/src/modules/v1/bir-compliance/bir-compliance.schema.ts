@@ -268,4 +268,94 @@ export const BirFormPrefillSchema = z.object({
 	sourceReview: Bir1701SourceReviewSchema.optional(),
 })
 
+
+
+
+
+
+// -----------------------------------------------------------------------------
+// Input Schemas
+// -----------------------------------------------------------------------------
+
+export const ewtFormTypeSchema = z.enum(["0619E", "1601EQ", "1604E"])
+
+export const ewtPreviewInputSchema = z.object({
+    formType: z.literal("0619E"),
+    taxableYear: z.number().int().min(2000),
+    taxablePeriod: z.string().regex(/^(0[1-9]|1[0-2])$/, {
+        message: "Invalid monthly taxable period. Expected 01-12.",
+    }),
+})
+
+export type EwtPreviewInput0619E = z.infer<typeof ewtPreviewInputSchema>
+
+// -----------------------------------------------------------------------------
+// Output / Response Schemas
+// -----------------------------------------------------------------------------
+
+export const ewtDetailSchema = z.object({
+    invoiceId: z.number(),
+    supplierId: z.number().nullable(),
+    invoiceNo: z.string(),
+    invoiceDate: z.string(), // YYYY-MM-DD
+    atc: z.string(),
+    atcDescription: z.string().nullable(),
+    incomeAmount: z.number(),
+    taxRate: z.number(),
+    taxWithheld: z.number(),
+})
+
+export const atcBreakdownSchema = z.object({
+    atc: z.string(),
+    description: z.string().nullable(),
+    taxRate: z.number(),
+    incomeAmount: z.number(),
+    taxWithheld: z.number(),
+    invoiceCount: z.number(),
+})
+
+export const ewtSummarySchema = z.object({
+    totalInvoices: z.number(),
+    totalIncome: z.number(),
+    totalTaxWithheld: z.number(),
+    atcBreakdown: z.array(atcBreakdownSchema),
+    line14_totalTaxWithheld: z.number(),
+    line15_taxPaidPreviously: z.number(),
+    line16_netTaxDue: z.number(),
+})
+
+export const previousFilingSchema = z.object({
+    formId: z.number().int().positive(),
+    taxPaidPreviously: z.number(),
+})
+
+export const ewtPreviewResponse0619ESchema = z.object({
+    formType: z.literal("0619E"),
+    taxableYear: z.number(),
+    taxablePeriod: z.string(),
+    periodStart: z.date(),
+    periodEnd: z.date(),
+    isAmended: z.boolean(),
+    previousFiling: previousFilingSchema.nullable(),
+    details: z.array(ewtDetailSchema),
+    summary: ewtSummarySchema,
+    warnings: z.array(
+        z.object({
+            invoiceId: z.number(),
+            invoiceNo: z.string(),
+            atc: z.string().nullable(),
+            reason: z.string(),
+        })
+    ),
+})
+
+export type EwtPreviewResponse0619E = z.infer<typeof ewtPreviewResponse0619ESchema>
+
+
+
+
+
+
+
+
 export type SupportedBirReportType = z.infer<typeof SupportedBirReportTypeSchema>

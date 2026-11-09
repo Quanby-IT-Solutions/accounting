@@ -3891,6 +3891,100 @@ export const finalWithholdingQuarterReviews = createTable(
 	]
 )
 
+export const ewtReturns = createTable(
+	"ewt_returns",
+	t => ({
+		id: t.serial("id").primaryKey(),
+
+		companyId: t.text("company_id")
+			.notNull()
+			.references(() => companies.id, { onDelete: "cascade" }),
+
+		formType: t.text("form_type").notNull(),
+
+		taxableYear: t.integer("taxable_year").notNull(),
+
+		// 01-12 for monthly, Q1-Q4 for quarterly, ANNUAL for yearly
+		taxablePeriod: t.text("taxable_period").notNull(),
+
+		filingDate: t.timestamp("filing_date", { mode: "date" }),
+
+		status: t.text("status").notNull().default("Draft"),
+
+		totalIncome: t.numeric("total_income", {
+			precision: 16,
+			scale: 2,
+		}).notNull().default("0"),
+
+		totalTaxWithheld: t.numeric("total_tax_withheld", {
+			precision: 16,
+			scale: 2,
+		}).notNull().default("0"),
+
+		createdAt: t.timestamp("created_at", { mode: "date" })
+			.defaultNow()
+			.notNull(),
+
+		updatedAt: t.timestamp("updated_at", { mode: "date" })
+			.defaultNow()
+			.notNull(),
+	}),
+	t => [
+		index("ewt_returns_company_idx").on(t.companyId),
+		index("ewt_returns_form_period_idx").on(
+			t.companyId,
+			t.formType,
+			t.taxableYear,
+			t.taxablePeriod
+		),
+	]
+)
+
+
+export const ewtReturnDetails = createTable(
+	"ewt_return_details",
+	t => ({
+		id: t.serial("id").primaryKey(),
+
+		returnId: t.integer("return_id")
+			.notNull()
+			.references(() => ewtReturns.id, { onDelete: "cascade" }),
+
+		invoiceId: t.integer("invoice_id")
+			.references(() => apSupplierInvoices.id, { onDelete: "set null" }),
+
+		supplierId: t.integer("supplier_id")
+			.references(() => suppliers.id, { onDelete: "set null" }),
+
+		atc: t.text("atc").notNull(),
+
+		incomeAmount: t.numeric("income_amount", {
+			precision: 16,
+			scale: 2,
+		}).notNull().default("0"),
+
+		taxRate: t.numeric("tax_rate", {
+			precision: 7,
+			scale: 4,
+		}).notNull(),
+
+		taxWithheld: t.numeric("tax_withheld", {
+			precision: 16,
+			scale: 2,
+		}).notNull().default("0"),
+
+		createdAt: t.timestamp("created_at", { mode: "date" })
+			.defaultNow()
+			.notNull(),
+	}),
+	t => [
+		index("ewt_return_details_return_idx").on(t.returnId),
+		index("ewt_return_details_invoice_idx").on(t.invoiceId),
+		index("ewt_return_details_supplier_idx").on(t.supplierId),
+	]
+)
+
+
 export const schema = Object.assign(
 	{ finalWithholdingQuarterReviews },
 	{ finalWithholdingRules, finalWithholdingEvents, finalWithholdingRemittances },
