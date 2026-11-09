@@ -1,5 +1,7 @@
 import type { PDFFont, PDFPage } from "pdf-lib"
 
+import { assertFqReady } from "@repo/contracts/bir-1601fq"
+
 import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
 import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
 
@@ -497,7 +499,9 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1601FQFormData) {
 	drawPdfCharacterRows(
 		page,
 		font,
-		data.withholdingAgentName,
+		data.individualSignatoryName && !data.nonIndividualSignatoryName
+			? data.pageTwoLastName || data.withholdingAgentName
+			: data.withholdingAgentName,
 		[{ left: 218.93, right: 593.76, columns: 26, fieldBottom: 135.26 }],
 		{ size: 6.5, overflow: "fit" }
 	)
@@ -535,8 +539,10 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1601FQFormData) {
 
 export async function buildFilledBir1601FQ(
 	data: Bir1601FQFormData,
-	cachedTemplateBytes?: ArrayBuffer
+	cachedTemplateBytes?: ArrayBuffer,
+	options: { final?: boolean } = {}
 ) {
+	if (options.final) assertFqReady(data as unknown as Record<string, unknown>)
 	assertValidBirAmounts(data, false)
 	assertPdfScheduleFits(data.regularTaxRows.length, 6)
 	assertPdfScheduleFits(data.treatyScheduleRows.length, 5)
@@ -555,6 +561,9 @@ export async function buildFilledBir1601FQ(
 	const font = await pdf.embedFont(StandardFonts.Helvetica)
 	drawPageOne(pageOne, font, data)
 	drawPageTwo(pageTwo, font, data)
+	if (!options.final)
+		for (const page of pdf.getPages())
+			page.drawText("DRAFT - FOR REVIEW", { x: 240, y: 10, size: 8, font })
 	return pdf.save()
 }
 

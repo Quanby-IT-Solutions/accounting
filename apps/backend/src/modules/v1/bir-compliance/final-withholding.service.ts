@@ -3,6 +3,7 @@ import { createHash } from "node:crypto"
 import { and, eq, gte, lte, sql } from "drizzle-orm"
 
 import { assertFwtReady, fwtCents, fwtMoney, fwtPeriod, fwtTax } from "@repo/contracts/bir-0619f"
+import { fqTotals } from "@repo/contracts/bir-1601fq"
 import { createDBClient } from "@repo/db/client"
 import {
 	apSupplierInvoices,
@@ -31,10 +32,11 @@ function canonical(value: unknown): unknown {
 		)
 	return value
 }
-const hash = (value: unknown) =>
+export const fwtSourceHash = (value: unknown) =>
 	createHash("sha256")
 		.update(JSON.stringify(canonical(value)))
 		.digest("hex")
+const hash = fwtSourceHash
 const date = philippineDateOnly
 function requireThat(condition: unknown, message: string): asserts condition {
 	if (!condition) throw new BadRequestException(message)
@@ -49,7 +51,7 @@ export class FinalWithholdingService {
 			throw new ForbiddenException("Accounting access is required.")
 		return actor
 	}
-	private async source(companyId: string, lineId: number) {
+	async source(companyId: string, lineId: number) {
 		const [source] = await this.db
 			.select({ line: lines, entry: entries })
 			.from(lines)
@@ -76,7 +78,7 @@ export class FinalWithholdingService {
 		)
 		return source
 	}
-	private async invoice(companyId: string, id: number, supplierId: number) {
+	async invoice(companyId: string, id: number, supplierId: number) {
 		const [invoice] = await this.db
 			.select()
 			.from(apSupplierInvoices)
@@ -366,8 +368,10 @@ export class FinalWithholdingService {
 				and(eq(birFormRecords.id, input.formId), eq(birFormRecords.companyId, actor.companyId))
 			)
 		requireThat(
-			form?.formType === "0619-F" && form.status === "submitted" && form.formData.fwtVersion === 1,
-			"Link an actually filed system-generated 0619-F return."
+			form?.status === "submitted" &&
+				((form.formType === "0619-F" && form.formData.fwtVersion === 1) ||
+					(form.formType === "1601-FQ" && form.formData.fqVersion === 1)),
+			"Link an actually filed system-generated 0619-F or 1601-FQ return."
 		)
 		const source = await this.source(actor.companyId, input.journalLineId)
 		const accounts = await this.db
@@ -376,7 +380,7 @@ export class FinalWithholdingService {
 			.where(
 				and(
 					eq(rules.companyId, actor.companyId),
-					eq(rules.category, String(form.formData.taxTypeCode))
+					eq(rules.category, form.formType === "1601-FQ" ? "WF" : String(form.formData.taxTypeCode))
 				)
 			)
 		requireThat(
@@ -388,30 +392,55 @@ export class FinalWithholdingService {
 		)
 		requireThat(
 			date(source.entry.entryDate) === input.paymentDate &&
-				input.paymentDate >= `${String(form.formData.monthOf)}-01`,
+				input.paymentDate >=
+					(form.formType === "1601-FQ"
+						? date(form.periodStart!)
+						: `${String(form.formData.monthOf)}-01`),
 			"Payment date must agree with the posted BIR remittance."
 		)
-		const [created] = await this.db
-			.insert(remittances)
-			.values({
-				companyId: actor.companyId,
-				formId: form.id,
-				journalLineId: input.journalLineId,
-				basicTax: input.basicTax,
-				paymentDate: input.paymentDate,
-				reviewedById: actorId,
-				snapshot: {
-					reference: input.reference,
-					evidenceReference: input.evidenceReference,
-					sourceHash: hash(source),
-					category: form.formData.taxTypeCode,
-					month: form.formData.monthOf,
-				},
-			})
-			.onConflictDoNothing()
-			.returning({ id: remittances.id })
-		requireThat(created, "This payment line has already been allocated to a BIR return.")
-		return created
+		return this.db.transaction(async tx => {
+			await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${actor.companyId}))`)
+			const allocated = await tx
+				.select()
+				.from(remittances)
+				.where(and(eq(remittances.companyId, actor.companyId), eq(remittances.formId, form.id)))
+			const due =
+				form.formType === "1601-FQ"
+					? fqTotals(form.formData).due
+					: fwtMoney(
+							fwtCents(form.formData.wmf10Amount) +
+								fwtCents(form.formData.wmf20Amount) -
+								fwtCents(form.formData.previouslyRemittedAmount)
+						)
+			requireThat(
+				!due.startsWith("-") &&
+					allocated.reduce((sum, row) => sum + fwtCents(row.basicTax), 0n) +
+						fwtCents(input.basicTax) <=
+						fwtCents(due),
+				"Payment allocations exceed the basic tax still due on this filed return."
+			)
+			const [created] = await tx
+				.insert(remittances)
+				.values({
+					companyId: actor.companyId,
+					formId: form.id,
+					journalLineId: input.journalLineId,
+					basicTax: input.basicTax,
+					paymentDate: input.paymentDate,
+					reviewedById: actorId,
+					snapshot: {
+						reference: input.reference,
+						evidenceReference: input.evidenceReference,
+						sourceHash: hash(source),
+						category: form.formType === "1601-FQ" ? "WF" : form.formData.taxTypeCode,
+						month: form.formData.monthOf,
+					},
+				})
+				.onConflictDoNothing()
+				.returning({ id: remittances.id })
+			requireThat(created, "This payment line has already been allocated to a BIR return.")
+			return created
+		})
 	}
 	async generate(data: Record<string, unknown>, actorId: string) {
 		const actor = await this.actor(actorId)
@@ -571,7 +600,16 @@ export class FinalWithholdingService {
 			completenessConfirmed: true,
 			fwtSources: sources,
 			fwtRemittances: paymentSnapshots,
-			fwtSourceHash: hash({ identity, sources, paymentSnapshots, rules: categoryRules }),
+			fwtSourceHash: hash({
+				identity,
+				sources,
+				paymentSnapshots,
+				// Future/past rules still identify liability accounts above, but cannot
+				// invalidate an unchanged return for a different effective period.
+				rules: categoryRules.filter(
+					r => String(r.effectiveFrom) <= period.end && String(r.effectiveTo) >= period.start
+				),
+			}),
 			amendedForm: originalFormId ? "yes" : "no",
 			taxesWithheld: total > 0n ? "yes" : "no",
 			wmf10Amount: category === "WB" ? fwtMoney(total) : "0.00",

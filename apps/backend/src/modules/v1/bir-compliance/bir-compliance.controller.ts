@@ -8,14 +8,30 @@ import { v1 } from "@/config/api-versions.config"
 
 import { BirComplianceService } from "./bir-compliance.service"
 import { FinalWithholdingService } from "./final-withholding.service"
+import { QuarterlyWithholdingService } from "./quarterly-withholding.service"
 
 @Controller()
 export class BirComplianceController {
 	constructor(
 		private readonly service: BirComplianceService,
-		private readonly fwt: FinalWithholdingService
+		private readonly fwt: FinalWithholdingService,
+		private readonly fq: QuarterlyWithholdingService
 	) {}
 
+	@Implement(v1.birForms.fqState)
+	@RequireAnyPage("/accounting/bir-forms")
+	async fqState(@Session() session: UserSession) {
+		return implement(v1.birForms.fqState).handler(({ input }) =>
+			this.run(() => this.fq.state(input, session.user.id))
+		)
+	}
+	@Implement(v1.birForms.fqReview)
+	@RequireAnyPage("/accounting/bir-forms")
+	async fqReview(@Session() session: UserSession) {
+		return implement(v1.birForms.fqReview).handler(({ input }) =>
+			this.run(() => this.fq.review(input, session.user.id))
+		)
+	}
 	@Implement(v1.birForms.fwtState)
 	@RequireAnyPage("/accounting/bir-forms")
 	async fwtState(@Session() session: UserSession) {

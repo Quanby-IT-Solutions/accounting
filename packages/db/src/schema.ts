@@ -2643,6 +2643,16 @@ export const birFormRecords = createTable(
 			.where(
 				sql`${t.formType} = '0619-F' AND ${t.formData}->>'fwtVersion' = '1' AND ${t.status} <> 'voided'`
 			),
+		uniqueIndex("bir_1601fq_generation_identity_idx")
+			.on(
+				t.companyId,
+				sql`(${t.formData}->>'year')`,
+				sql`(${t.formData}->>'quarter')`,
+				sql`(COALESCE(${t.formData}->>'originalFormId','0'))`
+			)
+			.where(
+				sql`${t.formType} = '1601-FQ' AND ${t.formData}->>'fqVersion' = '1' AND ${t.status} <> 'voided'`
+			),
 		uniqueIndex("bir_form_records_linked_0605_report_uidx")
 			.on(t.reportRunId)
 			.where(sql`form_type = '0605' AND report_run_id IS NOT NULL`),
@@ -3837,7 +3847,35 @@ export const finalWithholdingRemittances = createTable(
 	]
 )
 
+export const finalWithholdingQuarterReviews = createTable(
+	"final_withholding_quarter_reviews",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t
+			.text("company_id")
+			.notNull()
+			.references(() => companies.id),
+		eventId: t
+			.integer("event_id")
+			.notNull()
+			.references(() => finalWithholdingEvents.id),
+		destination: t.text("destination").notNull(),
+		evidence: t.jsonb("evidence").$type<Record<string, unknown>>().notNull(),
+		reviewedById: t
+			.text("reviewed_by_id")
+			.notNull()
+			.references(() => users.id),
+		createdAt: t.timestamp("created_at").defaultNow().notNull(),
+	}),
+	t => [
+		uniqueIndex("fwt_quarter_review_event_idx").on(t.eventId),
+		index("fwt_quarter_review_company_idx").on(t.companyId),
+		check("fwt_quarter_destination", sql`${t.destination} IN ('1601-FQ','1602Q','1603Q')`),
+	]
+)
+
 export const schema = Object.assign(
+	{ finalWithholdingQuarterReviews },
 	{ finalWithholdingRules, finalWithholdingEvents, finalWithholdingRemittances },
 	{
 		userRoleEnum,

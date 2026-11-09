@@ -8,6 +8,7 @@ import { createHash } from "node:crypto"
 import { and, asc, desc, eq, gte, inArray, isNotNull, lte, sql } from "drizzle-orm"
 
 import { toAppRole } from "@repo/contracts"
+import { fqPeriod } from "@repo/contracts/bir-1601fq"
 import {
 	calculateVatReturn,
 	mergeVatPurchaseReviews,
@@ -89,6 +90,7 @@ import {
 } from "./bir-compliance.sources"
 import { assertVatReturnReady, vatPurchaseSources } from "./bir-compliance.vat"
 import { FinalWithholdingService } from "./final-withholding.service"
+import { QuarterlyWithholdingService } from "./quarterly-withholding.service"
 
 type ReportListInput = NonNullable<V1Inputs["birReports"]["list"]>
 type ReportGenerateInput = V1Inputs["birReports"]["generate"]
@@ -1030,6 +1032,32 @@ export class BirComplianceService {
 			assert1701IdentityBinding(company, input.filingYear, input.formData)
 		let branchId = await this.resolveBranch(input.branchId, workspace)
 		if (
+			input.formType === "1601-FQ" &&
+			(input.formData.fqVersion === 1 ||
+				["generated", "reviewed", "finalized", "submitted"].includes(input.status ?? "draft"))
+		) {
+			if (input.branchId || input.reportRunId)
+				throw new BadRequestException(
+					"Automatic 1601-FQ uses a company-wide quarterly withholding snapshot."
+				)
+			branchId = null
+			const verified = await new QuarterlyWithholdingService().verify(
+				input.formData,
+				actorId,
+				["reviewed", "finalized", "submitted"].includes(input.status ?? "draft")
+			)
+			input = {
+				...input,
+				formData: {
+					...input.formData,
+					...verified,
+					...this.companyPrefill(company),
+					tin: birTinWithBranch(company),
+					withholdingAgentName: company.legalName,
+				},
+			}
+		}
+		if (
 			input.formType === "0619-F" &&
 			["reviewed", "finalized", "submitted"].includes(input.status ?? "draft")
 		)
@@ -1142,12 +1170,35 @@ export class BirComplianceService {
 			? new Date(`${linkedReport.periodEnd}T00:00:00.000Z`)
 			: null
 		let formNumber =
-			input.formType === "0619-F" && input.formData.fwtVersion === 1
-				? `BIR-0619-F-${input.formData.monthOf}-${input.formData.taxTypeCode}-${input.formData.originalFormId || "original"}`
-				: linkedReport && input.formType === "0605"
-					? `BIR-0605-${linkedReport.reportType}-${linkedReport.id}`
-					: input.formNumber?.trim() ||
-						`BIR-${input.formType}-${input.filingYear}-${Date.now().toString(36).toUpperCase()}`
+			input.formType === "1601-FQ" && input.formData.fqVersion === 1
+				? `BIR-1601-FQ-${input.formData.year}-Q${input.formData.quarter}-${input.formData.originalFormId || "original"}`
+				: input.formType === "0619-F" && input.formData.fwtVersion === 1
+					? `BIR-0619-F-${input.formData.monthOf}-${input.formData.taxTypeCode}-${input.formData.originalFormId || "original"}`
+					: linkedReport && input.formType === "0605"
+						? `BIR-0605-${linkedReport.reportType}-${linkedReport.id}`
+						: input.formNumber?.trim() ||
+							`BIR-${input.formType}-${input.filingYear}-${Date.now().toString(36).toUpperCase()}`
+		if (input.formType === "1601-FQ" && input.formData.fqVersion === 1) {
+			const prior = await this.db
+				.select()
+				.from(birFormRecords)
+				.where(
+					and(
+						eq(birFormRecords.companyId, workspace.companyId),
+						eq(birFormRecords.formType, "1601-FQ")
+					)
+				)
+			const same = prior.filter(
+				row =>
+					row.formData.fqVersion === 1 &&
+					row.formData.year === input.formData.year &&
+					row.formData.quarter === input.formData.quarter &&
+					(row.formData.originalFormId ?? null) === (input.formData.originalFormId ?? null)
+			)
+			const active = same.find(row => row.status !== "voided")
+			if (active) formNumber = active.formNumber
+			else if (same.length) formNumber += `-R${same.length + 1}`
+		}
 		if (input.formType === "0619-F" && input.formData.fwtVersion === 1) {
 			const prior = await this.db
 				.select()
@@ -1246,6 +1297,14 @@ export class BirComplianceService {
 		if (existingId) {
 			const current = await this.getForm(existingId, actorId)
 			if (
+				current.formType === "1601-FQ" &&
+				current.formData.fqVersion === 1 &&
+				input.formData.fqVersion !== 1
+			)
+				throw new BadRequestException(
+					"A generated quarterly withholding return cannot become a manual draft."
+				)
+			if (
 				current.formType === "0619-F" &&
 				current.formData.fwtVersion === 1 &&
 				input.formData.fwtVersion !== 1
@@ -1338,6 +1397,15 @@ export class BirComplianceService {
 	async setFormStatus(input: FormStatusInput, actorId: string): Promise<FormOutput> {
 		const current = await this.getForm(input.id, actorId)
 		if (
+			current.formType === "1601-FQ" &&
+			["generated", "reviewed", "finalized", "submitted"].includes(input.status)
+		)
+			await new QuarterlyWithholdingService().verify(
+				current.formData,
+				actorId,
+				input.status !== "generated"
+			)
+		if (
 			current.formType === "0619-F" &&
 			["reviewed", "finalized", "submitted"].includes(input.status)
 		)
@@ -1416,6 +1484,8 @@ export class BirComplianceService {
 
 	async exportForm(input: FormExportInput, actorId: string) {
 		const form = await this.getForm(input.id, actorId)
+		if (form.formType === "1601-FQ" && form.status !== "submitted")
+			await new QuarterlyWithholdingService().verify(form.formData, actorId, true)
 		if (form.formType === "0619-F" && form.status !== "submitted")
 			await new FinalWithholdingService().verify(form.formData, actorId, true)
 		const fileName = `BIR-${form.formType}-${form.formNumber}.json`.replace(
@@ -1463,6 +1533,36 @@ export class BirComplianceService {
 		const company = await this.getCompany(workspace.companyId)
 		this.assertRegisteredForm(company, input.formType, actorId, workspace.quanbyBirAdmin)
 		let report = input.reportRunId ? await this.getReport(input.reportRunId, actorId) : null
+		if (input.formType === "1601-FQ" && input.completenessConfirmed === true) {
+			if (input.branchId || input.reportRunId)
+				throw new BadRequestException("1601-FQ requires company-wide withholding sources.")
+			const period = fqPeriod(
+				input.periodStart.slice(0, 4),
+				Math.floor((Number(input.periodStart.slice(5, 7)) - 1) / 3) + 1
+			)
+			if (period.start !== input.periodStart || period.end !== input.periodEnd)
+				throw new BadRequestException("Select one complete calendar quarter.")
+			const generated = await new QuarterlyWithholdingService().generate(
+				{
+					year: period.year,
+					quarter: period.quarter,
+					originalFormId: input.originalFormId,
+					completenessConfirmed: true,
+				},
+				actorId
+			)
+			return {
+				supported: true,
+				reason: null,
+				reportRun: null,
+				formData: {
+					...this.companyPrefill(company),
+					tin: birTinWithBranch(company),
+					withholdingAgentName: company.legalName,
+					...generated,
+				},
+			}
+		}
 		if (input.formType === "0619-F") {
 			if (!input.fwtCategory)
 				return {

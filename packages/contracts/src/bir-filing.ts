@@ -94,7 +94,7 @@ export function birDeadlineRule(form: string): { description: string; source: st
 			description: "Last day of the month following the calendar quarter.",
 			source:
 				code === "1601-FQ"
-					? "https://bir-cdn.bir.gov.ph/local/pdf/1601-FQ%20Jan%202018%20Guide.pdf"
+					? "https://bir-cdn.bir.gov.ph/local/pdf/1601-FQ%20Sep%202020%20Guide.pdf"
 					: QUARTER_WITHHOLDING,
 		}
 	if (code?.startsWith("1604-"))
@@ -139,7 +139,7 @@ export function isFilingDate(value: unknown): value is string {
 		Number(value.slice(0, 4)) < 1900
 	)
 		return false
-	const d = new Date(`${value  }T00:00:00Z`)
+	const d = new Date(`${value}T00:00:00Z`)
 	return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === value
 }
 const date = (y: number, m: number, d: number) =>
