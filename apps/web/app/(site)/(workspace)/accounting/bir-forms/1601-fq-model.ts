@@ -1,3 +1,5 @@
+import type { FwtBooksReview } from "@repo/contracts/bir-0619f"
+
 import {
 	addTaxAmounts,
 	birAmountValue,
@@ -31,7 +33,7 @@ export type TreatyScheduleRow = {
 
 export type Bir1601FQFormData = {
 	autoFillPreview?: boolean
-	fqBooks?: import("@repo/contracts/bir-0619f").FwtBooksReview[]
+	fqBooks?: FwtBooksReview[]
 	fqVersion?: number
 	fqSourceHash?: string
 	fqSources?: Record<string, unknown>[]

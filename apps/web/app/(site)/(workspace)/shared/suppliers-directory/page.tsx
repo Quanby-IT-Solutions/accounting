@@ -1036,7 +1036,7 @@ export default function Page() {
 												BIR Registration Document
 											</h3>
 											<p className="text-muted-foreground text-xs">
-												Manage the supplier's Certificate of Registration
+												Manage the supplier&apos;s Certificate of Registration
 											</p>
 										</div>
 									</div>

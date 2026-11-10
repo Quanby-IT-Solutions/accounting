@@ -75,6 +75,31 @@ const allowedRoutes = [
 	"/shared/suppliers-directory",
 ]
 
+function createCaptureQueryClient() {
+	const client = new QueryClient({
+		defaultOptions: {
+			queries: { retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false },
+		},
+	})
+	for (const kind of ["purchases-book-journal", "sales-book-journal"] as const) {
+		const definition = LOOSELEAF_BOOK_DEFINITIONS[kind]
+		client.setQueryData(
+			orpc.looseleafBooks.list.queryKey({
+				input: {
+					documentType: definition.documentType,
+					journalKind: definition.journalKind,
+					taxTreatment: undefined,
+					search: undefined,
+					dateFrom: undefined,
+					dateTo: undefined,
+				},
+			}),
+			bookPreviewData(kind === "purchases-book-journal")
+		)
+	}
+	return client
+}
+
 /** Development-only capture surface using the exact system components and static demo data. */
 export function ProductPageCapture({
 	page,
@@ -86,30 +111,7 @@ export function ProductPageCapture({
 	const invoice = page === "invoice"
 	const bookKind =
 		page === "purchases" ? "purchases-book-journal" : page === "books" ? "sales-book-journal" : null
-	const [captureQueries] = useState(() => {
-		const client = new QueryClient({
-			defaultOptions: {
-				queries: { retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false },
-			},
-		})
-		for (const kind of ["purchases-book-journal", "sales-book-journal"] as const) {
-			const definition = LOOSELEAF_BOOK_DEFINITIONS[kind]
-			client.setQueryData(
-				orpc.looseleafBooks.list.queryKey({
-					input: {
-						documentType: definition.documentType,
-						journalKind: definition.journalKind,
-						taxTreatment: undefined,
-						search: undefined,
-						dateFrom: undefined,
-						dateTo: undefined,
-					},
-				}),
-				bookPreviewData(kind === "purchases-book-journal")
-			)
-		}
-		return client
-	})
+	const [captureQueries] = useState(createCaptureQueryClient)
 	return (
 		<div data-product-capture="" className={`${shell.workspace} text-foreground font-sans`}>
 			<style>{`
@@ -127,7 +129,11 @@ export function ProductPageCapture({
 					className={shell.workspace}
 					style={{ "--sidebar-width": "18.5rem" } as CSSProperties}
 				>
-					<AppSidebar session={displaySession} allowedRoutes={allowedRoutes} />
+					<AppSidebar
+						session={displaySession}
+						allowedRoutes={allowedRoutes}
+						workspaceSwitcher={null}
+					/>
 					<SidebarInset className={shell.inset}>
 						<header className={shell.header}>
 							<div className={shell.headerInner}>

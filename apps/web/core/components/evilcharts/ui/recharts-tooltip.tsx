@@ -115,7 +115,7 @@ function ChartTooltipContent({
                 className={cn(
                   "[&>svg]:text-muted-foreground flex w-full flex-wrap items-stretch gap-2 [&>svg]:h-2.5 [&>svg]:w-2.5",
                   indicator === "dot" && "items-center",
-                  selected != null && selected !== item.dataKey && "opacity-30",
+                  selected !== null && selected !== undefined && selected !== item.dataKey && "opacity-30",
                 )}
               >
                 {formatter && item?.value !== undefined && item.name ? (
@@ -150,7 +150,7 @@ function ChartTooltipContent({
                           {itemConfig?.label ?? item.name}
                         </span>
                       </div>
-                      {item.value != null && (
+                      {item.value !== null && item.value !== undefined && (
                         <span className="text-foreground font-mono font-medium tabular-nums">
                           {typeof item.value === "number"
                             ? item.value.toLocaleString()

@@ -266,7 +266,11 @@ export function CompanyBiDesignPreview() {
 					style={{ "--sidebar-width": "18.5rem" } as CSSProperties}
 					onClickCapture={stopDisplayNavigation}
 				>
-					<AppSidebar session={displaySession} allowedRoutes={allowedRoutes} />
+					<AppSidebar
+						session={displaySession}
+						allowedRoutes={allowedRoutes}
+						workspaceSwitcher={null}
+					/>
 					<SidebarInset className={shell.inset}>
 						<header className={shell.header}>
 							<div className={shell.headerInner}>

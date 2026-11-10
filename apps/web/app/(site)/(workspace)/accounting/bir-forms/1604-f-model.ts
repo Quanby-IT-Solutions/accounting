@@ -1,3 +1,4 @@
+import type { FwtBooksReview } from "@repo/contracts/bir-0619f"
 import type { AfIncome, AfPayment, AfReview } from "@repo/contracts/bir-1604f"
 
 import {
@@ -61,7 +62,7 @@ export type ExemptIncomePayee = {
 
 export type Bir1604FFormData = {
 	autoFillPreview?: boolean
-	afBooks?: import("@repo/contracts/bir-0619f").FwtBooksReview
+	afBooks?: FwtBooksReview
 	afVersion?: 1
 	afReview?: AfReview
 	afIncome?: AfIncome[]

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
@@ -361,9 +361,11 @@ function QuickSourceDocumentAction() {
 export function AppSidebar({
 	session,
 	allowedRoutes,
+	workspaceSwitcher = <ClientWorkspaceSwitcher />,
 }: {
 	session: AuthSession
 	allowedRoutes: readonly string[]
+	workspaceSwitcher?: ReactNode
 }) {
 	const userRole = extractAppRoleOrDefault(session?.user)
 	const primaryInvoiceTitle = "Invoice"
@@ -391,7 +393,7 @@ export function AppSidebar({
 						</SidebarMenuButton>
 					</SidebarMenuItem>
 				</SidebarMenu>
-				<ClientWorkspaceSwitcher />
+				{workspaceSwitcher}
 				{canAccessRouteForUser(userRole, "/accounting/source-documents", allowedRoutes) ? (
 					<QuickSourceDocumentAction />
 				) : null}

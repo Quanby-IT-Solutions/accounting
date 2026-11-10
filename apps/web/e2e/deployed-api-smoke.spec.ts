@@ -255,16 +255,16 @@ test("opening trial balance returns posting accounts and saved balances", async 
 	)
 })
 
-for (const module of ["schedules", "backup-disaster-recovery"] as const) {
-	test(`${module} evidence register loads saved records`, async () => {
+for (const registerModule of ["schedules", "backup-disaster-recovery"] as const) {
+	test(`${registerModule} evidence register loads saved records`, async () => {
 		const register = await read(
-			`/api/v1/accounting-records/${module}`,
+			`/api/v1/accounting-records/${registerModule}`,
 			z.object({
-				module: z.literal(module),
+				module: z.literal(registerModule),
 				records: z.array(record.extend({ createdAt: z.string(), updatedAt: z.string() })),
 			})
 		)
-		expect(register.module).toBe(module)
+		expect(register.module).toBe(registerModule)
 	})
 }
 

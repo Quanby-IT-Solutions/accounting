@@ -60,7 +60,7 @@ export function EvilHoverTraceBarChart() {
   );
 
   const selectedData =
-    activeIndex != null && chartData[activeIndex]
+    activeIndex !== null && activeIndex !== undefined && chartData[activeIndex]
       ? {
           index: activeIndex,
           month: chartData[activeIndex].month,
@@ -111,8 +111,9 @@ export function EvilHoverTraceBarChart() {
           data={chartData}
           margin={{ left: CHART_MARGIN }}
           onMouseMove={(state) => {
-            if (state?.activeTooltipIndex != null) {
-              handleBarHover(Number(state.activeTooltipIndex));
+            const activeTooltipIndex = state?.activeTooltipIndex;
+            if (activeTooltipIndex !== null && activeTooltipIndex !== undefined) {
+              handleBarHover(Number(activeTooltipIndex));
             }
           }}
           onMouseLeave={() => {

@@ -103,7 +103,14 @@ export function useCompanyBiData(filters: CompanyBiFilters) {
 		.map(([, snapshot]) => snapshot)
 		.filter((snapshot): snapshot is CompanyBiSnapshot => Boolean(snapshot))
 		.sort((left, right) => right.generatedAt.localeCompare(left.generatedAt))[0]
-	return { ...query, branches: query.data?.branches ?? cached?.branches ?? [] }
+	return {
+		data: query.data,
+		error: query.error,
+		isPending: query.isPending,
+		isFetching: query.isFetching,
+		refetch: query.refetch,
+		branches: query.data?.branches ?? cached?.branches ?? [],
+	}
 }
 
 export function useCompanyBiRecords(input: CompanyBiRecordsQuery | null) {

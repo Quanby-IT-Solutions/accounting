@@ -187,7 +187,7 @@ export function EvilRadialChart<TData extends Record<string, unknown>>({
         >
           {/* Pinning the angle domain is what lets a single value read against a
               fixed total instead of auto-scaling to fill the arc. */}
-          {max != null && max > 0 && (
+          {max !== null && max !== undefined && max > 0 && (
             <PolarAngleAxis type="number" domain={[0, max]} tick={false} axisLine={false} />
           )}
           {backgroundVariant && <ChartBackground variant={backgroundVariant} />}
