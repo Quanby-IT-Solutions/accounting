@@ -6,6 +6,7 @@ import { birReportRuns, taxConfigurations } from "@repo/db/schema"
 
 import { EJournalService } from "../e-journal/e-journal.service"
 import { BirComplianceService } from "./bir-compliance.service"
+import { CreditableWithholdingService } from "./creditable-withholding.service"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn() }))
 jest.mock("@repo/contracts", () =>
@@ -81,6 +82,78 @@ const book = {
 beforeEach(() => jest.clearAllMocks())
 
 describe("2307 dedicated certificate boundaries", () => {
+	it("does not let generic status/export bypass the client-observed certificate revision", async () => {
+		const { service, db } = fixture()
+		jest
+			.spyOn(service, "getForm")
+			.mockResolvedValue({ id: 9, formType: "2307", formData: { direction: "sales" } } as never)
+		await expect(
+			service.setFormStatus({ id: 9, status: "reviewed" }, "actor")
+		).rejects.toMatchObject({ status: 409 })
+		await expect(service.exportForm({ id: 9, format: "json" }, "actor")).rejects.toMatchObject({
+			status: 409,
+		})
+		expect(db.update).not.toHaveBeenCalled()
+	})
+	it("forwards the observed status revision without substituting a newer server timestamp", async () => {
+		const { service } = fixture()
+		const observed = "2026-11-09T00:00:00.000Z"
+		jest.spyOn(service, "getForm").mockResolvedValue({
+			id: 9,
+			formType: "2307",
+			updatedAt: "2026-11-10T00:00:00.000Z",
+			formData: { direction: "sales" },
+		} as never)
+		const status = jest
+			.spyOn(CreditableWithholdingService.prototype, "status")
+			.mockRejectedValue(new Error("Revision rejected by certificate service"))
+		try {
+			await expect(
+				service.setFormStatus({ id: 9, status: "reviewed", expectedUpdatedAt: observed }, "actor")
+			).rejects.toThrow("Revision rejected")
+			expect(status).toHaveBeenCalledWith(
+				{ id: 9, direction: "sales", status: "reviewed", expectedUpdatedAt: observed },
+				"actor"
+			)
+		} finally {
+			status.mockRestore()
+		}
+	})
+	it("exports the exact validated certificate snapshot without a generic record write/revision change", async () => {
+		const { service, db } = fixture()
+		const observed = "2026-11-09T00:00:00.000Z"
+		jest.spyOn(service, "getForm").mockResolvedValue({
+			id: 9,
+			formType: "2307",
+			formNumber: "EARLIER-READ",
+			formData: { direction: "sales" },
+		} as never)
+		const verified = {
+			id: 9,
+			formType: "2307",
+			formNumber: "VALIDATED-SNAPSHOT",
+			updatedAt: observed,
+			formData: { direction: "sales", certificateReference: "VERIFIED" },
+		}
+		const output = jest
+			.spyOn(CreditableWithholdingService.prototype, "output")
+			.mockResolvedValue(verified as never)
+		try {
+			const result = await service.exportForm(
+				{ id: 9, format: "json", expectedUpdatedAt: observed },
+				"actor"
+			)
+			expect(output).toHaveBeenCalledWith(
+				{ id: 9, direction: "sales", expectedUpdatedAt: observed },
+				"actor",
+				"json"
+			)
+			expect(JSON.parse(result.content)).toEqual(verified)
+			expect(db.update).not.toHaveBeenCalled()
+		} finally {
+			output.mockRestore()
+		}
+	})
 	it("rejects annual filing evidence before delegating a certificate status change", async () => {
 		const { service, updateBuilder } = fixture()
 		jest.spyOn(service, "getForm").mockResolvedValue({

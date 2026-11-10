@@ -932,6 +932,26 @@ export class UsersService {
 		const nextIsSuspended = changes.isSuspended ?? currentUser.isSuspended
 		const nextIsAdmin = changes.isAdmin ?? currentUser.isAdmin
 		const emailChanged = changes.email !== undefined && changes.email !== currentUser.email
+		const previousRoutes = new Set(currentUser.allowedRoutes)
+		const pageAccessChanged =
+			previousRoutes.size !== new Set(nextAllowedRoutes).size ||
+			nextAllowedRoutes.some(route => !previousRoutes.has(route))
+		const securityValue = (value: unknown) => (value instanceof Date ? value.getTime() : value)
+		const securityChanged = (
+			[
+				"role",
+				"isAdmin",
+				"companyId",
+				"isSuspended",
+				"lockedAt",
+				"mustChangePassword",
+				"officeId",
+			] as const
+		).some(
+			key =>
+				changes[key] !== undefined &&
+				securityValue(changes[key]) !== securityValue(currentUser[key])
+		)
 		if (
 			nextRole === "accountant" &&
 			nextAllowedRoutes.some(route => !ACCOUNTANT_APP_ROUTE_PATHS.includes(route))
@@ -985,24 +1005,12 @@ export class UsersService {
 				if (clientWorkspaceIds !== undefined)
 					await this.replaceClientWorkspaces(tx, actor, row, clientWorkspaceIds, assignmentFirm!)
 
-				if (allowedRoutesInput || roleRoutesChanged) {
+				if (pageAccessChanged) {
 					await this.replacePageAccess(tx, id, nextAllowedRoutes, actor.id)
 				}
 
 				// Invalidate sessions in the same transaction as security or assignment changes.
-				if (
-					allowedRoutesInput ||
-					emailChanged ||
-					[
-						"role",
-						"isAdmin",
-						"companyId",
-						"isSuspended",
-						"lockedAt",
-						"mustChangePassword",
-						"officeId",
-					].some(key => key in changes)
-				) {
+				if (pageAccessChanged || emailChanged || securityChanged) {
 					await tx.delete(sessions).where(eq(sessions.userId, id))
 				}
 				return row
@@ -1061,7 +1069,7 @@ export class UsersService {
 		const changedFields = Object.keys(changes).filter(
 			key => !["role", "isSuspended", "lockedAt"].includes(key)
 		)
-		if (allowedRoutesInput || roleRoutesChanged) changedFields.push("allowedRoutes")
+		if (pageAccessChanged) changedFields.push("allowedRoutes")
 		if (restrictedRedirectPathInput) changedFields.push("restrictedRedirectPath")
 		if (changedFields.length > 0) {
 			await this.securityEventsService.log("account_change", updatedUser.id, null, null, {

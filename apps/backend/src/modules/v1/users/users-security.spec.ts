@@ -123,6 +123,7 @@ describe("authorized credential and signature changes", () => {
 			restrictedRedirectPath: "/dashboard",
 		})
 		s.hydrateOne = jest.fn(value => value)
+		s.replacePageAccess = jest.fn()
 		const removeSessions = jest.fn()
 		const updated = { ...owner, isAdmin: true }
 		const tx = {

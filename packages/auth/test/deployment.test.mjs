@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
 import test from "node:test"
+import { pathToFileURL } from "node:url"
 import vm from "node:vm"
 
 const root = resolve(import.meta.dirname, "../../..")
@@ -70,6 +71,7 @@ function fixture(environment) {
 			"better-auth": { betterAuth: options => options },
 			"better-auth/adapters/drizzle": { drizzleAdapter: () => ({}) },
 			"better-auth/api": { APIError: Error, createAuthMiddleware: handler => handler },
+			"better-auth/cookies": { expireCookie() {} },
 			"better-auth/plugins": {
 				openAPI: options => ({ id: "openapi", options }),
 				twoFactor: options => ({ id: "two-factor", options }),
@@ -81,6 +83,7 @@ function fixture(environment) {
 			"@repo/db/client": { createDBClient: () => ({}) },
 			"@repo/db/schema": {},
 			"./deployment.js": deployment,
+			"./workspace-session.js": { workspaceSessionPlugin: () => ({ id: "workspace-session" }) },
 		},
 		{ process: { env: environment, cwd: () => root } }
 	)
@@ -116,21 +119,24 @@ test("on-premise HTTP login uses its explicit origin, local cookies, and no Goog
 	assert.ok(options.plugins.some(plugin => plugin.id === "two-factor"))
 })
 
-test("on-premise HTTPS keeps secure cookies and cloud cookie policy is unchanged", () => {
+test("on-premise HTTPS keeps secure cookies and all modes use the accounting namespace", () => {
 	const local = fixture({ DEPLOYMENT_MODE: "onpremise", FRONTEND_URL: "https://accounting.lan" })
 	assert.equal(local.options.advanced.useSecureCookies, true)
 	const cloud = fixture(cloudMail)
-	assert.equal(cloud.options.advanced, undefined)
+	assert.equal(cloud.options.advanced.cookiePrefix, deployment.ACCOUNTING_AUTH_COOKIE_PREFIX)
+	assert.equal(cloud.options.advanced.useSecureCookies, undefined)
 	assert.equal(cloud.options.baseURL, undefined)
 	assert.equal(cloud.options.socialProviders.google.clientId, cloudMail.GOOGLE_CLIENT_ID)
 	assert.equal(cloud.options.socialProviders.google.disableSignUp, true)
 })
 
 test("installed Better Auth emits usable HTTP LAN cookies and secure HTTPS cookies", async () => {
-	const { getCookies } = await import(authRequire.resolve("better-auth/cookies"))
+	const { getCookies } = await import(
+		pathToFileURL(authRequire.resolve("better-auth/cookies")).href
+	)
 	for (const [FRONTEND_URL, secure, name] of [
-		["http://accounting.lan:3001", false, "better-auth.session_token"],
-		["https://accounting.lan", true, "__Secure-better-auth.session_token"],
+		["http://accounting.lan:3001", false, "quanby-accounting.session_token"],
+		["https://accounting.lan", true, "__Secure-quanby-accounting.session_token"],
 	]) {
 		const { options } = fixture({ DEPLOYMENT_MODE: "onpremise", FRONTEND_URL })
 		const cookie = getCookies(options).sessionToken

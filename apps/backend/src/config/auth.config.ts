@@ -1,5 +1,6 @@
 import { HttpException, Logger, type INestApplication } from "@nestjs/common"
 import type { IncomingMessage, ServerResponse } from "http"
+import { APIError } from "better-auth/api"
 import { fromNodeHeaders, toNodeHandler } from "better-auth/node"
 
 import { AUTH_BASE_PATH, getAuth } from "@repo/auth"
@@ -49,7 +50,12 @@ function createAuthMiddleware(versionedAuthPaths: string[]) {
 						})
 					}
 				} catch (error) {
-					const accountStatus = error instanceof HttpException ? error.getStatus() : undefined
+					const accountStatus =
+						error instanceof HttpException
+							? error.getStatus()
+							: error instanceof APIError
+								? error.statusCode
+								: undefined
 					const status = accountStatus === 401 || accountStatus === 403 ? accountStatus : 503
 					res.statusCode = status
 					res.setHeader("Content-Type", "application/json")

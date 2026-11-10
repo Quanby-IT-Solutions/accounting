@@ -11,6 +11,7 @@ jest.mock("better-auth/node", () => ({
 	fromNodeHeaders: (headers: unknown) => headers,
 	toNodeHandler: () => handler,
 }))
+jest.mock("better-auth/api", () => ({ APIError: class extends Error {} }))
 jest.mock("@repo/auth", () => ({ getAuth: jest.fn(), AUTH_BASE_PATH: "/auth" }))
 jest.mock("@/common/security/actor-policy", () => ({ requireCurrentActor: jest.fn() }))
 jest.mock("@/config/api-versions.config", () => ({ getVersionKeys: () => ["v1"] }))

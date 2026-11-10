@@ -16,6 +16,7 @@ function options(
 	let smtp: any
 	const updates: Record<string, unknown>[] = []
 	const events: Record<string, unknown>[] = []
+	const expiredCookies: unknown[] = []
 	const limit = jest
 		.fn()
 		.mockImplementation(async () => (actor ? [{ ...(actor as Record<string, unknown>) }] : []))
@@ -56,6 +57,9 @@ function options(
 			APIError: apiError,
 			createAuthMiddleware: (callback: unknown) => callback,
 		},
+		"better-auth/cookies": {
+			expireCookie: (_ctx: unknown, cookie: unknown) => expiredCookies.push(cookie),
+		},
 		"better-auth/plugins": {
 			twoFactor: (value: unknown) => ({ name: "two-factor", options: value }),
 			openAPI: () => ({}),
@@ -88,7 +92,7 @@ function options(
 	}).outputText
 	runInContext(output, context)
 	exports.createAuth()
-	return { captured, smtp, updates, events, apiError }
+	return { captured, smtp, updates, events, apiError, expiredCookies }
 }
 
 function loginActor(overrides: Record<string, unknown> = {}) {
@@ -113,13 +117,13 @@ function loginContext(returned: unknown) {
 }
 
 describe("shared authentication containment", () => {
-	it("keeps the idle timeout while reserving renewal for browser POST responses", () => {
+	it("permits remembered sessions for thirty inactive days while reserving renewal for browser POST responses", () => {
 		const { captured } = options()
 		expect(captured.session).toMatchObject({
 			cookieCache: { enabled: false },
 			deferSessionRefresh: true,
 			updateAge: 5 * 60,
-			expiresIn: 30 * 60,
+			expiresIn: 30 * 24 * 60 * 60,
 		})
 	})
 	it("exempts only session verification while preserving credential throttling", () => {
@@ -198,7 +202,7 @@ describe("shared authentication containment", () => {
 			assert.equal(refreshed.status, 200);
 			assert.ok((await refreshed.json()).user);
 			assert.ok(storage.session[0].expiresAt.getTime() > dueExpiry);
-			assert.match(refreshed.headers.get("set-cookie"), /Max-Age=1800/i);
+			assert.match(refreshed.headers.get("set-cookie"), new RegExp("Max-Age=" + sessionPolicy.expiresIn, "i"));
 			// Read-only background checks cannot keep an idle session alive forever.
 			storage.session[0].expiresAt = new Date(Date.now() - 1000);
 			const expired = await auth.handler(new Request(origin + "/auth/get-session", { headers }));
@@ -215,6 +219,42 @@ describe("shared authentication containment", () => {
 			})
 		).not.toThrow()
 	})
+	it("clears only this application's stale non-remembered preference after a successful remembered sign-in", async () => {
+		const actor = loginActor()
+		const { captured, expiredCookies } = options({}, actor)
+		const cookie = {
+			name: "quanby-accounting.dont_remember",
+			attributes: { path: "/", httpOnly: true },
+		}
+		const ctx = {
+			...loginContext({ user: { id: actor.id } }),
+			context: {
+				returned: { user: { id: actor.id } },
+				newSession: { session: { id: "new-session" } },
+				authCookies: { dontRememberToken: cookie },
+			},
+		}
+		await captured.hooks.after(ctx)
+		expect(expiredCookies).toEqual([cookie])
+	})
+	it.each(["pending-two-factor", "not-remembered"])(
+		"does not clear session preference for %s",
+		async mode => {
+			const actor = loginActor()
+			const { captured, expiredCookies } = options({}, actor)
+			const ctx = {
+				...loginContext({ user: { id: actor.id } }),
+				body: { email: actor.email, ...(mode === "not-remembered" ? { rememberMe: false } : {}) },
+				context: {
+					returned: { user: { id: actor.id } },
+					newSession: mode === "pending-two-factor" ? null : { session: { id: "new-session" } },
+					authCookies: { dontRememberToken: { name: "quanby-accounting.dont_remember" } },
+				},
+			}
+			await captured.hooks.after(ctx)
+			expect(expiredCookies).toEqual([])
+		}
+	)
 	it("blocks every uninvited user-creation path and implicit account linking", async () => {
 		const { captured } = options()
 		expect(captured.emailAndPassword.disableSignUp).toBe(true)

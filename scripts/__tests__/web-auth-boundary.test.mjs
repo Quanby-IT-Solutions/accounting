@@ -1,8 +1,13 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
+import { createRequire } from "node:module"
 import test from "node:test"
 import { createContext, runInContext } from "node:vm"
 import ts from "typescript"
+
+const { QueryClient } = createRequire(new URL("../../apps/web/package.json", import.meta.url))(
+	"@tanstack/react-query"
+)
 
 const source = readFileSync(
 	new URL("../../apps/web/services/better-auth/auth-server.ts", import.meta.url),
@@ -207,7 +212,11 @@ function loadClientSessionQuery(result) {
 			if (name === "@tanstack/react-query") return { queryOptions: options => options }
 			if (name === "sonner") return { toast: {} }
 			if (name === "@/services/better-auth/auth-client") {
-				return { authClient: { getSession: async () => result } }
+				return {
+					authClient: {
+						getSession: async () => (typeof result === "function" ? result() : result),
+					},
+				}
 			}
 			if (name === "@/features/offline/components/offline-provider") return {}
 			throw new Error(`Unexpected session query dependency: ${name}`)
@@ -253,4 +262,24 @@ test("client session query does not retry a permanent service error", async () =
 		assert.equal(query.retry(0, error), false)
 		return true
 	})
+})
+
+test("transient getSession failures preserve the last verified client session in the real query cache", async () => {
+	const session = { user: { id: "company-user" }, session: { id: "test-session" } }
+	let response = { data: session, error: null }
+	const query = loadClientSessionQuery(() => response)
+	const client = new QueryClient()
+	try {
+		assert.equal(await client.fetchQuery({ ...query, staleTime: 0, retry: false }), session)
+		for (const error of [{ status: 503 }, { status: 502 }, { message: "Network unavailable" }]) {
+			response = { error }
+			await assert.rejects(client.fetchQuery({ ...query, staleTime: 0, retry: false }))
+			assert.equal(client.getQueryData(query.queryKey), session)
+		}
+		response = { data: null, error: null }
+		assert.equal(await client.fetchQuery({ ...query, staleTime: 0, retry: false }), null)
+		assert.equal(client.getQueryData(query.queryKey), null)
+	} finally {
+		client.clear()
+	}
 })

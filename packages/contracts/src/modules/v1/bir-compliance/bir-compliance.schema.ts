@@ -193,6 +193,7 @@ export const SaveBirFormSchema = z.object({
 export const BirFormIdSchema = z.object({ id: z.coerce.number().int().positive() })
 export const SetBirFormStatusSchema = z.object({
 	id: z.number().int().positive(),
+	expectedUpdatedAt: z.string().datetime().optional(),
 	status: BirRecordStatusSchema,
 	annualFilingEvidence: z
 		.object({
@@ -203,6 +204,7 @@ export const SetBirFormStatusSchema = z.object({
 })
 export const ExportBirFormSchema = z.object({
 	id: z.number().int().positive(),
+	expectedUpdatedAt: z.string().datetime().optional(),
 	format: z.literal("json"),
 })
 

@@ -531,6 +531,45 @@ describe("company Admin and Accountant hierarchy", () => {
 		expect(update).not.toHaveProperty("emailVerified")
 		expect(writes.some(write => write.table === sessions && write.deleted)).toBe(false)
 	})
+	it("preserves sessions when a full User Management save repeats unchanged security and route values", async () => {
+		const { service, writes } = fixture()
+		service.findOne.mockResolvedValue({ ...accountant, officeId: null })
+		await service.update(
+			accountant.id,
+			{
+				name: "Updated display name",
+				role: "accountant",
+				isSuspended: false,
+				officeId: null,
+				allowedRoutes: [...accountant.allowedRoutes].reverse(),
+			},
+			admin.id
+		)
+		expect(writes.some(write => write.table === users && !write.deleted)).toBe(true)
+		expect(writes.some(write => write.table === sessions && write.deleted)).toBe(false)
+		expect(service.replacePageAccess).not.toHaveBeenCalled()
+	})
+	it("compares repeated lock timestamps by value without revoking sessions again", async () => {
+		const { service, writes } = fixture()
+		process.env.PLATFORM_ADMIN_USER_IDS = admin.id
+		const lockedAt = new Date("2026-11-01T12:00:00Z")
+		service.findOne.mockResolvedValue({ ...accountant, lockedAt, mustChangePassword: false })
+		await service.update(
+			accountant.id,
+			{ lockedAt: new Date(lockedAt), mustChangePassword: false },
+			admin.id
+		)
+		expect(writes.some(write => write.table === sessions && write.deleted)).toBe(false)
+	})
+	it.each([{ officeId: "new-office" }, { isSuspended: true }, { role: "super_administrator" }])(
+		"still revokes sessions for an actual security change %j",
+		async changes => {
+			const { service, writes } = fixture()
+			if ("officeId" in changes) process.env.PLATFORM_ADMIN_USER_IDS = admin.id
+			await service.update(accountant.id, changes, admin.id)
+			expect(writes.some(write => write.table === sessions && write.deleted)).toBe(true)
+		}
+	)
 
 	it("invalidates sessions and resets verification when the email actually changes", async () => {
 		const { service, writes } = fixture()

@@ -43,6 +43,7 @@ export function useRegisterMutation() {
 				const result = await authClient.signIn.email({
 					email: data.email.trim().toLowerCase(),
 					password: data.password,
+					rememberMe: true,
 				})
 				return { signedIn: !result.error && !!result.data }
 			} catch {

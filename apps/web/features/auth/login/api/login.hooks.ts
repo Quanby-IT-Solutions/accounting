@@ -26,7 +26,7 @@ export function useLoginMutation() {
 			},
 		},
 		mutationFn: async (data: Login) => {
-			const result = await authClient.signIn.email(data)
+			const result = await authClient.signIn.email({ ...data, rememberMe: true })
 			if (result.error) {
 				const message = getAuthErrorMessage(result.error, "Failed to sign in")
 				throw new Error(message)

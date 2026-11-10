@@ -18,6 +18,7 @@ import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { Textarea } from "@/core/components/ui/textarea"
 import {
+	BIR_2307_MAX_EVIDENCE_REFERENCE_LENGTH,
 	calculateBir2307Totals,
 	type Bir2307FormData,
 } from "@/app/(site)/(workspace)/accounting/bir-forms/2307-model"
@@ -36,6 +37,8 @@ type Props = {
 	statusLabel: string
 	quarter: number
 	prepared: boolean
+	sourceRefreshPending?: boolean
+	financialRowsLocked?: boolean
 	readOnly: boolean
 	canWrite: boolean
 	busy: boolean
@@ -82,6 +85,7 @@ export function Bir2307Modal(props: Props) {
 	const monthlyLabels = bir2307MonthlyLabels(props.quarter)
 	function update<Key extends keyof Bir2307FormData>(key: Key, value: Bir2307FormData[Key]) {
 		if (readOnly || busy || !prepared) return
+		if (props.financialRowsLocked && (key === "incomeRows" || key === "businessRows")) return
 		props.onFormChange({
 			...form,
 			[key]: value,
@@ -138,123 +142,135 @@ export function Bir2307Modal(props: Props) {
 		const totals = safeTotals(form[key])
 		return (
 			<section className="min-w-0 space-y-3 border-t pt-4">
-				<div className="flex flex-wrap items-center justify-between gap-2">
-					<h3 className="font-semibold">{title}</h3>
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						disabled={form[key].length >= 10}
-						onClick={() => update(key, [...form[key], blankRow()])}
-					>
-						Add {key === "incomeRows" ? "income" : "business tax"} row
-					</Button>
-				</div>
-				<p className="text-muted-foreground text-xs">
-					Enter the actual ATC, monthly income payments and tax withheld from supporting records. No
-					tax rate is inferred.
-				</p>
-				<div className="overflow-x-auto rounded-lg border">
-					<table className="w-full min-w-[760px] text-left text-xs">
-						<thead className="bg-muted/50">
-							<tr>
-								{[
-									"Nature of income payment",
-									"ATC",
-									...monthlyLabels,
-									"Quarter total",
-									"Tax withheld",
-									"",
-								].map((label, index) => (
-									<th key={index} className="p-2">
-										{label}
-									</th>
-								))}
-							</tr>
-						</thead>
-						<tbody>
-							{form[key].map((row, rowIndex) => (
-								<tr key={rowIndex} className="border-t align-top">
-									{(
-										["incomePayment", "atc", "firstMonth", "secondMonth", "thirdMonth"] as const
-									).map(field => (
-										<td key={field} className="p-1.5">
+				{props.financialRowsLocked && key === "incomeRows" ? (
+					<p className="text-muted-foreground text-xs">
+						Financial rows come from reviewed posted book lines. Change and regenerate the book
+						allocations above, or explicitly apply manual amounts before editing these rows.
+					</p>
+				) : null}
+				<fieldset disabled={props.financialRowsLocked} className="min-w-0 space-y-3">
+					<div className="flex flex-wrap items-center justify-between gap-2">
+						<h3 className="font-semibold">{title}</h3>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							disabled={form[key].length >= 10}
+							onClick={() => update(key, [...form[key], blankRow()])}
+						>
+							Add {key === "incomeRows" ? "income" : "business tax"} row
+						</Button>
+					</div>
+					<p className="text-muted-foreground text-xs">
+						Enter the actual ATC, monthly income payments and tax withheld from supporting records.
+						No tax rate is inferred.
+					</p>
+					<div className="overflow-x-auto rounded-lg border">
+						<table className="w-full min-w-[760px] text-left text-xs">
+							<thead className="bg-muted/50">
+								<tr>
+									{[
+										"Nature of income payment",
+										"ATC",
+										...monthlyLabels,
+										"Quarter total",
+										"Tax withheld",
+										"",
+									].map((label, index) => (
+										<th key={index} className="p-2">
+											{label}
+										</th>
+									))}
+								</tr>
+							</thead>
+							<tbody>
+								{form[key].map((row, rowIndex) => (
+									<tr key={rowIndex} className="border-t align-top">
+										{(
+											["incomePayment", "atc", "firstMonth", "secondMonth", "thirdMonth"] as const
+										).map(field => (
+											<td key={field} className="p-1.5">
+												<Input
+													aria-label={`${title}, row ${rowIndex + 1}, ${field === "incomePayment" ? "Nature of income payment" : field === "atc" ? "ATC" : monthlyLabels[["firstMonth", "secondMonth", "thirdMonth"].indexOf(field)]}`}
+													className={field === "incomePayment" ? "min-w-44" : "min-w-24"}
+													value={row[field]}
+													inputMode={field.includes("Month") ? "decimal" : undefined}
+													onChange={event =>
+														update(
+															key,
+															form[key].map((value, index) =>
+																index === rowIndex
+																	? { ...value, [field]: event.target.value }
+																	: value
+															)
+														)
+													}
+												/>
+											</td>
+										))}
+										<td className="p-3 text-right tabular-nums">
+											{money(safeTotals([row]).total)}
+										</td>
+										<td className="p-1.5">
 											<Input
-												aria-label={`${title}, row ${rowIndex + 1}, ${field === "incomePayment" ? "Nature of income payment" : field === "atc" ? "ATC" : monthlyLabels[["firstMonth", "secondMonth", "thirdMonth"].indexOf(field)]}`}
-												className={field === "incomePayment" ? "min-w-44" : "min-w-24"}
-												value={row[field]}
-												inputMode={field.includes("Month") ? "decimal" : undefined}
+												aria-label={`${title}, row ${rowIndex + 1}, Tax withheld`}
+												className="min-w-28"
+												inputMode="decimal"
+												value={row.taxWithheld}
 												onChange={event =>
 													update(
 														key,
 														form[key].map((value, index) =>
-															index === rowIndex ? { ...value, [field]: event.target.value } : value
+															index === rowIndex
+																? { ...value, taxWithheld: event.target.value }
+																: value
 														)
 													)
 												}
 											/>
 										</td>
-									))}
-									<td className="p-3 text-right tabular-nums">{money(safeTotals([row]).total)}</td>
-									<td className="p-1.5">
-										<Input
-											aria-label={`${title}, row ${rowIndex + 1}, Tax withheld`}
-											className="min-w-28"
-											inputMode="decimal"
-											value={row.taxWithheld}
-											onChange={event =>
-												update(
-													key,
-													form[key].map((value, index) =>
-														index === rowIndex
-															? { ...value, taxWithheld: event.target.value }
-															: value
+										<td className="p-1.5">
+											<Button
+												type="button"
+												variant="ghost"
+												size="sm"
+												aria-label={`Remove ${key} row ${rowIndex + 1}`}
+												onClick={() =>
+													update(
+														key,
+														form[key].filter((_, index) => index !== rowIndex)
 													)
-												)
-											}
-										/>
-									</td>
-									<td className="p-1.5">
-										<Button
-											type="button"
-											variant="ghost"
-											size="sm"
-											aria-label={`Remove ${key} row ${rowIndex + 1}`}
-											onClick={() =>
-												update(
-													key,
-													form[key].filter((_, index) => index !== rowIndex)
-												)
-											}
-										>
-											Remove
-										</Button>
-									</td>
-								</tr>
-							))}
-							{!form[key].length ? (
+												}
+											>
+												Remove
+											</Button>
+										</td>
+									</tr>
+								))}
+								{!form[key].length ? (
+									<tr>
+										<td colSpan={8} className="text-muted-foreground p-4">
+											No rows in this section. Add a row only when applicable.
+										</td>
+									</tr>
+								) : null}
+							</tbody>
+							<tfoot className="bg-muted/30 border-t">
 								<tr>
-									<td colSpan={8} className="text-muted-foreground p-4">
-										No rows in this section. Add a row only when applicable.
-									</td>
+									<th colSpan={2} className="p-3">
+										Section total
+									</th>
+									<td className="p-3 tabular-nums">{money(totals.firstMonth)}</td>
+									<td className="p-3 tabular-nums">{money(totals.secondMonth)}</td>
+									<td className="p-3 tabular-nums">{money(totals.thirdMonth)}</td>
+									<td className="p-3 tabular-nums">{money(totals.total)}</td>
+									<td className="p-3 tabular-nums">{money(totals.taxWithheld)}</td>
+									<td />
 								</tr>
-							) : null}
-						</tbody>
-						<tfoot className="bg-muted/30 border-t">
-							<tr>
-								<th colSpan={2} className="p-3">
-									Section total
-								</th>
-								<td className="p-3 tabular-nums">{money(totals.firstMonth)}</td>
-								<td className="p-3 tabular-nums">{money(totals.secondMonth)}</td>
-								<td className="p-3 tabular-nums">{money(totals.thirdMonth)}</td>
-								<td className="p-3 tabular-nums">{money(totals.total)}</td>
-								<td className="p-3 tabular-nums">{money(totals.taxWithheld)}</td>
-								<td />
-							</tr>
-						</tfoot>
-					</table>
-				</div>
+							</tfoot>
+						</table>
+					</div>
+				</fieldset>
 			</section>
 		)
 	}
@@ -375,6 +391,7 @@ export function Bir2307Modal(props: Props) {
 								<Label htmlFor="cwt-evidence">Supporting document reference or review note</Label>
 								<Textarea
 									id="cwt-evidence"
+									maxLength={BIR_2307_MAX_EVIDENCE_REFERENCE_LENGTH}
 									value={form.evidenceReference}
 									onChange={event => update("evidenceReference", event.target.value)}
 									placeholder={
@@ -462,7 +479,7 @@ export function Bir2307Modal(props: Props) {
 					<Button
 						type="button"
 						variant="secondary"
-						disabled={!prepared || busy || readOnly}
+						disabled={!prepared || busy || readOnly || props.sourceRefreshPending}
 						onClick={props.onSave}
 					>
 						Save draft
@@ -471,7 +488,7 @@ export function Bir2307Modal(props: Props) {
 						<Button
 							type="button"
 							variant="outline"
-							disabled={busy || !prepared}
+							disabled={busy || !prepared || props.sourceRefreshPending}
 							onClick={() => props.onStatus("reviewed")}
 						>
 							Mark reviewed
@@ -509,7 +526,7 @@ export function Bir2307Modal(props: Props) {
 					) : null}
 					<Button
 						type="button"
-						disabled={!prepared || busy || props.status === "voided"}
+						disabled={!prepared || busy || props.status === "voided" || props.sourceRefreshPending}
 						onClick={props.onDownload}
 					>
 						{busy ? "Working…" : readOnly ? "Download PDF" : "Save & download PDF"}

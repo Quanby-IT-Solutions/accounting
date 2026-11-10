@@ -26,8 +26,10 @@ import {
 	SetBirReportStatusSchema,
 } from "./bir-compliance.schema.js"
 import {
+	CwtBookLinesSchema,
 	CwtIdSchema,
 	CwtListSchema,
+	CwtOutputSchema,
 	CwtPeriodSchema,
 	CwtPrefillInputSchema,
 	CwtPrefillSchema,
@@ -83,6 +85,14 @@ export const birReportsContract = {
 } as const
 
 export const birFormsContract = {
+	ewtBookLines: oc
+		.route({
+			method: "GET",
+			path: "/bir-forms/creditable-withholding/book-lines",
+			tags: ["BIR Forms"],
+		})
+		.input(CwtPeriodSchema)
+		.output(CwtBookLinesSchema),
 	ewtSources: oc
 		.route({
 			method: "GET",
@@ -125,7 +135,7 @@ export const birFormsContract = {
 			path: "/bir-forms/creditable-withholding/{id}/output",
 			tags: ["BIR Forms"],
 		})
-		.input(CwtIdSchema)
+		.input(CwtOutputSchema)
 		.output(BirFormRecordSchema),
 	afState: oc
 		.route({ method: "GET", path: "/bir-forms/annual-withholding/state", tags: ["BIR Forms"] })

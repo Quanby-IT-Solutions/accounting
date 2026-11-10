@@ -1,5 +1,7 @@
 type DeploymentEnvironment = Readonly<Record<string, string | undefined>>
 
+export const ACCOUNTING_AUTH_COOKIE_PREFIX = "quanby-accounting"
+
 function isOnPremise(environment: DeploymentEnvironment): boolean {
 	const mode = environment.DEPLOYMENT_MODE || "cloud"
 	if (mode !== "cloud" && mode !== "onpremise") throw new Error("Invalid DEPLOYMENT_MODE")
@@ -29,6 +31,15 @@ export function getAuthDeploymentSettings(environment: DeploymentEnvironment) {
 		onPremise: true as const,
 		frontendOrigin: origin.origin,
 		useSecureCookies: origin.protocol === "https:",
+	}
+}
+
+/** Keep every Better Auth cookie separate from other apps on the same host. */
+export function getAuthCookieSettings(environment: DeploymentEnvironment) {
+	const deployment = getAuthDeploymentSettings(environment)
+	return {
+		cookiePrefix: ACCOUNTING_AUTH_COOKIE_PREFIX,
+		...(deployment.onPremise ? { useSecureCookies: deployment.useSecureCookies } : {}),
 	}
 }
 

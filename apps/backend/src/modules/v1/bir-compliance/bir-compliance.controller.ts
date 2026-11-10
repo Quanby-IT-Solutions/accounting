@@ -31,6 +31,13 @@ export class BirComplianceController {
 			this.run(() => this.cwt.sources(input, session.user.id))
 		)
 	}
+	@Implement(v1.birForms.ewtBookLines)
+	@RequireAnyPage("/accounting/bir-forms/2307-sales", "/accounting/bir-forms/2307-purchases")
+	async ewtBookLines(@Session() session: UserSession) {
+		return implement(v1.birForms.ewtBookLines).handler(({ input }) =>
+			this.run(() => this.cwt.bookLines(input, session.user.id))
+		)
+	}
 	@Implement(v1.birForms.ewtPrefill)
 	@RequireAnyPage("/accounting/bir-forms/2307-sales", "/accounting/bir-forms/2307-purchases")
 	async ewtPrefill(@Session() session: UserSession) {

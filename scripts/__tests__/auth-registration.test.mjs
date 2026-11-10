@@ -110,7 +110,20 @@ test("registration uses the application endpoint, signs in once and opens Compan
 		password: input.password,
 	})
 	assert.equal(f.logins.length, 1)
+	assert.equal(f.logins[0].rememberMe, true)
 	assert.deepEqual(f.destinations, ["/accounting/company-profile"])
+})
+
+test("email login requests a persistent session and still redirects only after confirmed success", async () => {
+	const f = hooks()
+	const result = await f.login.mutationFn({ email: input.email, password: input.password })
+	assert.equal(f.logins.length, 1)
+	assert.equal(f.logins[0].rememberMe, true)
+	assert.equal(f.logins[0].email, input.email)
+	assert.equal(f.logins[0].password, input.password)
+	assert.deepEqual(f.destinations, [])
+	await f.login.onSuccess(result)
+	assert.deepEqual(f.destinations, ["/dashboard"])
 })
 
 test("duplicate registration shows the server reason and never attempts sign-in", async () => {

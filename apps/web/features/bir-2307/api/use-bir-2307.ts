@@ -10,6 +10,10 @@ import { useRealtimeWorkspace } from "@/services/realtime/workspace-context"
 export type Bir2307Direction = "sales" | "purchases"
 export type Bir2307Record = V1Outputs["birForms"]["ewtGet"]
 export type Bir2307Source = V1Outputs["birForms"]["ewtSources"]["sources"][number]
+export type Bir2307BookLine = V1Outputs["birForms"]["ewtBookLines"]["lines"][number]
+export type Bir2307BookAllocation = NonNullable<
+	V1Inputs["birForms"]["ewtPrefill"]["bookAllocations"]
+>[number]
 
 function useIdentity() {
 	const workspace = useRealtimeWorkspace()
@@ -48,6 +52,16 @@ export function useBir2307Detail(direction: Bir2307Direction, id: number | null,
 export function useBir2307Sources(input: V1Inputs["birForms"]["ewtSources"], enabled: boolean) {
 	const identity = useIdentity()
 	const options = orpc.birForms.ewtSources.queryOptions({ input, staleTime: 15_000 })
+	return useQuery({
+		...options,
+		queryKey: [...options.queryKey, identity.actorId, identity.workspace?.companyId],
+		enabled: identity.enabled && enabled,
+	})
+}
+
+export function useBir2307BookLines(input: V1Inputs["birForms"]["ewtBookLines"], enabled: boolean) {
+	const identity = useIdentity()
+	const options = orpc.birForms.ewtBookLines.queryOptions({ input, staleTime: 0 })
 	return useQuery({
 		...options,
 		queryKey: [...options.queryKey, identity.actorId, identity.workspace?.companyId],

@@ -111,7 +111,10 @@ test(
 		let upstreamSignal
 		const route = invoicePdfRouteFixture(async (url, options) => {
 			assert.equal(url, `${internalApi}/accounting/invoice-pdf`)
-			assert.equal(options.headers.get("cookie"), "better-auth.session_token=synthetic-pdf-session")
+			assert.equal(
+				options.headers.get("cookie"),
+				"quanby-accounting.session_token=synthetic-pdf-session"
+			)
 			upstreamSignal = options.signal
 			markStarted()
 			return new Promise((_resolve, reject) =>
@@ -126,7 +129,7 @@ test(
 			body: JSON.stringify({ receipt: { companyId: "synthetic-company" } }),
 			headers: {
 				"content-type": "application/json",
-				"cookie": "better-auth.session_token=synthetic-pdf-session",
+				"cookie": "quanby-accounting.session_token=synthetic-pdf-session",
 			},
 			signal: controller.signal,
 		})
@@ -156,7 +159,7 @@ test("supplier BIR upload preserves the multipart file, boundary and authenticat
 	const bytes = Buffer.from("%PDF-1.7\nSynthetic supplier registration document\n%%EOF")
 	const form = new FormData()
 	form.append("file", new Blob([bytes], { type: "application/pdf" }), "BIR Form 2303.pdf")
-	const cookie = "better-auth.session_token=synthetic-supplier-session"
+	const cookie = "quanby-accounting.session_token=synthetic-supplier-session"
 	const fixture = routeFixture({
 		fetchImpl: async (url, options) => {
 			const forwarded = new Request(url, options)
@@ -201,7 +204,7 @@ test("supplier BIR upload returns validation and access failures without a false
 
 test("login proxy forwards its body, query and auth headers once to the runtime backend", async () => {
 	const cookies = [
-		"__Secure-better-auth.session_token=synthetic-session; Path=/; HttpOnly; Secure; SameSite=Lax",
+		"__Secure-quanby-accounting.session_token=synthetic-session; Path=/; HttpOnly; Secure; SameSite=Lax",
 		"old-session=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Secure",
 	]
 	const fixture = routeFixture({
@@ -222,7 +225,7 @@ test("login proxy forwards its body, query and auth headers once to the runtime 
 			body,
 			headers: {
 				"content-type": "application/json",
-				"cookie": "__Secure-better-auth.session_token=synthetic-existing-session",
+				"cookie": "__Secure-quanby-accounting.session_token=synthetic-existing-session",
 				"authorization": "Bearer synthetic-token",
 				"origin": frontend,
 				"referer": `${frontend}/login`,
@@ -313,14 +316,14 @@ test("QLegal saved PDF content forwards its API key and preserves the private PD
 })
 
 test("session refresh POST delivers renewed session cookies back to the browser unchanged", async () => {
-	const browserCookie = "__Secure-better-auth.session_token=synthetic-current-session"
+	const browserCookie = "__Secure-quanby-accounting.session_token=synthetic-current-session"
 	const renewedCookies = [
-		"__Secure-better-auth.session_token=synthetic-renewed-session; Max-Age=1800; Path=/; HttpOnly; Secure; SameSite=Lax",
-		"__Secure-better-auth.session_data=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Secure; SameSite=Lax",
+		"__Secure-quanby-accounting.session_token=synthetic-renewed-session; Max-Age=2592000; Path=/; HttpOnly; Secure; SameSite=Lax",
+		"__Secure-quanby-accounting.session_data=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Secure; SameSite=Lax",
 	]
 	const refreshedSession = {
 		user: { id: "synthetic-user" },
-		session: { id: "synthetic-session", expiresAt: "2030-01-01T00:30:00.000Z" },
+		session: { id: "synthetic-session", expiresAt: "2030-01-31T00:00:00.000Z" },
 	}
 	const fixture = routeFixture({
 		fetchImpl: async () => {
@@ -344,6 +347,29 @@ test("session refresh POST delivers renewed session cookies back to the browser 
 	assert.equal(response.status, 200)
 	assert.deepEqual(await response.json(), refreshedSession)
 	assert.deepEqual(response.headers.getSetCookie(), renewedCookies)
+})
+
+test("a transient renewal failure retains the browser cookie and never fabricates a signed-out session", async () => {
+	for (const fetchImpl of [
+		async () => new Response('{"message":"Temporarily unavailable"}', { status: 503 }),
+		async () => {
+			throw new Error("Temporary network timeout")
+		},
+	]) {
+		const fixture = routeFixture({ fetchImpl })
+		const request = new NextRequest(`${frontend}/api/v1/auth/get-session`, {
+			method: "POST",
+			headers: { cookie: "quanby-accounting.session_token=synthetic-session", origin: frontend },
+		})
+		const response = await fixture.route.POST(request, parameters(["auth", "get-session"]))
+		assert.ok(response.status === 502 || response.status === 503)
+		assert.equal(
+			fixture.calls[0][1].headers.get("cookie"),
+			"quanby-accounting.session_token=synthetic-session"
+		)
+		assert.deepEqual(response.headers.getSetCookie(), [])
+		assert.notEqual(await response.json(), null)
+	}
 })
 
 test("shared collection reads and mutations preserve expected workspace identity through the API proxy", async () => {

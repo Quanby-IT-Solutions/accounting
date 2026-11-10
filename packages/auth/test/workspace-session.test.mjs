@@ -12,25 +12,27 @@ test(
 	async () => {
 		const fixture = await createWorkspaceDatabase()
 		try {
-			await fixture.seedClients()
 			const payload = {
 				user: {
-					id: "owner",
+					id: "staff",
 					companyId: "firm-a",
-					role: "super_administrator",
-					isAdmin: true,
-					name: "Synthetic Owner",
+					role: "accountant",
+					isAdmin: false,
+					name: "Synthetic Accountant",
 					branchId: 7,
 					officeId: "home-office",
 				},
-				session: { id: "owner-a" },
+				session: { id: "staff-a" },
 			}
 			const home = await projectWorkspaceSession(fixture.db, payload)
 			assert.equal(home.user.companyId, "firm-a")
-			assert.equal(home.user.isAdmin, true)
+			assert.equal(home.user.isAdmin, false)
 			assert.equal(home.user.branchId, 7)
+			// With no client assignment the home identity is unchanged; a sole
+			// assignment will resolve automatically once clients are configured.
+			await fixture.seedClients()
 			await fixture.postgres.exec(
-				"UPDATE sessions SET active_company_id='client-a' WHERE id='owner-a'"
+				"UPDATE sessions SET active_company_id='client-a' WHERE id='staff-a'"
 			)
 			const client = await projectWorkspaceSession(fixture.db, payload)
 			assert.equal(client.user.companyId, "client-a")
@@ -39,10 +41,10 @@ test(
 			assert.equal(client.user.branchId, null)
 			assert.equal(client.user.officeId, null)
 			await fixture.postgres.exec(
-				"DELETE FROM company_workspace_memberships WHERE company_id='client-a' AND user_id='owner'"
+				"DELETE FROM company_workspace_memberships WHERE company_id='client-a' AND user_id='staff'"
 			)
 			const denied = await projectWorkspaceSession(fixture.db, payload)
-			assert.equal(denied.user.id, "owner")
+			assert.equal(denied.user.id, "staff")
 			assert.equal(denied.user.companyId, null)
 			assert.equal(denied.user.homeCompanyId, "firm-a")
 			assert.equal(denied.user.isAdmin, false)
@@ -52,11 +54,55 @@ test(
 				"firm-a",
 				"Projection must not change the stored home user"
 			)
-			await fixture.postgres.exec("UPDATE users SET is_suspended=true WHERE id='owner'")
+			await fixture.postgres.exec("UPDATE users SET is_suspended=true WHERE id='staff'")
 			await assert.rejects(
 				projectWorkspaceSession(fixture.db, payload),
 				error => error.status === "UNAUTHORIZED"
 			)
+		} finally {
+			await fixture.close()
+		}
+	}
+)
+
+test(
+	"a verified firm administrator can enter managed clients without a membership but cannot enter another firm",
+	{ skip: !hasWorkspacePostgres },
+	async () => {
+		const fixture = await createWorkspaceDatabase()
+		try {
+			await fixture.seedClients()
+			await fixture.postgres.exec("DELETE FROM company_workspace_memberships WHERE user_id='owner'")
+			const payload = {
+				user: {
+					id: "owner",
+					companyId: "firm-a",
+					role: "super_administrator",
+					isAdmin: true,
+					branchId: 7,
+				},
+				session: { id: "owner-a" },
+			}
+			for (const companyId of ["client-a", "client-b"]) {
+				await fixture.postgres.query(
+					"UPDATE sessions SET active_company_id=$1 WHERE id='owner-a'",
+					[companyId]
+				)
+				const client = await projectWorkspaceSession(fixture.db, payload)
+				assert.equal(client.user.companyId, companyId)
+				assert.equal(client.user.homeCompanyId, "firm-a")
+				assert.equal(client.user.isAdmin, true)
+				assert.equal(client.user.workspaceRole, "administrator")
+				assert.equal(client.user.isReadOnlyWorkspace, false)
+				assert.equal(client.user.branchId, null)
+			}
+			await fixture.postgres.exec(
+				"UPDATE sessions SET active_company_id='foreign-client' WHERE id='owner-a'"
+			)
+			const denied = await projectWorkspaceSession(fixture.db, payload)
+			assert.equal(denied.user.companyId, null)
+			assert.equal(denied.user.isAdmin, false)
+			assert.equal(denied.user.workspaceAccessUnavailable, true)
 		} finally {
 			await fixture.close()
 		}
@@ -82,8 +128,8 @@ test(
 				user: {
 					additionalFields: {
 						companyId: { type: "string", defaultValue: "firm-a", input: false },
-						role: { type: "string", defaultValue: "super_administrator", input: false },
-						isAdmin: { type: "boolean", defaultValue: true, input: false },
+						role: { type: "string", defaultValue: "accountant", input: false },
+						isAdmin: { type: "boolean", defaultValue: false, input: false },
 					},
 				},
 				session: {
@@ -100,8 +146,8 @@ test(
 					method: "POST",
 					headers: { "content-type": "application/json", origin },
 					body: JSON.stringify({
-						name: "Synthetic Owner",
-						email: "owner@example.test",
+						name: "Synthetic Accountant",
+						email: "accountant@example.test",
 						password: "SyntheticPass123!",
 					}),
 				})
@@ -114,7 +160,7 @@ test(
 			const user = storage.user[0],
 				session = storage.session[0]
 			await fixture.postgres.query(
-				"INSERT INTO users(id,company_id,role,\"isAdmin\",name) VALUES($1,'firm-a','super_administrator',true,'Synthetic Owner')",
+				"INSERT INTO users(id,company_id,role,\"isAdmin\",name) VALUES($1,'firm-a','accountant',false,'Synthetic Accountant')",
 				[user.id]
 			)
 			await fixture.postgres.query(

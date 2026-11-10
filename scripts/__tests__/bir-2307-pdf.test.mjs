@@ -13,6 +13,25 @@ const pdfLib = require("pdf-lib")
 const directory = "app/(site)/(workspace)/accounting/bir-forms"
 const template = readFileSync(resolve(web, "public/bir-forms/2307-Jan-2018-ENCS-v3.pdf"))
 
+function sharedContract() {
+	const cache = new Map()
+	function load(filename) {
+		if (cache.has(filename)) return cache.get(filename)
+		const module = { exports: {} }
+		cache.set(filename, module.exports)
+		const source = ts.transpileModule(readFileSync(filename, "utf8"), {
+			compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+		}).outputText
+		new Function("module", "exports", "require", source)(module, module.exports, name =>
+			name.startsWith(".")
+				? load(resolve(dirname(filename), `${name.replace(/\.js$/, "")}.ts`))
+				: require(name)
+		)
+		return module.exports
+	}
+	return load(resolve(root, "packages/contracts/src/bir-2307.ts"))
+}
+
 export function pdf2307Fixture(
 	fetcher = async () => Response.json({ base64: template.toString("base64") })
 ) {
@@ -216,6 +235,115 @@ test("strict certificate validates supported explicit values while preview allow
 		preview: true,
 	})
 	assert.equal((await pdfLib.PDFDocument.load(preview)).getPageCount(), 2)
+})
+
+test("both sections match the shared exact-cent row-total limit at its inclusive boundary", async () => {
+	const api = pdf2307Fixture()
+	const contract = sharedContract()
+	assert.equal(api.bir2307AmountCents("9999999999.99"), api.BIR_2307_MAX_AMOUNT_CENTS)
+	assert.throws(() => api.bir2307AmountCents("10000000000.00"), /amount exceeds/)
+	for (const section of ["incomeRows", "businessRows"]) {
+		const form = completed2307Fixture(api)
+		const row = {
+			...form.incomeRows[0],
+			firstMonth: "3333333333.33",
+			secondMonth: "3333333333.33",
+			thirdMonth: "3333333333.33",
+			taxWithheld: "1000.00",
+		}
+		form.incomeRows = []
+		form.businessRows = []
+		form[section] = [row]
+		assert.deepEqual(api.validateBir2307FormData(form), {})
+		assert.doesNotThrow(() => contract.assertCwtReady(contract.CwtFormDataSchema.parse(form)))
+		assert.equal(
+			(
+				await pdfLib.PDFDocument.load(
+					await api.generateBir2307Pdf(form, { templateBytes: template })
+				)
+			).getPageCount(),
+			2
+		)
+		const exceeded = { ...form, [section]: [{ ...row, thirdMonth: "3333333333.34" }] }
+		for (const preview of [false, true]) {
+			assert.match(
+				api.validateBir2307FormData(exceeded, { preview })[`${section}.0.total`],
+				/row 1: total income payment.*9,999,999,999\.99/
+			)
+			await assert.rejects(
+				api.generateBir2307Pdf(exceeded, { templateBytes: template, preview }),
+				/row 1: total income payment.*limit/
+			)
+		}
+		assert.throws(
+			() => contract.assertCwtReady(contract.CwtFormDataSchema.parse(exceeded)),
+			/capacity/
+		)
+	}
+})
+
+test("both sections match shared income and withholding total limits across multiple rows", async () => {
+	const api = pdf2307Fixture()
+	const contract = sharedContract()
+	for (const section of ["incomeRows", "businessRows"]) {
+		const form = completed2307Fixture(api)
+		const row = {
+			...form.incomeRows[0],
+			firstMonth: "5000000000.00",
+			secondMonth: "0.00",
+			thirdMonth: "0.00",
+			taxWithheld: "5000000000.00",
+		}
+		form.incomeRows = []
+		form.businessRows = []
+		form[section] = [row, { ...row, firstMonth: "4999999999.99", taxWithheld: "4999999999.99" }]
+		assert.deepEqual(api.validateBir2307FormData(form), {})
+		assert.doesNotThrow(() => contract.assertCwtReady(contract.CwtFormDataSchema.parse(form)))
+		assert.equal(
+			(
+				await pdfLib.PDFDocument.load(
+					await api.generateBir2307Pdf(form, { templateBytes: template })
+				)
+			).getPageCount(),
+			2
+		)
+		const exceeded = { ...form, [section]: [row, { ...row }] }
+		for (const preview of [false, true]) {
+			const errors = api.validateBir2307FormData(exceeded, { preview })
+			assert.match(errors[`${section}.total`], /total income payments.*limit/)
+			assert.match(errors[`${section}.taxWithheld`], /total tax withheld.*limit/)
+			assert.equal(errors[`${section}.0.total`], undefined, "each individual row still fits")
+			await assert.rejects(
+				api.generateBir2307Pdf(exceeded, { templateBytes: template, preview }),
+				/total income payments.*limit/
+			)
+		}
+		assert.throws(
+			() => contract.assertCwtReady(contract.CwtFormDataSchema.parse(exceeded)),
+			/totals.*capacity/
+		)
+	}
+})
+
+test("supporting evidence matches the shared 500-character trimmed limit before saving or output", async () => {
+	const api = pdf2307Fixture()
+	const contract = sharedContract()
+	const form = { ...completed2307Fixture(api), evidenceReference: ` ${"x".repeat(500)} ` }
+	assert.equal(api.BIR_2307_MAX_EVIDENCE_REFERENCE_LENGTH, 500)
+	assert.deepEqual(api.validateBir2307FormData(form), {})
+	assert.doesNotThrow(() => contract.assertCwtReady(contract.CwtFormDataSchema.parse(form)))
+	const exceeded = { ...form, evidenceReference: "x".repeat(501) }
+	for (const preview of [false, true]) {
+		assert.match(
+			api.validateBir2307FormData(exceeded, { preview }).evidenceReference,
+			/review note within 500 characters/
+		)
+		await assert.rejects(
+			api.generateBir2307Pdf(exceeded, { templateBytes: template, preview }),
+			/review note within 500 characters/
+		)
+	}
+	assert.throws(() => contract.CwtFormDataSchema.parse(exceeded), /500/)
 })
 
 async function overlay(api, form, options = {}) {

@@ -4,6 +4,7 @@ import { createEnv } from "@t3-oss/env-core"
 import { betterAuth, type BetterAuthOptions } from "better-auth"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { APIError, createAuthMiddleware } from "better-auth/api"
+import { expireCookie } from "better-auth/cookies"
 import { openAPI, twoFactor } from "better-auth/plugins"
 import { eq } from "drizzle-orm"
 import nodemailer from "nodemailer"
@@ -22,6 +23,7 @@ import {
 import type { WorkspaceAccess } from "@repo/db/workspace-access"
 
 import {
+	getAuthCookieSettings,
 	getAuthDeploymentSettings,
 	getMailDeliveryConfiguration,
 	MAIL_UNAVAILABLE_MESSAGE,
@@ -29,7 +31,9 @@ import {
 import { workspaceSessionPlugin } from "./workspace-session.js"
 
 const LOCKOUT_THRESHOLD = 3
-const SESSION_IDLE_TIMEOUT_SECONDS = 30 * 60
+// Remembered sessions expire after 30 days without successful browser renewal.
+// Live account checks and explicit revocation still apply to every request.
+const SESSION_INACTIVITY_TIMEOUT_SECONDS = 30 * 24 * 60 * 60
 const SESSION_REFRESH_SECONDS = 5 * 60
 type HeaderLike = { get(name: string): string | null } | undefined
 
@@ -169,10 +173,10 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 			usePlural: true,
 		}),
 		basePath: AUTH_BASE_PATH,
+		advanced: getAuthCookieSettings(process.env),
 		...(deployment.onPremise
 			? {
 					baseURL: deployment.frontendOrigin,
-					advanced: { useSecureCookies: deployment.useSecureCookies },
 				}
 			: {}),
 		// All account creation and credential changes use the authorized application service.
@@ -300,7 +304,7 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 			// expiry so database and browser sessions always move forward together.
 			deferSessionRefresh: true,
 			updateAge: SESSION_REFRESH_SECONDS,
-			expiresIn: SESSION_IDLE_TIMEOUT_SECONDS,
+			expiresIn: SESSION_INACTIVITY_TIMEOUT_SECONDS,
 		},
 		hooks: {
 			before: createAuthMiddleware(async ctx => {
@@ -376,6 +380,11 @@ export function createAuth(): ReturnType<typeof betterAuth> {
 
 				if (!user) return
 
+				// Better Auth leaves an old non-remembered preference cookie in place
+				// on remembered login. Clear only this application's cookie after a
+				// real new session exists, or it would silently suppress POST renewal.
+				if (ctx.body?.rememberMe !== false && ctx.context.newSession)
+					expireCookie(ctx, ctx.context.authCookies.dontRememberToken)
 				const now = new Date()
 				await db
 					.update(users)

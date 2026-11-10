@@ -49,6 +49,13 @@ const periods = load("apps/web/features/bir-compliance/lib/2551q-period.ts")
 const certificatePeriods = load("apps/web/features/bir-2307/lib/certificate-period.ts", {
 	"@/features/bir-compliance/lib/2551q-period": periods,
 })
+const certificateState = load("apps/web/features/bir-2307/lib/certificate-state.ts", {
+	"@/app/(site)/(workspace)/accounting/bir-forms/2307-model": model,
+})
+const allocationApi = load("apps/web/features/bir-2307/lib/book-allocations.ts", {
+	"@/app/(site)/(workspace)/accounting/bir-forms/2307-model": model,
+	"./certificate-state": certificateState,
+})
 const settle = async () => {
 	for (let index = 0; index < 30; index++) await Promise.resolve()
 }
@@ -140,10 +147,10 @@ function completed(direction = "sales") {
 		periodFrom: "2026-10-01",
 		periodTo: "2026-12-31",
 		payeeName: "Payee Company",
-		payeeTin: "12345678900000",
+		payeeTin: direction === "sales" ? "12345678900000" : "11111111100000",
 		payeeAddress: "Manila",
 		payorName: "Payor Company",
-		payorTin: "98765432100000",
+		payorTin: direction === "sales" ? "11111111100000" : "98765432100000",
 		payorAddress: "Makati",
 		incomeRows: [
 			{
@@ -169,6 +176,7 @@ function saved(id = 7, direction = "sales", extra = {}) {
 		periodStart: "2026-10-01",
 		periodEnd: "2026-12-31",
 		status: "draft",
+		updatedAt: "2026-11-09T00:00:00.000Z",
 		formData: {
 			...completed(direction),
 			cwtVersion: 1,
@@ -178,7 +186,7 @@ function saved(id = 7, direction = "sales", extra = {}) {
 			certificateReference: "",
 			sourceIds: [11],
 			sourceHash: "a".repeat(64),
-			sourceSnapshots: [{ id: 11, reference: "SI-000011" }],
+			sourceSnapshots: [{ ...sourceRows[0] }],
 		},
 		...extra,
 	}
@@ -215,6 +223,13 @@ function fixture({
 	pendingPrefill,
 	detailRecord,
 	failPdf = false,
+	sourceData = sourceRows,
+	prefillResult,
+	saveResult,
+	pendingSave,
+	pendingStatus,
+	pendingOutput,
+	bookLines = [],
 } = {}) {
 	let runtime = hooks()
 	let mountedKey
@@ -226,6 +241,8 @@ function fixture({
 	let nextTimer = 0
 	let currentRecords = records
 	let currentDetail = detailRecord
+	let currentSources = sourceData
+	let currentBooks = bookLines
 	let lastSources
 	const modules = {
 		"react": Object.fromEntries(
@@ -260,12 +277,15 @@ function fixture({
 			generateBir2307Pdf: async (form, options = {}) => {
 				calls.pdf.push({ form: structuredClone(form), options })
 				calls.events.push(options.preview ? "preview" : "strict-pdf")
-				if (failPdf && !options.preview)
+				if ((typeof failPdf === "function" ? failPdf(form) : failPdf) && !options.preview)
 					throw new Error("Payor name does not fit the official PDF.")
 				return new Uint8Array([37, 80, 68, 70])
 			},
 		},
 		"../lib/certificate-period": certificatePeriods,
+		"../lib/certificate-state": certificateState,
+		"../lib/book-allocations": allocationApi,
+		"./book-allocation-review": { BookAllocationReview: "BookAllocationReview" },
 		"./bir-2307-modal": { Bir2307Modal: Modal },
 		"../api/use-bir-2307": {
 			useBir2307List: () => ({
@@ -285,24 +305,55 @@ function fixture({
 			useBir2307Sources: (input, enabled) => {
 				lastSources = { input, enabled }
 				return {
-					data: { sources: sourceRows, warnings: ["Actual EWT amounts require review."] },
+					data: { sources: currentSources, warnings: ["Actual EWT amounts require review."] },
 					isPending: false,
 					isError: false,
 					refetch() {},
 				}
 			},
+			useBir2307BookLines: () => ({
+				data: { lines: currentBooks },
+				isPending: false,
+				isError: false,
+				refetch() {},
+			}),
 			useBir2307Mutations: () => ({
 				prefill: {
 					mutateAsync: async input => {
 						calls.prefill.push(structuredClone(input))
 						if (pendingPrefill) return pendingPrefill.promise
+						if (prefillResult)
+							return {
+								bookAllocations: input.bookAllocations ?? [],
+								bookSnapshots: currentBooks.filter(line =>
+									input.bookAllocations?.some(row => row.journalLineId === line.id)
+								),
+								...(await prefillResult(input)),
+							}
 						const data = model.createDefaultBir2307FormData(direction)
 						data.periodFrom = periods.create2551QPeriod(input.year, input.quarter).periodStart
 						data.periodTo = periods.create2551QPeriod(input.year, input.quarter).periodEnd
 						data[direction === "sales" ? "payeeName" : "payorName"] = "Current Company"
+						const own = direction === "sales" ? "payee" : "payor"
+						const other = direction === "sales" ? "payor" : "payee"
+						data[`${own}Tin`] = direction === "sales" ? "12345678900000" : "98765432100000"
+						data[`${own}Address`] = "Manila"
+						data[`${own}ZipCode`] = "1000"
+						const first = currentSources.find(source => input.sourceIds.includes(source.id))
+						if (first)
+							Object.assign(data, {
+								[`${other}Name`]: first.partyName,
+								[`${other}Tin`]: first.partyTin,
+								[`${other}Address`]: first.partyAddress,
+							})
 						return {
+							bookAllocations: input.bookAllocations ?? [],
+							bookSnapshots: currentBooks.filter(line =>
+								input.bookAllocations?.some(row => row.journalLineId === line.id)
+							),
 							formData: data,
 							sourceIds: input.sourceIds,
+							sourceSnapshots: currentSources.filter(source => input.sourceIds.includes(source.id)),
 							sourceHash: "a".repeat(64),
 							warnings: ["Review actual tax withheld."],
 						}
@@ -312,7 +363,10 @@ function fixture({
 					mutateAsync: async input => {
 						calls.save.push(structuredClone(input))
 						calls.events.push("save")
+						if (pendingSave) return pendingSave.promise
+						if (saveResult) return saveResult(input)
 						const record = saved(input.id ?? 80, direction, {
+							updatedAt: "2026-11-09T01:00:00.000Z",
 							formData: {
 								...structuredClone(input.formData),
 								direction,
@@ -321,6 +375,10 @@ function fixture({
 								sourceIds: input.sourceIds,
 								sourceHash: input.sourceHash,
 								certificateReference: input.certificateReference,
+								bookAllocations: input.bookAllocations ?? [],
+								bookSnapshots: currentBooks.filter(line =>
+									input.bookAllocations?.some(row => row.journalLineId === line.id)
+								),
 							},
 							periodStart: input.formData.periodFrom,
 							periodEnd: input.formData.periodTo,
@@ -334,6 +392,7 @@ function fixture({
 					mutateAsync: async input => {
 						calls.status.push(input)
 						calls.events.push("status")
+						if (pendingStatus) return pendingStatus.promise
 						return saved(input.id, direction, { status: input.status })
 					},
 				},
@@ -341,6 +400,7 @@ function fixture({
 					mutateAsync: async input => {
 						calls.output.push(input)
 						calls.events.push("output")
+						if (pendingOutput) return pendingOutput.promise
 						return saved(input.id, direction, {
 							formData: {
 								...saved(input.id, direction).formData,
@@ -412,8 +472,8 @@ function fixture({
 			await runtime.flush()
 			render()
 		},
-		press(name) {
-			const button = elements(tree, node => node.type === Button && text(node) === name)[0]
+		press(name, index = 0) {
+			const button = elements(tree, node => node.type === Button && text(node) === name)[index]
 			assert.ok(button, name)
 			button.props.onClick()
 		},
@@ -435,6 +495,17 @@ function fixture({
 		setIdentity(value) {
 			identity = value
 			render()
+		},
+		setSources(value) {
+			currentSources = value
+			render()
+		},
+		setBookLines(value) {
+			currentBooks = value
+			render()
+		},
+		setDetail(value) {
+			currentDetail = value
 		},
 		unmount() {
 			runtime.unmount()
@@ -494,6 +565,7 @@ test("quarter/year validation controls read-only prefill and resets unsupported 
 		year: 2025,
 		quarter: 2,
 		sourceIds: [],
+		bookAllocations: [],
 	})
 	assert.equal(f.modal().prepared, true)
 	assert.equal(f.modal().form.payorName, "Current Company")
@@ -598,6 +670,12 @@ test("saved reviewed certificates are immutable and finalize without resaving to
 	assert.equal(f.calls.save.length, 0)
 	assert.equal(f.calls.status[0].status, "finalized")
 	assert.deepEqual(f.calls.events.slice(0, 2), ["strict-pdf", "status"])
+	assert.equal(f.calls.status[0].expectedUpdatedAt, record.updatedAt)
+	assert.equal(
+		elements(f.tree, node => node.type === Button && text(node) === "Refresh source details")
+			.length,
+		0
+	)
 	f.unmount()
 })
 
@@ -640,6 +718,7 @@ test("saved viewer download uses only read-authorized output and the exact persi
 	f.render()
 	assert.equal(f.calls.save.length, 0)
 	assert.equal(f.calls.output.length, 1)
+	assert.equal(f.calls.output[0].expectedUpdatedAt, saved().updatedAt)
 	assert.equal(f.calls.pdf.at(-1).form.payorName, "Persisted output snapshot")
 	assert.equal(f.calls.download[0].filename, "2307-sales-7-server.pdf")
 	assert.equal(f.calls.status.length, 0)
@@ -807,7 +886,7 @@ test("2307 query caches are bound to actor, company, direction and selected quar
 		queryOptions: ({ input }) => ({ queryKey: ["orpc", "birForms", method, input] }),
 	})
 	const methods = Object.fromEntries(
-		["ewtList", "ewtGet", "ewtSources"].map(method => [method, query(method)])
+		["ewtList", "ewtGet", "ewtSources", "ewtBookLines"].map(method => [method, query(method)])
 	)
 	const hooks = load("apps/web/features/bir-2307/api/use-bir-2307.ts", {
 		"@tanstack/react-query": {
@@ -826,10 +905,14 @@ test("2307 query caches are bound to actor, company, direction and selected quar
 	const b = hooks.useBir2307Sources({ direction: "purchases", year: 2026, quarter: 4 }, true)
 	assert.notEqual(JSON.stringify(a.queryKey), JSON.stringify(b.queryKey))
 	assert.equal(a.enabled, true)
+	const booksA = hooks.useBir2307BookLines({ direction: "sales", year: 2026, quarter: 3 }, true)
+	assert.equal(booksA.enabled, true)
 	identity = { userId: "actor-b", companyId: "company-b" }
 	actor = "actor-b"
 	const other = hooks.useBir2307Sources({ direction: "sales", year: 2026, quarter: 3 }, true)
 	assert.notEqual(JSON.stringify(a.queryKey), JSON.stringify(other.queryKey))
+	const booksB = hooks.useBir2307BookLines({ direction: "sales", year: 2026, quarter: 3 }, true)
+	assert.notEqual(JSON.stringify(booksA.queryKey), JSON.stringify(booksB.queryKey))
 	actor = "stale-actor"
 	assert.equal(hooks.useBir2307List("sales").enabled, false)
 	identity = { userId: "actor-b", companyId: null }
@@ -849,4 +932,683 @@ test("new certificate route grants inherit BIR Forms access while keeping sales 
 			false
 		)
 	}
+})
+
+function sourceCheckbox(f, reference) {
+	return elements(
+		f.tree,
+		node => node.type === "Checkbox" && node.props["aria-label"] === `Select source ${reference}`
+	)[0]
+}
+async function openSaved(f, index = 0) {
+	f.render()
+	f.press("Open", index)
+	f.render()
+	await f.flush()
+}
+
+for (const direction of ["sales", "purchases"]) {
+	test(`${direction} saved draft refresh preserves entered certificate data and waits for explicit save`, async () => {
+		const record = saved(7, direction)
+		const f = fixture({ direction, records: [record] })
+		await openSaved(f)
+		assert.equal(f.sourcesQuery.enabled, true)
+		const entered = {
+			...f.modal().form,
+			payorSignatoryName: "Reviewed signer",
+			evidenceReference: "Verified manual evidence",
+			incomeRows: [
+				{ ...f.modal().form.incomeRows[0], firstMonth: "2600.25", taxWithheld: "130.01" },
+			],
+		}
+		f.modal().onFormChange(entered)
+		f.render()
+		f.press("Refresh source details")
+		await settle()
+		f.render()
+		assert.deepEqual(f.calls.prefill[0].sourceIds, [11])
+		assert.equal(f.calls.save.length, 0)
+		assert.deepEqual(f.modal().form.incomeRows, entered.incomeRows)
+		assert.equal(f.modal().form.payorSignatoryName, entered.payorSignatoryName)
+		assert.equal(f.modal().form.evidenceReference, entered.evidenceReference)
+		assert.equal(f.modal().form.ewtConfirmed, false)
+		assert.match(f.modal().notice, /explicitly save/)
+		f.modal().onSave()
+		await settle()
+		f.render()
+		assert.equal(f.calls.save[0].expectedUpdatedAt, record.updatedAt)
+		assert.deepEqual(f.calls.save[0].formData.incomeRows, entered.incomeRows)
+		assert.equal(f.calls.status.length, 0)
+		f.unmount()
+	})
+
+	test(`${direction} unsaved manual amounts cannot move to another invoice counterparty`, async () => {
+		const f = fixture({ direction })
+		f.render()
+		f.press("Create 2307 certificate")
+		f.render()
+		f.press("Start manual certificate")
+		await settle()
+		f.render()
+		f.modal().onFormChange(completed(direction))
+		f.render()
+		const different = sourceCheckbox(f, "SI-000012")
+		assert.equal(different.props.disabled, true)
+		different.props.onCheckedChange(true)
+		f.render()
+		assert.equal(sourceCheckbox(f, "SI-000012").props.checked, false)
+		assert.deepEqual(structuredClone(f.modal().form.incomeRows), completed(direction).incomeRows)
+		assert.equal(f.calls.prefill.length, 1)
+		f.unmount()
+	})
+
+	test(`${direction} printed TIN pins identity when saved source snapshot has no TIN`, async () => {
+		const record = saved(7, direction)
+		record.formData.sourceSnapshots[0].partyTin = ""
+		const changed = { ...sourceRows[0], partyTin: "333333333" }
+		const f = fixture({ direction, records: [record], sourceData: [changed] })
+		await openSaved(f)
+		f.press("Refresh source details")
+		await settle()
+		f.render()
+		assert.equal(f.calls.prefill.length, 0)
+		assert.match(f.modal().error, /same counterparty/)
+		assert.equal(f.modal().form[direction === "sales" ? "payorTin" : "payeeTin"], "11111111100000")
+		assert.deepEqual(structuredClone(f.modal().form.incomeRows), completed(direction).incomeRows)
+		f.unmount()
+	})
+}
+
+test("deleted sources can be explicitly replaced by same-party invoices without discarding manual rows", async () => {
+	const replacement = { ...sourceRows[0], id: 13, reference: "SI-000013" }
+	const f = fixture({ records: [saved()], sourceData: [replacement, sourceRows[1]] })
+	await openSaved(f)
+	assert.match(
+		text(f.modal().preparationControls),
+		/invoice ID 11 is not in the current eligible list/
+	)
+	assert.equal(sourceCheckbox(f, "SI-000012").props.disabled, true)
+	sourceCheckbox(f, replacement.reference).props.onCheckedChange(true)
+	f.render()
+	assert.equal(f.modal().sourceRefreshPending, true)
+	f.modal().onSave()
+	await settle()
+	assert.equal(f.calls.save.length, 0)
+	f.press("Remove unavailable source 11")
+	f.render()
+	f.press("Refresh source details")
+	await settle()
+	f.render()
+	assert.deepEqual(f.calls.prefill[0].sourceIds, [13])
+	assert.deepEqual(structuredClone(f.modal().form.incomeRows), completed().incomeRows)
+	assert.equal(f.modal().sourceRefreshPending, false)
+	assert.equal(f.calls.save.length, 0)
+	f.unmount()
+})
+
+test("explicit manual detach retains certificate evidence and amounts and resets confirmation", async () => {
+	const f = fixture({ records: [saved()], sourceData: [] })
+	await openSaved(f)
+	f.press("Remove unavailable source 11")
+	f.render()
+	f.press("Use manual evidence instead")
+	await settle()
+	f.render()
+	assert.deepEqual(f.calls.prefill[0].sourceIds, [])
+	assert.deepEqual(structuredClone(f.modal().form.incomeRows), completed().incomeRows)
+	assert.equal(f.modal().form.evidenceReference, completed().evidenceReference)
+	assert.equal(f.modal().form.ewtConfirmed, false)
+	assert.equal(f.calls.save.length, 0)
+	f.unmount()
+})
+
+test("canonical party matching preserves nonzero legacy branch codes and rejects different taxpayers", () => {
+	const party = partyTin => ({ partyId: null, partyName: "Same party", partyTin })
+	assert.equal(certificateState.canonicalCertificateTin("987-654-321-123"), "98765432100123")
+	assert.equal(
+		certificateState.sameCertificateParty(party("987654321123"), party("98765432100123")),
+		true
+	)
+	assert.equal(
+		certificateState.sameCertificateParty(party("987654321"), party("98765432100000")),
+		true
+	)
+	assert.equal(
+		certificateState.sameCertificateParty(party("987654321123"), party("98765432112300")),
+		false
+	)
+	assert.equal(
+		certificateState.sameCertificateParty(
+			{ ...party("111111111"), partyId: 1 },
+			{ ...party("222222222"), partyId: 1 }
+		),
+		false
+	)
+	assert.equal(certificateState.canonicalCertificateTin("000000000"), null)
+	assert.equal(
+		certificateState.printableCertificateSignature({ ...completed(), payorTin: "987654321123" }),
+		certificateState.printableCertificateSignature({ ...completed(), payorTin: "98765432100123" })
+	)
+})
+
+for (const direction of ["sales", "purchases"]) {
+	for (const changed of [
+		{ partyId: 2, partyTin: "" },
+		{ partyId: 1, partyTin: "333333333" },
+		{ partyId: null, partyTin: "" },
+	]) {
+		test(`${direction} refresh verifies returned identity instead of cached party ${JSON.stringify(changed)}`, async () => {
+			const other = direction === "sales" ? "payor" : "payee"
+			const f = fixture({
+				direction,
+				records: [saved(7, direction)],
+				prefillResult: input => ({
+					formData: {
+						...completed(direction),
+						[`${other}Name`]: "Changed counterparty",
+						[`${other}Tin`]: changed.partyTin,
+					},
+					sourceIds: input.sourceIds,
+					sourceHash: "b".repeat(64),
+					sourceSnapshots: [{ ...sourceRows[0], ...changed }],
+					warnings: [],
+				}),
+			})
+			await openSaved(f)
+			f.press("Refresh source details")
+			await settle()
+			f.render()
+			assert.equal(f.calls.prefill.length, 1)
+			assert.match(f.modal().error, /counterparty does not match/)
+			assert.equal(f.modal().form[`${other}Tin`], "11111111100000")
+			assert.deepEqual(structuredClone(f.modal().form.incomeRows), completed(direction).incomeRows)
+			assert.equal(f.calls.save.length, 0)
+			f.unmount()
+		})
+	}
+}
+
+test("source refresh displays freshly verified serials instead of cached invoice references", async () => {
+	const f = fixture({
+		records: [saved()],
+		prefillResult: input => ({
+			formData: completed(),
+			sourceIds: input.sourceIds,
+			sourceHash: "b".repeat(64),
+			sourceSnapshots: [{ ...sourceRows[0], reference: "SI-CORRECTED-000011" }],
+			warnings: [],
+		}),
+	})
+	await openSaved(f)
+	f.press("Refresh source details")
+	await settle()
+	f.render()
+	assert.match(text(f.modal().preparationControls), /Linked source references: SI-CORRECTED-000011/)
+	assert.equal(f.modal().form.ewtConfirmed, false)
+	assert.equal(f.calls.save.length, 0)
+	f.unmount()
+})
+
+test("repeated refresh cannot lose a known printed TIN after the master returns a blank TIN", async () => {
+	let refreshes = 0
+	const f = fixture({
+		records: [saved()],
+		prefillResult: input => {
+			const tin = ++refreshes === 1 ? "" : "333333333"
+			return {
+				formData: { ...completed(), payorTin: tin },
+				sourceIds: input.sourceIds,
+				sourceHash: "b".repeat(64),
+				sourceSnapshots: [{ ...sourceRows[0], partyTin: tin }],
+				warnings: [],
+			}
+		},
+	})
+	await openSaved(f)
+	f.press("Refresh source details")
+	await settle()
+	f.render()
+	assert.equal(f.modal().form.payorTin, "11111111100000")
+	f.press("Refresh source details")
+	await settle()
+	f.render()
+	assert.match(f.modal().error, /counterparty does not match/)
+	assert.equal(f.modal().form.payorTin, "11111111100000")
+	assert.deepEqual(structuredClone(f.modal().form.incomeRows), completed().incomeRows)
+	f.unmount()
+})
+
+for (const action of ["review", "download"]) {
+	test(`server-updated printed details cannot silently ${action} an unseen persisted snapshot`, async () => {
+		const f = fixture({
+			records: [saved()],
+			saveResult: input =>
+				saved(input.id, "sales", {
+					updatedAt: "2026-11-09T02:00:00.000Z",
+					formData: {
+						...input.formData,
+						direction: "sales",
+						year: 2026,
+						quarter: 4,
+						sourceIds: input.sourceIds,
+						sourceHash: input.sourceHash,
+						payeeName: "New registered legal name",
+					},
+				}),
+		})
+		await openSaved(f)
+		f.modal().onFormChange({
+			...f.modal().form,
+			evidenceReference: "New evidence explicitly reviewed",
+		})
+		f.render()
+		if (action === "review") f.modal().onStatus("reviewed")
+		else f.modal().onDownload()
+		await settle()
+		f.render()
+		assert.equal(f.calls.save.length, 1)
+		assert.equal(f.calls.status.length, 0)
+		assert.equal(f.calls.output.length, 0)
+		assert.equal(f.calls.download.length, 0)
+		assert.equal(f.modal().form.payeeName, "New registered legal name")
+		assert.equal(f.modal().form.ewtConfirmed, false)
+		assert.match(f.modal().error, /Registered details changed/)
+		f.unmount()
+	})
+}
+
+test("cosmetic TIN normalization preflights the exact returned snapshot without false review reset", async () => {
+	const f = fixture({
+		records: [saved()],
+		saveResult: input =>
+			saved(input.id, "sales", {
+				updatedAt: "2026-11-09T02:00:00.000Z",
+				formData: {
+					...input.formData,
+					direction: "sales",
+					year: 2026,
+					quarter: 4,
+					sourceIds: input.sourceIds,
+					sourceHash: input.sourceHash,
+					payorTin: "11111111100000",
+				},
+			}),
+	})
+	await openSaved(f)
+	f.modal().onFormChange({ ...f.modal().form, payorTin: "111-111-111-000" })
+	f.render()
+	f.modal().onStatus("reviewed")
+	await settle()
+	f.render()
+	assert.deepEqual(f.calls.events.slice(0, 4), ["strict-pdf", "save", "strict-pdf", "status"])
+	assert.equal(f.calls.status[0].expectedUpdatedAt, "2026-11-09T02:00:00.000Z")
+	assert.equal(f.calls.pdf[1].form.payorTin, "11111111100000")
+	f.unmount()
+})
+
+test("revision conflicts preserve edits until an explicit saved-certificate reload", async () => {
+	const f = fixture({
+		records: [saved()],
+		saveResult: async () => {
+			throw new Error("This certificate changed. Reload before saving.")
+		},
+	})
+	await openSaved(f)
+	f.modal().onFormChange({ ...f.modal().form, evidenceReference: "Keep this unsaved evidence" })
+	f.render()
+	f.modal().onSave()
+	await settle()
+	f.render()
+	assert.equal(f.calls.save[0].expectedUpdatedAt, saved().updatedAt)
+	assert.equal(f.modal().form.evidenceReference, "Keep this unsaved evidence")
+	assert.match(f.modal().error, /certificate changed/)
+	const latest = saved(7, "sales", { updatedAt: "2026-11-09T03:00:00.000Z" })
+	latest.formData.evidenceReference = "Another administrator's saved evidence"
+	f.setDetail(latest)
+	f.press("Reload saved certificate")
+	f.render()
+	await f.flush()
+	assert.equal(f.modal().form.evidenceReference, latest.formData.evidenceReference)
+	f.unmount()
+})
+
+for (const phase of ["save", "status", "output"]) {
+	test(`late ${phase} responses cannot update or download a different certificate`, async () => {
+		const pending = deferred()
+		const f = fixture({
+			records: [saved(7), saved(8)],
+			...(phase === "save"
+				? { pendingSave: pending }
+				: phase === "status"
+					? { pendingStatus: pending }
+					: { pendingOutput: pending, viewer: true }),
+		})
+		await openSaved(f)
+		if (phase === "save") f.modal().onSave()
+		else if (phase === "status") f.modal().onStatus("reviewed")
+		else f.modal().onDownload()
+		await settle()
+		f.setIdentity({ userId: "actor-b", companyId: "company-a" })
+		f.press("Open", 1)
+		f.render()
+		await f.flush()
+		assert.equal(f.modal().internalNumber, "2307-sales-8-server")
+		pending.resolve(saved(7, "sales", { status: phase === "status" ? "reviewed" : "draft" }))
+		await settle()
+		f.render()
+		assert.equal(f.modal().internalNumber, "2307-sales-8-server")
+		assert.equal(f.calls.download.length, 0)
+		assert.equal(f.modal().notice, null)
+		f.unmount()
+	})
+}
+
+function actualBookLine(direction = "sales", overrides = {}) {
+	return {
+		id: 501,
+		entryId: 301,
+		date: "2026-10-11",
+		reference: "GJ-EWT-301",
+		accountId: 91,
+		accountCode: direction === "sales" ? "1350" : "2150",
+		accountName:
+			direction === "sales"
+				? "Creditable withholding receivable"
+				: "Creditable withholding payable",
+		debitAmount: direction === "sales" ? "37.50" : "0.00",
+		creditAmount: direction === "purchases" ? "37.50" : "0.00",
+		customerId: direction === "sales" ? 1 : null,
+		supplierId: direction === "purchases" ? 1 : null,
+		partyTin: "111111111",
+		partyName: "Customer One",
+		sourceId: 11,
+		...overrides,
+	}
+}
+function actualAllocation(overrides = {}) {
+	return {
+		sourceId: 11,
+		journalLineId: 501,
+		section: "income",
+		atc: "WI010",
+		incomePayment: "Verified service payment",
+		taxBase: "800.00",
+		recognitionDate: "2026-10-11",
+		confirmed: true,
+		...overrides,
+	}
+}
+function bookPanel(f) {
+	return elements(f.tree, node => node.type === "BookAllocationReview")[0]?.props
+}
+function bookPrefill(direction, lines) {
+	return input => ({
+		formData: {
+			...completed(direction),
+			ewtConfirmed: false,
+			incomeRows: input.bookAllocations.length
+				? [
+						{
+							incomePayment: "Verified service payment",
+							atc: "WI010",
+							firstMonth: "800.00",
+							secondMonth: "0.00",
+							thirdMonth: "0.00",
+							taxWithheld: "37.50",
+						},
+					]
+				: [],
+		},
+		sourceIds: input.sourceIds,
+		sourceHash: (input.bookAllocations.length ? "b" : "a").repeat(64),
+		sourceSnapshots: sourceRows.filter(source => input.sourceIds.includes(source.id)),
+		bookAllocations: input.bookAllocations,
+		bookSnapshots: lines.filter(line =>
+			input.bookAllocations.some(allocation => allocation.journalLineId === line.id)
+		),
+		warnings: [],
+	})
+}
+async function generateFromBook(direction = "sales") {
+	const line = actualBookLine(direction)
+	const f = fixture({ direction, bookLines: [line], prefillResult: bookPrefill(direction, [line]) })
+	f.render()
+	f.press("Create 2307 certificate")
+	f.render()
+	sourceCheckbox(f, "SI-000011").props.onCheckedChange(true)
+	f.render()
+	f.change("cwt-amount-source", "books")
+	bookPanel(f).onChange(allocationApi.draftBookAllocations([actualAllocation()], [line]))
+	f.render()
+	f.press("Autofill from reviewed books")
+	await settle()
+	f.render()
+	return { f, line }
+}
+
+for (const direction of ["sales", "purchases"]) {
+	test(`${direction} reviewed-book autofill consumes backend rows and preserves actual posted tax provenance`, async () => {
+		const { f, line } = await generateFromBook(direction)
+		assert.equal(f.modal().prepared, true)
+		assert.equal(f.modal().financialRowsLocked, true)
+		assert.equal(
+			f.modal().form.incomeRows[0].taxWithheld,
+			"37.50",
+			"actual book tax differs from the invoice adjustment and a guessed rate"
+		)
+		assert.equal(f.modal().form.incomeRows[0].firstMonth, "800.00")
+		assert.equal(f.modal().form.ewtConfirmed, false)
+		assert.deepEqual(f.calls.prefill[0].bookAllocations, [actualAllocation()])
+		assert.equal(
+			Object.hasOwn(f.calls.prefill[0].bookAllocations[0], "reviewedLineSignature"),
+			false
+		)
+		assert.equal(f.calls.save.length, 0)
+		assert.equal(f.calls.status.length, 0)
+		assert.equal(f.modal().sourceRefreshPending, false)
+		assert.equal(bookPanel(f).lines[0].id, line.id)
+		f.modal().onSave()
+		await settle()
+		f.render()
+		assert.deepEqual(f.calls.save[0].bookAllocations, [actualAllocation()])
+		assert.equal(
+			f.modal().financialRowsLocked,
+			true,
+			"saved book mode survives normalized response"
+		)
+		f.unmount()
+	})
+}
+
+test("editing reviewed metadata blocks saving until explicit regeneration and confirmation", async () => {
+	const { f } = await generateFromBook()
+	bookPanel(f).onChange([
+		{
+			...bookPanel(f).drafts[0],
+			taxBase: "900.00",
+			confirmed: false,
+			reviewedLineSignature: undefined,
+		},
+	])
+	f.render()
+	assert.equal(f.modal().sourceRefreshPending, true)
+	f.modal().onSave()
+	await settle()
+	assert.equal(f.calls.save.length, 0)
+	f.press("Autofill from reviewed books")
+	await settle()
+	f.render()
+	assert.equal(f.calls.prefill.length, 1)
+	assert.match(f.modal().error, /confirm the current posted line/)
+	f.unmount()
+})
+
+test("explicit manual switch clears allocations after refreshing the hash and keeps displayed amounts", async () => {
+	const { f } = await generateFromBook()
+	const generated = structuredClone(f.modal().form.incomeRows)
+	f.change("cwt-amount-source", "manual")
+	assert.equal(f.modal().sourceRefreshPending, true)
+	assert.equal(f.modal().financialRowsLocked, true)
+	f.modal().onSave()
+	await settle()
+	assert.equal(f.calls.save.length, 0)
+	f.press("Apply manual amounts")
+	await settle()
+	f.render()
+	assert.deepEqual(f.calls.prefill.at(-1).bookAllocations, [])
+	assert.equal(f.modal().financialRowsLocked, false)
+	assert.deepEqual(structuredClone(f.modal().form.incomeRows), generated)
+	assert.equal(f.modal().form.ewtConfirmed, false)
+	f.modal().onSave()
+	await settle()
+	assert.deepEqual(f.calls.save.at(-1).bookAllocations, [])
+	f.unmount()
+})
+
+test("missing book lines and unreviewed facts never generate a zero or estimated certificate", async () => {
+	const f = fixture()
+	f.render()
+	f.press("Create 2307 certificate")
+	f.render()
+	sourceCheckbox(f, "SI-000011").props.onCheckedChange(true)
+	f.render()
+	f.change("cwt-amount-source", "books")
+	assert.match(text(f.modal().preparationControls), /No eligible actual withholding postings/)
+	bookPanel(f).onChange([actualAllocation()])
+	f.render()
+	f.press("Autofill from reviewed books")
+	await settle()
+	f.render()
+	assert.equal(f.calls.prefill.length, 0)
+	assert.equal(f.calls.save.length, 0)
+	assert.equal(f.modal().prepared, false)
+	assert.match(f.modal().error, /eligible invoice and posted withholding journal line/)
+	f.unmount()
+})
+
+test("changed book facts require current-line reconfirmation, while JSON property order does not", async () => {
+	const { f, line } = await generateFromBook()
+	f.setBookLines([Object.fromEntries(Object.entries(line).reverse())])
+	assert.equal(f.modal().sourceRefreshPending, false)
+	f.setBookLines([{ ...line, debitAmount: "42.00" }])
+	assert.equal(f.modal().sourceRefreshPending, true)
+	f.press("Autofill from reviewed books")
+	await settle()
+	f.render()
+	assert.equal(f.calls.prefill.length, 1)
+	assert.match(f.modal().error, /Changed book facts require confirmation again/)
+	f.unmount()
+})
+
+test("book allocation validation blocks duplicate lines, missing invoice coverage and mismatched sources", () => {
+	const line = actualBookLine()
+	const draft = allocationApi.draftBookAllocations([actualAllocation()], [line])[0]
+	assert.throws(
+		() => allocationApi.reviewedBookAllocations([draft, draft], [sourceRows[0]], [line], "sales"),
+		/only once/
+	)
+	assert.throws(
+		() => allocationApi.reviewedBookAllocations([draft], sourceRows, [line], "sales"),
+		/every selected invoice/
+	)
+	assert.throws(
+		() =>
+			allocationApi.reviewedBookAllocations(
+				[{ ...draft, sourceId: 12 }],
+				[sourceRows[1]],
+				[line],
+				"sales"
+			),
+		/different source or counterparty/
+	)
+	assert.throws(
+		() =>
+			allocationApi.reviewedBookAllocations(
+				[{ ...draft, recognitionDate: "2026-11-11" }],
+				[sourceRows[0]],
+				[line],
+				"sales"
+			),
+		/posted business date/
+	)
+	assert.throws(
+		() =>
+			allocationApi.reviewedBookAllocations(
+				[{ ...draft, taxBase: "" }],
+				[sourceRows[0]],
+				[line],
+				"sales"
+			),
+		/positive withholding base/
+	)
+})
+
+test("book-generated financial row handlers are locked while supporting evidence remains editable", () => {
+	const f = modalFixture({ financialRowsLocked: true })
+	const tree = f.render()
+	const amount = elements(
+		tree,
+		node => node.type === "Input" && node.props["aria-label"]?.includes("Tax withheld")
+	)[0]
+	amount.props.onChange({ target: { value: "999" } })
+	assert.equal(f.calls.changed.length, 0)
+	const evidence = elements(
+		tree,
+		node => node.type === "Textarea" && node.props.id === "cwt-evidence"
+	)[0]
+	evidence.props.onChange({ target: { value: "Verified book support" } })
+	assert.equal(f.calls.changed.length, 1)
+	assert.equal(f.calls.changed[0].evidenceReference, "Verified book support")
+})
+
+test("actual allocation panel binds the recognition date and confirmation to the chosen current book line", () => {
+	const { BookAllocationReview } = load(
+		"apps/web/features/bir-2307/components/book-allocation-review.tsx",
+		{
+			"@/core/components/ui/button": { Button },
+			"@/core/components/ui/checkbox": { Checkbox: "Checkbox" },
+			"@/core/components/ui/input": { Input: "Input" },
+			"@/core/components/ui/label": { Label: "Label" },
+			"../lib/book-allocations": allocationApi,
+		}
+	)
+	const line = actualBookLine()
+	let drafts = [allocationApi.blankBookAllocation(11)]
+	const props = {
+		drafts,
+		onChange: value => {
+			drafts = value
+			props.drafts = value
+		},
+		sources: [sourceRows[0]],
+		lines: [line],
+		direction: "sales",
+	}
+	let tree = BookAllocationReview(props)
+	elements(tree, node => node.props.id === "cwt-book-line-0")[0].props.onChange({
+		target: { value: "501" },
+	})
+	assert.equal(drafts[0].recognitionDate, line.date)
+	assert.equal(drafts[0].confirmed, false)
+	tree = BookAllocationReview(props)
+	elements(tree, node => node.type === "Checkbox")[0].props.onCheckedChange(true)
+	assert.equal(drafts[0].reviewedLineSignature, allocationApi.bookFactsSignature(line))
+	tree = BookAllocationReview(props)
+	elements(tree, node => node.props.id === "cwt-book-base-0")[0].props.onChange({
+		target: { value: "800" },
+	})
+	assert.equal(drafts[0].confirmed, false)
+	assert.equal(drafts[0].reviewedLineSignature, undefined)
+	assert.match(text(tree), /Actual tax-side amount PHP 37.50/)
+	tree = BookAllocationReview(props)
+	elements(tree, node => node.type === "Checkbox")[0].props.onCheckedChange(true)
+	tree = BookAllocationReview(props)
+	elements(
+		tree,
+		node => node.type === Button && text(node) === "Use recorded pre-VAT base"
+	)[0].props.onClick()
+	assert.equal(drafts[0].taxBase, sourceRows[0].incomeAmount)
+	assert.equal(drafts[0].confirmed, false)
+	assert.equal(drafts[0].reviewedLineSignature, undefined)
+	assert.match(text(tree), /mixed payments may need a smaller base/)
 })

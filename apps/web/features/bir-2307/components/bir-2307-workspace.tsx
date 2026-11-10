@@ -13,6 +13,7 @@ import { useRealtimeWorkspace } from "@/services/realtime/workspace-context"
 import {
 	calculateBir2307Totals,
 	createDefaultBir2307FormData,
+	isBir2307RowEntered,
 	normalizeBir2307FormData,
 	validateBir2307FormData,
 	type Bir2307FormData,
@@ -24,33 +25,64 @@ import {
 } from "@/app/(site)/(workspace)/accounting/bir-forms/2307-pdf"
 
 import {
+	useBir2307BookLines,
 	useBir2307Detail,
 	useBir2307List,
 	useBir2307Mutations,
 	useBir2307Sources,
+	type Bir2307BookAllocation,
+	type Bir2307BookLine,
 	type Bir2307Direction,
 	type Bir2307Record,
-	type Bir2307Source,
 } from "../api/use-bir-2307"
+import {
+	bookAllocationSignature,
+	bookFactsSignature,
+	draftBookAllocations,
+	reviewedBookAllocations,
+	type BookAllocationDraft,
+} from "../lib/book-allocations"
 import {
 	bir2307FurnishingDate,
 	bir2307Period,
 	currentBir2307Period,
 } from "../lib/certificate-period"
+import {
+	canonicalCertificateTin,
+	certificateParty,
+	printableCertificateSignature,
+	refreshedCertificate,
+	sameCertificateParty,
+	type CertificateParty,
+} from "../lib/certificate-state"
 import { Bir2307Modal } from "./bir-2307-modal"
+import { BookAllocationReview } from "./book-allocation-review"
 
-const fingerprint = (form: Bir2307FormData, reference: string) =>
-	JSON.stringify({ form, reference })
+const fingerprint = (
+	form: Bir2307FormData,
+	reference: string,
+	sourceIds: number[],
+	sourceHash?: string
+) =>
+	JSON.stringify({
+		form,
+		reference,
+		sourceIds: [...sourceIds].sort((a, b) => a - b),
+		sourceHash: sourceHash ?? null,
+	})
+const revisionOf = (record: Bir2307Record) => {
+	const date = new Date(record.updatedAt)
+	if (Number.isNaN(date.getTime()))
+		throw new Error("Reload the saved certificate before continuing.")
+	return date.toISOString()
+}
+type CertificateOperation = { revision: number; recordId: number | null }
 const statusLabel = (status: string, direction: Bir2307Direction) =>
 	status === "submitted"
 		? direction === "sales"
 			? "Received"
 			: "Issued"
 		: status.charAt(0).toUpperCase() + status.slice(1)
-const sourceParty = (source: Bir2307Source) =>
-	source.partyId !== null
-		? `id:${source.partyId}`
-		: `party:${source.partyTin}:${source.partyName.trim().toLowerCase()}`
 const currency = (value: number) =>
 	new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(value)
 
@@ -94,6 +126,7 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 	const [statusFilter, setStatusFilter] = useState("all")
 	const [open, setOpen] = useState(false)
 	const [recordId, setRecordId] = useState<number | null>(null)
+	const [recordRevision, setRecordRevision] = useState<string | null>(null)
 	const [loadingRecord, setLoadingRecord] = useState(false)
 	const [internalNumber, setInternalNumber] = useState<string | null>(null)
 	const [status, setStatus] = useState("draft")
@@ -107,6 +140,11 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 	const [sourceIds, setSourceIds] = useState<number[]>([])
 	const [sourceHash, setSourceHash] = useState<string | undefined>()
 	const [sourceReferences, setSourceReferences] = useState<string[]>([])
+	const [linkedParty, setLinkedParty] = useState<CertificateParty | null>(null)
+	const [preparationMode, setPreparationMode] = useState<"manual" | "books">("manual")
+	const [bookAllocations, setBookAllocations] = useState<Bir2307BookAllocation[]>([])
+	const [bookDrafts, setBookDrafts] = useState<BookAllocationDraft[]>([])
+	const [bookSnapshots, setBookSnapshots] = useState<Bir2307BookLine[]>([])
 	const [prepared, setPrepared] = useState(false)
 	const [warnings, setWarnings] = useState<string[]>([])
 	const [error, setError] = useState<string | null>(null)
@@ -125,18 +163,83 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 	const pending = useRef(false)
 	const preparing = useRef(false)
 	const openRef = useRef(false)
+	const activeRecordId = useRef<number | null>(null)
 	const detail = useBir2307Detail(direction, recordId, open && loadingRecord)
 	const period = bir2307Period(year, quarter)
 	const furnishingDate = bir2307FurnishingDate(year, quarter)
 	const sources = useBir2307Sources(
 		{ direction, year: period?.year ?? initialPeriod.year, quarter: quarter as 1 | 2 | 3 | 4 },
-		open && recordId === null && period !== null
+		open &&
+			!loadingRecord &&
+			period !== null &&
+			!["reviewed", "finalized", "submitted", "voided"].includes(status) &&
+			canWrite
+	)
+	const books = useBir2307BookLines(
+		{ direction, year: period?.year ?? initialPeriod.year, quarter: quarter as 1 | 2 | 3 | 4 },
+		open &&
+			!loadingRecord &&
+			preparationMode === "books" &&
+			period !== null &&
+			canWrite &&
+			status === "draft"
 	)
 	const signature = useMemo(() => JSON.stringify(form), [form])
-	const dirty = savedFingerprint !== fingerprint(form, reference)
+	const selectionChanged =
+		[...selectedSources].sort((a, b) => a - b).join(",") !==
+		[...sourceIds].sort((a, b) => a - b).join(",")
+	const dirty =
+		savedFingerprint !== fingerprint(form, reference, sourceIds, sourceHash) || selectionChanged
 	const readOnly = !canWrite || ["reviewed", "finalized", "submitted", "voided"].includes(status)
 	const effectiveStatus = !readOnly && dirty && status === "reviewed" ? "draft" : status
 	const errors = showValidation ? validateBir2307FormData(form) : {}
+	const availableSources = sources.data?.sources ?? []
+	const selectedRows = availableSources.filter(source => selectedSources.includes(source.id))
+	const otherPartyPrefix = direction === "sales" ? "payor" : "payee"
+	const enteredParty = certificateParty({
+		partyTin: form[`${otherPartyPrefix}Tin`],
+		partyName: form[`${otherPartyPrefix}Name`],
+	})
+	const preservedParty = linkedParty
+		? { ...linkedParty, partyTin: enteredParty?.partyTin ?? linkedParty.partyTin }
+		: prepared
+			? enteredParty
+			: null
+	const unverifiedEnteredParty =
+		prepared &&
+		!preservedParty &&
+		[...form.incomeRows, ...form.businessRows].some(isBir2307RowEntered)
+	const pinnedParty = preservedParty ?? certificateParty(selectedRows[0])
+	const unavailableSources =
+		sources.data && !sources.isError
+			? selectedSources.filter(id => !availableSources.some(source => source.id === id))
+			: []
+	const mismatchedSources = pinnedParty
+		? selectedRows.filter(source => !sameCertificateParty(pinnedParty, source))
+		: []
+	const bookFactsChanged = Boolean(
+		bookAllocations.length &&
+		preparationMode === "books" &&
+		books.data &&
+		!books.isError &&
+		bookAllocations.some(allocation => {
+			const current = books.data.lines.find(line => line.id === allocation.journalLineId)
+			const saved = bookSnapshots.find(line => line.id === allocation.journalLineId)
+			return !current || !saved || bookFactsSignature(current) !== bookFactsSignature(saved)
+		})
+	)
+	const bookChangesPending =
+		preparationMode === "books"
+			? !bookAllocations.length ||
+				bookAllocationSignature(bookDrafts) !== bookAllocationSignature(bookAllocations) ||
+				bookFactsChanged
+			: bookAllocations.length > 0
+	const sourceChangesPending =
+		!readOnly &&
+		(selectionChanged ||
+			unavailableSources.length > 0 ||
+			mismatchedSources.length > 0 ||
+			bookChangesPending)
 	const records = useMemo(
 		() =>
 			(list.data ?? []).filter(
@@ -164,11 +267,12 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 			const next = normalizeBir2307FormData(record.formData, direction)
 			const nextReference = String(record.formData.certificateReference ?? "")
 			setRecordId(record.id)
+			activeRecordId.current = record.id
+			setRecordRevision(revisionOf(record))
 			setInternalNumber(record.formNumber)
 			setStatus(record.status)
 			setForm(next)
 			setReference(nextReference)
-			setSavedFingerprint(fingerprint(next, nextReference))
 			setYear(String(record.formData.year ?? record.filingYear))
 			setQuarter(
 				Number(record.formData.quarter) ||
@@ -182,9 +286,39 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 			setSourceHash(
 				typeof record.formData.sourceHash === "string" ? record.formData.sourceHash : undefined
 			)
+			const allocations = Array.isArray(record.formData.bookAllocations)
+				? (record.formData.bookAllocations as Bir2307BookAllocation[])
+				: []
+			setBookAllocations(allocations)
+			const savedBookLines = Array.isArray(record.formData.bookSnapshots)
+				? (record.formData.bookSnapshots as Bir2307BookLine[])
+				: []
+			setBookDrafts(draftBookAllocations(allocations, savedBookLines))
+			setBookSnapshots(savedBookLines)
+			setPreparationMode(allocations.length ? "books" : "manual")
+			setSavedFingerprint(
+				fingerprint(
+					next,
+					nextReference,
+					ids,
+					typeof record.formData.sourceHash === "string" ? record.formData.sourceHash : undefined
+				)
+			)
 			const snapshots = Array.isArray(record.formData.sourceSnapshots)
 				? record.formData.sourceSnapshots
 				: []
+			const other = direction === "sales" ? "payor" : "payee"
+			const savedParty = snapshots.map(certificateParty).find(value => value !== null)
+			setLinkedParty(
+				savedParty
+					? {
+							...savedParty,
+							partyTin: canonicalCertificateTin(next[`${other}Tin`])
+								? next[`${other}Tin`]
+								: savedParty.partyTin,
+						}
+					: certificateParty({ partyTin: next[`${other}Tin`], partyName: next[`${other}Name`] })
+			)
 			setSourceReferences(
 				snapshots.flatMap(value =>
 					value &&
@@ -285,6 +419,11 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 		setSourceIds([])
 		setSourceHash(undefined)
 		setSourceReferences([])
+		setLinkedParty(null)
+		setPreparationMode("manual")
+		setBookAllocations([])
+		setBookDrafts([])
+		setBookSnapshots([])
 		setWarnings([])
 		setError(null)
 		setNotice(null)
@@ -310,9 +449,11 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 		setOpen(next)
 	}
 	function start() {
-		if (!canWrite) return
+		if (!canWrite || pending.current) return
 		resetPreparation()
 		setRecordId(null)
+		activeRecordId.current = null
+		setRecordRevision(null)
 		setInternalNumber(null)
 		setStatus("draft")
 		setSelectedSources([])
@@ -323,8 +464,11 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 		setOpen(true)
 	}
 	function openRecord(record: Bir2307Record) {
+		if (pending.current) return
 		resetPreparation()
 		setRecordId(record.id)
+		activeRecordId.current = record.id
+		setRecordRevision(null)
 		setInternalNumber(record.formNumber)
 		setStatus(record.status)
 		setYear(String(record.formData.year ?? record.filingYear))
@@ -334,10 +478,90 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 		openRef.current = true
 		setOpen(true)
 	}
+	function isCurrent(context: CertificateOperation) {
+		return (
+			openRef.current &&
+			context.revision === operation.current &&
+			context.recordId === activeRecordId.current
+		)
+	}
+	function assertCurrent(context: CertificateOperation) {
+		if (!isCurrent(context))
+			throw new Error("The certificate editor changed. Open it again to continue.")
+	}
+	function reloadSaved() {
+		if (pending.current || !recordId) return
+		if (
+			dirty &&
+			!window.confirm(
+				"Reload the saved certificate and discard unsaved edits and source selections?"
+			)
+		)
+			return
+		resetPreparation()
+		setLoadingRecord(true)
+		void detail.refetch()
+	}
 	async function prepare(manual: boolean) {
-		if (!period || pending.current || recordId !== null || (!manual && !selectedSources.length))
+		if (
+			!canWrite ||
+			readOnly ||
+			!period ||
+			pending.current ||
+			(!manual && !selectedSources.length && !prepared)
+		)
+			return
+		if (!manual && (unavailableSources.length || mismatchedSources.length)) {
+			setError(
+				"Remove unavailable invoices and choose posted invoices from this certificate’s same counterparty before refreshing."
+			)
+			return
+		}
+		const fromBooks = !manual && preparationMode === "books"
+		let reviewedAllocations: Bir2307BookAllocation[] = []
+		if (fromBooks) {
+			try {
+				if (books.isPending || books.isError || !books.data)
+					throw new Error("Reload the posted book lines before generating certificate amounts.")
+				reviewedAllocations = reviewedBookAllocations(
+					bookDrafts,
+					selectedRows,
+					books.data.lines,
+					direction
+				)
+			} catch (cause) {
+				setError(cause instanceof Error ? cause.message : "Complete the reviewed book allocations.")
+				return
+			}
+		}
+		if (
+			!fromBooks &&
+			bookAllocations.length &&
+			!window.confirm(
+				"Switch to manual certificate amounts? Current values will be kept for manual review, and book allocations will be removed from this draft. No journal entries are changed."
+			)
+		)
+			return
+		if (
+			fromBooks &&
+			prepared &&
+			[...form.incomeRows, ...form.businessRows].some(isBir2307RowEntered) &&
+			!window.confirm(
+				"Replace this draft’s financial rows with amounts generated from the reviewed book allocations? Signatories and supporting evidence stay; actual certificate confirmation must be checked again."
+			)
+		)
+			return
+		if (
+			(manual || !selectedSources.length) &&
+			sourceIds.length &&
+			!window.confirm(
+				"Remove this draft’s invoice links and use manual supporting evidence instead? Entered amounts and parties stay unchanged and must be reviewed again."
+			)
+		)
 			return
 		const revision = ++operation.current
+		const id = activeRecordId.current
+		const preserve = prepared
 		setBusy(true)
 		pending.current = true
 		preparing.current = true
@@ -350,27 +574,58 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 				year: period.year,
 				quarter: quarter as 1 | 2 | 3 | 4,
 				sourceIds: manual ? [] : selectedSources,
+				bookAllocations: reviewedAllocations,
 			})
-			if (!openRef.current || revision !== operation.current) return
-			setForm(normalizeBir2307FormData(result.formData, direction))
-			setSourceIds(result.sourceIds)
-			setSourceHash(result.sourceHash)
-			setPrepared(true)
-			setSavedFingerprint(null)
-			setWarnings(result.warnings)
-			setSourceReferences(
-				(sources.data?.sources ?? [])
-					.filter(source => result.sourceIds.includes(source.id))
-					.map(source => source.reference)
+			if (!openRef.current || revision !== operation.current || id !== activeRecordId.current)
+				return
+			const refreshed = normalizeBir2307FormData(result.formData, direction)
+			const freshParty = certificateParty(result.sourceSnapshots[0])
+			if (
+				preserve &&
+				result.sourceIds.length &&
+				(unverifiedEnteredParty ||
+					(preservedParty && (!freshParty || !sameCertificateParty(preservedParty, freshParty))))
 			)
+				throw new Error(
+					"The refreshed source counterparty does not match this certificate. Keep the original party or prepare a separate certificate."
+				)
+			const next = preserve
+				? refreshedCertificate(form, refreshed, direction, result.sourceIds.length > 0)
+				: refreshed
+			setForm(
+				fromBooks
+					? {
+							...next,
+							incomeRows: refreshed.incomeRows,
+							businessRows: refreshed.businessRows,
+							ewtConfirmed: false,
+						}
+					: next
+			)
+			setSourceIds(result.sourceIds)
+			setSelectedSources(result.sourceIds)
+			setSourceHash(result.sourceHash)
+			setBookAllocations(result.bookAllocations)
+			setBookDrafts(draftBookAllocations(result.bookAllocations, result.bookSnapshots))
+			setBookSnapshots(result.bookSnapshots)
+			setPreparationMode(result.bookAllocations.length ? "books" : "manual")
+			setLinkedParty(freshParty ?? linkedParty)
+			setPrepared(true)
+			if (!preserve) setSavedFingerprint(null)
+			setWarnings(result.warnings)
+			setSourceReferences(result.sourceSnapshots.map(source => source.reference))
 			setNotice(
-				"Company and known party details loaded. Enter and verify the actual certificate amounts, ATCs and supporting evidence before review or PDF output."
+				fromBooks
+					? "Certificate amounts generated from reviewed actual book lines and explicit tax bases. Check the monthly/ATC grouping and provenance, add supporting evidence, confirm the actual certificate, then explicitly save. No ledger entries were changed."
+					: preserve
+						? "Source and registered details refreshed in this draft only. Entered amounts, ATCs, signatories and evidence were kept. Review and confirm the updated details, then explicitly save."
+						: "Company and known party details loaded. Enter and verify the actual certificate amounts, ATCs and supporting evidence before review or PDF output."
 			)
 		} catch (cause) {
-			if (revision === operation.current)
+			if (openRef.current && revision === operation.current && id === activeRecordId.current)
 				setError(cause instanceof Error ? cause.message : "Unable to load certificate details.")
 		} finally {
-			if (revision === operation.current) {
+			if (openRef.current && revision === operation.current && id === activeRecordId.current) {
 				pending.current = false
 				preparing.current = false
 				setBusy(false)
@@ -378,11 +633,15 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 			}
 		}
 	}
-	async function saveCurrent() {
-		if (!prepared || !period || !canWrite || readOnly)
+	async function saveCurrent(context: CertificateOperation) {
+		assertCurrent(context)
+		if (!prepared || !period || !canWrite || readOnly || sourceChangesPending)
 			throw new Error("Prepare an editable certificate before saving.")
+		if (recordId && !recordRevision)
+			throw new Error("Reload the saved certificate before saving changes.")
 		const result = await mutations.save.mutateAsync({
 			...(recordId ? { id: recordId } : {}),
+			...(recordId && recordRevision ? { expectedUpdatedAt: recordRevision } : {}),
 			direction,
 			year: period.year,
 			quarter: quarter as 1 | 2 | 3 | 4,
@@ -390,40 +649,55 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 			...(sourceHash ? { sourceHash } : {}),
 			certificateReference: reference.trim(),
 			formData: form,
+			bookAllocations,
 		})
-		if (openRef.current) applyRecord(result)
-		return result
+		assertCurrent(context)
+		const persisted = normalizeBir2307FormData(result.formData, direction)
+		const needsReview =
+			printableCertificateSignature(persisted) !== printableCertificateSignature(form)
+		applyRecord(result)
+		context.recordId = result.id
+		if (needsReview) setForm({ ...persisted, ewtConfirmed: false })
+		return { record: result, needsReview }
 	}
-	async function run(action: () => Promise<void>) {
+	async function run(action: (context: CertificateOperation) => Promise<void>) {
 		if (pending.current) return
+		const context = { revision: operation.current, recordId: activeRecordId.current }
 		pending.current = true
 		setBusy(true)
 		setError(null)
 		setNotice(null)
 		try {
-			await action()
+			await action(context)
 		} catch (cause) {
-			if (openRef.current)
+			if (isCurrent(context))
 				setError(
 					cause instanceof Error ? cause.message : "Unable to complete this certificate action."
 				)
 		} finally {
-			pending.current = false
-			if (openRef.current) setBusy(false)
+			if (isCurrent(context)) {
+				pending.current = false
+				setBusy(false)
+			}
 		}
 	}
-	async function checkReady() {
+	async function checkReady(data = form) {
 		setShowValidation(true)
-		if (!prepared || Object.keys(validateBir2307FormData(form)).length)
+		if (!prepared || sourceChangesPending || Object.keys(validateBir2307FormData(data)).length)
 			throw new Error("Complete and review the certificate details highlighted below.")
 		// Validate the actual official-page layout before an immutable review or output audit.
-		await generateBir2307Pdf(form, { ...(template ? { templateBytes: template } : {}) })
+		await generateBir2307Pdf(data, { ...(template ? { templateBytes: template } : {}) })
 	}
 	function save() {
 		if (!prepared || readOnly) return
-		void run(async () => {
-			await saveCurrent()
-			setNotice("Draft saved. Review, finalization and receipt/issuance remain separate actions.")
+		void run(async context => {
+			const saved = await saveCurrent(context)
+			assertCurrent(context)
+			setNotice(
+				saved.needsReview
+					? "Draft saved with updated registered details. Review those fields and confirm the actual certificate again before review or PDF output."
+					: "Draft saved. Review, finalization and receipt/issuance remain separate actions."
+			)
 		})
 	}
 	function changeStatus(next: "reviewed" | "finalized" | "submitted" | "voided") {
@@ -436,37 +710,68 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 			)
 		)
 			return
-		void run(async () => {
+		void run(async context => {
 			let id = recordId
+			let revision = recordRevision
 			if (next !== "voided") {
 				await checkReady()
+				assertCurrent(context)
 				if (!readOnly && dirty) {
-					const saved = await saveCurrent()
-					id = saved.id
+					const saved = await saveCurrent(context)
+					id = saved.record.id
+					revision = revisionOf(saved.record)
+					if (saved.needsReview)
+						throw new Error(
+							"Registered details changed while saving. Review the updated draft and confirm its actual certificate details again."
+						)
+					await checkReady(normalizeBir2307FormData(saved.record.formData, direction))
+					assertCurrent(context)
 					if (next !== "reviewed")
 						throw new Error(
 							"Changes were saved as a draft. Mark the updated certificate reviewed before continuing."
 						)
 				}
 			}
-			const result = await mutations.status.mutateAsync({ direction, id, status: next })
+			if (!revision) throw new Error("Reload the saved certificate before changing its status.")
+			assertCurrent(context)
+			const result = await mutations.status.mutateAsync({
+				direction,
+				id,
+				status: next,
+				expectedUpdatedAt: revision,
+			})
+			assertCurrent(context)
 			applyRecord(result)
 			setNotice(`Certificate marked ${statusLabel(result.status, direction).toLowerCase()}.`)
 		})
 	}
 	function download() {
 		if (!prepared || status === "voided") return
-		void run(async () => {
+		void run(async context => {
 			await checkReady()
-			const saved = !readOnly ? await saveCurrent() : null
-			const id = saved?.id ?? recordId
+			assertCurrent(context)
+			const saved = !readOnly ? await saveCurrent(context) : null
+			if (saved?.needsReview)
+				throw new Error(
+					"Registered details changed while saving. Review the updated draft and confirm its actual certificate details again before downloading."
+				)
+			const id = saved?.record.id ?? recordId
 			if (!id) throw new Error("Save the certificate before downloading.")
-			const verified = await mutations.output.mutateAsync({ direction, id })
+			const revision = saved ? revisionOf(saved.record) : recordRevision
+			if (!revision) throw new Error("Reload the saved certificate before downloading.")
+			if (saved) await checkReady(normalizeBir2307FormData(saved.record.formData, direction))
+			assertCurrent(context)
+			const verified = await mutations.output.mutateAsync({
+				direction,
+				id,
+				expectedUpdatedAt: revision,
+			})
+			assertCurrent(context)
 			const data = normalizeBir2307FormData(verified.formData, direction)
 			const bytes = await generateBir2307Pdf(data, {
 				...(template ? { templateBytes: template } : {}),
 			})
-			if (!openRef.current) return
+			assertCurrent(context)
 			const url = URL.createObjectURL(pdf2307BlobFromBytes(bytes))
 			const anchor = document.createElement("a")
 			anchor.href = url
@@ -478,17 +783,23 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 			)
 		})
 	}
-	const firstSource = sources.data?.sources.find(source => selectedSources.includes(source.id))
 	const preparationControls = (
 		<section className="bg-muted/20 min-w-0 space-y-4 rounded-xl border p-4">
 			<div>
 				<h2 className="font-semibold">Certificate quarter and source documents</h2>
 				<p className="text-muted-foreground mt-1 text-xs">
 					{recordId
-						? "The saved quarter and source links stay with this certificate."
+						? readOnly
+							? "The saved quarter and source links are immutable. Void an incorrect certificate and prepare a replacement."
+							: "The saved quarter stays fixed. Refresh or replace source links from the same counterparty without changing entered amounts."
 						: "Choose the quarter here. Changing it clears the unsaved certificate details."}
 				</p>
 			</div>
+			{recordId !== null ? (
+				<Button type="button" variant="outline" size="sm" disabled={busy} onClick={reloadSaved}>
+					Reload saved certificate
+				</Button>
+			) : null}
 			<div className="grid gap-3 sm:grid-cols-2">
 				<div className="space-y-1.5">
 					<Label htmlFor="cwt-year">Year</Label>
@@ -576,12 +887,21 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 					</Button>
 				</div>
 			) : null}
-			{recordId === null && period ? (
+			{!readOnly && !loadingRecord && period ? (
 				<>
 					<p className="text-muted-foreground text-xs">
 						Posted invoices provide party details and source references. Invoice amounts, VAT and
 						generic withholding adjustments do not establish a received or issued 2307 certificate.
 					</p>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						disabled={busy || sources.isFetching}
+						onClick={() => void sources.refetch()}
+					>
+						Reload posted invoices
+					</Button>
 					{sources.isPending ? (
 						<p role="status" className="text-muted-foreground text-sm">
 							Loading posted source invoices…
@@ -595,10 +915,11 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 						</div>
 					) : (
 						<div className="max-h-64 space-y-2 overflow-y-auto rounded-lg border p-2">
-							{(sources.data?.sources ?? []).map(source => {
+							{availableSources.map(source => {
 								const selected = selectedSources.includes(source.id)
 								const differentParty =
-									firstSource && sourceParty(firstSource) !== sourceParty(source)
+									unverifiedEnteredParty ||
+									(pinnedParty && !sameCertificateParty(pinnedParty, source))
 								return (
 									<label
 										key={source.id}
@@ -606,22 +927,36 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 									>
 										<Checkbox
 											checked={selected}
-											disabled={busy || Boolean(differentParty && !selected)}
+											disabled={
+												busy ||
+												Boolean(differentParty && !selected) ||
+												(!selected && selectedSources.length >= 100)
+											}
 											aria-label={`Select source ${source.reference}`}
 											onCheckedChange={checked => {
-												resetPreparation()
+												if (
+													busy ||
+													(differentParty && checked === true) ||
+													(checked === true && !selected && selectedSources.length >= 100)
+												)
+													return
+												setError(null)
 												setSelectedSources(current =>
 													checked === true
-														? [...current, source.id]
+														? Array.from(new Set([...current, source.id]))
 														: current.filter(id => id !== source.id)
 												)
+												if (prepared)
+													setNotice(
+														"Source selections changed. Apply them with Refresh source details before saving, review or download. Entered certificate amounts are preserved."
+													)
 											}}
 										/>
 										<span className="min-w-0">
 											<span className="block font-medium">{source.reference}</span>
 											<span className="text-muted-foreground block text-xs">
-												{source.partyName || "Party not configured"} · {source.date} · Invoice
-												amount {source.incomeAmount}
+												{source.partyName || "Party not configured"} · {source.date} · Recorded
+												income before VAT {source.incomeAmount}
 											</span>
 											{source.withholdingAmount !== null ? (
 												<span className="text-muted-foreground block text-xs">
@@ -641,26 +976,163 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 							) : null}
 						</div>
 					)}
+					{unavailableSources.map(id => (
+						<div
+							key={id}
+							className="flex items-center justify-between gap-3 rounded-lg border border-amber-500/30 p-3 text-xs"
+						>
+							<p>
+								Linked invoice ID {id} is not in the current eligible list. Reload posted invoices
+								to check. If still unavailable, remove it and choose a posted replacement from the
+								same counterparty, or explicitly use manual evidence.
+							</p>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								disabled={busy}
+								onClick={() => setSelectedSources(current => current.filter(value => value !== id))}
+							>
+								Remove unavailable source {id}
+							</Button>
+						</div>
+					))}
+					{mismatchedSources.length ? (
+						<p role="alert" className="text-destructive text-xs">
+							A selected invoice’s counterparty changed. Remove it; amounts cannot be carried to
+							another taxpayer. Prepare a separate certificate for a different party.
+						</p>
+					) : null}
+					{unverifiedEnteredParty ? (
+						<p role="alert" className="text-destructive text-xs">
+							Enter the certificate counterparty’s verified TIN before attaching invoices to
+							existing amounts, or prepare a separate certificate from its sources.
+						</p>
+					) : null}
 					<p className="text-muted-foreground text-xs">
-						One counterparty per certificate. Select invoices from that party only.
+						One counterparty per certificate. Only that party’s eligible posted invoices can replace
+						existing links. Invoice-detail refresh preserves entered amounts; reviewed book
+						generation uses actual confirmed postings.
 					</p>
-					<div className="flex flex-wrap gap-2">
-						<Button
-							type="button"
-							variant="outline"
-							disabled={busy || !selectedSources.length || sources.isError}
-							onClick={() => void prepare(false)}
-						>
-							Load selected sources
-						</Button>
-						<Button
-							type="button"
-							variant="outline"
+					<div className="space-y-1.5">
+						<Label htmlFor="cwt-amount-source">Certificate amounts</Label>
+						<select
+							id="cwt-amount-source"
+							value={preparationMode}
 							disabled={busy}
-							onClick={() => void prepare(true)}
+							className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
+							onChange={event => {
+								if (!busy) {
+									setPreparationMode(event.target.value as "manual" | "books")
+									setError(null)
+									setNotice(
+										"Choose the source mode, then explicitly apply it below. Existing certificate values are preserved until that action."
+									)
+								}
+							}}
 						>
-							Start manual certificate
-						</Button>
+							<option value="manual">Enter or retain manual certificate amounts</option>
+							<option value="books">Generate from reviewed posted book lines</option>
+						</select>
+					</div>
+					{preparationMode === "books" ? (
+						<div className="space-y-3">
+							{books.isPending ? (
+								<p role="status" className="text-muted-foreground text-xs">
+									Loading posted book lines…
+								</p>
+							) : books.isError ? (
+								<p role="alert" className="text-destructive text-xs">
+									{books.error.message}
+								</p>
+							) : !books.data?.lines.length ? (
+								<p role="alert" className="text-muted-foreground text-xs">
+									No eligible actual withholding postings were found. Post and verify the actual
+									creditable withholding in{" "}
+									<a href="/accounting/general-journal" className="text-primary underline">
+										General Journal
+									</a>
+									. Invoice VAT, gross totals or default ATC rates will not be used as tax withheld.
+								</p>
+							) : null}
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								disabled={busy || books.isFetching}
+								onClick={() => void books.refetch()}
+							>
+								Reload posted book lines
+							</Button>
+							<BookAllocationReview
+								drafts={bookDrafts}
+								onChange={rows => {
+									if (!busy) {
+										setBookDrafts(rows)
+										setError(null)
+									}
+								}}
+								sources={selectedRows}
+								lines={books.data?.lines ?? []}
+								direction={direction}
+								disabled={busy || books.isPending || books.isError}
+							/>
+							{bookChangesPending && prepared ? (
+								<p role="status" className="text-muted-foreground text-xs">
+									Book selections, source mode or posted facts changed. Generate and review the
+									certificate amounts again before saving or downloading.
+								</p>
+							) : null}
+							<Button
+								type="button"
+								disabled={
+									busy ||
+									!selectedSources.length ||
+									sources.isError ||
+									books.isPending ||
+									books.isError ||
+									unavailableSources.length > 0 ||
+									mismatchedSources.length > 0
+								}
+								onClick={() => void prepare(false)}
+							>
+								Autofill from reviewed books
+							</Button>
+						</div>
+					) : null}
+					<div className="flex flex-wrap gap-2">
+						{preparationMode === "manual" ? (
+							<Button
+								type="button"
+								variant="outline"
+								disabled={
+									busy ||
+									(!prepared && !selectedSources.length) ||
+									sources.isError ||
+									sources.isPending ||
+									unavailableSources.length > 0 ||
+									mismatchedSources.length > 0
+								}
+								onClick={() => void prepare(false)}
+							>
+								{bookAllocations.length
+									? "Apply manual amounts"
+									: prepared
+										? "Refresh source details"
+										: "Load selected sources"}
+							</Button>
+						) : null}
+						{(preparationMode === "manual" && !prepared) ||
+						(sourceIds.length > 0 && selectedSources.length === 0) ? (
+							<Button
+								type="button"
+								variant="outline"
+								disabled={busy}
+								onClick={() => void prepare(true)}
+							>
+								{prepared ? "Use manual evidence instead" : "Start manual certificate"}
+							</Button>
+						) : null}
 					</div>
 				</>
 			) : null}
@@ -680,6 +1152,16 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 						? `Linked source references: ${sourceReferences.join(", ") || sourceIds.map(id => `ID ${id}`).join(", ")}`
 						: "Manual certificate — amounts and party details require your supporting evidence."}
 				</p>
+			) : null}
+			{readOnly && bookAllocations.length ? (
+				<BookAllocationReview
+					drafts={bookAllocations}
+					onChange={() => {}}
+					sources={availableSources}
+					lines={bookSnapshots}
+					direction={direction}
+					readOnly
+				/>
 			) : null}
 		</section>
 	)
@@ -818,6 +1300,8 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 				}
 				quarter={quarter}
 				prepared={prepared}
+				sourceRefreshPending={sourceChangesPending}
+				financialRowsLocked={preparationMode === "books" || bookAllocations.length > 0}
 				readOnly={readOnly}
 				canWrite={canWrite}
 				busy={busy}

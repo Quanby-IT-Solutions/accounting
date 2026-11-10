@@ -40,6 +40,8 @@ export type Bir2307FormData = {
 }
 
 export const BIR_2307_MAX_ROWS = 10
+export const BIR_2307_MAX_AMOUNT_CENTS = 999_999_999_999n
+export const BIR_2307_MAX_EVIDENCE_REFERENCE_LENGTH = 500
 export const BIR_2307_MONEY_KEYS = [
 	"firstMonth",
 	"secondMonth",
@@ -129,7 +131,7 @@ export function bir2307AmountCents(value: string): bigint {
 	}
 	const [whole, fraction = ""] = entered.split(".")
 	const cents = BigInt(whole!) * 100n + BigInt(fraction.padEnd(2, "0"))
-	if (cents > 999_999_999_999n)
+	if (cents > BIR_2307_MAX_AMOUNT_CENTS)
 		throw new Error("The amount exceeds the space available on the printed certificate.")
 	return cents
 }
@@ -205,6 +207,11 @@ export function validateBir2307FormData(data: Bir2307FormData, options?: { previ
 	}
 	let rowCount = 0
 	for (const section of ["incomeRows", "businessRows"] as const) {
+		const sectionName =
+			section === "incomeRows" ? "Expanded withholding" : "Business tax withholding"
+		let sectionIncome = 0n
+		let sectionWithheld = 0n
+		let sectionAmountsValid = true
 		if (data[section].length > BIR_2307_MAX_ROWS)
 			errors[section] =
 				"The official certificate has ten rows in each section. Use a separate certificate for additional rows."
@@ -229,28 +236,42 @@ export function validateBir2307FormData(data: Bir2307FormData, options?: { previ
 				} catch (error) {
 					errors[`${prefix}.${key}`] = (error as Error).message
 					valid = false
+					sectionAmountsValid = false
 				}
-			if (valid && required) {
-				for (const key of BIR_2307_MONEY_KEYS)
-					if (!row[key].trim())
-						errors[`${prefix}.${key}`] =
-							"Enter the actual amount; enter zero explicitly where applicable."
+			if (valid) {
 				const base =
 					bir2307AmountCents(row.firstMonth) +
 					bir2307AmountCents(row.secondMonth) +
 					bir2307AmountCents(row.thirdMonth)
-				if (base <= 0n)
-					errors[`${prefix}.firstMonth`] = "Enter the supported monthly income payment amount."
-				if (!row.taxWithheld.trim())
-					errors[`${prefix}.taxWithheld`] = "Enter the actual tax withheld; no rate is assumed."
-				else if (
-					bir2307AmountCents(row.taxWithheld) <= 0n ||
-					bir2307AmountCents(row.taxWithheld) > base
-				)
-					errors[`${prefix}.taxWithheld`] =
-						"The actual tax withheld must be greater than zero and cannot exceed the income payment."
+				const withheld = bir2307AmountCents(row.taxWithheld)
+				sectionIncome += base
+				sectionWithheld += withheld
+				if (base > BIR_2307_MAX_AMOUNT_CENTS)
+					errors[`${prefix}.total`] =
+						`${sectionName}, row ${index + 1}: total income payment exceeds the supported certificate limit of 9,999,999,999.99.`
+				if (required) {
+					for (const key of BIR_2307_MONEY_KEYS)
+						if (!row[key].trim())
+							errors[`${prefix}.${key}`] =
+								"Enter the actual amount; enter zero explicitly where applicable."
+					if (base <= 0n)
+						errors[`${prefix}.firstMonth`] = "Enter the supported monthly income payment amount."
+					if (!row.taxWithheld.trim())
+						errors[`${prefix}.taxWithheld`] = "Enter the actual tax withheld; no rate is assumed."
+					else if (withheld <= 0n || withheld > base)
+						errors[`${prefix}.taxWithheld`] =
+							"The actual tax withheld must be greater than zero and cannot exceed the income payment."
+				}
 			}
 		})
+		if (sectionAmountsValid) {
+			if (sectionIncome > BIR_2307_MAX_AMOUNT_CENTS)
+				errors[`${section}.total`] =
+					`${sectionName}: total income payments exceed the supported certificate limit of 9,999,999,999.99.`
+			if (sectionWithheld > BIR_2307_MAX_AMOUNT_CENTS)
+				errors[`${section}.taxWithheld`] =
+					`${sectionName}: total tax withheld exceeds the supported certificate limit of 9,999,999,999.99.`
+		}
 	}
 	if (required && !rowCount) errors.incomeRows = "Enter at least one supported withholding row."
 	if (required && !data.ewtConfirmed)
@@ -258,5 +279,8 @@ export function validateBir2307FormData(data: Bir2307FormData, options?: { previ
 			"Confirm that the amounts are creditable withholding supported by the certificate or source evidence."
 	if (required && !data.evidenceReference.trim())
 		errors.evidenceReference = "Add a reference to the supporting certificate or payment evidence."
+	if (data.evidenceReference.trim().length > BIR_2307_MAX_EVIDENCE_REFERENCE_LENGTH)
+		errors.evidenceReference =
+			"Keep the supporting document reference or review note within 500 characters."
 	return errors
 }

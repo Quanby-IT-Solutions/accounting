@@ -66,18 +66,67 @@ export const CwtPeriodSchema = z.object({
 	year: z.number().int().min(1900).max(9999),
 	quarter: z.number().int().min(1).max(4),
 })
+export const CwtBookAllocationSchema = z
+	.object({
+		sourceId: z.number().int().positive(),
+		journalLineId: z.number().int().positive(),
+		section: z.enum(["income", "business"]),
+		atc: z
+			.string()
+			.trim()
+			.toUpperCase()
+			.regex(/^[A-Z]{2}\d{3}$/),
+		incomePayment: z.string().trim().min(1).max(100),
+		taxBase: z
+			.string()
+			.trim()
+			.regex(/^\d{1,14}(?:\.\d{1,2})?$/),
+		recognitionDate: z.string().refine(validDate, "Use a valid YYYY-MM-DD date."),
+		confirmed: z.literal(true),
+	})
+	.strict()
+export type CwtBookAllocation = z.infer<typeof CwtBookAllocationSchema>
+export const CwtBookLineSchema = z.object({
+	id: z.number().int().positive(),
+	entryId: z.number().int().positive(),
+	date: z.string(),
+	reference: z.string(),
+	accountId: z.number().int().positive(),
+	accountCode: z.string(),
+	accountName: z.string(),
+	debitAmount: z.string(),
+	creditAmount: z.string(),
+	customerId: z.number().int().positive().nullable(),
+	supplierId: z.number().int().positive().nullable(),
+	partyTin: z.string(),
+	partyName: z.string(),
+	sourceId: z.number().int().positive().nullable(),
+})
+export type CwtBookLine = z.infer<typeof CwtBookLineSchema>
+export const CwtBookLinesSchema = z.object({ lines: z.array(CwtBookLineSchema) })
 export const CwtPrefillInputSchema = CwtPeriodSchema.extend({
 	sourceIds: z.array(z.number().int().positive()).max(100).default([]),
+	bookAllocations: z.array(CwtBookAllocationSchema).max(100).default([]),
 })
 export const CwtSaveInputSchema = CwtPrefillInputSchema.extend({
 	id: z.number().int().positive().optional(),
+	expectedUpdatedAt: z.string().datetime().optional(),
 	sourceHash: z
 		.string()
 		.regex(/^[a-f0-9]{64}$/)
 		.optional(),
 	certificateReference: z.string().trim().max(200).default(""),
 	formData: CwtFormDataSchema,
-}).strict()
+})
+	.strict()
+	.superRefine((input, context) => {
+		if (input.id !== undefined && input.expectedUpdatedAt === undefined)
+			context.addIssue({
+				code: "custom",
+				path: ["expectedUpdatedAt"],
+				message: "Reload the certificate before updating an existing draft.",
+			})
+	})
 export type CwtSaveInput = z.infer<typeof CwtSaveInputSchema>
 export const CwtIdSchema = z.object({
 	id: z.coerce.number().int().positive(),
@@ -87,7 +136,8 @@ export const CwtListSchema = z.object({
 	direction: CwtDirectionSchema,
 	year: z.number().int().min(1900).max(9999).optional(),
 })
-export const CwtStatusSchema = CwtIdSchema.extend({
+export const CwtOutputSchema = CwtIdSchema.extend({ expectedUpdatedAt: z.string().datetime() })
+export const CwtStatusSchema = CwtOutputSchema.extend({
 	status: z.enum(["reviewed", "finalized", "submitted", "voided"]),
 })
 export const CwtSourceSchema = z.object({
@@ -99,6 +149,8 @@ export const CwtSourceSchema = z.object({
 	partyTin: z.string(),
 	partyAddress: z.string(),
 	incomeAmount: z.string(),
+	/** Historical source hash compatibility; not the pre-VAT base used for book allocation. */
+	recordedGrossAmount: z.string().optional(),
 	withholdingAmount: z.string().nullable(),
 })
 export type CwtSource = z.infer<typeof CwtSourceSchema>
@@ -108,12 +160,16 @@ export const CwtSourcesSchema = z.object({
 })
 export const CwtPrefillSchema = z.object({
 	formData: CwtFormDataSchema,
+	sourceSnapshots: z.array(CwtSourceSchema),
+	bookAllocations: z.array(CwtBookAllocationSchema),
+	bookSnapshots: z.array(CwtBookLineSchema),
 	sourceIds: z.array(z.number().int().positive()),
 	sourceHash: z.string(),
 	warnings: z.array(z.string()),
 	periodStart: z.string(),
 	periodEnd: z.string(),
 })
+export { aggregateCwtBookAllocations } from "./bir-2307-book.js"
 export function cwtPeriod(year: number, quarter: number) {
 	if (
 		!Number.isInteger(year) ||

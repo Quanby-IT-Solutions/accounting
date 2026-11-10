@@ -3,6 +3,8 @@ import { OpenAPIGenerator } from "@orpc/openapi"
 import { ZodToJsonSchemaConverter } from "@orpc/zod/zod4"
 import { apiReference } from "@scalar/nestjs-api-reference"
 
+import { getAuth } from "@repo/auth"
+
 import { API_VERSIONS, getVersionKeys, type VersionKey } from "@/config/api-versions.config"
 import { mergeBetterAuthSchema } from "@/utils/openapi"
 
@@ -25,6 +27,7 @@ async function generateOpenAPIDocument(version: VersionKey) {
 		throw new Error(`API version ${version} is not registered.`)
 	}
 	const versionContract = versionConfig.contract as Parameters<typeof generator.generate>[0]
+	const { authCookies } = await getAuth().$context
 
 	return generator.generate(versionContract, {
 		info: {
@@ -39,7 +42,7 @@ async function generateOpenAPIDocument(version: VersionKey) {
 				cookieAuth: {
 					type: "apiKey",
 					in: "cookie",
-					name: "better-auth.session_token",
+					name: authCookies.sessionToken.name,
 				},
 			},
 		},

@@ -1,5 +1,6 @@
 import {
 	BadRequestException,
+	ConflictException,
 	ForbiddenException,
 	Injectable,
 	NotFoundException,
@@ -1494,6 +1495,10 @@ export class BirComplianceService {
 			}
 		}
 		if (current.formType === "2307") {
+			if (!input.expectedUpdatedAt)
+				throw new ConflictException(
+					"Reload the certificate and provide its observed revision before changing its status."
+				)
 			if (input.status === "draft" || input.status === "generated")
 				throw new BadRequestException("Use the certificate lifecycle for Form 2307.")
 			return new CreditableWithholdingService().status(
@@ -1501,6 +1506,7 @@ export class BirComplianceService {
 					id: input.id,
 					direction: current.formData.direction as "sales" | "purchases",
 					status: input.status,
+					expectedUpdatedAt: input.expectedUpdatedAt,
 				},
 				actorId
 			)
@@ -1604,11 +1610,31 @@ export class BirComplianceService {
 
 	async exportForm(input: FormExportInput, actorId: string) {
 		const form = await this.getForm(input.id, actorId)
-		if (form.formType === "2307")
-			await new CreditableWithholdingService().output(
-				{ id: form.id, direction: form.formData.direction as "sales" | "purchases" },
-				actorId
+		if (form.formType === "2307") {
+			if (!input.expectedUpdatedAt)
+				throw new ConflictException(
+					"Reload the certificate and provide its observed revision before exporting it."
+				)
+			const verified = await new CreditableWithholdingService().output(
+				{
+					id: form.id,
+					direction: form.formData.direction as "sales" | "purchases",
+					expectedUpdatedAt: input.expectedUpdatedAt,
+				},
+				actorId,
+				"json"
 			)
+			return {
+				fileName: `BIR-${verified.formType}-${verified.formNumber}.json`.replace(
+					/[^A-Za-z0-9._-]+/g,
+					"-"
+				),
+				mimeType: "application/json",
+				encoding: "utf8" as const,
+				content: JSON.stringify(verified, null, 2),
+				generatedAt: new Date().toISOString(),
+			}
+		}
 		if (form.formType === "1604-F" && form.formData.afVersion === 1 && form.status !== "submitted")
 			await new AnnualWithholdingService().verify(form.formData, actorId)
 		if (form.formType === "1601-FQ" && form.status !== "submitted")
