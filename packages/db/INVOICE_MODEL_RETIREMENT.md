@@ -7,10 +7,11 @@ Sales and receivables use `sales_invoice` / `sales_invoice_line` with
 `ar_credit_memos` definitions and duplicate demo source fixtures are retired.
 Historical migration files/snapshots remain unchanged. Do not run seeds or a
 migration runner to perform this consolidation.
-The generic `db:push` preflight refuses live legacy tables before any old
-normalizer runs; use the reviewed retirement operation first. Direct Drizzle
-schema push bypasses that preflight and must never drop the source tables before
-their archive is verified.
+The six legacy tables may stay live with their rows. `drizzle.config.ts`
+excludes them from schema push (`src/schema-push-filters.ts`), so `db:push` and
+direct Drizzle push never modify or drop them. The `db:push` preflight allows
+live legacy tables only when push excludes them and fails closed otherwise.
+Remove them only with the reviewed retirement operation below.
 
 Existing source rows cannot be converted automatically. Legacy AP statuses do
 not establish payment dates, cash accounts, verified unpaid balances, historical

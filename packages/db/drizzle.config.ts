@@ -4,6 +4,7 @@ import "dotenv/config"
 import { defineConfig } from "drizzle-kit"
 
 import { databaseConnectionOptions } from "./src/connection-options.js"
+import { LEGACY_INVOICE_PUSH_TABLE_FILTERS } from "./src/schema-push-filters.js"
 
 const options = databaseConnectionOptions(
 	process.env.DATABASE_URL || "postgresql://localhost/postgres"
@@ -24,12 +25,7 @@ export default defineConfig({
 		"!storage_mirror_current",
 		// Retained historical invoice tables belong to the explicit retirement
 		// workflow. Ordinary schema push must not delete their existing records.
-		"!ap_invoice_lines",
-		"!ap_invoices",
-		"!ar_credit_memos",
-		"!ar_invoice_lines",
-		"!ar_invoices",
-		"!ar_payments",
+		...LEGACY_INVOICE_PUSH_TABLE_FILTERS,
 	],
 	dbCredentials: {
 		url: options.connectionString!,

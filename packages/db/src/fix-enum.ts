@@ -348,7 +348,13 @@ async function main() {
 		// An existing DB must retire this column with the guarded command only
 		// after older application instances have stopped selecting/writing it.
 		await assertLegacyUserTypePushReady(client)
-		await assertInvoiceRetirementPushReady(client)
+		// Legacy invoice tables are kept on purpose; push excludes them (see
+		// schema-push-filters.ts) and this fails closed if any would be managed.
+		const { preservedLegacyTables } = await assertInvoiceRetirementPushReady(client)
+		if (preservedLegacyTables.length)
+			console.log(
+				`✓ Preserving ${preservedLegacyTables.length} legacy invoice table(s); schema push will not modify or drop them.`
+			)
 		const availableColumnsResult = await client.query<{
 			table_name: string
 			column_name: string

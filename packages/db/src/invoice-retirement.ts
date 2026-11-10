@@ -1,14 +1,13 @@
 import { createHash } from "node:crypto"
 import type pg from "pg"
 
-export const LEGACY_INVOICE_TABLES = [
-	"ap_invoices",
-	"ap_invoice_lines",
-	"ar_invoices",
-	"ar_invoice_lines",
-	"ar_payments",
-	"ar_credit_memos",
-] as const
+import {
+	LEGACY_INVOICE_TABLES,
+	SCHEMA_PUSH_PRESERVED_LEGACY_INVOICE_TABLES,
+} from "./schema-push-filters.js"
+
+export { LEGACY_INVOICE_TABLES }
+
 const protectedTables = [
 	"sales_invoice",
 	"sales_invoice_line",
@@ -49,14 +48,26 @@ export class InvoiceRetirementError extends Error {
 	}
 }
 
-/** Generic schema push must not drop live source evidence before reviewed retirement. */
-export async function assertInvoiceRetirementPushReady(client: QueryClient) {
-	const result = await client.query<{ pending: boolean }>(
-		"SELECT EXISTS(SELECT 1 FROM unnest($1::text[]) name WHERE to_regclass('public.'||name) IS NOT NULL) AS pending",
+/**
+ * Generic schema push must not drop live source evidence before reviewed retirement.
+ * Live legacy tables are allowed only when the schema push excludes them, so push
+ * leaves them (and their rows/constraints) untouched; any live legacy table that
+ * push would manage still fails closed.
+ */
+export async function assertInvoiceRetirementPushReady(
+	client: QueryClient,
+	preservedBySchemaPush: readonly string[] = SCHEMA_PUSH_PRESERVED_LEGACY_INVOICE_TABLES
+) {
+	const result = await client.query<{ name: string }>(
+		"SELECT name FROM unnest($1::text[]) name WHERE to_regclass('public.'||name) IS NOT NULL",
 		[[...LEGACY_INVOICE_TABLES]]
 	)
-	if (result.rows[0]?.pending !== false)
+	if (!Array.isArray(result.rows))
 		throw new InvoiceRetirementError("INVOICE_RETIREMENT_REQUIRED_BEFORE_SCHEMA_PUSH")
+	const live = result.rows.map(row => row.name)
+	if (live.some(name => !preservedBySchemaPush.includes(name)))
+		throw new InvoiceRetirementError("INVOICE_RETIREMENT_REQUIRED_BEFORE_SCHEMA_PUSH")
+	return { preservedLegacyTables: live }
 }
 
 /** Explicit operator DDL, never an application-startup hook or migration file. */

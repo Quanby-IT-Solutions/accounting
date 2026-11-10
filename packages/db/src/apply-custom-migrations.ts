@@ -1,3 +1,7 @@
+// Load packages/db/.env before the shared client resolves TLS, exactly as
+// drizzle.config.ts does (DB_SSL_MODE, DB_SSL_CA[_FILE], dev TLS opt-in).
+import "dotenv/config"
+
 import { readFileSync } from "node:fs"
 import { sql } from "drizzle-orm"
 

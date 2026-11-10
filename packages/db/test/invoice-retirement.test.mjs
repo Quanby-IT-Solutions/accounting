@@ -52,18 +52,29 @@ test("canonical filing metadata and tax ownership remain nullable and independen
 })
 
 test("retirement requires a reviewed apply target/plan before connecting and exposes a read-only CLI default", async () => {
+	const live = rows => ({
+		async query() {
+			return { rows }
+		},
+	})
+	const allLegacy = LEGACY_INVOICE_TABLES.map(name => ({ name }))
+	// Kept legacy tables are excluded from schema push, so push may proceed.
+	assert.deepEqual(await assertInvoiceRetirementPushReady(live(allLegacy)), {
+		preservedLegacyTables: [...LEGACY_INVOICE_TABLES],
+	})
+	assert.deepEqual(await assertInvoiceRetirementPushReady(live([])), {
+		preservedLegacyTables: [],
+	})
+	// Any live legacy table that push would still manage fails closed.
+	await assert.rejects(assertInvoiceRetirementPushReady(live(allLegacy), []), {
+		code: "INVOICE_RETIREMENT_REQUIRED_BEFORE_SCHEMA_PUSH",
+	})
 	await assert.rejects(
-		assertInvoiceRetirementPushReady({
-			async query() {
-				return { rows: [{ pending: true }] }
-			},
-		}),
+		assertInvoiceRetirementPushReady(live([{ name: "ar_invoices" }]), ["ap_invoices"]),
 		{ code: "INVOICE_RETIREMENT_REQUIRED_BEFORE_SCHEMA_PUSH" }
 	)
-	await assertInvoiceRetirementPushReady({
-		async query() {
-			return { rows: [{ pending: false }] }
-		},
+	await assert.rejects(assertInvoiceRetirementPushReady(live(undefined)), {
+		code: "INVOICE_RETIREMENT_REQUIRED_BEFORE_SCHEMA_PUSH",
 	})
 	assert.equal(parseInvoiceRetirementArguments([]).apply, false)
 	assert.throws(() => parseInvoiceRetirementArguments(["--apply"]), {

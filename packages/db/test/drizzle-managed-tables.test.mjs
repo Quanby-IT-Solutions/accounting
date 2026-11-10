@@ -6,6 +6,7 @@ import test from "node:test"
 import { fileURLToPath } from "node:url"
 import vm from "node:vm"
 
+import * as schemaPushFilters from "../dist/schema-push-filters.js"
 import * as schema from "../dist/schema.js"
 
 const directory = dirname(fileURLToPath(import.meta.url))
@@ -29,6 +30,7 @@ function actualConfig() {
 		require(name) {
 			if (name === "dotenv/config") return {}
 			if (name === "drizzle-kit") return { defineConfig: value => value }
+			if (name === "./src/schema-push-filters.js") return schemaPushFilters
 			if (name === "./src/connection-options.js")
 				return {
 					databaseConnectionOptions: () => ({
@@ -55,6 +57,15 @@ function installedEntityFilter() {
 	throw new Error("Installed Drizzle Kit table-filter implementation was not found")
 }
 
+const legacyInvoiceTables = [
+	"ap_invoices",
+	"ap_invoice_lines",
+	"ar_invoices",
+	"ar_invoice_lines",
+	"ar_payments",
+	"ar_credit_memos",
+]
+
 test("schema push excludes exactly the separately managed mirror tables using installed Kit semantics", () => {
 	const config = actualConfig()
 	assert.deepEqual(Array.from(config.tablesFilter), [
@@ -62,6 +73,7 @@ test("schema push excludes exactly the separately managed mirror tables using in
 		"!storage_mirror_nodes",
 		"!storage_mirror_generations",
 		"!storage_mirror_current",
+		...legacyInvoiceTables.map(name => `!${name}`),
 	])
 	const filter = installedEntityFilter()(
 		"postgresql",
@@ -83,6 +95,36 @@ test("schema push excludes exactly the separately managed mirror tables using in
 	])
 		assert.equal(filter({ type: "table", schema: "public", name }), true, name)
 	assert.equal(filter({ type: "table", schema: "other_schema", name: "users" }), false)
+})
+
+test("schema push never manages (or drops) the preserved legacy invoice tables", () => {
+	const config = actualConfig()
+	const filter = installedEntityFilter()(
+		"postgresql",
+		{ tables: Array.from(config.tablesFilter), schemas: Array.from(config.schemaFilter) },
+		[]
+	)
+	assert.deepEqual([...schemaPushFilters.LEGACY_INVOICE_TABLES], legacyInvoiceTables)
+	for (const name of legacyInvoiceTables)
+		assert.equal(filter({ type: "table", schema: "public", name }), false, name)
+	// Canonical invoice/payment tables stay fully managed by push.
+	for (const name of [
+		"sales_invoice",
+		"sales_invoice_line",
+		"purchase_invoice",
+		"purchase_invoice_line",
+		"sales_payments",
+		"ap_vouchers",
+		"ap_invoices_archive",
+	])
+		assert.equal(filter({ type: "table", schema: "public", name }), true, name)
+	// None of the excluded legacy tables is declared by the push schema.
+	const declared = new Set(
+		Object.values(schema)
+			.filter(value => is(value, PgTable))
+			.map(table => getTableConfig(table).name)
+	)
+	for (const name of legacyInvoiceTables) assert.equal(declared.has(name), false, name)
 })
 
 test("all ordinary application tables remain managed after the exact exclusions", () => {

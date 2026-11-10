@@ -420,3 +420,14 @@ test("provider CA is loaded and URL client certificates do not override verifica
 		rmSync(directory, { recursive: true })
 	}
 })
+
+test("custom migrations load packages/db/.env TLS settings before the shared client, like drizzle.config.ts", async () => {
+	const { readFileSync } = await import("node:fs")
+	const read = relative => readFileSync(fileURLToPath(new URL(relative, import.meta.url)), "utf8")
+	const imports = source =>
+		[...source.matchAll(/^import\s+(?:[^"']*from\s+)?["']([^"']+)["']/gm)].map(m => m[1])
+	const runner = imports(read("../src/apply-custom-migrations.ts"))
+	assert.equal(runner[0], "dotenv/config")
+	assert.ok(runner.indexOf("dotenv/config") < runner.indexOf("./client.js"))
+	assert.ok(imports(read("../drizzle.config.ts")).includes("dotenv/config"))
+})
