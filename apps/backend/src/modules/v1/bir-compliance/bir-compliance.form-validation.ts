@@ -66,6 +66,8 @@ function cleanDecimal(value: unknown, path: string) {
 /** Validate JSON at the trust boundary, including drafts saved directly by API clients. */
 export function validatePersistedBirData(formType: string, data: Record<string, unknown>) {
 	if (!SUPPORTED_BIR_FORMS.has(formType)) throw new Error("Unsupported BIR form type.")
+	if (data.autoFillPreview === true)
+		throw new Error("Review the automatically filled sources before saving this return.")
 	if (formType === "0619-F") {
 		const issues = fwtIssues(data)
 		if (Object.keys(issues).length) throw new Error(Object.values(issues)[0])

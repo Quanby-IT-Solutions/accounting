@@ -21,6 +21,8 @@ import { philippineDateOnly } from "@/common/dates/philippine-business-date"
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
 import type { V1Inputs } from "@/config/contract-types"
 
+import { assertFwtBooksReady, loadFwtBooks } from "./final-withholding.books"
+
 function canonical(value: unknown): unknown {
 	if (value instanceof Date) return value.toISOString()
 	if (Array.isArray(value)) return value.map(canonical)
@@ -104,11 +106,10 @@ export class FinalWithholdingService {
 		const actor = await this.actor(actorId)
 		requireThat(/^\d{4}-(0[1-9]|1[0-2])$/.test(month), "Choose a valid month.")
 		// Source invoices are stored at Philippine midnight, often on the previous UTC day.
-		const start = new Date(`${month}-01T00:00:00+08:00`),
-			end = new Date(
-				Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1) - 8 * 60 * 60 * 1000
-			)
-		const [ruleRows, eventRows, paymentRows, accountRows, supplierRows, sourceRows, invoices] =
+		const end = new Date(
+			Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1) - 8 * 60 * 60 * 1000
+		)
+		const [ruleRows, eventRows, paymentRows, accountRows, supplierRows, invoices] =
 			await Promise.all([
 				this.db.select().from(rules).where(eq(rules.companyId, actor.companyId)).orderBy(rules.id),
 				this.db
@@ -140,19 +141,6 @@ export class FinalWithholdingService {
 					.from(suppliers)
 					.where(eq(suppliers.companyId, actor.companyId)),
 				this.db
-					.select({ line: lines, entry: entries })
-					.from(lines)
-					.innerJoin(entries, eq(entries.id, lines.entryId))
-					.where(
-						and(
-							eq(entries.companyId, actor.companyId),
-							eq(entries.status, "Posted"),
-							gte(entries.entryDate, start),
-							sql`${entries.entryDate} < ${end.toISOString()}::timestamp`
-						)
-					)
-					.orderBy(lines.id),
-				this.db
 					.select({
 						id: apSupplierInvoices.id,
 						invoiceNo: apSupplierInvoices.invoiceNo,
@@ -167,7 +155,15 @@ export class FinalWithholdingService {
 						)
 					),
 			])
+		const books = await loadFwtBooks(
+			this.db,
+			actor.companyId,
+			`${month}-01`,
+			date(new Date(end.getTime() - 1)),
+			new Set(ruleRows.map(r => r.payableAccountId))
+		)
 		return {
+			books: books.review,
 			rules: ruleRows.map(r => ({ ...r, createdAt: r.createdAt.toISOString() })),
 			events: eventRows.map(r => ({ ...r, createdAt: r.createdAt.toISOString() })),
 			remittances: paymentRows.map(r => ({ ...r, createdAt: r.createdAt.toISOString() })),
@@ -176,7 +172,7 @@ export class FinalWithholdingService {
 			invoices: invoices.filter(
 				(r): r is typeof r & { supplierId: number } => r.supplierId !== null
 			),
-			lines: sourceRows
+			lines: books.journals
 				.filter(r => r.line.accountId)
 				.map(r => ({
 					id: r.line.id,
@@ -442,7 +438,7 @@ export class FinalWithholdingService {
 			return created
 		})
 	}
-	async generate(data: Record<string, unknown>, actorId: string) {
+	async generate(data: Record<string, unknown>, actorId: string, previewOnly = false) {
 		const actor = await this.actor(actorId)
 		const month = String(data.monthOf),
 			category = String(data.taxTypeCode)
@@ -453,10 +449,11 @@ export class FinalWithholdingService {
 			throw new BadRequestException((e as Error).message)
 		}
 		requireThat(
-			["WB", "WF"].includes(category) && data.completenessConfirmed === true,
+			["WB", "WF"].includes(category) && (previewOnly || data.completenessConfirmed === true),
 			"Select WB or WF and confirm that all withholding liabilities have been posted and classified."
 		)
 		const state = await this.state(month, actorId)
+		assertFwtBooksReady(state.books)
 		const categoryRules = state.rules.filter(r => r.category === category)
 		requireThat(
 			categoryRules.some(
@@ -498,6 +495,17 @@ export class FinalWithholdingService {
 			)
 			const source = await this.source(actor.companyId, line.id)
 			const snapshot = event.snapshot as Record<string, unknown>
+			const rule = snapshot.rule as Record<string, unknown>
+			requireThat(
+				event.recognitionDate === date(source.entry.entryDate) &&
+					rule?.category === category &&
+					String(rule.effectiveFrom) <= event.recognitionDate &&
+					String(rule.effectiveTo) >= event.recognitionDate &&
+					fwtTax(event.taxBase, String(rule.rate)) === event.taxWithheld &&
+					fwtCents(event.taxWithheld) === fwtCents(line.credit) &&
+					fwtCents(line.debit) === 0n,
+				`Withholding in ${line.reference} does not reconcile to its posted date, liability and reviewed rule.`
+			)
 			requireThat(
 				snapshot.sourceHash === hash(source),
 				`Journal ${line.reference} changed after classification. Reconcile it before generation.`
@@ -597,10 +605,12 @@ export class FinalWithholdingService {
 		return {
 			...identity,
 			fwtVersion: 1,
-			completenessConfirmed: true,
+			completenessConfirmed: !previewOnly,
 			fwtSources: sources,
+			fwtBooks: state.books,
 			fwtRemittances: paymentSnapshots,
 			fwtSourceHash: hash({
+				books: state.books,
 				identity,
 				sources,
 				paymentSnapshots,
@@ -634,6 +644,10 @@ export class FinalWithholdingService {
 				data[key] === current[key],
 				"Generated amounts cannot be overridden. Refresh the source register."
 			)
+		requireThat(
+			hash(data.fwtBooks) === hash(current.fwtBooks),
+			"Books evidence changed. Refresh the return."
+		)
 		if (ready) {
 			try {
 				assertFwtReady(data)
