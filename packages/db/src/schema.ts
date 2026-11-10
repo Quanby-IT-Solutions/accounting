@@ -1884,27 +1884,28 @@ export const apSupplierInvoices = createTable(
 )
 
 export const apSupplierInvoiceLines = createTable(
-	"purchase_invoice_line",
-	t => ({
-		id: t.serial("id").primaryKey(),
-		supplierInvoiceId: t
-			.integer("supplier_invoice_id")
-			.notNull()
-			.references(() => apSupplierInvoices.id, { onDelete: "cascade" }),
-		lineNo: t.integer("line_no").notNull().default(1),
-		filingTaxTypeId: t.integer("filing_tax_type_id").references(() => taxTypes.id, {
-			onDelete: "restrict",
-		}),
-		filingAccountCode: t.text("filing_account_code"),
-		description: t.text("description").notNull(),
-		quantity: t.numeric("quantity", { precision: 14, scale: 4 }).notNull().default("0"),
-		unitCost: t.numeric("unit_cost", { precision: 16, scale: 2 }).notNull().default("0"),
-		taxAmount: t.numeric("tax_amount", { precision: 16, scale: 2 }).notNull().default("0"),
-		lineTotal: t.numeric("line_total", { precision: 16, scale: 2 }).notNull().default("0"),
-		matchedPoLineId: t.integer("matched_po_line_id"),
-		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
-	}),
-	t => [uniqueIndex("ap_si_lines_invoice_line_idx").on(t.supplierInvoiceId, t.lineNo)]
+    "purchase_invoice_line",
+    t => ({
+        id: t.serial("id").primaryKey(),
+        supplierInvoiceId: t
+            .integer("supplier_invoice_id")
+            .notNull()
+            .references(() => apSupplierInvoices.id, { onDelete: "cascade" }),
+        lineNo: t.integer("line_no").notNull().default(1),
+        atc: t.text("atc"),
+        filingTaxTypeId: t.integer("filing_tax_type_id").references(() => taxTypes.id, {
+            onDelete: "restrict",
+        }),
+        filingAccountCode: t.text("filing_account_code"),
+        description: t.text("description").notNull(),
+        quantity: t.numeric("quantity", { precision: 14, scale: 4 }).notNull().default("0"),
+        unitCost: t.numeric("unit_cost", { precision: 16, scale: 2 }).notNull().default("0"),
+        taxAmount: t.numeric("tax_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+        lineTotal: t.numeric("line_total", { precision: 16, scale: 2 }).notNull().default("0"),
+        matchedPoLineId: t.integer("matched_po_line_id"),
+        createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+    }),
+    t => [uniqueIndex("ap_si_lines_invoice_line_idx").on(t.supplierInvoiceId, t.lineNo)]
 )
 
 export const apVouchers = createTable(

@@ -409,7 +409,6 @@ export class AccountsPayableService {
 					supplierId: supplier.id,
 					invoiceNo: input.invoiceNo.trim(),
 					invoiceDate,
-					atc: input.atc?.trim() || null,
 					dueDate,
 					historicalRecord,
 					historicalBuyerVatRegistrationType: historicalRecord
@@ -1541,8 +1540,10 @@ export class AccountsPayableService {
 				lineTotal: toMoney(lineTotal),
 				createdAt: new Date(),
 			}
-			if (fkColumn === "supplierInvoiceId")
+			if (fkColumn === "supplierInvoiceId") {
 				values.matchedPoLineId = matchedPoLineIds?.[index] ?? null
+				values.atc = (line as any).atc?.trim() || null
+			}
 			await tx.insert(table).values(values as any)
 		}
 	}
@@ -1844,6 +1845,7 @@ export class AccountsPayableService {
 			const lines = (linesByInv.get(row.id) ?? []).map(l => ({
 				id: l.id,
 				lineNo: l.lineNo,
+				atc: l.atc,
 				description: l.description,
 				quantity: toQty(l.quantity),
 				unitCost: toMoney(l.unitCost),

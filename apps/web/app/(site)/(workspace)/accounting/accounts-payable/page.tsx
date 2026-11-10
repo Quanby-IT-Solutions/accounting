@@ -112,6 +112,7 @@ type PoForm = {
 type InvoiceLineForm = {
 	id: string
 	description: string
+	atc: string
 	quantity: string
 	unitCost: string
 	taxAmount: string
@@ -145,6 +146,7 @@ const EMPTY_INV: InvForm = {
 		{
 			id: "line-1",
 			description: "",
+			atc: "",
 			quantity: "1",
 			unitCost: "",
 			taxAmount: "0.00",
@@ -336,6 +338,7 @@ export default function AccountsPayablePage() {
 				{
 					id: `line-${Date.now()}`,
 					description: "",
+					atc: "",
 					quantity: "1",
 					unitCost: "",
 					taxAmount: "0.00",
@@ -456,6 +459,7 @@ export default function AccountsPayablePage() {
 					: {}),
 				lines: invForm.lines.map(line => ({
 					description: line.description.trim(),
+					atc: line.atc?.trim() || undefined,
 					quantity: parseNumeric(line.quantity),
 					unitCost: parseNumeric(line.unitCost),
 					taxAmount: parseNumeric(line.taxAmount),
@@ -515,7 +519,7 @@ export default function AccountsPayablePage() {
 						supplierId: "",
 						invoiceNo: "",
 						invoiceDate: "",
-						lines: [{ id: "line-1", description: "", quantity: "", unitCost: "", taxAmount: "" }],
+						lines: [{ id: "line-1", description: "", atc: "", quantity: "", unitCost: "", taxAmount: "" }],
 						notes: "",
 					}
 			return {
@@ -528,7 +532,9 @@ export default function AccountsPayablePage() {
 						: base.supplierId,
 				invoiceNo: extracted.invoiceNo || base.invoiceNo,
 				invoiceDate: extracted.invoiceDate || base.invoiceDate,
-				lines: extracted.lines.length ? extracted.lines : base.lines,
+				lines: extracted.lines.length 
+					? extracted.lines.map(line => ({ ...line, atc: "" }))
+					: base.lines,
 				notes: [
 					base.notes,
 					`Source document: ${result.sourceFile.name}`,
@@ -1244,6 +1250,7 @@ export default function AccountsPayablePage() {
 									<div className="min-w-0 px-3 py-4 sm:px-5 lg:min-w-[860px]">
 										<div className="hidden grid-cols-[minmax(220px,1fr)_100px_130px_120px_120px_36px] gap-3 px-1 pb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500 lg:grid dark:text-slate-400">
 											<span>Description</span>
+											<span>ATC</span>
 											<span>Qty</span>
 											<span>Unit cost</span>
 											<span>Tax amount</span>
@@ -1275,6 +1282,23 @@ export default function AccountsPayablePage() {
 																className="dark:bg-card min-h-16 resize-y bg-white"
 																onChange={event =>
 																	updateInvoiceLine(line.id, "description", event.target.value)
+																}
+															/>
+														</div>
+														<div>
+															<Label
+																htmlFor={`purchase-atc-${line.id}`}
+																className="mb-1.5 block text-xs font-medium lg:sr-only"
+															>
+																ATC for item {index + 1}
+															</Label>
+															<Input
+																id={`purchase-atc-${line.id}`}
+																value={line.atc}
+																placeholder="e.g. WC120"
+																className="dark:bg-card bg-white"
+																onChange={event =>
+																	updateInvoiceLine(line.id, "atc", event.target.value)
 																}
 															/>
 														</div>
