@@ -1542,7 +1542,7 @@ export class AccountsPayableService {
 			}
 			if (fkColumn === "supplierInvoiceId") {
 				values.matchedPoLineId = matchedPoLineIds?.[index] ?? null
-				values.atc = (line as any).atc?.trim() || null
+				values.atc = line.atc?.trim().toUpperCase() || null
 			}
 			await tx.insert(table).values(values as any)
 		}

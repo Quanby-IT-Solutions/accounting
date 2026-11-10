@@ -519,7 +519,9 @@ export default function AccountsPayablePage() {
 						supplierId: "",
 						invoiceNo: "",
 						invoiceDate: "",
-						lines: [{ id: "line-1", description: "", atc: "", quantity: "", unitCost: "", taxAmount: "" }],
+						lines: [
+							{ id: "line-1", description: "", atc: "", quantity: "", unitCost: "", taxAmount: "" },
+						],
 						notes: "",
 					}
 			return {
@@ -532,7 +534,7 @@ export default function AccountsPayablePage() {
 						: base.supplierId,
 				invoiceNo: extracted.invoiceNo || base.invoiceNo,
 				invoiceDate: extracted.invoiceDate || base.invoiceDate,
-				lines: extracted.lines.length 
+				lines: extracted.lines.length
 					? extracted.lines.map(line => ({ ...line, atc: "" }))
 					: base.lines,
 				notes: [
@@ -717,7 +719,7 @@ export default function AccountsPayablePage() {
 						{activeTab === "purchase-orders" ? (
 							<div className="min-w-0 space-y-5">
 								<RecordTableViewport>
-									<table className="min-w-5xl w-full text-sm">
+									<table className="w-full min-w-5xl text-sm">
 										<thead>
 											<tr className="bg-muted/60 border-b text-left">
 												<th className="px-3 py-2 font-semibold">PO No.</th>
@@ -770,7 +772,7 @@ export default function AccountsPayablePage() {
 						) : null}
 
 						{activeTab === "invoices" ? (
-							<div className="bg-background shadow-xs min-w-0 overflow-hidden rounded-lg border">
+							<div className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs">
 								<RecordTableViewport label="Purchase invoices" sizing="natural" stackOnSmallScreens>
 									<table role="table" className="w-full text-sm">
 										<colgroup>
@@ -780,22 +782,22 @@ export default function AccountsPayablePage() {
 										</colgroup>
 										<thead>
 											<tr className="dark:bg-muted/35 border-b bg-gray-50 text-left">
-												<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 													Invoice No.
 												</th>
-												<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 													Supplier
 												</th>
-												<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 													Matched PO
 												</th>
-												<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 													Total / Balance
 												</th>
-												<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 													Payment Status
 												</th>
-												<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 													Actions
 												</th>
 											</tr>
@@ -889,7 +891,7 @@ export default function AccountsPayablePage() {
 						{activeTab === "vouchers" ? (
 							<div className="min-w-0 space-y-5">
 								<RecordTableViewport>
-									<table className="min-w-5xl w-full text-sm">
+									<table className="w-full min-w-5xl text-sm">
 										<thead>
 											<tr className="bg-muted/60 border-b text-left">
 												<th className="px-3 py-2 font-semibold">Voucher No.</th>
@@ -1219,8 +1221,8 @@ export default function AccountsPayablePage() {
 												</SelectContent>
 											</Select>
 											<p className="text-muted-foreground text-xs">
-												Use the registration applicable to that date. Today&apos;s company profile does
-												not establish historical eligibility for input VAT.
+												Use the registration applicable to that date. Today&apos;s company profile
+												does not establish historical eligibility for input VAT.
 											</p>
 										</div>
 									) : null}
@@ -1247,8 +1249,8 @@ export default function AccountsPayablePage() {
 									</Badge>
 								</div>
 								<div className="overflow-x-auto">
-									<div className="min-w-0 px-3 py-4 sm:px-5 lg:min-w-[860px]">
-										<div className="hidden grid-cols-[minmax(220px,1fr)_100px_130px_120px_120px_36px] gap-3 px-1 pb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500 lg:grid dark:text-slate-400">
+									<div className="min-w-0 px-3 py-4 sm:px-5 lg:min-w-[960px]">
+										<div className="hidden grid-cols-[minmax(220px,1fr)_100px_100px_130px_120px_120px_36px] gap-3 px-1 pb-2 text-[11px] font-semibold tracking-wide text-slate-500 uppercase lg:grid dark:text-slate-400">
 											<span>Description</span>
 											<span>ATC</span>
 											<span>Qty</span>
@@ -1265,7 +1267,7 @@ export default function AccountsPayablePage() {
 												return (
 													<div
 														key={line.id}
-														className="dark:bg-muted/35 grid min-w-0 grid-cols-2 items-end gap-3 rounded-xl border bg-slate-50/80 p-3 lg:grid-cols-[minmax(220px,1fr)_100px_130px_120px_120px_36px] lg:items-center lg:border-0 lg:p-2 [&>div:first-child]:col-span-2 lg:[&>div:first-child]:col-span-1 [&>div]:min-w-0"
+														className="dark:bg-muted/35 grid min-w-0 grid-cols-2 items-end gap-3 rounded-xl border bg-slate-50/80 p-3 lg:grid-cols-[minmax(220px,1fr)_100px_100px_130px_120px_120px_36px] lg:items-center lg:border-0 lg:p-2 [&>div]:min-w-0 [&>div:first-child]:col-span-2 lg:[&>div:first-child]:col-span-1"
 													>
 														<div>
 															<Label
@@ -1360,7 +1362,7 @@ export default function AccountsPayablePage() {
 																}
 															/>
 														</div>
-														<div className="dark:text-foreground min-w-0 pr-1 text-right text-sm font-semibold tabular-nums text-slate-800">
+														<div className="dark:text-foreground min-w-0 pr-1 text-right text-sm font-semibold text-slate-800 tabular-nums">
 															{formatCurrency(lineTotal)}
 														</div>
 														<Button
@@ -1389,10 +1391,10 @@ export default function AccountsPayablePage() {
 												+ Add line item
 											</Button>
 											<div className="flex items-baseline gap-4">
-												<span className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">
+												<span className="text-xs font-medium tracking-wide text-slate-500 uppercase dark:text-slate-400">
 													Subtotal
 												</span>
-												<span className="dark:text-foreground text-lg font-bold tabular-nums text-slate-950">
+												<span className="dark:text-foreground text-lg font-bold text-slate-950 tabular-nums">
 													{formatCurrency(invoiceSubtotal)}
 												</span>
 											</div>
@@ -1491,7 +1493,7 @@ export default function AccountsPayablePage() {
 								<div className="dark:bg-card rounded-2xl border bg-white p-5 text-sm shadow-sm">
 									<div className="mb-4 flex items-center justify-between border-b pb-3">
 										<div>
-											<div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
+											<div className="text-xs font-semibold tracking-[0.16em] text-slate-400 uppercase">
 												Invoice summary
 											</div>
 											<div className="dark:text-foreground mt-1 text-sm font-semibold text-slate-900">
@@ -1504,7 +1506,7 @@ export default function AccountsPayablePage() {
 											{paymentStatus(viewInvoice)}
 										</span>
 									</div>
-									<div className="wrap-anywhere grid min-w-0 gap-x-5 gap-y-4 sm:grid-cols-2">
+									<div className="grid min-w-0 gap-x-5 gap-y-4 wrap-anywhere sm:grid-cols-2">
 										{[
 											[
 												"Supplier",
@@ -1542,7 +1544,7 @@ export default function AccountsPayablePage() {
 									{viewInvoice.lines.map(line => (
 										<div
 											key={line.id}
-											className="wrap-anywhere grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-3 border-b px-4 py-3 text-sm last:border-0"
+											className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-3 border-b px-4 py-3 text-sm wrap-anywhere last:border-0"
 										>
 											<div>
 												<div className="font-medium">{line.description}</div>
@@ -1661,7 +1663,7 @@ export default function AccountsPayablePage() {
 							<div className="dark:bg-card flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-white shadow-sm lg:min-h-[620px]">
 								<div className="dark:bg-card flex items-center justify-between border-b bg-white px-5 py-4">
 									<div className="min-w-0">
-										<div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
+										<div className="text-xs font-semibold tracking-[0.16em] text-slate-400 uppercase">
 											Attached document
 										</div>
 										<div

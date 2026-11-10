@@ -3,10 +3,12 @@ import { and, desc, eq, gte, isNotNull, isNull, lte, sql } from "drizzle-orm"
 
 import { findWithholdingAtc } from "@repo/contracts/expanding-withholding-tax"
 import { createDBClient } from "@repo/db/client"
-import { apSupplierInvoices, ewtReturns } from "@repo/db/schema"
+import { apSupplierInvoiceLines, apSupplierInvoices, ewtReturns } from "@repo/db/schema"
 
 import { philippineDateOnly } from "@/common/dates/philippine-business-date"
 import { requireCompanyActor } from "@/common/security/actor-policy"
+
+import { cents, centsMoney, decimalUnits, roundDivide } from "./bir-compliance.rules"
 
 type EwtFormType = "0619E" | "1601EQ" | "1604E"
 
@@ -28,6 +30,13 @@ type EligibleInvoice = {
 	invoiceDate: Date
 	atc: string | null
 	grossAmount: string
+	taxAmount: string
+	totalAmount: string
+	lineId: number | null
+	lineNo: number | null
+	lineAtc: string | null
+	lineTotal: string | null
+	lineTaxAmount: string | null
 }
 
 type EwtDetail = {
@@ -99,7 +108,7 @@ export class EwtService {
 	}
 
 	private async build0619E(input: EwtPreviewInput, companyId: string) {
-		const period = this.getPeriodRange(input.taxableYear, input.taxablePeriod, "0619E");
+		const period = this.getPeriodRange(input.taxableYear, input.taxablePeriod, "0619E")
 
 		const [existingReturn] = await this.db
 			.select()
@@ -115,23 +124,23 @@ export class EwtService {
 				)
 			)
 			.orderBy(desc(ewtReturns.createdAt))
-			.limit(1);
+			.limit(1)
 
-		const invoices = await this.getEligibleInvoices(companyId, period);
+		const invoices = await this.getEligibleInvoices(companyId, period)
 
-		const details = await this.calculateWithholding(invoices);
+		const details = await this.calculateWithholding(invoices)
 
-		const summary = this.calculateTotals(details);
+		const summary = this.calculateTotals(details)
 
 		if (existingReturn)
 			throw new BadRequestException(
-				"A filed expanded-withholding return already exists for this period..."
-			);
+				"A filed expanded-withholding return already exists for this period. Reconcile its actual tax remittances before calculating an amended net tax due; the return liability is not a payment."
+			)
 
-		const isAmended = false;
-		const totalTaxWithheld = summary.totalTaxWithheld;
-		const taxPaidPreviously = 0;
-		const netTaxDue = totalTaxWithheld;
+		const isAmended = false
+		const totalTaxWithheld = summary.totalTaxWithheld
+		const taxPaidPreviously = 0
+		const netTaxDue = totalTaxWithheld
 
 		return {
 			formType: "0619E" as const,
@@ -148,8 +157,8 @@ export class EwtService {
 				line15_taxPaidPreviously: taxPaidPreviously,
 				line16_netTaxDue: netTaxDue,
 			},
-			warnings: this.getWarnings(invoices, details),
-		};
+			warnings: this.getWarnings(invoices),
+		}
 	}
 	private async preview1601EQ(input: EwtPreviewInput, companyId: string) {
 		const period = this.getPeriodRange(input.taxableYear, input.taxablePeriod, "1601EQ")
@@ -166,7 +175,7 @@ export class EwtService {
 			periodEnd: period.endDate,
 			details,
 			summary: this.calculateTotals(details),
-			warnings: this.getWarnings(invoices, details),
+			warnings: this.getWarnings(invoices),
 		}
 	}
 	private async preview1604E(input: EwtPreviewInput, companyId: string) {
@@ -184,7 +193,7 @@ export class EwtService {
 			periodEnd: period.endDate,
 			payees: this.groupByPayee(details),
 			summary: this.calculateTotals(details),
-			warnings: this.getWarnings(invoices, details),
+			warnings: this.getWarnings(invoices),
 		}
 	}
 
@@ -252,8 +261,19 @@ export class EwtService {
 				invoiceDate: apSupplierInvoices.invoiceDate,
 				atc: apSupplierInvoices.atc,
 				grossAmount: apSupplierInvoices.grossAmount,
+				taxAmount: apSupplierInvoices.taxAmount,
+				totalAmount: apSupplierInvoices.totalAmount,
+				lineId: apSupplierInvoiceLines.id,
+				lineNo: apSupplierInvoiceLines.lineNo,
+				lineAtc: apSupplierInvoiceLines.atc,
+				lineTotal: apSupplierInvoiceLines.lineTotal,
+				lineTaxAmount: apSupplierInvoiceLines.taxAmount,
 			})
 			.from(apSupplierInvoices)
+			.leftJoin(
+				apSupplierInvoiceLines,
+				eq(apSupplierInvoiceLines.supplierInvoiceId, apSupplierInvoices.id)
+			)
 			.where(
 				and(
 					eq(apSupplierInvoices.companyId, companyId),
@@ -265,24 +285,68 @@ export class EwtService {
 					lte(apSupplierInvoices.invoiceDate, period.endDate)
 				)
 			)
+			.orderBy(apSupplierInvoices.invoiceDate, apSupplierInvoices.id, apSupplierInvoiceLines.lineNo)
 	}
 
 	// ATC Calculation logic
 	private async calculateWithholding(invoices: EligibleInvoice[]): Promise<EwtDetail[]> {
 		if (!invoices.length) return []
 
-		const details: EwtDetail[] = []
+		const groups = new Map<string, { invoice: EligibleInvoice; atc: string; base: bigint }>()
+		const invoicesById = new Map<number, EligibleInvoice[]>()
+		for (const line of invoices) {
+			const lines = invoicesById.get(line.id) ?? []
+			lines.push(line)
+			invoicesById.set(line.id, lines)
+		}
+		for (const lines of invoicesById.values()) {
+			const first = lines[0]!
+			if (
+				lines.some(
+					line => line.lineId === null || line.lineTotal === null || line.lineTaxAmount === null
+				)
+			)
+				throw new BadRequestException(
+					`Invoice ${first.invoiceNo} has no recorded line amounts. Review its original purchase details before estimating withholding.`
+				)
+			let base = 0n,
+				vat = 0n
+			try {
+				for (const line of lines) {
+					const tax = cents(line.lineTaxAmount!),
+						income = cents(line.lineTotal!) - tax
+					if (tax < 0n || income < 0n) throw new Error("Negative purchase amount")
+					base += income
+					vat += tax
+				}
+				if (
+					base !== cents(first.grossAmount) ||
+					vat !== cents(first.taxAmount) ||
+					base + vat !== cents(first.totalAmount)
+				)
+					throw new Error("Purchase amount mismatch")
+			} catch {
+				throw new BadRequestException(
+					`Invoice ${first.invoiceNo} line amounts do not reconcile to its recorded pre-VAT amount, VAT and total. Review the purchase before estimating withholding.`
+				)
+			}
+		}
 
 		for (const invoice of invoices) {
-			const atc = invoice.atc?.trim().toUpperCase()
+			const atc = this.lineAtc(invoice)
 
 			if (!atc) continue
 
-			const atcRecord = findWithholdingAtc(atc)
-
-			if (!atcRecord) continue
-
-			const incomeAmount = this.toAmount(invoice.grossAmount)
+			if (!findWithholdingAtc(atc)) continue
+			const key = JSON.stringify([invoice.id, atc])
+			const group = groups.get(key) ?? { invoice, atc, base: 0n }
+			group.base += cents(invoice.lineTotal!) - cents(invoice.lineTaxAmount!)
+			groups.set(key, group)
+		}
+		const details: EwtDetail[] = []
+		for (const { invoice, atc, base } of groups.values()) {
+			const atcRecord = findWithholdingAtc(atc)!
+			const incomeAmount = Number(centsMoney(base))
 			const taxRate = this.toRate(atcRecord.taxRate)
 
 			details.push({
@@ -294,11 +358,14 @@ export class EwtService {
 				atcDescription: atcRecord.natureOfPayment,
 				incomeAmount,
 				taxRate,
-				taxWithheld: this.roundAmount(incomeAmount * taxRate),
+				taxWithheld: Number(centsMoney(roundDivide(base * decimalUnits(taxRate, 6), 1_000_000n))),
 			})
 		}
 
 		return details
+	}
+	private lineAtc(invoice: EligibleInvoice) {
+		return invoice.lineAtc?.trim().toUpperCase() || invoice.atc?.trim().toUpperCase() || ""
 	}
 
 	/**
@@ -358,7 +425,7 @@ export class EwtService {
 				taxRate: number
 				incomeAmount: number
 				taxWithheld: number
-				invoiceCount: number
+				invoiceIds: Set<number>
 			}
 		>()
 
@@ -368,7 +435,7 @@ export class EwtService {
 			if (existing) {
 				existing.incomeAmount += detail.incomeAmount
 				existing.taxWithheld += detail.taxWithheld
-				existing.invoiceCount++
+				existing.invoiceIds.add(detail.invoiceId)
 			} else {
 				grouped.set(detail.atc, {
 					atc: detail.atc,
@@ -376,17 +443,18 @@ export class EwtService {
 					taxRate: detail.taxRate,
 					incomeAmount: detail.incomeAmount,
 					taxWithheld: detail.taxWithheld,
-					invoiceCount: 1,
+					invoiceIds: new Set([detail.invoiceId]),
 				})
 			}
 		}
 
 		return {
-			totalInvoices: details.length,
+			totalInvoices: new Set(details.map(detail => detail.invoiceId)).size,
 			totalIncome: this.roundAmount(totalIncome),
 			totalTaxWithheld: this.roundAmount(totalTaxWithheld),
-			atcBreakdown: Array.from(grouped.values()).map(group => ({
+			atcBreakdown: Array.from(grouped.values()).map(({ invoiceIds, ...group }) => ({
 				...group,
+				invoiceCount: invoiceIds.size,
 				incomeAmount: this.roundAmount(group.incomeAmount),
 				taxWithheld: this.roundAmount(group.taxWithheld),
 			})),
@@ -396,16 +464,14 @@ export class EwtService {
 	/**
 	 * Identifies invoices that weren't included in calculations.
 	 */
-	private getWarnings(invoices: EligibleInvoice[], details: EwtDetail[]) {
-		const calculatedIds = new Set(details.map(detail => detail.invoiceId))
-
+	private getWarnings(invoices: EligibleInvoice[]) {
 		return invoices
-			.filter(invoice => !calculatedIds.has(invoice.id))
+			.filter(invoice => !this.lineAtc(invoice) || !findWithholdingAtc(this.lineAtc(invoice)))
 			.map(invoice => ({
 				invoiceId: invoice.id,
 				invoiceNo: invoice.invoiceNo,
-				atc: invoice.atc,
-				reason: !invoice.atc ? "Missing ATC code" : "ATC code not found in reference table",
+				atc: this.lineAtc(invoice) || null,
+				reason: `Line ${invoice.lineNo}: ${!this.lineAtc(invoice) ? "Missing ATC code" : "ATC code not found in reference table"}`,
 			}))
 	}
 
@@ -417,16 +483,6 @@ export class EwtService {
 		) {
 			throw new BadRequestException("Invalid taxable year")
 		}
-	}
-
-	private toAmount(value: number | string): number {
-		const amount = Number(value)
-
-		if (!Number.isFinite(amount) || amount < 0) {
-			throw new BadRequestException("Invalid invoice amount")
-		}
-
-		return this.roundAmount(amount)
 	}
 
 	private toRate(value: number | string): number {

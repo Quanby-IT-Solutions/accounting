@@ -33,7 +33,7 @@ jest.mock("@/config/api-versions.config", () => {
 })
 
 const input = { formType: "0619E" as const, taxableYear: 2026, taxablePeriod: "11" }
-function fixture(options: { rows?: any[]; failure?: unknown } = {}) {
+function fixture(options: { rows?: any[]; invoiceLines?: any[]; failure?: unknown } = {}) {
 	const reads: Array<{ table: unknown; sql: string; params: unknown[] }> = []
 	const dialect = new PgDialect()
 	const db = {
@@ -48,15 +48,15 @@ function fixture(options: { rows?: any[]; failure?: unknown } = {}) {
 					filter = value
 					return query
 				},
+				leftJoin: () => query,
 				orderBy: () => query,
 				limit: () => query,
 				then: (resolve: (value: any[]) => unknown, reject: (reason: unknown) => unknown) => {
 					reads.push({ table, ...dialect.sqlToQuery(filter) })
 					if (options.failure) return Promise.reject(options.failure).then(resolve, reject)
-					return Promise.resolve(table === ewtReturns ? (options.rows ?? []) : []).then(
-						resolve,
-						reject
-					)
+					return Promise.resolve(
+						table === ewtReturns ? (options.rows ?? []) : (options.invoiceLines ?? [])
+					).then(resolve, reject)
 				},
 			}
 			return query
@@ -73,6 +73,165 @@ function fixture(options: { rows?: any[]; failure?: unknown } = {}) {
 }
 
 describe("merged expanded withholding integration", () => {
+	it("estimates mixed line ATCs on their own recorded pre-VAT bases and preserves legacy header fallback", async () => {
+		const header = {
+			id: 12,
+			supplierId: 3,
+			invoiceNo: "AP-0012",
+			invoiceDate: new Date("2026-10-31T16:00:00Z"),
+			atc: "WC010",
+			grossAmount: "1000.00",
+			taxAmount: "120.00",
+			totalAmount: "1120.00",
+		}
+		const { service } = fixture({
+			invoiceLines: [
+				{
+					...header,
+					lineId: 31,
+					lineNo: 1,
+					lineAtc: " wi010 ",
+					lineTotal: "672.00",
+					lineTaxAmount: "72.00",
+				},
+				{
+					...header,
+					lineId: 32,
+					lineNo: 2,
+					lineAtc: null,
+					lineTotal: "448.00",
+					lineTaxAmount: "48.00",
+				},
+			],
+		})
+		const result = await service.preview0619E(input, "actor-a")
+		expect(result.details).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					invoiceId: 12,
+					atc: "WI010",
+					incomeAmount: 600,
+					taxWithheld: 30,
+				}),
+				expect.objectContaining({
+					invoiceId: 12,
+					atc: "WC010",
+					incomeAmount: 400,
+					taxWithheld: 40,
+				}),
+			])
+		)
+		expect(result.summary).toMatchObject({
+			totalInvoices: 1,
+			totalIncome: 1000,
+			totalTaxWithheld: 70,
+			line14_totalTaxWithheld: 70,
+		})
+		expect(result.warnings).toEqual([])
+	})
+	it("rounds once per invoice and ATC instead of counting the header or splitting rounded withholding twice", async () => {
+		const header = {
+			id: 12,
+			supplierId: 3,
+			invoiceNo: "AP-0012",
+			invoiceDate: new Date("2026-11-01T00:00:00Z"),
+			atc: "WI010",
+			grossAmount: "0.20",
+			taxAmount: "0.02",
+			totalAmount: "0.22",
+		}
+		const { service } = fixture({
+			invoiceLines: [
+				{
+					...header,
+					lineId: 31,
+					lineNo: 1,
+					lineAtc: null,
+					lineTotal: "0.11",
+					lineTaxAmount: "0.01",
+				},
+				{
+					...header,
+					lineId: 32,
+					lineNo: 2,
+					lineAtc: "WI010",
+					lineTotal: "0.11",
+					lineTaxAmount: "0.01",
+				},
+			],
+		})
+		const result = await service.preview0619E(input, "actor-a")
+		expect(result.details).toHaveLength(1)
+		expect(result.details[0]).toMatchObject({ incomeAmount: 0.2, taxWithheld: 0.01 })
+		expect(result.summary.atcBreakdown[0]).toMatchObject({
+			invoiceCount: 1,
+			incomeAmount: 0.2,
+			taxWithheld: 0.01,
+		})
+	})
+	it("warns about an unknown line ATC despite a valid sibling and never replaces it with the known header ATC", async () => {
+		const header = {
+			id: 12,
+			supplierId: 3,
+			invoiceNo: "AP-0012",
+			invoiceDate: new Date("2026-11-01T00:00:00Z"),
+			atc: "WC010",
+			grossAmount: "1000.00",
+			taxAmount: "120.00",
+			totalAmount: "1120.00",
+		}
+		const { service } = fixture({
+			invoiceLines: [
+				{
+					...header,
+					lineId: 31,
+					lineNo: 1,
+					lineAtc: "WI010",
+					lineTotal: "672.00",
+					lineTaxAmount: "72.00",
+				},
+				{
+					...header,
+					lineId: 32,
+					lineNo: 2,
+					lineAtc: "ZZ999",
+					lineTotal: "448.00",
+					lineTaxAmount: "48.00",
+				},
+			],
+		})
+		const result = await service.preview0619E(input, "actor-a")
+		expect(result.details).toHaveLength(1)
+		expect(result.summary).toMatchObject({ totalIncome: 600, totalTaxWithheld: 30 })
+		expect(result.warnings).toEqual([
+			expect.objectContaining({
+				invoiceId: 12,
+				atc: "ZZ999",
+				reason: "Line 2: ATC code not found in reference table",
+			}),
+		])
+	})
+	it.each([
+		{ lineId: null, lineNo: null, lineAtc: null, lineTotal: null, lineTaxAmount: null },
+		{ lineId: 31, lineNo: 1, lineAtc: "WI010", lineTotal: "1119.99", lineTaxAmount: "120.00" },
+	])("fails closed for missing or unreconciled purchase line facts %j", async line => {
+		const { service } = fixture({
+			invoiceLines: [
+				{
+					id: 12,
+					supplierId: 3,
+					invoiceNo: "AP-0012",
+					invoiceDate: new Date(),
+					atc: "WI010",
+					grossAmount: "1000.00",
+					taxAmount: "120.00",
+					totalAmount: "1120.00",
+					...line,
+				},
+			],
+		})
+		await expect(service.preview0619E(input, "actor-a")).rejects.toMatchObject({ status: 400 })
+	})
 	it("registers all controller dependencies so the module can boot, including EWT", async () => {
 		const providers = Reflect.getMetadata("providers", BirComplianceModule) as any[]
 		expect(providers).toContain(EwtService)

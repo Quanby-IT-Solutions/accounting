@@ -22,6 +22,14 @@ export default defineConfig({
 		"!storage_mirror_nodes",
 		"!storage_mirror_generations",
 		"!storage_mirror_current",
+		// Retained historical invoice tables belong to the explicit retirement
+		// workflow. Ordinary schema push must not delete their existing records.
+		"!ap_invoice_lines",
+		"!ap_invoices",
+		"!ar_credit_memos",
+		"!ar_invoice_lines",
+		"!ar_invoices",
+		"!ar_payments",
 	],
 	dbCredentials: {
 		url: options.connectionString!,

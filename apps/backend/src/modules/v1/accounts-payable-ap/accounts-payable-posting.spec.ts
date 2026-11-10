@@ -2,6 +2,10 @@ import { BadRequestException } from "@nestjs/common"
 import { getTableName } from "drizzle-orm"
 import { PgDialect } from "drizzle-orm/pg-core"
 
+import {
+	ApLineSchema,
+	CreateApSupplierInvoiceSchema,
+} from "../../../../../../packages/contracts/src/modules/v1/accounts-payable-ap/accounts-payable-ap.schema"
 import { AccountsPayableService } from "./accounts-payable-ap.service"
 
 type Write = { operation: string; table: string; values: any }
@@ -151,6 +155,59 @@ const sourceInput = {
 }
 
 describe("AP source-to-journal transaction safety", () => {
+	it("persists normalized optional invoice-line ATCs without rewriting legacy header ATCs", async () => {
+		const fixture = transactionFixture({
+			suppliers: [{ name: "Supplier", tin: "000", address: "Test address" }],
+			purchase_invoice_line: [{ description: "Paper" }],
+		})
+		const target = service(fixture)
+		const parsed = CreateApSupplierInvoiceSchema.parse({
+			...sourceInput,
+			lines: [{ ...sourceInput.lines[0], atc: " wi010 " }],
+		})
+		await target.createInvoice(parsed, "actor-a")
+		expect(
+			fixture.committed.find(write => write.table === "purchase_invoice_line")?.values
+		).toMatchObject({ atc: "WI010", lineTotal: "1120.00", taxAmount: "120.00" })
+		expect(
+			fixture.committed.find(write => write.table === "purchase_invoice")?.values
+		).not.toHaveProperty("atc")
+	})
+	it("retains the nullable ATC through invoice hydration and output validation", async () => {
+		const fixture = transactionFixture({
+			purchase_invoice_line: [
+				{
+					id: 31,
+					supplierInvoiceId: 7,
+					lineNo: 1,
+					atc: "WI010",
+					description: "Service",
+					quantity: "1",
+					unitCost: "1000.00",
+					taxAmount: "120.00",
+					lineTotal: "1120.00",
+				},
+				{
+					id: 32,
+					supplierInvoiceId: 7,
+					lineNo: 2,
+					atc: null,
+					description: "Other",
+					quantity: "1",
+					unitCost: "0.00",
+					taxAmount: "0.00",
+					lineTotal: "0.00",
+				},
+			],
+		})
+		const target = service(fixture)
+		target.db = fixture.tx
+		const [result] = await target.hydrateInvoices([{ ...baseInvoice, createdAt: new Date() }])
+		expect(result.lines.map((line: unknown) => ApLineSchema.parse(line).atc)).toEqual([
+			"WI010",
+			null,
+		])
+	})
 	it("commits a purchase invoice, canonical journal and linked purchase-book row together", async () => {
 		const fixture = transactionFixture({
 			suppliers: [{ name: "Supplier", tin: "000", address: "Test address" }],
