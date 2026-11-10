@@ -1,20 +1,7 @@
 "use client"
 
-import { useId, useState } from "react"
-import {
-	Area,
-	AreaChart,
-	Bar,
-	BarChart,
-	CartesianGrid,
-	Cell,
-	Line,
-	LineChart,
-	Pie,
-	PieChart,
-	XAxis,
-	YAxis,
-} from "recharts"
+import { useState } from "react"
+import { CartesianGrid, XAxis, YAxis } from "evil-recharts"
 
 import type {
 	CompanyBiDataset,
@@ -22,7 +9,12 @@ import type {
 	CompanyBiWidget,
 } from "@repo/contracts/company-bi"
 
-import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/core/components/ui/chart"
+import { EvilAreaChart } from "@/core/components/evilcharts/charts/recharts-area-chart"
+import { EvilBarChart } from "@/core/components/evilcharts/charts/recharts-bar-chart"
+import { EvilComposedChart } from "@/core/components/evilcharts/charts/recharts-composed-chart"
+import { EvilLineChart } from "@/core/components/evilcharts/charts/recharts-line-chart"
+import { EvilPieChart } from "@/core/components/evilcharts/charts/recharts-pie-chart"
+import { ChartTooltip, ChartTooltipContent } from "@/core/components/evilcharts/ui/recharts-tooltip"
 
 import { BiIcon } from "./bi-icon"
 import styles from "./company-bi-dashboard.module.css"
@@ -33,7 +25,14 @@ export type BiRecordSelection = {
 	seriesKey?: string
 }
 
-const colors = ["var(--primary)", "var(--chart-2)", "var(--chart-3)", "var(--chart-5)"]
+// Evil Charts visual treatments, adapted to our existing Recharts data and interactions.
+const colors = [
+	"var(--primary)",
+	"var(--chart-2)",
+	"var(--chart-3)",
+	"var(--chart-4)",
+	"var(--chart-5)",
+]
 export const biMoney = (value: string | number | null | undefined) =>
 	value === null || value === undefined || !Number.isFinite(Number(value))
 		? "—"
@@ -63,7 +62,6 @@ export function BiWidgetView({
 	loading?: boolean
 	onRecords?: (selection: BiRecordSelection) => void
 }) {
-	const gradientId = useId().replace(/[^a-zA-Z0-9_-]/g, "")
 	const [hiddenSeries, setHiddenSeries] = useState<string[]>([])
 	const [hiddenBuckets, setHiddenBuckets] = useState<string[]>([])
 	if (loading && !dataset)
@@ -141,8 +139,15 @@ export function BiWidgetView({
 			key?: string
 			payload?: { key?: string }
 			activePayload?: Array<{ payload?: { key?: string } }>
+			activeTooltipIndex?: string | number
 		}
-		const key = point.payload?.key ?? point.activePayload?.[0]?.payload?.key ?? point.key
+		const key =
+			point.payload?.key ??
+			point.activePayload?.[0]?.payload?.key ??
+			point.key ??
+			(point.activeTooltipIndex !== undefined && point.activeTooltipIndex !== null
+				? rows[Number(point.activeTooltipIndex)]?.key
+				: undefined)
 		if (typeof key === "string")
 			onRecords({
 				datasetKey: widget.datasetKey,
@@ -243,17 +248,20 @@ export function BiWidgetView({
 	const config = Object.fromEntries(
 		dataset.series.map((item, index) => [
 			item.key,
-			{ label: item.label, color: colors[index % colors.length] },
+			{ label: item.label, colors: { light: [colors[index % colors.length]!] } },
 		])
 	)
 	const tooltip = (
 		<ChartTooltip
 			content={
 				<ChartTooltipContent
-					indicator="line"
-					formatter={(value, name) => (
+					indicator="dot"
+					className="border-border/60 rounded-xl px-3 py-2.5 shadow-lg"
+					formatter={(value, name, item) => (
 						<div className="flex min-w-40 items-center justify-between gap-4">
-							<span className="text-muted-foreground">{name}</span>
+							<span className="text-muted-foreground">
+								{item.payload?.label && donut ? item.payload.label : name}
+							</span>
 							<span className="font-mono font-medium tabular-nums">{biMoney(String(value))}</span>
 						</div>
 					)}
@@ -262,7 +270,7 @@ export function BiWidgetView({
 		/>
 	)
 	const axis = [
-		<CartesianGrid key="grid" stroke="var(--border)" strokeDasharray="3 5" vertical={false} />,
+		<CartesianGrid key="grid" stroke="var(--border)" strokeOpacity={0.55} vertical={false} />,
 		<XAxis
 			key="x"
 			dataKey="label"
@@ -295,178 +303,159 @@ export function BiWidgetView({
 				<p className={styles.chartNotice}>Bar view includes this period’s credit balances.</p>
 			)}
 			<div className={styles.chartPlot}>
-				<ChartContainer config={config} className="aspect-auto h-full min-h-24 w-full">
-					{donut ? (
-						<PieChart>
-							<Pie
-								data={rows.filter(row => !hiddenBuckets.includes(row.key))}
-								dataKey={firstSeries.key}
-								nameKey="label"
-								innerRadius="55%"
-								outerRadius="82%"
-								paddingAngle={3}
-								stroke="var(--card)"
-								onClick={(value: unknown) => selectRow(value, firstSeries.key)}
-								style={{ cursor: onRecords ? "pointer" : undefined }}
-							>
-								{rows
-									.filter(row => !hiddenBuckets.includes(row.key))
-									.map(row => (
-										<Cell
-											key={row.key}
-											fill={colors[rows.findIndex(item => item.key === row.key) % colors.length]}
-										/>
-									))}
-							</Pie>
-							{tooltip}
-						</PieChart>
-					) : widget.visualization === "line" ? (
-						<LineChart {...chartProps} onClick={(value: unknown) => selectRow(value)}>
-							{axis}
-							{tooltip}
-							{series.map(item => (
-								<Line
+				{donut ? (
+					<EvilPieChart<ChartRow>
+						className="aspect-auto h-full w-full"
+						data={rows
+							.map((row, index) => ({ ...row, chartName: `bucket${index}` }))
+							.filter(row => !hiddenBuckets.includes(row.key))}
+						dataKey={firstSeries.key}
+						nameKey="chartName"
+						config={Object.fromEntries(
+							rows.map((row, index) => [
+								`bucket${index}`,
+								{ label: row.label, colors: { light: [colors[index % colors.length]!] } },
+							])
+						)}
+					>
+						<EvilPieChart.Pie
+							innerRadius="64%"
+							outerRadius="82%"
+							paddingAngle={rows.filter(row => !hiddenBuckets.includes(row.key)).length > 1 ? 3 : 0}
+							cornerRadius={6}
+							pieProps={{
+								isAnimationActive: false,
+								onClick: (value: unknown) => selectRow(value, firstSeries.key),
+							}}
+						/>
+						{tooltip}
+					</EvilPieChart>
+				) : !horizontal &&
+				  ["inflow", "outflow", "net"].every(key =>
+						dataset.series.some(item => item.key === key)
+				  ) ? (
+					<EvilComposedChart
+						data={rows}
+						config={config}
+						className="aspect-auto h-full w-full"
+						animationType="none"
+						chartProps={chartProps}
+					>
+						{axis}
+						{tooltip}
+						{series.map(item =>
+							item.key === "net" ? (
+								<EvilComposedChart.Line
 									key={item.key}
-									name={item.label}
 									dataKey={item.key}
-									type="monotone"
-									stroke={
-										colors[
-											dataset.series.findIndex(value => value.key === item.key) % colors.length
-										]
-									}
-									strokeWidth={2.5}
-									dot={rows.length < 16 ? { r: 3 } : false}
-									activeDot={activeDot(item.key)}
-									isAnimationActive={false}
+									curveType="linear"
+									strokeVariant="solid"
+									lineProps={{ name: item.label, activeDot: activeDot(item.key), strokeWidth: 2 }}
 								/>
-							))}
-						</LineChart>
-					) : widget.visualization === "area" ? (
-						<AreaChart {...chartProps} onClick={(value: unknown) => selectRow(value)}>
-							<defs>
-								{dataset.series.map((item, index) => (
-									<linearGradient
-										key={item.key}
-										id={`${gradientId}-${item.key}`}
-										x1="0"
-										y1="0"
-										x2="0"
-										y2="1"
-									>
-										<stop offset="5%" stopColor={colors[index % colors.length]} stopOpacity={0.3} />
-										<stop
-											offset="95%"
-											stopColor={colors[index % colors.length]}
-											stopOpacity={0.025}
-										/>
-									</linearGradient>
-								))}
-							</defs>
-							{axis}
-							{tooltip}
-							{series.map(item => (
-								<Area
+							) : (
+								<EvilComposedChart.Bar
 									key={item.key}
-									name={item.label}
 									dataKey={item.key}
-									type="monotone"
-									stroke={
-										colors[
-											dataset.series.findIndex(value => value.key === item.key) % colors.length
-										]
-									}
-									fill={`url(#${gradientId}-${item.key})`}
-									fillOpacity={1}
-									activeDot={activeDot(item.key)}
-									strokeWidth={2}
-									isAnimationActive={false}
+									variant="gradient"
+									barProps={{
+										name: item.label,
+										maxBarSize: 30,
+										onClick: (value: unknown) => selectRow(value, item.key),
+									}}
 								/>
-							))}
-						</AreaChart>
-					) : horizontal ? (
-						<BarChart
-							{...chartProps}
-							layout="vertical"
-							margin={{ top: 2, right: 18, left: 4, bottom: 0 }}
-						>
-							<CartesianGrid stroke="var(--border)" strokeDasharray="3 5" horizontal={false} />
-							<XAxis
-								type="number"
-								tickFormatter={compact}
-								axisLine={false}
-								tickLine={false}
-								tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
+							)
+						)}
+					</EvilComposedChart>
+				) : widget.visualization === "area" ? (
+					<EvilAreaChart
+						data={rows}
+						config={config}
+						className="aspect-auto h-full w-full"
+						animationType="none"
+						curveType="monotone"
+						chartProps={{ ...chartProps, onClick: (value: unknown) => selectRow(value) }}
+					>
+						{axis}
+						{tooltip}
+						{series.map(item => (
+							<EvilAreaChart.Area
+								key={item.key}
+								dataKey={item.key}
+								variant="gradient"
+								strokeVariant="solid"
+								strokeWidth={2}
+								areaProps={{ dataKey: item.key, name: item.label, activeDot: activeDot(item.key) }}
 							/>
-							<YAxis
-								dataKey="label"
-								type="category"
-								width={120}
-								axisLine={false}
-								tickLine={false}
-								tick={({
-									x,
-									y,
-									payload,
-								}: {
-									x?: number
-									y?: number
-									payload?: { value: string }
-								}) => (
-									<text
-										x={x}
-										y={y}
-										dy={3}
-										textAnchor="end"
-										fill="var(--muted-foreground)"
-										fontSize={10}
-									>
-										<title>{payload?.value}</title>
-										{(payload?.value.length ?? 0) > 20
-											? `${payload!.value.slice(0, 19)}…`
-											: payload?.value}
-									</text>
-								)}
+						))}
+					</EvilAreaChart>
+				) : widget.visualization === "line" ? (
+					<EvilLineChart
+						data={rows}
+						config={config}
+						className="aspect-auto h-full w-full"
+						animationType="none"
+						curveType="linear"
+						chartProps={{ ...chartProps, onClick: (value: unknown) => selectRow(value) }}
+					>
+						{axis}
+						{tooltip}
+						{series.map(item => (
+							<EvilLineChart.Line
+								key={item.key}
+								dataKey={item.key}
+								strokeVariant="solid"
+								lineProps={{
+									name: item.label,
+									activeDot: activeDot(item.key),
+									dot: rows.length < 16 ? { r: 3, fill: "var(--card)", strokeWidth: 2 } : false,
+								}}
 							/>
-							{tooltip}
-							{series.map((item, index) => (
-								<Bar
-									key={item.key}
-									name={item.label}
-									dataKey={item.key}
-									fill={colors[index % colors.length]}
-									radius={[0, 4, 4, 0]}
-									maxBarSize={28}
-									onClick={(value: unknown) => selectRow(value, item.key)}
-									isAnimationActive={false}
-									style={{ cursor: onRecords ? "pointer" : undefined }}
-								/>
-							))}
-						</BarChart>
-					) : (
-						<BarChart {...chartProps}>
-							{axis}
-							{tooltip}
-							{series.map(item => (
-								<Bar
-									key={item.key}
-									name={item.label}
-									dataKey={item.key}
-									fill={
-										colors[
-											dataset.series.findIndex(value => value.key === item.key) % colors.length
-										]
+						))}
+					</EvilLineChart>
+				) : (
+					<EvilBarChart
+						data={rows}
+						config={config}
+						className="aspect-auto h-full w-full"
+						animationType="none"
+						layout={horizontal ? "horizontal" : "vertical"}
+						chartProps={{ ...chartProps, barCategoryGap: "25%" }}
+					>
+						{horizontal ? (
+							<>
+								<CartesianGrid stroke="var(--border)" strokeOpacity={0.55} horizontal={false} />
+								<XAxis type="number" tickFormatter={compact} axisLine={false} tickLine={false} />
+								<YAxis
+									dataKey="label"
+									type="category"
+									width={120}
+									axisLine={false}
+									tickLine={false}
+									tickFormatter={value =>
+										String(value).length > 20 ? `${String(value).slice(0, 19)}?` : String(value)
 									}
-									radius={[4, 4, 0, 0]}
-									maxBarSize={36}
-									onClick={(value: unknown) => selectRow(value, item.key)}
-									isAnimationActive={false}
-									style={{ cursor: onRecords ? "pointer" : undefined }}
 								/>
-							))}
-						</BarChart>
-					)}
-				</ChartContainer>
+							</>
+						) : (
+							axis
+						)}
+						{tooltip}
+						{series.map(item => (
+							<EvilBarChart.Bar
+								key={item.key}
+								dataKey={item.key}
+								variant="gradient"
+								radius={4}
+								barProps={{
+									name: item.label,
+									maxBarSize: 36,
+									onClick: (value: unknown) => selectRow(value, item.key),
+									isAnimationActive: false,
+								}}
+							/>
+						))}
+					</EvilBarChart>
+				)}
 			</div>
 			<div className={styles.chartLegend} aria-label="Chart series">
 				{donut

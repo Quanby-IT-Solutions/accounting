@@ -16,6 +16,7 @@ import { philippineDateOnly } from "@/common/dates/philippine-business-date"
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
 import type { V1Inputs } from "@/config/contract-types"
 
+import { assertFwtBooksReady } from "./final-withholding.books"
 import { FinalWithholdingService, fwtSourceHash as hash } from "./final-withholding.service"
 
 function check(value: unknown, message: string): asserts value {
@@ -55,6 +56,7 @@ export class QuarterlyWithholdingService {
 			.where(eq(reviews.companyId, actor.companyId))
 			.orderBy(reviews.id)
 		return {
+			books: months.map(m => m.books),
 			events: months.flatMap(m => m.events),
 			reviews: reviewRows.map(r => ({ ...r, createdAt: r.createdAt.toISOString() })),
 			remittances: months[0]!.remittances,
@@ -111,15 +113,16 @@ export class QuarterlyWithholdingService {
 		)
 		return created
 	}
-	async generate(data: Record<string, unknown>, actorId: string) {
+	async generate(data: Record<string, unknown>, actorId: string, previewOnly = false) {
 		const actor = await this.actor(actorId),
 			period = fqPeriod(data.year, data.quarter)
 		check(
-			data.completenessConfirmed === true,
+			previewOnly || data.completenessConfirmed === true,
 			"Confirm that all three months' withholding sources and BIR payments have been reviewed, including any nil activity."
 		)
 		const months = await Promise.all(period.months.map(month => this.fwt.state(month, actorId)))
 		const ruleRows = months[0]!.rules
+		for (const month of months) assertFwtBooksReady(month.books)
 		check(
 			ruleRows.some(
 				r =>
@@ -355,11 +358,13 @@ export class QuarterlyWithholdingService {
 			...identity,
 			...schedules,
 			fqVersion: 1,
-			completenessConfirmed: true,
+			completenessConfirmed: !previewOnly,
 			fqSources: sources,
+			fqBooks: months.map(m => m.books),
 			fqExcluded: excluded,
 			fqRemittances: paymentSnapshots,
 			fqSourceHash: hash({
+				books: months.map(m => m.books),
 				identity,
 				sources,
 				excluded,
@@ -384,6 +389,7 @@ export class QuarterlyWithholdingService {
 			"Quarterly sources changed or this is a manual draft. Generate/refresh the return before continuing."
 		)
 		for (const field of [
+			"fqBooks",
 			"regularTaxRows",
 			"treatyScheduleRows",
 			"firstMonthRemittance",

@@ -36,6 +36,9 @@ import { Bir1601FQFormModal, Bir1601FQGeneratedContext } from "./1601-fq-form-mo
 import { createBlankBir1601FQForm, type Bir1601FQFormData } from "./1601-fq-model"
 import { BIR_1601_FQ_TEMPLATE_URL, buildFilledBir1601FQ, pdfBlobFromBytes } from "./1601-fq-pdf"
 import { BirFormRowActions } from "./bir-form-row-actions"
+import { FwtAutoFillPanel } from "./fwt-auto-fill-panel"
+import { FwtBooksReview } from "./fwt-books-review"
+import { useFwtAutoFill } from "./use-fwt-auto-fill"
 
 type RecordRow = V1Outputs["birForms"]["get"]
 const inputClass = "h-9 w-full rounded-md border bg-background px-3 text-sm"
@@ -134,6 +137,24 @@ export function Bir1601FQWorkspace() {
 		orpc.birForms.fwtRemittance.mutationOptions({ meta: { toast: { silent: true } } })
 	)
 	const readOnly = !!record && !["draft", "generated"].includes(record.status)
+	const autoFill = useFwtAutoFill<Bir1601FQFormData>(input => prefill.mutateAsync(input), setForm)
+	function createPreview(nextYear = year, nextQuarter = quarter) {
+		setYear(nextYear)
+		setQuarter(nextQuarter)
+		setOriginal("")
+		setComplete(false)
+		setRecord(null)
+		setPreview(BIR_1601_FQ_TEMPLATE_URL)
+		setPreviewError(null)
+		setEditor(true)
+		void autoFill.load(
+			{ ...createBlankBir1601FQForm(), year: nextYear, quarter: nextQuarter },
+			() => {
+				const period = fqPeriod(nextYear, nextQuarter)
+				return { formType: "1601-FQ", periodStart: period.start, periodEnd: period.end }
+			}
+		)
+	}
 	const records = (forms.data ?? []).filter(
 		r =>
 			(statusFilter === "all" || r.status === statusFilter) &&
@@ -218,10 +239,13 @@ export function Bir1601FQWorkspace() {
 				"This return is already reviewed or filed. Open it or prepare an amendment from the filed original."
 			)
 		setRecord(existing ?? null)
+		autoFill.reset()
 		setForm({
 			...createBlankBir1601FQForm(),
+			...(!manual && autoFill.active ? form : {}),
 			...existing?.formData,
 			...result.formData,
+			autoFillPreview: false,
 			year,
 			quarter,
 			tin: String(result.formData.tin ?? result.formData.taxpayerTin ?? ""),
@@ -234,6 +258,7 @@ export function Bir1601FQWorkspace() {
 		setEditor(true)
 	}
 	async function saveDraft() {
+		if (autoFill.active) throw new Error("Review the automatically filled sources before saving.")
 		const p = fqPeriod(form.year, form.quarter)
 		const saved = await save.mutateAsync({
 			id: record?.id,
@@ -268,6 +293,7 @@ export function Bir1601FQWorkspace() {
 		)
 	}
 	function open(row: RecordRow) {
+		autoFill.reset()
 		setRecord(row)
 		setForm({ ...createBlankBir1601FQForm(), ...row.formData } as Bir1601FQFormData)
 		setEditor(true)
@@ -420,7 +446,7 @@ export function Bir1601FQWorkspace() {
 						>
 							Quarterly source review
 						</Button>
-						<Button onClick={() => openGeneration()}>Create BIR Form</Button>
+						<Button onClick={() => createPreview()}>Create BIR Form</Button>
 					</div>
 				</div>
 				{error && (
@@ -573,6 +599,7 @@ export function Bir1601FQWorkspace() {
 						{state.data?.events.length ?? 0} source events in this quarter. Review quarterly
 						classifications before generating. Supplier payments are not BIR remittances.
 					</p>
+					<FwtBooksReview reviews={state.data?.books ?? []} />
 					<label className="flex gap-2 text-sm">
 						<input
 							type="checkbox"
@@ -821,7 +848,51 @@ export function Bir1601FQWorkspace() {
 					editing={!!record}
 					form={form}
 					onFormChange={setForm}
-					onOpenChange={setEditor}
+					onOpenChange={open => {
+						if (!open) autoFill.reset()
+						setEditor(open)
+					}}
+					disableActions={autoFill.active}
+					isAutoFilling={autoFill.loading}
+					autoFillPanel={
+						autoFill.active ? (
+							<FwtAutoFillPanel
+								loading={autoFill.loading}
+								issues={autoFill.issues}
+								books={<FwtBooksReview reviews={form.fqBooks ?? []} />}
+								onRefresh={() => createPreview()}
+								onReview={() => {
+									setEditor(false)
+									openGeneration()
+								}}
+							>
+								<label className="grid gap-1 text-sm">
+									Year
+									<Input
+										type="number"
+										min={1900}
+										max={9999}
+										value={year}
+										onChange={e => createPreview(e.target.value)}
+									/>
+								</label>
+								<label className="grid gap-1 text-sm">
+									Quarter
+									<select
+										className={inputClass}
+										value={quarter}
+										onChange={e => createPreview(year, e.target.value as typeof quarter)}
+									>
+										{["1", "2", "3", "4"].map(q => (
+											<option key={q} value={q}>
+												Q{q}
+											</option>
+										))}
+									</select>
+								</label>
+							</FwtAutoFillPanel>
+						) : undefined
+					}
 					onSave={() => void run(saveDraft)}
 					onDownload={() => void run(download)}
 					isGenerating={busy}

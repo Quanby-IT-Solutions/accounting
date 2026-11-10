@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { fwtCents, fwtMoney, fwtTax } from "./bir-0619f.js"
+import { FwtBooksReviewSchema, fwtCents, fwtMoney, fwtTax } from "./bir-0619f.js"
 
 const text = z.string().trim().min(1).max(500)
 const optionalText = z.string().trim().max(500).default("")
@@ -123,6 +123,7 @@ export type AfReview = z.infer<typeof AfReviewSchema>
 export type AfEventReview = z.infer<typeof AfEventReviewSchema>
 export const AfStateInputSchema = z.object({ year: z.number().int().min(1900).max(9999) })
 export const AfStateSchema = z.object({
+	books: FwtBooksReviewSchema,
 	events: z.array(z.record(z.string(), z.unknown())),
 	payees: z.array(z.record(z.string(), z.unknown())),
 	quarterReviews: z.array(z.record(z.string(), z.unknown())),

@@ -54,6 +54,9 @@ import {
 } from "./0619-f-model"
 import { BIR_0619_F_TEMPLATE_URL, buildFilledBir0619F, pdfBlobFromBytes } from "./0619-f-pdf"
 import { BirFormRowActions } from "./bir-form-row-actions"
+import { FwtAutoFillPanel } from "./fwt-auto-fill-panel"
+import { FwtBooksReview } from "./fwt-books-review"
+import { useFwtAutoFill } from "./use-fwt-auto-fill"
 
 type FormRecord = V1Outputs["birForms"]["get"]
 const statusLabels: Record<FormRecord["status"], string> = {
@@ -149,6 +152,33 @@ export function Bir0619FWorkspace() {
 		orpc.birForms.export.mutationOptions({ meta: { toast: { silent: true } } })
 	)
 	const readOnly = !!record && !["draft", "generated"].includes(record.status)
+	const autoFill = useFwtAutoFill<Bir0619FFormData>(input => prefill.mutateAsync(input), setForm)
+	function createPreview(nextMonth = month, nextCategory = category) {
+		setMonth(nextMonth)
+		setCategory(nextCategory)
+		setOriginal("")
+		setComplete(false)
+		setRecord(null)
+		setPreview(BIR_0619_F_TEMPLATE_URL)
+		setPreviewError(null)
+		setEditor(true)
+		void autoFill.load(
+			{ ...createBlankBir0619FForm(), monthOf: nextMonth, taxTypeCode: nextCategory },
+			() => {
+				// Send all calendar months for identity prefill; the server explains unsupported third months.
+				if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(nextMonth)) throw new Error("Choose a valid month.")
+				const lastDay = new Date(
+					Date.UTC(Number(nextMonth.slice(0, 4)), Number(nextMonth.slice(5)), 0)
+				).getUTCDate()
+				return {
+					formType: "0619-F",
+					periodStart: `${nextMonth}-01`,
+					periodEnd: `${nextMonth}-${lastDay}`,
+					fwtCategory: nextCategory,
+				}
+			}
+		)
+	}
 
 	useEffect(() => {
 		if (!editor) return
@@ -209,16 +239,20 @@ export function Bir0619FWorkspace() {
 				"This return is already reviewed or filed. Open it, or choose the filed original when preparing an amendment."
 			)
 		setRecord(existing ?? null)
+		autoFill.reset()
 		setForm({
 			...createBlankBir0619FForm(),
+			...(autoFill.active ? form : {}),
 			...existing?.formData,
 			...result.formData,
+			autoFillPreview: false,
 			filingDetailsConfirmed: false,
 		} as Bir0619FFormData)
 		setGenerationOpen(false)
 		setEditor(true)
 	}
 	async function saveDraft() {
+		if (autoFill.active) throw new Error("Review the automatically filled sources before saving.")
 		const period = fwtPeriod(form.monthOf)
 		const saved = await save.mutateAsync({
 			id: record?.id,
@@ -283,6 +317,7 @@ export function Bir0619FWorkspace() {
 			.includes(search.trim().toLowerCase())
 	})
 	function openRecord(row: FormRecord) {
+		autoFill.reset()
 		setRecord(row)
 		setForm({ ...createBlankBir0619FForm(), ...row.formData } as Bir0619FFormData)
 		setEditor(true)
@@ -346,7 +381,7 @@ export function Bir0619FWorkspace() {
 					<Button
 						type="button"
 						disabled={busy || forms.isPending || forms.isError}
-						onClick={() => openGeneration()}
+						onClick={() => createPreview()}
 					>
 						Create BIR Form 0619-F
 					</Button>
@@ -462,13 +497,13 @@ export function Bir0619FWorkspace() {
 														row.taxpayerName ||
 														"No withholding agent entered"}
 												</td>
-												<td className="px-4 py-4 align-top whitespace-nowrap">
+												<td className="whitespace-nowrap px-4 py-4 align-top">
 													{data.tin || row.taxpayerTin || "-"}
 												</td>
-												<td className="px-4 py-4 align-top whitespace-nowrap">
+												<td className="whitespace-nowrap px-4 py-4 align-top">
 													{monthOfLabel(data) || "-"}
 												</td>
-												<td className="px-4 py-4 text-right align-top whitespace-nowrap">
+												<td className="whitespace-nowrap px-4 py-4 text-right align-top">
 													PHP {formatMoney(calculateTotalRemittance(data))}
 												</td>
 												<td className="px-4 py-4 align-top">
@@ -672,6 +707,7 @@ export function Bir0619FWorkspace() {
 						</p>
 					)}
 					<div className="space-y-4">
+						<FwtBooksReview reviews={state.data?.books ? [state.data.books] : []} />
 						<Section title="Reviewed withholding register">
 							<p className="text-muted-foreground text-sm">
 								A purchase invoice can supply the taxable base. Classify its posted withholding
@@ -971,7 +1007,42 @@ export function Bir0619FWorkspace() {
 				editing={!!record}
 				form={form}
 				onFormChange={setForm}
-				onOpenChange={setEditor}
+				onOpenChange={open => {
+					if (!open) autoFill.reset()
+					setEditor(open)
+				}}
+				disableActions={autoFill.active}
+				isAutoFilling={autoFill.loading}
+				autoFillPanel={
+					autoFill.active ? (
+						<FwtAutoFillPanel
+							loading={autoFill.loading}
+							issues={autoFill.issues}
+							books={<FwtBooksReview reviews={form.fwtBooks ? [form.fwtBooks] : []} />}
+							onRefresh={() => createPreview()}
+							onReview={() => {
+								setEditor(false)
+								openGeneration()
+							}}
+						>
+							<label className="grid gap-1 text-sm">
+								Month
+								<Input type="month" value={month} onChange={e => createPreview(e.target.value)} />
+							</label>
+							<label className="grid gap-1 text-sm">
+								Tax category
+								<select
+									className={inputClass}
+									value={category}
+									onChange={e => createPreview(month, e.target.value as FinalTaxCategory)}
+								>
+									<option value="WF">WF — Other final taxes</option>
+									<option value="WB">WB — Deposit interest</option>
+								</select>
+							</label>
+						</FwtAutoFillPanel>
+					) : undefined
+				}
 				onSave={() =>
 					void run(async () => {
 						await saveDraft()

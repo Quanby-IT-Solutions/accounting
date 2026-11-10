@@ -60,6 +60,8 @@ export type ExemptIncomePayee = {
 }
 
 export type Bir1604FFormData = {
+	autoFillPreview?: boolean
+	afBooks?: import("@repo/contracts/bir-0619f").FwtBooksReview
 	afVersion?: 1
 	afReview?: AfReview
 	afIncome?: AfIncome[]

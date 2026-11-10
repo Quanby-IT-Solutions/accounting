@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable } from "@nestjs/common"
-import { and, eq, gte, lte, sql } from "drizzle-orm"
+import { and, eq, gte, inArray, lte, sql } from "drizzle-orm"
 
 import { fwtCents, fwtMoney, fwtTax } from "@repo/contracts/bir-0619f"
 import { fqTotals } from "@repo/contracts/bir-1601fq"
@@ -31,6 +31,7 @@ import {
 import { philippineDateOnly as date } from "@/common/dates/philippine-business-date"
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
 
+import { assertFwtBooksReady, loadFwtBooks } from "./final-withholding.books"
 import { FinalWithholdingService, fwtSourceHash as hash } from "./final-withholding.service"
 
 @Injectable()
@@ -101,19 +102,38 @@ export class AnnualWithholdingService {
 				.where(
 					and(
 						eq(glJournalEntries.companyId, actor.companyId),
-						eq(glJournalEntries.status, "Posted"),
+						inArray(glJournalEntries.status, ["Posted", "Reversed"]),
 						gte(glJournalEntries.entryDate, new Date(`${period.start}T00:00:00+08:00`)),
 						sql`${glJournalEntries.entryDate} < ${`${Number(period.year) + 2}-01-01T00:00:00+08:00`}::timestamptz`
 					)
 				)
 				.orderBy(glJournalEntryLines.id),
 		])
-		return { actor, period, events, rules, reviews, payments, payees, forms, journals }
+		const books = await loadFwtBooks(
+			this.db,
+			actor.companyId,
+			period.start,
+			period.end,
+			new Set(rules.map(r => r.payableAccountId))
+		)
+		return {
+			actor,
+			period,
+			events,
+			rules,
+			reviews,
+			payments,
+			payees,
+			forms,
+			journals,
+			books: books.review,
+		}
 	}
 	async state(year: number, actorId: string) {
 		const s = await this.load(year, actorId)
 		const accounts = new Set(s.rules.map(r => r.payableAccountId))
 		return {
+			books: s.books,
 			events: s.events.map(e => ({
 				...e,
 				createdAt: e.createdAt.toISOString(),
@@ -161,10 +181,202 @@ export class AnnualWithholdingService {
 			)
 		}
 	}
+	/** Read-only preview of known native facts; never invent annual identity or attestations. */
+	async preview(year: unknown, actorId: string) {
+		const s = await this.load(year, actorId)
+		const issues = [...s.books.issues]
+		const accounts = new Set(s.rules.map(r => r.payableAccountId))
+		const routes = new Map<number, string>()
+		const schedule4: {
+			sequenceNumber: string
+			tin: string
+			name: string
+			address: string
+			status: string
+			atc: string
+			natureOfIncome: string
+			amountOfIncomePayment: string
+			taxRate: string
+			actualTaxWithheld: string
+		}[] = []
+		const seen = new Set<number>()
+		for (const { entry, line } of s.journals) {
+			if (
+				!accounts.has(line.accountId!) ||
+				fwtCents(line.creditAmount) === 0n ||
+				!date(entry.entryDate).startsWith(`${s.period.year}-`) ||
+				entry.reversedEntryId
+			)
+				continue
+			const event = s.events.find(e => e.journalLineId === line.id)
+			if (!event) {
+				issues.push(`Classify FWT liability ${entry.referenceNo}, line ${line.id}.`)
+				continue
+			}
+			seen.add(event.id)
+			try {
+				const source = await this.fwt.source(s.actor.companyId, line.id)
+				const rule = event.snapshot.rule as Record<string, unknown>
+				const review = s.reviews.find(r => r.eventId === event.id)
+				if (
+					event.snapshot.sourceHash !== hash(source) ||
+					event.recognitionDate !== date(entry.entryDate) ||
+					!rule ||
+					String(rule.effectiveFrom) > event.recognitionDate ||
+					String(rule.effectiveTo) < event.recognitionDate ||
+					fwtTax(event.taxBase, String(rule.rate)) !== event.taxWithheld ||
+					fwtCents(event.taxWithheld) !== fwtCents(line.creditAmount) ||
+					fwtCents(line.debitAmount) !== 0n
+				)
+					throw new BadRequestException(
+						`Event ${event.id}: reconcile its posted liability and reviewed rule.`
+					)
+				if (
+					event.purchaseInvoiceId &&
+					hash(event.snapshot.invoice) !==
+						hash(
+							await this.fwt.invoice(s.actor.companyId, event.purchaseInvoiceId, event.supplierId)
+						)
+				)
+					throw new BadRequestException(
+						`Event ${event.id}: linked invoice changed after classification.`
+					)
+				if (
+					review &&
+					(review.evidence.eventHash !== hash(event) ||
+						String(review.evidence.validFrom) > event.recognitionDate ||
+						String(review.evidence.validTo) < event.recognitionDate)
+				)
+					throw new BadRequestException(`Event ${event.id}: quarterly evidence needs refreshing.`)
+				const destination = review?.destination ?? (rule.category === "WB" ? "1602Q" : null)
+				if (!destination || (rule.category === "WB" && destination !== "1602Q"))
+					throw new BadRequestException(
+						`Event ${event.id}: review its quarterly destination before annual autofill.`
+					)
+				routes.set(event.id, destination)
+				if (destination === "1603Q") {
+					issues.push(`Event ${event.id}: review fringe valuation and gross-up to fill Schedule 5.`)
+					continue
+				}
+				const payee = event.snapshot.payee as Record<string, unknown>
+				schedule4.push({
+					sequenceNumber: String(schedule4.length + 1),
+					tin: String(payee.tin ?? ""),
+					name: String(payee.name ?? ""),
+					address: s.payees.find(p => p.id === event.supplierId)?.address ?? "",
+					status: "",
+					atc: String(rule.incomeAtc),
+					natureOfIncome: String(rule.incomeNature),
+					amountOfIncomePayment: event.taxBase,
+					taxRate: String(rule.rate),
+					actualTaxWithheld: event.taxWithheld,
+				})
+			} catch (error) {
+				if (!(error instanceof BadRequestException)) throw error
+				issues.push(error.message)
+			}
+		}
+		for (const event of s.events)
+			if (!seen.has(event.id))
+				issues.push(`Event ${event.id} is missing from the posted annual books.`)
+		const payments: AfPayment[] = []
+		for (const payment of s.payments) {
+			const form = s.forms.find(f => f.id === payment.formId)
+			if (!form) continue
+			try {
+				const source = await this.fwt.source(s.actor.companyId, payment.journalLineId)
+				if (
+					form.status !== "submitted" ||
+					payment.snapshot.sourceHash !== hash(source) ||
+					!accounts.has(source.line.accountId!) ||
+					fwtCents(source.line.debitAmount) !== fwtCents(payment.basicTax) ||
+					fwtCents(source.line.creditAmount) !== 0n
+				)
+					throw new BadRequestException(
+						`Payment ${payment.id}: reconcile the filed return and posted remittance.`
+					)
+				const monthlyEvents = form.formData.fwtSources as { eventId: number }[] | undefined
+				const destinations = new Set(monthlyEvents?.map(e => routes.get(e.eventId)))
+				const stream =
+					form.formType === "1601-FQ"
+						? "1601-FQ"
+						: form.formType === "0619-F" && destinations.size === 1
+							? [...destinations][0]
+							: undefined
+				const quarter =
+					form.formType === "1601-FQ"
+						? Number(form.formData.quarter)
+						: afQuarter(String(form.formData.monthOf))
+				if (
+					!stream ||
+					![1, 2, 3, 4].includes(quarter) ||
+					!s.rules.some(
+						r =>
+							r.payableAccountId === source.line.accountId &&
+							r.category === (stream === "1602Q" ? "WB" : "WF")
+					)
+				)
+					throw new BadRequestException(
+						`Payment ${payment.id}: review its annual stream and quarter allocation.`
+					)
+				payments.push({
+					key: `payment:${payment.journalLineId}`,
+					journalLineId: payment.journalLineId,
+					stream: stream as AfPayment["stream"],
+					quarter,
+					date: payment.paymentDate,
+					reference: String(payment.snapshot.reference ?? ""),
+					basic: payment.basicTax,
+					penalties: "",
+					evidenceReference: String(payment.snapshot.evidenceReference ?? ""),
+					sourceHash: hash(source),
+				})
+			} catch (error) {
+				if (!(error instanceof BadRequestException)) throw error
+				issues.push(error.message)
+			}
+		}
+		const remittance = (stream: string) =>
+			[1, 2, 3, 4].map(quarter => {
+				const rows = payments.filter(p => p.stream === stream && p.quarter === quarter)
+				return {
+					dateOfRemittance: rows.length === 1 ? rows[0]!.date : "",
+					referenceNumber:
+						rows.length === 1 ? rows[0]!.reference : rows.length ? "SEE PAYMENT DETAIL" : "",
+					taxesWithheld: rows.length
+						? fwtMoney(rows.reduce((sum, p) => sum + fwtCents(p.basic), 0n))
+						: "",
+					penalties: "",
+				}
+			})
+		const schedules = {
+			schedule1: remittance("1601-FQ"),
+			schedule2: remittance("1602Q"),
+			schedule3: remittance("1603Q"),
+			schedule4,
+			schedule5: [],
+			schedule6: [],
+		}
+		return {
+			year: s.period.year,
+			afVersion: 1,
+			afBooks: s.books,
+			afPayments: payments,
+			...schedules,
+			sheetsAttached: String(afAttachmentSheets({ ...schedules, afPayments: payments })),
+			autoFillIssues: [
+				...new Set([
+					...issues,
+					"Review annual payee status, all quarterly controls, payment penalties, fringe benefits and exempt income before saving.",
+				]),
+			],
+		}
+	}
 	private async build(data: Record<string, unknown>, actorId: string) {
 		const review = AfReviewSchema.parse(data.afReview)
 		const s = await this.load(data.year, actorId)
 		const { actor, period } = s
+		assertFwtBooksReady(s.books)
 		// Export filenames and audit timestamps are not changes to a source return.
 		const formEvidence = (f: typeof birFormRecords.$inferSelect) => ({
 			id: f.id,
@@ -548,6 +760,7 @@ export class AnnualWithholdingService {
 			afVersion: 1 as const,
 			afReview: review,
 			afIncome: income,
+			afBooks: s.books,
 			afPayments: payments,
 			afExcluded: excluded,
 			...calculated,
@@ -555,6 +768,7 @@ export class AnnualWithholdingService {
 				afAttachmentSheets({ ...calculated, afPayments: payments, afReview: review })
 			),
 			afSourceHash: hash({
+				books: s.books,
 				year: period.year,
 				originalFormId,
 				review,
@@ -573,6 +787,7 @@ export class AnnualWithholdingService {
 				"Annual sources changed. Generate/refresh this draft before continuing."
 			)
 		for (const field of [
+			"afBooks",
 			"year",
 			"originalFormId",
 			"amendedReturn",

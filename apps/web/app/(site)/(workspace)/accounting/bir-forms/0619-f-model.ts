@@ -1,4 +1,4 @@
-import { fwtIssues, fwtTotals } from "@repo/contracts/bir-0619f"
+import { fwtIssues, fwtTotals, type FwtBooksReview } from "@repo/contracts/bir-0619f"
 
 import {
 	addTaxAmounts,
@@ -13,7 +13,9 @@ export type YesNo = "yes" | "no"
 export type WithholdingAgentCategory = "private" | "government"
 
 export type Bir0619FFormData = {
+	autoFillPreview?: boolean
 	fwtVersion?: number
+	fwtBooks?: FwtBooksReview
 	fwtSourceHash?: string
 	originalFormId?: number | null
 	completenessConfirmed?: boolean

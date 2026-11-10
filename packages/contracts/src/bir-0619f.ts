@@ -1,3 +1,36 @@
+import { z } from "zod"
+
+export const FwtBooksReviewSchema = z.object({
+	periodStart: z.string(),
+	periodEnd: z.string(),
+	coverage: z.array(
+		z.object({
+			book: z.string(),
+			entries: z.number().int().nonnegative(),
+			liabilityDebit: z.string(),
+			liabilityCredit: z.string(),
+		})
+	),
+	issues: z.array(z.string()),
+	provenance: z.array(
+		z.object({
+			journalLineId: z.number().int().positive(),
+			journalEntryId: z.number().int().positive(),
+			book: z.string(),
+			bookRecordId: z.number().int().positive().nullable(),
+			reference: z.string(),
+			date: z.string(),
+			sourceModule: z.string().nullable(),
+			sourceDocumentType: z.string().nullable(),
+			sourceDocumentId: z.string().nullable(),
+			bookReference: z.string().nullable(),
+			bookSourceModule: z.string().nullable(),
+			bookSourceRecordId: z.string().nullable(),
+		})
+	),
+})
+export type FwtBooksReview = z.infer<typeof FwtBooksReviewSchema>
+
 /** 0619-F January 2018; category routing: RMC 73-2018. No default income-tax rate. */
 export type FinalTaxCategory = "WB" | "WF"
 export const FINAL_TAX_ATC = { WB: "WMF10", WF: "WMF20" } as const

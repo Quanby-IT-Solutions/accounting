@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { FwtBooksReviewSchema } from "../../../bir-0619f.js"
+
 export const FqPeriodSchema = z.object({
 	year: z.number().int().min(1900).max(9999),
 	quarter: z.number().int().min(1).max(4),
@@ -49,6 +51,7 @@ export const FqReviewSchema = z
 	})
 export type FqReview = z.infer<typeof FqReviewSchema>
 export const FqStateSchema = z.object({
+	books: z.array(FwtBooksReviewSchema),
 	events: z.array(z.record(z.string(), z.unknown())),
 	reviews: z.array(z.record(z.string(), z.unknown())),
 	remittances: z.array(z.record(z.string(), z.unknown())),

@@ -17,7 +17,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/core/components/ui/dropdown-menu"
 
-import { biAccountActivityWidgets, biAccountChartType } from "../lib/company-bi-chart-template"
+import { biAccountActivityWidgets, biAccountItemChart } from "../lib/company-bi-chart-template"
 import {
 	companyBiDatePreset,
 	defaultCompanyBiFilters,
@@ -286,7 +286,7 @@ export function CompanyBiDashboardView(props: CompanyBiDashboardViewProps) {
 						/>
 						{biAccountActivityWidgets(accountWidgets).map(widget => {
 							const dataset = datasets.find(item => item.key === widget.datasetKey)
-							const visualization = biAccountChartType(dataset?.account?.type)
+							const chart = biAccountItemChart(dataset, datasets)
 							return (
 								<BiAnalyticsCard
 									key={widget.id}
@@ -294,9 +294,9 @@ export function CompanyBiDashboardView(props: CompanyBiDashboardViewProps) {
 										...widget,
 										title:
 											widget.visualization === "metric" ? `${widget.title} activity` : widget.title,
-										visualization,
+										visualization: chart.visualization,
 									}}
-									dataset={dataset}
+									dataset={chart.dataset}
 									loading={props.loading}
 									showSummary
 									onRecords={props.onRecords}

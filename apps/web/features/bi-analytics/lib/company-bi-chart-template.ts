@@ -14,9 +14,17 @@ export function biAccountActivityWidgets(widgets: readonly CompanyBiWidget[]) {
 }
 
 export function biAccountChartType(type?: string): "area" | "bar" | "line" {
-	if (type === "expense" || type === "liability") return "bar"
-	if (type === "income" || type === "contra_income" || type === "equity") return "line"
+	if (type === "expense" || type === "income" || type === "contra_income") return "bar"
+	if (type === "liability" || type === "equity") return "line"
 	return "area"
+}
+
+/** Choose by financial meaning, never by the account's position in the catalog. */
+export function biAccountItemChart(
+	dataset: CompanyBiDataset | undefined,
+	_catalog: CompanyBiDataset[]
+) {
+	return { visualization: biAccountChartType(dataset?.account?.type), dataset }
 }
 
 export function biSelectedAllocation(accounts: CompanyBiDataset[], type: string) {
