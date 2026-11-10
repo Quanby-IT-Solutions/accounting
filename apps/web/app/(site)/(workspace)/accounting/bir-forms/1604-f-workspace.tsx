@@ -52,6 +52,9 @@ import {
 	type AnnualReviewDraft,
 } from "./1604-f-source-review"
 import { BirFormRowActions } from "./bir-form-row-actions"
+import { FwtAutoFillPanel } from "./fwt-auto-fill-panel"
+import { FwtBooksReview } from "./fwt-books-review"
+import { useFwtAutoFill } from "./use-fwt-auto-fill"
 
 type RecordRow = V1Outputs["birForms"]["get"]
 function download(blob: Blob, filename: string) {
@@ -65,7 +68,7 @@ function download(blob: Blob, filename: string) {
 const formValue = (row: RecordRow) =>
 	({ ...createBlankBir1604FForm(), ...row.formData }) as Bir1604FFormData
 export function Bir1604FWorkspace() {
-	const [year, setYear] = useState(String(new Date().getFullYear())),
+	const [year, setYear] = useState(() => createBlankBir1604FForm().year),
 		[original, setOriginal] = useState("")
 	const [generation, setGeneration] = useState(false),
 		[editor, setEditor] = useState(false)
@@ -105,6 +108,20 @@ export function Bir1604FWorkspace() {
 		orpc.birForms.export.mutationOptions({ meta: { toast: { silent: true } } })
 	)
 	const readOnly = !!record && !["draft", "generated"].includes(record.status)
+	const autoFill = useFwtAutoFill<Bir1604FFormData>(input => prefill.mutateAsync(input), setForm)
+	function createPreview(nextYear = year) {
+		setYear(nextYear)
+		setOriginal("")
+		setReview(null)
+		setRecord(null)
+		setPreview(null)
+		setPreviewError(null)
+		setEditor(true)
+		void autoFill.load({ ...createBlankBir1604FForm(), year: nextYear }, () => {
+			const period = afPeriod(nextYear)
+			return { formType: "1604-F", periodStart: period.start, periodEnd: period.end }
+		})
+	}
 	const records = (forms.data ?? []).filter(
 		r =>
 			(filter === "all" || r.status === filter) &&
@@ -229,10 +246,13 @@ export function Bir1604FWorkspace() {
 				"This annual return is already reviewed/filed. Open it or prepare an amendment from the filed original."
 			)
 		setRecord(existing)
+		autoFill.reset()
 		setForm({
 			...createBlankBir1604FForm(),
+			...(!manual && autoFill.active ? form : {}),
 			...existing?.formData,
 			...result.formData,
+			autoFillPreview: false,
 			year,
 			tin: String(result.formData.tin ?? result.formData.taxpayerTin ?? ""),
 			withholdingAgentName: String(
@@ -244,6 +264,7 @@ export function Bir1604FWorkspace() {
 		setEditor(true)
 	}
 	async function saveDraft() {
+		if (autoFill.active) throw new Error("Review the automatically filled sources before saving.")
 		const p = afPeriod(form.year)
 		const saved = await save.mutateAsync({
 			id: record?.id,
@@ -331,7 +352,7 @@ export function Bir1604FWorkspace() {
 							))}
 						</select>
 					</div>
-					<Button onClick={() => openGeneration()}>Create BIR Form</Button>
+					<Button onClick={() => createPreview()}>Create BIR Form</Button>
 				</div>
 				{error && (
 					<p role="alert" className="text-destructive text-sm">
@@ -368,6 +389,7 @@ export function Bir1604FWorkspace() {
 											<DropdownMenuItem
 												onClick={() => {
 													setRecord(row)
+													autoFill.reset()
 													setForm(formValue(row))
 													setEditor(true)
 												}}
@@ -519,6 +541,7 @@ export function Bir1604FWorkspace() {
 					</div>
 					{state.isLoading && <p>Loading annual source records...</p>}
 					{state.error && <p role="alert">{state.error.message}</p>}
+					<FwtBooksReview reviews={state.data?.books ? [state.data.books] : []} />
 					{state.data && review && (
 						<AnnualSourceReview
 							state={state.data}
@@ -572,7 +595,37 @@ export function Bir1604FWorkspace() {
 					editing={!!record}
 					form={form}
 					onFormChange={setForm}
-					onOpenChange={setEditor}
+					onOpenChange={open => {
+						if (!open) autoFill.reset()
+						setEditor(open)
+					}}
+					disableActions={autoFill.active}
+					isAutoFilling={autoFill.loading}
+					autoFillPanel={
+						autoFill.active ? (
+							<FwtAutoFillPanel
+								loading={autoFill.loading}
+								issues={autoFill.issues}
+								books={<FwtBooksReview reviews={form.afBooks ? [form.afBooks] : []} />}
+								onRefresh={() => createPreview()}
+								onReview={() => {
+									setEditor(false)
+									openGeneration()
+								}}
+							>
+								<label className="grid gap-1 text-sm">
+									Year
+									<Input
+										type="number"
+										min={1900}
+										max={9999}
+										value={year}
+										onChange={e => createPreview(e.target.value)}
+									/>
+								</label>
+							</FwtAutoFillPanel>
+						) : undefined
+					}
 					onSave={() => void run(saveDraft)}
 					onDownload={() => void run(pdf)}
 					isGenerating={busy}
@@ -625,7 +678,7 @@ export function Bir1604FWorkspace() {
 																<th
 																	key={h}
 																	scope="col"
-																	className={`px-4 py-3 font-medium whitespace-nowrap ${h === "Income" || h === "Tax" ? "text-right" : "text-left"}`}
+																	className={`whitespace-nowrap px-4 py-3 font-medium ${h === "Income" || h === "Tax" ? "text-right" : "text-left"}`}
 																>
 																	{h}
 																</th>
@@ -637,29 +690,29 @@ export function Bir1604FWorkspace() {
 													{formValue(sourceRecord).afIncome?.map(r => (
 														<tr key={r.key} className="hover:bg-muted/30 transition-colors">
 															<td className="max-w-72 px-4 py-3 align-top">
-																<div className="font-medium break-words">
+																<div className="break-words font-medium">
 																	{r.evidenceReference || r.key}
 																</div>
 																<div className="text-muted-foreground mt-1 text-xs">{r.key}</div>
 															</td>
-															<td className="px-4 py-3 align-top whitespace-nowrap">{r.date}</td>
-															<td className="max-w-60 px-4 py-3 align-top break-words">
+															<td className="whitespace-nowrap px-4 py-3 align-top">{r.date}</td>
+															<td className="max-w-60 break-words px-4 py-3 align-top">
 																{r.payee.registeredName ||
 																	`${r.payee.lastName} ${r.payee.firstName}`}
 															</td>
-															<td className="px-4 py-3 align-top whitespace-nowrap">
+															<td className="whitespace-nowrap px-4 py-3 align-top">
 																<span className="bg-muted inline-flex rounded-md px-2 py-0.5 text-xs font-medium">
 																	{r.stream}
 																</span>
 															</td>
-															<td className="px-4 py-3 align-top whitespace-nowrap">{r.atc}</td>
-															<td className="px-4 py-3 text-right align-top whitespace-nowrap tabular-nums">
+															<td className="whitespace-nowrap px-4 py-3 align-top">{r.atc}</td>
+															<td className="whitespace-nowrap px-4 py-3 text-right align-top tabular-nums">
 																{Number(r.base).toLocaleString("en-PH", {
 																	minimumFractionDigits: 2,
 																	maximumFractionDigits: 2,
 																})}
 															</td>
-															<td className="px-4 py-3 text-right align-top font-medium whitespace-nowrap tabular-nums">
+															<td className="whitespace-nowrap px-4 py-3 text-right align-top font-medium tabular-nums">
 																{Number(r.tax).toLocaleString("en-PH", {
 																	minimumFractionDigits: 2,
 																	maximumFractionDigits: 2,
@@ -705,7 +758,7 @@ export function Bir1604FWorkspace() {
 														].map(({ label, value }) => (
 															<div key={label}>
 																<dt className="text-muted-foreground text-xs">{label}</dt>
-																<dd className="mt-1 font-medium break-words tabular-nums">
+																<dd className="mt-1 break-words font-medium tabular-nums">
 																	{Number(value).toLocaleString("en-PH", {
 																		minimumFractionDigits: 2,
 																		maximumFractionDigits: 2,
@@ -715,7 +768,7 @@ export function Bir1604FWorkspace() {
 														))}
 													</dl>
 													{r.explanation && (
-														<p className="text-muted-foreground border-t pt-3 text-xs leading-relaxed break-words">
+														<p className="text-muted-foreground break-words border-t pt-3 text-xs leading-relaxed">
 															{r.explanation}
 														</p>
 													)}

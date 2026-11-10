@@ -30,6 +30,8 @@ export type TreatyScheduleRow = {
 }
 
 export type Bir1601FQFormData = {
+	autoFillPreview?: boolean
+	fqBooks?: import("@repo/contracts/bir-0619f").FwtBooksReview[]
 	fqVersion?: number
 	fqSourceHash?: string
 	fqSources?: Record<string, unknown>[]

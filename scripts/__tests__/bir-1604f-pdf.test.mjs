@@ -174,6 +174,38 @@ test("annual attachments retain actual event tax rather than recomputing a rate"
 	)
 })
 
+test("automatic annual preview renders all native rows while unreviewed payee status remains blank", async () => {
+	const api = fixture()
+	const form = {
+		...api.createBlankBir1604FForm(),
+		afVersion: 1,
+		autoFillPreview: true,
+		year: "2026",
+		tin: "12345678900000",
+		withholdingAgentName: "SAMPLE COMPANY",
+		schedule4: Array.from({ length: 5 }, (_, i) => ({
+			sequenceNumber: String(i + 1),
+			tin: "987654321",
+			name: `PAYEE ${i + 1}`,
+			address: "Test address",
+			status: "",
+			atc: "WC250",
+			natureOfIncome: "Reviewed income",
+			amountOfIncomePayment: "1000.00",
+			taxRate: "10",
+			actualTaxWithheld: "100.00",
+		})),
+		schedule5: [],
+		schedule6: [],
+		afPayments: [],
+	}
+	form.sheetsAttached = String(api.afAttachmentSheets(form))
+	const bytes = await api.buildFilledBir1604F(form, Uint8Array.from(template))
+	assert.equal((await pdfLib.PDFDocument.load(bytes)).getPageCount(), 5)
+	assert.equal(api.calculateSchedule4Total(form), 500)
+	assert.ok(form.schedule4.every(row => row.status === ""))
+})
+
 function route(readFile) {
 	const module = { exports: {} }
 	const source = ts.transpileModule(

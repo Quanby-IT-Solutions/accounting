@@ -22,6 +22,11 @@ export function BiSelectedAccountAllocation({
 					<div key={type} className="min-w-0 [&>article]:h-full">
 						<OverviewChart
 							title={`Selected ${type.replaceAll("_", " ")} accounts · ${balance ? `balances through ${dateTo}` : "period movement"}`}
+							visualization={
+								type === "asset" && allocation.rows.length > 1 && allocation.rows.length <= 6
+									? "donut"
+									: "bar"
+							}
 							rows={allocation.rows}
 							unavailable={allocation.unavailable}
 							series={[{ key: "value", label: balance ? "Closing balance" : "Net movement" }]}

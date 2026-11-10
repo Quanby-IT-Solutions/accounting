@@ -50,6 +50,9 @@ type Bir0619FFormModalProps = {
 	readOnly?: boolean
 	previewSource: string
 	previewError: string | null
+	autoFillPanel?: ReactNode
+	disableActions?: boolean
+	isAutoFilling?: boolean
 }
 
 type TextControlProps = {
@@ -174,6 +177,9 @@ export function Bir0619FFormModal({
 	readOnly = false,
 	previewSource,
 	previewError,
+	autoFillPanel,
+	disableActions = false,
+	isAutoFilling = false,
 }: Bir0619FFormModalProps) {
 	const [fullscreen, setFullscreen] = useState(false)
 	const initialFocusRef = useRef<HTMLSpanElement>(null)
@@ -257,6 +263,7 @@ export function Bir0619FFormModal({
 						ref={setScrollAreaRef}
 						className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5"
 					>
+						{autoFillPanel}
 						<div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
 							<Card data-testid="bir-0619-f-form-panel" className="min-w-0">
 								<CardHeader>
@@ -293,7 +300,10 @@ export function Bir0619FFormModal({
 											This saved return is read-only.
 										</p>
 									) : null}
-									<fieldset disabled={readOnly || isSaving} className="min-w-0 space-y-6">
+									<fieldset
+										disabled={readOnly || isSaving || isAutoFilling}
+										className="min-w-0 space-y-6"
+									>
 										<Section title="Return Details">
 											<div data-bir-0619-f-fields-grid className="grid gap-3 sm:grid-cols-2">
 												<TextControl
@@ -851,11 +861,15 @@ export function Bir0619FFormModal({
 							type="button"
 							variant="secondary"
 							onClick={onSave}
-							disabled={isSaving || readOnly}
+							disabled={isSaving || readOnly || disableActions}
 						>
 							{isSaving ? "Saving…" : "Save Draft"}
 						</Button>
-						<Button type="button" onClick={onDownload} disabled={isGenerating || isSaving}>
+						<Button
+							type="button"
+							onClick={onDownload}
+							disabled={isGenerating || isSaving || disableActions}
+						>
 							{isGenerating ? "Filling PDF..." : "Fill & Download PDF"}
 						</Button>
 					</DialogFooter>

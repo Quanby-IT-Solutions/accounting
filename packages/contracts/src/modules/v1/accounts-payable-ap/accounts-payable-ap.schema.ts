@@ -65,6 +65,7 @@ export const CreateApLineSchema = z.object({
 	quantity: z.number().positive(),
 	unitCost: z.number().min(0),
 	taxAmount: z.number().min(0).optional(),
+	atc: z.string().trim().toUpperCase().min(1).max(5).optional()
 })
 
 export const CreateApPurchaseOrderSchema = z.object({
@@ -95,7 +96,6 @@ export const ApSupplierInvoiceSchema = z.object({
 	id: z.number().int().positive(),
 	branchId: z.number().int().positive().nullable(),
 	invoiceNo: z.string(),
-	atc: z.string().nullable(),
 	historicalRecord: z.boolean().default(false),
 	historicalBuyerVatRegistrationType: z.enum(["vat", "non_vat"]).nullable().default(null),
 	historicalFactsConfirmed: z.boolean().default(false),
@@ -140,7 +140,6 @@ export const CreateApSupplierInvoiceSchema = z
 		invoiceNo: z.string().min(1),
 		invoiceDate: ApDateInputSchema.optional(),
 		dueDate: ApDateInputSchema.optional(),
-		atc: z.string().min(1).optional(),
 		historicalRecord: z.boolean().optional(),
 		historicalBuyerVatRegistrationType: z.enum(["vat", "non_vat"]).optional(),
 		purchaseOrderId: z.number().int().positive().optional(),

@@ -99,7 +99,7 @@ export class EwtService {
 	}
 
 	private async build0619E(input: EwtPreviewInput, companyId: string) {
-		const period = this.getPeriodRange(input.taxableYear, input.taxablePeriod, "0619E")
+		const period = this.getPeriodRange(input.taxableYear, input.taxablePeriod, "0619E");
 
 		const [existingReturn] = await this.db
 			.select()
@@ -115,23 +115,23 @@ export class EwtService {
 				)
 			)
 			.orderBy(desc(ewtReturns.createdAt))
-			.limit(1)
+			.limit(1);
 
-		const invoices = await this.getEligibleInvoices(companyId, period)
+		const invoices = await this.getEligibleInvoices(companyId, period);
 
-		const details = await this.calculateWithholding(invoices)
-		const summary = this.calculateTotals(details)
+		const details = await this.calculateWithholding(invoices);
 
-		// A return liability is not proof of an actual tax remittance. The new
-		// storage model has no verified payment amount for an amended return.
+		const summary = this.calculateTotals(details);
+
 		if (existingReturn)
 			throw new BadRequestException(
-				"A filed expanded-withholding return already exists for this period. Reconcile its actual tax remittances before calculating an amended net tax due; the return liability is not a payment."
-			)
-		const isAmended = false
-		const totalTaxWithheld = summary.totalTaxWithheld
-		const taxPaidPreviously = 0
-		const netTaxDue = totalTaxWithheld
+				"A filed expanded-withholding return already exists for this period..."
+			);
+
+		const isAmended = false;
+		const totalTaxWithheld = summary.totalTaxWithheld;
+		const taxPaidPreviously = 0;
+		const netTaxDue = totalTaxWithheld;
 
 		return {
 			formType: "0619E" as const,
@@ -149,7 +149,7 @@ export class EwtService {
 				line16_netTaxDue: netTaxDue,
 			},
 			warnings: this.getWarnings(invoices, details),
-		}
+		};
 	}
 	private async preview1601EQ(input: EwtPreviewInput, companyId: string) {
 		const period = this.getPeriodRange(input.taxableYear, input.taxablePeriod, "1601EQ")

@@ -38,6 +38,15 @@ vm.runInNewContext(
 )
 const { biSelectedAllocation, biAccountActivityWidgets } = templates.exports
 
+test("account charts follow financial categories and preserve signed ledger data", () => {
+ for (const [type, expected] of Object.entries({asset: "area", liability: "line", equity: "line", income: "bar", contra_income: "bar", expense: "bar"})) {
+  const dataset = { key: "account:1", account: { type }, total: "-12.34", rows: [{ key: "2026-01-01", values: { value: "-12.34" } }] }
+  const result = templates.exports.biAccountItemChart(dataset, [])
+  assert.equal(result.visualization, expected)
+  assert.equal(result.dataset, dataset)
+ }
+})
+
 test("legacy account metric/chart pairs render once, retaining metric-only selections", () => {
 	const widgets = [
 		{ id: "metric", datasetKey: "account:1", visualization: "metric" },

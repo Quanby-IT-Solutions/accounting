@@ -1,0 +1,92 @@
+{
+  "retrieved": "2026-11-10",
+  "repository": "https://github.com/legions-developer/evilcharts",
+  "license": "MIT",
+  "components": [
+    {
+      "name": "grid-bar-chart",
+      "source": "https://evilcharts.com/r/grid-bar-chart.json",
+      "sha256": "e7202c0ca45909ded155326a7cb9e7d6b0024ab9036d27e5d3f621e79bf52b54"
+    },
+    {
+      "name": "hover-trace-bar-chart",
+      "source": "https://evilcharts.com/r/hover-trace-bar-chart.json",
+      "sha256": "224a5037f88d99ebc72a9362d23bdc0b37d061774058264a6e7187af3b790bfa"
+    },
+    {
+      "name": "isometric-bar-chart",
+      "source": "https://evilcharts.com/r/isometric-bar-chart.json",
+      "sha256": "67193382d868bc45ea0c1405958407772787be38d6eb86ff867b7398b2bfa91a"
+    },
+    {
+      "name": "monospace-bar-chart",
+      "source": "https://evilcharts.com/r/monospace-bar-chart.json",
+      "sha256": "6d84cfbe740eed6c04408df071741e23442276a7080a57fa47915facb26a4dc4"
+    },
+    {
+      "name": "recharts-area-chart",
+      "source": "https://evilcharts.com/r/recharts-area-chart.json",
+      "sha256": "d98ff63ea49e63f6d496896bfb670cd0d24f141bb934d67bbb0beb9b6ce61e3f"
+    },
+    {
+      "name": "recharts-background",
+      "source": "https://evilcharts.com/r/recharts-background.json",
+      "sha256": "0790c80eb66e65207bdc5fc18ece5ee07a960f3851742fed6dc0a847b30e794a"
+    },
+    {
+      "name": "recharts-bar-chart",
+      "source": "https://evilcharts.com/r/recharts-bar-chart.json",
+      "sha256": "1cab6e3c55d9c84e2112138695c1cd7532b37dfadf970e6186633362481b370d"
+    },
+    {
+      "name": "recharts-brush",
+      "source": "https://evilcharts.com/r/recharts-brush.json",
+      "sha256": "57372c25654e3f115a1f5124c1145ff22208fb5bcef0912a6548e867d5870a0c"
+    },
+    {
+      "name": "recharts-chart",
+      "source": "https://evilcharts.com/r/recharts-chart.json",
+      "sha256": "ebf16e0e85bcda705d8ca06874dda92f536ec6e3953be34323191c77a62e2552"
+    },
+    {
+      "name": "recharts-composed-chart",
+      "source": "https://evilcharts.com/r/recharts-composed-chart.json",
+      "sha256": "527dc0c861aca1965eb7d747e68e62b32f8f9d61f65454b9daa5277cf5d65ebe"
+    },
+    {
+      "name": "recharts-dot",
+      "source": "https://evilcharts.com/r/recharts-dot.json",
+      "sha256": "e173bbb0195d24ec29744f6b6c6cf22676d306d02e5d9825c1dde20b1c6a6642"
+    },
+    {
+      "name": "recharts-legend",
+      "source": "https://evilcharts.com/r/recharts-legend.json",
+      "sha256": "48efc1c452a7c7a6ce33cc58d3c5cef159ea74e3479591238831fe304bc86d03"
+    },
+    {
+      "name": "recharts-line-chart",
+      "source": "https://evilcharts.com/r/recharts-line-chart.json",
+      "sha256": "ad4a8203f6f05e476ccc221c10a2d75887fcf7dd68f9b84f4d9134ec760d3309"
+    },
+    {
+      "name": "recharts-pie-chart",
+      "source": "https://evilcharts.com/r/recharts-pie-chart.json",
+      "sha256": "a4dd6033ceab938a872e2c9851d0b2a68a5f7c1e85bed535c709575a79cb663f"
+    },
+    {
+      "name": "recharts-radar-chart",
+      "source": "https://evilcharts.com/r/recharts-radar-chart.json",
+      "sha256": "19bf979f27ee90c04e15fe41ae0ee2537fc73a61b613030c2ab42908b6dbe4a9"
+    },
+    {
+      "name": "recharts-radial-chart",
+      "source": "https://evilcharts.com/r/recharts-radial-chart.json",
+      "sha256": "4300746b0154b5ed2a98c74e851292836c2b8039715359d67845a823e15567d4"
+    },
+    {
+      "name": "recharts-tooltip",
+      "source": "https://evilcharts.com/r/recharts-tooltip.json",
+      "sha256": "8c1f92f0de23fe3c830b8d0eb1355dc90c768c3b002f43b25212a0e6e79eda0e"
+    }
+  ]
+}

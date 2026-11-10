@@ -93,6 +93,7 @@ import {
 } from "./bir-compliance.sources"
 import { assertVatReturnReady, vatPurchaseSources } from "./bir-compliance.vat"
 import { CreditableWithholdingService } from "./creditable-withholding.service"
+import { autoFillFinalWithholding } from "./final-withholding.autofill"
 import { FinalWithholdingService } from "./final-withholding.service"
 import { QuarterlyWithholdingService } from "./quarterly-withholding.service"
 
@@ -1689,6 +1690,12 @@ export class BirComplianceService {
 		const workspace = await this.resolveWorkspace(actorId)
 		const company = await this.getCompany(workspace.companyId)
 		this.assertRegisteredForm(company, input.formType, actorId, workspace.quanbyBirAdmin)
+		if (input.autoFillPreview)
+			return autoFillFinalWithholding(input, actorId, {
+				...this.companyPrefill(company),
+				tin: birTinWithBranch(company),
+				withholdingAgentName: company.legalName,
+			})
 		let report = input.reportRunId ? await this.getReport(input.reportRunId, actorId) : null
 		if (input.formType === "1604-F" && input.afReview) {
 			if (input.branchId || input.reportRunId)

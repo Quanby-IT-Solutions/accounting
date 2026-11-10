@@ -216,6 +216,7 @@ export const BirComplianceExportSchema = z.object({
 	generatedAt: DateTimeSchema,
 })
 export const PrefillBirFormSchema = z.object({
+	autoFillPreview: z.boolean().optional(),
 	afReview: AfReviewSchema.optional(),
 	fwtCategory: z.enum(["WB", "WF"]).optional(),
 	originalFormId: z.number().int().positive().optional(),

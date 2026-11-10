@@ -62,6 +62,9 @@ type Props = {
 	readOnly?: boolean
 	previewSource: string
 	previewError: string | null
+	autoFillPanel?: ReactNode
+	disableActions?: boolean
+	isAutoFilling?: boolean
 	blankPreviewSource?: string
 	onReloadPreview?: () => void
 }
@@ -189,7 +192,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Group({ title, children }: { title: string; children: ReactNode }) {
 	return (
 		<div className="bg-muted/20 space-y-3 rounded-lg border p-3">
-			<h3 className="text-xs font-semibold tracking-wide uppercase">{title}</h3>
+			<h3 className="text-xs font-semibold uppercase tracking-wide">{title}</h3>
 			{children}
 		</div>
 	)
@@ -208,6 +211,9 @@ export function Bir1604FFormModal({
 	readOnly = false,
 	previewSource,
 	previewError,
+	autoFillPanel,
+	disableActions = false,
+	isAutoFilling = false,
 	blankPreviewSource,
 	onReloadPreview,
 }: Props) {
@@ -316,6 +322,7 @@ export function Bir1604FFormModal({
 						ref={setScrollAreaRef}
 						className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5"
 					>
+						{autoFillPanel}
 						<div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
 							<Card data-testid="bir-1604-f-form-panel" className="min-w-0">
 								<CardHeader>
@@ -331,7 +338,10 @@ export function Bir1604FFormModal({
 											This saved return is read-only.
 										</p>
 									) : null}
-									<fieldset disabled={readOnly || isSaving} className="min-w-0 space-y-6">
+									<fieldset
+										disabled={readOnly || isSaving || isAutoFilling}
+										className="min-w-0 space-y-6"
+									>
 										<Section title="Return Details">
 											{form.afVersion === 1 && (
 												<div className="space-y-3 rounded-md border p-3">
@@ -1081,11 +1091,15 @@ export function Bir1604FFormModal({
 							type="button"
 							variant="secondary"
 							onClick={onSave}
-							disabled={isSaving || readOnly}
+							disabled={isSaving || readOnly || disableActions}
 						>
 							{isSaving ? "Saving…" : editing ? "Update Draft" : "Save Draft"}
 						</Button>
-						<Button type="button" onClick={onDownload} disabled={isGenerating || isSaving}>
+						<Button
+							type="button"
+							onClick={onDownload}
+							disabled={isGenerating || isSaving || disableActions}
+						>
 							{isGenerating ? "Generating..." : "Fill & Download PDF"}
 						</Button>
 					</DialogFooter>

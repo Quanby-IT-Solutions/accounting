@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { FwtBooksReviewSchema } from "../../../bir-0619f.js"
+
 const Id = z.number().int().positive()
 const Text = z.string().trim().min(1).max(500)
 const DateOnly = z
@@ -57,6 +59,7 @@ export const FwtPreviewInputSchema = z.object({
 	completenessConfirmed: z.literal(true),
 })
 export const FwtStateSchema = z.object({
+	books: FwtBooksReviewSchema,
 	rules: z.array(z.record(z.string(), z.unknown())),
 	events: z.array(z.record(z.string(), z.unknown())),
 	remittances: z.array(z.record(z.string(), z.unknown())),
