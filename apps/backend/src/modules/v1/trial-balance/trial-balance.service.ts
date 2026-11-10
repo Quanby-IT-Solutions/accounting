@@ -1,16 +1,18 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common"
+import { randomUUID } from "node:crypto"
 import { and, asc, desc, eq, ilike, inArray, lte, or } from "drizzle-orm"
-import PDFDocument from "pdfkit"
 
-import { createDBClient } from "@repo/db/client"
+import { createDBClient, type DBClient } from "@repo/db/client"
 import {
 	auditLogs,
 	chartOfAccounts,
+	companies,
 	financeChartAccounts,
 	glJournalEntries,
 	glJournalEntryLines,
 	glPeriods,
 	trialBalanceAnnotations,
+	trialBalanceRunLedgerLines,
 	trialBalanceRunLines,
 	trialBalanceRuns,
 	users,
@@ -19,7 +21,17 @@ import {
 import { getWorkspaceActor } from "@/common/security/workspace-context"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
-import { calculateBalances, cents, money } from "./trial-balance.calculation"
+import { buildTrialBalancePdfBase64, buildTrialBalanceXlsxBase64 } from "./trial-balance-document"
+import {
+	calculateBalances,
+	calculateSnapshotLedger,
+	cents,
+	money,
+	reportingDateRange,
+	reportingSourceFingerprint,
+	type ReportingAccount,
+	type ReportingLedgerLine,
+} from "./trial-balance.calculation"
 
 type TrialBalanceRunSummary = V1Outputs["trialBalance"]["list"][number]
 type TrialBalanceRunDetail = V1Outputs["trialBalance"]["get"]
@@ -36,33 +48,7 @@ type TrialBalanceExportInput = V1Inputs["trialBalance"]["export"]
 type TrialBalanceRunRow = typeof trialBalanceRuns.$inferSelect
 type TrialBalanceLineRow = typeof trialBalanceRunLines.$inferSelect
 type TrialBalanceAnnotationRow = typeof trialBalanceAnnotations.$inferSelect
-type PeriodRow = typeof glPeriods.$inferSelect
-
-type TrialBalanceLineSnapshot = {
-	lineNo: number
-	accountId: number | null
-	accountCode: string
-	accountName: string
-	classification: string | null
-	normalBalance: "debit" | "credit" | null
-	beginningBalance: string
-	beginningBalanceSide: "debit" | "credit" | "zero"
-	periodDebit: string
-	periodCredit: string
-	endingDebit: string
-	endingCredit: string
-	variance: string
-}
-
-type TrialBalanceCalculation = {
-	lines: TrialBalanceLineSnapshot[]
-	totalDebit: string
-	totalCredit: string
-	variance: string
-	isBalanced: boolean
-	sourceEntryCount: number
-	sourceLineCount: number
-}
+type ReadDatabase = Pick<DBClient, "select">
 
 function toMoney(value: string | number | null | undefined) {
 	return money(cents(String(value ?? "0")))
@@ -86,12 +72,14 @@ function normalizeMode(value: string): TrialBalanceRunSummary["mode"] {
 }
 
 function normalizeExportFormat(value: string | null): TrialBalanceRunSummary["exportFormat"] {
-	if (value === "csv" || value === "pdf") return value
+	if (value === "csv" || value === "pdf" || value === "xlsx") return value
 	return null
 }
 
 function csvValue(value: string | number | null | undefined) {
-	const text = String(value ?? "")
+	const raw = String(value ?? "")
+	// Spreadsheet programs must treat account names and other labels as text.
+	const text = /^[=+@\t\r-]/.test(raw) && !/^-?\d+(?:\.\d+)?$/.test(raw) ? `'${raw}` : raw
 	if (!/[",\r\n]/.test(text)) return text
 	return `"${text.replaceAll('"', '""')}"`
 }
@@ -107,6 +95,7 @@ export class TrialBalanceService {
 			eq(trialBalanceRuns.companyId, companyId),
 			input.periodId ? eq(trialBalanceRuns.periodId, input.periodId) : undefined,
 			input.fiscalYear ? eq(trialBalanceRuns.fiscalYear, input.fiscalYear) : undefined,
+			input.reportScope ? eq(trialBalanceRuns.reportScope, input.reportScope) : undefined,
 			input.status ? eq(trialBalanceRuns.status, input.status) : undefined,
 			search
 				? or(
@@ -129,277 +118,435 @@ export class TrialBalanceService {
 	}
 
 	async get(id: number, actorId?: string): Promise<TrialBalanceRunDetail> {
-		const run = await this.getRunRow(id)
-		const companyId = await this.resolveCompanyId(undefined, actorId)
-		if (run.companyId !== companyId) {
-			throw new NotFoundException(`Trial balance run #${id} not found.`)
-		}
+		const run = await this.getRunRow(id, actorId)
 		return this.hydrateRun(run)
 	}
 
 	async generate(
 		input: TrialBalanceGenerateInput,
-		defaultGeneratedById?: string
+		actorId?: string
 	): Promise<TrialBalanceRunDetail> {
-		const period = await this.getPeriodRow(input.periodId)
+		const generatedById = await this.resolveUserId(actorId)
+		const companyId = await this.resolveCompanyId(input.companyId, generatedById)
+		const reportScope = input.reportScope ?? "monthly"
 		const mode = input.mode ?? "draft"
-		if (mode === "official" && period.status !== "Closed") {
-			throw new BadRequestException("Official trial balance runs require a closed GL period.")
-		}
-
-		const companyId = await this.resolveCompanyId(input.companyId, defaultGeneratedById)
-		if (period.companyId && period.companyId !== companyId) {
-			throw new BadRequestException("The selected period is outside the active company workspace.")
-		}
-		const generatedById = await this.resolveUserId(defaultGeneratedById ?? input.generatedById)
-		const periodRange = this.periodDateRange(period)
-		const calculation = await this.calculateTrialBalance(period, companyId)
-		const runNo = await this.generateRunNo(period)
 		const now = new Date()
-
-		const createdId = await this.db.transaction(async tx => {
-			const [created] = await tx
-				.insert(trialBalanceRuns)
-				.values({
-					runNo,
-					companyId,
-					periodId: period.id,
-					fiscalYear: period.fiscalYear,
-					periodLabel: period.label,
-					periodStart: periodRange.start,
-					periodEnd: periodRange.end,
-					status: calculation.isBalanced ? "generated" : "variance",
-					mode,
-					totalDebit: calculation.totalDebit,
-					totalCredit: calculation.totalCredit,
-					variance: calculation.variance,
-					isBalanced: calculation.isBalanced,
-					sourceEntryCount: calculation.sourceEntryCount,
-					sourceLineCount: calculation.sourceLineCount,
-					generatedById,
-					generatedAt: now,
-					notes: calculation.isBalanced ? null : "Variance detected during generation.",
-				})
-				.returning({ id: trialBalanceRuns.id })
-
-			if (!created) throw new BadRequestException("Failed to create trial balance run.")
-
-			if (calculation.lines.length > 0) {
-				await tx.insert(trialBalanceRunLines).values(
-					calculation.lines.map(line => ({
-						trialBalanceRunId: created.id,
-						lineNo: line.lineNo,
-						accountId: line.accountId,
-						accountCode: line.accountCode,
-						accountName: line.accountName,
-						classification: line.classification,
-						normalBalance: line.normalBalance,
-						beginningBalance: line.beginningBalance,
-						beginningBalanceSide: line.beginningBalanceSide,
-						periodDebit: line.periodDebit,
-						periodCredit: line.periodCredit,
-						endingDebit: line.endingDebit,
-						endingCredit: line.endingCredit,
-						variance: line.variance,
-						createdAt: now,
-					}))
+		const createdId = await this.db.transaction(
+			async tx => {
+				const period =
+					reportScope === "monthly" ? await this.getPeriodRow(input.periodId!, tx, true) : null
+				if (period?.companyId && period.companyId !== companyId)
+					throw new BadRequestException(
+						"The selected period is outside the active company workspace."
+					)
+				const fiscalYear = reportScope === "annual" ? input.fiscalYear! : period!.fiscalYear
+				const range = this.dateRange(
+					fiscalYear,
+					reportScope === "monthly" ? period!.periodNo : undefined
 				)
-			}
-
-			return created.id
-		})
-
-		const detail = await this.hydrateRun(await this.getRunRow(createdId))
-		await this.writeAudit({
-			companyId,
-			userId: generatedById,
-			action: "create",
-			entityId: String(createdId),
-			activity: `Generated trial balance ${detail.runNo} for ${detail.periodLabel ?? period.label}`,
-			newValues: {
-				totalDebit: detail.totalDebit,
-				totalCredit: detail.totalCredit,
-				variance: detail.variance,
-				sourceEntryCount: detail.sourceEntryCount,
-				sourceLineCount: detail.sourceLineCount,
+				if (mode === "official")
+					await this.assertPeriodsClosed(companyId, fiscalYear, reportScope, period?.id ?? null, tx)
+				const [company] = await tx
+					.select({ name: companies.legalName })
+					.from(companies)
+					.where(eq(companies.id, companyId))
+					.limit(1)
+				if (!company) throw new NotFoundException("Company profile not found.")
+				const source = await this.reportingSource(companyId, range.end, tx)
+				if (mode === "official") this.assertOfficialMappings(source.rows)
+				const calculation = calculateBalances(source.accounts, source.rows, range.start, range.end)
+				const runNo = `TB-${fiscalYear}-${reportScope === "annual" ? "ANNUAL" : String(period!.periodNo).padStart(2, "0")}-${randomUUID()}`
+				const [created] = await tx
+					.insert(trialBalanceRuns)
+					.values({
+						runNo,
+						companyId,
+						companyName: company.name,
+						currencyCode: "PHP",
+						reportScope,
+						periodId: period?.id ?? null,
+						fiscalYear,
+						periodLabel:
+							reportScope === "annual" ? `Year ended December 31, ${fiscalYear}` : period!.label,
+						periodStart: range.start,
+						periodEnd: range.end,
+						status: calculation.isBalanced ? "generated" : "variance",
+						mode,
+						totalDebit: calculation.totalDebit,
+						totalCredit: calculation.totalCredit,
+						variance: calculation.variance,
+						isBalanced: calculation.isBalanced,
+						sourceEntryCount: calculation.sourceEntryCount,
+						sourceLineCount: calculation.sourceLineCount,
+						sourceFingerprint: reportingSourceFingerprint(source.accounts, source.rows),
+						ledgerSnapshotAvailable: true,
+						generatedById,
+						generatedAt: now,
+						notes: calculation.isBalanced ? null : "Variance detected during generation.",
+					})
+					.returning({ id: trialBalanceRuns.id })
+				if (!created) throw new BadRequestException("Failed to create trial balance run.")
+				for (let offset = 0; offset < calculation.lines.length; offset += 500)
+					await tx.insert(trialBalanceRunLines).values(
+						calculation.lines.slice(offset, offset + 500).map(line => ({
+							...line,
+							trialBalanceRunId: created.id,
+							createdAt: now,
+						}))
+					)
+				const periodRows = source.rows.filter(row => row.entryDate >= range.start)
+				// Keep inserts bounded even for large annual books.
+				for (let offset = 0; offset < periodRows.length; offset += 500)
+					await tx.insert(trialBalanceRunLedgerLines).values(
+						periodRows.slice(offset, offset + 500).map(row => ({
+							trialBalanceRunId: created.id,
+							sourceLineId: row.lineId,
+							entryId: row.entryId,
+							lineNo: row.lineNo!,
+							accountCode: row.accountCode,
+							entryDate: row.entryDate,
+							referenceNo: row.referenceNo,
+							description: row.description,
+							sourceModule: row.sourceModule,
+							sourceDocumentType: row.sourceDocumentType,
+							sourceRecordId: row.sourceRecordId ?? null,
+							debitAmount: money(cents(row.debitAmount)),
+							creditAmount: money(cents(row.creditAmount)),
+						}))
+					)
+				await this.writeAudit(
+					{
+						companyId,
+						userId: generatedById,
+						action: "create",
+						entityId: String(created.id),
+						activity: `Generated ${reportScope} trial balance ${runNo}`,
+						newValues: {
+							reportScope,
+							totalDebit: calculation.totalDebit,
+							totalCredit: calculation.totalCredit,
+							variance: calculation.variance,
+							sourceEntryCount: calculation.sourceEntryCount,
+							sourceLineCount: calculation.sourceLineCount,
+						},
+					},
+					tx
+				)
+				return created.id
 			},
-		})
-
-		if (!detail.isBalanced) {
-			await this.writeAudit({
-				companyId,
-				userId: generatedById,
-				action: "update",
-				entityId: String(createdId),
-				activity: `Detected trial balance variance for ${detail.runNo}`,
-				newValues: { variance: detail.variance },
-			})
-		}
-
-		return detail
+			{ isolationLevel: "repeatable read" }
+		)
+		return this.get(createdId, generatedById)
 	}
 
-	async review(
-		input: TrialBalanceReviewInput,
-		defaultReviewedById?: string
-	): Promise<TrialBalanceRunDetail> {
-		const run = await this.getRunRow(input.id)
-		if (!run.isBalanced) {
-			throw new BadRequestException("Trial balance variance must be cleared before review.")
-		}
-		if (run.status === "final") {
-			throw new BadRequestException("Final trial balance runs cannot be reviewed again.")
-		}
-
-		const reviewedById = await this.resolveUserId(defaultReviewedById ?? input.reviewedById)
-		await this.db
-			.update(trialBalanceRuns)
-			.set({
-				status: "reviewed",
-				reviewedById,
-				reviewedAt: new Date(),
-			})
-			.where(eq(trialBalanceRuns.id, input.id))
-
-		if (input.annotation?.trim()) {
-			await this.createAnnotation(
+	async review(input: TrialBalanceReviewInput, actorId?: string): Promise<TrialBalanceRunDetail> {
+		const reviewedById = await this.resolveUserId(actorId)
+		await this.db.transaction(async tx => {
+			const run = await this.getRunRow(input.id, reviewedById, tx, true)
+			if (!run.isBalanced)
+				throw new BadRequestException("Trial balance variance must be cleared before review.")
+			if (run.status === "final")
+				throw new BadRequestException("Final trial balance runs cannot be reviewed again.")
+			if (run.ledgerSnapshotAvailable && (await this.isStale(run, tx)))
+				throw new BadRequestException(
+					"The source ledger or account mapping changed. Regenerate the Trial Balance before review."
+				)
+			await tx
+				.update(trialBalanceRuns)
+				.set({ status: "reviewed", reviewedById, reviewedAt: new Date() })
+				.where(and(eq(trialBalanceRuns.id, run.id), eq(trialBalanceRuns.companyId, run.companyId)))
+			if (input.annotation?.trim())
+				await tx.insert(trialBalanceAnnotations).values({
+					trialBalanceRunId: run.id,
+					userId: reviewedById,
+					authorName: await this.getUserName(reviewedById, tx),
+					comment: input.annotation.trim(),
+					createdAt: new Date(),
+					updatedAt: new Date(),
+				})
+			await this.writeAudit(
 				{
-					id: input.id,
-					userId: reviewedById ?? undefined,
-					comment: input.annotation,
+					companyId: run.companyId,
+					userId: reviewedById,
+					action: "update",
+					entityId: String(run.id),
+					activity: `Reviewed trial balance ${run.runNo ?? this.fallbackRunNo(run)}`,
+					newValues: { status: "reviewed", annotation: input.annotation?.trim() ?? null },
 				},
-				reviewedById ?? undefined
+				tx
 			)
-		}
-
-		await this.writeAudit({
-			companyId: run.companyId,
-			userId: reviewedById,
-			action: "update",
-			entityId: String(run.id),
-			activity: `Reviewed trial balance ${run.runNo ?? this.fallbackRunNo(run)}`,
-			newValues: { status: "reviewed", annotation: input.annotation?.trim() ?? null },
 		})
-
-		return this.hydrateRun(await this.getRunRow(input.id))
+		return this.get(input.id, reviewedById)
 	}
 
 	async createAnnotation(
 		input: TrialBalanceAnnotationInput,
-		defaultUserId?: string
+		actorId?: string
 	): Promise<TrialBalanceAnnotationOutput> {
-		const run = await this.getRunRow(input.id)
-		const userId = await this.resolveUserId(defaultUserId ?? input.userId)
+		const userId = await this.resolveUserId(actorId)
 		const comment = input.comment.trim()
 		if (!comment) throw new BadRequestException("Annotation comment is required.")
-
-		const [created] = await this.db
-			.insert(trialBalanceAnnotations)
-			.values({
-				trialBalanceRunId: input.id,
-				userId,
-				authorName: userId ? await this.getUserName(userId) : null,
-				comment,
-				createdAt: new Date(),
-				updatedAt: new Date(),
-			})
-			.returning()
-
-		if (!created) throw new BadRequestException("Failed to create trial balance annotation.")
-
-		await this.writeAudit({
-			companyId: run.companyId,
-			userId,
-			action: "update",
-			entityId: String(run.id),
-			activity: `Annotated trial balance ${run.runNo ?? this.fallbackRunNo(run)}`,
-			newValues: { comment },
+		return this.db.transaction(async tx => {
+			const run = await this.getRunRow(input.id, userId, tx, true)
+			const [created] = await tx
+				.insert(trialBalanceAnnotations)
+				.values({
+					trialBalanceRunId: run.id,
+					userId,
+					authorName: await this.getUserName(userId, tx),
+					comment,
+					createdAt: new Date(),
+					updatedAt: new Date(),
+				})
+				.returning()
+			if (!created) throw new BadRequestException("Failed to create trial balance annotation.")
+			await this.writeAudit(
+				{
+					companyId: run.companyId,
+					userId,
+					action: "update",
+					entityId: String(run.id),
+					activity: `Annotated trial balance ${run.runNo ?? this.fallbackRunNo(run)}`,
+					newValues: { comment },
+				},
+				tx
+			)
+			return this.mapAnnotation(created)
 		})
-
-		return this.mapAnnotation(created)
 	}
 
 	async exportRun(
 		input: TrialBalanceExportInput,
-		defaultExportedById?: string
+		actorId?: string
 	): Promise<TrialBalanceExportOutput> {
-		const run = await this.getRunRow(input.id)
+		const exportedById = await this.resolveUserId(actorId)
+		const run = await this.getRunRow(input.id, exportedById)
 		const detail = await this.hydrateRun(run)
-
-		if (input.final) {
-			if (!detail.isBalanced) {
-				throw new BadRequestException(
-					"Final trial balance export is blocked while variance exists."
-				)
-			}
-			if (!detail.periodId) {
-				throw new BadRequestException("Final trial balance export requires a linked GL period.")
-			}
-			const period = await this.getPeriodRow(detail.periodId)
-			if (period.status !== "Closed") {
-				throw new BadRequestException("Final trial balance export requires a closed GL period.")
-			}
+		const ledgerLines = run.ledgerSnapshotAvailable ? await this.savedLedgerRows(run.id) : []
+		const model = {
+			...detail,
+			status: input.final ? "final" : detail.status,
+			ledgerLines: ledgerLines.map(row => ({ ...row, entryDate: toDateString(row.entryDate) })),
 		}
-
-		const exportedById = await this.resolveUserId(defaultExportedById ?? input.exportedById)
 		const fileName = this.exportFileName(detail, input.format)
+		// Rendering has no database side effects and does not hold locks.
+		let content: string
+		try {
+			content =
+				input.format === "csv"
+					? this.toCsv(detail)
+					: input.format === "xlsx"
+						? await buildTrialBalanceXlsxBase64(model)
+						: await buildTrialBalancePdfBase64(model)
+		} catch (error) {
+			// Known precision/reconciliation validation should remain actionable to the
+			// caller. Unexpected rendering failures retain their original error type.
+			if (error instanceof RangeError) throw new BadRequestException(error.message)
+			throw error
+		}
 		const generatedAt = new Date()
-		const exportContent =
-			input.format === "csv"
-				? {
-						content: this.toCsv(detail),
-						mimeType: "text/csv",
-						encoding: "utf8" as const,
-					}
-				: {
-						content: await this.toPdfBase64(detail),
-						mimeType: "application/pdf",
-						encoding: "base64" as const,
-					}
-
-		await this.db
-			.update(trialBalanceRuns)
-			.set({
-				status: input.final ? "final" : run.status,
-				exportedById,
-				exportedAt: generatedAt,
-				exportFormat: input.format,
-				finalizedById: input.final ? exportedById : run.finalizedById,
-				finalizedAt: input.final ? generatedAt : run.finalizedAt,
-				outputPath: `/exports/trial-balance/${fileName}`,
-			})
-			.where(eq(trialBalanceRuns.id, input.id))
-
-		const updatedRun = await this.getRunRow(input.id)
-		await this.writeAudit({
-			companyId: run.companyId,
-			userId: exportedById,
-			action: "export",
-			entityId: String(run.id),
-			activity: `${input.final ? "Final exported" : "Exported"} trial balance ${detail.runNo}`,
-			newValues: { format: input.format, final: input.final ?? false, fileName },
-		})
-
+		await this.db.transaction(
+			async tx => {
+				const current = await this.getRunRow(input.id, exportedById, tx, true)
+				if (input.final) {
+					if (!current.isBalanced)
+						throw new BadRequestException(
+							"Final trial balance export is blocked while variance exists."
+						)
+					if (current.status !== "reviewed" && current.status !== "final")
+						throw new BadRequestException("Review the Trial Balance before final export.")
+					await this.assertPeriodsClosed(
+						current.companyId,
+						current.fiscalYear ?? "",
+						current.reportScope === "annual" ? "annual" : "monthly",
+						current.periodId,
+						tx
+					)
+					if (!current.ledgerSnapshotAvailable || !current.sourceFingerprint)
+						throw new BadRequestException(
+							"Regenerate this legacy Trial Balance before finalizing it with a verifiable ledger snapshot."
+						)
+					const source = await this.reportingSource(current.companyId, current.periodEnd, tx)
+					this.assertOfficialMappings(source.rows)
+					if (
+						reportingSourceFingerprint(source.accounts, source.rows) !== current.sourceFingerprint
+					)
+						throw new BadRequestException(
+							"The source ledger or account mapping changed. Regenerate the Trial Balance before finalizing."
+						)
+				}
+				await tx
+					.update(trialBalanceRuns)
+					.set({
+						status: input.final ? "final" : current.status,
+						exportedById,
+						exportedAt: generatedAt,
+						exportFormat: input.format,
+						finalizedById: input.final
+							? (current.finalizedById ?? exportedById)
+							: current.finalizedById,
+						finalizedAt: input.final ? (current.finalizedAt ?? generatedAt) : current.finalizedAt,
+						outputPath: `/exports/trial-balance/${fileName}`,
+					})
+					.where(
+						and(
+							eq(trialBalanceRuns.id, current.id),
+							eq(trialBalanceRuns.companyId, current.companyId)
+						)
+					)
+				await this.writeAudit(
+					{
+						companyId: current.companyId,
+						userId: exportedById,
+						action: "export",
+						entityId: String(current.id),
+						activity: `${input.final ? "Final exported" : "Exported"} trial balance ${detail.runNo}`,
+						newValues: { format: input.format, final: input.final ?? false, fileName },
+					},
+					tx
+				)
+			},
+			{ isolationLevel: "repeatable read" }
+		)
 		return {
 			fileName,
-			mimeType: exportContent.mimeType,
-			encoding: exportContent.encoding,
-			content: exportContent.content,
+			content,
+			mimeType:
+				input.format === "csv"
+					? "text/csv"
+					: input.format === "xlsx"
+						? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+						: "application/pdf",
+			encoding: input.format === "csv" ? "utf8" : "base64",
 			rowCount: detail.lines.length,
 			generatedAt: generatedAt.toISOString(),
-			run: this.mapRun(updatedRun),
+			run: this.mapRun(await this.getRunRow(input.id, exportedById)),
 		}
 	}
 
+	async ledger(
+		input: V1Inputs["trialBalance"]["ledger"],
+		actorId?: string
+	): Promise<V1Outputs["trialBalance"]["ledger"]> {
+		const run = await this.getRunRow(input.runId, actorId)
+		return this.db.transaction(
+			async tx => {
+				const [line] = await tx
+					.select()
+					.from(trialBalanceRunLines)
+					.where(
+						and(
+							eq(trialBalanceRunLines.id, input.lineId),
+							eq(trialBalanceRunLines.trialBalanceRunId, run.id)
+						)
+					)
+					.limit(1)
+				if (!line)
+					throw new NotFoundException(
+						"This account line does not belong to the selected Trial Balance."
+					)
+				if (line.accountId === null && line.accountCode === "UNKNOWN")
+					throw new BadRequestException(
+						"This line has no identifiable ledger account. Repair its mapping and regenerate the Trial Balance."
+					)
+				const allRows = run.ledgerSnapshotAvailable
+					? await this.savedLedgerRows(run.id, tx, line.accountCode)
+					: []
+				let start = run.periodStart
+				let end = run.periodEnd
+				if (input.month !== undefined) {
+					const selected = this.dateRange(
+						run.fiscalYear ?? toDateString(run.periodStart).slice(0, 4),
+						input.month
+					)
+					if (selected.start < run.periodStart || selected.end > run.periodEnd)
+						throw new BadRequestException("Select a month within this Trial Balance range.")
+					start = selected.start
+					end = selected.end
+				}
+				const savedIds = new Map(allRows.map(row => [row.sourceLineId, row.id]))
+				const projected = calculateSnapshotLedger(line, allRows, start, end)
+				const full = calculateSnapshotLedger(line, allRows, run.periodStart, run.periodEnd)
+				const control = cents(line.endingDebit) - cents(line.endingCredit)
+				const difference = run.ledgerSnapshotAvailable ? cents(full.endingBalance) - control : null
+				const stale = run.ledgerSnapshotAvailable && (await this.isStale(run, tx))
+				const issues: string[] = []
+				if (!run.ledgerSnapshotAvailable)
+					issues.push(
+						"This legacy run has no immutable ledger snapshot. Regenerate it to enable ledger drill-down."
+					)
+				if (stale)
+					issues.push(
+						"The source ledger or account mapping changed after this snapshot. Saved values have not been changed; regenerate before reporting."
+					)
+				if (difference !== null && difference !== 0n)
+					issues.push("The saved ledger does not reconcile to the Trial Balance control balance.")
+				const months = []
+				for (let month = 1; month <= 12; month++) {
+					const range = this.dateRange(
+						run.fiscalYear ?? toDateString(run.periodStart).slice(0, 4),
+						month
+					)
+					if (range.start < run.periodStart || range.end > run.periodEnd) continue
+					const values = calculateSnapshotLedger(line, allRows, range.start, range.end)
+					months.push({
+						month,
+						periodStart: toDateString(range.start),
+						periodEnd: toDateString(range.end),
+						openingBalance: values.beginningBalance,
+						debit: values.totalDebit,
+						credit: values.totalCredit,
+						closingBalance: values.endingBalance,
+					})
+				}
+				return {
+					runId: run.id,
+					lineId: line.id,
+					accountId: line.accountId,
+					accountCode: line.accountCode,
+					accountName: line.accountName,
+					normalBalance: line.normalBalance,
+					periodStart: toDateString(start),
+					periodEnd: toDateString(end),
+					month: input.month ?? null,
+					status: !run.ledgerSnapshotAvailable ? "unavailable" : stale ? "stale" : "available",
+					issues,
+					openingBalance: projected.beginningBalance,
+					periodDebit: projected.totalDebit,
+					periodCredit: projected.totalCredit,
+					closingBalance: projected.endingBalance,
+					controlDebit: toMoney(line.endingDebit),
+					controlCredit: toMoney(line.endingCredit),
+					difference: difference === null ? null : money(difference),
+					isReconciled: difference === 0n,
+					months: run.ledgerSnapshotAvailable ? months : [],
+					entries: projected.lines.map(row => ({
+						id: savedIds.get(row.sourceLineId)!,
+						sourceLineId: row.sourceLineId,
+						entryId: row.entryId,
+						date: toDateString(row.entryDate),
+						referenceNo: row.referenceNo,
+						description: row.description,
+						debit: row.debitAmount,
+						credit: row.creditAmount,
+						runningBalance: row.runningBalance,
+						sourceModule: row.sourceModule,
+						sourceDocumentType: row.sourceDocumentType,
+						sourceRecordId: row.sourceRecordId,
+					})),
+				}
+			},
+			{ isolationLevel: "repeatable read", accessMode: "read only" }
+		)
+	}
+
 	/** Shared date basis includes posted opening entries and all prior-year movements. */
-	async ledgerRows(
-		companyId: string,
-		cutoff: Date,
-		db: Pick<ReturnType<typeof createDBClient>, "select"> = this.db
-	) {
+	async ledgerRows(companyId: string, cutoff: Date, db: ReadDatabase = this.db) {
 		return db
 			.select({
 				primaryAccountId: chartOfAccounts.id,
+				lineNo: glJournalEntryLines.lineNo,
+				entryStatus: glJournalEntries.status,
 				lineId: glJournalEntryLines.id,
 				entryId: glJournalEntries.id,
 				entryDate: glJournalEntries.entryDate,
@@ -407,6 +554,7 @@ export class TrialBalanceService {
 				description: glJournalEntries.description,
 				sourceModule: glJournalEntries.sourceModule,
 				sourceDocumentType: glJournalEntries.sourceDocumentType,
+				sourceRecordId: glJournalEntries.sourceDocumentId,
 				accountId: glJournalEntryLines.accountId,
 				accountCode: financeChartAccounts.accountCode,
 				accountName: chartOfAccounts.accountName,
@@ -435,17 +583,18 @@ export class TrialBalanceService {
 			.orderBy(
 				asc(glJournalEntries.entryDate),
 				asc(glJournalEntries.id),
-				asc(glJournalEntryLines.lineNo)
+				asc(glJournalEntryLines.lineNo),
+				asc(glJournalEntryLines.id)
 			)
 	}
 
-	private async calculateTrialBalance(
-		period: PeriodRow,
-		companyId: string
-	): Promise<TrialBalanceCalculation> {
-		const range = this.periodDateRange(period)
+	private async reportingSource(
+		companyId: string,
+		cutoff: Date,
+		db: ReadDatabase = this.db
+	): Promise<{ accounts: ReportingAccount[]; rows: ReportingLedgerLine[] }> {
 		const [accounts, rows] = await Promise.all([
-			this.db
+			db
 				.select({
 					accountId: financeChartAccounts.id,
 					accountCode: chartOfAccounts.accountCode,
@@ -458,19 +607,99 @@ export class TrialBalanceService {
 					financeChartAccounts,
 					eq(financeChartAccounts.accountCode, chartOfAccounts.accountCode)
 				)
-				.where(eq(chartOfAccounts.companyId, companyId)),
-			this.ledgerRows(companyId, range.end),
+				.where(eq(chartOfAccounts.companyId, companyId))
+				.orderBy(asc(chartOfAccounts.accountCode)),
+			this.ledgerRows(companyId, cutoff, db),
 		])
-		return calculateBalances(
+		return {
 			accounts,
-			rows.map(row => ({
+			rows: rows.map(row => ({
 				...row,
 				accountCode: row.accountCode ?? "UNKNOWN",
 				accountName: row.accountName ?? "Unmapped company COA account",
 			})),
-			range.start,
-			range.end
+		}
+	}
+
+	private async savedLedgerRows(runId: number, db: ReadDatabase = this.db, accountCode?: string) {
+		return db
+			.select()
+			.from(trialBalanceRunLedgerLines)
+			.where(
+				and(
+					eq(trialBalanceRunLedgerLines.trialBalanceRunId, runId),
+					accountCode === undefined
+						? undefined
+						: eq(trialBalanceRunLedgerLines.accountCode, accountCode)
+				)
+			)
+			.orderBy(
+				asc(trialBalanceRunLedgerLines.entryDate),
+				asc(trialBalanceRunLedgerLines.entryId),
+				asc(trialBalanceRunLedgerLines.lineNo),
+				asc(trialBalanceRunLedgerLines.sourceLineId)
+			)
+	}
+
+	private assertOfficialMappings(rows: ReportingLedgerLine[]) {
+		if (
+			rows.some(
+				row =>
+					row.primaryAccountId == null ||
+					row.accountCode === "UNKNOWN" ||
+					!row.classification ||
+					!row.normalBalance
+			)
 		)
+			throw new BadRequestException(
+				"Repair unmapped company chart accounts and regenerate the Trial Balance before official or final reporting."
+			)
+	}
+
+	private async isStale(run: TrialBalanceRunRow, db: ReadDatabase = this.db) {
+		if (!run.sourceFingerprint) return true
+		const source = await this.reportingSource(run.companyId, run.periodEnd, db)
+		return reportingSourceFingerprint(source.accounts, source.rows) !== run.sourceFingerprint
+	}
+
+	private async assertPeriodsClosed(
+		companyId: string,
+		fiscalYear: string,
+		scope: string,
+		periodId: number | null,
+		db: ReadDatabase
+	) {
+		if (scope !== "annual") {
+			if (!periodId)
+				throw new BadRequestException("Final trial balance requires a linked GL period.")
+			const period = await this.getPeriodRow(periodId, db, true)
+			if (period.companyId !== companyId || period.status !== "Closed")
+				throw new BadRequestException(
+					"Official/final trial balance requires a closed GL period in this company."
+				)
+			return
+		}
+		const periods = await db
+			.select()
+			.from(glPeriods)
+			.where(and(eq(glPeriods.companyId, companyId), eq(glPeriods.fiscalYear, fiscalYear)))
+			.orderBy(asc(glPeriods.periodNo))
+			.for("share")
+		const missing = Array.from({ length: 12 }, (_, index) => index + 1).filter(
+			month => !periods.some(period => period.periodNo === month && period.status === "Closed")
+		)
+		if (missing.length)
+			throw new BadRequestException(
+				`Annual official/final reporting requires all 12 company GL periods to exist and be closed. Missing or open months: ${missing.join(", ")}.`
+			)
+	}
+
+	private dateRange(fiscalYear: string, month?: number) {
+		try {
+			return reportingDateRange(fiscalYear, month)
+		} catch (error) {
+			throw new BadRequestException((error as Error).message)
+		}
 	}
 
 	private async hydrateRun(row: TrialBalanceRunRow): Promise<TrialBalanceRunDetail> {
@@ -499,6 +728,10 @@ export class TrialBalanceService {
 			id: row.id,
 			runNo: row.runNo ?? this.fallbackRunNo(row),
 			companyId: row.companyId,
+			companyName: row.companyName ?? "Company",
+			currencyCode: row.currencyCode ?? "PHP",
+			reportScope: row.reportScope === "annual" ? "annual" : "monthly",
+			ledgerSnapshotAvailable: row.ledgerSnapshotAvailable ?? false,
 			periodId: row.periodId,
 			fiscalYear: row.fiscalYear,
 			periodLabel: row.periodLabel,
@@ -564,23 +797,30 @@ export class TrialBalanceService {
 		}
 	}
 
-	private async getRunRow(id: number) {
-		const [row] = await this.db
+	private async getRunRow(id: number, actorId?: string, db: ReadDatabase = this.db, lock = false) {
+		const companyId = await this.resolveCompanyId(undefined, actorId, db)
+		const query = db
 			.select()
 			.from(trialBalanceRuns)
-			.where(eq(trialBalanceRuns.id, id))
+			.where(and(eq(trialBalanceRuns.id, id), eq(trialBalanceRuns.companyId, companyId)))
 			.limit(1)
+		const [row] = lock ? await query.for("update") : await query
 		if (!row) throw new NotFoundException(`Trial balance run #${id} not found.`)
 		return row
 	}
 
-	private async getPeriodRow(id: number) {
-		const [row] = await this.db.select().from(glPeriods).where(eq(glPeriods.id, id)).limit(1)
+	private async getPeriodRow(id: number, db: ReadDatabase = this.db, lock = false) {
+		const query = db.select().from(glPeriods).where(eq(glPeriods.id, id)).limit(1)
+		const [row] = lock ? await query.for("share") : await query
 		if (!row) throw new NotFoundException(`GL period #${id} not found.`)
 		return row
 	}
 
-	private async resolveCompanyId(preferredId?: string, actorId?: string) {
+	private async resolveCompanyId(
+		preferredId?: string,
+		actorId?: string,
+		db: ReadDatabase = this.db
+	) {
 		const scoped = getWorkspaceActor(actorId)
 		if (scoped?.companyId) {
 			if (preferredId?.trim() && preferredId.trim() !== scoped.companyId)
@@ -588,7 +828,7 @@ export class TrialBalanceService {
 			return scoped.companyId
 		}
 		if (actorId) {
-			const [actor] = await this.db
+			const [actor] = await db
 				.select({ companyId: users.companyId })
 				.from(users)
 				.where(eq(users.id, actorId))
@@ -604,22 +844,19 @@ export class TrialBalanceService {
 		throw new BadRequestException("The active user is not assigned to a company workspace.")
 	}
 
-	private async resolveUserId(preferredId?: string) {
-		if (preferredId?.trim()) {
-			const [existing] = await this.db
-				.select({ id: users.id })
-				.from(users)
-				.where(eq(users.id, preferredId.trim()))
-				.limit(1)
-			if (existing) return existing.id
-		}
-
-		const [user] = await this.db.select({ id: users.id }).from(users).limit(1)
-		return user?.id ?? null
+	private async resolveUserId(actorId?: string) {
+		if (!actorId?.trim()) throw new BadRequestException("An authenticated actor is required.")
+		const [user] = await this.db
+			.select({ id: users.id })
+			.from(users)
+			.where(eq(users.id, actorId))
+			.limit(1)
+		if (!user) throw new BadRequestException("The authenticated actor is unavailable.")
+		return user.id
 	}
 
-	private async getUserName(userId: string) {
-		const [user] = await this.db
+	private async getUserName(userId: string, db: ReadDatabase = this.db) {
+		const [user] = await db
 			.select({ name: users.name, fullname: users.fullname })
 			.from(users)
 			.where(eq(users.id, userId))
@@ -627,144 +864,56 @@ export class TrialBalanceService {
 		return user?.name || user?.fullname || null
 	}
 
-	private async generateRunNo(period: PeriodRow) {
-		const prefix = `TB-${period.fiscalYear}-${String(period.periodNo).padStart(2, "0")}`
-		const rows = await this.db
-			.select({ runNo: trialBalanceRuns.runNo })
-			.from(trialBalanceRuns)
-			.where(ilike(trialBalanceRuns.runNo, `${prefix}-%`))
-
-		const maxSuffix = rows.reduce((max, row) => {
-			const suffix = Number(row.runNo?.split("-").pop() ?? "0")
-			return Number.isFinite(suffix) && suffix > max ? suffix : max
-		}, 0)
-
-		return `${prefix}-${String(maxSuffix + 1).padStart(4, "0")}`
-	}
-
-	private periodDateRange(period: PeriodRow) {
-		const year = Number(period.fiscalYear)
-		const safeYear = Number.isFinite(year) ? year : new Date().getFullYear()
-		const monthIndex = Math.min(Math.max(period.periodNo, 1), 12) - 1
-		const start = new Date(Date.UTC(safeYear, monthIndex, 1) - 8 * 60 * 60 * 1000)
-		const end = new Date(Date.UTC(safeYear, monthIndex + 1, 1) - 8 * 60 * 60 * 1000 - 1)
-		return { start, end }
-	}
-
 	private fallbackRunNo(row: Pick<TrialBalanceRunRow, "id">) {
 		return `TB-${String(row.id).padStart(6, "0")}`
 	}
 
-	private exportFileName(detail: TrialBalanceRunDetail, format: "csv" | "pdf") {
-		const runNo = detail.runNo.replace(/[^A-Za-z0-9_-]+/g, "-")
-		return `${runNo}.${format}`
+	private exportFileName(detail: TrialBalanceRunDetail, format: "csv" | "pdf" | "xlsx") {
+		const safe = (value: string) =>
+			value
+				.slice(0, 100)
+				.replace(/[^A-Za-z0-9_-]+/g, "-")
+				.replace(/^-+|-+$/g, "")
+		return `${safe(detail.companyName) || "Company"}-${detail.reportScope}-${safe(detail.fiscalYear ?? "period")}-${safe(detail.runNo)}.${format}`
 	}
 
 	private toCsv(detail: TrialBalanceRunDetail) {
-		const header = [
-			"Account Code",
-			"Account Name",
-			"Beginning Balance",
-			"Beginning Side",
-			"Period Debit",
-			"Period Credit",
-			"Ending Debit",
-			"Ending Credit",
-			"Variance",
+		const rows: Array<Array<string | number>> = [
+			[detail.companyName, detail.currencyCode],
+			[
+				detail.reportScope === "annual" ? "ANNUAL TRIAL BALANCE" : "TRIAL BALANCE",
+				detail.periodStart,
+				detail.periodEnd,
+			],
+			["Run", detail.runNo],
+			["Account Code", "Account Name", "Debit", "Credit"],
+			...detail.lines.map(line => [
+				line.accountCode,
+				line.accountName,
+				toMoney(line.endingDebit),
+				toMoney(line.endingCredit),
+			]),
+			["TOTAL", "", detail.totalDebit, detail.totalCredit],
+			["DIFFERENCE", "", detail.variance, ""],
 		]
-
-		const rows = detail.lines.map(line => [
-			line.accountCode,
-			line.accountName,
-			line.beginningBalance,
-			line.beginningBalanceSide,
-			line.periodDebit,
-			line.periodCredit,
-			line.endingDebit,
-			line.endingCredit,
-			line.variance,
-		])
-
-		const totals = [
-			"TOTAL",
-			"",
-			"",
-			"",
-			"",
-			"",
-			detail.totalDebit,
-			detail.totalCredit,
-			detail.variance,
-		]
-
-		return [header, ...rows, totals].map(row => row.map(csvValue).join(",")).join("\r\n")
+		return rows.map(row => row.map(csvValue).join(",")).join("\r\n")
 	}
 
-	private async toPdfBase64(detail: TrialBalanceRunDetail) {
-		return new Promise<string>((resolve, reject) => {
-			const doc = new PDFDocument({ size: "A4", margin: 40 })
-			const chunks: Buffer[] = []
-
-			doc.on("data", chunk => chunks.push(Buffer.from(chunk)))
-			doc.on("end", () => resolve(Buffer.concat(chunks).toString("base64")))
-			doc.on("error", reject)
-
-			doc.fontSize(16).text("Trial Balance", { align: "center" })
-			doc.moveDown(0.5)
-			doc.fontSize(10).text(`Run No.: ${detail.runNo}`)
-			doc.text(`Period: ${detail.periodLabel ?? detail.periodStart}`)
-			doc.text(`Status: ${detail.status}`)
-			doc.moveDown()
-
-			doc.fontSize(8)
-			doc.text("Account", 40, doc.y, { continued: true, width: 190 })
-			doc.text("Beginning", 230, doc.y, { continued: true, width: 70, align: "right" })
-			doc.text("Debit", 300, doc.y, { continued: true, width: 70, align: "right" })
-			doc.text("Credit", 370, doc.y, { continued: true, width: 70, align: "right" })
-			doc.text("Ending Dr", 440, doc.y, { continued: true, width: 55, align: "right" })
-			doc.text("Ending Cr", 495, doc.y, { width: 55, align: "right" })
-			doc.moveDown(0.5)
-
-			for (const line of detail.lines) {
-				if (doc.y > 740) {
-					doc.addPage()
-					doc.fontSize(8)
-				}
-				doc.text(`${line.accountCode} ${line.accountName}`, 40, doc.y, {
-					continued: true,
-					width: 190,
-				})
-				doc.text(line.beginningBalance, 230, doc.y, {
-					continued: true,
-					width: 70,
-					align: "right",
-				})
-				doc.text(line.periodDebit, 300, doc.y, { continued: true, width: 70, align: "right" })
-				doc.text(line.periodCredit, 370, doc.y, { continued: true, width: 70, align: "right" })
-				doc.text(line.endingDebit, 440, doc.y, { continued: true, width: 55, align: "right" })
-				doc.text(line.endingCredit, 495, doc.y, { width: 55, align: "right" })
-			}
-
-			doc.moveDown()
-			doc.fontSize(9).text(`Total Debit: ${detail.totalDebit}`, { align: "right" })
-			doc.text(`Total Credit: ${detail.totalCredit}`, { align: "right" })
-			doc.text(`Variance: ${detail.variance}`, { align: "right" })
-			doc.end()
-		})
-	}
-
-	private async writeAudit(input: {
-		companyId: string
-		userId: string | null
-		action: "create" | "update" | "export"
-		entityId: string
-		activity: string
-		newValues?: Record<string, unknown>
-	}) {
-		await this.db.insert(auditLogs).values({
+	private async writeAudit(
+		input: {
+			companyId: string
+			userId: string | null
+			action: "create" | "update" | "export"
+			entityId: string
+			activity: string
+			newValues?: Record<string, unknown>
+		},
+		db: Pick<DBClient, "insert" | "select"> = this.db
+	) {
+		await db.insert(auditLogs).values({
 			companyId: input.companyId,
 			userId: input.userId,
-			userName: input.userId ? await this.getUserName(input.userId) : null,
+			userName: input.userId ? await this.getUserName(input.userId, db) : null,
 			action: input.action,
 			module: "trial_balance",
 			entityName: "trial_balance_run",

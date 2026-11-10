@@ -10,6 +10,7 @@ export type TrialBalanceRunDetail = V1Outputs["trialBalance"]["get"]
 export type TrialBalanceLine = TrialBalanceRunDetail["lines"][number]
 export type TrialBalanceAnnotation = TrialBalanceRunDetail["annotations"][number]
 export type TrialBalanceExport = V1Outputs["trialBalance"]["export"]
+export type TrialBalanceLedger = V1Outputs["trialBalance"]["ledger"]
 
 export type TrialBalanceListInput = V1Inputs["trialBalance"]["list"]
 export type TrialBalanceGenerateInput = V1Inputs["trialBalance"]["generate"]
@@ -69,13 +70,32 @@ export function useAnnotateTrialBalanceMutation() {
 }
 
 export function useExportTrialBalanceMutation() {
-	return useMutation(orpc.trialBalance.export.mutationOptions())
+	const queryClient = useQueryClient()
+	return useMutation(
+		orpc.trialBalance.export.mutationOptions({
+			onSuccess: async () => invalidateTrialBalanceQueries(queryClient),
+		})
+	)
 }
 
 export function useSupportingScheduleQuery(runId: number | null, lineId: number | null) {
 	return useQuery(
 		orpc.trialBalance.supportingSchedule.queryOptions({
 			input: { runId: runId ?? 0, lineId: lineId ?? 0 },
+			enabled: Boolean(runId && lineId),
+			staleTime: 0,
+		})
+	)
+}
+
+export function useTrialBalanceLedgerQuery(
+	runId: number | null,
+	lineId: number | null,
+	month?: number
+) {
+	return useQuery(
+		orpc.trialBalance.ledger.queryOptions({
+			input: { runId: runId ?? 0, lineId: lineId ?? 0, ...(month ? { month } : {}) },
 			enabled: Boolean(runId && lineId),
 			staleTime: 0,
 		})

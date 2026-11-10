@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto"
+
 import { formatMoneyCents, recordedMoneyCents } from "../payments/effective-invoice-amount"
 
 export const cents = recordedMoneyCents
@@ -18,8 +20,99 @@ export type ReportingLedgerLine = ReportingAccount & {
 	description: string
 	sourceModule: string | null
 	sourceDocumentType: string | null
+	sourceRecordId?: string | null
+	lineNo?: number
+	entryStatus?: string
 	debitAmount: string
 	creditAmount: string
+}
+
+/** Reporting boundaries are business dates in Manila, independently of server timezone. */
+export function reportingDateRange(fiscalYear: string, month?: number) {
+	if (!/^\d{4}$/.test(fiscalYear) || Number(fiscalYear) < 1900 || Number(fiscalYear) > 9999)
+		throw new RangeError("Select a valid four-digit reporting year.")
+	if (month !== undefined && (!Number.isInteger(month) || month < 1 || month > 12))
+		throw new RangeError("Select a calendar month from 1 to 12.")
+	const year = Number(fiscalYear)
+	const startMonth = month === undefined ? 0 : month - 1
+	const endMonth = month === undefined ? 12 : month
+	return {
+		start: new Date(Date.UTC(year, startMonth, 1) - 8 * 60 * 60 * 1000),
+		end: new Date(Date.UTC(year, endMonth, 1) - 8 * 60 * 60 * 1000 - 1),
+	}
+}
+
+/** Includes prior history and COA metadata, so a backdated posting or remapping is detectable. */
+export function reportingSourceFingerprint(
+	accounts: ReportingAccount[],
+	rows: ReportingLedgerLine[]
+) {
+	const orderedAccounts = accounts
+		.map(account => ({ ...account }))
+		.sort((a, b) => a.accountCode.localeCompare(b.accountCode))
+	const orderedRows = rows
+		.map(row => ({ ...row, entryDate: row.entryDate.toISOString() }))
+		.sort((a, b) => a.lineId - b.lineId)
+	return createHash("sha256")
+		.update(JSON.stringify([orderedAccounts, orderedRows]))
+		.digest("hex")
+}
+
+export type SnapshotLedgerRow = {
+	sourceLineId: number
+	entryId: number
+	lineNo: number
+	entryDate: Date
+	referenceNo: string
+	description: string
+	sourceModule: string | null
+	sourceDocumentType: string | null
+	sourceRecordId: string | null
+	debitAmount: string
+	creditAmount: string
+}
+
+/** Signed debit-positive balances retain abnormal balances without applying normal-side guesses. */
+export function calculateSnapshotLedger(
+	beginning: { beginningBalance: string; beginningBalanceSide: string },
+	rows: SnapshotLedgerRow[],
+	start: Date,
+	end: Date
+) {
+	let opening =
+		cents(beginning.beginningBalance) * (beginning.beginningBalanceSide === "credit" ? -1n : 1n)
+	const sorted = [...rows].sort(
+		(a, b) =>
+			a.entryDate.getTime() - b.entryDate.getTime() ||
+			a.entryId - b.entryId ||
+			a.lineNo - b.lineNo ||
+			a.sourceLineId - b.sourceLineId
+	)
+	for (const row of sorted)
+		if (row.entryDate < start) opening += cents(row.debitAmount) - cents(row.creditAmount)
+	let running = opening
+	let debit = 0n
+	let credit = 0n
+	const lines = sorted
+		.filter(row => row.entryDate >= start && row.entryDate <= end)
+		.map(row => {
+			debit += cents(row.debitAmount)
+			credit += cents(row.creditAmount)
+			running += cents(row.debitAmount) - cents(row.creditAmount)
+			return {
+				...row,
+				debitAmount: money(cents(row.debitAmount)),
+				creditAmount: money(cents(row.creditAmount)),
+				runningBalance: money(running),
+			}
+		})
+	return {
+		beginningBalance: money(opening),
+		totalDebit: money(debit),
+		totalCredit: money(credit),
+		endingBalance: money(running),
+		lines,
+	}
 }
 
 export function calculateBalances(

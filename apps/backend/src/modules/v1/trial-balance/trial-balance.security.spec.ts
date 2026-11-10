@@ -9,7 +9,7 @@ import { TrialBalanceService } from "./trial-balance.service"
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn() }))
 function query(rows: unknown[] = []) {
 	const chain: any = { then: (resolve: any) => Promise.resolve(rows).then(resolve) }
-	for (const key of ["from", "where", "leftJoin", "innerJoin", "orderBy", "limit"])
+	for (const key of ["from", "where", "leftJoin", "innerJoin", "orderBy", "limit", "for"])
 		chain[key] = jest.fn(() => chain)
 	return chain
 }
@@ -31,13 +31,43 @@ describe("reporting tenant and account scope", () => {
 		)
 	})
 	it("rejects a run from another tenant before hydrating its account details", async () => {
-		jest.mocked(createDBClient).mockReturnValue({} as any)
+		const chain = query()
+		jest.mocked(createDBClient).mockReturnValue({ select: jest.fn(() => chain) } as any)
 		const service = new TrialBalanceService()
-		jest.spyOn(service as any, "getRunRow").mockResolvedValue({ companyId: "company-b" })
 		jest.spyOn(service as any, "resolveCompanyId").mockResolvedValue("company-a")
 		const hydrate = jest.spyOn(service as any, "hydrateRun")
 		await expect(service.get(1, "actor-a")).rejects.toThrow(NotFoundException)
 		expect(hydrate).not.toHaveBeenCalled()
+		const filter = new PgDialect().sqlToQuery(chain.where.mock.calls[0][0])
+		expect(filter.params).toEqual([1, "company-a"])
+	})
+	it.each(["review", "createAnnotation", "exportRun"] as const)(
+		"scopes %s to the authenticated company before any write or export",
+		async operation => {
+			const chain = query()
+			const db: any = { select: jest.fn(() => chain), insert: jest.fn(), update: jest.fn() }
+			db.transaction = jest.fn((fn: any) => fn(db))
+			jest.mocked(createDBClient).mockReturnValue(db)
+			const service = new TrialBalanceService()
+			jest.spyOn(service as any, "resolveUserId").mockResolvedValue("actor-a")
+			jest.spyOn(service as any, "resolveCompanyId").mockResolvedValue("company-a")
+			await expect(
+				service[operation]({ id: 42, comment: "Review", format: "csv" } as any, "actor-a")
+			).rejects.toThrow(NotFoundException)
+			expect(new PgDialect().sqlToQuery(chain.where.mock.calls[0][0]).params).toEqual([
+				42,
+				"company-a",
+			])
+			expect(db.insert).not.toHaveBeenCalled()
+			expect(db.update).not.toHaveBeenCalled()
+		}
+	)
+	it("does not accept a client-supplied audit actor without an authenticated actor", async () => {
+		jest.mocked(createDBClient).mockReturnValue({} as any)
+		const service = new TrialBalanceService()
+		await expect(
+			service.generate({ periodId: 1, generatedById: "spoofed-user" } as any)
+		).rejects.toThrow("An authenticated actor is required")
 	})
 	it("rejects a requested company that differs from the authenticated actor", async () => {
 		jest

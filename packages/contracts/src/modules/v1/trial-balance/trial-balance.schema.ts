@@ -10,7 +10,10 @@ export const TrialBalanceStatusSchema = z.enum(trialBalanceStatuses)
 export const trialBalanceModes = ["draft", "official"] as const
 export const TrialBalanceModeSchema = z.enum(trialBalanceModes)
 
-export const trialBalanceExportFormats = ["csv", "pdf"] as const
+export const trialBalanceReportScopes = ["monthly", "annual"] as const
+export const TrialBalanceReportScopeSchema = z.enum(trialBalanceReportScopes)
+
+export const trialBalanceExportFormats = ["csv", "pdf", "xlsx"] as const
 export const TrialBalanceExportFormatSchema = z.enum(trialBalanceExportFormats)
 
 export const TrialBalanceLedgerDrillDownSchema = z.object({
@@ -50,6 +53,10 @@ export const TrialBalanceRunSummarySchema = z.object({
 	id: z.number().int().positive(),
 	runNo: z.string(),
 	companyId: z.string(),
+	companyName: z.string().default("Company"),
+	currencyCode: z.string().default("PHP"),
+	reportScope: TrialBalanceReportScopeSchema.default("monthly"),
+	ledgerSnapshotAvailable: z.boolean().default(false),
 	periodId: z.number().int().positive().nullable(),
 	fiscalYear: z.string().nullable(),
 	periodLabel: z.string().nullable(),
@@ -85,6 +92,7 @@ export const ListTrialBalanceRunsSchema = z.object({
 	companyId: z.string().optional(),
 	periodId: z.number().int().positive().optional(),
 	fiscalYear: z.string().optional(),
+	reportScope: TrialBalanceReportScopeSchema.optional(),
 	status: TrialBalanceStatusSchema.optional(),
 	search: z.string().optional(),
 })
@@ -93,11 +101,94 @@ export const TrialBalanceRunIdSchema = z.object({
 	id: z.number().int().positive(),
 })
 
-export const GenerateTrialBalanceRunSchema = z.object({
-	periodId: z.number().int().positive(),
-	mode: TrialBalanceModeSchema.default("draft"),
-	companyId: z.string().optional(),
-	generatedById: z.string().optional(),
+export const GenerateTrialBalanceRunSchema = z
+	.object({
+		reportScope: TrialBalanceReportScopeSchema.default("monthly"),
+		periodId: z.number().int().positive().optional(),
+		fiscalYear: z
+			.string()
+			.regex(/^\d{4}$/)
+			.refine(value => Number(value) >= 1900, "Choose a reporting year from 1900 onward.")
+			.optional(),
+		mode: TrialBalanceModeSchema.default("draft"),
+		companyId: z.string().optional(),
+		generatedById: z.string().optional(),
+	})
+	.superRefine((value, context) => {
+		if (value.reportScope === "monthly" && !value.periodId)
+			context.addIssue({
+				code: "custom",
+				path: ["periodId"],
+				message: "Select an accounting period.",
+			})
+		if (value.reportScope === "annual" && !value.fiscalYear)
+			context.addIssue({
+				code: "custom",
+				path: ["fiscalYear"],
+				message: "Select a reporting year.",
+			})
+		if (value.reportScope === "annual" && value.periodId !== undefined)
+			context.addIssue({
+				code: "custom",
+				path: ["periodId"],
+				message: "Annual reports use a year rather than a single period.",
+			})
+	})
+
+export const TrialBalanceLedgerInputSchema = z.object({
+	runId: z.number().int().positive(),
+	lineId: z.number().int().positive(),
+	month: z.number().int().min(1).max(12).optional(),
+})
+
+export const TrialBalanceLedgerSchema = z.object({
+	runId: z.number().int().positive(),
+	lineId: z.number().int().positive(),
+	accountId: z.number().int().positive().nullable(),
+	accountCode: z.string(),
+	accountName: z.string(),
+	normalBalance: z.enum(["debit", "credit"]).nullable(),
+	periodStart: DateStringSchema,
+	periodEnd: DateStringSchema,
+	month: z.number().int().min(1).max(12).nullable(),
+	status: z.enum(["available", "stale", "unavailable"]),
+	issues: z.array(z.string()),
+	// Signed balances use debit minus credit, independently of the normal account side.
+	openingBalance: MoneyStringSchema,
+	periodDebit: MoneyStringSchema,
+	periodCredit: MoneyStringSchema,
+	closingBalance: MoneyStringSchema,
+	controlDebit: MoneyStringSchema,
+	controlCredit: MoneyStringSchema,
+	difference: MoneyStringSchema.nullable(),
+	isReconciled: z.boolean(),
+	months: z.array(
+		z.object({
+			month: z.number().int().min(1).max(12),
+			periodStart: DateStringSchema,
+			periodEnd: DateStringSchema,
+			openingBalance: MoneyStringSchema,
+			debit: MoneyStringSchema,
+			credit: MoneyStringSchema,
+			closingBalance: MoneyStringSchema,
+		})
+	),
+	entries: z.array(
+		z.object({
+			id: z.number().int().positive(),
+			sourceLineId: z.number().int().positive(),
+			entryId: z.number().int().positive(),
+			date: DateStringSchema,
+			referenceNo: z.string(),
+			description: z.string(),
+			debit: MoneyStringSchema,
+			credit: MoneyStringSchema,
+			runningBalance: MoneyStringSchema,
+			sourceModule: z.string().nullable(),
+			sourceDocumentType: z.string().nullable(),
+			sourceRecordId: z.string().nullable(),
+		})
+	),
 })
 
 export const ReviewTrialBalanceRunSchema = z.object({

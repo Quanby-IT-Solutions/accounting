@@ -16,6 +16,14 @@ export class TrialBalanceController {
 		private readonly schedules: SupportingScheduleService
 	) {}
 
+	@RequireAnyPage("/accounting/trial-balance")
+	@Implement(v1.trialBalance.ledger)
+	async ledger(@Session() session: UserSession) {
+		return implement(v1.trialBalance.ledger).handler(async ({ input }) =>
+			this.service.ledger(input, session.user.id)
+		)
+	}
+
 	@RequireAnyPage("/accounting/trial-balance", "/accounting/schedules")
 	@Implement(v1.trialBalance.supportingSchedule)
 	async supportingSchedule(@Session() session: UserSession) {

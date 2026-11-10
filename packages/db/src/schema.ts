@@ -3118,6 +3118,11 @@ export const trialBalanceRuns = createTable(
 	t => ({
 		id: t.serial("id").primaryKey(),
 		runNo: t.text("run_no"),
+		reportScope: t.text("report_scope").notNull().default("monthly"),
+		companyName: t.text("company_name"),
+		currencyCode: t.text("currency_code").notNull().default("PHP"),
+		sourceFingerprint: t.text("source_fingerprint"),
+		ledgerSnapshotAvailable: t.boolean("ledger_snapshot_available").notNull().default(false),
 		companyId: t
 			.text("company_id")
 			.notNull()
@@ -3207,6 +3212,39 @@ export const trialBalanceAnnotations = createTable(
 	t => [
 		index("trial_balance_annotations_run_idx").on(t.trialBalanceRunId),
 		index("trial_balance_annotations_user_idx").on(t.userId),
+	]
+)
+
+// Immutable reporting evidence. Source identifiers are copied rather than linked
+// by cascading foreign keys so later journal changes cannot rewrite a saved run.
+export const trialBalanceRunLedgerLines = createTable(
+	"trial_balance_run_ledger_lines",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		trialBalanceRunId: t
+			.integer("trial_balance_run_id")
+			.notNull()
+			.references(() => trialBalanceRuns.id, { onDelete: "cascade" }),
+		sourceLineId: t.integer("source_line_id").notNull(),
+		entryId: t.integer("entry_id").notNull(),
+		lineNo: t.integer("line_no").notNull(),
+		accountCode: t.text("account_code").notNull(),
+		entryDate: t.timestamp("entry_date", { mode: "date" }).notNull(),
+		referenceNo: t.text("reference_no").notNull(),
+		description: t.text("description").notNull(),
+		sourceModule: t.text("source_module"),
+		sourceDocumentType: t.text("source_document_type"),
+		sourceRecordId: t.text("source_record_id"),
+		debitAmount: t.numeric("debit_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+		creditAmount: t.numeric("credit_amount", { precision: 16, scale: 2 }).notNull().default("0"),
+	}),
+	t => [
+		uniqueIndex("trial_balance_ledger_run_source_idx").on(t.trialBalanceRunId, t.sourceLineId),
+		index("trial_balance_ledger_run_account_date_idx").on(
+			t.trialBalanceRunId,
+			t.accountCode,
+			t.entryDate
+		),
 	]
 )
 
@@ -4102,6 +4140,7 @@ export const schema = Object.assign(
 		trialBalanceRuns,
 		trialBalanceRunLines,
 		trialBalanceAnnotations,
+		trialBalanceRunLedgerLines,
 		financialStatementRuns,
 		financialStatementLines,
 		financialStatementAnnotations,

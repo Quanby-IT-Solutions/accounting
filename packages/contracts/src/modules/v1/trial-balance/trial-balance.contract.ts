@@ -11,6 +11,8 @@ import {
 	SupportingScheduleSchema,
 	TrialBalanceAnnotationSchema,
 	TrialBalanceExportSchema,
+	TrialBalanceLedgerInputSchema,
+	TrialBalanceLedgerSchema,
 	TrialBalanceRunDetailSchema,
 	TrialBalanceRunIdSchema,
 	TrialBalanceRunSummarySchema,
@@ -19,6 +21,15 @@ import {
 const TRIAL_BALANCE_TAG = "Trial Balance"
 
 export const trialBalanceContract = {
+	ledger: oc
+		.route({
+			method: "GET",
+			path: "/trial-balance/runs/{runId}/lines/{lineId}/ledger",
+			summary: "Get the saved account ledger behind a trial balance run",
+			tags: [TRIAL_BALANCE_TAG],
+		})
+		.input(TrialBalanceLedgerInputSchema)
+		.output(TrialBalanceLedgerSchema),
 	supportingSchedule: oc
 		.route({
 			method: "GET",
