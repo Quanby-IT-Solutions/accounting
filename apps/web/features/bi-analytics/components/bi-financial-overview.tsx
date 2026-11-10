@@ -26,7 +26,8 @@ export function OverviewChart({
 }) {
 	const dataset: CompanyBiDataset = {
 		key:
-			visualization === "donut" || ["Assets", "Closing balance"].includes(series[0]?.label ?? "")
+			visualization === "donut" ||
+			["Assets", "Liabilities", "Closing balance", "Net movement"].includes(series[0]?.label ?? "")
 				? "expenses-by-account"
 				: "profitability-trend",
 		label: title,
@@ -149,6 +150,9 @@ export function BiFinancialOverview({
 					<div className={styles.charts}>
 						<OverviewChart
 							title="Asset allocation"
+							visualization={
+								allocation("asset").length > 1 && allocation("asset").length <= 6 ? "donut" : "bar"
+							}
 							rows={allocation("asset")}
 							series={[{ key: "value", label: "Assets" }]}
 							unavailable={biBalanceSum(accounts, "closing", "asset") === null}

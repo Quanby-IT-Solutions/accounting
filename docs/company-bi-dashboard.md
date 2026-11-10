@@ -60,14 +60,17 @@ and the original financial summary; the fixed all-account overview is on-screen.
 
 Company admins select accounts in a searchable dropdown grouped by account type.
 When accounts are selected, the fixed all-account overview is hidden. Selected
-accounts display allocation donuts grouped by account type: assets, liabilities
+accounts display allocations grouped by account type: assets, liabilities
 and equity use closing balances; income and expenses use selected-period movement.
-Negative slices switch to bars, and missing data suppresses the affected allocation.
-Individual activity charts default to area for assets, bars for expenses and
-liabilities, and lines for income and equity. Previously saved area templates use
-these defaults at display time too. Activity chart types are automatic for every
-selected account; no chart-type selector is shown. Display defaults do not rewrite
-the saved definition or export. Allocation charts are also on-screen summaries.
+Small asset allocations (2?6 accounts) use donuts; other allocations use horizontal
+bars. Negative slices always fall back to bars. Missing data suppresses the allocation.
+Individual activity uses Evil Charts area charts for assets, lines for liabilities
+and equity, and columns for income, contra income and expenses. These show selected-
+period movement, not cumulative closing balances. Designs follow the data category,
+not account code or selection order. Cash flow uses composed inflow/outflow bars
+and a net-movement line on the same PHP scale. The automatic display choice does
+not rewrite saved definitions. Page-level exports retain their saved definition;
+individual exports capture the displayed chart and its underlying data.
 Every allocation and activity card has an accessible information tooltip,
 an expanded viewport dialog, individual PDF / Excel downloads and Print / Save
 as PDF. The same controls are available in the expanded dialog. Individual card
@@ -190,3 +193,14 @@ pnpm --filter @repo/web typecheck
 The PostgreSQL BI fixtures create a disposable local cluster. The development-only
 `/bi-design-preview` route uses clearly labeled sample data and browser-local
 layout persistence; it never authenticates a user or writes accounting data.
+
+The actual Evil Charts registry sources are installed under
+`apps/web/core/components/evilcharts`, including all seven requested chart families,
+four bar blocks, and six shared components. See its LICENSE and registry-manifest.json
+for upstream attribution, URLs, retrieval date and hashes. Sources use the isolated
+`evil-recharts` npm alias (Recharts 3), so existing Recharts 2 consumers are unaffected.
+Local compatibility changes remap imports, fix strict TypeScript indexing/type imports,
+preserve signed bar geometry, and pass React sector keys explicitly.
+Radar, radial and bar-block examples are installed but not used for ledger data:
+radar needs comparable measures; target/progress displays need actual targets.
+The bar blocks retain upstream demo data and must not be mounted as financial widgets.
