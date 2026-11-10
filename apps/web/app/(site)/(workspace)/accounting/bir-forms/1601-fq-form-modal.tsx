@@ -57,6 +57,9 @@ type Bir1601FQFormModalProps = {
 	readOnly?: boolean
 	previewSource: string
 	previewError: string | null
+	autoFillPanel?: ReactNode
+	disableActions?: boolean
+	isAutoFilling?: boolean
 }
 
 type TextControlProps = {
@@ -187,6 +190,9 @@ export function Bir1601FQFormModal({
 	readOnly = false,
 	previewSource,
 	previewError,
+	autoFillPanel,
+	disableActions = false,
+	isAutoFilling = false,
 }: Bir1601FQFormModalProps) {
 	const [fullscreen, setFullscreen] = useState(false)
 	const initialFocusRef = useRef<HTMLSpanElement>(null)
@@ -306,6 +312,7 @@ export function Bir1601FQFormModal({
 						ref={setScrollAreaRef}
 						className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5"
 					>
+						{autoFillPanel}
 						<div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
 							<Card data-testid="bir-1601-fq-form-panel" className="min-w-0">
 								<CardHeader>
@@ -321,7 +328,10 @@ export function Bir1601FQFormModal({
 											This saved return is read-only.
 										</p>
 									) : null}
-									<fieldset disabled={readOnly || isSaving} className="min-w-0 space-y-6">
+									<fieldset
+										disabled={readOnly || isSaving || isAutoFilling}
+										className="min-w-0 space-y-6"
+									>
 										{form.fqVersion === 1 && (
 											<Section title="Generated source review">
 												<p className="text-muted-foreground text-sm">
@@ -1047,11 +1057,15 @@ export function Bir1601FQFormModal({
 							type="button"
 							variant="secondary"
 							onClick={onSave}
-							disabled={isSaving || readOnly}
+							disabled={isSaving || readOnly || disableActions}
 						>
 							{isSaving ? "Saving…" : "Save Draft"}
 						</Button>
-						<Button type="button" onClick={onDownload} disabled={isGenerating || isSaving}>
+						<Button
+							type="button"
+							onClick={onDownload}
+							disabled={isGenerating || isSaving || disableActions}
+						>
 							{isGenerating ? "Filling PDF..." : "Fill & Download PDF"}
 						</Button>
 					</DialogFooter>
