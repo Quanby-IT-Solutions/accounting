@@ -25,11 +25,13 @@ import {
 } from "@/app/(site)/(workspace)/accounting/bir-forms/2307-pdf"
 
 import {
+	useBir2307Autofill,
 	useBir2307BookLines,
 	useBir2307Detail,
 	useBir2307List,
 	useBir2307Mutations,
 	useBir2307Sources,
+	type Bir2307AutofillGroup,
 	type Bir2307BookAllocation,
 	type Bir2307BookLine,
 	type Bir2307Direction,
@@ -55,6 +57,7 @@ import {
 	sameCertificateParty,
 	type CertificateParty,
 } from "../lib/certificate-state"
+import { AutomaticPreparation } from "./automatic-preparation"
 import { Bir2307Modal } from "./bir-2307-modal"
 import { BookAllocationReview } from "./book-allocation-review"
 
@@ -134,6 +137,13 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 	const [reference, setReference] = useState("")
 	const [savedFingerprint, setSavedFingerprint] = useState<string | null>(null)
 	const [initialPeriod] = useState(() => currentBir2307Period())
+	const [automaticYear, setAutomaticYear] = useState(String(initialPeriod.year))
+	const [automaticQuarter, setAutomaticQuarter] = useState(initialPeriod.quarter)
+	const [automaticBusy, setAutomaticBusy] = useState(false)
+	const [automaticError, setAutomaticError] = useState<string | null>(null)
+	const [automaticNotice, setAutomaticNotice] = useState<string | null>(null)
+	const automaticPending = useRef(false)
+	const automaticOperation = useRef(0)
 	const [year, setYear] = useState(String(initialPeriod.year))
 	const [quarter, setQuarter] = useState(initialPeriod.quarter)
 	const [selectedSources, setSelectedSources] = useState<number[]>([])
@@ -146,6 +156,8 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 	const [bookDrafts, setBookDrafts] = useState<BookAllocationDraft[]>([])
 	const [bookSnapshots, setBookSnapshots] = useState<Bir2307BookLine[]>([])
 	const [prepared, setPrepared] = useState(false)
+	const [automaticPreview, setAutomaticPreview] = useState(false)
+	const [automaticCertificate, setAutomaticCertificate] = useState(false)
 	const [warnings, setWarnings] = useState<string[]>([])
 	const [error, setError] = useState<string | null>(null)
 	const [notice, setNotice] = useState<string | null>(null)
@@ -167,6 +179,15 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 	const detail = useBir2307Detail(direction, recordId, open && loadingRecord)
 	const period = bir2307Period(year, quarter)
 	const furnishingDate = bir2307FurnishingDate(year, quarter)
+	const automaticPeriod = bir2307Period(automaticYear, automaticQuarter)
+	const automatic = useBir2307Autofill(
+		{
+			direction,
+			year: automaticPeriod?.year ?? initialPeriod.year,
+			quarter: automaticQuarter as 1 | 2 | 3 | 4,
+		},
+		canWrite && automaticPeriod !== null
+	)
 	const sources = useBir2307Sources(
 		{ direction, year: period?.year ?? initialPeriod.year, quarter: quarter as 1 | 2 | 3 | 4 },
 		open &&
@@ -190,7 +211,10 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 		[...sourceIds].sort((a, b) => a - b).join(",")
 	const dirty =
 		savedFingerprint !== fingerprint(form, reference, sourceIds, sourceHash) || selectionChanged
-	const readOnly = !canWrite || ["reviewed", "finalized", "submitted", "voided"].includes(status)
+	const readOnly =
+		automaticPreview ||
+		!canWrite ||
+		["reviewed", "finalized", "submitted", "voided"].includes(status)
 	const effectiveStatus = !readOnly && dirty && status === "reviewed" ? "draft" : status
 	const errors = showValidation ? validateBir2307FormData(form) : {}
 	const availableSources = sources.data?.sources ?? []
@@ -272,6 +296,8 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 			setInternalNumber(record.formNumber)
 			setStatus(record.status)
 			setForm(next)
+			setAutomaticPreview(false)
+			setAutomaticCertificate(record.formData.automatic === true)
 			setReference(nextReference)
 			setYear(String(record.formData.year ?? record.filingYear))
 			setQuarter(
@@ -355,6 +381,7 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 	useEffect(
 		() => () => {
 			operation.current++
+			automaticOperation.current++
 			openRef.current = false
 		},
 		[]
@@ -416,6 +443,8 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 	function resetPreparation() {
 		operation.current++
 		setPrepared(false)
+		setAutomaticPreview(false)
+		setAutomaticCertificate(false)
 		setSourceIds([])
 		setSourceHash(undefined)
 		setSourceReferences([])
@@ -449,7 +478,7 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 		setOpen(next)
 	}
 	function start() {
-		if (!canWrite || pending.current) return
+		if (!canWrite || pending.current || automaticPending.current) return
 		resetPreparation()
 		setRecordId(null)
 		activeRecordId.current = null
@@ -464,7 +493,7 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 		setOpen(true)
 	}
 	function openRecord(record: Bir2307Record) {
-		if (pending.current) return
+		if (pending.current || automaticPending.current) return
 		resetPreparation()
 		setRecordId(record.id)
 		activeRecordId.current = record.id
@@ -477,6 +506,97 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 		setLoadingRecord(true)
 		openRef.current = true
 		setOpen(true)
+	}
+	function openAutomaticGroup(group: Bir2307AutofillGroup) {
+		if (!canWrite || automaticPending.current || pending.current || !automaticPeriod) return
+		resetPreparation()
+		const result = group.prefill
+		setRecordId(null)
+		activeRecordId.current = null
+		setRecordRevision(null)
+		setInternalNumber(null)
+		setStatus("draft")
+		setYear(String(automaticPeriod.year))
+		setQuarter(automaticQuarter)
+		setForm(normalizeBir2307FormData(result.formData, direction))
+		setSourceIds(result.sourceIds)
+		setSelectedSources(result.sourceIds)
+		setSourceHash(result.sourceHash)
+		setSourceReferences(result.sourceSnapshots.map(source => source.reference))
+		setBookAllocations(result.bookAllocations)
+		setBookDrafts(draftBookAllocations(result.bookAllocations, result.bookSnapshots))
+		setBookSnapshots(result.bookSnapshots)
+		setPreparationMode(result.bookAllocations.length ? "books" : "manual")
+		setWarnings([...group.missingFacts, ...result.warnings])
+		setPrepared(true)
+		setAutomaticPreview(true)
+		setAutomaticCertificate(true)
+		setLoadingRecord(false)
+		setNotice(
+			group.ready
+				? "Filled from saved transaction facts for review. Close this preview and prepare the ready drafts to save certificates. Nothing has been saved, signed, received or issued."
+				: "Known details are filled from saved records; unknown withholding facts remain blank. Complete the missing facts on the source transactions, then refresh. This preview cannot be saved or downloaded as a completed certificate."
+		)
+		openRef.current = true
+		setOpen(true)
+	}
+	async function prepareReadyDrafts() {
+		if (!canWrite || !automaticPeriod || automaticPending.current || open || pending.current) return
+		const revision = ++automaticOperation.current
+		automaticPending.current = true
+		setAutomaticBusy(true)
+		setAutomaticError(null)
+		setAutomaticNotice(null)
+		let saved = 0
+		const failures: string[] = []
+		try {
+			const refreshed = await automatic.refetch()
+			if (revision !== automaticOperation.current) return
+			if (refreshed.isError || !refreshed.data)
+				throw new Error("Unable to check current saved transactions. Refresh and try again.")
+			const ready = refreshed.data.groups.filter(group => group.ready)
+			for (const group of ready) {
+				if (revision !== automaticOperation.current) return
+				try {
+					await mutations.save.mutateAsync({
+						direction,
+						year: automaticPeriod.year,
+						quarter: automaticQuarter as 1 | 2 | 3 | 4,
+						sourceIds: group.prefill.sourceIds,
+						sourceHash: group.prefill.sourceHash,
+						automatic: group.prefill.automatic,
+						certificateReference: "",
+						formData: { ...group.prefill.formData, ewtConfirmed: false },
+						bookAllocations: group.prefill.bookAllocations,
+					})
+					saved++
+				} catch (cause) {
+					failures.push(
+						`${group.partyName || "Counterparty"}: ${cause instanceof Error ? cause.message : "Unable to prepare this draft."}`
+					)
+				}
+			}
+			if (revision !== automaticOperation.current) return
+			setAutomaticNotice(
+				saved
+					? `${saved} ${saved === 1 ? "draft prepared" : "drafts prepared"}. Open each saved certificate to review its amounts and supporting facts. Certificate statuses have not been advanced.`
+					: "No new ready drafts were prepared. Open an existing certificate or complete the missing source facts below."
+			)
+			if (failures.length) setAutomaticError(failures.join(" "))
+		} catch (cause) {
+			if (revision === automaticOperation.current)
+				setAutomaticError(
+					cause instanceof Error ? cause.message : "Unable to prepare certificate drafts."
+				)
+		} finally {
+			if (revision === automaticOperation.current) {
+				await Promise.allSettled([automatic.refetch(), list.refetch()])
+				if (revision === automaticOperation.current) {
+					automaticPending.current = false
+					setAutomaticBusy(false)
+				}
+			}
+		}
 	}
 	function isCurrent(context: CertificateOperation) {
 		return (
@@ -646,6 +766,7 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 			year: period.year,
 			quarter: quarter as 1 | 2 | 3 | 4,
 			sourceIds,
+			...(automaticCertificate ? { automatic: true } : {}),
 			...(sourceHash ? { sourceHash } : {}),
 			certificateReference: reference.trim(),
 			formData: form,
@@ -746,7 +867,7 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 		})
 	}
 	function download() {
-		if (!prepared || status === "voided") return
+		if (!prepared || status === "voided" || automaticPreview) return
 		void run(async context => {
 			await checkReady()
 			assertCurrent(context)
@@ -788,11 +909,13 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 			<div>
 				<h2 className="font-semibold">Certificate quarter and source documents</h2>
 				<p className="text-muted-foreground mt-1 text-xs">
-					{recordId
-						? readOnly
-							? "The saved quarter and source links are immutable. Void an incorrect certificate and prepare a replacement."
-							: "The saved quarter stays fixed. Refresh or replace source links from the same counterparty without changing entered amounts."
-						: "Choose the quarter here. Changing it clears the unsaved certificate details."}
+					{automaticPreview
+						? "Read-only preview of saved facts for this counterparty and quarter. Correct the source records, then refresh automatic preparation."
+						: recordId
+							? readOnly
+								? "The saved quarter and source links are immutable. Void an incorrect certificate and prepare a replacement."
+								: "The saved quarter stays fixed. Refresh or replace source links from the same counterparty without changing entered amounts."
+							: "Choose the quarter here. Changing it clears the unsaved certificate details."}
 				</p>
 			</div>
 			{recordId !== null ? (
@@ -808,7 +931,7 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 						value={year}
 						inputMode="numeric"
 						maxLength={4}
-						disabled={recordId !== null || busy}
+						disabled={recordId !== null || busy || automaticPreview}
 						onChange={event => {
 							resetPreparation()
 							setYear(event.target.value)
@@ -822,7 +945,7 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 						id="cwt-quarter"
 						value={quarter}
 						className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
-						disabled={recordId !== null || busy}
+						disabled={recordId !== null || busy || automaticPreview}
 						onChange={event => {
 							resetPreparation()
 							setQuarter(Number(event.target.value))
@@ -1175,7 +1298,11 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 					: "Prepare certificates issued to suppliers for actual creditable tax withheld on payments."
 			}
 			headerChildren={
-				canWrite ? <Button onClick={start}>Create 2307 certificate</Button> : undefined
+				canWrite ? (
+					<Button variant="outline" disabled={automaticBusy} onClick={start}>
+						Create 2307 certificate
+					</Button>
+				) : undefined
 			}
 		>
 			<div className="space-y-5">
@@ -1183,10 +1310,54 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 					{direction === "sales"
 						? "Your company is the payee; the customer is the payor / withholding agent."
 						: "Your company is the payor / withholding agent; the supplier is the payee."}{" "}
-					Select the quarter inside Create, load known invoice details or start manual entry, then
-					review actual EWT evidence. Save a draft before completing review and downloading the
-					official certificate.
+					Prepare ready drafts from saved transactions below, then review each official certificate.
+					Use Create 2307 certificate when entering an actual certificate from separate supporting
+					evidence.
 				</p>
+				{canWrite ? (
+					<AutomaticPreparation
+						direction={direction}
+						year={automaticYear}
+						quarter={automaticQuarter}
+						onYearChange={value => {
+							if (!automaticPending.current) {
+								setAutomaticYear(value)
+								setAutomaticError(null)
+								setAutomaticNotice(null)
+							}
+						}}
+						onQuarterChange={value => {
+							if (!automaticPending.current) {
+								setAutomaticQuarter(value)
+								setAutomaticError(null)
+								setAutomaticNotice(null)
+							}
+						}}
+						validPeriod={automaticPeriod !== null}
+						groups={automaticPeriod ? (automatic.data?.groups ?? []) : []}
+						warnings={automaticPeriod ? (automatic.data?.warnings ?? []) : []}
+						loading={automaticPeriod !== null && automatic.isPending}
+						refreshing={automatic.isFetching}
+						busy={automaticBusy}
+						error={automaticError ?? (automatic.isError ? automatic.error.message : null)}
+						notice={automaticNotice}
+						onReload={() => {
+							setAutomaticError(null)
+							setAutomaticNotice(null)
+							void automatic.refetch()
+						}}
+						onPrepare={() => void prepareReadyDrafts()}
+						onOpenExisting={id => {
+							const record = records.find(value => value.id === id)
+							if (record) openRecord(record)
+							else
+								setAutomaticError(
+									"Reload the saved certificate list before opening this certificate."
+								)
+						}}
+						onPreview={openAutomaticGroup}
+					/>
+				) : null}
 				<div className="flex flex-wrap gap-3">
 					<Input
 						className="max-w-xl"
@@ -1261,7 +1432,12 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 										<Badge variant="outline">{statusLabel(record.status, direction)}</Badge>
 									</td>
 									<td className="p-4">
-										<Button variant="outline" size="sm" onClick={() => openRecord(record)}>
+										<Button
+											variant="outline"
+											size="sm"
+											disabled={automaticBusy}
+											onClick={() => openRecord(record)}
+										>
 											Open
 										</Button>
 									</td>
@@ -1301,6 +1477,7 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 				quarter={quarter}
 				prepared={prepared}
 				sourceRefreshPending={sourceChangesPending}
+				previewOnly={automaticPreview}
 				financialRowsLocked={preparationMode === "books" || bookAllocations.length > 0}
 				readOnly={readOnly}
 				canWrite={canWrite}

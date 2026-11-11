@@ -1970,7 +1970,12 @@ export class SalesInvoiceOfficialReceiptService {
 		])
 
 		if (!setup.isComplete) {
-			throw new BadRequestException("Posting blocked: setup is incomplete.")
+			throw new BadRequestException(
+				"Posting blocked: setup is incomplete." +
+					(!setup.requirements.openingTrialBalance
+						? " Save and apply the balanced Opening Trial Balance; a saved draft does not complete this step."
+						: "")
+			)
 		}
 		if (invoice.recordOrigin !== "historical" && (!invoice.customerId || !customer)) {
 			throw new BadRequestException("Posting blocked: customer is required.")

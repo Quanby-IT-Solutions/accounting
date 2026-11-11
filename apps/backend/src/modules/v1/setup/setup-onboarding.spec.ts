@@ -405,6 +405,7 @@ describe("company onboarding progress", () => {
 			accounts: [],
 			rows: [],
 			savedAt: null,
+			status: null,
 		})
 		expect(execute).not.toHaveBeenCalled()
 	})

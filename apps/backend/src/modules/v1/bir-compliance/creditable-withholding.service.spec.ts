@@ -19,6 +19,7 @@ import { auditLogs, birFormRecords, companies } from "@repo/db/schema"
 import { requireCompanyActor } from "@/common/security/actor-policy"
 import { assertActionPageAccess } from "@/common/security/page-access"
 
+import type { CwtSourceTaxMapping } from "./creditable-withholding.autofill"
 import { CreditableWithholdingService } from "./creditable-withholding.service"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn() }))
@@ -113,6 +114,7 @@ function fixture(
 	options: {
 		sources?: CwtSource[]
 		bookLines?: CwtBookLine[]
+		mappings?: CwtSourceTaxMapping[]
 		claims?: Array<{ id: number; direction: string; allocation: CwtBookAllocation }>
 		row?: ReturnType<typeof savedRow> | null
 		actor?: object
@@ -150,6 +152,7 @@ function fixture(
 				return { rows: options.claims ?? [] }
 			if (compiled.sql.includes("FROM gl_journal_entry_lines l JOIN gl_journal_entries"))
 				return { rows: options.bookLines ?? [] }
+			if (compiled.sql.includes('AS "taxBase"')) return { rows: options.mappings ?? [] }
 			return { rows: options.sources ?? [] }
 		}),
 		insert: (table: unknown) => ({
@@ -213,6 +216,238 @@ function bookLine(direction: "sales" | "purchases", extra: Partial<CwtBookLine> 
 		...extra,
 	}
 }
+describe("Form 2307 automatic period discovery", () => {
+	const mapping: CwtSourceTaxMapping = {
+		sourceId: 12,
+		atc: "WI010",
+		taxBase: "1000.00",
+		incomePayment: "Recorded professional income",
+	}
+	it.each(["sales", "purchases"] as const)(
+		"discovers %s counterparties, sources and monthly rows without selections or writes",
+		async direction => {
+			const next = { ...source, id: 13, date: "2026-11-01" }
+			const other = {
+				...source,
+				id: 14,
+				partyId: 9,
+				partyName: "Other taxpayer",
+				partyTin: "111222333",
+			}
+			const { service, queries, writes } = fixture({
+				row: null,
+				sources: [other, next, source],
+				bookLines: [
+					bookLine(direction, { sourceId: 12 }),
+					bookLine(direction, { id: 42, sourceId: 13, date: next.date }),
+					bookLine(direction, {
+						id: 43,
+						sourceId: 14,
+						partyTin: other.partyTin,
+						customerId: direction === "sales" ? 9 : null,
+						supplierId: direction === "purchases" ? 9 : null,
+					}),
+				],
+				mappings: [mapping, { ...mapping, sourceId: 13 }, { ...mapping, sourceId: 14 }],
+			})
+			const result = await service.autofill({ ...period, direction }, actor.id)
+			expect(result.groups).toHaveLength(2)
+			const group = result.groups.find(group => group.partyName === source.partyName)!
+			expect(group).toMatchObject({
+				ready: true,
+				missingFacts: [],
+				existingCertificateIds: [],
+				recordedWithholdingAmount: "40.00",
+				prefill: {
+					automatic: true,
+					sourceIds: [12, 13],
+					formData: {
+						periodFrom: "2026-10-01",
+						periodTo: "2026-12-31",
+						ewtConfirmed: false,
+						evidenceReference: "",
+						incomeRows: [
+							{
+								atc: "WI010",
+								firstMonth: "1000.00",
+								secondMonth: "1000.00",
+								thirdMonth: "0.00",
+								taxWithheld: "40.00",
+							},
+						],
+					},
+				},
+			})
+			expect(group.prefill.bookAllocations.map(allocation => allocation.journalLineId)).toEqual([
+				41, 42,
+			])
+			expect(group.prefill.sourceHash).toMatch(/^[a-f0-9]{64}$/)
+			expect(writes).toEqual([])
+			const taxQuery = queries.find(query => query.sql.includes('AS "taxBase"'))!
+			expect(taxQuery.params).toEqual(expect.arrayContaining([company.id, 12, 13, 14]))
+			expect(taxQuery.sql).toContain("LEFT JOIN tax_types t ON t.id=l.filing_tax_type_id")
+			expect(taxQuery.sql).not.toMatch(/tax_rate|bir_payment_atc|t\.rate/)
+			if (direction === "sales")
+				expect(taxQuery.sql).toContain(
+					"CASE WHEN l.vat_inclusive THEN l.output_vat_amount ELSE 0 END"
+				)
+		}
+	)
+	it("retains known identity, income and recorded header withholding when actual tax classification is missing", async () => {
+		const { service, writes } = fixture({ row: null, sources: [source] })
+		const group = (await service.autofill(period, actor.id)).groups[0]!
+		expect(group).toMatchObject({
+			ready: false,
+			recordedWithholdingAmount: "20.00",
+			prefill: {
+				sourceIds: [12],
+				bookAllocations: [],
+				formData: {
+					payeeName: company.legalName,
+					payorName: source.partyName,
+					payorTin: source.partyTin,
+					incomeRows: [
+						{
+							firstMonth: "1000.00",
+							secondMonth: "0.00",
+							thirdMonth: "0.00",
+							atc: "",
+							taxWithheld: "",
+						},
+					],
+					ewtConfirmed: false,
+				},
+			},
+		})
+		expect(group.missingFacts.join(" ")).toContain("ATC")
+		expect(writes).toEqual([])
+	})
+	it("shows recorded sales withholding with a single persisted ATC while blocking unreconciled books", async () => {
+		const { service } = fixture({ row: null, sources: [source], mappings: [mapping] })
+		const group = (await service.autofill(period, actor.id)).groups[0]!
+		expect(group.ready).toBe(false)
+		expect(group.prefill.formData.incomeRows[0]).toMatchObject({
+			atc: "WI010",
+			firstMonth: "1000.00",
+			taxWithheld: "20.00",
+		})
+		expect(group.missingFacts.join(" ")).toContain("actual posted")
+		expect(group.prefill.bookAllocations).toEqual([])
+	})
+	it("leaves unrecorded purchase withholding blank even when an ATC is stored", async () => {
+		const { service } = fixture({
+			row: null,
+			sources: [{ ...source, withholdingAmount: null }],
+			mappings: [mapping],
+		})
+		const group = (await service.autofill({ ...period, direction: "purchases" }, actor.id))
+			.groups[0]!
+		expect(group.recordedWithholdingAmount).toBeNull()
+		expect(group.ready).toBe(false)
+		expect(group.prefill.formData.incomeRows[0]?.taxWithheld).toBe("")
+	})
+	it("reuses claimed sources and still offers new unclaimed invoices for the same party", async () => {
+		const existing = savedRow({
+			formData: { ...readyData(), cwtVersion: 1, ...period, sourceIds: [12] },
+		})
+		const { service } = fixture({
+			row: existing,
+			sources: [source, { ...source, id: 13 }],
+			mappings: [{ ...mapping, sourceId: 13 }],
+			bookLines: [bookLine("sales", { sourceId: 13 })],
+		})
+		const group = (await service.autofill(period, actor.id)).groups[0]!
+		expect(group).toMatchObject({
+			ready: true,
+			existingCertificateIds: [1],
+			prefill: { sourceIds: [13] },
+		})
+	})
+	it("blocks duplicate preparation when an existing unallocated certificate covers this taxpayer", async () => {
+		const { service, writes } = fixture({
+			sources: [source],
+			mappings: [mapping],
+			bookLines: [bookLine("sales", { sourceId: 12 })],
+		})
+		const group = (await service.autofill(period, actor.id)).groups[0]!
+		expect(group.ready).toBe(false)
+		expect(group.existingCertificateIds).toEqual([1])
+		expect(group.missingFacts.join(" ")).toContain("no invoice allocations")
+		expect(writes).toEqual([])
+	})
+	it("saves automatic data only as an unconfirmed draft and rechecks changed source ATCs", async () => {
+		const mappings = [{ ...mapping }]
+		const { service, writes } = fixture({
+			row: null,
+			sources: [source],
+			mappings,
+			bookLines: [bookLine("sales", { sourceId: 12 })],
+		})
+		const group = (await service.autofill(period, actor.id)).groups[0]!
+		const saved = await service.save(
+			{
+				...period,
+				automatic: true,
+				sourceIds: group.prefill.sourceIds,
+				sourceHash: group.prefill.sourceHash,
+				bookAllocations: group.prefill.bookAllocations,
+				formData: group.prefill.formData,
+				certificateReference: "",
+			},
+			actor.id
+		)
+		expect(saved.status).toBe("draft")
+		expect(saved.formData).toMatchObject({
+			automatic: true,
+			ewtConfirmed: false,
+			evidenceReference: "",
+		})
+		mappings[0]!.atc = "WC010"
+		await expect(
+			service.save(
+				{
+					...period,
+					sourceIds: group.prefill.sourceIds,
+					sourceHash: group.prefill.sourceHash,
+					bookAllocations: group.prefill.bookAllocations,
+					formData: group.prefill.formData,
+					automatic: false,
+					id: saved.id,
+					expectedUpdatedAt: saved.updatedAt,
+					certificateReference: "",
+				},
+				actor.id
+			)
+		).rejects.toThrow("Recorded ATC")
+		expect(writes.filter(write => write.table === birFormRecords)).toHaveLength(1)
+	})
+	it("rejects an additional withholding posting that appeared after the automatic preview", async () => {
+		const lines = [bookLine("sales", { sourceId: 12 })]
+		const { service, writes } = fixture({
+			row: null,
+			sources: [source],
+			mappings: [mapping],
+			bookLines: lines,
+		})
+		const group = (await service.autofill(period, actor.id)).groups[0]!
+		lines.push(bookLine("sales", { id: 42, sourceId: 12 }))
+		await expect(
+			service.save(
+				{
+					...period,
+					automatic: true,
+					sourceIds: group.prefill.sourceIds,
+					sourceHash: group.prefill.sourceHash,
+					bookAllocations: group.prefill.bookAllocations,
+					formData: group.prefill.formData,
+					certificateReference: "",
+				},
+				actor.id
+			)
+		).rejects.toThrow("Automatic withholding facts changed")
+		expect(writes).toEqual([])
+	})
+})
 describe("Form 2307 reviewed book autofill", () => {
 	it.each(["sales", "purchases"] as const)(
 		"allows independent income and business bases on the same %s invoice",

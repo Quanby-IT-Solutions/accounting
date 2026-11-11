@@ -24,6 +24,13 @@ export class BirComplianceController {
 		private readonly ewt: EwtService
 	) {}
 
+	@Implement(v1.birForms.ewtAutofill)
+	@RequireAnyPage("/accounting/bir-forms/2307-sales", "/accounting/bir-forms/2307-purchases")
+	async ewtAutofill(@Session() session: UserSession) {
+		return implement(v1.birForms.ewtAutofill).handler(({ input }) =>
+			this.run(() => this.cwt.autofill(input, session.user.id))
+		)
+	}
 	@Implement(v1.birForms.ewtSources)
 	@RequireAnyPage("/accounting/bir-forms/2307-sales", "/accounting/bir-forms/2307-purchases")
 	async ewtSources(@Session() session: UserSession) {

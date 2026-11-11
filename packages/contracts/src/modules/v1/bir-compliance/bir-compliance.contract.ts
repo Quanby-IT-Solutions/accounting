@@ -26,6 +26,7 @@ import {
 	SetBirReportStatusSchema,
 } from "./bir-compliance.schema.js"
 import {
+	CwtAutofillSchema,
 	CwtBookLinesSchema,
 	CwtIdSchema,
 	CwtListSchema,
@@ -85,6 +86,14 @@ export const birReportsContract = {
 } as const
 
 export const birFormsContract = {
+	ewtAutofill: oc
+		.route({
+			method: "GET",
+			path: "/bir-forms/creditable-withholding/autofill",
+			tags: ["BIR Forms"],
+		})
+		.input(CwtPeriodSchema)
+		.output(CwtAutofillSchema),
 	ewtBookLines: oc
 		.route({
 			method: "GET",

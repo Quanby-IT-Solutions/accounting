@@ -24,6 +24,10 @@ import {
 	type SetupRequirementKey,
 } from "@/common/security/setup-completion"
 import { getWorkspaceActor } from "@/common/security/workspace-context"
+import {
+	formatMoneyCents,
+	recordedMoneyCents,
+} from "@/modules/v1/payments/effective-invoice-amount"
 
 import { normalizeCompanyCorTaxDetails } from "./company-cor-tax-details"
 import { validateCompanyProfileDraft } from "./company-profile-validation"
@@ -321,9 +325,18 @@ function ownedOpeningEntry(companyId: string) {
 	)`
 }
 
-function parseMoney(value: unknown) {
-	const parsed = Number(String(value ?? "").replace(/[^\d.-]/g, ""))
-	return Number.isFinite(parsed) ? parsed : 0
+function parseOpeningCents(value: unknown) {
+	if (value === undefined || value === null || value === "") return 0n
+	const text = typeof value === "string" ? value.trim() : String(value)
+	if (!text && typeof value === "string") return 0n
+	if ((typeof value !== "number" && typeof value !== "string") || !/^\d+(?:\.\d{1,2})?$/.test(text))
+		throw new BadRequestException(
+			"Enter valid non-negative debit and credit amounts with at most two decimal places."
+		)
+	const amount = recordedMoneyCents(text)
+	if (amount > 9_999_999_999_999_999n)
+		throw new BadRequestException("Opening amounts cannot exceed 99,999,999,999,999.99.")
+	return amount
 }
 
 function normalizeOpeningRows(rows: OpeningBalanceInput[]) {
@@ -331,13 +344,13 @@ function normalizeOpeningRows(rows: OpeningBalanceInput[]) {
 		.map(row => {
 			const accountCode = String(row.accountCode ?? "").trim()
 			const accountName = String(row.accountName ?? "").trim()
-			const debit = parseMoney(row.debit)
-			const credit = parseMoney(row.credit)
+			const debit = parseOpeningCents(row.debit)
+			const credit = parseOpeningCents(row.credit)
 			const notes = String(row.notes ?? "").trim()
 
 			return { accountCode, accountName, debit, credit, notes }
 		})
-		.filter(row => row.accountCode && (row.debit > 0 || row.credit > 0))
+		.filter(row => row.accountCode && (row.debit > 0n || row.credit > 0n))
 }
 
 function getAccountCandidates(accountCode: string) {
@@ -1022,7 +1035,7 @@ export class SetupService {
 
 	async getOpeningBalances(userId: string) {
 		const companyId = await this.getUserCompanyId(userId)
-		if (!companyId) return { accounts: [], rows: [], savedAt: null }
+		if (!companyId) return { accounts: [], rows: [], savedAt: null, status: null }
 		const accounts = rowsFromExecuteResult<{
 			id: string
 			accountCode: string
@@ -1036,65 +1049,70 @@ export class SetupService {
   `)
 		)
 		const saved = rowsFromExecuteResult<{
+			entryId: number | null
+			status: string
+			savedAt: string
 			accountCode: string
 			debit: string
 			credit: string
 			notes: string
-			savedAt: string
 		}>(
 			await this.db.execute(sql`
-   SELECT a.account_code AS "accountCode", l.debit_amount AS debit, l.credit_amount AS credit, l.remarks AS notes, je.updated_at AS "savedAt"
-   FROM gl_journal_entries je JOIN gl_journal_entry_lines l ON l.entry_id = je.id JOIN finance_chart_accounts a ON a.id = l.account_id
-   WHERE je.id = (
-		SELECT je.id FROM gl_journal_entries je WHERE ${ownedOpeningEntry(companyId)}
-		ORDER BY (je.reference_no IN (${legacyOpeningReference(companyId)}, 'JE-2026-0000')) DESC, je.id DESC LIMIT 1
-	 ) AND ${ownedOpeningEntry(companyId)}
-   ORDER BY l.line_no
-  `)
+			WITH selected_opening AS (
+				SELECT je.id, je.status, je.updated_at FROM gl_journal_entries je
+				WHERE ${ownedOpeningEntry(companyId)}
+				ORDER BY (je.reference_no IN (${legacyOpeningReference(companyId)}, 'JE-2026-0000')) DESC, je.id DESC LIMIT 1
+			)
+			SELECT l.entry_id AS "entryId", opening.status AS status, opening.updated_at AS "savedAt",
+			 coalesce(a.account_code,'UNMAPPED-LINE-' || l.id::text) AS "accountCode",
+			 l.debit_amount AS debit, l.credit_amount AS credit, coalesce(l.remarks,'') AS notes
+			FROM selected_opening opening
+			LEFT JOIN gl_journal_entry_lines l ON l.entry_id=opening.id
+			LEFT JOIN finance_chart_accounts a ON a.id=l.account_id
+			ORDER BY l.line_no,l.id
+		`)
 		)
+		const entry = saved[0]
 		return {
 			accounts,
-			rows: saved.map(row => {
-				const account =
-					accounts.find(a => a.accountCode === row.accountCode) ??
-					accounts.find(a => getAccountCandidates(a.accountCode).includes(row.accountCode))
-				return {
-					...row,
-					...account,
-					id: account?.id ?? row.accountCode,
-					accountName: account?.accountName ?? row.accountCode,
-					normalBalance: account?.normalBalance ?? "",
-				}
-			}),
-			savedAt: saved[0]?.savedAt ?? null,
+			rows: saved
+				.filter(row => row.entryId !== null)
+				.map(row => {
+					const account =
+						accounts.find(a => a.accountCode === row.accountCode) ??
+						accounts.find(a => getAccountCandidates(a.accountCode).includes(row.accountCode))
+					return {
+						...row,
+						...account,
+						id: account?.id ?? row.accountCode,
+						accountName: account?.accountName ?? row.accountCode,
+						normalBalance: account?.normalBalance ?? "",
+					}
+				}),
+			savedAt: entry?.savedAt ?? null,
+			status: entry?.status === "Draft" || entry?.status === "Posted" ? entry.status : null,
 		}
 	}
 
 	async saveOpeningBalances(input: SaveOpeningBalancesInput, userId: string) {
 		if (
 			!Array.isArray(input?.rows) ||
-			input.rows.some(
-				row =>
-					!Number.isFinite(Number(row.debit ?? 0)) ||
-					!Number.isFinite(Number(row.credit ?? 0)) ||
-					Number(row.debit ?? 0) < 0 ||
-					Number(row.credit ?? 0) < 0
-			)
+			input.rows.some(row => !row || typeof row !== "object" || Array.isArray(row))
 		)
 			throw new BadRequestException("Enter valid non-negative debit and credit amounts.")
 		const normalizedRows = normalizeOpeningRows(Array.isArray(input?.rows) ? input.rows : [])
-		const totalDebit = normalizedRows.reduce((total, row) => total + row.debit, 0)
-		const totalCredit = normalizedRows.reduce((total, row) => total + row.credit, 0)
+		const totalDebit = normalizedRows.reduce((total, row) => total + row.debit, 0n)
+		const totalCredit = normalizedRows.reduce((total, row) => total + row.credit, 0n)
 
 		if (!input.draft && normalizedRows.length === 0) {
 			throw new BadRequestException("Enter at least one opening balance line.")
 		}
 
-		if (normalizedRows.some(row => row.debit > 0 && row.credit > 0)) {
+		if (normalizedRows.some(row => row.debit > 0n && row.credit > 0n)) {
 			throw new BadRequestException("Each account must use either debit or credit, not both.")
 		}
 
-		if (!input.draft && (Math.abs(totalDebit - totalCredit) >= 0.01 || totalDebit <= 0)) {
+		if (!input.draft && (totalDebit !== totalCredit || totalDebit <= 0n)) {
 			throw new BadRequestException("Opening debit and credit totals must be balanced.")
 		}
 
@@ -1120,7 +1138,7 @@ export class SetupService {
 				throw new BadRequestException(
 					`Account ${row.accountCode} is not an active posting account in your company.`
 				)
-			if (row.debit < 0 || row.credit < 0)
+			if (row.debit < 0n || row.credit < 0n)
 				throw new BadRequestException("Opening balances cannot be negative.")
 		}
 
@@ -1280,9 +1298,9 @@ export class SetupService {
 						${entry.id},
 						${index + 1},
 						${row.accountId},
-						${row.debit.toFixed(2)},
-						${row.credit.toFixed(2)},
-						${(row.debit || row.credit).toFixed(2)},
+						${formatMoneyCents(row.debit)},
+						${formatMoneyCents(row.credit)},
+						${formatMoneyCents(row.debit || row.credit)},
 						${row.notes || `Opening balance for ${row.accountName || row.resolvedCode || row.accountCode}`},
 						${now},
 						${now}
@@ -1295,8 +1313,9 @@ export class SetupService {
 		return {
 			ok: true,
 			referenceNo: openingReference,
-			totalDebit,
-			totalCredit,
+			totalDebit: Number(formatMoneyCents(totalDebit)),
+			totalCredit: Number(formatMoneyCents(totalCredit)),
+			status: input.draft ? ("Draft" as const) : ("Posted" as const),
 		}
 	}
 

@@ -16,6 +16,7 @@ import {
 	CwtFormDataSchema,
 	CwtIdSchema,
 	CwtListSchema,
+	cwtMoney,
 	CwtOutputSchema,
 	cwtPeriod,
 	CwtPeriodSchema,
@@ -23,6 +24,7 @@ import {
 	CwtSaveInputSchema,
 	CwtStatusSchema,
 	cwtTotals,
+	type CwtAutofill,
 	type CwtBookAllocation,
 	type CwtBookLine,
 	type CwtDirection,
@@ -39,6 +41,12 @@ import {
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
 import { assertActionPageAccess } from "@/common/security/page-access"
 import type { V1Inputs } from "@/config/contract-types"
+
+import {
+	automaticCwtAllocations,
+	knownCwtSourceRows,
+	type CwtSourceTaxMapping,
+} from "./creditable-withholding.autofill"
 
 type Row = typeof birFormRecords.$inferSelect
 type PeriodInput = V1Inputs["birForms"]["ewtSources"]
@@ -193,6 +201,247 @@ export class CreditableWithholdingService {
 			warnings: [warnings[input.direction]],
 		}
 	}
+	private async sourceTaxMappings(
+		companyId: string,
+		input: PeriodInput,
+		sources: CwtSource[],
+		db: ReadDb = this.db
+	) {
+		if (!sources.length) return [] as CwtSourceTaxMapping[]
+		if (input.direction === "sales")
+			return resultRows<CwtSourceTaxMapping>(
+				await db.execute(sql`
+		 SELECT i.id AS "sourceId", t.code AS atc,
+		 (l.net_amount-CASE WHEN l.vat_inclusive THEN l.output_vat_amount ELSE 0 END)::numeric(16,2)::text AS "taxBase", l.description AS "incomePayment"
+		 FROM sales_invoice i JOIN sales_invoice_line l ON l.sales_invoice_id=i.id
+		 LEFT JOIN tax_types t ON t.id=l.filing_tax_type_id
+		 WHERE i.company_id=${companyId} AND i.id IN (${sql.join(
+				sources.map(source => sql`${source.id}`),
+				sql`,`
+			)})
+		 ORDER BY i.id,l.line_no,l.id
+		`)
+			)
+		return resultRows<CwtSourceTaxMapping>(
+			await db.execute(sql`
+		 SELECT i.id AS "sourceId", coalesce(nullif(trim(l.atc),''),nullif(trim(i.atc),''),t.code) AS atc,
+		 (l.line_total-l.tax_amount)::numeric(16,2)::text AS "taxBase", l.description AS "incomePayment"
+		 FROM purchase_invoice i JOIN purchase_invoice_line l ON l.supplier_invoice_id=i.id
+		 LEFT JOIN tax_types t ON t.id=l.filing_tax_type_id
+		 WHERE i.company_id=${companyId} AND i.id IN (${sql.join(
+				sources.map(source => sql`${source.id}`),
+				sql`,`
+			)})
+		 ORDER BY i.id,l.line_no,l.id
+		`)
+		)
+	}
+	/** Discover counterparties and actual posted tax facts without creating or approving certificates. */
+	async autofill(input: PeriodInput, actorId: string): Promise<CwtAutofill> {
+		const parsed = calculation(() => CwtPeriodSchema.parse(input))
+		const actor = await this.actor(actorId, parsed.direction)
+		const [company, available, lines, existing] = await Promise.all([
+			this.company(actor.companyId),
+			this.loadSources(actor.companyId, parsed),
+			this.loadBookLines(actor.companyId, parsed),
+			this.db
+				.select()
+				.from(birFormRecords)
+				.where(
+					and(
+						eq(birFormRecords.companyId, actor.companyId),
+						eq(birFormRecords.formType, "2307"),
+						eq(birFormRecords.filingYear, parsed.year),
+						sql`${birFormRecords.status}<>'voided'`,
+						sql`${birFormRecords.formData}->>'direction'=${parsed.direction}`,
+						sql`${birFormRecords.formData}->>'cwtVersion'='1'`,
+						sql`${birFormRecords.formData}->>'quarter'=${String(parsed.quarter)}`
+					)
+				),
+		])
+		const mappings = await this.sourceTaxMappings(actor.companyId, parsed, available)
+		const claimed = new Map<number, Set<number>>()
+		for (const certificate of existing) {
+			const ids = Array.isArray(certificate.formData.sourceIds)
+				? certificate.formData.sourceIds
+				: []
+			for (const id of ids)
+				if (typeof id === "number" && Number.isSafeInteger(id) && id > 0) {
+					const owners = claimed.get(id) ?? new Set<number>()
+					owners.add(certificate.id)
+					claimed.set(id, owners)
+				}
+		}
+		const parties = new Map<string, CwtSource[]>()
+		for (const source of available) {
+			const key = source.partyId
+				? `id:${source.partyId}`
+				: `tin:${digits(source.partyTin)}:${source.partyName.trim().toUpperCase()}`
+			const sources = parties.get(key) ?? []
+			if (!sources.some(existing => existing.id === source.id)) sources.push(source)
+			parties.set(key, sources)
+		}
+		const groups: CwtAutofill["groups"] = []
+		const period = this.period(parsed)
+		for (const [partyKey, allSources] of [...parties].sort(([a], [b]) => a.localeCompare(b))) {
+			allSources.sort((a, b) => a.id - b.id)
+			const unclaimed = allSources.filter(source => !claimed.has(source.id))
+			const existingCertificateIds = [
+				...new Set(allSources.flatMap(source => [...(claimed.get(source.id) ?? [])])),
+			].sort((a, b) => a - b)
+			const otherParty = parsed.direction === "sales" ? "payorTin" : "payeeTin"
+			const unlinkedCertificates = existing.filter(
+				certificate =>
+					(!Array.isArray(certificate.formData.sourceIds) ||
+						!certificate.formData.sourceIds.length) &&
+					typeof certificate.formData[otherParty] === "string" &&
+					tinWithBranch(certificate.formData[otherParty] as string) &&
+					allSources.some(
+						source =>
+							tinWithBranch(source.partyTin) ===
+							tinWithBranch(certificate.formData[otherParty] as string)
+					)
+			)
+			for (const certificate of unlinkedCertificates)
+				if (!existingCertificateIds.includes(certificate.id))
+					existingCertificateIds.push(certificate.id)
+			existingCertificateIds.sort((a, b) => a - b)
+			const chunks = unclaimed.length
+				? Array.from({ length: Math.ceil(unclaimed.length / 100) }, (_, index) =>
+						unclaimed.slice(index * 100, index * 100 + 100)
+					)
+				: [[]]
+			for (const sources of chunks) {
+				const first = sources[0] ?? allSources[0]!
+				const missingFacts: string[] = []
+				if (unlinkedCertificates.length)
+					missingFacts.push(
+						"Existing certificates for this taxpayer have no invoice allocations. Review those records before preparing another certificate, to avoid counting the same withholding twice."
+					)
+				const validTin = (value: string) =>
+					Boolean(tinWithBranch(value)) && !/^0+$/.test(digits(value))
+				if (
+					!tinWithBranch(company.tin, company.branchCode) ||
+					!validTin(company.tin) ||
+					!company.legalName.trim() ||
+					!company.businessAddress.trim()
+				)
+					missingFacts.push(
+						"Complete this company's registered TIN, name and address in Company Profile."
+					)
+				if (
+					allSources.some(
+						source =>
+							!validTin(source.partyTin) || !source.partyName.trim() || !source.partyAddress.trim()
+					)
+				)
+					missingFacts.push(
+						"Complete the counterparty's registered TIN, name and address on its supporting source/master records."
+					)
+				if (
+					new Set(allSources.map(source => tinWithBranch(source.partyTin)).filter(Boolean)).size > 1
+				)
+					missingFacts.push(
+						"This counterparty's source records contain conflicting taxpayer TINs. Correct the source records before grouping a certificate."
+					)
+				if (!sources.length)
+					missingFacts.push(
+						"These sources are already included in saved certificates. Open the existing records instead of creating duplicates."
+					)
+				const automatic = automaticCwtAllocations(sources, lines, mappings, parsed.direction)
+				missingFacts.push(...automatic.missingFacts)
+				if (automatic.allocations.length > 100)
+					missingFacts.push(
+						"This group exceeds 100 posted allocations. Review the source grouping before preparing certificates; no rows were dropped."
+					)
+				let books: Awaited<ReturnType<CreditableWithholdingService["bookEvidence"]>> = {
+					allocations: [],
+					snapshots: [],
+					rows: undefined,
+				}
+				if (!missingFacts.length) {
+					try {
+						books = await this.bookEvidence(
+							actor.companyId,
+							{ ...parsed, bookAllocations: automatic.allocations },
+							sources,
+							this.db,
+							lines
+						)
+					} catch (error) {
+						if (!(error instanceof BadRequestException)) throw error
+						missingFacts.push(error.message)
+					}
+				}
+				const prefix = parsed.direction === "sales" ? "payor" : "payee"
+				const knownRows = knownCwtSourceRows(sources, mappings, parsed.quarter)
+				if (knownRows.incomeRows.length > 10 || knownRows.businessRows.length > 10)
+					missingFacts.push(
+						"The known ATCs exceed the form's ten rows per section. All source bases remain available in the source details; no partial certificate can be prepared automatically."
+					)
+				const previewRows =
+					knownRows.incomeRows.length <= 10 && knownRows.businessRows.length <= 10
+						? knownRows
+						: { incomeRows: [], businessRows: [] }
+				const formData = calculation(() =>
+					CwtFormDataSchema.parse({
+						periodFrom: period.start,
+						periodTo: period.end,
+						...this.companyFields(company, parsed.direction),
+						[`${prefix}Tin`]: first.partyTin,
+						[`${prefix}Name`]: first.partyName,
+						[`${prefix}Address`]: first.partyAddress,
+						...(books.rows ?? previewRows),
+						ewtConfirmed: false,
+					})
+				)
+				groups.push({
+					key: createHash("sha256")
+						.update(
+							JSON.stringify([actor.companyId, parsed, partyKey, sources.map(source => source.id)])
+						)
+						.digest("hex"),
+					partyName: first.partyName,
+					partyTin: first.partyTin,
+					recordedWithholdingAmount: sources.some(source => source.withholdingAmount !== null)
+						? calculation(() =>
+								cwtMoney(
+									sources.reduce(
+										(sum, source) => sum + cwtCents(source.withholdingAmount ?? "0.00"),
+										0n
+									)
+								)
+							)
+						: null,
+					ready: !missingFacts.length && books.allocations.length > 0,
+					missingFacts,
+					existingCertificateIds,
+					prefill: {
+						automatic: true,
+						formData,
+						sourceSnapshots: sources,
+						bookAllocations: books.allocations,
+						bookSnapshots: books.snapshots,
+						sourceIds: sources.map(source => source.id),
+						sourceHash: sourceHash(sources, books.allocations, books.snapshots),
+						warnings: [
+							parsed.direction === "sales"
+								? "Source mappings were matched automatically; this is not human approval or proof of receipt of the customer's certificate. Review the recorded amounts and supporting certificate before completion."
+								: "Source mappings were matched automatically; this is not human approval or issuance. Review actual creditable withholding and supporting documents before completion.",
+						],
+						periodStart: period.start,
+						periodEnd: period.end,
+					},
+				})
+			}
+		}
+		return {
+			groups,
+			warnings: [
+				"Automatically grouped from posted source records. Missing withholding facts must be corrected at their source; no tax is inferred from VAT or estimated rates. Draft preparation does not confirm receipt, signatures, review or issuance.",
+			],
+		}
+	}
 	private async loadBookLines(
 		companyId: string,
 		input: PeriodInput,
@@ -204,11 +453,13 @@ export class CreditableWithholdingService {
 				? sql`LEFT JOIN sales_payments p ON j.source_module='payments' AND j.source_document_type='sales_payment'
 			 AND p.id::text=j.source_document_id AND p.canonical_journal_entry_id=j.id AND p.status='posted'
 			 LEFT JOIN sales_invoice si ON si.company_id=j.company_id AND
+		 si.branch_id IS NOT DISTINCT FROM j.branch_id AND
 			 ((j.source_module='sales-invoice' AND j.source_document_type='sales_invoice' AND si.id::text=j.source_document_id)
 			 OR (j.source_module='payments' AND si.id=p.sales_invoice_id))`
 				: sql`LEFT JOIN ap_vouchers p ON j.source_module='accounts-payable' AND j.source_document_type='ap_voucher_payment'
 			 AND p.id::text=j.source_document_id AND p.payment_journal_entry_id=j.id AND p.status='paid'
 			 LEFT JOIN purchase_invoice si ON si.company_id=j.company_id AND
+		 si.branch_id IS NOT DISTINCT FROM j.branch_id AND
 			 ((j.source_module='accounts-payable' AND j.source_document_type='ap_supplier_invoice' AND si.id::text=j.source_document_id)
 			 OR (j.source_module='accounts-payable' AND j.source_document_type='ap_voucher_payment' AND si.id=p.supplier_invoice_id))`
 		const party =
@@ -256,7 +507,8 @@ export class CreditableWithholdingService {
 		companyId: string,
 		input: PeriodInput & { bookAllocations: CwtBookAllocation[] },
 		sources: CwtSource[],
-		db: ReadDb = this.db
+		db: ReadDb = this.db,
+		availableLines?: CwtBookLine[]
 	) {
 		const allocations = [...input.bookAllocations].sort((a, b) => a.journalLineId - b.journalLineId)
 		if (!allocations.length) return { allocations, snapshots: [] as CwtBookLine[], rows: undefined }
@@ -273,7 +525,7 @@ export class CreditableWithholdingService {
 			new Set(allocations.map(a => a.journalLineId)).size === allocations.length,
 			"Select each posted withholding line only once."
 		)
-		const available = await this.loadBookLines(companyId, input, db)
+		const available = availableLines ?? (await this.loadBookLines(companyId, input, db))
 		const snapshots: CwtBookLine[] = []
 		const allocatedBases = new Map<string, bigint>()
 		for (const allocation of allocations) {
@@ -518,8 +770,29 @@ export class CreditableWithholdingService {
 	) {
 		const company = await this.company(companyId, db),
 			period = this.period(input),
-			sources = await this.selected(companyId, input, db),
-			books = await this.bookEvidence(companyId, input, sources, db)
+			sources = await this.selected(companyId, input, db)
+		const currentBookLines = input.automatic
+			? await this.loadBookLines(companyId, input, db)
+			: undefined
+		const books = await this.bookEvidence(companyId, input, sources, db, currentBookLines)
+		if (input.automatic) {
+			const current = automaticCwtAllocations(
+				sources,
+				currentBookLines ?? books.snapshots,
+				await this.sourceTaxMappings(companyId, input, sources, db),
+				input.direction
+			)
+			check(
+				sources.length && !current.missingFacts.length && current.allocations.length,
+				"Automatic withholding facts changed or are incomplete. Reload the automatic period preview and correct the supporting sources."
+			)
+			const canonical = (allocations: CwtBookAllocation[]) =>
+				JSON.stringify([...allocations].sort((a, b) => a.journalLineId - b.journalLineId))
+			check(
+				canonical(current.allocations) === canonical(books.allocations),
+				"Recorded ATC, income base or withholding allocation changed. Reload the automatic period preview."
+			)
+		}
 		const currentHash = sourceHash(sources, books.allocations, books.snapshots)
 		if (sources.length)
 			check(
@@ -598,6 +871,7 @@ export class CreditableWithholdingService {
 		if (ready) calculation(() => assertCwtReady(bound, input.certificateReference))
 		return {
 			...bound,
+			...(input.automatic ? { automatic: true } : {}),
 			cwtVersion: 1,
 			direction: input.direction,
 			year: input.year,
@@ -618,6 +892,7 @@ export class CreditableWithholdingService {
 		const current = input.id
 			? await this.row(input.id, actor.companyId, input.direction)
 			: undefined
+		if (current?.formData.automatic === true) parsed.automatic = true
 		if (current) {
 			this.assertRevision(current, parsed.expectedUpdatedAt)
 			check(
@@ -721,6 +996,7 @@ export class CreditableWithholdingService {
 				quarter: row.formData.quarter,
 				sourceIds: row.formData.sourceIds,
 				bookAllocations: row.formData.bookAllocations,
+				automatic: row.formData.automatic,
 				sourceHash: row.formData.sourceHash,
 				certificateReference: row.formData.certificateReference,
 				formData: row.formData,

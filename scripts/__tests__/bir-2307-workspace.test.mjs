@@ -140,7 +140,8 @@ function text(node) {
 	return typeof node === "string" || typeof node === "number" ? String(node) : ""
 }
 const Button = "Button",
-	Modal = "CertificateModal"
+	Modal = "CertificateModal",
+	Automatic = "AutomaticPreparation"
 function completed(direction = "sales") {
 	return {
 		...model.createDefaultBir2307FormData(direction),
@@ -230,11 +231,23 @@ function fixture({
 	pendingStatus,
 	pendingOutput,
 	bookLines = [],
+	autofillGroups = [],
+	pendingAutofill,
+	autofillError,
 } = {}) {
 	let runtime = hooks()
 	let mountedKey
 	let identity = { userId: "actor-a", companyId: "company-a" }
-	const calls = { prefill: [], save: [], status: [], output: [], pdf: [], download: [], events: [] }
+	const calls = {
+		prefill: [],
+		save: [],
+		status: [],
+		output: [],
+		pdf: [],
+		download: [],
+		events: [],
+		autofill: [],
+	}
 	const timers = new Map()
 	const urls = []
 	const revoked = []
@@ -244,6 +257,7 @@ function fixture({
 	let currentSources = sourceData
 	let currentBooks = bookLines
 	let lastSources
+	let lastAutofill
 	const modules = {
 		"react": Object.fromEntries(
 			["useState", "useRef", "useMemo", "useCallback", "useEffect"].map(name => [
@@ -287,7 +301,26 @@ function fixture({
 		"../lib/book-allocations": allocationApi,
 		"./book-allocation-review": { BookAllocationReview: "BookAllocationReview" },
 		"./bir-2307-modal": { Bir2307Modal: Modal },
+		"./automatic-preparation": { AutomaticPreparation: Automatic },
 		"../api/use-bir-2307": {
+			useBir2307Autofill: (input, enabled) => {
+				lastAutofill = { input, enabled }
+				return {
+					data: { groups: autofillGroups, warnings: [] },
+					isPending: false,
+					isFetching: false,
+					isError: Boolean(autofillError),
+					error: autofillError,
+					refetch: async () => {
+						calls.autofill.push(structuredClone(input))
+						if (pendingAutofill) return pendingAutofill.promise
+						return {
+							data: { groups: autofillGroups, warnings: [] },
+							isError: Boolean(autofillError),
+						}
+					},
+				}
+			},
 			useBir2307List: () => ({
 				data: currentRecords,
 				isPending: false,
@@ -458,6 +491,7 @@ function fixture({
 		calls,
 		render,
 		modal,
+		automatic: () => elements(tree, node => node.type === Automatic)[0]?.props,
 		urls,
 		revoked,
 		get tree() {
@@ -465,6 +499,9 @@ function fixture({
 		},
 		get sourcesQuery() {
 			return lastSources
+		},
+		get autofillQuery() {
+			return lastAutofill
 		},
 		async flush() {
 			await runtime.flush()
@@ -512,6 +549,259 @@ function fixture({
 		},
 	}
 }
+
+function automaticGroup(key, { direction = "sales", source = sourceRows[0], ...extra } = {}) {
+	return {
+		key,
+		partyName: source.partyName,
+		partyTin: source.partyTin,
+		ready: true,
+		missingFacts: [],
+		existingCertificateIds: [],
+		prefill: {
+			automatic: true,
+			formData: { ...completed(direction), ewtConfirmed: false },
+			sourceIds: [source.id],
+			sourceHash: "a".repeat(64),
+			sourceSnapshots: [source],
+			bookAllocations: [],
+			bookSnapshots: [],
+			warnings: [],
+		},
+		...extra,
+	}
+}
+
+test("automatic preparation saves every ready party as a draft without manual mapping or status changes", async () => {
+	for (const direction of ["sales", "purchases"]) {
+		const groups = [
+			automaticGroup("first", { direction }),
+			automaticGroup("new-unclaimed", {
+				direction,
+				source: sourceRows[1],
+				existingCertificateIds: [7],
+			}),
+			automaticGroup("blocked", {
+				direction,
+				ready: false,
+				missingFacts: ["Actual withholding posting is missing."],
+			}),
+		]
+		const f = fixture({ direction, autofillGroups: groups })
+		f.render()
+		assert.equal(f.autofillQuery.enabled, true)
+		assert.equal(f.modal().open, false)
+		f.automatic().onPrepare()
+		f.automatic().onPrepare()
+		await settle()
+		f.render()
+		assert.equal(f.calls.save.length, 2, "double clicks do not duplicate a batch")
+		assert.deepEqual(
+			f.calls.save.map(value => value.sourceIds),
+			[[11], [12]]
+		)
+		for (const input of f.calls.save) {
+			assert.equal(input.automatic, true)
+			assert.equal(input.direction, direction)
+			assert.equal(input.formData.ewtConfirmed, false)
+			assert.equal(input.formData.payorSignature, undefined)
+		}
+		assert.equal(f.calls.prefill.length, 0)
+		assert.equal(f.calls.status.length, 0)
+		assert.equal(f.calls.output.length, 0)
+		assert.match(f.automatic().notice, /2 drafts prepared/)
+		assert.equal(f.automatic().busy, false)
+		f.unmount()
+	}
+})
+
+test("blocked automatic groups open known facts with blank withholding without saving or downloading", async () => {
+	const group = automaticGroup("missing-withholding", {
+		ready: false,
+		missingFacts: ["No actual dedicated EWT posting."],
+	})
+	group.prefill.formData.incomeRows[0].taxWithheld = ""
+	const f = fixture({ autofillGroups: [group] })
+	f.render()
+	f.automatic().onPreview(group)
+	f.render()
+	await f.flush()
+	assert.equal(f.modal().open, true)
+	assert.equal(f.modal().prepared, true)
+	assert.equal(f.modal().readOnly, true)
+	assert.equal(f.modal().previewOnly, true)
+	assert.equal(f.modal().form.incomeRows[0].atc, "WI010")
+	assert.equal(f.modal().form.incomeRows[0].firstMonth, "1000")
+	assert.equal(f.modal().form.incomeRows[0].taxWithheld, "")
+	assert.match(text(f.modal().preparationControls), /No actual dedicated EWT posting/)
+	f.modal().onSave()
+	f.modal().onDownload()
+	await settle()
+	assert.equal(f.calls.save.length, 0)
+	assert.equal(f.calls.status.length, 0)
+	assert.equal(f.calls.output.length, 0)
+	f.unmount()
+})
+
+test("automatic preparation reports partial failures and keeps successful drafts", async () => {
+	const f = fixture({
+		autofillGroups: [automaticGroup("one"), automaticGroup("two", { source: sourceRows[1] })],
+		saveResult: input => {
+			if (input.sourceIds[0] === 11) throw new Error("Source facts changed. Refresh transactions.")
+			return saved(90)
+		},
+	})
+	f.render()
+	f.automatic().onPrepare()
+	await settle()
+	f.render()
+	assert.equal(f.calls.save.length, 2)
+	assert.match(f.automatic().notice, /1 draft prepared/)
+	assert.match(f.automatic().error, /Customer One: Source facts changed/)
+	assert.equal(f.automatic().busy, false)
+	assert.equal(f.calls.status.length, 0)
+	f.unmount()
+})
+
+test("changing workspace cancels remaining automatic draft saves after a pending read", async () => {
+	const pending = deferred()
+	const f = fixture({ autofillGroups: [automaticGroup("one")], pendingAutofill: pending })
+	f.render()
+	await f.flush()
+	f.automatic().onPrepare()
+	f.render()
+	f.setIdentity({ userId: "actor-b", companyId: "company-b" })
+	pending.resolve({ data: { groups: [automaticGroup("one")], warnings: [] }, isError: false })
+	await settle()
+	f.render()
+	assert.equal(f.calls.save.length, 0)
+	assert.equal(f.automatic().busy, false)
+	f.unmount()
+})
+
+test("automatic quarter selection supports historical years and disables an invalid period", () => {
+	const f = fixture()
+	f.render()
+	f.automatic().onYearChange("2023")
+	f.automatic().onQuarterChange(2)
+	f.render()
+	assert.deepEqual({ ...f.autofillQuery.input }, { direction: "sales", year: 2023, quarter: 2 })
+	assert.equal(f.autofillQuery.enabled, true)
+	f.automatic().onYearChange("202")
+	f.render()
+	assert.equal(f.autofillQuery.enabled, false)
+	assert.equal(f.automatic().validPeriod, false)
+	f.unmount()
+})
+
+test("automatic panel displays known ATCs and bases but distinguishes unreconciled invoice withholding", () => {
+	const { AutomaticPreparation } = load(
+		"apps/web/features/bir-2307/components/automatic-preparation.tsx",
+		{
+			"@/core/components/ui/badge": { Badge: "Badge" },
+			"@/core/components/ui/button": { Button },
+			"@/core/components/ui/input": { Input: "Input" },
+			"@/core/components/ui/label": { Label: "Label" },
+			"../lib/certificate-period": certificatePeriods,
+		}
+	)
+	const group = automaticGroup("blocked", {
+		ready: false,
+		missingFacts: ["Actual EWT posting is missing."],
+		existingCertificateIds: [7],
+		recordedWithholdingAmount: "50.00",
+	})
+	group.prefill.formData.incomeRows[0].taxWithheld = ""
+	let opened
+	const props = {
+		direction: "sales",
+		year: "2026",
+		quarter: 4,
+		groups: [group],
+		warnings: [],
+		validPeriod: true,
+		loading: false,
+		refreshing: false,
+		busy: false,
+		error: null,
+		notice: null,
+		onPreview: value => {
+			opened = value
+		},
+	}
+	const tree = AutomaticPreparation(props)
+	assert.match(text(tree), /ATC WI010/)
+	assert.match(text(tree), /Oct 1000/)
+	assert.match(text(tree), /Recorded invoice withholding: 50.00.*not reconciled/)
+	assert.match(text(tree), /Tax withheld Needs source facts/)
+	assert.match(text(tree), /Missing source facts/)
+	assert.doesNotMatch(text(tree), /Existing certificate/)
+	assert.doesNotMatch(text(tree), /Tax withheld ₱0/)
+	const prepare = elements(
+		tree,
+		node => node.type === Button && text(node) === "Prepare all ready drafts (0)"
+	)[0]
+	assert.equal(prepare.props.disabled, true)
+	elements(
+		tree,
+		node => node.type === Button && text(node) === "Review filled form"
+	)[0].props.onClick()
+	assert.equal(opened, group)
+	const ready = AutomaticPreparation({
+		...props,
+		groups: [automaticGroup("matched", { recordedWithholdingAmount: "50.00" })],
+	})
+	assert.match(text(ready), /Ready to prepare/)
+	assert.match(text(ready), /Tax withheld ₱50\.00/)
+	assert.doesNotMatch(text(ready), /Recorded invoice withholding|not reconciled/)
+	for (const recordedWithholdingAmount of ["0.00", null]) {
+		const missing = AutomaticPreparation({
+			...props,
+			groups: [{ ...group, recordedWithholdingAmount }],
+		})
+		assert.doesNotMatch(text(missing), /Recorded invoice withholding|not reconciled/)
+	}
+})
+
+test("changing workspace during an automatic save stops the remaining party saves", async () => {
+	const pending = deferred()
+	const f = fixture({
+		autofillGroups: [automaticGroup("one"), automaticGroup("two", { source: sourceRows[1] })],
+		pendingSave: pending,
+	})
+	f.render()
+	await f.flush()
+	f.automatic().onPrepare()
+	await settle()
+	assert.equal(f.calls.save.length, 1)
+	f.setIdentity({ userId: "actor-b", companyId: "company-b" })
+	pending.resolve(saved())
+	await settle()
+	f.render()
+	assert.equal(f.calls.save.length, 1)
+	assert.equal(f.automatic().busy, false)
+	f.unmount()
+})
+
+test("viewers cannot prepare automatic drafts and saved existing certificates can be opened", async () => {
+	const viewer = fixture({ viewer: true })
+	viewer.render()
+	assert.equal(viewer.autofillQuery.enabled, false)
+	assert.equal(viewer.automatic(), undefined)
+	viewer.unmount()
+	const f = fixture({
+		records: [saved(7)],
+		autofillGroups: [automaticGroup("existing", { ready: false, existingCertificateIds: [7] })],
+	})
+	f.render()
+	f.automatic().onOpenExisting(7)
+	f.render()
+	await f.flush()
+	assert.equal(f.modal().open, true)
+	assert.equal(f.modal().internalNumber, "2307-sales-7-server")
+	assert.equal(f.calls.save.length, 0)
+	f.unmount()
+})
 
 test("Create opens a blank quarter modal without saving or fabricating certificate figures", async () => {
 	const f = fixture()
@@ -828,6 +1118,34 @@ function modalFixture(overrides = {}) {
 	}
 }
 
+test("automatic source previews keep draft saving and completed PDF downloads disabled", () => {
+	const form = completed()
+	form.incomeRows[0].taxWithheld = ""
+	const f = modalFixture({
+		previewOnly: true,
+		readOnly: true,
+		canWrite: false,
+		internalNumber: null,
+		form,
+	})
+	const tree = f.render()
+	const footer = elements(tree, node => node.type === "tfoot")[0]
+	assert.equal(text(elements(footer, node => node.type === "td")[4]), "—")
+	assert.match(text(tree), /Missing withholding facts stay blank/)
+	for (const label of ["Save draft", "Download PDF"]) {
+		const button = elements(tree, node => node.type === Button && text(node) === label)[0]
+		assert.equal(button.props.disabled, true)
+	}
+	assert.equal(
+		elements(
+			tree,
+			node =>
+				node.type === Button && /Mark reviewed|Finalize certificate|Record as/.test(text(node))
+		).length,
+		0
+	)
+})
+
 test("real modal tolerates invalid typed amounts and keeps a valid blank preview visible with an error", () => {
 	const form = completed()
 	form.incomeRows[0].taxWithheld = "-"
@@ -886,7 +1204,10 @@ test("2307 query caches are bound to actor, company, direction and selected quar
 		queryOptions: ({ input }) => ({ queryKey: ["orpc", "birForms", method, input] }),
 	})
 	const methods = Object.fromEntries(
-		["ewtList", "ewtGet", "ewtSources", "ewtBookLines"].map(method => [method, query(method)])
+		["ewtList", "ewtGet", "ewtSources", "ewtBookLines", "ewtAutofill"].map(method => [
+			method,
+			query(method),
+		])
 	)
 	const hooks = load("apps/web/features/bir-2307/api/use-bir-2307.ts", {
 		"@tanstack/react-query": {
@@ -907,12 +1228,20 @@ test("2307 query caches are bound to actor, company, direction and selected quar
 	assert.equal(a.enabled, true)
 	const booksA = hooks.useBir2307BookLines({ direction: "sales", year: 2026, quarter: 3 }, true)
 	assert.equal(booksA.enabled, true)
+	const autoA = hooks.useBir2307Autofill({ direction: "sales", year: 2026, quarter: 3 }, true)
+	const autoOtherQuarter = hooks.useBir2307Autofill(
+		{ direction: "sales", year: 2025, quarter: 2 },
+		true
+	)
+	assert.notEqual(JSON.stringify(autoA.queryKey), JSON.stringify(autoOtherQuarter.queryKey))
 	identity = { userId: "actor-b", companyId: "company-b" }
 	actor = "actor-b"
 	const other = hooks.useBir2307Sources({ direction: "sales", year: 2026, quarter: 3 }, true)
 	assert.notEqual(JSON.stringify(a.queryKey), JSON.stringify(other.queryKey))
 	const booksB = hooks.useBir2307BookLines({ direction: "sales", year: 2026, quarter: 3 }, true)
 	assert.notEqual(JSON.stringify(booksA.queryKey), JSON.stringify(booksB.queryKey))
+	const autoB = hooks.useBir2307Autofill({ direction: "sales", year: 2026, quarter: 3 }, true)
+	assert.notEqual(JSON.stringify(autoA.queryKey), JSON.stringify(autoB.queryKey))
 	actor = "stale-actor"
 	assert.equal(hooks.useBir2307List("sales").enabled, false)
 	identity = { userId: "actor-b", companyId: null }

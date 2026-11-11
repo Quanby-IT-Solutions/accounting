@@ -243,6 +243,8 @@ describe("merged expanded withholding integration", () => {
 	})
 	it("retains every live Form2307 API and current BIR-form permissions", () => {
 		for (const method of [
+			"ewtAutofill",
+			"ewtBookLines",
 			"ewtSources",
 			"ewtPrefill",
 			"ewtList",

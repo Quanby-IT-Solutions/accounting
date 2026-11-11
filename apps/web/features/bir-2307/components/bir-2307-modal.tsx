@@ -20,6 +20,7 @@ import { Textarea } from "@/core/components/ui/textarea"
 import {
 	BIR_2307_MAX_EVIDENCE_REFERENCE_LENGTH,
 	calculateBir2307Totals,
+	isBir2307RowEntered,
 	type Bir2307FormData,
 } from "@/app/(site)/(workspace)/accounting/bir-forms/2307-model"
 
@@ -38,6 +39,7 @@ type Props = {
 	quarter: number
 	prepared: boolean
 	sourceRefreshPending?: boolean
+	previewOnly?: boolean
 	financialRowsLocked?: boolean
 	readOnly: boolean
 	canWrite: boolean
@@ -140,9 +142,12 @@ export function Bir2307Modal(props: Props) {
 	}
 	function rows(key: "incomeRows" | "businessRows", title: string) {
 		const totals = safeTotals(form[key])
+		const enteredRows = form[key].filter(isBir2307RowEntered)
+		const unknown = (field: "firstMonth" | "secondMonth" | "thirdMonth" | "taxWithheld") =>
+			props.previewOnly && (!enteredRows.length || enteredRows.some(row => !row[field].trim()))
 		return (
 			<section className="min-w-0 space-y-3 border-t pt-4">
-				{props.financialRowsLocked && key === "incomeRows" ? (
+				{props.financialRowsLocked && !props.previewOnly && key === "incomeRows" ? (
 					<p className="text-muted-foreground text-xs">
 						Financial rows come from reviewed posted book lines. Change and regenerate the book
 						allocations above, or explicitly apply manual amounts before editing these rows.
@@ -162,8 +167,9 @@ export function Bir2307Modal(props: Props) {
 						</Button>
 					</div>
 					<p className="text-muted-foreground text-xs">
-						Enter the actual ATC, monthly income payments and tax withheld from supporting records.
-						No tax rate is inferred.
+						{props.previewOnly
+							? "Known values come from saved transactions. Missing withholding facts stay blank until the source records are completed."
+							: "Enter the actual ATC, monthly income payments and tax withheld from supporting records. No tax rate is inferred."}
 					</p>
 					<div className="overflow-x-auto rounded-lg border">
 						<table className="w-full min-w-[760px] text-left text-xs">
@@ -209,7 +215,10 @@ export function Bir2307Modal(props: Props) {
 											</td>
 										))}
 										<td className="p-3 text-right tabular-nums">
-											{money(safeTotals([row]).total)}
+											{props.previewOnly &&
+											[row.firstMonth, row.secondMonth, row.thirdMonth].some(value => !value.trim())
+												? "—"
+												: money(safeTotals([row]).total)}
 										</td>
 										<td className="p-1.5">
 											<Input
@@ -260,11 +269,23 @@ export function Bir2307Modal(props: Props) {
 									<th colSpan={2} className="p-3">
 										Section total
 									</th>
-									<td className="p-3 tabular-nums">{money(totals.firstMonth)}</td>
-									<td className="p-3 tabular-nums">{money(totals.secondMonth)}</td>
-									<td className="p-3 tabular-nums">{money(totals.thirdMonth)}</td>
-									<td className="p-3 tabular-nums">{money(totals.total)}</td>
-									<td className="p-3 tabular-nums">{money(totals.taxWithheld)}</td>
+									<td className="p-3 tabular-nums">
+										{unknown("firstMonth") ? "—" : money(totals.firstMonth)}
+									</td>
+									<td className="p-3 tabular-nums">
+										{unknown("secondMonth") ? "—" : money(totals.secondMonth)}
+									</td>
+									<td className="p-3 tabular-nums">
+										{unknown("thirdMonth") ? "—" : money(totals.thirdMonth)}
+									</td>
+									<td className="p-3 tabular-nums">
+										{unknown("firstMonth") || unknown("secondMonth") || unknown("thirdMonth")
+											? "—"
+											: money(totals.total)}
+									</td>
+									<td className="p-3 tabular-nums">
+										{unknown("taxWithheld") ? "—" : money(totals.taxWithheld)}
+									</td>
 									<td />
 								</tr>
 							</tfoot>
@@ -334,7 +355,9 @@ export function Bir2307Modal(props: Props) {
 						</div>
 						{readOnly ? (
 							<p className="text-muted-foreground text-sm">
-								This certificate is read-only. Its saved fields and source links are preserved.
+								{props.previewOnly
+									? "This preview shows saved transaction facts. No certificate has been saved."
+									: "This certificate is read-only. Its saved fields and source links are preserved."}
 							</p>
 						) : null}
 						<fieldset disabled={!prepared || busy || readOnly} className="min-w-0 space-y-5">
@@ -526,7 +549,13 @@ export function Bir2307Modal(props: Props) {
 					) : null}
 					<Button
 						type="button"
-						disabled={!prepared || busy || props.status === "voided" || props.sourceRefreshPending}
+						disabled={
+							!prepared ||
+							busy ||
+							props.status === "voided" ||
+							props.sourceRefreshPending ||
+							props.previewOnly
+						}
 						onClick={props.onDownload}
 					>
 						{busy ? "Working…" : readOnly ? "Download PDF" : "Save & download PDF"}

@@ -318,6 +318,34 @@ describe("manual and scanned invoice lines", () => {
 		expect(update).not.toHaveBeenCalled()
 	})
 
+	it("explains that balanced opening drafts must be applied before invoice posting", async () => {
+		const { service, tx } = postingFixture("sales_invoice", {
+			companyProfile: true,
+			chartOfAccounts: true,
+			taxConfiguration: true,
+			documentSeries: true,
+			openingTrialBalance: false,
+			productsServices: true,
+			customers: true,
+			usersRoles: true,
+		})
+		const insert = jest.spyOn(tx, "insert")
+		const update = jest.spyOn(tx, "update")
+		await expect(service.post(5)).rejects.toThrow(
+			"Save and apply the balanced Opening Trial Balance; a saved draft does not complete this step."
+		)
+		expect(await service.getInvoiceRow(5)).toMatchObject({ status: "draft" })
+		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+		expect(insert).not.toHaveBeenCalled()
+		expect(update).not.toHaveBeenCalled()
+	})
+
+	it("does not blame applied opening balances for other incomplete setup steps", async () => {
+		const { service } = postingFixture("sales_invoice", { openingTrialBalance: true })
+		await expect(service.post(5)).rejects.toThrow(/^Posting blocked: setup is incomplete\.$/)
+		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+	})
+
 	it("still blocks a configured company when the customer is blocked", async () => {
 		const { service } = postingFixture("sales_invoice", { companyMarkedComplete: true })
 		service.getCustomer.mockResolvedValue({ companyId: "company-a", arStatus: "blocked" })

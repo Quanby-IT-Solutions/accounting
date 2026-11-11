@@ -103,7 +103,10 @@ function fixture() {
 		if (sql.startsWith("SELECT id FROM companies")) return { rows: [{ id: query.params[0] }] }
 		if (sql.includes("FROM chart_of_accounts"))
 			return { rows: companyAccounts(query.params[0] as string) }
-		if (sql.startsWith("SELECT") && sql.includes("FROM gl_journal_entries")) {
+		if (
+			(sql.startsWith("SELECT") || sql.startsWith("WITH selected_opening")) &&
+			sql.includes("FROM gl_journal_entries")
+		) {
 			expect(sql).toContain("je.company_id =")
 			expect(sql).toContain("je.company_id IS NULL")
 			expect(sql).toContain("creator.id = je.created_by_id AND creator.company_id =")
@@ -111,21 +114,41 @@ function fixture() {
 				value => value === companyA || value === companyB
 			) as string
 			const entry = pickOpening(companyId)
-			if (sql.includes("JOIN gl_journal_entry_lines"))
+			if (sql.includes("JOIN gl_journal_entry_lines")) {
+				const saved = entry
+					? lines
+							.filter(line => line.entry_id === entry.id)
+							.map((line, index) => ({
+								entryId: entry.id,
+								status: entry.status,
+								savedAt: entry.updated_at,
+								accountCode:
+									finance.find(account => account.id === line.account_id)?.accountCode ??
+									`UNMAPPED-LINE-${line.id ?? index + 1}`,
+								debit: line.debit_amount,
+								credit: line.credit_amount,
+								notes: line.remarks ?? "",
+							}))
+					: []
 				return {
-					rows: entry
-						? lines
-								.filter(line => line.entry_id === entry.id)
-								.map(line => ({
-									accountCode: finance.find(account => account.id === line.account_id)?.accountCode,
-									debit: line.debit_amount,
-									credit: line.credit_amount,
-									notes: line.remarks,
-									savedAt: "2026-10-26",
-								}))
-						: [],
+					rows:
+						saved.length || !entry
+							? saved
+							: [{ entryId: null, status: entry.status, savedAt: entry.updated_at }],
 				}
-			return { rows: entry ? [{ id: entry.id, referenceNo: entry.reference_no }] : [] }
+			}
+			return {
+				rows: entry
+					? [
+							{
+								id: entry.id,
+								referenceNo: entry.reference_no,
+								status: entry.status,
+								savedAt: entry.updated_at,
+							},
+						]
+					: [],
+			}
 		}
 		if (sql.startsWith("INSERT INTO finance_chart_accounts")) {
 			expect(sql).toContain("ON CONFLICT (account_code) DO NOTHING")
@@ -187,6 +210,63 @@ function fixture() {
 }
 
 describe("company-owned opening balances", () => {
+	it("reports persisted Draft versus Posted independently of numerically balanced rows", async () => {
+		const { service, entries } = fixture()
+		await expect(
+			service.saveOpeningBalances({ ...balances, draft: true }, "actorA")
+		).resolves.toMatchObject({ status: "Draft" })
+		expect(await service.getOpeningBalances("actorA")).toMatchObject({
+			status: "Draft",
+			rows: [{ debit: "125.00" }, { credit: "125.00" }],
+		})
+		await expect(service.saveOpeningBalances(balances, "actorA")).resolves.toMatchObject({
+			status: "Posted",
+		})
+		expect((await service.getOpeningBalances("actorA")).status).toBe("Posted")
+		await service.saveOpeningBalances({ ...balances, draft: true }, "actorA")
+		expect((await service.getOpeningBalances("actorA")).status).toBe("Draft")
+		expect(entries).toHaveLength(1)
+	})
+	it("retains entry status and saved time for an empty saved draft", async () => {
+		const { service, entries, lines, queries } = fixture()
+		await expect(service.getOpeningBalances("actorA")).resolves.toMatchObject({
+			status: null,
+			savedAt: null,
+			rows: [],
+		})
+		await service.saveOpeningBalances({ draft: true, rows: [] }, "actorA")
+		expect(lines).toEqual([])
+		expect(await service.getOpeningBalances("actorA")).toMatchObject({
+			status: "Draft",
+			savedAt: entries[0]!.updated_at,
+			rows: [],
+		})
+		const read = queries.filter(query => query.sql.includes("WITH selected_opening"))
+		expect(read).toHaveLength(2)
+		expect(read[1]!.sql).toContain("LEFT JOIN gl_journal_entry_lines")
+		expect(read[1]!.sql).toContain('opening.status AS status, opening.updated_at AS "savedAt"')
+	})
+	it("keeps unmapped opening amounts visible rather than displaying a partial balance", async () => {
+		const { service, entries, lines } = fixture()
+		await service.saveOpeningBalances({ ...balances, draft: true }, "actorA")
+		lines.push({
+			id: 999,
+			entry_id: entries[0]!.id,
+			account_id: null,
+			debit_amount: "0.01",
+			credit_amount: "0.00",
+		})
+		const result = await service.getOpeningBalances("actorA")
+		expect(result.rows).toHaveLength(3)
+		expect(result.rows[2]).toMatchObject({
+			accountCode: "UNMAPPED-LINE-999",
+			debit: "0.01",
+			credit: "0.00",
+		})
+		await expect(service.saveOpeningBalances({ rows: result.rows }, "actorA")).rejects.toThrow(
+			"balanced"
+		)
+	})
 	it("uses distinct full hashes and company IDs for companies whose legacy prefixes collide", async () => {
 		const { service, entries, lines } = fixture()
 		const a = await service.saveOpeningBalances(balances, "actorA")
@@ -216,7 +296,11 @@ describe("company-owned opening balances", () => {
 			remarks: "Keep other company",
 		})
 		const preserved = structuredClone({ entry: entries[0], line: lines[0] })
-		expect((await service.getOpeningBalances("actorA")).rows).toEqual([])
+		expect(await service.getOpeningBalances("actorA")).toMatchObject({
+			rows: [],
+			status: null,
+			savedAt: null,
+		})
 		await service.saveOpeningBalances(balances, "actorA")
 		expect(entries[0]).toEqual(preserved.entry)
 		expect(lines[0]).toEqual(preserved.line)

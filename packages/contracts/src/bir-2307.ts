@@ -82,6 +82,7 @@ export const CwtBookAllocationSchema = z
 			.trim()
 			.regex(/^\d{1,14}(?:\.\d{1,2})?$/),
 		recognitionDate: z.string().refine(validDate, "Use a valid YYYY-MM-DD date."),
+		/** Mapping is verified; certificate review/receipt still requires its separate confirmation and lifecycle. */
 		confirmed: z.literal(true),
 	})
 	.strict()
@@ -105,6 +106,7 @@ export const CwtBookLineSchema = z.object({
 export type CwtBookLine = z.infer<typeof CwtBookLineSchema>
 export const CwtBookLinesSchema = z.object({ lines: z.array(CwtBookLineSchema) })
 export const CwtPrefillInputSchema = CwtPeriodSchema.extend({
+	automatic: z.boolean().optional(),
 	sourceIds: z.array(z.number().int().positive()).max(100).default([]),
 	bookAllocations: z.array(CwtBookAllocationSchema).max(100).default([]),
 })
@@ -159,6 +161,7 @@ export const CwtSourcesSchema = z.object({
 	warnings: z.array(z.string()),
 })
 export const CwtPrefillSchema = z.object({
+	automatic: z.boolean().optional(),
 	formData: CwtFormDataSchema,
 	sourceSnapshots: z.array(CwtSourceSchema),
 	bookAllocations: z.array(CwtBookAllocationSchema),
@@ -169,6 +172,22 @@ export const CwtPrefillSchema = z.object({
 	periodStart: z.string(),
 	periodEnd: z.string(),
 })
+export const CwtAutofillSchema = z.object({
+	groups: z.array(
+		z.object({
+			key: z.string(),
+			partyName: z.string(),
+			partyTin: z.string(),
+			recordedWithholdingAmount: z.string().nullable(),
+			ready: z.boolean(),
+			missingFacts: z.array(z.string()),
+			existingCertificateIds: z.array(z.number().int().positive()),
+			prefill: CwtPrefillSchema,
+		})
+	),
+	warnings: z.array(z.string()),
+})
+export type CwtAutofill = z.infer<typeof CwtAutofillSchema>
 export { aggregateCwtBookAllocations } from "./bir-2307-book.js"
 export function cwtPeriod(year: number, quarter: number) {
 	if (

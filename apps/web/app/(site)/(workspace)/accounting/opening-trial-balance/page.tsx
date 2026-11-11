@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import {
 	Add01Icon,
@@ -29,11 +29,18 @@ import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
+import { useRealtimeWorkspace } from "@/services/realtime/workspace-context"
 import {
 	ACCOUNTING_MODULES,
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
 import { ModulePagination } from "@/features/gam/components/module-primitives"
+import {
+	openingAmount,
+	openingAmountCents,
+	openingMoney,
+	openingTotals,
+} from "@/features/trial-balance/lib/opening-balance-state"
 
 import { SetupLoadingSkeleton } from "../components/setup-loading-skeleton"
 import { SetupOnboardingShell } from "../components/setup-module-page"
@@ -53,24 +60,40 @@ type OpeningBalanceRow = {
 	notes: string
 }
 
-function parseMoney(value: string | number | undefined) {
-	const parsed = Number(String(value ?? "").replace(/[^\d.-]/g, ""))
-	return Number.isFinite(parsed) ? parsed : 0
-}
-
 function formatCurrency(value: string | number | undefined) {
-	return `PHP ${parseMoney(value).toLocaleString("en-PH", {
-		minimumFractionDigits: 2,
-		maximumFractionDigits: 2,
-	})}`
+	const cents = openingAmountCents(value)
+	return cents === null ? "Invalid amount" : openingMoney(cents)
 }
 
 export default function OpeningTrialBalancePage() {
+	const { data: session } = authClient.useSession()
+	const workspace = useRealtimeWorkspace()
+	const sessionCompanyId = (session?.user as { companyId?: string | null } | undefined)?.companyId
+	return (
+		<ScopedOpeningTrialBalancePage
+			key={`${session?.user?.id}:${workspace?.companyId ?? sessionCompanyId ?? ""}`}
+		/>
+	)
+}
+
+function ScopedOpeningTrialBalancePage() {
 	const { data: session, isPending } = authClient.useSession()
+	const workspace = useRealtimeWorkspace()
+	const sessionCompanyId = (session?.user as { companyId?: string | null } | undefined)?.companyId
+	const scope = `${session?.user?.id}:${workspace?.companyId ?? sessionCompanyId ?? ""}`
+	const currentScope = useRef(scope)
+	currentScope.current = scope
+	const alive = useRef(true)
+	const requestRevision = useRef(0)
+	const loadController = useRef<AbortController | null>(null)
+	const saving = useRef(false)
 	const router = useRouter()
 	const isOnboarding = useSetupOnboardingMode()
 	const setupProgress = useSetupProgress()
 	const currentRole = extractAppRoleOrDefault(session?.user)
+	const user = session?.user as
+		{ isReadOnlyWorkspace?: boolean; workspaceRole?: string } | undefined
+	const readOnlyWorkspace = Boolean(user?.isReadOnlyWorkspace || user?.workspaceRole === "viewer")
 	const [rows, setRows] = useState<OpeningBalanceRow[]>([])
 	const [search, setSearch] = useState("")
 	const [normalFilter, setNormalFilter] = useState("All")
@@ -91,6 +114,9 @@ export default function OpeningTrialBalancePage() {
 	const currentPage = Math.min(page, totalPages)
 	const pageRows = filteredRows.slice((currentPage - 1) * pageSize, currentPage * pageSize)
 	const [savedAt, setSavedAt] = useState<string | null>(null)
+	const [savedStatus, setSavedStatus] = useState<"Draft" | "Posted" | null>(null)
+	const [loadedScope, setLoadedScope] = useState<string | null>(null)
+	const [notice, setNotice] = useState<string | null>(null)
 	const [finishError, setFinishError] = useState<string | null>(null)
 	const [isSaving, setIsSaving] = useState(false)
 	const [isFinishing, setIsFinishing] = useState(false)
@@ -104,31 +130,61 @@ export default function OpeningTrialBalancePage() {
 	useRealtimeRefresh(() => setRealtimeRevision(value => value + 1), {
 		enabled: !draft && !isSaving && !isFinishing,
 	})
+	function invalidateRead() {
+		requestRevision.current++
+		loadController.current?.abort()
+	}
+	const isCurrentScope = (source: string) => alive.current && currentScope.current === source
 	useEffect(() => {
-		if (isPending || !session?.user?.id) return
-		let cancelled = false
-		fetch("/api/accounting/opening-trial-balance")
+		alive.current = true
+		return () => {
+			alive.current = false
+			requestRevision.current++
+			loadController.current?.abort()
+		}
+	}, [])
+	useEffect(() => {
+		if (isPending || !session?.user?.id || draft || isSaving || isFinishing) return
+		const controller = new AbortController()
+		loadController.current = controller
+		const revision = ++requestRevision.current
+		const current = () =>
+			!controller.signal.aborted &&
+			revision === requestRevision.current &&
+			currentScope.current === scope
+		fetch("/api/accounting/opening-trial-balance", { cache: "no-store", signal: controller.signal })
 			.then(async response => {
 				const data = await response.json()
 				if (!response.ok)
 					throw new Error(data.error?.message || data.message || "Unable to load opening balances.")
-				if (!cancelled) {
+				if (current()) {
 					setAccounts(data.accounts)
 					setRows(data.rows)
 					setSavedAt(data.savedAt ? new Date(data.savedAt).toLocaleString("en-PH") : null)
+					setSavedStatus(data.status === "Draft" || data.status === "Posted" ? data.status : null)
+					setLoadedScope(scope)
 				}
 			})
 			.catch(error => {
-				if (!cancelled) setFinishError(error.message)
+				if (current()) {
+					setFinishError(error.message)
+					setRows([])
+					setAccounts([])
+					setSavedStatus(null)
+					setSavedAt(null)
+					setLoadedScope(scope)
+				}
 			})
 			.finally(() => {
-				if (!cancelled) setLoading(false)
+				if (current()) setLoading(false)
 			})
 		return () => {
-			cancelled = true
+			controller.abort()
 		}
-	}, [isPending, session?.user?.id, realtimeRevision])
+	}, [isPending, session?.user?.id, scope, realtimeRevision, draft, isSaving, isFinishing])
 	function openAdd() {
+		if (readOnlyWorkspace || saving.current) return
+		invalidateRead()
 		setEditing(false)
 		setModalError(null)
 		const account = accounts.find(
@@ -149,46 +205,47 @@ export default function OpeningTrialBalancePage() {
 		)
 	}
 	async function saveDraft() {
-		if (isSaving) return
+		if (readOnlyWorkspace || saving.current) return
 		if (!draft?.accountCode) {
 			setModalError("Select an account from your company chart of accounts.")
 			return
 		}
-		const debit = Number(draft.debit),
-			credit = Number(draft.credit)
-		if (
-			!Number.isFinite(debit) ||
-			!Number.isFinite(credit) ||
-			debit < 0 ||
-			credit < 0 ||
-			(debit > 0 && credit > 0) ||
-			debit + credit <= 0
-		) {
+		const debit = openingAmountCents(draft.debit),
+			credit = openingAmountCents(draft.credit)
+		if (debit === null || credit === null) {
+			setModalError(
+				"Enter valid amounts with no more than two decimal places and 14 digits before the decimal point."
+			)
+			return
+		}
+		if ((debit > 0n && credit > 0n) || debit + credit <= 0n) {
 			setModalError("Enter a positive amount on either debit or credit, not both.")
 			return
 		}
 		const nextRows = [
 			...rows.filter(row => row.accountCode !== draft.accountCode),
-			{ ...draft, debit: debit.toFixed(2), credit: credit.toFixed(2) },
+			{ ...draft, debit: openingAmount(debit), credit: openingAmount(credit) },
 		]
+		const source = scope
+		saving.current = true
+		invalidateRead()
 		setIsSaving(true)
 		try {
 			await saveOpeningBalances(nextRows, true)
+			if (!isCurrentScope(source)) return
 			setRows(nextRows)
 			setFinishError(null)
 			setDraft(null)
 		} catch (error) {
-			setModalError(error instanceof Error ? error.message : "Unable to save balance.")
+			if (isCurrentScope(source))
+				setModalError(error instanceof Error ? error.message : "Unable to save balance.")
 		} finally {
-			setIsSaving(false)
+			saving.current = false
+			if (isCurrentScope(source)) setIsSaving(false)
 		}
 	}
 
-	const totals = useMemo(() => {
-		const debit = rows.reduce((total, row) => total + parseMoney(row.debit), 0)
-		const credit = rows.reduce((total, row) => total + parseMoney(row.credit), 0)
-		return { debit, credit, variance: debit - credit }
-	}, [rows])
+	const totals = useMemo(() => openingTotals(rows), [rows])
 
 	const breadcrumbs = accountingModule
 		? [
@@ -203,11 +260,14 @@ export default function OpeningTrialBalancePage() {
 		: []
 
 	async function saveOpeningBalances(nextRows = rows, draftOnly = false) {
-		if (!draftOnly && Math.abs(totals.variance) >= 0.01) {
+		if (!draftOnly && !openingTotals(nextRows).canApply) {
 			throw new Error("Opening debit and credit totals must be balanced.")
 		}
 
+		const source = scope
 		if (!setupProgress.state.companyId) await setupProgress.skipStep("company")
+		if (!isCurrentScope(source))
+			throw new Error("The workspace changed. Reload opening balances before saving.")
 		const response = await fetch("/api/accounting/opening-trial-balance", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
@@ -216,6 +276,7 @@ export default function OpeningTrialBalancePage() {
 		const payload = (await response.json().catch(() => null)) as {
 			message?: string
 			error?: { message?: string }
+			status?: "Draft" | "Posted"
 		} | null
 
 		if (!response.ok) {
@@ -224,30 +285,72 @@ export default function OpeningTrialBalancePage() {
 			)
 		}
 
+		if (!isCurrentScope(source)) return
+		setSavedStatus(
+			payload?.status === "Posted" || payload?.status === "Draft" ? payload.status : null
+		)
 		setSavedAt(new Date().toLocaleString("en-PH"))
-		void setupProgress.refresh()
+		const readiness = await setupProgress.refresh().catch(() => null)
+		if (isCurrentScope(source))
+			setNotice(
+				draftOnly
+					? "Changes saved as a draft. Apply the balanced opening before it can satisfy invoice setup."
+					: readiness
+						? "Opening balances applied. Setup readiness has been refreshed."
+						: "Opening balances applied. Reload the workspace to refresh setup readiness."
+			)
+	}
+
+	async function applyOpening() {
+		if (readOnlyWorkspace || saving.current || !totals.canApply || draft) return
+		const source = scope
+		saving.current = true
+		invalidateRead()
+		setIsSaving(true)
+		setFinishError(null)
+		try {
+			await saveOpeningBalances(rows, false)
+			if (isCurrentScope(source)) router.refresh()
+		} catch (error) {
+			if (isCurrentScope(source))
+				setFinishError(error instanceof Error ? error.message : "Unable to apply opening balances.")
+		} finally {
+			saving.current = false
+			if (isCurrentScope(source)) setIsSaving(false)
+		}
 	}
 
 	async function removeBalance(code: string) {
-		if (isSaving) return
+		if (readOnlyWorkspace || saving.current) return
+		const source = scope
+		saving.current = true
+		invalidateRead()
 		setIsSaving(true)
 		setFinishError(null)
 		const nextRows = rows.filter(row => row.accountCode !== code)
 		try {
 			await saveOpeningBalances(nextRows, true)
+			if (!isCurrentScope(source)) return
 			setRows(nextRows)
 		} catch (error) {
-			setFinishError(error instanceof Error ? error.message : "Unable to remove balance.")
+			if (isCurrentScope(source))
+				setFinishError(error instanceof Error ? error.message : "Unable to remove balance.")
 		} finally {
-			setIsSaving(false)
+			saving.current = false
+			if (isCurrentScope(source)) setIsSaving(false)
 		}
 	}
 
 	async function handleFinishSetup() {
+		if (readOnlyWorkspace || saving.current || !totals.canApply) return
+		const source = scope
+		saving.current = true
+		invalidateRead()
 		setIsFinishing(true)
 		setFinishError(null)
 		try {
 			await saveOpeningBalances()
+			if (!isCurrentScope(source)) return
 			const response = await fetch("/api/v1/setup/finish-onboarding", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
@@ -258,6 +361,7 @@ export default function OpeningTrialBalancePage() {
 				missing?: string[]
 				redirectTo?: string
 			} | null
+			if (!isCurrentScope(source)) return
 			if (!response.ok) {
 				const missingItems = payload?.error?.details?.missing ?? payload?.missing ?? []
 				const missing = missingItems.length ? ` Missing: ${missingItems.join(", ")}.` : ""
@@ -269,17 +373,19 @@ export default function OpeningTrialBalancePage() {
 			router.push((payload?.redirectTo ?? "/dashboard") as never)
 			router.refresh()
 		} catch (error) {
-			setFinishError(
-				error instanceof Error ? error.message : "Unable to finish setup. Please try again."
-			)
+			if (isCurrentScope(source))
+				setFinishError(
+					error instanceof Error ? error.message : "Unable to finish setup. Please try again."
+				)
 		} finally {
-			setIsFinishing(false)
+			saving.current = false
+			if (isCurrentScope(source)) setIsFinishing(false)
 		}
 	}
 
 	if (!accountingModule) return null
 
-	if (isPending || loading) {
+	if (isPending || loading || loadedScope !== scope) {
 		return (
 			<SetupLoadingSkeleton
 				variant="opening"
@@ -311,7 +417,7 @@ export default function OpeningTrialBalancePage() {
 			size="sm"
 			className="w-full gap-1.5 sm:w-auto"
 			onClick={openAdd}
-			disabled={isSaving || isFinishing || !accounts.length}
+			disabled={readOnlyWorkspace || isSaving || isFinishing || !accounts.length}
 		>
 			<HugeiconsIcon icon={Add01Icon} className="size-4" />
 			Add Opening Balance
@@ -320,9 +426,11 @@ export default function OpeningTrialBalancePage() {
 
 	const balanceStatus = !rows.length
 		? "No balances entered"
-		: Math.abs(totals.variance) < 0.01
-			? "Balanced"
-			: "Unbalanced"
+		: !totals.valid
+			? "Invalid amounts"
+			: totals.variance === 0n
+				? "Balanced"
+				: "Unbalanced"
 
 	const openingBalanceBody = (
 		<>
@@ -334,19 +442,19 @@ export default function OpeningTrialBalancePage() {
 				>
 					<DirectorySummaryCard
 						label="Total Debits"
-						value={formatCurrency(totals.debit)}
+						value={totals.valid ? openingMoney(totals.debit) : "Invalid amount"}
 						valueClassName="text-lg sm:text-xl"
 					/>
 					<DirectorySummaryCard
 						label="Total Credits"
-						value={formatCurrency(totals.credit)}
+						value={totals.valid ? openingMoney(totals.credit) : "Invalid amount"}
 						valueClassName="text-lg sm:text-xl"
 					/>
 					<DirectorySummaryCard
 						label="Difference"
-						value={formatCurrency(totals.variance)}
+						value={totals.valid ? openingMoney(totals.variance) : "Invalid amount"}
 						valueClassName={
-							Math.abs(totals.variance) >= 0.01
+							!totals.valid || totals.variance !== 0n
 								? "text-lg text-red-600 sm:text-xl dark:text-red-400"
 								: "text-lg text-emerald-600 sm:text-xl dark:text-emerald-400"
 						}
@@ -358,17 +466,63 @@ export default function OpeningTrialBalancePage() {
 						variant={
 							!rows.length
 								? "outline"
-								: Math.abs(totals.variance) < 0.01
+								: totals.valid && totals.variance === 0n
 									? "default"
 									: "destructive"
 						}
 					>
 						{balanceStatus}
 					</Badge>
+					<Badge variant="outline">{savedStatus ? `Saved ${savedStatus}` : "Not applied"}</Badge>
 					{savedAt ? (
 						<span className="text-muted-foreground text-xs">Last saved {savedAt}</span>
 					) : null}
 				</div>
+				{savedStatus === "Draft" ? (
+					<p className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm">
+						These opening balances are saved as a draft. Balanced totals must also be applied before
+						invoice setup is ready.
+					</p>
+				) : null}
+				{notice ? (
+					<p role="status" className="text-muted-foreground text-sm">
+						{notice}
+					</p>
+				) : null}
+				{!isOnboarding ? (
+					<div className="flex flex-wrap items-center gap-3">
+						<Button
+							type="button"
+							variant="outline"
+							disabled={isSaving || isFinishing || Boolean(draft)}
+							onClick={() => {
+								setFinishError(null)
+								setNotice(null)
+								setRealtimeRevision(value => value + 1)
+							}}
+						>
+							Reload saved balances
+						</Button>
+						<Button
+							type="button"
+							onClick={applyOpening}
+							disabled={
+								readOnlyWorkspace ||
+								isSaving ||
+								isFinishing ||
+								!totals.canApply ||
+								Boolean(draft) ||
+								savedStatus === "Posted"
+							}
+						>
+							{isSaving ? "Saving…" : "Apply balanced opening"}
+						</Button>
+						<p className="text-muted-foreground text-xs">
+							Apply saves the complete balanced set as a posted opening entry. Editing saves a draft
+							until you apply again.
+						</p>
+					</div>
+				) : null}
 				<div className="flex flex-wrap items-center gap-2">
 					<div className="relative min-w-0 basis-full sm:min-w-52 sm:flex-1 sm:basis-auto">
 						<HugeiconsIcon
@@ -481,8 +635,9 @@ export default function OpeningTrialBalancePage() {
 													className="size-8 text-slate-400"
 													aria-label={`Edit ${row.accountCode}`}
 													title="Edit"
-													disabled={isSaving || isFinishing}
+													disabled={readOnlyWorkspace || isSaving || isFinishing}
 													onClick={() => {
+														invalidateRead()
 														setEditing(true)
 														setModalError(null)
 														setDraft({ ...row })
@@ -496,7 +651,7 @@ export default function OpeningTrialBalancePage() {
 													className="hover:text-destructive size-8 text-slate-400"
 													aria-label={`Remove ${row.accountCode}`}
 													title="Remove"
-													disabled={isSaving || isFinishing}
+													disabled={readOnlyWorkspace || isSaving || isFinishing}
 													onClick={() => removeBalance(row.accountCode)}
 												>
 													<HugeiconsIcon icon={Delete02Icon} className="size-4" />
@@ -590,7 +745,7 @@ export default function OpeningTrialBalancePage() {
 						<Button
 							type="button"
 							onClick={handleFinishSetup}
-							disabled={isSaving || isFinishing || Math.abs(totals.variance) >= 0.01}
+							disabled={readOnlyWorkspace || isSaving || isFinishing || !totals.canApply}
 						>
 							{isFinishing ? "Completing Setup..." : "Save and open workspace"}
 						</Button>
@@ -607,7 +762,7 @@ export default function OpeningTrialBalancePage() {
 						</DialogDescription>
 					</DialogHeader>
 					{draft ? (
-						<div className="space-y-4">
+						<fieldset disabled={isSaving || readOnlyWorkspace} className="space-y-4">
 							<div>
 								<Label htmlFor="opening-account">Account</Label>
 								<select
@@ -663,7 +818,7 @@ export default function OpeningTrialBalancePage() {
 									{modalError}
 								</p>
 							) : null}
-						</div>
+						</fieldset>
 					) : null}
 					<DialogFooter>
 						<Button variant="outline" disabled={isSaving} onClick={() => setDraft(null)}>
