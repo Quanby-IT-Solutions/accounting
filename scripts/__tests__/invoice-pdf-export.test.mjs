@@ -31,6 +31,11 @@ const previewSource = compile(
 const controllerSource = compile(
 	"apps/backend/src/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.controller.ts"
 )
+const apiErrors = { exports: {} }
+vm.runInNewContext(compile("apps/web/core/lib/api-error.ts"), {
+	module: apiErrors,
+	exports: apiErrors.exports,
+})
 const jsx = (type, props) => ({ type, props })
 const settle = async () => {
 	for (let i = 0; i < 20; i++) await Promise.resolve()
@@ -109,7 +114,7 @@ test("a successful draft PDF event returns the authorized invoice result", async
 	assert.deepEqual(calls, [[{ id: 3, mode: "pdf" }, "actor-a"]])
 })
 
-function previewFixture(onExport = async () => {}) {
+function previewFixture(onExport = async () => {}, fetchImpl) {
 	const states = [],
 		dependencies = [],
 		cleanups = [],
@@ -181,6 +186,7 @@ function previewFixture(onExport = async () => {}) {
 		},
 		fetch: async (url, options) => {
 			requests.push({ url, ...options })
+			if (fetchImpl) return fetchImpl(url, options)
 			return {
 				ok: true,
 				headers: { get: () => "application/pdf" },
@@ -193,8 +199,7 @@ function previewFixture(onExport = async () => {}) {
 			if (name === "@/core/components/ui/button") return { Button: "Button" }
 			if (name === "@/features/transaction-documents/components/stored-document-viewer")
 				return { StoredDocumentViewer: "StoredDocumentViewer" }
-			if (name === "@/core/lib/api-error")
-				return { getApiErrorMessage: (error, fallback) => error?.message ?? fallback }
+			if (name === "@/core/lib/api-error") return apiErrors.exports
 			if (name === "@/core/lib/utils") return { getApiUrl: () => "/api/v1" }
 			throw new Error(`Unexpected PDF import: ${name}`)
 		},
@@ -242,6 +247,13 @@ function previewFixture(onExport = async () => {}) {
 			render()
 			return result
 		},
+		retryPreview() {
+			const button = nodes(tree).find(node => node.type === "Button" && text(node) === "Retry")
+			assert.ok(button)
+			button.props.onClick()
+			render()
+			render()
+		},
 		unmount() {
 			for (const cleanup of cleanups) cleanup?.()
 		},
@@ -249,6 +261,69 @@ function previewFixture(onExport = async () => {}) {
 	render()
 	return f
 }
+
+for (const [status, message] of [
+	[503, "Invoice PDF rendering is temporarily unavailable. Please retry."],
+	[400, "Configure your company's invoice template before generating its PDF."],
+	[504, "Invoice PDF generation took too long. Please retry."],
+]) {
+	test(`PDF generation shows the wrapped ${status} reason and retry returns a ready PDF`, async () => {
+		let calls = 0
+		const f = previewFixture(undefined, async () =>
+			++calls === 1
+				? Response.json(
+						{
+							success: false,
+							error: {
+								message,
+								details: { executablePath: "/private/synthetic/chromium", stack: "private stack" },
+							},
+							request: { url: "https://private.invalid/internal-preview" },
+						},
+						{ status }
+					)
+				: new Response("%PDF-synthetic", { headers: { "content-type": "application/pdf" } })
+		)
+		await f.fireTimer(600)
+		assert.ok(f.text().includes(message))
+		assert.doesNotMatch(f.text(), /private|executablePath|stack|internal-preview/)
+		assert.equal(
+			nodes(f.tree).some(node => node.type === "iframe"),
+			false
+		)
+		const download = nodes(f.tree).find(
+			node => node.type === "Button" && text(node).includes("Download")
+		)
+		assert.equal(download.props.disabled, true)
+		f.retryPreview()
+		assert.equal(f.requests[0].signal.aborted, true)
+		await f.fireTimer(600)
+		assert.equal(f.requests.length, 2)
+		assert.doesNotMatch(f.text(), /temporarily unavailable|Configure your company|took too long/)
+		assert.ok(nodes(f.tree).some(node => node.type === "iframe"))
+		await f.download()
+		assert.equal(f.downloads.length, 1)
+		f.unmount()
+	})
+}
+
+test("PDF generation uses a useful fallback for malformed errors and generic server failures", async () => {
+	for (const response of [
+		Response.json(
+			{ message: "Internal server error", path: "/private/synthetic/chromium" },
+			{ status: 500 }
+		),
+		new Response("<html>private upstream failure</html>", { status: 502 }),
+		Response.json({ error: { details: { path: "/private/synthetic/chromium" } } }, { status: 503 }),
+	]) {
+		const f = previewFixture(undefined, async () => response)
+		await f.fireTimer(600)
+		assert.match(f.text(), /Unable to generate the invoice PDF\. Please retry\./)
+		assert.doesNotMatch(f.text(), /Internal server error|private|<html>/)
+		assert.ok(nodes(f.tree).some(node => node.type === "Button" && text(node) === "Retry"))
+		f.unmount()
+	}
+})
 
 test("PDF export records the event before downloading the exact preview bytes", async () => {
 	let recorded = false

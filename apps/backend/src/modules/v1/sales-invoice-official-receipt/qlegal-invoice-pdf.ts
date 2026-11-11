@@ -1,3 +1,4 @@
+import { Logger, ServiceUnavailableException } from "@nestjs/common"
 import { ConfigService } from "@nestjs/config"
 import { readFile } from "node:fs/promises"
 import { resolve } from "node:path"
@@ -22,6 +23,7 @@ import { runInvoicePdfJob } from "./invoice-pdf-job"
 
 type Invoice = V1Outputs["salesInvoices"]["get"]
 type Preview = V1Outputs["salesInvoices"]["preview"]
+const logger = new Logger("InvoicePdfRenderer")
 
 /** Same field mapping as the invoice detail preview. Totals are posted values. */
 export function qlegalReceiptPreview(invoice: Invoice, preview: Preview): ReceiptPreviewData {
@@ -246,11 +248,24 @@ export async function renderInvoicePdf(
 		signal?.throwIfAborted()
 		const html = await buildInvoicePdfHtml(receipt, template, signal)
 		signal?.throwIfAborted()
-		const browser = await chromium.launch({
-			timeout: 30000,
-			headless: true,
-			executablePath: process.env.INVOICE_PDF_CHROMIUM_EXECUTABLE_PATH || undefined,
-		})
+		let browser: Awaited<ReturnType<typeof chromium.launch>>
+		try {
+			browser = await chromium.launch({
+				timeout: 30000,
+				headless: true,
+				executablePath: process.env.INVOICE_PDF_CHROMIUM_EXECUTABLE_PATH || undefined,
+			})
+		} catch (cause) {
+			signal.throwIfAborted()
+			logger.error(
+				"Invoice PDF browser could not start. Run pnpm --filter @repo/backend exec playwright install chromium, or configure INVOICE_PDF_CHROMIUM_EXECUTABLE_PATH.",
+				cause instanceof Error ? cause.stack : String(cause)
+			)
+			throw new ServiceUnavailableException(
+				"Invoice PDF generation is temporarily unavailable. Please contact your administrator.",
+				{ cause }
+			)
+		}
 		let closing: Promise<void> | undefined
 		const closeBrowser = () => (closing ??= Promise.resolve(browser.close()).catch(() => {}))
 		const abort = () => {

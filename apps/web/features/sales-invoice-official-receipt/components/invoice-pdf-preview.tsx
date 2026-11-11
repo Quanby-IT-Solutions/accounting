@@ -92,7 +92,9 @@ export function CurrentInvoicePdfPreview({
 				)
 				if (!response.ok) {
 					const body = await response.json().catch(() => null)
-					throw new Error(body?.message || "Unable to generate the invoice PDF.")
+					const fallback = "Unable to generate the invoice PDF. Please retry."
+					const message = getApiErrorMessage(body, fallback)
+					throw new Error(message === "Internal server error" ? fallback : message)
 				}
 				if (!response.headers.get("content-type")?.includes("application/pdf"))
 					throw new Error("The server did not return a PDF.")

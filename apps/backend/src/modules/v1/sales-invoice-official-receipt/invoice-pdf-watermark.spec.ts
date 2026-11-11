@@ -1,3 +1,5 @@
+import { Logger, ServiceUnavailableException } from "@nestjs/common"
+import { readFile } from "node:fs/promises"
 import { chromium } from "playwright"
 
 import { DEFAULT_RECEIPT_TEMPLATE, type ReceiptPreviewData } from "@repo/contracts/receipt-template"
@@ -243,6 +245,74 @@ it("closes Chromium when the document job is cancelled", async () => {
 		renderInvoicePdf(receipt, DEFAULT_RECEIPT_TEMPLATE, controller.signal)
 	).rejects.toMatchObject({ name: "AbortError" })
 	expect(close).toHaveBeenCalled()
+})
+
+describe("invoice PDF browser availability", () => {
+	let logError: jest.SpyInstance
+	beforeEach(() => {
+		logError = jest.spyOn(Logger.prototype, "error").mockImplementation(() => {})
+	})
+	afterEach(() => logError.mockRestore())
+
+	it.each([
+		"browserType.launch: Executable doesn't exist at /private/local-browser/chrome-headless-shell",
+		"browserType.launch: spawn /private/local-browser/chromium EACCES",
+	])("returns a safe retryable response for a browser launch failure: %s", async message => {
+		const cause = new Error(message)
+		jest.mocked(chromium.launch).mockRejectedValueOnce(cause)
+		const failure = await renderInvoicePdf(receipt, DEFAULT_RECEIPT_TEMPLATE).catch(error => error)
+		expect(failure).toBeInstanceOf(ServiceUnavailableException)
+		expect(failure.getStatus()).toBe(503)
+		expect(failure.getResponse()).toMatchObject({
+			statusCode: 503,
+			message:
+				"Invoice PDF generation is temporarily unavailable. Please contact your administrator.",
+		})
+		expect(JSON.stringify(failure.getResponse())).not.toContain("/private/local-browser")
+		expect(failure.cause).toBe(cause)
+		expect(logError).toHaveBeenCalled()
+		const diagnostic = logError.mock.calls.flat().join(" ")
+		expect(diagnostic).toContain("playwright install chromium")
+		expect(diagnostic).toContain("INVOICE_PDF_CHROMIUM_EXECUTABLE_PATH")
+		expect(diagnostic).toContain(cause.stack)
+	})
+
+	it("preserves cancellation when Chromium rejects a launch after the request is aborted", async () => {
+		const controller = new AbortController()
+		const cancelled = new Error("Client disconnected")
+		jest.mocked(chromium.launch).mockImplementationOnce(async () => {
+			controller.abort(cancelled)
+			throw new Error("Browser launch interrupted")
+		})
+		await expect(
+			renderInvoicePdf(receipt, DEFAULT_RECEIPT_TEMPLATE, controller.signal)
+		).rejects.toBe(cancelled)
+		expect(logError).not.toHaveBeenCalled()
+	})
+
+	it("preserves template preparation failures before Chromium launches", async () => {
+		const failure = new Error("Invoice font could not be read")
+		jest.mocked(readFile).mockRejectedValueOnce(failure)
+		jest.mocked(chromium.launch).mockClear()
+		await expect(renderInvoicePdf(receipt, DEFAULT_RECEIPT_TEMPLATE)).rejects.toBe(failure)
+		expect(chromium.launch).not.toHaveBeenCalled()
+		expect(logError).not.toHaveBeenCalled()
+	})
+
+	it("preserves later rendering failures and still closes the browser", async () => {
+		const failure = new Error("Unable to render document page")
+		const close = jest.fn(async () => {})
+		const page = {
+			route: async () => {},
+			setContent: jest.fn().mockRejectedValue(failure),
+		}
+		jest
+			.mocked(chromium.launch)
+			.mockResolvedValueOnce({ newPage: async () => page, close } as never)
+		await expect(renderInvoicePdf(receipt, DEFAULT_RECEIPT_TEMPLATE)).rejects.toBe(failure)
+		expect(close).toHaveBeenCalledTimes(1)
+		expect(logError).not.toHaveBeenCalled()
+	})
 })
 
 describe("invoice PDF overall deadline", () => {
