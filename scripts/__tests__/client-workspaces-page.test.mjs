@@ -58,6 +58,7 @@ function fixture({
 	homeCompanyId = "home",
 	fail = false,
 	canEnter = true,
+	creationScope,
 } = {}) {
 	const slots = []
 	let index = 0
@@ -73,6 +74,7 @@ function fixture({
 			activeCompanyId: "home",
 			canCreate,
 			canManage,
+			creationScope,
 			firm: { id: "home", name: "Firm", enabled: true },
 			workspaces: homeCompanyId ? [home, { ...client, canEnter }] : [],
 			staff: [{ id: "staff-a", name: "Staff A", email: "staff@example.test" }],
@@ -376,4 +378,31 @@ test("firm managers only receive management controls for their home firm's manag
 	assert.equal(f.button("Staff access", row), undefined)
 	assert.equal(f.button("Archive", row), undefined)
 	assert.equal(f.queries.at(-1).enabled, false)
+})
+
+test("creation copy uses the server's firm scope even while staff are viewing another client", () => {
+	const f = fixture({ canManage: false, creationScope: "firm" })
+	f.context.identity.companyId = "client-b"
+	f.context.directory.activeCompanyId = "client-b"
+	f.context.directory.workspaces[1].role = "viewer"
+	f.render()
+	f.button("Add client workspace").props.onClick()
+	f.render()
+	assert.match(text(f.tree), /created under Firm/)
+	assert.match(text(f.tree), /company administrator can see and open it without a staff assignment/)
+	assert.equal(f.calls.length, 0)
+})
+
+test("standalone and older directory responses do not promise exclusive creator access", () => {
+	for (const creationScope of ["standalone", undefined]) {
+		const f = fixture({ homeCompanyId: null, canManage: false, creationScope })
+		f.render()
+		f.button("Add client workspace").props.onClick()
+		f.render()
+		assert.match(text(f.tree), /Create a separate set of books/)
+		assert.doesNotMatch(text(f.tree), /company administrator can see and open/)
+		assert.doesNotMatch(text(f.tree), /only you|private workspace|exclusive access/i)
+		if (creationScope === "standalone")
+			assert.match(text(f.tree), /You receive administrator access/)
+	}
 })

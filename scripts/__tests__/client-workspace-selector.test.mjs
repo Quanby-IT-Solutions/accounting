@@ -179,6 +179,28 @@ test("directory loading treats client creation as an explicit permission separat
 	}
 })
 
+test("creation scope copy is accepted only from explicit server metadata and does not change permissions", async () => {
+	for (const creationScope of ["firm", "standalone", undefined, null, true, "personal"]) {
+		const api = load(
+			"apps/web/features/client-workspaces/api/client-workspaces.ts",
+			{ "@/core/lib/api-error": { getApiErrorMessage: (_payload, fallback) => fallback } },
+			{
+				fetch: async () =>
+					Response.json(
+						directory("accountant", [client("a")], { creationScope, canManage: false })
+					),
+			}
+		)
+		const result = await api.loadClientWorkspaces()
+		assert.equal(
+			result.creationScope,
+			["firm", "standalone"].includes(creationScope) ? creationScope : undefined
+		)
+		assert.equal(result.canManage, false)
+		assert.equal(result.workspaces.length, 2)
+	}
+})
+
 function elements(tree, predicate) {
 	const found = []
 	function walk(node) {
@@ -423,6 +445,37 @@ test("workspace dialog opens explicitly with the current name and selecting the 
 	assert.equal(app.switches.length, 0)
 	assert.equal(app.find("Dialog")[0].props.open, false)
 	assert.equal(app.find("CommandInput")[0].props.value, "")
+})
+
+test("verified firm administration keeps every authorized managed client visible despite active-client staff roles", () => {
+	const data = directory(
+		"firm_admin",
+		[
+			client("a", { role: "viewer" }),
+			client("b", { role: null, canManage: false }),
+			client("c", { role: "accountant" }),
+		],
+		{ activeCompanyId: "a", staff: [] }
+	)
+	const app = picker({
+		directory: data,
+		identity: { userId: "company-superadmin", sessionId: "session", companyId: "a" },
+	})
+	app.render()
+	assert.match(app.find("DialogTrigger")[0].props.render.props["aria-label"], /Switch workspace/)
+	app.find("Dialog")[0].props.onOpenChange(true)
+	app.render()
+	assert.deepEqual(
+		app.find("CommandItem").map(option => option.props.value.split(" ")[0]),
+		["home", "a", "b", "c"]
+	)
+	assert.match(text(app.find("DialogDescription")[0]), /managed by your firm/)
+	assert.match(text(app.find("DialogContent")[0]), /Manage clients/)
+	app
+		.find("CommandItem")
+		.find(option => option.props.value.startsWith("b "))
+		.props.onSelect()
+	assert.deepEqual(app.switches, ["b"])
 })
 
 test("cancelled or failed workspace switches retain search and feedback inside the open dialog", async () => {

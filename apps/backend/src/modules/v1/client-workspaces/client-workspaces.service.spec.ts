@@ -104,13 +104,118 @@ function fixture(rows: unknown[][]) {
 	jest.mocked(requireHomeActor).mockResolvedValue(actor as never)
 	jest.mocked(resolveWorkspaceAccess).mockResolvedValue(access)
 	jest.mocked(resolveCompanyWorkspaceAccess).mockResolvedValue(access)
-	return { service: new ClientWorkspacesService(), db, writes, queries }
+	const service = new ClientWorkspacesService()
+	const originClients = jest.spyOn(service as any, "firmOriginClients").mockResolvedValue([])
+	return { service, db, writes, queries, originClients }
 }
 function filter(query: ReturnType<typeof selection>) {
 	return new PgDialect().sqlToQuery(query.where.mock.calls[0][0])
 }
 
 describe("separate client workspace administration", () => {
+	it("includes legacy proven firm-origin clients without extending assignment/archive ownership", async () => {
+		const origin = {
+			...client,
+			id: "staff-origin",
+			managingFirmCompanyId: null,
+			createdById: "staff",
+		}
+		const archived = { ...origin, id: "archived-origin", workspaceStatus: "archived" }
+		const { service, originClients } = fixture([[firm], [client], [], [], [], []])
+		originClients.mockResolvedValue([origin, archived])
+		const result = await service.list(actor.id, "session")
+		expect(result).toMatchObject({
+			canManage: true,
+			creationScope: "firm",
+			selectorPolicy: { mode: "firm_admin", activeClientCount: 2 },
+		})
+		expect(result.workspaces.find(workspace => workspace.id === origin.id)).toMatchObject({
+			role: "administrator",
+			canEnter: true,
+			canManage: false,
+		})
+		expect(result.workspaces.find(workspace => workspace.id === archived.id)).toMatchObject({
+			canEnter: false,
+			canManage: false,
+		})
+		expect(result.workspaces.find(workspace => workspace.id === client.id)?.canManage).toBe(true)
+	})
+	it("does not promote default-role viewers to firm-wide discovery or managed creation", async () => {
+		const { service, originClients } = fixture([[firm], [client], [], [], []])
+		jest.mocked(requireHomeActor).mockResolvedValue({ ...actor, isAdmin: false } as never)
+		const result = await service.list(actor.id, "session")
+		expect(originClients).not.toHaveBeenCalled()
+		expect(result).toMatchObject({ canManage: false, creationScope: "standalone" })
+		expect(result.workspaces.map(workspace => workspace.id)).toEqual([firm.id])
+	})
+	it.each([
+		{ ...firm, workspaceStatus: "archived" },
+		{ ...firm, managingFirmCompanyId: "another-firm" },
+		{ ...firm, workspaceType: "business" },
+	])("does not discover legacy origin clients outside an active root firm", async home => {
+		const { service, originClients } = fixture([[home], [], [], [], [], []])
+		await service.list(actor.id, "session")
+		expect(originClients).not.toHaveBeenCalled()
+	})
+	it("uses the same frozen creation proof in directory discovery as the resolver", async () => {
+		const { service, originClients, queries } = fixture([[]])
+		originClients.mockRestore()
+		await (service as any).firmOriginClients(firm)
+		const query = filter(queries[0]!)
+		expect(query.params).toEqual([firm.id])
+		expect(query.sql).toContain('workspace_origin.company_id="companies"."id"')
+		expect(query.sql).toContain('workspace_origin.user_id="companies"."created_by_id"')
+		expect(query.sql).toContain("workspace_origin.new_values ? 'managingFirmCompanyId'")
+		expect(query.sql).toContain(
+			"workspace_origin.new_values->'managingFirmCompanyId'='null'::jsonb"
+		)
+		expect(query.sql).not.toContain('"users"')
+	})
+	it.each(["accountant", "viewer"] as const)(
+		"uses fresh home-admin authority for all managed clients while the active client role is %s",
+		async activeRole => {
+			const clients = [client, { ...client, id: "client-b" }, { ...client, id: "client-c" }]
+			const { service, writes } = fixture([
+				[firm],
+				clients,
+				[],
+				[
+					{ companyId: "client-b", role: "viewer" },
+					{ companyId: "client-c", role: "accountant" },
+				],
+				[],
+				[],
+			])
+			jest.mocked(resolveWorkspaceAccess).mockResolvedValue({
+				...access,
+				role: activeRole === "viewer" ? "super_administrator" : "accountant",
+				workspaceRole: activeRole,
+				isAdmin: false,
+				isReadOnlyWorkspace: activeRole === "viewer",
+			})
+			const directory = await service.list(actor.id, "session")
+			expect(requireHomeActor).toHaveBeenCalledWith(actor.id)
+			expect(resolveWorkspaceAccess).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({ homeCompanyId: firm.id, homeIsAdmin: true })
+			)
+			expect(directory).toMatchObject({
+				canManage: true,
+				activeCompanyId: client.id,
+				selectorPolicy: { mode: "firm_admin", visible: true, activeClientCount: 3 },
+			})
+			expect(
+				directory.workspaces
+					.filter(workspace => !workspace.isHome)
+					.map(workspace => ({
+						id: workspace.id,
+						role: workspace.role,
+						canEnter: workspace.canEnter,
+					}))
+			).toEqual(clients.map(company => ({ id: company.id, role: "administrator", canEnter: true })))
+			expect(writes).toEqual([])
+		}
+	)
 	it("creates only a fresh client, its onboarding and explicit grant without reassigning the user", async () => {
 		const { service, writes } = fixture([[firm], [{ id: actor.id }], [firm]])
 		const result = await service.create(actor.id, { legalName: "Client A" })
@@ -137,7 +242,11 @@ describe("separate client workspace administration", () => {
 		"lets non-admin home role %s create only its own new-client grant",
 		async role => {
 			const current = { ...actor, role, isAdmin: false }
-			const { service, writes, db, queries } = fixture([[firm], [{ id: actor.id }]])
+			const { service, writes, db, queries } = fixture([
+				[firm],
+				[{ id: actor.id }],
+				...(role === "accountant" ? [[firm]] : []),
+			])
 			jest.mocked(requireHomeActor).mockResolvedValue(current as never)
 			const result = await service.create(actor.id, { legalName: "Own new client" })
 			expect(jest.mocked(requireHomeActor).mock.invocationCallOrder[0]).toBeLessThan(
@@ -146,7 +255,8 @@ describe("separate client workspace administration", () => {
 			expect(filter(queries[1]!).params).toEqual([actor.id, firm.id, role, false, false, false])
 			expect(filter(queries[1]!).sql).toContain('"users"."locked_at" is null')
 			expect(queries[1]!.for).toHaveBeenCalledWith("share")
-			expect(db.select).toHaveBeenCalledTimes(2)
+			expect(db.select).toHaveBeenCalledTimes(role === "accountant" ? 3 : 2)
+			if (role === "accountant") expect(queries[2]!.for).toHaveBeenCalledWith("update")
 			expect(writes.filter(write => write.table === companyWorkspaceMemberships)).toEqual([
 				expect.objectContaining({
 					operation: "insert",
@@ -162,8 +272,19 @@ describe("separate client workspace administration", () => {
 				writes.find(write => write.table === companies && write.operation === "insert")?.values
 			).toMatchObject({
 				id: result.companyId,
-				managingFirmCompanyId: null,
+				managingFirmCompanyId: role === "accountant" ? firm.id : null,
 				createdById: actor.id,
+			})
+			expect(writes.find(write => write.table === auditLogs)?.values).toMatchObject({
+				companyId: result.companyId,
+				userId: actor.id,
+				action: "create",
+				module: "client-workspaces",
+				entityId: result.companyId,
+				newValues: {
+					homeCompanyId: firm.id,
+					managingFirmCompanyId: role === "accountant" ? firm.id : null,
+				},
 			})
 			expect(
 				writes.some(
@@ -187,6 +308,62 @@ describe("separate client workspace administration", () => {
 		expect(writes.find(write => write.table === companies)?.values).toMatchObject({
 			managingFirmCompanyId: null,
 			createdById: actor.id,
+		})
+	})
+	it.each([
+		{ title: "no home", home: null },
+		{ title: "managed home", home: { ...firm, managingFirmCompanyId: "other-firm" } },
+		{ title: "archived home", home: { ...firm, workspaceStatus: "archived" } },
+	])("keeps accountant creation standalone for $title", async ({ home }) => {
+		const { service, writes } = fixture([...(home ? [[home]] : []), [{ id: actor.id }]])
+		jest.mocked(requireHomeActor).mockResolvedValue({
+			...actor,
+			role: "accountant",
+			isAdmin: false,
+			companyId: home ? firm.id : null,
+		} as never)
+		const result = await service.create(actor.id, { legalName: "New standalone client" })
+		expect(writes.find(write => write.table === companies)?.values).toMatchObject({
+			id: result.companyId,
+			managingFirmCompanyId: null,
+		})
+		expect(
+			writes.some(
+				write => write.operation === "update" || write.table === users || write.table === sessions
+			)
+		).toBe(false)
+	})
+	it.each([
+		null,
+		{ ...firm, workspaceStatus: "archived" },
+		{ ...firm, managingFirmCompanyId: "other-firm" },
+		{ ...firm, workspaceType: "business" },
+	])(
+		"rejects accountant managed creation if the locked home loses firm eligibility",
+		async lockedHome => {
+			const { service, writes } = fixture([
+				[firm],
+				[{ id: actor.id }],
+				lockedHome ? [lockedHome] : [],
+			])
+			jest
+				.mocked(requireHomeActor)
+				.mockResolvedValue({ ...actor, role: "accountant", isAdmin: false } as never)
+			await expect(service.create(actor.id, { legalName: "New client" })).rejects.toMatchObject({
+				status: 403,
+			})
+			expect(writes).toEqual([])
+		}
+	)
+	it("advertises firm creation for the raw accountant without granting firm administration", async () => {
+		const { service } = fixture([[firm], [], [], [], []])
+		jest
+			.mocked(requireHomeActor)
+			.mockResolvedValue({ ...actor, role: "accountant", isAdmin: false } as never)
+		expect(await service.list(actor.id, "session")).toMatchObject({
+			creationScope: "firm",
+			canManage: false,
+			staff: [],
 		})
 	})
 	it("preserves verified administrator conversion of a root business home into a firm", async () => {

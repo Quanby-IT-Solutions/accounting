@@ -48,6 +48,12 @@ export function ClientWorkspacesPage() {
 	const [notice, setNotice] = useState<string | null>(null)
 	const canCreate = directory?.canCreate === true
 	const canManage = directory?.canManage === true
+	const creationScopeMessage =
+		directory?.creationScope === "firm"
+			? `This client will be created under ${directory.firm?.name || "your company"}. Your company administrator can see and open it without a staff assignment.`
+			: directory?.creationScope === "standalone"
+				? "You receive administrator access to this separate client workspace."
+				: null
 	const members = useQuery({
 		queryKey: [
 			"client-workspace-members",
@@ -323,7 +329,7 @@ export function ClientWorkspacesPage() {
 						<DialogTitle>Add client workspace</DialogTitle>
 						<DialogDescription>
 							Create a separate set of books for this client. Complete its registration and
-							accounting setup after opening it.
+							accounting setup after opening it. {creationScopeMessage}
 						</DialogDescription>
 					</DialogHeader>
 					<form

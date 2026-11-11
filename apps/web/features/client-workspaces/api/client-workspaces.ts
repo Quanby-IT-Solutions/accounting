@@ -23,6 +23,7 @@ export type ClientWorkspaceDirectory = {
 	activeCompanyId: string | null
 	canCreate: boolean
 	canManage: boolean
+	creationScope?: "firm" | "standalone"
 	selectorPolicy: ClientWorkspaceSelectorPolicy
 	firm: { id: string; name: string; enabled: boolean } | null
 	workspaces: ClientWorkspace[]
@@ -68,6 +69,10 @@ export async function loadClientWorkspaces(signal?: AbortSignal) {
 	return {
 		...directory,
 		canCreate: directory.canCreate === true,
+		creationScope:
+			directory.creationScope === "firm" || directory.creationScope === "standalone"
+				? directory.creationScope
+				: undefined,
 		selectorPolicy:
 			policy &&
 			typeof policy.visible === "boolean" &&

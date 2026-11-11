@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm"
+import { sql, type SQLWrapper } from "drizzle-orm"
 
 import type { DBClient } from "./client.js"
 import type { users } from "./schema.js"
@@ -48,15 +48,40 @@ type AccessRow = {
 	homeId: string | null
 	homeType: string | null
 	homeStatus: string | null
+	homeFirmId: string | null
 	targetId: string | null
 	targetFirmId: string | null
 	targetCreatedById: string | null
 	targetType: string | null
 	targetStatus: string | null
 	membershipRole: string | null
+	targetHasFirmOrigin: boolean
 }
 
 type WorkspaceDatabase = Pick<DBClient, "execute">
+
+/** Match the server's frozen original firm, never the creator's current company affiliation. */
+export function firmOriginClientCondition(
+	company: {
+		id: SQLWrapper
+		createdById: SQLWrapper
+		managingFirmCompanyId: SQLWrapper
+		workspaceType: SQLWrapper
+	},
+	homeCompanyId: string | SQLWrapper
+) {
+	return sql`${company.managingFirmCompanyId} IS NULL AND ${company.workspaceType}='business'
+	 AND EXISTS (
+		SELECT 1 FROM audit_logs workspace_origin
+		WHERE workspace_origin.company_id=${company.id} AND workspace_origin.entity_id=${company.id}
+		 AND workspace_origin.user_id=${company.createdById}
+		 AND workspace_origin.action='create' AND workspace_origin.module='client-workspaces'
+		 AND workspace_origin.entity_name='Client workspace' AND workspace_origin.activity='Created a separate client workspace'
+		 AND workspace_origin.new_values->>'homeCompanyId'=${homeCompanyId}
+		 AND workspace_origin.new_values ? 'managingFirmCompanyId'
+		 AND workspace_origin.new_values->'managingFirmCompanyId'='null'::jsonb
+	 )`
+}
 
 async function resolveAccess(
 	db: WorkspaceDatabase,
@@ -86,10 +111,10 @@ async function resolveAccess(
 	const result = await db.execute(sql`
 		SELECT s.active_company_id AS "activeCompanyId", chosen.company_id AS "effectiveCompanyId", u.company_id AS "homeCompanyId",
 			u.role AS "homeRole", u."isAdmin" AS "homeIsAdmin", u.is_suspended AS "isSuspended", u.locked_at AS "lockedAt",
-			home.id AS "homeId", home.workspace_type AS "homeType", home.workspace_status AS "homeStatus",
+			home.id AS "homeId", home.workspace_type AS "homeType", home.workspace_status AS "homeStatus", home.managing_firm_company_id AS "homeFirmId",
 			target.id AS "targetId", target.managing_firm_company_id AS "targetFirmId", target.created_by_id AS "targetCreatedById",
 			target.workspace_type AS "targetType", target.workspace_status AS "targetStatus",
-			membership.role AS "membershipRole"
+			membership.role AS "membershipRole", (${firmOriginClientCondition({ id: sql`target.id`, createdById: sql`target.created_by_id`, managingFirmCompanyId: sql`target.managing_firm_company_id`, workspaceType: sql`target.workspace_type` }, sql`home.id`)}) AS "targetHasFirmOrigin"
 		FROM sessions s
 		JOIN users u ON u.id = s.user_id
 		LEFT JOIN companies home ON home.id = u.company_id
@@ -151,7 +176,8 @@ async function resolveAccess(
 		row.homeType !== "accounting_firm" ||
 		row.homeStatus !== "active" ||
 		row.targetId !== selectedCompanyId ||
-		row.targetFirmId !== row.homeCompanyId ||
+		(row.targetFirmId !== row.homeCompanyId &&
+			!(row.homeIsAdmin && row.homeFirmId === null && row.targetHasFirmOrigin)) ||
 		row.targetType !== "business" ||
 		row.targetStatus !== "active" ||
 		(!row.homeIsAdmin &&
