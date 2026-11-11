@@ -124,6 +124,7 @@ type InvForm = {
 	invoiceNo: string
 	invoiceDate: string
 	dueDate: string
+	purchaseOrderId: string
 	lines: InvoiceLineForm[]
 	notes: string
 }
@@ -136,6 +137,7 @@ const EMPTY_INV: InvForm = {
 	invoiceNo: "",
 	invoiceDate: new Date().toISOString().slice(0, 10),
 	dueDate: "",
+	purchaseOrderId: "",
 	lines: [
 		{
 			id: "line-1",
@@ -156,7 +158,13 @@ export default function PurchaseDocumentsWorkspace({
 	const isPurchaseOrder = documentKind === "purchase_order"
 	const { data: session, isPending } = authClient.useSession()
 	const user = session?.user as
-		| { isAdmin?: boolean; role?: string; workspaceRole?: string; isReadOnlyWorkspace?: boolean }
+		| {
+				isAdmin?: boolean
+				role?: string
+				workspaceRole?: string
+				isReadOnlyWorkspace?: boolean
+				branchId?: number | null
+		  }
 		| undefined
 	const canWrite = Boolean(
 		user &&
@@ -212,7 +220,12 @@ export default function PurchaseDocumentsWorkspace({
 	const [voucherForm, setVoucherForm] = useState<VoucherForm>(EMPTY_VOUCHER)
 	const voucherRequestReference = useRef("")
 
-	const posQuery = useApPurchaseOrdersQuery({ search: search.trim() || undefined }, isPurchaseOrder)
+	const posQuery = useApPurchaseOrdersQuery(
+		isPurchaseOrder
+			? { search: search.trim() || undefined }
+			: { supplierId: invForm.supplierId ? Number(invForm.supplierId) : undefined },
+		isPurchaseOrder || (isFormOpen && !isHistoricalInvoice && Boolean(invForm.supplierId))
+	)
 	const invoicesQuery = useApSupplierInvoicesQuery(
 		{ search: search.trim() || undefined },
 		!isPurchaseOrder
@@ -294,6 +307,19 @@ export default function PurchaseDocumentsWorkspace({
 	const vouchers = vouchersQuery.data ?? []
 	const suppliers = suppliersQuery.data ?? []
 	const selectedSupplier = suppliers.find(supplier => String(supplier.id) === invForm.supplierId)
+	const eligiblePurchaseOrders = pos.filter(
+		order =>
+			order.supplierId === Number(invForm.supplierId) &&
+			(order.branchId ?? null) === (user?.branchId ?? null) &&
+			["draft", "approved"].includes(order.status) &&
+			!order.hasLinkedInvoice &&
+			parseNumeric(order.amountPaid) === 0 &&
+			order.paymentStatus === "for_payment" &&
+			parseNumeric(order.balanceDue) > 0
+	)
+	const selectedPurchaseOrder = eligiblePurchaseOrders.find(
+		order => String(order.id) === invForm.purchaseOrderId
+	)
 	useEffect(() => {
 		if (!ocrSupplier) return
 		const matched = matchInvoiceOcrParty(
@@ -410,6 +436,17 @@ export default function PurchaseDocumentsWorkspace({
 			return
 		}
 		if (
+			!isPurchaseOrder &&
+			!isHistoricalInvoice &&
+			invForm.purchaseOrderId &&
+			(posQuery.isError || posQuery.isFetching || !selectedPurchaseOrder)
+		) {
+			setFormError(
+				"The selected purchase order is no longer available. Refresh its details or choose Direct purchase before saving."
+			)
+			return
+		}
+		if (
 			isHistoricalInvoice &&
 			(!invForm.invoiceDate || invForm.lines.some(line => !line.taxAmount.trim()))
 		) {
@@ -498,6 +535,9 @@ export default function PurchaseDocumentsWorkspace({
 						: undefined,
 					invoiceNo: invForm.invoiceNo.trim(),
 					invoiceDate: invForm.invoiceDate || undefined,
+					...(!isHistoricalInvoice && selectedPurchaseOrder
+						? { purchaseOrderId: selectedPurchaseOrder.id }
+						: {}),
 					...(isHistoricalInvoice ? { hasReceipt: Boolean(attachment) } : {}),
 					...(!isHistoricalInvoice
 						? {
@@ -586,6 +626,7 @@ export default function PurchaseDocumentsWorkspace({
 					}
 			return {
 				...base,
+				purchaseOrderId: "",
 				supplierId:
 					extracted.supplierName || extracted.supplierTin
 						? supplier
@@ -785,12 +826,15 @@ export default function PurchaseDocumentsWorkspace({
 									{ label: "Purchase Orders", value: pos.length },
 									{
 										label: "For Payment",
-										value: pos.filter(po => po.paymentStatus !== "paid").length,
+										value: pos.filter(po => !po.hasLinkedInvoice && po.paymentStatus !== "paid")
+											.length,
 									},
 									{
 										label: "Outstanding orders",
 										value: formatCurrency(
-											pos.reduce((sum, po) => sum + parseNumeric(po.balanceDue), 0)
+											pos
+												.filter(po => !po.hasLinkedInvoice)
+												.reduce((sum, po) => sum + parseNumeric(po.balanceDue), 0)
 										),
 									},
 								]
@@ -875,9 +919,13 @@ export default function PurchaseDocumentsWorkspace({
 													<td className="px-3 py-3 align-top">{formatCurrency(po.totalAmount)}</td>
 													<td className="px-3 py-3 align-top">
 														<span
-															className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(po.paymentStatus === "paid" ? "paid" : "pending")}`}
+															className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${chip(po.hasLinkedInvoice ? "invoiced" : po.paymentStatus === "paid" ? "paid" : "pending")}`}
 														>
-															{po.paymentStatus === "paid" ? "Paid" : "For Payment"}
+															{po.hasLinkedInvoice
+																? "Invoiced"
+																: po.paymentStatus === "paid"
+																	? "Paid"
+																	: "For Payment"}
 														</span>
 													</td>
 													<td className="px-3 py-3 align-top">
@@ -1206,6 +1254,7 @@ export default function PurchaseDocumentsWorkspace({
 											setInvForm(current => ({
 												...current,
 												historicalRecord: value === "historical",
+												purchaseOrderId: "",
 												historicalBuyerVatRegistrationType: "",
 												invoiceDate:
 													value === "historical" ? "" : new Date().toISOString().slice(0, 10),
@@ -1256,7 +1305,11 @@ export default function PurchaseDocumentsWorkspace({
 										<Select
 											value={invForm.supplierId}
 											onValueChange={value =>
-												setInvForm(current => ({ ...current, supplierId: value ?? "" }))
+												setInvForm(current => ({
+													...current,
+													supplierId: value ?? "",
+													purchaseOrderId: "",
+												}))
 											}
 										>
 											<SelectTrigger id="purchase-supplier-id" className="h-10 w-full">
@@ -1291,7 +1344,7 @@ export default function PurchaseDocumentsWorkspace({
 									</div>
 									<div className="space-y-2">
 										<Label htmlFor="purchase-invoice-no">
-											{isPurchaseOrder ? "Supplier reference (optional)" : "Purchase Invoice No."}
+											{isPurchaseOrder ? "PO reference (optional)" : "Purchase Invoice No."}
 										</Label>
 										<Input
 											id="purchase-invoice-no"
@@ -1314,6 +1367,54 @@ export default function PurchaseDocumentsWorkspace({
 											}
 										/>
 									</div>
+									{!isPurchaseOrder && !isHistoricalInvoice ? (
+										<div className="space-y-2 md:col-span-2">
+											<Label htmlFor="purchase-order-reference">Purchase order (optional)</Label>
+											<Select
+												value={invForm.purchaseOrderId || "direct"}
+												disabled={!invForm.supplierId || posQuery.isFetching || posQuery.isLoading}
+												onValueChange={value =>
+													setInvForm(current => ({
+														...current,
+														purchaseOrderId: !value || value === "direct" ? "" : value,
+													}))
+												}
+											>
+												<SelectTrigger id="purchase-order-reference" className="w-full">
+													<SelectValue>
+														{selectedPurchaseOrder
+															? `${selectedPurchaseOrder.poNo}${selectedPurchaseOrder.referenceNo ? ` · ${selectedPurchaseOrder.referenceNo}` : ""}`
+															: "Direct purchase"}
+													</SelectValue>
+												</SelectTrigger>
+												<SelectContent>
+													<SelectItem value="direct">Direct purchase</SelectItem>
+													{eligiblePurchaseOrders.map(order => (
+														<SelectItem key={order.id} value={String(order.id)}>
+															{order.poNo}
+															{order.referenceNo ? ` · ${order.referenceNo}` : ""}
+														</SelectItem>
+													))}
+												</SelectContent>
+											</Select>
+											<p className="text-muted-foreground text-xs">
+												Choose an unpaid, uninvoiced order for this supplier. Its reference will
+												appear in the Purchase Book Journal. Your invoice items stay as entered.
+											</p>
+											{posQuery.isError ? (
+												<p role="alert" className="text-destructive text-xs">
+													Order choices could not be loaded. Retry or save as a direct purchase.{" "}
+													<button
+														type="button"
+														className="underline"
+														onClick={() => void posQuery.refetch()}
+													>
+														Retry orders
+													</button>
+												</p>
+											) : null}
+										</div>
+									) : null}
 									{isPurchaseOrder ? (
 										<div className="space-y-2">
 											<Label htmlFor="purchase-due-date">Payment due date (optional)</Label>
@@ -1729,8 +1830,9 @@ export default function PurchaseDocumentsWorkspace({
 					<DialogHeader>
 						<DialogTitle>Purchase Order {viewPurchaseOrder?.poNo}</DialogTitle>
 						<DialogDescription>
-							Saved order details. Payments are recorded separately as supplier advances until an
-							invoice is received.
+							{viewPurchaseOrder?.hasLinkedInvoice
+								? "This order is invoiced. Payment is tracked on its linked purchase invoice."
+								: "Saved order details. Payments are recorded separately as supplier advances until an invoice is received."}
 						</DialogDescription>
 					</DialogHeader>
 					{purchaseOrderQuery.isLoading || purchaseOrderQuery.isFetching ? (
@@ -1751,7 +1853,7 @@ export default function PurchaseDocumentsWorkspace({
 							<dl className="grid gap-4 sm:grid-cols-2">
 								{[
 									["Supplier", viewPurchaseOrder.supplierName || "—"],
-									["Supplier reference", viewPurchaseOrder.referenceNo || "—"],
+									["PO reference", viewPurchaseOrder.referenceNo || "—"],
 									[
 										"Order date",
 										new Date(viewPurchaseOrder.poDate).toLocaleDateString("en-PH", {
@@ -1767,11 +1869,20 @@ export default function PurchaseDocumentsWorkspace({
 											: "—",
 									],
 									["Total", formatCurrency(viewPurchaseOrder.totalAmount)],
-									["Amount paid", formatCurrency(viewPurchaseOrder.amountPaid)],
-									["Outstanding", formatCurrency(viewPurchaseOrder.balanceDue)],
+									["Supplier advances", formatCurrency(viewPurchaseOrder.amountPaid)],
+									[
+										"Order balance",
+										viewPurchaseOrder.hasLinkedInvoice
+											? "Tracked on linked purchase invoice"
+											: formatCurrency(viewPurchaseOrder.balanceDue),
+									],
 									[
 										"Payment status",
-										viewPurchaseOrder.paymentStatus === "paid" ? "Paid" : "For Payment",
+										viewPurchaseOrder.hasLinkedInvoice
+											? "Invoiced"
+											: viewPurchaseOrder.paymentStatus === "paid"
+												? "Paid"
+												: "For Payment",
 									],
 								].map(([label, value]) => (
 									<div key={label}>
@@ -1823,7 +1934,9 @@ export default function PurchaseDocumentsWorkspace({
 							) : (
 								<p className="text-muted-foreground">No source document attached.</p>
 							)}
-							{canWrite && viewPurchaseOrder.paymentStatus !== "paid" ? (
+							{canWrite &&
+							!viewPurchaseOrder.hasLinkedInvoice &&
+							viewPurchaseOrder.paymentStatus !== "paid" ? (
 								<Button
 									type="button"
 									onClick={() =>

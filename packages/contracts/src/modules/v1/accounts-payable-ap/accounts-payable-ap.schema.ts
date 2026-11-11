@@ -46,6 +46,7 @@ export const ApPurchaseOrderSchema = z.object({
 	id: z.number().int().positive(),
 	branchId: z.number().int().positive().nullable(),
 	poNo: z.string(),
+	hasLinkedInvoice: z.boolean(),
 	referenceNo: z.string().nullable(),
 	supplierId: z.number().int().positive().nullable(),
 	supplierName: z.string().nullable(),

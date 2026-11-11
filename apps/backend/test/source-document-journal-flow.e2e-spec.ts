@@ -12,6 +12,7 @@ import {
 import { createDBClient, type PooledDBClient } from "@repo/db/client"
 import {
 	apSupplierInvoices,
+	apVouchers,
 	chartOfAccounts,
 	companies,
 	customers,
@@ -82,6 +83,7 @@ type Workspace = {
 const accountDefinitions = [
 	["1010", "Cash", "asset", "debit"],
 	["1020", "Bank", "asset", "debit"],
+	["1050", "Supplier Advances", "asset", "debit"],
 	["1100", "Accounts receivable", "asset", "debit"],
 	["1310", "Input VAT", "asset", "debit"],
 	["2110", "Accounts payable", "liability", "credit"],
@@ -462,36 +464,126 @@ isolatedDescribe("source documents and payments → journals (disposable Postgre
 		expect(await assertBalancedEntries()).toHaveLength(4)
 	})
 
-	it("purchase invoice and partial/full disbursements post once and reverse once", async () => {
+	it("PO creation/approval posts nothing; its paid invoice posts one purchase and one cash settlement with PO references", async () => {
+		const lines = [{ description: "Synthetic paper", quantity: 2, unitCost: 500, taxAmount: 120 }]
+		const order = await ap.createPurchaseOrder(
+			{
+				supplierId: workspace.supplierId,
+				poDate: "2026-10-21",
+				referenceNo: `SUPPLIER-ORDER-${randomUUID()}`,
+				lines,
+			},
+			workspace.actorId
+		)
+		expect(order.hasLinkedInvoice).toBe(false)
+		expect(Number(order.amountPaid)).toBe(0)
+		expect(Number(order.balanceDue)).toBe(1120)
+		expect(await companyEntries()).toHaveLength(0)
+		expect(await bookRows("purchases_book")).toHaveLength(0)
+		expect(await bookRows("cash_disbursements")).toHaveLength(0)
+		await ap.approvePurchaseOrder({ id: order.id }, workspace.actorId)
+		expect(await companyEntries()).toHaveLength(0)
+		expect(await bookRows("purchases_book")).toHaveLength(0)
+		expect(await bookRows("cash_disbursements")).toHaveLength(0)
+		const input = {
+			supplierId: workspace.supplierId,
+			purchaseOrderId: order.id,
+			invoiceNo: `PUR-${randomUUID()}`,
+			invoiceDate: "2026-10-21",
+			hasReceipt: true,
+			lines,
+			cashDisbursement: {
+				paymentMethod: "cash" as const,
+				paymentReference: "paid-purchase",
+				paidAt: "2026-10-21",
+			},
+		}
+		const invoice = await ap.createInvoice(input, workspace.actorId)
+		expect(invoice.postingStatus).toBe("posted")
+		expect(invoice.paymentStatus).toBe("paid")
+		expect(Number(invoice.amountPaid)).toBe(1120)
+		expect(Number(invoice.balanceDue)).toBe(0)
+		expect(invoice.bookRecordIds).toHaveLength(1)
+		expect((await ap.createInvoice(input, workspace.actorId)).id).toBe(invoice.id)
+		const purchases = await bookRows("purchases_book")
+		expect(purchases).toHaveLength(1)
+		const purchase = purchases[0]!
+		const expectedReference = {
+			purchaseOrderId: order.id,
+			purchaseOrderNo: order.poNo,
+			purchaseOrderReferenceNo: order.referenceNo,
+			referenceNo: `AP-${invoice.id}`,
+			invoiceNo: invoice.invoiceNo,
+			grossAmount: "1120.00",
+		}
+		expect(purchase).toMatchObject(expectedReference)
+		expect(await books.get(purchase.id, workspace.actorId)).toMatchObject(expectedReference)
+		expect(await bookRows("cash_disbursements")).toHaveLength(1)
+		expect((await ap.getPurchaseOrder(order.id, workspace.actorId)).hasLinkedInvoice).toBe(true)
+		await expect(
+			ap.createInvoice({ ...input, invoiceNo: `SECOND-${randomUUID()}` }, workspace.actorId)
+		).rejects.toThrow(/already has a supplier invoice/i)
+		await expect(
+			ap.createVoucher(
+				{ purchaseOrderId: order.id, amount: 1, paymentMethod: "cash", payImmediately: true },
+				workspace.actorId
+			)
+		).rejects.toThrow(/already has a supplier invoice/i)
+		expect(await bookRows("purchases_book")).toHaveLength(1)
+		expect(await bookRows("cash_disbursements")).toHaveLength(1)
+		expect(await assertBalancedEntries()).toHaveLength(2)
+	})
+
+	it("a direct paid purchase invoice keeps PO metadata empty and posts its settlement once", async () => {
 		const invoice = await ap.createInvoice(
 			{
 				supplierId: workspace.supplierId,
-				invoiceNo: `PUR-${randomUUID()}`,
+				invoiceNo: `DIRECT-${randomUUID()}`,
 				invoiceDate: "2026-10-21",
-				hasReceipt: true,
+				lines: [{ description: "Direct synthetic purchase", quantity: 1, unitCost: 100 }],
+				cashDisbursement: { paymentMethod: "cash", paidAt: "2026-10-21" },
+			},
+			workspace.actorId
+		)
+		const purchases = await bookRows("purchases_book")
+		expect(purchases).toHaveLength(1)
+		expect(purchases[0]).toMatchObject({
+			purchaseOrderId: null,
+			purchaseOrderNo: null,
+			purchaseOrderReferenceNo: null,
+			referenceNo: `AP-${invoice.id}`,
+		})
+		expect(await bookRows("cash_disbursements")).toHaveLength(1)
+		expect(await assertBalancedEntries()).toHaveLength(2)
+	})
+
+	it("manual PO advances post only cash disbursements and reverse once", async () => {
+		const order = await ap.createPurchaseOrder(
+			{
+				supplierId: workspace.supplierId,
+				poDate: "2026-10-21",
 				lines: [{ description: "Synthetic paper", quantity: 2, unitCost: 500, taxAmount: 120 }],
 			},
 			workspace.actorId
 		)
-		expect(invoice.postingStatus).toBe("posted")
-		expect(invoice.bookRecordIds).toHaveLength(1)
-		expect(await bookRows("purchases_book")).toHaveLength(1)
 		const first = await ap.createVoucher(
 			{
-				supplierInvoiceId: invoice.id,
+				purchaseOrderId: order.id,
 				amount: 120,
 				paymentMethod: "cash",
 				paymentReference: "purchase-first",
+				paidAt: "2026-10-21",
 				payImmediately: true,
 			},
 			workspace.actorId
 		)
 		const final = await ap.createVoucher(
 			{
-				supplierInvoiceId: invoice.id,
+				purchaseOrderId: order.id,
 				amount: 1000,
 				paymentMethod: "bank_transfer",
 				paymentReference: "purchase-final",
+				paidAt: "2026-10-21",
 				payImmediately: true,
 			},
 			workspace.actorId
@@ -500,10 +592,11 @@ isolatedDescribe("source documents and payments → journals (disposable Postgre
 			(
 				await ap.createVoucher(
 					{
-						supplierInvoiceId: invoice.id,
+						purchaseOrderId: order.id,
 						amount: 1000,
 						paymentMethod: "bank_transfer",
 						paymentReference: "purchase-final",
+						paidAt: "2026-10-21",
 						payImmediately: true,
 					},
 					workspace.actorId
@@ -512,13 +605,23 @@ isolatedDescribe("source documents and payments → journals (disposable Postgre
 		).toBe(final.id)
 		await ap.reverseVoucher({ id: first.id }, workspace.actorId)
 		await ap.reverseVoucher({ id: first.id }, workspace.actorId)
-		const updated = await ap.getInvoice(invoice.id, workspace.actorId)
+		const updated = await ap.getPurchaseOrder(order.id, workspace.actorId)
 		expect(Number(updated.amountPaid)).toBe(1000)
 		expect(Number(updated.balanceDue)).toBe(120)
 		const disbursements = await bookRows("cash_disbursements")
 		expect(disbursements).toHaveLength(3)
 		expect(disbursements.reduce((sum, row) => sum + Number(row.grossAmount), 0)).toBe(1000)
-		expect(await assertBalancedEntries()).toHaveLength(4)
+		expect(disbursements.every(row => row.invoiceNo === null && Number(row.vatAmount) === 0)).toBe(
+			true
+		)
+		expect(await bookRows("purchases_book")).toHaveLength(0)
+		expect(
+			await db
+				.select()
+				.from(apSupplierInvoices)
+				.where(eq(apSupplierInvoices.companyId, workspace.companyId))
+		).toHaveLength(0)
+		expect(await assertBalancedEntries()).toHaveLength(3)
 	})
 
 	it("concurrent collections cannot overpay the same invoice", async () => {
@@ -545,12 +648,11 @@ isolatedDescribe("source documents and payments → journals (disposable Postgre
 		expect(await assertBalancedEntries()).toHaveLength(2)
 	})
 
-	it("concurrent supplier payments cannot overpay the same payable", async () => {
-		const invoice = await ap.createInvoice(
+	it("concurrent supplier advances cannot overpay the same purchase order", async () => {
+		const order = await ap.createPurchaseOrder(
 			{
 				supplierId: workspace.supplierId,
-				invoiceNo: `CONCURRENT-${randomUUID()}`,
-				invoiceDate: "2026-10-21",
+				poDate: "2026-10-21",
 				lines: [{ description: "Synthetic item", quantity: 1, unitCost: 100 }],
 			},
 			workspace.actorId
@@ -559,10 +661,11 @@ isolatedDescribe("source documents and payments → journals (disposable Postgre
 			["ap-concurrent-one", "ap-concurrent-two"].map(paymentReference =>
 				ap.createVoucher(
 					{
-						supplierInvoiceId: invoice.id,
+						purchaseOrderId: order.id,
 						amount: 80,
 						paymentMethod: "cash",
 						paymentReference,
+						paidAt: "2026-10-21",
 						payImmediately: true,
 					},
 					workspace.actorId
@@ -571,9 +674,10 @@ isolatedDescribe("source documents and payments → journals (disposable Postgre
 		)
 		expect(attempts.filter(result => result.status === "fulfilled")).toHaveLength(1)
 		expect(attempts.filter(result => result.status === "rejected")).toHaveLength(1)
-		expect(Number((await ap.getInvoice(invoice.id, workspace.actorId)).balanceDue)).toBe(20)
+		expect(Number((await ap.getPurchaseOrder(order.id, workspace.actorId)).balanceDue)).toBe(20)
+		expect(await bookRows("purchases_book")).toHaveLength(0)
 		expect(await bookRows("cash_disbursements")).toHaveLength(1)
-		expect(await assertBalancedEntries()).toHaveLength(2)
+		expect(await assertBalancedEntries()).toHaveLength(1)
 	})
 
 	it("cash sales and collections on other invoices can post concurrently without shared-account deadlocks", async () => {
@@ -671,6 +775,7 @@ isolatedDescribe("source documents and payments → journals (disposable Postgre
 					invoiceNo: "CLOSED-PERIOD",
 					invoiceDate: "2026-10-21",
 					lines: [{ description: "Synthetic item", quantity: 1, unitCost: 100 }],
+					cashDisbursement: { paymentMethod: "cash", paidAt: "2026-10-21" },
 				},
 				workspace.actorId
 			)
@@ -683,6 +788,10 @@ isolatedDescribe("source documents and payments → journals (disposable Postgre
 		).toHaveLength(0)
 		expect(await companyEntries()).toHaveLength(0)
 		expect(await bookRows("purchases_book")).toHaveLength(0)
+		expect(await bookRows("cash_disbursements")).toHaveLength(0)
+		expect(
+			await db.select().from(apVouchers).where(eq(apVouchers.companyId, workspace.companyId))
+		).toHaveLength(0)
 	})
 
 	it("failed cash collection leaves a retryable draft with no posted sale, receipt or journal", async () => {
@@ -815,6 +924,11 @@ isolatedDescribe("source documents and payments → journals (disposable Postgre
 				invoiceDate: "2026-10-21",
 				hasReceipt: true,
 				lines: [{ description: "VAT E2E purchase", quantity: 1, unitCost: 50000, taxAmount: 6000 }],
+				cashDisbursement: {
+					paymentMethod: "cash",
+					paymentReference: "VAT-E2E-disbursement",
+					paidAt: "2026-10-21",
+				},
 			},
 			workspace.actorId
 		)
@@ -876,16 +990,19 @@ isolatedDescribe("source documents and payments → journals (disposable Postgre
 			},
 			workspace.actorId
 		)
-		await ap.createVoucher(
+		const purchaseSettlement = await ap.createVoucher(
 			{
 				supplierInvoiceId: purchase.id,
 				amount: 56000,
 				paymentMethod: "cash",
 				paymentReference: "VAT-E2E-disbursement",
+				paidAt: "2026-10-21",
 				payImmediately: true,
 			},
 			workspace.actorId
 		)
+		expect(purchaseSettlement.status).toBe("paid")
+		expect(await bookRows("cash_disbursements")).toHaveLength(1)
 		const refreshed = await bir.prefillForm({ formType: "2550Q", ...period }, workspace.actorId)
 		expect(refreshed.reportRun!.id).toBe(generated.reportRun!.id)
 		expect(refreshed.reportRun!.summary.sourceCount).toBe(2)

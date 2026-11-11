@@ -6,7 +6,11 @@ import {
 } from "@nestjs/common"
 import { PgDialect } from "drizzle-orm/pg-core"
 
-import { projectLooseleafDocument, projectLooseleafSalesSnapshot } from "@repo/contracts"
+import {
+	LOOSELEAF_BOOK_DEFINITIONS,
+	projectLooseleafDocument,
+	projectLooseleafSalesSnapshot,
+} from "@repo/contracts"
 import { createDBClient } from "@repo/db/client"
 
 import { LooseleafBooksService } from "./looseleaf-books.service"
@@ -667,6 +671,77 @@ describe("Purchases Book supplier invoice identity", () => {
 		sourceModule: "accounts-payable",
 		sourceRecordId: "41",
 	}
+	it("projects existing PO references in list/get without changing source references or purchase amounts", async () => {
+		const purchaseOrder = { id: 12, poNo: "PO-2026-000012", referenceNo: "Supplier order 83" }
+		for (const get of [false, true]) {
+			const { service, db } = fixture([
+				{ document: purchase, invoice: null, sourcePurchaseInvoiceId: 41, purchaseOrder },
+			])
+			const result = get
+				? await service.get(7, "actor")
+				: (await service.list({ journalKind: "purchases_book" }, "actor")).records[0]
+			expect(result).toMatchObject({
+				purchaseOrderId: 12,
+				purchaseOrderNo: "PO-2026-000012",
+				purchaseOrderReferenceNo: "Supplier order 83",
+				referenceNo: purchase.referenceNo,
+				invoiceNo: purchase.invoiceNo,
+				grossAmount: "1120.00",
+				...projectLooseleafDocument(purchase as never),
+			})
+			expect(db.select).toHaveBeenCalledTimes(3)
+			expect(db.insert).not.toHaveBeenCalled()
+			expect(db.update).not.toHaveBeenCalled()
+		}
+	})
+	it("matches PO references through exact company/branch invoice joins and makes both numbers searchable", async () => {
+		const { service, selections } = fixture()
+		await service.list({ journalKind: "purchases_book", search: "Supplier order 83" }, "actor")
+		const join = new PgDialect().sqlToQuery(selections[2]!.leftJoin.mock.calls[6][1])
+		expect(join.sql).toContain(
+			'"linked_purchase_order"."id" = "linked_purchase_invoice"."purchase_order_id"'
+		)
+		expect(join.sql).toContain(
+			'"linked_purchase_order"."company_id" = "looseleaf_source_documents"."company_id"'
+		)
+		expect(join.sql).toContain(
+			'"linked_purchase_order"."branch_id" IS NOT DISTINCT FROM "linked_purchase_invoice"."branch_id"'
+		)
+		const invoiceJoin = new PgDialect().sqlToQuery(selections[2]!.leftJoin.mock.calls[4][1])
+		expect(invoiceJoin.sql).toContain(
+			'"linked_purchase_invoice"."branch_id" IS NOT DISTINCT FROM "looseleaf_source_documents"."branch_id"'
+		)
+		const filter = new PgDialect().sqlToQuery(selections[2]!.where.mock.calls[0][0])
+		expect(filter.sql).toContain('"linked_purchase_order"."po_no" ilike')
+		expect(filter.sql).toContain('"linked_purchase_order"."reference_no" ilike')
+		expect(filter.params).toContain("%Supplier order 83%")
+	})
+	it.each([
+		{},
+		{ sourcePurchaseInvoiceId: 41, purchaseOrder: null },
+		{
+			sourcePurchaseInvoiceId: null,
+			purchaseOrder: { id: 12, poNo: "NO-GUESSED-PO", referenceNo: null },
+		},
+	])("leaves unresolved or direct purchase PO references empty: %j", async source => {
+		const { service } = fixture([{ document: purchase, invoice: null, ...source }])
+		expect(await service.get(7, "actor")).toMatchObject({
+			purchaseOrderId: null,
+			purchaseOrderNo: null,
+			purchaseOrderReferenceNo: null,
+		})
+	})
+	it("adds explicit PO reference export columns to Purchases Book without changing existing reference columns", () => {
+		const columns = LOOSELEAF_BOOK_DEFINITIONS["purchases-book-journal"].columns
+		expect(columns.map(column => column.key)).toEqual(
+			expect.arrayContaining(["referenceNo", "purchaseOrderNo", "purchaseOrderReferenceNo"])
+		)
+		expect(
+			LOOSELEAF_BOOK_DEFINITIONS["sales-book-journal"].columns.some(
+				column => column.key === "purchaseOrderNo"
+			)
+		).toBe(false)
+	})
 
 	it("resolves AP invoice primary keys and reversals only in the Purchases Book", async () => {
 		const { service, selections } = fixture()

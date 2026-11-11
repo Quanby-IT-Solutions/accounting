@@ -39,6 +39,7 @@ function load(path, imports = {}) {
 					name === "@/features/gam/components/module-primitives" ||
 					name === "./supplier-invoice-attachment-viewer" ||
 					name === "./payment-proof-attachment-viewer" ||
+					name === "./posted-account-cell" ||
 					name === "@/features/sales-invoice-official-receipt/components/invoice-pdf-preview"
 				)
 					return names
@@ -121,6 +122,9 @@ function purchase(id, purchaseInvoiceId, overrides = {}) {
 		sourceModule: "accounts-payable",
 		sourceRecordId: String(purchaseInvoiceId),
 		sourcePurchaseInvoiceId: purchaseInvoiceId,
+		purchaseOrderId: null,
+		purchaseOrderNo: null,
+		purchaseOrderReferenceNo: null,
 		invoiceNo: "SUPPLIER-SHARED-NUMBER",
 		referenceNo: `PI-${id}`,
 		...overrides,
@@ -415,6 +419,52 @@ test("Purchases View opens the uploaded supplier invoice for the exact selected 
 	}
 	assert.equal(page.writes.length, 0)
 	assert.equal(page.navigation.length, 0)
+})
+
+test("Purchase Book Journal shows its linked PO numbers in the table and read-only details", () => {
+	const linked = purchase(91, 701, {
+		purchaseOrderId: 20,
+		purchaseOrderNo: "PO-020",
+		purchaseOrderReferenceNo: "SUPPLIER-ORDER-020",
+	})
+	const page = mount([linked], "purchases-book-journal")
+	assert.match(page.text, /PO NO\./)
+	assert.match(page.text, /PO REFERENCE NO\./)
+	assert.match(page.text, /PO-020/)
+	assert.match(page.text, /SUPPLIER-ORDER-020/)
+	page.view(linked)
+	const descriptions = page.nodes.filter(node => node.type === "dt").map(text)
+	assert.ok(descriptions.includes("PO No."))
+	assert.ok(descriptions.includes("PO Reference No."))
+	assert.match(page.text, /PO-020/)
+	assert.match(page.text, /SUPPLIER-ORDER-020/)
+	assert.equal(page.writes.length, 0)
+	assert.equal(page.navigation.length, 0, "PBJ-only readers are not sent to a denied PO page")
+})
+
+test("direct purchase journal rows keep missing PO references as dashes", () => {
+	const direct = purchase(92, 702)
+	const page = mount([direct], "purchases-book-journal")
+	const tableRow = page.nodes.find(node => node.type === "TableRow" && node.key === direct.id)
+	const orderColumns = definitions.LOOSELEAF_BOOK_DEFINITIONS[
+		"purchases-book-journal"
+	].columns.filter(column => column.key.startsWith("purchaseOrder"))
+	assert.equal(orderColumns.length, 2)
+	const cells = nodes(tableRow).filter(node => node.type === "TableCell")
+	assert.ok(cells.filter(cell => text(cell) === "—").length >= 2)
+	page.view(direct)
+	for (const label of ["PO No.", "PO Reference No."]) {
+		const dt = page.nodes.find(node => node.type === "dt" && text(node) === label)
+		const group = page.nodes.find(
+			node =>
+				node.type === "div" &&
+				Array.isArray(node.props.children) &&
+				node.props.children.includes(dt)
+		)
+		assert.ok(group)
+		assert.equal(text(nodes(group).find(node => node.type === "dd")), "—")
+	}
+	assert.equal(page.writes.length, 0)
 })
 
 test("Purchases View does not infer an upload link from a source record, sales ID, or invoice number", () => {

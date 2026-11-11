@@ -214,7 +214,8 @@ async function mount(invoices = [], initialSearch = "", options = {}) {
 			},
 			"@/features/accounts-payable/api/use-accounts-payable-ap": api,
 			"@/features/gam/suppliers/api/use-suppliers": {
-				useSuppliersQuery: () => q([{ id: 1, name: "Source supplier", status: "Active" }]),
+				useSuppliersQuery: () =>
+					q(options.suppliers ?? [{ id: 1, name: "Source supplier", status: "Active" }]),
 			},
 			"@/features/accounts-payable/lib/purchase-invoice-ocr": {},
 			"@/features/source-document-ocr/lib/invoice-ocr-mapping": {
@@ -474,6 +475,7 @@ for (const withPaymentProof of [false, true]) {
 		assert.equal(page.uploads.length, 0)
 		assert.equal(page.proofUploads.length, Number(withPaymentProof))
 		const saved = page.creates[0]
+		assert.equal("purchaseOrderId" in saved, false, "direct purchases have no inferred order")
 		assert.equal(
 			"hasReceipt" in saved,
 			false,
@@ -606,4 +608,99 @@ test("viewers can inspect orders while creation is disabled", async () => {
 	assert.equal(page.button("Upload or scan source").props.disabled, true)
 	assert.equal(page.creates.length, 0)
 	assert.equal(page.poCreates.length, 0)
+})
+
+const eligibleOrder = {
+	id: 20,
+	poNo: "PO-020",
+	referenceNo: "SUPPLIER-ORDER-020",
+	supplierId: 1,
+	supplierName: "Source supplier",
+	branchId: null,
+	poDate: "2026-11-11",
+	dueDate: null,
+	status: "approved",
+	amountPaid: "0.00",
+	balanceDue: "1000.00",
+	totalAmount: "1000.00",
+	grossAmount: "1000.00",
+	taxAmount: "0.00",
+	paymentStatus: "for_payment",
+	hasLinkedInvoice: false,
+	lineCount: 0,
+	lines: [],
+	attachmentKey: null,
+}
+
+test("purchase invoices offer only eligible orders and preserve entered invoice items when linking", async () => {
+	const orders = [
+		eligibleOrder,
+		{ ...eligibleOrder, id: 21, amountPaid: "10.00" },
+		{ ...eligibleOrder, id: 22, hasLinkedInvoice: true },
+		{ ...eligibleOrder, id: 23, supplierId: 2 },
+		{ ...eligibleOrder, id: 24, branchId: 8 },
+		{ ...eligibleOrder, id: 25, status: "closed" },
+		{ ...eligibleOrder, id: 26, status: "cancelled" },
+		{ ...eligibleOrder, id: 27, paymentStatus: "paid" },
+		{ ...eligibleOrder, id: 28, balanceDue: "0.00" },
+	]
+	const page = await mount([], "", { orders })
+	await page.click("Add Purchase Invoice")
+	await fillPurchase(page)
+	const trigger = page.node("purchase-order-reference")
+	const select = page
+		.all()
+		.find(node => node.type === "Select" && nodes(node.props.children).includes(trigger))
+	assert.deepEqual(
+		nodes(select)
+			.filter(node => node.type === "SelectItem")
+			.map(node => node.props.value),
+		["direct", "20"]
+	)
+	await page.select("purchase-order-reference", "20")
+	assert.equal(page.node("purchase-description-line-1").props.value, "Source service")
+	assert.equal(page.node("purchase-unit-cost-line-1").props.value, "1000")
+	assert.match(text(page.node("purchase-order-reference")), /PO-020.*SUPPLIER-ORDER-020/)
+	await page.click("Create Paid Purchase Invoice")
+	assert.equal(page.creates[0].purchaseOrderId, 20)
+	assert.equal(page.creates[0].invoiceNo, "PI-042")
+	assert.equal(page.creates[0].lines[0].description, "Source service")
+})
+
+test("changing supplier clears an order link and stale invoiced orders cannot be submitted", async () => {
+	const order = { ...eligibleOrder }
+	const page = await mount([], "", {
+		orders: [order],
+		suppliers: [
+			{ id: 1, name: "Source supplier", status: "Active" },
+			{ id: 2, name: "Other supplier", status: "Active" },
+		],
+	})
+	await page.click("Add Purchase Invoice")
+	await fillPurchase(page)
+	await page.select("purchase-order-reference", "20")
+	await page.select("purchase-supplier-id", "2")
+	assert.equal(text(page.node("purchase-order-reference")), "Direct purchase")
+	await page.select("purchase-supplier-id", "1")
+	await page.select("purchase-order-reference", "20")
+	order.hasLinkedInvoice = true
+	await page.change("purchase-notes", "Source retained")
+	await page.click("Create Paid Purchase Invoice")
+	assert.equal(page.creates.length, 0)
+	assert.match(page.text(), /selected purchase order is no longer available/)
+	assert.equal(page.uploads.length, 0)
+})
+
+test("invoiced order details show invoice tracking and never offer another advance payment", async () => {
+	const order = { ...eligibleOrder, hasLinkedInvoice: true }
+	const page = await mount([], "", { documentKind: "purchase_order", orders: [order], view: 20 })
+	assert.match(page.text(), /Invoiced/)
+	assert.match(page.text(), /Tracked on linked purchase invoice/)
+	assert.match(page.text(), /Supplier advances/)
+	assert.ok(
+		!page.all().some(node => node.type === "Button" && text(node) === "Record payment in Payments")
+	)
+	const summary = page.all().find(node => node.type === "FinanceSummaryStrip")
+	assert.equal(summary.props.items.find(item => item.label === "For Payment").value, 0)
+	assert.match(summary.props.items.find(item => item.label === "Outstanding orders").value, /0\.00/)
 })

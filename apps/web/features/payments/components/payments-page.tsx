@@ -1431,7 +1431,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 									<dl className="grid gap-3 text-sm sm:grid-cols-2">
 										{[
 											["Supplier", viewOrder.supplierName || "Not recorded"],
-											["Supplier reference", viewOrder.referenceNo || "Not recorded"],
+											["PO reference", viewOrder.referenceNo || "Not recorded"],
 											["Order date", formatDateTime(viewOrder.poDate)],
 											["Due date", formatDateTime(viewOrder.dueDate)],
 											["Order total", formatCurrency(viewOrder.totalAmount)],

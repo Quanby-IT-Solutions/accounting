@@ -85,6 +85,8 @@ const BOOK_COLUMN_WIDTHS: Record<string, number> = {
 	partyName: 220,
 	partyAddress: 260,
 	invoiceNo: 180,
+	purchaseOrderNo: 180,
+	purchaseOrderReferenceNo: 220,
 	referenceNo: 220,
 	description: 280,
 	taxTreatment: 152,
@@ -423,7 +425,11 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 						id={`${kind}-search`}
 						search={search}
 						onSearchChange={setSearch}
-						placeholder="Name, TIN, invoice, or reference"
+						placeholder={
+							isPurchasesBook
+								? "Supplier, TIN, invoice, PO, or reference"
+								: "Name, TIN, invoice, or reference"
+						}
 						countLabel={`${records.length} records`}
 						onReset={
 							search || taxTreatment !== "all" || dateFrom || dateTo
@@ -836,6 +842,12 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 										["Customer / Vendor", selected.partyName],
 										["TIN", selected.partyTin ?? "—"],
 										["Invoice No.", selected.invoiceNo ?? "—"],
+										...(isPurchasesBook
+											? [
+													["PO No.", selected.purchaseOrderNo ?? "—"],
+													["PO Reference No.", selected.purchaseOrderReferenceNo ?? "—"],
+												]
+											: []),
 										...(supportsDocumentPreview ? [["Reference No.", selected.referenceNo]] : []),
 										["Tax Treatment", taxLabel(selected.taxTreatment)],
 										[

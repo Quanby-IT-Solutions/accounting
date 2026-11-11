@@ -24,6 +24,31 @@ Orders with advances cannot be linked to another automatically paid invoice;
 orders already linked to invoices cannot receive another advance. Reconcile
 supplier advances separately before recording a later supplier invoice.
 
+## Purchases Book Journal and order references
+
+| Action                                      | Purchases Book Journal | Cash Disbursements Journal                  |
+| ------------------------------------------- | ---------------------- | ------------------------------------------- |
+| Create a purchase order                     | No entry               | No entry                                    |
+| Record an order payment in Payments         | No entry               | Supplier advance for the actual amount paid |
+| Create a current purchase invoice           | One purchase entry     | Full invoice payment                        |
+| Post a reviewed historical purchase invoice | One purchase entry     | Payment recorded separately in Payments     |
+
+When creating a current invoice, optionally select an open order for the same
+supplier. The order must have no supplier advances or existing active invoice.
+The invoice's own number, date and items remain its source facts; selecting an
+order does not replace them or create another journal entry.
+
+The Purchases Book displays the linked order number and its supplier reference
+alongside the existing journal reference. Those fields are also searchable and
+shown in journal details. The TXT export includes labeled order references in
+the description while preserving its existing column layout. Direct purchases
+without an order show no order reference. References are derived from verified
+company and branch links, including original entries and their reversals.
+
+An invoiced order is marked Invoiced in the order workspace. Its payment is
+tracked through the invoice; it is no longer offered for a separate supplier
+advance payment.
+
 ## Deployment
 
 Apply `packages/db/src/migrations/20261111120000_ap_purchase_order_payments.sql`

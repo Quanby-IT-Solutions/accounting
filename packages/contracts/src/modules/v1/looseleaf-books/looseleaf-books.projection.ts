@@ -9,10 +9,7 @@ export const looseleafBookKinds = [
 export type LooseleafBookKind = (typeof looseleafBookKinds)[number]
 export type LooseleafDocumentType = "sale" | "purchase"
 export type LooseleafJournalKind =
-	| "sales_book"
-	| "cash_receipts"
-	| "purchases_book"
-	| "cash_disbursements"
+	"sales_book" | "cash_receipts" | "purchases_book" | "cash_disbursements"
 export type LooseleafTaxTreatment = "vatable" | "tax_exempt" | "zero_rated"
 
 export type LooseleafProjectionInput = {
@@ -175,6 +172,8 @@ export const LOOSELEAF_BOOK_DEFINITIONS: Record<LooseleafBookKind, LooseleafBook
 			{ key: "partyName", label: "VENDOR NAME" },
 			{ key: "partyAddress", label: "VENDOR ADDRESS" },
 			{ key: "referenceNo", label: "REFERENCE NO." },
+			{ key: "purchaseOrderNo", label: "PO NO." },
+			{ key: "purchaseOrderReferenceNo", label: "PO REFERENCE NO." },
 			{ key: "description", label: "DESCRIPTION" },
 			{ key: "vatableAmount", label: "VATABLE PURCHASES", format: "currency" },
 			{ key: "taxExemptAmount", label: "VAT EXEMPT PURCHASES", format: "currency" },

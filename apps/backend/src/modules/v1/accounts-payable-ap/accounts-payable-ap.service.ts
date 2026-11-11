@@ -453,6 +453,7 @@ export class AccountsPayableService {
 					throw new BadRequestException(
 						"This purchase order has supplier advances. Reconcile those advances before recording its supplier invoice; another automatic cash payment would duplicate the disbursement."
 					)
+				await this.assertUninvoicedOrder(tx, order)
 			}
 			await this.assertNoDuplicateInvoice(supplier.id, input.invoiceNo.trim(), companyId, tx)
 			const [inv] = await tx
@@ -2050,6 +2051,27 @@ export class AccountsPayableService {
 	private async hydratePos(rows: PoRow[]): Promise<PoOutput[]> {
 		if (rows.length === 0) return []
 		const supplierMap = await this.supplierMap(rows)
+		const linkedInvoices = await this.db
+			.select({ purchaseOrderId: apSupplierInvoices.purchaseOrderId })
+			.from(apSupplierInvoices)
+			.innerJoin(
+				apPurchaseOrders,
+				and(
+					eq(apPurchaseOrders.id, apSupplierInvoices.purchaseOrderId),
+					eq(apPurchaseOrders.companyId, apSupplierInvoices.companyId),
+					sql`${apPurchaseOrders.branchId} IS NOT DISTINCT FROM ${apSupplierInvoices.branchId}`
+				)
+			)
+			.where(
+				and(
+					inArray(
+						apPurchaseOrders.id,
+						rows.map(row => row.id)
+					),
+					ne(apSupplierInvoices.approvalStatus, "cancelled")
+				)
+			)
+		const invoicedOrders = new Set(linkedInvoices.map(row => row.purchaseOrderId))
 		const lineRows = await this.db
 			.select()
 			.from(apPurchaseOrderLines)
@@ -2084,6 +2106,7 @@ export class AccountsPayableService {
 				id: row.id,
 				branchId: row.branchId,
 				poNo: row.poNo,
+				hasLinkedInvoice: invoicedOrders.has(row.id),
 				referenceNo: row.referenceNo ?? null,
 				supplierId: row.supplierId,
 				supplierName: supplier?.name ?? null,

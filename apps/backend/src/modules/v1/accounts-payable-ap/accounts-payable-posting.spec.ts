@@ -16,6 +16,7 @@ function transactionFixture(rows: Record<string, any[]> = {}) {
 	const committed: Write[] = []
 	const locks: string[] = []
 	const conditions: Array<{ table: string; condition: unknown }> = []
+	const joins: Array<{ table: string; condition: unknown }> = []
 	let sequence = 40
 	const tx: any = {
 		execute: jest.fn().mockResolvedValue([]),
@@ -24,7 +25,10 @@ function transactionFixture(rows: Record<string, any[]> = {}) {
 				const name = getTableName(table)
 				const result = rows[name] ?? []
 				const query: any = {
-					innerJoin: () => query,
+					innerJoin: (_table: unknown, condition: unknown) => {
+						joins.push({ table: name, condition })
+						return query
+					},
 					where: (condition: unknown) => {
 						conditions.push({ table: name, condition })
 						return query
@@ -72,7 +76,7 @@ function transactionFixture(rows: Record<string, any[]> = {}) {
 			}
 		}),
 	}
-	return { tx, db, pending, committed, locks, conditions }
+	return { tx, db, pending, committed, locks, conditions, joins }
 }
 
 const baseInvoice = {
@@ -174,6 +178,79 @@ const sourceInput = {
 }
 
 describe("paid purchase invoices and independent purchase-order advances", () => {
+	it("returns the identical paid invoice linked to a PO before rejecting another PO invoice", async () => {
+		const invoice = {
+			...baseInvoice,
+			invoiceNo: sourceInput.invoiceNo,
+			purchaseOrderId: 12,
+			historicalRecord: false,
+			paymentStatus: "paid",
+			amountPaid: "1120.00",
+			balanceDue: "0.00",
+			hasReceipt: true,
+			notes: null,
+			dueDate: null,
+		}
+		const fixture = transactionFixture({
+			purchase_invoice: [invoice],
+			purchase_invoice_line: sourceInput.lines,
+			ap_vouchers: [{ ...baseVoucher, status: "paid", amount: "1120.00", paymentReference: null }],
+		})
+		const target = service(fixture)
+		target.matchPurchaseOrder = jest
+			.fn()
+			.mockResolvedValue({ matchedPoLineIds: [1], discrepancyStatus: "none", notes: null })
+		target.assertUninvoicedOrder = jest
+			.fn()
+			.mockRejectedValue(new Error("Should not reject saved invoice retry"))
+		await expect(
+			target.createInvoice({ ...sourceInput, purchaseOrderId: 12 }, "actor-a")
+		).resolves.toEqual({ id: 7 })
+		expect(target.assertUninvoicedOrder).not.toHaveBeenCalled()
+		expect(fixture.committed).toEqual([])
+		expect(target.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+	})
+	it("marks orders with any same-company/branch noncancelled invoice as ineligible for another invoice", async () => {
+		const fixture = transactionFixture({ purchase_invoice: [{ purchaseOrderId: 12 }] })
+		const target = service(fixture)
+		target.db = fixture.tx
+		target.supplierMap = jest.fn().mockResolvedValue(new Map())
+		const rows = await target.hydratePos([
+			{ ...baseOrder, createdAt: new Date() },
+			{ ...baseOrder, id: 13, createdAt: new Date() },
+		])
+		expect(rows.map((row: any) => [row.id, row.hasLinkedInvoice])).toEqual([
+			[12, true],
+			[13, false],
+		])
+		const filter = new PgDialect().sqlToQuery(fixture.conditions[0]!.condition as never)
+		expect(filter.params).toEqual(expect.arrayContaining([12, 13, "cancelled"]))
+		const join = new PgDialect().sqlToQuery(fixture.joins[0]!.condition as never)
+		expect(join.sql).toContain(
+			'"ap_purchase_orders"."company_id" = "purchase_invoice"."company_id"'
+		)
+		expect(join.sql).toContain(
+			'"ap_purchase_orders"."branch_id" IS NOT DISTINCT FROM "purchase_invoice"."branch_id"'
+		)
+	})
+	it("rejects a second linked invoice while holding the PO lock without another purchase or cash posting", async () => {
+		const fixture = transactionFixture({ ap_purchase_orders: [baseOrder] })
+		const target = service(fixture)
+		target.matchPurchaseOrder = jest
+			.fn()
+			.mockResolvedValue({ matchedPoLineIds: [1], discrepancyStatus: "none", notes: null })
+		target.assertUninvoicedOrder = jest
+			.fn()
+			.mockRejectedValue(
+				new BadRequestException("This purchase order already has a supplier invoice.")
+			)
+		await expect(
+			target.createInvoice({ ...sourceInput, purchaseOrderId: 12 }, "actor-a")
+		).rejects.toThrow("already has a supplier invoice")
+		expect(fixture.locks).toContain("ap_purchase_orders:update")
+		expect(fixture.committed).toEqual([])
+		expect(target.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+	})
 	it("posts and pays a current invoice without an optional document and saves honest null attachment metadata", async () => {
 		const fixture = transactionFixture()
 		const target = service(fixture)

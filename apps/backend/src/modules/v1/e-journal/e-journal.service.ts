@@ -1,10 +1,25 @@
 import { BadRequestException, Injectable } from "@nestjs/common"
-import { and, asc, desc, eq, exists, gte, inArray, lte, sql } from "drizzle-orm"
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	exists,
+	getTableColumns,
+	gte,
+	inArray,
+	lte,
+	sql,
+	type SQLWrapper,
+} from "drizzle-orm"
+import { alias } from "drizzle-orm/pg-core"
 
 import { toAppRole } from "@repo/contracts"
 import { createDBClient } from "@repo/db/client"
 import {
 	adjustmentDocuments,
+	apPurchaseOrders,
+	apSupplierInvoices,
 	auditLogs,
 	branches,
 	companies,
@@ -174,10 +189,55 @@ export class EJournalService {
 			invoice => invoice.status !== "draft" && invoice.status !== "cancelled"
 		)
 		const invoiceIds = includedInvoices.map(invoice => invoice.id)
+		const originalBook = alias(looseleafSourceDocuments, "export_original_purchase_book")
+		const sourcePurchase = alias(apSupplierInvoices, "export_purchase_invoice")
+		const sourceOrder = alias(apPurchaseOrders, "export_purchase_order")
+		const purchaseIdentity = (source: {
+			journalKind: SQLWrapper
+			sourceModule: SQLWrapper
+			sourceRecordId: SQLWrapper
+		}) =>
+			sql<
+				number | null
+			>`CASE WHEN ${source.journalKind} = 'purchases_book' AND ${source.sourceModule} IN ('accounts-payable','accounts-payable-reversal') AND ${source.sourceRecordId} ~ '^[0-9]{1,10}$' THEN ${source.sourceRecordId}::bigint ELSE NULL END`
 		const [books, adjustments, discounts, payments, journalEntries] = await Promise.all([
 			this.db
-				.select()
+				.select({
+					...getTableColumns(looseleafSourceDocuments),
+					purchaseOrderNo: sourceOrder.poNo,
+					purchaseOrderReferenceNo: sourceOrder.referenceNo,
+				})
 				.from(looseleafSourceDocuments)
+				.leftJoin(
+					originalBook,
+					and(
+						eq(originalBook.id, looseleafSourceDocuments.reversalOfId),
+						eq(originalBook.companyId, looseleafSourceDocuments.companyId),
+						sql`${originalBook.branchId} IS NOT DISTINCT FROM ${looseleafSourceDocuments.branchId}`
+					)
+				)
+				.leftJoin(
+					sourcePurchase,
+					and(
+						eq(sourcePurchase.companyId, looseleafSourceDocuments.companyId),
+						sql`${sourcePurchase.branchId} IS NOT DISTINCT FROM ${looseleafSourceDocuments.branchId}`,
+						inArray(sourcePurchase.postingStatus, ["posted", "reversed"]),
+						eq(looseleafSourceDocuments.documentType, "purchase"),
+						eq(looseleafSourceDocuments.journalKind, "purchases_book"),
+						eq(
+							sourcePurchase.id,
+							sql`coalesce(${purchaseIdentity(looseleafSourceDocuments)},${purchaseIdentity(originalBook)})`
+						)
+					)
+				)
+				.leftJoin(
+					sourceOrder,
+					and(
+						eq(sourceOrder.id, sourcePurchase.purchaseOrderId),
+						eq(sourceOrder.companyId, looseleafSourceDocuments.companyId),
+						sql`${sourceOrder.branchId} IS NOT DISTINCT FROM ${sourcePurchase.branchId}`
+					)
+				)
 				.where(
 					and(
 						eq(looseleafSourceDocuments.companyId, workspace.companyId),
@@ -336,7 +396,9 @@ export class EJournalService {
 				debit: "0.00",
 				credit: "0.00",
 				status: book.postingStatus,
-				description: book.description,
+				description: book.purchaseOrderNo
+					? `${book.description} · PO No.: ${book.purchaseOrderNo}${book.purchaseOrderReferenceNo ? ` · PO Reference: ${book.purchaseOrderReferenceNo}` : ""}`
+					: book.description,
 			})),
 			...adjustments.map(adjustment => {
 				const snapshot = adjustment.adjustmentSnapshot as Record<string, unknown>

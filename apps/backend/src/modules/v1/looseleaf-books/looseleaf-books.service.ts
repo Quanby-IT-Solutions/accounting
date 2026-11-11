@@ -25,6 +25,7 @@ import { alias } from "drizzle-orm/pg-core"
 import { projectLooseleafDocument, projectLooseleafSalesSnapshot } from "@repo/contracts"
 import { createDBClient } from "@repo/db/client"
 import {
+	apPurchaseOrders,
 	apSupplierInvoices,
 	apVouchers,
 	chartOfAccounts,
@@ -51,6 +52,8 @@ type SalesSnapshot = Pick<
 	typeof salesInvoices.$inferSelect,
 	"vatableAmount" | "vatExemptAmount" | "zeroRatedAmount" | "outputVatAmount"
 >
+type PurchaseOrderReference = { id: number; poNo: string; referenceNo: string | null }
+const linkedPurchaseOrder = alias(apPurchaseOrders, "linked_purchase_order")
 
 function formatDateInManila(value: Date) {
 	const parts = new Intl.DateTimeFormat("en-CA", {
@@ -143,6 +146,8 @@ export class LooseleafBooksService {
 						ilike(looseleafSourceDocuments.partyTin, `%${search}%`),
 						ilike(looseleafSourceDocuments.invoiceNo, `%${search}%`),
 						ilike(looseleafSourceDocuments.referenceNo, `%${search}%`),
+						ilike(linkedPurchaseOrder.poNo, `%${search}%`),
+						ilike(linkedPurchaseOrder.referenceNo, `%${search}%`),
 						ilike(looseleafSourceDocuments.description, `%${search}%`)
 					)
 				: undefined,
@@ -166,7 +171,8 @@ export class LooseleafBooksService {
 						row.sourceInvoiceId,
 						row.sourcePurchaseInvoiceId,
 						row.sourcePaymentVoucherId,
-						postedAccounts.get(row.document.canonicalJournalEntryId ?? -1) ?? []
+						postedAccounts.get(row.document.canonicalJournalEntryId ?? -1) ?? [],
+						row.purchaseOrder
 					)
 				)
 				.filter(row => {
@@ -198,7 +204,8 @@ export class LooseleafBooksService {
 			row.sourceInvoiceId,
 			row.sourcePurchaseInvoiceId,
 			row.sourcePaymentVoucherId,
-			postedAccounts.get(row.document.canonicalJournalEntryId ?? -1) ?? []
+			postedAccounts.get(row.document.canonicalJournalEntryId ?? -1) ?? [],
+			row.purchaseOrder
 		)
 	}
 
@@ -460,6 +467,11 @@ export class LooseleafBooksService {
 					sourceInvoiceId: linkedInvoice.id,
 					sourcePurchaseInvoiceId: linkedPurchaseInvoice.id,
 					sourcePaymentVoucherId: linkedPaymentVoucher.id,
+					purchaseOrder: {
+						id: linkedPurchaseOrder.id,
+						poNo: linkedPurchaseOrder.poNo,
+						referenceNo: linkedPurchaseOrder.referenceNo,
+					},
 					invoice: {
 						vatableAmount: salesInvoices.vatableAmount,
 						vatExemptAmount: salesInvoices.vatExemptAmount,
@@ -516,6 +528,7 @@ export class LooseleafBooksService {
 					linkedPurchaseInvoice,
 					and(
 						eq(linkedPurchaseInvoice.companyId, looseleafSourceDocuments.companyId),
+						sql`${linkedPurchaseInvoice.branchId} IS NOT DISTINCT FROM ${looseleafSourceDocuments.branchId}`,
 						inArray(linkedPurchaseInvoice.postingStatus, ["posted", "reversed"]),
 						eq(looseleafSourceDocuments.documentType, "purchase"),
 						eq(looseleafSourceDocuments.journalKind, "purchases_book"),
@@ -536,6 +549,14 @@ export class LooseleafBooksService {
 							linkedPaymentVoucher.id,
 							sql`coalesce(${paymentVoucherSourceIdentity(looseleafSourceDocuments)}, ${paymentVoucherSourceIdentity(original)})`
 						)
+					)
+				)
+				.leftJoin(
+					linkedPurchaseOrder,
+					and(
+						eq(linkedPurchaseOrder.id, linkedPurchaseInvoice.purchaseOrderId),
+						eq(linkedPurchaseOrder.companyId, looseleafSourceDocuments.companyId),
+						sql`${linkedPurchaseOrder.branchId} IS NOT DISTINCT FROM ${linkedPurchaseInvoice.branchId}`
 					)
 				)
 		)
@@ -586,8 +607,15 @@ export class LooseleafBooksService {
 		sourceInvoiceId?: number | null,
 		sourcePurchaseInvoiceId?: number | null,
 		sourcePaymentVoucherId?: number | null,
-		postedAccounts: DocumentOutput["postedAccounts"] = []
+		postedAccounts: DocumentOutput["postedAccounts"] = [],
+		purchaseOrder?: PurchaseOrderReference | null
 	): DocumentOutput {
+		const order =
+			row.documentType === "purchase" &&
+			row.journalKind === "purchases_book" &&
+			sourcePurchaseInvoiceId
+				? purchaseOrder
+				: null
 		const projection =
 			(invoice ? projectLooseleafSalesSnapshot(row.grossAmount, invoice) : null) ??
 			projectLooseleafDocument({
@@ -602,6 +630,9 @@ export class LooseleafBooksService {
 			sourceInvoiceId: sourceInvoiceId ?? null,
 			sourcePurchaseInvoiceId: sourcePurchaseInvoiceId ?? null,
 			sourcePaymentVoucherId: sourcePaymentVoucherId ?? null,
+			purchaseOrderId: order?.id ?? null,
+			purchaseOrderNo: order?.poNo ?? null,
+			purchaseOrderReferenceNo: order?.referenceNo ?? null,
 			documentDate: formatDateInManila(row.documentDate),
 			grossAmount: Number(row.grossAmount).toFixed(2),
 			vatRate: Number(row.vatRate).toFixed(6),
