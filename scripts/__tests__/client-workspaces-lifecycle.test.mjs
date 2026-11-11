@@ -274,6 +274,154 @@ test("cancelled, redundant and offline switches never change server context", as
 	assert.deepEqual(offline.actions, [])
 })
 
+test("asynchronous app confirmation performs no offline or server work before an explicit decision", async () => {
+	for (const approved of [false, true]) {
+		let decide
+		const confirmation = new Promise(resolve => {
+			decide = resolve
+		})
+		const f = switching({ confirm: () => confirmation })
+		const result = f.run()
+		await Promise.resolve()
+		assert.deepEqual(
+			f.actions,
+			[],
+			"confirmation must finish before suspending drafts or posting a switch"
+		)
+		decide(approved)
+		assert.equal(await result, approved)
+		assert.deepEqual(
+			f.actions,
+			approved
+				? [
+						"suspend",
+						["request", "company-b"],
+						["broadcast", "company-b"],
+						"pause",
+						["navigate", "/accounting/company-profile"],
+					]
+				: []
+		)
+	}
+})
+
+test("an asynchronous confirmation failure propagates without touching saved drafts or company context", async () => {
+	const failure = new Error("Confirmation is unavailable")
+	const f = switching({
+		confirm: async () => {
+			throw failure
+		},
+	})
+	await assert.rejects(f.run(), error => error === failure)
+	assert.deepEqual(f.actions, [])
+})
+
+test("offline runtime is resolved after approval so a newly started sync cannot be bypassed", async () => {
+	let runtime,
+		decide,
+		reads = 0
+	const confirmation = new Promise(resolve => {
+		decide = resolve
+	})
+	const f = switching({
+		confirm: () => confirmation,
+		offline: () => {
+			reads++
+			return runtime
+		},
+	})
+	const pending = f.run()
+	await Promise.resolve()
+	assert.equal(reads, 0)
+	runtime = {
+		getState: async () => ({ syncing: true }),
+		suspend: async () => {
+			throw new Error("Must not suspend syncing runtime")
+		},
+	}
+	decide(true)
+	await assert.rejects(pending, /finish syncing/)
+	assert.equal(reads, 1)
+	assert.deepEqual(f.actions, [])
+})
+
+test("going offline while app confirmation is open prevents suspension and posting", async () => {
+	let online = true,
+		decide
+	const confirmation = new Promise(resolve => {
+		decide = resolve
+	})
+	const f = switching({
+		confirm: () => confirmation,
+		online: () => online,
+		offline: () => {
+			throw new Error("Offline runtime must not be touched without connectivity")
+		},
+	})
+	const pending = f.run()
+	await Promise.resolve()
+	online = false
+	decide(true)
+	await assert.rejects(pending, /Connect to the internet/)
+	assert.deepEqual(f.actions, [])
+})
+
+test(
+	"a runtime that appears during confirmation is suspended and restored using that exact instance",
+	{ timeout: 2000 },
+	async () => {
+		let runtime, decide, rejectRequest, markRequestStarted
+		const confirmation = new Promise(resolve => {
+			decide = resolve
+		})
+		const request = new Promise((_resolve, reject) => {
+			rejectRequest = reject
+		})
+		const requestStarted = new Promise(resolve => {
+			markRequestStarted = resolve
+		})
+		const context = { userId: "user-a", companyId: "company-a" }
+		const calls = []
+		const f = switching({
+			confirm: () => confirmation,
+			offline: () => runtime,
+			request: async () => {
+				calls.push("request")
+				markRequestStarted()
+				return request
+			},
+		})
+		const pending = f.run()
+		await Promise.resolve()
+		const selected = {
+			getState: async () => ({ syncing: false, context }),
+			suspend: async function () {
+				assert.equal(this, selected)
+				calls.push("suspend")
+			},
+			activate: async function (restored) {
+				assert.equal(this, selected)
+				assert.equal(restored, context)
+				calls.push("restore")
+			},
+		}
+		runtime = selected
+		decide(true)
+		await requestStarted
+		assert.deepEqual(calls, ["suspend", "request"])
+		// Later runtime replacement must not redirect rollback into a different context.
+		runtime = {
+			activate: async () => {
+				throw new Error("Wrong runtime restored")
+			},
+		}
+		rejectRequest(new Error("Switch request failed"))
+		await assert.rejects(pending, /Switch request failed/)
+		assert.deepEqual(calls, ["suspend", "request", "restore"])
+		assert.deepEqual(f.actions, [])
+	}
+)
+
 test("in-progress offline sync blocks switching and server failures restore the original offline context", async () => {
 	const busy = switching({ offline: { getState: async () => ({ syncing: true }) } })
 	await assert.rejects(busy.run(), /finish syncing/)

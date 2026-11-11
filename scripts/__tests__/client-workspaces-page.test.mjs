@@ -38,6 +38,7 @@ const home = {
 	isArchived: false,
 	onboardingFinished: true,
 	canEnter: true,
+	canManage: false,
 }
 const client = {
 	id: "client-b",
@@ -49,8 +50,15 @@ const client = {
 	isArchived: false,
 	onboardingFinished: false,
 	canEnter: true,
+	canManage: true,
 }
-function fixture({ canManage = true, homeCompanyId = "home", fail = false, canEnter = true } = {}) {
+function fixture({
+	canManage = true,
+	canCreate = true,
+	homeCompanyId = "home",
+	fail = false,
+	canEnter = true,
+} = {}) {
 	const slots = []
 	let index = 0
 	const calls = []
@@ -63,6 +71,7 @@ function fixture({ canManage = true, homeCompanyId = "home", fail = false, canEn
 		directory: {
 			homeCompanyId,
 			activeCompanyId: "home",
+			canCreate,
 			canManage,
 			firm: { id: "home", name: "Firm", enabled: true },
 			workspaces: homeCompanyId ? [home, { ...client, canEnter }] : [],
@@ -246,6 +255,27 @@ test("failed creation keeps the client draft available for correction", async ()
 	assert.equal(f.reloads, 0)
 })
 
+test("successful creation clears a previous search so the new client is not hidden", async () => {
+	const f = fixture({ canManage: false })
+	f.render()
+	elements(
+		f.tree,
+		node => node.props["aria-label"] === "Search client workspaces"
+	)[0].props.onChange({ target: { value: "Different old client" } })
+	f.render()
+	f.button("Add client workspace").props.onClick()
+	f.render()
+	f.change("client-legal-name", "New visible client")
+	f.submit()
+	await settle()
+	f.render()
+	assert.equal(
+		elements(f.tree, node => node.props["aria-label"] === "Search client workspaces")[0].props
+			.value,
+		""
+	)
+})
+
 test("staff assignments and revocation target the explicitly selected client and refresh its membership list", async () => {
 	const f = fixture()
 	f.render()
@@ -272,24 +302,78 @@ test("staff assignments and revocation target the explicitly selected client and
 	assert.deepEqual(f.switches, [])
 })
 
-test("non-managers can open assigned clients but cannot create, archive or manage staff", async () => {
+test("non-managers can create clients without receiving archive or staff-management controls", async () => {
 	const f = fixture({ canManage: false })
 	f.render()
-	for (const label of ["Add client workspace", "Staff access", "Archive"])
-		assert.equal(f.button(label), undefined)
+	for (const label of ["Staff access", "Archive"]) assert.equal(f.button(label), undefined)
 	assert.equal(f.queries.at(-1).enabled, false)
 	f.button("Continue setup", f.row("Client B")).props.onClick()
 	assert.deepEqual(f.switches, ["client-b"])
 	assert.equal(f.calls.length, 0)
+	f.button("Add client workspace").props.onClick()
+	f.render()
+	f.change("client-legal-name", "Accountant's new client")
+	f.submit()
+	await settle()
+	f.render()
+	assert.equal(f.calls.length, 1)
+	assert.equal(f.calls[0].options.method, "POST")
+	assert.equal(f.calls[0].options.body.legalName, "Accountant's new client")
+	assert.equal(f.reloads, 1)
+	assert.deepEqual(
+		f.switches,
+		["client-b"],
+		"creating a client never changes the selected workspace"
+	)
 })
 
-test("management-only clients cannot be entered and new accounts get a Company Profile continuation", () => {
+test("client creation requires its own verified permission independently of management access", () => {
+	for (const canCreate of [false, undefined, null, "true"]) {
+		const f = fixture()
+		f.context.directory.canCreate = canCreate
+		f.render()
+		assert.equal(f.button("Add client workspace"), undefined)
+		assert.ok(f.button("Staff access", f.row("Client B")))
+		assert.equal(f.calls.length, 0)
+	}
+})
+
+test("management-only clients cannot be entered and new accounts can create without a Company Profile", async () => {
 	const manager = fixture({ canEnter: false })
 	manager.render()
 	assert.equal(manager.button("Continue setup", manager.row("Client B")).props.disabled, true)
 	const fresh = fixture({ homeCompanyId: null, canManage: false })
 	fresh.render()
-	assert.ok(fresh.button("Continue Company Profile"))
-	assert.equal(fresh.button("Add client workspace"), undefined)
+	assert.ok(fresh.button("Add client workspace"))
+	assert.equal(fresh.button("Continue Company Profile"), undefined)
 	assert.equal(fresh.calls.length, 0)
+	fresh.button("Add client workspace").props.onClick()
+	fresh.render()
+	fresh.change("client-legal-name", "First client without home profile")
+	fresh.submit()
+	await settle()
+	fresh.render()
+	assert.equal(fresh.calls[0].options.method, "POST")
+	assert.equal(fresh.reloads, 1)
+	assert.deepEqual(fresh.switches, [])
+})
+
+test("users without a home profile can see and open clients they already created", () => {
+	const f = fixture({ homeCompanyId: null, canManage: false })
+	f.context.directory.workspaces = [client]
+	f.render()
+	assert.ok(f.row("Client B"))
+	f.button("Continue setup", f.row("Client B")).props.onClick()
+	assert.deepEqual(f.switches, ["client-b"])
+})
+
+test("firm managers only receive management controls for their home firm's managed client rows", () => {
+	const f = fixture()
+	f.context.directory.workspaces[1].canManage = false
+	f.render()
+	const row = f.row("Client B")
+	assert.ok(f.button("Continue setup", row))
+	assert.equal(f.button("Staff access", row), undefined)
+	assert.equal(f.button("Archive", row), undefined)
+	assert.equal(f.queries.at(-1).enabled, false)
 })

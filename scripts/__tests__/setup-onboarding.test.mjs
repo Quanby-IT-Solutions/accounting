@@ -905,23 +905,36 @@ test("a concurrent company switch cannot mix verified session identity with anot
 	assert.deepEqual(fixture.accessArguments, [["user-1", false, "company-a"]])
 })
 
-test("the client directory remains reachable during revoked access and unfinished onboarding", async () => {
-	for (const workspaceAccessUnavailable of [true, false]) {
+test("the client directory keeps recovery navigation without reading an unavailable company", async () => {
+	for (const context of [
+		{ companyId: null },
+		{ companyId: null, workspaceAccessUnavailable: true },
+		{ companyId: "revoked-client", workspaceAccessUnavailable: true },
+		{ companyId: "company-b", expectedCompanyId: "company-a" },
+		{ companyId: "company-a", expectedUserId: "another-user" },
+	]) {
 		const fixture = await workspaceFixture({
 			pathname: "/accounting/client-workspaces",
-			companyId: null,
-			workspaceAccessUnavailable,
 			allowedRoutes: [],
+			...context,
 		})
 		const tree = await fixture.render()
 		assert.equal(tree.type, "ClientWorkspacesProvider")
-		assert.equal(tree.props.identity.companyId, null)
+		assert.equal(tree.props.identity.companyId, context.companyId)
 		assert.equal(tree.props.identity.sessionId, "session-1")
-		assert.ok(nodes(tree).some(node => node.type === "ClientWorkspaceSwitcher"))
+		const sidebar = nodes(tree).find(node => node.type === "AppSidebar")
+		assert.ok(sidebar)
+		assert.deepEqual(clone(sidebar.props.allowedRoutes), ["/accounting/client-workspaces"])
+		assert.ok(nodes(tree).some(node => node.type === "SidebarTrigger"))
 		assert.ok(nodes(tree).some(node => node.type === "PageContent"))
+		assert.equal(nodes(tree).filter(node => node.type === "SessionActivity").length, 1)
+		assert.equal(
+			nodes(tree).some(node => node.props?.role === "alert"),
+			!!context.workspaceAccessUnavailable
+		)
 		assert.ok(
 			!nodes(tree).some(node =>
-				["AppSidebar", "OfflineProvider", "SetupOnboardingProvider"].includes(node.type)
+				["RealtimeProvider", "OfflineProvider", "SetupOnboardingProvider"].includes(node.type)
 			)
 		)
 		assert.deepEqual(fixture.calls, [])
@@ -936,7 +949,54 @@ test("a selected client's restricted page grants do not hide its account-level d
 	})
 	const tree = await fixture.render()
 	assert.equal(tree.props.identity.companyId, "client-b")
-	assert.deepEqual(fixture.calls, [])
+	const sidebar = nodes(tree).find(node => node.type === "AppSidebar")
+	assert.deepEqual(clone(sidebar.props.allowedRoutes), [
+		"/accounting/client-workspaces",
+		"/dashboard",
+	])
+	assert.equal(
+		nodes(tree).find(node => node.type === "SetupOnboardingProvider").props.active,
+		false
+	)
+	assert.deepEqual(fixture.calls, ["setup", "access"])
+	assert.deepEqual(fixture.accessArguments, [["user-1", false, "client-b"]])
+})
+
+test("the directory shows company navigation without forcing an administrator into onboarding", async () => {
+	const fixture = await workspaceFixture({
+		pathname: "/accounting/client-workspaces",
+		isAdmin: true,
+		onboardingFinished: false,
+		allowedRoutes: ["/accounting/company-profile", "/accounting/trial-balance"],
+	})
+	const tree = await fixture.render()
+	const sidebar = nodes(tree).find(node => node.type === "AppSidebar")
+	assert.deepEqual(clone(sidebar.props.allowedRoutes), [
+		"/accounting/client-workspaces",
+		"/accounting/company-profile",
+		"/accounting/trial-balance",
+	])
+	assert.equal(
+		nodes(tree).find(node => node.type === "SetupOnboardingProvider").props.active,
+		false
+	)
+	assert.deepEqual(fixture.accessArguments, [["user-1", true, "company-a"]])
+})
+
+test("a directory setup identity mismatch retains recovery navigation without a redirect loop", async () => {
+	const fixture = await workspaceFixture({
+		pathname: "/accounting/client-workspaces",
+		companyId: "company-a",
+		setupCompanyId: "company-b",
+		allowedRoutes: ["/dashboard"],
+	})
+	const tree = await fixture.render()
+	assert.ok(nodes(tree).some(node => node.type === "PageContent"))
+	assert.deepEqual(
+		clone(nodes(tree).find(node => node.type === "AppSidebar").props.allowedRoutes),
+		["/accounting/client-workspaces"]
+	)
+	assert.ok(!nodes(tree).some(node => node.type === "SetupOnboardingProvider"))
 })
 
 test("a legacy administrator role label never grants company onboarding administration", async () => {
@@ -974,8 +1034,12 @@ test("unassigned-account guidance offers the normal authenticated sign-out flow"
 	)
 	const tree = CompanyAssignmentRequired()
 	assert.match(text(tree), /Ask your company Admin/)
+	const directory = nodes(tree).find(
+		node => node.type === "Button" && text(node) === "Open client workspaces"
+	)
+	assert.equal(directory.props.render.props.href, "/accounting/client-workspaces")
 	nodes(tree)
-		.find(node => node.type === "Button")
+		.find(node => node.type === "Button" && text(node) === "Sign out")
 		.props.onClick()
 	assert.equal(signedOut, true)
 })

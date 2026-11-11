@@ -7,6 +7,48 @@ import { createWorkspaceDatabase, hasWorkspacePostgres } from "../../db/test/wor
 import { projectWorkspaceSession, workspaceSessionPlugin } from "../dist/workspace-session.js"
 
 test(
+	"a user without a home profile can open their new client setup without stored account promotion",
+	{ skip: !hasWorkspacePostgres },
+	async () => {
+		const fixture = await createWorkspaceDatabase()
+		try {
+			await fixture.postgres.exec(`
+				UPDATE users SET role='accountant', "isAdmin"=false WHERE id='unassigned';
+				INSERT INTO companies(id,legal_name,created_by_id) VALUES ('personal-client','First client','unassigned');
+				INSERT INTO company_workspace_memberships(company_id,user_id,role,granted_by_user_id)
+					VALUES ('personal-client','unassigned','administrator','unassigned');
+				UPDATE sessions SET active_company_id='personal-client' WHERE id='unassigned-session';
+			`)
+			const payload = {
+				user: { id: "unassigned", companyId: null, role: "accountant", isAdmin: false },
+				session: { id: "unassigned-session" },
+			}
+			const client = await projectWorkspaceSession(fixture.db, payload)
+			assert.equal(client.user.companyId, "personal-client")
+			assert.equal(client.user.homeCompanyId, null)
+			assert.equal(client.user.isAdmin, true)
+			assert.equal(client.user.workspaceRole, "administrator")
+			assert.equal(client.user.workspaceAccessUnavailable, false)
+			assert.equal(payload.user.companyId, null)
+			assert.equal(payload.user.isAdmin, false)
+			const { rows } = await fixture.postgres.query(
+				"SELECT company_id, role, \"isAdmin\" FROM users WHERE id='unassigned'"
+			)
+			assert.deepEqual(rows, [{ company_id: null, role: "accountant", isAdmin: false }])
+			await fixture.postgres.exec(
+				"DELETE FROM company_workspace_memberships WHERE company_id='personal-client' AND user_id='unassigned'"
+			)
+			const revoked = await projectWorkspaceSession(fixture.db, payload)
+			assert.equal(revoked.user.companyId, null)
+			assert.equal(revoked.user.isAdmin, false)
+			assert.equal(revoked.user.workspaceAccessUnavailable, true)
+		} finally {
+			await fixture.close()
+		}
+	}
+)
+
+test(
 	"auth projects only membership authority and preserves identity for unavailable workspace recovery",
 	{ skip: !hasWorkspacePostgres },
 	async () => {

@@ -46,6 +46,7 @@ export function ClientWorkspacesPage() {
 	const pendingRef = useRef(false)
 	const [actionError, setActionError] = useState<string | null>(null)
 	const [notice, setNotice] = useState<string | null>(null)
+	const canCreate = directory?.canCreate === true
 	const canManage = directory?.canManage === true
 	const members = useQuery({
 		queryKey: [
@@ -54,7 +55,7 @@ export function ClientWorkspacesPage() {
 			identity.sessionId,
 			membersWorkspace?.id,
 		],
-		enabled: canManage && Boolean(membersWorkspace),
+		enabled: canManage && membersWorkspace?.canManage === true,
 		queryFn: ({ signal }) =>
 			clientWorkspaceRequest<{ members: ClientWorkspaceMember[] }>(
 				`/${encodeURIComponent(membersWorkspace!.id)}/members`,
@@ -91,11 +92,12 @@ export function ClientWorkspacesPage() {
 					<h1 className="text-2xl font-semibold tracking-tight">Client Workspaces</h1>
 					<p className="text-muted-foreground mt-2 max-w-2xl text-sm">
 						Keep each client’s company profile, books, invoices, and tax returns in its own
-						workspace. Your home company remains available.
+						workspace. Switch between your clients whenever you need to.
 					</p>
 				</div>
-				{canManage ? (
+				{canCreate ? (
 					<Button
+						disabled={Boolean(pending) || isSwitching}
 						onClick={() => {
 							setActionError(null)
 							setCreateOpen(true)
@@ -124,16 +126,13 @@ export function ClientWorkspacesPage() {
 				<p role="status" className="text-muted-foreground text-sm">
 					Loading your client workspaces…
 				</p>
-			) : directory && !directory.homeCompanyId ? (
+			) : directory && !directory.workspaces.length ? (
 				<section className="bg-card space-y-3 rounded-xl border p-6">
-					<h2 className="font-semibold">Start with your company profile</h2>
+					<h2 className="font-semibold">Add your first client workspace</h2>
 					<p className="text-muted-foreground text-sm">
-						Complete your own company setup first. You can add separate client workspaces once your
-						home company is available.
+						Create a client using Add client workspace above. Each client has its own company
+						profile, books, and tax registration, and you can complete its setup after opening it.
 					</p>
-					<Button render={<Link href="/accounting/company-profile" />}>
-						Continue Company Profile
-					</Button>
 				</section>
 			) : (
 				<>
@@ -233,7 +232,7 @@ export function ClientWorkspacesPage() {
 																: "Continue setup"}
 													</Button>
 												)}
-												{canManage && !workspace.isHome ? (
+												{canManage && workspace.canManage === true ? (
 													<>
 														<Button
 															size="sm"
@@ -331,7 +330,7 @@ export function ClientWorkspacesPage() {
 						className="space-y-4"
 						onSubmit={event => {
 							event.preventDefault()
-							if (!canManage || !legalName.trim()) return
+							if (!canCreate || !legalName.trim()) return
 							void perform("create", async () => {
 								const created = await clientWorkspaceRequest<{ companyId: string }>("", {
 									method: "POST",
@@ -346,6 +345,7 @@ export function ClientWorkspacesPage() {
 										"The new workspace could not be confirmed. Reload the client list before trying again."
 									)
 								await reload()
+								setSearch("")
 								setCreateOpen(false)
 								setLegalName("")
 								setTradeName("")
@@ -489,7 +489,7 @@ export function ClientWorkspacesPage() {
 						className="space-y-4 border-t pt-4"
 						onSubmit={event => {
 							event.preventDefault()
-							if (!canManage || !membersWorkspace || !staffId) return
+							if (!canManage || membersWorkspace?.canManage !== true || !staffId) return
 							void perform("assign", async () => {
 								await clientWorkspaceRequest(
 									`/${encodeURIComponent(membersWorkspace.id)}/members`,

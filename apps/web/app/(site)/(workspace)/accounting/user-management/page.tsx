@@ -259,7 +259,7 @@ export default function UserManagementPage() {
 		currentUser?.companyId === directory.homeCompanyId
 	)
 	const clientWorkspaces = (directory?.workspaces ?? []).filter(
-		workspace => !workspace.isHome && !workspace.isArchived
+		workspace => !workspace.isHome && !workspace.isArchived && workspace.canManage === true
 	)
 	const canAssignClients = Boolean(
 		canManageUsers &&

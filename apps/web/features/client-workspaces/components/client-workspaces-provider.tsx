@@ -14,6 +14,16 @@ import { ArrowRight01Icon, Building03Icon, UnfoldMoreIcon } from "@hugeicons/cor
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "@tanstack/react-query"
 
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+} from "@/core/components/ui/alert-dialog"
 import { Button } from "@/core/components/ui/button"
 import {
 	Command,
@@ -67,15 +77,29 @@ export function ClientWorkspacesProvider({
 	const [stale, setStale] = useState(false)
 	const [isSwitching, setIsSwitching] = useState(false)
 	const [switchError, setSwitchError] = useState<string | null>(null)
+	const [switchConfirmation, setSwitchConfirmation] = useState<ClientWorkspace | null>(null)
+	const [switchTarget, setSwitchTarget] = useState<string | null>(null)
+	const confirmation = useRef<((confirmed: boolean) => void) | null>(null)
 	const guard = useRef<ReturnType<typeof installWorkspaceSessionGuard> | null>(null)
 	const switching = useRef(false)
+	const awaitingNavigation = useRef(false)
 	useLayoutEffect(() => {
-		const current = installWorkspaceSessionGuard(window, identity, () => setStale(true))
+		const current = installWorkspaceSessionGuard(window, identity, () => {
+			if (awaitingNavigation.current) return
+			setStale(true)
+			const resolve = confirmation.current
+			confirmation.current = null
+			setSwitchConfirmation(null)
+			resolve?.(false)
+		})
 		guard.current = current
 		setReady(true)
 		return () => {
 			current.stop()
 			if (guard.current === current) guard.current = null
+			const resolve = confirmation.current
+			confirmation.current = null
+			resolve?.(false)
 		}
 	}, [identity.userId, identity.sessionId, identity.companyId])
 	const query = useQuery({
@@ -87,41 +111,68 @@ export function ClientWorkspacesProvider({
 	})
 	const switchTo = useCallback(
 		async (workspace: ClientWorkspace) => {
-			if (switching.current || !workspace.canEnter || workspace.isArchived) return
+			if (
+				stale ||
+				switching.current ||
+				workspace.id === identity.companyId ||
+				!workspace.canEnter ||
+				workspace.isArchived
+			)
+				return
 			switching.current = true
 			setSwitchError(null)
+			setSwitchTarget(workspace.tradeName || workspace.name)
 			setIsSwitching(true)
+			let changed = false
 			try {
-				const changed = await switchClientWorkspace(
-					workspace.id,
-					workspace.tradeName || workspace.name,
-					{
-						currentCompanyId: identity.companyId,
-						confirm: message => window.confirm(message),
-						online: () => navigator.onLine,
-						offline: window.qacctgOffline,
-						request: companyId =>
-							clientWorkspaceRequest("/switch", { method: "POST", body: { companyId } }),
-						broadcast: companyId => guard.current?.broadcast(companyId),
-						pause: () => guard.current?.pause(),
-						navigate: path => window.location.assign(path),
-					}
-				)
-				if (!changed) setIsSwitching(false)
+				changed = await switchClientWorkspace(workspace.id, workspace.tradeName || workspace.name, {
+					currentCompanyId: identity.companyId,
+					confirm: () =>
+						new Promise<boolean>(resolve => {
+							confirmation.current = resolve
+							setSwitchConfirmation(workspace)
+						}),
+					online: () => navigator.onLine,
+					offline: () => window.qacctgOffline,
+					request: companyId =>
+						clientWorkspaceRequest("/switch", { method: "POST", body: { companyId } }),
+					broadcast: companyId => guard.current?.broadcast(companyId),
+					pause: () => {
+						awaitingNavigation.current = true
+						guard.current?.pause()
+					},
+					navigate: path => window.location.assign(path),
+				})
+				if (!changed && guard.current) setIsSwitching(false)
 			} catch (cause) {
-				setSwitchError(
-					cause instanceof Error ? cause.message : "Unable to open this client workspace."
-				)
-				setIsSwitching(false)
+				if (guard.current) {
+					if (awaitingNavigation.current) setStale(true)
+					setSwitchError(
+						cause instanceof Error ? cause.message : "Unable to open this client workspace."
+					)
+					setIsSwitching(false)
+				}
 			} finally {
-				switching.current = false
+				if (!changed) switching.current = false
 			}
 		},
-		[identity.companyId]
+		[identity.companyId, stale]
 	)
+	function confirmSwitch(confirmed: boolean) {
+		const resolve = confirmation.current
+		if (!resolve) return
+		confirmation.current = null
+		setSwitchConfirmation(null)
+		if (!confirmed || stale) setIsSwitching(false)
+		resolve(confirmed && !stale)
+	}
 	if (!ready)
 		return (
-			<p role="status" className="text-muted-foreground p-6 text-sm">
+			<p role="status" className="text-muted-foreground flex items-center gap-3 p-6 text-sm">
+				<span
+					aria-hidden="true"
+					className="border-primary/20 border-t-primary size-5 animate-spin rounded-full border-2 motion-reduce:animate-none"
+				/>
 				Preparing your workspace…
 			</p>
 		)
@@ -139,28 +190,84 @@ export function ClientWorkspacesProvider({
 			}}
 		>
 			<div inert={stale || isSwitching || undefined}>{children}</div>
-			{stale || isSwitching ? (
-				<div
-					className="bg-background/95 fixed inset-0 z-[100] flex items-center justify-center p-6 backdrop-blur-sm"
-					role="alertdialog"
-					aria-modal="true"
-					aria-labelledby="client-workspace-changed-title"
-				>
-					<div className="bg-card max-w-md space-y-4 rounded-xl border p-6 shadow-lg">
-						<h2 id="client-workspace-changed-title" className="text-xl font-semibold">
-							{isSwitching ? "Opening client workspace…" : "Your client workspace changed"}
-						</h2>
-						<p className="text-muted-foreground text-sm">
-							{isSwitching
-								? "Your saved records and offline drafts stay with their client."
-								: "This session changed clients in another tab, or access changed. Reload before continuing so records go to the correct client."}
+			<AlertDialog
+				open={switchConfirmation !== null && !stale}
+				onOpenChange={open => {
+					if (!open) confirmSwitch(false)
+				}}
+			>
+				<AlertDialogContent className="w-[calc(100%-2rem)] gap-0 overflow-hidden rounded-2xl p-0 data-[size=default]:max-w-md data-[size=default]:sm:max-w-md">
+					<AlertDialogHeader className="place-items-start gap-3 p-6 text-left">
+						<div
+							className="bg-primary/10 text-primary flex size-11 items-center justify-center rounded-xl"
+							aria-hidden="true"
+						>
+							<HugeiconsIcon icon={Building03Icon} strokeWidth={1.8} className="size-5" />
+						</div>
+						<AlertDialogTitle className="text-lg font-semibold tracking-tight">
+							Switch workspace?
+						</AlertDialogTitle>
+						<AlertDialogDescription className="text-sm leading-6">
+							Save any changes in open forms before continuing. Unsaved form changes will close.
+						</AlertDialogDescription>
+					</AlertDialogHeader>
+					<div className="px-6 pb-6">
+						<div className="bg-muted/40 rounded-xl border p-4">
+							<p className="text-muted-foreground text-xs">You’re opening</p>
+							<p className="mt-1 text-sm font-semibold break-words">
+								{switchConfirmation?.tradeName || switchConfirmation?.name}
+							</p>
+						</div>
+						<p className="text-muted-foreground mt-3 text-xs leading-5">
+							Saved records and offline drafts stay with their original client.
 						</p>
+					</div>
+					<AlertDialogFooter className="m-0 rounded-none px-6 py-4">
+						<AlertDialogCancel>Cancel</AlertDialogCancel>
+						<AlertDialogAction onClick={() => confirmSwitch(true)}>
+							Switch workspace
+						</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
+			<Dialog
+				open={stale || (isSwitching && switchConfirmation === null)}
+				disablePointerDismissal
+				onOpenChange={(_open, event) => event.cancel()}
+			>
+				<DialogContent
+					showCloseButton={false}
+					className="gap-5 rounded-2xl p-7 text-center sm:max-w-sm"
+				>
+					{!stale ? (
+						<div role="status" aria-live="polite" aria-atomic="true" className="space-y-5">
+							<div className="bg-primary/10 mx-auto flex size-20 items-center justify-center rounded-full">
+								<span
+									data-slot="workspace-switch-spinner"
+									aria-hidden="true"
+									className="border-primary/20 border-t-primary size-10 animate-spin rounded-full border-[3px] motion-reduce:animate-none"
+								/>
+							</div>
+							<DialogTitle className="text-lg font-semibold">Opening workspace…</DialogTitle>
+							<p className="text-muted-foreground text-sm break-words">{switchTarget}</p>
+						</div>
+					) : (
+						<DialogTitle className="text-lg font-semibold">
+							Your client workspace changed
+						</DialogTitle>
+					)}
+					<DialogDescription className="text-sm leading-6">
+						{stale
+							? "This session changed clients in another tab, or access changed. Reload before continuing so records go to the correct client."
+							: "Your saved records and offline drafts stay with their client. Please wait while we open your workspace."}
+					</DialogDescription>
+					{stale ? (
 						<Button onClick={() => window.location.assign("/accounting/client-workspaces")}>
 							Reload client workspaces
 						</Button>
-					</div>
-				</div>
-			) : null}
+					) : null}
+				</DialogContent>
+			</Dialog>
 		</Context.Provider>
 	)
 }

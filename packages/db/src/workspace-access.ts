@@ -50,6 +50,7 @@ type AccessRow = {
 	homeStatus: string | null
 	targetId: string | null
 	targetFirmId: string | null
+	targetCreatedById: string | null
 	targetType: string | null
 	targetStatus: string | null
 	membershipRole: string | null
@@ -65,7 +66,13 @@ async function resolveAccess(
 	if (!input.userId || !input.sessionId) throw new WorkspaceAccessError("SESSION_UNAVAILABLE")
 	const selection = target
 		? sql`${target.companyId}`
-		: sql`CASE WHEN NOT u."isAdmin" AND u.role = 'accountant'
+		: sql`CASE WHEN EXISTS (
+				SELECT 1 FROM companies selected
+				WHERE selected.id = s.active_company_id
+					AND selected.id IS DISTINCT FROM u.company_id
+					AND selected.managing_firm_company_id IS NULL
+			) THEN s.active_company_id
+			WHEN NOT u."isAdmin" AND u.role = 'accountant'
 			AND home.workspace_type = 'accounting_firm' AND home.workspace_status = 'active'
 			THEN coalesce((
 				SELECT CASE WHEN count(*) = 1 THEN min(client.id) END
@@ -80,7 +87,7 @@ async function resolveAccess(
 		SELECT s.active_company_id AS "activeCompanyId", chosen.company_id AS "effectiveCompanyId", u.company_id AS "homeCompanyId",
 			u.role AS "homeRole", u."isAdmin" AS "homeIsAdmin", u.is_suspended AS "isSuspended", u.locked_at AS "lockedAt",
 			home.id AS "homeId", home.workspace_type AS "homeType", home.workspace_status AS "homeStatus",
-			target.id AS "targetId", target.managing_firm_company_id AS "targetFirmId",
+			target.id AS "targetId", target.managing_firm_company_id AS "targetFirmId", target.created_by_id AS "targetCreatedById",
 			target.workspace_type AS "targetType", target.workspace_status AS "targetStatus",
 			membership.role AS "membershipRole"
 		FROM sessions s
@@ -112,6 +119,28 @@ async function resolveAccess(
 		workspaceRole: null,
 		isReadOnlyWorkspace: false,
 	} satisfies WorkspaceAccess
+	// Independent workspaces require both the original creator and a current admin grant.
+	// A stored standalone selection is validated here even when its grant was revoked.
+	if (
+		selectedCompanyId &&
+		selectedCompanyId !== row.homeCompanyId &&
+		row.targetId === selectedCompanyId &&
+		row.targetFirmId === null &&
+		row.targetCreatedById === input.userId &&
+		(row.targetType === "business" || row.targetType === "accounting_firm") &&
+		row.targetStatus === "active" &&
+		row.membershipRole === "administrator"
+	) {
+		return {
+			companyId: selectedCompanyId,
+			homeCompanyId: row.homeCompanyId,
+			role: "super_administrator",
+			isAdmin: true,
+			isClientWorkspace: true,
+			workspaceRole: "administrator",
+			isReadOnlyWorkspace: false,
+		}
+	}
 	if (!selectedCompanyId || selectedCompanyId === row.homeCompanyId) {
 		if (row.homeCompanyId && (!row.homeId || row.homeStatus !== "active"))
 			throw new WorkspaceAccessError("WORKSPACE_ACCESS_DENIED")

@@ -65,6 +65,22 @@ const createInput = {
 	allowedRoutes: accountant.allowedRoutes,
 	restrictedRedirectPath: "/dashboard",
 }
+// oRPC SmartCoercion materializes omitted optional keys with undefined values.
+const absentTransportFields = {
+	companyId: undefined,
+	isAdmin: undefined,
+	email: undefined,
+	role: undefined,
+	allowedRoutes: undefined,
+	officeId: undefined,
+	isSuspended: undefined,
+	failedLoginCount: undefined,
+	lockedAt: undefined,
+	lastLoginAt: undefined,
+	dormantFlaggedAt: undefined,
+	passwordExpiresAt: undefined,
+	mustChangePassword: undefined,
+}
 
 function fixture(
 	actor = admin,
@@ -449,6 +465,112 @@ describe("company Admin and Accountant hierarchy", () => {
 		const { service } = fixture(accountant)
 		await expect(service.listForActor(accountant.id)).resolves.toEqual([accountant])
 		expect(service.db.select).not.toHaveBeenCalled()
+	})
+	it("saves Edit Account client assignments when omitted transport fields have undefined values", async () => {
+		const { service, writes, tx } = fixture()
+		const firm = { id: admin.companyId }
+		service.clientAssignmentFirm = jest.fn().mockResolvedValue(firm)
+		service.replaceClientWorkspaces = jest.fn().mockResolvedValue(undefined)
+		jest.mocked(requireHomeActor).mockClear()
+		jest.mocked(requireCurrentActor).mockClear()
+		await service.update(
+			accountant.id,
+			{
+				...absentTransportFields,
+				id: accountant.id,
+				name: "Updated Accountant",
+				fullname: "Accountant Full Name",
+				username: "accountant",
+				position: "Accountant",
+				restrictedRedirectPath: "/dashboard",
+				clientWorkspaceIds: ["client-a"],
+			},
+			admin.id
+		)
+		expect(requireHomeActor).toHaveBeenCalledWith(admin.id)
+		expect(requireCurrentActor).not.toHaveBeenCalled()
+		expect(service.clientAssignmentFirm).toHaveBeenCalledWith(tx, admin)
+		expect(service.replaceClientWorkspaces).toHaveBeenCalledWith(
+			tx,
+			admin,
+			expect.objectContaining({ id: accountant.id, companyId: admin.companyId }),
+			["client-a"],
+			firm
+		)
+		const update = writes.find(write => write.table === users && !write.deleted)
+		expect(update.value).toMatchObject({ name: "Updated Accountant" })
+		for (const key of Object.keys(absentTransportFields))
+			expect(update.value).not.toHaveProperty(key)
+		expect(new PgDialect().sqlToQuery(update.condition).params).toContain(admin.companyId)
+		expect(service.securityEventsService.log).toHaveBeenCalledWith(
+			"account_change",
+			accountant.id,
+			null,
+			null,
+			expect.objectContaining({
+				actorId: admin.id,
+				changedFields: ["name", "fullname", "username", "position", "restrictedRedirectPath"],
+			})
+		)
+		expect(writes.some(write => write.table === sessions && write.deleted)).toBe(false)
+		expect(service.replacePageAccess).not.toHaveBeenCalled()
+	})
+	it.each([
+		{ isAdmin: false },
+		{ failedLoginCount: 0 },
+		{ lockedAt: null },
+		{ lockedAt: new Date("2026-11-01T12:00:00Z") },
+		{ lastLoginAt: null },
+		{ dormantFlaggedAt: null },
+		{ passwordExpiresAt: null },
+		{ mustChangePassword: false },
+	])(
+		"still rejects explicit security recovery values from a company administrator: %j",
+		async input => {
+			const { service, writes } = fixture()
+			await expect(service.update(accountant.id, input, admin.id)).rejects.toMatchObject({
+				status: 403,
+				message: "Security recovery fields require platform approval",
+			})
+			expect(service.db.transaction).not.toHaveBeenCalled()
+			expect(writes).toEqual([])
+		}
+	)
+	it("keeps undefined transport fields out of an ordinary home-owned self-profile update", async () => {
+		const { service, writes } = fixture(accountant)
+		jest.mocked(requireHomeActor).mockClear()
+		jest.mocked(requireCurrentActor).mockClear()
+		jest.mocked(requireCurrentActor).mockResolvedValue({
+			...accountant,
+			companyId: "client-a",
+			role: "super_administrator",
+			workspaceRole: "viewer",
+			isClientWorkspace: true,
+		} as never)
+		await service.update(
+			accountant.id,
+			{
+				...absentTransportFields,
+				clientWorkspaceIds: undefined,
+				id: accountant.id,
+				name: "Updated profile",
+			},
+			accountant.id
+		)
+		expect(requireHomeActor).toHaveBeenCalledWith(accountant.id)
+		expect(requireCurrentActor).not.toHaveBeenCalled()
+		const update = writes.find(write => write.table === users && !write.deleted)
+		expect(update.value).toMatchObject({ name: "Updated profile" })
+		for (const key of Object.keys(absentTransportFields))
+			expect(update.value).not.toHaveProperty(key)
+		expect(writes.some(write => write.table === sessions && write.deleted)).toBe(false)
+		expect(service.securityEventsService.log).toHaveBeenCalledWith(
+			"account_change",
+			accountant.id,
+			null,
+			null,
+			expect.objectContaining({ actorId: accountant.id, changedFields: ["name"] })
+		)
 	})
 	it("reads and updates the home-owned self profile while a client viewer workspace is selected", async () => {
 		const { service, writes } = fixture(accountant)

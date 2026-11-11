@@ -900,6 +900,7 @@ function clientWorkspace(id, name, overrides = {}) {
 		isHome: false,
 		isArchived: false,
 		canEnter: false,
+		canManage: true,
 		onboardingFinished: true,
 		role: null,
 		...overrides,
@@ -923,7 +924,7 @@ test("create starts unassigned and saves only explicitly chosen active client wo
 			directory: firmDirectory([
 				alpha,
 				beta,
-				clientWorkspace("client-company", "Home Firm", { isHome: true }),
+				clientWorkspace("client-company", "Home Firm", { isHome: true, canManage: false }),
 				clientWorkspace("archived", "Archived Client", { isArchived: true }),
 			]),
 		},
@@ -940,6 +941,65 @@ test("create starts unassigned and saves only explicitly chosen active client wo
 	await fixture.save()
 	assert.deepEqual(fixture.requests[0].input.clientWorkspaceIds, [alpha.id, beta.id])
 })
+
+for (const operation of ["create", "update"]) {
+	test(`${operation} offers only managed clients for staff assignment and saves an ordinary assignment payload`, async () => {
+		const personal = clientWorkspace("personal-root", "Independently Owned Business", {
+			canManage: false,
+			canEnter: true,
+			role: "administrator",
+		})
+		const unverified = clientWorkspace("unverified-client", "Unverified Management", {
+			canManage: undefined,
+		})
+		const fixture = mount({
+			workspaceState: { directory: firmDirectory([alpha, personal, unverified]) },
+		})
+		if (operation === "create") {
+			fixture.openCreate()
+			fixture.fill()
+		} else fixture.edit("staff")
+		assert.ok(fixture.client(alpha.name), "a valid managed client must remain assignable")
+		assert.equal(fixture.client(personal.name), undefined)
+		assert.equal(fixture.client(unverified.name), undefined)
+		fixture.toggleClient(alpha.name, true)
+		await fixture.save()
+		fixture.render()
+		assert.equal(fixture.requests.length, 1)
+		const { kind, input } = fixture.requests[0]
+		assert.equal(kind, operation)
+		assert.deepEqual(input.clientWorkspaceIds, [alpha.id])
+		assert.deepEqual(
+			Object.keys(input).sort(),
+			(operation === "create"
+				? [
+						"email",
+						"password",
+						"name",
+						"position",
+						"role",
+						"isSuspended",
+						"allowedRoutes",
+						"restrictedRedirectPath",
+						"clientWorkspaceIds",
+					]
+				: [
+						"id",
+						"name",
+						"fullname",
+						"username",
+						"position",
+						"restrictedRedirectPath",
+						"clientWorkspaceIds",
+					]
+			).sort(),
+			"staff assignment must not add recovery credentials or tenant overrides"
+		)
+		assert.equal(fixture.dialog(), undefined, "a valid managed-client assignment must save")
+		assert.ok(fixture.messages.some(([kind]) => kind === "success"))
+		assert.ok(!fixture.messages.some(([kind]) => kind === "error"))
+	})
+}
 
 for (const unavailable of [{}, { isLoading: true }, { error: "Client directory unavailable." }]) {
 	test(`an account can be created without clients while the directory is ${unavailable.isLoading ? "loading" : unavailable.error ? "unavailable" : "ready"}`, async () => {

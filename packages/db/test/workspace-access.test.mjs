@@ -328,3 +328,241 @@ test(
 		}
 	}
 )
+
+test(
+	"independent client ownership grants only the creator's explicitly assigned root across home contexts",
+	{ skip: !hasWorkspacePostgres },
+	async t => {
+		const fixture = await createWorkspaceDatabase()
+		const { postgres, db } = fixture
+		try {
+			await fixture.seedClients()
+			await postgres.exec(`
+				INSERT INTO companies(id,legal_name,workspace_status) VALUES('archived-home','Archived original business','archived');
+				INSERT INTO users(id,company_id,role,"isAdmin",name) VALUES
+					('managed-home-user','client-a','accountant',false,'Managed home user'),
+					('archived-home-user','archived-home','accountant',false,'Archived home user'),
+					('no-home-nonadmin',null,'super_administrator',false,'Unassigned non-admin'),
+					('business-viewer','standalone','super_administrator',false,'Business viewer');
+				INSERT INTO sessions(id,user_id,expires_at) VALUES
+					('managed-home-session','managed-home-user',now()+interval '1 hour'),
+					('archived-home-session','archived-home-user',now()+interval '1 hour'),
+					('no-home-session','no-home-nonadmin',now()+interval '1 hour'),
+					('business-viewer-session','business-viewer',now()+interval '1 hour');
+			`)
+			const cases = [
+				{
+					userId: "staff",
+					sessionId: "staff-a",
+					homeCompanyId: "firm-a",
+					homeRole: "accountant",
+					homeIsAdmin: false,
+				},
+				{
+					userId: "viewer",
+					sessionId: "viewer-a",
+					homeCompanyId: "firm-a",
+					homeRole: "accountant",
+					homeIsAdmin: false,
+				},
+				{
+					userId: "standalone-user",
+					sessionId: "standalone-session",
+					homeCompanyId: "standalone",
+					homeRole: "accountant",
+					homeIsAdmin: false,
+				},
+				{
+					userId: "business-viewer",
+					sessionId: "business-viewer-session",
+					homeCompanyId: "standalone",
+					homeRole: "super_administrator",
+					homeIsAdmin: false,
+				},
+				{
+					userId: "managed-home-user",
+					sessionId: "managed-home-session",
+					homeCompanyId: "client-a",
+					homeRole: "accountant",
+					homeIsAdmin: false,
+				},
+				{
+					userId: "archived-home-user",
+					sessionId: "archived-home-session",
+					homeCompanyId: "archived-home",
+					homeRole: "accountant",
+					homeIsAdmin: false,
+				},
+				{
+					userId: "unassigned",
+					sessionId: "unassigned-session",
+					homeCompanyId: null,
+					homeRole: "super_administrator",
+					homeIsAdmin: true,
+				},
+				{
+					userId: "no-home-nonadmin",
+					sessionId: "no-home-session",
+					homeCompanyId: null,
+					homeRole: "super_administrator",
+					homeIsAdmin: false,
+				},
+			]
+			const originalUsers = (
+				await postgres.query('SELECT id,company_id,role,"isAdmin" FROM users ORDER BY id')
+			).rows
+			const originalHomes = (
+				await postgres.query("SELECT id,workspace_type,workspace_status FROM companies ORDER BY id")
+			).rows
+			for (const input of cases) {
+				await t.test(
+					`${input.userId} can open only their independently created client`,
+					async () => {
+						const companyId = `personal-${input.userId}`
+						await postgres.query(
+							"INSERT INTO companies(id,legal_name,created_by_id) VALUES($1,$2,$3)",
+							[companyId, "Separate client", input.userId]
+						)
+						await postgres.query(
+							"INSERT INTO company_workspace_memberships(company_id,user_id,role,granted_by_user_id) VALUES($1,$2,'administrator',$2)",
+							[companyId, input.userId]
+						)
+						const expected = {
+							companyId,
+							homeCompanyId: input.homeCompanyId,
+							role: "super_administrator",
+							isAdmin: true,
+							isClientWorkspace: true,
+							workspaceRole: "administrator",
+							isReadOnlyWorkspace: false,
+						}
+						assert.deepEqual(
+							await resolveCompanyWorkspaceAccess(db, { ...input, companyId }),
+							expected
+						)
+						await postgres.query("UPDATE sessions SET active_company_id=$1 WHERE id=$2", [
+							companyId,
+							input.sessionId,
+						])
+						assert.deepEqual(await resolveWorkspaceAccess(db, input), expected)
+					}
+				)
+			}
+			assert.deepEqual(
+				(await postgres.query('SELECT id,company_id,role,"isAdmin" FROM users ORDER BY id')).rows,
+				originalUsers
+			)
+			assert.deepEqual(
+				(
+					await postgres.query(
+						"SELECT id,workspace_type,workspace_status FROM companies WHERE id NOT LIKE 'personal-%' ORDER BY id"
+					)
+				).rows,
+				originalHomes
+			)
+			const staff = cases[0]
+			const companyId = "personal-staff"
+			const direct = overrides =>
+				resolveCompanyWorkspaceAccess(db, { ...staff, companyId, ...overrides })
+			await t.test(
+				"explicit independent selection takes priority without changing single managed-assignment behavior",
+				async () => {
+					assert.equal((await resolveWorkspaceAccess(db, staff)).companyId, companyId)
+					await postgres.exec("UPDATE sessions SET active_company_id=NULL WHERE id='staff-a'")
+					assert.equal((await resolveWorkspaceAccess(db, staff)).companyId, "client-a")
+					await postgres.exec(
+						"UPDATE sessions SET active_company_id='personal-staff' WHERE id='staff-a'"
+					)
+				}
+			)
+			await t.test(
+				"creator ownership and a current administrator grant are both required",
+				async () => {
+					for (const role of ["accountant", "viewer"]) {
+						await postgres.query(
+							"UPDATE company_workspace_memberships SET role=$1 WHERE company_id=$2 AND user_id='staff'",
+							[role, companyId]
+						)
+						await assert.rejects(direct({}), denied)
+						await assert.rejects(resolveWorkspaceAccess(db, staff), denied)
+					}
+					await postgres.exec(
+						"DELETE FROM company_workspace_memberships WHERE company_id='personal-staff' AND user_id='staff'"
+					)
+					await assert.rejects(direct({}), denied)
+					await assert.rejects(resolveWorkspaceAccess(db, staff), denied)
+					await postgres.exec(
+						"INSERT INTO company_workspace_memberships(company_id,user_id,role) VALUES('personal-staff','staff','administrator'),('personal-staff','owner','administrator')"
+					)
+					await assert.rejects(resolveCompanyWorkspaceAccess(db, { ...owner, companyId }), denied)
+					await assert.rejects(direct({ companyId: "personal-viewer" }), denied)
+					assert.equal((await direct({})).companyId, companyId)
+				}
+			)
+			await t.test(
+				"owned root remains accessible after firm conversion without granting its children",
+				async () => {
+					await postgres.exec(
+						"UPDATE companies SET workspace_type='accounting_firm' WHERE id='personal-staff'"
+					)
+					assert.equal((await direct({})).workspaceRole, "administrator")
+					assert.equal((await resolveWorkspaceAccess(db, staff)).companyId, companyId)
+					await postgres.exec(`INSERT INTO companies(id,legal_name,created_by_id,managing_firm_company_id) VALUES('personal-child','Child of owned firm','staff','personal-staff');
+					INSERT INTO company_workspace_memberships(company_id,user_id,role) VALUES('personal-child','staff','administrator');`)
+					await assert.rejects(direct({ companyId: "personal-child" }), denied)
+				}
+			)
+			await t.test(
+				"archived, foreign-parented and invalid-type roots cannot use the ownership exception",
+				async () => {
+					await postgres.exec(
+						"UPDATE companies SET workspace_status='archived' WHERE id='personal-staff'"
+					)
+					await assert.rejects(direct({}), denied)
+					await assert.rejects(resolveWorkspaceAccess(db, staff), denied)
+					await postgres.exec(
+						"UPDATE companies SET workspace_status='active',managing_firm_company_id='firm-b' WHERE id='personal-staff'"
+					)
+					await assert.rejects(direct({}), denied)
+					await postgres.exec(
+						"UPDATE companies SET managing_firm_company_id=NULL WHERE id='personal-staff'"
+					)
+					await postgres.exec(
+						"BEGIN; ALTER TABLE companies DROP CONSTRAINT companies_workspace_type_allowed; UPDATE companies SET workspace_type='unsupported' WHERE id='personal-staff'"
+					)
+					try {
+						await assert.rejects(direct({}), denied)
+						await assert.rejects(resolveWorkspaceAccess(db, staff), denied)
+					} finally {
+						await postgres.exec("ROLLBACK")
+					}
+				}
+			)
+			await t.test(
+				"owned clients preserve fresh actor, session and company identity checks",
+				async () => {
+					await assert.rejects(direct({ homeCompanyId: "standalone" }), denied)
+					await assert.rejects(direct({ homeRole: "super_administrator" }), denied)
+					await assert.rejects(direct({ homeIsAdmin: true }), denied)
+					await assert.rejects(direct({ companyId: "missing-company" }), denied)
+					await assert.rejects(direct({ sessionId: "owner-a" }), unauthenticated)
+					await postgres.exec(
+						"UPDATE sessions SET expires_at=now()-interval '1 second' WHERE id='staff-a'"
+					)
+					await assert.rejects(direct({}), unauthenticated)
+					await postgres.exec(
+						"UPDATE sessions SET expires_at=now()+interval '1 hour' WHERE id='staff-a'; UPDATE users SET is_suspended=true WHERE id='staff'"
+					)
+					await assert.rejects(direct({}), unauthenticated)
+					await postgres.exec(
+						"UPDATE users SET is_suspended=false,locked_at=now() WHERE id='staff'"
+					)
+					await assert.rejects(direct({}), unauthenticated)
+					await postgres.exec("UPDATE users SET locked_at=NULL WHERE id='staff'")
+				}
+			)
+		} finally {
+			await fixture.close()
+		}
+	}
+)

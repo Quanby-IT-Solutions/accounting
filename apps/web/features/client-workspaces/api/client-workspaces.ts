@@ -16,10 +16,12 @@ export type ClientWorkspace = {
 	isArchived: boolean
 	onboardingFinished: boolean
 	canEnter: boolean
+	canManage: boolean
 }
 export type ClientWorkspaceDirectory = {
 	homeCompanyId: string | null
 	activeCompanyId: string | null
+	canCreate: boolean
 	canManage: boolean
 	selectorPolicy: ClientWorkspaceSelectorPolicy
 	firm: { id: string; name: string; enabled: boolean } | null
@@ -65,6 +67,7 @@ export async function loadClientWorkspaces(signal?: AbortSignal) {
 	const policy = directory.selectorPolicy
 	return {
 		...directory,
+		canCreate: directory.canCreate === true,
 		selectorPolicy:
 			policy &&
 			typeof policy.visible === "boolean" &&

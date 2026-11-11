@@ -126,9 +126,11 @@ export function installWorkspaceSessionGuard(
 
 type SwitchDependencies = {
 	currentCompanyId: string | null
-	confirm: (message: string) => boolean
+	confirm: (message: string) => boolean | Promise<boolean>
 	online: () => boolean
-	offline?: Pick<OfflineRuntime, "getState" | "suspend" | "activate">
+	offline?:
+		| Pick<OfflineRuntime, "getState" | "suspend" | "activate">
+		| (() => Pick<OfflineRuntime, "getState" | "suspend" | "activate"> | undefined)
 	request: (companyId: string) => Promise<{ companyId: string; redirectTo: string }>
 	broadcast: (companyId: string) => void
 	pause: () => void
@@ -144,12 +146,15 @@ export async function switchClientWorkspace(
 	if (!dependencies.online())
 		throw new Error("Connect to the internet before switching client workspaces.")
 	if (
-		!dependencies.confirm(
+		!(await dependencies.confirm(
 			`Open ${name}? Save changes in open forms first. Unsaved form changes will close. Saved records and offline drafts stay with their client.`
-		)
+		))
 	)
 		return false
-	const offline = dependencies.offline
+	if (!dependencies.online())
+		throw new Error("Connect to the internet before switching client workspaces.")
+	const offline =
+		typeof dependencies.offline === "function" ? dependencies.offline() : dependencies.offline
 	const state = await offline?.getState()
 	if (state?.syncing)
 		throw new Error("Wait for offline drafts to finish syncing before switching clients.")

@@ -7,7 +7,7 @@ import {
 	UnauthorizedException,
 } from "@nestjs/common"
 import { randomUUID } from "node:crypto"
-import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm"
+import { and, eq, getTableColumns, gt, inArray, isNull, sql } from "drizzle-orm"
 
 import { createDBClient, type DBClient } from "@repo/db/client"
 import {
@@ -51,6 +51,44 @@ export class ClientWorkspacesService {
 			actor.isAdmin && home && !home.managingFirmCompanyId && home.workspaceStatus === "active"
 		)
 	}
+	private canCreate(actor: CurrentActor) {
+		return !actor.isSuspended && !actor.lockedAt && !actor.mustChangePassword
+	}
+	private async creationOwner(actor: CurrentActor, db: Client) {
+		if (!this.canCreate(actor))
+			throw new ForbiddenException("This account is unavailable for client creation.")
+		const home = await this.home(actor, db)
+		// Creation is account-level. Revalidate the exact identity/security state;
+		// no company assignment or role is granted by this operation.
+		const [fresh] = await db
+			.select({ id: users.id })
+			.from(users)
+			.where(
+				and(
+					eq(users.id, actor.id),
+					actor.companyId ? eq(users.companyId, actor.companyId) : isNull(users.companyId),
+					eq(users.role, actor.role),
+					eq(users.isAdmin, actor.isAdmin),
+					eq(users.isSuspended, false),
+					isNull(users.lockedAt),
+					eq(users.mustChangePassword, false)
+				)
+			)
+			.for("share")
+		if (!fresh) throw new ForbiddenException("Your account changed. Reload before continuing.")
+		// Preserve existing firm administration only for verified home-company admins.
+		// Everyone else owns a standalone business without changing home topology.
+		if (!this.canManage(actor, home)) return null
+		const [lockedHome] = await db
+			.select()
+			.from(companies)
+			.where(eq(companies.id, home!.id))
+			.for("update")
+		if (!this.canManage(actor, lockedHome ?? null))
+			throw new ForbiddenException("Your home company is unavailable for client creation.")
+		return lockedHome!
+	}
+
 	private async manager(userId: string, db: Client = this.db, lock = false) {
 		const actor = await this.identity(userId)
 		const home = await this.home(actor, db)
@@ -145,50 +183,79 @@ export class ClientWorkspacesService {
 				this.accessError(error)
 		}
 		const canManage = this.canManage(actor, home)
-		if (!home)
-			return {
-				homeCompanyId: null,
-				activeCompanyId,
-				canManage: false,
-				firm: null,
-				selectorPolicy: { visible: false, mode: "hidden", activeClientCount: 0 },
-				workspaces: [],
-				staff: [],
-			}
-		const clients = await this.db
-			.select()
-			.from(companies)
-			.where(eq(companies.managingFirmCompanyId, home.id))
-		const ids = [home.id, ...clients.map(client => client.id)]
-		const memberships = await this.db
-			.select()
+		const canCreate = this.canCreate(actor)
+		const firmClients = home
+			? await this.db.select().from(companies).where(eq(companies.managingFirmCompanyId, home.id))
+			: []
+		const personalCandidates = await this.db
+			.select(getTableColumns(companies))
 			.from(companyWorkspaceMemberships)
+			.innerJoin(companies, eq(companyWorkspaceMemberships.companyId, companies.id))
 			.where(
 				and(
 					eq(companyWorkspaceMemberships.userId, actor.id),
-					inArray(companyWorkspaceMemberships.companyId, ids)
+					eq(companyWorkspaceMemberships.role, "administrator"),
+					eq(companies.createdById, actor.id),
+					isNull(companies.managingFirmCompanyId),
+					inArray(companies.workspaceType, ["business", "accounting_firm"])
 				)
 			)
+		const candidates = [
+			...new Map(
+				[...(home ? [home] : []), ...firmClients, ...personalCandidates].map(company => [
+					company.id,
+					company,
+				])
+			).values(),
+		]
+		const ids = candidates.map(company => company.id)
+		const memberships = ids.length
+			? await this.db
+					.select()
+					.from(companyWorkspaceMemberships)
+					.where(
+						and(
+							eq(companyWorkspaceMemberships.userId, actor.id),
+							inArray(companyWorkspaceMemberships.companyId, ids)
+						)
+					)
+			: []
 		const roles = new Map(memberships.map(member => [member.companyId, member.role]))
-		const progress = await this.db
-			.select({
-				companyId: companyOnboardingProgress.companyId,
-				finishedAt: companyOnboardingProgress.finishedAt,
-			})
-			.from(companyOnboardingProgress)
-			.where(inArray(companyOnboardingProgress.companyId, ids))
+		const isPersonal = (company: Home) =>
+			company.id !== home?.id &&
+			company.createdById === actor.id &&
+			company.managingFirmCompanyId === null &&
+			["business", "accounting_firm"].includes(company.workspaceType) &&
+			roles.get(company.id) === "administrator"
+		const progress = ids.length
+			? await this.db
+					.select({
+						companyId: companyOnboardingProgress.companyId,
+						finishedAt: companyOnboardingProgress.finishedAt,
+					})
+					.from(companyOnboardingProgress)
+					.where(inArray(companyOnboardingProgress.companyId, ids))
+			: []
 		const finished = new Set(progress.filter(row => row.finishedAt).map(row => row.companyId))
 		const homeRole: CompanyWorkspaceRole = actor.isAdmin
 			? "administrator"
 			: actor.role === "accountant"
 				? "accountant"
 				: "viewer"
-		const workspaces = [home, ...clients.filter(client => canManage || roles.has(client.id))].map(
-			company => {
-				const isHome = company.id === home.id
+		const firmIds = new Set(firmClients.map(company => company.id))
+		const workspaces = candidates
+			.filter(
+				company =>
+					company.id === home?.id ||
+					isPersonal(company) ||
+					(firmIds.has(company.id) && (canManage || roles.has(company.id)))
+			)
+			.map(company => {
+				const isHome = company.id === home?.id
+				const personal = isPersonal(company)
 				const role = isHome
 					? homeRole
-					: canManage
+					: personal || (canManage && firmIds.has(company.id))
 						? ("administrator" as const)
 						: (roles.get(company.id) ?? null)
 				const isArchived = company.workspaceStatus === "archived"
@@ -200,42 +267,56 @@ export class ClientWorkspacesService {
 					role,
 					isHome,
 					isArchived,
+					canManage: Boolean(
+						!isHome && canManage && home && company.managingFirmCompanyId === home.id
+					),
 					onboardingFinished: finished.has(company.id),
 					canEnter:
 						company.workspaceStatus === "active" &&
-						(isHome || Boolean(role)) &&
-						home.workspaceStatus === "active" &&
-						(isHome || home.workspaceType === "accounting_firm"),
+						(personal ||
+							Boolean(
+								home &&
+								home.workspaceStatus === "active" &&
+								(isHome ||
+									(Boolean(role) &&
+										home.workspaceType === "accounting_firm" &&
+										company.workspaceType === "business"))
+							)),
 				}
-			}
-		)
+			})
 		const staff = canManage
 			? await this.db
 					.select({ id: users.id, name: users.name, email: users.email })
 					.from(users)
 					.where(
-						and(eq(users.companyId, home.id), eq(users.isSuspended, false), isNull(users.lockedAt))
+						and(eq(users.companyId, home!.id), eq(users.isSuspended, false), isNull(users.lockedAt))
 					)
 			: []
 		const activeClientCount = workspaces.filter(
 			workspace => !workspace.isHome && workspace.canEnter
 		).length
+		// Only existing firm assignments participate in the sole-client resolver
+		// policy. Adding a personal root must not hide or change the current home.
+		const managedActiveClientCount = workspaces.filter(
+			workspace => !workspace.isHome && workspace.canEnter && firmIds.has(workspace.id)
+		).length
 		const selectorMode =
-			home.workspaceType !== "accounting_firm"
+			home?.workspaceType !== "accounting_firm"
 				? "hidden"
 				: canManage
 					? "firm_admin"
 					: actor.role === "accountant"
 						? "accountant"
 						: "hidden"
-		if (selectorMode === "accountant" && activeClientCount === 1) {
+		if (selectorMode === "accountant" && managedActiveClientCount === 1) {
 			const homeWorkspace = workspaces.find(workspace => workspace.isHome)
 			if (homeWorkspace) homeWorkspace.canEnter = false
 		}
 		return {
-			homeCompanyId: home.id,
+			homeCompanyId: home?.id ?? null,
 			activeCompanyId,
 			canManage,
+			canCreate,
 			selectorPolicy: {
 				visible:
 					selectorMode === "firm_admin"
@@ -244,11 +325,13 @@ export class ClientWorkspacesService {
 				mode: selectorMode,
 				activeClientCount,
 			},
-			firm: {
-				id: home.id,
-				name: home.legalName || home.tradeName,
-				enabled: home.workspaceType === "accounting_firm",
-			},
+			firm: home
+				? {
+						id: home.id,
+						name: home.legalName || home.tradeName,
+						enabled: home.workspaceType === "accounting_firm",
+					}
+				: null,
 			workspaces,
 			staff,
 		}
@@ -265,9 +348,12 @@ export class ClientWorkspacesService {
 			throw new BadRequestException(
 				"Enter a valid client TIN, or leave it blank until Company Profile is ready."
 			)
+		// Resolve the verified home actor before acquiring a transaction connection.
+		// All subsequent account/company rechecks use the locked transaction.
+		const actor = await this.identity(userId)
 		try {
 			return await this.db.transaction(async tx => {
-				const { actor, home } = await this.manager(userId, tx, true)
+				const home = await this.creationOwner(actor, tx)
 				if (suppliedTin) {
 					await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`client-tin:${digits}`}))`)
 					const existing = await tx
@@ -281,10 +367,11 @@ export class ClientWorkspacesService {
 						)
 				}
 				const id = randomUUID()
-				await tx
-					.update(companies)
-					.set({ workspaceType: "accounting_firm", updatedAt: new Date() })
-					.where(eq(companies.id, home.id))
+				if (home)
+					await tx
+						.update(companies)
+						.set({ workspaceType: "accounting_firm", updatedAt: new Date() })
+						.where(eq(companies.id, home.id))
 				await tx.insert(companies).values({
 					id,
 					legalName,
@@ -295,7 +382,7 @@ export class ClientWorkspacesService {
 					businessAddress: "",
 					registeredEmail: "",
 					registeredPhone: "",
-					managingFirmCompanyId: home.id,
+					managingFirmCompanyId: home?.id ?? null,
 					workspaceType: "business",
 					workspaceStatus: "active",
 					status: "draft",
@@ -311,7 +398,7 @@ export class ClientWorkspacesService {
 					grantedByUserId: actor.id,
 				})
 				await this.audit(tx, actor, id, "create", "Created a separate client workspace", {
-					managingFirmCompanyId: home.id,
+					managingFirmCompanyId: home?.id ?? null,
 				})
 				return { companyId: id }
 			})

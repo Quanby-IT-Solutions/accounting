@@ -1,6 +1,7 @@
 import { type CSSProperties } from "react"
 import type { Route } from "next"
 import { headers } from "next/headers"
+import Link from "next/link"
 import { redirect } from "next/navigation"
 
 import { isRouteAllowedByUser, USER_MANAGEMENT_ROUTE } from "@repo/contracts"
@@ -67,15 +68,61 @@ export default async function RootLayout({
 	const isClientDirectory = pathname === "/accounting/client-workspaces"
 	const expectedCompanyId = requestHeaders.get("x-workspace-company-id")
 	const expectedUserId = requestHeaders.get("x-workspace-user-id")
-	if (
-		!isClientDirectory &&
-		((expectedCompanyId && expectedCompanyId !== user.companyId) ||
-			(expectedUserId && expectedUserId !== user.id))
-	)
-		redirect("/accounting/client-workspaces")
+	const workspaceBindingMismatch =
+		(expectedCompanyId && expectedCompanyId !== user.companyId) ||
+		(expectedUserId && expectedUserId !== user.id)
+	if (!isClientDirectory && workspaceBindingMismatch) redirect("/accounting/client-workspaces")
 	if (user.workspaceAccessUnavailable && !isClientDirectory)
 		redirect("/accounting/client-workspaces")
+	const isCompanyAdmin = "isAdmin" in session.user && session.user.isAdmin === true
 	if (isClientDirectory) {
+		// Keep the account-level directory available without entering an unavailable
+		// company or requiring its onboarding/page grants to be complete.
+		const [directorySetupState, directoryRouteAccess] =
+			user.companyId && !user.workspaceAccessUnavailable && !workspaceBindingMismatch
+				? await Promise.all([
+						getSetupCompletionState({ userId: user.id, companyId: user.companyId }),
+						getUserRouteAccess(user.id, isCompanyAdmin, user.companyId),
+					])
+				: [null, null]
+		const hasCompanyContext =
+			directorySetupState !== null && directorySetupState.companyId === user.companyId
+		const directoryShell = (
+			<SidebarProvider
+				className={styles.workspace}
+				style={{ "--sidebar-width": "18.5rem" } as CSSProperties}
+			>
+				<a href="#workspace-content" className={styles.skipLink}>
+					Skip to content
+				</a>
+				<AppSidebar
+					session={session}
+					allowedRoutes={[
+						"/accounting/client-workspaces",
+						...(hasCompanyContext ? (directoryRouteAccess?.allowedRoutes ?? []) : []),
+					]}
+				/>
+				<SidebarInset className={styles.inset}>
+					<header className={styles.header}>
+						<div className={styles.headerInner}>
+							<div className={styles.context}>
+								<SidebarTrigger className={styles.sidebarTrigger} />
+								<WorkspaceBreadcrumbs />
+							</div>
+						</div>
+					</header>
+					<div id="workspace-content" tabIndex={-1} className={styles.content}>
+						{user.workspaceAccessUnavailable ? (
+							<p role="alert" className="mx-auto max-w-7xl px-4 pt-5 text-sm sm:px-6">
+								The selected client workspace is no longer available. Choose an authorized workspace
+								below to continue.
+							</p>
+						) : null}
+						{children}
+					</div>
+				</SidebarInset>
+			</SidebarProvider>
+		)
 		return (
 			<ClientWorkspacesProvider
 				key={`${session.user.id}:${session.session.id}:${user.companyId ?? "none"}`}
@@ -86,23 +133,20 @@ export default async function RootLayout({
 				}}
 			>
 				<SessionActivity />
-				<div className="bg-background min-h-screen">
-					<header className="flex flex-wrap items-center justify-between gap-4 border-b p-4 sm:px-6">
-						<QAccountingBrand />
-						<ClientWorkspaceSwitcher compact />
-					</header>
-					{user.workspaceAccessUnavailable ? (
-						<p role="alert" className="mx-auto max-w-7xl px-4 pt-5 text-sm sm:px-6">
-							The selected client workspace is no longer available. Choose an authorized workspace
-							below to continue.
-						</p>
-					) : null}
-					{children}
-				</div>
+				{hasCompanyContext ? (
+					<SetupOnboardingProvider
+						key={session.user.id}
+						active={false}
+						initialState={directorySetupState}
+					>
+						{directoryShell}
+					</SetupOnboardingProvider>
+				) : (
+					directoryShell
+				)}
 			</ClientWorkspacesProvider>
 		)
 	}
-	const isCompanyAdmin = "isAdmin" in session.user && session.user.isAdmin === true
 	const [setupState, userRouteAccess] = await Promise.all([
 		getSetupCompletionState({ userId: user.id, companyId: user.companyId ?? null }),
 		getUserRouteAccess(session.user.id, isCompanyAdmin, user.companyId ?? null),
@@ -140,6 +184,12 @@ export default async function RootLayout({
 					<SetupOnboardingProvider key={session.user.id} active initialState={setupState}>
 						<header className="bg-background flex flex-wrap items-center justify-between gap-4 border-b p-4 sm:px-6">
 							<QAccountingBrand />
+							<Link
+								href="/accounting/client-workspaces"
+								className="text-primary text-sm font-medium underline-offset-4 hover:underline"
+							>
+								Client workspaces
+							</Link>
 							<ClientWorkspaceSwitcher compact />
 						</header>
 						<div className="flex min-w-0">

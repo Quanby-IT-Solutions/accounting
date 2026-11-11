@@ -839,6 +839,11 @@ export class UsersService {
 	 * Update a user
 	 */
 	async update(id: string, updateUserDto: UpdateUserDto & { id?: string }, actorId?: string) {
+		// Optional transport fields can be present with undefined values. They are
+		// omitted changes, including when deciding which permissions are required.
+		updateUserDto = Object.fromEntries(
+			Object.entries(updateUserDto).filter(([, value]) => value !== undefined)
+		)
 		const selfFields = new Set([
 			"id",
 			"name",

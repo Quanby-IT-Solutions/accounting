@@ -59,6 +59,7 @@ function directory(mode = "firm_admin", clients = [client("a")], changes = {}) {
 	return {
 		homeCompanyId: "home",
 		activeCompanyId: "home",
+		canCreate: true,
 		canManage: mode === "firm_admin",
 		firm: { id: "home", name: "Example Firm", enabled: true },
 		selectorPolicy: { visible: true, mode, activeClientCount: clients.length },
@@ -162,6 +163,22 @@ test("directory loading honors verified policy and treats missing or malformed p
 	assert.equal((await api.loadClientWorkspaces()).selectorPolicy.mode, "firm_admin")
 })
 
+test("directory loading treats client creation as an explicit permission separate from management", async () => {
+	for (const canCreate of [undefined, null, false, "true", true]) {
+		const api = load(
+			"apps/web/features/client-workspaces/api/client-workspaces.ts",
+			{ "@/core/lib/api-error": { getApiErrorMessage: (_payload, fallback) => fallback } },
+			{
+				fetch: async () =>
+					Response.json(directory("accountant", [client("a")], { canCreate, canManage: false })),
+			}
+		)
+		const result = await api.loadClientWorkspaces()
+		assert.equal(result.canCreate, canCreate === true)
+		assert.equal(result.canManage, false)
+	}
+})
+
 function elements(tree, predicate) {
 	const found = []
 	function walk(node) {
@@ -225,6 +242,16 @@ function picker(contextChanges = {}) {
 		},
 		"@hugeicons/react": { HugeiconsIcon: "Icon" },
 		"@/core/components/ui/button": ui(["Button"]),
+		"@/core/components/ui/alert-dialog": ui([
+			"AlertDialog",
+			"AlertDialogAction",
+			"AlertDialogCancel",
+			"AlertDialogContent",
+			"AlertDialogDescription",
+			"AlertDialogFooter",
+			"AlertDialogHeader",
+			"AlertDialogTitle",
+		]),
 		"@/core/components/ui/command": ui([
 			"Command",
 			"CommandEmpty",

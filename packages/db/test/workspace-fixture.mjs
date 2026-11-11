@@ -16,12 +16,13 @@ export async function createWorkspaceDatabase() {
 		CREATE TYPE audit_action AS ENUM ('create','update','delete');
 		CREATE TABLE users(id text PRIMARY KEY, company_id text, role user_role NOT NULL,
 			"isAdmin" boolean NOT NULL, name text, branch_id integer, is_suspended boolean NOT NULL DEFAULT false, locked_at timestamp);
-		CREATE TABLE companies(id text PRIMARY KEY, legal_name text NOT NULL);
+			CREATE TABLE companies(id text PRIMARY KEY, legal_name text NOT NULL,
+				created_by_id text REFERENCES users(id) ON DELETE SET NULL);
 		CREATE TABLE sessions(id text PRIMARY KEY, user_id text NOT NULL REFERENCES users(id), expires_at timestamp NOT NULL);
 		CREATE TABLE gam_page_collections(module_key text, collection_key text, payload jsonb, updated_by text);
 		CREATE TABLE audit_logs(id serial PRIMARY KEY, company_id text, branch_id integer, user_id text, user_name text,
 			action audit_action, module text, entity_name text, entity_id text, activity text, old_values jsonb, new_values jsonb, created_at timestamp);
-		INSERT INTO companies VALUES ('firm-a','Existing firm books'), ('client-a','Existing client A'),
+			INSERT INTO companies(id,legal_name) VALUES ('firm-a','Existing firm books'), ('client-a','Existing client A'),
 			('client-b','Existing client B'), ('firm-b','Other firm'), ('foreign-client','Other client'), ('standalone','Existing standalone business');
 		INSERT INTO users(id,company_id,role,"isAdmin",name,branch_id) VALUES
 			('owner','firm-a','super_administrator',true,'Synthetic Owner',7),
