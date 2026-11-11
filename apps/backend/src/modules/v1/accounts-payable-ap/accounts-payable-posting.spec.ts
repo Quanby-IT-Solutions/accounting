@@ -6,6 +6,7 @@ import {
 	ApLineSchema,
 	CreateApSupplierInvoiceSchema,
 	CreateApVoucherSchema,
+	ListApPurchaseOrdersSchema,
 } from "../../../../../../packages/contracts/src/modules/v1/accounts-payable-ap/accounts-payable-ap.schema"
 import { AccountsPayableService } from "./accounts-payable-ap.service"
 
@@ -178,6 +179,56 @@ const sourceInput = {
 }
 
 describe("paid purchase invoices and independent purchase-order advances", () => {
+	it.each([null, 5])(
+		"lists invoice-eligible orders in the authoritative exact workspace branch %s",
+		async branchId => {
+			const fixture = transactionFixture({ ap_purchase_orders: [baseOrder] })
+			const target = service(fixture)
+			target.db = fixture.tx
+			target.resolveUserWorkspace.mockResolvedValue({ companyId: "company-a", branchId })
+			target.hydratePos = jest.fn().mockResolvedValue([
+				{ id: 12, hasLinkedInvoice: false, poNo: "PO-12", referenceNo: "Supplier-12" },
+				{ id: 13, hasLinkedInvoice: true, poNo: "PO-13", referenceNo: null },
+			])
+			const input = ListApPurchaseOrdersSchema.parse({ forInvoice: true, supplierId: 3 })
+			await expect(target.listPurchaseOrders(input, "actor-a")).resolves.toEqual([
+				{ id: 12, hasLinkedInvoice: false, poNo: "PO-12", referenceNo: "Supplier-12" },
+			])
+			expect(target.resolveUserWorkspace).toHaveBeenCalledWith("actor-a")
+			const query = new PgDialect().sqlToQuery(fixture.conditions[0]!.condition as never)
+			expect(query.sql).toContain('"ap_purchase_orders"."company_id" =')
+			expect(query.sql).toContain('"ap_purchase_orders"."branch_id" IS NOT DISTINCT FROM')
+			expect(query.params).toEqual([
+				"company-a",
+				branchId,
+				3,
+				"draft",
+				"approved",
+				"0.00",
+				"for_payment",
+				"0.00",
+			])
+			expect(query.sql).toContain('"ap_purchase_orders"."amount_paid" =')
+			expect(query.sql).toContain('"ap_purchase_orders"."balance_due" >')
+			expect(fixture.pending).toEqual([])
+		}
+	)
+	it.each([undefined, false])(
+		"preserves company-wide HQ purchase-order listing when forInvoice is %s",
+		async forInvoice => {
+			const fixture = transactionFixture({ ap_purchase_orders: [baseOrder] })
+			const target = service(fixture)
+			target.db = fixture.tx
+			const hydrated = [{ id: 12, hasLinkedInvoice: true }]
+			target.hydratePos = jest.fn().mockResolvedValue(hydrated)
+			await expect(target.listPurchaseOrders({ forInvoice }, "actor-a")).resolves.toEqual(hydrated)
+			const query = new PgDialect().sqlToQuery(fixture.conditions[0]!.condition as never)
+			expect(query.params).toEqual(["company-a"])
+			expect(query.sql).not.toContain('"branch_id"')
+			expect(query.sql).not.toContain('"amount_paid"')
+			expect(query.sql).not.toContain('"balance_due"')
+		}
+	)
 	it("returns the identical paid invoice linked to a PO before rejecting another PO invoice", async () => {
 		const invoice = {
 			...baseInvoice,

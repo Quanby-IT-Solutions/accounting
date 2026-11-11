@@ -5,7 +5,7 @@ import {
 	ServiceUnavailableException,
 } from "@nestjs/common"
 import { randomUUID } from "node:crypto"
-import { and, desc, eq, inArray, ne, or, sql } from "drizzle-orm"
+import { and, desc, eq, gt, inArray, ne, or, sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 import {
@@ -120,9 +120,17 @@ export class AccountsPayableService {
 		const workspace = await this.resolveUserWorkspace(actorId)
 		const filters = [
 			eq(apPurchaseOrders.companyId, workspace.companyId),
-			workspace.branchId ? eq(apPurchaseOrders.branchId, workspace.branchId) : undefined,
+			input.forInvoice
+				? sql`${apPurchaseOrders.branchId} IS NOT DISTINCT FROM ${workspace.branchId}`
+				: workspace.branchId
+					? eq(apPurchaseOrders.branchId, workspace.branchId)
+					: undefined,
 			input.status ? eq(apPurchaseOrders.status, input.status) : undefined,
 			input.supplierId ? eq(apPurchaseOrders.supplierId, input.supplierId) : undefined,
+			input.forInvoice ? inArray(apPurchaseOrders.status, ["draft", "approved"]) : undefined,
+			input.forInvoice ? eq(apPurchaseOrders.amountPaid, "0.00") : undefined,
+			input.forInvoice ? eq(apPurchaseOrders.paymentStatus, "for_payment") : undefined,
+			input.forInvoice ? gt(apPurchaseOrders.balanceDue, "0.00") : undefined,
 		].filter(Boolean)
 		const rows =
 			filters.length > 0
@@ -133,7 +141,9 @@ export class AccountsPayableService {
 						.orderBy(desc(apPurchaseOrders.id))
 				: await this.db.select().from(apPurchaseOrders).orderBy(desc(apPurchaseOrders.id))
 
-		const hydrated = await this.hydratePos(rows)
+		const hydrated = (await this.hydratePos(rows)).filter(
+			po => !input.forInvoice || !po.hasLinkedInvoice
+		)
 		const search = input.search?.trim().toLowerCase()
 		if (!search) return hydrated
 		return hydrated.filter(po =>

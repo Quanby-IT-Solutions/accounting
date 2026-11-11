@@ -163,7 +163,6 @@ export default function PurchaseDocumentsWorkspace({
 				role?: string
 				workspaceRole?: string
 				isReadOnlyWorkspace?: boolean
-				branchId?: number | null
 		  }
 		| undefined
 	const canWrite = Boolean(
@@ -223,7 +222,10 @@ export default function PurchaseDocumentsWorkspace({
 	const posQuery = useApPurchaseOrdersQuery(
 		isPurchaseOrder
 			? { search: search.trim() || undefined }
-			: { supplierId: invForm.supplierId ? Number(invForm.supplierId) : undefined },
+			: {
+					forInvoice: true,
+					supplierId: invForm.supplierId ? Number(invForm.supplierId) : undefined,
+				},
 		isPurchaseOrder || (isFormOpen && !isHistoricalInvoice && Boolean(invForm.supplierId))
 	)
 	const invoicesQuery = useApSupplierInvoicesQuery(
@@ -310,7 +312,6 @@ export default function PurchaseDocumentsWorkspace({
 	const eligiblePurchaseOrders = pos.filter(
 		order =>
 			order.supplierId === Number(invForm.supplierId) &&
-			(order.branchId ?? null) === (user?.branchId ?? null) &&
 			["draft", "approved"].includes(order.status) &&
 			!order.hasLinkedInvoice &&
 			parseNumeric(order.amountPaid) === 0 &&

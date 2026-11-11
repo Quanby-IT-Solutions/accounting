@@ -107,6 +107,7 @@ export const ListApPurchaseOrdersSchema = z.object({
 	search: z.string().optional(),
 	status: ApPurchaseOrderStatusSchema.optional(),
 	supplierId: z.number().int().positive().optional(),
+	forInvoice: z.boolean().optional(),
 })
 
 // ── Supplier Invoices ────────────────────────────────────────────────────────

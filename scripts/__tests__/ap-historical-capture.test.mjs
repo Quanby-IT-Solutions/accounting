@@ -77,6 +77,7 @@ async function mount(invoices = [], initialSearch = "", options = {}) {
 		effects = [],
 		creates = [],
 		invoiceInputs = [],
+		orderInputs = [],
 		approvals = [],
 		posts = [],
 		uploads = [],
@@ -124,7 +125,10 @@ async function mount(invoices = [], initialSearch = "", options = {}) {
 			}),
 	})
 	const api = {
-		useApPurchaseOrdersQuery: () => q(orders),
+		useApPurchaseOrdersQuery: (input, enabled) => {
+			orderInputs.push({ input, enabled })
+			return q(orders)
+		},
 		useApPurchaseOrderQuery: id => ({
 			...q(orders.find(order => order.id === id)),
 			isFetching: false,
@@ -280,6 +284,7 @@ async function mount(invoices = [], initialSearch = "", options = {}) {
 		proofUploads,
 		navigations,
 		invoiceInputs,
+		orderInputs,
 		approvals,
 		posts,
 		uploads,
@@ -638,7 +643,6 @@ test("purchase invoices offer only eligible orders and preserve entered invoice 
 		{ ...eligibleOrder, id: 21, amountPaid: "10.00" },
 		{ ...eligibleOrder, id: 22, hasLinkedInvoice: true },
 		{ ...eligibleOrder, id: 23, supplierId: 2 },
-		{ ...eligibleOrder, id: 24, branchId: 8 },
 		{ ...eligibleOrder, id: 25, status: "closed" },
 		{ ...eligibleOrder, id: 26, status: "cancelled" },
 		{ ...eligibleOrder, id: 27, paymentStatus: "paid" },
@@ -665,6 +669,27 @@ test("purchase invoices offer only eligible orders and preserve entered invoice 
 	assert.equal(page.creates[0].purchaseOrderId, 20)
 	assert.equal(page.creates[0].invoiceNo, "PI-042")
 	assert.equal(page.creates[0].lines[0].description, "Source service")
+})
+
+test("invoice order choices use server branch scope when the home session omits branchId", async () => {
+	// Home-company auth exposes no branchId; forInvoice scopes these records on the server.
+	const page = await mount([], "", { orders: [{ ...eligibleOrder, branchId: 5 }] })
+	await page.click("Add Purchase Invoice")
+	await fillPurchase(page)
+	const request = page.orderInputs.at(-1)
+	assert.equal(request.enabled, true)
+	assert.deepEqual({ ...request.input }, { forInvoice: true, supplierId: 1 })
+	await page.select("purchase-order-reference", "20")
+	assert.match(text(page.node("purchase-order-reference")), /PO-020.*SUPPLIER-ORDER-020/)
+	await page.click("Create Paid Purchase Invoice")
+	assert.equal(page.creates[0].purchaseOrderId, 20)
+})
+
+test("normal purchase order browsing does not request invoice eligibility scope", async () => {
+	const page = await mount([], "PO-020", { documentKind: "purchase_order" })
+	const request = page.orderInputs.at(-1)
+	assert.equal(request.enabled, true)
+	assert.deepEqual({ ...request.input }, { search: "PO-020" })
 })
 
 test("changing supplier clears an order link and stale invoiced orders cannot be submitted", async () => {
