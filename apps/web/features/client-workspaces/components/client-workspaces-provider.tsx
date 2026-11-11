@@ -326,7 +326,7 @@ export function ClientWorkspaceSwitcher({ compact = false }: { compact?: boolean
 						{!canChooseClients
 							? "Current company"
 							: workspace.isHome
-								? "Firm workspace"
+								? "Company workspace"
 								: workspace.tradeName && workspace.tradeName !== workspace.name
 									? workspace.name
 									: workspace.tin
@@ -386,7 +386,7 @@ export function ClientWorkspaceSwitcher({ compact = false }: { compact?: boolean
 								<>
 									Choose a company to continue. {selector.clients.length} active{" "}
 									{selector.clients.length === 1 ? "client" : "clients"}{" "}
-									{selector.mode === "firm_admin" ? "managed by your firm" : "assigned to you"}.
+									{selector.mode === "firm_admin" ? "managed by your company" : "assigned to you"}.
 								</>
 							) : (
 								"You are working in this company workspace."
@@ -417,7 +417,7 @@ export function ClientWorkspaceSwitcher({ compact = false }: { compact?: boolean
 							{canChooseClients ? (
 								<>
 									{selector.home ? (
-										<CommandGroup heading="Your firm">{option(selector.home)}</CommandGroup>
+										<CommandGroup heading="Your company">{option(selector.home)}</CommandGroup>
 									) : null}
 									<CommandGroup heading="Client workspaces">
 										{selector.clients.map(option)}

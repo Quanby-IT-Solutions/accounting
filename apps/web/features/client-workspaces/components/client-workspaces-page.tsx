@@ -304,7 +304,7 @@ export function ClientWorkspacesPage() {
 										<td colSpan={5} className="text-muted-foreground p-8 text-center">
 											{search
 												? "No client workspaces match your search."
-												: "No client workspaces are assigned to you yet. Ask your firm administrator for access."}
+												: "No client workspaces are assigned to you yet. Ask your company administrator for access."}
 										</td>
 									</tr>
 								) : null}
@@ -485,7 +485,7 @@ export function ClientWorkspacesPage() {
 							))}
 							{!members.data?.members.length ? (
 								<p className="text-muted-foreground text-sm">
-									No explicit staff assignments yet. Home-company administrators retain firm
+									No explicit staff assignments yet. Home-company administrators retain client
 									management access.
 								</p>
 							) : null}

@@ -57,7 +57,8 @@ export class ClientWorkspacesService {
 			home &&
 			!home.managingFirmCompanyId &&
 			home.workspaceStatus === "active" &&
-			(actor.isAdmin || (actor.role === "accountant" && home.workspaceType === "accounting_firm"))
+			["business", "accounting_firm"].includes(home.workspaceType) &&
+			(actor.isAdmin || actor.role === "accountant")
 		)
 	}
 	private async firmOriginClients(home: Home) {
@@ -88,7 +89,7 @@ export class ClientWorkspacesService {
 			)
 			.for("share")
 		if (!fresh) throw new ForbiddenException("Your account changed. Reload before continuing.")
-		// Accountants create firm-owned clients only under an existing active root firm.
+		// Explicit client creation enables management under an active root company.
 		// This grants no authority over the home firm or other clients.
 		if (!this.canCreateManagedClient(actor, home)) return null
 		const [lockedHome] = await db
@@ -200,10 +201,19 @@ export class ClientWorkspacesService {
 			? await this.db.select().from(companies).where(eq(companies.managingFirmCompanyId, home.id))
 			: []
 		const originClients =
-			canManage && home?.workspaceType === "accounting_firm"
+			canManage && home && ["business", "accounting_firm"].includes(home.workspaceType)
 				? await this.firmOriginClients(home)
 				: []
 		const originIds = new Set(originClients.map(company => company.id))
+		const clientManagementEnabled = Boolean(
+			home &&
+			!home.managingFirmCompanyId &&
+			home.workspaceStatus === "active" &&
+			(home.workspaceType === "accounting_firm" ||
+				(home.workspaceType === "business" &&
+					(firmClients.some(company => company.workspaceType === "business") ||
+						originClients.length > 0)))
+		)
 		const personalCandidates = await this.db
 			.select(getTableColumns(companies))
 			.from(companyWorkspaceMemberships)
@@ -300,7 +310,7 @@ export class ClientWorkspacesService {
 								home.workspaceStatus === "active" &&
 								(isHome ||
 									(Boolean(role) &&
-										home.workspaceType === "accounting_firm" &&
+										clientManagementEnabled &&
 										company.workspaceType === "business"))
 							)),
 				}
@@ -321,14 +331,13 @@ export class ClientWorkspacesService {
 		const managedActiveClientCount = workspaces.filter(
 			workspace => !workspace.isHome && workspace.canEnter && firmIds.has(workspace.id)
 		).length
-		const selectorMode =
-			home?.workspaceType !== "accounting_firm"
-				? "hidden"
-				: canManage
-					? "firm_admin"
-					: actor.role === "accountant"
-						? "accountant"
-						: "hidden"
+		const selectorMode = !clientManagementEnabled
+			? "hidden"
+			: canManage
+				? "firm_admin"
+				: actor.role === "accountant"
+					? "accountant"
+					: "hidden"
 		if (selectorMode === "accountant" && managedActiveClientCount === 1) {
 			const homeWorkspace = workspaces.find(workspace => workspace.isHome)
 			if (homeWorkspace) homeWorkspace.canEnter = false
@@ -353,7 +362,7 @@ export class ClientWorkspacesService {
 				? {
 						id: home.id,
 						name: home.legalName || home.tradeName,
-						enabled: home.workspaceType === "accounting_firm",
+						enabled: clientManagementEnabled,
 					}
 				: null,
 			workspaces,
@@ -391,7 +400,7 @@ export class ClientWorkspacesService {
 						)
 				}
 				const id = randomUUID()
-				if (home && actor.isAdmin)
+				if (home && home.workspaceType === "business")
 					await tx
 						.update(companies)
 						.set({ workspaceType: "accounting_firm", updatedAt: new Date() })

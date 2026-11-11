@@ -380,6 +380,19 @@ test("firm managers only receive management controls for their home firm's manag
 	assert.equal(f.queries.at(-1).enabled, false)
 })
 
+test("verified business-company management shows proven clients without a misleading first-client banner", () => {
+	const f = fixture()
+	f.context.directory.firm = { id: "home", name: "Sample Trading Company", enabled: true }
+	f.context.directory.workspaces[1].canManage = false
+	f.render()
+	assert.ok(f.row("Client B"))
+	assert.doesNotMatch(text(f.tree), /Adding your first client enables client workspace management/)
+	assert.equal(f.button("Staff access", f.row("Client B")), undefined)
+	f.button("Continue setup", f.row("Client B")).props.onClick()
+	assert.deepEqual(f.switches, ["client-b"])
+	assert.equal(f.calls.length, 0)
+})
+
 test("creation copy uses the server's firm scope even while staff are viewing another client", () => {
 	const f = fixture({ canManage: false, creationScope: "firm" })
 	f.context.identity.companyId = "client-b"

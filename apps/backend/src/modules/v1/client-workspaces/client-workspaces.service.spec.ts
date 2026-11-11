@@ -151,7 +151,7 @@ describe("separate client workspace administration", () => {
 	it.each([
 		{ ...firm, workspaceStatus: "archived" },
 		{ ...firm, managingFirmCompanyId: "another-firm" },
-		{ ...firm, workspaceType: "business" },
+		{ ...firm, workspaceType: "unsupported" },
 	])("does not discover legacy origin clients outside an active root firm", async home => {
 		const { service, originClients } = fixture([[home], [], [], [], [], []])
 		await service.list(actor.id, "session")
@@ -293,22 +293,42 @@ describe("separate client workspace administration", () => {
 			).toBe(false)
 		}
 	)
-	it("does not convert a root business home when a non-admin creates a standalone client", async () => {
+	it("atomically enables a default root business when its accountant explicitly creates a company client", async () => {
 		const business = { ...firm, workspaceType: "business" }
-		const { service, writes } = fixture([[business], [{ id: actor.id }]])
+		const { service, writes, queries } = fixture([[business], [{ id: actor.id }], [business]])
 		jest
 			.mocked(requireHomeActor)
 			.mockResolvedValue({ ...actor, isAdmin: false, role: "accountant" } as never)
-		await service.create(actor.id, { legalName: "First personal client" })
+		const result = await service.create(actor.id, { legalName: "First company client" })
+		expect(queries[1]!.for).toHaveBeenCalledWith("share")
+		expect(queries[2]!.for).toHaveBeenCalledWith("update")
+		expect(writes[0]).toMatchObject({
+			table: companies,
+			operation: "update",
+			values: { workspaceType: "accounting_firm" },
+		})
 		expect(
-			writes.some(
-				write => write.operation === "update" || write.table === users || write.table === sessions
-			)
-		).toBe(false)
-		expect(writes.find(write => write.table === companies)?.values).toMatchObject({
-			managingFirmCompanyId: null,
+			writes.find(write => write.table === companies && write.operation === "insert")?.values
+		).toMatchObject({
+			id: result.companyId,
+			managingFirmCompanyId: firm.id,
 			createdById: actor.id,
 		})
+		expect(writes.filter(write => write.table === companyWorkspaceMemberships)).toEqual([
+			expect.objectContaining({
+				values: {
+					companyId: result.companyId,
+					userId: actor.id,
+					role: "administrator",
+					grantedByUserId: actor.id,
+				},
+			}),
+		])
+		expect(writes.find(write => write.table === auditLogs)?.values.newValues).toMatchObject({
+			homeCompanyId: firm.id,
+			managingFirmCompanyId: firm.id,
+		})
+		expect(writes.some(write => write.table === users || write.table === sessions)).toBe(false)
 	})
 	it.each([
 		{ title: "no home", home: null },
@@ -337,7 +357,7 @@ describe("separate client workspace administration", () => {
 		null,
 		{ ...firm, workspaceStatus: "archived" },
 		{ ...firm, managingFirmCompanyId: "other-firm" },
-		{ ...firm, workspaceType: "business" },
+		{ ...firm, workspaceType: "unsupported" },
 	])(
 		"rejects accountant managed creation if the locked home loses firm eligibility",
 		async lockedHome => {
@@ -365,6 +385,53 @@ describe("separate client workspace administration", () => {
 			canManage: false,
 			staff: [],
 		})
+	})
+	it("discovers and opens all 23 proven legacy clients under a default root business without changing its type", async () => {
+		const business = { ...firm, workspaceType: "business" }
+		const origins = Array.from({ length: 23 }, (_, index) => ({
+			...client,
+			id: `legacy-${index}`,
+			managingFirmCompanyId: null,
+			createdById: `staff-${index}`,
+		}))
+		const { service, originClients, writes } = fixture([[business], [], [], [], [], []])
+		originClients.mockResolvedValue(origins)
+		const result = await service.list(actor.id, "session")
+		expect(result).toMatchObject({
+			canManage: true,
+			firm: { enabled: true },
+			selectorPolicy: { mode: "firm_admin", visible: true, activeClientCount: 23 },
+		})
+		expect(result.workspaces).toHaveLength(24)
+		expect(
+			result.workspaces
+				.filter(workspace => !workspace.isHome)
+				.every(workspace => workspace.canEnter && !workspace.canManage)
+		).toBe(true)
+		expect(writes).toEqual([])
+		expect(business.workspaceType).toBe("business")
+	})
+	it("uses valid canonical parent relationships under a default business without exposing unassigned staff clients", async () => {
+		const business = { ...firm, workspaceType: "business" }
+		const { service } = fixture([
+			[business],
+			[client, { ...client, id: "unassigned" }],
+			[],
+			[{ companyId: client.id, role: "accountant" }],
+			[],
+		])
+		jest
+			.mocked(requireHomeActor)
+			.mockResolvedValue({ ...actor, role: "accountant", isAdmin: false } as never)
+		const result = await service.list(actor.id, "session")
+		expect(result).toMatchObject({
+			canManage: false,
+			creationScope: "firm",
+			firm: { enabled: true },
+			selectorPolicy: { mode: "accountant", activeClientCount: 1 },
+		})
+		expect(result.workspaces.map(workspace => workspace.id)).toEqual([firm.id, client.id])
+		expect(result.workspaces.find(workspace => workspace.id === client.id)?.canEnter).toBe(true)
 	})
 	it("preserves verified administrator conversion of a root business home into a firm", async () => {
 		const business = { ...firm, workspaceType: "business" }
@@ -750,7 +817,7 @@ describe("separate client workspace administration", () => {
 	)
 	it.each([
 		{ home: firm, account: { ...actor, isAdmin: false, role: "super_administrator" } },
-		{ home: { ...firm, workspaceType: "business" }, account: actor },
+		{ home: { ...firm, workspaceType: "business" }, account: actor, noClients: true },
 		{ home: firm, account: actor, noClients: true },
 	])(
 		"keeps the selector hidden for ineligible roles, standalone firms or no clients",

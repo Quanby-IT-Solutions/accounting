@@ -469,13 +469,32 @@ test("verified firm administration keeps every authorized managed client visible
 		app.find("CommandItem").map(option => option.props.value.split(" ")[0]),
 		["home", "a", "b", "c"]
 	)
-	assert.match(text(app.find("DialogDescription")[0]), /managed by your firm/)
+	assert.match(text(app.find("DialogDescription")[0]), /managed by your company/)
 	assert.match(text(app.find("DialogContent")[0]), /Manage clients/)
 	app
 		.find("CommandItem")
 		.find(option => option.props.value.startsWith("b "))
 		.props.onSelect()
 	assert.deepEqual(app.switches, ["b"])
+})
+
+test("verified business-company scope exposes proven client access with company wording", () => {
+	const origin = client("legacy", { role: "administrator", canManage: false })
+	const data = directory("firm_admin", [origin], {
+		firm: { id: "home", name: "Sample Trading Company", enabled: true },
+		workspaces: [{ ...home, name: "Sample Trading Company", tradeName: null }, origin],
+	})
+	const app = picker({ directory: data })
+	app.render()
+	app.find("Dialog")[0].props.onOpenChange(true)
+	app.render()
+	assert.match(text(app.find("DialogDescription")[0]), /1 active client managed by your company/)
+	assert.ok(app.find("CommandGroup").some(group => group.props.heading === "Your company"))
+	assert.doesNotMatch(text(app.find("DialogContent")[0]), /Your firm|Firm workspace/)
+	const option = app.find("CommandItem").find(item => item.props.value.startsWith("legacy "))
+	assert.ok(option)
+	option.props.onSelect()
+	assert.deepEqual(app.switches, ["legacy"])
 })
 
 test("cancelled or failed workspace switches retain search and feedback inside the open dialog", async () => {

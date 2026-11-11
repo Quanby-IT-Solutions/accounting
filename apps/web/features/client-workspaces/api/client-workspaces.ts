@@ -25,6 +25,7 @@ export type ClientWorkspaceDirectory = {
 	canManage: boolean
 	creationScope?: "firm" | "standalone"
 	selectorPolicy: ClientWorkspaceSelectorPolicy
+	/** Server-verified client management scope; the home company may be a business or firm. */
 	firm: { id: string; name: string; enabled: boolean } | null
 	workspaces: ClientWorkspace[]
 	staff: Array<{ id: string; name: string; email: string }>

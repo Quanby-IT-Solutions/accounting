@@ -219,7 +219,7 @@ test(
 					await postgres.exec(
 						"UPDATE companies SET workspace_status='active' WHERE id='client-a'; UPDATE companies SET workspace_type='business' WHERE id='firm-a'"
 					)
-					await assert.rejects(resolveWorkspaceAccess(db, owner), denied)
+					assert.equal((await resolveWorkspaceAccess(db, owner)).companyId, "client-a")
 					await postgres.exec(
 						"UPDATE companies SET workspace_type='accounting_firm',workspace_status='archived' WHERE id='firm-a'"
 					)

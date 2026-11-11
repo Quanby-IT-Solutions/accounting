@@ -98,7 +98,7 @@ async function resolveAccess(
 					AND selected.managing_firm_company_id IS NULL
 			) THEN s.active_company_id
 			WHEN NOT u."isAdmin" AND u.role = 'accountant'
-			AND home.workspace_type = 'accounting_firm' AND home.workspace_status = 'active'
+			AND home.workspace_type IN ('business','accounting_firm') AND home.managing_firm_company_id IS NULL AND home.workspace_status = 'active'
 			THEN coalesce((
 				SELECT CASE WHEN count(*) = 1 THEN min(client.id) END
 				FROM company_workspace_memberships assignment
@@ -173,7 +173,8 @@ async function resolveAccess(
 	}
 	if (
 		!row.homeCompanyId ||
-		row.homeType !== "accounting_firm" ||
+		!["business", "accounting_firm"].includes(row.homeType ?? "") ||
+		row.homeFirmId !== null ||
 		row.homeStatus !== "active" ||
 		row.targetId !== selectedCompanyId ||
 		(row.targetFirmId !== row.homeCompanyId &&
