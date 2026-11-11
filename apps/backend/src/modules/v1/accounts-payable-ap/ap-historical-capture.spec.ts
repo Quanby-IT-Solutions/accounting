@@ -354,17 +354,61 @@ integration("historical AP draft, confirmation and outgoing payment persistence"
 			expect(canonical.postWithinTransaction).not.toHaveBeenCalled()
 		}
 	)
-	it("keeps normal creation's immediate posting unchanged", async () => {
+	it("posts and fully pays current purchase invoices atomically while historical captures remain drafts", async () => {
+		jest.spyOn(service as any, "postedJournalLines").mockResolvedValue([
+			{ accountId: 1, debit: 1120, credit: 0 },
+			{ accountId: 2, debit: 0, credit: 1120 },
+		])
 		const normal = await service.createInvoice(
-			CreateApSupplierInvoiceSchema.parse(source({ historicalRecord: false, ...attachment })),
+			CreateApSupplierInvoiceSchema.parse(
+				source({
+					historicalRecord: false,
+					cashDisbursement: { paymentMethod: "bank_transfer" },
+					...attachment,
+				})
+			),
 			"actor-a"
 		)
 		expect(normal).toMatchObject({
 			historicalRecord: false,
 			approvalStatus: "approved",
 			postingStatus: "posted",
+			paymentStatus: "paid",
+			balanceDue: "0.00",
 		})
-		expect(canonical.postWithinTransaction).toHaveBeenCalledTimes(1)
+		expect(canonical.postWithinTransaction).toHaveBeenCalledTimes(2)
+	})
+	it("saves and reloads a fully paid current invoice without a supplier document", async () => {
+		jest.spyOn(service as any, "postedJournalLines").mockResolvedValue([
+			{ accountId: 1, debit: 1120, credit: 0 },
+			{ accountId: 2, debit: 0, credit: 1120 },
+		])
+		const normal = await service.createInvoice(
+			CreateApSupplierInvoiceSchema.parse(
+				source({ historicalRecord: false, cashDisbursement: { paymentMethod: "bank_transfer" } })
+			),
+			"actor-a"
+		)
+		expect(normal).toMatchObject({
+			hasReceipt: true,
+			discrepancyStatus: "none",
+			paymentStatus: "paid",
+			amountPaid: "1120.00",
+			balanceDue: "0.00",
+			attachmentKey: null,
+			attachmentUrl: null,
+			attachmentFileName: null,
+			attachmentMimeType: null,
+			attachmentSize: null,
+		})
+		expect(canonical.postWithinTransaction).toHaveBeenCalledTimes(2)
+		expect(storage.getFile).not.toHaveBeenCalled()
+		const [voucher] = await db.select().from(apVouchers)
+		expect(voucher).toMatchObject({
+			supplierInvoiceId: normal.id,
+			status: "paid",
+			amount: "1120.00",
+		})
 	})
 	it("requires the actual historical payment date and preserves it through journal, voucher, cash book and reload", async () => {
 		const invoice = await postHistorical("non_vat")

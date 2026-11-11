@@ -1789,10 +1789,20 @@ export const apPurchaseOrders = createTable(
 		companyId: t.text("company_id").references(() => companies.id, { onDelete: "set null" }),
 		branchId: t.integer("branch_id").references(() => branches.id, { onDelete: "set null" }),
 		poNo: t.text("po_no").notNull().unique(),
+		referenceNo: t.text("reference_no"),
 		supplierId: t.integer("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
 		poDate: t.timestamp("po_date", { mode: "date" }).defaultNow().notNull(),
 		expectedDelivery: t.timestamp("expected_delivery", { mode: "date" }),
+		dueDate: t.timestamp("due_date", { mode: "date" }),
 		status: apPurchaseOrderStatusEnum("status").notNull().default("draft"),
+		amountPaid: t.numeric("amount_paid", { precision: 16, scale: 2 }).notNull().default("0"),
+		balanceDue: t.numeric("balance_due", { precision: 16, scale: 2 }).notNull().default("0"),
+		paymentStatus: apInvoicePaymentStatusEnum("payment_status").notNull().default("for_payment"),
+		attachmentKey: t.text("attachment_key"),
+		attachmentUrl: t.text("attachment_url"),
+		attachmentFileName: t.text("attachment_file_name"),
+		attachmentMimeType: t.text("attachment_mime_type"),
+		attachmentSize: t.integer("attachment_size"),
 		grossAmount: t.numeric("gross_amount", { precision: 16, scale: 2 }).notNull().default("0"),
 		taxAmount: t.numeric("tax_amount", { precision: 16, scale: 2 }).notNull().default("0"),
 		totalAmount: t.numeric("total_amount", { precision: 16, scale: 2 }).notNull().default("0"),
@@ -1817,6 +1827,7 @@ export const apPurchaseOrderLines = createTable(
 			.notNull()
 			.references(() => apPurchaseOrders.id, { onDelete: "cascade" }),
 		lineNo: t.integer("line_no").notNull().default(1),
+		atc: t.text("atc"),
 		description: t.text("description").notNull(),
 		quantity: t.numeric("quantity", { precision: 14, scale: 4 }).notNull().default("0"),
 		unitCost: t.numeric("unit_cost", { precision: 16, scale: 2 }).notNull().default("0"),
@@ -1917,8 +1928,9 @@ export const apVouchers = createTable(
 		voucherNo: t.text("voucher_no").notNull().unique(),
 		supplierInvoiceId: t
 			.integer("supplier_invoice_id")
-			.notNull()
 			.references(() => apSupplierInvoices.id, { onDelete: "restrict" }),
+		purchaseOrderId: t.integer("purchase_order_id").references(() => apPurchaseOrders.id, { onDelete: "restrict" }),
+		supplierAdvanceAccountId: t.integer("supplier_advance_account_id").references(() => chartOfAccounts.id, { onDelete: "restrict" }),
 		amount: t.numeric("amount", { precision: 16, scale: 2 }).notNull().default("0"),
 		status: apVoucherStatusEnum("status").notNull().default("draft"),
 		paymentMethod: t.text("payment_method"),
@@ -1938,6 +1950,9 @@ export const apVouchers = createTable(
 	}),
 	t => [
 		index("ap_vouchers_invoice_idx").on(t.supplierInvoiceId),
+		index("ap_vouchers_purchase_order_idx").on(t.purchaseOrderId),
+		index("ap_vouchers_supplier_advance_account_idx").on(t.supplierAdvanceAccountId),
+		check("ap_vouchers_exactly_one_source", sql`num_nonnulls(${t.supplierInvoiceId}, ${t.purchaseOrderId}) = 1`),
 		index("ap_vouchers_status_idx").on(t.status),
 		index("ap_vouchers_company_branch_idx").on(t.companyId, t.branchId),
 		check(

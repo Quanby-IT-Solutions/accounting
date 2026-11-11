@@ -14,9 +14,9 @@ import {
 	normalizeIssuingScope,
 } from "@/core/lib/bir-document-labels"
 import { companyDraftTemplateDefaults } from "@/core/lib/setup-progress"
-import { getApiUrl } from "@/core/lib/utils"
 import { authClient } from "@/services/better-auth/auth-client"
 import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
+import { uploadCompanyLogo } from "@/features/company-profile/api/upload-company-logo"
 import {
 	useReceiptTemplateQuery,
 	useUpdateReceiptTemplateMutation,
@@ -490,39 +490,16 @@ export default function ReceiptTemplatePage() {
 
 	async function handleLogoUpload(file: File | undefined) {
 		if (!file) return
-		if (!file.type.startsWith("image/")) {
-			setLogoUploadError("Upload an image file for the receipt logo.")
-			return
-		}
 
 		setIsUploadingLogo(true)
 		setLogoUploadError(null)
 		try {
-			const formData = new FormData()
-			formData.append("file", file)
-			const response = await fetch(`${getApiUrl()}/upload/single?folder=receipt-template-logos`, {
-				method: "POST",
-				body: formData,
-				credentials: "include",
+			const url = await uploadCompanyLogo(file, {
+				folder: "receipt-template-logos",
+				prepareCompany: !companyId,
 			})
-			if (!response.ok) {
-				let message = "Failed to upload receipt logo."
-				try {
-					const payload = (await response.json()) as {
-						error?: { message?: string }
-						message?: string
-					}
-					message = payload.error?.message || payload.message || message
-				} catch {
-					const text = await response.text().catch(() => "")
-					message = text || message
-				}
-				throw new Error(message)
-			}
-			const result = (await response.json()) as { url?: string }
-			if (!result.url) throw new Error("The upload response did not include a logo URL.")
 			updateTemplate({
-				logoUrl: result.url,
+				logoUrl: url,
 				logoAlt: template.logoAlt || file.name.replace(/\.[^.]+$/, ""),
 			})
 		} catch (error) {

@@ -104,6 +104,8 @@ export class SupportingScheduleService {
 					tx
 						.select({ row: apVouchers })
 						.from(apVouchers)
+						// Supplier advances on orders are assets, not reductions of the
+						// invoice AP-control balance reconciled by this schedule.
 						.innerJoin(apSupplierInvoices, eq(apVouchers.supplierInvoiceId, apSupplierInvoices.id))
 						.where(
 							and(

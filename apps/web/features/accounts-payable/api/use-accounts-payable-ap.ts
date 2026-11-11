@@ -18,16 +18,38 @@ async function invalidateAp(queryClient: ReturnType<typeof useQueryClient>) {
 }
 
 export function useApPurchaseOrdersQuery(
-	input?: V1Inputs["accountsPayable"]["listPurchaseOrders"]
+	input?: V1Inputs["accountsPayable"]["listPurchaseOrders"],
+	enabled = true
 ) {
 	return useQuery(
-		orpc.accountsPayable.listPurchaseOrders.queryOptions({ input: input ?? {}, staleTime: 30_000 })
+		orpc.accountsPayable.listPurchaseOrders.queryOptions({
+			input: input ?? {},
+			enabled,
+			staleTime: 30_000,
+		})
 	)
 }
 
-export function useApSupplierInvoicesQuery(input?: V1Inputs["accountsPayable"]["listInvoices"]) {
+export function useApPurchaseOrderQuery(id: number | null, enabled = true) {
 	return useQuery(
-		orpc.accountsPayable.listInvoices.queryOptions({ input: input ?? {}, staleTime: 30_000 })
+		orpc.accountsPayable.getPurchaseOrder.queryOptions({
+			input: { id: id ?? 0 },
+			enabled: enabled && typeof id === "number" && Number.isSafeInteger(id) && id > 0,
+			staleTime: 0,
+		})
+	)
+}
+
+export function useApSupplierInvoicesQuery(
+	input?: V1Inputs["accountsPayable"]["listInvoices"],
+	enabled = true
+) {
+	return useQuery(
+		orpc.accountsPayable.listInvoices.queryOptions({
+			input: input ?? {},
+			enabled,
+			staleTime: 30_000,
+		})
 	)
 }
 
@@ -41,9 +63,16 @@ export function useApSupplierInvoiceQuery(id: number | null, enabled = true) {
 	)
 }
 
-export function useApVouchersQuery(input?: V1Inputs["accountsPayable"]["listVouchers"]) {
+export function useApVouchersQuery(
+	input?: V1Inputs["accountsPayable"]["listVouchers"],
+	enabled = true
+) {
 	return useQuery(
-		orpc.accountsPayable.listVouchers.queryOptions({ input: input ?? {}, staleTime: 30_000 })
+		orpc.accountsPayable.listVouchers.queryOptions({
+			input: input ?? {},
+			enabled,
+			staleTime: 30_000,
+		})
 	)
 }
 

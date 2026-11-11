@@ -88,11 +88,14 @@ async function mount({
 	upload,
 	save,
 	invoices,
+	purchaseOrders = [],
+	advanceAccounts = [],
 	vouchers = [],
 	invoiceQueryState = {},
 	onInvoiceRefetch,
 	documentFetch,
 	autoOpen = true,
+	initialSearch = "",
 } = {}) {
 	const states = [],
 		dependencies = [],
@@ -103,6 +106,7 @@ async function mount({
 		refreshed = [],
 		events = [],
 		invoiceRequests = [],
+		orderRequests = [],
 		documentRequests = []
 	const invoiceDetailState = { ...invoiceQueryState }
 	let cursor = 0,
@@ -110,8 +114,9 @@ async function mount({
 		dirty = false,
 		tree,
 		uuid = 0
-	const router = { replace() {} },
-		searchParams = new URLSearchParams()
+	const navigations = []
+	const router = { replace() {}, push: path => navigations.push(path) },
+		searchParams = new URLSearchParams(initialSearch)
 	const react = {
 		useState(initial) {
 			const slot = cursor++
@@ -174,6 +179,18 @@ async function mount({
 			getAccountingCategorySlug() {},
 		},
 		"@/features/accounts-payable/api/use-accounts-payable-ap": {
+			useApPurchaseOrdersQuery: () => query(purchaseOrders, "purchaseOrders"),
+			useApPurchaseOrderQuery: id => {
+				orderRequests.push(id)
+				return {
+					...query(
+						purchaseOrders.find(order => order.id === id),
+						"order"
+					),
+					isFetching: false,
+					isError: false,
+				}
+			},
 			useApSupplierInvoicesQuery: () => query(invoiceData, "invoices"),
 			useApSupplierInvoiceQuery: (id, enabled = true) => {
 				invoiceRequests.push({ id, enabled })
@@ -224,6 +241,8 @@ async function mount({
 			URLSearchParams,
 			crypto: { randomUUID: () => `request-${++uuid}` },
 			fetch: async (url, options) => {
+				if (url === "/api/setup/module-records?module=chart-of-accounts")
+					return Response.json({ records: advanceAccounts })
 				documentRequests.push({ url, options })
 				if (documentFetch) return documentFetch(url, options)
 				throw new Error("Unexpected document fetch")
@@ -244,11 +263,13 @@ async function mount({
 		}
 	}
 	const page = {
+		navigations,
 		uploads,
 		payments,
 		refreshed,
 		events,
 		invoiceRequests,
+		orderRequests,
 		documentRequests,
 		invoiceDetailState,
 		render,
@@ -333,7 +354,7 @@ test("optional proof leaves the original purchase payment payload and money valu
 		},
 	])
 	assert.equal(page.node("Dialog").props.open, false)
-	assert.deepEqual(page.refreshed.sort(), ["invoices", "vouchers"])
+	assert.deepEqual(page.refreshed.sort(), ["invoices", "purchaseOrders", "vouchers"])
 })
 
 test("upload completes before payment creation and the submission lock spans both operations", async () => {
@@ -801,4 +822,200 @@ test("attachment failures expose retry and a late old signed URL cannot replace 
 	assert.equal(page.documentRequests.length, 4)
 	assert.equal(page.payments.length, 0)
 	assert.equal(page.uploads.length, 0)
+})
+
+const unpaidOrder = {
+	id: 17,
+	poNo: "PO-000017",
+	supplierName: "Order Supplier",
+	poDate: "2026-11-10T00:00:00.000Z",
+	status: "draft",
+	paymentStatus: "for_payment",
+	amountPaid: "0.00",
+	balanceDue: "500.00",
+	totalAmount: "500.00",
+	attachmentKey: null,
+	attachmentFileName: null,
+	attachmentMimeType: null,
+	lines: [],
+}
+
+test("purchase orders remain unpaid on page load and manual payment uses the order ID even when an invoice has the same ID", async () => {
+	const page = await mount({
+		purchaseOrders: [unpaidOrder],
+		autoOpen: false,
+		advanceAccounts: [
+			{
+				id: "64",
+				accountCode: "1220",
+				accountName: "Advances to Suppliers",
+				accountType: "Asset",
+				normalBalance: "Debit",
+				status: "Active",
+				isPostingAccount: "Yes",
+			},
+		],
+	})
+	assert.equal(page.payments.length, 0)
+	await page.click("Record Purchase Payment")
+	const selector = nodes(page.node("PsmsModulePage")).find(
+		node =>
+			node.type === "Select" &&
+			nodes(node).some(child => child.props?.id === "purchase-payment-invoice")
+	)
+	selector.props.onValueChange("purchase_order:17")
+	await page.flush()
+	assert.match(page.text(), /PO-000017/)
+	assert.match(page.text(), /supplier advance/)
+	const accountSelector = nodes(page.node("PsmsModulePage")).find(
+		node =>
+			node.type === "Select" &&
+			nodes(node).some(child => child.props?.id === "purchase-payment-advance-account")
+	)
+	accountSelector.props.onValueChange("64")
+	await page.flush()
+	assert.match(text(page.input("purchase-payment-advance-account")), /1220 · Advances to Suppliers/)
+	await page.change("purchase-payment-applied", "200.25")
+	await page.change("purchase-payment-reference", "ORDER-PAY-1")
+	await page.click("Record Payment")
+	assert.deepEqual(JSON.parse(JSON.stringify(page.payments)), [
+		{
+			purchaseOrderId: 17,
+			supplierAdvanceAccountId: 64,
+			amount: 200.25,
+			paymentMethod: "bank_transfer",
+			paymentReference: "ORDER-PAY-1",
+			payImmediately: true,
+		},
+	])
+	assert.deepEqual(page.refreshed.sort(), ["invoices", "purchaseOrders", "vouchers"])
+})
+
+test("paid, cancelled and closed orders cannot be selected for another payment", async () => {
+	const page = await mount({
+		invoices: [],
+		purchaseOrders: [
+			{ ...unpaidOrder, id: 21, poNo: "PAID-ORDER", paymentStatus: "paid", balanceDue: "0.00" },
+			{ ...unpaidOrder, id: 22, poNo: "CANCELLED-ORDER", status: "cancelled" },
+			{ ...unpaidOrder, id: 23, poNo: "CLOSED-ORDER", status: "closed" },
+		],
+	})
+	assert.doesNotMatch(page.text(), /PAID-ORDER|CANCELLED-ORDER|CLOSED-ORDER/)
+	assert.equal(page.button("Record Payment").props.disabled, true)
+	assert.equal(page.payments.length, 0)
+})
+
+test("a failed purchase-order payment retains a stable request reference for retry", async () => {
+	let attempts = 0
+	const page = await mount({
+		invoices: [],
+		purchaseOrders: [unpaidOrder],
+		save: async () => {
+			if (++attempts === 1) throw new Error("Temporary payment failure")
+			return { id: 91 }
+		},
+	})
+	await page.click("Record Payment")
+	assert.match(page.text(), /Temporary payment failure/)
+	await page.click("Record Payment")
+	assert.equal(page.payments.length, 2)
+	assert.equal(page.payments[0].purchaseOrderId, 17)
+	assert.equal(page.payments[0].paymentReference, page.payments[1].paymentReference)
+	assert.equal(page.payments[0].amount, 500)
+})
+
+test("purchase-order payment details open read-only within Payments without loading an invoice with a colliding ID", async () => {
+	const page = await mount({
+		purchaseOrders: [unpaidOrder],
+		autoOpen: false,
+		vouchers: [
+			{
+				id: 91,
+				sourceType: "purchase_order",
+				sourceNo: unpaidOrder.poNo,
+				purchaseOrderId: 17,
+				supplierInvoiceId: null,
+				supplierInvoiceNo: null,
+				voucherNo: "DV-000091",
+				amount: "500.00",
+				status: "paid",
+				paidAt: "2026-11-11",
+				supplierName: unpaidOrder.supplierName,
+			},
+		],
+	})
+	const action = nodes(page.node("PsmsModulePage")).find(
+		node => node.type === "DataTableRowActions"
+	)
+	const view = action.props.customActions.find(item => item.label === "View purchase order")
+	assert.ok(view)
+	view.onClick(action.props.row)
+	page.render()
+	await page.flush()
+	assert.deepEqual(page.navigations, [])
+	assert.equal(page.orderRequests.at(-1), 17)
+	assert.match(page.text(), /Purchase Order PO-000017/)
+	assert.equal(
+		page.invoiceRequests.some(request => request.id === 17),
+		false
+	)
+	assert.equal(page.payments.length, 0)
+})
+
+test("the order payment link preselects its unpaid order without recording money automatically", async () => {
+	const page = await mount({
+		purchaseOrders: [unpaidOrder],
+		autoOpen: false,
+		initialSearch: "create=1&purchaseOrderId=17",
+	})
+	assert.equal(page.node("Dialog").props.open, true)
+	assert.equal(page.input("purchase-payment-applied").props.value, "500.00")
+	assert.match(page.text(), /Order Supplier · PO-000017/)
+	assert.equal(page.payments.length, 0)
+	await page.click("Record Payment")
+	assert.equal(page.payments[0].purchaseOrderId, 17)
+	assert.equal(page.payments[0].supplierInvoiceId, undefined)
+})
+
+test("supplier advances do not offer settlement, inventory, receivable or input-tax control accounts", async () => {
+	const asset = {
+		accountType: "Asset",
+		normalBalance: "Debit",
+		status: "Active",
+		isPostingAccount: "Yes",
+	}
+	const page = await mount({
+		invoices: [],
+		purchaseOrders: [unpaidOrder],
+		advanceAccounts: [
+			{ ...asset, id: "1", accountCode: "1010", accountName: "CONTROL-CASH" },
+			{ ...asset, id: "2", accountCode: "1310", accountName: "CONTROL-TAX" },
+			{ ...asset, id: "3", accountCode: "9901", accountName: "Input VAT Custom" },
+			{ ...asset, id: "4", accountCode: "9902", accountName: "Cash Clearing Custom" },
+			{ ...asset, id: "5", accountCode: "9903", accountName: "Inventory Custom" },
+			{ ...asset, id: "6", accountCode: "9904", accountName: "Accounts Receivable Custom" },
+			{ ...asset, id: "7", accountCode: "9905", accountName: "Prepayments to Suppliers" },
+		],
+	})
+	const selector = nodes(page.node("PsmsModulePage")).find(
+		node =>
+			node.type === "Select" &&
+			nodes(node).some(child => child.props?.id === "purchase-payment-advance-account")
+	)
+	assert.match(text(selector), /9905 · Prepayments to Suppliers/)
+	assert.doesNotMatch(
+		text(selector),
+		/CONTROL-CASH|CONTROL-TAX|Input VAT Custom|Cash Clearing Custom|Inventory Custom|Accounts Receivable Custom/
+	)
+	assert.equal(page.payments.length, 0)
+})
+
+test("orders linked to an existing supplier invoice cannot also be selected as unpaid advances", async () => {
+	const page = await mount({
+		invoices: [{ ...paidInvoice, purchaseOrderId: 17, approvalStatus: "approved" }],
+		purchaseOrders: [unpaidOrder],
+	})
+	assert.equal(page.button("Record Payment").props.disabled, true)
+	assert.doesNotMatch(page.text(), /Order: PO-000017/)
+	assert.equal(page.payments.length, 0)
 })

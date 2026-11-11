@@ -5,6 +5,7 @@ import { PgDialect } from "drizzle-orm/pg-core"
 import {
 	ApLineSchema,
 	CreateApSupplierInvoiceSchema,
+	CreateApVoucherSchema,
 } from "../../../../../../packages/contracts/src/modules/v1/accounts-payable-ap/accounts-payable-ap.schema"
 import { AccountsPayableService } from "./accounts-payable-ap.service"
 
@@ -102,6 +103,21 @@ const baseVoucher = {
 	paymentReference: "request-001",
 	paymentJournalEntryId: 302,
 }
+const baseOrder = {
+	id: 12,
+	companyId: "company-a",
+	branchId: null,
+	supplierId: 3,
+	poNo: "PO-2026-000012",
+	poDate: new Date("2026-10-21T00:00:00Z"),
+	status: "draft",
+	grossAmount: "1000.00",
+	taxAmount: "120.00",
+	totalAmount: "1120.00",
+	amountPaid: "0.00",
+	balanceDue: "1120.00",
+	paymentStatus: "for_payment",
+}
 const paymentProofBytes = Buffer.from("%PDF-1.4 payment confirmation")
 const paymentProof = {
 	proofAttachmentKey: "companies/company-a/payment-proofs/11111111-1111-4111-8111-111111111111.pdf",
@@ -119,13 +135,15 @@ function service(fixture = transactionFixture()) {
 		.fn()
 		.mockResolvedValue({ id: 3, name: "Supplier", tin: "000-000-000-000", address: "Test address" })
 	target.getInvoiceRow = jest.fn().mockResolvedValue({ ...baseInvoice })
+	target.getPurchaseOrderRow = jest.fn().mockResolvedValue({ ...baseOrder })
+	target.getPurchaseOrder = jest.fn(async (id: number) => ({ id }))
 	target.getVoucherRow = jest.fn().mockResolvedValue({ ...baseVoucher })
 	target.getInvoice = jest.fn(async (id: number) => ({ id }))
 	target.getVoucher = jest.fn(async (id: number) => ({ id }))
 	target.writeAudit = jest.fn().mockResolvedValue(undefined)
 	target.accountMap = jest
 		.fn()
-		.mockResolvedValue({ expense: 50, inputTax: 13, apControl: 21, cash: 10 })
+		.mockResolvedValue({ expense: 50, inputTax: 13, apControl: 21, cash: 10, supplierAdvance: 12 })
 	target.buyerVatRegistration = jest.fn().mockResolvedValue("vat")
 	target.postedJournalLines = jest.fn(async (_tx, _companyId, entryId) =>
 		entryId === 302
@@ -147,12 +165,421 @@ function service(fixture = transactionFixture()) {
 }
 
 const sourceInput = {
+	cashDisbursement: { paymentMethod: "cash" as const },
 	supplierId: 3,
 	invoiceNo: "SUP-NEW",
 	invoiceDate: "2026-10-21",
 	hasReceipt: true,
 	lines: [{ description: "Paper", quantity: 2, unitCost: 500, taxAmount: 120 }],
 }
+
+describe("paid purchase invoices and independent purchase-order advances", () => {
+	it("posts and pays a current invoice without an optional document and saves honest null attachment metadata", async () => {
+		const fixture = transactionFixture()
+		const target = service(fixture)
+		const input = CreateApSupplierInvoiceSchema.parse({ ...sourceInput, hasReceipt: undefined })
+		await target.createInvoice(input, "actor-a")
+		const invoice = fixture.committed.find(
+			write => write.table === "purchase_invoice" && write.operation === "insert"
+		)?.values
+		expect(invoice).toMatchObject({
+			hasReceipt: true,
+			discrepancyStatus: "none",
+			attachmentKey: null,
+			attachmentUrl: null,
+			attachmentFileName: null,
+			attachmentMimeType: null,
+			attachmentSize: null,
+		})
+		expect(target.storage.getFile).not.toHaveBeenCalled()
+		expect(target.canonicalPosting.postWithinTransaction).toHaveBeenCalledTimes(2)
+		expect(
+			fixture.committed.some(
+				write =>
+					write.table === "purchase_invoice" &&
+					write.values.paymentStatus === "paid" &&
+					write.values.balanceDue === "0.00"
+			)
+		).toBe(true)
+	})
+	it("keeps an explicit unconfirmed goods receipt separate from optional supplier-document presence", async () => {
+		const fixture = transactionFixture()
+		const target = service(fixture)
+		await target.createInvoice({ ...sourceInput, hasReceipt: false }, "actor-a")
+		expect(
+			fixture.committed.find(
+				write => write.table === "purchase_invoice" && write.operation === "insert"
+			)?.values
+		).toMatchObject({
+			hasReceipt: false,
+			discrepancyStatus: "missing_receipt",
+			attachmentKey: null,
+		})
+	})
+	it.each([
+		{ accountCode: "1010", accountName: "Supplier Advances" },
+		{ accountCode: "1020", accountName: "Supplier Advances" },
+		{ accountCode: "1310", accountName: "Supplier Advances" },
+		{ accountCode: "1170", accountName: "Supplier Advances" },
+		{ accountCode: "CUSTOM", accountName: "Cash in Bank" },
+		{ accountCode: "CUSTOM", accountName: "Input-VAT" },
+		{ accountCode: "CUSTOM", accountName: "InputVAT" },
+		{ accountCode: "CUSTOM", accountName: "Trade Receivables" },
+		{ accountCode: "CUSTOM", accountName: "Inventory" },
+	])("blocks misleading supplier advance account mappings before posting: %j", async account => {
+		const fixture = transactionFixture({
+			ap_purchase_orders: [baseOrder],
+			chart_of_accounts: [{ id: 12, accountType: "asset", normalBalance: "debit", ...account }],
+		})
+		const target = service(fixture)
+		target.accountMap = AccountsPayableService.prototype["accountMap"].bind(target)
+		await expect(
+			target.createVoucher(
+				{
+					purchaseOrderId: 12,
+					payImmediately: true,
+					paymentMethod: "cash",
+					supplierAdvanceAccountId: 12,
+				},
+				"actor-a"
+			)
+		).rejects.toThrow("excluding cash, bank, input VAT")
+		expect(target.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+		expect(fixture.committed).toEqual([])
+	})
+	it("requires current invoice settlement details and forbids injecting payments into historical capture", () => {
+		expect(
+			CreateApSupplierInvoiceSchema.safeParse({ ...sourceInput, cashDisbursement: undefined })
+				.success
+		).toBe(false)
+		expect(
+			CreateApSupplierInvoiceSchema.safeParse({ ...sourceInput, historicalRecord: true }).success
+		).toBe(false)
+		expect(
+			CreateApSupplierInvoiceSchema.safeParse({
+				...sourceInput,
+				historicalRecord: true,
+				cashDisbursement: undefined,
+			}).success
+		).toBe(true)
+		for (const source of [{}, { supplierInvoiceId: 7, purchaseOrderId: 12 }])
+			expect(CreateApVoucherSchema.safeParse(source).success).toBe(false)
+		expect(
+			CreateApVoucherSchema.safeParse({
+				purchaseOrderId: 12,
+				supplierAdvanceAccountId: 12,
+				payImmediately: true,
+			}).success
+		).toBe(true)
+	})
+	it("commits the current invoice, two canonical journals, paid voucher and both source books together", async () => {
+		const fixture = transactionFixture()
+		const target = service(fixture)
+		await target.createInvoice(sourceInput, "actor-a")
+		expect(target.canonicalPosting.postWithinTransaction).toHaveBeenCalledTimes(2)
+		expect(
+			fixture.committed.find(write => write.table === "ap_vouchers" && write.operation === "insert")
+				?.values
+		).toMatchObject({
+			supplierInvoiceId: 41,
+			purchaseOrderId: null,
+			amount: "1120.00",
+			paymentMethod: "cash",
+		})
+		expect(
+			fixture.committed.some(
+				write => write.table === "ap_vouchers" && write.values.status === "paid"
+			)
+		).toBe(true)
+		expect(
+			fixture.committed.some(
+				write =>
+					write.table === "purchase_invoice" &&
+					write.values.paymentStatus === "paid" &&
+					write.values.balanceDue === "0.00"
+			)
+		).toBe(true)
+		expect(
+			fixture.committed
+				.filter(write => write.table === "looseleaf_source_documents")
+				.map(write => write.values.journalKind)
+		).toEqual(["purchases_book", "cash_disbursements"])
+	})
+	it("rolls back the entire invoice when its automatic cash journal fails", async () => {
+		const fixture = transactionFixture()
+		const target = service(fixture)
+		target.canonicalPosting.postWithinTransaction
+			.mockResolvedValueOnce({ journalEntryId: 301 })
+			.mockRejectedValueOnce(new Error("Payment period is closed"))
+		await expect(target.createInvoice(sourceInput, "actor-a")).rejects.toThrow(
+			"Payment period is closed"
+		)
+		expect(fixture.committed).toEqual([])
+		expect(fixture.pending).toEqual([])
+	})
+	it.each([
+		{},
+		{ lines: [{ ...sourceInput.lines[0], description: "Different source" }] },
+		{ cashDisbursement: { paymentMethod: "bank_transfer" } },
+	])(
+		"retries the identical paid invoice without cash duplication and rejects changed details: %j",
+		async changes => {
+			const invoice = {
+				...baseInvoice,
+				invoiceNo: sourceInput.invoiceNo,
+				historicalRecord: false,
+				paymentStatus: "paid",
+				amountPaid: "1120.00",
+				balanceDue: "0.00",
+				purchaseOrderId: null,
+				hasReceipt: true,
+				notes: null,
+				dueDate: null,
+			}
+			const fixture = transactionFixture({
+				purchase_invoice: [invoice],
+				purchase_invoice_line: sourceInput.lines,
+				ap_vouchers: [
+					{ ...baseVoucher, status: "paid", amount: "1120.00", paymentReference: null },
+				],
+			})
+			const target = service(fixture)
+			const result = target.createInvoice({ ...sourceInput, ...changes }, "actor-a")
+			if (Object.keys(changes).length)
+				await expect(result).rejects.toThrow("different source or payment")
+			else await expect(result).resolves.toEqual({ id: 7 })
+			expect(fixture.committed).toEqual([])
+			expect(target.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+		}
+	)
+	it("creates an unpaid order with ATCs and no invoice, voucher or accounting journal", async () => {
+		const fixture = transactionFixture()
+		const target = service(fixture)
+		await target.createPurchaseOrder(
+			{
+				supplierId: 3,
+				poDate: "2026-10-21",
+				referenceNo: "SUP-ORDER",
+				lines: [{ ...sourceInput.lines[0], atc: "wi010" }],
+			},
+			"actor-a"
+		)
+		expect(fixture.committed.map(write => write.table)).toEqual([
+			"ap_purchase_orders",
+			"ap_purchase_orders",
+			"ap_purchase_order_lines",
+		])
+		expect(fixture.committed[0]?.values).toMatchObject({
+			amountPaid: "0.00",
+			balanceDue: "1120.00",
+			paymentStatus: "for_payment",
+			status: "draft",
+			referenceNo: "SUP-ORDER",
+		})
+		expect(fixture.committed[2]?.values).toMatchObject({ atc: "WI010" })
+		expect(target.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+	})
+	it.each([500, 1120])(
+		"records a manual %s order payment as an advance without claiming invoice or VAT",
+		async amount => {
+			const fixture = transactionFixture({ ap_purchase_orders: [baseOrder] })
+			const target = service(fixture)
+			await target.createVoucher(
+				{
+					purchaseOrderId: 12,
+					amount,
+					payImmediately: true,
+					paymentMethod: "cash",
+					supplierAdvanceAccountId: 12,
+				},
+				"actor-a"
+			)
+			expect(fixture.locks[0]).toBe("ap_purchase_orders:update")
+			expect(target.canonicalPosting.postWithinTransaction).toHaveBeenCalledWith(
+				fixture.tx,
+				expect.objectContaining({
+					lines: [
+						{
+							primaryAccountId: 12,
+							debit: amount,
+							credit: 0,
+							memo: "Supplier advance (no input VAT claimed)",
+						},
+						{ primaryAccountId: 10, debit: 0, credit: amount, memo: "Cash / bank" },
+					],
+				})
+			)
+			expect(
+				fixture.committed.find(
+					write => write.table === "ap_vouchers" && write.operation === "insert"
+				)?.values
+			).toMatchObject({
+				supplierInvoiceId: null,
+				purchaseOrderId: 12,
+				supplierAdvanceAccountId: 12,
+			})
+			expect(
+				fixture.committed.find(write => write.table === "looseleaf_source_documents")?.values
+			).toMatchObject({ journalKind: "cash_disbursements", invoiceNo: null, vatRate: "0.000000" })
+			expect(fixture.committed.some(write => write.table === "purchase_invoice")).toBe(false)
+			expect(
+				fixture.committed.find(write => write.table === "ap_purchase_orders")?.values
+			).toMatchObject({
+				amountPaid: amount.toFixed(2),
+				balanceDue: (1120 - amount).toFixed(2),
+				paymentStatus: amount === 1120 ? "paid" : "for_payment",
+			})
+		}
+	)
+	it("returns an already paid order voucher for an identical reference without a second advance", async () => {
+		const paid = {
+			...baseVoucher,
+			supplierInvoiceId: null,
+			purchaseOrderId: 12,
+			supplierAdvanceAccountId: 12,
+			status: "paid",
+			amount: "1120.00",
+			paidAt: new Date("2026-10-22T00:00:00Z"),
+		}
+		const fixture = transactionFixture({
+			ap_purchase_orders: [
+				{ ...baseOrder, amountPaid: "1120.00", balanceDue: "0.00", paymentStatus: "paid" },
+			],
+			ap_vouchers: [paid],
+		})
+		const target = service(fixture)
+		await target.createVoucher(
+			{
+				purchaseOrderId: 12,
+				amount: 1120,
+				paymentMethod: "cash",
+				paymentReference: "request-001",
+				supplierAdvanceAccountId: 12,
+				payImmediately: true,
+			},
+			"actor-a"
+		)
+		expect(fixture.committed).toEqual([])
+		expect(target.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+	})
+	it("pays a previously prepared order voucher through the same supplier-advance posting path", async () => {
+		const voucher = {
+			...baseVoucher,
+			supplierInvoiceId: null,
+			purchaseOrderId: 12,
+			supplierAdvanceAccountId: 12,
+		}
+		const fixture = transactionFixture({ ap_purchase_orders: [baseOrder], ap_vouchers: [voucher] })
+		const target = service(fixture)
+		target.getVoucherRow.mockResolvedValue(voucher)
+		await target.payVoucher({ id: 9 }, "actor-a")
+		expect(fixture.locks.slice(0, 2)).toEqual(["ap_purchase_orders:update", "ap_vouchers:update"])
+		expect(target.canonicalPosting.postWithinTransaction).toHaveBeenCalledWith(
+			fixture.tx,
+			expect.objectContaining({
+				lines: [
+					{
+						primaryAccountId: 12,
+						debit: 100,
+						credit: 0,
+						memo: "Supplier advance (no input VAT claimed)",
+					},
+					{ primaryAccountId: 10, debit: 0, credit: 100, memo: "Cash / bank" },
+				],
+			})
+		)
+	})
+	it("reverses an actual order advance using its saved journal and restores the unpaid order balance", async () => {
+		const voucher = {
+			...baseVoucher,
+			supplierInvoiceId: null,
+			purchaseOrderId: 12,
+			supplierAdvanceAccountId: 12,
+			status: "paid",
+			amount: "500.00",
+		}
+		const fixture = transactionFixture({
+			ap_purchase_orders: [{ ...baseOrder, amountPaid: "500.00", balanceDue: "620.00" }],
+			ap_vouchers: [voucher],
+		})
+		const target = service(fixture)
+		target.getVoucherRow.mockResolvedValue(voucher)
+		target.postedJournalLines.mockResolvedValue([
+			{ accountId: 12, debit: 500, credit: 0 },
+			{ accountId: 10, debit: 0, credit: 500 },
+		])
+		await target.reverseVoucher({ id: 9, reason: "Returned deposit" }, "actor-a")
+		expect(target.canonicalPosting.postWithinTransaction).toHaveBeenCalledWith(
+			fixture.tx,
+			expect.objectContaining({
+				reversesJournalEntryId: 302,
+				lines: [
+					{ primaryAccountId: 12, debit: 0, credit: 500, memo: "Reverse voucher payment" },
+					{ primaryAccountId: 10, debit: 500, credit: 0, memo: "Reverse voucher payment" },
+				],
+			})
+		)
+		expect(
+			fixture.committed.find(write => write.table === "ap_purchase_orders")?.values
+		).toMatchObject({ amountPaid: "0.00", balanceDue: "1120.00", paymentStatus: "for_payment" })
+		expect(
+			fixture.committed.find(write => write.table === "looseleaf_source_documents")?.values
+		).toMatchObject({ invoiceNo: null, grossAmount: "-500.00", vatRate: "0.000000" })
+	})
+	it.each(["closed", "cancelled"])(
+		"rejects a %s order before posting its advance",
+		async status => {
+			const fixture = transactionFixture({ ap_purchase_orders: [{ ...baseOrder, status }] })
+			const target = service(fixture)
+			await expect(
+				target.createVoucher({ purchaseOrderId: 12, payImmediately: true }, "actor-a")
+			).rejects.toThrow("Only open purchase orders")
+			expect(fixture.committed).toEqual([])
+		}
+	)
+	it("does not pay a purchase order after its supplier invoice exists", async () => {
+		const fixture = transactionFixture({
+			ap_purchase_orders: [baseOrder],
+			purchase_invoice: [baseInvoice],
+		})
+		const target = service(fixture)
+		await expect(
+			target.createVoucher({ purchaseOrderId: 12, payImmediately: true }, "actor-a")
+		).rejects.toThrow("already has a supplier invoice")
+		expect(fixture.committed).toEqual([])
+	})
+	it("rejects foreign orders and overpayment before committing financial records", async () => {
+		for (const foreign of [false, true]) {
+			const fixture = transactionFixture({ ap_purchase_orders: [baseOrder] })
+			const target = service(fixture)
+			if (foreign)
+				target.getPurchaseOrderRow.mockResolvedValue({ ...baseOrder, companyId: "company-b" })
+			await expect(
+				target.createVoucher({ purchaseOrderId: 12, amount: 1121, payImmediately: true }, "actor-a")
+			).rejects.toThrow(foreign ? "this company" : "exceeds")
+			expect(fixture.committed).toEqual([])
+		}
+	})
+	it.each([
+		{ accountType: "expense", normalBalance: "debit" },
+		{ accountType: "asset", normalBalance: "credit" },
+	])("rejects an unsuitable selected supplier-advance account: %j", async classification => {
+		const fixture = transactionFixture({
+			chart_of_accounts: [{ id: 12, accountCode: "1300", ...classification }],
+		})
+		const target = service(fixture)
+		const accounts = await AccountsPayableService.prototype["accountMap"].call(
+			target,
+			fixture.tx,
+			"company-a",
+			"cash",
+			12
+		)
+		expect(() => accounts.supplierAdvance).toThrow("active posting debit asset")
+		const query = new PgDialect().sqlToQuery(fixture.conditions[0]!.condition as never)
+		expect(query.params).toEqual(["company-a", true, true])
+	})
+})
 
 describe("AP source-to-journal transaction safety", () => {
 	it("persists normalized optional invoice-line ATCs without rewriting legacy header ATCs", async () => {
@@ -258,9 +685,7 @@ describe("AP source-to-journal transaction safety", () => {
 	it("checks supplier invoice duplicates under the transaction lock and scopes them to company", async () => {
 		const fixture = transactionFixture({ purchase_invoice: [{ id: 17 }] })
 		const target = service(fixture)
-		await expect(target.createInvoice(sourceInput, "actor-a")).rejects.toThrow(
-			"Duplicate supplier invoice"
-		)
+		await expect(target.createInvoice(sourceInput, "actor-a")).rejects.toThrow("already exists")
 		expect(fixture.tx.execute).toHaveBeenCalledTimes(1)
 		expect(fixture.committed).toEqual([])
 	})
@@ -294,7 +719,7 @@ describe("AP disbursement balance and retry safety", () => {
 			{ supplierInvoiceId: 7, amount: 100, paymentMethod: "cash", payImmediately: true },
 			"actor-a"
 		)
-		expect(target.accountMap).toHaveBeenCalledWith(fixture.tx, "company-a", "cash")
+		expect(target.accountMap).toHaveBeenCalledWith(fixture.tx, "company-a", "cash", undefined)
 		expect(target.canonicalPosting.postWithinTransaction).toHaveBeenCalledWith(
 			fixture.tx,
 			expect.objectContaining({
@@ -769,6 +1194,7 @@ describe("AP posting accounts and buyer VAT registration", () => {
 			chart_of_accounts: [
 				{ id: 5, accountCode: "5000" },
 				{ id: 2, accountCode: "2000" },
+				{ id: 10, accountCode: "1010" },
 			],
 		})
 		const target = service(fixture)

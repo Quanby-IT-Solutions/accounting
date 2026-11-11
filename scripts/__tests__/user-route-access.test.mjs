@@ -29,6 +29,20 @@ const routes = load("packages/contracts/src/app-routes.ts")
 const asJSON = value => JSON.parse(JSON.stringify(value))
 const response = (body, status = 200) => new Response(JSON.stringify(body), { status })
 
+test("moving unpaid purchases to Purchase Orders preserves the legacy AP grant one way", () => {
+	const orders = "/accounting/purchase-orders"
+	const invoices = "/accounting/accounts-payable"
+	assert.equal(routes.isAppRoutePath(orders), true)
+	assert.equal(routes.ACCOUNTANT_APP_ROUTE_PATHS.includes(orders), true)
+	assert.equal(routes.COMPANY_ADMIN_APP_ROUTE_PATHS.includes(orders), true)
+	assert.equal(routes.isRouteAllowedByUser(orders, [invoices]), true)
+	assert.equal(routes.isRouteAllowedByUser(orders, [orders]), true)
+	assert.equal(routes.isRouteAllowedByUser(invoices, [orders]), false)
+	for (const grants of [[], ["/dashboard"], ["/accounting"], ["/accounting/payments"]]) {
+		assert.equal(routes.isRouteAllowedByUser(orders, grants), false)
+	}
+})
+
 function fixture(fetchImplementation) {
 	const requests = [],
 		errors = []

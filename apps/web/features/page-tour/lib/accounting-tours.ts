@@ -52,7 +52,7 @@ const staticGuides: Record<string, PageTourDefinition> = {
 			),
 			step(
 				"Enter source transactions",
-				"Use Sales Invoice for customer sales and Purchase Invoices for supplier documents. Receipts records collections; Payments records supplier payments. These records have different purposes even when they share an invoice reference.",
+				"Use Sales Invoice for customer sales. Purchase Invoice captures a supplier purchase with its cash disbursement; Purchase Orders keeps a purchase unpaid until you record its payment manually. Receipts records customer collections, while Payments reviews and records supplier payments.",
 				page
 			),
 			step(
@@ -79,7 +79,7 @@ const staticGuides: Record<string, PageTourDefinition> = {
 		[
 			step(
 				"Start with the supporting document",
-				"This page is a launch point for two invoice workspaces. It does not have its own transaction register or save button; records are created on the destination page.",
+				"This page opens Sales Invoice, Purchase Invoice, or Purchase Orders. Records are created on the destination page; choose whether a supplier purchase is paid now or remains unpaid.",
 				heading
 			),
 			step(
@@ -89,7 +89,7 @@ const staticGuides: Record<string, PageTourDefinition> = {
 			),
 			step(
 				"Record supplier purchases",
-				"Open Purchase Invoice to enter the supplier invoice and its line items. The purchase workspace also asks for the supporting supplier document, so prepare the actual invoice file before saving.",
+				"Open Purchase Invoice to enter the supplier invoice, line items, supporting document, and Cash Disbursement details. Saving the current purchase also records its payment.",
 				link("Open Purchase Invoice")
 			),
 			step(
@@ -98,9 +98,9 @@ const staticGuides: Record<string, PageTourDefinition> = {
 				page
 			),
 			step(
-				"Keep settlement separate",
-				"After an invoice is recorded, use Receipts for customer collections and Payments for supplier payments. Paying an existing invoice is different from entering another invoice for the same sale or purchase.",
-				page
+				"Keep an unpaid purchase order",
+				"Open Purchase Order when you have not paid the supplier. Saving the order creates no payment record; record the payment later from Payments. Use Receipts for customer collections.",
+				link("Open Purchase Order")
 			),
 			step(
 				"Trace the result",
@@ -637,12 +637,12 @@ const staticGuides: Record<string, PageTourDefinition> = {
 		[
 			step(
 				"Review outgoing supplier payments",
-				"Payments records supplier disbursements and outstanding purchase balances. Customer collections belong on Receipts; this page opens the purchase-payment view and uses supplier invoice references.",
+				"Payments shows supplier disbursements, including payments captured with Purchase Invoice, and records manual payments for unpaid purchase orders. Customer collections belong on Receipts.",
 				heading
 			),
 			step(
 				"Select the payable invoice",
-				"Record Purchase Payment opens the payment editor. Purchase Invoice Reference lists eligible supplier invoices and their remaining amount due. Verify the supplier and invoice number before entering the payment.",
+				"Record Purchase Payment opens the payment editor. Choose the unpaid purchase order or other eligible supplier balance shown by the form. Verify the supplier, reference, and remaining amount before entering the payment.",
 				button("Record Purchase Payment")
 			),
 			step(
@@ -670,11 +670,11 @@ const staticGuides: Record<string, PageTourDefinition> = {
 	"/accounting/accounts-payable": guide(
 		"accounts-payable",
 		"Purchase Invoices",
-		"Enter supplier invoices, supporting documents, and payable settlement records.",
+		"Record supplier invoices with their supporting documents and cash disbursements.",
 		[
 			step(
 				"Review the supplier invoice register",
-				"The primary register is Purchase Invoices, with supplier, invoice, amount, and payment status details. Search accounts payable records before adding another invoice to avoid entering the same supplier charge twice.",
+				"Purchase Invoices shows supplier, invoice, amount, and payment status details. Search before adding another purchase to avoid entering the same supplier charge twice.",
 				heading
 			),
 			step(
@@ -688,24 +688,61 @@ const staticGuides: Record<string, PageTourDefinition> = {
 				button("Add Purchase Invoice")
 			),
 			step(
-				"Upload and save the supporting invoice",
-				"Use Supplier Invoice Document to attach the evidence, then Create Purchase Invoice. The form may show uploading/creating progress; wait for completion and resolve errors before submitting again.",
+				"Include the cash disbursement",
+				"Complete Cash Disbursement and attach the supporting documents, then Create Purchase Invoice. Saving records the purchase and its payment together. Wait for completion and resolve errors before submitting again.",
 				button("Add Purchase Invoice")
 			),
 			step(
 				"Inspect the saved invoice",
-				"View opens the saved Purchase Invoice and its attachment where available. Confirm supplier identity, date, line amounts, and document file; the payable record and a later payment are separate accounting events.",
+				"View opens the saved Purchase Invoice and its attachment. Confirm supplier identity, line amounts, and paid status, then find the corresponding cash disbursement in Payments.",
 				records
 			),
 			step(
-				"Use additional AP controls when available",
-				"The AP workspace can expose Purchase Order and Disbursement Voucher areas. A purchase order records the intended supplier order; a voucher applies a payment to a supplier invoice. Use the visible tab and its required references for the intended action.",
+				"Preserve historical source facts",
+				"For an older source document, choose historical draft mode. It records unverified historical facts for review and does not create a new payment. Confirm and record any actual historical settlement separately through Payments.",
+				page
+			),
+			step(
+				"Choose Purchase Orders for unpaid purchases",
+				"Open Purchase Orders when the supplier has not been paid. Its separate page saves an unpaid order without creating a payment record; settle that order manually from Payments later.",
 				page
 			),
 			step(
 				"Track settlement and reversal",
 				"Payments is the dedicated supplier-payment page. Available voucher Reverse controls undo a recorded voucher through its controlled action; review the invoice and payment reference before applying a reversal.",
 				page
+			),
+		]
+	),
+	"/accounting/purchase-orders": guide(
+		"purchase-orders",
+		"Purchase Orders",
+		"Record unpaid supplier orders and track their later manual settlement.",
+		[
+			step(
+				"Review unpaid purchases",
+				"Search the order register and check supplier, order reference, amount, and payment status before adding another order.",
+				heading
+			),
+			step(
+				"Enter the supplier and items",
+				"Add a purchase order with its supplier, order date, reference, line items, and supporting document required by the form.",
+				page
+			),
+			step(
+				"Save without recording payment",
+				"Saving a purchase order leaves it unpaid. It creates no cash disbursement or payment record.",
+				page
+			),
+			step(
+				"Pay the order manually",
+				"When the supplier is paid, open Payments, choose this order, and record the actual full or partial payment with its supporting evidence. An order payment is a supplier advance until its invoice is received and does not claim input tax.",
+				page
+			),
+			step(
+				"Check the remaining balance",
+				"Reopen the order to confirm its paid amount, remaining balance, and payment status. Use the existing reference when recording another partial payment.",
+				records
 			),
 		]
 	),

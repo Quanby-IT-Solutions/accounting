@@ -23,6 +23,11 @@ const CORE_VISITABLE_APP_ROUTES = [
 		label: "Purchase Invoice",
 		category: "SOURCE DOCUMENTS",
 	},
+	{
+		path: "/accounting/purchase-orders",
+		label: "Purchase Orders",
+		category: "SOURCE DOCUMENTS",
+	},
 	{ path: "/accounting/payments", label: "Payments", category: "Sales" },
 	{ path: "/accounting/receipts", label: "Receipts", category: "Sales" },
 	{ path: "/accounting/discounts", label: "Discounts", category: "Sales" },
@@ -422,6 +427,13 @@ export function isRouteAllowedByUser(pathname: string, allowedRoutes: readonly s
 	if (pathname === "/accounting/inventory-listing") {
 		return (
 			allowedRoutes.includes(pathname) || allowedRoutes.includes("/accounting/products-services")
+		)
+	}
+	// Preserve the unpaid purchase workflow when it moves out of the AP workspace.
+	// A Purchase Orders-only grant never enables the paid Purchase Invoice page.
+	if (pathname === "/accounting/purchase-orders") {
+		return (
+			allowedRoutes.includes(pathname) || allowedRoutes.includes("/accounting/accounts-payable")
 		)
 	}
 	if (isAppRoutePath(pathname)) {

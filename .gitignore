@@ -40,6 +40,7 @@ yarn-error.log*
 .env.ha
 .env*.local
 .env.before-login-repair.*
+.production-backups/
 .env.login-repair.*
 
 # vercel

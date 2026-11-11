@@ -44,6 +44,8 @@ import {
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
 import {
+	useApPurchaseOrderQuery,
+	useApPurchaseOrdersQuery,
 	useApSupplierInvoiceQuery,
 	useApSupplierInvoicesQuery,
 	useApVouchersQuery,
@@ -143,10 +145,15 @@ function PurchaseInvoiceAttachment({
 	invoice,
 	preview,
 	onRefresh,
+	documentLabel = "Purchase invoice",
 }: {
-	invoice: ApSupplierInvoice
+	invoice: Pick<
+		ApSupplierInvoice,
+		"id" | "attachmentKey" | "attachmentFileName" | "attachmentMimeType"
+	> & { invoiceNo: string }
 	preview: { invoiceId: number; key: string; url?: string; error?: string } | null
 	onRefresh: () => void
+	documentLabel?: string
 }) {
 	const current =
 		preview?.invoiceId === invoice.id && preview.key === invoice.attachmentKey ? preview : null
@@ -156,7 +163,7 @@ function PurchaseInvoiceAttachment({
 				role="status"
 				className="text-muted-foreground rounded-lg border border-dashed p-6 text-sm"
 			>
-				No supplier invoice document was uploaded.
+				No {documentLabel.toLowerCase()} document was uploaded.
 			</p>
 		)
 	if (current?.error)
@@ -171,7 +178,7 @@ function PurchaseInvoiceAttachment({
 	if (!current?.url)
 		return (
 			<p role="status" className="text-muted-foreground rounded-lg border p-6 text-sm">
-				Loading attached purchase invoice…
+				Loading attached {documentLabel.toLowerCase()}…
 			</p>
 		)
 	const fileName = invoice.attachmentFileName?.toLowerCase() ?? ""
@@ -194,7 +201,7 @@ function PurchaseInvoiceAttachment({
 			</div>
 			{pdf ? (
 				<iframe
-					title={`Supplier invoice ${invoice.invoiceNo}`}
+					title={`${documentLabel} ${invoice.invoiceNo}`}
 					src={current.url}
 					className="h-[60dvh] min-h-80 w-full rounded-lg border bg-white"
 				/>
@@ -205,7 +212,7 @@ function PurchaseInvoiceAttachment({
 			) : (
 				<img
 					src={current.url}
-					alt={`Supplier invoice ${invoice.invoiceNo}`}
+					alt={`${documentLabel} ${invoice.invoiceNo}`}
 					className="max-h-[60dvh] w-full rounded-lg border bg-white object-contain p-2"
 				/>
 			)}
@@ -439,6 +446,24 @@ function getStatusChipClass(status: string) {
 	return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
 }
 
+type PayablePurchaseDocument = Pick<
+	ApSupplierInvoice,
+	| "id"
+	| "supplierName"
+	| "balanceDue"
+	| "totalAmount"
+	| "attachmentKey"
+	| "attachmentFileName"
+	| "attachmentMimeType"
+> & {
+	sourceType: "invoice" | "purchase_order"
+	documentNo: string
+	documentDate: string
+	historicalRecord: boolean
+}
+
+const sourceKey = (document: PayablePurchaseDocument) => `${document.sourceType}:${document.id}`
+
 function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; href?: string }[] }) {
 	const searchParams = useSearchParams()
 	const router = useRouter()
@@ -451,8 +476,13 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 	const [paymentMethod, setPaymentMethod] = useState("bank_transfer")
 	const [reference, setReference] = useState("")
 	const paymentRequestReference = useRef("")
+	const handledPaymentRequest = useRef<string | null>(null)
 	const [paidAt, setPaidAt] = useState("")
 	const [bankName, setBankName] = useState("")
+	const [supplierAdvanceAccountId, setSupplierAdvanceAccountId] = useState("")
+	const [advanceAccounts, setAdvanceAccounts] = useState<{ id: string; label: string }[]>([])
+	const [advanceAccountsLoading, setAdvanceAccountsLoading] = useState(false)
+	const [advanceAccountsError, setAdvanceAccountsError] = useState(false)
 	const [notes, setNotes] = useState("")
 	const [proofFile, setProofFile] = useState<File | null>(null)
 	const [proofInputKey, setProofInputKey] = useState(0)
@@ -460,6 +490,13 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 	const submissionLock = useRef(false)
 	const uploadPaymentProof = useRef(createPaymentProofAttachmentUploader())
 	const [viewInvoiceId, setViewInvoiceId] = useState<number | null>(null)
+	const [viewOrderId, setViewOrderId] = useState<number | null>(null)
+	const viewOrderQuery = useApPurchaseOrderQuery(viewOrderId)
+	const viewOrderLoading = viewOrderQuery.isLoading || viewOrderQuery.isFetching
+	const viewOrder =
+		!viewOrderLoading && !viewOrderQuery.isError && viewOrderQuery.data?.id === viewOrderId
+			? viewOrderQuery.data
+			: null
 	const viewInvoiceQuery = useApSupplierInvoiceQuery(viewInvoiceId)
 	const viewInvoiceLoading = viewInvoiceQuery.isLoading || viewInvoiceQuery.isFetching
 	const viewInvoice =
@@ -475,16 +512,112 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 	const [attachmentAttempt, setAttachmentAttempt] = useState(0)
 	const [error, setError] = useState<string | null>(null)
 	const invoicesQuery = useApSupplierInvoicesQuery()
+	const purchaseOrdersQuery = useApPurchaseOrdersQuery()
 	const vouchersQuery = useApVouchersQuery()
 	const createVoucher = useCreateApVoucherMutation()
-	const invoices = invoicesQuery.data ?? []
-	const payable = invoices.filter(
-		invoice =>
-			invoice.postingStatus === "posted" &&
-			invoice.paymentStatus === "for_payment" &&
-			parseNumeric(invoice.balanceDue) > 0.009
+	const invoicedOrderIds = useMemo(
+		() =>
+			new Set(
+				(invoicesQuery.data ?? [])
+					.filter(
+						invoice => invoice.approvalStatus !== "cancelled" && invoice.purchaseOrderId !== null
+					)
+					.map(invoice => invoice.purchaseOrderId)
+			),
+		[invoicesQuery.data]
 	)
-	const selected = payable.find(invoice => String(invoice.id) === selectedId) ?? null
+	const payable = useMemo<PayablePurchaseDocument[]>(
+		() => [
+			...(invoicesQuery.data ?? [])
+				.filter(
+					invoice =>
+						invoice.postingStatus === "posted" &&
+						invoice.paymentStatus === "for_payment" &&
+						parseNumeric(invoice.balanceDue) > 0.009
+				)
+				.map(invoice => ({
+					...invoice,
+					sourceType: "invoice" as const,
+					documentNo: invoice.invoiceNo,
+					documentDate: invoice.invoiceDate,
+				})),
+			...(purchaseOrdersQuery.data ?? [])
+				.filter(
+					order =>
+						order.status !== "cancelled" &&
+						order.status !== "closed" &&
+						!invoicedOrderIds.has(order.id) &&
+						order.paymentStatus === "for_payment" &&
+						parseNumeric(order.balanceDue) > 0.009
+				)
+				.map(order => ({
+					...order,
+					sourceType: "purchase_order" as const,
+					documentNo: order.poNo,
+					documentDate: order.poDate,
+					historicalRecord: false,
+				})),
+		],
+		[invoicesQuery.data, purchaseOrdersQuery.data, invoicedOrderIds]
+	)
+	const selected = payable.find(document => sourceKey(document) === selectedId) ?? null
+	const selectedLabel =
+		selected?.sourceType === "purchase_order" ? "Purchase order" : "Purchase invoice"
+	const selectingOrder = isOpen && selected?.sourceType === "purchase_order"
+	useEffect(() => {
+		if (!selectingOrder) return
+		const controller = new AbortController()
+		setAdvanceAccountsLoading(true)
+		setAdvanceAccountsError(false)
+		void fetch("/api/setup/module-records?module=chart-of-accounts", {
+			credentials: "include",
+			cache: "no-store",
+			signal: controller.signal,
+		})
+			.then(async response => {
+				if (!response.ok) throw new Error("Unable to load supplier advance accounts.")
+				const payload = (await response.json()) as {
+					records?: {
+						id: string
+						accountCode: string
+						accountName: string
+						accountType: string
+						normalBalance: string
+						status: string
+						isPostingAccount: string
+					}[]
+				}
+				if (!controller.signal.aborted)
+					setAdvanceAccounts(
+						(payload.records ?? [])
+							.filter(
+								account =>
+									account.status === "Active" &&
+									account.accountType === "Asset" &&
+									account.normalBalance === "Debit" &&
+									account.isPostingAccount === "Yes" &&
+									!["1010", "1020", "1100", "1170", "1300", "1310"].includes(account.accountCode) &&
+									!/\b(cash|bank|inventory)\b|\binput\s*(vat|tax)\b|\b(vat|tax)\s*input\b|\baccounts?\s+receivable\b/i.test(
+										account.accountName
+									)
+							)
+							.map(account => ({
+								id: String(account.id),
+								label: `${account.accountCode} · ${account.accountName}`,
+							}))
+					)
+			})
+			.catch(() => {
+				if (!controller.signal.aborted) {
+					setAdvanceAccounts([])
+					setAdvanceAccountsError(true)
+				}
+			})
+			.finally(() => {
+				if (!controller.signal.aborted) setAdvanceAccountsLoading(false)
+			})
+		return () => controller.abort()
+	}, [selectingOrder])
 	const vouchers = vouchersQuery.data ?? []
 	const filteredVouchers = useMemo(() => {
 		const query = search.trim().toLowerCase()
@@ -493,6 +626,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 			const haystack = [
 				voucher.voucherNo,
 				voucher.supplierInvoiceNo,
+				voucher.sourceNo,
 				voucher.supplierName,
 				voucher.paymentMethod,
 				voucher.paymentReference,
@@ -512,14 +646,45 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 	)
 	useEffect(() => {
 		if (searchParams.get("create") !== "1") return
+		const request = searchParams.toString()
+		if (
+			handledPaymentRequest.current === request ||
+			invoicesQuery.isLoading ||
+			purchaseOrdersQuery.isLoading
+		)
+			return
+		handledPaymentRequest.current = request
+		const orderId = searchParams.get("purchaseOrderId")
+		const document = orderId
+			? payable.find(item => item.sourceType === "purchase_order" && String(item.id) === orderId)
+			: payable[0]
+		setSelectedId(document ? sourceKey(document) : "")
+		setAmount(document?.balanceDue ?? "")
+		setAmountTendered(document?.balanceDue ?? "")
+		setSupplierAdvanceAccountId("")
+		setReference("")
+		setBankName("")
+		setNotes("")
+		setError(
+			orderId && !document
+				? "This purchase order is unavailable or has no remaining balance. Select an unpaid purchase to continue."
+				: null
+		)
 		paymentRequestReference.current = `PAY-${crypto.randomUUID()}`
 		setPaidAt("")
 		setProofFile(null)
 		setProofInputKey(value => value + 1)
 		setIsOpen(true)
 		router.replace("/accounting/payments", { scroll: false })
-	}, [router, searchParams])
-	const documentInvoice = viewInvoiceId !== null ? viewInvoice : isOpen ? selected : null
+	}, [router, searchParams, payable, invoicesQuery.isLoading, purchaseOrdersQuery.isLoading])
+	const documentInvoice =
+		viewOrderId !== null
+			? viewOrder
+			: viewInvoiceId !== null
+				? viewInvoice
+				: isOpen
+					? selected
+					: null
 	const documentInvoiceId = documentInvoice?.id
 	const documentAttachmentKey = documentInvoice?.attachmentKey
 	useEffect(() => {
@@ -567,11 +732,12 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 		setPaidAt("")
 		setError(null)
 		const invoice = payable[0]
-		setSelectedId(invoice ? String(invoice.id) : "")
+		setSelectedId(invoice ? sourceKey(invoice) : "")
 		setAmount(invoice ? invoice.balanceDue : "")
 		setAmountTendered(invoice ? invoice.balanceDue : "")
 		setReference("")
 		setBankName("")
+		setSupplierAdvanceAccountId("")
 		setNotes("")
 		setProofFile(null)
 		setProofInputKey(value => value + 1)
@@ -581,7 +747,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 	async function submit() {
 		if (submissionLock.current) return
 		if (!selected) {
-			setError("Select an unpaid purchase invoice.")
+			setError("Select an unpaid purchase invoice or purchase order.")
 			return
 		}
 		if (
@@ -594,7 +760,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 			return
 		}
 		if (Number(amount) > parseNumeric(selected.balanceDue) + 0.009) {
-			setError("The payment amount cannot exceed the invoice's remaining balance.")
+			setError("The payment amount cannot exceed the document's remaining balance.")
 			return
 		}
 		if (selected.historicalRecord && !paidAt) {
@@ -611,8 +777,13 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 			return
 		}
 		const payment = {
-			supplierInvoiceId: selected.id,
+			...(selected.sourceType === "purchase_order"
+				? { purchaseOrderId: selected.id }
+				: { supplierInvoiceId: selected.id }),
 			amount: parseNumeric(amount),
+			...(selected.sourceType === "purchase_order" && supplierAdvanceAccountId
+				? { supplierAdvanceAccountId: Number(supplierAdvanceAccountId) }
+				: {}),
 			paymentMethod,
 			paidAt: paidAt || undefined,
 			paymentReference:
@@ -641,7 +812,11 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 			setIsOpen(false)
 			setProofFile(null)
 			setProofInputKey(value => value + 1)
-			await Promise.all([invoicesQuery.refetch(), vouchersQuery.refetch()])
+			await Promise.all([
+				invoicesQuery.refetch(),
+				purchaseOrdersQuery.refetch(),
+				vouchersQuery.refetch(),
+			])
 		} catch (e) {
 			const message = e instanceof Error ? e.message : "Failed to record purchase payment."
 			setError(
@@ -679,7 +854,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 							label: "Paid Records",
 							value: vouchers.filter(voucher => voucher.status === "paid").length,
 						},
-						{ label: "Unpaid Invoices", value: payable.length },
+						{ label: "Unpaid Purchases", value: payable.length },
 					]}
 				/>
 				<div className="w-full max-w-full min-w-0 space-y-4 overflow-hidden">
@@ -688,7 +863,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 						id="purchase-payments-search"
 						search={search}
 						onSearchChange={setSearch}
-						placeholder="Payment no., invoice no., supplier, or reference"
+						placeholder="Payment no., purchase reference, supplier, or reference"
 						countLabel={`${filteredVouchers.length} payments`}
 						onReset={
 							search || statusFilter !== "all"
@@ -731,7 +906,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 											Payment
 										</th>
 										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-											Purchase Invoice
+											Purchase Document
 										</th>
 										<th className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 											Supplier
@@ -769,7 +944,12 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 													</div>
 												</td>
 												<td className="px-4 py-3 align-top font-medium">
-													{voucher.supplierInvoiceNo}
+													{voucher.sourceNo ?? voucher.supplierInvoiceNo}
+													<div className="text-muted-foreground text-xs font-normal">
+														{voucher.sourceType === "purchase_order"
+															? "Purchase order"
+															: "Purchase invoice"}
+													</div>
 												</td>
 												<td className="px-4 py-3 align-top">{voucher.supplierName ?? "-"}</td>
 												<td className="px-4 py-3 align-top">
@@ -789,8 +969,15 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 														row={voucher}
 														customActions={[
 															{
-																label: "View purchase invoice",
-																onClick: row => setViewInvoiceId(row.supplierInvoiceId),
+																label:
+																	voucher.sourceType === "purchase_order"
+																		? "View purchase order"
+																		: "View purchase invoice",
+																onClick: row => {
+																	if (row.purchaseOrderId) setViewOrderId(row.purchaseOrderId)
+																	else if (row.supplierInvoiceId)
+																		setViewInvoiceId(row.supplierInvoiceId)
+																},
 															},
 														]}
 													/>
@@ -823,7 +1010,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 						<DialogHeader>
 							<DialogTitle>Record Purchase Payment</DialogTitle>
 							<DialogDescription>
-								Add a payment and apply it to a purchase invoice.
+								Apply a payment to an unpaid purchase invoice or purchase order.
 							</DialogDescription>
 						</DialogHeader>
 						<div className="mt-3 grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(380px,1.1fr)]">
@@ -831,7 +1018,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 								<div className="mb-4 border-b pb-3">
 									<div className="text-sm font-semibold">Payment details</div>
 									<div className="text-muted-foreground mt-1 text-xs">
-										Choose an outstanding purchase invoice, then enter how the payment was made.
+										Choose an outstanding purchase, then enter how the payment was made.
 									</div>
 								</div>
 								<fieldset
@@ -839,14 +1026,15 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 									className="grid min-w-0 content-start gap-4 md:grid-cols-2"
 								>
 									<div className="space-y-2 md:col-span-2">
-										<Label htmlFor="purchase-payment-invoice">Purchase Invoice Reference</Label>
+										<Label htmlFor="purchase-payment-invoice">Purchase Document Reference</Label>
 										<Select
 											value={selectedId}
 											disabled={isSubmitting}
 											onValueChange={value => {
 												const next = value ?? ""
-												const invoice = payable.find(item => String(item.id) === next)
+												const invoice = payable.find(item => sourceKey(item) === next)
 												if (next !== selectedId) {
+													setSupplierAdvanceAccountId("")
 													setProofFile(null)
 													setProofInputKey(value => value + 1)
 													setError(null)
@@ -857,16 +1045,17 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 											}}
 										>
 											<SelectTrigger id="purchase-payment-invoice" className="h-10 w-full">
-												<SelectValue placeholder="Select unpaid purchase invoice">
+												<SelectValue placeholder="Select unpaid invoice or purchase order">
 													{selected
-														? `${selected.supplierName ?? "Supplier"} · ${selected.invoiceNo}`
-														: "Select unpaid purchase invoice"}
+														? `${selected.supplierName ?? "Supplier"} · ${selected.documentNo}`
+														: "Select unpaid invoice or purchase order"}
 												</SelectValue>
 											</SelectTrigger>
 											<SelectContent>
 												{payable.map(invoice => (
-													<SelectItem key={invoice.id} value={String(invoice.id)}>
-														{invoice.invoiceNo} - {invoice.supplierName ?? "Supplier"} -{" "}
+													<SelectItem key={sourceKey(invoice)} value={sourceKey(invoice)}>
+														{invoice.sourceType === "purchase_order" ? "Order" : "Invoice"}:{" "}
+														{invoice.documentNo} - {invoice.supplierName ?? "Supplier"} -{" "}
 														{formatCurrency(invoice.balanceDue)} due
 													</SelectItem>
 												))}
@@ -875,10 +1064,16 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 									</div>
 									{selected ? (
 										<div className="border-primary/20 bg-primary/[0.04] rounded-lg border p-3 text-sm md:col-span-2">
+											{selected.sourceType === "purchase_order" ? (
+												<p className="text-muted-foreground mb-3 text-xs">
+													Recorded as a supplier advance until the supplier invoice is received.
+													This payment does not claim input tax.
+												</p>
+											) : null}
 											<div className="grid gap-2 md:grid-cols-3">
 												<div>
-													<div className="text-muted-foreground text-xs">Invoice</div>
-													<div className="font-medium">{selected.invoiceNo}</div>
+													<div className="text-muted-foreground text-xs">{selectedLabel}</div>
+													<div className="font-medium">{selected.documentNo}</div>
 												</div>
 												<div>
 													<div className="text-muted-foreground text-xs">Supplier</div>
@@ -889,6 +1084,58 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 													<div className="font-medium">{formatCurrency(selected.balanceDue)}</div>
 												</div>
 											</div>
+										</div>
+									) : null}
+									{selected?.sourceType === "purchase_order" ? (
+										<div className="space-y-2 md:col-span-2">
+											<Label htmlFor="purchase-payment-advance-account">
+												Supplier advance account
+											</Label>
+											<Select
+												value={supplierAdvanceAccountId || "automatic"}
+												disabled={isSubmitting || advanceAccountsLoading}
+												onValueChange={value =>
+													setSupplierAdvanceAccountId(value === "automatic" ? "" : (value ?? ""))
+												}
+											>
+												<SelectTrigger
+													id="purchase-payment-advance-account"
+													className="h-10 w-full"
+												>
+													<SelectValue placeholder="Choose the supplier prepayment account">
+														{supplierAdvanceAccountId
+															? (advanceAccounts.find(
+																	account => account.id === supplierAdvanceAccountId
+																)?.label ?? "Selected supplier advance account")
+															: "Use configured supplier advance account"}
+													</SelectValue>
+												</SelectTrigger>
+												<SelectContent>
+													<SelectItem value="automatic">
+														Use configured supplier advance account
+													</SelectItem>
+													{advanceAccounts.map(account => (
+														<SelectItem key={account.id} value={account.id}>
+															{account.label}
+														</SelectItem>
+													))}
+												</SelectContent>
+											</Select>
+											<p className="text-muted-foreground text-xs">
+												Choose the asset account used for supplier prepayments. Add one in Chart of
+												Accounts if your company has none.
+											</p>
+											{advanceAccountsLoading ? (
+												<p role="status" className="text-muted-foreground text-xs">
+													Loading accounts…
+												</p>
+											) : null}
+											{advanceAccountsError ? (
+												<p role="alert" className="text-destructive text-xs">
+													Account choices could not be loaded. Reopen this payment to retry, or use
+													the configured supplier advance account.
+												</p>
+											) : null}
 										</div>
 									) : null}
 									<div className="text-muted-foreground text-[11px] font-semibold tracking-[0.12em] uppercase md:col-span-2">
@@ -902,7 +1149,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 											onValueChange={value => setPaymentMethod(value ?? "bank_transfer")}
 										>
 											<SelectTrigger id="purchase-payment-method" className="h-10 w-full">
-												<SelectValue />
+												<SelectValue>{modeOfPaymentLabel(paymentMethod)}</SelectValue>
 											</SelectTrigger>
 											<SelectContent>
 												{modeOfPaymentOptions.map(method => (
@@ -957,7 +1204,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 									<div className="bg-muted/20 rounded-lg border p-3 text-sm md:col-span-2">
 										<div className="grid gap-3 sm:grid-cols-3">
 											<div>
-												<div className="text-muted-foreground text-xs">Invoice balance</div>
+												<div className="text-muted-foreground text-xs">Document balance</div>
 												<div className="font-medium tabular-nums">
 													{formatCurrency(selected?.balanceDue)}
 												</div>
@@ -1081,7 +1328,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 							<div className="min-h-[520px] rounded-lg border bg-sky-50/60 p-3 dark:bg-sky-950/60">
 								<div className="mb-3 flex items-center justify-between gap-3">
 									<div>
-										<div className="text-sm font-semibold">Attached Purchase Invoice</div>
+										<div className="text-sm font-semibold">{selectedLabel} document</div>
 										<div className="text-muted-foreground text-xs">
 											{selected?.attachmentFileName ?? "No document attached"}
 										</div>
@@ -1096,10 +1343,10 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 									<div className="mx-auto max-w-xl space-y-6 text-sm">
 										<div className="border-b pb-4">
 											<div className="text-muted-foreground text-xs tracking-wide uppercase">
-												Supplier invoice
+												{selectedLabel}
 											</div>
 											<div className="mt-1 text-xl font-semibold">
-												{selected?.invoiceNo ?? "Select an invoice"}
+												{selected?.documentNo ?? "Select a purchase"}
 											</div>
 										</div>
 										{selected ? (
@@ -1110,9 +1357,9 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 														<div className="font-medium">{selected.supplierName ?? "-"}</div>
 													</div>
 													<div>
-														<div className="text-muted-foreground text-xs">Invoice date</div>
+														<div className="text-muted-foreground text-xs">Document date</div>
 														<div>
-															{new Date(selected.invoiceDate).toLocaleDateString("en-PH", {
+															{new Date(selected.documentDate).toLocaleDateString("en-PH", {
 																timeZone: "Asia/Manila",
 															})}
 														</div>
@@ -1120,7 +1367,7 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 												</div>
 												<div className="rounded-lg border p-4">
 													<div className="flex justify-between gap-4">
-														<span>Invoice total</span>
+														<span>Document total</span>
 														<span className="font-medium">
 															{formatCurrency(selected.totalAmount)}
 														</span>
@@ -1133,14 +1380,15 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 													</div>
 												</div>
 												<PurchaseInvoiceAttachment
-													invoice={selected}
+													invoice={{ ...selected, invoiceNo: selected.documentNo }}
+													documentLabel={selectedLabel}
 													preview={attachmentPreview}
 													onRefresh={() => setAttachmentAttempt(value => value + 1)}
 												/>
 											</>
 										) : (
 											<p className="text-muted-foreground">
-												Select a purchase invoice to preview its payment details.
+												Select a purchase invoice or order to preview its payment details.
 											</p>
 										)}
 									</div>
@@ -1166,6 +1414,93 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 						</DialogFooter>
 					</DialogContent>
 				</Dialog>
+
+				<Dialog open={viewOrderId !== null} onOpenChange={open => !open && setViewOrderId(null)}>
+					<DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-6xl">
+						<DialogHeader>
+							<DialogTitle>Purchase Order{viewOrder ? ` ${viewOrder.poNo}` : ""}</DialogTitle>
+							<DialogDescription>View the purchase order linked to this payment.</DialogDescription>
+						</DialogHeader>
+						{viewOrderLoading ? (
+							<p role="status" className="text-muted-foreground py-6 text-sm">
+								Loading purchase order…
+							</p>
+						) : viewOrder ? (
+							<div className="grid gap-5 lg:grid-cols-2">
+								<div className="space-y-4">
+									<dl className="grid gap-3 text-sm sm:grid-cols-2">
+										{[
+											["Supplier", viewOrder.supplierName || "Not recorded"],
+											["Supplier reference", viewOrder.referenceNo || "Not recorded"],
+											["Order date", formatDateTime(viewOrder.poDate)],
+											["Due date", formatDateTime(viewOrder.dueDate)],
+											["Order total", formatCurrency(viewOrder.totalAmount)],
+											["Amount paid", formatCurrency(viewOrder.amountPaid)],
+											["Balance due", formatCurrency(viewOrder.balanceDue)],
+											[
+												"Payment status",
+												viewOrder.paymentStatus === "paid" ? "Paid" : "For payment",
+											],
+										].map(([label, value]) => (
+											<div key={label} className="bg-muted/20 rounded-lg border p-3">
+												<dt className="text-muted-foreground text-xs">{label}</dt>
+												<dd className="mt-1 font-medium break-words">{value}</dd>
+											</div>
+										))}
+									</dl>
+									<div className="overflow-x-auto rounded-lg border">
+										<table className="w-full text-left text-sm">
+											<thead className="bg-muted/20">
+												<tr>
+													<th className="p-2">Description</th>
+													<th className="p-2 text-right">Quantity</th>
+													<th className="p-2 text-right">Unit cost</th>
+													<th className="p-2 text-right">Total</th>
+												</tr>
+											</thead>
+											<tbody>
+												{viewOrder.lines.map(line => (
+													<tr key={line.id} className="border-t">
+														<td className="p-2">{line.description}</td>
+														<td className="p-2 text-right">{line.quantity}</td>
+														<td className="p-2 text-right">{formatCurrency(line.unitCost)}</td>
+														<td className="p-2 text-right">{formatCurrency(line.lineTotal)}</td>
+													</tr>
+												))}
+											</tbody>
+										</table>
+									</div>
+									{viewOrder.notes ? (
+										<p className="text-muted-foreground text-sm">{viewOrder.notes}</p>
+									) : null}
+								</div>
+								<PurchaseInvoiceAttachment
+									invoice={{ ...viewOrder, invoiceNo: viewOrder.poNo }}
+									documentLabel="Purchase order"
+									preview={attachmentPreview}
+									onRefresh={() => setAttachmentAttempt(value => value + 1)}
+								/>
+							</div>
+						) : (
+							<div role="alert" className="space-y-3 rounded-lg border p-4 text-sm">
+								<p>Unable to load this purchase order.</p>
+								<Button
+									type="button"
+									variant="outline"
+									onClick={() => void viewOrderQuery.refetch()}
+								>
+									Retry purchase order
+								</Button>
+							</div>
+						)}
+						<DialogFooter>
+							<Button type="button" variant="outline" onClick={() => setViewOrderId(null)}>
+								Close
+							</Button>
+						</DialogFooter>
+					</DialogContent>
+				</Dialog>
+
 				<Dialog
 					open={viewInvoiceId !== null}
 					onOpenChange={open => !open && setViewInvoiceId(null)}

@@ -53,7 +53,12 @@ const sourceDocumentSteps: FlowStep[] = [
 	{
 		label: "Purchase Invoice",
 		href: "/accounting/accounts-payable?tab=invoices",
-		note: "Create, approve, and post the supplier invoice",
+		note: "Record the supplier invoice and cash disbursement together",
+	},
+	{
+		label: "Purchase Orders",
+		href: "/accounting/purchase-orders",
+		note: "Record an unpaid purchase and settle it later through Payments",
 	},
 ]
 
@@ -61,7 +66,7 @@ const transactionSteps: FlowStep[] = [
 	{
 		label: "Payments",
 		href: "/accounting/payments",
-		note: "Pay full or partial supplier balances",
+		note: "Review disbursements and manually pay full or partial purchase order balances",
 	},
 	{
 		label: "Receipts",
@@ -134,7 +139,7 @@ const setupSection: FlowSection = {
 
 const sourceDocumentsSection: FlowSection = {
 	title: "Source Documents",
-	description: "Sales Invoice and Purchase Invoice are the only accounting source documents.",
+	description: "Record customer sales, paid supplier purchases, or unpaid purchase orders.",
 	steps: sourceDocumentSteps,
 }
 
@@ -204,11 +209,11 @@ function FlowLink({
 	return (
 		<div className="relative pl-7">
 			{isLast ? null : (
-				<div className="from-border absolute top-10 bottom-0 left-[13px] w-px bg-gradient-to-b to-transparent" />
+				<div className="from-border absolute bottom-0 left-[13px] top-10 w-px bg-gradient-to-b to-transparent" />
 			)}
 			<div
 				className={cn(
-					"absolute top-2.5 left-0 grid size-6 place-items-center rounded-full border text-[11px] font-semibold shadow-sm",
+					"absolute left-0 top-2.5 grid size-6 place-items-center rounded-full border text-[11px] font-semibold shadow-sm",
 					active
 						? "border-primary bg-primary text-primary-foreground"
 						: "border-border bg-background text-muted-foreground"
@@ -220,14 +225,14 @@ function FlowLink({
 				href={step.href as Route}
 				onClick={onNavigate}
 				className={cn(
-					"group hover:border-primary/40 hover:bg-primary/[0.04] mb-2 block rounded-lg border p-3 text-sm shadow-[0_12px_28px_-24px_rgba(15,23,42,0.7)] transition",
+					"hover:border-primary/40 hover:bg-primary/[0.04] group mb-2 block rounded-lg border p-3 text-sm shadow-[0_12px_28px_-24px_rgba(15,23,42,0.7)] transition",
 					active
 						? "border-primary/45 bg-primary/[0.08] text-primary ring-primary/15 ring-1"
 						: "border-border/75 text-foreground bg-background"
 				)}
 			>
 				<div className="flex items-center justify-between gap-2">
-					<span className="leading-tight font-medium">{step.label}</span>
+					<span className="font-medium leading-tight">{step.label}</span>
 					<HugeiconsIcon
 						icon={ArrowRight01Icon}
 						className="text-muted-foreground group-hover:text-primary size-3.5 shrink-0"
@@ -303,7 +308,7 @@ export function AccountingFlowRail({ floating = false }: { floating?: boolean })
 						aria-label="Accounting workflow"
 						variant={floating ? "default" : "ghost"}
 						size="sm"
-						className={floating ? "fixed right-5 bottom-5 z-40 gap-2 shadow-sm" : "gap-2"}
+						className={floating ? "fixed bottom-5 right-5 z-40 gap-2 shadow-sm" : "gap-2"}
 					/>
 				}
 			>

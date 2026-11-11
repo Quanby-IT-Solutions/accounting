@@ -87,7 +87,11 @@ export class UploadController {
 		const purpose = resolveUploadFolder(folder)
 		const actor = await this.uploadActor(session.user.id, purpose)
 		if (purpose === "payment-proofs")
-			await assertActionPageAccess(actor, { routes: ["/accounting/payments"] }, {})
+			await assertActionPageAccess(
+				actor,
+				{ routes: ["/accounting/payments", "/accounting/accounts-payable"] },
+				{}
+			)
 		validateUpload(file, purpose)
 		this.budget.consume(actor.companyId, file.buffer.length)
 		const storageFolder = purpose === "signatures" ? `users/${actor.id}/signatures` : purpose
@@ -109,7 +113,11 @@ export class UploadController {
 		const purpose = resolveUploadFolder(folder)
 		const actor = await this.uploadActor(session.user.id, purpose)
 		if (purpose === "payment-proofs")
-			await assertActionPageAccess(actor, { routes: ["/accounting/payments"] }, {})
+			await assertActionPageAccess(
+				actor,
+				{ routes: ["/accounting/payments", "/accounting/accounts-payable"] },
+				{}
+			)
 		if (!files?.length || files.length > 4)
 			throw new BadRequestException("Provide between one and four files")
 		for (const file of files) validateUpload(file, purpose)

@@ -147,7 +147,12 @@ function getQuanbySections(
 		routeItem(
 			"Purchase Invoice",
 			"/accounting/accounts-payable",
-			"Create and manage supplier purchase invoices."
+			"Record supplier purchases with their cash disbursement."
+		),
+		routeItem(
+			"Purchase Orders",
+			"/accounting/purchase-orders",
+			"Record unpaid supplier purchases and settle them later through Payments."
 		),
 	].filter(item => item !== null)
 
@@ -266,27 +271,43 @@ function getQuanbySections(
 	]
 }
 
-function QuickSourceDocumentAction() {
+function QuickSourceDocumentAction({
+	role,
+	allowedRoutes,
+}: {
+	role: AppRole
+	allowedRoutes: readonly string[]
+}) {
 	const { isMobile, state, setOpenMobile } = useSidebar()
 	const router = useRouter()
 	const isCollapsed = state === "collapsed" && !isMobile
 	const [open, setOpen] = useState(false)
-	const sourceDocumentActions = [
-		{
-			title: "Invoice",
-			description: "Create customer invoices that feed the Sales Book Journal.",
-			manualHref: "/accounting/sales-invoice?create=1",
-			icon: Invoice01Icon,
-			iconClassName: styles.sourceInvoiceIcon,
-		},
-		{
-			title: "Purchase Invoice",
-			description: "Create supplier invoices that feed the Purchases Book Journal.",
-			manualHref: "/accounting/accounts-payable?tab=invoices&create=1",
-			icon: File01Icon,
-			iconClassName: styles.sourcePurchaseIcon,
-		},
-	] as const
+	const sourceDocumentActions = (
+		[
+			{
+				title: "Invoice",
+				description: "Create customer invoices that feed the Sales Book Journal.",
+				manualHref: "/accounting/sales-invoice?create=1",
+				icon: Invoice01Icon,
+				iconClassName: styles.sourceInvoiceIcon,
+			},
+			{
+				title: "Purchase Invoice",
+				description: "Record a supplier invoice and its cash disbursement together.",
+				manualHref: "/accounting/accounts-payable?tab=invoices&create=1",
+				icon: File01Icon,
+				iconClassName: styles.sourcePurchaseIcon,
+			},
+			{
+				title: "Purchase Order",
+				description: "Record an unpaid supplier purchase for a later manual payment.",
+				manualHref: "/accounting/purchase-orders?create=1",
+				icon: File01Icon,
+				iconClassName: styles.sourcePurchaseIcon,
+			},
+		] as const
+	).filter(action => canAccessRouteForUser(role, action.manualHref.split("?")[0]!, allowedRoutes))
+	if (!sourceDocumentActions.length) return null
 
 	return (
 		<>
@@ -315,7 +336,7 @@ function QuickSourceDocumentAction() {
 							Choose the source document type you want to add or review.
 						</DialogDescription>
 					</DialogHeader>
-					<div className="grid gap-3 pt-2 sm:grid-cols-2">
+					<div className="grid gap-3 pt-2 sm:grid-cols-3">
 						{sourceDocumentActions.map(action => (
 							<div key={action.title} className="rounded-xl border p-4">
 								<div className="flex items-start gap-3">
@@ -394,9 +415,7 @@ export function AppSidebar({
 					</SidebarMenuItem>
 				</SidebarMenu>
 				{workspaceSwitcher}
-				{canAccessRouteForUser(userRole, "/accounting/source-documents", allowedRoutes) ? (
-					<QuickSourceDocumentAction />
-				) : null}
+				<QuickSourceDocumentAction role={userRole} allowedRoutes={allowedRoutes} />
 			</SidebarHeader>
 			<SidebarContent className={styles.content}>
 				{sections.map(section => (

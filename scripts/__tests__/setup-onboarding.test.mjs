@@ -257,9 +257,18 @@ test("progress provider uses company-scoped explicit skip and finish mutations a
 	])
 })
 
-async function templateFixture(companyDraft, storedTemplate, { savedVatRegistrationType } = {}) {
+async function templateFixture(
+	companyDraft,
+	storedTemplate,
+	{
+		savedVatRegistrationType,
+		uploadLogo = async () => "/upload/file?key=new-template-logo",
+		role = "company_admin",
+	} = {}
+) {
 	const runtime = hooks(),
 		requests = [],
+		logoUploads = [],
 		mutations = [],
 		skipped = [],
 		routed = [],
@@ -314,7 +323,7 @@ async function templateFixture(companyDraft, storedTemplate, { savedVatRegistrat
 			},
 			"@/core/lib/app-access": {
 				canAccessAnyCapability: () => true,
-				extractAppRoleOrDefault: () => "company_admin",
+				extractAppRoleOrDefault: () => role,
 			},
 			"@/core/lib/bir-document-labels": {
 				birDocumentTitleForScope: () => "Sales Invoice",
@@ -324,6 +333,12 @@ async function templateFixture(companyDraft, storedTemplate, { savedVatRegistrat
 			},
 			"@/core/lib/setup-progress": progress,
 			"@/core/lib/utils": { cn: (...values) => values.join(" "), getApiUrl: () => "/api/v1" },
+			"@/features/company-profile/api/upload-company-logo": {
+				uploadCompanyLogo: async (file, options) => {
+					logoUploads.push({ file, options })
+					return uploadLogo(file, options)
+				},
+			},
 			"@/services/better-auth/auth-client": {
 				authClient: {
 					useSession: () => ({ data: { user: { id: "current-user" } }, isPending: false }),
@@ -393,10 +408,18 @@ async function templateFixture(companyDraft, storedTemplate, { savedVatRegistrat
 	tree = renderUi(runtime.render(Page))
 	return {
 		requests,
+		logoUploads,
 		mutations,
 		skipped,
 		routed,
 		refreshes,
+		beginLogoUpload(file) {
+			const editor = nodes(runtime.render(Page)).find(node => node.type === ReceiptTemplateEditor)
+			assert.ok(editor)
+			const pending = editor.props.onLogoUpload(file)
+			tree = renderUi(runtime.render(Page))
+			return pending
+		},
 		render() {
 			tree = renderUi(runtime.render(Page))
 			return tree
@@ -414,6 +437,80 @@ async function templateFixture(companyDraft, storedTemplate, { savedVatRegistrat
 		button: label => nodes(tree).find(node => node.type === "Button" && text(node) === label),
 	}
 }
+
+for (const existingCompany of [false, true]) {
+	test(`template logo upload ${existingCompany ? "uses the existing accountant workspace" : "prepares its first company"} through the validated helper`, async () => {
+		let finishUpload
+		const pending = new Promise(resolve => {
+			finishUpload = resolve
+		})
+		const fixture = await templateFixture(
+			existingCompany ? undefined : { logoUrl: "/saved-old-logo.png" },
+			existingCompany
+				? { brandName: "Existing client", logoUrl: "/saved-old-logo.png" }
+				: undefined,
+			{ role: "accountant", uploadLogo: () => pending }
+		)
+		const file = new File([Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10)], "logo.png")
+		const upload = fixture.beginLogoUpload(file)
+		assert.equal(
+			fixture.logoUploads.length,
+			1,
+			"valid images with no declared MIME reach shared validation"
+		)
+		assert.equal(fixture.logoUploads[0].file, file)
+		assert.deepEqual(clone(fixture.logoUploads[0].options), {
+			folder: "receipt-template-logos",
+			prepareCompany: !existingCompany,
+		})
+		assert.equal(fixture.field("receipt-logo-file").props.disabled, true)
+		assert.equal(fixture.field("receipt-logo-file").props.accept, "image/png,image/jpeg,image/webp")
+		assert.match(text(fixture.render()), /Uploading/)
+		assert.equal(
+			nodes(fixture.render()).find(node => node.type === "ReceiptDocument").props.template.logoUrl,
+			"/saved-old-logo.png"
+		)
+		finishUpload("/upload/file?key=validated-template-logo")
+		await upload
+		const preview = nodes(fixture.render()).find(node => node.type === "ReceiptDocument")
+		assert.equal(preview.props.template.logoUrl, "/upload/file?key=validated-template-logo")
+		assert.equal(fixture.field("receipt-logo-file").props.disabled, false)
+		assert.deepEqual(fixture.requests, [["/api/setup/issuing-scope", "GET"]])
+		assert.deepEqual(fixture.mutations, [], "uploading a logo does not silently save the template")
+	})
+}
+
+test("a failed template logo upload keeps the saved logo and permits a successful retry", async () => {
+	let attempt = 0
+	const fixture = await templateFixture(
+		undefined,
+		{
+			brandName: "Existing client",
+			logoUrl: "/saved-logo.png",
+			logoAlt: "Registered business logo",
+		},
+		{
+			uploadLogo: async () => {
+				if (++attempt === 1) throw new Error("Logo upload failed. Please try again.")
+				return "/upload/file?key=retried-template-logo"
+			},
+		}
+	)
+	const file = new File([Uint8Array.of(255, 216, 255)], "retry.jpg", { type: "image/jpeg" })
+	await fixture.beginLogoUpload(file)
+	let preview = nodes(fixture.render()).find(node => node.type === "ReceiptDocument")
+	assert.equal(preview.props.template.logoUrl, "/saved-logo.png")
+	assert.equal(preview.props.template.logoAlt, "Registered business logo")
+	assert.match(text(fixture.render()), /Logo upload failed\. Please try again\./)
+	assert.equal(fixture.field("receipt-logo-file").props.disabled, false)
+	await fixture.beginLogoUpload(file)
+	preview = nodes(fixture.render()).find(node => node.type === "ReceiptDocument")
+	assert.equal(preview.props.template.logoUrl, "/upload/file?key=retried-template-logo")
+	assert.equal(preview.props.template.logoAlt, "Registered business logo")
+	assert.doesNotMatch(text(fixture.render()), /Logo upload failed/)
+	assert.equal(fixture.logoUploads.length, 2)
+	assert.deepEqual(fixture.mutations, [])
+})
 
 test("template previews render before any Company Profile save without writing records", async () => {
 	const fixture = await templateFixture()

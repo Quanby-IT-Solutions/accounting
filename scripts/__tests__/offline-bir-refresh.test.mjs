@@ -103,6 +103,34 @@ function fixture(allowedRoutes, respond) {
 	}
 }
 
+test("Purchase Orders-only offline access cannot refresh or save paid Purchase Invoices", async () => {
+	const f = fixture(["/accounting/purchase-orders"], () => Response.json([{ id: 7 }]))
+	await f.runtime.activate(f.context)
+	await f.runtime.refresh()
+	assert.deepEqual(f.calls, ["/api/v1/offline/context", "/api/v1/ap/purchase-orders"])
+	await f.window.fetch("/api/v1/ap/supplier-invoices")
+	await new Promise(resolve => setImmediate(resolve))
+	const snapshots = await f.runtime.listSnapshots()
+	assert.equal(snapshots.length, 1)
+	assert.equal(snapshots[0].label, "Purchase Orders")
+	assert.equal(snapshots[0].url, "/api/v1/ap/purchase-orders")
+})
+
+test("legacy AP grants retain the moved Purchase Orders offline read", async () => {
+	const f = fixture(["/accounting/accounts-payable"], () => Response.json([{ id: 7 }]))
+	await f.runtime.activate(f.context)
+	await f.runtime.refresh()
+	assert.deepEqual(f.calls, [
+		"/api/v1/offline/context",
+		"/api/v1/ap/supplier-invoices",
+		"/api/v1/ap/purchase-orders",
+	])
+	assert.deepEqual((await f.runtime.listSnapshots()).map(row => row.label).sort(), [
+		"Purchase Invoices",
+		"Purchase Orders",
+	])
+})
+
 test("background refresh uses one tenant-filtered BIR registry list without guessing form registrations", async () => {
 	const f = fixture([
 		"/accounting/bir-forms",

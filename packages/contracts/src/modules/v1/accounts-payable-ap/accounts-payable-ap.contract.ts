@@ -91,7 +91,8 @@ export const accountsPayableContract = {
 		.route({
 			method: "POST",
 			path: "/ap/supplier-invoices",
-			summary: "Create a supplier invoice (matches PO, detects discrepancies, optional post)",
+			summary:
+				"Create and fully pay a current purchase invoice atomically, or capture a historical draft",
 			tags: [AP_TAG],
 		})
 		.input(CreateApSupplierInvoiceSchema)
@@ -153,7 +154,7 @@ export const accountsPayableContract = {
 			method: "POST",
 			path: "/ap/vouchers",
 			summary:
-				"Create a disbursement voucher from an approved invoice (optional immediate payment)",
+				"Create a voucher for a supplier invoice or purchase order, optionally posting its actual payment",
 			tags: [AP_TAG],
 		})
 		.input(CreateApVoucherSchema)
@@ -163,7 +164,7 @@ export const accountsPayableContract = {
 		.route({
 			method: "POST",
 			path: "/ap/vouchers/{id}/pay",
-			summary: "Post voucher payment to AP control and cash/bank",
+			summary: "Post an invoice settlement or purchase-order supplier advance to cash/bank",
 			tags: [AP_TAG],
 		})
 		.input(PayApVoucherSchema)

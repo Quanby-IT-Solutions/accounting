@@ -56,7 +56,7 @@ describe("critical accounting mutations declare page authorization", () => {
 		for (const method of ["definition", "saveDefinition", "data", "records", "exportDashboard"])
 			expect(companyBi[method]).toBeDefined()
 	})
-	it("allows supplier lookup from AP and limits directory mutations to the supplier page", () => {
+	it("allows supplier lookup from purchase pages and limits directory mutations to the supplier page", () => {
 		const suppliers = controller(
 			"modules/v1/suppliers/suppliers.controller.ts",
 			"SuppliersController"
@@ -65,9 +65,40 @@ describe("critical accounting mutations declare page authorization", () => {
 			expect(policy(suppliers, method).routes).toEqual([
 				"/shared/suppliers-directory",
 				"/accounting/accounts-payable",
+				"/accounting/purchase-orders",
 			])
 		for (const method of ["create", "update", "remove", "uploadBir2303"])
 			expect(policy(suppliers, method).routes).toEqual(["/shared/suppliers-directory"])
+	})
+	it("separates paid purchase capture, unpaid orders and manual supplier payments", () => {
+		const ap = controller(
+			"modules/v1/accounts-payable-ap/accounts-payable-ap.controller.ts",
+			"AccountsPayableApController"
+		)
+		for (const method of ["createPurchaseOrder", "approvePurchaseOrder"])
+			expect(policy(ap, method).routes).toEqual(["/accounting/purchase-orders"])
+		for (const method of [
+			"createInvoice",
+			"approveInvoice",
+			"disputeInvoice",
+			"postInvoice",
+			"cancelInvoice",
+		])
+			expect(policy(ap, method).routes).toEqual(["/accounting/accounts-payable"])
+		for (const method of ["createVoucher", "payVoucher", "reverseVoucher"])
+			expect(policy(ap, method).routes).toEqual(["/accounting/payments"])
+		for (const method of ["listPurchaseOrders", "getPurchaseOrder"])
+			expect(policy(ap, method).routes).toEqual([
+				"/accounting/accounts-payable",
+				"/accounting/purchase-orders",
+				"/accounting/payments",
+			])
+		for (const method of ["listInvoices", "getInvoice"])
+			expect(policy(ap, method).routes).toEqual([
+				"/accounting/accounts-payable",
+				"/accounting/payments",
+			])
+		expect(policy(ap, "listVouchers").routes).toEqual(["/accounting/payments"])
 	})
 	it("protects invoice writes and template changes without restricting shared preview reads", () => {
 		const invoices = controller(

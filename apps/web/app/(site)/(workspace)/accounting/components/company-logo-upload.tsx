@@ -26,14 +26,6 @@ export function CompanyLogoUpload({
 	async function upload(file?: File) {
 		if (!file) return
 		setError(null)
-		if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
-			setError("Choose a PNG, JPG, or WebP image.")
-			return
-		}
-		if (file.size > 5 * 1024 * 1024) {
-			setError("Choose an image smaller than 5 MB.")
-			return
-		}
 		setBusy(true)
 		onBusyChange(true)
 		try {

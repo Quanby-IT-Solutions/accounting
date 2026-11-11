@@ -70,7 +70,8 @@ export const WORKSPACE_LOADING_ROUTES: Readonly<Record<string, WorkspaceLoadingS
 		columns: 8,
 		redirectTo: "/accounting/general-journal",
 	}),
-	"/accounting/accounts-payable": register("Accounts Payable", 3, 6, 1, 0, 2),
+	"/accounting/accounts-payable": register("Purchase Invoices", 3, 6, 1, 0, 2),
+	"/accounting/purchase-orders": register("Purchase Orders", 3, 6, 1, 0, 2),
 	"/accounting/accounts-receivable": workspace("receivables", "Accounts Receivable", {
 		metrics: 5,
 		tabs: 6,
@@ -189,7 +190,7 @@ export const WORKSPACE_LOADING_ROUTES: Readonly<Record<string, WorkspaceLoadingS
 	"/accounting/sales-return": register("Sales Returns", 4, 13, 1),
 	"/accounting/schedules": register("Schedules", 0, 7, 2),
 	"/accounting/source-documents": workspace("source-links", "Source Documents", {
-		cards: 2,
+		cards: 3,
 		actions: 0,
 	}),
 	"/accounting/task-manager": register("Task Manager", 4, 8, 3, 5),

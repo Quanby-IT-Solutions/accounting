@@ -50,6 +50,12 @@ type CreateVoucherInput = V1Inputs["accountsPayable"]["createVoucher"]
 type PoRow = typeof apPurchaseOrders.$inferSelect
 type InvoiceRow = typeof apSupplierInvoices.$inferSelect
 type VoucherRow = typeof apVouchers.$inferSelect
+type PayableSource = InvoiceRow | PoRow
+const isPurchaseOrder = (source: PayableSource): source is PoRow => "poNo" in source
+const sourceNo = (source: PayableSource) =>
+	isPurchaseOrder(source) ? source.poNo : source.invoiceNo
+const sourceDate = (source: PayableSource) =>
+	isPurchaseOrder(source) ? source.poDate : source.invoiceDate
 type LineInput = CreatePoInput["lines"][number]
 type PaymentProof = {
 	proofAttachmentKey: string
@@ -87,11 +93,6 @@ function toTimestamp(value: Date | null | undefined) {
 }
 function round2(value: number) {
 	return Math.round((value + Number.EPSILON) * 100) / 100
-}
-function parseDate(value: string | undefined) {
-	if (!value) return null
-	const d = new Date(value)
-	return Number.isNaN(d.getTime()) ? null : d
 }
 function poNo(id: number) {
 	return `PO-${businessDateKey(new Date()).slice(0, 4)}-${String(id).padStart(6, "0")}`
@@ -136,7 +137,7 @@ export class AccountsPayableService {
 		const search = input.search?.trim().toLowerCase()
 		if (!search) return hydrated
 		return hydrated.filter(po =>
-			[po.poNo, po.supplierName ?? "", po.supplierTin ?? ""]
+			[po.poNo, po.referenceNo ?? "", po.supplierName ?? "", po.supplierTin ?? ""]
 				.join(" ")
 				.toLowerCase()
 				.includes(search)
@@ -163,6 +164,10 @@ export class AccountsPayableService {
 		if (!input.lines?.length)
 			throw new BadRequestException("At least one purchase order line is required.")
 		this.assertLines(input.lines)
+		await this.verifyInvoiceAttachment(input, companyId)
+		const poDate = apSourceDate(input.poDate, "Purchase order date") ?? new Date()
+		const expectedDelivery = apSourceDate(input.expectedDelivery, "Expected delivery")
+		const dueDate = apSourceDate(input.dueDate, "Due date")
 
 		const totals = this.lineTotals(input.lines)
 		const createdById = actorId
@@ -173,14 +178,26 @@ export class AccountsPayableService {
 				.values({
 					companyId,
 					branchId: workspace.branchId,
-					poNo: `PO-NEW-${Date.now()}`,
+					poNo: `PO-NEW-${randomUUID()}`,
+					referenceNo: input.referenceNo?.trim() || null,
 					supplierId: supplier.id,
-					poDate: parseDate(input.poDate) ?? new Date(),
-					expectedDelivery: parseDate(input.expectedDelivery),
+					poDate,
+					expectedDelivery,
+					dueDate,
 					status: "draft",
 					grossAmount: toMoney(totals.gross),
 					taxAmount: toMoney(totals.tax),
 					totalAmount: toMoney(totals.total),
+					amountPaid: "0.00",
+					balanceDue: toMoney(totals.total),
+					paymentStatus: "for_payment",
+					attachmentKey: input.attachmentKey ?? null,
+					attachmentUrl: input.attachmentKey
+						? `/upload/file?key=${encodeURIComponent(input.attachmentKey)}`
+						: null,
+					attachmentFileName: input.attachmentFileName ?? null,
+					attachmentMimeType: input.attachmentMimeType ?? null,
+					attachmentSize: input.attachmentSize ?? null,
 					notes: input.notes?.trim() || null,
 					createdById: createdById ?? undefined,
 					createdAt: new Date(),
@@ -329,6 +346,12 @@ export class AccountsPayableService {
 		const workspace = await this.resolveUserWorkspace(actorId)
 		const companyId = workspace.companyId
 		const historicalRecord = input.historicalRecord === true
+		if (!historicalRecord && !input.cashDisbursement)
+			throw new BadRequestException("Enter the cash disbursement for this purchase invoice.")
+		if (historicalRecord && input.cashDisbursement)
+			throw new BadRequestException(
+				"Historical records must be reviewed before recording an actual payment in Payments."
+			)
 		const invoiceDate =
 			apSourceDate(input.invoiceDate, "Original invoice date", historicalRecord) ?? new Date()
 		const dueDate = apSourceDate(input.dueDate, "Due date")
@@ -363,6 +386,15 @@ export class AccountsPayableService {
 		this.assertLines(input.lines)
 
 		const totals = this.lineTotals(input.lines)
+		if (!historicalRecord && totals.total <= 0)
+			throw new BadRequestException("A paid purchase invoice must have a positive total.")
+		const cash = input.cashDisbursement
+		const proof = cash ? await this.verifyPaymentProofAttachment(cash, companyId) : null
+		if (cash) {
+			this.paymentMethod(cash.paymentMethod)
+			apPaidAt(cash.paidAt, invoiceDate)
+		}
+		// Goods/service receipt is independent of the optional current-invoice file.
 		const hasReceipt = input.hasReceipt ?? !historicalRecord
 		if (input.attachmentUrl && !input.attachmentFileName) {
 			throw new BadRequestException("The supplier invoice attachment filename is required.")
@@ -389,7 +421,7 @@ export class AccountsPayableService {
 		if (discrepancy.status === "none" && !hasReceipt) {
 			discrepancy = {
 				status: "missing_receipt",
-				notes: "No receiving report attached to the invoice.",
+				notes: "Receipt of the purchased goods or services has not been confirmed.",
 			}
 		}
 
@@ -400,6 +432,28 @@ export class AccountsPayableService {
 			await tx.execute(
 				sql`select pg_advisory_xact_lock(hashtextextended(${`${companyId}:ap-invoice:${supplier.id}:${input.invoiceNo.trim()}`}, 0))`
 			)
+			const retry = await this.invoiceCreationRetry(tx, input, companyId, workspace.branchId)
+			if (retry) return retry
+			if (input.purchaseOrderId) {
+				const order = await this.lockPaymentSource(tx, {
+					supplierInvoiceId: null,
+					purchaseOrderId: input.purchaseOrderId,
+				})
+				if (
+					order.companyId !== companyId ||
+					order.branchId !== workspace.branchId ||
+					order.supplierId !== supplier.id ||
+					!isPurchaseOrder(order) ||
+					!["draft", "approved"].includes(order.status)
+				)
+					throw new BadRequestException(
+						"Choose an open purchase order in the same company, branch and supplier."
+					)
+				if (toNumber(order.amountPaid) > 0)
+					throw new BadRequestException(
+						"This purchase order has supplier advances. Reconcile those advances before recording its supplier invoice; another automatic cash payment would duplicate the disbursement."
+					)
+			}
 			await this.assertNoDuplicateInvoice(supplier.id, input.invoiceNo.trim(), companyId, tx)
 			const [inv] = await tx
 				.insert(apSupplierInvoices)
@@ -451,7 +505,21 @@ export class AccountsPayableService {
 				input.lines,
 				matchedPoLineIds
 			)
-			if (!historicalRecord) await this.postInvoiceWithinTransaction(tx, inv, actorId)
+			if (!historicalRecord) {
+				const journalEntryId = await this.postInvoiceWithinTransaction(tx, inv, actorId)
+				await this.createVoucherWithinTransaction(
+					tx,
+					{ ...inv, journalEntryId, postingStatus: "posted" },
+					{
+						supplierInvoiceId: inv.id,
+						...cash!,
+						amount: totals.total,
+						payImmediately: true,
+					},
+					actorId,
+					proof
+				)
+			}
 			await this.writeAudit(
 				{
 					companyId,
@@ -874,6 +942,7 @@ export class AccountsPayableService {
 			input.supplierInvoiceId
 				? eq(apVouchers.supplierInvoiceId, input.supplierInvoiceId)
 				: undefined,
+			input.purchaseOrderId ? eq(apVouchers.purchaseOrderId, input.purchaseOrderId) : undefined,
 		].filter(Boolean)
 		const rows =
 			filters.length > 0
@@ -888,10 +957,7 @@ export class AccountsPayableService {
 		const search = input.search?.trim().toLowerCase()
 		if (!search) return hydrated
 		return hydrated.filter(v =>
-			[v.voucherNo, v.supplierInvoiceNo, v.supplierName ?? ""]
-				.join(" ")
-				.toLowerCase()
-				.includes(search)
+			[v.voucherNo, v.sourceNo, v.supplierName ?? ""].join(" ").toLowerCase().includes(search)
 		)
 	}
 
@@ -900,118 +966,168 @@ export class AccountsPayableService {
 			throw new BadRequestException(
 				"A payment date can be recorded only when posting an actual payment."
 			)
-		const current = await this.getInvoiceRow(input.supplierInvoiceId)
+		if (
+			Number(input.supplierInvoiceId !== undefined) +
+				Number(input.purchaseOrderId !== undefined) !==
+			1
+		)
+			throw new BadRequestException("Choose exactly one purchase invoice or purchase order.")
+		const current: PayableSource =
+			input.purchaseOrderId !== undefined
+				? await this.getPurchaseOrderRow(input.purchaseOrderId)
+				: await this.getInvoiceRow(input.supplierInvoiceId!)
 		await this.assertCompany(current.companyId, actorId, current.branchId)
-		if (current.historicalRecord && input.payImmediately && !input.paymentReference?.trim())
+		if (
+			!isPurchaseOrder(current) &&
+			current.historicalRecord &&
+			input.payImmediately &&
+			!input.paymentReference?.trim()
+		)
 			throw new BadRequestException(
 				"Enter the verified original payment reference for a historical payment."
 			)
 		const proof = await this.verifyPaymentProofAttachment(input, current.companyId)
-		const method = this.paymentMethod(input.paymentMethod)
-		const reference = input.paymentReference?.trim() || null
+		this.paymentMethod(input.paymentMethod)
 		const voucherId = await this.db.transaction(async tx => {
-			const inv = await this.lockInvoice(tx, current.id)
-			this.assertPayableInvoice(inv)
-			if (reference) {
-				const [existing] = await tx
-					.select()
-					.from(apVouchers)
-					.where(
-						and(
-							eq(apVouchers.supplierInvoiceId, inv.id),
-							eq(apVouchers.paymentReference, reference)
-						)
-					)
-					.limit(1)
-				if (existing) {
-					if (existing.status === "cancelled" || existing.status === "reversed")
-						throw new BadRequestException(
-							"This payment reference belongs to a cancelled or reversed voucher. Use a new reference for a new payment."
-						)
-					if (
-						this.paymentMethod(existing.paymentMethod) !== method ||
-						(input.amount !== undefined &&
-							Math.abs(toNumber(existing.amount) - round2(input.amount)) > 0.009)
-					)
-						throw new BadRequestException(
-							"This payment reference was already used with different payment details."
-						)
-					this.assertPaymentDateRetry(existing, input.paidAt, inv.invoiceDate)
-					const proofUpdate = this.paymentProofUpdate(existing, proof)
-					if (proofUpdate)
-						await tx
-							.update(apVouchers)
-							.set({ ...proofUpdate, updatedAt: new Date() })
-							.where(eq(apVouchers.id, existing.id))
-					if (input.payImmediately && existing.status !== "paid") {
-						const amount = this.paymentAmount(toNumber(existing.amount), inv)
-						await this.applyPayment(
-							tx,
-							existing.id,
-							inv,
-							amount,
-							actorId,
-							method,
-							existing.voucherNo,
-							input.paidAt
-						)
-					}
-					return existing.id
-				}
-			}
-			const amount = this.paymentAmount(input.amount, inv)
-			const [voucher] = await tx
-				.insert(apVouchers)
-				.values({
-					companyId: inv.companyId,
-					branchId: inv.branchId,
-					voucherNo: `DV-NEW-${randomUUID()}`,
-					supplierInvoiceId: inv.id,
-					amount: toMoney(amount),
-					status: "approved",
-					paymentMethod: method,
-					paymentReference: reference,
-					proofAttachmentKey: proof?.proofAttachmentKey ?? null,
-					proofAttachmentFileName: proof?.proofAttachmentFileName ?? null,
-					proofAttachmentMimeType: proof?.proofAttachmentMimeType ?? null,
-					proofAttachmentSize: proof?.proofAttachmentSize ?? null,
-					notes: input.notes?.trim() || null,
-					approvedById: actorId,
-					createdAt: new Date(),
-					updatedAt: new Date(),
-				})
-				.returning()
-			if (!voucher) throw new BadRequestException("Failed to create disbursement voucher.")
-			await tx
-				.update(apVouchers)
-				.set({ voucherNo: voucherNo(voucher.id) })
-				.where(eq(apVouchers.id, voucher.id))
-			if (input.payImmediately)
-				await this.applyPayment(
-					tx,
-					voucher.id,
-					inv,
-					amount,
-					actorId,
-					method,
-					voucherNo(voucher.id),
-					input.paidAt
+			const inv = await this.lockPaymentSource(tx, {
+				supplierInvoiceId: isPurchaseOrder(current) ? null : current.id,
+				purchaseOrderId: isPurchaseOrder(current) ? current.id : null,
+			})
+			if (inv.companyId !== current.companyId || inv.branchId !== current.branchId)
+				throw new NotFoundException(
+					"The payment source changed company or branch. Reload before continuing."
 				)
-			await this.writeAudit(
-				{
-					companyId: inv.companyId,
-					userId: actorId,
-					action: "create",
-					entityName: "ap_voucher",
-					entityId: String(voucher.id),
-					activity: `Created disbursement voucher ${voucherNo(voucher.id)} for invoice ${inv.invoiceNo}`,
-					note: input.notes,
-				},
-				tx
-			)
-			return voucher.id
+			return this.createVoucherWithinTransaction(tx, inv, input, actorId, proof)
 		})
 		return this.getVoucher(voucherId, actorId)
+	}
+
+	private async createVoucherWithinTransaction(
+		tx: any,
+		inv: PayableSource,
+		input: CreateVoucherInput,
+		actorId: string,
+		proof: PaymentProof | null
+	) {
+		this.assertPayableSource(inv)
+		if (isPurchaseOrder(inv)) await this.assertUninvoicedOrder(tx, inv)
+		if (!isPurchaseOrder(inv) && input.supplierAdvanceAccountId !== undefined)
+			throw new BadRequestException("A supplier advance account is only valid for purchase orders.")
+		const method = this.paymentMethod(input.paymentMethod)
+		const reference = input.paymentReference?.trim() || null
+		if (reference) {
+			const [existing] = await tx
+				.select()
+				.from(apVouchers)
+				.where(
+					and(
+						isPurchaseOrder(inv)
+							? eq(apVouchers.purchaseOrderId, inv.id)
+							: eq(apVouchers.supplierInvoiceId, inv.id),
+						eq(apVouchers.paymentReference, reference)
+					)
+				)
+				.limit(1)
+			if (existing) {
+				if (existing.status === "cancelled" || existing.status === "reversed")
+					throw new BadRequestException(
+						"This payment reference belongs to a cancelled or reversed voucher. Use a new reference for a new payment."
+					)
+				if (
+					this.paymentMethod(existing.paymentMethod) !== method ||
+					(input.amount !== undefined &&
+						Math.abs(toNumber(existing.amount) - round2(input.amount)) > 0.009)
+				)
+					throw new BadRequestException(
+						"This payment reference was already used with different payment details."
+					)
+				if (
+					input.supplierAdvanceAccountId !== undefined &&
+					existing.supplierAdvanceAccountId !== input.supplierAdvanceAccountId
+				)
+					throw new BadRequestException(
+						"This payment reference already uses a different supplier advance account."
+					)
+				this.assertPaymentDateRetry(existing, input.paidAt, sourceDate(inv))
+				const proofUpdate = this.paymentProofUpdate(existing, proof)
+				if (proofUpdate)
+					await tx
+						.update(apVouchers)
+						.set({ ...proofUpdate, updatedAt: new Date() })
+						.where(eq(apVouchers.id, existing.id))
+				if (input.payImmediately && existing.status !== "paid") {
+					const amount = this.paymentAmount(toNumber(existing.amount), inv)
+					await this.applyPayment(
+						tx,
+						existing.id,
+						inv,
+						amount,
+						actorId,
+						method,
+						existing.voucherNo,
+						input.paidAt,
+						input.supplierAdvanceAccountId ?? existing.supplierAdvanceAccountId
+					)
+				}
+				return existing.id
+			}
+		}
+		const amount = this.paymentAmount(input.amount, inv)
+		const [voucher] = await tx
+			.insert(apVouchers)
+			.values({
+				companyId: inv.companyId,
+				branchId: inv.branchId,
+				voucherNo: `DV-NEW-${randomUUID()}`,
+				supplierInvoiceId: isPurchaseOrder(inv) ? null : inv.id,
+				purchaseOrderId: isPurchaseOrder(inv) ? inv.id : null,
+				supplierAdvanceAccountId: isPurchaseOrder(inv)
+					? (input.supplierAdvanceAccountId ?? null)
+					: null,
+				amount: toMoney(amount),
+				status: "approved",
+				paymentMethod: method,
+				paymentReference: reference,
+				proofAttachmentKey: proof?.proofAttachmentKey ?? null,
+				proofAttachmentFileName: proof?.proofAttachmentFileName ?? null,
+				proofAttachmentMimeType: proof?.proofAttachmentMimeType ?? null,
+				proofAttachmentSize: proof?.proofAttachmentSize ?? null,
+				notes: input.notes?.trim() || null,
+				approvedById: actorId,
+				createdAt: new Date(),
+				updatedAt: new Date(),
+			})
+			.returning()
+		if (!voucher) throw new BadRequestException("Failed to create disbursement voucher.")
+		await tx
+			.update(apVouchers)
+			.set({ voucherNo: voucherNo(voucher.id) })
+			.where(eq(apVouchers.id, voucher.id))
+		if (input.payImmediately)
+			await this.applyPayment(
+				tx,
+				voucher.id,
+				inv,
+				amount,
+				actorId,
+				method,
+				voucherNo(voucher.id),
+				input.paidAt,
+				input.supplierAdvanceAccountId
+			)
+		await this.writeAudit(
+			{
+				companyId: inv.companyId,
+				userId: actorId,
+				action: "create",
+				entityName: "ap_voucher",
+				entityId: String(voucher.id),
+				activity: `Created disbursement voucher ${voucherNo(voucher.id)} for ${isPurchaseOrder(inv) ? "purchase order" : "invoice"} ${sourceNo(inv)}`,
+				note: input.notes,
+			},
+			tx
+		)
+		return voucher.id
 	}
 
 	async payVoucher(
@@ -1023,10 +1139,23 @@ export class AccountsPayableService {
 		const proof = await this.verifyPaymentProofAttachment(input, current.companyId)
 		await this.db.transaction(async tx => {
 			// All settlement paths acquire invoice before voucher to keep lock order consistent.
-			const inv = await this.lockInvoice(tx, current.supplierInvoiceId)
+			const inv = await this.lockPaymentSource(tx, current)
 			const voucher = await this.lockVoucher(tx, current.id)
+			this.assertVoucherSource(voucher, inv)
+			if (!isPurchaseOrder(inv) && input.supplierAdvanceAccountId !== undefined)
+				throw new BadRequestException(
+					"A supplier advance account is only valid for purchase orders."
+				)
+			if (
+				voucher.status === "paid" &&
+				input.supplierAdvanceAccountId !== undefined &&
+				voucher.supplierAdvanceAccountId !== input.supplierAdvanceAccountId
+			)
+				throw new BadRequestException(
+					"This paid voucher already uses a different supplier advance account."
+				)
 			if (voucher.status === "paid") {
-				this.assertPaymentDateRetry(voucher, input.paidAt, inv.invoiceDate)
+				this.assertPaymentDateRetry(voucher, input.paidAt, sourceDate(inv))
 				if (
 					(input.amount !== undefined &&
 						Math.abs(toNumber(voucher.amount) - round2(input.amount)) > 0.009) ||
@@ -1049,9 +1178,11 @@ export class AccountsPayableService {
 			}
 			if (voucher.status === "cancelled" || voucher.status === "reversed")
 				throw new BadRequestException("Cancelled/reversed vouchers cannot be paid.")
-			this.assertPayableInvoice(inv)
+			this.assertPayableSource(inv)
+			if (isPurchaseOrder(inv)) await this.assertUninvoicedOrder(tx, inv)
 			const amount = this.paymentAmount(input.amount ?? toNumber(voucher.amount), inv)
 			if (
+				!isPurchaseOrder(inv) &&
 				inv.historicalRecord &&
 				!input.paymentReference?.trim() &&
 				!voucher.paymentReference?.trim()
@@ -1066,6 +1197,9 @@ export class AccountsPayableService {
 				.set({
 					amount: toMoney(amount),
 					paymentMethod: method,
+					supplierAdvanceAccountId: isPurchaseOrder(inv)
+						? (input.supplierAdvanceAccountId ?? voucher.supplierAdvanceAccountId)
+						: null,
 					paymentReference: input.paymentReference?.trim() || voucher.paymentReference,
 					...proofUpdate,
 				})
@@ -1078,7 +1212,8 @@ export class AccountsPayableService {
 				actorId,
 				method,
 				voucher.voucherNo,
-				input.paidAt
+				input.paidAt,
+				input.supplierAdvanceAccountId ?? voucher.supplierAdvanceAccountId
 			)
 			await this.writeAudit(
 				{
@@ -1178,8 +1313,9 @@ export class AccountsPayableService {
 		const current = await this.getVoucherRow(input.id)
 		await this.assertCompany(current.companyId, actorId, current.branchId)
 		await this.db.transaction(async tx => {
-			const inv = await this.lockInvoice(tx, current.supplierInvoiceId)
+			const inv = await this.lockPaymentSource(tx, current)
 			const voucher = await this.lockVoucher(tx, current.id)
+			this.assertVoucherSource(voucher, inv)
 			if (voucher.status === "reversed") return
 			if (voucher.status !== "paid")
 				throw new BadRequestException("Only paid vouchers can be reversed.")
@@ -1241,14 +1377,14 @@ export class AccountsPayableService {
 			})
 			const newPaid = round2(toNumber(inv.amountPaid) - amount)
 			await tx
-				.update(apSupplierInvoices)
+				.update(isPurchaseOrder(inv) ? apPurchaseOrders : apSupplierInvoices)
 				.set({
 					amountPaid: toMoney(newPaid),
 					balanceDue: toMoney(round2(toNumber(inv.totalAmount) - newPaid)),
 					paymentStatus: "for_payment",
 					updatedAt: reversalDate,
 				})
-				.where(eq(apSupplierInvoices.id, inv.id))
+				.where(eq(isPurchaseOrder(inv) ? apPurchaseOrders.id : apSupplierInvoices.id, inv.id))
 			await this.writeAudit(
 				{
 					companyId: voucher.companyId,
@@ -1286,28 +1422,38 @@ export class AccountsPayableService {
 	private async applyPayment(
 		tx: any,
 		voucherId: number,
-		inv: InvoiceRow,
+		inv: PayableSource,
 		amount: number,
 		actorById: string | null,
 		paymentMethod: string,
 		voucherReference: string,
-		paidAtInput?: string
+		paidAtInput?: string,
+		supplierAdvanceAccountId?: number | null
 	) {
-		if (inv.historicalRecord && !paidAtInput)
+		if (!isPurchaseOrder(inv) && inv.historicalRecord && !paidAtInput)
 			throw new BadRequestException(
 				"Enter the verified actual payment date for a historical invoice."
 			)
-		const accounts = await this.accountMap(tx, inv.companyId, paymentMethod)
-		const originalLines = await this.postedJournalLines(tx, inv.companyId, inv.journalEntryId)
+		const accounts = await this.accountMap(
+			tx,
+			inv.companyId,
+			paymentMethod,
+			supplierAdvanceAccountId
+		)
+		const originalLines = isPurchaseOrder(inv)
+			? []
+			: await this.postedJournalLines(tx, inv.companyId, inv.journalEntryId)
 		const payableLines = originalLines.filter(
 			line => line.debit === 0 && Math.abs(line.credit - toNumber(inv.totalAmount)) < 0.009
 		)
-		if (payableLines.length !== 1)
+		if (!isPurchaseOrder(inv) && payableLines.length !== 1)
 			throw new BadRequestException(
 				"The posted AP control account could not be identified. Review the original invoice journal."
 			)
-		const payable = payableLines[0]!
-		const paidAt = apPaidAt(paidAtInput, inv.invoiceDate)
+		const payable = isPurchaseOrder(inv)
+			? { accountId: accounts.supplierAdvance, accountCode: undefined }
+			: payableLines[0]!
+		const paidAt = apPaidAt(paidAtInput, sourceDate(inv))
 		const paymentEntryId = await this.postJournal(tx, {
 			companyId: inv.companyId,
 			branchId: inv.branchId,
@@ -1316,7 +1462,7 @@ export class AccountsPayableService {
 			sourceDocumentType: "ap_voucher_payment",
 			sourceDocumentId: String(voucherId),
 			sourceReference: voucherReference,
-			description: `Voucher payment for invoice ${inv.invoiceNo}`,
+			description: `Voucher payment for ${isPurchaseOrder(inv) ? "purchase order supplier advance" : "invoice"} ${sourceNo(inv)}`,
 			postedById: actorById,
 			lines: [
 				{
@@ -1324,7 +1470,7 @@ export class AccountsPayableService {
 					accountCode: payable.accountCode,
 					debit: amount,
 					credit: 0,
-					memo: "AP control",
+					memo: isPurchaseOrder(inv) ? "Supplier advance (no input VAT claimed)" : "AP control",
 				},
 				{ accountId: accounts.cash, debit: 0, credit: amount, memo: "Cash / bank" },
 			],
@@ -1335,20 +1481,21 @@ export class AccountsPayableService {
 				status: "paid",
 				paidAt,
 				paymentJournalEntryId: paymentEntryId,
+				...(isPurchaseOrder(inv) ? { supplierAdvanceAccountId: payable.accountId } : {}),
 				updatedAt: new Date(),
 			})
 			.where(eq(apVouchers.id, voucherId))
 		const newPaid = round2(toNumber(inv.amountPaid) + amount)
 		const newBalance = Math.max(round2(toNumber(inv.totalAmount) - newPaid), 0)
 		await tx
-			.update(apSupplierInvoices)
+			.update(isPurchaseOrder(inv) ? apPurchaseOrders : apSupplierInvoices)
 			.set({
 				amountPaid: toMoney(newPaid),
 				balanceDue: toMoney(newBalance),
 				paymentStatus: newBalance <= 0.009 ? "paid" : "for_payment",
 				updatedAt: new Date(),
 			})
-			.where(eq(apSupplierInvoices.id, inv.id))
+			.where(eq(isPurchaseOrder(inv) ? apPurchaseOrders.id : apSupplierInvoices.id, inv.id))
 		await this.createCashDisbursementRecord(tx, {
 			invoice: inv,
 			voucherId,
@@ -1363,7 +1510,7 @@ export class AccountsPayableService {
 	private async createCashDisbursementRecord(
 		tx: any,
 		input: {
-			invoice: InvoiceRow
+			invoice: PayableSource
 			voucherId: number
 			amount: number
 			createdById: string | null
@@ -1400,20 +1547,27 @@ export class AccountsPayableService {
 			partyTin: supplier?.tin ?? null,
 			partyName: supplier?.name ?? "Supplier",
 			partyAddress: supplier?.address ?? null,
-			invoiceNo: input.invoice.invoiceNo,
-			referenceNo: `${input.invoice.invoiceNo} / ${input.voucherReference ?? voucherNo(input.voucherId)}${reversal ? "-REV" : ""}`,
+			invoiceNo: isPurchaseOrder(input.invoice) ? null : input.invoice.invoiceNo,
+			referenceNo: `${sourceNo(input.invoice)} / ${input.voucherReference ?? voucherNo(input.voucherId)}${reversal ? "-REV" : ""}`,
 			sourceModule: reversal ? "accounts-payable-reversal" : "accounts-payable",
 			sourceRecordId: String(input.voucherId),
 			postingStatus: "posted",
 			canonicalJournalEntryId: input.canonicalJournalEntryId,
 			reversalOfId: input.reversalOfId ?? null,
 			description: reversal
-				? `Reversal of cash disbursement for purchase invoice ${input.invoice.invoiceNo}`
-				: `Cash paid for purchase invoice ${input.invoice.invoiceNo}`,
-			taxTreatment: toNumber(input.invoice.taxAmount) > 0 ? "vatable" : "tax_exempt",
+				? `Reversal of cash disbursement for ${sourceNo(input.invoice)}`
+				: isPurchaseOrder(input.invoice)
+					? `Supplier advance for purchase order ${input.invoice.poNo} (no supplier invoice or input VAT)`
+					: `Cash paid for purchase invoice ${input.invoice.invoiceNo}`,
+			taxTreatment:
+				!isPurchaseOrder(input.invoice) && toNumber(input.invoice.taxAmount) > 0
+					? "vatable"
+					: "tax_exempt",
 			grossAmount: toMoney(reversal ? -Math.abs(input.amount) : input.amount),
 			vatRate:
-				invoiceTax > 0 && invoiceGross > 0 ? (invoiceTax / invoiceGross).toFixed(6) : "0.000000",
+				!isPurchaseOrder(input.invoice) && invoiceTax > 0 && invoiceGross > 0
+					? (invoiceTax / invoiceGross).toFixed(6)
+					: "0.000000",
 			createdById: input.createdById,
 		})
 	}
@@ -1533,6 +1687,7 @@ export class AccountsPayableService {
 			const values: Record<string, unknown> = {
 				[fkColumn]: parentId,
 				lineNo: index + 1,
+				atc: line.atc?.trim().toUpperCase() || null,
 				description: line.description.trim(),
 				quantity: toQty(line.quantity),
 				unitCost: toMoney(line.unitCost),
@@ -1571,6 +1726,115 @@ export class AccountsPayableService {
 				`Duplicate supplier invoice number ${invoiceNo} for this supplier.`
 			)
 		}
+	}
+
+	private async invoiceCreationRetry(
+		tx: any,
+		input: CreateInvoiceInput,
+		companyId: string,
+		branchId: number | null
+	): Promise<InvoiceRow | null> {
+		if (input.historicalRecord) return null
+		const [candidate] = await tx
+			.select()
+			.from(apSupplierInvoices)
+			.where(
+				and(
+					eq(apSupplierInvoices.companyId, companyId),
+					eq(apSupplierInvoices.supplierId, input.supplierId),
+					eq(apSupplierInvoices.invoiceNo, input.invoiceNo.trim()),
+					ne(apSupplierInvoices.approvalStatus, "cancelled")
+				)
+			)
+			.limit(1)
+		if (!candidate) return null
+		const existing = await this.lockInvoice(tx, candidate.id)
+		const mismatch = () =>
+			new BadRequestException(
+				"This supplier invoice number already exists with different source or payment details. Open the saved invoice instead of creating another payment."
+			)
+		const totals = this.lineTotals(input.lines)
+		if (
+			existing.companyId !== companyId ||
+			existing.branchId !== branchId ||
+			existing.historicalRecord ||
+			existing.postingStatus !== "posted" ||
+			existing.paymentStatus !== "paid" ||
+			toMoney(existing.amountPaid) !== toMoney(totals.total) ||
+			toMoney(existing.totalAmount) !== toMoney(totals.total) ||
+			existing.purchaseOrderId !== (input.purchaseOrderId ?? null) ||
+			existing.hasReceipt !== (input.hasReceipt ?? true) ||
+			(existing.notes ?? null) !== (input.notes?.trim() || null)
+		)
+			throw mismatch()
+		if (
+			input.invoiceDate &&
+			businessDateKey(existing.invoiceDate) !==
+				businessDateKey(apSourceDate(input.invoiceDate, "Invoice date")!)
+		)
+			throw mismatch()
+		if (
+			(existing.dueDate?.getTime() ?? null) !==
+			(apSourceDate(input.dueDate, "Due date")?.getTime() ?? null)
+		)
+			throw mismatch()
+		for (const key of [
+			"attachmentKey",
+			"attachmentFileName",
+			"attachmentMimeType",
+			"attachmentSize",
+		] as const)
+			if (
+				(existing[key] ?? null) !==
+				(typeof input[key] === "string" ? input[key].trim() : (input[key] ?? null))
+			)
+				throw mismatch()
+		const lines = await tx
+			.select()
+			.from(apSupplierInvoiceLines)
+			.where(eq(apSupplierInvoiceLines.supplierInvoiceId, existing.id))
+			.orderBy(apSupplierInvoiceLines.lineNo)
+		if (
+			lines.length !== input.lines.length ||
+			lines.some((line: any, index: number) => {
+				const next = input.lines[index]!
+				return (
+					line.description !== next.description.trim() ||
+					toQty(line.quantity) !== toQty(next.quantity) ||
+					toMoney(line.unitCost) !== toMoney(next.unitCost) ||
+					toMoney(line.taxAmount) !== toMoney(next.taxAmount) ||
+					(line.atc ?? null) !== (next.atc?.trim().toUpperCase() || null)
+				)
+			})
+		)
+			throw mismatch()
+		const vouchers = await tx
+			.select()
+			.from(apVouchers)
+			.where(eq(apVouchers.supplierInvoiceId, existing.id))
+		if (vouchers.length !== 1) throw mismatch()
+		const voucher = vouchers[0]!
+		const cash = input.cashDisbursement!
+		if (
+			voucher.status !== "paid" ||
+			toMoney(voucher.amount) !== toMoney(totals.total) ||
+			this.paymentMethod(voucher.paymentMethod) !== this.paymentMethod(cash.paymentMethod) ||
+			(voucher.paymentReference ?? null) !== (cash.paymentReference?.trim() || null)
+		)
+			throw mismatch()
+		for (const key of [
+			"proofAttachmentKey",
+			"proofAttachmentFileName",
+			"proofAttachmentMimeType",
+			"proofAttachmentSize",
+		] as const)
+			if (
+				(voucher[key] ?? null) !==
+				(typeof cash[key] === "string" ? cash[key].trim() : (cash[key] ?? null))
+			)
+				throw mismatch()
+		this.assertPaymentDateRetry(voucher, cash.paidAt, existing.invoiceDate)
+		return existing
 	}
 
 	private async buyerVatRegistration(tx: any, companyId: string | null) {
@@ -1629,10 +1893,21 @@ export class AccountsPayableService {
 		return lines
 	}
 
-	private async accountMap(tx: any, companyId: string | null, paymentMethod = "bank_transfer") {
+	private async accountMap(
+		tx: any,
+		companyId: string | null,
+		paymentMethod = "bank_transfer",
+		supplierAdvanceAccountId?: number | null
+	) {
 		if (!companyId) throw new BadRequestException("A company is required for AP account mapping.")
 		const rows = await tx
-			.select({ id: chartOfAccounts.id, accountCode: chartOfAccounts.accountCode })
+			.select({
+				id: chartOfAccounts.id,
+				accountCode: chartOfAccounts.accountCode,
+				accountName: chartOfAccounts.accountName,
+				accountType: chartOfAccounts.accountType,
+				normalBalance: chartOfAccounts.normalBalance,
+			})
 			.from(chartOfAccounts)
 			.where(
 				and(
@@ -1644,6 +1919,38 @@ export class AccountsPayableService {
 		const byCode = new Map<string, number>(
 			(rows as Array<{ id: number; accountCode: string }>).map(row => [row.accountCode, row.id])
 		)
+		const suitableAdvance = (row: {
+			id: number
+			accountCode: string
+			accountName: string
+			accountType: string
+			normalBalance: string
+		}) =>
+			row.accountType === "asset" &&
+			row.normalBalance === "debit" &&
+			!["1010", "1020", "1310", "1170"].includes(row.accountCode) &&
+			row.id !== byCode.get(paymentMethod === "cash" ? "1010" : "1020") &&
+			!/\b(?:cash|bank|receivables?|inventory|inventories|input\s*(?:vat|tax))\b/i.test(
+				(row.accountName ?? "").replace(/[^a-z0-9]+/gi, " ")
+			)
+		const advances = (
+			rows as Array<{
+				id: number
+				accountCode: string
+				accountName: string
+				accountType: string
+				normalBalance: string
+			}>
+		).filter(
+			row =>
+				suitableAdvance(row) &&
+				[
+					"advances to suppliers",
+					"supplier advances",
+					"prepayments to suppliers",
+					"prepaid expenses",
+				].includes(row.accountName?.trim().toLowerCase())
+		)
 		const requireAccount = (codes: string[], purpose: string) => {
 			const id = codes.map(code => byCode.get(code)).find(Boolean)
 			if (!id) {
@@ -1654,6 +1961,29 @@ export class AccountsPayableService {
 			return id
 		}
 		return {
+			get supplierAdvance() {
+				if (supplierAdvanceAccountId !== undefined && supplierAdvanceAccountId !== null) {
+					const selected = (
+						rows as Array<{
+							id: number
+							accountCode: string
+							accountName: string
+							accountType: string
+							normalBalance: string
+						}>
+					).find(row => row.id === supplierAdvanceAccountId && suitableAdvance(row))
+					if (!selected)
+						throw new BadRequestException(
+							"Choose an active posting debit asset account for supplier advances, excluding cash, bank, input VAT, receivables and inventory controls."
+						)
+					return selected.id
+				}
+				if (advances.length !== 1)
+					throw new BadRequestException(
+						"Set up one active posting debit asset account named Advances to Suppliers, Supplier Advances, Prepayments to Suppliers, or Prepaid Expenses before paying a purchase order."
+					)
+				return advances[0]!.id
+			},
 			get expense() {
 				return requireAccount(["5020", "5000"], "inventory or expense")
 			},
@@ -1743,6 +2073,7 @@ export class AccountsPayableService {
 			const lines = (linesByPo.get(row.id) ?? []).map(l => ({
 				id: l.id,
 				lineNo: l.lineNo,
+				atc: l.atc ?? null,
 				description: l.description,
 				quantity: toQty(l.quantity),
 				unitCost: toMoney(l.unitCost),
@@ -1753,15 +2084,25 @@ export class AccountsPayableService {
 				id: row.id,
 				branchId: row.branchId,
 				poNo: row.poNo,
+				referenceNo: row.referenceNo ?? null,
 				supplierId: row.supplierId,
 				supplierName: supplier?.name ?? null,
 				supplierTin: supplier?.tin ?? null,
 				poDate: toTimestamp(row.poDate) ?? new Date(0).toISOString(),
 				expectedDelivery: toTimestamp(row.expectedDelivery),
+				dueDate: toTimestamp(row.dueDate),
 				status: row.status,
 				grossAmount: toMoney(row.grossAmount),
 				taxAmount: toMoney(row.taxAmount),
 				totalAmount: toMoney(row.totalAmount),
+				amountPaid: toMoney(row.amountPaid),
+				balanceDue: toMoney(row.balanceDue ?? row.totalAmount),
+				paymentStatus: row.paymentStatus ?? "for_payment",
+				attachmentKey: row.attachmentKey ?? null,
+				attachmentUrl: row.attachmentUrl ?? null,
+				attachmentFileName: row.attachmentFileName ?? null,
+				attachmentMimeType: row.attachmentMimeType ?? null,
+				attachmentSize: row.attachmentSize ?? null,
 				notes: row.notes,
 				lineCount: lines.length,
 				lines,
@@ -1903,22 +2244,37 @@ export class AccountsPayableService {
 
 	private async hydrateVouchers(rows: VoucherRow[]): Promise<VoucherOutput[]> {
 		if (rows.length === 0) return []
-		const invRows = await this.db
-			.select({
-				id: apSupplierInvoices.id,
-				companyId: apSupplierInvoices.companyId,
-				invoiceNo: apSupplierInvoices.invoiceNo,
-				supplierId: apSupplierInvoices.supplierId,
-			})
-			.from(apSupplierInvoices)
-			.where(
-				inArray(
-					apSupplierInvoices.id,
-					rows.map(r => r.supplierInvoiceId)
-				)
-			)
+		const invoiceIds = rows
+			.map(row => row.supplierInvoiceId)
+			.filter((id): id is number => typeof id === "number")
+		const orderIds = rows
+			.map(row => row.purchaseOrderId)
+			.filter((id): id is number => typeof id === "number")
+		const invRows = invoiceIds.length
+			? await this.db
+					.select({
+						id: apSupplierInvoices.id,
+						companyId: apSupplierInvoices.companyId,
+						invoiceNo: apSupplierInvoices.invoiceNo,
+						supplierId: apSupplierInvoices.supplierId,
+					})
+					.from(apSupplierInvoices)
+					.where(inArray(apSupplierInvoices.id, invoiceIds))
+			: []
+		const poRows = orderIds.length
+			? await this.db
+					.select({
+						id: apPurchaseOrders.id,
+						companyId: apPurchaseOrders.companyId,
+						poNo: apPurchaseOrders.poNo,
+						supplierId: apPurchaseOrders.supplierId,
+					})
+					.from(apPurchaseOrders)
+					.where(inArray(apPurchaseOrders.id, orderIds))
+			: []
 		const invMap = new Map(invRows.map(i => [i.id, i]))
-		const supplierMap = await this.supplierMap(invRows)
+		const poMap = new Map(poRows.map(i => [i.id, i]))
+		const supplierMap = await this.supplierMap([...invRows, ...poRows])
 		const entryIds = rows
 			.flatMap(r => [r.voucherJournalEntryId, r.paymentJournalEntryId])
 			.filter((id): id is number => typeof id === "number")
@@ -1959,16 +2315,23 @@ export class AccountsPayableService {
 		}
 
 		return rows.map(row => {
-			const inv = invMap.get(row.supplierInvoiceId)
-			const supplier = inv?.supplierId
-				? supplierMap.get(`${row.companyId}:${inv.supplierId}`)
+			const inv = row.supplierInvoiceId ? invMap.get(row.supplierInvoiceId) : undefined
+			const po = row.purchaseOrderId ? poMap.get(row.purchaseOrderId) : undefined
+			const source = inv ?? po
+			const supplier = source?.supplierId
+				? supplierMap.get(`${row.companyId}:${source.supplierId}`)
 				: undefined
 			return {
 				id: row.id,
 				branchId: row.branchId,
 				voucherNo: row.voucherNo,
 				supplierInvoiceId: row.supplierInvoiceId,
-				supplierInvoiceNo: inv?.invoiceNo ?? `INV-${row.supplierInvoiceId}`,
+				supplierInvoiceNo: inv?.invoiceNo ?? null,
+				purchaseOrderId: row.purchaseOrderId ?? null,
+				purchaseOrderNo: po?.poNo ?? null,
+				sourceType: row.purchaseOrderId ? "purchase_order" : "invoice",
+				sourceNo: po?.poNo ?? inv?.invoiceNo ?? "Unavailable source",
+				supplierAdvanceAccountId: row.supplierAdvanceAccountId ?? null,
 				supplierName: supplier?.name ?? null,
 				amount: toMoney(row.amount),
 				status: row.status,
@@ -2061,6 +2424,64 @@ export class AccountsPayableService {
 		if (!row) throw new NotFoundException(`Supplier invoice #${id} not found.`)
 		return row
 	}
+	private async getPurchaseOrderRow(id: number): Promise<PoRow> {
+		const [row] = await this.db
+			.select()
+			.from(apPurchaseOrders)
+			.where(eq(apPurchaseOrders.id, id))
+			.limit(1)
+		if (!row) throw new NotFoundException(`Purchase order #${id} not found.`)
+		return row
+	}
+	private async lockPaymentSource(
+		tx: any,
+		voucher: { supplierInvoiceId: number | null; purchaseOrderId?: number | null }
+	): Promise<PayableSource> {
+		if (voucher.supplierInvoiceId !== null && voucher.supplierInvoiceId !== undefined)
+			return this.lockInvoice(tx, voucher.supplierInvoiceId)
+		if (!voucher.purchaseOrderId) throw new BadRequestException("Payment source is missing.")
+		const [row] = await tx
+			.select()
+			.from(apPurchaseOrders)
+			.where(eq(apPurchaseOrders.id, voucher.purchaseOrderId))
+			.limit(1)
+			.for("update")
+		if (!row) throw new NotFoundException("Purchase order not found.")
+		return row
+	}
+	private assertVoucherSource(voucher: VoucherRow, source: PayableSource) {
+		if (
+			voucher.companyId !== source.companyId ||
+			voucher.branchId !== source.branchId ||
+			(voucher.supplierInvoiceId ?? null) !== (isPurchaseOrder(source) ? null : source.id) ||
+			(voucher.purchaseOrderId ?? null) !== (isPurchaseOrder(source) ? source.id : null)
+		)
+			throw new BadRequestException(
+				"This voucher no longer matches its company-scoped payment source. Reload before continuing."
+			)
+	}
+	private assertPayableSource(source: PayableSource) {
+		if (!isPurchaseOrder(source)) return this.assertPayableInvoice(source)
+		if (!["draft", "approved"].includes(source.status))
+			throw new BadRequestException("Only open purchase orders can receive a supplier advance.")
+	}
+	private async assertUninvoicedOrder(tx: any, source: PoRow) {
+		const [invoice] = await tx
+			.select({ id: apSupplierInvoices.id })
+			.from(apSupplierInvoices)
+			.where(
+				and(
+					eq(apSupplierInvoices.companyId, source.companyId!),
+					eq(apSupplierInvoices.purchaseOrderId, source.id),
+					ne(apSupplierInvoices.approvalStatus, "cancelled")
+				)
+			)
+			.limit(1)
+		if (invoice)
+			throw new BadRequestException(
+				"This purchase order already has a supplier invoice. Record its payment against the invoice instead of another supplier advance."
+			)
+	}
 
 	private async lockVoucher(tx: any, id: number): Promise<VoucherRow> {
 		const [row] = await tx
@@ -2080,7 +2501,7 @@ export class AccountsPayableService {
 			throw new BadRequestException("Post the AP invoice before creating a disbursement voucher.")
 	}
 
-	private paymentAmount(requested: number | undefined, inv: InvoiceRow) {
+	private paymentAmount(requested: number | undefined, inv: PayableSource) {
 		const balance = toNumber(inv.balanceDue)
 		const amount = requested === undefined ? round2(balance) : round2(requested)
 		if (!Number.isFinite(amount) || amount <= 0.009)

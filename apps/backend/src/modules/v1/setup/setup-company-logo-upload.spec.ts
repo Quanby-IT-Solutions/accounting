@@ -2,12 +2,14 @@ import { ForbiddenException, UnauthorizedException } from "@nestjs/common"
 import { PgDialect } from "drizzle-orm/pg-core"
 
 import { requireCurrentActor } from "@/common/security/actor-policy"
+import { getWorkspaceActor } from "@/common/security/workspace-context"
 
 import { SetupController } from "./setup.controller"
 import { SetupService } from "./setup.service"
 
 jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
 jest.mock("@/common/security/actor-policy", () => ({ requireCurrentActor: jest.fn() }))
+jest.mock("@/common/security/workspace-context", () => ({ getWorkspaceActor: jest.fn() }))
 jest.mock("@thallesp/nestjs-better-auth", () => ({ Session: () => () => {} }))
 
 function fixture(options: { companyId?: string | null; isAdmin?: boolean } = {}) {
@@ -54,6 +56,7 @@ describe("company logo upload preparation", () => {
 	beforeEach(() => {
 		jest.mocked(requireCurrentActor).mockReset()
 		jest.mocked(requireCurrentActor).mockResolvedValue({ id: "owner", isAdmin: true } as never)
+		jest.mocked(getWorkspaceActor).mockReset()
 	})
 
 	it("provisions a private draft company before the first logo upload without completing setup", async () => {
@@ -94,6 +97,32 @@ describe("company logo upload preparation", () => {
 			ok: true,
 			companyId: "existing-company",
 		})
+		expect(writes(queries)).toEqual([])
+	})
+
+	it.each([null, "home-company"])(
+		"prepares the selected client for its administrator without changing home company %s",
+		async companyId => {
+			const { service, queries } = fixture({ companyId, isAdmin: false })
+			const actor = { id: "owner", companyId: "selected-client", isAdmin: true }
+			jest.mocked(requireCurrentActor).mockResolvedValue(actor as never)
+			jest.mocked(getWorkspaceActor).mockReturnValue(actor as never)
+			await expect(service.prepareCompanyLogoUpload("owner")).resolves.toEqual({
+				ok: true,
+				companyId: "selected-client",
+			})
+			expect(writes(queries)).toEqual([])
+		}
+	)
+
+	it("does not use home administrator privileges to change a read-only selected client", async () => {
+		const { service, queries } = fixture({ companyId: "home-company", isAdmin: true })
+		const actor = { id: "owner", companyId: "selected-client", isAdmin: false }
+		jest.mocked(requireCurrentActor).mockResolvedValue(actor as never)
+		jest.mocked(getWorkspaceActor).mockReturnValue(actor as never)
+		await expect(service.prepareCompanyLogoUpload("owner")).rejects.toBeInstanceOf(
+			ForbiddenException
+		)
 		expect(writes(queries)).toEqual([])
 	})
 

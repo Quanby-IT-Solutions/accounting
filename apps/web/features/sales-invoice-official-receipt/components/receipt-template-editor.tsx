@@ -249,7 +249,8 @@ export function ReceiptTemplateEditor({
 									<Input
 										id="receipt-logo-file"
 										type="file"
-										accept="image/*"
+										accept="image/png,image/jpeg,image/webp"
+										aria-describedby="receipt-logo-file-help"
 										className={cn(fieldControlClass, "file:text-foreground")}
 										onChange={event => {
 											void onLogoUpload?.(event.target.files?.[0])
@@ -257,6 +258,9 @@ export function ReceiptTemplateEditor({
 										}}
 										disabled={readOnly || isUploadingLogo}
 									/>
+									<p id="receipt-logo-file-help" className="text-muted-foreground text-xs">
+										PNG, JPG, or WebP, up to 5 MB.
+									</p>
 									{isUploadingLogo ? (
 										<Badge variant="outline">Uploading...</Badge>
 									) : logoUploadError ? (

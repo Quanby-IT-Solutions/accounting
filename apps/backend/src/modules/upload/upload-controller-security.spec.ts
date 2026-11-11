@@ -144,7 +144,7 @@ describe("upload HTTP operations", () => {
 		expect(result.url).toBe(`/upload/file?key=${encodeURIComponent(result.key)}`)
 		expect(assertActionPageAccess).not.toHaveBeenCalled()
 	})
-	it("uploads evidence only to the authenticated company after checking the payments workspace grant", async () => {
+	it("uploads evidence only to the authenticated company after checking a payment capture page grant", async () => {
 		const { controller, storage } = setup()
 		const key = "companies/company-a/payment-proofs/11111111-1111-4111-8111-111111111111.pdf"
 		const bytes = Buffer.from("%PDF-1.4 transfer confirmation")
@@ -157,13 +157,13 @@ describe("upload HTTP operations", () => {
 		const result = await controller.uploadSingle(session, original, "payment-proofs")
 		expect(assertActionPageAccess).toHaveBeenCalledWith(
 			{ id: "user-a", companyId: "company-a" },
-			{ routes: ["/accounting/payments"] },
+			{ routes: ["/accounting/payments", "/accounting/accounts-payable"] },
 			{}
 		)
 		expect(storage.uploadFile).toHaveBeenCalledWith(original, "companies/company-a/payment-proofs")
 		expect(result.url).toBe(`/upload/file?key=${encodeURIComponent(key)}`)
 	})
-	it("denies single and batch proof uploads before storage when the payments workspace is unavailable", async () => {
+	it("denies single and batch proof uploads before storage when neither payment capture page is available", async () => {
 		for (const operation of ["single", "multiple"]) {
 			const { controller, storage } = setup()
 			jest

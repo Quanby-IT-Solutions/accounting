@@ -69,7 +69,9 @@ const text = value =>
 				? ""
 				: String(value)
 
-async function mount(invoices = [], initialSearch = "") {
+const apiErrors = load("apps/web/core/lib/api-error.ts")
+
+async function mount(invoices = [], initialSearch = "", options = {}) {
 	const states = [],
 		deps = [],
 		effects = [],
@@ -77,7 +79,11 @@ async function mount(invoices = [], initialSearch = "") {
 		invoiceInputs = [],
 		approvals = [],
 		posts = [],
-		uploads = []
+		uploads = [],
+		proofUploads = [],
+		poCreates = [],
+		navigations = []
+	const orders = options.orders ?? []
 	let cursor = 0,
 		effectCursor = 0,
 		dirty = false,
@@ -118,29 +124,38 @@ async function mount(invoices = [], initialSearch = "") {
 			}),
 	})
 	const api = {
-		useApPurchaseOrdersQuery: () => q([]),
+		useApPurchaseOrdersQuery: () => q(orders),
+		useApPurchaseOrderQuery: id => ({
+			...q(orders.find(order => order.id === id)),
+			isFetching: false,
+		}),
 		useApSupplierInvoicesQuery: input => {
 			invoiceInputs.push(input)
 			return q(invoices)
 		},
 		useApVouchersQuery: () => q([]),
-		useCreateApPurchaseOrderMutation: () => mutation(),
+		useCreateApPurchaseOrderMutation: () =>
+			mutation(async input => {
+				poCreates.push(input)
+				return { id: 7, ...input, paymentStatus: "for_payment" }
+			}),
 		useCreateApVoucherMutation: () => mutation(),
 		useReverseApVoucherMutation: () => mutation(),
 		useCreateApSupplierInvoiceMutation: () =>
 			mutation(async input => {
 				creates.push(input)
+				if (options.saveInvoice) await options.saveInvoice(input)
 				const saved = {
 					id: 9,
 					...input,
-					postingStatus: "unposted",
-					approvalStatus: "pending",
+					postingStatus: input.historicalRecord ? "unposted" : "posted",
+					approvalStatus: input.historicalRecord ? "pending" : "approved",
 					historicalFactsConfirmed: false,
 					historicalPayableConfirmed: false,
 					historicalBuyerVatRegistrationType: input.historicalBuyerVatRegistrationType ?? null,
-					paymentStatus: "for_payment",
+					paymentStatus: input.cashDisbursement ? "paid" : "for_payment",
 					totalAmount: "1000.00",
-					balanceDue: "1000.00",
+					balanceDue: input.cashDisbursement ? "0.00" : "1000.00",
 					supplierName: "Source supplier",
 					attachmentKey: null,
 					lines: input.lines ?? [],
@@ -165,16 +180,37 @@ async function mount(invoices = [], initialSearch = "") {
 			}),
 	}
 	const Page = load(
-		"apps/web/app/(site)/(workspace)/accounting/accounts-payable/page.tsx",
+		"apps/web/features/accounts-payable/components/purchase-documents-workspace.tsx",
 		{
 			react,
 			"next/navigation": {
-				useRouter: () => ({ replace() {} }),
-				useSearchParams: () => new URLSearchParams(initialSearch ? { search: initialSearch } : {}),
+				useRouter: () => ({ replace() {}, push: url => navigations.push(url) }),
+				useSearchParams: () =>
+					new URLSearchParams(
+						options.view
+							? { view: String(options.view) }
+							: initialSearch
+								? { search: initialSearch }
+								: {}
+					),
 			},
+			"@/core/lib/api-error": apiErrors,
 			"@/core/lib/utils": { getApiUrl: () => "/api" },
 			"@/services/better-auth/auth-client": {
-				authClient: { useSession: () => ({ isPending: false }) },
+				authClient: {
+					useSession: () => ({
+						isPending: false,
+						data: {
+							user: options.viewer
+								? {
+										role: "super_administrator",
+										workspaceRole: "viewer",
+										isReadOnlyWorkspace: true,
+									}
+								: { role: "accountant" },
+						},
+					}),
+				},
 			},
 			"@/features/accounts-payable/api/use-accounts-payable-ap": api,
 			"@/features/gam/suppliers/api/use-suppliers": {
@@ -188,6 +224,7 @@ async function mount(invoices = [], initialSearch = "") {
 				validateSupplierInvoiceFile: () => null,
 				createSupplierInvoiceAttachmentUploader: () => async file => {
 					uploads.push(file)
+					if (options.upload) await options.upload(file)
 					return {
 						key: "companies/company-a/supplier-invoices/source.pdf",
 						fileName: file.name,
@@ -196,7 +233,19 @@ async function mount(invoices = [], initialSearch = "") {
 					}
 				},
 			},
-			"../components/record-pagination": {
+			"@/features/accounts-payable/lib/payment-proof-attachment": {
+				validatePaymentProofFile: () => null,
+				createPaymentProofAttachmentUploader: () => async file => {
+					proofUploads.push(file)
+					return {
+						key: "companies/company-a/payment-proofs/proof.pdf",
+						fileName: file.name,
+						mimeType: file.type,
+						size: file.size,
+					}
+				},
+			},
+			"@/app/(site)/(workspace)/accounting/components/record-pagination": {
 				RecordPagination: "RecordPagination",
 				useRecordPagination: rows => ({ pageItems: rows }),
 			},
@@ -215,7 +264,7 @@ async function mount(invoices = [], initialSearch = "") {
 	function render() {
 		cursor = effectCursor = 0
 		dirty = false
-		tree = Page()
+		tree = Page({ documentKind: options.documentKind })
 		for (const fn of effects.splice(0)) fn()
 	}
 	async function flush() {
@@ -226,6 +275,9 @@ async function mount(invoices = [], initialSearch = "") {
 	}
 	const page = {
 		creates,
+		poCreates,
+		proofUploads,
+		navigations,
 		invoiceInputs,
 		approvals,
 		posts,
@@ -251,6 +303,10 @@ async function mount(invoices = [], initialSearch = "") {
 		},
 		async change(id, value) {
 			this.node(id).props.onChange({ target: { value } })
+			await flush()
+		},
+		async file(id, file) {
+			this.node(id).props.onChange({ target: { files: [file] } })
 			await flush()
 		},
 		async select(id, value) {
@@ -350,4 +406,204 @@ test("tax source links filter purchase invoices without creating or posting a pu
 	assert.equal(page.creates.length, 0)
 	assert.equal(page.posts.length, 0)
 	assert.ok(!page.all().some(node => node.type === "Dialog" && node.props.open))
+})
+
+async function fillPurchase(page, number = "PI-042") {
+	await page.select("purchase-supplier-id", "1")
+	await page.change("purchase-invoice-no", number)
+	await page.change("purchase-invoice-date", "2026-11-11")
+	await page.change("purchase-description-line-1", "Source service")
+	await page.change("purchase-unit-cost-line-1", "1000")
+	await page.change("purchase-tax-line-1", "0")
+}
+
+test("current purchase invoices submit their full cash disbursement and acknowledged proof in one request", async () => {
+	const page = await mount()
+	await page.click("Add Purchase Invoice")
+	await fillPurchase(page)
+	await page.file(
+		"purchase-invoice-file",
+		new File(["source"], "source.pdf", { type: "application/pdf" })
+	)
+	await page.select("purchase-disbursement-method", "bank_transfer")
+	await page.change("purchase-disbursement-reference", "BANK-42")
+	await page.change("purchase-disbursement-date", "2026-11-10")
+	await page.file(
+		"purchase-disbursement-proof",
+		new File(["proof"], "bank-proof.pdf", { type: "application/pdf" })
+	)
+	await page.click("Create Paid Purchase Invoice")
+	assert.equal(page.creates.length, 1)
+	assert.equal(page.poCreates.length, 0)
+	assert.equal(page.proofUploads.length, 1)
+	assert.deepEqual(JSON.parse(JSON.stringify(page.creates[0].cashDisbursement)), {
+		paymentMethod: "bank_transfer",
+		paymentReference: "BANK-42",
+		paidAt: "2026-11-10",
+		proofAttachmentKey: "companies/company-a/payment-proofs/proof.pdf",
+		proofAttachmentFileName: "bank-proof.pdf",
+		proofAttachmentMimeType: "application/pdf",
+		proofAttachmentSize: 5,
+	})
+	assert.equal(
+		"amount" in page.creates[0].cashDisbursement,
+		false,
+		"server applies the exact invoice total"
+	)
+	assert.equal(page.approvals.length, 0)
+	assert.equal(page.posts.length, 0)
+	assert.match(page.text(), /Paid/)
+})
+
+for (const withPaymentProof of [false, true]) {
+	test(`current purchase invoices can be created without a supplier document${withPaymentProof ? " while attaching separate payment proof" : " or payment proof"}`, async () => {
+		const page = await mount()
+		await page.click("Add Purchase Invoice")
+		await fillPurchase(page)
+		const documentLabel = page
+			.all()
+			.find(node => node.type === "Label" && node.props.htmlFor === "purchase-invoice-file")
+		assert.equal(text(documentLabel).trim(), "Supplier Invoice Document (optional)")
+		if (withPaymentProof)
+			await page.file(
+				"purchase-disbursement-proof",
+				new File(["proof"], "proof.pdf", { type: "application/pdf" })
+			)
+		await page.click("Create Paid Purchase Invoice")
+		assert.equal(page.creates.length, 1)
+		assert.equal(page.uploads.length, 0)
+		assert.equal(page.proofUploads.length, Number(withPaymentProof))
+		const saved = page.creates[0]
+		assert.equal(
+			"hasReceipt" in saved,
+			false,
+			"an omitted file does not assert missing receiving evidence"
+		)
+		for (const field of [
+			"attachmentKey",
+			"attachmentUrl",
+			"attachmentFileName",
+			"attachmentMimeType",
+			"attachmentSize",
+		])
+			assert.equal(field in saved, false)
+		assert.equal(saved.cashDisbursement.paymentMethod, "cash")
+		assert.equal(Boolean(saved.cashDisbursement.proofAttachmentKey), withPaymentProof)
+		assert.match(page.text(), /Paid/)
+	})
+}
+
+test("purchase orders remain optional for source attachments and have no automatic disbursement", async () => {
+	const page = await mount([], "", { documentKind: "purchase_order" })
+	await page.click("Add Purchase Order")
+	await fillPurchase(page, "ORDER-OPTIONAL")
+	await page.click("Create Purchase Order")
+	assert.equal(page.poCreates.length, 1)
+	assert.equal(page.uploads.length, 0)
+	assert.equal(page.creates.length, 0)
+	assert.equal("cashDisbursement" in page.poCreates[0], false)
+	assert.equal("attachmentKey" in page.poCreates[0], false)
+})
+
+test("purchase orders reuse source and item fields and never submit a cash disbursement", async () => {
+	const page = await mount([], "", { documentKind: "purchase_order" })
+	await page.click("Add Purchase Order")
+	assert.ok(!page.all().some(node => node.props?.id === "purchase-disbursement-method"))
+	assert.ok(!page.all().some(node => node.props?.id === "purchase-capture-mode"))
+	await fillPurchase(page, "SUPPLIER-REF")
+	await page.change("purchase-due-date", "2026-12-01")
+	await page.change("purchase-atc-line-1", "WC120")
+	await page.file(
+		"purchase-invoice-file",
+		new File(["order"], "order.pdf", { type: "application/pdf" })
+	)
+	await page.click("Create Purchase Order")
+	assert.equal(page.poCreates.length, 1)
+	assert.equal(page.creates.length, 0)
+	assert.equal(page.proofUploads.length, 0)
+	assert.equal(page.poCreates[0].referenceNo, "SUPPLIER-REF")
+	assert.equal(page.poCreates[0].poDate, "2026-11-11")
+	assert.equal(page.poCreates[0].dueDate, "2026-12-01")
+	assert.equal(page.poCreates[0].lines[0].atc, "WC120")
+	assert.equal(page.poCreates[0].attachmentFileName, "order.pdf")
+	assert.equal("cashDisbursement" in page.poCreates[0], false)
+	assert.equal("historicalRecord" in page.poCreates[0], false)
+})
+
+test("historical drafts hide disbursement inputs and omit cashDisbursement", async () => {
+	const page = await mount()
+	await page.click("Add Purchase Invoice")
+	await page.select("purchase-capture-mode", "historical")
+	await fillPurchase(page, "OLD-42")
+	assert.ok(!page.all().some(node => node.props?.id === "purchase-disbursement-method"))
+	await page.click("Save Historical Draft")
+	assert.equal(page.creates.length, 1)
+	assert.equal("cashDisbursement" in page.creates[0], false)
+	assert.equal(page.proofUploads.length, 0)
+})
+
+test("saving locks all draft inputs, ignores duplicate submission and keeps the dialog open until completion", async () => {
+	let finish
+	const pending = new Promise(resolve => {
+		finish = resolve
+	})
+	const page = await mount([], "", { saveInvoice: () => pending })
+	await page.click("Add Purchase Invoice")
+	await fillPurchase(page)
+	await page.file(
+		"purchase-invoice-file",
+		new File(["source"], "source.pdf", { type: "application/pdf" })
+	)
+	const submit = page.button("Create Paid Purchase Invoice")
+	submit.props.onClick()
+	await page.flush()
+	assert.equal(page.creates.length, 1)
+	assert.equal(page.all().find(node => node.type === "fieldset").props.disabled, true)
+	assert.equal(page.button("Cancel").props.disabled, true)
+	submit.props.onClick()
+	await page.flush()
+	assert.equal(page.creates.length, 1)
+	const dialog = page.all().find(node => node.type === "Dialog" && node.props.open)
+	dialog.props.onOpenChange(false)
+	await page.flush()
+	assert.ok(page.all().some(node => node.type === "Dialog" && node.props.open))
+	finish()
+	await page.flush()
+	assert.ok(!page.all().some(node => node.type === "Dialog" && node.props.open))
+})
+
+test("order deep links show saved details and open a manual Payments entry without a mutation", async () => {
+	const order = {
+		id: 7,
+		poNo: "PO-007",
+		supplierName: "Source supplier",
+		poDate: "2026-11-11",
+		dueDate: null,
+		referenceNo: "ORDER-REF",
+		totalAmount: "1000",
+		grossAmount: "1000",
+		taxAmount: "0",
+		amountPaid: "0",
+		balanceDue: "1000",
+		paymentStatus: "for_payment",
+		status: "approved",
+		lineCount: 0,
+		lines: [],
+		attachmentKey: null,
+	}
+	const page = await mount([], "", { documentKind: "purchase_order", orders: [order], view: 7 })
+	assert.match(page.text(), /PO-007/)
+	assert.match(page.text(), /For Payment/)
+	await page.click("Record payment in Payments")
+	assert.deepEqual(page.navigations, ["/accounting/payments?create=1&purchaseOrderId=7"])
+	assert.equal(page.creates.length, 0)
+	assert.equal(page.poCreates.length, 0)
+})
+
+test("viewers can inspect orders while creation is disabled", async () => {
+	const page = await mount([], "", { documentKind: "purchase_order", viewer: true })
+	assert.equal(page.button("Add Purchase Order").props.disabled, true)
+	assert.equal(page.button("Upload or scan source").props.disabled, true)
+	assert.equal(page.creates.length, 0)
+	assert.equal(page.poCreates.length, 0)
 })

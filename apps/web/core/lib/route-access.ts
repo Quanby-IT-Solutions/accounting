@@ -39,6 +39,7 @@ export const ROUTE_ACCESS_RULES: Partial<Record<string, RouteAccessRule>> = {
 	"/accounting/payments": { capabilities: ["sales.payments"] },
 	"/accounting/receipts": { capabilities: ["sales.payments"] },
 	"/accounting/accounts-payable": { capabilities: ["module.accounting.accounts-payable"] },
+	"/accounting/purchase-orders": { capabilities: ["module.accounting.accounts-payable"] },
 	"/shared/suppliers-directory": { capabilities: ["workspace.shared_suppliers"] },
 	"/accounting/discounts": { capabilities: ["sales.discounts"] },
 	"/accounting/void-transactions": { capabilities: ["sales.voids"] },

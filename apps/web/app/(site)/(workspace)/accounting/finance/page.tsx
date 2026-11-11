@@ -44,8 +44,15 @@ type FinanceModuleCard = {
 const FINANCE_MODULES: FinanceModuleCard[] = [
 	{
 		slug: "accounts-payable",
-		title: "Accounts Payable",
-		description: "Track supplier invoices, due dates, and outgoing payments.",
+		title: "Purchase Invoice",
+		description: "Record supplier invoices with their cash disbursements.",
+		capability: "module.accounting.accounts-payable",
+		icon: File01Icon,
+	},
+	{
+		slug: "purchase-orders",
+		title: "Purchase Orders",
+		description: "Record unpaid purchases and settle them later through Payments.",
 		capability: "module.accounting.accounts-payable",
 		icon: File01Icon,
 	},
@@ -102,7 +109,7 @@ export default function FinanceLandingPage() {
 	]
 
 	const description =
-		"Finance overview — open Accounts Payable, Accounts Receivable, Billing, Treasury, Reconciliation, or Tax Management."
+		"Finance overview — open Purchase Invoice, Purchase Orders, Accounts Receivable, Billing, Treasury, Reconciliation, or Tax Management."
 
 	if (isPending || !hasMounted) {
 		return (

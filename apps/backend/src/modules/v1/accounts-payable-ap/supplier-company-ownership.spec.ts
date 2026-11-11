@@ -74,9 +74,17 @@ describe("AP supplier company ownership", () => {
 		"%s rejects a foreign supplier before starting a transaction",
 		async operation => {
 			const { service, db } = fixture(suppliers)
-			await expect(service[operation]({ supplierId: 2 }, "actor-a")).rejects.toThrow(
-				"Supplier #2 not found"
-			)
+			await expect(
+				service[operation](
+					{
+						supplierId: 2,
+						invoiceNo: "FOREIGN",
+						lines: [{ description: "Source", quantity: 1, unitCost: 1 }],
+						cashDisbursement: { paymentMethod: "cash" },
+					},
+					"actor-a"
+				)
+			).rejects.toThrow("Supplier #2 not found")
 			expect(db.transaction).not.toHaveBeenCalled()
 		}
 	)

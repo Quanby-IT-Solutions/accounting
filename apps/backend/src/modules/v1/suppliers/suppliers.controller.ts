@@ -60,7 +60,11 @@ export class SuppliersController {
 	}
 
 	@Implement(v1.suppliers.list)
-	@RequireAnyPage("/shared/suppliers-directory", "/accounting/accounts-payable")
+	@RequireAnyPage(
+		"/shared/suppliers-directory",
+		"/accounting/accounts-payable",
+		"/accounting/purchase-orders"
+	)
 	async list(@Session() session: UserSession) {
 		return implement(v1.suppliers.list).handler(async ({ input }) => {
 			return this.svc.findAll(
@@ -75,7 +79,11 @@ export class SuppliersController {
 	}
 
 	@Implement(v1.suppliers.get)
-	@RequireAnyPage("/shared/suppliers-directory", "/accounting/accounts-payable")
+	@RequireAnyPage(
+		"/shared/suppliers-directory",
+		"/accounting/accounts-payable",
+		"/accounting/purchase-orders"
+	)
 	async get(@Session() session: UserSession) {
 		return implement(v1.suppliers.get).handler(async ({ input }) => {
 			return this.svc.findOne(input.id, session.user.id)

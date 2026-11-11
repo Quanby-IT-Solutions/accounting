@@ -187,6 +187,7 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 				"/accounting/sales-invoice",
 			],
 			["/api/v1/ap/supplier-invoices", "Purchase Invoices", "/accounting/accounts-payable"],
+			["/api/v1/ap/purchase-orders", "Purchase Orders", "/accounting/purchase-orders"],
 			["/api/v1/payments", "Payments", "/accounting/payments"],
 			["/api/v1/trial-balance/runs", "Trial Balance", "/accounting/trial-balance"],
 			[
@@ -218,6 +219,8 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 					context.allowedRoutes.includes("/accounting/bir-forms")) ||
 				(route === "/accounting/inventory-listing" &&
 					context.allowedRoutes.includes("/accounting/products-services")) ||
+				(route === "/accounting/purchase-orders" &&
+					context.allowedRoutes.includes("/accounting/accounts-payable")) ||
 				(route === "/accounting/payments" &&
 					context.allowedRoutes.includes("/accounting/receipts")))
 		)
@@ -486,6 +489,7 @@ export function offlineRuntimeFactory(): OfflineRuntime {
 				"/customers",
 				"/sales-invoice-official-receipt/invoices",
 				"/ap/supplier-invoices",
+				"/ap/purchase-orders",
 				"/payments",
 				"/general-ledger/journal-entries?journalScope=manual",
 				"/trial-balance/runs",

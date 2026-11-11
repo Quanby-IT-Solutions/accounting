@@ -46,15 +46,25 @@ export const ApPurchaseOrderSchema = z.object({
 	id: z.number().int().positive(),
 	branchId: z.number().int().positive().nullable(),
 	poNo: z.string(),
+	referenceNo: z.string().nullable(),
 	supplierId: z.number().int().positive().nullable(),
 	supplierName: z.string().nullable(),
 	supplierTin: z.string().nullable(),
 	poDate: DateTimeStringSchema,
 	expectedDelivery: DateTimeStringSchema.nullable(),
+	dueDate: DateTimeStringSchema.nullable(),
 	status: ApPurchaseOrderStatusSchema,
 	grossAmount: MoneyStringSchema,
 	taxAmount: MoneyStringSchema,
 	totalAmount: MoneyStringSchema,
+	amountPaid: MoneyStringSchema,
+	balanceDue: MoneyStringSchema,
+	paymentStatus: ApInvoicePaymentStatusSchema,
+	attachmentKey: z.string().nullable(),
+	attachmentUrl: z.string().nullable(),
+	attachmentFileName: z.string().nullable(),
+	attachmentMimeType: z.string().nullable(),
+	attachmentSize: z.number().int().nonnegative().nullable(),
 	notes: z.string().nullable(),
 	lineCount: z.number().int(),
 	lines: z.array(ApLineSchema),
@@ -71,8 +81,15 @@ export const CreateApLineSchema = z.object({
 
 export const CreateApPurchaseOrderSchema = z.object({
 	supplierId: z.number().int().positive(),
-	poDate: z.string().optional(),
-	expectedDelivery: z.string().optional(),
+	referenceNo: z.string().trim().min(1).optional(),
+	poDate: ApDateInputSchema.optional(),
+	expectedDelivery: ApDateInputSchema.optional(),
+	dueDate: ApDateInputSchema.optional(),
+	attachmentKey: z.string().min(1).optional(),
+	attachmentUrl: z.string().min(1).optional(),
+	attachmentFileName: z.string().min(1).optional(),
+	attachmentMimeType: z.string().min(1).optional(),
+	attachmentSize: z.number().int().nonnegative().optional(),
 	notes: z.string().optional(),
 	lines: z.array(CreateApLineSchema).min(1),
 	createdById: z.string().optional(),
@@ -137,6 +154,21 @@ export const ApSupplierInvoiceSchema = z.object({
 	createdAt: DateTimeStringSchema,
 })
 
+export const ApCashDisbursementSchema = z.object({
+	paymentMethod: z.enum(["cash", "card", "bank_transfer", "check", "ewallet"]),
+	paymentReference: z.string().trim().min(1).optional(),
+	paidAt: ApDateInputSchema.optional(),
+	proofAttachmentKey: z.string().min(1).optional(),
+	proofAttachmentFileName: z.string().min(1).optional(),
+	proofAttachmentMimeType: z.string().min(1).optional(),
+	proofAttachmentSize: z
+		.number()
+		.int()
+		.positive()
+		.max(5 * 1024 * 1024)
+		.optional(),
+})
+
 export const CreateApSupplierInvoiceSchema = z
 	.object({
 		supplierId: z.number().int().positive(),
@@ -155,8 +187,22 @@ export const CreateApSupplierInvoiceSchema = z
 		attachmentSize: z.number().int().nonnegative().optional(),
 		notes: z.string().optional(),
 		createdById: z.string().optional(),
+		cashDisbursement: ApCashDisbursementSchema.optional(),
 	})
 	.superRefine((input, context) => {
+		if (!input.historicalRecord && !input.cashDisbursement)
+			context.addIssue({
+				code: "custom",
+				path: ["cashDisbursement"],
+				message: "Enter the cash disbursement for this purchase invoice.",
+			})
+		if (input.historicalRecord && input.cashDisbursement)
+			context.addIssue({
+				code: "custom",
+				path: ["cashDisbursement"],
+				message:
+					"Historical records must be reviewed before recording an actual payment in Payments.",
+			})
 		if (input.historicalRecord && !input.invoiceDate)
 			context.addIssue({
 				code: "custom",
@@ -234,8 +280,13 @@ export const ApVoucherSchema = z.object({
 	id: z.number().int().positive(),
 	branchId: z.number().int().positive().nullable(),
 	voucherNo: z.string(),
-	supplierInvoiceId: z.number().int().positive(),
-	supplierInvoiceNo: z.string(),
+	supplierInvoiceId: z.number().int().positive().nullable(),
+	supplierInvoiceNo: z.string().nullable(),
+	purchaseOrderId: z.number().int().positive().nullable(),
+	purchaseOrderNo: z.string().nullable(),
+	sourceType: z.enum(["invoice", "purchase_order"]),
+	sourceNo: z.string(),
+	supplierAdvanceAccountId: z.number().int().positive().nullable(),
 	supplierName: z.string().nullable(),
 	amount: MoneyStringSchema,
 	status: ApVoucherStatusSchema,
@@ -261,30 +312,41 @@ export const ApVoucherSchema = z.object({
 	createdAt: DateTimeStringSchema,
 })
 
-export const CreateApVoucherSchema = z.object({
-	supplierInvoiceId: z.number().int().positive(),
-	amount: z.number().positive().optional(),
-	paymentMethod: z.string().optional(),
-	paymentReference: z.string().optional(),
-	proofAttachmentKey: z.string().min(1).optional(),
-	proofAttachmentFileName: z.string().min(1).optional(),
-	proofAttachmentMimeType: z.string().min(1).optional(),
-	proofAttachmentSize: z
-		.number()
-		.int()
-		.positive()
-		.max(5 * 1024 * 1024)
-		.optional(),
-	// Post the disbursement payment (AP control -> cash/bank) immediately on creation.
-	payImmediately: z.boolean().optional(),
-	paidAt: ApDateInputSchema.optional(),
-	notes: z.string().optional(),
-	actorById: z.string().optional(),
-})
+export const CreateApVoucherSchema = z
+	.object({
+		supplierAdvanceAccountId: z.number().int().positive().optional(),
+		supplierInvoiceId: z.number().int().positive().optional(),
+		purchaseOrderId: z.number().int().positive().optional(),
+		amount: z.number().positive().optional(),
+		paymentMethod: z.string().optional(),
+		paymentReference: z.string().optional(),
+		proofAttachmentKey: z.string().min(1).optional(),
+		proofAttachmentFileName: z.string().min(1).optional(),
+		proofAttachmentMimeType: z.string().min(1).optional(),
+		proofAttachmentSize: z
+			.number()
+			.int()
+			.positive()
+			.max(5 * 1024 * 1024)
+			.optional(),
+		// Post the actual invoice settlement or purchase-order supplier advance immediately.
+		payImmediately: z.boolean().optional(),
+		paidAt: ApDateInputSchema.optional(),
+		notes: z.string().optional(),
+		actorById: z.string().optional(),
+	})
+	.refine(
+		input =>
+			Number(input.supplierInvoiceId !== undefined) +
+				Number(input.purchaseOrderId !== undefined) ===
+			1,
+		{ message: "Choose exactly one purchase invoice or purchase order." }
+	)
 
 export const ApVoucherIdSchema = z.object({ id: z.number().int().positive() })
 
 export const PayApVoucherSchema = z.object({
+	supplierAdvanceAccountId: z.number().int().positive().optional(),
 	id: z.number().int().positive(),
 	amount: z.number().positive().optional(),
 	paymentMethod: z.string().optional(),
@@ -312,6 +374,7 @@ export const ListApVouchersSchema = z.object({
 	search: z.string().optional(),
 	status: ApVoucherStatusSchema.optional(),
 	supplierInvoiceId: z.number().int().positive().optional(),
+	purchaseOrderId: z.number().int().positive().optional(),
 })
 
 export type ApPurchaseOrder = z.infer<typeof ApPurchaseOrderSchema>
