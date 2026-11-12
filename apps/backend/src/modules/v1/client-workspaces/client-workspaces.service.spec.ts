@@ -857,4 +857,284 @@ describe("separate client workspace administration", () => {
 		])
 		expect(writes.some(write => write.operation === "delete")).toBe(false)
 	})
+	it("advertises delete only for company-admin-owned business clients, including proven legacy origins", async () => {
+		const origin = { ...client, id: "origin-a", managingFirmCompanyId: null, createdById: "staff" }
+		const nestedFirm = { ...client, id: "nested-firm", workspaceType: "accounting_firm" }
+		const f = fixture([
+			[firm],
+			[client, nestedFirm],
+			[personal],
+			[{ companyId: personal.id, role: "administrator" }],
+			[],
+			[],
+		])
+		f.originClients.mockResolvedValue([origin])
+		const result = await f.service.list(actor.id, "session")
+		expect(result.workspaces.find(row => row.id === client.id)?.canDelete).toBe(true)
+		expect(result.workspaces.find(row => row.id === origin.id)).toMatchObject({
+			canDelete: true,
+			canManage: false,
+		})
+		for (const id of [firm.id, personal.id, nestedFirm.id])
+			expect(result.workspaces.find(row => row.id === id)?.canDelete).toBe(false)
+	})
+	it("does not offer delete to assigned staff even when they are client administrators", async () => {
+		const f = fixture([[firm], [client], [], [{ companyId: client.id, role: "administrator" }], []])
+		jest
+			.mocked(requireHomeActor)
+			.mockResolvedValue({ ...actor, role: "accountant", isAdmin: false } as never)
+		const result = await f.service.list(actor.id, "session")
+		expect(result.workspaces.every(row => !row.canDelete)).toBe(true)
+	})
+	it("excludes deleted clients from the directory, selector counts and onboarding lookups", async () => {
+		const deleted = { ...client, id: "deleted-a", workspaceStatus: "deleted" }
+		const deletedOrigin = { ...personal, id: "deleted-origin", workspaceStatus: "deleted" }
+		const f = fixture([[firm], [client, deleted], [deletedOrigin], [], [], []])
+		f.originClients.mockResolvedValue([deletedOrigin])
+		const result = await f.service.list(actor.id, "session")
+		expect(result.workspaces.map(row => row.id)).toEqual([firm.id, client.id])
+		expect(result.selectorPolicy.activeClientCount).toBe(1)
+		expect(filter(f.queries[3]!).params).not.toContain(deleted.id)
+		expect(filter(f.queries[4]!).params).not.toContain(deletedOrigin.id)
+	})
+	it.each(["active", "archived"])(
+		"soft-deletes an owned %s client atomically without deleting any saved data",
+		async status => {
+			const f = fixture([
+				[{ id: "session", activeCompanyId: null }],
+				[firm],
+				[{ id: actor.id }],
+				[firm],
+				[{ ...client, workspaceStatus: status }],
+				[],
+				[],
+			])
+			await expect(f.service.remove(actor.id, "session", client.id, "Client A")).resolves.toEqual({
+				ok: true,
+			})
+			expect(f.db.transaction).toHaveBeenCalledTimes(1)
+			expect(f.queries[2]!.for).toHaveBeenCalledWith("share")
+			expect(f.queries[3]!.for).toHaveBeenCalledWith("update")
+			expect(f.queries[4]!.for).toHaveBeenCalledWith("update")
+			expect(f.queries[0]!.for).toHaveBeenCalledWith("update")
+			expect(f.queries[0]!.from).toHaveBeenCalledWith(sessions)
+			expect(f.queries[0]!.for.mock.invocationCallOrder[0]).toBeLessThan(
+				f.queries[3]!.for.mock.invocationCallOrder[0]
+			)
+			expect(f.queries[3]!.for.mock.invocationCallOrder[0]).toBeLessThan(
+				f.queries[4]!.for.mock.invocationCallOrder[0]
+			)
+			expect(f.writes).toEqual([
+				expect.objectContaining({
+					table: companies,
+					operation: "update",
+					values: { workspaceStatus: "deleted", updatedAt: expect.any(Date) },
+				}),
+				expect.objectContaining({
+					table: auditLogs,
+					operation: "insert",
+					values: expect.objectContaining({
+						companyId: client.id,
+						userId: actor.id,
+						action: "delete",
+						activity: "Deleted client workspace",
+						newValues: {
+							homeCompanyId: firm.id,
+							previousStatus: status,
+							status: "deleted",
+							recordsRetained: true,
+						},
+					}),
+				}),
+			])
+			expect(
+				f.writes.some(
+					write =>
+						write.operation === "delete" ||
+						write.table === sessions ||
+						write.table === users ||
+						write.table === companyWorkspaceMemberships
+				)
+			).toBe(false)
+			const target = filter(f.queries[4]!)
+			expect(target.params).toEqual(expect.arrayContaining([client.id, "business", firm.id]))
+			expect(target.sql).toContain(
+				"workspace_origin.activity='Created a separate client workspace'"
+			)
+			expect(target.sql).toContain("workspace_origin.user_id=")
+			expect(target.sql).toContain(
+				"workspace_origin.new_values->'managingFirmCompanyId'='null'::jsonb"
+			)
+			expect(filter(f.queries[0]!).params).toEqual(expect.arrayContaining(["session", actor.id]))
+		}
+	)
+	it("allows a strict proven-origin client to be deleted without granting broader client management", async () => {
+		const origin = { ...client, managingFirmCompanyId: null, createdById: "staff" }
+		const f = fixture([
+			[{ id: "session", activeCompanyId: null }],
+			[firm],
+			[{ id: actor.id }],
+			[firm],
+			[origin],
+			[],
+			[],
+		])
+		await expect(f.service.remove(actor.id, "session", client.id, "Client A")).resolves.toEqual({
+			ok: true,
+		})
+		expect(f.writes[0]?.values).toMatchObject({ workspaceStatus: "deleted" })
+	})
+	it.each([
+		{ isAdmin: false, role: "super_administrator" },
+		{ isAdmin: false, role: "accountant" },
+	])("rejects delete without raw home-admin authority: %j", async account => {
+		const f = fixture([[{ id: "session", activeCompanyId: null }], [firm]])
+		jest.mocked(requireHomeActor).mockResolvedValue({ ...actor, ...account } as never)
+		await expect(
+			f.service.remove(actor.id, "session", client.id, "Client A")
+		).rejects.toMatchObject({ status: 403 })
+		expect(f.writes).toEqual([])
+	})
+	it("rejects delete after the fresh home-admin/security recheck fails", async () => {
+		const f = fixture([[{ id: "session", activeCompanyId: null }], [firm], []])
+		await expect(f.service.remove(actor.id, "session", client.id, "Client A")).rejects.toThrow(
+			"access changed"
+		)
+		expect(filter(f.queries[2]!).sql).toContain('"users"."isAdmin" =')
+		expect(filter(f.queries[2]!).sql).toContain('"users"."locked_at" is null')
+		expect(f.writes).toEqual([])
+	})
+	it("rejects deleting the home workspace", async () => {
+		const f = fixture([
+			[{ id: "session", activeCompanyId: null }],
+			[firm],
+			[{ id: actor.id }],
+			[firm],
+		])
+		await expect(f.service.remove(actor.id, "session", firm.id, firm.legalName)).rejects.toThrow(
+			"home company workspace"
+		)
+		expect(f.writes).toEqual([])
+	})
+	it("rejects a foreign client with no company ownership or frozen origin proof", async () => {
+		const f = fixture([
+			[{ id: "session", activeCompanyId: null }],
+			[firm],
+			[{ id: actor.id }],
+			[firm],
+			[],
+		])
+		await expect(f.service.remove(actor.id, "session", "foreign", "Foreign")).rejects.toMatchObject(
+			{ status: 404 }
+		)
+		expect(filter(f.queries[4]!).params).toEqual(expect.arrayContaining(["foreign", firm.id]))
+		expect(f.writes).toEqual([])
+	})
+	it("requires the locked client's current name rather than accepting stale confirmation", async () => {
+		const f = fixture([
+			[{ id: "session", activeCompanyId: null }],
+			[firm],
+			[{ id: actor.id }],
+			[firm],
+			[client],
+		])
+		await expect(f.service.remove(actor.id, "session", client.id, "Old name")).rejects.toThrow(
+			"client name changed"
+		)
+		expect(f.writes).toEqual([])
+	})
+	it("trims legacy display-name whitespace but keeps confirmation case-sensitive", async () => {
+		const rows = () => [
+			[{ id: "session", activeCompanyId: null }],
+			[firm],
+			[{ id: actor.id }],
+			[firm],
+			[{ ...client, legalName: " Client A " }],
+			[],
+			[],
+		]
+		const accepted = fixture(rows())
+		await expect(
+			accepted.service.remove(actor.id, "session", client.id, " Client A ")
+		).resolves.toEqual({ ok: true })
+		const rejected = fixture(rows())
+		await expect(
+			rejected.service.remove(actor.id, "session", client.id, "client a")
+		).rejects.toThrow("client name changed")
+		expect(rejected.writes).toEqual([])
+	})
+	it("rejects an expired or another user's session before deletion", async () => {
+		const f = fixture([[]])
+		await expect(
+			f.service.remove(actor.id, "session", client.id, "Client A")
+		).rejects.toMatchObject({ status: 401 })
+		expect(filter(f.queries[0]!).sql).toContain('"sessions"."expires_at" >')
+		expect(f.db.select).toHaveBeenCalledTimes(1)
+		expect(requireHomeActor).not.toHaveBeenCalled()
+		expect(f.writes).toEqual([])
+	})
+	it("requires switching away from the currently selected client before deleting it", async () => {
+		const f = fixture([
+			[{ id: "session", activeCompanyId: client.id }],
+			[firm],
+			[{ id: actor.id }],
+			[firm],
+			[client],
+		])
+		await expect(f.service.remove(actor.id, "session", client.id, "Client A")).rejects.toThrow(
+			"Switch to your home company"
+		)
+		expect(f.writes).toEqual([])
+	})
+	it.each([
+		{ users: [{ id: "client-home-user" }], children: [], error: "user's home company" },
+		{ users: [], children: [{ id: "child-workspace" }], error: "manages other workspaces" },
+	])("protects clients with home users or child companies: %j", async guard => {
+		const f = fixture([
+			[{ id: "session", activeCompanyId: null }],
+			[firm],
+			[{ id: actor.id }],
+			[firm],
+			[client],
+			guard.users,
+			guard.children,
+		])
+		await expect(f.service.remove(actor.id, "session", client.id, "Client A")).rejects.toThrow(
+			guard.error
+		)
+		expect(f.writes).toEqual([])
+	})
+	it("keeps repeated deletion idempotent without a second audit or accounting write", async () => {
+		const f = fixture([
+			[{ id: "session", activeCompanyId: null }],
+			[firm],
+			[{ id: actor.id }],
+			[firm],
+			[{ ...client, workspaceStatus: "deleted" }],
+		])
+		await expect(f.service.remove(actor.id, "session", client.id, "Client A")).resolves.toEqual({
+			ok: true,
+		})
+		expect(f.writes).toEqual([])
+	})
+	it.each(["members", "assign", "revoke", "setStatus"] as const)(
+		"never revives or manages a deleted client through %s",
+		async action => {
+			const f = fixture(
+				action === "members"
+					? [[firm], [{ ...client, workspaceStatus: "deleted" }]]
+					: [[firm], [{ id: actor.id }], [firm], [{ ...client, workspaceStatus: "deleted" }]]
+			)
+			const operation =
+				action === "members"
+					? f.service.members(actor.id, client.id)
+					: action === "assign"
+						? f.service.assign(actor.id, client.id, "staff", "accountant")
+						: action === "revoke"
+							? f.service.revoke(actor.id, client.id, "staff")
+							: f.service.setStatus(actor.id, client.id, "active")
+			await expect(operation).rejects.toMatchObject({ status: 404 })
+			expect(f.writes).toEqual([])
+		}
+	)
 })

@@ -17,6 +17,8 @@ export type ClientWorkspace = {
 	onboardingFinished: boolean
 	canEnter: boolean
 	canManage: boolean
+	/** Server-verified permission; older servers omit it and deletion stays hidden. */
+	canDelete?: boolean
 }
 export type ClientWorkspaceDirectory = {
 	homeCompanyId: string | null

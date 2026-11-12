@@ -40,6 +40,8 @@ export function ClientWorkspacesPage() {
 	const [tradeName, setTradeName] = useState("")
 	const [tin, setTin] = useState("")
 	const [membersWorkspace, setMembersWorkspace] = useState<ClientWorkspace | null>(null)
+	const [deleteWorkspace, setDeleteWorkspace] = useState<ClientWorkspace | null>(null)
+	const [deleteName, setDeleteName] = useState("")
 	const [staffId, setStaffId] = useState("")
 	const [role, setRole] = useState<ClientWorkspaceRole>("accountant")
 	const [pending, setPending] = useState<string | null>(null)
@@ -90,6 +92,17 @@ export function ClientWorkspacesPage() {
 		`${workspace.name} ${workspace.tradeName ?? ""} ${workspace.tin ?? ""}`
 			.toLowerCase()
 			.includes(search.trim().toLowerCase())
+	)
+	const deleteTarget = directory?.workspaces.find(workspace => workspace.id === deleteWorkspace?.id)
+	const canConfirmDelete = Boolean(
+		deleteWorkspace &&
+		deleteTarget?.canDelete === true &&
+		!deleteTarget.isHome &&
+		deleteTarget.id !== identity.companyId &&
+		deleteTarget.id !== directory?.activeCompanyId &&
+		deleteName.trim() === deleteWorkspace.name.trim() &&
+		!pending &&
+		!isSwitching
 	)
 	return (
 		<main className="mx-auto w-full max-w-7xl min-w-0 space-y-6 p-4 sm:p-6">
@@ -295,6 +308,33 @@ export function ClientWorkspacesPage() {
 														</Button>
 													</>
 												) : null}
+												{workspace.canDelete === true && !workspace.isHome ? (
+													<Button
+														size="sm"
+														variant="ghost"
+														className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+														disabled={
+															Boolean(pending) ||
+															isSwitching ||
+															workspace.id === identity.companyId ||
+															workspace.id === directory?.activeCompanyId
+														}
+														title={
+															workspace.id === identity.companyId ||
+															workspace.id === directory?.activeCompanyId
+																? "Switch to your home company before deleting this client."
+																: undefined
+														}
+														onClick={() => {
+															setActionError(null)
+															setNotice(null)
+															setDeleteName("")
+															setDeleteWorkspace(workspace)
+														}}
+													>
+														Delete client
+													</Button>
+												) : null}
 											</div>
 										</td>
 									</tr>
@@ -318,6 +358,89 @@ export function ClientWorkspacesPage() {
 					</p>
 				</>
 			)}
+			<Dialog
+				open={Boolean(deleteWorkspace)}
+				onOpenChange={open => {
+					if (!open && !pendingRef.current) {
+						setDeleteWorkspace(null)
+						setDeleteName("")
+						setActionError(null)
+					}
+				}}
+			>
+				<DialogContent showCloseButton={!pending}>
+					<DialogHeader>
+						<DialogTitle>Delete client workspace?</DialogTitle>
+						<DialogDescription className="wrap-anywhere">
+							Deleting {deleteWorkspace?.name} removes it from the workspace list and blocks access
+							for everyone. Its accounting records are retained. This action cannot be undone here.
+						</DialogDescription>
+					</DialogHeader>
+					<div className="space-y-2">
+						<Label htmlFor="delete-client-name">Type the client name to confirm</Label>
+						<p id="delete-client-name-help" className="text-sm font-medium wrap-anywhere">
+							{deleteWorkspace?.name}
+						</p>
+						<Input
+							id="delete-client-name"
+							aria-describedby="delete-client-name-help"
+							value={deleteName}
+							onChange={event => setDeleteName(event.target.value)}
+							autoComplete="off"
+							disabled={Boolean(pending)}
+						/>
+					</div>
+					{actionError ? (
+						<p role="alert" className="text-destructive text-sm">
+							{actionError}
+						</p>
+					) : null}
+					<DialogFooter>
+						<Button
+							type="button"
+							variant="outline"
+							disabled={Boolean(pending)}
+							onClick={() => {
+								setDeleteWorkspace(null)
+								setDeleteName("")
+								setActionError(null)
+							}}
+						>
+							Cancel
+						</Button>
+						<Button
+							type="button"
+							variant="destructive"
+							disabled={!canConfirmDelete}
+							onClick={() => {
+								if (!canConfirmDelete || !deleteWorkspace || pendingRef.current) return
+								void perform(`delete:${deleteWorkspace.id}`, async () => {
+									await clientWorkspaceRequest(`/${encodeURIComponent(deleteWorkspace.id)}`, {
+										method: "DELETE",
+										body: { confirmationName: deleteName.trim() },
+									})
+									setDeleteWorkspace(null)
+									setDeleteName("")
+									await reload()
+									setNotice("Client workspace deleted. Its accounting records are retained.")
+								})
+							}}
+						>
+							{pending?.startsWith("delete:") ? (
+								<>
+									<span
+										aria-hidden="true"
+										className="size-4 animate-spin rounded-full border-2 border-current border-r-transparent motion-reduce:animate-none"
+									/>
+									<span role="status">Deleting…</span>
+								</>
+							) : (
+								"Delete client"
+							)}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 			<Dialog
 				open={createOpen}
 				onOpenChange={value => {

@@ -445,6 +445,59 @@ describe("company Admin and Accountant hierarchy", () => {
 			expect(writes).toEqual([])
 		}
 	)
+	it("omits deleted client assignments while retaining active and archived workspace labels", async () => {
+		const { service, writes } = fixture()
+		const membership = {
+			userId: accountant.id,
+			managingFirmCompanyId: accountant.companyId,
+			name: "Client",
+			tradeName: "Client trade name",
+		}
+		const memberships = [
+			{ ...membership, id: "active-client", workspaceStatus: "active" },
+			{ ...membership, id: "archived-client", workspaceStatus: "archived" },
+			{ ...membership, id: "deleted-client", workspaceStatus: "deleted" },
+			{
+				...membership,
+				id: "foreign-client",
+				workspaceStatus: "active",
+				managingFirmCompanyId: "other-company",
+			},
+			{ ...membership, id: "other-user-client", workspaceStatus: "active", userId: "other-user" },
+		]
+		function selection(rows: unknown[]) {
+			const query: any = {
+				then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(rows).then(resolve),
+			}
+			for (const method of ["from", "innerJoin", "where"]) query[method] = () => query
+			return query
+		}
+		service.db.select = jest
+			.fn()
+			.mockReturnValueOnce(selection([{ userId: accountant.id, routePath: "/dashboard" }]))
+			.mockReturnValueOnce(selection(memberships))
+		const [result] = await (UsersService.prototype as any).hydratePageAccess.call(service, [
+			accountant,
+		])
+		expect(result.clientWorkspaces).toEqual([
+			{
+				id: "active-client",
+				name: "Client",
+				tradeName: "Client trade name",
+				workspaceStatus: "active",
+				role: "accountant",
+			},
+			{
+				id: "archived-client",
+				name: "Client",
+				tradeName: "Client trade name",
+				workspaceStatus: "archived",
+				role: "accountant",
+			},
+		])
+		expect(memberships[2]?.workspaceStatus).toBe("deleted")
+		expect(writes).toEqual([])
+	})
 
 	it.each(["create", "update"])(
 		"still rejects a retired redirect supplied to %s before writes",

@@ -7,7 +7,7 @@ import {
 	UnauthorizedException,
 } from "@nestjs/common"
 import { randomUUID } from "node:crypto"
-import { and, eq, getTableColumns, gt, inArray, isNull, sql } from "drizzle-orm"
+import { and, eq, getTableColumns, gt, inArray, isNull, or, sql } from "drizzle-orm"
 
 import { createDBClient, type DBClient } from "@repo/db/client"
 import {
@@ -144,7 +144,8 @@ export class ClientWorkspacesService {
 			.from(companies)
 			.where(and(eq(companies.id, id), eq(companies.managingFirmCompanyId, home.id)))
 			.limit(1)
-		if (!company) throw new NotFoundException("Client workspace not found in this firm.")
+		if (!company || company.workspaceStatus === "deleted")
+			throw new NotFoundException("Client workspace not found in this firm.")
 		return company
 	}
 	private accessInput(actor: CurrentActor, sessionId: string) {
@@ -233,7 +234,7 @@ export class ClientWorkspacesService {
 					company => [company.id, company]
 				)
 			).values(),
-		]
+		].filter(company => company.workspaceStatus !== "deleted")
 		const ids = candidates.map(company => company.id)
 		const memberships = ids.length
 			? await this.db
@@ -300,6 +301,13 @@ export class ClientWorkspacesService {
 					isArchived,
 					canManage: Boolean(
 						!isHome && canManage && home && company.managingFirmCompanyId === home.id
+					),
+					canDelete: Boolean(
+						!isHome &&
+						canManage &&
+						home &&
+						company.workspaceType === "business" &&
+						(company.managingFirmCompanyId === home.id || isOrigin(company))
 					),
 					onboardingFinished: finished.has(company.id),
 					canEnter:
@@ -585,6 +593,79 @@ export class ClientWorkspacesService {
 				status,
 			})
 			return { ok: true, status }
+		})
+	}
+
+	async remove(userId: string, sessionId: string, companyId: string, confirmationName: string) {
+		return this.db.transaction(async tx => {
+			// Match switch(): lock the caller session before any company row.
+			const [session] = await tx
+				.select({ id: sessions.id, activeCompanyId: sessions.activeCompanyId })
+				.from(sessions)
+				.where(
+					and(
+						eq(sessions.id, sessionId),
+						eq(sessions.userId, userId),
+						gt(sessions.expiresAt, new Date())
+					)
+				)
+				.for("update")
+			if (!session) throw new UnauthorizedException("Your session has expired")
+			const { actor, home } = await this.manager(userId, tx, true)
+			if (companyId === home.id)
+				throw new BadRequestException("Your home company workspace cannot be deleted.")
+			const [company] = await tx
+				.select()
+				.from(companies)
+				.where(
+					and(
+						eq(companies.id, companyId),
+						eq(companies.workspaceType, "business"),
+						or(
+							eq(companies.managingFirmCompanyId, home.id),
+							firmOriginClientCondition(companies, home.id)
+						)
+					)
+				)
+				.limit(1)
+				.for("update")
+			if (!company) throw new NotFoundException("Client workspace not found in this company.")
+			if (
+				confirmationName.trim() !==
+				(company.legalName || company.tradeName || "Untitled client").trim()
+			)
+				throw new ConflictException("The client name changed. Reload and confirm its current name.")
+			if (company.workspaceStatus === "deleted") return { ok: true }
+			if (session.activeCompanyId === companyId)
+				throw new ConflictException("Switch to your home company before deleting this client.")
+			// Users retain their home company, and nested workspace trees cannot be
+			// removed through this client-only action. No account or record is deleted.
+			const [homeUser] = await tx
+				.select({ id: users.id })
+				.from(users)
+				.where(eq(users.companyId, companyId))
+				.limit(1)
+				.for("share")
+			if (homeUser)
+				throw new ConflictException("This client is a user's home company and cannot be deleted.")
+			const [child] = await tx
+				.select({ id: companies.id })
+				.from(companies)
+				.where(eq(companies.managingFirmCompanyId, companyId))
+				.limit(1)
+				.for("share")
+			if (child)
+				throw new ConflictException("This client manages other workspaces and cannot be deleted.")
+			await tx
+				.update(companies)
+				.set({ workspaceStatus: "deleted", updatedAt: new Date() })
+				.where(eq(companies.id, companyId))
+			await this.audit(tx, actor, companyId, "delete", "Deleted client workspace", {
+				previousStatus: company.workspaceStatus,
+				status: "deleted",
+				recordsRetained: true,
+			})
+			return { ok: true }
 		})
 	}
 }
