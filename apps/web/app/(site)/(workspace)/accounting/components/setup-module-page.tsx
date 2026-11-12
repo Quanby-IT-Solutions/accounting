@@ -38,6 +38,7 @@ import { SETUP_FLOW_STEPS } from "@/core/lib/setup-progress"
 import { authClient } from "@/services/better-auth/auth-client"
 import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import { useSignOutMutation } from "@/features/auth/api/session.hooks"
+import { useCascadeDeleteController } from "@/features/cascade-delete/components/cascade-delete-dialog"
 import { ModulePagination, ModuleTableShell } from "@/features/gam/components/module-primitives"
 
 import { CompanyLogoUpload } from "./company-logo-upload"
@@ -158,6 +159,7 @@ export type SetupModulePageProps = {
 	onRestore?: (record: SetupRecord) => Promise<string | null>
 	restoreStatus?: "Draft" | "Active"
 	fieldOptions?: Record<string, string[]>
+	cascadeEntityType?: "customer"
 }
 
 const DEFAULT_STATUSES = ["All", "Draft", "Active", "For Review", "Archived"] as const
@@ -342,6 +344,7 @@ export function SetupModulePage({
 	onRestore,
 	restoreStatus,
 	fieldOptions,
+	cascadeEntityType,
 }: SetupModulePageProps) {
 	const { data: session, isPending } = authClient.useSession()
 	const isOnboarding = useSetupOnboardingMode()
@@ -361,6 +364,9 @@ export function SetupModulePage({
 	const recordsLoadError = useRef<string | null>(null)
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [rows, setRows] = useState<SetupRecord[]>(() => (initialLoad ? [] : records))
+	const cascadeDelete = useCascadeDeleteController({
+		onDeleted: target => setRows(current => current.filter(row => row.id !== target.id)),
+	})
 	const [managedFields, setManagedFields] = useState<Partial<SetupRecord>>({})
 	const [search, setSearch] = useState("")
 	const [statusFilter, setStatusFilter] = useState<(typeof DEFAULT_STATUSES)[number]>("All")
@@ -2354,6 +2360,15 @@ export function SetupModulePage({
 													row={row}
 													onView={openView}
 													onEdit={openEdit}
+													onDelete={
+														cascadeEntityType
+															? record =>
+																	cascadeDelete.open({
+																		entityType: cascadeEntityType,
+																		id: record.id,
+																	})
+															: undefined
+													}
 													customActions={
 														row.status === "Archived"
 															? [
@@ -2478,6 +2493,7 @@ export function SetupModulePage({
 					</DialogFooter>
 				</DialogContent>
 			</Dialog>
+			{cascadeEntityType ? cascadeDelete.dialog : null}
 		</PsmsModulePage>
 	)
 }

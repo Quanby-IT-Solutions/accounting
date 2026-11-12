@@ -54,6 +54,7 @@ import {
 	createSupplierInvoiceAttachmentUploader,
 	validateSupplierInvoiceFile,
 } from "@/features/accounts-payable/lib/supplier-invoice-attachment"
+import { useCascadeDeleteController } from "@/features/cascade-delete/components/cascade-delete-dialog"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { useSuppliersQuery } from "@/features/gam/suppliers/api/use-suppliers"
 import {
@@ -155,6 +156,7 @@ const EMPTY_VOUCHER: VoucherForm = { supplierInvoiceId: "1", amount: "1000", pay
 export default function PurchaseDocumentsWorkspace({
 	documentKind = "invoice",
 }: { documentKind?: "invoice" | "purchase_order" } = {}) {
+	const cascadeDelete = useCascadeDeleteController()
 	const isPurchaseOrder = documentKind === "purchase_order"
 	const { data: session, isPending } = authClient.useSession()
 	const user = session?.user as
@@ -930,14 +932,29 @@ export default function PurchaseDocumentsWorkspace({
 														</span>
 													</td>
 													<td className="px-3 py-3 align-top">
-														<Button
-															type="button"
-															variant="outline"
-															size="sm"
-															onClick={() => setViewPurchaseOrderId(po.id)}
-														>
-															View order
-														</Button>
+														<div className="flex flex-wrap gap-1">
+															<Button
+																type="button"
+																variant="outline"
+																size="sm"
+																onClick={() => setViewPurchaseOrderId(po.id)}
+															>
+																View order
+															</Button>
+															<Button
+																type="button"
+																variant="destructive"
+																size="sm"
+																onClick={() =>
+																	cascadeDelete.open({
+																		entityType: "ap_purchase_order",
+																		id: String(po.id),
+																	})
+																}
+															>
+																Delete
+															</Button>
+														</div>
 													</td>
 												</tr>
 											))}
@@ -1043,6 +1060,19 @@ export default function PurchaseDocumentsWorkspace({
 																>
 																	<HugeiconsIcon icon={Eye} className="size-4" />
 																</Button>
+																<Button
+																	type="button"
+																	size="sm"
+																	variant="destructive"
+																	onClick={() =>
+																		cascadeDelete.open({
+																			entityType: "ap_supplier_invoice",
+																			id: String(inv.id),
+																		})
+																	}
+																>
+																	Delete
+																</Button>
 															</div>
 														</div>
 													</td>
@@ -1103,16 +1133,31 @@ export default function PurchaseDocumentsWorkspace({
 														</span>
 													</td>
 													<td className="px-3 py-3 align-top">
-														{v.status === "paid" ? (
+														<div className="flex flex-wrap gap-1">
+															{v.status === "paid" ? (
+																<Button
+																	type="button"
+																	size="sm"
+																	variant="destructive"
+																	onClick={() => handleReverseVoucher(v.id)}
+																>
+																	Reverse
+																</Button>
+															) : null}
 															<Button
 																type="button"
 																size="sm"
-																variant="destructive"
-																onClick={() => handleReverseVoucher(v.id)}
+																variant="outline"
+																onClick={() =>
+																	cascadeDelete.open({
+																		entityType: "ap_voucher",
+																		id: String(v.id),
+																	})
+																}
 															>
-																Reverse
+																Delete
 															</Button>
-														) : null}
+														</div>
 													</td>
 												</tr>
 											))}
@@ -2233,6 +2278,7 @@ export default function PurchaseDocumentsWorkspace({
 				onOpenChange={changeOcrOpen}
 				onApply={applyOcrResult}
 			/>
+			{cascadeDelete.dialog}
 		</PsmsModulePage>
 	)
 }

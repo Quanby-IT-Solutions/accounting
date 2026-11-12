@@ -40,6 +40,7 @@ import {
 import { Textarea } from "@/core/components/ui/textarea"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
+import { useCascadeDeleteController } from "@/features/cascade-delete/components/cascade-delete-dialog"
 import { EJournalExportButton } from "@/features/e-journal/components/e-journal-export-button"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModulePagination } from "@/features/gam/components/module-primitives"
@@ -47,7 +48,6 @@ import { InvoicePdfPreview } from "@/features/sales-invoice-official-receipt/com
 
 import {
 	useCreateLooseleafSourceDocumentMutation,
-	useDeleteLooseleafSourceDocumentMutation,
 	useLooseleafBooksQuery,
 	useUpdateLooseleafSourceDocumentMutation,
 	type LooseleafSourceDocument,
@@ -221,7 +221,6 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 	const tableShellRef = useRef<HTMLDivElement>(null)
 	const [selected, setSelected] = useState<LooseleafSourceDocument | null>(null)
 	const [editing, setEditing] = useState<LooseleafSourceDocument | null>(null)
-	const [deleting, setDeleting] = useState<LooseleafSourceDocument | null>(null)
 	const [isFormOpen, setIsFormOpen] = useState(false)
 	const [form, setForm] = useState<SourceForm>(() => emptyForm(definition.documentType ?? "sale"))
 	const [formError, setFormError] = useState<string | null>(null)
@@ -246,7 +245,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 	})
 	const createMutation = useCreateLooseleafSourceDocumentMutation()
 	const updateMutation = useUpdateLooseleafSourceDocumentMutation()
-	const deleteMutation = useDeleteLooseleafSourceDocumentMutation()
+	const cascadeDelete = useCascadeDeleteController()
 
 	const payload = query.data
 	const records = useMemo(() => payload?.records ?? [], [payload?.records])
@@ -366,17 +365,6 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 			setEditing(null)
 		} catch (error) {
 			setFormError(getErrorMessage(error))
-		}
-	}
-
-	async function remove() {
-		if (!deleting) return
-		try {
-			await deleteMutation.mutateAsync({ id: deleting.id })
-			toast.success("Source document deleted.")
-			setDeleting(null)
-		} catch (error) {
-			toast.error(getErrorMessage(error))
 		}
 	}
 
@@ -597,28 +585,31 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 														<HugeiconsIcon icon={ViewIcon} className="size-4" />
 													</Button>
 													{!isGeneratedBookRecord(record) ? (
-														<>
-															<Button
-																variant="ghost"
-																size="icon"
-																aria-label={`Edit ${record.referenceNo}`}
-																onClick={() => openEdit(record)}
-															>
-																<HugeiconsIcon icon={Edit02Icon} className="size-4" />
-															</Button>
-															<Button
-																variant="ghost"
-																size="icon"
-																aria-label={`Delete ${record.referenceNo}`}
-																onClick={() => setDeleting(record)}
-															>
-																<HugeiconsIcon
-																	icon={Delete02Icon}
-																	className="size-4 text-rose-600 dark:text-rose-400"
-																/>
-															</Button>
-														</>
+														<Button
+															variant="ghost"
+															size="icon"
+															aria-label={`Edit ${record.referenceNo}`}
+															onClick={() => openEdit(record)}
+														>
+															<HugeiconsIcon icon={Edit02Icon} className="size-4" />
+														</Button>
 													) : null}
+													<Button
+														variant="ghost"
+														size="icon"
+														aria-label={`Delete ${record.referenceNo}`}
+														onClick={() =>
+															cascadeDelete.open({
+																entityType: "looseleaf_source_document",
+																id: String(record.id),
+															})
+														}
+													>
+														<HugeiconsIcon
+															icon={Delete02Icon}
+															className="text-destructive size-4"
+														/>
+													</Button>
 												</div>
 											</TableCell>
 										</TableRow>
@@ -972,25 +963,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 					</DialogFooter>
 				</DialogContent>
 			</Dialog>
-
-			<Dialog open={Boolean(deleting)} onOpenChange={open => !open && setDeleting(null)}>
-				<DialogContent>
-					<DialogHeader>
-						<DialogTitle>Delete source document?</DialogTitle>
-						<DialogDescription>
-							{deleting?.referenceNo} will disappear from every applicable looseleaf journal.
-						</DialogDescription>
-					</DialogHeader>
-					<DialogFooter>
-						<Button variant="outline" onClick={() => setDeleting(null)}>
-							Cancel
-						</Button>
-						<Button variant="destructive" onClick={remove} disabled={deleteMutation.isPending}>
-							Delete
-						</Button>
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
+			{cascadeDelete.dialog}
 		</PsmsModulePage>
 	)
 }

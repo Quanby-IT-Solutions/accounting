@@ -36,6 +36,7 @@ import { extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
+import { useCascadeDeleteController } from "@/features/cascade-delete/components/cascade-delete-dialog"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModulePagination } from "@/features/gam/components/module-primitives"
 import {
@@ -144,6 +145,7 @@ function getErrorMessage(error: unknown, fallback: string) {
 }
 
 export default function GeneralJournalPage() {
+	const cascadeDelete = useCascadeDeleteController()
 	const searchParams = useSearchParams()
 	const sourceSearch = searchParams.get("search") ?? ""
 	const { data: session } = authClient.useSession()
@@ -595,6 +597,12 @@ export default function GeneralJournalPage() {
 												<TableCell className="px-3 text-right">
 													<DataTableRowActions
 														row={entry}
+														onDelete={row =>
+															cascadeDelete.open({
+																entityType: "gl_journal_entry",
+																id: String(row.id),
+															})
+														}
 														onView={row => {
 															setSelectedId(row.id)
 															setReverseReason("")
@@ -964,6 +972,7 @@ export default function GeneralJournalPage() {
 					</div>
 				</DialogContent>
 			</Dialog>
+			{cascadeDelete.dialog}
 		</PsmsModulePage>
 	)
 }

@@ -179,6 +179,7 @@ export default function CustomersPage() {
 			initialLoad={loadCustomers}
 			onSave={saveCustomer}
 			onArchive={archiveCustomer}
+			cascadeEntityType="customer"
 			restoreStatus="Active"
 			defaultDraft={{
 				status: "Active",
