@@ -283,6 +283,15 @@ export const ewtPreviewInputSchema = z.object({
 	taxablePeriod: z.string().regex(/^(0[1-9]|1[0-2])$/, {
 		message: "Invalid monthly taxable period. Expected 01-12.",
 	}),
+	// Set only when the BIR has issued a finding of willful neglect or fraud for
+	// this return (transcribed from the assessment/letter). Drives the 50%
+	// surcharge rate. Defaults to false so existing callers are unaffected.
+	willfulNeglectOrFraud: z.boolean().default(false),
+	// Optional intended filing/payment date (YYYY-MM-DD). When provided it
+	// replaces "today" as the "as of" date for lateness and interest; when
+	// omitted the preview falls back to the current date. Only drives the
+	// penalty calculation — never overrides the statutory deadline.
+	dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 })
 
 export type EwtPreviewInput0619E = z.infer<typeof ewtPreviewInputSchema>
@@ -337,6 +346,11 @@ export const ewtPreviewResponse0619ESchema = z.object({
 	previousFiling: previousFilingSchema.nullable(),
 	details: z.array(ewtDetailSchema),
 	summary: ewtSummarySchema,
+	filledLate: z.boolean(),
+	compromise: z.number().nullable(),
+	surcharge: z.number().nullable(),
+	interest: z.number().nullable(),
+	totalPenalties: z.number().nullable(),
 	warnings: z.array(
 		z.object({
 			invoiceId: z.number(),

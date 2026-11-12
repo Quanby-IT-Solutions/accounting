@@ -1,13 +1,14 @@
 import { BadRequestException, ForbiddenException, Injectable } from "@nestjs/common"
 import { and, desc, eq, gte, isNotNull, isNull, lte, sql } from "drizzle-orm"
 
+import { calculateAdjustedBirDeadline } from "@repo/contracts/bir-deadline-adjustments"
 import { findWithholdingAtc } from "@repo/contracts/expanding-withholding-tax"
+import { BIR_COMPROMISE_MATRIX } from "@repo/contracts/src/penalties-for-late-filling"
 import { createDBClient } from "@repo/db/client"
-import { apSupplierInvoiceLines, apSupplierInvoices, ewtReturns } from "@repo/db/schema"
+import { apSupplierInvoiceLines, apSupplierInvoices, companies, ewtReturns } from "@repo/db/schema"
 
 import { philippineDateOnly } from "@/common/dates/philippine-business-date"
 import { requireCompanyActor } from "@/common/security/actor-policy"
-
 import { cents, centsMoney, decimalUnits, roundDivide } from "./bir-compliance.rules"
 
 type EwtFormType = "0619E" | "1601EQ" | "1604E"
@@ -16,6 +17,13 @@ export type EwtPreviewInput = {
 	formType: EwtFormType
 	taxableYear: number
 	taxablePeriod: string
+	// Set only when the BIR has issued a finding of willful neglect or fraud for this
+	// return (transcribed from the assessment/letter). Drives the 50% surcharge rate.
+	willfulNeglectOrFraud?: boolean
+	// Optional intended filing/payment date (YYYY-MM-DD). When provided it replaces
+	// "today" as the "as of" date for lateness and interest; when omitted the
+	// preview falls back to the current date. Never overrides the statutory deadline.
+	dueDate?: string
 }
 
 type PeriodRange = {
@@ -78,8 +86,6 @@ export class EwtService {
 		}
 	}
 
-	// AMENDED LOGIC
-
 	// PREVIEW FORMS
 	async preview0619E(input: EwtPreviewInput, actorId: string) {
 		this.validateInput(input)
@@ -125,7 +131,27 @@ export class EwtService {
 			)
 			.orderBy(desc(ewtReturns.createdAt))
 			.limit(1)
+		
 
+				// Late filing: the return is late only once the statutory deadline (the 10th of
+		// the following month, adjusted for weekends, holidays and extensions) has
+		// passed. Filing on the due date itself is on time. When late, a compromise
+		// penalty is computed on top of the normal withholding calculation.
+		const statutoryDueDate = this.get0619EFilingDueDate(input, period)
+		// The "as of" date drives lateness and interest. It is the user-entered
+		// intended filing/payment date when provided (and within the valid range),
+		// capped at today for future dates; otherwise it falls back to today.
+		const today = philippineDateOnly(new Date())
+		const periodStartStr = philippineDateOnly(period.startDate)
+		let asOfDate = today
+		if (input.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(input.dueDate)) {
+			if (input.dueDate >= periodStartStr && input.dueDate <= today) {
+				asOfDate = input.dueDate
+			}
+			// Future dates cap to today; pre-period dates fall back to today.
+		}
+		const filledLate = statutoryDueDate !== null && asOfDate > statutoryDueDate
+		
 		const invoices = await this.getEligibleInvoices(companyId, period)
 
 		const details = await this.calculateWithholding(invoices)
@@ -141,6 +167,36 @@ export class EwtService {
 		const totalTaxWithheld = summary.totalTaxWithheld
 		const taxPaidPreviously = 0
 		const netTaxDue = totalTaxWithheld
+
+		// Penalties apply only to late filings that carry tax due. A return with no
+		// tax due has no penalty, so all four amounts stay null.
+		const compromise = filledLate && netTaxDue > 0 ? this.getPenaltyAmount(netTaxDue) : null
+		// Taxpayer size is read once and drives both the surcharge and interest rates.
+		const taxpayerClassification =
+			filledLate && netTaxDue > 0 ? await this.getTaxpayerClassification(companyId) : ""
+		// Section 248(A)/(B) surcharge: 50% when a BIR finding of willful neglect or
+		// fraud exists for this return, 10% for micro/small taxpayers, 25% otherwise.
+		// Only accrues on a late return with tax due; interest stays separate.
+		const surcharge = filledLate
+			? this.getSurchargeAmount(
+					netTaxDue,
+					taxpayerClassification,
+					input.willfulNeglectOrFraud === true
+			  )
+			: null
+		// Section 249 interest: simple interest on the unpaid tax from the day after
+		// the adjusted due date up to today (365-day year). 12% default, 6% for
+		// micro/small taxpayers. Computed as an "as of today" estimate because a
+		// draft has no payment date.
+		const interest = filledLate
+			? this.getInterestAmount(netTaxDue, taxpayerClassification, statutoryDueDate, asOfDate)
+			: null
+		// Total penalties = surcharge + interest + compromise (null when not late or
+		// no tax due).
+		const totalPenalties =
+			filledLate && netTaxDue > 0
+				? (surcharge ?? 0) + (interest ?? 0) + (compromise ?? 0)
+				: null
 
 		return {
 			formType: "0619E" as const,
@@ -158,8 +214,114 @@ export class EwtService {
 				line16_netTaxDue: netTaxDue,
 			},
 			warnings: this.getWarnings(invoices),
+			filledLate,
+			compromise,
+			surcharge,
+			interest,
+			totalPenalties,
 		}
 	}
+	/**
+	 * Statutory 0619-E filing deadline: the 10th of the month following the taxable
+	 * period, moved to the next national business day and extended by the listed BIR
+	 * issuances. The preview is a calculator, so it does not gate on Company Profile
+	 * registrations; the period start stands in as the registered filing start.
+	 */
+	private get0619EFilingDueDate(input: EwtPreviewInput, period: PeriodRange): string | null {
+		// A month that closes a quarter is filed on the quarterly return, so no monthly
+		// 0619-E deadline applies and no monthly compromise can accrue.
+		if (Number(input.taxablePeriod) % 3 === 0) return null
+		try {
+			const result = calculateAdjustedBirDeadline(
+				{
+					formType: "0619-E",
+					periodStart: philippineDateOnly(period.startDate),
+					periodEnd: philippineDateOnly(period.endDate),
+					filingChannel: "non_efps",
+				},
+				[{ formType: "0619-E", filingStartDate: philippineDateOnly(period.startDate) }]
+			)
+			return result.adjustedDueDate
+		} catch {
+			// An undeterminable deadline must never invent a penalty.
+			return null
+		}
+	}
+
+	private async getTaxpayerClassification(companyId: string) {
+		const [company] = await this.db
+			.select({ vatTaxpayerClassification: companies.vatTaxpayerClassification })
+			.from(companies)
+			.where(eq(companies.id, companyId))
+			.limit(1)
+
+		return company?.vatTaxpayerClassification ?? ""
+	}
+
+	/**
+	 * Delinquency interest on the unpaid tax under Section 249 of the Tax Code.
+	 * Simple interest at 12% per annum (6% for micro and small taxpayers under RR
+	 * 6-2024), computed on the unpaid tax only, from the day after the adjusted
+	 * due date up to and including the payment date, on a 365-day year. Interest
+	 * runs on the tax, not on the surcharge or compromise penalty. A return with
+	 * no tax due or filed on time carries no interest.
+	 */
+	private getInterestAmount(
+		netTaxDue: number,
+		taxpayerClassification: string,
+		statutoryDueDate: string | null,
+		asOfDate: string
+	) {
+		if (netTaxDue <= 0 || !statutoryDueDate) return null
+
+		const dueMs = Date.parse(statutoryDueDate + "T00:00:00Z")
+		const asOfMs = Date.parse(asOfDate + "T00:00:00Z")
+		const daysLate = Math.floor((asOfMs - dueMs) / (1000 * 60 * 60 * 24))
+		if (daysLate <= 0) return null
+
+		const size = taxpayerClassification.trim().toLowerCase()
+		const rateBasisPoints = size === "micro" || size === "small" ? 600n : 1200n
+
+		return Number(
+			centsMoney(
+				roundDivide(
+					cents(netTaxDue, "Net tax due") * rateBasisPoints * BigInt(daysLate),
+					10000n * 365n
+				)
+			)
+		)
+	}
+
+	/**
+	 * Civil surcharge on the unpaid tax under Section 248 of the Tax Code. A BIR
+	 * finding of willful neglect or fraud (Section 248(B)) carries 50% and replaces
+	 * the Section 248(A) rate entirely. Otherwise RA 11976 (EOPT) Section 45 and
+	 * RR 6-2024 reduce the 25% rate to 10% for micro and small taxpayers; every
+	 * other or unverified taxpayer size keeps the statutory 25% because the
+	 * reduction is an exception the taxpayer must establish. A return without tax
+	 * due carries no surcharge.
+	 */
+	private getSurchargeAmount(
+		netTaxDue: number,
+		taxpayerClassification: string,
+		willfulNeglectOrFraud: boolean
+	) {
+		if (netTaxDue <= 0) return null
+
+		// A BIR finding of willful neglect or fraud carries 50% and replaces the
+		// Section 248(A) rate; it is not stacked on top of it.
+		const rateBasisPoints = willfulNeglectOrFraud
+			? 5_000n
+			: (taxpayerClassification.trim().toLowerCase() === "micro" ||
+				  taxpayerClassification.trim().toLowerCase() === "small"
+					? 1_000n
+					: 2_500n)
+
+		return Number(
+			centsMoney(roundDivide(cents(netTaxDue, "Net tax due") * rateBasisPoints, 10_000n))
+		)
+	}
+
 	private async preview1601EQ(input: EwtPreviewInput, companyId: string) {
 		const period = this.getPeriodRange(input.taxableYear, input.taxablePeriod, "1601EQ")
 
@@ -259,7 +421,12 @@ export class EwtService {
 				supplierId: apSupplierInvoices.supplierId,
 				invoiceNo: apSupplierInvoices.invoiceNo,
 				invoiceDate: apSupplierInvoices.invoiceDate,
+				// The invoice-level ATC is the legacy fallback when a line has none; the
+				// line ATC is selected separately as lineAtc.
 				atc: apSupplierInvoices.atc,
+				// Reconcile against the recorded pre-VAT amount. A computed
+				// unit_cost * quantity returns numeric scale 6 and is per line, so it
+				// never matched an invoice-level base and could not pass cents().
 				grossAmount: apSupplierInvoices.grossAmount,
 				taxAmount: apSupplierInvoices.taxAmount,
 				totalAmount: apSupplierInvoices.totalAmount,
@@ -409,6 +576,26 @@ export class EwtService {
 		}))
 	}
 
+	private getPenaltyAmount(taxDue: number): number | null {
+		const isTaxDuePresent = taxDue > 0;
+		
+		// A return without tax due never incurs a compromise penalty.
+		if (!isTaxDuePresent) return null
+
+		const matrix = BIR_COMPROMISE_MATRIX.WITH_TAX_DUE
+		const targetValue = taxDue
+
+		for (const tier of matrix) {
+			const exceedsMin = targetValue >= tier.minBracket;
+			const doesNotExceedMax = tier.maxBracket === null || targetValue <= tier.maxBracket;
+
+			if (exceedsMin && doesNotExceedMax) {
+				return tier.penaltyAmount;
+			}
+		}
+
+		return null;
+	}
 	/**
 	 * Calculates overall income and withholding totals.
 	 */
