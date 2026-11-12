@@ -177,6 +177,66 @@ test("check reports missing directories without preparing them", () =>
 		assert.equal(existsSync(f.root), false)
 	}))
 
+test("cloud copies prepare only private uploads and backups without local database or OCR directories", () =>
+	withFixture(f => {
+		const result = f.run(["--cloud-copies"])
+		assert.equal(result.status, 0, result.stderr)
+		for (const name of ["uploads", "backups"]) {
+			const directory = join(f.root, name)
+			assert.equal(lstatSync(directory).mode & 0o777, 0o700)
+			assert.equal(f.owners()[directory], "1001:1001")
+		}
+		assert.equal(existsSync(join(f.root, "postgres")), false)
+		assert.equal(existsSync(join(f.root, "ocr-models")), false)
+		assert.equal(f.commands().filter(command => command.command === "chown").length, 3)
+		writeFileSync(join(f.root, "backups", "retained.dump"), "existing-backup")
+		const before = f.commands().length
+		const check = f.run(["--cloud-copies", "--check"], { FIXTURE_UID: "1000" })
+		assert.equal(check.status, 0, check.stderr)
+		assert.equal(readFileSync(join(f.root, "backups", "retained.dump"), "utf8"), "existing-backup")
+		assert.equal(
+			f
+				.commands()
+				.slice(before)
+				.some(command => command.command === "chown"),
+			false
+		)
+	}))
+
+test("cloud copies refuse an absent disk or symlinked backup destination without creating directories", () =>
+	withFixture(f => {
+		let result = f.run(["--cloud-copies"], { FIXTURE_MOUNTED: "false" })
+		assert.notEqual(result.status, 0)
+		assert.equal(existsSync(f.root), false)
+		mkdirSync(f.root, { mode: 0o755 })
+		const outside = join(f.temporary, "outside-backups")
+		mkdirSync(outside)
+		writeFileSync(join(outside, "preserve"), "existing")
+		symlinkSync(outside, join(f.root, "backups"))
+		result = f.run(["--cloud-copies"])
+		assert.notEqual(result.status, 0)
+		assert.match(result.stderr, /symlink/)
+		assert.equal(readFileSync(join(outside, "preserve"), "utf8"), "existing")
+		assert.equal(existsSync(join(f.root, "uploads")), false)
+	}))
+
+test("cloud copies preserve invalid existing backup ownership and refuse boot-disk fallback", () =>
+	withFixture(f => {
+		mkdirSync(f.root, { mode: 0o755 })
+		mkdirSync(join(f.root, "backups"), { mode: 0o700 })
+		f.owner(join(f.root, "backups"), "0:0")
+		writeFileSync(join(f.root, "backups", "preserve"), "existing")
+		let result = f.run(["--cloud-copies"])
+		assert.notEqual(result.status, 0)
+		assert.match(result.stderr, /requires owner 1001:1001 and mode 0700/)
+		assert.equal(f.owners()[join(f.root, "backups")], "0:0")
+		assert.equal(readFileSync(join(f.root, "backups", "preserve"), "utf8"), "existing")
+		assert.equal(existsSync(join(f.root, "uploads")), false)
+		result = f.run(["--cloud-copies", "--check"], { FIXTURE_SAME_DEVICE: "true" })
+		assert.notEqual(result.status, 0)
+		assert.match(result.stderr, /boot filesystem/)
+	}))
+
 for (const child of ["", "uploads", "postgres", "ocr-models"])
 	test(`rejects a symlink at ${child || "qcas"} without touching its destination`, () =>
 		withFixture(f => {

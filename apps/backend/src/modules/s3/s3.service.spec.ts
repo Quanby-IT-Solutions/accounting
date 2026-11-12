@@ -1,5 +1,5 @@
 import { Logger } from "@nestjs/common"
-import { ConfigService } from "@nestjs/config"
+import type { ConfigService } from "@nestjs/config"
 import { mkdtemp, realpath, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
@@ -31,7 +31,11 @@ describe("S3Service storage facade", () => {
 	beforeEach(async () => {
 		temporary = await mkdtemp(path.join(await realpath(tmpdir()), "accounting-storage-facade-"))
 		jest.clearAllMocks()
-		;(S3Client as jest.Mock).mockImplementation(() => ({ send }))
+		;(S3Client as jest.Mock).mockImplementation(() =>
+			Object.assign(Object.create(jest.requireActual("@aws-sdk/client-s3").S3Client.prototype), {
+				send,
+			})
+		)
 		;(getSignedUrl as jest.Mock).mockResolvedValue("https://signed.example/download")
 		jest.spyOn(Logger.prototype, "log").mockImplementation(() => undefined)
 		jest.spyOn(Logger.prototype, "error").mockImplementation(() => undefined)
@@ -64,10 +68,201 @@ describe("S3Service storage facade", () => {
 		expect((settings.get as jest.Mock).mock.calls.map(([key]) => key)).toEqual([
 			"DEPLOYMENT_MODE",
 			"FILE_STORAGE_MODE",
+			"STORAGE_MIRROR_REQUIRE_LOCAL_COPY",
 			"LOCAL_STORAGE_PATH",
 		])
 		expect(S3Client).not.toHaveBeenCalled()
 		expect(getSignedUrl).not.toHaveBeenCalled()
+	})
+
+	it.each(["", "TRUE", "1", "yes", " false "])(
+		"rejects an ambiguous required-local setting %j",
+		value => {
+			expect(
+				() =>
+					new S3Service(
+						config({ FILE_STORAGE_MODE: "mirror", STORAGE_MIRROR_REQUIRE_LOCAL_COPY: value })
+					)
+			).toThrow("must be true or false")
+			expect(S3Client).not.toHaveBeenCalled()
+		}
+	)
+	it("rejects a required-local policy when mirroring was not enabled", () => {
+		expect(() => new S3Service(config({ STORAGE_MIRROR_REQUIRE_LOCAL_COPY: "true" }))).toThrow(
+			"requires FILE_STORAGE_MODE=mirror"
+		)
+	})
+	it.each([undefined, "false", "true"])(
+		"accepts the explicit mirror local-copy policy %j",
+		value => {
+			const service = new S3Service(
+				config({
+					FILE_STORAGE_MODE: "mirror",
+					...(value === undefined ? {} : { STORAGE_MIRROR_REQUIRE_LOCAL_COPY: value }),
+				})
+			)
+			expect((service as unknown as { requireLocalCopy: boolean }).requireLocalCopy).toBe(
+				value === "true"
+			)
+			expect(S3Client).not.toHaveBeenCalled()
+		}
+	)
+	it("backfills only through the lock-aware mirror engine and rejects cloud-only mode", async () => {
+		const storage = new S3Service(config({ FILE_STORAGE_MODE: "mirror" }))
+		const result = { status: "copied", sha256: "a".repeat(64), size: 9, generation: "generation" }
+		const ensureLocalCopy = jest.fn().mockResolvedValue(result)
+		Object.defineProperty(storage, "mirrorStorage", { value: Promise.resolve({ ensureLocalCopy }) })
+		expect(await storage.backfillLocalFile("companies/a/profile/logo.png", "a".repeat(64))).toBe(
+			result
+		)
+		expect(ensureLocalCopy).toHaveBeenCalledWith("companies/a/profile/logo.png", "a".repeat(64))
+		await expect(new S3Service(config({})).backfillLocalFile("a.png")).rejects.toThrow(
+			"requires FILE_STORAGE_MODE=mirror"
+		)
+		expect(S3Client).not.toHaveBeenCalled()
+	})
+	it("keeps programmatic mirror configuration bound to the supplied database, node and TLS settings", () => {
+		const environment = {
+			FILE_STORAGE_MODE: "mirror",
+			DATABASE_URL: "postgres://test:synthetic@database/app",
+			STORAGE_MIRROR_DATABASE_URL: "postgres://test:synthetic@writer/app",
+			STORAGE_MIRROR_NODE_ID: "test-data-disk",
+			DB_SSL_MODE: "verify-full",
+			DB_SSL_CA: "synthetic-ca",
+			AWS_SECRET_ACCESS_KEY: "excluded-from-manifest-settings",
+		}
+		const service = new S3Service(config(environment))
+		const supplied = (
+			service as unknown as { mirrorEnvironment(): Record<string, string> }
+		).mirrorEnvironment()
+		expect(supplied).toMatchObject({
+			DATABASE_URL: environment.DATABASE_URL,
+			STORAGE_MIRROR_DATABASE_URL: environment.STORAGE_MIRROR_DATABASE_URL,
+			STORAGE_MIRROR_NODE_ID: environment.STORAGE_MIRROR_NODE_ID,
+			DB_SSL_MODE: environment.DB_SSL_MODE,
+			DB_SSL_CA: environment.DB_SSL_CA,
+		})
+		expect(supplied).not.toHaveProperty("AWS_SECRET_ACCESS_KEY")
+		expect(supplied.REALTIME_DATABASE_URL).toBeUndefined()
+	})
+	it("reads legacy metadata through a bounded caller signal without dropping user metadata", async () => {
+		const storage = new S3Service(
+			config({
+				FILE_STORAGE_MODE: "mirror",
+				AWS_REGION: "region",
+				AWS_ACCESS_KEY_ID: "key",
+				AWS_SECRET_ACCESS_KEY: "secret",
+				S3_BUCKET_NAME: "bucket",
+			})
+		)
+		const signal = new AbortController().signal
+		const readMetadata = (
+			storage as unknown as {
+				readLegacyCloudMetadata(key: string, signal: AbortSignal): Promise<unknown>
+			}
+		).readLegacyCloudMetadata.bind(storage)
+		const lastModified = new Date("2026-10-20T10:30:00.000Z")
+		send.mockResolvedValueOnce({
+			ContentLength: 9,
+			Metadata: { originalname: "original.png", uploadedat: "original-time" },
+			LastModified: lastModified,
+		})
+		expect(await readMetadata("companies/a/profile/original.png", signal)).toEqual({
+			size: 9,
+			metadata: { originalname: "original.png", uploadedat: "original-time" },
+			lastModified,
+		})
+		expect(send.mock.calls[0][0].input).toEqual({
+			Bucket: "bucket",
+			Key: "companies/a/profile/original.png",
+		})
+		expect(send.mock.calls[0][1]).toEqual({ abortSignal: signal })
+		send.mockResolvedValueOnce({ Metadata: {} })
+		await expect(readMetadata("companies/a/profile/original.png", signal)).rejects.toThrow(
+			"metadata is incomplete"
+		)
+	})
+	it("lists cloud backup objects in bounded company-scoped pages without exposing unrelated prefixes", async () => {
+		const service = new S3Service(
+			config({
+				FILE_STORAGE_MODE: "mirror",
+				AWS_REGION: "region",
+				AWS_ACCESS_KEY_ID: "key",
+				AWS_SECRET_ACCESS_KEY: "secret",
+				S3_BUCKET_NAME: "bucket",
+			})
+		)
+		send.mockResolvedValueOnce({
+			Contents: [{ Key: "companies/a/profile/logo.png" }],
+			IsTruncated: true,
+			NextContinuationToken: "page-2",
+		})
+		expect(await service.listCloudFilesForBackup("companies/a/")).toEqual({
+			keys: ["companies/a/profile/logo.png"],
+			nextToken: "page-2",
+		})
+		expect(send.mock.calls[0][0].input).toEqual({
+			Bucket: "bucket",
+			Prefix: "companies/a/",
+			MaxKeys: 1000,
+		})
+		expect(send.mock.calls[0][1].abortSignal).toBeInstanceOf(AbortSignal)
+		send.mockResolvedValueOnce({ Contents: [], IsTruncated: false })
+		expect(await service.listCloudFilesForBackup("companies/a/", "page-2")).toEqual({ keys: [] })
+		expect(send.mock.calls[1][0].input.ContinuationToken).toBe("page-2")
+		for (const prefix of [
+			"",
+			"companies/",
+			"companies/a",
+			"companies/a/profile/",
+			"other/a/",
+			"invoices/../",
+			"documents/a/b/",
+		])
+			await expect(service.listCloudFilesForBackup(prefix)).rejects.toThrow("company-scoped")
+		for (const token of ["", "bad\n", "a".repeat(8193)])
+			await expect(service.listCloudFilesForBackup("documents/a/", token)).rejects.toThrow("token")
+		expect(send).toHaveBeenCalledTimes(2)
+	})
+	it("fails closed on an invalid or incomplete cloud backup page", async () => {
+		const service = new S3Service(
+			config({
+				AWS_REGION: "region",
+				AWS_ACCESS_KEY_ID: "key",
+				AWS_SECRET_ACCESS_KEY: "secret",
+				S3_BUCKET_NAME: "bucket",
+			})
+		)
+		send.mockResolvedValueOnce({ Contents: [{ Key: "companies/other/logo.png" }] })
+		await expect(service.listCloudFilesForBackup("companies/a/")).rejects.toThrow("outside")
+		send.mockResolvedValueOnce({ IsTruncated: true, Contents: [] })
+		await expect(service.listCloudFilesForBackup("invoices/a/")).rejects.toThrow("next page")
+	})
+	it("omits only explicit empty S3 folder markers while retaining real empty or unusual objects", async () => {
+		const service = new S3Service(
+			config({
+				AWS_REGION: "region",
+				AWS_ACCESS_KEY_ID: "key",
+				AWS_SECRET_ACCESS_KEY: "secret",
+				S3_BUCKET_NAME: "bucket",
+			})
+		)
+		send.mockResolvedValueOnce({
+			Contents: [
+				{ Key: "companies/a/", Size: 0 },
+				{ Key: "companies/a/profile/", Size: 0 },
+				{ Key: "companies/a/profile/empty.png", Size: 0 },
+				{ Key: "companies/a/nonempty-marker/", Size: 5 },
+				{ Key: "companies/a/unknown-size-marker/" },
+			],
+		})
+		expect(await service.listCloudFilesForBackup("companies/a/")).toEqual({
+			keys: [
+				"companies/a/profile/empty.png",
+				"companies/a/nonempty-marker/",
+				"companies/a/unknown-size-marker/",
+			],
+		})
 	})
 
 	it("returns an authenticated relative local URL and refuses direct PUT URLs", async () => {

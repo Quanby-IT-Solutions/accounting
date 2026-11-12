@@ -45,10 +45,28 @@ function unavailable() {
 
 export interface MirrorStorageOptions {
 	cloudDestinationFingerprint?: () => string
+	/** Read only the legacy object's metadata; the caller still verifies its bytes. */
+	legacyCloudMetadata?: (
+		key: string,
+		signal: AbortSignal
+	) => Promise<{
+		size: number
+		metadata?: Record<string, string>
+		lastModified?: Date
+	}>
+	/** A successful save must include this node's durable local copy. */
+	requireLocalCopy?: boolean
 	timeoutMs?: number
 	retryBaseMs?: number
 	now?: () => Date
 	warn?: (message: string) => void
+}
+
+export type LocalFileBackfillResult = {
+	status: "copied" | "verified" | "deleted"
+	sha256?: string
+	size?: number
+	generation?: string
 }
 
 /** Logical references change only after an immutable copy has actually committed. */
@@ -111,39 +129,224 @@ export class MirrorStorage {
 			"supplier-invoices",
 			contentType === "application/pdf" ? maxStoredFileBytes(key) : MAX_UPLOAD_BYTES
 		)
-		return this.manifest.withKeyLock(key, async store => {
-			const record = await store.begin({
-				generation: randomUUID(),
-				operation: "put",
-				size: bytes.length,
-				sha256: createHash("sha256").update(bytes).digest("hex"),
-				contentType,
-				metadata,
-				companyId: /^(?:companies|invoices)\/([a-zA-Z0-9_-]{1,100})\//.exec(key)?.[1] ?? null,
-			})
-			const object = generationObject(record)
-			const results = await Promise.allSettled(
-				PROVIDERS.map(provider =>
-					this.providerCall(
-						provider,
-						signal => this.providers[provider].put(object, bytes, signal),
-						store
-					)
+		return this.manifest.withKeyLock(key, store =>
+			this.publishPut(store, bytes, key, contentType, metadata)
+		)
+	}
+
+	private async publishPut(
+		store: LockedMirrorManifest,
+		bytes: Buffer,
+		key: string,
+		contentType: string,
+		metadata?: Record<string, string>,
+		requireLocalCopy = this.options.requireLocalCopy === true,
+		beforePublish?: (record: MirrorGeneration) => Promise<void>
+	) {
+		const record = await store.begin({
+			generation: randomUUID(),
+			operation: "put",
+			size: bytes.length,
+			sha256: createHash("sha256").update(bytes).digest("hex"),
+			contentType,
+			metadata,
+			companyId:
+				/^(?:companies|invoices|documents)\/([a-zA-Z0-9_-]{1,100})\//.exec(key)?.[1] ?? null,
+		})
+		const object = generationObject(record)
+		const results = await Promise.allSettled(
+			PROVIDERS.map(provider =>
+				this.providerCall(
+					provider,
+					signal => this.providers[provider].put(object, bytes, signal),
+					store
 				)
 			)
-			let saved = 0
-			for (let index = 0; index < results.length; index++) {
-				if (results[index]!.status !== "fulfilled") continue
-				await store.acknowledge(record.generation, PROVIDERS[index]!)
-				saved++
-			}
-			if (!saved) {
+		)
+		let saved = 0
+		for (let index = 0; index < results.length; index++) {
+			if (results[index]!.status !== "fulfilled") continue
+			await store.acknowledge(record.generation, PROVIDERS[index]!)
+			saved++
+		}
+		if (!saved || (requireLocalCopy && results[0]!.status !== "fulfilled")) {
+			await store.abandon(record.generation)
+			if (saved && requireLocalCopy)
+				throw new ServiceUnavailableException(
+					"The file could not be saved to local storage. Please retry."
+				)
+			throw unavailable()
+		}
+		if (beforePublish) {
+			try {
+				await beforePublish(record)
+			} catch (error) {
 				await store.abandon(record.generation)
-				throw unavailable()
+				throw error
 			}
-			if (saved !== PROVIDERS.length)
-				this.options.warn?.("File saved with one storage copy pending repair")
-			return store.publish(record.generation)
+		}
+		if (saved !== PROVIDERS.length)
+			this.options.warn?.("File saved with one storage copy pending repair")
+		return store.publish(record.generation)
+	}
+
+	private assertBackfillBytes(bytes: Buffer, sha256: string, size = bytes.length) {
+		if (bytes.length !== size || createHash("sha256").update(bytes).digest("hex") !== sha256)
+			throw new Error("The local copy does not match the expected file content")
+	}
+
+	private async legacyCloudEvidence(key: string, size: number, store: LockedMirrorManifest) {
+		if (!this.options.legacyCloudMetadata) return undefined
+		const source = await this.providerCall(
+			"cloud",
+			signal => this.options.legacyCloudMetadata!(key, signal),
+			store
+		)
+		const metadata = source.metadata === undefined ? {} : source.metadata
+		if (
+			source.size !== size ||
+			!Number.isSafeInteger(source.size) ||
+			!metadata ||
+			typeof metadata !== "object" ||
+			Array.isArray(metadata) ||
+			Object.keys(metadata).length > 100 ||
+			Object.entries(metadata).some(
+				([name, value]) => name.length > 1024 || typeof value !== "string" || value.length > 8192
+			) ||
+			Buffer.byteLength(JSON.stringify(metadata)) > 65_536 ||
+			(source.lastModified !== undefined &&
+				(!(source.lastModified instanceof Date) || !Number.isFinite(source.lastModified.getTime())))
+		)
+			throw new Error("Legacy cloud metadata does not match the source file")
+		return {
+			metadata: { ...metadata },
+			lastModified: source.lastModified?.toISOString(),
+			fingerprint: JSON.stringify({
+				size,
+				metadata: Object.entries(metadata).sort(([first], [second]) => first.localeCompare(second)),
+				lastModified: source.lastModified?.toISOString(),
+			}),
+		}
+	}
+
+	/** Operator-only backfill: never overwrite a current version or revive a tombstone. */
+	async ensureLocalCopy(key: string, expectedSha256?: string): Promise<LocalFileBackfillResult> {
+		assertLocalStorageKey(key)
+		if (expectedSha256 !== undefined && !/^[a-f0-9]{64}$/.test(expectedSha256))
+			throw new Error("Invalid expected file checksum")
+		return this.manifest.withKeyLock(key, async store => {
+			const current = await store.current()
+			if (current?.operation === "delete") return { status: "deleted" }
+			const maximum = maxStoredFileBytes(key)
+			if (current) {
+				if (!current.sha256 || (expectedSha256 && current.sha256 !== expectedSha256))
+					throw new Error("The current file differs from the expected file content")
+				if (current.size > maximum) throw new Error("Stored file exceeds the permitted size")
+				const evidence = {
+					sha256: current.sha256,
+					size: current.size,
+					generation: current.generation,
+				}
+				let localVerified = false
+				try {
+					const bytes = await this.providerCall("local", signal =>
+						this.providers.local.get(current, maximum, signal)
+					)
+					this.assertBackfillBytes(bytes, current.sha256, current.size)
+					localVerified = true
+				} catch {
+					// The published immutable cloud generation is the only repair source.
+					// A legacy object can contain an older version of the same logical key.
+				}
+				if (localVerified) {
+					if (!current.localAvailable) await store.acknowledge(current.generation, "local")
+					return { status: "verified", ...evidence }
+				}
+				if (current.localAvailable) await store.markUnavailable(current.generation, "local")
+				const bytes = await this.providerCall(
+					"cloud",
+					signal => this.providers.cloud.get(current, maximum, signal),
+					store
+				)
+				this.assertBackfillBytes(bytes, current.sha256, current.size)
+				await this.providerCall("local", signal =>
+					this.providers.local.put(generationObject(current), bytes, signal)
+				)
+				const localBytes = await this.providerCall("local", signal =>
+					this.providers.local.get(current, maximum, signal)
+				)
+				this.assertBackfillBytes(localBytes, current.sha256, current.size)
+				await store.acknowledge(current.generation, "local")
+				return { status: "copied", ...evidence }
+			}
+
+			const reference: MirrorObjectReference = { key, generation: null }
+			let source: MirrorProvider = "cloud"
+			let bytes: Buffer
+			try {
+				bytes = await this.providerCall(
+					"cloud",
+					signal => this.providers.cloud.get(reference, maximum, signal),
+					store
+				)
+			} catch (error) {
+				// A network/configuration failure is not proof the authoritative legacy
+				// object is absent. Do not import a potentially stale local file then.
+				if (!definitelyMissing(error)) throw error
+				source = "local"
+				bytes = await this.providerCall("local", signal =>
+					this.providers.local.get(reference, maximum, signal)
+				)
+			}
+			const sha256 = createHash("sha256").update(bytes).digest("hex")
+			if (expectedSha256 && expectedSha256 !== sha256)
+				throw new Error("The legacy file differs from the expected file content")
+			const type = detectUploadType(bytes)
+			if (!type) throw new Error("Stored file type is not supported for local backfill")
+			validateUpload(
+				{ buffer: bytes, size: bytes.length, mimetype: type.mime } as Express.Multer.File,
+				"supplier-invoices",
+				type.mime === "application/pdf" ? maximum : MAX_UPLOAD_BYTES
+			)
+			const sourceMetadata =
+				source === "cloud" ? await this.legacyCloudEvidence(key, bytes.length, store) : undefined
+			const metadata = sourceMetadata?.metadata
+			if (
+				metadata &&
+				sourceMetadata.lastModified &&
+				Object.keys(metadata).length < 100 &&
+				!Object.hasOwn(metadata, "qcas-legacy-last-modified")
+			) {
+				const provenance = { ...metadata, "qcas-legacy-last-modified": sourceMetadata.lastModified }
+				if (Buffer.byteLength(JSON.stringify(provenance)) <= 65_536)
+					metadata["qcas-legacy-last-modified"] = sourceMetadata.lastModified
+			}
+			const record = await this.publishPut(
+				store,
+				bytes,
+				key,
+				type.mime,
+				metadata,
+				true,
+				async staged => {
+					const local = await this.providerCall("local", signal =>
+						this.providers.local.get({ key, generation: staged.generation }, maximum, signal)
+					)
+					this.assertBackfillBytes(local, sha256, bytes.length)
+					const unchanged = await this.providerCall(
+						source,
+						signal => this.providers[source].get(reference, maximum, signal),
+						store
+					)
+					this.assertBackfillBytes(unchanged, sha256, bytes.length)
+					if (sourceMetadata) {
+						const finalMetadata = await this.legacyCloudEvidence(key, bytes.length, store)
+						if (finalMetadata?.fingerprint !== sourceMetadata.fingerprint)
+							throw new Error("Legacy cloud metadata changed during local backfill")
+					}
+				}
+			)
+			return { status: "copied", sha256, size: bytes.length, generation: record.generation }
 		})
 	}
 

@@ -26,6 +26,44 @@ For hybrid local/S3 files with the existing remote database, use the separate
 Those profiles have their own mount layout and must not be combined with the
 on-premise/data-disk overlays described here.
 
+## Keep the remote database and save cloud files locally
+
+For an AWS VM that keeps its current remote database and S3 bucket, use the AWS
+hybrid profile, not the on-premise/data-disk overlay. Prepare only its directories:
+
+```sh
+findmnt --mountpoint /data
+sudo sh scripts/prepare-data-disk.sh --cloud-copies
+sh scripts/prepare-data-disk.sh --cloud-copies --check
+```
+
+This mode prepares `/data/qcas/uploads` and `/data/qcas/backups` with owner
+`1001:1001` and mode `0700`. It does not require, create or change a local database
+or OCR directory. Existing directories must already have the correct metadata;
+the helper reports a mismatch without changing ownership, permissions or contents.
+A separate mounted data filesystem is required; an empty `/data` directory on the
+boot filesystem is refused.
+
+`docker-compose.hybrid.aws.yml`, appended after the base and hybrid files, maps
+uploads into the private local file service and backups to `/data/backups` in the
+backend. The AWS setup wrapper checks the actual disk before any Docker command
+and requires local file service readiness. New uploads require a verified local
+copy; cloud repair can continue if S3 is temporarily unavailable. No application
+or authentication database URL is switched to a local database.
+
+Before production automatic restarts, verify the actual mounted volume UUID in
+`/etc/fstab` and install the reviewed Docker mount-ordering drop-in shown below.
+A deployment-time disk check does not run when Docker automatically restarts a
+container; do not rely on a local write acknowledgement alone as proof of the
+intended host disk. The engineer must reconcile the actual mount and existing
+Docker service configuration. The dependency affects every Docker workload on
+the VM.
+
+Follow [AWS hybrid setup and current-data export](hybrid-targets.md). The explicit
+`save-current-data-local.sh` command saves a database recovery archive under
+`/data/qcas/backups/<run-id>` and backfills supported existing files through the
+application storage driver. It does not delete source records or S3 objects.
+
 ## Prepare the host directories during the planned deployment
 
 From `/home/ubuntu/accounting`, after the 100 GB disk is already mounted at `/data`:
@@ -51,8 +89,10 @@ or starting anything when `--data-disk` is used.
 
 Configure `/data` as a persistent mount using the actual disk UUID. Container
 automatic restarts also need mount ordering; they do not invoke the setup wrapper.
-An optional Docker systemd drop-in is prepared at
-`docker/systemd/qcas-data-disk.conf.example`. During the planned deployment:
+A Docker systemd drop-in is prepared at
+`docker/systemd/qcas-data-disk.conf.example`. It is required for the documented
+AWS automatic-restart safeguards; review its host-wide effect during the planned
+deployment:
 
 ```sh
 sudo install -D -m 0644 docker/systemd/qcas-data-disk.conf.example /etc/systemd/system/docker.service.d/qcas-data-disk.conf

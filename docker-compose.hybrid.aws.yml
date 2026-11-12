@@ -1,0 +1,13 @@
+# AWS-only durable local copies. Append AFTER base + hybrid files.
+# This leaves the existing remote database and cloud authentication unchanged.
+# Prepare and verify the mounted disk with prepare-data-disk.sh --cloud-copies.
+services:
+  backend:
+    environment:
+      STORAGE_MIRROR_REQUIRE_LOCAL_COPY: "true"
+    volumes:
+      - type: bind
+        source: /data/qcas/backups
+        target: /data/backups
+        bind:
+          create_host_path: false

@@ -4,11 +4,10 @@ import type {
 	LockedMirrorManifest,
 	MirrorGeneration,
 	MirrorIntentInput,
-	MirrorProvider,
 	StorageMirrorManifest,
 } from "../storage-mirror/mirror-manifest"
 import type { MirrorBlobProvider, MirrorObject, MirrorObjectReference } from "./mirror-provider"
-import { MirrorStorage } from "./mirror-storage"
+import { MirrorStorage, type MirrorStorageOptions } from "./mirror-storage"
 
 const key = "companies/company-a/profile/11111111-1111-4111-8111-111111111111.png"
 const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1])
@@ -164,19 +163,70 @@ class Provider implements MirrorBlobProvider {
 		this.bytes.delete(this.physical(record))
 	}
 }
-function setup() {
+function setup(options: MirrorStorageOptions = {}) {
 	const manifest = new Manifest(),
 		local = new Provider(),
 		cloud = new Provider()
 	const storage = new MirrorStorage(
 		manifest,
 		{ local, cloud },
-		{ timeoutMs: 30, retryBaseMs: 100, cloudDestinationFingerprint: () => "a".repeat(64) }
+		{
+			timeoutMs: 30,
+			retryBaseMs: 100,
+			cloudDestinationFingerprint: () => "a".repeat(64),
+			...options,
+		}
 	)
 	return { manifest, local, cloud, storage }
 }
 
 describe("durable mirrored file operations", () => {
+	it("requires a local acknowledgement before publishing when explicitly configured", async () => {
+		const f = setup({ requireLocalCopy: true })
+		f.local.failWrite = true
+		await expect(f.storage.put(png, key, "image/png")).rejects.toThrow("local storage")
+		expect(f.cloud.puts).toHaveLength(1)
+		expect(await f.manifest.current(key)).toBeNull()
+		expect([...f.manifest.records.values()][0]!.status).toBe("abandoned")
+		expect(await f.manifest.dueRepairs(10)).toEqual([])
+	})
+	it("retains an existing version when a required local replacement fails", async () => {
+		const f = setup({ requireLocalCopy: true })
+		const previous = await f.storage.put(png, key, "image/png")
+		f.local.failWrite = true
+		await expect(
+			f.storage.put(Buffer.concat([png, Buffer.from("new")]), key, "image/png")
+		).rejects.toMatchObject({ status: 503 })
+		expect((await f.manifest.current(key))!.generation).toBe(previous.generation)
+		expect(await f.storage.getFile(key, 100)).toEqual(png)
+	})
+	it("still publishes a required local copy when S3 is unavailable and queues cloud repair", async () => {
+		const f = setup({ requireLocalCopy: true })
+		f.cloud.failWrite = true
+		expect(await f.storage.put(png, key, "image/png")).toMatchObject({
+			localAvailable: true,
+			cloudAvailable: false,
+		})
+		expect(await f.manifest.dueRepairs(10)).toHaveLength(1)
+	})
+	it("does not publish a required local write which acknowledges only after its timeout", async () => {
+		const f = setup({ requireLocalCopy: true })
+		let finish: (() => void) | undefined
+		jest.spyOn(f.local, "put").mockImplementationOnce(
+			async (record, bytes) =>
+				new Promise<void>(resolve => {
+					finish = () => {
+						f.local.bytes.set(`${record.generation}/${record.key}`, Buffer.from(bytes))
+						resolve()
+					}
+				})
+		)
+		await expect(f.storage.put(png, key, "image/png")).rejects.toThrow("local storage")
+		finish!()
+		await Promise.resolve()
+		expect(await f.manifest.current(key)).toBeNull()
+		expect(await f.manifest.dueRepairs(10)).toEqual([])
+	})
 	it.each(["local", "cloud"] as const)(
 		"succeeds when %s is unavailable and repairs after restart",
 		async failed => {
@@ -615,5 +665,263 @@ describe("durable mirrored file operations", () => {
 			await expect(f.storage.getFile(key, 100)).rejects.toMatchObject({ status: 503 })
 			expect((await f.manifest.current(key))!.cloudAvailable).toBe(false)
 		}
+	})
+})
+
+describe("operator local file backfill", () => {
+	const checksum = (bytes = png) => createHash("sha256").update(bytes).digest("hex")
+	it("retains legacy S3 user metadata and modification provenance in the local generation", async () => {
+		const lastModified = new Date("2026-10-20T10:30:00.000Z")
+		const metadata = { originalName: "original-logo.png", uploadedAt: "2026-10-20T10:00:00.000Z" }
+		const legacyCloudMetadata = jest.fn(async (_key: string, signal: AbortSignal) => {
+			expect(signal).toBeInstanceOf(AbortSignal)
+			expect(f.manifest.locks.has(key)).toBe(true)
+			return { size: png.length, metadata, lastModified }
+		})
+		const f = setup({ legacyCloudMetadata })
+		f.cloud.bytes.set(`legacy/${key}`, png)
+		await f.storage.ensureLocalCopy(key)
+		expect(legacyCloudMetadata).toHaveBeenCalledTimes(2)
+		expect(await f.manifest.current(key)).toMatchObject({
+			metadata: { ...metadata, "qcas-legacy-last-modified": lastModified.toISOString() },
+		})
+		expect(f.local.puts[0]?.metadata).toEqual({
+			...metadata,
+			"qcas-legacy-last-modified": lastModified.toISOString(),
+		})
+		expect(metadata).not.toHaveProperty("qcas-legacy-last-modified")
+	})
+	it("does not replace already preserved generation metadata with legacy S3 metadata", async () => {
+		const legacyCloudMetadata = jest.fn()
+		const f = setup({ legacyCloudMetadata })
+		await f.storage.put(png, key, "image/png", { originalName: "current.png" })
+		await f.storage.ensureLocalCopy(key)
+		expect(legacyCloudMetadata).not.toHaveBeenCalled()
+		expect((await f.manifest.current(key))?.metadata).toEqual({ originalName: "current.png" })
+	})
+	it("fails before importing if the S3 metadata request is unavailable", async () => {
+		const f = setup({
+			legacyCloudMetadata: async () => {
+				throw new Error("Metadata unavailable")
+			},
+		})
+		f.cloud.bytes.set(`legacy/${key}`, png)
+		await expect(f.storage.ensureLocalCopy(key)).rejects.toThrow("Metadata unavailable")
+		expect(f.manifest.records.size).toBe(0)
+		expect(f.local.puts).toEqual([])
+		expect(f.cloud.bytes.get(`legacy/${key}`)).toEqual(png)
+	})
+	it.each([
+		{ size: png.length + 1, metadata: { originalName: "wrong-size.png" } },
+		{ size: png.length, metadata: { invalid: 12 } },
+		{ size: png.length, metadata: null },
+		{ size: png.length, metadata: { name: "a".repeat(8193) } },
+		{ size: png.length, metadata: {}, lastModified: new Date(NaN) },
+	])("rejects inconsistent or invalid legacy metadata without copying: %j", async source => {
+		const f = setup({ legacyCloudMetadata: async () => source as never })
+		f.cloud.bytes.set(`legacy/${key}`, png)
+		await expect(f.storage.ensureLocalCopy(key)).rejects.toThrow("metadata")
+		expect(f.manifest.records.size).toBe(0)
+		expect(f.local.puts).toEqual([])
+	})
+	it("rejects a metadata-only source change during copying before publication", async () => {
+		const legacyCloudMetadata = jest
+			.fn()
+			.mockResolvedValueOnce({ size: png.length, metadata: { originalName: "first.png" } })
+			.mockResolvedValueOnce({ size: png.length, metadata: { originalName: "changed.png" } })
+		const f = setup({ legacyCloudMetadata })
+		f.cloud.bytes.set(`legacy/${key}`, png)
+		await expect(f.storage.ensureLocalCopy(key)).rejects.toThrow("metadata changed")
+		expect(await f.manifest.current(key)).toBeNull()
+		expect([...f.manifest.records.values()][0]?.status).toBe("abandoned")
+		expect(f.cloud.bytes.get(`legacy/${key}`)).toEqual(png)
+	})
+	it("preserves reserved-looking user metadata and the complete allowed metadata budget", async () => {
+		const metadata = Object.fromEntries(
+			Array.from({ length: 99 }, (_, index) => [`item-${index}`, String(index)])
+		)
+		metadata["qcas-legacy-last-modified"] = "User's original value"
+		const lastModified = new Date("2026-10-20T10:30:00.000Z")
+		const f = setup({
+			legacyCloudMetadata: async () => ({ size: png.length, metadata, lastModified }),
+		})
+		f.cloud.bytes.set(`legacy/${key}`, png)
+		await f.storage.ensureLocalCopy(key)
+		expect((await f.manifest.current(key))?.metadata).toEqual(metadata)
+	})
+	it("imports a legacy cloud object under its key lock without changing or deleting its original", async () => {
+		const f = setup()
+		f.cloud.bytes.set(`legacy/${key}`, png)
+		const get = f.cloud.get.bind(f.cloud)
+		jest.spyOn(f.cloud, "get").mockImplementation(async (...args) => {
+			expect(f.manifest.locks.has(key)).toBe(true)
+			return get(...args)
+		})
+		const result = await f.storage.ensureLocalCopy(key, checksum())
+		expect(result).toEqual({
+			status: "copied",
+			sha256: checksum(),
+			size: png.length,
+			generation: expect.any(String),
+		})
+		expect(await f.manifest.current(key)).toMatchObject({
+			generation: result.generation,
+			localAvailable: true,
+			cloudAvailable: true,
+			companyId: "company-a",
+		})
+		expect(f.local.bytes.get(`${result.generation}/${key}`)).toEqual(png)
+		expect(f.cloud.bytes.get(`legacy/${key}`)).toEqual(png)
+		expect(f.cloud.deletes).toEqual([])
+		expect(f.local.deletes).toEqual([])
+		expect(f.cloud.gets.filter(reference => reference.generation === null)).toHaveLength(2)
+	})
+	it("verifies an existing local generation idempotently without replacing its pointer or cloud copy", async () => {
+		const f = setup()
+		const current = await f.storage.put(png, key, "image/png")
+		f.local.puts = []
+		f.cloud.puts = []
+		f.cloud.gets = []
+		for (let run = 0; run < 2; run++) {
+			expect(await f.storage.ensureLocalCopy(key, checksum())).toEqual({
+				status: "verified",
+				sha256: checksum(),
+				size: png.length,
+				generation: current.generation,
+			})
+		}
+		expect(f.local.puts).toEqual([])
+		expect(f.cloud.puts).toEqual([])
+		expect(f.cloud.gets).toEqual([])
+		expect(f.manifest.records.size).toBe(1)
+	})
+	it("repairs only the current generation, never a stale logical cloud object", async () => {
+		const f = setup()
+		const current = await f.storage.put(png, key, "image/png")
+		f.local.bytes.clear()
+		f.cloud.bytes.set(`legacy/${key}`, Buffer.concat([png, Buffer.from("old")]))
+		f.cloud.gets = []
+		expect(await f.storage.ensureLocalCopy(key)).toMatchObject({
+			status: "copied",
+			generation: current.generation,
+			sha256: checksum(),
+		})
+		expect(f.local.bytes.get(`${current.generation}/${key}`)).toEqual(png)
+		expect(f.cloud.gets).toEqual([expect.objectContaining({ generation: current.generation })])
+		expect(f.manifest.records.size).toBe(1)
+	})
+	it("repairs corrupt local bytes and acknowledges only after verifying the replacement", async () => {
+		const f = setup()
+		const current = await f.storage.put(png, key, "image/png")
+		f.local.bytes.set(`${current.generation}/${key}`, Buffer.from("corrupt"))
+		expect(await f.storage.ensureLocalCopy(key)).toMatchObject({ status: "copied" })
+		expect(f.local.bytes.get(`${current.generation}/${key}`)).toEqual(png)
+		expect((await f.manifest.current(key))!.localAvailable).toBe(true)
+	})
+	it("does not acknowledge a local provider that reports success but stores different bytes", async () => {
+		const f = setup()
+		const current = await f.storage.put(png, key, "image/png")
+		f.local.bytes.clear()
+		jest.spyOn(f.local, "put").mockResolvedValue(undefined)
+		await expect(f.storage.ensureLocalCopy(key)).rejects.toThrow()
+		expect((await f.manifest.current(key))!.localAvailable).toBe(false)
+		expect((await f.manifest.current(key))!.generation).toBe(current.generation)
+	})
+	it("does not import stale originals over a current generation when its cloud source is unavailable", async () => {
+		const f = setup()
+		const current = await f.storage.put(png, key, "image/png")
+		f.local.bytes.clear()
+		f.cloud.bytes.delete(`${current.generation}/${key}`)
+		f.cloud.bytes.set(`legacy/${key}`, png)
+		await expect(f.storage.ensureLocalCopy(key)).rejects.toMatchObject({ name: "NotFound" })
+		expect(f.manifest.records.size).toBe(1)
+		expect((await f.manifest.current(key))!.generation).toBe(current.generation)
+	})
+	it("never resurrects a tombstoned key even if legacy S3 bytes still exist", async () => {
+		const f = setup()
+		await f.storage.deleteFile(key)
+		f.cloud.bytes.set(`legacy/${key}`, png)
+		f.cloud.gets = []
+		f.local.gets = []
+		expect(await f.storage.ensureLocalCopy(key, checksum())).toEqual({ status: "deleted" })
+		expect(f.cloud.gets).toEqual([])
+		expect(f.local.gets).toEqual([])
+		expect((await f.manifest.current(key))!.operation).toBe("delete")
+	})
+	it("does not publish an imported file when its mandatory local copy fails", async () => {
+		const f = setup()
+		f.cloud.bytes.set(`legacy/${key}`, png)
+		f.local.failWrite = true
+		await expect(f.storage.ensureLocalCopy(key)).rejects.toThrow("local storage")
+		expect(await f.manifest.current(key)).toBeNull()
+		expect(f.cloud.bytes.get(`legacy/${key}`)).toEqual(png)
+	})
+	it("rejects a changed legacy source before publication and retains both original and prior pointers", async () => {
+		const f = setup()
+		f.cloud.bytes.set(`legacy/${key}`, png)
+		const put = f.local.put.bind(f.local)
+		jest.spyOn(f.local, "put").mockImplementation(async (...args) => {
+			await put(...args)
+			f.cloud.bytes.set(`legacy/${key}`, Buffer.concat([png, Buffer.from("new")]))
+		})
+		await expect(f.storage.ensureLocalCopy(key)).rejects.toThrow("expected file content")
+		expect(await f.manifest.current(key)).toBeNull()
+		expect([...f.manifest.records.values()][0]!.status).toBe("abandoned")
+		expect(f.cloud.deletes).toEqual([])
+	})
+	it("fails on an unreachable legacy cloud source instead of adopting an uncertain local version", async () => {
+		const f = setup()
+		f.cloud.failRead = true
+		f.local.bytes.set(`legacy/${key}`, png)
+		await expect(f.storage.ensureLocalCopy(key)).rejects.toThrow("offline")
+		expect(f.local.gets).toEqual([])
+		expect(f.manifest.records.size).toBe(0)
+	})
+	it("imports local-only legacy bytes only when the cloud confirms the original is absent", async () => {
+		const f = setup()
+		f.local.bytes.set(`legacy/${key}`, png)
+		expect(await f.storage.ensureLocalCopy(key)).toMatchObject({
+			status: "copied",
+			sha256: checksum(),
+		})
+		expect(f.local.bytes.get(`legacy/${key}`)).toEqual(png)
+	})
+	it.each(["bad", "A".repeat(64), ""])(
+		"rejects malformed expected checksum %j before I/O",
+		async expected => {
+			const f = setup()
+			await expect(f.storage.ensureLocalCopy(key, expected)).rejects.toThrow("checksum")
+			expect(f.cloud.gets).toEqual([])
+			expect(f.local.gets).toEqual([])
+			expect(f.manifest.records.size).toBe(0)
+		}
+	)
+	it("checks current and legacy checksums before copying or changing metadata", async () => {
+		const f = setup()
+		f.cloud.bytes.set(`legacy/${key}`, png)
+		await expect(f.storage.ensureLocalCopy(key, "a".repeat(64))).rejects.toThrow("expected file")
+		expect(f.manifest.records.size).toBe(0)
+		const current = await f.storage.put(png, key, "image/png")
+		const count = f.local.puts.length
+		await expect(f.storage.ensureLocalCopy(key, "a".repeat(64))).rejects.toThrow("expected file")
+		expect(f.local.puts).toHaveLength(count)
+		expect((await f.manifest.current(key))!.generation).toBe(current.generation)
+	})
+	it.each([Buffer.from("unsupported data"), Buffer.from("%PDF-1.7 /JavaScript(x)")])(
+		"reports unsupported historical content without replacing the original",
+		async bytes => {
+			const f = setup()
+			f.cloud.bytes.set(`legacy/${key}`, bytes)
+			await expect(f.storage.ensureLocalCopy(key)).rejects.toThrow()
+			expect(f.manifest.records.size).toBe(0)
+			expect(f.cloud.bytes.get(`legacy/${key}`)).toEqual(bytes)
+		}
+	)
+	it("includes the company identity for generated transaction-document archive keys", async () => {
+		const f = setup()
+		const documentKey = "documents/company-a/1/invoice/11111111-1111-4111-8111-111111111111.pdf"
+		f.cloud.bytes.set(`legacy/${documentKey}`, Buffer.from("%PDF-1.7\n"))
+		await f.storage.ensureLocalCopy(documentKey)
+		expect(await f.manifest.current(documentKey)).toMatchObject({ companyId: "company-a" })
 	})
 })
