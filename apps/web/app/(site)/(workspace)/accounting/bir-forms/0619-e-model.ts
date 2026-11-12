@@ -31,6 +31,7 @@ export type Bir0619EFormData = {
 	surcharge: string
 	interest: string
 	compromise: string
+	willfulNeglectOrFraud: boolean
 	individualSignatoryName: string
 	individualTitle: string
 	individualTin: string
@@ -84,6 +85,7 @@ export function createBlankBir0619EForm(): Bir0619EFormData {
 		surcharge: "",
 		interest: "",
 		compromise: "",
+		willfulNeglectOrFraud: false,
 		individualSignatoryName: "",
 		individualTitle: "",
 		individualTin: "",
@@ -157,6 +159,70 @@ export function monthOfLabel(data: Bir0619EFormData) {
 	return match ? `${match[2]}/${match[1]}` : data.monthOf
 }
 
+/** Splits the form's YYYY-MM month into the backend preview's year/period input. */
+export function previewInputFromMonthOf(
+	monthOf: string,
+	willfulNeglectOrFraud = false,
+	dueDate = ""
+) {
+	const match = monthOf.match(/^(\d{4})-(\d{2})$/)
+	const year = Number(match?.[1])
+	const period = match?.[2]
+	if (!period || !Number.isFinite(year)) return null
+	return {
+		formType: "0619E" as const,
+		taxableYear: year,
+		taxablePeriod: period,
+		willfulNeglectOrFraud,
+		// Forward the entered intended filing/payment date when it is a valid date;
+		// an empty/invalid value is omitted so the backend falls back to today.
+		dueDate: /^\d{4}-\d{2}-\d{2}$/.test(dueDate) ? dueDate : undefined,
+	}
+}
+
+export type Bir0619EPreviewAmounts = {
+	amendedForm: YesNo
+	taxesWithheld: YesNo
+	amountOfRemittance: number | null
+	compromise: number | null
+	surcharge: number | null
+	interest: number | null
+}
+
+function amountField(value: number | null) {
+	return value === null ? "" : value.toFixed(2)
+}
+
+/** Copies the preview's computed amounts into the editable form fields. */
+export function applyPreviewAmounts(
+	data: Bir0619EFormData,
+	amounts: Bir0619EPreviewAmounts
+): Bir0619EFormData {
+	const { amendedForm, taxesWithheld } = amounts
+	const amountOfRemittance = amountField(amounts.amountOfRemittance)
+	const compromise = amountField(amounts.compromise)
+	const surcharge = amountField(amounts.surcharge)
+	const interest = amountField(amounts.interest)
+	if (
+		data.amendedForm === amendedForm &&
+		data.taxesWithheld === taxesWithheld &&
+		data.amountOfRemittance === amountOfRemittance &&
+		data.compromise === compromise &&
+		data.surcharge === surcharge &&
+		data.interest === interest
+	)
+		return data
+	return {
+		...data,
+		amendedForm,
+		taxesWithheld,
+		amountOfRemittance,
+		compromise,
+		surcharge,
+		interest,
+	}
+}
+
 export function validateBir0619EForm(data: Bir0619EFormData): Bir0619EValidationErrors {
 	const errors: Bir0619EValidationErrors = {}
 	if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(data.monthOf)) {
@@ -164,6 +230,12 @@ export function validateBir0619EForm(data: Bir0619EFormData): Bir0619EValidation
 	}
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(data.dueDate)) {
 		errors.dueDate = "Choose a valid due date."
+	} else if (/^\d{4}-(0[1-9]|1[0-2])$/.test(data.monthOf)) {
+		const monthMatch = data.monthOf.match(/^(\d{4})-(\d{2})$/)
+		const periodStart = `${monthMatch![1]}-${monthMatch![2]}-01`
+		if (data.dueDate < periodStart) {
+			errors.dueDate = "Due date cannot be before the selected month."
+		}
 	}
 	if (data.tin && !/^(?:\d{9}|\d{12}|\d{14})$/.test(data.tin)) {
 		errors.tin = "Enter a 9-digit TIN with an optional 3- or 5-digit branch code."

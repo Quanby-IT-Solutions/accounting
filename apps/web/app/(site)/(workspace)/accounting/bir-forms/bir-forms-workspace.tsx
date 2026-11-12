@@ -21,6 +21,7 @@ import {
 	getBirFormCatalogEntry,
 	type BirFormSlug,
 } from "@/features/accounting-fmis/bir-form-catalog"
+import { use0619EPreviewQuery } from "@/features/bir-compliance/api/use-bir-compliance"
 import { useBirFormWorkspace } from "@/features/bir-compliance/api/use-bir-form-workspace"
 import {
 	birFormFilingPeriod,
@@ -45,10 +46,12 @@ import {
 } from "./0605-pdf"
 import { Bir0619EFormModal } from "./0619-e-form-modal"
 import {
+	applyPreviewAmounts,
 	calculateTotalRemittance,
 	createBlankBir0619EForm,
 	formatMoney as format0619EMoney,
 	monthOfLabel,
+	previewInputFromMonthOf,
 	validateBir0619EForm,
 	type Bir0619EFormData,
 } from "./0619-e-model"
@@ -514,6 +517,37 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	const [template0619EBytes, setTemplate0619EBytes] = useState<ArrayBuffer | null>(null)
 	const [preview0619ESource, setPreview0619ESource] = useState(BIR_0619_E_TEMPLATE_URL)
 	const [preview0619EError, setPreview0619EError] = useState<string | null>(null)
+	const previewInput0619E = previewInputFromMonthOf(
+		form0619E.monthOf,
+		form0619E.willfulNeglectOrFraud,
+		form0619E.dueDate
+	)
+	const dueDate0619EReady = /^\d{4}-\d{2}-\d{2}$/.test(form0619E.dueDate)
+	const penaltyPreview0619E = use0619EPreviewQuery(
+		previewInput0619E,
+		is0619EOpen && dueDate0619EReady
+	)
+	// Only the period fields stay active until the preview request settles.
+	const inputsLocked0619E =
+		is0619EOpen &&
+		!editing0619ERecordId &&
+		!penaltyPreview0619E.isSuccess &&
+		!penaltyPreview0619E.isError
+
+	useEffect(() => {
+		const preview = penaltyPreview0619E.data
+		if (!is0619EOpen || !preview) return
+		setForm0619E(current =>
+			applyPreviewAmounts(current, {
+				amendedForm: preview.isAmended ? "yes" : "no",
+				taxesWithheld: preview.summary.totalTaxWithheld > 0 ? "yes" : "no",
+				amountOfRemittance: preview.summary.line14_totalTaxWithheld,
+				compromise: preview.compromise,
+				surcharge: preview.surcharge,
+				interest: preview.interest,
+			})
+		)
+	}, [penaltyPreview0619E.data, is0619EOpen, editing0619ERecordId])
 	const [form0619F, setForm0619F] = useState<Bir0619FFormData>(() => createBlankBir0619FForm())
 	const records0619F: Bir0619FRecord[] = savedRecords("0619-F", createBlankBir0619FForm)
 	const [is0619FOpen, setIs0619FOpen] = useState(false)
@@ -3409,6 +3443,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					open={is0619EOpen}
 					editing={Boolean(editing0619ERecordId)}
 					form={form0619E}
+					inputsLocked={inputsLocked0619E}
 					onFormChange={setForm0619E}
 					onOpenChange={close0619EForm}
 					onSave={save0619ERecord}

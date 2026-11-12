@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useRef, useState, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react"
 
 import { Button } from "@/core/components/ui/button"
 import {
@@ -36,6 +36,9 @@ import {
 } from "./0619-e-model"
 import { BIR_0619_E_TEMPLATE_URL } from "./0619-e-pdf"
 
+/** Locks every control except the period fields until the preview request settles. */
+const LockedContext = createContext(false)
+
 type Bir0619EFormModalProps = {
 	open: boolean
 	editing: boolean
@@ -47,6 +50,7 @@ type Bir0619EFormModalProps = {
 	isGenerating: boolean
 	isSaving?: boolean
 	readOnly?: boolean
+	inputsLocked?: boolean
 	previewSource: string
 	previewError: string | null
 }
@@ -60,6 +64,8 @@ type TextControlProps = {
 	inputMode?: "decimal" | "email" | "numeric" | "text" | "tel"
 	placeholder?: string
 	readOnly?: boolean
+	ignoreLock?: boolean
+	disabled?: boolean
 	type?: "date" | "email" | "month" | "text"
 	maxLength?: number
 }
@@ -74,8 +80,11 @@ function TextControl({
 	maxLength,
 	placeholder,
 	readOnly,
+	ignoreLock,
+	disabled: disabledProp = false,
 	type = "text",
 }: TextControlProps) {
+	const locked = useContext(LockedContext)
 	const errorId = `${id}-error`
 	return (
 		<div className="space-y-1.5">
@@ -89,6 +98,7 @@ function TextControl({
 				onChange={event => onChange?.(event.target.value)}
 				placeholder={placeholder}
 				readOnly={readOnly}
+				disabled={(locked && !ignoreLock) || disabledProp}
 				aria-invalid={Boolean(error)}
 				aria-describedby={error ? errorId : undefined}
 				className={readOnly ? "bg-muted/50 font-medium" : undefined}
@@ -113,10 +123,12 @@ function Choice({
 	checked: boolean
 	onChange: (checked: boolean) => void
 }) {
+	const locked = useContext(LockedContext)
 	return (
 		<label htmlFor={id} className="flex items-start gap-2 text-sm leading-5">
 			<Checkbox
 				id={id}
+				disabled={locked}
 				aria-label={label}
 				checked={checked}
 				onCheckedChange={value => onChange(value === true)}
@@ -168,6 +180,7 @@ export function Bir0619EFormModal({
 	isGenerating,
 	isSaving = false,
 	readOnly = false,
+	inputsLocked = false,
 	previewSource,
 	previewError,
 }: Bir0619EFormModalProps) {
@@ -175,6 +188,9 @@ export function Bir0619EFormModal({
 	const initialFocusRef = useRef<HTMLSpanElement>(null)
 	const scrollAreaRef = useRef<HTMLDivElement>(null)
 	const errors = validateBir0619EForm(form)
+	// Fields below "For the Month of" stay locked until a valid month is entered,
+	// so downstream inputs (and preview triggers) can't fire on a half-filled form.
+	const monthValid = /^\d{4}-(0[1-9]|1[0-2])$/.test(form.monthOf)
 	const netRemittance = calculateNetRemittance(form)
 	const totalPenalties = calculateTotalPenalties(form)
 	const totalRemittance = calculateTotalRemittance(form)
@@ -253,7 +269,8 @@ export function Bir0619EFormModal({
 											This saved return is read-only.
 										</p>
 									) : null}
-									<fieldset disabled={readOnly || isSaving} className="min-w-0 space-y-6">
+									<LockedContext.Provider value={inputsLocked || !monthValid}>
+											<fieldset disabled={readOnly || isSaving} className="min-w-0 space-y-6">
 										<Section title="Return Details">
 											<div data-bir-0619-e-fields-grid className="grid gap-3 sm:grid-cols-2">
 												<TextControl
@@ -262,6 +279,7 @@ export function Bir0619EFormModal({
 													type="month"
 													value={form.monthOf}
 													onChange={value => setField("monthOf", value)}
+													ignoreLock
 													error={errors.monthOf}
 												/>
 												<TextControl
@@ -270,6 +288,8 @@ export function Bir0619EFormModal({
 													type="date"
 													value={form.dueDate}
 													onChange={value => setField("dueDate", value)}
+													ignoreLock
+													disabled={!monthValid}
 													error={errors.dueDate}
 												/>
 												<ChoiceGroup legend="Amended Form?">
@@ -448,6 +468,17 @@ export function Bir0619EFormModal({
 													value={formatMoney(netRemittance)}
 													readOnly
 												/>
+												<div className="sm:col-span-2 space-y-1">
+													<Choice
+														id="bir-0619-e-willful-neglect"
+														label="Willful Neglect or Fraud (per BIR finding/assessment)"
+														checked={form.willfulNeglectOrFraud}
+														onChange={checked => setField("willfulNeglectOrFraud", checked)}
+													/>
+													<p className="text-xs text-muted-foreground">
+														Check only if the BIR has issued a finding of willful neglect or fraud for this return. Applies a 50% surcharge.
+													</p>
+												</div>
 												<TextControl
 													id="bir-0619-e-surcharge"
 													label="Surcharge"
@@ -712,6 +743,7 @@ export function Bir0619EFormModal({
 													</Label>
 													<Textarea
 														id="bir-0619-e-machine-validation"
+														disabled={inputsLocked || !monthValid}
 														value={form.machineValidationDetails}
 														onChange={event =>
 															setField("machineValidationDetails", event.target.value.slice(0, 500))
@@ -722,7 +754,8 @@ export function Bir0619EFormModal({
 												</div>
 											</div>
 										</Section>
-									</fieldset>
+											</fieldset>
+										</LockedContext.Provider>
 								</CardContent>
 							</Card>
 

@@ -18,6 +18,33 @@ export function use2550QPreviewQuery(
 	return useQuery(orpc.birReports.preview2550Q.queryOptions({ input, enabled, staleTime: 15_000 }))
 }
 
+export type Bir0619EPreview = V1Outputs["birForms"]["preview0619E"]
+
+// Never fetched; it keeps the query options typed while the period is still empty.
+const PLACEHOLDER_0619E_INPUT: V1Inputs["birForms"]["preview0619E"] = {
+	formType: "0619E",
+	taxableYear: 2000,
+	taxablePeriod: "01",
+}
+
+export function use0619EPreviewQuery(
+	input: V1Inputs["birForms"]["preview0619E"] | null,
+	enabled = true
+) {
+	const { session, isLoading } = useAuth()
+	const actorId = session?.user?.id
+	const options = orpc.birForms.preview0619E.queryOptions({
+		input: input ?? PLACEHOLDER_0619E_INPUT,
+		enabled: enabled && Boolean(input) && !isLoading && Boolean(actorId),
+		staleTime: 15_000,
+	})
+	return useQuery({
+		...options,
+		// Penalty figures must never leak across signed-in accounts on this device.
+		queryKey: [...options.queryKey, { actorId: actorId ?? null }],
+	})
+}
+
 export function useBirReportsQuery(input?: V1Inputs["birReports"]["list"], enabled = true) {
 	const { session, isLoading } = useAuth()
 	const actorId = session?.user?.id
