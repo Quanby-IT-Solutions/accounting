@@ -58,6 +58,8 @@ function fixture({
 	homeCompanyId = "home",
 	fail = false,
 	canEnter = true,
+	canDelete = canManage,
+	request,
 	creationScope,
 } = {}) {
 	const slots = []
@@ -76,7 +78,7 @@ function fixture({
 			canManage,
 			creationScope,
 			firm: { id: "home", name: "Firm", enabled: true },
-			workspaces: homeCompanyId ? [home, { ...client, canEnter }] : [],
+			workspaces: homeCompanyId ? [{ ...home }, { ...client, canEnter, canDelete }] : [],
 			staff: [{ id: "staff-a", name: "Staff A", email: "staff@example.test" }],
 		},
 		isLoading: false,
@@ -144,6 +146,7 @@ function fixture({
 		"../api/client-workspaces": {
 			clientWorkspaceRequest: async (path, options) => {
 				calls.push({ path, options })
+				if (request) return request(path, options)
 				if (fail) throw new Error("Client name already exists.")
 				return { companyId: "new-client" }
 			},
@@ -198,6 +201,12 @@ function fixture({
 		},
 		button(name, within = tree) {
 			return elements(within, node => node.type === "Button" && text(node) === name)[0]
+		},
+		dialog(title) {
+			return elements(
+				tree,
+				node => node.type === "Dialog" && node.props.open && text(node).includes(title)
+			)[0]
 		},
 		change(id, value) {
 			const field = elements(tree, node => node.props.id === id)[0]
@@ -418,4 +427,195 @@ test("standalone and older directory responses do not promise exclusive creator 
 		if (creationScope === "standalone")
 			assert.match(text(f.tree), /You receive administrator access/)
 	}
+})
+
+test("delete controls require the exact server capability and never appear on the home workspace", () => {
+	for (const capability of [false, undefined, null, "true"]) {
+		const f = fixture()
+		f.context.directory.workspaces[1].canDelete = capability
+		f.context.directory.workspaces[0].canDelete = true
+		f.render()
+		assert.equal(f.button("Delete client", f.row("Client B")), undefined)
+		assert.equal(f.button("Delete client", f.row("Accounting Firm")), undefined)
+		assert.equal(f.calls.length, 0)
+	}
+})
+
+test("verified legacy client deletion does not depend on staff-management permission", () => {
+	const f = fixture({ canManage: false, canDelete: true })
+	f.context.directory.workspaces[1].canManage = false
+	f.render()
+	assert.ok(f.button("Delete client", f.row("Client B")))
+	assert.equal(f.button("Staff access", f.row("Client B")), undefined)
+	assert.equal(f.button("Archive", f.row("Client B")), undefined)
+	assert.equal(f.calls.length, 0)
+})
+
+test("delete opens an explicit confirmation dialog and cancelling sends no request", () => {
+	const f = fixture()
+	f.render()
+	f.button("Delete client", f.row("Client B")).props.onClick()
+	f.render()
+	const dialog = f.dialog("Delete client workspace?")
+	assert.ok(dialog)
+	assert.match(text(dialog), /Client B/)
+	assert.match(text(dialog), /accounting records.*retain|retain.*accounting records/i)
+	assert.equal(f.calls.length, 0)
+	assert.equal(f.button("Delete client", dialog).props.disabled, true)
+	f.button("Cancel", dialog).props.onClick()
+	f.render()
+	assert.equal(f.dialog("Delete client workspace?"), undefined)
+	assert.equal(f.calls.length, 0)
+	assert.equal(f.reloads, 0)
+	assert.deepEqual(f.switches, [])
+})
+
+test("delete requires the exact client name and sends only its trimmed confirmation", async () => {
+	const f = fixture()
+	f.context.directory.workspaces[1].id = "client-name_1"
+	f.render()
+	f.button("Delete client", f.row("Client B")).props.onClick()
+	f.render()
+	for (const value of ["", "Client", "client b", "Different Client"]) {
+		f.change("delete-client-name", value)
+		const confirm = f.button("Delete client", f.dialog("Delete client workspace?"))
+		assert.equal(confirm.props.disabled, true)
+		confirm.props.onClick()
+		await settle()
+		assert.equal(f.calls.length, 0)
+	}
+	f.change("delete-client-name", "  Client B  ")
+	const confirm = f.button("Delete client", f.dialog("Delete client workspace?"))
+	assert.equal(confirm.props.disabled, false)
+	confirm.props.onClick()
+	await settle()
+	f.render()
+	assert.equal(f.calls.length, 1)
+	assert.equal(f.calls[0].path, "/client-name_1")
+	assert.deepEqual(JSON.parse(JSON.stringify(f.calls[0].options)), {
+		method: "DELETE",
+		body: { confirmationName: "Client B" },
+	})
+	assert.equal(f.reloads, 1)
+	assert.equal(f.dialog("Delete client workspace?"), undefined)
+	assert.match(text(f.tree), /Client workspace deleted\. Its accounting records are retained\./)
+	assert.deepEqual(f.switches, [])
+})
+
+test("delete blocks the selected client and workspace switches", () => {
+	for (const currentField of ["identity", "directory"]) {
+		const f = fixture()
+		if (currentField === "identity") f.context.identity.companyId = "client-b"
+		else f.context.directory.activeCompanyId = "client-b"
+		f.render()
+		const button = f.button("Delete client", f.row("Client B"))
+		assert.equal(button.props.disabled, true)
+		assert.match(button.props.title, /switch/i)
+		assert.equal(f.calls.length, 0)
+	}
+	const switching = fixture()
+	switching.context.isSwitching = true
+	switching.render()
+	assert.equal(switching.button("Delete client", switching.row("Client B")).props.disabled, true)
+	assert.equal(switching.calls.length, 0)
+})
+
+test("an open delete dialog rechecks refreshed permissions and workspace selection before confirming", async () => {
+	for (const change of [
+		context => {
+			context.directory.workspaces[1].canDelete = false
+		},
+		context => {
+			context.directory.workspaces = [context.directory.workspaces[0]]
+		},
+		context => {
+			context.identity.companyId = "client-b"
+		},
+		context => {
+			context.directory.activeCompanyId = "client-b"
+		},
+		context => {
+			context.isSwitching = true
+		},
+	]) {
+		const f = fixture()
+		f.render()
+		f.button("Delete client", f.row("Client B")).props.onClick()
+		f.render()
+		f.change("delete-client-name", "Client B")
+		change(f.context)
+		f.render()
+		const confirm = f.button("Delete client", f.dialog("Delete client workspace?"))
+		assert.equal(confirm.props.disabled, true)
+		confirm.props.onClick()
+		await settle()
+		assert.equal(f.calls.length, 0)
+	}
+})
+
+test("pending deletion cannot duplicate requests or dismiss its confirmation", async () => {
+	let finish
+	const completion = new Promise(resolve => {
+		finish = resolve
+	})
+	const f = fixture({ request: () => completion })
+	f.render()
+	f.button("Delete client", f.row("Client B")).props.onClick()
+	f.render()
+	f.change("delete-client-name", "Client B")
+	const confirm = f.button("Delete client", f.dialog("Delete client workspace?"))
+	confirm.props.onClick()
+	confirm.props.onClick()
+	f.render()
+	const pendingDialog = f.dialog("Delete client workspace?")
+	assert.ok(pendingDialog)
+	assert.equal(f.calls.length, 1)
+	assert.equal(f.button("Cancel", pendingDialog).props.disabled, true)
+	assert.equal(f.button("Add client workspace").props.disabled, true)
+	assert.equal(
+		elements(pendingDialog, node => node.props.id === "delete-client-name")[0].props.disabled,
+		true
+	)
+	pendingDialog.props.onOpenChange(false)
+	f.render()
+	assert.ok(f.dialog("Delete client workspace?"))
+	assert.equal(f.reloads, 0)
+	finish({ ok: true })
+	await settle()
+	f.render()
+	assert.equal(f.calls.length, 1)
+	assert.equal(f.reloads, 1)
+	assert.equal(f.dialog("Delete client workspace?"), undefined)
+})
+
+test("failed deletion keeps the confirmation available for correction and retry", async () => {
+	let attempts = 0
+	const f = fixture({
+		request: async () => {
+			if (++attempts === 1) throw new Error("This workspace is now in use. Switch first.")
+			return { ok: true }
+		},
+	})
+	f.render()
+	f.button("Delete client", f.row("Client B")).props.onClick()
+	f.render()
+	f.change("delete-client-name", "Client B")
+	f.button("Delete client", f.dialog("Delete client workspace?")).props.onClick()
+	await settle()
+	f.render()
+	const dialog = f.dialog("Delete client workspace?")
+	assert.ok(dialog)
+	assert.match(text(dialog), /This workspace is now in use\. Switch first\./)
+	assert.equal(
+		elements(dialog, node => node.props.id === "delete-client-name")[0].props.value,
+		"Client B"
+	)
+	assert.equal(f.reloads, 0)
+	assert.equal(f.calls.length, 1)
+	f.button("Delete client", dialog).props.onClick()
+	await settle()
+	f.render()
+	assert.equal(f.calls.length, 2)
+	assert.equal(f.reloads, 1)
+	assert.equal(f.dialog("Delete client workspace?"), undefined)
 })

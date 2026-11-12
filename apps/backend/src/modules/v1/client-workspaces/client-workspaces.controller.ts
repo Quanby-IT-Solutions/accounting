@@ -98,4 +98,18 @@ export class ClientWorkspacesController {
 			parse(z.object({ status: z.enum(["active", "archived"]) }).strict(), body).status
 		)
 	}
+	@Delete(":id")
+	remove(@Session() session: UserSession, @Param("id") id: string, @Body() body: unknown) {
+		const caller = this.caller(session)
+		const input = parse(
+			z.object({ confirmationName: z.string().trim().min(1).max(200) }).strict(),
+			body
+		)
+		return this.service.remove(
+			caller.userId,
+			caller.sessionId,
+			parse(identifier, id),
+			input.confirmationName
+		)
+	}
 }

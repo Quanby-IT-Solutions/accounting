@@ -506,7 +506,7 @@ export const companies = createTable(
 			.default("business"),
 		workspaceStatus: t
 			.text("workspace_status")
-			.$type<"active" | "archived">()
+			.$type<"active" | "archived" | "deleted">()
 			.notNull()
 			.default("active"),
 		logoUrl: t.text("logo_url"),
@@ -594,7 +594,7 @@ export const companies = createTable(
 		),
 		check(
 			"companies_workspace_status_allowed",
-			sql`${t.workspaceStatus} IN ('active', 'archived')`
+			sql`${t.workspaceStatus} IN ('active', 'archived', 'deleted')`
 		),
 		check(
 			"companies_managing_firm_not_self",

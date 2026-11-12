@@ -184,7 +184,10 @@ export class UsersService {
 		return rows.map(row => {
 			const clientWorkspaces = memberships
 				.filter(
-					member => member.userId === row.id && member.managingFirmCompanyId === row.companyId
+					member =>
+						member.userId === row.id &&
+						member.managingFirmCompanyId === row.companyId &&
+						member.workspaceStatus !== "deleted"
 				)
 				.map(({ id, name, tradeName, workspaceStatus }) => ({
 					id,
