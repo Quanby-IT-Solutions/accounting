@@ -6,6 +6,13 @@ in a durable PostgreSQL queue, and retries with bounded requests and backoff.
 If neither destination succeeds, the request fails. A healthy authoritative
 database is required for authorization, the manifest and the queue.
 
+The AWS profile additionally requires a verified local copy before accepting a new
+file write (`STORAGE_MIRROR_REQUIRE_LOCAL_COPY=true`). If the local disk or file
+service is unavailable, the upload fails and the previously published file stays
+visible; S3 success alone is insufficient. Once a local copy is stored, a failed S3
+copy remains queued for repair. The default portable mirror policy still accepts
+either provider, including the laptop profile.
+
 The existing remote database is retained. The database part is **not automatic
 write failover yet**: [database replication and witness preparation](database-ha.md)
 provides a read-only readiness check, explicit logical-replication examples and
@@ -20,7 +27,7 @@ URLs and a witness alone do not provide that guarantee.
 
 | Event                                 | Behavior                                                                                           |
 | ------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Local file write fails, S3 succeeds   | Save succeeds; local copy is retried                                                               |
+| Local file write fails, S3 succeeds   | Default mirror: save succeeds and retries locally. AWS required-local policy: save fails           |
 | S3 write fails, local succeeds        | Save succeeds; cloud copy is retried                                                               |
 | Both writes fail                      | Save fails; the previously committed version stays visible                                         |
 | One saved copy is missing or corrupt  | Read the other copy, verify its hash and queue repair                                              |
@@ -49,9 +56,10 @@ physical retention/purge as an explicit storage policy.
 
 Unmanifested existing keys can still be read from the old local/S3 location. They
 do not appear in manifest-based listings or gain a second copy automatically.
-Inventory and backfill existing referenced files separately; old direct bucket
-URLs in records also need review. Do not scan or copy unrelated objects from a
-shared bucket.
+Use the explicit [current-data export](hybrid-targets.md#save-existing-data-on-the-aws-disk)
+to inventory and backfill referenced files. It retains existing logical keys and
+URLs, reports unsupported/missing references, and does not copy unrelated objects
+from a shared bucket.
 
 ## Prepare a deployment without changing the live database connection
 
@@ -69,29 +77,52 @@ Generate a new private `LOCAL_STORAGE_TOKEN` of at least 32 characters, and reta
 the existing private OCR token. The backend and private local file service receive
 the same local-storage token. The file service publishes no host port.
 
-Prepare the already mounted `/data` disk with `scripts/prepare-data-disk.sh` as
-explained in the [data-disk guide](data-disk.md). This is a separate local-file
-service: the API has no bind mount on `/data` and no startup dependency on that
-service. A failed local disk can leave local-files unavailable while the API uses
-S3. A missing API host, Docker daemon, network or authoritative database still
-requires its own availability setup.
+Prepare the already mounted `/data` disk with
+`sudo sh scripts/prepare-data-disk.sh --cloud-copies`, then validate it with
+`sh scripts/prepare-data-disk.sh --cloud-copies --check`, as explained in the
+[data-disk guide](data-disk.md). The AWS-only overlay also mounts
+`/data/qcas/backups` into the backend at `/data/backups`. It does not start or
+switch to a local database. Upload file I/O remains isolated in the separate
+local-file service; the API's only data-disk bind is its private recovery-bundle
+folder. Docker has no API health dependency on the file service, but the AWS setup
+wrapper requires the disk before starting services and checks local-file readiness
+before reporting success. If the file service later fails while the API remains
+online, the required-local policy blocks new uploads until it recovers. A missing
+API host, Docker daemon, network or authoritative database still requires its own
+availability setup.
 
 Local file I/O has bounded request concurrency and a separate container memory
 limit (default 512 MiB, adjustable with `LOCAL_FILE_MEMORY_LIMIT`). If a missing
-bind path prevents that container starting, restore the mounted disk and run the
-same hybrid Compose command with `up -d --no-deps local-files`; pending copies
-will retry once the service is available. The setup never creates a replacement
+bind path prevents that container starting, restore the mounted disk, rerun the
+cloud-copy disk check, and run the same AWS Compose command with
+`up -d --no-deps --wait --wait-timeout 60 local-files`. Uploads can resume after
+the local service is healthy; pending cloud copies continue retrying. The setup never creates a replacement
 directory on the boot disk or mounts/formats a device automatically.
 
-If the earlier global Docker `RequiresMountsFor=/data` drop-in was installed,
-review it during maintenance: it gates the entire Docker daemon and would prevent
-the API starting without that disk. This setup does not remove or change host
-systemd configuration automatically.
+Before relying on production automatic restarts, the engineer must verify the
+actual data-volume UUID and its persistent `/data` mount in `/etc/fstab`, and
+configure Docker to wait for that mount. The checked-in systemd drop-in provides
+`RequiresMountsFor=/data` and `ConditionPathIsMountPoint=/data`:
+
+```sh
+sudo install -D -m 0644 docker/systemd/qcas-data-disk.conf.example /etc/systemd/system/docker.service.d/qcas-data-disk.conf
+sudo systemctl daemon-reload
+```
+
+These commands install/reload the reviewed dependency; they do not immediately
+restart Docker. Review them with the engineer because the drop-in gates **all
+Docker workloads on this host**, including other applications. Reconcile the real
+volume UUID, existing mount configuration and any current Docker drop-ins before
+the next planned restart or reboot. The setup wrapper verifies the live disk now;
+Docker restart policies do not run that wrapper. A local-copy acknowledgement
+alone cannot prove the intended host disk is mounted, and direct base-only Docker
+commands bypass this deployment check. No script formats/mounts a disk or changes
+host systemd configuration automatically.
 
 Use the same project and files for every hybrid command:
 
 ```sh
-docker compose -p qaccounting-hybrid --env-file .env -f docker-compose.yml -f docker-compose.hybrid.yml config --quiet
+docker compose -p qaccounting-hybrid --env-file .env -f docker-compose.yml -f docker-compose.hybrid.yml -f docker-compose.hybrid.aws.yml config --quiet
 ```
 
 Do not combine this overlay with `docker-compose.onprem.yml` or
@@ -99,19 +130,31 @@ Do not combine this overlay with `docker-compose.onprem.yml` or
 Build the images before the maintenance window:
 
 ```sh
-docker compose -p qaccounting-hybrid --env-file .env -f docker-compose.yml -f docker-compose.hybrid.yml build backend
-docker compose -p qaccounting-hybrid --env-file .env -f docker-compose.yml -f docker-compose.hybrid.yml build web
-docker compose -p qaccounting-hybrid --env-file .env -f docker-compose.yml -f docker-compose.hybrid.yml build ocr-worker
+docker compose -p qaccounting-hybrid --env-file .env -f docker-compose.yml -f docker-compose.hybrid.yml -f docker-compose.hybrid.aws.yml build backend
+docker compose -p qaccounting-hybrid --env-file .env -f docker-compose.yml -f docker-compose.hybrid.yml -f docker-compose.hybrid.aws.yml build web
+docker compose -p qaccounting-hybrid --env-file .env -f docker-compose.yml -f docker-compose.hybrid.yml -f docker-compose.hybrid.aws.yml build ocr-worker
 ```
 
-After a database backup and schema review, apply only the new additive file
+Before installing or upgrading the manifest schema, create a database-only
+recovery copy with the newly built backend image. This mode does not need a file
+manifest schema or a running local file service:
+
+```sh
+sh scripts/save-current-data-local.sh --database-only
+sh scripts/save-current-data-local.sh --database-only --execute --run-id before-mirror-20261112
+```
+
+The first command inspects the plan; the explicit second command writes the
+checked database archive under `/data/qcas/backups/before-mirror-20261112`. Use a
+new run ID for a different backup; do not overwrite an earlier recovery bundle.
+After the backup and schema review, apply only the new additive file
 manifest/queue schema explicitly. This does not run application seeds, schema push
 or unrelated migrations. Stop all version-1 mirror backends and their repair
 workers before the version-2 upgrade; this is a maintenance operation, not a
 rolling mixed-version upgrade. Use the already-built backend image:
 
 ```sh
-docker compose -p qaccounting-hybrid --env-file .env -f docker-compose.yml -f docker-compose.hybrid.yml run --rm --no-deps --pull never -T --entrypoint node backend apps/backend/dist/modules/storage-mirror/schema-command.js --apply
+docker compose -p qaccounting-hybrid --env-file .env -f docker-compose.yml -f docker-compose.hybrid.yml -f docker-compose.hybrid.aws.yml run --rm --no-deps --pull never -T --entrypoint node backend apps/backend/dist/modules/storage-mirror/schema-command.js --apply
 ```
 
 Omitting `--apply` inspects the catalog without changes and fails if the expected
@@ -142,8 +185,10 @@ sh scripts/setup-hybrid-files.sh --no-build
 ```
 
 The script verifies preloaded API images, the manifest schema and transaction-document schema, then starts the
-API independently. Local-files and OCR are started separately; their failures are
-reported without stopping the API. This script does not configure database
+API independently. The AWS rollout then waits for the required local file
+service to become healthy, failing the setup command if it does not. The API may
+remain online, but uploads remain blocked until local storage recovers. OCR is
+started separately and remains optional. This script does not configure database
 replication, promote a database, migrate existing data, or alter host mounts.
 
 For a connected fresh rollout, omitting `--no-build` builds images and prepares
@@ -153,7 +198,9 @@ rollout needs images and OCR models provisioned beforehand.
 ## Verification and operations
 
 Rehearse with synthetic files: save with both providers available, deny access to
-one provider at a time, confirm a successful save and fallback download, restore
+one provider at a time, and confirm the configured policy. With the AWS profile,
+a local failure must reject a new upload; with S3 unavailable, a durable local
+write can succeed and queue its cloud copy. Confirm fallback downloads, restore
 the provider and confirm both copies contain the same bytes. Repeat after an API
 restart to verify durable retries. Test both providers unavailable: the save must
 fail clearly, preserving any prior committed file. Test deletes and QLegal PDFs.

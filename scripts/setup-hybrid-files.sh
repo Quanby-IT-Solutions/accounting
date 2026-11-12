@@ -32,6 +32,11 @@ fi
 if [ "$target" = laptop ]; then project_name=qaccounting-hybrid-laptop; else project_name=qaccounting-hybrid; fi
 cd "$repository_directory"
 [ -r "$env_file" ] || { printf 'Configure the private env file for target %s first: %s\n' "$target" "$env_file" >&2; exit 1; }
+if [ "$target" = aws ]; then
+	# A pre-existing empty /data directory is not evidence that the data disk is
+	# mounted. Refuse the rollout before Docker can fall back to the boot disk.
+	sh "$script_directory/prepare-data-disk.sh" --cloud-copies --check
+fi
 command -v docker >/dev/null 2>&1 || { printf '%s\n' 'Docker Compose is required.' >&2; exit 1; }
 compose() {
 	if [ "$target" = laptop ]; then
@@ -40,8 +45,11 @@ compose() {
 		else
 			set -- -f docker-compose.hybrid.laptop.yml "$@"
 		fi
-	elif [ "$database_mirror" = true ]; then
-		set -- -f docker-compose.database-mirror.yml "$@"
+	else
+		if [ "$database_mirror" = true ]; then
+			set -- -f docker-compose.database-mirror.yml "$@"
+		fi
+		set -- -f docker-compose.hybrid.aws.yml "$@"
 	fi
 	docker compose --project-name "$project_name" --env-file "$env_file" -f docker-compose.yml -f docker-compose.hybrid.yml "$@"
 }
@@ -71,7 +79,12 @@ compose run --rm --no-deps --pull "$pull_policy" -T --entrypoint node backend ap
 compose run --rm --no-deps --pull "$pull_policy" -T --entrypoint node backend apps/backend/dist/modules/document-archive/schema-command.js --inspect-configured
 printf '%s\n' 'Starting the API independently of the local file disk...'
 compose up -d --no-deps --no-build --pull "$pull_policy" backend web gateway
-if ! compose up -d --no-deps --no-build --pull "$pull_policy" local-files; then
+if [ "$target" = aws ]; then
+	if ! compose up -d --no-deps --no-build --pull "$pull_policy" --wait --wait-timeout 60 local-files; then
+		printf '%s\n' 'The required local file service is unavailable or unhealthy. The API may remain online, but new mirrored uploads are blocked until the local disk/service recovers.' >&2
+		exit 1
+	fi
+elif ! compose up -d --no-deps --no-build --pull "$pull_policy" local-files; then
 	printf '%s\n' 'Local file service is unavailable. Cloud writes can continue; missing local copies will be retried.' >&2
 fi
 if [ "$database_mirror" = true ]; then

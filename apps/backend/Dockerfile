@@ -1,7 +1,7 @@
 # ========================================
 # Base Stage
 # ========================================
-FROM node:22-alpine AS base
+FROM node:22-alpine3.23 AS base
 RUN apk update
 RUN apk add --no-cache libc6-compat wget
 RUN npm install -g pnpm@10.27.0
@@ -34,7 +34,9 @@ RUN pnpm run build
 # Runner Stage - Minimal production image
 # ========================================
 FROM base AS runner
-RUN apk add --no-cache chromium font-liberation
+RUN apk add --no-cache chromium font-liberation postgresql17-client
+ENV STORAGE_BACKUP_PG_DUMP=/usr/libexec/postgresql17/pg_dump
+ENV STORAGE_BACKUP_PG_RESTORE=/usr/libexec/postgresql17/pg_restore
 ENV INVOICE_PDF_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium-browser
 # Don't run production as root for security reasons
 RUN addgroup --system --gid 1001 nodejs

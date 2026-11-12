@@ -5,14 +5,16 @@ set -eu
 data_mount=/data
 data_root=/data/qcas
 check_only=false
+cloud_copies=false
 
 usage() {
 	printf '%s\n' \
-		"Usage: sudo sh scripts/prepare-data-disk.sh" \
-		"       sh scripts/prepare-data-disk.sh --check" \
+		"Usage: sudo sh scripts/prepare-data-disk.sh [--cloud-copies]" \
+		"       sh scripts/prepare-data-disk.sh [--cloud-copies] --check" \
 		"" \
 		"Prepare only missing local data directories on the already mounted /data disk." \
-		"--check validates the mount and directory metadata without changing anything."
+		"--check validates the mount and directory metadata without changing anything." \
+		"--cloud-copies prepares uploads/backups only; no local database or OCR directory is required."
 }
 
 fail() {
@@ -20,12 +22,15 @@ fail() {
 	exit 1
 }
 
-case "$#:$*" in
-	0:) ;;
-	1:--check) check_only=true ;;
-	1:--help|1:-h) usage; exit 0 ;;
-	*) usage >&2; exit 2 ;;
-esac
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+		--check) check_only=true ;;
+		--cloud-copies) cloud_copies=true ;;
+		--help|-h) usage; exit 0 ;;
+		*) usage >&2; exit 2 ;;
+	esac
+	shift
+done
 
 [ "$(uname -s)" = Linux ] || fail "This helper requires Ubuntu/Linux."
 for required_command in mountpoint stat; do
@@ -51,7 +56,7 @@ validate_directory() {
 	expected_mode=$3
 	[ ! -L "$directory" ] || fail "$directory must not be a symlink."
 	if [ ! -e "$directory" ]; then
-		[ "$check_only" = false ] || fail "$directory is missing. Run sudo sh scripts/prepare-data-disk.sh first."
+		[ "$check_only" = false ] || fail "$directory is missing. Run sudo sh scripts/prepare-data-disk.sh with the same directory mode first."
 		return
 	fi
 	[ -d "$directory" ] || fail "$directory exists but is not a directory."
@@ -70,9 +75,13 @@ validate_directory() {
 
 # Inspect every existing destination before creating the first directory.
 validate_directory "$data_root" 0:0 755
-validate_directory "$data_root/postgres" preserve 700
 validate_directory "$data_root/uploads" 1001:1001 700
-validate_directory "$data_root/ocr-models" 10001:10001 700
+if [ "$cloud_copies" = true ]; then
+	validate_directory "$data_root/backups" 1001:1001 700
+else
+	validate_directory "$data_root/postgres" preserve 700
+	validate_directory "$data_root/ocr-models" 10001:10001 700
+fi
 
 create_missing_directory() {
 	directory=$1
@@ -89,14 +98,22 @@ create_missing_directory() {
 
 if [ "$check_only" = false ]; then
 	create_missing_directory "$data_root" 0:0 755
-	create_missing_directory "$data_root/postgres" 0:0 700
 	create_missing_directory "$data_root/uploads" 1001:1001 700
-	create_missing_directory "$data_root/ocr-models" 10001:10001 700
+	if [ "$cloud_copies" = true ]; then
+		create_missing_directory "$data_root/backups" 1001:1001 700
+	else
+		create_missing_directory "$data_root/postgres" 0:0 700
+		create_missing_directory "$data_root/ocr-models" 10001:10001 700
+	fi
 	check_only=true
 	validate_directory "$data_root" 0:0 755
-	validate_directory "$data_root/postgres" preserve 700
 	validate_directory "$data_root/uploads" 1001:1001 700
-	validate_directory "$data_root/ocr-models" 10001:10001 700
+	if [ "$cloud_copies" = true ]; then
+		validate_directory "$data_root/backups" 1001:1001 700
+	else
+		validate_directory "$data_root/postgres" preserve 700
+		validate_directory "$data_root/ocr-models" 10001:10001 700
+	fi
 fi
 
 printf '%s\n' "Data disk directories are ready under $data_root. Existing directories and data were preserved."

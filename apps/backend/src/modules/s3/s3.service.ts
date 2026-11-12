@@ -8,6 +8,7 @@ import {
 	GetObjectCommand,
 	HeadObjectCommand,
 	ListObjectsV2Command,
+	paginateListObjectsV2,
 	PutObjectCommand,
 	S3Client,
 } from "@aws-sdk/client-s3"
@@ -16,7 +17,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner"
 import { cloudDestinationFingerprint } from "../storage-mirror/cloud-destination"
 import { detectUploadType } from "../upload/upload-policy"
 import { assertLocalStorageKey, assertReadLimit, LocalStorage } from "./local-storage"
-import { MirrorStorage } from "./mirror-storage"
+import { MirrorStorage, type LocalFileBackfillResult } from "./mirror-storage"
 import { S3GenerationProvider } from "./s3-generation-provider"
 
 export interface UploadResult {
@@ -39,6 +40,7 @@ export class S3Service implements OnModuleInit, OnModuleDestroy {
 	private cloudBucket?: string
 	private readonly localStorage?: LocalStorage
 	private readonly fileStorageMode: "cloud" | "local" | "mirror"
+	private readonly requireLocalCopy: boolean
 	private mirrorStorage?: Promise<MirrorStorage>
 	private repairTimer?: ReturnType<typeof setInterval>
 
@@ -52,6 +54,12 @@ export class S3Service implements OnModuleInit, OnModuleDestroy {
 		if (!["cloud", "local", "mirror"].includes(storageMode))
 			throw new Error("FILE_STORAGE_MODE must be cloud, local or mirror")
 		this.fileStorageMode = storageMode as "cloud" | "local" | "mirror"
+		const requireLocalCopy = this.configService.get<string>("STORAGE_MIRROR_REQUIRE_LOCAL_COPY")
+		if (requireLocalCopy !== undefined && !["true", "false"].includes(requireLocalCopy))
+			throw new Error("STORAGE_MIRROR_REQUIRE_LOCAL_COPY must be true or false")
+		this.requireLocalCopy = requireLocalCopy === "true"
+		if (this.requireLocalCopy && this.fileStorageMode !== "mirror")
+			throw new Error("STORAGE_MIRROR_REQUIRE_LOCAL_COPY requires FILE_STORAGE_MODE=mirror")
 		if (this.fileStorageMode === "local")
 			this.localStorage = new LocalStorage(
 				this.configService.get<string>("LOCAL_STORAGE_PATH") || "/data/files"
@@ -65,7 +73,7 @@ export class S3Service implements OnModuleInit, OnModuleDestroy {
 				import("../storage-local/local-mirror-provider"),
 			])
 			return new MirrorStorage(
-				createStorageMirrorManifest(),
+				createStorageMirrorManifest(this.mirrorEnvironment()),
 				{
 					local: await createLocalMirrorProvider(this.configService),
 					cloud: new S3GenerationProvider(() => ({
@@ -74,6 +82,8 @@ export class S3Service implements OnModuleInit, OnModuleDestroy {
 					})),
 				},
 				{
+					requireLocalCopy: this.requireLocalCopy,
+					legacyCloudMetadata: (key, signal) => this.readLegacyCloudMetadata(key, signal),
 					cloudDestinationFingerprint: () =>
 						cloudDestinationFingerprint({
 							region: this.configService.get<string>("AWS_REGION"),
@@ -91,6 +101,46 @@ export class S3Service implements OnModuleInit, OnModuleDestroy {
 			throw error
 		})
 		return this.mirrorStorage
+	}
+
+	private mirrorEnvironment(): Record<string, string | undefined> {
+		// Programmatic exports must use the same supplied configuration for files
+		// and their manifest instead of falling back to an unrelated process DSN.
+		return Object.fromEntries(
+			[
+				"DATABASE_URL",
+				"STORAGE_MIRROR_DATABASE_URL",
+				"REALTIME_DATABASE_URL",
+				"STORAGE_MIRROR_NODE_ID",
+				"STORAGE_MIRROR_DB_POOL_MAX",
+				"DB_SSL_MODE",
+				"DRIZZLE_SSL_MODE",
+				"DB_SSL_CA_FILE",
+				"DB_SSL_CA",
+				"DB_ALLOW_UNVERIFIED_TLS_IN_DEVELOPMENT",
+				"DB_ALLOW_LOCAL_PLAINTEXT",
+				"DEPLOYMENT_MODE",
+				"NODE_ENV",
+			].map(name => [name, this.configService.get<string>(name)])
+		)
+	}
+
+	private async readLegacyCloudMetadata(key: string, signal: AbortSignal) {
+		const response = await this.s3Client.send(
+			new HeadObjectCommand({ Bucket: this.bucketName, Key: key }),
+			{ abortSignal: signal }
+		)
+		if (
+			!Number.isSafeInteger(response.ContentLength) ||
+			response.ContentLength === undefined ||
+			response.ContentLength < 0
+		)
+			throw new Error("Legacy cloud file metadata is incomplete")
+		return {
+			size: response.ContentLength,
+			metadata: response.Metadata,
+			lastModified: response.LastModified,
+		}
 	}
 
 	async onModuleInit() {
@@ -116,6 +166,7 @@ export class S3Service implements OnModuleInit, OnModuleDestroy {
 
 	onModuleDestroy() {
 		if (this.repairTimer) clearInterval(this.repairTimer)
+		this.cloudClient?.destroy()
 	}
 
 	/** Local deployments never construct a client or request AWS configuration. */
@@ -430,6 +481,54 @@ export class S3Service implements OnModuleInit, OnModuleDestroy {
 			const message = error instanceof Error ? error.message : "Unknown error"
 			this.logger.error(`Failed to delete files: ${message}`)
 			throw error
+		}
+	}
+
+	/** Explicit operator backfill; never exposed as an unauthenticated upload route. */
+	async backfillLocalFile(key: string, expectedSha256?: string): Promise<LocalFileBackfillResult> {
+		if (this.fileStorageMode !== "mirror")
+			throw new Error("Local file backfill requires FILE_STORAGE_MODE=mirror")
+		return (await this.getMirror()).ensureLocalCopy(key, expectedSha256)
+	}
+
+	/** Paginated operator inventory restricted to one known company's application prefix. */
+	async listCloudFilesForBackup(
+		prefix: string,
+		continuationToken?: string
+	): Promise<{ keys: string[]; nextToken?: string }> {
+		if (!/^(?:companies|invoices|documents)\/[a-zA-Z0-9_-]{1,100}\/$/.test(prefix))
+			throw new Error("A company-scoped backup prefix is required")
+		if (
+			continuationToken !== undefined &&
+			(!continuationToken ||
+				continuationToken.length > 8192 ||
+				/[\u0000-\u001f\u007f]/.test(continuationToken))
+		)
+			throw new Error("Invalid cloud inventory continuation token")
+		const pages = paginateListObjectsV2(
+			{ client: this.s3Client, pageSize: 1000, startingToken: continuationToken },
+			{
+				Bucket: this.bucketName,
+				Prefix: prefix,
+			},
+			{ abortSignal: AbortSignal.timeout(30_000) }
+		)
+		const page = await pages.next()
+		await pages.return(undefined)
+		if (page.done || !page.value) throw new Error("Cloud inventory did not provide a page")
+		const response = page.value
+		const keys = (response.Contents ?? []).flatMap(object => {
+			if (typeof object.Key !== "string" || !object.Key.startsWith(prefix))
+				throw new Error("Cloud inventory returned an object outside its requested scope")
+			// S3 consoles represent folders as empty objects. They are not uploaded
+			// files; other empty objects remain visible for explicit error reporting.
+			return object.Size === 0 && object.Key.endsWith("/") ? [] : [object.Key]
+		})
+		if (response.IsTruncated && !response.NextContinuationToken)
+			throw new Error("Cloud inventory did not provide its next page")
+		return {
+			keys,
+			...(response.IsTruncated ? { nextToken: response.NextContinuationToken } : {}),
 		}
 	}
 

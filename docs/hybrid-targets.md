@@ -14,6 +14,8 @@ enables automatic database failover by selecting a target.
 | Scheduled business jobs   | `BACKGROUND_JOBS_ENABLED=true`     | `BACKGROUND_JOBS_ENABLED=false`   |
 | Compose project           | `qaccounting-hybrid`               | `qaccounting-hybrid-laptop`       |
 | Local uploaded files      | `/data/qcas/uploads` bind mount    | Project-owned Docker volume       |
+| Recovery bundles          | `/data/qcas/backups` bind mount    | Explicit operator export only     |
+| New file write acceptance | Verified local copy is required    | Either provider, with repair      |
 | Optional local PostgreSQL | `/data/qcas/postgres` bind mount   | Project-owned Docker volume       |
 | Authoritative database    | Existing configured remote writer  | Existing configured remote writer |
 
@@ -153,6 +155,8 @@ Then run the profile on the intended machine:
 
 ```sh
 # AWS; reads this repository's root .env.
+sudo sh scripts/prepare-data-disk.sh --cloud-copies
+sh scripts/prepare-data-disk.sh --cloud-copies --check
 sh scripts/setup-hybrid-files.sh --target aws
 
 # Laptop; reads this computer's root .env and uses Docker-managed file volumes.
@@ -165,8 +169,26 @@ wrapper is invoked from another working directory. Use
 `--env-file /absolute/private/path` for an optional separate profile; explicit
 relative paths resolve from the caller's working directory. The wrapper uses the
 same project/files for every command.
+AWS commands include `docker-compose.hybrid.aws.yml` after the base and hybrid
+files; the wrapper adds it automatically. It binds private recovery bundles to
+`/data/qcas/backups` and requires successful local writes. AWS setup verifies the
+actual mounted disk before invoking Docker and waits for the local file service
+to become healthy. A setup failure can leave the API online with uploads blocked;
+restore the disk/service and retry the same command. Laptop commands do not
+include this overlay or require a Linux data mount.
+
+Before relying on automatic restarts on AWS, the engineer must verify the
+actual data-volume UUID in `/etc/fstab` and install/reconcile the Docker
+mount-ordering drop-in in [the storage rollout guide](hybrid-storage.md). Its
+`RequiresMountsFor=/data` and `ConditionPathIsMountPoint=/data` checks gate all
+host Docker workloads. Installing it with `systemctl daemon-reload` does not
+restart Docker immediately; plan any restart separately. Direct base-only Compose
+commands and Docker restart policies do not execute the wrapper's disk check.
+
 The old application backend and its schedulers must be stopped during the
-planned cutover before replacing an existing stack on the same ports.
+planned cutover before replacing an existing stack on the same ports. Pause every
+old cloud-only writer too; an older backend does not enforce the new local-copy
+policy or add legacy writes to the mirror queue.
 
 The exact laptop file-only Compose command, useful for logs and status, is:
 
@@ -176,12 +198,93 @@ docker compose -p qaccounting-hybrid-laptop --env-file .env \
   -f docker-compose.hybrid.laptop.yml ps
 ```
 
-File mode attempts local storage and S3, requires one successful file copy, and
-retries pending copies. Database authorization and the manifest still require an
+File mode attempts local storage and S3 and retries pending copies. The laptop
+accepts either provider; the AWS overlay requires the local copy before publishing
+a successful upload. Database authorization and the manifest still require an
 available authoritative writer. Starting this profile does not yet provide
 accounting writes while that database is unreachable.
 
+## Save existing data on the AWS disk
+
+Run the explicit export from the checked-out repository on the AWS VM. Before
+installing or upgrading mirror schema, use the database-only bootstrap command
+below with the newly built backend image. The full file-copy mode requires the
+mirror schema to be installed and the updated hybrid local file service healthy.
+The wrapper uses the same private root `.env` and the same three AWS Compose
+files; it never changes the database connection, starts PostgreSQL, seeds records,
+or applies database migrations.
+
+```sh
+# Before mirror schema installation: a database-only bootstrap recovery copy.
+sh scripts/save-current-data-local.sh --database-only
+sh scripts/save-current-data-local.sh --database-only --execute --run-id before-mirror-20261112
+
+# After schema setup/local service readiness: inspect the full recovery plan.
+# This does not create a recovery bundle or copy files.
+sh scripts/save-current-data-local.sh
+
+# Save a consistent database dump and backfill verified local file objects.
+sh scripts/save-current-data-local.sh --execute --run-id current-data-20261112
+
+# Continue an interrupted run using its saved report/checkpoint.
+sh scripts/save-current-data-local.sh --execute --resume current-data-20261112
+```
+
+An optional leading `--env-file /absolute/private/path` selects an existing private
+AWS profile. The wrapper fixes its output to `/data/backups` inside the container,
+which is `/data/qcas/backups` on the VM; it refuses output-path overrides and an
+absent or boot-filesystem `/data` mount before Docker or export work begins.
+Existing recovery bundles are not overwritten. Run IDs identify private folders;
+keep their reports and the database archive together. A full bundle contains:
+
+```text
+/data/qcas/backups/<run-id>/
+  database-*.dump            PostgreSQL custom-format recovery archive
+  files/<sha256>.blob       Independent verified file bytes
+  report-*.json              Run result, inventory, issues and restore mapping
+  checkpoint.json            Resume state and latest result
+```
+
+The runtime copy is also backfilled under `/data/qcas/uploads` through the proper
+local driver. The independent `files` folder protects the recovery bundle from a
+later runtime file deletion or replacement. Keep each report's logical key,
+generation, content type, metadata and SHA-256 mapping with those blobs. Restore
+through the local generation provider; raw blobs must not be dropped into the
+runtime `.qafile` folder.
+
+An incomplete result exits with status `2` and records unresolved issues. Review
+the private report, fix missing permissions/files or unsupported references, then
+resume that run; do not treat a database dump alone as proof that every referenced
+file was copied. The cloud identity needs bucket-list permission for the
+application's known-company prefixes and read access to their objects and current
+mirror generations. The exporter does not expand inventory to unrelated shared-
+bucket objects, arbitrary external URLs or retained noncurrent generations.
+
+The export reads the current authoritative database and supported application
+file references. It copies usable bytes through the local storage driver, checks
+SHA-256 evidence, preserves existing keys/URLs and published file tombstones, and
+reports missing or unsupported objects. Files under `/data/qcas/uploads` use the
+application's private `.qafile`/generation format; a raw `aws s3 sync` into that
+folder does not create runtime local copies. S3 originals and source business
+records remain unchanged. A completed database dump is a recovery copy, not a
+local running replica or an automatic database failover.
+
+The database dump is transactionally consistent, and each file is checked when it
+is copied. Those two steps do not form one atomic database/files recovery point
+while users keep writing. Pause all application and integration writers for the
+final run when a matching recovery point is required; otherwise retain the run's
+verification/report and reconcile changes made during the export. Test restoring
+the archive and opening copied documents in an isolated environment before
+relying on the bundle for disaster recovery. This command does not schedule future
+database backups or change the existing AWS snapshot policy.
+
 ## Optional local database target
+
+The cloud-copies preparation mode does not create a PostgreSQL directory. If
+selecting this optional target on AWS, prepare the full data-disk directory set
+with `sudo sh scripts/prepare-data-disk.sh` and validate it with `--check` before
+starting the target. Existing database directories must retain their reviewed
+ownership and contents.
 
 After source-version review, configure the separate private
 `LOCAL_MIRROR_ADMIN_PASSWORD` and `LOCAL_MIRROR_APP_PASSWORD` settings. The app

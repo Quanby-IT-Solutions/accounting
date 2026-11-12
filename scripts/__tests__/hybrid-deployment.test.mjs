@@ -47,6 +47,8 @@ test(
 					"docker-compose.yml",
 					"-f",
 					"docker-compose.hybrid.yml",
+					"-f",
+					"docker-compose.hybrid.aws.yml",
 					"config",
 					"--no-env-resolution",
 					"--format",
@@ -57,6 +59,7 @@ test(
 			assert.equal(result.status, 0, result.stderr)
 			const { services } = JSON.parse(result.stdout)
 			assert.equal(services.backend.environment.FILE_STORAGE_MODE, "mirror")
+			assert.equal(services.backend.environment.STORAGE_MIRROR_REQUIRE_LOCAL_COPY, "true")
 			assert.equal(services.backend.environment.DEPLOYMENT_MODE, "cloud")
 			assert.equal(services.backend.environment.BACKGROUND_JOBS_ENABLED, "true")
 			assert.equal(services.backend.environment.HYBRID_SMTP_HOST, "")
@@ -70,6 +73,10 @@ test(
 			)
 			assert.equal(services.backend.environment.LOCAL_STORAGE_URL, "http://local-files:8002")
 			assert.equal(services.backend.volumes.find(v => v.target === "/data/files").type, "tmpfs")
+			const backups = services.backend.volumes.find(v => v.target === "/data/backups")
+			assert.equal(backups.type, "bind")
+			assert.equal(backups.source, "/data/qcas/backups")
+			assert.equal(backups.bind.create_host_path, false)
 			assert.equal(services.backend.depends_on?.["local-files"], undefined)
 			assert.equal(services["local-files"].ports, undefined)
 			assert.equal(services["local-files"].volumes[0].source, "/data/qcas/uploads")
@@ -94,6 +101,13 @@ test("hybrid rollout preflights without schema writes and tolerates only optiona
 		copyFileSync(
 			join(root, "scripts/setup-hybrid-files.sh"),
 			join(directory, "scripts/setup-hybrid-files.sh")
+		)
+		writeFileSync(
+			join(directory, "scripts/prepare-data-disk.sh"),
+			`#!/bin/sh
+printf 'disk-check %s\\n' "$*" >> "$DOCKER_LOG"
+test "\${FAIL_DISK:-false}" != true
+`
 		)
 		writeFileSync(join(directory, ".env"), "# synthetic\n")
 		writeFileSync(join(directory, "apps/backend/.env"), "PRESERVE=true\n")
@@ -120,16 +134,21 @@ esac
 				encoding: "utf8",
 				env: { ...environment, ...extra },
 			})
-		const result = run({ FAIL_LOCAL: "true" })
+		const result = run({})
 		assert.equal(result.status, 0, result.stderr)
-		assert.match(result.stderr, /Cloud writes can continue/)
 		const calls = readFileSync(log, "utf8")
+		assert.ok(calls.startsWith("disk-check --cloud-copies --check\n"))
+		assert.ok(calls.indexOf("disk-check") < calls.indexOf("compose "))
 		assert.ok(
 			calls
 				.trim()
 				.split("\n")
 				.filter(call => call.startsWith("compose "))
-				.every(call => call.includes(`--env-file ${join(directory, ".env")} `))
+				.every(
+					call =>
+						call.includes(`--env-file ${join(directory, ".env")} `) &&
+						call.includes("-f docker-compose.hybrid.yml -f docker-compose.hybrid.aws.yml")
+				)
 		)
 		assert.doesNotMatch(calls, /--apply|bootstrap|seed|--ensure-models|compose.* build /)
 		assert.ok(
@@ -142,9 +161,20 @@ esac
 		)
 		assert.ok(
 			calls.indexOf("backend web gateway") <
-				calls.indexOf("up -d --no-deps --no-build --pull never local-files")
+				calls.indexOf(
+					"up -d --no-deps --no-build --pull never --wait --wait-timeout 60 local-files"
+				)
 		)
 		assert.equal(readFileSync(join(directory, "apps/backend/.env"), "utf8"), "PRESERVE=true\n")
+		writeFileSync(log, "")
+		assert.equal(run({ FAIL_DISK: "true" }).status, 1)
+		assert.equal(readFileSync(log, "utf8"), "disk-check --cloud-copies --check\n")
+		writeFileSync(log, "")
+		const localFailure = run({ FAIL_LOCAL: "true" })
+		assert.equal(localFailure.status, 1)
+		assert.match(localFailure.stderr, /new mirrored uploads are blocked/)
+		assert.match(readFileSync(log, "utf8"), /--wait --wait-timeout 60 local-files/)
+		assert.doesNotMatch(readFileSync(log, "utf8"), /up .* ocr-worker$/m)
 		writeFileSync(log, "")
 		assert.equal(run({ FAIL_SCHEMA: "true" }).status, 1)
 		assert.doesNotMatch(readFileSync(log, "utf8"), /\bup\b|document-archive\/schema-command/)
@@ -227,6 +257,11 @@ for (const databaseMirror of [false, true])
 				const { services } = config
 				assert.equal(services.backend.environment.DEPLOYMENT_MODE, "onpremise")
 				assert.equal(services.backend.environment.BACKGROUND_JOBS_ENABLED, "false")
+				assert.equal(services.backend.environment.STORAGE_MIRROR_REQUIRE_LOCAL_COPY, undefined)
+				assert.equal(
+					services.backend.volumes.find(v => v.target === "/data/backups"),
+					undefined
+				)
 				assert.equal(services.backend.environment.HYBRID_SMTP_HOST, "smtp.gmail.com")
 				assert.equal(services.backend.environment.HYBRID_SMTP_PORT, "465")
 				assert.equal(services.backend.environment.HYBRID_SMTP_SECURE, "true")
