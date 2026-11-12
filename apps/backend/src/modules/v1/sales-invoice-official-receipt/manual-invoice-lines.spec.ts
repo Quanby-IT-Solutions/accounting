@@ -98,7 +98,8 @@ function fixture(
 
 function postingFixture(
 	documentType: string,
-	setup: Record<string, unknown> = { checklistComplete: true }
+	setup: Record<string, unknown> = { checklistComplete: true },
+	series: Record<string, unknown>[] = []
 ) {
 	const { service } = fixture()
 	const invoice = {
@@ -115,6 +116,7 @@ function postingFixture(
 	}
 	const savedLine = { ...manualLine, productServiceId: null, taxConfigId: 7 }
 	const tx = {
+		execute: jest.fn(async () => ({ rows: series })),
 		select: () => {
 			let table: unknown
 			const query: any = {
@@ -148,6 +150,19 @@ function postingFixture(
 	service.db.execute = jest.fn(async () => ({ rows: [{ companyId: "company-a", ...setup }] }))
 	service.get = jest.fn(async () => invoice)
 	return { service, tx }
+}
+
+const postingRequirements = {
+	companyProfile: true,
+	chartOfAccounts: true,
+	taxConfiguration: true,
+	openingTrialBalance: true,
+	documentSeries: false,
+	productsServices: false,
+	customers: false,
+	usersRoles: false,
+	companyMarkedComplete: false,
+	checklistComplete: false,
 }
 
 describe("manual and scanned invoice lines", () => {
@@ -307,6 +322,78 @@ describe("manual and scanned invoice lines", () => {
 		expect(service.canonicalPosting.postWithinTransaction).toHaveBeenCalledTimes(1)
 	})
 
+	it("posts a manual service invoice without requiring unrelated catalog or administrator setup", async () => {
+		const { service } = postingFixture("service_invoice", postingRequirements)
+		await expect(service.post(5)).resolves.toMatchObject({ status: "posted" })
+		expect(service.canonicalPosting.postWithinTransaction).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				lines: expect.arrayContaining([
+					{ primaryAccountId: 4010, debit: 0, credit: 200, memo: expect.any(String) },
+				]),
+			})
+		)
+	})
+
+	it("posts an already numbered service invoice after its final serial has been reserved", async () => {
+		const { service, tx } = postingFixture("service_invoice", postingRequirements, [
+			{ id: 10, nextNo: "6", endNo: "5", isActive: true },
+		])
+		await expect(service.post(5)).resolves.toMatchObject({
+			status: "posted",
+			invoiceNo: "000005",
+		})
+		expect(tx.execute).not.toHaveBeenCalled()
+		expect(service.canonicalPosting.postWithinTransaction).toHaveBeenCalledTimes(1)
+	})
+
+	it.each([
+		["missing", [], "No active Service Invoice series is configured."],
+		[
+			"exhausted",
+			[{ id: 10, nextNo: "6", endNo: "5", isActive: true }],
+			"Service Invoice series is exhausted.",
+		],
+	])(
+		"blocks an unnumbered service invoice when its series is %s",
+		async (_label, series, message) => {
+			const { service, tx } = postingFixture(
+				"service_invoice",
+				postingRequirements,
+				series as Record<string, unknown>[]
+			)
+			const invoice = await service.getInvoiceRow(5)
+			invoice.invoiceNo = ""
+			const insert = jest.spyOn(tx, "insert")
+			const update = jest.spyOn(tx, "update")
+			await expect(service.post(5)).rejects.toThrow(String(message))
+			expect(invoice).toMatchObject({ status: "draft", invoiceNo: "" })
+			expect(tx.execute).toHaveBeenCalledTimes(1)
+			expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+			expect(insert).not.toHaveBeenCalled()
+			expect(update).not.toHaveBeenCalled()
+		}
+	)
+
+	it.each([
+		["companyProfile", "Company Profile"],
+		["chartOfAccounts", "Chart of Accounts"],
+		["taxConfiguration", "Tax Configuration"],
+		["openingTrialBalance", "Opening Trial Balance"],
+	])("keeps a service invoice in draft when %s is incomplete", async (key, label) => {
+		const { service, tx } = postingFixture("service_invoice", {
+			...postingRequirements,
+			[key]: false,
+		})
+		const insert = jest.spyOn(tx, "insert")
+		const update = jest.spyOn(tx, "update")
+		await expect(service.post(5)).rejects.toThrow(label)
+		expect(await service.getInvoiceRow(5)).toMatchObject({ status: "draft" })
+		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+		expect(insert).not.toHaveBeenCalled()
+		expect(update).not.toHaveBeenCalled()
+	})
+
 	it("keeps an invoice in draft without journal or book writes when setup is incomplete", async () => {
 		const { service, tx } = postingFixture("sales_invoice", { checklistComplete: false })
 		const insert = jest.spyOn(tx, "insert")
@@ -342,7 +429,10 @@ describe("manual and scanned invoice lines", () => {
 
 	it("does not blame applied opening balances for other incomplete setup steps", async () => {
 		const { service } = postingFixture("sales_invoice", { openingTrialBalance: true })
-		await expect(service.post(5)).rejects.toThrow(/^Posting blocked: setup is incomplete\.$/)
+		const error = await service.post(5).catch((error: Error) => error)
+		expect(error).toBeInstanceOf(Error)
+		expect(error.message).toMatch(/Company Profile.*Chart of Accounts.*Tax Configuration/)
+		expect(error.message).not.toMatch(/Opening Trial Balance|saved draft/)
 		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
 	})
 

@@ -1969,12 +1969,28 @@ export class SalesInvoiceOfficialReceiptService {
 			loadSetupCompletionState(this.db, { companyId: invoice.companyId }),
 		])
 
-		if (!setup.isComplete) {
+		// Onboarding also tracks catalog items, customers and administrators. Posting
+		// validates this invoice's customer, lines and account mappings below, so a
+		// manually entered service does not need unrelated catalog or staff records.
+		// Number allocation checks the actual series only when invoiceNo is missing;
+		// an already numbered draft remains valid after it uses the final serial.
+		const missing = (
+			[
+				["companyProfile", "Company Profile"],
+				["chartOfAccounts", "Chart of Accounts"],
+				["taxConfiguration", "Tax Configuration"],
+				["openingTrialBalance", "Opening Trial Balance"],
+			] as const
+		)
+			.filter(([key]) => !setup.requirements[key])
+			.map(([, label]) => label)
+
+		if (!setup.isComplete && missing.length > 0) {
+			const openingHint = !setup.requirements.openingTrialBalance
+				? " Save and apply the balanced Opening Trial Balance; a saved draft does not complete this step."
+				: ""
 			throw new BadRequestException(
-				"Posting blocked: setup is incomplete." +
-					(!setup.requirements.openingTrialBalance
-						? " Save and apply the balanced Opening Trial Balance; a saved draft does not complete this step."
-						: "")
+				`Posting blocked: setup is incomplete. Complete: ${missing.join(", ")}.${openingHint}`
 			)
 		}
 		if (invoice.recordOrigin !== "historical" && (!invoice.customerId || !customer)) {
