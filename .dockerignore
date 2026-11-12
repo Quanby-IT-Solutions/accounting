@@ -24,6 +24,7 @@ out/
 .turbo/
 
 # Secrets never enter the build context, including nested workspace env files.
+.production-backups/
 .env
 .env.*
 **/.env
