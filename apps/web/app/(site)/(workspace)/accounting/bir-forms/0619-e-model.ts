@@ -184,6 +184,7 @@ export type Bir0619EPreviewAmounts = {
 	amendedForm: YesNo
 	taxesWithheld: YesNo
 	amountOfRemittance: number | null
+	previouslyRemittedAmount: number | null
 	compromise: number | null
 	surcharge: number | null
 	interest: number | null
@@ -200,6 +201,7 @@ export function applyPreviewAmounts(
 ): Bir0619EFormData {
 	const { amendedForm, taxesWithheld } = amounts
 	const amountOfRemittance = amountField(amounts.amountOfRemittance)
+	const previouslyRemittedAmount = amountField(amounts.previouslyRemittedAmount)
 	const compromise = amountField(amounts.compromise)
 	const surcharge = amountField(amounts.surcharge)
 	const interest = amountField(amounts.interest)
@@ -207,6 +209,7 @@ export function applyPreviewAmounts(
 		data.amendedForm === amendedForm &&
 		data.taxesWithheld === taxesWithheld &&
 		data.amountOfRemittance === amountOfRemittance &&
+		data.previouslyRemittedAmount === previouslyRemittedAmount &&
 		data.compromise === compromise &&
 		data.surcharge === surcharge &&
 		data.interest === interest
@@ -217,6 +220,7 @@ export function applyPreviewAmounts(
 		amendedForm,
 		taxesWithheld,
 		amountOfRemittance,
+		previouslyRemittedAmount,
 		compromise,
 		surcharge,
 		interest,

@@ -39,6 +39,7 @@ import {
 	QUARTER_NAMES,
 	validateBir1604EForm,
 	type Bir1604EFormData,
+	type QuarterlyRemittance1604E,
 	type ExemptWithholdingPayee,
 	type ExpandedWithholdingPayee,
 	type RemittanceRow,
@@ -56,6 +57,7 @@ type Props = {
 	isGenerating: boolean
 	isSaving?: boolean
 	readOnly?: boolean
+	quarterlyRemittances?: QuarterlyRemittance1604E[]
 	previewSource: string
 	previewError: string | null
 }
@@ -173,6 +175,7 @@ export function Bir1604EFormModal({
 	isGenerating,
 	isSaving = false,
 	readOnly = false,
+	quarterlyRemittances,
 	previewSource,
 	previewError,
 }: Props) {
@@ -496,6 +499,39 @@ export function Bir1604EFormModal({
 											"Part II - Schedule 1 - BIR Form No. 1601-EQ",
 											QUARTER_NAMES
 										)}
+										{quarterlyRemittances && quarterlyRemittances.some(q => q.thirdMonth) ? (
+											<Section title="3rd Month per Quarter (from saved 1601-EQ)">
+												<div className="space-y-3">
+													{quarterlyRemittances.map(q => (
+														<Group
+															key={q.quarter}
+															title={`${QUARTER_NAMES[q.quarter - 1]} Quarter - 3rd Month`}
+														>
+															<div data-bir-1604-e-fields-grid className="grid gap-3 sm:grid-cols-2">
+																<TextControl
+																	id={`bir-1604-e-third-${q.quarter}-base`}
+																	label="3rd Month Tax Base"
+																	value={
+																		q.thirdMonth ? formatMoney(q.thirdMonth.totalIncome) : "—"
+																	}
+																	readOnly
+																/>
+																<TextControl
+																	id={`bir-1604-e-third-${q.quarter}-withheld`}
+																	label="3rd Month Tax Withheld"
+																	value={
+																		q.thirdMonth
+																			? formatMoney(q.thirdMonth.totalTaxWithheld)
+																			: "—"
+																	}
+																	readOnly
+																/>
+															</div>
+														</Group>
+													))}
+												</div>
+											</Section>
+										) : null}
 										{renderRemittanceSection(
 											"schedule2",
 											"Part II - Schedule 2 - BIR Form No. 1606",

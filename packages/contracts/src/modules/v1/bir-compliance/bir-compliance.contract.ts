@@ -11,8 +11,12 @@ import {
 	BirReportIdSchema,
 	BirReportRunDetailSchema,
 	BirReportRunSchema,
+	ewtPreviewInput1601EQSchema,
+	ewtPreviewInput1604ESchema,
 	ewtPreviewInputSchema,
 	ewtPreviewResponse0619ESchema,
+	ewtPreviewResponse1601EQSchema,
+	ewtPreviewResponse1604ESchema,
 	ExportBirFormSchema,
 	ExportBirReportSchema,
 	GenerateBirReportSchema,
@@ -214,4 +218,20 @@ export const birFormsContract = {
 		})
 		.input(ewtPreviewInputSchema)
 		.output(ewtPreviewResponse0619ESchema),
+	preview1601EQ: oc
+		.route({
+			method: "POST",
+			path: "/bir-forms/expanded-withholding/1601eq/preview",
+			tags: ["BIR Forms"],
+		})
+		.input(ewtPreviewInput1601EQSchema)
+		.output(ewtPreviewResponse1601EQSchema),
+	preview1604E: oc
+		.route({
+			method: "POST",
+			path: "/bir-forms/expanded-withholding/1604e/preview",
+			tags: ["BIR Forms"],
+		})
+		.input(ewtPreviewInput1604ESchema)
+		.output(ewtPreviewResponse1604ESchema),
 } as const

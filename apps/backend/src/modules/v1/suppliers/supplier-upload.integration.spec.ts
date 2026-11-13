@@ -126,7 +126,7 @@ integration("supplier save and certificate upload with PostgreSQL and local stor
 			name: "  Saved supplier  ",
 			taxpayerClassification: "  Corporation  ",
 			vatRegistration: "  Non-VAT  ",
-			atc: "  WI010  ",
+			atc: ["  WI010  "],
 			taxTypeCode: "  PT  ",
 		})
 		const saved = SupplierSchema.parse(await service.create(input, actorA))
@@ -135,7 +135,7 @@ integration("supplier save and certificate upload with PostgreSQL and local stor
 			name: "Saved supplier",
 			taxpayerClassification: "Corporation",
 			vatRegistration: "Non-VAT",
-			atc: "WI010",
+			atc: ["WI010"],
 			taxTypeCode: "PT",
 			bir2303Key: null,
 		})

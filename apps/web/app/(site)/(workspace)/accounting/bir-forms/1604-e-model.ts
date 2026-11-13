@@ -241,3 +241,44 @@ export function validateBir1604EForm(data: Bir1604EFormData): Bir1604EValidation
 export function yearLabel(data: Bir1604EFormData) {
 	return data.year
 }
+
+/** Quarterly 1601-EQ data returned by the annual preview, consumed by Schedule 1. */
+export type QuarterlyRemittance1604E = {
+	quarter: number
+	hasRecord: boolean
+	firstMonthRemittance: number
+	secondMonthRemittance: number
+	previouslyFiledRemittance: number
+	previousQuarterOverRemittance: number
+	otherPayments: number
+	totalRemittances: number
+	penalties: number
+	thirdMonth: {
+		totalInvoices: number
+		totalIncome: number
+		totalTaxWithheld: number
+	} | null
+}
+
+/**
+ * Fills Schedule 1 (remittance per 1601-EQ) from the annual preview's saved
+ * quarterly data. Only quarters with a saved 1601-EQ are touched; missing
+ * quarters stay manual.
+ */
+export function applyPreviewRemittances1604E(
+	data: Bir1604EFormData,
+	quarters: QuarterlyRemittance1604E[]
+): Bir1604EFormData {
+	if (!quarters.length) return data
+	let changed = false
+	const schedule1 = data.schedule1.map((row, index) => {
+		const quarter = quarters[index]
+		if (!quarter?.hasRecord) return row
+		const taxesWithheld = quarter.totalRemittances.toFixed(2)
+		const penalties = quarter.penalties.toFixed(2)
+		if (row.taxesWithheld === taxesWithheld && row.penalties === penalties) return row
+		changed = true
+		return { ...row, taxesWithheld, penalties }
+	})
+	return changed ? { ...data, schedule1 } : data
+}

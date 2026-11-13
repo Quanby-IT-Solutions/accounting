@@ -21,7 +21,7 @@ import {
 	getBirFormCatalogEntry,
 	type BirFormSlug,
 } from "@/features/accounting-fmis/bir-form-catalog"
-import { use0619EPreviewQuery } from "@/features/bir-compliance/api/use-bir-compliance"
+import { use0619EPreviewQuery, use1601EQPreviewQuery, use1604EPreviewQuery } from "@/features/bir-compliance/api/use-bir-compliance"
 import { useBirFormWorkspace } from "@/features/bir-compliance/api/use-bir-form-workspace"
 import {
 	birFormFilingPeriod,
@@ -93,9 +93,11 @@ import {
 } from "./1601-c-pdf"
 import { Bir1601EQFormModal } from "./1601-eq-form-modal"
 import {
+	applyPreviewAmounts1601EQ,
 	calculateTotalAmountDue as calculate1601EQTotalAmountDue,
 	createBlankBir1601EQForm,
 	formatMoney as format1601EQMoney,
+	previewInputFromQuarter,
 	quarterLabel as quarter1601EQLabel,
 	validateBir1601EQForm,
 	type Bir1601EQFormData,
@@ -138,6 +140,7 @@ import {
 } from "./1604-c-pdf"
 import { Bir1604EFormModal } from "./1604-e-form-modal"
 import {
+	applyPreviewRemittances1604E,
 	calculateGrandRemittanceTotal as calculate1604EGrandRemittanceTotal,
 	createBlankBir1604EForm,
 	formatMoney as format1604EMoney,
@@ -542,12 +545,16 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 				amendedForm: preview.isAmended ? "yes" : "no",
 				taxesWithheld: preview.summary.totalTaxWithheld > 0 ? "yes" : "no",
 				amountOfRemittance: preview.summary.line14_totalTaxWithheld,
+				previouslyRemittedAmount: preview.previousFiling
+					? preview.previousFiling.taxPaidPreviously
+					: null,
 				compromise: preview.compromise,
 				surcharge: preview.surcharge,
 				interest: preview.interest,
 			})
 		)
 	}, [penaltyPreview0619E.data, is0619EOpen, editing0619ERecordId])
+
 	const [form0619F, setForm0619F] = useState<Bir0619FFormData>(() => createBlankBir0619FForm())
 	const records0619F: Bir0619FRecord[] = savedRecords("0619-F", createBlankBir0619FForm)
 	const [is0619FOpen, setIs0619FOpen] = useState(false)
@@ -580,6 +587,66 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	const [template1601EQBytes, setTemplate1601EQBytes] = useState<ArrayBuffer | null>(null)
 	const [preview1601EQSource, setPreview1601EQSource] = useState(BIR_1601_EQ_TEMPLATE_URL)
 	const [preview1601EQError, setPreview1601EQError] = useState<string | null>(null)
+
+	const previewInput1601EQ = previewInputFromQuarter(
+		form1601EQ.year,
+		form1601EQ.quarter,
+		form1601EQ.willfulNeglectOrFraud,
+		form1601EQ.dueDate
+	)
+	const dueDate1601EQReady = /^\d{4}-\d{2}-\d{2}$/.test(form1601EQ.dueDate)
+	const penaltyPreview1601EQ = use1601EQPreviewQuery(
+		previewInput1601EQ,
+		is1601EQOpen && dueDate1601EQReady
+	)
+	useEffect(() => {
+		const preview = penaltyPreview1601EQ.data
+		if (!is1601EQOpen || !preview || !preview.thirdMonth) return
+		setForm1601EQ(current =>
+			applyPreviewAmounts1601EQ(current, {
+				firstMonthRemittance: preview.firstMonthRemittance,
+				secondMonthRemittance: preview.secondMonthRemittance,
+				previouslyFiledRemittance: preview.previouslyFiledRemittance,
+				compromise: preview.compromise,
+				surcharge: preview.surcharge,
+				interest: preview.interest,
+				details: preview.details.map(d => ({
+					atc: d.atc ?? "",
+					taxRate: d.taxRate,
+					incomeAmount: d.incomeAmount,
+					taxWithheld: d.taxWithheld,
+				})),
+				thirdMonth: {
+					period: `${preview.taxableYear}-${String(
+						Number(preview.taxablePeriod.replace("Q", "")) * 3
+					).padStart(2, "0")}`,
+					totalIncome: preview.thirdMonth.totalIncome,
+					totalTaxWithheld: preview.thirdMonth.totalTaxWithheld,
+					details: preview.thirdMonth.details.map(d => ({
+						atc: d.atc ?? "",
+						taxRate: d.taxRate,
+						incomeAmount: d.incomeAmount,
+						taxWithheld: d.taxWithheld,
+					})),
+				},
+				taxesWithheld: preview.details.length > 0,
+			})
+		)
+	}, [penaltyPreview1601EQ.data, is1601EQOpen])
+
+	useEffect(() => {
+		const preview = penaltyPreview1601EQ.data
+		if (!is1601EQOpen || !preview) return
+		const missing = preview.missingMonthlyMonths ?? []
+		if (missing.length > 0) {
+			setPreview1601EQError(
+				`Missing monthly 0619-E filing(s) for month(s) ${missing.join(", ")}. Enter the remittance amounts manually or file the monthly returns first.`
+			)
+		} else {
+			setPreview1601EQError(null)
+		}
+	}, [penaltyPreview1601EQ.data, is1601EQOpen])
+
 	const [form1604C, setForm1604C] = useState<Bir1604CFormData>(() => createBlankBir1604CForm())
 	const records1604C: Bir1604CRecord[] = savedRecords("1604-C", createBlankBir1604CForm)
 	const [is1604COpen, setIs1604COpen] = useState(false)
@@ -596,6 +663,26 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	const [template1604EBytes, setTemplate1604EBytes] = useState<ArrayBuffer | null>(null)
 	const [preview1604ESource, setPreview1604ESource] = useState(BIR_1604_E_TEMPLATE_URL)
 	const [preview1604EError, setPreview1604EError] = useState<string | null>(null)
+	const previewInput1604E = /^\d{4}$/.test(form1604E.year)
+		? {
+				formType: "1604E" as const,
+				taxableYear: Number(form1604E.year),
+				taxablePeriod: "ANNUAL" as const,
+			}
+		: null
+	const annualPreview1604E = use1604EPreviewQuery(previewInput1604E, is1604EOpen)
+	useEffect(() => {
+		const preview = annualPreview1604E.data
+		if (!is1604EOpen || !preview) return
+		setForm1604E(current => applyPreviewRemittances1604E(current, preview.quarterlyRemittances))
+		if (preview.missingQuarters.length > 0) {
+			setPreview1604EError(
+				`Missing saved 1601-EQ filing(s) for quarter(s) ${preview.missingQuarters.join(", ")}. Schedule 1 for those quarters is not auto-filled; enter it manually or file the quarterly returns first.`
+			)
+		} else {
+			setPreview1604EError(null)
+		}
+	}, [annualPreview1604E.data, is1604EOpen])
 	const [form1604F, setForm1604F] = useState<Bir1604FFormData>(() => createBlankBir1604FForm())
 	const records1604F: Bir1604FRecord[] = savedRecords("1604-F", createBlankBir1604FForm)
 	const [is1604FOpen, setIs1604FOpen] = useState(false)
@@ -3576,6 +3663,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					onDownload={() => void downloadFilled1604EPdf()}
 					isGenerating={is1604EGenerating}
 					isSaving={isSaving}
+					quarterlyRemittances={annualPreview1604E.data?.quarterlyRemittances}
 					readOnly={Boolean(
 						editing1604ERecordId &&
 						!persistedRecords.some(

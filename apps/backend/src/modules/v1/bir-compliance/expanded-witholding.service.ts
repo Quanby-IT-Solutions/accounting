@@ -5,7 +5,7 @@ import { calculateAdjustedBirDeadline } from "@repo/contracts/bir-deadline-adjus
 import { findWithholdingAtc } from "@repo/contracts/expanding-withholding-tax"
 import { BIR_COMPROMISE_MATRIX } from "@repo/contracts/src/penalties-for-late-filling"
 import { createDBClient } from "@repo/db/client"
-import { apSupplierInvoiceLines, apSupplierInvoices, companies, ewtReturns } from "@repo/db/schema"
+import { apSupplierInvoiceLines, apSupplierInvoices, birFormRecords, companies, ewtReturns } from "@repo/db/schema"
 
 import { philippineDateOnly } from "@/common/dates/philippine-business-date"
 import { requireCompanyActor } from "@/common/security/actor-policy"
@@ -104,6 +104,23 @@ export class EwtService {
 		}
 	}
 
+	async preview1601EQ(input: EwtPreviewInput, actorId: string) {
+		this.validateInput(input)
+		const actor = await this.authorizedActor(actorId)
+		try {
+			return await this.build1601EQ(input, actor.companyId)
+		} catch (error) {
+			let cause: any = error
+			for (let depth = 0; cause && depth < 5; depth++, cause = cause.cause) {
+				if (cause.code === "42P01" || cause.code === "42703")
+					throw new BadRequestException(
+						"Expanded-withholding preview is unavailable because its storage schema is not installed. Existing BIR forms remain available."
+					)
+			}
+			throw error
+		}
+	}
+
 	private async authorizedActor(actorId: string) {
 		const actor = await requireCompanyActor(actorId)
 		if (actor.branchId && !actor.isAdmin)
@@ -116,22 +133,22 @@ export class EwtService {
 	private async build0619E(input: EwtPreviewInput, companyId: string) {
 		const period = this.getPeriodRange(input.taxableYear, input.taxablePeriod, "0619E")
 
-		const [existingReturn] = await this.db
+		// Determine whether a 0619-E for this month already exists in the saved
+		// records (bir_form_records). If so, this preview is an amended filing.
+		const monthOf = `${input.taxableYear}-${input.taxablePeriod}`
+		const [existingRecord] = await this.db
 			.select()
-			.from(ewtReturns)
+			.from(birFormRecords)
 			.where(
 				and(
-					eq(ewtReturns.companyId, companyId),
-					eq(ewtReturns.formType, "0619E"),
-					eq(ewtReturns.taxableYear, input.taxableYear),
-					eq(ewtReturns.taxablePeriod, input.taxablePeriod),
-					isNotNull(ewtReturns.filingDate),
-					sql`lower(trim(${ewtReturns.status})) in ('filed', 'submitted', 'paid')`
+					eq(birFormRecords.companyId, companyId),
+					eq(birFormRecords.formType, "0619-E"),
+					sql`${birFormRecords.formData}->>'monthOf' = ${monthOf}`,
+					sql`lower(trim(${birFormRecords.status}::text)) <> 'voided'`
 				)
 			)
-			.orderBy(desc(ewtReturns.createdAt))
+			.orderBy(desc(birFormRecords.updatedAt))
 			.limit(1)
-		
 
 				// Late filing: the return is late only once the statutory deadline (the 10th of
 		// the following month, adjusted for weekends, holidays and extensions) has
@@ -158,15 +175,15 @@ export class EwtService {
 
 		const summary = this.calculateTotals(details)
 
-		if (existingReturn)
-			throw new BadRequestException(
-				"A filed expanded-withholding return already exists for this period. Reconcile its actual tax remittances before calculating an amended net tax due; the return liability is not a payment."
-			)
-
-		const isAmended = false
+		const isAmended = Boolean(existingRecord)
 		const totalTaxWithheld = summary.totalTaxWithheld
-		const taxPaidPreviously = 0
-		const netTaxDue = totalTaxWithheld
+		// For an amended monthly return, the amount already remitted under the
+		// previously filed form for this month is carried from its saved record.
+		const previouslyRemittedAmount = existingRecord
+			? this.safeAmount(existingRecord.formData?.amountOfRemittance)
+			: 0
+		const taxPaidPreviously = previouslyRemittedAmount
+		const netTaxDue = Math.max(0, totalTaxWithheld - taxPaidPreviously)
 
 		// Penalties apply only to late filings that carry tax due. A return with no
 		// tax due has no penalty, so all four amounts stay null.
@@ -205,7 +222,9 @@ export class EwtService {
 			periodStart: period.startDate,
 			periodEnd: period.endDate,
 			isAmended,
-			previousFiling: null,
+			previousFiling: existingRecord
+				? { formId: existingRecord.id, taxPaidPreviously }
+				: null,
 			details,
 			summary: {
 				...summary,
@@ -221,6 +240,196 @@ export class EwtService {
 			totalPenalties,
 		}
 	}
+	private async build1601EQ(input: EwtPreviewInput, companyId: string) {
+		const period = this.getPeriodRange(input.taxableYear, input.taxablePeriod, "1601EQ")
+
+		// Detect a previously saved (non-voided) 1601-EQ for this year+quarter so
+		// this preview is treated as an amended filing, mirroring 0619-E.
+		const yearStr = String(input.taxableYear)
+		const quarterStr = input.taxablePeriod.replace("Q", "")
+		const [existingRecord] = await this.db
+			.select()
+			.from(birFormRecords)
+			.where(
+				and(
+					eq(birFormRecords.companyId, companyId),
+					eq(birFormRecords.formType, "1601-EQ"),
+					sql`${birFormRecords.formData}->>'year' = ${yearStr}`,
+					sql`${birFormRecords.formData}->>'quarter' = ${quarterStr}`,
+					sql`lower(trim(${birFormRecords.status}::text)) <> 'voided'`
+				)
+			)
+			.orderBy(desc(birFormRecords.updatedAt))
+			.limit(1)
+
+		const statutoryDueDate = this.get1601EQFilingDueDate(input, period)
+
+		const today = philippineDateOnly(new Date())
+		const periodStartStr = philippineDateOnly(period.startDate)
+		let asOfDate = today
+		if (input.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(input.dueDate)) {
+			if (input.dueDate >= periodStartStr && input.dueDate <= today) {
+				asOfDate = input.dueDate
+			}
+		}
+		const filledLate = statutoryDueDate !== null && asOfDate > statutoryDueDate
+
+		const invoices = await this.getEligibleInvoices(companyId, period)
+		const details = await this.calculateWithholding(invoices)
+		const summary = this.calculateTotals(details)
+
+		const isAmended = Boolean(existingRecord)
+
+		// Carry the prior filing's total remittance into line 22 (Previously Filed
+		// Return Remittance), mirroring 0619-E's amended handling.
+		const safeAmt = (value: unknown) => {
+			const num = Number(value)
+			return Number.isFinite(num) ? num : 0
+		}
+		let previouslyFiledRemittance = 0
+		if (existingRecord?.formData) {
+			const fd = existingRecord.formData as Record<string, unknown>
+			previouslyFiledRemittance =
+				safeAmt(fd.firstMonthRemittance) +
+				safeAmt(fd.secondMonthRemittance) +
+				safeAmt(fd.previouslyFiledRemittance) +
+				safeAmt(fd.previousQuarterOverRemittance) +
+				safeAmt(fd.otherPayments)
+		}
+
+		// Pull monthly 0619-E remittances for months 1 & 2 of the quarter.
+		const quarter = Number(input.taxablePeriod.replace("Q", ""))
+		const monthsInQuarter = [quarter * 3 - 2, quarter * 3 - 1] // e.g. Q1 -> [1,2]
+		const year = input.taxableYear
+		const monthStrings = monthsInQuarter.map(m => `${year}-${String(m).padStart(2, "0")}`)
+
+		// The quarter's 3rd month has no monthly 0619-E form, so compute it the
+		// same way the monthly preview does and persist it with the quarterly
+		// return for the annual 1604-E to consume later.
+		const thirdMonthPeriod = this.getPeriodRange(
+			year,
+			String(quarter * 3).padStart(2, "0"),
+			"0619E"
+		)
+		const thirdMonthInvoices = await this.getEligibleInvoices(companyId, thirdMonthPeriod)
+		const thirdMonthDetails = await this.calculateWithholding(thirdMonthInvoices)
+		const thirdMonthSummary = this.calculateTotals(thirdMonthDetails)
+
+		const monthlyRecords = await this.db
+			.select()
+			.from(birFormRecords)
+			.where(
+				and(
+					eq(birFormRecords.companyId, companyId),
+					eq(birFormRecords.formType, "0619-E"),
+					sql`lower(trim(${birFormRecords.status}::text)) in ('submitted', 'generated', 'filed')`
+				)
+			)
+			.orderBy(desc(birFormRecords.updatedAt))
+
+		// Keep only records whose monthOf matches one of the quarter's first two months.
+		const monthSet = new Set(monthStrings)
+		const filteredMonthlyRecords = monthlyRecords.filter(r => {
+			const mo = r?.formData?.monthOf
+			return typeof mo === "string" && monthSet.has(mo)
+		})
+
+		// Pick the latest record per month.
+		const byMonth = new Map<string, any>()
+		for (const r of filteredMonthlyRecords) {
+			const mo = r?.formData?.monthOf
+			if (typeof mo === "string" && !byMonth.has(mo)) byMonth.set(mo, r)
+		}
+
+		const missingMonthlyMonths: number[] = []
+		const warnings: { invoiceId: number; invoiceNo: string; atc: string | null; reason: string }[] =
+			this.getWarnings(invoices)
+
+		let firstMonthRemittance = 0
+		let secondMonthRemittance = 0
+		const monthlyAmounts: { month: number; formId: number; amount: number }[] = []
+		// On an amended filing the prior total is carried in line 22, so the
+		// monthly 0619-E remittances are not re-pulled (avoids double-counting).
+		if (!isAmended) {
+			for (let i = 0; i < monthsInQuarter.length; i++) {
+				const m = monthsInQuarter[i]!
+				const mo = monthStrings[i]!
+				const rec = byMonth.get(mo)
+				if (!rec) {
+					missingMonthlyMonths.push(m)
+					continue
+				}
+				const amt = Number(rec.formData?.amountOfRemittance ?? 0)
+				const safeAmtLocal = Number.isFinite(amt) ? amt : 0
+				monthlyAmounts.push({ month: m, formId: Number(rec.id), amount: safeAmtLocal })
+				if (i === 0) firstMonthRemittance = safeAmtLocal
+				else secondMonthRemittance = safeAmtLocal
+			}
+
+			if (missingMonthlyMonths.length > 0) {
+				warnings.push({
+					invoiceId: 0,
+					invoiceNo: "",
+					atc: null,
+					reason: `Missing monthly 0619-E filing(s) for month(s) ${missingMonthlyMonths.join(", ")} of ${year}. Enter the remittance amounts manually or file the monthly returns first.`,
+				})
+			}
+		}
+
+		const totalTaxWithheld = summary.totalTaxWithheld
+		const taxPaidPreviously = firstMonthRemittance + secondMonthRemittance + previouslyFiledRemittance
+		const netTaxDue = Math.max(0, totalTaxWithheld - taxPaidPreviously)
+
+		const compromise = filledLate && netTaxDue > 0 ? this.getPenaltyAmount(netTaxDue) : null
+		const taxpayerClassification =
+			filledLate && netTaxDue > 0 ? await this.getTaxpayerClassification(companyId) : ""
+		const surcharge = filledLate
+			? this.getSurchargeAmount(netTaxDue, taxpayerClassification, input.willfulNeglectOrFraud === true)
+			: null
+		const interest = filledLate
+			? this.getInterestAmount(netTaxDue, taxpayerClassification, statutoryDueDate, asOfDate)
+			: null
+		const totalPenalties =
+			filledLate && netTaxDue > 0
+				? (surcharge ?? 0) + (interest ?? 0) + (compromise ?? 0)
+				: null
+
+		return {
+			formType: "1601EQ" as const,
+			taxableYear: input.taxableYear,
+			taxablePeriod: input.taxablePeriod,
+			periodStart: period.startDate,
+			periodEnd: period.endDate,
+			isAmended,
+			previousFiling: existingRecord
+				? { formId: Number(existingRecord.id), taxPaidPreviously }
+				: null,
+			details,
+			summary: {
+				...summary,
+				line14_totalTaxWithheld: totalTaxWithheld,
+				line15_taxPaidPreviously: taxPaidPreviously,
+				line16_netTaxDue: netTaxDue,
+			},
+			warnings,
+			filledLate,
+			compromise,
+			surcharge,
+			interest,
+			totalPenalties,
+			firstMonthRemittance,
+			secondMonthRemittance,
+			previouslyFiledRemittance,
+			thirdMonth: {
+				periodStart: thirdMonthPeriod.startDate,
+				periodEnd: thirdMonthPeriod.endDate,
+				...thirdMonthSummary,
+				details: thirdMonthDetails,
+			},
+			missingMonthlyMonths,
+		}
+	}
+
 	/**
 	 * Statutory 0619-E filing deadline: the 10th of the month following the taxable
 	 * period, moved to the next national business day and extended by the listed BIR
@@ -240,6 +449,29 @@ export class EwtService {
 					filingChannel: "non_efps",
 				},
 				[{ formType: "0619-E", filingStartDate: philippineDateOnly(period.startDate) }]
+			)
+			return result.adjustedDueDate
+		} catch {
+			// An undeterminable deadline must never invent a penalty.
+			return null
+		}
+	}
+
+	/**
+	 * Statutory 1601-EQ filing deadline: the last day of the month following the
+	 * taxable quarter, adjusted for weekends, holidays and extensions. Every
+	 * quarter is a filing period, so there is no quarter-end short-circuit.
+	 */
+	private get1601EQFilingDueDate(input: EwtPreviewInput, period: PeriodRange): string | null {
+		try {
+			const result = calculateAdjustedBirDeadline(
+				{
+					formType: "1601-EQ",
+					periodStart: philippineDateOnly(period.startDate),
+					periodEnd: philippineDateOnly(period.endDate),
+					filingChannel: "non_efps",
+				},
+				[{ formType: "1601-EQ", filingStartDate: philippineDateOnly(period.startDate) }]
 			)
 			return result.adjustedDueDate
 		} catch {
@@ -322,41 +554,169 @@ export class EwtService {
 		)
 	}
 
-	private async preview1601EQ(input: EwtPreviewInput, companyId: string) {
-		const period = this.getPeriodRange(input.taxableYear, input.taxablePeriod, "1601EQ")
-
-		const invoices = await this.getEligibleInvoices(companyId, period)
-
-		const details = await this.calculateWithholding(invoices)
-
-		return {
-			formType: "1601EQ",
-			taxableYear: input.taxableYear,
-			taxablePeriod: input.taxablePeriod,
-			periodStart: period.startDate,
-			periodEnd: period.endDate,
-			details,
-			summary: this.calculateTotals(details),
-			warnings: this.getWarnings(invoices),
-		}
-	}
-	private async preview1604E(input: EwtPreviewInput, companyId: string) {
+	async preview1604E(input: EwtPreviewInput, actorId: string) {
+		const actor = await this.authorizedActor(actorId)
+		const companyId = actor.companyId
 		const period = this.getPeriodRange(input.taxableYear, input.taxablePeriod, "1604E")
 
 		const invoices = await this.getEligibleInvoices(companyId, period)
 
 		const details = await this.calculateWithholding(invoices)
+		const totals = this.calculateTotals(details)
+
+		// Pull the four quarterly 1601-EQ records for the year so the annual form
+		// can consume their remittances and persisted 3rd-month data.
+		const yearStr = String(input.taxableYear)
+		const quarterlyRecords = await this.db
+			.select()
+			.from(birFormRecords)
+			.where(
+				and(
+					eq(birFormRecords.companyId, companyId),
+					eq(birFormRecords.formType, "1601-EQ"),
+					sql`${birFormRecords.formData}->>'year' = ${yearStr}`,
+					sql`lower(trim(${birFormRecords.status}::text)) <> 'voided'`
+				)
+			)
+			.orderBy(desc(birFormRecords.updatedAt))
+
+		const byQuarter = new Map<string, any>()
+		for (const r of quarterlyRecords) {
+			const q = r?.formData?.quarter
+			if (typeof q === "string" && !byQuarter.has(q)) byQuarter.set(q, r)
+		}
+
+		const quarterlyRemittances: any[] = []
+		const missingQuarters: number[] = []
+		for (let q = 1; q <= 4; q++) {
+			const rec = byQuarter.get(String(q))
+			if (!rec?.formData) {
+				missingQuarters.push(q)
+				quarterlyRemittances.push({
+					quarter: q,
+					hasRecord: false,
+					firstMonthRemittance: 0,
+					secondMonthRemittance: 0,
+					previouslyFiledRemittance: 0,
+					previousQuarterOverRemittance: 0,
+					otherPayments: 0,
+					totalRemittances: 0,
+					penalties: 0,
+					thirdMonth: null,
+				})
+				continue
+			}
+			const fd = rec.formData as Record<string, unknown>
+			const firstMonthRemittance = this.safeAmount(fd.firstMonthRemittance)
+			const secondMonthRemittance = this.safeAmount(fd.secondMonthRemittance)
+			const previouslyFiledRemittance = this.safeAmount(fd.previouslyFiledRemittance)
+			const previousQuarterOverRemittance = this.safeAmount(fd.previousQuarterOverRemittance)
+			const otherPayments = this.safeAmount(fd.otherPayments)
+			const totalRemittances =
+				firstMonthRemittance +
+				secondMonthRemittance +
+				previouslyFiledRemittance +
+				previousQuarterOverRemittance +
+				otherPayments
+			const penalties =
+				this.safeAmount(fd.surcharge) +
+				this.safeAmount(fd.interest) +
+				this.safeAmount(fd.compromise)
+
+			// Convert the saved (frontend-shaped) thirdMonth into the contract shape.
+			const tm = fd.thirdMonth as Record<string, unknown> | undefined
+			let thirdMonth: any = null
+			if (tm && typeof tm === "object") {
+				const period = typeof tm.period === "string" ? tm.period : ""
+				const [y, m] = period.split("-")
+				let periodStart: Date | null = null
+				let periodEnd: Date | null = null
+				if (y && m) {
+					const yi = Number(y)
+					const mi = Number(m)
+					if (Number.isFinite(yi) && Number.isFinite(mi)) {
+						periodStart = new Date(Date.UTC(yi, mi - 1, 1))
+						periodEnd = new Date(Date.UTC(yi, mi, 0))
+					}
+				}
+				const rows = Array.isArray(tm.rows) ? tm.rows : []
+				const details = rows
+					.map((r: any) => ({
+						invoiceId: 0,
+						supplierId: null,
+						invoiceNo: "",
+						invoiceDate: period ? `${period}-01` : "",
+						atc: String(r?.atc ?? ""),
+						atcDescription: null,
+						incomeAmount: this.safeAmount(r?.taxBase),
+						taxRate: this.safeAmount(r?.taxRate),
+						taxWithheld: this.safeAmount(r?.taxWithheld),
+					}))
+					.filter((d: any) => d.atc || d.incomeAmount || d.taxWithheld)
+				if (periodStart && periodEnd) {
+					thirdMonth = {
+						periodStart,
+						periodEnd,
+						totalInvoices: details.length,
+						totalIncome: this.safeAmount(tm.totalIncome),
+						totalTaxWithheld: this.safeAmount(tm.totalTaxWithheld),
+						atcBreakdown: [],
+						details,
+					}
+				}
+			}
+
+			quarterlyRemittances.push({
+				quarter: q,
+				hasRecord: true,
+				firstMonthRemittance,
+				secondMonthRemittance,
+				previouslyFiledRemittance,
+				previousQuarterOverRemittance,
+				otherPayments,
+				totalRemittances,
+				penalties,
+				thirdMonth,
+			})
+		}
+
+		const warnings = this.getWarnings(invoices)
+		if (missingQuarters.length > 0) {
+			warnings.push({
+				invoiceId: 0,
+				invoiceNo: "",
+				atc: null,
+				reason: `Missing saved 1601-EQ filing(s) for quarter(s) ${missingQuarters.join(", ")} of ${yearStr}. Quarterly remittances for those quarters are not auto-filled; enter Schedule 1 manually or file the quarterly returns first.`,
+			})
+		}
 
 		return {
-			formType: "1604E",
+			formType: "1604E" as const,
 			taxableYear: input.taxableYear,
 			taxablePeriod: input.taxablePeriod,
 			periodStart: period.startDate,
 			periodEnd: period.endDate,
-			payees: this.groupByPayee(details),
-			summary: this.calculateTotals(details),
-			warnings: this.getWarnings(invoices),
+			quarterlyRemittances,
+			missingQuarters,
+			details,
+			summary: {
+				...totals,
+				line14_totalTaxWithheld: totals.totalTaxWithheld,
+				line15_taxPaidPreviously: 0,
+				line16_netTaxDue: totals.totalTaxWithheld,
+			},
+			warnings,
 		}
+	}
+
+	/** Coerces a stored form value (number or formatted string) into a safe amount. */
+	private safeAmount(value: unknown): number {
+		if (typeof value === "number") return Number.isFinite(value) ? value : 0
+		if (typeof value === "string") {
+			const parsed = Number(value.replace(/,/g, "").trim())
+			return Number.isFinite(parsed) ? parsed : 0
+		}
+		return 0
 	}
 
 	private getPeriodRange(year: number, taxablePeriod: string, formType: EwtFormType): PeriodRange {

@@ -281,4 +281,20 @@ export class BirComplianceController {
 			this.run(() => this.ewt.preview0619E(input, session.user.id))
 		)
 	}
+
+	@Implement(v1.birForms.preview1601EQ)
+	@RequireAnyPage("/accounting/bir-forms")
+	async preview1601EQ(@Session() session: UserSession) {
+		return implement(v1.birForms.preview1601EQ).handler(({ input }) =>
+			this.run(() => this.ewt.preview1601EQ(input, session.user.id))
+		)
+	}
+
+	@Implement(v1.birForms.preview1604E)
+	@RequireAnyPage("/accounting/bir-forms")
+	async preview1604E(@Session() session: UserSession) {
+		return implement(v1.birForms.preview1604E).handler(({ input }) =>
+			this.run(() => this.ewt.preview1604E(input, session.user.id))
+		)
+	}
 }

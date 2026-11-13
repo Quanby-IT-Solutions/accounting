@@ -33,6 +33,7 @@ import {
 	calculateTotalTaxesWithheld,
 	digitsOnly,
 	formatMoney,
+	moneyValue,
 	normalizeAmount,
 	validateBir1601EQForm,
 	type Bir1601EQFormData,
@@ -325,6 +326,28 @@ export function Bir1601EQFormModal({
 														/>
 													))}
 												</ChoiceGroup>
+												<TextControl
+													id="bir-1601-eq-due-date"
+													label="Due Date"
+													type="date"
+													value={form.dueDate}
+													onChange={value => setField("dueDate", value)}
+													error={errors.dueDate}
+												/>
+												<div className="sm:col-span-2 space-y-1">
+													<label className="flex items-start gap-2 text-sm leading-5">
+														<input
+															type="checkbox"
+															checked={form.willfulNeglectOrFraud}
+															onChange={e => setField("willfulNeglectOrFraud", e.target.checked)}
+															className="mt-0.5"
+														/>
+														<span>Willful Neglect or Fraud (per BIR finding/assessment)</span>
+													</label>
+													<p className="text-xs text-muted-foreground">
+														Check only if the BIR has issued a finding of willful neglect or fraud for this return. Applies a 50% surcharge.
+													</p>
+												</div>
 												<ChoiceGroup legend="Amended Return?">
 													<Choice
 														id="bir-1601-eq-amended-yes"
@@ -486,6 +509,28 @@ export function Bir1601EQFormModal({
 													</Group>
 												))}
 											</div>
+											<Group title="3rd Month (Auto-calculated)">
+												<div data-bir-1601-eq-fields-grid className="grid gap-3 sm:grid-cols-2">
+													<TextControl
+														id="bir-1601-eq-third-month-period"
+														label="3rd Month Period"
+														value={form.thirdMonth.period || "—"}
+														readOnly
+													/>
+													<TextControl
+														id="bir-1601-eq-third-month-base"
+														label="3rd Month Tax Base"
+														value={formatMoney(moneyValue(form.thirdMonth.totalIncome))}
+														readOnly
+													/>
+													<TextControl
+														id="bir-1601-eq-third-month-withheld"
+														label="3rd Month Tax Withheld"
+														value={formatMoney(moneyValue(form.thirdMonth.totalTaxWithheld))}
+														readOnly
+													/>
+												</div>
+											</Group>
 											<div data-bir-1601-eq-fields-grid className="grid gap-3 sm:grid-cols-2">
 												<TextControl
 													id="bir-1601-eq-total-taxes"

@@ -1,5 +1,8 @@
 import { z } from "zod"
 
+/** One or more BIR alphanumeric tax codes; an empty selection is stored as null. */
+const supplierAtcCodesSchema = z.array(z.string().trim().min(1).max(50)).max(50)
+
 export const SupplierSchema = z.object({
 	id: z.number(),
 	name: z.string(),
@@ -14,7 +17,7 @@ export const SupplierSchema = z.object({
 	notes: z.string().nullable(),
 	taxpayerClassification: z.string().nullable(),
 	vatRegistration: z.string().nullable(),
-	atc: z.string().nullable(),
+	atc: z.array(z.string()).nullable(),
 	taxTypeCode: z.string().nullable(),
 	bir2303Key: z.string().nullable(),
 	bir2303FileName: z.string().nullable(),
@@ -41,7 +44,7 @@ export const CreateSupplierSchema = z.object({
 	notes: z.string().optional(),
 	taxpayerClassification: z.string().trim().max(250).nullable().optional(),
 	vatRegistration: z.string().trim().max(50).nullable().optional(),
-	atc: z.string().trim().max(50).nullable().optional(),
+	atc: supplierAtcCodesSchema.nullable().optional(),
 	taxTypeCode: z.string().trim().max(50).nullable().optional(),
 })
 
@@ -59,7 +62,7 @@ export const UpdateSupplierSchema = z.object({
 	notes: z.string().nullable().optional(),
 	taxpayerClassification: z.string().trim().max(250).nullable().optional(),
 	vatRegistration: z.string().trim().max(50).nullable().optional(),
-	atc: z.string().trim().max(50).nullable().optional(),
+	atc: supplierAtcCodesSchema.nullable().optional(),
 	taxTypeCode: z.string().trim().max(50).nullable().optional(),
 })
 

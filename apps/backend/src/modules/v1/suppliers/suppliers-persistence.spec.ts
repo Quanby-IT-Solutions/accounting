@@ -125,7 +125,7 @@ const details = {
 	notes: "Original notes",
 	taxpayerClassification: "Non-individual",
 	vatRegistration: "NON-VAT",
-	atc: "WI010",
+	atc: ["WI010"],
 	taxTypeCode: "PT",
 }
 
@@ -147,7 +147,7 @@ describe("supplier directory persistence", () => {
 			notes: "Updated notes",
 			taxpayerClassification: "Individual",
 			vatRegistration: "VAT",
-			atc: "WI020",
+			atc: ["WI020"],
 			taxTypeCode: "VT",
 		}
 		await service.update(created.id, updated, actorId)
@@ -183,7 +183,7 @@ describe("supplier directory persistence", () => {
 				contactNo: value,
 				taxpayerClassification: value,
 				vatRegistration: value,
-				atc: value,
+				atc: [],
 				taxTypeCode: value,
 			},
 			actorId
