@@ -278,6 +278,49 @@ the archive and opening copied documents in an isolated environment before
 relying on the bundle for disaster recovery. This command does not schedule future
 database backups or change the existing AWS snapshot policy.
 
+### Browse readable copies in Termix
+
+The runtime `.qafile` objects contain an application header followed by the file
+bytes. Termix cannot preview that format as an ordinary PDF or image. Use the
+offline browsing exporter to make normal files from a **finished** recovery
+bundle. It needs Python 3 only, and does not connect to S3 or a database.
+
+From the AWS checkout, first preview, then create the private browsing folder:
+
+```sh
+sudo python3 scripts/export-uploads-for-browsing.py \
+  --backup-dir /data/qcas/backups/current-data-20261113T000411Z \
+  --output-dir /data/qcas/uploads-browser \
+  --owner ubuntu
+
+sudo python3 scripts/export-uploads-for-browsing.py \
+  --backup-dir /data/qcas/backups/current-data-20261113T000411Z \
+  --output-dir /data/qcas/uploads-browser \
+  --owner ubuntu --execute
+```
+
+In Termix, open the host's **Files** tab and enter `/data/qcas/uploads-browser`
+in its path bar. Open a company/module folder, then double-click a PDF or image
+to preview it or use **Download**. The exported folder and files belong to
+`ubuntu`, so its SSH/SFTP session can read them without changing runtime storage
+permissions. [Termix file manager documentation](https://docs.termix.site/plugins/file-manager/).
+
+The exporter uses original filenames when the backup retained that metadata,
+including lowercase S3 metadata keys. Otherwise it uses the storage filename.
+It adds normal file extensions and a stable suffix to distinguish uploads with
+the same name. `uploads-index.json` maps each exported filename to its storage
+key and SHA-256. All source blobs are size/hash verified before publication;
+source symlinks, existing output folders and symlink ancestors are refused.
+
+This folder is a separate snapshot of **successfully recorded backup files**.
+It is not automatically updated when new files are uploaded. A finished
+incomplete backup can be browsed, but its failed/missing files are not included;
+check `sourceBackupComplete` and `sourceIssueCount` in the command summary. The
+export's own `issueCount` and exit code `2` describe any files it could not copy.
+Use a fresh output directory for each later export. Keep the original backup
+bundle for recovery, and keep the browsing folder private because it contains
+the same company documents. No application image rebuild is needed.
+
 ## Optional local database target
 
 The cloud-copies preparation mode does not create a PostgreSQL directory. If
