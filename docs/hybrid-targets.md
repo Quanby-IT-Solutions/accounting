@@ -5,19 +5,19 @@ separate public URLs, container/image names and local storage locations. Their
 root `.env` remains private on each machine. Neither profile creates database replication or
 enables automatic database failover by selecting a target.
 
-| Setting                   | AWS                                | Laptop                            |
-| ------------------------- | ---------------------------------- | --------------------------------- |
-| Private env file          | Root `.env` on AWS                 | Root `.env` on the laptop         |
-| Template                  | `.env.hybrid.aws.example`          | `.env.hybrid.laptop.example`      |
-| Public app origin         | `https://qaccounting.quanbyit.com` | `http://localhost:3001`           |
-| Authentication policy     | Cloud (existing Google/Gmail)      | On-premise (HTTP local cookies)   |
-| Scheduled business jobs   | `BACKGROUND_JOBS_ENABLED=true`     | `BACKGROUND_JOBS_ENABLED=false`   |
-| Compose project           | `qaccounting-hybrid`               | `qaccounting-hybrid-laptop`       |
-| Local uploaded files      | `/data/qcas/uploads` bind mount    | Project-owned Docker volume       |
-| Recovery bundles          | `/data/qcas/backups` bind mount    | Explicit operator export only     |
-| New file write acceptance | Verified local copy is required    | Either provider, with repair      |
-| Optional local PostgreSQL | `/data/qcas/postgres` bind mount   | Project-owned Docker volume       |
-| Authoritative database    | Existing configured remote writer  | Existing configured remote writer |
+| Setting                   | AWS                                     | Laptop                            |
+| ------------------------- | --------------------------------------- | --------------------------------- |
+| Private env file          | Root `.env` on AWS                      | Root `.env` on the laptop         |
+| Template                  | `.env.hybrid.aws.example`               | `.env.hybrid.laptop.example`      |
+| Public app origin         | `https://qaccounting.quanbyit.com`      | `http://localhost:3001`           |
+| Authentication policy     | Cloud (existing Google/Gmail)           | On-premise (HTTP local cookies)   |
+| Scheduled business jobs   | `BACKGROUND_JOBS_ENABLED=true`          | `BACKGROUND_JOBS_ENABLED=false`   |
+| Compose project           | `qaccounting-hybrid`                    | `qaccounting-hybrid-laptop`       |
+| Local uploaded files      | `/data/qcas/uploads-browser` bind mount | Project-owned Docker volume       |
+| Recovery bundles          | `/data/qcas/backups` bind mount         | Explicit operator export only     |
+| New file write acceptance | Verified local copy is required         | Either provider, with repair      |
+| Optional local PostgreSQL | `/data/qcas/postgres` bind mount        | Project-owned Docker volume       |
+| Authoritative database    | Existing configured remote writer       | Existing configured remote writer |
 
 The laptop profile has no Linux `/data` requirement. Docker Desktop stores its
 named volumes in the Docker-managed virtual disk. Keep those volumes across
@@ -154,9 +154,10 @@ the API; a missing archive schema stops startup without applying it automaticall
 Then run the profile on the intended machine:
 
 ```sh
-# AWS; reads this repository's root .env.
-sudo sh scripts/prepare-data-disk.sh --cloud-copies
-sh scripts/prepare-data-disk.sh --cloud-copies --check
+# AWS; complete the readable-storage migration below before first startup.
+# Keep this value exported for prep, migration, setup and later Compose commands.
+export QCAS_BROWSE_GID="$(id -g ubuntu)"
+sh scripts/prepare-data-disk.sh --readable-uploads --check
 sh scripts/setup-hybrid-files.sh --target aws
 
 # Laptop; reads this computer's root .env and uses Docker-managed file volumes.
@@ -172,7 +173,8 @@ same project/files for every command.
 AWS commands include `docker-compose.hybrid.aws.yml` after the base and hybrid
 files; the wrapper adds it automatically. It binds private recovery bundles to
 `/data/qcas/backups` and requires successful local writes. AWS setup verifies the
-actual mounted disk before invoking Docker and waits for the local file service
+actual mounted disk before invoking Docker, requires a validated readable-store
+migration marker, and waits for the local file service
 to become healthy. A setup failure can leave the API online with uploads blocked;
 restore the disk/service and retry the same command. Laptop commands do not
 include this overlay or require a Linux data mount.
@@ -245,12 +247,12 @@ keep their reports and the database archive together. A full bundle contains:
   checkpoint.json            Resume state and latest result
 ```
 
-The runtime copy is also backfilled under `/data/qcas/uploads` through the proper
+The runtime copy is also backfilled under `/data/qcas/uploads-browser` through the proper
 local driver. The independent `files` folder protects the recovery bundle from a
 later runtime file deletion or replacement. Keep each report's logical key,
 generation, content type, metadata and SHA-256 mapping with those blobs. Restore
 through the local generation provider; raw blobs must not be dropped into the
-runtime `.qafile` folder.
+runtime folder or private `.qcas` metadata tree.
 
 An incomplete result exits with status `2` and records unresolved issues. Review
 the private report, fix missing permissions/files or unsupported references, then
@@ -263,9 +265,9 @@ bucket objects, arbitrary external URLs or retained noncurrent generations.
 The export reads the current authoritative database and supported application
 file references. It copies usable bytes through the local storage driver, checks
 SHA-256 evidence, preserves existing keys/URLs and published file tombstones, and
-reports missing or unsupported objects. Files under `/data/qcas/uploads` use the
-application's private `.qafile`/generation format; a raw `aws s3 sync` into that
-folder does not create runtime local copies. S3 originals and source business
+reports missing or unsupported objects. The AWS runtime uses ordinary readable
+files plus private key/generation metadata; a raw `aws s3 sync` into that folder
+does not create valid local copies. S3 originals and source business
 records remain unchanged. A completed database dump is a recovery copy, not a
 local running replica or an automatic database failover.
 
@@ -278,52 +280,89 @@ the archive and opening copied documents in an isolated environment before
 relying on the bundle for disaster recovery. This command does not schedule future
 database backups or change the existing AWS snapshot policy.
 
-### Browse readable copies in Termix
+## Make readable files the live AWS store
 
-The runtime `.qafile` objects contain an application header followed by the file
-bytes. Termix cannot preview that format as an ordinary PDF or image. Use the
-offline browsing exporter to make normal files from a **finished** recovery
-bundle. It needs Python 3 only, and does not connect to S3 or a database.
+The AWS profile now writes new file bytes directly to `/data/qcas/uploads-browser`
+and mirrors them to S3. Termix/SFTP can open normal PDFs and images there without
+running a separate exporter after every upload. The application keeps the logical
+key, generation and metadata in the private `.qcas` directory. Do not edit, move,
+rename or replace live files through SFTP; use the application so hashes and
+metadata remain consistent. Files are private company data, not a public folder.
 
-From the AWS checkout, first preview, then create the private browsing folder:
+Before maintenance, build the updated backend image from this checkout. Keep the
+existing root `.env`, S3 keys, authentication secret and stable storage-node ID.
+These commands do not change the primary database or delete S3 objects:
 
 ```sh
-sudo python3 scripts/export-uploads-for-browsing.py \
-  --backup-dir /data/qcas/backups/current-data-20261113T000411Z \
-  --output-dir /data/qcas/uploads-browser \
-  --owner ubuntu
-
-sudo python3 scripts/export-uploads-for-browsing.py \
-  --backup-dir /data/qcas/backups/current-data-20261113T000411Z \
-  --output-dir /data/qcas/uploads-browser \
-  --owner ubuntu --execute
+export QCAS_BROWSE_GID="$(id -g ubuntu)"
+sudo env QCAS_BROWSE_GID="$QCAS_BROWSE_GID" sh scripts/prepare-data-disk.sh --backups-only
+# Build the updated backend before invoking the migration CLI.
+docker build -t qaccounting-hybrid-backend -f apps/backend/Dockerfile .
+# Optional bootstrap DB recovery copy; does not need either upload format.
+sh scripts/save-current-data-local.sh --database-only --execute --run-id before-readable-20261113
+# Read-only legacy inventory; creates no files.
+sh scripts/migrate-readable-uploads.sh
 ```
 
-In Termix, open the host's **Files** tab and enter `/data/qcas/uploads-browser`
-in its path bar. Open a company/module folder, then double-click a PDF or image
-to preview it or use **Download**. The exported folder and files belong to
-`ubuntu`, so its SSH/SFTP session can read them without changing runtime storage
-permissions. [Termix file manager documentation](https://docs.termix.site/plugins/file-manager/).
+Plan enough free space for the legacy store, the new verified store and any
+existing browsing snapshot. Before executing, stop every application/integration
+writer and scheduler, including old cloud-only backends, and stop the hybrid
+`local-files` service. Discover the actual existing Compose project from container
+labels; do not assume an unrelated host application has the same project name.
+Do not run `down -v`. The explicit maintenance acknowledgement below is required;
+the wrapper additionally refuses a running hybrid backend or a running container
+bound to either storage root:
 
-The exporter uses original filenames when the backup retained that metadata,
-including lowercase S3 metadata keys. Otherwise it uses the storage filename.
-It adds normal file extensions and a stable suffix to distinguish uploads with
-the same name. `uploads-index.json` maps each exported filename to its storage
-key and SHA-256. All source blobs are size/hash verified before publication;
-source symlinks, existing output folders and symlink ancestors are refused.
+```sh
+sudo env QCAS_BROWSE_GID="$QCAS_BROWSE_GID" sh scripts/migrate-readable-uploads.sh --execute --writers-stopped
+sh scripts/prepare-data-disk.sh --readable-uploads --check
+# Build/preload the matching web/OCR images as usual before --no-build.
+sh scripts/setup-hybrid-files.sh --target aws --no-build
+```
 
-This folder is a separate snapshot of **successfully recorded backup files**.
-It is not automatically updated when new files are uploaded. A finished
-incomplete backup can be browsed, but its failed/missing files are not included;
-check `sourceBackupComplete` and `sourceIssueCount` in the command summary. The
-export's own `issueCount` and exit code `2` describe any files it could not copy.
-Use a fresh output directory for each later export. Keep the original backup
-bundle for recovery, and keep the browsing folder private because it contains
-the same company documents. No application image rebuild is needed.
+The migration reads `/data/qcas/uploads` without writing it, creates a fresh
+service-owned `.readable-migration-<timestamp>-<pid>` staging sibling, and verifies
+every recognized legacy file and its metadata before publishing the staged root.
+An unknown, corrupt or unsafe source prevents completion. An existing
+`uploads-browser` one-time snapshot is preserved as
+`uploads-browser.snapshot-<timestamp>-<pid>`; its ownership and contents are not
+changed. Failed migrations keep staging output for review and leave the existing
+browser folder in place. Do not start the app after a failed migration. A missing
+or invalid `.qcas/migration-complete.json` prevents AWS startup; making an empty
+folder, changing owner or rerunning the old browsing exporter does not bypass it.
+
+For a genuinely fresh installation, prepare the empty legacy source once with
+`sudo sh scripts/prepare-data-disk.sh --cloud-copies`, then run the same explicit
+migration. A verified zero-file migration creates the required readiness marker.
+After cutover, startup checks use only the new root and do not require the old
+folder. **The migration never deletes `/data/qcas/uploads`.** Keep it as a rollback
+copy until a new upload appears in the readable tree, the application's download
+opens with matching bytes, and Docker inspection confirms no live container binds
+the old path. Only then may the engineer separately retire the legacy folder;
+do not remove backups or preserved browser snapshots as part of this migration.
+
+The root and raw directories belong to service UID 1001 and the Ubuntu primary
+GID selected by `QCAS_BROWSE_GID` (default 1000), with mode `0750`. Raw files use
+`0640`; `.qcas` is `0700` and its metadata files `0600`, readable only by the service. Keep
+`QCAS_BROWSE_GID` exported for every direct Compose command so its value matches
+preparation and migration. The Ubuntu group receives read/traverse access to raw
+files, not write access or permission to private metadata. Restart the SSH/SFTP
+session after changing group membership. Other local users receive no access.
+
+Original filenames are kept when metadata provides them, with normal extensions
+and a stable key/generation suffix under company/module folders. This separates
+files whose original names match without changing their logical storage keys.
+
+In Termix open the host **Files** tab and enter `/data/qcas/uploads-browser`, then
+open a PDF/image or choose Download. The tree automatically reflects new files
+accepted by the local mirror service. [Termix file manager documentation](https://docs.termix.site/plugins/file-manager/).
+The old `export-uploads-for-browsing.py` remains an offline recovery-bundle viewer;
+if needed, give it a different fresh output path such as
+`/data/qcas/recovery-browser-<run-id>`. Never point it at the live store.
 
 ## Optional local database target
 
-The cloud-copies preparation mode does not create a PostgreSQL directory. If
+The cloud/readable-upload preparation modes do not create a PostgreSQL directory. If
 selecting this optional target on AWS, prepare the full data-disk directory set
 with `sudo sh scripts/prepare-data-disk.sh` and validate it with `--check` before
 starting the target. Existing database directories must retain their reviewed

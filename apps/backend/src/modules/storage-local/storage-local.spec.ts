@@ -59,7 +59,10 @@ function request(
 		headers: { authorization, "content-length": String(body.length) },
 	})
 	const reply = new Reply()
-	const completion = (server.listeners("request")[0] as Function)(input, reply) as Promise<void>
+	const completion = new Promise<void>(resolve => {
+		reply.once("finish", resolve)
+		;(server.listeners("request")[0] as Function)(input, reply)
+	})
 	return { reply, completion }
 }
 
@@ -154,6 +157,24 @@ describe("private local storage service", () => {
 		await new Promise(resolve => setTimeout(resolve, 40))
 		expect(first.reply.statusCode).toBe(504)
 		expect(provider.put).toHaveBeenCalledTimes(1)
+	})
+	it("keeps readable storage unhealthy until its migration readiness check succeeds", async () => {
+		const readiness = jest.fn(async (): Promise<void> => {
+			throw new Error("Private migration marker is absent")
+		})
+		const provider = {
+			put: jest.fn(),
+			get: jest.fn(),
+			delete: jest.fn(),
+		}
+		const server = createLocalStorageServer({ root: directory, token, provider, readiness })
+		let result = request(server, "/ready", Buffer.alloc(0), "", "HEAD")
+		await result.completion
+		expect(result.reply.statusCode).toBe(503)
+		readiness.mockImplementation(async () => {})
+		result = request(server, "/ready", Buffer.alloc(0), "", "HEAD")
+		await result.completion
+		expect(result.reply.statusCode).toBe(200)
 	})
 })
 

@@ -35,7 +35,8 @@ cd "$repository_directory"
 if [ "$target" = aws ]; then
 	# A pre-existing empty /data directory is not evidence that the data disk is
 	# mounted. Refuse the rollout before Docker can fall back to the boot disk.
-	sh "$script_directory/prepare-data-disk.sh" --cloud-copies --check
+	export QCAS_BROWSE_GID=${QCAS_BROWSE_GID:-1000}
+	sh "$script_directory/prepare-data-disk.sh" --readable-uploads --check
 fi
 command -v docker >/dev/null 2>&1 || { printf '%s\n' 'Docker Compose is required.' >&2; exit 1; }
 compose() {
@@ -72,6 +73,16 @@ else
 			printf 'Required preloaded image is missing: %s\n' "$image" >&2; exit 1
 		fi
 	done
+fi
+# Only the explicit migration command may mark the readable root ready. An
+# existing folder or an earlier one-time browsing export is not a live store.
+if [ "$target" = aws ]; then
+	docker run --rm --pull never --network none --read-only --cap-drop ALL \
+		--security-opt no-new-privileges:true --user 1001:1001 --group-add "$QCAS_BROWSE_GID" \
+		--mount type=bind,source=/data/qcas/uploads-browser,target=/readable-files,readonly \
+		--entrypoint node qaccounting-hybrid-backend \
+		apps/backend/dist/modules/storage-local/migrate-readable-command.js \
+		--check-ready --destination-root /readable-files --group-id "$QCAS_BROWSE_GID"
 fi
 # Read-only schema/connection verification before replacing any application.
 # An absent schema requires the separate explicit --apply command in the guide.

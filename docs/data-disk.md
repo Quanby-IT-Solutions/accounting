@@ -29,27 +29,37 @@ on-premise/data-disk overlays described here.
 ## Keep the remote database and save cloud files locally
 
 For an AWS VM that keeps its current remote database and S3 bucket, use the AWS
-hybrid profile, not the on-premise/data-disk overlay. Prepare only its directories:
+hybrid profile, not the on-premise/data-disk overlay. For an initial bootstrap, prepare its private backup folder:
 
 ```sh
 findmnt --mountpoint /data
-sudo sh scripts/prepare-data-disk.sh --cloud-copies
-sh scripts/prepare-data-disk.sh --cloud-copies --check
+sudo sh scripts/prepare-data-disk.sh --backups-only
+sh scripts/prepare-data-disk.sh --backups-only --check
 ```
 
-This mode prepares `/data/qcas/uploads` and `/data/qcas/backups` with owner
-`1001:1001` and mode `0700`. It does not require, create or change a local database
-or OCR directory. Existing directories must already have the correct metadata;
-the helper reports a mismatch without changing ownership, permissions or contents.
-A separate mounted data filesystem is required; an empty `/data` directory on the
-boot filesystem is refused.
+The AWS live file store is `/data/qcas/uploads-browser`, mounted at `/data/files`
+in the private local-files service. New uploads are ordinary readable files and
+are also mirrored to S3. The root belongs to `1001:${QCAS_BROWSE_GID:-1000}` with
+mode `0750`; file bytes use `0640`, allowing the Ubuntu SFTP group to read without
+allowing other users or making documents publicly accessible. Private `.qcas`
+metadata stays service-only. The backend recovery folder `/data/qcas/backups`
+remains `1001:1001`, mode `0700`.
+
+For an existing server, follow the explicit [readable storage migration](hybrid-targets.md#make-readable-files-the-live-aws-store)
+before startup. It verifies every legacy file, preserves any previous one-time
+browsing export, and publishes the new store only after verification. Creating an
+empty folder is insufficient: AWS startup requires the migration completion marker.
+After migration, validate with `sh scripts/prepare-data-disk.sh --readable-uploads --check`.
+That mode never requires the old `/data/qcas/uploads` folder. It refuses to change
+existing ownership, permissions or contents automatically. A separate mounted data
+filesystem is required; an empty `/data` directory on the boot filesystem is refused.
 
 `docker-compose.hybrid.aws.yml`, appended after the base and hybrid files, maps
-uploads into the private local file service and backups to `/data/backups` in the
-backend. The AWS setup wrapper checks the actual disk before any Docker command
-and requires local file service readiness. New uploads require a verified local
-copy; cloud repair can continue if S3 is temporarily unavailable. No application
-or authentication database URL is switched to a local database.
+the readable file store into the local service and backups to `/data/backups` in
+the backend. The AWS setup wrapper checks the actual disk before any Docker
+command, verifies the migration marker, and requires local service readiness.
+New uploads require a verified local copy; cloud repair can continue if S3 is
+temporarily unavailable. No application or authentication database URL changes.
 
 Before production automatic restarts, verify the actual mounted volume UUID in
 `/etc/fstab` and install the reviewed Docker mount-ordering drop-in shown below.
