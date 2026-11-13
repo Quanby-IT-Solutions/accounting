@@ -29,6 +29,7 @@ import {
 	getAccountingCategorySlug,
 } from "@/features/accounting-fmis/accounting-modules"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
+import { useCascadeDeleteController } from "@/features/cascade-delete/components/cascade-delete-dialog"
 import {
 	useApproveDiscountMutation,
 	useCreateDiscountMutation,
@@ -139,6 +140,7 @@ function discountTypeLabel(value: string) {
 }
 
 export default function DiscountsPage() {
+	const cascadeDelete = useCascadeDeleteController()
 	const { data: session, isPending } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [search, setSearch] = useState("")
@@ -456,6 +458,12 @@ export default function DiscountsPage() {
 											<DataTableRowActions
 												row={discount}
 												onView={row => setSelectedId(row.id)}
+												onDelete={row =>
+													cascadeDelete.open({
+														entityType: "sales_discount",
+														id: String(row.id),
+													})
+												}
 												onEdit={
 													discount.status === "pending_approval"
 														? row => openEditModal(row.id)
@@ -704,6 +712,7 @@ export default function DiscountsPage() {
 						</DialogFooter>
 					</DialogContent>
 				</Dialog>
+				{cascadeDelete.dialog}
 			</div>
 		</PsmsModulePage>
 	)

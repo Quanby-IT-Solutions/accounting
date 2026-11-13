@@ -23,6 +23,7 @@ import {
 } from "@/features/accounting-fmis/accounting-modules"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { AdjustmentDocumentActions } from "@/features/adjustment-documents/components/adjustment-document-actions"
+import { useCascadeDeleteController } from "@/features/cascade-delete/components/cascade-delete-dialog"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	useApproveVoidTransactionMutation,
@@ -87,6 +88,7 @@ function getStatusChipClass(status: string) {
 }
 
 export default function VoidTransactionsPage() {
+	const cascadeDelete = useCascadeDeleteController()
 	const { data: session, isPending } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [search, setSearch] = useState("")
@@ -277,6 +279,12 @@ export default function VoidTransactionsPage() {
 													<DataTableRowActions
 														row={item}
 														onView={row => setSelectedId(row.id)}
+														onDelete={row =>
+															cascadeDelete.open({
+																entityType: "void_transaction",
+																id: String(row.id),
+															})
+														}
 														customActions={[
 															...(isLive && item.approvalStatus === "pending"
 																? [
@@ -445,6 +453,7 @@ export default function VoidTransactionsPage() {
 						</DialogFooter>
 					</DialogContent>
 				</Dialog>
+				{cascadeDelete.dialog}
 			</div>
 		</PsmsModulePage>
 	)

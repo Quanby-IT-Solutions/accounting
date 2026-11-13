@@ -56,6 +56,7 @@ import {
 	createPaymentProofAttachmentUploader,
 	validatePaymentProofFile,
 } from "@/features/accounts-payable/lib/payment-proof-attachment"
+import { useCascadeDeleteController } from "@/features/cascade-delete/components/cascade-delete-dialog"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	useCreatePaymentMutation,
@@ -465,6 +466,7 @@ type PayablePurchaseDocument = Pick<
 const sourceKey = (document: PayablePurchaseDocument) => `${document.sourceType}:${document.id}`
 
 function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; href?: string }[] }) {
+	const cascadeDelete = useCascadeDeleteController()
 	const searchParams = useSearchParams()
 	const router = useRouter()
 	const [search, setSearch] = useState("")
@@ -967,6 +969,12 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 												<td className="px-4 py-3 text-right align-top">
 													<DataTableRowActions
 														row={voucher}
+														onDelete={row =>
+															cascadeDelete.open({
+																entityType: "ap_voucher",
+																id: String(row.id),
+															})
+														}
 														customActions={[
 															{
 																label:
@@ -1600,12 +1608,14 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 						</DialogFooter>
 					</DialogContent>
 				</Dialog>
+				{cascadeDelete.dialog}
 			</div>
 		</PsmsModulePage>
 	)
 }
 
 export function ReceiptsPage() {
+	const cascadeDelete = useCascadeDeleteController()
 	const { data: session, isPending } = authClient.useSession()
 	const sessionCompanyId =
 		session?.user && "companyId" in session.user ? String(session.user.companyId ?? "") : ""
@@ -2236,6 +2246,12 @@ export function ReceiptsPage() {
 														<DataTableRowActions
 															row={payment}
 															onView={row => setSelectedId(row.id)}
+															onDelete={row =>
+																cascadeDelete.open({
+																	entityType: "sales_payment",
+																	id: String(row.id),
+																})
+															}
 															customActions={[
 																{
 																	label: `Reconciliation: ${payment.reconciliationStatus === "reconciled" ? "Reconciled" : "Pending"}`,
@@ -2724,6 +2740,7 @@ export function ReceiptsPage() {
 					onOpenChange={setIsOcrOpen}
 					onApply={applyOcrResult}
 				/>
+				{cascadeDelete.dialog}
 			</div>
 		</PsmsModulePage>
 	)

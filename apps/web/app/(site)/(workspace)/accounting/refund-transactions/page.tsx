@@ -30,6 +30,7 @@ import {
 } from "@/features/accounting-fmis/accounting-modules"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { AdjustmentDocumentActions } from "@/features/adjustment-documents/components/adjustment-document-actions"
+import { useCascadeDeleteController } from "@/features/cascade-delete/components/cascade-delete-dialog"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	useApproveRefundTransactionMutation,
@@ -105,6 +106,7 @@ function getStatusChipClass(status: string) {
 }
 
 export default function RefundTransactionsPage() {
+	const cascadeDelete = useCascadeDeleteController()
 	const { data: session, isPending } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const [search, setSearch] = useState("")
@@ -336,6 +338,12 @@ export default function RefundTransactionsPage() {
 													<DataTableRowActions
 														row={item}
 														onView={row => setSelectedId(row.id)}
+														onDelete={row =>
+															cascadeDelete.open({
+																entityType: "refund_transaction",
+																id: String(row.id),
+															})
+														}
 														customActions={[
 															...(isLive && item.approvalStatus === "pending"
 																? [
@@ -587,6 +595,7 @@ export default function RefundTransactionsPage() {
 						</DialogFooter>
 					</DialogContent>
 				</Dialog>
+				{cascadeDelete.dialog}
 			</div>
 		</PsmsModulePage>
 	)

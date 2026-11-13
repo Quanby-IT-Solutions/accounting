@@ -2,6 +2,10 @@ import { oc } from "@orpc/contract"
 import { z } from "zod"
 
 import {
+	CascadeDeleteInputSchema,
+	CascadeDeletePreviewInputSchema,
+	CascadeDeletePreviewSchema,
+	CascadeDeleteResultSchema,
 	GenerateJournalBatchSchema,
 	JournalBatchDetailSchema,
 	JournalBatchIdSchema,
@@ -84,6 +88,26 @@ export const accountingEngineContract = {
 		})
 		.input(JournalBatchIdSchema)
 		.output(JournalBatchDetailSchema),
+
+	previewCascadeDelete: oc
+		.route({
+			method: "POST",
+			path: "/accounting-engine/cascade-delete/preview",
+			summary: "Preview a cascading hard delete",
+			tags: [ACCOUNTING_ENGINE_TAG],
+		})
+		.input(CascadeDeletePreviewInputSchema)
+		.output(CascadeDeletePreviewSchema),
+
+	commitCascadeDelete: oc
+		.route({
+			method: "POST",
+			path: "/accounting-engine/cascade-delete",
+			summary: "Hard-delete a record and everything generated from it",
+			tags: [ACCOUNTING_ENGINE_TAG],
+		})
+		.input(CascadeDeleteInputSchema)
+		.output(CascadeDeleteResultSchema),
 } as const
 
 export type AccountingEngineContract = typeof accountingEngineContract

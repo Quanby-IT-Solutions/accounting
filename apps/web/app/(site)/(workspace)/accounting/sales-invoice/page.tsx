@@ -77,6 +77,7 @@ import {
 } from "@/features/accounting-fmis/accounting-modules"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
+import { useCascadeDeleteController } from "@/features/cascade-delete/components/cascade-delete-dialog"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ProductsServicesManager } from "@/features/products-services/components/products-services-manager"
 import { useRequestRefundTransactionMutation } from "@/features/refund-transactions/api/use-refund-transactions"
@@ -850,6 +851,7 @@ function toPositiveNumber(value: string, label: string) {
 }
 
 export default function SalesInvoicePage() {
+	const cascadeDelete = useCascadeDeleteController()
 	const { data: session, isPending } = authClient.useSession()
 	const router = useRouter()
 	const searchParams = useSearchParams()
@@ -3054,6 +3056,18 @@ export default function SalesInvoicePage() {
 																	/>
 																	Return
 																</DropdownMenuItem>
+																<DropdownMenuItem
+																	className="text-destructive"
+																	onClick={() =>
+																		cascadeDelete.open({
+																			entityType: "sales_invoice",
+																			id: String(invoice.id),
+																		})
+																	}
+																>
+																	<HugeiconsIcon icon={Delete02Icon} className="mr-2 h-4 w-4" />
+																	Delete
+																</DropdownMenuItem>
 															</DropdownMenuContent>
 														</DropdownMenu>
 													</div>
@@ -4823,6 +4837,7 @@ export default function SalesInvoicePage() {
 					onOpenChange={changeOcrOpen}
 					onApply={applyOcrResult}
 				/>
+				{cascadeDelete.dialog}
 			</div>
 		</PsmsModulePage>
 	)

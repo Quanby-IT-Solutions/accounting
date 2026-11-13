@@ -38,6 +38,7 @@ import {
 	type BillingRecord,
 	type BillingRecordStatus,
 } from "@/features/billing-collections/api/use-billing-collections"
+import { useCascadeDeleteController } from "@/features/cascade-delete/components/cascade-delete-dialog"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	ModuleMetricCard,
@@ -516,6 +517,7 @@ function CollectionFormPanel({
 }
 
 export default function BillingCollectionsPage() {
+	const cascadeDelete = useCascadeDeleteController()
 	const { data: session, isPending: isSessionPending } = authClient.useSession()
 	const currentRole = extractAppRoleOrDefault(session?.user)
 	const canAccess = canAccessAnyCapability(currentRole, [BILLING_COLLECTIONS_CAPABILITY])
@@ -997,6 +999,12 @@ export default function BillingCollectionsPage() {
 														<DataTableRowActions
 															row={record}
 															onEdit={openEditBill}
+															onDelete={row =>
+																cascadeDelete.open({
+																	entityType: "billing_record",
+																	id: String(row.id),
+																})
+															}
 															customActions={[
 																...(record.status === "Draft"
 																	? [
@@ -1233,6 +1241,12 @@ export default function BillingCollectionsPage() {
 													<td className="px-3 py-2.5 text-right">
 														<DataTableRowActions
 															row={record}
+															onDelete={row =>
+																cascadeDelete.open({
+																	entityType: "billing_record",
+																	id: String(row.id),
+																})
+															}
 															customActions={[
 																{
 																	label: "Record Collection",
@@ -1312,6 +1326,7 @@ export default function BillingCollectionsPage() {
 				onSave={handleRecordCollection}
 				error={collectionError}
 			/>
+			{cascadeDelete.dialog}
 		</PsmsModulePage>
 	)
 }

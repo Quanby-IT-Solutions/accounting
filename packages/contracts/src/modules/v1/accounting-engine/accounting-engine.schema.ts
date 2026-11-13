@@ -134,6 +134,78 @@ export const SetJournalBatchStatusSchema = z.object({
 	status: z.enum(["reviewed", "closed"]),
 })
 
+export const CascadeEntityTypeSchema = z.enum([
+	"sales_invoice",
+	"sales_payment",
+	"ap_supplier_invoice",
+	"ap_voucher",
+	"ap_purchase_order",
+	"sales_return",
+	"refund_transaction",
+	"sales_discount",
+	"void_transaction",
+	"billing_record",
+	"looseleaf_source_document",
+	"gl_journal_entry",
+	"customer",
+])
+
+export const CascadeWarningSchema = z.object({
+	code: z.enum(["closed_period", "z_locked", "z_filed", "filed_bir"]),
+	message: z.string(),
+})
+
+export const CascadeReferenceSchema = z.object({
+	entityType: z.string(),
+	entityId: z.string(),
+	documentNumber: z.string(),
+	description: z.string(),
+})
+
+export const CascadeDeleteRowSchema = z.object({
+	table: z.string(),
+	id: z.string(),
+	documentNumber: z.string().nullable(),
+	description: z.string(),
+})
+
+export const CascadeDeletePreviewInputSchema = z.object({
+	entityType: CascadeEntityTypeSchema,
+	id: z.string().trim().min(1).max(64),
+})
+
+export const CascadeDeleteInputSchema = CascadeDeletePreviewInputSchema.extend({
+	confirmationDocumentNumber: z.string().trim().max(120).optional(),
+})
+
+export const CascadeDeletePreviewSchema = z.object({
+	entityType: CascadeEntityTypeSchema,
+	entityId: z.string(),
+	documentNumber: z.string(),
+	label: z.string(),
+	blocked: z.boolean(),
+	blockReason: z.string().nullable(),
+	confirmationRequired: z.boolean(),
+	resolvedFrom: z
+		.object({
+			entityType: CascadeEntityTypeSchema,
+			entityId: z.string(),
+			documentNumber: z.string().nullable(),
+		})
+		.nullable(),
+	warnings: z.array(CascadeWarningSchema),
+	notes: z.array(z.string()),
+	references: z.array(CascadeReferenceSchema),
+	rows: z.array(CascadeDeleteRowSchema),
+})
+
+export const CascadeDeleteResultSchema = z.object({
+	deletedCount: z.number().int().nonnegative(),
+	documentNumber: z.string(),
+	entityType: CascadeEntityTypeSchema,
+	entityId: z.string(),
+})
+
 export type AccountingSourceModule = z.infer<typeof AccountingSourceModuleSchema>
 export type AccountingBatchStatus = z.infer<typeof AccountingBatchStatusSchema>
 export type AccountingExceptionType = z.infer<typeof AccountingExceptionTypeSchema>

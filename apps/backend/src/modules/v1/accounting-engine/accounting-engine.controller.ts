@@ -1,15 +1,19 @@
-import { Controller } from "@nestjs/common"
+import { Controller, HttpException } from "@nestjs/common"
 import { Implement } from "@orpc/nest"
-import { implement } from "@orpc/server"
+import { implement, ORPCError } from "@orpc/server"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
 import { v1 } from "@/config/api-versions.config"
 
 import { AccountingEngineService } from "./accounting-engine.service"
+import { CascadeDeleteService } from "./cascade-delete.service"
 
 @Controller()
 export class AccountingEngineController {
-	constructor(private readonly service: AccountingEngineService) {}
+	constructor(
+		private readonly service: AccountingEngineService,
+		private readonly cascadeDelete: CascadeDeleteService
+	) {}
 
 	@Implement(v1.accountingEngine.list)
 	async list(@Session() session: UserSession) {
@@ -59,5 +63,42 @@ export class AccountingEngineController {
 		return implement(v1.accountingEngine.traceSource).handler(async ({ input }) =>
 			this.service.traceSource(input, session.user.id)
 		)
+	}
+
+	@Implement(v1.accountingEngine.previewCascadeDelete)
+	async previewCascadeDelete(@Session() session: UserSession) {
+		return implement(v1.accountingEngine.previewCascadeDelete).handler(async ({ input }) =>
+			this.run(() => this.cascadeDelete.preview(session.user.id, input))
+		)
+	}
+
+	@Implement(v1.accountingEngine.commitCascadeDelete)
+	async commitCascadeDelete(@Session() session: UserSession) {
+		return implement(v1.accountingEngine.commitCascadeDelete).handler(async ({ input }) =>
+			this.run(() => this.cascadeDelete.remove(session.user.id, input))
+		)
+	}
+
+	private async run<T>(operation: () => Promise<T>): Promise<T> {
+		try {
+			return await operation()
+		} catch (error) {
+			if (error instanceof HttpException && error.getStatus() < 500) {
+				const status = error.getStatus()
+				throw new ORPCError(
+					status === 404
+						? "NOT_FOUND"
+						: status === 403
+							? "FORBIDDEN"
+							: status === 409
+								? "CONFLICT"
+								: status === 401
+									? "UNAUTHORIZED"
+									: "BAD_REQUEST",
+					{ message: error.message, cause: error }
+				)
+			}
+			throw error
+		}
 	}
 }
