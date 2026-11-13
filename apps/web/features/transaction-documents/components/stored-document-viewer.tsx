@@ -35,7 +35,37 @@ interface ViewOperation {
 	retrying: boolean
 	retryController?: AbortController
 }
+interface ViewerError {
+	scope: string
+	documentId?: string
+	message: string
+	kind?: "load" | "export"
+}
+const requestTimeoutMs = 30_000
 const idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
+
+function record(value: unknown): value is Record<string, unknown> {
+	return value !== null && typeof value === "object" && !Array.isArray(value)
+}
+
+function savedPdfFailureMessage(payload: unknown, label: string): string | undefined {
+	if (!record(payload)) return undefined
+	// Nest's exception filter preserves the document code inside error.details;
+	// direct responses use the top-level code. Never display server body text.
+	const error = record(payload.error) ? payload.error : undefined
+	const details = error && record(error.details) ? error.details : undefined
+	for (const code of [payload.code, details?.code, error?.code]) {
+		switch (code) {
+			case "DOCUMENT_PDF_PENDING":
+				return `The saved ${label} PDF is still being prepared. Retry this saved PDF in a moment.`
+			case "DOCUMENT_PDF_UNAVAILABLE":
+				return `The original saved ${label} PDF is unavailable. Retry this saved PDF. If this continues, ask your administrator to check its original storage copies.`
+			case "DOCUMENT_PDF_INTEGRITY_FAILED":
+				return `The saved ${label} PDF could not be verified. Its original file must be recovered before it can be downloaded.`
+		}
+	}
+	return undefined
+}
 
 function readDocuments(payload: unknown, payment: boolean): StoredDocument[] {
 	if (
@@ -93,8 +123,8 @@ export function StoredDocumentViewer({
 	const [list, setList] = useState<{ scope: string; documents: StoredDocument[] } | null>(null)
 	const [selectedId, setSelectedId] = useState<string | null>(null)
 	const [file, setFile] = useState<{ scope: string; id: string; url: string } | null>(null)
-	const [error, setError] = useState<string | null>(null)
-	const [fileError, setFileError] = useState<string | null>(null)
+	const [errorState, setError] = useState<ViewerError | null>(null)
+	const [fileErrorState, setFileError] = useState<ViewerError | null>(null)
 	const [revision, setRevision] = useState(0)
 	const [busy, setBusy] = useState(false)
 	const [retrying, setRetrying] = useState(false)
@@ -108,6 +138,16 @@ export function StoredDocumentViewer({
 		documents?.[0] ??
 		null
 	const selectedReady = selected?.status === "ready"
+	const error =
+		errorState?.scope === scope &&
+		(!errorState.documentId || errorState.documentId === selected?.id)
+			? errorState.message
+			: null
+	const fileError =
+		fileErrorState?.scope === scope && fileErrorState.documentId === selected?.id
+			? fileErrorState.message
+			: null
+	const fileLoadFailed = Boolean(fileError && fileErrorState?.kind === "load")
 	const ready = file?.scope === scope && file?.id === selected?.id ? file : null
 	const viewKey = `${scope}/${selected?.id ?? ""}/${ready?.url ?? ""}`
 	const currentViewKey = useRef(viewKey)
@@ -126,9 +166,18 @@ export function StoredDocumentViewer({
 	useEffect(() => {
 		const controller = new AbortController()
 		let timer: ReturnType<typeof setTimeout> | undefined
+		let deadline: ReturnType<typeof setTimeout> | undefined
 		let polls = 0
 		setError(null)
 		async function load() {
+			deadline = setTimeout(() => {
+				if (controller.signal.aborted) return
+				controller.abort()
+				setError({
+					scope,
+					message: "Loading saved documents timed out. Refresh to try again.",
+				})
+			}, requestTimeoutMs)
 			try {
 				const response = await fetch(listUrl, {
 					cache: "no-store",
@@ -144,22 +193,39 @@ export function StoredDocumentViewer({
 					timer = setTimeout(load, 5000)
 			} catch (failure) {
 				if (!controller.signal.aborted)
-					setError(failure instanceof Error ? failure.message : "Unable to load saved documents.")
+					setError({
+						scope,
+						message: failure instanceof Error ? failure.message : "Unable to load saved documents.",
+					})
+			} finally {
+				if (deadline) clearTimeout(deadline)
 			}
 		}
 		void load()
 		return () => {
 			controller.abort()
 			if (timer) clearTimeout(timer)
+			if (deadline) clearTimeout(deadline)
 		}
 	}, [scope, listUrl, payment, revision])
 
 	useEffect(() => {
 		const controller = new AbortController()
 		let url: string | undefined
+		let deadline: ReturnType<typeof setTimeout> | undefined
 		setFileError(null)
 		setFile(null)
 		if (selected && selectedReady) {
+			deadline = setTimeout(() => {
+				if (controller.signal.aborted) return
+				controller.abort()
+				setFileError({
+					scope,
+					documentId: selected.id,
+					kind: "load",
+					message: `Loading the saved ${label} PDF timed out. Retry the saved PDF to try again.`,
+				})
+			}, requestTimeoutMs)
 			void (async () => {
 				try {
 					const response = await fetch(`${documentsBase}/${selected.id}/content`, {
@@ -167,22 +233,42 @@ export function StoredDocumentViewer({
 						credentials: "include",
 						signal: controller.signal,
 					})
-					if (!response.ok || !response.headers.get("content-type")?.includes("application/pdf"))
-						throw new Error(`The saved ${label} PDF is temporarily unavailable. Try refreshing.`)
+					if (response.status === 401)
+						throw new Error(`Sign in again to open the saved ${label} PDF.`)
+					if (response.status === 403)
+						throw new Error(`You do not have access to this saved ${label} PDF.`)
+					const unavailable = `The saved ${label} PDF is temporarily unavailable. Try refreshing.`
+					if (!response.ok) {
+						let payload: unknown
+						try {
+							if (typeof response.json === "function") payload = await response.json()
+						} catch {
+							// An unreadable error response is not permission to expose its contents.
+						}
+						throw new Error(savedPdfFailureMessage(payload, label) ?? unavailable)
+					}
+					if (!response.headers.get("content-type")?.includes("application/pdf"))
+						throw new Error(unavailable)
 					const blob = await response.blob()
 					if (controller.signal.aborted) return
 					url = URL.createObjectURL(blob)
 					setFile({ scope, id: selected.id, url })
 				} catch (failure) {
 					if (!controller.signal.aborted)
-						setFileError(
-							failure instanceof Error ? failure.message : "Unable to open the saved PDF."
-						)
+						setFileError({
+							scope,
+							documentId: selected.id,
+							kind: "load",
+							message: failure instanceof Error ? failure.message : "Unable to open the saved PDF.",
+						})
+				} finally {
+					if (deadline) clearTimeout(deadline)
 				}
 			})()
 		}
 		return () => {
 			controller.abort()
+			if (deadline) clearTimeout(deadline)
 			if (url) URL.revokeObjectURL(url)
 		}
 	}, [documentsBase, scope, selected?.id, selectedReady, label, revision])
@@ -211,7 +297,11 @@ export function StoredDocumentViewer({
 				setRevision(value => value + 1)
 		} catch (failure) {
 			if (operation.current === current && currentViewKey.current === requestedView)
-				setError(failure instanceof Error ? failure.message : "PDF preparation is still pending.")
+				setError({
+					scope,
+					documentId: selected.id,
+					message: failure instanceof Error ? failure.message : "PDF preparation is still pending.",
+				})
 		} finally {
 			current.retrying = false
 			if (operation.current === current) setRetrying(false)
@@ -244,7 +334,12 @@ export function StoredDocumentViewer({
 			link.click()
 		} catch (failure) {
 			if (operation.current === current && currentViewKey.current === requestedView)
-				setFileError(failure instanceof Error ? failure.message : "Unable to download the PDF.")
+				setFileError({
+					scope,
+					documentId: selected.id,
+					kind: "export",
+					message: failure instanceof Error ? failure.message : "Unable to download the PDF.",
+				})
 		} finally {
 			if (timeout) clearTimeout(timeout)
 			current.exporting = false
@@ -288,8 +383,21 @@ export function StoredDocumentViewer({
 				</label>
 			) : null}
 			{error || fileError ? (
-				<div role="alert" className="text-destructive rounded-lg border p-4 text-sm">
-					{error || fileError}
+				<div role="alert" className="text-destructive space-y-3 rounded-lg border p-4 text-sm">
+					<p>{error || fileError}</p>
+					{fileLoadFailed && selected ? (
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							onClick={() => {
+								setSelectedId(selected.id)
+								setRevision(value => value + 1)
+							}}
+						>
+							Retry saved PDF
+						</Button>
+					) : null}
 				</div>
 			) : null}
 			{documents?.length === 0 ? (
@@ -331,7 +439,7 @@ export function StoredDocumentViewer({
 					src={`${ready.url}#view=FitH&zoom=page-width`}
 					className="h-[60dvh] min-h-64 w-full rounded-lg border bg-white sm:min-h-[420px]"
 				/>
-			) : !error && (!documents || selectedReady) ? (
+			) : !error && !fileError && (!documents || selectedReady) ? (
 				<div
 					role="status"
 					className="bg-muted flex min-h-64 items-center justify-center rounded-lg border text-sm"

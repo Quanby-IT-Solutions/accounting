@@ -24,6 +24,82 @@ const rows = (result: any): any[] => (Array.isArray(result) ? result : result?.r
 const LIMIT = 20 * 1024 * 1024
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
 const FAILURE_LOG_INTERVAL_MS = 60_000
+// Leave time for the verified checkpoint fallback before the viewer's 30s deadline.
+const CONTENT_READ_TIMEOUT_MS = 20_000
+type DocumentReadFailure =
+	| "STORAGE_NOT_FOUND"
+	| "STORAGE_ACCESS_DENIED"
+	| "STORAGE_TIMEOUT"
+	| "STORAGE_UNAVAILABLE"
+	| "CONTENT_INTEGRITY_FAILED"
+
+/** Provider messages, URLs and paths must never become API responses or logs. */
+function documentReadFailure(error: unknown): DocumentReadFailure {
+	const seen = new Set<object>()
+	let current = error
+	for (let depth = 0; depth < 5 && current && typeof current === "object"; depth++) {
+		if (seen.has(current)) break
+		seen.add(current)
+		const failure = current as {
+			name?: unknown
+			code?: unknown
+			status?: unknown
+			statusCode?: unknown
+			$metadata?: { httpStatusCode?: unknown }
+			cause?: unknown
+		}
+		const identifiers = [failure.name, failure.code]
+		const status = failure.$metadata?.httpStatusCode ?? failure.statusCode ?? failure.status
+		if (
+			identifiers.some(
+				value => typeof value === "string" && ["NoSuchKey", "NotFound", "ENOENT"].includes(value)
+			) ||
+			status === 404
+		)
+			return "STORAGE_NOT_FOUND"
+		if (
+			identifiers.some(
+				value =>
+					typeof value === "string" &&
+					[
+						"AccessDenied",
+						"EACCES",
+						"EPERM",
+						"InvalidAccessKeyId",
+						"SignatureDoesNotMatch",
+						"ExpiredToken",
+					].includes(value)
+			) ||
+			status === 401 ||
+			status === 403
+		)
+			return "STORAGE_ACCESS_DENIED"
+		if (
+			identifiers.some(
+				value =>
+					typeof value === "string" && ["AbortError", "TimeoutError", "ETIMEDOUT"].includes(value)
+			) ||
+			status === 504
+		)
+			return "STORAGE_TIMEOUT"
+		current = failure.cause
+	}
+	return "STORAGE_UNAVAILABLE"
+}
+
+function verifiedDocumentBytes(value: unknown, size: unknown, hash: unknown): value is Buffer {
+	return (
+		Buffer.isBuffer(value) &&
+		value.length > 0 &&
+		value.length <= LIMIT &&
+		Number.isSafeInteger(Number(size)) &&
+		value.length === Number(size) &&
+		typeof hash === "string" &&
+		/^[a-f0-9]{64}$/.test(hash) &&
+		value.subarray(0, 5).toString("ascii") === "%PDF-" &&
+		createHash("sha256").update(value).digest("hex") === hash
+	)
+}
 const DATABASE_ERROR_CODES = new Set([
 	"42P01",
 	"42703",
@@ -86,6 +162,7 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 	private timer?: ReturnType<typeof setInterval>
 	private running = false
 	private lastDrainFailure?: { code: string; warnedAt: number }
+	private readonly contentFailures = new Map<string, number>()
 	private readonly worker: ArchiveWorker
 	constructor(
 		private readonly storage: S3Service,
@@ -250,17 +327,82 @@ export class DocumentArchiveService implements OnModuleInit, OnModuleDestroy {
 		)[0]
 		if (!row) throw new NotFoundException("Document not found")
 		if (row.status !== "ready")
-			throw new ServiceUnavailableException(
-				"Document saved; its PDF is pending storage. Retry the document download, not the invoice or payment."
-			)
-		const bytes = await this.storage.getFile(row.storage_key, LIMIT)
-		if (
-			bytes.length !== Number(row.byte_size) ||
-			createHash("sha256").update(bytes).digest("hex") !== row.pdf_sha256
-		)
-			throw new ServiceUnavailableException("Archived document failed its integrity check")
+			throw new ServiceUnavailableException({
+				code: "DOCUMENT_PDF_PENDING",
+				message:
+					"The document is saved. Its PDF is still being prepared. Retry the saved PDF, not the invoice or payment.",
+			})
+		let bytes: Buffer | undefined
+		let failure: DocumentReadFailure | undefined
+		try {
+			const stored = await this.readStoredContent(row.storage_key)
+			if (verifiedDocumentBytes(stored, row.byte_size, row.pdf_sha256)) bytes = stored
+			else failure = "CONTENT_INTEGRITY_FAILED"
+		} catch (error) {
+			failure = documentReadFailure(error)
+		}
+		if (!bytes) {
+			this.warnContentFailure(id, failure ?? "STORAGE_UNAVAILABLE")
+			// Some imported or older archives retain their exact checkpoint bytes.
+			// Fetch those only on a failed storage read, never rerender from mutable
+			// invoice/company data or replace this immutable document's identity.
+			try {
+				const retained = rows(
+					await this.db.execute(sql`
+					SELECT pdf_bytes FROM transaction_documents
+					WHERE id=${id}::uuid AND company_id=${companyId} AND status='ready'
+					 AND storage_key=${row.storage_key} AND pdf_sha256=${row.pdf_sha256} AND byte_size=${row.byte_size}
+					 AND octet_length(pdf_bytes) BETWEEN 1 AND ${LIMIT} AND octet_length(pdf_bytes)=byte_size
+				`)
+				)[0]?.pdf_bytes
+				if (verifiedDocumentBytes(retained, row.byte_size, row.pdf_sha256)) bytes = retained
+			} catch {
+				// A fallback database error is not permission to expose different bytes.
+			}
+		}
+		if (!bytes)
+			throw new ServiceUnavailableException({
+				code:
+					failure === "CONTENT_INTEGRITY_FAILED"
+						? "DOCUMENT_PDF_INTEGRITY_FAILED"
+						: "DOCUMENT_PDF_UNAVAILABLE",
+				message:
+					failure === "CONTENT_INTEGRITY_FAILED"
+						? "The saved PDF could not be verified. Its original file must be recovered before downloading."
+						: "The saved PDF is unavailable in storage. Retry the saved PDF; if this continues, check the original storage copies.",
+			})
 		const name = String(row.document_number).replace(/[^a-zA-Z0-9_-]/g, "-")
 		return { bytes, filename: `${row.kind}-${name}-${id}.pdf` }
+	}
+	private async readStoredContent(key: string) {
+		const controller = new AbortController()
+		let timer: ReturnType<typeof setTimeout> | undefined
+		try {
+			return await Promise.race([
+				this.storage.getFile(key, LIMIT, controller.signal),
+				new Promise<never>((_resolve, reject) => {
+					timer = setTimeout(() => {
+						controller.abort()
+						reject(new DOMException("Archived PDF storage read timed out", "TimeoutError"))
+					}, CONTENT_READ_TIMEOUT_MS)
+					timer.unref()
+				}),
+			])
+		} finally {
+			if (timer) clearTimeout(timer)
+		}
+	}
+	private warnContentFailure(id: string, code: DocumentReadFailure) {
+		const reference = createHash("sha256").update(id).digest("hex").slice(0, 12)
+		const key = `${reference}:${code}`
+		const now = Date.now()
+		const previous = this.contentFailures.get(key)
+		if (previous !== undefined && now - previous < FAILURE_LOG_INTERVAL_MS) return
+		if (this.contentFailures.size >= 100) this.contentFailures.clear()
+		this.contentFailures.set(key, now)
+		this.logger.warn(
+			`Archived PDF storage read failed [${code}] document=${reference}; check original storage copies and deployment configuration`
+		)
 	}
 	private repository(): ArchiveRepository {
 		return {

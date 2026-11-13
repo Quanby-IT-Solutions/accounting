@@ -39,6 +39,27 @@ if [ "$target" = aws ]; then
 	sh "$script_directory/prepare-data-disk.sh" --readable-uploads --check
 fi
 command -v docker >/dev/null 2>&1 || { printf '%s\n' 'Docker Compose is required.' >&2; exit 1; }
+if [ "$target" = aws ]; then
+	# The original accounting project routes the same public app through a
+	# cloud-only backend. Leaving it live can hide this rollout and split file
+	# reads/writes across incompatible storage modes. Inspect only this known
+	# deployment; never stop containers automatically or block other projects.
+	legacy_backend=$(docker ps --all --filter status=running --filter status=paused --filter status=restarting --filter label=com.docker.compose.project=accounting \
+		--filter label=com.docker.compose.service=backend --filter 'name=^/turbo-template-backend$' --format '{{.Names}}')
+	legacy_web=$(docker ps --all --filter status=running --filter status=paused --filter status=restarting --filter label=com.docker.compose.project=accounting \
+		--filter label=com.docker.compose.service=web --filter 'name=^/turbo-template-web$' --format '{{.Names}}')
+	legacy_gateway=$(docker ps --all --filter status=running --filter status=paused --filter status=restarting --filter label=com.docker.compose.project=accounting \
+		--filter label=com.docker.compose.service=gateway --format '{{.Names}}')
+	legacy_names=$(printf '%s\n' "$legacy_backend" "$legacy_web" "$legacy_gateway" | sed '/^$/d')
+	if [ -n "$legacy_names" ]; then
+		printf '%s\n' 'AWS rollout stopped: the previous accounting deployment is still active:' "$legacy_names" >&2
+		printf '%s\n' \
+			'Build and verify the hybrid images, then stop these legacy app containers during the maintenance window.' \
+			'Rerun this setup command, then force-recreate the hybrid gateway and verify its published ports 3000/3001.' \
+			'See docs/hybrid-targets.md#switch-the-public-app-from-the-legacy-stack. Keep database, uploads and Docker volumes for rollback.' >&2
+		exit 1
+	fi
+fi
 compose() {
 	if [ "$target" = laptop ]; then
 		if [ "$database_mirror" = true ]; then

@@ -490,6 +490,214 @@ test("a failed export callback keeps the saved preview but does not download the
 	assert.equal(page.downloads.length, 0)
 	assert.ok(page.preview())
 	assert.match(page.text(), /Export audit unavailable/)
+	assert.equal(page.button("Retry saved PDF"), undefined)
+})
+
+test("a failed saved PDF stops loading and retries the same immutable version without rebuilding it", async t => {
+	let failed = false
+	const page = await mount({
+		props: { invoiceId: 10, legacyInvoicePreview: "Later current invoice preview" },
+		request: url => {
+			if (url.includes("/documents?"))
+				return json(
+					(failed ? [ids[1], ids[0]] : [ids[0]]).map(id =>
+						saved(id, { kind: "invoice", event: "posted" })
+					)
+				)
+			if (url.endsWith(`/${ids[0]}/content`) && !failed) {
+				failed = true
+				return { ok: false, status: 503 }
+			}
+		},
+	})
+	t.after(() => page.unmount())
+	assert.match(page.text(), /temporarily unavailable/)
+	assert.doesNotMatch(page.text(), /Loading saved invoice|Later current invoice preview/)
+	assert.equal(page.preview(), undefined)
+	assert.equal(page.button("Download invoice").props.disabled, true)
+	assert.equal(page.button("Retry PDF preparation"), undefined)
+	await page.click("Retry saved PDF")
+	assert.ok(page.preview().props.src.includes(ids[0]))
+	assert.doesNotMatch(page.text(), /temporarily unavailable|Loading saved invoice/)
+	assert.ok(page.requests.every(item => item.method !== "POST"))
+	assert.equal(page.requests.filter(item => item.url.endsWith(`/${ids[0]}/content`)).length, 2)
+	assert.equal(page.requests.filter(item => item.url.endsWith(`/${ids[1]}/content`)).length, 0)
+	await page.click("Download invoice")
+	assert.equal(page.downloads[0].href, page.blobs[0].url)
+})
+
+test("a stalled saved PDF request times out visibly and its late bytes cannot replace a successful retry", async t => {
+	const stalled = deferred()
+	let attempt = 0
+	const page = await mount({
+		request: url => (url.endsWith("/content") && ++attempt === 1 ? stalled.promise : undefined),
+	})
+	t.after(() => page.unmount())
+	assert.match(page.text(), /Loading saved receipt/)
+	const first = page.requests.find(item => item.url.endsWith("/content"))
+	await page.fireTimer(30_000)
+	assert.equal(first.signal.aborted, true)
+	assert.match(page.text(), /timed out/)
+	assert.doesNotMatch(page.text(), /Loading saved receipt…/)
+	await page.click("Retry saved PDF")
+	assert.ok(page.preview())
+	stalled.resolve(pdf("late-stalled-version"))
+	await page.flush()
+	assert.equal(page.blobs.length, 1)
+	assert.equal(page.blobs[0].blob.documentId, ids[0])
+	assert.ok(page.requests.every(item => item.method !== "POST"))
+})
+
+test("a stalled saved document list stops loading and Refresh recovers without accepting its late result", async t => {
+	const stalled = deferred()
+	let attempt = 0
+	const page = await mount({
+		request: url => (url.includes("/documents?") && ++attempt === 1 ? stalled.promise : undefined),
+	})
+	t.after(() => page.unmount())
+	assert.match(page.text(), /Loading saved receipt/)
+	await page.fireTimer(30_000)
+	assert.equal(page.requests[0].signal.aborted, true)
+	assert.match(page.text(), /Loading saved documents timed out/)
+	assert.doesNotMatch(page.text(), /Loading saved receipt…/)
+	await page.click("Refresh")
+	stalled.resolve(json([saved(ids[1])]))
+	await page.flush()
+	assert.ok(page.preview().props.src.includes(ids[0]))
+	assert.ok(page.requests.every(item => !item.url.includes(ids[1])))
+})
+
+test("authorization failures explain the saved PDF access problem instead of displaying a loading state", async t => {
+	for (const status of [401, 403]) {
+		const page = await mount({
+			props: { invoiceId: 10, legacyInvoicePreview: "Later current invoice preview" },
+			documents: [saved(ids[0], { kind: "invoice", event: "posted" })],
+			request: url => (url.endsWith("/content") ? { ok: false, status } : undefined),
+		})
+		t.after(() => page.unmount())
+		assert.match(page.text(), status === 401 ? /Sign in again/ : /do not have access/)
+		assert.doesNotMatch(page.text(), /Loading saved invoice|Later current invoice preview/)
+		assert.equal(page.preview(), undefined)
+		assert.equal(page.button("Download invoice").props.disabled, true)
+		assert.ok(page.requests.every(item => item.method !== "POST"))
+	}
+})
+
+test("known saved PDF failure codes explain safe next actions and keep retries bound to the original file", async t => {
+	for (const [code, explanation] of [
+		["DOCUMENT_PDF_PENDING", /still being prepared/],
+		["DOCUMENT_PDF_UNAVAILABLE", /administrator to check its original storage copies/],
+		["DOCUMENT_PDF_INTEGRITY_FAILED", /original file must be recovered/],
+	]) {
+		for (const wrapped of [true, false]) {
+			let failed = false
+			const page = await mount({
+				props: {
+					invoiceId: 10,
+					legacyInvoicePreview: "Changed invoice must not replace the saved file",
+				},
+				documents: [saved(ids[0], { kind: "invoice", event: "posted" })],
+				request: url => {
+					if (!url.endsWith("/content") || failed) return undefined
+					failed = true
+					return {
+						ok: false,
+						status: 503,
+						json: async () =>
+							wrapped
+								? {
+										error: {
+											code: "ServiceUnavailableException",
+											message: "postgres://private-secret@example/database",
+											details: { code },
+										},
+									}
+								: { code, message: "s3://private-bucket/customer/document.pdf" },
+					}
+				},
+			})
+			t.after(() => page.unmount())
+			assert.match(page.text(), explanation)
+			assert.doesNotMatch(
+				page.text(),
+				/Loading saved invoice|private-secret|private-bucket|Changed invoice/
+			)
+			assert.equal(page.button("Retry PDF preparation"), undefined)
+			await page.click("Retry saved PDF")
+			assert.ok(page.preview().props.src.includes(ids[0]))
+			assert.ok(page.requests.every(item => item.method !== "POST"))
+			assert.equal(page.requests.filter(item => item.url.endsWith(`/${ids[0]}/content`)).length, 2)
+		}
+	}
+})
+
+test("unknown PDF error codes and malformed bodies use generic text without exposing private server details", async t => {
+	for (const payload of [
+		{ code: "PRIVATE_DATABASE_ERROR", message: "SELECT password FROM private_company" },
+		{
+			error: {
+				code: "ServiceUnavailableException",
+				message: "postgres://private-secret@example/database",
+				details: { code: "UNKNOWN_STORAGE_ERROR" },
+			},
+		},
+		null,
+	]) {
+		const page = await mount({
+			props: { invoiceId: 10 },
+			documents: [saved(ids[0], { kind: "invoice", event: "posted" })],
+			request: url =>
+				url.endsWith("/content")
+					? { ok: false, status: 503, json: async () => payload }
+					: undefined,
+		})
+		t.after(() => page.unmount())
+		assert.match(page.text(), /temporarily unavailable/)
+		assert.doesNotMatch(
+			page.text(),
+			/SELECT|password|private_company|postgres:|private-secret|UNKNOWN_STORAGE_ERROR|Loading saved invoice/
+		)
+		assert.equal(page.button("Download invoice").props.disabled, true)
+		assert.ok(page.requests.every(item => item.method !== "POST"))
+	}
+	const malformed = await mount({
+		request: url =>
+			url.endsWith("/content")
+				? {
+						ok: false,
+						status: 503,
+						json: async () => {
+							throw new Error("private parser input")
+						},
+					}
+				: undefined,
+	})
+	t.after(() => malformed.unmount())
+	assert.match(malformed.text(), /temporarily unavailable/)
+	assert.doesNotMatch(malformed.text(), /private parser input/)
+})
+
+test("journal saved-file retries remain GET-only within the selected book scope", async t => {
+	let attempt = 0
+	const page = await mount({
+		props: { bookSourceId: 42, bookKind: "cash-receipts-journal" },
+		documents: [saved(ids[0], { kind: "invoice", event: "posted" })],
+		request: url =>
+			url.endsWith("/content") && ++attempt === 1 ? { ok: false, status: 503 } : undefined,
+	})
+	t.after(() => page.unmount())
+	assert.doesNotMatch(page.text(), /Loading saved invoice/)
+	await page.click("Retry saved PDF")
+	assert.ok(page.preview())
+	assert.ok(
+		page.requests.every(
+			item =>
+				item.method !== "POST" &&
+				item.url.startsWith(
+					"/api/v1/looseleaf-books/cash-receipts/source-documents/42/invoice-documents"
+				)
+		)
+	)
 })
 
 test("pending PDF retries only document preparation and never submits another financial transaction", async t => {

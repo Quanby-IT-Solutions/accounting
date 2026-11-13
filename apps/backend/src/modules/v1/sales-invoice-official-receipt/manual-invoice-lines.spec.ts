@@ -1,6 +1,7 @@
 import {
 	chartOfAccounts,
 	companies,
+	looseleafSourceDocuments,
 	productsServices,
 	salesInvoiceLines,
 	salesInvoices,
@@ -78,6 +79,7 @@ function fixture(
 				return query
 			},
 			where: () => query,
+			orderBy: () => query,
 			limit: async () => {
 				if (table === taxConfigurations && !selection?.outputVatAccountId) {
 					return (rows.get(table) ?? []).filter(row => row.taxType === "vat_exempt")
@@ -115,6 +117,7 @@ function postingFixture(
 		canonicalJournalEntryId: null,
 	}
 	const savedLine = { ...manualLine, productServiceId: null, taxConfigId: 7 }
+	const insertedRows: { table: unknown; value: Record<string, unknown> }[] = []
 	const tx = {
 		execute: jest.fn(async () => ({ rows: series })),
 		select: () => {
@@ -138,7 +141,11 @@ function postingFixture(
 				},
 			}),
 		}),
-		insert: () => ({ values: jest.fn() }),
+		insert: (table: unknown) => ({
+			values: jest.fn(async (value: Record<string, unknown>) => {
+				insertedRows.push({ table, value })
+			}),
+		}),
 	}
 	service.db.transaction = jest.fn(async operation => operation(tx))
 	service.canonicalPosting = {
@@ -149,7 +156,7 @@ function postingFixture(
 	service.getCustomer = jest.fn(async () => ({ companyId: "company-a", arStatus: "good_standing" }))
 	service.db.execute = jest.fn(async () => ({ rows: [{ companyId: "company-a", ...setup }] }))
 	service.get = jest.fn(async () => invoice)
-	return { service, tx }
+	return { service, tx, savedLine, insertedRows }
 }
 
 const postingRequirements = {
@@ -239,13 +246,105 @@ describe("manual and scanned invoice lines", () => {
 			service.computeTotals([{ ...manualLine, taxConfigId: 8 }], "company-a", true)
 		).rejects.toThrow("verify the original VAT rate")
 	})
-	it("blocks unsupported withholding posting before creating journals or collecting cash", async () => {
-		const { service } = postingFixture("sales_invoice")
+	it("blocks automatic Cash Sales with withholding before writing invoices, journals or receipts", async () => {
+		const { service, tx } = postingFixture("sales_invoice")
 		const row = await service.getInvoiceRow(5)
 		row.withholdingTax = "2.00"
-		await expect(service.post(5)).rejects.toThrow("Reconcile the withholding certificate")
+		row.salesType = "cash"
+		const update = jest.spyOn(tx, "update")
+		const insert = jest.spyOn(tx, "insert")
+		await expect(service.post(5)).rejects.toThrow(
+			"automatic Cash Sales collection cannot split cash and withholding tax yet"
+		)
+		expect(row.status).toBe("draft")
+		expect(update).not.toHaveBeenCalled()
+		expect(insert).not.toHaveBeenCalled()
+		expect(tx.execute).not.toHaveBeenCalled()
+		expect(service.documentArchive.captureInvoice).not.toHaveBeenCalled()
 		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
 	})
+
+	it("issues a Charge Service Invoice with expected withholding while preserving its full receivable", async () => {
+		const { service, tx, savedLine, insertedRows } = postingFixture("service_invoice")
+		const row = await service.getInvoiceRow(5)
+		Object.assign(row, { withholdingTax: "1540.00", invoiceNo: "000293" })
+		Object.assign(savedLine, {
+			unit: "service",
+			description: "FREIGHT",
+			quantity: "1",
+			unitPrice: "86240.00",
+		})
+		service.paymentsService = { createWithinTransaction: jest.fn() }
+		await expect(service.post(5)).resolves.toMatchObject({
+			status: "posted",
+			netAmount: "86240.00",
+			outputVatAmount: "9240.00",
+			amountPaid: "0.00",
+			balanceDue: "86240.00",
+			withholdingTax: "1540.00",
+		})
+		expect(service.canonicalPosting.postWithinTransaction).toHaveBeenCalledWith(
+			tx,
+			expect.objectContaining({
+				lines: [
+					{ primaryAccountId: 1100, debit: 86240, credit: 0, memo: expect.any(String) },
+					{ primaryAccountId: 4010, debit: 0, credit: 77000, memo: expect.any(String) },
+					{ primaryAccountId: 2100, debit: 0, credit: 9240, memo: expect.any(String) },
+				],
+			})
+		)
+		expect(insertedRows).toEqual([
+			{
+				table: looseleafSourceDocuments,
+				value: expect.objectContaining({ journalKind: "sales_book", grossAmount: "86240.00" }),
+			},
+		])
+		expect(service.paymentsService.createWithinTransaction).not.toHaveBeenCalled()
+		const [publicInvoice] = await service.hydrateInvoices([row])
+		expect(publicInvoice).toMatchObject({
+			totalAmountDue: "84700.00",
+			withholdingTax: "1540.00",
+			balanceDue: "86240.00",
+			paymentStatus: "unpaid",
+			payments: [],
+		})
+	})
+
+	it("revalidates withholding against recalculated income even when stored invoice totals are larger", async () => {
+		const { service, tx } = postingFixture("service_invoice")
+		const row = await service.getInvoiceRow(5)
+		Object.assign(row, {
+			withholdingTax: "200.01",
+			netAmount: "1120.00",
+			outputVatAmount: "120.00",
+		})
+		row.invoiceNo = "" // No series number may be allocated for invalid withholding.
+		const update = jest.spyOn(tx, "update")
+		const insert = jest.spyOn(tx, "insert")
+		await expect(service.post(5)).rejects.toThrow(
+			"Withholding tax cannot exceed the invoice amount net of VAT and discounts."
+		)
+		expect(update).not.toHaveBeenCalled()
+		expect(insert).not.toHaveBeenCalled()
+		expect(tx.execute).not.toHaveBeenCalled()
+		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+	})
+
+	it.each(["-1.00", "NaN", "Infinity", "1,540.00", "1.001"])(
+		"rejects invalid legacy withholding %s before allocating or writing",
+		async withholdingTax => {
+			const { service, tx } = postingFixture("service_invoice")
+			const row = await service.getInvoiceRow(5)
+			Object.assign(row, { withholdingTax, invoiceNo: "" })
+			const update = jest.spyOn(tx, "update")
+			const insert = jest.spyOn(tx, "insert")
+			await expect(service.post(5)).rejects.toThrow("valid nonnegative withholding-tax amount")
+			expect(update).not.toHaveBeenCalled()
+			expect(insert).not.toHaveBeenCalled()
+			expect(tx.execute).not.toHaveBeenCalled()
+			expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+		}
+	)
 
 	it.each([
 		[true, "224.00", "200.00", "24.00"],
