@@ -79,8 +79,11 @@ test(
 			assert.equal(backups.bind.create_host_path, false)
 			assert.equal(services.backend.depends_on?.["local-files"], undefined)
 			assert.equal(services["local-files"].ports, undefined)
-			assert.equal(services["local-files"].volumes[0].source, "/data/qcas/uploads")
+			assert.equal(services["local-files"].volumes[0].source, "/data/qcas/uploads-browser")
 			assert.equal(services["local-files"].volumes[0].bind.create_host_path, false)
+			assert.equal(services["local-files"].environment.LOCAL_STORAGE_FORMAT, "readable-v1")
+			assert.equal(services["local-files"].environment.LOCAL_STORAGE_READABLE_GID, "1000")
+			assert.deepEqual(services["local-files"].group_add, ["1000"])
 			assert.equal(services["local-files"].image, services.backend.image)
 			assert.equal(
 				services["local-files"].environment.LOCAL_STORAGE_TOKEN,
@@ -121,6 +124,7 @@ case "$*" in
  *"config --images "*) printf '%s\\n' qaccounting-hybrid-backend qaccounting-hybrid-web nginx:stable-alpine ;;
  *"document-archive/schema-command.js --inspect-configured") test "\${FAIL_DOCUMENT_SCHEMA:-false}" != true ;;
  *"schema-command.js") test "\${FAIL_SCHEMA:-false}" != true ;;
+ *"--check-ready "*) test "\${FAIL_READY:-false}" != true ;;
  *"up "*" local-files") test "\${FAIL_LOCAL:-false}" != true ;;
  *"up "*" backend web gateway") test "\${FAIL_API:-false}" != true ;;
 esac
@@ -137,7 +141,7 @@ esac
 		const result = run({})
 		assert.equal(result.status, 0, result.stderr)
 		const calls = readFileSync(log, "utf8")
-		assert.ok(calls.startsWith("disk-check --cloud-copies --check\n"))
+		assert.ok(calls.startsWith("disk-check --readable-uploads --check\n"))
 		assert.ok(calls.indexOf("disk-check") < calls.indexOf("compose "))
 		assert.ok(
 			calls
@@ -151,6 +155,7 @@ esac
 				)
 		)
 		assert.doesNotMatch(calls, /--apply|bootstrap|seed|--ensure-models|compose.* build /)
+		assert.ok(calls.indexOf("--check-ready") < calls.indexOf("storage-mirror/schema-command.js"))
 		assert.ok(
 			calls.indexOf("storage-mirror/schema-command.js") <
 				calls.indexOf("document-archive/schema-command.js --inspect-configured")
@@ -168,7 +173,10 @@ esac
 		assert.equal(readFileSync(join(directory, "apps/backend/.env"), "utf8"), "PRESERVE=true\n")
 		writeFileSync(log, "")
 		assert.equal(run({ FAIL_DISK: "true" }).status, 1)
-		assert.equal(readFileSync(log, "utf8"), "disk-check --cloud-copies --check\n")
+		assert.equal(readFileSync(log, "utf8"), "disk-check --readable-uploads --check\n")
+		writeFileSync(log, "")
+		assert.equal(run({ FAIL_READY: "true" }).status, 1)
+		assert.doesNotMatch(readFileSync(log, "utf8"), /\bup\b|schema-command\.js/)
 		writeFileSync(log, "")
 		const localFailure = run({ FAIL_LOCAL: "true" })
 		assert.equal(localFailure.status, 1)

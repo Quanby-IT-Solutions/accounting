@@ -6,15 +6,21 @@ data_mount=/data
 data_root=/data/qcas
 check_only=false
 cloud_copies=false
+readable_uploads=false
+backups_only=false
+browse_gid=${QCAS_BROWSE_GID:-1000}
 
 usage() {
 	printf '%s\n' \
-		"Usage: sudo sh scripts/prepare-data-disk.sh [--cloud-copies]" \
-		"       sh scripts/prepare-data-disk.sh [--cloud-copies] --check" \
+		"Usage: sudo sh scripts/prepare-data-disk.sh [--cloud-copies|--readable-uploads|--backups-only]" \
+		"       sh scripts/prepare-data-disk.sh [directory mode] --check" \
 		"" \
 		"Prepare only missing local data directories on the already mounted /data disk." \
 		"--check validates the mount and directory metadata without changing anything." \
-		"--cloud-copies prepares uploads/backups only; no local database or OCR directory is required."
+		"--cloud-copies prepares legacy private uploads/backups only." \
+		"--readable-uploads prepares uploads-browser/backups; migration is still required before startup." \
+		"--backups-only prepares backups without requiring either upload format." \
+		"QCAS_BROWSE_GID selects the private read-only browse group (default 1000)."
 }
 
 fail() {
@@ -26,11 +32,20 @@ while [ "$#" -gt 0 ]; do
 	case "$1" in
 		--check) check_only=true ;;
 		--cloud-copies) cloud_copies=true ;;
+		--readable-uploads) readable_uploads=true ;;
+		--backups-only) backups_only=true ;;
 		--help|-h) usage; exit 0 ;;
 		*) usage >&2; exit 2 ;;
 	esac
 	shift
 done
+case "$browse_gid" in ''|*[!0-9]*|0|0*) fail "QCAS_BROWSE_GID must be a positive numeric group ID without leading zeros." ;; esac
+[ "${#browse_gid}" -le 10 ] && [ "$browse_gid" -le 2147483647 ] || fail "QCAS_BROWSE_GID is outside the supported group ID range."
+mode_count=0
+for selected_mode in "$cloud_copies" "$readable_uploads" "$backups_only"; do
+	[ "$selected_mode" = false ] || mode_count=$((mode_count + 1))
+done
+[ "$mode_count" -le 1 ] || fail "Select only one directory mode."
 
 [ "$(uname -s)" = Linux ] || fail "This helper requires Ubuntu/Linux."
 for required_command in mountpoint stat; do
@@ -60,6 +75,7 @@ validate_directory() {
 		return
 	fi
 	[ -d "$directory" ] || fail "$directory exists but is not a directory."
+	[ "$(stat -c '%d' -- "$directory")" = "$data_device" ] || fail "$directory must be on the mounted /data filesystem."
 	facts=$(stat -c '%u:%g:%a' -- "$directory") || fail "Cannot inspect $directory. Its parent directories must permit traversal."
 	if [ "$expected_owner" = preserve ]; then
 		# The image entrypoint owns PostgreSQL's UID; do not assume one here or
@@ -75,8 +91,12 @@ validate_directory() {
 
 # Inspect every existing destination before creating the first directory.
 validate_directory "$data_root" 0:0 755
-validate_directory "$data_root/uploads" 1001:1001 700
-if [ "$cloud_copies" = true ]; then
+if [ "$readable_uploads" = true ]; then
+	validate_directory "$data_root/uploads-browser" "1001:$browse_gid" 750
+elif [ "$backups_only" = false ]; then
+	validate_directory "$data_root/uploads" 1001:1001 700
+fi
+if [ "$cloud_copies" = true ] || [ "$readable_uploads" = true ] || [ "$backups_only" = true ]; then
 	validate_directory "$data_root/backups" 1001:1001 700
 else
 	validate_directory "$data_root/postgres" preserve 700
@@ -98,8 +118,12 @@ create_missing_directory() {
 
 if [ "$check_only" = false ]; then
 	create_missing_directory "$data_root" 0:0 755
-	create_missing_directory "$data_root/uploads" 1001:1001 700
-	if [ "$cloud_copies" = true ]; then
+	if [ "$readable_uploads" = true ]; then
+		create_missing_directory "$data_root/uploads-browser" "1001:$browse_gid" 750
+	elif [ "$backups_only" = false ]; then
+		create_missing_directory "$data_root/uploads" 1001:1001 700
+	fi
+	if [ "$cloud_copies" = true ] || [ "$readable_uploads" = true ] || [ "$backups_only" = true ]; then
 		create_missing_directory "$data_root/backups" 1001:1001 700
 	else
 		create_missing_directory "$data_root/postgres" 0:0 700
@@ -107,8 +131,12 @@ if [ "$check_only" = false ]; then
 	fi
 	check_only=true
 	validate_directory "$data_root" 0:0 755
-	validate_directory "$data_root/uploads" 1001:1001 700
-	if [ "$cloud_copies" = true ]; then
+	if [ "$readable_uploads" = true ]; then
+		validate_directory "$data_root/uploads-browser" "1001:$browse_gid" 750
+	elif [ "$backups_only" = false ]; then
+		validate_directory "$data_root/uploads" 1001:1001 700
+	fi
+	if [ "$cloud_copies" = true ] || [ "$readable_uploads" = true ] || [ "$backups_only" = true ]; then
 		validate_directory "$data_root/backups" 1001:1001 700
 	else
 		validate_directory "$data_root/postgres" preserve 700

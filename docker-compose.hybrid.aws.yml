@@ -1,6 +1,6 @@
 # AWS-only durable local copies. Append AFTER base + hybrid files.
 # This leaves the existing remote database and cloud authentication unchanged.
-# Prepare and verify the mounted disk with prepare-data-disk.sh --cloud-copies.
+# Migrate and verify the mounted disk with migrate-readable-uploads.sh first.
 services:
   backend:
     environment:
@@ -9,5 +9,17 @@ services:
       - type: bind
         source: /data/qcas/backups
         target: /data/backups
+        bind:
+          create_host_path: false
+  local-files:
+    environment:
+      LOCAL_STORAGE_FORMAT: readable-v1
+      LOCAL_STORAGE_READABLE_GID: ${QCAS_BROWSE_GID:-1000}
+    group_add:
+      - "${QCAS_BROWSE_GID:-1000}"
+    volumes:
+      - type: bind
+        source: /data/qcas/uploads-browser
+        target: /data/files
         bind:
           create_host_path: false

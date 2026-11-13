@@ -99,6 +99,12 @@ export async function createLocalMirrorProvider(
 	const endpoint = config.get<string>("LOCAL_STORAGE_URL")
 	if (endpoint)
 		return new HttpLocalMirrorProvider(endpoint, config.get<string>("LOCAL_STORAGE_TOKEN") || "")
-	const { LocalGenerationProvider } = await import("../s3/mirror-provider")
-	return new LocalGenerationProvider(config.get<string>("LOCAL_STORAGE_PATH") || "/data/files")
+	const { createConfiguredLocalProvider } = await import("./local-provider-config")
+	return (
+		await createConfiguredLocalProvider({
+			root: config.get<string>("LOCAL_STORAGE_PATH") || "/data/files",
+			format: config.get<string>("LOCAL_STORAGE_FORMAT"),
+			readableGroupId: config.get<string>("LOCAL_STORAGE_READABLE_GID"),
+		})
+	).provider
 }

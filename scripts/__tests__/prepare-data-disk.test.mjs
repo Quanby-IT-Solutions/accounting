@@ -54,7 +54,7 @@ else if (command === "chown") {
  fs.writeFileSync(process.env.FIXTURE_OWNERS,JSON.stringify(owners))
 } else if (command === "stat") {
  const format=args[1]
- if (format === "%d") console.log(target === "/" || process.env.FIXTURE_SAME_DEVICE === "true" ? "1" : "2")
+ if (format === "%d") console.log(target === process.env.FIXTURE_FOREIGN_DIRECTORY ? "3" : target === "/" || process.env.FIXTURE_SAME_DEVICE === "true" ? "1" : "2")
  else {
   const stat=fs.lstatSync(target)
   const mode=(stat.mode & 0o7777).toString(8)
@@ -292,3 +292,69 @@ test("rejects a regular file instead of a directory and refuses a writable data 
 		assert.match(result.stderr, /root-owned and not writable/)
 		assert.equal(existsSync(f.root), false)
 	}))
+
+test("readable uploads use a private browse group without creating legacy uploads", () =>
+	withFixture(f => {
+		const result = f.run(["--readable-uploads"], { QCAS_BROWSE_GID: "1200" })
+		assert.equal(result.status, 0, result.stderr)
+		assert.equal(f.owners()[join(f.root, "uploads-browser")], "1001:1200")
+		assert.equal(lstatSync(join(f.root, "uploads-browser")).mode & 0o777, 0o750)
+		assert.equal(f.owners()[join(f.root, "backups")], "1001:1001")
+		assert.equal(existsSync(join(f.root, "uploads")), false)
+		assert.equal(
+			f.run(["--readable-uploads", "--check"], { QCAS_BROWSE_GID: "1200", FIXTURE_UID: "1000" })
+				.status,
+			0
+		)
+	}))
+
+test("readable mode preserves a populated one-time browsing export instead of changing ownership", () =>
+	withFixture(f => {
+		mkdirSync(join(f.root, "uploads-browser"), { recursive: true, mode: 0o700 })
+		f.owner(join(f.root, "uploads-browser"), "1000:1000")
+		const original = join(f.root, "uploads-browser", "invoice.pdf")
+		writeFileSync(original, "original readable export")
+		const result = f.run(["--readable-uploads"])
+		assert.notEqual(result.status, 0)
+		assert.match(result.stderr, /Existing ownership and permissions were preserved/)
+		assert.equal(readFileSync(original, "utf8"), "original readable export")
+		assert.equal(
+			f.commands().some(c => c.command === "chown"),
+			false
+		)
+	}))
+
+test("backups-only bootstrap does not depend on either uploads folder", () =>
+	withFixture(f => {
+		const result = f.run(["--backups-only"])
+		assert.equal(result.status, 0, result.stderr)
+		assert.equal(existsSync(join(f.root, "uploads")), false)
+		assert.equal(existsSync(join(f.root, "uploads-browser")), false)
+		assert.equal(f.owners()[join(f.root, "backups")], "1001:1001")
+	}))
+
+for (const unsafe of ["symlink", "other-filesystem"])
+	test(`readable uploads refuse ${unsafe} before preparing any other folder`, () =>
+		withFixture(f => {
+			mkdirSync(f.root)
+			const readable = join(f.root, "uploads-browser")
+			if (unsafe === "symlink") {
+				const outside = join(f.temporary, "outside")
+				mkdirSync(outside)
+				symlinkSync(outside, readable)
+			} else {
+				mkdirSync(readable, { mode: 0o750 })
+				f.owner(readable, "1001:1000")
+			}
+			const result = f.run(["--readable-uploads"], { FIXTURE_FOREIGN_DIRECTORY: readable })
+			assert.notEqual(result.status, 0)
+			assert.match(result.stderr, /must not be a symlink|mounted \/data filesystem/)
+			assert.equal(existsSync(join(f.root, "backups")), false)
+		}))
+
+for (const gid of ["0", "00", "-1", "12x", "2147483648", "10000000000000000000"])
+	test(`rejects unsafe readable group ${gid} before preparing any directory`, () =>
+		withFixture(f => {
+			assert.notEqual(f.run(["--readable-uploads"], { QCAS_BROWSE_GID: gid }).status, 0)
+			assert.equal(existsSync(f.root), false)
+		}))

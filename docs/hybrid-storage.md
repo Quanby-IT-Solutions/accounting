@@ -40,7 +40,10 @@ independent `FILE_STORAGE_MODE` setting accepts `cloud`, `local` or `mirror`.
 
 Mirror mode keeps stable logical keys in business records, while storing immutable
 physical generations under `_qcas/mirror/v1/<generation>` in S3 and
-`/data/qcas/uploads/.mirror/<generation>/` locally. A generation is published only
+`/data/qcas/uploads/.mirror/<generation>/` locally in the portable envelope format.
+The AWS readable profile instead stores normal file bytes under
+`/data/qcas/uploads-browser`, with generation/key mappings in private `.qcas`
+metadata. It is the live store and updates automatically for new uploads. A generation is published only
 after one copy is acknowledged. Downloads use authenticated application endpoints,
 verify the stored SHA-256 and fall back between providers. Cloud signed URLs are
 not used for mirrored downloads. API-key QLegal clients must keep sending their
@@ -77,9 +80,10 @@ Generate a new private `LOCAL_STORAGE_TOKEN` of at least 32 characters, and reta
 the existing private OCR token. The backend and private local file service receive
 the same local-storage token. The file service publishes no host port.
 
-Prepare the already mounted `/data` disk with
-`sudo sh scripts/prepare-data-disk.sh --cloud-copies`, then validate it with
-`sh scripts/prepare-data-disk.sh --cloud-copies --check`, as explained in the
+Prepare the already mounted `/data` disk and complete the explicit
+[readable storage migration](hybrid-targets.md#make-readable-files-the-live-aws-store).
+Use `--backups-only` for a database backup before migration; after migration use
+`sh scripts/prepare-data-disk.sh --readable-uploads --check`, as explained in the
 [data-disk guide](data-disk.md). The AWS-only overlay also mounts
 `/data/qcas/backups` into the backend at `/data/backups`. It does not start or
 switch to a local database. Upload file I/O remains isolated in the separate
@@ -94,7 +98,7 @@ availability setup.
 Local file I/O has bounded request concurrency and a separate container memory
 limit (default 512 MiB, adjustable with `LOCAL_FILE_MEMORY_LIMIT`). If a missing
 bind path prevents that container starting, restore the mounted disk, rerun the
-cloud-copy disk check, and run the same AWS Compose command with
+readable-upload disk check, and run the same AWS Compose command with
 `up -d --no-deps --wait --wait-timeout 60 local-files`. Uploads can resume after
 the local service is healthy; pending cloud copies continue retrying. The setup never creates a replacement
 directory on the boot disk or mounts/formats a device automatically.
@@ -184,7 +188,9 @@ jobs concurrently. Keep the old configuration and data for rollback. Then run:
 sh scripts/setup-hybrid-files.sh --no-build
 ```
 
-The script verifies preloaded API images, the manifest schema and transaction-document schema, then starts the
+The script first validates the readable-store migration marker with the newly
+built image, then verifies preloaded API images, the manifest schema and
+transaction-document schema, and starts the
 API independently. The AWS rollout then waits for the required local file
 service to become healthy, failing the setup command if it does not. The API may
 remain online, but uploads remain blocked until local storage recovers. OCR is

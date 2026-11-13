@@ -31,7 +31,12 @@ for argument do
 done
 cd "$repository_directory"
 [ -r "$env_file" ] || { printf '%s\n' 'Configure the private AWS root env file before exporting.' >&2; exit 1; }
-sh "$script_directory/prepare-data-disk.sh" --cloud-copies --check
+export QCAS_BROWSE_GID=${QCAS_BROWSE_GID:-1000}
+directory_mode=--readable-uploads
+for argument do
+	[ "$argument" != --database-only ] || directory_mode=--backups-only
+done
+sh "$script_directory/prepare-data-disk.sh" "$directory_mode" --check
 command -v docker >/dev/null 2>&1 || { printf '%s\n' 'Docker Compose is required.' >&2; exit 1; }
 
 compose() {

@@ -7,10 +7,10 @@ import path from "node:path"
 import {
 	assertMirrorObject,
 	assertMirrorReference,
-	LocalGenerationProvider,
 	type MirrorBlobProvider,
 	type MirrorObject,
 } from "../s3/mirror-provider"
+import { createConfiguredLocalProvider } from "./local-provider-config"
 
 const MAX_HEADER = 65_536
 const MAX_BYTES = 20 * 1024 * 1024
@@ -41,6 +41,7 @@ export function createLocalStorageServer(options: {
 	root: string
 	maxConcurrent?: number
 	timeoutMs?: number
+	readiness?: () => Promise<void>
 }) {
 	if (options.token.length < 32)
 		throw new Error("LOCAL_STORAGE_TOKEN must contain at least 32 characters")
@@ -60,7 +61,7 @@ export function createLocalStorageServer(options: {
 	const expected = createHash("sha256").update(`Bearer ${options.token}`).digest()
 	let active = 0
 	let probe: Promise<void> | undefined
-	return createServer(async (request: IncomingMessage, response: ServerResponse) => {
+	const handleRequest = async (request: IncomingMessage, response: ServerResponse) => {
 		response.setHeader("Cache-Control", "private, no-store")
 		response.setHeader("X-Content-Type-Options", "nosniff")
 		const send = (status: number) => {
@@ -74,6 +75,7 @@ export function createLocalStorageServer(options: {
 					const stat = await lstat(root)
 					if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error("Invalid root")
 					await access(root, constants.R_OK | constants.W_OK | constants.X_OK)
+					await options.readiness?.()
 				})().finally(() => {
 					probe = undefined
 				})
@@ -172,25 +174,35 @@ export function createLocalStorageServer(options: {
 			clearTimeout(expire)
 			active--
 		}
+	}
+	return createServer((request, response) => {
+		void handleRequest(request, response).catch(() => {
+			if (!response.writableEnded) response.writeHead(500).end()
+		})
 	})
 }
 
 if (require.main === module) {
-	try {
+	void (async () => {
 		const root = process.env.LOCAL_STORAGE_PATH || "/data/files"
 		const port = Number(process.env.LOCAL_STORAGE_PORT || 8002)
 		if (!Number.isInteger(port) || port < 1 || port > 65535)
 			throw new Error("Invalid local storage port")
+		const configured = await createConfiguredLocalProvider({
+			root,
+			format: process.env.LOCAL_STORAGE_FORMAT,
+			readableGroupId: process.env.LOCAL_STORAGE_READABLE_GID,
+		})
 		const server = createLocalStorageServer({
 			token: process.env.LOCAL_STORAGE_TOKEN || "",
-			provider: new LocalGenerationProvider(root),
+			...configured,
 			root,
 		})
 		server.listen(port, "0.0.0.0", () => console.log("Private local file service is listening."))
 		for (const signal of ["SIGTERM", "SIGINT"])
 			process.once(signal, () => server.close(() => process.exit(0)))
-	} catch {
+	})().catch(() => {
 		console.error("Private local file service configuration is invalid.")
 		process.exitCode = 1
-	}
+	})
 }

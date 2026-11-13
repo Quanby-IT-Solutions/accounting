@@ -75,7 +75,7 @@ test("local export defaults to inspection and uses only the mounted AWS profile"
 		const result = f.run()
 		assert.equal(result.status, 0, result.stderr)
 		const calls = f.calls()
-		assert.deepEqual(calls[0], { diskCheck: "--cloud-copies --check" })
+		assert.deepEqual(calls[0], { diskCheck: "--readable-uploads --check" })
 		const dockerCalls = calls.slice(1).map(call => call.docker)
 		assert.equal(dockerCalls.length, 2)
 		for (const args of dockerCalls) {
@@ -138,7 +138,7 @@ test("missing disk, invalid output location and Compose configuration errors sto
 	try {
 		let result = f.run(["--execute"], { FAIL_DISK: "true" })
 		assert.equal(result.status, 1)
-		assert.deepEqual(f.calls(), [{ diskCheck: "--cloud-copies --check" }])
+		assert.deepEqual(f.calls(), [{ diskCheck: "--readable-uploads --check" }])
 		for (const args of [["--output-root", "/tmp"], ["--output-root=/tmp"]]) {
 			result = f.run(args)
 			assert.equal(result.status, 2)
@@ -160,6 +160,7 @@ test("database-only bootstrap is forwarded without applying schema or starting s
 		const result = f.run(["--database-only", "--execute", "--run-id", "before-mirror-20261112"])
 		assert.equal(result.status, 0, result.stderr)
 		const calls = f.calls()
+		assert.deepEqual(calls[0], { diskCheck: "--backups-only --check" })
 		const args = calls.at(-1).docker
 		assert.deepEqual(args.slice(-4), [
 			"--database-only",
