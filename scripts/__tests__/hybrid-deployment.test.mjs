@@ -120,6 +120,15 @@ test "\${FAIL_DISK:-false}" != true
 			mock,
 			`#!/bin/sh
 printf '%s\\n' "$*" >> "$DOCKER_LOG"
+if [ "$1" = ps ] && [ "\${FAIL_INSPECTION:-false}" = true ]; then exit 1; fi
+if [ "$1" = ps ] && [ -n "\${LEGACY_SERVICE:-}" ]; then
+ case "$*" in *"label=com.docker.compose.project=\${LEGACY_PROJECT:-accounting} "*) ;; *) exit 0 ;; esac
+ case "$*" in *"status=\${LEGACY_STATE:-running} "*) ;; *) exit 0 ;; esac
+ case "$*" in *"label=com.docker.compose.service=$LEGACY_SERVICE "*)
+  case "$LEGACY_SERVICE" in backend) printf '%s\\n' turbo-template-backend ;; web) printf '%s\\n' turbo-template-web ;; gateway) printf '%s\\n' accounting-gateway-1 ;; esac
+ esac
+ exit 0
+fi
 case "$*" in
  *"config --images "*) printf '%s\\n' qaccounting-hybrid-backend qaccounting-hybrid-web nginx:stable-alpine ;;
  *"document-archive/schema-command.js --inspect-configured") test "\${FAIL_DOCUMENT_SCHEMA:-false}" != true ;;
@@ -143,6 +152,20 @@ esac
 		const calls = readFileSync(log, "utf8")
 		assert.ok(calls.startsWith("disk-check --readable-uploads --check\n"))
 		assert.ok(calls.indexOf("disk-check") < calls.indexOf("compose "))
+		const inspections = calls.split("\n").filter(call => call.startsWith("ps "))
+		assert.equal(inspections.length, 3)
+		assert.ok(
+			inspections.every(
+				call =>
+					call.includes("status=running") &&
+					call.includes("status=paused") &&
+					call.includes("status=restarting") &&
+					call.includes("label=com.docker.compose.project=accounting")
+			)
+		)
+		assert.match(inspections[0], /name=\^\/turbo-template-backend\$/)
+		assert.match(inspections[1], /name=\^\/turbo-template-web\$/)
+		assert.ok(calls.lastIndexOf("ps --all") < calls.indexOf("compose "))
 		assert.ok(
 			calls
 				.trim()
@@ -174,6 +197,30 @@ esac
 		writeFileSync(log, "")
 		assert.equal(run({ FAIL_DISK: "true" }).status, 1)
 		assert.equal(readFileSync(log, "utf8"), "disk-check --readable-uploads --check\n")
+		writeFileSync(log, "")
+		assert.equal(run({ FAIL_INSPECTION: "true" }).status, 1)
+		assert.doesNotMatch(readFileSync(log, "utf8"), /compose |\bup\b|schema-command\.js/)
+		for (const service of ["backend", "web", "gateway"]) {
+			writeFileSync(log, "")
+			const legacy = run({ LEGACY_SERVICE: service })
+			assert.equal(legacy.status, 1)
+			assert.match(legacy.stderr, /previous accounting deployment is still active/)
+			assert.match(
+				legacy.stderr,
+				/docs\/hybrid-targets\.md#switch-the-public-app-from-the-legacy-stack/
+			)
+			assert.doesNotMatch(readFileSync(log, "utf8"), /compose |\bstop\b|\bdown\b|\bbuild\b/)
+		}
+		for (const state of ["paused", "restarting"]) {
+			writeFileSync(log, "")
+			assert.equal(run({ LEGACY_SERVICE: "backend", LEGACY_STATE: state }).status, 1)
+			assert.doesNotMatch(readFileSync(log, "utf8"), /compose |\bup\b|\bdown\b/)
+		}
+		for (const extra of [{ LEGACY_PROJECT: "unrelated" }, { LEGACY_STATE: "exited" }]) {
+			writeFileSync(log, "")
+			assert.equal(run({ LEGACY_SERVICE: "backend", ...extra }).status, 0)
+			assert.match(readFileSync(log, "utf8"), /backend web gateway/)
+		}
 		writeFileSync(log, "")
 		assert.equal(run({ FAIL_READY: "true" }).status, 1)
 		assert.doesNotMatch(readFileSync(log, "utf8"), /\bup\b|schema-command\.js/)

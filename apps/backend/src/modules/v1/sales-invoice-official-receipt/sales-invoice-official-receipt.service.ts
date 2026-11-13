@@ -294,6 +294,28 @@ function normalizedInvoiceAdjustments(
 	}
 }
 
+function assertPostingWithholding(
+	invoice: Pick<SalesInvoiceRow, "withholdingTax" | "salesType">,
+	totals: Pick<ComputedTotals, "netAmount" | "outputVatAmount">
+) {
+	const withholding = parseInvoiceMoneyCents(invoice.withholdingTax ?? "0")
+	if (withholding === null)
+		throw new BadRequestException(
+			"Posting blocked: enter a valid nonnegative withholding-tax amount."
+		)
+	if (withholding === 0n) return
+	const total = parseInvoiceMoneyCents(totals.netAmount)
+	const vat = parseInvoiceMoneyCents(totals.outputVatAmount)
+	if (total === null || vat === null || withholding > total - vat)
+		throw new BadRequestException(
+			"Withholding tax cannot exceed the invoice amount net of VAT and discounts."
+		)
+	if (invoice.salesType !== "credit")
+		throw new BadRequestException(
+			"Posting blocked: automatic Cash Sales collection cannot split cash and withholding tax yet. Keep this invoice as a draft until that settlement is supported; no cash receipt or tax credit has been recorded."
+		)
+}
+
 function derivePaymentStatus(amountPaid: string | number, total: string | number) {
 	const paid = toNumber(amountPaid)
 	const grand = toNumber(total)
@@ -953,6 +975,12 @@ export class SalesInvoiceOfficialReceiptService {
 						true,
 						invoice.additionalVat
 					)
+
+			// Withholding shown on a Charge Sales invoice is an expected cash deduction,
+			// not proof of a received certificate or a posted tax credit. Issue the full
+			// receivable/revenue/VAT journal; its later settlement is a separate workflow.
+			// Recheck against the current lines before allocating a number or writing.
+			assertPostingWithholding(invoice, totals)
 
 			const documentType = normalizedInvoiceDocumentType(invoice.documentType)
 			const documentLabel = documentLabelForType(documentType)
@@ -1959,10 +1987,6 @@ export class SalesInvoiceOfficialReceiptService {
 	}
 
 	private async assertPostingPreconditions(invoice: SalesInvoiceRow) {
-		if (toNumber(invoice.withholdingTax) > 0)
-			throw new BadRequestException(
-				"Posting blocked: this invoice includes withholding tax. Reconcile the withholding certificate and tax-credit account before posting or collecting payment."
-			)
 		await requireLiveCompanyProfile(invoice.companyId)
 		const [customer, setup] = await Promise.all([
 			invoice.customerId ? this.getCustomer(invoice.customerId) : Promise.resolve(null),

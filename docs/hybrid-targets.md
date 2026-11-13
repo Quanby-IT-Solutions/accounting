@@ -192,6 +192,72 @@ planned cutover before replacing an existing stack on the same ports. Pause ever
 old cloud-only writer too; an older backend does not enforce the new local-copy
 policy or add legacy writes to the mirror queue.
 
+### Switch the public app from the legacy stack
+
+The `accounting` and `qaccounting-hybrid` projects have separate Docker networks.
+Starting a private hybrid backend does not move public traffic from
+`accounting-gateway-1`. Both public ports must belong to the hybrid gateway, whose
+web service proxies API requests to its own mirror-enabled backend. A cloud-only
+legacy reader cannot resolve new mirror generation keys. AWS setup refuses a
+running, paused or restarting legacy backend/web or gateway from the known `accounting` project and
+prints the containers to stop; it never stops them automatically. Other projects
+and stopped rollback containers are not blocked.
+
+For the confirmed legacy container names below, build before the maintenance
+window. Keep the existing private environment and migrated readable root. These
+schema commands inspect only; do not add `--apply` for this routing cutover:
+
+```sh
+export QCAS_BROWSE_GID="$(id -g ubuntu)"
+qcas() {
+  docker compose -p qaccounting-hybrid --env-file .env \
+    -f docker-compose.yml -f docker-compose.hybrid.yml \
+    -f docker-compose.hybrid.aws.yml "$@"
+}
+sh scripts/prepare-data-disk.sh --readable-uploads --check
+qcas config --quiet
+qcas build backend web
+qcas run --rm --no-deps --pull never -T --entrypoint node backend apps/backend/dist/modules/storage-mirror/schema-command.js
+qcas run --rm --no-deps --pull never -T --entrypoint node backend apps/backend/dist/modules/document-archive/schema-command.js --inspect-configured
+qcas up -d --no-deps --no-build --pull never --wait --wait-timeout 60 local-files
+docker inspect accounting-gateway-1 turbo-template-web turbo-template-backend --format '{{.Name}} image={{.Image}}'
+```
+
+Pause integrations and every old writer/scheduler. Stop only the identified old
+application containers; keep them, their images, database, files and volumes for
+rollback. Stop any separately identified old OCR worker too if replacing it:
+
+```sh
+docker stop accounting-gateway-1 turbo-template-web turbo-template-backend
+sh scripts/setup-hybrid-files.sh --target aws --no-build
+qcas up -d --no-deps --no-build --pull never --wait --wait-timeout 120 backend local-files
+# Recreate even if an earlier hybrid gateway was created without published ports.
+qcas up -d --no-deps --no-build --pull never --force-recreate gateway
+qcas ps
+docker ps --filter label=com.docker.compose.project=qaccounting-hybrid --filter label=com.docker.compose.service=gateway --format 'table {{.Names}}\t{{.Ports}}'
+curl --fail --silent --show-error http://127.0.0.1:3001/api/v1/health
+```
+
+Confirm the hybrid gateway publishes host ports `3000` and `3001`, then test the
+public app, an existing invoice PDF and a new upload/download. Do not rerun the
+base-only `docker compose up` or `build-production-images.sh` for this hybrid
+deployment; they can revive the cloud-only stack. Keep using all three files and
+the `qaccounting-hybrid` project.
+
+If cutover fails before acceptance, stop **all** hybrid application writers and
+its gateway before restarting the preserved legacy app:
+
+```sh
+qcas stop gateway web backend ocr-worker
+docker start turbo-template-backend turbo-template-web accounting-gateway-1
+```
+
+Restart a separately stopped old OCR worker by its inspected name if needed.
+This reverses routing, not database changes. If the hybrid app accepted new file
+writes, keep users paused and reconcile those mirror generations before allowing
+legacy writes: the cloud-only app cannot read them automatically. Do not remove
+containers, volumes, the readable store or the legacy backup to perform rollback.
+
 The exact laptop file-only Compose command, useful for logs and status, is:
 
 ```sh
