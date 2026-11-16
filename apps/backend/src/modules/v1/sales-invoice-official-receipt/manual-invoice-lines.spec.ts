@@ -1,3 +1,5 @@
+import { PgDialect } from "drizzle-orm/pg-core"
+
 import {
 	chartOfAccounts,
 	companies,
@@ -101,9 +103,10 @@ function fixture(
 function postingFixture(
 	documentType: string,
 	setup: Record<string, unknown> = { checklistComplete: true },
-	series: Record<string, unknown>[] = []
+	series: Record<string, unknown>[] = [],
+	sourceOptions: Parameters<typeof fixture>[0] = {}
 ) {
-	const { service } = fixture()
+	const { service } = fixture(sourceOptions)
 	const invoice = {
 		id: 5,
 		companyId: "company-a",
@@ -175,7 +178,12 @@ const postingRequirements = {
 describe("manual and scanned invoice lines", () => {
 	it("preserves scanned description and unit without resolving a catalog product", async () => {
 		const { service, selectedTables } = fixture()
-		const totals = await service.computeTotals([manualLine], "company-a", false, true)
+		const totals = await service.computeTotals(
+			[{ ...manualLine, taxConfigId: 7 }],
+			"company-a",
+			false,
+			true
+		)
 
 		expect(totals.lines).toEqual([
 			expect.objectContaining({
@@ -474,65 +482,130 @@ describe("manual and scanned invoice lines", () => {
 		}
 	)
 
-	it.each([
-		["companyProfile", "Company Profile"],
-		["chartOfAccounts", "Chart of Accounts"],
-		["taxConfiguration", "Tax Configuration"],
-		["openingTrialBalance", "Opening Trial Balance"],
-	])("keeps a service invoice in draft when %s is incomplete", async (key, label) => {
-		const { service, tx } = postingFixture("service_invoice", {
-			...postingRequirements,
-			[key]: false,
-		})
-		const insert = jest.spyOn(tx, "insert")
-		const update = jest.spyOn(tx, "update")
-		await expect(service.post(5)).rejects.toThrow(label)
-		expect(await service.getInvoiceRow(5)).toMatchObject({ status: "draft" })
-		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
-		expect(insert).not.toHaveBeenCalled()
-		expect(update).not.toHaveBeenCalled()
-	})
+	it.each(["companyProfile", "chartOfAccounts", "taxConfiguration", "openingTrialBalance"])(
+		"posts a valid mapped service invoice independently of its %s onboarding flag",
+		async key => {
+			const { service } = postingFixture("service_invoice", {
+				...postingRequirements,
+				[key]: false,
+			})
+			await expect(service.post(5)).resolves.toMatchObject({ status: "posted" })
+			expect(service.canonicalPosting.postWithinTransaction).toHaveBeenCalledTimes(1)
+			expect(service.db.execute).not.toHaveBeenCalled()
+		}
+	)
 
-	it("keeps an invoice in draft without journal or book writes when setup is incomplete", async () => {
-		const { service, tx } = postingFixture("sales_invoice", { checklistComplete: false })
-		const insert = jest.spyOn(tx, "insert")
-		const update = jest.spyOn(tx, "update")
-		await expect(service.post(5)).rejects.toThrow("Posting blocked: setup is incomplete.")
-		expect(await service.getInvoiceRow(5)).toMatchObject({ status: "draft" })
-		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
-		expect(insert).not.toHaveBeenCalled()
-		expect(update).not.toHaveBeenCalled()
-	})
-
-	it("explains that balanced opening drafts must be applied before invoice posting", async () => {
-		const { service, tx } = postingFixture("sales_invoice", {
-			companyProfile: true,
-			chartOfAccounts: true,
-			taxConfiguration: true,
-			documentSeries: true,
-			openingTrialBalance: false,
-			productsServices: true,
-			customers: true,
-			usersRoles: true,
+	it("keeps a VAT service invoice in draft instead of silently treating an unconfigured line as exempt", async () => {
+		const { service, tx, savedLine } = postingFixture("service_invoice", {
+			checklistComplete: false,
 		})
+		savedLine.taxConfigId = null as any
+		const invoice = await service.getInvoiceRow(5)
+		invoice.invoiceNo = ""
 		const insert = jest.spyOn(tx, "insert")
 		const update = jest.spyOn(tx, "update")
 		await expect(service.post(5)).rejects.toThrow(
-			"Save and apply the balanced Opening Trial Balance; a saved draft does not complete this step."
+			"Posting blocked: select an active company tax treatment for line 1 before posting."
 		)
-		expect(await service.getInvoiceRow(5)).toMatchObject({ status: "draft" })
+		expect(invoice).toMatchObject({ status: "draft", invoiceNo: "" })
 		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+		expect(service.getPostingAccountId).not.toHaveBeenCalled()
+		expect(tx.execute).not.toHaveBeenCalled()
 		expect(insert).not.toHaveBeenCalled()
 		expect(update).not.toHaveBeenCalled()
 	})
-
-	it("does not blame applied opening balances for other incomplete setup steps", async () => {
-		const { service } = postingFixture("sales_invoice", { openingTrialBalance: true })
-		const error = await service.post(5).catch((error: Error) => error)
-		expect(error).toBeInstanceOf(Error)
-		expect(error.message).toMatch(/Company Profile.*Chart of Accounts.*Tax Configuration/)
-		expect(error.message).not.toMatch(/Opening Trial Balance|saved draft/)
+	it("requires an explicit tax treatment on a catalog service even when its revenue mapping is active", async () => {
+		const { service, savedLine, tx } = postingFixture("service_invoice", {}, [], {
+			products: [
+				{
+					id: 42,
+					companyId: "company-a",
+					status: "active",
+					type: "service",
+					salesAccountId: 4700,
+					taxConfigId: null,
+				},
+			],
+		})
+		savedLine.productServiceId = 42 as any
+		savedLine.taxConfigId = null as any
+		const update = jest.spyOn(tx, "update")
+		await expect(service.post(5)).rejects.toThrow(
+			"select an active company tax treatment for line 1"
+		)
 		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+		expect(update).not.toHaveBeenCalled()
+	})
+	it("preserves the NON-VAT-specific treatment warning when the invoice has no selected rule", async () => {
+		const { service, savedLine, tx } = postingFixture("service_invoice", {}, [], {
+			regime: "non_vat",
+		})
+		savedLine.taxConfigId = null as any
+		const update = jest.spyOn(tx, "update")
+		await expect(service.post(5)).rejects.toThrow(
+			"NON-VAT businesses must select a Non-VAT, exempt, or out-of-scope sales treatment."
+		)
+		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+		expect(update).not.toHaveBeenCalled()
+	})
+
+	it("posts a valid service invoice without applying a missing or Draft opening entry", async () => {
+		const { service, insertedRows } = postingFixture("service_invoice", {
+			companyProfile: true,
+			chartOfAccounts: false,
+			taxConfiguration: false,
+			openingTrialBalance: false,
+			checklistComplete: false,
+		})
+		await expect(service.post(5)).resolves.toMatchObject({ status: "posted" })
+		expect(service.db.execute).not.toHaveBeenCalled()
+		expect(insertedRows.map(row => row.table)).toEqual([looseleafSourceDocuments])
+		expect(service.canonicalPosting.postWithinTransaction).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				lines: [
+					{ primaryAccountId: 1100, debit: 224, credit: 0, memo: expect.any(String) },
+					{ primaryAccountId: 4010, debit: 0, credit: 200, memo: expect.any(String) },
+					{ primaryAccountId: 2100, debit: 0, credit: 24, memo: expect.any(String) },
+				],
+			})
+		)
+	})
+
+	it("reports the actual missing active receivable account before changing an invoice or allocating a number", async () => {
+		const { service, tx } = postingFixture("service_invoice", { checklistComplete: false })
+		const originalSelect = service.db.select
+		const where = jest.fn()
+		const accountQuery: any = {
+			from: () => accountQuery,
+			where: (condition: unknown) => {
+				where(condition)
+				return accountQuery
+			},
+			limit: async () => [],
+		}
+		service.db.select = (selection: any) =>
+			selection?.id ? accountQuery : originalSelect(selection)
+		service.getPostingAccountId = (
+			SalesInvoiceOfficialReceiptService.prototype as any
+		).getPostingAccountId.bind(service)
+		const invoice = await service.getInvoiceRow(5)
+		invoice.invoiceNo = ""
+		const insert = jest.spyOn(tx, "insert")
+		const update = jest.spyOn(tx, "update")
+		await expect(service.post(5)).rejects.toThrow(
+			"Posting blocked: active account 1100 is required for accounts receivable."
+		)
+		expect(where).toHaveBeenCalledTimes(1)
+		const accountFilter = new PgDialect().sqlToQuery(where.mock.calls[0]![0])
+		expect(accountFilter.params).toEqual(["company-a", "1100", true])
+		expect(accountFilter.sql).toContain('"chart_of_accounts"."company_id" =')
+		expect(accountFilter.sql).toContain('"chart_of_accounts"."is_active" =')
+		expect(invoice).toMatchObject({ status: "draft", invoiceNo: "" })
+		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+		expect(tx.execute).not.toHaveBeenCalled()
+		expect(insert).not.toHaveBeenCalled()
+		expect(update).not.toHaveBeenCalled()
 	})
 
 	it("still blocks a configured company when the customer is blocked", async () => {
@@ -555,6 +628,18 @@ describe("manual and scanned invoice lines", () => {
 		service.getCustomer.mockResolvedValue(null)
 		await expect(service.post(5)).rejects.toThrow("Posting blocked: customer is required.")
 		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+	})
+	it("rejects a customer moved outside the invoice company before any posting writes", async () => {
+		const { service, tx } = postingFixture("service_invoice")
+		service.getCustomer.mockResolvedValue({ companyId: "other-company", arStatus: "good_standing" })
+		const update = jest.spyOn(tx, "update")
+		const insert = jest.spyOn(tx, "insert")
+		await expect(service.post(5)).rejects.toThrow(
+			"Posting blocked: customer does not belong to this company."
+		)
+		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+		expect(update).not.toHaveBeenCalled()
+		expect(insert).not.toHaveBeenCalled()
 	})
 
 	it.each([

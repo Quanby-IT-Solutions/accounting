@@ -52,7 +52,6 @@ import {
 import { loadSystemProviderProfile } from "@/common/provider/system-provider-profile"
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
 import { requireLiveCompanyProfile } from "@/common/security/company-readiness"
-import { loadSetupCompletionState } from "@/common/security/setup-completion"
 import { homeCompanyForWorkspace, workspaceUser } from "@/common/security/workspace-user"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { DocumentArchiveService } from "@/modules/document-archive/document-archive.service"
@@ -984,6 +983,11 @@ export class SalesInvoiceOfficialReceiptService {
 
 			const documentType = normalizedInvoiceDocumentType(invoice.documentType)
 			const documentLabel = documentLabelForType(documentType)
+			const accountAggregates = await this.buildPostingAggregates(
+				invoice.companyId,
+				totals,
+				documentType
+			)
 			const customer = invoice.customerId ? await this.getCustomer(invoice.customerId) : null
 			const now = new Date()
 			let invoiceNo = invoice.invoiceNo?.trim() || ""
@@ -1073,11 +1077,6 @@ export class SalesInvoiceOfficialReceiptService {
 					)
 			}
 
-			const accountAggregates = await this.buildPostingAggregates(
-				invoice.companyId,
-				totals,
-				documentType
-			)
 			const canonical = await this.canonicalPosting.postWithinTransaction(tx, {
 				companyId: invoice.companyId,
 				branchId: invoice.branchId,
@@ -1988,38 +1987,15 @@ export class SalesInvoiceOfficialReceiptService {
 
 	private async assertPostingPreconditions(invoice: SalesInvoiceRow) {
 		await requireLiveCompanyProfile(invoice.companyId)
-		const [customer, setup] = await Promise.all([
-			invoice.customerId ? this.getCustomer(invoice.customerId) : Promise.resolve(null),
-			loadSetupCompletionState(this.db, { companyId: invoice.companyId }),
-		])
-
-		// Onboarding also tracks catalog items, customers and administrators. Posting
-		// validates this invoice's customer, lines and account mappings below, so a
-		// manually entered service does not need unrelated catalog or staff records.
-		// Number allocation checks the actual series only when invoiceNo is missing;
-		// an already numbered draft remains valid after it uses the final serial.
-		const missing = (
-			[
-				["companyProfile", "Company Profile"],
-				["chartOfAccounts", "Chart of Accounts"],
-				["taxConfiguration", "Tax Configuration"],
-				["openingTrialBalance", "Opening Trial Balance"],
-			] as const
-		)
-			.filter(([key]) => !setup.requirements[key])
-			.map(([, label]) => label)
-
-		if (!setup.isComplete && missing.length > 0) {
-			const openingHint = !setup.requirements.openingTrialBalance
-				? " Save and apply the balanced Opening Trial Balance; a saved draft does not complete this step."
-				: ""
-			throw new BadRequestException(
-				`Posting blocked: setup is incomplete. Complete: ${missing.join(", ")}.${openingHint}`
-			)
-		}
+		const customer = invoice.customerId ? await this.getCustomer(invoice.customerId) : null
+		// Posting validates this invoice's tax, accounts, number and balanced journal
+		// below. Navigation progress and a nonzero opening entry are not prerequisites
+		// for recording an otherwise valid sale.
 		if (invoice.recordOrigin !== "historical" && (!invoice.customerId || !customer)) {
 			throw new BadRequestException("Posting blocked: customer is required.")
 		}
+		if (customer && customer.companyId !== invoice.companyId)
+			throw new BadRequestException("Posting blocked: customer does not belong to this company.")
 		if (customer?.arStatus === "blocked") {
 			throw new BadRequestException("Posting blocked: customer is blocked.")
 		}
@@ -2233,6 +2209,10 @@ export class SalesInvoiceOfficialReceiptService {
 					"NON-VAT businesses must select a Non-VAT, exempt, or out-of-scope sales treatment."
 				)
 			}
+			if (requirePostingMappings && !tax)
+				throw new BadRequestException(
+					`Posting blocked: select an active company tax treatment for line ${index + 1} before posting.`
+				)
 			const vatInclusive = sellerIsNonVat ? false : (line.vatInclusive ?? true)
 
 			const originalRates = [
