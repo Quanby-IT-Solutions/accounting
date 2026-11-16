@@ -9,6 +9,7 @@ import { toast } from "sonner"
 
 import { LOOSELEAF_BOOK_DEFINITIONS, type LooseleafBookKind } from "@repo/contracts"
 
+import { OverrideDeleteButton } from "@/core/components/accounting/override-delete-button"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Alert, AlertDescription, AlertTitle } from "@/core/components/ui/alert"
 import { Button } from "@/core/components/ui/button"
@@ -619,6 +620,12 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 															</Button>
 														</>
 													) : null}
+													<OverrideDeleteButton
+														kind="book-entry"
+														id={record.id}
+														reference={record.referenceNo}
+														onDeleted={() => setSelected(null)}
+													/>
 												</div>
 											</TableCell>
 										</TableRow>
