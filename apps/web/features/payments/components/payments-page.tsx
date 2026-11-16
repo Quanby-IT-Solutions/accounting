@@ -10,6 +10,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
+import { OverrideDeleteButton } from "@/core/components/accounting/override-delete-button"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
@@ -980,6 +981,11 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 																},
 															},
 														]}
+													/>
+													<OverrideDeleteButton
+														kind="payment"
+														id={voucher.id}
+														reference={voucher.voucherNo}
 													/>
 												</td>
 											</tr>
@@ -2280,6 +2286,12 @@ export function ReceiptsPage() {
 																		]
 																	: []),
 															]}
+														/>
+														<OverrideDeleteButton
+															kind="receipt"
+															id={payment.id}
+															reference={payment.paymentCode}
+															onDeleted={() => setSelectedId(null)}
 														/>
 													</td>
 												</tr>

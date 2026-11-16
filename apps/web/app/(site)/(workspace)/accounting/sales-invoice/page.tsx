@@ -18,6 +18,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import { calculateRecordedInvoiceSummary } from "@repo/contracts/invoice-calculation"
 
+import { OverrideDeleteButton } from "@/core/components/accounting/override-delete-button"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
@@ -3056,6 +3057,12 @@ export default function SalesInvoicePage() {
 																</DropdownMenuItem>
 															</DropdownMenuContent>
 														</DropdownMenu>
+														<OverrideDeleteButton
+															kind="sales-invoice"
+															id={invoice.id}
+															reference={invoiceNumber(invoice)}
+															onDeleted={() => setDetailId(null)}
+														/>
 													</div>
 												</TableCell>
 											</TableRow>
