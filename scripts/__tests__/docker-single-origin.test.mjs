@@ -11,7 +11,14 @@ const token = "synthetic-compose-validation-token-000000000"
 function deploymentConfig(settings = {}) {
 	// Ignore real deployment env files and never render service secrets.
 	const env = { ...process.env, PADDLEOCR_TOKEN: token }
-	for (const key of ["APP_URL", "GATEWAY_BIND", "GATEWAY_PORT"]) delete env[key]
+	for (const key of [
+		"APP_URL",
+		"CORS_ORIGINS",
+		"BETTER_AUTH_TRUSTED_ORIGINS",
+		"GATEWAY_BIND",
+		"GATEWAY_PORT",
+	])
+		delete env[key]
 	return JSON.parse(
 		execFileSync(
 			"docker",
@@ -22,7 +29,7 @@ function deploymentConfig(settings = {}) {
 }
 
 for (const [label, settings, origin] of [
-	["default domain", {}, "https://qaccounting.quanbyit.com"],
+	["default domain", {}, "https://qcas.quanbyit.com"],
 	["custom domain", { APP_URL: "https://accounts.example.test" }, "https://accounts.example.test"],
 ]) {
 	test(
@@ -47,6 +54,29 @@ for (const [label, settings, origin] of [
 		}
 	)
 }
+
+test(
+	"Compose permits both deployment origins while keeping browser cookies on the frontend",
+	{
+		skip: !composeAvailable && "Docker Compose CLI is unavailable",
+	},
+	() => {
+		const origin = "https://qcas.quanbyit.com"
+		const origins = `${origin},https://qcas-be.quanbyit.com`
+		for (const trustedOrigins of [undefined, origins, origin]) {
+			const { web, backend } = deploymentConfig({
+				APP_URL: origin,
+				CORS_ORIGINS: origins,
+				...(trustedOrigins ? { BETTER_AUTH_TRUSTED_ORIGINS: trustedOrigins } : {}),
+			}).services
+			assert.equal(backend.environment.CORS_ORIGINS, origins)
+			assert.equal(backend.environment.BETTER_AUTH_TRUSTED_ORIGINS, trustedOrigins ?? origins)
+			assert.equal(backend.environment.FRONTEND_URL, origin)
+			assert.equal(web.build.args.NEXT_PUBLIC_API_BASE_URL, `${origin}/api`)
+			assert.equal(web.environment.API_BASE_URL, "http://backend:3000/api")
+		}
+	}
+)
 
 test(
 	"Compose starts the core app without waiting for OCR model readiness",
