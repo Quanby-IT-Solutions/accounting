@@ -22,6 +22,49 @@ flowchart LR
 
 Browsers share cookies across ports on the same hostname. Giving Accounting its own cookie namespace prevents accidental cookie-name collisions with other applications on `localhost`. Production and staging should also have their own hostnames. Keep the backend's auth secret stable across restarts and consistent across replicas of one deployment.
 
+## Changing public hostnames
+
+The current public hostnames are `https://qcas.quanbyit.com` for the frontend and `https://qcas-be.quanbyit.com` for the API. Browser login still posts to `https://qcas.quanbyit.com/api/v1/auth/sign-in/email`. The frontend proxy forwards the browser's `Origin` header to the backend, so the backend must allow the frontend origin even when it has a separate hostname.
+
+The response `Request origin is not permitted` comes from the backend's `CORS_ORIGINS` check. Better Auth separately checks `BETTER_AUTH_TRUSTED_ORIGINS`. For this repository's Docker Compose deployment, set both lists in the root `.env`:
+
+```dotenv
+APP_URL=https://qcas.quanbyit.com
+CORS_ORIGINS=https://qcas.quanbyit.com,https://qcas-be.quanbyit.com
+BETTER_AUTH_TRUSTED_ORIGINS=https://qcas.quanbyit.com,https://qcas-be.quanbyit.com
+```
+
+Each entry is an origin, with its scheme and no `/api` path or trailing slash. Compose's explicit `environment` values override the corresponding entries in `apps/backend/.env`. An omitted `CORS_ORIGINS` defaults to `APP_URL`; an omitted `BETTER_AUTH_TRUSTED_ORIGINS` uses `CORS_ORIGINS`, then `APP_URL`. Compose also derives `FRONTEND_URL` and the web's public URLs from `APP_URL`.
+
+Keep the Compose web service's server-only `API_BASE_URL=http://backend:3000/api` and `API_VERSION=v1`. The external HTTPS reverse proxy routes the frontend hostname to gateway port `3001` and the API hostname to gateway port `3000`, preserving `/api/v1/*` paths. Both gateway ports retain the Next.js API adapters. Pointing the Compose web upstream back to either public gateway hostname would return requests to the frontend proxy.
+
+After changing `APP_URL`, rebuild the web image and recreate the affected services:
+
+```sh
+docker compose build web
+docker compose up -d --no-deps web backend gateway
+```
+
+For an origin-list correction when the web image already uses the right frontend URL, recreate only the backend:
+
+```sh
+docker compose up -d --no-deps --force-recreate backend
+```
+
+A restart alone retains the container's old environment. Keep the authentication secret unchanged. Existing cookies on `qaccounting.quanbyit.com` stay scoped to that hostname; sign in on `qcas.quanbyit.com` to obtain its own cookie.
+
+For a web deployment hosted separately from the backend, set the web runtime's server-only upstream to the backend hostname:
+
+```dotenv
+API_BASE_URL=https://qcas-be.quanbyit.com/api
+API_VERSION=v1
+NEXT_PUBLIC_APP_URL=https://qcas.quanbyit.com
+NEXT_PUBLIC_API_BASE_URL=https://qcas.quanbyit.com/api
+NEXT_PUBLIC_API_VERSION=v1
+```
+
+In that topology, the backend hostname must reach the backend service without returning requests to this frontend proxy. Keep browser authentication on the frontend `/api` route so its host-only cookies remain available during server rendering. A shared parent-domain cookie is unnecessary.
+
 ## Renewal and expiration
 
 Remembered sessions have a **30-day rolling expiration**. When renewal is due after five minutes, an authenticated browser POST refreshes the database expiry and returns the renewed cookie together. The session is not permanent: explicit sign-out, password/security changes, account suspension, administrator revocation, browser cookie removal, or expiry still require authentication again.

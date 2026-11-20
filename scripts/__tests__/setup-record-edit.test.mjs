@@ -175,11 +175,15 @@ async function mount(
 	overrides = {},
 	pageSlug = "chart-of-accounts",
 	onboarding = false,
-	drafts = {}
+	drafts = {},
+	progressOptions = {}
 ) {
 	const states = [],
 		dependencies = []
 	const focusEvents = []
+	const navigation = []
+	const readinessRefreshes = []
+	const cleanups = []
 	let stateIndex = 0,
 		effectIndex = 0,
 		effects = [],
@@ -229,7 +233,10 @@ async function mount(
 			"react/jsx-runtime": runtime,
 			"next/navigation": {
 				usePathname: () => `/accounting/${pageSlug}`,
-				useRouter: () => ({ push() {}, refresh() {} }),
+				useRouter: () => ({
+					push: href => navigation.push(href),
+					refresh() {},
+				}),
 			},
 			"@/core/lib/app-access": {
 				canAccessAnyCapability: () => true,
@@ -247,15 +254,18 @@ async function mount(
 			"./setup-onboarding-context": {
 				useSetupOnboardingMode: () => onboarding,
 				useSetupProgress: () => ({
-					state: { companyId: "test-company" },
+					state: { companyId: "test-company", ...progressOptions.state },
 					drafts,
 					storeDraft() {},
 					clearDraft() {},
-					refresh: async () => null,
+					refresh: async () => {
+						readinessRefreshes.push("refresh")
+						return progressOptions.refresh ? await progressOptions.refresh() : null
+					},
 				}),
 			},
 			"./setup-step-navigation": {},
-			"@/core/lib/setup-progress": { SETUP_FLOW_STEPS: [] },
+			"@/core/lib/setup-progress": { SETUP_FLOW_STEPS: progressOptions.steps ?? [] },
 		},
 		server.fetch,
 		{
@@ -274,17 +284,32 @@ async function mount(
 	function render() {
 		stateIndex = effectIndex = 0
 		tree = SetupModulePage({ ...props, ...overrides })
-		for (const callback of effects.splice(0)) callback()
+		for (const callback of effects.splice(0)) {
+			const cleanup = callback()
+			if (typeof cleanup === "function") cleanups.push(cleanup)
+		}
 		return tree
 	}
 	const fixture = {
 		render,
 		focusEvents,
+		navigation,
+		readinessRefreshes,
+		unmount: () => cleanups.forEach(cleanup => cleanup()),
 		refresh: () => refreshCallback(),
 		row: () => nodes(tree).find(node => node.type === "DataTableRowActions")?.props.row,
 		pending: () => nodes(tree).find(node => node.type === "Dialog" && node.props.open),
 		text: () => text(tree),
 		visibleText: () => visibleText(tree),
+		continue() {
+			const button = nodes(tree).find(
+				node =>
+					node.type === "Button" &&
+					["Continue", "Save and Continue", "Finish Setup"].includes(text(node))
+			)
+			assert.ok(button, "onboarding must expose a Continue action")
+			return button.props.onClick()
+		},
 		create() {
 			const button = nodes(tree.props.headerChildren).find(
 				node => node.type === "Button" && text(node) === `Add ${props.shortTitle}`
@@ -323,7 +348,8 @@ async function mount(
 			return nodes(onboarding ? tree : fixture.pending()).find(
 				node =>
 					node.props?.id === `${props.shortTitle}-${key}` ||
-					node.props?.id === `${props.shortTitle.replace(/\s+/g, "-")}-${key}`
+					node.props?.id === `${props.shortTitle.replace(/\s+/g, "-")}-${key}` ||
+					node.props?.id === `onboarding-${props.shortTitle}-${key}`
 			)
 		},
 		set(key, value) {
@@ -1524,3 +1550,201 @@ test("a saved tax create with a failed reload never fabricates an unusable local
 	assert.match(page.text(), /Saved successfully.*reload/)
 	assert.equal(server.requests.filter(request => request.method === "POST").length, 1)
 })
+
+const onboardingSteps = loadSource(
+	"apps/web/core/lib/setup-progress.ts",
+	{},
+	() => {}
+).SETUP_FLOW_STEPS
+
+function onboardingRecordServer() {
+	const records = []
+	const requests = []
+	return {
+		requests,
+		records,
+		async fetch(url, options = {}) {
+			const method = options.method ?? "GET"
+			const body = options.body ? JSON.parse(options.body) : undefined
+			requests.push({ url, method, body })
+			if (method === "GET") return { ok: true, json: async () => ({ records: clone(records) }) }
+			assert.equal(url, "/api/v1/setup/save-step")
+			assert.equal(method, "POST")
+			records.push({ ...body.draft, id: String(records.length + 1), referenceNo: "SETUP-TEST" })
+			return { ok: true, json: async () => ({ ok: true }) }
+		},
+	}
+}
+
+for (const [module, slug, nextHref, guidance] of [
+	[
+		"accounts",
+		"chart-of-accounts",
+		"/accounting/tax-configuration",
+		/activate an account with Posting Account set to Yes/,
+	],
+	[
+		"tax",
+		"tax-configuration",
+		"/accounting/receipt-template",
+		/activate the sales tax codes required/,
+	],
+]) {
+	const readiness = ready => ({ companyId: "test-company", setupSteps: { [module]: ready } })
+	const setup = (server, refresh, overrides = {}, state = {}) =>
+		mount(server, overrides, slug, true, {}, { steps: onboardingSteps, refresh, state })
+	test(`blank ${module} Continue does not post an empty draft or advance incomplete setup`, async () => {
+		const server = onboardingRecordServer()
+		const page = await setup(server, async () => readiness(false))
+		await page.continue()
+		page.render()
+		assert.equal(server.requests.filter(request => request.method !== "GET").length, 0)
+		assert.deepEqual(page.navigation, [])
+		assert.match(page.visibleText(), guidance)
+		assert.match(page.visibleText(), /Skip for now/)
+		assert.match(page.visibleText(), /Saved drafts do not complete this step/)
+		assert.equal(page.readinessRefreshes.length, 1)
+	})
+	test(`blank already-ready ${module} Continue advances without any save mutation`, async () => {
+		const server = onboardingRecordServer()
+		const page = await setup(server, async () => readiness(true))
+		await page.continue()
+		page.render()
+		assert.deepEqual(page.navigation, [nextHref])
+		assert.equal(server.requests.filter(request => request.method !== "GET").length, 0)
+		assert.equal(page.readinessRefreshes.length, 1)
+	})
+	test(`${module} Continue uses refreshed readiness instead of a stale saved-step flag`, async () => {
+		const server = onboardingRecordServer()
+		const page = await setup(server, async () => readiness(false), {}, readiness(true))
+		await page.continue()
+		page.render()
+		assert.deepEqual(page.navigation, [])
+		assert.match(page.visibleText(), guidance)
+		assert.equal(server.requests.filter(request => request.method !== "GET").length, 0)
+	})
+	for (const response of [null, { companyId: "different-company", setupSteps: { [module]: true } }])
+		test(`${module} Continue refuses unverifiable or different-company readiness: ${response?.companyId ?? "unavailable"}`, async () => {
+			const server = onboardingRecordServer()
+			const page = await setup(server, async () => response)
+			await page.continue()
+			page.render()
+			assert.deepEqual(page.navigation, [])
+			assert.match(page.visibleText(), /Unable to verify this company’s setup readiness/)
+			assert.equal(server.requests.filter(request => request.method !== "GET").length, 0)
+		})
+	for (const status of ["Draft", "For Review", "Active"])
+		test(`${module} Continue preserves ${status} and advances only when its saved step is actually ready`, async () => {
+			const server = onboardingRecordServer()
+			const page = await setup(server, async () => readiness(status === "Active"), {
+				showOnboardingRecords: false,
+			})
+			const values =
+				module === "accounts"
+					? {
+							accountCode: "4201",
+							accountName: "Reviewed service revenue",
+							accountType: "Income",
+							normalBalance: "Credit",
+							isPostingAccount: "Yes",
+							isSystemRequired: "No",
+							status,
+						}
+					: {
+							code: "VAT12-REVIEW",
+							name: "Reviewed VAT code",
+							taxType: "VATable",
+							rate: "12.0000",
+							outputVatAccount: "2100 - Output VAT Payable",
+							birPaymentTaxTypeCode: "VAT",
+							birPaymentAtc: "VT010",
+							effectiveFrom: "2026-11-16",
+							isDefault: "No",
+							status,
+						}
+			for (const [key, value] of Object.entries(values)) page.set(key, value)
+			await page.continue()
+			page.render()
+			const writes = server.requests.filter(request => request.method !== "GET")
+			assert.equal(writes.length, 1)
+			assert.equal(writes[0].body.step, module)
+			assert.equal(writes[0].body.draft.status, status)
+			assert.equal(
+				server.records[0].status,
+				status,
+				"Continue cannot silently activate saved records"
+			)
+			assert.deepEqual(page.navigation, status === "Active" ? [nextHref] : [])
+			if (status !== "Active") {
+				assert.match(page.visibleText(), guidance)
+				await page.continue()
+				page.render()
+				assert.equal(
+					server.requests.filter(request => request.method !== "GET").length,
+					1,
+					"retrying an incomplete saved step must not create the same record again"
+				)
+			}
+		})
+	test(`pending ${module} readiness verification deduplicates Continue without saving`, async () => {
+		const server = onboardingRecordServer()
+		const waiting = deferred()
+		const page = await setup(server, () => waiting.promise)
+		const first = page.continue()
+		const duplicate = page.continue()
+		assert.equal(page.readinessRefreshes.length, 1)
+		assert.deepEqual(page.navigation, [])
+		waiting.resolve(readiness(true))
+		await Promise.all([first, duplicate])
+		page.render()
+		assert.deepEqual(page.navigation, [nextHref])
+		assert.equal(server.requests.filter(request => request.method !== "GET").length, 0)
+	})
+	test(`${module} readiness from the previous workspace cannot advance the current workspace`, async () => {
+		const server = onboardingRecordServer()
+		const waiting = deferred()
+		const state = { companyId: "test-company" }
+		const page = await setup(server, () => waiting.promise, {}, state)
+		const continuing = page.continue()
+		state.companyId = "new-company"
+		page.render()
+		waiting.resolve(readiness(true))
+		await continuing
+		page.render()
+		assert.deepEqual(page.navigation, [])
+		assert.equal(server.requests.filter(request => request.method !== "GET").length, 0)
+		assert.ok(
+			!nodes(page.render()).find(
+				node => node.props?.step === module && node.props.disabled === true
+			),
+			"the stale continuation must release pending state for the new workspace"
+		)
+	})
+	test(`${module} readiness completed after unmount cannot navigate`, async () => {
+		const server = onboardingRecordServer()
+		const waiting = deferred()
+		const page = await setup(server, () => waiting.promise)
+		const continuing = page.continue()
+		page.unmount()
+		waiting.resolve(readiness(true))
+		await continuing
+		assert.deepEqual(page.navigation, [])
+		assert.equal(server.requests.filter(request => request.method !== "GET").length, 0)
+	})
+	test(`${module} readiness failure releases Continue so a read-only retry can succeed`, async () => {
+		const server = onboardingRecordServer()
+		let attempts = 0
+		const page = await setup(server, async () => {
+			if (++attempts === 1) throw new Error("Readiness request unavailable")
+			return readiness(true)
+		})
+		await page.continue()
+		page.render()
+		assert.match(page.visibleText(), /Unable to verify this company’s setup readiness/)
+		assert.deepEqual(page.navigation, [])
+		await page.continue()
+		page.render()
+		assert.deepEqual(page.navigation, [nextHref])
+		assert.equal(server.requests.filter(request => request.method !== "GET").length, 0)
+	})
+}

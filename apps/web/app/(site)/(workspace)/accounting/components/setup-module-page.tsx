@@ -392,7 +392,17 @@ export function SetupModulePage({
 	const persistedRecordModule = setupStep === "accounts" || setupStep === "tax" ? setupStep : null
 	const restoredStatus = restoreStatus ?? (persistedRecordModule ? "Active" : "Draft")
 	const mutationPending = useRef(false)
+	const onboardingContinuePending = useRef(false)
+	const onboardingCompanyId = useRef(setupProgress.state.companyId)
+	onboardingCompanyId.current = setupProgress.state.companyId
+	const onboardingMounted = useRef(true)
 	const snapshotRevision = useRef(0)
+	useEffect(() => {
+		onboardingMounted.current = true
+		return () => {
+			onboardingMounted.current = false
+		}
+	}, [])
 
 	useRealtimeRefresh(
 		async () => {
@@ -1267,11 +1277,43 @@ export function SetupModulePage({
 	}
 
 	async function continueOnboarding() {
-		const didSave = await saveDraft({ closeDialog: false, skipEmptyDraftIfComplete: true })
-		if (!didSave) return
-
+		if (onboardingContinuePending.current || mutationPending.current) return
+		const sourceCompanyId = setupProgress.state.companyId
+		const current = () =>
+			onboardingMounted.current &&
+			(!persistedRecordModule || onboardingCompanyId.current === sourceCompanyId)
+		onboardingContinuePending.current = true
 		setIsCompletingSetup(true)
 		try {
+			const emptyRecordDraft = persistedRecordModule && !selectedRecord && !draftHasInput(draft)
+			if (!emptyRecordDraft) {
+				const didSave = await saveDraft({
+					closeDialog: false,
+					skipEmptyDraftIfComplete: true,
+					resetAfterSave: Boolean(persistedRecordModule && !selectedRecord),
+				})
+				if (!didSave || !current()) return
+				setIsCompletingSetup(true)
+			}
+
+			if (persistedRecordModule) {
+				const readiness = await setupProgress.refresh()
+				if (!current()) return
+				if (!readiness?.companyId || readiness.companyId !== sourceCompanyId) {
+					setFormError("Unable to verify this company’s setup readiness. Reload before continuing.")
+					return
+				}
+				if (!readiness.setupSteps[persistedRecordModule]) {
+					setFormError(
+						persistedRecordModule === "accounts"
+							? "Chart of Accounts is not ready. Create or activate an account with Posting Account set to Yes, or use Skip for now. Saved drafts do not complete this step."
+							: "Tax Configuration is not ready. Create or activate the sales tax codes required by this company’s Business Tax Registration, or use Skip for now. Saved drafts do not complete this step."
+					)
+					return
+				}
+				setFormError(null)
+			}
+
 			if (nextStep) {
 				router.push(nextStep.href as never)
 				return
@@ -1298,9 +1340,15 @@ export function SetupModulePage({
 			router.push((payload?.redirectTo ?? "/dashboard") as never)
 			router.refresh()
 		} catch {
-			setFormError("Unable to finish setup. Please try again.")
+			if (current())
+				setFormError(
+					persistedRecordModule
+						? "Unable to verify this company’s setup readiness. Reload before continuing."
+						: "Unable to finish setup. Please try again."
+				)
 		} finally {
-			setIsCompletingSetup(false)
+			onboardingContinuePending.current = false
+			if (onboardingMounted.current) setIsCompletingSetup(false)
 		}
 	}
 

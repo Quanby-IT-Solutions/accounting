@@ -1295,11 +1295,10 @@ export const transactionDocuments = createTable(
 			.text("company_id")
 			.notNull()
 			.references(() => companies.id, { onDelete: "restrict" }),
-		invoiceId: t
-			.integer("invoice_id")
-			.notNull()
-			.references(() => salesInvoices.id, { onDelete: "restrict" }),
-		paymentId: t.integer("payment_id").references(() => salesPayments.id, { onDelete: "restrict" }),
+		// Snapshot provenance survives an explicitly authorized source deletion.
+		// The document's immutable trigger still protects these original IDs.
+		invoiceId: t.integer("invoice_id").notNull(),
+		paymentId: t.integer("payment_id"),
 		kind: t.text("kind").notNull(),
 		event: t.text("event").notNull(),
 		documentNumber: t.text("document_number").notNull(),

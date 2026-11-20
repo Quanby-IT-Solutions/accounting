@@ -410,6 +410,29 @@ export class SetupService {
 		if (!step || !["company", "accounts", "tax"].includes(step)) {
 			throw new BadRequestException("Invalid setup step.")
 		}
+		if (step === "accounts" || step === "tax") {
+			if (Object.keys(draft).length === 0) {
+				// Continue may reuse saved records, but it must not turn an empty
+				// form into a successful save or mark Draft records ready to post.
+				const state = await this.loadSetupCompletionState(userId)
+				const requirement = step === "accounts" ? "chartOfAccounts" : "taxConfiguration"
+				if (!state.companyId || !state.requirements[requirement])
+					throw new ConflictException(
+						step === "accounts"
+							? "Activate at least one posting account in this client workspace before continuing, or choose Skip for now. Draft and For Review accounts are not active."
+							: "Add and activate the required tax configurations in this client workspace before continuing, or choose Skip for now."
+					)
+				return { ok: true, companyId: state.companyId, step }
+			}
+			const codeKey = step === "accounts" ? "accountCode" : "code"
+			const nameKey = step === "accounts" ? "accountName" : "name"
+			if (!stringValue(draft, codeKey, "") || !stringValue(draft, nameKey, ""))
+				throw new BadRequestException(
+					step === "accounts"
+						? "Account code and name are required."
+						: "Tax code and name are required."
+				)
+		}
 
 		const companyId = await this.ensureCompanyForUser(userId, step === "company" ? draft : {}, {
 			requireAdmin: step === "company",

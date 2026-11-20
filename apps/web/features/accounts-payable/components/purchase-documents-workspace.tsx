@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { Add01Icon, Eye, ReceiptDollarIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
+import { OverrideDeleteButton } from "@/core/components/accounting/override-delete-button"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
@@ -947,6 +948,12 @@ export default function PurchaseDocumentsWorkspace({
 														>
 															View order
 														</Button>
+														<OverrideDeleteButton
+															kind="purchase-order"
+															id={po.id}
+															reference={po.poNo}
+															onDeleted={() => setViewPurchaseOrderId(null)}
+														/>
 													</td>
 												</tr>
 											))}
@@ -1052,6 +1059,12 @@ export default function PurchaseDocumentsWorkspace({
 																>
 																	<HugeiconsIcon icon={Eye} className="size-4" />
 																</Button>
+																<OverrideDeleteButton
+																	kind="purchase-invoice"
+																	id={inv.id}
+																	reference={inv.invoiceNo}
+																	onDeleted={() => setViewInvoice(null)}
+																/>
 															</div>
 														</div>
 													</td>
@@ -1122,6 +1135,11 @@ export default function PurchaseDocumentsWorkspace({
 																Reverse
 															</Button>
 														) : null}
+														<OverrideDeleteButton
+															kind="payment"
+															id={v.id}
+															reference={v.voucherNo}
+														/>
 													</td>
 												</tr>
 											))}

@@ -6,6 +6,7 @@ import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { toast } from "sonner"
 
+import { OverrideDeleteButton } from "@/core/components/accounting/override-delete-button"
 import { DataTableRowActions } from "@/core/components/data-table/data-table-row-actions"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
@@ -599,6 +600,12 @@ export default function GeneralJournalPage() {
 															setSelectedId(row.id)
 															setReverseReason("")
 														}}
+													/>
+													<OverrideDeleteButton
+														kind="journal-entry"
+														id={entry.id}
+														reference={entry.referenceNo}
+														onDeleted={() => setSelectedId(null)}
 													/>
 												</TableCell>
 											</TableRow>

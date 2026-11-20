@@ -15,6 +15,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
 
+import { OverrideDeleteButton } from "@/core/components/accounting/override-delete-button"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Alert, AlertDescription, AlertTitle } from "@/core/components/ui/alert"
 import { Button } from "@/core/components/ui/button"
@@ -768,6 +769,7 @@ function GeneralLedgerContent() {
 												<TableHead className="text-right">DEBIT</TableHead>
 												<TableHead className="text-right">CREDIT</TableHead>
 												<TableHead className="text-right">BALANCE</TableHead>
+												<TableHead className="text-right">ACTIONS</TableHead>
 											</TableRow>
 										</TableHeader>
 										<TableBody>
@@ -778,6 +780,7 @@ function GeneralLedgerContent() {
 												<TableCell className="text-right font-medium">
 													{formatCurrency(ledger.beginningBalance)}
 												</TableCell>
+												<TableCell />
 											</TableRow>
 											{pageLines.map(line => {
 												return (
@@ -816,6 +819,13 @@ function GeneralLedgerContent() {
 														<TableCell className="text-right align-top font-medium">
 															{formatCurrency(line.runningBalance)}
 														</TableCell>
+														<TableCell className="text-right align-top">
+															<OverrideDeleteButton
+																kind="journal-entry"
+																id={line.entryId}
+																reference={line.source.sourceReference || line.referenceNo}
+															/>
+														</TableCell>
 													</TableRow>
 												)
 											})}
@@ -832,6 +842,7 @@ function GeneralLedgerContent() {
 												<TableCell className="text-right font-semibold">
 													{formatCurrency(ledger.endingBalance)}
 												</TableCell>
+												<TableCell />
 											</TableRow>
 										</TableBody>
 									</Table>

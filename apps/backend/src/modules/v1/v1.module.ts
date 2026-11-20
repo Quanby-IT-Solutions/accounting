@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common"
 
 import { AccountingAuditModule } from "./accounting-audit/accounting-audit.module"
 import { AccountingEngineModule } from "./accounting-engine/accounting-engine.module"
+import { AccountingOverrideDeleteModule } from "./accounting-override-delete/accounting-override-delete.module"
 import { AccountsPayableApModule } from "./accounts-payable-ap/accounts-payable-ap.module"
 import { AccountsReceivableModule } from "./accounts-receivable/accounts-receivable.module"
 import { AdjustmentDocumentsModule } from "./adjustment-documents/adjustment-documents.module"
@@ -41,6 +42,7 @@ import { ZReadingsModule } from "./z-readings/z-readings.module"
 		HealthModule,
 		AccountingAuditModule,
 		AccountingEngineModule,
+		AccountingOverrideDeleteModule,
 		AdjustmentDocumentsModule,
 		AccountsReceivableModule,
 		BiAnalyticsModule,
