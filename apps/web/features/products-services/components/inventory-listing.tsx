@@ -23,6 +23,7 @@ import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { Skeleton } from "@/core/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { Textarea } from "@/core/components/ui/textarea"
+import { getApiErrorMessage } from "@/core/lib/api-error"
 import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 import { ModulePagination } from "@/features/gam/components/module-primitives"
 import { TableSkeletonRows } from "@/app/(site)/(workspace)/accounting/components/table-skeleton-rows"
@@ -128,7 +129,8 @@ function InventoryCountDialog({
 				}),
 			})
 			const result = (await response.json()) as { message?: string }
-			if (!response.ok) throw new Error(result.message ?? "Unable to save inventory count.")
+			if (!response.ok)
+				throw new Error(getApiErrorMessage(result, "Unable to save inventory count."))
 			toast.success(`Inventory count saved for ${item.name}.`)
 			onSaved(countedOn)
 		} catch (cause) {
@@ -300,7 +302,8 @@ export function InventoryListing() {
 		})
 			.then(async response => {
 				const result = (await response.json()) as InventoryListingReport & { message?: string }
-				if (!response.ok) throw new Error(result.message ?? "Unable to load inventory listing.")
+				if (!response.ok)
+					throw new Error(getApiErrorMessage(result, "Unable to load inventory listing."))
 				if (!controller.signal.aborted) setReport(result)
 			})
 			.catch(cause => {
@@ -333,8 +336,10 @@ export function InventoryListing() {
 		try {
 			await downloadInventoryWorkbook(report)
 			toast.success("Inventory listing and reconciliation downloaded.")
-		} catch {
-			toast.error("Unable to download the inventory workbook. Please try again.")
+		} catch (error) {
+			toast.error(
+				getApiErrorMessage(error, "Unable to download the inventory workbook. Please try again.")
+			)
 		} finally {
 			setExporting(false)
 		}

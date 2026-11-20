@@ -2,6 +2,8 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
+import { getApiErrorMessage } from "@/core/lib/api-error"
+
 const IAR_BASE_URL = "/api/proxy/v1/inspection-and-acceptance-reports"
 
 export type InspectionAndAcceptanceReportRecord = {
@@ -67,19 +69,10 @@ const iarKeys = {
 
 async function ensureOk<T>(response: Response): Promise<T> {
 	if (!response.ok) {
-		const text = await response.text()
-		let message = text || "Request failed"
-		try {
-			const json = JSON.parse(text) as Record<string, unknown>
-			// NestJS HttpExceptionFilter format: { error: { message: "..." } }
-			const errorObj = json.error as Record<string, unknown> | undefined
-			if (typeof errorObj?.message === "string") message = errorObj.message
-			else if (typeof json.message === "string") message = json.message
-			else if (typeof json.error === "string") message = json.error
-		} catch {
-			// not JSON — keep raw text
-		}
-		throw new Error(message)
+		const body: unknown = await response.json().catch(() => null)
+		throw new Error(
+			getApiErrorMessage(body, `Request failed (${response.status}). Please try again.`)
+		)
 	}
 	return response.json() as Promise<T>
 }

@@ -4,6 +4,7 @@ import { useEffect } from "react"
 import { toast } from "sonner"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { getApiErrorMessage as getErrorMessage } from "@/core/lib/api-error"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 
@@ -11,11 +12,6 @@ import { RsmiCreateModal } from "./components/rsmi-create-modal"
 import { RsmiPreviewModal } from "./components/rsmi-preview-modal"
 import { RsmiRecordsPanel } from "./components/rsmi-records-panel"
 import { useRsmi } from "./hooks/use-rsmi"
-
-function getErrorMessage(error: unknown, fallback: string) {
-	if (error instanceof Error && error.message.trim()) return error.message
-	return fallback
-}
 
 export default function Page() {
 	const {

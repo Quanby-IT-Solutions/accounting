@@ -145,7 +145,7 @@ export function notifyMutationError(
 	const metaToast = getMetaToast(mutation)
 	if (metaToast.silent) return
 
-	const message = metaToast.error ?? getReadableErrorMessage(error)
+	const message = getReadableErrorMessage(error, metaToast.error ?? "Request failed.")
 	const toastId = (mutation as MutationWithToastId)[TOAST_ID_KEY]
 	toast.error(message, toastId ? { id: toastId } : undefined)
 }

@@ -14,6 +14,7 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
+import { getApiErrorMessage } from "@/core/lib/api-error"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleHeaderActions } from "@/features/gam/components/module-header-actions"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
@@ -258,8 +259,8 @@ export default function Page() {
 				})),
 			})
 			return true
-		} catch {
-			setFormError("Failed to save. Please try again.")
+		} catch (error) {
+			setFormError(getApiErrorMessage(error, "Failed to save. Please try again."))
 			return false
 		}
 	}
@@ -305,8 +306,8 @@ export default function Page() {
 				})),
 			})
 			return true
-		} catch {
-			setFormError("Failed to update. Please try again.")
+		} catch (error) {
+			setFormError(getApiErrorMessage(error, "Failed to update. Please try again."))
 			return false
 		}
 	}

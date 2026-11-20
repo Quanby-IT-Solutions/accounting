@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 
+import { getApiErrorMessage } from "@/core/lib/api-error"
 import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 
 export type CompanyTaxRegime = "loading" | "unconfigured" | "vat" | "non_vat"
@@ -15,7 +16,13 @@ export function useCompanyTaxRegistration() {
 		let active = true
 		void fetch("/api/setup/module-records?module=company-profile", { cache: "no-store" })
 			.then(async response => {
-				if (!response.ok) throw new Error("Unable to load Business Tax Registration.")
+				if (!response.ok)
+					throw new Error(
+						getApiErrorMessage(
+							await response.json().catch(() => null),
+							"Unable to load Business Tax Registration."
+						)
+					)
 				return (await response.json()) as { records?: Array<{ businessTaxRegime?: unknown }> }
 			})
 			.then(payload => {

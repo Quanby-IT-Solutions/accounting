@@ -17,6 +17,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/core/components/ui/select"
+import { getApiErrorMessage } from "@/core/lib/api-error"
 import {
 	getBirFormCatalogEntry,
 	type BirFormSlug,
@@ -435,9 +436,11 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 				}
 				return next
 			})
-		} catch {
+		} catch (error) {
 			if (request === companyPrefillRequest.current)
-				toast.error("Company details could not be loaded. Enter the taxpayer details manually.")
+				toast.error(getApiErrorMessage(error, "Company details could not be loaded."), {
+					description: "Enter the taxpayer details manually.",
+				})
 		}
 	}
 
@@ -3277,7 +3280,9 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 											<td className="px-4 py-4 align-top">{record.data.taxpayerTin}</td>
 											<td className="px-4 py-4 align-top">{record.data.year}</td>
 											<td className="px-4 py-4 text-right align-top">
-												{Object.keys(validateBir1701Form(record.data, true)).length ? "Pending review" : `PHP ${format1701Amount(calculate1701AggregatePayable(record.data))}`}
+												{Object.keys(validateBir1701Form(record.data, true)).length
+													? "Pending review"
+													: `PHP ${format1701Amount(calculate1701AggregatePayable(record.data))}`}
 											</td>
 											<td className="px-4 py-4 align-top">
 												<Badge variant={record.status === "Draft" ? "secondary" : "default"}>

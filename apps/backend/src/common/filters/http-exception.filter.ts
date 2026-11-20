@@ -2,63 +2,47 @@ import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from "@n
 import { ZodSerializationException } from "nestjs-zod"
 import { ZodError } from "zod"
 
-@Catch(HttpException)
+import { describeApiError } from "@/common/security/api-error"
+import { publicHttpErrorDetails } from "@/common/security/http-error-details"
+
+@Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
 	private readonly logger = new Logger(HttpExceptionFilter.name)
 
-	catch(exception: HttpException, host: ArgumentsHost) {
+	catch(exception: unknown, host: ArgumentsHost) {
 		const ctx = host.switchToHttp()
 		const response = ctx.getResponse()
-		const status = exception.getStatus()
-		const exceptionResponse = exception.getResponse()
+		const { status, code, message } = describeApiError(exception)
 
-		// Log Zod serialization errors
+		// Diagnostics stay in the server log; only normalized public reasons are returned.
 		if (exception instanceof ZodSerializationException) {
 			const zodError = exception.getZodError()
 			if (zodError instanceof ZodError) {
 				this.logger.error(`ZodSerializationException: ${zodError.message}`)
 			}
-		}
-
-		// Extract error details
-		let message: string | string[]
-		let details: Record<string, unknown> | undefined
-
-		if (typeof exceptionResponse === "string") {
-			message = exceptionResponse
-		} else if (typeof exceptionResponse === "object" && exceptionResponse !== null) {
-			const responseObj = exceptionResponse as Record<string, unknown>
-			message = (responseObj.message as string | string[]) || exception.message
-
-			// Only include details if there's meaningful extra info beyond message/statusCode/error
-			const extraDetails = Object.fromEntries(
-				Object.entries(responseObj).filter(
-					([key]) => !["message", "statusCode", "error"].includes(key)
-				)
+		} else if (!(exception instanceof HttpException) && status >= 500) {
+			this.logger.error(
+				`HTTP request failed (${code}): ${message}`,
+				exception instanceof Error ? exception.stack : undefined
 			)
-			if (Object.keys(extraDetails).length > 0) {
-				details = extraDetails
-			}
-		} else {
-			message = exception.message
 		}
 
-		// Consistent error response format
-		const errorObject: Record<string, unknown> = {
-			code: exception.constructor.name,
-			message,
+		// A streaming response may already have started; do not attempt a second body.
+		if (response.headersSent) {
+			if (!response.writableEnded) response.end()
+			return
 		}
 
-		if (details) {
-			errorObject.details = details
-		}
+		const details = publicHttpErrorDetails(exception)
 
-		const errorResponse = {
+		response.status(status).json({
 			success: false,
-			error: errorObject,
+			error: {
+				code,
+				message,
+				...(details ? { details } : {}),
+			},
 			timestamp: new Date().toISOString(),
-		}
-
-		response.status(status).json(errorResponse)
+		})
 	}
 }

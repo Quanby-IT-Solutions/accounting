@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 
+import { getApiErrorMessage } from "@/core/lib/api-error"
 import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
 
 import type {
@@ -229,7 +230,10 @@ export function useRsmi() {
 				if (!cancelled && !isSavingRef.current) setRecords(hydratedRecords)
 			} catch (error) {
 				console.error("Failed to load RSMI records from backend", error)
-				if (!cancelled) setLoadError("Unable to load RSMI records. Please refresh and try again.")
+				if (!cancelled)
+					setLoadError(
+						getApiErrorMessage(error, "Unable to load RSMI records. Please refresh and try again.")
+					)
 			} finally {
 				if (!cancelled) setIsHydrating(false)
 			}
