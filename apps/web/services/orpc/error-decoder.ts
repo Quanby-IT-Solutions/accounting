@@ -1,9 +1,16 @@
-import { ORPCError } from "@orpc/client"
+import { isORPCErrorJson, ORPCError } from "@orpc/client"
 
 import { getApiErrorMessage, safeApiErrorDetails } from "@/core/lib/api-error"
 
-/** Adapt the Nest exception envelope; native oRPC errors keep their own decoder. */
+/** Preserve server reasons and readable validation messages for every API module. */
 export function decodeNestApiError(body: unknown, response: { status: number }) {
+	if (isORPCErrorJson(body))
+		return new ORPCError(body.code, {
+			defined: body.defined,
+			status: body.status,
+			message: getApiErrorMessage(body, "The request could not be completed. Please try again."),
+			data: safeApiErrorDetails(body.data),
+		})
 	if (!body || typeof body !== "object" || !("success" in body) || body.success !== false)
 		return undefined
 	const error = "error" in body ? body.error : undefined

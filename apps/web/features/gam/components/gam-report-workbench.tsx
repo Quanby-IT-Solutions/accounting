@@ -16,6 +16,7 @@ import { DataTableRowActions } from "@/core/components/data-table/data-table-row
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
+import { getApiErrorMessage as getErrorMessage } from "@/core/lib/api-error"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { IcsPreview } from "@/features/gam/components/ics-preview"
 import { IirupPreview } from "@/features/gam/components/iirup-preview"
@@ -385,11 +386,6 @@ function formatDateTime(value: string) {
 		hour: "2-digit",
 		minute: "2-digit",
 	})
-}
-
-function getErrorMessage(error: unknown, fallback: string) {
-	if (error instanceof Error && error.message.trim().length > 0) return error.message
-	return fallback
 }
 
 function statusClassName(status: GamStatus) {

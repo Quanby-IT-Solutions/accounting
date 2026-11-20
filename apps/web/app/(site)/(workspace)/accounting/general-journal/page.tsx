@@ -33,6 +33,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/core/components/ui/table"
+import { getApiErrorMessage as getErrorMessage } from "@/core/lib/api-error"
 import { extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
@@ -137,11 +138,6 @@ function getStatusBadgeClass(status: string) {
 		default:
 			return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
 	}
-}
-
-function getErrorMessage(error: unknown, fallback: string) {
-	if (error instanceof Error && error.message.trim().length > 0) return error.message
-	return fallback
 }
 
 export default function GeneralJournalPage() {

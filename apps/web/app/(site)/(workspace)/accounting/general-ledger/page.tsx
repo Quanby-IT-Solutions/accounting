@@ -36,6 +36,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/core/components/ui/table"
+import { getApiErrorMessage } from "@/core/lib/api-error"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import {
@@ -305,8 +306,8 @@ function GeneralLedgerContent() {
 			}
 			triggerCsvDownload(result.fileName, result.content, result.mimeType)
 			toast.success(`Exported ${result.rowCount} ledger line(s).`)
-		} catch {
-			toast.error("Failed to export the ledger. Please try again.")
+		} catch (error) {
+			toast.error(getApiErrorMessage(error, "Failed to export the ledger. Please try again."))
 		}
 	}
 

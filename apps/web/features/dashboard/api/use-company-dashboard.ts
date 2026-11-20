@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query"
 
+import { getApiErrorMessage } from "@/core/lib/api-error"
 import { authClient } from "@/services/better-auth/auth-client"
 
 type InvoiceSummary = {
@@ -37,8 +38,14 @@ export function useCompanyDashboard() {
 				fetch("/api/accounting/dashboard", { cache: "no-store" }),
 				fetch("/api/v1/setup/state", { cache: "no-store" }),
 			])
-			if (!response.ok || !setupResponse.ok)
-				throw new Error("Unable to load your company dashboard.")
+			const failed = !response.ok ? response : !setupResponse.ok ? setupResponse : null
+			if (failed)
+				throw new Error(
+					getApiErrorMessage(
+						await failed.json().catch(() => null),
+						"Unable to load your company dashboard."
+					)
+				)
 			const data = (await response.json()) as CompanyDashboard
 			const setup = await setupResponse.json()
 			const requirements = setup.requirements ?? setup.completion?.requirements ?? {}

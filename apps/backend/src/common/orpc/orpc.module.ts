@@ -1,7 +1,9 @@
 import { Module } from "@nestjs/common"
-import { ORPCModule } from "@orpc/nest"
+import { ORPCModule, type ORPCModuleConfig } from "@orpc/nest"
 import { experimental_ZodSmartCoercionPlugin } from "@orpc/zod/zod4"
-import { Request, Response } from "express"
+import type { Request, Response } from "express"
+
+import { withHttpErrors } from "@/common/security/orpc-http-error"
 
 declare module "@orpc/nest" {
 	interface ORPCGlobalContext {
@@ -13,7 +15,10 @@ declare module "@orpc/nest" {
 @Module({
 	imports: [
 		ORPCModule.forRootAsync({
-			useFactory: () => ({
+			useFactory: (): ORPCModuleConfig => ({
+				// Every implemented module uses this boundary, including controllers
+				// that do not explicitly wrap their individual service calls.
+				interceptors: [({ next }) => withHttpErrors(() => next())],
 				// Coerces OpenAPI path/query params (strings) to their Zod types (e.g. number),
 				// so `{id}` routes defined with z.number() validate instead of failing.
 				plugins: [new experimental_ZodSmartCoercionPlugin()],

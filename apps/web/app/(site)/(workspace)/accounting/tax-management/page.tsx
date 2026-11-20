@@ -15,6 +15,7 @@ import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { Textarea } from "@/core/components/ui/textarea"
+import { getApiErrorMessage as getErrorMessage } from "@/core/lib/api-error"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
@@ -94,11 +95,6 @@ function getStatusBadgeClass(status: string) {
 		default:
 			return "bg-slate-100 dark:bg-muted/65 text-slate-600 dark:text-slate-300"
 	}
-}
-
-function getErrorMessage(error: unknown, fallback: string) {
-	if (error instanceof Error && error.message.trim().length > 0) return error.message
-	return fallback
 }
 
 function emptyComputeDraft(): ComputeDraft {

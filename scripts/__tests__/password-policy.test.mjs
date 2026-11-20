@@ -186,9 +186,20 @@ test("a pre-existing short password can still sign in with the stronger new-pass
 test("controlled credential rejections preserve 400 and 503 through the installed oRPC error type", async () => {
 	const { ORPCError } = await import(pathToFileURL(require.resolve("@orpc/server")))
 	const nest = require("@nestjs/common")
-	const { withHttpErrors } = load("apps/backend/src/common/security/orpc-http-error.ts", {
+	const apiError = load("apps/backend/src/common/security/api-error.ts", { "@nestjs/common": nest })
+	const errorDetails = load("apps/backend/src/common/security/http-error-details.ts", {
 		"@nestjs/common": nest,
+	})
+	const { withHttpErrors } = load("apps/backend/src/common/security/orpc-http-error.ts", {
+		"@nestjs/common": {
+			...nest,
+			Logger: class {
+				error() {}
+			},
+		},
 		"@orpc/server": { ORPCError },
+		"./api-error": apiError,
+		"./http-error-details": errorDetails,
 	})
 	for (const [error, code, status] of [
 		[new nest.BadRequestException("Choose another password"), "BAD_REQUEST", 400],
@@ -216,6 +227,14 @@ test("controlled credential rejections preserve 400 and 503 through the installe
 		withHttpErrors(async () => {
 			throw unknown
 		}),
-		error => error === unknown
+		error => {
+			assert.ok(error instanceof ORPCError)
+			assert.equal(error.code, "INTERNAL_SERVER_ERROR")
+			assert.equal(error.status, 500)
+			assert.equal(error.cause, unknown)
+			assert.notEqual(error.message, unknown.message)
+			assert.match(error.message, /retry|contact support/i)
+			return true
+		}
 	)
 })

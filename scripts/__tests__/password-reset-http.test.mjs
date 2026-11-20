@@ -44,9 +44,20 @@ function load(path, imports) {
 const rateLimit = load("apps/backend/src/common/security/password-reset-rate-limit.exception.ts", {
 	"@nestjs/common": nest,
 })
-const errorMapping = load("apps/backend/src/common/security/orpc-http-error.ts", {
+const apiError = load("apps/backend/src/common/security/api-error.ts", { "@nestjs/common": nest })
+const errorDetails = load("apps/backend/src/common/security/http-error-details.ts", {
 	"@nestjs/common": nest,
+})
+const errorMapping = load("apps/backend/src/common/security/orpc-http-error.ts", {
+	"@nestjs/common": {
+		...nest,
+		Logger: class {
+			error() {}
+		},
+	},
 	"@orpc/server": orpcServer,
+	"./api-error": apiError,
+	"./http-error-details": errorDetails,
 })
 class UsersService {}
 const { UsersController } = load("apps/backend/src/modules/v1/users/users.controller.ts", {

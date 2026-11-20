@@ -20,6 +20,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/core/components/ui/po
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { Textarea } from "@/core/components/ui/textarea"
+import { getApiErrorMessage } from "@/core/lib/api-error"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
@@ -235,9 +236,8 @@ function formatBackendDate(value: string | null | undefined): string {
 }
 
 function getErrorMessage(error: unknown, fallback: string) {
-	if (error instanceof Error && error.message) return error.message
 	if (typeof error === "string" && error.trim()) return error
-	return fallback
+	return getApiErrorMessage(error, fallback)
 }
 
 function toWorkflowTask(task: TaskManagerTask): WorkflowTask {

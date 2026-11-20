@@ -8,7 +8,7 @@ import vm from "node:vm"
 const root = resolve(import.meta.dirname, "../..")
 const ts = createRequire(resolve(root, "package.json"))("typescript")
 const webRequire = createRequire(resolve(root, "apps/web/package.json"))
-const { ORPCError, createORPCClient } = webRequire("@orpc/client")
+const { ORPCError, createORPCClient, isORPCErrorJson } = webRequire("@orpc/client")
 const { OpenAPILink } = webRequire("@orpc/openapi-client/fetch")
 const { oc } = webRequire("@orpc/contract")
 const { z } = webRequire("zod")
@@ -34,7 +34,7 @@ function load(path, imports = {}, globals = {}) {
 
 const errors = load("apps/web/core/lib/api-error.ts")
 const { decodeNestApiError } = load("apps/web/services/orpc/error-decoder.ts", {
-	"@orpc/client": { ORPCError },
+	"@orpc/client": { ORPCError, isORPCErrorJson },
 	"@/core/lib/api-error": errors,
 })
 
@@ -164,9 +164,45 @@ test("native oRPC errors retain their normal decoding and structured data", asyn
 	await assert.rejects(api.update({ id: 42, name: "Updated" }), error => {
 		assert.equal(error.code, "BAD_REQUEST")
 		assert.equal(error.message, native.message)
-		assert.deepEqual(error.data, { field: "status" })
+		assert.deepEqual(JSON.parse(JSON.stringify(error.data)), { field: "status" })
 		return true
 	})
+})
+
+test("all native oRPC modules show field validation reasons instead of a generic validation message", async () => {
+	const native = new ORPCError("BAD_REQUEST", {
+		status: 400,
+		message: "Input validation failed",
+		data: {
+			issues: [
+				{ path: ["lines", 0, "quantity"], message: "Enter a positive quantity.", input: "secret" },
+				{ path: ["supplierId"], message: "Choose a supplier." },
+			],
+		},
+	})
+	const api = client(native.toJSON(), 400)
+	await assert.rejects(api.update({ id: 42, name: "Updated" }), error => {
+		assert.equal(
+			error.message,
+			"lines.0.quantity: Enter a positive quantity.\nsupplierId: Choose a supplier."
+		)
+		assert.ok(!JSON.stringify(error.data).includes("secret"))
+		return true
+	})
+})
+
+test("generic wrappers do not hide a deeper API reason and bare server errors use the caller's fallback", () => {
+	assert.equal(
+		errors.getApiErrorMessage({
+			message: "Unknown error",
+			data: { message: "The posting period is closed." },
+		}),
+		"The posting period is closed."
+	)
+	assert.equal(
+		errors.getApiErrorMessage({ message: "Internal Server Error" }, "Unable to save this record."),
+		"Unable to save this record."
+	)
 })
 
 test("legacy generic OpenAPI errors reveal only the explicit nested message", () => {

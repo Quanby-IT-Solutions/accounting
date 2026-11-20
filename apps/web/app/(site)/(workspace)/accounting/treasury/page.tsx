@@ -17,6 +17,7 @@ import {
 	SelectValue,
 } from "@/core/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
+import { getApiErrorMessage as getErrorMessage } from "@/core/lib/api-error"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
@@ -143,11 +144,6 @@ function formatDate(value: string | null | undefined) {
 
 function formatPercentage(value: number) {
 	return `${value.toFixed(2)}%`
-}
-
-function getErrorMessage(error: unknown, fallback: string) {
-	if (error instanceof Error && error.message.trim().length > 0) return error.message
-	return fallback
 }
 
 function getStatusBadgeClass(status: string) {

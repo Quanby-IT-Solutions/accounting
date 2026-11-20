@@ -3,6 +3,7 @@ import { Implement } from "@orpc/nest"
 import { implement } from "@orpc/server"
 import { Session, type UserSession } from "@thallesp/nestjs-better-auth"
 
+import { withHttpErrors } from "@/common/security/orpc-http-error"
 import { RequireAnyPage } from "@/common/security/require-any-page"
 import { v1 } from "@/config/api-versions.config"
 
@@ -20,7 +21,7 @@ export class AccountsPayableApController {
 	)
 	async listPurchaseOrders(@Session() session: UserSession) {
 		return implement(v1.accountsPayable.listPurchaseOrders).handler(async ({ input }) =>
-			this.service.listPurchaseOrders(input ?? {}, session.user.id)
+			withHttpErrors(() => this.service.listPurchaseOrders(input ?? {}, session.user.id))
 		)
 	}
 
@@ -32,7 +33,7 @@ export class AccountsPayableApController {
 	)
 	async getPurchaseOrder(@Session() session: UserSession) {
 		return implement(v1.accountsPayable.getPurchaseOrder).handler(async ({ input }) =>
-			this.service.getPurchaseOrder(input.id, session.user.id)
+			withHttpErrors(() => this.service.getPurchaseOrder(input.id, session.user.id))
 		)
 	}
 
@@ -40,7 +41,12 @@ export class AccountsPayableApController {
 	@RequireAnyPage("/accounting/purchase-orders")
 	async createPurchaseOrder(@Session() session: UserSession) {
 		return implement(v1.accountsPayable.createPurchaseOrder).handler(async ({ input }) =>
-			this.service.createPurchaseOrder({ ...input, createdById: session.user.id }, session.user.id)
+			withHttpErrors(() =>
+				this.service.createPurchaseOrder(
+					{ ...input, createdById: session.user.id },
+					session.user.id
+				)
+			)
 		)
 	}
 
@@ -48,7 +54,9 @@ export class AccountsPayableApController {
 	@RequireAnyPage("/accounting/purchase-orders")
 	async approvePurchaseOrder(@Session() session: UserSession) {
 		return implement(v1.accountsPayable.approvePurchaseOrder).handler(async ({ input }) =>
-			this.service.approvePurchaseOrder({ ...input, actorById: session.user.id }, session.user.id)
+			withHttpErrors(() =>
+				this.service.approvePurchaseOrder({ ...input, actorById: session.user.id }, session.user.id)
+			)
 		)
 	}
 
@@ -56,7 +64,7 @@ export class AccountsPayableApController {
 	@RequireAnyPage("/accounting/accounts-payable", "/accounting/payments")
 	async listInvoices(@Session() session: UserSession) {
 		return implement(v1.accountsPayable.listInvoices).handler(async ({ input }) =>
-			this.service.listInvoices(input ?? {}, session.user.id)
+			withHttpErrors(() => this.service.listInvoices(input ?? {}, session.user.id))
 		)
 	}
 
@@ -64,7 +72,7 @@ export class AccountsPayableApController {
 	@RequireAnyPage("/accounting/accounts-payable", "/accounting/payments")
 	async getInvoice(@Session() session: UserSession) {
 		return implement(v1.accountsPayable.getInvoice).handler(async ({ input }) =>
-			this.service.getInvoice(input.id, session.user.id)
+			withHttpErrors(() => this.service.getInvoice(input.id, session.user.id))
 		)
 	}
 
@@ -72,7 +80,7 @@ export class AccountsPayableApController {
 	@RequireAnyPage("/accounting/accounts-payable")
 	async createInvoice(@Session() session: UserSession) {
 		return implement(v1.accountsPayable.createInvoice).handler(async ({ input }) =>
-			this.service.createInvoice(input, session.user.id)
+			withHttpErrors(() => this.service.createInvoice(input, session.user.id))
 		)
 	}
 
@@ -80,7 +88,9 @@ export class AccountsPayableApController {
 	@RequireAnyPage("/accounting/accounts-payable")
 	async approveInvoice(@Session() session: UserSession) {
 		return implement(v1.accountsPayable.approveInvoice).handler(async ({ input }) =>
-			this.service.approveInvoice({ ...input, actorById: session.user.id }, session.user.id)
+			withHttpErrors(() =>
+				this.service.approveInvoice({ ...input, actorById: session.user.id }, session.user.id)
+			)
 		)
 	}
 
@@ -88,7 +98,9 @@ export class AccountsPayableApController {
 	@RequireAnyPage("/accounting/accounts-payable")
 	async disputeInvoice(@Session() session: UserSession) {
 		return implement(v1.accountsPayable.disputeInvoice).handler(async ({ input }) =>
-			this.service.disputeInvoice({ ...input, actorById: session.user.id }, session.user.id)
+			withHttpErrors(() =>
+				this.service.disputeInvoice({ ...input, actorById: session.user.id }, session.user.id)
+			)
 		)
 	}
 
@@ -96,7 +108,9 @@ export class AccountsPayableApController {
 	@RequireAnyPage("/accounting/accounts-payable")
 	async postInvoice(@Session() session: UserSession) {
 		return implement(v1.accountsPayable.postInvoice).handler(async ({ input }) =>
-			this.service.postInvoice({ ...input, actorById: session.user.id }, session.user.id)
+			withHttpErrors(() =>
+				this.service.postInvoice({ ...input, actorById: session.user.id }, session.user.id)
+			)
 		)
 	}
 
@@ -104,7 +118,9 @@ export class AccountsPayableApController {
 	@RequireAnyPage("/accounting/accounts-payable")
 	async cancelInvoice(@Session() session: UserSession) {
 		return implement(v1.accountsPayable.cancelInvoice).handler(async ({ input }) =>
-			this.service.cancelInvoice({ ...input, actorById: session.user.id }, session.user.id)
+			withHttpErrors(() =>
+				this.service.cancelInvoice({ ...input, actorById: session.user.id }, session.user.id)
+			)
 		)
 	}
 
@@ -112,7 +128,7 @@ export class AccountsPayableApController {
 	@RequireAnyPage("/accounting/payments")
 	async listVouchers(@Session() session: UserSession) {
 		return implement(v1.accountsPayable.listVouchers).handler(async ({ input }) =>
-			this.service.listVouchers(input ?? {}, session.user.id)
+			withHttpErrors(() => this.service.listVouchers(input ?? {}, session.user.id))
 		)
 	}
 
@@ -120,7 +136,9 @@ export class AccountsPayableApController {
 	@RequireAnyPage("/accounting/payments")
 	async createVoucher(@Session() session: UserSession) {
 		return implement(v1.accountsPayable.createVoucher).handler(async ({ input }) =>
-			this.service.createVoucher({ ...input, actorById: session.user.id }, session.user.id)
+			withHttpErrors(() =>
+				this.service.createVoucher({ ...input, actorById: session.user.id }, session.user.id)
+			)
 		)
 	}
 
@@ -128,7 +146,9 @@ export class AccountsPayableApController {
 	@RequireAnyPage("/accounting/payments")
 	async payVoucher(@Session() session: UserSession) {
 		return implement(v1.accountsPayable.payVoucher).handler(async ({ input }) =>
-			this.service.payVoucher({ ...input, actorById: session.user.id }, session.user.id)
+			withHttpErrors(() =>
+				this.service.payVoucher({ ...input, actorById: session.user.id }, session.user.id)
+			)
 		)
 	}
 
@@ -136,7 +156,9 @@ export class AccountsPayableApController {
 	@RequireAnyPage("/accounting/payments")
 	async reverseVoucher(@Session() session: UserSession) {
 		return implement(v1.accountsPayable.reverseVoucher).handler(async ({ input }) =>
-			this.service.reverseVoucher({ ...input, actorById: session.user.id }, session.user.id)
+			withHttpErrors(() =>
+				this.service.reverseVoucher({ ...input, actorById: session.user.id }, session.user.id)
+			)
 		)
 	}
 }
