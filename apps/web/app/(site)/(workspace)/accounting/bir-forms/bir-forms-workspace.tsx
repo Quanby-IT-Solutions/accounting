@@ -106,7 +106,6 @@ import {
 	BIR_1601_EQ_TEMPLATE_URL,
 	buildFilledBir1601EQ,
 	pdfBlobFromBytes as pdf1601EQBlobFromBytes,
-	pdfDataUrlFromBytes as pdf1601EQDataUrlFromBytes,
 } from "./1601-eq-pdf"
 import { Bir1601FQFormModal } from "./1601-fq-form-modal"
 import {
@@ -525,10 +524,14 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		form0619E.willfulNeglectOrFraud,
 		form0619E.dueDate
 	)
-	const dueDate0619EReady = /^\d{4}-\d{2}-\d{2}$/.test(form0619E.dueDate)
+	// Prefill as soon as the month is chosen. The due date is not an input to the
+	// calculation (the backend judges lateness against its own statutory deadline
+	// as of today and returns that deadline so the field can fill itself), so it
+	// must not gate the request: an empty due date used to leave the whole form
+	// blank and its amount fields locked.
 	const penaltyPreview0619E = use0619EPreviewQuery(
 		previewInput0619E,
-		is0619EOpen && dueDate0619EReady
+		is0619EOpen && Boolean(previewInput0619E)
 	)
 	// Only the period fields stay active until the preview request settles.
 	const inputsLocked0619E =
@@ -551,6 +554,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 				compromise: preview.compromise,
 				surcharge: preview.surcharge,
 				interest: preview.interest,
+				statutoryDueDate: preview.statutoryDueDate,
 			})
 		)
 	}, [penaltyPreview0619E.data, is0619EOpen, editing0619ERecordId])
@@ -587,6 +591,24 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	const [template1601EQBytes, setTemplate1601EQBytes] = useState<ArrayBuffer | null>(null)
 	const [preview1601EQSource, setPreview1601EQSource] = useState(BIR_1601_EQ_TEMPLATE_URL)
 	const [preview1601EQError, setPreview1601EQError] = useState<string | null>(null)
+	// Chrome's built-in PDF viewer shows a blank frame for base64 data: URLs
+	// once the document is roughly 1 MB or larger, which happens as soon as
+	// withholding rows spill onto a continuation sheet. Preview through a
+	// blob: URL instead, and release the previous one each time.
+	const preview1601EQBlobUrl = useRef<string | null>(null)
+	function showPreview1601EQPdf(pdfBytes: Uint8Array) {
+		if (preview1601EQBlobUrl.current) URL.revokeObjectURL(preview1601EQBlobUrl.current)
+		const url = URL.createObjectURL(pdf1601EQBlobFromBytes(pdfBytes))
+		preview1601EQBlobUrl.current = url
+		setPreview1601EQSource(url)
+	}
+	function resetPreview1601EQSource() {
+		if (preview1601EQBlobUrl.current) {
+			URL.revokeObjectURL(preview1601EQBlobUrl.current)
+			preview1601EQBlobUrl.current = null
+		}
+		setPreview1601EQSource(BIR_1601_EQ_TEMPLATE_URL)
+	}
 
 	const previewInput1601EQ = previewInputFromQuarter(
 		form1601EQ.year,
@@ -594,10 +616,13 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		form1601EQ.willfulNeglectOrFraud,
 		form1601EQ.dueDate
 	)
-	const dueDate1601EQReady = /^\d{4}-\d{2}-\d{2}$/.test(form1601EQ.dueDate)
+	// Prefill (remittances, withholding rows, penalties) only after the whole
+	// "Set the period" section (year + quarter + due date) is valid, so no
+	// computed data appears before the period is fully set. Due date remains
+	// required to save the return.
 	const penaltyPreview1601EQ = use1601EQPreviewQuery(
 		previewInput1601EQ,
-		is1601EQOpen && dueDate1601EQReady
+		is1601EQOpen && Boolean(previewInput1601EQ)
 	)
 	useEffect(() => {
 		const preview = penaltyPreview1601EQ.data
@@ -610,6 +635,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 				compromise: preview.compromise,
 				surcharge: preview.surcharge,
 				interest: preview.interest,
+				statutoryDueDate: preview.statutoryDueDate,
 				details: preview.details.map(d => ({
 					atc: d.atc ?? "",
 					taxRate: d.taxRate,
@@ -633,6 +659,15 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 			})
 		)
 	}, [penaltyPreview1601EQ.data, is1601EQOpen])
+
+	useEffect(() => {
+		if (!is1601EQOpen || !penaltyPreview1601EQ.error) return
+		toast.error(
+			penaltyPreview1601EQ.error instanceof Error
+				? penaltyPreview1601EQ.error.message
+				: "Unable to prefill the quarterly remittances."
+		)
+	}, [is1601EQOpen, penaltyPreview1601EQ.error])
 
 	useEffect(() => {
 		const preview = penaltyPreview1601EQ.data
@@ -1247,7 +1282,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 			setPreview1601EQError(null)
 			void buildFilledBir1601EQ(form1601EQ, template1601EQBytes)
 				.then(pdfBytes => {
-					if (active) setPreview1601EQSource(pdf1601EQDataUrlFromBytes(pdfBytes))
+					if (active) showPreview1601EQPdf(pdfBytes)
 				})
 				.catch(error => {
 					if (active) {
@@ -1629,7 +1664,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		const initial = createBlankBir1601EQForm()
 		setForm1601EQ(initial)
 		setEditing1601EQRecordId(null)
-		setPreview1601EQSource(BIR_1601_EQ_TEMPLATE_URL)
+		resetPreview1601EQSource()
 		setPreview1601EQError(null)
 		setIs1601EQOpen(true)
 		void prefillCompany(initial, setForm1601EQ)
@@ -1638,7 +1673,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	function openEdit1601EQForm(record: Bir1601EQRecord) {
 		setForm1601EQ(structuredClone(record.data))
 		setEditing1601EQRecordId(record.id)
-		setPreview1601EQSource(BIR_1601_EQ_TEMPLATE_URL)
+		resetPreview1601EQSource()
 		setPreview1601EQError(null)
 		setIs1601EQOpen(true)
 	}
@@ -1647,7 +1682,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		if (!open) companyPrefillRequest.current += 1
 		setIs1601EQOpen(open)
 		if (!open) {
-			setPreview1601EQSource(BIR_1601_EQ_TEMPLATE_URL)
+			resetPreview1601EQSource()
 			setPreview1601EQError(null)
 		}
 	}

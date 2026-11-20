@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useRef, useState, type ReactNode } from "react"
+import { Fragment, createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react"
 
 import { Button } from "@/core/components/ui/button"
 import {
@@ -40,6 +40,9 @@ import {
 } from "./1601-eq-model"
 import { BIR_1601_EQ_TEMPLATE_URL } from "./1601-eq-pdf"
 
+/** Locks every control except the period fields until a valid period is set. */
+const LockedContext = createContext(false)
+
 type Props = {
 	open: boolean
 	editing: boolean
@@ -63,6 +66,8 @@ type TextControlProps = {
 	error?: string
 	inputMode?: "decimal" | "email" | "numeric" | "text" | "tel"
 	readOnly?: boolean
+	ignoreLock?: boolean
+	disabled?: boolean
 	type?: "date" | "email" | "text"
 	maxLength?: number
 }
@@ -76,8 +81,12 @@ function TextControl({
 	inputMode,
 	maxLength,
 	readOnly,
+	ignoreLock,
+	disabled: disabledProp = false,
 	type = "text",
 }: TextControlProps) {
+	const locked = useContext(LockedContext)
+	const isDisabled = (locked && !ignoreLock) || disabledProp
 	return (
 		<div className="space-y-1.5">
 			<Label htmlFor={id}>{label}</Label>
@@ -89,6 +98,7 @@ function TextControl({
 				onChange={event => onChange?.(event.target.value)}
 				maxLength={maxLength}
 				readOnly={readOnly}
+				disabled={isDisabled}
 				aria-invalid={Boolean(error)}
 				aria-describedby={error ? `${id}-error` : undefined}
 				className={readOnly ? "bg-muted/50 font-medium" : undefined}
@@ -107,18 +117,22 @@ function Choice({
 	label,
 	checked,
 	onChange,
+	ignoreLock = false,
 }: {
 	id: string
 	label: string
 	checked: boolean
 	onChange: (checked: boolean) => void
+	ignoreLock?: boolean
 }) {
+	const locked = useContext(LockedContext)
 	return (
 		<label htmlFor={id} className="flex items-start gap-2 text-sm leading-5">
 			<Checkbox
 				id={id}
 				aria-label={label}
 				checked={checked}
+				disabled={locked && !ignoreLock}
 				onCheckedChange={value => onChange(value === true)}
 				className="mt-0.5"
 			/>
@@ -175,6 +189,8 @@ export function Bir1601EQFormModal({
 	const initialFocusRef = useRef<HTMLSpanElement>(null)
 	const scrollAreaRef = useRef<HTMLDivElement>(null)
 	const errors = validateBir1601EQForm(form)
+	const periodValid =
+		/^\d{4}$/.test(form.year) && /^[1-4]$/.test(form.quarter) && !errors.year
 
 	const setScrollAreaRef = useCallback(
 		(node: HTMLDivElement | null) => {
@@ -297,87 +313,100 @@ export function Bir1601EQFormModal({
 											This saved return is read-only.
 										</p>
 									) : null}
-									<fieldset disabled={readOnly || isSaving} className="min-w-0 space-y-6">
-										<Section title="Return Details">
-											<div data-bir-1601-eq-fields-grid className="grid gap-3 sm:grid-cols-2">
-												<TextControl
-													id="bir-1601-eq-year"
-													label="For the Year"
-													value={form.year}
-													onChange={value => setField("year", digitsOnly(value, 4))}
-													inputMode="numeric"
-													error={errors.year}
-												/>
-												<TextControl
-													id="bir-1601-eq-sheets"
-													label="No. of Sheet/s Attached"
-													value={form.sheetsAttached}
-													onChange={value => setField("sheetsAttached", digitsOnly(value, 3))}
-													inputMode="numeric"
-												/>
-												<ChoiceGroup legend="Quarter">
-													{(["1", "2", "3", "4"] as const).map(quarter => (
-														<Choice
-															key={quarter}
-															id={`bir-1601-eq-quarter-${quarter}`}
-															label={`${quarter}${quarter === "1" ? "st" : quarter === "2" ? "nd" : quarter === "3" ? "rd" : "th"} Quarter`}
-															checked={form.quarter === quarter}
-															onChange={checked => checked && setField("quarter", quarter)}
-														/>
-													))}
-												</ChoiceGroup>
-												<TextControl
-													id="bir-1601-eq-due-date"
-													label="Due Date"
-													type="date"
-													value={form.dueDate}
-													onChange={value => setField("dueDate", value)}
-													error={errors.dueDate}
-												/>
-												<div className="sm:col-span-2 space-y-1">
-													<label className="flex items-start gap-2 text-sm leading-5">
-														<input
+									<LockedContext.Provider value={!periodValid}>
+										<fieldset disabled={readOnly || isSaving} className="min-w-0 space-y-6">
+		<Section title="Return Details">
+			<div className="rounded-lg border-2 border-primary/40 bg-primary/5 p-4 mb-6 space-y-3">
+				<p className="text-sm font-semibold text-primary">
+					Set the period (required first)
+				</p>
+				<div data-bir-1601-eq-fields-grid className="grid gap-3 sm:grid-cols-2">
+					<TextControl
+						id="bir-1601-eq-year"
+						label="For the Year"
+						value={form.year}
+						onChange={value => setField("year", digitsOnly(value, 4))}
+						inputMode="numeric"
+						error={errors.year}
+						ignoreLock
+					/>
+					<TextControl
+						id="bir-1601-eq-due-date"
+						label="Due Date (statutory)"
+						type="date"
+						value={form.dueDate}
+						readOnly
+						error={errors.dueDate}
+						ignoreLock
+					/>
+				</div>
+				<ChoiceGroup legend="Quarter">
+					{(["1", "2", "3", "4"] as const).map(quarter => (
+						<Choice
+							key={quarter}
+							id={`bir-1601-eq-quarter-${quarter}`}
+							label={`${quarter}${quarter === "1" ? "st" : quarter === "2" ? "nd" : quarter === "3" ? "rd" : "th"} Quarter`}
+							checked={form.quarter === quarter}
+							onChange={checked => checked && setField("quarter", quarter)}
+							ignoreLock
+						/>
+					))}
+				</ChoiceGroup>
+			</div>
+			<div data-bir-1601-eq-fields-grid className="grid gap-3 sm:grid-cols-2">
+				<TextControl
+					id="bir-1601-eq-sheets"
+					label="No. of Sheet/s Attached"
+					value={form.sheetsAttached}
+					onChange={value => setField("sheetsAttached", digitsOnly(value, 3))}
+					inputMode="numeric"
+				/>
+				<div className="sm:col-span-2 space-y-1">
+					<label className="flex items-start gap-2 text-sm leading-5">
+																				<input
 															type="checkbox"
 															checked={form.willfulNeglectOrFraud}
 															onChange={e => setField("willfulNeglectOrFraud", e.target.checked)}
+															disabled={!periodValid}
 															className="mt-0.5"
 														/>
-														<span>Willful Neglect or Fraud (per BIR finding/assessment)</span>
-													</label>
-													<p className="text-xs text-muted-foreground">
-														Check only if the BIR has issued a finding of willful neglect or fraud for this return. Applies a 50% surcharge.
-													</p>
-												</div>
-												<ChoiceGroup legend="Amended Return?">
-													<Choice
-														id="bir-1601-eq-amended-yes"
-														label="Amended Return - Yes"
-														checked={form.amendedReturn === "yes"}
-														onChange={checked => checked && setField("amendedReturn", "yes")}
-													/>
-													<Choice
-														id="bir-1601-eq-amended-no"
-														label="Amended Return - No"
-														checked={form.amendedReturn === "no"}
-														onChange={checked => checked && setField("amendedReturn", "no")}
-													/>
-												</ChoiceGroup>
-												<ChoiceGroup legend="Any Taxes Withheld?">
-													<Choice
-														id="bir-1601-eq-withheld-yes"
-														label="Any Taxes Withheld - Yes"
-														checked={form.taxesWithheld === "yes"}
-														onChange={checked => checked && setField("taxesWithheld", "yes")}
-													/>
-													<Choice
-														id="bir-1601-eq-withheld-no"
-														label="Any Taxes Withheld - No"
-														checked={form.taxesWithheld === "no"}
-														onChange={checked => checked && setField("taxesWithheld", "no")}
-													/>
-												</ChoiceGroup>
-											</div>
-										</Section>
+						<span>Willful Neglect or Fraud (per BIR finding/assessment)</span>
+					</label>
+					<p className="text-xs text-muted-foreground">
+						Check only if the BIR has issued a finding of willful neglect or fraud for this return. Applies a 50% surcharge.
+					</p>
+				</div>
+				<ChoiceGroup legend="Amended Return?">
+					<Choice
+						id="bir-1601-eq-amended-yes"
+						label="Amended Return - Yes"
+						checked={form.amendedReturn === "yes"}
+						onChange={checked => checked && setField("amendedReturn", "yes")}
+					/>
+					<Choice
+						id="bir-1601-eq-amended-no"
+						label="Amended Return - No"
+						checked={form.amendedReturn === "no"}
+						onChange={checked => checked && setField("amendedReturn", "no")}
+					/>
+				</ChoiceGroup>
+				<ChoiceGroup legend="Any Taxes Withheld?">
+					<Choice
+						id="bir-1601-eq-withheld-yes"
+						label="Any Taxes Withheld - Yes"
+						checked={form.taxesWithheld === "yes"}
+						onChange={checked => checked && setField("taxesWithheld", "yes")}
+					/>
+					<Choice
+						id="bir-1601-eq-withheld-no"
+						label="Any Taxes Withheld - No"
+						checked={form.taxesWithheld === "no"}
+						onChange={checked => checked && setField("taxesWithheld", "no")}
+					/>
+				</ChoiceGroup>
+			</div>
+		</Section>
+
 
 										<Section title="Part I - Background Information">
 											<div data-bir-1601-eq-fields-grid className="grid gap-3 sm:grid-cols-2">
@@ -466,156 +495,199 @@ export function Bir1601EQFormModal({
 										</Section>
 
 										<Section title="Part II - Computation of Tax">
-											<div className="space-y-3">
-												{form.withholdingRows.map((row, index) => (
-													<Group key={index} title={`${13 + index} - Withholding Row ${index + 1}`}>
-														<div data-bir-1601-eq-fields-grid className="grid gap-3 sm:grid-cols-2">
-															<TextControl
-																id={`bir-1601-eq-row-${index}-atc`}
-																label={`Withholding Row ${index + 1} - ATC`}
-																value={row.atc}
-																onChange={value =>
-																	setWithholdingRow(index, "atc", value.toUpperCase().slice(0, 8))
-																}
-															/>
-															<TextControl
-																id={`bir-1601-eq-row-${index}-base`}
-																label={`Withholding Row ${index + 1} - Tax Base`}
-																value={row.taxBase}
-																onChange={value =>
-																	setWithholdingRow(index, "taxBase", normalizeAmount(value))
-																}
-																inputMode="decimal"
-															/>
-															<TextControl
-																id={`bir-1601-eq-row-${index}-rate`}
-																label={`Withholding Row ${index + 1} - Tax Rate`}
-																value={row.taxRate}
-																onChange={value =>
-																	setWithholdingRow(index, "taxRate", normalizeBirRate(value))
-																}
-																inputMode="decimal"
-															/>
-															<TextControl
-																id={`bir-1601-eq-row-${index}-withheld`}
-																label={`Withholding Row ${index + 1} - Tax Withheld`}
-																value={row.taxWithheld}
-																onChange={value =>
-																	setWithholdingRow(index, "taxWithheld", normalizeAmount(value))
-																}
-																inputMode="decimal"
-															/>
-														</div>
-													</Group>
-												))}
-											</div>
-											<Group title="3rd Month (Auto-calculated)">
-												<div data-bir-1601-eq-fields-grid className="grid gap-3 sm:grid-cols-2">
-													<TextControl
-														id="bir-1601-eq-third-month-period"
-														label="3rd Month Period"
-														value={form.thirdMonth.period || "—"}
-														readOnly
-													/>
-													<TextControl
-														id="bir-1601-eq-third-month-base"
-														label="3rd Month Tax Base"
-														value={formatMoney(moneyValue(form.thirdMonth.totalIncome))}
-														readOnly
-													/>
-													<TextControl
-														id="bir-1601-eq-third-month-withheld"
-														label="3rd Month Tax Withheld"
-														value={formatMoney(moneyValue(form.thirdMonth.totalTaxWithheld))}
-														readOnly
-													/>
+							<div className="space-y-3">
+								<p className="text-xs text-muted-foreground">
+									Lines 13-18 withholding rows. Edit inline; totals update automatically.
+								</p>
+								<div className="overflow-x-auto rounded-lg border">
+									<div className="min-w-[640px]">
+										<div className="grid grid-cols-[2.5rem_1fr_1fr_1fr_1fr] gap-3 border-b bg-muted/40 px-4 py-3 text-xs font-semibold">
+											<span>#</span>
+											<span>ATC</span>
+											<span>Tax Base</span>
+											<span>Tax Rate</span>
+											<span>Tax Withheld</span>
+										</div>
+										{form.withholdingRows.map((row, index) => (
+											<Fragment key={index}>
+												{index === 6 ? (
+													<div className="border-t bg-muted/30 px-4 py-2 text-xs font-semibold text-muted-foreground">
+														Additional ATC rows (continuation sheets)
+													</div>
+												) : null}
+												<div
+													key={index}
+													className="grid grid-cols-[2.5rem_1fr_1fr_1fr_1fr] gap-3 border-t px-4 py-3"
+												>
+													<span className="flex items-center text-xs font-medium text-muted-foreground">
+														{13 + index}
+													</span>
+												<Input
+													id={`bir-1601-eq-row-${index}-atc`}
+													aria-label={`Withholding Row ${index + 1} - ATC`}
+													value={row.atc}
+													onChange={event =>
+														setWithholdingRow(index, "atc", event.target.value.toUpperCase().slice(0, 8))
+													}
+													maxLength={8}
+													className="h-9"
+												/>
+												<Input
+													id={`bir-1601-eq-row-${index}-base`}
+													aria-label={`Withholding Row ${index + 1} - Tax Base`}
+													inputMode="decimal"
+													value={row.taxBase}
+													onChange={event =>
+														setWithholdingRow(index, "taxBase", normalizeAmount(event.target.value))
+													}
+													className="h-9"
+												/>
+												<Input
+													id={`bir-1601-eq-row-${index}-rate`}
+													aria-label={`Withholding Row ${index + 1} - Tax Rate`}
+													inputMode="decimal"
+													value={row.taxRate}
+													onChange={event =>
+														setWithholdingRow(index, "taxRate", normalizeBirRate(event.target.value))
+													}
+													className="h-9"
+												/>
+												<Input
+													id={`bir-1601-eq-row-${index}-withheld`}
+													aria-label={`Withholding Row ${index + 1} - Tax Withheld`}
+													inputMode="decimal"
+													value={row.taxWithheld}
+													onChange={event =>
+														setWithholdingRow(index, "taxWithheld", normalizeAmount(event.target.value))
+													}
+													aria-invalid={Boolean(
+														(errors as Record<string, string>)[`withholdingRows[${index}].taxWithheld`]
+													)}
+													className={`h-8 ${
+														(errors as Record<string, string>)[`withholdingRows[${index}].taxWithheld`]
+															? "border-destructive"
+															: ""
+													}`}
+																									/>
 												</div>
-											</Group>
-											<div data-bir-1601-eq-fields-grid className="grid gap-3 sm:grid-cols-2">
-												<TextControl
-													id="bir-1601-eq-total-taxes"
-													label="Total Taxes Withheld for the Quarter"
-													value={formatMoney(totalTaxes)}
-													readOnly
-												/>
-												{(
-													[
-														[
-															"firstMonthRemittance",
-															"First Month Remittance",
-															form.firstMonthRemittance,
-														],
-														[
-															"secondMonthRemittance",
-															"Second Month Remittance",
-															form.secondMonthRemittance,
-														],
-														[
-															"previouslyFiledRemittance",
-															"Previously Filed Return Remittance",
-															form.previouslyFiledRemittance,
-														],
-														[
-															"previousQuarterOverRemittance",
-															"Previous Quarter Over-remittance",
-															form.previousQuarterOverRemittance,
-														],
-														["otherPayments", "Other Payments Made", form.otherPayments],
-													] as const
-												).map(([key, label, value]) => (
-													<TextControl
-														key={key}
-														id={`bir-1601-eq-${key}`}
-														label={label}
-														value={value}
-														onChange={nextValue => setAmount(key, nextValue)}
-														inputMode="decimal"
-													/>
-												))}
-												<TextControl
-													id="bir-1601-eq-total-remittances"
-													label="Total Remittances Made"
-													value={formatMoney(totalRemittances)}
-													readOnly
-												/>
-												<TextControl
-													id="bir-1601-eq-tax-due"
-													label="Tax Still Due / Over-remittance"
-													value={formatMoney(taxDue)}
-													readOnly
-												/>
-												{(
-													[
-														["surcharge", "Surcharge", form.surcharge],
-														["interest", "Interest", form.interest],
-														["compromise", "Compromise", form.compromise],
-													] as const
-												).map(([key, label, value]) => (
-													<TextControl
-														key={key}
-														id={`bir-1601-eq-${key}`}
-														label={label}
-														value={value}
-														onChange={nextValue => setAmount(key, nextValue)}
-														inputMode="decimal"
-													/>
-												))}
-												<TextControl
-													id="bir-1601-eq-total-penalties"
-													label="Total Penalties"
-													value={formatMoney(totalPenalties)}
-													readOnly
-												/>
-												<TextControl
-													id="bir-1601-eq-total-due"
-													label="Total Amount Still Due / Over-remittance"
-													value={formatMoney(totalAmountDue)}
-													readOnly
-												/>
-											</div>
-										</Section>
+											</Fragment>
+										))}
+									</div>
+									<div className="border-t px-4 py-2">
+										<span className="text-xs text-muted-foreground">
+											Extra rows (7+) are populated from the preview and print on continuation sheets.
+										</span>
+									</div>
+								</div>
+							</div>
+							<Group title="3rd Month (Auto-calculated)">
+								<div className="grid gap-3 sm:grid-cols-3">
+									<TextControl
+										id="bir-1601-eq-third-month-period"
+										label="3rd Month Period"
+										value={form.thirdMonth.period || "—"}
+										readOnly
+									/>
+									<TextControl
+										id="bir-1601-eq-third-month-base"
+										label="3rd Month Tax Base"
+										value={formatMoney(moneyValue(form.thirdMonth.totalIncome))}
+										readOnly
+									/>
+									<TextControl
+										id="bir-1601-eq-third-month-withheld"
+										label="3rd Month Tax Withheld"
+										value={formatMoney(moneyValue(form.thirdMonth.totalTaxWithheld))}
+										readOnly
+									/>
+								</div>
+							</Group>
+							<div data-bir-1601-eq-fields-grid className="grid gap-3 sm:grid-cols-2">
+								<TextControl
+									id="bir-1601-eq-total-taxes"
+									label="Total Taxes Withheld for the Quarter"
+									value={formatMoney(totalTaxes)}
+									readOnly
+								/>
+								{(
+									[
+										[
+											"firstMonthRemittance",
+											"First Month Remittance",
+											form.firstMonthRemittance,
+										],
+										[
+											"secondMonthRemittance",
+											"Second Month Remittance",
+											form.secondMonthRemittance,
+										],
+										[
+											"previouslyFiledRemittance",
+											"Previously Filed Return Remittance",
+											form.previouslyFiledRemittance,
+										],
+										[
+											"previousQuarterOverRemittance",
+											"Previous Quarter Over-remittance",
+											form.previousQuarterOverRemittance,
+										],
+										["otherPayments", "Other Payments Made", form.otherPayments],
+									] as const
+								).map(([key, label, value]) => (
+									<TextControl
+										key={key}
+										id={`bir-1601-eq-${key}`}
+										label={label}
+										value={value}
+										onChange={nextValue => setAmount(key, nextValue)}
+										inputMode="decimal"
+									/>
+								))}
+								<TextControl
+									id="bir-1601-eq-total-remittances"
+									label="Total Remittances Made"
+									value={formatMoney(totalRemittances)}
+									readOnly
+								/>
+								<TextControl
+									id="bir-1601-eq-tax-due"
+									label="Tax Still Due / Over-remittance"
+									value={formatMoney(taxDue)}
+									readOnly
+								/>
+								{(
+									[
+										["surcharge", "Surcharge", form.surcharge],
+										["interest", "Interest", form.interest],
+										["compromise", "Compromise", form.compromise],
+									] as const
+								).map(([key, label, value]) => (
+									<TextControl
+										key={key}
+										id={`bir-1601-eq-${key}`}
+										label={label}
+										value={value}
+										onChange={nextValue => setAmount(key, nextValue)}
+										inputMode="decimal"
+									/>
+								))}
+								<TextControl
+									id="bir-1601-eq-total-penalties"
+									label="Total Penalties"
+									value={formatMoney(totalPenalties)}
+									readOnly
+								/>
+								<TextControl
+									id="bir-1601-eq-total-due"
+									label="Total Amount Still Due / Over-remittance"
+									value={formatMoney(totalAmountDue)}
+									readOnly
+								/>
+							</div>
+						</Section>
 
-										<Section title="Over-remittance Disposition">
+
+<Section title="Over-remittance Disposition">
 											<ChoiceGroup legend="If over-remittance, mark one box only">
 												<Choice
 													id="bir-1601-eq-refund"
@@ -764,6 +836,7 @@ export function Bir1601EQFormModal({
 											</div>
 										</Section>
 									</fieldset>
+									</LockedContext.Provider>
 								</CardContent>
 							</Card>
 

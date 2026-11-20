@@ -188,6 +188,7 @@ export type Bir0619EPreviewAmounts = {
 	compromise: number | null
 	surcharge: number | null
 	interest: number | null
+	statutoryDueDate?: string | null
 }
 
 function amountField(value: number | null) {
@@ -205,6 +206,14 @@ export function applyPreviewAmounts(
 	const compromise = amountField(amounts.compromise)
 	const surcharge = amountField(amounts.surcharge)
 	const interest = amountField(amounts.interest)
+	// Fill the due date from the statutory deadline only when the field is empty or
+	// still holds a date that is invalid for the chosen month. A date the taxpayer
+	// deliberately entered (e.g. an extension) is left alone.
+	const dueDate =
+		amounts.statutoryDueDate &&
+		(!data.dueDate || !isBir0619EDueDateAfterPeriod(data.monthOf, data.dueDate))
+			? amounts.statutoryDueDate
+			: data.dueDate
 	if (
 		data.amendedForm === amendedForm &&
 		data.taxesWithheld === taxesWithheld &&
@@ -212,7 +221,8 @@ export function applyPreviewAmounts(
 		data.previouslyRemittedAmount === previouslyRemittedAmount &&
 		data.compromise === compromise &&
 		data.surcharge === surcharge &&
-		data.interest === interest
+		data.interest === interest &&
+		data.dueDate === dueDate
 	)
 		return data
 	return {
@@ -224,7 +234,25 @@ export function applyPreviewAmounts(
 		compromise,
 		surcharge,
 		interest,
+		dueDate,
 	}
+}
+
+/**
+ * A 0619-E due date is valid only after the covered month. For a January
+ * period the earliest valid date is February 1, and any date inside (or before)
+ * the period month keeps the form inactive.
+ */
+export function isBir0619EDueDateAfterPeriod(monthOf: string, dueDate: string): boolean {
+	const match = monthOf.match(/^(\d{4})-(\d{2})$/)
+	if (!match || !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) return false
+	let year = Number(match[1])
+	let month = Number(match[2]) + 1
+	if (month === 13) {
+		year += 1
+		month = 1
+	}
+	return dueDate >= `${year}-${String(month).padStart(2, "0")}-01`
 }
 
 export function validateBir0619EForm(data: Bir0619EFormData): Bir0619EValidationErrors {
@@ -235,10 +263,8 @@ export function validateBir0619EForm(data: Bir0619EFormData): Bir0619EValidation
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(data.dueDate)) {
 		errors.dueDate = "Choose a valid due date."
 	} else if (/^\d{4}-(0[1-9]|1[0-2])$/.test(data.monthOf)) {
-		const monthMatch = data.monthOf.match(/^(\d{4})-(\d{2})$/)
-		const periodStart = `${monthMatch![1]}-${monthMatch![2]}-01`
-		if (data.dueDate < periodStart) {
-			errors.dueDate = "Due date cannot be before the selected month."
+		if (!isBir0619EDueDateAfterPeriod(data.monthOf, data.dueDate)) {
+			errors.dueDate = "Due date must be after the selected month."
 		}
 	}
 	if (data.tin && !/^(?:\d{9}|\d{12}|\d{14})$/.test(data.tin)) {

@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
+import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Add01Icon, Eye, ReceiptDollarIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
@@ -71,6 +72,7 @@ import {
 	useRecordPagination,
 } from "@/app/(site)/(workspace)/accounting/components/record-pagination"
 
+const NO_ATC_VALUE = "__none__"
 const tabs = ["purchase-orders", "invoices", "vouchers"] as const
 type Tab = (typeof tabs)[number]
 const TAB_LABEL: Record<Tab, string> = {
@@ -309,6 +311,13 @@ export default function PurchaseDocumentsWorkspace({
 	const vouchers = vouchersQuery.data ?? []
 	const suppliers = suppliersQuery.data ?? []
 	const selectedSupplier = suppliers.find(supplier => String(supplier.id) === invForm.supplierId)
+	// A purchase-order line may only carry an ATC registered to the chosen supplier.
+	const supplierAtcs = useMemo(() => {
+		const codes = (selectedSupplier?.atc ?? [])
+			.map(code => code.trim().toUpperCase())
+			.filter(Boolean)
+		return [...new Set(codes)].sort()
+	}, [selectedSupplier])
 	const eligiblePurchaseOrders = pos.filter(
 		order =>
 			order.supplierId === Number(invForm.supplierId) &&
@@ -1342,6 +1351,33 @@ export default function PurchaseDocumentsWorkspace({
 												No suppliers found. Add one under Setup → Suppliers.
 											</div>
 										) : null}
+										{selectedSupplier && supplierAtcs.length === 0 ? (
+											<div
+												role="status"
+												className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300"
+											>
+												<span className="min-w-0 flex-1">
+													{selectedSupplier.name} has no registered ATC. Add at least one ATC in the
+													supplier directory before assigning ATCs to{" "}
+													{isPurchaseOrder ? "order" : "invoice"} items.
+												</span>
+												<Button
+													type="button"
+													variant="outline"
+													size="sm"
+													nativeButton={false}
+													render={
+														<Link
+															href="/shared/suppliers-directory"
+															target="_blank"
+															rel="noreferrer"
+														/>
+													}
+												>
+													Open Suppliers
+												</Button>
+											</div>
+										) : null}
 									</div>
 									<div className="space-y-2">
 										<Label htmlFor="purchase-invoice-no">
@@ -1505,6 +1541,7 @@ export default function PurchaseDocumentsWorkspace({
 												const lineTotal =
 													parseNumeric(line.quantity) * parseNumeric(line.unitCost) +
 													parseNumeric(line.taxAmount)
+												const atcCode = line.atc.trim().toUpperCase()
 												return (
 													<div
 														key={line.id}
@@ -1535,15 +1572,47 @@ export default function PurchaseDocumentsWorkspace({
 															>
 																ATC for item {index + 1}
 															</Label>
-															<Input
-																id={`purchase-atc-${line.id}`}
-																value={line.atc}
-																placeholder="e.g. WC120"
-																className="dark:bg-card bg-white"
-																onChange={event =>
-																	updateInvoiceLine(line.id, "atc", event.target.value)
+															<Select
+																value={atcCode || NO_ATC_VALUE}
+																disabled={
+																	supplierAtcs.length === 0 ||
+																	isUploadingInvoice ||
+																	createInvoice.isPending ||
+																	createPo.isPending
 																}
-															/>
+																onValueChange={value =>
+																	updateInvoiceLine(
+																		line.id,
+																		"atc",
+																		value === NO_ATC_VALUE ? "" : String(value)
+																	)
+																}
+															>
+																<SelectTrigger
+																	id={`purchase-atc-${line.id}`}
+																	className="dark:bg-card h-10 w-full bg-white"
+																>
+																	<SelectValue>
+																		{atcCode ||
+																			(!invForm.supplierId
+																				? "Select supplier first"
+																				: supplierAtcs.length === 0
+																					? "No ATCs registered"
+																					: "No ATC")}
+																	</SelectValue>
+																</SelectTrigger>
+																<SelectContent>
+																	<SelectItem value={NO_ATC_VALUE}>No ATC</SelectItem>
+																	{atcCode && !supplierAtcs.includes(atcCode) ? (
+																		<SelectItem value={atcCode}>{atcCode} (saved)</SelectItem>
+																	) : null}
+																	{supplierAtcs.map(code => (
+																		<SelectItem key={code} value={code}>
+																			{code}
+																		</SelectItem>
+																	))}
+																</SelectContent>
+															</Select>
 														</div>
 														<div>
 															<Label

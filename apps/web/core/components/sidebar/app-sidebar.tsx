@@ -49,6 +49,7 @@ import { getAccountingModulesByCategory } from "@/features/accounting-fmis/accou
 import { birFormPath, getCompanyBirFormGroups } from "@/features/accounting-fmis/bir-form-catalog"
 import { ClientWorkspaceSwitcher } from "@/features/client-workspaces/components/client-workspaces-provider"
 import { useSetupProgress } from "@/app/(site)/(workspace)/accounting/components/setup-onboarding-context"
+import { useNotificationsQuery } from "@/features/notifications/api/use-notifications"
 
 import { NavMain, type NavMainItem } from "./nav-main"
 import { NavUser } from "./nav-user"
@@ -87,7 +88,8 @@ function getQuanbySections(
 	primaryInvoiceTitle: string,
 	allowedRoutes: readonly string[],
 	pendingRoutes: readonly string[],
-	registeredBirForms: readonly string[] = []
+	registeredBirForms: readonly string[] = [],
+	reminderFormTypes: ReadonlySet<string> = new Set()
 ): NavSection[] {
 	const visibleModules = getAccountingModulesByCategory().flatMap(([, modules]) =>
 		modules
@@ -226,7 +228,16 @@ function getQuanbySections(
 				birFormPath(form.slug),
 				`${category.title}. ${form.frequency}. ${form.description}`
 			)
-			return item ? [{ ...item, badge: form.frequency, sectionTitle: category.shortTitle }] : []
+			return item
+				? [
+						{
+							...item,
+							badge: form.frequency,
+							sectionTitle: category.shortTitle,
+							hasReminder: reminderFormTypes.has(form.formNo),
+						},
+					]
+				: []
 		})
 	)
 
@@ -241,7 +252,12 @@ function getQuanbySections(
 		takeModule("backup-disaster-recovery", "Backup and Disaster Recovery"),
 	].filter(item => item !== null)
 
-	const group = (title: string, items: NavMainItem[], icon: IconSvgElement): NavMainItem => ({
+	const group = (
+		title: string,
+		items: NavMainItem[],
+		icon: IconSvgElement,
+		hasReminder = false
+	): NavMainItem => ({
 		title,
 		icon,
 		categorySlug: title
@@ -250,6 +266,7 @@ function getQuanbySections(
 			.replace(/^-|-$/g, ""),
 		items,
 		needsSetup: items.some(item => item.needsSetup),
+		hasReminder: hasReminder || items.some(item => item.hasReminder),
 	})
 
 	return [
@@ -391,12 +408,26 @@ export function AppSidebar({
 	const userRole = extractAppRoleOrDefault(session?.user)
 	const primaryInvoiceTitle = "Invoice"
 	const { state: setupState } = useSetupProgress()
+	const notificationsQuery = useNotificationsQuery()
+	const reminderFormTypes = new Set(
+		(notificationsQuery.data ?? [])
+			.filter(notification => {
+				const context = notification.context as { formType?: unknown } | undefined
+				const formType = typeof context?.formType === "string" ? context.formType : null
+				if (!formType) return false
+				const userId = session?.user?.id
+				if (userId && (notification.readByUserIds ?? []).includes(userId)) return false
+				return true
+			})
+			.map(notification => (notification.context as { formType: string }).formType)
+	)
 	const sections = getQuanbySections(
 		userRole,
 		primaryInvoiceTitle,
 		allowedRoutes,
 		pendingSetupRoutes(setupState),
-		setupState.registeredBirForms ?? []
+		setupState.registeredBirForms ?? [],
+		reminderFormTypes
 	)
 
 	return (

@@ -377,6 +377,10 @@ export const ewtPreviewResponse0619ESchema = z.object({
 	taxablePeriod: z.string(),
 	periodStart: z.date(),
 	periodEnd: z.date(),
+	// Statutory filing deadline for this month (adjusted for weekends/holidays/extensions).
+	// The due-date field on the form is derived from this; lateness is judged against today.
+	// Null for a quarter-closing month, which is filed on the quarterly 1601-EQ instead.
+	statutoryDueDate: z.string().nullable(),
 	isAmended: z.boolean(),
 	previousFiling: previousFilingSchema.nullable(),
 	details: z.array(ewtDetailSchema),
@@ -404,6 +408,9 @@ export const ewtPreviewResponse1601EQSchema = z.object({
 	taxablePeriod: z.string(),
 	periodStart: z.date(),
 	periodEnd: z.date(),
+	// Statutory filing deadline for this quarter (adjusted for weekends/holidays/extensions).
+	// The due-date field on the form is derived from this; lateness is judged against today.
+	statutoryDueDate: z.string().nullable(),
 	isAmended: z.boolean(),
 	previousFiling: previousFilingSchema.nullable(),
 	details: z.array(ewtDetailSchema),

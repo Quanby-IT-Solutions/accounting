@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 
 import { Button } from "@/core/components/ui/button"
 import {
@@ -46,6 +46,9 @@ import {
 } from "./1604-e-model"
 import { BIR_1604_E_TEMPLATE_URL } from "./1604-e-pdf"
 
+/** Locks every control except the period fields until a valid year is set. */
+const LockedContext = createContext(false)
+
 type Props = {
 	open: boolean
 	editing: boolean
@@ -70,6 +73,8 @@ type TextControlProps = {
 	error?: string
 	inputMode?: "decimal" | "email" | "numeric" | "text" | "tel"
 	readOnly?: boolean
+	ignoreLock?: boolean
+	disabled?: boolean
 	type?: "date" | "email" | "text"
 	maxLength?: number
 }
@@ -83,8 +88,12 @@ function TextControl({
 	inputMode,
 	maxLength,
 	readOnly,
+	ignoreLock = false,
+	disabled: disabledProp = false,
 	type = "text",
 }: TextControlProps) {
+	const locked = useContext(LockedContext)
+	const isDisabled = (locked && !ignoreLock) || disabledProp
 	return (
 		<div className="space-y-1.5">
 			<Label htmlFor={id}>{label}</Label>
@@ -96,6 +105,7 @@ function TextControl({
 				onChange={event => onChange?.(event.target.value)}
 				maxLength={maxLength}
 				readOnly={readOnly}
+				disabled={isDisabled}
 				aria-invalid={Boolean(error)}
 				aria-describedby={error ? `${id}-error` : undefined}
 				className={readOnly ? "bg-muted/50 font-medium" : undefined}
@@ -114,18 +124,22 @@ function Choice({
 	label,
 	checked,
 	onChange,
+	ignoreLock = false,
 }: {
 	id: string
 	label: string
 	checked: boolean
 	onChange: (checked: boolean) => void
+	ignoreLock?: boolean
 }) {
+	const locked = useContext(LockedContext)
 	return (
 		<label htmlFor={id} className="flex items-start gap-2 text-sm leading-5">
 			<Checkbox
 				id={id}
 				aria-label={label}
 				checked={checked}
+				disabled={locked && !ignoreLock}
 				onCheckedChange={value => onChange(value === true)}
 				className="mt-0.5"
 			/>
@@ -183,6 +197,7 @@ export function Bir1604EFormModal({
 	const initialFocusRef = useRef<HTMLSpanElement>(null)
 	const scrollAreaRef = useRef<HTMLDivElement>(null)
 	const errors = validateBir1604EForm(form)
+	const yearValid = /^\d{4}$/.test(form.year)
 
 	useEffect(() => {
 		if (!open) return
@@ -239,85 +254,128 @@ export function Bir1604EFormModal({
 		const rows = form[schedule]
 		return (
 			<Section title={title}>
-				<div className="space-y-3">
-					{rows.map((row, index) => {
-						const rowName =
-							schedule === "schedule1" ? `${rowNames[index]} Quarter` : rowNames[index]!
-						const prefix = `Schedule ${scheduleNumber} - ${rowName}`
-						return (
-							<Group key={rowName} title={rowName}>
-								<div data-bir-1604-e-fields-grid className="grid gap-3 sm:grid-cols-2">
-									<TextControl
+				<p className="text-xs text-muted-foreground">
+					Compact remittance rows. Edit inline; totals update automatically.
+				</p>
+				<div className="overflow-x-auto rounded-lg border">
+					<div className="min-w-[1080px]">
+						<div className="grid grid-cols-[6rem_8rem_1.5fr_1.2fr_7rem_7rem_7rem] gap-3 border-b bg-muted/40 px-4 py-3 text-xs font-semibold">
+							<span>Period</span>
+							<span>Date of Remittance</span>
+							<span>Drawee Bank / Bank Code / Agency</span>
+							<span>TRA / eROR / eAR Number</span>
+							<span>Taxes Withheld</span>
+							<span>Penalties</span>
+							<span>Total Remitted</span>
+						</div>
+						{rows.map((row, index) => {
+							const rowName =
+								schedule === "schedule1"
+									? `${rowNames[index]} Quarter`
+									: rowNames[index]!
+							return (
+								<div
+									key={rowName}
+									className="grid grid-cols-[6rem_8rem_1.5fr_1.2fr_7rem_7rem_7rem] gap-3 border-t px-4 py-3"
+								>
+									<span className="flex items-center text-xs font-medium text-muted-foreground">
+										{rowName}
+									</span>
+									<Input
 										id={`bir-1604-e-${schedule}-${index}-date`}
-										label={`${prefix} - Date of Remittance`}
-										value={row.dateOfRemittance}
-										onChange={value => setRemittanceRow(schedule, index, "dateOfRemittance", value)}
+										aria-label={`${rowName} - Date of Remittance`}
 										type="date"
+										value={row.dateOfRemittance}
+										onChange={event =>
+											setRemittanceRow(schedule, index, "dateOfRemittance", event.target.value)
+										}
+										className="h-9"
 									/>
-									<TextControl
+									<Input
 										id={`bir-1604-e-${schedule}-${index}-bank`}
-										label={`${prefix} - Drawee Bank / Bank Code / Agency`}
+										aria-label={`${rowName} - Drawee Bank / Bank Code / Agency`}
 										value={row.bankAgency}
-										onChange={value =>
-											setRemittanceRow(schedule, index, "bankAgency", value.toUpperCase())
+										onChange={event =>
+											setRemittanceRow(
+												schedule,
+												index,
+												"bankAgency",
+												event.target.value.toUpperCase()
+											)
 										}
+										className="h-9"
 									/>
-									<TextControl
+									<Input
 										id={`bir-1604-e-${schedule}-${index}-reference`}
-										label={`${prefix} - TRA / eROR / eAR Number`}
+										aria-label={`${rowName} - TRA / eROR / eAR Number`}
 										value={row.referenceNumber}
-										onChange={value =>
-											setRemittanceRow(schedule, index, "referenceNumber", value.toUpperCase())
+										onChange={event =>
+											setRemittanceRow(
+												schedule,
+												index,
+												"referenceNumber",
+												event.target.value.toUpperCase()
+											)
 										}
+										className="h-9"
 									/>
-									<TextControl
+									<Input
 										id={`bir-1604-e-${schedule}-${index}-tax`}
-										label={`${prefix} - Taxes Withheld`}
+										aria-label={`${rowName} - Taxes Withheld`}
+										inputMode="decimal"
 										value={row.taxesWithheld}
-										onChange={value =>
-											setRemittanceRow(schedule, index, "taxesWithheld", normalizeAmount(value))
+										onChange={event =>
+											setRemittanceRow(
+												schedule,
+												index,
+												"taxesWithheld",
+												normalizeAmount(event.target.value)
+											)
 										}
-										inputMode="decimal"
+										className="h-9"
 									/>
-									<TextControl
+									<Input
 										id={`bir-1604-e-${schedule}-${index}-penalties`}
-										label={`${prefix} - Penalties`}
-										value={row.penalties}
-										onChange={value =>
-											setRemittanceRow(schedule, index, "penalties", normalizeAmount(value))
-										}
+										aria-label={`${rowName} - Penalties`}
 										inputMode="decimal"
+										value={row.penalties}
+										onChange={event =>
+											setRemittanceRow(
+												schedule,
+												index,
+												"penalties",
+												normalizeAmount(event.target.value)
+											)
+										}
+										className="h-9"
 									/>
-									<TextControl
-										id={`bir-1604-e-${schedule}-${index}-total`}
-										label={`${prefix} - Total Amount Remitted`}
-										value={formatMoney(calculateRowAmountRemitted(row))}
-										readOnly
-									/>
+									<div className="flex h-9 items-center rounded-md border bg-muted/40 px-3 text-xs font-semibold tabular-nums">
+										{formatMoney(calculateRowAmountRemitted(row))}
+									</div>
 								</div>
-							</Group>
-						)
-					})}
-					<div data-bir-1604-e-fields-grid className="grid gap-3 sm:grid-cols-2">
-						<TextControl
-							id={`bir-1604-e-${schedule}-total-tax`}
-							label={`Schedule ${scheduleNumber} - Total Taxes Withheld`}
-							value={formatMoney(calculateRemittanceTaxes(rows))}
-							readOnly
-						/>
-						<TextControl
-							id={`bir-1604-e-${schedule}-total-penalties`}
-							label={`Schedule ${scheduleNumber} - Total Penalties`}
-							value={formatMoney(calculateRemittancePenalties(rows))}
-							readOnly
-						/>
-						<TextControl
-							id={`bir-1604-e-${schedule}-total-remitted`}
-							label={`Schedule ${scheduleNumber} - Total Amount Remitted`}
-							value={formatMoney(calculateRemittanceTotal(rows))}
-							readOnly
-						/>
+							)
+						})}
 					</div>
+				</div>
+				<div className="grid gap-4 sm:grid-cols-3">
+					<TextControl
+						id={`bir-1604-e-${schedule}-total-tax`}
+						label={`Schedule ${scheduleNumber} - Total Taxes Withheld`}
+						value={formatMoney(calculateRemittanceTaxes(rows))}
+						readOnly
+					/>
+					<TextControl
+						id={`bir-1604-e-${schedule}-total-penalties`}
+						label={`Schedule ${scheduleNumber} - Total Penalties`}
+						value={formatMoney(calculateRemittancePenalties(rows))}
+						readOnly
+					/>
+					<TextControl
+						id={`bir-1604-e-${schedule}-total-remitted`}
+						label={`Schedule ${scheduleNumber} - Total Amount Remitted`}
+						value={formatMoney(calculateRemittanceTotal(rows))}
+						readOnly
+					/>
 				</div>
 			</Section>
 		)
@@ -369,19 +427,28 @@ export function Bir1604EFormModal({
 											This saved return is read-only.
 										</p>
 									) : null}
+									<LockedContext.Provider value={!yearValid}>
 									<fieldset disabled={readOnly || isSaving} className="min-w-0 space-y-6">
-										<Section title="Return Details">
-											<div data-bir-1604-e-fields-grid className="grid gap-3 sm:grid-cols-2">
-												<TextControl
-													id="bir-1604-e-year"
-													label="For the Year"
-													value={form.year}
-													onChange={value => setField("year", digitsOnly(value, 4))}
-													inputMode="numeric"
-													error={errors.year}
-												/>
-												<TextControl
-													id="bir-1604-e-sheets"
+																					<Section title="Return Details">
+												<div className="rounded-lg border-2 border-primary/40 bg-primary/5 p-4 mb-6 space-y-3">
+													<p className="text-sm font-semibold text-primary">
+														Set the period (required first)
+													</p>
+													<div data-bir-1604-e-fields-grid className="grid gap-3 sm:grid-cols-2">
+														<TextControl
+															id="bir-1604-e-year"
+															label="For the Year"
+															value={form.year}
+															onChange={value => setField("year", digitsOnly(value, 4))}
+															inputMode="numeric"
+															error={errors.year}
+															ignoreLock
+														/>
+													</div>
+												</div>
+												<div data-bir-1604-e-fields-grid className="grid gap-3 sm:grid-cols-2">
+													<TextControl
+														id="bir-1604-e-sheets"
 													label="Number of Sheet/s Attached"
 													value={form.sheetsAttached}
 													onChange={value => setField("sheetsAttached", digitsOnly(value, 2))}
@@ -499,7 +566,7 @@ export function Bir1604EFormModal({
 											"Part II - Schedule 1 - BIR Form No. 1601-EQ",
 											QUARTER_NAMES
 										)}
-										{quarterlyRemittances && quarterlyRemittances.some(q => q.thirdMonth) ? (
+										{yearValid && quarterlyRemittances && quarterlyRemittances.some(q => q.thirdMonth) ? (
 											<Section title="3rd Month per Quarter (from saved 1601-EQ)">
 												<div className="space-y-3">
 													{quarterlyRemittances.map(q => (
@@ -764,6 +831,7 @@ export function Bir1604EFormModal({
 											</div>
 										</Section>
 									</fieldset>
+									</LockedContext.Provider>
 								</CardContent>
 							</Card>
 

@@ -188,6 +188,15 @@
 	background: var(--setup-marker);
 }
 
+.reminderDot {
+	width: 7px;
+	height: 7px;
+	flex-shrink: 0;
+	border-radius: 50%;
+	background: var(--destructive);
+	box-shadow: 0 0 0 2px color-mix(in srgb, var(--destructive) 25%, transparent);
+}
+
 .submenuPanel {
 	display: grid;
 	grid-template-rows: 0fr;

@@ -7,7 +7,7 @@ import {
 } from "./bir-filing.js"
 
 /** Reviewed source snapshot, not a live holiday/issuance feed. Never extrapolate a calendar year. */
-export const ADJUSTMENT_VERSION = "ph-2026-2027-local-2026-11-06-v3"
+export const ADJUSTMENT_VERSION = "ph-2025-2027-local-2026-11-06-v4"
 export const EFPS_GROUPS = ["A", "B", "C", "D", "E"] as const
 export type AdjustedDeadlineInput = BirDeadlineInput & {
 	efpsGroup?: (typeof EFPS_GROUPS)[number]
@@ -50,6 +50,38 @@ const RMC30 =
 const RMC89 = "https://bir-cdn.bir.gov.ph/BIR/pdf/RMC%20No.%2089-2026_redacted.pdf"
 const RMC95 = "https://bir-cdn.bir.gov.ph/BIR/pdf/RMC%20No.95-2026_redacted.pdf"
 const RMC115 = "https://bir-cdn.bir.gov.ph/BIR/pdf/RMC%20No.%20115-2026%20redacted.pdf"
+const PROCLAMATION_2025 =
+	"https://www.officialgazette.gov.ph/downloads/2024/10oct/20241030-PROC-727-FRM.pdf"
+const OFFICIAL_GAZETTE_2025 = "https://www.officialgazette.gov.ph/nationwide-holidays/2025"
+const EID_FITR_2025 =
+	"https://pco.gov.ph/news_releases/proclamation-no-839-declaring-tuesday-01-april-2025-a-regular-holiday-throughout-the-country-in-observance-of-eidl-fitr-feast-of-ramadhan"
+
+// 2025 calendar sourced from Proclamation No. 727 and the Eid'l Fitr proclamation.
+// February 25 (EDSA) was a special working day and is intentionally excluded.
+export const NATIONAL_HOLIDAYS_2025 = [
+	["2025-01-01", "New Year's Day", PROCLAMATION_2025],
+	["2025-01-29", "Chinese New Year", PROCLAMATION_2025],
+	["2025-04-01", "Eid'l Fitr", EID_FITR_2025],
+	["2025-04-09", "Araw ng Kagitingan", PROCLAMATION_2025],
+	["2025-04-17", "Maundy Thursday", PROCLAMATION_2025],
+	["2025-04-18", "Good Friday", PROCLAMATION_2025],
+	["2025-04-19", "Black Saturday", PROCLAMATION_2025],
+	["2025-05-01", "Labor Day", PROCLAMATION_2025],
+	["2025-05-12", "National and Local Elections", OFFICIAL_GAZETTE_2025],
+	["2025-06-06", "Eidul Adha", OFFICIAL_GAZETTE_2025],
+	["2025-06-12", "Independence Day", PROCLAMATION_2025],
+	["2025-07-27", "Proclamation No. 729", OFFICIAL_GAZETTE_2025],
+	["2025-08-21", "Ninoy Aquino Day", PROCLAMATION_2025],
+	["2025-08-25", "National Heroes Day", PROCLAMATION_2025],
+	["2025-10-31", "All Saints' Day Eve", PROCLAMATION_2025],
+	["2025-11-01", "All Saints' Day", PROCLAMATION_2025],
+	["2025-11-30", "Bonifacio Day", PROCLAMATION_2025],
+	["2025-12-08", "Immaculate Conception", PROCLAMATION_2025],
+	["2025-12-24", "Christmas Eve", PROCLAMATION_2025],
+	["2025-12-25", "Christmas Day", PROCLAMATION_2025],
+	["2025-12-30", "Rizal Day", PROCLAMATION_2025],
+	["2025-12-31", "Last Day of the Year", PROCLAMATION_2025],
+] as const
 
 // Working holidays (e.g. February 25) are intentionally excluded.
 export const NATIONAL_HOLIDAYS_2026 = [
@@ -266,8 +298,12 @@ export function nextNationalBusinessDay(
 	if (!isFilingDate(value)) throw new Error("Enter a valid deadline date.")
 	let current = value
 	for (let count = 0; count < 31; count++) {
-		if (![2026, 2027].includes(Number(current.slice(0, 4)))) return null
-		const calendar = current.startsWith("2026-") ? NATIONAL_HOLIDAYS_2026 : NATIONAL_HOLIDAYS_2027
+		if (![2025, 2026, 2027].includes(Number(current.slice(0, 4)))) return null
+		const calendar = current.startsWith("2025-")
+			? NATIONAL_HOLIDAYS_2025
+			: current.startsWith("2026-")
+				? NATIONAL_HOLIDAYS_2026
+				: NATIONAL_HOLIDAYS_2027
 		const holiday = calendar.find(row => row[0] === current) ?? localHoliday(current, locality)
 		const weekday = new Date(`${current}T00:00:00Z`).getUTCDay()
 		if (!holiday && weekday !== 0 && weekday !== 6) return current
@@ -316,7 +352,7 @@ export function calculateAdjustedBirDeadline(
 		paymentDueDate: null,
 		adjustments: [],
 		warnings: [],
-		calendarYears: [2026, 2027],
+		calendarYears: [2025, 2026, 2027],
 		locality: input.locality ?? null,
 		localityLabel: LOCAL_HOLIDAY_SCOPES.find(scope => scope.id === input.locality)?.label ?? null,
 		checkedThrough: "2026-11-06",
@@ -455,7 +491,7 @@ export function calculateAdjustedBirDeadline(
 		let rolled = nextNationalBusinessDay(current, appliesTo, out.adjustments, input.locality)
 		if (!rolled) {
 			unknownReasons.add(
-				"Holiday data is loaded for 2026-2027 only; no adjusted date is assigned outside those years."
+				"Holiday data is loaded for 2025-2027 only; no adjusted date is assigned outside those years."
 			)
 			return null
 		}

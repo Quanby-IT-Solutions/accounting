@@ -2618,6 +2618,43 @@ export const birReportRuns = createTable(
 	]
 )
 
+export const birFilingReminders = createTable(
+	"bir_filing_reminders",
+	t => ({
+		id: t.serial("id").primaryKey(),
+		companyId: t
+			.text("company_id")
+			.notNull()
+			.references(() => companies.id, { onDelete: "cascade" }),
+		formType: t.text("form_type").notNull(),
+		periodKey: t.text("period_key").notNull(),
+		periodStart: t.timestamp("period_start", { mode: "date" }).notNull(),
+		periodEnd: t.timestamp("period_end", { mode: "date" }).notNull(),
+		dueDate: t.timestamp("due_date", { mode: "date" }).notNull(),
+		state: t.text("state").notNull().default("open"),
+		sentTriggers: t
+			.text("sent_triggers")
+			.array()
+			.notNull()
+			.default(sql`'{}'::text[]`),
+		lastNotifiedAt: t.timestamp("last_notified_at", { mode: "date" }),
+		snoozedUntil: t.timestamp("snoozed_until", { mode: "date" }),
+		waivedReason: t.text("waived_reason"),
+		waivedById: t.text("waived_by_id").references(() => users.id, { onDelete: "set null" }),
+		waivedAt: t.timestamp("waived_at", { mode: "date" }),
+		firstSeenAt: t.timestamp("first_seen_at", { mode: "date" }).defaultNow().notNull(),
+		lastEvaluatedAt: t.timestamp("last_evaluated_at", { mode: "date" }).defaultNow().notNull(),
+		createdAt: t.timestamp("created_at", { mode: "date" }).defaultNow().notNull(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).defaultNow().notNull(),
+	}),
+	t => [
+		// One obligation per company, form and filing period. The unique key keeps
+		// the periodic comparison idempotent when it runs twice or is retried.
+		uniqueIndex("bir_filing_reminders_identity_idx").on(t.companyId, t.formType, t.periodKey),
+		index("bir_filing_reminders_open_idx").on(t.companyId, t.state, t.dueDate),
+	]
+)
+
 export const birFormRecords = createTable(
 	"bir_form_records",
 	t => ({
@@ -4141,6 +4178,7 @@ export const schema = Object.assign(
 		birReportRuns,
 		eJournalExportManifests,
 		birFormRecords,
+		birFilingReminders,
 		biDashboardWidgets,
 		biCompanyDashboards,
 		biKpiDefinitions,

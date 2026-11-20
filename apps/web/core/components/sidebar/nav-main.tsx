@@ -28,6 +28,7 @@ export interface NavMainItem {
 	icon: IconSvgElement
 	badge?: string
 	needsSetup?: boolean
+	hasReminder?: boolean
 	description?: string
 	categorySlug?: string
 	sectionTitle?: string
@@ -148,6 +149,14 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 										className="size-4 shrink-0"
 									/>
 									{!isCollapsed && <span className={styles.linkLabel}>{item.title}</span>}
+									{item.hasReminder && !isCollapsed ? (
+										<span
+											role="img"
+											aria-label="Reminder due"
+											title="BIR filing reminder due"
+											className={styles.reminderDot}
+										/>
+									) : null}
 									{item.needsSetup && !isCollapsed ? (
 										<span
 											role="img"
@@ -200,6 +209,14 @@ export function NavMain({ items, label }: { items: NavMainItem[]; label?: string
 																		<span className={styles.setupLabel}>Needs setup</span>
 																	) : null}
 																</span>
+																{child.hasReminder ? (
+																	<span
+																		role="img"
+																		aria-label="Reminder due"
+																		title="BIR filing reminder due"
+																		className={styles.reminderDot}
+																	/>
+																) : null}
 																{child.badge ? (
 																	<span className={styles.itemBadge}>{child.badge}</span>
 																) : null}

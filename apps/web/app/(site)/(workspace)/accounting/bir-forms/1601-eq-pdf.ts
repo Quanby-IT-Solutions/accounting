@@ -1,4 +1,4 @@
-import { PDFDocument, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib"
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib"
 
 import { normalizeBirContactNumber } from "@/features/bir-compliance/lib/contact-number"
 import { assertValidBirAmounts } from "@/features/bir-compliance/lib/tax-arithmetic"
@@ -244,7 +244,9 @@ function drawPageOne(page: PDFPage, font: PDFFont, data: Bir1601EQFormData) {
 	drawCheck(page, font, data.category === "private", [447.48, 238.08, 460.8, 249.6])
 	drawCheck(page, font, data.category === "government", [519.6, 238.08, 533.04, 249.6])
 
-	for (const [index, row] of data.withholdingRows.entries()) {
+	// Only the first 6 rows fit on page 1 (Lines 13-18). Overflow rows go
+	// onto continuation sheets (see buildFilledBir1601EQ).
+	for (const [index, row] of data.withholdingRows.slice(0, 6).entries()) {
 		const fieldBottom = WITHHOLDING_ROW_BOTTOMS[index]!
 		drawPdfCharacterRows(
 			page,
@@ -433,12 +435,151 @@ function drawPageTwo(page: PDFPage, font: PDFFont, data: Bir1601EQFormData) {
 	)
 }
 
+// Overflow ATC rows print on a single continuation sheet: a title plus the same
+// Lines 13-18 table as page 1 (same columns, same character cells, same amount
+// and rate placement). Every overflow row goes on that one sheet; rows tighten
+// up only if there are more than fit at the form's row spacing.
+const CONTINUATION_TITLE = "BIR Form 1601-EQ - ATC CONTINUATION"
+const CONTINUATION_TABLE_TOP = 72
+const CONTINUATION_TABLE_BOTTOM = 54
+const CONTINUATION_HEADER_HEIGHT = 20
+const CONTINUATION_ROW_HEIGHT = 17.5
+const CONTINUATION_MIN_ROW_HEIGHT = 9
+const CONTINUATION_COLUMN_BOUNDARIES = [31.8, 104.42, 319.25, 391.03, 593.64] as const
+// Page 1 prints every ATC character and every amount digit in its own cell: a
+// short tick standing on the row line, then a heavier mark at each thousands
+// separator. Positions and widths are taken from the printed form (32.4-103.82
+// ATC cells, 104.42-318.64 tax base, 391.03-593.64 tax withheld).
+const CONTINUATION_CELL_TICKS = [
+	{ x: 46.68, width: 0.24 },
+	{ x: 61.08, width: 0.24 },
+	{ x: 75.38, width: 0.24 },
+	{ x: 89.66, width: 0.24 },
+	{ x: 118.34, width: 0.24 },
+	{ x: 132.62, width: 0.24 },
+	{ x: 146.3, width: 1.44 },
+	{ x: 161.3, width: 0.24 },
+	{ x: 175.58, width: 0.24 },
+	{ x: 189.26, width: 1.44 },
+	{ x: 204.29, width: 0.24 },
+	{ x: 218.45, width: 0.24 },
+	{ x: 232.13, width: 1.44 },
+	{ x: 247.13, width: 0.24 },
+	{ x: 261.41, width: 0.24 },
+	{ x: 275.69, width: 0.48 },
+	{ x: 290.09, width: 0.48 },
+	{ x: 304.49, width: 0.24 },
+	{ x: 404.95, width: 0.24 },
+	{ x: 418.75, width: 1.44 },
+	{ x: 433.63, width: 0.24 },
+	{ x: 447.91, width: 0.24 },
+	{ x: 461.74, width: 1.44 },
+	{ x: 476.62, width: 0.24 },
+	{ x: 490.9, width: 0.24 },
+	{ x: 504.58, width: 1.44 },
+	{ x: 519.58, width: 0.24 },
+	{ x: 533.86, width: 0.24 },
+	{ x: 548.86, width: 0.48 },
+	{ x: 563.98, width: 0.48 },
+	{ x: 579.1, width: 0.24 },
+] as const
+const CONTINUATION_CELL_TICK_OFFSET = 0.48
+const CONTINUATION_CELL_TICK_HEIGHT = 6.12
+const CONTINUATION_COLUMNS = [
+	{ label: "ATC", left: 32.4, right: 103.82, align: "left" },
+	{ label: "Tax Base", left: 104.42, right: 318.64, align: "right" },
+	{ label: "Tax Rate", left: 319.25, right: 390.43, align: "center" },
+	{ label: "Tax Withheld", left: 391.03, right: 593.64, align: "right" },
+] as const
+
+function drawContinuationSheet(
+	page: PDFPage,
+	font: PDFFont,
+	rows: Bir1601EQFormData["withholdingRows"]
+) {
+	const { height } = page.getSize()
+	const tableLeft = CONTINUATION_COLUMN_BOUNDARIES[0]
+	const tableRight = CONTINUATION_COLUMN_BOUNDARIES[CONTINUATION_COLUMN_BOUNDARIES.length - 1]!
+	const headerBottom = CONTINUATION_TABLE_TOP + CONTINUATION_HEADER_HEIGHT
+	const availableHeight = height - CONTINUATION_TABLE_BOTTOM - headerBottom
+	const rowHeight = Math.max(
+		CONTINUATION_MIN_ROW_HEIGHT,
+		Math.min(CONTINUATION_ROW_HEIGHT, availableHeight / Math.max(rows.length, 1))
+	)
+	const rowBottoms = rows.map((_, index) => headerBottom + rowHeight * (index + 1))
+	const tableBottom = rowBottoms[rowBottoms.length - 1] ?? headerBottom + rowHeight
+	const grid = { thickness: 0.7, color: rgb(0.35, 0.35, 0.35) }
+	const lineY = (fieldBottom: number) => height - fieldBottom
+
+	drawPlacedText(page, font, CONTINUATION_TITLE, {
+		x: tableLeft,
+		width: tableRight - tableLeft,
+		fieldBottom: CONTINUATION_TABLE_TOP - 18,
+		size: 9,
+		align: "center",
+	})
+
+	for (const fieldBottom of [CONTINUATION_TABLE_TOP, headerBottom, ...rowBottoms]) {
+		page.drawLine({
+			start: { x: tableLeft, y: lineY(fieldBottom) },
+			end: { x: tableRight, y: lineY(fieldBottom) },
+			...grid,
+		})
+	}
+	for (const x of CONTINUATION_COLUMN_BOUNDARIES) {
+		page.drawLine({
+			start: { x, y: lineY(CONTINUATION_TABLE_TOP) },
+			end: { x, y: lineY(tableBottom) },
+			...grid,
+		})
+	}
+
+	for (const column of CONTINUATION_COLUMNS) {
+		drawPlacedText(page, font, column.label, {
+			x: column.left,
+			width: column.right - column.left,
+			fieldBottom: headerBottom,
+			size: 7.5,
+			align: column.align,
+		})
+	}
+
+		for (const [index, row] of rows.entries()) {
+		const fieldBottom = rowBottoms[index]
+		if (!fieldBottom) continue
+		for (const tick of CONTINUATION_CELL_TICKS) {
+			page.drawRectangle({
+				x: tick.x,
+				y: lineY(fieldBottom) + CONTINUATION_CELL_TICK_OFFSET,
+				width: tick.width,
+				height: CONTINUATION_CELL_TICK_HEIGHT,
+				color: grid.color,
+			})
+		}
+		drawPdfCharacterRows(
+			page,
+			font,
+			row.atc,
+			[{ left: 32.4, right: 103.82, columns: 5, fieldBottom }],
+			{ size: 7 }
+		)
+		drawAmount(page, font, row.taxBase, fieldBottom, 104.42, 214.22)
+		drawPlacedText(page, font, row.taxRate, {
+			x: 319.25,
+			width: 71.18,
+			fieldBottom,
+			size: 7,
+			align: "center",
+		})
+		drawAmount(page, font, row.taxWithheld, fieldBottom)
+	}
+}
+
 export async function buildFilledBir1601EQ(
 	data: Bir1601EQFormData,
 	cachedTemplateBytes?: ArrayBuffer
 ) {
 	assertValidBirAmounts(data, false)
-	assertPdfScheduleFits(data.withholdingRows.length, 6)
 
 	let templateBytes = cachedTemplateBytes
 	if (!templateBytes) {
@@ -446,14 +587,29 @@ export async function buildFilledBir1601EQ(
 		if (!response.ok) throw new Error("The BIR Form 1601-EQ template could not be loaded.")
 		templateBytes = await response.arrayBuffer()
 	}
-	const pdf = await PDFDocument.load(templateBytes)
-	const [pageOne, pageTwo] = pdf.getPages()
+	const templateDoc = await PDFDocument.load(templateBytes)
+	const pdf = await PDFDocument.create()
+	const copiedPages = await pdf.copyPages(templateDoc, [0, 1])
+	const pageOne = copiedPages[0]
+	const pageTwo = copiedPages[1]
 	if (!pageOne || !pageTwo) {
 		throw new Error("The BIR Form 1601-EQ template must have two pages.")
 	}
+	pdf.addPage(pageOne)
+	pdf.addPage(pageTwo)
 	const font = await pdf.embedFont(StandardFonts.Helvetica)
 	drawPageOne(pageOne, font, data)
 	drawPageTwo(pageTwo, font, data)
+
+	// Overflow: withholding rows beyond the first 6 (Lines 13-18) all print on
+	// one continuation sheet holding only the ATC table.
+	const overflowRows = data.withholdingRows.slice(6)
+	if (overflowRows.length > 0) {
+		const { width, height } = pageOne.getSize()
+		const sheet = pdf.addPage([width, height])
+		drawContinuationSheet(sheet, font, overflowRows)
+	}
+
 	return pdf.save()
 }
 

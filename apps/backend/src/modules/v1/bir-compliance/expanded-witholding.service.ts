@@ -20,9 +20,10 @@ export type EwtPreviewInput = {
 	// Set only when the BIR has issued a finding of willful neglect or fraud for this
 	// return (transcribed from the assessment/letter). Drives the 50% surcharge rate.
 	willfulNeglectOrFraud?: boolean
-	// Optional intended filing/payment date (YYYY-MM-DD). When provided it replaces
-	// "today" as the "as of" date for lateness and interest; when omitted the
-	// preview falls back to the current date. Never overrides the statutory deadline.
+	// Optional statutory/filing due date (YYYY-MM-DD). 1601-EQ uses it as the
+	// "as of" date for lateness and interest; 0619-E measures lateness as of today
+	// and only uses the form's own after-period validation. Never overrides the
+	// statutory deadline.
 	dueDate?: string
 }
 
@@ -133,10 +134,11 @@ export class EwtService {
 	private async build0619E(input: EwtPreviewInput, companyId: string) {
 		const period = this.getPeriodRange(input.taxableYear, input.taxablePeriod, "0619E")
 
-		// Determine whether a 0619-E for this month already exists in the saved
-		// records (bir_form_records). If so, this preview is an amended filing.
+		// A month is amended only when a 0619-E for it was actually filed. A draft in
+		// bir_form_records is work in progress, not a prior remittance: counting it
+		// would zero the net remittance and drop the penalties saved on that draft.
 		const monthOf = `${input.taxableYear}-${input.taxablePeriod}`
-		const [existingRecord] = await this.db
+		const [filedForm] = await this.db
 			.select()
 			.from(birFormRecords)
 			.where(
@@ -144,10 +146,26 @@ export class EwtService {
 					eq(birFormRecords.companyId, companyId),
 					eq(birFormRecords.formType, "0619-E"),
 					sql`${birFormRecords.formData}->>'monthOf' = ${monthOf}`,
-					sql`lower(trim(${birFormRecords.status}::text)) <> 'voided'`
+					sql`lower(trim(${birFormRecords.status}::text)) in ('submitted', 'filed')`
 				)
 			)
 			.orderBy(desc(birFormRecords.updatedAt))
+			.limit(1)
+		// Remittances recorded in the EWT ledger count as a prior filing too.
+		const [filedReturn] = await this.db
+			.select()
+			.from(ewtReturns)
+			.where(
+				and(
+					eq(ewtReturns.companyId, companyId),
+					eq(ewtReturns.formType, "0619E"),
+					eq(ewtReturns.taxableYear, input.taxableYear),
+					eq(ewtReturns.taxablePeriod, input.taxablePeriod),
+					isNotNull(ewtReturns.filingDate),
+					sql`${ewtReturns.status} in ('filed', 'submitted', 'paid')`
+				)
+			)
+			.orderBy(desc(ewtReturns.updatedAt))
 			.limit(1)
 
 				// Late filing: the return is late only once the statutory deadline (the 10th of
@@ -155,18 +173,12 @@ export class EwtService {
 		// passed. Filing on the due date itself is on time. When late, a compromise
 		// penalty is computed on top of the normal withholding calculation.
 		const statutoryDueDate = this.get0619EFilingDueDate(input, period)
-		// The "as of" date drives lateness and interest. It is the user-entered
-		// intended filing/payment date when provided (and within the valid range),
-		// capped at today for future dates; otherwise it falls back to today.
-		const today = philippineDateOnly(new Date())
-		const periodStartStr = philippineDateOnly(period.startDate)
-		let asOfDate = today
-		if (input.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(input.dueDate)) {
-			if (input.dueDate >= periodStartStr && input.dueDate <= today) {
-				asOfDate = input.dueDate
-			}
-			// Future dates cap to today; pre-period dates fall back to today.
-		}
+		// The "as of" date drives lateness and interest. The 0619-E due-date field
+		// is the statutory deadline shown on the form, not the filing date, so the
+		// entered value only gates whether the period is valid for calculation.
+		// Lateness is always measured as of today so any date after the period
+		// produces the same timely-filled penalties.
+		const asOfDate = philippineDateOnly(new Date())
 		const filledLate = statutoryDueDate !== null && asOfDate > statutoryDueDate
 		
 		const invoices = await this.getEligibleInvoices(companyId, period)
@@ -175,13 +187,21 @@ export class EwtService {
 
 		const summary = this.calculateTotals(details)
 
-		const isAmended = Boolean(existingRecord)
+		const priorFilingId = filedForm?.id ?? filedReturn?.id ?? null
+		const isAmended = priorFilingId !== null
 		const totalTaxWithheld = summary.totalTaxWithheld
-		// For an amended monthly return, the amount already remitted under the
-		// previously filed form for this month is carried from its saved record.
-		const previouslyRemittedAmount = existingRecord
-			? this.safeAmount(existingRecord.formData?.amountOfRemittance)
-			: 0
+		// For an amended monthly return, the amount already remitted is the prior
+		// filing's net remittance (its line 14 less its own line 15), not the gross
+		// tax withheld, so a previous amendment is not credited a second time.
+		const previouslyRemittedAmount = filedForm
+			? Math.max(
+					0,
+					this.safeAmount(filedForm.formData?.amountOfRemittance) -
+						this.safeAmount(filedForm.formData?.previouslyRemittedAmount)
+				)
+			: filedReturn
+				? this.safeAmount(filedReturn.totalTaxWithheld)
+				: 0
 		const taxPaidPreviously = previouslyRemittedAmount
 		const netTaxDue = Math.max(0, totalTaxWithheld - taxPaidPreviously)
 
@@ -221,10 +241,12 @@ export class EwtService {
 			taxablePeriod: input.taxablePeriod,
 			periodStart: period.startDate,
 			periodEnd: period.endDate,
+			// The statutory deadline the form's due-date field should show. The UI
+			// fills the field from this, so it never has to guess the adjustment.
+			statutoryDueDate,
 			isAmended,
-			previousFiling: existingRecord
-				? { formId: existingRecord.id, taxPaidPreviously }
-				: null,
+			previousFiling:
+				priorFilingId !== null ? { formId: Number(priorFilingId), taxPaidPreviously } : null,
 			details,
 			summary: {
 				...summary,
@@ -264,15 +286,10 @@ export class EwtService {
 
 		const statutoryDueDate = this.get1601EQFilingDueDate(input, period)
 
+		// The due date is the statutory deadline for this quarter; lateness is
+		// determined by today's date, not by anything the user types.
 		const today = philippineDateOnly(new Date())
-		const periodStartStr = philippineDateOnly(period.startDate)
-		let asOfDate = today
-		if (input.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(input.dueDate)) {
-			if (input.dueDate >= periodStartStr && input.dueDate <= today) {
-				asOfDate = input.dueDate
-			}
-		}
-		const filledLate = statutoryDueDate !== null && asOfDate > statutoryDueDate
+		const filledLate = statutoryDueDate !== null && today > statutoryDueDate
 
 		const invoices = await this.getEligibleInvoices(companyId, period)
 		const details = await this.calculateWithholding(invoices)
@@ -282,20 +299,16 @@ export class EwtService {
 
 		// Carry the prior filing's total remittance into line 22 (Previously Filed
 		// Return Remittance), mirroring 0619-E's amended handling.
-		const safeAmt = (value: unknown) => {
-			const num = Number(value)
-			return Number.isFinite(num) ? num : 0
-		}
-		let previouslyFiledRemittance = 0
-		if (existingRecord?.formData) {
-			const fd = existingRecord.formData as Record<string, unknown>
-			previouslyFiledRemittance =
-				safeAmt(fd.firstMonthRemittance) +
-				safeAmt(fd.secondMonthRemittance) +
-				safeAmt(fd.previouslyFiledRemittance) +
-				safeAmt(fd.previousQuarterOverRemittance) +
-				safeAmt(fd.otherPayments)
-		}
+		const priorForm = existingRecord?.formData as Record<string, unknown> | undefined
+		const priorFirstMonthRemittance = this.safeAmount(priorForm?.firstMonthRemittance)
+		const priorSecondMonthRemittance = this.safeAmount(priorForm?.secondMonthRemittance)
+		const priorTotalRemittances = priorForm
+			? priorFirstMonthRemittance +
+			  priorSecondMonthRemittance +
+			  this.safeAmount(priorForm.previouslyFiledRemittance) +
+			  this.safeAmount(priorForm.previousQuarterOverRemittance) +
+			  this.safeAmount(priorForm.otherPayments)
+			: 0
 
 		// Pull monthly 0619-E remittances for months 1 & 2 of the quarter.
 		const quarter = Number(input.taxablePeriod.replace("Q", ""))
@@ -322,7 +335,9 @@ export class EwtService {
 				and(
 					eq(birFormRecords.companyId, companyId),
 					eq(birFormRecords.formType, "0619-E"),
-					sql`lower(trim(${birFormRecords.status}::text)) in ('submitted', 'generated', 'filed')`
+					// Drafts are included so the quarterly form can prefill from work in
+					// progress; filed records still win when a month has both.
+					sql`lower(trim(${birFormRecords.status}::text)) <> 'voided'`
 				)
 			)
 			.orderBy(desc(birFormRecords.updatedAt))
@@ -334,11 +349,22 @@ export class EwtService {
 			return typeof mo === "string" && monthSet.has(mo)
 		})
 
-		// Pick the latest record per month.
+		// Pick the most advanced record per month (filed > submitted > generated >
+		// draft), then the latest one when two records share a status.
+		const statusRank = (status: unknown) => {
+			const value = typeof status === "string" ? status.trim().toLowerCase() : ""
+			if (value === "filed") return 4
+			if (value === "submitted") return 3
+			if (value === "generated") return 2
+			if (value === "draft") return 1
+			return 0
+		}
 		const byMonth = new Map<string, any>()
 		for (const r of filteredMonthlyRecords) {
 			const mo = r?.formData?.monthOf
-			if (typeof mo === "string" && !byMonth.has(mo)) byMonth.set(mo, r)
+			if (typeof mo !== "string") continue
+			const current = byMonth.get(mo)
+			if (!current || statusRank(r.status) > statusRank(current.status)) byMonth.set(mo, r)
 		}
 
 		const missingMonthlyMonths: number[] = []
@@ -348,33 +374,42 @@ export class EwtService {
 		let firstMonthRemittance = 0
 		let secondMonthRemittance = 0
 		const monthlyAmounts: { month: number; formId: number; amount: number }[] = []
-		// On an amended filing the prior total is carried in line 22, so the
-		// monthly 0619-E remittances are not re-pulled (avoids double-counting).
-		if (!isAmended) {
-			for (let i = 0; i < monthsInQuarter.length; i++) {
-				const m = monthsInQuarter[i]!
-				const mo = monthStrings[i]!
-				const rec = byMonth.get(mo)
-				if (!rec) {
-					missingMonthlyMonths.push(m)
-					continue
-				}
-				const amt = Number(rec.formData?.amountOfRemittance ?? 0)
-				const safeAmtLocal = Number.isFinite(amt) ? amt : 0
-				monthlyAmounts.push({ month: m, formId: Number(rec.id), amount: safeAmtLocal })
-				if (i === 0) firstMonthRemittance = safeAmtLocal
-				else secondMonthRemittance = safeAmtLocal
+		for (let i = 0; i < monthsInQuarter.length; i++) {
+			const m = monthsInQuarter[i]!
+			const mo = monthStrings[i]!
+			const rec = byMonth.get(mo)
+			// On an amendment, fall back to the prior return's own monthly lines
+			// when the 0619-E record is no longer present.
+			const amt = rec
+				? this.safeAmount(rec.formData?.amountOfRemittance)
+				: isAmended
+					? i === 0
+						? priorFirstMonthRemittance
+						: priorSecondMonthRemittance
+					: null
+			if (amt === null) {
+				missingMonthlyMonths.push(m)
+				continue
 			}
-
-			if (missingMonthlyMonths.length > 0) {
-				warnings.push({
-					invoiceId: 0,
-					invoiceNo: "",
-					atc: null,
-					reason: `Missing monthly 0619-E filing(s) for month(s) ${missingMonthlyMonths.join(", ")} of ${year}. Enter the remittance amounts manually or file the monthly returns first.`,
-				})
-			}
+			if (rec) monthlyAmounts.push({ month: m, formId: Number(rec.id), amount: amt })
+			if (i === 0) firstMonthRemittance = amt
+			else secondMonthRemittance = amt
 		}
+
+		if (missingMonthlyMonths.length > 0) {
+			warnings.push({
+				invoiceId: 0,
+				invoiceNo: "",
+				atc: null,
+				reason: `Missing monthly 0619-E filing(s) for month(s) ${missingMonthlyMonths.join(", ")} of ${year}. Enter the remittance amounts manually or file the monthly returns first.`,
+			})
+		}
+
+		// The prior 1601-EQ already includes its own first/second month lines, so
+		// carry only the remaining previously filed amount to avoid double-counting.
+		const previouslyFiledRemittance = isAmended
+			? Math.max(0, priorTotalRemittances - priorFirstMonthRemittance - priorSecondMonthRemittance)
+			: 0
 
 		const totalTaxWithheld = summary.totalTaxWithheld
 		const taxPaidPreviously = firstMonthRemittance + secondMonthRemittance + previouslyFiledRemittance
@@ -387,7 +422,7 @@ export class EwtService {
 			? this.getSurchargeAmount(netTaxDue, taxpayerClassification, input.willfulNeglectOrFraud === true)
 			: null
 		const interest = filledLate
-			? this.getInterestAmount(netTaxDue, taxpayerClassification, statutoryDueDate, asOfDate)
+			? this.getInterestAmount(netTaxDue, taxpayerClassification, statutoryDueDate, today)
 			: null
 		const totalPenalties =
 			filledLate && netTaxDue > 0
@@ -404,7 +439,7 @@ export class EwtService {
 			previousFiling: existingRecord
 				? { formId: Number(existingRecord.id), taxPaidPreviously }
 				: null,
-			details,
+			details: this.aggregateWithholdingDetails(details),
 			summary: {
 				...summary,
 				line14_totalTaxWithheld: totalTaxWithheld,
@@ -417,6 +452,7 @@ export class EwtService {
 			surcharge,
 			interest,
 			totalPenalties,
+			statutoryDueDate,
 			firstMonthRemittance,
 			secondMonthRemittance,
 			previouslyFiledRemittance,
@@ -424,7 +460,7 @@ export class EwtService {
 				periodStart: thirdMonthPeriod.startDate,
 				periodEnd: thirdMonthPeriod.endDate,
 				...thirdMonthSummary,
-				details: thirdMonthDetails,
+				details: this.aggregateWithholdingDetails(thirdMonthDetails),
 			},
 			missingMonthlyMonths,
 		}
@@ -809,7 +845,20 @@ export class EwtService {
 					isNotNull(apSupplierInvoices.journalEntryId),
 					isNull(apSupplierInvoices.reversalJournalEntryId),
 					gte(apSupplierInvoices.invoiceDate, period.startDate),
-					lte(apSupplierInvoices.invoiceDate, period.endDate)
+					lte(apSupplierInvoices.invoiceDate, period.endDate),
+					// ATC is required: only fetch invoices that carry a non-empty ATC
+					// either at the invoice (header/legacy) level or on at least one line.
+					// Invoices with no ATC anywhere are excluded entirely so no
+					// downstream logic or fetch runs against ATC-less data.
+					sql`(
+						(${apSupplierInvoices.atc} IS NOT NULL AND btrim(${apSupplierInvoices.atc}) <> '')
+						OR EXISTS (
+							SELECT 1 FROM purchase_invoice_line _l
+							WHERE _l.supplier_invoice_id = ${apSupplierInvoices.id}
+								AND _l.atc IS NOT NULL
+								AND btrim(_l.atc) <> ''
+						)
+					)`
 				)
 			)
 			.orderBy(apSupplierInvoices.invoiceDate, apSupplierInvoices.id, apSupplierInvoiceLines.lineNo)
@@ -828,6 +877,12 @@ export class EwtService {
 		}
 		for (const lines of invoicesById.values()) {
 			const first = lines[0]!
+			// ATC is required: skip reconciliation/validation entirely for invoices
+			// that carry no ATC anywhere, so no logic runs against ATC-less data.
+			const hasAtc =
+				(Boolean(first.atc && first.atc.trim()) ||
+					lines.some(line => Boolean(line.lineAtc && line.lineAtc.trim())))
+			if (!hasAtc) continue
 			if (
 				lines.some(
 					line => line.lineId === null || line.lineTotal === null || line.lineTaxAmount === null
@@ -977,14 +1032,14 @@ export class EwtService {
 		>()
 
 		for (const detail of details) {
-			const existing = grouped.get(detail.atc)
+			const existing = grouped.get(`${detail.atc}\u0000${detail.taxRate}`)
 
 			if (existing) {
 				existing.incomeAmount += detail.incomeAmount
 				existing.taxWithheld += detail.taxWithheld
 				existing.invoiceIds.add(detail.invoiceId)
 			} else {
-				grouped.set(detail.atc, {
+				grouped.set(`${detail.atc}\u0000${detail.taxRate}`, {
 					atc: detail.atc,
 					description: detail.atcDescription,
 					taxRate: detail.taxRate,
@@ -1006,6 +1061,26 @@ export class EwtService {
 				taxWithheld: this.roundAmount(group.taxWithheld),
 			})),
 		}
+	}
+
+	/**
+	 * Dedupes withholding details that share an ATC code + tax rate into a single
+	 * row, summing tax base (incomeAmount) and tax withheld. Details with the same
+	 * ATC but different rates stay separate, per the 1601-EQ grouping rule.
+	 */
+	private aggregateWithholdingDetails(details: EwtDetail[]): EwtDetail[] {
+		const grouped = new Map<string, EwtDetail>()
+		for (const detail of details) {
+			const key = `${detail.atc}\u0000${detail.taxRate}`
+			const existing = grouped.get(key)
+			if (existing) {
+				existing.incomeAmount += detail.incomeAmount
+				existing.taxWithheld += detail.taxWithheld
+			} else {
+				grouped.set(key, { ...detail })
+			}
+		}
+		return Array.from(grouped.values())
 	}
 
 	/**

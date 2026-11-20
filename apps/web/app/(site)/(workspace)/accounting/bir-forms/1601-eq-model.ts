@@ -303,6 +303,7 @@ export function applyPreviewAmounts1601EQ(
 		compromise: number | null
 		surcharge: number | null
 		interest: number | null
+		statutoryDueDate?: string | null
 		details: { atc: string; taxRate: number; incomeAmount: number; taxWithheld: number }[]
 		thirdMonth: {
 			period: string
@@ -329,13 +330,15 @@ export function applyPreviewAmounts1601EQ(
 	const toRows = (
 		details: { atc: string; taxRate: number; incomeAmount: number; taxWithheld: number }[]
 	) =>
-		Array.from({ length: 6 }, (_, i) => {
+		Array.from({ length: Math.max(6, details.length) }, (_, i) => {
 			const d = details[i]
 			if (!d) return { atc: "", taxBase: "", taxRate: "", taxWithheld: "" }
 			return {
 				atc: d.atc,
 				taxBase: d.incomeAmount.toFixed(2),
-				taxRate: String(d.taxRate),
+				// Backend ATC rates are decimals (e.g. 0.10); the form stores the
+				// rate as a percentage (e.g. 10) so validation/PDF stay consistent.
+				taxRate: String(Number((d.taxRate * 100).toFixed(4))),
 				taxWithheld: d.taxWithheld.toFixed(2),
 			}
 		})
@@ -357,7 +360,10 @@ export function applyPreviewAmounts1601EQ(
 		data.thirdMonth?.period === thirdMonth.period &&
 		data.thirdMonth?.totalIncome === thirdMonth.totalIncome &&
 		data.thirdMonth?.totalTaxWithheld === thirdMonth.totalTaxWithheld &&
-		data.taxesWithheld === (amounts.taxesWithheld ? "yes" : "no")
+		JSON.stringify(data.withholdingRows) === JSON.stringify(rows) &&
+		JSON.stringify(data.thirdMonth?.rows) === JSON.stringify(thirdMonth.rows) &&
+		data.taxesWithheld === (amounts.taxesWithheld ? "yes" : "no") &&
+		data.dueDate === (amounts.statutoryDueDate ?? data.dueDate)
 	)
 		return data
 
@@ -369,6 +375,7 @@ export function applyPreviewAmounts1601EQ(
 		compromise,
 		surcharge,
 		interest,
+		dueDate: amounts.statutoryDueDate ?? data.dueDate,
 		withholdingRows: rows,
 		thirdMonth,
 		taxesWithheld: amounts.taxesWithheld ? "yes" : "no",
