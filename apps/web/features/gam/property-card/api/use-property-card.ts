@@ -5,6 +5,7 @@ import { jsPDF } from "jspdf"
 import { autoTable } from "jspdf-autotable"
 import * as XLSX from "xlsx-js-style"
 
+import { getApiErrorMessage } from "@/core/lib/api-error"
 import { orpc } from "@/services/orpc/client"
 import type {
 	GamField,
@@ -88,7 +89,13 @@ export function useUpdatePropertyCardStatusMutation() {
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ status, note }),
 			})
-			if (!res.ok) throw new Error("Failed to update property card status")
+			if (!res.ok)
+				throw new Error(
+					getApiErrorMessage(
+						await res.json().catch(() => null),
+						"Failed to update property card status"
+					)
+				)
 			return res.json() as Promise<GamRow>
 		},
 		onSuccess: () => {

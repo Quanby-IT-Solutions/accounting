@@ -15,6 +15,7 @@ import { Input } from "@/core/components/ui/input"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { Textarea } from "@/core/components/ui/textarea"
+import { getApiErrorMessage } from "@/core/lib/api-error"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
@@ -78,8 +79,7 @@ type IntegrationFormState = {
 }
 
 function getErrorMessage(error: unknown) {
-	if (error instanceof Error && error.message.trim().length > 0) return error.message
-	return "Something went sideways while saving your governance settings."
+	return getApiErrorMessage(error, "Unable to save your governance settings.")
 }
 
 function formatDateTime(value: string | null) {

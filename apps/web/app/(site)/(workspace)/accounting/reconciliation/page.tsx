@@ -16,6 +16,7 @@ import {
 } from "@/core/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { Textarea } from "@/core/components/ui/textarea"
+import { getApiErrorMessage as getErrorMessage } from "@/core/lib/api-error"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import {
 	ModuleMetricCard,
@@ -146,11 +147,6 @@ function getStatusBadgeClass(status: string) {
 		return "bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300"
 	}
 	return "bg-slate-100 dark:bg-muted/65 text-slate-700 dark:text-slate-300"
-}
-
-function getErrorMessage(error: unknown, fallback: string) {
-	if (error instanceof Error && error.message.trim().length > 0) return error.message
-	return fallback
 }
 
 function buildEmptyManualRow(): ManualRowState {

@@ -64,6 +64,7 @@ import {
 	TableRow,
 } from "@/core/components/ui/table"
 import { Textarea } from "@/core/components/ui/textarea"
+import { getApiErrorMessage } from "@/core/lib/api-error"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import {
 	birDocumentTitleForScope,
@@ -4784,9 +4785,9 @@ export default function SalesInvoicePage() {
 										setFormError(
 											"Item saved. Activate it in Products & Services before adding it to an invoice."
 										)
-								} catch {
+								} catch (error) {
 									setFormError(
-										"Item saved, but the catalog could not refresh. Reopen the invoice to load it."
+										`Item saved, but the catalog could not refresh. ${getApiErrorMessage(error, "Reopen the invoice to load it.")}`
 									)
 								}
 							},

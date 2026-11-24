@@ -39,6 +39,7 @@ import {
 	TableRow,
 } from "@/core/components/ui/table"
 import { Textarea } from "@/core/components/ui/textarea"
+import { getApiErrorMessage } from "@/core/lib/api-error"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
 import { EJournalExportButton } from "@/features/e-journal/components/e-journal-export-button"
@@ -173,9 +174,7 @@ function taxLabel(value: string) {
 }
 
 function getErrorMessage(error: unknown) {
-	return error instanceof Error && error.message.trim()
-		? error.message
-		: "Unable to save the source document."
+	return getApiErrorMessage(error, "Unable to save the source document.")
 }
 
 function displayValue(

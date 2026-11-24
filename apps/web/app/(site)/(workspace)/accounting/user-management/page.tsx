@@ -63,6 +63,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/core/components/ui/table"
+import { getApiErrorMessage as getErrorMessage } from "@/core/lib/api-error"
 import { APP_ROLE_OPTIONS, getAppRoleDefaultPosition, getAppRoleLabel } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import type { V1Inputs, V1Outputs } from "@/services/orpc/contract-types"
@@ -181,11 +182,6 @@ function formatDateTime(value: Date | string | null | undefined) {
 		hour: "2-digit",
 		minute: "2-digit",
 	})
-}
-
-function getErrorMessage(error: unknown, fallback: string) {
-	if (error instanceof Error && error.message.trim()) return error.message
-	return fallback
 }
 
 function normalizeAllowedRoutes(routes: readonly string[]): AppRoutePath[] {

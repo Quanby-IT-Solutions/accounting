@@ -24,6 +24,7 @@ import {
 } from "@/core/components/ui/select"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
+import { getApiErrorMessage as getErrorMessage } from "@/core/lib/api-error"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import {
@@ -112,11 +113,6 @@ function formatDate(value: string | null | undefined) {
 		month: "short",
 		day: "2-digit",
 	})
-}
-
-function getErrorMessage(error: unknown, fallback: string) {
-	if (error instanceof Error && error.message.trim().length > 0) return error.message
-	return fallback
 }
 
 function getStatusBadgeClass(status: string) {

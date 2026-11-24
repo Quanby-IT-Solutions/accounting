@@ -33,6 +33,7 @@ function load(path, imports, DateClass = Date) {
 			},
 			require(name) {
 				if (Object.hasOwn(imports, name)) return imports[name]
+				if (name === "@/core/lib/api-error") return load("apps/web/core/lib/api-error.ts", {})
 				if (name === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "Fragment" }
 				if (name === "next/link") return { __esModule: true, default: "Link" }
 				if (
