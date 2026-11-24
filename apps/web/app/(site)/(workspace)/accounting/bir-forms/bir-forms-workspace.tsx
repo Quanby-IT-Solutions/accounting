@@ -1,12 +1,16 @@
 "use client"
 
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react"
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
+import { Delete02Icon, Edit, Eye, TaskDone01Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { toast } from "sonner"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import { Card, CardContent } from "@/core/components/ui/card"
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/core/components/ui/dropdown-menu"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
@@ -21,7 +25,14 @@ import {
 	getBirFormCatalogEntry,
 	type BirFormSlug,
 } from "@/features/accounting-fmis/bir-form-catalog"
-import { use0619EPreviewQuery, use1601EQPreviewQuery, use1604EPreviewQuery } from "@/features/bir-compliance/api/use-bir-compliance"
+import {
+	use0619EPreviewQuery,
+	use1601EQPreviewQuery,
+	use1604EPreviewQuery,
+	useDeleteBirFormMutation,
+	useSetBirFormStatusMutation,
+	useBirFormsQuery,
+} from "@/features/bir-compliance/api/use-bir-compliance"
 import { useBirFormWorkspace } from "@/features/bir-compliance/api/use-bir-form-workspace"
 import {
 	birFormFilingPeriod,
@@ -29,7 +40,14 @@ import {
 } from "@/features/bir-compliance/lib/form-draft"
 
 import { TableSkeletonRows } from "../components/table-skeleton-rows"
+import { useApSupplierInvoicesQuery } from "@/features/accounts-payable/api/use-accounts-payable-ap"
 import { Bir0605FormModal } from "./0605-form-modal"
+import { BirFormConfirmDialog, type BirFormConfirmRequest } from "./bir-form-confirm-dialog"
+import { downloadPdfBlob, printPdfBlob } from "./bir-form-pdf-output"
+import { BirFormRowActions } from "./bir-form-row-actions"
+import { BirFormRowMenu, type BirFormRowMenuState } from "./bir-form-row-menu"
+import { BirFilingReminderStrip } from "./bir-filing-reminder-strip"
+import { Bir0619ENoticeButton } from "./0619-e-notice-button"
 import {
 	calculateTotalAmount,
 	createBlankBir0605Form,
@@ -398,8 +416,31 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	const formMeta = getBirFormCatalogEntry(formSlug)
 	const { persistDraft, persistedRecords, recordsQuery, isSaving, prefillMutation } =
 		useBirFormWorkspace(formMeta.formNo, true)
+	const setBirFormStatus = useSetBirFormStatusMutation()
+	const deleteBirForm = useDeleteBirFormMutation()
 
 	const companyPrefillRequest = useRef(0)
+	// Accounts Payable sends ?month=YYYY-MM when invoices were added to a month
+	// whose 0619-E is already submitted, so land straight in that month.
+	const searchParams = useSearchParams()
+	const router = useRouter()
+	const linkedEwtMonth = formSlug === "0619-e" ? searchParams.get("month") : null
+	const openedEwtMonth = useRef<string | null>(null)
+	useEffect(() => {
+		if (!linkedEwtMonth || !/^\d{4}-(0[1-9]|1[0-2])$/.test(linkedEwtMonth)) return
+		if (openedEwtMonth.current === linkedEwtMonth) return
+		openedEwtMonth.current = linkedEwtMonth
+		const initial = { ...createBlankBir0619EForm(), monthOf: linkedEwtMonth }
+		setForm0619E(initial)
+		setEditing0619ERecordId(null)
+		setPreview0619ESource(BIR_0619_E_TEMPLATE_URL)
+		setPreview0619EError(null)
+		setIs0619EOpen(true)
+		// The linked month always comes from a month whose 0619-E is already
+		// filed, so never prefill it (it is blocked from submission).
+		// Drop the parameter so a reload or close does not reopen the form.
+		router.replace("/accounting/bir-forms/0619-e")
+	}, [linkedEwtMonth, router])
 
 	async function prefillCompany<TData extends object>(
 		initial: TData,
@@ -457,7 +498,8 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		editingId: string | null,
 		templatePath: string,
 		errors: Partial<Record<keyof TData, string>>,
-		close: () => void
+		close: () => void,
+		submit = false
 	) {
 		if (isSaving) return
 		if (hasInvalidDraftFields(data, errors)) {
@@ -495,10 +537,18 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 			...period,
 			formData: structuredClone(data) as Record<string, unknown>,
 			templatePath,
-			status: existing?.status === "generated" ? "generated" : "draft",
+			status: submit
+				? "submitted"
+				: existing?.status === "generated"
+					? "generated"
+					: "draft",
 		})
 		if (!saved) return
-		toast.success(`BIR Form ${formMeta.formNo} draft ${existing ? "updated" : "saved"}.`)
+		toast.success(
+			submit
+				? `BIR Form ${formMeta.formNo} submitted.`
+				: `BIR Form ${formMeta.formNo} draft ${existing ? "updated" : "saved"}.`
+		)
 		close()
 	}
 	const [search, setSearch] = useState("")
@@ -513,9 +563,65 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	const [previewError, setPreviewError] = useState<string | null>(null)
 	const [form0619E, setForm0619E] = useState<Bir0619EFormData>(() => createBlankBir0619EForm())
 	const records0619E: Bir0619ERecord[] = savedRecords("0619-E", createBlankBir0619EForm)
+	function filingMonthLabelMonthly(key: string) {
+		const [year, month] = key.split("-").map(Number)
+		if (!year || !month) return key
+		return new Date(Date.UTC(year, month - 1, 1)).toLocaleString("en-PH", {
+			month: "long",
+			year: "numeric",
+			timeZone: "UTC",
+		})
+	}
+	// Late 0619-E data (invoices dated in a month whose 0619-E is already filed)
+	// so the monthly list can offer an amended filing, mirroring the invoices tab.
+	const monthlyInvoicesQuery = useApSupplierInvoicesQuery(
+		{ search: undefined },
+		formSlug === "0619-e"
+	)
+	const monthlyInvoices = monthlyInvoicesQuery.data ?? []
+	const monthlyEwtFormsQuery = useBirFormsQuery(
+		{ formType: "0619-E" },
+		formSlug === "0619-e" && monthlyInvoices.length > 0
+	)
+	const ewtLateDataMonthsMonthly = useMemo(() => {
+		const submitted = monthlyEwtFormsQuery.data
+		if (!submitted) return []
+		const submittedAtByMonth = new Map<string, number>()
+		for (const record of submitted) {
+			if (record.status !== "submitted") continue
+			const formData = record.formData as { monthOf?: unknown } | null
+			const monthKey = String(formData?.monthOf ?? "").slice(0, 7)
+			if (!/^\d{4}-\d{2}$/.test(monthKey)) continue
+			const submittedAt = Date.parse(record.updatedAt)
+			if (!Number.isFinite(submittedAt)) continue
+			const existing = submittedAtByMonth.get(monthKey)
+			if (existing === undefined || submittedAt > existing) {
+				submittedAtByMonth.set(monthKey, submittedAt)
+			}
+		}
+		const countByMonth = new Map<string, number>()
+		for (const invoice of monthlyInvoices) {
+			const monthKey = String(invoice.invoiceDate ?? "").slice(0, 7)
+			const submittedAt = submittedAtByMonth.get(monthKey)
+			if (submittedAt === undefined) continue
+			const addedAt = Date.parse(invoice.createdAt)
+			if (!Number.isFinite(addedAt) || addedAt <= submittedAt) continue
+			countByMonth.set(monthKey, (countByMonth.get(monthKey) ?? 0) + 1)
+		}
+		return [...countByMonth.entries()]
+			.sort(([left], [right]) => right.localeCompare(left))
+			.map(([key, count]) => ({
+				key,
+				count,
+				label: filingMonthLabelMonthly(key),
+			}))
+	}, [monthlyEwtFormsQuery.data, monthlyInvoices])
 	const [is0619EOpen, setIs0619EOpen] = useState(false)
 	const [editing0619ERecordId, setEditing0619ERecordId] = useState<string | null>(null)
+	const [blocked0619E, setBlocked0619E] = useState<string | null>(null)
 	const [is0619EGenerating, setIs0619EGenerating] = useState(false)
+	const [is0619ESubmitting, setIs0619ESubmitting] = useState(false)
+	const [pendingConfirm, setPendingConfirm] = useState<BirFormConfirmRequest | null>(null)
 	const [template0619EBytes, setTemplate0619EBytes] = useState<ArrayBuffer | null>(null)
 	const [preview0619ESource, setPreview0619ESource] = useState(BIR_0619_E_TEMPLATE_URL)
 	const [preview0619EError, setPreview0619EError] = useState<string | null>(null)
@@ -543,6 +649,16 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	useEffect(() => {
 		const preview = penaltyPreview0619E.data
 		if (!is0619EOpen || !preview) return
+		if (
+			form0619E.amendedForm !== "yes" &&
+			records0619E.some(
+				record =>
+					record.status === "Filed" &&
+					record.data.monthOf === form0619E.monthOf &&
+					String(record.id) !== (editing0619ERecordId ?? "")
+			)
+		)
+			return
 		setForm0619E(current =>
 			applyPreviewAmounts(current, {
 				amendedForm: preview.isAmended ? "yes" : "no",
@@ -557,7 +673,31 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 				statutoryDueDate: preview.statutoryDueDate,
 			})
 		)
-	}, [penaltyPreview0619E.data, is0619EOpen, editing0619ERecordId])
+	}, [penaltyPreview0619E.data, is0619EOpen, editing0619ERecordId, form0619E.monthOf, records0619E])
+
+	// Block creating/submitting a 0619-E for a month that already has a filed
+	// (submitted) return: a duplicate non-amended filing is not allowed.
+	useEffect(() => {
+		if (!is0619EOpen) {
+			setBlocked0619E(null)
+			return
+		}
+		const month = form0619E.monthOf
+		if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+			setBlocked0619E(null)
+			return
+		}
+		const duplicate = records0619E.find(
+			record =>
+				record.status === "Filed" &&
+				record.data.monthOf === month &&
+				String(record.id) !== (editing0619ERecordId ?? "")
+		)
+		const isAmended = form0619E.amendedForm === "yes"
+		setBlocked0619E(
+			duplicate && !isAmended ? "A form already exists for that month." : null
+		)
+	}, [is0619EOpen, form0619E.monthOf, form0619E.amendedForm, records0619E, editing0619ERecordId])
 
 	const [form0619F, setForm0619F] = useState<Bir0619FFormData>(() => createBlankBir0619FForm())
 	const records0619F: Bir0619FRecord[] = savedRecords("0619-F", createBlankBir0619FForm)
@@ -591,6 +731,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	const [template1601EQBytes, setTemplate1601EQBytes] = useState<ArrayBuffer | null>(null)
 	const [preview1601EQSource, setPreview1601EQSource] = useState(BIR_1601_EQ_TEMPLATE_URL)
 	const [preview1601EQError, setPreview1601EQError] = useState<string | null>(null)
+	const [blocked1601EQ, setBlocked1601EQ] = useState<string | null>(null)
 	// Chrome's built-in PDF viewer shows a blank frame for base64 data: URLs
 	// once the document is roughly 1 MB or larger, which happens as soon as
 	// withholding rows spill onto a continuation sheet. Preview through a
@@ -660,27 +801,23 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		)
 	}, [penaltyPreview1601EQ.data, is1601EQOpen])
 
+	// A quarter's remittances come only from submitted monthly 0619-E returns, so
+	// the backend refuses to calculate until those months are filed. That refusal
+	// is the form's standing notice and keeps the return locked: no zero-filled
+	// calculation is ever shown.
 	useEffect(() => {
-		if (!is1601EQOpen || !penaltyPreview1601EQ.error) return
-		toast.error(
+		if (!is1601EQOpen) return
+		if (penaltyPreview1601EQ.data) {
+			setBlocked1601EQ(null)
+			return
+		}
+		if (!penaltyPreview1601EQ.error) return
+		setBlocked1601EQ(
 			penaltyPreview1601EQ.error instanceof Error
 				? penaltyPreview1601EQ.error.message
-				: "Unable to prefill the quarterly remittances."
+				: "File the quarter's monthly 0619-E returns before preparing the 1601-EQ."
 		)
-	}, [is1601EQOpen, penaltyPreview1601EQ.error])
-
-	useEffect(() => {
-		const preview = penaltyPreview1601EQ.data
-		if (!is1601EQOpen || !preview) return
-		const missing = preview.missingMonthlyMonths ?? []
-		if (missing.length > 0) {
-			setPreview1601EQError(
-				`Missing monthly 0619-E filing(s) for month(s) ${missing.join(", ")}. Enter the remittance amounts manually or file the monthly returns first.`
-			)
-		} else {
-			setPreview1601EQError(null)
-		}
-	}, [penaltyPreview1601EQ.data, is1601EQOpen])
+	}, [penaltyPreview1601EQ.data, penaltyPreview1601EQ.error, is1601EQOpen])
 
 	const [form1604C, setForm1604C] = useState<Bir1604CFormData>(() => createBlankBir1604CForm())
 	const records1604C: Bir1604CRecord[] = savedRecords("1604-C", createBlankBir1604CForm)
@@ -698,6 +835,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 	const [template1604EBytes, setTemplate1604EBytes] = useState<ArrayBuffer | null>(null)
 	const [preview1604ESource, setPreview1604ESource] = useState(BIR_1604_E_TEMPLATE_URL)
 	const [preview1604EError, setPreview1604EError] = useState<string | null>(null)
+	const [blocked1604E, setBlocked1604E] = useState<string | null>(null)
 	const previewInput1604E = /^\d{4}$/.test(form1604E.year)
 		? {
 				formType: "1604E" as const,
@@ -706,18 +844,24 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 			}
 		: null
 	const annualPreview1604E = use1604EPreviewQuery(previewInput1604E, is1604EOpen)
+	// The annual return carries all four quarterly 1601-EQ remittances, so the
+	// backend sends no calculation until every quarter is submitted. Until then
+	// this notice holds Schedule 1 locked instead of accepting zeroed amounts.
 	useEffect(() => {
+		if (!is1604EOpen) return
 		const preview = annualPreview1604E.data
-		if (!is1604EOpen || !preview) return
-		setForm1604E(current => applyPreviewRemittances1604E(current, preview.quarterlyRemittances))
-		if (preview.missingQuarters.length > 0) {
-			setPreview1604EError(
-				`Missing saved 1601-EQ filing(s) for quarter(s) ${preview.missingQuarters.join(", ")}. Schedule 1 for those quarters is not auto-filled; enter it manually or file the quarterly returns first.`
-			)
-		} else {
-			setPreview1604EError(null)
+		if (preview) {
+			setForm1604E(current => applyPreviewRemittances1604E(current, preview.quarterlyRemittances))
+			setBlocked1604E(null)
+			return
 		}
-	}, [annualPreview1604E.data, is1604EOpen])
+		if (!annualPreview1604E.error) return
+		setBlocked1604E(
+			annualPreview1604E.error instanceof Error
+				? annualPreview1604E.error.message
+				: "File all four quarterly 1601-EQ returns for the year before preparing the 1604-E."
+		)
+	}, [annualPreview1604E.data, annualPreview1604E.error, is1604EOpen])
 	const [form1604F, setForm1604F] = useState<Bir1604FFormData>(() => createBlankBir1604FForm())
 	const records1604F: Bir1604FRecord[] = savedRecords("1604-F", createBlankBir1604FForm)
 	const [is1604FOpen, setIs1604FOpen] = useState(false)
@@ -1559,6 +1703,35 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		setPreview0619ESource(BIR_0619_E_TEMPLATE_URL)
 		setPreview0619EError(null)
 		setIs0619EOpen(true)
+		const monthBlocked = records0619E.some(
+			record => record.status === "Filed" && record.data.monthOf === initial.monthOf
+		)
+		if (!monthBlocked) void prefillCompany(initial, setForm0619E)
+	}
+
+	function openCreate0619EFormForMonth(monthKey: string) {
+		const initial = createBlankBir0619EForm()
+		initial.monthOf = monthKey
+		setForm0619E(initial)
+		setEditing0619ERecordId(null)
+		setPreview0619ESource(BIR_0619_E_TEMPLATE_URL)
+		setPreview0619EError(null)
+		setIs0619EOpen(true)
+		const monthBlocked = records0619E.some(
+			record => record.status === "Filed" && record.data.monthOf === initial.monthOf
+		)
+		if (!monthBlocked) void prefillCompany(initial, setForm0619E)
+	}
+
+	function openAmended0619EForm(monthKey: string) {
+		const initial = createBlankBir0619EForm()
+		initial.monthOf = monthKey
+		initial.amendedForm = "yes"
+		setForm0619E(initial)
+		setEditing0619ERecordId(null)
+		setPreview0619ESource(BIR_0619_E_TEMPLATE_URL)
+		setPreview0619EError(null)
+		setIs0619EOpen(true)
 		void prefillCompany(initial, setForm0619E)
 	}
 
@@ -1572,6 +1745,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 
 	function close0619EForm(open: boolean) {
 		if (!open) companyPrefillRequest.current += 1
+		if (!open) setBlocked0619E(null)
 		setIs0619EOpen(open)
 		if (!open) {
 			setPreview0619ESource(BIR_0619_E_TEMPLATE_URL)
@@ -1649,6 +1823,79 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		setPreview1601CSource(BIR_1601_C_TEMPLATE_URL)
 		setPreview1601CError(null)
 		setIs1601COpen(true)
+	}
+
+	// Row-level actions work on the saved record only. The mutation's own error toast
+	// reports failures, so a rejection here is swallowed deliberately.
+	async function runPdfAction(
+		prepare: () => Promise<Blob>,
+		fileName: string,
+		mode: "download" | "print"
+	) {
+		try {
+			const blob = await prepare()
+			if (mode === "download") downloadPdfBlob(blob, fileName)
+			else printPdfBlob(blob)
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "Failed to prepare the PDF.", {
+				position: "top-center",
+			})
+		}
+	}
+
+	async function prepare0619EPdf(record: Bir0619ERecord) {
+		if (Object.keys(validateBir0619EForm(record.data)).length > 0)
+			throw new Error("Complete the saved 0619-E fields before generating its PDF.")
+		return pdf0619EBlobFromBytes(
+			await buildFilledBir0619E(record.data, template0619EBytes ?? undefined)
+		)
+	}
+
+	async function prepare1601EQPdf(record: Bir1601EQRecord) {
+		if (Object.keys(validateBir1601EQForm(record.data)).length > 0)
+			throw new Error("Complete the saved 1601-EQ fields before generating its PDF.")
+		return pdf1601EQBlobFromBytes(
+			await buildFilledBir1601EQ(record.data, template1601EQBytes ?? undefined)
+		)
+	}
+
+	async function prepare1604EPdf(record: Bir1604ERecord) {
+		if (Object.keys(validateBir1604EForm(record.data)).length > 0)
+			throw new Error("Complete the saved 1604-E fields before generating its PDF.")
+		return pdf1604EBlobFromBytes(
+			await buildFilledBir1604E(record.data, template1604EBytes ?? undefined)
+		)
+	}
+
+	function confirmSaveAsFinalRecord(record: { id: string; formNo: string }, formNo: string) {
+		setPendingConfirm({
+			title: `Save this ${formNo} as a final record?`,
+			description: `${record.formNo} will be saved as a final record in the system. It becomes read-only afterwards and can only be replaced by deleting it and creating a new one.`,
+			confirmLabel: "Save",
+			run: async () => {
+				try {
+					await setBirFormStatus.mutateAsync({ id: Number(record.id), status: "submitted" })
+				} catch {
+					// Reported by the shared mutation toast.
+				}
+			},
+		})
+	}
+
+	function confirmDeleteFiledRecord(record: { id: string; formNo: string }, formNo: string) {
+		setPendingConfirm({
+			title: "Delete this filed return?",
+			description: `${record.formNo} will be permanently removed and its form number can be reused by a new ${formNo} for that period. This cannot be undone.`,
+			confirmLabel: "Delete",
+			destructive: true,
+			run: async () => {
+				try {
+					await deleteBirForm.mutateAsync({ id: Number(record.id) })
+				} catch {
+					// Reported by the shared mutation toast.
+				}
+			},
+		})
 	}
 
 	function close1601CForm(open: boolean) {
@@ -1951,7 +2198,11 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 		}
 	}
 
-	async function save0619ERecord() {
+		async function save0619ERecord() {
+		if (blocked0619E) {
+			toast.error(blocked0619E, { position: "top-center" })
+			return
+		}
 		await saveCurrentDraft(
 			form0619E,
 			editing0619ERecordId,
@@ -1959,6 +2210,87 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 			validateBir0619EForm(form0619E),
 			() => setIs0619EOpen(false)
 		)
+	}
+
+		function submit0619ERecord() {
+		if (blocked0619E) {
+			toast.error(blocked0619E, { position: "top-center" })
+			return
+		}
+		// A new return must be saved as a draft first; only a saved draft may be submitted.
+		if (!editing0619ERecordId) {
+			toast.error("Save this 0619-E as a draft before submitting it.", {
+				position: "top-center",
+			})
+			return
+		}
+		const recordId = editing0619ERecordId
+		setPendingConfirm({
+			title: "Save this 0619-E as a final record?",
+			description:
+				"This saves the return as a final record in the system. It becomes read-only afterwards and can only be replaced by deleting it and creating a new one.",
+			confirmLabel: "Save",
+			run: async () => {
+				setIs0619ESubmitting(true)
+				try {
+					await saveCurrentDraft(
+						form0619E,
+						recordId,
+						BIR_0619_E_TEMPLATE_URL,
+						validateBir0619EForm(form0619E),
+						() => setIs0619EOpen(false),
+						true
+					)
+				} finally {
+					setIs0619ESubmitting(false)
+				}
+			},
+		})
+	}
+
+	const canEditForm = (status: Bir0619ERecord["status"] | Bir1601CRecord["status"]) =>
+		status === "Draft" || status === "Generated"
+
+	const rowMenuState = (
+		status: Bir0619ERecord["status"] | Bir1601CRecord["status"]
+	): BirFormRowMenuState =>
+		status === "Filed"
+			? "filed"
+			: status === "Draft" || status === "Generated"
+				? "editable"
+				: "readonly"
+
+	// Row-level actions work on the saved record only. The mutation's own error toast
+	// reports failures, so a rejection here is swallowed deliberately.
+	function submitSaved0619E(record: Bir0619ERecord) {
+		setPendingConfirm({
+			title: "Save this 0619-E as a final record?",
+			description: `${record.formNo} will be saved as a final record in the system. It becomes read-only afterwards and can only be replaced by deleting it and creating a new one.`,
+			confirmLabel: "Save",
+			run: async () => {
+				try {
+					await setBirFormStatus.mutateAsync({ id: Number(record.id), status: "submitted" })
+				} catch {
+					// Reported by the shared mutation toast.
+				}
+			},
+		})
+	}
+
+	function deleteSaved0619E(record: Bir0619ERecord) {
+		setPendingConfirm({
+			title: "Delete this filed return?",
+			description: `${record.formNo} will be permanently removed and its form number can be reused by a new 0619-E for that month. This cannot be undone.`,
+			confirmLabel: "Delete",
+			destructive: true,
+			run: async () => {
+				try {
+					await deleteBirForm.mutateAsync({ id: Number(record.id) })
+				} catch {
+					// Reported by the shared mutation toast.
+				}
+			},
+		})
 	}
 
 	async function downloadFilled0619EPdf() {
@@ -2588,6 +2920,15 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 			}
 		>
 			<div className="space-y-4">
+				{formSlug === "0619-e" ? (
+					<Bir0619ENoticeButton
+						amendedMonths={ewtLateDataMonthsMonthly}
+						onOpenAmended={openAmended0619EForm}
+						onOpenPeriod={openCreate0619EFormForMonth}
+					/>
+				) : (
+					<BirFilingReminderStrip formType={formMeta.formNo} />
+				)}
 				{recordsQuery.isError ? (
 					<div
 						role="alert"
@@ -2825,14 +3166,20 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 												</Badge>
 											</td>
 											<td className="px-4 py-4 text-right align-top">
-												<Button
-													type="button"
-													variant="outline"
-													size="sm"
-													onClick={() => openEdit0619EForm(record)}
-												>
-													Open Form
-												</Button>
+												<BirFormRowMenu
+													formNumber={record.formNo}
+													state={rowMenuState(record.status)}
+													busy={setBirFormStatus.isPending || deleteBirForm.isPending}
+													onOpen={() => openEdit0619EForm(record)}
+													onSaveFinal={() => void submitSaved0619E(record)}
+													onPrint={() =>
+														void runPdfAction(() => prepare0619EPdf(record), `${record.formNo}.pdf`, "print")
+													}
+													onDownload={() =>
+														void runPdfAction(() => prepare0619EPdf(record), `${record.formNo}.pdf`, "download")
+													}
+													onDelete={() => void deleteSaved0619E(record)}
+												/>
 											</td>
 										</tr>
 									))}
@@ -2941,14 +3288,48 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 												</Badge>
 											</td>
 											<td className="px-4 py-4 text-right align-top">
-												<Button
-													type="button"
-													variant="outline"
-													size="sm"
-													onClick={() => openEdit1601CForm(record)}
+												<BirFormRowActions
+													formNumber={record.formNo}
+													disabled={setBirFormStatus.isPending || deleteBirForm.isPending}
 												>
-													Open Form
-												</Button>
+													<DropdownMenuItem onClick={() => openEdit1601CForm(record)}>
+														<HugeiconsIcon
+															icon={canEditForm(record.status) ? Edit : Eye}
+															className="mr-2 h-4 w-4"
+															aria-hidden="true"
+														/>
+														{canEditForm(record.status) ? "Edit Form" : "Open Form"}
+													</DropdownMenuItem>
+													{canEditForm(record.status) && (
+														<DropdownMenuItem
+															onClick={() => confirmSaveAsFinalRecord(record, "1601-C")}
+														>
+															<HugeiconsIcon
+																icon={TaskDone01Icon}
+																className="mr-2 h-4 w-4"
+																aria-hidden="true"
+															/>
+															Save as final record
+														</DropdownMenuItem>
+													)}
+													{record.status === "Filed" && (
+														<>
+															<DropdownMenuSeparator />
+															<DropdownMenuItem
+																variant="destructive"
+																disabled={deleteBirForm.isPending}
+																onClick={() => confirmDeleteFiledRecord(record, "1601-C")}
+															>
+																<HugeiconsIcon
+																	icon={Delete02Icon}
+																	className="mr-2 h-4 w-4"
+																	aria-hidden="true"
+																/>
+																Delete
+															</DropdownMenuItem>
+														</>
+													)}
+												</BirFormRowActions>
 											</td>
 										</tr>
 									))}
@@ -2999,14 +3380,20 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 												</Badge>
 											</td>
 											<td className="px-4 py-4 text-right align-top">
-												<Button
-													type="button"
-													variant="outline"
-													size="sm"
-													onClick={() => openEdit1601EQForm(record)}
-												>
-													Open Form
-												</Button>
+												<BirFormRowMenu
+													formNumber={record.formNo}
+													state={rowMenuState(record.status)}
+													busy={setBirFormStatus.isPending || deleteBirForm.isPending}
+													onOpen={() => openEdit1601EQForm(record)}
+													onSaveFinal={() => confirmSaveAsFinalRecord(record, "1601-EQ")}
+													onPrint={() =>
+														void runPdfAction(() => prepare1601EQPdf(record), `${record.formNo}.pdf`, "print")
+													}
+													onDownload={() =>
+														void runPdfAction(() => prepare1601EQPdf(record), `${record.formNo}.pdf`, "download")
+													}
+													onDelete={() => confirmDeleteFiledRecord(record, "1601-EQ")}
+												/>
 											</td>
 										</tr>
 									))}
@@ -3115,14 +3502,20 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 												</Badge>
 											</td>
 											<td className="px-4 py-4 text-right align-top">
-												<Button
-													type="button"
-													variant="outline"
-													size="sm"
-													onClick={() => openEdit1604EForm(record)}
-												>
-													Open Form
-												</Button>
+												<BirFormRowMenu
+													formNumber={record.formNo}
+													state={rowMenuState(record.status)}
+													busy={setBirFormStatus.isPending || deleteBirForm.isPending}
+													onOpen={() => openEdit1604EForm(record)}
+													onSaveFinal={() => confirmSaveAsFinalRecord(record, "1604-E")}
+													onPrint={() =>
+														void runPdfAction(() => prepare1604EPdf(record), `${record.formNo}.pdf`, "print")
+													}
+													onDownload={() =>
+														void runPdfAction(() => prepare1604EPdf(record), `${record.formNo}.pdf`, "download")
+													}
+													onDelete={() => confirmDeleteFiledRecord(record, "1604-E")}
+												/>
 											</td>
 										</tr>
 									))}
@@ -3523,14 +3916,48 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 												</Badge>
 											</td>
 											<td className="px-4 py-4 text-right align-top">
-												<Button
-													type="button"
-													variant="outline"
-													size="sm"
-													onClick={() => openEdit1702QForm(record)}
+												<BirFormRowActions
+													formNumber={record.formNo}
+													disabled={setBirFormStatus.isPending || deleteBirForm.isPending}
 												>
-													Open Form
-												</Button>
+													<DropdownMenuItem onClick={() => openEdit1702QForm(record)}>
+														<HugeiconsIcon
+															icon={canEditForm(record.status) ? Edit : Eye}
+															className="mr-2 h-4 w-4"
+															aria-hidden="true"
+														/>
+														{canEditForm(record.status) ? "Edit Form" : "Open Form"}
+													</DropdownMenuItem>
+													{canEditForm(record.status) && (
+														<DropdownMenuItem
+															onClick={() => confirmSaveAsFinalRecord(record, "1702Q")}
+														>
+															<HugeiconsIcon
+																icon={TaskDone01Icon}
+																className="mr-2 h-4 w-4"
+																aria-hidden="true"
+															/>
+															Save as final record
+														</DropdownMenuItem>
+													)}
+													{record.status === "Filed" && (
+														<>
+															<DropdownMenuSeparator />
+															<DropdownMenuItem
+																variant="destructive"
+																disabled={deleteBirForm.isPending}
+																onClick={() => confirmDeleteFiledRecord(record, "1702Q")}
+															>
+																<HugeiconsIcon
+																	icon={Delete02Icon}
+																	className="mr-2 h-4 w-4"
+																	aria-hidden="true"
+																/>
+																Delete
+															</DropdownMenuItem>
+														</>
+													)}
+												</BirFormRowActions>
 											</td>
 										</tr>
 									))}
@@ -3569,9 +3996,11 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					onFormChange={setForm0619E}
 					onOpenChange={close0619EForm}
 					onSave={save0619ERecord}
+					onSubmit={submit0619ERecord}
 					onDownload={() => void downloadFilled0619EPdf()}
 					isGenerating={is0619EGenerating}
 					isSaving={isSaving}
+					isSubmitting={is0619ESubmitting}
 					readOnly={Boolean(
 						editing0619ERecordId &&
 						!persistedRecords.some(
@@ -3580,9 +4009,10 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 								["draft", "generated"].includes(record.status)
 						)
 					)}
-					previewSource={preview0619ESource}
-					previewError={preview0619EError}
-				/>
+									previewSource={preview0619ESource}
+				previewError={preview0619EError}
+				blockedReason={blocked0619E}
+			/>
 				<Bir0619FFormModal
 					open={is0619FOpen}
 					editing={Boolean(editing0619FRecordId)}
@@ -3666,6 +4096,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					)}
 					previewSource={preview1601EQSource}
 					previewError={preview1601EQError}
+					blockedReason={blocked1601EQ}
 				/>
 				<Bir1604CFormModal
 					open={is1604COpen}
@@ -3709,6 +4140,7 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					)}
 					previewSource={preview1604ESource}
 					previewError={preview1604EError}
+					blockedReason={blocked1604E}
 				/>
 				<Bir1604FFormModal
 					open={is1604FOpen}
@@ -3860,6 +4292,10 @@ export function BirFormsWorkspace({ formSlug }: { formSlug: SharedBirFormSlug })
 					)}
 					previewSource={preview1702QSource}
 					previewError={preview1702QError}
+				/>
+				<BirFormConfirmDialog
+					request={pendingConfirm}
+					onClose={() => setPendingConfirm(null)}
 				/>
 			</div>
 		</PsmsModulePage>

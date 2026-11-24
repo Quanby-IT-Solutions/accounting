@@ -10,6 +10,8 @@ import {
 export const ADJUSTMENT_VERSION = "ph-2025-2027-local-2026-11-06-v4"
 export const EFPS_GROUPS = ["A", "B", "C", "D", "E"] as const
 export type AdjustedDeadlineInput = BirDeadlineInput & {
+	/** Optional holiday dates (YYYY-MM-DD) used as the default source; falls back to the built-in calendar when omitted. */
+	nationalHolidays?: string[]
 	efpsGroup?: (typeof EFPS_GROUPS)[number]
 	/** Explicit preview location; never grants access or changes company registration. */
 	locality?: LocalHolidayScope
@@ -291,20 +293,25 @@ export function nextNationalBusinessDay(
 	value: string,
 	appliesTo: "filing" | "payment",
 	adjustments: DeadlineAdjustment[],
-	locality?: LocalHolidayScope
+	locality?: LocalHolidayScope,
+	holidays?: readonly string[]
 ): string | null {
 	if (locality !== undefined && !isLocalHolidayScope(locality))
 		throw new Error("Select a supported local holiday scope.")
 	if (!isFilingDate(value)) throw new Error("Enter a valid deadline date.")
 	let current = value
 	for (let count = 0; count < 31; count++) {
-		if (![2025, 2026, 2027].includes(Number(current.slice(0, 4)))) return null
-		const calendar = current.startsWith("2025-")
-			? NATIONAL_HOLIDAYS_2025
-			: current.startsWith("2026-")
-				? NATIONAL_HOLIDAYS_2026
-				: NATIONAL_HOLIDAYS_2027
-		const holiday = calendar.find(row => row[0] === current) ?? localHoliday(current, locality)
+		if (!holidays && ![2025, 2026, 2027].includes(Number(current.slice(0, 4)))) return null
+		const holiday = holidays?.includes(current)
+			? ([current, "Public holiday (Nager.Date)", "https://nagerholidays.com"] as const)
+			: holidays
+				? localHoliday(current, locality)
+				: (current.startsWith("2025-")
+						? NATIONAL_HOLIDAYS_2025
+						: current.startsWith("2026-")
+							? NATIONAL_HOLIDAYS_2026
+							: NATIONAL_HOLIDAYS_2027
+				  ).find(row => row[0] === current) ?? localHoliday(current, locality)
 		const weekday = new Date(`${current}T00:00:00Z`).getUTCDay()
 		if (!holiday && weekday !== 0 && weekday !== 6) return current
 		const next = nextDay(current)
@@ -488,7 +495,7 @@ export function calculateAdjustedBirDeadline(
 					)
 			}
 		}
-		let rolled = nextNationalBusinessDay(current, appliesTo, out.adjustments, input.locality)
+		let rolled = nextNationalBusinessDay(current, appliesTo, out.adjustments, input.locality, input.nationalHolidays)
 		if (!rolled) {
 			unknownReasons.add(
 				"Holiday data is loaded for 2025-2027 only; no adjusted date is assigned outside those years."
@@ -509,7 +516,7 @@ export function calculateAdjustedBirDeadline(
 				RMC115,
 				appliesTo
 			)
-			rolled = nextNationalBusinessDay(rolled, appliesTo, out.adjustments, input.locality)
+			rolled = nextNationalBusinessDay(rolled, appliesTo, out.adjustments, input.locality, input.nationalHolidays)
 		}
 		return rolled
 	}

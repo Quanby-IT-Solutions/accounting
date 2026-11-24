@@ -63,6 +63,9 @@ type Props = {
 	quarterlyRemittances?: QuarterlyRemittance1604E[]
 	previewSource: string
 	previewError: string | null
+	// Set when the backend refuses to calculate the year because a quarterly
+	// 1601-EQ is not submitted yet; shown inline and locks the return.
+	blockedReason?: string | null
 }
 
 type TextControlProps = {
@@ -192,6 +195,7 @@ export function Bir1604EFormModal({
 	quarterlyRemittances,
 	previewSource,
 	previewError,
+	blockedReason,
 }: Props) {
 	const [fullscreen, setFullscreen] = useState(false)
 	const initialFocusRef = useRef<HTMLSpanElement>(null)
@@ -422,12 +426,20 @@ export function Bir1604EFormModal({
 								</CardHeader>
 								<CardContent className="space-y-6">
 									<BirValidationSummary data={form} errors={errors} />
+									{blockedReason ? (
+										<div
+											role="alert"
+											className="border-destructive/30 bg-destructive/10 text-destructive rounded-lg border p-3 text-sm"
+										>
+											{blockedReason}
+										</div>
+									) : null}
 									{readOnly ? (
 										<p role="status" className="text-muted-foreground text-sm">
 											This saved return is read-only.
 										</p>
 									) : null}
-									<LockedContext.Provider value={!yearValid}>
+									<LockedContext.Provider value={!yearValid || Boolean(blockedReason)}>
 									<fieldset disabled={readOnly || isSaving} className="min-w-0 space-y-6">
 																					<Section title="Return Details">
 												<div className="rounded-lg border-2 border-primary/40 bg-primary/5 p-4 mb-6 space-y-3">

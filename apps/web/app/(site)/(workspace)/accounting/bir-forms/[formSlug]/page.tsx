@@ -68,6 +68,13 @@ function renderWorkspace(formSlug: BirFormSlug, initialReportRunId?: number) {
 	if (formSlug === "1702-mx") return <Bir1702MxWorkspace />
 	if (formSlug === "1702-rt") return <Bir1702RtWorkspace />
 	if (formSlug === "2000-dst") return <Bir2000DstWorkspace />
+	if (formSlug === "0619-e") {
+		return (
+			<Suspense fallback={<WorkspacePageSkeleton pathname="/accounting/bir-forms/0619-e" />}>
+				<BirFormsWorkspace formSlug={formSlug} />
+			</Suspense>
+		)
+	}
 	if (formSlug === "0605") {
 		return (
 			<Suspense fallback={<WorkspacePageSkeleton pathname="/accounting/bir-forms/0605" />}>
@@ -79,5 +86,11 @@ function renderWorkspace(formSlug: BirFormSlug, initialReportRunId?: number) {
 	if (formSlug === "2551q") return <Bir2551QWorkspace initialReportRunId={initialReportRunId} />
 	if (formSlug === "1701q") return <Bir1701QWorkspace />
 
-	return <BirFormsWorkspace formSlug={formSlug} />
+	return (
+		<Suspense
+			fallback={<WorkspacePageSkeleton pathname={`/accounting/bir-forms/${formSlug}`} />}
+		>
+			<BirFormsWorkspace formSlug={formSlug} />
+		</Suspense>
+	)
 }

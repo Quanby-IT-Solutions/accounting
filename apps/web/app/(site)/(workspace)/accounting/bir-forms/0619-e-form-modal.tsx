@@ -46,13 +46,16 @@ type Bir0619EFormModalProps = {
 	onFormChange: (form: Bir0619EFormData) => void
 	onOpenChange: (open: boolean) => void
 	onSave: () => void
+	onSubmit: () => void
 	onDownload: () => void
 	isGenerating: boolean
 	isSaving?: boolean
+	isSubmitting?: boolean
 	readOnly?: boolean
 	inputsLocked?: boolean
-	previewSource: string
+		previewSource: string
 	previewError: string | null
+	blockedReason?: string | null
 }
 
 type TextControlProps = {
@@ -243,13 +246,16 @@ export function Bir0619EFormModal({
 	onFormChange,
 	onOpenChange,
 	onSave,
+	onSubmit,
 	onDownload,
 	isGenerating,
 	isSaving = false,
+	isSubmitting = false,
 	readOnly = false,
 	inputsLocked = false,
 	previewSource,
 	previewError,
+	blockedReason,
 }: Bir0619EFormModalProps) {
 	const [fullscreen, setFullscreen] = useState(false)
 	const initialFocusRef = useRef<HTMLSpanElement>(null)
@@ -295,7 +301,7 @@ export function Bir0619EFormModal({
 			<Dialog
 				open={open}
 				onOpenChange={nextOpen => {
-					if (isSaving) return
+					if (isSaving || isSubmitting) return
 					if (!nextOpen) setFullscreen(false)
 					onOpenChange(nextOpen)
 				}}
@@ -330,13 +336,24 @@ export function Bir0619EFormModal({
 									<div className="sticky top-0 z-10 -mx-6 -mt-6 mb-4 border-b bg-background/95 px-6 py-3">
 										<BirValidationSummary data={form} errors={errors} />
 									</div>
+																		{blockedReason ? (
+										<div
+											role="alert"
+											className="border-destructive/30 bg-destructive/10 text-destructive rounded-lg border p-3 text-sm"
+										>
+											{blockedReason}
+										</div>
+									) : null}
 									{readOnly ? (
 										<p role="status" className="text-muted-foreground text-sm">
 											This saved return is read-only.
 										</p>
 									) : null}
-									<LockedContext.Provider value={inputsLocked || !monthValid}>
-										<fieldset disabled={readOnly || isSaving} className="min-w-0 space-y-6">
+									<LockedContext.Provider value={inputsLocked || !monthValid || Boolean(blockedReason)}>
+										<fieldset
+											disabled={readOnly || isSaving || isSubmitting}
+											className="min-w-0 space-y-6"
+										>
 											<Section
 												title="Return Details"
 												description="Period and amendment answers for this monthly remittance."
@@ -367,7 +384,7 @@ export function Bir0619EFormModal({
 															value={form.dueDate}
 															onChange={value => setField("dueDate", value)}
 															ignoreLock
-															disabled={!monthValid}
+																														disabled={!monthValid || Boolean(blockedReason)}
 															helperText="Statutory due date; editable if needed."
 															error={errors.dueDate}
 														/>
@@ -872,7 +889,7 @@ export function Bir0619EFormModal({
 														</Label>
 														<Textarea
 															id="bir-0619-e-machine-validation"
-															disabled={inputsLocked || !monthValid}
+																														disabled={inputsLocked || !monthValid || Boolean(blockedReason)}
 															value={form.machineValidationDetails}
 															onChange={event =>
 																setField("machineValidationDetails", event.target.value.slice(0, 500))
@@ -947,19 +964,33 @@ export function Bir0619EFormModal({
 							type="button"
 							variant="outline"
 							onClick={() => onOpenChange(false)}
-							disabled={isSaving}
+							disabled={isSaving || isSubmitting}
 						>
 							Cancel
 						</Button>
 						<Button
 							type="button"
 							variant="secondary"
-							onClick={onSave}
-							disabled={isSaving || readOnly}
+														onClick={onSave}
+							disabled={isSaving || isSubmitting || readOnly || Boolean(blockedReason)}
 						>
-							{isSaving ? "Saving…" : "Save Draft"}
+							{isSaving && !isSubmitting ? "Saving…" : "Save Draft"}
 						</Button>
-						<Button type="button" onClick={onDownload} disabled={isGenerating || isSaving}>
+						{/* Submission exists only for a form that is already saved as a draft. */}
+						{editing ? (
+							<Button
+								type="button"
+																onClick={onSubmit}
+								disabled={isSaving || isSubmitting || readOnly || Boolean(blockedReason)}
+							>
+								{isSubmitting ? "Submitting…" : "Submit"}
+							</Button>
+						) : null}
+						<Button
+							type="button"
+							onClick={onDownload}
+							disabled={isGenerating || isSaving || isSubmitting}
+						>
 							{isGenerating ? "Filling PDF..." : "Fill & Download PDF"}
 						</Button>
 					</DialogFooter>

@@ -10,6 +10,7 @@ import { OverrideDeleteButton } from "@/core/components/accounting/override-dele
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
+import { Checkbox } from "@/core/components/ui/checkbox"
 import {
 	Dialog,
 	DialogContent,
@@ -56,6 +57,7 @@ import {
 	createSupplierInvoiceAttachmentUploader,
 	validateSupplierInvoiceFile,
 } from "@/features/accounts-payable/lib/supplier-invoice-attachment"
+import { useBirFormsQuery } from "@/features/bir-compliance/api/use-bir-compliance"
 import { ModuleLoadingSkeleton } from "@/features/gam/components/module-loading-skeleton"
 import { useSuppliersQuery } from "@/features/gam/suppliers/api/use-suppliers"
 import {
@@ -90,6 +92,16 @@ function formatCurrency(value: string | number | undefined) {
 	const amount = typeof value === "number" ? value : parseNumeric(value)
 	return `PHP ${amount.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
+function filingMonthLabel(key: string) {
+	const [year, month] = key.split("-").map(Number)
+	if (!year || !month) return key
+	return new Date(Date.UTC(year, month - 1, 1)).toLocaleString("en-PH", {
+		month: "long",
+		year: "numeric",
+		timeZone: "UTC",
+	})
+}
+
 function chip(status: string) {
 	const s = status.toLowerCase()
 	if (["approved", "posted", "paid", "closed"].includes(s))
@@ -198,6 +210,7 @@ export default function PurchaseDocumentsWorkspace({
 	)
 	const [formError, setFormError] = useState<string | null>(null)
 	const [invForm, setInvForm] = useState<InvForm>(EMPTY_INV)
+	const [ewtLateDataAcknowledged, setEwtLateDataAcknowledged] = useState(false)
 	const isHistoricalInvoice = !isPurchaseOrder && invForm.historicalRecord
 	const [paymentMethod, setPaymentMethod] = useState<
 		"cash" | "card" | "bank_transfer" | "check" | "ewallet"
@@ -221,6 +234,34 @@ export default function PurchaseDocumentsWorkspace({
 	const [attachmentPreviewUrl, setAttachmentPreviewUrl] = useState<string | null>(null)
 	const [voucherForm, setVoucherForm] = useState<VoucherForm>(EMPTY_VOUCHER)
 	const voucherRequestReference = useRef("")
+
+	// The invoice date decides the EWT month, so the alert follows the chosen date exactly.
+	const invoiceEwtPeriod = (() => {
+		const match = /^(\d{4})-(\d{2})-\d{2}$/.exec(invForm.invoiceDate)
+		if (!match) return null
+		const month = Number(match[2])
+		if (month < 1 || month > 12) return null
+		return { year: Number(match[1]), key: `${match[1]}-${match[2]}` }
+	})()
+	const invoiceEwtMonthKey = invoiceEwtPeriod?.key ?? ""
+	const ewtFormsQuery = useBirFormsQuery(
+		{ formType: "0619-E", filingYear: invoiceEwtPeriod?.year },
+		isFormOpen && !isPurchaseOrder && Boolean(invoiceEwtPeriod)
+	)
+	const submittedEwtMonth = useMemo(() => {
+		if (!invoiceEwtPeriod || !ewtFormsQuery.data) return null
+		const matches = ewtFormsQuery.data.filter(record => {
+			if (record.status !== "submitted") return false
+			const formData = record.formData as { monthOf?: unknown } | null
+			return String(formData?.monthOf ?? "").slice(0, 7) === invoiceEwtPeriod.key
+		})
+		return matches.reduce<(typeof matches)[number] | null>(
+			(latest, record) => (!latest || record.updatedAt > latest.updatedAt ? record : latest),
+			null
+		)
+	}, [ewtFormsQuery.data, invoiceEwtPeriod?.key])
+	useEffect(() => setEwtLateDataAcknowledged(false), [invoiceEwtMonthKey, isHistoricalInvoice])
+	const needsEwtLateDataAcknowledgement = Boolean(submittedEwtMonth) && !ewtLateDataAcknowledged
 
 	const posQuery = useApPurchaseOrdersQuery(
 		isPurchaseOrder
@@ -309,6 +350,42 @@ export default function PurchaseDocumentsWorkspace({
 
 	const pos = posQuery.data ?? []
 	const invoices = invoicesQuery.data ?? []
+	// Invoices dated in a month whose 0619-E is already submitted are late data:
+	// that month's remittance understates the tax withheld until it is amended.
+	const submittedEwtFormsQuery = useBirFormsQuery(
+		{ formType: "0619-E" },
+		!isPurchaseOrder && activeTab === "invoices" && invoices.length > 0
+	)
+	const ewtLateDataMonths = useMemo(() => {
+		const submitted = submittedEwtFormsQuery.data
+		if (!submitted) return []
+		// One 0619-E per month, so the newest submitted copy is the filed one.
+		const submittedAtByMonth = new Map<string, number>()
+		for (const record of submitted) {
+			if (record.status !== "submitted") continue
+			const formData = record.formData as { monthOf?: unknown } | null
+			const monthKey = String(formData?.monthOf ?? "").slice(0, 7)
+			if (!/^\d{4}-\d{2}$/.test(monthKey)) continue
+			const submittedAt = Date.parse(record.updatedAt)
+			if (!Number.isFinite(submittedAt)) continue
+			const existing = submittedAtByMonth.get(monthKey)
+			if (existing === undefined || submittedAt > existing) {
+				submittedAtByMonth.set(monthKey, submittedAt)
+			}
+		}
+		const countByMonth = new Map<string, number>()
+		for (const invoice of invoices) {
+			const monthKey = String(invoice.invoiceDate ?? "").slice(0, 7)
+			const submittedAt = submittedAtByMonth.get(monthKey)
+			if (submittedAt === undefined) continue
+			const addedAt = Date.parse(invoice.createdAt)
+			if (!Number.isFinite(addedAt) || addedAt <= submittedAt) continue
+			countByMonth.set(monthKey, (countByMonth.get(monthKey) ?? 0) + 1)
+		}
+		return [...countByMonth.entries()]
+			.sort(([left], [right]) => right.localeCompare(left))
+			.map(([key, count]) => ({ key, count, label: filingMonthLabel(key) }))
+	}, [submittedEwtFormsQuery.data, invoices])
 	const vouchers = vouchersQuery.data ?? []
 	const suppliers = suppliersQuery.data ?? []
 	const selectedSupplier = suppliers.find(supplier => String(supplier.id) === invForm.supplierId)
@@ -438,6 +515,12 @@ export default function PurchaseDocumentsWorkspace({
 	async function handleCreateInvoice() {
 		if (invoiceSubmission.current || !canWrite) return
 		setFormError(null)
+		if (!isPurchaseOrder && needsEwtLateDataAcknowledgement) {
+			setFormError(
+				`Acknowledge that this invoice is late data for ${filingMonthLabel(invoiceEwtMonthKey)} before saving.`
+			)
+			return
+		}
 		if (ocrTotalsMismatch) {
 			setFormError("Match the invoice total and tax to the source document before saving.")
 			return
@@ -573,6 +656,7 @@ export default function PurchaseDocumentsWorkspace({
 			}
 			setIsFormOpen(false)
 			setInvForm(EMPTY_INV)
+			setEwtLateDataAcknowledged(false)
 			setSupplierInvoiceFile(null)
 			setPaymentProofFile(null)
 			setPaymentReference("")
@@ -972,7 +1056,48 @@ export default function PurchaseDocumentsWorkspace({
 						) : null}
 
 						{activeTab === "invoices" ? (
-							<div className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs">
+							<div className="min-w-0 space-y-4">
+								{ewtLateDataMonths.length > 0 ? (
+									<div
+										role="status"
+										className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
+									>
+										<p className="font-medium">
+											Invoices added after a 0619-E was submitted
+										</p>
+										<p className="mt-1 text-xs">
+											The 0619-E for these months is already filed, so the
+											remittance it reported is short of this late data until it
+											is amended.
+										</p>
+										<ul className="mt-2 space-y-2">
+											{ewtLateDataMonths.map(month => (
+												<li
+													key={month.key}
+													className="flex flex-wrap items-center justify-between gap-2"
+												>
+													<span>
+														{month.count} invoice{month.count === 1 ? "" : "s"} dated{" "}
+														{month.label}
+													</span>
+													<Button
+														type="button"
+														size="sm"
+														variant="outline"
+														onClick={() =>
+															router.push(
+																`/accounting/bir-forms/0619-e?month=${month.key}`
+															)
+														}
+													>
+														Open 0619-E for {month.label}
+													</Button>
+												</li>
+											))}
+										</ul>
+									</div>
+								) : null}
+								<div className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs">
 								<RecordTableViewport label="Purchase invoices" sizing="natural" stackOnSmallScreens>
 									<table role="table" className="w-full text-sm">
 										<colgroup>
@@ -1091,6 +1216,7 @@ export default function PurchaseDocumentsWorkspace({
 								<div className="px-4 pb-3">
 									<RecordPagination {...invoicePagination} itemLabel="purchase invoices" />
 								</div>
+							</div>
 							</div>
 						) : null}
 
@@ -1422,6 +1548,35 @@ export default function PurchaseDocumentsWorkspace({
 											}
 										/>
 									</div>
+
+									{!isPurchaseOrder && submittedEwtMonth && invoiceEwtPeriod ? (
+										<div className="space-y-3 md:col-span-2">
+											<div
+												role="status"
+												className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300"
+											>
+												<p className="font-medium">
+													{filingMonthLabel(invoiceEwtPeriod.key)} already has a submitted 0619-E (
+													{submittedEwtMonth.formNumber}).
+												</p>
+												<p className="mt-1">
+													This invoice falls outside that filed remittance, so that 0619-E will need an
+													amendment. You can still save it now.
+												</p>
+											</div>
+											<label className="flex items-start gap-2 text-xs">
+												<Checkbox
+													checked={ewtLateDataAcknowledged}
+													onCheckedChange={checked => setEwtLateDataAcknowledged(checked === true)}
+													aria-describedby="ewt-late-data-ack"
+												/>
+												<span id="ewt-late-data-ack">
+													I understand this purchase invoice is late data for a month whose 0619-E is
+													already submitted.
+												</span>
+											</label>
+										</div>
+									) : null}
 									{!isPurchaseOrder && !isHistoricalInvoice ? (
 										<div className="space-y-2 md:col-span-2">
 											<Label htmlFor="purchase-order-reference">Purchase order (optional)</Label>
@@ -1893,7 +2048,11 @@ export default function PurchaseDocumentsWorkspace({
 							type="button"
 							onClick={handleCreateInvoice}
 							disabled={
-								!canWrite || createInvoice.isPending || createPo.isPending || isUploadingInvoice
+								!canWrite ||
+								createInvoice.isPending ||
+								createPo.isPending ||
+								isUploadingInvoice ||
+								needsEwtLateDataAcknowledgement
 							}
 						>
 							{isUploadingInvoice

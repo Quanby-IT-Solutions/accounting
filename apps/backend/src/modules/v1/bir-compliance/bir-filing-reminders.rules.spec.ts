@@ -142,7 +142,7 @@ describe("BIR filing reminder rules", () => {
 	it("keeps a period open only while its return is voided or absent", () => {
 		expect(reminderStateForRecord(undefined)).toBe("open")
 		expect(reminderStateForRecord("voided")).toBe("open")
-		expect(reminderStateForRecord("Draft")).toBe("satisfied")
+		expect(reminderStateForRecord("Draft")).toBe("open")
 		expect(reminderStateForRecord("finalized")).toBe("satisfied")
 	})
 })

@@ -38,6 +38,7 @@ import {
 	birReportRuns,
 	branches,
 	companies,
+	finalWithholdingRemittances,
 	looseleafSourceDocuments,
 	salesDiscounts,
 	salesInvoiceLines,
@@ -1609,6 +1610,48 @@ export class BirComplianceService {
 		return this.getForm(input.id, actorId)
 	}
 
+	async deleteForm(input: { id: number }, actorId: string): Promise<void> {
+		const form = await this.getForm(input.id, actorId)
+		// Only a filed return is deletable. Enforced here rather than only in the row menu
+		// so a direct API call cannot remove a draft that is still work in progress.
+		if (form.status !== "submitted")
+			throw new BadRequestException(
+				"Only a filed return can be deleted. A draft cannot be deleted."
+			)
+		if (form.formType === "2307")
+			throw new BadRequestException(
+				"Delete Form 2307 through its Sales/Purchases certificate workspace so its supporting sources stay consistent."
+			)
+		// Remittances reference the form row directly, so the delete would otherwise fail
+		// with a foreign-key error instead of an explanation.
+		const [remittance] = await this.db
+			.select({ id: finalWithholdingRemittances.id })
+			.from(finalWithholdingRemittances)
+			.where(eq(finalWithholdingRemittances.formId, form.id))
+			.limit(1)
+		if (remittance)
+			throw new BadRequestException(
+				"This return already has recorded remittances. Remove those remittances before deleting it."
+			)
+		// The audit entry is the only trace left once the row is gone.
+		await this.writeAudit(
+			actorId,
+			form.companyId,
+			form.branchId,
+			"delete",
+			"bir_forms",
+			"bir_form_record",
+			String(form.id),
+			`Deleted BIR ${form.formType} return ${form.formNumber}`,
+			{ status: form.status, formNumber: form.formNumber, formType: form.formType }
+		)
+		const [deleted] = await this.db
+			.delete(birFormRecords)
+			.where(and(eq(birFormRecords.id, form.id), eq(birFormRecords.companyId, form.companyId)))
+			.returning({ id: birFormRecords.id })
+		if (!deleted) throw new NotFoundException(`BIR form #${form.id} not found.`)
+	}
+
 	async exportForm(input: FormExportInput, actorId: string) {
 		const form = await this.getForm(input.id, actorId)
 		if (form.formType === "2307") {
@@ -2409,7 +2452,7 @@ export class BirComplianceService {
 		actorId: string,
 		companyId: string,
 		branchId: number | null,
-		action: "create" | "update",
+		action: "create" | "update" | "delete",
 		module: string,
 		entityName: string,
 		entityId: string,

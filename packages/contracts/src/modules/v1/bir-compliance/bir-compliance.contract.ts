@@ -206,6 +206,10 @@ export const birFormsContract = {
 		.route({ method: "POST", path: "/bir-forms/{id}/status", tags: ["BIR Forms"] })
 		.input(SetBirFormStatusSchema)
 		.output(BirFormRecordSchema),
+	delete: oc
+		.route({ method: "DELETE", path: "/bir-forms/{id}", tags: ["BIR Forms"] })
+		.input(BirFormIdSchema)
+		.output(z.void()),
 	export: oc
 		.route({ method: "POST", path: "/bir-forms/{id}/export", tags: ["BIR Forms"] })
 		.input(ExportBirFormSchema)

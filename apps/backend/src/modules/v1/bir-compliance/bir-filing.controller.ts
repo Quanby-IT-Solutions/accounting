@@ -3,6 +3,7 @@ import {
 	Controller,
 	Get,
 	Header,
+	Post,
 	Query,
 	UnauthorizedException,
 } from "@nestjs/common"
@@ -14,13 +15,18 @@ import {
 	type AdjustedDeadlineInput,
 } from "@repo/contracts/bir-deadline-adjustments"
 
+import { assertPlatformAdministrator, requireCompanyActor } from "@/common/security/actor-policy"
 import { RequireAnyPage } from "@/common/security/require-any-page"
 
 import { BirComplianceService } from "./bir-compliance.service"
+import { BirFilingReminderService } from "./bir-filing-reminder.service"
 
 @Controller({ path: "bir-filing", version: "1" })
 export class BirFilingController {
-	constructor(private readonly service: BirComplianceService) {}
+	constructor(
+		private readonly service: BirComplianceService,
+		private readonly remindersService: BirFilingReminderService,
+	) {}
 	@Get("deadline")
 	@Header("Cache-Control", "private, no-store")
 	@RequireAnyPage("/accounting/bir-forms")
@@ -61,5 +67,24 @@ export class BirFilingController {
 			},
 			session.user.id
 		)
+	}
+
+	/** Company-scoped filing reminders for the BIR Forms due-soon notice. */
+	@Get("reminders")
+	@Header("Cache-Control", "private, no-store")
+	@RequireAnyPage("/accounting/bir-forms")
+	async reminders(@Session() session: UserSession) {
+		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
+		const actor = await requireCompanyActor(session.user.id)
+		return this.remindersService.listForCompany(actor.companyId)
+	}
+
+	/** Manual evaluation, restricted to platform administrators so it is safe to retry. */
+	@Post("reminders/run")
+	@Header("Cache-Control", "private, no-store")
+	async runReminders(@Session() session: UserSession) {
+		if (!session?.user?.id) throw new UnauthorizedException("Authentication required.")
+		await assertPlatformAdministrator(session.user.id)
+		return this.remindersService.runHourlyEvaluation()
 	}
 }

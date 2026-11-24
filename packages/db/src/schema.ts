@@ -3632,6 +3632,33 @@ export const reconciliationAuditEvents = createTable(
 )
 
 // ============================================================================
+// NAGER HOLIDAYS CACHE
+// ============================================================================
+
+export const nagerHolidaysCache = createTable(
+	"nager_holidays_cache",
+	t => ({
+		country: t.text("country").notNull(),
+		year: t.integer("year").notNull(),
+		dates: t
+			.jsonb("dates")
+			.$type<string[]>()
+			.notNull()
+			.default(sql`'[]'::jsonb`),
+		fetchedAt: t
+			.timestamp("fetched_at", { mode: "date" })
+			.notNull()
+			.defaultNow(),
+		createdAt: t.timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+		updatedAt: t.timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+	}),
+	t => [
+		primaryKey({ columns: [t.country, t.year], name: "nager_holidays_cache_pk" }),
+		index("nager_holidays_cache_fetched_idx").on(t.fetchedAt),
+	]
+)
+
+// ============================================================================
 // RELATIONS
 // ============================================================================
 

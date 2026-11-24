@@ -191,6 +191,15 @@ export function usePrefillBirFormMutation(silent = false) {
 	return useMutation(orpc.birForms.prefill.mutationOptions({ meta: { toast: { silent } } }))
 }
 
+export function useDeleteBirFormMutation() {
+	const client = useQueryClient()
+	return useMutation(
+		orpc.birForms.delete.mutationOptions({
+			onSuccess: () => client.invalidateQueries({ queryKey: orpc.birForms.key() }),
+		})
+	)
+}
+
 export function useSetBirFormStatusMutation() {
 	const client = useQueryClient()
 	return useMutation(

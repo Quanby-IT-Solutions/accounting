@@ -266,6 +266,14 @@ export class BirComplianceController {
 		)
 	}
 
+	@Implement(v1.birForms.delete)
+	@RequireAnyPage("/accounting/bir-forms")
+	async deleteForm(@Session() session: UserSession) {
+		return implement(v1.birForms.delete).handler(({ input }) =>
+			this.run(() => this.service.deleteForm(input, session.user.id))
+		)
+	}
+
 	@Implement(v1.birForms.export)
 	@RequireAnyPage("/accounting/bir-forms")
 	async exportForm(@Session() session: UserSession) {

@@ -8,6 +8,7 @@ import { createDBClient } from "@repo/db/client"
 import { apSupplierInvoiceLines, apSupplierInvoices, birFormRecords, companies, ewtReturns } from "@repo/db/schema"
 
 import { philippineDateOnly } from "@/common/dates/philippine-business-date"
+import { NagerHolidaysService } from "./nager-holidays.service"
 import { requireCompanyActor } from "@/common/security/actor-policy"
 import { cents, centsMoney, decimalUnits, roundDivide } from "./bir-compliance.rules"
 
@@ -63,6 +64,7 @@ type EwtDetail = {
 @Injectable()
 export class EwtService {
 	private readonly db = createDBClient()
+	constructor(private readonly nagerHolidays?: NagerHolidaysService) {}
 
 	/**
 	 * Main preview entry point.
@@ -172,7 +174,7 @@ export class EwtService {
 		// the following month, adjusted for weekends, holidays and extensions) has
 		// passed. Filing on the due date itself is on time. When late, a compromise
 		// penalty is computed on top of the normal withholding calculation.
-		const statutoryDueDate = this.get0619EFilingDueDate(input, period)
+				const statutoryDueDate = await this.get0619EFilingDueDate(input, period)
 		// The "as of" date drives lateness and interest. The 0619-E due-date field
 		// is the statutory deadline shown on the form, not the filing date, so the
 		// entered value only gates whether the period is valid for calculation.
@@ -278,13 +280,15 @@ export class EwtService {
 					eq(birFormRecords.formType, "1601-EQ"),
 					sql`${birFormRecords.formData}->>'year' = ${yearStr}`,
 					sql`${birFormRecords.formData}->>'quarter' = ${quarterStr}`,
-					sql`lower(trim(${birFormRecords.status}::text)) <> 'voided'`
+					// Only an actually submitted/filed quarterly return counts as a
+					// prior filing; a draft is work in progress, not an amendment.
+					sql`lower(trim(${birFormRecords.status}::text)) in ('submitted', 'filed')`
 				)
 			)
 			.orderBy(desc(birFormRecords.updatedAt))
 			.limit(1)
 
-		const statutoryDueDate = this.get1601EQFilingDueDate(input, period)
+				const statutoryDueDate = await this.get1601EQFilingDueDate(input, period)
 
 		// The due date is the statutory deadline for this quarter; lateness is
 		// determined by today's date, not by anything the user types.
@@ -335,9 +339,9 @@ export class EwtService {
 				and(
 					eq(birFormRecords.companyId, companyId),
 					eq(birFormRecords.formType, "0619-E"),
-					// Drafts are included so the quarterly form can prefill from work in
-					// progress; filed records still win when a month has both.
-					sql`lower(trim(${birFormRecords.status}::text)) <> 'voided'`
+					// Only submitted/filed monthly returns count as remittances for the
+					// quarterly calculation; drafts are work in progress, not payments.
+					sql`lower(trim(${birFormRecords.status}::text)) in ('submitted', 'filed')`
 				)
 			)
 			.orderBy(desc(birFormRecords.updatedAt))
@@ -349,25 +353,17 @@ export class EwtService {
 			return typeof mo === "string" && monthSet.has(mo)
 		})
 
-		// Pick the most advanced record per month (filed > submitted > generated >
-		// draft), then the latest one when two records share a status.
-		const statusRank = (status: unknown) => {
-			const value = typeof status === "string" ? status.trim().toLowerCase() : ""
-			if (value === "filed") return 4
-			if (value === "submitted") return 3
-			if (value === "generated") return 2
-			if (value === "draft") return 1
-			return 0
-		}
+		// The query already keeps only submitted/filed returns and orders them by
+		// updatedAt descending, so the first record seen for a month is that
+		// month's latest amendment and needs no status ranking.
 		const byMonth = new Map<string, any>()
 		for (const r of filteredMonthlyRecords) {
 			const mo = r?.formData?.monthOf
-			if (typeof mo !== "string") continue
-			const current = byMonth.get(mo)
-			if (!current || statusRank(r.status) > statusRank(current.status)) byMonth.set(mo, r)
+			if (typeof mo !== "string" || byMonth.has(mo)) continue
+			byMonth.set(mo, r)
 		}
 
-		const missingMonthlyMonths: number[] = []
+		const missingMonths: number[] = []
 		const warnings: { invoiceId: number; invoiceNo: string; atc: string | null; reason: string }[] =
 			this.getWarnings(invoices)
 
@@ -388,7 +384,7 @@ export class EwtService {
 						: priorSecondMonthRemittance
 					: null
 			if (amt === null) {
-				missingMonthlyMonths.push(m)
+				missingMonths.push(m)
 				continue
 			}
 			if (rec) monthlyAmounts.push({ month: m, formId: Number(rec.id), amount: amt })
@@ -396,13 +392,16 @@ export class EwtService {
 			else secondMonthRemittance = amt
 		}
 
-		if (missingMonthlyMonths.length > 0) {
-			warnings.push({
-				invoiceId: 0,
-				invoiceNo: "",
-				atc: null,
-				reason: `Missing monthly 0619-E filing(s) for month(s) ${missingMonthlyMonths.join(", ")} of ${year}. Enter the remittance amounts manually or file the monthly returns first.`,
-			})
+		// A quarter's remittance lines come only from monthly 0619-E returns that
+		// were actually submitted. A draft or a missing month is not a prior
+		// remittance: carrying zero would overstate the tax still due, so the
+		// quarterly return is not calculated at all until those months are filed.
+		if (missingMonths.length > 0) {
+			throw new BadRequestException(
+				`File the 0619-E for ${missingMonths
+					.map(m => `${year}-${String(m).padStart(2, "0")}`)
+					.join(", ")} before preparing the 1601-EQ for Q${quarter} ${year}. Only submitted monthly returns count as remittances.`
+			)
 		}
 
 		// The prior 1601-EQ already includes its own first/second month lines, so
@@ -462,8 +461,8 @@ export class EwtService {
 				...thirdMonthSummary,
 				details: this.aggregateWithholdingDetails(thirdMonthDetails),
 			},
-			missingMonthlyMonths,
-		}
+			missingMonthlyMonths: [] as number[],
+	}
 	}
 
 	/**
@@ -472,19 +471,31 @@ export class EwtService {
 	 * issuances. The preview is a calculator, so it does not gate on Company Profile
 	 * registrations; the period start stands in as the registered filing start.
 	 */
-	private get0619EFilingDueDate(input: EwtPreviewInput, period: PeriodRange): string | null {
+	private async get0619EFilingDueDate(
+		input: EwtPreviewInput,
+		period: PeriodRange,
+	): Promise<string | null> {
 		// A month that closes a quarter is filed on the quarterly return, so no monthly
 		// 0619-E deadline applies and no monthly compromise can accrue.
 		if (Number(input.taxablePeriod) % 3 === 0) return null
 		try {
+			const periodStart = philippineDateOnly(period.startDate)
+			const periodEnd = philippineDateOnly(period.endDate)
+			const holidays = this.nagerHolidays
+				? await this.nagerHolidays.getHolidayDates([
+						Number(periodStart.slice(0, 4)),
+						Number(periodStart.slice(0, 4)) + 1,
+				  ])
+				: null
 			const result = calculateAdjustedBirDeadline(
 				{
 					formType: "0619-E",
-					periodStart: philippineDateOnly(period.startDate),
-					periodEnd: philippineDateOnly(period.endDate),
+					periodStart,
+					periodEnd,
 					filingChannel: "non_efps",
+					nationalHolidays: holidays ?? undefined,
 				},
-				[{ formType: "0619-E", filingStartDate: philippineDateOnly(period.startDate) }]
+				[{ formType: "0619-E", filingStartDate: periodStart }]
 			)
 			return result.adjustedDueDate
 		} catch {
@@ -498,16 +509,28 @@ export class EwtService {
 	 * taxable quarter, adjusted for weekends, holidays and extensions. Every
 	 * quarter is a filing period, so there is no quarter-end short-circuit.
 	 */
-	private get1601EQFilingDueDate(input: EwtPreviewInput, period: PeriodRange): string | null {
+	private async get1601EQFilingDueDate(
+		input: EwtPreviewInput,
+		period: PeriodRange,
+	): Promise<string | null> {
 		try {
+			const periodStart = philippineDateOnly(period.startDate)
+			const periodEnd = philippineDateOnly(period.endDate)
+			const holidays = this.nagerHolidays
+				? await this.nagerHolidays.getHolidayDates([
+						Number(periodStart.slice(0, 4)),
+						Number(periodStart.slice(0, 4)) + 1,
+				  ])
+				: null
 			const result = calculateAdjustedBirDeadline(
 				{
 					formType: "1601-EQ",
-					periodStart: philippineDateOnly(period.startDate),
-					periodEnd: philippineDateOnly(period.endDate),
+					periodStart,
+					periodEnd,
 					filingChannel: "non_efps",
+					nationalHolidays: holidays ?? undefined,
 				},
-				[{ formType: "1601-EQ", filingStartDate: philippineDateOnly(period.startDate) }]
+				[{ formType: "1601-EQ", filingStartDate: periodStart }]
 			)
 			return result.adjustedDueDate
 		} catch {
@@ -611,7 +634,9 @@ export class EwtService {
 					eq(birFormRecords.companyId, companyId),
 					eq(birFormRecords.formType, "1601-EQ"),
 					sql`${birFormRecords.formData}->>'year' = ${yearStr}`,
-					sql`lower(trim(${birFormRecords.status}::text)) <> 'voided'`
+					// Only submitted/filed quarterly returns feed Schedule 1 of the
+					// annual form; drafts are work in progress, not filed remittances.
+					sql`lower(trim(${birFormRecords.status}::text)) in ('submitted', 'filed')`
 				)
 			)
 			.orderBy(desc(birFormRecords.updatedAt))
@@ -702,6 +727,10 @@ export class EwtService {
 				}
 			}
 
+			// A submitted quarterly return always carries its 3rd-month figures;
+			// a quarter without them has nothing to carry into the annual return.
+			if (!thirdMonth) missingQuarters.push(q)
+
 			quarterlyRemittances.push({
 				quarter: q,
 				hasRecord: true,
@@ -716,15 +745,19 @@ export class EwtService {
 			})
 		}
 
-		const warnings = this.getWarnings(invoices)
+		// Schedule 1 carries each quarter's filed 1601-EQ remittances, so the
+		// annual return is only prepared once all four quarters are submitted.
+		// Preparing it with a quarter missing would understate the tax withheld.
 		if (missingQuarters.length > 0) {
-			warnings.push({
-				invoiceId: 0,
-				invoiceNo: "",
-				atc: null,
-				reason: `Missing saved 1601-EQ filing(s) for quarter(s) ${missingQuarters.join(", ")} of ${yearStr}. Quarterly remittances for those quarters are not auto-filled; enter Schedule 1 manually or file the quarterly returns first.`,
-			})
+			throw new BadRequestException(
+				`File the 1601-EQ for ${[...new Set(missingQuarters)]
+					.sort((a, b) => a - b)
+					.map(q => `Q${q}`)
+					.join(", ")} of ${yearStr} before preparing the 1604-E. Every quarter of the year must be submitted.`
+			)
 		}
+
+		const warnings = this.getWarnings(invoices)
 
 		return {
 			formType: "1604E" as const,
@@ -733,7 +766,7 @@ export class EwtService {
 			periodStart: period.startDate,
 			periodEnd: period.endDate,
 			quarterlyRemittances,
-			missingQuarters,
+			missingQuarters: [] as number[],
 			details,
 			summary: {
 				...totals,

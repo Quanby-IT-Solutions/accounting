@@ -170,6 +170,8 @@ export function pickReminderTrigger(input: {
 /** Reminders stop the moment a non-voided return exists for the period. */
 export function reminderStateForRecord(status: unknown): ReminderState {
 	const value = typeof status === "string" ? status.trim().toLowerCase() : ""
-	// No record at all, or a voided one, still leaves the obligation open.
-	return !value || value === "voided" ? "open" : "satisfied"
+	// A draft is work in progress, not a filed return: it does not satisfy
+	// the filing obligation, so reminders keep firing until a real submission.
+	if (!value || value === "voided" || value === "draft") return "open"
+	return "satisfied"
 }
