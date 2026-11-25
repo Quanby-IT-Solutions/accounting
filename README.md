@@ -61,6 +61,8 @@ Backend integration tests require their configured application services and a de
 
 Authenticated workspace pages share a company-scoped realtime connection. Successful changes refresh active queries, manual data snapshots and navigation without reloading the document or discarding open edits. Supplemental GAM records, payroll and time sheets use shared server storage. See [realtime deployment](aws/realtime-deployment.md) for the socket proxy, multiple backend replicas and reconnect verification.
 
+System-issued sales and service invoices post automatically when created. Cash sales also record their collection; charge sales remain unpaid until collected. Creation, numbering, journals, books and cash collection share one transaction, so a failed posting does not leave a new draft or consume its invoice number. Existing drafts can use Post or Save & Post. Posting recovers unambiguous legacy zero-tax links from saved amounts and supplies required standard accounts within the same transaction. Historical capture and internal offline synchronization retain their draft workflows; company access, valid tax facts, balanced journals and closed accounting periods remain enforced.
+
 ## Deployment
 
 Cloud remains the default. For a local server that runs without internet after
