@@ -48,8 +48,10 @@ describe("offline sales drafts", () => {
 			.mockResolvedValue({ lines: [], grossAmount: "100.00", netAmount: "100.00" })
 		jest.spyOn(service, "get").mockResolvedValue(invoice as never)
 		const post = jest
-			.spyOn(service, "post")
-			.mockResolvedValue({ ...invoice, status: "posted" } as never)
+			.spyOn(service as any, "postWithinTransaction")
+			.mockImplementation(async () => {
+				expect(inTransaction).toBe(true)
+			})
 		const input = {
 			companyId: "company",
 			customerId: 2,
@@ -73,7 +75,7 @@ describe("offline sales drafts", () => {
 	it("preserves normal online cash sale posting", async () => {
 		const { service, input, post } = fixture()
 		await service.create(input, {}, "user")
-		expect(post).toHaveBeenCalledWith(71, "user")
+		expect(post).toHaveBeenCalledWith(expect.anything(), 71, "user")
 	})
 
 	it("writes the idempotency receipt inside the invoice transaction", async () => {
