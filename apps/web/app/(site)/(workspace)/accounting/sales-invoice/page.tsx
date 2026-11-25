@@ -699,6 +699,7 @@ function displayInvoiceStatus(invoice: SalesInvoiceRow): DisplayInvoiceStatus {
 }
 
 function displayStatusLabel(status: DisplayInvoiceStatus) {
+	if (status === "submitted") return "posted"
 	if (status === "refunded") return "refund"
 	return status.replaceAll("_", " ")
 }
@@ -2494,6 +2495,7 @@ export default function SalesInvoicePage() {
 
 	async function submitForm() {
 		setFormError(null)
+		setActionError(null)
 		try {
 			if (invoiceSettingsBlocked)
 				throw new Error(
@@ -2522,11 +2524,26 @@ export default function SalesInvoicePage() {
 			const payload = buildPayload(customerId)
 			if (formMode === "edit") {
 				if (!editingId) throw new Error("Select an invoice to edit.")
-				await updateMutation.mutateAsync({ id: editingId, ...payload })
+				const saved = await updateMutation.mutateAsync({ id: editingId, ...payload })
+				if (!isHistoricalRecord && saved.postingStatus !== "posted") {
+					const posted = await postMutation.mutateAsync({ id: editingId })
+					if (posted.postingStatus !== "posted")
+						throw new Error(
+							posted.postingError || "The invoice was not posted. Try Save & Post again."
+						)
+				}
 			} else {
 				const saved = await createMutation.mutateAsync(payload)
-				if (saved.postingError) {
-					setActionError(`Invoice ${invoiceNumber(saved)} was saved. ${saved.postingError}`)
+				if (!isHistoricalRecord && saved.postingStatus !== "posted") {
+					// Older servers can save a draft before a posting failure. Retry that
+					// same record instead of creating a second numbered invoice.
+					setFormMode("edit")
+					setEditingId(saved.id)
+					setFormState(current => ({ ...current, invoiceNo: invoiceNumber(saved) }))
+					setFormError(
+						`Invoice ${invoiceNumber(saved)} was saved as a draft. ${saved.postingError || "Posting did not finish."} Use Save & Post to retry this invoice.`
+					)
+					return
 				}
 			}
 			setIsFormOpen(false)
@@ -2548,7 +2565,9 @@ export default function SalesInvoicePage() {
 				throw new Error(
 					"Review the original invoice evidence before posting this historical record."
 				)
-			await postMutation.mutateAsync({ id: invoice.id })
+			const posted = await postMutation.mutateAsync({ id: invoice.id })
+			if (posted.postingStatus !== "posted")
+				throw new Error(posted.postingError || "The invoice was not posted. Try Post again.")
 		} catch (error) {
 			setActionError(error instanceof Error ? error.message : "Failed to post the invoice.")
 		}
@@ -2558,7 +2577,7 @@ export default function SalesInvoicePage() {
 		setActionError(null)
 		try {
 			if (!canVoidInvoice(invoice)) {
-				throw new Error("Only submitted unpaid invoices can be voided.")
+				throw new Error("Only posted unpaid invoices can be voided.")
 			}
 			await requestVoidMutation.mutateAsync({
 				salesInvoiceId: invoice.id,
@@ -2728,7 +2747,7 @@ export default function SalesInvoicePage() {
 								),
 							},
 							{
-								label: "Submitted",
+								label: "Posted",
 								value: isInvoiceDataLoading ? <Skeleton className="h-6 w-28" /> : submittedCount,
 							},
 							{
@@ -3104,8 +3123,8 @@ export default function SalesInvoicePage() {
 								{isHistoricalRecord
 									? "Preserve an existing source record. Saving keeps it unconfirmed and does not issue a new invoice or record a collection."
 									: formMode === "edit"
-										? "The invoice number is assigned automatically from the configured document series."
-										: "The invoice number is assigned automatically from the configured document series."}
+										? "Save changes and post this invoice."
+										: "New invoices post automatically. Cash sales are recorded as paid; charge sales remain unpaid until collection. Invoice numbers are assigned automatically."}
 							</DialogDescription>
 							<Button
 								type="button"
@@ -4297,8 +4316,7 @@ export default function SalesInvoicePage() {
 																id="invoice-withholding-help"
 																className="text-muted-foreground text-xs leading-relaxed"
 															>
-																Withholding invoices can be saved as drafts; posting and collection
-																require reconciliation.
+																Charge Sales withholding is settled when payment is recorded.
 															</p>
 														) : null}
 													</div>
@@ -4630,10 +4648,8 @@ export default function SalesInvoicePage() {
 								{isHistoricalRecord
 									? "Save Historical Draft"
 									: formMode === "edit"
-										? "Save Changes"
-										: formState.salesType === "cash"
-											? "Create Paid Invoice"
-											: "Create Invoice"}
+										? "Save & Post"
+										: "Create & Post Invoice"}
 							</Button>
 						</DialogFooter>
 					</DialogContent>

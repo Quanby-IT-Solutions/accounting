@@ -122,6 +122,7 @@ async function mount({
 	fail,
 	onCreate,
 	onUpdate,
+	onPost,
 	onCustomerCreate,
 	initialSearch = "",
 } = {}) {
@@ -214,6 +215,7 @@ async function mount({
 			writes.push({ mutation: true, kind, payload })
 			if (kind === "create" && onCreate) return onCreate(payload)
 			if (kind === "update" && onUpdate) return onUpdate(payload)
+			if (kind === "post" && onPost) return onPost(payload)
 			throw new Error("Regression tests must not create invoices.")
 		},
 	})
@@ -259,7 +261,7 @@ async function mount({
 		}),
 		useCreateSalesInvoiceMutation: () => mutation("create"),
 		useUpdateSalesInvoiceMutation: () => mutation("update"),
-		usePostSalesInvoiceMutation: mutation,
+		usePostSalesInvoiceMutation: () => mutation("post"),
 		useRecordSalesInvoicePrintMutation: mutation,
 	}
 	const searchParams = new URLSearchParams()
@@ -381,6 +383,12 @@ async function mount({
 		},
 		text: () => text(tree),
 		nodes: () => nodes(tree),
+		editorOpen: () =>
+			nodes(tree).find(
+				node =>
+					node.type === "Dialog" &&
+					nodes(node.props.children).some(child => child.props.id === "invoice-customer-name")
+			)?.props.open,
 		preview: () => nodes(tree).find(node => node.type === "InvoicePdfPreview"),
 		draft: () => states.find(value => value?.lineItems && Object.hasOwn(value, "customerId")),
 		async applyOcr(result) {
@@ -466,7 +474,7 @@ async function mount({
 		},
 		async submitBlocked() {
 			const button = nodes(tree).find(
-				node => node.type === "Button" && text(node) === "Create Paid Invoice"
+				node => node.type === "Button" && text(node) === "Create & Post Invoice"
 			)
 			assert.ok(button)
 			assert.equal(button.props.disabled, true)
@@ -486,6 +494,15 @@ async function mount({
 			assert.equal(item.props.disabled, false)
 			item.props.onClick()
 			render()
+			await flush()
+		},
+		async post() {
+			const item = nodes(tree).find(
+				node => node.type === "DropdownMenuItem" && text(node) === "Post"
+			)
+			assert.ok(item, "existing drafts have a Post action")
+			assert.equal(item.props.disabled, false)
+			await item.props.onClick()
 			await flush()
 		},
 		async create() {
@@ -562,7 +579,7 @@ test("saving missing numbering reloads the series without losing entered invoice
 	)
 	const button = page
 		.nodes()
-		.find(node => node.type === "Button" && text(node) === "Create Paid Invoice")
+		.find(node => node.type === "Button" && text(node) === "Create & Post Invoice")
 	assert.equal(button.props.disabled, false)
 })
 
@@ -1172,7 +1189,7 @@ for (const seriesFailure of [404, 503]) {
 		assert.ok(page.preview())
 		assert.equal(page.preview().props.receipt.documentNo, "000128")
 		assert.equal(page.preview().props.receipt.lineItems[0].description, "Saved invoice description")
-		const save = page.nodes().find(node => node.type === "Button" && text(node) === "Save Changes")
+		const save = page.nodes().find(node => node.type === "Button" && text(node) === "Save & Post")
 		assert.ok(save)
 		assert.equal(
 			save.props.disabled,
@@ -1217,7 +1234,7 @@ test("late setup reads cannot assign a branch or terminal to an existing unassig
 		"",
 		"editing cannot add terminal attribution from newly loaded options"
 	)
-	const save = page.nodes().find(node => node.type === "Button" && text(node) === "Save Changes")
+	const save = page.nodes().find(node => node.type === "Button" && text(node) === "Save & Post")
 	assert.equal(save.props.disabled, false)
 	assert.equal(page.writes.length, 0)
 })
@@ -1569,7 +1586,7 @@ test("turning PWD discount off restores the original per-line tax and trade disc
 	assert.equal(page.writes.length, 0)
 })
 
-test("editable line discount and withholding update the computed summary and survive a draft save", async () => {
+test("editing an existing draft preserves discount and withholding, then posts that invoice", async () => {
 	const invoice = {
 		...numberedInvoice,
 		customerName: "Verified test buyer",
@@ -1582,6 +1599,7 @@ test("editable line discount and withholding update the computed summary and sur
 		templateSettings: { sellerVatRegistrationType: "vat" },
 		taxes: [{ id: "15", code: "VAT", name: "VAT", taxType: "vatable", rate: "0.12" }],
 		onUpdate: async payload => Object.assign(invoice, payload),
+		onPost: async () => Object.assign(invoice, { status: "posted", postingStatus: "posted" }),
 	})
 	await page.edit()
 	await page.select("invoice-tax-treatment", "15")
@@ -1600,14 +1618,17 @@ test("editable line discount and withholding update the computed summary and sur
 	assert.equal(receipt.outputVat, 10.8)
 	assert.equal(receipt.netAmount, 100.8)
 	assert.equal(receipt.totalAmountDue, 95.8)
-	await page.submit("Save Changes")
+	await page.submit("Save & Post")
 	const update = page.writes.find(write => write.kind === "update")
 	assert.ok(update, "the ordinary discount and withholding draft can be saved")
 	assert.equal(update.payload.lineItems[0].discountAmount, "11.20")
 	assert.equal(update.payload.withholdingTax, "5.00")
 	assert.equal(update.payload.additionalVat, "0.00")
 	assert.equal(update.payload.scPwdDiscount, "0.00")
-	await page.edit()
+	const post = page.writes.find(write => write.kind === "post")
+	assert.ok(post, "saving an existing draft posts the same invoice")
+	assert.equal(post.payload.id, invoice.id)
+	assert.equal(invoice.postingStatus, "posted")
 	assert.equal(page.draft().lineItems[0].discountAmount, "11.20")
 	assert.equal(page.draft().withholdingTax, "5.00")
 	assert.equal(page.preview().props.receipt.totalAmountDue, 95.8)
@@ -2397,7 +2418,7 @@ test("ambiguous typed directory names cannot create customers or invoices before
 	})
 	await page.create()
 	page.input("invoice-customer-name", directoryCustomerA.name)
-	await page.submit("Create Paid Invoice")
+	await page.submit("Create & Post Invoice")
 	assert.match(page.text(), /Choose a matching active customer/)
 	assert.equal(page.writes.length, 0)
 })
@@ -2410,7 +2431,7 @@ test("an archived exact-name customer remains visible to duplicate checks while 
 		!page.nodes().some(node => node.type === "CommandItem" && node.props.value?.startsWith("41 "))
 	)
 	page.input("invoice-customer-name", archived.name)
-	await page.submit("Create Paid Invoice")
+	await page.submit("Create & Post Invoice")
 	assert.match(page.text(), /Choose a matching active customer/)
 	assert.equal(page.writes.length, 0)
 })
@@ -2420,7 +2441,7 @@ test("a distinct manually typed buyer remains saveable through the existing cust
 		series: salesSeries,
 		customers: [directoryCustomerA],
 		onCustomerCreate: async body => ({ id: "105", ...body }),
-		onCreate: async payload => ({ id: 99, ...payload, status: "paid" }),
+		onCreate: async payload => ({ id: 99, ...payload, status: "paid", postingStatus: "posted" }),
 	})
 	await page.create()
 	page.input("invoice-customer-name", "New typed buyer")
@@ -2428,7 +2449,7 @@ test("a distinct manually typed buyer remains saveable through the existing cust
 	page.input("invoice-customer-address", "Entered business address")
 	page.input("invoice-line-0-articles", "User entered service")
 	page.input("invoice-line-0-unit-price", "100")
-	await page.submit("Create Paid Invoice")
+	await page.submit("Create & Post Invoice")
 	const customerWrite = page.writes.find(write => write.url === "/api/v1/customers")
 	assert.ok(customerWrite)
 	const body = JSON.parse(customerWrite.options.body)
@@ -2440,4 +2461,170 @@ test("a distinct manually typed buyer remains saveable through the existing cust
 	const invoiceWrite = page.writes.find(write => write.kind === "create")
 	assert.ok(invoiceWrite)
 	assert.equal(invoiceWrite.payload.customerId, 105)
+})
+
+for (const salesType of ["cash", "credit"]) {
+	test(`new ${salesType} invoices use the automatic posting result without a second Post request`, async () => {
+		const page = await mount({
+			series: salesSeries,
+			customers: [directoryCustomerA],
+			onCreate: async payload => ({
+				...numberedInvoice,
+				...payload,
+				status: salesType === "cash" ? "paid" : "posted",
+				postingStatus: "posted",
+			}),
+		})
+		await page.create()
+		await page.select("invoice-sales-type", salesType)
+		page.input("invoice-customer-name", directoryCustomerA.name)
+		page.input("invoice-line-0-articles", "User entered service")
+		page.input("invoice-line-0-unit-price", "100")
+		assert.match(page.text(), /New invoices post automatically/)
+		await page.submit("Create & Post Invoice")
+		assert.equal(page.writes.filter(write => write.kind === "create").length, 1)
+		assert.equal(page.writes.find(write => write.kind === "create").payload.salesType, salesType)
+		assert.equal(page.writes.filter(write => write.kind === "post").length, 0)
+		assert.equal(page.editorOpen(), false)
+	})
+}
+
+test("an existing draft can post even when new invoice setup or numbering is unavailable", async () => {
+	const page = await mount({
+		invoices: [{ ...numberedInvoice }],
+		seriesStatus: 503,
+		templateQueryState: { isError: true },
+		onPost: async payload => ({
+			...numberedInvoice,
+			id: payload.id,
+			status: "posted",
+			postingStatus: "posted",
+		}),
+	})
+	await page.post()
+	assert.equal(page.writes.length, 1)
+	assert.equal(page.writes[0].kind, "post")
+	assert.equal(page.writes[0].payload.id, numberedInvoice.id)
+	assert.doesNotMatch(page.text(), /The invoice was not posted/)
+})
+
+test("a legacy server's saved draft retries the same invoice and preserves input after posting fails", async () => {
+	const saved = {
+		...numberedInvoice,
+		invoiceNo: "000042",
+		primaryDocumentNo: "000042",
+		postingStatus: "not_posted",
+		postingError: "Temporary posting failure.",
+	}
+	let postAttempts = 0
+	const page = await mount({
+		series: salesSeries,
+		customers: [directoryCustomerA],
+		onCreate: async () => saved,
+		onUpdate: async payload => ({ ...saved, ...payload }),
+		onPost: async () => {
+			postAttempts++
+			if (postAttempts === 1) throw new Error("Posting service is temporarily unavailable.")
+			return { ...saved, status: "posted", postingStatus: "posted" }
+		},
+	})
+	await page.create()
+	page.input("invoice-customer-name", directoryCustomerA.name)
+	page.input("invoice-line-0-articles", "Preserve this description")
+	page.input("invoice-line-0-unit-price", "100")
+	await page.submit("Create & Post Invoice")
+	assert.equal(page.editorOpen(), true)
+	assert.match(page.text(), /saved as a draft.*Temporary posting failure.*Save & Post/)
+	assert.equal(page.draft().invoiceNo, "000042")
+	assert.equal(page.draft().lineItems[0].description, "Preserve this description")
+	await page.submit("Save & Post")
+	assert.equal(page.editorOpen(), true)
+	assert.match(page.text(), /Posting service is temporarily unavailable/)
+	assert.equal(page.draft().lineItems[0].description, "Preserve this description")
+	await page.submit("Save & Post")
+	assert.equal(page.editorOpen(), false)
+	assert.equal(page.writes.filter(write => write.kind === "create").length, 1)
+	assert.equal(page.writes.filter(write => write.kind === "update").length, 2)
+	assert.ok(
+		page.writes
+			.filter(write => write.kind === "update" || write.kind === "post")
+			.every(write => write.payload.id === saved.id)
+	)
+})
+
+test("Post reports a server response that remains unposted instead of treating it as success", async () => {
+	const page = await mount({
+		invoices: [{ ...numberedInvoice }],
+		onPost: async () => ({ ...numberedInvoice, postingStatus: "not_posted" }),
+	})
+	await page.post()
+	assert.match(page.text(), /The invoice was not posted. Try Post again/)
+	assert.equal(page.writes.filter(write => write.kind === "post").length, 1)
+})
+
+test("posted unpaid invoices are labeled Posted while paid invoices retain Paid and compatible filtering", async () => {
+	const page = await mount({
+		invoices: [
+			{ ...numberedInvoice, status: "posted", postingStatus: "posted", paymentStatus: "unpaid" },
+			{
+				...numberedInvoice,
+				id: 129,
+				status: "paid",
+				postingStatus: "posted",
+				paymentStatus: "paid",
+			},
+		],
+	})
+	let statuses = page
+		.nodes()
+		.filter(node => node.type === "TableCell" && node.props["data-label"] === "Status")
+	assert.deepEqual(statuses.map(text), ["posted", "paid"])
+	assert.ok(
+		page
+			.nodes()
+			.find(node => node.type === "FinanceSummaryStrip")
+			.props.items.some(item => item.label === "Posted")
+	)
+	assert.equal(
+		text(page.nodes().find(node => node.type === "SelectItem" && node.props.value === "submitted")),
+		"posted"
+	)
+	await page.select("sales-invoice-status", "submitted")
+	statuses = page
+		.nodes()
+		.filter(node => node.type === "TableCell" && node.props["data-label"] === "Status")
+	assert.deepEqual(statuses.map(text), ["posted"])
+	assert.equal(page.invoiceListInputs.at(-1).status, undefined)
+})
+
+test("an atomic create failure keeps the unsaved invoice open with its input and error available for retry", async () => {
+	let attempts = 0
+	const page = await mount({
+		series: salesSeries,
+		customers: [directoryCustomerA],
+		onCreate: async payload => {
+			attempts++
+			if (attempts === 1) throw new Error("The invoice could not be posted; no invoice was saved.")
+			return { ...numberedInvoice, ...payload, status: "paid", postingStatus: "posted" }
+		},
+	})
+	await page.create()
+	page.input("invoice-customer-name", directoryCustomerA.name)
+	page.input("invoice-line-0-articles", "Keep entered invoice")
+	page.input("invoice-line-0-unit-price", "100")
+	await page.submit("Create & Post Invoice")
+	assert.equal(page.editorOpen(), true)
+	assert.match(page.text(), /no invoice was saved/)
+	assert.equal(page.draft().lineItems[0].description, "Keep entered invoice")
+	assert.equal(
+		page.nodes().some(node => node.type === "Button" && text(node) === "Save & Post"),
+		false
+	)
+	await page.submit("Create & Post Invoice")
+	assert.equal(page.editorOpen(), false)
+	assert.equal(attempts, 2)
+	assert.equal(
+		page.writes.filter(write => write.kind === "update" || write.kind === "post").length,
+		0
+	)
 })

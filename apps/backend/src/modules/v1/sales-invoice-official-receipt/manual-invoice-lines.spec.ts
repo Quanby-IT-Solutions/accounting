@@ -3,6 +3,7 @@ import { PgDialect } from "drizzle-orm/pg-core"
 import {
 	chartOfAccounts,
 	companies,
+	customers,
 	looseleafSourceDocuments,
 	productsServices,
 	salesInvoiceLines,
@@ -58,8 +59,15 @@ function fixture(
 	const rows = new Map<unknown, any[]>([
 		[
 			companies,
-			[{ issuingScope: "goods_and_services", businessTaxRegime: options.regime ?? "vat" }],
+			[
+				{
+					id: "company-a",
+					issuingScope: "goods_and_services",
+					businessTaxRegime: options.regime ?? "vat",
+				},
+			],
 		],
+		[customers, [{ id: 1, companyId: "company-a", arStatus: "good_standing" }]],
 		[productsServices, options.products ?? []],
 		[taxConfigurations, [tax, ...(options.additionalTaxes ?? [])]],
 		[
@@ -107,6 +115,7 @@ function postingFixture(
 	sourceOptions: Parameters<typeof fixture>[0] = {}
 ) {
 	const { service } = fixture(sourceOptions)
+	const catalogSelect = service.db.select
 	const invoice = {
 		id: 5,
 		companyId: "company-a",
@@ -123,10 +132,12 @@ function postingFixture(
 	const insertedRows: { table: unknown; value: Record<string, unknown> }[] = []
 	const tx = {
 		execute: jest.fn(async () => ({ rows: series })),
-		select: () => {
+		select: (selection?: any) => {
 			let table: unknown
 			const query: any = {
 				from: (value: unknown) => {
+					if (value !== salesInvoices && value !== salesInvoiceLines)
+						return catalogSelect(selection).from(value)
 					table = value
 					return query
 				},
@@ -572,9 +583,9 @@ describe("manual and scanned invoice lines", () => {
 		)
 	})
 
-	it("reports the actual missing active receivable account before changing an invoice or allocating a number", async () => {
+	it("rejects an explicitly archived receivable account without changing an already-numbered draft", async () => {
 		const { service, tx } = postingFixture("service_invoice", { checklistComplete: false })
-		const originalSelect = service.db.select
+		const originalSelect = tx.select
 		const where = jest.fn()
 		const accountQuery: any = {
 			from: () => accountQuery,
@@ -582,30 +593,71 @@ describe("manual and scanned invoice lines", () => {
 				where(condition)
 				return accountQuery
 			},
-			limit: async () => [],
+			limit: async () => [
+				{
+					id: 1100,
+					companyId: "company-a",
+					accountCode: "1100",
+					isActive: false,
+					isPostingAccount: true,
+					status: "archived",
+				},
+			],
 		}
-		service.db.select = (selection: any) =>
-			selection?.id ? accountQuery : originalSelect(selection)
+		tx.select = (selection: any) =>
+			selection?.accountCode ? accountQuery : originalSelect(selection)
 		service.getPostingAccountId = (
 			SalesInvoiceOfficialReceiptService.prototype as any
 		).getPostingAccountId.bind(service)
 		const invoice = await service.getInvoiceRow(5)
-		invoice.invoiceNo = ""
 		const insert = jest.spyOn(tx, "insert")
 		const update = jest.spyOn(tx, "update")
 		await expect(service.post(5)).rejects.toThrow(
-			"Posting blocked: active account 1100 is required for accounts receivable."
+			"account 1100 must be an active company posting account"
 		)
-		expect(where).toHaveBeenCalledTimes(1)
 		const accountFilter = new PgDialect().sqlToQuery(where.mock.calls[0]![0])
-		expect(accountFilter.params).toEqual(["company-a", "1100", true])
-		expect(accountFilter.sql).toContain('"chart_of_accounts"."company_id" =')
-		expect(accountFilter.sql).toContain('"chart_of_accounts"."is_active" =')
-		expect(invoice).toMatchObject({ status: "draft", invoiceNo: "" })
+		expect(accountFilter.params).toEqual(["company-a", "1100"])
+		expect(invoice).toMatchObject({ status: "draft", invoiceNo: "000005" })
 		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
 		expect(tx.execute).not.toHaveBeenCalled()
 		expect(insert).not.toHaveBeenCalled()
 		expect(update).not.toHaveBeenCalled()
+	})
+
+	it("reads posting company, customer, catalog, and VAT mappings through the source transaction", async () => {
+		const { service, tx, savedLine } = postingFixture("service_invoice", {}, [], {
+			products: [
+				{
+					id: 42,
+					companyId: "company-a",
+					status: "active",
+					type: "service",
+					salesAccountId: 4700,
+					taxConfigId: 7,
+				},
+			],
+		})
+		savedLine.productServiceId = 42 as any
+		service.getCompany = (SalesInvoiceOfficialReceiptService.prototype as any).getCompany.bind(
+			service
+		)
+		service.getCustomer = (SalesInvoiceOfficialReceiptService.prototype as any).getCustomer.bind(
+			service
+		)
+		service.db.select = jest.fn(() => {
+			throw new Error("Posting must not borrow another pool connection")
+		})
+		await expect(service.post(5)).resolves.toMatchObject({ status: "posted" })
+		expect(service.db.select).not.toHaveBeenCalled()
+		expect(service.canonicalPosting.postWithinTransaction).toHaveBeenCalledWith(
+			tx,
+			expect.objectContaining({
+				lines: expect.arrayContaining([
+					expect.objectContaining({ primaryAccountId: 4700, credit: 200 }),
+					expect.objectContaining({ primaryAccountId: 2100, credit: 24 }),
+				]),
+			})
+		)
 	})
 
 	it("still blocks a configured company when the customer is blocked", async () => {
@@ -615,12 +667,12 @@ describe("manual and scanned invoice lines", () => {
 		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
 	})
 
-	it("still requires a live registered company profile after setup is complete", async () => {
-		const { service } = postingFixture("sales_invoice", { companyMarkedComplete: true })
-		jest.mocked(requireLiveCompanyProfile).mockRejectedValueOnce(new Error("Invalid registration"))
-		await expect(service.post(5)).rejects.toThrow("Invalid registration")
-		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
-		expect(service.db.execute).not.toHaveBeenCalled()
+	it("posts valid invoices without a blanket company-profile completion gate", async () => {
+		const { service } = postingFixture("sales_invoice", { companyMarkedComplete: false })
+		jest.mocked(requireLiveCompanyProfile).mockClear()
+		await expect(service.post(5)).resolves.toMatchObject({ status: "posted" })
+		expect(requireLiveCompanyProfile).not.toHaveBeenCalled()
+		expect(service.canonicalPosting.postWithinTransaction).toHaveBeenCalledTimes(1)
 	})
 
 	it("still requires a customer after setup is complete", async () => {
@@ -767,4 +819,54 @@ it("persists the posted line tax snapshot and amounts together with recalculated
 		netAmount: "224.00",
 		outputVatAmount: "24.00",
 	})
+})
+
+it("posts a legacy exempt draft by recovering its missing tax link without changing saved amounts", async () => {
+	const { service, savedLine, tx } = postingFixture("sales_invoice", {}, [], {
+		tax: { taxType: "vat_exempt", rate: "0", outputVatAccountId: null },
+	})
+	Object.assign(savedLine, { taxConfigId: null, taxType: null, outputVatAmount: "0.00" })
+	Object.assign(await service.getInvoiceRow(5), {
+		sellerVatRegistrationType: "vat",
+		netAmount: "224.00",
+		vatExemptAmount: "224.00",
+		vatableAmount: "0.00",
+		zeroRatedAmount: "0.00",
+		outputVatAmount: "0.00",
+	})
+	const lineWrites: any[] = []
+	const update = tx.update
+	jest.spyOn(tx, "update").mockImplementation(table => ({
+		set(values: any) {
+			if (table === salesInvoiceLines) lineWrites.push(values)
+			return update(table).set(values)
+		},
+	}))
+	await expect(service.post(5)).resolves.toMatchObject({
+		status: "posted",
+		netAmount: "224.00",
+		outputVatAmount: "0.00",
+	})
+	expect(lineWrites).toEqual([
+		expect.objectContaining({ taxConfigId: 7, taxType: "vat_exempt", netAmount: "224.00" }),
+	])
+})
+
+it("keeps a legacy draft unposted if restoring its tax link would change the saved amount", async () => {
+	const { service, savedLine, tx } = postingFixture("sales_invoice", {}, [], {
+		tax: { taxType: "vat_exempt", rate: "0", outputVatAccountId: null },
+	})
+	Object.assign(savedLine, { taxConfigId: null, taxType: null, outputVatAmount: "0.00" })
+	Object.assign(await service.getInvoiceRow(5), {
+		sellerVatRegistrationType: "vat",
+		netAmount: "223.00",
+		vatExemptAmount: "223.00",
+		vatableAmount: "0.00",
+		zeroRatedAmount: "0.00",
+		outputVatAmount: "0.00",
+	})
+	const update = jest.spyOn(tx, "update")
+	await expect(service.post(5)).rejects.toThrow("would change this invoice's saved amounts")
+	expect(update).not.toHaveBeenCalled()
+	expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
 })

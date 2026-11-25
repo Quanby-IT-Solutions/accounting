@@ -1,4 +1,4 @@
-import { salesInvoiceLines, salesInvoices } from "@repo/db/schema"
+import { documentSeries, salesInvoiceLines, salesInvoices } from "@repo/db/schema"
 
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
@@ -10,6 +10,8 @@ jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
 
 function fixture() {
 	const state = {
+		nextNo: 1,
+		lines: [] as any[],
 		invoice: {
 			id: 5,
 			companyId: "company-a",
@@ -117,6 +119,7 @@ function fixture() {
 	jest.spyOn(service as any, "assertCompany").mockResolvedValue(undefined)
 	jest.spyOn(service, "assertInvoiceScope").mockResolvedValue(undefined)
 	jest.spyOn(service as any, "assertPostingPreconditions").mockResolvedValue(undefined)
+	jest.spyOn(service as any, "getPostingAccountId").mockResolvedValue(1010)
 	jest.spyOn(service as any, "computeTotals").mockResolvedValue({
 		grossAmount: "100.00",
 		lines: [{ ...line, lineNo: 1, taxType: "non_vat" }],
@@ -135,6 +138,143 @@ function fixture() {
 	jest.spyOn(service, "get").mockImplementation(async () => ({ ...state.invoice }) as never)
 	return { service, payments, canonical, archive, transaction, state, tx, locks }
 }
+
+function creationFixture() {
+	const target = fixture()
+	const { service, state, tx } = target
+	state.invoice = null
+	tx.execute.mockImplementation(async () => ({
+		rows: [{ id: 1, nextNo: state.nextNo, endNo: 100, invoiceNumberDigits: 6 }],
+	}))
+	tx.select = () => {
+		let table: unknown
+		const query: any = {
+			from: (value: unknown) => {
+				table = value
+				return query
+			},
+			where: () => query,
+			limit: () => query,
+			for: async () => (state.invoice ? [state.invoice] : []),
+			orderBy: async () => (table === salesInvoiceLines ? state.lines : []),
+		}
+		return query
+	}
+	tx.update = (table: unknown) => ({
+		set: (value: any) => ({
+			where: async () => {
+				if (table === salesInvoices) Object.assign(state.invoice, value)
+				if (table === documentSeries) state.nextNo = value.nextNo
+				if (table === salesInvoiceLines) Object.assign(state.lines[0], value)
+			},
+		}),
+	})
+	tx.insert = ((table: unknown) => ({
+		values: (value: any) => {
+			if (table === salesInvoices) {
+				state.invoice = { id: 5, canonicalJournalEntryId: null, ...value }
+				return { returning: async () => [state.invoice] }
+			}
+			if (table === salesInvoiceLines) state.lines.push(...value)
+			else state.books.push(value)
+			return Promise.resolve()
+		},
+	})) as typeof tx.insert
+	jest.spyOn(service as any, "assertCreateUpdatePreconditions").mockResolvedValue(undefined)
+	jest
+		.spyOn(service as any, "getCustomer")
+		.mockResolvedValue({ id: 1, companyId: "company-a", name: "Customer" })
+	const postWithinTransaction = jest.spyOn(service as any, "postWithinTransaction")
+	const input = {
+		companyId: "company-a",
+		customerId: 1,
+		documentType: "sales_invoice",
+		salesType: "cash",
+		transactionDate: "2026-11-25",
+		lineItems: [
+			{
+				productServiceId: 1,
+				unit: "PCS",
+				description: "Test item",
+				quantity: "1",
+				unitPrice: "100.00",
+				taxConfigId: 2,
+				vatInclusive: false,
+			},
+		],
+	} as any
+	return { ...target, input, postWithinTransaction }
+}
+
+describe("creating and posting an invoice atomically", () => {
+	it.each([
+		["credit", "posted", 0],
+		["cash", "paid", 1],
+	])(
+		"creates and posts a %s invoice through the actual posting method in one transaction",
+		async (salesType, status, paymentCount) => {
+			const {
+				service,
+				state,
+				tx,
+				input,
+				transaction,
+				canonical,
+				payments,
+				archive,
+				postWithinTransaction,
+			} = creationFixture()
+			const result = await service.create({ ...input, salesType }, {}, "actor")
+			expect(result).toMatchObject({ id: 5, invoiceNo: "000001", status })
+			expect(transaction).toHaveBeenCalledTimes(1)
+			expect(postWithinTransaction).toHaveBeenCalledWith(tx, 5, "actor")
+			expect(canonical.postWithinTransaction).toHaveBeenCalledWith(tx, expect.anything())
+			expect(payments.createWithinTransaction).toHaveBeenCalledTimes(Number(paymentCount))
+			expect(state.nextNo).toBe(2)
+			expect(state.lines).toHaveLength(1)
+			expect(state.books).toHaveLength(1)
+			expect(state.journals).toHaveLength(1)
+			expect(state.collections).toHaveLength(Number(paymentCount))
+			expect(archive.captureInvoice).toHaveBeenNthCalledWith(1, tx, 5, "draft_created", "actor")
+			expect(archive.captureInvoice).toHaveBeenNthCalledWith(2, tx, 5, "invoice_posted", "actor")
+		}
+	)
+
+	it("resolves cash before the first canonical posting takes shared account locks", async () => {
+		const { service, input, canonical, tx } = creationFixture()
+		await service.create(input, {}, "actor")
+		const accountLookup = (service as any).getPostingAccountId as jest.Mock
+		expect(accountLookup).toHaveBeenCalledWith(tx, "company-a", "1010", "cash settlement")
+		expect(accountLookup.mock.invocationCallOrder[0]).toBeLessThan(
+			canonical.postWithinTransaction.mock.invocationCallOrder[0]!
+		)
+	})
+
+	it.each(["journal", "payment"])(
+		"rolls back the new invoice, serial, and books when %s posting fails, then retries cleanly",
+		async failure => {
+			const { service, state, input, canonical, payments, transaction } = creationFixture()
+			const before = structuredClone(state)
+			const failingCollaborator =
+				failure === "journal" ? canonical.postWithinTransaction : payments.createWithinTransaction
+			failingCollaborator.mockRejectedValueOnce(new Error(`${failure} unavailable`))
+			await expect(service.create(input, {}, "actor")).rejects.toThrow(`${failure} unavailable`)
+			expect(state).toEqual(before)
+			expect(service.get).not.toHaveBeenCalled()
+			await expect(service.create(input, {}, "actor")).resolves.toMatchObject({
+				id: 5,
+				invoiceNo: "000001",
+				status: "paid",
+			})
+			expect(transaction).toHaveBeenCalledTimes(2)
+			expect(state.nextNo).toBe(2)
+			expect(state.lines).toHaveLength(1)
+			expect(state.books).toHaveLength(1)
+			expect(state.journals).toHaveLength(1)
+			expect(state.collections).toHaveLength(1)
+		}
+	)
+})
 
 describe("invoice to journal posting transaction", () => {
 	it("rolls back issued status and accounting writes when durable invoice capture fails", async () => {
@@ -163,6 +303,26 @@ describe("invoice to journal posting transaction", () => {
 		state.invoice.invoiceNo = "000005"
 		expect(await service.post(5)).toMatchObject({ invoiceNo: "000005" })
 		expect(tx.execute).not.toHaveBeenCalled()
+	})
+
+	it("locks a blank-number draft's series before resolving posting accounts", async () => {
+		const { service, state, tx, canonical } = fixture()
+		state.invoice.invoiceNo = ""
+		tx.execute.mockResolvedValue({
+			rows: [{ id: 1, nextNo: 1, endNo: 100, invoiceNumberDigits: 6 }],
+		})
+		await service.post(5, "actor")
+		const accountLookup = (service as any).getPostingAccountId as jest.Mock
+		const aggregateLookup = (service as any).buildPostingAggregates as jest.Mock
+		expect(tx.execute.mock.invocationCallOrder[0]).toBeLessThan(
+			accountLookup.mock.invocationCallOrder[0]!
+		)
+		expect(tx.execute.mock.invocationCallOrder[0]).toBeLessThan(
+			aggregateLookup.mock.invocationCallOrder[0]!
+		)
+		expect(accountLookup.mock.invocationCallOrder[0]).toBeLessThan(
+			canonical.postWithinTransaction.mock.invocationCallOrder[0]!
+		)
 	})
 
 	it("commits a cash invoice, sales book, and cash collection together", async () => {
