@@ -40,10 +40,10 @@ describe("VAT-exclusive invoice posting", () => {
 						{ id: 1, companyId: "company", status: "draft", additionalVat: "12.34" },
 					]),
 			}
+			const tx = { select: () => query }
 			Object.defineProperty(service, "db", {
 				value: {
-					transaction: (operation: (tx: unknown) => Promise<unknown>) =>
-						operation({ select: () => query }),
+					transaction: (operation: (tx: unknown) => Promise<unknown>) => operation(tx),
 				},
 			})
 			jest
@@ -54,7 +54,7 @@ describe("VAT-exclusive invoice posting", () => {
 			const stop = new Error("Stop before database writes")
 			const compute = jest.spyOn(service as any, "computeTotals").mockRejectedValue(stop)
 			await expect(service.post(1)).rejects.toBe(stop)
-			expect(compute).toHaveBeenCalledWith([line], "company", false, true, "12.34")
+			expect(compute).toHaveBeenCalledWith([line], "company", false, true, "12.34", tx)
 		}
 	)
 })

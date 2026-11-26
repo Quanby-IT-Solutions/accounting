@@ -23,7 +23,7 @@ import {
 	type ReceiptTaxTreatment,
 	type SellerVatRegistrationType,
 } from "@repo/contracts/receipt-template"
-import { createDBClient } from "@repo/db/client"
+import { createDBClient, type DBClient } from "@repo/db/client"
 import {
 	auditLogs,
 	branches,
@@ -51,7 +51,6 @@ import {
 } from "@/common/dates/philippine-business-date"
 import { loadSystemProviderProfile } from "@/common/provider/system-provider-profile"
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
-import { requireLiveCompanyProfile } from "@/common/security/company-readiness"
 import { homeCompanyForWorkspace, workspaceUser } from "@/common/security/workspace-user"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { DocumentArchiveService } from "@/modules/document-archive/document-archive.service"
@@ -60,7 +59,9 @@ import { PaymentsService } from "@/modules/v1/payments/payments.service"
 import { writeOfflineReceipt } from "@/modules/v1/workspace-data/offline-receipts"
 
 import { computeHistoricalInvoiceTotals, historicalInvoiceFacts } from "./historical-invoice.rules"
-import { shouldAutoPostCashSale, type CreateInvoiceOptions } from "./invoice-create-options"
+import { shouldAutoPostInvoice, type CreateInvoiceOptions } from "./invoice-create-options"
+import { ensureInvoicePostingAccount } from "./invoice-posting-accounts"
+import { resolveInvoicePostingTaxLines } from "./invoice-posting-tax"
 
 type SalesInvoiceOutput = V1Outputs["salesInvoices"]["list"][number]
 type SalesInvoiceListInput = NonNullable<V1Inputs["salesInvoices"]["list"]>
@@ -542,7 +543,7 @@ export class SalesInvoiceOfficialReceiptService {
 					input.lineItems,
 					input.companyId,
 					Boolean(input.oscaPwdIdNo?.trim()),
-					false,
+					Boolean(actorId && shouldAutoPostInvoice(options)),
 					input.additionalVat
 				)
 		const adjustments = normalizedInvoiceAdjustments(input, totals)
@@ -683,6 +684,9 @@ export class SalesInvoiceOfficialReceiptService {
 
 				if (!historical)
 					await this.documentArchive.captureInvoice(tx, invoice.id, "draft_created", actorId)
+				// Creation, numbering, journal, sales book and cash settlement commit together.
+				if (!historical && shouldAutoPostInvoice(options) && actorId)
+					await this.postWithinTransaction(tx, invoice.id, actorId)
 				return invoice
 			})
 			.catch(error => {
@@ -692,23 +696,6 @@ export class SalesInvoiceOfficialReceiptService {
 					)
 				throw error
 			})
-
-		// Cash sales are settled at the time of sale. Post the invoice and let the
-		// payment workflow create the corresponding cash collection record.
-		if (!historical && shouldAutoPostCashSale(input.salesType, options) && actorId) {
-			try {
-				return await this.post(created.id, actorId)
-			} catch (error) {
-				// The invoice already exists: return its number so retrying cannot create a duplicate.
-				return {
-					...(await this.get(created.id, actorId)),
-					postingError:
-						error instanceof BadRequestException
-							? error.message
-							: "Invoice saved, but posting could not finish. Review this invoice before retrying posting.",
-				}
-			}
-		}
 
 		return this.get(created.id, actorId)
 	}
@@ -895,270 +882,288 @@ export class SalesInvoiceOfficialReceiptService {
 	async post(id: number, actorId?: string): Promise<SalesInvoiceOutput> {
 		const source = await this.getInvoiceRow(id)
 		if (actorId) await this.assertCompany(source.companyId, actorId)
-		await this.db.transaction(async tx => {
-			const [invoice] = await tx
-				.select()
-				.from(salesInvoices)
-				.where(eq(salesInvoices.id, id))
-				.limit(1)
-				.for("update")
-			if (!invoice) throw new NotFoundException(`Sales invoice #${id} not found.`)
-			if (invoice.status !== "draft") {
-				if (
-					invoice.canonicalJournalEntryId &&
-					["posted", "paid", "partially_paid"].includes(invoice.status)
-				)
-					return
-				throw new BadRequestException("Only draft invoices can be posted.")
-			}
-			const historical = invoice.recordOrigin === "historical"
-			if (historical) {
-				await this.assertHistoricalActor(invoice.companyId, actorId, tx)
-				if (
-					!invoice.historicalFactsConfirmed ||
-					!invoice.historicalReceivableConfirmed ||
-					invoice.evidenceType !== "original_invoice" ||
-					!invoice.invoiceNo?.trim() ||
-					!["vat", "non_vat"].includes(invoice.sellerVatRegistrationType ?? "")
-				)
-					throw new BadRequestException(
-						"Historical records remain unconfirmed drafts until original invoice, VAT and outstanding-balance facts are reviewed."
-					)
-			} else await this.assertInvoiceScope(invoice.companyId, invoice.documentType)
-			await this.assertPostingPreconditions(invoice)
+		await this.db.transaction(tx => this.postWithinTransaction(tx, id, actorId))
+		return this.get(id, actorId)
+	}
 
-			const lineRows: SalesInvoiceLineRow[] = await tx
-				.select()
-				.from(salesInvoiceLines)
-				.where(eq(salesInvoiceLines.salesInvoiceId, id))
-				.orderBy(salesInvoiceLines.lineNo)
-
-			if (lineRows.length === 0) {
-				throw new BadRequestException("Cannot post invoice without at least one line item.")
-			}
-
-			const totals = historical
-				? computeHistoricalInvoiceTotals({
-						originalInvoiceNo: invoice.invoiceNo!,
-						sourceCustomerName: invoice.sourceCustomerName!,
-						sourceReference: invoice.sourceReference!,
-						evidenceType: "original_invoice",
-						historicalFactsConfirmed: true,
-						historicalSellerVatRegistrationType: invoice.sellerVatRegistrationType as
-							"vat" | "non_vat",
-						transactionDate: philippineDateOnly(invoice.transactionDate),
-						lineItems: lineRows.map(line => ({
-							description: line.description,
-							unit: line.unit,
-							quantity: line.quantity,
-							unitPrice: line.unitPrice,
-							discountAmount: line.discountAmount,
-							vatInclusive: line.vatInclusive,
-							historicalTaxType: line.taxType ?? undefined,
-							recordedVatAmount: line.outputVatAmount,
-						})),
-					})
-				: await this.computeTotals(
-						lineRows.map(line => ({
-							productServiceId: line.productServiceId ?? undefined,
-							unit: line.unit,
-							description: line.description,
-							quantity: toNumericString(line.quantity),
-							unitPrice: toNumericString(line.unitPrice),
-							discountAmount: toNumericString(line.discountAmount),
-							taxConfigId: line.taxConfigId ?? undefined,
-							vatInclusive: line.vatInclusive,
-						})),
-						invoice.companyId,
-						false,
-						true,
-						invoice.additionalVat
-					)
-
-			// Withholding shown on a Charge Sales invoice is an expected cash deduction,
-			// not proof of a received certificate or a posted tax credit. Issue the full
-			// receivable/revenue/VAT journal; its later settlement is a separate workflow.
-			// Recheck against the current lines before allocating a number or writing.
-			assertPostingWithholding(invoice, totals)
-
-			const documentType = normalizedInvoiceDocumentType(invoice.documentType)
-			const documentLabel = documentLabelForType(documentType)
-			const accountAggregates = await this.buildPostingAggregates(
-				invoice.companyId,
-				totals,
-				documentType
+	private async postWithinTransaction(tx: any, id: number, actorId?: string) {
+		const [invoice] = await tx
+			.select()
+			.from(salesInvoices)
+			.where(eq(salesInvoices.id, id))
+			.limit(1)
+			.for("update")
+		if (!invoice) throw new NotFoundException(`Sales invoice #${id} not found.`)
+		if (invoice.status !== "draft") {
+			if (
+				invoice.canonicalJournalEntryId &&
+				["posted", "paid", "partially_paid"].includes(invoice.status)
 			)
-			const customer = invoice.customerId ? await this.getCustomer(invoice.customerId) : null
-			const now = new Date()
-			let invoiceNo = invoice.invoiceNo?.trim() || ""
-			if (!invoiceNo) {
-				const [invoiceSequence] = rowsFromExecuteResult<DocumentSeriesRow>(
-					await tx.execute(sql`
-					SELECT
-						id,
-						document_type AS "documentType",
-						prefix,
-						start_no AS "startNo",
-						next_no AS "nextNo",
-						end_no AS "endNo",
-						(SELECT invoice_number_digits FROM companies WHERE companies.id = document_series.company_id) AS "invoiceNumberDigits",
-						is_active AS "isActive"
-					FROM document_series
-					WHERE company_id = ${invoice.companyId}
-						AND document_type IN (${documentType}, 'invoice')
-						AND is_primary = true
-						AND is_active = true
-						AND status = 'active'
-					ORDER BY CASE WHEN document_type = ${documentType} THEN 0 ELSE 1 END, created_at ASC
-					LIMIT 1
-					FOR UPDATE
-					`)
+				return
+			throw new BadRequestException("Only draft invoices can be posted.")
+		}
+		const historical = invoice.recordOrigin === "historical"
+		if (historical) {
+			await this.assertHistoricalActor(invoice.companyId, actorId, tx)
+			if (
+				!invoice.historicalFactsConfirmed ||
+				!invoice.historicalReceivableConfirmed ||
+				invoice.evidenceType !== "original_invoice" ||
+				!invoice.invoiceNo?.trim() ||
+				!["vat", "non_vat"].includes(invoice.sellerVatRegistrationType ?? "")
+			)
+				throw new BadRequestException(
+					"Historical records remain unconfirmed drafts until original invoice, VAT and outstanding-balance facts are reviewed."
 				)
+		} else await this.assertInvoiceScope(invoice.companyId, invoice.documentType, tx)
+		await this.assertPostingPreconditions(invoice, tx)
 
-				if (!invoiceSequence) {
-					throw new BadRequestException(`No active ${documentLabel} series is configured.`)
-				}
-				const nextNo = Number(invoiceSequence.nextNo)
-				if (nextNo > Number(invoiceSequence.endNo)) {
-					throw new BadRequestException(`${documentLabel} series is exhausted.`)
-				}
-				invoiceNo = formatNewInvoiceNumber(
-					nextNo,
-					normalizeInvoiceNumberDigits(invoiceSequence.invoiceNumberDigits)
+		const lineRows: SalesInvoiceLineRow[] = await tx
+			.select()
+			.from(salesInvoiceLines)
+			.where(eq(salesInvoiceLines.salesInvoiceId, id))
+			.orderBy(salesInvoiceLines.lineNo)
+
+		if (lineRows.length === 0) {
+			throw new BadRequestException("Cannot post invoice without at least one line item.")
+		}
+		const postingLines = historical
+			? lineRows
+			: await resolveInvoicePostingTaxLines(tx, invoice, lineRows)
+
+		const totals = historical
+			? computeHistoricalInvoiceTotals({
+					originalInvoiceNo: invoice.invoiceNo!,
+					sourceCustomerName: invoice.sourceCustomerName!,
+					sourceReference: invoice.sourceReference!,
+					evidenceType: "original_invoice",
+					historicalFactsConfirmed: true,
+					historicalSellerVatRegistrationType: invoice.sellerVatRegistrationType as
+						"vat" | "non_vat",
+					transactionDate: philippineDateOnly(invoice.transactionDate),
+					lineItems: lineRows.map(line => ({
+						description: line.description,
+						unit: line.unit,
+						quantity: line.quantity,
+						unitPrice: line.unitPrice,
+						discountAmount: line.discountAmount,
+						vatInclusive: line.vatInclusive,
+						historicalTaxType: line.taxType ?? undefined,
+						recordedVatAmount: line.outputVatAmount,
+					})),
+				})
+			: await this.computeTotals(
+					postingLines.map(line => ({
+						productServiceId: line.productServiceId ?? undefined,
+						unit: line.unit,
+						description: line.description,
+						quantity: toNumericString(line.quantity),
+						unitPrice: toNumericString(line.unitPrice),
+						discountAmount: toNumericString(line.discountAmount),
+						taxConfigId: line.taxConfigId ?? undefined,
+						vatInclusive: line.vatInclusive,
+					})),
+					invoice.companyId,
+					false,
+					true,
+					invoice.additionalVat,
+					tx
 				)
+		if (
+			postingLines.some((line, index) => line.taxConfigId !== lineRows[index]?.taxConfigId) &&
+			(Math.abs(toNumber(totals.netAmount) - toNumber(invoice.netAmount)) > 0.009 ||
+				Math.abs(toNumber(totals.outputVatAmount) - toNumber(invoice.outputVatAmount)) > 0.009)
+		)
+			throw new BadRequestException(
+				"The restored tax treatment would change this invoice's saved amounts. Review its tax treatment before posting."
+			)
 
-				await tx
-					.update(documentSeries)
-					.set({ nextNo: nextNo + 1, updatedAt: now })
-					.where(eq(documentSeries.id, invoiceSequence.id))
+		// Withholding shown on a Charge Sales invoice is an expected cash deduction,
+		// not proof of a received certificate or a posted tax credit. Issue the full
+		// receivable/revenue/VAT journal; its later settlement is a separate workflow.
+		// Recheck against the current lines before allocating a number or writing.
+		assertPostingWithholding(invoice, totals)
+
+		const documentType = normalizedInvoiceDocumentType(invoice.documentType)
+		const documentLabel = documentLabelForType(documentType)
+		const customer = invoice.customerId ? await this.getCustomer(invoice.customerId, tx) : null
+		const now = new Date()
+		let invoiceNo = invoice.invoiceNo?.trim() || ""
+		if (!invoiceNo) {
+			const [invoiceSequence] = rowsFromExecuteResult<DocumentSeriesRow>(
+				await tx.execute(sql`
+				SELECT
+					id,
+					document_type AS "documentType",
+					prefix,
+					start_no AS "startNo",
+					next_no AS "nextNo",
+					end_no AS "endNo",
+					(SELECT invoice_number_digits FROM companies WHERE companies.id = document_series.company_id) AS "invoiceNumberDigits",
+					is_active AS "isActive"
+				FROM document_series
+				WHERE company_id = ${invoice.companyId}
+					AND document_type IN (${documentType}, 'invoice')
+					AND is_primary = true
+					AND is_active = true
+					AND status = 'active'
+				ORDER BY CASE WHEN document_type = ${documentType} THEN 0 ELSE 1 END, created_at ASC
+				LIMIT 1
+				FOR UPDATE
+				`)
+			)
+
+			if (!invoiceSequence) {
+				throw new BadRequestException(`No active ${documentLabel} series is configured.`)
 			}
-
-			const paymentStatus = derivePaymentStatus(invoice.amountPaid, totals.netAmount)
-			const nextStatus: SalesInvoiceStatus = paymentStatus === "paid" ? "paid" : "posted"
+			const nextNo = Number(invoiceSequence.nextNo)
+			if (nextNo > Number(invoiceSequence.endNo)) {
+				throw new BadRequestException(`${documentLabel} series is exhausted.`)
+			}
+			invoiceNo = formatNewInvoiceNumber(
+				nextNo,
+				normalizeInvoiceNumberDigits(invoiceSequence.invoiceNumberDigits)
+			)
 
 			await tx
-				.update(salesInvoices)
+				.update(documentSeries)
+				.set({ nextNo: nextNo + 1, updatedAt: now })
+				.where(eq(documentSeries.id, invoiceSequence.id))
+		}
+
+		// Make every required primary account visible before canonical posting takes
+		// its ordered shared-account locks, including the subsequent cash journal.
+		if (!historical && invoice.salesType === "cash" && actorId)
+			await this.getPostingAccountId(tx, invoice.companyId, "1010", "cash settlement")
+		const accountAggregates = await this.buildPostingAggregates(
+			invoice.companyId,
+			totals,
+			documentType,
+			tx
+		)
+
+		const paymentStatus = derivePaymentStatus(invoice.amountPaid, totals.netAmount)
+		const nextStatus: SalesInvoiceStatus = paymentStatus === "paid" ? "paid" : "posted"
+
+		await tx
+			.update(salesInvoices)
+			.set({
+				receiptNo: historical ? invoice.receiptNo : invoiceNo,
+				invoiceNo,
+				sellerVatRegistrationType: totals.sellerVatRegistrationType,
+				grossAmount: totals.grossAmount,
+				discountAmount: totals.discountAmount,
+				vatableAmount: totals.vatableAmount,
+				vatExemptAmount: totals.vatExemptAmount,
+				zeroRatedAmount: totals.zeroRatedAmount,
+				outputVatAmount: totals.outputVatAmount,
+				netAmount: totals.netAmount,
+				balanceDue: computeBalanceDue(totals.netAmount, invoice.amountPaid),
+				status: nextStatus,
+				postedAt: now,
+				updatedAt: now,
+			})
+			.where(eq(salesInvoices.id, invoice.id))
+
+		for (const line of totals.lines) {
+			await tx
+				.update(salesInvoiceLines)
 				.set({
-					receiptNo: historical ? invoice.receiptNo : invoiceNo,
-					invoiceNo,
-					sellerVatRegistrationType: totals.sellerVatRegistrationType,
-					grossAmount: totals.grossAmount,
-					discountAmount: totals.discountAmount,
-					vatableAmount: totals.vatableAmount,
-					vatExemptAmount: totals.vatExemptAmount,
-					zeroRatedAmount: totals.zeroRatedAmount,
-					outputVatAmount: totals.outputVatAmount,
-					netAmount: totals.netAmount,
-					balanceDue: computeBalanceDue(totals.netAmount, invoice.amountPaid),
-					status: nextStatus,
-					postedAt: now,
+					taxConfigId: line.taxConfigId,
+					taxType: line.taxType,
+					vatInclusive: line.vatInclusive,
+					grossAmount: line.grossAmount,
+					discountAmount: line.discountAmount,
+					outputVatAmount: line.outputVatAmount,
+					netAmount: line.netAmount,
 					updatedAt: now,
 				})
-				.where(eq(salesInvoices.id, invoice.id))
-
-			for (const line of totals.lines) {
-				await tx
-					.update(salesInvoiceLines)
-					.set({
-						taxConfigId: line.taxConfigId,
-						taxType: line.taxType,
-						vatInclusive: line.vatInclusive,
-						grossAmount: line.grossAmount,
-						discountAmount: line.discountAmount,
-						outputVatAmount: line.outputVatAmount,
-						netAmount: line.netAmount,
-						updatedAt: now,
-					})
-					.where(
-						and(
-							eq(salesInvoiceLines.salesInvoiceId, invoice.id),
-							eq(salesInvoiceLines.lineNo, line.lineNo)
-						)
+				.where(
+					and(
+						eq(salesInvoiceLines.salesInvoiceId, invoice.id),
+						eq(salesInvoiceLines.lineNo, line.lineNo)
 					)
-			}
-
-			const canonical = await this.canonicalPosting.postWithinTransaction(tx, {
-				companyId: invoice.companyId,
-				branchId: invoice.branchId,
-				terminalId: invoice.terminalId,
-				customerId: invoice.customerId,
-				entryDate: invoice.transactionDate ?? now,
-				sourceModule: "sales-invoice",
-				sourceDocumentType: "sales_invoice",
-				sourceDocumentId: String(invoice.id),
-				sourceReference: invoiceNo,
-				description: `Posted ${documentLabel} ${invoiceNo}`,
-				postedById: invoice.cashierId ?? actorId ?? null,
-				lines: accountAggregates.map(aggregate => ({
-					primaryAccountId: aggregate.accountId,
-					debit: aggregate.debit,
-					credit: aggregate.credit,
-					memo: `Posting from ${documentLabel} ${invoiceNo}`,
-				})),
-			})
-
-			await tx
-				.update(salesInvoices)
-				.set({ canonicalJournalEntryId: canonical.journalEntryId, updatedAt: now })
-				.where(eq(salesInvoices.id, invoice.id))
-
-			await tx.insert(looseleafSourceDocuments).values({
-				companyId: invoice.companyId,
-				branchId: invoice.branchId,
-				documentType: "sale",
-				journalKind: "sales_book",
-				documentDate: invoice.transactionDate ?? now,
-				partyTin: historical ? invoice.sourceCustomerTin : (customer?.tin ?? null),
-				partyName: historical
-					? invoice.sourceCustomerName!
-					: (customer?.name ?? "Walk-in Customer"),
-				partyAddress: historical ? invoice.sourceCustomerAddress : (customer?.address ?? null),
-				invoiceNo,
-				referenceNo: invoice.transactionNo,
-				sourceModule: "sales-invoice",
-				sourceRecordId: String(invoice.id),
-				postingStatus: "posted",
-				canonicalJournalEntryId: canonical.journalEntryId,
-				description:
-					lineRows
-						.map(line => line.description)
-						.filter(Boolean)
-						.join("; ") || `Posted ${documentLabel}`,
-				taxTreatment:
-					Number(totals.vatableAmount) > 0
-						? "vatable"
-						: Number(totals.zeroRatedAmount) > 0
-							? "zero_rated"
-							: "tax_exempt",
-				grossAmount: totals.netAmount,
-				vatRate: (toNumber(totals.vatableAmount) > 0
-					? toNumber(totals.outputVatAmount) / toNumber(totals.vatableAmount)
-					: 0
-				).toFixed(6),
-				createdById: invoice.cashierId ?? actorId ?? null,
-			})
-			// Preserve the issued invoice before an automatic cash collection creates its receipt.
-			if (!historical)
-				await this.documentArchive.captureInvoice(tx, invoice.id, "invoice_posted", actorId)
-			const cashBalance = computeBalanceDue(totals.netAmount, invoice.amountPaid)
-			if (!historical && invoice.salesType === "cash" && actorId && toNumber(cashBalance) > 0.009) {
-				await this.paymentsService.createWithinTransaction(
-					tx,
-					{
-						salesInvoiceId: invoice.id,
-						tenderType: "cash",
-						amountTendered: cashBalance,
-						amountApplied: cashBalance,
-						referenceNo: `AUTO-CASH-${invoice.id}`,
-						notes: "Automatically recorded for Cash Sales.",
-						receivedById: invoice.cashierId ?? actorId,
-					},
-					actorId,
-					{ idempotentReference: true }
 				)
-			}
+		}
+
+		const canonical = await this.canonicalPosting.postWithinTransaction(tx, {
+			companyId: invoice.companyId,
+			branchId: invoice.branchId,
+			terminalId: invoice.terminalId,
+			customerId: invoice.customerId,
+			entryDate: invoice.transactionDate ?? now,
+			sourceModule: "sales-invoice",
+			sourceDocumentType: "sales_invoice",
+			sourceDocumentId: String(invoice.id),
+			sourceReference: invoiceNo,
+			description: `Posted ${documentLabel} ${invoiceNo}`,
+			postedById: invoice.cashierId ?? actorId ?? null,
+			lines: accountAggregates.map(aggregate => ({
+				primaryAccountId: aggregate.accountId,
+				debit: aggregate.debit,
+				credit: aggregate.credit,
+				memo: `Posting from ${documentLabel} ${invoiceNo}`,
+			})),
 		})
-		return this.get(id, actorId)
+
+		await tx
+			.update(salesInvoices)
+			.set({ canonicalJournalEntryId: canonical.journalEntryId, updatedAt: now })
+			.where(eq(salesInvoices.id, invoice.id))
+
+		await tx.insert(looseleafSourceDocuments).values({
+			companyId: invoice.companyId,
+			branchId: invoice.branchId,
+			documentType: "sale",
+			journalKind: "sales_book",
+			documentDate: invoice.transactionDate ?? now,
+			partyTin: historical ? invoice.sourceCustomerTin : (customer?.tin ?? null),
+			partyName: historical ? invoice.sourceCustomerName! : (customer?.name ?? "Walk-in Customer"),
+			partyAddress: historical ? invoice.sourceCustomerAddress : (customer?.address ?? null),
+			invoiceNo,
+			referenceNo: invoice.transactionNo,
+			sourceModule: "sales-invoice",
+			sourceRecordId: String(invoice.id),
+			postingStatus: "posted",
+			canonicalJournalEntryId: canonical.journalEntryId,
+			description:
+				lineRows
+					.map(line => line.description)
+					.filter(Boolean)
+					.join("; ") || `Posted ${documentLabel}`,
+			taxTreatment:
+				Number(totals.vatableAmount) > 0
+					? "vatable"
+					: Number(totals.zeroRatedAmount) > 0
+						? "zero_rated"
+						: "tax_exempt",
+			grossAmount: totals.netAmount,
+			vatRate: (toNumber(totals.vatableAmount) > 0
+				? toNumber(totals.outputVatAmount) / toNumber(totals.vatableAmount)
+				: 0
+			).toFixed(6),
+			createdById: invoice.cashierId ?? actorId ?? null,
+		})
+		// Preserve the issued invoice before an automatic cash collection creates its receipt.
+		if (!historical)
+			await this.documentArchive.captureInvoice(tx, invoice.id, "invoice_posted", actorId)
+		const cashBalance = computeBalanceDue(totals.netAmount, invoice.amountPaid)
+		if (!historical && invoice.salesType === "cash" && actorId && toNumber(cashBalance) > 0.009) {
+			await this.paymentsService.createWithinTransaction(
+				tx,
+				{
+					salesInvoiceId: invoice.id,
+					tenderType: "cash",
+					amountTendered: cashBalance,
+					amountApplied: cashBalance,
+					referenceNo: `AUTO-CASH-${invoice.id}`,
+					notes: "Automatically recorded for Cash Sales.",
+					receivedById: invoice.cashierId ?? actorId,
+				},
+				actorId,
+				{ idempotentReference: true }
+			)
+		}
 	}
 
 	async recordPayment(_input: SalesPaymentInput): Promise<SalesInvoiceOutput> {
@@ -1942,8 +1947,8 @@ export class SalesInvoiceOfficialReceiptService {
 		return lines.join("\n")
 	}
 
-	async assertInvoiceScope(companyId: string, documentType?: string) {
-		const company = await this.getCompany(companyId)
+	async assertInvoiceScope(companyId: string, documentType?: string, db: any = this.db) {
+		const company = await this.getCompany(companyId, db)
 		const type = normalizedInvoiceDocumentType(documentType)
 		if (
 			(company.issuingScope === "goods_only" && type !== "sales_invoice") ||
@@ -1985,9 +1990,8 @@ export class SalesInvoiceOfficialReceiptService {
 		}
 	}
 
-	private async assertPostingPreconditions(invoice: SalesInvoiceRow) {
-		await requireLiveCompanyProfile(invoice.companyId)
-		const customer = invoice.customerId ? await this.getCustomer(invoice.customerId) : null
+	private async assertPostingPreconditions(invoice: SalesInvoiceRow, db: any = this.db) {
+		const customer = invoice.customerId ? await this.getCustomer(invoice.customerId, db) : null
 		// Posting validates this invoice's tax, accounts, number and balanced journal
 		// below. Navigation progress and a nonzero opening entry are not prerequisites
 		// for recording an otherwise valid sale.
@@ -2016,13 +2020,14 @@ export class SalesInvoiceOfficialReceiptService {
 		companyId: string,
 		pwdEligible = false,
 		requirePostingMappings = false,
-		additionalVat?: string
+		additionalVat?: string,
+		db: Pick<DBClient, "select"> = this.db
 	): Promise<ComputedTotals> {
 		if (inputLines.length === 0) {
 			throw new BadRequestException("At least one line item is required.")
 		}
 
-		const [company] = await this.db
+		const [company] = await db
 			.select({
 				issuingScope: companies.issuingScope,
 				businessTaxRegime: companies.businessTaxRegime,
@@ -2046,10 +2051,7 @@ export class SalesInvoiceOfficialReceiptService {
 		)
 
 		const products = productIds.length
-			? await this.db
-					.select()
-					.from(productsServices)
-					.where(inArray(productsServices.id, productIds))
+			? await db.select().from(productsServices).where(inArray(productsServices.id, productIds))
 			: []
 		const productById = new Map(products.map(product => [product.id, product]))
 
@@ -2061,7 +2063,7 @@ export class SalesInvoiceOfficialReceiptService {
 			])
 			.filter((value): value is number => typeof value === "number" && value > 0)
 		const accounts = accountIdsFromProducts.length
-			? await this.db
+			? await db
 					.select()
 					.from(chartOfAccounts)
 					.where(inArray(chartOfAccounts.id, Array.from(new Set(accountIdsFromProducts))))
@@ -2083,9 +2085,9 @@ export class SalesInvoiceOfficialReceiptService {
 		const taxIds = Array.from(new Set([...taxIdsFromInput, ...taxIdsFromProducts]))
 		const [taxes, pwdTaxRows, pwdVatRows] = await Promise.all([
 			taxIds.length
-				? this.db.select().from(taxConfigurations).where(inArray(taxConfigurations.id, taxIds))
+				? db.select().from(taxConfigurations).where(inArray(taxConfigurations.id, taxIds))
 				: Promise.resolve([]),
-			this.db
+			db
 				.select()
 				.from(taxConfigurations)
 				.where(
@@ -2097,7 +2099,7 @@ export class SalesInvoiceOfficialReceiptService {
 				)
 				.limit(1),
 			pwdEligible && !sellerIsNonVat
-				? this.db
+				? db
 						.select()
 						.from(taxConfigurations)
 						.where(
@@ -2145,11 +2147,6 @@ export class SalesInvoiceOfficialReceiptService {
 						`Product/service ${product.id} is not allowed by the company issuing scope.`
 					)
 				}
-				if (requirePostingMappings && !product.salesAccountId) {
-					throw new BadRequestException(
-						`Product/service ${product.id} does not have a sales account mapping.`
-					)
-				}
 				if (
 					requirePostingMappings &&
 					product.salesAccountId &&
@@ -2160,14 +2157,9 @@ export class SalesInvoiceOfficialReceiptService {
 					)
 				}
 				if (requirePostingMappings && product.type === "product" && toNumber(product.cost) > 0) {
-					if (!product.inventoryAccountId || !product.cogsAccountId) {
-						throw new BadRequestException(
-							`Product/service ${product.id} does not have complete inventory/COGS mappings.`
-						)
-					}
 					if (
-						!activeAccountById.has(product.inventoryAccountId) ||
-						!activeAccountById.has(product.cogsAccountId)
+						(product.inventoryAccountId && !activeAccountById.has(product.inventoryAccountId)) ||
+						(product.cogsAccountId && !activeAccountById.has(product.cogsAccountId))
 					) {
 						throw new BadRequestException(
 							`Product/service ${product.id} inventory or COGS account is inactive or unavailable.`
@@ -2323,17 +2315,18 @@ export class SalesInvoiceOfficialReceiptService {
 	private async buildPostingAggregates(
 		companyId: string,
 		totals: ComputedTotals,
-		documentType: "sales_invoice" | "service_invoice"
+		documentType: "sales_invoice" | "service_invoice",
+		db: any = this.db
 	) {
 		const receivableAccountId = await this.getPostingAccountId(
-			this.db,
+			db,
 			companyId,
 			"1100",
 			"accounts receivable"
 		)
 		const defaultRevenueAccountId = totals.lines.some(line => !line.salesAccountId)
 			? await this.getPostingAccountId(
-					this.db,
+					db,
 					companyId,
 					documentType === "service_invoice" ? "4010" : "4000",
 					`${documentType === "service_invoice" ? "service" : "sales"} revenue for manually entered invoice lines`
@@ -2367,29 +2360,32 @@ export class SalesInvoiceOfficialReceiptService {
 			}
 			if (!line.taxConfigId && vat > 0.009)
 				addCredit(
-					await this.getPostingAccountId(
-						this.db,
-						companyId,
-						"2100",
-						"recorded historical output VAT"
-					),
+					await this.getPostingAccountId(db, companyId, "2100", "recorded historical output VAT"),
 					vat
 				)
 			if (line.taxConfigId && vat > 0.009) {
-				const tax = await this.db
+				const tax = await db
 					.select({ outputVatAccountId: taxConfigurations.outputVatAccountId })
 					.from(taxConfigurations)
 					.where(eq(taxConfigurations.id, line.taxConfigId))
 					.limit(1)
-				const accountId = tax[0]?.outputVatAccountId
-				if (!accountId) {
-					throw new BadRequestException("Posting blocked: output VAT account mapping is missing.")
-				}
+				const accountId =
+					tax[0]?.outputVatAccountId ??
+					(await this.getPostingAccountId(db, companyId, "2100", "output VAT"))
 				addCredit(accountId, vat)
 			}
-			if (line.cogsAccountId && cogs > 0.009) addDebit(line.cogsAccountId, cogs)
-			if (line.inventoryAccountId && inventory > 0.009)
-				addCredit(line.inventoryAccountId, inventory)
+			if (cogs > 0.009)
+				addDebit(
+					line.cogsAccountId ??
+						(await this.getPostingAccountId(db, companyId, "5000", "cost of sales")),
+					cogs
+				)
+			if (inventory > 0.009)
+				addCredit(
+					line.inventoryAccountId ??
+						(await this.getPostingAccountId(db, companyId, "1300", "inventory")),
+					inventory
+				)
 		}
 
 		return Array.from(aggregates.values())
@@ -2401,23 +2397,7 @@ export class SalesInvoiceOfficialReceiptService {
 		accountCode: string,
 		purpose: string
 	) {
-		const [account] = await db
-			.select({ id: chartOfAccounts.id })
-			.from(chartOfAccounts)
-			.where(
-				and(
-					eq(chartOfAccounts.companyId, companyId),
-					eq(chartOfAccounts.accountCode, accountCode),
-					eq(chartOfAccounts.isActive, true)
-				)
-			)
-			.limit(1)
-		if (!account) {
-			throw new BadRequestException(
-				`Posting blocked: active account ${accountCode} is required for ${purpose}.`
-			)
-		}
-		return account.id
+		return ensureInvoicePostingAccount(db, companyId, accountCode, purpose)
 	}
 
 	private async hydrateInvoices(rows: SalesInvoiceRow[]): Promise<SalesInvoiceOutput[]> {
@@ -2711,12 +2691,8 @@ export class SalesInvoiceOfficialReceiptService {
 		return terminal
 	}
 
-	private async getCompany(companyId: string) {
-		const [company] = await this.db
-			.select()
-			.from(companies)
-			.where(eq(companies.id, companyId))
-			.limit(1)
+	private async getCompany(companyId: string, db: Pick<DBClient, "select"> = this.db) {
+		const [company] = await db.select().from(companies).where(eq(companies.id, companyId)).limit(1)
 		if (!company) throw new NotFoundException(`Company ${companyId} not found.`)
 		return company
 	}
@@ -2792,8 +2768,8 @@ export class SalesInvoiceOfficialReceiptService {
 		}
 	}
 
-	private async getCustomer(customerId: number) {
-		const [customer] = await this.db
+	private async getCustomer(customerId: number, db: Pick<DBClient, "select"> = this.db) {
+		const [customer] = await db
 			.select()
 			.from(customers)
 			.where(eq(customers.id, customerId))

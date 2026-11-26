@@ -8,9 +8,6 @@ export type CreateInvoiceOptions = {
 	offlineReceipt?: OfflineMutationIdentity
 }
 
-export function shouldAutoPostCashSale(
-	salesType: string | undefined,
-	options: CreateInvoiceOptions
-) {
-	return salesType === "cash" && !options.draftOnly
+export function shouldAutoPostInvoice(options: CreateInvoiceOptions) {
+	return !options.draftOnly
 }
