@@ -283,6 +283,25 @@ function getQuanbySections(
 				group("Financial Reports", financialReports, ChartHistogramIcon),
 				group("BIR Compliance", birCompliance, ClipboardCheck),
 				group("BIR Forms", birForms, File01Icon),
+				...(routeItem(
+					"BIR Due Date Schedules",
+					"/accounting/bir-due-date-schedules",
+					"Set custom due dates for BIR withholding tax forms."
+				)
+					? [
+							group(
+								"Due Date Schedules",
+								[
+									routeItem(
+										"BIR Due Date Schedules",
+										"/accounting/bir-due-date-schedules",
+										"Set custom due dates for BIR withholding tax forms."
+									)!,
+								],
+								File01Icon
+							),
+					  ]
+					: []),
 			],
 		},
 	]

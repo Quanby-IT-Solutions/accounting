@@ -9,6 +9,7 @@ import { apSupplierInvoiceLines, apSupplierInvoices, birFormRecords, companies, 
 
 import { philippineDateOnly } from "@/common/dates/philippine-business-date"
 import { NagerHolidaysService } from "./nager-holidays.service"
+import { BirFormDueDateScheduleService } from "./bir-form-due-date-schedule.service"
 import { requireCompanyActor } from "@/common/security/actor-policy"
 import { cents, centsMoney, decimalUnits, roundDivide } from "./bir-compliance.rules"
 
@@ -64,7 +65,10 @@ type EwtDetail = {
 @Injectable()
 export class EwtService {
 	private readonly db = createDBClient()
-	constructor(private readonly nagerHolidays?: NagerHolidaysService) {}
+	constructor(
+		private readonly nagerHolidays?: NagerHolidaysService,
+		private readonly scheduleService?: BirFormDueDateScheduleService,
+	) {}
 
 	/**
 	 * Main preview entry point.
@@ -174,7 +178,15 @@ export class EwtService {
 		// the following month, adjusted for weekends, holidays and extensions) has
 		// passed. Filing on the due date itself is on time. When late, a compromise
 		// penalty is computed on top of the normal withholding calculation.
-				const statutoryDueDate = await this.get0619EFilingDueDate(input, period)
+				const baseDueDate = await this.get0619EFilingDueDate(input, period)
+				const scheduledDueDate = this.scheduleService
+					? await this.scheduleService.findByPeriod(
+							companyId,
+							"0619-E",
+							`${input.taxableYear}-${input.taxablePeriod}`,
+					  )
+					: null
+				const statutoryDueDate = scheduledDueDate ?? baseDueDate
 		// The "as of" date drives lateness and interest. The 0619-E due-date field
 		// is the statutory deadline shown on the form, not the filing date, so the
 		// entered value only gates whether the period is valid for calculation.
@@ -285,10 +297,20 @@ export class EwtService {
 					sql`lower(trim(${birFormRecords.status}::text)) in ('submitted', 'filed')`
 				)
 			)
-			.orderBy(desc(birFormRecords.updatedAt))
+			// The baseline is the return an examiner would compare against, so it
+			// must not move when an export or a view refreshes updatedAt.
+			.orderBy(sql`${birFormRecords.filedAt} desc nulls last`, desc(birFormRecords.id))
 			.limit(1)
 
-				const statutoryDueDate = await this.get1601EQFilingDueDate(input, period)
+				const baseDueDate = await this.get1601EQFilingDueDate(input, period)
+				const scheduledDueDate = this.scheduleService
+					? await this.scheduleService.findByPeriod(
+							companyId,
+							"1601-EQ",
+							`${input.taxableYear}-Q${input.taxablePeriod.replace("Q", "")}`,
+					  )
+					: null
+				const statutoryDueDate = scheduledDueDate ?? baseDueDate
 
 		// The due date is the statutory deadline for this quarter; lateness is
 		// determined by today's date, not by anything the user types.
@@ -370,6 +392,10 @@ export class EwtService {
 		let firstMonthRemittance = 0
 		let secondMonthRemittance = 0
 		const monthlyAmounts: { month: number; formId: number; amount: number }[] = []
+		// Months the filed return already credits but whose 0619-E no longer exists.
+		// The return falls back to its own stored line above, so the amounts do not
+		// move; the quarter is left holding a remittance with no supporting 0619-E.
+		const blockedMonths: number[] = []
 		for (let i = 0; i < monthsInQuarter.length; i++) {
 			const m = monthsInQuarter[i]!
 			const mo = monthStrings[i]!
@@ -387,6 +413,7 @@ export class EwtService {
 				missingMonths.push(m)
 				continue
 			}
+			if (!rec && amt > 0) blockedMonths.push(m)
 			if (rec) monthlyAmounts.push({ month: m, formId: Number(rec.id), amount: amt })
 			if (i === 0) firstMonthRemittance = amt
 			else secondMonthRemittance = amt
@@ -428,6 +455,29 @@ export class EwtService {
 				? (surcharge ?? 0) + (interest ?? 0) + (compromise ?? 0)
 				: null
 
+		// Compare only the lines the sources drive. Manual entries on the filed
+		// return (previously filed remittance, prior-quarter over-remittance, other
+		// payments) and time-dependent penalties are excluded so a correctly filed
+		// return is never reported as amended.
+		const priorRows = priorForm?.withholdingRows
+		const priorRowsTaxWithheld = Array.isArray(priorRows)
+			? (priorRows as Record<string, unknown>[]).reduce(
+					(total, row) => total + this.safeAmount(row?.taxWithheld),
+					0
+			  )
+			: 0
+		const priorThirdMonthTaxWithheld = this.safeAmount(
+			(priorForm?.thirdMonth as Record<string, unknown> | undefined)?.totalTaxWithheld
+		)
+		const amendsAmount = (left: number, right: number) =>
+			Math.round(left * 100) !== Math.round(right * 100)
+		const amendmentChanged =
+			isAmended &&
+			(amendsAmount(totalTaxWithheld, priorRowsTaxWithheld) ||
+				amendsAmount(thirdMonthSummary.totalTaxWithheld, priorThirdMonthTaxWithheld) ||
+				amendsAmount(firstMonthRemittance, priorFirstMonthRemittance) ||
+				amendsAmount(secondMonthRemittance, priorSecondMonthRemittance))
+
 		return {
 			formType: "1601EQ" as const,
 			taxableYear: input.taxableYear,
@@ -455,6 +505,14 @@ export class EwtService {
 			firstMonthRemittance,
 			secondMonthRemittance,
 			previouslyFiledRemittance,
+			// Derived, never stored: the quarter reads as blocked only while a
+			// credited month has no 0619-E, and clears the moment a replacement is
+			// submitted.
+			amendment: {
+				blockedMonths,
+				changed: amendmentChanged,
+				baselineFormId: existingRecord ? Number(existingRecord.id) : null,
+			},
 			thirdMonth: {
 				periodStart: thirdMonthPeriod.startDate,
 				periodEnd: thirdMonthPeriod.endDate,

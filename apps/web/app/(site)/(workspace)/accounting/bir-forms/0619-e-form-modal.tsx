@@ -56,6 +56,8 @@ type Bir0619EFormModalProps = {
 		previewSource: string
 	previewError: string | null
 	blockedReason?: string | null
+	/** Shown when the chosen month already has a filed return, so this filing is an amendment. */
+	amendmentNotice?: string | null
 }
 
 type TextControlProps = {
@@ -256,6 +258,7 @@ export function Bir0619EFormModal({
 	previewSource,
 	previewError,
 	blockedReason,
+	amendmentNotice,
 }: Bir0619EFormModalProps) {
 	const [fullscreen, setFullscreen] = useState(false)
 	const initialFocusRef = useRef<HTMLSpanElement>(null)
@@ -348,6 +351,13 @@ export function Bir0619EFormModal({
 										<p role="status" className="text-muted-foreground text-sm">
 											This saved return is read-only.
 										</p>
+									) : amendmentNotice ? (
+										<div
+											role="status"
+											className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300"
+										>
+											{amendmentNotice}
+										</div>
 									) : null}
 									<LockedContext.Provider value={inputsLocked || !monthValid || Boolean(blockedReason)}>
 										<fieldset
@@ -971,13 +981,14 @@ export function Bir0619EFormModal({
 						<Button
 							type="button"
 							variant="secondary"
-														onClick={onSave}
+														className={readOnly ? "hidden" : undefined}
+							onClick={onSave}
 							disabled={isSaving || isSubmitting || readOnly || Boolean(blockedReason)}
 						>
 							{isSaving && !isSubmitting ? "Saving…" : "Save Draft"}
 						</Button>
 						{/* Submission exists only for a form that is already saved as a draft. */}
-						{editing ? (
+						{editing && !readOnly ? (
 							<Button
 								type="button"
 																onClick={onSubmit}

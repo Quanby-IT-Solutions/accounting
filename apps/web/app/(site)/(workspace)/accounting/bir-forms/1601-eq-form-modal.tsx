@@ -50,9 +50,11 @@ type Props = {
 	onFormChange: (form: Bir1601EQFormData) => void
 	onOpenChange: (open: boolean) => void
 	onSave: () => void
+	onSubmit?: () => void
 	onDownload: () => void
 	isGenerating: boolean
 	isSaving?: boolean
+	isSubmitting?: boolean
 	readOnly?: boolean
 	previewSource: string
 	previewError: string | null
@@ -181,9 +183,11 @@ export function Bir1601EQFormModal({
 	onFormChange,
 	onOpenChange,
 	onSave,
+	onSubmit,
 	onDownload,
 	isGenerating,
 	isSaving = false,
+	isSubmitting = false,
 	readOnly = false,
 	previewSource,
 	previewError,
@@ -907,19 +911,30 @@ export function Bir1601EQFormModal({
 							type="button"
 							variant="outline"
 							onClick={() => onOpenChange(false)}
-							disabled={isSaving}
+							disabled={isSaving || isSubmitting}
 						>
 							Cancel
 						</Button>
 						<Button
 							type="button"
 							variant="secondary"
+							className={readOnly ? "hidden" : undefined}
 							onClick={onSave}
-							disabled={isSaving || readOnly}
+							disabled={isSaving || isSubmitting || readOnly || Boolean(blockedReason)}
 						>
-							{isSaving ? "Saving…" : "Save Draft"}
+							{isSaving && !isSubmitting ? "Saving…" : "Save Draft"}
 						</Button>
-						<Button type="button" onClick={onDownload} disabled={isGenerating || isSaving}>
+						{/* Submission exists only for a form that is already saved as a draft. */}
+						{editing && !readOnly && onSubmit ? (
+							<Button
+								type="button"
+								onClick={onSubmit}
+								disabled={isSaving || isSubmitting || readOnly || Boolean(blockedReason)}
+							>
+								{isSubmitting ? "Submitting…" : "Submit"}
+							</Button>
+						) : null}
+						<Button type="button" onClick={onDownload} disabled={isGenerating || isSaving || isSubmitting}>
 							{isGenerating ? "Filling PDF..." : "Fill & Download PDF"}
 						</Button>
 					</DialogFooter>

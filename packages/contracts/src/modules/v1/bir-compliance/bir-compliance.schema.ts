@@ -423,6 +423,15 @@ export const ewtPreviewResponse1601EQSchema = z.object({
 	firstMonthRemittance: z.number(),
 	secondMonthRemittance: z.number(),
 	previouslyFiledRemittance: z.number(),
+	// Derived state for the quarterly notice: a credited month whose 0619-E is
+	// gone, and whether the recomputed lines differ from the filed return.
+	amendment: z
+		.object({
+			blockedMonths: z.array(z.number()),
+			changed: z.boolean(),
+			baselineFormId: z.number().nullable(),
+		})
+		.optional(),
 	thirdMonth: ewtThirdMonthSchema,
 	missingMonthlyMonths: z.array(z.number()),
 	warnings: z.array(

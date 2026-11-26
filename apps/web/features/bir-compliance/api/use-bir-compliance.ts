@@ -182,7 +182,7 @@ export function useSaveBirFormMutation(silent = false) {
 	return useMutation(
 		orpc.birForms.save.mutationOptions({
 			meta: { toast: { silent } },
-			onSuccess: () => client.invalidateQueries({ queryKey: orpc.birForms.key() }),
+			onSuccess: () => client.invalidateQueries({ queryKey: ["orpc", "birForms"] }),
 		})
 	)
 }
@@ -195,7 +195,7 @@ export function useDeleteBirFormMutation() {
 	const client = useQueryClient()
 	return useMutation(
 		orpc.birForms.delete.mutationOptions({
-			onSuccess: () => client.invalidateQueries({ queryKey: orpc.birForms.key() }),
+			onSuccess: () => client.invalidateQueries({ queryKey: ["orpc", "birForms"] }),
 		})
 	)
 }
@@ -204,7 +204,7 @@ export function useSetBirFormStatusMutation() {
 	const client = useQueryClient()
 	return useMutation(
 		orpc.birForms.setStatus.mutationOptions({
-			onSuccess: () => client.invalidateQueries({ queryKey: orpc.birForms.key() }),
+			onSuccess: () => client.invalidateQueries({ queryKey: ["orpc", "birForms"] }),
 		})
 	)
 }

@@ -8,6 +8,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 
 import { OverrideDeleteButton } from "@/core/components/accounting/override-delete-button"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
+import { Alert, AlertDescription, AlertTitle } from "@/core/components/ui/alert"
 import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import { Checkbox } from "@/core/components/ui/checkbox"
@@ -1058,44 +1059,47 @@ export default function PurchaseDocumentsWorkspace({
 						{activeTab === "invoices" ? (
 							<div className="min-w-0 space-y-4">
 								{ewtLateDataMonths.length > 0 ? (
-									<div
+									<Alert
 										role="status"
-										className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
+										className="border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
 									>
-										<p className="font-medium">
-											Invoices added after a 0619-E was submitted
-										</p>
-										<p className="mt-1 text-xs">
-											The 0619-E for these months is already filed, so the
-											remittance it reported is short of this late data until it
-											is amended.
-										</p>
-										<ul className="mt-2 space-y-2">
-											{ewtLateDataMonths.map(month => (
-												<li
-													key={month.key}
-													className="flex flex-wrap items-center justify-between gap-2"
-												>
-													<span>
-														{month.count} invoice{month.count === 1 ? "" : "s"} dated{" "}
-														{month.label}
-													</span>
-													<Button
-														type="button"
-														size="sm"
-														variant="outline"
-														onClick={() =>
-															router.push(
-																`/accounting/bir-forms/0619-e?month=${month.key}`
-															)
-														}
+										<div className="min-w-0 space-y-1">
+											<AlertTitle>
+												Invoices added after a 0619-E was submitted
+											</AlertTitle>
+											<AlertDescription className="text-amber-800 dark:text-amber-300">
+												These invoices were recorded after the 0619-E for their
+												month was filed, so the remittance it reported is short
+												until that month is amended. Open the amended 0619-E to
+												recalculate and refile it.
+											</AlertDescription>
+											<div className="mt-3 space-y-2">
+												{ewtLateDataMonths.map(month => (
+													<div
+														key={month.key}
+														className="flex flex-wrap items-center justify-between gap-3"
 													>
-														Open 0619-E for {month.label}
-													</Button>
-												</li>
-											))}
-										</ul>
-									</div>
+														<span className="text-sm">
+															{month.label} - {month.count} invoice
+															{month.count === 1 ? "" : "s"} added after filing
+														</span>
+														<Button
+															type="button"
+															size="sm"
+															variant="outline"
+															onClick={() =>
+																router.push(
+																	`/accounting/bir-forms/0619-e?month=${month.key}`
+																)
+															}
+														>
+															Amend 0619-E
+														</Button>
+													</div>
+												))}
+											</div>
+										</div>
+									</Alert>
 								) : null}
 								<div className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs">
 								<RecordTableViewport label="Purchase invoices" sizing="natural" stackOnSmallScreens>

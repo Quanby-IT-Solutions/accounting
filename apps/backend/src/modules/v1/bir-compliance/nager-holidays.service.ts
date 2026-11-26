@@ -19,6 +19,7 @@ export class NagerHolidaysService {
 	private readonly log = new Logger("NagerHolidaysService")
 	private readonly db: DBClient | null = this.createDbSafely()
 	private readonly memory = new Map<string, CachedYear>()
+	private backfillStarted = false
 
 	private createDbSafely(): DBClient | null {
 		try {
@@ -53,6 +54,7 @@ export class NagerHolidaysService {
 	}
 
 	async getHolidayDates(years: number[]): Promise<string[] | null> {
+		this.ensureBackfill()
 		const uniqueYears = [...new Set(years.filter(y => Number.isFinite(y)))]
 		if (uniqueYears.length === 0) return []
 
@@ -173,20 +175,39 @@ export class NagerHolidaysService {
 		}
 	}
 
+	private currentYearManila(): number {
+		// Asia/Manila is UTC+8; derive the calendar year without depending on TZ env.
+		return new Date(Date.now() + 8 * 60 * 60 * 1000).getUTCFullYear()
+	}
+
+	private ensureBackfill(): void {
+		if (this.backfillStarted || !this.db) return
+		this.backfillStarted = true
+		void this.refreshCachedYears().catch(err =>
+			this.log.warn(`Nager holiday backfill failed: ${String(err)}`),
+		)
+	}
+
 	@Cron("0 3 1 * *", { name: "nager-holidays-refresh", timeZone: "Asia/Manila" })
 	async refreshCachedYears(): Promise<void> {
 		if (!backgroundJobsEnabled() || !this.db) return
 		try {
+			const currentYear = this.currentYearManila()
+			// Keep a small window around the current year so past (delayed) filings
+			// and the upcoming year are cached proactively, not just on first use.
+			const targetYears = [currentYear - 1, currentYear, currentYear + 1]
 			const rows = await this.db
 				.select({ year: nagerHolidaysCache.year })
 				.from(nagerHolidaysCache)
 				.where(eq(nagerHolidaysCache.country, this.country()))
-			for (const row of rows) {
-				const dates = await this.fetchYear(row.year)
+			const cached = new Set(rows.map(r => r.year))
+			const toProcess = new Set([...cached, ...targetYears])
+			for (const year of toProcess) {
+				const dates = await this.fetchYear(year)
 				if (dates === null) continue
 				const now = new Date()
-				this.memory.set(this.cacheKey(row.year), { dates, fetchedAt: now })
-				await this.writeDb(row.year, dates, now)
+				this.memory.set(this.cacheKey(year), { dates, fetchedAt: now })
+				await this.writeDb(year, dates, now)
 			}
 		} catch (error) {
 			this.log.warn(`Nager holiday monthly refresh failed: ${String(error)}`)
