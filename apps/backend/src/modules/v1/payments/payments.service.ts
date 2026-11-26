@@ -6,6 +6,7 @@ import {
 } from "@nestjs/common"
 import { and, desc, eq, gt, inArray, isNotNull, isNull } from "drizzle-orm"
 
+import { parseInvoiceMoneyCents } from "@repo/contracts/invoice-calculation"
 import { createDBClient } from "@repo/db/client"
 import {
 	auditLogs,
@@ -28,10 +29,12 @@ import { getWorkspaceActor } from "@/common/security/workspace-context"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 import { DocumentArchiveService } from "@/modules/document-archive/document-archive.service"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
+import { ensureInvoicePostingAccount } from "@/modules/v1/sales-invoice-official-receipt/invoice-posting-accounts"
 
 import {
 	effectiveInvoiceAmount,
 	formatMoneyCents,
+	recordedMoneyCents,
 	type RecordedInvoiceRefund,
 	type RecordedInvoiceReturn,
 } from "./effective-invoice-amount"
@@ -113,40 +116,52 @@ function tenderTypeToPaymentMethod(value: TenderType) {
 	return value
 }
 
-function encodeMeta(input: {
+const CREDITABLE_WITHHOLDING_ACCOUNT = "1150"
+
+type PaymentMeta = {
 	tenderType?: TenderType
 	amountTendered?: string
+	withholdingApplied?: string
 	notes?: string
 	reconciliationStatus?: "pending" | "reconciled"
 	balanceDueAfter?: string
 	receivedDate?: string
-}) {
+}
+
+function encodeMeta(input: PaymentMeta) {
 	return JSON.stringify(input)
 }
 
-function decodeMeta(value: string | null): {
-	tenderType?: TenderType
-	amountTendered?: string
-	notes?: string
-	reconciliationStatus?: "pending" | "reconciled"
-	balanceDueAfter?: string
-	receivedDate?: string
-} {
+function decodeMeta(value: string | null): PaymentMeta {
 	if (!value) return {}
 	try {
 		const parsed = JSON.parse(value)
 		if (typeof parsed !== "object" || parsed === null) return {}
-		return parsed as {
-			tenderType?: TenderType
-			amountTendered?: string
-			notes?: string
-			reconciliationStatus?: "pending" | "reconciled"
-			balanceDueAfter?: string
-			receivedDate?: string
-		}
+		return parsed as PaymentMeta
 	} catch {
 		return {}
 	}
+}
+
+/** Missing withholding is zero. A present value must be a nonnegative two-decimal amount. */
+function optionalMoneyCents(value: string | number | null | undefined, label: string) {
+	if (value === undefined || value === null || (typeof value === "string" && value.trim() === ""))
+		return 0n
+	const text = typeof value === "number" ? round2(value).toFixed(2) : value.trim()
+	const cents = parseInvoiceMoneyCents(text)
+	if (cents === null)
+		throw new BadRequestException(
+			`${label} must be a nonnegative amount with at most two decimal places.`
+		)
+	return cents
+}
+
+function signedMoneyCents(value: number) {
+	return recordedMoneyCents(round2(value).toFixed(2))
+}
+
+function moneyNumber(cents: bigint) {
+	return Number(formatMoneyCents(cents))
 }
 
 @Injectable()
@@ -287,7 +302,8 @@ export class PaymentsService {
 			)
 		}
 		const amountTendered = round2(toNumber(input.amountTendered))
-		if (amountTendered <= 0.009) {
+		const withholdingApplied = optionalMoneyCents(input.withholdingApplied, "Withholding applied")
+		if (amountTendered <= 0.009 && withholdingApplied === 0n) {
 			throw new BadRequestException("Payment amount must be greater than zero.")
 		}
 		const referenceNo = input.referenceNo?.trim()
@@ -313,8 +329,13 @@ export class PaymentsService {
 				const recordedTendered = round2(
 					toNumber(decodeMeta(existing.ewalletProvider).amountTendered ?? existing.amount)
 				)
+				const recordedWithholding = optionalMoneyCents(
+					decodeMeta(existing.ewalletProvider).withholdingApplied,
+					"Stored withholding"
+				)
 				if (
 					Math.abs(toNumber(existing.amount) - expectedApplied) > 0.009 ||
+					recordedWithholding !== withholdingApplied ||
 					Math.abs(recordedTendered - amountTendered) > 0.009 ||
 					existing.paymentMethod !== tenderTypeToPaymentMethod(input.tenderType) ||
 					(input.receivedDate !== undefined &&
@@ -333,9 +354,11 @@ export class PaymentsService {
 			)
 		}
 
-		if (toNumber(invoice.withholdingTax) > 0) {
+		const invoiceWithholding = optionalMoneyCents(invoice.withholdingTax, "Invoice withholding")
+		const settledWithholding = await this.settledWithholdingCents(tx, invoice)
+		if (withholdingApplied > invoiceWithholding - settledWithholding) {
 			throw new BadRequestException(
-				"Payment blocked: reconcile this invoice's withholding certificate and tax-credit posting before collecting payment."
+				"Withholding applied cannot exceed the unsettled withholding on this invoice."
 			)
 		}
 
@@ -345,18 +368,24 @@ export class PaymentsService {
 			throw new BadRequestException("The selected invoice is already fully settled.")
 		}
 
+		const withholdingNumber = moneyNumber(withholdingApplied)
 		const amountApplied =
 			input.amountApplied !== undefined
 				? round2(toNumber(input.amountApplied))
-				: Math.min(amountTendered, payableBalance)
-		if (amountApplied <= 0.009) {
+				: Math.min(amountTendered, Math.max(round2(payableBalance - withholdingNumber), 0))
+		if (amountApplied <= 0.009 && withholdingApplied === 0n) {
 			throw new BadRequestException("Applied amount must be greater than zero.")
 		}
-		if (amountApplied - payableBalance > 0.009) {
+		if (amountApplied < -0.009) {
+			throw new BadRequestException("Applied amount must be greater than zero.")
+		}
+		const cashCents = optionalMoneyCents(toMoney(amountApplied), "Applied amount")
+		const payableCents = optionalMoneyCents(toMoney(payableBalance), "Payable balance")
+		if (cashCents + withholdingApplied > payableCents) {
 			throw new BadRequestException("Applied amount cannot exceed payable balance.")
 		}
 
-		if (amountApplied - amountTendered > 0.009) {
+		if (cashCents > optionalMoneyCents(toMoney(amountTendered), "Amount tendered")) {
 			throw new BadRequestException("Applied amount cannot exceed the amount received.")
 		}
 
@@ -371,9 +400,13 @@ export class PaymentsService {
 		}
 
 		const paymentMethod = tenderTypeToPaymentMethod(tenderType)
+		const settlementCents = cashCents + withholdingApplied
 		let metadata = encodeMeta({
 			tenderType,
 			amountTendered: toMoney(amountTendered),
+			...(withholdingApplied > 0n
+				? { withholdingApplied: formatMoneyCents(withholdingApplied) }
+				: {}),
 			notes: input.notes,
 			receivedDate: input.receivedDate,
 		})
@@ -399,7 +432,7 @@ export class PaymentsService {
 
 		const balanceDueAfter = await this.applyPaymentToInvoice(tx, {
 			invoiceId: invoice.id,
-			amountDelta: amountApplied,
+			amountDelta: moneyNumber(settlementCents),
 		})
 		metadata = encodeMeta({ ...decodeMeta(metadata), balanceDueAfter })
 		const canonical = await this.createPaymentJournal(tx, {
@@ -408,7 +441,8 @@ export class PaymentsService {
 			customerId: invoice.customerId,
 			invoiceId: invoice.id,
 			paymentId: payment.id,
-			amountApplied,
+			cashApplied: moneyNumber(cashCents),
+			withholdingApplied: moneyNumber(withholdingApplied),
 			paymentMethod,
 			memo: `Apply ${paymentCode(payment.id, payment.receivedAt)} to ${invoice.invoiceNo ?? invoice.transactionNo}`,
 			entryDate: receivedAt,
@@ -479,7 +513,21 @@ export class PaymentsService {
 			const invoice = await this.getInvoice(source.salesInvoiceId, tx, true)
 			await this.assertCompany(invoice.companyId, actorId, tx)
 			const original = await this.getPaymentRow(input.id, tx, true)
-			if (original.status === "refund" || toNumber(original.amount) <= 0) {
+			const metadata = decodeMeta(original.ewalletProvider)
+			const cashCents = optionalMoneyCents(
+				toMoney(Math.abs(toNumber(original.amount))),
+				"Payment amount"
+			)
+			const withholdingCents = optionalMoneyCents(
+				metadata.withholdingApplied,
+				"Withholding applied"
+			)
+			const settledCents = cashCents + withholdingCents
+			if (
+				original.status === "refund" ||
+				toNumber(original.amount) < -0.009 ||
+				settledCents <= 0n
+			) {
 				throw new BadRequestException("Payment is already a refund entry.")
 			}
 			const [existingRefund] = await tx
@@ -504,26 +552,28 @@ export class PaymentsService {
 					"Cannot refund a payment for a voided/refunded/cancelled document."
 				)
 			}
-			const amount = toNumber(original.amount)
-			if (amount - toNumber(invoice.amountPaid) > 0.009) {
+			const paidCents = optionalMoneyCents(invoice.amountPaid, "Amount paid")
+			if (settledCents > paidCents) {
 				throw new BadRequestException(
 					"The payment cannot be reversed beyond the invoice's recorded collections."
 				)
 			}
-			const metadata = decodeMeta(original.ewalletProvider)
 			const now = new Date()
 			const [refund] = await tx
 				.insert(salesPayments)
 				.values({
 					salesInvoiceId: original.salesInvoiceId,
 					paymentMethod: original.paymentMethod,
-					amount: toMoney(-amount),
+					amount: formatMoneyCents(-cashCents),
 					referenceNo: `RF-${input.id}`,
 					bankName: original.bankName,
 					cardType: original.cardType,
 					ewalletProvider: encodeMeta({
 						tenderType: metadata.tenderType ?? paymentMethodToTenderType(original.paymentMethod),
-						amountTendered: toMoney(-(toNumber(metadata.amountTendered) || amount)),
+						amountTendered: toMoney(-(toNumber(metadata.amountTendered) || moneyNumber(cashCents))),
+						...(withholdingCents > 0n
+							? { withholdingApplied: formatMoneyCents(withholdingCents) }
+							: {}),
 						notes: input.reason,
 					}),
 					status: "refund",
@@ -536,7 +586,7 @@ export class PaymentsService {
 
 			const balanceDueAfter = await this.applyPaymentToInvoice(tx, {
 				invoiceId: invoice.id,
-				amountDelta: -amount,
+				amountDelta: -moneyNumber(settledCents),
 			})
 			const canonical = await this.createPaymentJournal(tx, {
 				companyId: invoice.companyId,
@@ -544,7 +594,8 @@ export class PaymentsService {
 				customerId: invoice.customerId,
 				invoiceId: invoice.id,
 				paymentId: refund.id,
-				amountApplied: -amount,
+				cashApplied: -moneyNumber(cashCents),
+				withholdingApplied: -moneyNumber(withholdingCents),
 				paymentMethod: original.paymentMethod,
 				memo: `Refund ${paymentCode(input.id, original.receivedAt)}`,
 				entryDate: now,
@@ -575,7 +626,7 @@ export class PaymentsService {
 			await this.createCashReceiptRecord(tx, {
 				invoice,
 				paymentId: refund.id,
-				amountApplied: -amount,
+				amountApplied: -moneyNumber(cashCents),
 				createdById: refund.receivedById,
 				canonicalJournalEntryId: canonical.journalEntryId,
 				reversalOfId: originalBook?.id ?? null,
@@ -705,6 +756,9 @@ export class PaymentsService {
 				tenderType,
 				amountTendered: toMoney(amountTendered),
 				amountApplied: toMoney(amountApplied),
+				withholdingApplied: formatMoneyCents(
+					optionalMoneyCents(meta.withholdingApplied, "Withholding applied")
+				),
 				changeAmount: toMoney(changeAmount),
 				balanceDueAfter:
 					typeof meta.balanceDueAfter === "string" && /^\d+\.\d{2}$/.test(meta.balanceDueAfter)
@@ -817,6 +871,33 @@ export class PaymentsService {
 		)
 	}
 
+	private async settledWithholdingCents(tx: any, invoice: typeof salesInvoices.$inferSelect) {
+		const rows: Array<{ ewalletProvider: string | null }> = await tx
+			.select({ ewalletProvider: salesPayments.ewalletProvider })
+			.from(salesPayments)
+			.innerJoin(salesInvoices, eq(salesInvoices.id, salesPayments.salesInvoiceId))
+			.where(
+				and(
+					eq(salesPayments.salesInvoiceId, invoice.id),
+					eq(salesInvoices.companyId, invoice.companyId),
+					invoice.branchId === null
+						? isNull(salesInvoices.branchId)
+						: eq(salesInvoices.branchId, invoice.branchId),
+					eq(salesPayments.status, "posted"),
+					isNull(salesPayments.reversalJournalEntryId)
+				)
+			)
+		return rows.reduce(
+			(total, row) =>
+				total +
+				optionalMoneyCents(
+					decodeMeta(row.ewalletProvider).withholdingApplied,
+					"Withholding applied"
+				),
+			0n
+		)
+	}
+
 	private async createPaymentJournal(
 		tx: any,
 		input: {
@@ -825,7 +906,8 @@ export class PaymentsService {
 			customerId: number | null
 			invoiceId: number
 			paymentId: number
-			amountApplied: number
+			cashApplied: number
+			withholdingApplied: number
 			paymentMethod: string
 			memo: string
 			entryDate: Date
@@ -833,36 +915,97 @@ export class PaymentsService {
 			reversesJournalEntryId?: number | null
 		}
 	) {
-		if (Math.abs(input.amountApplied) <= 0.009) {
+		const cashCents = signedMoneyCents(input.cashApplied)
+		const withholdingCents = signedMoneyCents(input.withholdingApplied)
+		const totalCents = cashCents + withholdingCents
+		if (totalCents === 0n) {
 			throw new BadRequestException("Payment amount must be greater than zero.")
 		}
+		if ((cashCents < 0n && withholdingCents > 0n) || (cashCents > 0n && withholdingCents < 0n)) {
+			throw new BadRequestException("Cash and withholding must be recorded in the same direction.")
+		}
+		const reversal = totalCents < 0n
+		const cash = reversal ? -cashCents : cashCents
+		const withholding = reversal ? -withholdingCents : withholdingCents
+		const total = cash + withholding
 
-		const cashAccountCode =
-			input.paymentMethod === "cash" || input.paymentMethod === "credit" ? "1010" : "1020"
-		const cashAccountId = await this.getPostingAccountId(
-			tx,
-			input.companyId,
-			cashAccountCode,
-			"cash/bank settlement"
-		)
 		const receivableAccountId = await this.getPostingAccountId(
 			tx,
 			input.companyId,
 			"1100",
 			"accounts receivable"
 		)
+		const cashAccountCode =
+			input.paymentMethod === "cash" || input.paymentMethod === "credit" ? "1010" : "1020"
+		const cashAccountId =
+			cash > 0n
+				? await this.getPostingAccountId(
+						tx,
+						input.companyId,
+						cashAccountCode,
+						"cash/bank settlement"
+					)
+				: null
+		const withholdingAccountId =
+			withholding > 0n
+				? await ensureInvoicePostingAccount(
+						tx,
+						input.companyId,
+						CREDITABLE_WITHHOLDING_ACCOUNT,
+						"creditable withholding tax"
+					)
+				: null
 
-		const amount = Math.abs(input.amountApplied)
-		const lines =
-			input.amountApplied >= 0
-				? [
-						{ accountId: cashAccountId, debit: amount, credit: 0, memo: "Cash/Bank received" },
-						{ accountId: receivableAccountId, debit: 0, credit: amount, memo: "AR settlement" },
-					]
-				: [
-						{ accountId: receivableAccountId, debit: amount, credit: 0, memo: "AR reinstated" },
-						{ accountId: cashAccountId, debit: 0, credit: amount, memo: "Cash/Bank reversal" },
-					]
+		const cashAmount = moneyNumber(cash)
+		const withholdingAmount = moneyNumber(withholding)
+		const totalAmount = moneyNumber(total)
+		const lines = reversal
+			? [
+					{ accountId: receivableAccountId, debit: totalAmount, credit: 0, memo: "AR reinstated" },
+					...(cashAccountId
+						? [
+								{
+									accountId: cashAccountId,
+									debit: 0,
+									credit: cashAmount,
+									memo: "Cash/Bank reversal",
+								},
+							]
+						: []),
+					...(withholdingAccountId
+						? [
+								{
+									accountId: withholdingAccountId,
+									debit: 0,
+									credit: withholdingAmount,
+									memo: "Creditable withholding reversal",
+								},
+							]
+						: []),
+				]
+			: [
+					...(cashAccountId
+						? [
+								{
+									accountId: cashAccountId,
+									debit: cashAmount,
+									credit: 0,
+									memo: "Cash/Bank received",
+								},
+							]
+						: []),
+					...(withholdingAccountId
+						? [
+								{
+									accountId: withholdingAccountId,
+									debit: withholdingAmount,
+									credit: 0,
+									memo: "Creditable withholding tax",
+								},
+							]
+						: []),
+					{ accountId: receivableAccountId, debit: 0, credit: totalAmount, memo: "AR settlement" },
+				]
 
 		return this.canonicalPosting.postWithinTransaction(tx, {
 			companyId: input.companyId,
@@ -870,7 +1013,7 @@ export class PaymentsService {
 			customerId: input.customerId,
 			entryDate: input.entryDate,
 			sourceModule: "payments",
-			sourceDocumentType: input.amountApplied >= 0 ? "sales_payment" : "sales_payment_refund",
+			sourceDocumentType: reversal ? "sales_payment_refund" : "sales_payment",
 			sourceDocumentId: String(input.paymentId),
 			sourceReference: paymentCode(input.paymentId, input.entryDate),
 			description: input.memo,

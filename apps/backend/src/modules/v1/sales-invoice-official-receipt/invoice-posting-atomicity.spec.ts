@@ -98,7 +98,10 @@ function fixture() {
 			expect(client).toBe(tx)
 			expect(insideTransaction).toBe(true)
 			state.collections.push(value)
-			Object.assign(state.invoice, { status: "paid", amountPaid: "100.00", balanceDue: "0.00" })
+			const cash = Number(value.amountApplied ?? 0)
+			const withholding = Number(value.withholdingApplied ?? 0)
+			const settled = (Math.round((cash + withholding) * 100) / 100).toFixed(2)
+			Object.assign(state.invoice, { status: "paid", amountPaid: settled, balanceDue: "0.00" })
 			return { id: 10 }
 		}),
 	}
@@ -379,6 +382,35 @@ describe("invoice to journal posting transaction", () => {
 		expect(canonical.postWithinTransaction).toHaveBeenCalledTimes(1)
 		expect(payments.createWithinTransaction).toHaveBeenCalledTimes(1)
 		expect(state.books).toHaveLength(1)
+	})
+
+	it("collects a cash sale with withholding as cash plus creditable withholding and clears the balance", async () => {
+		const { service, state, payments, tx } = fixture()
+		state.invoice.withholdingTax = "2.00"
+		const result = await service.post(5, "actor")
+		expect(payments.createWithinTransaction).toHaveBeenCalledWith(
+			tx,
+			expect.objectContaining({
+				tenderType: "cash",
+				amountTendered: "98.00",
+				amountApplied: "98.00",
+				withholdingApplied: "2.00",
+				referenceNo: "AUTO-CASH-5",
+			}),
+			"actor",
+			{ idempotentReference: true }
+		)
+		const journal = state.journals[0]
+		const debit = journal.lines.reduce(
+			(sum: number, line: { debit: string }) => sum + Number(line.debit),
+			0
+		)
+		const credit = journal.lines.reduce(
+			(sum: number, line: { credit: string }) => sum + Number(line.credit),
+			0
+		)
+		expect(debit).toBe(credit)
+		expect(result).toMatchObject({ status: "paid", amountPaid: "100.00", balanceDue: "0.00" })
 	})
 
 	it("posts a credit invoice to sales and receivables without inventing a collection", async () => {

@@ -468,7 +468,9 @@ export class CreditableWithholdingService {
 				: sql`coalesce(j.supplier_id,si.supplier_id)`
 		const side =
 			input.direction === "sales"
-				? sql`a.account_type='asset' AND l.debit_amount>0 AND l.credit_amount=0`
+				? // Every posted asset debit is returned, including 1150 Creditable Withholding Tax.
+					// Cash and receivable debits stay in the book and are classified out later.
+					sql`a.account_type='asset' AND l.debit_amount>0 AND l.credit_amount=0`
 				: sql`a.account_type='liability' AND l.credit_amount>0 AND l.debit_amount=0`
 		return resultRows<CwtBookLine>(
 			await db.execute(sql`

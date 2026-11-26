@@ -248,6 +248,7 @@ type FormState = {
 	tenderType: (typeof modeOfPaymentOptions)[number]
 	amountTendered: string
 	amountApplied: string
+	withholdingApplied: string
 	referenceNo: string
 	referenceEntered: boolean
 	bankName: string
@@ -262,6 +263,7 @@ const EMPTY_FORM: FormState = {
 	tenderType: "cash",
 	amountTendered: "",
 	amountApplied: "",
+	withholdingApplied: "",
 	referenceNo: "",
 	referenceEntered: false,
 	bankName: "",
@@ -289,6 +291,36 @@ function validReceiptDate(value: string) {
 function parseNumeric(value: string | number | undefined) {
 	const parsed = Number(String(value ?? "").replace(/[^\d.-]/g, ""))
 	return Number.isFinite(parsed) ? parsed : 0
+}
+
+function invoiceWithholdingAmount(
+	invoice: { withholdingTax?: string | number } | null | undefined
+) {
+	return parseNumeric(invoice?.withholdingTax)
+}
+
+function suggestedCollectionCash(
+	invoice: { balanceDue?: string; withholdingTax?: string | number } | null | undefined
+) {
+	if (!invoice?.balanceDue) return ""
+	const withholding = invoiceWithholdingAmount(invoice)
+	if (withholding <= 0) return invoice.balanceDue
+	return Math.max(parseNumeric(invoice.balanceDue) - withholding, 0).toFixed(2)
+}
+
+function suggestedWithholding(invoice: { withholdingTax?: string | number } | null | undefined) {
+	const withholding = invoiceWithholdingAmount(invoice)
+	return withholding > 0 ? withholding.toFixed(2) : ""
+}
+
+function withholdingInputError(value: string, invoiceWithholding: number) {
+	const text = value.trim()
+	if (!text) return null
+	if (!/^\d+(?:\.\d{1,2})?$/.test(text))
+		return "Withholding (2307) must be a nonnegative amount with at most two decimal places."
+	if (parseNumeric(text) - invoiceWithholding > 0.0005)
+		return "Withholding (2307) cannot exceed the invoice withholding tax."
+	return null
 }
 
 function formatCurrency(value: string | number | undefined) {
@@ -1813,8 +1845,17 @@ export function ReceiptsPage() {
 	const selectedBalanceDue = parseNumeric(selectedInvoice?.balanceDue)
 	const amountTenderedValue = parseNumeric(formState.amountTendered)
 	const amountAppliedValue = parseNumeric(formState.amountApplied)
+	const invoiceWithholding = invoiceWithholdingAmount(selectedInvoice)
+	const withholdingError = withholdingInputError(formState.withholdingApplied, invoiceWithholding)
+	const withholdingValue =
+		formState.withholdingApplied.trim() === "" || withholdingError
+			? 0
+			: parseNumeric(formState.withholdingApplied)
 	const calculatedChange = Math.max(amountTenderedValue - amountAppliedValue, 0)
-	const calculatedRemainingBalance = Math.max(selectedBalanceDue - amountAppliedValue, 0)
+	const calculatedRemainingBalance = Math.max(
+		selectedBalanceDue - amountAppliedValue - withholdingValue,
+		0
+	)
 	const historicalReceipt =
 		selectedInvoice?.recordOrigin === "historical" ||
 		(validReceiptDate(formState.receivedDate) && formState.receivedDate < receiptToday())
@@ -1842,8 +1883,9 @@ export function ReceiptsPage() {
 			...EMPTY_FORM,
 			receivedDate: firstInvoice?.recordOrigin === "historical" ? "" : receiptToday(),
 			salesInvoiceId: firstInvoice ? String(firstInvoice.id) : "",
-			amountTendered: firstInvoice?.balanceDue ?? "",
-			amountApplied: firstInvoice?.balanceDue ?? "",
+			amountTendered: suggestedCollectionCash(firstInvoice),
+			amountApplied: suggestedCollectionCash(firstInvoice),
+			withholdingApplied: suggestedWithholding(firstInvoice),
 			referenceNo:
 				firstInvoice && firstInvoice.recordOrigin !== "historical"
 					? paymentReferenceFor(firstInvoice, tenderType)
@@ -1901,8 +1943,9 @@ export function ReceiptsPage() {
 				: invoice?.recordOrigin === "historical"
 					? ""
 					: receiptToday(),
-			amountTendered: invoice?.balanceDue ?? prev.amountTendered,
-			amountApplied: invoice?.balanceDue ?? prev.amountApplied,
+			amountTendered: suggestedCollectionCash(invoice) || prev.amountTendered,
+			amountApplied: suggestedCollectionCash(invoice) || prev.amountApplied,
+			withholdingApplied: suggestedWithholding(invoice),
 			referenceNo:
 				invoice?.recordOrigin === "historical" || prev.receivedDate < receiptToday()
 					? prev.referenceEntered
@@ -1998,16 +2041,20 @@ export function ReceiptsPage() {
 			setFormError("Mode of payment is required.")
 			return
 		}
-		if (parseNumeric(formState.amountTendered) <= 0) {
+		if (withholdingError) {
+			setFormError(withholdingError)
+			return
+		}
+		if (parseNumeric(formState.amountTendered) <= 0 && withholdingValue <= 0) {
 			setFormError("Amount tendered must be greater than zero.")
 			return
 		}
-		if (parseNumeric(formState.amountApplied) <= 0) {
+		if (parseNumeric(formState.amountApplied) <= 0 && withholdingValue <= 0) {
 			setFormError("Amount applied must be greater than zero.")
 			return
 		}
-		if (parseNumeric(formState.amountApplied) > selectedBalanceDue + 0.005) {
-			setFormError("Amount applied cannot exceed the invoice balance due.")
+		if (parseNumeric(formState.amountApplied) + withholdingValue > selectedBalanceDue + 0.005) {
+			setFormError("Cash plus withholding cannot exceed the invoice balance due.")
 			return
 		}
 		if (parseNumeric(formState.amountApplied) > parseNumeric(formState.amountTendered) + 0.005) {
@@ -2033,6 +2080,7 @@ export function ReceiptsPage() {
 				tenderType: formState.tenderType,
 				amountTendered: formState.amountTendered,
 				amountApplied: formState.amountApplied.trim() || undefined,
+				withholdingApplied: withholdingValue > 0 ? formState.withholdingApplied.trim() : undefined,
 				referenceNo:
 					formState.referenceNo.trim() ||
 					(receiptRequestReference.current ||= `REC-${crypto.randomUUID()}`),
@@ -2450,6 +2498,73 @@ export function ReceiptsPage() {
 											placeholder="Amount Applied"
 										/>
 									</div>
+									<div className="space-y-2 md:col-span-2">
+										<Label htmlFor="payment-withholding-applied">Withholding (2307)</Label>
+										<Input
+											id="payment-withholding-applied"
+											inputMode="decimal"
+											autoComplete="off"
+											aria-invalid={withholdingError ? true : undefined}
+											aria-describedby="payment-withholding-help"
+											className="font-mono tabular-nums"
+											value={formState.withholdingApplied}
+											onChange={event =>
+												setFormState(prev => ({
+													...prev,
+													withholdingApplied: event.target.value,
+												}))
+											}
+											placeholder="0.00"
+										/>
+										{salesInvoicesQuery.isLoading ? (
+											<p
+												id="payment-withholding-help"
+												role="status"
+												className="text-muted-foreground text-sm"
+											>
+												Loading invoice withholding…
+											</p>
+										) : salesInvoicesQuery.isError ? (
+											<p
+												id="payment-withholding-help"
+												role="alert"
+												className="text-destructive text-sm"
+											>
+												Invoice withholding could not be loaded. Retry the invoice list before
+												entering a Form 2307 amount.
+											</p>
+										) : withholdingError ? (
+											<p
+												id="payment-withholding-help"
+												role="alert"
+												className="text-destructive text-sm"
+											>
+												{withholdingError}
+											</p>
+										) : !selectedInvoice ? (
+											<p
+												id="payment-withholding-help"
+												role="status"
+												className="text-muted-foreground text-sm"
+											>
+												Select an invoice before entering creditable withholding.
+											</p>
+										) : invoiceWithholding <= 0 ? (
+											<p
+												id="payment-withholding-help"
+												role="status"
+												className="text-muted-foreground text-sm"
+											>
+												This invoice has no withholding tax. Leave Withholding (2307) blank.
+											</p>
+										) : (
+											<p id="payment-withholding-help" className="text-muted-foreground text-sm">
+												Optional Form 2307 amount. Cash plus this withholding settles the invoice
+												balance. Invoice withholding is{" "}
+												{formatCurrency(selectedInvoice.withholdingTax)}.
+											</p>
+										)}
+									</div>
 									<div className="bg-muted/20 rounded-lg border p-3 text-sm md:col-span-2">
 										<div className="grid gap-3 sm:grid-cols-3">
 											<div>
@@ -2653,6 +2768,14 @@ export function ReceiptsPage() {
 											<div className="text-muted-foreground text-xs">Amount Applied</div>
 											<div className="font-medium">{formatCurrency(detail.amountApplied)}</div>
 										</div>
+										{parseNumeric(detail.withholdingApplied) > 0 ? (
+											<div>
+												<div className="text-muted-foreground text-xs">Withholding (2307)</div>
+												<div className="font-medium tabular-nums">
+													{formatCurrency(detail.withholdingApplied)}
+												</div>
+											</div>
+										) : null}
 										<div>
 											<div className="text-muted-foreground text-xs">Balance Due</div>
 											<div className="font-medium">{formatCurrency(detail.balanceDueAfter)}</div>

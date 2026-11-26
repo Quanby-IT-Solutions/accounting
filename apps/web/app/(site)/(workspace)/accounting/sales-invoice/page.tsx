@@ -4316,7 +4316,9 @@ export default function SalesInvoicePage() {
 																id="invoice-withholding-help"
 																className="text-muted-foreground text-xs leading-relaxed"
 															>
-																Charge Sales withholding is settled when payment is recorded.
+																{formState.salesType === "cash"
+																	? "Cash Sales withholding is applied when the invoice is posted. The cash receipt is the amount due after withholding."
+																	: "Charge Sales withholding is settled when payment is recorded."}
 															</p>
 														) : null}
 													</div>

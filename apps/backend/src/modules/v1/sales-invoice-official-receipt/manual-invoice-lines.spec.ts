@@ -265,22 +265,37 @@ describe("manual and scanned invoice lines", () => {
 			service.computeTotals([{ ...manualLine, taxConfigId: 8 }], "company-a", true)
 		).rejects.toThrow("verify the original VAT rate")
 	})
-	it("blocks automatic Cash Sales with withholding before writing invoices, journals or receipts", async () => {
+	it("splits automatic Cash Sales withholding into cash and creditable withholding", async () => {
 		const { service, tx } = postingFixture("sales_invoice")
 		const row = await service.getInvoiceRow(5)
 		row.withholdingTax = "2.00"
 		row.salesType = "cash"
-		const update = jest.spyOn(tx, "update")
-		const insert = jest.spyOn(tx, "insert")
-		await expect(service.post(5)).rejects.toThrow(
-			"automatic Cash Sales collection cannot split cash and withholding tax yet"
+		service.assertCompany = jest.fn(async () => undefined)
+		service.paymentsService = { createWithinTransaction: jest.fn(async () => ({ id: 10 })) }
+		await service.post(5, "actor")
+		const journal = service.canonicalPosting.postWithinTransaction.mock.calls[0][1]
+		const debit = journal.lines.reduce(
+			(sum: number, line: { debit: number }) => sum + line.debit,
+			0
 		)
-		expect(row.status).toBe("draft")
-		expect(update).not.toHaveBeenCalled()
-		expect(insert).not.toHaveBeenCalled()
-		expect(tx.execute).not.toHaveBeenCalled()
-		expect(service.documentArchive.captureInvoice).not.toHaveBeenCalled()
-		expect(service.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
+		const credit = journal.lines.reduce(
+			(sum: number, line: { credit: number }) => sum + line.credit,
+			0
+		)
+		expect(debit).toBe(credit)
+		expect(debit).toBe(224)
+		expect(service.paymentsService.createWithinTransaction).toHaveBeenCalledWith(
+			tx,
+			expect.objectContaining({
+				tenderType: "cash",
+				amountTendered: "222.00",
+				amountApplied: "222.00",
+				withholdingApplied: "2.00",
+				referenceNo: "AUTO-CASH-5",
+			}),
+			"actor",
+			{ idempotentReference: true }
+		)
 	})
 
 	it("issues a Charge Service Invoice with expected withholding while preserving its full receivable", async () => {

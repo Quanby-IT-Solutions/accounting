@@ -102,6 +102,7 @@ describe("invoice posting accounts", () => {
 	it.each([
 		["1010", "asset", "debit"],
 		["1100", "asset", "debit"],
+		["1150", "asset", "debit"],
 		["1300", "asset", "debit"],
 		["2100", "liability", "credit"],
 		["4000", "income", "credit"],
