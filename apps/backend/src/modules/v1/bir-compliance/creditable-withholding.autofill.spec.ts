@@ -146,6 +146,30 @@ describe("automatic Form 2307 facts without tax-rate inference", () => {
 		expect(rows.businessRows[0]).toMatchObject({ firstMonth: "1000.01", taxWithheld: "50.01" })
 	})
 
+	it("classifies a sales debit to standard account 1150 as creditable withholding", () => {
+		const line = taxLine("sales", {
+			accountCode: "1150",
+			accountName: "Creditable Withholding Tax",
+			debitAmount: "17.13",
+			creditAmount: "0.00",
+		})
+		const result = automaticCwtAllocations(
+			[{ ...source, withholdingAmount: "17.13" }],
+			[line],
+			[mapping],
+			"sales"
+		)
+		expect(result.missingFacts).toEqual([])
+		expect(result.allocations).toEqual([
+			expect.objectContaining({
+				sourceId: source.id,
+				journalLineId: line.id,
+				section: "income",
+				taxBase: "1000.01",
+			}),
+		])
+	})
+
 	it.each(["1010", "1100", "1300", "2110"])(
 		"does not mistake a renamed control %s for 100 percent CWT",
 		accountCode => {

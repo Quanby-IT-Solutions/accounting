@@ -33,6 +33,7 @@ export const PaymentSchema = z.object({
 	tenderType: PaymentTenderTypeSchema,
 	amountTendered: MoneyStringSchema,
 	amountApplied: MoneyStringSchema,
+	withholdingApplied: MoneyStringSchema,
 	changeAmount: MoneyStringSchema,
 	balanceDueAfter: MoneyStringSchema,
 	referenceNo: z.string().nullable(),
@@ -76,6 +77,13 @@ export const CreatePaymentSchema = z.object({
 	tenderType: PaymentTenderTypeSchema,
 	amountTendered: MoneyStringSchema,
 	amountApplied: MoneyStringSchema.optional(),
+	withholdingApplied: z
+		.string()
+		.regex(
+			/^\d+(?:\.\d{1,2})?$/,
+			"Withholding applied must be a nonnegative amount with at most two decimal places."
+		)
+		.optional(),
 	referenceNo: z.string().optional(),
 	bankName: z.string().optional(),
 	notes: z.string().optional(),

@@ -295,7 +295,7 @@ function normalizedInvoiceAdjustments(
 }
 
 function assertPostingWithholding(
-	invoice: Pick<SalesInvoiceRow, "withholdingTax" | "salesType">,
+	invoice: Pick<SalesInvoiceRow, "withholdingTax">,
 	totals: Pick<ComputedTotals, "netAmount" | "outputVatAmount">
 ) {
 	const withholding = parseInvoiceMoneyCents(invoice.withholdingTax ?? "0")
@@ -309,10 +309,6 @@ function assertPostingWithholding(
 	if (total === null || vat === null || withholding > total - vat)
 		throw new BadRequestException(
 			"Withholding tax cannot exceed the invoice amount net of VAT and discounts."
-		)
-	if (invoice.salesType !== "credit")
-		throw new BadRequestException(
-			"Posting blocked: automatic Cash Sales collection cannot split cash and withholding tax yet. Keep this invoice as a draft until that settlement is supported; no cash receipt or tax credit has been recorded."
 		)
 }
 
@@ -978,9 +974,8 @@ export class SalesInvoiceOfficialReceiptService {
 				"The restored tax treatment would change this invoice's saved amounts. Review its tax treatment before posting."
 			)
 
-		// Withholding shown on a Charge Sales invoice is an expected cash deduction,
-		// not proof of a received certificate or a posted tax credit. Issue the full
-		// receivable/revenue/VAT journal; its later settlement is a separate workflow.
+		// Withholding is a collection split, not a reduction of the receivable.
+		// Issue the full receivable, then settle cash and creditable withholding together.
 		// Recheck against the current lines before allocating a number or writing.
 		assertPostingWithholding(invoice, totals)
 
@@ -1147,15 +1142,28 @@ export class SalesInvoiceOfficialReceiptService {
 		// Preserve the issued invoice before an automatic cash collection creates its receipt.
 		if (!historical)
 			await this.documentArchive.captureInvoice(tx, invoice.id, "invoice_posted", actorId)
-		const cashBalance = computeBalanceDue(totals.netAmount, invoice.amountPaid)
-		if (!historical && invoice.salesType === "cash" && actorId && toNumber(cashBalance) > 0.009) {
+		const netCents = parseInvoiceMoneyCents(totals.netAmount)
+		const paidCents = parseInvoiceMoneyCents(invoice.amountPaid ?? "0") ?? 0n
+		const withholdingCents = parseInvoiceMoneyCents(invoice.withholdingTax ?? "0") ?? 0n
+		const remainingCents = netCents === null || netCents <= paidCents ? 0n : netCents - paidCents
+		if (!historical && invoice.salesType === "cash" && actorId && remainingCents > 0n) {
+			const appliedWithholding =
+				withholdingCents > 0n
+					? withholdingCents > remainingCents
+						? remainingCents
+						: withholdingCents
+					: 0n
+			const cashCents = remainingCents - appliedWithholding
 			await this.paymentsService.createWithinTransaction(
 				tx,
 				{
 					salesInvoiceId: invoice.id,
 					tenderType: "cash",
-					amountTendered: cashBalance,
-					amountApplied: cashBalance,
+					amountTendered: invoiceMoney(cashCents),
+					amountApplied: invoiceMoney(cashCents),
+					...(appliedWithholding > 0n
+						? { withholdingApplied: invoiceMoney(appliedWithholding) }
+						: {}),
 					referenceNo: `AUTO-CASH-${invoice.id}`,
 					notes: "Automatically recorded for Cash Sales.",
 					receivedById: invoice.cashierId ?? actorId,

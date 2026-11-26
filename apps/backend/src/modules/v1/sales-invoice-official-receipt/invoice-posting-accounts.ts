@@ -6,6 +6,11 @@ import { chartOfAccounts } from "@repo/db/schema"
 const STANDARD_INVOICE_ACCOUNTS = {
 	"1010": { accountName: "Cash on Hand", accountType: "asset", normalBalance: "debit" },
 	"1100": { accountName: "Accounts Receivable", accountType: "asset", normalBalance: "debit" },
+	"1150": {
+		accountName: "Creditable Withholding Tax",
+		accountType: "asset",
+		normalBalance: "debit",
+	},
 	"1300": { accountName: "Inventory", accountType: "asset", normalBalance: "debit" },
 	"2100": {
 		accountName: "Output VAT Payable",

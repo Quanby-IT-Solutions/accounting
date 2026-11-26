@@ -8,7 +8,12 @@ import {
 	salesReturns,
 } from "@repo/db/schema"
 
+import { ensureInvoicePostingAccount } from "../sales-invoice-official-receipt/invoice-posting-accounts"
 import { PaymentsService } from "./payments.service"
+
+jest.mock("../sales-invoice-official-receipt/invoice-posting-accounts", () => ({
+	ensureInvoicePostingAccount: jest.fn(async () => 1150),
+}))
 
 jest.mock("@/modules/document-archive/document-archive.service", () => ({
 	DocumentArchiveService: class {},
@@ -73,9 +78,20 @@ function fixture() {
 						table === salesInvoices
 							? [state.invoice]
 							: table === salesPayments
-								? state.payments.filter(
-										row => params.includes(row.referenceNo) && params.includes(row.status)
-									)
+								? state.payments.filter(row => {
+										if (compiled.sql.includes("reference_no"))
+											return params.includes(row.referenceNo) && params.includes(row.status)
+										if (compiled.sql.includes("reversal_journal_entry_id"))
+											return (
+												row.salesInvoiceId === state.invoice.id &&
+												row.status === "posted" &&
+												(row.reversalJournalEntryId === null ||
+													row.reversalJournalEntryId === undefined) &&
+												params.includes(state.invoice.companyId) &&
+												params.includes("posted")
+											)
+										return false
+									})
 								: table === salesReturns
 									? state.returns.filter(
 											row =>
@@ -652,13 +668,166 @@ it("requires explicit date/reference and reviewed outstanding balance for histor
 	expect(canonical.postWithinTransaction).not.toHaveBeenCalled()
 })
 
-it("blocks collection of unsupported withholding invoices before writing payment or cash journals", async () => {
-	const { service, state, canonical } = fixture()
-	Object.assign(state.invoice, { withholdingTax: "2.00" })
-	await expect(service.create(input, "actor")).rejects.toThrow(
-		"withholding certificate and tax-credit posting"
+function journalBalance(lines: Array<{ debit: number; credit: number }>) {
+	return {
+		debit: lines.reduce((sum, line) => sum + line.debit, 0),
+		credit: lines.reduce((sum, line) => sum + line.credit, 0),
+	}
+}
+
+it("splits a cash collection and creditable withholding against the full receivable", async () => {
+	const { service, state, canonical, reads } = fixture()
+	Object.assign(state.invoice, {
+		netAmount: "112000.00",
+		balanceDue: "112000.00",
+		withholdingTax: "2000.00",
+	})
+	jest.mocked(ensureInvoicePostingAccount).mockClear()
+	await service.create(
+		{
+			...input,
+			amountTendered: "110000.00",
+			amountApplied: "110000.00",
+			withholdingApplied: "2000.00",
+		},
+		"actor"
 	)
+	expect(state.invoice).toMatchObject({
+		amountPaid: "112000.00",
+		balanceDue: "0.00",
+		status: "paid",
+	})
+	expect(state.payments[0]).toMatchObject({ amount: "110000.00" })
+	expect(JSON.parse(state.payments[0].ewalletProvider)).toMatchObject({
+		withholdingApplied: "2000.00",
+		amountTendered: "110000.00",
+	})
+	expect(state.books[0]).toMatchObject({ grossAmount: "110000.00" })
+	const lines = canonical.postWithinTransaction.mock.calls[0][1].lines
+	expect(lines).toEqual([
+		expect.objectContaining({ primaryAccountId: 1010, debit: 110000, credit: 0 }),
+		expect.objectContaining({ primaryAccountId: 1150, debit: 2000, credit: 0 }),
+		expect.objectContaining({ primaryAccountId: 1100, debit: 0, credit: 112000 }),
+	])
+	expect(journalBalance(lines)).toEqual({ debit: 112000, credit: 112000 })
+	expect(ensureInvoicePostingAccount).toHaveBeenCalledWith(
+		expect.anything(),
+		"company-a",
+		"1150",
+		"creditable withholding tax"
+	)
+	const withholdingQuery = reads.find(
+		read => read.table === salesPayments && read.sql.includes("reversal_journal_entry_id")
+	)
+	expect(withholdingQuery?.sql).toContain('"sales_invoice"."company_id"')
+	expect(withholdingQuery?.params).toEqual(expect.arrayContaining(["company-a", 5, "posted"]))
+	expect(withholdingQuery?.sql).toContain('"sales_invoice"."branch_id" is null')
+})
+
+it("rejects withholding above the invoice and above the amount still unsettled", async () => {
+	const { service, state, canonical } = fixture()
+	Object.assign(state.invoice, {
+		netAmount: "112000.00",
+		balanceDue: "112000.00",
+		withholdingTax: "2000.00",
+	})
+	await expect(
+		service.create(
+			{
+				...input,
+				amountTendered: "110000.00",
+				amountApplied: "110000.00",
+				withholdingApplied: "2000.01",
+			},
+			"actor"
+		)
+	).rejects.toThrow("unsettled withholding")
+	await expect(
+		service.create({ ...input, amountTendered: "1000.00", withholdingApplied: "1.001" }, "actor")
+	).rejects.toThrow("two decimal places")
 	expect(state.payments).toHaveLength(0)
-	expect(state.documents).toHaveLength(0)
 	expect(canonical.postWithinTransaction).not.toHaveBeenCalled()
+	await service.create(
+		{
+			...input,
+			amountTendered: "1000.00",
+			amountApplied: "1000.00",
+			withholdingApplied: "1500.00",
+			referenceNo: "PARTIAL-CWT",
+		},
+		"actor"
+	)
+	expect(state.invoice).toMatchObject({ amountPaid: "2500.00", balanceDue: "109500.00" })
+	await expect(
+		service.create(
+			{
+				...input,
+				amountTendered: "1000.00",
+				amountApplied: "1000.00",
+				withholdingApplied: "500.01",
+				referenceNo: "PARTIAL-CWT-OVER",
+			},
+			"actor"
+		)
+	).rejects.toThrow("unsettled withholding")
+	expect(state.payments).toHaveLength(1)
+	expect(canonical.postWithinTransaction).toHaveBeenCalledTimes(1)
+})
+
+it("reverses both the cash and creditable withholding lines and restores the receivable", async () => {
+	const { service, tx, canonical, state, reads } = fixture()
+	Object.assign(state.invoice, {
+		netAmount: "112000.00",
+		balanceDue: "112000.00",
+		withholdingTax: "2000.00",
+		branchId: 4,
+	})
+	const original = await service.createWithinTransaction(
+		tx,
+		{
+			...input,
+			amountTendered: "110000.00",
+			amountApplied: "110000.00",
+			withholdingApplied: "2000.00",
+		},
+		"actor"
+	)
+	const withholdingQuery = reads.find(
+		read => read.table === salesPayments && read.sql.includes("reversal_journal_entry_id")
+	)
+	expect(withholdingQuery?.sql).toContain('"sales_invoice"."branch_id" =')
+	expect(withholdingQuery?.params).toEqual(expect.arrayContaining(["company-a", 4]))
+	jest
+		.spyOn(service as any, "getPaymentRow")
+		.mockImplementation(async id => state.payments.find(row => row.id === id))
+	await service.reverse({ id: original.id }, "actor")
+	expect(state.invoice).toMatchObject({
+		amountPaid: "0.00",
+		balanceDue: "112000.00",
+		status: "posted",
+	})
+	const reversal = canonical.postWithinTransaction.mock.calls[1][1]
+	expect(reversal.lines).toEqual([
+		expect.objectContaining({ primaryAccountId: 1100, debit: 112000, credit: 0 }),
+		expect.objectContaining({ primaryAccountId: 1010, debit: 0, credit: 110000 }),
+		expect.objectContaining({ primaryAccountId: 1150, debit: 0, credit: 2000 }),
+	])
+	expect(journalBalance(reversal.lines)).toEqual({ debit: 112000, credit: 112000 })
+	expect(state.books.map(row => row.grossAmount)).toEqual(["110000.00", "-110000.00"])
+	await service.createWithinTransaction(
+		tx,
+		{
+			...input,
+			amountTendered: "110000.00",
+			amountApplied: "110000.00",
+			withholdingApplied: "2000.00",
+			referenceNo: "AFTER-REVERSE",
+		},
+		"actor"
+	)
+	expect(state.invoice).toMatchObject({
+		amountPaid: "112000.00",
+		balanceDue: "0.00",
+		status: "paid",
+	})
 })

@@ -16,6 +16,8 @@ export type CwtSourceTaxMapping = {
 }
 
 function withholdingSection(line: CwtBookLine): "income" | "business" | undefined {
+	// 1150 Creditable Withholding Tax is intentionally not in this control list.
+	// Its sales debit is the creditable withholding line loadBookLines returns.
 	if (
 		[
 			"1010",
