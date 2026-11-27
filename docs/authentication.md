@@ -42,7 +42,7 @@ BETTER_AUTH_TRUSTED_ORIGINS=https://qcas.quanbyit.com,https://qcas-be.quanbyit.c
 
 Each entry is an origin, with its scheme and no `/api` path or trailing slash. Compose's explicit `environment` values override the corresponding entries in `apps/backend/.env`. An omitted `CORS_ORIGINS` defaults to `APP_URL`; an omitted `BETTER_AUTH_TRUSTED_ORIGINS` uses `CORS_ORIGINS`, then `APP_URL`. Compose also derives `FRONTEND_URL` and the web's public URLs from `APP_URL`.
 
-Keep the Compose web service's server-only `API_BASE_URL=http://backend:3000/api` and `API_VERSION=v1`. The external HTTPS reverse proxy routes the frontend hostname to gateway port `3001` and the API hostname to gateway port `3000`, preserving `/api/v1/*` paths. Both gateway ports retain the Next.js API adapters. Pointing the Compose web upstream back to either public gateway hostname would return requests to the frontend proxy.
+Keep the Compose web service's server-only `API_BASE_URL=http://backend:3000/api` and `API_VERSION=v1`. The external HTTPS reverse proxy routes the frontend hostname and its `/api/v1/*` paths to the working gateway on port `3001`. A separately published API hostname can use gateway port `3000` when that listener is present. Both gateway ports retain the Next.js API adapters. Pointing the Compose web upstream back to either public gateway hostname would return requests to the frontend proxy.
 
 After changing `APP_URL`, rebuild the web image and recreate the affected services:
 
@@ -70,6 +70,19 @@ NEXT_PUBLIC_API_VERSION=v1
 ```
 
 In that topology, the backend hostname must reach the backend service without returning requests to this frontend proxy. Keep browser authentication on the frontend `/api` route so its host-only cookies remain available during server rendering. A shared parent-domain cookie is unnecessary.
+
+## Production API routing repair
+
+A known routing mismatch leaves production pages and Socket.IO working while `/api/v1/*`, including login, returns an nginx HTML `502`. The host-nginx error is connection refused at `127.0.0.1:3000`, while `http://127.0.0.1:3001/api/v1/auth/ok` returns `200`. This means the production API location still targets the old listener instead of the confirmed working gateway.
+
+From the deployed repository, inspect the proposed repair, then apply it:
+
+```sh
+sudo python3 scripts/repair-production-api-routing.py
+sudo python3 scripts/repair-production-api-routing.py --apply
+```
+
+The default run makes no changes. `--apply` creates a private backup, changes only the production API route to gateway port `3001`, validates with `nginx -t`, and reloads nginx. It leaves staging untouched and preserves the existing `qaccounting-hybrid` project and containers. No environment-file sourcing, image rebuild, or Docker recreation is required. Existing legacy snippets using port `8080` are not part of this targeted repair.
 
 ## Renewal and expiration
 

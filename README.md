@@ -163,6 +163,15 @@ docker compose exec -T web printenv API_BASE_URL API_VERSION
 docker compose exec -T web node -e 'fetch("http://backend:3000/api/v1/auth/ok").then(async r => console.log(r.status, await r.text())).catch(e => { console.error(e.code ?? e.name); process.exitCode = 1 })'
 ```
 
+If production pages and Socket.IO work but `/api/v1/*` returns an nginx HTML `502`, check for an obsolete host-nginx API upstream: connection refused at `127.0.0.1:3000` while `http://127.0.0.1:3001/api/v1/auth/ok` returns `200`. For that confirmed routing mismatch, run from the deployed repository:
+
+```sh
+sudo python3 scripts/repair-production-api-routing.py
+sudo python3 scripts/repair-production-api-routing.py --apply
+```
+
+Without `--apply`, the script inspects and reports the proposed change. Applying creates a private backup, changes only the production API route to the confirmed gateway on port `3001`, validates with `nginx -t`, and reloads nginx. Staging and the existing `qaccounting-hybrid` containers remain unchanged. This host-nginx repair does not require sourcing environment files, rebuilding images, or recreating Docker services; keep the hybrid project's existing three-file configuration.
+
 Backend startup and database connectivity must both succeed before login can work. `/api/v1/auth/ok` does not check the database; inspect `checks.database.status` in `/api/v1/health` as well. A cookie-free `400 Request Header Or Cookie Too Large` response can indicate a proxy loop; correct the upstream mapping. Keep `NODE_ENV=production` and omit `DB_ALLOW_UNVERIFIED_TLS_IN_DEVELOPMENT` from production. Database certificate verification is enabled by default. No database push or seed is part of this rollout.
 
 When the health response reports `database: down` but only shows Drizzle's `Failed query` wrapper, run `sh scripts/check-production-db.sh` from the deployed project directory. This executes only `SELECT 1` in a separate backend-container process and prints safe configuration flags and underlying error codes. It does not print credentials, reset data, or change the application process.
