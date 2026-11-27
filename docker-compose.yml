@@ -44,8 +44,8 @@ services:
       args:
         # Next.js inlines public values at build time. Service env_file does
         # not supply build arguments; derive both URLs from the same origin.
-        NEXT_PUBLIC_APP_URL: ${APP_URL:-https://qcas.quanbyit.com}
-        NEXT_PUBLIC_API_BASE_URL: ${APP_URL:-https://qcas.quanbyit.com}/api
+        NEXT_PUBLIC_APP_URL: ${APP_URL:-https://qaccounting.quanbyit.com}
+        NEXT_PUBLIC_API_BASE_URL: ${APP_URL:-https://qaccounting.quanbyit.com}/api
         NEXT_PUBLIC_API_VERSION: v1
         WEB_BUILD_MAX_OLD_SPACE_SIZE: ${WEB_BUILD_MAX_OLD_SPACE_SIZE:-4096}
     container_name: turbo-template-web
@@ -59,8 +59,8 @@ services:
       - API_BASE_URL=http://backend:3000/api
       - API_VERSION=v1
       - DEPLOYMENT_MODE=${DEPLOYMENT_MODE:-cloud}
-      - NEXT_PUBLIC_APP_URL=${APP_URL:-https://qcas.quanbyit.com}
-      - NEXT_PUBLIC_API_BASE_URL=${APP_URL:-https://qcas.quanbyit.com}/api
+      - NEXT_PUBLIC_APP_URL=${APP_URL:-https://qaccounting.quanbyit.com}
+      - NEXT_PUBLIC_API_BASE_URL=${APP_URL:-https://qaccounting.quanbyit.com}/api
       - NEXT_PUBLIC_API_VERSION=v1
     env_file:
       - apps/web/.env
@@ -88,9 +88,9 @@ services:
       - LOCAL_STORAGE_PATH=/data/files
       # Compose environment overrides apps/backend/.env. Read optional origin
       # lists from the root .env; otherwise trust the frontend origin only.
-      - CORS_ORIGINS=${CORS_ORIGINS:-${APP_URL:-https://qcas.quanbyit.com}}
-      - BETTER_AUTH_TRUSTED_ORIGINS=${BETTER_AUTH_TRUSTED_ORIGINS:-${CORS_ORIGINS:-${APP_URL:-https://qcas.quanbyit.com}}}
-      - FRONTEND_URL=${APP_URL:-https://qcas.quanbyit.com}
+      - CORS_ORIGINS=${CORS_ORIGINS:-${APP_URL:-https://qaccounting.quanbyit.com}}
+      - BETTER_AUTH_TRUSTED_ORIGINS=${BETTER_AUTH_TRUSTED_ORIGINS:-${CORS_ORIGINS:-${APP_URL:-https://qaccounting.quanbyit.com}}}
+      - FRONTEND_URL=${APP_URL:-https://qaccounting.quanbyit.com}
       - PADDLEOCR_URL=http://ocr-worker:8001
       - PADDLEOCR_TOKEN=${PADDLEOCR_TOKEN:?Set PADDLEOCR_TOKEN to a private token of at least 32 characters}
     env_file:

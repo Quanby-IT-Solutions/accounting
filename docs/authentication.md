@@ -24,9 +24,15 @@ Browsers share cookies across ports on the same hostname. Giving Accounting its 
 
 ## Changing public hostnames
 
-The current public hostnames are `https://qcas.quanbyit.com` for the frontend and `https://qcas-be.quanbyit.com` for the API. Browser login still posts to `https://qcas.quanbyit.com/api/v1/auth/sign-in/email`. The frontend proxy forwards the browser's `Origin` header to the backend, so the backend must allow the frontend origin even when it has a separate hostname.
+Production uses `https://qaccounting.quanbyit.com`; staging uses `https://qcas.quanbyit.com`. Staging can also expose the separate API hostname `https://qcas-be.quanbyit.com`. Browser login posts to `/api/v1/auth/sign-in/email` on the current frontend origin. The frontend proxy forwards the browser's `Origin` header to the backend, so the backend must allow its environment's frontend origin even when it has a separate hostname.
 
-The response `Request origin is not permitted` comes from the backend's `CORS_ORIGINS` check. Better Auth separately checks `BETTER_AUTH_TRUSTED_ORIGINS`. For this repository's Docker Compose deployment, set both lists in the root `.env`:
+The response `Request origin is not permitted` comes from the backend's `CORS_ORIGINS` check. Better Auth separately checks `BETTER_AUTH_TRUSTED_ORIGINS`. For this repository's Docker Compose deployment, the production default in the root `.env` is:
+
+```dotenv
+APP_URL=https://qaccounting.quanbyit.com
+```
+
+Staging sets `APP_URL=https://qcas.quanbyit.com` in its own root `.env`. Leave the optional origin lists unset to derive them from `APP_URL`. If staging also exposes its separate API hostname, set the exact staging origins explicitly:
 
 ```dotenv
 APP_URL=https://qcas.quanbyit.com
@@ -51,9 +57,9 @@ For an origin-list correction when the web image already uses the right frontend
 docker compose up -d --no-deps --force-recreate backend
 ```
 
-A restart alone retains the container's old environment. Keep the authentication secret unchanged. Existing cookies on `qaccounting.quanbyit.com` stay scoped to that hostname; sign in on `qcas.quanbyit.com` to obtain its own cookie.
+A restart alone retains the container's old environment. Existing explicit origin lists must also be updated when an environment's `APP_URL` changes. Keep the authentication secret unchanged. Production and staging cookies stay scoped to their respective hostnames; sign in separately on each environment.
 
-For a web deployment hosted separately from the backend, set the web runtime's server-only upstream to the backend hostname:
+For a web deployment hosted separately from the backend, set the web runtime's server-only upstream to that environment's backend hostname. The following example is for staging only:
 
 ```dotenv
 API_BASE_URL=https://qcas-be.quanbyit.com/api

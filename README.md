@@ -75,7 +75,7 @@ The [AWS and laptop hybrid setup](docs/hybrid-targets.md) uses each machine's ex
 The existing remote database is retained; [database replication and witness preparation](docs/database-ha.md)
 requires operator setup and does not enable automatic database write failover by itself.
 
-Docker Compose serves the frontend at `https://qcas.quanbyit.com` and supports the separate API hostname `https://qcas-be.quanbyit.com`. The gateway keeps both original host ports: frontend `127.0.0.1:3001` and API `127.0.0.1:3000` by default. Both ports reach the same gateway, which retains the web's API adapters. The web and backend containers and the OCR worker remain inside the Docker network. Browser requests, including login, continue to use `https://qcas.quanbyit.com/api/v1` so authentication cookies belong to the frontend hostname.
+Docker Compose defaults to the production frontend at `https://qaccounting.quanbyit.com`. Staging uses `https://qcas.quanbyit.com` through its own `APP_URL` setting; `https://qcas-be.quanbyit.com` is its optional separate API hostname. The gateway keeps both original host ports: frontend `127.0.0.1:3001` and API `127.0.0.1:3000` by default. Both ports reach the same gateway, which retains the web's API adapters. The web and backend containers and the OCR worker remain inside the Docker network. Browser requests, including login, use the current frontend's `/api/v1` path so authentication cookies belong to that environment's hostname.
 
 For a new deployment, create the root Compose environment file:
 
@@ -83,17 +83,17 @@ For a new deployment, create the root Compose environment file:
 cp .env.example .env
 ```
 
-Set these values in the root `.env`, using origins without paths or trailing slashes:
+Set the production origin in the root `.env`, without a path or trailing slash:
 
 ```dotenv
-APP_URL=https://qcas.quanbyit.com
-CORS_ORIGINS=https://qcas.quanbyit.com,https://qcas-be.quanbyit.com
-BETTER_AUTH_TRUSTED_ORIGINS=https://qcas.quanbyit.com,https://qcas-be.quanbyit.com
+APP_URL=https://qaccounting.quanbyit.com
 ```
+
+For staging, set `APP_URL=https://qcas.quanbyit.com` in that deployment's root `.env`. Leave `CORS_ORIGINS` and `BETTER_AUTH_TRUSTED_ORIGINS` unset to derive them from `APP_URL`. If staging also serves its separate API hostname, explicitly set both lists to `https://qcas.quanbyit.com,https://qcas-be.quanbyit.com`. Existing explicit lists must match the environment; changing `APP_URL` does not replace them.
 
 Replace the `PADDLEOCR_TOKEN` placeholder with a private random token of at least 32 characters. Preserve an existing root `.env` and update these settings in it instead of overwriting it. Configure the database, authentication secret and other required settings in `apps/backend/.env` and `apps/web/.env` before building.
 
-Configure the external HTTPS reverse proxy for `qcas.quanbyit.com` to use gateway port `3001`, and `qcas-be.quanbyit.com` to use gateway port `3000`. Retain `/api` in forwarded request paths: the API URL is `https://qcas-be.quanbyit.com/api/v1`, rather than `/v1` at the hostname root. The frontend must continue to serve its `/api/*` and `/socket.io/*` paths through the gateway. Keep the TLS headers. Set `GATEWAY_PORT` to the frontend upstream port your proxy already uses; in an existing root `.env`, replace the earlier `GATEWAY_PORT=8080` with `GATEWAY_PORT=3001` when the proxy uses 3001. Environment variables cannot create a missing DNS record, HTTPS virtual host, or certificate.
+Configure the external HTTPS reverse proxy for the environment's frontend hostname (`qaccounting.quanbyit.com` in production or `qcas.quanbyit.com` in staging) to use gateway port `3001`. Staging's optional `qcas-be.quanbyit.com` hostname can use gateway port `3000`. Retain `/api` in forwarded request paths, including `/api/v1/*`. The frontend must continue to serve its `/api/*` and `/socket.io/*` paths through the gateway. Keep the TLS headers. Set `GATEWAY_PORT` to the frontend upstream port your proxy already uses; in an existing root `.env`, replace the earlier `GATEWAY_PORT=8080` with `GATEWAY_PORT=3001` when the proxy uses 3001. Environment variables cannot create a missing DNS record, HTTPS virtual host, or certificate.
 
 Then build and start the stack:
 
@@ -103,7 +103,7 @@ pnpm docker:build:production
 
 The script builds images sequentially, provisions OCR models into a persistent volume and starts the services. Compose uses `APP_URL` for the web's public build arguments and the backend's `FRONTEND_URL`. `CORS_ORIGINS` defaults to `APP_URL`; `BETTER_AUTH_TRUSTED_ORIGINS` defaults to `CORS_ORIGINS`, then `APP_URL`. The explicit Compose `environment` values take precedence over `apps/backend/.env`, so update the root `.env` to change these deployed origin lists. The internal API address stays `http://backend:3000/api` with `API_VERSION=v1`.
 
-For an existing Compose deployment moving from `qaccounting.quanbyit.com` to the two hostnames above, update the root `.env`, rebuild the web image for the new public URL, then recreate only the affected services:
+When an environment's `APP_URL` changes, update its root `.env`, rebuild its web image for that public URL, then recreate only the affected services. Production stays on `qaccounting.quanbyit.com`; staging stays on `qcas.quanbyit.com`:
 
 ```sh
 docker compose build web
@@ -147,14 +147,13 @@ The gateway sends `/socket.io` and `/socket.io/*` to the backend and other paths
 
 If TLS terminates at an external load balancer, set `GATEWAY_BIND=0.0.0.0` and match `GATEWAY_PORT` to its existing frontend target port (default `3001`). Restrict access to that port to the load balancer with your firewall/security group. The TLS proxy must set `Host` and `X-Forwarded-Proto: https`; the gateway preserves the forwarded scheme. Every application path must reach this gateway target, including `/api/*` and `/socket.io/*`.
 
-After rollout, verify the public entry point without supplying cookies:
+After a production rollout, verify the public entry point without supplying cookies (use `qcas.quanbyit.com` for staging):
 
 ```sh
-curl -I https://qcas.quanbyit.com/
-curl -fsS https://qcas.quanbyit.com/api/v1/auth/ok
-curl -fsS https://qcas.quanbyit.com/api/v1/health
-curl -fsS https://qcas-be.quanbyit.com/api/v1/auth/ok
-curl -fsS 'https://qcas.quanbyit.com/socket.io/?EIO=4&transport=polling'
+curl -I https://qaccounting.quanbyit.com/
+curl -fsS https://qaccounting.quanbyit.com/api/v1/auth/ok
+curl -fsS https://qaccounting.quanbyit.com/api/v1/health
+curl -fsS 'https://qaccounting.quanbyit.com/socket.io/?EIO=4&transport=polling'
 ```
 
 The auth check should return JSON `{ "ok": true }`; the Socket.IO check should return an Engine.IO opening packet rather than HTML. Sign in through the browser and verify a setup page and a WebSocket connection. For internal upstream diagnostics:

@@ -7,6 +7,7 @@ const repoRoot = resolve(import.meta.dirname, "../..")
 const composeAvailable =
 	spawnSync("docker", ["compose", "version"], { stdio: "ignore" }).status === 0
 const token = "synthetic-compose-validation-token-000000000"
+const emptyEnvFile = process.platform === "win32" ? "NUL" : "/dev/null"
 
 function deploymentConfig(settings = {}) {
 	// Ignore real deployment env files and never render service secrets.
@@ -22,14 +23,24 @@ function deploymentConfig(settings = {}) {
 	return JSON.parse(
 		execFileSync(
 			"docker",
-			["compose", "--env-file", "/dev/null", "config", "--no-env-resolution", "--format", "json"],
+			["compose", "--env-file", emptyEnvFile, "config", "--no-env-resolution", "--format", "json"],
 			{ cwd: repoRoot, env: { ...env, ...settings }, encoding: "utf8" }
 		)
 	)
 }
 
 for (const [label, settings, origin] of [
-	["default domain", {}, "https://qcas.quanbyit.com"],
+	["production default", {}, "https://qaccounting.quanbyit.com"],
+	["staging override", { APP_URL: "https://qcas.quanbyit.com" }, "https://qcas.quanbyit.com"],
+	[
+		"staging override with empty optional lists",
+		{
+			APP_URL: "https://qcas.quanbyit.com",
+			CORS_ORIGINS: "",
+			BETTER_AUTH_TRUSTED_ORIGINS: "",
+		},
+		"https://qcas.quanbyit.com",
+	],
 	["custom domain", { APP_URL: "https://accounts.example.test" }, "https://accounts.example.test"],
 ]) {
 	test(
@@ -56,7 +67,7 @@ for (const [label, settings, origin] of [
 }
 
 test(
-	"Compose permits both deployment origins while keeping browser cookies on the frontend",
+	"Compose permits explicit staging API origins while keeping browser cookies on the frontend",
 	{
 		skip: !composeAvailable && "Docker Compose CLI is unavailable",
 	},
