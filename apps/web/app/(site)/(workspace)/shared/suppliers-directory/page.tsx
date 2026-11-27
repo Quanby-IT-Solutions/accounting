@@ -13,6 +13,8 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
+import { EXPANDED_WITHHOLDING_TAX } from "@repo/contracts/expanding-withholding-tax"
+
 import { DirectorySummaryCard } from "@/core/components/directory-summary-card"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
@@ -56,7 +58,7 @@ type SupplierFormData = {
 	notes: string
 	taxpayerClassification: string
 	vatRegistration: string
-	atc: string
+	atc: string[]
 	taxTypeCode: string
 }
 
@@ -73,7 +75,7 @@ const EMPTY_FORM: SupplierFormData = {
 	notes: "",
 	taxpayerClassification: "",
 	vatRegistration: "",
-	atc: "",
+	atc: [],
 	taxTypeCode: "",
 }
 
@@ -98,6 +100,184 @@ const STATUS_COLORS: Record<SupplierStatus, string> = {
 }
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
+
+/** BIR expanding-withholding ATCs, de-duplicated by code for the picker. */
+const ATC_OPTIONS = (() => {
+	const seen = new Set<string>()
+	const options: {
+		atc: string
+		natureOfPayment: string
+		payeeClassification: "individual" | "corporate"
+	}[] = []
+	for (const row of EXPANDED_WITHHOLDING_TAX) {
+		if (seen.has(row.atc)) continue
+		seen.add(row.atc)
+		options.push({
+			atc: row.atc,
+			natureOfPayment: row.natureOfPayment,
+			payeeClassification: row.payeeClassification,
+		})
+	}
+	return options.sort((a, b) => a.atc.localeCompare(b.atc))
+})()
+
+function AtcPicker({
+	value,
+	onChange,
+	disabled,
+	classification,
+}: {
+	value: string[]
+	onChange: (next: string[]) => void
+	disabled: boolean
+	classification: string
+}) {
+	const [open, setOpen] = useState(false)
+	const [query, setQuery] = useState("")
+	const needle = query.trim().toLowerCase()
+	// Individuals use WI codes and corporations use WC codes, so the list follows the
+	// taxpayer classification. With no classification chosen, every ATC stays available.
+	const payeeClassification =
+		classification === "individual"
+			? "individual"
+			: classification === "corporation"
+				? "corporate"
+				: null
+	const scoped = payeeClassification
+		? ATC_OPTIONS.filter(option => option.payeeClassification === payeeClassification)
+		: ATC_OPTIONS
+	const options = needle
+		? scoped.filter(
+				option =>
+					option.atc.toLowerCase().includes(needle) ||
+					option.natureOfPayment.toLowerCase().includes(needle)
+			)
+		: scoped
+	// Saved codes stay visible even when they no longer match the classification.
+	const mismatched = payeeClassification
+		? value.filter(code => {
+				const option = ATC_OPTIONS.find(item => item.atc === code)
+				return option ? option.payeeClassification !== payeeClassification : false
+			})
+		: []
+
+	function toggle(atc: string) {
+		if (disabled) return
+		onChange(value.includes(atc) ? value.filter(code => code !== atc) : [...value, atc])
+	}
+
+	return (
+		<div className="space-y-2">
+			<Button
+				type="button"
+				variant="outline"
+				disabled={disabled}
+				aria-expanded={open}
+				aria-controls="supplier-atc-options"
+				aria-label="Select ATC codes"
+				onClick={() => setOpen(current => !current)}
+				className="border-border bg-background h-11 w-full justify-between rounded-xl px-3.5 text-sm font-normal shadow-sm"
+			>
+				<span className={value.length ? "text-foreground" : "text-muted-foreground"}>
+					{value.length
+						? `${value.length} ATC${value.length === 1 ? "" : "s"} selected`
+						: "Select ATC codes..."}
+				</span>
+				<span aria-hidden="true" className="text-muted-foreground text-xs">
+					{open ? "Close" : "Search"}
+				</span>
+			</Button>
+
+			{open && (
+				<div
+					id="supplier-atc-options"
+					className="border-border bg-background rounded-xl border p-2 shadow-sm"
+				>
+					<Input
+						value={query}
+						onChange={event => setQuery(event.target.value)}
+						placeholder="Search ATC code or nature of payment..."
+						aria-label="Search ATC codes"
+						className="border-border bg-background h-9 w-full rounded-lg px-2.5 text-sm"
+					/>
+					<ul
+						role="listbox"
+						aria-multiselectable="true"
+						aria-label="ATC codes"
+						className="mt-2 max-h-56 space-y-0.5 overflow-y-auto overscroll-contain"
+					>
+						{options.map(option => {
+							const selected = value.includes(option.atc)
+							return (
+								<li key={option.atc}>
+									<button
+										type="button"
+										role="option"
+										aria-selected={selected}
+										disabled={disabled}
+										onClick={() => toggle(option.atc)}
+										className="hover:bg-muted/60 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors"
+									>
+										<span aria-hidden="true" className="text-primary w-3 shrink-0 text-xs">
+											{selected ? "✓" : ""}
+										</span>
+										<span className="font-mono text-xs font-semibold">{option.atc}</span>
+										<span
+											className="text-muted-foreground min-w-0 flex-1 truncate text-xs"
+											title={option.natureOfPayment}
+										>
+											{option.natureOfPayment}
+										</span>
+									</button>
+								</li>
+							)
+						})}
+						{options.length === 0 && (
+							<li className="text-muted-foreground px-2 py-3 text-center text-xs">
+								{payeeClassification
+									? "No matching ATC for the selected taxpayer classification."
+									: "No matching ATC in the BIR expanding-withholding table."}
+							</li>
+						)}
+					</ul>
+				</div>
+			)}
+
+			{value.length > 0 && (
+				<ul aria-label="Selected ATC codes" className="flex flex-wrap gap-1.5">
+					{value.map(atc => (
+						<li
+							key={atc}
+							className={`${
+								mismatched.includes(atc)
+									? "border-amber-500/60 bg-amber-500/10"
+									: "border-border bg-muted/40"
+							} flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs`}
+						>
+							<span className="font-mono font-medium">{atc}</span>
+							<button
+								type="button"
+								disabled={disabled}
+								onClick={() => toggle(atc)}
+								aria-label={`Remove ATC ${atc}`}
+								className="text-muted-foreground hover:text-foreground leading-none"
+							>
+								×
+							</button>
+						</li>
+					))}
+				</ul>
+			)}
+
+			{mismatched.length > 0 && (
+				<p className="text-[11px] text-amber-600 dark:text-amber-400">
+					Not valid for the selected taxpayer classification: {mismatched.join(", ")}. Remove them
+					or change the classification.
+				</p>
+			)}
+		</div>
+	)
+}
 
 export default function Page() {
 	const [search, setSearch] = useState("")
@@ -194,7 +374,7 @@ export default function Page() {
 			notes: supplier.notes ?? "",
 			taxpayerClassification: supplier.taxpayerClassification ?? "",
 			vatRegistration: supplier.vatRegistration ?? "",
-			atc: supplier.atc ?? "",
+			atc: supplier.atc ?? [],
 			taxTypeCode: supplier.taxTypeCode ?? "",
 		})
 		setPendingDocument(null)
@@ -246,7 +426,7 @@ export default function Page() {
 			notes: form.notes.trim(),
 			taxpayerClassification: form.taxpayerClassification.trim(),
 			vatRegistration: form.vatRegistration.trim(),
-			atc: form.atc.trim(),
+			atc: form.atc,
 			taxTypeCode: form.taxTypeCode.trim(),
 		}
 		let detailsSaved = false
@@ -982,19 +1162,20 @@ export default function Page() {
 										)}
 
 										{/* ATC */}
-										<div className="space-y-1.5">
+										<div className="space-y-1.5 sm:col-span-2">
 											<label className="text-foreground text-sm font-medium">ATC</label>
 
-											<Input
-												className="border-border bg-background focus-visible:ring-primary/20 h-11 w-full rounded-xl px-3.5 text-sm shadow-sm transition-colors"
-												placeholder="e.g. WC010"
+											<AtcPicker
 												value={form.atc}
-												onChange={e => setField("atc", e.target.value)}
-												aria-label="ATC"
-												maxLength={50}
+												onChange={next => setField("atc", next)}
+												disabled={isSaving}
+												classification={form.taxpayerClassification}
 											/>
 
-											<p className="text-muted-foreground text-[11px]">Alphanumeric Tax Code</p>
+											<p className="text-muted-foreground text-[11px]">
+												Alphanumeric Tax Code - select one or more. Options follow the taxpayer
+												classification (WI for individuals, WC for corporations).
+											</p>
 										</div>
 
 										{/* Tax Type Code */}

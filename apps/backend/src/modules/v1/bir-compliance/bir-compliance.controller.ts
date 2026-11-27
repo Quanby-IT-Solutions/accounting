@@ -266,6 +266,14 @@ export class BirComplianceController {
 		)
 	}
 
+	@Implement(v1.birForms.delete)
+	@RequireAnyPage("/accounting/bir-forms")
+	async deleteForm(@Session() session: UserSession) {
+		return implement(v1.birForms.delete).handler(({ input }) =>
+			this.run(() => this.service.deleteForm(input, session.user.id))
+		)
+	}
+
 	@Implement(v1.birForms.export)
 	@RequireAnyPage("/accounting/bir-forms")
 	async exportForm(@Session() session: UserSession) {
@@ -279,6 +287,22 @@ export class BirComplianceController {
 	async preview0619E(@Session() session: UserSession) {
 		return implement(v1.birForms.preview0619E).handler(({ input }) =>
 			this.run(() => this.ewt.preview0619E(input, session.user.id))
+		)
+	}
+
+	@Implement(v1.birForms.preview1601EQ)
+	@RequireAnyPage("/accounting/bir-forms")
+	async preview1601EQ(@Session() session: UserSession) {
+		return implement(v1.birForms.preview1601EQ).handler(({ input }) =>
+			this.run(() => this.ewt.preview1601EQ(input, session.user.id))
+		)
+	}
+
+	@Implement(v1.birForms.preview1604E)
+	@RequireAnyPage("/accounting/bir-forms")
+	async preview1604E(@Session() session: UserSession) {
+		return implement(v1.birForms.preview1604E).handler(({ input }) =>
+			this.run(() => this.ewt.preview1604E(input, session.user.id))
 		)
 	}
 }

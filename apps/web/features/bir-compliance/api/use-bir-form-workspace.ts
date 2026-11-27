@@ -27,7 +27,7 @@ export function useBirFormWorkspace(formType: string, silent = false) {
 		periodStart?: string
 		periodEnd?: string
 		templatePath: string
-		status?: "draft" | "generated"
+		status?: "draft" | "generated" | "submitted"
 	}) {
 		if (saveInFlight.current) return null
 		saveInFlight.current = true

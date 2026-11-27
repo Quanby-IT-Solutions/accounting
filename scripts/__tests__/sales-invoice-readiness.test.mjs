@@ -2463,6 +2463,39 @@ test("a distinct manually typed buyer remains saveable through the existing cust
 	assert.equal(invoiceWrite.payload.customerId, 105)
 })
 
+test("a cash sale with withholding explains automatic settlement and submits the withheld amount", async () => {
+	const page = await mount({
+		series: salesSeries,
+		customers: [directoryCustomerA],
+		onCreate: async payload => ({
+			...numberedInvoice,
+			...payload,
+			status: "paid",
+			postingStatus: "posted",
+			balanceDue: "0.00",
+		}),
+	})
+	await page.create()
+	await page.select("invoice-sales-type", "cash")
+	page.input("invoice-customer-name", directoryCustomerA.name)
+	page.input("invoice-line-0-articles", "Withheld service")
+	page.input("invoice-line-0-unit-price", "112")
+	page.input("invoice-withholding-tax", "2.00")
+	assert.match(
+		page.text(),
+		/Cash Sales withholding is applied when the invoice is posted\. The cash receipt is the amount due after withholding\./
+	)
+	await page.select("invoice-sales-type", "credit")
+	assert.match(page.text(), /Charge Sales withholding is settled when payment is recorded\./)
+	await page.select("invoice-sales-type", "cash")
+	await page.submit("Create & Post Invoice")
+	const created = page.writes.find(write => write.kind === "create")
+	assert.ok(created)
+	assert.equal(created.payload.salesType, "cash")
+	assert.equal(created.payload.withholdingTax, "2.00")
+	assert.equal(page.writes.filter(write => write.kind === "post").length, 0)
+})
+
 for (const salesType of ["cash", "credit"]) {
 	test(`new ${salesType} invoices use the automatic posting result without a second Post request`, async () => {
 		const page = await mount({

@@ -148,8 +148,10 @@ export function hasBir0605PaymentMapping(mapping: {
 }
 
 const STATUS_TRANSITIONS: Record<BirRecordStatus, readonly BirRecordStatus[]> = {
-	draft: ["generated", "voided"],
-	generated: ["reviewed", "voided"],
+	// A manually prepared return may be filed straight from its draft or generated
+	// state; the reviewed/finalized hops remain available for form-specific flows.
+	draft: ["generated", "submitted", "voided"],
+	generated: ["reviewed", "submitted", "voided"],
 	reviewed: ["finalized", "voided"],
 	finalized: ["submitted", "voided"],
 	submitted: ["voided"],

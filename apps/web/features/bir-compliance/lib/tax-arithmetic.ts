@@ -551,7 +551,9 @@ export function validateBirRelationships(data: object, formCode: string) {
 				percentageTax(birAmountValue(row.taxBase!), birAmountValue(row.taxRate!, 4))
 			)
 				errors[`${path}.taxWithheld`] =
-					"Tax withheld must equal the tax base multiplied by the rate, rounded to centavos."
+					formCode === "1601-eq"
+						? `Line ${13 + index}: Tax withheld must equal the tax base multiplied by the rate, rounded to centavos.`
+						: `Row ${index + 1}: Tax withheld must equal the tax base multiplied by the rate, rounded to centavos.`
 		})
 		const taxes = rows(withholdingKey).reduce(
 			(total, row) => addTaxAmounts(total, birAmountValue(row.taxWithheld ?? "")),

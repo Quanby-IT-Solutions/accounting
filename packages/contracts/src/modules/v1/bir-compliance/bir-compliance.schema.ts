@@ -283,9 +283,38 @@ export const ewtPreviewInputSchema = z.object({
 	taxablePeriod: z.string().regex(/^(0[1-9]|1[0-2])$/, {
 		message: "Invalid monthly taxable period. Expected 01-12.",
 	}),
+	// Set only when the BIR has issued a finding of willful neglect or fraud for
+	// this return (transcribed from the assessment/letter). Drives the 50%
+	// surcharge rate. Defaults to false so existing callers are unaffected.
+	willfulNeglectOrFraud: z.boolean().default(false),
+	// Optional intended filing/payment date (YYYY-MM-DD). When provided it
+	// replaces "today" as the "as of" date for lateness and interest; when
+	// omitted the preview falls back to the current date. Only drives the
+	// penalty calculation — never overrides the statutory deadline.
+	dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 })
 
 export type EwtPreviewInput0619E = z.infer<typeof ewtPreviewInputSchema>
+
+export const ewtPreviewInput1601EQSchema = z.object({
+	formType: z.literal("1601EQ"),
+	taxableYear: z.number().int().min(2000).max(9999),
+	taxablePeriod: z.string().regex(/^Q[1-4]$/, {
+		message: "Invalid quarterly taxable period. Expected Q1-Q4.",
+	}),
+	willfulNeglectOrFraud: z.boolean().default(false),
+	dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+})
+
+export type EwtPreviewInput1601EQ = z.infer<typeof ewtPreviewInput1601EQSchema>
+
+export const ewtPreviewInput1604ESchema = z.object({
+	formType: z.literal("1604E"),
+	taxableYear: z.number().int().min(2000).max(9999),
+	taxablePeriod: z.literal("ANNUAL"),
+})
+
+export type EwtPreviewInput1604E = z.infer<typeof ewtPreviewInput1604ESchema>
 
 // -----------------------------------------------------------------------------
 // Output / Response Schemas
@@ -322,6 +351,21 @@ export const ewtSummarySchema = z.object({
 	line16_netTaxDue: z.number(),
 })
 
+// The 3rd month of a quarter has no monthly 0619-E form, so the quarterly
+// preview computes it the same way a monthly preview does. It is persisted with
+// the saved 1601-EQ form for the annual 1604-E to consume later.
+export const ewtThirdMonthSchema = z.object({
+	periodStart: z.date(),
+	periodEnd: z.date(),
+	totalInvoices: z.number(),
+	totalIncome: z.number(),
+	totalTaxWithheld: z.number(),
+	atcBreakdown: z.array(atcBreakdownSchema),
+	details: z.array(ewtDetailSchema),
+})
+
+export type EwtThirdMonth = z.infer<typeof ewtThirdMonthSchema>
+
 export const previousFilingSchema = z.object({
 	formId: z.number().int().positive(),
 	taxPaidPreviously: z.number(),
@@ -333,8 +377,96 @@ export const ewtPreviewResponse0619ESchema = z.object({
 	taxablePeriod: z.string(),
 	periodStart: z.date(),
 	periodEnd: z.date(),
+	// Statutory filing deadline for this month (adjusted for weekends/holidays/extensions).
+	// The due-date field on the form is derived from this; lateness is judged against today.
+	// Null for a quarter-closing month, which is filed on the quarterly 1601-EQ instead.
+	statutoryDueDate: z.string().nullable(),
 	isAmended: z.boolean(),
 	previousFiling: previousFilingSchema.nullable(),
+	details: z.array(ewtDetailSchema),
+	summary: ewtSummarySchema,
+	filledLate: z.boolean(),
+	compromise: z.number().nullable(),
+	surcharge: z.number().nullable(),
+	interest: z.number().nullable(),
+	totalPenalties: z.number().nullable(),
+	warnings: z.array(
+		z.object({
+			invoiceId: z.number(),
+			invoiceNo: z.string(),
+			atc: z.string().nullable(),
+			reason: z.string(),
+		})
+	),
+})
+
+export type EwtPreviewResponse0619E = z.infer<typeof ewtPreviewResponse0619ESchema>
+
+export const ewtPreviewResponse1601EQSchema = z.object({
+	formType: z.literal("1601EQ"),
+	taxableYear: z.number(),
+	taxablePeriod: z.string(),
+	periodStart: z.date(),
+	periodEnd: z.date(),
+	// Statutory filing deadline for this quarter (adjusted for weekends/holidays/extensions).
+	// The due-date field on the form is derived from this; lateness is judged against today.
+	statutoryDueDate: z.string().nullable(),
+	isAmended: z.boolean(),
+	previousFiling: previousFilingSchema.nullable(),
+	details: z.array(ewtDetailSchema),
+	summary: ewtSummarySchema,
+	filledLate: z.boolean(),
+	compromise: z.number().nullable(),
+	surcharge: z.number().nullable(),
+	interest: z.number().nullable(),
+	totalPenalties: z.number().nullable(),
+	firstMonthRemittance: z.number(),
+	secondMonthRemittance: z.number(),
+	previouslyFiledRemittance: z.number(),
+	// Derived state for the quarterly notice: a credited month whose 0619-E is
+	// gone, and whether the recomputed lines differ from the filed return.
+	amendment: z
+		.object({
+			blockedMonths: z.array(z.number()),
+			changed: z.boolean(),
+			baselineFormId: z.number().nullable(),
+		})
+		.optional(),
+	thirdMonth: ewtThirdMonthSchema,
+	missingMonthlyMonths: z.array(z.number()),
+	warnings: z.array(
+		z.object({
+			invoiceId: z.number(),
+			invoiceNo: z.string(),
+			atc: z.string().nullable(),
+			reason: z.string(),
+		})
+	),
+})
+
+export type EwtPreviewResponse1601EQ = z.infer<typeof ewtPreviewResponse1601EQSchema>
+
+export const ewtQuarterlyRemittanceSchema = z.object({
+	quarter: z.number().int().min(1).max(4),
+	hasRecord: z.boolean(),
+	firstMonthRemittance: z.number(),
+	secondMonthRemittance: z.number(),
+	previouslyFiledRemittance: z.number(),
+	previousQuarterOverRemittance: z.number(),
+	otherPayments: z.number(),
+	totalRemittances: z.number(),
+	penalties: z.number(),
+	thirdMonth: ewtThirdMonthSchema.nullable(),
+})
+
+export const ewtPreviewResponse1604ESchema = z.object({
+	formType: z.literal("1604E"),
+	taxableYear: z.number(),
+	taxablePeriod: z.string(),
+	periodStart: z.date(),
+	periodEnd: z.date(),
+	quarterlyRemittances: z.array(ewtQuarterlyRemittanceSchema),
+	missingQuarters: z.array(z.number()),
 	details: z.array(ewtDetailSchema),
 	summary: ewtSummarySchema,
 	warnings: z.array(
@@ -347,6 +479,6 @@ export const ewtPreviewResponse0619ESchema = z.object({
 	),
 })
 
-export type EwtPreviewResponse0619E = z.infer<typeof ewtPreviewResponse0619ESchema>
+export type EwtPreviewResponse1604E = z.infer<typeof ewtPreviewResponse1604ESchema>
 
 export type SupportedBirReportType = z.infer<typeof SupportedBirReportTypeSchema>

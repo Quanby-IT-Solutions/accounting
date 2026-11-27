@@ -507,6 +507,34 @@ describe("paid purchase invoices and independent purchase-order advances", () =>
 		expect(fixture.committed[2]?.values).toMatchObject({ atc: "WI010" })
 		expect(target.canonicalPosting.postWithinTransaction).not.toHaveBeenCalled()
 	})
+	it.each([
+		['["WI010","WC010"]', "wi010", "WI010"],
+		["WC010", "WC010", "WC010"],
+	] as const)("accepts an ATC registered to the supplier (%s)", async (registered, atc, stored) => {
+		const fixture = transactionFixture()
+		const target = service(fixture)
+		target.getSupplier.mockResolvedValue({ id: 3, name: "Supplier", atc: registered })
+		await target.createPurchaseOrder(
+			{ supplierId: 3, poDate: "2026-10-21", lines: [{ ...sourceInput.lines[0], atc }] },
+			"actor-a"
+		)
+		expect(fixture.committed[2]?.values).toMatchObject({ atc: stored })
+	})
+
+	it("rejects a line ATC that is not registered to the supplier before writing anything", async () => {
+		const fixture = transactionFixture()
+		const target = service(fixture)
+		target.getSupplier.mockResolvedValue({ id: 3, name: "Supplier", atc: '["WI010"]' })
+		await expect(
+			target.createPurchaseOrder(
+				{ supplierId: 3, poDate: "2026-10-21", lines: [{ ...sourceInput.lines[0], atc: "WC050" }] },
+				"actor-a"
+			)
+		).rejects.toThrow("ATC WC050 is not registered to Supplier")
+		expect(fixture.committed).toEqual([])
+		expect(fixture.pending).toEqual([])
+		expect(target.writeAudit).not.toHaveBeenCalled()
+	})
 	it.each([500, 1120])(
 		"records a manual %s order payment as an advance without claiming invoice or VAT",
 		async amount => {

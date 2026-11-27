@@ -138,6 +138,7 @@ async function mount({
 	paymentRows,
 	customers = [],
 	initialSearch = "",
+	invoiceQuery = { isLoading: false, isError: false },
 } = {}) {
 	let cursor = 0,
 		effectCursor = 0,
@@ -249,7 +250,11 @@ async function mount({
 			},
 			"@/features/accounts-payable/api/use-accounts-payable-ap": {},
 			"@/features/sales-invoice-official-receipt/api/use-sales-invoice-official-receipt": {
-				useSalesInvoicesQuery: () => q(invoices),
+				useSalesInvoicesQuery: () => ({
+					data: invoiceQuery.isError ? undefined : invoices,
+					isLoading: invoiceQuery.isLoading,
+					isError: invoiceQuery.isError,
+				}),
 				useSalesInvoiceQuery: id => q(state.invoiceData ?? invoices.find(item => item.id === id)),
 				useSalesInvoicePreviewQuery: (id, enabled) => {
 					requests.push({ preview: id, enabled })
@@ -741,4 +746,54 @@ test("canonical receivable links filter existing receipts without opening or cre
 	)
 	assert.equal(page.control("payment-received-date"), undefined)
 	assert.equal(page.mutations.length, 0)
+})
+
+test("Withholding (2307) shows loading, empty, and error states and submits a valid amount", async () => {
+	const loading = await mount({ invoiceQuery: { isLoading: true, isError: false }, invoices: [] })
+	await loading.click("Record Payment")
+	assert.equal(
+		loading.control("payment-withholding-applied").props["aria-describedby"],
+		"payment-withholding-help"
+	)
+	assert.match(loading.text(), /Loading invoice withholding/)
+	const failed = await mount({ invoiceQuery: { isLoading: false, isError: true } })
+	await failed.click("Record Payment")
+	assert.match(failed.text(), /Invoice withholding could not be loaded/)
+	const empty = await mount({ now: "2026-11-04T16:30:00.000Z" })
+	await empty.click("Record Payment")
+	assert.match(empty.text(), /This invoice has no withholding tax/)
+	const page = await mount({
+		createSucceeds: true,
+		now: "2026-11-04T16:30:00.000Z",
+		invoices: [
+			{
+				...invoice(1),
+				transactionDate: "2025-01-01",
+				netAmount: "112.00",
+				balanceDue: "112.00",
+				withholdingTax: "2.00",
+			},
+		],
+	})
+	await page.click("Record Payment")
+	assert.equal(page.control("payment-withholding-applied").props.id, "payment-withholding-applied")
+	assert.match(page.text(), /Withholding \(2307\)/)
+	assert.match(page.text(), /Invoice withholding is PHP 2\.00/)
+	assert.equal(page.control("payment-amount-applied").props.value, "110.00")
+	assert.equal(page.control("payment-withholding-applied").props.value, "2.00")
+	await page.change("payment-withholding-applied", "2.001")
+	assert.equal(page.control("payment-withholding-applied").props["aria-invalid"], true)
+	assert.match(page.text(), /at most two decimal places/)
+	await page.change("payment-withholding-applied", "2.01")
+	assert.match(page.text(), /cannot exceed the invoice withholding tax/)
+	await page.click("Create Payment")
+	assert.equal(page.mutations.length, 0)
+	await page.change("payment-withholding-applied", "2.00")
+	await page.change("payment-received-date", "2025-01-06")
+	await page.change("payment-reference", "2307-1")
+	await page.click("Create Payment")
+	assert.equal(page.mutations.length, 1)
+	assert.equal(page.mutations[0].withholdingApplied, "2.00")
+	assert.equal(page.mutations[0].amountApplied, "110.00")
+	assert.equal(page.mutations[0].amountTendered, "110.00")
 })

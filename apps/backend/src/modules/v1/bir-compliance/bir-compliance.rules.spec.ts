@@ -152,11 +152,12 @@ describe("BIR compliance computations", () => {
 		})
 	})
 
-	it("enforces review and finalization before submission", () => {
+	it("allows submission from a draft or generated return", () => {
+		expect(canTransitionBirStatus("draft", "submitted")).toBe(true)
+		expect(canTransitionBirStatus("generated", "submitted")).toBe(true)
 		expect(canTransitionBirStatus("generated", "reviewed")).toBe(true)
 		expect(canTransitionBirStatus("reviewed", "finalized")).toBe(true)
 		expect(canTransitionBirStatus("finalized", "submitted")).toBe(true)
-		expect(canTransitionBirStatus("generated", "submitted")).toBe(false)
 		expect(canTransitionBirStatus("voided", "reviewed")).toBe(false)
 	})
 

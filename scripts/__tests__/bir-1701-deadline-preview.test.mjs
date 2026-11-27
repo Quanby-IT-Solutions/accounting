@@ -309,7 +309,7 @@ test("uncovered due years show only the statutory base with an explicit review s
 	assert.match(view.html, /April 15, 2028/)
 	assert.ok(dates(view.tree).includes("2028-04-15"))
 	assert.match(view.html, /Needs review/i)
-	assert.match(view.html, /2026-2027 only/)
+	assert.match(view.html, /2025-2027 only/)
 })
 
 test("incomplete and unsupported years disable requests and never retain the preceding year's date", async () => {

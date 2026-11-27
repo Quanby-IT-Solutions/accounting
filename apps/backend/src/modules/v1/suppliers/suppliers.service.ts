@@ -19,6 +19,44 @@ function nullableText(value: string | null | undefined) {
 	return value?.trim() || null
 }
 
+/**
+ * ATC codes live in the single `atc` text column. Multiple codes are stored as a JSON
+ * array; plain legacy codes still decode to a one-element list.
+ */
+function normalizeAtcCodes(value: unknown): string[] {
+	if (!Array.isArray(value)) return []
+	const codes: string[] = []
+	const seen = new Set<string>()
+	for (const entry of value) {
+		if (typeof entry !== "string") continue
+		const code = entry.trim().toUpperCase().slice(0, 50)
+		if (!code || seen.has(code)) continue
+		seen.add(code)
+		codes.push(code)
+	}
+	return codes
+}
+
+function decodeAtcCodes(value: unknown): string[] {
+	if (Array.isArray(value)) return normalizeAtcCodes(value)
+	if (typeof value !== "string" || !value.trim()) return []
+	const trimmed = value.trim()
+	if (trimmed.startsWith("[")) {
+		try {
+			const parsed = JSON.parse(trimmed)
+			if (Array.isArray(parsed)) return normalizeAtcCodes(parsed)
+		} catch {
+			// Not JSON: fall through to the legacy delimited form.
+		}
+	}
+	return normalizeAtcCodes(trimmed.split(","))
+}
+
+function encodeAtcCodes(value: readonly string[] | null | undefined): string | null {
+	const codes = normalizeAtcCodes(value ?? [])
+	return codes.length === 0 ? null : JSON.stringify(codes)
+}
+
 @Injectable()
 export class SuppliersService {
 	private readonly db = createDBClient()
@@ -43,7 +81,7 @@ export class SuppliersService {
 			// Tax Information
 			taxpayerClassification: row.taxpayerClassification,
 			vatRegistration: row.vatRegistration,
-			atc: row.atc,
+			atc: decodeAtcCodes(row.atc),
 			taxTypeCode: row.taxTypeCode,
 
 			// BIR Form 2303 Document Metadata
@@ -155,7 +193,7 @@ export class SuppliersService {
 			notes?: string
 			taxpayerClassification?: string | null
 			vatRegistration?: string | null
-			atc?: string | null
+			atc?: string[] | null
 			taxTypeCode?: string | null
 		},
 		actorId: string
@@ -183,7 +221,7 @@ export class SuppliersService {
 				isActive: (input.status ?? "Active") === "Active",
 				taxpayerClassification: nullableText(input.taxpayerClassification),
 				vatRegistration: nullableText(input.vatRegistration),
-				atc: nullableText(input.atc),
+				atc: encodeAtcCodes(input.atc),
 				taxTypeCode: nullableText(input.taxTypeCode),
 				bir2303Key: null,
 				bir2303FileName: null,
@@ -211,7 +249,7 @@ export class SuppliersService {
 			notes?: string | null
 			taxpayerClassification?: string | null
 			vatRegistration?: string | null
-			atc?: string | null
+			atc?: string[] | null
 			taxTypeCode?: string | null
 		},
 		actorId: string
@@ -241,7 +279,7 @@ export class SuppliersService {
 				...(input.vatRegistration === undefined
 					? {}
 					: { vatRegistration: nullableText(input.vatRegistration) }),
-				...(input.atc === undefined ? {} : { atc: nullableText(input.atc) }),
+				...(input.atc === undefined ? {} : { atc: encodeAtcCodes(input.atc) }),
 				...(input.taxTypeCode === undefined
 					? {}
 					: { taxTypeCode: nullableText(input.taxTypeCode) }),

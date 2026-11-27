@@ -57,6 +57,29 @@ const sourceNo = (source: PayableSource) =>
 const sourceDate = (source: PayableSource) =>
 	isPurchaseOrder(source) ? source.poDate : source.invoiceDate
 type LineInput = CreatePoInput["lines"][number]
+
+/** Supplier ATCs: a legacy single code, a delimited list, or the stored JSON array. */
+function supplierAtcCodes(value: string | null | undefined): string[] {
+	if (!value) return []
+	const trimmed = value.trim()
+	if (trimmed.startsWith("[")) {
+		try {
+			const parsed: unknown = JSON.parse(trimmed)
+			if (Array.isArray(parsed))
+				return parsed
+					.filter((code): code is string => typeof code === "string")
+					.map(code => code.trim().toUpperCase())
+					.filter(Boolean)
+		} catch {
+			// Not JSON: fall back to the delimited form.
+		}
+	}
+	return trimmed
+		.split(",")
+		.map(code => code.trim().toUpperCase())
+		.filter(Boolean)
+}
+
 type PaymentProof = {
 	proofAttachmentKey: string
 	proofAttachmentFileName: string
@@ -174,6 +197,7 @@ export class AccountsPayableService {
 		if (!input.lines?.length)
 			throw new BadRequestException("At least one purchase order line is required.")
 		this.assertLines(input.lines)
+		this.assertSupplierAtcs(input.lines, supplier)
 		await this.verifyInvoiceAttachment(input, companyId)
 		const poDate = apSourceDate(input.poDate, "Purchase order date") ?? new Date()
 		const expectedDelivery = apSourceDate(input.expectedDelivery, "Expected delivery")
@@ -1670,6 +1694,20 @@ export class AccountsPayableService {
 		return { gross, tax, total: round2(gross + tax) }
 	}
 
+	/** A purchase-order line may only carry an ATC registered to the chosen supplier. */
+	private assertSupplierAtcs(lines: LineInput[], supplier: { name: string; atc?: string | null }) {
+		const registered = supplierAtcCodes(supplier.atc)
+		// Suppliers without registered ATCs keep the previous behaviour for now.
+		if (registered.length === 0) return
+		for (const line of lines) {
+			const atc = line.atc?.trim().toUpperCase()
+			if (!atc) continue
+			if (!registered.includes(atc))
+				throw new BadRequestException(
+					`ATC ${atc} is not registered to ${supplier.name}. Registered ATCs: ${registered.join(", ")}.`
+				)
+		}
+	}
 	private assertLines(lines: LineInput[]) {
 		for (const line of lines) {
 			if (!line.description?.trim())

@@ -70,6 +70,11 @@ const CORE_VISITABLE_APP_ROUTES = [
 	{ path: "/accounting/financial-statements", label: "Financial Statements", category: "Reports" },
 	{ path: "/accounting/bir-forms", label: "BIR Forms", category: "Reports" },
 	{
+		path: "/accounting/bir-due-date-schedules",
+		label: "BIR Due Date Schedules",
+		category: "Reports",
+	},
+	{
 		path: "/accounting/bir-forms/2307-sales",
 		label: "2307 Withholding Tax - Sales",
 		category: "Reports",
@@ -409,6 +414,9 @@ export function isRouteAllowedByUser(pathname: string, allowedRoutes: readonly s
 	if (
 		["/accounting/bir-forms/2307-sales", "/accounting/bir-forms/2307-purchases"].includes(pathname)
 	)
+		return allowedRoutes.includes(pathname) || allowedRoutes.includes("/accounting/bir-forms")
+	// BIR due-date schedules inherit the BIR Forms grant.
+	if (pathname === "/accounting/bir-due-date-schedules")
 		return allowedRoutes.includes(pathname) || allowedRoutes.includes("/accounting/bir-forms")
 	// This account-level chooser lists only server-authorized memberships and remains
 	// reachable when a selected client is unavailable or has restricted page grants.
