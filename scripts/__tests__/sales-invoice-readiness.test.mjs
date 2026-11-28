@@ -954,6 +954,7 @@ test("late setup completion fills issuing location without overwriting entered i
 	await page.create()
 	page.input("invoice-customer-name", "Entered customer")
 	page.input("invoice-line-0-articles", "Entered line description")
+	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "250")
 	delay.resolve()
 	await page.flush()
@@ -2448,6 +2449,7 @@ test("a distinct manually typed buyer remains saveable through the existing cust
 	page.input("invoice-customer-tin", "12345678900000")
 	page.input("invoice-customer-address", "Entered business address")
 	page.input("invoice-line-0-articles", "User entered service")
+	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "100")
 	await page.submit("Create & Post Invoice")
 	const customerWrite = page.writes.find(write => write.url === "/api/v1/customers")
@@ -2479,6 +2481,7 @@ test("a cash sale with withholding explains automatic settlement and submits the
 	await page.select("invoice-sales-type", "cash")
 	page.input("invoice-customer-name", directoryCustomerA.name)
 	page.input("invoice-line-0-articles", "Withheld service")
+	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "112")
 	page.input("invoice-withholding-tax", "2.00")
 	assert.match(
@@ -2512,6 +2515,7 @@ for (const salesType of ["cash", "credit"]) {
 		await page.select("invoice-sales-type", salesType)
 		page.input("invoice-customer-name", directoryCustomerA.name)
 		page.input("invoice-line-0-articles", "User entered service")
+		page.input("invoice-line-0-quantity", "1")
 		page.input("invoice-line-0-unit-price", "100")
 		assert.match(page.text(), /New invoices post automatically/)
 		await page.submit("Create & Post Invoice")
@@ -2564,6 +2568,7 @@ test("a legacy server's saved draft retries the same invoice and preserves input
 	await page.create()
 	page.input("invoice-customer-name", directoryCustomerA.name)
 	page.input("invoice-line-0-articles", "Preserve this description")
+	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "100")
 	await page.submit("Create & Post Invoice")
 	assert.equal(page.editorOpen(), true)
@@ -2644,6 +2649,7 @@ test("an atomic create failure keeps the unsaved invoice open with its input and
 	await page.create()
 	page.input("invoice-customer-name", directoryCustomerA.name)
 	page.input("invoice-line-0-articles", "Keep entered invoice")
+	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "100")
 	await page.submit("Create & Post Invoice")
 	assert.equal(page.editorOpen(), true)
@@ -2660,4 +2666,99 @@ test("an atomic create failure keeps the unsaved invoice open with its input and
 		page.writes.filter(write => write.kind === "update" || write.kind === "post").length,
 		0
 	)
+})
+
+test("a new invoice starts blank and prices inclusive VAT only after the user enters a line", async () => {
+	const catalogItem = {
+		id: "catalog-1",
+		name: "Sample Widget",
+		sku: "SAMPLE-WIDGET",
+		description: "Demo catalog item",
+		type: "Product",
+		status: "Active",
+		unit: "pc",
+		unitPrice: "112.00",
+		taxCode: "VAT",
+	}
+	const page = await mount({
+		series: salesSeries,
+		customers: [directoryCustomerA],
+		items: [catalogItem],
+		taxes: [{ id: "vat", code: "VAT", name: "VAT 12%", taxType: "vatable", rate: "0.12" }],
+		templateSettings: { sellerVatRegistrationType: "vat" },
+	})
+	await page.create()
+	const draft = page.draft()
+	assert.equal(draft.customerId, "")
+	assert.equal(draft.customerName, "")
+	assert.equal(draft.productServiceId, "")
+	assert.equal(draft.productServiceName, "")
+	assert.equal(draft.description, "")
+	assert.equal(draft.quantity, "")
+	assert.equal(draft.unitPrice, "")
+	assert.equal(draft.discountAmount, "")
+	assert.equal(draft.priceBasis, "inclusive")
+	assert.equal(draft.taxConfigId, "")
+	assert.match(draft.transactionDate, /^\d{4}-\d{2}-\d{2}$/)
+	assert.equal(draft.lineItems.length, 1)
+	assert.equal(draft.lineItems[0].productServiceId, "")
+	assert.equal(draft.lineItems[0].productServiceName, "")
+	assert.equal(draft.lineItems[0].description, "")
+	assert.equal(draft.lineItems[0].quantity, "")
+	assert.equal(draft.lineItems[0].unit, "")
+	assert.equal(draft.lineItems[0].unitPrice, "")
+	assert.equal(draft.lineItems[0].discountAmount, "")
+	assert.equal(
+		page.nodes().find(node => node.props.id === "invoice-line-0-quantity").props.value,
+		""
+	)
+	assert.equal(
+		page.nodes().find(node => node.props.id === "invoice-line-0-unit-price").props.value,
+		""
+	)
+	const productTrigger = page
+		.nodes()
+		.find(node => node.type === "Button" && node.props["aria-label"] === "Product line 1")
+	assert.equal(text(productTrigger), "Use invoice description only")
+	assert.equal(page.preview().props.receipt.documentNo, "000042")
+	assert.equal(page.preview().props.receipt.companyId, "test-company")
+	assert.equal(page.preview().props.receipt.lineItems.length, 0)
+	const emptyHtml = template.buildReceiptDocumentMarkup(
+		page.preview().props.receipt,
+		template.DEFAULT_RECEIPT_TEMPLATE
+	)
+	const emptyLines = emptyHtml.match(/<table class="qb-receipt-lines">[\s\S]*?<\/tbody>/)?.[0] ?? ""
+	assert.match(emptyLines, /No items entered/)
+	assert.doesNotMatch(
+		emptyLines,
+		/Sample Widget|Demo catalog item|Product \/ Service|<td>&nbsp;<\/td>/
+	)
+
+	page.input("invoice-customer-name", directoryCustomerA.name)
+	await page.submit("Create & Post Invoice")
+	assert.match(page.text(), /At least one line item is required/)
+	assert.equal(page.writes.filter(write => write.kind === "create").length, 0)
+
+	page.input("invoice-line-0-articles", "Entered item")
+	page.input("invoice-line-0-quantity", "1")
+	page.input("invoice-line-0-unit-price", "112.00")
+	const addLine = page
+		.nodes()
+		.find(node => node.type === "Button" && text(node) === "Add line item")
+	addLine.props.onClick()
+	page.render()
+	const receipt = page.preview().props.receipt
+	assert.equal(receipt.lineItems.length, 1)
+	assert.equal(receipt.lineItems[0].description, "Entered item")
+	assert.equal(receipt.lineItems[0].quantity, 1)
+	assert.equal(receipt.lineItems[0].unitPrice, 112)
+	assert.equal(receipt.vatableSales, 100)
+	assert.equal(receipt.outputVat, 12)
+	assert.equal(receipt.amountNetOfVat, 100)
+	assert.equal(receipt.totalAmountDue, 112)
+	const html = template.buildReceiptDocumentMarkup(receipt, template.DEFAULT_RECEIPT_TEMPLATE)
+	const lines = html.match(/<table class="qb-receipt-lines">[\s\S]*?<\/tbody>/)?.[0] ?? ""
+	assert.match(lines, /Entered item/)
+	assert.equal((lines.match(/<tr>/g) ?? []).length, 2)
+	assert.doesNotMatch(lines, /Sample Widget|Product \/ Service|No items entered|<td>&nbsp;<\/td>/)
 })

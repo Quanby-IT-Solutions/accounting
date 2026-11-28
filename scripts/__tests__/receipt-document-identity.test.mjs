@@ -447,3 +447,52 @@ test("invoice permit and ATP values are escaped before document and export rende
 		assert.doesNotMatch(html, /<script>permit<\/script>/)
 	}
 })
+
+test("invoice product rows show entered lines only, without blank or placeholder products", () => {
+	for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
+		const html = render(
+			{
+				...receipt,
+				description: "Product / Service",
+				quantity: 1,
+				unitPrice: 0,
+				netAmount: 0,
+				lineItems: [
+					{ description: "", unit: "unit", quantity: 1, unitPrice: 0, amount: 0 },
+					{
+						description: "Entered service",
+						unit: "hour",
+						quantity: 2,
+						unitPrice: 112,
+						amount: 224,
+					},
+					{ description: "   ", quantity: 1, unitPrice: 0, amount: 0 },
+				],
+			},
+			DEFAULT_RECEIPT_TEMPLATE
+		)
+		const lines = html.match(/<table class="qb-receipt-lines">[\s\S]*?<\/tbody>/)?.[0] ?? ""
+		assert.match(lines, /Entered service/)
+		assert.match(lines, />hour</)
+		assert.equal((lines.match(/<tr>/g) ?? []).length, 2)
+		assert.doesNotMatch(lines, /Product \/ Service|No items entered|<td>&nbsp;<\/td>|>unit</)
+	}
+})
+
+test("an invoice with no entered lines states that instead of inventing a product", () => {
+	const html = buildReceiptDocumentMarkup(
+		{ ...receipt, description: "Product / Service", quantity: 1, unitPrice: 0, lineItems: [] },
+		DEFAULT_RECEIPT_TEMPLATE
+	)
+	const lines = html.match(/<table class="qb-receipt-lines">[\s\S]*?<\/tbody>/)?.[0] ?? ""
+	assert.match(lines, /No items entered/)
+	assert.doesNotMatch(lines, /Product \/ Service|Sample sale|<td>&nbsp;<\/td>/)
+})
+
+test("a layout sample without an invoice line list still shows its single description", () => {
+	const html = buildReceiptDocumentMarkup(receipt, DEFAULT_RECEIPT_TEMPLATE)
+	const lines = html.match(/<table class="qb-receipt-lines">[\s\S]*?<\/tbody>/)?.[0] ?? ""
+	assert.match(lines, /Sample sale/)
+	assert.doesNotMatch(lines, /<td>&nbsp;<\/td>/)
+	assert.equal((lines.match(/<tr>/g) ?? []).length, 2)
+})
