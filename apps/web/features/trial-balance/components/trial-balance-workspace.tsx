@@ -9,6 +9,7 @@ import { Badge } from "@/core/components/ui/badge"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	Select,
 	SelectContent,
@@ -564,7 +565,7 @@ export function TrialBalanceWorkspace() {
 								<TableHead className="text-right">Dr</TableHead>
 								<TableHead className="text-right">Cr</TableHead>
 								<TableHead>Status</TableHead>
-								<TableHead className="text-right">Open</TableHead>
+								<TableHead className="text-right">Actions</TableHead>
 							</TableRow>
 						</TableHeader>
 						<TableBody>
@@ -589,14 +590,16 @@ export function TrialBalanceWorkspace() {
 										</Badge>
 									</TableCell>
 									<TableCell className="text-right">
-										<Button
-											size="sm"
-											variant="outline"
-											onClick={() => selectRun(run)}
-											aria-label={`Open ${run.runNo}`}
-										>
-											{run.id === selectedRunId ? "Selected" : "View"}
-										</Button>
+										<RowActionsMenu label={`Actions for ${run.runNo}`}>
+											<Button
+												size="sm"
+												variant="outline"
+												onClick={() => selectRun(run)}
+												aria-label={`Open ${run.runNo}`}
+											>
+												{run.id === selectedRunId ? "Selected" : "View"}
+											</Button>
+										</RowActionsMenu>
 									</TableCell>
 								</TableRow>
 							))}

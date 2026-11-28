@@ -16,6 +16,7 @@ import type { Request, Response } from "express"
 import { z } from "zod"
 
 import type { ReceiptPreviewData } from "@repo/contracts/receipt-template"
+import { SalesInvoiceReceiptPreviewSchema } from "@repo/contracts/src/modules/v1/sales-invoice-official-receipt/sales-invoice-official-receipt.schema"
 
 import { InvoicePdfTimeoutError, runInvoicePdfJob } from "./invoice-pdf-job"
 import { qlegalReceiptPreview, renderInvoicePdf } from "./qlegal-invoice-pdf"
@@ -51,11 +52,17 @@ const draftSchema = z
 		amountNetOfVat: amount.optional(),
 		discountBase: amount.optional(),
 		statutoryDiscountAmount: amount.optional(),
+		statutoryDiscountBreakdown:
+			SalesInvoiceReceiptPreviewSchema.shape.statutoryDiscountBreakdown.refine(
+				rows => !rows || rows.length <= 100,
+				"An invoice PDF can contain at most 100 statutory discount rows."
+			),
 		lineItems: z
 			.array(
 				z.object({
 					unit: text.optional(),
 					description: text,
+					taxType: SalesInvoiceReceiptPreviewSchema.shape.lineItems.element.shape.taxType,
 					quantity: amount,
 					unitPrice: amount,
 					amount,

@@ -26,6 +26,7 @@ import {
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	Select,
 	SelectContent,
@@ -384,27 +385,29 @@ export default function AuditTrailPage() {
 										Terminal {event.terminalId ?? "—"}
 									</TableCell>
 									<TableCell className="text-right">
-										<div className="flex justify-end gap-2">
-											<Button
-												type="button"
-												variant="outline"
-												size="sm"
-												onClick={() => setSelected(event)}
-											>
-												<HugeiconsIcon icon={ViewIcon} className="mr-1 size-4" />
-												Details
-											</Button>
-											{event.sourceHref ? (
+										<RowActionsMenu label={`Actions for ${event.reference ?? event.id}`}>
+											<div className="flex justify-end gap-2">
 												<Button
-													variant="ghost"
+													type="button"
+													variant="outline"
 													size="sm"
-													nativeButton={false}
-													render={<Link href={event.sourceHref as never} />}
+													onClick={() => setSelected(event)}
 												>
-													Source
+													<HugeiconsIcon icon={ViewIcon} className="mr-1 size-4" />
+													Details
 												</Button>
-											) : null}
-										</div>
+												{event.sourceHref ? (
+													<Button
+														variant="ghost"
+														size="sm"
+														nativeButton={false}
+														render={<Link href={event.sourceHref as never} />}
+													>
+														Source
+													</Button>
+												) : null}
+											</div>
+										</RowActionsMenu>
 									</TableCell>
 								</TableRow>
 							))}

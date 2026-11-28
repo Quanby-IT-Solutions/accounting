@@ -366,7 +366,9 @@ export async function offlineShellBrowser() {
 			)
 			return
 		}
-		for (const mutation of [...mutations].sort((a, b) => b.createdAt.localeCompare(a.createdAt))) {
+		for (const mutation of [...mutations].sort(
+			(a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)
+		)) {
 			const item = element("article", undefined, "queue-item")
 			const header = element("div", undefined, "queue-heading")
 			header.append(element("strong", mutation.title))
@@ -398,13 +400,28 @@ export async function offlineShellBrowser() {
 				actions.append(remove)
 			}
 			header.append(actions)
-			item.append(header, element("p", dateText(mutation.createdAt), "caption"))
+			item.append(
+				header,
+				element(
+					"p",
+					`Captured on this device (PHT): ${dateText(mutation.createdAt)} · UTC: ${mutation.createdAt}`,
+					"caption"
+				)
+			)
+			if (mutation.kind === "sales-draft")
+				item.append(
+					element(
+						"p",
+						`Local reference (provisional): ${mutation.offlineReference || "Not recorded for this older draft"}`,
+						"caption"
+					)
+				)
 			if (mutation.error) item.append(element("p", mutation.error, "error-text"))
 			if (mutation.result)
 				item.append(
 					element(
 						"p",
-						`Server record: ${mutation.result.referenceNo || mutation.result.recordId}`,
+						`${mutation.kind === "sales-draft" ? "Server invoice number" : "Server record"}: ${mutation.result.referenceNo || mutation.result.recordId}`,
 						"caption"
 					)
 				)
@@ -606,8 +623,12 @@ export async function offlineShellBrowser() {
 					}
 					title = `Backup plan · ${String(payload.jobNo)}`
 				} else throw new Error("Choose a supported draft type.")
-				await runtime.enqueue({ kind, payload, title })
-				notice("Saved on this device. Check the draft queue for synchronization status.")
+				const saved = await runtime.enqueue({ kind, payload, title })
+				notice(
+					saved.offlineReference
+						? `Saved on this device. Local reference (provisional): ${saved.offlineReference}. Check the draft queue for the server invoice number after synchronization.`
+						: "Saved on this device. Check the draft queue for synchronization status."
+				)
 				form.reset()
 				byId("sale-lines").replaceChildren()
 				addLine()

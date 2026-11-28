@@ -7,6 +7,7 @@ import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	Select,
 	SelectContent,
@@ -780,7 +781,9 @@ export default function ReconciliationPage() {
 													</td>
 													<td className="px-4 py-3">{session.exceptionItems}</td>
 													<td className="px-4 py-3 text-right">
-														<div className="flex justify-end gap-2">
+														<RowActionsMenu
+															label={`Actions for ${session.bankAccountName} ${session.period}`}
+														>
 															<Button variant="outline" onClick={() => selectSession(session)}>
 																Open
 															</Button>
@@ -789,7 +792,7 @@ export default function ReconciliationPage() {
 																	Close
 																</Button>
 															) : null}
-														</div>
+														</RowActionsMenu>
 													</td>
 												</tr>
 											))
@@ -862,17 +865,25 @@ export default function ReconciliationPage() {
 																<td className="px-4 py-3 text-right">
 																	{item.matchStatus === "Unmatched" &&
 																	currentSession.status !== "Closed" ? (
-																		<Button
-																			variant="outline"
-																			onClick={() => openManualMatchModal(item)}
+																		<RowActionsMenu
+																			label={`Actions for statement ${item.reference || item.id}`}
 																		>
-																			Match
-																		</Button>
+																			<Button
+																				variant="outline"
+																				onClick={() => openManualMatchModal(item)}
+																			>
+																				Match
+																			</Button>
+																		</RowActionsMenu>
 																	) : item.matchStatus === "Matched" &&
 																	  currentSession.status !== "Closed" ? (
-																		<Button variant="outline" onClick={() => handleUnmatch(item)}>
-																			Unmatch
-																		</Button>
+																		<RowActionsMenu
+																			label={`Actions for statement ${item.reference || item.id}`}
+																		>
+																			<Button variant="outline" onClick={() => handleUnmatch(item)}>
+																				Unmatch
+																			</Button>
+																		</RowActionsMenu>
 																	) : item.matchStatus === "Locked" ? (
 																		<span className="text-muted-foreground text-xs">Locked</span>
 																	) : null}
@@ -1044,13 +1055,17 @@ export default function ReconciliationPage() {
 													<td className="px-4 py-3 text-xs">{item.exceptionType}</td>
 													<td className="px-4 py-3 text-sm">{item.resolutionNotes ?? "—"}</td>
 													<td className="px-4 py-3 text-right">
-														<Button
-															variant="outline"
-															onClick={() => openResolveModal(item)}
-															disabled={currentSession.status === "Closed"}
+														<RowActionsMenu
+															label={`Actions for exception ${item.reference || item.id}`}
 														>
-															Resolve
-														</Button>
+															<Button
+																variant="outline"
+																onClick={() => openResolveModal(item)}
+																disabled={currentSession.status === "Closed"}
+															>
+																Resolve
+															</Button>
+														</RowActionsMenu>
 													</td>
 												</tr>
 											))
@@ -1137,14 +1152,16 @@ export default function ReconciliationPage() {
 													</td>
 													<td className="px-4 py-3">{formatCurrency(session.variance)}</td>
 													<td className="px-4 py-3 text-right">
-														<div className="flex justify-end gap-2">
+														<RowActionsMenu
+															label={`Actions for ${session.bankAccountName} ${session.period}`}
+														>
 															<Button variant="outline" onClick={() => handleExport(session)}>
 																Export
 															</Button>
 															<Button variant="outline" onClick={() => handleReopen(session)}>
 																Reopen
 															</Button>
-														</div>
+														</RowActionsMenu>
 													</td>
 												</tr>
 											))

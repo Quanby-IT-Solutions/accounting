@@ -1,0 +1,153 @@
+import { ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common"
+
+import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
+import { assertActionPageAccess } from "@/common/security/page-access"
+
+import { BirEisService } from "./bir-eis.service"
+import { loadEisCertificationConfig } from "./eis-config"
+import { PgEisRepository } from "./eis-repository"
+import { EisWorker } from "./eis-worker"
+
+jest.mock("@repo/db/client", () => ({ createDBClient: jest.fn(() => ({})) }))
+jest.mock("@/common/security/actor-policy", () => ({
+	requireCompanyActor: jest.fn(),
+	canWriteCompanyAccounting: jest.fn(),
+}))
+jest.mock("@/common/security/page-access", () => ({ assertActionPageAccess: jest.fn() }))
+jest.mock("./eis-config", () => ({ loadEisCertificationConfig: jest.fn() }))
+jest.mock("./eis-repository", () => ({ PgEisRepository: jest.fn() }))
+jest.mock("./eis-worker", () => ({ EisWorker: jest.fn() }))
+jest.mock("./eis-transport", () => ({ CertificationEisTransport: jest.fn() }))
+
+const id = "4ac34f71-9e0a-4cae-b8be-e58118843b8f"
+const row = {
+	id,
+	invoiceId: 1,
+	documentNo: "000001",
+	environment: "certification" as const,
+	status: "retry" as const,
+	attemptCount: 1,
+	nextRetryAt: "2026-11-28T08:00:00.000Z",
+	submitId: null,
+	submittedAt: null,
+	acceptedAt: null,
+	lastError: "EIS_REMOTE_UNAVAILABLE",
+	createdAt: "2026-11-28T07:00:00.000Z",
+	updatedAt: "2026-11-28T07:00:00.000Z",
+}
+let service: BirEisService
+let repository: {
+	list: jest.Mock
+	detail: jest.Mock
+	retry: jest.Mock
+	resumeConfigured: jest.Mock
+}
+const originalJobs = process.env.BACKGROUND_JOBS_ENABLED
+beforeEach(() => {
+	jest.clearAllMocks()
+	process.env.BACKGROUND_JOBS_ENABLED = "true"
+	repository = {
+		list: jest.fn().mockResolvedValue([row]),
+		detail: jest.fn().mockResolvedValue({ submission: row, attempts: [] }),
+		retry: jest.fn().mockResolvedValue(true),
+		resumeConfigured: jest.fn(),
+	}
+	;(PgEisRepository as jest.Mock).mockImplementation(() => repository)
+	;(EisWorker as jest.Mock).mockImplementation(() => ({
+		process: jest.fn().mockResolvedValue(false),
+	}))
+	;(requireCompanyActor as jest.Mock).mockResolvedValue({
+		id: "user-a",
+		companyId: "company-a",
+		isAdmin: true,
+		workspaceRole: "administrator",
+	})
+	;(canWriteCompanyAccounting as jest.Mock).mockReturnValue(true)
+	;(assertActionPageAccess as jest.Mock).mockResolvedValue(undefined)
+	;(loadEisCertificationConfig as jest.Mock).mockReturnValue({
+		environment: "certification",
+		enabled: true,
+		ready: true,
+		companyId: "company-a",
+		missingConfig: [],
+		settings: { password: "synthetic-secret-not-for-client" },
+	})
+	service = new BirEisService()
+})
+afterEach(() => {
+	service.onModuleDestroy()
+	if (originalJobs === undefined) delete process.env.BACKGROUND_JOBS_ENABLED
+	else process.env.BACKGROUND_JOBS_ENABLED = originalJobs
+})
+it("scopes status reads to the fresh selected company, never request hints", async () => {
+	await service.list({ invoiceId: 1, status: "retry" }, "user-a")
+	expect(repository.list).toHaveBeenCalledWith("company-a", { invoiceId: 1, status: "retry" })
+	expect(requireCompanyActor).toHaveBeenCalledWith("user-a")
+	expect(assertActionPageAccess).toHaveBeenCalled()
+})
+it("cannot read another company's detail", async () => {
+	repository.detail.mockResolvedValue(null)
+	await expect(service.get(id, "user-a")).rejects.toBeInstanceOf(NotFoundException)
+	expect(repository.detail).toHaveBeenCalledWith("company-a", id)
+})
+it("denies page access before listing any evidence", async () => {
+	;(assertActionPageAccess as jest.Mock).mockRejectedValue(new ForbiddenException())
+	await expect(service.list({}, "user-a")).rejects.toBeInstanceOf(ForbiddenException)
+	expect(repository.list).not.toHaveBeenCalled()
+})
+it("exposes configuration names, not secrets or configured credential values", async () => {
+	const health = await service.health("user-a")
+	expect(health).toEqual({
+		environment: "certification",
+		enabled: true,
+		ready: true,
+		missingConfig: [],
+	})
+	expect(JSON.stringify(health)).not.toContain("synthetic-secret")
+	;(loadEisCertificationConfig as jest.Mock).mockReturnValue({
+		enabled: true,
+		ready: true,
+		companyId: "company-b",
+		missingConfig: [],
+		settings: {},
+	})
+	expect(await service.health("user-a")).toMatchObject({
+		ready: false,
+		enabled: false,
+		missingConfig: ["BIR_EIS_COMPANY_ID"],
+	})
+})
+it("read-only viewers can inspect but cannot retry", async () => {
+	;(requireCompanyActor as jest.Mock).mockResolvedValue({
+		id: "viewer",
+		companyId: "company-a",
+		workspaceRole: "viewer",
+	})
+	;(canWriteCompanyAccounting as jest.Mock).mockReturnValue(false)
+	expect((await service.list({}, "viewer"))[0]!.canRetry).toBe(false)
+	await expect(service.retry(id, "viewer")).rejects.toBeInstanceOf(ForbiddenException)
+	expect(repository.retry).not.toHaveBeenCalled()
+})
+it("never retries accepted, rejected or partially accepted records", async () => {
+	for (const protectedRow of [
+		{ ...row, status: "accepted" },
+		{ ...row, status: "rejected" },
+		{ ...row, status: "needs_review", lastError: "EIS_PARTIALLY_ACCEPTED" },
+	]) {
+		repository.detail.mockResolvedValue({ submission: protectedRow, attempts: [] })
+		await expect(service.retry(id, "user-a")).rejects.toBeInstanceOf(ConflictException)
+	}
+	expect(repository.retry).not.toHaveBeenCalled()
+})
+it("requires configured background processing before enabling retry", async () => {
+	process.env.BACKGROUND_JOBS_ENABLED = "false"
+	expect(await service.health("user-a")).toMatchObject({
+		ready: false,
+		missingConfig: ["BACKGROUND_JOBS_ENABLED"],
+	})
+	await expect(service.retry(id, "user-a")).rejects.toBeInstanceOf(ConflictException)
+})
+it("records an authorized retry using the authenticated actor", async () => {
+	await expect(service.retry(id, "user-a")).resolves.toMatchObject({ id, status: "retry" })
+	expect(repository.retry).toHaveBeenCalledWith("company-a", id, "user-a")
+})

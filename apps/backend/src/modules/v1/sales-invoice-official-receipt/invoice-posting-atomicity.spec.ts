@@ -28,6 +28,7 @@ function fixture() {
 		journals: [] as any[],
 		collections: [] as any[],
 		documents: [] as any[],
+		eisSubmissions: [] as any[],
 	}
 	const line = {
 		productServiceId: 1,
@@ -112,10 +113,19 @@ function fixture() {
 			state.documents.push({ id, event, invoice: structuredClone(state.invoice) })
 		}),
 	}
+	const eis = {
+		capture: jest.fn(async (client: unknown, invoiceId: number, lines: unknown[]) => {
+			expect(client).toBe(tx)
+			expect(insideTransaction).toBe(true)
+			state.eisSubmissions.push({ invoiceId, lines: structuredClone(lines) })
+			return "synthetic-eis-submission"
+		}),
+	}
 	const service = new SalesInvoiceOfficialReceiptService(
 		canonical as never,
 		payments as never,
-		archive as never
+		archive as never,
+		eis
 	)
 	Object.defineProperty(service, "db", { value: { transaction } })
 	jest.spyOn(service as any, "getInvoiceRow").mockImplementation(async () => state.invoice)
@@ -139,7 +149,7 @@ function fixture() {
 		{ accountId: 4000, debit: "0.00", credit: "100.00" },
 	])
 	jest.spyOn(service, "get").mockImplementation(async () => ({ ...state.invoice }) as never)
-	return { service, payments, canonical, archive, transaction, state, tx, locks }
+	return { service, payments, canonical, archive, eis, transaction, state, tx, locks }
 }
 
 function creationFixture() {
@@ -277,6 +287,48 @@ describe("creating and posting an invoice atomically", () => {
 			expect(state.collections).toHaveLength(1)
 		}
 	)
+})
+
+describe("invoice posting with durable EIS capture", () => {
+	it("captures a manually posted invoice inside the financial transaction before cash collection", async () => {
+		const { service, eis, state, tx, payments } = fixture()
+		await service.post(5, "actor")
+		expect(eis.capture).toHaveBeenCalledWith(tx, 5, expect.any(Array))
+		expect(eis.capture.mock.invocationCallOrder[0]).toBeLessThan(
+			payments.createWithinTransaction.mock.invocationCallOrder[0]!
+		)
+		expect(state.eisSubmissions).toHaveLength(1)
+	})
+	it("captures automatically posted sales once and does not enqueue again on repeated posting", async () => {
+		const { service, eis, input, state } = creationFixture()
+		await service.create(input, {}, "actor")
+		await service.post(5, "actor")
+		expect(eis.capture).toHaveBeenCalledTimes(1)
+		expect(state.eisSubmissions).toHaveLength(1)
+	})
+	it("rolls back the invoice, serial and accounting work if EIS capture cannot be saved", async () => {
+		const { service, eis, input, state, payments } = creationFixture()
+		const before = structuredClone(state)
+		eis.capture.mockRejectedValueOnce(new Error("EIS outbox unavailable"))
+		await expect(service.create(input, {}, "actor")).rejects.toThrow("EIS outbox unavailable")
+		expect(state).toEqual(before)
+		expect(payments.createWithinTransaction).not.toHaveBeenCalled()
+		await service.create(input, {}, "actor")
+		expect(state.eisSubmissions).toHaveLength(1)
+	})
+	it("rolls back EIS capture if the later cash transaction fails", async () => {
+		const { service, state, payments } = fixture()
+		payments.createWithinTransaction.mockRejectedValueOnce(new Error("Payment failed"))
+		await expect(service.post(5, "actor")).rejects.toThrow("Payment failed")
+		expect(state.eisSubmissions).toHaveLength(0)
+		expect(state.invoice.status).toBe("draft")
+	})
+	it("keeps offline draft synchronization out of the EIS queue", async () => {
+		const { service, eis, input, state } = creationFixture()
+		await service.create(input, { draftOnly: true }, "actor")
+		expect(state.invoice.status).toBe("draft")
+		expect(eis.capture).not.toHaveBeenCalled()
+	})
 })
 
 describe("invoice to journal posting transaction", () => {

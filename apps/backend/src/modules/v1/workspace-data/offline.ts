@@ -147,8 +147,14 @@ export class OfflineService {
 				workspace.companyId,
 				input.mutationId,
 				input.kind,
-				payload
+				payload,
+				input.createdAt && input.offlineReference
+					? { offlineCreatedAt: input.createdAt, offlineReference: input.offlineReference }
+					: undefined
 			),
+			...(input.createdAt && input.offlineReference
+				? { offlineCreatedAt: input.createdAt, offlineReference: input.offlineReference }
+				: {}),
 		}
 		// Permissions are checked before looking up a receipt, including on retries.
 		const completed = await findOfflineReceipt(this.db, identity)
@@ -222,6 +228,8 @@ export class OfflineService {
 				invoiceNo: salesInvoices.invoiceNo,
 				receiptNo: salesInvoices.receiptNo,
 				createdAt: salesInvoices.createdAt,
+				offlineReference: salesInvoices.offlineReference,
+				offlineCreatedAt: salesInvoices.offlineCreatedAt,
 			})
 			.from(salesInvoices)
 			.where(eq(salesInvoices.transactionNo, transactionNo))
@@ -230,7 +238,9 @@ export class OfflineService {
 		if (
 			invoice.companyId !== identity.companyId ||
 			invoice.cashierId !== identity.userId ||
-			invoice.requestHash !== identity.requestHash
+			invoice.requestHash !== identity.requestHash ||
+			(invoice.offlineReference ?? undefined) !== identity.offlineReference ||
+			invoice.offlineCreatedAt?.toISOString() !== identity.offlineCreatedAt
 		)
 			throw new ConflictException(
 				"This offline draft ID was already used with different details. Keep the original operation or create a new draft."
@@ -241,6 +251,12 @@ export class OfflineService {
 			recordId: String(invoice.id),
 			referenceNo: invoice.invoiceNo ?? invoice.receiptNo,
 			syncedAt: invoice.createdAt.toISOString(),
+			...(invoice.offlineReference && invoice.offlineCreatedAt
+				? {
+						offlineReference: invoice.offlineReference,
+						offlineCreatedAt: invoice.offlineCreatedAt.toISOString(),
+					}
+				: {}),
 		}
 	}
 }

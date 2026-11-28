@@ -9,6 +9,14 @@
 	"main": "./dist/index.js",
 	"types": "./dist/index.d.ts",
 	"exports": {
+		"./offline-invoice": {
+			"types": "./dist/offline-invoice.d.ts",
+			"default": "./dist/offline-invoice.js"
+		},
+		"./statutory-benefits": {
+			"types": "./dist/statutory-benefits.d.ts",
+			"default": "./dist/statutory-benefits.js"
+		},
 		"./invoice-calculation": {
 			"types": "./dist/invoice-calculation.d.ts",
 			"default": "./dist/invoice-calculation.js"

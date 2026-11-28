@@ -27,6 +27,7 @@ import {
 } from "@/core/components/ui/dialog"
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/core/components/ui/hover-card"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/core/components/ui/tabs"
 import { CentralizedBarcode } from "@/features/gam/components/centralized-barcode"
 import { CreateRecordModal } from "@/features/gam/components/create-record-modal"
@@ -1596,14 +1597,16 @@ export default function Page() {
 												</td>
 												<td className="px-3 py-2">
 													{!entry.reconciled ? (
-														<Button
-															type="button"
-															variant="outline"
-															size="sm"
-															onClick={() => reconcileCount(entry)}
-														>
-															Reconcile
-														</Button>
+														<RowActionsMenu label={`Actions for ${entry.id}`}>
+															<Button
+																type="button"
+																variant="outline"
+																size="sm"
+																onClick={() => reconcileCount(entry)}
+															>
+																Reconcile
+															</Button>
+														</RowActionsMenu>
 													) : (
 														<span className="text-muted-foreground text-xs">Done</span>
 													)}
@@ -2244,14 +2247,16 @@ export default function Page() {
 												{unit.issuedAt ? formatDateTime(unit.issuedAt) : "—"}
 											</td>
 											<td className="px-3 py-2">
-												<Button
-													type="button"
-													variant="outline"
-													size="sm"
-													onClick={() => setSelectedLabelUnit(unit)}
-												>
-													View Barcode
-												</Button>
+												<RowActionsMenu label={`Actions for ${unit.unitId}`}>
+													<Button
+														type="button"
+														variant="outline"
+														size="sm"
+														onClick={() => setSelectedLabelUnit(unit)}
+													>
+														View Barcode
+													</Button>
+												</RowActionsMenu>
 											</td>
 										</tr>
 									))}

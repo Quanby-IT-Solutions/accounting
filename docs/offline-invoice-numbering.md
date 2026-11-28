@@ -1,0 +1,87 @@
+# Offline draft references and server invoice numbers
+
+Offline entry creates a **draft**, not an issued sales invoice. New sales drafts
+receive a provisional reference based on their recorded creation date and time:
+
+```text
+OFF-YYYYMMDD-HHmmssSSS-<32-character operation UUID>
+```
+
+For example, a draft captured at `2026-11-28T07:30:45.123Z` displays Philippine
+time in its reference:
+
+```text
+OFF-20261128-153045123-E4F156D2657C4B0180A9B49A8D0A1320
+```
+
+The full operation UUID distinguishes drafts created in the same millisecond or
+on different devices. The reference is generated once, saved with the draft, and
+reused on every retry. A new draft cannot overwrite an existing local operation
+with the same key. Device time is reported provenance, not an authenticated clock
+or permission to backdate official issuance.
+
+## What happens after reconnection
+
+1. Pending local drafts are processed by recorded creation time, with the operation
+   ID as a deterministic tie-breaker. Synchronization requires the app to be open,
+   connectivity and an authenticated session for the original user/company.
+2. The server validates the draft, current access and the creation-time/reference
+   pair. That pair is allowed only for sales drafts and participates in the
+   operation's request hash. Ordinary invoice create/update requests cannot supply
+   or overwrite this provenance.
+3. The existing server transaction assigns the **next available invoice serial**
+   from the configured invoice series and saves the draft, original offline
+   reference/time and synchronization receipt together. It remains a draft for
+   normal online review/posting; synchronization does not record a payment.
+4. A matching server acknowledgement maps the offline reference to the saved
+   record and server invoice number. Retries replay the existing result rather
+   than allocating another number. Unconfirmed requests remain pending; validation
+   failures remain available for review and retry.
+5. Both references and the device capture time remain visible in the synced queue,
+   saved invoice details and newly captured invoice PDFs. Unsynced-draft exports
+   retain the provisional reference and original capture time. The server invoice
+   number stays the main document number; the offline reference is explicitly
+   labeled as draft provenance.
+
+The server's existing `createdAt` remains its receipt/creation time. The separate
+`offlineCreatedAt` preserves the reported device instant in UTC. The reference and
+queue/PDF displays use Philippine time; saved details also expose the original UTC
+instant for review. The entered business transaction date is a separate field.
+
+The timestamp controls the offline reference and local queue order. It **does not
+renumber previously issued invoices** or restore a global creation-time order
+after online transactions or another device have already received serials. A late
+offline draft receives the next available serial when accepted. Existing invoice
+series limits, locking and validation still apply.
+
+## Older queued drafts and deployment
+
+Existing queued drafts have no reliable indication that a prior upload was
+attempted or committed. Their request bodies and hashes remain unchanged. They
+are not silently upgraded to the new protocol, and missing server provenance is
+not reconstructed from today's data. Existing invoices retain null offline
+reference/time values; their serials and dates are not rewritten.
+
+Apply `20261128140000_invoice_offline_reference.sql` before deploying the updated
+backend and web application. It adds the nullable pair, a pair/format constraint
+and company-scoped reference uniqueness without backfilling business records.
+
+The browser must retain its local data until synchronization is confirmed.
+Deleting drafts, clearing browser storage or confirming sign-out cleanup can
+remove unsynchronized work. This feature does not add a browser-closed background
+delivery service or guarantee that a device's clock is accurate.
+
+## Official offline issuance is a separate capability
+
+A timestamped draft reference is not an authorized offline invoice serial or a
+reserved official number range. It must not be presented to the buyer as an issued
+sales invoice.
+
+[RMO 24-2023](https://bir-cdn.bir.gov.ph/local/pdf/RMO%20No.%2024-2023%20Digest%20FINAL.pdf)
+describes running serials and a transaction-reference series distinct from invoice
+numbers. [RMC 98-2026](https://bir-cdn.bir.gov.ph/BIR/pdf/RMC%20No.%2098-2026%20Digest.pdf)
+requires issued electronic invoices to remain unaltered. Its downtime provisions
+call for BIR-authorized manual invoices when electronic issuance is prevented,
+followed by corresponding electronic invoices referencing those manual numbers
+after restoration. This draft-reference feature does not implement that separate
+manual-invoice replacement process or establish regulatory approval.

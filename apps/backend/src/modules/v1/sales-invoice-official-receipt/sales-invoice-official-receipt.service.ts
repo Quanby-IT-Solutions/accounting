@@ -2,8 +2,10 @@ import {
 	BadRequestException,
 	ConflictException,
 	ForbiddenException,
+	Inject,
 	Injectable,
 	NotFoundException,
+	Optional,
 } from "@nestjs/common"
 import { createHash, randomUUID } from "node:crypto"
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm"
@@ -13,16 +15,29 @@ import {
 	invoiceMoney,
 	parseInvoiceMoneyCents,
 } from "@repo/contracts/invoice-calculation"
+import { formatOfflineInvoiceReference } from "@repo/contracts/offline-invoice"
 import {
+	BENEFICIARY_ID_TYPES,
 	cleanReceiptHtml,
+	deriveRecordedNonVatSalesBreakdown,
 	formatInvoiceNumber,
 	isValidInvoiceNumberDigits,
+	isVatAndPercentageTaxExemptSale,
 	normalizeInvoiceNumberDigits,
 	RECEIPT_TEMPLATE_ACCENT_COLOR,
 	sanitizeReceiptLogoUrl,
+	type BeneficiaryIdType,
 	type ReceiptTaxTreatment,
 	type SellerVatRegistrationType,
+	type StatutoryDiscountBreakdownRow,
 } from "@repo/contracts/receipt-template"
+import {
+	commitStatutoryBenefitUsage,
+	createStatutoryBenefitState,
+	resolveStatutoryLineBenefit,
+	STATUTORY_POLICY_VERSION,
+	type RecordedStatutoryBenefitVerification,
+} from "@repo/contracts/statutory-benefits"
 import { createDBClient, type DBClient } from "@repo/db/client"
 import {
 	auditLogs,
@@ -53,15 +68,18 @@ import { loadSystemProviderProfile } from "@/common/provider/system-provider-pro
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
 import { homeCompanyForWorkspace, workspaceUser } from "@/common/security/workspace-user"
 import type { V1Inputs, V1Outputs } from "@/config/contract-types"
+import { BIR_EIS_CAPTURE, type EisInvoiceCapture } from "@/modules/bir-eis/eis-capture-token"
 import { DocumentArchiveService } from "@/modules/document-archive/document-archive.service"
 import { CanonicalPostingService } from "@/modules/v1/accounting-engine/canonical-posting.service"
 import { PaymentsService } from "@/modules/v1/payments/payments.service"
 import { writeOfflineReceipt } from "@/modules/v1/workspace-data/offline-receipts"
+import type { OfflineInvoiceMetadata } from "@/modules/v1/workspace-data/offline.model"
 
 import { computeHistoricalInvoiceTotals, historicalInvoiceFacts } from "./historical-invoice.rules"
 import { shouldAutoPostInvoice, type CreateInvoiceOptions } from "./invoice-create-options"
 import { ensureInvoicePostingAccount } from "./invoice-posting-accounts"
 import { resolveInvoicePostingTaxLines } from "./invoice-posting-tax"
+import { lockAndLoadStatutoryBenefitVerification } from "./invoice-statutory-benefits"
 
 type SalesInvoiceOutput = V1Outputs["salesInvoices"]["list"][number]
 type SalesInvoiceListInput = NonNullable<V1Inputs["salesInvoices"]["list"]>
@@ -82,6 +100,11 @@ type ReceiptTemplateRow = typeof receiptTemplates.$inferSelect
 type CompanyRow = typeof companies.$inferSelect
 
 type ComputedLine = {
+	eisNetBase?: string | null
+	eisNetDiscount?: string | null
+	eisDiscountCategory?: string
+	eisTaxSales?: string
+	excludeFromStatutoryBenefit?: boolean
 	lineNo: number
 	productServiceId: number | null
 	unit: string
@@ -106,6 +129,8 @@ type ComputedLine = {
 }
 
 type ComputedTotals = {
+	statutoryBenefitVerification?: RecordedStatutoryBenefitVerification | null
+	statutoryDiscountBreakdown?: StatutoryDiscountBreakdownRow[] | null
 	sellerVatRegistrationType: SellerVatRegistrationType
 	grossAmount: string
 	discountAmount: string
@@ -122,6 +147,13 @@ type AccountAggregate = {
 	accountId: number
 	debit: number
 	credit: number
+}
+
+type VerifiedBenefitContext = {
+	verification: RecordedStatutoryBenefitVerification
+	beneficiaryType: BeneficiaryIdType
+	beneficiaryIdNo: string
+	transactionDate: string
 }
 
 type DocumentSeriesRow = {
@@ -159,7 +191,6 @@ function companyVatRegistrationType(company: CompanyRow): SellerVatRegistrationT
 
 function savedInvoiceTaxTreatment(
 	invoice: SalesInvoiceOutput,
-	taxes: Array<{ id: number; taxType: Exclude<ReceiptTaxTreatment, "mixed"> }>,
 	sellerRegistration: SellerVatRegistrationType
 ): ReceiptTaxTreatment | undefined {
 	const recordedBuckets = [
@@ -170,19 +201,17 @@ function savedInvoiceTaxTreatment(
 		{ treatment: "zero_rated" as const, amount: toNumber(invoice.zeroRatedAmount) },
 		{ treatment: "vat_exempt" as const, amount: toNumber(invoice.vatExemptAmount) },
 	].filter(bucket => bucket.amount > 0)
-	// Recorded taxable/zero-rated amounts take precedence over a configuration
-	// that may have been edited since the invoice was issued.
+	// Recorded taxable/zero-rated amounts take precedence over incomplete legacy
+	// snapshots. Current directory entries never establish a saved classification.
 	if (recordedBuckets.length > 1) return "mixed"
+	const lineTreatments = invoice.lineItems.map(line => line.taxType ?? undefined)
+	const configured = [...new Set(lineTreatments.filter(treatment => treatment !== undefined))]
+	const allLinesResolved = lineTreatments.length > 0 && lineTreatments.every(Boolean)
+	if (allLinesResolved && configured.length > 1) return "mixed"
 	const recorded = recordedBuckets[0]?.treatment
 	if (recorded === "vatable" || recorded === "zero_rated") return recorded
 	if (sellerRegistration === "non_vat" && invoice.lineItems.some(line => !line.taxType))
 		return "non_vat"
-	const taxById = new Map(taxes.map(tax => [tax.id, tax.taxType]))
-	const lineTreatments = invoice.lineItems.map(
-		line => line.taxType ?? (line.taxConfigId ? taxById.get(line.taxConfigId) : undefined)
-	)
-	const configured = [...new Set(lineTreatments.filter(treatment => treatment !== undefined))]
-	const allLinesResolved = lineTreatments.length > 0 && lineTreatments.every(Boolean)
 	if (
 		allLinesResolved &&
 		(!recorded ||
@@ -267,8 +296,60 @@ function computeTotalAmountDue(input: {
 	return Math.max(toNumber(input.netAmount) - toNumber(input.withholdingTax), 0).toFixed(2)
 }
 
+type InvoiceBeneficiaryIdentityInput = {
+	beneficiaryIdType?: BeneficiaryIdType | null
+	beneficiaryIdNo?: string | null
+	oscaPwdIdNo?: string | null
+}
+
+/** ID capture is metadata; only the separate legacy input can request its SC/PWD policy. */
+function normalizedBeneficiaryIdentity(
+	input: InvoiceBeneficiaryIdentityInput,
+	existing?: InvoiceBeneficiaryIdentityInput
+) {
+	const hasType = input.beneficiaryIdType !== undefined
+	const hasNumber = input.beneficiaryIdNo !== undefined
+	if (hasType !== hasNumber)
+		throw new BadRequestException(
+			"Provide both beneficiary ID type and number, or clear both with null."
+		)
+	const identity = hasType
+		? {
+				beneficiaryIdType: input.beneficiaryIdType ?? null,
+				beneficiaryIdNo: input.beneficiaryIdNo?.trim() || null,
+			}
+		: undefined
+	if (
+		identity &&
+		(Boolean(identity.beneficiaryIdType) !== Boolean(identity.beneficiaryIdNo) ||
+			(identity.beneficiaryIdType && !BENEFICIARY_ID_TYPES.includes(identity.beneficiaryIdType)) ||
+			(identity.beneficiaryIdNo?.length ?? 0) > 120)
+	)
+		throw new BadRequestException(
+			"Enter a valid beneficiary ID type and number of at most 120 characters."
+		)
+	const effectiveIdentity = identity ?? existing
+	const legacyId = input.oscaPwdIdNo?.trim()
+	if (legacyId && effectiveIdentity?.beneficiaryIdType) {
+		if (!["senior_citizen", "pwd"].includes(effectiveIdentity.beneficiaryIdType))
+			throw new BadRequestException(
+				"Automatic SC/PWD discount cannot use a different beneficiary ID category."
+			)
+		if (effectiveIdentity.beneficiaryIdNo?.trim() !== legacyId)
+			throw new BadRequestException(
+				"Beneficiary ID number must match the ID used for the automatic SC/PWD discount."
+			)
+	}
+	return identity
+}
+
 function normalizedInvoiceAdjustments(
-	input: { withholdingTax?: string; scPwdDiscount?: string; oscaPwdIdNo?: string },
+	input: {
+		withholdingTax?: string
+		scPwdDiscount?: string
+		oscaPwdIdNo?: string
+		statutoryBenefitVerification?: unknown
+	},
 	totals: { netAmount: string; outputVatAmount: string; statutoryDiscountAmount?: string }
 ) {
 	const withholding = parseInvoiceMoneyCents(input.withholdingTax ?? "0")
@@ -283,7 +364,7 @@ function normalizedInvoiceAdjustments(
 		throw new BadRequestException(
 			"Withholding tax cannot exceed the invoice amount net of VAT and discounts."
 		)
-	if (sc > 0n && !input.oscaPwdIdNo?.trim())
+	if (sc > 0n && !input.oscaPwdIdNo?.trim() && !input.statutoryBenefitVerification)
 		throw new BadRequestException(
 			"Verify the eligible discount beneficiary before applying a statutory discount; enter trade discounts on the line items."
 		)
@@ -451,7 +532,8 @@ export class SalesInvoiceOfficialReceiptService {
 	constructor(
 		private readonly canonicalPosting: CanonicalPostingService,
 		private readonly paymentsService: PaymentsService,
-		private readonly documentArchive: DocumentArchiveService
+		private readonly documentArchive: DocumentArchiveService,
+		@Optional() @Inject(BIR_EIS_CAPTURE) private readonly birEis?: EisInvoiceCapture
 	) {}
 
 	async list(input: SalesInvoiceListInput, actorId: string): Promise<SalesInvoiceOutput[]> {
@@ -516,6 +598,32 @@ export class SalesInvoiceOfficialReceiptService {
 				options.offlineReceipt.requestHash !== options.qlegalRequestHash)
 		)
 			throw new BadRequestException("Invalid offline draft context.")
+		let offlineMetadata: OfflineInvoiceMetadata | undefined
+		const offlineIdentity = options.offlineReceipt
+		if (
+			offlineIdentity &&
+			(offlineIdentity.offlineReference !== undefined ||
+				offlineIdentity.offlineCreatedAt !== undefined)
+		) {
+			try {
+				if (
+					!offlineIdentity.offlineCreatedAt ||
+					formatOfflineInvoiceReference(
+						offlineIdentity.offlineCreatedAt,
+						offlineIdentity.mutationId
+					) !== offlineIdentity.offlineReference ||
+					options.transactionNo !== `OFFLINE-${offlineIdentity.mutationId}`
+				)
+					throw new Error("Invalid offline invoice provenance.")
+				offlineMetadata = {
+					offlineReference: offlineIdentity.offlineReference!,
+					offlineCreatedAt: offlineIdentity.offlineCreatedAt,
+				}
+			} catch {
+				throw new BadRequestException("Invalid offline invoice creation time or reference.")
+			}
+		}
+		const beneficiaryIdentity = normalizedBeneficiaryIdentity(input)
 		if (input.oscaPwdIdNo?.trim()) {
 			if (!input.discountBeneficiaryName?.trim() || !input.discountBeneficiaryAddress?.trim()) {
 				throw new BadRequestException(
@@ -533,21 +641,28 @@ export class SalesInvoiceOfficialReceiptService {
 			throw new BadRequestException(
 				"Capture historical discounts and VAT in the original source line amounts; do not apply current invoice adjustments."
 			)
-		const totals = historical
-			? computeHistoricalInvoiceTotals(input)
-			: await this.computeTotals(
-					input.lineItems,
-					input.companyId,
-					Boolean(input.oscaPwdIdNo?.trim()),
-					Boolean(actorId && shouldAutoPostInvoice(options)),
-					input.additionalVat
-				)
-		const adjustments = normalizedInvoiceAdjustments(input, totals)
+		if (input.oscaPwdIdNo?.trim() && !input.statutoryBenefitVerification)
+			throw new BadRequestException(
+				"Review item classifications and verify the statutory benefit before applying an automatic discount."
+			)
 		const now = new Date()
 
 		const created = await this.db
 			.transaction(async tx => {
 				if (historical) await this.assertHistoricalActor(input.companyId, actorId, tx)
+				const benefitContext = await this.prepareStatutoryBenefitContext(input, actorId, tx)
+				const totals: ComputedTotals = historical
+					? computeHistoricalInvoiceTotals(input)
+					: await this.computeTotals(
+							input.lineItems,
+							input.companyId,
+							false,
+							Boolean(actorId && shouldAutoPostInvoice(options)),
+							input.additionalVat,
+							tx,
+							benefitContext
+						)
+				const adjustments = normalizedInvoiceAdjustments(input, totals)
 				const facts = historical ? historicalInvoiceFacts(input) : null
 				const documentType = normalizedInvoiceDocumentType(input.documentType)
 				const documentLabel = documentLabelForType(documentType)
@@ -614,6 +729,8 @@ export class SalesInvoiceOfficialReceiptService {
 						invoiceNo,
 						documentType: input.documentType,
 						transactionNo: options.transactionNo ?? `TXN-${randomUUID()}`,
+						offlineReference: offlineMetadata?.offlineReference ?? null,
+						offlineCreatedAt: offlineMetadata ? new Date(offlineMetadata.offlineCreatedAt) : null,
 						qlegalRequestHash: options.qlegalRequestHash,
 						transactionDate: facts?.transactionDate ?? toDateInput(input.transactionDate) ?? now,
 						dueDate:
@@ -624,6 +741,9 @@ export class SalesInvoiceOfficialReceiptService {
 						businessStyle: input.businessStyle?.trim() || null,
 						terms: input.terms?.trim() || null,
 						oscaPwdIdNo: input.oscaPwdIdNo?.trim() || null,
+						...beneficiaryIdentity,
+						statutoryDiscountBreakdown: totals.statutoryDiscountBreakdown ?? null,
+						statutoryBenefitVerification: benefitContext?.verification ?? null,
 						discountBeneficiaryName: input.discountBeneficiaryName?.trim() || null,
 						discountBeneficiaryAddress: input.discountBeneficiaryAddress?.trim() || null,
 						cardholderSignature: input.cardholderSignature?.trim() || null,
@@ -651,6 +771,7 @@ export class SalesInvoiceOfficialReceiptService {
 					totals.lines.map(line => ({
 						salesInvoiceId: invoice.id,
 						lineNo: line.lineNo,
+						excludeFromStatutoryBenefit: line.excludeFromStatutoryBenefit ?? false,
 						productServiceId: line.productServiceId,
 						unit: line.unit,
 						description: line.description,
@@ -675,6 +796,7 @@ export class SalesInvoiceOfficialReceiptService {
 						recordId: String(invoice.id),
 						referenceNo: invoiceNo!,
 						syncedAt: now.toISOString(),
+						...offlineMetadata,
 					})
 				}
 
@@ -734,6 +856,7 @@ export class SalesInvoiceOfficialReceiptService {
 		if (existing.status !== "draft") {
 			throw new BadRequestException("Only draft invoices can be edited directly.")
 		}
+		normalizedBeneficiaryIdentity(input, existing)
 		if (input.oscaPwdIdNo?.trim()) {
 			if (!input.discountBeneficiaryName?.trim() || !input.discountBeneficiaryAddress?.trim()) {
 				throw new BadRequestException(
@@ -752,16 +875,6 @@ export class SalesInvoiceOfficialReceiptService {
 			throw new BadRequestException(
 				"Capture historical discounts and VAT in the original source line amounts; do not apply current invoice adjustments."
 			)
-		const totals = historical
-			? computeHistoricalInvoiceTotals(input)
-			: await this.computeTotals(
-					input.lineItems,
-					input.companyId,
-					Boolean(input.oscaPwdIdNo?.trim()),
-					false,
-					input.additionalVat
-				)
-		const adjustments = normalizedInvoiceAdjustments(input, totals)
 		const now = new Date()
 
 		await this.db
@@ -782,6 +895,93 @@ export class SalesInvoiceOfficialReceiptService {
 				}
 				if (locked.status !== "draft")
 					throw new BadRequestException("Only draft invoices can be edited directly.")
+				const beneficiaryIdentity = normalizedBeneficiaryIdentity(input, locked)
+				const hasRecordedBenefit = Boolean(
+					locked.statutoryBenefitVerification ||
+					locked.oscaPwdIdNo?.trim() ||
+					locked.statutoryDiscountBreakdown?.length
+				)
+				const preserveRecorded =
+					input.statutoryBenefitVerification === undefined && hasRecordedBenefit
+				if (
+					preserveRecorded &&
+					((beneficiaryIdentity
+						? beneficiaryIdentity.beneficiaryIdType
+						: locked.beneficiaryIdType) !== locked.beneficiaryIdType ||
+						(beneficiaryIdentity ? beneficiaryIdentity.beneficiaryIdNo : locked.beneficiaryIdNo) !==
+							locked.beneficiaryIdNo ||
+						(input.discountBeneficiaryName ?? locked.discountBeneficiaryName)?.trim() !==
+							locked.discountBeneficiaryName?.trim() ||
+						(input.oscaPwdIdNo === undefined
+							? locked.oscaPwdIdNo
+							: input.oscaPwdIdNo.trim() || null) !== locked.oscaPwdIdNo ||
+						input.transactionDate !== toDateOnly(locked.transactionDate))
+				)
+					throw new BadRequestException(
+						"Reverify the statutory benefit before changing its beneficiary identity, name or transaction date."
+					)
+				if (hasRecordedBenefit && input.statutoryBenefitVerification === null)
+					await this.assertOrdinaryBenefitClear(input, locked, tx)
+				const benefitContext = preserveRecorded
+					? undefined
+					: await this.prepareStatutoryBenefitContext(input, actorId, tx, locked)
+				let totals: ComputedTotals
+				if (historical) totals = computeHistoricalInvoiceTotals(input)
+				else if (preserveRecorded) {
+					const savedLines: SalesInvoiceLineRow[] = await tx
+						.select()
+						.from(salesInvoiceLines)
+						.where(eq(salesInvoiceLines.salesInvoiceId, locked.id))
+						.orderBy(salesInvoiceLines.lineNo)
+					if (
+						savedLines.length !== input.lineItems.length ||
+						savedLines.some((line, index) => {
+							const changed = input.lineItems[index]!
+							return (
+								Number(changed.quantity) !== Number(line.quantity) ||
+								parseInvoiceMoneyCents(changed.unitPrice) !==
+									parseInvoiceMoneyCents(line.unitPrice) ||
+								parseInvoiceMoneyCents(changed.discountAmount ?? "0") !==
+									parseInvoiceMoneyCents(line.discountAmount) ||
+								(changed.taxConfigId ?? null) !== line.taxConfigId ||
+								(changed.productServiceId ?? null) !== line.productServiceId ||
+								(changed.vatInclusive ?? true) !== line.vatInclusive ||
+								Boolean(changed.excludeFromStatutoryBenefit) !==
+									Boolean(line.excludeFromStatutoryBenefit)
+							)
+						})
+					)
+						throw new BadRequestException(
+							"Reverify the statutory benefit and item classifications before changing recorded discounted invoice lines."
+						)
+					totals = await this.computeRecordedInvoiceTotals(locked, savedLines, tx)
+				} else
+					totals = await this.computeTotals(
+						input.lineItems,
+						input.companyId,
+						false,
+						false,
+						input.additionalVat,
+						tx,
+						benefitContext
+					)
+				const adjustments = preserveRecorded
+					? {
+							...normalizedInvoiceAdjustments(
+								{
+									...input,
+									oscaPwdIdNo: locked.oscaPwdIdNo ?? undefined,
+									statutoryBenefitVerification: locked.statutoryBenefitVerification,
+								},
+								totals
+							),
+							scPwdDiscount: locked.scPwdDiscount,
+							additionalVat: locked.additionalVat,
+						}
+					: normalizedInvoiceAdjustments(
+							{ ...input, statutoryBenefitVerification: benefitContext?.verification },
+							totals
+						)
 				const [updated] = await tx
 					.update(salesInvoices)
 					.set({
@@ -813,9 +1013,22 @@ export class SalesInvoiceOfficialReceiptService {
 						salesType: input.salesType,
 						businessStyle: input.businessStyle?.trim() || null,
 						terms: input.terms?.trim() || null,
-						oscaPwdIdNo: input.oscaPwdIdNo?.trim() || null,
-						discountBeneficiaryName: input.discountBeneficiaryName?.trim() || null,
-						discountBeneficiaryAddress: input.discountBeneficiaryAddress?.trim() || null,
+						oscaPwdIdNo:
+							preserveRecorded && input.oscaPwdIdNo === undefined
+								? locked.oscaPwdIdNo
+								: input.oscaPwdIdNo?.trim() || null,
+						...beneficiaryIdentity,
+						statutoryDiscountBreakdown: totals.statutoryDiscountBreakdown ?? null,
+						statutoryBenefitVerification:
+							benefitContext?.verification ?? totals.statutoryBenefitVerification ?? null,
+						discountBeneficiaryName:
+							input.discountBeneficiaryName === undefined && (benefitContext || preserveRecorded)
+								? locked.discountBeneficiaryName
+								: input.discountBeneficiaryName?.trim() || null,
+						discountBeneficiaryAddress:
+							input.discountBeneficiaryAddress === undefined && (benefitContext || preserveRecorded)
+								? locked.discountBeneficiaryAddress
+								: input.discountBeneficiaryAddress?.trim() || null,
 						cardholderSignature: input.cardholderSignature?.trim() || null,
 						notes: input.notes?.trim() || null,
 						sellerVatRegistrationType: totals.sellerVatRegistrationType,
@@ -845,6 +1058,7 @@ export class SalesInvoiceOfficialReceiptService {
 					totals.lines.map(line => ({
 						salesInvoiceId: input.id,
 						lineNo: line.lineNo,
+						excludeFromStatutoryBenefit: line.excludeFromStatutoryBenefit ?? false,
 						productServiceId: line.productServiceId,
 						unit: line.unit,
 						description: line.description,
@@ -923,48 +1137,58 @@ export class SalesInvoiceOfficialReceiptService {
 		if (lineRows.length === 0) {
 			throw new BadRequestException("Cannot post invoice without at least one line item.")
 		}
-		const postingLines = historical
-			? lineRows
-			: await resolveInvoicePostingTaxLines(tx, invoice, lineRows)
+		const recordedBenefit =
+			!historical &&
+			Boolean(
+				invoice.statutoryBenefitVerification ||
+				invoice.oscaPwdIdNo?.trim() ||
+				invoice.statutoryDiscountBreakdown?.length
+			)
+		const postingLines =
+			historical || recordedBenefit
+				? lineRows
+				: await resolveInvoicePostingTaxLines(tx, invoice, lineRows)
 
-		const totals = historical
-			? computeHistoricalInvoiceTotals({
-					originalInvoiceNo: invoice.invoiceNo!,
-					sourceCustomerName: invoice.sourceCustomerName!,
-					sourceReference: invoice.sourceReference!,
-					evidenceType: "original_invoice",
-					historicalFactsConfirmed: true,
-					historicalSellerVatRegistrationType: invoice.sellerVatRegistrationType as
-						"vat" | "non_vat",
-					transactionDate: philippineDateOnly(invoice.transactionDate),
-					lineItems: lineRows.map(line => ({
-						description: line.description,
-						unit: line.unit,
-						quantity: line.quantity,
-						unitPrice: line.unitPrice,
-						discountAmount: line.discountAmount,
-						vatInclusive: line.vatInclusive,
-						historicalTaxType: line.taxType ?? undefined,
-						recordedVatAmount: line.outputVatAmount,
-					})),
-				})
-			: await this.computeTotals(
-					postingLines.map(line => ({
-						productServiceId: line.productServiceId ?? undefined,
-						unit: line.unit,
-						description: line.description,
-						quantity: toNumericString(line.quantity),
-						unitPrice: toNumericString(line.unitPrice),
-						discountAmount: toNumericString(line.discountAmount),
-						taxConfigId: line.taxConfigId ?? undefined,
-						vatInclusive: line.vatInclusive,
-					})),
-					invoice.companyId,
-					false,
-					true,
-					invoice.additionalVat,
-					tx
-				)
+		const totals = recordedBenefit
+			? await this.computeRecordedInvoiceTotals(invoice, lineRows, tx)
+			: historical
+				? computeHistoricalInvoiceTotals({
+						originalInvoiceNo: invoice.invoiceNo!,
+						sourceCustomerName: invoice.sourceCustomerName!,
+						sourceReference: invoice.sourceReference!,
+						evidenceType: "original_invoice",
+						historicalFactsConfirmed: true,
+						historicalSellerVatRegistrationType: invoice.sellerVatRegistrationType as
+							"vat" | "non_vat",
+						transactionDate: philippineDateOnly(invoice.transactionDate),
+						lineItems: lineRows.map(line => ({
+							description: line.description,
+							unit: line.unit,
+							quantity: line.quantity,
+							unitPrice: line.unitPrice,
+							discountAmount: line.discountAmount,
+							vatInclusive: line.vatInclusive,
+							historicalTaxType: line.taxType ?? undefined,
+							recordedVatAmount: line.outputVatAmount,
+						})),
+					})
+				: await this.computeTotals(
+						postingLines.map(line => ({
+							productServiceId: line.productServiceId ?? undefined,
+							unit: line.unit,
+							description: line.description,
+							quantity: toNumericString(line.quantity),
+							unitPrice: toNumericString(line.unitPrice),
+							discountAmount: toNumericString(line.discountAmount),
+							taxConfigId: line.taxConfigId ?? undefined,
+							vatInclusive: line.vatInclusive,
+						})),
+						invoice.companyId,
+						false,
+						true,
+						invoice.additionalVat,
+						tx
+					)
 		if (
 			postingLines.some((line, index) => line.taxConfigId !== lineRows[index]?.taxConfigId) &&
 			(Math.abs(toNumber(totals.netAmount) - toNumber(invoice.netAmount)) > 0.009 ||
@@ -1142,6 +1366,7 @@ export class SalesInvoiceOfficialReceiptService {
 		// Preserve the issued invoice before an automatic cash collection creates its receipt.
 		if (!historical)
 			await this.documentArchive.captureInvoice(tx, invoice.id, "invoice_posted", actorId)
+		if (!historical && this.birEis) await this.birEis.capture(tx, invoice.id, totals.lines)
 		const netCents = parseInvoiceMoneyCents(totals.netAmount)
 		const paidCents = parseInvoiceMoneyCents(invoice.amountPaid ?? "0") ?? 0n
 		const withholdingCents = parseInvoiceMoneyCents(invoice.withholdingTax ?? "0") ?? 0n
@@ -1438,24 +1663,6 @@ export class SalesInvoiceOfficialReceiptService {
 			? `${String(selectedSequence.startNo).padStart(issuedDigits, "0")} to ${String(selectedSequence.endNo).padStart(issuedDigits, "0")}`
 			: "-"
 		const documentLabel = documentLabelForType(documentType)
-		const taxConfigIds = [
-			...new Set(
-				invoice.lineItems
-					.map(line => line.taxConfigId)
-					.filter((taxId): taxId is number => typeof taxId === "number" && taxId > 0)
-			),
-		]
-		const invoiceTaxes = taxConfigIds.length
-			? await this.db
-					.select({ id: taxConfigurations.id, taxType: taxConfigurations.taxType })
-					.from(taxConfigurations)
-					.where(
-						and(
-							eq(taxConfigurations.companyId, invoice.companyId),
-							inArray(taxConfigurations.id, taxConfigIds)
-						)
-					)
-			: []
 		const sellerVatRegistrationType =
 			invoice.sellerVatRegistrationType ??
 			(toNumber(invoice.outputVatAmount) > 0 ||
@@ -1463,21 +1670,35 @@ export class SalesInvoiceOfficialReceiptService {
 			toNumber(invoice.zeroRatedAmount) > 0
 				? "vat"
 				: companyVatRegistrationType(company))
-		const classifiedNonVatSales = invoice.lineItems.reduce(
-			(totals, line) => {
-				const treatment = line.taxType
-				if (treatment === "non_vat") totals.nonVat += toNumber(line.netAmount)
-				else if (treatment === "vat_exempt" || treatment === "out_of_scope")
-					totals.exempt += toNumber(line.netAmount)
-				return totals
-			},
-			{ nonVat: 0, exempt: 0 }
-		)
+		const classifiedNonVatSales = deriveRecordedNonVatSalesBreakdown({
+			sellerVatRegistrationType: invoice.sellerVatRegistrationType,
+			lines: invoice.lineItems.map(line => ({
+				taxType: line.taxType,
+				netAmount: line.netAmount,
+				vatAmount: line.vatAmount,
+			})),
+			netAmount: invoice.netAmount,
+			vatableSales: invoice.vatableAmount,
+			vatAmount: invoice.outputVatAmount,
+			zeroRatedSales: invoice.zeroRatedAmount,
+		})
 
 		return {
 			invoiceId: invoice.id,
+			offlineReference: invoice.offlineReference ?? null,
+			offlineCreatedAt: invoice.offlineCreatedAt ?? null,
 			documentLabel: documentLabel.toUpperCase(),
-			taxTreatment: savedInvoiceTaxTreatment(invoice, invoiceTaxes, sellerVatRegistrationType),
+			taxTreatment: savedInvoiceTaxTreatment(invoice, sellerVatRegistrationType),
+			vatAndPercentageTaxExempt: isVatAndPercentageTaxExemptSale({
+				sellerVatRegistrationType: invoice.sellerVatRegistrationType,
+				lines: invoice.lineItems.map(line => ({
+					taxType: line.taxType,
+					vatAmount: line.vatAmount,
+				})),
+				vatableSales: invoice.vatableAmount,
+				vatAmount: invoice.outputVatAmount,
+				zeroRatedSales: invoice.zeroRatedAmount,
+			}),
 			taxpayerName: company.legalName,
 			tradeName: company.tradeName,
 			tin: publicCompanyTin(company.tin),
@@ -1515,6 +1736,10 @@ export class SalesInvoiceOfficialReceiptService {
 			businessStyle: invoice.businessStyle,
 			terms: invoice.terms,
 			oscaPwdIdNo: invoice.oscaPwdIdNo,
+			beneficiaryIdType: invoice.beneficiaryIdType ?? null,
+			beneficiaryIdNo: invoice.beneficiaryIdNo ?? null,
+			statutoryDiscountBreakdown: invoice.statutoryDiscountBreakdown ?? null,
+			statutoryBenefitVerification: invoice.statutoryBenefitVerification ?? null,
 			discountBeneficiaryName: invoice.discountBeneficiaryName,
 			discountBeneficiaryAddress: invoice.discountBeneficiaryAddress,
 			cardholderSignature: invoice.cardholderSignature,
@@ -1529,6 +1754,7 @@ export class SalesInvoiceOfficialReceiptService {
 				vatImpactAmount: toNumericString(discount.vatImpactAmount),
 			})),
 			lineItems: invoice.lineItems.map(line => ({
+				taxType: line.taxType ?? null,
 				unit: line.unit,
 				description: line.description,
 				quantity: line.quantity,
@@ -1542,12 +1768,8 @@ export class SalesInvoiceOfficialReceiptService {
 				discountTotal: invoice.discountAmount,
 				vatableSales: invoice.vatableAmount,
 				vatExemptSales: invoice.vatExemptAmount,
-				nonVatSales: invoice.lineItems.every(line => line.taxType)
-					? classifiedNonVatSales.nonVat.toFixed(2)
-					: undefined,
-				exemptSales: invoice.lineItems.every(line => line.taxType)
-					? classifiedNonVatSales.exempt.toFixed(2)
-					: undefined,
+				nonVatSales: classifiedNonVatSales?.nonVatSales,
+				exemptSales: classifiedNonVatSales?.exemptSales,
 				zeroRatedSales: invoice.zeroRatedAmount,
 				outputVat: invoice.outputVatAmount,
 				grandTotal: invoice.netAmount,
@@ -2013,6 +2235,289 @@ export class SalesInvoiceOfficialReceiptService {
 		}
 	}
 
+	private async assertOrdinaryBenefitClear(
+		input: SalesInvoiceUpdateInput,
+		invoice: SalesInvoiceRow,
+		tx: any
+	) {
+		if (!input.statutoryBenefitClearConfirmed)
+			throw new BadRequestException(
+				"Review and confirm the original ordinary tax treatment and discounts before removing a recorded statutory benefit."
+			)
+		const taxIds = [
+			...new Set(input.lineItems.flatMap(line => (line.taxConfigId ? [line.taxConfigId] : []))),
+		]
+		const taxes: Array<typeof taxConfigurations.$inferSelect> = taxIds.length
+			? await tx.select().from(taxConfigurations).where(inArray(taxConfigurations.id, taxIds))
+			: []
+		const taxById = new Map(
+			taxes
+				.filter(tax => tax.companyId === input.companyId && tax.isActive)
+				.map(tax => [tax.id, tax])
+		)
+		for (const [index, line] of input.lineItems.entries()) {
+			const tax = line.taxConfigId ? taxById.get(line.taxConfigId) : undefined
+			if (!tax)
+				throw new BadRequestException(
+					`Select an active company ordinary tax treatment for line ${index + 1} before removing its statutory benefit.`
+				)
+			const proof = invoice.statutoryDiscountBreakdown?.find(row => row.lineNo === index + 1)
+			if (!proof) continue
+			const originalType =
+				proof.originalTaxType ?? (Number(proof.vatExemptionAmount) > 0 ? "vatable" : undefined)
+			const originalRate =
+				proof.originalTaxRate ?? (originalType === "vatable" ? proof.vatExemptionRate : undefined)
+			if (
+				(originalType && tax.taxType !== originalType) ||
+				(originalRate !== undefined &&
+					originalRate !== null &&
+					Number(tax.rate) !== Number(originalRate))
+			)
+				throw new BadRequestException(
+					`Line ${index + 1} must restore its verified original ordinary tax treatment before removing the statutory benefit.`
+				)
+			if (
+				proof.originalDiscountAmount !== undefined &&
+				parseInvoiceMoneyCents(line.discountAmount ?? "0") !==
+					parseInvoiceMoneyCents(proof.originalDiscountAmount)
+			)
+				throw new BadRequestException(
+					`Restore the recorded original ordinary discount for line ${index + 1} before removing its statutory benefit.`
+				)
+			if (line.discountAmount === undefined)
+				throw new BadRequestException(
+					`Review and enter the ordinary discount for line ${index + 1}; do not carry over its statutory deduction.`
+				)
+		}
+	}
+
+	private async prepareStatutoryBenefitContext(
+		input: SalesInvoiceCreateInput,
+		actorId: string | undefined,
+		tx: any,
+		existing?: SalesInvoiceRow
+	): Promise<VerifiedBenefitContext | undefined> {
+		const verification =
+			input.statutoryBenefitVerification === undefined
+				? existing?.statutoryBenefitVerification
+				: input.statutoryBenefitVerification
+		if (!verification) {
+			if (input.oscaPwdIdNo?.trim() && !existing?.oscaPwdIdNo?.trim())
+				throw new BadRequestException(
+					"Review item classifications and verify the statutory benefit before applying an automatic discount."
+				)
+			return undefined
+		}
+		if (input.recordOrigin === "historical")
+			throw new BadRequestException(
+				"Historical invoices retain their recorded discounts; current statutory policies cannot be applied."
+			)
+		if (!actorId)
+			throw new BadRequestException(
+				"An authenticated verifier is required for a statutory benefit."
+			)
+		const beneficiaryType =
+			input.beneficiaryIdType === undefined ? existing?.beneficiaryIdType : input.beneficiaryIdType
+		const beneficiaryIdNo = (
+			input.beneficiaryIdNo === undefined ? existing?.beneficiaryIdNo : input.beneficiaryIdNo
+		)?.trim()
+		if (
+			!beneficiaryType ||
+			!beneficiaryIdNo ||
+			!(input.discountBeneficiaryName ?? existing?.discountBeneficiaryName)?.trim() ||
+			!(input.discountBeneficiaryAddress ?? existing?.discountBeneficiaryAddress)?.trim()
+		)
+			throw new BadRequestException(
+				"Record the verified beneficiary category, ID, name and address before applying a statutory benefit."
+			)
+		if (existing) {
+			const adjustments: Array<typeof salesDiscounts.$inferSelect> = await tx
+				.select()
+				.from(salesDiscounts)
+				.where(eq(salesDiscounts.salesInvoiceId, existing.id))
+			const reversedIds = new Set(
+				adjustments.flatMap(row => (row.reversalOfId ? [row.reversalOfId] : []))
+			)
+			if (
+				adjustments.some(
+					row => !row.reversalOfId && Number(row.amount) > 0 && !reversedIds.has(row.id)
+				)
+			)
+				throw new BadRequestException(
+					"Reverse or remove existing invoice-wide discounts before applying a per-item statutory benefit."
+				)
+		}
+		const adjusted = await lockAndLoadStatutoryBenefitVerification(tx, {
+			companyId: input.companyId,
+			beneficiaryType,
+			beneficiaryIdNo,
+			transactionDate: input.transactionDate,
+			excludeInvoiceId: existing?.id,
+			verification,
+		})
+		return {
+			beneficiaryType,
+			beneficiaryIdNo,
+			transactionDate: input.transactionDate,
+			verification: {
+				...adjusted,
+				verifiedById: actorId,
+				verifiedAt: new Date().toISOString(),
+				policyVersion: STATUTORY_POLICY_VERSION,
+			},
+		}
+	}
+
+	/** Posting consumes saved financial facts; catalog changes cannot reprice a recorded benefit. */
+	private async computeRecordedInvoiceTotals(
+		invoice: SalesInvoiceRow,
+		savedLines: SalesInvoiceLineRow[],
+		db: any
+	): Promise<ComputedTotals> {
+		if (!["vat", "non_vat"].includes(invoice.sellerVatRegistrationType ?? ""))
+			throw new BadRequestException(
+				"Review the saved seller registration before posting this discounted invoice."
+			)
+		const productIds = [
+			...new Set(
+				savedLines.flatMap(line => (line.productServiceId ? [line.productServiceId] : []))
+			),
+		]
+		const products: Array<typeof productsServices.$inferSelect> = productIds.length
+			? await db.select().from(productsServices).where(inArray(productsServices.id, productIds))
+			: []
+		const productById = new Map(
+			products
+				.filter(product => product.companyId === invoice.companyId)
+				.map(product => [product.id, product])
+		)
+		const proofByLine = new Map(
+			(invoice.statutoryDiscountBreakdown ?? [])
+				.filter(proof => proof.policyCode)
+				.map(proof => [proof.lineNo, proof])
+		)
+		const sums = {
+			grossAmount: 0n,
+			discountAmount: 0n,
+			netAmount: 0n,
+			outputVatAmount: 0n,
+			vatableAmount: 0n,
+			vatExemptAmount: 0n,
+			zeroRatedAmount: 0n,
+		}
+		const lines = savedLines.map(line => {
+			const gross = parseInvoiceMoneyCents(line.grossAmount),
+				discount = parseInvoiceMoneyCents(line.discountAmount),
+				net = parseInvoiceMoneyCents(line.netAmount),
+				vat = parseInvoiceMoneyCents(line.outputVatAmount)
+			if (
+				gross === null ||
+				discount === null ||
+				net === null ||
+				vat === null ||
+				(line.vatInclusive && vat > net) ||
+				!line.taxType ||
+				!["vatable", "vat_exempt", "zero_rated", "non_vat", "out_of_scope"].includes(line.taxType)
+			)
+				throw new BadRequestException(
+					`Review saved financial facts for discounted line ${line.lineNo}.`
+				)
+			if (line.taxType !== "vatable" && vat > 0n)
+				throw new BadRequestException(`Saved VAT contradicts line ${line.lineNo}'s tax treatment.`)
+			if (gross - discount !== net)
+				throw new BadRequestException(
+					`Saved discount and VAT do not reconcile for line ${line.lineNo}.`
+				)
+			if (
+				invoice.sellerVatRegistrationType === "non_vat" &&
+				(vat > 0n || line.taxType === "vatable" || line.taxType === "zero_rated")
+			)
+				throw new BadRequestException(
+					"A saved NON-VAT invoice cannot contain VAT or zero-rated sales."
+				)
+			const product = line.productServiceId ? productById.get(line.productServiceId) : undefined
+			if (line.productServiceId && !product)
+				throw new BadRequestException("A saved invoice product is unavailable in this company.")
+			const cogs =
+				product?.type === "product" ? round2(toNumber(product.cost) * toNumber(line.quantity)) : 0
+			const total = net + (line.vatInclusive ? 0n : vat)
+			const revenue = net - (line.vatInclusive ? vat : 0n)
+			const proof = proofByLine.get(line.lineNo)
+			if (
+				proof &&
+				(parseInvoiceMoneyCents(proof.sourceNetAmount) !== net ||
+					parseInvoiceMoneyCents(proof.sourceDiscountAmount) !== discount ||
+					parseInvoiceMoneyCents(proof.netAmount) !== total ||
+					parseInvoiceMoneyCents(proof.outputVat) !== vat ||
+					parseInvoiceMoneyCents(proof.revenueAmount) !== revenue ||
+					proof.originalVatInclusive !== line.vatInclusive)
+			)
+				throw new BadRequestException(`Saved statutory proof does not match line ${line.lineNo}.`)
+			sums.grossAmount += gross
+			sums.discountAmount += discount
+			sums.netAmount += total
+			sums.outputVatAmount += vat
+			if (line.taxType === "vatable") {
+				const recordedBase = proof ? parseInvoiceMoneyCents(proof.vatableSales) : revenue
+				if (recordedBase === null)
+					throw new BadRequestException("Review the saved statutory VAT base before posting.")
+				sums.vatableAmount += recordedBase
+			} else if (line.taxType === "zero_rated") sums.zeroRatedAmount += net
+			else sums.vatExemptAmount += net
+			return {
+				lineNo: line.lineNo,
+				eisNetBase:
+					proof?.amountNetOfVat ??
+					(!line.vatInclusive || discount === 0n ? invoiceMoney(revenue + discount) : null),
+				eisNetDiscount:
+					proof?.discountBaseNetOfVat ??
+					(!line.vatInclusive || discount === 0n ? invoiceMoney(discount) : null),
+				eisDiscountCategory:
+					proof && proof.discountSource !== "regular_promotion"
+						? (proof.beneficiaryType ?? "unknown")
+						: "regular",
+				eisTaxSales:
+					proof && line.taxType === "vatable" ? proof.vatableSales : invoiceMoney(revenue),
+				productServiceId: line.productServiceId,
+				excludeFromStatutoryBenefit: line.excludeFromStatutoryBenefit,
+				unit: line.unit,
+				description: line.description,
+				quantity: line.quantity,
+				unitPrice: line.unitPrice,
+				grossAmount: line.grossAmount,
+				discountAmount: line.discountAmount,
+				netAmount: line.netAmount,
+				taxConfigId: line.taxConfigId,
+				taxType: line.taxType,
+				vatInclusive: line.vatInclusive,
+				vatAmount: line.outputVatAmount,
+				outputVatAmount: line.outputVatAmount,
+				revenueAmount: invoiceMoney(revenue),
+				cogsAmount: cogs.toFixed(2),
+				inventoryReduction: cogs.toFixed(2),
+				salesAccountId: product?.salesAccountId ?? null,
+				inventoryAccountId: product?.inventoryAccountId ?? null,
+				cogsAccountId: product?.cogsAccountId ?? null,
+				productType: product?.type ?? null,
+			}
+		})
+		for (const key of Object.keys(sums) as Array<keyof typeof sums>)
+			if (parseInvoiceMoneyCents(invoice[key]) !== sums[key])
+				throw new BadRequestException(
+					"Saved discounted invoice totals do not reconcile with its recorded lines."
+				)
+		return {
+			...(Object.fromEntries(
+				Object.entries(sums).map(([key, amount]) => [key, invoiceMoney(amount)])
+			) as Pick<ComputedTotals, keyof typeof sums>),
+			sellerVatRegistrationType: invoice.sellerVatRegistrationType as "vat" | "non_vat",
+			lines,
+			statutoryDiscountBreakdown: invoice.statutoryDiscountBreakdown,
+			statutoryBenefitVerification: invoice.statutoryBenefitVerification,
+			statutoryDiscountAmount: invoice.scPwdDiscount,
+		}
+	}
+
 	private async computeTotals(
 		inputLines: Array<{
 			productServiceId?: number
@@ -2023,13 +2528,15 @@ export class SalesInvoiceOfficialReceiptService {
 			discountAmount?: string
 			taxConfigId?: number
 			vatExemptionRate?: string
+			excludeFromStatutoryBenefit?: boolean
 			vatInclusive?: boolean
 		}>,
 		companyId: string,
 		pwdEligible = false,
 		requirePostingMappings = false,
 		additionalVat?: string,
-		db: Pick<DBClient, "select"> = this.db
+		db: Pick<DBClient, "select"> = this.db,
+		benefitContext?: VerifiedBenefitContext
 	): Promise<ComputedTotals> {
 		if (inputLines.length === 0) {
 			throw new BadRequestException("At least one line item is required.")
@@ -2133,6 +2640,16 @@ export class SalesInvoiceOfficialReceiptService {
 		let outputVatAmount = 0n
 		let netAmount = 0n
 		let statutoryDiscountAmount = 0n
+		const statutoryDiscountBreakdown: StatutoryDiscountBreakdownRow[] = []
+		const benefitState = benefitContext
+			? createStatutoryBenefitState({
+					beneficiaryType: benefitContext.beneficiaryType,
+					beneficiaryIdNo: benefitContext.beneficiaryIdNo,
+					transactionDate: benefitContext.transactionDate,
+					verification: benefitContext.verification,
+				})
+			: undefined
+		if (benefitState?.errors.length) throw new BadRequestException(benefitState.errors.join(" "))
 
 		const lines: ComputedLine[] = inputLines.map((line, index) => {
 			const quantity = Number(line.quantity)
@@ -2185,7 +2702,7 @@ export class SalesInvoiceOfficialReceiptService {
 				throw new BadRequestException(
 					"The selected original tax configuration is inactive or unavailable."
 				)
-			const taxConfigId = pwdEligible
+			let taxConfigId = pwdEligible
 				? (pwdTax?.id ?? null)
 				: (line.taxConfigId ?? product?.taxConfigId ?? null)
 			const tax = taxConfigId ? taxById.get(taxConfigId) : null
@@ -2233,8 +2750,44 @@ export class SalesInvoiceOfficialReceiptService {
 				throw new BadRequestException(
 					"The original VAT rate must match a verified company tax configuration before applying the statutory exemption."
 				)
-			const originalRate =
-				suppliedRate ?? (originalTax?.taxType === "vatable" ? originalTax.rate : undefined)
+			const originalRate = benefitContext
+				? originalTax?.taxType === "vatable"
+					? originalTax.rate
+					: "0"
+				: (suppliedRate ?? (originalTax?.taxType === "vatable" ? originalTax.rate : undefined))
+			const ordinaryLine = benefitState
+				? calculateInvoiceAmounts({
+						lines: [
+							{
+								quantity: line.quantity,
+								unitPrice: line.unitPrice,
+								discountAmount: "0",
+								taxType: tax?.taxType ?? null,
+								taxRate: tax?.rate,
+								vatInclusive,
+							},
+						],
+						sellerIsNonVat,
+					})
+				: undefined
+			if (ordinaryLine && !ordinaryLine.isComplete)
+				throw new BadRequestException(ordinaryLine.errors.join(" "))
+			const decision = benefitState
+				? resolveStatutoryLineBenefit(
+						{
+							lineNo: index + 1,
+							productServiceId: product?.id ?? null,
+							productType: product?.type,
+							classification: product?.statutoryDiscountClassification,
+							quantity: line.quantity,
+							grossSalesVatInclusive: ordinaryLine!.lines[0]!.grossSalesVatInclusive,
+							excludeFromStatutoryBenefit: line.excludeFromStatutoryBenefit,
+						},
+						benefitState
+					)
+				: undefined
+			if (decision?.status === "verification_required")
+				throw new BadRequestException(`Line ${index + 1}: ${decision.reason}`)
 			const calculated = calculateInvoiceAmounts({
 				lines: [
 					{
@@ -2245,6 +2798,7 @@ export class SalesInvoiceOfficialReceiptService {
 						taxRate: tax?.rate,
 						vatInclusive,
 						vatExemptionRate: originalRate,
+						statutoryBenefit: decision?.benefit,
 					},
 				],
 				sellerIsNonVat,
@@ -2252,6 +2806,16 @@ export class SalesInvoiceOfficialReceiptService {
 			})
 			if (!calculated.isComplete) throw new BadRequestException(calculated.errors.join(" "))
 			const result = calculated.lines[0]!
+			if (result.benefit && decision && benefitState) {
+				commitStatutoryBenefitUsage(benefitState, decision)
+				if (result.taxType === "vat_exempt" && tax?.taxType === "vatable") {
+					if (!pwdTax)
+						throw new BadRequestException(
+							"An active VAT-exempt tax configuration is required for this verified benefit."
+						)
+					taxConfigId = pwdTax.id
+				}
+			}
 			grossAmount += parseInvoiceMoneyCents(result.grossAmount)!
 			discountAmount += parseInvoiceMoneyCents(result.discountAmount)!
 			vatableAmount += parseInvoiceMoneyCents(calculated.vatableSales)!
@@ -2263,12 +2827,52 @@ export class SalesInvoiceOfficialReceiptService {
 
 			const lineDescription =
 				line.description?.trim() || product?.description || product?.name || `Line ${index + 1}`
+			if (pwdEligible) {
+				const rate = Number(originalRate)
+				statutoryDiscountBreakdown.push({
+					lineNo: index + 1,
+					description: lineDescription,
+					discountRate: "0.20",
+					discountBase: result.amountNetOfVat,
+					discountAmount: result.statutoryDiscount,
+					vatExemptionRate: sellerIsNonVat
+						? "0"
+						: originalRate !== undefined && Number.isFinite(rate) && rate >= 0 && rate <= 1
+							? String(rate)
+							: null,
+					vatExemptionAmount: result.vatBeforeDiscount,
+				})
+			}
+			if (result.benefit && decision?.benefit) {
+				statutoryDiscountBreakdown.push({
+					lineNo: index + 1,
+					description: lineDescription,
+					...result.benefit,
+					policyCode: decision.policyCode,
+					policyVersion: decision.policyVersion,
+					beneficiaryType: decision.beneficiaryType,
+					categoryCodes: decision.categoryCodes,
+					capEligibleAmount: decision.capEligibleAmount,
+					lpgKilograms: decision.lpgKilograms,
+					keroseneLitres: decision.keroseneLitres,
+				})
+			}
 
 			const costPerUnit = product?.type === "product" ? toNumber(product.cost) : 0
 			const cogsAmount = round2(costPerUnit * quantity)
 
 			return {
 				lineNo: index + 1,
+				eisNetBase: result.amountNetOfVat,
+				eisNetDiscount: result.discountBase,
+				eisDiscountCategory:
+					result.benefit && result.benefit.discountSource !== "regular_promotion"
+						? (decision?.beneficiaryType ?? "unknown")
+						: pwdEligible
+							? "unknown"
+							: "regular",
+				eisTaxSales: result.taxType === "vatable" ? calculated.vatableSales : result.revenueAmount,
+				excludeFromStatutoryBenefit: line.excludeFromStatutoryBenefit ?? false,
 				productServiceId: product?.id ?? line.productServiceId ?? null,
 				unit: line.unit?.trim() || "unit",
 				description: lineDescription,
@@ -2276,7 +2880,7 @@ export class SalesInvoiceOfficialReceiptService {
 				unitPrice: result.unitPrice,
 				discountAmount: result.discountAmount,
 				taxConfigId: taxConfigId ?? null,
-				taxType: tax?.taxType ?? null,
+				taxType: result.taxType ?? tax?.taxType ?? null,
 				vatInclusive,
 				vatAmount: result.vatAmount,
 				netAmount: result.netAmount,
@@ -2308,6 +2912,8 @@ export class SalesInvoiceOfficialReceiptService {
 			)
 		return {
 			statutoryDiscountAmount: invoiceMoney(statutoryDiscountAmount),
+			statutoryDiscountBreakdown: pwdEligible || benefitContext ? statutoryDiscountBreakdown : null,
+			statutoryBenefitVerification: benefitContext?.verification ?? null,
 			sellerVatRegistrationType: companyVatRegistrationType(company as CompanyRow),
 			grossAmount: invoiceMoney(grossAmount),
 			discountAmount: invoiceMoney(discountAmount),
@@ -2509,12 +3115,18 @@ export class SalesInvoiceOfficialReceiptService {
 				documentType,
 				documentLabel,
 				transactionNo: row.transactionNo,
+				offlineReference: row.offlineReference ?? null,
+				offlineCreatedAt: row.offlineCreatedAt ? toTimestamp(row.offlineCreatedAt) : null,
 				transactionDate: toDateOnly(row.transactionDate),
 				dueDate: toDateOnly(row.dueDate),
 				salesType: row.salesType,
 				businessStyle: row.businessStyle,
 				terms: row.terms,
 				oscaPwdIdNo: row.oscaPwdIdNo,
+				beneficiaryIdType: row.beneficiaryIdType ?? null,
+				beneficiaryIdNo: row.beneficiaryIdNo ?? null,
+				statutoryDiscountBreakdown: row.statutoryDiscountBreakdown ?? null,
+				statutoryBenefitVerification: row.statutoryBenefitVerification ?? null,
 				discountBeneficiaryName: row.discountBeneficiaryName,
 				discountBeneficiaryAddress: row.discountBeneficiaryAddress,
 				cardholderSignature: row.cardholderSignature,
@@ -2562,6 +3174,7 @@ export class SalesInvoiceOfficialReceiptService {
 				lineItems: (lineMap.get(row.id) ?? []).map(line => ({
 					id: line.id,
 					lineNo: line.lineNo,
+					excludeFromStatutoryBenefit: line.excludeFromStatutoryBenefit ?? false,
 					productServiceId: line.productServiceId,
 					unit: line.unit,
 					description: line.description,

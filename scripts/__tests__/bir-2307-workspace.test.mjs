@@ -271,6 +271,7 @@ function fixture({
 		"@/core/components/ui/checkbox": { Checkbox: "Checkbox" },
 		"@/core/components/ui/input": { Input: "Input" },
 		"@/core/components/ui/label": { Label: "Label" },
+		"@/core/components/ui/row-actions-menu": { RowActionsMenu: "RowActionsMenu" },
 		"@/services/realtime/workspace-context": { useRealtimeWorkspace: () => identity },
 		"@/services/better-auth/context/auth-provider": {
 			useAuth: () => ({

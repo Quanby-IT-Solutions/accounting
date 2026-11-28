@@ -1013,12 +1013,13 @@ function PurchasePaymentView({ breadcrumbs }: { breadcrumbs: { label: string; hr
 																},
 															},
 														]}
-													/>
-													<OverrideDeleteButton
-														kind="payment"
-														id={voucher.id}
-														reference={voucher.voucherNo}
-													/>
+													>
+														<OverrideDeleteButton
+															kind="payment"
+															id={voucher.id}
+															reference={voucher.voucherNo}
+														/>
+													</DataTableRowActions>
 												</td>
 											</tr>
 										))
@@ -2334,13 +2335,14 @@ export function ReceiptsPage() {
 																		]
 																	: []),
 															]}
-														/>
-														<OverrideDeleteButton
-															kind="receipt"
-															id={payment.id}
-															reference={payment.paymentCode}
-															onDeleted={() => setSelectedId(null)}
-														/>
+														>
+															<OverrideDeleteButton
+																kind="receipt"
+																id={payment.id}
+																reference={payment.paymentCode}
+																onDeleted={() => setSelectedId(null)}
+															/>
+														</DataTableRowActions>
 													</td>
 												</tr>
 											)

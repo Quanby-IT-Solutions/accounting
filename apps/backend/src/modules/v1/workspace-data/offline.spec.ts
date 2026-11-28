@@ -1,3 +1,5 @@
+import { formatOfflineInvoiceReference } from "@repo/contracts/offline-invoice"
+
 import { OfflineService } from "./offline"
 import { findOfflineReceipt } from "./offline-receipts"
 
@@ -56,6 +58,85 @@ describe("authenticated offline sync", () => {
 			expect.objectContaining({ draftOnly: true, transactionNo: `OFFLINE-${mutationId}` }),
 			"user"
 		)
+	})
+
+	it("binds new offline capture provenance to the atomic draft and returns its final server-number mapping", async () => {
+		const { service, create } = fixture()
+		const createdAt = "2026-11-28T07:30:45.123Z"
+		const offlineReference = formatOfflineInvoiceReference(createdAt, mutationId)
+		const mapped = { ...result, offlineReference, offlineCreatedAt: createdAt }
+		jest.mocked(findOfflineReceipt).mockResolvedValueOnce(null).mockResolvedValueOnce(mapped)
+		expect(
+			await service.sync({ user: { id: "user" } }, { ...body, createdAt, offlineReference })
+		).toEqual(mapped)
+		expect(create).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				draftOnly: true,
+				transactionNo: `OFFLINE-${mutationId}`,
+				offlineReceipt: expect.objectContaining({
+					userId: "user",
+					companyId: "company",
+					offlineReference,
+					offlineCreatedAt: createdAt,
+				}),
+			}),
+			"user"
+		)
+	})
+
+	it("does not create an invoice for capture metadata that does not match the operation", async () => {
+		const { service, create } = fixture()
+		await expect(
+			service.sync(
+				{ user: { id: "user" } },
+				{ ...body, createdAt: "2026-11-28T07:30:45.123Z", offlineReference: "OFF-forged" }
+			)
+		).rejects.toMatchObject({ status: 400 })
+		expect(create).not.toHaveBeenCalled()
+		expect(findOfflineReceipt).not.toHaveBeenCalled()
+	})
+
+	it("replays persisted capture metadata when the acknowledgement record is unavailable", async () => {
+		const { service } = fixture()
+		const createdAt = "2026-11-28T07:30:45.123Z"
+		const offlineReference = formatOfflineInvoiceReference(createdAt, mutationId)
+		const invoice = {
+			id: 71,
+			companyId: "company",
+			cashierId: "user",
+			requestHash: "a".repeat(64),
+			invoiceNo: "000100",
+			receiptNo: "000100",
+			createdAt: new Date(result.syncedAt),
+			offlineReference,
+			offlineCreatedAt: new Date(createdAt),
+		}
+		Object.defineProperty(service, "db", {
+			value: {
+				select: () => ({ from: () => ({ where: () => ({ limit: async () => [invoice] }) }) }),
+			},
+		})
+		;(service as any).findSalesDraft.mockRestore()
+		const identity = {
+			userId: "user",
+			companyId: "company",
+			mutationId,
+			requestHash: invoice.requestHash,
+			offlineReference,
+			offlineCreatedAt: createdAt,
+		}
+		expect(await (service as any).findSalesDraft(`OFFLINE-${mutationId}`, identity)).toEqual({
+			...result,
+			offlineReference,
+			offlineCreatedAt: createdAt,
+		})
+		await expect(
+			(service as any).findSalesDraft(`OFFLINE-${mutationId}`, {
+				...identity,
+				offlineCreatedAt: "2026-11-28T07:30:45.124Z",
+			})
+		).rejects.toMatchObject({ status: 409 })
 	})
 
 	it("replays committed results without calling invoice create again", async () => {

@@ -52,6 +52,7 @@ function load(path, imports = {}, globals = {}) {
 					name.endsWith("/finance-summary-strip") ||
 					name.endsWith("/source-document-toolbar") ||
 					name.endsWith("/invoice-pdf-preview") ||
+					name.endsWith("/bir-eis-status-panel") ||
 					name.endsWith("/receipt-document") ||
 					name.endsWith("/source-document-ocr-dialog") ||
 					name.endsWith("/invoice-series-setup")
@@ -66,11 +67,19 @@ function load(path, imports = {}, globals = {}) {
 
 const ocr = load("apps/web/features/source-document-ocr/lib/invoice-ocr-mapping.ts")
 const calculation = load("packages/contracts/src/invoice-calculation.ts")
+const benefits = load("packages/contracts/src/statutory-benefits.ts")
+const benefitForm = load(
+	"apps/web/features/sales-invoice-official-receipt/lib/statutory-benefit-form.ts"
+)
+const benefitVerificationFields = load(
+	"apps/web/features/sales-invoice-official-receipt/components/statutory-benefit-verification-fields.tsx"
+)
 const formModel = load(
 	"apps/web/features/sales-invoice-official-receipt/lib/sales-invoice-form-model.ts",
 	{
 		"../../source-document-ocr/lib/invoice-ocr-mapping": ocr,
 		"@repo/contracts/invoice-calculation": calculation,
+		"@repo/contracts/statutory-benefits": benefits,
 	}
 )
 const template = load("packages/contracts/src/receipt-template.ts")
@@ -87,6 +96,7 @@ function nodes(value) {
 	if (!value || typeof value !== "object") return []
 	return [
 		value,
+		...(typeof value.type === "function" ? nodes(value.type(value.props)) : []),
 		...nodes(value.props?.children),
 		...nodes(value.props?.headerChildren),
 		...nodes(value.props?.render),
@@ -110,6 +120,7 @@ async function mount({
 	isAdmin = true,
 	invoices = [],
 	invoicesQueryState = {},
+	invoicePreview,
 	branches = [],
 	terminals = [],
 	items = [],
@@ -241,7 +252,10 @@ async function mount({
 			}
 		},
 		useSalesInvoiceQuery: emptyQuery,
-		useSalesInvoicePreviewQuery: emptyQuery,
+		useSalesInvoicePreviewQuery: (id, enabled) => ({
+			...emptyQuery(),
+			data: enabled && id ? invoicePreview : undefined,
+		}),
 		useReceiptTemplateQuery: companyId => ({
 			data:
 				templateQueryState.isLoading || templateQueryState.isError
@@ -303,6 +317,9 @@ async function mount({
 			"@/features/sales-invoice-official-receipt/lib/receipt-template": template,
 			"@/features/sales-invoice-official-receipt/lib/invoice-numbering": numbering,
 			"@/features/sales-invoice-official-receipt/lib/sales-invoice-form-model": formModel,
+			"@/features/sales-invoice-official-receipt/lib/statutory-benefit-form": benefitForm,
+			"@/features/sales-invoice-official-receipt/components/statutory-benefit-verification-fields":
+				benefitVerificationFields,
 			"@/features/source-document-ocr/lib/invoice-ocr-mapping": ocr,
 			"@/features/refund-transactions/api/use-refund-transactions": {
 				useRequestRefundTransactionMutation: mutation,
@@ -487,9 +504,7 @@ async function mount({
 			)
 		},
 		async edit() {
-			const item = nodes(tree).find(
-				node => node.type === "DropdownMenuItem" && text(node) === "Edit"
-			)
+			const item = nodes(tree).find(node => node.type === "Button" && text(node).trim() === "Edit")
 			assert.ok(item, "existing draft invoices remain editable")
 			assert.equal(item.props.disabled, false)
 			item.props.onClick()
@@ -497,9 +512,7 @@ async function mount({
 			await flush()
 		},
 		async post() {
-			const item = nodes(tree).find(
-				node => node.type === "DropdownMenuItem" && text(node) === "Post"
-			)
+			const item = nodes(tree).find(node => node.type === "Button" && text(node).trim() === "Post")
 			assert.ok(item, "existing drafts have a Post action")
 			assert.equal(item.props.disabled, false)
 			await item.props.onClick()
@@ -1508,25 +1521,11 @@ for (const taxType of ["vatable", "vat_exempt", "zero_rated", "non_vat", "out_of
 	})
 }
 
-test("a complete PWD invoice uses the exempt PDF tax label and removes VAT before discount", async () => {
-	const page = await mount({
-		series: salesSeries,
-		templateSettings: { sellerVatRegistrationType: "vat" },
-		taxes: [
-			{ id: "vat", code: "VAT", name: "VAT", taxType: "vatable", rate: "0.12" },
-			{ id: "exempt", code: "EXEMPT", name: "Exempt", taxType: "vat_exempt", rate: "0" },
-		],
-	})
-	await page.create()
-	page.input("invoice-line-0-quantity", "1")
-	page.input("invoice-line-0-unit-price", "112.00")
-	await page.select("invoice-tax-treatment", "vat")
-	const discount = page.nodes().find(node => node.props.id === "invoice-discount-enabled")
-	assert.ok(discount)
-	discount.props.onChange({ target: { checked: true } })
-	page.render()
-	await page.flush()
-	await page.select("invoice-tax-treatment", "vat")
+test("a reviewed eligible PWD invoice uses the exempt PDF tax label and removes VAT before discount", async () => {
+	const page = await prepareBeneficiaryInvoice()
+	page.input("invoice-line-0-discount", "0.00")
+	page.input("invoice-withholding-tax", "0.00")
+	await verifyStatutoryContext(page)
 	const receipt = page.preview().props.receipt
 	assert.equal(receipt.calculationComplete, true)
 	assert.equal(receipt.totalAmountDue, 80)
@@ -1534,55 +1533,23 @@ test("a complete PWD invoice uses the exempt PDF tax label and removes VAT befor
 	assert.equal(receipt.discountBase, 20)
 	assert.equal(receipt.statutoryDiscountAmount, 20)
 	assert.equal(receipt.taxTreatment, "vat_exempt")
-	assert.equal(receipt.sellerVatRegistrationType, "vat")
 	assert.match(
 		template.buildReceiptDocumentMarkup(receipt, template.DEFAULT_RECEIPT_TEMPLATE),
-		/VAT-EXEMPT SALE/
+		/VAT Exempt Sales/
 	)
 })
 
-test("turning PWD discount off restores the original per-line tax and trade discount", async () => {
-	const invoice = {
-		...numberedInvoice,
-		lineItems: [
-			{
-				...numberedInvoice.lineItems[0],
-				unitPrice: "112.00",
-				discountAmount: "11.20",
-				taxConfigId: 15,
-			},
-		],
-	}
-	const page = await mount({
-		series: salesSeries,
-		invoices: [invoice],
-		templateSettings: { sellerVatRegistrationType: "vat" },
-		taxes: [
-			{ id: "15", code: "VAT", name: "VAT", taxType: "vatable", rate: "0.12" },
-			{ id: "16", code: "EXEMPT", name: "Exempt", taxType: "vat_exempt", rate: "0" },
-		],
-	})
-	await page.edit()
-	await page.select("invoice-tax-treatment", "15")
-	const toggle = async enabled => {
-		const discount = page.nodes().find(node => node.props.id === "invoice-discount-enabled")
-		assert.ok(discount)
-		discount.props.onChange({ target: { checked: enabled } })
-		page.render()
-		await page.flush()
-	}
-	await toggle(true)
-	assert.equal(page.draft().lineItems[0].vatExemptionRate, "0.12")
-	assert.equal(page.draft().lineItems[0].preDiscountTaxConfigId, "15")
-	assert.equal(page.draft().lineItems[0].preDiscountAmount, "11.20")
-	assert.equal(page.preview().props.receipt.totalAmountDue, 80)
-	await toggle(false)
-	assert.equal(page.draft().taxConfigId, "")
-	assert.equal(page.draft().lineItems[0].taxConfigId, "15")
+test("turning verified benefits off retains original per-line taxes and ordinary promotional discounts", async () => {
+	const page = await prepareBeneficiaryInvoice()
+	const before = receiptAmountSnapshot(page.preview().props.receipt)
+	await verifyStatutoryContext(page)
 	assert.equal(page.draft().lineItems[0].discountAmount, "11.20")
-	assert.equal(page.draft().lineItems[0].vatExemptionRate, undefined)
-	assert.equal(page.preview().props.receipt.taxTreatment, "vatable")
-	assert.equal(page.preview().props.receipt.totalAmountDue, 100.8)
+	assert.equal(page.draft().lineItems[0].taxConfigId, "1")
+	assert.equal(page.preview().props.receipt.totalAmountDue, 75)
+	await setPwdDiscount(page, false)
+	assert.equal(page.draft().lineItems[0].discountAmount, "11.20")
+	assert.equal(page.draft().lineItems[0].taxConfigId, "1")
+	assert.deepEqual(receiptAmountSnapshot(page.preview().props.receipt), before)
 	assert.equal(page.writes.length, 0)
 })
 
@@ -1634,21 +1601,12 @@ test("editing an existing draft preserves discount and withholding, then posts t
 	assert.equal(page.preview().props.receipt.totalAmountDue, 95.8)
 })
 
-test("PWD without an original tax treatment remains pending rather than guessing VAT exemption", async () => {
-	const page = await mount({
-		series: salesSeries,
-		templateSettings: { sellerVatRegistrationType: "vat" },
-	})
-	await page.create()
-	page.input("invoice-line-0-quantity", "1")
-	page.input("invoice-line-0-unit-price", "112.00")
-	const discount = page.nodes().find(node => node.props.id === "invoice-discount-enabled")
-	discount.props.onChange({ target: { checked: true } })
-	page.render()
-	await page.flush()
-	assert.equal(page.draft().lineItems[0].vatExemptionRate, undefined)
-	assert.ok(page.nodes().some(node => node.props["data-testid"] === "invoice-pending-preview"))
-	assert.equal(page.preview(), undefined)
+test("verified benefits require an explicit original tax treatment rather than the ordinary preview fallback", async () => {
+	const page = await prepareBeneficiaryInvoice({ taxes: [] })
+	await verifyStatutoryContext(page)
+	assert.match(page.text(), /original tax treatment/)
+	assert.equal(page.preview().props.receipt.statutoryDiscountBreakdown.length, 0)
+	await page.submit("Create & Post Invoice")
 	assert.equal(page.writes.length, 0)
 })
 
@@ -1910,6 +1868,8 @@ test("historical ledger save carries exact source date, Non-VAT snapshot and pro
 		documentType: "sales_invoice",
 		salesType: "cash",
 		terms: "Cash",
+		beneficiaryIdType: null,
+		beneficiaryIdNo: null,
 		scPwdDiscount: "0.00",
 		withholdingTax: "0.00",
 		additionalVat: "0.00",
@@ -2126,7 +2086,7 @@ test("saved historical drafts reopen their original reference and source registr
 		],
 		templateSettings: { sellerVatRegistrationType: "vat" },
 	})
-	const post = page.nodes().find(node => node.type === "DropdownMenuItem" && text(node) === "Post")
+	const post = page.nodes().find(node => node.type === "Button" && text(node).trim() === "Post")
 	assert.ok(post)
 	assert.equal(post.props.disabled, true)
 	assert.match(page.text(), /SOURCE-000009-X/)
@@ -2483,10 +2443,10 @@ test("a cash sale with withholding explains automatic settlement and submits the
 	page.input("invoice-withholding-tax", "2.00")
 	assert.match(
 		page.text(),
-		/Cash Sales withholding is applied when the invoice is posted\. The cash receipt is the amount due after withholding\./
+		/Cash Sales CWT is applied when the invoice is posted\. The cash receipt is the amount due after CWT\./
 	)
 	await page.select("invoice-sales-type", "credit")
-	assert.match(page.text(), /Charge Sales withholding is settled when payment is recorded\./)
+	assert.match(page.text(), /Charge Sales CWT is settled when payment is recorded\./)
 	await page.select("invoice-sales-type", "cash")
 	await page.submit("Create & Post Invoice")
 	const created = page.writes.find(write => write.kind === "create")
@@ -2593,6 +2553,2075 @@ test("Post reports a server response that remains unposted instead of treating i
 	await page.post()
 	assert.match(page.text(), /The invoice was not posted. Try Post again/)
 	assert.equal(page.writes.filter(write => write.kind === "post").length, 1)
+})
+
+const mixedVatTaxes = [
+	{ id: "1", code: "VAT12", name: "VAT 12%", taxType: "vatable", rate: "0.12" },
+	{ id: "2", code: "EXEMPT", name: "VAT exempt", taxType: "vat_exempt", rate: "0" },
+	{ id: "3", code: "ZERO", name: "Zero-rated", taxType: "zero_rated", rate: "0" },
+]
+
+for (const [id, taxType, label, bucket] of [
+	["2", "vat_exempt", "VAT Exempt Sales (exempt)", "vatExemptSales"],
+	["3", "zero_rated", "Zero-Rated Sale (0% VAT)", "vatZeroRatedSales"],
+]) {
+	test(`a whole-invoice ${taxType} choice keeps the VAT seller identity and exact separate-invoice label`, async () => {
+		const page = await mount({
+			series: salesSeries,
+			taxes: mixedVatTaxes,
+			templateSettings: { sellerVatRegistrationType: "vat" },
+		})
+		await page.create()
+		const add = page.nodes().find(node => node.type === "Button" && text(node) === "Add line item")
+		add.props.onClick()
+		page.render()
+		await page.flush()
+		await page.select("invoice-tax-treatment", id)
+		page.input("invoice-line-0-unit-price", "100.00")
+		page.input("invoice-line-1-unit-price", "50.00")
+		const option = page.nodes().find(node => node.type === "SelectItem" && node.props.value === id)
+		assert.equal(text(option), label)
+		assert.deepEqual(
+			Array.from(page.draft().lineItems, line => line.taxConfigId),
+			[id, id]
+		)
+		const receipt = page.preview().props.receipt
+		assert.equal(receipt.sellerVatRegistrationType, "vat")
+		assert.equal(receipt.taxTreatment, taxType)
+		assert.equal(receipt.outputVat, 0)
+		assert.equal(receipt.vatableSales, 0)
+		assert.equal(receipt[bucket], 150)
+		assert.equal(receipt.netAmount, 150)
+		assert.equal(page.writes.length, 0)
+	})
+}
+
+function mixedVatInvoice(overrides = {}) {
+	return {
+		...numberedInvoice,
+		recordOrigin: "system_issued",
+		sellerVatRegistrationType: "vat",
+		grossAmount: "192.00",
+		discountAmount: "0.00",
+		vatableAmount: "100.00",
+		outputVatAmount: "12.00",
+		vatExemptAmount: "50.00",
+		zeroRatedAmount: "30.00",
+		netAmount: "192.00",
+		totalAmountDue: "192.00",
+		balanceDue: "192.00",
+		amountPaid: "0.00",
+		payments: [],
+		lineItems: [
+			{ id: 1, taxConfigId: 1, taxType: "vatable", unitPrice: "112.00", vatAmount: "12.00" },
+			{ id: 2, taxConfigId: 2, taxType: "vat_exempt", unitPrice: "50.00", vatAmount: "0.00" },
+			{ id: 3, taxConfigId: 3, taxType: "zero_rated", unitPrice: "30.00", vatAmount: "0.00" },
+		].map(line => ({
+			...numberedInvoice.lineItems[0],
+			...line,
+			description: `${line.taxType} test line`,
+			netAmount: line.unitPrice,
+		})),
+		...overrides,
+	}
+}
+
+for (const priceBasis of ["inclusive", "exclusive"]) {
+	test(`a new ${priceBasis} invoice can mix VATable, exempt and zero-rated lines and posts their separate tax IDs`, async () => {
+		const page = await mount({
+			series: salesSeries,
+			taxes: mixedVatTaxes,
+			customers: [directoryCustomerA],
+			templateSettings: { sellerVatRegistrationType: "vat" },
+			onCreate: async payload => ({ ...mixedVatInvoice(), ...payload, postingStatus: "posted" }),
+		})
+		await page.create()
+		await page.select("invoice-price-basis", priceBasis)
+		await page.select("invoice-tax-treatment", "1")
+		await page.select("invoice-tax-treatment", "__per_line__")
+		assert.equal(page.draft().lineItems[0].taxConfigId, "1")
+		page.input("invoice-customer-name", directoryCustomerA.name)
+		const prices = [priceBasis === "inclusive" ? "112.00" : "100.00", "50.00", "30.00"]
+		for (let index = 0; index < 3; index++) {
+			if (index > 0) {
+				const add = page
+					.nodes()
+					.find(node => node.type === "Button" && text(node) === "Add line item")
+				add.props.onClick()
+				page.render()
+				await page.flush()
+			}
+			page.input(`invoice-line-${index}-articles`, `Mixed tax line ${index + 1}`)
+			page.input(`invoice-line-${index}-quantity`, "1")
+			page.input(`invoice-line-${index}-unit-price`, prices[index])
+			await page.select(`invoice-line-${index}-tax-treatment`, String(index + 1))
+		}
+		assert.deepEqual(
+			Array.from(page.draft().lineItems, line => line.taxConfigId),
+			["1", "2", "3"]
+		)
+		assert.equal(page.draft().taxConfigId, "")
+		const receipt = page.preview().props.receipt
+		assert.equal(receipt.taxTreatment, "mixed")
+		assert.deepEqual(
+			Array.from(receipt.lineItems, line => line.taxType),
+			["vatable", "vat_exempt", "zero_rated"]
+		)
+		for (const [index, label] of ["VATable", "VAT Exempt", "Zero-Rated"].entries())
+			assert.equal(
+				text(
+					page
+						.nodes()
+						.find(
+							node => node.props["data-testid"] === `invoice-line-${index}-effective-tax-treatment`
+						)
+				),
+				`Effective tax treatment: ${label}`
+			)
+		assert.equal(receipt.vatableSales, 100)
+		assert.equal(receipt.outputVat, 12)
+		assert.equal(receipt.vatExemptSales, 50)
+		assert.equal(receipt.vatZeroRatedSales, 30)
+		assert.equal(receipt.totalAmountDue, 192)
+		const totals = page.nodes().find(node => node.props["data-testid"] === "sales-invoice-totals")
+		assert.match(
+			text(totals),
+			/VATable Sales.*100\.00VAT Amount.*12\.00VAT Exempt Sales.*50\.00Zero-Rated Sales.*30\.00/
+		)
+		await page.submit("Create & Post Invoice")
+		const saved = page.writes.find(write => write.kind === "create")
+		assert.ok(saved)
+		assert.deepEqual(
+			Array.from(saved.payload.lineItems, line => line.taxConfigId),
+			[1, 2, 3]
+		)
+		assert.ok(
+			saved.payload.lineItems.every(line => line.vatInclusive === (priceBasis === "inclusive"))
+		)
+	})
+}
+
+test("editing a mixed draft preserves its line taxes, supports deliberate bulk changes, and saves the mixed breakdown", async () => {
+	const invoice = mixedVatInvoice()
+	const page = await mount({
+		series: salesSeries,
+		invoices: [invoice],
+		taxes: mixedVatTaxes,
+		customers: [{ id: "1", name: "Test buyer", status: "Active" }],
+		templateSettings: { sellerVatRegistrationType: "vat" },
+		onUpdate: async payload => ({ ...invoice, ...payload }),
+		onPost: async () => ({ ...invoice, postingStatus: "posted" }),
+	})
+	await page.edit()
+	await page.select("invoice-tax-treatment", "__per_line__")
+	assert.deepEqual(
+		Array.from(page.draft().lineItems, line => line.taxConfigId),
+		["1", "2", "3"]
+	)
+	await page.select("invoice-tax-treatment", "1")
+	assert.deepEqual(
+		Array.from(page.draft().lineItems, line => line.taxConfigId),
+		["1", "1", "1"]
+	)
+	await page.select("invoice-line-1-tax-treatment", "2")
+	await page.select("invoice-line-2-tax-treatment", "3")
+	page.input("invoice-line-0-quantity", "2")
+	assert.equal(page.draft().taxConfigId, "")
+	assert.equal(page.preview().props.receipt.vatableSales, 200)
+	assert.equal(page.preview().props.receipt.outputVat, 24)
+	assert.equal(page.preview().props.receipt.vatExemptSales, 50)
+	assert.equal(page.preview().props.receipt.vatZeroRatedSales, 30)
+	assert.equal(page.preview().props.receipt.totalAmountDue, 304)
+	await page.submit("Save & Post")
+	const saved = page.writes.find(write => write.kind === "update")
+	assert.ok(saved)
+	assert.deepEqual(
+		Array.from(saved.payload.lineItems, line => line.taxConfigId),
+		[1, 2, 3]
+	)
+	assert.equal(saved.payload.id, invoice.id)
+})
+
+test("a saved mixed invoice shows stored VAT buckets even after current tax rates change", async () => {
+	const invoice = mixedVatInvoice({ status: "posted", postingStatus: "posted" })
+	const page = await mount({
+		invoices: [invoice],
+		taxes: mixedVatTaxes.map(tax => (tax.id === "1" ? { ...tax, rate: "0.15" } : tax)),
+		templateSettings: { sellerVatRegistrationType: "vat" },
+	})
+	const view = page.nodes().find(node => node.type === "Button" && text(node).trim() === "View")
+	assert.ok(view)
+	view.props.onClick()
+	page.render()
+	await page.flush()
+	const summary = page
+		.nodes()
+		.find(node => node.props["data-testid"] === "saved-invoice-vat-breakdown")
+	assert.ok(summary)
+	assert.deepEqual(
+		nodes(summary)
+			.filter(node => node.type === "dt")
+			.map(text),
+		["VATable Sales", "VAT Amount", "VAT Exempt Sales", "Zero-Rated Sales"]
+	)
+	assert.deepEqual(
+		nodes(summary)
+			.filter(node => node.type === "dd")
+			.map(text),
+		["₱100.00", "₱12.00", "₱50.00", "₱30.00"]
+	)
+	assert.equal(page.writes.length, 0)
+})
+
+test("per-line choices for a NON-VAT seller exclude VATable and zero-rated treatments", async () => {
+	const page = await mount({
+		series: salesSeries,
+		templateSettings: { sellerVatRegistrationType: "non_vat" },
+		taxes: [
+			...mixedVatTaxes,
+			{ id: "4", code: "NONVAT", name: "Non-VAT", taxType: "non_vat", rate: "0" },
+		],
+	})
+	await page.create()
+	const select = page
+		.nodes()
+		.find(
+			node =>
+				node.type === "Select" &&
+				nodes(node.props.children).some(child => child.props.id === "invoice-line-0-tax-treatment")
+		)
+	assert.ok(select)
+	assert.deepEqual(
+		nodes(select)
+			.filter(node => node.type === "SelectItem")
+			.map(node => node.props.value),
+		["2", "4"]
+	)
+	await page.select("invoice-line-0-tax-treatment", "2")
+	assert.equal(page.preview().props.receipt.outputVat, 0)
+	assert.equal(page.writes.length, 0)
+})
+
+const dualExemptionTaxes = [
+	...mixedVatTaxes,
+	{ id: "4", code: "NONVAT", name: "Percentage-tax sales", taxType: "non_vat", rate: "0" },
+	{ id: "5", code: "OUT", name: "Out of scope", taxType: "out_of_scope", rate: "0" },
+]
+
+for (const [sellerVatRegistrationType, taxIds, expected] of [
+	["non_vat", ["2"], true],
+	["non_vat", ["5"], true],
+	["non_vat", ["2", "5"], true],
+	["non_vat", ["4"], false],
+	["non_vat", ["2", "4"], false],
+	["vat", ["2"], false],
+	["vat", ["3"], false],
+	["unconfigured", ["2"], false],
+]) {
+	test(`draft dual-tax exemption is ${expected} for ${sellerVatRegistrationType} seller with explicit treatments ${taxIds.join("/")}`, async () => {
+		const page = await mount({
+			series: salesSeries,
+			taxes: dualExemptionTaxes,
+			templateSettings: { sellerVatRegistrationType },
+		})
+		await page.create()
+		await page.select("invoice-tax-treatment", "__per_line__")
+		for (let index = 0; index < taxIds.length; index++) {
+			if (index > 0) {
+				page
+					.nodes()
+					.find(node => node.type === "Button" && text(node) === "Add line item")
+					.props.onClick()
+				page.render()
+				await page.flush()
+			}
+			page.input(`invoice-line-${index}-unit-price`, "100.00")
+			await page.select(`invoice-line-${index}-tax-treatment`, taxIds[index])
+		}
+		const receipt = page.preview().props.receipt
+		assert.equal(receipt.vatAndPercentageTaxExempt, expected)
+		assert.equal(receipt.sellerVatRegistrationType, sellerVatRegistrationType)
+		assert.equal(receipt.outputVat, 0)
+		assert.equal(page.writes.length, 0)
+	})
+}
+
+test("a missing line tax choice never becomes dual-tax exempt through the NON-VAT calculator fallback", async () => {
+	const page = await mount({
+		series: salesSeries,
+		taxes: dualExemptionTaxes,
+		templateSettings: { sellerVatRegistrationType: "non_vat" },
+	})
+	await page.create()
+	page.input("invoice-line-0-unit-price", "100.00")
+	await page.select("invoice-tax-treatment", "2")
+	assert.equal(page.preview().props.receipt.vatAndPercentageTaxExempt, true)
+	await page.select("invoice-line-0-tax-treatment", "missing-tax")
+	const receipt = page.preview().props.receipt
+	assert.equal(receipt.calculationComplete, true)
+	assert.equal(receipt.outputVat, 0)
+	assert.equal(receipt.vatAndPercentageTaxExempt, false)
+	assert.equal(page.writes.length, 0)
+})
+
+test("changing an exempt draft to percentage-tax sales clears its dual-tax exemption flag", async () => {
+	const page = await mount({
+		series: salesSeries,
+		taxes: dualExemptionTaxes,
+		templateSettings: { sellerVatRegistrationType: "non_vat" },
+	})
+	await page.create()
+	page.input("invoice-line-0-unit-price", "100.00")
+	await page.select("invoice-tax-treatment", "2")
+	assert.equal(page.preview().props.receipt.vatAndPercentageTaxExempt, true)
+	await page.select("invoice-tax-treatment", "4")
+	assert.equal(page.preview().props.receipt.vatAndPercentageTaxExempt, false)
+	assert.equal(page.preview().props.receipt.nonVatSales, 100)
+	await page.select("invoice-tax-treatment", "2")
+	assert.equal(page.preview().props.receipt.vatAndPercentageTaxExempt, true)
+	page.input("invoice-line-0-quantity", "")
+	assert.equal(page.preview(), undefined)
+	assert.ok(page.nodes().some(node => node.props["data-testid"] === "invoice-pending-preview"))
+	assert.equal(page.writes.length, 0)
+})
+
+test("a new NON-VAT invoice shows SSPT before Exempt Sales and submits mixed line classifications without charging tax", async () => {
+	const page = await mount({
+		series: salesSeries,
+		taxes: dualExemptionTaxes,
+		customers: [directoryCustomerA],
+		templateSettings: { sellerVatRegistrationType: "non_vat" },
+		onCreate: async payload => ({ ...mixedVatInvoice(), ...payload, postingStatus: "posted" }),
+	})
+	await page.create()
+	await page.select("invoice-tax-treatment", "__per_line__")
+	page.input("invoice-customer-name", directoryCustomerA.name)
+	for (const [index, taxId, amount] of [
+		[0, "4", "100.00"],
+		[1, "2", "50.00"],
+		[2, "5", "25.00"],
+	]) {
+		if (index > 0) {
+			page
+				.nodes()
+				.find(node => node.type === "Button" && text(node) === "Add line item")
+				.props.onClick()
+			page.render()
+			await page.flush()
+		}
+		page.input(`invoice-line-${index}-articles`, `NON-VAT classified line ${index + 1}`)
+		page.input(`invoice-line-${index}-unit-price`, amount)
+		await page.select(`invoice-line-${index}-tax-treatment`, taxId)
+	}
+	const receipt = page.preview().props.receipt
+	assert.equal(receipt.nonVatSales, 100)
+	assert.equal(receipt.exemptSales, 75)
+	assert.equal(receipt.outputVat, 0)
+	assert.equal(receipt.netAmount, 175)
+	assert.equal(receipt.totalAmountDue, 175)
+	assert.equal(receipt.vatAndPercentageTaxExempt, false)
+	const totals = page.nodes().find(node => node.props["data-testid"] === "sales-invoice-totals")
+	assert.match(
+		text(totals),
+		/Sales Subject to Percentage Tax \(SSPT\).*100\.00Exempt Sales.*75\.00/
+	)
+	assert.doesNotMatch(text(totals), /VATable Sales|VAT Amount|VAT Exempt Sales|Zero-Rated Sales/)
+	await page.submit("Create & Post Invoice")
+	const saved = page.writes.find(write => write.kind === "create")
+	assert.ok(saved)
+	assert.deepEqual(
+		Array.from(saved.payload.lineItems, line => line.taxConfigId),
+		[4, 2, 5]
+	)
+	assert.ok(saved.payload.lineItems.every(line => line.vatInclusive === false))
+})
+
+function savedNonVatInvoice(lines, overrides = {}) {
+	const total = lines.reduce((sum, line) => sum + Number(line.netAmount ?? "0"), 0).toFixed(2)
+	return mixedVatInvoice({
+		sellerVatRegistrationType: "non_vat",
+		grossAmount: total,
+		vatableAmount: "0.00",
+		outputVatAmount: "0.00",
+		vatExemptAmount: total,
+		zeroRatedAmount: "0.00",
+		netAmount: total,
+		totalAmountDue: total,
+		balanceDue: total,
+		lineItems: lines.map((line, index) => ({
+			...numberedInvoice.lineItems[0],
+			id: index + 1,
+			taxConfigId: index + 1,
+			unitPrice: line.netAmount ?? "100.00",
+			vatInclusive: false,
+			vatAmount: "0.00",
+			...line,
+		})),
+		...overrides,
+	})
+}
+
+async function openSavedInvoice(page) {
+	const view = page.nodes().find(node => node.type === "Button" && text(node).trim() === "View")
+	assert.ok(view)
+	view.props.onClick()
+	page.render()
+	await page.flush()
+	return page.nodes().find(node => node.props["data-testid"] === "saved-invoice-non-vat-breakdown")
+}
+
+test("saved NON-VAT SSPT and exempt totals use recorded net line amounts despite changed company tax setup", async () => {
+	const invoice = savedNonVatInvoice(
+		[
+			{ taxType: "non_vat", unitPrice: "120.00", discountAmount: "20.00", netAmount: "100.00" },
+			{ taxType: "vat_exempt", unitPrice: "50.00", netAmount: "50.00" },
+		],
+		{ withholdingTax: "10.00", totalAmountDue: "140.00" }
+	)
+	const page = await mount({
+		invoices: [invoice],
+		taxes: [
+			{
+				id: "1",
+				code: "VAT12",
+				name: "Changed VAT configuration",
+				taxType: "vatable",
+				rate: "0.12",
+			},
+		],
+		templateSettings: { sellerVatRegistrationType: "vat" },
+	})
+	const summary = await openSavedInvoice(page)
+	assert.ok(summary)
+	assert.deepEqual(
+		nodes(summary)
+			.filter(node => node.type === "dt")
+			.map(text),
+		["Sales Subject to Percentage Tax (SSPT)", "Exempt Sales"]
+	)
+	assert.deepEqual(
+		nodes(summary)
+			.filter(node => node.type === "dd")
+			.map(text),
+		["₱100.00", "₱50.00"]
+	)
+	assert.equal(
+		page.nodes().some(node => node.props["data-testid"] === "saved-invoice-vat-breakdown"),
+		false
+	)
+	assert.equal(page.writes.length, 0)
+})
+
+test("saved NON-VAT wholly exempt lines show a known zero SSPT amount and their separate exempt total", async () => {
+	const page = await mount({
+		invoices: [
+			savedNonVatInvoice([
+				{ taxType: "vat_exempt", netAmount: "50.00" },
+				{ taxType: "out_of_scope", netAmount: "25.00" },
+			]),
+		],
+		templateSettings: { sellerVatRegistrationType: "non_vat" },
+	})
+	const summary = await openSavedInvoice(page)
+	assert.ok(summary)
+	assert.deepEqual(
+		nodes(summary)
+			.filter(node => node.type === "dd")
+			.map(text),
+		["₱0.00", "₱75.00"]
+	)
+	assert.equal(page.writes.length, 0)
+})
+
+for (const invalidLine of [
+	{ taxType: null, netAmount: "100.00" },
+	{ netAmount: "100.00" },
+	{ taxType: "non_vat", netAmount: undefined },
+	{ taxType: "zero_rated", netAmount: "100.00" },
+	{ taxType: "vat_exempt", netAmount: "100.00", vatAmount: "1.00" },
+]) {
+	test(`saved NON-VAT unknown or conflicting source facts stay unconfirmed: ${JSON.stringify(invalidLine)}`, async () => {
+		const page = await mount({
+			invoices: [savedNonVatInvoice([invalidLine])],
+			taxes: dualExemptionTaxes,
+			templateSettings: { sellerVatRegistrationType: "non_vat" },
+		})
+		const summary = await openSavedInvoice(page)
+		assert.ok(summary)
+		assert.match(text(summary), /classification.*unconfirmed/i)
+		assert.equal(nodes(summary).filter(node => node.type === "dd").length, 0)
+		assert.equal(page.writes.length, 0)
+	})
+}
+
+test("a saved invoice with unknown seller registration does not borrow today's NON-VAT breakdown", async () => {
+	const page = await mount({
+		invoices: [
+			savedNonVatInvoice([{ taxType: "non_vat", netAmount: "100.00" }], {
+				sellerVatRegistrationType: null,
+			}),
+		],
+		templateSettings: { sellerVatRegistrationType: "non_vat" },
+	})
+	assert.equal(await openSavedInvoice(page), undefined)
+	assert.equal(
+		page.nodes().some(node => node.props["data-testid"] === "saved-invoice-vat-breakdown"),
+		false
+	)
+	assert.equal(page.writes.length, 0)
+})
+
+for (const sellerVatRegistrationType of ["vat", "non_vat"]) {
+	test(`a ${sellerVatRegistrationType} invoice keeps CWT separate from its discount and tax buckets when created`, async () => {
+		const taxId = sellerVatRegistrationType === "vat" ? "1" : "4"
+		const page = await mount({
+			series: salesSeries,
+			taxes: dualExemptionTaxes,
+			customers: [directoryCustomerA],
+			templateSettings: { sellerVatRegistrationType },
+			onCreate: async payload => ({ ...mixedVatInvoice(), ...payload, postingStatus: "posted" }),
+		})
+		await page.create()
+		await page.select("invoice-sales-type", "credit")
+		await page.select("invoice-tax-treatment", taxId)
+		page.input("invoice-customer-name", directoryCustomerA.name)
+		page.input("invoice-line-0-articles", "Discounted CWT test sale")
+		page.input("invoice-line-0-unit-price", "112.00")
+		page.input("invoice-line-0-discount", "11.20")
+		const before = page.preview().props.receipt
+		const unchanged = receipt => [
+			receipt.vatableSales,
+			receipt.vatExemptSales,
+			receipt.vatZeroRatedSales,
+			receipt.nonVatSales,
+			receipt.exemptSales,
+			receipt.outputVat,
+			receipt.discountAmount,
+			receipt.netAmount,
+		]
+		assert.equal(before.netAmount, 100.8)
+		page.input("invoice-withholding-tax", "5.00")
+		const after = page.preview().props.receipt
+		assert.deepEqual(unchanged(after), unchanged(before))
+		assert.equal(after.withholdingTax, 5)
+		assert.equal(after.totalAmountDue, 95.8)
+		const label = page
+			.nodes()
+			.find(node => node.type === "Label" && node.props.htmlFor === "invoice-withholding-tax")
+		assert.equal(text(label), "Less: Creditable Withholding Tax (CWT)")
+		await page.submit("Create & Post Invoice")
+		const saved = page.writes.find(write => write.kind === "create")
+		assert.ok(saved)
+		assert.equal(saved.payload.withholdingTax, "5.00")
+		assert.equal(saved.payload.lineItems[0].discountAmount, "11.20")
+		assert.equal(saved.payload.lineItems[0].taxConfigId, Number(taxId))
+	})
+
+	test(`saved ${sellerVatRegistrationType} invoice CWT is a separate recorded deduction and is not subtracted twice`, async () => {
+		const vat = sellerVatRegistrationType === "vat"
+		const invoice = mixedVatInvoice({
+			sellerVatRegistrationType,
+			grossAmount: "112.00",
+			discountAmount: "11.20",
+			vatableAmount: vat ? "90.00" : "0.00",
+			outputVatAmount: vat ? "10.80" : "0.00",
+			vatExemptAmount: vat ? "0.00" : "100.80",
+			zeroRatedAmount: "0.00",
+			netAmount: "100.80",
+			withholdingTax: "5.00",
+			totalAmountDue: "95.80",
+			lineItems: [
+				{
+					...numberedInvoice.lineItems[0],
+					taxType: vat ? "vatable" : "non_vat",
+					vatInclusive: vat,
+					unitPrice: "112.00",
+					discountAmount: "11.20",
+					netAmount: "100.80",
+					vatAmount: vat ? "10.80" : "0.00",
+				},
+			],
+		})
+		const page = await mount({
+			invoices: [invoice],
+			taxes: [
+				{ id: "1", code: "CHANGED", name: "Current tax changed", taxType: "vatable", rate: "0.30" },
+			],
+			templateSettings: { sellerVatRegistrationType: vat ? "non_vat" : "vat" },
+		})
+		await openSavedInvoice(page)
+		const summary = page
+			.nodes()
+			.find(node => node.props["data-testid"] === "saved-invoice-amount-summary")
+		assert.ok(summary)
+		assert.deepEqual(
+			nodes(summary)
+				.filter(node => node.type === "dt")
+				.map(text),
+			[
+				"Net Invoice Amount (before CWT)",
+				"Less: Creditable Withholding Tax (CWT)",
+				"Total Amount Due",
+			]
+		)
+		assert.deepEqual(
+			nodes(summary)
+				.filter(node => node.type === "dd")
+				.map(text),
+			["₱100.80", "₱5.00", "₱95.80"]
+		)
+		assert.equal(text(summary).split("Less: Creditable Withholding Tax (CWT)").length - 1, 1)
+		const buckets = page
+			.nodes()
+			.find(
+				node =>
+					node.props["data-testid"] ===
+					(vat ? "saved-invoice-vat-breakdown" : "saved-invoice-non-vat-breakdown")
+			)
+		assert.ok(buckets)
+		assert.deepEqual(
+			nodes(buckets)
+				.filter(node => node.type === "dd")
+				.map(text),
+			vat ? ["₱90.00", "₱10.80", "₱0.00", "₱0.00"] : ["₱100.80", "₱0.00"]
+		)
+		assert.equal(invoice.withholdingTax, "5.00")
+		assert.equal(invoice.totalAmountDue, "95.80")
+		assert.equal(page.writes.length, 0)
+	})
+}
+
+test("a saved invoice with missing CWT evidence shows Unconfirmed instead of inventing a zero deduction", async () => {
+	const page = await mount({
+		invoices: [
+			savedNonVatInvoice([{ taxType: "non_vat", netAmount: "100.00" }], {
+				withholdingTax: undefined,
+			}),
+		],
+	})
+	await openSavedInvoice(page)
+	const summary = page
+		.nodes()
+		.find(node => node.props["data-testid"] === "saved-invoice-amount-summary")
+	assert.ok(summary)
+	assert.deepEqual(
+		nodes(summary)
+			.filter(node => node.type === "dd")
+			.map(text),
+		["₱100.00", "Unconfirmed", "₱100.00"]
+	)
+	assert.equal(page.writes.length, 0)
+})
+
+const beneficiaryIdCases = [
+	["senior_citizen", "OSCA or SC ID No."],
+	["pwd", "PWD ID No."],
+	["national_athlete_coach", "Philippine National Sports Team (PNSTM) Identification Card No."],
+	["solo_parent", "Solo Parent Identification Card No."],
+	["medal_of_valor_awardee", "MOV ID No."],
+	["medal_of_valor_dependent", "MOV Dependent ID No."],
+]
+
+async function setPwdDiscount(page, checked) {
+	const checkbox = page.nodes().find(node => node.props.id === "invoice-discount-enabled")
+	assert.ok(checkbox)
+	checkbox.props.onChange({ target: { checked } })
+	page.render()
+	await page.flush()
+}
+
+async function prepareBeneficiaryInvoice(options = {}) {
+	const page = await mount({
+		series: salesSeries,
+		items: [statutoryItem(["sc_pwd_20"])],
+		taxes: mixedVatTaxes,
+		customers: [directoryCustomerA],
+		templateSettings: { sellerVatRegistrationType: "vat" },
+		onCreate: async payload => ({ ...mixedVatInvoice(), ...payload, postingStatus: "posted" }),
+		...options,
+	})
+	await page.create()
+	await page.select("invoice-sales-type", "credit")
+	await page.select("invoice-tax-treatment", "1")
+	page.input("invoice-customer-name", directoryCustomerA.name)
+	page.input("invoice-line-0-articles", "Beneficiary identification test sale")
+	page.input("invoice-line-0-unit-price", "112.00")
+	page.input("invoice-line-0-discount", "11.20")
+	page.input("invoice-withholding-tax", "5.00")
+	return page
+}
+
+function receiptAmountSnapshot(receipt) {
+	return [
+		receipt.taxTreatment,
+		receipt.outputVat,
+		receipt.vatableSales,
+		receipt.vatExemptSales,
+		receipt.vatZeroRatedSales,
+		receipt.discountAmount,
+		receipt.statutoryDiscountAmount,
+		receipt.netAmount,
+		receipt.withholdingTax,
+		receipt.totalAmountDue,
+	]
+}
+
+for (const [type, label] of beneficiaryIdCases) {
+	test(`a ${type} identification is captured and saved without enabling a statutory discount or changing VAT`, async () => {
+		const page = await prepareBeneficiaryInvoice()
+		const before = receiptAmountSnapshot(page.preview().props.receipt)
+		await page.select("invoice-beneficiary-id-type", type)
+		page.input("invoice-beneficiary-id-number", "  0007-A/09  ")
+		const receipt = page.preview().props.receipt
+		assert.equal(receipt.beneficiaryIdType, type)
+		assert.equal(receipt.beneficiaryIdNo, "0007-A/09")
+		assert.deepEqual(receiptAmountSnapshot(receipt), before)
+		assert.equal(page.draft().discountEnabled, false)
+		assert.equal(page.draft().oscaPwdIdNo, "")
+		assert.equal(page.draft().lineItems[0].taxConfigId, "1")
+		assert.equal(
+			page.nodes().find(node => node.props["data-testid"] === "draft-invoice-discount-breakdown"),
+			undefined
+		)
+		assert.equal(
+			text(
+				page
+					.nodes()
+					.find(
+						node => node.type === "Label" && node.props.htmlFor === "invoice-beneficiary-id-number"
+					)
+			),
+			label
+		)
+		await page.submit("Create & Post Invoice")
+		const saved = page.writes.find(write => write.kind === "create")
+		assert.ok(saved)
+		assert.equal(saved.payload.beneficiaryIdType, type)
+		assert.equal(saved.payload.beneficiaryIdNo, "0007-A/09")
+		assert.equal(saved.payload.oscaPwdIdNo, undefined)
+		assert.equal(saved.payload.scPwdDiscount, "0.00")
+		assert.equal(saved.payload.lineItems[0].taxConfigId, 1)
+		assert.equal(saved.payload.lineItems[0].discountAmount, "11.20")
+		assert.equal(saved.payload.withholdingTax, "5.00")
+	})
+
+	test(`saved ${type} identification retains its recorded category when viewed and reopened without enabling PWD mode`, async () => {
+		const invoice = mixedVatInvoice({ beneficiaryIdType: type, beneficiaryIdNo: "0007-A/09" })
+		const page = await mount({
+			series: salesSeries,
+			invoices: [invoice],
+			taxes: mixedVatTaxes,
+			templateSettings: { sellerVatRegistrationType: "vat" },
+		})
+		await openSavedInvoice(page)
+		const saved = page
+			.nodes()
+			.find(node => node.props["data-testid"] === "saved-invoice-beneficiary-identification")
+		assert.ok(saved)
+		assert.match(text(saved), new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+		assert.deepEqual(
+			nodes(saved)
+				.filter(node => node.type === "dd")
+				.map(text),
+			["0007-A/09"]
+		)
+		assert.doesNotMatch(text(saved), /type not recorded/)
+		await page.edit()
+		assert.equal(page.draft().beneficiaryIdType, type)
+		assert.equal(page.draft().beneficiaryIdNo, "0007-A/09")
+		assert.equal(page.draft().discountEnabled, false)
+		assert.equal(page.preview().props.receipt.beneficiaryIdType, type)
+		assert.equal(page.preview().props.receipt.beneficiaryIdNo, "0007-A/09")
+		assert.equal(page.preview().props.receipt.netAmount, 192)
+		assert.equal(page.preview().props.receipt.statutoryDiscountAmount, 0)
+		assert.equal(page.writes.length, 0)
+	})
+}
+
+for (const [type] of beneficiaryIdCases.filter(
+	([type]) => !["senior_citizen", "pwd"].includes(type)
+)) {
+	test(`${type} identification cannot accidentally activate the PWD benefit calculation`, async () => {
+		const page = await prepareBeneficiaryInvoice()
+		await page.select("invoice-beneficiary-id-type", type)
+		page.input("invoice-beneficiary-id-number", "BENEFICIARY-001")
+		const before = receiptAmountSnapshot(page.preview().props.receipt)
+		await setPwdDiscount(page, true)
+		assert.equal(page.draft().discountEnabled, false)
+		assert.equal(page.draft().beneficiaryIdType, type)
+		assert.equal(page.draft().beneficiaryIdNo, "BENEFICIARY-001")
+		assert.deepEqual(receiptAmountSnapshot(page.preview().props.receipt), before)
+		assert.equal(page.draft().benefitMode, "apply")
+		assert.match(page.text(), /not covered by this beneficiary/)
+		assert.equal(page.preview().props.receipt.statutoryDiscountBreakdown.length, 0)
+		assert.equal(page.writes.length, 0)
+	})
+}
+
+test("a beneficiary identification category without its number is rejected before invoice creation", async () => {
+	const page = await prepareBeneficiaryInvoice()
+	await page.select("invoice-beneficiary-id-type", "solo_parent")
+	page.input("invoice-beneficiary-id-number", "   ")
+	await page.submit("Create & Post Invoice")
+	assert.match(
+		page.text(),
+		/Select the beneficiary identification type and enter its ID number, or clear both/
+	)
+	assert.equal(page.writes.length, 0)
+})
+
+test("clearing a saved beneficiary identification sends an explicit null pair and preserves monetary details", async () => {
+	const invoice = mixedVatInvoice({
+		customerId: 41,
+		customerName: directoryCustomerA.name,
+		customerTin: directoryCustomerA.tin,
+		customerAddress: directoryCustomerA.address,
+		beneficiaryIdType: "solo_parent",
+		beneficiaryIdNo: "SP-001",
+	})
+	const page = await mount({
+		series: salesSeries,
+		invoices: [invoice],
+		taxes: mixedVatTaxes,
+		customers: [directoryCustomerA],
+		templateSettings: { sellerVatRegistrationType: "vat" },
+		onUpdate: async payload => Object.assign(invoice, payload),
+		onPost: async () => Object.assign(invoice, { postingStatus: "posted" }),
+	})
+	await page.edit()
+	const before = receiptAmountSnapshot(page.preview().props.receipt)
+	await page.select("invoice-beneficiary-id-type", "__none__")
+	assert.equal(page.draft().beneficiaryIdNo, "")
+	assert.deepEqual(receiptAmountSnapshot(page.preview().props.receipt), before)
+	await page.submit("Save & Post")
+	const saved = page.writes.find(write => write.kind === "update")
+	assert.ok(saved)
+	assert.equal(saved.payload.beneficiaryIdType, null)
+	assert.equal(saved.payload.beneficiaryIdNo, null)
+	assert.equal(saved.payload.scPwdDiscount, "0.00")
+	assert.deepEqual(
+		Array.from(saved.payload.lineItems, line => line.taxConfigId),
+		[1, 2, 3]
+	)
+})
+
+test("a legacy OSCA/SC/PWD ID stays untyped in saved details and retains its existing discount mode when reopened", async () => {
+	const page = await mount({
+		series: salesSeries,
+		invoices: [mixedVatInvoice({ oscaPwdIdNo: "LEGACY-0009" })],
+		taxes: mixedVatTaxes,
+		templateSettings: { sellerVatRegistrationType: "vat" },
+	})
+	await openSavedInvoice(page)
+	const saved = page
+		.nodes()
+		.find(node => node.props["data-testid"] === "saved-invoice-beneficiary-identification")
+	assert.ok(saved)
+	assert.deepEqual(
+		nodes(saved)
+			.filter(node => node.type === "dt")
+			.map(text),
+		["OSCA / SC / PWD ID No. (type not recorded)"]
+	)
+	assert.deepEqual(
+		nodes(saved)
+			.filter(node => node.type === "dd")
+			.map(text),
+		["LEGACY-0009"]
+	)
+	await page.edit()
+	assert.equal(page.draft().beneficiaryIdType, "")
+	assert.equal(page.draft().beneficiaryIdNo, "")
+	assert.equal(page.draft().discountEnabled, true)
+	assert.equal(page.draft().discountCardNumber, "LEGACY-0009")
+	assert.equal(page.draft().oscaPwdIdNo, "LEGACY-0009")
+	assert.match(page.text(), /OSCA \/ SC \/ PWD ID No\. \(type not recorded\): LEGACY-0009/)
+	assert.equal(page.writes.length, 0)
+})
+
+test("verified PWD benefits preserve the typed ID and never populate a separate legacy automatic-discount identity", async () => {
+	const page = await prepareBeneficiaryInvoice()
+	await page.select("invoice-beneficiary-id-type", "pwd")
+	page.input("invoice-beneficiary-id-number", "000-PWD-08")
+	const before = receiptAmountSnapshot(page.preview().props.receipt)
+	await verifyStatutoryContext(page)
+	assert.equal(page.draft().beneficiaryIdType, "pwd")
+	assert.equal(page.draft().beneficiaryIdNo, "000-PWD-08")
+	assert.equal(page.draft().oscaPwdIdNo, "")
+	assert.equal(page.preview().props.receipt.statutoryDiscountAmount, 20)
+	await setPwdDiscount(page, false)
+	assert.deepEqual(receiptAmountSnapshot(page.preview().props.receipt), before)
+	await page.submit("Create & Post Invoice")
+	const saved = page.writes.find(write => write.kind === "create")
+	assert.equal(saved.payload.beneficiaryIdType, "pwd")
+	assert.equal(saved.payload.beneficiaryIdNo, "000-PWD-08")
+	assert.equal(saved.payload.oscaPwdIdNo, undefined)
+	assert.equal(saved.payload.scPwdDiscount, "0.00")
+})
+
+test("existing SC identification remains SC when verified item benefits are requested", async () => {
+	const page = await prepareBeneficiaryInvoice()
+	await page.select("invoice-beneficiary-id-type", "senior_citizen")
+	page.input("invoice-beneficiary-id-number", "  SC-0007  ")
+	await verifyStatutoryContext(page)
+	await page.submit("Create & Post Invoice")
+	const saved = page.writes.find(write => write.kind === "create")
+	assert.ok(saved)
+	assert.equal(saved.payload.beneficiaryIdType, "senior_citizen")
+	assert.equal(saved.payload.beneficiaryIdNo, "SC-0007")
+	assert.equal(saved.payload.oscaPwdIdNo, undefined)
+	assert.equal(saved.payload.scPwdDiscount, "20.00")
+	assert.equal(saved.payload.statutoryBenefitVerification.identityVerified, true)
+})
+
+test("a conflicting saved typed ID and legacy discount ID must be reconciled before saving", async () => {
+	const page = await mount({
+		series: salesSeries,
+		invoices: [
+			mixedVatInvoice({
+				customerId: 41,
+				customerName: directoryCustomerA.name,
+				customerTin: directoryCustomerA.tin,
+				customerAddress: directoryCustomerA.address,
+				beneficiaryIdType: "pwd",
+				beneficiaryIdNo: "PWD-001",
+				oscaPwdIdNo: "PWD-002",
+				lineItems: [
+					{
+						...numberedInvoice.lineItems[0],
+						taxConfigId: 2,
+						taxType: "vat_exempt",
+						vatInclusive: false,
+					},
+				],
+			}),
+		],
+		taxes: mixedVatTaxes,
+		customers: [directoryCustomerA],
+		templateSettings: { sellerVatRegistrationType: "vat" },
+	})
+	await page.edit()
+	await page.submit("Save & Post")
+	assert.match(page.text(), /beneficiary ID number must match the SC\/PWD discount ID number/)
+	assert.equal(page.writes.length, 0)
+})
+
+test("a new invoice resets the previous draft beneficiary and discount identity", async () => {
+	const page = await mount({
+		series: salesSeries,
+		invoices: [
+			mixedVatInvoice({
+				beneficiaryIdType: "pwd",
+				beneficiaryIdNo: "PWD-001",
+				oscaPwdIdNo: "PWD-001",
+			}),
+		],
+		taxes: mixedVatTaxes,
+		templateSettings: { sellerVatRegistrationType: "vat" },
+	})
+	await page.edit()
+	await page.close()
+	await page.create()
+	assert.equal(page.draft().beneficiaryIdType, "")
+	assert.equal(page.draft().beneficiaryIdNo, "")
+	assert.equal(page.draft().discountEnabled, false)
+	assert.equal(page.draft().discountCardNumber, "")
+	assert.equal(page.draft().oscaPwdIdNo, "")
+	assert.equal(page.preview().props.receipt.beneficiaryIdType, null)
+	assert.equal(page.preview().props.receipt.beneficiaryIdNo, null)
+	assert.equal(page.writes.length, 0)
+})
+
+test("saved per-beneficiary discount IDs remain independently labeled instead of replacing the invoice header identity", async () => {
+	const invoice = mixedVatInvoice({
+		beneficiaryIdType: "solo_parent",
+		beneficiaryIdNo: "SP-HEADER",
+	})
+	const page = await mount({
+		invoices: [invoice],
+		invoicePreview: {
+			invoiceNo: invoice.invoiceNo,
+			beneficiaryIdType: "solo_parent",
+			beneficiaryIdNo: "SP-HEADER",
+			sellerVatRegistrationType: "vat",
+			lineItems: invoice.lineItems,
+			payments: [],
+			summary: {
+				grandTotal: "192.00",
+				balanceDue: "192.00",
+				subtotal: "192.00",
+				discountTotal: "0.00",
+			},
+			discountDetails: [
+				{
+					discountType: "senior_citizen",
+					beneficiaryName: "First beneficiary",
+					beneficiaryIdNo: "SC-0001",
+				},
+				{ discountType: "pwd", beneficiaryName: "Second beneficiary", beneficiaryIdNo: "PWD-0002" },
+				{
+					discountType: "unknown_legacy",
+					beneficiaryName: "Third beneficiary",
+					beneficiaryIdNo: "OLD-0003",
+				},
+			],
+		},
+	})
+	await openSavedInvoice(page)
+	const saved = page
+		.nodes()
+		.find(node => node.props["data-testid"] === "saved-invoice-beneficiary-identification")
+	assert.ok(saved)
+	assert.match(text(saved), /Solo Parent Identification Card No\.SP-HEADER/)
+	const beneficiaries = nodes(saved).filter(
+		node => node.props["data-testid"] === "saved-discount-beneficiary-identification"
+	)
+	assert.deepEqual(beneficiaries.map(text), [
+		"First beneficiaryOSCA or SC ID No.SC-0001",
+		"Second beneficiaryPWD ID No.PWD-0002",
+		"Third beneficiaryBeneficiary ID No. (type not recorded)OLD-0003",
+	])
+	assert.equal(invoice.beneficiaryIdNo, "SP-HEADER")
+	assert.equal(page.writes.length, 0)
+})
+
+function discountBreakdown(page, saved = false) {
+	return page
+		.nodes()
+		.find(
+			node =>
+				node.props["data-testid"] === `${saved ? "saved" : "draft"}-invoice-discount-breakdown`
+		)
+}
+
+function discountBreakdownValues(section, kind) {
+	return nodes(section)
+		.filter(node => node.props["data-breakdown-kind"] === kind)
+		.map(node =>
+			nodes(node)
+				.filter(child => child.type === "dd")
+				.map(text)
+		)
+}
+
+for (const [price, base, discount, removedVat, due] of [
+	["120.00", "107.14", "21.43", "12.86", 85.71],
+	["200.00", "178.57", "35.71", "21.43", 142.86],
+	["800.00", "714.29", "142.86", "85.71", 571.43],
+]) {
+	test(`the explicit PWD discount details show the verified 20% discount and 12% VAT exemption for a ${price} inclusive line`, async () => {
+		const page = await prepareBeneficiaryInvoice()
+		page.input("invoice-line-0-unit-price", price)
+		page.input("invoice-withholding-tax", "0.00")
+		await verifyStatutoryContext(page)
+		const receipt = page.preview().props.receipt
+		assert.deepEqual(
+			Array.from(receipt.statutoryDiscountBreakdown, row => ({
+				lineNo: row.lineNo,
+				description: row.description,
+				discountRate: row.discountRate,
+				discountBase: row.discountBase,
+				discountAmount: row.discountAmount,
+				vatExemptionRate: row.vatExemptionRate,
+				vatExemptionAmount: row.vatExemptionAmount,
+			})),
+			[
+				{
+					lineNo: 1,
+					description: "Beneficiary identification test sale",
+					discountRate: "0.2",
+					discountBase: base,
+					discountAmount: discount,
+					vatExemptionRate: "0.12",
+					vatExemptionAmount: removedVat,
+				},
+			]
+		)
+		assert.equal(receipt.totalAmountDue, due)
+		assert.equal(
+			receipt.discountDetails,
+			undefined,
+			"automatic details do not fabricate separate module discounts"
+		)
+		const breakdown = discountBreakdown(page)
+		assert.ok(breakdown)
+		assert.deepEqual(discountBreakdownValues(breakdown, "statutory"), [
+			[`₱${base}`, "20%", `₱${discount}`, "12%", `₱${removedVat}`],
+		])
+		page.input("invoice-discount-card-name", "Verified beneficiary")
+		page.input("invoice-discount-card-address", "Verified address")
+		await page.submit("Create & Post Invoice")
+		const saved = page.writes.find(write => write.kind === "create")
+		assert.ok(saved)
+		assert.equal(saved.payload.lineItems[0].vatExemptionRate, undefined)
+		assert.equal(saved.payload.lineItems[0].taxConfigId, 1)
+		assert.equal(saved.payload.statutoryBenefitVerification.identityVerified, true)
+		assert.equal(
+			Object.hasOwn(saved.payload, "statutoryDiscountBreakdown"),
+			false,
+			"the server records the breakdown from verified source inputs"
+		)
+	})
+}
+
+test("NON-VAT PWD discount details show their amount with no invented 12% VAT exemption", async () => {
+	const page = await mount({
+		series: salesSeries,
+		taxes: dualExemptionTaxes,
+		items: [statutoryItem(["sc_pwd_20"])],
+		templateSettings: { sellerVatRegistrationType: "non_vat" },
+	})
+	await page.create()
+	await page.select("invoice-tax-treatment", "4")
+	page.input("invoice-line-0-unit-price", "100.00")
+	await verifyStatutoryContext(page)
+	const receipt = page.preview().props.receipt
+	assert.equal(receipt.totalAmountDue, 80)
+	assert.equal(receipt.statutoryDiscountBreakdown[0].vatExemptionRate, "0")
+	assert.equal(receipt.statutoryDiscountBreakdown[0].vatExemptionAmount, "0.00")
+	const breakdown = discountBreakdown(page)
+	assert.deepEqual(discountBreakdownValues(breakdown, "statutory"), [
+		["₱100.00", "20%", "₱20.00", "Not applicable", "₱0.00"],
+	])
+	assert.doesNotMatch(text(breakdown), /12%/)
+	assert.equal(page.writes.length, 0)
+})
+
+test("VAT-exclusive verified benefits record the actual original VAT forgone separately", async () => {
+	const page = await prepareBeneficiaryInvoice()
+	await page.select("invoice-price-basis", "exclusive")
+	page.input("invoice-withholding-tax", "0.00")
+	await verifyStatutoryContext(page)
+	assert.equal(page.preview().props.receipt.totalAmountDue, 89.6)
+	assert.deepEqual(discountBreakdownValues(discountBreakdown(page), "statutory"), [
+		["₱112.00", "20%", "₱22.40", "12%", "₱13.44"],
+	])
+	assert.equal(page.preview().props.receipt.statutoryDiscountBreakdown[0].vatExemptionRate, "0.12")
+	assert.equal(page.writes.length, 0)
+})
+
+test("incomplete statutory source facts leave the draft discount breakdown pending without guessed rates or amounts", async () => {
+	const page = await prepareBeneficiaryInvoice({ taxes: [] })
+	await verifyStatutoryContext(page)
+	const breakdown = discountBreakdown(page)
+	assert.ok(breakdown)
+	assert.match(text(breakdown), /verify the original VAT treatment/)
+	assert.deepEqual(discountBreakdownValues(breakdown, "statutory"), [])
+	assert.doesNotMatch(text(breakdown), /12%|20%|₱/)
+	assert.equal(page.writes.length, 0)
+})
+
+function savedAutomaticDiscountInvoice(overrides = {}) {
+	return mixedVatInvoice({
+		customerId: 41,
+		customerName: directoryCustomerA.name,
+		customerTin: directoryCustomerA.tin,
+		customerAddress: directoryCustomerA.address,
+		beneficiaryIdType: "pwd",
+		beneficiaryIdNo: "PWD-SAVED",
+		oscaPwdIdNo: "PWD-SAVED",
+		discountBeneficiaryName: "Recorded beneficiary",
+		discountBeneficiaryAddress: "Recorded address",
+		grossAmount: "112.00",
+		discountAmount: "32.00",
+		scPwdDiscount: "20.00",
+		withholdingTax: "0.00",
+		vatableAmount: "0.00",
+		outputVatAmount: "0.00",
+		vatExemptAmount: "80.00",
+		zeroRatedAmount: "0.00",
+		netAmount: "80.00",
+		totalAmountDue: "80.00",
+		balanceDue: "80.00",
+		lineItems: [
+			{
+				...numberedInvoice.lineItems[0],
+				description: "Saved eligible line",
+				taxConfigId: 2,
+				taxType: "vat_exempt",
+				unitPrice: "112.00",
+				discountAmount: "32.00",
+				netAmount: "80.00",
+				vatAmount: "0.00",
+			},
+		],
+		statutoryDiscountBreakdown: [
+			{
+				lineNo: 1,
+				description: "Saved eligible line",
+				discountRate: "0.2000",
+				discountBase: "100.00",
+				discountAmount: "20.00",
+				vatExemptionRate: "0.120000",
+				vatExemptionAmount: "12.00",
+			},
+		],
+		...overrides,
+	})
+}
+
+function invoicePreviewData(invoice, overrides = {}) {
+	return {
+		invoiceNo: invoice.invoiceNo,
+		sellerVatRegistrationType: invoice.sellerVatRegistrationType,
+		beneficiaryIdType: invoice.beneficiaryIdType,
+		beneficiaryIdNo: invoice.beneficiaryIdNo,
+		oscaPwdIdNo: invoice.oscaPwdIdNo,
+		statutoryDiscountBreakdown: invoice.statutoryDiscountBreakdown,
+		lineItems: invoice.lineItems,
+		payments: [],
+		summary: {
+			grandTotal: invoice.netAmount,
+			balanceDue: invoice.balanceDue,
+			subtotal: invoice.grossAmount,
+			discountTotal: invoice.discountAmount,
+			scPwdDiscount: invoice.scPwdDiscount,
+		},
+		...overrides,
+	}
+}
+
+test("saved automatic discount detail uses stored source rates and amounts despite changed current tax settings", async () => {
+	const invoice = savedAutomaticDiscountInvoice()
+	const page = await mount({
+		invoices: [invoice],
+		taxes: [
+			{ id: "1", code: "CHANGED", name: "Current VAT changed", taxType: "vatable", rate: "0.30" },
+		],
+		templateSettings: { sellerVatRegistrationType: "non_vat" },
+	})
+	await openSavedInvoice(page)
+	const breakdown = discountBreakdown(page, true)
+	assert.ok(breakdown)
+	assert.deepEqual(discountBreakdownValues(breakdown, "statutory"), [
+		["₱100.00", "20%", "₱20.00", "12%", "₱12.00"],
+	])
+	assert.deepEqual(discountBreakdownValues(breakdown, "legacy"), [])
+	assert.deepEqual(discountBreakdownValues(breakdown, "module"), [])
+	assert.equal(invoice.netAmount, "80.00")
+	assert.equal(page.writes.length, 0)
+})
+
+test("saved preview API statutory facts pass through independently of the list fallback", async () => {
+	const recorded = savedAutomaticDiscountInvoice()
+	const page = await mount({
+		invoices: [savedAutomaticDiscountInvoice({ statutoryDiscountBreakdown: null })],
+		invoicePreview: invoicePreviewData(recorded),
+	})
+	await openSavedInvoice(page)
+	assert.deepEqual(discountBreakdownValues(discountBreakdown(page, true), "statutory"), [
+		["₱100.00", "20%", "₱20.00", "12%", "₱12.00"],
+	])
+	assert.equal(page.writes.length, 0)
+})
+
+test("reopening a saved automatic discount restores only its recorded original VAT rate and submits no editable breakdown", async () => {
+	const invoice = savedAutomaticDiscountInvoice()
+	const page = await mount({
+		series: salesSeries,
+		invoices: [invoice],
+		customers: [directoryCustomerA],
+		taxes: [
+			...mixedVatTaxes.filter(tax => tax.id !== "1"),
+			{ id: "1", code: "CHANGED", name: "Current VAT changed", taxType: "vatable", rate: "0.30" },
+		],
+		templateSettings: { sellerVatRegistrationType: "vat" },
+		onUpdate: async payload => Object.assign(invoice, payload),
+		onPost: async () => Object.assign(invoice, { postingStatus: "posted" }),
+	})
+	await page.edit()
+	assert.equal(page.draft().lineItems[0].vatExemptionRate, "0.120000")
+	assert.equal(page.preview().props.receipt.totalAmountDue, 80)
+	assert.equal(
+		page.preview().props.receipt.statutoryDiscountBreakdown[0].vatExemptionRate,
+		"0.120000"
+	)
+	assert.deepEqual(discountBreakdownValues(discountBreakdown(page), "statutory"), [
+		["₱100.00", "20%", "₱20.00", "12%", "₱12.00"],
+	])
+	await page.submit("Save & Post")
+	const saved = page.writes.find(write => write.kind === "update")
+	assert.ok(saved)
+	assert.equal(saved.payload.lineItems[0].vatExemptionRate, undefined)
+	assert.equal(Object.hasOwn(saved.payload, "statutoryBenefitVerification"), false)
+	assert.equal(saved.payload.lineItems[0].discountAmount, "32.00")
+	assert.equal(Object.hasOwn(saved.payload, "statutoryDiscountBreakdown"), false)
+})
+
+test("saved legacy discount amounts stay visible without inventing 20% or 12% source rates", async () => {
+	const page = await mount({
+		invoices: [savedAutomaticDiscountInvoice({ statutoryDiscountBreakdown: null })],
+		taxes: mixedVatTaxes,
+		templateSettings: { sellerVatRegistrationType: "vat" },
+	})
+	await openSavedInvoice(page)
+	const breakdown = discountBreakdown(page, true)
+	assert.ok(breakdown)
+	assert.deepEqual(discountBreakdownValues(breakdown, "legacy"), [
+		["Rate not recorded", "₱20.00", "Rate not recorded", "Unconfirmed"],
+	])
+	assert.doesNotMatch(text(breakdown), /12%|20%/)
+	assert.equal(page.writes.length, 0)
+})
+
+test("a saved exemption amount with an unrecorded original VAT rate stays unconfirmed when reopened", async () => {
+	const invoice = savedAutomaticDiscountInvoice()
+	invoice.statutoryDiscountBreakdown[0].vatExemptionRate = null
+	const page = await mount({
+		series: salesSeries,
+		invoices: [invoice],
+		taxes: mixedVatTaxes,
+		templateSettings: { sellerVatRegistrationType: "vat" },
+	})
+	await openSavedInvoice(page)
+	assert.deepEqual(discountBreakdownValues(discountBreakdown(page, true), "statutory"), [
+		["₱100.00", "20%", "₱20.00", "Rate not recorded", "₱12.00"],
+	])
+	await page.edit()
+	assert.equal(page.draft().lineItems[0].vatExemptionRate, undefined)
+	assert.equal(page.draft().benefitMode, "recorded")
+	assert.deepEqual(discountBreakdownValues(discountBreakdown(page), "statutory"), [
+		["₱100.00", "20%", "₱20.00", "Rate not recorded", "₱12.00"],
+	])
+	assert.equal(page.writes.length, 0)
+})
+
+test("saved module discounts display recorded 5%, 10%, 20% and reversal amounts with neutral VAT adjustments", async () => {
+	const invoice = mixedVatInvoice()
+	const page = await mount({
+		invoices: [invoice],
+		invoicePreview: invoicePreviewData(invoice, {
+			discountDetails: [
+				{
+					discountType: "national_athlete_coach",
+					rate: "0.0500",
+					amount: "5.00",
+					vatImpactAmount: "0.60",
+				},
+				{ discountType: "solo_parent", rate: "0.1000", amount: "10.00", vatImpactAmount: "1.20" },
+				{ discountType: "pwd", rate: "0.2000", amount: "20.00", vatImpactAmount: "2.40" },
+				{ discountType: "reversal", rate: "-0.1000", amount: "-10.00", vatImpactAmount: "-1.20" },
+				{ discountType: "pwd", rate: undefined, amount: "7.00", vatImpactAmount: "0.00" },
+			],
+		}),
+	})
+	await openSavedInvoice(page)
+	const breakdown = discountBreakdown(page, true)
+	assert.deepEqual(discountBreakdownValues(breakdown, "module"), [
+		["5%", "₱5.00", "₱0.60"],
+		["10%", "₱10.00", "₱1.20"],
+		["20%", "₱20.00", "₱2.40"],
+		["-10%", "-₱10.00", "-₱1.20"],
+		["Rate not recorded", "₱7.00", "₱0.00"],
+	])
+	assert.equal(
+		nodes(breakdown).filter(node => node.type === "dt" && text(node) === "VAT Adjustment").length,
+		5
+	)
+	assert.doesNotMatch(text(breakdown), /VAT Exemption|12%/)
+	assert.equal(invoice.netAmount, "192.00")
+	assert.equal(page.writes.length, 0)
+})
+
+function statutoryItem(categoryCodes, overrides = {}) {
+	return {
+		id: "901",
+		sku: "BENEFIT-901",
+		name: "Reviewed covered item",
+		description: "Reviewed covered item",
+		type: "Product",
+		unit: "unit",
+		unitPrice: "1120.00",
+		status: "Active",
+		taxCode: "VAT12 - VAT 12%",
+		discountable: "No",
+		statutoryDiscountClassification:
+			categoryCodes === null
+				? null
+				: {
+						version: 1,
+						categoryCodes,
+						evidence: "Coverage reviewed against supporting product documents",
+						reviewedById: "catalog-reviewer",
+						reviewedAt: "2026-11-28T01:00:00Z",
+					},
+		...overrides,
+	}
+}
+
+async function setCheckbox(page, id, checked = true) {
+	const control = page.nodes().find(node => node.props.id === id && node.props.onChange)
+	assert.ok(control, `${id} verification control exists`)
+	control.props.onChange({ target: { checked } })
+	page.render()
+	await page.flush()
+}
+
+async function verifyStatutoryContext(page, { type, weeklyAmount = "2500.00" } = {}) {
+	if (type || !page.draft().beneficiaryIdType)
+		await page.select("invoice-beneficiary-id-type", type || "pwd")
+	if (!page.draft().beneficiaryIdNo.trim())
+		page.input("invoice-beneficiary-id-number", "VERIFIED-0001")
+	await setPwdDiscount(page, true)
+	await setCheckbox(page, "invoice-benefit-identity-verified")
+	await setCheckbox(page, "invoice-benefit-personal-use-verified")
+	page.input("invoice-benefit-evidence-reference", "Verified documents / transaction reference")
+	for (const id of [
+		"invoice-benefit-sc-pwd-documents",
+		"invoice-benefit-bnpc-booklet",
+		"invoice-benefit-bnpc-requirements",
+		"invoice-benefit-solo-booklet",
+		"invoice-benefit-naac-booklet",
+		"invoice-benefit-naac-equipment",
+		"invoice-benefit-mov-entitlement",
+		"invoice-benefit-mov-dependent",
+		"invoice-benefit-lpg-no-previous",
+	]) {
+		if (page.nodes().some(node => node.props.id === id)) await setCheckbox(page, id)
+	}
+	for (const [id, value] of [
+		["invoice-benefit-bnpc-remaining", weeklyAmount],
+		["invoice-benefit-kerosene-remaining", "2.00"],
+		["invoice-benefit-solo-annual-income", "100000.00"],
+		["invoice-benefit-solo-child-birth-date", "2024-01-01"],
+	]) {
+		if (page.nodes().some(node => node.props.id === id)) page.input(id, value)
+	}
+	page.render()
+	await page.flush()
+}
+
+async function selectCatalogLine(page, index, name) {
+	const row = page
+		.nodes()
+		.find(
+			node =>
+				node.type === "TableRow" &&
+				nodes(node).some(child => child.props.id === `invoice-line-${index}-articles`)
+		)
+	assert.ok(row)
+	const item = nodes(row).find(node => node.type === "CommandItem" && text(node) === name)
+	assert.ok(item, `${name} is available on line ${index + 1}`)
+	item.props.onSelect()
+	page.render()
+	await page.flush()
+}
+
+async function addCatalogLine(page, index, name) {
+	page
+		.nodes()
+		.find(node => node.type === "Button" && text(node) === "Add line item")
+		.props.onClick()
+	page.render()
+	await page.flush()
+	await selectCatalogLine(page, index, name)
+}
+
+test("verified SC/PWD benefits affect only reviewed eligible lines while other items retain VAT and CWT stays separate", async () => {
+	const items = [
+		statutoryItem(["sc_pwd_20"]),
+		statutoryItem([], { id: "902", name: "Reviewed not eligible" }),
+		statutoryItem(null, { id: "903", name: "Unclassified ordinary item" }),
+	]
+	const page = await prepareBeneficiaryInvoice({ items })
+	page.input("invoice-line-0-unit-price", "1120.00")
+	page.input("invoice-line-0-discount", "0.00")
+	await addCatalogLine(page, 1, items[1].name)
+	await addCatalogLine(page, 2, items[2].name)
+	await verifyStatutoryContext(page)
+	const receipt = page.preview().props.receipt
+	assert.equal(receipt.netAmount, 3040)
+	assert.equal(receipt.totalAmountDue, 3035)
+	assert.equal(receipt.outputVat, 240)
+	assert.equal(receipt.taxTreatment, "mixed")
+	assert.equal(receipt.statutoryDiscountBreakdown.length, 1)
+	assert.equal(receipt.statutoryDiscountBreakdown[0].policyCode, "sc_pwd_20")
+	assert.equal(receipt.statutoryDiscountBreakdown[0].discountAmount, "200.00")
+	assert.deepEqual(
+		Array.from(receipt.lineItems, line => line.taxType),
+		["vat_exempt", "vatable", "vatable"]
+	)
+	assert.match(
+		text(
+			page.nodes().find(node => node.props["data-testid"] === "invoice-line-1-benefit-decision")
+		),
+		/not covered|no eligible/
+	)
+	assert.match(
+		text(
+			page.nodes().find(node => node.props["data-testid"] === "invoice-line-2-benefit-decision")
+		),
+		/classif/i
+	)
+	assert.ok(page.draft().lineItems.every(line => line.taxConfigId === "1"))
+	await page.submit("Create & Post Invoice")
+	const saved = page.writes.find(write => write.kind === "create")
+	assert.ok(saved)
+	assert.deepEqual(
+		Array.from(saved.payload.lineItems, line => line.discountAmount),
+		["0.00", "0.00", "0.00"]
+	)
+	assert.deepEqual(
+		Array.from(saved.payload.lineItems, line => line.taxConfigId),
+		[1, 1, 1]
+	)
+	assert.equal(Object.hasOwn(saved.payload, "statutoryDiscountBreakdown"), false)
+	assert.equal(saved.payload.withholdingTax, "5.00")
+})
+
+test("whole-line companion exclusion retains the ordinary tax and price without applying a benefit", async () => {
+	const page = await prepareBeneficiaryInvoice()
+	const before = receiptAmountSnapshot(page.preview().props.receipt)
+	await verifyStatutoryContext(page)
+	await setCheckbox(page, "invoice-line-0-exclude-benefit")
+	assert.deepEqual(receiptAmountSnapshot(page.preview().props.receipt), before)
+	assert.deepEqual(Array.from(page.preview().props.receipt.statutoryDiscountBreakdown), [])
+	assert.match(
+		text(
+			page.nodes().find(node => node.props["data-testid"] === "invoice-line-0-benefit-decision")
+		),
+		/exclud/i
+	)
+	await page.submit("Create & Post Invoice")
+	assert.equal(
+		page.writes.find(write => write.kind === "create").payload.lineItems[0]
+			.excludeFromStatutoryBenefit,
+		true
+	)
+})
+
+test("an ordinary promotion that wins does not consume BNPC allowance needed by the next eligible line", async () => {
+	const items = [
+		statutoryItem(["bnpc_general_5"]),
+		statutoryItem(["bnpc_general_5"], { id: "902", name: "Second covered basic item" }),
+	]
+	const page = await prepareBeneficiaryInvoice({ items })
+	page.input("invoice-line-0-unit-price", "1120.00")
+	page.input("invoice-line-0-discount", "200.00")
+	page.input("invoice-withholding-tax", "0.00")
+	await addCatalogLine(page, 1, items[1].name)
+	await verifyStatutoryContext(page, { weeklyAmount: "1120.00" })
+	const receipt = page.preview().props.receipt
+	assert.equal(receipt.totalAmountDue, 1984)
+	assert.equal(receipt.statutoryDiscountBreakdown.length, 1)
+	const proof = receipt.statutoryDiscountBreakdown[0]
+	assert.equal(proof.lineNo, 2)
+	assert.equal(proof.discountRate, "0.05")
+	assert.equal(proof.discountAmount, "56.00")
+	assert.equal(proof.capEligibleAmount, "1120.00")
+	assert.equal(proof.vatExemptionAmount, "0.00")
+	assert.equal(proof.discountBasis, "retail_price")
+	assert.match(
+		text(
+			page.nodes().find(node => node.props["data-testid"] === "invoice-line-0-benefit-decision")
+		),
+		/promotion.*retained/
+	)
+	assert.match(text(discountBreakdown(page)), /Eligible Retail Price/)
+	assert.equal(page.draft().lineItems[0].discountAmount, "200.00")
+})
+
+for (const [type, category, due, vat, discount] of [
+	["national_athlete_coach", "naac_20", 920, 120, "200.00"],
+	["solo_parent", "solo_parent_child_goods_10", 900, 0, "100.00"],
+	["medal_of_valor_awardee", "mov_20", 896, 96, "224.00"],
+	["medal_of_valor_dependent", "mov_20", 896, 96, "224.00"],
+]) {
+	test(`reviewed ${type} items use the verified programme's own discount and VAT treatment`, async () => {
+		const page = await prepareBeneficiaryInvoice({ items: [statutoryItem([category])] })
+		page.input("invoice-line-0-unit-price", "1120.00")
+		page.input("invoice-line-0-discount", "0.00")
+		page.input("invoice-withholding-tax", "0.00")
+		await verifyStatutoryContext(page, { type })
+		const receipt = page.preview().props.receipt
+		assert.equal(receipt.totalAmountDue, due)
+		assert.equal(receipt.outputVat, vat)
+		assert.equal(receipt.statutoryDiscountBreakdown[0].policyCode, category)
+		assert.equal(receipt.statutoryDiscountBreakdown[0].discountAmount, discount)
+		assert.equal(receipt.lineItems[0].taxType, type === "solo_parent" ? "vat_exempt" : "vatable")
+		assert.equal(
+			text(
+				page
+					.nodes()
+					.find(node => node.props["data-testid"] === "invoice-line-0-effective-tax-treatment")
+			),
+			`Effective tax treatment: ${type === "solo_parent" ? "VAT Exempt" : "VATable"}`
+		)
+		assert.equal(
+			receipt.statutoryDiscountBreakdown[0].vatExemptionAmount,
+			type === "solo_parent" ? "120.00" : "0.00"
+		)
+		const inline = page
+			.nodes()
+			.find(node => node.props["data-testid"] === "invoice-line-0-benefit-amounts")
+		assert.ok(inline)
+		if (type === "solo_parent") assert.match(text(inline), /VAT exemption: 120\.00/)
+		else assert.doesNotMatch(text(inline), /VAT exemption:/)
+		await page.submit("Create & Post Invoice")
+		const saved = page.writes.find(write => write.kind === "create")
+		assert.ok(saved)
+		assert.equal(saved.payload.beneficiaryIdType, type)
+		assert.equal(saved.payload.lineItems[0].discountAmount, "0.00")
+		assert.equal(saved.payload.lineItems[0].taxConfigId, 1)
+		assert.equal(saved.payload.statutoryBenefitVerification.identityVerified, true)
+		assert.equal(saved.payload.oscaPwdIdNo, undefined)
+		assert.equal(Object.hasOwn(saved.payload.statutoryBenefitVerification, "verifiedById"), false)
+	})
+}
+
+test("missing programme verification blocks only the requested benefit save and ordinary invoicing remains available", async () => {
+	const page = await prepareBeneficiaryInvoice({
+		items: [statutoryItem(["solo_parent_child_goods_10"])],
+	})
+	await verifyStatutoryContext(page, { type: "solo_parent" })
+	await setCheckbox(page, "invoice-benefit-solo-booklet", false)
+	await page.submit("Create & Post Invoice")
+	assert.equal(page.writes.length, 0)
+	assert.match(page.text(), /booklet/i)
+	await setPwdDiscount(page, false)
+	await page.submit("Create & Post Invoice")
+	const saved = page.writes.find(write => write.kind === "create")
+	assert.ok(saved)
+	assert.equal(saved.payload.statutoryBenefitVerification, null)
+	assert.equal(saved.payload.scPwdDiscount, "0.00")
+})
+
+test("leaving recorded mode requires explicit original-source review before clearing benefits", async () => {
+	const invoice = savedAutomaticDiscountInvoice()
+	const page = await mount({
+		series: salesSeries,
+		invoices: [invoice],
+		taxes: mixedVatTaxes,
+		customers: [directoryCustomerA],
+		templateSettings: { sellerVatRegistrationType: "vat" },
+		onUpdate: async payload => Object.assign(invoice, payload),
+		onPost: async () => Object.assign(invoice, { postingStatus: "posted" }),
+	})
+	await page.edit()
+	const before = page.preview().props.receipt.totalAmountDue
+	page.input("invoice-line-0-unit-price", "999.00")
+	assert.equal(page.draft().lineItems[0].unitPrice, "112.00")
+	assert.equal(page.preview().props.receipt.totalAmountDue, before)
+	page
+		.nodes()
+		.find(node => node.type === "Button" && text(node) === "Review without statutory benefits")
+		.props.onClick()
+	page.render()
+	await page.flush()
+	assert.equal(page.draft().benefitMode, "none")
+	assert.equal(page.draft().lineItems[0].taxConfigId, "")
+	await page.submit("Save & Post")
+	assert.equal(page.writes.length, 0)
+	assert.match(page.text(), /Review and confirm the original prices/)
+	await page.select("invoice-tax-treatment", "1")
+	await setCheckbox(page, "invoice-benefit-ordinary-inputs-reviewed")
+	await page.submit("Save & Post")
+	const saved = page.writes.find(write => write.kind === "update")
+	assert.ok(saved)
+	assert.equal(saved.payload.statutoryBenefitVerification, null)
+	assert.equal(saved.payload.statutoryBenefitClearConfirmed, true)
+	assert.equal(saved.payload.lineItems[0].discountAmount, "0.00")
+	assert.equal(saved.payload.lineItems[0].taxConfigId, 1)
+})
+
+test("an explicit benefit request requires a beneficiary ID even when the ordinary sale itself is valid", async () => {
+	const page = await prepareBeneficiaryInvoice()
+	await setPwdDiscount(page, true)
+	await page.submit("Create & Post Invoice")
+	assert.equal(page.writes.length, 0)
+	assert.match(page.text(), /beneficiary identification type.*ID number/)
+	await setPwdDiscount(page, false)
+	await page.submit("Create & Post Invoice")
+	assert.ok(page.writes.find(write => write.kind === "create"))
+})
+
+test("recorded benefit inputs retain their saved tax facts when the current company registration and catalog have changed", async () => {
+	const invoice = savedAutomaticDiscountInvoice()
+	const page = await mount({
+		series: salesSeries,
+		invoices: [invoice],
+		taxes: dualExemptionTaxes,
+		items: [statutoryItem(null, { unitPrice: "9999.00" })],
+		customers: [directoryCustomerA],
+		templateSettings: { sellerVatRegistrationType: "non_vat" },
+	})
+	await page.edit()
+	assert.equal(page.draft().benefitMode, "recorded")
+	assert.equal(page.draft().priceBasis, "inclusive")
+	assert.equal(page.draft().taxConfigId, "2")
+	assert.equal(page.draft().lineItems[0].taxConfigId, "2")
+	assert.equal(page.draft().lineItems[0].unitPrice, "112.00")
+	assert.equal(page.draft().lineItems[0].discountAmount, "32.00")
+	assert.equal(page.preview().props.receipt.sellerVatRegistrationType, "vat")
+	assert.equal(page.preview().props.receipt.totalAmountDue, 80)
+	page.refresh()
+	await page.flush()
+	assert.equal(page.draft().priceBasis, "inclusive")
+	assert.equal(page.draft().lineItems[0].discountAmount, "32.00")
+	assert.equal(page.preview().props.receipt.totalAmountDue, 80)
+	assert.equal(page.writes.length, 0)
+})
+
+test("unused programme contexts are omitted and unclassified items keep ordinary invoicing available", async () => {
+	for (const [type, categories] of [
+		["pwd", ["sc_pwd_20", "bnpc_general_5"]],
+		["solo_parent", null],
+	]) {
+		const page = await prepareBeneficiaryInvoice({ items: [statutoryItem(categories)] })
+		await verifyStatutoryContext(page, { type })
+		await page.submit("Create & Post Invoice")
+		const saved = page.writes.find(write => write.kind === "create")
+		assert.ok(saved)
+		assert.equal(Object.hasOwn(saved.payload.statutoryBenefitVerification, "bnpc"), false)
+		assert.equal(Object.hasOwn(saved.payload.statutoryBenefitVerification, "soloParent"), false)
+		assert.equal(saved.payload.scPwdDiscount, type === "pwd" ? "20.00" : "0.00")
+	}
+})
+
+test("BNPC help states the retail discount and weekly conditions while a partial allowance can cover one eligible kind", async () => {
+	const page = await prepareBeneficiaryInvoice({ items: [statutoryItem(["bnpc_general_5"])] })
+	page.input("invoice-line-0-unit-price", "1120.00")
+	page.input("invoice-line-0-discount", "0.00")
+	page.input("invoice-withholding-tax", "0.00")
+	await verifyStatutoryContext(page, { weeklyAmount: "1000.00" })
+	const section = page
+		.nodes()
+		.find(node => node.props["data-testid"] === "bnpc-benefit-verification")
+	assert.ok(section)
+	assert.match(text(section), /5% discount on the retail price, with no VAT exemption/)
+	assert.match(text(section), /₱2,500 in eligible purchases and ₱125 in total discount/)
+	assert.match(text(section), /Unused allowance does not carry over/)
+	assert.match(text(section), /BMBE establishments and CDA-registered cooperatives are excluded/)
+	assert.match(
+		text(section),
+		/When the full ₱2,500 weekly allowance is used, verify at least four kinds/
+	)
+	assert.match(text(section), /purchase booklet.*SC\/PWD ID/)
+	const keroseneFields = benefitVerificationFields.StatutoryBenefitVerificationFields({
+		value: benefitForm.emptyStatutoryBenefitVerification(),
+		beneficiaryType: "pwd",
+		categoryCodes: ["bnpc_kerosene_5"],
+		onChange() {},
+	})
+	assert.equal(
+		text(
+			nodes(keroseneFields).find(
+				node => node.type === "Label" && node.props.htmlFor === "invoice-benefit-kerosene-remaining"
+			)
+		),
+		"Remaining Monthly Kerosene Allowance (litres)"
+	)
+	const receipt = page.preview().props.receipt
+	assert.equal(receipt.totalAmountDue, 1070)
+	assert.equal(receipt.statutoryDiscountBreakdown.length, 1)
+	assert.equal(receipt.statutoryDiscountBreakdown[0].discountBasis, "retail_price")
+	assert.equal(receipt.statutoryDiscountBreakdown[0].discountRate, "0.05")
+	assert.equal(receipt.statutoryDiscountBreakdown[0].discountAmount, "50.00")
+	assert.equal(receipt.statutoryDiscountBreakdown[0].vatExemptionAmount, "0.00")
+	assert.equal(receipt.taxTreatment, "vatable")
+	assert.equal(receipt.lineItems[0].taxType, "vatable")
+	assert.ok(receipt.outputVat > 0)
+	assert.doesNotMatch(
+		text(page.nodes().find(node => node.props["data-testid"] === "invoice-line-0-benefit-amounts")),
+		/VAT exemption:/
+	)
+	page.input("invoice-discount-card-name", "Verified buyer")
+	page.input("invoice-discount-card-address", "Verified address")
+	await page.submit("Create & Post Invoice")
+	const saved = page.writes.find(write => write.kind === "create")
+	assert.ok(saved, "partial allowance is not subjected to a blanket four-line/kind gate")
+	assert.equal(saved.payload.statutoryBenefitVerification.bnpc.remainingWeeklyAmount, "1000.00")
+	assert.equal(saved.payload.lineItems.length, 1)
+})
+
+test("server-adjusted BNPC discount allowance is stripped from editable and submitted verification", () => {
+	const saved = {
+		...benefitForm.emptyStatutoryBenefitVerification(),
+		verifiedById: "prior-user",
+		verifiedAt: "2026-11-28T00:00:00Z",
+		policyVersion: "old-policy",
+	}
+	saved.bnpc = {
+		...saved.bnpc,
+		remainingWeeklyAmount: "1000.00",
+		remainingWeeklyDiscountAmount: "0.01",
+	}
+	const editable = benefitForm.editableStatutoryBenefitVerification(saved)
+	assert.equal(Object.hasOwn(editable, "verifiedById"), false)
+	assert.equal(Object.hasOwn(editable.bnpc, "remainingWeeklyDiscountAmount"), false)
+	assert.equal(editable.bnpc.remainingWeeklyAmount, "1000.00")
+	const payload = benefitForm.statutoryBenefitVerificationPayload(saved, "pwd", ["bnpc_general_5"])
+	assert.equal(Object.hasOwn(payload, "verifiedById"), false)
+	assert.equal(Object.hasOwn(payload.bnpc, "remainingWeeklyDiscountAmount"), false)
+	assert.equal(payload.bnpc.remainingWeeklyAmount, "1000.00")
+})
+
+test("regular invoice discounts distinguish the entered VAT-inclusive amount from the net VAT deduction", async () => {
+	const page = await prepareBeneficiaryInvoice()
+	page.input("invoice-line-0-unit-price", "1120.00")
+	page.input("invoice-line-0-discount", "112.00")
+	page.input("invoice-withholding-tax", "0.00")
+	const receipt = page.preview().props.receipt
+	assert.equal(receipt.totalAmountDue, 1008)
+	assert.equal(receipt.outputVat, 108)
+	assert.equal(receipt.discountAmount, 112)
+	assert.equal(receipt.discountBase, 100)
+	assert.match(
+		text(
+			page.nodes().find(node => node.props["data-testid"] === "invoice-line-0-ordinary-discount")
+		),
+		/Line discount: 112\.00/
+	)
+	const totals = page.nodes().find(node => node.props["data-testid"] === "sales-invoice-totals")
+	assert.match(text(totals), /Line Discounts \(net of VAT\)/)
+	assert.equal(
+		page.nodes().some(node => node.props["data-testid"] === "invoice-line-0-benefit-amounts"),
+		false
+	)
+	assert.equal(page.writes.length, 0)
+})
+
+for (const [type, category] of [
+	["pwd", "sc_pwd_20"],
+	["senior_citizen", "sc_pwd_20"],
+	["solo_parent", "solo_parent_child_goods_10"],
+]) {
+	test(`a higher regular promotion for ${type} is labeled by its actual source while retaining verified VAT exemption`, async () => {
+		const page = await prepareBeneficiaryInvoice({ items: [statutoryItem([category])] })
+		page.input("invoice-line-0-unit-price", "1120.00")
+		page.input("invoice-line-0-discount", "500.00")
+		page.input("invoice-withholding-tax", "0.00")
+		await verifyStatutoryContext(page, { type })
+		const receipt = page.preview().props.receipt
+		assert.equal(receipt.totalAmountDue, 553.57)
+		assert.equal(receipt.outputVat, 0)
+		const proof = receipt.statutoryDiscountBreakdown[0]
+		assert.equal(proof.discountSource, "regular_promotion")
+		assert.equal(proof.discountRate, null)
+		assert.equal(proof.discountAmount, "446.43")
+		assert.equal(proof.vatExemptionAmount, "120.00")
+		assert.deepEqual(discountBreakdownValues(discountBreakdown(page), "statutory"), [
+			["₱1,000.00", "Rate not recorded", "₱446.43", "12%", "₱120.00"],
+		])
+		assert.match(text(discountBreakdown(page)), /Regular promotional discount/)
+		const inline = page
+			.nodes()
+			.find(node => node.props["data-testid"] === "invoice-line-0-benefit-amounts")
+		assert.match(text(inline), /Regular promotional discount: 446\.43/)
+		assert.match(text(inline), /VAT exemption: 120\.00/)
+		assert.doesNotMatch(text(inline), /Statutory discount:/)
+		assert.match(
+			text(
+				page.nodes().find(node => node.props["data-testid"] === "invoice-line-0-benefit-decision")
+			),
+			/higher regular promotion.*VAT exemption is retained/
+		)
+	})
+}
+
+test("unconfigured VAT previews leave line classification unknown while explicitly selected VATable zero sales stay VATable", async () => {
+	for (const price of ["0.00", "112.00"]) {
+		const page = await mount({
+			series: salesSeries,
+			templateSettings: { sellerVatRegistrationType: "vat" },
+		})
+		await page.create()
+		page.input("invoice-line-0-unit-price", price)
+		assert.equal(page.preview().props.receipt.lineItems[0].taxType, null)
+		assert.equal(
+			text(
+				page
+					.nodes()
+					.find(node => node.props["data-testid"] === "invoice-line-0-effective-tax-treatment")
+			),
+			"Effective tax treatment: Review tax treatment"
+		)
+		assert.equal(page.writes.length, 0)
+	}
+	const page = await mount({
+		series: salesSeries,
+		taxes: mixedVatTaxes,
+		templateSettings: { sellerVatRegistrationType: "vat" },
+	})
+	await page.create()
+	await page.select("invoice-tax-treatment", "1")
+	page.input("invoice-line-0-unit-price", "0.00")
+	assert.equal(page.preview().props.receipt.lineItems[0].vatAmount, 0)
+	assert.equal(page.preview().props.receipt.lineItems[0].taxType, "vatable")
+	assert.equal(
+		text(
+			page
+				.nodes()
+				.find(node => node.props["data-testid"] === "invoice-line-0-effective-tax-treatment")
+		),
+		"Effective tax treatment: VATable"
+	)
+})
+
+test("EIS certification status is scoped to the selected invoice detail without changing its posting state", async () => {
+	const invoice = mixedVatInvoice({ status: "posted", postingStatus: "posted" })
+	const page = await mount({ invoices: [invoice] })
+	assert.equal(
+		page.nodes().some(node => node.type === "BirEisStatusPanel"),
+		false
+	)
+	await openSavedInvoice(page)
+	const panel = page.nodes().find(node => node.type === "BirEisStatusPanel")
+	assert.ok(panel)
+	assert.equal(panel.props.invoiceId, invoice.id)
+	assert.equal(panel.props.postingStatus, "posted")
+	assert.equal(panel.props.recordOrigin, "system_issued")
+	assert.equal(page.writes.length, 0)
+})
+
+test("saved offline invoice history keeps the provisional reference, original capture time and server serial separate", async () => {
+	const invoice = mixedVatInvoice({
+		invoiceNo: "000042",
+		primaryDocumentNo: "000042",
+		offlineReference: "OFF-20261128-153045123-E4F156D2657C4B0180A9B49A8D0A1320",
+		offlineCreatedAt: "2026-11-28T07:30:45.123Z",
+	})
+	const page = await mount({ invoices: [invoice] })
+	await openSavedInvoice(page)
+	const history = page
+		.nodes()
+		.find(node => node.props["data-testid"] === "saved-invoice-offline-provenance")
+	assert.ok(history)
+	assert.ok(text(history).includes(`Local reference (provisional)${invoice.offlineReference}`))
+	assert.ok(text(history).includes(`Captured on this device (UTC)${invoice.offlineCreatedAt}`))
+	assert.ok(text(history).includes("Server invoice number000042"))
+	assert.equal(invoice.invoiceNo, "000042")
+	assert.equal(page.writes.length, 0)
+	const editPage = await mount({ invoices: [invoice], series: salesSeries, taxes: mixedVatTaxes })
+	await editPage.edit()
+	assert.equal(editPage.preview().props.receipt.offlineReference, invoice.offlineReference)
+	assert.equal(editPage.preview().props.receipt.offlineCreatedAt, invoice.offlineCreatedAt)
+	assert.equal(editPage.preview().props.receipt.documentNo, "000042")
+})
+
+test("older offline invoice transaction references do not invent capture metadata or replace the issued serial", async () => {
+	const invoice = mixedVatInvoice({
+		invoiceNo: "000099",
+		primaryDocumentNo: "000099",
+		transactionNo: "OFFLINE-e4f156d2-657c-4b01-80a9-b49a8d0a1320",
+		offlineReference: null,
+		offlineCreatedAt: null,
+	})
+	const page = await mount({ invoices: [invoice] })
+	await openSavedInvoice(page)
+	assert.equal(
+		page.nodes().find(node => node.props["data-testid"] === "saved-invoice-offline-provenance"),
+		undefined
+	)
+	assert.equal(invoice.invoiceNo, "000099")
+	assert.equal(page.writes.length, 0)
+})
+
+test("saved mixed line classifications use recorded types despite current tax configuration changes", async () => {
+	const invoice = mixedVatInvoice()
+	const page = await mount({
+		invoices: [invoice],
+		taxes: mixedVatTaxes.map(tax => ({ ...tax, taxType: "vat_exempt", rate: "0" })),
+		templateSettings: { sellerVatRegistrationType: "non_vat" },
+	})
+	await openSavedInvoice(page)
+	assert.ok(
+		page
+			.nodes()
+			.find(node => node.props["data-testid"] === "saved-invoice-line-tax-classifications")
+	)
+	assert.deepEqual(
+		[0, 1, 2].map(index =>
+			text(
+				page
+					.nodes()
+					.find(node => node.props["data-testid"] === `saved-invoice-line-${index}-tax-treatment`)
+			)
+		),
+		["VATable", "VAT Exempt", "Zero-Rated"]
+	)
+	assert.equal(invoice.netAmount, "192.00")
+	assert.equal(page.writes.length, 0)
+})
+
+test("saved preview API line types remain authoritative and null never becomes exempt from zero VAT", async () => {
+	const invoice = mixedVatInvoice()
+	const preview = invoicePreviewData(invoice)
+	preview.lineItems = preview.lineItems.map((line, index) => ({
+		...line,
+		taxType: index === 1 ? null : line.taxType,
+	}))
+	const page = await mount({ invoices: [invoice], invoicePreview: preview, taxes: mixedVatTaxes })
+	await openSavedInvoice(page)
+	assert.deepEqual(
+		[0, 1, 2].map(index =>
+			text(
+				page
+					.nodes()
+					.find(node => node.props["data-testid"] === `saved-invoice-line-${index}-tax-treatment`)
+			)
+		),
+		["VATable", "Review tax treatment", "Zero-Rated"]
+	)
+	assert.equal(invoice.lineItems[1].vatAmount, "0.00")
+	assert.equal(invoice.netAmount, "192.00")
+	assert.equal(page.writes.length, 0)
+})
+
+test("recorded benefit editor keeps its saved effective classification rather than the current tax directory", async () => {
+	const invoice = savedAutomaticDiscountInvoice()
+	const page = await mount({
+		series: salesSeries,
+		invoices: [invoice],
+		taxes: [{ id: "2", code: "CHANGED", name: "Now VATable", taxType: "vatable", rate: "0.12" }],
+		templateSettings: { sellerVatRegistrationType: "vat" },
+	})
+	await page.edit()
+	assert.equal(page.draft().benefitMode, "recorded")
+	assert.equal(page.preview().props.receipt.lineItems[0].taxType, "vat_exempt")
+	assert.equal(
+		text(
+			page
+				.nodes()
+				.find(node => node.props["data-testid"] === "invoice-line-0-effective-tax-treatment")
+		),
+		"Effective tax treatment: VAT Exempt"
+	)
+	assert.equal(page.preview().props.receipt.totalAmountDue, 80)
+	assert.equal(page.writes.length, 0)
+})
+
+test("saved legacy zero-VAT lines with no recorded type stay unconfirmed without changing recorded totals", async () => {
+	const invoice = mixedVatInvoice({
+		grossAmount: "100.00",
+		netAmount: "100.00",
+		totalAmountDue: "100.00",
+		withholdingTax: "0.00",
+		vatableAmount: "0.00",
+		outputVatAmount: "0.00",
+		vatExemptAmount: "100.00",
+		zeroRatedAmount: "0.00",
+		lineItems: [{ ...numberedInvoice.lineItems[0], taxType: null, vatAmount: "0.00" }],
+	})
+	const page = await mount({ invoices: [invoice], taxes: mixedVatTaxes })
+	await openSavedInvoice(page)
+	assert.equal(
+		text(
+			page.nodes().find(node => node.props["data-testid"] === "saved-invoice-line-0-tax-treatment")
+		),
+		"Review tax treatment"
+	)
+	const summary = page
+		.nodes()
+		.find(node => node.props["data-testid"] === "saved-invoice-amount-summary")
+	assert.deepEqual(
+		nodes(summary)
+			.filter(node => node.type === "dd")
+			.map(text),
+		["₱100.00", "₱0.00", "₱100.00"]
+	)
+	assert.equal(invoice.lineItems[0].taxType, null)
+	assert.equal(page.writes.length, 0)
 })
 
 test("posted unpaid invoices are labeled Posted while paid invoices retain Paid and compatible filtering", async () => {

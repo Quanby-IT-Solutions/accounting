@@ -70,7 +70,7 @@ describe("invoice printed arithmetic", () => {
 		expect(html).toMatch(row("Amount : Net of VAT", "200.00"))
 		expect(html).toMatch(row("Less: Discount", "20.00"))
 		expect(html).toMatch(row("Add: VAT", "21.60"))
-		expect(html).toMatch(row("Less: Withholding Tax", "2.00"))
+		expect(html).toMatch(row("Less: Creditable Withholding Tax [(]CWT[)]", "2.00"))
 		expect(html).toMatch(row("TOTAL AMOUNT DUE", "199.60"))
 		expect(html).not.toContain("[SC/PWD]")
 	})

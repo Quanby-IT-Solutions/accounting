@@ -15,17 +15,13 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuSeparator,
-	DropdownMenuTrigger,
-} from "@/core/components/ui/dropdown-menu"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/core/components/ui/tooltip"
+import { Button } from "@/core/components/ui/button"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 
 interface DataTableRowActionsProps<TData> {
 	row: TData
+	label?: string
+	children?: ReactNode
 	onView?: (row: TData) => void
 	onEdit?: (row: TData) => void
 	onDelete?: (row: TData) => void
@@ -59,63 +55,40 @@ function renderCustomActionIcon(action: { label: string; icon?: ReactNode }) {
 
 export function DataTableRowActions<TData>({
 	row,
+	label = "Actions",
+	children,
 	onView,
 	onEdit,
 	onDelete,
 	customActions,
 }: DataTableRowActionsProps<TData>) {
 	return (
-		<DropdownMenu>
-			<Tooltip>
-				<TooltipTrigger
-					render={
-						<DropdownMenuTrigger className="focus-visible:ring-ring hover:bg-accent hover:text-foreground data-[state=open]:bg-muted relative inline-flex h-8 w-8 items-center justify-center gap-2 rounded-md p-0 text-sm font-medium whitespace-nowrap transition-colors focus-visible:ring-1 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0" />
-					}
-				>
-					<>
-						<HugeiconsIcon icon={MoreHorizontal} className="h-4 w-4" />
-						<span className="sr-only">Open menu</span>
-					</>
-				</TooltipTrigger>
-				<TooltipContent>Actions</TooltipContent>
-			</Tooltip>
-			<DropdownMenuContent align="end" className="w-40">
-				{onView && (
-					<DropdownMenuItem onClick={() => onView(row)}>
-						<HugeiconsIcon icon={Eye} className="mr-2 h-4 w-4" />
-						View
-					</DropdownMenuItem>
-				)}
-				{onEdit && (
-					<DropdownMenuItem onClick={() => onEdit(row)}>
-						<HugeiconsIcon icon={Edit} className="mr-2 h-4 w-4" />
-						Edit
-					</DropdownMenuItem>
-				)}
-				{customActions && customActions.length > 0 && (
-					<>
-						<DropdownMenuSeparator />
-						{customActions.map((action, index) => (
-							<DropdownMenuItem key={index} onClick={() => action.onClick(row)}>
-								{renderCustomActionIcon(action)}
-								{action.label}
-							</DropdownMenuItem>
-						))}
-					</>
-				)}
-				{onDelete && (
-					<>
-						<DropdownMenuSeparator />
-						<DropdownMenuItem
-							onClick={() => onDelete(row)}
-							className="text-red-600 dark:text-red-400"
-						>
-							<HugeiconsIcon icon={Trash} className="mr-2 h-4 w-4" />
-							Delete
-						</DropdownMenuItem>
-					</>
-				)}
-			</DropdownMenuContent>
-		</DropdownMenu>
+		<RowActionsMenu label={label}>
+			{onView && (
+				<Button type="button" variant="ghost" onClick={() => onView(row)}>
+					<HugeiconsIcon icon={Eye} className="mr-2 h-4 w-4" />
+					View
+				</Button>
+			)}
+			{onEdit && (
+				<Button type="button" variant="ghost" onClick={() => onEdit(row)}>
+					<HugeiconsIcon icon={Edit} className="mr-2 h-4 w-4" />
+					Edit
+				</Button>
+			)}
+			{customActions?.map((action, index) => (
+				<Button type="button" variant="ghost" key={index} onClick={() => action.onClick(row)}>
+					{renderCustomActionIcon(action)}
+					{action.label}
+				</Button>
+			))}
+			{onDelete && (
+				<Button type="button" variant="destructive" onClick={() => onDelete(row)}>
+					<HugeiconsIcon icon={Trash} className="mr-2 h-4 w-4" />
+					Delete
+				</Button>
+			)}
+			{children}
+		</RowActionsMenu>
 	)
 }

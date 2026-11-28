@@ -14,6 +14,7 @@ import {
 	DialogTitle,
 } from "@/core/components/ui/dialog"
 import { Label } from "@/core/components/ui/label"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	Select,
 	SelectContent,
@@ -80,19 +81,21 @@ export function SupportingSchedulesWorkspace({ tracker }: { tracker: ReactNode }
 		const available = record && (record.kind === "sales" || record.bookSourceId !== null)
 		return (
 			<div className="space-y-1">
-				<Button
-					variant="outline"
-					size="sm"
-					disabled={!available}
-					onClick={() => record && setInvoice(record)}
-					aria-label={
-						record
-							? `View invoice ${record.invoiceNo}`
-							: "View invoice unavailable: no source invoice link"
-					}
-				>
-					View Invoice
-				</Button>
+				<RowActionsMenu label={record ? `Actions for ${record.invoiceNo}` : "Invoice actions"}>
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={!available}
+						onClick={() => record && setInvoice(record)}
+						aria-label={
+							record
+								? `View invoice ${record.invoiceNo}`
+								: "View invoice unavailable: no source invoice link"
+						}
+					>
+						View Invoice
+					</Button>
+				</RowActionsMenu>
 				{!available ? (
 					<p className="text-muted-foreground text-xs">
 						{record

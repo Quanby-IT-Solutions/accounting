@@ -132,6 +132,7 @@ function fixture({
 		},
 		"@/core/components/ui/badge": ui(["Badge"]),
 		"@/core/components/ui/button": ui(["Button"]),
+		"@/core/components/ui/row-actions-menu": ui(["RowActionsMenu"]),
 		"@/core/components/ui/input": ui(["Input"]),
 		"@/core/components/ui/label": ui(["Label"]),
 		"@/core/components/ui/dialog": ui([

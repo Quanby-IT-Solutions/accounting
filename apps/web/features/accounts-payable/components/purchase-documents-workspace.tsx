@@ -23,6 +23,7 @@ import {
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	Select,
 	SelectContent,
@@ -1025,20 +1026,22 @@ export default function PurchaseDocumentsWorkspace({
 														</span>
 													</td>
 													<td className="px-3 py-3 align-top">
-														<Button
-															type="button"
-															variant="outline"
-															size="sm"
-															onClick={() => setViewPurchaseOrderId(po.id)}
-														>
-															View order
-														</Button>
-														<OverrideDeleteButton
-															kind="purchase-order"
-															id={po.id}
-															reference={po.poNo}
-															onDeleted={() => setViewPurchaseOrderId(null)}
-														/>
+														<RowActionsMenu label={`Actions for ${po.poNo}`}>
+															<Button
+																type="button"
+																variant="outline"
+																size="sm"
+																onClick={() => setViewPurchaseOrderId(po.id)}
+															>
+																View order
+															</Button>
+															<OverrideDeleteButton
+																kind="purchase-order"
+																id={po.id}
+																reference={po.poNo}
+																onDeleted={() => setViewPurchaseOrderId(null)}
+															/>
+														</RowActionsMenu>
 													</td>
 												</tr>
 											))}
@@ -1064,14 +1067,11 @@ export default function PurchaseDocumentsWorkspace({
 										className="border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
 									>
 										<div className="min-w-0 space-y-1">
-											<AlertTitle>
-												Invoices added after a 0619-E was submitted
-											</AlertTitle>
+											<AlertTitle>Invoices added after a 0619-E was submitted</AlertTitle>
 											<AlertDescription className="text-amber-800 dark:text-amber-300">
-												These invoices were recorded after the 0619-E for their
-												month was filed, so the remittance it reported is short
-												until that month is amended. Open the amended 0619-E to
-												recalculate and refile it.
+												These invoices were recorded after the 0619-E for their month was filed, so
+												the remittance it reported is short until that month is amended. Open the
+												amended 0619-E to recalculate and refile it.
 											</AlertDescription>
 											<div className="mt-3 space-y-2">
 												{ewtLateDataMonths.map(month => (
@@ -1088,9 +1088,7 @@ export default function PurchaseDocumentsWorkspace({
 															size="sm"
 															variant="outline"
 															onClick={() =>
-																router.push(
-																	`/accounting/bir-forms/0619-e?month=${month.key}`
-																)
+																router.push(`/accounting/bir-forms/0619-e?month=${month.key}`)
 															}
 														>
 															Amend 0619-E
@@ -1102,91 +1100,95 @@ export default function PurchaseDocumentsWorkspace({
 									</Alert>
 								) : null}
 								<div className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs">
-								<RecordTableViewport label="Purchase invoices" sizing="natural" stackOnSmallScreens>
-									<table role="table" className="w-full text-sm">
-										<colgroup>
-											{[21, 23, 14, 20, 14, 8].map((width, index) => (
-												<col key={index} style={{ width: `${width}%` }} />
-											))}
-										</colgroup>
-										<thead>
-											<tr className="dark:bg-muted/35 border-b bg-gray-50 text-left">
-												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-													Invoice No.
-												</th>
-												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-													Supplier
-												</th>
-												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-													Matched PO
-												</th>
-												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-													Total / Balance
-												</th>
-												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-													Payment Status
-												</th>
-												<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
-													Actions
-												</th>
-											</tr>
-										</thead>
-										<tbody>
-											{invoicePagination.pageItems.map(inv => (
-												<tr
-													key={inv.id}
-													className="hover:bg-muted/60 border-b transition-colors last:border-0"
-												>
-													<td className="px-4 py-3 align-top" data-label="Invoice No.">
-														<div>
-															<div className="font-medium">{inv.invoiceNo}</div>
-															<div className="text-muted-foreground text-xs">#{inv.id}</div>
-														</div>
-													</td>
-													<td className="px-4 py-3 align-top" data-label="Supplier">
-														<div>{inv.supplierName ?? "-"}</div>
-													</td>
-													<td className="px-4 py-3 align-top" data-label="Matched PO">
-														<div>{inv.purchaseOrderNo ?? "-"}</div>
-													</td>
-													<td className="px-4 py-3 align-top" data-label="Total / Balance">
-														<div>
-															<div className="text-right tabular-nums">
-																<p className="font-medium">{formatCurrency(inv.totalAmount)}</p>
-																<p className="text-muted-foreground text-xs">
-																	{inv.historicalRecord && inv.postingStatus === "unposted"
-																		? "Balance unconfirmed"
-																		: `Balance: ${formatCurrency(inv.balanceDue)}`}
-																</p>
+									<RecordTableViewport
+										label="Purchase invoices"
+										sizing="natural"
+										stackOnSmallScreens
+									>
+										<table role="table" className="w-full text-sm">
+											<colgroup>
+												{[21, 23, 14, 20, 14, 8].map((width, index) => (
+													<col key={index} style={{ width: `${width}%` }} />
+												))}
+											</colgroup>
+											<thead>
+												<tr className="dark:bg-muted/35 border-b bg-gray-50 text-left">
+													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+														Invoice No.
+													</th>
+													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+														Supplier
+													</th>
+													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+														Matched PO
+													</th>
+													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+														Total / Balance
+													</th>
+													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+														Payment Status
+													</th>
+													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+														Actions
+													</th>
+												</tr>
+											</thead>
+											<tbody>
+												{invoicePagination.pageItems.map(inv => (
+													<tr
+														key={inv.id}
+														className="hover:bg-muted/60 border-b transition-colors last:border-0"
+													>
+														<td className="px-4 py-3 align-top" data-label="Invoice No.">
+															<div>
+																<div className="font-medium">{inv.invoiceNo}</div>
+																<div className="text-muted-foreground text-xs">#{inv.id}</div>
 															</div>
-														</div>
-													</td>
-													<td className="px-4 py-3 align-top" data-label="Payment Status">
-														<div>
-															{paymentStatus(inv) === "Paid" ? (
-																<span className="inline-flex rounded-full bg-emerald-100 px-2 py-1 text-xs font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
-																	Paid
-																</span>
-															) : (
-																<span className="inline-flex rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
-																	{paymentStatus(inv)}
-																</span>
-															)}
-														</div>
-													</td>
-													<td className="px-4 py-3 align-top" data-label="Actions">
-														<div>
-															<div className="flex flex-wrap gap-1">
+														</td>
+														<td className="px-4 py-3 align-top" data-label="Supplier">
+															<div>{inv.supplierName ?? "-"}</div>
+														</td>
+														<td className="px-4 py-3 align-top" data-label="Matched PO">
+															<div>{inv.purchaseOrderNo ?? "-"}</div>
+														</td>
+														<td className="px-4 py-3 align-top" data-label="Total / Balance">
+															<div>
+																<div className="text-right tabular-nums">
+																	<p className="font-medium">{formatCurrency(inv.totalAmount)}</p>
+																	<p className="text-muted-foreground text-xs">
+																		{inv.historicalRecord && inv.postingStatus === "unposted"
+																			? "Balance unconfirmed"
+																			: `Balance: ${formatCurrency(inv.balanceDue)}`}
+																	</p>
+																</div>
+															</div>
+														</td>
+														<td className="px-4 py-3 align-top" data-label="Payment Status">
+															<div>
+																{paymentStatus(inv) === "Paid" ? (
+																	<span className="inline-flex rounded-full bg-emerald-100 px-2 py-1 text-xs font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+																		Paid
+																	</span>
+																) : (
+																	<span className="inline-flex rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+																		{paymentStatus(inv)}
+																	</span>
+																)}
+															</div>
+														</td>
+														<td className="px-4 py-3 align-top" data-label="Actions">
+															<RowActionsMenu label={`Actions for ${inv.invoiceNo}`}>
 																<Button
 																	type="button"
-																	size="icon"
+																	size="sm"
 																	variant="ghost"
-																	className="size-8 text-slate-400"
+																	className="text-slate-400"
 																	aria-label={`View invoice ${inv.invoiceNo}`}
 																	title="View invoice"
 																	onClick={() => setViewInvoice(inv)}
 																>
 																	<HugeiconsIcon icon={Eye} className="size-4" />
+																	View invoice
 																</Button>
 																<OverrideDeleteButton
 																	kind="purchase-invoice"
@@ -1194,33 +1196,32 @@ export default function PurchaseDocumentsWorkspace({
 																	reference={inv.invoiceNo}
 																	onDeleted={() => setViewInvoice(null)}
 																/>
-															</div>
-														</div>
-													</td>
-												</tr>
-											))}
-											{invoices.length === 0 ? (
-												<tr>
-													<td className="text-muted-foreground px-3 py-8 text-center" colSpan={6}>
-														<HugeiconsIcon
-															icon={ReceiptDollarIcon}
-															className="mx-auto mb-2 size-10 opacity-30"
-														/>
-														<p>
-															{search
-																? "No purchase invoices match your search."
-																: "No purchase invoices yet."}
-														</p>
-													</td>
-												</tr>
-											) : null}
-										</tbody>
-									</table>
-								</RecordTableViewport>
-								<div className="px-4 pb-3">
-									<RecordPagination {...invoicePagination} itemLabel="purchase invoices" />
+															</RowActionsMenu>
+														</td>
+													</tr>
+												))}
+												{invoices.length === 0 ? (
+													<tr>
+														<td className="text-muted-foreground px-3 py-8 text-center" colSpan={6}>
+															<HugeiconsIcon
+																icon={ReceiptDollarIcon}
+																className="mx-auto mb-2 size-10 opacity-30"
+															/>
+															<p>
+																{search
+																	? "No purchase invoices match your search."
+																	: "No purchase invoices yet."}
+															</p>
+														</td>
+													</tr>
+												) : null}
+											</tbody>
+										</table>
+									</RecordTableViewport>
+									<div className="px-4 pb-3">
+										<RecordPagination {...invoicePagination} itemLabel="purchase invoices" />
+									</div>
 								</div>
-							</div>
 							</div>
 						) : null}
 
@@ -1255,21 +1256,23 @@ export default function PurchaseDocumentsWorkspace({
 														</span>
 													</td>
 													<td className="px-3 py-3 align-top">
-														{v.status === "paid" ? (
-															<Button
-																type="button"
-																size="sm"
-																variant="destructive"
-																onClick={() => handleReverseVoucher(v.id)}
-															>
-																Reverse
-															</Button>
-														) : null}
-														<OverrideDeleteButton
-															kind="payment"
-															id={v.id}
-															reference={v.voucherNo}
-														/>
+														<RowActionsMenu label={`Actions for ${v.voucherNo}`}>
+															{v.status === "paid" ? (
+																<Button
+																	type="button"
+																	size="sm"
+																	variant="destructive"
+																	onClick={() => handleReverseVoucher(v.id)}
+																>
+																	Reverse
+																</Button>
+															) : null}
+															<OverrideDeleteButton
+																kind="payment"
+																id={v.id}
+																reference={v.voucherNo}
+															/>
+														</RowActionsMenu>
 													</td>
 												</tr>
 											))}
@@ -1564,8 +1567,8 @@ export default function PurchaseDocumentsWorkspace({
 													{submittedEwtMonth.formNumber}).
 												</p>
 												<p className="mt-1">
-													This invoice falls outside that filed remittance, so that 0619-E will need an
-													amendment. You can still save it now.
+													This invoice falls outside that filed remittance, so that 0619-E will need
+													an amendment. You can still save it now.
 												</p>
 											</div>
 											<label className="flex items-start gap-2 text-xs">
@@ -1575,8 +1578,8 @@ export default function PurchaseDocumentsWorkspace({
 													aria-describedby="ewt-late-data-ack"
 												/>
 												<span id="ewt-late-data-ack">
-													I understand this purchase invoice is late data for a month whose 0619-E is
-													already submitted.
+													I understand this purchase invoice is late data for a month whose 0619-E
+													is already submitted.
 												</span>
 											</label>
 										</div>

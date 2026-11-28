@@ -12,6 +12,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/core/components/ui/dialog"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	useBirFilingRemindersQuery,
 	type BirFilingReminderItem,
@@ -59,8 +60,7 @@ export function Bir1604ENoticeCard({
 		.filter(item => item.formType === "1604-E")
 		.map(item => ({ item, notice: noticeFor(item, asOf) }))
 		.filter(
-			(entry): entry is { item: BirFilingReminderItem; notice: Notice } =>
-				entry.notice !== null
+			(entry): entry is { item: BirFilingReminderItem; notice: Notice } => entry.notice !== null
 		)
 		.sort((a, b) => a.item.daysRemaining - b.item.daysRemaining)
 
@@ -98,9 +98,7 @@ export function Bir1604ENoticeCard({
 						<h3 className="text-sm font-semibold">Notices</h3>
 						<span
 							className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-								hasAny
-									? "bg-red-500 text-white"
-									: "bg-muted text-muted-foreground"
+								hasAny ? "bg-red-500 text-white" : "bg-muted text-muted-foreground"
 							}`}
 						>
 							{totalCount}
@@ -108,31 +106,25 @@ export function Bir1604ENoticeCard({
 					</div>
 
 					{!hasAny ? (
-						<p className="text-sm text-muted-foreground">
-							No notices right now.
-						</p>
+						<p className="text-muted-foreground text-sm">No notices right now.</p>
 					) : (
 						<ul className="space-y-2">
 							{preview.map(item => (
 								<li
 									key={item.id}
-									className="flex items-start gap-2 rounded-md bg-muted/40 px-2 py-1.5"
+									className="bg-muted/40 flex items-start gap-2 rounded-md px-2 py-1.5"
 								>
-									<span
-										className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${item.dot}`}
-									/>
+									<span className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${item.dot}`} />
 									<div className="min-w-0">
 										<p className="truncate text-xs font-medium">{item.title}</p>
-										<p className="truncate text-[11px] text-muted-foreground">
-											{item.subtitle}
-										</p>
+										<p className="text-muted-foreground truncate text-[11px]">{item.subtitle}</p>
 									</div>
 								</li>
 							))}
 						</ul>
 					)}
 
-					<p className="text-[11px] text-muted-foreground">
+					<p className="text-muted-foreground text-[11px]">
 						{hasAny
 							? totalCount > PREVIEW_LIMIT
 								? `+${totalCount - PREVIEW_LIMIT} more · click to view all`
@@ -152,27 +144,23 @@ export function Bir1604ENoticeCard({
 					</DialogHeader>
 
 					{!hasAny ? (
-						<div className="rounded-lg border border-dashed bg-muted/20 px-6 py-10 text-center">
+						<div className="bg-muted/20 rounded-lg border border-dashed px-6 py-10 text-center">
 							<p className="text-sm font-medium">No notices right now</p>
-							<p className="mt-1 text-xs text-muted-foreground">
+							<p className="text-muted-foreground mt-1 text-xs">
 								Filing reminders will appear here.
 							</p>
 						</div>
 					) : (
 						<section className="space-y-3">
 							<div className="flex items-center justify-between">
-								<h3 className="text-sm font-semibold tracking-tight">
-									Filing reminders
-								</h3>
-								<span className="text-xs text-muted-foreground">
-									{totalCount} open
-								</span>
+								<h3 className="text-sm font-semibold tracking-tight">Filing reminders</h3>
+								<span className="text-muted-foreground text-xs">{totalCount} open</span>
 							</div>
 							<ul className="max-h-[65vh] space-y-2 overflow-y-auto pr-1">
 								{filingNotices.map(({ item, notice }) => (
 									<li
 										key={`${item.formType}-${item.periodKey}`}
-										className="flex items-center justify-between gap-4 rounded-lg border bg-card p-4"
+										className="bg-card flex items-center justify-between gap-4 rounded-lg border p-4"
 									>
 										<div className="min-w-0 space-y-1">
 											<div className="flex flex-wrap items-center gap-2">
@@ -187,25 +175,23 @@ export function Bir1604ENoticeCard({
 												>
 													{notice.label}
 												</Badge>
-												<span className="text-sm font-medium">
-													Year {item.periodKey}
-												</span>
+												<span className="text-sm font-medium">Year {item.periodKey}</span>
 											</div>
-											<p className="text-xs text-muted-foreground">
-												Due {formatDay(item.dueDate)}
-											</p>
+											<p className="text-muted-foreground text-xs">Due {formatDay(item.dueDate)}</p>
 										</div>
-										<Button
-											type="button"
-											size="sm"
-											variant="outline"
-											onClick={() => {
-												onOpenPeriod(item.periodKey)
-												setOpen(false)
-											}}
-										>
-											Open
-										</Button>
+										<RowActionsMenu label={"Actions for " + `${item.formType}-${item.periodKey}`}>
+											<Button
+												type="button"
+												size="sm"
+												variant="outline"
+												onClick={() => {
+													onOpenPeriod(item.periodKey)
+													setOpen(false)
+												}}
+											>
+												Open
+											</Button>
+										</RowActionsMenu>
 									</li>
 								))}
 							</ul>

@@ -26,6 +26,7 @@ import {
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import { canAccessAnyCapability, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import { useRealtimeRefresh } from "@/services/realtime/use-realtime-refresh"
@@ -628,11 +629,11 @@ function ScopedOpeningTrialBalancePage() {
 											{row.notes || "—"}
 										</td>
 										<td data-label="Actions" className="px-4 py-3">
-											<div className="flex flex-wrap items-center gap-1">
+											<RowActionsMenu label={`Actions for ${row.accountCode}`}>
 												<Button
 													variant="ghost"
-													size="icon"
-													className="size-8 text-slate-400"
+													size="sm"
+													className="text-slate-400"
 													aria-label={`Edit ${row.accountCode}`}
 													title="Edit"
 													disabled={readOnlyWorkspace || isSaving || isFinishing}
@@ -644,19 +645,21 @@ function ScopedOpeningTrialBalancePage() {
 													}}
 												>
 													<HugeiconsIcon icon={Edit02Icon} className="size-4" />
+													Edit
 												</Button>
 												<Button
 													variant="ghost"
-													size="icon"
-													className="hover:text-destructive size-8 text-slate-400"
+													size="sm"
+													className="hover:text-destructive text-slate-400"
 													aria-label={`Remove ${row.accountCode}`}
 													title="Remove"
 													disabled={readOnlyWorkspace || isSaving || isFinishing}
 													onClick={() => removeBalance(row.accountCode)}
 												>
 													<HugeiconsIcon icon={Delete02Icon} className="size-4" />
+													Remove
 												</Button>
-											</div>
+											</RowActionsMenu>
 										</td>
 									</tr>
 								))}

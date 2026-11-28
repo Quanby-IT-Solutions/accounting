@@ -1,3 +1,5 @@
+import { formatOfflineInvoiceReference } from "@repo/contracts/offline-invoice"
+
 import { findOfflineReceipt, writeOfflineReceipt } from "./offline-receipts"
 
 describe("durable offline receipts", () => {
@@ -28,6 +30,38 @@ describe("durable offline receipts", () => {
 		const db = database({ version: 1, requestHash: identity.requestHash, result })
 		expect(await findOfflineReceipt(db, identity)).toEqual(result)
 		expect(await findOfflineReceipt(db, identity)).toEqual(result)
+	})
+
+	it("preserves the provisional-to-server reference mapping on every committed replay", async () => {
+		const offlineCreatedAt = "2026-11-28T07:30:45.123Z"
+		const offlineReference = formatOfflineInvoiceReference(offlineCreatedAt, identity.mutationId)
+		const mapped = {
+			...result,
+			kind: "sales-draft",
+			referenceNo: "000123",
+			offlineCreatedAt,
+			offlineReference,
+		}
+		const db = database({ version: 1, requestHash: identity.requestHash, result: mapped })
+		expect(await findOfflineReceipt(db, identity)).toEqual(mapped)
+		expect(await findOfflineReceipt(db, identity)).toEqual(mapped)
+	})
+
+	it.each([
+		{ offlineReference: "OFF-forged" },
+		{ offlineCreatedAt: "2026-11-28T07:30:45.123Z" },
+		{ offlineCreatedAt: "2026-11-28T07:30:45.123Z", offlineReference: "OFF-forged" },
+	])("refuses an invalid stored provenance pair instead of confirming it %j", async metadata => {
+		await expect(
+			findOfflineReceipt(
+				database({
+					version: 1,
+					requestHash: identity.requestHash,
+					result: { ...result, kind: "sales-draft", ...metadata },
+				}),
+				identity
+			)
+		).rejects.toMatchObject({ status: 500 })
 	})
 
 	it("conflicts instead of accepting the same UUID with different details or kinds", async () => {

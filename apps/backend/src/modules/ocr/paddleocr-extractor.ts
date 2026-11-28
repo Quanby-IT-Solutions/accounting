@@ -136,7 +136,16 @@ const invoiceDefinitions: Definition[] = [
 		key: "sc_pwd_discount",
 		labels: ["less sc pwd discount", "sc pwd discount", "senior citizen discount", "pwd discount"],
 	},
-	{ key: "withholding_tax", labels: ["less withholding tax", "withholding tax", "tax withheld"] },
+	{
+		key: "withholding_tax",
+		labels: [
+			"less creditable withholding tax",
+			"creditable withholding tax",
+			"less withholding tax",
+			"withholding tax",
+			"tax withheld",
+		],
+	},
 	{ key: "discount_amount", labels: ["less discount", "discount"] },
 	{ key: "amount_due", labels: ["amount due"] },
 	{ key: "additional_vat", labels: ["add vat", "additional vat"] },

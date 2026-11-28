@@ -11,6 +11,27 @@ const accounting = "apps/web/app/(site)/(workspace)/accounting"
 const jsx = (type, props) => ({ type, props })
 const apiErrorModule = { exports: {} }
 const readinessModule = { exports: {} }
+const statutoryModules = new Map()
+function statutoryModule(path) {
+	if (statutoryModules.has(path)) return statutoryModules.get(path)
+	const module = { exports: {} }
+	vm.runInNewContext(
+		ts.transpileModule(readFileSync(resolve(root, path), "utf8"), {
+			compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+		}).outputText,
+		{
+			module,
+			exports: module.exports,
+			require(name) {
+				if (name === "@repo/contracts/statutory-benefits")
+					return statutoryModule("packages/contracts/src/statutory-benefits.ts")
+				throw new Error(`Unexpected statutory classification import: ${name}`)
+			},
+		}
+	)
+	statutoryModules.set(path, module.exports)
+	return module.exports
+}
 vm.runInNewContext(
 	ts.transpileModule(readFileSync(resolve(root, "apps/web/core/lib/api-error.ts"), "utf8"), {
 		compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -32,7 +53,7 @@ function readiness() {
 	return readinessModule.exports
 }
 
-function page(path, exportName, fetch, user = {}) {
+function page(path, exportName, fetch, user = {}, componentProps = {}) {
 	const filename = resolve(root, path)
 	const compiled = ts.transpileModule(readFileSync(filename, "utf8"), {
 		compilerOptions: {
@@ -51,6 +72,12 @@ function page(path, exportName, fetch, user = {}) {
 			fetch,
 			Error,
 			require(name) {
+				if (name === "@repo/contracts/statutory-benefits")
+					return statutoryModule("packages/contracts/src/statutory-benefits.ts")
+				if (name === "../lib/statutory-classification")
+					return statutoryModule(
+						"apps/web/features/products-services/lib/statutory-classification.ts"
+					)
 				if (name === "@/core/lib/api-error") return apiErrorModule.exports
 				if (name === "@repo/contracts/company-readiness") return readiness()
 				if (name === "react/jsx-runtime") return { jsx, jsxs: jsx }
@@ -69,7 +96,7 @@ function page(path, exportName, fetch, user = {}) {
 		},
 		{ filename }
 	)
-	return module.exports[exportName]({}).props
+	return module.exports[exportName](componentProps).props
 }
 
 const consumers = [
@@ -510,7 +537,10 @@ for (const consumer of consumers) {
 		})
 		const draft = Object.fromEntries(
 			props.fields
-				.filter(field => !field.readOnly)
+				.filter(
+					field =>
+						!field.readOnly && !(consumer.name === "catalog" && field.key.startsWith("statutory"))
+				)
 				.map(field => [field.key, field.type === "number" ? "15" : `${field.key}-edited`])
 		)
 		Object.assign(draft, { id: "42", referenceNo: "EXISTING-42", status: "For Review" })
@@ -586,7 +616,15 @@ for (const consumer of consumers) {
 			return { ok: true, json: async () => ({ records: [record] }) }
 		})
 		const loaded = JSON.parse(JSON.stringify(await props.initialLoad()))
-		assert.deepEqual(Array.isArray(loaded) ? loaded : loaded.records, [record])
+		const records = Array.isArray(loaded) ? loaded : loaded.records
+		assert.deepEqual(
+			consumer.name === "catalog"
+				? records.map(row =>
+						Object.fromEntries(Object.entries(row).filter(([key]) => !key.startsWith("statutory")))
+					)
+				: records,
+			[record]
+		)
 		assert.ok(
 			requests.some(request => request.url === (consumer.loadEndpoint ?? consumer.endpoint))
 		)
@@ -652,4 +690,156 @@ test("terminal edits never resubmit the read-only invoice series snapshot", asyn
 		branch: "Main",
 		mode: "edit",
 	})
+})
+
+test("catalog statutory classification round-trips reviewed programmes independently of commercial discounts", async () => {
+	const consumer = consumers.find(consumer => consumer.name === "catalog")
+	let saved
+	const classification = {
+		version: 1,
+		categoryCodes: ["bnpc_general_5", "solo_parent_child_goods_10"],
+		evidence: "Reviewed product coverage",
+		reviewedById: "reviewer",
+		reviewedAt: "2026-11-28T01:00:00Z",
+	}
+	const props = page(consumer.path, consumer.exportName, async (_url, options = {}) => {
+		if (options.method === "POST") {
+			saved = JSON.parse(options.body)
+			return { ok: true, json: async () => ({ id: 7 }) }
+		}
+		return {
+			ok: true,
+			json: async () => ({
+				records: [
+					{
+						id: "7",
+						referenceNo: "PS-7",
+						status: "Active",
+						type: "Product",
+						name: "Reviewed item",
+						discountable: "No",
+						statutoryDiscountClassification: classification,
+					},
+				],
+			}),
+		}
+	})
+	const [record] = await props.initialLoad()
+	assert.equal(record.statutoryClassificationReview, "Reviewed eligible items")
+	assert.equal(record.statutoryCategory_bnpc_general_5, "Yes")
+	assert.equal(record.statutoryCategory_solo_parent_child_goods_10, "Yes")
+	assert.equal(record.statutoryCategory_sc_pwd_20, "No")
+	assert.equal(record.discountable, "No")
+	await props.onSave(record, "edit")
+	assert.deepEqual(saved.statutoryDiscountClassification, {
+		categoryCodes: classification.categoryCodes,
+		evidence: classification.evidence,
+	})
+	assert.equal(saved.discountable, "No")
+	assert.equal(
+		Object.keys(saved).some(
+			key => key.startsWith("statutoryClassification") || key.startsWith("statutoryCategory_")
+		),
+		false
+	)
+	await props.onArchive(record)
+	assert.equal(saved.status, "Archived")
+	assert.equal(Object.hasOwn(saved, "statutoryDiscountClassification"), false)
+})
+
+test("catalog distinguishes unclassified from reviewed not-eligible and requires programme evidence and physical units", async () => {
+	const consumer = consumers.find(consumer => consumer.name === "catalog")
+	let saved
+	const props = page(consumer.path, consumer.exportName, async (_url, options) => {
+		saved = JSON.parse(options.body)
+		return { ok: true, json: async () => ({}) }
+	})
+	const draft = {
+		id: "7",
+		status: "Draft",
+		type: "Product",
+		unitPrice: "10",
+		cost: "0",
+		discountable: "Yes",
+		statutoryClassificationReview: "Unclassified",
+	}
+	await props.onSave(draft, "edit")
+	assert.equal(saved.statutoryDiscountClassification, null)
+	const reviewed = {
+		...draft,
+		statutoryClassificationReview: "Not eligible",
+		statutoryClassificationEvidence: "Reviewed outside covered categories",
+	}
+	assert.equal(props.validateDraft(reviewed, []), null)
+	await props.onSave(reviewed, "edit")
+	assert.deepEqual(saved.statutoryDiscountClassification, {
+		categoryCodes: [],
+		evidence: reviewed.statutoryClassificationEvidence,
+	})
+	assert.equal(saved.discountable, "Yes")
+	assert.match(
+		props.validateDraft({ ...reviewed, statutoryClassificationEvidence: "" }, []),
+		/evidence or reference/
+	)
+	const lpg = {
+		...reviewed,
+		statutoryClassificationReview: "Reviewed eligible items",
+		statutoryCategory_bnpc_lpg_5: "Yes",
+	}
+	assert.match(props.validateDraft(lpg, []), /LPG kilograms/)
+	assert.equal(props.validateDraft({ ...lpg, statutoryLpgUnitKg: "11" }, []), null)
+	await props.onSave({ ...lpg, statutoryLpgUnitKg: "11" }, "edit")
+	assert.deepEqual(saved.statutoryDiscountClassification, {
+		categoryCodes: ["bnpc_lpg_5"],
+		evidence: reviewed.statutoryClassificationEvidence,
+		lpgUnitKg: "11",
+	})
+})
+
+test("quick-created catalog items remain unclassified and cannot submit review attribution or eligibility flags", async () => {
+	const consumer = consumers.find(consumer => consumer.name === "catalog")
+	let saved
+	let selected
+	const props = page(
+		consumer.path,
+		consumer.exportName,
+		async (_url, options) => {
+			saved = JSON.parse(options.body)
+			return { ok: true, json: async () => ({ id: 7 }) }
+		},
+		{},
+		{
+			inlineCreate: {
+				type: "Product",
+				onClose() {},
+				onCreated: async id => {
+					selected = id
+				},
+			},
+		}
+	)
+	assert.equal(
+		props.fields.some(field => field.key === "statutoryClassificationReview"),
+		false
+	)
+	assert.match(props.formDescription, /Unclassified until reviewed/)
+	await props.onSave(
+		{
+			id: "",
+			status: "Active",
+			type: "Product",
+			name: "Quick item",
+			statutoryClassificationReview: "Reviewed eligible items",
+			statutoryCategory_sc_pwd_20: "Yes",
+			statutoryClassificationEvidence: "Unapproved",
+		},
+		"create"
+	)
+	assert.equal(saved.quickCreate, true)
+	assert.equal(Object.hasOwn(saved, "statutoryDiscountClassification"), false)
+	assert.equal(
+		Object.keys(saved).some(key => key.startsWith("statutoryCategory_")),
+		false
+	)
+	assert.equal(selected, "7")
 })

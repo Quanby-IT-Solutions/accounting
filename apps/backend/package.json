@@ -113,6 +113,7 @@
 		"coverageDirectory": "../coverage",
 		"testEnvironment": "node",
 		"moduleNameMapper": {
+			"^@repo/contracts/offline-invoice$": "<rootDir>/../../../packages/contracts/src/offline-invoice.ts",
 			"^@repo/contracts/bir-2307$": "<rootDir>/../../../packages/contracts/src/bir-2307.ts",
 			"^\\./bir-2307-book\\.js$": "<rootDir>/../../../packages/contracts/src/bir-2307-book.ts",
 			"^@repo/db/workspace-access$": "<rootDir>/../../../packages/db/src/workspace-access.ts",
@@ -132,6 +133,7 @@
 			"^@repo/contracts/bir-1604f$": "<rootDir>/../../../packages/contracts/src/bir-1604f.ts",
 			"^\\.\\./\\.\\./\\.\\./bir-1604f\\.js$": "<rootDir>/../../../packages/contracts/src/bir-1604f.ts",
 			"^@repo/contracts/invoice-calculation$": "<rootDir>/../../../packages/contracts/src/invoice-calculation.ts",
+			"^@repo/contracts/statutory-benefits$": "<rootDir>/../../../packages/contracts/src/statutory-benefits.ts",
 			"^@repo/contracts/expanding-withholding-tax$": "<rootDir>/../../../packages/contracts/src/expanding-withholding-tax.ts"
 		}
 	}

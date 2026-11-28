@@ -8,6 +8,7 @@ import { APPROVAL_DESIGNATIONS, isSuperAdministrator } from "@repo/contracts"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import { APP_ROLE_OPTIONS, extractAppRoleOrDefault } from "@/core/lib/app-access"
 import { authClient } from "@/services/better-auth/auth-client"
 import type { V1Inputs } from "@/services/orpc/contract-types"
@@ -501,15 +502,17 @@ export default function ApprovalSequencePage() {
 											)}
 										</td>
 										<td className="px-3 py-2">
-											<Button
-												type="button"
-												size="sm"
-												variant="outline"
-												disabled={sequence.isActive || activateMutation.isPending}
-												onClick={() => void activateSequence(sequence.id, sequence.documentType)}
-											>
-												Activate
-											</Button>
+											<RowActionsMenu label={`Actions for ${sequence.name}`}>
+												<Button
+													type="button"
+													size="sm"
+													variant="outline"
+													disabled={sequence.isActive || activateMutation.isPending}
+													onClick={() => void activateSequence(sequence.id, sequence.documentType)}
+												>
+													Activate
+												</Button>
+											</RowActionsMenu>
 										</td>
 									</tr>
 								))}

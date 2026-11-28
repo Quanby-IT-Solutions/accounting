@@ -16,6 +16,7 @@ import {
 	DialogTitle,
 } from "@/core/components/ui/dialog"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import { Skeleton } from "@/core/components/ui/skeleton"
 import { StepperTabs } from "@/core/components/ui/stepper-tabs"
 import { ModuleMetricCard, ModulePagination } from "@/features/gam/components/module-primitives"
@@ -486,29 +487,31 @@ export default function Page() {
 												</td>
 												{/* Schedule / Trail toggles */}
 												<td className="px-4 py-3 text-center">
-													<div className="flex flex-col items-center gap-1">
-														<button
-															onClick={() => {
-																setSelectedRecord(rec)
-																setScheduleModalOpen(true)
-															}}
-															className="hover:bg-muted inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium"
-														>
-															<HugeiconsIcon icon={ChevronRight} className="size-3" />
-															Schedule
-														</button>
-														<button
-															onClick={() => {
-																setSelectedRecord(rec)
-																setTrailModalOpen(true)
-															}}
-															className={`hover:bg-muted inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium ${rec.trail.length === 0 ? "cursor-not-allowed opacity-40" : ""}`}
-															disabled={rec.trail.length === 0}
-														>
-															<HugeiconsIcon icon={ChevronRight} className="size-3" />
-															Trail ({rec.trail.length})
-														</button>
-													</div>
+													<RowActionsMenu label={`Actions for ${rec.batchNo || rec.batchId}`}>
+														<div className="flex flex-col items-center gap-1">
+															<button
+																onClick={() => {
+																	setSelectedRecord(rec)
+																	setScheduleModalOpen(true)
+																}}
+																className="hover:bg-muted inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium"
+															>
+																<HugeiconsIcon icon={ChevronRight} className="size-3" />
+																Schedule
+															</button>
+															<button
+																onClick={() => {
+																	setSelectedRecord(rec)
+																	setTrailModalOpen(true)
+																}}
+																className={`hover:bg-muted inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium ${rec.trail.length === 0 ? "cursor-not-allowed opacity-40" : ""}`}
+																disabled={rec.trail.length === 0}
+															>
+																<HugeiconsIcon icon={ChevronRight} className="size-3" />
+																Trail ({rec.trail.length})
+															</button>
+														</div>
+													</RowActionsMenu>
 												</td>
 											</tr>
 										)

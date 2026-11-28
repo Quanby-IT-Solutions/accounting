@@ -8,6 +8,7 @@ import { Button } from "@/core/components/ui/button"
 import { Checkbox } from "@/core/components/ui/checkbox"
 import { Input } from "@/core/components/ui/input"
 import { Label } from "@/core/components/ui/label"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import { useAuth } from "@/services/better-auth/context/auth-provider"
 import { useRealtimeWorkspace } from "@/services/realtime/workspace-context"
 import {
@@ -1432,14 +1433,16 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 										<Badge variant="outline">{statusLabel(record.status, direction)}</Badge>
 									</td>
 									<td className="p-4">
-										<Button
-											variant="outline"
-											size="sm"
-											disabled={automaticBusy}
-											onClick={() => openRecord(record)}
-										>
-											Open
-										</Button>
+										<RowActionsMenu label={`Actions for ${record.formNumber}`}>
+											<Button
+												variant="outline"
+												size="sm"
+												disabled={automaticBusy}
+												onClick={() => openRecord(record)}
+											>
+												Open
+											</Button>
+										</RowActionsMenu>
 									</td>
 								</tr>
 							))}

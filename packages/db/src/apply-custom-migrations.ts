@@ -103,6 +103,11 @@ for (const migration of [
 	"20261110150000_trial_balance_annual_ledger.sql",
 	"20261111120000_ap_purchase_order_payments.sql",
 	"20261112120000_client_workspace_deletion.sql",
+	"20261128120000_invoice_beneficiary_identity.sql",
+	"20261128123000_invoice_statutory_discount_breakdown.sql",
+	"20261128130000_statutory_benefit_classifications.sql",
+	"20261128140000_invoice_offline_reference.sql",
+	"20261128150000_bir_eis_submissions.sql",
 ]) {
 	await db.execute(
 		sql.raw(compatibleSql(new URL(`./migrations/${migration}`, import.meta.url), "utf8"))

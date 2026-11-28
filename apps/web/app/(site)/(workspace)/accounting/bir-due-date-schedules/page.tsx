@@ -1,6 +1,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
+import { toast } from "sonner"
 
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Button } from "@/core/components/ui/button"
@@ -12,12 +13,11 @@ import {
 	DialogTitle,
 	DialogTrigger,
 } from "@/core/components/ui/dialog"
-import { Label } from "@/core/components/ui/label"
 import { Input } from "@/core/components/ui/input"
+import { Label } from "@/core/components/ui/label"
 import { RecordTableViewport } from "@/core/components/ui/record-table-viewport"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import { getApiErrorMessage as getErrorMessage } from "@/core/lib/api-error"
-import { toast } from "sonner"
-
 import {
 	useBirFormDueDateSchedulesQuery,
 	useCreateScheduleMutation,
@@ -126,12 +126,12 @@ export default function BirDueDateSchedulesPage() {
 				key,
 				disabled: schedules.some(s => s.formType === formType && s.periodKey === key),
 			})),
-		[formType, schedules],
+		[formType, schedules]
 	)
 
 	const scheduledDates = useMemo(
 		() => schedules.map(s => new Date(`${s.scheduledDueDate}T00:00:00Z`)),
-		[schedules],
+		[schedules]
 	)
 
 	const resetDraft = () => {
@@ -226,7 +226,8 @@ export default function BirDueDateSchedulesPage() {
 									<option value="">Select period…</option>
 									{periodOptions.map(option => (
 										<option key={option.key} value={option.key} disabled={option.disabled}>
-											{option.key}{option.disabled ? " (already scheduled)" : ""}
+											{option.key}
+											{option.disabled ? " (already scheduled)" : ""}
 										</option>
 									))}
 								</select>
@@ -264,7 +265,9 @@ export default function BirDueDateSchedulesPage() {
 						month={month}
 						onMonthChange={setMonth}
 						modifiers={{ scheduled: scheduledDates }}
-						modifiersClassNames={{ scheduled: "bg-amber-200 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200" }}
+						modifiersClassNames={{
+							scheduled: "bg-amber-200 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200",
+						}}
 					/>
 				</div>
 				<div className="bg-background rounded-lg border p-4">
@@ -300,14 +303,16 @@ export default function BirDueDateSchedulesPage() {
 													{formatDate(s.periodStart)} – {formatDate(s.periodEnd)}
 												</td>
 												<td className="px-3 py-2 text-right">
-													<Button
-														size="sm"
-														variant="ghost"
-														onClick={() => handleDelete(s)}
-														disabled={deleteMutation.isPending}
-													>
-														Remove
-													</Button>
+													<RowActionsMenu label={`Actions for ${s.formType} ${s.periodKey}`}>
+														<Button
+															size="sm"
+															variant="ghost"
+															onClick={() => handleDelete(s)}
+															disabled={deleteMutation.isPending}
+														>
+															Remove
+														</Button>
+													</RowActionsMenu>
 												</td>
 											</tr>
 										))

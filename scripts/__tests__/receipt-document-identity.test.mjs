@@ -47,6 +47,77 @@ const receipt = {
 	netAmount: 112,
 }
 
+for (const [totals, expected] of [
+	[
+		{ vatableSales: 1000, outputVat: 120, vatExemptSales: 500, vatZeroRatedSales: 200 },
+		["1,000.00", "120.00", "500.00", "200.00"],
+	],
+	[
+		{ vatableSales: 100, outputVat: 12, vatExemptSales: 50, vatZeroRatedSales: 0 },
+		["100.00", "12.00", "50.00", "0.00"],
+	],
+	[
+		{ vatableSales: 0, outputVat: 0, vatExemptSales: 50, vatZeroRatedSales: 200 },
+		["0.00", "0.00", "50.00", "200.00"],
+	],
+]) {
+	test(`mixed VAT preview and print keep all four tax rows, including ${expected.join(" / ")}`, () => {
+		const mixed = { ...receipt, ...totals, sellerVatRegistrationType: "vat" }
+		const before = JSON.stringify(mixed)
+		for (const templateType of types.filter(type => type !== "payment_receipt")) {
+			for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
+				const html = render(mixed, {
+					...DEFAULT_RECEIPT_TEMPLATE,
+					templateType,
+					showVatBreakdown: false,
+				})
+				const breakdown = html.match(
+					/<table class="qb-receipt-small-table qb-receipt-vat-breakdown">([\s\S]*?)<\/table>/
+				)?.[1]
+				assert.ok(breakdown, `${templateType} must not hide a mixed invoice's tax breakdown`)
+				assert.deepEqual(
+					[...breakdown.matchAll(/<tr><th>(.*?)<\/th><td>(.*?)<\/td><\/tr>/g)].map(match => [
+						match[1],
+						match[2],
+					]),
+					["VATable Sales", "VAT Amount", "VAT Exempt Sales", "Zero-Rated Sales"].map(
+						(label, index) => [label, expected[index]]
+					)
+				)
+			}
+		}
+		assert.equal(JSON.stringify(mixed), before)
+	})
+}
+
+test("an incomplete mixed draft shows pending tax categories rather than fabricated zero values", () => {
+	const pending = {
+		...receipt,
+		sellerVatRegistrationType: "vat",
+		taxTreatment: "mixed",
+		calculationComplete: false,
+		vatableSales: 0,
+		outputVat: 0,
+		vatExemptSales: 0,
+		vatZeroRatedSales: 0,
+	}
+	for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
+		const html = render(pending, {
+			...DEFAULT_RECEIPT_TEMPLATE,
+			templateType: "vat_exempt_invoice",
+			showVatBreakdown: false,
+		})
+		const breakdown = html.match(
+			/<table class="qb-receipt-small-table qb-receipt-vat-breakdown">([\s\S]*?)<\/table>/
+		)?.[1]
+		assert.ok(breakdown)
+		for (const label of ["VATable Sales", "VAT Amount", "VAT Exempt Sales", "Zero-Rated Sales"])
+			assert.ok(breakdown.includes(`<th>${label}</th><td>Pending</td>`))
+		assert.doesNotMatch(breakdown, /<td>0\.00<\/td>/)
+		assert.match(html, /TOTAL AMOUNT DUE<\/th><td>Pending<\/td>/)
+	}
+})
+
 for (const templateType of types) {
 	test(`${templateType} retains separate brand and seller names without a subtitle or duplicated branch suffix`, () => {
 		const template = {
@@ -121,7 +192,9 @@ for (const templateType of types) {
 			)
 			assert.match(html, />TIN 123-456-789-00000</)
 			assert.doesNotMatch(html, /(?:NON-VAT|VAT) REGISTERED TIN/)
-			assert.doesNotMatch(html, /VAT INVOICE|VAT-EXEMPT SALE|ZERO-RATED SALE/)
+			const header = html.match(/<header\b[^>]*>([\s\S]*?)<\/header>/)?.[1]
+			assert.ok(header)
+			assert.doesNotMatch(header, /VAT INVOICE|VAT Exempt Sales|Zero-Rated Sale/)
 		}
 	})
 }
@@ -200,7 +273,7 @@ test("changing the seller's registration presentation never recalculates or muta
 		const html = render(posted, settings)
 		assert.match(html, /NON-VAT REGISTERED TIN/)
 		assert.match(html, /TOTAL AMOUNT DUE<\/th><td>162\.11<\/td>/)
-		assert.match(html, /Add: VAT<\/th><td>12\.34<\/td>/)
+		assert.match(html, /Add: VAT<\/th><td>9\.99<\/td>/)
 		assert.equal(JSON.stringify(posted), beforeReceipt)
 		assert.equal(JSON.stringify(settings), beforeSettings)
 	}
@@ -251,8 +324,8 @@ test("an unsaved company preview maps its tax registration independently of its 
 for (const [taxTreatment, expected] of [
 	["vatable", "VAT"],
 	["non_vat", "NON-VAT"],
-	["vat_exempt", "VAT-EXEMPT SALE"],
-	["zero_rated", "ZERO-RATED SALE"],
+	["vat_exempt", "VAT Exempt Sales"],
+	["zero_rated", "Zero-Rated Sale"],
 	["out_of_scope", "OUT-OF-SCOPE SALE"],
 	["mixed", "MIXED TAX TREATMENTS"],
 ]) {
@@ -276,7 +349,7 @@ for (const [taxTreatment, expected] of [
 				assert.doesNotMatch(seller, /Tax treatment:/)
 			else assert.ok(seller.includes(`Tax treatment: ${expected}`))
 			assert.doesNotMatch(html, /class="qb-receipt-title-subtitle"/)
-			assert.doesNotMatch(title, /Tax treatment:|VAT-EXEMPT SALE|ZERO-RATED SALE|NON-VAT/)
+			assert.doesNotMatch(title, /Tax treatment:|VAT Exempt Sales|Zero-Rated Sale|NON-VAT/)
 			if (taxTreatment !== "non_vat") assert.doesNotMatch(html, /NON-VAT REGISTERED TIN/)
 			assert.match(html, /<span class="qb-receipt-title-kind">SALES<\/span>/)
 			assert.doesNotMatch(html, /class="qb-receipt-vat-title"/)
@@ -286,8 +359,11 @@ for (const [taxTreatment, expected] of [
 
 for (const [totals, expected] of [
 	[{ vatableSales: 100, vatExemptSales: 0, vatZeroRatedSales: 0, outputVat: 12 }, "VAT"],
-	[{ vatableSales: 0, vatExemptSales: 100, vatZeroRatedSales: 0, outputVat: 0 }, "VAT-EXEMPT SALE"],
-	[{ vatableSales: 0, vatExemptSales: 0, vatZeroRatedSales: 100, outputVat: 0 }, "ZERO-RATED SALE"],
+	[
+		{ vatableSales: 0, vatExemptSales: 100, vatZeroRatedSales: 0, outputVat: 0 },
+		"VAT Exempt Sales",
+	],
+	[{ vatableSales: 0, vatExemptSales: 0, vatZeroRatedSales: 100, outputVat: 0 }, "Zero-Rated Sale"],
 	[
 		{ vatableSales: 50, vatExemptSales: 50, vatZeroRatedSales: 0, outputVat: 6 },
 		"MIXED TAX TREATMENTS",
@@ -311,6 +387,104 @@ for (const [totals, expected] of [
 		}
 	})
 }
+
+for (const documentLabel of ["Sales Invoice", "Service Invoice"]) {
+	for (const [taxTreatment, label, oppositeLabel] of [
+		["vat_exempt", "VAT Exempt Sales", "Zero-Rated Sale"],
+		["zero_rated", "Zero-Rated Sale", "VAT Exempt Sales"],
+	]) {
+		test(`${documentLabel} prints the separate ${label} legend from saved facts across stale layouts`, () => {
+			const selected = {
+				...receipt,
+				documentLabel,
+				taxTreatment,
+				sellerVatRegistrationType: "vat",
+				vatableSales: 0,
+				vatExemptSales: taxTreatment === "vat_exempt" ? 100 : 0,
+				vatZeroRatedSales: taxTreatment === "zero_rated" ? 100 : 0,
+				outputVat: 0,
+				grossAmount: 100,
+				netAmount: 100,
+				additionalVat: 0,
+				totalAmountDue: 100,
+			}
+			const before = JSON.stringify(selected)
+			for (const templateType of types.filter(type => type !== "payment_receipt")) {
+				for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
+					const html = render(selected, {
+						...DEFAULT_RECEIPT_TEMPLATE,
+						templateType,
+						sellerVatRegistrationType: "non_vat",
+						showVatBreakdown: false,
+					})
+					const header = html.match(/<header class="qb-receipt-header">([\s\S]*?)<\/header>/)?.[1]
+					assert.ok(header?.includes(`Tax treatment: ${label}`))
+					assert.ok(!header.includes(`Tax treatment: ${oppositeLabel}`))
+					assert.match(header, /VAT REGISTERED TIN/)
+					assert.doesNotMatch(header, /NON-VAT REGISTERED TIN/)
+					assert.doesNotMatch(html, /<th>(?:Total Zero-rated Sales|Total VAT-Exempt Sales)<\/th>/)
+					assert.match(html, /TOTAL AMOUNT DUE<\/th><td>100\.00<\/td>/)
+					if (taxTreatment === "vat_exempt" && templateType !== "vat_invoice")
+						assert.ok(html.includes("<th>VAT Exempt Sales</th><td>100.00</td>"))
+				}
+			}
+			assert.equal(JSON.stringify(selected), before)
+		})
+	}
+}
+
+test("a zero-valued VATable invoice cannot inherit an exempt or zero-rated label from its layout", () => {
+	for (const templateType of ["vat_exempt_invoice", "vat_zero_rated_invoice"]) {
+		for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
+			const html = render(
+				{
+					...receipt,
+					sellerVatRegistrationType: "vat",
+					taxTreatment: "vatable",
+					vatableSales: 0,
+					vatExemptSales: 0,
+					vatZeroRatedSales: 0,
+					outputVat: 0,
+					grossAmount: 0,
+					netAmount: 0,
+				},
+				{ ...DEFAULT_RECEIPT_TEMPLATE, templateType }
+			)
+			assert.match(html, /<th>Total Sales<\/th><td>0\.00<\/td>/)
+			assert.doesNotMatch(
+				html,
+				/VAT Exempt Sales|Zero-Rated Sale|Total Zero-rated Sales|Total VAT-Exempt Sales/
+			)
+		}
+	}
+})
+
+test("NON-VAT sellers cannot acquire a separate VAT component label from a stale layout", () => {
+	for (const templateType of ["vat_exempt_invoice", "vat_zero_rated_invoice"]) {
+		for (const render of [buildReceiptDocumentMarkup, buildReceiptExportHtml]) {
+			const html = render(
+				{
+					...receipt,
+					sellerVatRegistrationType: "non_vat",
+					taxTreatment: "vat_exempt",
+					vatableSales: 0,
+					vatExemptSales: 100,
+					vatZeroRatedSales: 0,
+					outputVat: 0,
+					grossAmount: 100,
+					netAmount: 100,
+				},
+				{ ...DEFAULT_RECEIPT_TEMPLATE, templateType }
+			)
+			assert.match(html, /NON-VAT REGISTERED TIN/)
+			assert.match(html, /<th>Total Sales<\/th><td>100\.00<\/td>/)
+			assert.doesNotMatch(
+				html,
+				/VAT Exempt Sales|Zero-Rated Sale|Total Zero-rated Sales|Total VAT-Exempt Sales/
+			)
+		}
+	}
+})
 
 test("a Non-VAT seller's existing invoice remains visibly Non-VAT without changing its source totals", () => {
 	const posted = { ...receipt, sellerVatRegistrationType: "non_vat", outputVat: 0 }

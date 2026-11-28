@@ -1,3 +1,7 @@
+import { calculateInvoiceAmounts } from "@repo/contracts/invoice-calculation"
+import { buildReceiptDocumentMarkup } from "@repo/contracts/receipt-template"
+import type { StatutoryLineBenefit } from "@repo/contracts/statutory-benefits"
+
 import { addMoney, buildDocumentSnapshot, type SnapshotSource } from "./archive-snapshot"
 
 function source(): SnapshotSource {
@@ -43,6 +47,1029 @@ function source(): SnapshotSource {
 		},
 	}
 }
+
+it("keeps the provisional reference and device capture time alongside the server invoice number in archived snapshots", () => {
+	const row = source()
+	row.invoice.offline_reference = "OFF-20261128-153045123-B8D1B910CCF741CD926F52A376388E11"
+	row.invoice.offline_created_at = "2026-11-28T15:30:45.123+08:00"
+	const snapshot = buildDocumentSnapshot(row, "invoice")
+	expect(JSON.parse(JSON.stringify(snapshot)).receipt).toMatchObject({
+		documentNo: "000001",
+		offlineReference: row.invoice.offline_reference,
+		offlineCreatedAt: "2026-11-28T07:30:45.123Z",
+	})
+	delete row.invoice.offline_reference
+	delete row.invoice.offline_created_at
+	expect(buildDocumentSnapshot(row, "invoice").receipt).toMatchObject({
+		offlineReference: null,
+		offlineCreatedAt: null,
+	})
+})
+
+describe("saved discount line presentation facts", () => {
+	it.each(["vatable", "vat_exempt", "zero_rated", "non_vat", "out_of_scope"])(
+		"does not infer an unknown zero-value invoice header from today's %s directory",
+		currentType => {
+			const row = source()
+			Object.assign(row.invoice, {
+				seller_vat_registration_type: "vat",
+				vatable_amount: "0.00",
+				vat_exempt_amount: "0.00",
+				zero_rated_amount: "0.00",
+				output_vat_amount: "0.00",
+				gross_amount: "0.00",
+				net_amount: "0.00",
+			})
+			row.taxTypes = [currentType]
+			row.lines = [
+				{
+					tax_type: null,
+					description: "Unknown legacy zero line",
+					quantity: "1",
+					unit_price: "0.00",
+					net_amount: "0.00",
+					output_vat_amount: "0.00",
+				},
+			]
+			const receipt = buildDocumentSnapshot(row, "invoice").receipt
+			expect(receipt.taxTreatment).toBeUndefined()
+			expect(receipt.lineItems?.[0]?.taxType).toBeNull()
+		}
+	)
+	it("retains an all-zero mixed header only from explicit saved line treatments", () => {
+		const row = source()
+		Object.assign(row.invoice, {
+			seller_vat_registration_type: "vat",
+			vatable_amount: "0.00",
+			vat_exempt_amount: "0.00",
+			zero_rated_amount: "0.00",
+			output_vat_amount: "0.00",
+			gross_amount: "0.00",
+			net_amount: "0.00",
+		})
+		row.taxTypes = ["out_of_scope"]
+		row.lines = ["vatable", "vat_exempt"].map(tax_type => ({
+			tax_type,
+			quantity: "1",
+			unit_price: "0.00",
+			net_amount: "0.00",
+			output_vat_amount: "0.00",
+		}))
+		expect(buildDocumentSnapshot(row, "invoice").receipt.taxTreatment).toBe("mixed")
+	})
+	it.each(["vatable", "zero_rated"] as const)(
+		"keeps positive %s totals mixed with a zero-value saved exempt companion",
+		tax_type => {
+			const row = source()
+			const total = tax_type === "vatable" ? "1120.00" : "200.00"
+			Object.assign(row.invoice, {
+				seller_vat_registration_type: "vat",
+				gross_amount: total,
+				net_amount: total,
+				vatable_amount: tax_type === "vatable" ? "1000.00" : "0.00",
+				output_vat_amount: tax_type === "vatable" ? "120.00" : "0.00",
+				zero_rated_amount: tax_type === "zero_rated" ? "200.00" : "0.00",
+				vat_exempt_amount: "0.00",
+			})
+			row.taxTypes = ["non_vat"]
+			row.lines = [
+				{ tax_type, quantity: "1", unit_price: total, net_amount: total },
+				{ tax_type: "vat_exempt", quantity: "1", unit_price: "0.00", net_amount: "0.00" },
+			]
+			const receipt = buildDocumentSnapshot(row, "invoice").receipt
+			expect(receipt.taxTreatment).toBe("mixed")
+			expect(receipt).toMatchObject({
+				vatableSales: Number(row.invoice.vatable_amount),
+				outputVat: Number(row.invoice.output_vat_amount),
+				vatZeroRatedSales: Number(row.invoice.zero_rated_amount),
+				vatExemptSales: 0,
+				netAmount: Number(total),
+			})
+			expect(receipt.lineItems?.map(line => line.taxType)).toEqual([tax_type, "vat_exempt"])
+		}
+	)
+	it("retains saved mixed line tax treatments even when current company and tax-directory facts differ", () => {
+		const row = source()
+		Object.assign(row.invoice, {
+			seller_vat_registration_type: "vat",
+			gross_amount: "1820.00",
+			discount_amount: "0.00",
+			net_amount: "1820.00",
+			vatable_amount: "1000.00",
+			vat_exempt_amount: "500.00",
+			zero_rated_amount: "200.00",
+			output_vat_amount: "120.00",
+		})
+		row.company.business_tax_regime = "non_vat"
+		row.taxTypes = ["out_of_scope"]
+		const types = ["vatable", "vat_exempt", "zero_rated", "vatable", null, undefined]
+		const amounts = ["1120.00", "500.00", "200.00", "0.00", "0.00", "0.00"]
+		row.lines = types.map((tax_type, index) => ({
+			tax_type,
+			description: `Saved line ${index + 1}`,
+			quantity: "1",
+			unit_price: amounts[index],
+			net_amount: amounts[index],
+			discount_amount: "0.00",
+			output_vat_amount: index === 0 ? "120.00" : "0.00",
+			vat_inclusive: true,
+		}))
+		const snapshot = buildDocumentSnapshot(row, "invoice")
+		expect(snapshot.receipt.lineItems?.map(line => line.taxType)).toEqual([
+			"vatable",
+			"vat_exempt",
+			"zero_rated",
+			"vatable",
+			null,
+			null,
+		])
+		expect(snapshot.receipt).toMatchObject({
+			vatableSales: 1000,
+			vatExemptSales: 500,
+			vatZeroRatedSales: 200,
+			outputVat: 120,
+			netAmount: 1820,
+		})
+		const saved = JSON.stringify(snapshot)
+		row.lines[0]!.tax_type = "out_of_scope"
+		row.taxTypes = ["non_vat"]
+		expect(JSON.stringify(snapshot)).toBe(saved)
+		expect(
+			JSON.parse(saved).receipt.lineItems.map((line: { taxType: unknown }) => line.taxType)
+		).toEqual(["vatable", "vat_exempt", "zero_rated", "vatable", null, null])
+	})
+	it.each([undefined, null, "mixed", "unknown_legacy"])(
+		"preserves unknown saved type %s as null without inferring from VAT or a current directory",
+		tax_type => {
+			const row = source()
+			row.taxTypes = ["vatable"]
+			row.lines[0] = { ...row.lines[0], tax_type, output_vat_amount: "120.00" }
+			expect(buildDocumentSnapshot(row, "invoice").receipt.lineItems?.[0]?.taxType).toBeNull()
+		}
+	)
+	it.each(["vatable", "vat_exempt", "zero_rated", "non_vat", "out_of_scope"])(
+		"keeps explicitly saved zero-value %s line identification",
+		tax_type => {
+			const row = source()
+			row.lines = [
+				{
+					tax_type,
+					description: "Explicit zero line",
+					quantity: "1",
+					unit_price: "0.00",
+					net_amount: "0.00",
+					output_vat_amount: "0.00",
+				},
+			]
+			expect(buildDocumentSnapshot(row, "invoice").receipt.lineItems?.[0]).toMatchObject({
+				taxType: tax_type,
+				amount: 0,
+			})
+		}
+	)
+	it("retains explicit zeros and VAT-exclusive status without fabricating missing legacy facts", () => {
+		const row = source()
+		row.lines.push({
+			description: "Saved explicit zero discount",
+			quantity: "1",
+			unit_price: "100.00",
+			net_amount: "100.00",
+			discount_amount: "0.00",
+			output_vat_amount: "0.00",
+			vat_inclusive: false,
+		})
+		const receipt = buildDocumentSnapshot(row, "invoice").receipt
+		expect(receipt.lineItems?.[0]).toMatchObject({
+			discountAmount: undefined,
+			vatAmount: undefined,
+			vatInclusive: undefined,
+		})
+		expect(receipt.lineItems?.[1]).toMatchObject({
+			discountAmount: 0,
+			vatAmount: 0,
+			vatInclusive: false,
+		})
+		const saved = JSON.stringify(receipt)
+		row.lines[1]!.discount_amount = "99.00"
+		expect(JSON.stringify(receipt)).toBe(saved)
+	})
+	it.each([true, false])(
+		"prints separate ordinary and statutory discounts from an archived VAT-inclusive=%s companion line",
+		vatInclusive => {
+			const benefit = {
+				rate: "0.20",
+				vatTreatment: "preserve_original_vat",
+				discountBasis: "net_of_vat",
+				eligibleGrossAmount: "1120.00",
+			} as const
+			const row = policySource(benefit, "naac_20", "national_athlete_coach")
+			const result = calculateInvoiceAmounts({
+				lines: [
+					{
+						quantity: "1",
+						unitPrice: "1120.00",
+						discountAmount: "0.00",
+						taxType: "vatable",
+						taxRate: "0.12",
+						vatInclusive: true,
+						statutoryBenefit: benefit,
+					},
+					{
+						quantity: "1",
+						unitPrice: vatInclusive ? "1120.00" : "1000.00",
+						discountAmount: vatInclusive ? "112.00" : "100.00",
+						taxType: "vatable",
+						taxRate: "0.12",
+						vatInclusive,
+					},
+				],
+			})
+			Object.assign(row.invoice, {
+				gross_amount: result.grossAmount,
+				discount_amount: result.lineDiscount,
+				sc_pwd_discount: result.scPwdDiscount,
+				net_amount: result.netAmount,
+				vatable_amount: result.vatableSales,
+				output_vat_amount: result.vatAmount,
+			})
+			row.lines = result.lines.map((line, index) => ({
+				description: `Saved line ${index + 1}`,
+				quantity: line.quantity,
+				unit_price: line.unitPrice,
+				discount_amount: line.discountAmount,
+				net_amount: line.netAmount,
+				output_vat_amount: line.vatAmount,
+				tax_type: line.taxType,
+				vat_inclusive: line.vatInclusive,
+			}))
+			const snapshot = JSON.parse(JSON.stringify(buildDocumentSnapshot(row, "invoice")))
+			row.company.business_tax_regime = "non_vat"
+			const html = buildReceiptDocumentMarkup(snapshot.receipt, snapshot.template)
+			expect(html).toContain(
+				`Regular discount (${vatInclusive ? "VAT-inclusive" : "VAT-exclusive"})</th><td>${vatInclusive ? "112.00" : "100.00"}</td>`
+			)
+			expect(html).toContain(
+				"Less: Regular discount<br /><small>(net of VAT)</small></th><td>100.00</td>"
+			)
+			expect(html).toContain(
+				"Less: Statutory discount<br /><small>(net of VAT)</small></th><td>200.00</td>"
+			)
+			expect(html).toContain("TOTAL AMOUNT DUE</th><td>1,928.00</td>")
+			expect(snapshot.receipt.netAmount).toBe(1928)
+		}
+	)
+})
+
+function fullyExemptSource(taxTypes: Array<string | null> = ["vat_exempt"]): SnapshotSource {
+	const row = source()
+	row.invoice.seller_vat_registration_type = "non_vat"
+	Object.assign(row.invoice, {
+		vatable_amount: "0.00",
+		output_vat_amount: "0.00",
+		zero_rated_amount: "0.00",
+	})
+	row.lines = taxTypes.map((taxType, index) => ({
+		description: `Saved exempt line ${index + 1}`,
+		quantity: "1",
+		unit_price: "1000.00",
+		net_amount: "1000.00",
+		output_vat_amount: "0.00",
+		tax_type: taxType,
+	}))
+	return row
+}
+
+function nonVatBreakdownSource(): SnapshotSource {
+	const row = source()
+	Object.assign(row.invoice, {
+		seller_vat_registration_type: "non_vat",
+		gross_amount: "1120.00",
+		net_amount: "1120.00",
+		balance_due: "820.00",
+		vatable_amount: "0.00",
+		output_vat_amount: "0.00",
+		zero_rated_amount: "0.00",
+		vat_exempt_amount: "1120.00",
+	})
+	row.lines = [
+		{
+			description: "Saved SSPT sale",
+			quantity: "1",
+			unit_price: "1000.00",
+			net_amount: "1000.00",
+			tax_type: "non_vat",
+			output_vat_amount: "0.00",
+		},
+		{
+			description: "Saved exempt sale",
+			quantity: "1",
+			unit_price: "120.00",
+			net_amount: "120.00",
+			tax_type: "vat_exempt",
+			output_vat_amount: "0.00",
+		},
+	]
+	return row
+}
+
+function statutoryDiscountSource(): SnapshotSource {
+	const row = source()
+	Object.assign(row.invoice, {
+		seller_vat_registration_type: "vat",
+		gross_amount: "1120.00",
+		discount_amount: "320.00",
+		sc_pwd_discount: "200.00",
+		net_amount: "800.00",
+		balance_due: "500.00",
+		vatable_amount: "0.00",
+		output_vat_amount: "0.00",
+		vat_exempt_amount: "800.00",
+		zero_rated_amount: "0.00",
+		osca_pwd_id_no: "VERIFIED-SAVED-PWD-00001",
+		statutory_discount_breakdown: [
+			{
+				lineNo: 1,
+				description: "Saved eligible item",
+				discountRate: "0.20",
+				discountBase: "1000.00",
+				discountAmount: "200.00",
+				vatExemptionRate: "0.12",
+				vatExemptionAmount: "120.00",
+			},
+		],
+	})
+	row.lines = [
+		{
+			description: "Saved eligible item",
+			quantity: "1",
+			unit_price: "1120.00",
+			discount_amount: "320.00",
+			net_amount: "800.00",
+			output_vat_amount: "0.00",
+			tax_type: "vat_exempt",
+			vat_inclusive: true,
+		},
+	]
+	return row
+}
+
+const policyCases = [
+	[
+		"naac_20",
+		"national_athlete_coach",
+		"0.20",
+		"preserve_original_vat",
+		"net_of_vat",
+		920,
+		120,
+		1000,
+		200,
+	],
+	[
+		"bnpc_general_5",
+		"senior_citizen",
+		"0.05",
+		"discounted_vat",
+		"retail_price",
+		1064,
+		114,
+		950,
+		56,
+	],
+	["sc_pwd_20", "pwd", "0.20", "exempt", "net_of_vat", 800, 0, 0, 200],
+	["solo_parent_child_goods_10", "solo_parent", "0.10", "exempt", "net_of_vat", 900, 0, 0, 100],
+	["mov_20", "medal_of_valor_awardee", "0.20", "discounted_vat", "retail_price", 896, 96, 800, 224],
+] as const
+
+function policySource(
+	benefit: StatutoryLineBenefit,
+	policyCode: string,
+	beneficiaryType: string,
+	mixed = false
+): SnapshotSource {
+	const original = {
+		quantity: "1",
+		unitPrice: "1120.00",
+		discountAmount: "0.00",
+		taxType: "vatable" as const,
+		taxRate: "0.12",
+		vatInclusive: true,
+	}
+	const result = calculateInvoiceAmounts({
+		lines: [
+			{ ...original, statutoryBenefit: benefit },
+			...(mixed
+				? [
+						original,
+						{ ...original, unitPrice: "200.00", taxType: "zero_rated" as const, taxRate: "0.00" },
+					]
+				: []),
+		],
+	})
+	if (!result.isComplete || !result.lines[0]?.benefit)
+		throw new Error("Invalid synthetic policy fixture")
+	const row = source()
+	Object.assign(row.invoice, {
+		seller_vat_registration_type: "vat",
+		beneficiary_id_type: beneficiaryType,
+		beneficiary_id_no: "SAVED-POLICY-ID-00001",
+		osca_pwd_id_no: "",
+		gross_amount: result.grossAmount,
+		discount_amount: result.lineDiscount,
+		sc_pwd_discount: result.scPwdDiscount,
+		net_amount: result.netAmount,
+		balance_due: result.netAmount,
+		vatable_amount: result.vatableSales,
+		output_vat_amount: result.vatAmount,
+		vat_exempt_amount: result.vatExemptSales,
+		zero_rated_amount: result.vatZeroRatedSales,
+		statutory_discount_breakdown: [
+			{
+				lineNo: 1,
+				description: "Saved classified item",
+				...result.lines[0].benefit,
+				policyCode,
+				policyVersion: "2026-11-28",
+				beneficiaryType,
+				categoryCodes: [policyCode],
+				...(policyCode.startsWith("bnpc_")
+					? { capEligibleAmount: benefit.eligibleGrossAmount }
+					: {}),
+			},
+		],
+	})
+	row.lines = result.lines.map((line, index) => ({
+		description: index === 0 ? "Saved classified item" : "Ordinary companion item",
+		quantity: line.quantity,
+		unit_price: line.unitPrice,
+		discount_amount: line.discountAmount,
+		net_amount: line.netAmount,
+		output_vat_amount: line.vatAmount,
+		tax_type: line.taxType,
+		vat_inclusive: line.vatInclusive,
+	}))
+	return row
+}
+
+describe("recorded item-level policy proof replay", () => {
+	it.each(policyCases)(
+		"replays saved %s amounts without current catalogue or beneficiary re-evaluation",
+		(code, type, rate, vatTreatment, discountBasis, total, vat, vatable, discount) => {
+			const row = policySource(
+				{ rate, vatTreatment, discountBasis, eligibleGrossAmount: "1120.00" },
+				code,
+				type
+			)
+			row.company.business_tax_regime = "non_vat"
+			row.taxTypes = ["out_of_scope"]
+			const snapshot = buildDocumentSnapshot(row, "invoice")
+			expect(snapshot.receipt).toMatchObject({
+				calculationComplete: true,
+				totalSalesVatInclusive: 1120,
+				lessVat: 120,
+				amountNetOfVat: 1000,
+				statutoryDiscountAmount: discount,
+				netAmount: total,
+				totalAmountDue: total,
+				outputVat: vat,
+				vatableSales: vatable,
+			})
+			expect(snapshot.receipt.statutoryDiscountBreakdown?.[0]).toMatchObject({
+				policyCode: code,
+				discountRate: String(Number(rate)),
+				vatTreatment,
+				discountBasis,
+			})
+			expect(snapshot.receipt.oscaPwdIdNo).toBe("")
+		}
+	)
+	it("combines saved exempt benefit and ordinary taxable/zero-rated companion lines without changing buckets", () => {
+		const row = policySource(
+			{
+				rate: "0.20",
+				vatTreatment: "exempt",
+				discountBasis: "net_of_vat",
+				eligibleGrossAmount: "1120.00",
+			},
+			"sc_pwd_20",
+			"pwd",
+			true
+		)
+		expect(buildDocumentSnapshot(row, "invoice").receipt).toMatchObject({
+			calculationComplete: true,
+			totalSalesVatInclusive: 2440,
+			lessVat: 240,
+			amountNetOfVat: 2200,
+			statutoryDiscountAmount: 200,
+			netAmount: 2120,
+			outputVat: 120,
+			vatableSales: 1000,
+			vatExemptSales: 800,
+			vatZeroRatedSales: 200,
+			taxTreatment: "mixed",
+		})
+	})
+	it("rejects replay of contradictory saved policy facts while preserving recorded financial totals", () => {
+		const row = policySource(
+			{
+				rate: "0.20",
+				vatTreatment: "preserve_original_vat",
+				discountBasis: "net_of_vat",
+				eligibleGrossAmount: "1120.00",
+			},
+			"naac_20",
+			"national_athlete_coach"
+		)
+		row.invoice.statutory_discount_breakdown[0].outputVat = "96.00"
+		const receipt = buildDocumentSnapshot(row, "invoice").receipt
+		expect(receipt.calculationComplete).toBeUndefined()
+		expect(receipt.lessVat).toBeUndefined()
+		expect(receipt).toMatchObject({ netAmount: 920, outputVat: 120, totalAmountDue: 920 })
+	})
+})
+
+describe("saved statutory discount and original VAT evidence", () => {
+	it("copies the saved rate/amount facts and derives the original base without repricing", () => {
+		const row = statutoryDiscountSource()
+		row.company.business_tax_regime = "non_vat"
+		row.taxTypes = ["vatable"]
+		const receipt = buildDocumentSnapshot(row, "invoice").receipt
+		expect(receipt).toMatchObject({
+			calculationComplete: true,
+			totalSalesVatInclusive: 1120,
+			lessVat: 120,
+			amountNetOfVat: 1000,
+			discountBase: 200,
+			statutoryDiscountAmount: 200,
+			discountAmount: 320,
+			netAmount: 800,
+			totalAmountDue: 800,
+			outputVat: 0,
+			sellerVatRegistrationType: "vat",
+			taxTreatment: "vat_exempt",
+		})
+		expect(receipt.statutoryDiscountBreakdown).toEqual(row.invoice.statutory_discount_breakdown)
+		row.invoice.statutory_discount_breakdown[0].vatExemptionRate = "0.99"
+		expect(receipt.statutoryDiscountBreakdown?.[0]?.vatExemptionRate).toBe("0.12")
+	})
+
+	it("derives a verified legacy amount breakdown without inventing its VAT rate", () => {
+		const row = statutoryDiscountSource()
+		delete row.invoice.statutory_discount_breakdown
+		const receipt = buildDocumentSnapshot(row, "invoice").receipt
+		expect(receipt).toMatchObject({
+			calculationComplete: true,
+			amountNetOfVat: 1000,
+			lessVat: 120,
+			statutoryDiscountAmount: 200,
+			netAmount: 800,
+		})
+		expect(receipt.statutoryDiscountBreakdown).toBeNull()
+	})
+
+	it.each(["missing saved beneficiary evidence", "amount mismatch"])(
+		"omits an unverified legacy summary: %s",
+		reason => {
+			const row = statutoryDiscountSource()
+			delete row.invoice.statutory_discount_breakdown
+			if (reason === "amount mismatch") row.invoice.net_amount = "799.99"
+			else row.invoice.osca_pwd_id_no = ""
+			const receipt = buildDocumentSnapshot(row, "invoice").receipt
+			expect(receipt.calculationComplete).toBeUndefined()
+			expect(receipt.lessVat).toBeUndefined()
+			expect(receipt.statutoryDiscountAmount).toBeUndefined()
+			expect(receipt.statutoryDiscountBreakdown).toBeNull()
+		}
+	)
+
+	it.each(["payment-receipt", "refund-receipt"] as const)(
+		"retains source evidence on %s without reducing the payment again",
+		kind => {
+			const row = statutoryDiscountSource()
+			if (kind === "refund-receipt") {
+				row.payment!.status = "refund"
+				row.payment!.amount = "-300.00"
+			}
+			const receipt = buildDocumentSnapshot(row, kind).receipt
+			expect(receipt.statutoryDiscountBreakdown).toEqual(row.invoice.statutory_discount_breakdown)
+			expect(receipt).toMatchObject({
+				netAmount: 300,
+				totalAmountDue: 300,
+				discountAmount: 0,
+				scPwdDiscount: 0,
+				outputVat: 0,
+			})
+		}
+	)
+})
+
+describe("saved Non-VAT SSPT and exempt sales buckets", () => {
+	it("uses saved line treatment and net amounts after tax-directory changes", () => {
+		const row = nonVatBreakdownSource()
+		row.company.business_tax_regime = "vat"
+		row.taxTypes = ["vatable"]
+		const snapshot = buildDocumentSnapshot(row, "invoice")
+		expect(snapshot.receipt).toMatchObject({
+			sellerVatRegistrationType: "non_vat",
+			nonVatSales: 1000,
+			exemptSales: 120,
+			netAmount: 1120,
+			outputVat: 0,
+		})
+		const saved = JSON.stringify(snapshot)
+		row.lines[0]!.net_amount = "9000.00"
+		row.lines[1]!.tax_type = "non_vat"
+		expect(JSON.stringify(snapshot)).toBe(saved)
+	})
+
+	it("uses discounted line net amounts without subtracting discounts twice", () => {
+		const row = nonVatBreakdownSource()
+		Object.assign(row.invoice, { gross_amount: "1200.00", discount_amount: "80.00" })
+		Object.assign(row.lines[0]!, { unit_price: "1050.00", discount_amount: "50.00" })
+		Object.assign(row.lines[1]!, { unit_price: "150.00", discount_amount: "30.00" })
+		expect(buildDocumentSnapshot(row, "invoice").receipt).toMatchObject({
+			nonVatSales: 1000,
+			exemptSales: 120,
+			discountAmount: 80,
+			netAmount: 1120,
+			totalAmountDue: 1120,
+			outputVat: 0,
+		})
+	})
+
+	it.each([
+		["non_vat", 1120, 0],
+		["vat_exempt", 0, 1120],
+		["out_of_scope", 0, 1120],
+	] as const)(
+		"keeps the absent bucket explicitly zero for a saved %s invoice",
+		(taxType, nonVatSales, exemptSales) => {
+			const row = nonVatBreakdownSource()
+			row.lines = [
+				{ ...row.lines[0], tax_type: taxType, net_amount: "1120.00", unit_price: "1120.00" },
+			]
+			expect(buildDocumentSnapshot(row, "invoice").receipt).toMatchObject({
+				nonVatSales,
+				exemptSales,
+			})
+		}
+	)
+
+	it("sums saved cents without floating-point drift", () => {
+		const row = nonVatBreakdownSource()
+		Object.assign(row.invoice, {
+			gross_amount: "0.60",
+			net_amount: "0.60",
+			vat_exempt_amount: "0.60",
+		})
+		row.lines = [
+			{ ...row.lines[0], net_amount: "0.10" },
+			{ ...row.lines[0], net_amount: "0.20" },
+			{ ...row.lines[1], net_amount: "0.30" },
+		]
+		expect(buildDocumentSnapshot(row, "invoice").receipt).toMatchObject({
+			nonVatSales: 0.3,
+			exemptSales: 0.3,
+		})
+	})
+
+	it("keeps source buckets on a payment without replacing the payment total", () => {
+		const snapshot = buildDocumentSnapshot(nonVatBreakdownSource(), "payment-receipt")
+		expect(snapshot.receipt).toMatchObject({
+			nonVatSales: 1000,
+			exemptSales: 120,
+			netAmount: 300,
+			totalAmountDue: 300,
+		})
+	})
+
+	it.each([null, "vatable", "zero_rated"])(
+		"does not invent a split when a saved line classification is %s",
+		taxType => {
+			const row = nonVatBreakdownSource()
+			row.lines[1]!.tax_type = taxType
+			row.taxTypes = ["non_vat", "vat_exempt"]
+			const snapshot = buildDocumentSnapshot(row, "invoice")
+			expect(snapshot.receipt.nonVatSales).toBeUndefined()
+			expect(snapshot.receipt.exemptSales).toBeUndefined()
+		}
+	)
+
+	it.each([null, undefined, "bad", "-1.00", "0.001"])(
+		"does not invent a split for invalid saved net amount %s",
+		netAmount => {
+			const row = nonVatBreakdownSource()
+			row.lines[1]!.net_amount = netAmount
+			const snapshot = buildDocumentSnapshot(row, "invoice")
+			expect(snapshot.receipt.nonVatSales).toBeUndefined()
+			expect(snapshot.receipt.exemptSales).toBeUndefined()
+		}
+	)
+
+	it.each(["vatable_amount", "output_vat_amount", "zero_rated_amount"])(
+		"rejects a contradictory positive saved %s",
+		field => {
+			const row = nonVatBreakdownSource()
+			row.invoice[field] = "1.00"
+			const snapshot = buildDocumentSnapshot(row, "invoice")
+			expect(snapshot.receipt.nonVatSales).toBeUndefined()
+			expect(snapshot.receipt.exemptSales).toBeUndefined()
+		}
+	)
+
+	it("does not derive legacy buckets from only the company's current Non-VAT registration", () => {
+		const row = nonVatBreakdownSource()
+		delete row.invoice.seller_vat_registration_type
+		const snapshot = buildDocumentSnapshot(row, "invoice")
+		expect(snapshot.receipt.nonVatSales).toBeUndefined()
+		expect(snapshot.receipt.exemptSales).toBeUndefined()
+	})
+
+	it("does not split line totals that disagree with the saved invoice net amount", () => {
+		const row = nonVatBreakdownSource()
+		row.invoice.net_amount = "999.99"
+		const snapshot = buildDocumentSnapshot(row, "invoice")
+		expect(snapshot.receipt.nonVatSales).toBeUndefined()
+		expect(snapshot.receipt.exemptSales).toBeUndefined()
+		expect(snapshot.receipt.netAmount).toBe(999.99)
+	})
+
+	it("rejects positive VAT saved on a supposedly Non-VAT line", () => {
+		const row = nonVatBreakdownSource()
+		row.lines[0]!.output_vat_amount = "1.00"
+		const snapshot = buildDocumentSnapshot(row, "invoice")
+		expect(snapshot.receipt.nonVatSales).toBeUndefined()
+		expect(snapshot.receipt.exemptSales).toBeUndefined()
+	})
+})
+
+describe("saved creditable withholding tax amounts", () => {
+	it.each(["vat", "non_vat"])(
+		"deducts saved CWT once from the %s invoice net amount",
+		registration => {
+			const row = nonVatBreakdownSource()
+			row.invoice.seller_vat_registration_type = registration
+			row.invoice.withholding_tax = "20.00"
+			if (registration === "vat") {
+				Object.assign(row.invoice, {
+					vatable_amount: "1000.00",
+					output_vat_amount: "120.00",
+					vat_exempt_amount: "0.00",
+				})
+				row.lines = [
+					{
+						description: "VAT-inclusive sale",
+						quantity: "1",
+						unit_price: "1120.00",
+						net_amount: "1120.00",
+						output_vat_amount: "120.00",
+						tax_type: "vatable",
+						vat_inclusive: true,
+					},
+				]
+			}
+			expect(buildDocumentSnapshot(row, "invoice").receipt).toMatchObject({
+				netAmount: 1120,
+				withholdingTax: 20,
+				totalAmountDue: 1100,
+			})
+		}
+	)
+
+	it("does not apply stored statutory discount and VAT metadata to net a second time", () => {
+		const row = nonVatBreakdownSource()
+		Object.assign(row.invoice, {
+			seller_vat_registration_type: "vat",
+			withholding_tax: "20.00",
+			sc_pwd_discount: "50.00",
+			additional_vat: "120.00",
+			output_vat_amount: "120.00",
+			gross_amount: "1170.00",
+			discount_amount: "50.00",
+			vatable_amount: "1000.00",
+			vat_exempt_amount: "0.00",
+		})
+		row.lines = [
+			{
+				description: "VAT-inclusive sale",
+				quantity: "1",
+				unit_price: "1120.00",
+				net_amount: "1120.00",
+				output_vat_amount: "120.00",
+				tax_type: "vatable",
+				vat_inclusive: true,
+			},
+			{
+				description: "Fully discounted exempt sale",
+				quantity: "1",
+				unit_price: "50.00",
+				discount_amount: "50.00",
+				net_amount: "0.00",
+				output_vat_amount: "0.00",
+				tax_type: "vat_exempt",
+			},
+		]
+		expect(buildDocumentSnapshot(row, "invoice").receipt).toMatchObject({
+			netAmount: 1120,
+			scPwdDiscount: 50,
+			withholdingTax: 20,
+			totalAmountDue: 1100,
+		})
+	})
+
+	it("subtracts CWT using integer cents", () => {
+		const row = source()
+		Object.assign(row.invoice, {
+			gross_amount: "0.30",
+			net_amount: "0.30",
+			withholding_tax: "0.10",
+			amount_paid: "0.00",
+			balance_due: "0.20",
+		})
+		Object.assign(row.lines[0]!, { unit_price: "0.30", net_amount: "0.30" })
+		expect(buildDocumentSnapshot(row, "invoice").receipt.totalAmountDue).toBe(0.2)
+	})
+
+	it.each(["payment-receipt", "refund-receipt"] as const)(
+		"does not deduct invoice CWT again from the %s amount",
+		kind => {
+			const row = nonVatBreakdownSource()
+			row.invoice.withholding_tax = "20.00"
+			if (kind === "refund-receipt")
+				row.payment = { ...row.payment, status: "refund", amount: "-300.00" }
+			expect(buildDocumentSnapshot(row, kind).receipt).toMatchObject({
+				netAmount: 300,
+				totalAmountDue: 300,
+				withholdingTax: 0,
+			})
+		}
+	)
+})
+
+describe("saved VAT and percentage-tax exemption", () => {
+	it.each([
+		{ taxTypes: ["vat_exempt"] },
+		{ taxTypes: ["out_of_scope"] },
+		{ taxTypes: ["vat_exempt", "out_of_scope"] },
+	])(
+		"retains the complete $taxTypes exemption on invoice, payment and refund snapshots",
+		({ taxTypes }) => {
+			for (const kind of ["invoice", "payment-receipt", "refund-receipt"] as const) {
+				const row = fullyExemptSource(taxTypes)
+				// A later directory configuration cannot replace saved registration or line treatment.
+				row.company.business_tax_regime = "vat"
+				row.taxTypes = ["vatable"]
+				if (kind === "refund-receipt")
+					row.payment = { ...row.payment, amount: "-300.00", status: "refund" }
+				const snapshot = buildDocumentSnapshot(row, kind)
+				expect(snapshot.receipt.sellerVatRegistrationType).toBe("non_vat")
+				expect(snapshot.receipt.vatAndPercentageTaxExempt).toBe(true)
+				expect(snapshot.receipt.netAmount).toBe(kind === "invoice" ? 1000 : 300)
+				expect(snapshot.receipt.outputVat).toBe(0)
+				expect(snapshot.receipt.vatableSales).toBe(0)
+			}
+		}
+	)
+
+	it.each([
+		["ordinary percentage-tax sale", ["non_vat"]],
+		["percentage-tax sale mixed with exemption", ["non_vat", "vat_exempt"]],
+		["unclassified line", [null]],
+		["partly unclassified invoice", ["vat_exempt", null]],
+		["VAT line", ["vatable"]],
+		["zero-rated VAT line", ["zero_rated"]],
+	] as const)("does not mark %s as exempt from both taxes", (_label, taxTypes) => {
+		const row = fullyExemptSource([...taxTypes])
+		row.taxTypes = ["vat_exempt"]
+		expect(buildDocumentSnapshot(row, "invoice").receipt.vatAndPercentageTaxExempt).not.toBe(true)
+	})
+
+	it.each(["vatable_amount", "output_vat_amount", "zero_rated_amount"])(
+		"rejects a contradictory positive saved %s",
+		field => {
+			const row = fullyExemptSource()
+			row.invoice[field] = "1.00"
+			expect(buildDocumentSnapshot(row, "invoice").receipt.vatAndPercentageTaxExempt).not.toBe(true)
+		}
+	)
+
+	it("rejects a positive per-line VAT amount", () => {
+		const row = fullyExemptSource()
+		row.lines[0]!.output_vat_amount = "1.00"
+		expect(buildDocumentSnapshot(row, "invoice").receipt.vatAndPercentageTaxExempt).not.toBe(true)
+	})
+
+	it.each([null, "vat", "unconfigured"])(
+		"does not infer both-tax exemption from the company's current Non-VAT status when saved registration is %s",
+		registration => {
+			const row = fullyExemptSource()
+			row.invoice.seller_vat_registration_type = registration
+			expect(buildDocumentSnapshot(row, "invoice").receipt.vatAndPercentageTaxExempt).not.toBe(true)
+		}
+	)
+
+	it("requires an actual classified invoice line", () => {
+		const row = fullyExemptSource()
+		row.lines = []
+		expect(buildDocumentSnapshot(row, "invoice").receipt.vatAndPercentageTaxExempt).not.toBe(true)
+	})
+})
+
+describe("saved beneficiary identity metadata", () => {
+	it.each([
+		"senior_citizen",
+		"pwd",
+		"national_athlete_coach",
+		"solo_parent",
+		"medal_of_valor_awardee",
+		"medal_of_valor_dependent",
+	])("preserves the saved %s ID without inferring a discount", beneficiaryIdType => {
+		const row = source()
+		row.invoice.beneficiary_id_type = beneficiaryIdType
+		row.invoice.beneficiary_id_no = "00004567-TEST"
+		const snapshot = buildDocumentSnapshot(row, "invoice")
+		expect(snapshot.receipt).toMatchObject({
+			beneficiaryIdType,
+			beneficiaryIdNo: "00004567-TEST",
+			oscaPwdIdNo: "",
+			netAmount: 1000,
+			discountAmount: 0,
+			scPwdDiscount: 0,
+			outputVat: 0,
+		})
+		expect(snapshot.receipt.discountDetails).toEqual([])
+		const saved = JSON.stringify(snapshot)
+		row.invoice.beneficiary_id_no = "CHANGED-LATER"
+		row.invoice.beneficiary_id_type = "pwd"
+		expect(JSON.stringify(snapshot)).toBe(saved)
+	})
+
+	it.each(["payment-receipt", "refund-receipt"] as const)(
+		"retains saved identity fields on later %s snapshots",
+		kind => {
+			const row = source()
+			row.invoice.beneficiary_id_type = "medal_of_valor_dependent"
+			row.invoice.beneficiary_id_no = "SAVED-DEPENDENT-0001"
+			if (kind === "refund-receipt")
+				row.payment = { ...row.payment, status: "refund", amount: "-300.00" }
+			expect(buildDocumentSnapshot(row, kind).receipt).toMatchObject({
+				beneficiaryIdType: "medal_of_valor_dependent",
+				beneficiaryIdNo: "SAVED-DEPENDENT-0001",
+				netAmount: 300,
+			})
+		}
+	)
+
+	it("keeps an unknown historical ID type for generic presentation without guessing from its number", () => {
+		const row = source()
+		row.invoice.record_origin = "historical"
+		row.invoice.beneficiary_id_type = "legacy_other"
+		row.invoice.beneficiary_id_no = "PWD-LOOKING-BUT-UNTYPED"
+		expect(buildDocumentSnapshot(row, "payment-receipt").receipt).toMatchObject({
+			beneficiaryIdType: "legacy_other",
+			beneficiaryIdNo: "PWD-LOOKING-BUT-UNTYPED",
+			oscaPwdIdNo: "",
+		})
+	})
+
+	it("preserves the legacy OSCA/SC/PWD field without assigning a new category", () => {
+		const row = source()
+		row.invoice.osca_pwd_id_no = "LEGACY-SAVED-0001"
+		const receipt = buildDocumentSnapshot(row, "invoice").receipt
+		expect(receipt.oscaPwdIdNo).toBe("LEGACY-SAVED-0001")
+		expect(receipt.beneficiaryIdType).toBeNull()
+		expect(receipt.beneficiaryIdNo).toBe("")
+	})
+
+	it.each(["senior_citizen", "pwd", "national_athlete_coach", "solo_parent"])(
+		"retains a saved %s discount ID independently of the primary ID metadata",
+		discountType => {
+			const row = source()
+			Object.assign(row.invoice, { gross_amount: "1005.00", discount_amount: "5.00" })
+			Object.assign(row.lines[0]!, { unit_price: "1005.00", discount_amount: "5.00" })
+			row.discounts = [
+				{
+					discount_type: discountType,
+					beneficiary_name: "Saved Beneficiary",
+					beneficiary_id_no: "SAVED-DISCOUNT-ID",
+					rate: "0.005",
+					amount: "5.00",
+					vat_impact_amount: "0.00",
+				},
+			]
+			const receipt = buildDocumentSnapshot(row, "invoice").receipt
+			expect(receipt.discountDetails?.[0]).toMatchObject({
+				discountType,
+				beneficiaryIdNo: "SAVED-DISCOUNT-ID",
+				beneficiaryName: "Saved Beneficiary",
+			})
+			expect(receipt.beneficiaryIdType).toBeNull()
+			expect(receipt.beneficiaryIdNo).toBe("")
+			expect(receipt.netAmount).toBe(1000)
+		}
+	)
+})
+
 describe("immutable transaction document snapshots", () => {
 	it("keeps invoice identity and total after payment", () => {
 		const snapshot = buildDocumentSnapshot(source(), "invoice")
@@ -133,7 +1160,7 @@ it("retains a VAT-exclusive 100 plus 12 invoice and its captured discounts/permi
 	expect(snapshot.receipt.grossAmount).toBe(112)
 	expect(snapshot.receipt.outputVat).toBe(12)
 	expect(snapshot.receipt.netAmount).toBe(112)
-	expect(snapshot.receipt.totalAmountDue).toBe(106)
+	expect(snapshot.receipt.totalAmountDue).toBe(110)
 	expect(snapshot.receipt.taxTreatment).toBe("vatable")
 	expect(snapshot.receipt.discountDetails?.[0]).toMatchObject({
 		amount: 5,

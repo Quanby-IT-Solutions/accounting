@@ -39,8 +39,8 @@ export type ReceiptTemplateType = ReceiptTemplateSettings["templateType"]
 export const receiptTemplateTypeOptions: { label: string; value: ReceiptTemplateType }[] = [
 	{ label: "VAT Invoice", value: "vat_invoice" },
 	{ label: "Non-VAT Invoice", value: "non_vat_invoice" },
-	{ label: "VAT Invoice - VAT Exempt Sale", value: "vat_exempt_invoice" },
-	{ label: "VAT Invoice - Zero-Rated Sale", value: "vat_zero_rated_invoice" },
+	{ label: "VAT Invoice - VAT Exempt Sales (exempt)", value: "vat_exempt_invoice" },
+	{ label: "VAT Invoice - Zero-Rated Sale (0% VAT)", value: "vat_zero_rated_invoice" },
 	{ label: "Non-VAT Invoice - Mixed Sales Transaction", value: "non_vat_mixed_invoice" },
 	{ label: "Payment Receipt", value: "payment_receipt" },
 ]

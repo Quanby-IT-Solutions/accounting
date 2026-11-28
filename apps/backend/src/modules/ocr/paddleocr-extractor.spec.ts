@@ -1070,6 +1070,47 @@ describe("PaddleOCR invoice extraction", () => {
 		expect(result.fields.withholding_tax?.value).toBe("20.00")
 	})
 
+	it.each(["Less: Creditable Withholding Tax (CWT)", "Creditable Withholding Tax (CWT)"])(
+		"keeps %s separate from neighboring VAT and total amounts",
+		label => {
+			const result = parsePaddleOcrResult(
+				response([
+					line("VAT Amount", 700, 1000, 350),
+					line("120.00", 1250, 1000, 150),
+					line(label, 700, 1050, 500),
+					line("20.00", 1250, 1050, 150),
+					line("TOTAL AMOUNT DUE", 700, 1100, 350),
+					line("1,100.00", 1250, 1100, 150),
+				]),
+				"invoices"
+			)
+			expect(result.fields.withholding_tax?.value).toBe("20.00")
+			expect(result.fields.vat_amount?.value).toBe("120.00")
+			expect(result.fields.total_amount_due?.value).toBe("1,100.00")
+		}
+	)
+
+	it("reads inline CWT wording from newly generated invoices", () => {
+		const result = parsePaddleOcrResult(
+			response([line("Less: Creditable Withholding Tax (CWT): 20.00", 700, 1000, 700)]),
+			"invoices"
+		)
+		expect(result.fields.withholding_tax?.value).toBe("20.00")
+	})
+
+	it("does not assign the amount due to an empty CWT row", () => {
+		const result = parsePaddleOcrResult(
+			response([
+				line("Less: Creditable Withholding Tax (CWT)", 700, 1000, 500),
+				line("TOTAL AMOUNT DUE", 700, 1050, 350),
+				line("1,120.00", 1250, 1050, 150),
+			]),
+			"invoices"
+		)
+		expect(result.fields.withholding_tax).toBeUndefined()
+		expect(result.fields.total_amount_due?.value).toBe("1,120.00")
+	})
+
 	it("stops inline values before the next explicit metadata label", () => {
 		const result = parsePaddleOcrResult(
 			response([line("Invoice No: INV-001 Date: 2026-10-21", 100, 100, 600)]),

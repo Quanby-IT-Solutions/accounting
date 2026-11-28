@@ -1,3 +1,5 @@
+import { formatOfflineInvoiceReference } from "@repo/contracts/offline-invoice"
+
 import { writeOfflineReceipt } from "../workspace-data/offline-receipts"
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
@@ -20,14 +22,13 @@ describe("offline sales drafts", () => {
 		)
 		let inTransaction = false
 		const invoice = { id: 71, status: "draft", invoiceNo: "SI-100", createdAt: new Date() }
+		const values = jest.fn(() => ({ returning: jest.fn().mockResolvedValue([invoice]) }))
 		const tx = {
 			execute: jest
 				.fn()
 				.mockResolvedValue({ rows: [{ id: 1, prefix: "SI-", nextNo: 100, endNo: 1000 }] }),
 			update: jest.fn(() => ({ set: () => ({ where: jest.fn().mockResolvedValue(undefined) }) })),
-			insert: jest.fn(() => ({
-				values: () => ({ returning: jest.fn().mockResolvedValue([invoice]) }),
-			})),
+			insert: jest.fn(() => ({ values })),
 		}
 		Object.defineProperty(service, "db", {
 			value: {
@@ -60,7 +61,7 @@ describe("offline sales drafts", () => {
 			transactionDate: "2026-10-17",
 			lineItems: [],
 		} as never
-		return { service, post, input, tx, inTransaction: () => inTransaction }
+		return { service, post, input, tx, values, inTransaction: () => inTransaction }
 	}
 
 	beforeEach(() => jest.clearAllMocks())
@@ -103,6 +104,113 @@ describe("offline sales drafts", () => {
 			expect.objectContaining({ kind: "sales-draft", recordId: "71", referenceNo: "000100" })
 		)
 		expect(post).not.toHaveBeenCalled()
+	})
+
+	it("persists device capture provenance with its server-assigned number and acknowledgement atomically", async () => {
+		const { service, input, tx, values, inTransaction, post } = fixture()
+		const offlineCreatedAt = "2026-11-28T07:30:45.123Z"
+		const mutationId = "b8d1b910-ccf7-41cd-926f-52a376388e11"
+		const offlineReference = formatOfflineInvoiceReference(offlineCreatedAt, mutationId)
+		const identity = {
+			companyId: "company",
+			userId: "user",
+			mutationId,
+			requestHash: "a".repeat(64),
+			offlineCreatedAt,
+			offlineReference,
+		}
+		jest.mocked(writeOfflineReceipt).mockImplementation(async (transaction, _identity, result) => {
+			expect(inTransaction()).toBe(true)
+			expect(transaction).toBe(tx)
+			return result
+		})
+		await service.create(
+			input,
+			{
+				draftOnly: true,
+				transactionNo: `OFFLINE-${mutationId}`,
+				offlineReceipt: identity,
+				qlegalRequestHash: identity.requestHash,
+			},
+			"user"
+		)
+		expect(values).toHaveBeenCalledWith(
+			expect.objectContaining({
+				offlineReference,
+				offlineCreatedAt: new Date(offlineCreatedAt),
+				invoiceNo: "000100",
+				status: "draft",
+			})
+		)
+		expect(writeOfflineReceipt).toHaveBeenCalledWith(
+			tx,
+			identity,
+			expect.objectContaining({ referenceNo: "000100", offlineReference, offlineCreatedAt })
+		)
+		expect(post).not.toHaveBeenCalled()
+	})
+
+	it("keeps legacy offline provenance unknown and refuses forged new provenance before any insert", async () => {
+		const { service, input, values } = fixture()
+		await service.create(input, { draftOnly: true }, "user")
+		expect(values).toHaveBeenCalledWith(
+			expect.objectContaining({ offlineReference: null, offlineCreatedAt: null })
+		)
+		values.mockClear()
+		await expect(
+			service.create(
+				input,
+				{
+					draftOnly: true,
+					qlegalRequestHash: "a".repeat(64),
+					offlineReceipt: {
+						companyId: "company",
+						userId: "user",
+						mutationId: "b8d1b910-ccf7-41cd-926f-52a376388e11",
+						requestHash: "a".repeat(64),
+						offlineReference: "OFF-forged",
+						offlineCreatedAt: "2026-11-28T07:30:45.123Z",
+					},
+				},
+				"user"
+			)
+		).rejects.toThrow("Invalid offline invoice creation time or reference.")
+		expect(values).not.toHaveBeenCalled()
+	})
+
+	it("returns saved capture time independently of server creation time without renumbering issued invoices", async () => {
+		const target = Object.create(SalesInvoiceOfficialReceiptService.prototype) as any
+		target.db = { select: () => ({ from: () => ({ where: () => ({ orderBy: async () => [] }) }) }) }
+		const captured = new Date("2026-11-28T07:30:45.123Z")
+		const accepted = new Date("2026-11-29T01:00:00.000Z")
+		const invoice = {
+			id: 71,
+			receiptNo: "000100",
+			invoiceNo: "000100",
+			transactionNo: "OFFLINE-b8d1b910-ccf7-41cd-926f-52a376388e11",
+			status: "posted",
+			offlineReference: formatOfflineInvoiceReference(
+				captured.toISOString(),
+				"b8d1b910-ccf7-41cd-926f-52a376388e11"
+			),
+			offlineCreatedAt: captured,
+			createdAt: accepted,
+			updatedAt: accepted,
+		}
+		expect((await target.hydrateInvoices([invoice]))[0]).toMatchObject({
+			primaryDocumentNo: "000100",
+			invoiceNo: "000100",
+			offlineReference: invoice.offlineReference,
+			offlineCreatedAt: captured.toISOString(),
+			createdAt: accepted.toISOString(),
+		})
+		expect(
+			(
+				await target.hydrateInvoices([
+					{ ...invoice, offlineReference: undefined, offlineCreatedAt: undefined },
+				])
+			)[0]
+		).toMatchObject({ offlineReference: null, offlineCreatedAt: null })
 	})
 
 	it("rejects an offline receipt unless draft-only mode and the verified actor are provided", async () => {

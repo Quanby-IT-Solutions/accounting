@@ -26,6 +26,7 @@ import {
 	DialogTitle,
 } from "@/core/components/ui/dialog"
 import { Input } from "@/core/components/ui/input"
+import { RowActionsMenu } from "@/core/components/ui/row-actions-menu"
 import {
 	Select,
 	SelectContent,
@@ -510,15 +511,17 @@ export default function FinancialStatementsPage() {
 													{formatDateTime(run.generatedAt)}
 												</TableCell>
 												<TableCell className="text-right">
-													<Button
-														type="button"
-														variant="outline"
-														size="sm"
-														onClick={() => setSelectedRunId(run.id)}
-													>
-														<HugeiconsIcon icon={ViewIcon} className="mr-1 size-4" />
-														View
-													</Button>
+													<RowActionsMenu label={`Actions for statement run ${run.id}`}>
+														<Button
+															type="button"
+															variant="outline"
+															size="sm"
+															onClick={() => setSelectedRunId(run.id)}
+														>
+															<HugeiconsIcon icon={ViewIcon} className="mr-1 size-4" />
+															View
+														</Button>
+													</RowActionsMenu>
 												</TableCell>
 											</TableRow>
 										))

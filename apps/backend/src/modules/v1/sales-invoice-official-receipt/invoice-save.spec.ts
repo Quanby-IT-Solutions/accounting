@@ -1,4 +1,4 @@
-import { documentSeries, salesInvoices } from "@repo/db/schema"
+import { documentSeries, salesInvoiceLines, salesInvoices } from "@repo/db/schema"
 
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
@@ -36,6 +36,7 @@ describe("accounting invoice saving", () => {
 		target.computeTotals = jest.fn().mockResolvedValue({ lines: [], netAmount: "100.00" })
 		target.documentArchive = { captureInvoice: jest.fn() }
 		const state = { nextNo: 1, invoice: null as any }
+		const insertedRows = new Map<unknown, any>()
 		let inTransaction = false
 		const tx = {
 			execute: async () => ({ rows: [{ id: 1, nextNo: state.nextNo, endNo: 100 }] }),
@@ -48,6 +49,7 @@ describe("accounting invoice saving", () => {
 			}),
 			insert: (table: unknown) => ({
 				values: (values: any) => {
+					insertedRows.set(table, values)
 					if (table !== salesInvoices) return Promise.resolve()
 					state.invoice = { id: 42, ...values }
 					return { returning: async () => [state.invoice] }
@@ -74,7 +76,7 @@ describe("accounting invoice saving", () => {
 			state.invoice.status = "posted"
 		})
 		target.get = jest.fn(async () => structuredClone(state.invoice))
-		return { target, state, tx }
+		return { target, state, tx, insertedRows }
 	}
 
 	it.each(["cash", "credit"])(
@@ -100,4 +102,67 @@ describe("accounting invoice saving", () => {
 		await expect(target.create(input, {}, "user-a")).resolves.toMatchObject({ status: "posted" })
 		expect(state.nextNo).toBe(2)
 	})
+	it.each(["cash", "credit"])(
+		"persists the complete mixed-tax snapshot when creating a %s invoice",
+		async salesType => {
+			const { target, tx, insertedRows } = creationFixture()
+			const lines = [
+				{ taxConfigId: 7, taxType: "vatable", unitPrice: "1120.00", vatAmount: "120.00" },
+				{ taxConfigId: 8, taxType: "vat_exempt", unitPrice: "500.00", vatAmount: "0.00" },
+				{ taxConfigId: 9, taxType: "zero_rated", unitPrice: "200.00", vatAmount: "0.00" },
+			].map((line, index) => ({
+				...line,
+				lineNo: index + 1,
+				productServiceId: null,
+				description: line.taxType,
+				unit: "unit",
+				quantity: "1.0000",
+				grossAmount: line.unitPrice,
+				netAmount: line.unitPrice,
+				discountAmount: "0.00",
+				vatInclusive: true,
+			}))
+			target.computeTotals.mockResolvedValue({
+				sellerVatRegistrationType: "vat",
+				grossAmount: "1820.00",
+				discountAmount: "0.00",
+				vatableAmount: "1000.00",
+				outputVatAmount: "120.00",
+				vatExemptAmount: "500.00",
+				zeroRatedAmount: "200.00",
+				netAmount: "1820.00",
+				lines,
+			})
+			await expect(
+				target.create(
+					{ ...input, documentType: "sales_invoice", salesType, lineItems: lines },
+					{},
+					"user-a"
+				)
+			).resolves.toMatchObject({
+				status: "posted",
+				sellerVatRegistrationType: "vat",
+				vatableAmount: "1000.00",
+				outputVatAmount: "120.00",
+				vatExemptAmount: "500.00",
+				zeroRatedAmount: "200.00",
+				netAmount: "1820.00",
+				balanceDue: "1820.00",
+			})
+			expect(insertedRows.get(salesInvoiceLines)).toEqual(
+				lines.map(line =>
+					expect.objectContaining({
+						salesInvoiceId: 42,
+						lineNo: line.lineNo,
+						taxConfigId: line.taxConfigId,
+						taxType: line.taxType,
+						vatInclusive: true,
+						outputVatAmount: line.vatAmount,
+						netAmount: line.netAmount,
+					})
+				)
+			)
+			expect(target.postWithinTransaction).toHaveBeenCalledWith(tx, 42, "user-a")
+		}
+	)
 })

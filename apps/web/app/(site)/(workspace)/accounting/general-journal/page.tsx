@@ -596,13 +596,14 @@ export default function GeneralJournalPage() {
 															setSelectedId(row.id)
 															setReverseReason("")
 														}}
-													/>
-													<OverrideDeleteButton
-														kind="journal-entry"
-														id={entry.id}
-														reference={entry.referenceNo}
-														onDeleted={() => setSelectedId(null)}
-													/>
+													>
+														<OverrideDeleteButton
+															kind="journal-entry"
+															id={entry.id}
+															reference={entry.referenceNo}
+															onDeleted={() => setSelectedId(null)}
+														/>
+													</DataTableRowActions>
 												</TableCell>
 											</TableRow>
 										))

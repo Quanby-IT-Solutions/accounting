@@ -1,9 +1,13 @@
 import { createHash } from "node:crypto"
 
+import { calculateRecordedInvoiceSummary } from "@repo/contracts/invoice-calculation"
 import {
 	DEFAULT_RECEIPT_TEMPLATE,
+	deriveRecordedNonVatSalesBreakdown,
+	isVatAndPercentageTaxExemptSale,
 	sanitizeReceiptTemplate,
 	type ReceiptPreviewData,
+	type ReceiptTaxTreatment,
 } from "@repo/contracts/receipt-template"
 
 import { paymentCode } from "../v1/payments/payment-code"
@@ -21,11 +25,51 @@ export interface SnapshotSource {
 	provider?: Row | null
 	series?: Row | null
 	discounts?: Row[]
+	/** Legacy joined directory metadata; saved snapshots do not classify from it. */
 	taxTypes?: string[]
 	payment?: Row | null
 }
 const text = (value: unknown) => (typeof value === "string" ? value : "")
 const amount = (value: unknown) => Number(value || 0)
+function savedLineTaxType(value: unknown): Exclude<ReceiptTaxTreatment, "mixed"> | null {
+	return typeof value === "string" &&
+		["vatable", "vat_exempt", "zero_rated", "non_vat", "out_of_scope"].includes(value)
+		? (value as Exclude<ReceiptTaxTreatment, "mixed">)
+		: null
+}
+function savedTaxTreatment(
+	source: SnapshotSource,
+	registration: string
+): ReceiptPreviewData["taxTreatment"] {
+	const invoice = source.invoice
+	const buckets = [
+		{
+			treatment: "vatable" as const,
+			value: Math.max(amount(invoice.vatable_amount), amount(invoice.output_vat_amount)),
+		},
+		{ treatment: "zero_rated" as const, value: amount(invoice.zero_rated_amount) },
+		{ treatment: "vat_exempt" as const, value: amount(invoice.vat_exempt_amount) },
+	].filter(bucket => bucket.value > 0)
+	if (buckets.length > 1) return "mixed"
+	const lineTreatments = source.lines.map(line => savedLineTaxType(line.tax_type))
+	const types = [
+		...new Set(
+			lineTreatments.filter((type): type is Exclude<ReceiptTaxTreatment, "mixed"> => type !== null)
+		),
+	]
+	const allLinesResolved = lineTreatments.length > 0 && lineTreatments.every(Boolean)
+	if (allLinesResolved && types.length > 1) return "mixed"
+	const recorded = buckets[0]?.treatment
+	if (recorded === "vatable" || recorded === "zero_rated") return recorded
+	if (registration === "non_vat" && lineTreatments.some(type => type === null)) return "non_vat"
+	if (
+		allLinesResolved &&
+		(!recorded || types.every(type => ["vat_exempt", "non_vat", "out_of_scope"].includes(type)))
+	)
+		return types.length === 1 ? types[0] : "mixed"
+	if (recorded === "vat_exempt") return registration === "non_vat" ? "non_vat" : "vat_exempt"
+	return registration === "non_vat" ? "non_vat" : undefined
+}
 const retired = "f653184a42eb3691f99f9dd6e9141aa0be95bda1c7b9494b787418146ac1782a"
 function address(value: unknown) {
 	const result = text(value)
@@ -78,14 +122,38 @@ export function buildDocumentSnapshot(
 		provider = p || {},
 		series = d || {}
 	const isPayment = kind !== "invoice"
+	const savedRegistration = ["vat", "non_vat", "unconfigured"].includes(
+		i.seller_vat_registration_type
+	)
+		? i.seller_vat_registration_type
+		: undefined
 	const registration =
-		i.record_origin === "historical"
-			? i.seller_vat_registration_type || "unconfigured"
-			: c.business_tax_regime || "unconfigured"
-	const taxTypes =
-		i.record_origin === "historical"
-			? [...new Set(source.lines.map(line => line.tax_type).filter(Boolean))]
-			: source.taxTypes
+		savedRegistration ??
+		(i.record_origin === "historical" ? "unconfigured" : c.business_tax_regime || "unconfigured")
+	// This classification belongs to the issued transaction, not today's company
+	// configuration or joined tax directory. Keep it through later receipt resets.
+	const vatAndPercentageTaxExempt = isVatAndPercentageTaxExemptSale({
+		sellerVatRegistrationType: savedRegistration,
+		lines: source.lines.map(line => ({
+			taxType: line.tax_type,
+			vatAmount: line.output_vat_amount,
+		})),
+		vatableSales: i.vatable_amount,
+		vatAmount: i.output_vat_amount,
+		zeroRatedSales: i.zero_rated_amount,
+	})
+	const nonVatBreakdown = deriveRecordedNonVatSalesBreakdown({
+		sellerVatRegistrationType: savedRegistration,
+		lines: source.lines.map(line => ({
+			taxType: line.tax_type,
+			netAmount: line.net_amount,
+			vatAmount: line.output_vat_amount,
+		})),
+		netAmount: i.net_amount,
+		vatableSales: i.vatable_amount,
+		vatAmount: i.output_vat_amount,
+		zeroRatedSales: i.zero_rated_amount,
+	})
 	const invoiceNo = text(i.invoice_no) || text(i.receipt_no) || text(i.transaction_no)
 	const template = sanitizeReceiptTemplate({
 		...DEFAULT_RECEIPT_TEMPLATE,
@@ -114,9 +182,30 @@ export function buildDocumentSnapshot(
 		showDraftBadge: true,
 		sellerVatRegistrationType: registration,
 	})
+	// Recorded net already includes line VAT and discounts; deduct only CWT once.
+	const totalAmountDueCents = cents(i.net_amount) - cents(i.withholding_tax ?? "0")
+	const recordedSummary = calculateRecordedInvoiceSummary({
+		lines: source.lines.map(line => ({
+			quantity: line.quantity,
+			unitPrice: line.unit_price,
+			discountAmount: line.discount_amount ?? "0",
+			taxType: line.tax_type,
+			vatInclusive: line.vat_inclusive,
+			recordedVatAmount: line.output_vat_amount,
+		})),
+		netAmount: i.net_amount,
+		withholdingTax: i.withholding_tax,
+		sellerIsNonVat: savedRegistration === "non_vat",
+		statutoryDiscountAmount: i.sc_pwd_discount,
+		statutoryDiscountVerified: Boolean(text(i.osca_pwd_id_no).trim()),
+		statutoryDiscountBreakdown: i.statutory_discount_breakdown,
+	})
 	const receipt: ReceiptPreviewData = {
+		...recordedSummary,
 		companyId: i.company_id,
 		documentNo: invoiceNo,
+		offlineReference: text(i.offline_reference) || null,
+		offlineCreatedAt: i.offline_created_at ? new Date(i.offline_created_at).toISOString() : null,
 		documentLabel: template.documentTitle,
 		isDraft: i.status === "draft",
 		documentStatus: text(i.status),
@@ -125,11 +214,8 @@ export function buildDocumentSnapshot(
 		sellerTin: template.sellerTin,
 		sellerAddress: template.sellerAddress,
 		sellerVatRegistrationType: template.sellerVatRegistrationType,
-		taxTreatment: taxTypes?.length
-			? ((taxTypes.length > 1 ? "mixed" : taxTypes[0]) as ReceiptPreviewData["taxTreatment"])
-			: registration === "non_vat"
-				? "non_vat"
-				: undefined,
+		vatAndPercentageTaxExempt,
+		taxTreatment: savedTaxTreatment(source, registration),
 		discountDetails: (source.discounts || []).map(row => ({
 			discountType: text(row.discount_type),
 			beneficiaryName: row.beneficiary_name,
@@ -163,7 +249,7 @@ export function buildDocumentSnapshot(
 		looseLeafPermitIssuedAt: text(series.loose_leaf_permit_issued_at),
 		dateIssued: text(series.date_issued),
 		approvedInclusiveSeries:
-			series.start_no != null
+			series.start_no !== null && series.start_no !== undefined
 				? `${String(series.start_no).padStart(Math.max(6, invoiceNo.length), "0")} to ${String(series.end_no).padStart(Math.max(6, invoiceNo.length), "0")}`
 				: "",
 		customerName: text(customer.name) || "Walk-in Customer",
@@ -172,6 +258,11 @@ export function buildDocumentSnapshot(
 		businessStyle: text(i.business_style),
 		terms: text(i.terms),
 		oscaPwdIdNo: text(i.osca_pwd_id_no),
+		beneficiaryIdType: i.beneficiary_id_type ?? null,
+		beneficiaryIdNo: text(i.beneficiary_id_no),
+		statutoryDiscountBreakdown: Array.isArray(i.statutory_discount_breakdown)
+			? JSON.parse(JSON.stringify(i.statutory_discount_breakdown))
+			: null,
 		cardholderSignature: text(i.cardholder_signature),
 		transactionDate: text(i.transaction_date),
 		dueDate: text(i.due_date),
@@ -179,11 +270,21 @@ export function buildDocumentSnapshot(
 		paymentRecorded: amount(i.amount_paid) > 0,
 		amountPaid: amount(i.amount_paid),
 		lineItems: source.lines.map(line => ({
+			taxType: savedLineTaxType(line.tax_type),
 			unit: text(line.unit),
 			description: text(line.description),
 			quantity: amount(line.quantity),
 			unitPrice: amount(line.unit_price),
 			amount: amount(line.net_amount),
+			discountAmount:
+				line.discount_amount === null || line.discount_amount === undefined
+					? undefined
+					: amount(line.discount_amount),
+			vatAmount:
+				line.output_vat_amount === null || line.output_vat_amount === undefined
+					? undefined
+					: amount(line.output_vat_amount),
+			vatInclusive: typeof line.vat_inclusive === "boolean" ? line.vat_inclusive : undefined,
 		})),
 		description: source.lines.map(line => text(line.description)).join("; "),
 		quantity: 1,
@@ -197,19 +298,15 @@ export function buildDocumentSnapshot(
 		discountAmount: amount(i.discount_amount),
 		vatableSales: amount(i.vatable_amount),
 		vatExemptSales: amount(i.vat_exempt_amount),
+		nonVatSales: nonVatBreakdown ? amount(nonVatBreakdown.nonVatSales) : undefined,
+		exemptSales: nonVatBreakdown ? amount(nonVatBreakdown.exemptSales) : undefined,
 		vatZeroRatedSales: amount(i.zero_rated_amount),
 		outputVat: amount(i.output_vat_amount),
 		netAmount: amount(i.net_amount),
 		scPwdDiscount: amount(i.sc_pwd_discount),
 		withholdingTax: amount(i.withholding_tax),
 		additionalVat: amount(i.additional_vat) + amount(i.output_vat_amount),
-		totalAmountDue: Math.max(
-			amount(i.net_amount) -
-				amount(i.sc_pwd_discount) -
-				amount(i.withholding_tax) +
-				amount(i.additional_vat),
-			0
-		),
+		totalAmountDue: Number(totalAmountDueCents > 0n ? totalAmountDueCents : 0n) / 100,
 	}
 	if (!isPayment) return { version: 1, receipt, template }
 	const payment = source.payment
@@ -257,6 +354,7 @@ export function buildDocumentSnapshot(
 	receipt.description = `Payment for ${invoiceNo}`
 	receipt.lineItems = [
 		{
+			taxType: null,
 			unit: "payment",
 			description: receipt.description,
 			quantity: 1,

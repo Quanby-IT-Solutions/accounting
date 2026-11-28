@@ -24,13 +24,13 @@ export function installOfflineTour() {
 		{
 			title: "Prepare the supported local draft types",
 			content:
-				"Choose Sales invoice draft, Accounting schedule or Backup plan under Draft type. The choices depend on your access. Sales drafts need saved active customers and catalog items; their prices are VAT-inclusive. A schedule starts as Draft. A backup plan records planned work, not an executed backup. Save on this device adds a local draft without posting a transaction or assigning an official invoice number.",
+				"Choose Sales invoice draft, Accounting schedule or Backup plan under Draft type. The choices depend on your access. Sales drafts need saved active customers and catalog items; their prices are VAT-inclusive. Saving a new sales draft creates a provisional OFF- reference from its device capture time and unique identifier. It does not post a transaction or issue an official invoice. A schedule starts as Draft. A backup plan records planned work, not an executed backup.",
 			selector: "#draft-kind",
 		},
 		{
 			title: "Understand the draft queue",
 			content:
-				"Pending drafts are waiting on this device. Syncing means a request is in progress; Synced means the server accepted it. A failed draft keeps its error for review and can be retried after the issue is corrected. Inspect the draft details before retrying or removing a record. Closing the browser does not turn a pending draft into a server record.",
+				"Pending drafts are waiting on this device. Each new sales draft keeps its provisional local reference and original device capture time across retries. After acceptance, the queue also shows the separate server invoice number. Device time is not proof of official issuance order. A failed draft keeps its error for review and can be retried after the issue is corrected. Closing the browser does not turn a pending draft into a server record.",
 			selector: "#queue-heading",
 		},
 		{
