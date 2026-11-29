@@ -17,9 +17,11 @@ const {
 	collectTempIds,
 	replayOrder,
 	rewriteTempIds,
+	dependentMutationIds,
 	rollbackOptimistic,
 	serverRecordId,
 	tempIdFor,
+	unmappedTempIds,
 } = module.exports
 
 test("offline changes replay in creation order and map temporary ids", () => {
@@ -65,5 +67,33 @@ test("an optimistic create shows immediately and discard removes only that row",
 			body: { name: "Walk-in", invoiceNo: "OFF-LOCAL" },
 		}),
 		original
+	)
+})
+
+test("a later change waits for the temporary id it depends on, and discard removes that chain", () => {
+	const invoice = tempIdFor("44444444-4444-4444-8444-444444444444")
+	const payment = tempIdFor("55555555-5555-4555-8555-555555555555")
+	const ids = new Map([[invoice, "42"]])
+	assert.deepEqual(unmappedTempIds({ invoiceId: invoice, amount: "10.00" }, new Map()), [invoice])
+	assert.deepEqual(unmappedTempIds({ invoiceId: invoice, amount: "10.00" }, ids), [])
+	assert.deepEqual(
+		dependentMutationIds(
+			[
+				{ id: "invoice", tempId: invoice, body: { customerId: 1 } },
+				{
+					id: "post",
+					tempId: tempIdFor("66666666-6666-4666-8666-666666666666"),
+					body: { id: invoice },
+				},
+				{ id: "payment", tempId: payment, body: { invoiceId: invoice, amount: "10.00" } },
+				{
+					id: "other",
+					tempId: tempIdFor("77777777-7777-4777-8777-777777777777"),
+					body: { name: "Note" },
+				},
+			],
+			"invoice"
+		).sort(),
+		["invoice", "payment", "post"]
 	)
 })

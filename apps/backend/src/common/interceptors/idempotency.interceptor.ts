@@ -39,13 +39,15 @@ export class IdempotencyInterceptor implements NestInterceptor {
 			body?: unknown
 			headers: Record<string, string | string[] | undefined>
 			user?: Actor
+			currentActor?: Actor
 		}>()
 		const header = request.headers["idempotency-key"]
 		const key = Array.isArray(header) ? header[0] : header
 		if (!key || !/^[0-9a-f-]{36}$/i.test(key)) return next.handle()
 		if (!["POST", "PUT", "PATCH", "DELETE"].includes(request.method)) return next.handle()
-		const userId = request.user?.id
-		const companyId = request.user?.companyId
+		const actor = request.user?.id ? request.user : request.currentActor
+		const userId = actor?.id
+		const companyId = actor?.companyId
 		if (!userId || !companyId) return next.handle()
 		const hash = requestHash(request.method, request.originalUrl, request.body ?? null)
 		const collectionKey = receiptKey(userId, companyId, key)

@@ -123,6 +123,47 @@ export function ConnectionStatus() {
 					Saved records stay in this workspace. Changes made while offline are kept on this device,
 					shown immediately, and sync in order when the connection returns.
 				</p>
+				{offline?.drafts?.length ? (
+					<ul className="grid max-h-48 gap-2 overflow-auto">
+						{offline.drafts.map(draft => (
+							<li key={draft.id} className="border-border grid gap-1 border-b pb-2 text-xs">
+								<span className="font-medium">{draft.title}</span>
+								{draft.offlineReference ? (
+									<span className="text-muted-foreground">
+										Provisional {draft.offlineReference}
+									</span>
+								) : null}
+								<span
+									className={
+										draft.status === "failed" ? "text-destructive" : "text-muted-foreground"
+									}
+								>
+									{draft.status === "failed"
+										? (draft.error ?? "This change needs review.")
+										: (draft.error ?? "Pending sync")}
+								</span>
+								<span className="flex gap-2">
+									<Button
+										size="sm"
+										variant="outline"
+										disabled={!online || working}
+										onClick={() => void offline.sync()}
+									>
+										Retry
+									</Button>
+									<Button
+										size="sm"
+										variant="outline"
+										disabled={working}
+										onClick={() => void offline.discard(draft.id)}
+									>
+										Discard
+									</Button>
+								</span>
+							</li>
+						))}
+					</ul>
+				) : null}
 				<div className="grid gap-2">
 					<div className="grid grid-cols-2 gap-2">
 						<Button

@@ -26,6 +26,32 @@ export function collectTempIds(value: unknown, found = new Set<string>()): strin
 	return [...found]
 }
 
+export function unmappedTempIds(value: unknown, ids: ReadonlyMap<string, string>) {
+	return collectTempIds(value).filter(id => !ids.has(id))
+}
+
+export function dependentMutationIds(
+	items: readonly { id: string; tempId?: string; body: unknown; status?: string }[],
+	rootId: string
+) {
+	const dropped = new Set<string>([rootId])
+	let grew = true
+	while (grew) {
+		grew = false
+		const temps = new Set(
+			items.flatMap(item => (dropped.has(item.id) && item.tempId ? [item.tempId] : []))
+		)
+		for (const item of items) {
+			if (dropped.has(item.id) || item.status === "synced") continue
+			if (collectTempIds(item.body).some(id => temps.has(id))) {
+				dropped.add(item.id)
+				grew = true
+			}
+		}
+	}
+	return [...dropped]
+}
+
 export function rewriteTempIds(value: unknown, ids: ReadonlyMap<string, string>): unknown {
 	if (typeof value === "string") return ids.get(value) ?? value
 	if (Array.isArray(value)) return value.map(item => rewriteTempIds(item, ids))
@@ -61,7 +87,17 @@ function recordsOf(data: unknown): Record<string, unknown>[] | null {
 		return data.filter(item => item && typeof item === "object") as Record<string, unknown>[]
 	if (!data || typeof data !== "object") return null
 	const record = data as Record<string, unknown>
-	for (const key of ["records", "items", "results", "data"]) {
+	for (const key of [
+		"records",
+		"items",
+		"results",
+		"data",
+		"invoices",
+		"bills",
+		"payments",
+		"entries",
+		"rows",
+	]) {
 		if (Array.isArray(record[key])) return recordsOf(record[key])
 	}
 	return null
@@ -71,7 +107,17 @@ function withRecords(data: unknown, records: Record<string, unknown>[]) {
 	if (Array.isArray(data)) return records
 	if (!data || typeof data !== "object") return data
 	const record = { ...(data as Record<string, unknown>) }
-	for (const key of ["records", "items", "results", "data"]) {
+	for (const key of [
+		"records",
+		"items",
+		"results",
+		"data",
+		"invoices",
+		"bills",
+		"payments",
+		"entries",
+		"rows",
+	]) {
 		if (Array.isArray(record[key])) {
 			record[key] = records
 			return record

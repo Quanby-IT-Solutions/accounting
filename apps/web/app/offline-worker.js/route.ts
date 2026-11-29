@@ -24,6 +24,15 @@ function offlineWorkerBrowser(routes?: string[]) {
 	const prefix = "qacctg-public-offline-"
 	const cacheName = `${prefix}v4`
 	const pages = Array.isArray(routes) ? routes : []
+	const appMarker = "data-qacctg-workspace"
+	const cacheAssets = async (cache: Cache, source: string) => {
+		for (const match of source.matchAll(/\/_next\/static\/[^"'\\\s)]+/g)) {
+			const assetUrl = new URL(match[0], worker.location.origin).href
+			if (await cache.match(assetUrl)) continue
+			const asset = await fetch(assetUrl)
+			if (asset.ok) await cache.put(assetUrl, asset)
+		}
+	}
 	const cachePages = async () => {
 		const cache = await caches.open(cacheName)
 		let saved = 0
@@ -31,15 +40,30 @@ function offlineWorkerBrowser(routes?: string[]) {
 			try {
 				const pageUrl = new URL(path, worker.location.origin).href
 				const response = await fetch(pageUrl, { credentials: "include", cache: "reload" })
-				if (!response.ok || !response.headers.get("content-type")?.includes("text/html")) continue
-				await cache.put(pageUrl, response.clone())
-				saved += 1
+				const type = response.headers.get("content-type") ?? ""
+				if (!response.ok || !type.includes("text/html")) continue
 				const html = await response.text()
-				for (const match of html.matchAll(/\/_next\/static\/[^"'\\\s)]+/g)) {
-					const assetUrl = new URL(match[0], worker.location.origin).href
-					if (await cache.match(assetUrl)) continue
-					const asset = await fetch(assetUrl)
-					if (asset.ok) await cache.put(assetUrl, asset)
+				// A signed-out response is still HTML. Saving it would open the login screen offline.
+				if (!html.includes(appMarker)) continue
+				await cache.put(
+					pageUrl,
+					new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8" } })
+				)
+				saved += 1
+				await cacheAssets(cache, html)
+				const flight = await fetch(pageUrl, {
+					credentials: "include",
+					cache: "reload",
+					headers: { "RSC": "1", "Next-Url": path },
+				})
+				const flightType = flight.headers.get("content-type") ?? ""
+				if (flight.ok && flightType.includes("text/x-component")) {
+					const payload = await flight.text()
+					await cache.put(
+						`${pageUrl}?__qacctg_rsc=1`,
+						new Response(payload, { headers: { "Content-Type": flightType } })
+					)
+					await cacheAssets(cache, payload)
 				}
 			} catch {
 				/* One unavailable route must not stop the rest of the workspace. */
@@ -83,8 +107,11 @@ function offlineWorkerBrowser(routes?: string[]) {
 	const remember = async (request: Request, response: Response) => {
 		if (!response.ok) return response
 		const type = response.headers.get("content-type") ?? ""
-		if (!type.includes("text/html") && !type.includes("javascript") && !type.includes("text/css"))
-			return response
+		const html = type.includes("text/html")
+		const script = type.includes("javascript") || type.includes("text/css")
+		const flight = type.includes("text/x-component")
+		if (!html && !script && !flight) return response
+		if (html && !(await response.clone().text()).includes(appMarker)) return response
 		await (await caches.open(cacheName)).put(request.url, response.clone())
 		return response
 	}
@@ -108,8 +135,15 @@ function offlineWorkerBrowser(routes?: string[]) {
 						(await cache.match(request.url)) ??
 						(await cache.match(new URL(url.pathname, worker.location.origin).href))
 					if (cached) return cached
-					const dashboard = await cache.match(new URL("/dashboard", worker.location.origin).href)
-					if (dashboard) return dashboard
+					if (appData) {
+						const flight = await cache.match(
+							new URL(`${url.pathname}?__qacctg_rsc=1`, worker.location.origin).href
+						)
+						if (flight) return flight
+					} else {
+						const dashboard = await cache.match(new URL("/dashboard", worker.location.origin).href)
+						if (dashboard) return dashboard
+					}
 					return new Response("The workspace is not saved on this device yet.", {
 						status: 503,
 						headers: { "Content-Type": "text/plain; charset=utf-8" },

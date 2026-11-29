@@ -182,7 +182,10 @@ export default async function RootLayout({
 				<RealtimeProvider userId={session.user.id} companyId={setupState.companyId}>
 					<SessionActivity />
 					<SetupOnboardingProvider key={session.user.id} active initialState={setupState}>
-						<header className="bg-background flex flex-wrap items-center justify-between gap-4 border-b p-4 sm:px-6">
+						<header
+							data-qacctg-workspace=""
+							className="bg-background flex flex-wrap items-center justify-between gap-4 border-b p-4 sm:px-6"
+						>
 							<QAccountingBrand />
 							<Link
 								href="/accounting/client-workspaces"
@@ -229,7 +232,7 @@ export default async function RootLayout({
 							</a>
 							<AppSidebar session={session} allowedRoutes={userRouteAccess.allowedRoutes} />
 							<SidebarInset className={styles.inset}>
-								<header className={styles.header}>
+								<header data-qacctg-workspace="" className={styles.header}>
 									<div className={styles.headerInner}>
 										<div className={styles.context}>
 											<SidebarTrigger className={styles.sidebarTrigger} />

@@ -6,7 +6,7 @@ import { dehydrate, hydrate } from "@tanstack/react-query"
 import { getQueryClient } from "@/services/tanstack-query/query-client"
 
 import { startOfflineRuntime } from "../lib/offline-runtime"
-import type { OfflineContext, OfflineRuntime } from "../lib/types"
+import type { OfflineContext, OfflineMutation, OfflineRuntime } from "../lib/types"
 
 type RuntimeState = Awaited<ReturnType<OfflineRuntime["getState"]>>
 
@@ -15,8 +15,10 @@ type OfflineWorkspace = {
 	ready: boolean
 	error: string | null
 	busy: boolean
+	drafts: OfflineMutation[]
 	sync: () => Promise<void>
 	refresh: () => Promise<void>
+	discard: (id: string) => Promise<void>
 }
 
 const OfflineWorkspaceContext = createContext<OfflineWorkspace | null>(null)
@@ -82,6 +84,7 @@ export function OfflineProvider({
 	children: ReactNode
 }) {
 	const [state, setState] = useState<RuntimeState | null>(null)
+	const [drafts, setDrafts] = useState<OfflineMutation[]>([])
 	const [shellReady, setShellReady] = useState(false)
 	const [error, setError] = useState<string | null>(null)
 	const [busy, setBusy] = useState(false)
@@ -142,9 +145,19 @@ export function OfflineProvider({
 				const runtime = startOfflineRuntime()
 				await runtime.activate(context)
 				if (cancelled) return
+				let previousPending = -1
 				const update = async () => {
 					const next = await runtime.getState()
 					if (!cancelled) setState(next)
+					const queued = (await runtime.listMutations()).filter(row => row.status !== "synced")
+					if (!cancelled) setDrafts(queued)
+					if (next.online && previousPending > next.pending) {
+						await getQueryClient().invalidateQueries({
+							predicate: query =>
+								!/session|password|token|authorization/i.test(JSON.stringify(query.queryKey)),
+						})
+					}
+					previousPending = next.pending
 				}
 				unsubscribe = runtime.onChange(() => void update())
 				await update()
@@ -167,6 +180,25 @@ export function OfflineProvider({
 		}
 	}, [companyId, userId])
 
+	const discard = useCallback(async (id: string) => {
+		const runtime = window.qacctgOffline
+		if (!runtime) return
+		setBusy(true)
+		setError(null)
+		try {
+			await runtime.discard(id)
+			setState(await runtime.getState())
+			setDrafts((await runtime.listMutations()).filter(row => row.status !== "synced"))
+			await getQueryClient().invalidateQueries({
+				predicate: query =>
+					!/session|password|token|authorization/i.test(JSON.stringify(query.queryKey)),
+			})
+		} catch (cause) {
+			setError(errorMessage(cause))
+		} finally {
+			setBusy(false)
+		}
+	}, [])
 	const perform = useCallback(async (action: "sync" | "refresh") => {
 		const runtime = window.qacctgOffline
 		if (!runtime) {
@@ -199,8 +231,10 @@ export function OfflineProvider({
 				ready: Boolean(activeState?.ready && shellReady),
 				error: error ?? state?.error ?? null,
 				busy,
+				drafts: activeState ? drafts : [],
 				sync: () => perform("sync"),
 				refresh: () => perform("refresh"),
+				discard,
 			}}
 		>
 			{children}

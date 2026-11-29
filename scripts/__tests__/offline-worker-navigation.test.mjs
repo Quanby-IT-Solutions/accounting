@@ -198,7 +198,9 @@ test("received HTTP errors stay visible instead of being replaced by saved works
 
 test("a failed accounting navigation replays the last opened page instead of leaving the app", async () => {
 	let online = true
-	const page = new Response("<h1>Schedules</h1>", { headers: { "Content-Type": "text/html" } })
+	const page = new Response('<h1 data-qacctg-workspace="">Schedules</h1>', {
+		headers: { "Content-Type": "text/html" },
+	})
 	const worker = workspaceWorker({
 		fetch: async () => {
 			if (!online) throw new TypeError("Failed to fetch")
@@ -223,10 +225,12 @@ test("an offline visit to a page that was not opened still stays in the cached w
 			throw new TypeError("Failed to fetch")
 		},
 	})
-	worker.stores.get(currentCache).set(
-		`${origin}/dashboard`,
-		new Response("<h1>Dashboard</h1>", { headers: { "Content-Type": "text/html" } })
-	)
+	worker.stores
+		.get(currentCache)
+		.set(
+			`${origin}/dashboard`,
+			new Response("<h1>Dashboard</h1>", { headers: { "Content-Type": "text/html" } })
+		)
 	const response = await worker.navigate("/accounting/audit-trail")
 	assert.equal(response.status, 200)
 	assert.match(await response.text(), /Dashboard/)
@@ -268,9 +272,12 @@ test("installation caches every workspace route", async () => {
 		cached: false,
 		fetch: async (url, options) => {
 			calls.push({ url: String(url), options })
-			return new Response("<html><script src=\"/_next/static/app.js\"></script></html>", {
-				headers: { "Content-Type": "text/html" },
-			})
+			return new Response(
+				'<html data-qacctg-workspace=""><script src="/_next/static/app.js"></script></html>',
+				{
+					headers: { "Content-Type": "text/html" },
+				}
+			)
 		},
 	})
 	await worker.lifecycle("install")
@@ -284,8 +291,7 @@ test("installation caches every workspace route", async () => {
 test("installation fails when no workspace page can be saved", async () => {
 	const worker = workspaceWorker({
 		cached: false,
-		fetch: async () =>
-			new Response("{}", { headers: { "Content-Type": "application/json" } }),
+		fetch: async () => new Response("{}", { headers: { "Content-Type": "application/json" } }),
 	})
 	await assert.rejects(worker.lifecycle("install"), /could not be saved for offline use/i)
 	assert.equal(worker.activated, 0)
