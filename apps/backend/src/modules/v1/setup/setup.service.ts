@@ -220,7 +220,7 @@ function accountType(value: unknown) {
 	const normalized = typeof value === "string" ? value.trim().toLowerCase() : ""
 	const type = normalized.replace(/\s+/g, "_").replace(/-/g, "_")
 	if (
-		["asset", "liability", "equity", "income", "expense", "contra_income", "contra_asset"].includes(
+		["asset", "liability", "equity", "income", "expense", "contra_income", "contra_asset", "contra_equity"].includes(
 			type
 		)
 	) {

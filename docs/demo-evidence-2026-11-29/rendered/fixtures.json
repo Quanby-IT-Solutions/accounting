@@ -1,0 +1,107 @@
+{
+  "salesReturn": {
+    "id": 41,
+    "documentType": "sales_return",
+    "documentNo": "ADJ-2026-000041",
+    "originalDocumentNo": "DEMO-SI-000123",
+    "issuedAt": "2026-11-29T02:00:00.000Z",
+    "printCount": 0,
+    "originalSnapshot": {
+      "originalDocumentType": "sales_invoice",
+      "originalDocumentNo": "DEMO-SI-000123",
+      "transactionDate": "2026-11-28T01:00:00.000Z",
+      "customer": {
+        "name": "SYNTHETIC DEMO CUSTOMER - NOT LIVE DATA"
+      },
+      "terminal": {
+        "code": "DEMO-T01",
+        "machineIdentificationNo": "DEMO ONLY"
+      },
+      "branch": {
+        "name": "SYNTHETIC DEMO BRANCH"
+      },
+      "itemLines": [
+        {
+          "lineNo": 1,
+          "description": "Synthetic demonstration item - two units originally sold",
+          "unit": "piece",
+          "quantity": "2",
+          "unitPrice": "1120.00",
+          "grossAmount": "2240.00",
+          "discountAmount": "0.00",
+          "outputVatAmount": "240.00",
+          "netAmount": "2240.00"
+        }
+      ],
+      "totals": {
+        "grossAmount": "2240.00",
+        "discountAmount": "0.00",
+        "outputVatAmount": "240.00",
+        "netAmount": "2240.00"
+      }
+    },
+    "adjustmentSnapshot": {
+      "reason": "LOCAL RENDERER DEMO ONLY - one unit returned; no live posting performed",
+      "journalReference": "DEMO-JE-000041",
+      "vatReversal": "120.00",
+      "discountReversal": "0.00",
+      "refundMethod": "Customer credit (synthetic example)",
+      "resultingBalance": "1120.00",
+      "adjustmentAmount": "1120.00"
+    }
+  },
+  "xReading": {
+    "id": 1,
+    "reportNo": "X-DEMO-20261129-000001",
+    "shiftId": 1,
+    "shiftNo": "LOCAL RENDERER DEMO",
+    "terminalId": 1,
+    "terminalCode": "DEMO-T01",
+    "machineIdentificationNo": "DEMO ONLY",
+    "branchId": 1,
+    "branchName": "SYNTHETIC DEMO BRANCH",
+    "cashierId": "synthetic-cashier",
+    "cashierName": "Synthetic Demo - not live data",
+    "businessDate": "2026-11-29T00:00:00+08:00",
+    "periodStart": "2026-11-29T01:00:00.000Z",
+    "periodEnd": "2026-11-29T09:00:00.000Z",
+    "generatedById": "synthetic-demo",
+    "generatedAt": "2026-11-29T09:05:00.000Z",
+    "fromReceiptNo": "DEMO-SI-000101",
+    "toReceiptNo": "DEMO-SI-000120",
+    "transactionCount": 20,
+    "grossSales": "12200.00",
+    "discounts": "500.00",
+    "voids": "1120.00",
+    "refunds": "560.00",
+    "returns": "1120.00",
+    "netSales": "11700.00",
+    "vatableSales": "10000.00",
+    "vatExemptSales": "300.00",
+    "zeroRatedSales": "200.00",
+    "outputVat": "1200.00",
+    "tenderBreakdown": [
+      {
+        "method": "cash",
+        "amount": "8700.00"
+      },
+      {
+        "method": "bank transfer",
+        "amount": "3000.00"
+      }
+    ],
+    "adjustmentDocuments": [],
+    "openingCash": "1000.00",
+    "expectedCash": "9700.00",
+    "declaredCash": "9700.00",
+    "cashVariance": "0.00",
+    "cashierAccountability": "9700.00",
+    "varianceNotes": null,
+    "annotations": "LOCAL SYNTHETIC DISPLAY FIXTURE ONLY",
+    "status": "generated",
+    "reviewedById": null,
+    "reviewedAt": null,
+    "printedAt": null,
+    "exportedAt": null
+  }
+}

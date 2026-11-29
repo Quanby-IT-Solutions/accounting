@@ -18,6 +18,7 @@ export const MODULE_SCHEMA_MIGRATIONS = [
 	"20260828120000_add_adjustment_documents.sql",
 	"20261128150000_bir_eis_submissions.sql",
 	"20261129100000_chart_of_accounts_contra_asset.sql",
+	"20261129110000_chart_of_accounts_contra_equity.sql",
 ] as const
 
 export type ModuleSchemaMigrationFailure = {

@@ -49,6 +49,7 @@ export const accountTypeEnum = pgEnum("account_type", [
 	"expense",
 	"contra_income",
 	"contra_asset",
+	"contra_equity",
 ])
 export const accountNormalBalanceEnum = pgEnum("account_normal_balance", ["debit", "credit"])
 export const productTypeEnum = pgEnum("product_type", ["product", "service", "fee"])

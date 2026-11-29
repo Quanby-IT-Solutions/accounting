@@ -26,8 +26,9 @@ The explicit preflight above lets you review the result before replacing the app
 - `20260828120000_add_adjustment_documents.sql`
 - `20261128150000_bir_eis_submissions.sql`
 - `20261129100000_chart_of_accounts_contra_asset.sql`
+- `20261129110000_chart_of_accounts_contra_equity.sql`
 
-These seven reviewed SQL files remain the migration source. Each migration has its own transaction, a bounded lock wait and statement timeout; a session advisory lock prevents concurrent upgrades. Invoice field migrations run first. A failed independent migration is rolled back and reported in `migrationFailures` with its reviewed filename and SQLSTATE; it does not prevent the other migrations from being attempted. Existing financial records are not backfilled or rewritten. The account-class migration adds the `contra_asset` enum value without changing existing account classifications or normal balances. The EIS connector stays disabled until explicitly configured.
+These eight reviewed SQL files remain the migration source. Each migration has its own transaction, a bounded lock wait and statement timeout; a session advisory lock prevents concurrent upgrades. Invoice field migrations run first. A failed independent migration is rolled back and reported in `migrationFailures` with its reviewed filename and SQLSTATE; it does not prevent the other migrations from being attempted. Existing financial records are not backfilled or rewritten. The account-class migrations add the `contra_asset` and `contra_equity` enum values without changing existing account classifications or normal balances. The EIS connector stays disabled until explicitly configured.
 
 At container startup the upgrade is bounded to 90 seconds. If it fails or times out, the backend still starts so login and unaffected APIs remain available. Schema-dependent APIs continue to report their actual errors. The startup log contains `MODULE_SCHEMA_STARTUP` with `moduleSchema: "ready"` or `"upgrade_required"`; `/api/v1/health` exposes the same separate diagnostic. A backend started directly without this wrapper reports `"unknown"`. This is the last startup check, not a continuous schema audit.
 

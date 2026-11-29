@@ -1,0 +1,311 @@
+{
+  "title": "QAccounting demo evidence checklist: invoice items n–s through 14c and EIS",
+  "preparedDate": "2026-11-29",
+  "stagingCommit": "8a1fead2",
+  "releaseEvidence": "Git staging push only; runtime deployment and database migration status are not verified by this checklist.",
+  "statusDefinitions": {
+    "LocalImplemented": "Implemented and tested in source; this does not establish that staging is running the change.",
+    "Existing": "An existing source-backed capability; capture its actual available screen or output.",
+    "Partial": "Only the stated portion is supported; the caveat is part of the demo answer.",
+    "NotImplemented": "Do not demonstrate or imply that this capability exists.",
+    "ExternalPending": "Local implementation exists, but external access, configuration or verification is outstanding."
+  },
+  "captureRules": [
+    "Use actual read-only staging screens only after checking the running version. If a feature is unavailable there, use a separately labeled local renderer sample or state that live evidence is unavailable.",
+    "Label synthetic records and local renderer samples as demo evidence. A local sample is not a production-issued document or proof of deployed behavior.",
+    "Do not create, approve, post, void, refund, transmit or change live records for this checklist. Never capture credentials, tokens, private keys or real beneficiary ID details.",
+    "Do not fabricate screenshots, successful BIR acknowledgements, email delivery confirmations or missing application controls.",
+    "Keep primary invoices, supplementary receipts, source adjustments and archived versions clearly identified. A PDF screenshot proves its displayed content, not successful posting, delivery, filing or certification.",
+    "The five new invoice/offline/EIS migrations must precede backend rollout. A Git push alone does not establish this deployment order.",
+    "The known ADJ-PENDING number change conflicts with the historical immutable adjustment trigger. A historical adjustment layout does not prove that new adjustment posting currently succeeds."
+  ],
+  "items": [
+    {
+      "item": "n",
+      "title": "Mixed VAT sales breakdown",
+      "status": "LocalImplemented",
+      "demoTalkingPoint": "A mixed invoice separately shows VATable Sales, VAT Amount, VAT Exempt Sales and Zero-Rated Sales, using recorded line classifications.",
+      "navigation": ["/accounting/sales-invoice", "Open an existing synthetic mixed invoice, then its preview or saved document."],
+      "caveat": "Use a newly generated or verified current document. Previously issued immutable PDFs retain their original bytes; unknown historical classifications are not invented.",
+      "screenshotNeeded": true,
+      "capturePlan": "Show the three lines and all four summary rows together. The representative inclusive example is 1,120 VATable + 500 exempt + 200 zero-rated: base 1,000, VAT 120, total 1,820 before CWT.",
+      "evidenceMode": "Verified staging record or labeled local renderer sample"
+    },
+    {
+      "item": "o",
+      "title": "Separate VAT-exempt and zero-rated invoice labels",
+      "status": "LocalImplemented",
+      "demoTalkingPoint": "A recorded exempt invoice prints VAT Exempt Sales; a recorded zero-rated invoice prints Zero-Rated Sale.",
+      "navigation": ["/accounting/sales-invoice", "View one pure exempt invoice and one pure zero-rated invoice from a VAT seller."],
+      "caveat": "The transaction classification controls the label. A template selection or zero VAT alone must not relabel an unknown transaction or change the seller's VAT registration.",
+      "screenshotNeeded": true,
+      "capturePlan": "Capture the two invoice faces side by side, retaining their tax label and seller registration. Reuse item n for the mixed case.",
+      "evidenceMode": "Verified staging records or labeled local renderer samples"
+    },
+    {
+      "item": "p",
+      "title": "Prominent EXEMPT legend for both-tax-exempt sales",
+      "status": "LocalImplemented",
+      "demoTalkingPoint": "The prominent EXEMPT legend appears only when saved NON-VAT seller and line facts establish exemption from both VAT and Percentage Tax.",
+      "navigation": ["/accounting/sales-invoice", "/accounting/receipts", "View a qualifying synthetic invoice or its related receipt."],
+      "caveat": "Ordinary Percentage Tax sales, mixed SSPT/exempt sales, VAT sellers and unconfirmed historical data do not qualify merely because VAT is zero.",
+      "screenshotNeeded": true,
+      "capturePlan": "Show the invoice face with the bold bordered EXEMPT legend and enough source context to identify the NON-VAT example.",
+      "evidenceMode": "Verified qualifying record or labeled local renderer sample"
+    },
+    {
+      "item": "q",
+      "title": "Supplementary-document input-tax notice",
+      "status": "LocalImplemented",
+      "demoTalkingPoint": "Generated collection/refund receipts and supported adjustment layouts prominently print THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX.",
+      "navigation": ["/accounting/receipts", "/accounting/void-transactions", "/accounting/refund-transactions", "/accounting/sales-return", "Open an existing supplementary document's Print or PDF view."],
+      "caveat": "The notice is fixed face content, not an optional footer. It does not authorize adjustment issuance or alter uploaded supplier originals; primary VAT invoices are not stamped as supplementary documents.",
+      "screenshotNeeded": true,
+      "capturePlan": "Show one receipt face and one adjustment face with the exact bold notice. Label any local adjustment sample as layout evidence only.",
+      "evidenceMode": "Existing read-only documents or labeled local renderer samples"
+    },
+    {
+      "item": "r",
+      "title": "NON-VAT SSPT and exempt-sales breakdown",
+      "status": "LocalImplemented",
+      "demoTalkingPoint": "A NON-VAT invoice separately displays Sales Subject to Percentage Tax (SSPT) and Exempt Sales when recorded classifications reconcile to its net total.",
+      "navigation": ["/accounting/sales-invoice", "Open an existing synthetic NON-VAT invoice with ordinary and exempt lines."],
+      "caveat": "SSPT is a sales base, not an added Percentage Tax charge to the buyer. Missing or conflicting legacy facts remain unconfirmed instead of receiving a fabricated split.",
+      "screenshotNeeded": true,
+      "capturePlan": "Show SSPT 1,000 and Exempt Sales 120 totaling 1,120 with no VAT added. Do not show the whole-document EXEMPT legend for this mixed example.",
+      "evidenceMode": "Verified staging record or labeled local renderer sample"
+    },
+    {
+      "item": "s",
+      "title": "Separate creditable withholding tax amount",
+      "status": "LocalImplemented",
+      "demoTalkingPoint": "Less: Creditable Withholding Tax (CWT) is a separate invoice item and reduces the amount due once without reducing the VAT or sales base.",
+      "navigation": ["/accounting/sales-invoice", "View the summary and invoice preview for an existing synthetic CWT example."],
+      "caveat": "The applicable CWT amount must be entered and supported. A payment receipt reports its collection; it does not deduct the invoice's CWT again.",
+      "screenshotNeeded": true,
+      "capturePlan": "Show VATable base 1,000 + VAT 120 = 1,120, CWT 20 and total due 1,100 on one invoice face.",
+      "evidenceMode": "Verified staging record or labeled local renderer sample"
+    },
+    {
+      "item": "2a",
+      "title": "Correct beneficiary identification label and number",
+      "status": "LocalImplemented",
+      "demoTalkingPoint": "Invoices can record category-specific IDs for SC, PWD, NAAC/PNSTM, Solo Parent, MOV awardees and MOV dependents independently of a discount.",
+      "navigation": ["/accounting/sales-invoice", "Inspect the beneficiary fields and the corresponding invoice buyer-details section."],
+      "caveat": "Capturing an ID alone does not establish entitlement or activate a tax exemption. One invoice header represents one beneficiary; legacy untyped IDs retain a generic label.",
+      "screenshotNeeded": true,
+      "capturePlan": "Use synthetic ID values and show representative category-specific labels, including PNSTM and MOV. Preserve leading zeroes and avoid real personal IDs.",
+      "evidenceMode": "Verified staging controls and labeled local renderer samples"
+    },
+    {
+      "item": "2b",
+      "title": "Discount rate, amount and applicable VAT exemption",
+      "status": "LocalImplemented",
+      "demoTalkingPoint": "Recorded 5%, 10% and 20% benefits display their base and discount amount, with applicable VAT exemption shown separately from the discount.",
+      "navigation": ["/accounting/sales-invoice", "View existing synthetic statutory-benefit invoice summaries and PDF details."],
+      "caveat": "A 12% exemption rate is shown only with recorded proof of that original VAT rate. An amount-only regular promotion does not receive a fabricated percentage; historical unproven VAT adjustments remain neutral.",
+      "screenshotNeeded": true,
+      "capturePlan": "Show one clear eligible 20% example with base 1,000, discount 200, VAT exemption 120 and due 800; add compact BNPC and Solo Parent samples for 5% and 10%.",
+      "evidenceMode": "Verified saved proof or labeled local renderer samples"
+    },
+    {
+      "item": "auto-a",
+      "title": "Automatic per-item statutory benefit selection",
+      "status": "LocalImplemented",
+      "demoTalkingPoint": "The server combines a reviewed catalogue classification with verified beneficiary and programme facts to select the applicable benefit for each eligible line.",
+      "navigation": ["/accounting/products-services", "/accounting/sales-invoice", "Inspect a reviewed item's statutory programmes, then an existing invoice's verified-benefit details."],
+      "caveat": "The system does not guess eligibility from an item name, authenticate government IDs or grant every beneficiary any selectable rate. Unclassified and excluded items retain ordinary pricing.",
+      "screenshotNeeded": true,
+      "capturePlan": "Show reviewed catalogue classification and the invoice's eligibility decision for eligible versus ordinary/companion lines. Do not change catalogue or live invoice data during capture.",
+      "evidenceMode": "Read-only existing configuration and verified invoice; source-tested limits stated in text"
+    },
+    {
+      "item": "auto-b",
+      "title": "BNPC 5% programme and weekly limits",
+      "status": "LocalImplemented",
+      "demoTalkingPoint": "BNPC uses a 5% eligible-retail discount and separately limits weekly eligible purchases to 2,500 and actual discount to 125, with local reservation controls.",
+      "navigation": ["/accounting/sales-invoice", "View an existing verified BNPC invoice and its printed benefit breakdown."],
+      "caveat": "Booklet entries, product conditions and purchases at other merchants still require verification. Local counters are company/beneficiary scoped, not a nationwide register. BNPC does not receive the SC/PWD VAT exemption.",
+      "screenshotNeeded": true,
+      "capturePlan": "Show BNPC 5% SPECIAL DISCOUNT, eligible retail base and actual amount. Treat printed 2,500/125 limits as programme references, not proof of remaining entitlement.",
+      "evidenceMode": "Verified saved invoice or labeled local renderer sample"
+    },
+    {
+      "item": "auto-c",
+      "title": "Regular promotions and category-specific benefit calculations",
+      "status": "LocalImplemented",
+      "demoTalkingPoint": "Invoice lines compare ordinary promotions with the applicable statutory benefit without stacking, and identify NAAC and Solo Parent calculations explicitly.",
+      "navigation": ["/accounting/sales-invoice", "/accounting/discounts", "View existing invoice proof; use Discounts only for its retained history and permitted historical actions."],
+      "caveat": "New blanket statutory adjustments are blocked. Individual invoice pricing does not complete statutory-expense accounting, tax-return gross-base classification or group allocation.",
+      "screenshotNeeded": true,
+      "capturePlan": "Use labeled NAAC and Solo Parent invoice examples plus a higher-promotion example. Explain the recorded VAT treatment and avoid relabeling an unknown promotion rate as statutory 20% or 10%.",
+      "evidenceMode": "Verified saved proof or labeled local renderer samples"
+    },
+    {
+      "item": "auto-d",
+      "title": "Item identification on mixed-tax invoices",
+      "status": "LocalImplemented",
+      "demoTalkingPoint": "Each mixed invoice item prints its recorded VATable, VAT Exempt or Zero-Rated classification, including zero-valued items.",
+      "navigation": ["/accounting/sales-invoice", "Open the mixed invoice used for item n and inspect its item descriptions."],
+      "caveat": "Unknown historical line classifications display Tax treatment not recorded. Today's product or tax setup is not substituted for saved display evidence.",
+      "screenshotNeeded": true,
+      "capturePlan": "Capture line-level tax labels and the four-row summary on the same page. Reuse item n's evidence where all details remain readable.",
+      "evidenceMode": "Verified staging record or labeled local renderer sample"
+    },
+    {
+      "item": "5a",
+      "title": "Group dining: actual consumption, MEMC and shared bills",
+      "status": "Partial",
+      "demoTalkingPoint": "The existing engine supports itemized actual personal consumption for one verified beneficiary per invoice, with ordinary companion lines excluded from benefits.",
+      "navigation": ["/accounting/sales-invoice", "Refer to the individual-beneficiary and excluded-line example; no group-calculation screen exists."],
+      "caveat": "Automatic MEMC, headcount, shared-bill allocation and multi-ID benefit allocation are not implemented. Do not present separate individual invoicing as an automatic group-bill feature.",
+      "screenshotNeeded": false,
+      "capturePlan": "Text-only limitation, optionally cross-reference item auto-a's individual example. Do not fabricate a group dining mode or calculated shared allocation.",
+      "evidenceMode": "Capability statement; no unsupported feature demo"
+    },
+    {
+      "item": "5b",
+      "title": "Computation and presentation under the cited discount issuances",
+      "status": "Partial",
+      "demoTalkingPoint": "Individual benefit pricing and printed evidence are implemented and tested; broader group allocation and tax-accounting requirements remain incomplete.",
+      "navigation": ["/accounting/sales-invoice", "Refer to the individual SC/PWD, NAAC and Solo Parent examples from items 2b and auto-c."],
+      "caveat": "Do not claim full compliance with RR38-2012, RR13-2020 or RR1-2023. The current posting model credits net revenue; separate statutory-discount expense and required tax-report gross bases still need accounting work.",
+      "screenshotNeeded": false,
+      "capturePlan": "Reuse individual calculation screenshots with this qualification. Do not create a group-computation or tax-deduction-compliance screenshot.",
+      "evidenceMode": "Individual evidence cross-reference plus explicit incomplete-scope statement"
+    },
+    {
+      "item": "6",
+      "title": "Electronic invoice copy by buyer email or buyer portal",
+      "status": "NotImplemented",
+      "demoTalkingPoint": "Authorized staff can download an invoice PDF and send it manually. Direct buyer-email delivery and a buyer web portal are not implemented.",
+      "navigation": ["/accounting/sales-invoice", "Existing invoice PDF download is a staff workflow only."],
+      "caveat": "QLegal's authenticated integration retrieval is not a buyer portal. A download or PDF preview is not evidence that a copy was emailed or received.",
+      "screenshotNeeded": false,
+      "capturePlan": "State the limitation. An optional existing PDF-download screenshot must be labeled Manual sending only and must not be presented as delivery confirmation.",
+      "evidenceMode": "No direct-delivery demo"
+    },
+    {
+      "item": "7",
+      "title": "Real-time or near-real-time delivery to the buyer",
+      "status": "NotImplemented",
+      "demoTalkingPoint": "There is no automatic buyer-delivery workflow or delivery-time SLA; staff must send the downloaded invoice copy manually.",
+      "navigation": ["/accounting/sales-invoice", "No buyer-delivery queue, recipient status or delivery SLA screen exists."],
+      "caveat": "Internal realtime refresh, PDF preparation and BIR EIS transmission are separate capabilities and do not establish buyer receipt.",
+      "screenshotNeeded": false,
+      "capturePlan": "Text-only limitation. Do not reuse an EIS or document-ready status as a buyer delivery acknowledgement.",
+      "evidenceMode": "No automatic-delivery demo"
+    },
+    {
+      "item": "8",
+      "title": "Distinct serial numbering for adjustment documents",
+      "status": "Partial",
+      "demoTalkingPoint": "Posted adjustment evidence is designed to use a separate ADJ-year-serial reference linked to its source invoice.",
+      "navigation": ["/accounting/void-transactions", "/accounting/refund-transactions", "/accounting/sales-return", "View a previously saved adjustment document only if one is available."],
+      "caveat": "The ADJ-PENDING-to-final change conflicts with the historical immutable trigger and is not fixed. The global serial is not gapless, company-specific, annually reset or guaranteed to follow timestamp/commit order; cancellation/correction issuance is incomplete.",
+      "screenshotNeeded": true,
+      "capturePlan": "Show a real historical reference or labeled local layout sample alongside the original invoice reference. Explicitly identify this as numbering/layout evidence, not proof of successful new posting.",
+      "evidenceMode": "Existing read-only evidence or labeled local layout sample with blocker"
+    },
+    {
+      "item": "9",
+      "title": "Offline capability and controls for server storage",
+      "status": "Existing",
+      "demoTalkingPoint": "Offline mode stores new drafts locally and synchronizes them with server validation, scoped identities, duplicate protection and a matching acknowledgement.",
+      "navigation": ["/offline", "Inspect saved data and the existing draft queue without creating or syncing a new operation."],
+      "caveat": "Posting, payments and official issuance require an online connection. Unsynced drafts can be lost through device/browser cleanup, deletion or confirmed sign-out cleanup; server storage is confirmed only after sync.",
+      "screenshotNeeded": true,
+      "capturePlan": "Show the Offline workspace's draft-only notice, queue states and timestamps. Do not claim that all offline activity is already stored on the server.",
+      "evidenceMode": "Actual read-only offline workspace"
+    },
+    {
+      "item": "10",
+      "title": "Timestamp-based offline reference and online serial mapping",
+      "status": "LocalImplemented",
+      "demoTalkingPoint": "New offline sales drafts receive one timestamp/UUID provisional reference that is retained beside the final server-assigned invoice number after synchronization.",
+      "navigation": ["/offline", "/accounting/sales-invoice", "View existing new-protocol queue provenance and its saved invoice, if available."],
+      "caveat": "The device timestamp is not official issuance chronology. Server numbers follow acceptance through the locked counter; already issued invoices are never renumbered. Legacy queued drafts are not assigned an invented original capture time.",
+      "screenshotNeeded": true,
+      "capturePlan": "Show Provisional offline reference and captured time beside the unchanged official number. If no verified synced example exists on staging, use the clearly labeled local provenance PDF sample only.",
+      "evidenceMode": "Verified synchronized example or labeled local renderer sample"
+    },
+    {
+      "item": "11",
+      "title": "Allowed void, refund and return adjustments",
+      "status": "Partial",
+      "demoTalkingPoint": "Adjustment workflows validate reasons, eligible invoice status, source allocations, remaining balances and required approvals; posted invoices are not directly edited as drafts.",
+      "navigation": ["/accounting/void-transactions", "/accounting/refund-transactions", "/accounting/sales-return", "Read existing requests and their statuses; do not approve or post them during the demo."],
+      "caveat": "The ADJ posting blocker remains. The same authorized writer can request, approve and post; two-person segregation is not enforced. Void-page authorization also needs alignment with refund/return controls.",
+      "screenshotNeeded": true,
+      "capturePlan": "Show existing request details, reasons and approval/posting status without changing them. Explain that saved PDF history is retained while operational status/balances and later snapshots can change.",
+      "evidenceMode": "Read-only existing workflow evidence with explicit blocker"
+    },
+    {
+      "item": "12",
+      "title": "Documents reflecting sales adjustments",
+      "status": "Partial",
+      "demoTalkingPoint": "Existing layouts identify VOID ADJUSTMENT DOCUMENT, REFUND ADJUSTMENT DOCUMENT and SALES RETURN / CREDIT MEMO with their recorded adjustment details.",
+      "navigation": ["/accounting/void-transactions", "/accounting/refund-transactions", "/accounting/sales-return", "Open an available existing document's Print or PDF view."],
+      "caveat": "The layouts exist, but new end-to-end posting is qualified by the unresolved ADJ trigger conflict. A source invoice's original saved PDF is retained; a later document does not overwrite it.",
+      "screenshotNeeded": true,
+      "capturePlan": "Show the actual document title, adjustment amount/reason and supplementary notice. Use a labeled local render when no valid historical output is available.",
+      "evidenceMode": "Existing document or labeled local layout sample; no new posting proof"
+    },
+    {
+      "item": "13",
+      "title": "Original invoice reference on adjustment documents",
+      "status": "Existing",
+      "demoTalkingPoint": "Adjustment layouts show ADJUSTS followed by the original number and retain an Original Sale section for source traceability.",
+      "navigation": ["/accounting/void-transactions", "/accounting/refund-transactions", "/accounting/sales-return", "Inspect the original-reference area in an available adjustment output."],
+      "caveat": "This demonstrates layout/source linkage, not repair of the posting blocker or a guarantee of complete historical adjustment records.",
+      "screenshotNeeded": true,
+      "capturePlan": "Capture the ADJ number, ADJUSTS original number and Original Sale section together. Reuse item 12's image if these remain legible.",
+      "evidenceMode": "Existing read-only document or labeled local layout sample"
+    },
+    {
+      "item": "14a",
+      "title": "Reports summarizing VATable, exempt and zero-rated sales",
+      "status": "Existing",
+      "demoTalkingPoint": "BIR 2550Q and X/Z Reading summaries separately show the three sales categories and VAT within their supported source scope.",
+      "navigation": ["/accounting/bir-forms", "Open the 2550Q workspace and an existing report.", "/accounting/x-reading", "/accounting/z-reading", "Open an existing reading and its printed summary."],
+      "caveat": "2550Q uses a complete quarter and verified posted-book sources; incomplete adjustments can block generation, and legacy classification may depend on current configuration. Generic BIR Sales Summary and VAT Output Sales Summary do not establish all-three summary coverage.",
+      "screenshotNeeded": true,
+      "capturePlan": "Show the actual BIR 2550Q or X/Z title, period/scope and separate VATable, exempt, zero-rated and VAT totals. Do not generate a new report during read-only capture.",
+      "evidenceMode": "Actual existing scoped report"
+    },
+    {
+      "item": "14b",
+      "title": "Reports summarizing adjustments",
+      "status": "Existing",
+      "demoTalkingPoint": "X/Z Readings include a Sales and adjustments section with Voids, Refunds and Returns for the selected terminal and period.",
+      "navigation": ["/accounting/x-reading", "/accounting/z-reading", "Open an existing reading's detailed or print view."],
+      "caveat": "This is terminal/period reporting, not a standalone all-company adjustment report for an arbitrary date range. Underlying ADJ issuance remains subject to the posting blocker.",
+      "screenshotNeeded": true,
+      "capturePlan": "Capture the actual X/Z title, terminal/period and Sales and adjustments rows. A zero row proves only that this scoped reading recorded zero, not universal completeness.",
+      "evidenceMode": "Actual existing X/Z reading"
+    },
+    {
+      "item": "14c",
+      "title": "Reports available anytime for assessment",
+      "status": "Partial",
+      "demoTalkingPoint": "Authorized users can read, print or export available saved reports on demand; generation options depend on the particular report.",
+      "navigation": ["/accounting/x-reading", "/accounting/z-reading", "/accounting/bir-forms", "/accounting/trial-balance", "/accounting/financial-statements", "Inspect existing report list, preview and output controls only."],
+      "caveat": "X/Z generation is automatic and has no Generate Now screen control. 2550Q requires a complete quarter. There is no universal arbitrary-period consolidated assessment-report UI.",
+      "screenshotNeeded": true,
+      "capturePlan": "Show real saved-report Read/View, Print or Export controls and their stated period. Do not fabricate a Generate Now action or use a backend API as evidence of an unavailable UI workflow.",
+      "evidenceMode": "Actual existing report controls with per-report limits"
+    },
+    {
+      "item": "EIS-new",
+      "title": "Automatic certification EIS submission, retries and tracking",
+      "status": "ExternalPending",
+      "implementationStatus": "LocalImplemented",
+      "demoTalkingPoint": "The certification-only connector locally captures posted invoice snapshots, queues delivery after commit, retries safely and tracks correlated document outcomes.",
+      "navigation": ["/accounting/sales-invoice", "Open an existing invoice's BIR EIS transmission panel if the deployed runtime contains it."],
+      "caveat": "No real BIR acknowledgement or certification acceptance has been verified. Credentials, keys, approved endpoints/schema and test-company binding are pending; EIS defaults to disabled. Adjustment transmission is not included, and offline drafts queue nothing until online posting.",
+      "screenshotNeeded": true,
+      "capturePlan": "Capture actual Configuration required/disabled health or an existing non-accepted queue state. Any local mocked outcome must be labeled a test; never show it as real BIR acceptance. Do not enable or transmit during capture.",
+      "evidenceMode": "Actual configuration/status evidence; external acceptance explicitly pending"
+    }
+  ]
+}

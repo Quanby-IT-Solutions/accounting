@@ -1,0 +1,316 @@
+{
+  "generated_at": "2026-11-29T03:26:18.129784+00:00",
+  "source_commit": "8a1fead27f330e9b77bee8f52f9e2141dec96b9e",
+  "synthetic_demo": true,
+  "visual_review": "Passed: all 15 final PNGs inspected at 1131x1600; all PDFs are one A4 page; labels, totals and footer are legible with no clipping. Long PNSTM ID wraps inside the buyer box; offline reference wraps inside its header field.",
+  "selection_guidance": "15 images maximum in this renderer pool; use core images selectively with actual UI captures. Do not repeat six nearly identical full-page ID samples.",
+  "coverage_gaps": [
+    "No live staging UI capture in this pool. Root owns editor, row-action, offline queue, EIS panel, adjustment and X/Z report captures.",
+    "No automatic MEMC/headcount group allocation, customer transmission or EIS acceptance is proved by these fixtures.",
+    "Payment receipt notice is distinct from adjustment-document numbering; known adjustment-posting blocker must be described separately.",
+    "Weekly BNPC conditions, merchant eligibility, booklet checks and cumulative caps need separate verified UI/test evidence.",
+    "All sample transaction dates and IDs are synthetic; no live buyer or tenant data."
+  ],
+  "assets": [
+    {
+      "item": [
+        "n",
+        "d"
+      ],
+      "title": "Mixed VAT lines and four-row VAT breakdown",
+      "path": "screenshots/renderer-01-mixed-vat-items.png",
+      "pdf_path": "screenshots/renderer-01-mixed-vat-items.pdf",
+      "absolute_path": "C:/accounting/accounting/docs/demo-evidence-2026-11-29/screenshots/renderer-01-mixed-vat-items.png",
+      "source": "Actual QAccounting archive.buildDocumentSnapshot -> buildInvoicePdfHtml/renderInvoicePdf, regenerated locally from synthetic fixtures; PDF rasterized with pdftoppm. Not a live UI or production transaction capture.",
+      "fixture_path": "tmp/mixed-vat-invoice/mixed-line-tax-treatment-snapshot.json",
+      "renderer_script": "tmp/mixed-vat-invoice/render-sample.cjs",
+      "notes": "VATable 1000.00, VAT 120.00, exempt 500.00, zero-rated 200.00; total 1820.00. Explicit per-line tax labels are visible.",
+      "priority": "core",
+      "pages": 1,
+      "width": 1131,
+      "height": 1600,
+      "pdf_sha256": "8ad66597cd9790a3b369ab67a6d2e88cc207dbb497b6924d390d4bef53d6f894",
+      "visual_review": "Passed; synthetic footer visible; no unrelated tenant or buyer data."
+    },
+    {
+      "item": [
+        "o"
+      ],
+      "title": "Separate VAT-exempt sales invoice",
+      "path": "screenshots/renderer-02-vat-exempt-sale.png",
+      "pdf_path": "screenshots/renderer-02-vat-exempt-sale.pdf",
+      "absolute_path": "C:/accounting/accounting/docs/demo-evidence-2026-11-29/screenshots/renderer-02-vat-exempt-sale.png",
+      "source": "Actual QAccounting archive.buildDocumentSnapshot -> buildInvoicePdfHtml/renderInvoicePdf, regenerated locally from synthetic fixtures; PDF rasterized with pdftoppm. Not a live UI or production transaction capture.",
+      "fixture_path": "tmp/mixed-vat-invoice/vat-exempt-snapshot.json",
+      "renderer_script": "tmp/mixed-vat-invoice/render-sample.cjs",
+      "notes": "Shows VAT-registered seller and exact VAT Exempt Sales label; 500.00 sale with zero VAT. Does not establish taxpayer eligibility or BIR approval.",
+      "priority": "core",
+      "pages": 1,
+      "width": 1131,
+      "height": 1600,
+      "pdf_sha256": "362460ee1886ced5c7bc2820464ca62cb13af8df34703725495599d1d6c57712",
+      "visual_review": "Passed; synthetic footer visible; no unrelated tenant or buyer data."
+    },
+    {
+      "item": [
+        "o"
+      ],
+      "title": "Separate zero-rated sales invoice",
+      "path": "screenshots/renderer-03-zero-rated-sale.png",
+      "pdf_path": "screenshots/renderer-03-zero-rated-sale.pdf",
+      "absolute_path": "C:/accounting/accounting/docs/demo-evidence-2026-11-29/screenshots/renderer-03-zero-rated-sale.png",
+      "source": "Actual QAccounting archive.buildDocumentSnapshot -> buildInvoicePdfHtml/renderInvoicePdf, regenerated locally from synthetic fixtures; PDF rasterized with pdftoppm. Not a live UI or production transaction capture.",
+      "fixture_path": "tmp/mixed-vat-invoice/zero-rated-snapshot.json",
+      "renderer_script": "tmp/mixed-vat-invoice/render-sample.cjs",
+      "notes": "Shows exact Zero-Rated Sale label; 200.00 sale with zero VAT. Zero rating is fixture classification, not a live approval.",
+      "priority": "core",
+      "pages": 1,
+      "width": 1131,
+      "height": 1600,
+      "pdf_sha256": "de07a5d3200b9f3841afd39b2f1b6c2ee95db42082de965a8a4bfff07ab74de7",
+      "visual_review": "Passed; synthetic footer visible; no unrelated tenant or buyer data."
+    },
+    {
+      "item": [
+        "p"
+      ],
+      "title": "Prominent EXEMPT marker",
+      "path": "screenshots/renderer-04-fully-exempt-sale.png",
+      "pdf_path": "screenshots/renderer-04-fully-exempt-sale.pdf",
+      "absolute_path": "C:/accounting/accounting/docs/demo-evidence-2026-11-29/screenshots/renderer-04-fully-exempt-sale.png",
+      "source": "Actual QAccounting archive.buildDocumentSnapshot -> buildInvoicePdfHtml/renderInvoicePdf, regenerated locally from synthetic fixtures; PDF rasterized with pdftoppm. Not a live UI or production transaction capture.",
+      "fixture_path": "tmp/mixed-vat-invoice/fully-exempt-snapshot.json",
+      "renderer_script": "tmp/mixed-vat-invoice/render-sample.cjs",
+      "notes": "NONVAT fixture has explicit exempt/out-of-scope saved lines, known zero VAT and percentage-tax-sales amounts. The EXEMPT marker does not apply to ordinary percentage-tax sales.",
+      "priority": "core",
+      "pages": 1,
+      "width": 1131,
+      "height": 1600,
+      "pdf_sha256": "90f4e6a968f9cdfc62ace425a8820b74ab2df29c389552987e3eb790461e15a0",
+      "visual_review": "Passed; synthetic footer visible; no unrelated tenant or buyer data."
+    },
+    {
+      "item": [
+        "q"
+      ],
+      "title": "Mandatory supplementary-document notice",
+      "path": "screenshots/renderer-05-supplementary-receipt-notice.png",
+      "pdf_path": "screenshots/renderer-05-supplementary-receipt-notice.pdf",
+      "absolute_path": "C:/accounting/accounting/docs/demo-evidence-2026-11-29/screenshots/renderer-05-supplementary-receipt-notice.png",
+      "source": "Actual QAccounting archive.buildDocumentSnapshot -> buildInvoicePdfHtml/renderInvoicePdf, regenerated locally from synthetic fixtures; PDF rasterized with pdftoppm. Not a live UI or production transaction capture.",
+      "fixture_path": "tmp/mixed-vat-invoice/payment-receipt-snapshot.json",
+      "renderer_script": "tmp/mixed-vat-invoice/render-sample.cjs",
+      "notes": "Actual payment receipt renderer shows the bold face notice. This is a payment receipt, not the separately numbered refund/void/return adjustment document.",
+      "priority": "core",
+      "pages": 1,
+      "width": 1131,
+      "height": 1600,
+      "pdf_sha256": "33a72950ec985b231ce02acfbaccd3b18266be043e3386e1579a650eb5942035",
+      "visual_review": "Passed; synthetic footer visible; no unrelated tenant or buyer data."
+    },
+    {
+      "item": [
+        "r"
+      ],
+      "title": "NONVAT SSPT and Exempt Sales",
+      "path": "screenshots/renderer-06-nonvat-sspt-exempt.png",
+      "pdf_path": "screenshots/renderer-06-nonvat-sspt-exempt.pdf",
+      "absolute_path": "C:/accounting/accounting/docs/demo-evidence-2026-11-29/screenshots/renderer-06-nonvat-sspt-exempt.png",
+      "source": "Actual QAccounting archive.buildDocumentSnapshot -> buildInvoicePdfHtml/renderInvoicePdf, regenerated locally from synthetic fixtures; PDF rasterized with pdftoppm. Not a live UI or production transaction capture.",
+      "fixture_path": "tmp/mixed-vat-invoice/non-vat-mixed-snapshot.json",
+      "renderer_script": "tmp/mixed-vat-invoice/render-sample.cjs",
+      "notes": "Sales Subject to Percentage Tax (SSPT) 1000.00 and Exempt Sales 120.00 appear separately. No EXEMPT marker should be inferred for this mixed fixture.",
+      "priority": "core",
+      "pages": 1,
+      "width": 1131,
+      "height": 1600,
+      "pdf_sha256": "f5802c1b462514cfe256222608cb46970419d4d2d709fa8ef3506e4cdaf83f22",
+      "visual_review": "Passed; synthetic footer visible; no unrelated tenant or buyer data."
+    },
+    {
+      "item": [
+        "s"
+      ],
+      "title": "CWT on a VAT invoice",
+      "path": "screenshots/renderer-07-vat-creditable-withholding.png",
+      "pdf_path": "screenshots/renderer-07-vat-creditable-withholding.pdf",
+      "absolute_path": "C:/accounting/accounting/docs/demo-evidence-2026-11-29/screenshots/renderer-07-vat-creditable-withholding.png",
+      "source": "Actual QAccounting archive.buildDocumentSnapshot -> buildInvoicePdfHtml/renderInvoicePdf, regenerated locally from synthetic fixtures; PDF rasterized with pdftoppm. Not a live UI or production transaction capture.",
+      "fixture_path": "tmp/mixed-vat-invoice/vat-cwt-snapshot.json",
+      "renderer_script": "tmp/mixed-vat-invoice/render-sample.cjs",
+      "notes": "A separate Creditable Withholding Tax row shows the recorded deduction and resulting amount due; no tax-status or collection claim.",
+      "priority": "core",
+      "pages": 1,
+      "width": 1131,
+      "height": 1600,
+      "pdf_sha256": "00e67a5ca50054ea9005347b6fff9c0b9b137e80c7be295fea344f2975eb1a0f",
+      "visual_review": "Passed; synthetic footer visible; no unrelated tenant or buyer data."
+    },
+    {
+      "item": [
+        "r",
+        "s"
+      ],
+      "title": "CWT on a NONVAT invoice",
+      "path": "screenshots/renderer-08-nonvat-creditable-withholding.png",
+      "pdf_path": "screenshots/renderer-08-nonvat-creditable-withholding.pdf",
+      "absolute_path": "C:/accounting/accounting/docs/demo-evidence-2026-11-29/screenshots/renderer-08-nonvat-creditable-withholding.png",
+      "source": "Actual QAccounting archive.buildDocumentSnapshot -> buildInvoicePdfHtml/renderInvoicePdf, regenerated locally from synthetic fixtures; PDF rasterized with pdftoppm. Not a live UI or production transaction capture.",
+      "fixture_path": "tmp/mixed-vat-invoice/non-vat-cwt-snapshot.json",
+      "renderer_script": "tmp/mixed-vat-invoice/render-sample.cjs",
+      "notes": "Shows the SSPT/exempt split together with a separate CWT deduction. Optional companion to the VAT CWT example.",
+      "priority": "optional",
+      "pages": 1,
+      "width": 1131,
+      "height": 1600,
+      "pdf_sha256": "1ba470cc853b20dc511c960639bef783d9c81399bf2a04914bfbc422d48e7810",
+      "visual_review": "Passed; synthetic footer visible; no unrelated tenant or buyer data."
+    },
+    {
+      "item": [
+        "2a"
+      ],
+      "title": "Long PNSTM identification number",
+      "path": "screenshots/renderer-09-pnstm-id-metadata.png",
+      "pdf_path": "screenshots/renderer-09-pnstm-id-metadata.pdf",
+      "absolute_path": "C:/accounting/accounting/docs/demo-evidence-2026-11-29/screenshots/renderer-09-pnstm-id-metadata.png",
+      "source": "Actual QAccounting archive.buildDocumentSnapshot -> buildInvoicePdfHtml/renderInvoicePdf, regenerated locally from synthetic fixtures; PDF rasterized with pdftoppm. Not a live UI or production transaction capture.",
+      "fixture_path": "tmp/mixed-vat-invoice/beneficiary-national_athlete_coach-snapshot.json",
+      "renderer_script": "tmp/mixed-vat-invoice/render-sample.cjs",
+      "notes": "The 120-character synthetic PNSTM ID demonstrates wrapping and metadata capture. The item remains ordinary VATable with no discount: entering an ID alone does not authorize a benefit. Other five type options should be shown in the actual editor UI, not inferred from this one output.",
+      "priority": "core",
+      "pages": 1,
+      "width": 1131,
+      "height": 1600,
+      "pdf_sha256": "a590c882f153e4be0431fabde3c46263b8b19a1d9d46cb7e635bd9313874a41d",
+      "visual_review": "Passed; synthetic footer visible; no unrelated tenant or buyer data. Full 120-character ID wraps over multiple lines within the buyer box."
+    },
+    {
+      "item": [
+        "2a",
+        "2b",
+        "c"
+      ],
+      "title": "PWD 20% discount and VAT-exemption detail",
+      "path": "screenshots/renderer-10-pwd-twenty-percent.png",
+      "pdf_path": "screenshots/renderer-10-pwd-twenty-percent.pdf",
+      "absolute_path": "C:/accounting/accounting/docs/demo-evidence-2026-11-29/screenshots/renderer-10-pwd-twenty-percent.png",
+      "source": "Actual QAccounting archive.buildDocumentSnapshot -> buildInvoicePdfHtml/renderInvoicePdf, regenerated locally from synthetic fixtures; PDF rasterized with pdftoppm. Not a live UI or production transaction capture.",
+      "fixture_path": "tmp/mixed-vat-invoice/policy-sc-snapshot.json",
+      "renderer_script": "tmp/mixed-vat-invoice/render-sample.cjs",
+      "notes": "Despite the old file stem policy-sc, its recorded beneficiary type is PWD. Shows net base 1000.00, discount 200.00, evidenced 12% VAT exemption 120.00 and payable 800.00. Not all goods/services are eligible.",
+      "priority": "core",
+      "pages": 1,
+      "width": 1131,
+      "height": 1600,
+      "pdf_sha256": "9dae63649c10a7f9f73b41f6ff46412508b751ef6739814e8176a291fdf87fff",
+      "visual_review": "Passed; synthetic footer visible; no unrelated tenant or buyer data."
+    },
+    {
+      "item": [
+        "2a",
+        "2b",
+        "c"
+      ],
+      "title": "NAAC 20% with original VAT retained",
+      "path": "screenshots/renderer-11-naac-twenty-percent.png",
+      "pdf_path": "screenshots/renderer-11-naac-twenty-percent.pdf",
+      "absolute_path": "C:/accounting/accounting/docs/demo-evidence-2026-11-29/screenshots/renderer-11-naac-twenty-percent.png",
+      "source": "Actual QAccounting archive.buildDocumentSnapshot -> buildInvoicePdfHtml/renderInvoicePdf, regenerated locally from synthetic fixtures; PDF rasterized with pdftoppm. Not a live UI or production transaction capture.",
+      "fixture_path": "tmp/mixed-vat-invoice/policy-naac-snapshot.json",
+      "renderer_script": "tmp/mixed-vat-invoice/render-sample.cjs",
+      "notes": "Recorded NAAC line shows base 1000.00, discount 200.00, VAT 120.00 retained and payable 920.00. No VAT exemption is claimed.",
+      "priority": "core",
+      "pages": 1,
+      "width": 1131,
+      "height": 1600,
+      "pdf_sha256": "7d822564e9afefbf349754bbe1344121ef7c93f7bafffc26c953751e06ff6a1b",
+      "visual_review": "Passed; synthetic footer visible; no unrelated tenant or buyer data."
+    },
+    {
+      "item": [
+        "2a",
+        "2b",
+        "c"
+      ],
+      "title": "Solo Parent 10% and VAT-exemption detail",
+      "path": "screenshots/renderer-12-solo-parent-ten-percent.png",
+      "pdf_path": "screenshots/renderer-12-solo-parent-ten-percent.pdf",
+      "absolute_path": "C:/accounting/accounting/docs/demo-evidence-2026-11-29/screenshots/renderer-12-solo-parent-ten-percent.png",
+      "source": "Actual QAccounting archive.buildDocumentSnapshot -> buildInvoicePdfHtml/renderInvoicePdf, regenerated locally from synthetic fixtures; PDF rasterized with pdftoppm. Not a live UI or production transaction capture.",
+      "fixture_path": "tmp/mixed-vat-invoice/policy-solo-parent-snapshot.json",
+      "renderer_script": "tmp/mixed-vat-invoice/render-sample.cjs",
+      "notes": "Qualified child-goods fixture shows base 1000.00, discount 100.00, VAT exemption 120.00 and payable 900.00. This does not establish restaurant entitlement or verify income/child/booklet evidence.",
+      "priority": "core",
+      "pages": 1,
+      "width": 1131,
+      "height": 1600,
+      "pdf_sha256": "23488c88bd3cb2481cab0d6a4d68218b99866b02c207fe4828216ccd879cd749",
+      "visual_review": "Passed; synthetic footer visible; no unrelated tenant or buyer data."
+    },
+    {
+      "item": [
+        "b",
+        "2b",
+        "c",
+        "n"
+      ],
+      "title": "BNPC 5% alongside a separate 20% benefit",
+      "path": "screenshots/renderer-13-bnpc-mixed-and-weekly-limits.png",
+      "pdf_path": "screenshots/renderer-13-bnpc-mixed-and-weekly-limits.pdf",
+      "absolute_path": "C:/accounting/accounting/docs/demo-evidence-2026-11-29/screenshots/renderer-13-bnpc-mixed-and-weekly-limits.png",
+      "source": "Actual QAccounting archive.buildDocumentSnapshot -> buildInvoicePdfHtml/renderInvoicePdf, regenerated locally from synthetic fixtures; PDF rasterized with pdftoppm. Not a live UI or production transaction capture.",
+      "fixture_path": "tmp/mixed-vat-invoice/policy-bnpc-mixed-snapshot.json",
+      "renderer_script": "tmp/mixed-vat-invoice/render-sample.cjs",
+      "notes": "BNPC retail 1120.00 receives 56.00 discount while retaining VAT; separate covered item receives 20% and VAT exemption. Face text shows 2500.00 eligible purchases/125.00 discount per week, Sunday-Saturday and no carryover. This image does not demonstrate weekly consumption, four-kind conditions, merchant exclusions or booklet verification controls.",
+      "priority": "core",
+      "pages": 1,
+      "width": 1131,
+      "height": 1600,
+      "pdf_sha256": "ae166b8869cc6b293938c41741df4a680a3b92a1046f768f70a9b42dac795140",
+      "visual_review": "Passed; synthetic footer visible; no unrelated tenant or buyer data."
+    },
+    {
+      "item": [
+        "2a",
+        "2b",
+        "c"
+      ],
+      "title": "MOV retail discount with VAT retained",
+      "path": "screenshots/renderer-14-mov-retail-discount.png",
+      "pdf_path": "screenshots/renderer-14-mov-retail-discount.pdf",
+      "absolute_path": "C:/accounting/accounting/docs/demo-evidence-2026-11-29/screenshots/renderer-14-mov-retail-discount.png",
+      "source": "Actual QAccounting archive.buildDocumentSnapshot -> buildInvoicePdfHtml/renderInvoicePdf, regenerated locally from synthetic fixtures; PDF rasterized with pdftoppm. Not a live UI or production transaction capture.",
+      "fixture_path": "tmp/mixed-vat-invoice/policy-mov-snapshot.json",
+      "renderer_script": "tmp/mixed-vat-invoice/render-sample.cjs",
+      "notes": "MOV awardee fixture: 20% retail discount 224.00, VAT 96.00 and payable 896.00. It demonstrates output, not actual entitlement verification; dependent is a separate captured ID category.",
+      "priority": "optional",
+      "pages": 1,
+      "width": 1131,
+      "height": 1600,
+      "pdf_sha256": "0506a0380d3d66c6ef338ce093a982e54d4c4718a712799e3930c5c57cf538f9",
+      "visual_review": "Passed; synthetic footer visible; no unrelated tenant or buyer data."
+    },
+    {
+      "item": [
+        "c",
+        "10"
+      ],
+      "title": "Higher regular promotion and preserved offline provenance",
+      "path": "screenshots/renderer-15-promotion-and-offline-reference.png",
+      "pdf_path": "screenshots/renderer-15-promotion-and-offline-reference.pdf",
+      "absolute_path": "C:/accounting/accounting/docs/demo-evidence-2026-11-29/screenshots/renderer-15-promotion-and-offline-reference.png",
+      "source": "Actual QAccounting archive.buildDocumentSnapshot -> buildInvoicePdfHtml/renderInvoicePdf, regenerated locally from synthetic fixtures; PDF rasterized with pdftoppm. Not a live UI or production transaction capture.",
+      "fixture_path": "tmp/mixed-vat-invoice/policy-solo-parent-promotion-offline-provenance-snapshot.json",
+      "renderer_script": "tmp/mixed-vat-invoice/render-sample.cjs",
+      "notes": "A higher regular promotion keeps the evidenced VAT exemption; original provisional OFF reference and device capture time are printed separately from invoice number. This is synthetic saved provenance, not proof of IndexedDB saving, automatic sync or issued offline invoicing.",
+      "priority": "core",
+      "pages": 1,
+      "width": 1131,
+      "height": 1600,
+      "pdf_sha256": "a1a30e98b585715b01ff73642c6cdcdf93297976517465e15567be4c2af7baa8",
+      "visual_review": "Passed; synthetic footer visible; no unrelated tenant or buyer data. Provisional reference and PHT capture time are readable; official invoice number stays separate."
+    }
+  ],
+  "reviewed_at": "2026-11-29T03:27:10.717231+00:00"
+}

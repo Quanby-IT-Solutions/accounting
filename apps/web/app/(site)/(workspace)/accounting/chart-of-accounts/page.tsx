@@ -136,6 +136,7 @@ export default function ChartOfAccountsPage() {
 						"Contra Asset",
 						"Liability",
 						"Equity",
+						"Contra Equity",
 						"Income",
 						"Expense",
 						"Contra Income",
@@ -259,8 +260,9 @@ export default function ChartOfAccountsPage() {
 				taxMapping: "None",
 			}}
 			deriveDraft={(draft, changedKey) =>
-				changedKey === "accountType" && draft.accountType === "Contra Asset"
-					? { ...draft, normalBalance: "Credit" }
+				changedKey === "accountType" &&
+				(draft.accountType === "Contra Asset" || draft.accountType === "Contra Equity")
+					? { ...draft, normalBalance: draft.accountType === "Contra Asset" ? "Credit" : "Debit" }
 					: draft
 			}
 
