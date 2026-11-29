@@ -9,6 +9,7 @@ import type { V1Inputs, V1Outputs } from "@/config/contract-types"
 
 import { escapeCsvCell, findAuditReference, maskAuditValues } from "./accounting-audit-format"
 import { accountingSourceHref } from "./accounting-audit.rules"
+import { resolveAuditBranchScope, seesEntireWorkspaceAudit } from "./accounting-audit.scope"
 
 type ListInput = NonNullable<V1Inputs["accountingAudit"]["list"]>
 type ExportInput = V1Inputs["accountingAudit"]["export"]
@@ -163,7 +164,13 @@ export class AccountingAuditService {
 		extraCondition?: ReturnType<typeof eq>
 	): Promise<EventOutput[]> {
 		const workspace = await this.workspace(actorId)
-		if (workspace.branchId && input.branchId && input.branchId !== workspace.branchId) {
+		const branchScope = resolveAuditBranchScope(workspace, input.branchId)
+		if (
+			!seesEntireWorkspaceAudit(workspace) &&
+			workspace.branchId &&
+			input.branchId &&
+			input.branchId !== workspace.branchId
+		) {
 			throw new BadRequestException("The selected branch is outside the authenticated workspace.")
 		}
 		const search = input.search?.trim()
@@ -174,11 +181,11 @@ export class AccountingAuditService {
 				: null
 		const conditions = [
 			eq(auditLogs.companyId, workspace.companyId),
-			workspace.branchId
-				? or(eq(auditLogs.branchId, workspace.branchId), isNull(auditLogs.branchId))
-				: input.branchId
-					? eq(auditLogs.branchId, input.branchId)
-					: undefined,
+			branchScope.branchId
+				? branchScope.includeUnassignedBranch
+					? or(eq(auditLogs.branchId, branchScope.branchId), isNull(auditLogs.branchId))
+					: eq(auditLogs.branchId, branchScope.branchId)
+				: undefined,
 			input.module ? eq(auditLogs.module, input.module) : undefined,
 			action ? eq(auditLogs.action, action) : undefined,
 			input.entityName ? eq(auditLogs.entityName, input.entityName) : undefined,
@@ -244,6 +251,8 @@ export class AccountingAuditService {
 		companyId: string
 		branchId: number | null
 		userName: string | null
+		role: string
+		isAdmin: boolean
 	}> {
 		const scoped = getWorkspaceActor(actorId)
 		if (scoped?.companyId)
@@ -251,9 +260,17 @@ export class AccountingAuditService {
 				companyId: scoped.companyId,
 				branchId: scoped.branchId ?? null,
 				userName: scoped.name,
+				role: scoped.role,
+				isAdmin: scoped.isAdmin,
 			}
 		const [actor] = await this.db
-			.select({ companyId: users.companyId, branchId: users.branchId, userName: users.name })
+			.select({
+				companyId: users.companyId,
+				branchId: users.branchId,
+				userName: users.name,
+				role: users.role,
+				isAdmin: users.isAdmin,
+			})
 			.from(users)
 			.where(eq(users.id, actorId))
 			.limit(1)
@@ -266,6 +283,8 @@ export class AccountingAuditService {
 			companyId: actor.companyId,
 			branchId: actor.branchId,
 			userName: actor.userName,
+			role: actor.role,
+			isAdmin: actor.isAdmin,
 		}
 	}
 }

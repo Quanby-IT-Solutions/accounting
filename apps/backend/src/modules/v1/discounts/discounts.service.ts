@@ -16,7 +16,6 @@ import {
 } from "@repo/contracts/src/modules/v1/discounts/discounts.schema"
 import { createDBClient } from "@repo/db/client"
 import {
-	auditLogs,
 	branches,
 	chartOfAccounts,
 	customers,
@@ -31,6 +30,7 @@ import {
 	users,
 } from "@repo/db/schema"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import { canWriteCompanyAccounting, requireCompanyActor } from "@/common/security/actor-policy"
 import { assertActionPageAccess } from "@/common/security/page-access"
 import { homeCompanyForWorkspace, workspaceUser } from "@/common/security/workspace-user"
@@ -212,6 +212,7 @@ export class DiscountsService {
 			await this.writeAudit(tx, {
 				companyId: invoice.companyId,
 				branchId: invoice.branchId,
+				terminalId: invoice.terminalId,
 				userId: workspace.actorId,
 				action: "create",
 				entityId: String(created.id),
@@ -219,6 +220,7 @@ export class DiscountsService {
 					? `Created and applied ${discountCode(created.id)}`
 					: `Created ${discountCode(created.id)} for approval`,
 				note: input.notes,
+				reference: invoice.invoiceNo ?? invoice.receiptNo,
 			})
 			if (approvedById)
 				await this.documentArchive.captureInvoice(
@@ -926,24 +928,27 @@ export class DiscountsService {
 		input: {
 			companyId: string
 			branchId: number | null
+			terminalId?: number | null
 			userId: string | null
 			action: "create" | "update" | "post" | "void"
 			entityId: string
 			activity: string
 			note?: string
+			reference?: string | null
 		}
 	) {
-		await tx.insert(auditLogs).values({
+		await recordWorkspaceAudit(tx, {
 			companyId: input.companyId,
 			branchId: input.branchId,
+			terminalId: input.terminalId,
 			userId: input.userId,
 			action: input.action,
 			module: "discounts",
 			entityName: "sales_discount",
 			entityId: input.entityId,
 			activity: input.activity,
+			reference: input.reference,
 			newValues: input.note ? { note: input.note } : null,
-			createdAt: new Date(),
 		})
 	}
 

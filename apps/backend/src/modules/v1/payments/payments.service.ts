@@ -9,7 +9,6 @@ import { and, desc, eq, gt, inArray, isNotNull, isNull } from "drizzle-orm"
 import { parseInvoiceMoneyCents } from "@repo/contracts/invoice-calculation"
 import { createDBClient } from "@repo/db/client"
 import {
-	auditLogs,
 	chartOfAccounts,
 	customers,
 	journalBatches,
@@ -21,6 +20,7 @@ import {
 	users,
 } from "@repo/db/schema"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import {
 	parsePhilippineBusinessDate,
 	philippineDateOnly,
@@ -463,9 +463,11 @@ export class PaymentsService {
 		await this.writeAudit(tx, {
 			companyId: invoice.companyId,
 			branchId: invoice.branchId,
+			terminalId: invoice.terminalId,
 			userId: payment.receivedById,
 			action: "create",
 			entityId: String(payment.id),
+			reference: invoice.invoiceNo ?? invoice.transactionNo,
 			activity: `Created payment ${paymentCode(payment.id, payment.receivedAt)} on ${invoice.transactionNo}`,
 			note: input.receivedDate
 				? [input.notes, `Source received date: ${input.receivedDate}`].filter(Boolean).join(" · ")
@@ -1121,24 +1123,27 @@ export class PaymentsService {
 		input: {
 			companyId: string
 			branchId: number | null
+			terminalId?: number | null
 			userId: string | null
 			action: "create" | "void"
 			entityId: string
 			activity: string
 			note?: string
+			reference?: string | null
 		}
 	) {
-		await tx.insert(auditLogs).values({
+		await recordWorkspaceAudit(tx, {
 			companyId: input.companyId,
 			branchId: input.branchId,
+			terminalId: input.terminalId ?? null,
 			userId: input.userId,
 			action: input.action,
 			module: "payments",
 			entityName: "sales_payment",
 			entityId: input.entityId,
 			activity: input.activity,
+			reference: input.reference,
 			newValues: input.note ? { note: input.note } : null,
-			createdAt: new Date(),
 		})
 	}
 

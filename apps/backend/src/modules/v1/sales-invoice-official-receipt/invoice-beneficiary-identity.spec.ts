@@ -1,5 +1,5 @@
 import { BENEFICIARY_ID_TYPES } from "@repo/contracts/receipt-template"
-import { documentSeries, salesInvoiceLines, salesInvoices } from "@repo/db/schema"
+import { auditLogs, documentSeries, salesInvoiceLines, salesInvoices } from "@repo/db/schema"
 
 import { SalesInvoiceOfficialReceiptService } from "./sales-invoice-official-receipt.service"
 
@@ -340,7 +340,7 @@ describe("invoice beneficiary identity metadata", () => {
 				expect.any(Object),
 				undefined
 			)
-			expect(insertedTables).toEqual([salesInvoices, salesInvoiceLines])
+			expect(insertedTables).toEqual([salesInvoices, salesInvoiceLines, auditLogs])
 		}
 	)
 	it.each(["senior_citizen", "pwd"])(

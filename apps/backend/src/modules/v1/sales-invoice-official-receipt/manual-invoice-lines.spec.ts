@@ -1,6 +1,7 @@
 import { PgDialect } from "drizzle-orm/pg-core"
 
 import {
+	auditLogs,
 	chartOfAccounts,
 	companies,
 	customers,
@@ -557,6 +558,10 @@ describe("manual and scanned invoice lines", () => {
 				table: looseleafSourceDocuments,
 				value: expect.objectContaining({ journalKind: "sales_book", grossAmount: "86240.00" }),
 			},
+			{
+				table: auditLogs,
+				value: expect.objectContaining({ action: "post", module: "sales-invoice" }),
+			},
 		])
 		expect(service.paymentsService.createWithinTransaction).not.toHaveBeenCalled()
 		const [publicInvoice] = await service.hydrateInvoices([row])
@@ -810,7 +815,7 @@ describe("manual and scanned invoice lines", () => {
 		})
 		await expect(service.post(5)).resolves.toMatchObject({ status: "posted" })
 		expect(service.db.execute).not.toHaveBeenCalled()
-		expect(insertedRows.map(row => row.table)).toEqual([looseleafSourceDocuments])
+		expect(insertedRows.map(row => row.table)).toEqual([looseleafSourceDocuments, auditLogs])
 		expect(service.canonicalPosting.postWithinTransaction).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({

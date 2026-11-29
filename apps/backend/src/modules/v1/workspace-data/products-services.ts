@@ -7,6 +7,8 @@ import {
 } from "@repo/contracts/statutory-benefits"
 import { createDBClient } from "@repo/db/client"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
+import { getWorkspaceActor } from "@/common/security/workspace-context"
 import { workspaceCompanySql } from "@/common/security/workspace-sql"
 
 import type { DataSession } from "./types"
@@ -517,6 +519,29 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 				RETURNING id
 			`)
 			savedId = Number(rows(inserted)[0]?.id)
+		}
+
+		if (savedId) {
+			const actor = getWorkspaceActor(session.user.id)
+			await recordWorkspaceAudit(db, {
+				companyId: company.id,
+				userId: session.user.id,
+				userName: actor?.name ?? null,
+				actorRole: actor?.role ?? null,
+				action: mode === "edit" ? "update" : "create",
+				module: "products-services",
+				entityName: "product_service",
+				entityId: String(savedId),
+				activity: `${mode === "edit" ? "Edited" : "Created"} ${itemType} ${String(body.name ?? sku)}`,
+				reference: sku || null,
+				newValues: {
+					sku,
+					name: String(body.name ?? ""),
+					type: itemType,
+					status,
+					unitPrice,
+				},
+			})
 		}
 
 		return Response.json({ ok: true, id: savedId })

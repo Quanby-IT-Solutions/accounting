@@ -22,6 +22,7 @@ import {
 	posTerminals,
 } from "@repo/db/schema"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import {
 	assertPlatformAdministrator,
 	canWriteCompanyAccounting,
@@ -793,19 +794,26 @@ export class GeneralLedgerService {
 	) {
 		try {
 			const [entry] = await this.db
-				.select({ companyId: glJournalEntries.companyId })
+				.select({
+					companyId: glJournalEntries.companyId,
+					referenceNo: glJournalEntries.referenceNo,
+					branchId: glJournalEntries.branchId,
+					terminalId: glJournalEntries.terminalId,
+				})
 				.from(glJournalEntries)
 				.where(eq(glJournalEntries.id, entryId))
 				.limit(1)
-			await this.db.insert(auditLogs).values({
+			await recordWorkspaceAudit(this.db, {
 				companyId: entry?.companyId ?? null,
+				branchId: entry?.branchId ?? null,
+				terminalId: entry?.terminalId ?? null,
 				userId: userId ?? null,
 				action,
 				module: "general-ledger",
 				entityName: "gl_journal_entries",
 				entityId: String(entryId),
 				activity,
-				createdAt: new Date(),
+				reference: entry?.referenceNo ?? null,
 			})
 		} catch {
 			// Audit logging is best-effort; never block the journal operation on it.

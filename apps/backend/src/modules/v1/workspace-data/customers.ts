@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm"
 
 import { createDBClient } from "@repo/db/client"
 
+import { recordWorkspaceAudit } from "@/common/audit/record-workspace-audit"
 import { getWorkspaceActor } from "@/common/security/workspace-context"
 
 import type { DataSession } from "./types"
@@ -205,8 +206,9 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 			if (rows(updated).length === 0) {
 				return Response.json({ message: "Record not found in your company." }, { status: 404 })
 			}
+			await recordCustomerAudit(db, session.user.id, companyId, "update", String(id), body)
 		} else {
-			await db.execute(sql`
+			const inserted = await db.execute(sql`
 				INSERT INTO customers (
 					company_id, customer_no, type, name, tin, email, phone, address,
 					credit_limit, ar_status, is_protected, notes, is_active, status,
@@ -230,7 +232,17 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 					${now},
 					${now}
 				)
+				RETURNING id
 			`)
+			const createdId = rows<{ id: number }>(inserted)[0]?.id
+			await recordCustomerAudit(
+				db,
+				session.user.id,
+				companyId,
+				"create",
+				createdId ? String(createdId) : String(body.customerNo ?? ""),
+				body
+			)
 		}
 
 		return Response.json({ ok: true })
@@ -251,4 +263,38 @@ export async function POST(session: DataSession, request: Request): Promise<Resp
 		}
 		return Response.json({ message: combined || "Unable to save customer." }, { status: 500 })
 	}
+}
+
+async function recordCustomerAudit(
+	db: ReturnType<typeof createDBClient>,
+	userId: string,
+	companyId: string,
+	action: "create" | "update",
+	entityId: string,
+	body: Record<string, unknown>
+) {
+	const actor = getWorkspaceActor(userId)
+	await recordWorkspaceAudit(db, {
+		companyId,
+		userId,
+		userName: actor?.name ?? null,
+		actorRole: actor?.role ?? null,
+		action,
+		module: "customers",
+		entityName: "customer",
+		entityId,
+		activity: `${action === "create" ? "Created" : "Edited"} customer ${String(body.customerNo ?? entityId)}`,
+		reference: String(body.customerNo ?? ""),
+		newValues: {
+			customerNo: body.customerNo ?? null,
+			name: body.name ?? null,
+			type: body.type ?? null,
+			status: body.status ?? null,
+			arStatus: body.arStatus ?? null,
+			tin: body.tin ?? null,
+			email: body.email ?? null,
+			phone: body.phone ?? null,
+			address: body.address ?? null,
+		},
+	})
 }

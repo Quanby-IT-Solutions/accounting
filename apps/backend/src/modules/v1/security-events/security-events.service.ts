@@ -8,6 +8,7 @@ import {
 	ROLE_CAPABILITY_MAP,
 	type AppCapability,
 } from "@repo/contracts"
+import { recordAuditEvent } from "@repo/db/audit-log"
 import { createDBClient } from "@repo/db/client"
 import { securityEvents, users } from "@repo/db/schema"
 
@@ -119,7 +120,60 @@ export class SecurityEventsService {
 			})
 			.returning()
 
+		await this.mirrorAccessAudit(eventType, userId, ipAddress, details)
 		return created
+	}
+
+	private async mirrorAccessAudit(
+		eventType: string,
+		subjectId: string | null | undefined,
+		ipAddress: string | null | undefined,
+		details: Record<string, unknown> | undefined
+	) {
+		const changedFields = Array.isArray(details?.changedFields)
+			? details.changedFields.map(value => String(value))
+			: []
+		const permissionChange = changedFields.includes("allowedRoutes")
+		if (eventType !== "role_changed" && !permissionChange) return
+		try {
+			const actorId = typeof details?.actorId === "string" ? details.actorId : (subjectId ?? null)
+			const [actor] = actorId
+				? await this.db
+						.select({
+							companyId: users.companyId,
+							name: users.name,
+							role: users.role,
+							branchId: users.branchId,
+						})
+						.from(users)
+						.where(eq(users.id, actorId))
+						.limit(1)
+				: []
+			await recordAuditEvent(this.db, {
+				companyId: actor?.companyId ?? null,
+				branchId: actor?.branchId ?? null,
+				userId: actorId,
+				userName: actor?.name ?? null,
+				actorRole: actor?.role ?? null,
+				action: "update",
+				module: "user-access",
+				entityName: eventType === "role_changed" ? "user_role" : "user_permission",
+				entityId: subjectId ?? actorId,
+				activity:
+					eventType === "role_changed"
+						? `Changed role from ${String(details?.oldRole ?? "unknown")} to ${String(details?.newRole ?? "unknown")}`
+						: "Updated user permissions",
+				oldValues: eventType === "role_changed" ? { role: details?.oldRole ?? null } : null,
+				newValues:
+					eventType === "role_changed" ? { role: details?.newRole ?? null } : { changedFields },
+				ipAddress: ipAddress ?? null,
+			})
+		} catch (error) {
+			console.error(
+				"[audit] role or permission change was not recorded",
+				error instanceof Error ? error.message : "unknown"
+			)
+		}
 	}
 
 	async list(input: ListEventsInput): Promise<SecurityEventOutput[]> {
