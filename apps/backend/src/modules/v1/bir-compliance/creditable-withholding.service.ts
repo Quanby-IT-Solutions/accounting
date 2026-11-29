@@ -198,8 +198,13 @@ export class CreditableWithholdingService {
 		const sources = rows.map(row => {
 			const { atc, ...source } = row
 			const withholding = withholdingForAtc(source.incomeAmount, atc)
-			if (!withholding.hasCode) missingAtc += 1
-			return { ...source, withholdingAmount: withholding.withholding }
+			if (!withholding.hasCode && !source.withholdingAmount) missingAtc += 1
+			return {
+				...source,
+				withholdingAmount: withholding.hasCode
+					? withholding.withholding
+					: (source.withholdingAmount ?? null),
+			}
 		})
 		if (missingAtc) console.warn(`[2307-purchases] ${missingAtc} posted bills have no ATC`)
 		// The certificate stays in the bill's invoice-date quarter. The withholding

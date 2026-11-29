@@ -288,6 +288,36 @@ const LedgerDimensionFiltersSchema = z.object({
 	supplierId: z.number().int().positive().optional(),
 })
 
+export const GlLedgerBookLineSchema = z.object({
+	date: DateStringSchema,
+	dateLabel: z.string(),
+	particular: z.string(),
+	ref: z.enum(["SDJ", "CRJ", "CDJ", "PJ", "GJ"]),
+	amount: MoneyStringSchema,
+})
+
+export const GlLedgerBookSectionSchema = z.object({
+	accountCode: z.string(),
+	accountName: z.string(),
+	classification: z.string().nullable(),
+	normalBalance: GlNormalBalanceSchema,
+	year: z.number().int(),
+	debitLines: z.array(GlLedgerBookLineSchema),
+	creditLines: z.array(GlLedgerBookLineSchema),
+	debitTotal: MoneyStringSchema,
+	creditTotal: MoneyStringSchema,
+	endingBalance: MoneyStringSchema,
+	endingDateLabel: z.string(),
+	endingSide: GlNormalBalanceSchema,
+})
+
+export const GetGlLedgerBookSchema = z.object({
+	year: z.number().int().min(1900).max(9999),
+	accountFrom: z.string().optional(),
+	accountTo: z.string().optional(),
+	hideInactive: z.boolean().optional(),
+})
+
 export const GetGlAccountLedgerSchema = LedgerDimensionFiltersSchema.extend({
 	accountId: z.number().int().positive().optional(),
 	accountCode: z.string().min(1).optional(),

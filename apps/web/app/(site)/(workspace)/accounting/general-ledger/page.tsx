@@ -54,9 +54,11 @@ import {
 	useExportGlLedgerMutation,
 	useGlAccountLedgerQuery,
 	useGlChartAccountsQuery,
+	useGlLedgerBookQuery,
 	useGlPeriodsQuery,
 	type GlAccountLedgerInput,
 } from "@/features/general-ledger/api/use-general-ledger"
+import { LedgerBook, ledgerBookCsv } from "@/features/general-ledger/components/ledger-book"
 
 const moduleSlug = "general-ledger"
 const accountingModule = ACCOUNTING_MODULES.find(module => module.slug === moduleSlug)
@@ -138,6 +140,11 @@ function GeneralLedgerContent() {
 	const [sourceModule, setSourceModule] = useState<string>("all")
 	const [page, setPage] = useState(1)
 	const [pageSize, setPageSize] = useState(10)
+	const [ledgerView, setLedgerView] = useState<"book" | "detail">("book")
+	const [bookYear, setBookYear] = useState(() => Number(journalToday().slice(0, 4)))
+	const [accountFrom, setAccountFrom] = useState("")
+	const [accountTo, setAccountTo] = useState("")
+	const [hideInactive, setHideInactive] = useState(true)
 	const [submittedFilters, setSubmittedFilters] = useState<LedgerFilters>({
 		accountCode: ALL_ACCOUNTS_VALUE,
 		periodId: null,
@@ -216,6 +223,15 @@ function GeneralLedgerContent() {
 	}, [submittedFilters])
 
 	const ledgerQuery = useGlAccountLedgerQuery(ledgerInput, hasAccess)
+	const bookQuery = useGlLedgerBookQuery(
+		{
+			year: bookYear,
+			accountFrom: accountFrom.trim() || undefined,
+			accountTo: accountTo.trim() || undefined,
+			hideInactive,
+		},
+		hasAccess && ledgerView === "book" && bookYear >= 1900 && bookYear <= 9999
+	)
 	const createEntryMutation = useCreateGlJournalEntryMutation()
 	const exportMutation = useExportGlLedgerMutation()
 
@@ -584,7 +600,7 @@ function GeneralLedgerContent() {
 				/>
 
 				<form
-					className="bg-background space-y-3 rounded-lg border p-4 shadow-xs"
+					className="bg-background shadow-xs space-y-3 rounded-lg border p-4"
 					onSubmit={handleFetchLedger}
 				>
 					<div>
@@ -608,7 +624,7 @@ function GeneralLedgerContent() {
 							<select
 								value={accountCode}
 								onChange={event => setAccountCode(event.target.value)}
-								className="border-input bg-background text-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-10 w-full rounded-md border px-3 text-sm shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50"
+								className="border-input bg-background text-foreground focus-visible:border-ring focus-visible:ring-ring/50 shadow-xs h-10 w-full rounded-md border px-3 text-sm outline-none transition-[color,box-shadow] focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50"
 							>
 								<option value={ALL_ACCOUNTS_VALUE}>All Accounts</option>
 								{accountCode !== ALL_ACCOUNTS_VALUE && !selectedDraftAccount ? (
@@ -645,7 +661,7 @@ function GeneralLedgerContent() {
 								value={periodId ? String(periodId) : "all"}
 								onValueChange={value => setPeriodId(value === "all" ? null : Number(value))}
 							>
-								<SelectTrigger className="h-10 w-full shadow-xs">
+								<SelectTrigger className="shadow-xs h-10 w-full">
 									<SelectValue>
 										{(() => {
 											const period = periods.find(p => p.id === periodId)
@@ -666,7 +682,7 @@ function GeneralLedgerContent() {
 						<div className="space-y-2">
 							<Label className="text-xs font-medium">Source module</Label>
 							<Select value={sourceModule} onValueChange={value => setSourceModule(value ?? "")}>
-								<SelectTrigger className="h-10 w-full shadow-xs">
+								<SelectTrigger className="shadow-xs h-10 w-full">
 									<SelectValue>
 										{sourceModule === "all"
 											? "All sources"
@@ -692,7 +708,7 @@ function GeneralLedgerContent() {
 									type="date"
 									value={dateFrom}
 									onChange={event => setDateFrom(event.target.value)}
-									className="h-10 shadow-xs"
+									className="shadow-xs h-10"
 								/>
 							</div>
 							<div className="space-y-2">
@@ -701,7 +717,7 @@ function GeneralLedgerContent() {
 									type="date"
 									value={dateTo}
 									onChange={event => setDateTo(event.target.value)}
-									className="h-10 shadow-xs"
+									className="shadow-xs h-10"
 								/>
 							</div>
 						</div>
@@ -742,7 +758,92 @@ function GeneralLedgerContent() {
 					</Alert>
 				) : null}
 
-				<div>
+				<div className="mb-4 flex flex-wrap items-end gap-3">
+					<div className="space-y-1">
+						<Label htmlFor="ledger-book-year">Year</Label>
+						<Input
+							id="ledger-book-year"
+							type="number"
+							min={1900}
+							max={9999}
+							value={bookYear}
+							onChange={event => setBookYear(Number(event.target.value))}
+							className="w-28"
+						/>
+					</div>
+					<div className="space-y-1">
+						<Label htmlFor="ledger-account-from">Account from</Label>
+						<Input
+							id="ledger-account-from"
+							value={accountFrom}
+							onChange={event => setAccountFrom(event.target.value)}
+							className="w-36"
+						/>
+					</div>
+					<div className="space-y-1">
+						<Label htmlFor="ledger-account-to">Account to</Label>
+						<Input
+							id="ledger-account-to"
+							value={accountTo}
+							onChange={event => setAccountTo(event.target.value)}
+							className="w-36"
+						/>
+					</div>
+					<label className="text-foreground flex items-center gap-2 pb-2 text-sm">
+						<input
+							type="checkbox"
+							checked={hideInactive}
+							onChange={event => setHideInactive(event.target.checked)}
+						/>
+						Hide accounts with no activity
+					</label>
+					<Button
+						type="button"
+						variant={ledgerView === "book" ? "default" : "outline"}
+						onClick={() => setLedgerView("book")}
+					>
+						Account ledger
+					</Button>
+					<Button
+						type="button"
+						variant={ledgerView === "detail" ? "default" : "outline"}
+						onClick={() => setLedgerView("detail")}
+					>
+						Transaction detail
+					</Button>
+					<Button
+						type="button"
+						variant="outline"
+						onClick={() => {
+							const csv = ledgerBookCsv(bookQuery.data ?? [])
+							const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }))
+							const link = document.createElement("a")
+							link.href = url
+							link.download = `general-ledger-${bookYear}.csv`
+							link.click()
+							URL.revokeObjectURL(url)
+						}}
+					>
+						Download CSV
+					</Button>
+					<Button type="button" variant="outline" onClick={() => window.print()}>
+						Print
+					</Button>
+				</div>
+				{ledgerView === "book" ? (
+					<LedgerBook
+						year={bookYear}
+						sections={bookQuery.data ?? []}
+						loading={bookQuery.isLoading}
+						error={bookQuery.isError}
+						onRetry={() => void bookQuery.refetch()}
+						onOpenDetail={code => {
+							setSearch(code)
+							setLedgerView("detail")
+						}}
+					/>
+				) : null}
+				<div className={ledgerView === "book" ? "hidden" : undefined}>
 					{!submittedFilters ? (
 						<div className="text-muted-foreground py-12 text-center text-sm">
 							Select an account and fetch the ledger.
@@ -759,10 +860,10 @@ function GeneralLedgerContent() {
 						</div>
 					) : ledger && filteredLines.length > 0 ? (
 						<div className="space-y-5">
-							<div className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs">
+							<div className="bg-background shadow-xs min-w-0 overflow-hidden rounded-lg border">
 								<div className="overflow-x-auto">
 									<Table className="min-w-[1120px]" containerClassName="border-0 shadow-none">
-										<TableHeader className="dark:bg-muted/35 bg-gray-50 [&_th]:px-4 [&_th]:py-3 [&_th]:text-xs [&_th]:font-semibold [&_th]:tracking-wide [&_th]:text-slate-500 [&_th]:uppercase dark:[&_th]:text-slate-400">
+										<TableHeader className="dark:bg-muted/35 bg-gray-50 [&_th]:px-4 [&_th]:py-3 [&_th]:text-xs [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-wide [&_th]:text-slate-500 dark:[&_th]:text-slate-400">
 											<TableRow>
 												<TableHead className="min-w-28 whitespace-nowrap">GL DATE</TableHead>
 												<TableHead className="min-w-64 whitespace-normal">
@@ -770,16 +871,16 @@ function GeneralLedgerContent() {
 												</TableHead>
 												<TableHead className="w-64 min-w-40 whitespace-normal">REFERENCE</TableHead>
 												<TableHead className="min-w-64 whitespace-normal">ACCOUNT TITLE</TableHead>
-												<TableHead className="min-w-32 text-right whitespace-nowrap">
+												<TableHead className="min-w-32 whitespace-nowrap text-right">
 													DEBIT
 												</TableHead>
-												<TableHead className="min-w-32 text-right whitespace-nowrap">
+												<TableHead className="min-w-32 whitespace-nowrap text-right">
 													CREDIT
 												</TableHead>
-												<TableHead className="min-w-36 text-right whitespace-nowrap">
+												<TableHead className="min-w-36 whitespace-nowrap text-right">
 													BALANCE
 												</TableHead>
-												<TableHead className="min-w-28 text-right whitespace-nowrap">
+												<TableHead className="min-w-28 whitespace-nowrap text-right">
 													ACTIONS
 												</TableHead>
 											</TableRow>
@@ -789,7 +890,7 @@ function GeneralLedgerContent() {
 												<TableCell colSpan={6} className="font-medium">
 													Beginning balance
 												</TableCell>
-												<TableCell className="min-w-36 text-right font-medium whitespace-nowrap tabular-nums">
+												<TableCell className="min-w-36 whitespace-nowrap text-right font-medium tabular-nums">
 													{formatCurrency(ledger.beginningBalance)}
 												</TableCell>
 												<TableCell />
@@ -800,10 +901,10 @@ function GeneralLedgerContent() {
 														key={line.lineId}
 														className="hover:bg-muted/30 transition-colors"
 													>
-														<TableCell className="align-top whitespace-nowrap">
+														<TableCell className="whitespace-nowrap align-top">
 															{line.entryDate}
 														</TableCell>
-														<TableCell className="min-w-64 align-top whitespace-normal">
+														<TableCell className="min-w-64 whitespace-normal align-top">
 															<div className="wrap-anywhere whitespace-normal">
 																{line.description}
 															</div>
@@ -816,29 +917,29 @@ function GeneralLedgerContent() {
 																</div>
 															) : null}
 														</TableCell>
-														<TableCell className="w-64 min-w-40 align-top font-medium whitespace-normal">
+														<TableCell className="w-64 min-w-40 whitespace-normal align-top font-medium">
 															<span
-																className="block max-w-64 wrap-anywhere whitespace-normal"
+																className="wrap-anywhere block max-w-64 whitespace-normal"
 																title={line.referenceNo}
 															>
 																{line.referenceNo}
 															</span>
 														</TableCell>
-														<TableCell className="min-w-64 align-top whitespace-normal">
-															<div className="font-medium wrap-anywhere whitespace-normal">
+														<TableCell className="min-w-64 whitespace-normal align-top">
+															<div className="wrap-anywhere whitespace-normal font-medium">
 																{line.accountCode} · {line.accountTitle}
 															</div>
 														</TableCell>
-														<TableCell className="min-w-32 text-right align-top whitespace-nowrap tabular-nums">
+														<TableCell className="min-w-32 whitespace-nowrap text-right align-top tabular-nums">
 															{Number(line.debit) > 0 ? formatCurrency(line.debit) : "—"}
 														</TableCell>
-														<TableCell className="min-w-32 text-right align-top whitespace-nowrap tabular-nums">
+														<TableCell className="min-w-32 whitespace-nowrap text-right align-top tabular-nums">
 															{Number(line.credit) > 0 ? formatCurrency(line.credit) : "—"}
 														</TableCell>
-														<TableCell className="min-w-36 text-right align-top font-medium whitespace-nowrap tabular-nums">
+														<TableCell className="min-w-36 whitespace-nowrap text-right align-top font-medium tabular-nums">
 															{formatCurrency(line.runningBalance)}
 														</TableCell>
-														<TableCell className="min-w-28 text-right align-top whitespace-nowrap">
+														<TableCell className="min-w-28 whitespace-nowrap text-right align-top">
 															<RowActionsMenu label={`Actions for ${line.referenceNo}`}>
 																<OverrideDeleteButton
 																	kind="journal-entry"
@@ -854,13 +955,13 @@ function GeneralLedgerContent() {
 												<TableCell colSpan={4} className="font-semibold">
 													Ending balance
 												</TableCell>
-												<TableCell className="min-w-32 text-right font-semibold whitespace-nowrap tabular-nums">
+												<TableCell className="min-w-32 whitespace-nowrap text-right font-semibold tabular-nums">
 													{formatCurrency(ledger.totalDebit)}
 												</TableCell>
-												<TableCell className="min-w-32 text-right font-semibold whitespace-nowrap tabular-nums">
+												<TableCell className="min-w-32 whitespace-nowrap text-right font-semibold tabular-nums">
 													{formatCurrency(ledger.totalCredit)}
 												</TableCell>
-												<TableCell className="min-w-36 text-right font-semibold whitespace-nowrap tabular-nums">
+												<TableCell className="min-w-36 whitespace-nowrap text-right font-semibold tabular-nums">
 													{formatCurrency(ledger.endingBalance)}
 												</TableCell>
 												<TableCell />

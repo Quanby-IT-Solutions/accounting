@@ -41,7 +41,8 @@ function load(path, imports, DateClass = Date) {
 					name.startsWith("@hugeicons/") ||
 					name.startsWith("@/features/accounting-fmis/components/") ||
 					name.startsWith("@/features/gam/components/") ||
-					name.endsWith("/e-journal-export-button")
+					name.endsWith("/e-journal-export-button") ||
+					name.endsWith("/ledger-book")
 				)
 					return names
 				throw new Error(`Unexpected journal import: ${name}`)
@@ -239,6 +240,9 @@ function mount(
 		useGlAccountLedgerQuery(input) {
 			requests.push({ kind: "ledger-input", input: clone(input) })
 			return queries.ledger
+		},
+		useGlLedgerBookQuery() {
+			return { data: [], isLoading: false, isError: false, refetch: async () => ({ data: [] }) }
 		},
 		useCreateGlJournalEntryMutation: () => mutation("create"),
 		useUpdateGlJournalEntryMutation: () => mutation("update"),

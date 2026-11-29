@@ -155,6 +155,13 @@ export class GeneralLedgerController {
 		)
 	}
 
+	@Implement(v1.glAccountBalances.book)
+	async getAccountBook(@Session() session: UserSession) {
+		return implement(v1.glAccountBalances.book).handler(async ({ input }) =>
+			this.service.getAccountBook(input, session.user.id)
+		)
+	}
+
 	@Implement(v1.glAccountBalances.ledger)
 	async getAccountLedger(@Session() session: UserSession) {
 		return implement(v1.glAccountBalances.ledger).handler(async ({ input }) =>

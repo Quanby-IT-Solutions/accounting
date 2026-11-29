@@ -8,6 +8,7 @@ import {
 	CreateGlPeriodSchema,
 	ExportGlLedgerSchema,
 	GetGlAccountLedgerSchema,
+	GetGlLedgerBookSchema,
 	GlAccountBalanceTrendSchema,
 	GlAccountLedgerSchema,
 	GlChartAccountIdSchema,
@@ -16,6 +17,7 @@ import {
 	GlCurrencySchema,
 	GlJournalEntryIdSchema,
 	GlJournalEntrySchema,
+	GlLedgerBookSectionSchema,
 	GlLedgerExportSchema,
 	GlPeriodSchema,
 	ListGlAccountBalanceTrendSchema,
@@ -236,6 +238,15 @@ export const glAccountBalancesContract = {
 		})
 		.input(GetGlAccountLedgerSchema)
 		.output(GlAccountLedgerSchema),
+	book: oc
+		.route({
+			method: "GET",
+			path: "/general-ledger/account-balances/book",
+			summary: "Per-account monthly general ledger",
+			tags: [GENERAL_LEDGER_TAG],
+		})
+		.input(GetGlLedgerBookSchema)
+		.output(z.array(GlLedgerBookSectionSchema)),
 } as const
 
 export const glLedgerContract = {
