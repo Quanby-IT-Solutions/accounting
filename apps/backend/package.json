@@ -124,6 +124,7 @@
 			"^\\.\\./\\.\\./\\.\\./receipt-template\\.js$": "<rootDir>/../../../packages/contracts/src/receipt-template.ts",
 			"^\\.\\./\\.\\./\\.\\./statutory-benefits\\.js$": "<rootDir>/../../../packages/contracts/src/statutory-benefits.ts",
 			"^@/(.*)$": "<rootDir>/$1",
+			"^@repo/contracts/accounting-audit-schema$": "<rootDir>/../../../packages/contracts/src/modules/v1/accounting-audit/accounting-audit.schema.ts",
 			"^@repo/contracts/receipt-template$": "<rootDir>/../../../packages/contracts/src/receipt-template.ts",
 			"^@repo/contracts/password-policy$": "<rootDir>/../../../packages/contracts/src/password-policy.ts",
 			"^@repo/contracts/company-readiness$": "<rootDir>/../../../packages/contracts/src/company-readiness.ts",

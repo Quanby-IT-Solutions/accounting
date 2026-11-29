@@ -252,10 +252,12 @@ export default function AuditTrailPage() {
 							{events.length === 0 ? (
 								<TableRow>
 									<TableCell colSpan={7} className="text-muted-foreground h-32 text-center">
-										{query.isLoading
-											? "Loading audit evidence…"
-											: query.isError
-												? "Audit evidence could not be loaded."
+										{query.isError
+											? query.error instanceof Error
+												? query.error.message
+												: "Audit evidence could not be loaded."
+											: query.isPending || query.isLoading
+												? "Loading audit evidence…"
 												: "No audit events are recorded for this workspace."}
 									</TableCell>
 								</TableRow>

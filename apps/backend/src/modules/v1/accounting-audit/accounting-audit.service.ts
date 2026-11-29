@@ -22,6 +22,7 @@ import {
 	journalRecordEvents,
 	mergeRecordedAndDerived,
 	paymentRecordEvents,
+	publishAuditEvents,
 	refundRecordEvents,
 	returnRecordEvents,
 	salesInvoiceRecordEvents,
@@ -261,14 +262,30 @@ export class AccountingAuditService {
 				userAgent: event.userAgent,
 				terminalId: event.terminalId,
 				reference,
-				createdAt: event.createdAt.toISOString(),
+				createdAt: (() => {
+					const date = event.createdAt instanceof Date ? event.createdAt : new Date(event.createdAt)
+					return Number.isNaN(date.getTime()) ? "" : date.toISOString()
+				})(),
 				sourceHref: accountingSourceHref(event.module, event.entityId),
 				origin: "audit_log" as const,
 			}
 		})
-		if (extraCondition) return recorded
+		if (extraCondition) return publishAuditEvents(recorded)
 		const derived = await this.derivedEvents(workspace, input)
-		return mergeRecordedAndDerived(recorded, derived, input.limit ?? 100)
+		return publishAuditEvents(mergeRecordedAndDerived(recorded, derived, input.limit ?? 100))
+	}
+
+	private async sourceRows<T>(label: string, query: Promise<T[]>): Promise<T[]> {
+		try {
+			return await query
+		} catch (error) {
+			const code =
+				error && typeof error === "object" && "code" in error && typeof error.code === "string"
+					? error.code
+					: "query"
+			console.warn(`[audit] skipped ${label} records (${code})`)
+			return []
+		}
 	}
 
 	private async derivedEvents(
@@ -289,140 +306,158 @@ export class AccountingAuditService {
 			: undefined
 		const requester = alias(users, "record_actor")
 		const [invoices, payments, voids, refunds, returns, journals] = await Promise.all([
-			this.db
-				.select({
-					id: salesInvoices.id,
-					companyId: salesInvoices.companyId,
-					branchId: salesInvoices.branchId,
-					terminalId: salesInvoices.terminalId,
-					cashierId: salesInvoices.cashierId,
-					userName: users.name,
-					userRole: users.role,
-					invoiceNo: salesInvoices.invoiceNo,
-					receiptNo: salesInvoices.receiptNo,
-					status: salesInvoices.status,
-					netAmount: salesInvoices.netAmount,
-					balanceDue: salesInvoices.balanceDue,
-					outputVatAmount: salesInvoices.outputVatAmount,
-					createdAt: salesInvoices.createdAt,
-					postedAt: salesInvoices.postedAt,
-				})
-				.from(salesInvoices)
-				.leftJoin(users, eq(salesInvoices.cashierId, users.id))
-				.where(and(eq(salesInvoices.companyId, workspace.companyId), invoiceBranch))
-				.orderBy(desc(salesInvoices.createdAt))
-				.limit(limit),
-			this.db
-				.select({
-					id: salesPayments.id,
-					companyId: salesInvoices.companyId,
-					branchId: salesInvoices.branchId,
-					terminalId: salesInvoices.terminalId,
-					receivedById: salesPayments.receivedById,
-					userName: users.name,
-					userRole: users.role,
-					amount: salesPayments.amount,
-					paymentMethod: salesPayments.paymentMethod,
-					referenceNo: salesPayments.referenceNo,
-					invoiceNo: salesInvoices.invoiceNo,
-					receiptNo: salesInvoices.receiptNo,
-					receivedAt: salesPayments.receivedAt,
-				})
-				.from(salesPayments)
-				.innerJoin(salesInvoices, eq(salesPayments.salesInvoiceId, salesInvoices.id))
-				.leftJoin(users, eq(salesPayments.receivedById, users.id))
-				.where(and(eq(salesInvoices.companyId, workspace.companyId), invoiceBranch))
-				.orderBy(desc(salesPayments.receivedAt))
-				.limit(limit),
-			this.db
-				.select({
-					id: voidTransactions.id,
-					companyId: salesInvoices.companyId,
-					branchId: salesInvoices.branchId,
-					terminalId: salesInvoices.terminalId,
-					userId: voidTransactions.requestedById,
-					userName: requester.name,
-					userRole: requester.role,
-					invoiceNo: salesInvoices.invoiceNo,
-					receiptNo: salesInvoices.receiptNo,
-					documentNo: voidTransactions.voidNo,
-					amount: salesInvoices.netAmount,
-					createdAt: voidTransactions.createdAt,
-					postedAt: voidTransactions.voidedAt,
-				})
-				.from(voidTransactions)
-				.innerJoin(salesInvoices, eq(voidTransactions.salesInvoiceId, salesInvoices.id))
-				.leftJoin(requester, eq(voidTransactions.requestedById, requester.id))
-				.where(and(eq(salesInvoices.companyId, workspace.companyId), invoiceBranch))
-				.orderBy(desc(voidTransactions.createdAt))
-				.limit(limit),
-			this.db
-				.select({
-					id: refundTransactions.id,
-					companyId: salesInvoices.companyId,
-					branchId: salesInvoices.branchId,
-					terminalId: salesInvoices.terminalId,
-					userId: refundTransactions.processedById,
-					userName: users.name,
-					userRole: users.role,
-					invoiceNo: salesInvoices.invoiceNo,
-					receiptNo: salesInvoices.receiptNo,
-					documentNo: refundTransactions.refundNo,
-					amount: refundTransactions.refundAmount,
-					createdAt: refundTransactions.createdAt,
-					postedAt: refundTransactions.refundedAt,
-				})
-				.from(refundTransactions)
-				.innerJoin(salesInvoices, eq(refundTransactions.salesInvoiceId, salesInvoices.id))
-				.leftJoin(users, eq(refundTransactions.processedById, users.id))
-				.where(and(eq(salesInvoices.companyId, workspace.companyId), invoiceBranch))
-				.orderBy(desc(refundTransactions.createdAt))
-				.limit(limit),
-			this.db
-				.select({
-					id: salesReturns.id,
-					companyId: salesInvoices.companyId,
-					branchId: salesInvoices.branchId,
-					terminalId: salesInvoices.terminalId,
-					userId: salesReturns.processedById,
-					userName: users.name,
-					userRole: users.role,
-					invoiceNo: salesInvoices.invoiceNo,
-					receiptNo: salesInvoices.receiptNo,
-					documentNo: salesReturns.returnNo,
-					amount: salesReturns.returnAmount,
-					createdAt: salesReturns.createdAt,
-					postedAt: salesReturns.returnedAt,
-				})
-				.from(salesReturns)
-				.innerJoin(salesInvoices, eq(salesReturns.salesInvoiceId, salesInvoices.id))
-				.leftJoin(users, eq(salesReturns.processedById, users.id))
-				.where(and(eq(salesInvoices.companyId, workspace.companyId), invoiceBranch))
-				.orderBy(desc(salesReturns.createdAt))
-				.limit(limit),
-			this.db
-				.select({
-					id: glJournalEntries.id,
-					companyId: glJournalEntries.companyId,
-					branchId: glJournalEntries.branchId,
-					terminalId: glJournalEntries.terminalId,
-					referenceNo: glJournalEntries.referenceNo,
-					description: glJournalEntries.description,
-					status: glJournalEntries.status,
-					createdAt: glJournalEntries.createdAt,
-					postedAt: glJournalEntries.postedAt,
-					createdById: glJournalEntries.createdById,
-					postedById: glJournalEntries.postedById,
-					createdByName: users.name,
-					postedByName: users.name,
-					createdByRole: users.role,
-					postedByRole: users.role,
-				})
-				.from(glJournalEntries)
-				.leftJoin(users, eq(glJournalEntries.postedById, users.id))
-				.where(and(eq(glJournalEntries.companyId, workspace.companyId), journalBranch))
-				.orderBy(desc(glJournalEntries.postedAt))
-				.limit(limit),
+			this.sourceRows(
+				"sales-invoices",
+				this.db
+					.select({
+						id: salesInvoices.id,
+						companyId: salesInvoices.companyId,
+						branchId: salesInvoices.branchId,
+						terminalId: salesInvoices.terminalId,
+						cashierId: salesInvoices.cashierId,
+						userName: users.name,
+						userRole: users.role,
+						invoiceNo: salesInvoices.invoiceNo,
+						receiptNo: salesInvoices.receiptNo,
+						status: salesInvoices.status,
+						netAmount: salesInvoices.netAmount,
+						balanceDue: salesInvoices.balanceDue,
+						outputVatAmount: salesInvoices.outputVatAmount,
+						createdAt: salesInvoices.createdAt,
+						postedAt: salesInvoices.postedAt,
+					})
+					.from(salesInvoices)
+					.leftJoin(users, eq(salesInvoices.cashierId, users.id))
+					.where(and(eq(salesInvoices.companyId, workspace.companyId), invoiceBranch))
+					.orderBy(desc(salesInvoices.createdAt))
+					.limit(limit)
+			),
+			this.sourceRows(
+				"payments",
+				this.db
+					.select({
+						id: salesPayments.id,
+						companyId: salesInvoices.companyId,
+						branchId: salesInvoices.branchId,
+						terminalId: salesInvoices.terminalId,
+						receivedById: salesPayments.receivedById,
+						userName: users.name,
+						userRole: users.role,
+						amount: salesPayments.amount,
+						paymentMethod: salesPayments.paymentMethod,
+						referenceNo: salesPayments.referenceNo,
+						invoiceNo: salesInvoices.invoiceNo,
+						receiptNo: salesInvoices.receiptNo,
+						receivedAt: salesPayments.receivedAt,
+					})
+					.from(salesPayments)
+					.innerJoin(salesInvoices, eq(salesPayments.salesInvoiceId, salesInvoices.id))
+					.leftJoin(users, eq(salesPayments.receivedById, users.id))
+					.where(and(eq(salesInvoices.companyId, workspace.companyId), invoiceBranch))
+					.orderBy(desc(salesPayments.receivedAt))
+					.limit(limit)
+			),
+			this.sourceRows(
+				"voids",
+				this.db
+					.select({
+						id: voidTransactions.id,
+						companyId: salesInvoices.companyId,
+						branchId: salesInvoices.branchId,
+						terminalId: salesInvoices.terminalId,
+						userId: voidTransactions.requestedById,
+						userName: requester.name,
+						userRole: requester.role,
+						invoiceNo: salesInvoices.invoiceNo,
+						receiptNo: salesInvoices.receiptNo,
+						documentNo: voidTransactions.voidNo,
+						amount: salesInvoices.netAmount,
+						createdAt: voidTransactions.createdAt,
+						postedAt: voidTransactions.voidedAt,
+					})
+					.from(voidTransactions)
+					.innerJoin(salesInvoices, eq(voidTransactions.salesInvoiceId, salesInvoices.id))
+					.leftJoin(requester, eq(voidTransactions.requestedById, requester.id))
+					.where(and(eq(salesInvoices.companyId, workspace.companyId), invoiceBranch))
+					.orderBy(desc(voidTransactions.createdAt))
+					.limit(limit)
+			),
+			this.sourceRows(
+				"refunds",
+				this.db
+					.select({
+						id: refundTransactions.id,
+						companyId: salesInvoices.companyId,
+						branchId: salesInvoices.branchId,
+						terminalId: salesInvoices.terminalId,
+						userId: refundTransactions.processedById,
+						userName: users.name,
+						userRole: users.role,
+						invoiceNo: salesInvoices.invoiceNo,
+						receiptNo: salesInvoices.receiptNo,
+						documentNo: refundTransactions.refundNo,
+						amount: refundTransactions.refundAmount,
+						createdAt: refundTransactions.createdAt,
+						postedAt: refundTransactions.refundedAt,
+					})
+					.from(refundTransactions)
+					.innerJoin(salesInvoices, eq(refundTransactions.salesInvoiceId, salesInvoices.id))
+					.leftJoin(users, eq(refundTransactions.processedById, users.id))
+					.where(and(eq(salesInvoices.companyId, workspace.companyId), invoiceBranch))
+					.orderBy(desc(refundTransactions.createdAt))
+					.limit(limit)
+			),
+			this.sourceRows(
+				"returns",
+				this.db
+					.select({
+						id: salesReturns.id,
+						companyId: salesInvoices.companyId,
+						branchId: salesInvoices.branchId,
+						terminalId: salesInvoices.terminalId,
+						userId: salesReturns.processedById,
+						userName: users.name,
+						userRole: users.role,
+						invoiceNo: salesInvoices.invoiceNo,
+						receiptNo: salesInvoices.receiptNo,
+						documentNo: salesReturns.returnNo,
+						amount: salesReturns.returnAmount,
+						createdAt: salesReturns.createdAt,
+						postedAt: salesReturns.returnedAt,
+					})
+					.from(salesReturns)
+					.innerJoin(salesInvoices, eq(salesReturns.salesInvoiceId, salesInvoices.id))
+					.leftJoin(users, eq(salesReturns.processedById, users.id))
+					.where(and(eq(salesInvoices.companyId, workspace.companyId), invoiceBranch))
+					.orderBy(desc(salesReturns.createdAt))
+					.limit(limit)
+			),
+			this.sourceRows(
+				"journals",
+				this.db
+					.select({
+						id: glJournalEntries.id,
+						companyId: glJournalEntries.companyId,
+						branchId: glJournalEntries.branchId,
+						terminalId: glJournalEntries.terminalId,
+						referenceNo: glJournalEntries.referenceNo,
+						description: glJournalEntries.description,
+						status: glJournalEntries.status,
+						createdAt: glJournalEntries.createdAt,
+						postedAt: glJournalEntries.postedAt,
+						createdById: glJournalEntries.createdById,
+						postedById: glJournalEntries.postedById,
+						createdByName: users.name,
+						postedByName: users.name,
+						createdByRole: users.role,
+						postedByRole: users.role,
+					})
+					.from(glJournalEntries)
+					.leftJoin(users, eq(glJournalEntries.postedById, users.id))
+					.where(and(eq(glJournalEntries.companyId, workspace.companyId), journalBranch))
+					.orderBy(desc(glJournalEntries.postedAt))
+					.limit(limit)
+			),
 		])
 		return [
 			...invoices.flatMap(salesInvoiceRecordEvents),

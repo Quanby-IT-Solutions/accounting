@@ -11,9 +11,10 @@ export function useAccountingAuditQuery(
 	input?: V1Inputs["accountingAudit"]["list"],
 	enabled = true
 ) {
-	return useQuery(
-		orpc.accountingAudit.list.queryOptions({ input: input ?? {}, enabled, staleTime: 15_000 })
-	)
+	return useQuery({
+		...orpc.accountingAudit.list.queryOptions({ input: input ?? {}, enabled, staleTime: 15_000 }),
+		retry: false,
+	})
 }
 
 export function useAccountingAuditExportMutation() {

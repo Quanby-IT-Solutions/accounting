@@ -5,7 +5,10 @@
 		"types": ["node", "jest"],
 		"typeRoots": ["./node_modules/@types", "./src/types"],
 		"paths": {
-			"@/*": ["./src/*"]
+			"@/*": ["./src/*"],
+			"@repo/contracts/accounting-audit-schema": [
+				"../../packages/contracts/src/modules/v1/accounting-audit/accounting-audit.schema.ts"
+			]
 		}
 	},
 	"include": ["src/**/*"],

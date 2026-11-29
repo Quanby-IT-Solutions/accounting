@@ -344,6 +344,122 @@ export function journalRecordEvents(row: JournalRecordRow): ListedAuditEvent[] {
 	]
 }
 
+function positiveInt(value: unknown) {
+	if (typeof value === "bigint") return positiveInt(Number(value))
+	const number =
+		typeof value === "number"
+			? value
+			: typeof value === "string" && /^-?\d+$/.test(value.trim())
+				? Number(value.trim())
+				: Number.NaN
+	if (!Number.isSafeInteger(number) || number <= 0) return null
+	return number
+}
+
+function text(value: unknown) {
+	if (typeof value === "string") return value
+	if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint")
+		return String(value)
+	return null
+}
+
+function plainRecord(value: unknown): Record<string, unknown> | null {
+	if (!value || typeof value !== "object" || Array.isArray(value) || value instanceof Date)
+		return null
+	const record: Record<string, unknown> = {}
+	for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+		if (item === undefined) continue
+		if (typeof item === "bigint") {
+			record[key] = item.toString()
+			continue
+		}
+		if (item instanceof Date) {
+			record[key] = Number.isNaN(item.getTime()) ? null : item.toISOString()
+			continue
+		}
+		if (Array.isArray(item)) {
+			record[key] = item.map(entry =>
+				entry instanceof Date
+					? entry.toISOString()
+					: typeof entry === "bigint"
+						? entry.toString()
+						: entry
+			)
+			continue
+		}
+		if (item && typeof item === "object") {
+			record[key] = plainRecord(item)
+			continue
+		}
+		record[key] = item
+	}
+	return record
+}
+
+function isoTime(value: unknown) {
+	if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString()
+	if (typeof value === "string" && value.trim()) {
+		const date = new Date(value)
+		return Number.isNaN(date.getTime()) ? null : date.toISOString()
+	}
+	return null
+}
+
+/** Make one list row match the public audit schema. Returns null when it cannot. */
+export function publishAuditEvent(value: unknown): ListedAuditEvent | null {
+	if (!value || typeof value !== "object") return null
+	const row = value as Record<string, unknown>
+	const id = positiveInt(row.id)
+	const createdAt = isoTime(row.createdAt)
+	const action = text(row.action)?.trim() ?? ""
+	const moduleName = text(row.module)?.trim() ?? ""
+	const entityName = text(row.entityName)?.trim() ?? ""
+	const activity = text(row.activity)?.trim() ?? ""
+	const origin = row.origin === "record" || row.origin === "audit_log" ? row.origin : null
+	if (!id || !createdAt || !action || !moduleName || !entityName || !activity || !origin)
+		return null
+	return {
+		id,
+		companyId: text(row.companyId),
+		branchId: positiveInt(row.branchId),
+		userId: text(row.userId),
+		userName: text(row.userName),
+		userRole: text(row.userRole),
+		action,
+		module: moduleName,
+		entityName,
+		entityId: text(row.entityId),
+		activity,
+		oldValues: plainRecord(row.oldValues),
+		newValues: plainRecord(row.newValues),
+		ipAddress: text(row.ipAddress),
+		userAgent: text(row.userAgent),
+		terminalId: positiveInt(row.terminalId),
+		reference: text(row.reference),
+		createdAt,
+		sourceHref: text(row.sourceHref),
+		origin,
+	}
+}
+
+export function publishAuditEvents(events: unknown[]) {
+	const published: ListedAuditEvent[] = []
+	for (const event of events) {
+		const row = publishAuditEvent(event)
+		if (!row) {
+			const record = event && typeof event === "object" ? (event as Record<string, unknown>) : null
+			const label = [record?.module, record?.action, record?.entityId]
+				.map(part => (typeof part === "string" || typeof part === "number" ? String(part) : ""))
+				.filter(Boolean)
+				.join(" ")
+			console.warn(`[audit] skipped an evidence row${label ? ` (${label})` : ""}`)
+			continue
+		}
+		published.push(row)
+	}
+	return published
+}
+
 export function mergeRecordedAndDerived(
 	recorded: ListedAuditEvent[],
 	derived: ListedAuditEvent[],
