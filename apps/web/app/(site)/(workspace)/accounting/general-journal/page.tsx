@@ -500,18 +500,28 @@ export default function GeneralJournalPage() {
 							<Table className="min-w-[1120px] text-xs" containerClassName="border-0 shadow-none">
 								<TableHeader className="dark:bg-muted/35 bg-gray-50 [&_th]:px-4 [&_th]:py-3 [&_th]:text-xs [&_th]:font-semibold [&_th]:tracking-wide [&_th]:text-slate-500 [&_th]:uppercase dark:[&_th]:text-slate-400">
 									<TableRow className="hover:bg-transparent">
-										<TableHead className="h-10 px-4 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+										<TableHead className="h-10 min-w-28 px-4 text-xs font-semibold tracking-wide whitespace-nowrap text-slate-500 uppercase dark:text-slate-400">
 											GL DATE
 										</TableHead>
-										<TableHead className="h-10 min-w-72 px-3">
+										<TableHead className="h-10 min-w-72 px-3 whitespace-normal">
 											BRIEF DESCRIPTION / EXPLANATION
 										</TableHead>
-										<TableHead className="h-10 px-3">REFERENCE</TableHead>
-										<TableHead className="h-10 min-w-64 px-3">ACCOUNT TITLE</TableHead>
-										<TableHead className="h-10 px-3 text-right">DEBIT</TableHead>
-										<TableHead className="h-10 px-3 text-right">CREDIT</TableHead>
-										<TableHead className="h-10 px-3">STATUS</TableHead>
-										<TableHead className="h-10 px-3 text-right">ACTIONS</TableHead>
+										<TableHead className="h-10 w-64 min-w-40 px-3 whitespace-normal">
+											REFERENCE
+										</TableHead>
+										<TableHead className="h-10 min-w-64 px-3 whitespace-normal">
+											ACCOUNT TITLE
+										</TableHead>
+										<TableHead className="h-10 min-w-32 px-3 text-right whitespace-nowrap">
+											DEBIT
+										</TableHead>
+										<TableHead className="h-10 min-w-32 px-3 text-right whitespace-nowrap">
+											CREDIT
+										</TableHead>
+										<TableHead className="h-10 min-w-28 px-3 whitespace-nowrap">STATUS</TableHead>
+										<TableHead className="h-10 min-w-28 px-3 text-right whitespace-nowrap">
+											ACTIONS
+										</TableHead>
 									</TableRow>
 								</TableHeader>
 								<TableBody>
@@ -556,8 +566,13 @@ export default function GeneralJournalPage() {
 														</div>
 													) : null}
 												</TableCell>
-												<TableCell className="px-3 align-top font-mono font-semibold text-slate-700 dark:text-slate-300">
-													{entry.referenceNo}
+												<TableCell className="w-64 min-w-40 px-3 align-top whitespace-normal text-slate-700 dark:text-slate-300">
+													<span
+														className="block max-w-64 font-mono font-semibold wrap-anywhere whitespace-normal"
+														title={entry.referenceNo}
+													>
+														{entry.referenceNo}
+													</span>
 													<span
 														className={`ml-1 rounded-full px-1.5 py-0.5 font-sans text-[10px] font-medium ${entry.isManual ? "dark:bg-muted/65 bg-slate-100 text-slate-500 dark:text-slate-400" : "bg-sky-100 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300"}`}
 													>
@@ -576,10 +591,10 @@ export default function GeneralJournalPage() {
 														))}
 													</div>
 												</TableCell>
-												<TableCell className="px-3 text-right font-mono font-semibold text-slate-700 dark:text-slate-300">
+												<TableCell className="min-w-32 px-3 text-right font-mono font-semibold whitespace-nowrap text-slate-700 tabular-nums dark:text-slate-300">
 													{formatCurrency(entry.totalDebit)}
 												</TableCell>
-												<TableCell className="px-3 text-right font-mono font-semibold text-slate-700 dark:text-slate-300">
+												<TableCell className="min-w-32 px-3 text-right font-mono font-semibold whitespace-nowrap text-slate-700 tabular-nums dark:text-slate-300">
 													{formatCurrency(entry.totalCredit)}
 												</TableCell>
 												<TableCell className="px-3">

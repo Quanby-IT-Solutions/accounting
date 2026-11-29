@@ -1108,3 +1108,31 @@ test("manual journal query identity cannot reuse prior general or all-source cac
 	assert.match(page.tree.props.description, /Only manually prepared General Journal entries/)
 	assert.equal(page.mutations.length, 0)
 })
+
+test("ledger amount columns stay on one line and long references wrap", () => {
+	const referenceNo = `JE-SETUP-${"9d280f337c99971084461dd58ab9f1c6".repeat(2)}`
+	const page = mount("general-ledger", {
+		ledgerQuery: {
+			data: {
+				...ledger(),
+				lines: ledger().lines.map(line => ({ ...line, referenceNo })),
+			},
+		},
+	})
+	const head = label =>
+		page.nodes().find(node => node.type === "TableHead" && text(node).includes(label))
+	for (const label of ["DEBIT", "CREDIT", "BALANCE", "ACTIONS"]) {
+		assert.match(head(label).props.className, /whitespace-nowrap/)
+		assert.match(head(label).props.className, /text-right/)
+	}
+	const reference = page
+		.nodes()
+		.find(node => node.type === "span" && node.props.title === referenceNo)
+	assert.ok(reference)
+	assert.match(reference.props.className, /wrap-anywhere/)
+	assert.match(reference.props.className, /max-w-64/)
+	assert.doesNotMatch(reference.props.className, /whitespace-nowrap/)
+	const amount = page.nodes().find(node => node.type === "TableCell" && text(node) === "PHP 250.25")
+	assert.match(amount.props.className, /whitespace-nowrap/)
+	assert.match(amount.props.className, /tabular-nums/)
+})

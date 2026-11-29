@@ -764,14 +764,24 @@ function GeneralLedgerContent() {
 									<Table className="min-w-[1120px]" containerClassName="border-0 shadow-none">
 										<TableHeader className="dark:bg-muted/35 bg-gray-50 [&_th]:px-4 [&_th]:py-3 [&_th]:text-xs [&_th]:font-semibold [&_th]:tracking-wide [&_th]:text-slate-500 [&_th]:uppercase dark:[&_th]:text-slate-400">
 											<TableRow>
-												<TableHead>GL DATE</TableHead>
-												<TableHead className="min-w-64">BRIEF DESCRIPTION / EXPLANATION</TableHead>
-												<TableHead>REFERENCE</TableHead>
-												<TableHead className="min-w-64">ACCOUNT TITLE</TableHead>
-												<TableHead className="text-right">DEBIT</TableHead>
-												<TableHead className="text-right">CREDIT</TableHead>
-												<TableHead className="text-right">BALANCE</TableHead>
-												<TableHead className="text-right">ACTIONS</TableHead>
+												<TableHead className="min-w-28 whitespace-nowrap">GL DATE</TableHead>
+												<TableHead className="min-w-64 whitespace-normal">
+													BRIEF DESCRIPTION / EXPLANATION
+												</TableHead>
+												<TableHead className="w-64 min-w-40 whitespace-normal">REFERENCE</TableHead>
+												<TableHead className="min-w-64 whitespace-normal">ACCOUNT TITLE</TableHead>
+												<TableHead className="min-w-32 text-right whitespace-nowrap">
+													DEBIT
+												</TableHead>
+												<TableHead className="min-w-32 text-right whitespace-nowrap">
+													CREDIT
+												</TableHead>
+												<TableHead className="min-w-36 text-right whitespace-nowrap">
+													BALANCE
+												</TableHead>
+												<TableHead className="min-w-28 text-right whitespace-nowrap">
+													ACTIONS
+												</TableHead>
 											</TableRow>
 										</TableHeader>
 										<TableBody>
@@ -779,7 +789,7 @@ function GeneralLedgerContent() {
 												<TableCell colSpan={6} className="font-medium">
 													Beginning balance
 												</TableCell>
-												<TableCell className="text-right font-medium">
+												<TableCell className="min-w-36 text-right font-medium whitespace-nowrap tabular-nums">
 													{formatCurrency(ledger.beginningBalance)}
 												</TableCell>
 												<TableCell />
@@ -793,8 +803,10 @@ function GeneralLedgerContent() {
 														<TableCell className="align-top whitespace-nowrap">
 															{line.entryDate}
 														</TableCell>
-														<TableCell className="align-top">
-															<div>{line.description}</div>
+														<TableCell className="min-w-64 align-top whitespace-normal">
+															<div className="wrap-anywhere whitespace-normal">
+																{line.description}
+															</div>
 															{line.remarks ? (
 																<div className="text-muted-foreground text-xs">{line.remarks}</div>
 															) : null}
@@ -804,24 +816,29 @@ function GeneralLedgerContent() {
 																</div>
 															) : null}
 														</TableCell>
-														<TableCell className="align-top font-medium whitespace-nowrap">
-															{line.referenceNo}
+														<TableCell className="w-64 min-w-40 align-top font-medium whitespace-normal">
+															<span
+																className="block max-w-64 wrap-anywhere whitespace-normal"
+																title={line.referenceNo}
+															>
+																{line.referenceNo}
+															</span>
 														</TableCell>
-														<TableCell className="align-top">
-															<div className="font-medium">
+														<TableCell className="min-w-64 align-top whitespace-normal">
+															<div className="font-medium wrap-anywhere whitespace-normal">
 																{line.accountCode} · {line.accountTitle}
 															</div>
 														</TableCell>
-														<TableCell className="text-right align-top">
+														<TableCell className="min-w-32 text-right align-top whitespace-nowrap tabular-nums">
 															{Number(line.debit) > 0 ? formatCurrency(line.debit) : "—"}
 														</TableCell>
-														<TableCell className="text-right align-top">
+														<TableCell className="min-w-32 text-right align-top whitespace-nowrap tabular-nums">
 															{Number(line.credit) > 0 ? formatCurrency(line.credit) : "—"}
 														</TableCell>
-														<TableCell className="text-right align-top font-medium">
+														<TableCell className="min-w-36 text-right align-top font-medium whitespace-nowrap tabular-nums">
 															{formatCurrency(line.runningBalance)}
 														</TableCell>
-														<TableCell className="text-right align-top">
+														<TableCell className="min-w-28 text-right align-top whitespace-nowrap">
 															<RowActionsMenu label={`Actions for ${line.referenceNo}`}>
 																<OverrideDeleteButton
 																	kind="journal-entry"
@@ -837,13 +854,13 @@ function GeneralLedgerContent() {
 												<TableCell colSpan={4} className="font-semibold">
 													Ending balance
 												</TableCell>
-												<TableCell className="text-right font-semibold">
+												<TableCell className="min-w-32 text-right font-semibold whitespace-nowrap tabular-nums">
 													{formatCurrency(ledger.totalDebit)}
 												</TableCell>
-												<TableCell className="text-right font-semibold">
+												<TableCell className="min-w-32 text-right font-semibold whitespace-nowrap tabular-nums">
 													{formatCurrency(ledger.totalCredit)}
 												</TableCell>
-												<TableCell className="text-right font-semibold">
+												<TableCell className="min-w-36 text-right font-semibold whitespace-nowrap tabular-nums">
 													{formatCurrency(ledger.endingBalance)}
 												</TableCell>
 												<TableCell />
