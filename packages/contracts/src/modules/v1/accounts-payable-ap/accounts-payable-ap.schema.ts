@@ -39,6 +39,7 @@ export const ApLineSchema = z.object({
 	quantity: MoneyStringSchema,
 	unitCost: MoneyStringSchema,
 	taxAmount: MoneyStringSchema,
+	withholdingAmount: MoneyStringSchema.optional(),
 	lineTotal: MoneyStringSchema,
 })
 
@@ -57,6 +58,7 @@ export const ApPurchaseOrderSchema = z.object({
 	status: ApPurchaseOrderStatusSchema,
 	grossAmount: MoneyStringSchema,
 	taxAmount: MoneyStringSchema,
+	withholdingAmount: MoneyStringSchema.optional(),
 	totalAmount: MoneyStringSchema,
 	amountPaid: MoneyStringSchema,
 	balanceDue: MoneyStringSchema,
@@ -77,6 +79,7 @@ export const CreateApLineSchema = z.object({
 	quantity: z.number().positive(),
 	unitCost: z.number().min(0),
 	taxAmount: z.number().min(0).optional(),
+	withholdingAmount: z.number().min(0).optional(),
 	atc: z.string().trim().toUpperCase().min(1).max(5).optional(),
 })
 
@@ -95,6 +98,8 @@ export const CreateApPurchaseOrderSchema = z.object({
 	lines: z.array(CreateApLineSchema).min(1),
 	inputVatAccountId: z.number().int().positive().optional(),
 	saveInputVatAccount: z.boolean().optional(),
+	withholdingPayableAccountId: z.number().int().positive().optional(),
+	saveWithholdingAccount: z.boolean().optional(),
 	createdById: z.string().optional(),
 })
 
@@ -134,6 +139,7 @@ export const ApSupplierInvoiceSchema = z.object({
 	hasReceipt: z.boolean(),
 	grossAmount: MoneyStringSchema,
 	taxAmount: MoneyStringSchema,
+	withholdingAmount: MoneyStringSchema.optional(),
 	totalAmount: MoneyStringSchema,
 	amountPaid: MoneyStringSchema,
 	balanceDue: MoneyStringSchema,
@@ -193,6 +199,8 @@ export const CreateApSupplierInvoiceSchema = z
 		createdById: z.string().optional(),
 		inputVatAccountId: z.number().int().positive().optional(),
 		saveInputVatAccount: z.boolean().optional(),
+		withholdingPayableAccountId: z.number().int().positive().optional(),
+		saveWithholdingAccount: z.boolean().optional(),
 		cashDisbursement: ApCashDisbursementSchema.optional(),
 	})
 	.superRefine((input, context) => {
@@ -283,6 +291,7 @@ export const ApPostingAccountsSchema = z.object({
 	inputVatAccountId: z.number().int().positive().nullable(),
 	expenseAccountId: z.number().int().positive().nullable(),
 	apControlAccountId: z.number().int().positive().nullable(),
+	withholdingPayableAccountId: z.number().int().positive().nullable(),
 })
 
 export const CancelSupplierInvoiceSchema = z.object({
@@ -337,6 +346,8 @@ export const ApVoucherSchema = z.object({
 export const CreateApVoucherSchema = z
 	.object({
 		supplierAdvanceAccountId: z.number().int().positive().optional(),
+		withholdingPayableAccountId: z.number().int().positive().optional(),
+		saveWithholdingAccount: z.boolean().optional(),
 		supplierInvoiceId: z.number().int().positive().optional(),
 		purchaseOrderId: z.number().int().positive().optional(),
 		amount: z.number().positive().optional(),
@@ -369,6 +380,8 @@ export const ApVoucherIdSchema = z.object({ id: z.number().int().positive() })
 
 export const PayApVoucherSchema = z.object({
 	supplierAdvanceAccountId: z.number().int().positive().optional(),
+	withholdingPayableAccountId: z.number().int().positive().optional(),
+	saveWithholdingAccount: z.boolean().optional(),
 	id: z.number().int().positive(),
 	amount: z.number().positive().optional(),
 	paymentMethod: z.string().optional(),

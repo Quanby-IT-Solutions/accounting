@@ -146,9 +146,14 @@ function service(fixture = transactionFixture()) {
 	target.getInvoice = jest.fn(async (id: number) => ({ id }))
 	target.getVoucher = jest.fn(async (id: number) => ({ id }))
 	target.writeAudit = jest.fn().mockResolvedValue(undefined)
-	target.accountMap = jest
-		.fn()
-		.mockResolvedValue({ expense: 50, inputTax: 13, apControl: 21, cash: 10, supplierAdvance: 12 })
+	target.accountMap = jest.fn().mockResolvedValue({
+		expense: 50,
+		inputTax: 13,
+		apControl: 21,
+		cash: 10,
+		supplierAdvance: 12,
+		withholdingPayable: 22,
+	})
 	target.buyerVatRegistration = jest.fn().mockResolvedValue("vat")
 	target.postedJournalLines = jest.fn(async (_tx, _companyId, entryId) =>
 		entryId === 302
@@ -496,10 +501,11 @@ describe("paid purchase invoices and independent purchase-order advances", () =>
 			"ap_purchase_orders",
 			"ap_purchase_orders",
 			"ap_purchase_order_lines",
+			"gam_page_collections",
 		])
 		expect(fixture.committed[0]?.values).toMatchObject({
 			amountPaid: "0.00",
-			balanceDue: "1120.00",
+			balanceDue: "1070.00",
 			paymentStatus: "for_payment",
 			status: "draft",
 			referenceNo: "SUP-ORDER",
@@ -875,7 +881,9 @@ describe("AP disbursement balance and retry safety", () => {
 			{ supplierInvoiceId: 7, amount: 100, paymentMethod: "cash", payImmediately: true },
 			"actor-a"
 		)
-		expect(target.accountMap).toHaveBeenCalledWith(fixture.tx, "company-a", "cash", undefined)
+		expect(target.accountMap).toHaveBeenCalledWith(fixture.tx, "company-a", "cash", undefined, {
+			withholdingPayableAccountId: undefined,
+		})
 		expect(target.canonicalPosting.postWithinTransaction).toHaveBeenCalledWith(
 			fixture.tx,
 			expect.objectContaining({
@@ -1404,6 +1412,96 @@ describe("AP posting accounts and buyer VAT registration", () => {
 			item => item.table === "chart_of_accounts"
 		)!.condition
 		expect(new PgDialect().sqlToQuery(accountFilter as never).params).toContain("company-a")
+	})
+	it("reduces the amount due by withholding and posts it when the invoice is paid", async () => {
+		const fixture = transactionFixture({
+			chart_of_accounts: [
+				{ id: 5, accountCode: "5000", accountName: "Expense", accountType: "expense" },
+				{ id: 2, accountCode: "2000", accountName: "Accounts payable", accountType: "liability" },
+				{ id: 10, accountCode: "1010", accountName: "Cash", accountType: "asset" },
+				{ id: 13, accountCode: "1310", accountName: "Input VAT", accountType: "asset" },
+				{
+					id: 22,
+					accountCode: "2220",
+					accountName: "Withholding Tax Payable",
+					accountType: "liability",
+				},
+			],
+		})
+		const target = service(fixture)
+		target.accountMap = AccountsPayableService.prototype["accountMap"].bind(target)
+		target.postedJournalLines = jest.fn().mockResolvedValue([
+			{ accountId: 5, debit: 1000, credit: 0, memo: "Inventory / expense" },
+			{ accountId: 13, debit: 120, credit: 0, memo: "Input tax" },
+			{ accountId: 2, debit: 0, credit: 1120, memo: "AP control" },
+		])
+		await target.createInvoice(
+			{
+				...sourceInput,
+				lines: [
+					{
+						description: "Paper",
+						quantity: 1,
+						unitCost: 1000,
+						taxAmount: 120,
+						withholdingAmount: 100,
+					},
+				],
+			},
+			"actor-a"
+		)
+		expect(
+			fixture.committed.find(
+				write => write.table === "purchase_invoice" && write.operation === "insert"
+			)?.values
+		).toMatchObject({ totalAmount: "1120.00", balanceDue: "1020.00" })
+		expect(
+			fixture.committed.filter(write => write.table === "gam_page_collections").at(-1)?.values
+				.payload
+		).toMatchObject({ total: "100.00", recognized: "100.00" })
+		const payment = target.canonicalPosting.postWithinTransaction.mock.calls.at(-1)[1]
+		expect(payment.entryDate).toBeInstanceOf(Date)
+		expect(payment.lines).toEqual([
+			expect.objectContaining({ primaryAccountId: 2, debit: 1120, credit: 0, memo: "AP control" }),
+			expect.objectContaining({
+				primaryAccountId: 10,
+				debit: 0,
+				credit: 1020,
+				memo: "Cash / bank",
+			}),
+			expect.objectContaining({
+				primaryAccountId: 22,
+				debit: 0,
+				credit: 100,
+				memo: "Expanded withholding tax",
+			}),
+		])
+		expect(AccountsPayableService.prototype["withholdingShare"].call(target, 510, 1020, 100)).toBe(
+			50
+		)
+	})
+	it("rejects a withholding payable account that is not active for this company", async () => {
+		const fixture = transactionFixture({
+			chart_of_accounts: [
+				{ id: 5, accountCode: "5000" },
+				{ id: 2, accountCode: "2000" },
+				{ id: 10, accountCode: "1010" },
+				{ id: 13, accountCode: "1310" },
+			],
+		})
+		const target = service(fixture)
+		target.accountMap = AccountsPayableService.prototype["accountMap"].bind(target)
+		await expect(
+			target.createInvoice(
+				{
+					...sourceInput,
+					withholdingPayableAccountId: 999,
+					lines: [{ description: "Paper", quantity: 1, unitCost: 100, withholdingAmount: 10 }],
+				},
+				"actor-a"
+			)
+		).rejects.toThrow(/withholding tax payable/)
+		expect(fixture.committed).toEqual([])
 	})
 	it("retains configured legacy AP mappings when both canonical and legacy codes exist", async () => {
 		const fixture = transactionFixture({

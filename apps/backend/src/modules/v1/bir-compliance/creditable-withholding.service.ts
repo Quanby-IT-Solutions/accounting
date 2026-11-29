@@ -6,7 +6,7 @@ import {
 	NotFoundException,
 } from "@nestjs/common"
 import { createHash, randomUUID } from "node:crypto"
-import { and, desc, eq, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, sql } from "drizzle-orm"
 
 import {
 	aggregateCwtBookAllocations,
@@ -33,7 +33,7 @@ import {
 } from "@repo/contracts/bir-2307"
 import { withholdingForAtc } from "@repo/contracts/withholding-amount"
 import { createDBClient } from "@repo/db/client"
-import { auditLogs, birFormRecords, companies } from "@repo/db/schema"
+import { auditLogs, birFormRecords, companies, gamPageCollections } from "@repo/db/schema"
 
 import {
 	parsePhilippineBusinessDate,
@@ -202,7 +202,35 @@ export class CreditableWithholdingService {
 			return { ...source, withholdingAmount: withholding.withholding }
 		})
 		if (missingAtc) console.warn(`[2307-purchases] ${missingAtc} posted bills have no ATC`)
-		return sources
+		// The certificate stays in the bill's invoice-date quarter. The withholding
+		// journal itself is dated on the payment. A saved amount replaces the ATC estimate.
+		if (typeof db.select !== "function" || !sources.length) return sources
+		const keys = sources.map(source => `${companyId}:invoice:${source.id}`)
+		const saved = await db
+			.select({
+				collectionKey: gamPageCollections.collectionKey,
+				payload: gamPageCollections.payload,
+			})
+			.from(gamPageCollections)
+			.where(
+				and(
+					eq(gamPageCollections.moduleKey, "ap-withholding"),
+					inArray(gamPageCollections.collectionKey, keys)
+				)
+			)
+		const totals = new Map(
+			saved.flatMap(row => {
+				const total =
+					row.payload && typeof row.payload === "object" && "total" in row.payload
+						? String((row.payload as { total?: unknown }).total ?? "")
+						: ""
+				return total ? [[row.collectionKey, total] as const] : []
+			})
+		)
+		return sources.map(source => {
+			const total = totals.get(`${companyId}:invoice:${source.id}`)
+			return total ? { ...source, withholdingAmount: total } : source
+		})
 	}
 	async sources(input: PeriodInput, actorId: string) {
 		input = calculation(() => CwtPeriodSchema.parse(input))

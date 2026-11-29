@@ -7,6 +7,7 @@ import {
 import { randomUUID } from "node:crypto"
 import { and, desc, eq, gt, inArray, ne, or, sql } from "drizzle-orm"
 
+import { withholdingForAtc } from "@repo/contracts/withholding-amount"
 import { createDBClient } from "@repo/db/client"
 import {
 	apPurchaseOrderLines,
@@ -23,6 +24,7 @@ import {
 	journalBatches,
 	looseleafSourceDocuments,
 	suppliers,
+	taxTypes,
 	users,
 } from "@repo/db/schema"
 
@@ -120,6 +122,7 @@ function round2(value: number) {
 }
 
 const AP_POSTING_MODULE = "ap-posting-accounts"
+const AP_WITHHOLDING_MODULE = "ap-withholding"
 
 type PostingAccountRow = {
 	id: number
@@ -132,7 +135,15 @@ type PostingAccountChoice = {
 	inputVatAccountId?: number | null
 	expenseAccountId?: number | null
 	apControlAccountId?: number | null
+	withholdingPayableAccountId?: number | null
 	saveInputVatAccount?: boolean
+	saveWithholdingAccount?: boolean
+}
+
+type StoredWithholding = {
+	lines: { lineNo: number; withholdingAmount: string }[]
+	total: string
+	recognized: string
 }
 
 function postingAccountId(value: unknown) {
@@ -157,8 +168,9 @@ function resolvePostingAccount(
 	}
 	if (saved !== null && rows.some(row => row.id === saved)) return saved
 	return (
-		codes.map(code => rows.find(row => row.accountCode === code)?.id).find(id => id !== undefined) ??
-		null
+		codes
+			.map(code => rows.find(row => row.accountCode === code)?.id)
+			.find(id => id !== undefined) ?? null
 	)
 }
 function poNo(id: number) {
@@ -252,6 +264,9 @@ export class AccountsPayableService {
 
 		const created = await this.db.transaction(async tx => {
 			await this.keepPostingChoice(tx, companyId, createdById, input)
+			const withholding = await this.lineWithholdingAmounts(tx, input.lines, supplier.atc)
+			const withholdingTotal = round2(withholding.reduce((sum, amount) => sum + amount, 0))
+			const amountDue = round2(totals.total - withholdingTotal)
 			const [po] = await tx
 				.insert(apPurchaseOrders)
 				.values({
@@ -268,7 +283,7 @@ export class AccountsPayableService {
 					taxAmount: toMoney(totals.tax),
 					totalAmount: toMoney(totals.total),
 					amountPaid: "0.00",
-					balanceDue: toMoney(totals.total),
+					balanceDue: toMoney(amountDue),
 					paymentStatus: "for_payment",
 					attachmentKey: input.attachmentKey ?? null,
 					attachmentUrl: input.attachmentKey
@@ -289,6 +304,7 @@ export class AccountsPayableService {
 				.set({ poNo: poNo(po.id) })
 				.where(eq(apPurchaseOrders.id, po.id))
 			await this.insertLines(tx, apPurchaseOrderLines, "purchaseOrderId", po.id, input.lines)
+			await this.writeWithholding(tx, companyId, createdById, "po", po.id, withholding)
 			return po
 		})
 
@@ -512,7 +528,29 @@ export class AccountsPayableService {
 			await tx.execute(
 				sql`select pg_advisory_xact_lock(hashtextextended(${`${companyId}:ap-invoice:${supplier.id}:${input.invoiceNo.trim()}`}, 0))`
 			)
-			const retry = await this.invoiceCreationRetry(tx, input, companyId, workspace.branchId)
+			const poWithholding = input.purchaseOrderId
+				? [
+						...((await this.readWithholding(tx, companyId, "po", [input.purchaseOrderId])).get(
+							input.purchaseOrderId
+						)?.lines ?? []),
+					]
+						.sort((left, right) => left.lineNo - right.lineNo)
+						.map(line => Number(line.withholdingAmount))
+				: []
+			const withholding = await this.lineWithholdingAmounts(
+				tx,
+				input.lines,
+				supplier.atc,
+				poWithholding
+			)
+			const amountDue = round2(totals.total - withholding.reduce((sum, amount) => sum + amount, 0))
+			const retry = await this.invoiceCreationRetry(
+				tx,
+				input,
+				companyId,
+				workspace.branchId,
+				amountDue
+			)
 			if (retry) return retry
 			if (input.purchaseOrderId) {
 				const order = await this.lockPaymentSource(tx, {
@@ -557,7 +595,7 @@ export class AccountsPayableService {
 					taxAmount: toMoney(totals.tax),
 					totalAmount: toMoney(totals.total),
 					amountPaid: "0",
-					balanceDue: toMoney(totals.total),
+					balanceDue: toMoney(amountDue),
 					discrepancyStatus: discrepancy.status,
 					discrepancyNotes: discrepancy.notes,
 					// Creation, posting and its source-book record commit together.
@@ -586,6 +624,14 @@ export class AccountsPayableService {
 				input.lines,
 				matchedPoLineIds
 			)
+			const savedWithholding = await this.writeWithholding(
+				tx,
+				companyId,
+				createdById,
+				"invoice",
+				inv.id,
+				withholding
+			)
 			if (!historicalRecord) {
 				const journalEntryId = await this.postInvoiceWithinTransaction(
 					tx,
@@ -599,11 +645,14 @@ export class AccountsPayableService {
 					{
 						supplierInvoiceId: inv.id,
 						...cash!,
-						amount: totals.total,
+						amount: amountDue,
+						withholdingPayableAccountId: input.withholdingPayableAccountId,
+						saveWithholdingAccount: input.saveWithholdingAccount,
 						payImmediately: true,
 					},
 					actorId,
-					proof
+					proof,
+					savedWithholding
 				)
 			}
 			await this.writeAudit(
@@ -1101,7 +1150,8 @@ export class AccountsPayableService {
 		inv: PayableSource,
 		input: CreateVoucherInput,
 		actorId: string,
-		proof: PaymentProof | null
+		proof: PaymentProof | null,
+		knownWithholding?: StoredWithholding
 	) {
 		this.assertPayableSource(inv)
 		if (isPurchaseOrder(inv)) await this.assertUninvoicedOrder(tx, inv)
@@ -1160,7 +1210,9 @@ export class AccountsPayableService {
 						method,
 						existing.voucherNo,
 						input.paidAt,
-						input.supplierAdvanceAccountId ?? existing.supplierAdvanceAccountId
+						input.supplierAdvanceAccountId ?? existing.supplierAdvanceAccountId,
+						input.withholdingPayableAccountId,
+						knownWithholding
 					)
 				}
 				return existing.id
@@ -1207,7 +1259,9 @@ export class AccountsPayableService {
 				method,
 				voucherNo(voucher.id),
 				input.paidAt,
-				input.supplierAdvanceAccountId
+				input.supplierAdvanceAccountId,
+				input.withholdingPayableAccountId,
+				knownWithholding
 			)
 		await this.writeAudit(
 			{
@@ -1307,7 +1361,8 @@ export class AccountsPayableService {
 				method,
 				voucher.voucherNo,
 				input.paidAt,
-				input.supplierAdvanceAccountId ?? voucher.supplierAdvanceAccountId
+				input.supplierAdvanceAccountId ?? voucher.supplierAdvanceAccountId,
+				input.withholdingPayableAccountId
 			)
 			await this.writeAudit(
 				{
@@ -1470,11 +1525,31 @@ export class AccountsPayableService {
 				voucherReference: voucher.voucherNo,
 			})
 			const newPaid = round2(toNumber(inv.amountPaid) - amount)
+			const reversedWithholding = round2(
+				originalLines
+					.filter(line => line.memo === "Expanded withholding tax")
+					.reduce((sum, line) => sum + line.credit, 0)
+			)
+			if (!isPurchaseOrder(inv) && inv.companyId && reversedWithholding > 0) {
+				const stored = (await this.readWithholding(tx, inv.companyId, "invoice", [inv.id])).get(
+					inv.id
+				)
+				if (stored)
+					await this.writeWithholding(
+						tx,
+						inv.companyId,
+						actorId,
+						"invoice",
+						inv.id,
+						stored.lines.map(line => Number(line.withholdingAmount)),
+						Math.max(0, round2(Number(stored.recognized) - reversedWithholding))
+					)
+			}
 			await tx
 				.update(isPurchaseOrder(inv) ? apPurchaseOrders : apSupplierInvoices)
 				.set({
 					amountPaid: toMoney(newPaid),
-					balanceDue: toMoney(round2(toNumber(inv.totalAmount) - newPaid)),
+					balanceDue: toMoney(round2(toNumber(inv.balanceDue) + amount)),
 					paymentStatus: "for_payment",
 					updatedAt: reversalDate,
 				})
@@ -1522,17 +1597,35 @@ export class AccountsPayableService {
 		paymentMethod: string,
 		voucherReference: string,
 		paidAtInput?: string,
-		supplierAdvanceAccountId?: number | null
+		supplierAdvanceAccountId?: number | null,
+		withholdingPayableAccountId?: number | null,
+		knownWithholding?: StoredWithholding
 	) {
 		if (!isPurchaseOrder(inv) && inv.historicalRecord && !paidAtInput)
 			throw new BadRequestException(
 				"Enter the verified actual payment date for a historical invoice."
 			)
+		const storedWithholding =
+			knownWithholding ??
+			(!isPurchaseOrder(inv) && inv.companyId
+				? (await this.readWithholding(tx, inv.companyId, "invoice", [inv.id])).get(inv.id)
+				: undefined)
+		const remainingWithholding = storedWithholding
+			? round2(Number(storedWithholding.total) - Number(storedWithholding.recognized))
+			: 0
+		const withholdingPortion = this.withholdingShare(
+			amount,
+			toNumber(inv.balanceDue),
+			remainingWithholding
+		)
 		const accounts = await this.accountMap(
 			tx,
 			inv.companyId,
 			paymentMethod,
-			supplierAdvanceAccountId
+			supplierAdvanceAccountId,
+			{
+				withholdingPayableAccountId,
+			}
 		)
 		const originalLines = isPurchaseOrder(inv)
 			? []
@@ -1562,13 +1655,33 @@ export class AccountsPayableService {
 				{
 					accountId: payable.accountId,
 					accountCode: payable.accountCode,
-					debit: amount,
+					debit: round2(amount + withholdingPortion),
 					credit: 0,
 					memo: isPurchaseOrder(inv) ? "Supplier advance (no input VAT claimed)" : "AP control",
 				},
 				{ accountId: accounts.cash, debit: 0, credit: amount, memo: "Cash / bank" },
+				...(withholdingPortion > 0.009
+					? [
+							{
+								accountId: accounts.withholdingPayable,
+								debit: 0,
+								credit: withholdingPortion,
+								memo: "Expanded withholding tax",
+							},
+						]
+					: []),
 			],
 		})
+		if (storedWithholding && inv.companyId && withholdingPortion > 0)
+			await this.writeWithholding(
+				tx,
+				inv.companyId,
+				actorById,
+				"invoice",
+				inv.id,
+				storedWithholding.lines.map(line => Number(line.withholdingAmount)),
+				round2(Number(storedWithholding.recognized) + withholdingPortion)
+			)
 		await tx
 			.update(apVouchers)
 			.set({
@@ -1580,7 +1693,7 @@ export class AccountsPayableService {
 			})
 			.where(eq(apVouchers.id, voucherId))
 		const newPaid = round2(toNumber(inv.amountPaid) + amount)
-		const newBalance = Math.max(round2(toNumber(inv.totalAmount) - newPaid), 0)
+		const newBalance = Math.max(round2(toNumber(inv.balanceDue) - amount), 0)
 		await tx
 			.update(isPurchaseOrder(inv) ? apPurchaseOrders : apSupplierInvoices)
 			.set({
@@ -1840,7 +1953,8 @@ export class AccountsPayableService {
 		tx: any,
 		input: CreateInvoiceInput,
 		companyId: string,
-		branchId: number | null
+		branchId: number | null,
+		amountDue: number
 	): Promise<InvoiceRow | null> {
 		if (input.historicalRecord) return null
 		const [candidate] = await tx
@@ -1868,7 +1982,7 @@ export class AccountsPayableService {
 			existing.historicalRecord ||
 			existing.postingStatus !== "posted" ||
 			existing.paymentStatus !== "paid" ||
-			toMoney(existing.amountPaid) !== toMoney(totals.total) ||
+			toMoney(existing.amountPaid) !== toMoney(amountDue) ||
 			toMoney(existing.totalAmount) !== toMoney(totals.total) ||
 			existing.purchaseOrderId !== (input.purchaseOrderId ?? null) ||
 			existing.hasReceipt !== (input.hasReceipt ?? true) ||
@@ -2038,7 +2152,135 @@ export class AccountsPayableService {
 			inputVatAccountId: postingAccountId(record.inputVatAccountId),
 			expenseAccountId: postingAccountId(record.expenseAccountId),
 			apControlAccountId: postingAccountId(record.apControlAccountId),
+			withholdingPayableAccountId: postingAccountId(record.withholdingPayableAccountId),
 		}
+	}
+
+	private withholdingStorageKey(companyId: string, kind: "invoice" | "po", id: number) {
+		return `${companyId}:${kind}:${id}`
+	}
+
+	private parseStoredWithholding(payload: unknown): StoredWithholding | null {
+		if (!payload || typeof payload !== "object") return null
+		const record = payload as { lines?: unknown; total?: unknown; recognized?: unknown }
+		const lines = Array.isArray(record.lines)
+			? record.lines.flatMap(line => {
+					if (!line || typeof line !== "object") return []
+					const row = line as { lineNo?: unknown; withholdingAmount?: unknown }
+					const lineNo = Number(row.lineNo)
+					const amount = Number(row.withholdingAmount)
+					if (!Number.isInteger(lineNo) || lineNo < 1 || !Number.isFinite(amount)) return []
+					return [{ lineNo, withholdingAmount: round2(amount).toFixed(2) }]
+				})
+			: []
+		const total = Number(record.total)
+		const recognized = Number(record.recognized ?? 0)
+		return {
+			lines,
+			total: Number.isFinite(total) ? round2(total).toFixed(2) : "0.00",
+			recognized: Number.isFinite(recognized) ? round2(recognized).toFixed(2) : "0.00",
+		}
+	}
+
+	private async readWithholding(tx: any, companyId: string, kind: "invoice" | "po", ids: number[]) {
+		const map = new Map<number, StoredWithholding>()
+		if (!ids.length) return map
+		const keys = ids.map(id => this.withholdingStorageKey(companyId, kind, id))
+		const rows = await tx
+			.select({
+				collectionKey: gamPageCollections.collectionKey,
+				payload: gamPageCollections.payload,
+			})
+			.from(gamPageCollections)
+			.where(
+				and(
+					eq(gamPageCollections.moduleKey, AP_WITHHOLDING_MODULE),
+					inArray(gamPageCollections.collectionKey, keys)
+				)
+			)
+		for (const row of rows) {
+			const id = Number(String(row.collectionKey).split(":").at(-1))
+			const stored = this.parseStoredWithholding(row.payload)
+			if (Number.isInteger(id) && stored) map.set(id, stored)
+		}
+		return map
+	}
+
+	private async writeWithholding(
+		tx: any,
+		companyId: string,
+		userId: string | null,
+		kind: "invoice" | "po",
+		id: number,
+		amounts: number[],
+		recognized = 0
+	) {
+		const lines = amounts.map((amount, index) => ({
+			lineNo: index + 1,
+			withholdingAmount: round2(amount).toFixed(2),
+		}))
+		const payload: StoredWithholding = {
+			lines,
+			total: round2(amounts.reduce((sum, amount) => sum + amount, 0)).toFixed(2),
+			recognized: round2(recognized).toFixed(2),
+		}
+		await tx
+			.insert(gamPageCollections)
+			.values({
+				moduleKey: AP_WITHHOLDING_MODULE,
+				collectionKey: this.withholdingStorageKey(companyId, kind, id),
+				payload,
+				updatedBy: userId,
+				updatedAt: new Date(),
+			})
+			.onConflictDoUpdate({
+				target: [gamPageCollections.moduleKey, gamPageCollections.collectionKey],
+				set: { payload, updatedBy: userId, updatedAt: new Date() },
+			})
+		return payload
+	}
+
+	private async lineWithholdingAmounts(
+		tx: any,
+		lines: LineInput[],
+		supplierAtc: string | null | undefined,
+		fallback: number[] = []
+	) {
+		const needsRate = lines.some(line => line.withholdingAmount === undefined && line.atc)
+		const rates = needsRate
+			? await tx
+					.select({ code: taxTypes.code, rate: taxTypes.rate })
+					.from(taxTypes)
+					.where(eq(taxTypes.isActive, true))
+			: []
+		const rateByCode = new Map(
+			(rates as Array<{ code: string; rate: string }>).map(
+				row => [row.code.trim().toUpperCase(), Number(row.rate)] as const
+			)
+		)
+		const supplierCode = supplierAtcCodes(supplierAtc)[0]
+		return lines.map((line, index) => {
+			const net = round2(toNumber(line.quantity) * toNumber(line.unitCost))
+			if (line.withholdingAmount !== undefined) {
+				const amount = round2(line.withholdingAmount)
+				if (amount < 0 || amount - net > 0.009)
+					throw new BadRequestException(
+						"Withholding tax cannot be negative or more than the line amount net of VAT."
+					)
+				return amount
+			}
+			if (fallback[index] !== undefined) return round2(fallback[index]!)
+			const code = line.atc?.trim() || supplierCode
+			const settings = code ? rateByCode.get(code.toUpperCase()) : null
+			const withholding = withholdingForAtc(net.toFixed(2), code, settings ?? null)
+			return withholding.withholding ? Number(withholding.withholding) : 0
+		})
+	}
+
+	private withholdingShare(cash: number, remainingCash: number, remainingWithholding: number) {
+		if (remainingWithholding <= 0.009 || remainingCash <= 0.009) return 0
+		if (cash + 0.009 >= remainingCash) return round2(remainingWithholding)
+		return round2(remainingWithholding * (cash / remainingCash))
 	}
 
 	private async keepPostingChoice(
@@ -2047,12 +2289,30 @@ export class AccountsPayableService {
 		userId: string | null,
 		choice: PostingAccountChoice
 	) {
-		if (!choice.inputVatAccountId || !companyId) return
+		if (!companyId || (!choice.inputVatAccountId && !choice.withholdingPayableAccountId)) return
 		const rows = await this.postingAccountRows(tx, companyId)
-		resolvePostingAccount(rows, choice.inputVatAccountId, null, [], "Input VAT")
-		if (!choice.saveInputVatAccount) return
 		const current = await this.savedPostingAccounts(tx, companyId)
-		const payload = { ...current, inputVatAccountId: choice.inputVatAccountId }
+		const payload = { ...current }
+		if (choice.inputVatAccountId) {
+			resolvePostingAccount(rows, choice.inputVatAccountId, null, [], "Input VAT")
+			if (choice.saveInputVatAccount) payload.inputVatAccountId = choice.inputVatAccountId
+		}
+		if (choice.withholdingPayableAccountId) {
+			resolvePostingAccount(
+				rows,
+				choice.withholdingPayableAccountId,
+				null,
+				[],
+				"withholding tax payable"
+			)
+			if (choice.saveWithholdingAccount)
+				payload.withholdingPayableAccountId = choice.withholdingPayableAccountId
+		}
+		if (
+			payload.inputVatAccountId === current.inputVatAccountId &&
+			payload.withholdingPayableAccountId === current.withholdingPayableAccountId
+		)
+			return
 		await tx
 			.insert(gamPageCollections)
 			.values({
@@ -2093,6 +2353,13 @@ export class AccountsPayableService {
 			["2110", "2000"],
 			"accounts payable control"
 		)
+		const withholdingPayableAccountId = resolvePostingAccount(
+			rows,
+			null,
+			saved.withholdingPayableAccountId ?? null,
+			["2220", "2130", "2120"],
+			"withholding tax payable"
+		)
 		return {
 			accounts: [...rows].sort(
 				(left, right) =>
@@ -2102,6 +2369,7 @@ export class AccountsPayableService {
 			inputVatAccountId,
 			expenseAccountId,
 			apControlAccountId,
+			withholdingPayableAccountId,
 		}
 	}
 
@@ -2135,6 +2403,13 @@ export class AccountsPayableService {
 			saved.apControlAccountId ?? null,
 			["2110", "2000"],
 			"accounts payable control"
+		)
+		const withholdingPayableAccountId = resolvePostingAccount(
+			rows,
+			choice?.withholdingPayableAccountId,
+			saved.withholdingPayableAccountId ?? null,
+			["2220", "2130", "2120"],
+			"withholding tax payable"
 		)
 		const byCode = new Map<string, number>(
 			(rows as Array<{ id: number; accountCode: string }>).map(row => [row.accountCode, row.id])
@@ -2209,6 +2484,13 @@ export class AccountsPayableService {
 			},
 			get apControl() {
 				return requireAccount(["2110", "2000"], "accounts payable control", apControlAccountId)
+			},
+			get withholdingPayable() {
+				return requireAccount(
+					["2220", "2130", "2120"],
+					"withholding tax payable",
+					withholdingPayableAccountId
+				)
 			},
 			get cash() {
 				return requireAccount(
@@ -2305,10 +2587,20 @@ export class AccountsPayableService {
 			list.push(line)
 			linesByPo.set(line.purchaseOrderId, list)
 		}
+		const withholdingByPo = new Map<number, StoredWithholding>()
+		for (const companyId of new Set(rows.map(row => row.companyId).filter(Boolean))) {
+			const ids = rows.filter(row => row.companyId === companyId).map(row => row.id)
+			for (const [id, stored] of await this.readWithholding(this.db, companyId!, "po", ids))
+				withholdingByPo.set(id, stored)
+		}
 		return rows.map(row => {
 			const supplier = row.supplierId
 				? supplierMap.get(`${row.companyId}:${row.supplierId}`)
 				: undefined
+			const storedWithholding = withholdingByPo.get(row.id)
+			const withholdingByLine = new Map(
+				(storedWithholding?.lines ?? []).map(line => [line.lineNo, line.withholdingAmount])
+			)
 			const lines = (linesByPo.get(row.id) ?? []).map(l => ({
 				id: l.id,
 				lineNo: l.lineNo,
@@ -2317,6 +2609,7 @@ export class AccountsPayableService {
 				quantity: toQty(l.quantity),
 				unitCost: toMoney(l.unitCost),
 				taxAmount: toMoney(l.taxAmount),
+				withholdingAmount: withholdingByLine.get(l.lineNo) ?? "0.00",
 				lineTotal: toMoney(l.lineTotal),
 			}))
 			return {
@@ -2334,6 +2627,7 @@ export class AccountsPayableService {
 				status: row.status,
 				grossAmount: toMoney(row.grossAmount),
 				taxAmount: toMoney(row.taxAmount),
+				withholdingAmount: storedWithholding?.total ?? "0.00",
 				totalAmount: toMoney(row.totalAmount),
 				amountPaid: toMoney(row.amountPaid),
 				balanceDue: toMoney(row.balanceDue ?? row.totalAmount),
@@ -2418,11 +2712,21 @@ export class AccountsPayableService {
 			list.push(line)
 			linesByInv.set(line.supplierInvoiceId, list)
 		}
+		const withholdingByInvoice = new Map<number, StoredWithholding>()
+		for (const companyId of new Set(rows.map(row => row.companyId).filter(Boolean))) {
+			const ids = rows.filter(row => row.companyId === companyId).map(row => row.id)
+			for (const [id, stored] of await this.readWithholding(this.db, companyId!, "invoice", ids))
+				withholdingByInvoice.set(id, stored)
+		}
 
 		return rows.map(row => {
 			const supplier = row.supplierId
 				? supplierMap.get(`${row.companyId}:${row.supplierId}`)
 				: undefined
+			const storedWithholding = withholdingByInvoice.get(row.id)
+			const withholdingByLine = new Map(
+				(storedWithholding?.lines ?? []).map(line => [line.lineNo, line.withholdingAmount])
+			)
 			const lines = (linesByInv.get(row.id) ?? []).map(l => ({
 				id: l.id,
 				lineNo: l.lineNo,
@@ -2431,6 +2735,7 @@ export class AccountsPayableService {
 				quantity: toQty(l.quantity),
 				unitCost: toMoney(l.unitCost),
 				taxAmount: toMoney(l.taxAmount),
+				withholdingAmount: withholdingByLine.get(l.lineNo) ?? "0.00",
 				lineTotal: toMoney(l.lineTotal),
 			}))
 			return {
@@ -2456,6 +2761,7 @@ export class AccountsPayableService {
 				hasReceipt: row.hasReceipt,
 				grossAmount: toMoney(row.grossAmount),
 				taxAmount: toMoney(row.taxAmount),
+				withholdingAmount: storedWithholding?.total ?? "0.00",
 				totalAmount: toMoney(row.totalAmount),
 				amountPaid: toMoney(row.amountPaid),
 				balanceDue: toMoney(row.balanceDue),

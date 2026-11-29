@@ -6,6 +6,8 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { Add01Icon, Eye, ReceiptDollarIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
+import { withholdingForAtc } from "@repo/contracts/withholding-amount"
+
 import { OverrideDeleteButton } from "@/core/components/accounting/override-delete-button"
 import { PsmsModulePage } from "@/core/components/psms-module-page"
 import { Alert, AlertDescription, AlertTitle } from "@/core/components/ui/alert"
@@ -141,6 +143,8 @@ type InvoiceLineForm = {
 	taxAmount: string
 	vatTreatment: PurchaseVatTreatment
 	vatOverridden: boolean
+	withholdingAmount: string
+	withholdingOverridden: boolean
 }
 type InvForm = {
 	historicalRecord: boolean
@@ -173,6 +177,8 @@ const EMPTY_INV: InvForm = {
 			taxAmount: "0.00",
 			vatTreatment: "vatable",
 			vatOverridden: false,
+			withholdingAmount: "0.00",
+			withholdingOverridden: false,
 		},
 	],
 	notes: "",
@@ -224,6 +230,8 @@ export default function PurchaseDocumentsWorkspace({
 	const [invForm, setInvForm] = useState<InvForm>(EMPTY_INV)
 	const [inputVatAccountId, setInputVatAccountId] = useState("")
 	const [saveInputVatAccount, setSaveInputVatAccount] = useState(true)
+	const [withholdingAccountId, setWithholdingAccountId] = useState("")
+	const [saveWithholdingAccount, setSaveWithholdingAccount] = useState(true)
 	const postingAccountsQuery = useApPostingAccountsQuery()
 	const [ewtLateDataAcknowledged, setEwtLateDataAcknowledged] = useState(false)
 	const isHistoricalInvoice = !isPurchaseOrder && invForm.historicalRecord
@@ -445,7 +453,12 @@ export default function PurchaseDocumentsWorkspace({
 	)
 	const invoiceSubtotal = invoiceAmounts.reduce((sum, line) => sum + line.net, 0)
 	const invoiceTaxAmount = invoiceAmounts.reduce((sum, line) => sum + line.tax, 0)
+	const invoiceWithholding = invForm.lines.reduce(
+		(sum, line) => sum + parseNumeric(line.withholdingAmount),
+		0
+	)
 	const invoiceTotal = invoiceAmounts.reduce((sum, line) => sum + line.total, 0)
+	const invoiceAmountDue = invoiceTotal - invoiceWithholding
 	const ocrTotalsMismatch = Boolean(
 		ocrSourceAmounts &&
 		(invoiceOcrAmountMismatch(invoiceTotal, ocrSourceAmounts.total) ||
@@ -498,22 +511,35 @@ export default function PurchaseDocumentsWorkspace({
 	}
 
 	function lineWithVat(line: InvoiceLineForm, patch: Partial<InvoiceLineForm>): InvoiceLineForm {
-		const next = { ...line, ...patch }
+		let next = { ...line, ...patch }
 		const quantity = parseNumeric(next.quantity)
 		const unitCost = parseNumeric(next.unitCost)
 		if (patch.vatTreatment && patch.vatTreatment !== "vatable")
-			return { ...next, taxAmount: "0.00", vatOverridden: false }
-		if (next.vatOverridden || next.vatTreatment !== "vatable") return next
-		if (!next.unitCost.trim()) return { ...next, taxAmount: "" }
-		return {
-			...next,
-			taxAmount: suggestedVat(quantity, unitCost, next.vatTreatment).toFixed(2),
+			next = { ...next, taxAmount: "0.00", vatOverridden: false }
+		else if (!next.vatOverridden && next.vatTreatment === "vatable") {
+			next = next.unitCost.trim()
+				? { ...next, taxAmount: suggestedVat(quantity, unitCost, next.vatTreatment).toFixed(2) }
+				: { ...next, taxAmount: "" }
 		}
+		if (!next.withholdingOverridden) {
+			const amounts = purchaseLineAmounts(
+				parseNumeric(next.quantity),
+				parseNumeric(next.unitCost),
+				parseNumeric(next.taxAmount),
+				next.vatTreatment
+			)
+			const code = next.atc.trim() || supplierAtcs[0]
+			next = {
+				...next,
+				withholdingAmount: withholdingForAtc(amounts.net.toFixed(2), code).withholding ?? "0.00",
+			}
+		}
+		return next
 	}
 
 	function updateInvoiceLine(
 		id: string,
-		field: "description" | "atc" | "quantity" | "unitCost" | "taxAmount",
+		field: "description" | "atc" | "quantity" | "unitCost" | "taxAmount" | "withholdingAmount",
 		value: string
 	) {
 		setInvForm(current => ({
@@ -522,6 +548,8 @@ export default function PurchaseDocumentsWorkspace({
 				if (line.id !== id) return line
 				if (field === "taxAmount")
 					return lineWithVat(line, { taxAmount: value, vatOverridden: true })
+				if (field === "withholdingAmount")
+					return lineWithVat(line, { withholdingAmount: value, withholdingOverridden: true })
 				return lineWithVat(line, { [field]: value })
 			}),
 		}))
@@ -550,6 +578,8 @@ export default function PurchaseDocumentsWorkspace({
 					taxAmount: "0.00",
 					vatTreatment: "vatable",
 					vatOverridden: false,
+					withholdingAmount: "0.00",
+					withholdingOverridden: false,
 				},
 			],
 		}))
@@ -630,6 +660,15 @@ export default function PurchaseDocumentsWorkspace({
 		const enteredVat = invForm.lines.some(
 			line => line.vatTreatment === "vatable" && parseNumeric(line.taxAmount) > 0
 		)
+		const enteredWithholding = invForm.lines.some(line => parseNumeric(line.withholdingAmount) > 0)
+		if (
+			enteredWithholding &&
+			postingAccountsQuery.data?.withholdingPayableAccountId === null &&
+			!withholdingAccountId.trim()
+		) {
+			setFormError("Choose the withholding tax payable account before saving.")
+			return
+		}
 		if (enteredVat && postingAccountsQuery.isLoading) {
 			setFormError("Wait for the Input VAT accounts to load before saving.")
 			return
@@ -683,17 +722,22 @@ export default function PurchaseDocumentsWorkspace({
 						quantity: parseNumeric(line.quantity),
 						unitCost: amounts.unitCost,
 						taxAmount: amounts.tax,
+						withholdingAmount: parseNumeric(line.withholdingAmount),
 					}
 				}),
 				notes: invForm.notes.trim() || undefined,
 			}
-			const postingChoice =
-				inputVatAccountId.trim().length > 0
+			const postingChoice = {
+				...(inputVatAccountId.trim()
+					? { inputVatAccountId: Number(inputVatAccountId), saveInputVatAccount }
+					: {}),
+				...(withholdingAccountId.trim()
 					? {
-							inputVatAccountId: Number(inputVatAccountId),
-							saveInputVatAccount,
+							withholdingPayableAccountId: Number(withholdingAccountId),
+							saveWithholdingAccount,
 						}
-					: {}
+					: {}),
+			}
 			if (isPurchaseOrder) {
 				await createPo.mutateAsync({
 					...sourceInput,
@@ -810,6 +854,8 @@ export default function PurchaseDocumentsWorkspace({
 								taxAmount: "",
 								vatTreatment: "vatable",
 								vatOverridden: false,
+								withholdingAmount: "0.00",
+								withholdingOverridden: false,
 							},
 						],
 						notes: "",
@@ -826,6 +872,8 @@ export default function PurchaseDocumentsWorkspace({
 								taxAmount: line.taxAmount,
 								vatTreatment: "vatable",
 								vatOverridden: line.taxAmount.trim().length > 0,
+								withholdingAmount: "0.00",
+								withholdingOverridden: false,
 							},
 							{}
 						)
@@ -1273,7 +1321,7 @@ export default function PurchaseDocumentsWorkspace({
 																	<p className="text-muted-foreground text-xs">
 																		{inv.historicalRecord && inv.postingStatus === "unposted"
 																			? "Balance unconfirmed"
-																			: `Balance: ${formatCurrency(inv.balanceDue)}`}
+																			: `Amount due: ${formatCurrency(inv.balanceDue)}`}
 																	</p>
 																</div>
 															</div>
@@ -1732,6 +1780,10 @@ export default function PurchaseDocumentsWorkspace({
 																				? ("vatable" as const)
 																				: ("exempt" as const),
 																		vatOverridden: true,
+																		withholdingAmount: parseNumeric(line.withholdingAmount).toFixed(
+																			2
+																		),
+																		withholdingOverridden: true,
 																	}
 																})
 															: current.lines,
@@ -1857,8 +1909,8 @@ export default function PurchaseDocumentsWorkspace({
 										.
 									</p>
 								) : postingAccountsQuery.data?.inputVatAccountId !== null &&
-									postingAccountsQuery.data?.inputVatAccountId !== undefined &&
-									!inputVatAccountId ? (
+								  postingAccountsQuery.data?.inputVatAccountId !== undefined &&
+								  !inputVatAccountId ? (
 									<p className="text-foreground text-sm">
 										Company default{" "}
 										{
@@ -1924,6 +1976,98 @@ export default function PurchaseDocumentsWorkspace({
 								)}
 							</section>
 
+							<section className="bg-card space-y-3 rounded-2xl border p-4">
+								<div className="space-y-1">
+									<h3 className="text-foreground text-sm font-semibold">Withholding tax payable</h3>
+									<p className="text-muted-foreground text-xs">
+										Recorded when the purchase invoice is paid. The standard withholding payable
+										account is used when this company already has one.
+									</p>
+								</div>
+								{postingAccountsQuery.isLoading ? (
+									<p role="status" className="text-muted-foreground text-sm">
+										Loading posting accounts…
+									</p>
+								) : postingAccountsQuery.isError ? (
+									<p role="alert" className="text-destructive text-sm">
+										Withholding accounts could not be loaded.{" "}
+										<button
+											type="button"
+											className="underline"
+											onClick={() => void postingAccountsQuery.refetch()}
+										>
+											Retry
+										</button>
+									</p>
+								) : (postingAccountsQuery.data?.accounts.length ?? 0) === 0 ? (
+									<p className="text-muted-foreground text-sm">
+										No active posting accounts yet.{" "}
+										<Link href="/accounting/chart-of-accounts" className="underline">
+											Add one in the chart of accounts
+										</Link>
+										.
+									</p>
+								) : postingAccountsQuery.data?.withholdingPayableAccountId !== null &&
+								  postingAccountsQuery.data?.withholdingPayableAccountId !== undefined &&
+								  !withholdingAccountId ? (
+									<p className="text-foreground text-sm">
+										Company default{" "}
+										{
+											postingAccountsQuery.data.accounts.find(
+												account =>
+													account.id === postingAccountsQuery.data?.withholdingPayableAccountId
+											)?.accountCode
+										}{" "}
+										<button
+											type="button"
+											className="underline"
+											onClick={() =>
+												setWithholdingAccountId(
+													String(postingAccountsQuery.data?.withholdingPayableAccountId)
+												)
+											}
+										>
+											Change
+										</button>
+									</p>
+								) : (
+									<div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+										<div className="space-y-2">
+											<Label htmlFor="purchase-withholding-account">
+												Withholding tax payable account
+											</Label>
+											<Select
+												value={withholdingAccountId || "unset"}
+												onValueChange={value =>
+													setWithholdingAccountId(!value || value === "unset" ? "" : value)
+												}
+											>
+												<SelectTrigger id="purchase-withholding-account" className="w-full">
+													<SelectValue>
+														{withholdingAccountId ? "Selected account" : "Choose an account"}
+													</SelectValue>
+												</SelectTrigger>
+												<SelectContent>
+													<SelectItem value="unset">Choose an account</SelectItem>
+													{postingAccountsQuery.data?.accounts.map(account => (
+														<SelectItem key={account.id} value={String(account.id)}>
+															{account.accountCode} {account.accountName}
+														</SelectItem>
+													))}
+												</SelectContent>
+											</Select>
+										</div>
+										<label className="text-foreground flex items-center gap-2 pb-2 text-sm">
+											<Checkbox
+												checked={saveWithholdingAccount}
+												onCheckedChange={checked => setSaveWithholdingAccount(checked === true)}
+											/>
+											Save as the company default
+										</label>
+									</div>
+								)}
+							</section>
+
 							<section className="dark:border-border dark:bg-card overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
 								<div className="dark:border-border flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-4 sm:px-5">
 									<div className="flex items-center gap-3">
@@ -1947,12 +2091,13 @@ export default function PurchaseDocumentsWorkspace({
 								</div>
 								<div className="overflow-x-auto">
 									<div className="min-w-0 px-3 py-4 sm:px-5 xl:min-w-[960px]">
-										<div className="hidden grid-cols-[minmax(220px,1fr)_100px_100px_130px_120px_120px_36px] gap-3 px-1 pb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500 xl:grid dark:text-slate-400">
+										<div className="hidden grid-cols-[minmax(180px,1fr)_90px_80px_110px_130px_120px_110px_36px] gap-3 px-1 pb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500 xl:grid dark:text-slate-400">
 											<span>Description</span>
 											<span>ATC</span>
 											<span>Qty</span>
 											<span>Unit cost</span>
 											<span>VAT amount</span>
+											<span>Withholding</span>
 											<span className="text-right">Line total</span>
 											<span />
 										</div>
@@ -1969,7 +2114,7 @@ export default function PurchaseDocumentsWorkspace({
 												return (
 													<div
 														key={line.id}
-														className="dark:bg-muted/35 grid min-w-0 grid-cols-2 items-end gap-3 rounded-xl border bg-slate-50/80 p-3 xl:grid-cols-[minmax(220px,1fr)_100px_100px_130px_120px_120px_36px] xl:items-center xl:border-0 xl:p-2 [&>div:first-child]:col-span-2 xl:[&>div:first-child]:col-span-1 [&>div]:min-w-0"
+														className="dark:bg-muted/35 grid min-w-0 grid-cols-2 items-end gap-3 rounded-xl border bg-slate-50/80 p-3 xl:grid-cols-[minmax(180px,1fr)_90px_80px_110px_130px_120px_110px_36px] xl:items-center xl:border-0 xl:p-2 [&>div:first-child]:col-span-2 xl:[&>div:first-child]:col-span-1 [&>div]:min-w-0"
 													>
 														<div>
 															<Label
@@ -2133,6 +2278,29 @@ export default function PurchaseDocumentsWorkspace({
 																Net {formatCurrency(amounts.net)}
 															</p>
 														</div>
+														<div>
+															<Label
+																htmlFor={`purchase-withholding-${line.id}`}
+																className="mb-1.5 block text-xs font-medium xl:sr-only"
+															>
+																Withholding tax for item {index + 1}
+															</Label>
+															<Input
+																id={`purchase-withholding-${line.id}`}
+																type="number"
+																min="0"
+																step="0.01"
+																value={line.withholdingAmount}
+																className="bg-card"
+																onChange={event =>
+																	updateInvoiceLine(
+																		line.id,
+																		"withholdingAmount",
+																		event.target.value
+																	)
+																}
+															/>
+														</div>
 														<div className="dark:text-foreground min-w-0 pr-1 text-right text-sm font-semibold tabular-nums text-slate-800">
 															{formatCurrency(lineTotal)}
 														</div>
@@ -2172,7 +2340,9 @@ export default function PurchaseDocumentsWorkspace({
 										</div>
 										<div className="mt-3 flex flex-wrap justify-end gap-x-5 gap-y-2 text-sm">
 											<span>VAT: {formatCurrency(invoiceTaxAmount)}</span>
+											<span>Withholding: {formatCurrency(invoiceWithholding)}</span>
 											<strong>Total: {formatCurrency(invoiceTotal)}</strong>
+											<strong>Amount due: {formatCurrency(invoiceAmountDue)}</strong>
 										</div>
 									</div>
 								</div>
@@ -2188,8 +2358,8 @@ export default function PurchaseDocumentsWorkspace({
 											Cash disbursement
 										</h3>
 										<p className="text-muted-foreground mt-1 text-xs">
-											Saving records the full invoice payment of {formatCurrency(invoiceTotal)}{" "}
-											under Payments. Use Purchase Orders for purchases that will be paid later.
+											Saving records the amount due of {formatCurrency(invoiceAmountDue)} under
+											Payments. Use Purchase Orders for purchases that will be paid later.
 										</p>
 									</div>
 									<div className="grid gap-4 sm:grid-cols-2">
@@ -2404,6 +2574,14 @@ export default function PurchaseDocumentsWorkspace({
 											: "—",
 									],
 									["Total", formatCurrency(viewPurchaseOrder.totalAmount)],
+									["Withholding tax", formatCurrency(viewPurchaseOrder.withholdingAmount ?? 0)],
+									[
+										"Amount due",
+										formatCurrency(
+											parseNumeric(viewPurchaseOrder.totalAmount) -
+												parseNumeric(viewPurchaseOrder.withholdingAmount)
+										),
+									],
 									["Supplier advances", formatCurrency(viewPurchaseOrder.amountPaid)],
 									[
 										"Order balance",
@@ -2538,6 +2716,14 @@ export default function PurchaseDocumentsWorkspace({
 											],
 											["Matched PO", viewInvoice.purchaseOrderNo || "Direct purchase"],
 											["Total", formatCurrency(viewInvoice.totalAmount)],
+											["Withholding tax", formatCurrency(viewInvoice.withholdingAmount ?? 0)],
+											[
+												"Amount due",
+												formatCurrency(
+													parseNumeric(viewInvoice.totalAmount) -
+														parseNumeric(viewInvoice.withholdingAmount)
+												),
+											],
 										].map(([label, value]) => (
 											<div key={label}>
 												<div className="text-muted-foreground text-xs">{label}</div>

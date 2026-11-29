@@ -39,6 +39,7 @@ import {
 	chartOfAccounts,
 	companies,
 	financeChartAccounts,
+	gamPageCollections,
 	glJournalEntries,
 	glJournalEntryLines,
 	looseleafSourceDocuments,
@@ -839,6 +840,37 @@ export class LooseleafBooksService {
 			if (!withholding.hasCode && (settings ?? 0) <= 0) missingAtc += 1
 		}
 		if (missingAtc) console.warn(`[purchases-book] ${missingAtc} posted bills have no ATC`)
+		const keys = records.flatMap(row =>
+			typeof row.sourcePurchaseInvoiceId === "number" && row.companyId
+				? [`${row.companyId}:invoice:${row.sourcePurchaseInvoiceId}`]
+				: []
+		)
+		if (!keys.length) return
+		const saved = await this.db
+			.select({
+				collectionKey: gamPageCollections.collectionKey,
+				payload: gamPageCollections.payload,
+			})
+			.from(gamPageCollections)
+			.where(
+				and(
+					eq(gamPageCollections.moduleKey, "ap-withholding"),
+					inArray(gamPageCollections.collectionKey, keys)
+				)
+			)
+		const totals = new Map(
+			saved.flatMap(row => {
+				const total =
+					row.payload && typeof row.payload === "object" && "total" in row.payload
+						? String((row.payload as { total?: unknown }).total ?? "")
+						: ""
+				return total ? [[row.collectionKey, total] as const] : []
+			})
+		)
+		for (const record of records) {
+			const total = totals.get(`${record.companyId}:invoice:${record.sourcePurchaseInvoiceId}`)
+			if (total) record.withholdingAmount = total
+		}
 	}
 
 	private async syntheticPurchase(companyId: string, id: number) {
@@ -970,7 +1002,8 @@ export class LooseleafBooksService {
 		let withholdingAmount: string | null = null
 		if (
 			row.journalKind === "sales_book" &&
-			saleSource?.netAmount !== null && saleSource?.netAmount !== undefined &&
+			saleSource?.netAmount !== null &&
+			saleSource?.netAmount !== undefined &&
 			saleSource.transactionDate
 		) {
 			const aligned = sourceAdjustedBook({
@@ -1008,7 +1041,8 @@ export class LooseleafBooksService {
 				: null
 		if (
 			row.journalKind === "purchases_book" &&
-			purchaseAmounts?.totalAmount !== null && purchaseAmounts?.totalAmount !== undefined &&
+			purchaseAmounts?.totalAmount !== null &&
+			purchaseAmounts?.totalAmount !== undefined &&
 			purchaseAmounts.invoiceDate
 		) {
 			const aligned = sourceAdjustedBook({
@@ -1028,7 +1062,9 @@ export class LooseleafBooksService {
 				console.warn(`[purchases-book] adjusted row ${row.id} (${aligned.fields.join(", ")})`)
 		}
 		const salesProjection =
-			row.journalKind === "sales_book" && saleSource?.netAmount !== null && saleSource?.netAmount !== undefined
+			row.journalKind === "sales_book" &&
+			saleSource?.netAmount !== null &&
+			saleSource?.netAmount !== undefined
 				? (projectLooseleafSalesSnapshot(
 						grossAmount,
 						invoice ?? {
