@@ -193,6 +193,24 @@ function invoiceDocumentLabel(documentType: InvoiceDocumentType) {
 	return documentType === "service_invoice" ? "Service Invoice" : "Sales Invoice"
 }
 
+function invoiceReadApiMessage(error: unknown) {
+	if (!error || typeof error !== "object") return undefined
+	const apiError = error as { status?: unknown; code?: unknown }
+	if (
+		typeof apiError.status !== "number" ||
+		typeof apiError.code !== "string" ||
+		!apiError.code ||
+		!(
+			(apiError.status >= 400 && apiError.status < 500) ||
+			[502, 503, 504].includes(apiError.status)
+		)
+	)
+		return undefined
+	// The transport preserves the backend's public API reason. Unstructured
+	// exceptions and internal-server errors can contain private database details.
+	return getApiErrorMessage(error, "") || undefined
+}
+
 function taxTreatmentLabel(tax: TaxOption, sellerIsNonVat = false) {
 	if (tax.code === "historical_source") return tax.name
 	if (sellerIsNonVat && tax.taxType === "non_vat") return "Sales Subject to Percentage Tax (SSPT)"
@@ -2015,6 +2033,10 @@ export default function SalesInvoicePage() {
 			new Set(savedPreviewLines.map(line => line.taxType)).size > 1)
 	const isInvoiceDataLoading = invoicesQuery.isLoading
 	const invoiceListUnavailable = invoicesQuery.isError && invoicesQuery.data === undefined
+	const invoiceListApiMessage = invoiceReadApiMessage(invoicesQuery.error)
+	const invoiceServerUpgradeRequired =
+		invoicesQuery.isError &&
+		Boolean(invoiceListApiMessage?.includes("The database is missing required application setup."))
 	const financialInvoices = rawInvoices.filter(invoice => !isUnconfirmedHistoricalInvoice(invoice))
 	const totalSales = financialInvoices.reduce((sum, invoice) => sum + Number(invoice.netAmount), 0)
 	const totalBalance = financialInvoices.reduce(
@@ -3278,13 +3300,26 @@ export default function SalesInvoicePage() {
 					>
 						<div className="space-y-1 text-sm">
 							<p className="font-semibold">
-								{invoiceListUnavailable
-									? "Invoice records could not be loaded."
-									: "Invoice records could not be refreshed."}
+								{invoiceServerUpgradeRequired
+									? "Invoice service requires a server update."
+									: invoiceListUnavailable
+										? "Invoice records could not be loaded."
+										: "Invoice records could not be refreshed."}
 							</p>
+							{invoiceListApiMessage ? (
+								<p className="text-muted-foreground">{invoiceListApiMessage}</p>
+							) : null}
+							{invoiceServerUpgradeRequired ? (
+								<p className="text-muted-foreground">
+									Ask your administrator to complete the server database update, then retry
+									invoices.
+								</p>
+							) : null}
 							<p className="text-muted-foreground">
 								{invoiceListUnavailable
-									? "Check your connection and retry loading your records."
+									? invoiceListApiMessage
+										? "Invoice records remain unavailable until the reported issue is resolved."
+										: "Check your connection and retry loading your records."
 									: "Showing the last loaded records. Totals and statuses may be out of date."}
 							</p>
 						</div>

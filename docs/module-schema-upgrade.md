@@ -6,6 +6,8 @@ The module schema command checks every current application table and column, enu
 
 ## Manual deployment
 
+The backend image now runs this limited upgrade automatically at startup. Ordinary rebuilds and restarts therefore install the reviewed invoice fields before the API serves requests. No `db push` or seed command is needed. Existing databases must already have the application's base tables.
+
 Run these commands in the server checkout after pulling the application changes. Use the same Compose project, files and environment as the running installation.
 
 ```sh
@@ -15,16 +17,20 @@ docker compose up -d --no-build backend web gateway
 sh scripts/upgrade-module-schema.sh --inspect
 ```
 
-The upgrade command must print `"status":"ready"`. It installs only these reviewed migrations when setup is missing:
+The explicit preflight above lets you review the result before replacing the application. The upgrade command must print `"status":"ready"`. It installs only these reviewed migrations when setup is missing, in this order:
 
-- `20260828120000_add_adjustment_documents.sql`
 - `20261128120000_invoice_beneficiary_identity.sql`
 - `20261128123000_invoice_statutory_discount_breakdown.sql`
 - `20261128130000_statutory_benefit_classifications.sql`
 - `20261128140000_invoice_offline_reference.sql`
+- `20260828120000_add_adjustment_documents.sql`
 - `20261128150000_bir_eis_submissions.sql`
 
-The existing six SQL files remain the migration source. Each migration has a transaction, a bounded lock wait and statement timeout; a session advisory lock prevents concurrent upgrades. Existing financial records are not backfilled or rewritten. The EIS connector stays disabled until explicitly configured.
+The existing six SQL files remain the migration source. Each migration has its own transaction, a bounded lock wait and statement timeout; a session advisory lock prevents concurrent upgrades. Invoice field migrations run first. A failed independent adjustment or EIS migration is rolled back and reported in `migrationFailures` with its reviewed filename and SQLSTATE; it does not prevent the other migrations from being attempted. Existing financial records are not backfilled or rewritten. The EIS connector stays disabled until explicitly configured.
+
+At container startup the upgrade is bounded to 90 seconds. If it fails or times out, the backend still starts so login and unaffected APIs remain available. Schema-dependent APIs continue to report their actual errors. The startup log contains `MODULE_SCHEMA_STARTUP` with `moduleSchema: "ready"` or `"upgrade_required"`; `/api/v1/health` exposes the same separate diagnostic. A backend started directly without this wrapper reports `"unknown"`. This is the last startup check, not a continuous schema audit.
+
+The gateway can receive traffic while the backend is starting, so API requests may temporarily return `502` during this window. The explicit preflight avoids doing the upgrade during application startup when it succeeds; the subsequent startup check is then read-only.
 
 For hybrid deployments, pass the existing Compose options after `--`, for example:
 
@@ -36,7 +42,7 @@ sh scripts/upgrade-module-schema.sh --apply -- \
 
 Build the backend with those same Compose options before this command, and use them for the subsequent `up`. The hybrid setup script checks module readiness before replacing the app and does not apply these migrations implicitly. The standard `pnpm docker:build:production` script explicitly runs the reviewed upgrade before its final `up`.
 
-An uninitialized or older incompatible database stops with a catalogue report; the command does not attempt a generic schema rebuild. Resolve any remaining `missingColumns`, `incompatibleColumns`, enum or evidence-guard items before continuing. No server upgrade was performed while preparing this change.
+An uninitialized or older incompatible database produces a catalogue report and a nonzero command exit code; the command does not attempt a generic schema rebuild. Resolve any remaining `missingColumns`, `incompatibleColumns`, enum, evidence-guard or `migrationFailures` items before considering the upgrade complete. No server upgrade was performed while preparing this change.
 
 ## Verification
 

@@ -1170,6 +1170,91 @@ test("a failed initial invoice read shows a safe retry state instead of zero tot
 	assert.equal(page.writes.length, 0, "retrying a read cannot create or replace invoices")
 })
 
+const missingInvoiceSetupMessage =
+	"The database is missing required application setup. Contact an administrator to check its configuration."
+for (const [transport, error] of [
+	[
+		"decoded API",
+		Object.assign(new Error(missingInvoiceSetupMessage), {
+			status: 503,
+			code: "SERVICE_UNAVAILABLE",
+		}),
+	],
+	[
+		"legacy API wrapper",
+		{
+			status: 503,
+			code: "UNKNOWN_ERROR",
+			message: "Unknown error",
+			data: {
+				url: "https://private.example.test/invoices",
+				headers: { cookie: "private-session" },
+				body: {
+					success: false,
+					error: { code: "SERVICE_UNAVAILABLE", message: missingInvoiceSetupMessage },
+				},
+			},
+		},
+	],
+]) {
+	test(`missing invoice application setup shows the administrator action through ${transport}`, async () => {
+		const query = { data: undefined, isError: true, error }
+		const page = await mount({ invoicesQueryState: query })
+		assert.match(page.text(), /Invoice service requires a server update/)
+		assert.ok(page.text().includes(missingInvoiceSetupMessage))
+		assert.match(page.text(), /Ask your administrator to complete the server database update/)
+		assert.doesNotMatch(
+			page.text(),
+			/Check your connection|private-session|private\.example|No invoice records found/
+		)
+		assert.equal(
+			page.nodes().some(node => node.type === "FinanceSummaryStrip"),
+			false
+		)
+		assert.equal(
+			page.nodes().find(node => node.type === "SourceDocumentToolbar").props.countLabel,
+			"Records unavailable"
+		)
+		query.refetch = () => {
+			query.data = [numberedInvoice]
+			query.isError = false
+		}
+		await page.retryInvoices()
+		assert.equal(page.invoiceRefetches, 1)
+		assert.match(page.text(), /000128/)
+		assert.doesNotMatch(page.text(), /Invoice service requires a server update/)
+		assert.equal(page.writes.length, 0)
+	})
+}
+
+test("a network invoice failure keeps connection retry guidance without claiming a server upgrade", async () => {
+	const page = await mount({
+		invoicesQueryState: { data: undefined, isError: true, error: new TypeError("Failed to fetch") },
+	})
+	assert.match(page.text(), /Check your connection and retry loading your records/)
+	assert.doesNotMatch(page.text(), /server update|Failed to fetch|No invoice records found/)
+	assert.equal(page.writes.length, 0)
+})
+
+test("an invoice server-upgrade failure preserves cached records and their stale-data warning", async () => {
+	const page = await mount({
+		invoices: [numberedInvoice],
+		invoicesQueryState: {
+			isError: true,
+			error: Object.assign(new Error(missingInvoiceSetupMessage), {
+				status: 503,
+				code: "SERVICE_UNAVAILABLE",
+			}),
+		},
+	})
+	assert.match(page.text(), /Invoice service requires a server update/)
+	assert.match(page.text(), /Showing the last loaded records/)
+	assert.match(page.text(), /000128/)
+	assert.doesNotMatch(page.text(), /Check your connection|No invoice records found/)
+	assert.ok(page.nodes().some(node => node.type === "FinanceSummaryStrip"))
+	assert.equal(page.writes.length, 0)
+})
+
 test("a failed invoice refresh keeps cached records and totals visible with a stale-data notice", async () => {
 	const query = { isError: true, isFetching: false }
 	const page = await mount({ invoices: [numberedInvoice], invoicesQueryState: query })

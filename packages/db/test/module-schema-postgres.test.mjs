@@ -310,11 +310,53 @@ test(
 			}
 		)
 		await t.test(
+			"an incompatible older adjustment table cannot block invoice additions or compatible EIS setup",
+			async () => {
+				await client.query(`CREATE TABLE adjustment_documents (
+					id serial PRIMARY KEY,company_id text NOT NULL,document_no text NOT NULL UNIQUE,legacy_payload jsonb NOT NULL
+				); INSERT INTO adjustment_documents(company_id,document_no,legacy_payload)
+				VALUES('synthetic-company','SYNTHETIC-LEGACY-ADJ','{"preserve":1120.00}')`)
+				const legacyQuery =
+					"SELECT to_jsonb(record) AS row,xmin::text,ctid::text FROM adjustment_documents record"
+				const legacy = (await client.query(legacyQuery)).rows
+				try {
+					const result = await runModuleSchemaCommand(client, options)
+					assert.equal(result.status, "migration_required")
+					assert.deepEqual(result.migrationFailures, [
+						{ migration: "20260828120000_add_adjustment_documents.sql", sqlState: "42703" },
+					])
+					assert.deepEqual(
+						result.applied,
+						MODULE_SCHEMA_MIGRATIONS.filter(
+							name => name !== "20260828120000_add_adjustment_documents.sql"
+						)
+					)
+					for (const [name, columns] of newColumns)
+						for (const column of columns)
+							assert.ok(!result.missingColumns.includes(`${name}.${column}`))
+					assert.ok(
+						!result.missingColumns.some(
+							column =>
+								column.startsWith("eis_submissions.") ||
+								column.startsWith("eis_submission_attempts.")
+						)
+					)
+					assert.ok(result.missingColumns.includes("adjustment_documents.source_module"))
+					assert.deepEqual((await client.query(legacyQuery)).rows, legacy)
+					assert.deepEqual(await snapshot(), before)
+				} finally {
+					// Only this deliberately incomplete, synthetic table in the private cluster.
+					await client.query("DROP TABLE adjustment_documents")
+				}
+			}
+		)
+		await t.test(
 			"only six reviewed DDL files repair the known lag and preserve every financial sentinel tuple",
 			async () => {
 				trace.length = 0
 				const result = await runModuleSchemaCommand(observed, options)
 				assert.deepEqual(result.applied, [...MODULE_SCHEMA_MIGRATIONS])
+				assert.deepEqual(result.migrationFailures, [])
 				assert.equal(result.status, "ready", JSON.stringify(result))
 				assert.equal(result.checkedTables, tables.size)
 				assert.deepEqual(await snapshot(), before)
@@ -351,8 +393,39 @@ test(
 				const result = await runModuleSchemaCommand(observed, options)
 				assert.equal(result.status, "ready")
 				assert.deepEqual(result.applied, [])
+				assert.deepEqual(result.migrationFailures, [])
 				assert.ok(trace.every(query => /^\s*SELECT\b/i.test(query)))
 				assert.deepEqual(await snapshot(), before)
+			}
+		)
+		await t.test(
+			"a native feature error stays reported even when the existing catalog is otherwise ready",
+			async () => {
+				await client.query(
+					"ALTER TABLE adjustment_documents DISABLE TRIGGER adjustment_document_immutable"
+				)
+				await client.query(`CREATE FUNCTION synthetic_native_feature_failure() RETURNS event_trigger LANGUAGE plpgsql AS $$
+				BEGIN
+					IF current_query() LIKE '%CREATE TABLE IF NOT EXISTS public.eis_submissions%' THEN
+						RAISE EXCEPTION USING ERRCODE='0A000', MESSAGE='Synthetic unsupported native feature';
+					END IF;
+				END; $$;
+				CREATE EVENT TRIGGER synthetic_eis_native_feature_failure ON ddl_command_start WHEN TAG IN ('CREATE TABLE')
+				EXECUTE FUNCTION synthetic_native_feature_failure()`)
+				try {
+					const result = await runModuleSchemaCommand(client, options)
+					assert.equal(result.status, "migration_required")
+					assert.deepEqual(result.migrationFailures, [
+						{ migration: "20261128150000_bir_eis_submissions.sql", sqlState: "0A000" },
+					])
+					assert.deepEqual(result.applied, MODULE_SCHEMA_MIGRATIONS.slice(0, -1))
+					assert.equal((await inspectModuleSchema(client)).status, "ready")
+					assert.deepEqual(await snapshot(), before)
+				} finally {
+					await client.query(
+						"DROP EVENT TRIGGER synthetic_eis_native_feature_failure; DROP FUNCTION synthetic_native_feature_failure()"
+					)
+				}
 			}
 		)
 		await t.test(

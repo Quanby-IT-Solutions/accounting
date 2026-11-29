@@ -11,13 +11,18 @@ export interface ModuleSchemaClient {
 
 /** Explicit, reviewed upgrades only. Never run schema push or historical repairs here. */
 export const MODULE_SCHEMA_MIGRATIONS = [
-	"20260828120000_add_adjustment_documents.sql",
 	"20261128120000_invoice_beneficiary_identity.sql",
 	"20261128123000_invoice_statutory_discount_breakdown.sql",
 	"20261128130000_statutory_benefit_classifications.sql",
 	"20261128140000_invoice_offline_reference.sql",
+	"20260828120000_add_adjustment_documents.sql",
 	"20261128150000_bir_eis_submissions.sql",
 ] as const
+
+export type ModuleSchemaMigrationFailure = {
+	migration: (typeof MODULE_SCHEMA_MIGRATIONS)[number]
+	sqlState: string
+}
 
 function normalizedType(value: string) {
 	return value
@@ -83,21 +88,21 @@ const guards = [
 		table: "adjustment_documents",
 		trigger: "adjustment_document_immutable",
 		function: "prevent_adjustment_document_financial_change",
-		migration: MODULE_SCHEMA_MIGRATIONS[0],
+		migration: "20260828120000_add_adjustment_documents.sql",
 		delimiter: "$$",
 	},
 	{
 		table: "eis_submissions",
 		trigger: "eis_submissions_immutable",
 		function: "protect_eis_submission",
-		migration: MODULE_SCHEMA_MIGRATIONS[5],
+		migration: "20261128150000_bir_eis_submissions.sql",
 		delimiter: "$guard$",
 	},
 	{
 		table: "eis_submission_attempts",
 		trigger: "eis_submission_attempts_append_only",
 		function: "protect_eis_attempt",
-		migration: MODULE_SCHEMA_MIGRATIONS[5],
+		migration: "20261128150000_bir_eis_submissions.sql",
 		delimiter: "$guard$",
 	},
 ] as const
@@ -266,14 +271,16 @@ export async function runModuleSchemaCommand(
 	const identity = await client.query("SELECT current_database() AS database")
 	if (identity.rows[0]?.database !== options.expectedDatabase)
 		throw new ModuleSchemaError("MODULE_SCHEMA_WRONG_DATABASE")
-	if (!options.apply) return { ...(await inspectModuleSchema(client)), applied: [] as string[] }
+	const migrationFailures: ModuleSchemaMigrationFailure[] = []
+	if (!options.apply)
+		return { ...(await inspectModuleSchema(client)), applied: [] as string[], migrationFailures }
 	const lock = await client.query("SELECT pg_try_advisory_lock(719304689) AS acquired")
 	if (lock.rows[0]?.acquired !== true)
 		throw new ModuleSchemaError("MODULE_SCHEMA_UPGRADE_IN_PROGRESS")
 	const applied: string[] = []
 	try {
 		const initial = await inspectModuleSchema(client)
-		if (initial.status === "ready") return { ...initial, applied }
+		if (initial.status === "ready") return { ...initial, applied, migrationFailures }
 		// Existing installations only. Never invent a fresh company, accounts or opening data.
 		const baseTables = [
 			"companies",
@@ -290,6 +297,8 @@ export async function runModuleSchemaCommand(
 		if (baseTables.some(table => !actualTables.rows.some(row => row.tablename === table)))
 			throw new ModuleSchemaError("MODULE_SCHEMA_BASE_SETUP_REQUIRED", initial)
 		await client.query("SET search_path TO public,pg_catalog")
+		// Invoice additions are independent of adjustment/EIS storage. Keep each
+		// reviewed file atomic, but do not let one older module block the others.
 		for (const name of MODULE_SCHEMA_MIGRATIONS) {
 			await client.query("BEGIN")
 			try {
@@ -304,7 +313,7 @@ export async function runModuleSchemaCommand(
 				applied.push(name)
 			} catch (error) {
 				await client.query("ROLLBACK")
-				throw new ModuleSchemaError("MODULE_SCHEMA_MIGRATION_FAILED", {
+				migrationFailures.push({
 					migration: name,
 					sqlState:
 						typeof error === "object" &&
@@ -316,7 +325,13 @@ export async function runModuleSchemaCommand(
 				})
 			}
 		}
-		return { ...(await inspectModuleSchema(client)), applied }
+		const inspected = await inspectModuleSchema(client)
+		return {
+			...inspected,
+			status: migrationFailures.length ? ("migration_required" as const) : inspected.status,
+			applied,
+			migrationFailures,
+		}
 	} finally {
 		await client.query("SELECT pg_advisory_unlock(719304689)")
 	}

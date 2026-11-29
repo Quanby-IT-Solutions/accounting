@@ -114,7 +114,8 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 40s
+      # Includes the bounded, reviewed module upgrade before the API starts.
+      start_period: 120s
     restart: unless-stopped
 
   # Private OCR worker: documents are processed locally without AWS OCR or scan storage.
