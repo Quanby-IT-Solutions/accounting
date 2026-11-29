@@ -17,7 +17,13 @@ import {
 import { getWorkspaceActor } from "@/common/security/workspace-context"
 import type { V1Inputs } from "@/config/contract-types"
 
-import { escapeCsvCell, findAuditReference, maskAuditValues } from "./accounting-audit-format"
+import {
+	auditTrailExportHeader,
+	auditTrailExportRow,
+	escapeCsvCell,
+	findAuditReference,
+	maskAuditValues,
+} from "./accounting-audit-format"
 import {
 	journalRecordEvents,
 	mergeRecordedAndDerived,
@@ -60,10 +66,6 @@ function endOfManilaDate(value: string) {
 	return new Date(`${value}T23:59:59.999+08:00`)
 }
 
-function safeJson(values: Record<string, unknown> | null) {
-	return values ? JSON.stringify(values) : ""
-}
-
 @Injectable()
 export class AccountingAuditService {
 	private readonly db = createDBClient()
@@ -92,44 +94,8 @@ export class AccountingAuditService {
 			["Filters", JSON.stringify(filters)],
 			["Record count", String(events.length)],
 			[],
-			[
-				"Date/time (Asia/Manila)",
-				"User name",
-				"User ID",
-				"Role",
-				"Module",
-				"Entity type",
-				"Entity ID",
-				"Source/reference",
-				"Action",
-				"Activity",
-				"Branch ID",
-				"Terminal ID",
-				"IP address",
-				"Before values (masked)",
-				"After values (masked)",
-			],
-			...events.map(event => [
-				new Intl.DateTimeFormat("en-PH", {
-					dateStyle: "medium",
-					timeStyle: "medium",
-					timeZone: "Asia/Manila",
-				}).format(new Date(event.createdAt)),
-				event.userName ?? "System",
-				event.userId ?? "",
-				event.userRole ?? "",
-				event.module,
-				event.entityName,
-				event.entityId ?? "",
-				event.reference ?? "",
-				event.action,
-				event.activity,
-				event.branchId ?? "",
-				event.terminalId ?? "",
-				event.ipAddress ?? "",
-				safeJson(event.oldValues),
-				safeJson(event.newValues),
-			]),
+			[...auditTrailExportHeader],
+			...events.map(event => auditTrailExportRow(event)),
 		].map(row => row.map(escapeCsvCell).join(","))
 		const workspace = await this.workspace(actorId)
 		const [record] = await this.db

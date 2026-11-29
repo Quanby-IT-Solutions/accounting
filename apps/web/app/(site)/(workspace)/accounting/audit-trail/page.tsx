@@ -81,14 +81,13 @@ function createPrintDocument(events: AccountingAuditEvent[]) {
 <td>${escapeHtml(event.module)}</td>
 <td>${escapeHtml(event.action)}</td>
 <td>${escapeHtml(event.activity)}<br><small>Ref: ${escapeHtml(event.reference)}</small></td>
-<td>${escapeHtml(event.branchId)} / ${escapeHtml(event.terminalId)}</td>
 </tr>`
 		)
 		.join("")
 	return `<!doctype html><html><head><title>Audit trail evidence</title><style>
 @page { size: A4 landscape; margin: 12mm; @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 9px; } }
 body { font-family: Arial, sans-serif; color: #172033; font-size: 10px; } h1 { font-size: 18px; margin: 0; } p { margin: 4px 0; color: #46536a; } table { border-collapse: collapse; width: 100%; margin-top: 14px; } th { background: #1e4c8f; color: white; text-align: left; } th, td { border: 1px solid #cdd6e5; padding: 6px; vertical-align: top; overflow-wrap: anywhere; white-space: normal; } tr { break-inside: avoid; } small { color: #59677e; } .footer { position: fixed; bottom: 0; font-size: 9px; color: #59677e; }
-</style></head><body><h1>System Audit Trail Evidence</h1><p>Timezone: Asia/Manila · Generated: ${escapeHtml(generatedAt)} · Record count: ${events.length}</p><p>Scope: All company-scoped events</p><table><thead><tr><th>Date / time</th><th>User</th><th>Module</th><th>Action</th><th>Activity / reference</th><th>Branch / terminal</th></tr></thead><tbody>${rows || "<tr><td colspan='6'>No matching audit events.</td></tr>"}</tbody></table><div class="footer">Quanby Computerized Accounting System — immutable audit evidence</div></body></html>`
+</style></head><body><h1>System Audit Trail Evidence</h1><p>Timezone: Asia/Manila · Generated: ${escapeHtml(generatedAt)} · Record count: ${events.length}</p><table><thead><tr><th>Date / time</th><th>User</th><th>Module</th><th>Action</th><th>Activity / reference</th></tr></thead><tbody>${rows || "<tr><td colspan='5'>No matching audit events.</td></tr>"}</tbody></table><div class="footer">Quanby Computerized Accounting System — immutable audit evidence</div></body></html>`
 }
 
 export default function AuditTrailPage() {
@@ -186,7 +185,6 @@ export default function AuditTrailPage() {
 								<TableHead>Module</TableHead>
 								<TableHead>Activity</TableHead>
 								<TableHead>Reference</TableHead>
-								<TableHead>Scope</TableHead>
 								<TableHead className="text-right">Evidence</TableHead>
 							</TableRow>
 						</TableHeader>
@@ -213,11 +211,6 @@ export default function AuditTrailPage() {
 									</TableCell>
 									<TableCell className="whitespace-normal font-mono text-xs [overflow-wrap:anywhere]">
 										{event.reference ?? "—"}
-									</TableCell>
-									<TableCell className="whitespace-normal text-xs [overflow-wrap:anywhere]">
-										Branch {event.branchId ?? "all"}
-										<br />
-										Terminal {event.terminalId ?? "—"}
 									</TableCell>
 									<TableCell className="text-right">
 										{event.origin === "record" ? (
@@ -251,7 +244,7 @@ export default function AuditTrailPage() {
 							))}
 							{events.length === 0 ? (
 								<TableRow>
-									<TableCell colSpan={7} className="text-muted-foreground h-32 text-center">
+									<TableCell colSpan={6} className="text-muted-foreground h-32 text-center">
 										{query.isError
 											? query.error instanceof Error
 												? query.error.message

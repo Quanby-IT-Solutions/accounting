@@ -72,6 +72,58 @@ export function findAuditReference(...values: AuditValues[]) {
 	return null
 }
 
+export const auditTrailExportHeader = [
+	"Date/time (Asia/Manila)",
+	"User name",
+	"User ID",
+	"Role",
+	"Module",
+	"Entity type",
+	"Entity ID",
+	"Source/reference",
+	"Action",
+	"Activity",
+	"IP address",
+	"Before values (masked)",
+	"After values (masked)",
+] as const
+
+export function auditTrailExportRow(event: {
+	createdAt: string
+	userName: string | null
+	userId: string | null
+	userRole: string | null
+	module: string
+	entityName: string
+	entityId: string | null
+	reference: string | null
+	action: string
+	activity: string
+	ipAddress: string | null
+	oldValues: Record<string, unknown> | null
+	newValues: Record<string, unknown> | null
+}) {
+	return [
+		new Intl.DateTimeFormat("en-PH", {
+			dateStyle: "medium",
+			timeStyle: "medium",
+			timeZone: "Asia/Manila",
+		}).format(new Date(event.createdAt)),
+		event.userName ?? "System",
+		event.userId ?? "",
+		event.userRole ?? "",
+		event.module,
+		event.entityName,
+		event.entityId ?? "",
+		event.reference ?? "",
+		event.action,
+		event.activity,
+		event.ipAddress ?? "",
+		event.oldValues ? JSON.stringify(event.oldValues) : "",
+		event.newValues ? JSON.stringify(event.newValues) : "",
+	]
+}
+
 export function escapeCsvCell(value: unknown) {
 	const text = value === null || value === undefined ? "" : String(value)
 	return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text

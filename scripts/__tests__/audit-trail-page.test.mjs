@@ -20,3 +20,16 @@ test("the audit trail page shows the table without the filter panel", () => {
 	assert.match(source, /No audit events are recorded for this workspace/)
 	assert.match(source, /Audit evidence could not be loaded/)
 })
+
+test("the audit trail table and print output omit the Scope column", () => {
+	assert.equal(source.includes(">Scope<"), false)
+	assert.equal(source.includes("Branch / terminal"), false)
+	assert.equal(source.includes("Scope:"), false)
+	assert.match(source, />Date \/ time</)
+	assert.match(source, />User</)
+	assert.match(source, />Module</)
+	assert.match(source, />Activity</)
+	assert.match(source, />Reference</)
+	assert.match(source, />Evidence</)
+	assert.match(source, /colSpan=\{6\}/)
+})
