@@ -435,10 +435,44 @@ integration("sales return tenant authorization with real PostgreSQL predicates",
 			.insert(customers)
 			.values({ id: 9, companyId: "company-b", name: "Private foreign customer" } as never)
 		await db.update(salesInvoices).set({ customerId: 9 }).where(eq(salesInvoices.id, 1))
-		await expect(service.list({}, "actor-a")).rejects.toBeInstanceOf(NotFoundException)
+		const listed = await service.list({}, "actor-a")
+		expect(listed.map(row => row.id)).toEqual([1])
+		expect(listed[0]?.customerName).toBeNull()
+		expect(JSON.stringify(listed)).not.toContain("Private foreign customer")
 		await db.update(salesInvoices).set({ customerId: null }).where(eq(salesInvoices.id, 1))
 		await db.update(salesReturns).set({ salesInvoiceLineId: 3 }).where(eq(salesReturns.id, 1))
-		await expect(service.get(1, "actor-a")).rejects.toBeInstanceOf(NotFoundException)
+		const loaded = await service.get(1, "actor-a")
+		expect(loaded.itemName).toBe("Returned item")
+		expect(loaded.itemName).not.toBe("Item 3")
+		noFinancialSideEffects()
+	})
+	it("lists a return linked to a refund that still reverses VAT, and still rejects that link on update", async () => {
+		await db.insert(refundTransactions).values({
+			id: 9,
+			salesInvoiceId: 1,
+			refundNo: "REFUND-9",
+			refundAmount: "20.00",
+			outputVatAmount: "2.40",
+			reason: "Refund",
+			refundedAt: new Date(0),
+		} as never)
+		await db
+			.update(salesReturns)
+			.set({ linkedRefundId: 9, outputVatAmount: "2.40" })
+			.where(eq(salesReturns.id, 1))
+		await db.insert(salesReturns).values(salesReturn(4, 1, { returnNo: "RET-4" }))
+		const listed = await service.list({}, "actor-a")
+		expect(listed.map(row => row.id)).toEqual([4, 1])
+		expect(listed.find(row => row.id === 1)).toMatchObject({
+			linkedRefundId: 9,
+			linkedRefundRef: "REFUND-9",
+			outputVatAmount: "2.40",
+		})
+		const before = await snapshot()
+		await expect(service.update({ id: 1, returnReason: "Edited" }, "actor-a")).rejects.toThrow(
+			"without another VAT reversal"
+		)
+		expect(await snapshot()).toEqual(before)
 		noFinancialSideEffects()
 	})
 	it("rejects a linked refund or line from another invoice before any write", async () => {

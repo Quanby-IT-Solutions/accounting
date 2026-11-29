@@ -538,15 +538,7 @@ export class SalesReturnsService {
 			.select()
 			.from(salesInvoices)
 			.where(and(inArray(salesInvoices.id, invoiceIds), this.invoiceScope(workspace)))
-		for (const invoice of invoices) await this.validateInvoiceReferences(invoice, workspace)
 		const invoiceMap = new Map(invoices.map(invoice => [invoice.id, invoice]))
-
-		for (const row of rows) {
-			const invoice = invoiceMap.get(row.salesInvoiceId)
-			if (!invoice)
-				throw new NotFoundException("The original invoice is unavailable in this workspace.")
-			await this.validateReturnReferences(row, invoice, workspace)
-		}
 
 		const customerIds = Array.from(
 			new Set(
@@ -673,85 +665,91 @@ export class SalesReturnsService {
 			)
 		}
 
-		return rows.map(row => {
+		const output: SalesReturnOutput[] = []
+		for (const row of rows) {
 			const invoice = invoiceMap.get(row.salesInvoiceId)
-			if (!invoice)
-				throw new NotFoundException(
-					`Invoice ${row.salesInvoiceId} not found for sales return ${row.id}.`
+			if (!invoice) {
+				console.warn(`[sales-returns] skipped return ${row.id} (invoice unavailable)`)
+				continue
+			}
+			try {
+				let approvalStatus: ApprovalStatus = "pending"
+				if (row.returnedAt.getTime() > 0) approvalStatus = "posted"
+				else if (row.originalJournalEntryId !== null) approvalStatus = "approved"
+				else if (isRejectedReason(row.reason)) approvalStatus = "rejected"
+
+				const eligibleQuantity = Math.max(
+					toNumber(row.quantitySold) - toNumber(row.quantityReturned),
+					0
+				)
+				const returnableAmount = Math.max(
+					toNumber(invoice.netAmount) - (consumedByInvoice.get(row.salesInvoiceId) ?? 0),
+					0
 				)
 
-			let approvalStatus: ApprovalStatus = "pending"
-			if (row.returnedAt.getTime() > 0) approvalStatus = "posted"
-			else if (row.originalJournalEntryId !== null) approvalStatus = "approved"
-			else if (isRejectedReason(row.reason)) approvalStatus = "rejected"
-
-			const eligibleQuantity = Math.max(
-				toNumber(row.quantitySold) - toNumber(row.quantityReturned),
-				0
-			)
-			const returnableAmount = Math.max(
-				toNumber(invoice.netAmount) - (consumedByInvoice.get(row.salesInvoiceId) ?? 0),
-				0
-			)
-
-			return {
-				id: row.id,
-				returnNo: row.returnNo,
-				salesInvoiceId: row.salesInvoiceId,
-				salesInvoiceLineId: row.salesInvoiceLineId,
-				originalReceiptNo: invoiceDocumentNo(invoice),
-				originalSaleReference: invoice.transactionNo,
-				customerName: invoice.customerId ? (customerMap.get(invoice.customerId) ?? null) : null,
-				terminalId: invoice.terminalId,
-				branchId: invoice.branchId,
-				itemName: row.salesInvoiceLineId
-					? lineMap.get(row.salesInvoiceLineId)?.salesInvoiceId === row.salesInvoiceId
-						? lineMap.get(row.salesInvoiceLineId)!.description
-						: "Returned item"
-					: "Returned item",
-				quantitySold: toQuantity(row.quantitySold),
-				quantityReturned: toQuantity(row.quantityReturned),
-				eligibleQuantity: toQuantity(eligibleQuantity),
-				itemCondition: row.itemCondition,
-				restock: row.restock,
-				returnReason: stripRejectedPrefix(row.reason),
-				returnAmount: toMoney(row.returnAmount),
-				outputVatAmount: toMoney(row.outputVatAmount),
-				linkedRefundId: row.linkedRefundId,
-				linkedRefundRef: row.linkedRefundId
-					? refundMap.get(row.linkedRefundId)?.salesInvoiceId === row.salesInvoiceId
-						? refundMap.get(row.linkedRefundId)!.refundNo
-						: null
-					: null,
-				creditMemoRef: row.creditMemoRef,
-				requestedById: row.processedById,
-				approvedById: row.approvedById,
-				approvalStatus,
-				postingStatus: approvalStatus === "posted" ? "posted" : "unposted",
-				reversalJournalEntryId: row.reversalJournalEntryId,
-				reversalJournalRef: row.reversalJournalEntryId
-					? reversalMap.get(row.reversalJournalEntryId)?.sourceDocumentId === String(row.id) &&
-						reversalMap.get(row.reversalJournalEntryId)?.branchId === invoice.branchId
-						? reversalMap.get(row.reversalJournalEntryId)!.entryNo
-						: null
-					: null,
-				adjustmentDocumentId:
-					documentMap.get(String(row.id))?.originalSalesInvoiceId === row.salesInvoiceId &&
-					documentMap.get(String(row.id))?.branchId === invoice.branchId
-						? documentMap.get(String(row.id))!.id
+				output.push({
+					id: row.id,
+					returnNo: row.returnNo,
+					salesInvoiceId: row.salesInvoiceId,
+					salesInvoiceLineId: row.salesInvoiceLineId,
+					originalReceiptNo: invoiceDocumentNo(invoice),
+					originalSaleReference: invoice.transactionNo,
+					customerName: invoice.customerId ? (customerMap.get(invoice.customerId) ?? null) : null,
+					terminalId: invoice.terminalId,
+					branchId: invoice.branchId,
+					itemName: row.salesInvoiceLineId
+						? lineMap.get(row.salesInvoiceLineId)?.salesInvoiceId === row.salesInvoiceId
+							? lineMap.get(row.salesInvoiceLineId)!.description
+							: "Returned item"
+						: "Returned item",
+					quantitySold: toQuantity(row.quantitySold),
+					quantityReturned: toQuantity(row.quantityReturned),
+					eligibleQuantity: toQuantity(eligibleQuantity),
+					itemCondition: row.itemCondition,
+					restock: row.restock,
+					returnReason: stripRejectedPrefix(row.reason),
+					returnAmount: toMoney(row.returnAmount),
+					outputVatAmount: toMoney(row.outputVatAmount),
+					linkedRefundId: row.linkedRefundId,
+					linkedRefundRef: row.linkedRefundId
+						? refundMap.get(row.linkedRefundId)?.salesInvoiceId === row.salesInvoiceId
+							? refundMap.get(row.linkedRefundId)!.refundNo
+							: null
 						: null,
-				adjustmentDocumentNo:
-					documentMap.get(String(row.id))?.originalSalesInvoiceId === row.salesInvoiceId &&
-					documentMap.get(String(row.id))?.branchId === invoice.branchId
-						? documentMap.get(String(row.id))!.documentNo
+					creditMemoRef: row.creditMemoRef,
+					requestedById: row.processedById,
+					approvedById: row.approvedById,
+					approvalStatus,
+					postingStatus: approvalStatus === "posted" ? "posted" : "unposted",
+					reversalJournalEntryId: row.reversalJournalEntryId,
+					reversalJournalRef: row.reversalJournalEntryId
+						? reversalMap.get(row.reversalJournalEntryId)?.sourceDocumentId === String(row.id) &&
+							reversalMap.get(row.reversalJournalEntryId)?.branchId === invoice.branchId
+							? reversalMap.get(row.reversalJournalEntryId)!.entryNo
+							: null
 						: null,
-				originalNetAmount: toMoney(invoice.netAmount),
-				returnableAmount: toMoney(returnableAmount),
-				notes: row.notes,
-				createdAt: toTimestamp(row.createdAt),
-				returnedAt: toTimestamp(row.returnedAt),
+					adjustmentDocumentId:
+						documentMap.get(String(row.id))?.originalSalesInvoiceId === row.salesInvoiceId &&
+						documentMap.get(String(row.id))?.branchId === invoice.branchId
+							? documentMap.get(String(row.id))!.id
+							: null,
+					adjustmentDocumentNo:
+						documentMap.get(String(row.id))?.originalSalesInvoiceId === row.salesInvoiceId &&
+						documentMap.get(String(row.id))?.branchId === invoice.branchId
+							? documentMap.get(String(row.id))!.documentNo
+							: null,
+					originalNetAmount: toMoney(invoice.netAmount),
+					returnableAmount: toMoney(returnableAmount),
+					notes: row.notes,
+					createdAt: toTimestamp(row.createdAt),
+					returnedAt: toTimestamp(row.returnedAt),
+				})
+			} catch (error) {
+				const kind = error instanceof Error ? error.name : "Error"
+				console.warn(`[sales-returns] skipped return ${row.id} (${kind})`)
 			}
-		})
+		}
+		return output
 	}
 
 	private async createReturnReversalEntry(

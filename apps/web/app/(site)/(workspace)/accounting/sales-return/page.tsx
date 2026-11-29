@@ -363,7 +363,7 @@ export default function SalesReturnPage() {
 				</div>
 			}
 		>
-			<div className="grid w-full max-w-full min-w-0 grid-cols-1 gap-4">
+			<div className="grid w-full min-w-0 max-w-full grid-cols-1 gap-4">
 				{actionError ? (
 					<p className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
 						{actionError}
@@ -378,7 +378,7 @@ export default function SalesReturnPage() {
 					]}
 				/>
 
-				<div className="bg-card w-full max-w-full min-w-0 overflow-hidden rounded-lg border p-4">
+				<div className="bg-card w-full min-w-0 max-w-full overflow-hidden rounded-lg border p-4">
 					<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
 						<div className="flex w-full gap-2 md:max-w-xl">
 							<Input
@@ -389,8 +389,8 @@ export default function SalesReturnPage() {
 						</div>
 					</div>
 
-					<RecordTableViewport className="mt-4 w-full max-w-full min-w-0">
-						<table className="w-full min-w-7xl text-sm">
+					<RecordTableViewport className="mt-4 w-full min-w-0 max-w-full">
+						<table className="min-w-7xl w-full text-sm">
 							<thead>
 								<tr className="bg-muted/60 border-b text-left">
 									<th className="px-3 py-2 font-semibold">Return Ref</th>
@@ -680,7 +680,13 @@ export default function SalesReturnPage() {
 							<DialogTitle>Sales Return Detail</DialogTitle>
 							<DialogDescription>View the selected sales return record.</DialogDescription>
 						</DialogHeader>
-						{detailQuery.isLoading && !detail ? (
+						{detailQuery.isError ? (
+							<p className="text-destructive mt-2 text-sm">
+								{detailQuery.error instanceof Error
+									? detailQuery.error.message
+									: "This sales return could not be loaded."}
+							</p>
+						) : detailQuery.isLoading && !detail ? (
 							<p className="text-muted-foreground mt-2 text-sm">Loading detail...</p>
 						) : null}
 						{detail ? (
