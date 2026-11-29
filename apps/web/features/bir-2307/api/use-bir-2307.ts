@@ -34,6 +34,8 @@ export function useBir2307List(direction: Bir2307Direction) {
 		...options,
 		queryKey: [...options.queryKey, identity.actorId, identity.workspace?.companyId],
 		enabled: identity.enabled,
+		retry: false,
+		refetchOnWindowFocus: false,
 	})
 }
 
@@ -47,6 +49,8 @@ export function useBir2307Detail(direction: Bir2307Direction, id: number | null,
 		...options,
 		queryKey: [...options.queryKey, identity.actorId, identity.workspace?.companyId],
 		enabled: identity.enabled && enabled && id !== null,
+		retry: false,
+		refetchOnWindowFocus: false,
 	})
 }
 
@@ -57,6 +61,8 @@ export function useBir2307Sources(input: V1Inputs["birForms"]["ewtSources"], ena
 		...options,
 		queryKey: [...options.queryKey, identity.actorId, identity.workspace?.companyId],
 		enabled: identity.enabled && enabled,
+		retry: false,
+		refetchOnWindowFocus: false,
 	})
 }
 
@@ -67,6 +73,8 @@ export function useBir2307Autofill(input: V1Inputs["birForms"]["ewtAutofill"], e
 		...options,
 		queryKey: [...options.queryKey, identity.actorId, identity.workspace?.companyId],
 		enabled: identity.enabled && enabled,
+		retry: false,
+		refetchOnWindowFocus: false,
 	})
 }
 
@@ -77,6 +85,8 @@ export function useBir2307BookLines(input: V1Inputs["birForms"]["ewtBookLines"],
 		...options,
 		queryKey: [...options.queryKey, identity.actorId, identity.workspace?.companyId],
 		enabled: identity.enabled && enabled,
+		retry: false,
+		refetchOnWindowFocus: false,
 	})
 }
 

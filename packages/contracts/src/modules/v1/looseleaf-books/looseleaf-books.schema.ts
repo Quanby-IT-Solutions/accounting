@@ -65,6 +65,7 @@ export const LooseleafSourceDocumentSchema = z.object({
 	vatRate: z.string(),
 	vatExclusiveAmount: z.string(),
 	vatAmount: z.string(),
+	withholdingAmount: z.string().nullable().optional(),
 	vatableAmount: z.string(),
 	taxExemptAmount: z.string(),
 	zeroRatedAmount: z.string(),

@@ -54,6 +54,102 @@ function money(value: number) {
 	)
 }
 
+function signedCents(value: string) {
+	const parsed = Number(value)
+	if (!Number.isFinite(parsed)) return 0n
+	return BigInt(Math.trunc(Math.round((parsed + Number.EPSILON) * 100)))
+}
+
+function centsText(value: bigint) {
+	const sign = value < 0n ? "-" : ""
+	const absolute = value < 0n ? -value : value
+	return `${sign}${absolute / 100n}.${String(absolute % 100n).padStart(2, "0")}`
+}
+
+/** Statutory VAT-inclusive split. Recorded net + tax is kept when it equals the inclusive total. */
+export function purchaseVatSplit(input: {
+	inclusive: string
+	taxTreatment: LooseleafTaxTreatment
+	recordedNet?: string | null
+	recordedTax?: string | null
+	recordedTotal?: string | null
+}) {
+	const inclusive = signedCents(input.inclusive)
+	const sign = inclusive < 0n ? -1n : 1n
+	const absolute = inclusive < 0n ? -inclusive : inclusive
+	const recordedNet =
+		input.recordedNet === null || input.recordedNet === undefined
+			? null
+			: signedCents(input.recordedNet)
+	const recordedTax =
+		input.recordedTax === null || input.recordedTax === undefined
+			? null
+			: signedCents(input.recordedTax)
+	const recordedTotal =
+		input.recordedTotal === null || input.recordedTotal === undefined
+			? null
+			: signedCents(input.recordedTotal)
+	const recordedNetAbs = recordedNet === null ? null : recordedNet < 0n ? -recordedNet : recordedNet
+	const recordedTaxAbs = recordedTax === null ? null : recordedTax < 0n ? -recordedTax : recordedTax
+	const recordedTotalAbs =
+		recordedTotal === null ? null : recordedTotal < 0n ? -recordedTotal : recordedTotal
+	if (
+		recordedNetAbs !== null &&
+		recordedTaxAbs !== null &&
+		recordedTotalAbs !== null &&
+		recordedNetAbs + recordedTaxAbs === recordedTotalAbs &&
+		recordedTotalAbs === absolute
+	) {
+		return {
+			grossAmount: centsText(inclusive),
+			vatExclusiveAmount: centsText(recordedNetAbs * sign),
+			vatAmount: centsText(recordedTaxAbs * sign),
+		}
+	}
+	if (input.taxTreatment === "vatable") {
+		const net = (absolute * 100n + 56n) / 112n
+		return {
+			grossAmount: centsText(inclusive),
+			vatExclusiveAmount: centsText(net * sign),
+			vatAmount: centsText((absolute - net) * sign),
+		}
+	}
+	return {
+		grossAmount: centsText(inclusive),
+		vatExclusiveAmount: centsText(inclusive),
+		vatAmount: centsText(0n),
+	}
+}
+
+export type PurchaseBookInvoice = {
+	id: number
+	postingStatus: string
+	purchaseOrderId: number | null
+}
+
+/** Posted and reversed AP bills enter the book. A PO is represented by its bill, never beside it. */
+export function purchaseBookInclusions(input: {
+	representedInvoiceIds: readonly number[]
+	invoices: readonly PurchaseBookInvoice[]
+	purchaseOrders: readonly { id: number; status: string }[]
+}) {
+	const represented = new Set(input.representedInvoiceIds)
+	const eligible = input.invoices.filter(
+		invoice => invoice.postingStatus === "posted" || invoice.postingStatus === "reversed"
+	)
+	const missingInvoices = eligible.filter(invoice => !represented.has(invoice.id))
+	const billedPurchaseOrderIds = new Set(
+		eligible.flatMap(invoice => (invoice.purchaseOrderId ? [invoice.purchaseOrderId] : []))
+	)
+	return {
+		missingInvoices,
+		// These orders are already represented by a posted or reversed AP bill and must not be added again.
+		purchaseOrdersCoveredByBills: input.purchaseOrders.filter(order =>
+			billedPurchaseOrderIds.has(order.id)
+		),
+	}
+}
+
 export function projectLooseleafDocument(document: LooseleafProjectionInput): LooseleafProjection {
 	const grossAmount = asFiniteNumber(document.grossAmount)
 	const vatRate = Math.max(0, asFiniteNumber(document.vatRate))
@@ -175,6 +271,10 @@ export const LOOSELEAF_BOOK_DEFINITIONS: Record<LooseleafBookKind, LooseleafBook
 			{ key: "purchaseOrderNo", label: "PO NO." },
 			{ key: "purchaseOrderReferenceNo", label: "PO REFERENCE NO." },
 			{ key: "description", label: "DESCRIPTION" },
+			{ key: "grossAmount", label: "VAT-INCLUSIVE GROSS", format: "currency" },
+			{ key: "vatExclusiveAmount", label: "NET OF VAT", format: "currency" },
+			{ key: "vatAmount", label: "INPUT VAT", format: "currency" },
+			{ key: "withholdingAmount", label: "WITHHOLDING", format: "currency" },
 			{ key: "vatableAmount", label: "VATABLE PURCHASES", format: "currency" },
 			{ key: "taxExemptAmount", label: "VAT EXEMPT PURCHASES", format: "currency" },
 		],

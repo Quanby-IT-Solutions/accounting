@@ -267,12 +267,22 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 			bookChangesPending)
 	const records = useMemo(
 		() =>
-			(list.data ?? []).filter(
-				record =>
-					record.companyId === identity?.companyId &&
-					record.formType === "2307" &&
-					record.formData.direction === direction
-			),
+			(list.data ?? []).flatMap(record => {
+				try {
+					if (
+						record.companyId !== identity?.companyId ||
+						record.formType !== "2307" ||
+						record.formData.direction !== direction
+					)
+						return []
+					return [record]
+				} catch (error) {
+					console.warn(
+						`[2307] skipped certificate ${record?.id ?? "unknown"} (${error instanceof Error ? error.name : "Error"})`
+					)
+					return []
+				}
+			}),
 		[list.data, identity?.companyId, direction]
 	)
 	const filtered = records.filter(
@@ -1271,7 +1281,7 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 					</p>
 				))}
 			{prepared ? (
-				<p className="text-muted-foreground text-xs break-words">
+				<p className="text-muted-foreground break-words text-xs">
 					{sourceIds.length
 						? `Linked source references: ${sourceReferences.join(", ") || sourceIds.map(id => `ID ${id}`).join(", ")}`
 						: "Manual certificate — amounts and party details require your supporting evidence."}
@@ -1449,10 +1459,10 @@ function ScopedBir2307Workspace({ direction }: { direction: Bir2307Direction }) 
 							{!filtered.length ? (
 								<tr>
 									<td colSpan={6} className="text-muted-foreground p-8 text-center">
-										{list.isPending
-											? "Loading certificates…"
-											: list.isError
-												? "Reload the certificate list to try again."
+										{list.isError
+											? "Certificates could not be loaded."
+											: list.isPending
+												? "Loading certificates…"
 												: "No certificates match these filters."}
 									</td>
 								</tr>

@@ -184,7 +184,10 @@ function displayValue(
 	format: "date" | "currency" | "text" = "text"
 ) {
 	const value = record[key as keyof LooseleafSourceDocument]
-	if (format === "currency") return currency(value as string)
+	if (format === "currency") {
+		if (value === null || value === undefined || value === "") return "—"
+		return currency(String(value))
+	}
 	if (format === "date") return dateLabel(String(value))
 	if (key === "documentType") return value === "sale" ? "Sale" : "Purchase"
 	if (key === "taxTreatment") return taxLabel(String(value))
@@ -487,7 +490,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 
 					<div
 						ref={tableShellRef}
-						className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs"
+						className="bg-background shadow-xs min-w-0 overflow-hidden rounded-lg border"
 					>
 						<div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2">
 							<p className="text-muted-foreground text-xs">Scroll to view all book columns</p>
@@ -516,14 +519,14 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 									{tableLayout.columns.map(column => (
 										<TableHead
 											key={column.key}
-											className={`px-4 py-3 align-top text-xs font-semibold tracking-wide [overflow-wrap:anywhere] whitespace-normal text-slate-500 uppercase dark:text-slate-400 ${
+											className={`whitespace-normal px-4 py-3 align-top text-xs font-semibold uppercase tracking-wide text-slate-500 [overflow-wrap:anywhere] dark:text-slate-400 ${
 												column.format === "currency" ? "text-right" : ""
 											} ${column.key === "documentDate" ? "dark:bg-muted sticky left-0 z-10 bg-gray-50" : column.key === "partyTin" ? "dark:bg-muted sticky left-32 z-10 bg-gray-50" : ""}`}
 										>
 											{column.label}
 										</TableHead>
 									))}
-									<TableHead className="px-4 py-3 text-right align-top text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+									<TableHead className="px-4 py-3 text-right align-top text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 										Actions
 									</TableHead>
 								</TableRow>
@@ -546,10 +549,10 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 													key={column.key}
 													className={`px-3 py-3 align-top ${
 														column.format === "currency"
-															? "text-right font-medium whitespace-nowrap tabular-nums"
+															? "whitespace-nowrap text-right font-medium tabular-nums"
 															: column.format === "date"
 																? "whitespace-nowrap"
-																: "[overflow-wrap:anywhere] whitespace-normal"
+																: "whitespace-normal [overflow-wrap:anywhere]"
 													} ${column.key === "documentDate" ? "bg-background sticky left-0 z-10" : column.key === "partyTin" ? "bg-background sticky left-32 z-10" : ""}`}
 												>
 													{column.key === "debitAccounts" || column.key === "creditAccounts" ? (
@@ -561,8 +564,8 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 														<span
 															className={
 																column.format === "currency" || column.format === "date"
-																	? "block [overflow-wrap:normal] whitespace-nowrap"
-																	: "block max-w-full min-w-0 [overflow-wrap:anywhere] whitespace-normal"
+																	? "block whitespace-nowrap [overflow-wrap:normal]"
+																	: "block min-w-0 max-w-full whitespace-normal [overflow-wrap:anywhere]"
 															}
 														>
 															{supportsInvoicePreview &&
@@ -576,7 +579,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 																	type="button"
 																	onClick={() => setSelected(record)}
 																	aria-label={`View invoice ${record.invoiceNo ?? record.referenceNo}`}
-																	className="text-primary focus-visible:outline-ring rounded-sm font-medium underline decoration-current/40 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-4"
+																	className="text-primary focus-visible:outline-ring decoration-current/40 rounded-sm font-medium underline underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-4"
 																>
 																	{displayValue(record, column.key, column.format)}
 																</button>
@@ -872,7 +875,7 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 											key={label}
 											className={`bg-muted/30 min-w-0 rounded-lg border p-3 ${label === "Description" ? "sm:col-span-2" : ""}`}
 										>
-											<dt className="text-muted-foreground text-[11px] font-semibold tracking-wide uppercase">
+											<dt className="text-muted-foreground text-[11px] font-semibold uppercase tracking-wide">
 												{label}
 											</dt>
 											<dd className="mt-1 text-sm [overflow-wrap:anywhere]">{value}</dd>

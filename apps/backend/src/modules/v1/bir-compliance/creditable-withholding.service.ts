@@ -151,7 +151,7 @@ export class CreditableWithholdingService {
 				 AND j.source_module='sales-invoice' AND j.source_document_type='sales_invoice' AND j.source_document_id=i.id::text
 				 AND j.branch_id IS NOT DISTINCT FROM i.branch_id AND j.currency_code='PHP'
 				 AND (j.customer_id IS NULL OR j.customer_id=i.customer_id)
-				JOIN looseleaf_source_documents b ON b.company_id=i.company_id AND b.canonical_journal_entry_id=j.id
+				LEFT JOIN looseleaf_source_documents b ON b.company_id=i.company_id AND b.canonical_journal_entry_id=j.id
 				 AND b.branch_id IS NOT DISTINCT FROM i.branch_id AND b.journal_kind='sales_book' AND b.source_module='sales-invoice'
 				 AND b.source_record_id=i.id::text AND b.posting_status='posted' AND b.reversal_of_id IS NULL
 				 AND b.document_date=i.transaction_date AND b.gross_amount=i.net_amount
@@ -167,17 +167,18 @@ export class CreditableWithholdingService {
 				 AND detail.gross=i.net_amount AND detail.base>0 AND posted.debit=posted.credit AND posted.debit=i.net_amount AND posted.debit>0
 				 AND i.transaction_date>=(${period.start}::date::timestamp-interval '8 hours') AND i.transaction_date<((${period.end}::date+1)::timestamp-interval '8 hours')
 				 AND j.reversed_entry_id IS NULL AND NOT EXISTS (SELECT 1 FROM gl_journal_entries r WHERE r.company_id=${companyId} AND r.reversed_entry_id=j.id AND r.status='Posted')
+				 AND NOT EXISTS (SELECT 1 FROM looseleaf_source_documents bad WHERE bad.company_id=i.company_id AND bad.journal_kind='sales_book' AND bad.source_module='sales-invoice' AND bad.source_record_id=i.id::text AND bad.id IS DISTINCT FROM b.id)
 				ORDER BY i.transaction_date,i.id`)
 				: await db.execute(sql`
 				SELECT i.id, i.invoice_no AS reference, to_char(i.invoice_date + interval '8 hours','YYYY-MM-DD') AS date,
 				 i.supplier_id AS "partyId", COALESCE(NULLIF(b.party_name,''),s.name,'') AS "partyName", COALESCE(NULLIF(b.party_tin,''),s.tin,'') AS "partyTin", COALESCE(NULLIF(b.party_address,''),s.address,'') AS "partyAddress",
-				 i.gross_amount::text AS "incomeAmount", NULL::text AS "withholdingAmount"
+				 (CASE WHEN i.gross_amount + i.tax_amount = i.total_amount THEN i.gross_amount WHEN i.tax_amount > 0 THEN round(i.total_amount / 1.12, 2) ELSE i.total_amount END)::text AS "incomeAmount", NULL::text AS "withholdingAmount"
 				FROM purchase_invoice i
 				JOIN gl_journal_entries j ON j.id=i.journal_entry_id AND j.company_id=${companyId} AND j.status='Posted'
 				 AND j.source_module='accounts-payable' AND j.source_document_type='ap_supplier_invoice' AND j.source_document_id=i.id::text
 				 AND j.branch_id IS NOT DISTINCT FROM i.branch_id AND j.currency_code='PHP'
 				 AND (j.supplier_id IS NULL OR j.supplier_id=i.supplier_id)
-				JOIN looseleaf_source_documents b ON b.company_id=i.company_id AND b.canonical_journal_entry_id=j.id
+				LEFT JOIN looseleaf_source_documents b ON b.company_id=i.company_id AND b.canonical_journal_entry_id=j.id
 				 AND b.branch_id IS NOT DISTINCT FROM i.branch_id AND b.journal_kind='purchases_book' AND b.source_module='accounts-payable'
 				 AND b.source_record_id=i.id::text AND b.posting_status='posted' AND b.reversal_of_id IS NULL
 				 AND b.document_date=i.invoice_date AND b.gross_amount=i.total_amount
@@ -190,6 +191,7 @@ export class CreditableWithholdingService {
 				 AND posted.debit=posted.credit AND posted.debit=i.total_amount AND posted.debit>0
 				 AND i.reversal_journal_entry_id IS NULL AND i.invoice_date>=(${period.start}::date::timestamp-interval '8 hours') AND i.invoice_date<((${period.end}::date+1)::timestamp-interval '8 hours')
 				 AND j.reversed_entry_id IS NULL AND NOT EXISTS (SELECT 1 FROM gl_journal_entries r WHERE r.company_id=${companyId} AND r.reversed_entry_id=j.id AND r.status='Posted')
+				 AND NOT EXISTS (SELECT 1 FROM looseleaf_source_documents bad WHERE bad.company_id=i.company_id AND bad.journal_kind='purchases_book' AND bad.source_module='accounts-payable' AND bad.source_record_id=i.id::text AND bad.id IS DISTINCT FROM b.id)
 				ORDER BY i.invoice_date,i.id`)
 		return resultRows<CwtSource>(result)
 	}
