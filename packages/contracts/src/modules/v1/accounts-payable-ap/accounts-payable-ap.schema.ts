@@ -93,6 +93,8 @@ export const CreateApPurchaseOrderSchema = z.object({
 	attachmentSize: z.number().int().nonnegative().optional(),
 	notes: z.string().optional(),
 	lines: z.array(CreateApLineSchema).min(1),
+	inputVatAccountId: z.number().int().positive().optional(),
+	saveInputVatAccount: z.boolean().optional(),
 	createdById: z.string().optional(),
 })
 
@@ -189,6 +191,8 @@ export const CreateApSupplierInvoiceSchema = z
 		attachmentSize: z.number().int().nonnegative().optional(),
 		notes: z.string().optional(),
 		createdById: z.string().optional(),
+		inputVatAccountId: z.number().int().positive().optional(),
+		saveInputVatAccount: z.boolean().optional(),
 		cashDisbursement: ApCashDisbursementSchema.optional(),
 	})
 	.superRefine((input, context) => {
@@ -263,6 +267,22 @@ export const DisputeSupplierInvoiceSchema = z.object({
 export const PostSupplierInvoiceSchema = z.object({
 	id: z.number().int().positive(),
 	actorById: z.string().optional(),
+	inputVatAccountId: z.number().int().positive().optional(),
+	saveInputVatAccount: z.boolean().optional(),
+})
+
+export const ApPostingAccountSchema = z.object({
+	id: z.number().int().positive(),
+	accountCode: z.string(),
+	accountName: z.string(),
+	accountType: z.string(),
+})
+
+export const ApPostingAccountsSchema = z.object({
+	accounts: z.array(ApPostingAccountSchema),
+	inputVatAccountId: z.number().int().positive().nullable(),
+	expenseAccountId: z.number().int().positive().nullable(),
+	apControlAccountId: z.number().int().positive().nullable(),
 })
 
 export const CancelSupplierInvoiceSchema = z.object({

@@ -38,6 +38,7 @@ import { authClient } from "@/services/better-auth/auth-client"
 import { FinanceSummaryStrip } from "@/features/accounting-fmis/components/finance-summary-strip"
 import { SourceDocumentToolbar } from "@/features/accounting-fmis/components/source-document-toolbar"
 import {
+	useApPostingAccountsQuery,
 	useApproveApSupplierInvoiceMutation,
 	useApPurchaseOrderQuery,
 	useApPurchaseOrdersQuery,
@@ -55,6 +56,11 @@ import {
 	validatePaymentProofFile,
 } from "@/features/accounts-payable/lib/payment-proof-attachment"
 import { normalizePurchaseInvoiceOcr } from "@/features/accounts-payable/lib/purchase-invoice-ocr"
+import {
+	purchaseLineAmounts,
+	suggestedVat,
+	type PurchaseVatTreatment,
+} from "@/features/accounts-payable/lib/purchase-vat"
 import {
 	createSupplierInvoiceAttachmentUploader,
 	validateSupplierInvoiceFile,
@@ -133,6 +139,8 @@ type InvoiceLineForm = {
 	quantity: string
 	unitCost: string
 	taxAmount: string
+	vatTreatment: PurchaseVatTreatment
+	vatOverridden: boolean
 }
 type InvForm = {
 	historicalRecord: boolean
@@ -163,6 +171,8 @@ const EMPTY_INV: InvForm = {
 			quantity: "1",
 			unitCost: "",
 			taxAmount: "0.00",
+			vatTreatment: "vatable",
+			vatOverridden: false,
 		},
 	],
 	notes: "",
@@ -212,6 +222,9 @@ export default function PurchaseDocumentsWorkspace({
 	)
 	const [formError, setFormError] = useState<string | null>(null)
 	const [invForm, setInvForm] = useState<InvForm>(EMPTY_INV)
+	const [inputVatAccountId, setInputVatAccountId] = useState("")
+	const [saveInputVatAccount, setSaveInputVatAccount] = useState(true)
+	const postingAccountsQuery = useApPostingAccountsQuery()
 	const [ewtLateDataAcknowledged, setEwtLateDataAcknowledged] = useState(false)
 	const isHistoricalInvoice = !isPurchaseOrder && invForm.historicalRecord
 	const [paymentMethod, setPaymentMethod] = useState<
@@ -422,15 +435,17 @@ export default function PurchaseDocumentsWorkspace({
 			current.supplierId ? current : { ...current, supplierId: String(matched.id) }
 		)
 	}, [suppliersQuery.data, ocrSupplier])
-	const invoiceSubtotal = invForm.lines.reduce(
-		(sum, line) => sum + parseNumeric(line.quantity) * parseNumeric(line.unitCost),
-		0
+	const invoiceAmounts = invForm.lines.map(line =>
+		purchaseLineAmounts(
+			parseNumeric(line.quantity),
+			parseNumeric(line.unitCost),
+			parseNumeric(line.taxAmount),
+			line.vatTreatment
+		)
 	)
-	const invoiceTaxAmount = invForm.lines.reduce(
-		(sum, line) => sum + parseNumeric(line.taxAmount),
-		0
-	)
-	const invoiceTotal = invoiceSubtotal + invoiceTaxAmount
+	const invoiceSubtotal = invoiceAmounts.reduce((sum, line) => sum + line.net, 0)
+	const invoiceTaxAmount = invoiceAmounts.reduce((sum, line) => sum + line.tax, 0)
+	const invoiceTotal = invoiceAmounts.reduce((sum, line) => sum + line.total, 0)
 	const ocrTotalsMismatch = Boolean(
 		ocrSourceAmounts &&
 		(invoiceOcrAmountMismatch(invoiceTotal, ocrSourceAmounts.total) ||
@@ -482,10 +497,42 @@ export default function PurchaseDocumentsWorkspace({
 		setPaymentProofFile(file ?? null)
 	}
 
-	function updateInvoiceLine(id: string, field: keyof Omit<InvoiceLineForm, "id">, value: string) {
+	function lineWithVat(line: InvoiceLineForm, patch: Partial<InvoiceLineForm>): InvoiceLineForm {
+		const next = { ...line, ...patch }
+		const quantity = parseNumeric(next.quantity)
+		const unitCost = parseNumeric(next.unitCost)
+		if (patch.vatTreatment && patch.vatTreatment !== "vatable")
+			return { ...next, taxAmount: "0.00", vatOverridden: false }
+		if (next.vatOverridden || next.vatTreatment !== "vatable") return next
+		if (!next.unitCost.trim()) return { ...next, taxAmount: "" }
+		return {
+			...next,
+			taxAmount: suggestedVat(quantity, unitCost, next.vatTreatment).toFixed(2),
+		}
+	}
+
+	function updateInvoiceLine(
+		id: string,
+		field: "description" | "atc" | "quantity" | "unitCost" | "taxAmount",
+		value: string
+	) {
 		setInvForm(current => ({
 			...current,
-			lines: current.lines.map(line => (line.id === id ? { ...line, [field]: value } : line)),
+			lines: current.lines.map(line => {
+				if (line.id !== id) return line
+				if (field === "taxAmount")
+					return lineWithVat(line, { taxAmount: value, vatOverridden: true })
+				return lineWithVat(line, { [field]: value })
+			}),
+		}))
+	}
+
+	function updateVatTreatment(id: string, treatment: PurchaseVatTreatment) {
+		setInvForm(current => ({
+			...current,
+			lines: current.lines.map(line =>
+				line.id === id ? lineWithVat(line, { vatTreatment: treatment, vatOverridden: false }) : line
+			),
 		}))
 	}
 
@@ -501,6 +548,8 @@ export default function PurchaseDocumentsWorkspace({
 					quantity: "1",
 					unitCost: "",
 					taxAmount: "0.00",
+					vatTreatment: "vatable",
+					vatOverridden: false,
 				},
 			],
 		}))
@@ -566,13 +615,31 @@ export default function PurchaseDocumentsWorkspace({
 			return
 		}
 		if (
-			invForm.lines.some(
-				line =>
+			invForm.lines.some(line => {
+				const inclusive = parseNumeric(line.quantity) * parseNumeric(line.unitCost)
+				const vat = parseNumeric(line.taxAmount)
+				return (
 					line.taxAmount.trim() &&
-					(!Number.isFinite(Number(line.taxAmount)) || Number(line.taxAmount) < 0)
-			)
+					(!Number.isFinite(Number(line.taxAmount)) || vat < 0 || vat - inclusive > 0.001)
+				)
+			})
 		) {
-			setFormError("Enter a valid tax amount for each invoice item.")
+			setFormError("Enter a VAT amount from 0 up to the VAT-inclusive line amount for each item.")
+			return
+		}
+		const enteredVat = invForm.lines.some(
+			line => line.vatTreatment === "vatable" && parseNumeric(line.taxAmount) > 0
+		)
+		if (enteredVat && postingAccountsQuery.isLoading) {
+			setFormError("Wait for the Input VAT accounts to load before saving.")
+			return
+		}
+		if (
+			enteredVat &&
+			postingAccountsQuery.data?.inputVatAccountId === null &&
+			!inputVatAccountId.trim()
+		) {
+			setFormError("Choose the Input VAT account for this company before saving.")
 			return
 		}
 		if (invForm.lines.some(line => !line.description.trim())) {
@@ -603,18 +670,34 @@ export default function PurchaseDocumentsWorkspace({
 							attachmentSize: attachment.size,
 						}
 					: {}),
-				lines: invForm.lines.map(line => ({
-					description: line.description.trim(),
-					atc: line.atc?.trim() || undefined,
-					quantity: parseNumeric(line.quantity),
-					unitCost: parseNumeric(line.unitCost),
-					taxAmount: parseNumeric(line.taxAmount),
-				})),
+				lines: invForm.lines.map(line => {
+					const amounts = purchaseLineAmounts(
+						parseNumeric(line.quantity),
+						parseNumeric(line.unitCost),
+						parseNumeric(line.taxAmount),
+						line.vatTreatment
+					)
+					return {
+						description: line.description.trim(),
+						atc: line.atc?.trim() || undefined,
+						quantity: parseNumeric(line.quantity),
+						unitCost: amounts.unitCost,
+						taxAmount: amounts.tax,
+					}
+				}),
 				notes: invForm.notes.trim() || undefined,
 			}
+			const postingChoice =
+				inputVatAccountId.trim().length > 0
+					? {
+							inputVatAccountId: Number(inputVatAccountId),
+							saveInputVatAccount,
+						}
+					: {}
 			if (isPurchaseOrder) {
 				await createPo.mutateAsync({
 					...sourceInput,
+					...postingChoice,
 					referenceNo: invForm.invoiceNo.trim() || undefined,
 					poDate: invForm.invoiceDate || undefined,
 				})
@@ -625,6 +708,7 @@ export default function PurchaseDocumentsWorkspace({
 						: null
 				await createInvoice.mutateAsync({
 					...sourceInput,
+					...postingChoice,
 					historicalRecord: isHistoricalInvoice,
 					historicalBuyerVatRegistrationType: isHistoricalInvoice
 						? invForm.historicalBuyerVatRegistrationType || undefined
@@ -708,8 +792,8 @@ export default function PurchaseDocumentsWorkspace({
 			extracted.supplierName,
 			extracted.supplierTin
 		)
-		setInvForm(prev => {
-			const base = keepCurrent
+		setInvForm((prev): InvForm => {
+			const base: InvForm = keepCurrent
 				? prev
 				: {
 						...EMPTY_INV,
@@ -717,10 +801,36 @@ export default function PurchaseDocumentsWorkspace({
 						invoiceNo: "",
 						invoiceDate: "",
 						lines: [
-							{ id: "line-1", description: "", atc: "", quantity: "", unitCost: "", taxAmount: "" },
+							{
+								id: "line-1",
+								description: "",
+								atc: "",
+								quantity: "",
+								unitCost: "",
+								taxAmount: "",
+								vatTreatment: "vatable",
+								vatOverridden: false,
+							},
 						],
 						notes: "",
 					}
+			const lines: InvoiceLineForm[] = extracted.lines.length
+				? extracted.lines.map(line =>
+						lineWithVat(
+							{
+								id: line.id,
+								description: line.description,
+								atc: "",
+								quantity: line.quantity,
+								unitCost: line.unitCost,
+								taxAmount: line.taxAmount,
+								vatTreatment: "vatable",
+								vatOverridden: line.taxAmount.trim().length > 0,
+							},
+							{}
+						)
+					)
+				: base.lines
 			return {
 				...base,
 				purchaseOrderId: "",
@@ -732,9 +842,7 @@ export default function PurchaseDocumentsWorkspace({
 						: base.supplierId,
 				invoiceNo: extracted.invoiceNo || base.invoiceNo,
 				invoiceDate: extracted.invoiceDate || base.invoiceDate,
-				lines: extracted.lines.length
-					? extracted.lines.map(line => ({ ...line, atc: "" }))
-					: base.lines,
+				lines,
 				notes: [
 					base.notes,
 					`Source document: ${result.sourceFile.name}`,
@@ -856,7 +964,14 @@ export default function PurchaseDocumentsWorkspace({
 		if (!viewInvoice) return
 		try {
 			setHistoryError(null)
-			setViewInvoice(await postInvoice.mutateAsync({ id: viewInvoice.id }))
+			setViewInvoice(
+				await postInvoice.mutateAsync({
+					id: viewInvoice.id,
+					...(inputVatAccountId.trim()
+						? { inputVatAccountId: Number(inputVatAccountId), saveInputVatAccount }
+						: {}),
+				})
+			)
 		} catch (error) {
 			setHistoryError(
 				error instanceof Error ? error.message : "Unable to post this historical invoice."
@@ -981,7 +1096,7 @@ export default function PurchaseDocumentsWorkspace({
 						{activeTab === "purchase-orders" ? (
 							<div className="min-w-0 space-y-5">
 								<RecordTableViewport>
-									<table className="w-full min-w-5xl text-sm">
+									<table className="min-w-5xl w-full text-sm">
 										<thead>
 											<tr className="bg-muted/60 border-b text-left">
 												<th className="px-3 py-2 font-semibold">PO No.</th>
@@ -1099,7 +1214,7 @@ export default function PurchaseDocumentsWorkspace({
 										</div>
 									</Alert>
 								) : null}
-								<div className="bg-background min-w-0 overflow-hidden rounded-lg border shadow-xs">
+								<div className="bg-background shadow-xs min-w-0 overflow-hidden rounded-lg border">
 									<RecordTableViewport
 										label="Purchase invoices"
 										sizing="natural"
@@ -1113,22 +1228,22 @@ export default function PurchaseDocumentsWorkspace({
 											</colgroup>
 											<thead>
 												<tr className="dark:bg-muted/35 border-b bg-gray-50 text-left">
-													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+													<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 														Invoice No.
 													</th>
-													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+													<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 														Supplier
 													</th>
-													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+													<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 														Matched PO
 													</th>
-													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+													<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 														Total / Balance
 													</th>
-													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+													<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 														Payment Status
 													</th>
-													<th className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+													<th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
 														Actions
 													</th>
 												</tr>
@@ -1228,7 +1343,7 @@ export default function PurchaseDocumentsWorkspace({
 						{activeTab === "vouchers" ? (
 							<div className="min-w-0 space-y-5">
 								<RecordTableViewport>
-									<table className="w-full min-w-5xl text-sm">
+									<table className="min-w-5xl w-full text-sm">
 										<thead>
 											<tr className="bg-muted/60 border-b text-left">
 												<th className="px-3 py-2 font-semibold">Voucher No.</th>
@@ -1590,12 +1705,38 @@ export default function PurchaseDocumentsWorkspace({
 											<Select
 												value={invForm.purchaseOrderId || "direct"}
 												disabled={!invForm.supplierId || posQuery.isFetching || posQuery.isLoading}
-												onValueChange={value =>
+												onValueChange={value => {
+													const order =
+														!value || value === "direct"
+															? undefined
+															: eligiblePurchaseOrders.find(item => String(item.id) === value)
 													setInvForm(current => ({
 														...current,
-														purchaseOrderId: !value || value === "direct" ? "" : value,
+														purchaseOrderId: order ? String(order.id) : "",
+														lines: order?.lines.length
+															? order.lines.map(line => {
+																	const quantity = parseNumeric(line.quantity)
+																	const inclusive =
+																		quantity > 0
+																			? parseNumeric(line.lineTotal) / quantity
+																			: parseNumeric(line.unitCost)
+																	return {
+																		id: `po-${line.id}`,
+																		description: line.description,
+																		atc: line.atc ?? "",
+																		quantity: line.quantity,
+																		unitCost: inclusive.toFixed(2),
+																		taxAmount: parseNumeric(line.taxAmount).toFixed(2),
+																		vatTreatment:
+																			parseNumeric(line.taxAmount) > 0
+																				? ("vatable" as const)
+																				: ("exempt" as const),
+																		vatOverridden: true,
+																	}
+																})
+															: current.lines,
 													}))
-												}
+												}}
 											>
 												<SelectTrigger id="purchase-order-reference" className="w-full">
 													<SelectValue>
@@ -1684,6 +1825,105 @@ export default function PurchaseDocumentsWorkspace({
 								</div>
 							</section>
 
+							<section className="bg-card space-y-3 rounded-2xl border p-4">
+								<div className="space-y-1">
+									<h3 className="text-foreground text-sm font-semibold">Input VAT account</h3>
+									<p className="text-muted-foreground text-xs">
+										Used when this purchase has VAT. Asset accounts are listed first. The choice is
+										checked against this company&apos;s active posting accounts.
+									</p>
+								</div>
+								{postingAccountsQuery.isLoading ? (
+									<p role="status" className="text-muted-foreground text-sm">
+										Loading posting accounts…
+									</p>
+								) : postingAccountsQuery.isError ? (
+									<p role="alert" className="text-destructive text-sm">
+										Posting accounts could not be loaded.{" "}
+										<button
+											type="button"
+											className="underline"
+											onClick={() => void postingAccountsQuery.refetch()}
+										>
+											Retry
+										</button>
+									</p>
+								) : (postingAccountsQuery.data?.accounts.length ?? 0) === 0 ? (
+									<p className="text-muted-foreground text-sm">
+										No active posting accounts yet.{" "}
+										<Link href="/accounting/chart-of-accounts" className="underline">
+											Add one in the chart of accounts
+										</Link>
+										.
+									</p>
+								) : postingAccountsQuery.data?.inputVatAccountId !== null &&
+									postingAccountsQuery.data?.inputVatAccountId !== undefined &&
+									!inputVatAccountId ? (
+									<p className="text-foreground text-sm">
+										Company default{" "}
+										{
+											postingAccountsQuery.data.accounts.find(
+												account => account.id === postingAccountsQuery.data?.inputVatAccountId
+											)?.accountCode
+										}{" "}
+										<button
+											type="button"
+											className="text-foreground underline"
+											onClick={() =>
+												setInputVatAccountId(String(postingAccountsQuery.data?.inputVatAccountId))
+											}
+										>
+											Change
+										</button>
+									</p>
+								) : (
+									<div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+										<div className="space-y-2">
+											<Label htmlFor="purchase-input-vat-account">Input VAT account</Label>
+											<Select
+												value={inputVatAccountId || "unset"}
+												onValueChange={value =>
+													setInputVatAccountId(!value || value === "unset" ? "" : value)
+												}
+											>
+												<SelectTrigger id="purchase-input-vat-account" className="w-full">
+													<SelectValue>
+														{postingAccountsQuery.data?.accounts.find(
+															account => String(account.id) === inputVatAccountId
+														)
+															? `${
+																	postingAccountsQuery.data.accounts.find(
+																		account => String(account.id) === inputVatAccountId
+																	)?.accountCode
+																} ${
+																	postingAccountsQuery.data.accounts.find(
+																		account => String(account.id) === inputVatAccountId
+																	)?.accountName
+																}`
+															: "Choose an account"}
+													</SelectValue>
+												</SelectTrigger>
+												<SelectContent>
+													<SelectItem value="unset">Choose an account</SelectItem>
+													{postingAccountsQuery.data?.accounts.map(account => (
+														<SelectItem key={account.id} value={String(account.id)}>
+															{account.accountCode} {account.accountName}
+														</SelectItem>
+													))}
+												</SelectContent>
+											</Select>
+										</div>
+										<label className="text-foreground flex items-center gap-2 pb-2 text-sm">
+											<Checkbox
+												checked={saveInputVatAccount}
+												onCheckedChange={checked => setSaveInputVatAccount(checked === true)}
+											/>
+											Save as the company default
+										</label>
+									</div>
+								)}
+							</section>
+
 							<section className="dark:border-border dark:bg-card overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
 								<div className="dark:border-border flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-4 sm:px-5">
 									<div className="flex items-center gap-3">
@@ -1707,25 +1947,29 @@ export default function PurchaseDocumentsWorkspace({
 								</div>
 								<div className="overflow-x-auto">
 									<div className="min-w-0 px-3 py-4 sm:px-5 xl:min-w-[960px]">
-										<div className="hidden grid-cols-[minmax(220px,1fr)_100px_100px_130px_120px_120px_36px] gap-3 px-1 pb-2 text-[11px] font-semibold tracking-wide text-slate-500 uppercase xl:grid dark:text-slate-400">
+										<div className="hidden grid-cols-[minmax(220px,1fr)_100px_100px_130px_120px_120px_36px] gap-3 px-1 pb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500 xl:grid dark:text-slate-400">
 											<span>Description</span>
 											<span>ATC</span>
 											<span>Qty</span>
 											<span>Unit cost</span>
-											<span>Tax amount</span>
+											<span>VAT amount</span>
 											<span className="text-right">Line total</span>
 											<span />
 										</div>
 										<div className="space-y-3">
 											{invForm.lines.map((line, index) => {
-												const lineTotal =
-													parseNumeric(line.quantity) * parseNumeric(line.unitCost) +
-													parseNumeric(line.taxAmount)
+												const amounts = purchaseLineAmounts(
+													parseNumeric(line.quantity),
+													parseNumeric(line.unitCost),
+													parseNumeric(line.taxAmount),
+													line.vatTreatment
+												)
+												const lineTotal = amounts.inclusive
 												const atcCode = line.atc.trim().toUpperCase()
 												return (
 													<div
 														key={line.id}
-														className="dark:bg-muted/35 grid min-w-0 grid-cols-2 items-end gap-3 rounded-xl border bg-slate-50/80 p-3 xl:grid-cols-[minmax(220px,1fr)_100px_100px_130px_120px_120px_36px] xl:items-center xl:border-0 xl:p-2 [&>div]:min-w-0 [&>div:first-child]:col-span-2 xl:[&>div:first-child]:col-span-1"
+														className="dark:bg-muted/35 grid min-w-0 grid-cols-2 items-end gap-3 rounded-xl border bg-slate-50/80 p-3 xl:grid-cols-[minmax(220px,1fr)_100px_100px_130px_120px_120px_36px] xl:items-center xl:border-0 xl:p-2 [&>div:first-child]:col-span-2 xl:[&>div:first-child]:col-span-1 [&>div]:min-w-0"
 													>
 														<div>
 															<Label
@@ -1818,7 +2062,9 @@ export default function PurchaseDocumentsWorkspace({
 																htmlFor={`purchase-unit-cost-${line.id}`}
 																className="mb-1.5 block text-xs font-medium xl:sr-only"
 															>
-																Unit cost for item {index + 1}
+																{line.vatTreatment === "vatable"
+																	? `VAT-inclusive unit cost for item ${index + 1}`
+																	: `Unit cost for item ${index + 1}`}
 															</Label>
 															<Input
 																id={`purchase-unit-cost-${line.id}`}
@@ -1834,10 +2080,37 @@ export default function PurchaseDocumentsWorkspace({
 														</div>
 														<div>
 															<Label
+																htmlFor={`purchase-vat-treatment-${line.id}`}
+																className="mb-1.5 block text-xs font-medium xl:sr-only"
+															>
+																VAT treatment for item {index + 1}
+															</Label>
+															<Select
+																value={line.vatTreatment}
+																onValueChange={value =>
+																	updateVatTreatment(
+																		line.id,
+																		value === "exempt" || value === "zero_rated" ? value : "vatable"
+																	)
+																}
+															>
+																<SelectTrigger
+																	id={`purchase-vat-treatment-${line.id}`}
+																	className="bg-card mb-2 h-10 w-full"
+																>
+																	<SelectValue />
+																</SelectTrigger>
+																<SelectContent>
+																	<SelectItem value="vatable">VATable</SelectItem>
+																	<SelectItem value="exempt">Exempt</SelectItem>
+																	<SelectItem value="zero_rated">Zero-rated</SelectItem>
+																</SelectContent>
+															</Select>
+															<Label
 																htmlFor={`purchase-tax-${line.id}`}
 																className="mb-1.5 block text-xs font-medium xl:sr-only"
 															>
-																Tax amount for item {index + 1}
+																VAT amount for item {index + 1}
 															</Label>
 															<Input
 																id={`purchase-tax-${line.id}`}
@@ -1845,14 +2118,22 @@ export default function PurchaseDocumentsWorkspace({
 																min="0"
 																step="0.01"
 																value={line.taxAmount}
-																className="dark:bg-card bg-white"
-																placeholder="Review tax"
+																disabled={line.vatTreatment !== "vatable"}
+																className="bg-card"
+																placeholder="0.00"
+																aria-describedby={`purchase-net-${line.id}`}
 																onChange={event =>
 																	updateInvoiceLine(line.id, "taxAmount", event.target.value)
 																}
 															/>
+															<p
+																id={`purchase-net-${line.id}`}
+																className="text-muted-foreground mt-1 text-xs"
+															>
+																Net {formatCurrency(amounts.net)}
+															</p>
 														</div>
-														<div className="dark:text-foreground min-w-0 pr-1 text-right text-sm font-semibold text-slate-800 tabular-nums">
+														<div className="dark:text-foreground min-w-0 pr-1 text-right text-sm font-semibold tabular-nums text-slate-800">
 															{formatCurrency(lineTotal)}
 														</div>
 														<Button
@@ -1881,16 +2162,16 @@ export default function PurchaseDocumentsWorkspace({
 												+ Add line item
 											</Button>
 											<div className="flex items-baseline gap-4">
-												<span className="text-xs font-medium tracking-wide text-slate-500 uppercase dark:text-slate-400">
-													Subtotal
+												<span className="text-muted-foreground text-xs font-medium uppercase tracking-wide">
+													Net
 												</span>
-												<span className="dark:text-foreground text-lg font-bold text-slate-950 tabular-nums">
+												<span className="dark:text-foreground text-lg font-bold tabular-nums text-slate-950">
 													{formatCurrency(invoiceSubtotal)}
 												</span>
 											</div>
 										</div>
 										<div className="mt-3 flex flex-wrap justify-end gap-x-5 gap-y-2 text-sm">
-											<span>Tax: {formatCurrency(invoiceTaxAmount)}</span>
+											<span>VAT: {formatCurrency(invoiceTaxAmount)}</span>
 											<strong>Total: {formatCurrency(invoiceTotal)}</strong>
 										</div>
 									</div>
@@ -2172,7 +2453,7 @@ export default function PurchaseDocumentsWorkspace({
 								</table>
 							</RecordTableViewport>
 							{viewPurchaseOrder.notes ? (
-								<p className="rounded-lg border p-3 whitespace-pre-wrap">
+								<p className="whitespace-pre-wrap rounded-lg border p-3">
 									{viewPurchaseOrder.notes}
 								</p>
 							) : null}
@@ -2221,7 +2502,7 @@ export default function PurchaseDocumentsWorkspace({
 								<div className="dark:bg-card rounded-2xl border bg-white p-5 text-sm shadow-sm">
 									<div className="mb-4 flex items-center justify-between border-b pb-3">
 										<div>
-											<div className="text-xs font-semibold tracking-[0.16em] text-slate-400 uppercase">
+											<div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
 												Invoice summary
 											</div>
 											<div className="dark:text-foreground mt-1 text-sm font-semibold text-slate-900">
@@ -2234,7 +2515,7 @@ export default function PurchaseDocumentsWorkspace({
 											{paymentStatus(viewInvoice)}
 										</span>
 									</div>
-									<div className="grid min-w-0 gap-x-5 gap-y-4 wrap-anywhere sm:grid-cols-2">
+									<div className="wrap-anywhere grid min-w-0 gap-x-5 gap-y-4 sm:grid-cols-2">
 										{[
 											[
 												"Supplier",
@@ -2272,7 +2553,7 @@ export default function PurchaseDocumentsWorkspace({
 									{viewInvoice.lines.map(line => (
 										<div
 											key={line.id}
-											className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-3 border-b px-4 py-3 text-sm wrap-anywhere last:border-0"
+											className="wrap-anywhere grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-3 border-b px-4 py-3 text-sm last:border-0"
 										>
 											<div>
 												<div className="font-medium">{line.description}</div>
@@ -2372,13 +2653,45 @@ export default function PurchaseDocumentsWorkspace({
 												</Button>
 											</>
 										) : (
-											<Button
-												type="button"
-												onClick={postHistoricalInvoice}
-												disabled={postInvoice.isPending}
-											>
-												{postInvoice.isPending ? "Posting…" : "Post confirmed purchase invoice"}
-											</Button>
+											<>
+												{postingAccountsQuery.data?.inputVatAccountId === null ? (
+													<div className="space-y-2">
+														<Label htmlFor="history-input-vat-account">Input VAT account</Label>
+														<Select
+															value={inputVatAccountId || "unset"}
+															onValueChange={value =>
+																setInputVatAccountId(!value || value === "unset" ? "" : value)
+															}
+														>
+															<SelectTrigger id="history-input-vat-account" className="w-full">
+																<SelectValue>
+																	{inputVatAccountId ? "Selected account" : "Choose an account"}
+																</SelectValue>
+															</SelectTrigger>
+															<SelectContent>
+																<SelectItem value="unset">Choose an account</SelectItem>
+																{postingAccountsQuery.data?.accounts.map(account => (
+																	<SelectItem key={account.id} value={String(account.id)}>
+																		{account.accountCode} {account.accountName}
+																	</SelectItem>
+																))}
+															</SelectContent>
+														</Select>
+													</div>
+												) : null}
+												<Button
+													type="button"
+													onClick={postHistoricalInvoice}
+													disabled={
+														postInvoice.isPending ||
+														(postingAccountsQuery.data?.inputVatAccountId === null &&
+															!inputVatAccountId.trim() &&
+															parseNumeric(viewInvoice.taxAmount) > 0)
+													}
+												>
+													{postInvoice.isPending ? "Posting…" : "Post confirmed purchase invoice"}
+												</Button>
+											</>
 										)}
 										{historyError ? (
 											<p role="alert" className="text-destructive text-sm">
@@ -2391,7 +2704,7 @@ export default function PurchaseDocumentsWorkspace({
 							<div className="dark:bg-card flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-white shadow-sm lg:min-h-[620px]">
 								<div className="dark:bg-card flex items-center justify-between border-b bg-white px-5 py-4">
 									<div className="min-w-0">
-										<div className="text-xs font-semibold tracking-[0.16em] text-slate-400 uppercase">
+										<div className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
 											Attached document
 										</div>
 										<div

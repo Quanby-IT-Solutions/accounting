@@ -30,6 +30,7 @@ const methods = [
 	"getPurchaseOrder",
 	"createPurchaseOrder",
 	"approvePurchaseOrder",
+	"listPostingAccounts",
 	"listInvoices",
 	"getInvoice",
 	"createInvoice",

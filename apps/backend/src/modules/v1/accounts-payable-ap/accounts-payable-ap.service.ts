@@ -17,6 +17,7 @@ import {
 	chartOfAccounts,
 	companies,
 	financeChartAccounts,
+	gamPageCollections,
 	glJournalEntries,
 	glJournalEntryLines,
 	journalBatches,
@@ -117,6 +118,49 @@ function toTimestamp(value: Date | null | undefined) {
 function round2(value: number) {
 	return Math.round((value + Number.EPSILON) * 100) / 100
 }
+
+const AP_POSTING_MODULE = "ap-posting-accounts"
+
+type PostingAccountRow = {
+	id: number
+	accountCode: string
+	accountName: string
+	accountType: string
+}
+
+type PostingAccountChoice = {
+	inputVatAccountId?: number | null
+	expenseAccountId?: number | null
+	apControlAccountId?: number | null
+	saveInputVatAccount?: boolean
+}
+
+function postingAccountId(value: unknown) {
+	const id = Number(value)
+	return Number.isInteger(id) && id > 0 ? id : null
+}
+
+function resolvePostingAccount(
+	rows: PostingAccountRow[],
+	explicit: number | null | undefined,
+	saved: number | null,
+	codes: string[],
+	purpose: string
+) {
+	if (explicit !== undefined && explicit !== null) {
+		const selected = rows.find(row => row.id === explicit)
+		if (!selected)
+			throw new BadRequestException(
+				`The ${purpose} account must be an active posting account in this company.`
+			)
+		return selected.id
+	}
+	if (saved !== null && rows.some(row => row.id === saved)) return saved
+	return (
+		codes.map(code => rows.find(row => row.accountCode === code)?.id).find(id => id !== undefined) ??
+		null
+	)
+}
 function poNo(id: number) {
 	return `PO-${businessDateKey(new Date()).slice(0, 4)}-${String(id).padStart(6, "0")}`
 }
@@ -207,6 +251,7 @@ export class AccountsPayableService {
 		const createdById = actorId
 
 		const created = await this.db.transaction(async tx => {
+			await this.keepPostingChoice(tx, companyId, createdById, input)
 			const [po] = await tx
 				.insert(apPurchaseOrders)
 				.values({
@@ -462,6 +507,7 @@ export class AccountsPayableService {
 		const createdById = actorId
 
 		const created = await this.db.transaction(async tx => {
+			await this.keepPostingChoice(tx, companyId, createdById, input)
 			// Serialize the same supplier/reference before checking for a duplicate.
 			await tx.execute(
 				sql`select pg_advisory_xact_lock(hashtextextended(${`${companyId}:ap-invoice:${supplier.id}:${input.invoiceNo.trim()}`}, 0))`
@@ -541,7 +587,12 @@ export class AccountsPayableService {
 				matchedPoLineIds
 			)
 			if (!historicalRecord) {
-				const journalEntryId = await this.postInvoiceWithinTransaction(tx, inv, actorId)
+				const journalEntryId = await this.postInvoiceWithinTransaction(
+					tx,
+					inv,
+					actorId,
+					input.inputVatAccountId
+				)
 				await this.createVoucherWithinTransaction(
 					tx,
 					{ ...inv, journalEntryId, postingStatus: "posted" },
@@ -722,18 +773,26 @@ export class AccountsPayableService {
 		await this.assertCompany(current.companyId, actorId, current.branchId)
 		await this.db.transaction(async tx => {
 			const inv = await this.lockInvoice(tx, input.id)
-			await this.postInvoiceWithinTransaction(tx, inv, actorId)
+			await this.keepPostingChoice(tx, inv.companyId, actorId, input)
+			await this.postInvoiceWithinTransaction(tx, inv, actorId, input.inputVatAccountId)
 		})
 		return this.getInvoice(input.id, actorId)
 	}
 
-	private async postInvoiceWithinTransaction(tx: any, inv: InvoiceRow, actorId: string) {
+	private async postInvoiceWithinTransaction(
+		tx: any,
+		inv: InvoiceRow,
+		actorId: string,
+		inputVatAccountId?: number | null
+	) {
 		if (inv.approvalStatus !== "approved")
 			throw new BadRequestException("Only approved invoices can be posted.")
 		if (inv.postingStatus === "posted") return inv.journalEntryId
 		if (inv.postingStatus === "reversed")
 			throw new BadRequestException("Reversed invoices cannot be posted again.")
-		const accounts = await this.accountMap(tx, inv.companyId)
+		const accounts = await this.accountMap(tx, inv.companyId, "bank_transfer", null, {
+			inputVatAccountId,
+		})
 		const gross = Math.abs(toNumber(inv.grossAmount))
 		const tax = Math.abs(toNumber(inv.taxAmount))
 		const total = round2(gross + tax)
@@ -1942,14 +2001,8 @@ export class AccountsPayableService {
 		return lines
 	}
 
-	private async accountMap(
-		tx: any,
-		companyId: string | null,
-		paymentMethod = "bank_transfer",
-		supplierAdvanceAccountId?: number | null
-	) {
-		if (!companyId) throw new BadRequestException("A company is required for AP account mapping.")
-		const rows = await tx
+	private async postingAccountRows(tx: any, companyId: string): Promise<PostingAccountRow[]> {
+		return tx
 			.select({
 				id: chartOfAccounts.id,
 				accountCode: chartOfAccounts.accountCode,
@@ -1965,6 +2018,124 @@ export class AccountsPayableService {
 					eq(chartOfAccounts.isPostingAccount, true)
 				)
 			)
+	}
+
+	private async savedPostingAccounts(tx: any, companyId: string): Promise<PostingAccountChoice> {
+		const rows = await tx
+			.select({ payload: gamPageCollections.payload })
+			.from(gamPageCollections)
+			.where(
+				and(
+					eq(gamPageCollections.moduleKey, AP_POSTING_MODULE),
+					eq(gamPageCollections.collectionKey, companyId)
+				)
+			)
+			.limit(1)
+		const payload = rows[0]?.payload
+		if (!payload || typeof payload !== "object") return {}
+		const record = payload as Record<string, unknown>
+		return {
+			inputVatAccountId: postingAccountId(record.inputVatAccountId),
+			expenseAccountId: postingAccountId(record.expenseAccountId),
+			apControlAccountId: postingAccountId(record.apControlAccountId),
+		}
+	}
+
+	private async keepPostingChoice(
+		tx: any,
+		companyId: string | null,
+		userId: string | null,
+		choice: PostingAccountChoice
+	) {
+		if (!choice.inputVatAccountId || !companyId) return
+		const rows = await this.postingAccountRows(tx, companyId)
+		resolvePostingAccount(rows, choice.inputVatAccountId, null, [], "Input VAT")
+		if (!choice.saveInputVatAccount) return
+		const current = await this.savedPostingAccounts(tx, companyId)
+		const payload = { ...current, inputVatAccountId: choice.inputVatAccountId }
+		await tx
+			.insert(gamPageCollections)
+			.values({
+				moduleKey: AP_POSTING_MODULE,
+				collectionKey: companyId,
+				payload,
+				updatedBy: userId,
+				updatedAt: new Date(),
+			})
+			.onConflictDoUpdate({
+				target: [gamPageCollections.moduleKey, gamPageCollections.collectionKey],
+				set: { payload, updatedBy: userId, updatedAt: new Date() },
+			})
+	}
+
+	async listPostingAccounts(actorId: string) {
+		const workspace = await this.resolveUserWorkspace(actorId)
+		const rows = await this.postingAccountRows(this.db, workspace.companyId)
+		const saved = await this.savedPostingAccounts(this.db, workspace.companyId)
+		const inputVatAccountId = resolvePostingAccount(
+			rows,
+			null,
+			saved.inputVatAccountId ?? null,
+			["1310"],
+			"Input VAT"
+		)
+		const expenseAccountId = resolvePostingAccount(
+			rows,
+			null,
+			saved.expenseAccountId ?? null,
+			["5020", "5000"],
+			"inventory or expense"
+		)
+		const apControlAccountId = resolvePostingAccount(
+			rows,
+			null,
+			saved.apControlAccountId ?? null,
+			["2110", "2000"],
+			"accounts payable control"
+		)
+		return {
+			accounts: [...rows].sort(
+				(left, right) =>
+					Number(right.accountType === "asset") - Number(left.accountType === "asset") ||
+					left.accountCode.localeCompare(right.accountCode)
+			),
+			inputVatAccountId,
+			expenseAccountId,
+			apControlAccountId,
+		}
+	}
+
+	private async accountMap(
+		tx: any,
+		companyId: string | null,
+		paymentMethod = "bank_transfer",
+		supplierAdvanceAccountId?: number | null,
+		choice?: PostingAccountChoice
+	) {
+		if (!companyId) throw new BadRequestException("A company is required for AP account mapping.")
+		const rows = await this.postingAccountRows(tx, companyId)
+		const saved = await this.savedPostingAccounts(tx, companyId)
+		const inputVatAccountId = resolvePostingAccount(
+			rows,
+			choice?.inputVatAccountId,
+			saved.inputVatAccountId ?? null,
+			["1310"],
+			"Input VAT"
+		)
+		const expenseAccountId = resolvePostingAccount(
+			rows,
+			choice?.expenseAccountId,
+			saved.expenseAccountId ?? null,
+			["5020", "5000"],
+			"inventory or expense"
+		)
+		const apControlAccountId = resolvePostingAccount(
+			rows,
+			choice?.apControlAccountId,
+			saved.apControlAccountId ?? null,
+			["2110", "2000"],
+			"accounts payable control"
+		)
 		const byCode = new Map<string, number>(
 			(rows as Array<{ id: number; accountCode: string }>).map(row => [row.accountCode, row.id])
 		)
@@ -2000,14 +2171,11 @@ export class AccountsPayableService {
 					"prepaid expenses",
 				].includes(row.accountName?.trim().toLowerCase())
 		)
-		const requireAccount = (codes: string[], purpose: string) => {
-			const id = codes.map(code => byCode.get(code)).find(Boolean)
-			if (!id) {
-				throw new BadRequestException(
-					`AP posting blocked: active posting account ${codes.join(" or ")} is required for ${purpose}.`
-				)
-			}
-			return id
+		const requireAccount = (codes: string[], purpose: string, resolved: number | null) => {
+			if (resolved !== null) return resolved
+			throw new BadRequestException(
+				`Choose an active posting account for ${purpose}. This company has no account ${codes.join(" or ")}.`
+			)
 		}
 		return {
 			get supplierAdvance() {
@@ -2034,18 +2202,19 @@ export class AccountsPayableService {
 				return advances[0]!.id
 			},
 			get expense() {
-				return requireAccount(["5020", "5000"], "inventory or expense")
+				return requireAccount(["5020", "5000"], "inventory or expense", expenseAccountId)
 			},
 			get inputTax() {
-				return requireAccount(["1310"], "input VAT")
+				return requireAccount(["1310"], "Input VAT", inputVatAccountId)
 			},
 			get apControl() {
-				return requireAccount(["2110", "2000"], "accounts payable control")
+				return requireAccount(["2110", "2000"], "accounts payable control", apControlAccountId)
 			},
 			get cash() {
 				return requireAccount(
 					[paymentMethod === "cash" ? "1010" : "1020"],
-					"cash or bank settlement"
+					"cash or bank settlement",
+					byCode.get(paymentMethod === "cash" ? "1010" : "1020") ?? null
 				)
 			},
 		}

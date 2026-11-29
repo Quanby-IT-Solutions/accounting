@@ -2,6 +2,7 @@ import { oc } from "@orpc/contract"
 import { z } from "zod"
 
 import {
+	ApPostingAccountsSchema,
 	ApprovePurchaseOrderSchema,
 	ApproveSupplierInvoiceSchema,
 	ApPurchaseOrderIdSchema,
@@ -65,6 +66,15 @@ export const accountsPayableContract = {
 		})
 		.input(ApprovePurchaseOrderSchema)
 		.output(ApPurchaseOrderSchema),
+
+	postingAccounts: oc
+		.route({
+			method: "GET",
+			path: "/ap/posting-accounts",
+			summary: "List accounts that can post purchase VAT and payables",
+			tags: [AP_TAG],
+		})
+		.output(ApPostingAccountsSchema),
 
 	// Supplier invoices
 	listInvoices: oc
