@@ -123,6 +123,8 @@ import {
 	editInvoiceCustomerName,
 	findInvoiceCustomerForSubmit,
 	inferInvoiceOcrTax,
+	isEnteredSalesInvoiceLine,
+	isVisibleSalesInvoiceLine,
 	normalizeSalesInvoiceOcr,
 	reconcileSalesInvoiceOcrCustomer,
 	selectInvoiceCustomer,
@@ -426,13 +428,6 @@ function productServiceDisplay(item: ProductServiceOption | null | undefined) {
 	return item?.name ?? ""
 }
 
-function firstItemForDocumentType(
-	items: ProductServiceOption[],
-	documentType: InvoiceDocumentType
-) {
-	return items.find(item => itemMatchesDocumentType(item, documentType)) ?? null
-}
-
 type TaxOption = {
 	id: string
 	code: string
@@ -525,21 +520,13 @@ const EMPTY_FORM: InvoiceFormState = {
 	scPwdDiscount: "0.00",
 	withholdingTax: "0.00",
 	additionalVat: "0.00",
-	lineItems: [
-		createSalesInvoiceEditorLine({
-			id: "initial-line",
-			productServiceId: "",
-			productServiceName: "",
-			description: "",
-			unitPrice: "0.00",
-		}),
-	],
+	lineItems: [createSalesInvoiceEditorLine({ id: "initial-line" })],
 	productServiceId: "",
 	productServiceName: "",
 	description: "",
-	quantity: "1",
-	unitPrice: "0.00",
-	discountAmount: "0.00",
+	quantity: "",
+	unitPrice: "",
+	discountAmount: "",
 	notes: "",
 }
 
@@ -1122,9 +1109,9 @@ function buildFormFromInvoice(invoice: SalesInvoiceRow): InvoiceFormState {
 		productServiceId: String(firstLine?.productServiceId ?? ""),
 		productServiceName: "",
 		description: firstLine?.description ?? "",
-		quantity: firstLine?.quantity ?? "1",
-		unitPrice: firstLine?.unitPrice ?? "0.00",
-		discountAmount: firstLine?.discountAmount ?? "0.00",
+		quantity: firstLine?.quantity ?? "",
+		unitPrice: firstLine?.unitPrice ?? "",
+		discountAmount: firstLine?.discountAmount ?? "",
 		notes: invoice.notes ?? "",
 	}
 }
@@ -1227,7 +1214,18 @@ export default function SalesInvoicePage() {
 			setFormMode("create")
 			setEditingId(null)
 			setFormError(null)
-			setFormState(prev => ({ ...prev, recordOrigin: "system_issued", invoiceNo: "" }))
+			setFormState(prev => ({
+				...EMPTY_FORM,
+				companyId: prev.companyId,
+				branchId: prev.branchId,
+				terminalId: prev.terminalId,
+				documentType: prev.documentType,
+				priceBasis: prev.priceBasis,
+				transactionDate: prev.transactionDate || EMPTY_FORM.transactionDate,
+				lineItems: [createSalesInvoiceEditorLine({ id: "initial-line" })],
+				recordOrigin: "system_issued",
+				invoiceNo: "",
+			}))
 			setIsFormOpen(true)
 			router.replace("/accounting/sales-invoice", { scroll: false })
 		}
@@ -1588,12 +1586,6 @@ export default function SalesInvoicePage() {
 					const firstCustomer = imported
 						? matchInvoiceOcrParty(options.customers, prev.customerName, prev.customerTin)
 						: options.customers.find(customer => customer.id === prev.customerId)
-					const firstItem =
-						options.items.find(
-							item =>
-								item.id === prev.productServiceId &&
-								itemMatchesDocumentType(item, prev.documentType)
-						) ?? (imported ? undefined : firstItemForDocumentType(options.items, prev.documentType))
 
 					return {
 						...prev,
@@ -1603,36 +1595,15 @@ export default function SalesInvoicePage() {
 						customerName: prev.customerName || firstCustomer?.name || "",
 						customerTin: prev.customerTin || firstCustomer?.tin || "",
 						customerAddress: prev.customerAddress || firstCustomer?.address || "",
-						productServiceId: firstItem?.id || prev.productServiceId,
-						productServiceName: prev.productServiceName || firstItem?.name || "",
-						description: prev.description || firstItem?.description || firstItem?.name || "",
-						unitPrice:
-							imported || Number(prev.unitPrice) > 0
-								? prev.unitPrice
-								: itemUnitPrice(firstItem, "0.00"),
-						lineItems: prev.lineItems.map((line, index) => {
-							if (imported || line.id.startsWith("ocr-line-")) return line
+						lineItems: prev.lineItems.map(line => {
+							if (imported || line.id.startsWith("ocr-line-") || !line.productServiceId) return line
 							const lineItem = options.items.find(item => item.id === line.productServiceId)
-							if (lineItem && itemMatchesDocumentType(lineItem, prev.documentType)) {
-								return {
-									...line,
-									taxConfigId: line.taxConfigId || taxConfigIdForItem(lineItem, options.taxes),
-								}
-							}
-							if (index > 0 || !firstItem) return line
+							if (!lineItem || !itemMatchesDocumentType(lineItem, prev.documentType)) return line
 							return {
 								...line,
-								productServiceId: firstItem.id,
-								productServiceName: firstItem.name,
-								description: line.description || firstItem.description || firstItem.name,
-								taxConfigId: taxConfigIdForItem(firstItem, options.taxes),
-								unitPrice:
-									Number(line.unitPrice) > 0 ? line.unitPrice : itemUnitPrice(firstItem, "0.00"),
+								taxConfigId: line.taxConfigId || taxConfigIdForItem(lineItem, options.taxes),
 							}
 						}),
-						taxConfigId: imported
-							? prev.taxConfigId
-							: prev.taxConfigId || taxConfigIdForItem(firstItem, options.taxes),
 					}
 				})
 			})
@@ -2006,8 +1977,8 @@ export default function SalesInvoicePage() {
 						amount: parseMoney(discount.amount),
 						vatImpactAmount: parseMoney(discount.vatImpactAmount),
 					})),
-					description: previewData.lineItems[0]?.description || "Product / Service",
-					quantity: parseMoney(previewData.lineItems[0]?.quantity ?? "1"),
+					description: previewData.lineItems[0]?.description || "",
+					quantity: parseMoney(previewData.lineItems[0]?.quantity ?? "0"),
 					unitPrice: parseMoney(previewData.lineItems[0]?.unitPrice ?? "0"),
 					grossAmount:
 						parseMoney(previewData.summary.subtotal) +
@@ -2077,26 +2048,20 @@ export default function SalesInvoicePage() {
 	]
 	const hasMixedLineTreatments = lineTaxTreatments.length > 1
 	const draftTaxTreatment = hasMixedLineTreatments ? "mixed" : selectedTax?.taxType
-	const selectedItem = lookupById(
-		setupOptions.items,
-		firstEditorLine.productServiceId || formState.productServiceId
-	)
 	const effectiveCustomerName =
 		formState.customerName.trim() || selectedCustomer?.name || "Walk-in Customer"
 	const effectiveCustomerTin = formState.customerTin.trim() || selectedCustomer?.tin || ""
 	const effectiveCustomerAddress =
 		formState.customerAddress.trim() || selectedCustomer?.address || ""
+	const visibleEditorLines = formState.lineItems.filter(isVisibleSalesInvoiceLine)
 	const effectiveItemName =
-		firstEditorLine.productServiceName.trim() ||
+		visibleEditorLines.find(line => line.productServiceName.trim())?.productServiceName.trim() ||
 		formState.productServiceName.trim() ||
-		selectedItem?.name ||
 		""
 	const effectiveItemDescription =
-		firstEditorLine.description.trim() ||
+		visibleEditorLines.find(line => line.description.trim())?.description.trim() ||
 		formState.description.trim() ||
-		selectedItem?.description ||
-		effectiveItemName ||
-		"Product / Service"
+		effectiveItemName
 	const branchTerminals = setupOptions.terminals.filter(
 		terminal => !formState.branchId || terminal.branchId === formState.branchId
 	)
@@ -2117,7 +2082,13 @@ export default function SalesInvoicePage() {
 		benefitCategoryCodes
 	)
 	const editorTotals = calculateInvoiceEditorTotals(
-		formState.lineItems,
+		// An untouched line has no quantity or price yet. Totals stay at zero so the
+		// draft preview can show the invoice number without inventing a product row.
+		formState.lineItems.map(line =>
+			line.quantity.trim() || line.unitPrice.trim()
+				? line
+				: { ...line, quantity: "1", unitPrice: "0.00" }
+		),
 		{
 			scPwdDiscount: formState.scPwdDiscount,
 			withholdingTax: formState.withholdingTax,
@@ -2343,17 +2314,24 @@ export default function SalesInvoicePage() {
 					salesType: formState.salesType,
 					paymentRecorded: false,
 					amountPaid: 0,
-					lineItems: formState.lineItems.map((line, index) => ({
-						taxType: effectiveLineTaxTypes[index] ?? null,
-						unit: line.unit,
-						description: line.description,
-						quantity: Math.max(parseMoney(line.quantity), 0),
-						unitPrice: Math.max(parseMoney(line.unitPrice), 0),
-						amount: parseMoney(editorTotals.lines[index]?.netAmount),
-						discountAmount: parseMoney(editorTotals.lines[index]?.discountAmount),
-						vatAmount: parseMoney(editorTotals.lines[index]?.vatAmount),
-						vatInclusive: formState.priceBasis === "inclusive",
-					})),
+					lineItems: formState.lineItems.flatMap((line, index) =>
+						isVisibleSalesInvoiceLine(line)
+							? [
+									{
+										taxType: effectiveLineTaxTypes[index] ?? null,
+										unit: line.unit.trim(),
+										description: line.description.trim() || line.productServiceName.trim(),
+										quantity: Math.max(parseMoney(line.quantity), 0),
+										unitPrice: Math.max(parseMoney(line.unitPrice), 0),
+										amount: parseMoney(editorTotals.lines[index]?.netAmount),
+										discountAmount: parseMoney(editorTotals.lines[index]?.discountAmount),
+										vatAmount: parseMoney(editorTotals.lines[index]?.vatAmount),
+										vatInclusive: formState.priceBasis === "inclusive",
+										calculationComplete: editorTotals.lines[index]?.isComplete === true,
+									},
+								]
+							: []
+					),
 					description: effectiveItemDescription,
 					quantity: quantityValue,
 					unitPrice: unitPriceValue,
@@ -2418,7 +2396,6 @@ export default function SalesInvoicePage() {
 			: issuingScope === "services_only"
 				? "service_invoice"
 				: "sales_invoice"
-		const firstItem = firstItemForDocumentType(setupOptions.items, documentType)
 		setFormState(prev => ({
 			...prev,
 			recordOrigin: "system_issued",
@@ -2434,8 +2411,8 @@ export default function SalesInvoicePage() {
 			customerTin: "",
 			customerAddress: "",
 			businessStyle: "",
-			productServiceId: firstItem?.id || prev.productServiceId,
-			productServiceName: firstItem?.name || "",
+			productServiceId: "",
+			productServiceName: "",
 			transactionDate: new Date().toISOString().slice(0, 10),
 			dueDate: "",
 			terms: "Cash",
@@ -2454,22 +2431,15 @@ export default function SalesInvoicePage() {
 			scPwdDiscount: "0.00",
 			withholdingTax: "0.00",
 			additionalVat: "0.00",
-			lineItems: [
-				createSalesInvoiceEditorLine({
-					productServiceId: firstItem?.id || "",
-					productServiceName: firstItem?.name || "",
-					description: firstItem?.description || "",
-					unitPrice: itemUnitPrice(firstItem, "0.00"),
-				}),
-			],
+			lineItems: [createSalesInvoiceEditorLine()],
 			taxConfigId: sellerIsNonVat
 				? invoiceTaxOptions.find(tax => tax.taxType === "non_vat")?.id || ""
-				: taxConfigIdForItem(firstItem, invoiceTaxOptions),
-			priceBasis: sellerIsNonVat ? "exclusive" : prev.priceBasis,
-			quantity: "1",
-			unitPrice: itemUnitPrice(firstItem, "0.00"),
-			discountAmount: "0.00",
-			description: firstItem?.description || "",
+				: "",
+			priceBasis: sellerIsNonVat ? "exclusive" : "inclusive",
+			quantity: "",
+			unitPrice: "",
+			discountAmount: "",
+			description: "",
 			notes: "",
 		}))
 		setIsFormOpen(true)
@@ -2877,6 +2847,8 @@ export default function SalesInvoicePage() {
 			throw new Error("Review and select Cash Sales or Charge Sales before saving.")
 		if (ocrTotalsMismatch)
 			throw new Error("Match the invoice total and VAT to the source document before saving.")
+		if (!formState.lineItems.some(isEnteredSalesInvoiceLine))
+			throw new Error("At least one line item is required.")
 		if (!isRecordedBenefitMode && !editorTotals.isComplete)
 			throw new Error(
 				editorTotals.errors[0] || "Complete the line items before saving the invoice."
@@ -3195,8 +3167,8 @@ export default function SalesInvoicePage() {
 	function buildInvoicePreviewFromInvoice(invoice: SalesInvoiceRow): ReceiptPreviewData {
 		const firstLine = invoice.lineItems[0]
 		const nonVatBreakdown = recordedNonVatSalesBreakdown(invoice)
-		const quantity = parseMoney(firstLine?.quantity ?? "1")
-		const unitPrice = parseMoney(firstLine?.unitPrice ?? invoice.netAmount)
+		const quantity = parseMoney(firstLine?.quantity ?? "0")
+		const unitPrice = parseMoney(firstLine?.unitPrice ?? "0")
 		const treatments = [...new Set(invoice.lineItems.map(line => line.taxType).filter(Boolean))]
 
 		return {
@@ -3246,15 +3218,23 @@ export default function SalesInvoicePage() {
 			salesType: invoice.salesType,
 			paymentRecorded: parseMoney(invoice.amountPaid) > 0 || invoice.payments.length > 0,
 			amountPaid: parseMoney(invoice.amountPaid),
-			lineItems: invoice.lineItems.map(line => ({
-				taxType: confirmedInvoiceLineTaxType(line.taxType),
-				unit: line.unit,
-				description: line.description,
-				quantity: parseMoney(line.quantity),
-				unitPrice: parseMoney(line.unitPrice),
-				amount: parseMoney(line.netAmount),
-			})),
-			description: firstLine?.description || "Product / Service",
+			lineItems: invoice.lineItems.flatMap(line => {
+				const description = line.description.trim()
+				const lineUnitPrice = parseMoney(line.unitPrice)
+				const amount = parseMoney(line.netAmount)
+				if (!description && lineUnitPrice === 0 && amount === 0) return []
+				return [
+					{
+						taxType: confirmedInvoiceLineTaxType(line.taxType),
+						unit: line.unit,
+						description,
+						quantity: parseMoney(line.quantity),
+						unitPrice: lineUnitPrice,
+						amount,
+					},
+				]
+			}),
+			description: firstLine?.description || "",
 			quantity,
 			unitPrice,
 			grossAmount: parseMoney(invoice.grossAmount),
@@ -3445,28 +3425,28 @@ export default function SalesInvoicePage() {
 						</colgroup>
 						<TableHeader className="dark:bg-muted/35 bg-gray-50">
 							<TableRow className="hover:bg-transparent">
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									{documentTitle} No.
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									{documentTitle} Date
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Type
 								</TableHead>
-								<TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Customer
 								</TableHead>
-								<TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Net
 								</TableHead>
-								<TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Balance
 								</TableHead>
-								<TableHead className="min-w-32 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="min-w-32 px-4 py-3 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Status
 								</TableHead>
-								<TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+								<TableHead className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
 									Actions
 								</TableHead>
 							</TableRow>
@@ -3551,7 +3531,7 @@ export default function SalesInvoicePage() {
 													<div>
 														<Badge
 															variant="outline"
-															className="wrap-normal h-auto max-w-full whitespace-normal py-1 text-left leading-snug"
+															className="h-auto max-w-full py-1 text-left leading-snug wrap-normal whitespace-normal"
 														>
 															{invoice.recordOrigin === "historical" &&
 															invoice.evidenceType === "client_ledger_extract"
@@ -3592,7 +3572,7 @@ export default function SalesInvoicePage() {
 												<TableCell className="min-w-32" data-label="Status">
 													<div>
 														<span
-															className={`wrap-normal inline-flex max-w-full whitespace-normal rounded-full px-2 py-1 text-xs font-medium capitalize leading-snug ${statusClass(visibleStatus)}`}
+															className={`inline-flex max-w-full rounded-full px-2 py-1 text-xs leading-snug font-medium wrap-normal whitespace-normal capitalize ${statusClass(visibleStatus)}`}
 														>
 															{invoice.recordOrigin === "historical" &&
 															!invoice.historicalFactsConfirmed
@@ -4602,7 +4582,7 @@ export default function SalesInvoicePage() {
 																					aria-label={`Unit line ${index + 1}`}
 																					className="h-9 w-full"
 																				>
-																					<SelectValue />
+																					<SelectValue placeholder="Select unit" />
 																				</SelectTrigger>
 																				<SelectContent>
 																					{[...new Set([...invoiceUnitOptions, line.unit])]
@@ -5505,7 +5485,7 @@ export default function SalesInvoicePage() {
 										].map(([label, value]) => (
 											<div key={label}>
 												<dt className="text-muted-foreground text-xs">{label}</dt>
-												<dd className="break-words font-medium">{value}</dd>
+												<dd className="font-medium break-words">{value}</dd>
 											</div>
 										))}
 									</dl>

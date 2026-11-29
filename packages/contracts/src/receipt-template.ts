@@ -686,6 +686,34 @@ export function sanitizeReceiptTemplate(
 	}
 }
 
+type ReceiptLine = NonNullable<ReceiptPreviewData["lineItems"]>[number]
+
+/** Drop blank, unselected, and zero-price placeholder rows. Keep a described or priced item. */
+function receiptLineIsEntered(line: ReceiptLine) {
+	if (line.description?.trim()) return true
+	if (typeof line.unitPrice === "number" && Number.isFinite(line.unitPrice) && line.unitPrice !== 0)
+		return true
+	if (typeof line.amount === "number" && Number.isFinite(line.amount) && line.amount !== 0)
+		return true
+	return false
+}
+
+function visibleReceiptLines(receipt: ReceiptPreviewData): ReceiptLine[] {
+	// An explicit line list, including an empty one, is the invoice. Do not
+	// invent a product from the legacy single-line description.
+	if (Array.isArray(receipt.lineItems)) return receipt.lineItems.filter(receiptLineIsEntered)
+	const description = receipt.description.trim()
+	if (!description) return []
+	return [
+		{
+			description,
+			quantity: receipt.quantity,
+			unitPrice: receipt.unitPrice,
+			amount: receipt.netAmount,
+		},
+	]
+}
+
 export function buildReceiptDocumentMarkup(
 	receipt: ReceiptPreviewData,
 	template: ReceiptTemplateSettings
@@ -741,16 +769,7 @@ export function buildReceiptDocumentMarkup(
 	const invoiceHeadingMarkup = invoiceHeadingKind
 		? `<span class="qb-receipt-title-kind">${invoiceHeadingKind}</span><span class="qb-receipt-title-main">INVOICE</span>`
 		: safeDocumentTitle
-	const previewLines = receipt.lineItems?.length
-		? receipt.lineItems
-		: [
-				{
-					description: receipt.description,
-					quantity: receipt.quantity,
-					unitPrice: receipt.unitPrice,
-					amount: receipt.netAmount,
-				},
-			]
+	const previewLines = visibleReceiptLines(receipt)
 	const lineNetAmount = Math.max(receipt.netAmount, 0)
 	const paymentRecorded = receipt.paymentRecorded ?? (receipt.amountPaid ?? 0) > 0
 	const amountPaid = Math.max(receipt.amountPaid ?? 0, 0)
@@ -867,34 +886,32 @@ export function buildReceiptDocumentMarkup(
 		non_vat: "NON-VAT",
 		out_of_scope: "Out of Scope",
 	}
-	const lineRows = previewLines
-		.map(
-			line => `
+	const lineRows = previewLines.length
+		? previewLines
+				.map(line => {
+					const quantity = Number.isFinite(line.quantity) ? line.quantity : 0
+					const taxNote = showLineTaxTreatment
+						? `<span class="qb-receipt-line-tax-treatment">${escapeReceiptHtml(line.taxType && Object.hasOwn(lineTaxTreatmentLabels, line.taxType) ? `Tax treatment: ${lineTaxTreatmentLabels[line.taxType]}` : "Tax treatment not recorded")}</span>`
+						: ""
+					return `
 						<tr>
-							<td>${escapeReceiptHtml(line.description || "Product / Service")}${showLineTaxTreatment ? `<span class="qb-receipt-line-tax-treatment">${escapeReceiptHtml(line.taxType && Object.hasOwn(lineTaxTreatmentLabels, line.taxType) ? `Tax treatment: ${lineTaxTreatmentLabels[line.taxType]}` : "Tax treatment not recorded")}</span>` : ""}</td>
-							<td class="qb-receipt-center">${escapeReceiptHtml(line.unit || "unit")}</td>
-							<td class="qb-receipt-center">${line.calculationComplete === false && line.quantity <= 0 ? "Review" : line.quantity.toLocaleString("en-PH")}</td>
+							<td>${escapeReceiptHtml(line.description?.trim() || "")}${taxNote}</td>
+							<td class="qb-receipt-center">${escapeReceiptHtml(line.unit?.trim() || "")}</td>
+							<td class="qb-receipt-center">${line.calculationComplete === false && quantity <= 0 ? "Review" : quantity.toLocaleString("en-PH")}</td>
 							<td class="qb-receipt-right">${line.calculationComplete === false ? "Review" : formatReceiptCurrency(line.unitPrice)}</td>
 							<td class="qb-receipt-right">${line.calculationComplete === false ? "Pending" : formatReceiptCurrency(line.amount)}</td>
 						</tr>
 			`
-		)
-		.join("")
+				})
+				.join("")
+		: `
+						<tr>
+							<td class="qb-receipt-muted" colspan="5">No items entered</td>
+						</tr>
+			`
 	const compactBenefitDetails =
 		(statutoryBreakdown.length > 1 && statutoryBreakdown.some(isRecordedBnpcDiscount)) ||
 		(statutoryBreakdown.length > 0 && regularDiscounts?.hasRegularDiscount === true)
-	const blankRows = Array.from(
-		{ length: compactBenefitDetails ? 0 : Math.max(4 - previewLines.length, 0) },
-		() => `
-			<tr aria-hidden="true">
-				<td>&nbsp;</td>
-				<td>&nbsp;</td>
-				<td>&nbsp;</td>
-				<td>&nbsp;</td>
-				<td>&nbsp;</td>
-			</tr>
-		`
-	).join("")
 	const footerHtml = settings.footerHtml
 		? `<div class="qb-receipt-footer-note">${escapeReceiptHtml(settings.footerHtml).replace(/\n/g, "<br />")}</div>`
 		: ""
@@ -1262,7 +1279,6 @@ export function buildReceiptDocumentMarkup(
 					</thead>
 					<tbody>
 						${lineRows}
-						${blankRows}
 					</tbody>
 				</table>
 

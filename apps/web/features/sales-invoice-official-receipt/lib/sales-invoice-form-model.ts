@@ -142,6 +142,37 @@ export type SalesInvoiceOcrInput = {
 	extractedText?: string
 }
 
+/** A line the user has started. Quantity alone still blocks an empty save. */
+export function isEnteredSalesInvoiceLine(
+	line: Pick<
+		SalesInvoiceEditorLine,
+		"productServiceId" | "productServiceName" | "description" | "quantity" | "unitPrice"
+	>
+) {
+	return [
+		line.productServiceId,
+		line.productServiceName,
+		line.description,
+		line.quantity,
+		line.unitPrice,
+	].some(value => value.trim() !== "")
+}
+
+/**
+ * A product row for print and preview. A typed quantity with no item and no
+ * price is not yet a product, and a blank starter line is not either.
+ */
+export function isVisibleSalesInvoiceLine(
+	line: Pick<
+		SalesInvoiceEditorLine,
+		"productServiceId" | "productServiceName" | "description" | "unitPrice"
+	>
+) {
+	return [line.productServiceId, line.productServiceName, line.description, line.unitPrice].some(
+		value => value.trim() !== ""
+	)
+}
+
 export function createSalesInvoiceEditorLine(
 	overrides: Partial<SalesInvoiceEditorLine> = {}
 ): SalesInvoiceEditorLine {
@@ -149,11 +180,11 @@ export function createSalesInvoiceEditorLine(
 		id: overrides.id ?? `line-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
 		productServiceId: overrides.productServiceId ?? "",
 		productServiceName: overrides.productServiceName ?? "",
-		unit: overrides.unit ?? "unit",
+		unit: overrides.unit ?? "",
 		description: overrides.description ?? "",
-		quantity: overrides.quantity ?? "1",
-		unitPrice: overrides.unitPrice ?? "0.00",
-		discountAmount: overrides.discountAmount ?? "0.00",
+		quantity: overrides.quantity ?? "",
+		unitPrice: overrides.unitPrice ?? "",
+		discountAmount: overrides.discountAmount ?? "",
 		taxConfigId: overrides.taxConfigId ?? "",
 		vatInclusive: overrides.vatInclusive ?? true,
 		...(overrides.vatExemptionRate !== undefined
@@ -207,7 +238,8 @@ export function calculateInvoiceEditorTotals(
 		return {
 			quantity: line.quantity,
 			unitPrice: line.unitPrice,
-			discountAmount: line.discountAmount,
+			// A blank discount is zero. It is not a sample amount the user must clear.
+			discountAmount: line.discountAmount.trim() ? line.discountAmount : "0",
 			taxType: tax?.taxType ?? fallbackTaxType,
 			taxRate: tax?.rate ?? String(unconfiguredTaxRate),
 			vatInclusive: inclusive,

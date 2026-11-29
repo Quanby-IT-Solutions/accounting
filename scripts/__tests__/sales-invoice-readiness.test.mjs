@@ -967,6 +967,7 @@ test("late setup completion fills issuing location without overwriting entered i
 	await page.create()
 	page.input("invoice-customer-name", "Entered customer")
 	page.input("invoice-line-0-articles", "Entered line description")
+	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "250")
 	delay.resolve()
 	await page.flush()
@@ -2021,6 +2022,7 @@ test("historical VAT uses the exact recorded amount rather than a current tax ra
 	await page.select("invoice-historical-vat-registration", "vat")
 	await page.select("invoice-tax-treatment", "vatable")
 	await page.select("invoice-price-basis", "exclusive")
+	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "100.00")
 	page.input("invoice-line-0-recorded-vat", "10.00")
 	await page.submit()
@@ -2408,6 +2410,7 @@ test("a distinct manually typed buyer remains saveable through the existing cust
 	page.input("invoice-customer-tin", "12345678900000")
 	page.input("invoice-customer-address", "Entered business address")
 	page.input("invoice-line-0-articles", "User entered service")
+	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "100")
 	await page.submit("Create & Post Invoice")
 	const customerWrite = page.writes.find(write => write.url === "/api/v1/customers")
@@ -2439,6 +2442,7 @@ test("a cash sale with withholding explains automatic settlement and submits the
 	await page.select("invoice-sales-type", "cash")
 	page.input("invoice-customer-name", directoryCustomerA.name)
 	page.input("invoice-line-0-articles", "Withheld service")
+	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "112")
 	page.input("invoice-withholding-tax", "2.00")
 	assert.match(
@@ -2472,6 +2476,7 @@ for (const salesType of ["cash", "credit"]) {
 		await page.select("invoice-sales-type", salesType)
 		page.input("invoice-customer-name", directoryCustomerA.name)
 		page.input("invoice-line-0-articles", "User entered service")
+		page.input("invoice-line-0-quantity", "1")
 		page.input("invoice-line-0-unit-price", "100")
 		assert.match(page.text(), /New invoices post automatically/)
 		await page.submit("Create & Post Invoice")
@@ -2524,6 +2529,7 @@ test("a legacy server's saved draft retries the same invoice and preserves input
 	await page.create()
 	page.input("invoice-customer-name", directoryCustomerA.name)
 	page.input("invoice-line-0-articles", "Preserve this description")
+	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "100")
 	await page.submit("Create & Post Invoice")
 	assert.equal(page.editorOpen(), true)
@@ -2577,7 +2583,9 @@ for (const [id, taxType, label, bucket] of [
 		page.render()
 		await page.flush()
 		await page.select("invoice-tax-treatment", id)
+		page.input("invoice-line-0-quantity", "1")
 		page.input("invoice-line-0-unit-price", "100.00")
+		page.input("invoice-line-1-quantity", "1")
 		page.input("invoice-line-1-unit-price", "50.00")
 		const option = page.nodes().find(node => node.type === "SelectItem" && node.props.value === id)
 		assert.equal(text(option), label)
@@ -2835,6 +2843,7 @@ for (const [sellerVatRegistrationType, taxIds, expected] of [
 				page.render()
 				await page.flush()
 			}
+			page.input(`invoice-line-${index}-quantity`, "1")
 			page.input(`invoice-line-${index}-unit-price`, "100.00")
 			await page.select(`invoice-line-${index}-tax-treatment`, taxIds[index])
 		}
@@ -2853,6 +2862,7 @@ test("a missing line tax choice never becomes dual-tax exempt through the NON-VA
 		templateSettings: { sellerVatRegistrationType: "non_vat" },
 	})
 	await page.create()
+	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "100.00")
 	await page.select("invoice-tax-treatment", "2")
 	assert.equal(page.preview().props.receipt.vatAndPercentageTaxExempt, true)
@@ -2871,6 +2881,7 @@ test("changing an exempt draft to percentage-tax sales clears its dual-tax exemp
 		templateSettings: { sellerVatRegistrationType: "non_vat" },
 	})
 	await page.create()
+	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "100.00")
 	await page.select("invoice-tax-treatment", "2")
 	assert.equal(page.preview().props.receipt.vatAndPercentageTaxExempt, true)
@@ -2910,6 +2921,7 @@ test("a new NON-VAT invoice shows SSPT before Exempt Sales and submits mixed lin
 			await page.flush()
 		}
 		page.input(`invoice-line-${index}-articles`, `NON-VAT classified line ${index + 1}`)
+		page.input(`invoice-line-${index}-quantity`, "1")
 		page.input(`invoice-line-${index}-unit-price`, amount)
 		await page.select(`invoice-line-${index}-tax-treatment`, taxId)
 	}
@@ -3086,6 +3098,7 @@ for (const sellerVatRegistrationType of ["vat", "non_vat"]) {
 		await page.select("invoice-tax-treatment", taxId)
 		page.input("invoice-customer-name", directoryCustomerA.name)
 		page.input("invoice-line-0-articles", "Discounted CWT test sale")
+		page.input("invoice-line-0-quantity", "1")
 		page.input("invoice-line-0-unit-price", "112.00")
 		page.input("invoice-line-0-discount", "11.20")
 		const before = page.preview().props.receipt
@@ -3231,20 +3244,24 @@ async function setPwdDiscount(page, checked) {
 }
 
 async function prepareBeneficiaryInvoice(options = {}) {
+	const items = options.items ?? [statutoryItem(["sc_pwd_20"])]
 	const page = await mount({
 		series: salesSeries,
-		items: [statutoryItem(["sc_pwd_20"])],
+		items,
 		taxes: mixedVatTaxes,
 		customers: [directoryCustomerA],
 		templateSettings: { sellerVatRegistrationType: "vat" },
 		onCreate: async payload => ({ ...mixedVatInvoice(), ...payload, postingStatus: "posted" }),
 		...options,
+		items,
 	})
 	await page.create()
 	await page.select("invoice-sales-type", "credit")
 	await page.select("invoice-tax-treatment", "1")
 	page.input("invoice-customer-name", directoryCustomerA.name)
+	await selectCatalogLine(page, 0, items[0].name)
 	page.input("invoice-line-0-articles", "Beneficiary identification test sale")
+	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "112.00")
 	page.input("invoice-line-0-discount", "11.20")
 	page.input("invoice-withholding-tax", "5.00")
@@ -3611,6 +3628,7 @@ for (const [price, base, discount, removedVat, due] of [
 ]) {
 	test(`the explicit PWD discount details show the verified 20% discount and 12% VAT exemption for a ${price} inclusive line`, async () => {
 		const page = await prepareBeneficiaryInvoice()
+		page.input("invoice-line-0-quantity", "1")
 		page.input("invoice-line-0-unit-price", price)
 		page.input("invoice-withholding-tax", "0.00")
 		await verifyStatutoryContext(page)
@@ -3673,6 +3691,8 @@ test("NON-VAT PWD discount details show their amount with no invented 12% VAT ex
 	})
 	await page.create()
 	await page.select("invoice-tax-treatment", "4")
+	await selectCatalogLine(page, 0, "Reviewed covered item")
+	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "100.00")
 	await verifyStatutoryContext(page)
 	const receipt = page.preview().props.receipt
@@ -4015,6 +4035,7 @@ async function addCatalogLine(page, index, name) {
 	page.render()
 	await page.flush()
 	await selectCatalogLine(page, index, name)
+	page.input(`invoice-line-${index}-quantity`, "1")
 }
 
 test("verified SC/PWD benefits affect only reviewed eligible lines while other items retain VAT and CWT stays separate", async () => {
@@ -4024,6 +4045,7 @@ test("verified SC/PWD benefits affect only reviewed eligible lines while other i
 		statutoryItem(null, { id: "903", name: "Unclassified ordinary item" }),
 	]
 	const page = await prepareBeneficiaryInvoice({ items })
+	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "1120.00")
 	page.input("invoice-line-0-discount", "0.00")
 	await addCatalogLine(page, 1, items[1].name)
@@ -4096,6 +4118,7 @@ test("an ordinary promotion that wins does not consume BNPC allowance needed by 
 		statutoryItem(["bnpc_general_5"], { id: "902", name: "Second covered basic item" }),
 	]
 	const page = await prepareBeneficiaryInvoice({ items })
+	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "1120.00")
 	page.input("invoice-line-0-discount", "200.00")
 	page.input("invoice-withholding-tax", "0.00")
@@ -4129,6 +4152,7 @@ for (const [type, category, due, vat, discount] of [
 ]) {
 	test(`reviewed ${type} items use the verified programme's own discount and VAT treatment`, async () => {
 		const page = await prepareBeneficiaryInvoice({ items: [statutoryItem([category])] })
+		page.input("invoice-line-0-quantity", "1")
 		page.input("invoice-line-0-unit-price", "1120.00")
 		page.input("invoice-line-0-discount", "0.00")
 		page.input("invoice-withholding-tax", "0.00")
@@ -4199,6 +4223,7 @@ test("leaving recorded mode requires explicit original-source review before clea
 	})
 	await page.edit()
 	const before = page.preview().props.receipt.totalAmountDue
+	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "999.00")
 	assert.equal(page.draft().lineItems[0].unitPrice, "112.00")
 	assert.equal(page.preview().props.receipt.totalAmountDue, before)
@@ -4280,6 +4305,7 @@ test("unused programme contexts are omitted and unclassified items keep ordinary
 
 test("BNPC help states the retail discount and weekly conditions while a partial allowance can cover one eligible kind", async () => {
 	const page = await prepareBeneficiaryInvoice({ items: [statutoryItem(["bnpc_general_5"])] })
+	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "1120.00")
 	page.input("invoice-line-0-discount", "0.00")
 	page.input("invoice-withholding-tax", "0.00")
@@ -4358,6 +4384,7 @@ test("server-adjusted BNPC discount allowance is stripped from editable and subm
 
 test("regular invoice discounts distinguish the entered VAT-inclusive amount from the net VAT deduction", async () => {
 	const page = await prepareBeneficiaryInvoice()
+	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "1120.00")
 	page.input("invoice-line-0-discount", "112.00")
 	page.input("invoice-withholding-tax", "0.00")
@@ -4388,6 +4415,7 @@ for (const [type, category] of [
 ]) {
 	test(`a higher regular promotion for ${type} is labeled by its actual source while retaining verified VAT exemption`, async () => {
 		const page = await prepareBeneficiaryInvoice({ items: [statutoryItem([category])] })
+		page.input("invoice-line-0-quantity", "1")
 		page.input("invoice-line-0-unit-price", "1120.00")
 		page.input("invoice-line-0-discount", "500.00")
 		page.input("invoice-withholding-tax", "0.00")
@@ -4426,6 +4454,7 @@ test("unconfigured VAT previews leave line classification unknown while explicit
 			templateSettings: { sellerVatRegistrationType: "vat" },
 		})
 		await page.create()
+		page.input("invoice-line-0-quantity", "1")
 		page.input("invoice-line-0-unit-price", price)
 		assert.equal(page.preview().props.receipt.lineItems[0].taxType, null)
 		assert.equal(
@@ -4445,6 +4474,7 @@ test("unconfigured VAT previews leave line classification unknown while explicit
 	})
 	await page.create()
 	await page.select("invoice-tax-treatment", "1")
+	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "0.00")
 	assert.equal(page.preview().props.receipt.lineItems[0].vatAmount, 0)
 	assert.equal(page.preview().props.receipt.lineItems[0].taxType, "vatable")
@@ -4673,6 +4703,7 @@ test("an atomic create failure keeps the unsaved invoice open with its input and
 	await page.create()
 	page.input("invoice-customer-name", directoryCustomerA.name)
 	page.input("invoice-line-0-articles", "Keep entered invoice")
+	page.input("invoice-line-0-quantity", "1")
 	page.input("invoice-line-0-unit-price", "100")
 	await page.submit("Create & Post Invoice")
 	assert.equal(page.editorOpen(), true)
@@ -4689,4 +4720,99 @@ test("an atomic create failure keeps the unsaved invoice open with its input and
 		page.writes.filter(write => write.kind === "update" || write.kind === "post").length,
 		0
 	)
+})
+
+test("a new invoice starts blank and prices inclusive VAT only after the user enters a line", async () => {
+	const catalogItem = {
+		id: "catalog-1",
+		name: "Sample Widget",
+		sku: "SAMPLE-WIDGET",
+		description: "Demo catalog item",
+		type: "Product",
+		status: "Active",
+		unit: "pc",
+		unitPrice: "112.00",
+		taxCode: "VAT",
+	}
+	const page = await mount({
+		series: salesSeries,
+		customers: [directoryCustomerA],
+		items: [catalogItem],
+		taxes: [{ id: "vat", code: "VAT", name: "VAT 12%", taxType: "vatable", rate: "0.12" }],
+		templateSettings: { sellerVatRegistrationType: "vat" },
+	})
+	await page.create()
+	const draft = page.draft()
+	assert.equal(draft.customerId, "")
+	assert.equal(draft.customerName, "")
+	assert.equal(draft.productServiceId, "")
+	assert.equal(draft.productServiceName, "")
+	assert.equal(draft.description, "")
+	assert.equal(draft.quantity, "")
+	assert.equal(draft.unitPrice, "")
+	assert.equal(draft.discountAmount, "")
+	assert.equal(draft.priceBasis, "inclusive")
+	assert.equal(draft.taxConfigId, "")
+	assert.match(draft.transactionDate, /^\d{4}-\d{2}-\d{2}$/)
+	assert.equal(draft.lineItems.length, 1)
+	assert.equal(draft.lineItems[0].productServiceId, "")
+	assert.equal(draft.lineItems[0].productServiceName, "")
+	assert.equal(draft.lineItems[0].description, "")
+	assert.equal(draft.lineItems[0].quantity, "")
+	assert.equal(draft.lineItems[0].unit, "")
+	assert.equal(draft.lineItems[0].unitPrice, "")
+	assert.equal(draft.lineItems[0].discountAmount, "")
+	assert.equal(
+		page.nodes().find(node => node.props.id === "invoice-line-0-quantity").props.value,
+		""
+	)
+	assert.equal(
+		page.nodes().find(node => node.props.id === "invoice-line-0-unit-price").props.value,
+		""
+	)
+	const productTrigger = page
+		.nodes()
+		.find(node => node.type === "Button" && node.props["aria-label"] === "Product line 1")
+	assert.equal(text(productTrigger), "Use invoice description only")
+	assert.equal(page.preview().props.receipt.documentNo, "000042")
+	assert.equal(page.preview().props.receipt.companyId, "test-company")
+	assert.equal(page.preview().props.receipt.lineItems.length, 0)
+	const emptyHtml = template.buildReceiptDocumentMarkup(
+		page.preview().props.receipt,
+		template.DEFAULT_RECEIPT_TEMPLATE
+	)
+	const emptyLines = emptyHtml.match(/<table class="qb-receipt-lines">[\s\S]*?<\/tbody>/)?.[0] ?? ""
+	assert.match(emptyLines, /No items entered/)
+	assert.doesNotMatch(
+		emptyLines,
+		/Sample Widget|Demo catalog item|Product \/ Service|<td>&nbsp;<\/td>/
+	)
+
+	page.input("invoice-customer-name", directoryCustomerA.name)
+	await page.submit("Create & Post Invoice")
+	assert.match(page.text(), /At least one line item is required/)
+	assert.equal(page.writes.filter(write => write.kind === "create").length, 0)
+
+	page.input("invoice-line-0-articles", "Entered item")
+	page.input("invoice-line-0-quantity", "1")
+	page.input("invoice-line-0-unit-price", "112.00")
+	const addLine = page
+		.nodes()
+		.find(node => node.type === "Button" && text(node) === "Add line item")
+	addLine.props.onClick()
+	page.render()
+	const receipt = page.preview().props.receipt
+	assert.equal(receipt.lineItems.length, 1)
+	assert.equal(receipt.lineItems[0].description, "Entered item")
+	assert.equal(receipt.lineItems[0].quantity, 1)
+	assert.equal(receipt.lineItems[0].unitPrice, 112)
+	assert.equal(receipt.vatableSales, 100)
+	assert.equal(receipt.outputVat, 12)
+	assert.equal(receipt.amountNetOfVat, 100)
+	assert.equal(receipt.totalAmountDue, 112)
+	const html = template.buildReceiptDocumentMarkup(receipt, template.DEFAULT_RECEIPT_TEMPLATE)
+	const lines = html.match(/<table class="qb-receipt-lines">[\s\S]*?<\/tbody>/)?.[0] ?? ""
+	assert.match(lines, /Entered item/)
+	assert.equal((lines.match(/<tr>/g) ?? []).length, 2)
+	assert.doesNotMatch(lines, /Sample Widget|Product \/ Service|No items entered|<td>&nbsp;<\/td>/)
 })
