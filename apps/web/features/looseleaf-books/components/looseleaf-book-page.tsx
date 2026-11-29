@@ -189,6 +189,7 @@ function displayValue(
 		return currency(String(value))
 	}
 	if (format === "date") return dateLabel(String(value))
+	if (key === "adjustedFromSource") return value === true ? "Adjusted from source" : ""
 	if (key === "documentType") return value === "sale" ? "Sale" : "Purchase"
 	if (key === "taxTreatment") return taxLabel(String(value))
 	return value ? String(value) : "—"
@@ -536,9 +537,11 @@ export function LooseleafBookPage({ kind }: { kind: LooseleafBookKind }) {
 									<TableRow>
 										<TableCell
 											colSpan={tableLayout.columns.length + 1}
-											className="h-24 text-center text-slate-500 dark:text-slate-400"
+											className="text-muted-foreground h-24 text-center"
 										>
-											No source documents match the current filters.
+											{query.isError
+												? "This book could not be loaded."
+												: "No source documents match the current filters."}
 										</TableCell>
 									</TableRow>
 								) : (

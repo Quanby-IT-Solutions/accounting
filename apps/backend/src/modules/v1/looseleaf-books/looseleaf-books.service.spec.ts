@@ -689,7 +689,7 @@ describe("Purchases Book supplier invoice identity", () => {
 				grossAmount: "1120.00",
 				...projectLooseleafDocument(purchase as never),
 			})
-			expect(db.select).toHaveBeenCalledTimes(get ? 3 : 4)
+			expect(db.select).toHaveBeenCalledTimes(get ? 3 : 7)
 			expect(db.insert).not.toHaveBeenCalled()
 			expect(db.update).not.toHaveBeenCalled()
 		}

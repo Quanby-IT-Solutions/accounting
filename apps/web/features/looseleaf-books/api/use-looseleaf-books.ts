@@ -16,13 +16,15 @@ async function invalidateLooseleafBooks(queryClient: ReturnType<typeof useQueryC
 }
 
 export function useLooseleafBooksQuery(input: LooseleafBooksListInput, enabled = true) {
-	return useQuery(
-		orpc.looseleafBooks.list.queryOptions({
+	return useQuery({
+		...orpc.looseleafBooks.list.queryOptions({
 			input,
 			enabled,
 			staleTime: 30_000,
-		})
-	)
+		}),
+		retry: false,
+		refetchOnWindowFocus: false,
+	})
 }
 
 export function useCreateLooseleafSourceDocumentMutation() {

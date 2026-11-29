@@ -80,6 +80,10 @@
 		"./expanding-withholding-tax": {
 			"types": "./dist/expanding-withholding-tax.d.ts",
 			"default": "./dist/expanding-withholding-tax.js"
+		},
+		"./withholding-amount": {
+			"types": "./dist/withholding-amount.d.ts",
+			"default": "./dist/withholding-amount.js"
 		}
 	},
 	"scripts": {

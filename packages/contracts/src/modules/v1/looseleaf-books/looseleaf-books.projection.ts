@@ -150,6 +150,34 @@ export function purchaseBookInclusions(input: {
 	}
 }
 
+export function sourceAdjustedBook(input: {
+	storedDate: string
+	storedGross: string
+	storedBranchId: number | null
+	sourceDate: string
+	sourceGross: string
+	sourceBranchId: number | null
+	reversal?: boolean
+}) {
+	const fields: string[] = []
+	const sourceGross = centsText(signedCents(input.sourceGross))
+	const storedGross = centsText(signedCents(input.storedGross))
+	const comparedSource = input.reversal
+		? centsText(-signedCents(sourceGross.replace("-", "") || "0"))
+		: sourceGross
+	if (!input.reversal && input.storedDate !== input.sourceDate) fields.push("date")
+	if (storedGross !== (input.reversal ? comparedSource : sourceGross)) fields.push("gross")
+	if ((input.storedBranchId ?? null) !== (input.sourceBranchId ?? null)) fields.push("branch")
+	const signedSource = input.reversal ? centsText(-signedCents(sourceGross)) : sourceGross
+	return {
+		adjustedFromSource: fields.length > 0,
+		fields,
+		documentDate: input.reversal ? input.storedDate : input.sourceDate,
+		grossAmount: signedSource,
+		branchId: input.sourceBranchId,
+	}
+}
+
 export function projectLooseleafDocument(document: LooseleafProjectionInput): LooseleafProjection {
 	const grossAmount = asFiniteNumber(document.grossAmount)
 	const vatRate = Math.max(0, asFiniteNumber(document.vatRate))
@@ -233,6 +261,8 @@ export const LOOSELEAF_BOOK_DEFINITIONS: Record<LooseleafBookKind, LooseleafBook
 			{ key: "vatableAmount", label: "VATABLE SALES", format: "currency" },
 			{ key: "taxExemptAmount", label: "TAX EXEMPT SALES", format: "currency" },
 			{ key: "zeroRatedAmount", label: "ZERO RATED SALES", format: "currency" },
+			{ key: "withholdingAmount", label: "WITHHOLDING", format: "currency" },
+			{ key: "adjustedFromSource", label: "SOURCE CHECK" },
 		],
 	},
 	"cash-receipts-journal": {
@@ -275,6 +305,7 @@ export const LOOSELEAF_BOOK_DEFINITIONS: Record<LooseleafBookKind, LooseleafBook
 			{ key: "vatExclusiveAmount", label: "NET OF VAT", format: "currency" },
 			{ key: "vatAmount", label: "INPUT VAT", format: "currency" },
 			{ key: "withholdingAmount", label: "WITHHOLDING", format: "currency" },
+			{ key: "adjustedFromSource", label: "SOURCE CHECK" },
 			{ key: "vatableAmount", label: "VATABLE PURCHASES", format: "currency" },
 			{ key: "taxExemptAmount", label: "VAT EXEMPT PURCHASES", format: "currency" },
 		],

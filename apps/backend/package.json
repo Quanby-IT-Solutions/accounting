@@ -136,7 +136,9 @@
 			"^\\.\\./\\.\\./\\.\\./bir-1604f\\.js$": "<rootDir>/../../../packages/contracts/src/bir-1604f.ts",
 			"^@repo/contracts/invoice-calculation$": "<rootDir>/../../../packages/contracts/src/invoice-calculation.ts",
 			"^@repo/contracts/statutory-benefits$": "<rootDir>/../../../packages/contracts/src/statutory-benefits.ts",
-			"^@repo/contracts/expanding-withholding-tax$": "<rootDir>/../../../packages/contracts/src/expanding-withholding-tax.ts"
+			"^@repo/contracts/expanding-withholding-tax$": "<rootDir>/../../../packages/contracts/src/expanding-withholding-tax.ts",
+			"^@repo/contracts/withholding-amount$": "<rootDir>/../../../packages/contracts/src/withholding-amount.ts",
+			"^\\./expanding-withholding-tax\\.js$": "<rootDir>/../../../packages/contracts/src/expanding-withholding-tax.ts"
 		}
 	}
 }
